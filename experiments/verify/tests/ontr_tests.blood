@@ -1,0 +1,216 @@
+namespace verify_exp.tests
+
+priv fn parse_status(data: [u8]) -> u8 {
+    try {
+        let _ = verify_exp.parse_ontr(data)?
+        1u8
+    } catch {
+        e => verify_exp.error_status(e)
+    }
+}
+
+priv fn make_read(mut t: std.Tape, idx: u64) -> verify_exp.OntrRead {
+    let rid: [u8; 16] = [0u8; 16]
+    let k: u64 = 0u64
+    while k < 16u64 {
+        rid[k] = t.uint_span(0u64, 255u64).to_u8()
+        k += 1u64
+    }
+    verify_exp.OntrRead {
+        read_id: rid,
+        channel: t.uint_span(0u64, 65535u64).to_u16(),
+        well: t.uint_span(0u64, 255u64).to_u8(),
+        pore_type: t.uint_span(0u64, 255u64).to_u8(),
+        end_reason: t.uint_span(0u64, 255u64).to_u8(),
+        forced: t.uint_span(0u64, 255u64).to_u8(),
+        read_number: t.draw<i32>(),
+        start_sample: t.draw<i64>(),
+        offset_bits: t.draw<u32>(),
+        scale_bits: t.draw<u32>(),
+        median_before_bits: t.draw<u32>(),
+        reserved_bits: t.draw<u32>(),
+        n_samples: 0u32,
+        sample_offset: idx,
+    }
+}
+
+test "ontr synthetic round-trip" {
+    verify.property(name: "ontr_roundtrip", seed: 0x3141u64, trials: 80u64) { mut t =>
+        let n_reads: u64 = t.uint_span(0u64, 6u64)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        verify_exp.write_ontr_header(mut out, n_reads)
+        let all_samples: Vec<Vec<i16>> = []
+        let expected_samples: std.bytes.Bytes = std.bytes.Bytes.new()
+        let expected_total: u64 = 0u64
+        let i: u64 = 0u64
+        while i < n_reads {
+            let r: verify_exp.OntrRead = make_read(mut t, i)
+            let ns: u64 = t.uint_span(0u64, 24u64)
+            let samples: Vec<i16> = Vec.with_capacity(ns)
+            let k: u64 = 0u64
+            while k < ns {
+                let v: i16 = t.draw<i16>()
+                samples.push(v)
+                expected_samples.push_u16_le(v.to_u16())
+                k += 1u64
+            }
+            let r2: verify_exp.OntrRead = verify_exp.OntrRead { n_samples: ns.to_u32(), ..r }
+            verify_exp.write_ontr_read(mut out, r2, samples.view_of())
+            all_samples.push(samples)
+            expected_total += ns
+            i += 1u64
+        }
+        let data: [u8] = out.view_of()
+        let parsed: verify_exp.OntrFile = verify_exp.parse_ontr(data) ?? return false
+        if parsed.n_reads != n_reads || parsed.reads.len() != n_reads || parsed.total_samples != expected_total || parsed.total_bytes != data.len() {
+            return false
+        }
+        let ok: bool = true
+        let j: u64 = 0u64
+        while j < n_reads {
+            let got: verify_exp.OntrRead = parsed.reads[j]
+            if got.n_samples.to_u64() != all_samples[j].len() {
+                ok = false
+            }
+            let slice: [u8] = verify_exp.sample_slice(data, got)
+            let want: [i16] = all_samples[j].view_of()
+            let m: u64 = 0u64
+            while m < want.len() {
+                let lo: u16 = slice[m * 2u64].to_u16() | (slice[m * 2u64 + 1u64].to_u16() << 8u16)
+                if lo != want[m].to_u16() {
+                    ok = false
+                }
+                m += 1u64
+            }
+            j += 1u64
+        }
+        let rewrote: std.bytes.Bytes = std.bytes.Bytes.new()
+        verify_exp.write_ontr_header(mut rewrote, parsed.n_reads)
+        let q: u64 = 0u64
+        while q < parsed.reads.len() {
+            verify_exp.write_ontr_read(mut rewrote, parsed.reads[q], all_samples[q].view_of())
+            q += 1u64
+        }
+        let a: [u8] = out.view_of()
+        let b: [u8] = rewrote.view_of()
+        if a.len() != b.len() {
+            return false
+        }
+        let z: u64 = 0u64
+        while z < a.len() {
+            if a[z] != b[z] {
+                ok = false
+            }
+            z += 1u64
+        }
+        ok
+    }
+}
+
+test "ontr metadata fields round-trip exactly" {
+    let r: verify_exp.OntrRead = verify_exp.OntrRead {
+        read_id: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+        channel: 0x1234u16,
+        well: 0x56u8,
+        pore_type: 0x78u8,
+        end_reason: 0x9au8,
+        forced: 0xbcu8,
+        read_number: -123456i32,
+        start_sample: -9876543210i64,
+        offset_bits: 0x3f800000u32,
+        scale_bits: 0xbf800000u32,
+        median_before_bits: 0x40490fdbu32,
+        reserved_bits: 0xdeadbeefu32,
+        n_samples: 3u32,
+        sample_offset: 0u64,
+    }
+    let samples: [i16; 3] = [-32768, 0, 32767]
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.write_ontr_header(mut out, 1u64)
+    verify_exp.write_ontr_read(mut out, r, samples)
+    let parsed: verify_exp.OntrFile = verify_exp.parse_ontr(out.view_of())?
+    assert parsed.n_reads == 1u64
+    assert parsed.total_samples == 3u64
+    assert parsed.total_bytes == 16u64 + 54u64 + 6u64
+    let got: verify_exp.OntrRead = parsed.reads[0]
+    assert verify_exp.ontr_read_meta_eq(got, r)
+    let slice: [u8] = verify_exp.sample_slice(out.view_of(), got)
+    assert slice.len() == 6u64
+    assert slice[0] == 0x00u8 && slice[1] == 0x80u8
+    assert slice[2] == 0x00u8 && slice[3] == 0x00u8
+    assert slice[4] == 0xffu8 && slice[5] == 0x7fu8
+}
+
+test "ontr every prefix truncation fails cleanly" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.write_ontr_header(mut out, 2u64)
+    let r: verify_exp.OntrRead = verify_exp.OntrRead.zero()
+    let s1: [i16; 4] = [1, 2, 3, 4]
+    let s2: [i16; 2] = [-5, 6]
+    verify_exp.write_ontr_read(mut out, verify_exp.OntrRead { n_samples: 4u32, ..r }, s1)
+    verify_exp.write_ontr_read(mut out, verify_exp.OntrRead { n_samples: 2u32, ..r }, s2)
+    let data: [u8] = out.view_of()
+    assert parse_status(data) == 1u8
+    let i: u64 = 0u64
+    while i < data.len() {
+        if parse_status(data[0..i]) != 2u8 {
+            assert false
+        }
+        i += 1u64
+    }
+}
+
+test "ontr random bytes fail cleanly" {
+    verify.property(name: "ontr_fuzz", seed: 0x2718u64, trials: 300u64) { mut t =>
+        let n: u64 = t.uint_span(0u64, 200u64)
+        let data = t.bytes(n)
+        let st: u8 = parse_status(data.view_of())
+        if st == 1u8 {
+            let parsed: verify_exp.OntrFile = verify_exp.parse_ontr(data.view_of()) ?? return false
+            parsed.total_bytes == data.len() && parsed.reads.len() == parsed.n_reads
+        } else {
+            true
+        }
+    }
+}
+
+test "ontr random payloads behind a valid header fail cleanly" {
+    verify.property(name: "ontr_fuzz_header", seed: 0x1618u64, trials: 300u64) { mut t =>
+        let n_reads: u64 = t.uint_span(0u64, 4u64)
+        let payload = t.bytes(200u64)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        verify_exp.write_ontr_header(mut out, n_reads)
+        out.push_bytes(payload.view_of())
+        let data: [u8] = out.view_of()
+        let st: u8 = parse_status(data)
+        if st == 1u8 {
+            let parsed: verify_exp.OntrFile = verify_exp.parse_ontr(data) ?? return false
+            parsed.total_bytes == data.len() && parsed.reads.len() == parsed.n_reads
+        } else {
+            true
+        }
+    }
+}
+
+test "ontr real corpus parses with exact counts" {
+    provide { std.sys.Host } {
+        let data: std.bytes.Bytes = std.sys.Fs.read_regular_bounded("../../corpora/signal_subset.ontr", 200000000u64)?
+        let parsed: verify_exp.OntrFile = verify_exp.parse_ontr(data.view_of())?
+        assert parsed.n_reads == 242u64
+        assert parsed.reads.len() == 242u64
+        assert parsed.total_samples == 69097518u64
+        assert parsed.total_bytes == 138208120u64
+        let sum: u64 = 0u64
+        let i: u64 = 0u64
+        while i < parsed.reads.len() {
+            let r: verify_exp.OntrRead = parsed.reads[i]
+            sum += r.n_samples.to_u64()
+            assert r.sample_offset + r.n_samples.to_u64() * 2u64 <= data.len()
+            i += 1u64
+        }
+        assert sum == 69097518u64
+        let last: verify_exp.OntrRead = parsed.reads[241]
+        assert last.sample_offset + last.n_samples.to_u64() * 2u64 == data.len()
+        assert 16u64 + 242u64 * 54u64 + 69097518u64 * 2u64 == data.len()
+    }
+}

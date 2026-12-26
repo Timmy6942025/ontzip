@@ -1,0 +1,208 @@
+namespace perfvel
+
+// ---------------------------------------------------------------------------
+// Streaming parallel decode prototype: simple block container (VEL1) with
+// per-block CRC32C + XXH64 verification, configurable inflight and threads.
+// ---------------------------------------------------------------------------
+
+const VEL_MAGIC: [u8; 4] = ['V', 'E', 'L', '1']
+
+struct BlockMeta {
+    raw_len: u32
+    comp_len: u32
+    raw_crc: u32
+    raw_xxh: u64
+    comp_crc: u32
+}
+
+struct DecItem {
+    meta: BlockMeta
+    comp: std.bytes.Bytes
+}
+
+struct DecResult {
+    raw: std.bytes.Bytes
+    ok: bool
+}
+
+fn split_ontr_blocks(raw: [u8], block_size: u64) -> Vec<(u64, u64, u64)> {
+    let out = Vec.new<(u64, u64, u64)>()
+    let n = raw.len()
+    let pos: u64 = 16
+    let blk_start: u64 = 16
+    let nrec: u64 = 0
+    while pos < n {
+        if pos + 54 > n {
+            break
+        }
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        let rec_end = pos + 54 + ns * 2
+        if rec_end > n {
+            break
+        }
+        pos = rec_end
+        nrec += 1
+        if pos - blk_start >= block_size {
+            out.push((blk_start, pos - blk_start, nrec))
+            blk_start = pos
+            nrec = 0
+        }
+    }
+    if blk_start < n {
+        out.push((blk_start, n - blk_start, nrec))
+    }
+    out
+}
+
+@inline(never)
+fn encode_one(raw: [u8], rice: bool) -> std.bytes.Bytes fails { CodecError } {
+    let comp = std.bytes.Bytes.with_capacity(raw.len() / 2 + 4096)
+    if rice {
+        encode_rice_into(raw, mut comp)?
+    } else {
+        encode_into(raw, mut comp)?
+    }
+    comp
+}
+
+/// Pack an ONTR file into a VEL1 container at `out_path`.
+@overflow(wrap)
+pub fn pack(raw: [u8], block_size: u64, out_path: str, rice: bool) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, CodecError } {
+    let blocks = split_ontr_blocks(raw, block_size)
+    std.sys.Stdio.eprintln("pack: blocks=${blocks.len()}")
+    let out = std.bytes.Bytes.with_capacity(raw.len() / 2 + 4096)
+    out.push_bytes(VEL_MAGIC)
+    out.push_u32_le(blocks.len().to_u32())
+    out.push_u32_le(block_size.to_u32())
+    out.push_u64_le(raw.len())
+    let i: u64 = 0
+    while i < blocks.len() {
+        let (off, len, nrec) = blocks[i]
+        let blk = std.bytes.Bytes.with_capacity(len + 16)
+        blk.push_bytes(raw[0..16])
+        let hb = blk.slice_mut(8, 16)
+        hb[0] = (nrec & 0xFF).to_u8()
+        hb[1] = ((nrec >> 8) & 0xFF).to_u8()
+        hb[2] = ((nrec >> 16) & 0xFF).to_u8()
+        hb[3] = ((nrec >> 24) & 0xFF).to_u8()
+        hb[4] = 0
+        hb[5] = 0
+        hb[6] = 0
+        hb[7] = 0
+        blk.push_bytes(raw[off..off + len])
+        let rawb = blk.view_of()
+        let comp = encode_one(rawb, rice)?
+        let rcrc = std.hash.crc32c(rawb)
+        let rxxh = std.hash.xxh64(rawb, 0)
+        let ccrc = std.hash.crc32c(comp.view_of())
+        out.push_u32_le(rawb.len().to_u32())
+        out.push_u32_le(comp.len().to_u32())
+        out.push_u32_le(rcrc)
+        out.push_u64_le(rxxh)
+        out.push_u32_le(ccrc)
+        out.push_bytes(comp.view_of())
+        i += 1
+    }
+    std.sys.Stdio.eprintln("pack: encoded bytes=${out.len()}")
+    std.sys.Fs.write_atomic(out_path, out.view_of())?
+    blocks.len()
+}
+
+@inline(never)
+fn decode_one(item: DecItem, rice: bool) -> DecResult {
+    let meta = item.meta
+    let comp = item.comp
+    let ok = std.hash.crc32c(comp.view_of()) == meta.comp_crc
+    if !ok {
+        return DecResult { raw: std.bytes.Bytes.new(), ok: false }
+    }
+    let raw = std.bytes.Bytes.with_capacity(meta.raw_len.to_u64() + 4096)
+    let dok = if rice {
+        try { decode_rice_into(comp.view_of(), meta.raw_len.to_u64(), mut raw)?; true } catch { _ => false }
+    } else {
+        try { decode_into(comp.view_of(), meta.raw_len.to_u64(), mut raw)?; true } catch { _ => false }
+    }
+    if !dok {
+        return DecResult { raw: raw, ok: false }
+    }
+    let ok2 = std.hash.crc32c(raw.view_of()) == meta.raw_crc && std.hash.xxh64(raw.view_of(), 0) == meta.raw_xxh
+    DecResult { raw: raw, ok: ok2 }
+}
+
+/// Streaming decode of a VEL1 container with `threads` workers and `inflight`
+/// blocks per batch. Writes decoded raw bytes to stdout.
+pub fn pdec(path: str, threads: u64, inflight_in: u64, write_out: bool, rice: bool) -> u64 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let hbuf = std.bytes.Bytes.with_capacity(20)
+    let hn = std.sys.Fs.read_at(fd, 0, 20, mut hbuf)?
+    if hn < 20 {
+        return 0
+    }
+    let hv = hbuf.view_of()
+    if hv[0] != 'V' || hv[1] != 'E' || hv[2] != 'L' || hv[3] != '1' {
+        return 0
+    }
+    let nblocks = rd_u32(hv, 4).to_u64()
+    let inflight = if inflight_in < 1 { 1 } else { inflight_in }
+    let pos: u64 = 20
+    let done: u64 = 0
+    let total_raw: u64 = 0
+    let ok_all = true
+    while done < nblocks {
+        let want = if nblocks - done < inflight { nblocks - done } else { inflight }
+        let batch = Vec.with_capacity<DecItem>(want)
+        let k: u64 = 0
+        while k < want {
+            let hb = std.bytes.Bytes.with_capacity(24)
+            let n = std.sys.Fs.read_at(fd, pos, 24, mut hb)?
+            if n < 24 {
+                break
+            }
+            let h = hb.view_of()
+            let meta = BlockMeta {
+                raw_len: rd_u32(h, 0),
+                comp_len: rd_u32(h, 4),
+                raw_crc: rd_u32(h, 8),
+                raw_xxh: rd_u64(h, 12),
+                comp_crc: rd_u32(h, 20),
+            }
+            pos += 24
+            let comp = std.bytes.Bytes.with_capacity(meta.comp_len.to_u64() + 4096)
+            let cn = std.sys.Fs.read_at(fd, pos, meta.comp_len.to_u64(), mut comp)?
+            if cn < meta.comp_len.to_u64() {
+                break
+            }
+            pos += meta.comp_len.to_u64()
+            batch.push(DecItem { meta: meta, comp: comp })
+            k += 1
+        }
+        if batch.len() == 0 {
+            break
+        }
+        let results: Vec<DecResult> = if threads == 1 || batch.len() == 1 {
+            let res = Vec.with_capacity<DecResult>(batch.len())
+            for i in 0..batch.len() {
+                res.push(decode_one(batch[i], rice))
+            }
+            res
+        } else {
+            std.tasks.par_map(batch, { item => decode_one(item, rice) })
+        }
+        for r in move results {
+            if !r.ok {
+                ok_all = false
+            }
+            let raw = r.raw
+            if write_out {
+                let _ = std.sys.Stdio.write_out_or_broken_pipe(raw.view_of())?
+            }
+            total_raw += raw.len()
+        }
+        done += batch.len()
+    }
+    if !ok_all {
+        return 0
+    }
+    total_raw
+}

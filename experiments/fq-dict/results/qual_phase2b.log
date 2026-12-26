@@ -1,0 +1,13 @@
+loaded 0.9053211212158203
+arrays ready 3.4572792053222656
+p_bh 3.680126 9.209190130233765
+bh_base_next                             plugin 3.600819 H_mm 3.618697 heldout_prev2 3.704249 heldout_bh 3.728694 (6.4s)
+bh_base_prev_next                        plugin 3.568341 H_mm 3.593096 heldout_prev2 3.710830 heldout_bh 3.735872 (6.4s)
+bh_hp_next8                              plugin 3.599475 H_mm 3.616959 heldout_prev2 3.704421 heldout_bh 3.727953 (5.4s)
+bh_near_end                              plugin 3.636602 H_mm 3.644422 heldout_prev2 3.681365 heldout_bh 3.705300 (4.6s)
+bh_pos_half                              plugin 3.628943 H_mm 3.640903 heldout_prev2 3.697254 heldout_bh 3.721530 (4.9s)
+bh_gc4                                   plugin 3.613325 H_mm 3.628529 heldout_prev2 3.701171 heldout_bh 3.725740 (6.4s)
+bh_base_next_hp_next8_near_end           plugin 3.575524 H_mm 3.599830 heldout_prev2 3.722523 heldout_bh 3.746186 (7.0s)
+mix subsample best (3.6595001282897033, (0.04, 0.1, 0.3, 0.3))
+mix full best 3.657348 weights (0.04, 0.1, 0.3, 0.3)
+done 56.11770009994507

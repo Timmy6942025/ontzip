@@ -1,0 +1,101 @@
+features 5.673633098602295
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: divide by zero encountered in log2
+  gain = np.where(nz, cC * (np.log2(pC) - np.log2(pp)), 0.0).sum(axis=1)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: invalid value encountered in subtract
+  gain = np.where(nz, cC * (np.log2(pC) - np.log2(pp)), 0.0).sum(axis=1)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: invalid value encountered in multiply
+  gain = np.where(nz, cC * (np.log2(pC) - np.log2(pp)), 0.0).sum(axis=1)
+  B2->d2->prevbase->qrp4 level d2: sel=1988 of 12089 gain=401765B
+  B2->d2->prevbase->qrp4 level prevbase: sel=1790 of 16231 gain=176712B
+  B2->d2->prevbase->qrp4 level qrp4: sel=645 of 20586 gain=57009B
+B2->d2->prevbase->qrp4 M=2048 cost=256.0: data=56.819MB (3.69519 b/q) tbl_raw=616.5KB zstd=220.1KB h0=302.6KB bm=89.6KB bmz=1.6KB total_z=57.046MB total_h0=57.132MB (3.8s)
+  B2->d2->prevbase->qrp4 level d2: sel=1564 of 12089 gain=385018B
+  B2->d2->prevbase->qrp4 level prevbase: sel=1409 of 16231 gain=165011B
+  B2->d2->prevbase->qrp4 level qrp4: sel=508 of 20586 gain=52856B
+B2->d2->prevbase->qrp4 M=2048 cost=384.0: data=56.852MB (3.69731 b/q) tbl_raw=521.1KB zstd=187.2KB h0=256.0KB bm=89.6KB bmz=1.5KB total_z=57.045MB total_h0=57.117MB (3.1s)
+  B2->d2->prevbase->qrp4 level d2: sel=1254 of 12089 gain=367857B
+  B2->d2->prevbase->qrp4 level prevbase: sel=1127 of 16231 gain=153189B
+  B2->d2->prevbase->qrp4 level qrp4: sel=389 of 20586 gain=47038B
+B2->d2->prevbase->qrp4 M=2048 cost=512.0: data=56.887MB (3.69957 b/q) tbl_raw=448.0KB zstd=162.1KB h0=220.4KB bm=89.6KB bmz=1.3KB total_z=57.054MB total_h0=57.115MB (2.8s)
+  B2->d2->qrp4->prevbase level d2: sel=1988 of 12089 gain=401765B
+  B2->d2->qrp4->prevbase level qrp4: sel=456 of 14440 gain=71218B
+  B2->d2->qrp4->prevbase level prevbase: sel=1851 of 19386 gain=173048B
+B2->d2->qrp4->prevbase M=2048 cost=256.0: data=56.809MB (3.69450 b/q) tbl_raw=605.3KB zstd=214.6KB h0=296.1KB bm=86.2KB bmz=1.4KB total_z=57.030MB total_h0=57.115MB (3.5s)
+  B2->d2->qrp4->prevbase level d2: sel=1564 of 12089 gain=385018B
+  B2->d2->qrp4->prevbase level qrp4: sel=357 of 14440 gain=67463B
+  B2->d2->qrp4->prevbase level prevbase: sel=1386 of 19386 gain=158888B
+B2->d2->qrp4->prevbase M=2048 cost=384.0: data=56.843MB (3.69675 b/q) tbl_raw=505.7KB zstd=180.2KB h0=247.6KB bm=86.2KB bmz=1.3KB total_z=57.029MB total_h0=57.099MB (5.1s)
+  B2->d2->qrp4->prevbase level d2: sel=1254 of 12089 gain=367857B
+  B2->d2->qrp4->prevbase level qrp4: sel=276 of 14440 gain=63034B
+  B2->d2->qrp4->prevbase level prevbase: sel=1096 of 19386 gain=147979B
+B2->d2->qrp4->prevbase M=2048 cost=512.0: data=56.876MB (3.69887 b/q) tbl_raw=435.7KB zstd=156.1KB h0=213.5KB bm=86.2KB bmz=1.1KB total_z=57.037MB total_h0=57.097MB (5.2s)
+  B2->qrp4->d2->prevbase level qrp4: sel=1276 of 5863 gain=infB
+  B2->qrp4->d2->prevbase level d2: sel=1226 of 15298 gain=241839B
+  B2->qrp4->d2->prevbase level prevbase: sel=1893 of 20586 gain=176298B
+B2->qrp4->d2->prevbase M=2048 cost=256.0: data=-infMB (-inf b/q) tbl_raw=613.5KB zstd=217.1KB h0=299.3KB bm=84.2KB bmz=1.3KB total_z=-infMB total_h0=-infMB (3.5s)
+  B2->qrp4->d2->prevbase level qrp4: sel=1053 of 5863 gain=infB
+  B2->qrp4->d2->prevbase level d2: sel=951 of 15298 gain=232451B
+  B2->qrp4->d2->prevbase level prevbase: sel=1366 of 20586 gain=157884B
+B2->qrp4->d2->prevbase M=2048 cost=384.0: data=-infMB (-inf b/q) tbl_raw=511.2KB zstd=181.0KB h0=249.1KB bm=84.2KB bmz=1.1KB total_z=-infMB total_h0=-infMB (2.7s)
+  B2->qrp4->d2->prevbase level qrp4: sel=897 of 5863 gain=infB
+  B2->qrp4->d2->prevbase level d2: sel=786 of 15298 gain=224276B
+  B2->qrp4->d2->prevbase level prevbase: sel=1033 of 20586 gain=141509B
+B2->qrp4->d2->prevbase M=2048 cost=512.0: data=-infMB (-inf b/q) tbl_raw=443.9KB zstd=157.8KB h0=216.6KB bm=84.2KB bmz=1.0KB total_z=-infMB total_h0=-infMB (4.3s)
+  B2->d2->prevbase->qrp4->nextbase level d2: sel=1988 of 12089 gain=401765B
+  B2->d2->prevbase->qrp4->nextbase level prevbase: sel=1790 of 16231 gain=176712B
+  B2->d2->prevbase->qrp4->nextbase level qrp4: sel=645 of 20586 gain=57009B
+  B2->d2->prevbase->qrp4->nextbase level nextbase: sel=1964 of 74999 gain=135206B
+B2->d2->prevbase->qrp4->nextbase M=2048 cost=256.0: data=56.684MB (3.68639 b/q) tbl_raw=813.5KB zstd=287.7KB h0=396.0KB bm=434.2KB bmz=3.2KB total_z=56.982MB total_h0=57.095MB (14.0s)
+  B2->d2->prevbase->qrp4->nextbase level d2: sel=1564 of 12089 gain=385018B
+  B2->d2->prevbase->qrp4->nextbase level prevbase: sel=1409 of 16231 gain=165011B
+  B2->d2->prevbase->qrp4->nextbase level qrp4: sel=508 of 20586 gain=52856B
+  B2->d2->prevbase->qrp4->nextbase level nextbase: sel=1099 of 74999 gain=105375B
+B2->d2->prevbase->qrp4->nextbase M=2048 cost=384.0: data=56.747MB (3.69045 b/q) tbl_raw=632.5KB zstd=225.4KB h0=308.5KB bm=434.2KB bmz=2.6KB total_z=56.980MB total_h0=57.066MB (21.2s)
+  B2->d2->prevbase->qrp4->nextbase level d2: sel=1254 of 12089 gain=367857B
+  B2->d2->prevbase->qrp4->nextbase level prevbase: sel=1127 of 16231 gain=153189B
+  B2->d2->prevbase->qrp4->nextbase level qrp4: sel=389 of 20586 gain=47038B
+  B2->d2->prevbase->qrp4->nextbase level nextbase: sel=710 of 74999 gain=86733B
+B2->d2->prevbase->qrp4->nextbase M=2048 cost=512.0: data=56.800MB (3.69393 b/q) tbl_raw=521.0KB zstd=187.2KB h0=254.7KB bm=434.2KB bmz=2.1KB total_z=56.994MB total_h0=57.064MB (39.0s)
+  B2->d2->prevbase->qrp4->hpnext7 level d2: sel=1988 of 12089 gain=401765B
+  B2->d2->prevbase->qrp4->hpnext7 level prevbase: sel=1790 of 16231 gain=176712B
+  B2->d2->prevbase->qrp4->hpnext7 level qrp4: sel=645 of 20586 gain=57009B
+  B2->d2->prevbase->qrp4->hpnext7 level hpnext7: sel=1282 of 94217 gain=70761B
+B2->d2->prevbase->qrp4->hpnext7 M=2048 cost=256.0: data=56.749MB (3.69058 b/q) tbl_raw=740.2KB zstd=266.9KB h0=364.1KB bm=572.1KB bmz=3.1KB total_z=57.025MB total_h0=57.126MB (37.1s)
+  B2->d2->prevbase->qrp4->hpnext7 level d2: sel=1564 of 12089 gain=385018B
+  B2->d2->prevbase->qrp4->hpnext7 level prevbase: sel=1409 of 16231 gain=165011B
+  B2->d2->prevbase->qrp4->hpnext7 level qrp4: sel=508 of 20586 gain=52856B
+  B2->d2->prevbase->qrp4->hpnext7 level hpnext7: sel=610 of 94217 gain=47616B
+B2->d2->prevbase->qrp4->hpnext7 M=2048 cost=384.0: data=56.804MB (3.69421 b/q) tbl_raw=582.1KB zstd=209.1KB h0=285.4KB bm=572.1KB bmz=2.4KB total_z=57.021MB total_h0=57.100MB (36.3s)
+  B2->d2->prevbase->qrp4->hpnext7 level d2: sel=1254 of 12089 gain=367857B
+  B2->d2->prevbase->qrp4->hpnext7 level prevbase: sel=1127 of 16231 gain=153189B
+  B2->d2->prevbase->qrp4->hpnext7 level qrp4: sel=389 of 20586 gain=47038B
+  B2->d2->prevbase->qrp4->hpnext7 level hpnext7: sel=362 of 94217 gain=36142B
+B2->d2->prevbase->qrp4->hpnext7 M=2048 cost=512.0: data=56.851MB (3.69722 b/q) tbl_raw=485.3KB zstd=175.1KB h0=238.0KB bm=572.1KB bmz=2.0KB total_z=57.032MB total_h0=57.097MB (19.7s)
+  B1->d2->prevbase->qrp4->hp7 level d2: sel=1153 of 2305 gain=407584B
+  B1->d2->prevbase->qrp4->hp7 level prevbase: sel=2928 of 8537 gain=411017B
+  B1->d2->prevbase->qrp4->hp7 level qrp4: sel=642 of 10853 gain=72959B
+  B1->d2->prevbase->qrp4->hp7 level hp7: sel=1300 of 20586 gain=131354B
+B1->d2->prevbase->qrp4->hp7 M=2048 cost=256.0: data=56.818MB (3.69508 b/q) tbl_raw=681.2KB zstd=233.1KB h0=327.5KB bm=81.9KB bmz=2.1KB total_z=57.059MB total_h0=57.157MB (6.6s)
+  B1->d2->prevbase->qrp4->hp7 level d2: sel=990 of 2305 gain=401059B
+  B1->d2->prevbase->qrp4->hp7 level prevbase: sel=2271 of 8537 gain=389160B
+  B1->d2->prevbase->qrp4->hp7 level qrp4: sel=539 of 10853 gain=70927B
+  B1->d2->prevbase->qrp4->hp7 level hp7: sel=874 of 20586 gain=116366B
+B1->d2->prevbase->qrp4->hp7 M=2048 cost=384.0: data=56.863MB (3.69803 b/q) tbl_raw=546.2KB zstd=184.9KB h0=260.5KB bm=81.9KB bmz=1.8KB total_z=57.054MB total_h0=57.133MB (10.0s)
+  B1->d2->prevbase->qrp4->hp7 level d2: sel=834 of 2305 gain=392380B
+  B1->d2->prevbase->qrp4->hp7 level prevbase: sel=1847 of 8537 gain=370382B
+  B1->d2->prevbase->qrp4->hp7 level qrp4: sel=450 of 10853 gain=67003B
+  B1->d2->prevbase->qrp4->hp7 level hp7: sel=672 of 20586 gain=106775B
+B1->d2->prevbase->qrp4->hp7 M=2048 cost=512.0: data=56.904MB (3.70070 b/q) tbl_raw=456.8KB zstd=154.3KB h0=216.6KB bm=81.9KB bmz=1.7KB total_z=57.064MB total_h0=57.129MB (5.7s)
+  B3->d2->prevbase->qrp4 level d2: sel=1964 of 6352 gain=406885B
+  B3->d2->prevbase->qrp4 level prevbase: sel=1790 of 10494 gain=176712B
+  B3->d2->prevbase->qrp4 level qrp4: sel=663 of 13368 gain=57820B
+B3->d2->prevbase->qrp4 M=2048 cost=256.0: data=56.884MB (3.69942 b/q) tbl_raw=563.0KB zstd=193.9KB h0=271.1KB bm=38.4KB bmz=1.5KB total_z=57.084MB total_h0=57.165MB (4.8s)
+  B3->d2->prevbase->qrp4 level d2: sel=1574 of 6352 gain=391422B
+  B3->d2->prevbase->qrp4 level prevbase: sel=1409 of 10494 gain=165011B
+  B3->d2->prevbase->qrp4 level qrp4: sel=515 of 13368 gain=53154B
+B3->d2->prevbase->qrp4 M=2048 cost=384.0: data=56.916MB (3.70149 b/q) tbl_raw=469.7KB zstd=162.0KB h0=225.6KB bm=38.4KB bmz=1.3KB total_z=57.083MB total_h0=57.149MB (3.7s)
+  B3->d2->prevbase->qrp4 level d2: sel=1311 of 6352 gain=376822B
+  B3->d2->prevbase->qrp4 level prevbase: sel=1127 of 10494 gain=153189B
+  B3->d2->prevbase->qrp4 level qrp4: sel=390 of 13368 gain=47094B
+B3->d2->prevbase->qrp4 M=2048 cost=512.0: data=56.949MB (3.70360 b/q) tbl_raw=400.5KB zstd=138.2KB h0=192.1KB bm=38.4KB bmz=1.2KB total_z=57.091MB total_h0=57.147MB (3.5s)
+done 241.45833587646484

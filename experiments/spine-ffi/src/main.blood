@@ -1,0 +1,25 @@
+namespace spineffi
+
+shareable extern service CrcHw {
+    fn crc32c_hw(crc: u32, data: [u8]) -> u32 = "ontzip_crc32c_hw"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { CrcHw } {
+    let n: u64 = 8_388_608
+    let buf = Vec.filled<u8>(n, 0)
+    for i in 0..n {
+        buf[i] = (i % 251).to_u8()
+    }
+    let data: [u8] = buf
+    let t0 = std.perf.now_ns()
+    let sink: u64 = 0
+    for _ in 0..16 {
+        sink ^= CrcHw.crc32c_hw(0, data).to_u64()
+    }
+    let t1 = std.perf.now_ns()
+    let mbps = (n.to_f64() * 16.0 * 1000.0) / (t1 - t0).to_f64()
+    std.sys.Stdio.eprintln("crc32c_hw: ${mbps.to_u64()} MB/s sink=$sink")
+    0
+    }
+}

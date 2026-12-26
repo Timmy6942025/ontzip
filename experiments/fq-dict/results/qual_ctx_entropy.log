@@ -1,0 +1,20 @@
+loaded 1.2963299751281738
+prev/next ctx built 1.9107441902160645
+p_prev2 ready [5.1673607654911535, 3.75870895869797, 3.7133930727125604] 10.555094003677368
+hp max 309 pos max 150004 12.097593069076538
+prev1_prev2                      space=8100         plugin=3.710143 H_mm=3.711026 heldout=3.715884 (7.3s)
+prev1_prev2_base                 space=32400        plugin=3.678159 H_mm=3.680780 heldout=3.692987 (12.5s)
+prev1_prev2_hp8                  space=64800        plugin=3.680842 H_mm=3.683861 heldout=3.698325 (7.6s)
+prev1_prev2_hp4                  space=32400        plugin=3.684716 H_mm=3.687055 heldout=3.698116 (4.7s)
+prev1_prev2_hp16                 space=129600       plugin=3.680085 H_mm=3.683329 heldout=3.698961 (14.0s)
+prev1_prev2_pos64                space=518400       plugin=3.690934 H_mm=3.700032 heldout=3.746936 (31.6s)
+prev1_prev2_pos16                space=129600       plugin=3.703175 H_mm=3.707576 heldout=3.729296 (23.0s)
+prev1_prev2_poslog               space=145800       plugin=3.702755 H_mm=3.707615 heldout=3.730406 (23.4s)
+prev1_prev2_posend64             space=518400       plugin=3.690742 H_mm=3.699913 heldout=3.747355 (25.1s)
+prev1_prev2_base_hp8             space=259200       plugin=3.638102 H_mm=3.645541 heldout=3.680126 (34.7s)
+prev1_prev2_base_pos64           space=2073600      plugin=3.633594 H_mm=3.651303 heldout=3.747568 (21.1s)
+prev1_prev2_base_hp8_pos64       space=16588800     plugin=3.561522 H_mm=3.588070 heldout=3.745220 (13.2s)
+prev1_base_hp8_pos64             space=184320       plugin=3.693121 H_mm=3.699590 heldout=3.730454 (9.4s)
+base_hp8_pos64                   space=2048         plugin=5.134653 H_mm=5.135185 heldout=5.143343 (5.8s)
+prev1_prev2_base_hp8_pos64_next1 space=1492992000   plugin=2.753415 H_mm=2.817752 heldout=3.319019 (13.8s)
+done 291.54972314834595

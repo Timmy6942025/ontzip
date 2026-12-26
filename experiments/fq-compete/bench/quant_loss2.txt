@@ -1,0 +1,5 @@
+M=256: KL=0.25545 bits/qual = 3.928 MB  used=2692
+M=512: KL=0.08056 bits/qual = 1.239 MB  used=2692
+M=1024: KL=0.03097 bits/qual = 0.476 MB  used=2692
+M=2048: KL=0.01223 bits/qual = 0.188 MB  used=2692
+M=4096: KL=0.00475 bits/qual = 0.073 MB  used=2692

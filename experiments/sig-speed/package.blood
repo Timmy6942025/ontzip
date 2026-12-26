@@ -1,0 +1,5 @@
+Package {
+    name: "sigspd"
+    version: "0.1.0"
+    entry: "sigspd.main"
+}

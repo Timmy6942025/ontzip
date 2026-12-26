@@ -1,0 +1,4 @@
+Package {
+    name: "verify_exp"
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

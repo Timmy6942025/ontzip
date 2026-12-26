@@ -1,0 +1,1707 @@
+namespace ontzip.verify_container_tests
+
+// Verification suite for spine's src/checksum.blood, src/container.blood and src/codec.blood:
+// property tests, refinement-type boundaries, corrupted-frame fuzzing, and a verify.spec
+// model of the ONTZ v1 container state machine with a differential refinement test.
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+
+priv fn err_status(e: ontzip.codec.CodecError) -> u8 {
+    let _tag: u8 = match e {
+        ontzip.codec.CodecError.Unsupported { .. } => 1u8,
+        ontzip.codec.CodecError.Invalid { .. } => 2u8,
+        ontzip.codec.CodecError.Truncated => 3u8,
+        ontzip.codec.CodecError.TooLarge => 4u8,
+        ontzip.codec.CodecError.ChecksumMismatch => 5u8,
+        ontzip.codec.CodecError.BadMagic => 6u8,
+        ontzip.codec.CodecError.BadVersion { .. } => 7u8,
+        ontzip.codec.CodecError.BadHeader { .. } => 8u8,
+    }
+    2u8
+}
+
+priv fn bytes_equal(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn decode_status(data: [u8]) -> u8 {
+    try {
+        let _ = ontzip.container.decode_container_bytes(data)?
+        1u8
+    } catch {
+        e => err_status(e)
+    }
+}
+
+priv fn decode_block_status(h: ontzip.container.BlockHeader, comp: [u8]) -> u8 {
+    try {
+        let _ = ontzip.container.decode_block(h, comp)?
+        1u8
+    } catch {
+        e => err_status(e)
+    }
+}
+
+priv fn decode_footer_status(data: [u8]) -> u8 {
+    try {
+        let _ = ontzip.container.decode_footer(data)?
+        1u8
+    } catch {
+        e => err_status(e)
+    }
+}
+
+priv fn decode_file_header_status(data: [u8]) -> u8 {
+    try {
+        let _ = ontzip.container.FileHeader.decode(data)?
+        1u8
+    } catch {
+        e => err_status(e)
+    }
+}
+
+priv fn decode_block_header_status(data: [u8]) -> u8 {
+    try {
+        let _ = ontzip.container.BlockHeader.decode(data)?
+        1u8
+    } catch {
+        e => err_status(e)
+    }
+}
+
+priv fn patch_u32_le(mut b: std.bytes.Bytes, at: u64, v: u32) {
+    b.set(at, (v & 0xffu32).to_u8())
+    b.set(at + 1u64, ((v >> 8u32) & 0xffu32).to_u8())
+    b.set(at + 2u64, ((v >> 16u32) & 0xffu32).to_u8())
+    b.set(at + 3u64, ((v >> 24u32) & 0xffu32).to_u8())
+}
+
+priv fn patch_u64_le(mut b: std.bytes.Bytes, at: u64, v: u64) {
+    let i: u64 = 0u64
+    while i < 8u64 {
+        b.set(at + i, ((v >> (i * 8u64)) & 0xffu64).to_u8())
+        i += 1u64
+    }
+}
+
+priv fn fix_file_header_crc(mut b: std.bytes.Bytes) {
+    let crc: u32 = ontzip.checksum.crc32c(b.view_range(0u64, 12u64))
+    patch_u32_le(mut b, 12u64, crc)
+}
+
+priv fn fix_block_header_crc(mut b: std.bytes.Bytes, frame_at: u64) {
+    let crc: u32 = ontzip.checksum.crc32c(b.view_range(frame_at, frame_at + 36u64))
+    patch_u32_le(mut b, frame_at + 36u64, crc)
+}
+
+priv fn fix_footer_crc(mut b: std.bytes.Bytes, footer_at: u64) {
+    let crc_pos: u64 = b.len() - 20u64
+    let crc: u32 = ontzip.checksum.crc32c(b.view_range(footer_at, crc_pos))
+    patch_u32_le(mut b, crc_pos, crc)
+}
+
+// ---------------------------------------------------------------------------
+// Checksums: known vectors, streaming equivalence, oracle cross-check
+// ---------------------------------------------------------------------------
+
+test "verify checksum known vectors" {
+    assert ontzip.checksum.crc32c(b"") == 0u32
+    assert ontzip.checksum.crc32c(b"123456789") == 0xe3069283u32
+    assert ontzip.checksum.crc32c(b"abc") == 0x364b3fb7u32
+    let all: Vec<u8> = Vec.with_capacity(256u64)
+    let i: u64 = 0u64
+    while i < 256u64 {
+        all.push(i.to_u8())
+        i += 1u64
+    }
+    assert ontzip.checksum.crc32c(all.view_of()) == 0x9c44184bu32
+    assert ontzip.checksum.xxh64_default(b"") == 0xef46db3751d8e999u64
+    assert ontzip.checksum.xxh64_default(b"a") == 0xd24ec4f1a98c6e5bu64
+    assert ontzip.checksum.xxh64_default(b"abc") == 0x44bc2cf5ad770999u64
+    assert ontzip.checksum.xxh64_default(b"123456789") == 0x8cb841db40e6ae83u64
+    assert ontzip.checksum.xxh64_default(b"The quick brown fox jumps over the lazy dog") == 0x0b242d361fda71bcu64
+    assert ontzip.checksum.xxh64_default(all.view_of()) == 0x1facbe8406cd904bu64
+    assert ontzip.checksum.xxh64(b"abc", 42u64) == 0x13c1d910702770e6u64
+    assert ontzip.checksum.xxh64(b"", 42u64) == 0x98b1582b0977e704u64
+}
+
+test "verify checksum streaming equals one-shot and std oracle" {
+    verify.property(name: "verify_crc32c_stream", seed: 0x101u64, trials: 250u64) { mut t =>
+        let max: u64 = t.uint_span(0u64, 600u64)
+        let data = t.bytes(max)
+        let n: u64 = data.len()
+        let want: u32 = ontzip.checksum.crc32c(data.view_of())
+        let c: ontzip.checksum.Crc32c = ontzip.checksum.Crc32c.new()
+        let at: u64 = 0u64
+        while at < n {
+            let take: u64 = t.uint_span(0u64, 23u64)
+            let end: u64 = if at + take < n { at + take } else { n }
+            c.update(data.view_of()[at..end])
+            at = end
+        }
+        c.finish() == want && want == std.hash.crc32c(data.view_of())
+    }
+}
+
+test "verify xxh64 streaming equals one-shot and std oracle" {
+    verify.property(name: "verify_xxh64_stream", seed: 0x202u64, trials: 250u64) { mut t =>
+        let max: u64 = t.uint_span(0u64, 600u64)
+        let data = t.bytes(max)
+        let n: u64 = data.len()
+        let seed: u64 = t.draw<u64>()
+        let want: u64 = ontzip.checksum.xxh64(data.view_of(), seed)
+        let h: ontzip.checksum.Xxh64 = ontzip.checksum.Xxh64.new(seed)
+        let at: u64 = 0u64
+        while at < n {
+            let take: u64 = t.uint_span(0u64, 41u64)
+            let end: u64 = if at + take < n { at + take } else { n }
+            h.update(data.view_of()[at..end])
+            at = end
+        }
+        h.finish() == want && want == std.hash.xxh64(data.view_of(), seed)
+    }
+}
+
+test "verify checksum single bit flip changes both digests" {
+    verify.property(name: "verify_bit_flip", seed: 0x303u64, trials: 150u64) { mut t =>
+        let max: u64 = t.uint_span(1u64, 300u64)
+        let data = t.bytes(max)
+        let n: u64 = data.len()
+        if n == 0u64 {
+            return true
+        }
+        let pos: u64 = t.uint_span(0u64, n - 1u64)
+        let bit: u64 = t.uint_span(0u64, 7u64)
+        let flipped: Vec<u8> = Vec.with_capacity(n)
+        let i: u64 = 0u64
+        while i < n {
+            if i == pos {
+                flipped.push(data[i] ^ (1u8 << bit.to_u8()))
+            } else {
+                flipped.push(data[i])
+            }
+            i += 1u64
+        }
+        ontzip.checksum.crc32c(flipped.view_of()) != ontzip.checksum.crc32c(data.view_of())
+            && ontzip.checksum.xxh64_default(flipped.view_of()) != ontzip.checksum.xxh64_default(data.view_of())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Refinement types
+// ---------------------------------------------------------------------------
+
+test "verify refinement type boundaries" {
+    assert ontzip.container.Version.check(1u8) is .Some(_)
+    assert ontzip.container.Version.check(0u8) is .None
+    assert ontzip.container.Version.check(2u8) is .None
+    assert ontzip.container.BlockSize.check(1023u32) is .None
+    assert ontzip.container.BlockSize.check(1024u32) is .Some(_)
+    assert ontzip.container.BlockSize.check(67108864u32) is .Some(_)
+    assert ontzip.container.BlockSize.check(67108865u32) is .None
+    assert ontzip.container.FileCodec.check(0u8) is .Some(_)
+    assert ontzip.container.FileCodec.check(3u8) is .Some(_)
+    assert ontzip.container.FileCodec.check(4u8) is .None
+    assert ontzip.container.FileCodec.check(255u8) is .Some(_)
+    assert ontzip.container.BlockCodec.check(3u8) is .Some(_)
+    assert ontzip.container.BlockCodec.check(4u8) is .None
+    assert ontzip.container.BlockCodec.check(255u8) is .None
+    assert ontzip.container.HdrLen.check(40u16) is .Some(_)
+    assert ontzip.container.HdrLen.check(39u16) is .None
+    assert ontzip.container.RawLen.check(0u32) is .None
+    assert ontzip.container.RawLen.check(1u32) is .Some(_)
+    assert ontzip.container.RawLen.check(268435456u32) is .Some(_)
+    assert ontzip.container.RawLen.check(268435457u32) is .None
+    assert ontzip.container.CompLen.check(0u32) is .None
+    assert ontzip.container.CompLen.check(536870912u32) is .Some(_)
+    assert ontzip.container.CompLen.check(536870913u32) is .None
+}
+
+test "verify FileHeader.make validates codec, flags and block size" {
+    let ok: bool = try {
+        let h = ontzip.container.FileHeader.make(0u8, 1u16, 1024u32)?
+        h.flags == 1u16 && h.version == 1u8
+    } catch {
+        e => err_status(e) != 2u8
+    }
+    assert ok
+    let ok_auto: bool = try {
+        let h = ontzip.container.FileHeader.make(255u8, 0u16, 8388608u32)?
+        h.codec == 255u8
+    } catch {
+        e => err_status(e) != 2u8
+    }
+    assert ok_auto
+    let bad_flags: bool = try {
+        let _ = ontzip.container.FileHeader.make(0u8, 2u16, 1024u32)?
+        false
+    } catch {
+        e => err_status(e) == 2u8
+    }
+    assert bad_flags
+    let bad_codec: bool = try {
+        let _ = ontzip.container.FileHeader.make(4u8, 1u16, 1024u32)?
+        false
+    } catch {
+        e => err_status(e) == 2u8
+    }
+    assert bad_codec
+    let bad_bs_low: bool = try {
+        let _ = ontzip.container.FileHeader.make(0u8, 1u16, 1023u32)?
+        false
+    } catch {
+        e => err_status(e) == 2u8
+    }
+    assert bad_bs_low
+    let bad_bs_high: bool = try {
+        let _ = ontzip.container.FileHeader.make(0u8, 1u16, 67108865u32)?
+        false
+    } catch {
+        e => err_status(e) == 2u8
+    }
+    assert bad_bs_high
+}
+
+// ---------------------------------------------------------------------------
+// File header / block header / footer round-trip, mutation, validation
+// ---------------------------------------------------------------------------
+
+test "verify file header round-trip and mutation rejection" {
+    verify.property(name: "verify_file_header", seed: 0x404u64, trials: 150u64) { mut t =>
+        let codecs: [u8; 5] = [0u8, 1u8, 2u8, 3u8, 255u8]
+        let codec: u8 = codecs[t.uint_span(0u64, 4u64)]
+        let flags: u16 = if t.bool() { 1u16 } else { 0u16 }
+        let sizes: [u32; 4] = [1024u32, 1025u32, 8388608u32, 67108864u32]
+        let bs: u32 = sizes[t.uint_span(0u64, 3u64)]
+        let h: ontzip.container.FileHeader = ontzip.container.FileHeader.make(codec, flags, bs) ?? return false
+        let b: std.bytes.Bytes = std.bytes.Bytes.new()
+        h.encode(mut b)
+        if b.len() != 16u64 {
+            return false
+        }
+        let data: [u8] = b.view_of()
+        let got: ontzip.container.FileHeader = ontzip.container.FileHeader.decode(data) ?? return false
+        if got.version != h.version || got.codec != h.codec || got.flags != h.flags || got.block_size != h.block_size {
+            return false
+        }
+        let pos: u64 = t.uint_span(0u64, 15u64)
+        let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+        mutated.push_bytes(data)
+        mutated.set(pos, data[pos] ^ 0xffu8)
+        decode_file_header_status(mutated.view_of()) == 2u8
+    }
+}
+
+test "verify file header truncation and field validation" {
+    let h: ontzip.container.FileHeader = ontzip.container.FileHeader.make(3u8, 1u16, 8388608u32)?
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    h.encode(mut b)
+    let data: [u8] = b.view_of()
+    let cut: u64 = 0u64
+    while cut < 16u64 {
+        assert decode_file_header_status(data[0..cut]) == 2u8
+        cut += 1u64
+    }
+    // version = 2 with valid CRC
+    let m1: std.bytes.Bytes = std.bytes.Bytes.new()
+    m1.push_bytes(data)
+    m1.set(4u64, 2u8)
+    fix_file_header_crc(mut m1)
+    assert decode_file_header_status(m1.view_of()) == 2u8
+    // codec = 4 with valid CRC
+    let m2: std.bytes.Bytes = std.bytes.Bytes.new()
+    m2.push_bytes(data)
+    m2.set(5u64, 4u8)
+    fix_file_header_crc(mut m2)
+    assert decode_file_header_status(m2.view_of()) == 2u8
+    // flags = 2 with valid CRC
+    let m3: std.bytes.Bytes = std.bytes.Bytes.new()
+    m3.push_bytes(data)
+    m3.set(6u64, 2u8)
+    fix_file_header_crc(mut m3)
+    assert decode_file_header_status(m3.view_of()) == 2u8
+    // block_size = 1023 with valid CRC
+    let m4: std.bytes.Bytes = std.bytes.Bytes.new()
+    m4.push_bytes(data)
+    patch_u32_le(mut m4, 8u64, 1023u32)
+    fix_file_header_crc(mut m4)
+    assert decode_file_header_status(m4.view_of()) == 2u8
+    // block_size = 67108865 with valid CRC
+    let m5: std.bytes.Bytes = std.bytes.Bytes.new()
+    m5.push_bytes(data)
+    patch_u32_le(mut m5, 8u64, 67108865u32)
+    fix_file_header_crc(mut m5)
+    assert decode_file_header_status(m5.view_of()) == 2u8
+    // bad magic with valid CRC
+    let m6: std.bytes.Bytes = std.bytes.Bytes.new()
+    m6.push_bytes(data)
+    m6.set(0u64, 'X')
+    fix_file_header_crc(mut m6)
+    assert decode_file_header_status(m6.view_of()) == 2u8
+}
+
+priv fn make_block_header(seq: u32, raw_len: u32, comp_len: u32, raw_crc: u32, comp_crc: u32, xxh: u64) -> ontzip.container.BlockHeader {
+    ontzip.container.BlockHeader {
+        codec: ontzip.container.BlockCodec(3u8),
+        flags: 0u8,
+        hdr_len: ontzip.container.HdrLen(40u16),
+        seq: seq,
+        raw_len: ontzip.container.RawLen(raw_len),
+        comp_len: ontzip.container.CompLen(comp_len),
+        raw_crc32c: raw_crc,
+        comp_crc32c: comp_crc,
+        raw_xxh64: xxh,
+    }
+}
+
+test "verify block header round-trip and mutation rejection" {
+    verify.property(name: "verify_block_header", seed: 0x505u64, trials: 150u64) { mut t =>
+        let raw_len: u32 = t.uint_span(1u64, 4096u64).to_u32()
+        let comp_len: u32 = t.uint_span(1u64, 8192u64).to_u32()
+        let seq: u32 = t.draw<u32>()
+        let h: ontzip.container.BlockHeader = make_block_header(seq, raw_len, comp_len, t.draw<u32>(), t.draw<u32>(), t.draw<u64>())
+        let b: std.bytes.Bytes = std.bytes.Bytes.new()
+        h.encode(mut b)
+        if b.len() != 40u64 {
+            return false
+        }
+        let data: [u8] = b.view_of()
+        let got: ontzip.container.BlockHeader = ontzip.container.BlockHeader.decode(data) ?? return false
+        if got.seq != h.seq || got.raw_len != h.raw_len || got.comp_len != h.comp_len
+            || got.raw_crc32c != h.raw_crc32c || got.comp_crc32c != h.comp_crc32c || got.raw_xxh64 != h.raw_xxh64 {
+            return false
+        }
+        let pos: u64 = t.uint_span(0u64, 39u64)
+        let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+        mutated.push_bytes(data)
+        mutated.set(pos, data[pos] ^ 0xffu8)
+        decode_block_header_status(mutated.view_of()) == 2u8
+    }
+}
+
+test "verify block header truncation and field validation" {
+    let h: ontzip.container.BlockHeader = make_block_header(7u32, 100u32, 50u32, 0x11223344u32, 0x55667788u32, 0x99aabbccddeeff00u64)
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    h.encode(mut b)
+    let data: [u8] = b.view_of()
+    let cut: u64 = 0u64
+    while cut < 40u64 {
+        assert decode_block_header_status(data[0..cut]) == 2u8
+        cut += 1u64
+    }
+    // codec = 4 with valid CRC
+    let m1: std.bytes.Bytes = std.bytes.Bytes.new()
+    m1.push_bytes(data)
+    m1.set(4u64, 4u8)
+    fix_block_header_crc(mut m1, 0u64)
+    assert decode_block_header_status(m1.view_of()) == 2u8
+    // flags = 2 with valid CRC
+    let m2: std.bytes.Bytes = std.bytes.Bytes.new()
+    m2.push_bytes(data)
+    m2.set(5u64, 2u8)
+    fix_block_header_crc(mut m2, 0u64)
+    assert decode_block_header_status(m2.view_of()) == 2u8
+    // hdr_len = 39 with valid CRC
+    let m3: std.bytes.Bytes = std.bytes.Bytes.new()
+    m3.push_bytes(data)
+    m3.set(6u64, 39u8)
+    fix_block_header_crc(mut m3, 0u64)
+    assert decode_block_header_status(m3.view_of()) == 2u8
+    // raw_len = 0 with valid CRC
+    let m4: std.bytes.Bytes = std.bytes.Bytes.new()
+    m4.push_bytes(data)
+    patch_u32_le(mut m4, 12u64, 0u32)
+    fix_block_header_crc(mut m4, 0u64)
+    assert decode_block_header_status(m4.view_of()) == 2u8
+    // raw_len = MAX_RAW_LEN + 1 with valid CRC
+    let m5: std.bytes.Bytes = std.bytes.Bytes.new()
+    m5.push_bytes(data)
+    patch_u32_le(mut m5, 12u64, 268435457u32)
+    fix_block_header_crc(mut m5, 0u64)
+    assert decode_block_header_status(m5.view_of()) == 2u8
+    // comp_len = 0 with valid CRC
+    let m6: std.bytes.Bytes = std.bytes.Bytes.new()
+    m6.push_bytes(data)
+    patch_u32_le(mut m6, 16u64, 0u32)
+    fix_block_header_crc(mut m6, 0u64)
+    assert decode_block_header_status(m6.view_of()) == 2u8
+    // comp_len = MAX_COMP_LEN + 1 with valid CRC
+    let m7: std.bytes.Bytes = std.bytes.Bytes.new()
+    m7.push_bytes(data)
+    patch_u32_le(mut m7, 16u64, 536870913u32)
+    fix_block_header_crc(mut m7, 0u64)
+    assert decode_block_header_status(m7.view_of()) == 2u8
+    // bad magic with valid CRC
+    let m8: std.bytes.Bytes = std.bytes.Bytes.new()
+    m8.push_bytes(data)
+    m8.set(0u64, 'X')
+    fix_block_header_crc(mut m8, 0u64)
+    assert decode_block_header_status(m8.view_of()) == 2u8
+}
+
+priv fn make_entry(offset: u64, comp_len: u32, raw_len: u32, raw_crc: u32, codec: u8, flags: u8) -> ontzip.container.IndexEntry {
+    ontzip.container.IndexEntry {
+        offset: offset,
+        comp_len: comp_len,
+        raw_len: raw_len,
+        raw_crc32c: raw_crc,
+        codec: codec,
+        flags: flags,
+    }
+}
+
+test "verify footer round-trip and mutation rejection" {
+    verify.property(name: "verify_footer", seed: 0x606u64, trials: 120u64) { mut t =>
+        let n: u64 = t.uint_span(0u64, 4u64)
+        let entries: Vec<ontzip.container.IndexEntry> = Vec.with_capacity(n)
+        let i: u64 = 0u64
+        while i < n {
+            let off: u64 = t.uint_span(0u64, 100000u64)
+            let cl: u32 = t.uint_span(1u64, 100000u64).to_u32()
+            let rl: u32 = t.uint_span(1u64, 100000u64).to_u32()
+            let codec: u8 = t.uint_span(0u64, 3u64).to_u8()
+            let flags: u8 = if t.bool() { 1u8 } else { 0u8 }
+            entries.push(make_entry(off, cl, rl, t.draw<u32>(), codec, flags))
+            i += 1u64
+        }
+        let total: u64 = t.uint_span(0u64, 1000000u64)
+        let b: std.bytes.Bytes = std.bytes.Bytes.new()
+        ontzip.container.encode_footer(entries.view_of(), total, mut b)
+        if b.len() != ontzip.container.footer_len(n) {
+            return false
+        }
+        let data: [u8] = b.view_of()
+        let got: ontzip.container.IndexFooter = ontzip.container.decode_footer(data) ?? return false
+        if got.total_len != total || got.entries.len() != n {
+            return false
+        }
+        let j: u64 = 0u64
+        while j < n {
+            let a: ontzip.container.IndexEntry = entries[j]
+            let c: ontzip.container.IndexEntry = got.entries[j]
+            if a.offset != c.offset || a.comp_len != c.comp_len || a.raw_len != c.raw_len
+                || a.raw_crc32c != c.raw_crc32c || a.codec != c.codec || a.flags != c.flags {
+                return false
+            }
+            j += 1u64
+        }
+        let pos: u64 = t.uint_span(0u64, data.len() - 1u64)
+        let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+        mutated.push_bytes(data)
+        mutated.set(pos, data[pos] ^ 0xffu8)
+        let st: u8 = decode_footer_status(mutated.view_of())
+        if st == 1u8 {
+            // Only the uncovered total_len field may decode; it must differ.
+            let total_at: u64 = data.len() - 16u64
+            if !(pos >= total_at && pos < total_at + 8u64) {
+                return false
+            }
+            let wrong: ontzip.container.IndexFooter = ontzip.container.decode_footer(mutated.view_of()) ?? return false
+            wrong.total_len != total
+        } else {
+            st == 2u8
+        }
+    }
+}
+
+test "verify footer field validation with valid CRC" {
+    let entries: Vec<ontzip.container.IndexEntry> = Vec.with_capacity(1u64)
+    entries.push(make_entry(16u64, 10u32, 20u32, 0x12345678u32, 3u8, 0u8))
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    ontzip.container.encode_footer(entries.view_of(), 100u64, mut b)
+    let data: [u8] = b.view_of()
+    assert decode_footer_status(data) == 1u8
+    // entry reserved != 0 with valid footer CRC
+    let m1: std.bytes.Bytes = std.bytes.Bytes.new()
+    m1.push_bytes(data)
+    m1.set(12u64 + 22u64, 1u8)
+    fix_footer_crc(mut m1, 0u64)
+    assert decode_footer_status(m1.view_of()) == 2u8
+    // entry codec = 4 with valid footer CRC
+    let m2: std.bytes.Bytes = std.bytes.Bytes.new()
+    m2.push_bytes(data)
+    m2.set(12u64 + 20u64, 4u8)
+    fix_footer_crc(mut m2, 0u64)
+    assert decode_footer_status(m2.view_of()) == 2u8
+    // entry flags = 2 with valid footer CRC
+    let m3: std.bytes.Bytes = std.bytes.Bytes.new()
+    m3.push_bytes(data)
+    m3.set(12u64 + 21u64, 2u8)
+    fix_footer_crc(mut m3, 0u64)
+    assert decode_footer_status(m3.view_of()) == 2u8
+    // entry raw_len = 0 with valid footer CRC
+    let m4: std.bytes.Bytes = std.bytes.Bytes.new()
+    m4.push_bytes(data)
+    patch_u32_le(mut m4, 12u64 + 12u64, 0u32)
+    fix_footer_crc(mut m4, 0u64)
+    assert decode_footer_status(m4.view_of()) == 2u8
+    // entry comp_len = 0 with valid footer CRC
+    let m5: std.bytes.Bytes = std.bytes.Bytes.new()
+    m5.push_bytes(data)
+    patch_u32_le(mut m5, 12u64 + 8u64, 0u32)
+    fix_footer_crc(mut m5, 0u64)
+    assert decode_footer_status(m5.view_of()) == 2u8
+    // wrong block count with valid footer CRC
+    let m6: std.bytes.Bytes = std.bytes.Bytes.new()
+    m6.push_bytes(data)
+    patch_u64_le(mut m6, 4u64, 2u64)
+    fix_footer_crc(mut m6, 0u64)
+    assert decode_footer_status(m6.view_of()) == 2u8
+    // bad end magic
+    let m7: std.bytes.Bytes = std.bytes.Bytes.new()
+    m7.push_bytes(data)
+    m7.set(data.len() - 1u64, 'X')
+    assert decode_footer_status(m7.view_of()) == 2u8
+    // trailing byte after footer
+    let m8: std.bytes.Bytes = std.bytes.Bytes.new()
+    m8.push_bytes(data)
+    m8.push_byte(0xaau8)
+    assert decode_footer_status(m8.view_of()) == 2u8
+    // truncation at every prefix
+    let cut: u64 = 0u64
+    while cut < data.len() {
+        assert decode_footer_status(data[0..cut]) == 2u8
+        cut += 1u64
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Block codecs: STORE and DELTA round-trip, corrupted payloads
+// ---------------------------------------------------------------------------
+
+test "verify store and delta block round-trip" {
+    verify.property(name: "verify_block_codec", seed: 0x707u64, trials: 150u64) { mut t =>
+        let max: u64 = t.uint_span(1u64, 600u64)
+        let raw = t.bytes(max)
+        let n: u64 = raw.len()
+        if n == 0u64 {
+            return true
+        }
+        let codec: u8 = if t.bool() { ontzip.codec.CODEC_STORE } else { ontzip.codec.CODEC_DELTA }
+        let flags: u8 = if t.bool() { 1u8 } else { 0u8 }
+        let eb: ontzip.container.EncodedBlock = ontzip.container.encode_block(0u32, codec, ontzip.codec.FORMAT_GENERIC, raw.view_of(), flags) ?? return false
+        let hdr: ontzip.container.BlockHeader = eb.header()
+        let comp: [u8] = eb.comp.view_of()
+        let d1: ontzip.container.DecodedBlock = ontzip.container.decode_block(hdr, comp) ?? return false
+        if !bytes_equal(d1.raw.view_of(), raw.view_of()) {
+            return false
+        }
+        let d2: ontzip.container.DecodedBlock = ontzip.container.decode_block_slice(hdr, comp) ?? return false
+        if !bytes_equal(d2.raw.view_of(), raw.view_of()) {
+            return false
+        }
+        let d3: ontzip.container.DecodedBlock = ontzip.container.decode_block_owned(hdr, eb.comp) ?? return false
+        bytes_equal(d3.raw.view_of(), raw.view_of())
+    }
+}
+
+test "verify corrupted block payloads fail cleanly" {
+    verify.property(name: "verify_block_corrupt", seed: 0x808u64, trials: 150u64) { mut t =>
+        let max: u64 = t.uint_span(1u64, 200u64)
+        let raw = t.bytes(max)
+        let n: u64 = raw.len()
+        if n == 0u64 {
+            return true
+        }
+        let codec: u8 = if t.bool() { ontzip.codec.CODEC_STORE } else { ontzip.codec.CODEC_DELTA }
+        let eb: ontzip.container.EncodedBlock = ontzip.container.encode_block(0u32, codec, ontzip.codec.FORMAT_GENERIC, raw.view_of(), 0u8) ?? return false
+        let hdr: ontzip.container.BlockHeader = eb.header()
+        let comp: [u8] = eb.comp.view_of()
+        if comp.len() == 0u64 {
+            return false
+        }
+        let pos: u64 = t.uint_span(0u64, comp.len() - 1u64)
+        let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+        mutated.push_bytes(comp)
+        mutated.set(pos, comp[pos] ^ 0xffu8)
+        decode_block_status(hdr, mutated.view_of()) == 2u8
+    }
+}
+
+test "verify delta codec random payloads never trap" {
+    verify.property(name: "verify_delta_fuzz", seed: 0x909u64, trials: 250u64) { mut t =>
+        let comp = t.bytes(80u64)
+        let raw_len: u64 = t.uint_span(0u64, 300u64)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let ok: bool = try {
+            ontzip.codec.delta_decode_into(comp.view_of(), raw_len, mut out)?
+            out.len() == raw_len
+        } catch {
+            e => err_status(e) == 2u8
+        }
+        ok
+    }
+}
+
+test "verify delta codec round-trip property" {
+    verify.property(name: "verify_delta_roundtrip", seed: 0xa0au64, trials: 150u64) { mut t =>
+        let max: u64 = t.uint_span(0u64, 500u64)
+        let raw = t.bytes(max)
+        let comp: std.bytes.Bytes = std.bytes.Bytes.new()
+        ontzip.codec.delta_encode_into(raw.view_of(), mut comp)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let ok: bool = try {
+            ontzip.codec.delta_decode_into(comp.view_of(), raw.len(), mut out)?
+            true
+        } catch {
+            e => err_status(e) != 2u8
+        }
+        ok && bytes_equal(out.view_of(), raw.view_of())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Container: build, round-trip, mutation, truncation, streaming, faults, fuzz
+// ---------------------------------------------------------------------------
+
+priv fn build_container(raw: [u8], codec: u8, block_size: u32, indexed: bool) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let flags: u16 = if indexed { ontzip.container.FLAG_INDEX } else { 0u16 }
+    let fh: ontzip.container.FileHeader = ontzip.container.FileHeader.make(codec, flags, block_size)?
+    fh.encode(mut out)
+    let entries: Vec<ontzip.container.IndexEntry> = Vec.with_capacity(8u64)
+    let bs: u64 = block_size.to_u64()
+    let pos: u64 = 0u64
+    let seq: u32 = 0u32
+    while pos < raw.len() {
+        let end: u64 = if pos + bs < raw.len() { pos + bs } else { raw.len() }
+        let eb: ontzip.container.EncodedBlock = ontzip.container.encode_block(seq, codec, ontzip.codec.FORMAT_GENERIC, raw[pos..end], 0u8)?
+        entries.push(ontzip.container.append_block(mut out, eb))
+        pos = end
+        seq += 1u32
+    }
+    if indexed {
+        let total: u64 = out.len() + ontzip.container.footer_len(entries.len())
+        ontzip.container.encode_footer(entries.view_of(), total, mut out)
+    }
+    out
+}
+
+test "verify container round-trip across codecs and block sizes" {
+    verify.property(name: "verify_container_roundtrip", seed: 0xb0bu64, trials: 120u64) { mut t =>
+        let max: u64 = t.uint_span(0u64, 2500u64)
+        let raw = t.bytes(max)
+        let codec: u8 = if t.bool() { ontzip.codec.CODEC_STORE } else { ontzip.codec.CODEC_DELTA }
+        let sizes: [u32; 3] = [1024u32, 2048u32, 4096u32]
+        let bs: u32 = sizes[t.uint_span(0u64, 2u64)]
+        let enc: std.bytes.Bytes = build_container(raw.view_of(), codec, bs, true) ?? return false
+        let out: std.bytes.Bytes = ontzip.container.decode_container_bytes(enc.view_of()) ?? return false
+        bytes_equal(out.view_of(), raw.view_of())
+    }
+}
+
+test "verify container streaming mode without footer" {
+    let raw: [u8; 300] = [0u8; 300]
+    let i: u64 = 0u64
+    while i < 300u64 {
+        raw[i] = ((i * 7u64 + 3u64) % 256u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = build_container(raw, ontzip.codec.CODEC_DELTA, 1024u32, false)?
+    let out: std.bytes.Bytes = ontzip.container.decode_container_bytes(enc.view_of())?
+    assert bytes_equal(out.view_of(), raw)
+    // trailing garbage after streaming blocks is rejected
+    let bad: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad.push_bytes(enc.view_of())
+    bad.push_byte(0xaau8)
+    assert decode_status(bad.view_of()) == 2u8
+}
+
+test "verify container every single-byte mutation is rejected" {
+    let raw: [u8; 1500] = [0u8; 1500]
+    let i: u64 = 0u64
+    while i < 1500u64 {
+        raw[i] = ((i * 31u64 + 17u64) % 251u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = build_container(raw, ontzip.codec.CODEC_DELTA, 1024u32, true)?
+    let data: [u8] = enc.view_of()
+    assert decode_status(data) == 1u8
+    let pos: u64 = 0u64
+    while pos < data.len() {
+        let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+        mutated.push_bytes(data)
+        mutated.set(pos, data[pos] ^ 0xffu8)
+        if decode_status(mutated.view_of()) != 2u8 {
+            assert false
+        }
+        pos += 1u64
+    }
+}
+
+test "verify container every prefix truncation is rejected" {
+    let raw: [u8; 1500] = [0u8; 1500]
+    let i: u64 = 0u64
+    while i < 1500u64 {
+        raw[i] = ((i * 13u64 + 5u64) % 256u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = build_container(raw, ontzip.codec.CODEC_DELTA, 1024u32, true)?
+    let data: [u8] = enc.view_of()
+    let cut: u64 = 0u64
+    while cut < data.len() {
+        if decode_status(data[0..cut]) != 2u8 {
+            assert false
+        }
+        cut += 1u64
+    }
+}
+
+test "verify container explicit seq, length and CRC faults" {
+    let raw: [u8; 1500] = [0u8; 1500]
+    let i: u64 = 0u64
+    while i < 1500u64 {
+        raw[i] = ((i * 5u64 + 1u64) % 256u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = build_container(raw, ontzip.codec.CODEC_DELTA, 1024u32, true)?
+    let data: [u8] = enc.view_of()
+    assert decode_status(data) == 1u8
+    let f0: u64 = 16u64
+    let f1: u64 = 16u64 + 40u64 + data[16u64 + 16u64].to_u64() + (data[16u64 + 17u64].to_u64() << 8u64) + (data[16u64 + 18u64].to_u64() << 16u64) + (data[16u64 + 19u64].to_u64() << 24u64)
+    // reorder seq: swap seq fields and fix both header CRCs
+    let swapped: std.bytes.Bytes = std.bytes.Bytes.new()
+    swapped.push_bytes(data)
+    let s0: u32 = ontzip.container.read_u32_le(data, f0 + 8u64)
+    let s1: u32 = ontzip.container.read_u32_le(data, f1 + 8u64)
+    patch_u32_le(mut swapped, f0 + 8u64, s1)
+    patch_u32_le(mut swapped, f1 + 8u64, s0)
+    fix_block_header_crc(mut swapped, f0)
+    fix_block_header_crc(mut swapped, f1)
+    assert decode_status(swapped.view_of()) == 2u8
+    // duplicate seq: second frame claims seq 0
+    let dup: std.bytes.Bytes = std.bytes.Bytes.new()
+    dup.push_bytes(data)
+    patch_u32_le(mut dup, f1 + 8u64, 0u32)
+    fix_block_header_crc(mut dup, f1)
+    assert decode_status(dup.view_of()) == 2u8
+    // oversized raw_len (MAX_RAW_LEN + 1) with valid header CRC
+    let big_raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    big_raw.push_bytes(data)
+    patch_u32_le(mut big_raw, f0 + 12u64, 268435457u32)
+    fix_block_header_crc(mut big_raw, f0)
+    assert decode_status(big_raw.view_of()) == 2u8
+    // oversized comp_len (MAX_COMP_LEN + 1) with valid header CRC
+    let big_comp: std.bytes.Bytes = std.bytes.Bytes.new()
+    big_comp.push_bytes(data)
+    patch_u32_le(mut big_comp, f0 + 16u64, 536870913u32)
+    fix_block_header_crc(mut big_comp, f0)
+    assert decode_status(big_comp.view_of()) == 2u8
+    // raw_len field larger than actual (still within refinement range) with valid header CRC
+    let wrong_raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    wrong_raw.push_bytes(data)
+    patch_u32_le(mut wrong_raw, f0 + 12u64, 2000u32)
+    fix_block_header_crc(mut wrong_raw, f0)
+    assert decode_status(wrong_raw.view_of()) == 2u8
+    // corrupt raw CRC field with valid header CRC
+    let bad_raw_crc: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_raw_crc.push_bytes(data)
+    patch_u32_le(mut bad_raw_crc, f0 + 20u64, ontzip.container.read_u32_le(data, f0 + 20u64) ^ 1u32)
+    fix_block_header_crc(mut bad_raw_crc, f0)
+    assert decode_status(bad_raw_crc.view_of()) == 2u8
+    // corrupt comp CRC field with valid header CRC
+    let bad_comp_crc: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_comp_crc.push_bytes(data)
+    patch_u32_le(mut bad_comp_crc, f0 + 24u64, ontzip.container.read_u32_le(data, f0 + 24u64) ^ 1u32)
+    fix_block_header_crc(mut bad_comp_crc, f0)
+    assert decode_status(bad_comp_crc.view_of()) == 2u8
+    // corrupt xxh64 field with valid header CRC
+    let bad_xxh: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_xxh.push_bytes(data)
+    patch_u64_le(mut bad_xxh, f0 + 28u64, ontzip.container.read_u64_le(data, f0 + 28u64) ^ 1u64)
+    fix_block_header_crc(mut bad_xxh, f0)
+    assert decode_status(bad_xxh.view_of()) == 2u8
+    // corrupt footer entry offset with valid footer CRC
+    let footer_at: u64 = data.len() - ontzip.container.footer_len(2u64)
+    let bad_footer: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_footer.push_bytes(data)
+    patch_u64_le(mut bad_footer, footer_at + 12u64, ontzip.container.read_u64_le(data, footer_at + 12u64) + 1u64)
+    fix_footer_crc(mut bad_footer, footer_at)
+    assert decode_status(bad_footer.view_of()) == 2u8
+    // wrong footer total_len with valid footer CRC
+    let bad_total: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_total.push_bytes(data)
+    patch_u64_le(mut bad_total, data.len() - 16u64, data.len() + 1u64)
+    fix_footer_crc(mut bad_total, footer_at)
+    assert decode_status(bad_total.view_of()) == 2u8
+    // wrong footer block count with valid footer CRC
+    let bad_count: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_count.push_bytes(data)
+    patch_u64_le(mut bad_count, footer_at + 4u64, 3u64)
+    fix_footer_crc(mut bad_count, footer_at)
+    assert decode_status(bad_count.view_of()) == 2u8
+}
+
+test "verify container random bytes never trap" {
+    verify.property(name: "verify_container_fuzz", seed: 0xc0cu64, trials: 300u64) { mut t =>
+        let max: u64 = t.uint_span(0u64, 500u64)
+        let data = t.bytes(max)
+        let st: u8 = decode_status(data.view_of())
+        st == 1u8 || st == 2u8
+    }
+}
+
+test "verify container random corruptions fail cleanly" {
+    verify.property(name: "verify_container_corrupt", seed: 0xd0du64, trials: 150u64) { mut t =>
+        let max: u64 = t.uint_span(0u64, 1200u64)
+        let raw = t.bytes(max)
+        let codec: u8 = if t.bool() { ontzip.codec.CODEC_STORE } else { ontzip.codec.CODEC_DELTA }
+        let enc: std.bytes.Bytes = build_container(raw.view_of(), codec, 1024u32, true) ?? return false
+        let data: [u8] = enc.view_of()
+        if data.len() == 0u64 {
+            return false
+        }
+        let mode: u64 = t.uint_span(0u64, 2u64)
+        if mode == 0u64 {
+            let pos: u64 = t.uint_span(0u64, data.len() - 1u64)
+            let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+            mutated.push_bytes(data)
+            mutated.set(pos, data[pos] ^ t.uint_span(1u64, 255u64).to_u8())
+            decode_status(mutated.view_of()) == 2u8
+        } else if mode == 1u64 {
+            let cut: u64 = t.uint_span(0u64, data.len() - 1u64)
+            decode_status(data[0..cut]) == 2u8
+        } else {
+            let extra_len: u64 = t.uint_span(1u64, 8u64)
+            let extra: Vec<u8> = Vec.with_capacity(extra_len)
+            let k: u64 = 0u64
+            while k < extra_len {
+                extra.push(t.uint_span(0u64, 255u64).to_u8())
+                k += 1u64
+            }
+            let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+            mutated.push_bytes(data)
+            mutated.push_bytes(extra.view_of())
+            decode_status(mutated.view_of()) == 2u8
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// verify.spec model of the ONTZ v1 container state machine (spine's format)
+// ---------------------------------------------------------------------------
+
+const M_MAX_BLOCKS: u64 = 4u64
+
+const F_NONE: u8 = 0u8
+const F_EMPTY: u8 = 1u8
+const F_BAD_MAGIC: u8 = 2u8
+const F_BAD_VERSION: u8 = 3u8
+const F_BAD_CODEC: u8 = 4u8
+const F_BAD_FLAGS: u8 = 5u8
+const F_BAD_BLOCK_SIZE: u8 = 6u8
+const F_BAD_HEADER_CRC: u8 = 7u8
+const F_RAW_CRC: u8 = 8u8
+const F_COMP_CRC: u8 = 9u8
+const F_BLOCK_HDR_CRC: u8 = 10u8
+const F_TRUNC_HEADER: u8 = 11u8
+const F_TRUNC_FRAME: u8 = 12u8
+const F_TRUNC_FOOTER: u8 = 13u8
+const F_REORDER: u8 = 14u8
+const F_DUP_SEQ: u8 = 15u8
+const F_OVERSIZED_RAW: u8 = 16u8
+const F_OVERSIZED_COMP: u8 = 17u8
+const F_FOOTER_CRC: u8 = 18u8
+const F_FOOTER_COUNT: u8 = 19u8
+const F_FOOTER_TOTAL: u8 = 20u8
+const F_FOOTER_MAGIC: u8 = 21u8
+const F_TRAILING: u8 = 22u8
+
+const E_NONE: u8 = 0u8
+const E_BAD_MAGIC: u8 = 1u8
+const E_BAD_VERSION: u8 = 2u8
+const E_BAD_CODEC: u8 = 3u8
+const E_BAD_FLAGS: u8 = 4u8
+const E_BAD_BLOCK_SIZE: u8 = 5u8
+const E_BAD_HEADER_CRC: u8 = 6u8
+const E_TRUNCATED: u8 = 7u8
+const E_BAD_SEQ: u8 = 8u8
+const E_BAD_LENGTH: u8 = 9u8
+const E_BAD_RAW_CRC: u8 = 10u8
+const E_BAD_COMP_CRC: u8 = 11u8
+const E_BAD_FOOTER: u8 = 12u8
+const E_TRAILING: u8 = 13u8
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct MBlock {
+    pub seq: u8,
+    pub raw_len: u8,
+    pub comp_len: u8,
+    pub raw_len_field: u8,
+    pub comp_len_field: u8,
+    pub raw_crc_ok: bool,
+    pub comp_crc_ok: bool,
+    pub hdr_crc_ok: bool,
+    pub data_id: u8,
+}
+
+pub fn MBlock.zero() -> MBlock {
+    MBlock {
+        seq: 0u8,
+        raw_len: 0u8,
+        comp_len: 0u8,
+        raw_len_field: 0u8,
+        comp_len_field: 0u8,
+        raw_crc_ok: true,
+        comp_crc_ok: true,
+        hdr_crc_ok: true,
+        data_id: 0u8,
+    }
+}
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct MState {
+    pub header: u8,
+    pub n_blocks: u8,
+    pub blocks: [MBlock; 4],
+    pub footer: u8,
+    pub trunc: u8,
+    pub fault: u8,
+    pub verdict: u8,
+    pub err: u8,
+    pub raw_hash: u64,
+    pub expected_hash: u64,
+    pub raw_len: u16,
+    pub expected_len: u16,
+}
+
+@derive(Copy, Eq, Ord, Hash)
+pub enum MAct {
+    InitHeader,
+    BadHeaderMagic,
+    BadHeaderVersion,
+    BadHeaderCodec,
+    BadHeaderFlags,
+    BadBlockSize,
+    BadHeaderCrc,
+    AppendBlock { raw_len: u8 },
+    CorruptRawCrc { idx: u8 },
+    CorruptCompCrc { idx: u8 },
+    CorruptBlockHdrCrc { idx: u8 },
+    Truncate { kind: u8 },
+    ReorderSeq { lo: u8, hi: u8 },
+    DuplicateSeq { idx: u8 },
+    OversizedRawLen { idx: u8 },
+    OversizedCompLen { idx: u8 },
+    AppendFooter,
+    CorruptFooterCrc,
+    FooterWrongCount,
+    FooterWrongTotalLen,
+    FooterWrongMagic,
+    AppendTrailingGarbage,
+}
+
+@derive(Copy)
+pub struct MModel {
+    pub max_blocks: u8,
+}
+
+@overflow(wrap)
+pub fn m_hash_byte(h: u64, b: u8) -> u64 {
+    (h ^ b.to_u64()) * 0x100000001b3u64
+}
+
+pub fn m_init_state() -> MState {
+    let z: MBlock = MBlock.zero()
+    let s: MState = MState {
+        header: 0u8,
+        n_blocks: 0u8,
+        blocks: [z, z, z, z],
+        footer: 0u8,
+        trunc: 0u8,
+        fault: F_EMPTY,
+        verdict: 0u8,
+        err: 0u8,
+        raw_hash: 0u64,
+        expected_hash: 0xcbf29ce484222325u64,
+        raw_len: 0u16,
+        expected_len: 0u16,
+    }
+    m_finalize(s)
+}
+
+pub fn m_decode(s: MState) -> (u8, u8, u64, u16) {
+    if s.header == 0u8 || s.header == 2u8 {
+        return (2u8, E_BAD_MAGIC, 0u64, 0u16)
+    }
+    if s.header == 3u8 {
+        return (2u8, E_BAD_VERSION, 0u64, 0u16)
+    }
+    if s.header == 4u8 {
+        return (2u8, E_BAD_CODEC, 0u64, 0u16)
+    }
+    if s.header == 5u8 {
+        return (2u8, E_BAD_FLAGS, 0u64, 0u16)
+    }
+    if s.header == 6u8 {
+        return (2u8, E_BAD_BLOCK_SIZE, 0u64, 0u16)
+    }
+    if s.header == 7u8 {
+        return (2u8, E_BAD_HEADER_CRC, 0u64, 0u16)
+    }
+    if s.trunc == 1u8 {
+        return (2u8, E_TRUNCATED, 0u64, 0u16)
+    }
+    let i: u64 = 0u64
+    let n: u64 = s.n_blocks.to_u64()
+    let h: u64 = 0xcbf29ce484222325u64
+    let len: u16 = 0u16
+    while i < n {
+        let b: MBlock = s.blocks[i]
+        if s.trunc == 2u8 && i + 1u64 == n {
+            return (2u8, E_TRUNCATED, 0u64, 0u16)
+        }
+        if !b.hdr_crc_ok {
+            return (2u8, E_BAD_HEADER_CRC, 0u64, 0u16)
+        }
+        if b.seq.to_u64() != i {
+            return (2u8, E_BAD_SEQ, 0u64, 0u16)
+        }
+        if b.raw_len_field != b.raw_len || b.comp_len_field != b.comp_len {
+            return (2u8, E_BAD_LENGTH, 0u64, 0u16)
+        }
+        if !b.comp_crc_ok {
+            return (2u8, E_BAD_COMP_CRC, 0u64, 0u16)
+        }
+        if !b.raw_crc_ok {
+            return (2u8, E_BAD_RAW_CRC, 0u64, 0u16)
+        }
+        let k: u64 = 0u64
+        while k < b.raw_len.to_u64() {
+            h = m_hash_byte(h, b.data_id)
+            k += 1u64
+        }
+        len += b.raw_len.to_u16()
+        i += 1u64
+    }
+    if s.trunc == 2u8 || s.trunc == 3u8 {
+        return (2u8, E_TRUNCATED, 0u64, 0u16)
+    }
+    if s.footer == 2u8 {
+        return (2u8, E_BAD_FOOTER, 0u64, 0u16)
+    }
+    if s.footer == 3u8 {
+        return (2u8, E_BAD_FOOTER, 0u64, 0u16)
+    }
+    if s.footer == 4u8 {
+        return (2u8, E_BAD_FOOTER, 0u64, 0u16)
+    }
+    if s.footer == 5u8 {
+        return (2u8, E_BAD_FOOTER, 0u64, 0u16)
+    }
+    if s.footer == 6u8 {
+        return (2u8, E_TRAILING, 0u64, 0u16)
+    }
+    (1u8, E_NONE, h, len)
+}
+
+pub fn m_finalize(s: MState) -> MState {
+    let (v, e, h, l) = m_decode(s)
+    MState { verdict: v, err: e, raw_hash: h, raw_len: l, ..s }
+}
+
+pub fn m_is_valid(s: MState) -> bool {
+    if s.header != 1u8 || s.trunc != 0u8 || s.footer >= 2u8 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < s.n_blocks.to_u64() {
+        let b: MBlock = s.blocks[i]
+        if b.seq.to_u64() != i || b.raw_len_field != b.raw_len || b.comp_len_field != b.comp_len
+            || !b.raw_crc_ok || !b.comp_crc_ok || !b.hdr_crc_ok {
+            return false
+        }
+        i += 1u64
+    }
+    s.raw_hash == s.expected_hash && s.raw_len == s.expected_len
+}
+
+pub fn m_step_header(s: MState, a: MAct) -> Option<MState> {
+    match a {
+        MAct.InitHeader => {
+            let ns: MState = MState { header: 1u8, fault: F_NONE, ..s }
+            Option.Some(m_finalize(ns))
+        },
+        MAct.BadHeaderMagic => {
+            let ns: MState = MState { header: 2u8, fault: F_BAD_MAGIC, ..s }
+            Option.Some(m_finalize(ns))
+        },
+        MAct.BadHeaderVersion => {
+            let ns: MState = MState { header: 3u8, fault: F_BAD_VERSION, ..s }
+            Option.Some(m_finalize(ns))
+        },
+        MAct.BadHeaderCodec => {
+            let ns: MState = MState { header: 4u8, fault: F_BAD_CODEC, ..s }
+            Option.Some(m_finalize(ns))
+        },
+        MAct.BadHeaderFlags => {
+            let ns: MState = MState { header: 5u8, fault: F_BAD_FLAGS, ..s }
+            Option.Some(m_finalize(ns))
+        },
+        MAct.BadBlockSize => {
+            let ns: MState = MState { header: 6u8, fault: F_BAD_BLOCK_SIZE, ..s }
+            Option.Some(m_finalize(ns))
+        },
+        MAct.BadHeaderCrc => {
+            let ns: MState = MState { header: 7u8, fault: F_BAD_HEADER_CRC, ..s }
+            Option.Some(m_finalize(ns))
+        },
+        _ => Option.None,
+    }
+}
+
+pub fn m_append_block(m: MModel, s: MState, raw_len: u8) -> Option<MState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if s.footer != 0u8 || s.trunc != 0u8 || n >= m.max_blocks.to_u64() || raw_len < 1u8 || raw_len > 2u8 {
+        return Option.None
+    }
+    let b: MBlock = MBlock {
+        seq: n.to_u8(),
+        raw_len: raw_len,
+        comp_len: raw_len + 1u8,
+        raw_len_field: raw_len,
+        comp_len_field: raw_len + 1u8,
+        raw_crc_ok: true,
+        comp_crc_ok: true,
+        hdr_crc_ok: true,
+        data_id: (n + 1u64).to_u8(),
+    }
+    let blocks: [MBlock; 4] = s.blocks
+    blocks[n] = b
+    let eh: u64 = s.expected_hash
+    let k: u64 = 0u64
+    while k < raw_len.to_u64() {
+        eh = m_hash_byte(eh, b.data_id)
+        k += 1u64
+    }
+    let ns: MState = MState {
+        n_blocks: (n + 1u64).to_u8(),
+        blocks: blocks,
+        expected_hash: eh,
+        expected_len: s.expected_len + raw_len.to_u16(),
+        ..s
+    }
+    Option.Some(m_finalize(ns))
+}
+
+pub fn m_corrupt_crc(s: MState, idx: u8, is_raw: bool) -> Option<MState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if idx.to_u64() >= n || s.trunc != 0u8 {
+        return Option.None
+    }
+    let blocks: [MBlock; 4] = s.blocks
+    let b: MBlock = blocks[idx.to_u64()]
+    if is_raw {
+        blocks[idx.to_u64()] = MBlock { raw_crc_ok: false, ..b }
+        let ns: MState = MState { blocks: blocks, fault: F_RAW_CRC, ..s }
+        Option.Some(m_finalize(ns))
+    } else {
+        blocks[idx.to_u64()] = MBlock { comp_crc_ok: false, ..b }
+        let ns: MState = MState { blocks: blocks, fault: F_COMP_CRC, ..s }
+        Option.Some(m_finalize(ns))
+    }
+}
+
+pub fn m_corrupt_hdr_crc(s: MState, idx: u8) -> Option<MState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if idx.to_u64() >= n || s.trunc != 0u8 {
+        return Option.None
+    }
+    let blocks: [MBlock; 4] = s.blocks
+    let b: MBlock = blocks[idx.to_u64()]
+    blocks[idx.to_u64()] = MBlock { hdr_crc_ok: false, ..b }
+    let ns: MState = MState { blocks: blocks, fault: F_BLOCK_HDR_CRC, ..s }
+    Option.Some(m_finalize(ns))
+}
+
+pub fn m_truncate(s: MState, kind: u8) -> Option<MState> {
+    if s.trunc != 0u8 {
+        return Option.None
+    }
+    if kind == 1u8 {
+        let ns: MState = MState { trunc: 1u8, fault: F_TRUNC_HEADER, ..s }
+        return Option.Some(m_finalize(ns))
+    }
+    if kind == 2u8 {
+        if s.n_blocks == 0u8 {
+            return Option.None
+        }
+        let ns: MState = MState { trunc: 2u8, fault: F_TRUNC_FRAME, ..s }
+        return Option.Some(m_finalize(ns))
+    }
+    if kind == 3u8 {
+        if s.footer != 1u8 {
+            return Option.None
+        }
+        let ns: MState = MState { trunc: 3u8, fault: F_TRUNC_FOOTER, ..s }
+        return Option.Some(m_finalize(ns))
+    }
+    Option.None
+}
+
+pub fn m_reorder(s: MState, lo: u8, hi: u8) -> Option<MState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if s.trunc != 0u8 || lo.to_u64() >= hi.to_u64() || hi.to_u64() >= n {
+        return Option.None
+    }
+    let blocks: [MBlock; 4] = s.blocks
+    let a: MBlock = blocks[lo.to_u64()]
+    let b: MBlock = blocks[hi.to_u64()]
+    blocks[lo.to_u64()] = MBlock { seq: b.seq, ..a }
+    blocks[hi.to_u64()] = MBlock { seq: a.seq, ..b }
+    let ns: MState = MState { blocks: blocks, fault: F_REORDER, ..s }
+    Option.Some(m_finalize(ns))
+}
+
+pub fn m_duplicate(s: MState, idx: u8) -> Option<MState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if s.trunc != 0u8 || idx == 0u8 || idx.to_u64() >= n {
+        return Option.None
+    }
+    let blocks: [MBlock; 4] = s.blocks
+    let prev: MBlock = blocks[idx.to_u64() - 1u64]
+    let cur: MBlock = blocks[idx.to_u64()]
+    blocks[idx.to_u64()] = MBlock { seq: prev.seq, ..cur }
+    let ns: MState = MState { blocks: blocks, fault: F_DUP_SEQ, ..s }
+    Option.Some(m_finalize(ns))
+}
+
+pub fn m_oversized(s: MState, idx: u8, is_raw: bool) -> Option<MState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if s.trunc != 0u8 || idx.to_u64() >= n {
+        return Option.None
+    }
+    let blocks: [MBlock; 4] = s.blocks
+    let b: MBlock = blocks[idx.to_u64()]
+    if is_raw {
+        blocks[idx.to_u64()] = MBlock { raw_len_field: 250u8, ..b }
+        let ns: MState = MState { blocks: blocks, fault: F_OVERSIZED_RAW, ..s }
+        Option.Some(m_finalize(ns))
+    } else {
+        blocks[idx.to_u64()] = MBlock { comp_len_field: 250u8, ..b }
+        let ns: MState = MState { blocks: blocks, fault: F_OVERSIZED_COMP, ..s }
+        Option.Some(m_finalize(ns))
+    }
+}
+
+pub fn m_footer_fault(s: MState, footer: u8, fault: u8) -> Option<MState> {
+    if s.footer != 1u8 || s.trunc != 0u8 {
+        return Option.None
+    }
+    let ns: MState = MState { footer: footer, fault: fault, ..s }
+    Option.Some(m_finalize(ns))
+}
+
+pub fn m_step(m: MModel, s: MState, a: MAct) -> Option<MState> {
+    if s.header == 0u8 {
+        return m_step_header(s, a)
+    }
+    if s.header != 1u8 || s.fault != F_NONE {
+        return Option.None
+    }
+    match a {
+        MAct.AppendBlock { raw_len } => m_append_block(m, s, raw_len),
+        MAct.CorruptRawCrc { idx } => m_corrupt_crc(s, idx, true),
+        MAct.CorruptCompCrc { idx } => m_corrupt_crc(s, idx, false),
+        MAct.CorruptBlockHdrCrc { idx } => m_corrupt_hdr_crc(s, idx),
+        MAct.Truncate { kind } => m_truncate(s, kind),
+        MAct.ReorderSeq { lo, hi } => m_reorder(s, lo, hi),
+        MAct.DuplicateSeq { idx } => m_duplicate(s, idx),
+        MAct.OversizedRawLen { idx } => m_oversized(s, idx, true),
+        MAct.OversizedCompLen { idx } => m_oversized(s, idx, false),
+        MAct.AppendFooter => {
+            if s.footer != 0u8 || s.trunc != 0u8 {
+                return Option.None
+            }
+            let ns: MState = MState { footer: 1u8, ..s }
+            Option.Some(m_finalize(ns))
+        },
+        MAct.CorruptFooterCrc => m_footer_fault(s, 2u8, F_FOOTER_CRC),
+        MAct.FooterWrongCount => m_footer_fault(s, 3u8, F_FOOTER_COUNT),
+        MAct.FooterWrongTotalLen => m_footer_fault(s, 4u8, F_FOOTER_TOTAL),
+        MAct.FooterWrongMagic => m_footer_fault(s, 5u8, F_FOOTER_MAGIC),
+        MAct.AppendTrailingGarbage => m_footer_fault(s, 6u8, F_TRAILING),
+        _ => Option.None,
+    }
+}
+
+pub fn m_actions(m: MModel, s: MState, mut out: Vec<MAct>) {
+    if s.header == 0u8 {
+        out.push(MAct.InitHeader)
+        out.push(MAct.BadHeaderMagic)
+        out.push(MAct.BadHeaderVersion)
+        out.push(MAct.BadHeaderCodec)
+        out.push(MAct.BadHeaderFlags)
+        out.push(MAct.BadBlockSize)
+        out.push(MAct.BadHeaderCrc)
+        return
+    }
+    if s.header != 1u8 || s.fault != F_NONE {
+        return
+    }
+    let n: u64 = s.n_blocks.to_u64()
+    if s.footer == 0u8 && s.trunc == 0u8 && n < m.max_blocks.to_u64() {
+        out.push(MAct.AppendBlock { raw_len: 1u8 })
+        out.push(MAct.AppendBlock { raw_len: 2u8 })
+    }
+    if s.trunc == 0u8 {
+        let i: u64 = 0u64
+        while i < n {
+            out.push(MAct.CorruptRawCrc { idx: i.to_u8() })
+            out.push(MAct.CorruptCompCrc { idx: i.to_u8() })
+            out.push(MAct.CorruptBlockHdrCrc { idx: i.to_u8() })
+            out.push(MAct.OversizedRawLen { idx: i.to_u8() })
+            out.push(MAct.OversizedCompLen { idx: i.to_u8() })
+            i += 1u64
+        }
+        out.push(MAct.Truncate { kind: 1u8 })
+        if n >= 1u64 {
+            out.push(MAct.Truncate { kind: 2u8 })
+        }
+        if s.footer == 1u8 {
+            out.push(MAct.Truncate { kind: 3u8 })
+        }
+        let lo: u64 = 0u64
+        while lo < n {
+            let hi: u64 = lo + 1u64
+            while hi < n {
+                out.push(MAct.ReorderSeq { lo: lo.to_u8(), hi: hi.to_u8() })
+                hi += 1u64
+            }
+            lo += 1u64
+        }
+        let d: u64 = 1u64
+        while d < n {
+            out.push(MAct.DuplicateSeq { idx: d.to_u8() })
+            d += 1u64
+        }
+    }
+    if s.footer == 0u8 && s.trunc == 0u8 {
+        out.push(MAct.AppendFooter)
+    }
+    if s.footer == 1u8 && s.trunc == 0u8 {
+        out.push(MAct.CorruptFooterCrc)
+        out.push(MAct.FooterWrongCount)
+        out.push(MAct.FooterWrongTotalLen)
+        out.push(MAct.FooterWrongMagic)
+        out.push(MAct.AppendTrailingGarbage)
+    }
+}
+
+pub fn m_check(m: MModel, s: MState, mut broken: Vec<verify.FailureId>) {
+    if s.n_blocks.to_u64() > m.max_blocks.to_u64() {
+        broken.push(verify.FailureId.invariant("bounds", verify.FailureKind.Custom("too-many-blocks")))
+    }
+    if s.verdict == 0u8 {
+        broken.push(verify.FailureId.invariant("verdict", verify.FailureKind.Custom("undecided")))
+    }
+    if s.verdict == 1u8 {
+        if s.err != E_NONE {
+            broken.push(verify.FailureId.invariant("verdict", verify.FailureKind.Custom("ok-with-error")))
+        }
+        if s.header != 1u8 || s.trunc != 0u8 || s.footer >= 2u8 || s.fault != F_NONE {
+            broken.push(verify.FailureId.invariant("state", verify.FailureKind.Custom("ok-invalid-state")))
+        }
+        if s.raw_hash != s.expected_hash || s.raw_len != s.expected_len {
+            broken.push(verify.FailureId.invariant("reconstruct", verify.FailureKind.Custom("ok-reconstruct-mismatch")))
+        }
+        let i: u64 = 0u64
+        while i < s.n_blocks.to_u64() {
+            let b: MBlock = s.blocks[i]
+            if b.seq.to_u64() != i || b.raw_len_field != b.raw_len || b.comp_len_field != b.comp_len
+                || !b.raw_crc_ok || !b.comp_crc_ok || !b.hdr_crc_ok {
+                broken.push(verify.FailureId.invariant("block", verify.FailureKind.Custom("ok-invalid-block")))
+            }
+            i += 1u64
+        }
+    }
+    if s.verdict == 2u8 {
+        if s.err == E_NONE {
+            broken.push(verify.FailureId.invariant("verdict", verify.FailureKind.Custom("err-without-code")))
+        }
+        if m_is_valid(s) {
+            broken.push(verify.FailureId.invariant("verdict", verify.FailureKind.Custom("false-reject")))
+        }
+    }
+    if s.fault == F_NONE && s.verdict != 1u8 {
+        broken.push(verify.FailureId.invariant("fault", verify.FailureKind.Custom("clean-not-ok")))
+    }
+    if s.fault != F_NONE && s.verdict != 2u8 {
+        broken.push(verify.FailureId.invariant("fault", verify.FailureKind.Custom("fault-not-caught")))
+    }
+    let (v, e, h, l) = m_decode(s)
+    if v != s.verdict || e != s.err || (v == 1u8 && (h != s.raw_hash || l != s.raw_len)) {
+        broken.push(verify.FailureId.invariant("decode", verify.FailureKind.Custom("decode-mismatch")))
+    }
+}
+
+impl verify.Model<MState, MAct> for MModel {
+    fn init(m: Self, mut out: Vec<MState>) {
+        out.push(m_init_state())
+    }
+    fn actions(m: Self, s: MState, mut out: Vec<MAct>) {
+        m_actions(m, s, mut out)
+    }
+    fn step(m: Self, s: MState, a: MAct) -> Option<MState> {
+        m_step(m, s, a)
+    }
+    fn check(m: Self, s: MState, mut broken: Vec<verify.FailureId>) {
+        m_check(m, s, mut broken)
+    }
+}
+
+impl verify.Named<MAct> for MModel {
+    fn action_name(_m: Self, a: MAct) -> str {
+        match a {
+            MAct.InitHeader => "init-header",
+            MAct.BadHeaderMagic => "bad-header-magic",
+            MAct.BadHeaderVersion => "bad-header-version",
+            MAct.BadHeaderCodec => "bad-header-codec",
+            MAct.BadHeaderFlags => "bad-header-flags",
+            MAct.BadBlockSize => "bad-block-size",
+            MAct.BadHeaderCrc => "bad-header-crc",
+            MAct.AppendBlock { raw_len } => "append-block-${raw_len}",
+            MAct.CorruptRawCrc { idx } => "corrupt-raw-crc-${idx}",
+            MAct.CorruptCompCrc { idx } => "corrupt-comp-crc-${idx}",
+            MAct.CorruptBlockHdrCrc { idx } => "corrupt-block-hdr-crc-${idx}",
+            MAct.Truncate { kind } => "truncate-${kind}",
+            MAct.ReorderSeq { lo, hi } => "reorder-seq-${lo}-${hi}",
+            MAct.DuplicateSeq { idx } => "duplicate-seq-${idx}",
+            MAct.OversizedRawLen { idx } => "oversized-raw-len-${idx}",
+            MAct.OversizedCompLen { idx } => "oversized-comp-len-${idx}",
+            MAct.AppendFooter => "append-footer",
+            MAct.CorruptFooterCrc => "corrupt-footer-crc",
+            MAct.FooterWrongCount => "footer-wrong-count",
+            MAct.FooterWrongTotalLen => "footer-wrong-total-len",
+            MAct.FooterWrongMagic => "footer-wrong-magic",
+            MAct.AppendTrailingGarbage => "append-trailing-garbage",
+        }
+    }
+}
+
+/// Materializes an abstract state into spine-format ONTZ v1 bytes (with the injected fault).
+pub fn m_materialize(s: MState) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    if s.header == 0u8 {
+        return out
+    }
+    if s.header == 2u8 {
+        let fh: ontzip.container.FileHeader = ontzip.container.FileHeader.make(3u8, 1u16, 1024u32)?
+        fh.encode(mut out)
+        out.set(0u64, 'X')
+        fix_file_header_crc(mut out)
+        return out
+    }
+    if s.header == 3u8 {
+        let fh: ontzip.container.FileHeader = ontzip.container.FileHeader.make(3u8, 1u16, 1024u32)?
+        fh.encode(mut out)
+        out.set(4u64, 2u8)
+        fix_file_header_crc(mut out)
+        return out
+    }
+    if s.header == 4u8 {
+        let fh: ontzip.container.FileHeader = ontzip.container.FileHeader.make(3u8, 1u16, 1024u32)?
+        fh.encode(mut out)
+        out.set(5u64, 4u8)
+        fix_file_header_crc(mut out)
+        return out
+    }
+    if s.header == 5u8 {
+        let fh: ontzip.container.FileHeader = ontzip.container.FileHeader.make(3u8, 1u16, 1024u32)?
+        fh.encode(mut out)
+        out.set(6u64, 2u8)
+        fix_file_header_crc(mut out)
+        return out
+    }
+    if s.header == 6u8 {
+        let fh: ontzip.container.FileHeader = ontzip.container.FileHeader.make(3u8, 1u16, 1024u32)?
+        fh.encode(mut out)
+        patch_u32_le(mut out, 8u64, 512u32)
+        fix_file_header_crc(mut out)
+        return out
+    }
+    if s.header == 7u8 {
+        let fh: ontzip.container.FileHeader = ontzip.container.FileHeader.make(3u8, 1u16, 1024u32)?
+        fh.encode(mut out)
+        out.set(12u64, out.byte(12u64) ^ 0xffu8)
+        return out
+    }
+    let flags: u16 = if s.footer >= 1u8 { ontzip.container.FLAG_INDEX } else { 0u16 }
+    let fh: ontzip.container.FileHeader = ontzip.container.FileHeader.make(ontzip.codec.CODEC_DELTA, flags, 1024u32)?
+    fh.encode(mut out)
+    let entries: Vec<ontzip.container.IndexEntry> = Vec.with_capacity(4u64)
+    let n: u64 = s.n_blocks.to_u64()
+    let i: u64 = 0u64
+    let last_frame_start: u64 = 0u64
+    while i < n {
+        let b: MBlock = s.blocks[i]
+        last_frame_start = out.len()
+        let raw: Vec<u8> = Vec.with_capacity(b.raw_len.to_u64())
+        let k: u64 = 0u64
+        while k < b.raw_len.to_u64() {
+            raw.push(b.data_id)
+            k += 1u64
+        }
+        let eb: ontzip.container.EncodedBlock = ontzip.container.encode_block(b.seq.to_u32(), ontzip.codec.CODEC_DELTA, ontzip.codec.FORMAT_GENERIC, raw.view_of(), 0u8)?
+        let hdr: ontzip.container.BlockHeader = eb.header()
+        hdr.encode(mut out)
+        let comp: [u8] = eb.comp.view_of()
+        if !b.hdr_crc_ok {
+            out.set(last_frame_start + 36u64, out.byte(last_frame_start + 36u64) ^ 0xffu8)
+        }
+        if b.raw_len_field != b.raw_len {
+            patch_u32_le(mut out, last_frame_start + 12u64, b.raw_len_field.to_u32())
+            fix_block_header_crc(mut out, last_frame_start)
+        }
+        if b.comp_len_field != b.comp_len {
+            patch_u32_le(mut out, last_frame_start + 16u64, b.comp_len_field.to_u32())
+            fix_block_header_crc(mut out, last_frame_start)
+        }
+        if !b.raw_crc_ok {
+            patch_u32_le(mut out, last_frame_start + 20u64, hdr.raw_crc32c ^ 0xffffffffu32)
+            fix_block_header_crc(mut out, last_frame_start)
+        }
+        if !b.comp_crc_ok {
+            patch_u32_le(mut out, last_frame_start + 24u64, hdr.comp_crc32c ^ 0xffffffffu32)
+            fix_block_header_crc(mut out, last_frame_start)
+        }
+        out.push_bytes(comp)
+        entries.push(ontzip.container.IndexEntry {
+            offset: last_frame_start,
+            comp_len: b.comp_len_field.to_u32(),
+            raw_len: b.raw_len_field.to_u32(),
+            raw_crc32c: if b.raw_crc_ok { hdr.raw_crc32c } else { hdr.raw_crc32c ^ 0xffffffffu32 },
+            codec: ontzip.codec.CODEC_DELTA,
+            flags: 0u8,
+        })
+        i += 1u64
+    }
+    let footer_start: u64 = out.len()
+    if s.footer >= 1u8 {
+        let total: u64 = out.len() + ontzip.container.footer_len(entries.len())
+        let total_field: u64 = if s.footer == 4u8 { total + 1u64 } else { total }
+        ontzip.container.encode_footer(entries.view_of(), total_field, mut out)
+        if s.footer == 2u8 {
+            let crc_pos: u64 = out.len() - 20u64
+            out.set(crc_pos, out.byte(crc_pos) ^ 0xffu8)
+        } else if s.footer == 3u8 {
+            patch_u64_le(mut out, footer_start + 4u64, entries.len() + 1u64)
+            fix_footer_crc(mut out, footer_start)
+        } else if s.footer == 5u8 {
+            out.set(out.len() - 1u64, 'X')
+        } else if s.footer == 6u8 {
+            out.push_byte(0xaau8)
+        }
+    }
+    if s.trunc == 1u8 {
+        out.truncate(8u64)
+    } else if s.trunc == 2u8 {
+        out.truncate(last_frame_start + 41u64)
+    } else if s.trunc == 3u8 {
+        out.truncate(footer_start + 10u64)
+    }
+    out
+}
+
+pub fn m_expected_raw(s: MState) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < s.n_blocks.to_u64() {
+        let b: MBlock = s.blocks[i]
+        let k: u64 = 0u64
+        while k < b.raw_len.to_u64() {
+            out.push_byte(b.data_id)
+            k += 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+test "verify container model explores exhaustively" {
+    let m: MModel = MModel { max_blocks: 4u8 }
+    let sp = verify.spec<MModel, MState, MAct>(m)
+    let found = sp.try_explore(.{ name: "verify-ontz-container" })
+    match found.verdict {
+        verify.Proof.Proved { stats } => {
+            match stats {
+                verify.ProofStats.Graph { states, edges, depth, .. } => {
+                    assert states > 100u64
+                    assert edges >= states - 1u64
+                    assert depth >= 5u32
+                },
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+}
+
+test "verify container model campaign passes" {
+    let m: MModel = MModel { max_blocks: 4u8 }
+    let sp = verify.spec<MModel, MState, MAct>(m)
+    sp.campaign(.{ seed: 0x4321u64, trials: 64u64, max_steps: 12u64, name: "verify-ontz-container-campaign" })
+}
+
+priv fn m_random_walk(mut t: std.Tape, steps: u64) -> MState {
+    let m: MModel = MModel { max_blocks: 4u8 }
+    let s: MState = m_init_state()
+    let i: u64 = 0u64
+    while i < steps {
+        let acts: Vec<MAct> = []
+        m_actions(m, s, mut acts)
+        if acts.len() == 0u64 {
+            break
+        }
+        let pick: u64 = t.uint_span(0u64, acts.len() - 1u64)
+        let a: MAct = acts[pick]
+        match m_step(m, s, a) {
+            .Some(ns) => {
+                s = ns
+            },
+            .None => {
+                break
+            },
+        }
+        i += 1u64
+    }
+    s
+}
+
+test "verify abstract model and spine decoder agree on random walks" {
+    verify.property(name: "verify_container_refinement", seed: 0xe0eu64, trials: 200u64) { mut t =>
+        let m: MModel = MModel { max_blocks: 4u8 }
+        let steps: u64 = t.uint_span(0u64, 10u64)
+        let s: MState = m_random_walk(mut t, steps)
+        let broken: Vec<verify.FailureId> = []
+        m_check(m, s, mut broken)
+        if broken.len() != 0u64 {
+            return false
+        }
+        let bytes: std.bytes.Bytes = m_materialize(s) ?? return false
+        let st: u8 = decode_status(bytes.view_of())
+        if s.verdict == 1u8 {
+            if st != 1u8 {
+                return false
+            }
+            let out: std.bytes.Bytes = ontzip.container.decode_container_bytes(bytes.view_of()) ?? return false
+            let expected: std.bytes.Bytes = m_expected_raw(s)
+            out.len() == s.raw_len.to_u64() && bytes_equal(out.view_of(), expected.view_of())
+        } else {
+            st == 2u8
+        }
+    }
+}

@@ -1,0 +1,31 @@
+reads=242 samples=69097518
+soft ql=4 qs=.05 R=64 p=.05 q=4000           H0=6.6214 steps=0.1511
+  ctx act_age          nctx= 56 H(ctx)=6.5562  rice_oracle_k=6.7587 (avg k=4.86)
+  ctx w_age            nctx= 56 H(ctx)=5.4962  rice_oracle_k=6.1798 (avg k=4.28)
+  ctx sig_age          nctx= 56 H(ctx)=6.5600  rice_oracle_k=6.7664 (avg k=4.82)
+  ctx prevsign_age     nctx=120 H(ctx)=6.5387  rice_oracle_k=6.7449 (avg k=4.64)
+  ctx w_sig            nctx= 64 H(ctx)=5.6069  rice_oracle_k=6.1805 (avg k=4.38)
+  ctx act_sign         nctx= 24 H(ctx)=6.5738  rice_oracle_k=6.7727 (avg k=4.76)
+soft ql=8 qs=.05 R=64 p=.05 q=4000           H0=6.6197 steps=0.1454
+soft ql=8 qs=.05 R=64 p=.02 q=4000           H0=6.6212 steps=0.1309
+soft ql=8 qs=.05 R=64 p=.05 q=2000           H0=6.6196 steps=0.1496
+soft ql=8 qs=.05 R=64 p=.05 q=8000           H0=6.6200 steps=0.1407
+soft ql=8 qs=.05 R=64 p=.10 q=4000           H0=6.6205 steps=0.1611
+soft ql=8 qs=.05 R=49 p=.05 q=4000           H0=6.6232 steps=0.1665
+soft ql=8 qs=.05 R=81 p=.05 q=4000           H0=6.6198 steps=0.1292
+soft ql=8 qs=.1 R=64 p=.05 q=4000            H0=6.6211 steps=0.1445
+soft ql=8 qs=.05 R=64 p=.05 q=4000 d=1       H0=6.6199 steps=0.1454
+soft ql=8 qs=.05 R=64 p=.05 q=4000 d=.95     H0=6.6195 steps=0.1454
+robust ql=8 qs=.05 R=64 p=.05 q=4000         H0=6.6515 steps=0.0790
+  ctx act_age          nctx= 56 H(ctx)=6.5909  rice_oracle_k=6.7798 (avg k=4.83)
+  ctx w_age            nctx= 56 H(ctx)=5.6172  rice_oracle_k=6.2509 (avg k=4.36)
+  ctx sig_age          nctx= 56 H(ctx)=6.6045  rice_oracle_k=6.7956 (avg k=4.89)
+  ctx prevsign_age     nctx=120 H(ctx)=6.5465  rice_oracle_k=6.7721 (avg k=4.67)
+  ctx w_sig            nctx= 64 H(ctx)=5.6678  rice_oracle_k=6.2492 (avg k=4.35)
+  ctx act_sign         nctx= 24 H(ctx)=6.5885  rice_oracle_k=6.7994 (avg k=4.77)
+robust ql=8 qs=.05 R=64 p=.02 q=4000         H0=6.7001 steps=0.0580
+robust ql=8 qs=.05 R=64 p=.05 q=2000         H0=6.6587 steps=0.0791
+robust ql=8 qs=.05 R=64 p=.05 q=8000         H0=6.6543 steps=0.0757
+robust ql=8 qs=.05 R=64 p=.10 q=4000         H0=6.6292 steps=0.0994
+robust ql=4 qs=.05 R=64 p=.05 q=4000         H0=6.6554 steps=0.0820
+robust ql=16 qs=.05 R=64 p=.05 q=4000        H0=6.6479 steps=0.0741

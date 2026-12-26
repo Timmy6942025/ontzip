@@ -1,0 +1,658 @@
+namespace fqoverlap
+
+// Hierarchical pruned context model for sequences:
+//   base order-7 tables for all 4^7 contexts, then selected order-8/9/10
+//   contexts whose KL gain exceeds the table cost. 8-bit frequencies (M=256)
+//   packed 4 per u32; 4 independent rANS groups (reads r % 4).
+
+pub const SEQ_BASE_ORDER: u64 = 7
+pub const SEQ_MAX_ORDER: u64 = 10
+pub const SEQ_M: u64 = 256
+pub const SEQ_COST_Q16: i64 = 32 * 65536
+pub const SEQ_N7: u64 = 16384
+pub const SEQ_N8: u64 = 65536
+pub const SEQ_N9: u64 = 262144
+pub const SEQ_N10: u64 = 1048576
+pub const SEQ_BM8: u64 = 8192
+pub const SEQ_BM9: u64 = 32768
+pub const SEQ_BM10: u64 = 131072
+pub const SEQ_BM_TOTAL: u64 = 172032
+pub const SEQ_RANS_L: u32 = 8388608
+
+pub struct SeqOut {
+    syms: Vec<u8>,
+    exc_pos: Vec<u64>,
+    exc_val: Vec<u8>,
+}
+
+fn quant4(c0: u64, c1: u64, c2: u64, c3: u64, M: u64) -> [u64; 4] {
+    let c: [u64; 4] = [c0, c1, c2, c3]
+    let f: [u64; 4] = [0, 0, 0, 0]
+    let n = c0 + c1 + c2 + c3
+    if n == 0 {
+        let q = M / 4
+        f[0] = q
+        f[1] = q
+        f[2] = q
+        f[3] = M - 3 * q
+        return f
+    }
+    for s in 0..4 {
+        if c[s] > 0 {
+            let v = (c[s] * M + n / 2) / n
+            f[s] = if v == 0 { 1 } else { v }
+        }
+    }
+    let sum = f[0] + f[1] + f[2] + f[3]
+    if sum < M {
+        let diff = M - sum
+        for _ in 0..diff {
+            let best: u64 = 0
+            let bestv: i64 = -1
+            for s in 0..4 {
+                if c[s] > 0 {
+                    let v = c[s].to_i64() * (log2_q16(f[s] + 1) - log2_q16(f[s]))
+                    if v > bestv {
+                        bestv = v
+                        best = s
+                    }
+                }
+            }
+            f[best] += 1
+        }
+    } else if sum > M {
+        let diff = sum - M
+        for _ in 0..diff {
+            let best: u64 = 0
+            let bestv: i64 = std.i64.MAX
+            for s in 0..4 {
+                if f[s] > 1 && c[s] > 0 {
+                    let v = c[s].to_i64() * (log2_q16(f[s]) - log2_q16(f[s] - 1))
+                    if v < bestv {
+                        bestv = v
+                        best = s
+                    }
+                }
+            }
+            if bestv < std.i64.MAX {
+                f[best] -= 1
+            }
+        }
+    }
+    // cap at M-1 so every frequency fits in 8 bits
+    for s in 0..4 {
+        if f[s] >= M {
+            f[s] = M - 1
+            let t = (s + 1) & 3
+            f[t] += 1
+        }
+    }
+    f
+}
+
+fn pack4(f: [u64; 4]) -> u32 {
+    (f[0] & 255).to_u32() | ((f[1] & 255).to_u32() << 8) | ((f[2] & 255).to_u32() << 16) | ((f[3] & 255).to_u32() << 24)
+}
+
+fn unpack4(v: u32) -> [u64; 4] {
+    let f: [u64; 4] = [0, 0, 0, 0]
+    f[0] = (v & 255).to_u64()
+    f[1] = ((v >> 8) & 255).to_u64()
+    f[2] = ((v >> 16) & 255).to_u64()
+    f[3] = (v >> 24).to_u64()
+    f
+}
+
+fn gain4(c0: u64, c1: u64, c2: u64, c3: u64, child: [u64; 4], parent: [u64; 4]) -> i64 {
+    let c: [u64; 4] = [c0, c1, c2, c3]
+    let g: i64 = 0
+    for s in 0..4 {
+        if c[s] > 0 {
+            let pf = if parent[s] == 0 { 1 } else { parent[s] }
+            g += c[s].to_i64() * (log2_q16(child[s]) - log2_q16(pf))
+        }
+    }
+    g
+}
+
+@inline(always)
+@overflow(wrap)
+fn enc8_step(x0: u32, v: u32, s: u64, recip: [u64], mut out: [u8], pos0: u64) -> (u32, u64) {
+    let x = x0
+    let pos = pos0
+    let sh: u32 = (s << 3).to_u32()
+    let f = (v >> sh) & 255
+    let f0 = v & 255
+    let f1 = (v >> 8) & 255
+    let f2 = (v >> 16) & 255
+    let c = (if s >= 1 { f0 } else { 0u32 }) + (if s >= 2 { f1 } else { 0u32 }) + (if s >= 3 { f2 } else { 0u32 })
+    let xmax = SEQ_RANS_L * f
+    if x >= xmax {
+        pos -= 1
+        out[pos] = (x & 255).to_u8()
+        x >>= 8
+        if x >= xmax {
+            pos -= 1
+            out[pos] = (x & 255).to_u8()
+            x >>= 8
+        }
+    }
+    let q0 = ((x.to_u64() * recip[f.to_u64()]) >> 32).to_u32()
+    let r0 = x - q0 * f
+    let q = if r0 >= f { q0 + 1 } else { q0 }
+    let r = if r0 >= f { r0 - f } else { r0 }
+    x = (q << 8) + r + c
+    (x, pos)
+}
+
+@inline(always)
+@overflow(wrap)
+fn dec8_step(x0: u32, v: u32, d: [u8], pos0: u64) -> (u32, u32, u64) {
+    let x = x0
+    let pos = pos0
+    let f0 = v & 255
+    let f1 = (v >> 8) & 255
+    let f2 = (v >> 16) & 255
+    let c1 = f0
+    let c2 = c1 + f1
+    let c3 = c2 + f2
+    let slot = x & 255
+    let sym = (if slot >= c1 { 1u32 } else { 0u32 }) + (if slot >= c2 { 1u32 } else { 0u32 }) + (if slot >= c3 { 1u32 } else { 0u32 })
+    let sh = sym << 3
+    let freq = (v >> sh) & 255
+    let cum = (if sym >= 1 { f0 } else { 0u32 }) + (if sym >= 2 { f1 } else { 0u32 }) + (if sym >= 3 { f2 } else { 0u32 })
+    x = freq * (x >> 8) + slot - cum
+    let b0 = d[pos].to_u32()
+    let b1 = d[pos + 1].to_u32()
+    let need1 = x < SEQ_RANS_L
+    let x1 = (x << 8) | b0
+    let xa = if need1 { x1 } else { x }
+    let need2 = need1 && (x1 < SEQ_RANS_L)
+    let x2 = (x1 << 8) | b1
+    x = if need2 { x2 } else { xa }
+    pos += (if need1 { 1u64 } else { 0u64 }) + (if need2 { 1u64 } else { 0u64 })
+    (x, sym, pos)
+}
+
+@overflow(wrap)
+pub fn encode_seq(syms: [u8], lens: [u64], exc_pos: [u64], exc_val: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    let n = syms.len()
+    let nreads = lens.len()
+    let offs = Vec.with_capacity(nreads + 1)
+    let acc: u64 = 0
+    for r in 0..nreads {
+        offs.push(acc)
+        acc += lens[r]
+    }
+    offs.push(acc)
+    if acc != n { fail .Corrupt }
+
+    // pass 1: counts for orders 7..10 and start table
+    let c7 = Vec.filled<u32>(SEQ_N7 * 4, 0)
+    let c8 = Vec.filled<u32>(SEQ_N8 * 4, 0)
+    let c9 = Vec.filled<u32>(SEQ_N9 * 4, 0)
+    let c10 = Vec.filled<u32>(SEQ_N10 * 4, 0)
+    let start_c: [u64; 4] = [0, 0, 0, 0]
+    for r in 0..nreads {
+        let L = lens[r]
+        let lo = offs[r]
+        let ctx: u64 = 0
+        for j in 0..L {
+            let s = syms[lo + j].to_u64()
+            if j < 8 {
+                start_c[s] += 1
+            }
+            if j >= 8 {
+                let idx = (ctx & 0xFFFF) * 4 + s
+                c8[idx] = c8[idx] + 1
+            }
+            if j >= 9 {
+                let idx = (ctx & 0x3FFFF) * 4 + s
+                c9[idx] = c9[idx] + 1
+            }
+            if j >= 10 {
+                let idx = (ctx & 0xFFFFF) * 4 + s
+                c10[idx] = c10[idx] + 1
+            }
+            ctx = ((ctx << 2) | s) & 0xFFFFF
+        }
+    }
+    // order-7 counts are the sum of order-8 counts by parent (plus positions j==7)
+    // recount order-7 directly to include j==7 positions
+    for r in 0..nreads {
+        let L = lens[r]
+        let lo = offs[r]
+        let ctx: u64 = 0
+        for j in 0..L {
+            let s = syms[lo + j].to_u64()
+            if j >= 7 {
+                let idx = (ctx & 0x3FFF) * 4 + s
+                c7[idx] = c7[idx] + 1
+            }
+            ctx = ((ctx << 2) | s) & 0xFFFFF
+        }
+    }
+
+    // tables: index 0 = start table, 1..16384 = order-7 base tables, then selected
+    let tables = Vec.with_capacity(131072)
+    let tbl_bytes = std.bytes.Bytes.with_capacity(400000)
+    let sf = quant4(start_c[0], start_c[1], start_c[2], start_c[3], SEQ_M)
+    tables.push(pack4(sf))
+    tbl_bytes.push_byte(sf[0].to_u8())
+    tbl_bytes.push_byte(sf[1].to_u8())
+    tbl_bytes.push_byte(sf[2].to_u8())
+
+    let freqs7 = Vec.filled<u32>(SEQ_N7, 0)
+    for ctx in 0..SEQ_N7 {
+        let b = ctx * 4
+        let f = quant4(c7[b].to_u64(), c7[b + 1].to_u64(), c7[b + 2].to_u64(), c7[b + 3].to_u64(), SEQ_M)
+        let p = pack4(f)
+        freqs7[ctx] = p
+        tables.push(p)
+        tbl_bytes.push_byte(f[0].to_u8())
+        tbl_bytes.push_byte(f[1].to_u8())
+        tbl_bytes.push_byte(f[2].to_u8())
+    }
+
+    // level 8
+    let bm8 = Vec.filled<u8>(SEQ_BM8, 0)
+    let freqs8 = Vec.filled<u32>(SEQ_N8, 0)
+    for ctx in 0..SEQ_N8 {
+        let parent = freqs7[ctx & 0x3FFF]
+        let b = ctx * 4
+        let c0 = c8[b].to_u64()
+        let c1 = c8[b + 1].to_u64()
+        let c2 = c8[b + 2].to_u64()
+        let c3 = c8[b + 3].to_u64()
+        if c0 + c1 + c2 + c3 == 0 {
+            freqs8[ctx] = parent
+        } else {
+            let f = quant4(c0, c1, c2, c3, SEQ_M)
+            let g = gain4(c0, c1, c2, c3, f, unpack4(parent))
+            if g > SEQ_COST_Q16 {
+                let p = pack4(f)
+                freqs8[ctx] = p
+                tables.push(p)
+                tbl_bytes.push_byte(f[0].to_u8())
+                tbl_bytes.push_byte(f[1].to_u8())
+                tbl_bytes.push_byte(f[2].to_u8())
+                bm8[ctx >> 3] |= (1u64 << (ctx & 7)).to_u8()
+            } else {
+                freqs8[ctx] = parent
+            }
+        }
+    }
+    // level 9
+    let bm9 = Vec.filled<u8>(SEQ_BM9, 0)
+    let freqs9 = Vec.filled<u32>(SEQ_N9, 0)
+    for ctx in 0..SEQ_N9 {
+        let parent = freqs8[ctx & 0xFFFF]
+        let b = ctx * 4
+        let c0 = c9[b].to_u64()
+        let c1 = c9[b + 1].to_u64()
+        let c2 = c9[b + 2].to_u64()
+        let c3 = c9[b + 3].to_u64()
+        if c0 + c1 + c2 + c3 == 0 {
+            freqs9[ctx] = parent
+        } else {
+            let f = quant4(c0, c1, c2, c3, SEQ_M)
+            let g = gain4(c0, c1, c2, c3, f, unpack4(parent))
+            if g > SEQ_COST_Q16 {
+                let p = pack4(f)
+                freqs9[ctx] = p
+                tables.push(p)
+                tbl_bytes.push_byte(f[0].to_u8())
+                tbl_bytes.push_byte(f[1].to_u8())
+                tbl_bytes.push_byte(f[2].to_u8())
+                bm9[ctx >> 3] |= (1u64 << (ctx & 7)).to_u8()
+            } else {
+                freqs9[ctx] = parent
+            }
+        }
+    }
+    // level 10
+    let bm10 = Vec.filled<u8>(SEQ_BM10, 0)
+    let freqs10 = Vec.filled<u32>(SEQ_N10, 0)
+    for ctx in 0..SEQ_N10 {
+        let parent = freqs9[ctx & 0x3FFFF]
+        let b = ctx * 4
+        let c0 = c10[b].to_u64()
+        let c1 = c10[b + 1].to_u64()
+        let c2 = c10[b + 2].to_u64()
+        let c3 = c10[b + 3].to_u64()
+        if c0 + c1 + c2 + c3 == 0 {
+            freqs10[ctx] = parent
+        } else {
+            let f = quant4(c0, c1, c2, c3, SEQ_M)
+            let g = gain4(c0, c1, c2, c3, f, unpack4(parent))
+            if g > SEQ_COST_Q16 {
+                let p = pack4(f)
+                freqs10[ctx] = p
+                tables.push(p)
+                tbl_bytes.push_byte(f[0].to_u8())
+                tbl_bytes.push_byte(f[1].to_u8())
+                tbl_bytes.push_byte(f[2].to_u8())
+                bm10[ctx >> 3] |= (1u64 << (ctx & 7)).to_u8()
+            } else {
+                freqs10[ctx] = parent
+            }
+        }
+    }
+
+    // compress tables and bitmaps with order-0 rANS
+    let tb = tbl_bytes.view_of()
+    let tcounts = Vec.filled<u64>(256, 0)
+    for i in 0..tb.len() {
+        let b = tb[i].to_u64()
+        tcounts[b] = tcounts[b] + 1
+    }
+    let tfreqs = Vec.filled<u16>(256, 0)
+    quantize_counts(tcounts, mut tfreqs, 256, 4096)
+    let tcums = Vec.filled<u16>(256, 0)
+    build_cums(tfreqs, mut tcums, 256)
+    let tslot = Vec.filled<u8>(4096, 0)
+    build_slot_table(tfreqs, tcums, mut tslot, 256)
+    let tcap = tb.len() * 2 + 64
+    let tbuf = Vec.filled<u8>(tcap, 0)
+    let tpos = byte_rans_encode(tb, tfreqs, tcums, mut tbuf, tcap)
+    let tbl_comp = tbuf[tpos..tcap]
+
+    let bm_bytes = Vec.filled<u8>(SEQ_BM_TOTAL, 0)
+    for i in 0..SEQ_BM8 { bm_bytes[i] = bm8[i] }
+    for i in 0..SEQ_BM9 { bm_bytes[SEQ_BM8 + i] = bm9[i] }
+    for i in 0..SEQ_BM10 { bm_bytes[SEQ_BM8 + SEQ_BM9 + i] = bm10[i] }
+    let bcounts = Vec.filled<u64>(256, 0)
+    for i in 0..bm_bytes.len() {
+        let b = bm_bytes[i].to_u64()
+        bcounts[b] = bcounts[b] + 1
+    }
+    let bfreqs = Vec.filled<u16>(256, 0)
+    quantize_counts(bcounts, mut bfreqs, 256, 4096)
+    let bcums = Vec.filled<u16>(256, 0)
+    build_cums(bfreqs, mut bcums, 256)
+    let bslot = Vec.filled<u8>(4096, 0)
+    build_slot_table(bfreqs, bcums, mut bslot, 256)
+    let bcap = bm_bytes.len() * 2 + 64
+    let bbuf = Vec.filled<u8>(bcap, 0)
+    let bpos = byte_rans_encode(bm_bytes, bfreqs, bcums, mut bbuf, bcap)
+    let bm_comp = bbuf[bpos..bcap]
+
+    // 4 group streams, each encoded one group at a time (reads r % 4 == g, reverse)
+    let gcnt: [u64; 4] = [0, 0, 0, 0]
+    for r in 0..nreads {
+        gcnt[r & 3] += lens[r]
+    }
+    let gend: [u64; 4] = [0, 0, 0, 0]
+    let tot: u64 = 0
+    for g in 0..4 {
+        tot += gcnt[g] * 2 + 64
+        gend[g] = tot
+    }
+    let recip = Vec.filled<u64>(SEQ_M + 1, 0)
+    for f in 1..(SEQ_M + 1) {
+        recip[f] = 4294967296 / f
+    }
+    let buf = Vec.filled<u8>(tot, 0)
+    let gpos: [u64; 4] = [gend[0], gend[1], gend[2], gend[3]]
+    for g in 0..4 {
+        let x: u32 = SEQ_RANS_L
+        let pos = gend[g]
+        let r: i64 = if nreads > g { (g + 4 * ((nreads - 1 - g) / 4)).to_i64() } else { -1 }
+        while r >= 0 {
+            let ru = r.to_u64()
+            let L = lens[ru]
+            let lo = offs[ru]
+            // initial context at position L-1
+            let ctx: u64 = 0
+            if L > 10 {
+                for t in 0..10 {
+                    ctx = ((ctx << 2) | syms[lo + L - 11 + t].to_u64()) & 0xFFFFF
+                }
+            } else if L > 1 {
+                for t in 0..(L - 1) {
+                    ctx = ((ctx << 2) | syms[lo + t].to_u64()) & 0xFFFFF
+                }
+            }
+            let i: i64 = L.to_i64() - 1
+            while i >= 0 {
+                let iu = i.to_u64()
+                let s = syms[lo + iu].to_u64()
+                let v: u32 = if iu < 8 { tables[0] } else if iu == 8 { freqs8[ctx & 0xFFFF] } else if iu == 9 { freqs9[ctx & 0x3FFFF] } else { freqs10[ctx] }
+                let (nx, np) = enc8_step(x, v, s, recip, mut buf, pos)
+                x = nx
+                pos = np
+                if iu > 0 {
+                    ctx = ctx >> 2
+                    if iu >= 11 {
+                        ctx |= syms[lo + iu - 11].to_u64() << 18
+                    }
+                }
+                i -= 1
+            }
+            r -= 4
+        }
+        gpos[g] = pos - 4
+        write_u32_le(mut buf, gpos[g], x)
+    }
+
+    // emit section
+    put_varint(mut out, n)
+    put_varint(mut out, exc_pos.len())
+    let prev: u64 = 0
+    for e in 0..exc_pos.len() {
+        put_varint(mut out, exc_pos[e] - prev)
+        prev = exc_pos[e]
+        out.push_byte(exc_val[e])
+    }
+    put_varint(mut out, tb.len())
+    put_varint(mut out, tbl_comp.len())
+    for i in 0..256 {
+        out.push_u16_le(tfreqs[i])
+    }
+    out.push_bytes(tbl_comp)
+    put_varint(mut out, bm_bytes.len())
+    put_varint(mut out, bm_comp.len())
+    for i in 0..256 {
+        out.push_u16_le(bfreqs[i])
+    }
+    out.push_bytes(bm_comp)
+    for g in 0..4 {
+        put_varint(mut out, gend[g] - gpos[g])
+    }
+    for g in 0..4 {
+        out.push_bytes(buf[gpos[g]..gend[g]])
+    }
+}
+
+@overflow(wrap)
+pub fn decode_seq(d: [u8], mut pos: u64, lens: [u64]) -> SeqOut fails { CodecError } {
+    let n = read_varint(d, mut pos)?
+    let nexc = read_varint(d, mut pos)?
+    let sum_lens: u64 = 0
+    for r in 0..lens.len() { sum_lens += lens[r] }
+    if n != sum_lens { fail .Corrupt }
+    if nexc > n { fail .Corrupt }
+    let exc_pos = Vec.with_capacity(nexc)
+    let exc_val = Vec.with_capacity(nexc)
+    let prev: u64 = 0
+    for _ in 0..nexc {
+        let delta = read_varint(d, mut pos)?
+        let p = prev + delta
+        prev = p
+        exc_pos.push(p)
+        if pos >= d.len() { fail .Corrupt }
+        exc_val.push(d[pos])
+        pos += 1
+    }
+    // tables
+    let tbl_raw_len = read_varint(d, mut pos)?
+    let tbl_comp_len = read_varint(d, mut pos)?
+    if tbl_raw_len > 4177923 { fail .Corrupt }
+    let tfreqs = Vec.filled<u16>(256, 0)
+    for i in 0..256 {
+        if pos + 2 > d.len() { fail .Corrupt }
+        tfreqs[i] = d[pos].to_u16() | (d[pos + 1].to_u16() << 8)
+        pos += 2
+    }
+    if !valid_freqs(tfreqs, 256, 4096) { fail .Corrupt }
+    let tcums = Vec.filled<u16>(256, 0)
+    build_cums(tfreqs, mut tcums, 256)
+    let tslot = Vec.filled<u8>(4096, 0)
+    build_slot_table(tfreqs, tcums, mut tslot, 256)
+    if pos + tbl_comp_len > d.len() { fail .Corrupt }
+    let tbl = Vec.filled<u8>(tbl_raw_len, 0)
+    let used = byte_rans_decode(d[pos..pos + tbl_comp_len], tbl_raw_len, tfreqs, tcums, tslot, mut tbl)?
+    if used != tbl_comp_len { fail .Corrupt }
+    pos += tbl_comp_len
+    // bitmaps
+    let bm_raw_len = read_varint(d, mut pos)?
+    let bm_comp_len = read_varint(d, mut pos)?
+    if bm_raw_len != SEQ_BM_TOTAL { fail .Corrupt }
+    let bfreqs = Vec.filled<u16>(256, 0)
+    for i in 0..256 {
+        if pos + 2 > d.len() { fail .Corrupt }
+        bfreqs[i] = d[pos].to_u16() | (d[pos + 1].to_u16() << 8)
+        pos += 2
+    }
+    if !valid_freqs(bfreqs, 256, 4096) { fail .Corrupt }
+    let bcums = Vec.filled<u16>(256, 0)
+    build_cums(bfreqs, mut bcums, 256)
+    let bslot = Vec.filled<u8>(4096, 0)
+    build_slot_table(bfreqs, bcums, mut bslot, 256)
+    if pos + bm_comp_len > d.len() { fail .Corrupt }
+    let bm = Vec.filled<u8>(SEQ_BM_TOTAL, 0)
+    let bused = byte_rans_decode(d[pos..pos + bm_comp_len], SEQ_BM_TOTAL, bfreqs, bcums, bslot, mut bm)?
+    if bused != bm_comp_len { fail .Corrupt }
+    pos += bm_comp_len
+
+    // count selected contexts
+    let nsel8: u64 = 0
+    for i in 0..SEQ_BM8 {
+        let b = bm[i]
+        for t in 0..8 {
+            if ((b >> t.to_u8()) & 1) != 0 { nsel8 += 1 }
+        }
+    }
+    let nsel9: u64 = 0
+    for i in 0..SEQ_BM9 {
+        let b = bm[SEQ_BM8 + i]
+        for t in 0..8 {
+            if ((b >> t.to_u8()) & 1) != 0 { nsel9 += 1 }
+        }
+    }
+    let nsel10: u64 = 0
+    for i in 0..SEQ_BM10 {
+        let b = bm[SEQ_BM8 + SEQ_BM9 + i]
+        for t in 0..8 {
+            if ((b >> t.to_u8()) & 1) != 0 { nsel10 += 1 }
+        }
+    }
+    let ntables = 1 + SEQ_N7 + nsel8 + nsel9 + nsel10
+    if tbl_raw_len != ntables * 3 { fail .Corrupt }
+    let tables = Vec.with_capacity(ntables)
+    let tp: u64 = 0
+    for _ in 0..ntables {
+        if tp + 3 > tbl.len() { fail .Corrupt }
+        let f0 = tbl[tp].to_u32()
+        let f1 = tbl[tp + 1].to_u32()
+        let f2 = tbl[tp + 2].to_u32()
+        if f0 + f1 + f2 > 256 || f0 + f1 + f2 == 0 { fail .Corrupt }
+        let f3 = 256 - f0 - f1 - f2
+        tables.push(f0 | (f1 << 8) | (f2 << 16) | (f3 << 24))
+        tp += 3
+    }
+    if tp != tbl.len() { fail .Corrupt }
+    let freqs7 = Vec.filled<u32>(SEQ_N7, 0)
+    for ctx in 0..SEQ_N7 {
+        freqs7[ctx] = tables[1 + ctx]
+    }
+    let ti: u64 = 1 + SEQ_N7
+    let freqs8 = Vec.filled<u32>(SEQ_N8, 0)
+    for ctx in 0..SEQ_N8 {
+        let bit = ((bm[ctx >> 3] >> (ctx & 7).to_u8()) & 1) != 0
+        if bit {
+            if ti >= tables.len() { fail .Corrupt }
+            freqs8[ctx] = tables[ti]
+            ti += 1
+        } else {
+            freqs8[ctx] = freqs7[ctx & 0x3FFF]
+        }
+    }
+    let freqs9 = Vec.filled<u32>(SEQ_N9, 0)
+    for ctx in 0..SEQ_N9 {
+        let idx = SEQ_BM8 + (ctx >> 3)
+        let bit = ((bm[idx] >> (ctx & 7).to_u8()) & 1) != 0
+        if bit {
+            if ti >= tables.len() { fail .Corrupt }
+            freqs9[ctx] = tables[ti]
+            ti += 1
+        } else {
+            freqs9[ctx] = freqs8[ctx & 0xFFFF]
+        }
+    }
+    let freqs10 = Vec.filled<u32>(SEQ_N10, 0)
+    for ctx in 0..SEQ_N10 {
+        let idx = SEQ_BM8 + SEQ_BM9 + (ctx >> 3)
+        let bit = ((bm[idx] >> (ctx & 7).to_u8()) & 1) != 0
+        if bit {
+            if ti >= tables.len() { fail .Corrupt }
+            freqs10[ctx] = tables[ti]
+            ti += 1
+        } else {
+            freqs10[ctx] = freqs9[ctx & 0x3FFFF]
+        }
+    }
+    if ti != tables.len() { fail .Corrupt }
+
+    let glen: [u64; 4] = [0, 0, 0, 0]
+    for g in 0..4 {
+        glen[g] = read_varint(d, mut pos)?
+    }
+    let total: u64 = glen[0] + glen[1] + glen[2] + glen[3]
+    if pos + total > d.len() { fail .Corrupt }
+    let comp_pad = Vec.filled<u8>(total + 8, 0)
+    let _ = std.slice.copy_bytes(mut comp_pad, d[pos..pos + total])
+    pos += total
+    let goff: [u64; 4] = [0, 0, 0, 0]
+    let gend: [u64; 4] = [0, 0, 0, 0]
+    let acc: u64 = 0
+    for g in 0..4 {
+        goff[g] = acc
+        acc += glen[g]
+        gend[g] = acc
+    }
+    let nreads = lens.len()
+    let offs = Vec.with_capacity(nreads + 1)
+    let acc2: u64 = 0
+    for r in 0..nreads {
+        offs.push(acc2)
+        acc2 += lens[r]
+    }
+    offs.push(acc2)
+    if acc2 != n { fail .Corrupt }
+    let syms = Vec.filled<u8>(n, 0)
+    for g in 0..4 {
+        if glen[g] < 4 { fail .Corrupt }
+        let x = read_u32_le(comp_pad, goff[g])?
+        let bp = goff[g] + 4
+        let bend = gend[g]
+        let r: u64 = g
+        while r < nreads {
+            let L = lens[r]
+            let lo = offs[r]
+            let ctx: u64 = 0
+            for j in 0..L {
+                if bp > bend { fail .Corrupt }
+                let v: u32 = if j < 8 { tables[0] } else if j == 8 { freqs8[ctx & 0xFFFF] } else if j == 9 { freqs9[ctx & 0x3FFFF] } else { freqs10[ctx] }
+                let (nx, sy, np) = dec8_step(x, v, comp_pad, bp)
+                x = nx
+                bp = np
+                syms[lo + j] = sy.to_u8()
+                ctx = ((ctx << 2) | sy.to_u64()) & 0xFFFFF
+            }
+            r += 4
+        }
+        if bp > bend { fail .Corrupt }
+    }
+    SeqOut { syms, exc_pos, exc_val }
+}

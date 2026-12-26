@@ -1,0 +1,5 @@
+Package {
+    name: "sig_kalman"
+    version: "0.1.0"
+    entry: "sig_kalman.main"
+}

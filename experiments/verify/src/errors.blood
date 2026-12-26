@@ -1,0 +1,50 @@
+namespace verify_exp
+
+/// Shared failure type for the verification reference implementations.
+@derive(Copy, Eq, std.Show)
+pub enum Error {
+    Truncated,
+    Overflow,
+    BadMagic,
+    BadVersion,
+    BadHeader,
+    BadCodec,
+    BadLength,
+    BadCrc,
+    BadSeq,
+    BadFooter,
+    BadVarint,
+    BadRans,
+    BadBits,
+    BadOntr,
+    BadModel,
+    Invalid,
+}
+
+/// Stable numeric tag for an Error (0 = Invalid, 1.. = other variants).
+pub fn error_tag(e: Error) -> u8 {
+    match e {
+        Error.Truncated => 1u8,
+        Error.Overflow => 2u8,
+        Error.BadMagic => 3u8,
+        Error.BadVersion => 4u8,
+        Error.BadHeader => 5u8,
+        Error.BadCodec => 6u8,
+        Error.BadLength => 7u8,
+        Error.BadCrc => 8u8,
+        Error.BadSeq => 9u8,
+        Error.BadFooter => 10u8,
+        Error.BadVarint => 11u8,
+        Error.BadRans => 12u8,
+        Error.BadBits => 13u8,
+        Error.BadOntr => 14u8,
+        Error.BadModel => 15u8,
+        Error.Invalid => 16u8,
+    }
+}
+
+/// Converts a caught Error into a clean-failure status code (2).
+pub fn error_status(e: Error) -> u8 {
+    let _tag: u8 = error_tag(e)
+    2u8
+}

@@ -1,0 +1,13 @@
+namespace xcompile_dummy
+
+extern service Dummy {
+    fn dummy_add(a: i32, b: i32) -> i32 = "dummy_add";
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { xcompile_dummy.Dummy } {
+        let x = Dummy.dummy_add(2, 3)
+        std.sys.Stdio.write_out("dummy $x\n")?
+        0
+    }
+}

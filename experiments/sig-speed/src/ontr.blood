@@ -1,0 +1,137 @@
+namespace sigspd
+
+pub const ONTR_HEADER: u64 = 16
+pub const READ_META: u64 = 54
+
+@inline(always)
+@overflow(wrap)
+pub fn rd_u16(d: [u8], at: u64) -> u16 requires at + 2 <= d.len() {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_u16()
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn rd_u32(d: [u8], at: u64) -> u32 requires at + 4 <= d.len() {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn rd_u64(d: [u8], at: u64) -> u64 requires at + 8 <= d.len() {
+    rd_u32(d, at).to_u64() | (rd_u32(d, at + 4).to_u64() << 32)
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn rd_i16(d: [u8], at: u64) -> i16 requires at + 2 <= d.len() {
+    rd_u16(d, at).to_i16()
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn put_u16(mut d: [u8], at: u64, v: u16) requires at + 2 <= d.len() {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = (v >> 8).to_u8()
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn put_u32(mut d: [u8], at: u64, v: u32) requires at + 4 <= d.len() {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = ((v >> 8) & 0xff).to_u8()
+    d[at + 2] = ((v >> 16) & 0xff).to_u8()
+    d[at + 3] = ((v >> 24) & 0xff).to_u8()
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn push_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 128 {
+        out.push_byte(((x & 127) | 128).to_u8())
+        x >>= 7
+    }
+    out.push_byte(x.to_u8())
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn read_varint(d: [u8], at: u64) -> (u64, u64) fails { CodecError } {
+    let v: u64 = 0
+    let shift: u32 = 0
+    let p = at
+    loop {
+        if p >= d.len() {
+            fail .Truncated
+        }
+        let b = d[p]
+        v |= (b & 127).to_u64() << shift
+        p += 1
+        if (b & 128) == 0 {
+            break
+        }
+        shift += 7
+        if shift >= 64 {
+            fail .Invalid { reason: "bad varint" }
+        }
+    }
+    (v, p)
+}
+
+@derive(Copy)
+pub struct BlockInfo {
+    pub has_header: bool
+    pub n_records: u64
+    pub total_samples: u64
+    pub n_chunks: u64
+}
+
+/// Parse and validate an ONTR block with an explicit header flag.
+pub fn parse_block_hdr(raw: [u8], chunk: u64, has_header: bool) -> BlockInfo fails { CodecError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty signal block" }
+    }
+    let pos: u64 = 0
+    if has_header {
+        if n < ONTR_HEADER {
+            fail .Truncated
+        }
+        if raw[0] != 'O' || raw[1] != 'N' || raw[2] != 'T' || raw[3] != 'R' {
+            fail .BadMagic
+        }
+        if rd_u32(raw, 4) != 1 {
+            fail .BadVersion { version: raw[4] }
+        }
+        pos = ONTR_HEADER
+    }
+    let n_records: u64 = 0
+    let total: u64 = 0
+    let n_chunks: u64 = 0
+    while pos < n {
+        if pos + READ_META > n {
+            fail .Truncated
+        }
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        if pos + READ_META + ns * 2 > n {
+            fail .Truncated
+        }
+        n_records += 1
+        total += ns
+        if ns > 0 {
+            n_chunks += (ns + chunk - 1) / chunk
+        }
+        pos += READ_META + ns * 2
+    }
+    BlockInfo { has_header: has_header, n_records: n_records, total_samples: total, n_chunks: n_chunks }
+}
+
+/// Parse and validate an ONTR block (optional 16-byte ONTR header + records).
+pub fn parse_block(raw: [u8], chunk: u64) -> BlockInfo fails { CodecError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty signal block" }
+    }
+    let has_header = n >= 4 && raw[0] == 'O' && raw[1] == 'N' && raw[2] == 'T' && raw[3] == 'R'
+    parse_block_hdr(raw, chunk, has_header)?
+}

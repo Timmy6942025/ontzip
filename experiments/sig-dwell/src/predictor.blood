@@ -1,0 +1,52 @@
+namespace sig_dwell
+
+/// Fixed-point Kalman local-level predictor with hard step reset.
+/// level is Q8; sig_q is the Q8 EWMA of |residual|; prev_r is the last residual.
+@derive(Copy)
+pub struct Pred {
+    level: i32
+    sig_q: i32
+    prev_r: i32
+}
+
+pub fn Pred.init(x0: i16, sigma_q8: i32) -> Pred {
+    Pred {
+        level: x0.to_i32() << 8
+        sig_q: sigma_q8
+        prev_r: 0
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn Pred.pred(p: Pred) -> i32 {
+    (p.level + 128) >> 8
+}
+
+/// 32 contexts: sigma bucket (4) x previous |residual| bucket (4) x sign (2).
+@inline(always)
+@overflow(wrap)
+pub fn Pred.ctx(p: Pred, ctx_tab: [u8]) -> u64 {
+    let sigi = p.sig_q >> 8
+    let si = (if sigi > 63 { 63 } else { sigi }) & 63
+    let pr = p.prev_r
+    let a = if pr < 0 { -pr } else { pr }
+    let ai = (if a > 63 { 63 } else { a }) & 63
+    let base = ctx_tab[(si.to_u64() << 6) | ai.to_u64()].to_u64()
+    let sgn: u64 = if pr < 0 { 0 } else { 1 }
+    base | sgn
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn Pred.update(mut p: Pred, x: i32, e: i32) -> () {
+    let e2 = (e * e).to_u32()
+    if e2 > 1377 {
+        p.level = x << 8
+    } else {
+        p.level = p.level + ((28248 * e) >> 8)
+    }
+    let ae = if e < 0 { -e } else { e }
+    p.sig_q = (p.sig_q * 15 + ae * 320) >> 4
+    p.prev_r = e
+}

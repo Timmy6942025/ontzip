@@ -1,0 +1,21 @@
+loaded N=123012560 K=89 vals=[34 35 36 37 38]..[118 119 120 121 123] in 1.0s
+features ready 4.67316198348999
+train=97949233 test=25063327
+order-1                                    H=3.75981 H_mm=3.75984 ctx=      90 cells=     5322 tbl_est=    10.5KB tt=3.75871 (5.5s)
+order-1+base                               H=3.73264 H_mm=3.73274 ctx=     351 cells=    18365 tbl_est=    36.2KB tt=3.73197 (5.4s)
+order-1+hp7                                H=3.73848 H_mm=3.73861 ctx=     548 cells=    23969 tbl_est=    47.3KB tt=3.73773 (6.1s)
+order-1+hp7+posq                           H=3.73793 H_mm=3.73839 ctx=    2121 cells=    79430 tbl_est=   157.2KB tt=3.73866 (5.8s)
+order-1+hp7+pos8                           H=3.73739 H_mm=3.73820 ctx=    4164 cells=   142940 tbl_est=   283.2KB tt=3.73986 (6.4s)
+order-1+base+hp7                           H=3.70656 H_mm=3.70697 ctx=    2024 cells=    71783 tbl_est=   142.2KB tt=3.70725 (7.0s)
+order-1+base+hp7+posq                      H=3.70514 H_mm=3.70645 ctx=    7409 cells=   231577 tbl_est=   459.5KB tt=3.71018 (7.3s)
+order-1+base+hp7+near_end                  H=3.70628 H_mm=3.70679 ctx=    3386 cells=    91033 tbl_est=   181.1KB tt=3.70761 (7.1s)
+order-1+base+prevbase                      H=3.70589 H_mm=3.70624 ctx=    1346 cells=    61347 tbl_est=   121.1KB tt=3.70616 (8.7s)
+order-1+base+hp7+prevbase                  H=3.69500 H_mm=3.69557 ctx=    2692 cells=    99581 tbl_est=   197.1KB tt=3.69634 (8.0s)
+order-1+base+hp7+qrun6                     H=2.97059 H_mm=2.97099 ctx=    7016 cells=    75289 tbl_est=   153.9KB tt=2.97068 (6.8s)
+order-1+base+hp7+p2b4                      H=3.70611 H_mm=3.70656 ctx=    3176 cells=    80782 tbl_est=   160.9KB tt=3.70712 (8.5s)
+order-1+base+hp7+d2                        H=3.67596 H_mm=3.67799 ctx=   12089 cells=   357567 tbl_est=   710.2KB tt=3.68428 (6.7s)
+order-2                                    H=3.71014 H_mm=3.71103 ctx=    5321 cells=   155901 tbl_est=   309.7KB tt=3.71325 (5.4s)
+order-2+base                               H=3.67816 H_mm=3.68078 ctx=   18559 cells=   465508 tbl_est=   927.3KB tt=3.69021 (6.3s)
+order-2+base+hp7                           H=3.64054 H_mm=3.64737 ctx=   70303 cells=  1235865 tbl_est=  2482.5KB tt=3.67722 (7.8s)
+order-2+base+hp3                           H=3.64899 H_mm=3.65449 ctx=   46776 cells=   983187 tbl_est=  1966.0KB tt=3.67686 (9.3s)
+done 131.34299325942993

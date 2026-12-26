@@ -1,0 +1,31 @@
+namespace pod5_exp
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { ontzip.pod5.Pod5C } {
+        let r = match ontzip.pod5.open("/Users/Timothy/ontzip/corpora/chrom_acc_576.pod5") {
+            .Ok(r) => r
+            .Err(e) => { std.sys.Stdio.write_out("open err: $e\n")?; return 1 }
+        }
+        defer r.close()
+        let n = r.num_reads()
+        let s = r.num_samples()
+        let meta = match r.read_meta(0) {
+            .Ok(m) => m
+            .Err(e) => { std.sys.Stdio.write_out("meta err: $e\n")?; return 1 }
+        }
+        let sig: Vec<i16> = Vec.with_capacity(meta.n_samples.to_u64())
+        for _ in 0..meta.n_samples { sig.push(0) }
+        let got = match r.read_signal(0, mut sig) {
+            .Ok(v) => v
+            .Err(e) => { std.sys.Stdio.write_out("sig err: $e\n")?; return 1 }
+        }
+        std.sys.Stdio.write_out("reads=${n} samples=${s} ch=${meta.channel} well=${meta.well} rn=${meta.read_number} start=${meta.start_sample} off=${meta.offset} scale=${meta.scale} med=${meta.median_before} ns=${meta.n_samples} rows=${meta.signal_rows} got=${got} sig0=${sig[0]} sig1=${sig[1]}\n")?
+        let args: [str] = ["/Users/Timothy/ontzip/corpora/chrom_acc_576.pod5", "/tmp/blood_subset.ontr", "--stride", "4"]
+        let written = match ontzip.pod5.run_pod5_to_ontr(args) {
+            .Ok(v) => v
+            .Err(e) => { std.sys.Stdio.write_out("ontr err: $e\n")?; return 1 }
+        }
+        std.sys.Stdio.write_out("ontr reads=${written}\n")?
+    }
+    0
+}

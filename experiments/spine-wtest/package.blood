@@ -1,0 +1,5 @@
+Package {
+    name: "spine-wtest"
+    version: "0.1.0"
+    entry: "spinew.main"
+}

@@ -1,0 +1,19 @@
+double soft: H0 stats K0=0.3731 K1=0.0080 p00=30.244 p01=0.451 p11=0.327 w=0.1665 Sinnov=103.47 |r|=19.907 steps=0.1454
+double soft H0=6.6197
+  gauss_model act_sign       n= 24 cross-entropy=7.1404 (esc=0.0000)
+  gauss_model act_age        n= 56 cross-entropy=7.0961 (esc=0.0000)
+  gauss_model prevsign_age   n=120 cross-entropy=7.0866 (esc=0.0000)
+  mixture_model act_sign       n= 24 cross-entropy=6.6877 esc=0.00258
+  mixture_model act_age        n= 56 cross-entropy=6.6600 esc=0.00258
+  mixture_model prevsign_age   n=120 cross-entropy=6.6553 esc=0.00258
+int_soft K0=96 K1=2 d=5            H0=6.6497 steps=0.1542
+int_soft K0=88 K1=2 d=5            H0=6.6508 steps=0.1544
+int_soft K0=104 K1=2 d=5           H0=6.6493 steps=0.1541
+int_soft K0=96 K1=4 d=5            H0=6.6508 steps=0.1543
+int_soft K0=96 K1=0 d=5            H0=6.6490 steps=0.1542
+int_soft K0=96 K1=2 d=2            H0=6.6498 steps=0.1542
+int_soft K0=96 K1=2 d=8            H0=6.6496 steps=0.1542
+int_soft K0=96 K1=2 d=12           H0=6.6495 steps=0.1542
+int_soft K0=112 K1=2 d=5           H0=6.6496 steps=0.1540
+int_soft K0=80 K1=2 d=5            H0=6.6525 steps=0.1547
+int_soft K0=96 K1=2 d=5 S=103      H0=6.6497 steps=0.1542

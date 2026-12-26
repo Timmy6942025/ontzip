@@ -1,0 +1,37 @@
+loaded 123012560 0.7930259704589844
+ctx 6 1.1311097145080566
+ctx 7 1.513183832168579
+ctx 8 1.9581577777862549
+ctx 9 2.459864616394043
+ctx 10 3.044254779815674
+counts 6 4.19614577293396
+counts 7 4.791817903518677
+counts 8 5.253918886184692
+counts 9 5.809884786605835
+counts 10 6.553809881210327
+=== hierarchy M=1024 base=7
+  order-8: selected=20941 of 65536 used; gain=495439B; bitmap_raw=8192B zstd=7216B
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq2.py:117: RuntimeWarning: divide by zero encountered in log2
+  gain = np.where(nz, ck * (np.log2(pk) - np.log2(pp)), 0.0).sum(axis=1)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq2.py:117: RuntimeWarning: invalid value encountered in multiply
+  gain = np.where(nz, ck * (np.log2(pk) - np.log2(pp)), 0.0).sum(axis=1)
+  order-9: selected=36736 of 262110 used; gain=512294B; bitmap_raw=32768B zstd=18990B
+  order-10: selected=49288 of 1039497 used; gain=451674B; bitmap_raw=131072B zstd=36573B
+M=1024 base=7 cost=32.0b: data=26.966MB (1.753707 b/base) tbl_raw=481.8KB zstd=460.0KB h0=459.1KB bm=61.3KB total_z=27.500MB total_h0=27.499MB sel={8: 20941, 9: 36736, 10: 49288}
+=== hierarchy M=1024 base=6
+  order-7: selected=10314 of 16384 used; gain=422221B; bitmap_raw=2048B zstd=1959B
+  order-8: selected=21782 of 65536 used; gain=503809B; bitmap_raw=8192B zstd=7412B
+  order-9: selected=36753 of 262110 used; gain=511452B; bitmap_raw=32768B zstd=19017B
+  order-10: selected=49330 of 1039497 used; gain=452138B; bitmap_raw=131072B zstd=36586B
+M=1024 base=6 cost=32.0b: data=26.969MB (1.753886 b/base) tbl_raw=477.6KB zstd=456.2KB h0=455.1KB bm=63.5KB total_z=27.501MB total_h0=27.500MB sel={7: 10314, 8: 21782, 9: 36753, 10: 49330}
+=== hierarchy M=1024 base=7 cost=48
+  order-8: selected=15822 of 65536 used; gain=470341B; bitmap_raw=8192B zstd=6361B
+  order-9: selected=26710 of 262110 used; gain=478772B; bitmap_raw=32768B zstd=15559B
+  order-10: selected=32551 of 1039497 used; gain=397536B; bitmap_raw=131072B zstd=28080B
+M=1024 base=7 cost=48.0b: data=27.079MB (1.761040 b/base) tbl_raw=357.3KB zstd=341.0KB h0=340.7KB bm=48.8KB total_z=27.478MB total_h0=27.478MB sel={8: 15822, 9: 26710, 10: 32551}
+=== hierarchy M=1024 base=7 cost=24
+  order-8: selected=24996 of 65536 used; gain=509485B; bitmap_raw=8192B zstd=7660B
+  order-9: selected=45869 of 262110 used; gain=535864B; bitmap_raw=32768B zstd=21457B
+  order-10: selected=64967 of 1039497 used; gain=489491B; bitmap_raw=131072B zstd=44167B
+M=1024 base=7 cost=24.0b: data=26.891MB (1.748801 b/base) tbl_raw=594.6KB zstd=567.5KB h0=565.9KB bm=71.6KB total_z=27.545MB total_h0=27.543MB sel={8: 24996, 9: 45869, 10: 64967}
+done 7.460317850112915

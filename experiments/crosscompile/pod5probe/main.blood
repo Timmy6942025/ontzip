@@ -1,0 +1,16 @@
+namespace xcompile_pod5probe
+
+extern service Pod5C {
+    fn pod5_open(path: std.ffi.CStr, mut err: [u8]) -> u64 = "pod5_open"
+    fn pod5_close(handle: u64) = "pod5_close"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { xcompile_pod5probe.Pod5C } {
+        let err: [u8; 256] = [0; 256]
+        let h = Pod5C.pod5_open(c"/nonexistent", mut err)
+        if h != 0 { Pod5C.pod5_close(h) }
+        std.sys.Stdio.write_out("pod5probe ok\n")?
+        0
+    }
+}

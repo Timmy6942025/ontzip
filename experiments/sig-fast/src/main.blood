@@ -1,0 +1,55 @@
+namespace sigfast
+
+fn run_mode(raw: [u8], mode: u8, label: str) needs { std.sys.Stdio } fails { CodecError } {
+    let total_samples = ontr_info(raw)?.1
+    let comp = std.bytes.Bytes.with_capacity(raw.len() / 2)
+    let t0 = std.perf.now_ns()
+    if mode == MODE_RICE {
+        encode_rice_into(raw, mut comp)?
+    } else {
+        encode_rans_into(raw, mut comp)?
+    }
+    let t1 = std.perf.now_ns()
+    let dec = std.bytes.Bytes.with_capacity(raw.len())
+    decode_into(comp.view_of(), raw.len(), mut dec)?
+    let t2 = std.perf.now_ns()
+    let ok = std.slice.eq(dec.view_of(), raw)
+    if !ok {
+        let dv = dec.view_of()
+        let rv = raw
+        let mi: u64 = 0
+        while mi < dv.len() && mi < rv.len() && dv[mi] == rv[mi] { mi += 1 }
+        std.sys.Stdio.eprintln("mismatch at ${mi}: dec=${dv[mi]} raw=${rv[mi]} declen=${dv.len()} rawlen=${rv.len()}")
+    }
+    let enc_s = (t1 - t0).to_f64() / 1.0e9
+    let dec_s = (t2 - t1).to_f64() / 1.0e9
+    let raw_mb = raw.len().to_f64() / 1.0e6
+    let enc_mbs = raw_mb / enc_s
+    let dec_mbs = raw_mb / dec_s
+    let bps = comp.len().to_f64() / total_samples.to_f64()
+    let bits = bps * 8.0
+    let rss = std.perf.peak_rss_bytes() ?? 0
+    std.sys.Stdio.eprintln("${label}: bytes=${comp.len()} B/sample=${bps} bits/sample=${bits} enc_MB/s=${enc_mbs} dec_MB/s=${dec_mbs} peak_rss=${rss} roundtrip=${ok} enc_s=${enc_s} dec_s=${dec_s}")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, CodecError } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        std.sys.Stdio.eprintln("usage: sigfast <ontr> [rice|rans|both]")
+        return 2
+    }
+    let raw = std.sys.Fs.read(args[0])?
+    let which = if args.len() >= 2 { args[1] } else { "both" }
+    let info = ontr_info(raw) ?? (0, 0)
+    std.sys.Stdio.eprintln("reads=${info.0} samples=${info.1} raw=${raw.len()}")
+    if which == "rice" || which == "both" {
+        run_mode(raw, MODE_RICE, "rice")?
+    }
+    if which == "rans" || which == "both" {
+        run_mode(raw, MODE_RANS, "rans")?
+    }
+    if which == "simd" {
+        run_simd_bench(raw)?
+    }
+    0
+}

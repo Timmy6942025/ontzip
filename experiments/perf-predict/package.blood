@@ -1,0 +1,4 @@
+Package {
+    name: "perf-predict"
+    entry: "perfpred.main"
+}

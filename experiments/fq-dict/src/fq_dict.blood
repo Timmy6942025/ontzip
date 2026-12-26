@@ -1,0 +1,110 @@
+namespace fq_dict
+
+pub fn push_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    loop {
+        let b = (x & 127).to_u8()
+        x >>= 7
+        if x == 0 {
+            out.push_byte(b)
+            break
+        } else {
+            out.push_byte(b | 128)
+        }
+    }
+}
+
+pub fn read_varint(comp: [u8], start: u64) -> (u64, u64) fails { CodecError } {
+    loop (pos: u64 = start, shift: u64 = 0, acc: u64 = 0) {
+        if pos >= comp.len() { fail CodecError {} }
+        let b = comp[pos]
+        acc |= (b & 127).to_u64() << shift
+        if (b & 128) == 0 { break (acc, pos + 1) }
+        if shift >= 63 { fail CodecError {} }
+        continue(pos + 1, shift + 7, acc)
+    }
+}
+
+pub fn encode_rle(seq: [u8], mut out: std.bytes.Bytes) {
+    if seq.len() == 0 { return }
+    loop (i: u64 = 0) {
+        if i >= seq.len() { break }
+        let b = seq[i]
+        let j = i + 1
+        while j < seq.len() && seq[j] == b { j += 1 }
+        out.push_byte(b)
+        push_varint(mut out, j - i)
+        continue(j)
+    }
+}
+
+pub fn decode_rle(comp: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    loop (pos: u64 = 0) {
+        if pos >= comp.len() { break }
+        let b = comp[pos]
+        let (run, next) = read_varint(comp, pos + 1)?
+        if run == 0 { fail CodecError {} }
+        loop (t: u64 = 0) {
+            if t >= run { break }
+            out.push_byte(b)
+            continue(t + 1)
+        }
+        continue(next)
+    }
+}
+
+pub fn kmer_code(seq: [u8], k: u64) -> u64 {
+    loop (i: u64 = 0, code: u64 = 0) {
+        if i >= k { break code }
+        let b = seq[i]
+        let v: u64 = if b == 'A' { 0 } else if b == 'C' { 1 } else if b == 'G' { 2 } else { 3 }
+        continue(i + 1, (code << 2) | v)
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, CodecError } {
+    let seq: Vec<u8> = b"AAACCCGGTTTTT"
+    let comp = std.bytes.Bytes.new()
+    encode_rle(seq.view_of(), mut comp)
+    let dec = std.bytes.Bytes.new()
+    decode_rle(comp.view_of(), mut dec)?
+    let sample: Vec<u8> = b"@r1\nACGT\n+\n!!!!\n"
+    let cbuf = std.bytes.Bytes.new()
+    encode_into(sample.view_of(), mut cbuf)?
+    let dbuf = std.bytes.Bytes.new()
+    decode_into(cbuf.view_of(), sample.len(), mut dbuf)?
+    let ok = dec.len() == seq.len() && dec.view_of()[0] == 'A' && kmer_code(b"ACGT", 4) == 27 && dbuf.len() == sample.len() && dbuf.view_of()[0] == '@'
+    if ok {
+        std.sys.Stdio.write_out("fq_dict: self-test ok\n")?
+    } else {
+        std.sys.Stdio.write_out("fq_dict: self-test FAILED\n")?
+    }
+    if ok { 0 } else { 1 }
+}
+
+test "rle round trip" {
+    let seq: Vec<u8> = b"AAACCCGGTTTTT"
+    let comp = std.bytes.Bytes.new()
+    encode_rle(seq.view_of(), mut comp)
+    let dec = std.bytes.Bytes.new()
+    decode_rle(comp.view_of(), mut dec)?
+    assert dec.to_str()? == "AAACCCGGTTTTT"
+}
+
+test "rle empty and single" {
+    let empty: Vec<u8> = []
+    let comp = std.bytes.Bytes.new()
+    encode_rle(empty.view_of(), mut comp)
+    assert comp.len() == 0
+    let one: Vec<u8> = b"A"
+    encode_rle(one.view_of(), mut comp)
+    let dec = std.bytes.Bytes.new()
+    decode_rle(comp.view_of(), mut dec)?
+    assert dec.to_str()? == "A"
+}
+
+test "kmer code" {
+    assert kmer_code(b"ACGT", 4) == 27
+    assert kmer_code(b"AAAA", 4) == 0
+    assert kmer_code(b"TTTT", 4) == 255
+}

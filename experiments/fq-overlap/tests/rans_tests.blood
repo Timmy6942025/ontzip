@@ -1,0 +1,56 @@
+namespace fqoverlap
+
+test "quantize sums to 4096" {
+    let counts: Vec<u64> = [0, 0, 0, 0]
+    let freqs: Vec<u16> = [0, 0, 0, 0]
+    quantize_counts(counts, mut freqs, 4, 4096)
+    assert freqs[0].to_u64() + freqs[1].to_u64() + freqs[2].to_u64() + freqs[3].to_u64() == 4096
+    let counts2: Vec<u64> = [100, 0, 1, 50]
+    quantize_counts(counts2, mut freqs, 4, 4096)
+    let s = freqs[0].to_u64() + freqs[1].to_u64() + freqs[2].to_u64() + freqs[3].to_u64()
+    assert s == 4096
+    assert freqs[1] == 0 && freqs[2] >= 1
+}
+
+test "byte rans roundtrip" {
+    let n: u64 = 5000
+    let syms = Vec.with_capacity(n)
+    let seed: u64 = 12345
+    let st = seed
+    for i in 0..n {
+        st = st.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let v = ((st >> 33) % 7).to_u8()
+        syms.push(v)
+    }
+    let counts = Vec.filled<u64>(256, 0)
+    for s in syms { counts.items.set(s.to_u64(), counts[s.to_u64()] + 1) }
+    let freqs = Vec.filled<u16>(256, 0)
+    quantize_counts(counts, mut freqs, 256, 4096)
+    let cums = Vec.filled<u16>(256, 0)
+    build_cums(freqs, mut cums, 256)
+    let slot = Vec.filled<u8>(4096, 0)
+    build_slot_table(freqs, cums, mut slot, 256)
+    let cap = n * 2 + 64
+    let buf = Vec.filled<u8>(cap, 0)
+    let pos = byte_rans_encode(syms, freqs, cums, mut buf, cap)
+    let comp = buf[pos..cap]
+    let out = Vec.filled<u8>(n, 0)
+    let used = byte_rans_decode(comp, n, freqs, cums, slot, mut out)?
+    assert used == comp.len()
+    for i in 0..n {
+        assert out[i] == syms[i]
+    }
+}
+
+test "rans12 step roundtrip" {
+    let out = Vec.filled<u8>(64, 0)
+    let x0: u32 = RANS_L
+    let (x1, p1) = rans_enc12(x0, 1000, 200, mut out, 64)
+    let (x2, p2) = rans_enc12(x1, 2000, 0, mut out, p1)
+    let (x3, p3) = rans_enc12(x2, 1096, 3000, mut out, p2)
+    let d = out[p3..64]
+    let (y2, q1) = rans_dec12(x3, 1096, 3000, d, 0)?
+    let (y1, q2) = rans_dec12(y2, 2000, 0, d, q1)?
+    let (y0, q3) = rans_dec12(y1, 1000, 200, d, q2)?
+    assert y0 == x0 && q3 == d.len()
+}

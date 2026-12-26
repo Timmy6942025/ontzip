@@ -1,0 +1,1731 @@
+namespace perf
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
+
+fn minmed(t: [u64; 5]) -> (u64, u64) {
+    let a: [u64; 5] = t
+    let i: u64 = 1
+    while i < 5 {
+        let v = a[i]
+        let j = i
+        while j > 0 && a[j - 1] > v {
+            a[j] = a[j - 1]
+            j -= 1
+        }
+        a[j] = v
+        i += 1
+    }
+    (a[0], a[2])
+}
+
+fn report(name: str, min_ns: u64, med_ns: u64, bytes: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.eprintln("BENCH $name min=$min_ns med=$med_ns bytes=$bytes")
+}
+
+fn verify(name: str, ok: bool, mut fails: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if ok {
+        std.sys.Stdio.eprintln("VERIFY $name ok")
+    } else {
+        std.sys.Stdio.eprintln("VERIFY $name FAIL")
+        fails += 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Zigzag encode / decode (i16 <-> u16)
+// ---------------------------------------------------------------------------
+
+@inline(never)
+@overflow(wrap)
+pub fn zigzag_enc_scalar(src: [i16], mut dst: [i16]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        let v = src[i].to_i32()
+        dst[i] = ((v << 1) ^ (v >> 31)).to_i16()
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn zigzag_enc_simd(src: [i16], mut dst: [i16]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    while i + 16 <= n {
+        let v = std.simd.i16x16.load_slice(src, i)
+        let s = v >> 15
+        ((v << 1) ^ s).store_slice(mut dst, i)
+        i += 16
+    }
+    while i < n {
+        let v = src[i].to_i32()
+        dst[i] = ((v << 1) ^ (v >> 31)).to_i16()
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn zigzag_dec_scalar(src: [u16], mut dst: [u16]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        let z = src[i].to_u32()
+        dst[i] = ((z >> 1) ^ (0 - (z & 1))).to_u16()
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn zigzag_dec_simd(src: [u16], mut dst: [u16]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    let zero = std.simd.u16x16.splat(0)
+    let one = std.simd.u16x16.splat(1)
+    while i + 16 <= n {
+        let z = std.simd.u16x16.load_slice(src, i)
+        let m = z & one
+        let d = (z >> 1) ^ (zero - m)
+        d.store_slice(mut dst, i)
+        i += 16
+    }
+    while i < n {
+        let z = src[i].to_u32()
+        dst[i] = ((z >> 1) ^ (0 - (z & 1))).to_u16()
+        i += 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Residual (first-order and second-order i16 diff)
+// ---------------------------------------------------------------------------
+
+@inline(never)
+@overflow(wrap)
+pub fn residual_scalar(src: [i16], mut dst: [i16]) -> () {
+    let n = src.len()
+    let prev: i16 = 0
+    let i: u64 = 0
+    while i < n {
+        let v = src[i]
+        dst[i] = v - prev
+        prev = v
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn residual_simd(src: [i16], mut dst: [i16]) -> () {
+    let n = src.len()
+    if n == 0 {
+        return
+    }
+    dst[0] = src[0]
+    let i: u64 = 1
+    while i + 16 <= n {
+        let v = std.simd.i16x16.load_slice(src, i)
+        let p = std.simd.i16x16.load_slice(src, i - 1)
+        v.wrapping_sub(p).store_slice(mut dst, i)
+        i += 16
+    }
+    while i < n {
+        dst[i] = src[i] - src[i - 1]
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn residual2_scalar(src: [i16], mut dst: [i16]) -> () {
+    let n = src.len()
+    let p1: i16 = 0
+    let p2: i16 = 0
+    let i: u64 = 0
+    while i < n {
+        let v = src[i]
+        dst[i] = v - p1 - p1 + p2
+        p2 = p1
+        p1 = v
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn residual2_simd(src: [i16], mut dst: [i16]) -> () {
+    let n = src.len()
+    if n == 0 {
+        return
+    }
+    dst[0] = src[0]
+    if n == 1 {
+        return
+    }
+    dst[1] = src[1] - src[0] - src[0]
+    let i: u64 = 2
+    while i + 16 <= n {
+        let v = std.simd.i16x16.load_slice(src, i)
+        let p1 = std.simd.i16x16.load_slice(src, i - 1)
+        let p2 = std.simd.i16x16.load_slice(src, i - 2)
+        v.wrapping_sub(p1.wrapping_add(p1)).wrapping_add(p2).store_slice(mut dst, i)
+        i += 16
+    }
+    while i < n {
+        dst[i] = src[i] - src[i - 1] - src[i - 1] + src[i - 2]
+        i += 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Histograms
+// ---------------------------------------------------------------------------
+
+@inline(never)
+pub fn hist256_scalar(src: [u8], mut h: [u32]) -> () {
+    let k: u64 = 0
+    while k < 256 {
+        h[k] = 0
+        k += 1
+    }
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        let b = src[i].to_u64()
+        h[b] += 1
+        i += 1
+    }
+}
+
+@inline(never)
+pub fn hist256_unrolled4(src: [u8], mut h: [u32]) -> () {
+    let k: u64 = 0
+    while k < 1024 {
+        h[k] = 0
+        k += 1
+    }
+    let n = src.len()
+    let i: u64 = 0
+    while i + 4 <= n {
+        h[src[i].to_u64()] += 1
+        h[256 + src[i + 1].to_u64()] += 1
+        h[512 + src[i + 2].to_u64()] += 1
+        h[768 + src[i + 3].to_u64()] += 1
+        i += 4
+    }
+    while i < n {
+        h[src[i].to_u64()] += 1
+        i += 1
+    }
+    k = 0
+    while k < 256 {
+        h[k] += h[256 + k] + h[512 + k] + h[768 + k]
+        k += 1
+    }
+}
+
+@inline(never)
+pub fn hist256_unrolled8(src: [u8], mut h: [u32]) -> () {
+    let k: u64 = 0
+    while k < 2048 {
+        h[k] = 0
+        k += 1
+    }
+    let n = src.len()
+    let i: u64 = 0
+    while i + 8 <= n {
+        h[src[i].to_u64()] += 1
+        h[256 + src[i + 1].to_u64()] += 1
+        h[512 + src[i + 2].to_u64()] += 1
+        h[768 + src[i + 3].to_u64()] += 1
+        h[1024 + src[i + 4].to_u64()] += 1
+        h[1280 + src[i + 5].to_u64()] += 1
+        h[1536 + src[i + 6].to_u64()] += 1
+        h[1792 + src[i + 7].to_u64()] += 1
+        i += 8
+    }
+    while i < n {
+        h[src[i].to_u64()] += 1
+        i += 1
+    }
+    k = 0
+    while k < 256 {
+        h[k] += h[256 + k] + h[512 + k] + h[768 + k] + h[1024 + k] + h[1280 + k] + h[1536 + k] + h[1792 + k]
+        k += 1
+    }
+}
+
+@inline(never)
+pub fn hist_dna_lut_scalar(src: [u8], mut h: [u32]) -> () {
+    let k: u64 = 0
+    while k < 256 {
+        h[k] = 0
+        k += 1
+    }
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        h[src[i].to_u64()] += 1
+        i += 1
+    }
+}
+
+@inline(never)
+pub fn hist_dna_scalar(src: [u8], mut h: [u32]) -> () {
+    let n = src.len()
+    let a: u32 = 0
+    let c: u32 = 0
+    let g: u32 = 0
+    let t: u32 = 0
+    let i: u64 = 0
+    while i < n {
+        let b = src[i]
+        if b == 65 {
+            a += 1
+        } else if b == 67 {
+            c += 1
+        } else if b == 71 {
+            g += 1
+        } else if b == 84 {
+            t += 1
+        }
+        i += 1
+    }
+    h[0] = a
+    h[1] = c
+    h[2] = g
+    h[3] = t
+}
+
+@inline(never)
+pub fn hist_dna_unrolled4(src: [u8], mut h: [u32]) -> () {
+    let k: u64 = 0
+    while k < 1024 {
+        h[k] = 0
+        k += 1
+    }
+    let n = src.len()
+    let i: u64 = 0
+    while i + 4 <= n {
+        h[src[i].to_u64()] += 1
+        h[256 + src[i + 1].to_u64()] += 1
+        h[512 + src[i + 2].to_u64()] += 1
+        h[768 + src[i + 3].to_u64()] += 1
+        i += 4
+    }
+    while i < n {
+        h[src[i].to_u64()] += 1
+        i += 1
+    }
+    k = 0
+    while k < 256 {
+        h[k] += h[256 + k] + h[512 + k] + h[768 + k]
+        k += 1
+    }
+}
+
+@inline(never)
+pub fn hist_dna_simd(src: [u8], mut h: [u32]) -> () {
+    let n = src.len()
+    let a = std.simd.u8x32.splat(65)
+    let c = std.simd.u8x32.splat(67)
+    let g = std.simd.u8x32.splat(71)
+    let t = std.simd.u8x32.splat(84)
+    let ca: u32 = 0
+    let cc: u32 = 0
+    let cg: u32 = 0
+    let ct: u32 = 0
+    let i: u64 = 0
+    while i + 128 <= n {
+        let aa = std.simd.u8x32.splat(0)
+        let ac = std.simd.u8x32.splat(0)
+        let ag = std.simd.u8x32.splat(0)
+        let at = std.simd.u8x32.splat(0)
+        let j: u64 = 0
+        while j < 4 {
+            let v = std.simd.u8x32.load_slice(src, i + j * 32)
+            aa = aa.wrapping_add((v == a).select_u8(1, 0))
+            ac = ac.wrapping_add((v == c).select_u8(1, 0))
+            ag = ag.wrapping_add((v == g).select_u8(1, 0))
+            at = at.wrapping_add((v == t).select_u8(1, 0))
+            j += 1
+        }
+        ca += aa.reduce_add().to_u32()
+        cc += ac.reduce_add().to_u32()
+        cg += ag.reduce_add().to_u32()
+        ct += at.reduce_add().to_u32()
+        i += 128
+    }
+    while i < n {
+        let b = src[i]
+        if b == 65 {
+            ca += 1
+        } else if b == 67 {
+            cc += 1
+        } else if b == 71 {
+            cg += 1
+        } else if b == 84 {
+            ct += 1
+        }
+        i += 1
+    }
+    h[0] = ca
+    h[1] = cc
+    h[2] = cg
+    h[3] = ct
+}
+
+@inline(never)
+pub fn hist_dna_simd_mask(src: [u8], mut h: [u32]) -> () {
+    let n = src.len()
+    let a = std.simd.u8x32.splat(65)
+    let c = std.simd.u8x32.splat(67)
+    let g = std.simd.u8x32.splat(71)
+    let t = std.simd.u8x32.splat(84)
+    let ca: u32 = 0
+    let cc: u32 = 0
+    let cg: u32 = 0
+    let ct: u32 = 0
+    let i: u64 = 0
+    while i + 32 <= n {
+        let v = std.simd.u8x32.load_slice(src, i)
+        ca += (v == a).bitmask().popcount()
+        cc += (v == c).bitmask().popcount()
+        cg += (v == g).bitmask().popcount()
+        ct += (v == t).bitmask().popcount()
+        i += 32
+    }
+    while i < n {
+        let b = src[i]
+        if b == 65 {
+            ca += 1
+        } else if b == 67 {
+            cc += 1
+        } else if b == 71 {
+            cg += 1
+        } else if b == 84 {
+            ct += 1
+        }
+        i += 1
+    }
+    h[0] = ca
+    h[1] = cc
+    h[2] = cg
+    h[3] = ct
+}
+
+@inline(never)
+pub fn hist_qual_scalar(src: [u8], mut h: [u32]) -> () {
+    let k: u64 = 0
+    while k < 256 {
+        h[k] = 0
+        k += 1
+    }
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        let b = src[i].to_u64()
+        h[b] += 1
+        i += 1
+    }
+}
+
+@inline(never)
+pub fn hist_qual_unrolled4(src: [u8], mut h: [u32]) -> () {
+    let k: u64 = 0
+    while k < 1024 {
+        h[k] = 0
+        k += 1
+    }
+    let n = src.len()
+    let i: u64 = 0
+    while i + 4 <= n {
+        h[src[i].to_u64()] += 1
+        h[256 + src[i + 1].to_u64()] += 1
+        h[512 + src[i + 2].to_u64()] += 1
+        h[768 + src[i + 3].to_u64()] += 1
+        i += 4
+    }
+    while i < n {
+        h[src[i].to_u64()] += 1
+        i += 1
+    }
+    k = 0
+    while k < 256 {
+        h[k] += h[256 + k] + h[512 + k] + h[768 + k]
+        k += 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Quality mapping (ASCII -> phred, and phred -> bucket)
+// ---------------------------------------------------------------------------
+
+@inline(never)
+@overflow(wrap)
+pub fn qual_map_scalar(src: [u8], mut dst: [u8]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        dst[i] = src[i] - 33
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn qual_map_simd(src: [u8], mut dst: [u8]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    let k = std.simd.u8x16.splat(33)
+    while i + 16 <= n {
+        let v = std.simd.u8x16.load_slice(src, i)
+        v.wrapping_sub(k).store_slice(mut dst, i)
+        i += 16
+    }
+    while i < n {
+        dst[i] = src[i] - 33
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn qual_bucket_scalar(src: [u8], mut dst: [u8]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        dst[i] = (src[i] - 33) >> 3
+        i += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn qual_bucket_simd(src: [u8], mut dst: [u8]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    let k = std.simd.u8x16.splat(33)
+    let three = std.simd.u8x16.splat(3)
+    while i + 16 <= n {
+        let v = std.simd.u8x16.load_slice(src, i)
+        let q = v.wrapping_sub(k)
+        (q >> three).store_slice(mut dst, i)
+        i += 16
+    }
+    while i < n {
+        dst[i] = (src[i] - 33) >> 3
+        i += 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 5. 2-bit base packing / unpacking (ASCII ACGT <-> 2-bit codes)
+// ---------------------------------------------------------------------------
+
+@inline(never)
+@overflow(wrap)
+pub fn basepack_scalar(src: [u8], lut: [u8; 256], mut dst: [u8]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    let o: u64 = 0
+    while i + 4 <= n && o < dst.len() {
+        let c0 = lut[src[i].to_u64()].to_u32()
+        let c1 = lut[src[i + 1].to_u64()].to_u32()
+        let c2 = lut[src[i + 2].to_u64()].to_u32()
+        let c3 = lut[src[i + 3].to_u64()].to_u32()
+        dst[o] = (c0 | (c1 << 2) | (c2 << 4) | (c3 << 6)).to_u8()
+        i += 4
+        o += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn basepack_simd(src: [u8], mut dst: [u8]) -> () {
+    let n = src.len()
+    let i: u64 = 0
+    let o: u64 = 0
+    let tbl = std.simd.u8x16.from_array([0, 0, 0, 1, 3, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0])
+    let w = std.simd.u8x16.from_array([1, 4, 16, 64, 1, 4, 16, 64, 1, 4, 16, 64, 1, 4, 16, 64])
+    let zero = std.simd.u32x4.splat(0)
+    let mask15 = std.simd.u8x16.splat(15)
+    while i + 16 <= n && o + 4 <= dst.len() {
+        let v = std.simd.u8x16.load_slice(src, i)
+        let codes = tbl.swizzle(v & mask15)
+        let packed = std.simd.u8x16.udot(zero, codes, w)
+        let arr = packed.to_array()
+        dst[o] = arr[0].to_u8()
+        dst[o + 1] = arr[1].to_u8()
+        dst[o + 2] = arr[2].to_u8()
+        dst[o + 3] = arr[3].to_u8()
+        i += 16
+        o += 4
+    }
+    while i + 4 <= n && o < dst.len() {
+        let c0 = base_code(src[i]).to_u32()
+        let c1 = base_code(src[i + 1]).to_u32()
+        let c2 = base_code(src[i + 2]).to_u32()
+        let c3 = base_code(src[i + 3]).to_u32()
+        dst[o] = (c0 | (c1 << 2) | (c2 << 4) | (c3 << 6)).to_u8()
+        i += 4
+        o += 1
+    }
+}
+
+@inline
+fn base_code(c: u8) -> u8 {
+    if c == 65 {
+        0
+    } else if c == 67 {
+        1
+    } else if c == 71 {
+        2
+    } else {
+        3
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn baseunpack_scalar(src: [u8], mut dst: [u8]) -> () {
+    let n = src.len()
+    let o: u64 = 0
+    let i: u64 = 0
+    let ascii: [u8; 4] = [65, 67, 71, 84]
+    while o < n && i + 4 <= dst.len() {
+        let b = src[o].to_u32()
+        dst[i] = ascii[(b & 3).to_u64()]
+        dst[i + 1] = ascii[((b >> 2) & 3).to_u64()]
+        dst[i + 2] = ascii[((b >> 4) & 3).to_u64()]
+        dst[i + 3] = ascii[((b >> 6) & 3).to_u64()]
+        o += 1
+        i += 4
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn baseunpack_simd(src: [u8], mut dst: [u8]) -> () {
+    let n = src.len()
+    let o: u64 = 0
+    let i: u64 = 0
+    let ascii = std.simd.u8x16.from_array([65, 67, 71, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    let base_idx = std.simd.u8x16.from_array([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3])
+    let shift = std.simd.u8x16.from_array([0, 2, 4, 6, 0, 2, 4, 6, 0, 2, 4, 6, 0, 2, 4, 6])
+    let three = std.simd.u8x16.splat(3)
+    while o + 16 <= n && i + 64 <= dst.len() {
+        let packed = std.simd.u8x16.load_slice(src, o)
+        let g: u64 = 0
+        while g < 4 {
+            let idx = base_idx.wrapping_add(std.simd.u8x16.splat((g * 4).to_u8()))
+            let bytes = packed.swizzle(idx)
+            let codes = (bytes >> shift) & three
+            ascii.swizzle(codes).store_slice(mut dst, i + g * 16)
+            g += 1
+        }
+        o += 16
+        i += 64
+    }
+    while o < n && i + 4 <= dst.len() {
+        let b = src[o].to_u32()
+        dst[i] = base_ascii((b & 3).to_u8())
+        dst[i + 1] = base_ascii(((b >> 2) & 3).to_u8())
+        dst[i + 2] = base_ascii(((b >> 4) & 3).to_u8())
+        dst[i + 3] = base_ascii(((b >> 6) & 3).to_u8())
+        o += 1
+        i += 4
+    }
+}
+
+@inline
+fn base_ascii(c: u8) -> u8 {
+    if c == 0 {
+        65
+    } else if c == 1 {
+        67
+    } else if c == 2 {
+        71
+    } else {
+        84
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 6. Checksums: CRC32C (table), CRC32 IEEE (PMULL), XXH64, WyHash
+// ---------------------------------------------------------------------------
+
+@inline(never)
+pub fn crc32c_byte_scalar(data: [u8], table: [u32]) -> u32 {
+    let crc: u32 = 0xFFFFFFFF
+    let n = data.len()
+    let i: u64 = 0
+    while i < n {
+        let idx = ((crc ^ data[i].to_u32()) & 0xFF).to_u64()
+        crc = table[idx] ^ (crc >> 8)
+        i += 1
+    }
+    crc ^ 0xFFFFFFFF
+}
+
+@inline(never)
+pub fn crc32c_std(data: [u8]) -> u32 {
+    std.hash.crc32c(data)
+}
+
+@inline(never)
+pub fn crc32_ieee_std(data: [u8]) -> u32 {
+    std.hash.crc32(data)
+}
+
+@inline(never)
+pub fn xxh64_std(data: [u8]) -> u64 {
+    std.hash.xxh64(data, 0)
+}
+
+@inline(never)
+pub fn wyhash_std(data: [u8]) -> u64 {
+    std.hash.wyhash(data, 0)
+}
+
+// ---------------------------------------------------------------------------
+// 7. rANS 4-lane interleave (sig-fast variant: 16 ctx x 1024 sym, 15-bit prob,
+//    32-bit state, 16-bit renorm, reciprocal division)
+// ---------------------------------------------------------------------------
+
+const NCTX: u64 = 16
+const NSYM: u64 = 1024
+const PROB_BITS: u32 = 15
+const PROB_SCALE: u32 = 32768
+const RANS_L: u32 = 65536
+const LUT_N: u64 = 32768
+
+fn build_rans_tables(counts: [u32], mut freq: [u16], mut cum: [u16], mut lut: [u16], mut recip: [u64], mut invf: [f32]) -> () {
+    let c: u64 = 0
+    while c < NCTX {
+        let base = c * NSYM
+        let total: u64 = 0
+        let s: u64 = 0
+        while s < NSYM {
+            total += counts[base + s].to_u64()
+            s += 1
+        }
+        if total == 0 {
+            freq[base] = PROB_SCALE.to_u16()
+            s = 1
+            while s < NSYM {
+                freq[base + s] = 0
+                s += 1
+            }
+        } else {
+            let sum: u32 = 0
+            s = 0
+            while s < NSYM {
+                let cc = counts[base + s].to_u64()
+                if cc == 0 {
+                    freq[base + s] = 0
+                } else {
+                    let f = ((cc * PROB_SCALE.to_u64() + total / 2) / total).to_u32()
+                    let ff = if f == 0 { 1u32 } else { f }
+                    freq[base + s] = ff.to_u16()
+                    sum += ff
+                }
+                s += 1
+            }
+            while sum > PROB_SCALE {
+                let best: u64 = 0
+                let bf: u32 = 1
+                s = 0
+                while s < NSYM {
+                    let f = freq[base + s].to_u32()
+                    if f > bf {
+                        bf = f
+                        best = s
+                    }
+                    s += 1
+                }
+                freq[base + best] = (bf - 1).to_u16()
+                sum -= 1
+            }
+            while sum < PROB_SCALE {
+                let best: u64 = 0
+                let bc: u32 = 0
+                s = 0
+                while s < NSYM {
+                    let cc = counts[base + s]
+                    if cc > bc {
+                        bc = cc
+                        best = s
+                    }
+                    s += 1
+                }
+                freq[base + best] = (freq[base + best].to_u32() + 1).to_u16()
+                sum += 1
+            }
+        }
+        let acc: u32 = 0
+        let lbase = c * LUT_N
+        s = 0
+        while s < NSYM {
+            cum[base + s] = acc.to_u16()
+            let f = freq[base + s].to_u32()
+            let j: u32 = 0
+            while j < f {
+                lut[lbase + (acc + j).to_u64()] = s.to_u16()
+                j += 1
+            }
+            acc += f
+            s += 1
+        }
+        c += 1
+    }
+    let one: f32 = 1.0
+    let fi: u64 = 1
+    while fi <= PROB_SCALE.to_u64() {
+        recip[fi] = (4294967296u64 + fi - 1) / fi
+        invf[fi] = one / fi.to_u32().to_f32()
+        fi += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn rans_enc_scalar(syms: [u16], ctxs: [u8], freq: [u16], cum: [u16], recip: [u64], mut out: [u8], mut meta: [u64; 8]) -> () {
+    let n = syms.len()
+    let stride = n + 64
+    let st: [u64; 4] = [RANS_L.to_u64(), RANS_L.to_u64(), RANS_L.to_u64(), RANS_L.to_u64()]
+    let pos: [u64; 4] = [0, 0, 0, 0]
+    let i: u64 = n
+    while i >= 4 {
+        i -= 4
+        let k: u64 = 4
+        while k > 0 {
+            k -= 1
+            let j = i + k
+            let idx = ctxs[j].to_u64() * NSYM + syms[j].to_u64()
+            let f = freq[idx].to_u64()
+            let c = cum[idx].to_u64()
+            let xm = 131072u64 * f
+            let s = st[k]
+            let p = pos[k]
+            let ss = s
+            let pp = p
+            while ss >= xm {
+                out[k * stride + pp] = (ss & 0xFF).to_u8()
+                out[k * stride + pp + 1] = ((ss >> 8) & 0xFF).to_u8()
+                pp += 2
+                ss >>= 16
+            }
+            let q = (ss * recip[f]) >> 32
+            let pr = q * f
+            let qq = if pr > ss { q - 1 } else { q }
+            let rem = if pr > ss { ss - (pr - f) } else { ss - pr }
+            st[k] = (qq << PROB_BITS) + rem + c
+            pos[k] = pp
+        }
+    }
+    let k2: u64 = 0
+    while k2 < 4 {
+        meta[k2] = pos[k2]
+        meta[4 + k2] = st[k2]
+        k2 += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn rans_enc_simd(syms: [u16], ctxs: [u8], freq: [u16], cum: [u16], invf: [f32], mut out: [u8], mut meta: [u64; 8]) -> () {
+    let n = syms.len()
+    let stride = n + 64
+    let st: [u32; 4] = [RANS_L, RANS_L, RANS_L, RANS_L]
+    let pos: [u64; 4] = [0, 0, 0, 0]
+    let fs: [u32; 4] = [0, 0, 0, 0]
+    let cs: [u32; 4] = [0, 0, 0, 0]
+    let iv: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let i: u64 = n
+    while i >= 4 {
+        i -= 4
+        let k: u64 = 4
+        while k > 0 {
+            k -= 1
+            let j = i + k
+            let idx = ctxs[j].to_u64() * NSYM + syms[j].to_u64()
+            let f = freq[idx].to_u32()
+            let c = cum[idx].to_u32()
+            let s = st[k]
+            let p = pos[k]
+            let xm = 131072u64 * f.to_u64()
+            let ss = s
+            let pp = p
+            while ss.to_u64() >= xm {
+                out[k * stride + pp] = (ss & 0xFF).to_u8()
+                out[k * stride + pp + 1] = ((ss >> 8) & 0xFF).to_u8()
+                pp += 2
+                ss >>= 16
+            }
+            st[k] = ss
+            pos[k] = pp
+            fs[k] = f
+            cs[k] = c
+            iv[k] = invf[f.to_u64()]
+        }
+        let sv = std.simd.u32x4.load_slice(st, 0)
+        let fv = std.simd.u32x4.load_slice(fs, 0)
+        let cv = std.simd.u32x4.load_slice(cs, 0)
+        let ivv = std.simd.f32x4.load_slice(iv, 0)
+        let q = (sv.to_f32() * ivv).to_u32()
+        let prod = q * fv
+        let rem = sv.wrapping_sub(prod)
+        let over = rem >= fv
+        let under = rem > sv
+        let one = std.simd.u32x4.splat(1)
+        let zero = std.simd.u32x4.splat(0)
+        let q1 = q.wrapping_add(std.simd.u32x4.select(over, one, zero)).wrapping_sub(std.simd.u32x4.select(under, one, zero))
+        let rem1 = std.simd.u32x4.select(over, rem.wrapping_sub(fv), rem)
+        let rem2 = std.simd.u32x4.select(under, rem.wrapping_add(fv), rem1)
+        let ns = (q1 << 15) + rem2 + cv
+        ns.store_slice(mut st, 0)
+    }
+    let k2: u64 = 0
+    while k2 < 4 {
+        meta[k2] = pos[k2]
+        meta[4 + k2] = st[k2].to_u64()
+        k2 += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn rans_dec_scalar(comp: [u8], meta: [u64; 8], ctxs: [u8], freq: [u16], cum: [u16], lut: [u16], mut syms: [u16]) -> () {
+    let n = syms.len()
+    let stride = n + 64
+    let st: [u32; 4] = [meta[4].to_u32(), meta[5].to_u32(), meta[6].to_u32(), meta[7].to_u32()]
+    let pos: [u64; 4] = [meta[0], meta[1], meta[2], meta[3]]
+    let i: u64 = 0
+    while i + 4 <= n {
+        let k: u64 = 0
+        while k < 4 {
+            let j = i + k
+            let ctx = ctxs[j].to_u64()
+            let s = st[k]
+            let slot = s & 0x7FFF
+            let sym = lut[ctx * LUT_N + slot.to_u64()].to_u64()
+            let idx = ctx * NSYM + sym
+            let f = freq[idx].to_u32()
+            let c = cum[idx].to_u32()
+            let ns = f * (s >> 15) + slot - c
+            let p = pos[k]
+            let ss = ns
+            let pp = p
+            while ss < RANS_L {
+                pp -= 2
+                let lo = comp[k * stride + pp].to_u32()
+                let hi = comp[k * stride + pp + 1].to_u32()
+                ss = (ss << 16) | lo | (hi << 8)
+            }
+            st[k] = ss
+            pos[k] = pp
+            syms[j] = sym.to_u16()
+            k += 1
+        }
+        i += 4
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn rans_dec_simd(comp: [u8], meta: [u64; 8], ctxs: [u8], freq: [u16], cum: [u16], lut: [u16], mut syms: [u16]) -> () {
+    let n = syms.len()
+    let stride = n + 64
+    let st: [u32; 4] = [meta[4].to_u32(), meta[5].to_u32(), meta[6].to_u32(), meta[7].to_u32()]
+    let pos: [u64; 4] = [meta[0], meta[1], meta[2], meta[3]]
+    let fs: [u32; 4] = [0, 0, 0, 0]
+    let cs: [u32; 4] = [0, 0, 0, 0]
+    let slots: [u32; 4] = [0, 0, 0, 0]
+    let i: u64 = 0
+    while i + 4 <= n {
+        let k: u64 = 0
+        while k < 4 {
+            let j = i + k
+            let ctx = ctxs[j].to_u64()
+            let s = st[k]
+            let slot = s & 0x7FFF
+            let sym = lut[ctx * LUT_N + slot.to_u64()].to_u64()
+            let idx = ctx * NSYM + sym
+            fs[k] = freq[idx].to_u32()
+            cs[k] = cum[idx].to_u32()
+            slots[k] = slot
+            syms[j] = sym.to_u16()
+            k += 1
+        }
+        let sv = std.simd.u32x4.load_slice(st, 0)
+        let fv = std.simd.u32x4.load_slice(fs, 0)
+        let cv = std.simd.u32x4.load_slice(cs, 0)
+        let slv = std.simd.u32x4.load_slice(slots, 0)
+        let ns = fv * (sv >> 15) + slv - cv
+        ns.store_slice(mut st, 0)
+        let k2: u64 = 0
+        while k2 < 4 {
+            let s = st[k2]
+            let p = pos[k2]
+            let ss = s
+            let pp = p
+            while ss < RANS_L {
+                pp -= 2
+                let lo = comp[k2 * stride + pp].to_u32()
+                let hi = comp[k2 * stride + pp + 1].to_u32()
+                ss = (ss << 16) | lo | (hi << 8)
+            }
+            st[k2] = ss
+            pos[k2] = pp
+            k2 += 1
+        }
+        i += 4
+    }
+}
+
+@overflow(wrap)
+fn rans_quotient_ok() -> bool {
+    let bad: u64 = 0
+    let x: u64 = 12345
+    let fi: u64 = 1
+    while fi <= 32768 {
+        let f = fi.to_u32()
+        let one: f32 = 1.0
+        let inv = one / f.to_f32()
+        let xm = 131072u64 * fi
+        let k: u64 = 0
+        while k < 32 {
+            x = x * 6364136223846793005 + 1442695040888963407
+            let s = ((x >> 32) % xm).to_u32()
+            let q = (s.to_f32() * inv).to_u32()
+            let qt = s / f
+            let d = if q >= qt { q - qt } else { qt - q }
+            if d > 1 {
+                bad += 1
+            }
+            k += 1
+        }
+        let s1 = (xm - 1).to_u32()
+        let q1 = (s1.to_f32() * inv).to_u32()
+        let qt1 = s1 / f
+        let d1 = if q1 >= qt1 { q1 - qt1 } else { qt1 - q1 }
+        if d1 > 1 {
+            bad += 1
+        }
+        let s2 = f - 1
+        let q2 = (s2.to_f32() * inv).to_u32()
+        let qt2 = s2 / f
+        let d2 = if q2 >= qt2 { q2 - qt2 } else { qt2 - q2 }
+        if d2 > 1 {
+            bad += 1
+        }
+        fi += 1
+    }
+    bad == 0
+}
+
+// ---------------------------------------------------------------------------
+// main: generate data, verify, benchmark
+// ---------------------------------------------------------------------------
+
+@overflow(wrap)
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let fails: u64 = 0
+
+    // ---- sample data: 4M i16 samples ----
+    let nsamp: u64 = 4194304
+    let src16v = Vec.filled<i16>(nsamp, 0)
+    let x: u64 = 88172645463325252
+    let i: u64 = 0
+    while i < nsamp {
+        x = x * 6364136223846793005 + 1442695040888963407
+        let v = (((x >> 48).to_i32()) - 32768) >> 2
+        src16v[i] = v.to_i16()
+        i += 1
+    }
+    let s16 = src16v.view_of()
+    let d16av = Vec.filled<i16>(nsamp, 0)
+    let d16bv = Vec.filled<i16>(nsamp, 0)
+    let d16a = d16av.view_of_mut()
+    let d16b = d16bv.view_of_mut()
+
+    // ---- zigzag ----
+    zigzag_enc_scalar(s16, mut d16a)
+    zigzag_enc_simd(s16, mut d16b)
+    let ok = true
+    i = 0
+    while i < nsamp {
+        if d16a[i] != d16b[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("zigzag_enc", ok, mut fails)?
+
+    let z16av = Vec.filled<u16>(nsamp, 0)
+    let z16bv = Vec.filled<u16>(nsamp, 0)
+    let z16a = z16av.view_of_mut()
+    let z16b = z16bv.view_of_mut()
+    i = 0
+    while i < nsamp {
+        z16a[i] = d16a[i].to_u16()
+        i += 1
+    }
+    zigzag_dec_scalar(z16a, mut z16b)
+    let z16cv = Vec.filled<u16>(nsamp, 0)
+    let z16c = z16cv.view_of_mut()
+    zigzag_dec_simd(z16a, mut z16c)
+    ok = true
+    i = 0
+    while i < nsamp {
+        if z16b[i] != z16c[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("zigzag_dec", ok, mut fails)?
+
+    let t: [u64; 5] = [0; 5]
+    let r: u64 = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        zigzag_enc_scalar(s16, mut d16a)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm = minmed(t)
+    report("zigzag_enc_scalar", mm.0, mm.1, nsamp * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        zigzag_enc_simd(s16, mut d16b)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm2 = minmed(t)
+    report("zigzag_enc_simd", mm2.0, mm2.1, nsamp * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        zigzag_dec_scalar(z16a, mut z16b)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm3 = minmed(t)
+    report("zigzag_dec_scalar", mm3.0, mm3.1, nsamp * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        zigzag_dec_simd(z16a, mut z16c)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm4 = minmed(t)
+    report("zigzag_dec_simd", mm4.0, mm4.1, nsamp * 2)?
+
+    // ---- residual ----
+    residual_scalar(s16, mut d16a)
+    residual_simd(s16, mut d16b)
+    ok = true
+    i = 0
+    while i < nsamp {
+        if d16a[i] != d16b[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("residual", ok, mut fails)?
+    residual2_scalar(s16, mut d16a)
+    residual2_simd(s16, mut d16b)
+    ok = true
+    i = 0
+    while i < nsamp {
+        if d16a[i] != d16b[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("residual2", ok, mut fails)?
+
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        residual_scalar(s16, mut d16a)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm5 = minmed(t)
+    report("residual_scalar", mm5.0, mm5.1, nsamp * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        residual_simd(s16, mut d16b)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm6 = minmed(t)
+    report("residual_simd", mm6.0, mm6.1, nsamp * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        residual2_scalar(s16, mut d16a)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm7 = minmed(t)
+    report("residual2_scalar", mm7.0, mm7.1, nsamp * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        residual2_simd(s16, mut d16b)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm8 = minmed(t)
+    report("residual2_simd", mm8.0, mm8.1, nsamp * 2)?
+
+    // ---- byte data: 16 MiB ----
+    let nb: u64 = 16777216
+    let bv = Vec.filled<u8>(nb, 0)
+    let b = bv.view_of_mut()
+    let y: u64 = 123456789
+    i = 0
+    while i < nb {
+        y = y * 6364136223846793005 + 1442695040888963407
+        b[i] = (y >> 56).to_u8()
+        i += 1
+    }
+
+    // ---- hist256 ----
+    let hv = Vec.filled<u32>(2048, 0)
+    let h = hv.view_of_mut()
+    let hv2 = Vec.filled<u32>(2048, 0)
+    let h2 = hv2.view_of_mut()
+    hist256_scalar(b, mut h)
+    hist256_unrolled4(b, mut h2)
+    ok = true
+    i = 0
+    while i < 256 {
+        if h[i] != h2[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("hist256", ok, mut fails)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist256_scalar(b, mut h)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm9 = minmed(t)
+    report("hist256_scalar", mm9.0, mm9.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist256_unrolled4(b, mut h2)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm10 = minmed(t)
+    report("hist256_unrolled4", mm10.0, mm10.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist256_unrolled8(b, mut h2)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm10b = minmed(t)
+    report("hist256_unrolled8", mm10b.0, mm10b.1, nb)?
+
+    // ---- DNA data: 16 MiB ACGT ----
+    let dv = Vec.filled<u8>(nb, 0)
+    let dna = dv.view_of_mut()
+    let bases: [u8; 4] = [65, 67, 71, 84]
+    i = 0
+    while i < nb {
+        y = y * 6364136223846793005 + 1442695040888963407
+        dna[i] = bases[((y >> 62) & 3)]
+        i += 1
+    }
+    let hd = Vec.filled<u32>(4, 0)
+    let hdv = hd.view_of_mut()
+    let hd2 = Vec.filled<u32>(4, 0)
+    let hdv2 = hd2.view_of_mut()
+    let hd3 = Vec.filled<u32>(4, 0)
+    let hdv3 = hd3.view_of_mut()
+    hist_dna_scalar(dna, mut hdv)
+    hist_dna_simd(dna, mut hdv2)
+    hist_dna_simd_mask(dna, mut hdv3)
+    ok = true
+    i = 0
+    while i < 4 {
+        if hdv[i] != hdv2[i] || hdv[i] != hdv3[i] {
+            ok = false
+        }
+        i += 1
+    }
+    let hd4 = Vec.filled<u32>(256, 0)
+    let hd4v = hd4.view_of_mut()
+    hist_dna_lut_scalar(dna, mut hd4v)
+    ok = true
+    if hd4v[65] != hdv[0] || hd4v[67] != hdv[1] || hd4v[71] != hdv[2] || hd4v[84] != hdv[3] {
+        ok = false
+    }
+    verify("hist_dna_lut", ok, mut fails)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist_dna_lut_scalar(dna, mut hd4v)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm11b = minmed(t)
+    report("hist_dna_lut_scalar", mm11b.0, mm11b.1, nb)?
+    let hd5 = Vec.filled<u32>(1024, 0)
+    let hd5v = hd5.view_of_mut()
+    hist_dna_unrolled4(dna, mut hd5v)
+    ok = true
+    if hd5v[65] != hdv[0] || hd5v[67] != hdv[1] || hd5v[71] != hdv[2] || hd5v[84] != hdv[3] {
+        ok = false
+    }
+    verify("hist_dna_unrolled4", ok, mut fails)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist_dna_unrolled4(dna, mut hd5v)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm11c = minmed(t)
+    report("hist_dna_unrolled4", mm11c.0, mm11c.1, nb)?
+    verify("hist_dna", ok, mut fails)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist_dna_scalar(dna, mut hdv)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm11 = minmed(t)
+    report("hist_dna_scalar", mm11.0, mm11.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist_dna_simd(dna, mut hdv2)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm12 = minmed(t)
+    report("hist_dna_simd", mm12.0, mm12.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist_dna_simd_mask(dna, mut hdv3)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm13 = minmed(t)
+    report("hist_dna_simd_mask", mm13.0, mm13.1, nb)?
+
+    // ---- quality data: 16 MiB ASCII 33..73 ----
+    let qv = Vec.filled<u8>(nb, 0)
+    let q = qv.view_of_mut()
+    i = 0
+    while i < nb {
+        y = y * 6364136223846793005 + 1442695040888963407
+        q[i] = (33 + ((y >> 56) % 41)).to_u8()
+        i += 1
+    }
+    hist_qual_scalar(q, mut h)
+    hist_qual_unrolled4(q, mut h2)
+    ok = true
+    i = 0
+    while i < 256 {
+        if h[i] != h2[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("hist_qual", ok, mut fails)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist_qual_scalar(q, mut h)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm14 = minmed(t)
+    report("hist_qual_scalar", mm14.0, mm14.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        hist_qual_unrolled4(q, mut h2)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm15 = minmed(t)
+    report("hist_qual_unrolled4", mm15.0, mm15.1, nb)?
+
+    // ---- quality mapping ----
+    let qm = Vec.filled<u8>(nb, 0)
+    let qma = qm.view_of_mut()
+    let qm2 = Vec.filled<u8>(nb, 0)
+    let qmb = qm2.view_of_mut()
+    qual_map_scalar(q, mut qma)
+    qual_map_simd(q, mut qmb)
+    ok = true
+    i = 0
+    while i < nb {
+        if qma[i] != qmb[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("qual_map", ok, mut fails)?
+    qual_bucket_scalar(q, mut qma)
+    qual_bucket_simd(q, mut qmb)
+    ok = true
+    i = 0
+    while i < nb {
+        if qma[i] != qmb[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("qual_bucket", ok, mut fails)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        qual_map_scalar(q, mut qma)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm16 = minmed(t)
+    report("qual_map_scalar", mm16.0, mm16.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        qual_map_simd(q, mut qmb)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm17 = minmed(t)
+    report("qual_map_simd", mm17.0, mm17.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        qual_bucket_scalar(q, mut qma)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm18 = minmed(t)
+    report("qual_bucket_scalar", mm18.0, mm18.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        qual_bucket_simd(q, mut qmb)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm19 = minmed(t)
+    report("qual_bucket_simd", mm19.0, mm19.1, nb)?
+
+    // ---- base packing ----
+    let lut_arr: [u8; 256] = [0; 256]
+    lut_arr[65] = 0
+    lut_arr[67] = 1
+    lut_arr[71] = 2
+    lut_arr[84] = 3
+    let pk1 = Vec.filled<u8>(nb / 4, 0)
+    let pk1v = pk1.view_of_mut()
+    let pk2 = Vec.filled<u8>(nb / 4, 0)
+    let pk2v = pk2.view_of_mut()
+    basepack_scalar(dna, lut_arr, mut pk1v)
+    basepack_simd(dna, mut pk2v)
+    ok = true
+    i = 0
+    while i < nb / 4 {
+        if pk1v[i] != pk2v[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("basepack", ok, mut fails)?
+    let up1 = Vec.filled<u8>(nb, 0)
+    let up1v = up1.view_of_mut()
+    let up2 = Vec.filled<u8>(nb, 0)
+    let up2v = up2.view_of_mut()
+    baseunpack_scalar(pk1v, mut up1v)
+    baseunpack_simd(pk1v, mut up2v)
+    ok = true
+    i = 0
+    while i < nb {
+        if up1v[i] != up2v[i] || up1v[i] != dna[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("baseunpack", ok, mut fails)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        basepack_scalar(dna, lut_arr, mut pk1v)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm20 = minmed(t)
+    report("basepack_scalar", mm20.0, mm20.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        basepack_simd(dna, mut pk2v)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm21 = minmed(t)
+    report("basepack_simd", mm21.0, mm21.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        baseunpack_scalar(pk1v, mut up1v)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm22 = minmed(t)
+    report("baseunpack_scalar", mm22.0, mm22.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        baseunpack_simd(pk1v, mut up2v)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm23 = minmed(t)
+    report("baseunpack_simd", mm23.0, mm23.1, nb)?
+
+    // ---- checksums ----
+    let tabv = Vec.filled<u32>(256, 0)
+    let tab = tabv.view_of_mut()
+    let k: u64 = 0
+    while k < 256 {
+        let c: u32 = k.to_u32()
+        let j: u64 = 0
+        while j < 8 {
+            if (c & 1) != 0 {
+                c = 0x82F63B78 ^ (c >> 1)
+            } else {
+                c = c >> 1
+            }
+            j += 1
+        }
+        tab[k] = c
+        k += 1
+    }
+    let c1 = crc32c_byte_scalar(b, tab)
+    let c2 = crc32c_std(b)
+    verify("crc32c", c1 == c2, mut fails)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        let z = crc32c_byte_scalar(b, tab)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm24 = minmed(t)
+    report("crc32c_byte_scalar", mm24.0, mm24.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        let z = crc32c_std(b)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm25 = minmed(t)
+    report("crc32c_std", mm25.0, mm25.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        let z = crc32_ieee_std(b)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm26 = minmed(t)
+    report("crc32_ieee_std", mm26.0, mm26.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        let z = xxh64_std(b)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm27 = minmed(t)
+    report("xxh64_std", mm27.0, mm27.1, nb)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        let z = wyhash_std(b)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm28 = minmed(t)
+    report("wyhash_std", mm28.0, mm28.1, nb)?
+
+    // ---- rANS ----
+    let nrans: u64 = 1048576
+    let symv = Vec.filled<u16>(nrans, 0)
+    let syms = symv.view_of_mut()
+    let ctxv = Vec.filled<u8>(nrans, 0)
+    let ctxs = ctxv.view_of_mut()
+    let counts = Vec.filled<u32>(NCTX * NSYM, 0)
+    let cnt = counts.view_of_mut()
+    let prev: u32 = 511
+    i = 0
+    while i < nrans {
+        y = y * 6364136223846793005 + 1442695040888963407
+        let u1 = ((y >> 32) & 0xFFFF).to_i32()
+        y = y * 6364136223846793005 + 1442695040888963407
+        let u2 = ((y >> 32) & 0xFFFF).to_i32()
+        let d = (u1 - u2) >> 7
+        let sym: u32 = if d >= -511 && d <= 511 { (d + 511).to_u32() } else { 1023 }
+        let ctx: u32 = ((prev ^ (prev >> 4)) & 15)
+        syms[i] = sym.to_u16()
+        ctxs[i] = ctx.to_u8()
+        cnt[ctx.to_u64() * NSYM + sym.to_u64()] += 1
+        prev = sym
+        i += 1
+    }
+    let freqv = Vec.filled<u16>(NCTX * NSYM, 0)
+    let freq = freqv.view_of_mut()
+    let cumv = Vec.filled<u16>(NCTX * NSYM, 0)
+    let cum = cumv.view_of_mut()
+    let lutv2 = Vec.filled<u16>(NCTX * LUT_N, 0)
+    let lut = lutv2.view_of_mut()
+    let recipv = Vec.filled<u64>(PROB_SCALE.to_u64() + 1, 0)
+    let recip = recipv.view_of_mut()
+    let invfv = Vec.filled<f32>(PROB_SCALE.to_u64() + 1, 0.0)
+    let invf = invfv.view_of_mut()
+    build_rans_tables(cnt, mut freq, mut cum, mut lut, mut recip, mut invf)
+
+    let stride = nrans + 64
+    let outv = Vec.filled<u8>(4 * stride, 0)
+    let out = outv.view_of_mut()
+    let meta1: [u64; 8] = [0; 8]
+    let meta2: [u64; 8] = [0; 8]
+    rans_enc_scalar(syms, ctxs, freq, cum, recip, mut out, mut meta1)
+    let out2v = Vec.filled<u8>(4 * stride, 0)
+    let out2 = out2v.view_of_mut()
+    rans_enc_simd(syms, ctxs, freq, cum, invf, mut out2, mut meta2)
+    ok = true
+    i = 0
+    while i < 4 * stride {
+        if out[i] != out2[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("rans_enc_bytes", ok, mut fails)?
+
+    let dec1v = Vec.filled<u16>(nrans, 0)
+    let dec1 = dec1v.view_of_mut()
+    let dec2v = Vec.filled<u16>(nrans, 0)
+    let dec2 = dec2v.view_of_mut()
+    rans_dec_scalar(out, meta1, ctxs, freq, cum, lut, mut dec1)
+    rans_dec_simd(out2, meta2, ctxs, freq, cum, lut, mut dec2)
+    ok = true
+    i = 0
+    while i < nrans {
+        if dec1[i] != syms[i] || dec2[i] != syms[i] {
+            ok = false
+        }
+        i += 1
+    }
+    verify("rans_dec", ok, mut fails)?
+
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        rans_enc_scalar(syms, ctxs, freq, cum, recip, mut out, mut meta1)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm29 = minmed(t)
+    report("rans_enc_scalar", mm29.0, mm29.1, nrans * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        rans_enc_simd(syms, ctxs, freq, cum, invf, mut out2, mut meta2)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm30 = minmed(t)
+    report("rans_enc_simd", mm30.0, mm30.1, nrans * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        rans_dec_scalar(out, meta1, ctxs, freq, cum, lut, mut dec1)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm31 = minmed(t)
+    report("rans_dec_scalar", mm31.0, mm31.1, nrans * 2)?
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        rans_dec_simd(out2, meta2, ctxs, freq, cum, lut, mut dec2)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mm32 = minmed(t)
+    report("rans_dec_simd", mm32.0, mm32.1, nrans * 2)?
+
+    verify("rans_quotient", rans_quotient_ok(), mut fails)?
+    std.sys.Stdio.eprintln("FAILS $fails")
+    if fails == 0 {
+        0
+    } else {
+        1
+    }
+}

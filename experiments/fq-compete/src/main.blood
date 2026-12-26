@@ -1,0 +1,320 @@
+namespace fqcompete
+
+fn read_input(path: str) -> Vec<u8> needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        let buf = std.bytes.Bytes.with_capacity(1 << 20)
+        while std.sys.Stdio.read_in(mut buf)? > 0 {}
+        buf.into_vec()
+    } else {
+        std.sys.Fs.read(path)?
+    }
+}
+
+fn write_output(path: str, data: [u8]) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        std.sys.Stdio.write_out(data)?
+    } else {
+        let v: Vec<u8> = Vec.with_capacity(data.len())
+        for i in 0..data.len() {
+            v.push(data[i])
+        }
+        std.sys.Fs.write(path, v)?
+    }
+    0
+}
+
+fn hex_of(h: [u8; 32]) -> str {
+    let s = ""
+    let chars: [u8; 16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]
+    for i in 0..32 {
+        let b = h[i]
+        s.push_byte(chars[(b >> 4).to_u64()])
+        s.push_byte(chars[(b & 15).to_u64()])
+    }
+    s
+}
+
+fn fmt_mbps(bytes: u64, ns: u64) -> str {
+    if ns == 0 { return "inf" }
+    let tenths = (bytes.to_f64() * 10.0 / (1000000.0 * ns.to_f64() / 1000000000.0)).to_u64()
+    let s = ""
+    s.push_u64(tenths / 10)
+    s.push(".")
+    s.push_u64(tenths % 10)
+    s
+}
+
+fn fmt_ratio(num: u64, den: u64) -> str {
+    if den == 0 { return "inf" }
+    let hundredths = (num.to_f64() * 100.0 / den.to_f64()).to_u64()
+    let s = ""
+    s.push_u64(hundredths / 100)
+    s.push(".")
+    s.push_u64((hundredths % 100) / 10)
+    s.push_u64(hundredths % 10)
+    s
+}
+
+fn fmt_bits(num_bytes: u64, count: u64) -> str {
+    if count == 0 { return "0.0000" }
+    let tenk = (num_bytes.to_f64() * 8.0 * 10000.0 / count.to_f64()).to_u64()
+    let s = ""
+    s.push_u64(tenk / 10000)
+    s.push(".")
+    let frac = tenk % 10000
+    s.push_u64(frac / 1000)
+    s.push_u64((frac % 1000) / 100)
+    s.push_u64((frac % 100) / 10)
+    s.push_u64(frac % 10)
+    s
+}
+
+fn run_bench(input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, CodecError } {
+    let t0 = std.perf.now_ns()
+    let comp = std.bytes.Bytes.with_capacity(input.len() / 2 + 1024)
+    encode_into(input, mut comp)?
+    let t1 = std.perf.now_ns()
+    let dec = std.bytes.Bytes.with_capacity(input.len() + 1024)
+    decode_into(comp.view_of(), input.len(), mut dec)?
+    let t2 = std.perf.now_ns()
+    let same = dec.len() == input.len()
+    if same {
+        for i in 0..input.len() {
+            if dec.view_of()[i] != input[i] {
+                same = false
+                break
+            }
+        }
+    }
+    let h1 = std.hash.blake3(input)
+    let h2 = std.hash.blake3(dec.view_of())
+    let rss = std.perf.peak_rss_bytes() ?? 0
+    let s = ""
+    s.push("raw_bytes=${input.len()} comp_bytes=${comp.len()} ratio=${fmt_ratio(input.len(), comp.len())}\n")
+    // parse container info
+    let d = comp.view_of()
+    if d.len() >= 5 && d[4] == 0 {
+        let pos: u64 = 5
+        let raw_len = read_varint(d, mut pos)?
+        let nrec = read_varint(d, mut pos)?
+        let n_bases = read_varint(d, mut pos)?
+        let hdr_len = read_varint(d, mut pos)?
+        let len_len = read_varint(d, mut pos)?
+        let seq_len = read_varint(d, mut pos)?
+        let qual_len = read_varint(d, mut pos)?
+        s.push("records=$nrec bases=$n_bases hdr_bytes=$hdr_len len_bytes=$len_len seq_bytes=$seq_len qual_bytes=$qual_len\n")
+        s.push("seq_bits_per_base=${fmt_bits(seq_len, n_bases)} qual_bits_per_qual=${fmt_bits(qual_len, n_bases)}\n")
+    }
+    s.push("enc_ns=${t1 - t0} dec_ns=${t2 - t1} enc_mbps=${fmt_mbps(input.len(), t1 - t0)} dec_mbps=${fmt_mbps(input.len(), t2 - t1)}\n")
+    s.push("peak_rss_bytes=$rss\n")
+    s.push("blake3_raw=${hex_of(h1)}\nblake3_dec=${hex_of(h2)}\nroundtrip=$same\n")
+    std.sys.Stdio.write_out(s)?
+    if same { 0 } else { 1 }
+}
+
+fn run_parts(input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, CodecError } {
+    let t0 = std.perf.now_ns()
+    let comp = std.bytes.Bytes.with_capacity(input.len() / 2 + 1024)
+    encode_into(input, mut comp)?
+    let t1 = std.perf.now_ns()
+    let d = comp.view_of()
+    let pos: u64 = 5
+    let raw_len = read_varint(d, mut pos)?
+    let nrec = read_varint(d, mut pos)?
+    let n_bases = read_varint(d, mut pos)?
+    let hdr_len = read_varint(d, mut pos)?
+    let len_len = read_varint(d, mut pos)?
+    let seq_len = read_varint(d, mut pos)?
+    let qual_len = read_varint(d, mut pos)?
+    let hdr_sec = d[pos..pos + hdr_len]
+    pos += hdr_len
+    let len_sec = d[pos..pos + len_len]
+    pos += len_len
+    let seq_sec = d[pos..pos + seq_len]
+    pos += seq_len
+    let qual_sec = d[pos..pos + qual_len]
+    let ta = std.perf.now_ns()
+    let lens: Vec<u64> = Vec.with_capacity(nrec)
+    let lp: u64 = 0
+    for _ in 0..nrec {
+        lens.push(read_varint(len_sec, mut lp)?)
+    }
+    let tb = std.perf.now_ns()
+    let hp0: u64 = 0
+    let hout = decode_hdrs(hdr_sec, mut hp0)?
+    let tc = std.perf.now_ns()
+    let sp: u64 = 0
+    let sout = decode_seq(seq_sec, mut sp, lens)?
+    let td = std.perf.now_ns()
+    let ascii_lut: [u8; 256] = [0; 256]
+    ascii_lut[0] = 'A'
+    ascii_lut[1] = 'C'
+    ascii_lut[2] = 'G'
+    ascii_lut[3] = 'T'
+    let base_lut: [u8; 256] = [4; 256]
+    base_lut['A'] = 0
+    base_lut['C'] = 1
+    base_lut['G'] = 2
+    base_lut['T'] = 3
+    let hp_lut: [u8; 64] = [6; 64]
+    hp_lut[0] = 0
+    hp_lut[1] = 0
+    hp_lut[2] = 1
+    hp_lut[3] = 2
+    hp_lut[4] = 3
+    hp_lut[5] = 3
+    for r in 6..10 { hp_lut[r] = 4 }
+    for r in 10..20 { hp_lut[r] = 5 }
+    let seq_ascii = Vec.filled<u8>(n_bases, 0)
+    let bh = Vec.filled<u8>(n_bases, 0)
+    let off: u64 = 0
+    for r in 0..nrec {
+        let L = lens[r]
+        let run: u64 = 0
+        let prevb: u64 = 4
+        for j in 0..L {
+            let i = off + j
+            let s = sout.syms[i]
+            seq_ascii[i] = ascii_lut[s]
+            let bu = s.to_u64()
+            if bu != prevb { run = 1 } else if run < 63 { run += 1 }
+            bh[i] = (bu * 8 + hp_lut[run & 63].to_u64()).to_u8()
+            prevb = bu
+        }
+        off += L
+    }
+    let te = std.perf.now_ns()
+    let qp: u64 = 0
+    let qout = decode_qual(qual_sec, mut qp, bh, lens)?
+    let tf = std.perf.now_ns()
+    let qlut: [u8; 256] = [0; 256]
+    for s in 0..qout.alphabet.len() {
+        qlut[s] = qout.alphabet[s]
+    }
+    for x in mut qout.qsyms {
+        x = qlut[x]
+    }
+    let out = std.bytes.Bytes.with_capacity(raw_len + 1024)
+    let off3: u64 = 0
+    let hoff: u64 = 0
+    for r in 0..nrec {
+        let L = lens[r]
+        let hl = hout.lens[r]
+        out.push_bytes(hout.data[hoff..hoff + hl])
+        out.push_byte('\n')
+        hoff += hl
+        out.push_bytes(seq_ascii[off3..off3 + L])
+        out.push_byte('\n')
+        out.push_byte('+')
+        out.push_byte('\n')
+        out.push_bytes(qout.qsyms[off3..off3 + L])
+        out.push_byte('\n')
+        off3 += L
+    }
+    let tg = std.perf.now_ns()
+    let s = ""
+    s.push("encode_ms=${(t1 - t0) / 1000000} lens_ms=${(tb - ta) / 1000000} hdr_ms=${(tc - tb) / 1000000} seq_ms=${(td - tc) / 1000000} seqmap_ms=${(te - td) / 1000000} qual_ms=${(tf - te) / 1000000} recon_ms=${(tg - tf) / 1000000} total_dec_ms=${(tg - t1) / 1000000}\n")
+    std.sys.Stdio.write_out(s)?
+    0
+}
+
+fn run_selftest() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, CodecError } {
+    let cases: Vec<str> = [
+        "@r1\nACGT\n+\n!!!!\n",
+        "@r1\nA\n+\n!\n@r2\nTTTTTTTTTT\n+\n##########\n",
+        "@read1 length=007 x=deadbeef\nACGTNACGT\n+\nIIIIIIIII\n@read2 length=010 x=deadbeef\nNNNN\n+\n~~~~\n",
+        "@a b c\nACGTACGTACGTACGTACGT\n+\n!\"#$%&'()*+,-./0123\n",
+    ]
+    let ok: u64 = 1
+    for c in cases {
+        let raw = std.bytes.of_str(c)
+        let comp = std.bytes.Bytes.with_capacity(256)
+        encode_into(raw, mut comp)?
+        let dec = std.bytes.Bytes.with_capacity(256)
+        decode_into(comp.view_of(), raw.len(), mut dec)?
+        if dec.len() != raw.len() { ok = 0 }
+        else {
+            for i in 0..raw.len() {
+                if dec.view_of()[i] != raw[i] { ok = 0 }
+            }
+        }
+    }
+    // store-mode fallback: non-canonical input
+    let weird = std.bytes.of_str("not a fastq file\n")
+    let comp2 = std.bytes.Bytes.with_capacity(256)
+    encode_into(weird, mut comp2)?
+    let dec2 = std.bytes.Bytes.with_capacity(256)
+    decode_into(comp2.view_of(), weird.len(), mut dec2)?
+    if dec2.len() != weird.len() { ok = 0 }
+    else {
+        for i in 0..weird.len() {
+            if dec2.view_of()[i] != weird[i] { ok = 0 }
+        }
+    }
+    if ok == 1 {
+        std.sys.Stdio.write_out("selftest ok\n")?
+        0
+    } else {
+        std.sys.Stdio.write_out("selftest FAILED\n")?
+        1
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    try {
+        let args = std.os.args()
+        if args.len() == 0 {
+            let raw = read_input("-")?
+            return run_bench(raw)?
+        }
+        let cmd = args[0]
+        if cmd == "enc" {
+            let inp = if args.len() > 1 { args[1] } else { "-" }
+            let outp = if args.len() > 2 { args[2] } else { "-" }
+            let raw = read_input(inp)?
+            let comp = std.bytes.Bytes.with_capacity(raw.len() / 2 + 1024)
+            encode_into(raw, mut comp)?
+            return write_output(outp, comp.view_of())?
+        }
+        if cmd == "dec" {
+            let inp = if args.len() > 1 { args[1] } else { "-" }
+            let outp = if args.len() > 2 { args[2] } else { "-" }
+            let comp = read_input(inp)?
+            let d = comp.view_of()
+            if d.len() < 5 { std.sys.Stdio.write_out("bad input\n")?; return 1 }
+            let pos: u64 = 5
+            let raw_len = read_varint(d, mut pos)?
+            let dec = std.bytes.Bytes.with_capacity(raw_len + 1024)
+            decode_into(d, raw_len, mut dec)?
+            return write_output(outp, dec.view_of())?
+        }
+        if cmd == "bench" {
+            let inp = if args.len() > 1 { args[1] } else { "-" }
+            let raw = read_input(inp)?
+            return run_bench(raw)?
+        }
+        if cmd == "selftest" {
+            return run_selftest()?
+        }
+        if cmd == "parts" {
+            let inp = if args.len() > 1 { args[1] } else { "-" }
+            let raw = read_input(inp)?
+            return run_parts(raw)?
+        }
+        std.sys.Stdio.write_out("unknown command\n")?
+        2
+    } catch {
+        CodecError.Corrupt => {
+            let _ = std.sys.Stdio.write_out("codec error\n") ?? ()
+            1
+        }
+        CodecError.Unsupported => {
+            let _ = std.sys.Stdio.write_out("codec error\n") ?? ()
+            1
+        }
+        std.sys.IoError { .. } => {
+            let _ = std.sys.Stdio.write_out("io error\n") ?? ()
+            1
+        }
+    }
+}

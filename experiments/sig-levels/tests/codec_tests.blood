@@ -1,0 +1,147 @@
+namespace sig_levels.tests
+
+priv fn push_i16_le(mut v: Vec<u8>, x: i16) {
+    v.push_u16_le(x.to_u16())
+}
+
+priv fn build_ontr(reads: Vec<Vec<i16>>) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(64)
+    out.push_bytes(b"ONTR")
+    out.push_u32_le(1)
+    out.push_u64_le(reads.len())
+    for r in 0..reads.len() {
+        let s = reads[r]
+        for _ in 0..16 { out.push_byte(1) }
+        out.push_u16_le(1)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_u32_le(0)
+        out.push_u64_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(s.len().to_u32())
+        for i in 0..s.len() {
+            push_i16_le(mut out, s[i])
+        }
+    }
+    out
+}
+
+priv fn roundtrip(raw: Vec<u8>) -> bool {
+    let comp = sig_levels.codec.encode(raw.view_of()) ?? { return false }
+    let dec = sig_levels.codec.decode(comp.view_of(), raw.len()) ?? { return false }
+    if dec.len() != raw.len() { return false }
+    for i in 0..raw.len() {
+        if dec[i] != raw[i] { return false }
+    }
+    true
+}
+
+test "empty ontr roundtrip" {
+    let raw = build_ontr(Vec.new<Vec<i16>>())
+    assert roundtrip(raw)
+}
+
+test "one sample" {
+    let r = Vec.new<i16>()
+    r.push(1234)
+    let reads = Vec.new<Vec<i16>>()
+    reads.push(move r)
+    assert roundtrip(build_ontr(reads))
+}
+
+test "one record 8 samples" {
+    let r = Vec.new<i16>()
+    let xs: [i32; 8] = [100, 101, 99, 100, 102, 98, 100, 100]
+    for x in xs { r.push(x.to_i16()) }
+    let reads = Vec.new<Vec<i16>>()
+    reads.push(move r)
+    assert roundtrip(build_ontr(reads))
+}
+
+test "max int16" {
+    let r = Vec.new<i16>()
+    let xs: [i32; 11] = [32767, -32768, 32767, -32768, 0, -1, 1, -32768, 32767, 32767, -32768]
+    for x in xs { r.push(x.to_i16()) }
+    let reads = Vec.new<Vec<i16>>()
+    reads.push(move r)
+    assert roundtrip(build_ontr(reads))
+}
+
+test "all zero 4096" {
+    let r = Vec.filled<i16>(4096, 0)
+    let reads = Vec.new<Vec<i16>>()
+    reads.push(move r)
+    assert roundtrip(build_ontr(reads))
+}
+
+test "multi record" {
+    let r0 = Vec.new<i16>()
+    r0.push(5)
+    let r1 = Vec.new<i16>()
+    for i in 0..17 { r1.push((i.to_i32() * 3 - 20).to_i16()) }
+    let r2 = Vec.new<i16>()
+    for i in 0..300 { r2.push(((i % 50).to_i32() - 25).to_i16()) }
+    let reads = Vec.new<Vec<i16>>()
+    reads.push(move r0)
+    reads.push(move r1)
+    reads.push(move r2)
+    assert roundtrip(build_ontr(reads))
+}
+
+test "zero sample record" {
+    let reads = Vec.new<Vec<i16>>()
+    reads.push(Vec.new<i16>())
+    assert roundtrip(build_ontr(reads))
+}
+
+test "step signal 2000" {
+    let r = Vec.new<i16>()
+    for i in 0..2000 {
+        let base: i32 = if (i / 37) % 2 == 0 { 800 } else { 950 }
+        let noise: i32 = ((i * 7) % 13).to_i32() - 6
+        r.push((base + noise).to_i16())
+    }
+    let reads = Vec.new<Vec<i16>>()
+    reads.push(move r)
+    assert roundtrip(build_ontr(reads))
+}
+
+test "empty input roundtrip or reject" {
+    let raw = Vec.new<u8>()
+    let ok = try {
+        let comp = sig_levels.codec.encode(raw.view_of())?
+        let dec = sig_levels.codec.decode(comp.view_of(), 0)?
+        dec.len() == 0
+    } catch { e =>
+        match e {
+            sig_levels.codec.CodecError.Truncated => true,
+            sig_levels.codec.CodecError.BadLength => true,
+            sig_levels.codec.CodecError.BadTable => true,
+            sig_levels.codec.CodecError.BadStream => true,
+            _ => false,
+        }
+    }
+    assert ok
+}
+
+test "corrupt magic rejected" {
+    let r = Vec.new<i16>()
+    for i in 0..100 { r.push((i * 5).to_i16()) }
+    let reads = Vec.new<Vec<i16>>()
+    reads.push(move r)
+    let raw = build_ontr(reads)
+    let comp = sig_levels.codec.encode(raw.view_of()) ?? { assert false; return }
+    comp[0] = 'X'
+    let ok = try { sig_levels.codec.decode(comp.view_of(), raw.len())?; false } catch { e =>
+        match e {
+            sig_levels.codec.CodecError.BadMagic => true,
+            _ => false,
+        }
+    }
+    assert ok
+}

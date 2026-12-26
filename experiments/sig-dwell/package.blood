@@ -1,0 +1,5 @@
+Package {
+    name: "sig_dwell"
+    version: "0.1.0"
+    entry: "sig_dwell.main"
+}

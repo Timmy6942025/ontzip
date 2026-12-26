@@ -1,0 +1,52 @@
+k 15
+w 10
+block_size 8388608
+min_match 32
+allow_mm 1
+n_reads 3886
+n_bases 123012560
+n_blocks 30
+reads_with_seed 3746
+reads_with_match 3020
+seed_hits 42367323
+matches 142850
+match_bases 8314717
+match_frac 0.067592
+mismatches 307451
+mismatch_rate 0.036977
+fwd_cnt 78642 fwd_bases 4607208
+rc_cnt 64208 rc_bases 3707509
+max_match 1255
+len_hist 16-31 0 0
+len_hist 32-63 108457 4873727
+len_hist 64-127 28496 2364355
+len_hist 128-255 5309 872831
+len_hist 256-511 542 173530
+len_hist 512-1023 45 29019
+len_hist 1024-4095 1 1255
+len_hist 4096-16383 0 0
+len_hist 16384-65535 0 0
+len_hist 65536+ 0 0
+reads_ge_32 3020
+reads_ge_64 2630
+reads_ge_128 1089
+reads_ge_256 251
+reads_ge_512 19
+reads_ge_1024 1
+total_cost8_bits 222981776
+total_cost10_bits 210829447
+matched_cost8_bits 9700837
+matched_cost10_bits 6119796
+literal_cost8_bits 213280939
+literal_cost10_bits 204709651
+token_bits 9315629
+lit_tokens 143640
+match_tokens 142850
+lz_total8_bits 222596569
+lz_total10_bits 214025280
+delta8_bytes -48151
+delta10_bytes 399479
+order8_bytes 27872722
+order10_bytes 26353681
+lz8_bytes 27824571
+lz10_bytes 26753160

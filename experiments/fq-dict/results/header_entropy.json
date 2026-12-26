@@ -1,0 +1,111 @@
+{
+ "n_records": 3886,
+ "N_bases": 123012560,
+ "raw_header_bytes_incl_nl": 596507,
+ "raw_header_bytes_no_nl": 592621,
+ "uuid": {
+  "exact_bits_v4": 122,
+  "empirical_bits": 121.9138112563081,
+  "bytes_exact": 59261.5,
+  "bytes_empirical": 59219.63381775166,
+  "version_nibbles": {
+   "4": 3886
+  },
+  "variant_nibbles": {
+   "b": 955,
+   "a": 923,
+   "8": 992,
+   "9": 1016
+  }
+ },
+ "read": {
+  "min": 150,
+  "max": 55993,
+  "distinct": 2797,
+  "H_emp": 11.298650262347406,
+  "H_mm": 11.81766407273412,
+  "log2_range": 15.769114662312695,
+  "bytes_fixed16": 7772.0,
+  "bytes_log2range": 7659.847447218392,
+  "bytes_H_mm": 5740.430323330599
+ },
+ "ch": {
+  "min": 15,
+  "max": 2994,
+  "distinct": 1743,
+  "H_emp": 10.497100167178008,
+  "H_mm": 10.820462848756568,
+  "log2_range": 11.541096615349524,
+  "bytes_fixed12": 5829.0,
+  "bytes_log2range": 5606.087680906031,
+  "bytes_H_mm": 5256.039828783503
+ },
+ "time": {
+  "min": 1627492399,
+  "max": 1627497992,
+  "range_sec": 5593,
+  "distinct": 965,
+  "H_emp": 9.453836746583255,
+  "H_mm": 9.632781422267373,
+  "log2_range": 12.449664538476192,
+  "bytes_fixed13": 6314.75,
+  "bytes_log2range": 6047.42454956481,
+  "bytes_H_mm": 4679.123575866376
+ },
+ "deltas": {
+  "read_H_mm": 12.116549204674754,
+  "ch_H_mm": 11.634651529649474,
+  "time_H_mm": 11.321046351724,
+  "read_log2_range": 16.68581644178111,
+  "time_log2_range": 13.44643717584693
+ },
+ "read_time_fit": {
+  "slope": 0.4424824546087281,
+  "intercept": 1627492441.046871,
+  "resid_std": 917.0575609556196,
+  "R2": 0.583952764706757,
+  "resid_bin1_H_mm": 10.827507226406423,
+  "resid_bin1_bits_plus_log2w": 10.827507226406423,
+  "resid_bin10_H_mm": 7.892837731549323,
+  "resid_bin10_bits_plus_log2w": 11.214765826436686,
+  "resid_bin60_H_mm": 5.36766261634338,
+  "resid_bin60_bits_plus_log2w": 11.274553211951899,
+  "resid_bin300_H_mm": 3.099689593838796,
+  "resid_bin300_bits_plus_log2w": 11.328508284334678,
+  "MI_bins8": 0.17955460744205576,
+  "MI_bins16": 0.4575328040298552,
+  "MI_bins32": 0.7029135993647744
+ },
+ "constants": {
+  "runid_distinct": 1,
+  "sampleid_distinct": 1,
+  "runid_len": 40,
+  "sampleid": "no_sample"
+ },
+ "lengths": {
+  "min": 146,
+  "max": 150005,
+  "mean": 31655.316520844055,
+  "distinct": 3435,
+  "H_emp": 11.66104103635529,
+  "H_mm": 12.298485036665724,
+  "log2_range": 17.193255831021368,
+  "bytes_fixed18": 8743.5,
+  "bytes_log2range": 8351.624019918629,
+  "bytes_H_mm": 5973.989106560375,
+  "bytes_varint": 10422,
+  "bytes_logbucket": 8798.5
+ },
+ "header_floor": {
+  "uuid_bytes": 59261.5,
+  "read_bytes_H_mm": 5740.430323330599,
+  "ch_bytes_H_mm": 5256.039828783503,
+  "time_bytes_H_mm": 4679.123575866376,
+  "total_bytes_H_mm": 74937.09372798048,
+  "read_bytes_log2range": 7659.847447218392,
+  "ch_bytes_log2range": 5606.087680906031,
+  "time_bytes_log2range": 6047.42454956481,
+  "total_bytes_range": 78574.85967768922,
+  "zstd19_header_bytes": 108390
+ }
+}

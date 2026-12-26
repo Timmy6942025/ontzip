@@ -1,0 +1,10 @@
+order-7: used=16384
+  dense3 u16 raw=98.3KB o0=77.0KB zstd=75.7KB
+  packed5 raw=81.9KB o0=75.7KB zstd=75.3KB
+  delta-varint raw=91.6KB o0=78.0KB zstd=78.5KB
+  sparse raw=113.8KB o0=85.2KB zstd=84.9KB
+order-8: used=65536
+  dense3 u16 raw=393.2KB o0=309.0KB zstd=305.1KB
+  packed5 raw=327.7KB o0=303.3KB zstd=299.9KB
+  delta-varint raw=367.6KB o0=314.1KB zstd=315.1KB
+  sparse raw=454.3KB o0=342.2KB zstd=342.7KB

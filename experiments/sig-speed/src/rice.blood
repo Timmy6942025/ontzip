@@ -1,0 +1,244 @@
+namespace sigspd
+
+pub const RICE_ESC: u32 = 32
+pub const RICE_ESC_BITS: u32 = 17
+pub const U_MAX: u64 = 131072
+
+/// Choose the Rice parameter k (0..16) minimizing exact coded bits for one chunk.
+@inline(never)
+@overflow(wrap)
+fn choose_k(hist: [u32], touched: [u32]) -> u32 {
+    let best_k: u32 = 0
+    let best_cost: u64 = 0xffffffffffffffff
+    let k: u32 = 0
+    while k <= 16 {
+        let cost: u64 = 0
+        let ti: u64 = 0
+        while ti < touched.len() {
+            let u = touched[ti].to_u64()
+            let c = hist[u].to_u64()
+            let q = u >> k
+            if q >= 32 {
+                cost += c * 50
+            } else {
+                cost += c * (q + 1 + k.to_u64())
+            }
+            ti += 1
+        }
+        if cost < best_cost {
+            best_cost = cost
+            best_k = k
+        }
+        k += 1
+    }
+    best_k
+}
+
+/// Encode the Rice chunk table + streams + 8-byte pad (appended to out).
+@inline(never)
+@overflow(wrap)
+pub fn encode_rice_body(raw: [u8], info: BlockInfo, chunk: u64, mut out: std.bytes.Bytes) {
+    let hist = Vec.filled<u32>(U_MAX, 0)
+    let touched = Vec.with_capacity<u32>(1024)
+    let us = Vec.with_capacity<u32>(chunk)
+    let table = std.bytes.Bytes.with_capacity(info.n_chunks * 6 + 64)
+    let streams = std.bytes.Bytes.with_capacity(raw.len() / 2 + 1024)
+    let pos: u64 = if info.has_header { ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    while r < info.n_records {
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        let base = pos + READ_META
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n = if ns - cstart < chunk { ns - cstart } else { chunk }
+            let x0 = rd_i16(raw, base + cstart * 2)
+            us.clear()
+            touched.clear()
+            let level: i32 = x0.to_i32()
+            let i: u64 = 1
+            while i < n {
+                let x = rd_i16(raw, base + (cstart + i) * 2).to_i32()
+                let ri = x - level
+                let a = if ri < 0 { -ri } else { ri }
+                level += (if a > STEP_T { ri } else { ri >> 1 })
+                let u = zigzag(ri)
+                us.push(u)
+                if hist[u.to_u64()] == 0 {
+                    touched.push(u)
+                }
+                hist[u.to_u64()] += 1
+                i += 1
+            }
+            let k = choose_k(hist.view_of(), touched.view_of())
+            let ti: u64 = 0
+            while ti < touched.len() {
+                hist[touched[ti].to_u64()] = 0
+                ti += 1
+            }
+            let start_len = streams.len()
+            let acc: u64 = 0
+            let nbits: u32 = 0
+            let mask = (1u64 << k) - 1
+            let j: u64 = 0
+            while j < us.len() {
+                let u = us[j].to_u64()
+                let q = (u >> k).to_u32()
+                if q >= RICE_ESC {
+                    acc |= 1u64 << (nbits + RICE_ESC)
+                    nbits += RICE_ESC + 1
+                    if nbits >= 32 {
+                        streams.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                    acc |= (u & 0x1ffff) << nbits
+                    nbits += RICE_ESC_BITS
+                    if nbits >= 32 {
+                        streams.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                } else {
+                    acc |= 1u64 << (nbits + q)
+                    nbits += q + 1
+                    if nbits >= 32 {
+                        streams.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                    acc |= (u & mask) << nbits
+                    nbits += k
+                    if nbits >= 32 {
+                        streams.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                }
+                j += 1
+            }
+            while nbits >= 8 {
+                streams.push_byte((acc & 0xff).to_u8())
+                acc >>= 8
+                nbits -= 8
+            }
+            if nbits > 0 {
+                streams.push_byte((acc & 0xff).to_u8())
+            }
+            let blen = streams.len() - start_len
+            table.push_u16_le(x0.to_u16())
+            table.push_byte(k.to_u8())
+            push_varint(mut table, blen)
+            cstart += n
+        }
+        pos += READ_META + ns * 2
+        r += 1
+    }
+    out.push_bytes(table.view_of())
+    out.push_bytes(streams.view_of())
+    let z: u64 = 0
+    while z < 8 {
+        out.push_byte(0)
+        z += 1
+    }
+}
+
+/// Decode one Rice chunk into out at out_off (n samples, n >= 1).
+@inline(never)
+@overflow(wrap)
+pub fn decode_rice_chunk(comp: [u8], stream_off: u64, stream_len: u64, x0: i16, k: u32, n: u64, mut out: [u8], out_off: u64) fails { CodecError } {
+    let pos = stream_off
+    let end = stream_off + stream_len
+    let acc: u64 = 0
+    let nbits: u32 = 0
+    let level: i32 = x0.to_i32()
+    let v0 = x0.to_u16()
+    if out_off + 2 > out.len() {
+        fail .Invalid { reason: "chunk output overflow" }
+    }
+    out[out_off] = (v0 & 0xff).to_u8()
+    out[out_off + 1] = (v0 >> 8).to_u8()
+    let op = out_off + 2
+    let i: u64 = 1
+    while i < n {
+        if nbits < 33 {
+            if pos + 4 > comp.len() {
+                fail .Truncated
+            }
+            let w = rd_u32(comp, pos)
+            acc |= w.to_u64() << nbits
+            nbits += 32
+            pos += 4
+            if nbits < 33 {
+                if pos + 4 > comp.len() {
+                    fail .Truncated
+                }
+                let w2 = rd_u32(comp, pos)
+                acc |= w2.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+        }
+        let tz = std.u64.trailing_zeros(acc)
+        let u: u32 = 0
+        if tz >= 32 {
+            acc >>= 33
+            nbits -= 33
+            if nbits < 17 {
+                if pos + 4 > comp.len() {
+                    fail .Truncated
+                }
+                let w = rd_u32(comp, pos)
+                acc |= w.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+            u = (acc & 0x1ffff).to_u32()
+            acc >>= 17
+            nbits -= 17
+        } else {
+            acc >>= (tz + 1)
+            nbits -= (tz + 1).to_u32()
+            if nbits < k {
+                if pos + 4 > comp.len() {
+                    fail .Truncated
+                }
+                let w = rd_u32(comp, pos)
+                acc |= w.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+            let mask = (1u64 << k) - 1
+            let rem = (acc & mask).to_u32()
+            acc >>= k
+            nbits -= k
+            u = (tz.to_u32() << k) | rem
+        }
+        let ri = unzigzag(u)
+        let x = level + ri
+        let a = if ri < 0 { -ri } else { ri }
+        level += (if a > STEP_T { ri } else { ri >> 1 })
+        if op + 2 > out.len() {
+            fail .Invalid { reason: "chunk output overflow" }
+        }
+        let v = x.to_i16().to_u16()
+        out[op] = (v & 0xff).to_u8()
+        out[op + 1] = (v >> 8).to_u8()
+        op += 2
+        i += 1
+    }
+    if pos > end + 8 {
+        fail .Invalid { reason: "rice stream overrun" }
+    }
+}
+
+/// Decode chunks [start, end) into out (out must already be sized raw_len).
+@inline(never)
+@overflow(wrap)
+pub fn decode_rice_range(comp: [u8], descs: [ChunkDesc], start: u64, end: u64, mut out: [u8], out_base: u64) fails { CodecError } {
+    let ci = start
+    while ci < end {
+        let d = descs[ci]
+        decode_rice_chunk(comp, d.stream_off, d.len.to_u64(), d.x0, d.k.to_u32(), d.n.to_u64(), mut out, d.out_off - out_base)?
+        ci += 1
+    }
+}

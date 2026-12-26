@@ -1,0 +1,13 @@
+{
+ "k": 31,
+ "total_kmers": 122895980,
+ "distinct": 105346791,
+ "frac_distinct": 0.8572029044399988,
+ "occ_rep_frac": 0.19617720612179504,
+ "distinct_rep_frac": 0.062272433148912905,
+ "max_count": 12275,
+ "mean_count": 1.166584941348617,
+ "dict_2bit_bits_per_base": 1.712781052601458,
+ "rev_orientation_frac": 0.49967468423295863,
+ "base_cov_rep": 0.30039991851238607
+}

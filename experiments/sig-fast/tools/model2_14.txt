@@ -1,0 +1,13 @@
+samples=69097518 H0=6.6226 steps=0.1509
+act_only    n= 8 half= 255  H(ctx)=6.5657  rans=6.6143  +table=6.6153  esc=0.00259
+act_age2    n=16 half= 255  H(ctx)=6.5483  rans=6.5973  +table=6.5992  esc=0.00259
+act_age4    n=32 half= 255  H(ctx)=6.5407  rans=6.5898  +table=6.5936  esc=0.00259
+act_age2    n=16 half= 511  H(ctx)=6.5667  rans=6.5930  +table=6.5968  esc=0.00000
+act_age4    n=32 half= 511  H(ctx)=6.5591  rans=6.5836  +table=6.5911  esc=0.00000
+act_age2    n=16 half=1023  H(ctx)=6.5668  rans=6.5933  +table=6.6009  esc=0.00000
+act_age4    n=32 half=1023  H(ctx)=6.5591  rans=6.5837  +table=6.5989  esc=0.00000
+act_age2    n=16 half=2047  H(ctx)=6.5668  rans=6.5933  +table=6.6084  esc=0.00000
+act_age4    n=32 half=2047  H(ctx)=6.5591  rans=6.5837  +table=6.6141  esc=0.00000
+rice act_age2    n=16  mean_k=6.8457  oracle_k=6.7714
+rice act_age4    n=32  mean_k=6.8790  oracle_k=6.7627
+rice act_sign    n=24  mean_k=6.9027  oracle_k=6.7734

@@ -1,0 +1,342 @@
+namespace sigspd
+
+fn err_tag(e: CodecError) -> u8 {
+    match e {
+        .BadMagic => 1u8,
+        .BadVersion { .. } => 2u8,
+        .Truncated => 3u8,
+        .Invalid { .. } => 4u8,
+    }
+}
+
+fn err_str(e: CodecError) -> str {
+    match e {
+        .BadMagic => "BadMagic",
+        .BadVersion { .. } => "BadVersion",
+        .Truncated => "Truncated",
+        .Invalid { reason } => reason.clone(),
+    }
+}
+
+fn hex32(h: [u8; 32]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(64)
+    for i in 0..32u64 {
+        let b = h[i]
+        out.push_byte(digits.byte((b >> 4).to_u64()))
+        out.push_byte(digits.byte((b & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+fn sha256_hex(d: [u8]) -> str {
+    let hr = std.crypto.Sha256.new()
+    hr.update(d)
+    hex32(hr.finish())
+}
+
+@inline(never)
+fn run_mode(raw: [u8], mode: u8, label: str) needs { std.sys.Stdio, std.tasks.Tasks } fails { CodecError } {
+    let info = parse_block(raw, CHUNK_SIZE)?
+    let comp = std.bytes.Bytes.with_capacity(raw.len() / 2 + 4096)
+    let t0 = std.perf.now_ns()
+    if mode == MODE_RICE {
+        encode_rice_into(raw, mut comp)?
+    } else {
+        encode_rans_into(raw, mut comp)?
+    }
+    let t1 = std.perf.now_ns()
+    let dec = std.bytes.Bytes.with_capacity(raw.len() + 4096)
+    decode_into(comp.view_of(), raw.len(), mut dec)?
+    let t2 = std.perf.now_ns()
+    let ok = dec.len() == raw.len() && std.bytes.eq(dec.view_of(), raw)
+    if !ok {
+        let dv = dec.view_of()
+        let mi: u64 = 0
+        while mi < dv.len() && mi < raw.len() && dv[mi] == raw[mi] { mi += 1 }
+        std.sys.Stdio.eprintln("mismatch at ${mi}: declen=${dv.len()} rawlen=${raw.len()}")
+    }
+    let enc_s = (t1 - t0).to_f64() / 1.0e9
+    let dec_s = (t2 - t1).to_f64() / 1.0e9
+    let raw_mb = raw.len().to_f64() / 1.0e6
+    let enc_mbs = raw_mb / enc_s
+    let dec_mbs = raw_mb / dec_s
+    let bps = comp.len().to_f64() / info.total_samples.to_f64()
+    let bits = bps * 8.0
+    let rss = std.perf.peak_rss_bytes() ?? 0
+    let hraw = sha256_hex(raw)
+    let hdec = sha256_hex(dec.view_of())
+    std.sys.Stdio.eprintln("${label}: bytes=${comp.len()} B/sample=${bps} bits/sample=${bits} enc_MB/s=${enc_mbs} dec_MB/s=${dec_mbs} peak_rss=${rss} roundtrip=${ok} sha_raw=${hraw} sha_dec=${hdec} enc_s=${enc_s} dec_s=${dec_s}")
+    let tw = std.tasks.Tasks.width()
+    if tw > 1 {
+        let pdec = std.bytes.Bytes.with_capacity(raw.len() + 4096)
+        let t3 = std.perf.now_ns()
+        decode_block_parallel(comp.view_of(), raw.len(), tw, mut pdec)?
+        let t4 = std.perf.now_ns()
+        let pok = pdec.len() == raw.len() && std.bytes.eq(pdec.view_of(), raw)
+        if !pok {
+            let pv = pdec.view_of()
+            let mi: u64 = 0
+            while mi < pv.len() && mi < raw.len() && pv[mi] == raw[mi] { mi += 1 }
+            let a = if mi < pv.len() { pv[mi] } else { 0 }
+            let b = if mi < raw.len() { raw[mi] } else { 0 }
+            let cnt: u64 = 0
+            let last: u64 = 0
+            let j: u64 = mi
+            while j < pv.len() && j < raw.len() {
+                if pv[j] != raw[j] { cnt += 1; last = j }
+                j += 1
+            }
+            std.sys.Stdio.eprintln("par mismatch at ${mi}: declen=${pv.len()} rawlen=${raw.len()} got=${a} want=${b} count=${cnt} last=${last}")
+            let shown: u64 = 0
+            let j2: u64 = mi
+            while j2 < pv.len() && j2 < raw.len() && shown < 20 {
+                if pv[j2] != raw[j2] {
+                    std.sys.Stdio.eprintln("  diff at ${j2}: got=${pv[j2]} want=${raw[j2]}")
+                    shown += 1
+                }
+                j2 += 1
+            }
+        }
+        let par_s = (t4 - t3).to_f64() / 1.0e9
+        let par_mbs = raw_mb / par_s
+        let prss = std.perf.peak_rss_bytes() ?? 0
+        std.sys.Stdio.eprintln("${label}_par: threads=${tw} dec_MB/s=${par_mbs} roundtrip=${pok} par_s=${par_s} peak_rss=${prss}")
+    }
+}
+
+fn build_ontr(reads: Vec<Vec<u8>>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_bytes(b"ONTR")
+    out.push_u32_le(1)
+    out.push_u64_le(reads.len())
+    for r in 0..reads.len() {
+        let samples = reads[r]
+        let meta = std.bytes.Bytes.zeroed(54)
+        meta.put_u32_le(50, (samples.len() / 2).to_u32())
+        out.push_bytes(meta.view_of())
+        out.push_bytes(samples.view_of())
+    }
+    out
+}
+
+fn samples_of(vals: [i32]) -> Vec<u8> {
+    let b = Vec.with_capacity<u8>(vals.len() * 2)
+    for i in 0..vals.len() {
+        let u = vals[i].to_i16().to_u16()
+        b.push((u & 0xff).to_u8())
+        b.push((u >> 8).to_u8())
+    }
+    b
+}
+
+fn check_roundtrip(raw: [u8], label: str) -> bool needs { std.sys.Stdio } {
+    let comp = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    let r1 = try { encode_into(raw, mut comp)?; true } catch { e => { std.sys.Stdio.eprintln("selftest ${label}: encode failed tag=${err_tag(e)}"); false } }
+    if !r1 {
+        return false
+    }
+    let dec = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    let r2 = try { decode_into(comp.view_of(), raw.len(), mut dec)?; true } catch { e => { std.sys.Stdio.eprintln("selftest ${label}: decode failed: ${err_str(e)}"); false } }
+    if !r2 {
+        return false
+    }
+    let ok = dec.len() == raw.len() && std.bytes.eq(dec.view_of(), raw)
+    if !ok {
+        let dv = dec.view_of()
+        let mi: u64 = 0
+        while mi < dv.len() && mi < raw.len() && dv[mi] == raw[mi] { mi += 1 }
+        std.sys.Stdio.eprintln("selftest ${label}: mismatch at ${mi} declen=${dv.len()} rawlen=${raw.len()}")
+    }
+    ok
+}
+
+fn selftest() -> u8 needs { std.sys.Stdio } {
+    let pass: u64 = 0
+    let total: u64 = 0
+    // empty ONTR (header only)
+    let empty = build_ontr(Vec.new<Vec<u8>>())
+    total += 1
+    if check_roundtrip(empty.view_of(), "empty_ontr") { pass += 1 }
+    // zero-sample record
+    let zr = build_ontr([Vec.new<u8>()])
+    total += 1
+    if check_roundtrip(zr.view_of(), "zero_sample_record") { pass += 1 }
+    // one record 8 samples
+    let r1 = build_ontr([samples_of([100, 101, 99, 100, 102, 98, 100, 100])])
+    total += 1
+    if check_roundtrip(r1.view_of(), "one_record") { pass += 1 }
+    // one sample
+    let r2 = build_ontr([samples_of([1234])])
+    total += 1
+    if check_roundtrip(r2.view_of(), "one_sample") { pass += 1 }
+    // max int16
+    let r3 = build_ontr([samples_of([32767, -32768, 32767, -32768, 0, -1, 1, -32768, 32767, 32767, -32768])])
+    total += 1
+    if check_roundtrip(r3.view_of(), "max_int16") { pass += 1 }
+    // all zero 4096
+    let zeros = Vec.filled<i32>(4096, 0)
+    let r4 = build_ontr([samples_of(zeros.view_of())])
+    total += 1
+    if check_roundtrip(r4.view_of(), "all_zero") { pass += 1 }
+    // multi record
+    let a = samples_of([5])
+    let b = samples_of([i.to_i32() * 3 - 20 for i in 0..17])
+    let c = samples_of([(i % 50).to_i32() - 25 for i in 0..300])
+    let r5 = build_ontr([a, b, c])
+    total += 1
+    if check_roundtrip(r5.view_of(), "multi_record") { pass += 1 }
+    // long read 1M samples
+    let long = Vec.with_capacity<i32>(1_048_576)
+    for i in 0..1_048_576u64 {
+        long.push(((((i / 32) % 200) * 10).to_i32() - 1000) + ((i * 7) % 11).to_i32() - 5)
+    }
+    let r6 = build_ontr([samples_of(long.view_of())])
+    total += 1
+    if check_roundtrip(r6.view_of(), "very_long_read_1m") { pass += 1 }
+    std.sys.Stdio.eprintln("selftest: ${pass}/${total} passed")
+    if pass == total { 0 } else { 1 }
+}
+
+fn parse_u64_or(s: str, dflt: u64) -> u64 {
+    let v = std.text.parse_u64(s) ?? 0
+    if v == 0 { dflt } else { v }
+}
+
+fn env_mode() -> u8 needs { std.sys.Env } {
+    let m = std.sys.Env.var("SIGSPD_MODE") ?? "rans"
+    if m == "rice" { MODE_RICE } else { MODE_RANS }
+}
+
+fn env_block() -> u64 needs { std.sys.Env } {
+    let b = parse_u64_or(std.sys.Env.var("SIGSPD_BLOCK") ?? "", DEFAULT_BLOCK)
+    if b < 65536 { 65536 } else { b }
+}
+
+fn env_threads() -> u64 needs { std.sys.Env, std.tasks.Tasks } {
+    let t = parse_u64_or(std.sys.Env.var("SIGSPD_THREADS") ?? "", 0)
+    if t == 0 { std.tasks.Tasks.width() } else { t }
+}
+
+fn cmd_encode() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let mode = env_mode()
+    let block = env_block()
+    let t0 = std.perf.now_ns()
+    encode_stream(mode, block) catch {
+        CodecError.BadMagic => {
+            std.sys.Stdio.eprintln("encode failed: BadMagic")
+            return 1
+        }
+        CodecError.BadVersion { version } => {
+            std.sys.Stdio.eprintln("encode failed: BadVersion ${version}")
+            return 1
+        }
+        CodecError.Truncated => {
+            std.sys.Stdio.eprintln("encode failed: Truncated")
+            return 1
+        }
+        CodecError.Invalid { reason } => {
+            std.sys.Stdio.eprintln("encode failed: ${reason}")
+            return 1
+        }
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("encode failed: io error")
+            return 1
+        }
+    }
+    let t1 = std.perf.now_ns()
+    let msg = std.text.join(["ontz-bench encode_ns=", std.text.show(t1 - t0), "\n"], "")
+    std.sys.Stdio.write_err_bytes(msg)?
+    0
+}
+
+fn cmd_decode() -> u8 needs { std.sys.Stdio, std.sys.Env, std.tasks.Tasks } fails { std.sys.IoError } {
+    let threads = env_threads()
+    let t0 = std.perf.now_ns()
+    decode_stream(threads) catch {
+        CodecError.BadMagic => {
+            std.sys.Stdio.eprintln("decode failed: BadMagic")
+            return 1
+        }
+        CodecError.BadVersion { version } => {
+            std.sys.Stdio.eprintln("decode failed: BadVersion ${version}")
+            return 1
+        }
+        CodecError.Truncated => {
+            std.sys.Stdio.eprintln("decode failed: Truncated")
+            return 1
+        }
+        CodecError.Invalid { reason } => {
+            std.sys.Stdio.eprintln("decode failed: ${reason}")
+            return 1
+        }
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("decode failed: io error")
+            return 1
+        }
+    }
+    let t1 = std.perf.now_ns()
+    let msg = std.text.join(["ontz-bench decode_ns=", std.text.show(t1 - t0), "\n"], "")
+    std.sys.Stdio.write_err_bytes(msg)?
+    0
+}
+
+fn run(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    if args.len() < 1 {
+        std.sys.Stdio.eprintln("usage: sigspd bench <ontr> [rice|rans|both] | encode | decode | selftest")
+        return 2
+    }
+    let cmd = args[0]
+    if cmd == "encode" {
+        return cmd_encode()?
+    }
+    if cmd == "decode" {
+        return cmd_decode()?
+    }
+    if cmd == "selftest" {
+        return selftest()
+    }
+    if cmd == "bench" {
+        if args.len() < 2 {
+            std.sys.Stdio.eprintln("usage: sigspd bench <ontr> [rice|rans|both]")
+            return 2
+        }
+        let raw = std.sys.Fs.read(args[1])?
+        let which = if args.len() >= 3 { args[2] } else { "both" }
+        let info = parse_block(raw.view_of(), CHUNK_SIZE) catch {
+            _ => {
+                std.sys.Stdio.eprintln("bad ONTR input")
+                return 1
+            }
+        }
+        std.sys.Stdio.eprintln("reads=${info.n_records} samples=${info.total_samples} raw=${raw.len()} chunks=${info.n_chunks}")
+        if which == "rice" || which == "both" {
+            run_mode(raw.view_of(), MODE_RICE, "rice") catch {
+                e => {
+                    std.sys.Stdio.eprintln("rice failed: ${err_str(e)}")
+                    return 1
+                }
+            }
+        }
+        if which == "rans" || which == "both" {
+            run_mode(raw.view_of(), MODE_RANS, "rans") catch {
+                _ => {
+                    std.sys.Stdio.eprintln("rans failed")
+                    return 1
+                }
+            }
+        }
+        return 0
+    }
+    std.sys.Stdio.eprintln("unknown command")
+    2
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let args = std.os.args()
+    provide { std.tasks.PoolTasks } {
+        run(args) catch {
+            std.sys.IoError { .. } => 1
+        }
+    }
+}

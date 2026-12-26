@@ -1,0 +1,16 @@
+corpora/
+.blood/
+.blood-store/
+build/
+target/
+*.o
+*.out
+/ontzip
+.DS_Store
+tools/venv/
+zig-out/
+.zig-cache/
+*.profraw
+*.profdata
+experiments/*/build/
+.agents/

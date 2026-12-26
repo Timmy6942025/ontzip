@@ -1,0 +1,5 @@
+Package {
+    name: "spine-velocity"
+    version: "0.1.0"
+    entry: "spinevel.main"
+}

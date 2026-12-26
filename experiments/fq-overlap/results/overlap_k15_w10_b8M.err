@@ -1,0 +1,20 @@
+read 3886 reads, 123012560 bases, k=15 w=10 block=8388608 min=32 mm=1
+total order8=1.812675 bits/base order10=1.713886 bits/base
+        9.24 real         8.18 user         0.15 sys
+           294748160  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               28063  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                1420  voluntary context switches
+                8128  involuntary context switches
+         42076860307  instructions retired
+         31623518550  cycles elapsed
+           296944312  peak memory footprint

@@ -1,0 +1,75 @@
+namespace verify_exp.tests
+
+test "ontz container model explores exhaustively with no invariant violations" {
+    let m: verify_exp.ContainerModel = verify_exp.ContainerModel { max_blocks: 4u8 }
+    let sp = verify.spec<verify_exp.ContainerModel, verify_exp.ContainerState, verify_exp.ContainerAct>(m)
+    let found = sp.try_explore(.{ name: "ontz-container" })
+    match found.verdict {
+        verify.Proof.Proved { stats } => {
+            match stats {
+                verify.ProofStats.Graph { states, edges, depth, folded, .. } => {
+                    assert states > 100u64
+                    assert edges >= states - 1u64
+                    assert depth >= 5u32
+                    assert folded == 0u64
+                },
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+}
+
+test "ontz container model explore shell passes" {
+    let m: verify_exp.ContainerModel = verify_exp.ContainerModel { max_blocks: 4u8 }
+    let sp = verify.spec<verify_exp.ContainerModel, verify_exp.ContainerState, verify_exp.ContainerAct>(m)
+    let space = sp.explore(.{ name: "ontz-container-shell" })
+    assert space.states_len() > 100u64
+    assert space.generated_edges() >= space.states_len() - 1u64
+    assert space.is_exhausted()
+}
+
+test "ontz container model campaign passes" {
+    let m: verify_exp.ContainerModel = verify_exp.ContainerModel { max_blocks: 4u8 }
+    let sp = verify.spec<verify_exp.ContainerModel, verify_exp.ContainerState, verify_exp.ContainerAct>(m)
+    sp.campaign(.{ seed: 0x1234u64, trials: 64u64, max_steps: 12u64, name: "ontz-container-campaign" })
+}
+
+test "model checker catches a broken CRC transition" {
+    let m: verify_exp.BrokenContainerModel = verify_exp.BrokenContainerModel { max_blocks: 4u8 }
+    let sp = verify.spec<verify_exp.BrokenContainerModel, verify_exp.ContainerState, verify_exp.ContainerAct>(m)
+    let found = sp.try_explore(.{ name: "ontz-container-broken" })
+    match found.verdict {
+        verify.Proof.Violated { id, .. } => {
+            match id.kind {
+                verify.FailureKind.Custom(name) => assert name == "ok-with-fault" || name == "fault-not-caught",
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+}
+
+test "model invariants hold on every explored state" {
+    let m: verify_exp.ContainerModel = verify_exp.ContainerModel { max_blocks: 4u8 }
+    let sp = verify.spec<verify_exp.ContainerModel, verify_exp.ContainerState, verify_exp.ContainerAct>(m)
+    let found = sp.try_explore(.{ name: "ontz-container-invariants" })
+    let space = found.space
+    let n: u64 = space.states_len()
+    assert n > 100u64
+    let i: u64 = 0u64
+    while i < n {
+        let got: Option<verify_exp.ContainerState> = space.get_cloned(i)
+        if got is .Some(st) {
+            let broken: Vec<verify.FailureId> = []
+            verify_exp.model_check(m, st, mut broken)
+            assert broken.len() == 0u64
+            let (v, e, h, l) = verify_exp.abstract_decode(st)
+            assert v == st.verdict && e == st.err
+            if v == 1u8 {
+                assert h == st.raw_hash && l == st.raw_len && h == st.expected_hash && l == st.expected_len
+            }
+        }
+        i += 1u64
+    }
+}

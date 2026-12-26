@@ -1,0 +1,31 @@
+loaded 123012560 test 25063327 0.827113151550293
+prev4 ctx built 1.1939668655395508
+prev order 1 plugin H=3.759813 H_mm=3.759844 mm=0.000031 cells=5322 ctx=90
+prev order 2 plugin H=3.710143 H_mm=3.711026 mm=0.000883 cells=155901 ctx=5321
+prev order 3 plugin H=3.668440 H_mm=3.680313 mm=0.011873 cells=2180557 ctx=155892
+prev order 4 plugin H=3.483297 H_mm=3.545475 mm=0.062178 cells=12783778 ctx=2180478
+prev heldout a 0.5 orders0-3 ['5.167361', '3.758714', '3.713677', '3.745162']
+prev order4 heldout a 0.5 4.002207
+prev heldout a 1.0 orders0-3 ['5.167361', '3.758709', '3.713393', '3.738317']
+prev order4 heldout a 1.0 3.945194
+p_prev2 ready 18.43308115005493
+next4 ctx built 18.674729108810425
+next order 1 plugin H=3.759983 H_mm=3.760014 mm=0.000031 cells=5332 ctx=90
+next order 2 plugin H=3.710266 H_mm=3.711150 mm=0.000885 cells=156201 ctx=5333
+next order 3 plugin H=3.668531 H_mm=3.680413 mm=0.011882 cells=2182417 ctx=156202
+next order 4 plugin H=3.483323 H_mm=3.545516 mm=0.062193 cells=12788246 ctx=2182415
+next heldout a 0.5 orders0-3 ['5.167361', '3.758874', '3.713744', '3.744813']
+next order4 heldout a 0.5 4.001872
+next heldout a 1.0 orders0-3 ['5.167361', '3.758869', '3.713459', '3.737963']
+next order4 heldout a 1.0 3.944839
+both k1 plugin H=3.139235 H_mm=3.140119 mm=0.000883
+both k1 heldout a 0.5 backoff prev1 3.141803
+both k1 heldout a 1.0 backoff prev1 3.141524
+both k2 plugin H=2.890058 H_mm=2.951004 mm=0.060946 cells=12788537 ctx=2395388
+both k2 heldout a 0.5 backoff prev2 3.363696
+both k2 heldout a 0.5 backoff both1 3.346558
+both k2 heldout a 1.0 backoff prev2 3.315597
+both k2 heldout a 1.0 backoff both1 3.297545
+both k4 heldout a 0.5 backoff both2 3.521788
+both k4 heldout a 1.0 backoff both2 3.440657
+done 58.68447804450989

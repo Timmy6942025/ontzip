@@ -1,0 +1,106 @@
+// Causal fixed-gain soft-reset local-linear-trend predictor (Q8 level/slope) and residual contexts.
+namespace sig_cm
+
+const GAINS: [u64; 64] = [25769839492, 51539635487, 85899371113, 120259108422, 154618846371, 188978584576, 219043355589, 253403093941, 283467865014, 313532636094, 343597407177, 377957145557, 403726949345, 433791720430, 463856491514, 493921262598, 523986033682, 549755837470, 579820608554, 605590412342, 635655183425, 661424987212, 687194791000, 712964594787, 738734398574, 764504202360, 790274006147, 816043809933, 837518646423, 863288450210, 884763286699, 910533090485, 932007926975, 953482763464, 974957599953, 996432436442, 1017907272931, 1039382109420, 1060856945908, 1078036815100, 1099511651588, 1116691520780, 1133871389972, 1155346226460, 1172526095651, 1189705964842, 1206885834033, 1219770735928, 1236950605119, 1254130474309, 1267015376204, 1284195245394, 1297080147288, 1309965049182, 1322849951076, 1340029820265, 1352914722159, 1361504656756, 1374389558649, 1387274460542, 1400159362435, 1408749297032, 1421634198924, 1430224133521]
+
+@inline(always)
+@overflow(wrap)
+priv fn bucket_abs(r: i32) -> u64 {
+    let a: i32 = if r < 0 { -r } else { r }
+    if a < 1 { 0 } else if a < 2 { 1 } else if a < 3 { 2 } else if a < 5 { 3 } else if a < 8 { 4 } else if a < 12 { 5 } else if a < 18 { 6 } else if a < 27 { 7 } else if a < 40 { 8 } else if a < 60 { 9 } else if a < 90 { 10 } else if a < 135 { 11 } else if a < 200 { 12 } else if a < 300 { 13 } else { 14 }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn bucket_vol(v: i32) -> u64 {
+    if v < 20 { 0 } else if v < 32 { 1 } else if v < 48 { 2 } else if v < 72 { 3 } else if v < 112 { 4 } else if v < 180 { 5 } else { 6 }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn bucket_age(d: u32) -> u64 {
+    if d < 1 { 0 } else if d < 2 { 1 } else if d < 4 { 2 } else if d < 8 { 3 } else if d < 16 { 4 } else if d < 32 { 5 } else if d < 64 { 6 } else if d < 128 { 7 } else { 8 }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn bucket_lvl(d: i32) -> u64 {
+    if d < -64 { 0 } else if d < -16 { 1 } else if d < 0 { 2 } else if d < 16 { 3 } else if d < 64 { 4 } else { 5 }
+}
+
+@derive(Copy)
+priv struct Pred {
+    level: i32
+    slope: i32
+    age: u32
+    prev: i32
+    vol_q: i32
+    t_lo: i32
+    t_hi: i32
+    inv_ramp: i32
+}
+
+priv fn pred_init(first: i32, sq: i32) -> Pred {
+    let T: i32 = (sq * 99 + 80) / 160
+    let ramp0: i32 = (sq * 3 + 5) / 10
+    let ramp: i32 = if ramp0 < 1 { 1 } else { ramp0 }
+    let inv_ramp: i32 = 32768 / ramp
+    Pred { level: first << 8, slope: 0, age: 0, prev: 0, vol_q: 0, t_lo: T - ramp, t_hi: T + ramp, inv_ramp }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn pred_round(p: Pred) -> i32 {
+    let pred: i32 = p.level + p.slope
+    let q: i32 = pred >> 8
+    let f: i32 = pred & 255
+    let r: i32 = q + (if f > 128 { 1 } else { 0 })
+    if r < -32768 { -32768 } else if r > 32767 { 32767 } else { r }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn pred_update(mut p: Pred, x: i32, ri: i32) {
+    let a: i32 = if ri < 0 { -ri } else { ri }
+    let w: i32 = if a <= p.t_lo { 0 } else if a >= p.t_hi { 256 } else { ((a - p.t_lo) * p.inv_ramp) >> 8 }
+    let ag: u64 = if p.age < 63 { p.age.to_u64() } else { 63 }
+    let g: u64 = GAINS[ag]
+    let k0: i32 = (g & 4294967295).to_i32()
+    let k1: i32 = (g >> 32).to_i32()
+    let pred: i32 = p.level + p.slope
+    let rr: i32 = (x << 8) - pred
+    let lvl_u: i32 = pred + (((rr.to_i64() * k0.to_i64()) >> 16).to_i32())
+    let slp_u: i32 = p.slope + (((rr.to_i64() * k1.to_i64()) >> 16).to_i32())
+    p.level = (((256 - w).to_i64() * lvl_u.to_i64() + w.to_i64() * (x << 8).to_i64()) >> 8).to_i32()
+    p.slope = (((256 - w).to_i64() * slp_u.to_i64()) >> 8).to_i32()
+    if w > 128 {
+        p.age = 0
+        p.prev = 0
+    } else {
+        p.age += 1
+        p.prev = ri
+    }
+    p.vol_q = (p.vol_q * 9 + a * 4 + 5) / 10
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn ctx_of(p: Pred, mean: i32) -> u64 {
+    let pb: u64 = bucket_abs(p.prev)
+    let vb: u64 = bucket_vol(p.vol_q)
+    let ab: u64 = bucket_age(p.age)
+    let lb: u64 = bucket_lvl((p.level >> 8) - mean)
+    ((pb * 7 + vb) * 9 + ab) * 6 + lb
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn zigzag(r: i32) -> u32 {
+    if r >= 0 { (r * 2).to_u32() } else { ((-r) * 2 - 1).to_u32() }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn unzigzag(u: u32) -> i32 {
+    if (u & 1) == 0 { (u >> 1).to_i32() } else { -((u >> 1).to_i32()) - 1 }
+}

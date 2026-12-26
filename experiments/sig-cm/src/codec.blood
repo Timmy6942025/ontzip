@@ -1,0 +1,46 @@
+// Top-level codec interface: encode_into / decode_into (SPEC) with codec dispatch.
+namespace sig_cm
+
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    encode_with(CODEC_STATIC, raw, mut out)?
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    decode_with(comp, raw_len, mut out)?
+}
+
+pub fn encode_with(codec: u8, raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    let p = parse_ontr(raw)?
+    if codec == CODEC_BITPLANE || codec == CODEC_BITPLANE_LOW {
+        encode_bitplane_body(raw, p, mut out, codec)
+    } else if codec == CODEC_CM {
+        encode_cm_body(raw, p, mut out, codec)
+    } else if codec == CODEC_ADAPTIVE {
+        encode_adaptive_body(raw, p, mut out, codec)
+    } else if codec == CODEC_STATIC {
+        encode_static_body(raw, p, mut out, codec)
+    } else if (codec >= CODEC_LPC1 && codec <= CODEC_LPC4) || codec == CODEC_DELTA {
+        encode_lpc_body(raw, p, mut out, codec)
+    } else {
+        fail CodecError.UnsupportedVersion
+    }
+}
+
+pub fn decode_with(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    if comp.len() < 48 { fail CodecError.Truncated }
+    if comp[0] != 'S' || comp[1] != 'C' || comp[2] != 'M' || comp[3] != '1' { fail CodecError.BadMagic }
+    let codec = comp[4]
+    if codec == CODEC_BITPLANE || codec == CODEC_BITPLANE_LOW {
+        decode_bitplane_body(comp, raw_len, mut out, codec)?
+    } else if codec == CODEC_CM {
+        decode_cm_body(comp, raw_len, mut out, codec)?
+    } else if codec == CODEC_ADAPTIVE {
+        decode_adaptive_body(comp, raw_len, mut out, codec)?
+    } else if codec == CODEC_STATIC {
+        decode_static_body(comp, raw_len, mut out, codec)?
+    } else if (codec >= CODEC_LPC1 && codec <= CODEC_LPC4) || codec == CODEC_DELTA {
+        decode_lpc_body(comp, raw_len, mut out, codec)?
+    } else {
+        fail CodecError.UnsupportedVersion
+    }
+}

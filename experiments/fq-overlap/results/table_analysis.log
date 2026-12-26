@@ -1,0 +1,10 @@
+features 4.0622878074646
+=== B+qrp4
+layout A M=2048: raw=369.2KB h0=202.1KB h_field=164.1KB h_field_cls=163.5KB zstd=163.0KB
+layout B M=2048: raw=263.2KB h0=184.6KB h_field=163.3KB h_field_cls=145.6KB zstd=150.9KB
+layout A M=4096: raw=385.3KB h0=227.9KB h_field=185.5KB h_field_cls=184.9KB zstd=188.2KB
+=== B+prevbase+d2
+layout A M=2048: raw=1075.3KB h0=591.8KB h_field=479.1KB h_field_cls=477.3KB zstd=459.3KB
+layout B M=2048: raw=757.6KB h0=537.0KB h_field=476.0KB h_field_cls=423.7KB zstd=429.8KB
+layout A M=4096: raw=1124.5KB h0=668.4KB h_field=542.3KB h_field_cls=540.4KB zstd=540.1KB
+done 8.032444715499878

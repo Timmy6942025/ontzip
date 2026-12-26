@@ -1,0 +1,13 @@
+namespace xcompile_probe
+
+extern service Probe {
+    fn probe_add(a: i32, b: i32) -> i32 = "probe_add";
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { xcompile_probe.Probe } {
+        let x = Probe.probe_add(2, 3)
+        std.sys.Stdio.write_out("probe $x\n")?
+        0
+    }
+}

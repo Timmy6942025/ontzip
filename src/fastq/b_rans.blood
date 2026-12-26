@@ -1,0 +1,184 @@
+namespace ontzip.fastq.bcodec
+
+pub const RANS_L: u32 = 8388608
+
+@overflow(wrap)
+pub fn rans_enc12(x0: u32, freq: u32, cum: u32, mut out: [u8], pos0: u64) -> (u32, u64) {
+    let x = x0
+    let pos = pos0
+    let xmax = 524288u32 * freq
+    while x >= xmax {
+        pos -= 1
+        out[pos] = (x & 255).to_u8()
+        x >>= 8
+    }
+    x = ((x / freq) << 12) + (x % freq) + cum
+    (x, pos)
+}
+
+@overflow(wrap)
+pub fn rans_dec12(x0: u32, freq: u32, cum: u32, d: [u8], pos0: u64) -> (u32, u64) fails { ontzip.codec.CodecError } {
+    let x = x0
+    let pos = pos0
+    x = freq * (x >> 12) + (x & 4095) - cum
+    while x < 8388608 {
+        if pos >= d.len() { fail .Invalid { reason: "fastq" } }
+        x = (x << 8) | d[pos].to_u32()
+        pos += 1
+    }
+    (x, pos)
+}
+
+@overflow(wrap)
+pub fn rans_enc10(x0: u32, freq: u32, cum: u32, mut out: [u8], pos0: u64) -> (u32, u64) {
+    let x = x0
+    let pos = pos0
+    let xmax = 2097152u32 * freq
+    while x >= xmax {
+        pos -= 1
+        out[pos] = (x & 255).to_u8()
+        x >>= 8
+    }
+    x = ((x / freq) << 10) + (x % freq) + cum
+    (x, pos)
+}
+
+@overflow(wrap)
+pub fn rans_dec10(x0: u32, freq: u32, cum: u32, d: [u8], pos0: u64) -> (u32, u64) fails { ontzip.codec.CodecError } {
+    let x = x0
+    let pos = pos0
+    x = freq * (x >> 10) + (x & 1023) - cum
+    while x < 8388608 {
+        if pos >= d.len() { fail .Invalid { reason: "fastq" } }
+        x = (x << 8) | d[pos].to_u32()
+        pos += 1
+    }
+    (x, pos)
+}
+
+/// Quantize counts (length A) to 12-bit frequencies summing to 4096.
+/// Present symbols get >= 1; absent symbols get 0; unused context (total 0) gets uniform.
+pub fn quantize_counts(counts: [u64], mut freqs: [u16], A: u64, M: u64) {
+    let total: u64 = 0
+    for i in 0..A { total += counts[i] }
+    if total == 0 {
+        let base = M / A
+        let rem = M % A
+        for i in 0..A {
+            freqs[i] = (base + (if i < rem { 1 } else { 0 })).to_u16()
+        }
+        return
+    }
+    let sum: u64 = 0
+    let best: u64 = 0
+    let bestc: u64 = 0
+    for i in 0..A {
+        let c = counts[i]
+        if c == 0 {
+            freqs[i] = 0
+        } else {
+            let f = c * M / total
+            let ff = if f == 0 { 1 } else { f }
+            freqs[i] = ff.to_u16()
+            sum += ff
+            if ff > bestc {
+                bestc = ff
+                best = i
+            }
+        }
+    }
+    if sum < M {
+        freqs[best] = (freqs[best].to_u64() + (M - sum)).to_u16()
+    } else if sum > M {
+        let diff = sum - M
+        while diff > 0 {
+            let b = 0
+            let bc: u64 = 0
+            for i in 0..A {
+                let f = freqs[i].to_u64()
+                if f > bc {
+                    bc = f
+                    b = i
+                }
+            }
+            if bc <= 1 { break }
+            freqs[b] = (bc - 1).to_u16()
+            diff -= 1
+        }
+    }
+}
+
+pub fn check_freqs(freqs: [u16], A: u64, M: u64) -> bool {
+    let sum: u64 = 0
+    for i in 0..A {
+        let f = freqs[i].to_u64()
+        if f > M { return false }
+        sum += f
+    }
+    sum == M
+}
+
+pub fn build_cums(freqs: [u16], mut cums: [u16], A: u64) {
+    let acc: u64 = 0
+    for i in 0..A {
+        cums[i] = acc.to_u16()
+        acc += freqs[i].to_u64()
+    }
+}
+
+pub fn build_slot_table(freqs: [u16], cums: [u16], mut slot_sym: [u8], A: u64) {
+    for s in 0..A {
+        let c = cums[s].to_u64()
+        let f = freqs[s].to_u64()
+        for t in 0..f {
+            slot_sym[c + t] = s.to_u8()
+        }
+    }
+}
+
+/// Single-stream order-0 byte rANS encode. Returns new pos (bytes written backward).
+@overflow(wrap)
+pub fn byte_rans_encode(syms: [u8], freqs: [u16], cums: [u16], mut out: [u8], pos0: u64) -> u64 {
+    let pos = pos0
+    let x: u32 = RANS_L
+    let i = syms.len()
+    while i > 0 {
+        i -= 1
+        let s = syms[i].to_u64()
+        let f = freqs[s].to_u32()
+        let c = cums[s].to_u32()
+        let xmax = 524288u32 * f
+        while x >= xmax {
+            pos -= 1
+            out[pos] = (x & 255).to_u8()
+            x >>= 8
+        }
+        x = ((x / f) << 12) + (x % f) + c
+    }
+    pos -= 4
+    write_u32_le(mut out, pos, x)
+    pos
+}
+
+@overflow(wrap)
+pub fn byte_rans_decode(d: [u8], n: u64, freqs: [u16], cums: [u16], slot_sym: [u8], mut out: [u8]) -> u64 fails { ontzip.codec.CodecError } {
+    let x = read_u32_le(d, 0)?
+    let pos: u64 = 4
+    let i: u64 = 0
+    while i < n {
+        let slot = x & 4095
+        let sym = slot_sym[slot.to_u64()]
+        let s = sym.to_u64()
+        let f = freqs[s].to_u32()
+        let c = cums[s].to_u32()
+        out[i] = sym
+        x = f * (x >> 12) + slot - c
+        while x < RANS_L {
+            if pos >= d.len() { fail .Invalid { reason: "fastq" } }
+            x = (x << 8) | d[pos].to_u32()
+            pos += 1
+        }
+        i += 1
+    }
+    pos
+}

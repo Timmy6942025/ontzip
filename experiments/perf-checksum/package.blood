@@ -1,0 +1,12 @@
+Package {
+    name: "perf-checksum"
+    version: "0.1.0"
+    entry: "perfchecksum.main"
+    ffi: Ffi {
+        symbols: ["perf_crc32c_pmull", "perf_xxh64_u2", "perf_xxh64_u4"]
+        common: Link {
+            c_sources: ["src/checksum_hw.c"]
+            c_flags: ["-O3"]
+        }
+    }
+}

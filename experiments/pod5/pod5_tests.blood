@@ -1,0 +1,195 @@
+namespace ontzip.pod5.tests
+
+test "vbz roundtrip small vector" {
+    provide { ontzip.pod5.Pod5C } {
+        let sig: [i16] = [1014, 879, 882, 886, 896, 893, 893, 889, 889, 865]
+        let cap = ontzip.pod5.vbz_compress_bound(10)
+        assert cap >= 23
+        let out: Vec<u8> = Vec.with_capacity(cap)
+        for _ in 0..cap { out.push(0) }
+        let c = match ontzip.pod5.vbz_compress(sig, mut out) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert c == 23
+        let expected: [u8] = [
+            0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x0e, 0x71, 0x00, 0x00, 0x03, 0x00, 0xec,
+            0x07, 0x0d, 0x01, 0x06, 0x08, 0x14, 0x05, 0x00, 0x07, 0x00, 0x2f,
+        ]
+        for i in 0..23 { assert out[i] == expected[i] }
+        let dec: Vec<i16> = Vec.with_capacity(10)
+        for _ in 0..10 { dec.push(0) }
+        let d = match ontzip.pod5.vbz_decompress(out[0..23], mut dec) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert d == 10
+        for i in 0..10 { assert dec[i] == sig[i] }
+    }
+}
+
+test "vbz roundtrip edge values" {
+    provide { ontzip.pod5.Pod5C } {
+        let sig: [i16] = [0, 32767, -32768, 0, 1, -1, 255, 256, -256, -257]
+        let cap = ontzip.pod5.vbz_compress_bound(10)
+        let out: Vec<u8> = Vec.with_capacity(cap)
+        for _ in 0..cap { out.push(0) }
+        let c = match ontzip.pod5.vbz_compress(sig, mut out) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert c == 25
+        let expected: [u8] = [
+            0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x10, 0x81, 0x00, 0x00, 0x4a, 0x01, 0x00,
+            0xfe, 0xff, 0x02, 0xff, 0xff, 0x02, 0x03, 0x00, 0x02, 0x02, 0xff, 0x03,
+            0x01,
+        ]
+        for i in 0..25 { assert out[i] == expected[i] }
+        let dec: Vec<i16> = Vec.with_capacity(10)
+        for _ in 0..10 { dec.push(0) }
+        let d = match ontzip.pod5.vbz_decompress(out[0..25], mut dec) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert d == 10
+        for i in 0..10 { assert dec[i] == sig[i] }
+    }
+}
+
+test "vbz empty signal" {
+    provide { ontzip.pod5.Pod5C } {
+        let sig: [i16] = []
+        let out: Vec<u8> = Vec.with_capacity(1)
+        let c = match ontzip.pod5.vbz_compress(sig, mut out) {
+            .Ok(v) => v
+            .Err(_) => 999
+        }
+        assert c == 0
+    }
+}
+
+test "pod5 corpus metadata and signal" {
+    provide { ontzip.pod5.Pod5C } {
+        let r = match ontzip.pod5.open("../../corpora/chrom_acc_576.pod5") {
+            .Ok(r) => r
+            .Err(_) => { assert false; return }
+        }
+        defer r.close()
+        assert r.num_reads() == 966
+        assert r.num_samples() == 282753070
+        let m = match r.read_meta(0) {
+            .Ok(m) => m
+            .Err(_) => { assert false; return }
+        }
+        assert m.channel == 34
+        assert m.well == 4
+        assert m.pore_type == 0
+        assert m.end_reason == 4
+        assert m.forced == 0
+        assert m.read_number == 8
+        assert m.start_sample == 2064069
+        assert m.offset == -267.0
+        assert m.scale > 0.187 && m.scale < 0.188
+        assert m.median_before > 206.28 && m.median_before < 206.29
+        assert m.reserved == 0.0
+        assert m.n_samples == 125673
+        assert m.signal_rows == 1
+        let sig: Vec<i16> = Vec.with_capacity(125673)
+        for _ in 0..125673 { sig.push(0) }
+        let got = match r.read_signal(0, mut sig) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert got == 125673
+        assert sig[0] == 1014
+        assert sig[1] == 879
+        assert sig[9] == 865
+        assert sig[125672] == 1263
+        let cap = ontzip.pod5.vbz_compress_bound(125673)
+        let out: Vec<u8> = Vec.with_capacity(cap)
+        for _ in 0..cap { out.push(0) }
+        let c = match ontzip.pod5.vbz_compress(sig, mut out) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert c == 108569
+        let m4 = match r.read_meta(4) {
+            .Ok(m) => m
+            .Err(_) => { assert false; return }
+        }
+        assert m4.signal_rows == 2
+        assert m4.n_samples == 152601
+        let sig4: Vec<i16> = Vec.with_capacity(152601)
+        for _ in 0..152601 { sig4.push(0) }
+        let got4 = match r.read_signal(4, mut sig4) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert got4 == 152601
+        assert sig4[0] == 940
+        assert sig4[152600] == 954
+    }
+}
+
+test "pod5 to ontr limit 2" {
+    provide { std.sys.Host, ontzip.pod5.Pod5C } {
+        let t = std.test.TempDir.with_prefix("pod5") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let out_path = std.path.join(t.path(), "out.ontr")
+        let args: [str] = ["../../corpora/chrom_acc_576.pod5", out_path.clone(), "--limit", "2"]
+        let n = match ontzip.pod5.run_pod5_to_ontr(args) {
+            .Ok(v) => v
+            .Err(_) => 999
+        }
+        assert n == 2
+        let data = std.sys.Fs.read(out_path) catch { _ => { assert false; return } }
+        assert data.len() == 16 + 2 * 54 + (125673 + 20306) * 2
+        assert data[0] == 'O'
+        assert data[1] == 'N'
+        assert data[2] == 'T'
+        assert data[3] == 'R'
+        assert data[4] == 1 && data[5] == 0 && data[6] == 0 && data[7] == 0
+        assert data[8] == 2 && data[9] == 0
+        assert data[32] == 34 && data[33] == 0
+        assert data[66] == 0xe9 && data[67] == 0xea && data[68] == 0x01 && data[69] == 0x00
+        assert data[70] == 0xf6 && data[71] == 0x03
+    }
+}
+
+test "parse ontr args" {
+    let a = match ontzip.pod5.parse_ontr_args(["in.pod5", "out.ontr", "--stride", "4", "--limit", "10"]) {
+        .Ok(a) => a
+        .Err(_) => { assert false; return }
+    }
+    assert a.in_path == "in.pod5"
+    assert a.out_path == "out.ontr"
+    assert a.stride == 4
+    assert a.limit == 10
+    let b = match ontzip.pod5.parse_ontr_args(["in.pod5", "out.ontr"]) {
+        .Ok(a) => a
+        .Err(_) => { assert false; return }
+    }
+    assert b.stride == 1
+    assert b.limit == 0
+    assert ontzip.pod5.parse_ontr_args(["in.pod5"]).is_err()
+    assert ontzip.pod5.parse_ontr_args(["in.pod5", "out.ontr", "--stride", "0"]).is_err()
+    assert ontzip.pod5.parse_ontr_args(["in.pod5", "out.ontr", "--bogus"]).is_err()
+}
+
+test "pod5 error paths" {
+    provide { ontzip.pod5.Pod5C } {
+        let bad = ontzip.pod5.open("/nonexistent/file.pod5")
+        assert match bad {
+            .Ok(r) => { r.close(); false }
+            .Err(_) => true
+        }
+        let r = match ontzip.pod5.open("../../corpora/chrom_acc_576.pod5") {
+            .Ok(r) => r
+            .Err(_) => { assert false; return }
+        }
+        defer r.close()
+        assert r.read_meta(999999).is_err()
+        let small: [i16; 4] = [0; 4]
+        assert r.read_signal(0, mut small).is_err()
+    }
+}

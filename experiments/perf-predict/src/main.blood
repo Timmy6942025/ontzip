@@ -1,0 +1,181 @@
+namespace perfpred
+
+@derive(Copy)
+pub struct Pred {
+    level: i32
+    act: i32
+    age: i32
+    prev_sign: i32
+    prev_abs: i32
+}
+
+pub const WTAB: [u16; 64] = [
+    2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 5, 5, 6,
+    7, 8, 9, 11, 13, 16, 19, 23, 29, 35, 43, 53, 64, 78, 94, 112,
+    130, 150, 169, 186, 202, 215, 226, 234, 241, 245, 249, 251, 253, 254, 255, 255,
+    255, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256,
+]
+
+pub const ACTB: [u8; 64] = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]
+
+pub fn Pred.init(x0: i16) -> Pred {
+    Pred {
+        level: x0.to_i32() << 8,
+        act: 256,
+        age: 100,
+        prev_sign: 0,
+        prev_abs: 16,
+    }
+}
+
+@inline
+@overflow(wrap)
+pub fn Pred.pred_round(p: Pred) -> i32 {
+    (p.level + 128) >> 8
+}
+
+@inline
+@overflow(wrap)
+pub fn Pred.update(mut p: Pred, x: i32) -> i32 {
+    let pred = p.level
+    let ri = x - ((pred + 128) >> 8)
+    let r = (x << 8) - pred
+    let a = if ri < 0 { -ri } else { ri }
+    let wi = if a < 63 { a.to_u64() } else { 63 }
+    let w = WTAB[wi & 63].to_i32()
+    let g = 96 + ((w * 160) >> 8)
+    p.level = pred + ((r.to_i64() * g.to_i64()) >> 8).to_i32()
+    p.act += ((a << 4) - p.act) >> 3
+    if w > 128 {
+        p.age = 0
+    } else if p.age < 65535 {
+        p.age += 1
+    }
+    p.prev_sign = if ri < 0 { -1 } else if ri > 0 { 1 } else { 0 }
+    p.prev_abs = a
+    ri
+}
+
+@inline
+@overflow(wrap)
+pub fn Pred.ctx16(p: Pred) -> u64 {
+    let ab = p.act >> 4
+    let ai = if ab < 63 { ab.to_u64() } else { 63 }
+    let b = ACTB[ai & 63].to_u64()
+    let ageb: u64 = if p.age < 2 { 0 } else { 1 }
+    b * 2 + ageb
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u32_le(d: [u8], at: u64) -> u32 requires at + 4 <= d.len() {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_i16_le(d: [u8], at: u64) -> i16 requires at + 2 <= d.len() {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_i16()
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn pred_pass(raw: [u8], mut counts: [u32]) -> u64 {
+    let pos: u64 = 16
+    let nrec: u64 = 0
+    let acc: u64 = 0
+    while pos + 54 <= raw.len() {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        if n == 0 {
+            pos += 54
+            continue
+        }
+        let base = pos + 54
+        let x0 = read_i16_le(raw, base)
+        let p = Pred.init(x0)
+        let i: u64 = 1
+        while i < n {
+            let x = read_i16_le(raw, base + i * 2).to_i32()
+            let ctx = p.ctx16()
+            let ri = p.update(x)
+            let sym: u64 = if ri >= -511 && ri <= 511 { (ri + 511).to_u64() } else { 1023 }
+            counts[ctx * 1024 + sym] += 1
+            acc += ctx
+            i += 1
+        }
+        pos += 54 + n * 2
+        nrec += 1
+    }
+    acc + nrec
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn pred_decode(raw: [u8], mut out: [i16]) -> u64 {
+    let pos: u64 = 16
+    let acc: u64 = 0
+    while pos + 54 <= raw.len() {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        if n == 0 {
+            pos += 54
+            continue
+        }
+        let base = pos + 54
+        let x0 = read_i16_le(raw, base)
+        let p = Pred.init(x0)
+        let i: u64 = 1
+        while i < n {
+            let ctx = p.ctx16()
+            let ri: i32 = ((read_i16_le(raw, base + i * 2).to_i32()) & 1023) - 511
+            let x = p.pred_round() + ri
+            p.update(x)
+            out[i & 0xFFFFF] = x.to_i16()
+            acc += ctx
+            i += 1
+        }
+        pos += 54 + n * 2
+    }
+    acc
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let raw_b = std.sys.Fs.read_regular_bounded("corpora/signal_subset.ontr", 200_000_000)?
+    let raw = raw_b.view_of()
+    let counts = Vec.filled<u32>(16 * 1024, 0)
+    let cnt = counts.view_of_mut()
+    let out = Vec.filled<i16>(1048576, 0)
+    let outv = out.view_of_mut()
+    let t: [u64; 5] = [0; 5]
+    let r: u64 = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        let a = pred_pass(raw, mut cnt)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    let mn: u64 = t[0]
+    let md: u64 = t[0]
+    let k: u64 = 1
+    while k < 5 {
+        if t[k] < mn { mn = t[k] }
+        k += 1
+    }
+    std.sys.Stdio.eprintln("BENCH pred_pass min=$mn bytes=${raw.len()}")
+    r = 0
+    while r < 5 {
+        let t0 = std.perf.now_ns()
+        let a = pred_decode(raw, mut outv)
+        let t1 = std.perf.now_ns()
+        t[r] = t1 - t0
+        r += 1
+    }
+    mn = t[0]
+    k = 1
+    while k < 5 {
+        if t[k] < mn { mn = t[k] }
+        k += 1
+    }
+    std.sys.Stdio.eprintln("BENCH pred_decode min=$mn bytes=${raw.len()}")
+    0
+}

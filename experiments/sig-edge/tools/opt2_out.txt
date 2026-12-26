@@ -1,0 +1,36 @@
+corpus: reads=242 samples=69097518
+
+--- context combos (est1 = single-block, est16 = 16-block container approx) ---
+ctx  0 baseline 156                                 nctx= 156 H=6.5045 rANS=6.5112 table= 13446 est1=56255935 est16=56519065 (6.5437 b/s)
+ctx 20 stepmag@0/1 + prev sign (228)                nctx= 228 H=6.4969 rANS=6.5037 table= 18816 est1=56196340 est16=56540020 (6.5461 b/s)
+ctx 21 stepmag@0/1 + finer level 8 (304)            nctx= 304 H=6.4958 rANS=6.5027 table= 24585 est1=56193971 est16=56624186 (6.5559 b/s)
+ctx 22 stepmag@0/1 + act4@age>=4 + ao (588)         nctx= 588 H=6.4925 rANS=6.4998 table= 40698 est1=56184785 est16=56856695 (6.5828 b/s)
+ctx 23 stepmag@0/1 + act4@age>=4 no ao (348)        nctx= 348 H=6.4936 rANS=6.5005 table= 27826 est1=56178398 est16=56657228 (6.5597 b/s)
+ctx 24 stepmag@0/1 + act2@age>=4 + ao (348)         nctx= 348 H=6.4959 rANS=6.5028 table= 27213 est1=56196980 est16=56666615 (6.5608 b/s)
+ctx 25 stepmag@0/1 + act2@age>=4 no ao (228)        nctx= 228 H=6.4979 rANS=6.5047 table= 18713 est1=56205128 est16=56547263 (6.5470 b/s)
+ctx 26 stepmag@0/1 + sigma@age>=4 + ao (588)        nctx= 588 H=6.4944 rANS=6.5015 table= 33811 est1=56192569 est16=56761174 (6.5717 b/s)
+ctx 27 stepmag@0/1 + sigma@age>=4 no ao (348)       nctx= 348 H=6.4981 rANS=6.5051 table= 22062 est1=56211922 est16=56604292 (6.5536 b/s)
+ctx 28 stepmag@0/1 + prev2@age>=4 + ao (588)        nctx= 588 H=6.4943 rANS=6.5017 table= 45507 est1=56205899 est16=56949944 (6.5936 b/s)
+ctx 29 stepmag@0/1 + prev2@age>=4 no ao (348)       nctx= 348 H=6.4979 rANS=6.5048 table= 27812 est1=56215403 est16=56694023 (6.5639 b/s)
+ctx 30 stepmag@0/1 + act4@age>=4 + prev sign (588)  nctx= 588 H=6.4916 rANS=6.4988 table= 40848 est1=56176289 est16=56850449 (6.5821 b/s)
+ctx 31 stepmag@0/1 + act4@age>=4 + lvl8 (784)       nctx= 784 H=6.4901 rANS=6.4978 table= 53088 est1=56179688 est16=57037448 (6.6037 b/s)
+ctx 32 baseline + act4@age>=4 no ao (276)           nctx= 276 H=6.5002 rANS=6.5070 table= 22550 est1=56229145 est16=56628835 (6.5564 b/s)
+ctx 33 baseline + act4@age>=4 + ao (516)            nctx= 516 H=6.4991 rANS=6.5063 table= 35422 est1=56235532 est16=56828302 (6.5795 b/s)
+ctx 34 stepmag@0/1 + act4@age>=4 + prevsign + lvl8 (784) nctx= 784 H=6.4892 rANS=6.4968 table= 53461 est1=56171526 est16=57034881 (6.6034 b/s)
+ctx 35 stepmag@0/1 + act4@age>=4 no mag (348)       nctx= 204 H=6.4995 rANS=6.5064 table= 17430 est1=56218417 est16=56541307 (6.5463 b/s)
+
+--- table compression ---
+table baseline 156                   nctx=156 nz=11006 ge128=1314 ge255=32 | cur=13446 B  bm_xor=2762 B  varint7=12320 B  delta_freq=11109 B
+table stepmag+act4+ao 588            nctx=588 nz=32682 ge128=3950 ge255=120 | cur=40698 B  bm_xor=9239 B  varint7=36632 B  delta_freq=33357 B
+table stepmag+act4 no ao 348         nctx=348 nz=22482 ge128=2462 ge255=80 | cur=27826 B  bm_xor=6079 B  varint7=24944 B  delta_freq=22900 B
+
+--- per-read tmul oracle ---
+per-read tmul oracle (proxy sum log2(1+|ri|)): base=243038733.3 oracle=242907044.6 gain=131688.6 bits (0.0019 bits/sample); picks: 95:28 100:26 105:58 110:53 115:43 120:34
+
+--- lifting ---
+lifting: even n=34548582 H0=7.0900 Hctx=6.9647 | odd n=34548694 H0=6.1297 Hctx=6.0431 | flag=0.0919 b/s | total=6.5958 b/s
+
+--- edge split on Kalman residuals ---
+edge-on-kalman T=30: rate=0.1560 Hmask=0.5871 Hdelta(H0=7.7366,ctx=7.4712) Hres=5.6452 -> total=6.5170 b/s
+edge-on-kalman T=45: rate=0.0947 Hmask=0.4253 Hdelta(H0=8.0145,ctx=7.6334) Hres=5.9280 -> total=6.5150 b/s
+edge-on-kalman T=60: rate=0.0659 Hmask=0.3313 Hdelta(H0=8.1234,ctx=7.6458) Hres=6.0792 -> total=6.5138 b/s

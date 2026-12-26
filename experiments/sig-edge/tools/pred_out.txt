@@ -1,0 +1,30 @@
+kalman baseline: H0=6.6166 Hctx=6.5045
+plateau mean T=30 W=4: H0=6.6412 Hctx=6.5217
+plateau mean T=30 W=8: H0=6.6632 Hctx=6.5446
+plateau mean T=30 W=16: H0=6.6769 Hctx=6.5603
+plateau mean T=45 W=4: H0=6.6777 Hctx=6.5535
+plateau mean T=45 W=8: H0=6.7366 Hctx=6.6043
+plateau mean T=45 W=16: H0=6.7771 Hctx=6.6399
+plateau mean T=60 W=4: H0=6.7453 Hctx=6.5933
+plateau mean T=60 W=8: H0=6.8483 Hctx=6.6701
+plateau mean T=60 W=16: H0=6.9213 Hctx=6.7241
+plateau line T=30 W=4: H0=6.8733 Hctx=6.7628
+plateau line T=30 W=8: H0=6.8313 Hctx=6.7032
+plateau line T=45 W=4: H0=6.9050 Hctx=6.7902
+plateau line T=45 W=8: H0=6.8513 Hctx=6.7163
+median T=30 W=3: H0=6.6766 Hctx=6.5545
+median T=30 W=5: H0=6.6733 Hctx=6.5482
+median T=45 W=3: H0=6.6967 Hctx=6.5726
+median T=45 W=5: H0=6.7091 Hctx=6.5756
+holt a=0.25 b=0.05 T=30: H0=6.6544 Hctx=6.5338
+holt a=0.25 b=0.15 T=30: H0=6.6615 Hctx=6.5439
+holt a=0.25 b=0.30 T=30: H0=6.6757 Hctx=6.5620
+holt a=0.40 b=0.05 T=30: H0=6.6360 Hctx=6.5186
+holt a=0.40 b=0.15 T=30: H0=6.6495 Hctx=6.5353
+holt a=0.40 b=0.30 T=30: H0=6.6715 Hctx=6.5616
+holt a=0.55 b=0.05 T=30: H0=6.6377 Hctx=6.5233
+holt a=0.55 b=0.15 T=30: H0=6.6562 Hctx=6.5452
+holt a=0.55 b=0.30 T=30: H0=6.6847 Hctx=6.5782
+kalman+AR1 a=16/256: H0=6.6185 Hctx=6.5029
+kalman+AR1 a=32/256: H0=6.6346 Hctx=6.5062
+kalman+AR1 a=48/256: H0=6.6601 Hctx=6.5140

@@ -1,0 +1,173 @@
+namespace ontzip.fastq_ovl_tests
+
+// FASTQ E codec (FQZ3): hierarchical pruned sequence model + homopolymer-conditioned
+// hierarchical quality model. Dispatched for blocks >= 16 MiB.
+
+priv fn push_record(mut b: std.bytes.Bytes, hdr: str, seq: [u8], plus: str, qual: [u8]) {
+    b.push_str(hdr)
+    b.push_byte('\n')
+    b.push_bytes(seq)
+    b.push_byte('\n')
+    b.push_str(plus)
+    b.push_byte('\n')
+    b.push_bytes(qual)
+    b.push_byte('\n')
+}
+
+priv fn push_template_record(mut b: std.bytes.Bytes, read: u64, ch: u64, sec: u64, seq: [u8], qual: [u8]) {
+    b.push_str("@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=")
+    b.push_u64(read)
+    b.push_str(" ch=")
+    b.push_u64(ch)
+    b.push_str(" start_time=2021-07-28T18:21:")
+    if sec < 10 { b.push_byte('0') }
+    b.push_u64(sec)
+    b.push_str("Z\n")
+    b.push_bytes(seq)
+    b.push_str("\n+\n")
+    b.push_bytes(qual)
+    b.push_byte('\n')
+}
+
+@overflow(wrap)
+priv fn make_template_block(nrec: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4096)
+    let bases = b"ACGT"
+    let s = 12345u64
+    for r in 0..nrec {
+        let len = 40 + (r % 7) * 13
+        let seq = Vec.filled<u8>(len, 'A')
+        let qual = Vec.filled<u8>(len, 'I')
+        for i in 0..len {
+            s = s * 6364136223846793005 + 1442695040888963407
+            seq[i] = bases[((s >> 33) % 4)]
+            qual[i] = (33 + ((s >> 40) % 40)).to_u8()
+        }
+        push_template_record(mut b, 7000 + r * 3, 1600 + r, 10 + r, seq.view_of(), qual.view_of())
+    }
+    b
+}
+
+priv fn ovl_roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.ovl.encode_into(raw, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.fastq.ovl.decode_into(comp.view_of(), raw.len(), mut dec)?
+    dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+}
+
+priv fn ovl_err_status(e: ontzip.codec.CodecError) -> u8 {
+    match e {
+        ontzip.codec.CodecError.Unsupported { .. } => 1u8,
+        ontzip.codec.CodecError.Invalid { .. } => 2u8,
+        ontzip.codec.CodecError.Truncated => 3u8,
+        ontzip.codec.CodecError.TooLarge => 4u8,
+        ontzip.codec.CodecError.ChecksumMismatch => 5u8,
+        ontzip.codec.CodecError.BadMagic => 6u8,
+        ontzip.codec.CodecError.BadVersion { .. } => 7u8,
+        ontzip.codec.CodecError.BadHeader { .. } => 8u8,
+    }
+}
+
+priv fn ovl_decode_status(comp: [u8], raw_len: u64) -> u8 {
+    let dec = std.bytes.Bytes.new()
+    try {
+        ontzip.fastq.ovl.decode_into(comp, raw_len, mut dec)?
+        0u8
+    } catch {
+        e => ovl_err_status(e)
+    }
+}
+
+priv fn ovl_decode_clean(comp: [u8], raw_len: u64) -> bool {
+    ovl_decode_status(comp, raw_len) == 0
+}
+
+test "fastq ovl template and edge cases roundtrip" {
+    let raw = make_template_block(8)
+    assert ovl_roundtrip(raw.view_of())?
+    let one = make_template_block(1)
+    assert ovl_roundtrip(one.view_of())?
+    let b = std.bytes.Bytes.new()
+    push_record(mut b, "@read1 desc", b"ACGTNacgt", "+read1", b"IIIIIIIII")
+    push_record(mut b, "@read2", b"ACGT", "+", b"####")
+    assert ovl_roundtrip(b.view_of())?
+    let crlf = std.bytes.Bytes.new()
+    crlf.push_bytes(b"@r1\r\nACGT\r\n+\r\nIIII\r\n")
+    assert ovl_roundtrip(crlf.view_of())?
+    let nonl = std.bytes.Bytes.new()
+    nonl.push_bytes(b"@r1\nACGT\n+\nIIII")
+    assert ovl_roundtrip(nonl.view_of())?
+    let empty = std.bytes.Bytes.new()
+    assert ovl_roundtrip(empty.view_of())?
+    let atq = std.bytes.Bytes.new()
+    push_record(mut atq, "@r1", b"ACGT", "+", b"@+@+")
+    assert ovl_roundtrip(atq.view_of())?
+    let single = std.bytes.Bytes.new()
+    push_template_record(mut single, 1, 1, 1, b"A", b"I")
+    assert ovl_roundtrip(single.view_of())?
+    let long = Vec.filled<u8>(200_000, 'A')
+    let lq = Vec.filled<u8>(200_000, 'I')
+    for i in 0..200_000u64 {
+        if i % 3 == 0 { long[i] = 'C' }
+        if i % 5 == 0 { lq[i] = 'J' }
+    }
+    let lb = std.bytes.Bytes.new()
+    push_template_record(mut lb, 5, 6, 7, long.view_of(), lq.view_of())
+    assert ovl_roundtrip(lb.view_of())?
+}
+
+test "fastq ovl corrupted truncations fail cleanly" {
+    let raw = make_template_block(4)
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.ovl.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    for cut in 0..cs.len() {
+        assert !ovl_decode_clean(cs[0..cut], raw.len())
+    }
+}
+
+test "fastq ovl corrupted flips fail cleanly" {
+    let raw = make_template_block(4)
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.ovl.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    let buf = Vec.filled<u8>(cs.len(), 0)
+    for j in 0..cs.len() { buf[j] = cs[j] }
+    for i in 0..cs.len() {
+        if i < 160 || i >= cs.len() - 160 || i % 97 == 0 {
+            buf[i] = cs[i] ^ 255
+            let _ = ovl_decode_clean(buf.view_of(), raw.len())
+            buf[i] = cs[i] ^ 1
+            let _ = ovl_decode_clean(buf.view_of(), raw.len())
+            buf[i] = cs[i]
+        }
+    }
+}
+
+test "fastq ovl decode dispatch through root codec" {
+    let raw = make_template_block(6)
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.ovl.encode_into(raw.view_of(), mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.fastq.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
+    assert dec.len() == raw.len()
+    assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
+}
+
+test "fastq ovl encode dispatch through root codec for large blocks" {
+    let rec = b"@r1\nACGTACGTACGTACGT\n+\nIIIIIIIIIIIIIIII\n"
+    let raw = std.bytes.Bytes.with_capacity(17_000_000)
+    while raw.len() < 16_777_216 {
+        raw.push_bytes(rec)
+    }
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.codec.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    assert cs.len() >= 4
+    assert cs[0] == 'F' && cs[1] == 'Q' && cs[2] == 'Z' && cs[3] == '3'
+    let dec = std.bytes.Bytes.new()
+    ontzip.fastq.codec.decode_into(cs, raw.len(), mut dec)?
+    assert dec.len() == raw.len()
+    assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
+}

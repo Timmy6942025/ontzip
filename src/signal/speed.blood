@@ -1,0 +1,1343 @@
+namespace ontzip.signal.speed
+
+pub const MAGIC: [u8; 4] = ['S', 'F', 'S', 'H']
+pub const VERSION: u8 = 1
+pub const MODE_RICE: u8 = 0
+pub const MODE_RANS: u8 = 1
+pub const HDR_LEN: u64 = 36
+pub const CHUNK_LOG2: u8 = 13
+pub const CHUNK_SIZE: u64 = 8192
+pub const ONTR_HEADER: u64 = 16
+pub const READ_META: u64 = 54
+const MAX_RAW_LEN: u64 = 268_435_456
+
+@inline(always)
+@overflow(wrap)
+fn rd_u16(d: [u8], at: u64) -> u16 requires at + 2 <= d.len() {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_u16()
+}
+
+@inline(always)
+@overflow(wrap)
+fn rd_u32(d: [u8], at: u64) -> u32 requires at + 4 <= d.len() {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline(always)
+@overflow(wrap)
+fn rd_u64(d: [u8], at: u64) -> u64 requires at + 8 <= d.len() {
+    rd_u32(d, at).to_u64() | (rd_u32(d, at + 4).to_u64() << 32)
+}
+
+@inline(always)
+@overflow(wrap)
+fn rd_i16(d: [u8], at: u64) -> i16 requires at + 2 <= d.len() {
+    rd_u16(d, at).to_i16()
+}
+
+@inline(always)
+@overflow(wrap)
+fn put_u16(mut d: [u8], at: u64, v: u16) requires at + 2 <= d.len() {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = (v >> 8).to_u8()
+}
+
+@inline(always)
+@overflow(wrap)
+fn push_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 128 {
+        out.push_byte(((x & 127) | 128).to_u8())
+        x >>= 7
+    }
+    out.push_byte(x.to_u8())
+}
+
+@inline(always)
+@overflow(wrap)
+fn read_varint(d: [u8], at: u64) -> (u64, u64) fails { ontzip.codec.CodecError } {
+    let v: u64 = 0
+    let shift: u32 = 0
+    let p = at
+    loop {
+        if p >= d.len() {
+            fail .Truncated
+        }
+        let b = d[p]
+        v |= (b & 127).to_u64() << shift
+        p += 1
+        if (b & 128) == 0 {
+            break
+        }
+        shift += 7
+        if shift >= 64 {
+            fail .Invalid { reason: "bad varint" }
+        }
+    }
+    (v, p)
+}
+
+@derive(Copy)
+struct SpeedInfo {
+    has_header: bool
+    n_records: u64
+    total_samples: u64
+    n_chunks: u64
+}
+
+fn parse_block_hdr(raw: [u8], chunk: u64, has_header: bool) -> SpeedInfo fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty signal block" }
+    }
+    let pos: u64 = 0
+    if has_header {
+        if n < ONTR_HEADER {
+            fail .Truncated
+        }
+        if raw[0] != 'O' || raw[1] != 'N' || raw[2] != 'T' || raw[3] != 'R' {
+            fail .BadMagic
+        }
+        if rd_u32(raw, 4) != 1 {
+            fail .BadVersion { version: raw[4] }
+        }
+        pos = ONTR_HEADER
+    }
+    let n_records: u64 = 0
+    let total: u64 = 0
+    let n_chunks: u64 = 0
+    while pos < n {
+        if pos + READ_META > n {
+            fail .Truncated
+        }
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        let avail = n - pos - READ_META
+        if ns > avail / 2 {
+            fail .Truncated
+        }
+        n_records += 1
+        total += ns
+        if ns > 0 {
+            n_chunks += (ns + chunk - 1) / chunk
+        }
+        pos += READ_META + ns * 2
+    }
+    SpeedInfo { has_header: has_header, n_records: n_records, total_samples: total, n_chunks: n_chunks }
+}
+
+/// Detect an ONTR header without misreading a headerless block whose first read_id starts with "ONTR".
+fn parse_block_auto(raw: [u8]) -> SpeedInfo fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty signal block" }
+    }
+    if n >= ONTR_HEADER && raw[0] == 'O' && raw[1] == 'N' && raw[2] == 'T' && raw[3] == 'R' {
+        if rd_u32(raw, 4) == 1 {
+            let r1 = try { parse_block_hdr(raw, CHUNK_SIZE, true)? }
+            match r1 {
+                .Ok(v) => return v,
+                .Err(_) => (),
+            }
+        } else {
+            let r0 = try { parse_block_hdr(raw, CHUNK_SIZE, false)? }
+            match r0 {
+                .Ok(v) => return v,
+                .Err(_) => fail .BadVersion { version: raw[4] },
+            }
+        }
+    }
+    parse_block_hdr(raw, CHUNK_SIZE, false)?
+}
+
+/// Integer EWMA local-level predictor with hard step reset (T=40).
+/// level is in sample units; ri = x - level; on a step (|ri| > 40) level jumps to x,
+/// otherwise it moves halfway: level += ri >> 1. Measured H4 = 6.5717 bits/sample on
+/// corpora/signal_subset.ontr (chunk 4096), within 0.0014 bits of the Q8 soft-Kalman.
+const STEP_T: i32 = 40
+
+@derive(Copy)
+struct Pred {
+    level: i32
+    prev_abs: i32
+}
+
+fn Pred.init(x0: i16) -> Pred {
+    Pred { level: x0.to_i32(), prev_abs: 16 }
+}
+
+@inline(always)
+@overflow(wrap)
+fn Pred.pred(p: Pred) -> i32 {
+    p.level
+}
+
+@inline(always)
+@overflow(wrap)
+fn Pred.update(mut p: Pred, ri: i32) -> i32 {
+    let a = if ri < 0 { -ri } else { ri }
+    p.level += (if a > STEP_T { ri } else { ri >> 1 })
+    p.prev_abs = a
+    p.level
+}
+
+@inline(always)
+@overflow(wrap)
+fn Pred.ctx4(p: Pred) -> u64 {
+    let a = p.prev_abs
+    if a < 8 { 0 } else if a < 16 { 1 } else if a < 32 { 2 } else { 3 }
+}
+
+@inline(always)
+@overflow(wrap)
+fn zigzag(r: i32) -> u32 {
+    if r >= 0 { (r << 1).to_u32() } else { ((-r << 1) - 1).to_u32() }
+}
+
+@inline(always)
+@overflow(wrap)
+fn unzigzag(u: u32) -> i32 {
+    let v = (u >> 1).to_i32()
+    if (u & 1) == 0 { v } else { -v - 1 }
+}
+
+const RICE_ESC: u32 = 32
+const RICE_ESC_BITS: u32 = 17
+const U_MAX: u64 = 131072
+
+/// Choose the Rice parameter k (0..16) minimizing exact coded bits for one chunk.
+@inline(never)
+@overflow(wrap)
+fn choose_k(hist: [u32], touched: [u32]) -> u32 {
+    let best_k: u32 = 0
+    let best_cost: u64 = 0xffffffffffffffff
+    let k: u32 = 0
+    while k <= 16 {
+        let cost: u64 = 0
+        let ti: u64 = 0
+        while ti < touched.len() {
+            let u = touched[ti].to_u64()
+            let c = hist[u].to_u64()
+            let q = u >> k
+            if q >= 32 {
+                cost += c * 50
+            } else {
+                cost += c * (q + 1 + k.to_u64())
+            }
+            ti += 1
+        }
+        if cost < best_cost {
+            best_cost = cost
+            best_k = k
+        }
+        k += 1
+    }
+    best_k
+}
+
+/// Encode the Rice chunk table + streams + 8-byte pad (appended to out).
+@inline(never)
+@overflow(wrap)
+fn encode_rice_body(raw: [u8], info: SpeedInfo, chunk: u64, mut out: std.bytes.Bytes) {
+    let hist = Vec.filled<u32>(U_MAX, 0)
+    let touched = Vec.with_capacity<u32>(1024)
+    let us = Vec.with_capacity<u32>(chunk)
+    let table = std.bytes.Bytes.with_capacity(info.n_chunks * 6 + 64)
+    let streams = std.bytes.Bytes.with_capacity(raw.len() / 2 + 1024)
+    let pos: u64 = if info.has_header { ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    while r < info.n_records {
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        let base = pos + READ_META
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n = if ns - cstart < chunk { ns - cstart } else { chunk }
+            let x0 = rd_i16(raw, base + cstart * 2)
+            us.clear()
+            touched.clear()
+            let level: i32 = x0.to_i32()
+            let i: u64 = 1
+            while i < n {
+                let x = rd_i16(raw, base + (cstart + i) * 2).to_i32()
+                let ri = x - level
+                let a = if ri < 0 { -ri } else { ri }
+                level += (if a > STEP_T { ri } else { ri >> 1 })
+                let u = zigzag(ri)
+                us.push(u)
+                if hist[u.to_u64()] == 0 {
+                    touched.push(u)
+                }
+                hist[u.to_u64()] += 1
+                i += 1
+            }
+            let k = choose_k(hist.view_of(), touched.view_of())
+            let ti: u64 = 0
+            while ti < touched.len() {
+                hist[touched[ti].to_u64()] = 0
+                ti += 1
+            }
+            let start_len = streams.len()
+            let acc: u64 = 0
+            let nbits: u32 = 0
+            let mask = (1u64 << k) - 1
+            let j: u64 = 0
+            while j < us.len() {
+                let u = us[j].to_u64()
+                let q = (u >> k).to_u32()
+                if q >= RICE_ESC {
+                    acc |= 1u64 << (nbits + RICE_ESC)
+                    nbits += RICE_ESC + 1
+                    if nbits >= 32 {
+                        streams.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                    acc |= (u & 0x1ffff) << nbits
+                    nbits += RICE_ESC_BITS
+                    if nbits >= 32 {
+                        streams.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                } else {
+                    acc |= 1u64 << (nbits + q)
+                    nbits += q + 1
+                    if nbits >= 32 {
+                        streams.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                    acc |= (u & mask) << nbits
+                    nbits += k
+                    if nbits >= 32 {
+                        streams.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                }
+                j += 1
+            }
+            while nbits >= 8 {
+                streams.push_byte((acc & 0xff).to_u8())
+                acc >>= 8
+                nbits -= 8
+            }
+            if nbits > 0 {
+                streams.push_byte((acc & 0xff).to_u8())
+            }
+            let blen = streams.len() - start_len
+            table.push_u16_le(x0.to_u16())
+            table.push_byte(k.to_u8())
+            push_varint(mut table, blen)
+            cstart += n
+        }
+        pos += READ_META + ns * 2
+        r += 1
+    }
+    out.push_bytes(table.view_of())
+    out.push_bytes(streams.view_of())
+    let z: u64 = 0
+    while z < 8 {
+        out.push_byte(0)
+        z += 1
+    }
+}
+
+/// Decode one Rice chunk into out at out_off (n samples, n >= 1).
+@inline(never)
+@overflow(wrap)
+fn decode_rice_chunk(comp: [u8], stream_off: u64, stream_len: u64, x0: i16, k: u32, n: u64, mut out: [u8], out_off: u64) fails { ontzip.codec.CodecError } {
+    let pos = stream_off
+    let end = stream_off + stream_len
+    let acc: u64 = 0
+    let nbits: u32 = 0
+    let level: i32 = x0.to_i32()
+    let v0 = x0.to_u16()
+    if out_off + 2 > out.len() {
+        fail .Invalid { reason: "chunk output overflow" }
+    }
+    out[out_off] = (v0 & 0xff).to_u8()
+    out[out_off + 1] = (v0 >> 8).to_u8()
+    let op = out_off + 2
+    let i: u64 = 1
+    while i < n {
+        if nbits < 33 {
+            if pos + 4 > comp.len() {
+                fail .Truncated
+            }
+            let w = rd_u32(comp, pos)
+            acc |= w.to_u64() << nbits
+            nbits += 32
+            pos += 4
+            if nbits < 33 {
+                if pos + 4 > comp.len() {
+                    fail .Truncated
+                }
+                let w2 = rd_u32(comp, pos)
+                acc |= w2.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+        }
+        let tz = std.u64.trailing_zeros(acc)
+        let u: u32 = 0
+        if tz >= 32 {
+            acc >>= 33
+            nbits -= 33
+            if nbits < 17 {
+                if pos + 4 > comp.len() {
+                    fail .Truncated
+                }
+                let w = rd_u32(comp, pos)
+                acc |= w.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+            u = (acc & 0x1ffff).to_u32()
+            acc >>= 17
+            nbits -= 17
+        } else {
+            acc >>= (tz + 1)
+            nbits -= (tz + 1).to_u32()
+            if nbits < k {
+                if pos + 4 > comp.len() {
+                    fail .Truncated
+                }
+                let w = rd_u32(comp, pos)
+                acc |= w.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+            let mask = (1u64 << k) - 1
+            let rem = (acc & mask).to_u32()
+            acc >>= k
+            nbits -= k
+            u = (tz.to_u32() << k) | rem
+        }
+        let ri = unzigzag(u)
+        let x = level + ri
+        let a = if ri < 0 { -ri } else { ri }
+        level += (if a > STEP_T { ri } else { ri >> 1 })
+        if op + 2 > out.len() {
+            fail .Invalid { reason: "chunk output overflow" }
+        }
+        let v = x.to_i16().to_u16()
+        out[op] = (v & 0xff).to_u8()
+        out[op + 1] = (v >> 8).to_u8()
+        op += 2
+        i += 1
+    }
+    if pos > end + 8 {
+        fail .Invalid { reason: "rice stream overrun" }
+    }
+}
+
+/// Decode chunks [start, end) into out (out must already be sized raw_len).
+@inline(never)
+@overflow(wrap)
+fn decode_rice_range(comp: [u8], descs: [ChunkDesc], start: u64, end: u64, mut out: [u8], out_base: u64) fails { ontzip.codec.CodecError } {
+    let ci = start
+    while ci < end {
+        let d = descs[ci]
+        decode_rice_chunk(comp, d.stream_off, d.len.to_u64(), d.x0, d.k.to_u32(), d.n.to_u64(), mut out, d.out_off - out_base)?
+        ci += 1
+    }
+}
+
+const RANS_NCTX: u64 = 4
+const RANS_NSYM: u64 = 512
+const RANS_TBITS: u32 = 13
+const RANS_T: u64 = 8192
+const RANS_L: u32 = 8388608
+const RANS_ESC: u32 = 511
+const RANS_ESC_BITS: u32 = 17
+const RANS_SYM_BITS: u32 = 9
+const RANS_SYM_MASK: u32 = 511
+const RANS_FREQ_SHIFT: u32 = 9
+const RANS_BIAS_SHIFT: u32 = 20
+
+/// Normalize counts to RANS_T slots (min 1 per nonzero symbol, largest remainder).
+@inline(never)
+@overflow(wrap)
+fn normalize_context(counts: [u32], base: u64, mut freq: [u16], mut cum: [u16], mut enc: [u32], mut dec: [u32], c: u64) {
+    let total: u64 = 0
+    let nz: u64 = 0
+    let s: u64 = 0
+    while s < RANS_NSYM {
+        let cnt = counts[base + s].to_u64()
+        if cnt > 0 {
+            total += cnt
+            nz += 1
+        }
+        s += 1
+    }
+    if total == 0 {
+        return
+    }
+    let R = RANS_T - nz
+    let rem = Vec.filled<u64>(RANS_NSYM, 0)
+    let sum: u64 = 0
+    s = 0
+    while s < RANS_NSYM {
+        let cnt = counts[base + s].to_u64()
+        if cnt > 0 {
+            let prod = cnt * R
+            let fl = prod / total
+            let r = prod - fl * total
+            let f = 1 + fl
+            freq[base + s] = f.to_u16()
+            rem[s] = r
+            sum += f
+        }
+        s += 1
+    }
+    let left = RANS_T - sum
+    let k: u64 = 0
+    while k < left {
+        let best: u64 = 0
+        let bv: u64 = 0
+        let found = false
+        s = 0
+        while s < RANS_NSYM {
+            if counts[base + s] > 0 && rem[s] > bv {
+                bv = rem[s]
+                best = s
+                found = true
+            }
+            s += 1
+        }
+        if !found {
+            break
+        }
+        freq[base + best] = (freq[base + best].to_u32() + 1).to_u16()
+        rem[best] = 0
+        k += 1
+    }
+    // Cap every frequency at 2048 so freq-1 and bias fit 11 bits; redistribute excess.
+    let capped = true
+    while capped {
+        capped = false
+        s = 0
+        while s < RANS_NSYM {
+            let f = freq[base + s].to_u32()
+            if f > 2048 {
+                let excess = f - 2048
+                freq[base + s] = 2048
+                let t: u64 = 0
+                while t < RANS_NSYM && excess > 0 {
+                    if t != s {
+                        let ft = freq[base + t].to_u32()
+                        if ft < 2048 {
+                            let room = 2048 - ft
+                            let give = if excess < room { excess } else { room }
+                            freq[base + t] = (ft + give).to_u16()
+                            excess -= give
+                        }
+                    }
+                    t += 1
+                }
+                capped = true
+            }
+            s += 1
+        }
+    }
+    let run: u64 = 0
+    s = 0
+    while s < RANS_NSYM {
+        let f = freq[base + s].to_u64()
+        cum[base + s] = run.to_u16()
+        enc[base + s] = (run.to_u32()) | (f.to_u32() << 16)
+        if f > 0 {
+            let slot = run
+            while slot < run + f {
+                let bias = slot - run
+                dec[c * RANS_T + slot] = (s.to_u32()) | (((f - 1).to_u32()) << RANS_FREQ_SHIFT) | ((bias.to_u32()) << RANS_BIAS_SHIFT)
+                slot += 1
+            }
+            run += f
+        }
+        s += 1
+    }
+}
+
+/// Build freq/cum/enc/dec tables from counts.
+@inline(never)
+@overflow(wrap)
+fn build_tables(counts: [u32], mut freq: Vec<u16>, mut cum: Vec<u16>, mut enc: Vec<u32>, mut dec: Vec<u32>) {
+    let c: u64 = 0
+    while c < RANS_NCTX {
+        normalize_context(counts, c * RANS_NSYM, mut freq.slice_mut(0, freq.len()), mut cum.slice_mut(0, cum.len()), mut enc.slice_mut(0, enc.len()), mut dec.slice_mut(0, dec.len()), c)
+        c += 1
+    }
+}
+
+/// Build decode table from serialized freq tables.
+@inline(never)
+@overflow(wrap)
+fn build_dec_from_freq(freq: [u16], mut dec: Vec<u32>) {
+    let c: u64 = 0
+    while c < RANS_NCTX {
+        let base = c * RANS_NSYM
+        let run: u64 = 0
+        let s: u64 = 0
+        while s < RANS_NSYM {
+            let f = freq[base + s].to_u64()
+            if f > 0 {
+                if run + f > RANS_T {
+                    return
+                }
+                let slot = run
+                while slot < run + f {
+                    let bias = slot - run
+                    dec[c * RANS_T + slot] = (s.to_u32()) | (((f - 1).to_u32()) << RANS_FREQ_SHIFT) | ((bias.to_u32()) << RANS_BIAS_SHIFT)
+                    slot += 1
+                }
+                run += f
+            }
+            s += 1
+        }
+        c += 1
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+fn ctx4(prev_abs: i32) -> u64 {
+    if prev_abs < 8 { 0 } else if prev_abs < 16 { 1 } else if prev_abs < 32 { 2 } else { 3 }
+}
+
+/// Encode the RANS freq tables + chunk table + streams + 8-byte pad (appended to out).
+@inline(never)
+@overflow(wrap)
+fn encode_rans_body(raw: [u8], info: SpeedInfo, chunk: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let counts = Vec.filled<u32>(RANS_NCTX * RANS_NSYM, 0)
+    // Pass 1: context histograms.
+    let pos: u64 = if info.has_header { ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    while r < info.n_records {
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        let base = pos + READ_META
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n = if ns - cstart < chunk { ns - cstart } else { chunk }
+            let x0 = rd_i16(raw, base + cstart * 2)
+            let level: i32 = x0.to_i32()
+            let prev_abs: i32 = 16
+            let i: u64 = 1
+            while i < n {
+                let x = rd_i16(raw, base + (cstart + i) * 2).to_i32()
+                let ri = x - level
+                let ctx = ctx4(prev_abs)
+                let u = zigzag(ri)
+                let sym: u64 = if u < RANS_ESC { u.to_u64() } else { RANS_ESC.to_u64() }
+                counts[ctx * RANS_NSYM + sym] += 1
+                let a = if ri < 0 { -ri } else { ri }
+                level += (if a > STEP_T { ri } else { ri >> 1 })
+                prev_abs = a
+                i += 1
+            }
+            cstart += n
+        }
+        pos += READ_META + ns * 2
+        r += 1
+    }
+    let freq = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let cum = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let enc = Vec.filled<u32>(RANS_NCTX * RANS_NSYM, 0)
+    let dec = Vec.filled<u32>(RANS_NCTX * RANS_T, 0)
+    build_tables(counts.view_of(), mut freq, mut cum, mut enc, mut dec)
+    // Serialize freq tables.
+    let fi: u64 = 0
+    while fi < RANS_NCTX * RANS_NSYM {
+        out.push_u16_le(freq[fi])
+        fi += 1
+    }
+    // Pass 2: encode chunks.
+    let table = std.bytes.Bytes.with_capacity(info.n_chunks * 12 + 64)
+    let streams = std.bytes.Bytes.with_capacity(raw.len() / 2 + 1024)
+    let syms = Vec.with_capacity<u16>(chunk)
+    let ctxs = Vec.with_capacity<u8>(chunk)
+    let rb = Vec.filled<u8>(chunk * 3 + 64, 0)
+    let eb = std.bytes.Bytes.with_capacity(chunk + 64)
+    pos = if info.has_header { ONTR_HEADER } else { 0 }
+    r = 0
+    while r < info.n_records {
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        let base = pos + READ_META
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n = if ns - cstart < chunk { ns - cstart } else { chunk }
+            let x0 = rd_i16(raw, base + cstart * 2)
+            syms.clear()
+            ctxs.clear()
+            eb.clear()
+            let level: i32 = x0.to_i32()
+            let prev_abs: i32 = 16
+            let acc: u64 = 0
+            let nbits: u32 = 0
+            let i: u64 = 1
+            while i < n {
+                let x = rd_i16(raw, base + (cstart + i) * 2).to_i32()
+                let ri = x - level
+                let ctx = ctx4(prev_abs)
+                let u = zigzag(ri)
+                let sym: u16 = if u < RANS_ESC { u.to_u16() } else { RANS_ESC.to_u16() }
+                syms.push(sym)
+                ctxs.push(ctx.to_u8())
+                if u >= RANS_ESC {
+                    acc |= (u.to_u64() & 0x1ffff) << nbits
+                    nbits += RANS_ESC_BITS
+                    if nbits >= 32 {
+                        eb.push_u32_le((acc & 0xffffffff).to_u32())
+                        acc >>= 32
+                        nbits -= 32
+                    }
+                }
+                let a = if ri < 0 { -ri } else { ri }
+                level += (if a > STEP_T { ri } else { ri >> 1 })
+                prev_abs = a
+                i += 1
+            }
+            while nbits >= 8 {
+                eb.push_byte((acc & 0xff).to_u8())
+                acc >>= 8
+                nbits -= 8
+            }
+            if nbits > 0 {
+                eb.push_byte((acc & 0xff).to_u8())
+            }
+            let st: u32 = RANS_L
+            let rpos: u64 = rb.len()
+            let j: u64 = syms.len()
+            while j > 0 {
+                j -= 1
+                let ctx = ctxs[j].to_u64()
+                let sym = syms[j].to_u64()
+                let idx = ctx * RANS_NSYM + sym
+                let f = freq[idx].to_u32()
+                let c = cum[idx].to_u32()
+                let x_max = ((RANS_L >> RANS_TBITS) << 8) * f
+                while st >= x_max {
+                    if rpos == 0 {
+                        fail .Invalid { reason: "rans buffer overflow" }
+                    }
+                    rpos -= 1
+                    rb[rpos] = (st & 0xff).to_u8()
+                    st >>= 8
+                }
+                let q = st / f
+                let rem = st - q * f
+                st = (q << RANS_TBITS) + rem + c
+            }
+            let rlen = rb.len() - rpos
+            table.push_u16_le(x0.to_u16())
+            table.push_byte(0)
+            push_varint(mut table, rlen)
+            push_varint(mut table, eb.len())
+            table.push_u32_le(st)
+            streams.push_bytes(rb.view_of()[rpos..])
+            streams.push_bytes(eb.view_of())
+            cstart += n
+        }
+        pos += READ_META + ns * 2
+        r += 1
+    }
+    out.push_bytes(table.view_of())
+    out.push_bytes(streams.view_of())
+    let z: u64 = 0
+    while z < 8 {
+        out.push_byte(0)
+        z += 1
+    }
+}
+
+/// Decode one RANS chunk (scalar).
+@inline(never)
+@overflow(wrap)
+fn decode_rans_chunk(comp: [u8], stream_off: u64, stream_len: u64, extra_off: u64, extra_len: u64, x0: i16, state: u32, n: u64, table: [u32], mut out: [u8], out_off: u64) fails { ontzip.codec.CodecError } requires table.len() == RANS_NCTX * RANS_T {
+    let st = state
+    let p = stream_off
+    let end = stream_off + stream_len
+    let bpos = extra_off
+    let bitbuf: u64 = 0
+    let bitcnt: u32 = 0
+    let pr = Pred.init(x0)
+    put_u16(mut out, out_off, x0.to_u16())
+    let op = out_off + 2
+    let i: u64 = 1
+    while i < n {
+        let ctx = pr.ctx4()
+        let slot = (st & (RANS_T - 1).to_u32()).to_u64()
+        let e = table[ctx * RANS_T + slot]
+        let sym = e & RANS_SYM_MASK
+        let freq = ((e >> RANS_FREQ_SHIFT) & 2047) + 1
+        let bias = e >> RANS_BIAS_SHIFT
+        st = freq * (st >> RANS_TBITS) + bias
+        let need1 = st < RANS_L
+        let b1: u32 = if p < comp.len() { comp[p].to_u32() } else { 0 }
+        st = if need1 { (st << 8) | b1 } else { st }
+        p += if need1 { 1 } else { 0 }
+        if st < RANS_L {
+            if p >= comp.len() {
+                fail .Truncated
+            }
+            st = (st << 8) | comp[p].to_u32()
+            p += 1
+        }
+        let u: u32 = 0
+        if sym == RANS_ESC {
+            if bitcnt < RANS_ESC_BITS {
+                if bpos + 4 > comp.len() {
+                    fail .Truncated
+                }
+                let w = rd_u32(comp, bpos)
+                bitbuf |= w.to_u64() << bitcnt
+                bitcnt += 32
+                bpos += 4
+            }
+            u = (bitbuf & 0x1ffff).to_u32()
+            bitbuf >>= RANS_ESC_BITS
+            bitcnt -= RANS_ESC_BITS
+        } else {
+            u = sym
+        }
+        let ri = unzigzag(u)
+        let x = pr.pred() + ri
+        pr.update(ri)
+        put_u16(mut out, op, x.to_i16().to_u16())
+        op += 2
+        i += 1
+    }
+    if p > end + 2 {
+        fail .Invalid { reason: "rans stream overrun" }
+    }
+    if bpos > extra_off + extra_len + 4 {
+        fail .Invalid { reason: "rans extra overrun" }
+    }
+}
+
+/// Decode chunks [start, end) into out.
+@inline(never)
+@overflow(wrap)
+fn decode_rans_range(comp: [u8], descs: [ChunkDesc], start: u64, end: u64, table: [u32], mut out: [u8], out_base: u64) fails { ontzip.codec.CodecError } {
+    let ci = start
+    while ci < end {
+        let d = descs[ci]
+        decode_rans_chunk(comp, d.stream_off, d.len.to_u64(), d.extra_off, d.extra_len.to_u64(), d.x0, d.state, d.n.to_u64(), table, mut out, d.out_off - out_base)?
+        ci += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+fn read_escape(comp: [u8], bb_in: u64, bc_in: u32, bp_in: u64) -> (u32, u64, u32, u64) fails { ontzip.codec.CodecError } {
+    let bb = bb_in
+    let bc = bc_in
+    let bp = bp_in
+    if bc < RANS_ESC_BITS {
+        if bp + 4 > comp.len() {
+            fail .Truncated
+        }
+        let w = rd_u32(comp, bp)
+        bb |= w.to_u64() << bc
+        bc += 32
+        bp += 4
+    }
+    let u = (bb & 0x1ffff).to_u32()
+    (u, bb >> RANS_ESC_BITS, bc - RANS_ESC_BITS, bp)
+}
+
+/// N-way interleaved decode of independent full chunks (hides the rANS state latency).
+@inline(never)
+@overflow(wrap)
+fn decode_rans_multi(comp: [u8], descs: [ChunkDesc], start: u64, end: u64, table: [u32], mut out: [u8], out_base: u64) fails { ontzip.codec.CodecError } requires table.len() == RANS_NCTX * RANS_T {
+    let ci = start
+    while ci < end {
+        if ci + 3 > end {
+            let d = descs[ci]
+            decode_rans_chunk(comp, d.stream_off, d.len.to_u64(), d.extra_off, d.extra_len.to_u64(), d.x0, d.state, d.n.to_u64(), table, mut out, d.out_off - out_base)?
+            ci += 1
+            continue
+        }
+        let d0 = descs[ci + 0]
+        let d1 = descs[ci + 1]
+        let d2 = descs[ci + 2]
+        if d0.n != CHUNK_SIZE.to_u32() || d1.n != CHUNK_SIZE.to_u32() || d2.n != CHUNK_SIZE.to_u32() {
+            decode_rans_chunk(comp, d0.stream_off, d0.len.to_u64(), d0.extra_off, d0.extra_len.to_u64(), d0.x0, d0.state, d0.n.to_u64(), table, mut out, d0.out_off - out_base)?
+            ci += 1
+            continue
+        }
+        let st0 = d0.state
+        let st1 = d1.state
+        let st2 = d2.state
+        let p0 = d0.stream_off
+        let p1 = d1.stream_off
+        let p2 = d2.stream_off
+        let lv0 = d0.x0.to_i32()
+        let lv1 = d1.x0.to_i32()
+        let lv2 = d2.x0.to_i32()
+        let pa0: i32 = 16
+        let pa1: i32 = 16
+        let pa2: i32 = 16
+        let op0 = d0.out_off - out_base
+        let op1 = d1.out_off - out_base
+        let op2 = d2.out_off - out_base
+        let ebb: [u64; 3] = [0; 3]
+        let ebc: [u32; 3] = [0; 3]
+        let ebp: [u64; 3] = [d0.extra_off, d1.extra_off, d2.extra_off]
+        put_u16(mut out, op0, d0.x0.to_u16())
+        put_u16(mut out, op1, d1.x0.to_u16())
+        put_u16(mut out, op2, d2.x0.to_u16())
+        op0 += 2
+        op1 += 2
+        op2 += 2
+        let i: u64 = 1
+        while i < CHUNK_SIZE {
+            let c0 = ctx4(pa0)
+            let s0 = (st0 & (RANS_T - 1).to_u32()).to_u64()
+            let e0 = table[c0 * RANS_T + s0]
+            let sym0 = e0 & RANS_SYM_MASK
+            let f0 = ((e0 >> RANS_FREQ_SHIFT) & 2047) + 1
+            let b0 = e0 >> RANS_BIAS_SHIFT
+            st0 = f0 * (st0 >> RANS_TBITS) + b0
+            let n0a = st0 < RANS_L
+            let x0b: u32 = if p0 < comp.len() { comp[p0].to_u32() } else { 0 }
+            st0 = if n0a { (st0 << 8) | x0b } else { st0 }
+            p0 += if n0a { 1 } else { 0 }
+            if st0 < RANS_L {
+                if p0 >= comp.len() {
+                    fail .Truncated
+                }
+                st0 = (st0 << 8) | comp[p0].to_u32()
+                p0 += 1
+            }
+            let u0: u32 = 0
+            if sym0 == RANS_ESC {
+                let r = read_escape(comp, ebb[0], ebc[0], ebp[0])?
+                u0 = r.0
+                ebb[0] = r.1
+                ebc[0] = r.2
+                ebp[0] = r.3
+            } else {
+                u0 = sym0
+            }
+            let ri0 = unzigzag(u0)
+            let xv0 = lv0 + ri0
+            let a0 = if ri0 < 0 { -ri0 } else { ri0 }
+            lv0 += (if a0 > STEP_T { ri0 } else { ri0 >> 1 })
+            pa0 = a0
+            put_u16(mut out, op0, xv0.to_i16().to_u16())
+            op0 += 2
+            let c1 = ctx4(pa1)
+            let s1 = (st1 & (RANS_T - 1).to_u32()).to_u64()
+            let e1 = table[c1 * RANS_T + s1]
+            let sym1 = e1 & RANS_SYM_MASK
+            let f1 = ((e1 >> RANS_FREQ_SHIFT) & 2047) + 1
+            let b1 = e1 >> RANS_BIAS_SHIFT
+            st1 = f1 * (st1 >> RANS_TBITS) + b1
+            let n1a = st1 < RANS_L
+            let x1b: u32 = if p1 < comp.len() { comp[p1].to_u32() } else { 0 }
+            st1 = if n1a { (st1 << 8) | x1b } else { st1 }
+            p1 += if n1a { 1 } else { 0 }
+            if st1 < RANS_L {
+                if p1 >= comp.len() {
+                    fail .Truncated
+                }
+                st1 = (st1 << 8) | comp[p1].to_u32()
+                p1 += 1
+            }
+            let u1: u32 = 0
+            if sym1 == RANS_ESC {
+                let r = read_escape(comp, ebb[1], ebc[1], ebp[1])?
+                u1 = r.0
+                ebb[1] = r.1
+                ebc[1] = r.2
+                ebp[1] = r.3
+            } else {
+                u1 = sym1
+            }
+            let ri1 = unzigzag(u1)
+            let xv1 = lv1 + ri1
+            let a1 = if ri1 < 0 { -ri1 } else { ri1 }
+            lv1 += (if a1 > STEP_T { ri1 } else { ri1 >> 1 })
+            pa1 = a1
+            put_u16(mut out, op1, xv1.to_i16().to_u16())
+            op1 += 2
+            let c2 = ctx4(pa2)
+            let s2 = (st2 & (RANS_T - 1).to_u32()).to_u64()
+            let e2 = table[c2 * RANS_T + s2]
+            let sym2 = e2 & RANS_SYM_MASK
+            let f2 = ((e2 >> RANS_FREQ_SHIFT) & 2047) + 1
+            let b2 = e2 >> RANS_BIAS_SHIFT
+            st2 = f2 * (st2 >> RANS_TBITS) + b2
+            let n2a = st2 < RANS_L
+            let x2b: u32 = if p2 < comp.len() { comp[p2].to_u32() } else { 0 }
+            st2 = if n2a { (st2 << 8) | x2b } else { st2 }
+            p2 += if n2a { 1 } else { 0 }
+            if st2 < RANS_L {
+                if p2 >= comp.len() {
+                    fail .Truncated
+                }
+                st2 = (st2 << 8) | comp[p2].to_u32()
+                p2 += 1
+            }
+            let u2: u32 = 0
+            if sym2 == RANS_ESC {
+                let r = read_escape(comp, ebb[2], ebc[2], ebp[2])?
+                u2 = r.0
+                ebb[2] = r.1
+                ebc[2] = r.2
+                ebp[2] = r.3
+            } else {
+                u2 = sym2
+            }
+            let ri2 = unzigzag(u2)
+            let xv2 = lv2 + ri2
+            let a2 = if ri2 < 0 { -ri2 } else { ri2 }
+            lv2 += (if a2 > STEP_T { ri2 } else { ri2 >> 1 })
+            pa2 = a2
+            put_u16(mut out, op2, xv2.to_i16().to_u16())
+            op2 += 2
+            i += 1
+        }
+        if p0 > d0.stream_off + d0.len.to_u64() + 2 || p1 > d1.stream_off + d1.len.to_u64() + 2 || p2 > d2.stream_off + d2.len.to_u64() + 2 {
+            fail .Invalid { reason: "rans stream overrun" }
+        }
+        ci += 3
+    }
+}
+
+@derive(Copy)
+struct ChunkDesc {
+    pub x0: i16
+    pub k: u8
+    pub n: u32
+    pub len: u32
+    pub extra_len: u32
+    pub state: u32
+    pub out_off: u64
+    pub stream_off: u64
+    pub extra_off: u64
+}
+
+@derive(Copy)
+struct Header {
+    pub mode: u8
+    pub chunk_log2: u8
+    pub has_header: bool
+    pub n_records: u64
+    pub raw_len: u64
+    pub total_samples: u64
+    pub n_chunks: u64
+}
+
+fn parse_header(comp: [u8]) -> Header fails { ontzip.codec.CodecError } {
+    if comp.len() < HDR_LEN {
+        fail .Truncated
+    }
+    if comp[0] != MAGIC[0] || comp[1] != MAGIC[1] || comp[2] != MAGIC[2] || comp[3] != MAGIC[3] {
+        fail .BadMagic
+    }
+    if comp[4] != VERSION {
+        fail .BadVersion { version: comp[4] }
+    }
+    let mode = comp[5]
+    if mode != MODE_RICE && mode != MODE_RANS {
+        fail .Invalid { reason: "unknown signal mode" }
+    }
+    let chunk_log2 = comp[6]
+    if chunk_log2 < 10 || chunk_log2 > 16 {
+        fail .Invalid { reason: "bad chunk size" }
+    }
+    let flags = comp[7]
+    if (flags & 0xfe) != 0 {
+        fail .Invalid { reason: "unknown signal flags" }
+    }
+    let n_records = rd_u32(comp, 8).to_u64()
+    let raw_len = rd_u64(comp, 12)
+    let total_samples = rd_u64(comp, 20)
+    let n_chunks = rd_u32(comp, 28).to_u64()
+    Header {
+        mode: mode,
+        chunk_log2: chunk_log2,
+        has_header: (flags & 1) != 0,
+        n_records: n_records,
+        raw_len: raw_len,
+        total_samples: total_samples,
+        n_chunks: n_chunks,
+    }
+}
+
+/// Write header + ONTR header + record metadata.
+fn write_prefix(raw: [u8], info: SpeedInfo, mode: u8, mut out: std.bytes.Bytes) {
+    out.push_bytes(MAGIC)
+    out.push_byte(VERSION)
+    out.push_byte(mode)
+    out.push_byte(CHUNK_LOG2)
+    out.push_byte(if info.has_header { 1 } else { 0 })
+    out.push_u32_le(info.n_records.to_u32())
+    out.push_u64_le(raw.len())
+    out.push_u64_le(info.total_samples)
+    out.push_u32_le(info.n_chunks.to_u32())
+    out.push_u32_le(0)
+    if info.has_header {
+        out.push_bytes(raw[0..ONTR_HEADER])
+    }
+    let pos: u64 = if info.has_header { ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    while r < info.n_records {
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        out.push_bytes(raw[pos..pos + READ_META])
+        pos += READ_META + ns * 2
+        r += 1
+    }
+}
+
+/// Parse the chunk table and compute stream offsets; returns descriptors and streams start.
+@inline(never)
+@overflow(wrap)
+fn parse_chunks(comp: [u8], h: Header, meta_start: u64, table_off: u64) -> (Vec<ChunkDesc>, u64) fails { ontzip.codec.CodecError } {
+    let chunk = 1u64 << h.chunk_log2
+    let descs = Vec.with_capacity<ChunkDesc>(h.n_chunks)
+    let tpos = table_off
+    let out_pos: u64 = if h.has_header { ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    while r < h.n_records {
+        let mp = meta_start + r * READ_META
+        if mp + READ_META > comp.len() {
+            fail .Truncated
+        }
+        let ns = rd_u32(comp, mp + 50).to_u64()
+        if out_pos > h.raw_len || READ_META > h.raw_len - out_pos {
+            fail .Invalid { reason: "record layout mismatch" }
+        }
+        out_pos += READ_META
+        if ns > (h.raw_len - out_pos) / 2 {
+            fail .Invalid { reason: "record layout mismatch" }
+        }
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n = if ns - cstart < chunk { ns - cstart } else { chunk }
+            if tpos + 3 > comp.len() {
+                fail .Truncated
+            }
+            let x0 = rd_i16(comp, tpos)
+            let k = comp[tpos + 2]
+            let (len, p1) = read_varint(comp, tpos + 3)?
+            let extra_len: u64 = 0
+            let state: u32 = 0
+            let p2 = p1
+            if h.mode == MODE_RANS {
+                let (el, p3) = read_varint(comp, p1)?
+                extra_len = el
+                if p3 + 4 > comp.len() {
+                    fail .Truncated
+                }
+                state = rd_u32(comp, p3)
+                p2 = p3 + 4
+            }
+            if len > 0xffffffff || extra_len > 0xffffffff {
+                fail .Invalid { reason: "chunk stream too large" }
+            }
+            descs.push(ChunkDesc {
+                x0: x0,
+                k: k,
+                n: n.to_u32(),
+                len: len.to_u32(),
+                extra_len: extra_len.to_u32(),
+                state: state,
+                out_off: out_pos + cstart * 2,
+                stream_off: 0,
+                extra_off: 0,
+            })
+            tpos = p2
+            cstart += n
+        }
+        out_pos += ns * 2
+        r += 1
+    }
+    if descs.len() != h.n_chunks {
+        fail .Invalid { reason: "chunk count mismatch" }
+    }
+    let cur: u64 = tpos
+    let ci: u64 = 0
+    while ci < descs.len() {
+        let d = descs[ci]
+        descs[ci].stream_off = cur
+        cur += d.len.to_u64()
+        if h.mode == MODE_RANS {
+            descs[ci].extra_off = cur
+            cur += d.extra_len.to_u64()
+        }
+        if cur > comp.len() {
+            fail .Truncated
+        }
+        ci += 1
+    }
+    if cur + 8 != comp.len() {
+        fail .Invalid { reason: "signal stream length mismatch" }
+    }
+    (descs, tpos)
+}
+
+/// Encode a signal block with the compact rANS mode (default SFSH encoder).
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    encode_block_mode(raw, MODE_RANS, mut out)?
+}
+
+/// Encode a signal block with the compact rANS mode and an explicit ONTR header flag.
+pub fn encode_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    encode_block_mode_hdr(raw, has_header, MODE_RANS, mut out)?
+}
+
+/// Encode a signal block with the fast Rice mode.
+pub fn encode_rice_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    encode_block_mode(raw, MODE_RICE, mut out)?
+}
+
+/// Encode a signal block with the fast Rice mode and an explicit ONTR header flag.
+pub fn encode_rice_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    encode_block_mode_hdr(raw, has_header, MODE_RICE, mut out)?
+}
+
+fn encode_block_mode(raw: [u8], mode: u8, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let info = parse_block_auto(raw)?
+    write_prefix(raw, info, mode, mut out)
+    if mode == MODE_RANS {
+        encode_rans_body(raw, info, CHUNK_SIZE, mut out)?
+    } else {
+        encode_rice_body(raw, info, CHUNK_SIZE, mut out)
+    }
+}
+
+fn encode_block_mode_hdr(raw: [u8], has_header: bool, mode: u8, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let info = parse_block_hdr(raw, CHUNK_SIZE, has_header)?
+    write_prefix(raw, info, mode, mut out)
+    if mode == MODE_RANS {
+        encode_rans_body(raw, info, CHUNK_SIZE, mut out)?
+    } else {
+        encode_rice_body(raw, info, CHUNK_SIZE, mut out)
+    }
+}
+
+struct DecPlan {
+    pub h: Header
+    pub meta_start: u64
+    pub descs: Vec<ChunkDesc>
+    pub dec: Vec<u32>
+}
+
+/// Parse a compressed block and build the decode plan (tables + chunk descriptors).
+@inline(never)
+@overflow(wrap)
+fn prepare_decode(comp: [u8], raw_len: u64) -> DecPlan fails { ontzip.codec.CodecError } {
+    let h = parse_header(comp)?
+    if h.raw_len != raw_len {
+        fail .Invalid { reason: "signal raw length mismatch" }
+    }
+    let p: u64 = HDR_LEN
+    if h.has_header {
+        if p + ONTR_HEADER > comp.len() {
+            fail .Truncated
+        }
+        p += ONTR_HEADER
+    }
+    let meta_start = p
+    if h.n_records > (comp.len() - p) / READ_META {
+        fail .Truncated
+    }
+    if h.n_chunks > comp.len() / 4 {
+        fail .Truncated
+    }
+    p += h.n_records * READ_META
+    let dec = Vec.filled<u32>(RANS_NCTX * RANS_T, 0)
+    if h.mode == MODE_RANS {
+        let ftab_len = RANS_NCTX * RANS_NSYM * 2
+        if p + ftab_len > comp.len() {
+            fail .Truncated
+        }
+        let freq = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+        let fi: u64 = 0
+        while fi < RANS_NCTX * RANS_NSYM {
+            freq[fi] = rd_u16(comp, p + fi * 2)
+            fi += 1
+        }
+        let vc: u64 = 0
+        while vc < RANS_NCTX {
+            let sum: u64 = 0
+            let vs: u64 = 0
+            while vs < RANS_NSYM {
+                let f = freq[vc * RANS_NSYM + vs].to_u64()
+                if f > RANS_T {
+                    fail .Invalid { reason: "bad rANS freq table" }
+                }
+                sum += f
+                vs += 1
+            }
+            if sum != 0 && sum != RANS_T {
+                fail .Invalid { reason: "bad rANS freq table" }
+            }
+            vc += 1
+        }
+        build_dec_from_freq(freq.view_of(), mut dec)
+        p += ftab_len
+    }
+    let (descs, _streams_off) = parse_chunks(comp, h, meta_start, p)?
+    DecPlan { h: h, meta_start: meta_start, descs: descs, dec: dec }
+}
+
+/// Copy the ONTR header and record metadata into dst; verifies the record layout.
+@inline(never)
+@overflow(wrap)
+fn write_prefix_out(comp: [u8], plan: DecPlan, mut dst: [u8]) fails { ontzip.codec.CodecError } {
+    let h = plan.h
+    let op: u64 = 0
+    if h.has_header {
+        let j: u64 = 0
+        while j < ONTR_HEADER {
+            dst[j] = comp[HDR_LEN + j]
+            j += 1
+        }
+        op = ONTR_HEADER
+    }
+    let r: u64 = 0
+    while r < h.n_records {
+        let mp = plan.meta_start + r * READ_META
+        let ns = rd_u32(comp, mp + 50).to_u64()
+        if op > dst.len() || READ_META > dst.len() - op {
+            fail .Invalid { reason: "record layout mismatch" }
+        }
+        let j: u64 = 0
+        while j < READ_META {
+            dst[op + j] = comp[mp + j]
+            j += 1
+        }
+        if ns > (dst.len() - op - READ_META) / 2 {
+            fail .Invalid { reason: "record layout mismatch" }
+        }
+        op += READ_META + ns * 2
+        r += 1
+    }
+    if op != h.raw_len {
+        fail .Invalid { reason: "record layout mismatch" }
+    }
+}
+
+/// Decode a signal block produced by encode_into / encode_rice_into.
+@inline(never)
+@overflow(wrap)
+fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if raw_len > MAX_RAW_LEN {
+        fail .TooLarge
+    }
+    let plan = prepare_decode(comp, raw_len)?
+    let base = out.len()
+    out.resize(base + raw_len, 0)
+    let dst = out.slice_mut(base, base + raw_len)
+    write_prefix_out(comp, plan, mut dst)?
+    if plan.h.mode == MODE_RANS {
+        decode_rans_multi(comp, plan.descs.view_of(), 0, plan.descs.len(), plan.dec.view_of(), mut dst, 0)?
+    } else {
+        decode_rice_range(comp, plan.descs.view_of(), 0, plan.descs.len(), mut dst, 0)?
+    }
+}
+

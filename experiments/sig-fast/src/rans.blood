@@ -1,0 +1,481 @@
+namespace sigfast
+
+pub const RANS_NCTX: u64 = 16
+pub const RANS_HALF: i32 = 511
+pub const RANS_NSYM: u64 = 1024
+pub const RANS_ESC: u32 = 1023
+pub const PROB_BITS: u32 = 15
+pub const PROB_SCALE: u32 = 32768
+pub const RANS_L: u32 = 65536
+pub const RANS_LUT_N: u64 = 32768
+
+/// Build normalized frequency tables (u16) from counts, plus cum and LUT.
+fn build_rans_tables(counts: [u32], mut freq: Vec<u16>, mut cum: Vec<u16>, mut lut: Vec<u16>) fails { CodecError } {
+    let c: u64 = 0
+    while c < RANS_NCTX {
+        let base = c * RANS_NSYM
+        let total: u64 = 0
+        let s: u64 = 0
+        while s < RANS_NSYM {
+            total += counts[base + s].to_u64()
+            s += 1
+        }
+        if total == 0 {
+            freq[base] = PROB_SCALE.to_u16()
+            s = 1
+            while s < RANS_NSYM {
+                freq[base + s] = 0
+                s += 1
+            }
+        } else {
+            let sum: u32 = 0
+            s = 0
+            while s < RANS_NSYM {
+                let cc = counts[base + s].to_u64()
+                if cc == 0 {
+                    freq[base + s] = 0
+                } else {
+                    let f = ((cc * PROB_SCALE.to_u64() + total / 2) / total).to_u32()
+                    if f == 0 {
+                        f = 1
+                    }
+                    freq[base + s] = f.to_u16()
+                    sum += f
+                }
+                s += 1
+            }
+            while sum > PROB_SCALE {
+                let best: u64 = 0
+                let bf: u32 = 1
+                s = 0
+                while s < RANS_NSYM {
+                    let f = freq[base + s].to_u32()
+                    if f > bf {
+                        bf = f
+                        best = s
+                    }
+                    s += 1
+                }
+                freq[base + best] = (bf - 1).to_u16()
+                sum -= 1
+            }
+            while sum < PROB_SCALE {
+                let best: u64 = 0
+                let bc: u32 = 0
+                s = 0
+                while s < RANS_NSYM {
+                    let cc = counts[base + s]
+                    if cc > bc {
+                        bc = cc
+                        best = s
+                    }
+                    s += 1
+                }
+                freq[base + best] = (freq[base + best].to_u32() + 1).to_u16()
+                sum += 1
+            }
+        }
+        // cum and LUT
+        let acc: u32 = 0
+        let lbase = c * RANS_LUT_N
+        s = 0
+        while s < RANS_NSYM {
+            cum[base + s] = acc.to_u16()
+            let f = freq[base + s].to_u32()
+            let j: u32 = 0
+            while j < f {
+                lut[lbuf_idx(lbase, acc + j)] = s.to_u16()
+                j += 1
+            }
+            acc += f
+            s += 1
+        }
+        if acc != PROB_SCALE {
+            fail CodecError.BadTable
+        }
+        c += 1
+    }
+}
+
+@inline
+fn lbuf_idx(base: u64, slot: u32) -> u64 {
+    base + slot.to_u64()
+}
+
+/// Encode an ONTR v1 buffer with 4-lane rANS (ratio mode).
+@inline(never)
+pub fn encode_rans_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    let info = ontr_info(raw)?
+    let n_reads = info.0
+    let total_samples = info.1
+
+    // Pass 1: counts + read starts.
+    let counts = Vec.filled<u32>(RANS_NCTX * RANS_NSYM, 0)
+    let starts = Vec.filled<u64>(n_reads, 0)
+    let positions = Vec.filled<u64>(n_reads, 0)
+    let pos: u64 = ONTR_HDR_LEN
+    let r: u64 = 0
+    let gidx: u64 = 0
+    while r < n_reads {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        starts[r] = gidx
+        positions[r] = pos
+        if n > 0 {
+            let base = pos + META_LEN
+            let x0 = read_i16_le(raw, base)
+            let p = Pred.init(x0)
+            let i: u64 = 1
+            while i < n {
+                let x = read_i16_le(raw, base + i * 2).to_i32()
+                let ctx = p.ctx16()
+                let ri = p.update(x)
+                let sym: u64 = if ri >= -RANS_HALF && ri <= RANS_HALF { (ri + RANS_HALF).to_u64() } else { RANS_ESC.to_u64() }
+                let idx = ctx * RANS_NSYM + sym
+                counts[idx] += 1
+                i += 1
+                gidx += 1
+            }
+        }
+        pos += META_LEN + n * 2
+        r += 1
+    }
+
+    // Tables.
+    let freq = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let cum = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let lut = Vec.filled<u16>(RANS_NCTX * RANS_LUT_N, 0)
+    build_rans_tables(counts.view_of(), mut freq, mut cum, mut lut)?
+
+    // Reciprocal table for fast division: recip[f] = ceil(2^32 / f).
+    let recip = Vec.filled<u64>(PROB_SCALE.to_u64() + 1, 0)
+    let fi: u64 = 1
+    while fi <= PROB_SCALE.to_u64() {
+        recip[fi] = (4294967296u64 + fi - 1) / fi
+        fi += 1
+    }
+
+    // Header + metadata + x0 array.
+    out.push_byte(MAGIC0)
+    out.push_byte(MAGIC1)
+    out.push_byte(MAGIC2)
+    out.push_byte(MAGIC3)
+    out.push_byte(VERSION)
+    out.push_byte(MODE_RANS)
+    out.push_byte(RANS_NCTX.to_u8())
+    out.push_byte(0)
+    out.push_u32_le(n_reads.to_u32())
+    out.push_u64_le(raw.len())
+    out.push_u64_le(total_samples)
+    out.push_u32_le(0)
+    out.push_bytes(raw[0..ONTR_HDR_LEN])
+    pos = ONTR_HDR_LEN
+    r = 0
+    while r < n_reads {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        out.push_bytes(raw[pos..pos + META_LEN])
+        pos += META_LEN + n * 2
+        r += 1
+    }
+    pos = ONTR_HDR_LEN
+    r = 0
+    while r < n_reads {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        if n > 0 {
+            out.push_bytes(raw[pos + META_LEN..pos + META_LEN + 2])
+        } else {
+            out.push_byte(0)
+            out.push_byte(0)
+        }
+        pos += META_LEN + n * 2
+        r += 1
+    }
+    // Frequency tables (u16 LE).
+    let s: u64 = 0
+    while s < RANS_NCTX * RANS_NSYM {
+        out.push_u16_le(freq[s])
+        s += 1
+    }
+
+    // Pass 2: encode in reverse global order.
+    let st = [RANS_L, RANS_L, RANS_L, RANS_L]
+    let lanes = [std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new()]
+    let esc_vals = Vec.with_capacity<u32>(1024)
+    r = n_reads
+    while r > 0 {
+        r -= 1
+        let rp = positions[r]
+        let n = read_u32_le(raw, rp + 50).to_u64()
+        if n > 1 {
+        let base = rp + META_LEN
+        let x0 = read_i16_le(raw, base)
+        let res = Vec.filled<i32>(n, 0)
+        let ctxs = Vec.filled<u8>(n, 0)
+        let p = Pred.init(x0)
+        let i: u64 = 1
+        while i < n {
+            let x = read_i16_le(raw, base + i * 2).to_i32()
+            let ctx = p.ctx16()
+            let ri = p.update(x)
+            res[i] = ri
+            ctxs[i] = ctx.to_u8()
+            i += 1
+        }
+        let start = starts[r]
+        i = n
+        while i > 1 {
+            i -= 1
+            let ri = res[i]
+            let ctx = ctxs[i].to_u64()
+            let sym: u64 = if ri >= -RANS_HALF && ri <= RANS_HALF { (ri + RANS_HALF).to_u64() } else { RANS_ESC.to_u64() }
+            let idx = ctx * RANS_NSYM + sym
+            let f = freq[idx].to_u64()
+            let c = cum[idx].to_u64()
+            let lane = (start + i - 1) & 3
+            let state = st[lane].to_u64()
+            let x_max = 131072u64 * f
+            while state >= x_max {
+                lanes[lane].push_u16_le((state & 0xffff).to_u16())
+                state >>= 16
+            }
+            let q = (state * recip[f]) >> 32
+            let prod = q * f
+            let qq = q
+            if prod > state {
+                qq -= 1
+                prod -= f
+            }
+            let rem = state - prod
+            let new_state = ((qq << PROB_BITS) + rem + c).to_u32()
+            st[lane] = new_state
+            if sym == RANS_ESC.to_u64() {
+                esc_vals.push(zigzag(ri))
+            }
+        }
+        }
+    }
+
+    // Flush: lane lengths, states, lane words, escape bitstream.
+    let l: u64 = 0
+    while l < 4 {
+        out.push_u32_le(lanes[l].len().to_u32())
+        l += 1
+    }
+    l = 0
+    while l < 4 {
+        out.push_u32_le(st[l])
+        l += 1
+    }
+    l = 0
+    while l < 4 {
+        out.push_bytes(lanes[l].view_of())
+        l += 1
+    }
+    // Escape values were collected in reverse global order; reverse to forward order.
+    esc_vals.reverse()
+    let ew = BitWriter.new()
+    let ei: u64 = 0
+    while ei < esc_vals.len() {
+        ew.write_bits(esc_vals[ei].to_u64(), 17)
+        ei += 1
+    }
+    let ebits = ew.finish()
+    out.push_u32_le(ebits.len().to_u32())
+    out.push_bytes(ebits.view_of())
+}
+
+/// Decode all reads into out; local state keeps the hot loop free of overflow checks.
+@inline(never)
+@overflow(wrap)
+fn decode_rans_body(comp: [u8], ontr_hdr: [u8], meta_start: u64, x0_start: u64,
+                    freq: [u16], cum: [u16], lut: [u16],
+                    lane_start: [u64; 4], lane_len: [u64; 4], states0: [u32; 4],
+                    esc_bits: [u8], n_reads: u64, raw_len: u64, total_samples: u64,
+                    mut out: std.bytes.Bytes) fails { CodecError } {
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let hd = out.slice_mut(base_out, base_out + ONTR_HDR_LEN)
+    let j: u64 = 0
+    while j < ONTR_HDR_LEN {
+        hd[j] = ontr_hdr[j]
+        j += 1
+    }
+    let op: u64 = ONTR_HDR_LEN
+    let states = states0
+    let ptrs = lane_start
+    let l: u64 = 0
+    while l < 4 {
+        ptrs[l] = lane_start[l] + lane_len[l]
+        l += 1
+    }
+    let eacc: u64 = 0
+    let enbits: u32 = 0
+    let epos: u64 = 0
+    let gidx: u64 = 0
+    let coded_expected: u64 = 0
+    let r: u64 = 0
+    while r < n_reads {
+        let mp = meta_start + r * META_LEN
+        let n = read_u32_le(comp, mp + 50).to_u64()
+        let md = out.slice_mut(base_out + op, base_out + op + META_LEN)
+        j = 0
+        while j < META_LEN {
+            md[j] = comp[mp + j]
+            j += 1
+        }
+        op += META_LEN
+        if n > 0 {
+        coded_expected += n - 1
+        let x0 = read_i16_le(comp, x0_start + r * 2)
+        let os = out.slice_mut(base_out + op, base_out + op + n * 2)
+        let v0 = x0.to_u16()
+        os[0] = (v0 & 0xff).to_u8()
+        os[1] = (v0 >> 8).to_u8()
+        let p = Pred.init(x0)
+        let m = os.len() / 2
+        let i: u64 = 1
+        while i < m {
+            let ctx = p.ctx16()
+            let lane = gidx & 3
+            let state = states[lane]
+            let slot = state & 32767
+            let sym = lut[ctx * RANS_LUT_N + slot.to_u64()].to_u64()
+            let idx = ctx * RANS_NSYM + sym
+            let f = freq[idx].to_u32()
+            let cc = cum[idx].to_u32()
+            state = f * (state >> PROB_BITS) + slot - cc
+            if state < RANS_L {
+                ptrs[lane] -= 2
+                let word = read_u16_le(comp, ptrs[lane]).to_u32()
+                state = (state << 16) | word
+            }
+            states[lane] = state
+            let ri: i32 = if sym == RANS_ESC.to_u64() {
+                if enbits < 17 {
+                    let w = read_u32_le(esc_bits, epos)
+                    eacc |= w.to_u64() << enbits
+                    enbits += 32
+                    epos += 4
+                }
+                let u = (eacc & 0x1ffff).to_u32()
+                eacc >>= 17
+                enbits -= 17
+                unzigzag(u)
+            } else {
+                sym.to_i32() - RANS_HALF
+            }
+            let x = p.pred_round() + ri
+            p.update(x)
+            let v = x.to_i16().to_u16()
+            os[i * 2] = (v & 0xff).to_u8()
+            os[i * 2 + 1] = (v >> 8).to_u8()
+            i += 1
+            gidx += 1
+        }
+        op += n * 2
+        }
+        r += 1
+    }
+    if op != raw_len || gidx != coded_expected {
+        fail CodecError.BadInput
+    }
+    l = 0
+    while l < 4 {
+        if ptrs[l] != lane_start[l] || states[l] != RANS_L {
+            fail CodecError.BadInput
+        }
+        l += 1
+    }
+}
+
+/// Decode a 4-lane rANS stream.
+@inline(never)
+pub fn decode_rans(comp: [u8], nctx: u64, n_reads: u64, raw_len: u64, total_samples: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    if nctx != RANS_NCTX {
+        fail CodecError.BadTable
+    }
+    let p0: u64 = HDR_LEN
+    if p0 + ONTR_HDR_LEN + n_reads * (META_LEN + 2) > comp.len() {
+        fail CodecError.Truncated
+    }
+    let ontr_hdr = comp[p0..p0 + ONTR_HDR_LEN]
+    p0 += ONTR_HDR_LEN
+    let meta_start = p0
+    p0 += n_reads * META_LEN
+    let x0_start = p0
+    p0 += n_reads * 2
+    // Frequency tables.
+    if p0 + RANS_NCTX * RANS_NSYM * 2 > comp.len() {
+        fail CodecError.Truncated
+    }
+    let freq = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let s: u64 = 0
+    while s < RANS_NCTX * RANS_NSYM {
+        freq[s] = read_u16_le(comp, p0 + s * 2)
+        s += 1
+    }
+    p0 += RANS_NCTX * RANS_NSYM * 2
+    // Build cum and LUT.
+    let cum = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let lut = Vec.filled<u16>(RANS_NCTX * RANS_LUT_N, 0)
+    let c: u64 = 0
+    while c < RANS_NCTX {
+        let base = c * RANS_NSYM
+        let lbase = c * RANS_LUT_N
+        let acc: u32 = 0
+        s = 0
+        while s < RANS_NSYM {
+            cum[base + s] = acc.to_u16()
+            let f = freq[base + s].to_u32()
+            let j: u32 = 0
+            while j < f {
+                lut[lbase + (acc + j).to_u64()] = s.to_u16()
+                j += 1
+            }
+            acc += f
+            s += 1
+        }
+        if acc != PROB_SCALE {
+            fail CodecError.BadTable
+        }
+        c += 1
+    }
+    // Lane headers.
+    if p0 + 32 > comp.len() {
+        fail CodecError.Truncated
+    }
+    let lane_len = [0u64, 0, 0, 0]
+    let states = [0u32, 0, 0, 0]
+    let l: u64 = 0
+    while l < 4 {
+        lane_len[l] = read_u32_le(comp, p0 + l * 4).to_u64()
+        l += 1
+    }
+    p0 += 16
+    l = 0
+    while l < 4 {
+        states[l] = read_u32_le(comp, p0 + l * 4)
+        l += 1
+    }
+    p0 += 16
+    let lane_start = [0u64, 0, 0, 0]
+    l = 0
+    while l < 4 {
+        if p0 + lane_len[l] > comp.len() {
+            fail CodecError.Truncated
+        }
+        lane_start[l] = p0
+        p0 += lane_len[l]
+        l += 1
+    }
+    if p0 + 4 > comp.len() {
+        fail CodecError.Truncated
+    }
+    let esc_len = read_u32_le(comp, p0).to_u64()
+    p0 += 4
+    if p0 + esc_len > comp.len() {
+        fail CodecError.Truncated
+    }
+    let esc_bits = comp[p0..p0 + esc_len]
+    decode_rans_body(comp, ontr_hdr, meta_start, x0_start, freq.view_of(), cum.view_of(), lut.view_of(),
+                     lane_start, lane_len, states, esc_bits, n_reads, raw_len, total_samples, mut out)?
+}

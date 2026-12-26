@@ -1,0 +1,26 @@
+features 5.812376260757446
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual5.py:73: RuntimeWarning: divide by zero encountered in divide
+  benefit = np.where(cs > 0, cs * np.log2((fs + 1.0) / fs), -1.0)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual5.py:73: RuntimeWarning: invalid value encountered in multiply
+  benefit = np.where(cs > 0, cs * np.log2((fs + 1.0) / fs), -1.0)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual5.py:80: RuntimeWarning: divide by zero encountered in divide
+  cost = np.where((fs > 1) & (cs > 0), cs * np.log2(fs / (fs - 1.0)), 1e18)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual5.py:80: RuntimeWarning: divide by zero encountered in log2
+  cost = np.where((fs > 1) & (cs > 0), cs * np.log2(fs / (fs - 1.0)), 1e18)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual5.py:80: RuntimeWarning: invalid value encountered in multiply
+  cost = np.where((fs > 1) & (cs > 0), cs * np.log2(fs / (fs - 1.0)), 1e18)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual5.py:142: RuntimeWarning: divide by zero encountered in log2
+  g = np.where(nz[usedC], cC[usedC] * (np.log2(pC[usedC]) - np.log2(pp[usedC])), 0.0).sum(axis=1)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual5.py:142: RuntimeWarning: invalid value encountered in subtract
+  g = np.where(nz[usedC], cC[usedC] * (np.log2(pC[usedC]) - np.log2(pp[usedC])), 0.0).sum(axis=1)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual5.py:142: RuntimeWarning: invalid value encountered in multiply
+  g = np.where(nz[usedC], cC[usedC] * (np.log2(pC[usedC]) - np.log2(pp[usedC])), 0.0).sum(axis=1)
+B2+prevbase+d2 M=2048 cost=384.0 full=True: data=56.402MB (3.66806 b/q) tbl_raw=1437.2KB h0=782.2KB hf=631.7KB bm=19.1KB bmh0=5.3KB total_hf=57.057MB total_h0=57.211MB sel=[('prevbase', 2692, 206115.37526324613), ('d2', 16231, 593525.0334478293)] (2.3s)
+B2+prevbase+d2 M=4096 cost=384.0 full=True: data=56.335MB (3.66369 b/q) tbl_raw=1501.6KB h0=882.0KB hf=714.3KB bm=19.1KB bmh0=5.3KB total_hf=57.074MB total_h0=57.246MB sel=[('prevbase', 2692, 191814.7577684313), ('d2', 16231, 550063.7369618538)] (1.7s)
+B2->d2->prevbase->qrp4->nextbase M=2048 cost=256.0 full=False: data=-infMB (-inf b/q) tbl_raw=1008.6KB h0=492.0KB hf=383.1KB bm=434.2KB bmh0=4.9KB total_hf=-infMB total_h0=-infMB sel=[('d2', 2478, 490209.6366356029), ('prevbase', 2148, 217801.67927536106), ('qrp4', 775, inf), ('nextbase', 2833, 187588.0147523168)] (9.3s)
+B2->d2->prevbase->qrp4->nextbase M=2048 cost=384.0 full=False: data=-infMB (-inf b/q) tbl_raw=764.1KB h0=372.5KB hf=289.8KB bm=434.2KB bmh0=3.7KB total_hf=-infMB total_h0=-infMB sel=[('d2', 2002, 471313.5164790079), ('prevbase', 1636, 198948.7546565455), ('qrp4', 552, inf), ('nextbase', 1605, 144385.27167983097)] (11.8s)
+B2->d2->prevbase->qrp4->nextbase M=2048 cost=512.0 full=False: data=-infMB (-inf b/q) tbl_raw=619.6KB h0=302.4KB hf=235.4KB bm=434.2KB bmh0=2.9KB total_hf=-infMB total_h0=-infMB sel=[('d2', 1606, 449133.334306709), ('prevbase', 1351, 185707.19016292001), ('qrp4', 437, inf), ('nextbase', 990, 113886.80776448693)] (8.3s)
+B2->d2->prevbase->qrp4->nextbase M=4096 cost=256.0 full=False: data=-infMB (-inf b/q) tbl_raw=963.1KB h0=517.2KB hf=409.5KB bm=434.2KB bmh0=4.7KB total_hf=-infMB total_h0=-infMB sel=[('d2', 2300, 449349.30607830733), ('prevbase', 2007, 201053.8917253491), ('qrp4', 699, inf), ('nextbase', 2506, 165456.4476824415)] (8.2s)
+B2->d2->prevbase->qrp4->nextbase M=4096 cost=384.0 full=False: data=-infMB (-inf b/q) tbl_raw=733.7KB h0=393.9KB hf=311.6KB bm=434.2KB bmh0=3.5KB total_hf=-infMB total_h0=-infMB sel=[('d2', 1829, 430721.1578040299), ('prevbase', 1562, 185593.579894278), ('qrp4', 533, inf), ('nextbase', 1371, 125606.85800268738)] (7.0s)
+B2->d2->prevbase->qrp4->nextbase M=4096 cost=512.0 full=False: data=-infMB (-inf b/q) tbl_raw=599.9KB h0=322.2KB hf=254.9KB bm=434.2KB bmh0=2.8KB total_hf=-infMB total_h0=-infMB sel=[('d2', 1457, 410016.5049448003), ('prevbase', 1283, 173384.79801465117), ('qrp4', 413, inf), ('nextbase', 870, 101202.16082630461)] (8.3s)
+done 62.65730118751526

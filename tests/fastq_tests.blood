@@ -1,0 +1,244 @@
+namespace ontzip.fastq_tests
+
+// FASTQ codec (columnar header + order-k rANS sequence + order-1 rANS quality) tests.
+
+priv fn push_record(mut b: std.bytes.Bytes, hdr: str, seq: [u8], plus: str, qual: [u8]) {
+    b.push_str(hdr)
+    b.push_byte('\n')
+    b.push_bytes(seq)
+    b.push_byte('\n')
+    b.push_str(plus)
+    b.push_byte('\n')
+    b.push_bytes(qual)
+    b.push_byte('\n')
+}
+
+priv fn push_template_record(mut b: std.bytes.Bytes, read: u64, ch: u64, sec: u64, seq: [u8], qual: [u8]) {
+    b.push_str("@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=")
+    b.push_u64(read)
+    b.push_str(" ch=")
+    b.push_u64(ch)
+    b.push_str(" start_time=2021-07-28T18:21:")
+    if sec < 10 { b.push_byte('0') }
+    b.push_u64(sec)
+    b.push_str("Z\n")
+    b.push_bytes(seq)
+    b.push_str("\n+\n")
+    b.push_bytes(qual)
+    b.push_byte('\n')
+}
+
+@overflow(wrap)
+priv fn make_template_block(nrec: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4096)
+    let bases = b"ACGT"
+    let s = 12345u64
+    for r in 0..nrec {
+        let len = 40 + (r % 7) * 13
+        let seq = Vec.filled<u8>(len, 'A')
+        let qual = Vec.filled<u8>(len, 'I')
+        for i in 0..len {
+            s = s * 6364136223846793005 + 1442695040888963407
+            seq[i] = bases[(s >> 33) & 3]
+            qual[i] = (33 + ((s >> 40) % 40)).to_u8()
+        }
+        push_template_record(mut b, 7000 + r * 3, 1600 + r, 10 + r, seq.view_of(), qual.view_of())
+    }
+    b
+}
+
+priv fn roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.codec.encode_into(raw, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.fastq.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
+    dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+}
+
+priv fn err_status(e: ontzip.codec.CodecError) -> u8 {
+    match e {
+        ontzip.codec.CodecError.Unsupported { .. } => 1u8,
+        ontzip.codec.CodecError.Invalid { .. } => 2u8,
+        ontzip.codec.CodecError.Truncated => 3u8,
+        ontzip.codec.CodecError.TooLarge => 4u8,
+        ontzip.codec.CodecError.ChecksumMismatch => 5u8,
+        ontzip.codec.CodecError.BadMagic => 6u8,
+        ontzip.codec.CodecError.BadVersion { .. } => 7u8,
+        ontzip.codec.CodecError.BadHeader { .. } => 8u8,
+    }
+}
+
+priv fn decode_status(comp: [u8], raw_len: u64) -> u8 {
+    let dec = std.bytes.Bytes.new()
+    try {
+        ontzip.fastq.codec.decode_into(comp, raw_len, mut dec)?
+        0u8
+    } catch {
+        e => err_status(e)
+    }
+}
+
+priv fn decode_clean(comp: [u8], raw_len: u64) -> bool {
+    decode_status(comp, raw_len) == 0
+}
+
+test "fastq template block roundtrip" {
+    let raw = make_template_block(8)
+    assert roundtrip(raw.view_of())?
+    let one = make_template_block(1)
+    assert roundtrip(one.view_of())?
+}
+
+test "fastq raw fallback roundtrip" {
+    // non-template header, N/lowercase bases, plus-line id, CRLF, missing newline, empty
+    let b = std.bytes.Bytes.new()
+    push_record(mut b, "@read1 desc", b"ACGTNacgt", "+read1", b"IIIIIIIII")
+    push_record(mut b, "@read2", b"ACGT", "+", b"####")
+    assert roundtrip(b.view_of())?
+    let crlf = std.bytes.Bytes.new()
+    crlf.push_bytes(b"@r1\r\nACGT\r\n+\r\nIIII\r\n")
+    assert roundtrip(crlf.view_of())?
+    let nonl = std.bytes.Bytes.new()
+    nonl.push_bytes(b"@r1\nACGT\n+\nIIII")
+    assert roundtrip(nonl.view_of())?
+    let empty = std.bytes.Bytes.new()
+    assert roundtrip(empty.view_of())?
+}
+
+test "fastq non-template headers with ACGT seq roundtrip" {
+    let b = std.bytes.Bytes.new()
+    push_record(mut b, "@read1 desc", b"ACGTACGT", "+", b"IIIIIIII")
+    push_record(mut b, "@read2", b"TTTTGGGG", "+read2", b"JJJJJJJJ")
+    assert roundtrip(b.view_of())?
+    let c = std.bytes.Bytes.new()
+    push_record(mut c, "@read1 desc", b"ACGTACGT", "+", b"IIIIIIII")
+    push_template_record(mut c, 7001, 1601, 11, b"ACGTACGTACGTACGT", b"IIIIIIIIIIIIIIII")
+    assert roundtrip(c.view_of())?
+}
+
+test "fastq single base and long read roundtrip" {
+    let b = std.bytes.Bytes.new()
+    push_template_record(mut b, 1, 1, 1, b"A", b"I")
+    assert roundtrip(b.view_of())?
+    let long = Vec.filled<u8>(200_000, 'A')
+    let lq = Vec.filled<u8>(200_000, 'I')
+    for i in 0..200_000u64 {
+        if i % 3 == 0 { long[i] = 'C' }
+        if i % 5 == 0 { lq[i] = 'J' }
+    }
+    let lb = std.bytes.Bytes.new()
+    push_template_record(mut lb, 5, 6, 7, long.view_of(), lq.view_of())
+    assert roundtrip(lb.view_of())?
+}
+
+test "fastq corrupted truncations fail cleanly" {
+    let raw = make_template_block(4)
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.codec.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    for cut in 0..cs.len() {
+        assert !decode_clean(cs[0..cut], raw.len())
+    }
+}
+
+test "fastq corrupted header fields fail cleanly" {
+    let raw = make_template_block(4)
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.codec.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    // header section starts at 48: flags(1) n(4) len_min(8) len_bw(1) ...
+    let h = 48u64
+    // n = 0
+    let a = std.bytes.Bytes.new()
+    a.push_bytes(cs)
+    a.set(h + 1, 0); a.set(h + 2, 0); a.set(h + 3, 0); a.set(h + 4, 0)
+    assert !decode_clean(a.view_of(), raw.len())
+    // n = 0xFFFFFFFF
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(cs)
+    b.set(h + 1, 255); b.set(h + 2, 255); b.set(h + 3, 255); b.set(h + 4, 255)
+    assert !decode_clean(b.view_of(), raw.len())
+    // len_min = u64 max
+    let c = std.bytes.Bytes.new()
+    c.push_bytes(cs)
+    for j in 0..8u64 { c.set(h + 5 + j, 255) }
+    assert !decode_clean(c.view_of(), raw.len())
+    // len_bw = 255 (shift out of bounds)
+    let d = std.bytes.Bytes.new()
+    d.push_bytes(cs)
+    d.set(h + 13, 255)
+    assert !decode_clean(d.view_of(), raw.len())
+    // bad magic / mode
+    let e = std.bytes.Bytes.new()
+    e.push_bytes(cs)
+    e.set(0, 'X')
+    assert !decode_clean(e.view_of(), raw.len())
+    let f = std.bytes.Bytes.new()
+    f.push_bytes(cs)
+    f.set(4, 7)
+    assert !decode_clean(f.view_of(), raw.len())
+}
+
+test "fastq corrupted single-byte flips fail cleanly" {
+    let raw = std.bytes.Bytes.new()
+    push_template_record(mut raw, 7001, 1601, 11, b"ACGTACGTACGTACGTACGTACGT", b"IIIIIIIIIIIIIIIIIIIIIIII")
+    push_template_record(mut raw, 7002, 1602, 12, b"TTTTGGGGCCCCAAAATTTTGGGG", b"JJJJJJJJJJJJJJJJJJJJJJJJ")
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.codec.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    let buf = Vec.filled<u8>(cs.len(), 0)
+    for j in 0..cs.len() { buf[j] = cs[j] }
+    for i in 0..cs.len() {
+        if i < 160 || i >= cs.len() - 160 || i % 97 == 0 {
+            buf[i] = cs[i] ^ 255
+            let _ = decode_clean(buf.view_of(), raw.len())
+            buf[i] = cs[i] ^ 1
+            let _ = decode_clean(buf.view_of(), raw.len())
+            buf[i] = cs[i]
+        }
+    }
+}
+
+test "fastq corrupted section headers fail cleanly" {
+    let raw = make_template_block(4)
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.codec.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    let hdr_len = ontzip.fastq.util.read_u32_le(cs, 28).to_u64()
+    let seq_at = 48 + hdr_len
+    let seq_len = ontzip.fastq.util.read_u32_le(cs, 32).to_u64()
+    let qual_at = seq_at + seq_len
+    let buf = Vec.filled<u8>(cs.len(), 0)
+    // seq section: mode, k, nchunks
+    for off in 0..3u64 {
+        for v in 0..4u64 {
+            for j in 0..cs.len() { buf[j] = cs[j] }
+            buf[seq_at + off] = (v * 3 + 1).to_u8()
+            let _ = decode_clean(buf.view_of(), raw.len())
+        }
+    }
+    // qual section: mode, nchunks
+    for off in 0..2u64 {
+        for v in 0..4u64 {
+            for j in 0..cs.len() { buf[j] = cs[j] }
+            buf[qual_at + off] = (v * 2 + 1).to_u8()
+            let _ = decode_clean(buf.view_of(), raw.len())
+        }
+    }
+    // header section lengths patched to wrong values
+    for v in 0..4u64 {
+        for j in 0..cs.len() { buf[j] = cs[j] }
+        buf[28] = (v * 37 + 1).to_u8()
+        let _ = decode_clean(buf.view_of(), raw.len())
+    }
+}
+
+test "fastq container integration roundtrip" {
+    let raw = make_template_block(6)
+    let comp = std.bytes.Bytes.new()
+    ontzip.codec.encode_into(ontzip.codec.CODEC_FASTQ, raw.view_of(), mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.codec.decode_into(ontzip.codec.CODEC_FASTQ, comp.view_of(), raw.len(), mut dec)?
+    assert dec.len() == raw.len()
+    assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "spine_exp"
+    version: "0.1.0"
+    entry: "spine_exp.main"
+}

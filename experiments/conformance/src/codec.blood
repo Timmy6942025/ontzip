@@ -1,0 +1,32 @@
+namespace conformance.codec
+
+/// Reference codec used to self-test the conformance runner.
+/// Wire payload: u64 LE raw length followed by the raw bytes (store).
+pub enum CodecError {
+    Malformed { at: u64 }
+    TooLarge { need: u64 }
+}
+
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    out.clear()
+    out.push_u64_le(raw.len())
+    out.push_bytes(raw)
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    if comp.len() < 8 {
+        fail CodecError.Malformed { at: 0 }
+    }
+    let r = std.bytes.Reader.new(comp)
+    let .Some(stored) = r.u64_le() else {
+        fail CodecError.Malformed { at: 0 }
+    }
+    if stored != raw_len {
+        fail CodecError.Malformed { at: 0 }
+    }
+    let .Some(payload) = r.take(stored) else {
+        fail CodecError.Malformed { at: 8 }
+    }
+    out.clear()
+    out.push_bytes(payload)
+}

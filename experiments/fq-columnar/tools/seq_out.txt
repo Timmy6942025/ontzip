@@ -1,0 +1,12 @@
+order  4: active=     256 kt_bits/base=1.91052 kt_bytes=29377225
+order  5: active=    1024 kt_bits/base=1.89818 kt_bytes=29187426
+order  6: active=    4096 kt_bits/base=1.87709 kt_bytes=28863164
+order  7: active=   16384 kt_bits/base=1.85050 kt_bytes=28454268
+order  8: active=   65536 kt_bits/base=1.81978 kt_bytes=27981955
+order  9: active=  262110 kt_bits/base=1.79233 kt_bytes=27559871
+order 10: active= 1039497 kt_bits/base=1.77933 kt_bytes=27359944
+match k= 8: coverage=0.4721 acc=0.3983  H(base|ctx8,match)=1.80712 bits/base (27780295 B)  pred_hist=[17270607,11665572,11875927,17245756,none=64923610]
+match k=12: coverage=0.0851 acc=0.8268  H(base|ctx8,match)=1.76524 bits/base (27136434 B)  pred_hist=[3054830,2181123,2219860,3006638,none=112519021]
+match k=16: coverage=0.0621 acc=0.8986  H(base|ctx8,match)=1.76623 bits/base (27151762 B)  pred_hist=[2250166,1570484,1611745,2208752,none=115340325]
+match k=20: coverage=0.0515 acc=0.9257  H(base|ctx8,match)=1.76943 bits/base (27200925 B)  pred_hist=[1878502,1288309,1311578,1855461,none=116647622]
+match k=24: coverage=0.0448 acc=0.9454  H(base|ctx8,match)=1.77206 bits/base (27241303 B)  pred_hist=[1644521,1108981,1112384,1644349,none=117471237]

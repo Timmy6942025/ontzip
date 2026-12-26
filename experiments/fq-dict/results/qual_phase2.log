@@ -1,0 +1,22 @@
+loaded 0.8894107341766357
+arrays ready 2.127840042114258
+p_prev2 [5.1673607654911535, 3.75870895869797, 3.7133930727125604] 5.0161590576171875
+p_base_hp8 3.680126 10.013365030288696
+prev1_hp8_posq                       plugin 3.737298 H_mm 3.737842 heldout_prev2 3.739048  (6.8s)
+prev1_prev2_hp8_posq                 plugin 3.671060 H_mm 3.679156 heldout_prev2 3.717363  (6.0s)
+prev1_prev2_base_hp8_posq            plugin 3.614123 H_mm 3.632933 heldout_prev2 3.723515 heldout_bh 3.747764 (8.1s)
+prev1_prev2_base_hp8_posq_next1      plugin 2.775721 H_mm 2.861196 heldout_prev2 3.394275 heldout_bh 3.411468 (8.7s)
+delta prev_delta_hp8_posq heldout 3.859962 plugin 3.854523 H_mm 3.855612
+delta prev_delta heldout 3.874368 plugin 3.875515 H_mm 3.875601
+delta prev_e heldout 4.302043 plugin 4.301902 H_mm 4.302120
+delta prev_e_prev_e2 heldout 4.171273 plugin 4.130577 H_mm 4.135524
+delta prev_e_hp8_posq heldout 4.300950 plugin 4.284338 H_mm 4.286660
+order3 alpha 2.0 3.715331
+order3 alpha 4.0 3.714793
+order3 alpha 8.0 3.714278
+order3 alpha 16.0 3.713791
+order4 alpha 2.0 3.892355
+order4 alpha 4.0 3.844971
+order4 alpha 8.0 3.804030
+mix best (3.6647952229132943, (0.05, 0.0, 0.0, 0.3))
+done 101.7048499584198

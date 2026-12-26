@@ -1,0 +1,56 @@
+reads=242 samples=69097518 raw_bytes=138195036
+global robust sigma (median|d2|): 12.1052 (median|d2|=20.0000)
+
+=== Oracle segmentation (k=2.00, m=2, sigma=12.105) ===
+dwells=5925456  dwells/sample=0.08575  mean_len=11.661  median_len=10.0
+dwell len p5=2 p10=2 p25=4 p50=8 p75=14 p90=25 p95=34 p99=63 max=6806
+sigma_lin (per-dwell, unweighted) p5=4.95 p10=6.89 p25=9.80 p50=14.25 p75=23.45 p90=50.50 p95=75.50 mean=22.54
+sigma_mad (per-dwell, unweighted) p5=4.34 p10=6.13 p25=8.92 p50=12.97 p75=21.18 p90=57.03 p95=91.49 mean=23.39
+sigma_lin (L>=8, n=3020463) p10=7.97 p25=9.96 p50=13.02 p75=17.54 p90=23.42
+sigma_lin sample-weighted p5=6.84
+sigma_lin sample-weighted p25=9.99
+sigma_lin sample-weighted p50=12.95
+sigma_lin sample-weighted p75=17.41
+sigma_lin sample-weighted p95=31.76
+sigma_lin sample-weighted mean=15.764
+
+=== Residual entropy (bits/sample) ===
+H0 constant-mean residual: 6.0873
+H0 linear-detrended residual: 5.9742
+H0 linear-detrended | sigma bucket (8): 5.7233
+Gaussian entropy with per-dwell sigma_lin: 5.8021
+Gaussian entropy with per-dwell sigma_const: 5.8326
+Gaussian entropy with global sigma 12.105: 5.6447
+
+=== Standardized detrended residual shape ===
+E[z^2]=0.8621 E[z^3]=0.0042 E[z^4]=2.5930 kurtosis=3.4891 excess=0.4891
+autocorr lag1=-0.0131 lag2=-0.1005
+residual |r|>20: 0.1420  >30: 0.0641  >40: 0.0371  >60: 0.0170  >80: 0.0084  >16: 0.2100  >32: 0.0565
+
+=== Side information (per dwell) ===
+H(dwell length)=4.672 bits/dwell -> 0.4007 bits/sample
+H(dwell level)=8.826 bits/dwell -> 0.7568 bits/sample
+H(delta level)=8.584 bits/dwell -> 0.7361 bits/sample
+H(slope*16)=7.002 bits/dwell -> 0.6005 bits/sample
+H(step |jump|)=7.658 bits/step, steps/sample=0.08575 -> 0.6567 bits/sample
+mean |step|=103.39  rms step=120.58
+side info total (len+level+slope): 1.7580 bits/sample
+side info total (len+dlevel+slope): 1.7373 bits/sample
+side info total (len+level+slope+step): 2.4147 bits/sample
+
+=== Totals (bits/sample) ===
+oracle const-mean + side(len+level): 7.2448
+oracle linear + side(len+level+slope): 7.7323
+oracle linear + side(len+level+slope) + sigma-cond residual: 7.4813
+Gaussian floor (per-dwell sigma_lin) + side(len+level+slope): 7.5601
+Gaussian floor (per-dwell sigma_lin) alone: 5.8021
+
+=== Sigma buckets (detrended) ===
+bucket <6     samples=  2039551 (0.030) H0=4.0121
+bucket 6-8    samples=  4958724 (0.072) H0=4.7647
+bucket 8-10   samples= 10345939 (0.150) H0=5.1334
+bucket 10-12  samples= 11999283 (0.174) H0=5.4163
+bucket 12-15  samples= 14563325 (0.211) H0=5.6977
+bucket 15-20  samples= 13414506 (0.194) H0=6.0367
+bucket 20-30  samples=  7825389 (0.113) H0=6.4625
+bucket >=30   samples=  3950801 (0.057) H0=7.8522

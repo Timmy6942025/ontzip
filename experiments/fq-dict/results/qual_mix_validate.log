@@ -1,0 +1,12 @@
+loaded 1.5769569873809814
+features ready 7.872581958770752
+p_bh 3.680126 23.285125970840454
+prev12_kmer3                         plugin 3.599058 H_mm 3.617626 heldout_prev2 3.702524 heldout_bh 3.718516 (8.5s)
+prev12_kmer5                         plugin 3.369361 H_mm 3.455518 heldout_prev2 3.897187 heldout_bh 3.919235 (13.8s)
+prev12_base_hp8_kmer3                plugin 3.568341 H_mm 3.593096 heldout_prev2 3.710830 heldout_bh 3.735872 (12.2s)
+mix val best (3.6358181075532987, (0.05, 0.1, 0.2, 0.2, 0.2))
+mix test 3.641815 (bh 3.683890, prev2 3.718687) weights (0.05, 0.1, 0.2, 0.2, 0.2)
+done 63.133553981781006
+0.2, 0.2))
+mix test 3.641815 (bh 3.683890, prev2 3.718687) weights (0.05, 0.1, 0.2, 0.2, 0.2)
+done 99.11302208900452

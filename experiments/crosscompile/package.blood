@@ -1,0 +1,14 @@
+Package {
+    name: "xcompile_probe"
+    entry: "xcompile_probe.main"
+    ffi: Ffi {
+        symbols: ["probe_add"]
+        common: Link {
+            c_sources: ["shim.c"]
+            include_dirs: ["inc"]
+            c_flags: ["-DPROBE_EXTRA=7"]
+            libs: ["m"]
+            ld_flags: ["-pthread"]
+        }
+    }
+}

@@ -1,0 +1,41 @@
+namespace spinevel
+
+@overflow(wrap)
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("crc32c(123456789)=${std.hash.crc32c(b"123456789")}")
+    std.sys.Stdio.eprintln("crc32c_from(0,123456789)=${std.hash.crc32c_from(0, b"123456789")}")
+    let c1 = std.hash.crc32c(b"1234")
+    let c2 = std.hash.crc32c_from(c1, b"56789")
+    std.sys.Stdio.eprintln("split=${c2} one=${std.hash.crc32c(b"123456789")}")
+    let h0 = std.hash.Xxh64.new(0)
+    h0.update(b"123456789")
+    std.sys.Stdio.eprintln("xxh64(123456789)=${h0.finish()}")
+    let n: u64 = 8_388_608
+    let buf = Vec.filled<u8>(n, 0)
+    let s: u64 = 12345
+    for i in 0..n {
+        s = s * 6364136223846793005 + 1442695040888963407
+        buf[i] = (s >> 33).to_u8()
+    }
+    let data: [u8] = buf
+    let iters: u64 = 16
+    let t0 = std.perf.now_ns()
+    let sink: u64 = 0
+    for _ in 0..iters {
+        sink ^= std.hash.crc32c(data).to_u64()
+    }
+    let t1 = std.perf.now_ns()
+    let sink2: u64 = 0
+    for _ in 0..iters {
+        let h = std.hash.Xxh64.new(0)
+        h.update(data)
+        sink2 ^= h.finish()
+    }
+    let t2 = std.perf.now_ns()
+    let bytes = n * iters
+    let crc_mbps = (bytes.to_f64() * 1000.0) / (t1 - t0).to_f64()
+    let xxh_mbps = (bytes.to_f64() * 1000.0) / (t2 - t1).to_f64()
+    std.sys.Stdio.eprintln("std.crc32c: ${crc_mbps.to_u64()} MB/s (${t1 - t0} ns) sink=$sink")
+    std.sys.Stdio.eprintln("std.xxh64: ${xxh_mbps.to_u64()} MB/s (${t2 - t1} ns) sink=$sink2")
+    0
+}

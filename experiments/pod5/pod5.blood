@@ -1,0 +1,174 @@
+namespace ontzip.pod5
+
+/// Per-read metadata matching C `pod5_read_meta` and ONTR v1 fields.
+@repr(C) @derive(Copy)
+pub struct ReadMeta {
+    read_id: [u8; 16]
+    channel: u16
+    well: u8
+    pore_type: u8
+    end_reason: u8
+    forced: u8
+    read_number: i32
+    start_sample: i64
+    offset: f32
+    scale: f32
+    median_before: f32
+    reserved: f32
+    n_samples: u32
+    signal_rows: u32
+}
+
+/// Opaque handle to an open POD5 reader. Must be closed with `Reader.close`.
+pub linear struct Reader {
+    handle: u64
+}
+
+/// Options for `pod5-to-ontr`.
+pub struct OntrArgs {
+    in_path: str
+    out_path: str
+    stride: u64 = 1
+    limit: u64 = 0
+}
+
+extern service Pod5C {
+    fn pod5_open(path: std.ffi.CStr, mut err: [u8]) -> u64 = "pod5_open"
+    fn pod5_close(handle: u64) = "pod5_close"
+    fn pod5_num_reads(handle: u64) -> u64 = "pod5_num_reads"
+    fn pod5_num_samples(handle: u64) -> u64 = "pod5_num_samples"
+    fn pod5_read_meta_at(handle: u64, index: u64, mut meta: ReadMeta, mut err: [u8]) -> i32 = "pod5_read_meta_at"
+    fn pod5_read_signal_at(handle: u64, index: u64, mut out: [i16], mut err: [u8]) -> i64 = "pod5_read_signal_at"
+    fn pod5_to_ontr(in_path: std.ffi.CStr, out_path: std.ffi.CStr, stride: u64, limit: u64, mut err: [u8]) -> i64 = "pod5_to_ontr"
+    fn vbz_compress_bound(n: u64) -> u64 = "vbz_compress_bound"
+    fn vbz_compress(samples: [i16], mut out: [u8]) -> i64 = "vbz_compress"
+    fn vbz_decompress(comp: [u8], mut out: [i16]) -> i64 = "vbz_decompress"
+}
+
+priv fn err_text(buf: [u8; 256]) -> str {
+    let n: u64 = 0
+    while n < 256 && buf[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(buf[0..n]) catch { std.Malformed { .. } => "pod5 error" }
+}
+
+/// Open a POD5 file. The reader must be closed with `Reader.close`.
+pub fn open(path: str) -> Result<Reader, str> needs { Pod5C } {
+    provide { std.mem.Arena } {
+        let cpath = std.ffi.CStr.from_str(path) catch { _ => return .Err("path contains NUL") }
+        let err: [u8; 256] = [0; 256]
+        let h = Pod5C.pod5_open(cpath, mut err)
+        if h == 0 { .Err(err_text(err)) } else { .Ok(Reader { handle: h }) }
+    }
+}
+
+pub fn Reader.num_reads(r: Reader) -> u64 needs { Pod5C } {
+    Pod5C.pod5_num_reads(r.handle)
+}
+
+pub fn Reader.num_samples(r: Reader) -> u64 needs { Pod5C } {
+    Pod5C.pod5_num_samples(r.handle)
+}
+
+pub fn Reader.close(move r: Reader) needs { Pod5C } {
+    let Reader { handle } = r
+    Pod5C.pod5_close(handle)
+}
+
+pub fn Reader.read_meta(r: Reader, index: u64) -> Result<ReadMeta, str> needs { Pod5C } {
+    let meta = ReadMeta {
+        read_id: [0; 16]
+        channel: 0
+        well: 0
+        pore_type: 0
+        end_reason: 0
+        forced: 0
+        read_number: 0
+        start_sample: 0
+        offset: 0.0
+        scale: 0.0
+        median_before: 0.0
+        reserved: 0.0
+        n_samples: 0
+        signal_rows: 0
+    }
+    let err: [u8; 256] = [0; 256]
+    let rc = Pod5C.pod5_read_meta_at(r.handle, index, mut meta, mut err)
+    if rc == 0 { .Ok(meta) } else { .Err(err_text(err)) }
+}
+
+/// Read the full signal for a read into `out` (must have capacity `meta.n_samples`).
+pub fn Reader.read_signal(r: Reader, index: u64, mut out: [i16]) -> Result<u64, str> needs { Pod5C } {
+    let err: [u8; 256] = [0; 256]
+    let n = Pod5C.pod5_read_signal_at(r.handle, index, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+/// Convert a POD5 file to ONTR v1, selecting reads with `index % stride == 0`
+/// and stopping after `limit` reads (0 = unlimited).
+pub fn to_ontr(in_path: str, out_path: str, stride: u64, limit: u64) -> Result<u64, str> needs { Pod5C } {
+    provide { std.mem.Arena } {
+        let cin = std.ffi.CStr.from_str(in_path) catch { _ => return .Err("input path contains NUL") }
+        let cout = std.ffi.CStr.from_str(out_path) catch { _ => return .Err("output path contains NUL") }
+        let err: [u8; 256] = [0; 256]
+        let n = Pod5C.pod5_to_ontr(cin, cout, stride, limit, mut err)
+        if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+    }
+}
+
+pub fn vbz_compress_bound(n_samples: u64) -> u64 needs { Pod5C } {
+    Pod5C.vbz_compress_bound(n_samples)
+}
+
+/// VBZ-equivalent compression: delta + zigzag + SVB16 + zstd level 1.
+pub fn vbz_compress(samples: [i16], mut out: [u8]) -> Result<u64, str> needs { Pod5C } {
+    let n = Pod5C.vbz_compress(samples, mut out)
+    if n < 0 { .Err("vbz_compress failed") } else { .Ok(n.to_u64()) }
+}
+
+pub fn vbz_decompress(comp: [u8], mut out: [i16]) -> Result<u64, str> needs { Pod5C } {
+    let n = Pod5C.vbz_decompress(comp, mut out)
+    if n < 0 { .Err("vbz_decompress failed") } else { .Ok(n.to_u64()) }
+}
+
+pub fn parse_ontr_args(args: [str]) -> Result<OntrArgs, str> {
+    let in_path = ""
+    let out_path = ""
+    let stride: u64 = 1
+    let limit: u64 = 0
+    let i = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--stride" {
+            if i + 1 >= args.len() { return .Err("--stride requires a value") }
+            let v = std.num.parse_u64(args[i + 1]) catch { _ => return .Err("invalid --stride value") }
+            if v == 0 { return .Err("--stride must be >= 1") }
+            stride = v
+            i += 2
+        } else if a == "--limit" {
+            if i + 1 >= args.len() { return .Err("--limit requires a value") }
+            let v = std.num.parse_u64(args[i + 1]) catch { _ => return .Err("invalid --limit value") }
+            limit = v
+            i += 2
+        } else if a.starts_with("--") {
+            return .Err("unknown option: $a")
+        } else if in_path.is_empty() {
+            in_path = a.clone()
+            i += 1
+        } else if out_path.is_empty() {
+            out_path = a.clone()
+            i += 1
+        } else {
+            return .Err("unexpected argument: $a")
+        }
+    }
+    if in_path.is_empty() || out_path.is_empty() {
+        return .Err("usage: pod5-to-ontr <in.pod5> <out.ontr> [--stride N] [--limit N]")
+    }
+    .Ok(OntrArgs { in_path, out_path, stride, limit })
+}
+
+/// CLI entry helper for `ontzip pod5-to-ontr <in.pod5> <out.ontr> [--stride N] [--limit N]`.
+pub fn run_pod5_to_ontr(args: [str]) -> Result<u64, str> needs { Pod5C } {
+    let opts = parse_ontr_args(args)?
+    to_ontr(opts.in_path, opts.out_path, opts.stride, opts.limit)
+}

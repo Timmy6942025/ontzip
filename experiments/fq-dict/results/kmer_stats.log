@@ -1,0 +1,16 @@
+loaded 123012560 reads 3886 0.8340599536895752
+k 11 total 122973700 distinct 3892167 frac_distinct 0.031650 occ_rep 0.997422 2D/N 0.063281 time 4.0
+  base_cov_rep 1.000000
+  cross_shared_kmers 3572755 distinct_frac 0.917935 occ_frac 0.997340 max_df 2682
+  novel_occ 0.033451 seen_occ 0.966549 intra_occ 0.001801 cov_cross 1.000000 cov_novel 0.116263 cov_seen 0.997378
+k 15 total 122958156 distinct 81838110 frac_distinct 0.665577 occ_rep 0.449801 2D/N 1.330565 time 5.8
+  base_cov_rep 0.925638
+  cross_shared_kmers 13949862 distinct_frac 0.170457 occ_frac 0.442629 max_df 2391
+  novel_occ 0.677738 seen_occ 0.322262 intra_occ 0.012161 cov_cross 0.924163 cov_novel 0.874323 cov_seen 0.759703
+k 21 total 122934840 distinct 104059261 frac_distinct 0.846459 occ_rep 0.180612 2D/N 1.691848 time 9.5
+  base_cov_rep 0.275184
+  cross_shared_kmers 2997021 distinct_frac 0.028801 occ_frac 0.169896 max_df 2045
+  novel_occ 0.862181 seen_occ 0.137819 intra_occ 0.015722 cov_cross 0.266388 cov_novel 0.927247 cov_seen 0.228375
+k 31 total 122895980 distinct 110666057 frac_distinct 0.900486 occ_rep 0.121014 2D/N 1.799264 time 9.7
+  base_cov_rep 0.199661
+done 157.30321598052979

@@ -1,0 +1,45 @@
+namespace fqoverlap
+
+test "header roundtrip corpus-like" {
+    let h1 = "@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7117 ch=1688 start_time=2021-07-28T18:21:20Z"
+    let h2 = "@214e87c3-6265-42dc-affd-e24c7a73c8a9 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=2356 ch=2436 start_time=2021-07-28T17:30:50Z"
+    let h3 = "@60920a3c-9b48-40c5-a267-933362300d18 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=2583 ch=450 start_time=2021-07-28T17:30:23Z"
+    let b = std.bytes.Bytes.with_capacity(512)
+    b.push_str(h1)
+    b.push_str(h2)
+    b.push_str(h3)
+    let lens: Vec<u64> = [h1.len(), h2.len(), h3.len()]
+    let out = std.bytes.Bytes.with_capacity(1024)
+    encode_hdrs(b.view_of(), lens, mut out)
+    let d = out.view_of()
+    let pos: u64 = 0
+    let res = decode_hdrs(d, mut pos)?
+    assert pos == d.len()
+    assert res.lens.len() == 3
+    assert res.lens[0] == h1.len() && res.lens[1] == h2.len() && res.lens[2] == h3.len()
+    assert res.data.len() == b.len()
+    for i in 0..b.len() {
+        assert res.data[i] == b.view_of()[i]
+    }
+}
+
+test "header weird tokens" {
+    let h1 = "@read1 length=007 x=deadbeef y=1234567890123456789012345 z=0"
+    let h2 = "@read2 length=010 x=deadbeef y=1234567890123456789012345 z=0"
+    let h3 = "@read3 length=100 x=deadbeef y=1234567890123456789012345 z=0"
+    let b = std.bytes.Bytes.with_capacity(512)
+    b.push_str(h1)
+    b.push_str(h2)
+    b.push_str(h3)
+    let lens: Vec<u64> = [h1.len(), h2.len(), h3.len()]
+    let out = std.bytes.Bytes.with_capacity(1024)
+    encode_hdrs(b.view_of(), lens, mut out)
+    let d = out.view_of()
+    let pos: u64 = 0
+    let res = decode_hdrs(d, mut pos)?
+    assert pos == d.len()
+    assert res.data.len() == b.len()
+    for i in 0..b.len() {
+        assert res.data[i] == b.view_of()[i]
+    }
+}

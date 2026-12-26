@@ -1,0 +1,5 @@
+1-state soft H0=6.6218
+run k=5: runs=350027 (0.0811 of samples) run_bits=0.4205 normal_bits=6.3316 total=6.7520 bits/sample
+run k=6: runs=1423510 (0.3296 of samples) run_bits=2.0395 normal_bits=4.7863 total=6.8259 bits/sample
+run k=7: runs=2395470 (0.5547 of samples) run_bits=3.9868 normal_bits=3.3212 total=7.3080 bits/sample
+run k=8: runs=3412657 (0.7902 of samples) run_bits=6.4700 normal_bits=1.6909 total=8.1608 bits/sample

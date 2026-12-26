@@ -1,0 +1,32 @@
+namespace sig_floor
+
+pub const SAMPLES: u64 = 69_097_518
+pub const TARGET_BITS_X10000: u64 = 52_000
+pub const TARGET_BYTES: u64 = 44_913_386
+pub const FREE_SIDE_INFO_BITS_X10000: u64 = 51_693
+pub const FREE_SIDE_INFO_BYTES: u64 = 44_648_224
+pub const FREE_SEG_PLUS_SIGMA_BITS_X10000: u64 = 54_547
+pub const FREE_SEG_PLUS_SIGMA_BYTES: u64 = 47_113_278
+pub const BEST_CODEC_BITS_X10000: u64 = 65_102
+pub const BEST_CODEC_BYTES: u64 = 56_229_696
+
+pub fn target_bytes(samples: u64, bits_x10000: u64) -> u64 {
+    samples * bits_x10000 / 80_000
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let tb = target_bytes(SAMPLES, TARGET_BITS_X10000)
+    let msg0 = "target 5.2 bits/sample = $tb bytes (45 MB = 5.2100 bits/sample)\n"
+    std.sys.Stdio.write_out(msg0)?
+    let msg = "sig-floor: noise-floor attack on corpora/signal_subset.ontr\n"
+    let msg2 = "verdict: <5.2 bits/sample (<45 MB) is NOT reachable losslessly; best codec 6.5102 bits/sample (56,229,696 B)\n"
+    let msg3 = "free-side-info noise floor (oracle segmentation + per-dwell sigma, held-out): 5.1693 bits/sample = 44,648,224 B\n"
+    let msg4 = "free segmentation + sigma bucket side info (held-out): 5.4547 bits/sample = 47,113,278 B (> 45 MB target)\n"
+    let msg5 = "see experiments/sig-floor/analysis/ and reports/jam_01MAQMXYSM360EME8C5SH03B86.md\n"
+    std.sys.Stdio.write_out(msg)?
+    std.sys.Stdio.write_out(msg2)?
+    std.sys.Stdio.write_out(msg3)?
+    std.sys.Stdio.write_out(msg4)?
+    std.sys.Stdio.write_out(msg5)?
+    0
+}

@@ -1,0 +1,254 @@
+namespace fq.columnar
+
+fn read_input(path: str) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        std.sys.Stdio.read_all_bytes(1_000_000_000)?
+    } else {
+        std.sys.Fs.read_regular_bounded(path, 1_000_000_000)?
+    }
+}
+
+fn push_hex32(mut b: std.bytes.Bytes, h: [u8; 32]) {
+    for i in 0..32 {
+        push_hex_byte(mut b, h[i])
+    }
+}
+
+fn push_u64_dec(mut b: std.bytes.Bytes, v: u64) {
+    push_dec(mut b, v)
+}
+
+fn push_fixed2(mut b: std.bytes.Bytes, v: u64) {
+    b.push_byte('0' + (v / 10).to_u8())
+    b.push_byte('0' + (v % 10).to_u8())
+}
+
+fn push_mb_s(mut b: std.bytes.Bytes, bytes: u64, ns: u64) {
+    // MB/s with 1 decimal: bytes * 1000 / ns (since bytes/1e6 / (ns/1e9) = bytes*1000/ns)
+    if ns == 0 {
+        b.push_str("inf")
+        return
+    }
+    let x = (bytes * 10000) / ns
+    push_u64_dec(mut b, x / 10)
+    b.push_byte('.')
+    b.push_byte('0' + (x % 10).to_u8())
+}
+
+fn parse_opts(args: [str], start: u64) -> EncodeOptions {
+    let o = default_options()
+    let idx = start
+    while idx < args.len() {
+        let a = args[idx]
+        if a == "--seq-mode" && idx + 1 < args.len() {
+            o.seq_mode = (std.num.parse_u64(args[idx + 1]) ?? 0).to_u8()
+            idx += 2
+        } else if a == "--seq-k" && idx + 1 < args.len() {
+            o.seq_k = (std.num.parse_u64(args[idx + 1]) ?? 8).to_u8()
+            idx += 2
+        } else if a == "--qual-mode" && idx + 1 < args.len() {
+            o.qual_mode = (std.num.parse_u64(args[idx + 1]) ?? 0).to_u8()
+            idx += 2
+        } else {
+            idx += 1
+        }
+    }
+    o
+}
+
+pub fn main() -> u8 needs { std.sys.Host } fails { std.sys.IoError, CodecError } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.write_out("usage: fq-columnar bench|enc|dec|info [file] [opts]\n")?
+        return 0
+    }
+    let cmd = args[0]
+    if cmd == "bench" {
+        let path = if args.len() > 1 && !args[1].starts_with("--") { args[1] } else { "-" }
+        let opts = parse_opts(args.view_of(), if path == "-" { 1 } else { 2 })
+        let raw_b = read_input(path)?
+        let raw = raw_b.view_of()
+        let comp = std.bytes.Bytes.new()
+        let t0 = std.perf.now_ns()
+        let ekind = try { encode_into_opts(raw, opts, mut comp)?; 0 } catch { CodecError { kind } => kind.to_u64() }
+        if ekind != 0 {
+            let eb = std.bytes.Bytes.new()
+            eb.push_str("encode_error kind=")
+            push_u64_dec(mut eb, ekind)
+            eb.push_str("\n")
+            std.sys.Stdio.write_out(eb.view_of())?
+            return 1
+        }
+        let t1 = std.perf.now_ns()
+        let dec = std.bytes.Bytes.new()
+        let dkind = try { decode_into(comp.view_of(), raw.len(), mut dec)?; 0 } catch { CodecError { kind } => kind.to_u64() }
+        if dkind != 0 {
+            let eb = std.bytes.Bytes.new()
+            eb.push_str("decode_error kind=")
+            push_u64_dec(mut eb, dkind)
+            eb.push_str(" comp_len=")
+            push_u64_dec(mut eb, comp.len())
+            eb.push_str("\n")
+            std.sys.Stdio.write_out(eb.view_of())?
+            return 1
+        }
+        let t2 = std.perf.now_ns()
+        let h_raw = std.hash.blake3(raw)
+        let h_dec = std.hash.blake3(dec.view_of())
+        let exact = dec.len() == raw.len()
+        if exact {
+            let ds = dec.view_of()
+            for i in 0..raw.len() {
+                if raw[i] != ds[i] { exact = false; break }
+            }
+        }
+        let bases: u64 = 0
+        let nrec: u64 = 0
+        for i in 0..raw.len() {
+            if raw[i] == '\n' { nrec += 1 }
+        }
+        nrec = nrec / 4
+        bases = read_u64_le(comp.view_of(), 20)
+        let hdr_len = read_u32_le(comp.view_of(), 28).to_u64()
+        let seq_c = read_u32_le(comp.view_of(), 32).to_u64()
+        let qual_c = read_u32_le(comp.view_of(), 36).to_u64()
+        let b = std.bytes.Bytes.new()
+        b.push_str("raw_bytes=")
+        push_u64_dec(mut b, raw.len())
+        b.push_str(" comp_bytes=")
+        push_u64_dec(mut b, comp.len())
+        b.push_str(" ratio_x1000=")
+        push_u64_dec(mut b, if comp.len() > 0 { (raw.len() * 1000) / comp.len() } else { 0 })
+        b.push_str(" records=")
+        push_u64_dec(mut b, nrec)
+        b.push_str(" bases=")
+        push_u64_dec(mut b, bases)
+        b.push_str(" bits_per_base_x1000=")
+        push_u64_dec(mut b, if bases > 0 { (comp.len() * 8000) / bases } else { 0 })
+        b.push_str(" hdr=")
+        push_u64_dec(mut b, hdr_len)
+        b.push_str(" seq=")
+        push_u64_dec(mut b, seq_c)
+        b.push_str(" qual=")
+        push_u64_dec(mut b, qual_c)
+        b.push_str(" enc_ns=")
+        push_u64_dec(mut b, t1 - t0)
+        b.push_str(" dec_ns=")
+        push_u64_dec(mut b, t2 - t1)
+        b.push_str(" enc_MBps=")
+        push_mb_s(mut b, raw.len(), t1 - t0)
+        b.push_str(" dec_MBps=")
+        push_mb_s(mut b, raw.len(), t2 - t1)
+        b.push_str(" peak_rss=")
+        push_u64_dec(mut b, std.perf.peak_rss_bytes() ?? 0)
+        b.push_str(" exact=")
+        b.push_str(if exact { "1" } else { "0" })
+        b.push_str(" blake3_raw=")
+        push_hex32(mut b, h_raw)
+        b.push_str(" blake3_dec=")
+        push_hex32(mut b, h_dec)
+        b.push_str("\n")
+        std.sys.Stdio.write_out(b.view_of())?
+        if exact && h_raw == h_dec { return 0 } else { return 1 }
+    } else if cmd == "enc" {
+        let path = if args.len() > 1 && !args[1].starts_with("--") { args[1] } else { "-" }
+        let opts = parse_opts(args.view_of(), if path == "-" { 1 } else { 2 })
+        let raw_b = read_input(path)?
+        let comp = std.bytes.Bytes.new()
+        let t0 = std.perf.now_ns()
+        encode_into_opts(raw_b.view_of(), opts, mut comp)?
+        let t1 = std.perf.now_ns()
+        if args.len() > 2 && !args[2].starts_with("--") {
+            std.sys.Fs.write_atomic(args[2], comp.view_of())?
+        } else {
+            std.sys.Stdio.write_out(comp.view_of())?
+        }
+        let msg = std.text.join(["ontz-bench encode_ns=", std.text.show(t1 - t0), "\n"], "")
+        std.sys.Stdio.write_err_bytes(msg)?
+        return 0
+    } else if cmd == "dec" {
+        let path = if args.len() > 1 && !args[1].starts_with("--") { args[1] } else { "-" }
+        let comp_b = read_input(path)?
+        let cs = comp_b.view_of()
+        if cs.len() < FIXED_HDR { return 1 }
+        let raw_len = read_u64_le(cs, 8)
+        let dec = std.bytes.Bytes.new()
+        let t0 = std.perf.now_ns()
+        decode_into(cs, raw_len, mut dec)?
+        let t1 = std.perf.now_ns()
+        if args.len() > 2 && !args[2].starts_with("--") {
+            std.sys.Fs.write_atomic(args[2], dec.view_of())?
+        } else {
+            std.sys.Stdio.write_out(dec.view_of())?
+        }
+        let msg = std.text.join(["ontz-bench decode_ns=", std.text.show(t1 - t0), "\n"], "")
+        std.sys.Stdio.write_err_bytes(msg)?
+        return 0
+    } else if cmd == "parts" {
+        let path = if args.len() > 1 && !args[1].starts_with("--") { args[1] } else { "-" }
+        let raw_b = read_input(path)?
+        let raw = raw_b.view_of()
+        let comp = std.bytes.Bytes.new()
+        encode_into_opts(raw, default_options(), mut comp)?
+        let cs = comp.view_of()
+        let raw_len = read_u64_le(cs, 8)
+        let n_records = read_u32_le(cs, 16).to_u64()
+        let hdr_len = read_u32_le(cs, 28).to_u64()
+        let seq_c = read_u32_le(cs, 32).to_u64()
+        let qual_c = read_u32_le(cs, 36).to_u64()
+        let total = FIXED_HDR + hdr_len + seq_c + qual_c
+        let hdr_sec = cs[FIXED_HDR .. FIXED_HDR + hdr_len]
+        let seq_sec = cs[FIXED_HDR + hdr_len .. FIXED_HDR + hdr_len + seq_c]
+        let qual_sec = cs[FIXED_HDR + hdr_len + seq_c .. total]
+        let dec = std.bytes.Bytes.new()
+        let t0 = std.perf.now_ns()
+        let hd = decode_header_section(hdr_sec, raw_len, mut dec)?
+        let t1 = std.perf.now_ns()
+        let dst = dec.slice_mut(0, raw_len)
+        decode_seq_section(seq_sec, n_records, hd.seq_lens.view_of(), hd.seq_out_off.view_of(), mut dst)?
+        let t2 = std.perf.now_ns()
+        decode_qual_section(qual_sec, n_records, hd.seq_lens.view_of(), hd.qual_out_off.view_of(), mut dst)?
+        let t3 = std.perf.now_ns()
+        let b = std.bytes.Bytes.new()
+        b.push_str("hdr_ns=")
+        push_u64_dec(mut b, t1 - t0)
+        b.push_str(" seq_ns=")
+        push_u64_dec(mut b, t2 - t1)
+        b.push_str(" qual_ns=")
+        push_u64_dec(mut b, t3 - t2)
+        b.push_str(" seq_MBps=")
+        push_mb_s(mut b, raw.len(), t2 - t1)
+        b.push_str(" qual_MBps=")
+        push_mb_s(mut b, raw.len(), t3 - t2)
+        b.push_str("\n")
+        std.sys.Stdio.write_out(b.view_of())?
+        return 0
+    } else if cmd == "info" {
+        let path = if args.len() > 1 { args[1] } else { "-" }
+        let comp_b = read_input(path)?
+        let cs = comp_b.view_of()
+        if cs.len() < FIXED_HDR { return 1 }
+        let b = std.bytes.Bytes.new()
+        b.push_str("magic=")
+        b.push_bytes(cs[0..4])
+        b.push_str(" mode=")
+        push_u64_dec(mut b, cs[4].to_u64())
+        b.push_str(" raw_len=")
+        push_u64_dec(mut b, read_u64_le(cs, 8))
+        b.push_str(" records=")
+        push_u64_dec(mut b, read_u32_le(cs, 16).to_u64())
+        b.push_str(" bases=")
+        push_u64_dec(mut b, read_u64_le(cs, 20))
+        b.push_str(" hdr=")
+        push_u64_dec(mut b, read_u32_le(cs, 28).to_u64())
+        b.push_str(" seq=")
+        push_u64_dec(mut b, read_u32_le(cs, 32).to_u64())
+        b.push_str(" qual=")
+        push_u64_dec(mut b, read_u32_le(cs, 36).to_u64())
+        b.push_str("\n")
+        std.sys.Stdio.write_out(b.view_of())?
+        return 0
+    }
+    std.sys.Stdio.write_out("unknown command\n")?
+    1
+}

@@ -1,0 +1,1 @@
+shift 6 bits 11 bytes 123012560 bits_per_byte 2.163189 total_bytes 33262419

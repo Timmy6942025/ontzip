@@ -1,0 +1,5 @@
+Package {
+    name: "fq_cm"
+    version: "0.1.0"
+    entry: "fq_cm.main"
+}

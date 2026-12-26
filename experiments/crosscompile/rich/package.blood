@@ -1,0 +1,4 @@
+Package {
+    name: "xcompile_rich"
+    entry: "xcompile_rich.main"
+}

@@ -1,0 +1,11 @@
+Package {
+    name: "xcompile_pod5probe"
+    entry: "xcompile_pod5probe.main"
+    ffi: Ffi {
+        symbols: ["pod5_open", "pod5_close"]
+        common: Link {
+            c_sources: ["pod5_reader.c"]
+            include_dirs: ["."]
+        }
+    }
+}

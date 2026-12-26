@@ -1,0 +1,60 @@
+namespace ontzip.codec_glue
+
+pub const HAS_SIGNAL: bool = true
+pub const HAS_FASTQ: bool = true
+
+pub fn signal_encode_mode(mode: u8, raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if mode == 0 {
+        ontzip.signal.codec.encode_into(raw, mut out)?
+    } else if mode == 1 {
+        ontzip.signal.codec.encode_dwell_into(raw, mut out)?
+    } else if mode == 2 {
+        ontzip.signal.codec.encode_rice_into(raw, mut out)?
+    } else if mode == 3 {
+        ontzip.signal.codec.encode_levels_into(raw, mut out)?
+    } else if mode == 4 {
+        ontzip.signal.codec.encode_speed_into(raw, mut out)?
+    } else if mode == 5 {
+        ontzip.signal.codec.encode_speed_rice_into(raw, mut out)?
+    } else if mode == 6 {
+        ontzip.signal.codec.encode_edge_into(raw, mut out)?
+    } else {
+        fail .Unsupported { codec: 1 }
+    }
+}
+
+pub fn signal_encode_mode_hdr(mode: u8, has_header: bool, raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if mode == 0 {
+        ontzip.signal.codec.encode_into_hdr(raw, has_header, mut out)?
+    } else if mode == 1 {
+        ontzip.signal.codec.encode_dwell_into_hdr(raw, has_header, mut out)?
+    } else if mode == 2 {
+        ontzip.signal.codec.encode_rice_into_hdr(raw, has_header, mut out)?
+    } else if mode == 3 {
+        ontzip.signal.codec.encode_levels_into_hdr(raw, has_header, mut out)?
+    } else if mode == 4 {
+        ontzip.signal.codec.encode_speed_into_hdr(raw, has_header, mut out)?
+    } else if mode == 5 {
+        ontzip.signal.codec.encode_speed_rice_into_hdr(raw, has_header, mut out)?
+    } else if mode == 6 {
+        ontzip.signal.codec.encode_edge_into_hdr(raw, has_header, mut out)?
+    } else {
+        fail .Unsupported { codec: 1 }
+    }
+}
+
+pub fn signal_encode(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    signal_encode_mode(0, raw, mut out)?
+}
+
+pub fn signal_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.codec.decode_into(comp, raw_len, mut out)?
+}
+
+pub fn fastq_encode(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.fastq.codec.encode_into(raw, mut out)?
+}
+
+pub fn fastq_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.fastq.codec.decode_into(comp, raw_len, mut out)?
+}

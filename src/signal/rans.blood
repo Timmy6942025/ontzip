@@ -1,0 +1,569 @@
+namespace ontzip.signal.rans
+
+pub const RANS_NCTX: u64 = 16
+pub const RANS_HALF: i32 = 511
+pub const RANS_NSYM: u64 = 1024
+pub const RANS_ESC: u32 = 1023
+pub const PROB_BITS: u32 = 15
+pub const PROB_SCALE: u32 = 32768
+pub const RANS_L: u32 = 65536
+pub const RANS_LUT_N: u64 = 32768
+pub const RANS_CHUNK: u64 = 524288
+
+@inline
+@overflow(wrap)
+fn push_varint(mut out: std.bytes.Bytes, v: u32) {
+    let x = v
+    while x >= 128 {
+        out.push_byte(((x & 0x7f) | 0x80).to_u8())
+        x >>= 7
+    }
+    out.push_byte(x.to_u8())
+}
+
+fn read_varint(comp: [u8], mut pos: u64) -> u32 fails { ontzip.codec.CodecError } {
+    let result: u32 = 0
+    let shift: u32 = 0
+    loop {
+        if pos >= comp.len() {
+            fail .Truncated
+        }
+        let b = comp[pos]
+        pos += 1
+        let low = (b & 0x7f).to_u32()
+        result |= low << shift
+        if b < 128 {
+            break result
+        }
+        shift += 7
+        if shift > 21 {
+            fail .Invalid { reason: "varint too long" }
+        }
+    }
+}
+
+/// Build normalized frequency tables (u16) from counts, plus cum and optional LUT.
+fn build_tables(counts: [u32], mut freq: Vec<u16>, mut cum: Vec<u16>, build_lut: bool, mut lut: Vec<u16>) fails { ontzip.codec.CodecError } {
+    let c: u64 = 0
+    while c < RANS_NCTX {
+        let base = c * RANS_NSYM
+        let total: u64 = 0
+        let s: u64 = 0
+        while s < RANS_NSYM {
+            total += counts[base + s].to_u64()
+            s += 1
+        }
+        if total == 0 {
+            freq[base] = PROB_SCALE.to_u16()
+            s = 1
+            while s < RANS_NSYM {
+                freq[base + s] = 0
+                s += 1
+            }
+        } else {
+            let sum: u32 = 0
+            s = 0
+            while s < RANS_NSYM {
+                let cc = counts[base + s].to_u64()
+                if cc == 0 {
+                    freq[base + s] = 0
+                } else {
+                    let f = ((cc * PROB_SCALE.to_u64() + total / 2) / total).to_u32()
+                    if f == 0 {
+                        f = 1
+                    }
+                    freq[base + s] = f.to_u16()
+                    sum += f
+                }
+                s += 1
+            }
+            while sum > PROB_SCALE {
+                let best: u64 = 0
+                let bf: u32 = 1
+                s = 0
+                while s < RANS_NSYM {
+                    let f = freq[base + s].to_u32()
+                    if f > bf {
+                        bf = f
+                        best = s
+                    }
+                    s += 1
+                }
+                freq[base + best] = (bf - 1).to_u16()
+                sum -= 1
+            }
+            while sum < PROB_SCALE {
+                let best: u64 = 0
+                let bc: u32 = 0
+                s = 0
+                while s < RANS_NSYM {
+                    let cc = counts[base + s]
+                    if cc > bc {
+                        bc = cc
+                        best = s
+                    }
+                    s += 1
+                }
+                freq[base + best] = (freq[base + best].to_u32() + 1).to_u16()
+                sum += 1
+            }
+        }
+        let acc: u32 = 0
+        let lbase = c * RANS_LUT_N
+        s = 0
+        while s < RANS_NSYM {
+            cum[base + s] = acc.to_u16()
+            let f = freq[base + s].to_u32()
+            if build_lut {
+                let j: u32 = 0
+                while j < f {
+                    lut[lbase + (acc + j).to_u64()] = s.to_u16()
+                    j += 1
+                }
+            }
+            acc += f
+            s += 1
+        }
+        if acc != PROB_SCALE {
+            fail .Invalid { reason: "rANS table sum mismatch" }
+        }
+        c += 1
+    }
+}
+
+/// Encode the rANS payload (varint freq tables + 4-lane stream + escape bits).
+@inline(never)
+pub fn encode_body(raw: [u8], has_header: bool, n_records: u64, coded_samples: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let counts = Vec.filled<u32>(RANS_NCTX * RANS_NSYM, 0)
+    let starts = Vec.filled<u64>(n_records, 0)
+    let positions = Vec.filled<u64>(n_records, 0)
+    let pos: u64 = if has_header { ontzip.signal.ontr.ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    let gidx: u64 = 0
+    let max_n: u64 = 0
+    while r < n_records {
+        let n = ontzip.signal.ontr.read_u32_le(raw, pos + 50).to_u64()
+        starts[r] = gidx
+        positions[r] = pos
+        if n > max_n {
+            max_n = n
+        }
+        if n > 0 {
+            let base = pos + ontzip.signal.ontr.READ_META
+            let x0 = ontzip.signal.ontr.read_i16_le(raw, base)
+            let p = ontzip.signal.predict.Pred.init(x0)
+            let i: u64 = 1
+            while i < n {
+                let x = ontzip.signal.ontr.read_i16_le(raw, base + i * 2).to_i32()
+                let ctx = p.ctx16()
+                let ri = p.update(x)
+                let sym: u64 = if ri >= -RANS_HALF && ri <= RANS_HALF { (ri + RANS_HALF).to_u64() } else { RANS_ESC.to_u64() }
+                let idx = ctx * RANS_NSYM + sym
+                counts[idx] += 1
+                i += 1
+            }
+            gidx += n - 1
+        }
+        pos += ontzip.signal.ontr.READ_META + n * 2
+        r += 1
+    }
+    if gidx != coded_samples {
+        fail .Invalid { reason: "coded sample count mismatch" }
+    }
+
+    let freq = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let cum = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let lut = Vec.new()
+    build_tables(counts.view_of(), mut freq, mut cum, false, mut lut)?
+
+    let s: u64 = 0
+    while s < RANS_NCTX * RANS_NSYM {
+        push_varint(mut out, freq[s].to_u32())
+        s += 1
+    }
+
+    let recip = Vec.filled<u64>(PROB_SCALE.to_u64() + 1, 0)
+    let fi: u64 = 1
+    while fi <= PROB_SCALE.to_u64() {
+        recip[fi] = (4294967296u64 + fi - 1) / fi
+        fi += 1
+    }
+
+    let st = [RANS_L, RANS_L, RANS_L, RANS_L]
+    let lane_cap = coded_samples / 4 + 1024
+    let lanes = [std.bytes.Bytes.with_capacity(lane_cap), std.bytes.Bytes.with_capacity(lane_cap), std.bytes.Bytes.with_capacity(lane_cap), std.bytes.Bytes.with_capacity(lane_cap)]
+    let esc_vals = Vec.with_capacity<u32>(1024)
+    let res_cap = if max_n > 1 && max_n - 1 < RANS_CHUNK { max_n - 1 } else { RANS_CHUNK }
+    let res = Vec.filled<i16>(res_cap, 0)
+    let overflow = Vec.with_capacity<u32>(256)
+    r = n_records
+    while r > 0 {
+        r -= 1
+        let rp = positions[r]
+        let n = ontzip.signal.ontr.read_u32_le(raw, rp + 50).to_u64()
+        if n > 1 {
+            let base = rp + ontzip.signal.ontr.READ_META
+            let x0 = ontzip.signal.ontr.read_i16_le(raw, base)
+            let start = starts[r]
+            let coded = n - 1
+            if coded <= RANS_CHUNK {
+                let p = ontzip.signal.predict.Pred.init(x0)
+                overflow.clear()
+                let i: u64 = 1
+                while i < n {
+                    let x = ontzip.signal.ontr.read_i16_le(raw, base + i * 2).to_i32()
+                    let ctx = p.ctx16()
+                    let ri = p.update(x)
+                    let packed = (ri << 4) | ctx.to_i32()
+                    if ri >= -2047 && ri <= 2047 {
+                        res[i - 1] = packed.to_i16()
+                    } else {
+                        res[i - 1] = -32768
+                        overflow.push(packed.to_u32())
+                    }
+                    i += 1
+                }
+                let ov = overflow.len()
+                i = coded
+                while i > 0 {
+                    i -= 1
+                    let v = res[i].to_i32()
+                    let ri: i32 = 0
+                    let ctx: u64 = 0
+                    if v == -32768 {
+                        ov -= 1
+                        let e = overflow[ov].to_i32()
+                        ri = e >> 4
+                        ctx = (e & 15).to_u64()
+                    } else {
+                        ri = v >> 4
+                        ctx = (v & 15).to_u64()
+                    }
+                    let sym: u64 = if ri >= -RANS_HALF && ri <= RANS_HALF { (ri + RANS_HALF).to_u64() } else { RANS_ESC.to_u64() }
+                    let idx = ctx * RANS_NSYM + sym
+                    let f = freq[idx].to_u64()
+                    let c = cum[idx].to_u64()
+                    let lane = (start + i) & 3
+                    let state = st[lane].to_u64()
+                    let x_max = 131072u64 * f
+                    while state >= x_max {
+                        lanes[lane].push_u16_le((state & 0xffff).to_u16())
+                        state >>= 16
+                    }
+                    let q = (state * recip[f]) >> 32
+                    let prod = q * f
+                    let qq = q
+                    if prod > state {
+                        qq -= 1
+                        prod -= f
+                    }
+                    let rem = state - prod
+                    let new_state = ((qq << PROB_BITS) + rem + c).to_u32()
+                    st[lane] = new_state
+                    if sym == RANS_ESC.to_u64() {
+                        esc_vals.push(ontzip.signal.predict.zigzag(ri))
+                    }
+                }
+            } else {
+                let nchunks = (coded + RANS_CHUNK - 1) / RANS_CHUNK
+                let states = Vec.with_capacity<ontzip.signal.predict.Pred>(nchunks)
+                let p = ontzip.signal.predict.Pred.init(x0)
+                let i: u64 = 1
+                while i < n {
+                    if ((i - 1) & (RANS_CHUNK - 1)) == 0 {
+                        states.push(p)
+                    }
+                    let x = ontzip.signal.ontr.read_i16_le(raw, base + i * 2).to_i32()
+                    p.update(x)
+                    i += 1
+                }
+                let cidx = nchunks
+                while cidx > 0 {
+                    cidx -= 1
+                    let p2 = states[cidx]
+                    let i0 = 1 + cidx * RANS_CHUNK
+                    let i1 = if i0 + RANS_CHUNK < n { i0 + RANS_CHUNK } else { n }
+                    overflow.clear()
+                    let i: u64 = i0
+                    while i < i1 {
+                        let x = ontzip.signal.ontr.read_i16_le(raw, base + i * 2).to_i32()
+                        let ctx = p2.ctx16()
+                        let ri = p2.update(x)
+                        let packed = (ri << 4) | ctx.to_i32()
+                        if ri >= -2047 && ri <= 2047 {
+                            res[i - i0] = packed.to_i16()
+                        } else {
+                            res[i - i0] = -32768
+                            overflow.push(packed.to_u32())
+                        }
+                        i += 1
+                    }
+                    let ov = overflow.len()
+                    i = i1 - i0
+                    while i > 0 {
+                        i -= 1
+                        let v = res[i].to_i32()
+                        let ri: i32 = 0
+                        let ctx: u64 = 0
+                        if v == -32768 {
+                            ov -= 1
+                            let e = overflow[ov].to_i32()
+                            ri = e >> 4
+                            ctx = (e & 15).to_u64()
+                        } else {
+                            ri = v >> 4
+                            ctx = (v & 15).to_u64()
+                        }
+                        let sym: u64 = if ri >= -RANS_HALF && ri <= RANS_HALF { (ri + RANS_HALF).to_u64() } else { RANS_ESC.to_u64() }
+                        let idx = ctx * RANS_NSYM + sym
+                        let f = freq[idx].to_u64()
+                        let c = cum[idx].to_u64()
+                        let lane = (start + i0 - 1 + i) & 3
+                        let state = st[lane].to_u64()
+                        let x_max = 131072u64 * f
+                        while state >= x_max {
+                            lanes[lane].push_u16_le((state & 0xffff).to_u16())
+                            state >>= 16
+                        }
+                        let q = (state * recip[f]) >> 32
+                        let prod = q * f
+                        let qq = q
+                        if prod > state {
+                            qq -= 1
+                            prod -= f
+                        }
+                        let rem = state - prod
+                        let new_state = ((qq << PROB_BITS) + rem + c).to_u32()
+                        st[lane] = new_state
+                        if sym == RANS_ESC.to_u64() {
+                            esc_vals.push(ontzip.signal.predict.zigzag(ri))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let l: u64 = 0
+    while l < 4 {
+        out.push_u32_le(lanes[l].len().to_u32())
+        l += 1
+    }
+    l = 0
+    while l < 4 {
+        out.push_u32_le(st[l])
+        l += 1
+    }
+    l = 0
+    while l < 4 {
+        out.push_bytes(lanes[l].view_of())
+        l += 1
+    }
+    if esc_vals.len() == 0 {
+        out.push_u32_le(0)
+    } else {
+        esc_vals.reverse()
+        let ew = ontzip.signal.bitio.BitWriter.new()
+        let ei: u64 = 0
+        while ei < esc_vals.len() {
+            ew.write_bits(esc_vals[ei].to_u64(), 17)
+            ei += 1
+        }
+        let ebits = ew.finish()
+        out.push_u32_le(ebits.len().to_u32())
+        out.push_bytes(ebits.view_of())
+    }
+}
+
+/// Decode the rANS payload into out (appending raw_len bytes).
+@inline(never)
+@overflow(wrap)
+pub fn decode_body(comp: [u8], p0_in: u64, ontr_hdr: [u8], meta_start: u64, x0_start: u64,
+                   has_header: bool, n_records: u64, raw_len: u64, total_samples: u64,
+                   mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let p0 = p0_in
+    let freq = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let s: u64 = 0
+    while s < RANS_NCTX * RANS_NSYM {
+        let f = read_varint(comp, mut p0)?
+        if f > PROB_SCALE {
+            fail .Invalid { reason: "rANS frequency out of range" }
+        }
+        freq[s] = f.to_u16()
+        s += 1
+    }
+    let cum = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+    let lut = Vec.filled<u16>(RANS_NCTX * RANS_LUT_N, 0)
+    let c: u64 = 0
+    while c < RANS_NCTX {
+        let base = c * RANS_NSYM
+        let lbase = c * RANS_LUT_N
+        let acc: u32 = 0
+        s = 0
+        while s < RANS_NSYM {
+            cum[base + s] = acc.to_u16()
+            let f = freq[base + s].to_u32()
+            if acc + f > PROB_SCALE {
+                fail .Invalid { reason: "rANS table overflow" }
+            }
+            let j: u32 = 0
+            while j < f {
+                lut[lbase + (acc + j).to_u64()] = s.to_u16()
+                j += 1
+            }
+            acc += f
+            s += 1
+        }
+        if acc != PROB_SCALE {
+            fail .Invalid { reason: "rANS table sum mismatch" }
+        }
+        c += 1
+    }
+    if p0 + 32 > comp.len() {
+        fail .Truncated
+    }
+    let lane_len = [0u64, 0, 0, 0]
+    let states = [0u32, 0, 0, 0]
+    let l: u64 = 0
+    while l < 4 {
+        lane_len[l] = ontzip.signal.ontr.read_u32_le(comp, p0 + l * 4).to_u64()
+        l += 1
+    }
+    p0 += 16
+    l = 0
+    while l < 4 {
+        states[l] = ontzip.signal.ontr.read_u32_le(comp, p0 + l * 4)
+        l += 1
+    }
+    p0 += 16
+    let lane_start = [0u64, 0, 0, 0]
+    l = 0
+    while l < 4 {
+        if p0 + lane_len[l] > comp.len() {
+            fail .Truncated
+        }
+        lane_start[l] = p0
+        p0 += lane_len[l]
+        l += 1
+    }
+    if p0 + 4 > comp.len() {
+        fail .Truncated
+    }
+    let esc_len = ontzip.signal.ontr.read_u32_le(comp, p0).to_u64()
+    p0 += 4
+    if p0 + esc_len > comp.len() {
+        fail .Truncated
+    }
+    let esc_bits = comp[p0..p0 + esc_len]
+
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let op: u64 = 0
+    if has_header {
+        if raw_len < ontzip.signal.ontr.ONTR_HEADER {
+            fail .Invalid { reason: "raw length smaller than ONTR header" }
+        }
+        let hd = out.slice_mut(base_out, base_out + ontzip.signal.ontr.ONTR_HEADER)
+        let j: u64 = 0
+        while j < ontzip.signal.ontr.ONTR_HEADER {
+            hd[j] = ontr_hdr[j]
+            j += 1
+        }
+        op = ontzip.signal.ontr.ONTR_HEADER
+    }
+    let ptrs = lane_start
+    l = 0
+    while l < 4 {
+        ptrs[l] = lane_start[l] + lane_len[l]
+        l += 1
+    }
+    let eacc: u64 = 0
+    let enbits: u32 = 0
+    let epos: u64 = 0
+    let gidx: u64 = 0
+    let sum_n: u64 = 0
+    let coded_expected: u64 = 0
+    let r: u64 = 0
+    while r < n_records {
+        let mp = meta_start + r * ontzip.signal.ontr.READ_META
+        let n = ontzip.signal.ontr.read_u32_le(comp, mp + 50).to_u64()
+        if op + ontzip.signal.ontr.READ_META + n * 2 > raw_len {
+            fail .Invalid { reason: "record exceeds raw length" }
+        }
+        let md = out.slice_mut(base_out + op, base_out + op + ontzip.signal.ontr.READ_META)
+        let j: u64 = 0
+        while j < ontzip.signal.ontr.READ_META {
+            md[j] = comp[mp + j]
+            j += 1
+        }
+        op += ontzip.signal.ontr.READ_META
+        sum_n += n
+        if n > 0 {
+            coded_expected += n - 1
+            let x0 = ontzip.signal.ontr.read_i16_le(comp, x0_start + r * 2)
+            let os = out.slice_mut(base_out + op, base_out + op + n * 2)
+            let v0 = x0.to_u16()
+            os[0] = (v0 & 0xff).to_u8()
+            os[1] = (v0 >> 8).to_u8()
+            let p = ontzip.signal.predict.Pred.init(x0)
+            let i: u64 = 1
+            while i < n {
+                let ctx = p.ctx16()
+                let lane = gidx & 3
+                let state0 = states[lane]
+                let slot = state0 & 32767
+                let sym = lut[ctx * RANS_LUT_N + slot.to_u64()].to_u64()
+                let idx = ctx * RANS_NSYM + sym
+                let f = freq[idx].to_u32()
+                let cc = cum[idx].to_u32()
+                let state1 = f * (state0 >> PROB_BITS) + slot - cc
+                let state2 = state1
+                if state2 < RANS_L {
+                    if ptrs[lane] < lane_start[lane] + 2 {
+                        fail .Truncated
+                    }
+                    ptrs[lane] -= 2
+                    let word = ontzip.signal.ontr.read_u16_le(comp, ptrs[lane]).to_u32()
+                    state2 = (state2 << 16) | word
+                }
+                states[lane] = state2
+                let ri: i32 = if sym == RANS_ESC.to_u64() {
+                    if enbits < 17 {
+                        if epos + 4 > esc_bits.len() {
+                            fail .Truncated
+                        }
+                        let w = ontzip.signal.ontr.read_u32_le(esc_bits, epos)
+                        eacc |= w.to_u64() << enbits
+                        enbits += 32
+                        epos += 4
+                    }
+                    let u = (eacc & 0x1ffff).to_u32()
+                    eacc >>= 17
+                    enbits -= 17
+                    ontzip.signal.predict.unzigzag(u)
+                } else {
+                    sym.to_i32() - RANS_HALF
+                }
+                let x = p.pred_round() + ri
+                p.update(x)
+                let v = x.to_i16().to_u16()
+                os[i * 2] = (v & 0xff).to_u8()
+                os[i * 2 + 1] = (v >> 8).to_u8()
+                i += 1
+                gidx += 1
+            }
+            op += n * 2
+        }
+        r += 1
+    }
+    if op != raw_len || sum_n != total_samples || gidx != coded_expected {
+        fail .Invalid { reason: "decoded length mismatch" }
+    }
+    l = 0
+    while l < 4 {
+        if ptrs[l] != lane_start[l] || states[l] != RANS_L {
+            fail .Invalid { reason: "rANS lane state mismatch" }
+        }
+        l += 1
+    }
+}

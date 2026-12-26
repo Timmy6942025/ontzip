@@ -1,0 +1,354 @@
+namespace sigfast
+
+pub const MAGIC0: u8 = 'S'
+pub const MAGIC1: u8 = 'F'
+pub const MAGIC2: u8 = 'S'
+pub const MAGIC3: u8 = 'T'
+pub const VERSION: u8 = 1
+pub const MODE_RICE: u8 = 0
+pub const MODE_RANS: u8 = 1
+pub const HDR_LEN: u64 = 32
+pub const ONTR_HDR_LEN: u64 = 16
+pub const META_LEN: u64 = 54
+
+pub const RICE_NCTX: u64 = 32
+pub const RICE_HB: u64 = 16384
+pub const RICE_ESC: u32 = 32
+pub const RICE_ESC_BITS: u32 = 17
+
+/// Parse the codec header; returns (mode, nctx, n_reads, raw_len, total_samples).
+pub fn parse_header(comp: [u8]) -> (u8, u8, u64, u64, u64) fails { CodecError } {
+    if comp.len() < HDR_LEN {
+        fail CodecError.Truncated
+    }
+    if comp[0] != MAGIC0 || comp[1] != MAGIC1 || comp[2] != MAGIC2 || comp[3] != MAGIC3 {
+        fail CodecError.BadMagic
+    }
+    if comp[4] != VERSION {
+        fail CodecError.BadVersion
+    }
+    let mode = comp[5]
+    if mode != MODE_RICE && mode != MODE_RANS {
+        fail CodecError.BadMode
+    }
+    let nctx = comp[6]
+    let n_reads = read_u32_le(comp, 8).to_u64()
+    let raw_len = read_u64_le(comp, 12)
+    let total_samples = read_u64_le(comp, 20)
+    (mode, nctx, n_reads, raw_len, total_samples)
+}
+
+/// Choose the Rice parameter k per context from a histogram of u>>3 (exact for k>=3).
+fn choose_rice_k(hist: [u32], count: u64, sum_u: u64) -> u8 {
+    if count == 0 {
+        return 0
+    }
+    // mean-based estimate for k < 3
+    let target = (sum_u * 693) / (count * 1000)
+    let km: u32 = 0
+    while km < 16 && (1u64 << (km + 1)) <= target {
+        km += 1
+    }
+    let mean = sum_u.to_f64() / count.to_f64()
+    let best_k: u32 = km
+    let best_cost: f64 = count.to_f64() * (mean / (1u64 << km).to_f64() + 1.0 + km.to_f64())
+    let k: u32 = 3
+    while k <= 16 {
+        let shift = k - 3
+        let cost: u64 = 0
+        let h: u64 = 0
+        while h < RICE_HB {
+            let c = hist[h].to_u64()
+            if c != 0 {
+                let q = (h >> shift).to_u32()
+                if q >= RICE_ESC {
+                    cost += c * (RICE_ESC.to_u64() + 1 + RICE_ESC_BITS.to_u64())
+                } else {
+                    cost += c * (q.to_u64() + 1 + k.to_u64())
+                }
+            }
+            h += 1
+        }
+        if cost.to_f64() < best_cost {
+            best_cost = cost.to_f64()
+            best_k = k
+        }
+        k += 1
+    }
+    best_k.to_u8()
+}
+
+/// Encode an ONTR v1 buffer with the fast Golomb-Rice mode.
+@inline(never)
+pub fn encode_rice_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    let info = ontr_info(raw)?
+    let n_reads = info.0
+    let total_samples = info.1
+    let base_out = out.len()
+
+    // Pass 1: histogram of u>>3 per context for k selection.
+    let hist = Vec.filled<u32>(RICE_NCTX * RICE_HB, 0)
+    let count = Vec.filled<u64>(RICE_NCTX, 0)
+    let sum_u = Vec.filled<u64>(RICE_NCTX, 0)
+    let pos: u64 = ONTR_HDR_LEN
+    let r: u64 = 0
+    while r < n_reads {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        if n > 0 {
+        let base = pos + META_LEN
+        let x0 = read_i16_le(raw, base)
+        let p = Pred.init(x0)
+        let i: u64 = 1
+        while i < n {
+            let x = read_i16_le(raw, base + i * 2).to_i32()
+            let ctx = p.ctx32()
+            let ri = p.update(x)
+            let u = zigzag(ri).to_u64()
+            let h = u >> 3
+            let idx = ctx * RICE_HB + h
+            hist[idx] += 1
+            count[ctx] += 1
+            sum_u[ctx] += u
+            i += 1
+        }
+        }
+        pos += META_LEN + n * 2
+        r += 1
+    }
+    let ktab = Vec.filled<u8>(RICE_NCTX, 0)
+    let c: u64 = 0
+    while c < RICE_NCTX {
+        let hbase = c * RICE_HB
+        let hslice = hist.view_of()[hbase..hbase + RICE_HB]
+        ktab[c] = choose_rice_k(hslice, count[c], sum_u[c])
+        c += 1
+    }
+
+    // Header
+    out.push_byte(MAGIC0)
+    out.push_byte(MAGIC1)
+    out.push_byte(MAGIC2)
+    out.push_byte(MAGIC3)
+    out.push_byte(VERSION)
+    out.push_byte(MODE_RICE)
+    out.push_byte(RICE_NCTX.to_u8())
+    out.push_byte(0)
+    out.push_u32_le(n_reads.to_u32())
+    out.push_u64_le(raw.len())
+    out.push_u64_le(total_samples)
+    out.push_u32_le(0)
+    // ONTR header verbatim
+    out.push_bytes(raw[0..ONTR_HDR_LEN])
+    // Metadata and x0 array
+    pos = ONTR_HDR_LEN
+    r = 0
+    while r < n_reads {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        out.push_bytes(raw[pos..pos + META_LEN])
+        pos += META_LEN + n * 2
+        r += 1
+    }
+    pos = ONTR_HDR_LEN
+    r = 0
+    while r < n_reads {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        if n > 0 {
+            out.push_bytes(raw[pos + META_LEN..pos + META_LEN + 2])
+        } else {
+            out.push_byte(0)
+            out.push_byte(0)
+        }
+        pos += META_LEN + n * 2
+        r += 1
+    }
+    // k table
+    out.push_bytes(ktab.view_of())
+
+    // Pass 2: encode residuals.
+    let w = BitWriter.new()
+    pos = ONTR_HDR_LEN
+    r = 0
+    while r < n_reads {
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        if n > 0 {
+        let base = pos + META_LEN
+        let x0 = read_i16_le(raw, base)
+        let p = Pred.init(x0)
+        let i: u64 = 1
+        while i < n {
+            let x = read_i16_le(raw, base + i * 2).to_i32()
+            let ctx = p.ctx32()
+            let ri = p.update(x)
+            let u = zigzag(ri)
+            let k = ktab[ctx].to_u32()
+            let q = u >> k
+            if q >= RICE_ESC {
+                w.write_unary(RICE_ESC)
+                w.write_bits(u.to_u64(), RICE_ESC_BITS)
+            } else {
+                w.write_unary(q)
+                let mask = (1u32 << k) - 1
+                w.write_bits((u & mask).to_u64(), k)
+            }
+            i += 1
+        }
+        }
+        pos += META_LEN + n * 2
+        r += 1
+    }
+    let bits = w.finish()
+    out.push_bytes(bits.view_of())
+    let _ = base_out
+}
+
+/// Decode one read's samples into os (os.len() == n*2); returns updated bit reader state.
+@inline(never)
+@overflow(wrap)
+fn decode_rice_read(acc0: u64, nbits0: u32, pos0: u64, bits: [u8], kt: [u8; 32], x0: i16, mut os: [u8]) -> (u64, u32, u64) {
+    let acc = acc0
+    let nbits = nbits0
+    let pos = pos0
+    let v0 = x0.to_u16()
+    os[0] = (v0 & 0xff).to_u8()
+    os[1] = (v0 >> 8).to_u8()
+    let p = Pred.init(x0)
+    let m = os.len() / 2
+    let i: u64 = 1
+    while i < m {
+        let ctx = p.ctx32()
+        let k = kt[ctx & 31].to_u32()
+        while nbits <= 32 {
+            let w = read_u32_le(bits, pos)
+            acc |= w.to_u64() << nbits
+            nbits += 32
+            pos += 4
+        }
+        let tz = std.u64.trailing_zeros(acc)
+        let u: u32 = if tz >= 32 {
+            acc >>= 33
+            nbits -= 33
+            if nbits < 17 {
+                let w = read_u32_le(bits, pos)
+                acc |= w.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+            let v = (acc & 0x1ffff).to_u32()
+            acc >>= 17
+            nbits -= 17
+            v
+        } else {
+            acc >>= (tz + 1)
+            nbits -= (tz + 1).to_u32()
+            if nbits < k {
+                let w = read_u32_le(bits, pos)
+                acc |= w.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+            let mask = (1u64 << k) - 1
+            let rem = (acc & mask).to_u32()
+            acc >>= k
+            nbits -= k
+            (tz.to_u32() << k) | rem
+        }
+        let ri = unzigzag(u)
+        let x = p.pred_round() + ri
+        p.update(x)
+        let v = x.to_i16().to_u16()
+        os[i * 2] = (v & 0xff).to_u8()
+        os[i * 2 + 1] = (v >> 8).to_u8()
+        i += 1
+    }
+    (acc, nbits, pos)
+}
+
+/// Decode a Rice-mode stream.
+@inline(never)
+fn decode_rice(comp: [u8], nctx: u64, n_reads: u64, raw_len: u64, total_samples: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    if nctx != RICE_NCTX {
+        fail CodecError.BadTable
+    }
+    let p0: u64 = HDR_LEN
+    if p0 + ONTR_HDR_LEN + n_reads * (META_LEN + 2) + nctx > comp.len() {
+        fail CodecError.Truncated
+    }
+    let ontr_hdr = comp[p0..p0 + ONTR_HDR_LEN]
+    p0 += ONTR_HDR_LEN
+    let meta_start = p0
+    p0 += n_reads * META_LEN
+    let x0_start = p0
+    p0 += n_reads * 2
+    let ktab = comp[p0..p0 + nctx]
+    p0 += nctx
+    let bits = comp[p0..comp.len()]
+    let kt = [0u8; 32]
+    let ci: u64 = 0
+    while ci < 32 {
+        kt[ci] = ktab[ci]
+        ci += 1
+    }
+
+    let base = out.len()
+    out.resize(base + raw_len, 0)
+    let op: u64 = 0
+    let hd = out.slice_mut(base, base + ONTR_HDR_LEN)
+    let j: u64 = 0
+    while j < ONTR_HDR_LEN {
+        hd[j] = ontr_hdr[j]
+        j += 1
+    }
+    op += ONTR_HDR_LEN
+
+    let acc: u64 = 0
+    let nbits: u32 = 0
+    let pos: u64 = 0
+    let r: u64 = 0
+    while r < n_reads {
+        let mp = meta_start + r * META_LEN
+        let n = read_u32_le(comp, mp + 50).to_u64()
+        let md = out.slice_mut(base + op, base + op + META_LEN)
+        j = 0
+        while j < META_LEN {
+            md[j] = comp[mp + j]
+            j += 1
+        }
+        op += META_LEN
+        if n > 0 {
+        let x0 = read_i16_le(comp, x0_start + r * 2)
+        let os = out.slice_mut(base + op, base + op + n * 2)
+        let st = decode_rice_read(acc, nbits, pos, bits, kt, x0, mut os)
+        acc = st.0
+        nbits = st.1
+        pos = st.2
+        op += n * 2
+        }
+        r += 1
+    }
+    if op != raw_len {
+        fail CodecError.BadInput
+    }
+}
+
+/// Encode an ONTR v1 buffer (default: rANS ratio mode).
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    encode_rans_into(raw, mut out)?
+}
+
+/// Decode an ONTR v1 stream produced by encode_into / encode_rice_into.
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    let h = parse_header(comp)?
+    let mode = h.0
+    let nctx = h.1
+    let n_reads = h.2
+    let hdr_raw_len = h.3
+    let total_samples = h.4
+    if hdr_raw_len != raw_len {
+        fail CodecError.BadInput
+    }
+    if mode == MODE_RICE {
+        decode_rice(comp, nctx.to_u64(), n_reads, raw_len, total_samples, mut out)?
+    } else {
+        decode_rans(comp, nctx.to_u64(), n_reads, raw_len, total_samples, mut out)?
+    }
+}

@@ -1,0 +1,645 @@
+namespace fq.columnar
+
+@derive(Copy)
+pub struct HdrParsed {
+    ok: bool
+    uuid: [u8; 16]
+    runid: [u8; 20]
+    sid_off: u32
+    sid_len: u32
+    read: u64
+    ch: u64
+    time: u64
+}
+
+pub fn parse_header(line: [u8]) -> HdrParsed {
+    let res = HdrParsed {
+        ok: false
+        uuid: [0; 16]
+        runid: [0; 20]
+        sid_off: 0
+        sid_len: 0
+        read: 0
+        ch: 0
+        time: 0
+    }
+    let n = line.len()
+    if n < 1 || line[0] != '@' { return res }
+    if n < 37 { return res }
+    if line[9] != '-' || line[14] != '-' || line[19] != '-' || line[24] != '-' { return res }
+    for j in 0..16 {
+        let p: u64 = if j < 4 {
+            1 + 2 * j
+        } else if j < 6 {
+            1 + 9 + 2 * (j - 4)
+        } else if j < 8 {
+            1 + 14 + 2 * (j - 6)
+        } else if j < 10 {
+            1 + 19 + 2 * (j - 8)
+        } else {
+            1 + 24 + 2 * (j - 10)
+        }
+        let hi = hex_val(line[p])
+        let lo = hex_val(line[p + 1])
+        if hi == 255 || lo == 255 { return res }
+        res.uuid[j] = (hi << 4) | lo
+    }
+    let pos: u64 = 37
+    if pos + 7 > n { return res }
+    if line[pos] != ' ' || line[pos + 1] != 'r' || line[pos + 2] != 'u' || line[pos + 3] != 'n' || line[pos + 4] != 'i' || line[pos + 5] != 'd' || line[pos + 6] != '=' { return res }
+    pos += 7
+    if pos + 40 > n { return res }
+    for j in 0..20 {
+        let hi = hex_val(line[pos + 2 * j])
+        let lo = hex_val(line[pos + 2 * j + 1])
+        if hi == 255 || lo == 255 { return res }
+        res.runid[j] = (hi << 4) | lo
+    }
+    pos += 40
+    if pos + 10 > n { return res }
+    if line[pos] != ' ' || line[pos + 1] != 's' || line[pos + 2] != 'a' || line[pos + 3] != 'm' || line[pos + 4] != 'p' || line[pos + 5] != 'l' || line[pos + 6] != 'e' || line[pos + 7] != 'i' || line[pos + 8] != 'd' || line[pos + 9] != '=' { return res }
+    pos += 10
+    let sid_start = pos
+    while pos < n && line[pos] != ' ' {
+        pos += 1
+    }
+    if pos == sid_start { return res }
+    res.sid_off = sid_start.to_u32()
+    res.sid_len = (pos - sid_start).to_u32()
+    if pos + 6 > n { return res }
+    if line[pos] != ' ' || line[pos + 1] != 'r' || line[pos + 2] != 'e' || line[pos + 3] != 'a' || line[pos + 4] != 'd' || line[pos + 5] != '=' { return res }
+    pos += 6
+    let rstart = pos
+    let rv: u64 = 0
+    while pos < n && line[pos] >= '0' && line[pos] <= '9' {
+        let d = (line[pos] - '0').to_u64()
+        if rv > (std.u64.MAX - d) / 10 { return res }
+        rv = rv * 10 + d
+        pos += 1
+    }
+    if pos == rstart { return res }
+    if line[rstart] == '0' && pos - rstart > 1 { return res }
+    res.read = rv
+    if pos + 4 > n { return res }
+    if line[pos] != ' ' || line[pos + 1] != 'c' || line[pos + 2] != 'h' || line[pos + 3] != '=' { return res }
+    pos += 4
+    let cstart = pos
+    let cv: u64 = 0
+    while pos < n && line[pos] >= '0' && line[pos] <= '9' {
+        let d = (line[pos] - '0').to_u64()
+        if cv > (std.u64.MAX - d) / 10 { return res }
+        cv = cv * 10 + d
+        pos += 1
+    }
+    if pos == cstart { return res }
+    if line[cstart] == '0' && pos - cstart > 1 { return res }
+    res.ch = cv
+    if pos + 12 > n { return res }
+    if line[pos] != ' ' || line[pos + 1] != 's' || line[pos + 2] != 't' || line[pos + 3] != 'a' || line[pos + 4] != 'r' || line[pos + 5] != 't' || line[pos + 6] != '_' || line[pos + 7] != 't' || line[pos + 8] != 'i' || line[pos + 9] != 'm' || line[pos + 10] != 'e' || line[pos + 11] != '=' { return res }
+    pos += 12
+    if pos + 20 != n { return res }
+    let t = parse_iso(line, pos)
+    if t < 0 { return res }
+    res.time = t.to_u64()
+    res.ok = true
+    res
+}
+
+pub fn template_hdr_len(sid_len: u64, read: u64, ch: u64) -> u64 {
+    136 + sid_len + dec_digits(read) + dec_digits(ch)
+}
+
+pub fn put_hex_byte(mut dst: [u8], pos: u64, x: u8) -> u64 {
+    let hi = x >> 4
+    let lo = x & 15
+    dst[pos] = if hi < 10 { '0' + hi } else { 'a' + (hi - 10) }
+    dst[pos + 1] = if lo < 10 { '0' + lo } else { 'a' + (lo - 10) }
+    pos + 2
+}
+
+pub fn put_dec(mut dst: [u8], pos: u64, v: u64) -> u64 {
+    if v == 0 {
+        dst[pos] = '0'
+        return pos + 1
+    }
+    let tmp: [u8; 24] = [0; 24]
+    let n: u64 = 0
+    let x = v
+    while x > 0 {
+        tmp[n] = ('0' + (x % 10).to_u8())
+        n += 1
+        x = x / 10
+    }
+    for j in 0..n {
+        dst[pos + j] = tmp[n - 1 - j]
+    }
+    pos + n
+}
+
+pub fn put_2digits(mut dst: [u8], pos: u64, v: u64) -> u64 {
+    dst[pos] = ('0' + (v / 10).to_u8())
+    dst[pos + 1] = ('0' + (v % 10).to_u8())
+    pos + 2
+}
+
+pub fn put_iso(mut dst: [u8], pos: u64, epoch: u64) -> u64 {
+    let days = (epoch / 86400).to_i64()
+    let secs = epoch % 86400
+    let (y, mo, d) = civil_from_days(days)
+    let y4 = y.to_u64()
+    let p = pos
+    dst[p] = ('0' + (y4 / 1000).to_u8())
+    dst[p + 1] = ('0' + ((y4 / 100) % 10).to_u8())
+    dst[p + 2] = ('0' + ((y4 / 10) % 10).to_u8())
+    dst[p + 3] = ('0' + (y4 % 10).to_u8())
+    p += 4
+    dst[p] = '-'
+    p += 1
+    p = put_2digits(mut dst, p, mo.to_u64())
+    dst[p] = '-'
+    p += 1
+    p = put_2digits(mut dst, p, d.to_u64())
+    dst[p] = 'T'
+    p += 1
+    p = put_2digits(mut dst, p, secs / 3600)
+    dst[p] = ':'
+    p += 1
+    p = put_2digits(mut dst, p, (secs % 3600) / 60)
+    dst[p] = ':'
+    p += 1
+    p = put_2digits(mut dst, p, secs % 60)
+    dst[p] = 'Z'
+    p + 1
+}
+
+pub fn put_bytes(mut dst: [u8], pos: u64, src: [u8]) -> u64 {
+    let p = pos
+    for i in 0..src.len() {
+        dst[p + i] = src[i]
+    }
+    p + src.len()
+}
+
+pub fn put_str(mut dst: [u8], pos: u64, s: str) -> u64 {
+    let p = pos
+    for i in 0..s.len() {
+        dst[p + i] = s.byte(i)
+    }
+    p + s.len()
+}
+
+// ---------------- header section encode ----------------
+
+pub fn encode_header_section(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], plus_lens: [u32], mut out: std.bytes.Bytes) {
+    let n = hdr_lens.len()
+    let parsed = Vec.with_capacity<HdrParsed>(n)
+    let is_plus = Vec.with_capacity<bool>(n)
+    let all_template = true
+    let all_plus = true
+    for r in 0..n {
+        let ho = hdr_off[r]
+        let hl = hdr_lens[r].to_u64()
+        let line = raw[ho..ho + hl]
+        let p = parse_header(line)
+        parsed.push(p)
+        if !p.ok { all_template = false }
+        let po = ho + hl + 1 + seq_lens[r].to_u64() + 1
+        let pl = plus_lens[r].to_u64()
+        let isp = pl == 1 && raw[po] == '+'
+        is_plus.push(isp)
+        if !isp { all_plus = false }
+    }
+    // runid dictionary
+    let runid_dict = Vec.with_capacity<u8>(20)
+    let runid_idx = Vec.with_capacity<u32>(n)
+    let sid_blob = Vec.with_capacity<u8>(64)
+    let sid_off = Vec.with_capacity<u32>(4)
+    let sid_len = Vec.with_capacity<u32>(4)
+    let sid_idx = Vec.with_capacity<u32>(n)
+    for r in 0..n {
+        let p = parsed[r]
+        if p.ok {
+            // find runid
+            let found: u32 = 0
+            let cnt = (runid_dict.len() / 20).to_u32()
+            let fi: u32 = 0
+            let hit = false
+            while fi < cnt {
+                let base = fi.to_u64() * 20
+                let eq = true
+                for j in 0..20 {
+                    if runid_dict[base + j] != p.runid[j] { eq = false }
+                }
+                if eq { found = fi; hit = true; break }
+                fi += 1
+            }
+            if !hit {
+                found = cnt
+                for j in 0..20 { runid_dict.push(p.runid[j]) }
+            }
+            runid_idx.push(found)
+            // find sampleid
+            let ho = hdr_off[r]
+            let hl = hdr_lens[r].to_u64()
+            let sline = raw[ho..ho + hl]
+            let so = p.sid_off.to_u64()
+            let sl = p.sid_len.to_u64()
+            let scnt = sid_off.len().to_u32()
+            let si: u32 = 0
+            let shit = false
+            while si < scnt {
+                let o = sid_off[si].to_u64()
+                let l = sid_len[si].to_u64()
+                if l == sl {
+                    let eq = true
+                    for j in 0..sl {
+                        if sid_blob[o + j] != sline[so + j] { eq = false }
+                    }
+                    if eq { shit = true; break }
+                }
+                si += 1
+            }
+            if !shit {
+                si = scnt
+                sid_off.push(sid_blob.len().to_u32())
+                sid_len.push(sl.to_u32())
+                for j in 0..sl { sid_blob.push(sline[so + j]) }
+            }
+            sid_idx.push(si)
+        } else {
+            runid_idx.push(0)
+            sid_idx.push(0)
+        }
+    }
+    // columns
+    let len_vals = Vec.with_capacity<u64>(n)
+    let read_vals = Vec.with_capacity<u64>(n)
+    let ch_vals = Vec.with_capacity<u64>(n)
+    let time_vals = Vec.with_capacity<u64>(n)
+    let len_min: u64 = std.u64.MAX
+    let len_max: u64 = 0
+    let read_min: u64 = std.u64.MAX
+    let read_max: u64 = 0
+    let ch_min: u64 = std.u64.MAX
+    let ch_max: u64 = 0
+    let time_min: u64 = std.u64.MAX
+    let time_max: u64 = 0
+    for r in 0..n {
+        let l = seq_lens[r].to_u64()
+        if l < len_min { len_min = l }
+        if l > len_max { len_max = l }
+    }
+    for r in 0..n {
+        let p = parsed[r]
+        if p.ok {
+            if p.read < read_min { read_min = p.read }
+            if p.read > read_max { read_max = p.read }
+            if p.ch < ch_min { ch_min = p.ch }
+            if p.ch > ch_max { ch_max = p.ch }
+            if p.time < time_min { time_min = p.time }
+            if p.time > time_max { time_max = p.time }
+        }
+    }
+    if len_min == std.u64.MAX { len_min = 0 }
+    if read_min == std.u64.MAX { read_min = 0; read_max = 0 }
+    if ch_min == std.u64.MAX { ch_min = 0; ch_max = 0 }
+    if time_min == std.u64.MAX { time_min = 0; time_max = 0 }
+    for r in 0..n {
+        let p = parsed[r]
+        len_vals.push(seq_lens[r].to_u64() - len_min)
+        if p.ok {
+            read_vals.push(p.read - read_min)
+            ch_vals.push(p.ch - ch_min)
+            time_vals.push(p.time - time_min)
+        } else {
+            read_vals.push(0)
+            ch_vals.push(0)
+            time_vals.push(0)
+        }
+    }
+    let len_bw = bits_for(len_max - len_min)
+    let read_bw = bits_for(read_max - read_min)
+    let ch_bw = bits_for(ch_max - ch_min)
+    let time_bw = bits_for(time_max - time_min)
+    // write section
+    let flags: u8 = (if all_template { 1 } else { 0 }) | (if all_plus { 2 } else { 0 })
+    out.push_byte(flags)
+    out.push_u32_le(n.to_u32())
+    out.push_u64_le(len_min)
+    out.push_byte(len_bw)
+    pack_bits(len_vals.view_of(), len_bw, mut out)
+    for r in 0..n {
+        let p = parsed[r]
+        if p.ok {
+            for j in 0..16 { out.push_byte(p.uuid[j]) }
+        } else {
+            for _ in 0..16 { out.push_byte(0) }
+        }
+    }
+    let rcnt = (runid_dict.len() / 20).to_u32()
+    out.push_u32_le(rcnt)
+    for j in 0..runid_dict.len() { out.push_byte(runid_dict[j]) }
+    if rcnt > 1 {
+        let rbw = bits_for((rcnt - 1).to_u64())
+        out.push_byte(rbw)
+        let rv = Vec.with_capacity<u64>(n)
+        for r in 0..n { rv.push(runid_idx[r].to_u64()) }
+        pack_bits(rv.view_of(), rbw, mut out)
+    }
+    let scnt = sid_off.len().to_u32()
+    out.push_u32_le(scnt)
+    for i in 0..scnt.to_u64() {
+        let o = sid_off[i].to_u64()
+        let l = sid_len[i].to_u64()
+        push_varint(mut out, l)
+        for j in 0..l { out.push_byte(sid_blob[o + j]) }
+    }
+    if scnt > 1 {
+        let sbw = bits_for((scnt - 1).to_u64())
+        out.push_byte(sbw)
+        let sv = Vec.with_capacity<u64>(n)
+        for r in 0..n { sv.push(sid_idx[r].to_u64()) }
+        pack_bits(sv.view_of(), sbw, mut out)
+    }
+    out.push_u64_le(read_min)
+    out.push_byte(read_bw)
+    pack_bits(read_vals.view_of(), read_bw, mut out)
+    out.push_u64_le(ch_min)
+    out.push_byte(ch_bw)
+    pack_bits(ch_vals.view_of(), ch_bw, mut out)
+    out.push_u64_le(time_min)
+    out.push_byte(time_bw)
+    pack_bits(time_vals.view_of(), time_bw, mut out)
+    if !all_template {
+        let bm_len = (n + 7) / 8
+        let bm = Vec.filled<u8>(bm_len, 0)
+        for r in 0..n {
+            if parsed[r].ok { bm[r / 8] = bm[r / 8] | (1 << (r % 8)).to_u8() }
+        }
+        for j in 0..bm_len { out.push_byte(bm[j]) }
+        for r in 0..n {
+            if !parsed[r].ok {
+                let ho = hdr_off[r]
+                let hl = hdr_lens[r].to_u64()
+                push_varint(mut out, hl)
+                for j in 0..hl { out.push_byte(raw[ho + j]) }
+            }
+        }
+    }
+    if !all_plus {
+        let bm_len = (n + 7) / 8
+        let bm = Vec.filled<u8>(bm_len, 0)
+        for r in 0..n {
+            if is_plus[r] { bm[r / 8] = bm[r / 8] | (1 << (r % 8)).to_u8() }
+        }
+        for j in 0..bm_len { out.push_byte(bm[j]) }
+        for r in 0..n {
+            if !is_plus[r] {
+                let ho = hdr_off[r]
+                let hl = hdr_lens[r].to_u64()
+                let po = ho + hl + 1 + seq_lens[r].to_u64() + 1
+                let pl = plus_lens[r].to_u64()
+                push_varint(mut out, pl)
+                for j in 0..pl { out.push_byte(raw[po + j]) }
+            }
+        }
+    }
+}
+
+// ---------------- header section decode ----------------
+
+pub struct HeaderDecoded {
+    n: u64
+    seq_lens: Vec<u64>
+    seq_out_off: Vec<u64>
+    qual_out_off: Vec<u64>
+}
+
+pub fn decode_header_section(sec: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> HeaderDecoded fails { CodecError } {
+    if sec.len() < 5 { fail err(ERR_TRUNCATED) }
+    let flags = sec[0]
+    let all_template = (flags & 1) != 0
+    let all_plus = (flags & 2) != 0
+    let n = read_u32_le(sec, 1).to_u64()
+    let at: u64 = 5
+    if at + 9 > sec.len() { fail err(ERR_TRUNCATED) }
+    let len_min = read_u64_le(sec, at)
+    at += 8
+    let len_bw = sec[at]
+    at += 1
+    let len_vals = Vec.with_capacity<u64>(n)
+    unpack_bits(sec, mut at, n, len_bw, mut len_vals)?
+    if at + n * 16 > sec.len() { fail err(ERR_TRUNCATED) }
+    let uuid_at = at
+    at += n * 16
+    if at + 4 > sec.len() { fail err(ERR_TRUNCATED) }
+    let rcnt = read_u32_le(sec, at).to_u64()
+    at += 4
+    if rcnt > 1000000 || at + rcnt * 20 > sec.len() { fail err(ERR_BAD_HEADER) }
+    let runid_at = at
+    at += rcnt * 20
+    let runid_idx = Vec.with_capacity<u64>(n)
+    if rcnt > 1 {
+        if at >= sec.len() { fail err(ERR_TRUNCATED) }
+        let rbw = sec[at]
+        at += 1
+        unpack_bits(sec, mut at, n, rbw, mut runid_idx)?
+        for i in 0..n {
+            if runid_idx[i] >= rcnt { fail err(ERR_BAD_HEADER) }
+        }
+    } else {
+        for _ in 0..n { runid_idx.push(0) }
+    }
+    if at + 4 > sec.len() { fail err(ERR_TRUNCATED) }
+    let scnt = read_u32_le(sec, at).to_u64()
+    at += 4
+    if scnt > 1000000 { fail err(ERR_BAD_HEADER) }
+    let sid_off = Vec.with_capacity<u32>(scnt)
+    let sid_len = Vec.with_capacity<u32>(scnt)
+    for _ in 0..scnt {
+        let l = read_varint(sec, mut at)?
+        if at + l > sec.len() { fail err(ERR_TRUNCATED) }
+        sid_off.push(at.to_u32())
+        sid_len.push(l.to_u32())
+        at += l
+    }
+    let sid_idx = Vec.with_capacity<u64>(n)
+    if scnt > 1 {
+        if at >= sec.len() { fail err(ERR_TRUNCATED) }
+        let sbw = sec[at]
+        at += 1
+        unpack_bits(sec, mut at, n, sbw, mut sid_idx)?
+        for i in 0..n {
+            if sid_idx[i] >= scnt { fail err(ERR_BAD_HEADER) }
+        }
+    } else {
+        for _ in 0..n { sid_idx.push(0) }
+    }
+    if at + 9 > sec.len() { fail err(ERR_TRUNCATED) }
+    let read_min = read_u64_le(sec, at)
+    at += 8
+    let read_bw = sec[at]
+    at += 1
+    let read_vals = Vec.with_capacity<u64>(n)
+    unpack_bits(sec, mut at, n, read_bw, mut read_vals)?
+    if at + 9 > sec.len() { fail err(ERR_TRUNCATED) }
+    let ch_min = read_u64_le(sec, at)
+    at += 8
+    let ch_bw = sec[at]
+    at += 1
+    let ch_vals = Vec.with_capacity<u64>(n)
+    unpack_bits(sec, mut at, n, ch_bw, mut ch_vals)?
+    if at + 9 > sec.len() { fail err(ERR_TRUNCATED) }
+    let time_min = read_u64_le(sec, at)
+    at += 8
+    let time_bw = sec[at]
+    at += 1
+    let time_vals = Vec.with_capacity<u64>(n)
+    unpack_bits(sec, mut at, n, time_bw, mut time_vals)?
+    // bitmaps + raw headers/plus
+    let bm_len = (n + 7) / 8
+    let tmpl_bm = Vec.with_capacity<u8>(bm_len)
+    if !all_template {
+        if at + bm_len > sec.len() { fail err(ERR_TRUNCATED) }
+        for j in 0..bm_len { tmpl_bm.push(sec[at + j]) }
+        at += bm_len
+    } else {
+        for _ in 0..bm_len { tmpl_bm.push(255) }
+    }
+    let raw_hdr_off = Vec.with_capacity<u32>(n)
+    let raw_hdr_len = Vec.with_capacity<u32>(n)
+    for r in 0..n {
+        let is_t = (tmpl_bm[r / 8] >> (r % 8).to_u8()) & 1 != 0
+        if !is_t {
+            let l = read_varint(sec, mut at)?
+            if at + l > sec.len() { fail err(ERR_TRUNCATED) }
+            raw_hdr_off.push(at.to_u32())
+            raw_hdr_len.push(l.to_u32())
+            at += l
+        } else {
+            raw_hdr_off.push(0)
+            raw_hdr_len.push(0)
+        }
+    }
+    let plus_bm = Vec.with_capacity<u8>(bm_len)
+    if !all_plus {
+        if at + bm_len > sec.len() { fail err(ERR_TRUNCATED) }
+        for j in 0..bm_len { plus_bm.push(sec[at + j]) }
+        at += bm_len
+    } else {
+        for _ in 0..bm_len { plus_bm.push(255) }
+    }
+    let raw_plus_off = Vec.with_capacity<u32>(n)
+    let raw_plus_len = Vec.with_capacity<u32>(n)
+    for r in 0..n {
+        let is_p = (plus_bm[r / 8] >> (r % 8).to_u8()) & 1 != 0
+        if !is_p {
+            let l = read_varint(sec, mut at)?
+            if at + l > sec.len() { fail err(ERR_TRUNCATED) }
+            raw_plus_off.push(at.to_u32())
+            raw_plus_len.push(l.to_u32())
+            at += l
+        } else {
+            raw_plus_off.push(0)
+            raw_plus_len.push(0)
+        }
+    }
+    if at != sec.len() { fail err(ERR_BAD_HEADER) }
+    // compute lengths and output offsets
+    let seq_lens = Vec.with_capacity<u64>(n)
+    let hdr_out_off = Vec.with_capacity<u64>(n)
+    let seq_out_off = Vec.with_capacity<u64>(n)
+    let plus_out_off = Vec.with_capacity<u64>(n)
+    let qual_out_off = Vec.with_capacity<u64>(n)
+    let hdr_lens_out = Vec.with_capacity<u64>(n)
+    let plus_lens_out = Vec.with_capacity<u64>(n)
+    let total: u64 = 0
+    for r in 0..n {
+        let is_t = (tmpl_bm[r / 8] >> (r % 8).to_u8()) & 1 != 0
+        let is_p = (plus_bm[r / 8] >> (r % 8).to_u8()) & 1 != 0
+        let sl = len_min + len_vals[r]
+        let hl: u64 = if is_t {
+            let si = sid_idx[r]
+            template_hdr_len(sid_len[si].to_u64(), read_min + read_vals[r], ch_min + ch_vals[r])
+        } else {
+            raw_hdr_len[r].to_u64()
+        }
+        let pl: u64 = if is_p { 1 } else { raw_plus_len[r].to_u64() }
+        seq_lens.push(sl)
+        hdr_lens_out.push(hl)
+        plus_lens_out.push(pl)
+        hdr_out_off.push(total)
+        total += hl + 1
+        seq_out_off.push(total)
+        total += sl + 1
+        plus_out_off.push(total)
+        total += pl + 1
+        qual_out_off.push(total)
+        total += sl + 1
+    }
+    if total != raw_len { fail err(ERR_BAD_LEN) }
+    out.clear()
+    out.resize(raw_len, 0)
+    let dst = out.slice_mut(0, raw_len)
+    for r in 0..n {
+        let is_t = (tmpl_bm[r / 8] >> (r % 8).to_u8()) & 1 != 0
+        let is_p = (plus_bm[r / 8] >> (r % 8).to_u8()) & 1 != 0
+        let ho = hdr_out_off[r]
+        if is_t {
+            let p = ho
+            dst[p] = '@'
+            p += 1
+            let ua = uuid_at + r * 16
+            for j in 0..16 {
+                p = put_hex_byte(mut dst, p, sec[ua + j])
+                if j == 3 || j == 5 || j == 7 || j == 9 {
+                    dst[p] = '-'
+                    p += 1
+                }
+            }
+            p = put_bytes(mut dst, p, b" runid=")
+            let ri = runid_idx[r]
+            let ra = runid_at + ri * 20
+            for j in 0..20 {
+                p = put_hex_byte(mut dst, p, sec[ra + j])
+            }
+            p = put_bytes(mut dst, p, b" sampleid=")
+            let si = sid_idx[r]
+            let so = sid_off[si].to_u64()
+            let sl = sid_len[si].to_u64()
+            for j in 0..sl { dst[p + j] = sec[so + j] }
+            p += sl
+            p = put_bytes(mut dst, p, b" read=")
+            p = put_dec(mut dst, p, read_min + read_vals[r])
+            p = put_bytes(mut dst, p, b" ch=")
+            p = put_dec(mut dst, p, ch_min + ch_vals[r])
+            p = put_bytes(mut dst, p, b" start_time=")
+            p = put_iso(mut dst, p, time_min + time_vals[r])
+            dst[p] = '\n'
+        } else {
+            let ro = raw_hdr_off[r].to_u64()
+            let rl = raw_hdr_len[r].to_u64()
+            for j in 0..rl { dst[ho + j] = sec[ro + j] }
+            dst[ho + rl] = '\n'
+        }
+        let po = plus_out_off[r]
+        if is_p {
+            dst[po] = '+'
+            dst[po + 1] = '\n'
+        } else {
+            let ro = raw_plus_off[r].to_u64()
+            let rl = raw_plus_len[r].to_u64()
+            for j in 0..rl { dst[po + j] = sec[ro + j] }
+            dst[po + rl] = '\n'
+        }
+        let sl = seq_lens[r]
+        dst[seq_out_off[r] + sl] = '\n'
+        dst[qual_out_off[r] + sl] = '\n'
+    }
+    HeaderDecoded {
+        n
+        seq_lens
+        seq_out_off
+        qual_out_off
+    }
+}

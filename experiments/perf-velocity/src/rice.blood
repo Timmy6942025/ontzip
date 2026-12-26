@@ -1,0 +1,354 @@
+namespace perfvel
+
+// ---------------------------------------------------------------------------
+// Rice fast-path codec: fixed delta predictor + per-chunk optimal k +
+// 12-bit peek table decode. 8 chunks per read (independent reset points).
+// ---------------------------------------------------------------------------
+
+const RICE_NCHUNK: u64 = 8
+const RICE_PEEK_BITS: u32 = 12
+const RICE_PEEK_N: u64 = 4096
+
+@inline
+@overflow(wrap)
+fn rz(r: i32) -> u32 {
+    if r >= 0 { (r << 1).to_u32() } else { ((-r << 1) - 1).to_u32() }
+}
+
+@inline
+@overflow(wrap)
+fn runz(az: u32) -> i32 {
+    ((az >> 1).to_i32()) ^ (-((az & 1).to_i32()))
+}
+
+struct BitW {
+    buf: Vec<u8>
+    acc: u64
+    nbits: u32
+}
+
+fn BitW.new() -> BitW {
+    BitW { buf: Vec.with_capacity<u8>(4096), acc: 0, nbits: 0 }
+}
+
+@overflow(wrap)
+fn BitW.push(mut w: BitW, v: u64, n: u32) {
+    if n == 0 {
+        return
+    }
+    let mask: u64 = if n >= 64 { 0xFFFFFFFFFFFFFFFF } else { (1u64 << n) - 1 }
+    w.acc |= (v & mask) << w.nbits.to_u64()
+    w.nbits += n
+    while w.nbits >= 8 {
+        w.buf.push_byte((w.acc & 0xFF).to_u8())
+        w.acc >>= 8
+        w.nbits -= 8
+    }
+}
+
+@overflow(wrap)
+fn BitW.finish(mut w: BitW) -> () {
+    if w.nbits > 0 {
+        w.buf.push_byte((w.acc & 0xFF).to_u8())
+        w.acc = 0
+        w.nbits = 0
+    }
+    let z: u64 = 0
+    while z < 8 {
+        w.buf.push_byte(0)
+        z += 1
+    }
+}
+
+/// Build 12-bit peek tables for k=0..11.
+/// entry = (r as u16) | (bits << 16); bits == 0 means escape (q+1+k > 12).
+fn build_rice_tables(mut tab: [u32]) -> () {
+    let k: u64 = 0
+    while k < 12 {
+        let peek: u64 = 0
+        while peek < RICE_PEEK_N {
+            let q: u32 = 0
+            while q < 12 && ((peek >> q.to_u64()) & 1) == 0 {
+                q += 1
+            }
+            let bits = q + 1 + k.to_u32()
+            if bits <= RICE_PEEK_BITS {
+                let rem = (peek >> (q + 1).to_u64()) & ((1u64 << k) - 1)
+                let z = (q.to_u64() << k) | rem
+                let r = runz(z.to_u32())
+                tab[k * RICE_PEEK_N + peek] = (r.to_u16().to_u32()) | (bits << 16)
+            } else {
+                tab[k * RICE_PEEK_N + peek] = 0
+            }
+            peek += 1
+        }
+        k += 1
+    }
+}
+
+/// Encode ONTR v1 bytes with Rice + fixed delta predictor.
+@overflow(wrap)
+pub fn encode_rice_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    let (n_reads, total_samples) = parse_ontr(raw)?
+    out.push_bytes(b"RICE")
+    out.push_byte(1)
+    out.push_byte(RICE_NCHUNK.to_u8())
+    out.push_u16_le(0)
+    out.push_u32_le(n_reads.to_u32())
+    out.push_u64_le(raw.len())
+    out.push_u64_le(total_samples)
+    out.push_bytes(raw[0..16])
+    let pos: u64 = 16
+    let r: u64 = 0
+    while r < n_reads {
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        out.push_bytes(raw[pos..pos + 54])
+        pos += 54 + ns * 2
+        r += 1
+    }
+    // Chunk headers: per read, 8 * (x0 i16, k u8, len u32) = 56 bytes.
+    // Then chunk bitstreams in the same order.
+    let hdr_start = out.len()
+    let hdr_total = n_reads * RICE_NCHUNK * 7
+    let z: u64 = 0
+    while z < hdr_total {
+        out.push_byte(0)
+        z += 1
+    }
+    let res = Vec.filled<i32>(1048576, 0)
+    let resv = res.view_of_mut()
+    let sums = Vec.filled<u64>(12, 0)
+    let sumsv = sums.view_of_mut()
+    let pos2: u64 = 16
+    r = 0
+    while r < n_reads {
+        let ns = rd_u32(raw, pos2 + 50).to_u64()
+        let sbase = pos2 + 54
+        let c: u64 = 0
+        while c < RICE_NCHUNK {
+            let cl = chunk_len(ns, c)
+            let st = chunk_start(ns, c)
+            let hoff = hdr_start + (r * RICE_NCHUNK + c) * 7
+            if cl == 0 {
+                let _ = hoff
+            } else {
+                let x0 = rd_i16(raw, sbase + st * 2)
+                let nres = cl - 1
+                let prev: i32 = x0
+                let i: u64 = 0
+                while i < nres {
+                    let x = rd_i16(raw, sbase + (st + 1 + i) * 2)
+                    let rr = x - prev
+                    resv[i] = rr
+                    prev = x
+                    i += 1
+                }
+                // choose k minimizing sum((z>>k)+1+k)
+                let kk: u64 = 0
+                while kk < 12 {
+                    sumsv[kk] = nres * (1 + kk)
+                    kk += 1
+                }
+                i = 0
+                while i < nres {
+                    let zz = rz(resv[i])
+                    kk = 0
+                    while kk < 12 {
+                        sumsv[kk] += (zz >> kk.to_u32()).to_u64()
+                        kk += 1
+                    }
+                    i += 1
+                }
+                let bestk: u64 = 0
+                let bestv: u64 = sumsv[0]
+                kk = 1
+                while kk < 12 {
+                    if sumsv[kk] < bestv {
+                        bestv = sumsv[kk]
+                        bestk = kk
+                    }
+                    kk += 1
+                }
+                let k = bestk.to_u32()
+                let bw = BitW.new()
+                i = 0
+                while i < nres {
+                    let zz = rz(resv[i]).to_u64()
+                    let q = (zz >> k).to_u32()
+                    let rem = zz & ((1u64 << k) - 1)
+                    if q + 1 + k <= 32 {
+                        bw.push((1u64 << q.to_u64()) | (rem << (q + 1)), q + 1 + k)
+                    } else {
+                        let qq = q
+                        while qq >= 32 {
+                            bw.push(0, 32)
+                            qq -= 32
+                        }
+                        bw.push(0, qq)
+                        bw.push(1, 1)
+                        bw.push(rem, k)
+                    }
+                    i += 1
+                }
+                bw.finish()
+                let bs = bw.buf.view_of()
+                let h = out.slice_mut(hoff, hoff + 7)
+                h[0] = (x0 & 0xFF).to_u8()
+                h[1] = ((x0 >> 8) & 0xFF).to_u8()
+                h[2] = bestk.to_u8()
+                h[3] = (bs.len() & 0xFF).to_u8()
+                h[4] = ((bs.len() >> 8) & 0xFF).to_u8()
+                h[5] = ((bs.len() >> 16) & 0xFF).to_u8()
+                h[6] = ((bs.len() >> 24) & 0xFF).to_u8()
+                out.push_bytes(bs)
+            }
+            c += 1
+        }
+        pos2 = sbase + ns * 2
+        r += 1
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+fn rice_decode_chunk(stream: [u8], tab: [u32], k: u32, x0: i32, cl: u64, mut dst: [u8], obase: u64) -> () requires tab.len() >= 12 * RICE_PEEK_N && obase + cl * 2 <= dst.len() && stream.len() >= 8 {
+    let o = obase
+    std.bytes.store_u16_le_slice(mut dst, o, x0.to_u16())
+    let prev: i32 = x0
+    let bitbuf: u64 = 0
+    let bitcnt: u32 = 0
+    let bp: u64 = 0
+    let kmask: u64 = (1u64 << k) - 1
+    let kbase = k.to_u64() * RICE_PEEK_N
+    let i: u64 = 1
+    while i < cl {
+        if bitcnt < 12 {
+            let w = std.bytes.load_u32_le(stream, bp).to_u64()
+            bitbuf |= w << bitcnt.to_u64()
+            bp += 4
+            bitcnt += 32
+        }
+        let peek = bitbuf & 0xFFF
+        let e = tab[kbase + peek]
+        let bits = e >> 16
+        if bits != 0 {
+            let r = (e & 0xFFFF).to_u16().to_i16().to_i32()
+            bitbuf >>= bits.to_u64()
+            bitcnt -= bits
+            prev += r
+            std.bytes.store_u16_le_slice(mut dst, o + i * 2, prev.to_u16())
+        } else {
+            let q: u32 = 0
+            loop {
+                if bitcnt == 0 {
+                    let w = std.bytes.load_u32_le(stream, bp).to_u64()
+                    bitbuf |= w << bitcnt.to_u64()
+                    bp += 4
+                    bitcnt += 32
+                }
+                if (bitbuf & 1) != 0 {
+                    bitbuf >>= 1
+                    bitcnt -= 1
+                    break
+                }
+                bitbuf >>= 1
+                bitcnt -= 1
+                q += 1
+            }
+            if bitcnt < k {
+                let w = std.bytes.load_u32_le(stream, bp).to_u64()
+                bitbuf |= w << bitcnt.to_u64()
+                bp += 4
+                bitcnt += 32
+            }
+            let rem = bitbuf & kmask
+            bitbuf >>= k.to_u64()
+            bitcnt -= k
+            let z = ((q.to_u64() << k) | rem).to_u32()
+            let r = runz(z)
+            prev += r
+            std.bytes.store_u16_le_slice(mut dst, o + i * 2, prev.to_u16())
+        }
+        i += 1
+    }
+}
+
+/// Decode RICE payload into out (appending raw_len bytes).
+@overflow(wrap)
+pub fn decode_rice_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    if comp.len() < 28 {
+        fail CodecError.BadInput
+    }
+    if comp[0] != 'R' || comp[1] != 'I' || comp[2] != 'C' || comp[3] != 'E' {
+        fail CodecError.BadInput
+    }
+    if comp[4] != 1 || comp[5] != RICE_NCHUNK.to_u8() {
+        fail CodecError.BadInput
+    }
+    if rd_u64(comp, 12) != raw_len {
+        fail CodecError.BadInput
+    }
+    let n_reads = rd_u32(comp, 8).to_u64()
+    let pos: u64 = 28
+    if pos + 16 > comp.len() {
+        fail CodecError.BadInput
+    }
+    let ontr_hdr = comp[pos..pos + 16]
+    pos += 16
+    let meta_start = pos
+    if n_reads > (comp.len() - pos) / 54 {
+        fail CodecError.BadInput
+    }
+    pos += n_reads * 54
+    let hdr_start = pos
+    if n_reads > (comp.len() - pos) / (RICE_NCHUNK * 7) {
+        fail CodecError.BadInput
+    }
+    pos += n_reads * RICE_NCHUNK * 7
+    let tab = Vec.filled<u32>(12 * RICE_PEEK_N, 0)
+    build_rice_tables(mut tab.view_of_mut())
+    let tabv = tab.view_of()
+    out.resize(raw_len, 0)
+    let dst = out.slice_mut(0, raw_len)
+    let i0: u64 = 0
+    while i0 < 16 {
+        dst[i0] = ontr_hdr[i0]
+        i0 += 1
+    }
+    let outpos: u64 = 16
+    let r: u64 = 0
+    while r < n_reads {
+        let mo = meta_start + r * 54
+        let ns = rd_u32(comp, mo + 50).to_u64()
+        let i1: u64 = 0
+        while i1 < 54 {
+            dst[outpos + i1] = comp[mo + i1]
+            i1 += 1
+        }
+        outpos += 54
+        let sbase = outpos
+        let c: u64 = 0
+        while c < RICE_NCHUNK {
+            let hoff = hdr_start + (r * RICE_NCHUNK + c) * 7
+            let x0 = rd_i16(comp, hoff)
+            let k = comp[hoff + 2].to_u32()
+            let blen = rd_u32(comp, hoff + 3).to_u64()
+            let cl = chunk_len(ns, c)
+            if cl > 0 {
+                if pos + blen > comp.len() {
+                    fail CodecError.BadInput
+                }
+                let stream = comp[pos..pos + blen]
+                let st = chunk_start(ns, c)
+                rice_decode_chunk(stream, tabv, k, x0, cl, mut dst, sbase + st * 2)
+                pos += blen
+            }
+            c += 1
+        }
+        outpos = sbase + ns * 2
+        r += 1
+    }
+    if outpos != raw_len {
+        fail CodecError.BadInput
+    }
+}

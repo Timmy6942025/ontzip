@@ -1,0 +1,107 @@
+namespace sigfast
+
+/// LSB-first bit writer for Golomb-Rice streams.
+pub struct BitWriter {
+    out: std.bytes.Bytes
+    acc: u64
+    nbits: u32
+}
+
+pub fn BitWriter.new() -> BitWriter {
+    BitWriter { out: std.bytes.Bytes.new(), acc: 0, nbits: 0 }
+}
+
+@inline
+@overflow(wrap)
+pub fn BitWriter.flush_bytes(mut w: BitWriter) {
+    while w.nbits >= 8 {
+        w.out.push_byte((w.acc & 0xff).to_u8())
+        w.acc >>= 8
+        w.nbits -= 8
+    }
+}
+
+@inline
+@overflow(wrap)
+pub fn BitWriter.write_bits(mut w: BitWriter, v: u64, n: u32) {
+    w.acc |= v << w.nbits
+    w.nbits += n
+    w.flush_bytes()
+}
+
+/// Write q zero bits followed by a one bit.
+@inline
+@overflow(wrap)
+pub fn BitWriter.write_unary(mut w: BitWriter, q: u32) {
+    w.acc |= 1u64 << (w.nbits + q)
+    w.nbits += q + 1
+    w.flush_bytes()
+}
+
+/// Flush remaining bits and append 8 zero bytes so the reader can always refill 32 bits.
+pub fn BitWriter.finish(move w: BitWriter) -> std.bytes.Bytes {
+    if w.nbits > 0 {
+        w.out.push_byte((w.acc & 0xff).to_u8())
+        w.acc = 0
+        w.nbits = 0
+    }
+    let i: u64 = 0
+    while i < 8 {
+        w.out.push_byte(0)
+        i += 1
+    }
+    w.out
+}
+
+/// LSB-first bit reader with 32-bit refills.
+struct BitReader {
+    pos: u64
+    acc: u64
+    nbits: u32
+}
+
+fn BitReader.new() -> BitReader {
+    BitReader { pos: 0, acc: 0, nbits: 0 }
+}
+
+/// Refill 32 bits; the stream has 8 zero padding bytes so pos+4 <= d.len() holds.
+@inline
+@overflow(wrap)
+fn BitReader.refill32(mut r: BitReader, d: [u8]) {
+    let w = read_u32_le(d, r.pos)
+    r.acc |= w.to_u64() << r.nbits
+    r.nbits += 32
+    r.pos += 4
+}
+
+/// Read a unary quotient (q zeros then a one); returns 32 for the escape prefix.
+@inline
+@overflow(wrap)
+fn BitReader.read_unary(mut r: BitReader, d: [u8]) -> u32 {
+    while r.nbits <= 32 {
+        r.refill32(d)
+    }
+    let tz = std.u64.trailing_zeros(r.acc)
+    if tz >= 32 {
+        r.acc >>= 33
+        r.nbits -= 33
+        32
+    } else {
+        r.acc >>= (tz + 1)
+        r.nbits -= (tz + 1).to_u32()
+        tz.to_u32()
+    }
+}
+
+@inline
+@overflow(wrap)
+fn BitReader.read_bits(mut r: BitReader, d: [u8], n: u32) -> u32 {
+    if r.nbits < n {
+        r.refill32(d)
+    }
+    let mask = (1u64 << n) - 1
+    let v = (r.acc & mask).to_u32()
+    r.acc >>= n
+    r.nbits -= n
+    v
+}

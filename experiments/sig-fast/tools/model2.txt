@@ -1,0 +1,4 @@
+samples=69097518 H0=6.6226 steps=0.1509
+act_age2     nctx=16  H0=0.0000  rice_mean_k=6.8722  rice_oracle=6.8163  rans=6.6485  rans+table=6.6504
+act_sign     nctx=24  H0=0.0000  rice_mean_k=6.9201  rice_oracle=6.8250  rans=6.6573  rans+table=6.6601
+act_age4     nctx=32  H0=0.0000  rice_mean_k=6.9009  rice_oracle=6.8131  rans=6.6419  rans+table=6.6457

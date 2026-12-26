@@ -1,0 +1,4 @@
+Package {
+    name: "xcompile_hello"
+    entry: "xcompile_hello.main"
+}

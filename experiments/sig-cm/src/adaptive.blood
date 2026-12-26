@@ -1,0 +1,131 @@
+// Codec (d): adaptive multi-symbol range coder with per-context Fenwick frequency tables
+// updated online (no static tables). Alphabet 64 (high part u >> 4, 63 = escape), low 4 bits raw.
+namespace sig_cm
+
+const AD_NCTX: u64 = 5670
+const AD_A: u64 = 64
+
+priv fn encode_adaptive_body(raw: [u8], p: Parsed, mut out: std.bytes.Bytes, codec_id: u8) {
+    write_header(raw, p, codec_id, mut out)
+    let params = Vec.with_capacity<ReadParams>(p.n_reads)
+    for r in 0..p.n_reads {
+        params.push(read_params(raw, p.samp_off[r], p.nsamp[r].to_u64()))
+    }
+    write_read_params(params, mut out)
+    let rc_len_off = out.len()
+    out.push_u64_le(0)
+    let raw_len_off = out.len()
+    out.push_u64_le(0)
+    let rc_start = out.len()
+    let fw = fenwick_new(AD_NCTX, AD_A)
+    let enc = rc_enc_new()
+    let bw = bitw_new()
+    let raw_out = std.bytes.Bytes.with_capacity(raw.len() / 4 + 64)
+    for r in 0..p.n_reads {
+        let n = p.nsamp[r].to_u64()
+        if n <= 1 { continue }
+        let soff = p.samp_off[r]
+        let pr = params[r]
+        let pred = pred_init(pr.first.to_i32(), pr.sq.to_i32())
+        let mean32 = pr.mean.to_i32()
+        let i: u64 = 1
+        while i < n {
+            let x = rd_i16(raw, soff + i * 2).to_i32()
+            let prnd = pred_round(pred)
+            let ri = x - prnd
+            let u = zigzag(ri)
+            let hv = u >> 4
+            let ctx = ctx_of(pred, mean32)
+            let sym: u32 = if hv >= 63 { 63 } else { hv }
+            let cum = fenwick_cum(fw, ctx, sym)
+            let freq = fw.freq[ctx * AD_A + sym.to_u64()].to_u32()
+            let tot = fw.tot[ctx]
+            rc_enc_symbol(mut enc, mut out, cum, freq, tot)
+            fenwick_update(mut fw, ctx, sym)
+            if hv >= 63 {
+                bitw_put(mut bw, mut raw_out, u.to_u64(), 17)
+            } else {
+                bitw_put(mut bw, mut raw_out, (u & 15).to_u64(), 4)
+            }
+            pred_update(mut pred, x, ri)
+            i += 1
+        }
+    }
+    rc_enc_flush(mut enc, mut out)
+    let rc_len = out.len() - rc_start
+    bitw_flush(mut bw, mut raw_out)
+    let raw_bytes = raw_out.len()
+    out.push_bytes(raw_out.view_of())
+    out.put_u64_le(rc_len_off, rc_len)
+    out.put_u64_le(raw_len_off, raw_bytes)
+}
+
+priv fn decode_adaptive_body(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes, codec_id: u8) fails { CodecError } {
+    let h = read_header(comp)?
+    if h.codec != codec_id { fail CodecError.BadTable }
+    if h.raw_len != raw_len { fail CodecError.BadLength }
+    let (params, after_params) = read_read_params(comp, h)?
+    let rc_len_off = after_params
+    if rc_len_off + 16 > comp.len() { fail CodecError.Truncated }
+    let rc_len = rd_u64(comp, rc_len_off)
+    let raw_bytes = rd_u64(comp, rc_len_off + 8)
+    let rc_start = rc_len_off + 16
+    if rc_start > comp.len() || rc_len > comp.len() - rc_start { fail CodecError.Truncated }
+    let raw_start = rc_start + rc_len
+    if raw_bytes > comp.len() - raw_start { fail CodecError.Truncated }
+    if raw_start + raw_bytes != comp.len() { fail CodecError.BadLength }
+    let dec = rc_dec_new(comp, rc_start, raw_start)?
+    let br = bitr_new(raw_start, raw_start + raw_bytes)
+    let fw = fenwick_new(AD_NCTX, AD_A)
+    if raw_len < 16 { fail CodecError.BadLength }
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let dst = out.slice_mut(base_out, base_out + raw_len)
+    for i in 0..16 {
+        dst[i] = comp[32 + i]
+    }
+    let out_pos: u64 = 16
+    for r in 0..h.n_reads {
+        let mo = h.meta_start + r * 54
+        if out_pos + 54 > raw_len { fail CodecError.BadLength }
+        for j in 0..54 {
+            dst[out_pos + j] = comp[mo + j]
+        }
+        out_pos += 54
+        let n = rd_u32(comp, mo + 50).to_u64()
+        if n == 0 { continue }
+        let pr = params[r]
+        if out_pos + 2 > raw_len { fail CodecError.BadLength }
+        put_i16_le(mut dst, out_pos, pr.first.to_i32())
+        out_pos += 2
+        if n <= 1 { continue }
+        let pred = pred_init(pr.first.to_i32(), pr.sq.to_i32())
+        let mean32 = pr.mean.to_i32()
+        let i: u64 = 1
+        while i < n {
+            let ctx = ctx_of(pred, mean32)
+            let tot = fw.tot[ctx]
+            let target = rc_dec_get_freq(mut dec, tot)
+            let (sym, cum, freq) = fenwick_find(fw, ctx, target)?
+            rc_dec_update(mut dec, comp, cum, freq)?
+            fenwick_update(mut fw, ctx, sym)
+            let u: u32 = if sym == 63 {
+                bitr_get(mut br, comp, 17)?.to_u32()
+            } else {
+                let low = bitr_get(mut br, comp, 4)?.to_u32()
+                (sym << 4) | low
+            }
+            let ri = unzigzag(u)
+            let prnd = pred_round(pred)
+            let x = prnd + ri
+            if x < -32768 || x > 32767 { fail CodecError.BadStream }
+            if out_pos + 2 > raw_len { fail CodecError.BadLength }
+            put_i16_le(mut dst, out_pos, x)
+            out_pos += 2
+            pred_update(mut pred, x, ri)
+            i += 1
+        }
+    }
+    if out_pos != raw_len { fail CodecError.BadLength }
+    if br.pos != br.end || br.n >= 8 { fail CodecError.BadStream }
+}

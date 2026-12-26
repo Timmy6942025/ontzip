@@ -1,0 +1,212 @@
+namespace sigspd
+
+fn put_record(mut out: std.bytes.Bytes, vals: [i32]) {
+    let meta = std.bytes.Bytes.zeroed(54)
+    meta.put_u32_le(50, vals.len().to_u32())
+    out.push_bytes(meta.view_of())
+    for i in 0..vals.len() {
+        let u = vals[i].to_i16().to_u16()
+        out.push_byte((u & 0xff).to_u8())
+        out.push_byte((u >> 8).to_u8())
+    }
+}
+
+fn put_raw_record(mut out: std.bytes.Bytes, samples: [u8]) {
+    let meta = std.bytes.Bytes.zeroed(54)
+    meta.put_u32_le(50, (samples.len() / 2).to_u32())
+    out.push_bytes(meta.view_of())
+    out.push_bytes(samples)
+}
+
+fn put_ontr_header(mut out: std.bytes.Bytes, n_records: u64) {
+    out.push_bytes(b"ONTR")
+    out.push_u32_le(1)
+    out.push_u64_le(n_records)
+}
+
+fn roundtrip(raw: [u8], mode: u8) -> bool fails { CodecError } {
+    let comp = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    encode_block_mode(raw, true, mode, mut comp)?
+    let dec = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    decode_into(comp.view_of(), raw.len(), mut dec)?
+    dec.len() == raw.len() && std.bytes.eq(dec.view_of(), raw)
+}
+
+test "zigzag roundtrip" {
+    for i in 0..65536u64 {
+        let x = i.to_i32() - 32768
+        assert unzigzag(zigzag(x)) == x
+    }
+    assert zigzag(0) == 0
+    assert zigzag(-1) == 1
+    assert zigzag(1) == 2
+    assert unzigzag(1) == -1
+}
+
+test "predictor step and contexts" {
+    let p = Pred.init(100)
+    assert p.pred() == 100
+    assert p.ctx4() == 2
+    let l1 = p.update(10)
+    assert l1 == 105
+    assert p.ctx4() == 1
+    let l2 = p.update(100)
+    assert l2 == 205
+    assert p.ctx4() == 3
+    let l3 = p.update(-4)
+    assert l3 == 203
+    assert p.ctx4() == 0
+    assert p.pred() == 203
+}
+
+test "varint roundtrip" {
+    let vals = [0u64, 1, 127, 128, 300, 16383, 16384, 65535, 1_000_000, 0xffffffff, 0xffffffffffffffff]
+    for i in 0..vals.len() {
+        let b = std.bytes.Bytes.with_capacity(16)
+        push_varint(mut b, vals[i])
+        let (v, pos) = read_varint(b.view_of(), 0)?
+        assert v == vals[i]
+        assert pos == b.len()
+    }
+}
+
+test "roundtrip small both modes" {
+    let raw = std.bytes.Bytes.with_capacity(4096)
+    put_ontr_header(mut raw, 2)
+    put_record(mut raw, [100, 101, 99, 100, 102, 98, 100, 100])
+    let vals = Vec.with_capacity<i32>(300)
+    for i in 0..300u64 {
+        vals.push((i % 50).to_i32() - 25)
+    }
+    put_record(mut raw, vals.view_of())
+    assert roundtrip(raw.view_of(), MODE_RICE)?
+    assert roundtrip(raw.view_of(), MODE_RANS)?
+}
+
+test "roundtrip edge cases both modes" {
+    // empty ONTR (header only)
+    let empty = std.bytes.Bytes.with_capacity(64)
+    put_ontr_header(mut empty, 0)
+    assert roundtrip(empty.view_of(), MODE_RICE)?
+    assert roundtrip(empty.view_of(), MODE_RANS)?
+    // zero-sample record
+    let zr = std.bytes.Bytes.with_capacity(128)
+    put_ontr_header(mut zr, 1)
+    put_raw_record(mut zr, [])
+    assert roundtrip(zr.view_of(), MODE_RICE)?
+    assert roundtrip(zr.view_of(), MODE_RANS)?
+    // one sample
+    let one = std.bytes.Bytes.with_capacity(128)
+    put_ontr_header(mut one, 1)
+    put_record(mut one, [1234])
+    assert roundtrip(one.view_of(), MODE_RICE)?
+    assert roundtrip(one.view_of(), MODE_RANS)?
+    // max int16
+    let mx = std.bytes.Bytes.with_capacity(256)
+    put_ontr_header(mut mx, 1)
+    put_record(mut mx, [32767, -32768, 32767, -32768, 0, -1, 1, -32768, 32767, 32767, -32768])
+    assert roundtrip(mx.view_of(), MODE_RICE)?
+    assert roundtrip(mx.view_of(), MODE_RANS)?
+    // all zero
+    let zeros = Vec.filled<i32>(4096, 0)
+    let az = std.bytes.Bytes.with_capacity(9000)
+    put_ontr_header(mut az, 1)
+    put_record(mut az, zeros.view_of())
+    assert roundtrip(az.view_of(), MODE_RICE)?
+    assert roundtrip(az.view_of(), MODE_RANS)?
+    // multi record
+    let mr = std.bytes.Bytes.with_capacity(4096)
+    put_ontr_header(mut mr, 3)
+    put_record(mut mr, [5])
+    let b = Vec.with_capacity<i32>(17)
+    for i in 0..17u64 {
+        b.push(i.to_i32() * 3 - 20)
+    }
+    put_record(mut mr, b.view_of())
+    put_record(mut mr, vals_300())
+    assert roundtrip(mr.view_of(), MODE_RICE)?
+    assert roundtrip(mr.view_of(), MODE_RANS)?
+}
+
+fn vals_300() -> Vec<i32> {
+    let v = Vec.with_capacity<i32>(300)
+    for i in 0..300u64 {
+        v.push((i % 50).to_i32() - 25)
+    }
+    v
+}
+
+test "block without ontr header" {
+    let raw = std.bytes.Bytes.with_capacity(4096)
+    put_record(mut raw, [10, 12, 11, 13, 9, 10, 12, 11])
+    let comp = std.bytes.Bytes.with_capacity(1024)
+    encode_block_mode(raw.view_of(), false, MODE_RANS, mut comp)?
+    let dec = std.bytes.Bytes.with_capacity(1024)
+    decode_into(comp.view_of(), raw.len(), mut dec)?
+    assert dec.len() == raw.len()
+    assert std.bytes.eq(dec.view_of(), raw.view_of())
+}
+
+test "corrupt fails cleanly" {
+    let raw = std.bytes.Bytes.with_capacity(1024)
+    put_ontr_header(mut raw, 1)
+    put_record(mut raw, [100, 101, 99, 100, 102, 98, 100, 100])
+    let comp = std.bytes.Bytes.with_capacity(1024)
+    encode_rans_into(raw.view_of(), mut comp)?
+    let dec = std.bytes.Bytes.with_capacity(1024)
+    // bad magic
+    let bad = std.bytes.Bytes.with_capacity(comp.len())
+    bad.push_bytes(comp.view_of())
+    bad.put_u32_le(0, 0)
+    let r1 = try { decode_into(bad.view_of(), raw.len(), mut dec)?; false } catch {
+        CodecError.BadMagic => true
+        CodecError.BadVersion { .. } | CodecError.Truncated | CodecError.Invalid { .. } => false
+    }
+    assert r1
+    // truncated
+    let r2 = try { decode_into(comp.view_of()[0..comp.len() - 5], raw.len(), mut dec)?; false } catch {
+        CodecError.BadMagic | CodecError.BadVersion { .. } | CodecError.Truncated | CodecError.Invalid { .. } => true
+    }
+    assert r2
+    // wrong raw length
+    let r3 = try { decode_into(comp.view_of(), raw.len() + 2, mut dec)?; false } catch {
+        CodecError.BadMagic | CodecError.BadVersion { .. } | CodecError.Truncated | CodecError.Invalid { .. } => true
+    }
+    assert r3
+}
+
+test "parallel decode matches single" {
+    let raw = std.bytes.Bytes.with_capacity(200_000)
+    put_ontr_header(mut raw, 3)
+    let na: u64 = 8192 * 3 + 100
+    let a = Vec.with_capacity<i32>(na)
+    for i in 0..na {
+        a.push((((i / 32) % 200) * 10).to_i32() - 1000 + (i % 11).to_i32() - 5)
+    }
+    put_record(mut raw, a.view_of())
+    let nb: u64 = 8192 * 2 + 7
+    let b = Vec.with_capacity<i32>(nb)
+    for i in 0..nb {
+        b.push((i % 37).to_i32() - 18)
+    }
+    put_record(mut raw, b.view_of())
+    put_record(mut raw, [1, 2, 3, 4, 5])
+    for mode in [MODE_RICE, MODE_RANS] {
+        let comp = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+        encode_block_mode(raw.view_of(), true, mode, mut comp)?
+        let dec1 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+        decode_into(comp.view_of(), raw.len(), mut dec1)?
+        assert dec1.len() == raw.len()
+        assert std.bytes.eq(dec1.view_of(), raw.view_of())
+        provide { std.tasks.PoolTasks } {
+            let dec2 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+            decode_block_parallel(comp.view_of(), raw.len(), 2, mut dec2)?
+            assert dec2.len() == raw.len()
+            assert std.bytes.eq(dec2.view_of(), raw.view_of())
+            let dec3 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+            decode_block_parallel(comp.view_of(), raw.len(), 4, mut dec3)?
+            assert dec3.len() == raw.len()
+            assert std.bytes.eq(dec3.view_of(), raw.view_of())
+        }
+    }
+}

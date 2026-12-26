@@ -1,0 +1,26 @@
+loaded 1.3350639343261719
+neighbor dist 1 heldout 3.141120 plugin 3.139235 H_mm 3.140119
+neighbor dist 2 heldout 3.823036 plugin 3.820010 H_mm 3.821049
+neighbor dist 3 heldout 4.296985 plugin 4.293013 H_mm 4.294160
+neighbor dist 4 heldout 4.587231 plugin 4.582510 H_mm 4.583733
+neighbor dist 8 heldout 4.889776 plugin 4.884235 H_mm 4.885599
+neighbor dist 16 heldout 5.021425 plugin 5.015518 H_mm 5.016951
+stride 2 phase0 n 61507236 order1 heldout 4.330591 order2 heldout 4.292571 plugin 4.284675 H_mm 4.286503
+  level dist 1 n 61505324 heldout 3.143305 plugin 3.138330 H_mm 3.139873
+STRIDE 2 TOTAL bits/qual 3.717947
+stride 4 phase0 n 30754591 order1 heldout 4.798263 order2 heldout 4.793120 plugin 4.774965 H_mm 4.778804
+  level dist 2 n 30752645 heldout 3.829213 plugin 3.816869 H_mm 3.820078
+  level dist 1 n 61505324 heldout 3.143305 plugin 3.138330 H_mm 3.139873
+STRIDE 4 TOTAL bits/qual 3.727252
+stride 8 phase0 n 15378268 order1 heldout 4.994598 order2 heldout 4.990876 plugin 4.956446 H_mm 4.964045
+  level dist 4 n 15376323 heldout 4.604753 plugin 4.574789 H_mm 4.581564
+  level dist 2 n 30752645 heldout 3.829213 plugin 3.816869 H_mm 3.820078
+  level dist 1 n 61505324 heldout 3.143305 plugin 3.138330 H_mm 3.139873
+STRIDE 8 TOTAL bits/qual 3.728429
+stride 16 phase0 n 7690124 order1 heldout 5.078036 order2 heldout 5.081709 plugin 5.018764 H_mm 5.032896
+  level dist 8 n 7688144 heldout 4.924136 plugin 4.865373 H_mm 4.878797
+  level dist 4 n 15376323 heldout 4.604753 plugin 4.574789 H_mm 4.581564
+  level dist 2 n 30752645 heldout 3.829213 plugin 3.816869 H_mm 3.820078
+  level dist 1 n 61505324 heldout 3.143305 plugin 3.138330 H_mm 3.139873
+STRIDE 16 TOTAL bits/qual 3.729936
+done 115.46699905395508

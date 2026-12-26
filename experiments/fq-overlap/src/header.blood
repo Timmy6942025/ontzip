@@ -1,0 +1,494 @@
+namespace fqoverlap
+
+@derive(Copy)
+pub struct Tok {
+    kind: u8,
+    start: u64,
+    len: u64,
+    val: u64,
+    width: u64,
+    zero_pad: u8,
+}
+
+pub struct Shape {
+    n_tokens: u64,
+    last: Vec<u64>,
+}
+
+pub struct HdrOut {
+    data: Vec<u8>,
+    lens: Vec<u64>,
+}
+
+fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+fn is_hex(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+}
+
+fn hex_val(c: u8) -> u64 {
+    if c <= '9' { (c - '0').to_u64() } else { (c - 'a').to_u64() + 10 }
+}
+
+const CH_0: u8 = '0'
+const CH_A: u8 = 'a'
+
+fn hex_char(v: u64) -> u8 {
+    if v < 10 { (CH_0.to_u64() + v).to_u8() } else { (CH_A.to_u64() + v - 10).to_u8() }
+}
+
+fn is_uuid_at(d: [u8], i: u64, b: u64) -> bool {
+    if i + 36 > b { return false }
+    let pat: [u8; 36] = [1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    for t in 0..36 {
+        let c = d[i + t]
+        if pat[t] == 0 {
+            if c != '-' { return false }
+        } else {
+            if !is_hex(c) { return false }
+        }
+    }
+    true
+}
+
+fn tokenize(d: [u8], a: u64, b: u64, mut toks: Vec<Tok>) {
+    let i = a
+    let lit_start = a
+    while i < b {
+        let c = d[i]
+        if is_hex(c) && is_uuid_at(d, i, b) {
+            if i > lit_start {
+                toks.push(Tok { kind: 0, start: lit_start, len: i - lit_start, val: 0, width: 0, zero_pad: 0 })
+            }
+            toks.push(Tok { kind: 3, start: i, len: 36, val: 0, width: 0, zero_pad: 0 })
+            i += 36
+            lit_start = i
+            continue
+        }
+        if is_hex(c) {
+            let j = i
+            let all_digits: bool = true
+            let has_digit: bool = false
+            while j < b && is_hex(d[j]) {
+                if is_digit(d[j]) { has_digit = true } else { all_digits = false }
+                j += 1
+            }
+            let len = j - i
+            if all_digits && len <= 19 {
+                if i > lit_start {
+                    toks.push(Tok { kind: 0, start: lit_start, len: i - lit_start, val: 0, width: 0, zero_pad: 0 })
+                }
+                let v: u64 = 0
+                for t in 0..len {
+                    v = v * 10 + (d[i + t] - '0').to_u64()
+                }
+                let zp: u8 = if len > 1 && d[i] == '0' { 1 } else { 0 }
+                toks.push(Tok { kind: 1, start: i, len: len, val: v, width: len, zero_pad: zp })
+                i = j
+                lit_start = i
+                continue
+            }
+            if has_digit && len >= 4 {
+                if i > lit_start {
+                    toks.push(Tok { kind: 0, start: lit_start, len: i - lit_start, val: 0, width: 0, zero_pad: 0 })
+                }
+                let v: u64 = 0
+                if len <= 16 {
+                    for t in 0..len {
+                        v = (v << 4) | hex_val(d[i + t])
+                    }
+                }
+                toks.push(Tok { kind: 2, start: i, len: len, val: v, width: 0, zero_pad: 0 })
+                i = j
+                lit_start = i
+                continue
+            }
+            i = j
+            continue
+        }
+        i += 1
+    }
+    if b > lit_start {
+        toks.push(Tok { kind: 0, start: lit_start, len: b - lit_start, val: 0, width: 0, zero_pad: 0 })
+    }
+}
+
+fn build_shape_key(d: [u8], toks: [Tok], mut key: Vec<u8>) {
+    key.clear()
+    put_varint_vec(mut key, toks.len())
+    for t in toks {
+        key.push(t.kind)
+        if t.kind == 0 {
+            put_varint_vec(mut key, t.len)
+            for u in 0..t.len {
+                key.push(d[t.start + u])
+            }
+        } else if t.kind == 1 {
+            put_varint_vec(mut key, t.width)
+            key.push(t.zero_pad)
+        } else if t.kind == 2 {
+            put_varint_vec(mut key, t.len)
+        }
+    }
+}
+
+fn fnv1a(d: [u8], a: u64, b: u64) -> u64 {
+    let h: u64 = 14695981039346656037
+    for i in a..b {
+        h = (h ^ d[i].to_u64()).wrapping_mul(1099511628211)
+    }
+    h
+}
+
+fn same_bytes(d: [u8], a1: u64, b1: u64, a2: u64, b2: u64) -> bool {
+    if b1 - a1 != b2 - a2 { return false }
+    for i in 0..(b1 - a1) {
+        if d[a1 + i] != d[a2 + i] { return false }
+    }
+    true
+}
+
+fn write_hex_bytes(d: [u8], start: u64, len: u64, mut out: std.bytes.Bytes) {
+    let nbytes = (len + 1) / 2
+    for t in 0..nbytes {
+        let hi_i = t * 2
+        let lo_i = t * 2 + 1
+        let hi: u64 = if hi_i < len { hex_val(d[start + hi_i]) } else { 0 }
+        let lo: u64 = if lo_i < len { hex_val(d[start + lo_i]) } else { 0 }
+        out.push_byte(((hi << 4) | lo).to_u8())
+    }
+}
+
+fn write_uuid_bytes(d: [u8], start: u64, mut out: std.bytes.Bytes) {
+    let nib: u64 = 0
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < 36 {
+        let c = d[start + i]
+        if c != '-' {
+            nib = (nib << 4) | hex_val(c)
+            count += 1
+            if count % 2 == 0 {
+                out.push_byte(nib.to_u8())
+                nib = 0
+            }
+        }
+        i += 1
+    }
+}
+
+pub fn encode_hdrs(hdrs: [u8], hdr_lens: [u64], mut out: std.bytes.Bytes) {
+    let n = hdr_lens.len()
+    let stream = std.bytes.Bytes.with_capacity(hdrs.len() + n * 8)
+    let shape_map: Map<Vec<u8>, u64> = Map.new()
+    let shapes: Vec<Shape> = []
+    let key: Vec<u8> = Vec.with_capacity(256)
+    let toks: Vec<Tok> = Vec.with_capacity(64)
+    // long-hex dictionary
+    let hd_data: Vec<u8> = Vec.with_capacity(256)
+    let hd_offs: Vec<u64> = Vec.with_capacity(16)
+    let hd_lens: Vec<u64> = Vec.with_capacity(16)
+    let hd_index: Map<u64, u64> = Map.new()
+    let off: u64 = 0
+    for r in 0..n {
+        let L = hdr_lens[r]
+        let a = off
+        let b = off + L
+        off = b
+        toks.clear()
+        tokenize(hdrs, a, b, mut toks)
+        build_shape_key(hdrs, toks, mut key)
+        let sid_opt = shape_map.lookup(key)
+        let sid: u64 = 0
+        if sid_opt is .Some(v) {
+            sid = v
+            put_varint(mut stream, sid + 1)
+        } else {
+            sid = shapes.len()
+            let last = Vec.filled<u64>(toks.len(), 0)
+            shapes.push(Shape { n_tokens: toks.len(), last })
+            shape_map.insert(key.clone(), sid)
+            put_varint(mut stream, 0)
+            // emit shape descriptor
+            put_varint(mut stream, toks.len())
+            for t in toks {
+                stream.push_byte(t.kind)
+                if t.kind == 0 {
+                    put_varint(mut stream, t.len)
+                    for u in 0..t.len {
+                        stream.push_byte(hdrs[t.start + u])
+                    }
+                } else if t.kind == 1 {
+                    put_varint(mut stream, t.width)
+                    stream.push_byte(t.zero_pad)
+                } else if t.kind == 2 {
+                    put_varint(mut stream, t.len)
+                }
+            }
+        }
+        // emit values
+        for ti in 0..toks.len() {
+            let t = toks[ti]
+            if t.kind == 1 {
+                let last = shapes[sid].last[ti]
+                let delta = t.val.wrapping_sub(last).to_i64()
+                put_varint(mut stream, zigzag_enc(delta))
+                shapes[sid].last.items.set(ti, t.val)
+            } else if t.kind == 2 {
+                if t.len <= 16 {
+                    let nbytes = (t.len + 1) / 2
+                    for u in 0..nbytes {
+                        let shift = (nbytes - 1 - u) * 8
+                        stream.push_byte(((t.val >> shift) & 255).to_u8())
+                    }
+                } else {
+                    // dictionary lookup with linear probing
+                    let h = fnv1a(hdrs, t.start, t.start + t.len)
+                    let probe: u64 = 0
+                    let found: i64 = -1
+                    let slot: u64 = 0
+                    while probe < 64 {
+                        let k = h.wrapping_add(probe)
+                        if hd_index.lookup(k) is .Some(id0) {
+                            let idv: u64 = id0
+                            if same_bytes(hdrs, t.start, t.start + t.len, hd_offs[idv], hd_offs[idv] + hd_lens[idv]) {
+                                found = idv.to_i64()
+                                break
+                            }
+                            probe += 1
+                        } else {
+                            slot = k
+                            break
+                        }
+                    }
+                    if found >= 0 {
+                        put_varint(mut stream, found.to_u64() + 1)
+                    } else {
+                        put_varint(mut stream, 0)
+                        write_hex_bytes(hdrs, t.start, t.len, mut stream)
+                        let id = hd_offs.len()
+                        hd_offs.push(hd_data.len())
+                        hd_lens.push(t.len)
+                        for u in 0..t.len {
+                            hd_data.push(hdrs[t.start + u])
+                        }
+                        hd_index.insert(slot, id)
+                    }
+                }
+            } else if t.kind == 3 {
+                write_uuid_bytes(hdrs, t.start, mut stream)
+            }
+        }
+    }
+    let raw = stream.view_of()
+    // compress with order-0 byte rANS
+    let tcounts = Vec.filled<u64>(256, 0)
+    for i in 0..raw.len() {
+        let b = raw[i].to_u64()
+        tcounts[b] = tcounts[b] + 1
+    }
+    let tfreqs = Vec.filled<u16>(256, 0)
+    quantize_counts(tcounts, mut tfreqs, 256, 4096)
+    let tcums = Vec.filled<u16>(256, 0)
+    build_cums(tfreqs, mut tcums, 256)
+    let tslot = Vec.filled<u8>(4096, 0)
+    build_slot_table(tfreqs, tcums, mut tslot, 256)
+    let cap = raw.len() * 2 + 64
+    let buf = Vec.filled<u8>(cap, 0)
+    let pos = byte_rans_encode(raw, tfreqs, tcums, mut buf, cap)
+    let comp = buf[pos..cap]
+
+    put_varint(mut out, n)
+    put_varint(mut out, raw.len())
+    put_varint(mut out, comp.len())
+    for i in 0..256 {
+        out.push_u16_le(tfreqs[i])
+    }
+    out.push_bytes(comp)
+}
+
+pub fn decode_hdrs(d: [u8], mut pos: u64) -> HdrOut fails { CodecError } {
+    let n = read_varint(d, mut pos)?
+    let raw_len = read_varint(d, mut pos)?
+    let comp_len = read_varint(d, mut pos)?
+    if raw_len > 67108864 { fail .Corrupt }
+    if n > raw_len { fail .Corrupt }
+    let tfreqs = Vec.filled<u16>(256, 0)
+    for i in 0..256 {
+        if pos + 2 > d.len() { fail .Corrupt }
+        tfreqs[i] = d[pos].to_u16() | (d[pos + 1].to_u16() << 8)
+        pos += 2
+    }
+    if !valid_freqs(tfreqs, 256, 4096) { fail .Corrupt }
+    let tcums = Vec.filled<u16>(256, 0)
+    build_cums(tfreqs, mut tcums, 256)
+    let tslot = Vec.filled<u8>(4096, 0)
+    build_slot_table(tfreqs, tcums, mut tslot, 256)
+    if pos + comp_len > d.len() { fail .Corrupt }
+    let raw = Vec.filled<u8>(raw_len, 0)
+    let used = byte_rans_decode(d[pos..pos + comp_len], raw_len, tfreqs, tcums, tslot, mut raw)?
+    if used != comp_len { fail .Corrupt }
+    pos += comp_len
+
+    let data: Vec<u8> = Vec.with_capacity(raw_len)
+    let lens: Vec<u64> = Vec.with_capacity(n)
+    let shapes: Vec<Vec<u8>> = []
+    let shape_ntoks: Vec<u64> = []
+    let shape_last: Vec<Vec<u64>> = []
+    let hd_data: Vec<u8> = Vec.with_capacity(256)
+    let hd_offs: Vec<u64> = Vec.with_capacity(16)
+    let hd_lens: Vec<u64> = Vec.with_capacity(16)
+    let rp: u64 = 0
+    for _ in 0..n {
+        let sid_code = read_varint(raw, mut rp)?
+        let sid: u64 = 0
+        if sid_code == 0 {
+            sid = shapes.len()
+            let nt = read_varint(raw, mut rp)?
+            if nt > raw.len() { fail .Corrupt }
+            let desc: Vec<u8> = Vec.with_capacity(nt * 4)
+            for _ in 0..nt {
+                if rp >= raw.len() { fail .Corrupt }
+                let kind = raw[rp]
+                rp += 1
+                desc.push(kind)
+                if kind == 0 {
+                    let len = read_varint(raw, mut rp)?
+                    put_varint_vec(mut desc, len)
+                    if rp + len > raw.len() { fail .Corrupt }
+                    for u in 0..len {
+                        desc.push(raw[rp + u])
+                    }
+                    rp += len
+                } else if kind == 1 {
+                    let width = read_varint(raw, mut rp)?
+                    put_varint_vec(mut desc, width)
+                    if rp >= raw.len() { fail .Corrupt }
+                    desc.push(raw[rp])
+                    rp += 1
+                } else if kind == 2 {
+                    let len = read_varint(raw, mut rp)?
+                    put_varint_vec(mut desc, len)
+                } else if kind != 3 {
+                    fail .Corrupt
+                }
+            }
+            shapes.push(desc)
+            shape_ntoks.push(nt)
+            shape_last.push(Vec.filled<u64>(nt, 0))
+        } else {
+            sid = sid_code - 1
+            if sid >= shapes.len() { fail .Corrupt }
+        }
+        let desc = shapes[sid]
+        let nt = shape_ntoks[sid]
+        let dp: u64 = 0
+        let line_start = data.len()
+        for ti in 0..nt {
+            if dp >= desc.len() { fail .Corrupt }
+            let kind = desc[dp]
+            dp += 1
+            if kind == 0 {
+                let len = read_varint(desc, mut dp)?
+                if dp + len > desc.len() { fail .Corrupt }
+                for u in 0..len {
+                    data.push(desc[dp + u])
+                }
+                dp += len
+            } else if kind == 1 {
+                let width = read_varint(desc, mut dp)?
+                if dp >= desc.len() { fail .Corrupt }
+                let zp = desc[dp]
+                dp += 1
+                let z = read_varint(raw, mut rp)?
+                let delta = zigzag_dec(z)
+                let last = shape_last[sid][ti]
+                let v = last.wrapping_add(delta.to_u64())
+                shape_last[sid].items.set(ti, v)
+                // decimal digits
+                let digits: Vec<u8> = Vec.with_capacity(24)
+                if v == 0 {
+                    digits.push('0')
+                } else {
+                    let x = v
+                    while x > 0 {
+                        digits.push((CH_0.to_u64() + (x % 10)).to_u8())
+                        x /= 10
+                    }
+                    digits.reverse()
+                }
+                if zp == 1 && width > digits.len() {
+                    for _ in 0..(width - digits.len()) {
+                        data.push(CH_0)
+                    }
+                }
+                for u in 0..digits.len() {
+                    data.push(digits[u])
+                }
+            } else if kind == 2 {
+                let len = read_varint(desc, mut dp)?
+                if len <= 16 {
+                    let nbytes = (len + 1) / 2
+                    if rp + nbytes > raw.len() { fail .Corrupt }
+                    let v: u64 = 0
+                    for u in 0..nbytes {
+                        v = (v << 8) | raw[rp + u].to_u64()
+                    }
+                    rp += nbytes
+                    for u in 0..len {
+                        let shift = (len - 1 - u) * 4
+                        data.push(hex_char((v >> shift) & 15))
+                    }
+                } else {
+                    let tag = read_varint(raw, mut rp)?
+                    if tag == 0 {
+                        let nbytes = (len + 1) / 2
+                        if rp + nbytes > raw.len() { fail .Corrupt }
+                        let id = hd_offs.len()
+                        hd_offs.push(hd_data.len())
+                        hd_lens.push(len)
+                        for u in 0..nbytes {
+                            hd_data.push(raw[rp + u])
+                        }
+                        rp += nbytes
+                        for u in 0..len {
+                            let byte = hd_data[hd_offs[id] + u / 2]
+                            let nib = if u % 2 == 0 { byte >> 4 } else { byte & 15 }
+                            data.push(hex_char(nib.to_u64()))
+                        }
+                    } else {
+                        let id = tag - 1
+                        if id >= hd_offs.len() { fail .Corrupt }
+                        for u in 0..len {
+                            let byte = hd_data[hd_offs[id] + u / 2]
+                            let nib = if u % 2 == 0 { byte >> 4 } else { byte & 15 }
+                            data.push(hex_char(nib.to_u64()))
+                        }
+                    }
+                }
+            } else if kind == 3 {
+                if rp + 16 > raw.len() { fail .Corrupt }
+                let hexs: Vec<u8> = Vec.with_capacity(32)
+                for u in 0..16 {
+                    let byte = raw[rp + u]
+                    hexs.push(hex_char((byte >> 4).to_u64()))
+                    hexs.push(hex_char((byte & 15).to_u64()))
+                }
+                rp += 16
+                for u in 0..32 {
+                    if u == 8 || u == 12 || u == 16 || u == 20 {
+                        data.push('-')
+                    }
+                    data.push(hexs[u])
+                }
+            } else {
+                fail .Corrupt
+            }
+        }
+        lens.push(data.len() - line_start)
+    }
+    if rp != raw.len() { fail .Corrupt }
+    HdrOut { data, lens }
+}

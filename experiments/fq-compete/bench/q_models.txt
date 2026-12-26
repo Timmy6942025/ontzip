@@ -1,0 +1,13 @@
+loaded K=89 in 8.3s
+  order-1+base+hp7                   test=3.7140 bits/q  est=57.11MB  table_sparse=164KB zstd=96KB  used=2024
+  order-1+base+hp4                   test=3.7174 bits/q  est=57.16MB  table_sparse=127KB zstd=70KB  used=1280
+  order-1+base+hp10                  test=3.7134 bits/q  est=57.10MB  table_sparse=196KB zstd=118KB  used=2641
+  order-1+base+hp7+prev2b2           test=3.7115 bits/q  est=57.07MB  table_sparse=248KB zstd=151KB  used=3518
+  order-1+base+hp7+prev2b4           test=3.7035 bits/q  est=56.95MB  table_sparse=379KB zstd=237KB  used=6102
+  order-1+base+hp7+qrun4             test=2.9805 bits/q  est=45.83MB  table_sparse=181KB zstd=100KB  used=5850
+  order-1+base+hp7+nextbase          test=3.7024 bits/q  est=56.93MB  table_sparse=525KB zstd=309KB  used=7736
+  order-1+base+hp7+prevbase          test=3.7029 bits/q  est=56.94MB  table_sparse=227KB zstd=128KB  used=2692
+  order-1+base+hp7+pos4              test=3.7141 bits/q  est=57.11MB  table_sparse=176KB zstd=105KB  used=2730
+  order-1+base+hp4+prev2b2           test=3.7148 bits/q  est=57.12MB  table_sparse=200KB zstd=119KB  used=2458
+  order-1+base+hp10+prev2b2          test=3.7110 bits/q  est=57.06MB  table_sparse=286KB zstd=177KB  used=4392
+done in 29.3s

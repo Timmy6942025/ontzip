@@ -1,0 +1,77 @@
+namespace fqoverlap
+
+pub enum CodecError {
+    Corrupt
+    Unsupported
+}
+
+pub fn put_varint(mut out: std.bytes.Bytes, x: u64) {
+    let v = x
+    while v >= 128 {
+        out.push_byte(((v & 127) | 128).to_u8())
+        v >>= 7
+    }
+    out.push_byte(v.to_u8())
+}
+
+pub fn put_varint_vec(mut out: Vec<u8>, x: u64) {
+    let v = x
+    while v >= 128 {
+        out.push(((v & 127) | 128).to_u8())
+        v >>= 7
+    }
+    out.push(v.to_u8())
+}
+
+pub fn varint_len(x: u64) -> u64 {
+    let v = x
+    let n: u64 = 1
+    while v >= 128 {
+        v >>= 7
+        n += 1
+    }
+    n
+}
+
+pub fn read_varint(d: [u8], mut pos: u64) -> u64 fails { CodecError } {
+    let x: u64 = 0
+    let shift: u64 = 0
+    loop {
+        if pos >= d.len() { fail .Corrupt }
+        let b = d[pos]
+        pos += 1
+        x |= (b & 127).to_u64() << shift
+        if (b & 128) == 0 { break x }
+        shift += 7
+        if shift >= 64 { fail .Corrupt }
+    }
+}
+
+@overflow(wrap)
+pub fn zigzag_enc(x: i64) -> u64 {
+    ((x << 1) ^ (x >> 63)).to_u64()
+}
+
+@overflow(wrap)
+pub fn zigzag_dec(x: u64) -> i64 {
+    (x >> 1).to_i64() ^ (-(x & 1).to_i64())
+}
+
+pub fn read_u32_le(d: [u8], pos: u64) -> u32 fails { CodecError } {
+    if pos + 4 > d.len() { fail .Corrupt }
+    d[pos].to_u32() | (d[pos + 1].to_u32() << 8) | (d[pos + 2].to_u32() << 16) | (d[pos + 3].to_u32() << 24)
+}
+
+pub fn write_u32_le(mut out: [u8], pos: u64, x: u32) {
+    out[pos] = (x & 255).to_u8()
+    out[pos + 1] = ((x >> 8) & 255).to_u8()
+    out[pos + 2] = ((x >> 16) & 255).to_u8()
+    out[pos + 3] = ((x >> 24) & 255).to_u8()
+}
+
+pub fn next_pow2(x: u64) -> u64 {
+    if x <= 1 { return 1 }
+    let p: u64 = 1
+    while p < x { p = p << 1 }
+    p
+}

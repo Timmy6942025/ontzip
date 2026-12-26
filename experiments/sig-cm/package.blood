@@ -1,0 +1,5 @@
+Package {
+    name: "sig_cm"
+    entry: "sig_cm.main"
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

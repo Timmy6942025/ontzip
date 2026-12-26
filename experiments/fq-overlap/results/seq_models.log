@@ -1,0 +1,25 @@
+loaded 123012560 0.8301420211791992
+ctx built 2.537285804748535
+counts built 12.906028747558594
+order-8: H=1.812931 bits/base bytes=27876663 used_ctx=65536 cells=262110
+order-9: H=1.769787 bits/base bytes=27213246 used_ctx=262110 cells=1039499
+order-10: H=1.714212 bits/base bytes=26358707 used_ctx=1039497 cells=3892167
+order-9 vs order-8: selected=32759 of 262110 used; gain=478074B cost=163804B net=314270B (raw table 4.0B/ctx)
+   thr=   16: selected=  57634 gain=   548003B cost=   263304B net=   284699B
+   thr=   32: selected=  32759 gain=   478074B cost=   163804B net=   314270B
+   thr=   64: selected=  16930 gain=   389215B cost=   100488B net=   288727B
+   thr=  128: selected=   7833 gain=   287582B cost=    64100B net=   223482B
+   thr=  256: selected=   3030 gain=   181321B cost=    44888B net=   136433B
+   thr=  512: selected=    772 gain=    82740B cost=    35856B net=    46884B
+   thr= 1024: selected=    140 gain=    29644B cost=    33328B net=    -3684B
+   thr= 2048: selected=     27 gain=    10863B cost=    32876B net=   -22013B
+order-10 vs order-9: selected=38585 of 1039497 used; gain=374056B cost=285412B net=88644B (raw table 4.0B/ctx)
+   thr=   16: selected=  79629 gain=   488708B cost=   449588B net=    39120B
+   thr=   32: selected=  38585 gain=   374056B cost=   285412B net=    88644B
+   thr=   64: selected=  15218 gain=   243976B cost=   191944B net=    52032B
+   thr=  128: selected=   4424 gain=   125842B cost=   148768B net=   -22926B
+   thr=  256: selected=    934 gain=    50962B cost=   134808B net=   -83846B
+   thr=  512: selected=    155 gain=    17657B cost=   131692B net=  -114035B
+   thr= 1024: selected=     33 gain=     7395B cost=   131204B net=  -123809B
+   thr= 2048: selected=      9 gain=     3199B cost=   131108B net=  -127909B
+done 13.184993028640747

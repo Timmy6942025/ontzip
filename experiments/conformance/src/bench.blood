@@ -1,0 +1,61 @@
+namespace conformance.bench
+
+/// Standard conformance bench binary (stdio-v1 protocol).
+///   bench encode   stdin raw bytes  -> stdout [u64 LE raw_len][codec payload]
+///   bench decode   stdin wire bytes -> stdout raw bytes
+/// Optional stderr line (used for codec-only MB/s):
+///   ontz-bench encode_ns=<u64>   /   ontz-bench decode_ns=<u64>
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        std.sys.Stdio.write_err_bytes("usage: bench encode|decode\n")?
+        return 2
+    }
+    let cmd = args[0]
+    let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    let out = std.bytes.Bytes.new()
+    if cmd == "encode" {
+        let t0 = std.perf.now_ns()
+        conformance.codec.encode_into(input, mut out) catch {
+            _ => {
+                std.sys.Stdio.write_err_bytes("encode failed\n")?
+                return 1
+            }
+        }
+        let t1 = std.perf.now_ns()
+        let hdr = std.bytes.Bytes.with_capacity(8)
+        hdr.push_u64_le(input.len())
+        std.sys.Stdio.write_out(hdr.view_of())?
+        std.sys.Stdio.write_out(out.view_of())?
+        let msg = std.text.join(["ontz-bench encode_ns=", std.text.show(t1 - t0), "\n"], "")
+        std.sys.Stdio.write_err_bytes(msg)?
+        return 0
+    }
+    if cmd == "decode" {
+        if input.len() < 8 {
+            std.sys.Stdio.write_err_bytes("decode: short input\n")?
+            return 1
+        }
+        let r = std.bytes.Reader.new(input)
+        let raw_len = r.u64_le() ?? 0
+        let rem = r.remaining()
+        let .Some(payload) = r.take(rem) else {
+            std.sys.Stdio.write_err_bytes("decode: truncated\n")?
+            return 1
+        }
+        let t0 = std.perf.now_ns()
+        conformance.codec.decode_into(payload, raw_len, mut out) catch {
+            _ => {
+                std.sys.Stdio.write_err_bytes("decode failed\n")?
+                return 1
+            }
+        }
+        let t1 = std.perf.now_ns()
+        std.sys.Stdio.write_out(out.view_of())?
+        let msg = std.text.join(["ontz-bench decode_ns=", std.text.show(t1 - t0), "\n"], "")
+        std.sys.Stdio.write_err_bytes(msg)?
+        return 0
+    }
+    std.sys.Stdio.write_err_bytes("unknown command\n")?
+    2
+}

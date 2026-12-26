@@ -1,0 +1,87 @@
+features ready 4.841956853866577
+parent counts ready 6.029967784881592
+B+prevbase: used=2692 cand=778 gain_total=175391B tbl_raw=85.2KB zstd=29.5KB h0=39.7KB (2.4s)
+   cost>   0b: sel=   778 gain=   175570B raw=    85.2KB comp~    29.5KB net=   142.0KB
+   cost>  16b: sel=   676 gain=   175507B raw=    79.3KB comp~    27.4KB net=   144.0KB
+   cost>  32b: sel=   642 gain=   175406B raw=    76.1KB comp~    26.3KB net=   145.0KB
+   cost>  48b: sel=   627 gain=   175330B raw=    74.7KB comp~    25.8KB net=   145.4KB
+   cost>  64b: sel=   608 gain=   175198B raw=    72.6KB comp~    25.1KB net=   146.0KB
+   cost>  96b: sel=   576 gain=   174890B raw=    69.2KB comp~    23.9KB net=   146.8KB
+   cost> 128b: sel=   555 gain=   174601B raw=    66.8KB comp~    23.1KB net=   147.4KB
+   cost> 192b: sel=   515 gain=   173786B raw=    62.4KB comp~    21.6KB net=   148.1KB
+   cost> 256b: sel=   488 gain=   173032B raw=    59.5KB comp~    20.6KB net=   148.4KB
+   cost> 384b: sel=   455 gain=   171737B raw=    55.8KB comp~    19.3KB net=   148.4KB
+   cost> 512b: sel=   424 gain=   170011B raw=    52.0KB comp~    18.0KB net=   148.0KB
+B+nextbase: used=7736 cand=4959 gain_total=212523B tbl_raw=394.7KB zstd=159.4KB h0=205.1KB (2.8s)
+   cost>   0b: sel=  4959 gain=   214790B raw=   394.7KB comp~   159.4KB net=    50.3KB
+   cost>  16b: sel=  3477 gain=   213934B raw=   336.9KB comp~   136.1KB net=    72.8KB
+   cost>  32b: sel=  2973 gain=   212447B raw=   300.6KB comp~   121.4KB net=    86.0KB
+   cost>  48b: sel=  2622 gain=   210715B raw=   272.1KB comp~   109.9KB net=    95.9KB
+   cost>  64b: sel=  2349 gain=   208826B raw=   248.9KB comp~   100.6KB net=   103.4KB
+   cost>  96b: sel=  2012 gain=   205521B raw=   219.8KB comp~    88.8KB net=   111.9KB
+   cost> 128b: sel=  1751 gain=   201868B raw=   195.0KB comp~    78.7KB net=   118.4KB
+   cost> 192b: sel=  1425 gain=   195373B raw=   163.6KB comp~    66.1KB net=   124.7KB
+   cost> 256b: sel=  1184 gain=   188647B raw=   139.9KB comp~    56.5KB net=   127.7KB
+   cost> 384b: sel=   920 gain=   178430B raw=   111.7KB comp~    45.1KB net=   129.1KB
+   cost> 512b: sel=   727 gain=   167683B raw=    90.2KB comp~    36.4KB net=   127.3KB
+B+qrp4: used=5863 cand=3251 gain_total=279481B tbl_raw=286.6KB zstd=116.8KB h0=146.5KB (3.5s)
+   cost>   0b: sel=  3251 gain=   281572B raw=   286.6KB comp~   116.8KB net=   158.2KB
+   cost>  16b: sel=  2519 gain=   281200B raw=   237.2KB comp~    96.7KB net=   177.9KB
+   cost>  32b: sel=  2253 gain=   280414B raw=   215.5KB comp~    87.8KB net=   186.0KB
+   cost>  48b: sel=  2089 gain=   279605B raw=   202.5KB comp~    82.5KB net=   190.5KB
+   cost>  64b: sel=  1971 gain=   278786B raw=   192.7KB comp~    78.6KB net=   193.7KB
+   cost>  96b: sel=  1792 gain=   277012B raw=   177.7KB comp~    72.4KB net=   198.1KB
+   cost> 128b: sel=  1638 gain=   274907B raw=   164.1KB comp~    66.9KB net=   201.6KB
+   cost> 192b: sel=  1397 gain=   270040B raw=   141.7KB comp~    57.7KB net=   206.0KB
+   cost> 256b: sel=  1236 gain=   265555B raw=   126.4KB comp~    51.5KB net=   207.8KB
+   cost> 384b: sel=  1014 gain=   256667B raw=   105.4KB comp~    43.0KB net=   207.7KB
+   cost> 512b: sel=   849 gain=   247431B raw=    89.5KB comp~    36.5KB net=   205.1KB
+B+d2: used=12089 cand=7243 gain_total=434253B tbl_raw=618.8KB zstd=254.4KB h0=324.3KB (2.5s)
+   cost>   0b: sel=  7243 gain=   438357B raw=   618.8KB comp~   254.4KB net=   173.7KB
+   cost>  16b: sel=  5382 gain=   437197B raw=   523.7KB comp~   215.3KB net=   211.6KB
+   cost>  32b: sel=  4600 gain=   434899B raw=   458.9KB comp~   188.7KB net=   236.0KB
+   cost>  48b: sel=  4018 gain=   432028B raw=   407.8KB comp~   167.7KB net=   254.2KB
+   cost>  64b: sel=  3542 gain=   428711B raw=   365.7KB comp~   150.3KB net=   268.3KB
+   cost>  96b: sel=  2962 gain=   423020B raw=   312.7KB comp~   128.6KB net=   284.5KB
+   cost> 128b: sel=  2654 gain=   418737B raw=   283.0KB comp~   116.3KB net=   292.6KB
+   cost> 192b: sel=  2284 gain=   411429B raw=   245.5KB comp~   100.9KB net=   300.9KB
+   cost> 256b: sel=  2011 gain=   403862B raw=   217.3KB comp~    89.4KB net=   305.0KB
+   cost> 384b: sel=  1587 gain=   387145B raw=   173.4KB comp~    71.3KB net=   306.8KB
+   cost> 512b: sel=  1266 gain=   369383B raw=   140.8KB comp~    57.9KB net=   302.8KB
+B+prevbase+d2: used=16231 cand=10267 gain_total=464755B tbl_raw=892.2KB zstd=362.9KB h0=465.8KB (3.4s)
+   cost>   0b: sel= 10267 gain=   469902B raw=   892.2KB comp~   362.9KB net=    96.0KB
+   cost>  16b: sel=  8017 gain=   468476B raw=   772.6KB comp~   314.2KB net=   143.3KB
+   cost>  32b: sel=  7020 gain=   465545B raw=   688.1KB comp~   279.9KB net=   174.7KB
+   cost>  48b: sel=  6269 gain=   461853B raw=   620.8KB comp~   252.5KB net=   198.5KB
+   cost>  64b: sel=  5655 gain=   457581B raw=   565.7KB comp~   230.1KB net=   216.8KB
+   cost>  96b: sel=  4795 gain=   449048B raw=   485.8KB comp~   197.6KB net=   240.9KB
+   cost> 128b: sel=  4207 gain=   440899B raw=   430.6KB comp~   175.1KB net=   255.4KB
+   cost> 192b: sel=  3387 gain=   424781B raw=   352.1KB comp~   143.2KB net=   271.6KB
+   cost> 256b: sel=  2845 gain=   409802B raw=   300.1KB comp~   122.0KB net=   278.1KB
+   cost> 384b: sel=  2217 gain=   385230B raw=   236.5KB comp~    96.2KB net=   280.0KB
+   cost> 512b: sel=  1814 gain=   363113B raw=   194.4KB comp~    79.1KB net=   275.5KB
+B+prevbase+nextbase: used=10506 cand=6894 gain_total=290327B tbl_raw=557.2KB zstd=219.6KB h0=287.3KB (2.9s)
+   cost>   0b: sel=  6894 gain=   293323B raw=   557.2KB comp~   219.6KB net=    66.9KB
+   cost>  16b: sel=  4911 gain=   292119B raw=   482.0KB comp~   190.0KB net=    95.3KB
+   cost>  32b: sel=  4242 gain=   290173B raw=   434.1KB comp~   171.1KB net=   112.3KB
+   cost>  48b: sel=  3804 gain=   288015B raw=   397.1KB comp~   156.5KB net=   124.8KB
+   cost>  64b: sel=  3437 gain=   285471B raw=   365.1KB comp~   143.9KB net=   134.9KB
+   cost>  96b: sel=  2983 gain=   281008B raw=   323.8KB comp~   127.6KB net=   146.8KB
+   cost> 128b: sel=  2628 gain=   276056B raw=   289.5KB comp~   114.1KB net=   155.5KB
+   cost> 192b: sel=  2116 gain=   265867B raw=   239.4KB comp~    94.3KB net=   165.3KB
+   cost> 256b: sel=  1770 gain=   256290B raw=   204.4KB comp~    80.6KB net=   169.7KB
+   cost> 384b: sel=  1349 gain=   239775B raw=   159.7KB comp~    62.9KB net=   171.2KB
+   cost> 512b: sel=  1073 gain=   224378B raw=   129.1KB comp~    50.9KB net=   168.3KB
+B+prevbase+qrp4: used=8732 cand=4961 gain_total=255844B tbl_raw=428.8KB zstd=175.0KB h0=220.7KB (2.9s)
+   cost>   0b: sel=  4961 gain=   259191B raw=   428.8KB comp~   175.0KB net=    78.1KB
+   cost>  16b: sel=  3884 gain=   258590B raw=   357.8KB comp~   146.0KB net=   106.5KB
+   cost>  32b: sel=  3514 gain=   257491B raw=   329.1KB comp~   134.3KB net=   117.1KB
+   cost>  48b: sel=  3262 gain=   256252B raw=   309.6KB comp~   126.4KB net=   123.9KB
+   cost>  64b: sel=  3099 gain=   255117B raw=   296.1KB comp~   120.9KB net=   128.3KB
+   cost>  96b: sel=  2871 gain=   252856B raw=   276.4KB comp~   112.8KB net=   134.1KB
+   cost> 128b: sel=  2657 gain=   249904B raw=   257.4KB comp~   105.1KB net=   139.0KB
+   cost> 192b: sel=  2332 gain=   243361B raw=   227.5KB comp~    92.9KB net=   144.8KB
+   cost> 256b: sel=  2110 gain=   237155B raw=   206.7KB comp~    84.3KB net=   147.2KB
+   cost> 384b: sel=  1792 gain=   224473B raw=   175.8KB comp~    71.7KB net=   147.5KB
+   cost> 512b: sel=  1499 gain=   208018B raw=   147.6KB comp~    60.2KB net=   142.9KB
+done 32.92841076850891

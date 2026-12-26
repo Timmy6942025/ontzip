@@ -1,0 +1,199 @@
+namespace sig_dwell
+
+fn ontr_new(n_reads: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(1024)
+    b.push_bytes(b"ONTR")
+    b.push_u32_le(1)
+    b.push_u64_le(n_reads)
+    b
+}
+
+fn ontr_push(mut b: std.bytes.Bytes, samples: [i16]) -> () {
+    let meta: [u8; 50] = [0; 50]
+    b.push_bytes(meta)
+    b.push_u32_le(samples.len().to_u32())
+    for i in 0..samples.len() {
+        b.push_u16_le(samples[i].to_u16())
+    }
+}
+
+fn roundtrip(raw: [u8]) -> bool fails { CodecError } {
+    let comp = std.bytes.Bytes.new()
+    encode_into(raw, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    decode_into(comp.view_of(), raw.len(), mut dec)?
+    dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+}
+
+fn encode_ok(raw: [u8]) -> bool {
+    let comp = std.bytes.Bytes.new()
+    encode_into(raw, mut comp) catch {
+        CodecError.BadInput => { return false },
+        CodecError.BadTable => { return false },
+    }
+    comp.len() > 0
+}
+
+fn decode_rejects(comp: [u8], raw_len: u64) -> bool {
+    let dec = std.bytes.Bytes.new()
+    decode_into(comp, raw_len, mut dec) catch {
+        CodecError.BadInput => { return true },
+        CodecError.BadTable => { return true },
+    }
+    false
+}
+
+@overflow(wrap)
+fn synth(n: u64, seed: u64) -> Vec<i16> {
+    let out = Vec.filled<i16>(n, 0)
+    let s = seed
+    let level: i32 = 1000
+    let i: u64 = 0
+    while i < n {
+        s = s * 6364136223846793005 + 1442695040888963407
+        let noise = ((s >> 33) & 31).to_i32() - 16
+        if i % 500 == 0 {
+            level = ((s >> 40) & 2047).to_i32() - 1024
+        }
+        let v = level + noise
+        out[i] = v.to_i16()
+        i += 1
+    }
+    out
+}
+
+test "empty ontr roundtrip" {
+    let raw = ontr_new(0)
+    assert roundtrip(raw.view_of())?
+}
+
+test "zero sample record roundtrip" {
+    let raw = ontr_new(1)
+    let empty: [i16] = []
+    ontr_push(mut raw, empty)
+    assert roundtrip(raw.view_of())?
+}
+
+test "one sample roundtrip" {
+    let raw = ontr_new(1)
+    let s: [i16] = [1234i16]
+    ontr_push(mut raw, s)
+    assert roundtrip(raw.view_of())?
+}
+
+test "short reads around lane count" {
+    for n in 1..=20u64 {
+        let raw = ontr_new(1)
+        let s = synth(n, n * 7 + 1)
+        ontr_push(mut raw, s.view_of())
+        assert roundtrip(raw.view_of())?
+    }
+}
+
+test "max int16 roundtrip" {
+    let raw = ontr_new(1)
+    let s: [i16] = [32767i16, -32768i16, 32767i16, -32768i16, 0i16, -1i16, 1i16, -32768i16, 32767i16, 32767i16, -32768i16, 32767i16, -32768i16, 0i16, 0i16, 32767i16, -32768i16, 1i16, -1i16, 32767i16, -32768i16, 32767i16, -32768i16, 32767i16]
+    ontr_push(mut raw, s)
+    assert roundtrip(raw.view_of())?
+}
+
+test "all zero signal roundtrip" {
+    let raw = ontr_new(1)
+    let s: [i16] = [0i16; 4096]
+    ontr_push(mut raw, s)
+    assert roundtrip(raw.view_of())?
+}
+
+test "constant signal roundtrip" {
+    let raw = ontr_new(1)
+    let s: [i16] = [777i16; 1000]
+    ontr_push(mut raw, s)
+    assert roundtrip(raw.view_of())?
+}
+
+test "multi record roundtrip" {
+    let raw = ontr_new(3)
+    let a: [i16] = [5i16]
+    let b = Vec.filled<i16>(17, 0)
+    let c = Vec.filled<i16>(300, 0)
+    for i in 0..17u64 {
+        b[i] = (i * 3).to_i16() - 20
+    }
+    for i in 0..300u64 {
+        c[i] = (i % 50).to_i16() - 25
+    }
+    ontr_push(mut raw, a)
+    ontr_push(mut raw, b.view_of())
+    ontr_push(mut raw, c.view_of())
+    assert roundtrip(raw.view_of())?
+}
+
+test "large read roundtrip" {
+    let raw = ontr_new(1)
+    let s = synth(200000, 99)
+    ontr_push(mut raw, s.view_of())
+    assert roundtrip(raw.view_of())?
+}
+
+test "long read 1m roundtrip" {
+    let raw = ontr_new(1)
+    let s = synth(1048576, 12345)
+    ontr_push(mut raw, s.view_of())
+    assert roundtrip(raw.view_of())?
+}
+
+test "deterministic encoding" {
+    let raw = ontr_new(1)
+    let s = synth(5000, 42)
+    ontr_push(mut raw, s.view_of())
+    let c1 = std.bytes.Bytes.new()
+    encode_into(raw.view_of(), mut c1)?
+    let c2 = std.bytes.Bytes.new()
+    encode_into(raw.view_of(), mut c2)?
+    assert std.bytes.cmp(c1.view_of(), c2.view_of()) == .Equal
+}
+
+test "encode rejects invalid input" {
+    let empty: [u8] = []
+    assert !encode_ok(empty)
+    let bad_magic = ontr_new(0)
+    bad_magic.set(0, 'X')
+    assert !encode_ok(bad_magic.view_of())
+    let bad_ver = ontr_new(0)
+    bad_ver.set(4, 2)
+    assert !encode_ok(bad_ver.view_of())
+    let trunc = ontr_new(1)
+    ontr_push(mut trunc, [1i16, 2i16, 3i16, 4i16])
+    assert !encode_ok(trunc.view_of()[0..trunc.len() - 2])
+    let trailing = ontr_new(0)
+    trailing.push_byte(0)
+    assert !encode_ok(trailing.view_of())
+}
+
+test "decode rejects corrupt input" {
+    let raw = ontr_new(1)
+    let s = synth(100, 5)
+    ontr_push(mut raw, s.view_of())
+    let comp = std.bytes.Bytes.new()
+    encode_into(raw.view_of(), mut comp)?
+    let c = comp.view_of()
+    assert decode_rejects(c, raw.len() + 1)
+    assert decode_rejects(c[0..c.len() - 1], raw.len())
+    let bad = std.bytes.Bytes.new()
+    bad.push_bytes(c)
+    bad.set(0, 'X')
+    assert decode_rejects(bad.view_of(), raw.len())
+    let bad2 = std.bytes.Bytes.new()
+    bad2.push_bytes(c)
+    bad2.set(5, 3)
+    assert decode_rejects(bad2.view_of(), raw.len())
+}
+
+test "random signals roundtrip" (seed: u64) {
+    let s = seed * 2654435761 + 17
+    let n = 1 + (s % 3000)
+    let raw = ontr_new(1)
+    let sig = synth(n, s)
+    ontr_push(mut raw, sig.view_of())
+    assert roundtrip(raw.view_of())?
+}

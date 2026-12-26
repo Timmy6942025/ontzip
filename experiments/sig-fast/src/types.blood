@@ -1,0 +1,11 @@
+namespace sigfast
+
+@derive(Copy, Eq, Show)
+pub enum CodecError {
+    BadInput
+    BadMagic
+    BadVersion
+    Truncated
+    BadMode
+    BadTable
+}

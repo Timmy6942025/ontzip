@@ -1,0 +1,852 @@
+// Signal E: causal soft-reset Kalman predictor + 540-context rANS with exact compact frequency tables.
+// Lossless codec for ONTR v1 signal blocks (raw ONTR file bytes or headerless record-aligned blocks).
+namespace ontzip.signal.levels
+
+const NCTX: u64 = 540
+const NSYM: u64 = 144
+const PROB_BITS: u32 = 12
+const TOT: u32 = 4096
+const RANS_L: u32 = 8388608
+const NL: u64 = 4
+const MAGIC0: u8 = 'S'
+const MAGIC1: u8 = 'L'
+const MAGIC2: u8 = 'V'
+const MAGIC3: u8 = 'L'
+const ONTR_HDR: u64 = 16
+const READ_META: u64 = 54
+
+const GAINS: [u64; 64] = [25769839492, 51539635487, 85899371113, 120259108422, 154618846371, 188978584576, 219043355589, 253403093941, 283467865014, 313532636094, 343597407177, 377957145557, 403726949345, 433791720430, 463856491514, 493921262598, 523986033682, 549755837470, 579820608554, 605590412342, 635655183425, 661424987212, 687194791000, 712964594787, 738734398574, 764504202360, 790274006147, 816043809933, 837518646423, 863288450210, 884763286699, 910533090485, 932007926975, 953482763464, 974957599953, 996432436442, 1017907272931, 1039382109420, 1060856945908, 1078036815100, 1099511651588, 1116691520780, 1133871389972, 1155346226460, 1172526095651, 1189705964842, 1206885834033, 1219770735928, 1236950605119, 1254130474309, 1267015376204, 1284195245394, 1297080147288, 1309965049182, 1322849951076, 1340029820265, 1352914722159, 1361504656756, 1374389558649, 1387274460542, 1400159362435, 1408749297032, 1421634198924, 1430224133521]
+
+const LV_TAB: [u8; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_u16(d: [u8], at: u64) -> u16 {
+    d[at].to_u16() | (d[at + 1].to_u16() << 8)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_u32(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_u64(d: [u8], at: u64) -> u64 {
+    rd_u32(d, at).to_u64() | (rd_u32(d, at + 4).to_u64() << 32)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_i16(d: [u8], at: u64) -> i16 {
+    rd_u16(d, at).to_i16()
+}
+
+@derive(Copy)
+priv struct PState {
+    level: i32
+    prev: i32
+    age: u32
+    stepsign: i32
+    inv_std: i32
+    sq: i32
+    mean: i32
+    T: i32
+    ramp: i32
+    inv_ramp: i32
+    kmult: i32
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn pstate_init(x0: i32, sq: i32, mean: i32, inv_std: i32) -> PState {
+    let t0: i32 = (sq * 99 + 80) / 160
+    let T: i32 = (t0 * 288 + 128) >> 8
+    let r0: i32 = (sq * 3 + 5) / 10
+    let r1: i32 = (r0 * 320 + 128) >> 8
+    let ramp: i32 = if r1 < 1 { 1 } else { r1 }
+    let inv_ramp: i32 = 32768 / ramp
+    let km0: i32 = 256 + 4 * (sq - 48)
+    let km: i32 = if km0 < 128 { 128 } else if km0 > 512 { 512 } else { km0 }
+    PState { level: x0 << 8, prev: 0, age: 0, stepsign: 1, inv_std: inv_std, sq: sq, mean: mean, T: T, ramp: ramp, inv_ramp: inv_ramp, kmult: km }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn ctx_of(age: u32, level: i32, read_mean: i32, prev: i32, stepsign: i32, inv_std: i32) -> u64 {
+    let d: i64 = ((level >> 8) - read_mean).to_i64()
+    let dn: i64 = (d * 16 * inv_std.to_i64()) >> 20
+    let dc: i64 = if dn < -32 { -32 } else if dn > 31 { 31 } else { dn }
+    let lvb: u64 = LV_TAB[((dc + 32) & 63).to_u64()].to_u64()
+    let agb: u64 = if age < 1 { 0 } else if age < 2 { 1 } else if age < 3 { 2 } else if age < 4 { 3 } else if age < 8 { 4 } else if age < 16 { 5 } else if age < 32 { 6 } else if age < 64 { 7 } else { 8 }
+    let a: i32 = if prev < 0 { -prev } else { prev }
+    let pab: u64 = if a < 6 { 0 } else if a < 12 { 1 } else if a < 24 { 2 } else if a < 48 { 3 } else { 4 }
+    let ps: u64 = if stepsign < 0 { 1 } else { 0 }
+    ((agb * 6 + lvb) * 5 + pab) * 2 + ps
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn pstate_ctx(st: PState) -> u64 {
+    ctx_of(st.age, st.level, st.mean, st.prev, st.stepsign, st.inv_std)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn pstate_pred(st: PState) -> i32 {
+    st.level
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn pstate_update(st: PState, x: i32, ri: i32) -> PState {
+    let a: i32 = if ri < 0 { -ri } else { ri }
+    let t_lo: i32 = st.T - st.ramp
+    let t_hi: i32 = st.T + st.ramp
+    let w0: i32 = ((a - t_lo) * st.inv_ramp) >> 8
+    let w1: i32 = if a <= t_lo { 0 } else { w0 }
+    let w: i32 = if a >= t_hi { 256 } else { w1 }
+    let ag32: u32 = if st.age < 63 { st.age } else { 63 }
+    let g: u64 = GAINS[(ag32 & 63).to_u64()]
+    let k0a: i32 = (g & 4294967295).to_i32()
+    let k0: i32 = ((k0a.to_i64() * st.kmult.to_i64()) >> 8).to_i32()
+    let pred: i32 = st.level
+    let lvl_u: i32 = pred + (((ri.to_i64() * k0.to_i64()) >> 8).to_i32())
+    let level: i32 = lvl_u + (((w.to_i64() * ((x << 8) - lvl_u).to_i64()) >> 8).to_i32())
+    let reset: bool = w > 128
+    PState {
+        level: level,
+        prev: if reset { 0 } else { ri },
+        age: if reset { 0 } else { st.age + 1 },
+        stepsign: if reset { if ri < 0 { -1 } else { 1 } } else { st.stepsign },
+        inv_std: st.inv_std,
+        sq: st.sq,
+        mean: st.mean,
+        T: st.T,
+        ramp: st.ramp,
+        inv_ramp: st.inv_ramp,
+        kmult: st.kmult,
+    }
+}
+
+// Packed: sym | (eb << 8) | (ev << 16)
+@inline(always)
+@overflow(wrap)
+priv fn sym_of(ri: i32) -> u64 {
+    let a: i32 = if ri < 0 { -ri } else { ri }
+    let neg: u64 = if ri < 0 { 1 } else { 0 }
+    if a <= 3 {
+        if a == 0 { 0 } else { 1 + ((a - 1).to_u64() * 2) + neg }
+    } else if a < 28 {
+        let d: u64 = (a - 4).to_u64()
+        7 + (d >> 1) * 2 + neg | (1 << 8) | ((d & 1) << 16)
+    } else if a < 60 {
+        let d: u64 = (a - 28).to_u64()
+        31 + (d >> 2) * 2 + neg | (2 << 8) | ((d & 3) << 16)
+    } else if a < 124 {
+        let d: u64 = (a - 60).to_u64()
+        47 + (d >> 3) * 2 + neg | (3 << 8) | ((d & 7) << 16)
+    } else if a < 252 {
+        let d: u64 = (a - 124).to_u64()
+        63 + (d >> 4) * 2 + neg | (4 << 8) | ((d & 15) << 16)
+    } else if a < 508 {
+        let d: u64 = (a - 252).to_u64()
+        79 + (d >> 5) * 2 + neg | (5 << 8) | ((d & 31) << 16)
+    } else if a < 1020 {
+        let d: u64 = (a - 508).to_u64()
+        95 + (d >> 6) * 2 + neg | (6 << 8) | ((d & 63) << 16)
+    } else if a < 2044 {
+        let d: u64 = (a - 1020).to_u64()
+        111 + (d >> 7) * 2 + neg | (7 << 8) | ((d & 127) << 16)
+    } else if a < 4092 {
+        let d: u64 = (a - 2044).to_u64()
+        127 + (d >> 8) * 2 + neg | (8 << 8) | ((d & 255) << 16)
+    } else {
+        143 | (32 << 8) | (ri.to_u32().to_u64() << 16)
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn unsym_of(sym: u32, ev: u32, eb: u32) -> i32 {
+    if sym == 143 {
+        return ev.to_i32()
+    }
+    if sym == 0 {
+        return 0
+    }
+    if sym <= 6 {
+        let a: i32 = ((sym - 1) / 2 + 1).to_i32()
+        let neg: u32 = (sym - 1) & 1
+        return if neg != 0 { -a } else { a }
+    }
+    let base: u32 = if sym < 31 { 7 } else if sym < 47 { 31 } else if sym < 63 { 47 } else if sym < 79 { 63 } else if sym < 95 { 79 } else if sym < 111 { 95 } else if sym < 127 { 111 } else { 127 }
+    let lo: u32 = if sym < 31 { 4 } else if sym < 47 { 28 } else if sym < 63 { 60 } else if sym < 79 { 124 } else if sym < 95 { 252 } else if sym < 111 { 508 } else if sym < 127 { 1020 } else { 2044 }
+    let d: u32 = sym - base
+    let neg: u32 = d & 1
+    let bucket: u32 = d >> 1
+    let a: i32 = lo.to_i32() + ((bucket << eb).to_i32()) + ev.to_i32()
+    if neg != 0 { -a } else { a }
+}
+
+priv struct Parsed {
+    has_header: bool
+    n_reads: u64
+    meta_off: Vec<u64>
+    samp_off: Vec<u64>
+    nsamp: Vec<u32>
+}
+
+priv fn parse_ontr_hdr(raw: [u8], has_header: bool) -> Parsed fails { ontzip.codec.CodecError } {
+    let raw_len = raw.len()
+    let meta_off = Vec.with_capacity<u64>(256)
+    let samp_off = Vec.with_capacity<u64>(256)
+    let nsamp = Vec.with_capacity<u32>(256)
+    if has_header {
+        if raw_len < 16 { fail ontzip.codec.CodecError.Truncated }
+        if raw[0] != 'O' || raw[1] != 'N' || raw[2] != 'T' || raw[3] != 'R' { fail ontzip.codec.CodecError.BadMagic }
+        if rd_u32(raw, 4) != 1 { fail ontzip.codec.CodecError.BadVersion { version: raw[4] } }
+    }
+    let pos: u64 = if has_header { 16 } else { 0 }
+    while pos < raw_len {
+        if pos + READ_META > raw_len { fail ontzip.codec.CodecError.Truncated }
+        let n = rd_u32(raw, pos + 50).to_u64()
+        let need = READ_META + n * 2
+        if pos + need > raw_len { fail ontzip.codec.CodecError.Truncated }
+        meta_off.push(pos)
+        samp_off.push(pos + READ_META)
+        nsamp.push(n.to_u32())
+        pos += need
+    }
+    let n_reads: u64 = nsamp.len()
+    if n_reads > 4294967295 { fail ontzip.codec.CodecError.TooLarge }
+    Parsed { has_header: has_header, n_reads: n_reads, meta_off: meta_off, samp_off: samp_off, nsamp: nsamp }
+}
+
+priv fn isqrt64(v: u64) -> u64 {
+    if v == 0 { return 0 }
+    let x: u64 = v
+    let y: u64 = (x + 1) / 2
+    while y < x {
+        x = y
+        y = (x + v / x) / 2
+    }
+    x
+}
+
+// Returns (sq, mean32, stdq).
+priv fn read_sigma(raw: [u8], soff: u64, n: u64) -> (u8, i32, u16) {
+    let sum: i64 = 0
+    let sum2: i64 = 0
+    let i: u64 = 0
+    while i < n {
+        let v: i64 = rd_i16(raw, soff + i * 2).to_i64()
+        sum += v
+        sum2 += v * v
+        i += 1
+    }
+    let mean_i: i64 = sum / n.to_i64()
+    let mean_c: i64 = if mean_i < -32768 { -32768 } else if mean_i > 32767 { 32767 } else { mean_i }
+    let mean32: i32 = mean_c.to_i32()
+    let var: i64 = sum2 / n.to_i64() - mean_i * mean_i
+    let var_c: i64 = if var < 1 { 1 } else { var }
+    let sd: u64 = isqrt64(var_c.to_u64())
+    let stdq: u16 = if sd < 1 { 1 } else if sd > 65535 { 65535 } else { sd.to_u16() }
+    let hist: [u32; 1024] = [0; 1024]
+    let total_d2: u32 = 0
+    if n >= 3 {
+        let span: u64 = n - 2
+        let step: u64 = if span > 8192 { span / 8192 } else { 1 }
+        let j: u64 = 2
+        while j < n {
+            let d2: i32 = rd_i16(raw, soff + j * 2).to_i32() - 2 * rd_i16(raw, soff + (j - 1) * 2).to_i32() + rd_i16(raw, soff + (j - 2) * 2).to_i32()
+            let a: i32 = if d2 < 0 { -d2 } else { d2 }
+            let b: u64 = if a > 1023 { 1023 } else { a.to_u64() }
+            hist[b] += 1
+            total_d2 += 1
+            j += step
+        }
+    }
+    let med: u32 = 0
+    if total_d2 > 0 {
+        let half: u32 = (total_d2 + 1) / 2
+        let cum: u32 = 0
+        let b: u64 = 0
+        while b < 1024 {
+            cum += hist[b]
+            if cum >= half {
+                med = b.to_u32()
+                break
+            }
+            b += 1
+        }
+    }
+    let sq0: u32 = (med * 2421 + 500) / 1000
+    let sq: u8 = if sq0 < 1 { 1 } else if sq0 > 255 { 255 } else { sq0.to_u8() }
+    (sq, mean32, stdq)
+}
+
+// Build packed fstab (freq | start<<16) and LUT from exact frequencies.
+priv fn build_tables(freq: [u16], mut fstab: Vec<u32>, mut lut: Vec<u8>) {
+    let c: u64 = 0
+    while c < NCTX {
+        let cum: u32 = 0
+        let j: u64 = 0
+        while j < NSYM {
+            let fj: u32 = freq[c * NSYM + j].to_u32()
+            fstab[c * NSYM + j] = fj | (cum << 16)
+            let k: u32 = 0
+            while k < fj {
+                lut[c * TOT.to_u64() + (cum + k).to_u64()] = j.to_u8()
+                k += 1
+            }
+            cum += fj
+            j += 1
+        }
+        c += 1
+    }
+}
+
+/// Encode a signal block (ONTR stream or headerless record-aligned block) into out.
+/// Auto-detects the ONTR header, falling back to headerless parsing when a
+/// headerless block's first read_id happens to start with "ONTR\x01...".
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let sniff = raw.len() >= 16 && raw[0] == 'O' && raw[1] == 'N' && raw[2] == 'T' && raw[3] == 'R' && rd_u32(raw, 4) == 1
+    if sniff {
+        let r = try { encode_into_hdr(raw, true, mut out)? }
+        match r {
+            .Ok(_) => return,
+            .Err(_) => (),
+        }
+        out.clear()
+    }
+    encode_into_hdr(raw, false, mut out)?
+}
+
+/// Encode a signal block with an explicit ONTR header flag (no magic sniffing).
+@inline(never)
+@overflow(wrap)
+pub fn encode_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let p = parse_ontr_hdr(raw, has_header)?
+    let n_reads = p.n_reads
+    let raw_len = raw.len()
+    let counts = Vec.filled<u32>(NCTX * NSYM, 0)
+    let firsts = Vec.with_capacity<i16>(n_reads)
+    let sigq = Vec.with_capacity<u8>(n_reads)
+    let means = Vec.with_capacity<i16>(n_reads)
+    let stds = Vec.with_capacity<u16>(n_reads)
+    let res_off = Vec.with_capacity<u64>(n_reads + 1)
+    let extra = Vec.with_capacity<u8>(raw_len / 16 + 1024)
+    let bit_acc: u64 = 0
+    let bit_n: u32 = 0
+    let extra_bits_total: u64 = 0
+    let total_samples: u64 = 0
+    let total_res: u64 = 0
+    let max_read: u64 = 0
+    let r: u64 = 0
+    while r < n_reads {
+        res_off.push(total_res)
+        let n: u64 = p.nsamp[r].to_u64()
+        total_samples += n
+        if n > max_read { max_read = n }
+        if n == 0 {
+            firsts.push(0)
+            sigq.push(1)
+            means.push(0)
+            stds.push(1)
+            r += 1
+            continue
+        }
+        let soff = p.samp_off[r]
+        let x0 = rd_i16(raw, soff)
+        firsts.push(x0)
+        let (sq, mean32, stdq) = read_sigma(raw, soff, n)
+        sigq.push(sq)
+        means.push(mean32.to_i16())
+        stds.push(stdq)
+        let inv_std: i32 = 1048576 / stdq.to_i32()
+        let st = pstate_init(x0.to_i32(), sq.to_i32(), mean32, inv_std)
+        let k: u64 = 1
+        while k < n {
+            let x = rd_i16(raw, soff + k * 2).to_i32()
+            let ctx = pstate_ctx(st)
+            let pred = pstate_pred(st)
+            let ri: i32 = (((x << 8) - pred) + 128) >> 8
+            let packed = sym_of(ri)
+            let sym: u64 = packed & 255
+            let eb: u32 = ((packed >> 8) & 255).to_u32()
+            let ev: u64 = packed >> 16
+            counts[ctx * NSYM + sym] += 1
+            if eb > 0 {
+                bit_acc |= ev << bit_n
+                bit_n += eb
+                extra_bits_total += eb.to_u64()
+                while bit_n >= 8 {
+                    extra.push_byte((bit_acc & 255).to_u8())
+                    bit_acc >>= 8
+                    bit_n -= 8
+                }
+            }
+            st = pstate_update(st, x, ri)
+            k += 1
+        }
+        total_res += n - 1
+        r += 1
+    }
+    res_off.push(total_res)
+    if bit_n > 0 {
+        extra.push_byte((bit_acc & 255).to_u8())
+    }
+    // normalize counts -> 12-bit exact frequencies
+    let freq = Vec.filled<u16>(NCTX * NSYM, 0)
+    let c: u64 = 0
+    while c < NCTX {
+        let base = c * NSYM
+        let total: u64 = 0
+        let nz: u64 = 0
+        let i: u64 = 0
+        while i < NSYM {
+            let cnt = counts[base + i]
+            if cnt > 0 {
+                total += cnt.to_u64()
+                nz += 1
+            }
+            i += 1
+        }
+        if total > 0 {
+            let R: u64 = TOT.to_u64() - nz
+            let f: [u32; 144] = [0; 144]
+            let rem: [u64; 144] = [0; 144]
+            let sum: u64 = 0
+            let j: u64 = 0
+            while j < NSYM {
+                let cnt = counts[base + j]
+                if cnt > 0 {
+                    let prod: u64 = cnt.to_u64() * R
+                    let fl: u64 = prod / total
+                    let rr: u64 = prod - fl * total
+                    let fj: u32 = (1 + fl).to_u32()
+                    f[j] = fj
+                    rem[j] = rr
+                    sum += fj.to_u64()
+                }
+                j += 1
+            }
+            let left: u64 = TOT.to_u64() - sum
+            let k: u64 = 0
+            while k < left {
+                let best: u64 = 0
+                let bv: u64 = 0
+                let found = false
+                let j2: u64 = 0
+                while j2 < NSYM {
+                    if counts[base + j2] > 0 && rem[j2] > bv {
+                        bv = rem[j2]
+                        best = j2
+                        found = true
+                    }
+                    j2 += 1
+                }
+                if !found { break }
+                f[best] += 1
+                rem[best] = 0
+                k += 1
+            }
+            let j4: u64 = 0
+            while j4 < NSYM {
+                freq[base + j4] = f[j4].to_u16()
+                j4 += 1
+            }
+        }
+        c += 1
+    }
+    let fstab = Vec.filled<u32>(NCTX * NSYM, 0)
+    let lut = Vec.filled<u8>(NCTX * TOT.to_u64(), 0)
+    build_tables(freq.view_of(), mut fstab, mut lut)
+    // header
+    out.push_byte(MAGIC0)
+    out.push_byte(MAGIC1)
+    out.push_byte(MAGIC2)
+    out.push_byte(MAGIC3)
+    out.push_byte(1)
+    out.push_byte(if p.has_header { 1 } else { 0 })
+    out.push_u16_le(0)
+    out.push_u32_le(n_reads.to_u32())
+    out.push_u64_le(raw_len)
+    out.push_u64_le(total_samples)
+    out.push_u16_le(NCTX.to_u16())
+    out.push_u16_le(NSYM.to_u16())
+    out.push_byte(PROB_BITS.to_u8())
+    out.push_byte(0)
+    out.push_u64_le(extra_bits_total)
+    if p.has_header {
+        out.push_bytes(raw[0..16])
+    }
+    let r2: u64 = 0
+    while r2 < n_reads {
+        let mo = p.meta_off[r2]
+        out.push_bytes(raw[mo..mo + READ_META])
+        r2 += 1
+    }
+    let r3: u64 = 0
+    while r3 < n_reads {
+        out.push_u16_le(firsts[r3].to_u16())
+        r3 += 1
+    }
+    let r4: u64 = 0
+    while r4 < n_reads {
+        out.push_byte(sigq[r4])
+        r4 += 1
+    }
+    let r5: u64 = 0
+    while r5 < n_reads {
+        out.push_u16_le(means[r5].to_u16())
+        r5 += 1
+    }
+    let r6: u64 = 0
+    while r6 < n_reads {
+        out.push_u16_le(stds[r6])
+        r6 += 1
+    }
+    // tables: presence bitmap (NCTX bits) + per-context symbol bitmap + u8 freq (255 escape + u16)
+    let cb: u64 = 0
+    while cb < (NCTX + 7) / 8 {
+        let bv: u32 = 0
+        let bit: u64 = 0
+        while bit < 8 {
+            let cc = cb * 8 + bit
+            if cc < NCTX {
+                let sym: u64 = 0
+                while sym < NSYM {
+                    if freq[cc * NSYM + sym] != 0 {
+                        bv |= 1 << bit.to_u32()
+                        break
+                    }
+                    sym += 1
+                }
+            }
+            bit += 1
+        }
+        out.push_byte(bv.to_u8())
+        cb += 1
+    }
+    let c2: u64 = 0
+    while c2 < NCTX {
+        let present: bool = false
+        let s0: u64 = 0
+        while s0 < NSYM {
+            if freq[c2 * NSYM + s0] != 0 {
+                present = true
+                break
+            }
+            s0 += 1
+        }
+        if present {
+            let bi: u64 = 0
+            while bi < 18 {
+                let bv: u32 = 0
+                let bit: u64 = 0
+                while bit < 8 {
+                    let sym = bi * 8 + bit
+                    if sym < NSYM && freq[c2 * NSYM + sym] != 0 {
+                        bv |= 1 << bit.to_u32()
+                    }
+                    bit += 1
+                }
+                out.push_byte(bv.to_u8())
+                bi += 1
+            }
+            let s1: u64 = 0
+            while s1 < NSYM {
+                let fv: u32 = freq[c2 * NSYM + s1].to_u32()
+                if fv != 0 {
+                    if fv >= 255 {
+                        out.push_byte(255)
+                        out.push_u16_le(fv.to_u16())
+                    } else {
+                        out.push_byte(fv.to_u8())
+                    }
+                }
+                s1 += 1
+            }
+        }
+        c2 += 1
+    }
+    // pass 2: rANS encode per read in reverse, 4 lanes by global residual index
+    let states: [u32; 4] = [RANS_L, RANS_L, RANS_L, RANS_L]
+    let b0 = Vec.with_capacity<u8>(raw_len / 8 + 1024)
+    let b1 = Vec.with_capacity<u8>(raw_len / 8 + 1024)
+    let b2 = Vec.with_capacity<u8>(raw_len / 8 + 1024)
+    let b3 = Vec.with_capacity<u8>(raw_len / 8 + 1024)
+    let ctx_buf = Vec.filled<u16>(max_read, 0)
+    let sym_buf = Vec.filled<u8>(max_read, 0)
+    let rr: u64 = n_reads
+    while rr > 0 {
+        rr -= 1
+        let n: u64 = p.nsamp[rr].to_u64()
+        if n <= 1 { continue }
+        let soff = p.samp_off[rr]
+        let x0 = firsts[rr].to_i32()
+        let sq = sigq[rr].to_i32()
+        let mean32 = means[rr].to_i32()
+        let stdq = stds[rr].to_i32()
+        let inv_std: i32 = 1048576 / stdq
+        let st = pstate_init(x0, sq, mean32, inv_std)
+        let k: u64 = 1
+        while k < n {
+            let x = rd_i16(raw, soff + k * 2).to_i32()
+            let ctx = pstate_ctx(st)
+            let pred = pstate_pred(st)
+            let ri: i32 = (((x << 8) - pred) + 128) >> 8
+            let packed = sym_of(ri)
+            ctx_buf[k - 1] = ctx.to_u16()
+            sym_buf[k - 1] = (packed & 255).to_u8()
+            st = pstate_update(st, x, ri)
+            k += 1
+        }
+        let j: u64 = n - 1
+        while j > 0 {
+            j -= 1
+            let gi: u64 = res_off[rr] + j
+            let l: u64 = gi & 3
+            let ctx: u64 = ctx_buf[j].to_u64()
+            let sym: u64 = sym_buf[j].to_u64()
+            let fcp: u32 = fstab[ctx * NSYM + sym]
+            let fc: u32 = fcp & 65535
+            let cum: u32 = fcp >> 16
+            let x: u32 = states[l]
+            let xmax: u32 = 524288 * fc
+            let xv: u32 = x
+            while xv >= xmax {
+                let by: u8 = (xv & 255).to_u8()
+                if l == 0 { b0.push_byte(by) } else if l == 1 { b1.push_byte(by) } else if l == 2 { b2.push_byte(by) } else { b3.push_byte(by) }
+                xv >>= 8
+            }
+            let q: u32 = xv / fc
+            let r2v: u32 = xv - q * fc
+            states[l] = (q << 12) + r2v + cum
+        }
+    }
+    let l0: u64 = 0
+    while l0 < 4 {
+        out.push_u32_le(states[l0])
+        l0 += 1
+    }
+    out.push_u32_le(b0.len().to_u32())
+    out.push_u32_le(b1.len().to_u32())
+    out.push_u32_le(b2.len().to_u32())
+    out.push_u32_le(b3.len().to_u32())
+    let i0: u64 = b0.len()
+    while i0 > 0 {
+        i0 -= 1
+        out.push_byte(b0[i0])
+    }
+    let i1: u64 = b1.len()
+    while i1 > 0 {
+        i1 -= 1
+        out.push_byte(b1[i1])
+    }
+    let i2: u64 = b2.len()
+    while i2 > 0 {
+        i2 -= 1
+        out.push_byte(b2[i2])
+    }
+    let i3: u64 = b3.len()
+    while i3 > 0 {
+        i3 -= 1
+        out.push_byte(b3[i3])
+    }
+    out.push_u32_le(extra.len().to_u32())
+    out.push_bytes(extra.view_of())
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let clen = comp.len()
+    if clen < 42 { fail ontzip.codec.CodecError.Truncated }
+    if comp[0] != MAGIC0 || comp[1] != MAGIC1 || comp[2] != MAGIC2 || comp[3] != MAGIC3 { fail ontzip.codec.CodecError.BadMagic }
+    if comp[4] != 1 { fail ontzip.codec.CodecError.BadVersion { version: comp[4] } }
+    let flags = comp[5]
+    let has_header = (flags & 1) != 0
+    let n_reads: u64 = rd_u32(comp, 8).to_u64()
+    let hdr_raw_len: u64 = rd_u64(comp, 12)
+    let n_ctx: u64 = rd_u16(comp, 28).to_u64()
+    let n_sym: u64 = rd_u16(comp, 30).to_u64()
+    if n_ctx != NCTX || n_sym != NSYM || comp[32] != PROB_BITS.to_u8() { fail ontzip.codec.CodecError.Invalid { reason: "levels bad table" } }
+    if hdr_raw_len != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "levels length mismatch" } }
+    let pos: u64 = 42
+    if has_header {
+        if pos + 16 > clen { fail ontzip.codec.CodecError.Truncated }
+        out.push_bytes(comp[pos..pos + 16])
+        pos += 16
+    }
+    let meta_off = pos
+    if n_reads > (clen - pos) / READ_META { fail ontzip.codec.CodecError.Truncated }
+    pos += n_reads * READ_META
+    let firsts_off = pos
+    if n_reads > (clen - pos) / 2 { fail ontzip.codec.CodecError.Truncated }
+    pos += n_reads * 2
+    let sigq_off = pos
+    if n_reads > clen - pos { fail ontzip.codec.CodecError.Truncated }
+    pos += n_reads
+    let means_off = pos
+    if n_reads > (clen - pos) / 2 { fail ontzip.codec.CodecError.Truncated }
+    pos += n_reads * 2
+    let stds_off = pos
+    if n_reads > (clen - pos) / 2 { fail ontzip.codec.CodecError.Truncated }
+    pos += n_reads * 2
+    let total_n: u64 = 0
+    let mr: u64 = 0
+    while mr < n_reads {
+        total_n += rd_u32(comp, meta_off + mr * READ_META + 50).to_u64()
+        mr += 1
+    }
+    if total_n > raw_len / 2 { fail ontzip.codec.CodecError.Invalid { reason: "levels length mismatch" } }
+    let expected_raw: u64 = (if has_header { 16 } else { 0 }) + n_reads * READ_META + total_n * 2
+    if expected_raw != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "levels length mismatch" } }
+    let freq = Vec.filled<u16>(NCTX * NSYM, 0)
+    let pres_len: u64 = (NCTX + 7) / 8
+    if pos + pres_len > clen { fail ontzip.codec.CodecError.Truncated }
+    let pres_off = pos
+    pos += pres_len
+    let c: u64 = 0
+    while c < NCTX {
+        let present: bool = ((comp[pres_off + c / 8] >> (c & 7).to_u8()) & 1) != 0
+        if present {
+            if pos + 18 > clen { fail ontzip.codec.CodecError.Truncated }
+            let bm_off = pos
+            pos += 18
+            let sum: u64 = 0
+            let sym: u64 = 0
+            while sym < NSYM {
+                if ((comp[bm_off + sym / 8] >> (sym & 7).to_u8()) & 1) != 0 {
+                    if pos >= clen { fail ontzip.codec.CodecError.Truncated }
+                    let f0: u32 = comp[pos].to_u32()
+                    pos += 1
+                    let fv: u32 = if f0 == 255 {
+                        if pos + 2 > clen { fail ontzip.codec.CodecError.Truncated }
+                        let v: u32 = rd_u16(comp, pos).to_u32()
+                        pos += 2
+                        v
+                    } else {
+                        f0
+                    }
+                    if fv > TOT { fail ontzip.codec.CodecError.Invalid { reason: "levels bad table" } }
+                    sum += fv.to_u64()
+                    freq[c * NSYM + sym] = fv.to_u16()
+                }
+                sym += 1
+            }
+            if sum != TOT.to_u64() { fail ontzip.codec.CodecError.Invalid { reason: "levels bad table" } }
+        }
+        c += 1
+    }
+    let fstab = Vec.filled<u32>(NCTX * NSYM, 0)
+    let lut = Vec.filled<u8>(NCTX * TOT.to_u64(), 0)
+    build_tables(freq.view_of(), mut fstab, mut lut)
+    if pos + 32 > clen { fail ontzip.codec.CodecError.Truncated }
+    let states: [u32; 4] = [rd_u32(comp, pos), rd_u32(comp, pos + 4), rd_u32(comp, pos + 8), rd_u32(comp, pos + 12)]
+    pos += 16
+    let lens: [u64; 4] = [rd_u32(comp, pos).to_u64(), rd_u32(comp, pos + 4).to_u64(), rd_u32(comp, pos + 8).to_u64(), rd_u32(comp, pos + 12).to_u64()]
+    pos += 16
+    let offs: [u64; 4] = [0, 0, 0, 0]
+    let l: u64 = 0
+    while l < 4 {
+        if pos + lens[l] > clen { fail ontzip.codec.CodecError.Truncated }
+        offs[l] = pos
+        pos += lens[l]
+        l += 1
+    }
+    if pos + 4 > clen { fail ontzip.codec.CodecError.Truncated }
+    let extra_len: u64 = rd_u32(comp, pos).to_u64()
+    pos += 4
+    if pos + extra_len > clen { fail ontzip.codec.CodecError.Truncated }
+    let extra_off = pos
+    let extra_pos: u64 = 0
+    let bit_acc: u64 = 0
+    let bit_n: u32 = 0
+    let res_idx: u64 = 0
+    let lane_pos0: u64 = 0
+    let lane_pos1: u64 = 0
+    let lane_pos2: u64 = 0
+    let lane_pos3: u64 = 0
+    let r: u64 = 0
+    while r < n_reads {
+        let mo = meta_off + r * READ_META
+        out.push_bytes(comp[mo..mo + READ_META])
+        let n: u64 = rd_u32(comp, mo + 50).to_u64()
+        if n > 0 {
+            let x0 = rd_i16(comp, firsts_off + r * 2)
+            out.push_u16_le(x0.to_u16())
+            let sq = comp[sigq_off + r].to_i32()
+            let mean32 = rd_i16(comp, means_off + r * 2).to_i32()
+            let stdq = rd_u16(comp, stds_off + r * 2).to_i32()
+            let stdq_c: i32 = if stdq < 1 { 1 } else { stdq }
+            let inv_std: i32 = 1048576 / stdq_c
+            let st = pstate_init(x0.to_i32(), sq, mean32, inv_std)
+            let k: u64 = 1
+            while k < n {
+                let lane: u64 = res_idx & 3
+                let ctx = pstate_ctx(st)
+                let xv: u32 = states[lane]
+                let slot: u32 = xv & (TOT - 1)
+                let sym: u32 = lut[ctx * TOT.to_u64() + slot.to_u64()].to_u32()
+                let fcp: u32 = fstab[ctx * NSYM + sym.to_u64()]
+                let fc: u32 = fcp & 65535
+                let cum: u32 = fcp >> 16
+                if fc == 0 { fail ontzip.codec.CodecError.Invalid { reason: "levels bad stream" } }
+                let nx: u32 = fc * (xv >> 12) + slot - cum
+                let ren: u32 = 0
+                while nx < RANS_L {
+                    if ren >= 4 { fail ontzip.codec.CodecError.Invalid { reason: "levels bad stream" } }
+                    ren += 1
+                    let by: u32 = if lane == 0 {
+                        let q = lane_pos0
+                        lane_pos0 += 1
+                        if q < lens[0] { comp[offs[0] + q].to_u32() } else { 0 }
+                    } else if lane == 1 {
+                        let q = lane_pos1
+                        lane_pos1 += 1
+                        if q < lens[1] { comp[offs[1] + q].to_u32() } else { 0 }
+                    } else if lane == 2 {
+                        let q = lane_pos2
+                        lane_pos2 += 1
+                        if q < lens[2] { comp[offs[2] + q].to_u32() } else { 0 }
+                    } else {
+                        let q = lane_pos3
+                        lane_pos3 += 1
+                        if q < lens[3] { comp[offs[3] + q].to_u32() } else { 0 }
+                    }
+                    nx = (nx << 8) | by
+                }
+                states[lane] = nx
+                let eb: u32 = if sym == 143 { 32 } else if sym == 0 || sym <= 6 { 0 } else if sym < 31 { 1 } else if sym < 47 { 2 } else if sym < 63 { 3 } else if sym < 79 { 4 } else if sym < 95 { 5 } else if sym < 111 { 6 } else if sym < 127 { 7 } else { 8 }
+                let ev: u32 = if eb == 0 { 0 } else {
+                    while bit_n < eb {
+                        let by: u64 = if extra_pos < extra_len { comp[extra_off + extra_pos].to_u64() } else { 0 }
+                        extra_pos += 1
+                        bit_acc |= by << bit_n
+                        bit_n += 8
+                    }
+                    let v: u32 = (bit_acc & ((1u64 << eb) - 1)).to_u32()
+                    bit_acc >>= eb
+                    bit_n -= eb
+                    v
+                }
+                let ri = unsym_of(sym, ev, eb)
+                let pred = pstate_pred(st)
+                let frac: i32 = pred & 255
+                let x: i32 = (pred >> 8) + ri + (if frac > 128 { 1 } else { 0 })
+                if (x + 32768).to_u32() > 65535 { fail ontzip.codec.CodecError.Invalid { reason: "levels bad stream" } }
+                out.push_u16_le(x.to_i16().to_u16())
+                st = pstate_update(st, x, ri)
+                res_idx += 1
+                k += 1
+            }
+        }
+        r += 1
+    }
+    if out.len() != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "levels length mismatch" } }
+}

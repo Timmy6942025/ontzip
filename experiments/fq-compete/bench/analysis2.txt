@@ -1,0 +1,53 @@
+loaded 3886 reads in 1.49s; train=3108 test=778
+
+QUALITY K=89 total=123012560
+Quality models (train/test KT alpha=0.5):
+  order-0                            test=5.1738 bits/sym ( 15.00 MB)  adaptiveKT=27.3713 ( 79.36 MB)  ctx=1
+  order-1                            test=3.7655 bits/sym ( 10.92 MB)  adaptiveKT=19.9418 ( 57.82 MB)  ctx=90
+  order-2                            test=3.7192 bits/sym ( 10.78 MB)  adaptiveKT=19.7220 ( 57.18 MB)  ctx=5321
+  order-2 bucket2                    test=3.7728 bits/sym ( 10.94 MB)  adaptiveKT=19.9883 ( 57.95 MB)  ctx=1583
+  order-2 bucket4                    test=3.8849 bits/sym ( 11.26 MB)  adaptiveKT=20.5776 ( 59.66 MB)  ctx=481
+  order-2 bucket8                    test=4.0868 bits/sym ( 11.85 MB)  adaptiveKT=21.6461 ( 62.76 MB)  ctx=142
+  order-2 bucket16                   test=4.3440 bits/sym ( 12.59 MB)  adaptiveKT=23.0037 ( 66.70 MB)  ctx=39
+  order-1 bucket2                    test=3.8085 bits/sym ( 11.04 MB)  adaptiveKT=20.1688 ( 58.48 MB)  ctx=46
+  order-1 bucket4                    test=3.9120 bits/sym ( 11.34 MB)  adaptiveKT=20.7187 ( 60.07 MB)  ctx=24
+  order-2+base                       test=3.6947 bits/sym ( 10.71 MB)  adaptiveKT=19.6389 ( 56.94 MB)  ctx=18559
+  order-2+hp                         test=3.7000 bits/sym ( 10.73 MB)  adaptiveKT=19.6612 ( 57.01 MB)  ctx=23238
+  order-2+base+hp                    test=3.6786 bits/sym ( 10.67 MB)  adaptiveKT=19.6409 ( 56.95 MB)  ctx=70303
+  order-2+pos                        test=3.7268 bits/sym ( 10.81 MB)  adaptiveKT=19.8100 ( 57.44 MB)  ctx=33277
+  order-1+base+hp                    test=3.7140 bits/sym ( 10.77 MB)  adaptiveKT=19.6815 ( 57.06 MB)  ctx=2024
+  order-1+pos                        test=3.7658 bits/sym ( 10.92 MB)  adaptiveKT=19.9493 ( 57.84 MB)  ctx=959
+  order-2+base+pos                   test=3.7148 bits/sym ( 10.77 MB)  adaptiveKT=19.8390 ( 57.52 MB)  ctx=107732
+  order-2 bucket4+base+hp            test=3.8370 bits/sym ( 11.12 MB)  adaptiveKT=20.3471 ( 58.99 MB)  ctx=7196
+  order-2 bucket8+base+hp            test=4.0456 bits/sym ( 11.73 MB)  adaptiveKT=21.4366 ( 62.15 MB)  ctx=2410
+Quality RLE model:
+  runs train=77500319 test=18016471 mean_run=1.288 frac_gt1=0.2014
+  RLE val|prevval                    test=3.8954 bits/sym (  8.77 MB)  adaptiveKT=20.6176 ( 46.43 MB)  ctx=90
+  RLE val|prevval,prevlen            test=3.8830 bits/sym (  8.74 MB)  adaptiveKT=20.5558 ( 46.29 MB)  ctx=611
+  RLE len|val                        test=0.9446 bits/sym (  2.13 MB)  adaptiveKT=5.0154 ( 11.29 MB)  ctx=89
+  RLE len|val,prevlen                test=0.9430 bits/sym (  2.12 MB)  adaptiveKT=5.0115 ( 11.29 MB)  ctx=1088
+  RLE len|prevlen                    test=0.9750 bits/sym (  2.20 MB)  adaptiveKT=5.1739 ( 11.65 MB)  ctx=16
+Quality delta model:
+  delta|prev1                        test=3.7658 bits/sym ( 10.92 MB)  adaptiveKT=19.9448 ( 57.83 MB)  ctx=90
+  delta|prev1,prev2                  test=3.7212 bits/sym ( 10.79 MB)  adaptiveKT=19.7570 ( 57.28 MB)  ctx=5322
+  delta|prev1b2                      test=3.7736 bits/sym ( 10.94 MB)  adaptiveKT=19.9845 ( 57.94 MB)  ctx=46
+  delta|prev1b4                      test=3.7853 bits/sym ( 10.98 MB)  adaptiveKT=20.0451 ( 58.12 MB)  ctx=24
+  delta|prev1b2,prev2b2              test=3.7334 bits/sym ( 10.82 MB)  adaptiveKT=19.7882 ( 57.37 MB)  ctx=1584
+
+SEQUENCE
+  order-2                            test=1.9229 bits/sym (  5.58 MB)  adaptiveKT=10.1985 ( 29.57 MB)  ctx=21
+  order-4                            test=1.9104 bits/sym (  5.54 MB)  adaptiveKT=10.1332 ( 29.38 MB)  ctx=336
+  order-5                            test=1.8973 bits/sym (  5.50 MB)  adaptiveKT=10.0683 ( 29.19 MB)  ctx=1280
+  order-6                            test=1.8758 bits/sym (  5.44 MB)  adaptiveKT=9.9576 ( 28.87 MB)  ctx=4733
+  order-7                            test=1.8484 bits/sym (  5.36 MB)  adaptiveKT=9.8196 ( 28.47 MB)  ctx=17720
+  order-8                            test=1.8156 bits/sym (  5.26 MB)  adaptiveKT=9.6660 ( 28.03 MB)  ctx=67998
+  order-9                            test=1.7829 bits/sym (  5.17 MB)  adaptiveKT=9.5472 ( 27.68 MB)  ctx=266205
+  order-10                           test=1.7630 bits/sym (  5.11 MB)  adaptiveKT=9.5491 ( 27.69 MB)  ctx=1045766
+  order-6+hp                         test=1.0241 bits/sym (  2.97 MB)  adaptiveKT=5.4403 ( 15.77 MB)  ctx=9118
+  order-8+hp                         test=0.9912 bits/sym (  2.87 MB)  adaptiveKT=5.3287 ( 15.45 MB)  ctx=134225
+  order-4+hp                         test=1.0449 bits/sym (  3.03 MB)  adaptiveKT=5.5421 ( 16.07 MB)  ctx=666
+Sequence RLE model:
+  runs train=69990026 test=16265869 mean_run=1.426 frac_gt1=0.2815
+  RLE base|prevbase,prevlen          test=1.5064 bits/sym (  3.06 MB)  adaptiveKT=7.9918 ( 16.25 MB)  ctx=61
+  RLE len|base,prevlen               test=1.2390 bits/sym (  2.52 MB)  adaptiveKT=6.5732 ( 13.36 MB)  ctx=64
+done in 70.9s

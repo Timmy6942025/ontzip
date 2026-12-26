@@ -1,0 +1,394 @@
+namespace perfvel
+
+pub fn decode_into_simd(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    if comp.len() < 40 {
+        fail CodecError.BadInput
+    }
+    if comp[0] != 'S' || comp[1] != 'D' || comp[2] != 'W' || comp[3] != '1' {
+        fail CodecError.BadInput
+    }
+    if comp[4] != 1 || comp[5] != NL.to_u8() {
+        fail CodecError.BadInput
+    }
+    if rd_u64(comp, 8) != raw_len {
+        fail CodecError.BadInput
+    }
+    let n_reads = rd_u64(comp, 16)
+    let pos: u64 = 24
+    if pos + 16 > comp.len() {
+        fail CodecError.BadInput
+    }
+    let ontr_hdr = comp[pos..pos + 16]
+    pos += 16
+    let fc_main: [u32; 8192] = [0; 8192]
+    let lut_main: [u16; 131072] = [0; 131072]
+    let fc_tail: [u32; 512] = [0; 512]
+    let lut_tail: [u16; 8192] = [0; 8192]
+    let f = Vec.filled<u32>(256, 0)
+    let ctx_tab = CTX_TAB
+    pos = read_tables(comp, pos, mut fc_main, mut lut_main, mut fc_tail, mut lut_tail, mut f)?
+    out.resize(raw_len, 0)
+    let dst = out.slice_mut(0, raw_len)
+    let i0: u64 = 0
+    while i0 < 16 {
+        dst[i0] = ontr_hdr[i0]
+        i0 += 1
+    }
+    let outpos: u64 = 16
+    let r: u64 = 0
+    while r < n_reads {
+        if pos + 54 > comp.len() {
+            fail CodecError.BadInput
+        }
+        let ns = rd_u32(comp, pos + 50).to_u64()
+        let i1: u64 = 0
+        while i1 < 54 {
+            dst[outpos + i1] = comp[pos + i1]
+            i1 += 1
+        }
+        pos += 54
+        let sbase = outpos + 54
+    let clens: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let x0s: [i32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let sigs: [i32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let states: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let rlens: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let rawlens: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+        let c: u64 = 0
+        while c < NL {
+            if pos + 19 > comp.len() {
+                fail CodecError.BadInput
+            }
+            clens[c] = rd_u32(comp, pos).to_u64()
+            x0s[c] = rd_i16(comp, pos + 4)
+            sigs[c] = comp[pos + 6].to_i32()
+            states[c] = rd_u32(comp, pos + 7)
+            rlens[c] = rd_u32(comp, pos + 11).to_u64()
+            rawlens[c] = rd_u32(comp, pos + 15).to_u64()
+            pos += 19
+            c += 1
+        }
+        let sum_cl: u64 = 0
+        let ci: u64 = 0
+        while ci < NL {
+            sum_cl += clens[ci]
+            ci += 1
+        }
+        if sum_cl != ns {
+            fail CodecError.BadInput
+        }
+        let sp0 = pos
+        let rp0 = sp0 + rlens[0]
+        let sp1 = rp0 + rawlens[0]
+        let rp1 = sp1 + rlens[1]
+        let sp2 = rp1 + rawlens[1]
+        let rp2 = sp2 + rlens[2]
+        let sp3 = rp2 + rawlens[2]
+        let rp3 = sp3 + rlens[3]
+        let sp4 = rp3 + rawlens[3]
+        let rp4 = sp4 + rlens[4]
+        let sp5 = rp4 + rawlens[4]
+        let rp5 = sp5 + rlens[5]
+        let sp6 = rp5 + rawlens[5]
+        let rp6 = sp6 + rlens[6]
+        let sp7 = rp6 + rawlens[6]
+        let rp7 = sp7 + rlens[7]
+        let end = rp7 + rawlens[7]
+        if end > comp.len() {
+            fail CodecError.BadInput
+        }
+            if clens[0] > 0 {
+                let p = sbase + chunk_start(ns, 0) * 2
+                std.bytes.store_u16_le_slice(mut dst, p, x0s[0].to_u16())
+            }
+            if clens[1] > 0 {
+                let p = sbase + chunk_start(ns, 1) * 2
+                std.bytes.store_u16_le_slice(mut dst, p, x0s[1].to_u16())
+            }
+            if clens[2] > 0 {
+                let p = sbase + chunk_start(ns, 2) * 2
+                std.bytes.store_u16_le_slice(mut dst, p, x0s[2].to_u16())
+            }
+            if clens[3] > 0 {
+                let p = sbase + chunk_start(ns, 3) * 2
+                std.bytes.store_u16_le_slice(mut dst, p, x0s[3].to_u16())
+            }
+            if clens[4] > 0 {
+                let p = sbase + chunk_start(ns, 4) * 2
+                std.bytes.store_u16_le_slice(mut dst, p, x0s[4].to_u16())
+            }
+            if clens[5] > 0 {
+                let p = sbase + chunk_start(ns, 5) * 2
+                std.bytes.store_u16_le_slice(mut dst, p, x0s[5].to_u16())
+            }
+            if clens[6] > 0 {
+                let p = sbase + chunk_start(ns, 6) * 2
+                std.bytes.store_u16_le_slice(mut dst, p, x0s[6].to_u16())
+            }
+            if clens[7] > 0 {
+                let p = sbase + chunk_start(ns, 7) * 2
+                std.bytes.store_u16_le_slice(mut dst, p, x0s[7].to_u16())
+            }
+        if ns >= NL {
+            let m_min = clens[0]
+            if clens[1] < m_min { m_min = clens[1] }
+            if clens[2] < m_min { m_min = clens[2] }
+            if clens[3] < m_min { m_min = clens[3] }
+            if clens[4] < m_min { m_min = clens[4] }
+            if clens[5] < m_min { m_min = clens[5] }
+            if clens[6] < m_min { m_min = clens[6] }
+            if clens[7] < m_min { m_min = clens[7] }
+            let s0 = comp[sp0..sp0 + rlens[0]]
+            let r0 = comp[rp0..rp0 + rawlens[0]]
+            let s1 = comp[sp1..sp1 + rlens[1]]
+            let r1 = comp[rp1..rp1 + rawlens[1]]
+            let s2 = comp[sp2..sp2 + rlens[2]]
+            let r2 = comp[rp2..rp2 + rawlens[2]]
+            let s3 = comp[sp3..sp3 + rlens[3]]
+            let r3 = comp[rp3..rp3 + rawlens[3]]
+            let s4 = comp[sp4..sp4 + rlens[4]]
+            let r4 = comp[rp4..rp4 + rawlens[4]]
+            let s5 = comp[sp5..sp5 + rlens[5]]
+            let r5 = comp[rp5..rp5 + rawlens[5]]
+            let s6 = comp[sp6..sp6 + rlens[6]]
+            let r6 = comp[rp6..rp6 + rawlens[6]]
+            let s7 = comp[sp7..sp7 + rlens[7]]
+            let r7 = comp[rp7..rp7 + rawlens[7]]
+            let x0 = states[0]
+            let x1 = states[1]
+            let x2 = states[2]
+            let x3 = states[3]
+            let x4 = states[4]
+            let x5 = states[5]
+            let x6 = states[6]
+            let x7 = states[7]
+            let q0: u64 = 0
+            let q1: u64 = 0
+            let q2: u64 = 0
+            let q3: u64 = 0
+            let q4: u64 = 0
+            let q5: u64 = 0
+            let q6: u64 = 0
+            let q7: u64 = 0
+            let bps: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+            let o0 = sbase + chunk_start(ns, 0) * 2 + 2
+            let o1 = sbase + chunk_start(ns, 1) * 2 + 2
+            let o2 = sbase + chunk_start(ns, 2) * 2 + 2
+            let o3 = sbase + chunk_start(ns, 3) * 2 + 2
+            let o4 = sbase + chunk_start(ns, 4) * 2 + 2
+            let o5 = sbase + chunk_start(ns, 5) * 2 + 2
+            let o6 = sbase + chunk_start(ns, 6) * 2 + 2
+            let o7 = sbase + chunk_start(ns, 7) * 2 + 2
+            let lv0 = std.simd.i32x4.from_array([x0s[0] << 8, x0s[1] << 8, x0s[2] << 8, x0s[3] << 8])
+            let lv1 = std.simd.i32x4.from_array([x0s[4] << 8, x0s[5] << 8, x0s[6] << 8, x0s[7] << 8])
+            let sg0 = std.simd.i32x4.from_array([sigs[0] * 64, sigs[1] * 64, sigs[2] * 64, sigs[3] * 64])
+            let sg1 = std.simd.i32x4.from_array([sigs[4] * 64, sigs[5] * 64, sigs[6] * 64, sigs[7] * 64])
+            let pr0 = std.simd.i32x4.splat(0)
+            let pr1 = std.simd.i32x4.splat(0)
+            let zero4 = std.simd.i32x4.splat(0)
+            let one4 = std.simd.i32x4.splat(1)
+            let c63 = std.simd.i32x4.splat(63)
+            let c128 = std.simd.i32x4.splat(128)
+            let c1377 = std.simd.i32x4.splat(1377)
+            let c28248 = std.simd.i32x4.splat(28248)
+            let c15 = std.simd.i32x4.splat(15)
+            let c320 = std.simd.i32x4.splat(320)
+            let i: u64 = 1
+            while i < m_min {
+                let si0 = std.simd.i32x4.min(sg0 >> 8, c63)
+                let ai0 = std.simd.i32x4.min(std.simd.i32x4.max(pr0, zero4.wrapping_sub(pr0)), c63)
+                let idxa0 = ((si0 << 6) | ai0).to_array()
+                let sgna0 = std.simd.i32x4.select(pr0 < zero4, zero4, one4).to_array()
+                let ctxa0: [u32; 4] = [
+                    ctx_tab[(idxa0[0] & 4095).to_u32().to_u64()].to_u32() | sgna0[0].to_u32(),
+                    ctx_tab[(idxa0[1] & 4095).to_u32().to_u64()].to_u32() | sgna0[1].to_u32(),
+                    ctx_tab[(idxa0[2] & 4095).to_u32().to_u64()].to_u32() | sgna0[2].to_u32(),
+                    ctx_tab[(idxa0[3] & 4095).to_u32().to_u64()].to_u32() | sgna0[3].to_u32(),
+                ]
+                let preda0 = ((lv0 + c128) >> 8).to_array()
+                let (nx0, e0, nq0) = dec_lane(x0, ctxa0[0].to_u64(), fc_main, lut_main, fc_tail, lut_tail, s0, q0, r0, mut bps, 0)
+                x0 = nx0
+                q0 = nq0
+                let v0 = preda0[0] + e0
+                std.bytes.store_u16_le_slice(mut dst, o0, v0.to_u16())
+                o0 += 2
+                let (nx1, e1, nq1) = dec_lane(x1, ctxa0[1].to_u64(), fc_main, lut_main, fc_tail, lut_tail, s1, q1, r1, mut bps, 1)
+                x1 = nx1
+                q1 = nq1
+                let v1 = preda0[1] + e1
+                std.bytes.store_u16_le_slice(mut dst, o1, v1.to_u16())
+                o1 += 2
+                let (nx2, e2, nq2) = dec_lane(x2, ctxa0[2].to_u64(), fc_main, lut_main, fc_tail, lut_tail, s2, q2, r2, mut bps, 2)
+                x2 = nx2
+                q2 = nq2
+                let v2 = preda0[2] + e2
+                std.bytes.store_u16_le_slice(mut dst, o2, v2.to_u16())
+                o2 += 2
+                let (nx3, e3, nq3) = dec_lane(x3, ctxa0[3].to_u64(), fc_main, lut_main, fc_tail, lut_tail, s3, q3, r3, mut bps, 3)
+                x3 = nx3
+                q3 = nq3
+                let v3 = preda0[3] + e3
+                std.bytes.store_u16_le_slice(mut dst, o3, v3.to_u16())
+                o3 += 2
+                let ev0 = std.simd.i32x4.from_array([e0, e1, e2, e3])
+                let vv0 = std.simd.i32x4.from_array([v0, v1, v2, v3])
+                let reset0 = (ev0 * ev0) > c1377
+                lv0 = std.simd.i32x4.select(reset0, vv0 << 8, lv0 + ((c28248 * ev0) >> 8))
+                sg0 = (sg0 * c15 + std.simd.i32x4.max(ev0, zero4.wrapping_sub(ev0)) * c320) >> 4
+                pr0 = ev0
+                let si1 = std.simd.i32x4.min(sg1 >> 8, c63)
+                let ai1 = std.simd.i32x4.min(std.simd.i32x4.max(pr1, zero4.wrapping_sub(pr1)), c63)
+                let idxa1 = ((si1 << 6) | ai1).to_array()
+                let sgna1 = std.simd.i32x4.select(pr1 < zero4, zero4, one4).to_array()
+                let ctxa1: [u32; 4] = [
+                    ctx_tab[(idxa1[0] & 4095).to_u32().to_u64()].to_u32() | sgna1[0].to_u32(),
+                    ctx_tab[(idxa1[1] & 4095).to_u32().to_u64()].to_u32() | sgna1[1].to_u32(),
+                    ctx_tab[(idxa1[2] & 4095).to_u32().to_u64()].to_u32() | sgna1[2].to_u32(),
+                    ctx_tab[(idxa1[3] & 4095).to_u32().to_u64()].to_u32() | sgna1[3].to_u32(),
+                ]
+                let preda1 = ((lv1 + c128) >> 8).to_array()
+                let (nx4, e4, nq4) = dec_lane(x4, ctxa1[0].to_u64(), fc_main, lut_main, fc_tail, lut_tail, s4, q4, r4, mut bps, 4)
+                x4 = nx4
+                q4 = nq4
+                let v4 = preda1[0] + e4
+                std.bytes.store_u16_le_slice(mut dst, o4, v4.to_u16())
+                o4 += 2
+                let (nx5, e5, nq5) = dec_lane(x5, ctxa1[1].to_u64(), fc_main, lut_main, fc_tail, lut_tail, s5, q5, r5, mut bps, 5)
+                x5 = nx5
+                q5 = nq5
+                let v5 = preda1[1] + e5
+                std.bytes.store_u16_le_slice(mut dst, o5, v5.to_u16())
+                o5 += 2
+                let (nx6, e6, nq6) = dec_lane(x6, ctxa1[2].to_u64(), fc_main, lut_main, fc_tail, lut_tail, s6, q6, r6, mut bps, 6)
+                x6 = nx6
+                q6 = nq6
+                let v6 = preda1[2] + e6
+                std.bytes.store_u16_le_slice(mut dst, o6, v6.to_u16())
+                o6 += 2
+                let (nx7, e7, nq7) = dec_lane(x7, ctxa1[3].to_u64(), fc_main, lut_main, fc_tail, lut_tail, s7, q7, r7, mut bps, 7)
+                x7 = nx7
+                q7 = nq7
+                let v7 = preda1[3] + e7
+                std.bytes.store_u16_le_slice(mut dst, o7, v7.to_u16())
+                o7 += 2
+                let ev1 = std.simd.i32x4.from_array([e4, e5, e6, e7])
+                let vv1 = std.simd.i32x4.from_array([v4, v5, v6, v7])
+                let reset1 = (ev1 * ev1) > c1377
+                lv1 = std.simd.i32x4.select(reset1, vv1 << 8, lv1 + ((c28248 * ev1) >> 8))
+                sg1 = (sg1 * c15 + std.simd.i32x4.max(ev1, zero4.wrapping_sub(ev1)) * c320) >> 4
+                pr1 = ev1
+                i += 1
+            }
+            let lva0 = lv0.to_array()
+            let sga0 = sg0.to_array()
+            let pra0 = pr0.to_array()
+            let lva1 = lv1.to_array()
+            let sga1 = sg1.to_array()
+            let pra1 = pr1.to_array()
+            let p0 = Pred.from_parts(lva0[0], sga0[0], pra0[0])
+            let p1 = Pred.from_parts(lva0[1], sga0[1], pra0[1])
+            let p2 = Pred.from_parts(lva0[2], sga0[2], pra0[2])
+            let p3 = Pred.from_parts(lva0[3], sga0[3], pra0[3])
+            let p4 = Pred.from_parts(lva1[0], sga1[0], pra1[0])
+            let p5 = Pred.from_parts(lva1[1], sga1[1], pra1[1])
+            let p6 = Pred.from_parts(lva1[2], sga1[2], pra1[2])
+            let p7 = Pred.from_parts(lva1[3], sga1[3], pra1[3])
+            if clens[0] > m_min {
+                let c0 = p0.ctx(ctx_tab)
+                let pr0 = p0.pred()
+                let (nx0, e0, nq0) = dec_lane(x0, c0, fc_main, lut_main, fc_tail, lut_tail, s0, q0, r0, mut bps, 0)
+                x0 = nx0
+                q0 = nq0
+                let v0 = pr0 + e0
+                std.bytes.store_u16_le_slice(mut dst, o0, v0.to_u16())
+                p0.update(v0, e0)
+            }
+            if clens[1] > m_min {
+                let c1 = p1.ctx(ctx_tab)
+                let pr1 = p1.pred()
+                let (nx1, e1, nq1) = dec_lane(x1, c1, fc_main, lut_main, fc_tail, lut_tail, s1, q1, r1, mut bps, 1)
+                x1 = nx1
+                q1 = nq1
+                let v1 = pr1 + e1
+                std.bytes.store_u16_le_slice(mut dst, o1, v1.to_u16())
+                p1.update(v1, e1)
+            }
+            if clens[2] > m_min {
+                let c2 = p2.ctx(ctx_tab)
+                let pr2 = p2.pred()
+                let (nx2, e2, nq2) = dec_lane(x2, c2, fc_main, lut_main, fc_tail, lut_tail, s2, q2, r2, mut bps, 2)
+                x2 = nx2
+                q2 = nq2
+                let v2 = pr2 + e2
+                std.bytes.store_u16_le_slice(mut dst, o2, v2.to_u16())
+                p2.update(v2, e2)
+            }
+            if clens[3] > m_min {
+                let c3 = p3.ctx(ctx_tab)
+                let pr3 = p3.pred()
+                let (nx3, e3, nq3) = dec_lane(x3, c3, fc_main, lut_main, fc_tail, lut_tail, s3, q3, r3, mut bps, 3)
+                x3 = nx3
+                q3 = nq3
+                let v3 = pr3 + e3
+                std.bytes.store_u16_le_slice(mut dst, o3, v3.to_u16())
+                p3.update(v3, e3)
+            }
+            if clens[4] > m_min {
+                let c4 = p4.ctx(ctx_tab)
+                let pr4 = p4.pred()
+                let (nx4, e4, nq4) = dec_lane(x4, c4, fc_main, lut_main, fc_tail, lut_tail, s4, q4, r4, mut bps, 4)
+                x4 = nx4
+                q4 = nq4
+                let v4 = pr4 + e4
+                std.bytes.store_u16_le_slice(mut dst, o4, v4.to_u16())
+                p4.update(v4, e4)
+            }
+            if clens[5] > m_min {
+                let c5 = p5.ctx(ctx_tab)
+                let pr5 = p5.pred()
+                let (nx5, e5, nq5) = dec_lane(x5, c5, fc_main, lut_main, fc_tail, lut_tail, s5, q5, r5, mut bps, 5)
+                x5 = nx5
+                q5 = nq5
+                let v5 = pr5 + e5
+                std.bytes.store_u16_le_slice(mut dst, o5, v5.to_u16())
+                p5.update(v5, e5)
+            }
+            if clens[6] > m_min {
+                let c6 = p6.ctx(ctx_tab)
+                let pr6 = p6.pred()
+                let (nx6, e6, nq6) = dec_lane(x6, c6, fc_main, lut_main, fc_tail, lut_tail, s6, q6, r6, mut bps, 6)
+                x6 = nx6
+                q6 = nq6
+                let v6 = pr6 + e6
+                std.bytes.store_u16_le_slice(mut dst, o6, v6.to_u16())
+                p6.update(v6, e6)
+            }
+            if clens[7] > m_min {
+                let c7 = p7.ctx(ctx_tab)
+                let pr7 = p7.pred()
+                let (nx7, e7, nq7) = dec_lane(x7, c7, fc_main, lut_main, fc_tail, lut_tail, s7, q7, r7, mut bps, 7)
+                x7 = nx7
+                q7 = nq7
+                let v7 = pr7 + e7
+                std.bytes.store_u16_le_slice(mut dst, o7, v7.to_u16())
+                p7.update(v7, e7)
+            }
+        } else {
+            dec_chunk_scalar(comp, sp0, rlens[0], rp0, rawlens[0], states[0], x0s[0], sigs[0], clens[0], mut dst, sbase + chunk_start(ns, 0) * 2, fc_main, lut_main, fc_tail, lut_tail, ctx_tab)
+            dec_chunk_scalar(comp, sp1, rlens[1], rp1, rawlens[1], states[1], x0s[1], sigs[1], clens[1], mut dst, sbase + chunk_start(ns, 1) * 2, fc_main, lut_main, fc_tail, lut_tail, ctx_tab)
+            dec_chunk_scalar(comp, sp2, rlens[2], rp2, rawlens[2], states[2], x0s[2], sigs[2], clens[2], mut dst, sbase + chunk_start(ns, 2) * 2, fc_main, lut_main, fc_tail, lut_tail, ctx_tab)
+            dec_chunk_scalar(comp, sp3, rlens[3], rp3, rawlens[3], states[3], x0s[3], sigs[3], clens[3], mut dst, sbase + chunk_start(ns, 3) * 2, fc_main, lut_main, fc_tail, lut_tail, ctx_tab)
+            dec_chunk_scalar(comp, sp4, rlens[4], rp4, rawlens[4], states[4], x0s[4], sigs[4], clens[4], mut dst, sbase + chunk_start(ns, 4) * 2, fc_main, lut_main, fc_tail, lut_tail, ctx_tab)
+            dec_chunk_scalar(comp, sp5, rlens[5], rp5, rawlens[5], states[5], x0s[5], sigs[5], clens[5], mut dst, sbase + chunk_start(ns, 5) * 2, fc_main, lut_main, fc_tail, lut_tail, ctx_tab)
+            dec_chunk_scalar(comp, sp6, rlens[6], rp6, rawlens[6], states[6], x0s[6], sigs[6], clens[6], mut dst, sbase + chunk_start(ns, 6) * 2, fc_main, lut_main, fc_tail, lut_tail, ctx_tab)
+            dec_chunk_scalar(comp, sp7, rlens[7], rp7, rawlens[7], states[7], x0s[7], sigs[7], clens[7], mut dst, sbase + chunk_start(ns, 7) * 2, fc_main, lut_main, fc_tail, lut_tail, ctx_tab)
+        }
+        pos = end
+        outpos = sbase + ns * 2
+        r += 1
+    }
+    if outpos != raw_len {
+        fail CodecError.BadInput
+    }
+}
+

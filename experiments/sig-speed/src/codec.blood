@@ -1,0 +1,387 @@
+namespace sigspd
+
+pub const MAGIC: [u8; 4] = ['S', 'F', 'S', 'H']
+pub const VERSION: u8 = 1
+pub const MODE_RICE: u8 = 0
+pub const MODE_RANS: u8 = 1
+pub const HDR_LEN: u64 = 36
+pub const CHUNK_LOG2: u8 = 13
+pub const CHUNK_SIZE: u64 = 8192
+
+@derive(Copy)
+pub struct ChunkDesc {
+    pub x0: i16
+    pub k: u8
+    pub n: u32
+    pub len: u32
+    pub extra_len: u32
+    pub state: u32
+    pub out_off: u64
+    pub stream_off: u64
+    pub extra_off: u64
+}
+
+@derive(Copy)
+pub struct Header {
+    pub mode: u8
+    pub chunk_log2: u8
+    pub has_header: bool
+    pub n_records: u64
+    pub raw_len: u64
+    pub total_samples: u64
+    pub n_chunks: u64
+}
+
+pub fn parse_header(comp: [u8]) -> Header fails { CodecError } {
+    if comp.len() < HDR_LEN {
+        fail .Truncated
+    }
+    if comp[0] != MAGIC[0] || comp[1] != MAGIC[1] || comp[2] != MAGIC[2] || comp[3] != MAGIC[3] {
+        fail .BadMagic
+    }
+    if comp[4] != VERSION {
+        fail .BadVersion { version: comp[4] }
+    }
+    let mode = comp[5]
+    if mode != MODE_RICE && mode != MODE_RANS {
+        fail .Invalid { reason: "unknown signal mode" }
+    }
+    let chunk_log2 = comp[6]
+    if chunk_log2 < 10 || chunk_log2 > 16 {
+        fail .Invalid { reason: "bad chunk size" }
+    }
+    let flags = comp[7]
+    if (flags & 0xfe) != 0 {
+        fail .Invalid { reason: "unknown signal flags" }
+    }
+    let n_records = rd_u32(comp, 8).to_u64()
+    let raw_len = rd_u64(comp, 12)
+    let total_samples = rd_u64(comp, 20)
+    let n_chunks = rd_u32(comp, 28).to_u64()
+    Header {
+        mode: mode,
+        chunk_log2: chunk_log2,
+        has_header: (flags & 1) != 0,
+        n_records: n_records,
+        raw_len: raw_len,
+        total_samples: total_samples,
+        n_chunks: n_chunks,
+    }
+}
+
+/// Write header + ONTR header + record metadata.
+fn write_prefix(raw: [u8], info: BlockInfo, mode: u8, mut out: std.bytes.Bytes) {
+    out.push_bytes(MAGIC)
+    out.push_byte(VERSION)
+    out.push_byte(mode)
+    out.push_byte(CHUNK_LOG2)
+    out.push_byte(if info.has_header { 1 } else { 0 })
+    out.push_u32_le(info.n_records.to_u32())
+    out.push_u64_le(raw.len())
+    out.push_u64_le(info.total_samples)
+    out.push_u32_le(info.n_chunks.to_u32())
+    out.push_u32_le(0)
+    if info.has_header {
+        out.push_bytes(raw[0..ONTR_HEADER])
+    }
+    let pos: u64 = if info.has_header { ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    while r < info.n_records {
+        let ns = rd_u32(raw, pos + 50).to_u64()
+        out.push_bytes(raw[pos..pos + READ_META])
+        pos += READ_META + ns * 2
+        r += 1
+    }
+}
+
+/// Parse the chunk table and compute stream offsets; returns descriptors and streams start.
+@inline(never)
+@overflow(wrap)
+pub fn parse_chunks(comp: [u8], h: Header, meta_start: u64, table_off: u64) -> (Vec<ChunkDesc>, u64) fails { CodecError } {
+    let chunk = 1u64 << h.chunk_log2
+    let descs = Vec.with_capacity<ChunkDesc>(h.n_chunks)
+    let tpos = table_off
+    let out_pos: u64 = if h.has_header { ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    while r < h.n_records {
+        let mp = meta_start + r * READ_META
+        if mp + READ_META > comp.len() {
+            fail .Truncated
+        }
+        let ns = rd_u32(comp, mp + 50).to_u64()
+        out_pos += READ_META
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n = if ns - cstart < chunk { ns - cstart } else { chunk }
+            if tpos + 3 > comp.len() {
+                fail .Truncated
+            }
+            let x0 = rd_i16(comp, tpos)
+            let k = comp[tpos + 2]
+            let (len, p1) = read_varint(comp, tpos + 3)?
+            let extra_len: u64 = 0
+            let state: u32 = 0
+            let p2 = p1
+            if h.mode == MODE_RANS {
+                let (el, p3) = read_varint(comp, p1)?
+                extra_len = el
+                if p3 + 4 > comp.len() {
+                    fail .Truncated
+                }
+                state = rd_u32(comp, p3)
+                p2 = p3 + 4
+            }
+            if len > 0xffffffff || extra_len > 0xffffffff {
+                fail .Invalid { reason: "chunk stream too large" }
+            }
+            descs.push(ChunkDesc {
+                x0: x0,
+                k: k,
+                n: n.to_u32(),
+                len: len.to_u32(),
+                extra_len: extra_len.to_u32(),
+                state: state,
+                out_off: out_pos + cstart * 2,
+                stream_off: 0,
+                extra_off: 0,
+            })
+            tpos = p2
+            cstart += n
+        }
+        out_pos += ns * 2
+        r += 1
+    }
+    if descs.len() != h.n_chunks {
+        fail .Invalid { reason: "chunk count mismatch" }
+    }
+    let cur: u64 = tpos
+    let ci: u64 = 0
+    while ci < descs.len() {
+        let d = descs[ci]
+        descs[ci].stream_off = cur
+        cur += d.len.to_u64()
+        if h.mode == MODE_RANS {
+            descs[ci].extra_off = cur
+            cur += d.extra_len.to_u64()
+        }
+        if cur > comp.len() {
+            fail .Truncated
+        }
+        ci += 1
+    }
+    if cur + 8 != comp.len() {
+        fail .Invalid { reason: "signal stream length mismatch" }
+    }
+    (descs, tpos)
+}
+
+/// Encode a signal block with the fast Rice mode.
+pub fn encode_rice_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    let info = parse_block(raw, CHUNK_SIZE)?
+    write_prefix(raw, info, MODE_RICE, mut out)
+    encode_rice_body(raw, info, CHUNK_SIZE, mut out)
+}
+
+/// Encode a signal block with the compact RANS mode.
+pub fn encode_rans_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    let info = parse_block(raw, CHUNK_SIZE)?
+    write_prefix(raw, info, MODE_RANS, mut out)
+    encode_rans_body(raw, info, CHUNK_SIZE, mut out)?
+}
+
+/// Encode a signal block (default: compact RANS mode).
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    encode_rans_into(raw, mut out)?
+}
+
+/// Encode a block with an explicit header flag (used by the streaming container).
+pub fn encode_block_mode(raw: [u8], has_header: bool, mode: u8, mut out: std.bytes.Bytes) fails { CodecError } {
+    let info = parse_block_hdr(raw, CHUNK_SIZE, has_header)?
+    write_prefix(raw, info, mode, mut out)
+    if mode == MODE_RANS {
+        encode_rans_body(raw, info, CHUNK_SIZE, mut out)?
+    } else {
+        encode_rice_body(raw, info, CHUNK_SIZE, mut out)
+    }
+}
+
+pub struct DecPlan {
+    pub h: Header
+    pub meta_start: u64
+    pub descs: Vec<ChunkDesc>
+    pub dec: Vec<u32>
+}
+
+/// Parse a compressed block and build the decode plan (tables + chunk descriptors).
+@inline(never)
+@overflow(wrap)
+pub fn prepare_decode(comp: [u8], raw_len: u64) -> DecPlan fails { CodecError } {
+    let h = parse_header(comp)?
+    if h.raw_len != raw_len {
+        fail .Invalid { reason: "signal raw length mismatch" }
+    }
+    let p: u64 = HDR_LEN
+    if h.has_header {
+        if p + ONTR_HEADER > comp.len() {
+            fail .Truncated
+        }
+        p += ONTR_HEADER
+    }
+    let meta_start = p
+    if h.n_records > (comp.len() - p) / READ_META {
+        fail .Truncated
+    }
+    p += h.n_records * READ_META
+    let dec = Vec.filled<u32>(RANS_NCTX * RANS_T, 0)
+    if h.mode == MODE_RANS {
+        let ftab_len = RANS_NCTX * RANS_NSYM * 2
+        if p + ftab_len > comp.len() {
+            fail .Truncated
+        }
+        let freq = Vec.filled<u16>(RANS_NCTX * RANS_NSYM, 0)
+        let fi: u64 = 0
+        while fi < RANS_NCTX * RANS_NSYM {
+            freq[fi] = rd_u16(comp, p + fi * 2)
+            fi += 1
+        }
+        build_dec_from_freq(freq.view_of(), mut dec)
+        p += ftab_len
+    }
+    let (descs, _streams_off) = parse_chunks(comp, h, meta_start, p)?
+    DecPlan { h: h, meta_start: meta_start, descs: descs, dec: dec }
+}
+
+/// Copy the ONTR header and record metadata into dst; verifies the record layout.
+@inline(never)
+@overflow(wrap)
+pub fn write_prefix_out(comp: [u8], plan: DecPlan, mut dst: [u8]) fails { CodecError } {
+    let h = plan.h
+    let op: u64 = 0
+    if h.has_header {
+        let j: u64 = 0
+        while j < ONTR_HEADER {
+            dst[j] = comp[HDR_LEN + j]
+            j += 1
+        }
+        op = ONTR_HEADER
+    }
+    let r: u64 = 0
+    while r < h.n_records {
+        let mp = plan.meta_start + r * READ_META
+        let ns = rd_u32(comp, mp + 50).to_u64()
+        let j: u64 = 0
+        while j < READ_META {
+            dst[op + j] = comp[mp + j]
+            j += 1
+        }
+        op += READ_META + ns * 2
+        r += 1
+    }
+    if op != h.raw_len {
+        fail .Invalid { reason: "record layout mismatch" }
+    }
+}
+
+/// Decode a signal block produced by encode_into / encode_rice_into.
+@inline(never)
+@overflow(wrap)
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    let plan = prepare_decode(comp, raw_len)?
+    let base = out.len()
+    out.resize(base + raw_len, 0)
+    let dst = out.slice_mut(base, base + raw_len)
+    write_prefix_out(comp, plan, mut dst)?
+    if plan.h.mode == MODE_RANS {
+        decode_rans_multi(comp, plan.descs.view_of(), 0, plan.descs.len(), plan.dec.view_of(), mut dst, 0)?
+    } else {
+        decode_rice_range(comp, plan.descs.view_of(), 0, plan.descs.len(), mut dst, 0)?
+    }
+}
+
+@derive(Copy)
+pub struct Range {
+    pub start: u64
+    pub end: u64
+    pub out_base: u64
+    pub out_len: u64
+}
+
+pub struct RangeOut {
+    pub data: std.bytes.Bytes
+    pub ok: bool
+}
+
+/// Decode one chunk range into a fresh Bytes buffer (failure reported via ok flag for par_map).
+@inline(never)
+@overflow(wrap)
+fn decode_range_bytes(comp: [u8], descs: [ChunkDesc], mode: u8, dec: [u32], rg: Range) -> RangeOut {
+    let buf = std.bytes.Bytes.with_capacity(rg.out_len)
+    buf.resize(rg.out_len, 0)
+    let dst = buf.slice_mut(0, rg.out_len)
+    let ok = if mode == MODE_RANS {
+        try { decode_rans_multi(comp, descs, rg.start, rg.end, dec, mut dst, rg.out_base)?; true } catch {
+            CodecError.BadMagic | CodecError.BadVersion { .. } | CodecError.Truncated | CodecError.Invalid { .. } => false
+        }
+    } else {
+        try { decode_rice_range(comp, descs, rg.start, rg.end, mut dst, rg.out_base)?; true } catch {
+            CodecError.BadMagic | CodecError.BadVersion { .. } | CodecError.Truncated | CodecError.Invalid { .. } => false
+        }
+    }
+    RangeOut { data: buf, ok: ok }
+}
+
+/// Decode a block with `threads` chunk-range workers (par_map); appends raw_len bytes to out.
+@inline(never)
+@overflow(wrap)
+pub fn decode_block_parallel(comp: [u8], raw_len: u64, threads: u64, mut out: std.bytes.Bytes) needs { std.tasks.Tasks } fails { CodecError } {
+    let plan = prepare_decode(comp, raw_len)?
+    let base = out.len()
+    out.resize(base + raw_len, 0)
+    let n = plan.descs.len()
+    if threads <= 1 || n <= 1 {
+        let dst = out.slice_mut(base, base + raw_len)
+        write_prefix_out(comp, plan, mut dst)?
+        if plan.h.mode == MODE_RANS {
+            decode_rans_multi(comp, plan.descs.view_of(), 0, n, plan.dec.view_of(), mut dst, 0)?
+        } else {
+            decode_rice_range(comp, plan.descs.view_of(), 0, n, mut dst, 0)?
+        }
+        return
+    }
+    let nr = if threads < n { threads } else { n }
+    let ranges = Vec.with_capacity<Range>(nr)
+    let per = n / nr
+    let rem = n % nr
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < nr {
+        let len = per + (if i < rem { 1 } else { 0 })
+        let d0 = plan.descs[start]
+        let d1 = plan.descs[start + len - 1]
+        let out_base = d0.out_off
+        let out_len = d1.out_off + d1.n.to_u64() * 2 - out_base
+        ranges.push(Range { start: start, end: start + len, out_base: out_base, out_len: out_len })
+        start += len
+        i += 1
+    }
+    let mode = plan.h.mode
+    let descs = plan.descs.view_of()
+    let dec = plan.dec.view_of()
+    let parts: Vec<RangeOut> = std.tasks.par_map(ranges.view_of(), { rg => decode_range_bytes(comp, descs, mode, dec, rg) })
+    let ri: u64 = 0
+    for p in move parts {
+        if !p.ok {
+            fail .Invalid { reason: "parallel chunk decode failed" }
+        }
+        let pv = p.data.view_of()
+        let plen = pv.len()
+        let rg = ranges[ri]
+        if plen != rg.out_len {
+            fail .Invalid { reason: "parallel range length mismatch" }
+        }
+        out.copy_from_slice(base + rg.out_base, pv, 0, plen)
+        ri += 1
+    }
+    let dst = out.slice_mut(base, base + raw_len)
+    write_prefix_out(comp, plan, mut dst)?
+}

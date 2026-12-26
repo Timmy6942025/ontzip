@@ -1,0 +1,52 @@
+namespace sigspd
+
+/// LSB-first bit writer with 32-bit flushes.
+pub struct BitWriter {
+    out: std.bytes.Bytes
+    acc: u64
+    nbits: u32
+}
+
+pub fn BitWriter.new() -> BitWriter {
+    BitWriter { out: std.bytes.Bytes.new(), acc: 0, nbits: 0 }
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn BitWriter.flush32(mut w: BitWriter) {
+    if w.nbits >= 32 {
+        w.out.push_u32_le((w.acc & 0xffffffff).to_u32())
+        w.acc >>= 32
+        w.nbits -= 32
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn BitWriter.write_bits(mut w: BitWriter, v: u64, n: u32) {
+    w.acc |= v << w.nbits
+    w.nbits += n
+    w.flush32()
+}
+
+/// Write q zero bits followed by a one bit.
+@inline(always)
+@overflow(wrap)
+pub fn BitWriter.write_unary(mut w: BitWriter, q: u32) {
+    w.acc |= 1u64 << (w.nbits + q)
+    w.nbits += q + 1
+    w.flush32()
+}
+
+/// Flush remaining bits (byte-aligned) and return the bytes.
+pub fn BitWriter.finish(move w: BitWriter) -> std.bytes.Bytes {
+    while w.nbits >= 8 {
+        w.out.push_byte((w.acc & 0xff).to_u8())
+        w.acc >>= 8
+        w.nbits -= 8
+    }
+    if w.nbits > 0 {
+        w.out.push_byte((w.acc & 0xff).to_u8())
+    }
+    w.out
+}

@@ -1,0 +1,800 @@
+namespace ontzip.fastq.cm
+
+const TOP: u32 = 0x01000000
+const QLIMIT: u32 = 1024
+const SEQ_LIMIT: u32 = 16384
+
+@derive(Copy)
+struct BadInput {}
+
+struct RangeEnc {
+    low: u64
+    range: u32
+    cache: u8
+    cache_size: u64
+    out: std.bytes.Bytes
+}
+
+fn RangeEnc.new() -> RangeEnc {
+    RangeEnc {
+        low: 0
+        range: 0xFFFFFFFF
+        cache: 0
+        cache_size: 1
+        out: std.bytes.Bytes.with_capacity(1 << 20)
+    }
+}
+
+fn RangeEnc.shift_low(mut e: RangeEnc) {
+    if e.low < 0xFF000000 || e.low > 0xFFFFFFFF {
+        let temp: u8 = e.cache
+        loop {
+            e.out.push_byte((temp.to_u64() + (e.low >> 32)).to_u8())
+            temp = 0xFF
+            e.cache_size -= 1
+            if e.cache_size == 0 { break }
+        }
+        e.cache = ((e.low >> 24) & 0xFF).to_u8()
+    }
+    e.cache_size += 1
+    e.low = (e.low << 8) & 0xFFFFFFFF
+}
+
+fn RangeEnc.encode_bit(mut e: RangeEnc, bit: u32, p1: u32) {
+    let bound: u32 = (e.range >> 12) * p1
+    if bit != 0 {
+        e.range = bound
+    } else {
+        e.low += bound.to_u64()
+        e.range -= bound
+    }
+    while e.range < TOP {
+        e.range <<= 8
+        e.shift_low()
+    }
+}
+
+fn RangeEnc.encode_freq(mut e: RangeEnc, cum: u32, freq: u32, total: u32) {
+    let r: u32 = e.range / total
+    e.low += (r * cum).to_u64()
+    e.range = r * freq
+    while e.range < TOP {
+        e.range <<= 8
+        e.shift_low()
+    }
+}
+
+fn RangeEnc.finish(mut e: RangeEnc) {
+    for _ in 0..5 { e.shift_low() }
+}
+
+struct RangeDec {
+    code: u32
+    range: u32
+    src: std.bytes.Bytes
+    pos: u64
+    over: u64
+}
+
+fn RangeDec.new(move src: std.bytes.Bytes) -> RangeDec {
+    let d = RangeDec { code: 0, range: 0xFFFFFFFF, src: src, pos: 0, over: 0 }
+    for _ in 0..5 {
+        d.code = (d.code << 8) | d.next_byte()
+    }
+    d
+}
+
+fn RangeDec.next_byte(mut d: RangeDec) -> u32 {
+    let b: u32 = 0
+    if d.pos < d.src.len() {
+        b = d.src.view_of()[d.pos].to_u32()
+        d.pos += 1
+    } else {
+        d.over += 1
+    }
+    b
+}
+
+fn RangeDec.decode_bit(mut d: RangeDec, p1: u32) -> u32 {
+    let bound: u32 = (d.range >> 12) * p1
+    let bit: u32 = 0
+    if d.code < bound {
+        d.range = bound
+        bit = 1
+    } else {
+        d.code -= bound
+        d.range -= bound
+    }
+    while d.range < TOP {
+        d.range <<= 8
+        d.code = (d.code << 8) | d.next_byte()
+    }
+    bit
+}
+
+fn make_recip() -> Vec<u32> {
+    let r = Vec.with_capacity(SEQ_LIMIT.to_u64())
+    for n in 0..SEQ_LIMIT.to_u64() {
+        r.push((65536u64 / (n + 1)).to_u32())
+    }
+    r
+}
+
+fn base_code(c: u8) -> u32 {
+    if c == 'A' { 0 } else if c == 'C' { 1 } else if c == 'G' { 2 } else if c == 'T' { 3 } else { 4 }
+}
+
+fn base_char(sym: u32) -> u8 {
+    if sym == 0 { 'A' } else if sym == 1 { 'C' } else if sym == 2 { 'G' } else { 'T' }
+}
+
+@derive(Copy)
+struct Rec {
+    hdr_start: u64
+    hdr_end: u64
+    seq_start: u64
+    len: u64
+    qual_start: u64
+}
+
+@derive(Copy)
+struct HdrFields {
+    uuid_start: u64
+    runid_start: u64
+    runid_len: u64
+    sample_start: u64
+    sample_len: u64
+    read_val: u64
+    ch_val: u64
+    time_val: i64
+}
+
+struct DecodedHdr {
+    lens: Vec<u64>
+    hdr_off: Vec<u64>
+    hdr_len: Vec<u64>
+    plus_off: Vec<u64>
+    plus_len: Vec<u64>
+    hdrs: std.bytes.Bytes
+    pluses: std.bytes.Bytes
+}
+
+fn hex_val(c: u8) -> u32 {
+    if c >= '0' && c <= '9' { (c - '0').to_u32() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u32() + 10 } else if c >= 'A' && c <= 'F' { (c - 'A').to_u32() + 10 } else { 16 }
+}
+
+fn hex_char(v: u8) -> u8 {
+    if v < 10 { '0' + v } else { 'a' + (v - 10) }
+}
+
+fn starts_with_at(raw: [u8], pos: u64, lit: str) -> bool {
+    for i in 0..lit.len() {
+        if raw[pos + i] != lit.byte(i) { return false }
+    }
+    true
+}
+
+fn bytes_eq(raw: [u8], a1: u64, b1: u64, a2: u64, b2: u64) -> bool {
+    if b1 - a1 != b2 - a2 { return false }
+    for i in 0..(b1 - a1) {
+        if raw[a1 + i] != raw[a2 + i] { return false }
+    }
+    true
+}
+
+fn parse_u64_range(raw: [u8], start: u64, end: u64) -> Option<u64> {
+    if end <= start { return .None }
+    let v: u64 = 0
+    for i in start..end {
+        let c = raw[i]
+        if c < '0' || c > '9' { return .None }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    .Some(v)
+}
+
+fn parse_digits_checked(raw: [u8], start: u64, count: u64) -> Option<u64> {
+    let v: u64 = 0
+    for i in 0..count {
+        let c = raw[start + i]
+        if c < '0' || c > '9' { return .None }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    .Some(v)
+}
+
+fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = if y >= 0 { y / 400 } else { (y - 399) / 400 }
+    let yoe = y - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+fn civil_from_days(z0: i64) -> (i64, i64, i64) {
+    let z = z0 + 719468
+    let era = if z >= 0 { z / 146097 } else { (z - 146096) / 146097 }
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let yy = if m <= 2 { y + 1 } else { y }
+    (yy, m, d)
+}
+
+fn parse_hdr(raw: [u8], start: u64, end: u64) -> Option<HdrFields> {
+    if end <= start + 1 || raw[start] != '@' { return .None }
+    let sp1 = std.bytes.find_byte(raw, start, end, ' ')
+    if sp1 >= end { return .None }
+    let uuid_start = start + 1
+    if sp1 - uuid_start != 36 { return .None }
+    for i in 0..36 {
+        let c = raw[uuid_start + i]
+        let ok = if i == 8 || i == 13 || i == 18 || i == 23 { c == '-' } else { hex_val(c) < 16 }
+        if !ok { return .None }
+    }
+    let sp2 = std.bytes.find_byte(raw, sp1 + 1, end, ' ')
+    if sp2 >= end { return .None }
+    if sp2 - (sp1 + 1) != 46 { return .None }
+    if !starts_with_at(raw, sp1 + 1, "runid=") { return .None }
+    let runid_start = sp1 + 7
+    for i in 0..40 {
+        if hex_val(raw[runid_start + i]) >= 16 { return .None }
+    }
+    let sp3 = std.bytes.find_byte(raw, sp2 + 1, end, ' ')
+    if sp3 >= end { return .None }
+    if !starts_with_at(raw, sp2 + 1, "sampleid=") { return .None }
+    let sample_start = sp2 + 10
+    let sample_len = sp3 - sample_start
+    if sample_len == 0 { return .None }
+    let sp4 = std.bytes.find_byte(raw, sp3 + 1, end, ' ')
+    if sp4 >= end { return .None }
+    if !starts_with_at(raw, sp3 + 1, "read=") { return .None }
+    let .Some(read_val) = parse_u64_range(raw, sp3 + 6, sp4) else { return .None }
+    let sp5 = std.bytes.find_byte(raw, sp4 + 1, end, ' ')
+    if sp5 >= end { return .None }
+    if !starts_with_at(raw, sp4 + 1, "ch=") { return .None }
+    let .Some(ch_val) = parse_u64_range(raw, sp4 + 4, sp5) else { return .None }
+    if !starts_with_at(raw, sp5 + 1, "start_time=") { return .None }
+    let ts = sp5 + 12
+    if end - ts != 20 { return .None }
+    if raw[ts + 4] != '-' || raw[ts + 7] != '-' || raw[ts + 10] != 'T' || raw[ts + 13] != ':' || raw[ts + 16] != ':' || raw[ts + 19] != 'Z' { return .None }
+    let .Some(y) = parse_digits_checked(raw, ts, 4) else { return .None }
+    let .Some(mo) = parse_digits_checked(raw, ts + 5, 2) else { return .None }
+    let .Some(d) = parse_digits_checked(raw, ts + 8, 2) else { return .None }
+    let .Some(h) = parse_digits_checked(raw, ts + 11, 2) else { return .None }
+    let .Some(mi) = parse_digits_checked(raw, ts + 14, 2) else { return .None }
+    let .Some(s) = parse_digits_checked(raw, ts + 17, 2) else { return .None }
+    if mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 60 { return .None }
+    let days = days_from_civil(y.to_i64(), mo.to_i64(), d.to_i64())
+    let t = days * 86400 + h.to_i64() * 3600 + mi.to_i64() * 60 + s.to_i64()
+    .Some(HdrFields {
+        uuid_start: uuid_start
+        runid_start: runid_start
+        runid_len: 40
+        sample_start: sample_start
+        sample_len: sample_len
+        read_val: read_val
+        ch_val: ch_val
+        time_val: t
+    })
+}
+
+fn push_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 128 {
+        out.push_byte(((x & 0x7F) | 0x80).to_u8())
+        x >>= 7
+    }
+    out.push_byte(x.to_u8())
+}
+
+fn read_varint(src: [u8], mut pos: u64) -> (u64, u64) fails { BadInput } {
+    let v: u64 = 0
+    let shift: u64 = 0
+    loop {
+        if pos >= src.len() { fail BadInput {} }
+        if shift >= 64 { fail BadInput {} }
+        let b = src[pos].to_u64()
+        pos += 1
+        v |= (b & 0x7F) << shift
+        if b < 128 { break (v, pos) }
+        shift += 7
+    }
+}
+
+fn need(pos: u64, count: u64, len: u64) -> bool {
+    pos <= len && count <= len - pos
+}
+
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+fn unzigzag(v: u64) -> i64 {
+    (v >> 1).to_i64() ^ (-((v & 1).to_i64()))
+}
+
+fn push_uuid_bytes(mut out: std.bytes.Bytes, raw: [u8], start: u64) {
+    let hi: u32 = 0
+    let k: u64 = 0
+    for i in 0..36 {
+        let c = raw[start + i]
+        if c != '-' {
+            let v = hex_val(c)
+            if k % 2 == 0 { hi = v } else { out.push_byte(((hi << 4) | v).to_u8()) }
+            k += 1
+        }
+    }
+}
+
+fn push_uuid_hex(mut out: std.bytes.Bytes, src: [u8], start: u64) {
+    for i in 0..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push_byte('-') }
+        let b = src[start + i]
+        out.push_byte(hex_char((b >> 4) & 0xF))
+        out.push_byte(hex_char(b & 0xF))
+    }
+}
+
+fn push_digits(mut out: std.bytes.Bytes, v: u64, width: u64) {
+    let div: u64 = 1
+    for _ in 1..width { div *= 10 }
+    let x = v
+    for _ in 0..width {
+        let d = x / div
+        out.push_byte('0' + d.to_u8())
+        x = x % div
+        if div > 1 { div /= 10 }
+    }
+}
+
+fn push_iso(mut out: std.bytes.Bytes, t: i64) {
+    let days = t / 86400
+    let secs = t % 86400
+    let (y, m, d) = civil_from_days(days)
+    let h = secs / 3600
+    let mi = (secs % 3600) / 60
+    let s = secs % 60
+    push_digits(mut out, y.to_u64(), 4)
+    out.push_byte('-')
+    push_digits(mut out, m.to_u64(), 2)
+    out.push_byte('-')
+    push_digits(mut out, d.to_u64(), 2)
+    out.push_byte('T')
+    push_digits(mut out, h.to_u64(), 2)
+    out.push_byte(':')
+    push_digits(mut out, mi.to_u64(), 2)
+    out.push_byte(':')
+    push_digits(mut out, s.to_u64(), 2)
+    out.push_byte('Z')
+}
+
+fn parse_fastq(raw: [u8]) -> Vec<Rec> fails { BadInput } {
+    let recs = Vec.with_capacity(4096)
+    let n = raw.len()
+    let pos: u64 = 0
+    while pos < n {
+        let h_end = std.bytes.find_byte(raw, pos, n, '\n')
+        if h_end >= n { fail BadInput {} }
+        let s_start = h_end + 1
+        let s_end = std.bytes.find_byte(raw, s_start, n, '\n')
+        if s_end >= n { fail BadInput {} }
+        let p_start = s_end + 1
+        let p_end = std.bytes.find_byte(raw, p_start, n, '\n')
+        if p_end >= n { fail BadInput {} }
+        let q_start = p_end + 1
+        let q_end = std.bytes.find_byte(raw, q_start, n, '\n')
+        if q_end >= n { fail BadInput {} }
+        let len = s_end - s_start
+        if q_end - q_start != len { fail BadInput {} }
+        for i in 0..len {
+            if base_code(raw[s_start + i]) >= 4 { fail BadInput {} }
+            let q = raw[q_start + i]
+            if q < 34 || q > 123 || q == 122 { fail BadInput {} }
+        }
+        recs.push(Rec { hdr_start: pos, hdr_end: h_end, seq_start: s_start, len: len, qual_start: q_start })
+        pos = q_end + 1
+    }
+    recs
+}
+
+fn enc_headers(raw: [u8], recs: Vec<Rec>, mut hdr: std.bytes.Bytes) -> u8 {
+    let n = recs.len()
+    let plus_const = true
+    for r in recs {
+        let p = r.seq_start + r.len + 1
+        if raw[p] != '+' || raw[p + 1] != '\n' { plus_const = false }
+    }
+    let fields = Vec.with_capacity(n)
+    let tmpl_ok = true
+    for r in recs {
+        if parse_hdr(raw, r.hdr_start, r.hdr_end) is .Some(f) {
+            fields.push(f)
+        } else {
+            tmpl_ok = false
+            fields.push(HdrFields { uuid_start: 0, runid_start: 0, runid_len: 0, sample_start: 0, sample_len: 0, read_val: 0, ch_val: 0, time_val: 0 })
+        }
+    }
+    if tmpl_ok {
+        let f0 = fields[0]
+        for i in 1..n {
+            let fi = fields[i]
+            if !bytes_eq(raw, f0.runid_start, f0.runid_start + f0.runid_len, fi.runid_start, fi.runid_start + fi.runid_len) { tmpl_ok = false }
+            if !bytes_eq(raw, f0.sample_start, f0.sample_start + f0.sample_len, fi.sample_start, fi.sample_start + fi.sample_len) { tmpl_ok = false }
+        }
+    }
+    let flags: u8 = (if tmpl_ok { 1 } else { 0 }) | (if plus_const { 2 } else { 0 })
+    if tmpl_ok {
+        let f0 = fields[0]
+        hdr.push_byte(f0.runid_len.to_u8())
+        hdr.push_bytes(raw[f0.runid_start..f0.runid_start + f0.runid_len])
+        hdr.push_byte(f0.sample_len.to_u8())
+        hdr.push_bytes(raw[f0.sample_start..f0.sample_start + f0.sample_len])
+        for i in 0..n {
+            push_uuid_bytes(mut hdr, raw, fields[i].uuid_start)
+        }
+        for i in 0..n {
+            push_varint(mut hdr, fields[i].read_val)
+        }
+        for i in 0..n {
+            push_varint(mut hdr, fields[i].ch_val)
+        }
+        let prev: i64 = 0
+        for i in 0..n {
+            let t = fields[i].time_val
+            push_varint(mut hdr, zigzag(t - prev))
+            prev = t
+        }
+    } else {
+        for r in recs {
+            push_varint(mut hdr, r.hdr_end - r.hdr_start)
+            hdr.push_bytes(raw[r.hdr_start..r.hdr_end])
+        }
+    }
+    for r in recs {
+        push_varint(mut hdr, r.len)
+    }
+    if !plus_const {
+        for r in recs {
+            let p = r.seq_start + r.len + 1
+            let p_end = std.bytes.find_byte(raw, p, raw.len(), '\n')
+            push_varint(mut hdr, p_end - p)
+            hdr.push_bytes(raw[p..p_end])
+        }
+    }
+    flags
+}
+
+fn dec_headers(src: [u8], mut pos: u64, n: u64, flags: u8) -> DecodedHdr fails { BadInput } {
+    if pos > src.len() { fail BadInput {} }
+    let hcap = if n * 128 < 1_048_576 { n * 128 } else { 1_048_576 }
+    let vcap = if n < 65536 { n } else { 65536 }
+    let hdrs = std.bytes.Bytes.with_capacity(hcap)
+    let pluses = std.bytes.Bytes.with_capacity(16)
+    let lens = Vec.with_capacity(vcap)
+    let hdr_off = Vec.with_capacity(vcap)
+    let hdr_len = Vec.with_capacity(vcap)
+    let plus_off = Vec.with_capacity(vcap)
+    let plus_len = Vec.with_capacity(vcap)
+    if (flags & 1) != 0 {
+        if pos >= src.len() { fail BadInput {} }
+        let rl = src[pos].to_u64()
+        pos += 1
+        if rl > src.len() - pos { fail BadInput {} }
+        let runid_start = pos
+        pos += rl
+        if pos >= src.len() { fail BadInput {} }
+        let sl = src[pos].to_u64()
+        pos += 1
+        if sl > src.len() - pos { fail BadInput {} }
+        let sample_start = pos
+        pos += sl
+        if n > (src.len() - pos) / 16 { fail BadInput {} }
+        let uuid_start = pos
+        pos += n * 16
+        let reads = Vec.with_capacity(vcap)
+        for _ in 0..n {
+            let (v, np) = read_varint(src, mut pos)?
+            pos = np
+            reads.push(v)
+        }
+        let chs = Vec.with_capacity(vcap)
+        for _ in 0..n {
+            let (v, np) = read_varint(src, mut pos)?
+            pos = np
+            chs.push(v)
+        }
+        let times = Vec.with_capacity(vcap)
+        let prev: i64 = 0
+        for _ in 0..n {
+            let (v, np) = read_varint(src, mut pos)?
+            pos = np
+            let t = prev.wrapping_add(unzigzag(v))
+            if t < -62_135_596_800 || t > 253_402_300_799 { fail BadInput {} }
+            times.push(t)
+            prev = t
+        }
+        for i in 0..n {
+            hdr_off.push(hdrs.len())
+            hdrs.push_byte('@')
+            push_uuid_hex(mut hdrs, src, uuid_start + i * 16)
+            hdrs.push_str(" runid=")
+            hdrs.push_bytes(src[runid_start..runid_start + rl])
+            hdrs.push_str(" sampleid=")
+            hdrs.push_bytes(src[sample_start..sample_start + sl])
+            hdrs.push_str(" read=")
+            hdrs.push_u64(reads[i])
+            hdrs.push_str(" ch=")
+            hdrs.push_u64(chs[i])
+            hdrs.push_str(" start_time=")
+            push_iso(mut hdrs, times[i])
+            hdr_len.push(hdrs.len() - hdr_off[i])
+        }
+    } else {
+        for _ in 0..n {
+            let (hl, np) = read_varint(src, mut pos)?
+            pos = np
+            if hl > src.len() - pos { fail BadInput {} }
+            hdr_off.push(hdrs.len())
+            hdrs.push_bytes(src[pos..pos + hl])
+            pos += hl
+            hdr_len.push(hl)
+        }
+    }
+    for _ in 0..n {
+        let (l, np) = read_varint(src, mut pos)?
+        pos = np
+        lens.push(l)
+    }
+    if (flags & 2) == 0 {
+        for _ in 0..n {
+            let (pl, np) = read_varint(src, mut pos)?
+            pos = np
+            if pl > src.len() - pos { fail BadInput {} }
+            plus_off.push(pluses.len())
+            pluses.push_bytes(src[pos..pos + pl])
+            pos += pl
+            plus_len.push(pl)
+        }
+    } else {
+        for _ in 0..n {
+            plus_off.push(0)
+            plus_len.push(1)
+        }
+    }
+    DecodedHdr { lens: lens, hdr_off: hdr_off, hdr_len: hdr_len, plus_off: plus_off, plus_len: plus_len, hdrs: hdrs, pluses: pluses }
+}
+
+fn enc_seq(raw: [u8], recs: Vec<Rec>, total: u64) -> std.bytes.Bytes {
+    let e = RangeEnc.new()
+    let m = SMix.new(total)
+    for r in recs {
+        let hist: u64 = 0
+        let prevb: u64 = 0
+        sm_reset_read(mut m)
+        for i in 0..r.len {
+            let sym = base_code(raw[r.seq_start + i])
+            smix_enc_base(mut e, mut m, hist, prevb, sym)
+            hist = ((hist << 2) | sym.to_u64()) & 0xFFFFFFFFFF
+            prevb = sym.to_u64()
+        }
+    }
+    e.finish()
+    e.out
+}
+
+fn enc_qual_stream(raw: [u8], recs: Vec<Rec>) -> std.bytes.Bytes {
+    let e = RangeEnc.new()
+    let m = QMix.new()
+    for r in recs {
+        let p1: u64 = 0
+        let p2: u64 = 0
+        let hp: u64 = 0
+        let qrun: u64 = 0
+        let prevb: u8 = 255
+        for i in 0..r.len {
+            let b = raw[r.seq_start + i]
+            if b == prevb { if hp < 4 { hp += 1 } } else { hp = 1 }
+            prevb = b
+            let qb = raw[r.qual_start + i]
+            let q = if qb < 122 { (qb - 34).to_u32() } else { (qb - 35).to_u32() }
+            let c2 = p1 * 89 + p2
+            let bc = base_code(b).to_u64()
+            let c3 = (c2 * 4 + bc) * 5 + hp
+            let c4 = c2 * 5 + qrun
+            let pos8 = if i < 56 { i >> 3 } else { 7 }
+            let c5 = qctx5(c2, bc, hp, qrun, pos8)
+            let pb = if i > 0 { base_code(raw[r.seq_start + i - 1]).to_u64() } else { 0 }
+            let nb = if i + 1 < r.len { base_code(raw[r.seq_start + i + 1]).to_u64() } else { 0 }
+            let b2 = if i >= 2 { base_code(raw[r.seq_start + i - 2]).to_u64() } else { 0 }
+            let nb2 = if i + 2 < r.len { base_code(raw[r.seq_start + i + 2]).to_u64() } else { 0 }
+            let kmer3 = (pb * 4 + bc) * 4 + nb
+            let kmer5 = ((((b2 * 4 + pb) * 4 + bc) * 4 + nb) * 4 + nb2)
+            let c6 = (((c2 * 64 + kmer3) * 2654435761u64) >> 32) & (QHSIZE - 1)
+            let c7 = (((c2 * 1024 + kmer5) * 2654435761u64) >> 32) & (QHSIZE - 1)
+            qmix_enc(mut e, mut m, [0, p1, c2, c3, c4, c5, c6, c7], q)
+            if q.to_u64() == p1 { if qrun < 4 { qrun += 1 } } else { qrun = 1 }
+            p2 = p1
+            p1 = q.to_u64()
+        }
+    }
+    e.finish()
+    e.out
+}
+
+fn read_u32_le(src: [u8], pos: u64) -> u32 {
+    src[pos].to_u32() | (src[pos + 1].to_u32() << 8) | (src[pos + 2].to_u32() << 16) | (src[pos + 3].to_u32() << 24)
+}
+
+fn read_u64_le(src: [u8], pos: u64) -> u64 {
+    read_u32_le(src, pos).to_u64() | (read_u32_le(src, pos + 4).to_u64() << 32)
+}
+
+fn encode_fast(raw: [u8]) -> std.bytes.Bytes fails { BadInput } {
+    if raw.len() == 0 || raw[raw.len() - 1] != '\n' { fail BadInput {} }
+    let recs = parse_fastq(raw)?
+    let n = recs.len()
+    if n == 0 { fail BadInput {} }
+    let total: u64 = 0
+    for r in recs { total += r.len }
+    let hdr = std.bytes.Bytes.with_capacity(1 << 16)
+    let flags = enc_headers(raw, recs, mut hdr)
+    let out = std.bytes.Bytes.with_capacity(1 << 20)
+    out.push_bytes(b"FQZ4")
+    out.push_byte(1)
+    out.push_byte(flags)
+    out.push_u32_le(n.to_u32())
+    out.push_u64_le(total)
+    out.push_u32_le(hdr.len().to_u32())
+    out.push_bytes(hdr.view_of())
+    let seq_out = enc_seq(raw, recs, total)
+    out.push_u32_le(seq_out.len().to_u32())
+    out.push_bytes(seq_out.view_of())
+    let qual_out = enc_qual_stream(raw, recs)
+    out.push_u32_le(qual_out.len().to_u32())
+    out.push_bytes(qual_out.view_of())
+    out
+}
+
+fn decode_fast(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { BadInput } {
+    if comp.len() < 22 { fail BadInput {} }
+    if comp[0] != 'F' || comp[1] != 'Q' || comp[2] != 'Z' || comp[3] != '4' { fail BadInput {} }
+    if comp[4] != 1 { fail BadInput {} }
+    let flags = comp[5]
+    let n = read_u32_le(comp, 6).to_u64()
+    let total = read_u64_le(comp, 10)
+    if n > comp.len() + 1 { fail BadInput {} }
+    if raw_len > 0 {
+        if total > raw_len { fail BadInput {} }
+        if n > raw_len / 4 + 1 { fail BadInput {} }
+    } else {
+        if total > comp.len() * 64 + 1024 { fail BadInput {} }
+    }
+    let pos: u64 = 18
+    if !need(pos, 4, comp.len()) { fail BadInput {} }
+    let hdr_len = read_u32_le(comp, pos).to_u64()
+    pos += 4
+    if !need(pos, hdr_len, comp.len()) { fail BadInput {} }
+    let hdr_start = pos
+    pos += hdr_len
+    if !need(pos, 4, comp.len()) { fail BadInput {} }
+    let seq_len = read_u32_le(comp, pos).to_u64()
+    pos += 4
+    if !need(pos, seq_len, comp.len()) { fail BadInput {} }
+    let seq_start = pos
+    pos += seq_len
+    if !need(pos, 4, comp.len()) { fail BadInput {} }
+    let qual_len = read_u32_le(comp, pos).to_u64()
+    pos += 4
+    if !need(pos, qual_len, comp.len()) { fail BadInput {} }
+    let qual_start = pos
+    pos += qual_len
+    if pos != comp.len() { fail BadInput {} }
+    let hd = dec_headers(comp, mut hdr_start, n, flags)?
+    let sum: u64 = 0
+    for i in 0..n {
+        let l = hd.lens[i]
+        if l > total - sum { fail BadInput {} }
+        sum += l
+    }
+    if sum != total { fail BadInput {} }
+    let sb = std.bytes.Bytes.with_capacity(seq_len)
+    sb.push_bytes(comp[seq_start..seq_start + seq_len])
+    let qb = std.bytes.Bytes.with_capacity(qual_len)
+    qb.push_bytes(comp[qual_start..qual_start + qual_len])
+    let sd = RangeDec.new(sb)
+    let qd = RangeDec.new(qb)
+    let sm = SMix.new(total)
+    let qm = QMix.new()
+    for i in 0..n {
+        let len = hd.lens[i]
+        let ho = hd.hdr_off[i]
+        let hl = hd.hdr_len[i]
+        out.push_bytes(hd.hdrs.view_of()[ho..ho + hl])
+        out.push_byte('\n')
+        let hist: u64 = 0
+        let prevb: u64 = 0
+        sm_reset_read(mut sm)
+        let seq_out_start = out.len()
+        for _ in 0..len {
+            let sym = smix_dec_base(mut sd, mut sm, hist, prevb)
+            out.push_byte(base_char(sym))
+            hist = ((hist << 2) | sym.to_u64()) & 0xFFFFFFFFFF
+            prevb = sym.to_u64()
+        }
+        out.push_byte('\n')
+        if (flags & 2) != 0 {
+            out.push_str("+\n")
+        } else {
+            let po = hd.plus_off[i]
+            let pl = hd.plus_len[i]
+            out.push_bytes(hd.pluses.view_of()[po..po + pl])
+            out.push_byte('\n')
+        }
+        let p1: u64 = 0
+        let p2: u64 = 0
+        let hp: u64 = 0
+        let qrun: u64 = 0
+        let prevb: u8 = 255
+        for j in 0..len {
+            let b = out.view_of()[seq_out_start + j]
+            if b == prevb { if hp < 4 { hp += 1 } } else { hp = 1 }
+            prevb = b
+            let c2 = p1 * 89 + p2
+            let bc = base_code(b).to_u64()
+            let c3 = (c2 * 4 + bc) * 5 + hp
+            let c4 = c2 * 5 + qrun
+            let pos8 = if j < 56 { j >> 3 } else { 7 }
+            let c5 = qctx5(c2, bc, hp, qrun, pos8)
+            let pb = if j > 0 { base_code(out.view_of()[seq_out_start + j - 1]).to_u64() } else { 0 }
+            let nb = if j + 1 < len { base_code(out.view_of()[seq_out_start + j + 1]).to_u64() } else { 0 }
+            let b2 = if j >= 2 { base_code(out.view_of()[seq_out_start + j - 2]).to_u64() } else { 0 }
+            let nb2 = if j + 2 < len { base_code(out.view_of()[seq_out_start + j + 2]).to_u64() } else { 0 }
+            let kmer3 = (pb * 4 + bc) * 4 + nb
+            let kmer5 = ((((b2 * 4 + pb) * 4 + bc) * 4 + nb) * 4 + nb2)
+            let c6 = (((c2 * 64 + kmer3) * 2654435761u64) >> 32) & (QHSIZE - 1)
+            let c7 = (((c2 * 1024 + kmer5) * 2654435761u64) >> 32) & (QHSIZE - 1)
+            let q = qmix_dec(mut qd, mut qm, [0, p1, c2, c3, c4, c5, c6, c7])
+            out.push_byte(if q < 88 { (q + 34).to_u8() } else { (q + 35).to_u8() })
+            if q.to_u64() == p1 { if qrun < 4 { qrun += 1 } } else { qrun = 1 }
+            p2 = p1
+            p1 = q.to_u64()
+        }
+        out.push_byte('\n')
+    }
+    if sd.over > 8 || qd.over > 8 { fail BadInput {} }
+}
+
+pub fn template_ok(raw: [u8]) -> bool {
+    if raw.len() < 20 || raw[0] != '@' { return false }
+    let end = std.bytes.find_byte(raw, 0, raw.len(), '\n')
+    if end >= raw.len() { return false }
+    if parse_hdr(raw, 0, end) is .Some(_) { true } else { false }
+}
+
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let res = encode_fast(raw) ?? std.bytes.Bytes.new()
+    if res.len() == 0 { fail .Invalid { reason: "fastq cm" } }
+    out.push_bytes(res.view_of())
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if comp.len() < 6 || comp[0] != 'F' || comp[1] != 'Q' || comp[2] != 'Z' || comp[3] != '4' || comp[4] != 1 { fail .BadMagic }
+    let flags = comp[5]
+    if (flags & 4) != 0 {
+        if raw_len > 0 && comp.len() - 6 != raw_len { fail .Invalid { reason: "fastq cm length" } }
+        out.push_bytes(comp[6..])
+        return
+    }
+    let start = out.len()
+    let ok = true
+    try { decode_fast(comp, raw_len, mut out)? } catch { BadInput {} => { ok = false } }
+    if !ok { fail .Invalid { reason: "fastq cm" } }
+    if out.len() - start != raw_len { fail .Invalid { reason: "fastq length" } }
+}

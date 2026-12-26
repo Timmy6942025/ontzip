@@ -1,0 +1,222 @@
+namespace sig_cm
+
+priv fn push_i16_le(mut v: Vec<u8>, x: i16) {
+    v.push_u16_le(x.to_u16())
+}
+
+priv fn build_ontr(reads: Vec<Vec<i16>>) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(64)
+    out.push_bytes(b"ONTR")
+    out.push_u32_le(1)
+    out.push_u64_le(reads.len())
+    for r in 0..reads.len() {
+        let s = reads[r]
+        for _ in 0..16 { out.push_byte(1) }
+        out.push_u16_le(1)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_u32_le(0)
+        out.push_u64_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(s.len().to_u32())
+        for i in 0..s.len() {
+            push_i16_le(mut out, s[i])
+        }
+    }
+    out
+}
+
+priv fn roundtrip(raw: Vec<u8>) -> bool {
+    let comp = encode(raw.view_of()) ?? { return false }
+    let dec = decode(comp.view_of(), raw.len()) ?? { return false }
+    if dec.len() != raw.len() { return false }
+    for i in 0..raw.len() {
+        if dec[i] != raw[i] { return false }
+    }
+    true
+}
+
+pub fn encode(raw: [u8]) -> Vec<u8> fails { CodecError } {
+    let out = std.bytes.Bytes.new()
+    encode_into(raw, mut out)?
+    out.into_vec()
+}
+
+pub fn decode(comp: [u8], raw_len: u64) -> Vec<u8> fails { CodecError } {
+    let out = std.bytes.Bytes.new()
+    decode_into(comp, raw_len, mut out)?
+    out.into_vec()
+}
+
+test "static sym roundtrip" {
+    let vals: [i32; 43] = [-32768, -4092, -4091, -2044, -2043, -1020, -1019, -508, -507, -252, -251, -124, -123, -60, -59, -28, -27, -4, -3, -2, -1, 0, 1, 2, 3, 4, 27, 28, 59, 60, 123, 124, 251, 252, 507, 508, 1019, 1020, 2043, 2044, 4091, 4092, 32767]
+    for k in 0..vals.len() {
+        let ri: i32 = vals[k]
+        let packed = st_sym_of(ri)
+        let sym: u32 = (packed & 255).to_u32()
+        let eb: u32 = ((packed >> 8) & 255).to_u32()
+        let ev: u32 = (packed >> 16).to_u32()
+        assert eb == st_eb_of(sym)
+        let back = st_unsym(sym, ev)
+        assert back == ri
+    }
+}
+
+test "roundtrip small ontr" {
+    let reads = Vec.new<Vec<i16>>()
+    let r0 = Vec.new<i16>()
+    for i in 0..200 { r0.push((100 + (i % 7) * 3 - 9).to_i16()) }
+    let r1 = Vec.new<i16>()
+    for i in 0..500 { r1.push((800 + ((i * 13) % 31) - 15).to_i16()) }
+    reads.push(move r0)
+    reads.push(move r1)
+    let raw = build_ontr(reads)
+    assert roundtrip(raw)
+}
+
+test "roundtrip edge cases" {
+    // empty ONTR
+    let no_reads = Vec.new<Vec<i16>>()
+    assert roundtrip(build_ontr(no_reads))
+    // zero-sample record
+    let z = Vec.new<Vec<i16>>()
+    z.push(Vec.new<i16>())
+    assert roundtrip(build_ontr(z))
+    // one sample
+    let one = Vec.new<Vec<i16>>()
+    let s1 = Vec.new<i16>()
+    s1.push(1234)
+    one.push(move s1)
+    assert roundtrip(build_ontr(one))
+    // max int16 alternating
+    let mx = Vec.new<Vec<i16>>()
+    let sm = Vec.new<i16>()
+    sm.push(32767)
+    sm.push(-32768)
+    sm.push(32767)
+    sm.push(-32768)
+    sm.push(0)
+    sm.push(-1)
+    sm.push(1)
+    sm.push(-32768)
+    sm.push(32767)
+    mx.push(move sm)
+    assert roundtrip(build_ontr(mx))
+    // all zero
+    let az = Vec.new<Vec<i16>>()
+    let sz = Vec.new<i16>()
+    for _ in 0..4096 { sz.push(0) }
+    az.push(move sz)
+    assert roundtrip(build_ontr(az))
+    // multi record
+    let mr = Vec.new<Vec<i16>>()
+    let a = Vec.new<i16>()
+    a.push(5)
+    let b = Vec.new<i16>()
+    for i in 0..17 { b.push((i.to_i64() * 3 - 20).to_i16()) }
+    let c = Vec.new<i16>()
+    for i in 0..300 { c.push(((i % 50).to_i64() - 25).to_i16()) }
+    mr.push(move a)
+    mr.push(move b)
+    mr.push(move c)
+    assert roundtrip(build_ontr(mr))
+}
+
+priv fn err_tag(e: CodecError) -> u8 {
+    match e {
+        CodecError.BadMagic => 1u8,
+        CodecError.UnsupportedVersion => 2u8,
+        CodecError.Truncated => 3u8,
+        CodecError.BadLength => 4u8,
+        CodecError.BadStream => 5u8,
+        CodecError.BadTable => 6u8,
+        CodecError.Overflow => 7u8,
+    }
+}
+
+test "malformed compressed fails cleanly" {
+    let reads = Vec.new<Vec<i16>>()
+    let r0 = Vec.new<i16>()
+    for i in 0..100 { r0.push((i * 5).to_i16()) }
+    reads.push(move r0)
+    let raw = build_ontr(reads)
+    let comp = encode(raw.view_of())?
+    let bad = comp.clone()
+    bad[0] = 'X'
+    let r1 = try { decode(bad.view_of(), raw.len())?; false } catch { e => err_tag(e) != 0 }
+    assert r1
+    let trunc = comp.view_of()[0..comp.len() - 5]
+    let r2 = try { decode(trunc, raw.len())?; false } catch { e => err_tag(e) != 0 }
+    assert r2
+    let r3 = try { decode(comp.view_of(), raw.len() + 1)?; false } catch { e => err_tag(e) != 0 }
+    assert r3
+    let empty = Vec.new<u8>()
+    let r4 = try { decode(empty.view_of(), 0)?; false } catch { e => err_tag(e) != 0 }
+    assert r4
+}
+
+priv fn roundtrip_codec(codec: u8, raw: Vec<u8>) -> bool {
+    let out = std.bytes.Bytes.new()
+    encode_with(codec, raw.view_of(), mut out) ?? { return false }
+    let comp = out.view_of()
+    let dec = std.bytes.Bytes.new()
+    decode_with(comp, raw.len(), mut dec) ?? { return false }
+    let dv = dec.view_of()
+    if dv.len() != raw.len() { return false }
+    for i in 0..raw.len() {
+        if dv[i] != raw[i] { return false }
+    }
+    true
+}
+
+test "all codecs roundtrip small ontr" {
+    let reads = Vec.new<Vec<i16>>()
+    let r0 = Vec.new<i16>()
+    for i in 0..300 { r0.push((100 + (i % 7) * 3 - 9).to_i16()) }
+    let r1 = Vec.new<i16>()
+    for i in 0..500 { r1.push((800 + ((i * 13) % 31) - 15).to_i16()) }
+    reads.push(move r0)
+    reads.push(move r1)
+    let raw = build_ontr(reads)
+    for codec in 0..10 {
+        assert roundtrip_codec(codec.to_u8(), raw)
+    }
+}
+
+test "all codecs roundtrip edge cases" {
+    let mr = Vec.new<Vec<i16>>()
+    let a = Vec.new<i16>()
+    a.push(5)
+    let b = Vec.new<i16>()
+    for i in 0..17 { b.push((i.to_i64() * 3 - 20).to_i16()) }
+    let c = Vec.new<i16>()
+    for i in 0..300 { c.push(((i % 50).to_i64() - 25).to_i16()) }
+    let mx = Vec.new<i16>()
+    mx.push(32767)
+    mx.push(-32768)
+    mx.push(32767)
+    mx.push(-32768)
+    mx.push(0)
+    mx.push(-1)
+    mx.push(1)
+    mx.push(-32768)
+    mx.push(32767)
+    mr.push(move a)
+    mr.push(move b)
+    mr.push(move c)
+    mr.push(move mx)
+    let raw = build_ontr(mr)
+    for codec in 0..10 {
+        assert roundtrip_codec(codec.to_u8(), raw)
+    }
+    let no_reads = Vec.new<Vec<i16>>()
+    let raw0 = build_ontr(no_reads)
+    for codec in 0..10 {
+        assert roundtrip_codec(codec.to_u8(), raw0)
+    }
+}

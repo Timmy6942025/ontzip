@@ -1,0 +1,274 @@
+namespace ontzip.signal_speed_tests
+
+// SFSH fast-decode signal codec (rANS compact + Rice fast) integration tests.
+
+priv fn ontr_new(n_reads: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(1024)
+    b.push_bytes(b"ONTR")
+    b.push_u32_le(1)
+    b.push_u64_le(n_reads)
+    b
+}
+
+priv fn ontr_push(mut b: std.bytes.Bytes, samples: [i16]) -> () {
+    let meta: [u8; 50] = [0; 50]
+    b.push_bytes(meta)
+    b.push_u32_le(samples.len().to_u32())
+    for i in 0..samples.len() {
+        b.push_u16_le(samples[i].to_u16())
+    }
+}
+
+priv fn ontr_push_readid_ontr(mut b: std.bytes.Bytes, samples: [i16]) -> () {
+    let meta: [u8; 54] = [0; 54]
+    meta[0] = 'O'
+    meta[1] = 'N'
+    meta[2] = 'T'
+    meta[3] = 'R'
+    meta[4] = 1
+    b.push_bytes(meta)
+    b.put_u32_le(b.len() - 4, samples.len().to_u32())
+    for i in 0..samples.len() {
+        b.push_u16_le(samples[i].to_u16())
+    }
+}
+
+@overflow(wrap)
+priv fn synth(n: u64, seed: u64) -> Vec<i16> {
+    let out = Vec.filled<i16>(n, 0)
+    let s = seed
+    let level: i32 = 1000
+    let i: u64 = 0
+    while i < n {
+        s = s * 6364136223846793005 + 1442695040888963407
+        let noise = ((s >> 33) & 31).to_i32() - 16
+        if i % 500 == 0 {
+            level = ((s >> 40) & 2047).to_i32() - 1024
+        }
+        out[i] = (level + noise).to_i16()
+        i += 1
+    }
+    out
+}
+
+priv fn is_reject(e: ontzip.codec.CodecError) -> bool {
+    match e {
+        ontzip.codec.CodecError.BadMagic => true,
+        ontzip.codec.CodecError.Truncated => true,
+        ontzip.codec.CodecError.Invalid { .. } => true,
+        ontzip.codec.CodecError.BadVersion { .. } => true,
+        ontzip.codec.CodecError.Unsupported { .. } => false,
+        ontzip.codec.CodecError.TooLarge => true,
+        ontzip.codec.CodecError.ChecksumMismatch => false,
+        ontzip.codec.CodecError.BadHeader { .. } => false,
+    }
+}
+
+priv fn speed_roundtrip(raw: [u8], rice: bool) -> bool fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    if rice {
+        ontzip.signal.codec.encode_speed_rice_into(raw, mut comp)?
+    } else {
+        ontzip.signal.codec.encode_speed_into(raw, mut comp)?
+    }
+    let dec = std.bytes.Bytes.new()
+    ontzip.signal.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
+    let ok1 = dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+    let dec2 = std.bytes.Bytes.new()
+    ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, comp.view_of(), raw.len(), mut dec2)?
+    let ok2 = dec2.len() == raw.len() && std.bytes.cmp(dec2.view_of(), raw) == .Equal
+    ok1 && ok2
+}
+
+test "speed full ontr roundtrip both modes" {
+    let raw = ontr_new(2)
+    let a = synth(1000, 7)
+    let b = synth(300, 11)
+    ontr_push(mut raw, a.view_of())
+    ontr_push(mut raw, b.view_of())
+    assert speed_roundtrip(raw.view_of(), false)?
+    assert speed_roundtrip(raw.view_of(), true)?
+}
+
+test "speed headerless block roundtrip both modes" {
+    let raw = std.bytes.Bytes.with_capacity(1024)
+    let a = synth(500, 3)
+    let b = synth(77, 5)
+    ontr_push(mut raw, a.view_of())
+    ontr_push(mut raw, b.view_of())
+    assert speed_roundtrip(raw.view_of(), false)?
+    assert speed_roundtrip(raw.view_of(), true)?
+}
+
+test "speed headerless block with ONTR read_id roundtrip" {
+    let raw = std.bytes.Bytes.with_capacity(1024)
+    let a = synth(200, 13)
+    ontr_push_readid_ontr(mut raw, a.view_of())
+    assert speed_roundtrip(raw.view_of(), false)?
+    assert speed_roundtrip(raw.view_of(), true)?
+}
+
+test "speed edge cases roundtrip both modes" {
+    let empty = ontr_new(0)
+    assert speed_roundtrip(empty.view_of(), false)?
+    assert speed_roundtrip(empty.view_of(), true)?
+    let zero = ontr_new(1)
+    let none: [i16] = []
+    ontr_push(mut zero, none)
+    assert speed_roundtrip(zero.view_of(), false)?
+    assert speed_roundtrip(zero.view_of(), true)?
+    let one = ontr_new(1)
+    let s1: [i16] = [1234i16]
+    ontr_push(mut one, s1)
+    assert speed_roundtrip(one.view_of(), false)?
+    assert speed_roundtrip(one.view_of(), true)?
+    let mx = ontr_new(1)
+    let sm: [i16] = [32767i16, -32768i16, 32767i16, -32768i16, 0i16, -1i16, 1i16, -32768i16, 32767i16, 32767i16, -32768i16, 32767i16, -32768i16, 0i16, 0i16, 32767i16, -32768i16, 1i16, -1i16, 32767i16]
+    ontr_push(mut mx, sm)
+    assert speed_roundtrip(mx.view_of(), false)?
+    assert speed_roundtrip(mx.view_of(), true)?
+    let az = ontr_new(1)
+    let sz: [i16] = [0i16; 4096]
+    ontr_push(mut az, sz)
+    assert speed_roundtrip(az.view_of(), false)?
+    assert speed_roundtrip(az.view_of(), true)?
+    let multi = ontr_new(3)
+    let m1: [i16] = [5i16]
+    let m2 = Vec.filled<i16>(17, 0)
+    let m3 = Vec.filled<i16>(300, 0)
+    for i in 0..17u64 {
+        m2[i] = (i * 3).to_i16() - 20
+    }
+    for i in 0..300u64 {
+        m3[i] = (i % 50).to_i16() - 25
+    }
+    ontr_push(mut multi, m1)
+    ontr_push(mut multi, m2.view_of())
+    ontr_push(mut multi, m3.view_of())
+    assert speed_roundtrip(multi.view_of(), false)?
+    assert speed_roundtrip(multi.view_of(), true)?
+}
+
+test "speed long read roundtrip both modes" {
+    let raw = ontr_new(1)
+    let s = synth(100_000, 99)
+    ontr_push(mut raw, s.view_of())
+    assert speed_roundtrip(raw.view_of(), false)?
+    assert speed_roundtrip(raw.view_of(), true)?
+}
+
+test "speed rejects corrupt and empty input" {
+    let raw = ontr_new(1)
+    let s = synth(100, 41)
+    ontr_push(mut raw, s.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_speed_into(raw.view_of(), mut comp)?
+    let c = comp.view_of()
+    let bad = std.bytes.Bytes.new()
+    bad.push_bytes(c)
+    bad.set(0, 'X')
+    let dec = std.bytes.Bytes.new()
+    let r1 = try {
+        ontzip.signal.codec.decode_into(bad.view_of(), raw.len(), mut dec)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r1
+    let dec2 = std.bytes.Bytes.new()
+    let r2 = try {
+        ontzip.signal.codec.decode_into(c[0..c.len() - 1], raw.len(), mut dec2)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r2
+    let dec3 = std.bytes.Bytes.new()
+    let r3 = try {
+        ontzip.signal.codec.decode_into(c, raw.len() + 2, mut dec3)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r3
+    let empty: [u8] = []
+    let comp2 = std.bytes.Bytes.new()
+    let r4 = try {
+        ontzip.signal.codec.encode_speed_into(empty, mut comp2)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r4
+}
+
+test "speed rejects corrupt freq table and n_records" {
+    let raw = ontr_new(1)
+    let s = synth(200, 77)
+    ontr_push(mut raw, s.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_speed_into(raw.view_of(), mut comp)?
+    let c = comp.view_of()
+    // SFSH header 36 + ONTR header 16 + 1 record metadata 54 = freq table offset 106.
+    let freq_off: u64 = 36 + 16 + 54
+    let f0 = (c[freq_off].to_u32() | (c[freq_off + 1].to_u32() << 8)).to_u16()
+    // Per-context sum != RANS_T (8192).
+    let bad = std.bytes.Bytes.new()
+    bad.push_bytes(c)
+    let nf: u16 = if f0 < 8192 { f0 + 1 } else { 8193u16 }
+    bad.put_u16_le(freq_off, nf)
+    let dec = std.bytes.Bytes.new()
+    let r1 = try {
+        ontzip.signal.codec.decode_into(bad.view_of(), raw.len(), mut dec)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r1
+    // Single frequency > RANS_T.
+    let bad2 = std.bytes.Bytes.new()
+    bad2.push_bytes(c)
+    bad2.put_u16_le(freq_off, 8193)
+    let dec2 = std.bytes.Bytes.new()
+    let r2 = try {
+        ontzip.signal.codec.decode_into(bad2.view_of(), raw.len(), mut dec2)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r2
+    // Corrupted n_records shifts the freq table offset.
+    let bad3 = std.bytes.Bytes.new()
+    bad3.push_bytes(c)
+    bad3.set(8, bad3.byte(8) ^ 0xFF)
+    let dec3 = std.bytes.Bytes.new()
+    let r3 = try {
+        ontzip.signal.codec.decode_into(bad3.view_of(), raw.len(), mut dec3)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r3
+    // Random garbage payload.
+    let bad4 = std.bytes.Bytes.with_capacity(256)
+    for i in 0..256u64 {
+        bad4.push_byte(0xff)
+    }
+    let dec4 = std.bytes.Bytes.new()
+    let r4 = try {
+        ontzip.signal.codec.decode_into(bad4.view_of(), raw.len(), mut dec4)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r4
+    // Oversized raw_len is rejected before allocation.
+    let dec5 = std.bytes.Bytes.new()
+    let r5 = try {
+        ontzip.signal.codec.decode_into(c, 300_000_000, mut dec5)?
+        false
+    } catch {
+        e => is_reject(e)
+    }
+    assert r5
+}

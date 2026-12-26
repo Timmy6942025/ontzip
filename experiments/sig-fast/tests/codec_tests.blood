@@ -1,0 +1,36 @@
+namespace sigfast
+
+test "bitio roundtrip" {
+    let w = BitWriter.new()
+    w.write_unary(0)
+    w.write_bits(5, 4)
+    w.write_unary(3)
+    w.write_bits(17, 5)
+    w.write_unary(32)
+    w.write_bits(131070, 17)
+    w.write_bits(0, 0)
+    let b = w.finish()
+    let d = b.view_of()
+    let r = BitReader.new()
+    assert r.read_unary(d) == 0
+    assert r.read_bits(d, 4) == 5
+    assert r.read_unary(d) == 3
+    assert r.read_bits(d, 5) == 17
+    assert r.read_unary(d) == 32
+    assert r.read_bits(d, 17) == 131070
+}
+
+test "zigzag roundtrip" {
+    let x: i32 = -1000
+    while x <= 1000 {
+        assert unzigzag(zigzag(x)) == x
+        x += 1
+    }
+}
+
+test "predictor deterministic" {
+    let p = Pred.init(100)
+    let r1 = p.update(108)
+    assert r1 == 8
+    assert p.pred_round() > 100
+}

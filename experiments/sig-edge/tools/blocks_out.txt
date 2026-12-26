@@ -1,0 +1,190 @@
+corpus: reads=242 samples=69097518
+  [block0 table: cur=12534 v2=11158 (bm=940 fr=10218)]
+baseline (156 ctx, alpha0, prec12)             blocks=16 payload=56152289 table_cur=200569 table_v2=178394 meta=15882 | est_cur=56368740 est_v2=56346565 (6.5237 b/s)
+   table stats: active_ctx=2112 freq_entries=161467 freq_cur=162553 B H0(freq)=140942 B (6.98 b/entry) GR: k1=452679 k2=323118 k3=207929 k4=159972 k5=147078 | bm_raw=38016 bm_xor=14888 bm_dict=20544 | est_h0=56329657 est_gr5=56330137 est_dict=56351268
+  [block0 table: cur=11943 v2=10553 (bm=864 fr=9689)]
+ctx prevsign (156)                             blocks=16 payload=56228811 table_cur=190965 table_v2=169419 meta=15882 | est_cur=56435658 est_v2=56414112 (6.5315 b/s)
+   table stats: active_ctx=2016 freq_entries=153517 freq_cur=154677 B H0(freq)=133671 B (6.97 b/entry) GR: k1=424548 k2=307430 k3=198280 k4=152370 k5=140031 | bm_raw=36288 bm_xor=14042 bm_dict=20448 | est_h0=56398812 est_gr5=56398767 est_dict=56419818
+  [block0 table: cur=10348 v2=9308 (bm=762 fr=8546)]
+ctx stepmag2 no-ao (180)                       blocks=16 payload=56175634 table_cur=165151 table_v2=148803 meta=15882 | est_cur=56356667 est_v2=56340319 (6.5230 b/s)
+   table stats: active_ctx=1728 freq_entries=133791 freq_cur=134047 B H0(freq)=117128 B (7.00 b/entry) GR: k1=387879 k2=267170 k3=170576 k4=131771 k5=121354 | bm_raw=31104 bm_xor=12248 bm_dict=20160 | est_h0=56328804 est_gr5=56325118 est_dict=56345723
+  [block0 table: cur=9219 v2=8183 (bm=656 fr=7527)]
+ctx stepmag2+prevsign no-ao (180)              blocks=16 payload=56256832 table_cur=147247 table_v2=131036 meta=15882 | est_cur=56419961 est_v2=56403750 (6.5303 b/s)
+   table stats: active_ctx=1536 freq_entries=119331 freq_cur=119599 B H0(freq)=103997 B (6.97 b/entry) GR: k1=337919 k2=237041 k3=151884 k4=117404 k5=108242 | bm_raw=27648 bm_xor=10560 bm_dict=19968 | est_h0=56396679 est_gr5=56391515 est_dict=56412281
+  [block0 table: cur=12895 v2=11642 (bm=999 fr=10643)]
+ctx stepmag4 no-ao (168)                       blocks=16 payload=56122949 table_cur=204405 table_v2=185167 meta=15882 | est_cur=56343236 est_v2=56323998 (6.5211 b/s)
+   table stats: active_ctx=2194 freq_entries=164037 freq_cur=164913 B H0(freq)=144283 B (7.04 b/entry) GR: k1=483389 k2=328775 k3=210259 k4=162627 k5=149524 | bm_raw=39492 bm_xor=15800 bm_dict=20626 | est_h0=56303740 est_gr5=56304154 est_dict=56324370
+  [block0 table: cur=12537 v2=11197 (bm=922 fr=10275)]
+alpha1 finer small (144)                       blocks=16 payload=56153067 table_cur=200546 table_v2=179063 meta=15882 | est_cur=56369495 est_v2=56348012 (6.5239 b/s)
+   table stats: active_ctx=2112 freq_entries=162526 freq_cur=162530 B H0(freq)=140492 B (6.92 b/entry) GR: k1=492246 k2=332215 k3=207886 k4=160546 k5=147735 | bm_raw=38016 bm_xor=14588 bm_dict=20544 | est_h0=56329985 est_gr5=56331272 est_dict=56352023
+  [block0 table: cur=12801 v2=11199 (bm=924 fr=10275)]
+alpha2 finer small+ (160)                      blocks=16 payload=56153067 table_cur=204770 table_v2=179095 meta=15882 | est_cur=56373719 est_v2=56348044 (6.5239 b/s)
+   table stats: active_ctx=2112 freq_entries=162526 freq_cur=162530 B H0(freq)=140492 B (6.92 b/entry) GR: k1=492246 k2=332215 k3=207886 k4=160546 k5=147735 | bm_raw=42240 bm_xor=14620 bm_dict=22592 | est_h0=56332033 est_gr5=56331304 est_dict=56354071
+  [block0 table: cur=15088 v2=11644 (bm=940 fr=10704)]
+prec13                                         blocks=16 payload=56138815 table_cur=242331 table_v2=185799 meta=15882 | est_cur=56397028 est_v2=56340496 (6.5230 b/s)
+   table stats: active_ctx=2112 freq_entries=161467 freq_cur=204315 B H0(freq)=160450 B (7.95 b/entry) GR: k1=562384 k2=462104 k3=339432 k4=227730 k5=180104 | bm_raw=38016 bm_xor=14888 bm_dict=20544 | est_h0=56335692 est_gr5=56349689 est_dict=56379556
+  [block0 table: cur=19250 v2=12959 (bm=940 fr=12019)]
+prec14                                         blocks=16 payload=56134073 table_cur=307947 table_v2=207744 meta=15882 | est_cur=56457902 est_v2=56357699 (6.5250 b/s)
+   table stats: active_ctx=2112 freq_entries=161467 freq_cur=269931 B H0(freq)=179474 B (8.89 b/entry) GR: k1=658109 k2=569061 k3=473738 k4=356377 k5=247711 | bm_raw=38016 bm_xor=14888 bm_dict=20544 | est_h0=56349973 est_gr5=56412554 est_dict=56440430
+  [block0 table: cur=12568 v2=11181 (bm=914 fr=10267)]
+tmul=105                                       blocks=16 payload=56142588 table_cur=201079 table_v2=178957 meta=15882 | est_cur=56359549 est_v2=56337427 (6.5227 b/s)
+   table stats: active_ctx=2112 freq_entries=162073 freq_cur=163063 B H0(freq)=141435 B (6.98 b/entry) GR: k1=455307 k2=323605 k3=208140 k4=160301 k5=147504 | bm_raw=38016 bm_xor=14678 bm_dict=20544 | est_h0=56320449 est_gr5=56320652 est_dict=56342077
+  [block0 table: cur=13399 v2=11816 (bm=1216 fr=10600)]
+tmul=110                                       blocks=16 payload=56140000 table_cur=202852 table_v2=180533 meta=15882 | est_cur=56358734 est_v2=56336415 (6.5225 b/s)
+   table stats: active_ctx=2159 freq_entries=162664 freq_cur=163990 B H0(freq)=142085 B (6.99 b/entry) GR: k1=458513 k2=325225 k3=209477 k4=161548 k5=148541 | bm_raw=38862 bm_xor=15253 bm_dict=20591 | est_h0=56318558 est_gr5=56319676 est_dict=56340463
+  [block0 table: cur=12538 v2=11149 (bm=934 fr=10215)]
+one_state                                      blocks=16 payload=56148978 table_cur=200587 table_v2=178349 meta=15882 | est_cur=56365447 est_v2=56343209 (6.5233 b/s)
+   table stats: active_ctx=2112 freq_entries=161449 freq_cur=162571 B H0(freq)=140925 B (6.98 b/entry) GR: k1=452707 k2=323059 k3=207933 k4=159958 k5=147072 | bm_raw=38016 bm_xor=14858 bm_dict=20544 | est_h0=56326329 est_gr5=56326790 est_dict=56347975
+  [block0 table: cur=12444 v2=11020 (bm=934 fr=10086)]
+reset_w=96                                     blocks=16 payload=56151343 table_cur=198644 table_v2=176727 meta=15882 | est_cur=56365869 est_v2=56343952 (6.5234 b/s)
+   table stats: active_ctx=2112 freq_entries=159150 freq_cur=160628 B H0(freq)=139142 B (6.99 b/entry) GR: k1=444583 k2=321107 k3=207010 k4=158604 k5=145439 | bm_raw=38016 bm_xor=15506 bm_dict=20544 | est_h0=56326911 est_gr5=56328170 est_dict=56348397
+  [block0 table: cur=12527 v2=11172 (bm=950 fr=10222)]
+AR1 a=16/256                                   blocks=16 payload=56139135 table_cur=200518 table_v2=178465 meta=15882 | est_cur=56355535 est_v2=56333482 (6.5222 b/s)
+   table stats: active_ctx=2112 freq_entries=161402 freq_cur=162502 B H0(freq)=140855 B (6.98 b/entry) GR: k1=452774 k2=323214 k3=207890 k4=159893 k5=147017 | bm_raw=38016 bm_xor=14896 bm_dict=20544 | est_h0=56316416 est_gr5=56316931 est_dict=56338063
+  [block0 table: cur=12524 v2=11181 (bm=950 fr=10231)]
+AR1 a=24/256                                   blocks=16 payload=56148086 table_cur=200438 table_v2=178755 meta=15882 | est_cur=56364406 est_v2=56342723 (6.5233 b/s)
+   table stats: active_ctx=2112 freq_entries=161332 freq_cur=162422 B H0(freq)=140823 B (6.98 b/entry) GR: k1=452703 k2=323340 k3=207866 k4=159859 k5=146980 | bm_raw=38016 bm_xor=14974 bm_dict=20544 | est_h0=56325335 est_gr5=56325922 est_dict=56346934
+  [block0 table: cur=11897 v2=10506 (bm=884 fr=9622)]
+combo: prevsign+tmul105+1state+rw96            blocks=16 payload=56211753 table_cur=190110 table_v2=168522 meta=15882 | est_cur=56417745 est_v2=56396157 (6.5295 b/s)
+   table stats: active_ctx=2016 freq_entries=152420 freq_cur=153822 B H0(freq)=132824 B (6.97 b/entry) GR: k1=420596 k2=306452 k3=197905 k4=151742 k5=139262 | bm_raw=36288 bm_xor=14338 bm_dict=20448 | est_h0=56380907 est_gr5=56381235 est_dict=56401905
+  [block0 table: cur=11889 v2=10557 (bm=858 fr=9699)]
+combo + alpha1                                 blocks=16 payload=56212311 table_cur=189760 table_v2=169274 meta=15882 | est_cur=56417953 est_v2=56397467 (6.5296 b/s)
+   table stats: active_ctx=2016 freq_entries=153456 freq_cur=153472 B H0(freq)=132586 B (6.91 b/entry) GR: k1=460232 k2=316911 k3=197709 k4=152291 k5=139885 | bm_raw=36288 bm_xor=14068 bm_dict=20448 | est_h0=56381227 est_gr5=56382146 est_dict=56402113
+  [block0 table: cur=11978 v2=10651 (bm=844 fr=9807)]
+combo + alpha1 + AR1                           blocks=16 payload=56195312 table_cur=191480 table_v2=170868 meta=15882 | est_cur=56402674 est_v2=56382062 (6.5278 b/s)
+   table stats: active_ctx=2016 freq_entries=155192 freq_cur=155192 B H0(freq)=133939 B (6.90 b/entry) GR: k1=465514 k2=317051 k3=198524 k4=153315 k5=141083 | bm_raw=36288 bm_xor=13562 bm_dict=20448 | est_h0=56365580 est_gr5=56365839 est_dict=56386834
+  [block0 table: cur=13855 v2=11013 (bm=858 fr=10155)]
+combo + alpha1 + prec13                        blocks=16 payload=56199484 table_cur=222332 table_v2=176613 meta=15882 | est_cur=56437698 est_v2=56391979 (6.5290 b/s)
+   table stats: active_ctx=2016 freq_entries=153456 freq_cur=186044 B H0(freq)=151182 B (7.88 b/entry) GR: k1=550471 k2=468428 k3=333244 k4=216555 k5=171406 | bm_raw=36288 bm_xor=14068 bm_dict=20448 | est_h0=56386997 est_gr5=56400840 est_dict=56421858
+  [block0 table: cur=17266 v2=15502 (bm=1379 fr=14123)]
+ctx stepmag4+ao (228)                          blocks=16 payload=56088673 table_cur=274316 table_v2=246739 meta=15882 | est_cur=56378871 est_v2=56351294 (6.5243 b/s)
+   table stats: active_ctx=2962 freq_entries=219290 freq_cur=221000 B H0(freq)=193329 B (7.05 b/entry) GR: k1=637362 k2=443989 k3=284454 k4=218798 k5=200584 | bm_raw=53316 bm_xor=21780 bm_dict=21394 | est_h0=56319278 est_gr5=56326919 est_dict=56346949
+  [block0 table: cur=14719 v2=13168 (bm=1142 fr=12026)]
+ctx stepmag2+ao (180)                          blocks=16 payload=56141359 table_cur=235062 table_v2=210375 meta=15882 | est_cur=56392303 est_v2=56367616 (6.5262 b/s)
+   table stats: active_ctx=2496 freq_entries=189044 freq_cur=190134 B H0(freq)=166058 B (7.03 b/entry) GR: k1=541851 k2=382384 k3=244771 k4=187941 k5=172415 | bm_raw=44928 bm_xor=18228 bm_dict=20928 | est_h0=56344227 est_gr5=56347884 est_dict=56368303
+  [block0 table: cur=12935 v2=11594 (bm=956 fr=10638)]
+ctx stepmag4+prevsign_nr (168)                 blocks=16 payload=56116682 table_cur=205022 table_v2=184717 meta=15882 | est_cur=56337586 est_v2=56317281 (6.5203 b/s)
+   table stats: active_ctx=2209 freq_entries=164370 freq_cur=165260 B H0(freq)=144403 B (7.03 b/entry) GR: k1=481719 k2=328517 k3=210435 k4=162872 k5=149851 | bm_raw=39762 bm_xor=15245 bm_dict=20641 | est_h0=56297608 est_gr5=56297660 est_dict=56318465
+  [block0 table: cur=12544 v2=11148 (bm=902 fr=10246)]
+ctx prevsign_nr (156)                          blocks=16 payload=56141435 table_cur=200530 table_v2=178806 meta=15882 | est_cur=56357847 est_v2=56336123 (6.5225 b/s)
+   table stats: active_ctx=2112 freq_entries=161354 freq_cur=162514 B H0(freq)=140681 B (6.98 b/entry) GR: k1=450391 k2=322400 k3=207927 k4=159926 k5=147040 | bm_raw=38016 bm_xor=14524 bm_dict=20544 | est_h0=56318542 est_gr5=56318881 est_dict=56340375
+  [block0 table: cur=16186 v2=14551 (bm=1271 fr=13280)]
+ctx stepmag4+mag8 no-ao (204)                  blocks=16 payload=56110382 table_cur=254800 table_v2=230866 meta=15882 | est_cur=56381064 est_v2=56357130 (6.5249 b/s)
+   table stats: active_ctx=2758 freq_entries=204008 freq_cur=205156 B H0(freq)=180044 B (7.06 b/entry) GR: k1=601846 k2=413875 k3=264306 k4=203479 k5=186517 | bm_raw=49644 bm_xor=20582 bm_dict=21190 | est_h0=56327498 est_gr5=56333364 est_dict=56352610
+  [block0 table: cur=17308 v2=15454 (bm=1322 fr=14132)]
+ctx stepmag4+ao+prevsign_nr (228)              blocks=16 payload=56081136 table_cur=274812 table_v2=246697 meta=15882 | est_cur=56371830 est_v2=56343715 (6.5234 b/s)
+   table stats: active_ctx=2977 freq_entries=219442 freq_cur=221226 B H0(freq)=193285 B (7.05 b/entry) GR: k1=634955 k2=443328 k3=284567 k4=218926 k5=200783 | bm_raw=53586 bm_xor=21167 bm_dict=21409 | est_h0=56311712 est_gr5=56318968 est_dict=56339653
+  [block0 table: cur=11254 v2=10118 (bm=1019 fr=9099)]
+combo2: stepmag4+tmul110+AR1                   blocks=16 payload=56121408 table_cur=177820 table_v2=161697 meta=15882 | est_cur=56315110 est_v2=56298987 (6.5182 b/s)
+   table stats: active_ctx=1931 freq_entries=141752 freq_cur=143062 B H0(freq)=124591 B (7.03 b/entry) GR: k1=417309 k2=284296 k3=182868 k4=141445 k5=129768 | bm_raw=34758 bm_xor=14309 bm_dict=20363 | est_h0=56282244 est_gr5=56281367 est_dict=56300715
+  [block0 table: cur=12992 v2=10861 (bm=1019 fr=9842)]
+combo2 + prec13                                blocks=16 payload=56107182 table_cur=207410 table_v2=175280 meta=15882 | est_cur=56330474 est_v2=56298344 (6.5181 b/s)
+   table stats: active_ctx=1931 freq_entries=141752 freq_cur=172652 B H0(freq)=141587 B (7.99 b/entry) GR: k1=522827 k2=425599 k3=299104 k4=200185 k5=159028 | bm_raw=34758 bm_xor=14309 bm_dict=20363 | est_h0=56285015 est_gr5=56296402 est_dict=56316079
+  [block0 table: cur=11323 v2=10096 (bm=978 fr=9118)]
+combo3: stepmag4+psn+tmul110+AR1               blocks=16 payload=56114036 table_cur=178455 table_v2=161404 meta=15882 | est_cur=56308373 est_v2=56291322 (6.5173 b/s)
+   table stats: active_ctx=1946 freq_entries=142053 freq_cur=143427 B H0(freq)=124693 B (7.02 b/entry) GR: k1=415548 k2=284120 k3=183088 k4=141731 k5=130102 | bm_raw=35028 bm_xor=13930 bm_dict=20378 | est_h0=56274988 est_gr5=56273949 est_dict=56293723
+  [block0 table: cur=15956 v2=14138 (bm=1487 fr=12651)]
+combo4: stepmag4+ao+tmul110+AR1                blocks=16 payload=56085719 table_cur=248778 table_v2=223989 meta=15882 | est_cur=56350379 est_v2=56325590 (6.5213 b/s)
+   table stats: active_ctx=2722 freq_entries=197676 freq_cur=199782 B H0(freq)=174186 B (7.05 b/entry) GR: k1=574238 k2=400400 k3=257464 k4=198211 k5=181548 | bm_raw=48996 bm_xor=20350 bm_dict=21154 | est_h0=56296941 est_gr5=56303499 est_dict=56322537
+  [block0 table: cur=14586 v2=13056 (bm=1277 fr=11779)]
+combo5: stepmag4+mag8+tmul110+AR1              blocks=16 payload=56107193 table_cur=230978 table_v2=208694 meta=15882 | est_cur=56354053 est_v2=56331769 (6.5220 b/s)
+   table stats: active_ctx=2507 freq_entries=184422 freq_cur=185852 B H0(freq)=162538 B (7.05 b/entry) GR: k1=542092 k2=372168 k3=238854 k4=184208 k5=168822 | bm_raw=45126 bm_xor=18525 bm_dict=20939 | est_h0=56306553 est_gr5=56310423 est_dict=56329866
+  [block0 table: cur=13410 v2=11849 (bm=1244 fr=10605)]
+AR1+tmul110 (baseline ctx)                     blocks=16 payload=56119508 table_cur=202811 table_v2=180422 meta=15882 | est_cur=56338201 est_v2=56315812 (6.5202 b/s)
+   table stats: active_ctx=2159 freq_entries=162613 freq_cur=163949 B H0(freq)=142029 B (6.99 b/entry) GR: k1=458587 k2=325223 k3=209478 k4=161546 k5=148514 | bm_raw=38862 bm_xor=15275 bm_dict=20591 | est_h0=56298010 est_gr5=56299179 est_dict=56319930
+  [block0 table: cur=12906 v2=11656 (bm=995 fr=10661)]
+stepmag4+AR1                                   blocks=16 payload=56124894 table_cur=204394 table_v2=185414 meta=15882 | est_cur=56345170 est_v2=56326190 (6.5214 b/s)
+   table stats: active_ctx=2194 freq_entries=164046 freq_cur=164902 B H0(freq)=144317 B (7.04 b/entry) GR: k1=483041 k2=328809 k3=210260 k4=162646 k5=149529 | bm_raw=39492 bm_xor=15804 bm_dict=20626 | est_h0=56305720 est_gr5=56306109 est_dict=56326304
+  [block0 table: cur=11262 v2=10116 (bm=995 fr=9121)]
+stepmag4+tmul110                               blocks=16 payload=56132133 table_cur=177891 table_v2=161859 meta=15882 | est_cur=56325906 est_v2=56309874 (6.5195 b/s)
+   table stats: active_ctx=1931 freq_entries=141749 freq_cur=143133 B H0(freq)=124584 B (7.03 b/entry) GR: k1=417542 k2=284338 k3=182925 k4=141435 k5=129756 | bm_raw=34758 bm_xor=14271 bm_dict=20363 | est_h0=56292962 est_gr5=56292043 est_dict=56311511
+  [block0 table: cur=12948 v2=11627 (bm=952 fr=10675)]
+stepmag4+psn+AR1                               blocks=16 payload=56118300 table_cur=205070 table_v2=185255 meta=15882 | est_cur=56339252 est_v2=56319437 (6.5206 b/s)
+   table stats: active_ctx=2209 freq_entries=164404 freq_cur=165308 B H0(freq)=144511 B (7.03 b/entry) GR: k1=481148 k2=328497 k3=210444 k4=162891 k5=149870 | bm_raw=39762 bm_xor=15245 bm_dict=20641 | est_h0=56299334 est_gr5=56299297 est_dict=56320131
+  [block0 table: cur=11286 v2=10091 (bm=984 fr=9107)]
+stepmag4+psn+tmul110                           blocks=16 payload=56115935 table_cur=178390 table_v2=161526 meta=15882 | est_cur=56310207 est_v2=56293343 (6.5176 b/s)
+   table stats: active_ctx=1946 freq_entries=142008 freq_cur=143362 B H0(freq)=124625 B (7.02 b/entry) GR: k1=415554 k2=284162 k3=183079 k4=141707 k5=130076 | bm_raw=35028 bm_xor=13898 bm_dict=20378 | est_h0=56276821 est_gr5=56275791 est_dict=56295557
+  [block0 table: cur=12751 v2=11605 (bm=1056 fr=10549)]
+combo3b: stepmag4+psn+tmul105+AR1              blocks=16 payload=56113671 table_cur=199831 table_v2=182482 meta=15882 | est_cur=56329384 est_v2=56312035 (6.5197 b/s)
+   table stats: active_ctx=2186 freq_entries=159479 freq_cur=160483 B H0(freq)=140774 B (7.06 b/entry) GR: k1=473722 k2=323366 k3=206766 k4=159306 k5=145977 | bm_raw=39348 bm_xor=16416 bm_dict=20618 | est_h0=56290945 est_gr5=56291946 est_dict=56310654
+  [block0 table: cur=11323 v2=10096 (bm=978 fr=9118)]
+combo3 + one_state                             blocks=16 payload=56114036 table_cur=178455 table_v2=161404 meta=15882 | est_cur=56308373 est_v2=56291322 (6.5173 b/s)
+   table stats: active_ctx=1946 freq_entries=142053 freq_cur=143427 B H0(freq)=124693 B (7.02 b/entry) GR: k1=415548 k2=284120 k3=183088 k4=141731 k5=130102 | bm_raw=35028 bm_xor=13930 bm_dict=20378 | est_h0=56274988 est_gr5=56273949 est_dict=56293723
+  [block0 table: cur=11323 v2=10096 (bm=978 fr=9118)]
+combo3 + reset_w96                             blocks=16 payload=56114036 table_cur=178455 table_v2=161404 meta=15882 | est_cur=56308373 est_v2=56291322 (6.5173 b/s)
+   table stats: active_ctx=1946 freq_entries=142053 freq_cur=143427 B H0(freq)=124693 B (7.02 b/entry) GR: k1=415548 k2=284120 k3=183088 k4=141731 k5=130102 | bm_raw=35028 bm_xor=13930 bm_dict=20378 | est_h0=56274988 est_gr5=56273949 est_dict=56293723
+  [block0 table: cur=13091 v2=10761 (bm=978 fr=9783)]
+combo3 + prec13                                blocks=16 payload=56099878 table_cur=208589 table_v2=174166 meta=15882 | est_cur=56324349 est_v2=56289926 (6.5172 b/s)
+   table stats: active_ctx=1946 freq_entries=142053 freq_cur=173561 B H0(freq)=141690 B (7.98 b/entry) GR: k1=521393 k2=423927 k3=298927 k4=200456 k5=159368 | bm_raw=35028 bm_xor=13930 bm_dict=20378 | est_h0=56277827 est_gr5=56289058 est_dict=56309699
+  [block0 table: cur=11355 v2=10138 (bm=974 fr=9164)]
+combo3 + alpha1                                blocks=16 payload=56114716 table_cur=179100 table_v2=162320 meta=15882 | est_cur=56309698 est_v2=56292918 (6.5175 b/s)
+   table stats: active_ctx=1946 freq_entries=143016 freq_cur=144072 B H0(freq)=124382 B (6.96 b/entry) GR: k1=444099 k2=288713 k3=183390 k4=142271 k5=130672 | bm_raw=35028 bm_xor=13734 bm_dict=20378 | est_h0=56275357 est_gr5=56275003 est_dict=56295048
+  [block0 table: cur=11323 v2=10096 (bm=978 fr=9118)]
+combo3 + gain95                                blocks=16 payload=56114036 table_cur=178455 table_v2=161404 meta=15882 | est_cur=56308373 est_v2=56291322 (6.5173 b/s)
+   table stats: active_ctx=1946 freq_entries=142053 freq_cur=143427 B H0(freq)=124693 B (7.02 b/entry) GR: k1=415548 k2=284120 k3=183088 k4=141731 k5=130102 | bm_raw=35028 bm_xor=13930 bm_dict=20378 | est_h0=56274988 est_gr5=56273949 est_dict=56293723
+  [block0 table: cur=11301 v2=10119 (bm=990 fr=9129)]
+combo3 + rnum4                                 blocks=16 payload=56123974 table_cur=178397 table_v2=161460 meta=15882 | est_cur=56318253 est_v2=56301316 (6.5185 b/s)
+   table stats: active_ctx=1946 freq_entries=142065 freq_cur=143369 B H0(freq)=124703 B (7.02 b/entry) GR: k1=415639 k2=284130 k3=183030 k4=141650 k5=130079 | bm_raw=35028 bm_xor=13968 bm_dict=20378 | est_h0=56284938 est_gr5=56283903 est_dict=56303603
+  [block0 table: cur=13091 v2=10761 (bm=978 fr=9783)]
+DETAIL combo3+prec13                           blocks=16 payload=56099878 table_cur=208589 table_v2=174166 meta=15882 | est_cur=56324349 est_v2=56289926 (6.5172 b/s)
+   table stats: active_ctx=1946 freq_entries=142053 freq_cur=173561 B H0(freq)=141690 B (7.98 b/entry) GR: k1=521393 k2=423927 k3=298927 k4=200456 k5=159368 | bm_raw=35028 bm_xor=13930 bm_dict=20378 | est_h0=56277827 est_gr5=56289058 est_dict=56309699
+  [block0 table: cur=12534 v2=11158 (bm=940 fr=10218)]
+DETAIL baseline                                blocks=16 payload=56152289 table_cur=200569 table_v2=178394 meta=15882 | est_cur=56368740 est_v2=56346565 (6.5237 b/s)
+   table stats: active_ctx=2112 freq_entries=161467 freq_cur=162553 B H0(freq)=140942 B (6.98 b/entry) GR: k1=452679 k2=323118 k3=207929 k4=159972 k5=147078 | bm_raw=38016 bm_xor=14888 bm_dict=20544 | est_h0=56329657 est_gr5=56330137 est_dict=56351268
+  [block0 table: cur=11323 v2=10096 (bm=978 fr=9118)]
+DETAIL combo3 prec12                           blocks=16 payload=56114036 table_cur=178455 table_v2=161404 meta=15882 | est_cur=56308373 est_v2=56291322 (6.5173 b/s)
+   table stats: active_ctx=1946 freq_entries=142053 freq_cur=143427 B H0(freq)=124693 B (7.02 b/entry) GR: k1=415548 k2=284120 k3=183088 k4=141731 k5=130102 | bm_raw=35028 bm_xor=13930 bm_dict=20378 | est_h0=56274988 est_gr5=56273949 est_dict=56293723
+  [block0 table: cur=12828 v2=12209 (bm=1438 fr=10771)]
+combo3 + per_read_tmul                         blocks=16 payload=56107153 table_cur=183968 table_v2=168067 meta=15882 | est_cur=56307003 est_v2=56291102 (6.5173 b/s)
+   table stats: active_ctx=2029 freq_entries=146018 freq_cur=147446 B H0(freq)=128679 B (7.05 b/entry) GR: k1=433296 k2=296899 k3=190751 k4=146692 k5=134173 | bm_raw=36522 bm_xor=15307 bm_dict=20461 | est_h0=56272175 est_gr5=56272515 est_dict=56290942
+  [block0 table: cur=15212 v2=13250 (bm=1438 fr=11812)]
+combo3 + prec13 + per_read_tmul                blocks=16 payload=56092992 table_cur=215974 table_v2=181828 meta=15882 | est_cur=56324848 est_v2=56290702 (6.5172 b/s)
+   table stats: active_ctx=2029 freq_entries=146018 freq_cur=179452 B H0(freq)=146087 B (8.00 b/entry) GR: k1=541286 k2=441832 k3=312076 k4=208600 k5=164836 | bm_raw=36522 bm_xor=15307 bm_dict=20461 | est_h0=56275422 est_gr5=56289017 est_dict=56308787
+  [block0 table: cur=11293 v2=10072 (bm=984 fr=9088)]
+combo3 ar1=8                                   blocks=16 payload=56113840 table_cur=178391 table_v2=161200 meta=15882 | est_cur=56308113 est_v2=56290922 (6.5173 b/s)
+   table stats: active_ctx=1946 freq_entries=141975 freq_cur=143363 B H0(freq)=124616 B (7.02 b/entry) GR: k1=415911 k2=283961 k3=183069 k4=141682 k5=130044 | bm_raw=35028 bm_xor=13938 bm_dict=20378 | est_h0=56274715 est_gr5=56273704 est_dict=56293463
+  [block0 table: cur=11305 v2=10080 (bm=986 fr=9094)]
+combo3 ar1=12                                  blocks=16 payload=56114354 table_cur=178394 table_v2=161324 meta=15882 | est_cur=56308630 est_v2=56291560 (6.5173 b/s)
+   table stats: active_ctx=1946 freq_entries=141992 freq_cur=143366 B H0(freq)=124654 B (7.02 b/entry) GR: k1=415794 k2=284005 k3=183079 k4=141694 k5=130056 | bm_raw=35028 bm_xor=13956 bm_dict=20378 | est_h0=56275268 est_gr5=56274249 est_dict=56293980
+  [block0 table: cur=11308 v2=10094 (bm=978 fr=9116)]
+combo3 ar1=20                                  blocks=16 payload=56116610 table_cur=178469 table_v2=161686 meta=15882 | est_cur=56310961 est_v2=56294178 (6.5176 b/s)
+   table stats: active_ctx=1946 freq_entries=142069 freq_cur=143441 B H0(freq)=124720 B (7.02 b/entry) GR: k1=415163 k2=284166 k3=183101 k4=141742 k5=130118 | bm_raw=35028 bm_xor=13952 bm_dict=20378 | est_h0=56277591 est_gr5=56276562 est_dict=56296311
+  [block0 table: cur=10761 v2=9637 (bm=794 fr=8843)]
+combo3 tmul=108                                blocks=16 payload=56115096 table_cur=177412 table_v2=160627 meta=15882 | est_cur=56308390 est_v2=56291605 (6.5174 b/s)
+   table stats: active_ctx=1921 freq_entries=141812 freq_cur=142834 B H0(freq)=124354 B (7.02 b/entry) GR: k1=413528 k2=282967 k3=182006 k4=140875 k5=129547 | bm_raw=34578 bm_xor=13543 bm_dict=20353 | est_h0=56275685 est_gr5=56274068 est_dict=56294165
+  [block0 table: cur=11389 v2=10333 (bm=1002 fr=9331)]
+combo3 tmul=112                                blocks=16 payload=56115263 table_cur=176424 table_v2=159655 meta=15882 | est_cur=56307569 est_v2=56290800 (6.5173 b/s)
+   table stats: active_ctx=1922 freq_entries=140444 freq_cur=141828 B H0(freq)=123247 B (7.02 b/entry) GR: k1=410793 k2=280977 k3=181157 k4=140066 k5=128613 | bm_raw=34596 bm_xor=13772 bm_dict=20354 | est_h0=56274746 est_gr5=56273530 est_dict=56293327
+  [block0 table: cur=11409 v2=10449 (bm=1006 fr=9443)]
+combo3 tmul=115                                blocks=16 payload=56116100 table_cur=176624 table_v2=159920 meta=15882 | est_cur=56308606 est_v2=56291902 (6.5174 b/s)
+   table stats: active_ctx=1922 freq_entries=140770 freq_cur=142028 B H0(freq)=123509 B (7.02 b/entry) GR: k1=412471 k2=281466 k3=181398 k4=140300 k5=128844 | bm_raw=34596 bm_xor=13720 bm_dict=20354 | est_h0=56275845 est_gr5=56274546 est_dict=56294364
+  [block0 table: cur=11317 v2=10115 (bm=984 fr=9131)]
+combo3 rnum=2                                  blocks=16 payload=56111297 table_cur=178454 table_v2=161455 meta=15882 | est_cur=56305633 est_v2=56288634 (6.5170 b/s)
+   table stats: active_ctx=1946 freq_entries=142064 freq_cur=143426 B H0(freq)=124674 B (7.02 b/entry) GR: k1=415338 k2=284140 k3=183083 k4=141682 k5=130105 | bm_raw=35028 bm_xor=13936 bm_dict=20378 | est_h0=56272231 est_gr5=56271220 est_dict=56290983
+  [block0 table: cur=11301 v2=10119 (bm=990 fr=9129)]
+combo3 rnum=4                                  blocks=16 payload=56123974 table_cur=178397 table_v2=161460 meta=15882 | est_cur=56318253 est_v2=56301316 (6.5185 b/s)
+   table stats: active_ctx=1946 freq_entries=142065 freq_cur=143369 B H0(freq)=124703 B (7.02 b/entry) GR: k1=415639 k2=284130 k3=183030 k4=141650 k5=130079 | bm_raw=35028 bm_xor=13968 bm_dict=20378 | est_h0=56284938 est_gr5=56283903 est_dict=56303603
+  [block0 table: cur=12459 v2=11094 (bm=1056 fr=10038)]
+mode12 age2/3 split                            blocks=16 payload=56111332 table_cur=196664 table_v2=177401 meta=15882 | est_cur=56323878 est_v2=56304615 (6.5189 b/s)
+   table stats: active_ctx=2138 freq_entries=156806 freq_cur=158180 B H0(freq)=137698 B (7.03 b/entry) GR: k1=457392 k2=313613 k3=201971 k4=156292 k5=143499 | bm_raw=38484 bm_xor=15176 bm_dict=20570 | est_h0=56285483 est_gr5=56285889 est_dict=56305964
+  [block0 table: cur=11883 v2=10662 (bm=1068 fr=9594)]
+mode13 act2@age>=4                             blocks=16 payload=56110217 table_cur=187392 table_v2=169655 meta=15882 | est_cur=56313491 est_v2=56295754 (6.5178 b/s)
+   table stats: active_ctx=2042 freq_entries=149260 freq_cur=150636 B H0(freq)=131044 B (7.02 b/entry) GR: k1=435251 k2=298640 k3=192460 k4=148914 k5=136689 | bm_raw=36756 bm_xor=14982 bm_dict=20474 | est_h0=56277617 est_gr5=56277770 est_dict=56297209
+  [block0 table: cur=12999 v2=11602 (bm=966 fr=10636)]
+mode14 mag6@age>=4                             blocks=16 payload=56102471 table_cur=213272 table_v2=191983 meta=15882 | est_cur=56331625 est_v2=56310336 (6.5195 b/s)
+   table stats: active_ctx=2306 freq_entries=170590 freq_cur=171764 B H0(freq)=149602 B (7.02 b/entry) GR: k1=490747 k2=340972 k3=219531 k4=169622 k5=155930 | bm_raw=41508 bm_xor=16166 bm_dict=20738 | est_h0=56288693 est_gr5=56290449 est_dict=56310855
+  [block0 table: cur=12802 v2=11435 (bm=1152 fr=10283)]
+mode15 lv8@age>=4                              blocks=16 payload=56105607 table_cur=201309 table_v2=181920 meta=15882 | est_cur=56322798 est_v2=56303409 (6.5187 b/s)
+   table stats: active_ctx=2208 freq_entries=160099 freq_cur=161565 B H0(freq)=140812 B (7.04 b/entry) GR: k1=467804 k2=322571 k3=207622 k4=160295 k5=146896 | bm_raw=39744 bm_xor=16030 bm_dict=20640 | est_h0=56282941 est_gr5=56284415 est_dict=56303694
+  [block0 table: cur=11328 v2=10110 (bm=974 fr=9136)]
+combo3 rnum2 ar1=8 tmul110                     blocks=16 payload=56113726 table_cur=178415 table_v2=161277 meta=15882 | est_cur=56308023 est_v2=56290885 (6.5173 b/s)
+   table stats: active_ctx=1946 freq_entries=142051 freq_cur=143387 B H0(freq)=124652 B (7.02 b/entry) GR: k1=415744 k2=284047 k3=183031 k4=141642 k5=130086 | bm_raw=35028 bm_xor=13926 bm_dict=20378 | est_h0=56274637 est_gr5=56273620 est_dict=56293373
+  [block0 table: cur=11365 v2=10299 (bm=988 fr=9311)]
+combo3 rnum2 ar1=8 tmul112                     blocks=16 payload=56115730 table_cur=176439 table_v2=159498 meta=15882 | est_cur=56308051 est_v2=56291110 (6.5173 b/s)
+   table stats: active_ctx=1922 freq_entries=140403 freq_cur=141843 B H0(freq)=123163 B (7.02 b/entry) GR: k1=410830 k2=280940 k3=181121 k4=140020 k5=128565 | bm_raw=34596 bm_xor=13712 bm_dict=20354 | est_h0=56275130 est_gr5=56273889 est_dict=56293809
+  [block0 table: cur=11391 v2=10365 (bm=978 fr=9387)]
+combo3 rnum2 ar1=8 tmul114                     blocks=16 payload=56115677 table_cur=176350 table_v2=159609 meta=15882 | est_cur=56307909 est_v2=56291168 (6.5173 b/s)
+   table stats: active_ctx=1922 freq_entries=140428 freq_cur=141754 B H0(freq)=123207 B (7.02 b/entry) GR: k1=411340 k2=281212 k3=181231 k4=140060 k5=128603 | bm_raw=34596 bm_xor=13708 bm_dict=20354 | est_h0=56275120 est_gr5=56273871 est_dict=56293667
+  [block0 table: cur=13309 v2=11103 (bm=988 fr=10115)]
+combo3 rnum2 ar1=8 tmul112 prec13              blocks=16 payload=56101446 table_cur=205967 table_v2=172018 meta=15882 | est_cur=56323295 est_v2=56289346 (6.5171 b/s)
+   table stats: active_ctx=1922 freq_entries=140403 freq_cur=171371 B H0(freq)=139934 B (7.97 b/entry) GR: k1=514278 k2=419030 k3=295573 k4=198275 k5=157455 | bm_raw=34596 bm_xor=13712 bm_dict=20354 | est_h0=56277616 est_gr5=56288495 est_dict=56309053

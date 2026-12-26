@@ -1,0 +1,266 @@
+namespace ontzip.signal.codec
+
+pub const MAGIC0: u8 = 'S'
+pub const MAGIC1: u8 = 'F'
+pub const MAGIC2: u8 = 'S'
+pub const MAGIC3: u8 = 'T'
+pub const VERSION: u8 = 1
+pub const MODE_RICE: u8 = 0
+pub const MODE_RANS: u8 = 1
+pub const HDR_LEN: u64 = 32
+pub const ONTR_HDR_LEN: u64 = 16
+pub const META_LEN: u64 = 54
+pub const FLAG_HAS_HEADER: u8 = 1
+/// Blocks at least this large use the SCM1 codec in max mode (its tables cost ~57 KB/block).
+pub const SCM_MIN_BLOCK: u64 = 25165824
+
+/// Parse the codec header; returns (mode, nctx, flags, n_records, raw_len, total_samples).
+pub fn parse_header(comp: [u8]) -> (u8, u8, u8, u64, u64, u64) fails { ontzip.codec.CodecError } {
+    if comp.len() < HDR_LEN {
+        fail .Truncated
+    }
+    if comp[0] != MAGIC0 || comp[1] != MAGIC1 || comp[2] != MAGIC2 || comp[3] != MAGIC3 {
+        fail .BadMagic
+    }
+    if comp[4] != VERSION {
+        fail .BadVersion { version: comp[4] }
+    }
+    let mode = comp[5]
+    if mode != MODE_RICE && mode != MODE_RANS {
+        fail .Invalid { reason: "unknown signal mode" }
+    }
+    let nctx = comp[6]
+    if mode == MODE_RICE && nctx != 32 {
+        fail .Invalid { reason: "bad rice context count" }
+    }
+    if mode == MODE_RANS && nctx != 16 {
+        fail .Invalid { reason: "bad rANS context count" }
+    }
+    let flags = comp[7]
+    if (flags & 0xfe) != 0 {
+        fail .Invalid { reason: "unknown signal flags" }
+    }
+    let n_records = ontzip.signal.ontr.read_u32_le(comp, 8).to_u64()
+    let raw_len = ontzip.signal.ontr.read_u64_le(comp, 12)
+    let total_samples = ontzip.signal.ontr.read_u64_le(comp, 20)
+    (mode, nctx, flags, n_records, raw_len, total_samples)
+}
+
+/// Write the shared prefix: header, 16-byte ONTR header (or zeros), metadata, x0 array.
+fn write_prefix(raw: [u8], info: ontzip.signal.ontr.BlockInfo, mode: u8, nctx: u8, mut out: std.bytes.Bytes) {
+    out.push_byte(MAGIC0)
+    out.push_byte(MAGIC1)
+    out.push_byte(MAGIC2)
+    out.push_byte(MAGIC3)
+    out.push_byte(VERSION)
+    out.push_byte(mode)
+    out.push_byte(nctx)
+    out.push_byte(if info.has_header { FLAG_HAS_HEADER } else { 0 })
+    out.push_u32_le(info.n_records.to_u32())
+    out.push_u64_le(raw.len())
+    out.push_u64_le(info.total_samples)
+    out.push_u32_le(0)
+    if info.has_header {
+        out.push_bytes(raw[0..ONTR_HDR_LEN])
+    } else {
+        let z: u64 = 0
+        while z < ONTR_HDR_LEN {
+            out.push_byte(0)
+            z += 1
+        }
+    }
+    let pos: u64 = if info.has_header { ONTR_HDR_LEN } else { 0 }
+    let r: u64 = 0
+    while r < info.n_records {
+        let n = ontzip.signal.ontr.read_u32_le(raw, pos + 50).to_u64()
+        out.push_bytes(raw[pos..pos + META_LEN])
+        pos += META_LEN + n * 2
+        r += 1
+    }
+    pos = if info.has_header { ONTR_HDR_LEN } else { 0 }
+    r = 0
+    while r < info.n_records {
+        let n = ontzip.signal.ontr.read_u32_le(raw, pos + 50).to_u64()
+        if n > 0 {
+            out.push_bytes(raw[pos + META_LEN..pos + META_LEN + 2])
+        } else {
+            out.push_byte(0)
+            out.push_byte(0)
+        }
+        pos += META_LEN + n * 2
+        r += 1
+    }
+}
+
+/// Encode a signal block (ONTR stream or headerless record-aligned block) with the
+/// best max-mode codec: Signal C static-context range codec (SCM1) for blocks large
+/// enough to amortize its per-block tables, Signal F edge-aware Kalman (SEDG) otherwise.
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if raw.len() >= SCM_MIN_BLOCK {
+        ontzip.signal.scm.encode_into(raw, mut out)?
+    } else {
+        ontzip.signal.edge.encode_into(raw, mut out)?
+    }
+}
+
+/// Encode a signal block with the default codec and an explicit ONTR header flag.
+pub fn encode_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if raw.len() >= SCM_MIN_BLOCK {
+        ontzip.signal.scm.encode_into_hdr(raw, has_header, mut out)?
+    } else {
+        ontzip.signal.edge.encode_into_hdr(raw, has_header, mut out)?
+    }
+}
+
+/// Encode a signal block with the Signal C static-context range codec (SCM1).
+pub fn encode_scm_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.scm.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the Signal C codec and an explicit ONTR header flag.
+pub fn encode_scm_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.scm.encode_into_hdr(raw, has_header, mut out)?
+}
+
+/// Encode a signal block with the Signal F edge-aware Kalman codec (SEDG).
+pub fn encode_edge_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.edge.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the Signal F edge-aware Kalman codec and an explicit ONTR header flag.
+pub fn encode_edge_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.edge.encode_into_hdr(raw, has_header, mut out)?
+}
+
+/// Encode a signal block with the Signal A Kalman codec (SKAL, kept for callers/tests).
+pub fn encode_kalman_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.kalman.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the Signal A Kalman codec and an explicit ONTR header flag.
+pub fn encode_kalman_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.kalman.encode_into_hdr(raw, has_header, mut out)?
+}
+
+/// Encode a signal block with the fast dwell codec (kept for callers that prefer speed).
+pub fn encode_dwell_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.dwell.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the fast dwell codec and an explicit ONTR header flag.
+pub fn encode_dwell_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.dwell.encode_into_hdr(raw, has_header, mut out)?
+}
+
+/// Encode a signal block with the max-compression levels codec (single-block leader; larger tables per block).
+pub fn encode_levels_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.levels.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the levels codec and an explicit ONTR header flag.
+pub fn encode_levels_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.levels.encode_into_hdr(raw, has_header, mut out)?
+}
+
+/// Encode a signal block with the legacy SFS1 rANS mode (kept for decoding compatibility).
+pub fn encode_sfs1_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let info = ontzip.signal.ontr.parse_block(raw)?
+    write_prefix(raw, info, MODE_RANS, 16, mut out)
+    ontzip.signal.rans.encode_body(raw, info.has_header, info.n_records, info.coded_samples, mut out)?
+}
+
+/// Encode a signal block with the legacy SFS1 rANS mode and an explicit ONTR header flag.
+pub fn encode_sfs1_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let info = ontzip.signal.ontr.parse_block_hdr(raw, has_header)?
+    write_prefix(raw, info, MODE_RANS, 16, mut out)
+    ontzip.signal.rans.encode_body(raw, info.has_header, info.n_records, info.coded_samples, mut out)?
+}
+
+/// Encode a signal block with the fast Golomb-Rice mode.
+pub fn encode_rice_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let info = ontzip.signal.ontr.parse_block(raw)?
+    write_prefix(raw, info, MODE_RICE, 32, mut out)
+    ontzip.signal.rice.encode_body(raw, info.has_header, info.n_records, mut out)
+}
+
+/// Encode a signal block with the fast Golomb-Rice mode and an explicit ONTR header flag.
+pub fn encode_rice_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let info = ontzip.signal.ontr.parse_block_hdr(raw, has_header)?
+    write_prefix(raw, info, MODE_RICE, 32, mut out)
+    ontzip.signal.rice.encode_body(raw, info.has_header, info.n_records, mut out)
+}
+
+/// Encode a signal block with the SFSH fast-decode codec (rANS compact mode).
+pub fn encode_speed_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.speed.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the SFSH fast-decode codec (Rice fast mode).
+pub fn encode_speed_rice_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.speed.encode_rice_into(raw, mut out)?
+}
+
+/// Encode a signal block with the SFSH rANS mode and an explicit ONTR header flag.
+pub fn encode_speed_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.speed.encode_into_hdr(raw, has_header, mut out)?
+}
+
+/// Encode a signal block with the SFSH Rice mode and an explicit ONTR header flag.
+pub fn encode_speed_rice_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.speed.encode_rice_into_hdr(raw, has_header, mut out)?
+}
+
+/// Decode a signal stream produced by encode_into / encode_rice_into / encode_sfs1_into.
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'F' && comp[2] == 'S' && comp[3] == 'H' {
+        ontzip.signal.speed.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'C' && comp[2] == 'M' && comp[3] == '1' {
+        ontzip.signal.scm.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'E' && comp[2] == 'D' && comp[3] == 'G' {
+        ontzip.signal.edge.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'K' && comp[2] == 'A' && comp[3] == 'L' {
+        ontzip.signal.kalman.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'D' && comp[2] == 'W' && comp[3] == '1' {
+        ontzip.signal.dwell.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'L' && comp[2] == 'V' && comp[3] == 'L' {
+        ontzip.signal.levels.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    let h = parse_header(comp)?
+    let mode = h.0
+    let flags = h.2
+    let n_records = h.3
+    let hdr_raw_len = h.4
+    let total_samples = h.5
+    if hdr_raw_len != raw_len {
+        fail .Invalid { reason: "signal raw length mismatch" }
+    }
+    let has_header = (flags & FLAG_HAS_HEADER) != 0
+    let p0: u64 = HDR_LEN
+    if p0 + ONTR_HDR_LEN > comp.len() {
+        fail .Truncated
+    }
+    let ontr_hdr = comp[p0..p0 + ONTR_HDR_LEN]
+    let p1 = p0 + ONTR_HDR_LEN
+    if n_records > (comp.len() - p1) / (META_LEN + 2) {
+        fail .Truncated
+    }
+    let meta_start = p1
+    let x0_start = meta_start + n_records * META_LEN
+    let payload = x0_start + n_records * 2
+    if mode == MODE_RICE {
+        ontzip.signal.rice.decode_body(comp, payload, ontr_hdr, meta_start, x0_start, has_header, n_records, raw_len, total_samples, mut out)?
+    } else {
+        ontzip.signal.rans.decode_body(comp, payload, ontr_hdr, meta_start, x0_start, has_header, n_records, raw_len, total_samples, mut out)?
+    }
+}

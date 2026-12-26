@@ -1,0 +1,36 @@
+namespace xcompile_rich
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let out = std.bytes.Bytes.new()
+        out.push_str("args=${args.len()}\n")
+        let v = Vec.new<u64>()
+        for i in 0..1000u64 {
+            v.push((i * 2654435761u64) % 1000003u64)
+        }
+        v.sort()
+        let h = std.hash.Xxh64.new(0)
+        let buf = std.bytes.Bytes.with_capacity(4096)
+        for i in 0..1000u64 {
+            buf.clear()
+            buf.push_u64(v[i])
+            buf.push_byte(10)
+            h.update(buf.view_of())
+        }
+        out.push_str("xxh=${h.finish()}\n")
+        let data = std.sys.Stdio.read_all_bytes(1u64 << 20)?
+        out.push_str("stdin=${data.len()}\n")
+        let host = std.sys.Fs.read_regular_bounded("/etc/hosts", 4096)?
+        out.push_str("host=${host.len()}\n")
+        let sums = std.tasks.par_map(v.view_of(), { x => x % 97u64 })
+        let acc: u64 = 0
+        for s in sums { acc += s }
+        out.push_str("par=${acc}\n")
+        let x: f64 = 1.5
+        let y = x * 2.0 + 0.25
+        out.push_str("f=${y}\n")
+        std.sys.Stdio.write_out(out.view_of())?
+        0
+    }
+}

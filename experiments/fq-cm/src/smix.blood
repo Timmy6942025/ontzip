@@ -1,0 +1,203 @@
+namespace fq_cm
+
+const SM_N: u64 = 9
+const SM_OFF4: u64 = 0
+const SM_OFF6: u64 = 256 * 4
+const SM_OFF8: u64 = SM_OFF6 + 4096 * 4
+const SM_OFF9: u64 = SM_OFF8 + 65536 * 4
+const SM_OFF10: u64 = SM_OFF9 + 262144 * 4
+const SM_OFF12: u64 = SM_OFF10 + 1048576 * 4
+const SM_OFF14: u64 = SM_OFF12 + 1048576 * 4
+const SM_OFF16: u64 = SM_OFF14 + 1048576 * 4
+const SM_OFFM: u64 = SM_OFF16 + 1048576 * 4
+const SM_TOTAL: u64 = SM_OFFM + 21 * 4
+const SM_OFFS: [u64; 9] = [SM_OFF4, SM_OFF6, SM_OFF8, SM_OFF9, SM_OFF10, SM_OFF12, SM_OFF14, SM_OFF16, SM_OFFM]
+const SM_WSHIFT: i64 = 14
+
+pub struct SMix {
+    counts: Vec<u32>
+    w: Vec<i32>
+    recip: Vec<u32>
+    stretch: Vec<i32>
+    squash: Vec<u32>
+    apm: Vec<u16>
+    hist: Vec<u8>
+    table: Vec<u32>
+    mpos: u64
+    mlen: u64
+    hctx: u64
+    rlen: u64
+}
+
+pub fn SMix.new(total: u64) -> SMix {
+    let cap = if total < 268_435_456 { total } else { 268_435_456 }
+    SMix {
+        counts: Vec.filled<u32>(SM_TOTAL, 0)
+        w: Vec.filled<i32>(4 * 4 * SM_N, (65536 / SM_N).to_i32())
+        recip: make_recip()
+        stretch: make_stretch()
+        squash: make_squash()
+        apm: make_apm(4 * 4 * 33)
+        hist: Vec.with_capacity(cap)
+        table: Vec.filled<u32>(1 << 22, 0)
+        mpos: 0
+        mlen: 0
+        hctx: 0
+        rlen: 0
+    }
+}
+
+fn sm_reset_read(mut m: SMix) {
+    m.mpos = 0
+    m.mlen = 0
+    m.hctx = 0
+    m.rlen = 0
+}
+
+fn sm_upd(mut counts: Vec<u32>, idx: u64, bit: u32) {
+    let v = counts[idx]
+    let n0: u32 = v & 0xFFFF
+    let n1: u32 = v >> 16
+    let nn0 = n0
+    let nn1 = n1
+    if bit != 0 { nn1 += 1 } else { nn0 += 1 }
+    if nn0 + nn1 >= SEQ_LIMIT {
+        nn0 = (nn0 + 1) >> 1
+        nn1 = (nn1 + 1) >> 1
+    }
+    counts.items.set(idx, nn0 | (nn1 << 16))
+}
+
+fn sm_match_ctx(m: SMix) -> u64 {
+    if m.mlen >= 16 && m.mpos < m.hist.len() {
+        let psym = m.hist[m.mpos].to_u64()
+        let b = if m.mlen <= 16 { 0 } else if m.mlen <= 20 { 1 } else if m.mlen <= 32 { 2 } else if m.mlen <= 64 { 3 } else { 4 }
+        1 + b * 4 + psym
+    } else {
+        0
+    }
+}
+
+fn sm_ctxs(m: SMix, hist: u64) -> [u64; 9] {
+    let c4 = hist & 0xFF
+    let c6 = hist & 0xFFF
+    let c8 = hist & 0xFFFF
+    let c9 = hist & 0x3FFFF
+    let c10 = hist & 0xFFFFF
+    let c12 = ((hist & 0xFFFFF) ^ (((hist >> 20) & 0xF) * 0x9E37)) & 0xFFFFF
+    let c14 = ((hist & 0xFFFFF) ^ (((hist >> 20) & 0xFF) * 0x9E37)) & 0xFFFFF
+    let c16 = ((hist & 0xFFFFF) ^ (((hist >> 20) & 0xFFF) * 0x9E37)) & 0xFFFFF
+    let cm = sm_match_ctx(m)
+    [c4, c6, c8, c9, c10, c12, c14, c16, cm]
+}
+
+fn smix_bit_enc(mut e: RangeEnc, mut m: SMix, ctxs: [u64; 9], prevb: u64, node: u64, bit: u32) {
+    let idxs: [u64; 9] = [0; 9]
+    let sts: [i64; 9] = [0; 9]
+    let wb = (node * 4 + prevb) * SM_N
+    let dot: i64 = 0
+    for k in 0..SM_N {
+        let idx = SM_OFFS[k] + ctxs[k] * 4 + node
+        idxs[k] = idx
+        let st = m.stretch[qpred(m.counts, m.recip, idx).to_u64()].to_i64()
+        sts[k] = st
+        dot += m.w[wb + k].to_i64() * st
+    }
+    let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+    let pmix = m.squash[(logit + 2048).to_u64()]
+    let abase = (node * 4 + prevb) * 33
+    let bin = (pmix >> 7).to_u64()
+    let frac = pmix & 127
+    let t0 = m.apm[abase + bin].to_u32()
+    let t1 = m.apm[abase + bin + 1].to_u32()
+    let papm = (t0 * (128 - frac) + t1 * frac) >> 7
+    let pfin = std.num.clamp((pmix + 3 * papm) >> 2, 1, 4095)
+    e.encode_bit(bit, pfin)
+    let target: i32 = (bit << 12).to_i32()
+    m.apm.items.set(abase + bin, std.num.clamp(t0.to_i32() + ((target - t0.to_i32()) >> 5), 1, 4095).to_u16())
+    m.apm.items.set(abase + bin + 1, std.num.clamp(t1.to_i32() + ((target - t1.to_i32()) >> 5), 1, 4095).to_u16())
+    let err: i64 = (bit << 12).to_i64() - pmix.to_i64()
+    for k in 0..SM_N {
+        m.w.items.set(wb + k, std.num.clamp(m.w[wb + k] + ((err * sts[k]) >> SM_WSHIFT).to_i32(), -262144, 262144))
+        sm_upd(mut m.counts, idxs[k], bit)
+    }
+}
+
+fn smix_bit_dec(mut d: RangeDec, mut m: SMix, ctxs: [u64; 9], prevb: u64, node: u64) -> u32 {
+    let idxs: [u64; 9] = [0; 9]
+    let sts: [i64; 9] = [0; 9]
+    let wb = (node * 4 + prevb) * SM_N
+    let dot: i64 = 0
+    for k in 0..SM_N {
+        let idx = SM_OFFS[k] + ctxs[k] * 4 + node
+        idxs[k] = idx
+        let st = m.stretch[qpred(m.counts, m.recip, idx).to_u64()].to_i64()
+        sts[k] = st
+        dot += m.w[wb + k].to_i64() * st
+    }
+    let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+    let pmix = m.squash[(logit + 2048).to_u64()]
+    let abase = (node * 4 + prevb) * 33
+    let bin = (pmix >> 7).to_u64()
+    let frac = pmix & 127
+    let t0 = m.apm[abase + bin].to_u32()
+    let t1 = m.apm[abase + bin + 1].to_u32()
+    let papm = (t0 * (128 - frac) + t1 * frac) >> 7
+    let pfin = std.num.clamp((pmix + 3 * papm) >> 2, 1, 4095)
+    let bit = d.decode_bit(pfin)
+    let target: i32 = (bit << 12).to_i32()
+    m.apm.items.set(abase + bin, std.num.clamp(t0.to_i32() + ((target - t0.to_i32()) >> 5), 1, 4095).to_u16())
+    m.apm.items.set(abase + bin + 1, std.num.clamp(t1.to_i32() + ((target - t1.to_i32()) >> 5), 1, 4095).to_u16())
+    let err: i64 = (bit << 12).to_i64() - pmix.to_i64()
+    for k in 0..SM_N {
+        m.w.items.set(wb + k, std.num.clamp(m.w[wb + k] + ((err * sts[k]) >> SM_WSHIFT).to_i32(), -262144, 262144))
+        sm_upd(mut m.counts, idxs[k], bit)
+    }
+    bit
+}
+
+fn sm_update(mut m: SMix, sym: u32) {
+    if m.mlen >= 16 {
+        let pred = m.hist[m.mpos]
+        if pred == sym.to_u8() {
+            m.mpos += 1
+            m.mlen += 1
+        } else {
+            m.mlen = 0
+            m.mpos = 0
+        }
+    }
+    m.hist.push(sym.to_u8())
+    m.hctx = ((m.hctx << 2) | sym.to_u64()) & 0xFFFFFFFF
+    m.rlen += 1
+    let h = ((m.hctx * 2654435761u64) >> 32) & 0x3FFFFF
+    let p = m.table[h].to_u64()
+    let hl = m.hist.len()
+    if m.mlen < 16 && m.rlen >= 16 && p >= 16 && p < hl {
+        let ok = for k in 0..16 {
+            if m.hist[p - 16 + k] != m.hist[hl - 16 + k] { break false }
+        } else { true }
+        if ok {
+            m.mpos = p
+            m.mlen = 16
+        }
+    }
+    m.table.items.set(h, hl.to_u32())
+}
+
+fn smix_enc_base(mut e: RangeEnc, mut m: SMix, hist: u64, prevb: u64, sym: u32) {
+    let ctxs = sm_ctxs(m, hist)
+    let b0 = sym >> 1
+    smix_bit_enc(mut e, mut m, ctxs, prevb, 1, b0)
+    smix_bit_enc(mut e, mut m, ctxs, prevb, 2 + b0.to_u64(), sym & 1)
+    sm_update(mut m, sym)
+}
+
+fn smix_dec_base(mut d: RangeDec, mut m: SMix, hist: u64, prevb: u64) -> u32 {
+    let ctxs = sm_ctxs(m, hist)
+    let b0 = smix_bit_dec(mut d, mut m, ctxs, prevb, 1)
+    let b1 = smix_bit_dec(mut d, mut m, ctxs, prevb, 2 + b0.to_u64())
+    let sym = (b0 << 1) | b1
+    sm_update(mut m, sym)
+    sym
+}

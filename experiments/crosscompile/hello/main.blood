@@ -1,0 +1,6 @@
+namespace xcompile_hello
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("hello ontzip linux\n")?
+    0
+}

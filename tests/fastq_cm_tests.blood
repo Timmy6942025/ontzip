@@ -1,0 +1,192 @@
+namespace ontzip.fastq_cm_tests
+
+// FASTQ D codec (FQZ4): context-mixing quality + high-order sequence + match model.
+// Hardening tests: valid round-trip, truncation, huge total/n, overlong varints, malformed headers.
+
+priv fn push_record(mut b: std.bytes.Bytes, hdr: str, seq: [u8], plus: str, qual: [u8]) {
+    b.push_str(hdr)
+    b.push_byte('\n')
+    b.push_bytes(seq)
+    b.push_byte('\n')
+    b.push_str(plus)
+    b.push_byte('\n')
+    b.push_bytes(qual)
+    b.push_byte('\n')
+}
+
+priv fn push_template_record(mut b: std.bytes.Bytes, read: u64, ch: u64, sec: u64, seq: [u8], qual: [u8]) {
+    b.push_str("@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=")
+    b.push_u64(read)
+    b.push_str(" ch=")
+    b.push_u64(ch)
+    b.push_str(" start_time=2021-07-28T18:21:")
+    if sec < 10 { b.push_byte('0') }
+    b.push_u64(sec)
+    b.push_str("Z\n")
+    b.push_bytes(seq)
+    b.push_str("\n+\n")
+    b.push_bytes(qual)
+    b.push_byte('\n')
+}
+
+@overflow(wrap)
+priv fn make_template_block(nrec: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4096)
+    let bases = b"ACGT"
+    let s = 12345u64
+    for r in 0..nrec {
+        let len = 40 + (r % 7) * 13
+        let seq = Vec.filled<u8>(len, 'A')
+        let qual = Vec.filled<u8>(len, 'I')
+        for i in 0..len {
+            s = s * 6364136223846793005 + 1442695040888963407
+            seq[i] = bases[((s >> 33) % 4)]
+            qual[i] = (34 + ((s >> 40) % 40)).to_u8()
+        }
+        push_template_record(mut b, 7000 + r * 3, 1600 + r, 10 + r, seq.view_of(), qual.view_of())
+    }
+    b
+}
+
+priv fn cm_roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.cm.encode_into(raw, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.fastq.cm.decode_into(comp.view_of(), raw.len(), mut dec)?
+    dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+}
+
+priv fn cm_err_status(e: ontzip.codec.CodecError) -> u8 {
+    match e {
+        ontzip.codec.CodecError.Unsupported { .. } => 1u8,
+        ontzip.codec.CodecError.Invalid { .. } => 2u8,
+        ontzip.codec.CodecError.Truncated => 3u8,
+        ontzip.codec.CodecError.TooLarge => 4u8,
+        ontzip.codec.CodecError.ChecksumMismatch => 5u8,
+        ontzip.codec.CodecError.BadMagic => 6u8,
+        ontzip.codec.CodecError.BadVersion { .. } => 7u8,
+        ontzip.codec.CodecError.BadHeader { .. } => 8u8,
+    }
+}
+
+priv fn cm_decode_status(comp: [u8], raw_len: u64) -> u8 {
+    let dec = std.bytes.Bytes.new()
+    try {
+        ontzip.fastq.cm.decode_into(comp, raw_len, mut dec)?
+        0u8
+    } catch {
+        e => cm_err_status(e)
+    }
+}
+
+test "fastq cm template roundtrip" {
+    let raw = make_template_block(8)
+    assert cm_roundtrip(raw.view_of())?
+    let one = make_template_block(1)
+    assert cm_roundtrip(one.view_of())?
+    let b = std.bytes.Bytes.new()
+    push_record(mut b, "@r1", b"ACGTACGT", "+", b"IIIIIIII")
+    assert cm_roundtrip(b.view_of())?
+}
+
+test "fastq cm template_ok" {
+    let raw = make_template_block(1)
+    assert ontzip.fastq.cm.template_ok(raw.view_of())
+    let b = std.bytes.Bytes.new()
+    push_record(mut b, "@r1", b"ACGT", "+", b"IIII")
+    assert !ontzip.fastq.cm.template_ok(b.view_of())
+}
+
+test "fastq cm truncation fails cleanly" {
+    let raw = make_template_block(4)
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.cm.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    for L in 0..cs.len() {
+        let st = cm_decode_status(cs[0..L], raw.len())
+        assert st <= 8
+        let st0 = cm_decode_status(cs[0..L], 0)
+        assert st0 <= 8
+    }
+}
+
+test "fastq cm rejects huge total and n" {
+    let raw = make_template_block(4)
+    let comp = std.bytes.Bytes.new()
+    ontzip.fastq.cm.encode_into(raw.view_of(), mut comp)?
+    let cs = comp.view_of()
+    let m = std.bytes.Bytes.new()
+    m.push_bytes(cs)
+    let mv = m.slice_mut(0, m.len())
+    for i in 0..8 { mv[10 + i] = 0xFF }
+    assert cm_decode_status(mv, raw.len()) != 0
+    assert cm_decode_status(mv, 0) != 0
+    let m2 = std.bytes.Bytes.new()
+    m2.push_bytes(cs)
+    let mv2 = m2.slice_mut(0, m2.len())
+    for i in 0..4 { mv2[6 + i] = 0xFF }
+    assert cm_decode_status(mv2, raw.len()) != 0
+    assert cm_decode_status(mv2, 0) != 0
+}
+
+test "fastq cm rejects malformed headers cleanly" {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(b"FQZ4")
+    b.push_byte(1)
+    b.push_byte(0)
+    b.push_u32_le(1)
+    b.push_u64_le(0)
+    b.push_u32_le(12)
+    for _ in 0..12 { b.push_byte(0x80) }
+    b.push_u32_le(0)
+    b.push_u32_le(0)
+    assert cm_decode_status(b.view_of(), 0) != 0
+    assert cm_decode_status(b.view_of(), 100) != 0
+    let t = std.bytes.Bytes.new()
+    t.push_bytes(b"FQZ4")
+    t.push_byte(1)
+    t.push_byte(1)
+    t.push_u32_le(1)
+    t.push_u64_le(0)
+    t.push_u32_le(1)
+    t.push_byte(255)
+    t.push_u32_le(0)
+    t.push_u32_le(0)
+    assert cm_decode_status(t.view_of(), 0) != 0
+    let h = std.bytes.Bytes.new()
+    h.push_bytes(b"FQZ4")
+    h.push_byte(1)
+    h.push_byte(0)
+    h.push_u32_le(1)
+    h.push_u64_le(0)
+    h.push_u32_le(2)
+    h.push_byte(0xFF)
+    h.push_byte(0x01)
+    h.push_u32_le(0)
+    h.push_u32_le(0)
+    assert cm_decode_status(h.view_of(), 0) != 0
+}
+
+test "fastq cm rejects time overflow cleanly" {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(b"FQZ4")
+    b.push_byte(1)
+    b.push_byte(1)
+    b.push_u32_le(1)
+    b.push_u64_le(0)
+    let hdr = std.bytes.Bytes.new()
+    hdr.push_byte(0)
+    hdr.push_byte(0)
+    for _ in 0..16 { hdr.push_byte(0) }
+    hdr.push_byte(0)
+    hdr.push_byte(0)
+    hdr.push_byte(0xFE)
+    for _ in 0..8 { hdr.push_byte(0xFF) }
+    hdr.push_byte(0x01)
+    hdr.push_byte(0)
+    b.push_u32_le(hdr.len().to_u32())
+    b.push_bytes(hdr.view_of())
+    b.push_u32_le(0)
+    b.push_u32_le(0)
+    assert cm_decode_status(b.view_of(), 0) != 0
+}

@@ -1,0 +1,39 @@
+{
+ "N": 123012560,
+ "base": {
+  "n_runs": 86255895,
+  "mean_run": 1.426135106475911,
+  "max_run": 309,
+  "H_base_per_run": 1.9878823036939757,
+  "H_runlen_per_run": 1.248138046390217,
+  "H_base_runlen_per_run": 3.228145274008195,
+  "H_base_given_prevbase": 1.5095593242576242,
+  "H_runlen_given_base_prevbase": 1.2378002203983265,
+  "H_base_runlen_given_prevbase": 2.747359544655951,
+  "H_base_given_prevbase_prevrunlen": 1.507053498860471,
+  "H_runlen_given_prevbase_prevrunlen": 1.2456569304736085,
+  "H_runlen_given_prevbase_prevrunlen_base": 1.2360407613033677,
+  "H_base_runlen_given_prevbase_prevrunlen": 2.7430942601638386,
+  "bits_per_base_simple": 2.263562028134339,
+  "bits_per_base_cond_prevbase": 1.92643707610907,
+  "bits_per_base_cond_prevbase_prevrunlen": 1.9234462763785647
+ },
+ "qual": {
+  "n_runs": 95516790,
+  "mean_run": 1.287863212321101,
+  "max_run": 549,
+  "H_val_per_run": 5.131166813729781,
+  "H_runlen_per_run": 0.9765621998356764,
+  "H_val_runlen_per_run": 6.076808126443944,
+  "H_val_given_prevval": 3.8884508969444593,
+  "H_runlen_given_val_prevval": 0.9337534198395124,
+  "H_val_runlen_given_prevval": 4.822204316783972,
+  "H_val_given_prevval_prevrunlen_b8": 3.8755719480349136,
+  "H_runlen_given_prevval_prevrunlen_b8_val": 0.9315013534034228,
+  "H_runlen_b16_given_prevval_prevrunlen_b8_val": 0.9313000431001611,
+  "H_val_runlen_given_prevval_prevrunlen_b8": 4.807073301438336,
+  "bits_per_qual_simple": 4.718519846134733,
+  "bits_per_qual_cond_prevval": 3.744345106413102,
+  "bits_per_qual_cond_prevval_prevrunlen_b8": 3.732596175935955
+ }
+}

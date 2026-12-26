@@ -1,0 +1,18 @@
+loaded N=123012560 K=89 in 1.0s
+features ready 6.300230026245117
+order-1+base+hp7                             H=3.70656 ql=0.01410 tt=3.70725 ctx=   2024 cells=   71783 tbl=  151.9KB zstd=   61.8KB h0=   78.6KB total= 57.274MB (7.6s)
+order-1+base+hp7+prevbase                    H=3.69500 ql=0.01222 tt=3.69634 ctx=   2692 cells=   99581 tbl=  210.1KB zstd=   82.4KB h0=  107.7KB total= 57.089MB (7.3s)
+order-1+base+hp7+nextbase                    H=3.69145 ql=0.01052 tt=3.69624 ctx=   7736 cells=  224898 tbl=  482.6KB zstd=  205.3KB h0=  263.5KB total= 57.134MB (8.2s)
+order-1+base+hp7+hpnext7                     H=3.69200 ql=0.01195 tt=3.69728 ctx=  10220 cells=  239299 tbl=  522.2KB zstd=  239.1KB h0=  299.6KB total= 57.199MB (8.3s)
+order-1+base+hp7+qrp4                        H=3.69047 ql=0.01210 tt=3.69380 ctx=   5863 cells=  173034 tbl=  369.1KB zstd=  161.7KB h0=  200.7KB total= 57.098MB (6.4s)
+order-1+base+hp7+qrp6                        H=3.68906 ql=0.01208 tt=3.69273 ctx=   7020 cells=  186122 tbl=  399.7KB zstd=  178.7KB h0=  221.5KB total= 57.094MB (6.2s)
+order-1+base+hp7+prevbase+qrp4               H=3.67685 ql=0.01027 tt=3.68225 ctx=   8732 cells=  256789 tbl=  547.7KB zstd=  237.7KB h0=  299.1KB total= 56.939MB (7.3s)
+order-1+base+hp7+prevbase+nextbase           H=3.67435 ql=0.00842 tt=3.68132 ctx=  10506 cells=  315429 tbl=  674.9KB zstd=  278.5KB h0=  365.4KB total= 56.914MB (12.9s)
+order-1+base+hp7+prevbase+hpnext7            H=3.67904 ql=0.00996 tt=3.68665 ctx=  13517 cells=  331473 tbl=  720.7KB zstd=  323.6KB h0=  410.5KB total= 57.055MB (8.8s)
+order-1+base+hp7+d2                          H=3.67596 ql=0.00909 tt=3.68428 ctx=  12089 cells=  357567 tbl=  766.1KB zstd=  330.7KB h0=  422.7KB total= 57.002MB (7.3s)
+order-1+base+hp7+prevbase+d2                 H=3.66153 ql=0.00713 tt=3.67344 ctx=  16231 cells=  503857 tbl= 1075.1KB zstd=  458.7KB h0=  587.4KB total= 56.881MB (6.4s)
+order-1+base+hp7+prevbase+qrp4+nextbase      H=3.65420 ql=0.00669 tt=3.67389 ctx=  32080 cells=  769839 tbl= 1671.1KB zstd=  759.9KB h0=  965.2KB total= 57.070MB (7.3s)
+order-1+base+hp7+prevbase+qrp4+hpnext7       H=3.65834 ql=0.00816 tt=3.67845 ctx=  40406 cells=  755360 tbl= 1678.4KB zstd=  783.6KB h0= 1006.4KB total= 57.181MB (15.8s)
+order-1+base+hp7+prevbase+qrp4+posq          H=3.67208 ql=0.00652 tt=3.69251 ctx=  31737 cells=  793683 tbl= 1718.0KB zstd=  775.2KB h0=  989.1KB total= 57.358MB (12.2s)
+order-2+base+hp7                             H=3.64054 ql=0.00727 tt=3.67722 ctx=  70303 cells= 1235865 tbl= 2785.2KB zstd= 1307.5KB h0= 1730.9KB total= 57.430MB (8.8s)
+done 144.3059539794922

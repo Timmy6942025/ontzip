@@ -1,0 +1,200 @@
+namespace ontzip.levels_tests
+
+// Signal levels codec (540-context rANS + exact compact tables) integration tests.
+
+priv fn ontr_new(n_reads: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(1024)
+    b.push_bytes(b"ONTR")
+    b.push_u32_le(1)
+    b.push_u64_le(n_reads)
+    b
+}
+
+priv fn ontr_push(mut b: std.bytes.Bytes, samples: [i16]) -> () {
+    let meta: [u8; 50] = [0; 50]
+    b.push_bytes(meta)
+    b.push_u32_le(samples.len().to_u32())
+    for i in 0..samples.len() {
+        b.push_u16_le(samples[i].to_u16())
+    }
+}
+
+@overflow(wrap)
+priv fn synth(n: u64, seed: u64) -> Vec<i16> {
+    let out = Vec.filled<i16>(n, 0)
+    let s = seed
+    let level: i32 = 1000
+    let i: u64 = 0
+    while i < n {
+        s = s * 6364136223846793005 + 1442695040888963407
+        let noise = ((s >> 33) & 31).to_i32() - 16
+        if i % 500 == 0 {
+            level = ((s >> 40) & 2047).to_i32() - 1024
+        }
+        out[i] = (level + noise).to_i16()
+        i += 1
+    }
+    out
+}
+
+priv fn levels_roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_levels_into(raw, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, comp.view_of(), raw.len(), mut dec)?
+    dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+}
+
+test "levels full ontr roundtrip" {
+    let raw = ontr_new(2)
+    let a = synth(1000, 7)
+    let b = synth(300, 11)
+    ontr_push(mut raw, a.view_of())
+    ontr_push(mut raw, b.view_of())
+    assert levels_roundtrip(raw.view_of())?
+}
+
+test "levels headerless block roundtrip" {
+    let raw = std.bytes.Bytes.with_capacity(1024)
+    let a = synth(500, 3)
+    let b = synth(77, 5)
+    ontr_push(mut raw, a.view_of())
+    ontr_push(mut raw, b.view_of())
+    assert levels_roundtrip(raw.view_of())?
+}
+
+test "levels edge cases roundtrip" {
+    let empty = ontr_new(0)
+    assert levels_roundtrip(empty.view_of())?
+    let zero = ontr_new(1)
+    let z = Vec.filled<i16>(0, 0)
+    ontr_push(mut zero, z.view_of())
+    assert levels_roundtrip(zero.view_of())?
+    let one = ontr_new(1)
+    let o: [i16; 1] = [1234]
+    ontr_push(mut one, o)
+    assert levels_roundtrip(one.view_of())?
+    let mx = ontr_new(1)
+    let m: [i16; 4] = [32767, -32768, 32767, -32768]
+    ontr_push(mut mx, m)
+    assert levels_roundtrip(mx.view_of())?
+    let allz = ontr_new(1)
+    let az: [i16; 64] = [0; 64]
+    ontr_push(mut allz, az)
+    assert levels_roundtrip(allz.view_of())?
+}
+
+test "levels corrupt rejects" {
+    let raw = ontr_new(1)
+    let a = synth(200, 9)
+    ontr_push(mut raw, a.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_levels_into(raw.view_of(), mut comp)?
+    let c = comp.view_of()
+    assert c.len() > 8
+    let bad = Vec.with_capacity<u8>(c.len())
+    bad.push_bytes(c)
+    bad[0] = 'X'
+    let dec = std.bytes.Bytes.new()
+    let ok1 = try {
+        ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, bad.view_of(), raw.len(), mut dec)?
+        false
+    } catch { e =>
+        match e {
+            ontzip.codec.CodecError.BadMagic => true,
+            _ => false,
+        }
+    }
+    assert ok1
+    let dec2 = std.bytes.Bytes.new()
+    let ok2 = try {
+        ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, c[0..c.len() - 1], raw.len(), mut dec2)?
+        false
+    } catch { e =>
+        match e {
+            ontzip.codec.CodecError.Truncated => true,
+            ontzip.codec.CodecError.Invalid { .. } => true,
+            _ => false,
+        }
+    }
+    assert ok2
+}
+
+priv fn levels_encode(raw: [u8]) -> Vec<u8> fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_levels_into(raw, mut comp)?
+    let v = Vec.with_capacity<u8>(comp.len())
+    v.push_bytes(comp.view_of())
+    v
+}
+
+priv fn is_clean_reject(e: ontzip.codec.CodecError) -> bool {
+    match e {
+        ontzip.codec.CodecError.Invalid { .. } => true,
+        ontzip.codec.CodecError.Truncated => true,
+        ontzip.codec.CodecError.BadMagic => true,
+        ontzip.codec.CodecError.BadVersion { .. } => true,
+        _ => false,
+    }
+}
+
+test "levels freq sum corruption rejected" {
+    let raw = ontr_new(1)
+    let a = synth(300, 13)
+    ontr_push(mut raw, a.view_of())
+    let comp = levels_encode(raw.view_of())?
+    let has_header = (comp[5] & 1) != 0
+    let n_reads: u64 = ontzip.signal.ontr.read_u32_le(comp.view_of(), 8).to_u64()
+    let meta_off: u64 = if has_header { 42 + 16 } else { 42 }
+    let pres_off: u64 = meta_off + n_reads * 54 + n_reads * 2 + n_reads + n_reads * 2 + n_reads * 2
+    let table_start: u64 = pres_off + 68
+    // first present context's 18-byte bitmap is at table_start; its first freq byte follows.
+    let bad = Vec.with_capacity<u8>(comp.len())
+    bad.push_bytes(comp.view_of())
+    bad[table_start + 18] = 255
+    bad[table_start + 19] = 0x01
+    bad[table_start + 20] = 0x10
+    let dec = std.bytes.Bytes.new()
+    let ok = try {
+        ontzip.signal.codec.decode_into(bad.view_of(), raw.len(), mut dec)?
+        false
+    } catch { e => is_clean_reject(e) }
+    assert ok
+}
+
+test "levels n_reads flip rejected" {
+    let raw = ontr_new(1)
+    let a = synth(300, 17)
+    ontr_push(mut raw, a.view_of())
+    let comp = levels_encode(raw.view_of())?
+    let bad = Vec.with_capacity<u8>(comp.len())
+    bad.push_bytes(comp.view_of())
+    bad[8] = bad[8] ^ 0xFF
+    let dec = std.bytes.Bytes.new()
+    let ok = try {
+        ontzip.signal.codec.decode_into(bad.view_of(), raw.len(), mut dec)?
+        false
+    } catch { e => is_clean_reject(e) }
+    assert ok
+}
+
+test "levels metadata length mismatch rejected" {
+    let raw = ontr_new(1)
+    let a = synth(300, 19)
+    ontr_push(mut raw, a.view_of())
+    let comp = levels_encode(raw.view_of())?
+    let has_header = (comp[5] & 1) != 0
+    let meta_off: u64 = if has_header { 42 + 16 } else { 42 }
+    let bad = Vec.with_capacity<u8>(comp.len())
+    bad.push_bytes(comp.view_of())
+    bad[meta_off + 50] = 0xFF
+    bad[meta_off + 51] = 0xFF
+    bad[meta_off + 52] = 0xFF
+    bad[meta_off + 53] = 0xFF
+    let dec = std.bytes.Bytes.new()
+    let ok = try {
+        ontzip.signal.codec.decode_into(bad.view_of(), raw.len(), mut dec)?
+        false
+    } catch { e => is_clean_reject(e) }
+    assert ok
+}

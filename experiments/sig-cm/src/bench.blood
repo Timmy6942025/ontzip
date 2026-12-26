@@ -1,0 +1,132 @@
+// Benchmark binary: runs codecs on an ONTR file, verifies byte-exact round-trip, prints stats.
+namespace sig_cm
+
+priv fn codec_name(codec: u8) -> str {
+    if codec == CODEC_LPC1 { "lpc1" } else if codec == CODEC_LPC2 { "lpc2" } else if codec == CODEC_LPC3 { "lpc3" } else if codec == CODEC_LPC4 { "lpc4" } else if codec == CODEC_BITPLANE { "bitplane" } else if codec == CODEC_BITPLANE_LOW { "bitplane_low" } else if codec == CODEC_CM { "cm" } else if codec == CODEC_ADAPTIVE { "adaptive" } else if codec == CODEC_DELTA { "delta" } else if codec == CODEC_STATIC { "static" } else { "unknown" }
+}
+
+priv fn run_one(codec: u8, raw: [u8], n_samples: u64) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65536)
+    let t0 = std.perf.now_ns()
+    encode_with(codec, raw, mut out) catch {
+        e => {
+            let msg = "codec=${codec_name(codec)} encode failed: $e\n"
+            std.sys.Stdio.write_out(msg)?
+            return 1
+        }
+    }
+    let t1 = std.perf.now_ns()
+    let comp = out.view_of()
+    let dec = std.bytes.Bytes.with_capacity(raw.len())
+    let t2 = std.perf.now_ns()
+    decode_with(comp, raw.len(), mut dec) catch {
+        e => {
+            let msg = "codec=${codec_name(codec)} decode failed: $e\n"
+            std.sys.Stdio.write_out(msg)?
+            return 1
+        }
+    }
+    let t3 = std.perf.now_ns()
+    let dv = dec.view_of()
+    let ok = dv.len() == raw.len()
+    if ok {
+        for i in 0..raw.len() {
+            if dv[i] != raw[i] {
+                ok = false
+                let msg = "mismatch at ${i}: raw=${raw[i]} dec=${dv[i]}\n"
+                std.sys.Stdio.write_out(msg)?
+                break
+            }
+        }
+    }
+    let enc_ns = t1 - t0
+    let dec_ns = t3 - t2
+    let enc_x10: u64 = if enc_ns > 0 { raw.len() * 10000 / enc_ns } else { 0 }
+    let dec_x10: u64 = if dec_ns > 0 { raw.len() * 10000 / dec_ns } else { 0 }
+    let rss: u64 = std.perf.peak_rss_bytes() ?? 0
+    let bps_x10000: u64 = if n_samples > 0 { comp.len() * 10000 / n_samples } else { 0 }
+    let bits_x1000: u64 = if n_samples > 0 { comp.len() * 8000 / n_samples } else { 0 }
+    let msg = "codec=${codec_name(codec)} comp=${comp.len()} B/sample=${bps_x10000 / 10000}.${bps_x10000 % 10000} bits/sample=${bits_x1000 / 1000}.${bits_x1000 % 1000} enc=${enc_x10 / 10}.${enc_x10 % 10} MB/s dec=${dec_x10 / 10}.${dec_x10 % 10} MB/s rss=${rss} roundtrip=$ok\n"
+    std.sys.Stdio.write_out(msg)?
+    if ok { 0 } else { 1 }
+}
+
+priv fn count_samples(raw: [u8]) -> u64 {
+    if raw.len() < 16 { return 0 }
+    let nr = rd_u64(raw, 8)
+    let tot: u64 = 0
+    let pos: u64 = 16
+    for _ in 0..nr {
+        if pos + 54 > raw.len() { break }
+        let n = rd_u32(raw, pos + 50).to_u64()
+        tot += n
+        pos += 54 + n * 2
+    }
+    tot
+}
+
+priv fn bench(path: str, which: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let raw_b = std.sys.Fs.read_regular_bounded(path, 1000000000)?
+    let raw = raw_b.view_of()
+    let n_samples = count_samples(raw)
+    let rc: u8 = 0
+    if which == "all" || which == "bitplane" {
+        rc = run_one(CODEC_BITPLANE, raw, n_samples)?
+    }
+    if which == "all" || which == "bitplane_low" {
+        let r = run_one(CODEC_BITPLANE_LOW, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    if which == "all" || which == "cm" {
+        let r = run_one(CODEC_CM, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    if which == "all" || which == "adaptive" {
+        let r = run_one(CODEC_ADAPTIVE, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    if which == "all" || which == "lpc1" {
+        let r = run_one(CODEC_LPC1, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    if which == "all" || which == "lpc2" {
+        let r = run_one(CODEC_LPC2, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    if which == "all" || which == "lpc3" {
+        let r = run_one(CODEC_LPC3, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    if which == "all" || which == "lpc4" {
+        let r = run_one(CODEC_LPC4, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    if which == "all" || which == "delta" {
+        let r = run_one(CODEC_DELTA, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    if which == "all" || which == "static" {
+        let r = run_one(CODEC_STATIC, raw, n_samples)?
+        if r != 0 { rc = r }
+    }
+    rc
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        try {
+            std.sys.Stdio.write_out("usage: bench <ontr> [all|bitplane|cm|adaptive|lpc1..4|delta|static]\n")?
+            2
+        } catch {
+            std.sys.IoError { .. } => 1,
+        }
+    } else {
+        let which = if args.len() >= 2 { args[1] } else { "all" }
+        try {
+            bench(args[0], which)?
+        } catch {
+            std.sys.IoError { .. } => 1,
+        }
+    }
+}

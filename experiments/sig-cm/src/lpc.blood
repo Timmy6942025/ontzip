@@ -1,0 +1,283 @@
+// Codec (a): LPC order 1-4 with per-read quantized Q12 coefficients + bitplane tree residual coding.
+namespace sig_cm
+
+const LPC_NCTX: u64 = 630
+const LPC_NODES: u64 = 64
+
+priv fn round_i64(x: f64) -> i64 {
+    if x >= 0.0 { (x + 0.5).to_i64() } else { (x - 0.5).to_i64() }
+}
+
+priv fn lpc_coeffs(raw: [u8], soff: u64, n: u64, order: u64) -> [i16; 4] {
+    let q: [i16; 4] = [0; 4]
+    if n < 8 { return q }
+    let ac: [f64; 5] = [0.0; 5]
+    for lag in 0..=order {
+        let acc: i64 = 0
+        let i: u64 = lag
+        while i < n {
+            acc += rd_i16(raw, soff + i * 2).to_i64() * rd_i16(raw, soff + (i - lag) * 2).to_i64()
+            i += 1
+        }
+        ac[lag] = acc.to_f64()
+    }
+    if ac[0] <= 1.0 { return q }
+    let a: [f64; 5] = [0.0; 5]
+    a[0] = 1.0
+    let e: f64 = ac[0]
+    let i: u64 = 1
+    while i <= order {
+        let s: f64 = ac[i]
+        let j: u64 = 1
+        while j < i {
+            s += a[j] * ac[i - j]
+            j += 1
+        }
+        let k: f64 = -s / e
+        let an: [f64; 5] = [0.0; 5]
+        for j in 0..=order {
+            an[j] = a[j]
+        }
+        let j2: u64 = 1
+        while j2 < i {
+            an[j2] = a[j2] + k * a[i - j2]
+            j2 += 1
+        }
+        an[i] = k
+        for j in 0..=order {
+            a[j] = an[j]
+        }
+        e *= 1.0 - k * k
+        if e <= 1.0 { break }
+        i += 1
+    }
+    for j in 0..order {
+        let c: f64 = -a[j + 1] * 4096.0
+        let qi: i64 = round_i64(c)
+        let qc: i64 = if qi < -32768 { -32768 } else if qi > 32767 { 32767 } else { qi }
+        q[j] = qc.to_i16()
+    }
+    q
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn lpc_ctx(prev: i32, vol_q: i32, pred: i32, mean: i32) -> u64 {
+    let pb: u64 = bucket_abs(prev)
+    let vb: u64 = bucket_vol(vol_q)
+    let lb: u64 = bucket_lvl(pred - mean)
+    (pb * 7 + vb) * 6 + lb
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn lpc_predict(q: [i16; 4], hist: [i32; 4], order: u64, i: u64) -> i32 {
+    if i < order {
+        hist[0]
+    } else {
+        let acc: i64 = 0
+        for j in 0..order {
+            acc += q[j].to_i64() * hist[j].to_i64()
+        }
+        let pv: i32 = ((acc + 2048) >> 12).to_i32()
+        if pv < -32768 { -32768 } else if pv > 32767 { 32767 } else { pv }
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn hist_push(mut hist: [i32; 4], x: i32) {
+    hist[3] = hist[2]
+    hist[2] = hist[1]
+    hist[1] = hist[0]
+    hist[0] = x
+}
+
+priv fn encode_lpc_body(raw: [u8], p: Parsed, mut out: std.bytes.Bytes, codec_id: u8) {
+    let fixed_delta = codec_id == CODEC_DELTA
+    let order: u64 = if fixed_delta { 1 } else { codec_id.to_u64() + 1 }
+    write_header(raw, p, codec_id, mut out)
+    let params = Vec.with_capacity<ReadParams>(p.n_reads)
+    for r in 0..p.n_reads {
+        params.push(read_params(raw, p.samp_off[r], p.nsamp[r].to_u64()))
+    }
+    write_read_params(params, mut out)
+    let coeffs = Vec.with_capacity<[i16; 4]>(p.n_reads)
+    for r in 0..p.n_reads {
+        let q: [i16; 4] = if fixed_delta { [4096, 0, 0, 0] } else { lpc_coeffs(raw, p.samp_off[r], p.nsamp[r].to_u64(), order) }
+        coeffs.push(q)
+        if !fixed_delta {
+            for j in 0..order {
+                out.push_u16_le(q[j].to_u16())
+            }
+        }
+    }
+    let rc_len_off = out.len()
+    out.push_u64_le(0)
+    let raw_len_off = out.len()
+    out.push_u64_le(0)
+    let rc_start = out.len()
+    let recip = make_recip()
+    let models = Vec.filled<u32>(LPC_NCTX * LPC_NODES, 524288)
+    let enc = bin_enc_new()
+    let bw = bitw_new()
+    let raw_out = std.bytes.Bytes.with_capacity(raw.len() / 4 + 64)
+    for r in 0..p.n_reads {
+        let n = p.nsamp[r].to_u64()
+        if n <= 1 { continue }
+        let soff = p.samp_off[r]
+        let pr = params[r]
+        let mean32 = pr.mean.to_i32()
+        let q = coeffs[r]
+        let hist: [i32; 4] = [pr.first.to_i32(), 0, 0, 0]
+        let prev: i32 = 0
+        let vol_q: i32 = 0
+        let i: u64 = 1
+        while i < n {
+            let x = rd_i16(raw, soff + i * 2).to_i32()
+            let pred = lpc_predict(q, hist, order, i)
+            let ri = x - pred
+            let u = zigzag(ri)
+            let hv = u >> 4
+            let ctx = lpc_ctx(prev, vol_q, pred, mean32)
+            let base = ctx * LPC_NODES
+            if hv >= 63 {
+                let node: u64 = 1
+                let bp: u32 = 6
+                while bp > 0 {
+                    bp -= 1
+                    let idx = base + node
+                    let m = models[idx]
+                    bin_enc_bit(mut enc, mut out, model_p0(m), 1)
+                    models[idx] = model_update(m, 1, recip)
+                    node = (node << 1) | 1
+                }
+                bitw_put(mut bw, mut raw_out, u.to_u64(), 17)
+            } else {
+                let node: u64 = 1
+                let bp: u32 = 6
+                while bp > 0 {
+                    bp -= 1
+                    let bit: u32 = (hv >> bp) & 1
+                    let idx = base + node
+                    let m = models[idx]
+                    bin_enc_bit(mut enc, mut out, model_p0(m), bit)
+                    models[idx] = model_update(m, bit, recip)
+                    node = (node << 1) | bit.to_u64()
+                }
+                bitw_put(mut bw, mut raw_out, (u & 15).to_u64(), 4)
+            }
+            let a: i32 = if ri < 0 { -ri } else { ri }
+            vol_q = (vol_q * 9 + a * 4 + 5) / 10
+            prev = ri
+            hist_push(mut hist, x)
+            i += 1
+        }
+    }
+    bin_enc_flush(mut enc, mut out)
+    let rc_len = out.len() - rc_start
+    bitw_flush(mut bw, mut raw_out)
+    let raw_bytes = raw_out.len()
+    out.push_bytes(raw_out.view_of())
+    out.put_u64_le(rc_len_off, rc_len)
+    out.put_u64_le(raw_len_off, raw_bytes)
+}
+
+priv fn decode_lpc_body(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes, codec_id: u8) fails { CodecError } {
+    let fixed_delta = codec_id == CODEC_DELTA
+    let order: u64 = if fixed_delta { 1 } else { codec_id.to_u64() + 1 }
+    let h = read_header(comp)?
+    if h.codec != codec_id { fail CodecError.BadTable }
+    if h.raw_len != raw_len { fail CodecError.BadLength }
+    let (params, after_params) = read_read_params(comp, h)?
+    let coeff_bytes = if fixed_delta { 0 } else { h.n_reads * order * 2 }
+    if after_params > comp.len() || coeff_bytes > comp.len() - after_params { fail CodecError.Truncated }
+    let coeffs = Vec.with_capacity<[i16; 4]>(h.n_reads)
+    for r in 0..h.n_reads {
+        let q: [i16; 4] = if fixed_delta { [4096, 0, 0, 0] } else { [0, 0, 0, 0] }
+        if !fixed_delta {
+            for j in 0..order {
+                q[j] = rd_u16(comp, after_params + (r * order + j) * 2).to_i16()
+            }
+        }
+        coeffs.push(q)
+    }
+    let rc_len_off = after_params + coeff_bytes
+    if rc_len_off + 16 > comp.len() { fail CodecError.Truncated }
+    let rc_len = rd_u64(comp, rc_len_off)
+    let raw_bytes = rd_u64(comp, rc_len_off + 8)
+    let rc_start = rc_len_off + 16
+    if rc_start > comp.len() || rc_len > comp.len() - rc_start { fail CodecError.Truncated }
+    let raw_start = rc_start + rc_len
+    if raw_bytes > comp.len() - raw_start { fail CodecError.Truncated }
+    if raw_start + raw_bytes != comp.len() { fail CodecError.BadLength }
+    let dec = bin_dec_new(comp, rc_start, raw_start)?
+    let br = bitr_new(raw_start, raw_start + raw_bytes)
+    let recip = make_recip()
+    let models = Vec.filled<u32>(LPC_NCTX * LPC_NODES, 524288)
+    if raw_len < 16 { fail CodecError.BadLength }
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let dst = out.slice_mut(base_out, base_out + raw_len)
+    for i in 0..16 {
+        dst[i] = comp[32 + i]
+    }
+    let out_pos: u64 = 16
+    for r in 0..h.n_reads {
+        let mo = h.meta_start + r * 54
+        if out_pos + 54 > raw_len { fail CodecError.BadLength }
+        for j in 0..54 {
+            dst[out_pos + j] = comp[mo + j]
+        }
+        out_pos += 54
+        let n = rd_u32(comp, mo + 50).to_u64()
+        if n == 0 { continue }
+        let pr = params[r]
+        if out_pos + 2 > raw_len { fail CodecError.BadLength }
+        put_i16_le(mut dst, out_pos, pr.first.to_i32())
+        out_pos += 2
+        if n <= 1 { continue }
+        let mean32 = pr.mean.to_i32()
+        let q = coeffs[r]
+        let hist: [i32; 4] = [pr.first.to_i32(), 0, 0, 0]
+        let prev: i32 = 0
+        let vol_q: i32 = 0
+        let i: u64 = 1
+        while i < n {
+            let pred = lpc_predict(q, hist, order, i)
+            let ctx = lpc_ctx(prev, vol_q, pred, mean32)
+            let base = ctx * LPC_NODES
+            let node: u64 = 1
+            let hval: u32 = 0
+            let bp: u32 = 6
+            while bp > 0 {
+                bp -= 1
+                let idx = base + node
+                let m = models[idx]
+                let bit = bin_dec_bit(mut dec, comp, model_p0(m))?
+                models[idx] = model_update(m, bit, recip)
+                hval = (hval << 1) | bit
+                node = (node << 1) | bit.to_u64()
+            }
+            let u: u32 = if hval == 63 {
+                bitr_get(mut br, comp, 17)?.to_u32()
+            } else {
+                let low = bitr_get(mut br, comp, 4)?.to_u32()
+                (hval << 4) | low
+            }
+            let ri = unzigzag(u)
+            let x = pred + ri
+            if x < -32768 || x > 32767 { fail CodecError.BadStream }
+            if out_pos + 2 > raw_len { fail CodecError.BadLength }
+            put_i16_le(mut dst, out_pos, x)
+            out_pos += 2
+            let a: i32 = if ri < 0 { -ri } else { ri }
+            vol_q = (vol_q * 9 + a * 4 + 5) / 10
+            prev = ri
+            hist_push(mut hist, x)
+            i += 1
+        }
+    }
+    if out_pos != raw_len { fail CodecError.BadLength }
+    if br.pos != br.end || br.n >= 8 { fail CodecError.BadStream }
+}

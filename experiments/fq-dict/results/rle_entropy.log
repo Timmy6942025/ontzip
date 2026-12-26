@@ -1,0 +1,36 @@
+loaded 2.588620185852051
+base runs 86255895 mean 1.426135106475911 maxrl 309 4.8592209815979
+base n_runs 86255895
+base mean_run 1.426135
+base max_run 309
+base H_base_per_run 1.987882
+base H_runlen_per_run 1.248138
+base H_base_runlen_per_run 3.228145
+base H_base_given_prevbase 1.509559
+base H_runlen_given_base_prevbase 1.237800
+base H_base_runlen_given_prevbase 2.747360
+base H_base_given_prevbase_prevrunlen 1.507053
+base H_runlen_given_prevbase_prevrunlen 1.245657
+base H_runlen_given_prevbase_prevrunlen_base 1.236041
+base H_base_runlen_given_prevbase_prevrunlen 2.743094
+base bits_per_base_simple 2.263562
+base bits_per_base_cond_prevbase 1.926437
+base bits_per_base_cond_prevbase_prevrunlen 1.923446
+qual runs 95516790 mean 1.287863212321101 maxrl 549 23.155933141708374
+qual n_runs 95516790
+qual mean_run 1.287863
+qual max_run 549
+qual H_val_per_run 5.131167
+qual H_runlen_per_run 0.976562
+qual H_val_runlen_per_run 6.076808
+qual H_val_given_prevval 3.888451
+qual H_runlen_given_val_prevval 0.933753
+qual H_val_runlen_given_prevval 4.822204
+qual H_val_given_prevval_prevrunlen_b8 3.875572
+qual H_runlen_given_prevval_prevrunlen_b8_val 0.931501
+qual H_runlen_b16_given_prevval_prevrunlen_b8_val 0.931300
+qual H_val_runlen_given_prevval_prevrunlen_b8 4.807073
+qual bits_per_qual_simple 4.718520
+qual bits_per_qual_cond_prevval 3.744345
+qual bits_per_qual_cond_prevval_prevrunlen_b8 3.732596
+done 39.35976505279541

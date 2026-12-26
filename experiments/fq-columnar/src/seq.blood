@@ -1,0 +1,567 @@
+namespace fq.columnar
+
+pub const RANS_L: u32 = 8_388_608
+pub const RANS_L_SHIFT12: u32 = 524_288
+pub const TWO32: u64 = 4_294_967_296
+pub const BASES: [u8; 4] = b"ACGT"
+pub const BASES_U32: u32 = 0x54474341
+
+pub fn base_lut() -> [u8; 256] {
+    let lut: [u8; 256] = [255; 256]
+    lut['A'] = 0
+    lut['C'] = 1
+    lut['G'] = 2
+    lut['T'] = 3
+    lut
+}
+
+pub fn build_recip12() -> Vec<u64> {
+    let r = Vec.with_capacity<u64>(4097)
+    for f in 0..4097 {
+        if f == 0 {
+            r.push(0)
+        } else {
+            r.push((TWO32 / f) + 1)
+        }
+    }
+    r
+}
+
+// Quantize 4 counts to 8-bit freqs summing to 255; returns [f0,f1,f2,f3] and best index.
+pub fn quant4_8(c0: u32, c1: u32, c2: u32, c3: u32) -> ([u8; 4], u8) {
+    let f: [u8; 4] = [64, 64, 64, 63]
+    let best: u8 = 0
+    let tot = c0.to_u64() + c1.to_u64() + c2.to_u64() + c3.to_u64()
+    if tot == 0 { return (f, best) }
+    let cnt: [u32; 4] = [c0, c1, c2, c3]
+    let sum: i64 = 0
+    let mx: u32 = 0
+    for s in 0..4 {
+        if cnt[s] == 0 {
+            f[s] = 0
+        } else {
+            let v = (cnt[s].to_u64() * 255 + tot / 2) / tot
+            let vv = if v < 1 { 1 } else if v > 252 { 252 } else { v }
+            f[s] = vv.to_u8()
+            sum += vv.to_i64()
+            if vv.to_u32() > mx {
+                mx = vv.to_u32()
+                best = s.to_u8()
+            }
+        }
+    }
+    let diff = 255 - sum
+    f[best] = (f[best].to_i64() + diff).to_u8()
+    (f, find_best4(f))
+}
+
+pub fn expand4_12(f8: [u8; 4], best: u8) -> [u16; 4] {
+    let f12: [u16; 4] = [0; 4]
+    for s in 0..4 {
+        let v = f8[s].to_u32() * 16 + (if s.to_u8() == best { 16 } else { 0 })
+        f12[s] = v.to_u16()
+    }
+    f12
+}
+
+pub fn find_best4(f8: [u8; 4]) -> u8 {
+    let best: u8 = 0
+    let mx: u8 = 0
+    for s in 0..4 {
+        if f8[s] > mx {
+            mx = f8[s]
+            best = s.to_u8()
+        }
+    }
+    best
+}
+
+@overflow(wrap)
+pub fn encode_seq_rans(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], k: u8, mut out: std.bytes.Bytes) -> bool {
+    let n = seq_lens.len()
+    let lut = base_lut()
+    let nctx: u64 = 1 << (2 * k.to_u64())
+    let mask: u32 = (nctx - 1).to_u32()
+    let counts = Vec.filled<u32>(nctx * 4, 0)
+    let total_bases: u64 = 0
+    for r in 0..n {
+        let len = seq_lens[r].to_u64()
+        total_bases += len
+        let so = hdr_off[r] + hdr_lens[r].to_u64() + 1
+        let ctx: u32 = 0
+        for i in 0..len {
+            let bv = lut[raw[so + i]]
+            if bv == 255 { return false }
+            let b = bv.to_u32()
+            counts[ctx * 4 + b] += 1
+            ctx = ((ctx << 2) | b) & mask
+        }
+    }
+    // build table + encoder table
+    let table = Vec.with_capacity<u8>(nctx * 4)
+    let enc_tab = Vec.with_capacity<u32>(nctx * 4)
+    for c in 0..nctx {
+        let base = c * 4
+        let (f8, best) = quant4_8(counts[base], counts[base + 1], counts[base + 2], counts[base + 3])
+        for s in 0..4 { table.push(f8[s]) }
+        let f12 = expand4_12(f8, best)
+        let c0: u32 = 0
+        let c1 = f12[0].to_u32()
+        let c2 = c1 + f12[1].to_u32()
+        let c3 = c2 + f12[2].to_u32()
+        enc_tab.push(f12[0].to_u32() | (c0 << 16))
+        enc_tab.push(f12[1].to_u32() | (c1 << 16))
+        enc_tab.push(f12[2].to_u32() | (c2 << 16))
+        enc_tab.push(f12[3].to_u32() | (c3 << 16))
+    }
+    let recip = build_recip12()
+    // chunk assignment
+    let cc: [u32; 4] = [0; 4]
+    let rr: u64 = 0
+    let cum: u64 = 0
+    for c in 0..3 {
+        let target = ((c + 1) * total_bases) / 4
+        while rr < n && cum < target {
+            cc[c] += 1
+            cum += seq_lens[rr].to_u64()
+            rr += 1
+        }
+    }
+    cc[3] = (n - rr).to_u32()
+    // max chunk bases
+    let max_cb: u64 = 0
+    let r0: u64 = 0
+    for c in 0..4 {
+        let cb: u64 = 0
+        for j in 0..cc[c].to_u64() {
+            cb += seq_lens[r0 + j].to_u64()
+        }
+        if cb > max_cb { max_cb = cb }
+        r0 += cc[c].to_u64()
+    }
+    let cap = max_cb + 16
+    let revbuf = Vec.filled<u8>(cap, 0)
+    // encode chunks
+    let streams = std.bytes.Bytes.new()
+    let clens: [u32; 4] = [0; 4]
+    let scratch = Vec.with_capacity<u16>(1024)
+    let start_rec: u64 = 0
+    for c in 0..4 {
+        let cnt = cc[c].to_u64()
+        let end_rec = start_rec + cnt
+        let rp: u64 = 0
+        let state: u32 = RANS_L
+        for j in 0..cnt {
+            let r = end_rec - 1 - j
+            let len = seq_lens[r].to_u64()
+            let so = hdr_off[r] + hdr_lens[r].to_u64() + 1
+            scratch.clear()
+            let ctx: u32 = 0
+            for i in 0..len {
+                scratch.push(ctx.to_u16())
+                let b = lut[raw[so + i]].to_u32()
+                ctx = ((ctx << 2) | b) & mask
+            }
+            for jj in 0..len {
+                let i = len - 1 - jj
+                let b = lut[raw[so + i]].to_u32()
+                let cx = scratch[i].to_u32()
+                let entry = enc_tab[cx * 4 + b]
+                let freq = entry & 65535
+                let cm = entry >> 16
+                let xmax = RANS_L_SHIFT12 * freq
+                let need: u32 = if state >= xmax { 1 } else { 0 }
+                revbuf[cap - 1 - rp] = (state & 255).to_u8()
+                rp += need.to_u64()
+                state = state >> (need << 3)
+                let q = ((state.to_u64() * recip[freq]) >> 32).to_u32()
+                let ri = state.to_i64() - q.to_i64() * freq.to_i64()
+                let neg: u32 = if ri < 0 { 1 } else { 0 }
+                let qq = q - neg
+                let rv = (ri + neg.to_i64() * freq.to_i64()).to_u32()
+                state = (qq << 12) + rv + cm
+            }
+        }
+        streams.push_u32_le(state)
+        let rv2 = revbuf.view_of()
+        streams.push_bytes(rv2[cap - rp..cap])
+        clens[c] = (4 + rp).to_u32()
+        start_rec = end_rec
+    }
+    // write section
+    out.push_byte(0)
+    out.push_byte(k)
+    out.push_byte(4)
+    for c in 0..4 { out.push_u32_le(cc[c]) }
+    for c in 0..4 { out.push_u32_le(clens[c]) }
+    out.push_u32_le(table.len().to_u32())
+    out.push_bytes(table.view_of())
+    out.push_bytes(streams.view_of())
+    true
+}
+
+@overflow(wrap)
+fn decode_seq_record(sec: [u8], ft: [u64], mask: u32, mut st: u32, mut p: u64, e: u64, mut ctx: u32, mut dst: [u8], oo: u64, len: u64, pmask: u64) -> (u32, u64) fails { CodecError } {
+    for i in 0..len {
+        let slot = st & 4095
+        let w = ft[ctx & 65535]
+        let f0 = (w & 65535).to_u32()
+        let f1 = ((w >> 16) & 65535).to_u32()
+        let f2 = ((w >> 32) & 65535).to_u32()
+        let f3 = (w >> 48).to_u32()
+        let c01 = f0 + f1
+        let c012 = c01 + f2
+        let b0: u32 = if slot >= f0 { 1 } else { 0 }
+        let b1: u32 = if slot >= c01 { 1 } else { 0 }
+        let b2: u32 = if slot >= c012 { 1 } else { 0 }
+        let sym = b0 + b1 + b2
+        let cum = b0 * f0 + b1 * f1 + b2 * f2
+        let freq = f0 + b0 * (f1 - f0) + b1 * (f2 - f1) + b2 * (f3 - f2)
+        st = freq * (st >> 12) + slot - cum
+        let need: u32 = if st < RANS_L { 1 } else { 0 }
+        let mm: u32 = 0 - need
+        let bb = sec[p & pmask].to_u32()
+        st = (st & ~mm) | (((st << 8) | bb) & mm)
+        p += need.to_u64()
+        ctx = ((ctx << 2) | sym) & mask
+        dst[oo + i] = ((BASES_U32 >> (sym << 3)) & 255).to_u8()
+    }
+    if p > e { fail err(ERR_BAD_STREAM) }
+    (st, p)
+}
+
+@overflow(wrap)
+pub fn decode_seq_rans(sec: [u8], n_records: u64, seq_lens: [u64], seq_out_off: [u64], mut dst: [u8]) fails { CodecError } {
+    if sec.len() < 3 { fail err(ERR_TRUNCATED) }
+    let k = sec[1]
+    let nchunks = sec[2].to_u64()
+    if nchunks != 4 { fail err(ERR_MODE) }
+    if k < 1 || k > 8 { fail err(ERR_BAD_TABLE) }
+    let at: u64 = 3
+    if at + 32 > sec.len() { fail err(ERR_TRUNCATED) }
+    let cc: [u32; 4] = [0; 4]
+    let clens: [u32; 4] = [0; 4]
+    let sum_rec: u64 = 0
+    for c in 0..4 {
+        cc[c] = read_u32_le(sec, at)
+        sum_rec += cc[c].to_u64()
+        at += 4
+    }
+    for c in 0..4 {
+        clens[c] = read_u32_le(sec, at)
+        at += 4
+    }
+    if sum_rec != n_records { fail err(ERR_BAD_HEADER) }
+    if at + 4 > sec.len() { fail err(ERR_TRUNCATED) }
+    let table_len = read_u32_le(sec, at).to_u64()
+    at += 4
+    let nctx: u64 = 1 << (2 * k.to_u64())
+    if table_len != nctx * 4 { fail err(ERR_BAD_TABLE) }
+    if at + table_len > sec.len() { fail err(ERR_TRUNCATED) }
+    let table_at = at
+    at += table_len
+    // build runtime packed freqs (u64 per context), padded to 65536
+    let freqs = Vec.filled<u64>(65536, 0)
+    for c in 0..nctx {
+        let ta = table_at + c * 4
+        let f8: [u8; 4] = [sec[ta], sec[ta + 1], sec[ta + 2], sec[ta + 3]]
+        let best = find_best4(f8)
+        let f12 = expand4_12(f8, best)
+        let w = f12[0].to_u64() | (f12[1].to_u64() << 16) | (f12[2].to_u64() << 32) | (f12[3].to_u64() << 48)
+        freqs[c] = w
+    }
+    let ft = freqs.view_of()
+    if ft.len() < 65536 { fail err(ERR_BAD_TABLE) }
+    // chunk stream positions
+    let states: [u32; 4] = [RANS_L; 4]
+    let ptrs: [u64; 4] = [0; 4]
+    let ends: [u64; 4] = [0; 4]
+    let recs: [u64; 4] = [0; 4]
+    let rec_ends: [u64; 4] = [0; 4]
+    let lens: [u64; 4] = [0; 4]
+    let opos: [u64; 4] = [0; 4]
+    let ctxs: [u32; 4] = [0; 4]
+    let active: [bool; 4] = [false; 4]
+    let sstart = at
+    let rstart: u64 = 0
+    let max_len: u64 = 0
+    for r in 0..n_records {
+        if seq_lens[r] > max_len { max_len = seq_lens[r] }
+    }
+    for c in 0..4 {
+        let cl = clens[c].to_u64()
+        if cl < 4 { fail err(ERR_TRUNCATED) }
+        if sstart + cl > sec.len() { fail err(ERR_TRUNCATED) }
+        states[c] = read_u32_le(sec, sstart)
+        ptrs[c] = sstart + 4
+        ends[c] = sstart + cl
+        recs[c] = rstart
+        rec_ends[c] = rstart + cc[c].to_u64()
+        if recs[c] < rec_ends[c] {
+            active[c] = true
+            lens[c] = seq_lens[recs[c]]
+            opos[c] = seq_out_off[recs[c]]
+            ctxs[c] = 0
+        }
+        sstart += cl
+        rstart = rec_ends[c]
+    }
+    if sstart != sec.len() { fail err(ERR_BAD_STREAM) }
+    // padded power-of-two copy of sec for branchless renorm reads
+    let pad = max_len + 8
+    let need_len = sec.len() + pad
+    let pbits = bits_for(need_len - 1)
+    let psize: u64 = 1 << pbits.to_u64()
+    let psec = std.bytes.Bytes.with_capacity(psize)
+    psec.push_bytes(sec)
+    psec.resize(psize, 0)
+    let ss = psec.view_of()
+    if ss.len() < psize { fail err(ERR_BAD_TABLE) }
+    let pmask = psize - 1
+    let dlen = dst.len()
+    let mask: u32 = (nctx - 1).to_u32()
+    // 4-way lockstep decode
+    let s0 = states[0]; let s1 = states[1]; let s2 = states[2]; let s3 = states[3]
+    let p0 = ptrs[0]; let p1 = ptrs[1]; let p2 = ptrs[2]; let p3 = ptrs[3]
+    let c0 = ctxs[0]; let c1 = ctxs[1]; let c2 = ctxs[2]; let c3 = ctxs[3]
+    let o0 = opos[0]; let o1 = opos[1]; let o2 = opos[2]; let o3 = opos[3]
+    let r0 = lens[0]; let r1 = lens[1]; let r2 = lens[2]; let r3 = lens[3]
+    let a0 = active[0]; let a1 = active[1]; let a2 = active[2]; let a3 = active[3]
+    while a0 && a1 && a2 && a3 {
+        let n = r0
+        if r1 < n { n = r1 }
+        if r2 < n { n = r2 }
+        if r3 < n { n = r3 }
+        for k in 0..n {
+            // chunk 0
+            let slot = s0 & 4095
+            let w = ft[c0 & 65535]
+            let f0 = (w & 65535).to_u32()
+            let f1 = ((w >> 16) & 65535).to_u32()
+            let f2 = ((w >> 32) & 65535).to_u32()
+            let c01 = f0 + f1
+            let c012 = c01 + f2
+            let b0: u32 = if slot >= f0 { 1 } else { 0 }
+            let b1: u32 = if slot >= c01 { 1 } else { 0 }
+            let b2: u32 = if slot >= c012 { 1 } else { 0 }
+            let sym = b0 + b1 + b2
+            let freq = ((w >> ((sym << 4).to_u64())) & 65535).to_u32()
+            let cum = b0 * f0 + b1 * f1 + b2 * f2
+            s0 = freq * (s0 >> 12) + slot - cum
+            let need: u32 = if s0 < RANS_L { 1 } else { 0 }
+            let mm: u32 = 0 - need
+            let bb = ss[p0 & pmask].to_u32()
+            s0 = (s0 & ~mm) | (((s0 << 8) | bb) & mm)
+            p0 += need.to_u64()
+            c0 = ((c0 << 2) | sym) & mask
+            dst[o0 + k] = ((BASES_U32 >> (sym << 3)) & 255).to_u8()
+            // chunk 1
+            let slot = s1 & 4095
+            let w = ft[c1 & 65535]
+            let f0 = (w & 65535).to_u32()
+            let f1 = ((w >> 16) & 65535).to_u32()
+            let f2 = ((w >> 32) & 65535).to_u32()
+            let c01 = f0 + f1
+            let c012 = c01 + f2
+            let b0: u32 = if slot >= f0 { 1 } else { 0 }
+            let b1: u32 = if slot >= c01 { 1 } else { 0 }
+            let b2: u32 = if slot >= c012 { 1 } else { 0 }
+            let sym = b0 + b1 + b2
+            let freq = ((w >> ((sym << 4).to_u64())) & 65535).to_u32()
+            let cum = b0 * f0 + b1 * f1 + b2 * f2
+            s1 = freq * (s1 >> 12) + slot - cum
+            let need: u32 = if s1 < RANS_L { 1 } else { 0 }
+            let mm: u32 = 0 - need
+            let bb = ss[p1 & pmask].to_u32()
+            s1 = (s1 & ~mm) | (((s1 << 8) | bb) & mm)
+            p1 += need.to_u64()
+            c1 = ((c1 << 2) | sym) & mask
+            dst[o1 + k] = ((BASES_U32 >> (sym << 3)) & 255).to_u8()
+            // chunk 2
+            let slot = s2 & 4095
+            let w = ft[c2 & 65535]
+            let f0 = (w & 65535).to_u32()
+            let f1 = ((w >> 16) & 65535).to_u32()
+            let f2 = ((w >> 32) & 65535).to_u32()
+            let c01 = f0 + f1
+            let c012 = c01 + f2
+            let b0: u32 = if slot >= f0 { 1 } else { 0 }
+            let b1: u32 = if slot >= c01 { 1 } else { 0 }
+            let b2: u32 = if slot >= c012 { 1 } else { 0 }
+            let sym = b0 + b1 + b2
+            let freq = ((w >> ((sym << 4).to_u64())) & 65535).to_u32()
+            let cum = b0 * f0 + b1 * f1 + b2 * f2
+            s2 = freq * (s2 >> 12) + slot - cum
+            let need: u32 = if s2 < RANS_L { 1 } else { 0 }
+            let mm: u32 = 0 - need
+            let bb = ss[p2 & pmask].to_u32()
+            s2 = (s2 & ~mm) | (((s2 << 8) | bb) & mm)
+            p2 += need.to_u64()
+            c2 = ((c2 << 2) | sym) & mask
+            dst[o2 + k] = ((BASES_U32 >> (sym << 3)) & 255).to_u8()
+            // chunk 3
+            let slot = s3 & 4095
+            let w = ft[c3 & 65535]
+            let f0 = (w & 65535).to_u32()
+            let f1 = ((w >> 16) & 65535).to_u32()
+            let f2 = ((w >> 32) & 65535).to_u32()
+            let c01 = f0 + f1
+            let c012 = c01 + f2
+            let b0: u32 = if slot >= f0 { 1 } else { 0 }
+            let b1: u32 = if slot >= c01 { 1 } else { 0 }
+            let b2: u32 = if slot >= c012 { 1 } else { 0 }
+            let sym = b0 + b1 + b2
+            let freq = ((w >> ((sym << 4).to_u64())) & 65535).to_u32()
+            let cum = b0 * f0 + b1 * f1 + b2 * f2
+            s3 = freq * (s3 >> 12) + slot - cum
+            let need: u32 = if s3 < RANS_L { 1 } else { 0 }
+            let mm: u32 = 0 - need
+            let bb = ss[p3 & pmask].to_u32()
+            s3 = (s3 & ~mm) | (((s3 << 8) | bb) & mm)
+            p3 += need.to_u64()
+            c3 = ((c3 << 2) | sym) & mask
+            dst[o3 + k] = ((BASES_U32 >> (sym << 3)) & 255).to_u8()
+        }
+        o0 += n; o1 += n; o2 += n; o3 += n
+        r0 -= n; r1 -= n; r2 -= n; r3 -= n
+        if r0 == 0 {
+            if p0 > ends[0] { fail err(ERR_BAD_STREAM) }
+            recs[0] = recs[0] + 1
+            if recs[0] < rec_ends[0] {
+                r0 = seq_lens[recs[0]]
+                o0 = seq_out_off[recs[0]]
+                if o0 + r0 > dlen { fail err(ERR_BAD_LEN) }
+                c0 = 0
+            } else {
+                a0 = false
+            }
+        }
+        if r1 == 0 {
+            if p1 > ends[1] { fail err(ERR_BAD_STREAM) }
+            recs[1] = recs[1] + 1
+            if recs[1] < rec_ends[1] {
+                r1 = seq_lens[recs[1]]
+                o1 = seq_out_off[recs[1]]
+                if o1 + r1 > dlen { fail err(ERR_BAD_LEN) }
+                c1 = 0
+            } else {
+                a1 = false
+            }
+        }
+        if r2 == 0 {
+            if p2 > ends[2] { fail err(ERR_BAD_STREAM) }
+            recs[2] = recs[2] + 1
+            if recs[2] < rec_ends[2] {
+                r2 = seq_lens[recs[2]]
+                o2 = seq_out_off[recs[2]]
+                if o2 + r2 > dlen { fail err(ERR_BAD_LEN) }
+                c2 = 0
+            } else {
+                a2 = false
+            }
+        }
+        if r3 == 0 {
+            if p3 > ends[3] { fail err(ERR_BAD_STREAM) }
+            recs[3] = recs[3] + 1
+            if recs[3] < rec_ends[3] {
+                r3 = seq_lens[recs[3]]
+                o3 = seq_out_off[recs[3]]
+                if o3 + r3 > dlen { fail err(ERR_BAD_LEN) }
+                c3 = 0
+            } else {
+                a3 = false
+            }
+        }
+    }
+    states[0] = s0; states[1] = s1; states[2] = s2; states[3] = s3
+    ptrs[0] = p0; ptrs[1] = p1; ptrs[2] = p2; ptrs[3] = p3
+    ctxs[0] = c0; ctxs[1] = c1; ctxs[2] = c2; ctxs[3] = c3
+    opos[0] = o0; opos[1] = o1; opos[2] = o2; opos[3] = o3
+    lens[0] = r0; lens[1] = r1; lens[2] = r2; lens[3] = r3
+    active[0] = a0; active[1] = a1; active[2] = a2; active[3] = a3
+    // tail: remaining active chunks
+    for c in 0..4 {
+        if active[c] {
+            let st = states[c]
+            let p = ptrs[c]
+            let e = ends[c]
+            let ctx = ctxs[c]
+            let oo = opos[c]
+            let rem = lens[c]
+            let rec = recs[c]
+            let rend = rec_ends[c]
+            if oo + rem > dlen { fail err(ERR_BAD_LEN) }
+            let (st2, p2) = decode_seq_record(ss, ft, mask, mut st, mut p, e, mut ctx, mut dst, oo, rem, pmask)?
+            let stf = st2
+            let pf = p2
+            let rr = rec + 1
+            while rr < rend {
+                let len = seq_lens[rr]
+                let boo = seq_out_off[rr]
+                if boo + len > dlen { fail err(ERR_BAD_LEN) }
+                let cx: u32 = 0
+                let (st4, p4) = decode_seq_record(ss, ft, mask, mut stf, mut pf, e, mut cx, mut dst, boo, len, pmask)?
+                stf = st4
+                pf = p4
+                rr += 1
+            }
+            states[c] = stf
+            ptrs[c] = pf
+            recs[c] = rr
+        }
+    }
+    for c in 0..4 {
+        if ptrs[c] != ends[c] { fail err(ERR_BAD_STREAM) }
+    }
+}
+
+pub fn encode_seq_pack2(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], mut out: std.bytes.Bytes) -> bool {
+    let n = seq_lens.len()
+    let lut = base_lut()
+    let packed = std.bytes.Bytes.new()
+    let cur: u32 = 0
+    let sh: u32 = 0
+    for r in 0..n {
+        let len = seq_lens[r].to_u64()
+        let so = hdr_off[r] + hdr_lens[r].to_u64() + 1
+        for i in 0..len {
+            let bv = lut[raw[so + i]]
+            if bv == 255 { return false }
+            let b = bv.to_u32()
+            cur |= b << sh
+            sh += 2
+            if sh == 8 {
+                packed.push_byte(cur.to_u8())
+                cur = 0
+                sh = 0
+            }
+        }
+    }
+    if sh > 0 { packed.push_byte(cur.to_u8()) }
+    out.push_byte(1)
+    out.push_u32_le(packed.len().to_u32())
+    out.push_bytes(packed.view_of())
+    true
+}
+
+@overflow(wrap)
+pub fn decode_seq_pack2(sec: [u8], n_records: u64, seq_lens: [u64], seq_out_off: [u64], mut dst: [u8]) fails { CodecError } {
+    if sec.len() < 5 { fail err(ERR_TRUNCATED) }
+    let plen = read_u32_le(sec, 1).to_u64()
+    if 5 + plen > sec.len() { fail err(ERR_TRUNCATED) }
+    let total: u64 = 0
+    for r in 0..n_records { total += seq_lens[r] }
+    if plen != (total + 3) / 4 { fail err(ERR_BAD_LEN) }
+    let p = 5
+    let g: u64 = 0
+    for r in 0..n_records {
+        let len = seq_lens[r]
+        let oo = seq_out_off[r]
+        for i in 0..len {
+            let byte = sec[p + (g >> 2)]
+            let b = (byte >> ((g & 3) * 2).to_u8()) & 3
+            dst[oo + i] = BASES[b.to_u64()]
+            g += 1
+        }
+    }
+}

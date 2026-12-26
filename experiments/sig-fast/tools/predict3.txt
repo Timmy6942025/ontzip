@@ -1,0 +1,23 @@
+reads=242 samples=69097518
+wtab[0..63]: 2 2 3 4 9 20 51 121 204 244 254 256 256 256 256 256
+int_soft K0=40 K1=8 d=5 S=80 q=4000 p=.05      H0=6.6722 steps=0.1793
+  ctx act_age        n= 56 H(ctx)=6.6054 rice_or=6.8053(k=4.85) bl=6.7319 bl_cond=6.6707
+  ctx prevsign_age   n=120 H(ctx)=6.5713 rice_or=6.7919(k=4.75) bl=6.7319 bl_cond=6.6644
+  ctx wprev_age      n= 56 H(ctx)=6.6057 rice_or=6.8048(k=4.82) bl=6.7319 bl_cond=6.6698
+  ctx wprev_act      n= 64 H(ctx)=6.6040 rice_or=6.7995(k=4.94) bl=6.7319 bl_cond=6.6693
+int_soft K0=32 K1=8 d=5 S=80 q=4000 p=.05      H0=6.6775 steps=0.1802
+int_soft K0=48 K1=12 d=5 S=80 q=4000 p=.05     H0=6.6705 steps=0.1789
+int_soft K0=40 K1=8 d=5 S=80 q=4000 p=.02      H0=6.6797 steps=0.1651
+int_soft K0=40 K1=8 d=5 S=80 q=4000 p=.10      H0=6.6680 steps=0.1965
+int_soft K0=40 K1=8 d=5 S=80 q=2000 p=.05      H0=6.6700 steps=0.1875
+int_soft K0=40 K1=8 d=5 S=80 q=8000 p=.05      H0=6.6744 steps=0.1717
+int_soft K0=40 K1=8 d=5 S=64 q=4000 p=.05      H0=6.6732 steps=0.2078
+int_soft K0=40 K1=8 d=5 S=100 q=4000 p=.05     H0=6.6741 steps=0.1574
+int_soft K0=40 K1=8 d=10 S=80 q=4000 p=.05     H0=6.6710 steps=0.1792
+int_soft K0=40 K1=8 d=2 S=80 q=4000 p=.05      H0=6.6731 steps=0.1794
+int_soft K0=40 K1=16 d=5 S=80 q=4000 p=.05     H0=6.6776 steps=0.1797
+int_soft K0=40 K1=4 d=5 S=80 q=4000 p=.05      H0=6.6712 steps=0.1794
+16-sample blocks all |r|<8: 0.0001 (all<32: 0.1949)
+16-sample blocks all |r|<16: 0.0198 (all<32: 0.1949)
+16-sample blocks all |r|<32: 0.1949 (all<32: 0.1949)
+16-sample blocks all |r|<64: 0.4445 (all<32: 0.1949)

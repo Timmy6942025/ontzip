@@ -1,0 +1,378 @@
+namespace verify_exp.tests
+
+priv fn bytes_equal(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn find_magic(data: [u8], m0: u8, m1: u8, m2: u8, m3: u8) -> u64 {
+    let i: u64 = 0u64
+    while i + 4u64 <= data.len() {
+        if data[i] == m0 && data[i + 1u64] == m1 && data[i + 2u64] == m2 && data[i + 3u64] == m3 {
+            return i
+        }
+        i += 1u64
+    }
+    data.len()
+}
+
+test "container encode/decode round-trip across codecs and block sizes" {
+    verify.property(name: "container_roundtrip", seed: 0x5151u64, trials: 120u64) { mut t =>
+        let max_n: u64 = t.uint_span(0u64, 1500u64)
+        let raw = t.bytes(max_n)
+        let n: u64 = raw.len()
+        let codec: u8 = if t.bool() { verify_exp.CODEC_STORE } else { verify_exp.CODEC_RLE }
+        let sizes: [u32; 5] = [1u32, 7u32, 64u32, 256u32, 4096u32]
+        let bs: u32 = sizes[t.uint_span(0u64, 4u64)]
+        let enc: std.bytes.Bytes = std.bytes.Bytes.new()
+        let ok: bool = try {
+            verify_exp.encode_stream(raw.view_of(), codec, bs, mut enc)?
+            true
+        } catch {
+            e => verify_exp.error_status(e) != 2u8
+        }
+        if !ok {
+            return false
+        }
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let info: verify_exp.DecodeInfo = verify_exp.decode_stream(enc.view_of(), mut out) ?? return false
+        let expected_blocks: u64 = if n == 0u64 { 0u64 } else { (n + bs.to_u64() - 1u64) / bs.to_u64() }
+        info.blocks == expected_blocks && info.raw_len == n && info.has_index
+            && bytes_equal(out.view_of(), raw.view_of())
+    }
+}
+
+test "container streaming mode without index footer" {
+    let raw: [u8; 300] = [0u8; 300]
+    let i: u64 = 0u64
+    while i < 300u64 {
+        raw[i] = (i * 7u64 + 3u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.encode_stream_with(raw, verify_exp.CODEC_RLE, 64u32, false, mut enc)?
+    let idx: u64 = find_magic(enc.view_of(), 'O', 'I', 'D', 'X')
+    assert idx == enc.len()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let info: verify_exp.DecodeInfo = verify_exp.decode_stream(enc.view_of(), mut out)?
+    assert !info.has_index
+    assert info.blocks == 5u64
+    assert info.raw_len == 300u64
+    assert bytes_equal(out.view_of(), raw)
+}
+
+test "container header and frame parsers agree with encoder" {
+    let raw: [u8; 100] = [0u8; 100]
+    let i: u64 = 0u64
+    while i < 100u64 {
+        raw[i] = (i % 13u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.encode_stream(raw, verify_exp.CODEC_STORE, 32u32, mut enc)?
+    let data: [u8] = enc.view_of()
+    let hdr: verify_exp.FileHeader = verify_exp.parse_file_header(data)?
+    assert hdr.version == 1u8
+    assert hdr.codec == verify_exp.CODEC_STORE
+    assert hdr.flags == verify_exp.FLAG_INDEXED
+    assert hdr.block_size == 32u32
+    assert hdr.reserved == 0u32
+    let f0: verify_exp.BlockFrame = verify_exp.parse_frame_header(data, 16u64)?
+    assert f0.seq == 0u32
+    assert f0.raw_len == 32u32
+    assert f0.comp_len == 32u32
+    assert f0.hdr_len == 40u16
+    let f1: verify_exp.BlockFrame = verify_exp.parse_frame_header(data, 16u64 + 40u64 + 32u64)?
+    assert f1.seq == 1u32
+    let idx: u64 = find_magic(data, 'O', 'I', 'D', 'X')
+    let footer: verify_exp.IndexFooter = verify_exp.parse_index(data, idx)?
+    assert footer.entries.len() == 4u64
+    assert footer.total_len == data.len()
+    assert footer.entries[0].offset == 16u64
+    assert footer.entries[0].raw_len == 32u32
+}
+
+test "container every single-byte mutation is rejected except block_size growth" {
+    let raw: [u8; 300] = [0u8; 300]
+    let i: u64 = 0u64
+    while i < 300u64 {
+        raw[i] = ((i * 31u64 + 17u64) % 251u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.encode_stream(raw, verify_exp.CODEC_RLE, 64u32, mut enc)?
+    let data: [u8] = enc.view_of()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let pos: u64 = 0u64
+    while pos < data.len() {
+        let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+        mutated.push_bytes(data)
+        mutated.set(pos, data[pos] ^ 0xffu8)
+        let st: u8 = verify_exp.decode_status(mutated.view_of(), mut out)
+        if st == 1u8 {
+            if !(pos >= 8u64 && pos < 12u64) {
+                assert false
+            }
+            if !bytes_equal(out.view_of(), raw) {
+                assert false
+            }
+        } else if st != 2u8 {
+            assert false
+        }
+        pos += 1u64
+    }
+}
+
+test "container every prefix truncation fails cleanly" {
+    let raw: [u8; 200] = [0u8; 200]
+    let i: u64 = 0u64
+    while i < 200u64 {
+        raw[i] = (i % 7u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.encode_stream(raw, verify_exp.CODEC_RLE, 64u32, mut enc)?
+    let data: [u8] = enc.view_of()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let cut: u64 = 0u64
+    while cut < data.len() {
+        if verify_exp.decode_status(data[0..cut], mut out) != 2u8 {
+            assert false
+        }
+        cut += 1u64
+    }
+}
+
+test "container explicit seq reorder, duplicate seq and oversized lengths fail" {
+    let raw: [u8; 128] = [0u8; 128]
+    let i: u64 = 0u64
+    while i < 128u64 {
+        raw[i] = (i % 5u64).to_u8()
+        i += 1u64
+    }
+    let enc: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.encode_stream(raw, verify_exp.CODEC_STORE, 64u32, mut enc)?
+    let data: [u8] = enc.view_of()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert verify_exp.decode_status(data, mut out) == 1u8
+    let f0: u64 = 16u64
+    let f1: u64 = 16u64 + 40u64 + 64u64
+    // reorder seq: swap seq fields (offset 8 in each frame header)
+    let swapped: std.bytes.Bytes = std.bytes.Bytes.new()
+    swapped.push_bytes(data)
+    swapped.set(f0 + 8u64, data[f1 + 8u64])
+    swapped.set(f1 + 8u64, data[f0 + 8u64])
+    assert verify_exp.decode_status(swapped.view_of(), mut out) == 2u8
+    // duplicate seq: second frame claims seq 0
+    let dup: std.bytes.Bytes = std.bytes.Bytes.new()
+    dup.push_bytes(data)
+    dup.set(f1 + 8u64, 0u8)
+    dup.set(f1 + 9u64, 0u8)
+    dup.set(f1 + 10u64, 0u8)
+    dup.set(f1 + 11u64, 0u8)
+    assert verify_exp.decode_status(dup.view_of(), mut out) == 2u8
+    // oversized raw_len (0xffffffff)
+    let big_raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    big_raw.push_bytes(data)
+    big_raw.set(f0 + 12u64, 0xffu8)
+    big_raw.set(f0 + 13u64, 0xffu8)
+    big_raw.set(f0 + 14u64, 0xffu8)
+    big_raw.set(f0 + 15u64, 0xffu8)
+    assert verify_exp.decode_status(big_raw.view_of(), mut out) == 2u8
+    // oversized comp_len (0xffffffff)
+    let big_comp: std.bytes.Bytes = std.bytes.Bytes.new()
+    big_comp.push_bytes(data)
+    big_comp.set(f0 + 16u64, 0xffu8)
+    big_comp.set(f0 + 17u64, 0xffu8)
+    big_comp.set(f0 + 18u64, 0xffu8)
+    big_comp.set(f0 + 19u64, 0xffu8)
+    assert verify_exp.decode_status(big_comp.view_of(), mut out) == 2u8
+    // corrupt comp CRC
+    let bad_crc: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_crc.push_bytes(data)
+    bad_crc.set(f0 + 24u64, data[f0 + 24u64] ^ 0x01u8)
+    assert verify_exp.decode_status(bad_crc.view_of(), mut out) == 2u8
+    // corrupt raw CRC
+    let bad_raw_crc: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_raw_crc.push_bytes(data)
+    bad_raw_crc.set(f0 + 20u64, data[f0 + 20u64] ^ 0x01u8)
+    assert verify_exp.decode_status(bad_raw_crc.view_of(), mut out) == 2u8
+    // corrupt xxh64
+    let bad_xxh: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad_xxh.push_bytes(data)
+    bad_xxh.set(f0 + 28u64, data[f0 + 28u64] ^ 0x01u8)
+    assert verify_exp.decode_status(bad_xxh.view_of(), mut out) == 2u8
+    // bad block_size in header (zero and too large)
+    let zero_bs: std.bytes.Bytes = std.bytes.Bytes.new()
+    zero_bs.push_bytes(data)
+    zero_bs.set(8u64, 0u8)
+    zero_bs.set(9u64, 0u8)
+    zero_bs.set(10u64, 0u8)
+    zero_bs.set(11u64, 0u8)
+    assert verify_exp.decode_status(zero_bs.view_of(), mut out) == 2u8
+    let huge_bs: std.bytes.Bytes = std.bytes.Bytes.new()
+    huge_bs.push_bytes(data)
+    huge_bs.set(8u64, 0xffu8)
+    huge_bs.set(9u64, 0xffu8)
+    huge_bs.set(10u64, 0xffu8)
+    huge_bs.set(11u64, 0xffu8)
+    assert verify_exp.decode_status(huge_bs.view_of(), mut out) == 2u8
+}
+
+test "container random byte flips and truncations fail cleanly" {
+    verify.property(name: "container_corrupt", seed: 0x6262u64, trials: 150u64) { mut t =>
+        let n: u64 = t.uint_span(0u64, 300u64)
+        let raw = t.bytes(n)
+        let codec: u8 = if t.bool() { verify_exp.CODEC_STORE } else { verify_exp.CODEC_RLE }
+        let bs: u32 = t.uint_span(1u64, 128u64).to_u32()
+        let enc: std.bytes.Bytes = std.bytes.Bytes.new()
+        let ok: bool = try {
+            verify_exp.encode_stream(raw.view_of(), codec, bs, mut enc)?
+            true
+        } catch {
+            e => verify_exp.error_status(e) != 2u8
+        }
+        if !ok || enc.len() == 0u64 {
+            return false
+        }
+        let data: [u8] = enc.view_of()
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let mode: u64 = t.uint_span(0u64, 2u64)
+        if mode == 0u64 {
+            // single byte flip
+            let pos: u64 = t.uint_span(0u64, data.len() - 1u64)
+            let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+            mutated.push_bytes(data)
+            mutated.set(pos, data[pos] ^ t.uint_span(1u64, 255u64).to_u8())
+            let st: u8 = verify_exp.decode_status(mutated.view_of(), mut out)
+            if st == 1u8 {
+                (pos >= 8u64 && pos < 12u64) && bytes_equal(out.view_of(), raw.view_of())
+            } else {
+                st == 2u8
+            }
+        } else if mode == 1u64 {
+            // truncation at a random shorter length
+            let cut: u64 = t.uint_span(0u64, data.len() - 1u64)
+            verify_exp.decode_status(data[0..cut], mut out) == 2u8
+        } else {
+            // append garbage bytes (at least one)
+            let extra_len: u64 = t.uint_span(1u64, 8u64)
+            let extra: Vec<u8> = Vec.with_capacity(extra_len)
+            let k: u64 = 0u64
+            while k < extra_len {
+                extra.push(t.uint_span(0u64, 255u64).to_u8())
+                k += 1u64
+            }
+            let mutated: std.bytes.Bytes = std.bytes.Bytes.new()
+            mutated.push_bytes(data)
+            mutated.push_bytes(extra.view_of())
+            verify_exp.decode_status(mutated.view_of(), mut out) == 2u8
+        }
+    }
+}
+
+test "container random bytes never trap" {
+    verify.property(name: "container_fuzz", seed: 0x7373u64, trials: 300u64) { mut t =>
+        let n: u64 = t.uint_span(0u64, 400u64)
+        let data = t.bytes(n)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let st: u8 = verify_exp.decode_status(data.view_of(), mut out)
+        if st == 1u8 {
+            let info: verify_exp.DecodeInfo = verify_exp.decode_stream(data.view_of(), mut out) ?? return false
+            info.raw_len == out.len()
+        } else {
+            st == 2u8
+        }
+    }
+}
+
+test "rle codec round-trip and fuzz" {
+    verify.property(name: "rle_roundtrip", seed: 0x8484u64, trials: 150u64) { mut t =>
+        let n: u64 = t.uint_span(0u64, 500u64)
+        let raw = t.bytes(n)
+        let comp: std.bytes.Bytes = std.bytes.Bytes.new()
+        verify_exp.rle_encode(raw.view_of(), mut comp)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let dec: bool = try {
+            verify_exp.rle_decode(comp.view_of(), raw.len(), mut out)?
+            true
+        } catch {
+            e => verify_exp.error_status(e) != 2u8
+        }
+        dec && bytes_equal(out.view_of(), raw.view_of())
+    }
+}
+
+test "rle decode random payloads never trap" {
+    verify.property(name: "rle_fuzz", seed: 0x9595u64, trials: 300u64) { mut t =>
+        let comp = t.bytes(64u64)
+        let raw_len: u64 = t.uint_span(0u64, 512u64)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let ok: bool = try {
+            verify_exp.rle_decode(comp.view_of(), raw_len, mut out)?
+            out.len() == raw_len
+        } catch {
+            e => verify_exp.error_status(e) == 2u8
+        }
+        ok
+    }
+}
+
+priv fn random_walk(mut t: std.Tape, steps: u64) -> verify_exp.ContainerState {
+    let m: verify_exp.ContainerModel = verify_exp.ContainerModel { max_blocks: 4u8 }
+    let s: verify_exp.ContainerState = verify_exp.model_init_state()
+    let i: u64 = 0u64
+    while i < steps {
+        let acts: Vec<verify_exp.ContainerAct> = []
+        verify_exp.model_actions(m, s, mut acts)
+        if acts.len() == 0u64 {
+            break
+        }
+        let pick: u64 = t.uint_span(0u64, acts.len() - 1u64)
+        let a: verify_exp.ContainerAct = acts[pick]
+        match verify_exp.model_step(m, s, a) {
+            .Some(ns) => {
+                s = ns
+            },
+            .None => {
+                break
+            },
+        }
+        i += 1u64
+    }
+    s
+}
+
+test "abstract model and concrete decoder agree on random walks" {
+    verify.property(name: "container_refinement", seed: 0xa6a6u64, trials: 200u64) { mut t =>
+        let m: verify_exp.ContainerModel = verify_exp.ContainerModel { max_blocks: 4u8 }
+        let steps: u64 = t.uint_span(0u64, 10u64)
+        let s: verify_exp.ContainerState = random_walk(mut t, steps)
+        let broken: Vec<verify.FailureId> = []
+        verify_exp.model_check(m, s, mut broken)
+        if broken.len() != 0u64 {
+            return false
+        }
+        let bytes: std.bytes.Bytes = verify_exp.materialize(s)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let st: u8 = verify_exp.decode_status(bytes.view_of(), mut out)
+        if s.verdict == 1u8 {
+            if st != 1u8 {
+                return false
+            }
+            let expected: std.bytes.Bytes = verify_exp.model_expected_raw(s)
+            out.len() == s.raw_len.to_u64() && bytes_equal(out.view_of(), expected.view_of())
+        } else {
+            st == 2u8
+        }
+    }
+}

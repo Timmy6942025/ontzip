@@ -1,0 +1,14 @@
+reads=242 samples=69097518
+wtab[0..63]: 2 2 3 4 9 20 51 121 204 244 254 256 256 256 256 256
+int_soft K0=96 K1=2 d=5 S=103.5                H0=6.6497 steps=0.1542
+  ctx act_only       n=  8 H(ctx)=6.6112 rice_or=6.8005(k=4.77) bl=6.7095 bl_cond=6.6743
+  ctx act_sign       n= 24 H(ctx)=6.6029 rice_or=6.7999(k=4.78) bl=6.7095 bl_cond=6.6726
+  ctx act_age4       n= 32 H(ctx)=6.5853 rice_or=6.7878(k=4.93) bl=6.7095 bl_cond=6.6504
+  ctx act_age        n= 56 H(ctx)=6.5845 rice_or=6.7865(k=4.88) bl=6.7095 bl_cond=6.6500
+  ctx prevsign_age   n=120 H(ctx)=6.5669 rice_or=6.7784(k=4.74) bl=6.7095 bl_cond=6.6439
+  ctx wprev_age      n= 56 H(ctx)=6.5851 rice_or=6.7917(k=4.75) bl=6.7095 bl_cond=6.6493
+  ctx wprev_act      n= 64 H(ctx)=6.5813 rice_or=6.7824(k=4.90) bl=6.7095 bl_cond=6.6469
+16-sample blocks all |r|<8: 0.0001 (all<32: 0.2001)
+16-sample blocks all |r|<16: 0.0197 (all<32: 0.2001)
+16-sample blocks all |r|<32: 0.2001 (all<32: 0.2001)
+16-sample blocks all |r|<64: 0.4463 (all<32: 0.2001)

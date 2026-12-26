@@ -1,0 +1,270 @@
+namespace ontzip.signal.rice
+
+pub const RICE_NCTX: u64 = 32
+pub const RICE_HB: u64 = 16384
+pub const RICE_ESC: u32 = 32
+pub const RICE_ESC_BITS: u32 = 17
+
+/// Choose the Rice parameter k per context from a histogram of u>>3 (exact for k>=3).
+fn choose_rice_k(hist: [u32], count: u64, sum_u: u64) -> u8 {
+    if count == 0 {
+        return 0
+    }
+    let target = (sum_u * 693) / (count * 1000)
+    let km: u32 = 0
+    while km < 16 && (1u64 << (km + 1)) <= target {
+        km += 1
+    }
+    let mean = sum_u.to_f64() / count.to_f64()
+    let best_k: u32 = km
+    let best_cost: f64 = count.to_f64() * (mean / (1u64 << km).to_f64() + 1.0 + km.to_f64())
+    let k: u32 = 3
+    while k <= 16 {
+        let shift = k - 3
+        let cost: u64 = 0
+        let h: u64 = 0
+        while h < RICE_HB {
+            let c = hist[h].to_u64()
+            if c != 0 {
+                let q = (h >> shift).to_u32()
+                if q >= RICE_ESC {
+                    cost += c * (RICE_ESC.to_u64() + 1 + RICE_ESC_BITS.to_u64())
+                } else {
+                    cost += c * (q.to_u64() + 1 + k.to_u64())
+                }
+            }
+            h += 1
+        }
+        if cost.to_f64() < best_cost {
+            best_cost = cost.to_f64()
+            best_k = k
+        }
+        k += 1
+    }
+    best_k.to_u8()
+}
+
+/// Encode the Rice payload (ktab + bitstream) for a parsed signal block.
+@inline(never)
+pub fn encode_body(raw: [u8], has_header: bool, n_records: u64, mut out: std.bytes.Bytes) {
+    let hist = Vec.filled<u32>(RICE_NCTX * RICE_HB, 0)
+    let count = Vec.filled<u64>(RICE_NCTX, 0)
+    let sum_u = Vec.filled<u64>(RICE_NCTX, 0)
+    let pos: u64 = if has_header { ontzip.signal.ontr.ONTR_HEADER } else { 0 }
+    let r: u64 = 0
+    while r < n_records {
+        let n = ontzip.signal.ontr.read_u32_le(raw, pos + 50).to_u64()
+        if n > 0 {
+            let base = pos + ontzip.signal.ontr.READ_META
+            let x0 = ontzip.signal.ontr.read_i16_le(raw, base)
+            let p = ontzip.signal.predict.Pred.init(x0)
+            let i: u64 = 1
+            while i < n {
+                let x = ontzip.signal.ontr.read_i16_le(raw, base + i * 2).to_i32()
+                let ctx = p.ctx32()
+                let ri = p.update(x)
+                let u = ontzip.signal.predict.zigzag(ri).to_u64()
+                let h = u >> 3
+                let idx = ctx * RICE_HB + h
+                hist[idx] += 1
+                count[ctx] += 1
+                sum_u[ctx] += u
+                i += 1
+            }
+        }
+        pos += ontzip.signal.ontr.READ_META + n * 2
+        r += 1
+    }
+    let ktab = Vec.filled<u8>(RICE_NCTX, 0)
+    let c: u64 = 0
+    while c < RICE_NCTX {
+        let hbase = c * RICE_HB
+        let hslice = hist.view_of()[hbase..hbase + RICE_HB]
+        ktab[c] = choose_rice_k(hslice, count[c], sum_u[c])
+        c += 1
+    }
+    c = 0
+    while c < RICE_NCTX {
+        out.push_byte(ktab[c])
+        c += 1
+    }
+    let w = ontzip.signal.bitio.BitWriter.new()
+    pos = if has_header { ontzip.signal.ontr.ONTR_HEADER } else { 0 }
+    r = 0
+    while r < n_records {
+        let n = ontzip.signal.ontr.read_u32_le(raw, pos + 50).to_u64()
+        if n > 0 {
+            let base = pos + ontzip.signal.ontr.READ_META
+            let x0 = ontzip.signal.ontr.read_i16_le(raw, base)
+            let p = ontzip.signal.predict.Pred.init(x0)
+            let i: u64 = 1
+            while i < n {
+                let x = ontzip.signal.ontr.read_i16_le(raw, base + i * 2).to_i32()
+                let ctx = p.ctx32()
+                let k = ktab[ctx].to_u32()
+                let ri = p.update(x)
+                let u = ontzip.signal.predict.zigzag(ri)
+                let q = u >> k
+                if q >= RICE_ESC {
+                    w.write_unary(RICE_ESC)
+                    w.write_bits(u.to_u64(), RICE_ESC_BITS)
+                } else {
+                    w.write_unary(q)
+                    let mask = (1u64 << k) - 1
+                    w.write_bits(u.to_u64() & mask, k)
+                }
+                i += 1
+            }
+        }
+        pos += ontzip.signal.ontr.READ_META + n * 2
+        r += 1
+    }
+    let bits = w.finish()
+    out.push_bytes(bits.view_of())
+}
+
+/// Decode one read's samples into os (os.len() == n*2); returns updated bit reader state.
+@inline(never)
+@overflow(wrap)
+fn decode_rice_read(acc0: u64, nbits0: u32, pos0: u64, bits: [u8], kt: [u8; 32], x0: i16, mut os: [u8]) -> (u64, u32, u64) fails { ontzip.codec.CodecError } {
+    let acc = acc0
+    let nbits = nbits0
+    let pos = pos0
+    let v0 = x0.to_u16()
+    os[0] = (v0 & 0xff).to_u8()
+    os[1] = (v0 >> 8).to_u8()
+    let p = ontzip.signal.predict.Pred.init(x0)
+    let m = os.len() / 2
+    let i: u64 = 1
+    while i < m {
+        let ctx = p.ctx32()
+        let k = kt[ctx & 31].to_u32()
+        while nbits <= 32 {
+            if pos + 4 > bits.len() {
+                fail .Truncated
+            }
+            let w = ontzip.signal.ontr.read_u32_le(bits, pos)
+            acc |= w.to_u64() << nbits
+            nbits += 32
+            pos += 4
+        }
+        let tz = std.u64.trailing_zeros(acc)
+        let u: u32 = if tz >= 32 {
+            acc >>= 33
+            nbits -= 33
+            if nbits < 17 {
+                if pos + 4 > bits.len() {
+                    fail .Truncated
+                }
+                let w = ontzip.signal.ontr.read_u32_le(bits, pos)
+                acc |= w.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+            let v = (acc & 0x1ffff).to_u32()
+            acc >>= 17
+            nbits -= 17
+            v
+        } else {
+            acc >>= (tz + 1)
+            nbits -= (tz + 1).to_u32()
+            if nbits < k {
+                if pos + 4 > bits.len() {
+                    fail .Truncated
+                }
+                let w = ontzip.signal.ontr.read_u32_le(bits, pos)
+                acc |= w.to_u64() << nbits
+                nbits += 32
+                pos += 4
+            }
+            let mask = (1u64 << k) - 1
+            let rem = (acc & mask).to_u32()
+            acc >>= k
+            nbits -= k
+            (tz.to_u32() << k) | rem
+        }
+        let ri = ontzip.signal.predict.unzigzag(u)
+        let x = p.pred_round() + ri
+        p.update(x)
+        let v = x.to_i16().to_u16()
+        os[i * 2] = (v & 0xff).to_u8()
+        os[i * 2 + 1] = (v >> 8).to_u8()
+        i += 1
+    }
+    (acc, nbits, pos)
+}
+
+/// Decode the Rice payload into out (appending raw_len bytes).
+@inline(never)
+pub fn decode_body(comp: [u8], p0_in: u64, ontr_hdr: [u8], meta_start: u64, x0_start: u64,
+                   has_header: bool, n_records: u64, raw_len: u64, total_samples: u64,
+                   mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let p0 = p0_in
+    if p0 + RICE_NCTX > comp.len() {
+        fail .Truncated
+    }
+    let kt = [0u8; 32]
+    let ci: u64 = 0
+    while ci < 32 {
+        kt[ci] = comp[p0 + ci]
+        ci += 1
+    }
+    let bstart = p0 + RICE_NCTX
+    if comp.len() < bstart + 8 {
+        fail .Truncated
+    }
+    let bits = comp[bstart..comp.len()]
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let op: u64 = 0
+    if has_header {
+        if raw_len < ontzip.signal.ontr.ONTR_HEADER {
+            fail .Invalid { reason: "raw length smaller than ONTR header" }
+        }
+        let hd = out.slice_mut(base_out, base_out + ontzip.signal.ontr.ONTR_HEADER)
+        let j: u64 = 0
+        while j < ontzip.signal.ontr.ONTR_HEADER {
+            hd[j] = ontr_hdr[j]
+            j += 1
+        }
+        op = ontzip.signal.ontr.ONTR_HEADER
+    }
+    let acc: u64 = 0
+    let nbits: u32 = 0
+    let pos: u64 = 0
+    let sum_n: u64 = 0
+    let coded_expected: u64 = 0
+    let r: u64 = 0
+    while r < n_records {
+        let mp = meta_start + r * ontzip.signal.ontr.READ_META
+        let n = ontzip.signal.ontr.read_u32_le(comp, mp + 50).to_u64()
+        if op + ontzip.signal.ontr.READ_META + n * 2 > raw_len {
+            fail .Invalid { reason: "record exceeds raw length" }
+        }
+        let md = out.slice_mut(base_out + op, base_out + op + ontzip.signal.ontr.READ_META)
+        let j: u64 = 0
+        while j < ontzip.signal.ontr.READ_META {
+            md[j] = comp[mp + j]
+            j += 1
+        }
+        op += ontzip.signal.ontr.READ_META
+        sum_n += n
+        if n > 0 {
+            coded_expected += n - 1
+            let x0 = ontzip.signal.ontr.read_i16_le(comp, x0_start + r * 2)
+            let os = out.slice_mut(base_out + op, base_out + op + n * 2)
+            let st = decode_rice_read(acc, nbits, pos, bits, kt, x0, mut os)?
+            acc = st.0
+            nbits = st.1
+            pos = st.2
+            op += n * 2
+        }
+        r += 1
+    }
+    if op != raw_len || sum_n != total_samples {
+        fail .Invalid { reason: "decoded length mismatch" }
+    }
+    if pos > bits.len() {
+        fail .Truncated
+    }
+}

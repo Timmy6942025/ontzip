@@ -1,0 +1,210 @@
+namespace sigedge
+
+fn read_input(path: str) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        std.sys.Stdio.read_all_bytes(1_000_000_000)?
+    } else {
+        std.sys.Fs.read_regular_bounded(path, 1_000_000_000)?
+    }
+}
+
+fn count_samples(raw: [u8]) -> u64 {
+    if raw.len() < 16 {
+        return 0
+    }
+    let tot: u64 = 0
+    let pos: u64 = 16
+    let nr: u64 = raw[8].to_u64() | (raw[9].to_u64() << 8) | (raw[10].to_u64() << 16) | (raw[11].to_u64() << 24)
+    let r: u64 = 0
+    while r < nr && pos + 54 <= raw.len() {
+        let n: u64 = raw[pos + 50].to_u64() | (raw[pos + 51].to_u64() << 8) | (raw[pos + 52].to_u64() << 16) | (raw[pos + 53].to_u64() << 24)
+        tot += n
+        pos += 54 + n * 2
+        r += 1
+    }
+    tot
+}
+
+fn cmd_encode() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.sys.Stdio.read_all_bytes(1_000_000_000)?
+    let out = std.bytes.Bytes.new()
+    let t0 = std.perf.now_ns()
+    sigedge.codec.encode_into(input.view_of(), mut out) catch {
+        e => {
+            std.sys.Stdio.write_err_bytes("encode failed\n")?
+            return 1
+        }
+    }
+    let t1 = std.perf.now_ns()
+    std.sys.Stdio.write_out(out.view_of())?
+    let msg = std.text.join(["ontz-bench encode_ns=", std.text.show(t1 - t0), "\n"], "")
+    std.sys.Stdio.write_err_bytes(msg)?
+    0
+}
+
+fn cmd_decode() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.sys.Stdio.read_all_bytes(1_000_000_000)?
+    let comp = input.view_of()
+    if comp.len() < 20 {
+        std.sys.Stdio.write_err_bytes("decode: short input\n")?
+        return 1
+    }
+    let raw_len = sigedge.codec.read_raw_len(comp)
+    let out = std.bytes.Bytes.new()
+    let t0 = std.perf.now_ns()
+    sigedge.codec.decode_into(comp, raw_len, mut out) catch {
+        e => {
+            std.sys.Stdio.write_err_bytes("decode failed\n")?
+            return 1
+        }
+    }
+    let t1 = std.perf.now_ns()
+    std.sys.Stdio.write_out(out.view_of())?
+    let msg = std.text.join(["ontz-bench decode_ns=", std.text.show(t1 - t0), "\n"], "")
+    std.sys.Stdio.write_err_bytes(msg)?
+    0
+}
+
+fn cmd_bench(path: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let raw_b = read_input(path)?
+    let raw = raw_b.view_of()
+    let n_samples = count_samples(raw)
+    let comp = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65536)
+    let t0 = std.perf.now_ns()
+    sigedge.codec.encode_into(raw, mut comp) catch {
+        e => {
+            std.sys.Stdio.write_err_bytes("encode failed\n")?
+            return 1
+        }
+    }
+    let t1 = std.perf.now_ns()
+    let dec = std.bytes.Bytes.with_capacity(raw.len())
+    let t2 = std.perf.now_ns()
+    sigedge.codec.decode_into(comp.view_of(), raw.len(), mut dec) catch {
+        e => {
+            std.sys.Stdio.write_err_bytes("decode failed\n")?
+            return 1
+        }
+    }
+    let t3 = std.perf.now_ns()
+    let ok = std.slice.eq(dec.view_of(), raw)
+    let enc_ns = t1 - t0
+    let dec_ns = t3 - t2
+    let enc_mbs: u64 = if enc_ns > 0 { raw.len() * 1000 / enc_ns } else { 0 }
+    let dec_mbs: u64 = if dec_ns > 0 { raw.len() * 1000 / dec_ns } else { 0 }
+    let rss: u64 = std.perf.peak_rss_bytes() ?? 0
+    let bps_x10000: u64 = if n_samples > 0 { comp.len() * 10000 / n_samples } else { 0 }
+    let bits_x1000: u64 = if n_samples > 0 { comp.len() * 8000 / n_samples } else { 0 }
+    let msg = "raw=${raw.len()} comp=${comp.len()} samples=$n_samples B/sample=${bps_x10000 / 10000}.${bps_x10000 % 10000} bits/sample=${bits_x1000 / 1000}.${bits_x1000 % 1000} enc=${enc_mbs} MB/s dec=${dec_mbs} MB/s rss=${rss} roundtrip=$ok\n"
+    std.sys.Stdio.write_out(msg)?
+    if ok { 0 } else { 1 }
+}
+
+fn push_i16_le(mut v: Vec<u8>, x: i16) {
+    v.push_u16_le(x.to_u16())
+}
+
+fn build_ontr(reads: Vec<Vec<i16>>) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(64)
+    out.push_bytes(b"ONTR")
+    out.push_u32_le(1)
+    out.push_u64_le(reads.len())
+    for r in 0..reads.len() {
+        let s = reads[r]
+        for _ in 0..16 { out.push_byte(1) }
+        out.push_u16_le(1)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_u32_le(0)
+        out.push_u64_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(s.len().to_u32())
+        for i in 0..s.len() {
+            push_i16_le(mut out, s[i])
+        }
+    }
+    out
+}
+
+fn selftest() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let reads = Vec.new<Vec<i16>>()
+    let r0 = Vec.new<i16>()
+    for i in 0..64 { r0.push((100 + (i % 7) * 3 - 9).to_i16()) }
+    let r1 = Vec.new<i16>()
+    for i in 0..500 { r1.push((800 + ((i * 13) % 31) - 15).to_i16()) }
+    let r2 = Vec.new<i16>()
+    for i in 0..200 {
+        let v: i32 = if i % 2 == 0 { 32767 } else { -32768 }
+        r2.push(v.to_i16())
+    }
+    reads.push(move r0)
+    reads.push(move r1)
+    reads.push(move r2)
+    let raw = build_ontr(reads)
+    let comp = sigedge.codec.encode(raw.view_of()) catch {
+        e => {
+            std.sys.Stdio.write_out("encode failed\n")?
+            return 1
+        }
+    }
+    let dec = sigedge.codec.decode(comp.view_of(), raw.len()) catch {
+        e => {
+            std.sys.Stdio.write_out("decode failed\n")?
+            return 1
+        }
+    }
+    if !std.slice.eq(dec.view_of(), raw.view_of()) {
+        std.sys.Stdio.write_out("selftest mismatch\n")?
+        return 1
+    }
+    std.sys.Stdio.write_out("selftest ok\n")?
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        try {
+            std.sys.Stdio.write_out("usage: sigedge encode|decode|bench <ontr>|selftest\n")?
+            2
+        } catch {
+            std.sys.IoError { .. } => 1,
+        }
+    } else if args[0] == "encode" {
+        try {
+            cmd_encode()?
+        } catch {
+            std.sys.IoError { .. } => 1,
+        }
+    } else if args[0] == "decode" {
+        try {
+            cmd_decode()?
+        } catch {
+            std.sys.IoError { .. } => 1,
+        }
+    } else if args[0] == "bench" && args.len() >= 2 {
+        try {
+            cmd_bench(args[1])?
+        } catch {
+            std.sys.IoError { .. } => 1,
+        }
+    } else if args[0] == "selftest" {
+        try {
+            selftest()?
+        } catch {
+            std.sys.IoError { .. } => 1,
+        }
+    } else {
+        try {
+            std.sys.Stdio.write_out("unknown command\n")?
+            2
+        } catch {
+            std.sys.IoError { .. } => 1,
+        }
+    }
+}

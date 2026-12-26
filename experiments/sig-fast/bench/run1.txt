@@ -1,0 +1,7 @@
+reads=242 samples=69097518 raw=138208120
+blood trap: bounds_check in sigfast:sigfast.write_i16_le at src/ontr.blood:40: index 138208120 out of bounds for len 138208120
+backtrace:
+  #0 0x102396b30
+  #1 0x1023914ec
+  #2 main (0x1023aa7b4)
+  #3 0x19df9cd78

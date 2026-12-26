@@ -1,0 +1,5 @@
+Package {
+    name: "fqcompete"
+    version: "0.1.0"
+    entry: "fqcompete.main"
+}

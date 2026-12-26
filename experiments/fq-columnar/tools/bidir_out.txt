@@ -1,0 +1,48 @@
+alphabet 89 quals 123012560
+
+== 2-phase (even first, then odd) ==
+E | prevE                                    ctx=      89 active=     88 plug=4.33052 kt=4.33120 bits  kt_bytes=33,300,007 nz/ctx=59.3 table12=15,842
+E | prevE,prev2E                             ctx=    7921 active=   5219 plug=4.28471 kt=4.30116 bits  kt_bytes=33,069,032 nz/ctx=30.8 table12=1,409,938
+O | el,er                                    ctx=    8100 active=   5265 plug=3.13833 kt=3.15503 bits  kt_bytes=24,256,404 nz/ctx=26.0 table12=1,441,800
+O | po,el                                    ctx=    8100 active=   4994 plug=3.70909 kt=3.72383 bits  kt_bytes=28,629,435 nz/ctx=27.4 table12=1,441,800
+O | po,el,er                                 ctx=  729000 active= 148568 plug=3.07493 kt=3.25686 bits  kt_bytes=25,039,266 nz/ctx=11.5 table12=129,762,000
+O | po,elb8,erb8                             ctx=    7290 active=   3560 plug=3.67482 kt=3.68386 bits  kt_bytes=28,322,150 nz/ctx=23.5 table12=1,297,620
+O | po,elb16,erb16                           ctx=   26010 active=  10105 plug=3.42238 kt=3.44323 bits  kt_bytes=26,472,156 nz/ctx=18.9 table12=4,629,780
+O | elb16,erb16                              ctx=     289 active=    243 plug=3.50026 kt=3.50146 bits  kt_bytes=26,919,822 nz/ctx=39.1 table12=51,442
+O | po,elb32,erb32                           ctx=   98010 active=  29470 plug=3.23588 kt=3.28606 bits  kt_bytes=25,263,763 nz/ctx=15.7 table12=17,445,780
+O | po,el,erb8                               ctx=   72900 active=  23886 plug=3.38607 kt=3.42854 bits  kt_bytes=26,359,147 nz/ctx=16.7 table12=12,976,200
+O | po,elb8,er                               ctx=   72900 active=  25016 plug=3.29528 kt=3.34016 bits  kt_bytes=25,679,688 nz/ctx=16.4 table12=12,976,200
+
+== 2-phase reverse (odd first, then even) ==
+O | prevO                                    ctx=      89 active=     87 plug=4.33065 kt=4.33133 bits  kt_bytes=33,299,967 nz/ctx=60.3 table12=15,842
+O | prevO,prev2O                             ctx=    7921 active=   5249 plug=4.28483 kt=4.30129 bits  kt_bytes=33,069,026 nz/ctx=30.7 table12=1,409,938
+E | ol,or                                    ctx=    8100 active=   5315 plug=3.13811 kt=3.15484 bits  kt_bytes=24,255,685 nz/ctx=25.8 table12=1,441,800
+E | pe,ol,or                                 ctx=  729000 active= 148715 plug=3.07476 kt=3.25667 bits  kt_bytes=25,038,634 nz/ctx=11.5 table12=129,762,000
+E | pe,olb8,orb8                             ctx=    7290 active=   3560 plug=3.67456 kt=3.68361 bits  kt_bytes=28,321,080 nz/ctx=23.5 table12=1,297,620
+E | pe,olb16,orb16                           ctx=   26010 active=  10118 plug=3.42205 kt=3.44291 bits  kt_bytes=26,470,475 nz/ctx=18.9 table12=4,629,780
+E | olb16,orb16                              ctx=     289 active=    243 plug=3.49986 kt=3.50107 bits  kt_bytes=26,917,638 nz/ctx=39.3 table12=51,442
+
+== 4-phase (0 mod 4 first, then 2, then 1, then 3) ==
+P0 | prevP0                                  ctx=      89 active=     88 plug=4.79618 kt=4.79742 bits  kt_bytes=18,442,854 nz/ctx=58.6 table12=15,842
+P0 | prevP0,prev2P0                          ctx=    7921 active=   5155 plug=4.77506 kt=4.80592 bits  kt_bytes=18,475,528 nz/ctx=32.7 table12=1,409,938
+P2 | l,r                                     ctx=    8100 active=   4969 plug=3.13662 kt=3.16517 bits  kt_bytes=12,167,165 nz/ctx=23.9 table12=1,441,800
+P2 | p,l,r                                   ctx=  729000 active= 149596 plug=3.05194 kt=3.39942 bits  kt_bytes=13,067,646 nz/ctx=10.6 table12=129,762,000
+P2 | p,lb8,rb8                               ctx=    7290 active=   3522 plug=3.80717 kt=3.82452 bits  kt_bytes=14,701,747 nz/ctx=22.5 table12=1,297,620
+P2 | p,lb16,rb16                             ctx=   26010 active=  10054 plug=3.47879 kt=3.51937 bits  kt_bytes=13,528,735 nz/ctx=18.1 table12=4,629,780
+P2 | lb16,rb16                               ctx=     289 active=    232 plug=3.50008 kt=3.50221 bits  kt_bytes=13,462,789 nz/ctx=37.0 table12=51,442
+P2 | p,l,rb8                                 ctx=   72900 active=  24090 plug=3.39061 kt=3.47385 bits  kt_bytes=13,353,753 nz/ctx=15.8 table12=12,976,200
+P2 | p,lb8,r                                 ctx=   72900 active=  24581 plug=3.38229 kt=3.46727 bits  kt_bytes=13,328,482 nz/ctx=15.7 table12=12,976,200
+P1 | l,r                                     ctx=    8100 active=   4934 plug=3.13673 kt=3.16528 bits  kt_bytes=12,168,003 nz/ctx=24.1 table12=1,441,800
+P1 | p,l,r                                   ctx=  729000 active= 149527 plug=3.05207 kt=3.39951 bits  kt_bytes=13,068,430 nz/ctx=10.6 table12=129,762,000
+P1 | p,lb8,rb8                               ctx=    7290 active=   3524 plug=3.80736 kt=3.82470 bits  kt_bytes=14,702,926 nz/ctx=22.5 table12=1,297,620
+P1 | p,lb16,rb16                             ctx=   26010 active=  10007 plug=3.47890 kt=3.51945 bits  kt_bytes=13,529,502 nz/ctx=18.2 table12=4,629,780
+P1 | lb16,rb16                               ctx=     289 active=    239 plug=3.50033 kt=3.50246 bits  kt_bytes=13,464,190 nz/ctx=35.7 table12=51,442
+P1 | p,l,rb8                                 ctx=   72900 active=  24027 plug=3.39078 kt=3.47398 bits  kt_bytes=13,354,678 nz/ctx=15.8 table12=12,976,200
+P1 | p,lb8,r                                 ctx=   72900 active=  24529 plug=3.38277 kt=3.46775 bits  kt_bytes=13,330,750 nz/ctx=15.7 table12=12,976,200
+P3 | l,r                                     ctx=    8100 active=   4941 plug=3.13635 kt=3.16489 bits  kt_bytes=12,165,711 nz/ctx=24.0 table12=1,441,800
+P3 | p,l,r                                   ctx=  729000 active= 149504 plug=3.05166 kt=3.39913 bits  kt_bytes=13,066,122 nz/ctx=10.6 table12=129,762,000
+P3 | p,lb8,rb8                               ctx=    7290 active=   3546 plug=3.80736 kt=3.82469 bits  kt_bytes=14,701,963 nz/ctx=22.3 table12=1,297,620
+P3 | p,lb16,rb16                             ctx=   26010 active=  10039 plug=3.47867 kt=3.51923 bits  kt_bytes=13,527,765 nz/ctx=18.1 table12=4,629,780
+P3 | lb16,rb16                               ctx=     289 active=    238 plug=3.49995 kt=3.50209 bits  kt_bytes=13,461,888 nz/ctx=36.3 table12=51,442
+P3 | p,l,rb8                                 ctx=   72900 active=  24065 plug=3.39053 kt=3.47376 bits  kt_bytes=13,353,004 nz/ctx=15.8 table12=12,976,200
+P3 | p,lb8,r                                 ctx=   72900 active=  24586 plug=3.38228 kt=3.46722 bits  kt_bytes=13,327,868 nz/ctx=15.7 table12=12,976,200

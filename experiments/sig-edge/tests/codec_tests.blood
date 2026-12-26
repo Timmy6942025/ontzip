@@ -1,0 +1,150 @@
+namespace sigedge.codec_tests
+
+priv fn push_i16_le(mut v: Vec<u8>, x: i16) {
+    v.push_u16_le(x.to_u16())
+}
+
+priv fn build_ontr(reads: Vec<Vec<i16>>) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(64)
+    out.push_bytes(b"ONTR")
+    out.push_u32_le(1)
+    out.push_u64_le(reads.len())
+    for r in 0..reads.len() {
+        let s = reads[r]
+        for _ in 0..16 { out.push_byte(1) }
+        out.push_u16_le(1)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_byte(0)
+        out.push_u32_le(0)
+        out.push_u64_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        out.push_u32_le(s.len().to_u32())
+        for i in 0..s.len() {
+            push_i16_le(mut out, s[i])
+        }
+    }
+    out
+}
+
+priv fn roundtrip(raw: Vec<u8>) -> bool {
+    let comp = sigedge.codec.encode(raw.view_of()) ?? { return false }
+    let dec = sigedge.codec.decode(comp.view_of(), raw.len()) ?? { return false }
+    std.slice.eq(dec.view_of(), raw.view_of())
+}
+
+test "roundtrip small ontr" {
+    let reads = Vec.new<Vec<i16>>()
+    let r0 = Vec.new<i16>()
+    for i in 0..200 { r0.push((100 + (i % 7) * 3 - 9).to_i16()) }
+    let r1 = Vec.new<i16>()
+    for i in 0..500 { r1.push((800 + ((i * 13) % 31) - 15).to_i16()) }
+    reads.push(move r0)
+    reads.push(move r1)
+    let raw = build_ontr(reads)
+    assert roundtrip(raw)
+}
+
+test "roundtrip edge cases" {
+    let empty = Vec.new<u8>()
+    assert roundtrip(empty)
+    let no_reads = Vec.new<Vec<i16>>()
+    assert roundtrip(build_ontr(no_reads))
+    let z = Vec.new<Vec<i16>>()
+    z.push(Vec.new<i16>())
+    assert roundtrip(build_ontr(z))
+    let one = Vec.new<Vec<i16>>()
+    let s1 = Vec.new<i16>()
+    s1.push(1234)
+    one.push(move s1)
+    assert roundtrip(build_ontr(one))
+    let mx = Vec.new<Vec<i16>>()
+    let sm = Vec.new<i16>()
+    sm.push(32767)
+    sm.push(-32768)
+    sm.push(32767)
+    sm.push(-32768)
+    sm.push(0)
+    sm.push(-1)
+    sm.push(1)
+    sm.push(-32768)
+    sm.push(32767)
+    sm.push(32767)
+    sm.push(-32768)
+    mx.push(move sm)
+    assert roundtrip(build_ontr(mx))
+    let az = Vec.new<Vec<i16>>()
+    let sz = Vec.new<i16>()
+    for _ in 0..4096 { sz.push(0) }
+    az.push(move sz)
+    assert roundtrip(build_ontr(az))
+    let mr = Vec.new<Vec<i16>>()
+    let a = Vec.new<i16>()
+    a.push(5)
+    let b = Vec.new<i16>()
+    for i in 0..17 { b.push((i.to_i64() * 3 - 20).to_i16()) }
+    let c = Vec.new<i16>()
+    for i in 0..300 { c.push(((i % 50).to_i64() - 25).to_i16()) }
+    mr.push(move a)
+    mr.push(move b)
+    mr.push(move c)
+    assert roundtrip(build_ontr(mr))
+}
+
+test "roundtrip long read" {
+    let reads = Vec.new<Vec<i16>>()
+    let s = Vec.new<i16>()
+    for i in 0..200000 {
+        let v: i64 = (((i / 32) % 200) * 10).to_i64() - 1000 + (((i * 7) % 11).to_i64()) - 5
+        s.push(v.to_i16())
+    }
+    reads.push(move s)
+    let raw = build_ontr(reads)
+    assert roundtrip(raw)
+}
+
+test "malformed compressed fails cleanly" {
+    let reads = Vec.new<Vec<i16>>()
+    let r0 = Vec.new<i16>()
+    for i in 0..100 { r0.push((i * 5).to_i16()) }
+    reads.push(move r0)
+    let raw = build_ontr(reads)
+    let comp = sigedge.codec.encode(raw.view_of())?
+    let bad = comp.clone()
+    bad.set(0, 'X')
+    let r1 = try { sigedge.codec.decode(bad.view_of(), raw.len())?; false } catch {
+        sigedge.codec.CodecError.BadMagic => true,
+        sigedge.codec.CodecError.BadVersion { .. } => false,
+        sigedge.codec.CodecError.Truncated => false,
+        sigedge.codec.CodecError.Invalid { .. } => false,
+    }
+    assert r1
+    let trunc = comp.view_of()[0..comp.len() - 5]
+    let r2 = try { sigedge.codec.decode(trunc, raw.len())?; false } catch {
+        sigedge.codec.CodecError.BadMagic => false,
+        sigedge.codec.CodecError.BadVersion { .. } => false,
+        sigedge.codec.CodecError.Truncated => true,
+        sigedge.codec.CodecError.Invalid { .. } => false,
+    }
+    assert r2
+    let r3 = try { sigedge.codec.decode(comp.view_of(), raw.len() + 1)?; false } catch {
+        sigedge.codec.CodecError.BadMagic => false,
+        sigedge.codec.CodecError.BadVersion { .. } => false,
+        sigedge.codec.CodecError.Truncated => false,
+        sigedge.codec.CodecError.Invalid { .. } => true,
+    }
+    assert r3
+    let badver = comp.clone()
+    badver.set(4, 9)
+    let r4 = try { sigedge.codec.decode(badver.view_of(), raw.len())?; false } catch {
+        sigedge.codec.CodecError.BadMagic => false,
+        sigedge.codec.CodecError.BadVersion { .. } => true,
+        sigedge.codec.CodecError.Truncated => false,
+        sigedge.codec.CodecError.Invalid { .. } => false,
+    }
+    assert r4
+}

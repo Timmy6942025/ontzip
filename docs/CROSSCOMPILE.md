@@ -1,0 +1,256 @@
+# Cross-compiling ontzip to static x86_64-unknown-linux-musl
+
+Status: working recipe verified 2026-12-25 on macOS arm64 (Apple M4 Pro) with
+Blood v0.0.23 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`).
+No Docker, no cloud CI, no external musl sysroot. Final tree (2026-12-26 14:30 UTC):
+`make linux` → `build/ontzip-linux` **1,692,240 B**, sha256
+`f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731` (BLOOD_CPU=x86-64-v3;
+stripped static ELF, no `INTERP`/`NEEDED`).
+
+## Quick start
+
+From `/Users/Timothy/ontzip`:
+
+```sh
+tools/build_linux.sh                 # x86-64-v3 (AVX2, Blood's x86-64 default)
+BLOOD_CPU=generic tools/build_linux.sh   # baseline x86-64 (portable, no AVX2)
+```
+
+Output: `build/ontzip-linux` — `ELF 64-bit LSB executable, x86-64, statically
+linked`. The script resolves the repo root from its own path, so it also works
+from any cwd. Optional first argument: a package directory (default: repo root),
+useful for experiments:
+
+```sh
+tools/build_linux.sh experiments/crosscompile/rich
+```
+
+Makefile integration (spine owns `Makefile`; already wired):
+
+```make
+.PHONY: linux
+linux:
+	tools/build_linux.sh
+```
+
+`make linux` and `BLOOD_CPU=generic make linux` both work from the repo root.
+
+Environment knobs: `BLOOD_CPU=x86-64-v3|generic`, `JOBS=N`,
+`ONTZIP_LINUX_OUT=path`, `ONTZIP_LINUX_KEEP_SYMBOLS=1`,
+`ONTZIP_LINUX_LDFLAGS="..."`, `BLOOD=path`, `ZIG=path`.
+
+## Canonical recipe (what `tools/build_linux.sh` does)
+
+1. Emit target-specific LLVM IR shards (no link, no sysroot needed):
+
+   ```sh
+   BLOOD_CPU=x86-64-v3 blood build --target x86_64-unknown-linux-musl --emit ir -o "$IR_DIR"
+   ```
+
+   This writes `NNNN-*.ll` shards, `MANIFEST.txt`, `bootstrap.sh`, and copies
+   native C sources/headers under `native/` (`native-src:` lines in
+   `MANIFEST.txt`). The shards carry
+   `target triple = "x86_64-unknown-linux-musl"` and the x86-64 datalayout.
+
+2. Compile every shard listed in `MANIFEST.txt` with `zig cc`:
+
+   ```sh
+   zig cc -target x86_64-linux-musl -mcpu=x86_64_v3 -O3 \
+     -ffp-contract=off -Wno-override-module \
+     -ffunction-sections -fdata-sections -faddrsig -fPIC \
+     -c "$IR_DIR/0004-entry.ll" -o "$OBJ_DIR/0004-entry.o"
+   ```
+
+   (The script runs these in parallel with `xargs -P "$JOBS"`.)
+
+3. Compile native C sources from `MANIFEST.txt` (`native-src: <path> <size> <hash>`)
+   using the preceding `native-cflags:` line, translated for `zig cc`:
+
+   - `-march=x86-64-v3` → `-mcpu=x86_64_v3`
+   - `--target=x86_64-unknown-linux-musl` → `-target x86_64-linux-musl`
+   - keep `-I...`, `-D...`, `-O3`, etc.
+
+   Run `zig cc` from `$IR_DIR`: `native-cflags` contains paths relative to the
+   IR directory (for example `-Inative/inc-0000` for `include_dirs`), and
+   `native-src` paths are relative too. The script also appends
+   `-I$ROOT/third_party/zstd` so `src/ffi/pod5_reader.c` finds `<zstd.h>` even
+   on a Linux host without `/opt/homebrew/include`.
+
+3b. Compile the vendored zstd amalgamation when present
+   (`third_party/zstd/zstd.c`, zstd 1.5.7):
+
+   ```sh
+   zig cc -O3 -mcpu=x86_64_v3 -target x86_64-linux-musl \
+     -ffunction-sections -fdata-sections -I"$ROOT/third_party/zstd" \
+     -c "$ROOT/third_party/zstd/zstd.c" -o "$OBJ_DIR/zstd.o"
+   ```
+
+   This provides `ZSTD_*` for `pod5_reader.c`; no `-lzstd` is passed on Linux
+   (`Link.libs`/`ld_flags` are not serialized into `MANIFEST.txt`).
+
+4. Link statically against zig's bundled musl libc:
+
+   ```sh
+   zig cc -target x86_64-linux-musl -mcpu=x86_64_v3 -O3 -static \
+     -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,relro,-z,now -Wl,-s \
+     -lm -pthread "$OBJ_DIR"/*.o -o build/ontzip-linux
+   ```
+
+   `-Wl,-s` strips (matching `blood build`); set `ONTZIP_LINUX_KEEP_SYMBOLS=1`
+   to keep debug info. The first link builds musl from source (~12 s, cached in
+   `~/.cache/zig`); later links take ~0.1–0.3 s.
+
+`zig cc` ships musl as source plus pre-generated headers under
+`~/.local/zig/zig-aarch64-macos-0.17.1/lib/libc/`; it builds `libc.a` and the
+CRT objects for the target itself. Nothing else is required.
+
+## Verification
+
+`tools/build_linux.sh` checks `file` output and, when `objdump` exists, that
+`objdump -p` has no `INTERP` or `NEEDED` entries. Manual checks used:
+
+```sh
+file build/ontzip-linux
+# ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+
+objdump -p build/ontzip-linux | grep -E 'INTERP|NEEDED'   # no output
+objdump -p build/ontzip-linux | sed -n '/Dynamic Section/,$p'  # empty
+strings -a build/ontzip-linux | grep -E 'ld-musl|ld-linux|/lib/ld|GLIBC'  # no output
+```
+
+ELF header parsed with Python (`struct`): `e_type=2` (`ET_EXEC`),
+`e_machine=62` (`EM_X86_64`), 9 program headers, no `PT_INTERP` (3), no
+`PT_DYNAMIC` (2). Unstripped build (`ONTZIP_LINUX_KEEP_SYMBOLS=1`) has symbols
+`_start`, `_start_c`, `main`, `__libc_start_main`; entry disassembly is the
+musl `_start` sequence (`xor %rbp,%rbp; mov %rsp,%rdi; ...`). For the real
+root binary the unstripped build also has `pod5_open`, `ZSTD_compress`,
+`ZSTD_decompress` (198 defined `ZSTD_*` symbols), and `nm -u` shows no
+undefined `ZSTD_*` (only `_DYNAMIC`).
+
+Runtime execution was not possible on this machine: there is no
+`qemu-x86_64` (only `qemu-system-x86_64`), and the Docker daemon is not
+reachable for this user. Run the binary on any x86-64 Linux host, or with
+`qemu-x86_64 build/ontzip-linux ...` where qemu-user is installed.
+
+Final-tree checks (2026-12-26 14:30 UTC): `build/ontzip-linux` 1,692,240 B, sha256
+`f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731`, static x86-64 ELF stripped,
+no `INTERP`/`NEEDED`, built with BLOOD_CPU=x86-64-v3. Runtime execution on x86-64
+Linux remains unverified locally (no `qemu-x86_64`/Docker).
+
+## Measured results (2026-12-25/26)
+
+| Package | Shards | Native C | BLOOD_CPU | Output bytes | Time |
+|---|---:|---:|---|---:|---:|
+| `experiments/crosscompile/hello` | 32 | — | x86-64-v3 | 114,000 | 2.4 s |
+| `experiments/crosscompile/hello` | 32 | — | generic | 111,808 | 2.4 s |
+| root `ontzip` (hello `main` before spine wired CLI) | 32 | — | x86-64-v3 | 114,000 | 2.5 s |
+| root `ontzip` (hello `main` before spine wired CLI) | 32 | — | generic | 111,808 | 2.5 s |
+| `experiments/crosscompile` (FFI probe, `include_dirs` + `c_flags`) | 33 | 1 (`shim.c`) | x86-64-v3 | 123,520 | 2.5 s |
+| `experiments/crosscompile/rich` (threads/Fs/hash/f64) | 44 | — | x86-64-v3 | 447,560 | 2.6 s |
+| `experiments/crosscompile/rich` (threads/Fs/hash/f64) | 44 | — | generic | 464,344 | 2.6 s |
+| `experiments/crosscompile/rich` with `KEEP_SYMBOLS=1` | 44 | — | x86-64-v3 | 2,084,968 | 2.6 s |
+| `experiments/crosscompile/pod5probe` (`pod5_reader.c` + vendored zstd) | 32 | 2 (`pod5_reader.c`, `zstd.c`) | x86-64-v3 | 620,224 | 8.5 s |
+| `experiments/crosscompile/pod5probe` (`pod5_reader.c` + vendored zstd) | 32 | 2 (`pod5_reader.c`, `zstd.c`) | generic | 649,680 | 8.5 s |
+| `experiments/crosscompile/pod5probe` with `KEEP_SYMBOLS=1` | 32 | 2 | x86-64-v3 | 5,779,696 | 8.5 s |
+| **root `ontzip`** (real CLI, `pod5_reader.c` + vendored zstd) | 47 | 2 (`pod5_reader.c`, `zstd.c`) | x86-64-v3 | **1,120,656** | 9.6 s |
+| **root `ontzip`** (real CLI, `pod5_reader.c` + vendored zstd) | 47 | 2 (`pod5_reader.c`, `zstd.c`) | generic | **1,170,320** | 9.6 s |
+| **root `ontzip`** with `KEEP_SYMBOLS=1` | 47 | 2 | x86-64-v3 | 6,491,976 | 9.6 s |
+
+All outputs: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically
+linked, stripped` (except the symbols build: `with debug_info, not stripped`).
+
+Final tree (2026-12-26 14:30 UTC; includes FQZ4 (cm) hardening, the auto ONTR fallback, the perf
+patch, and the red-team trap fixes): `make linux` → `build/ontzip-linux` **1,692,240 B**, sha256
+`f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731`, BLOOD_CPU=x86-64-v3.
+The earlier root rows above are from the 2026-12-25 builds and are kept as history.
+
+## Gotchas and rejected alternatives
+
+### CPU must match between Blood and zig cc
+
+Blood's default x86-64 CPU is `x86-64-v3`. Its IR for `std.kl_eval32` contains
+`llvm.x86.avx2.pshuf.b` and 32-byte vector ops. Compiling that IR with
+`-mcpu=baseline`, `-mcpu=x86_64`, or `-mcpu=x86_64_v2` crashes LLVM:
+
+```
+fatal error: error in backend: Do not know how to split the result of this operator!
+```
+
+With `BLOOD_CPU=generic`, Blood emits generic IR (no AVX2 `pshuf` intrinsic)
+that compiles cleanly with `-mcpu=baseline`. Therefore:
+
+- `BLOOD_CPU=x86-64-v3` → zig `-mcpu=x86_64_v3` (default)
+- `BLOOD_CPU=generic` → zig `-mcpu=baseline`
+
+Do not mix them.
+
+### zig cc flag spelling
+
+- Use `-mcpu=x86_64_v3` (underscore), not `-march=x86-64-v3`: `zig cc
+  -march=x86-64-v3` fails with `info: available CPUs for architecture 'x86_64'`
+  and exit 1.
+- Use `-target x86_64-linux-musl`, not `--target=x86_64-unknown-linux-musl`:
+  zig rejects the latter with `error: unable to parse target query
+  'x86_64-unknown-linux-musl': UnknownOperatingSystem`.
+- Do not pass `--` before the `.ll` file: zig cc rejects it with
+  `error: unknown clang option: "--"`.
+
+### Native C sources and headers
+
+- `MANIFEST.txt` lists `native-cflags:` and `native-src:` lines; blood copies
+  the C sources and `include_dirs` headers into the IR directory. Compile from
+  the IR directory so relative `-I` paths resolve.
+- `Link.libs` and `Link.ld_flags` are **not** serialized into `MANIFEST.txt`.
+  `tools/build_linux.sh` always links `-lm -pthread` (harmless with musl). For
+  any other library, pass `ONTZIP_LINUX_LDFLAGS`, e.g.
+  `ONTZIP_LINUX_LDFLAGS="-L/path/to/lib -lfoo"`.
+- **zstd:** `src/ffi/pod5_reader.c` includes `<zstd.h>` and calls
+  `ZSTD_decompress`, `ZSTD_isError`, `ZSTD_getErrorName`, `ZSTD_compressBound`,
+  `ZSTD_compress`. zstd 1.5.7 is vendored as a single-file amalgamation in
+  `third_party/zstd/` (`zstd.c`, `zstd.h`, `zstd_errors.h`, `LICENSE`;
+  provenance in `third_party/zstd/README.md`). `tools/build_linux.sh` compiles
+  `third_party/zstd/zstd.c` automatically when present and adds
+  `-I$ROOT/third_party/zstd` to native C compile flags, so no x86_64-linux-musl
+  `libzstd` is needed and no `-lzstd` is passed on Linux. The root
+  `package.blood` still lists `c_flags: ["-I/opt/homebrew/include"]`,
+  `libs: ["zstd"]`, `ld_flags: ["-L/opt/homebrew/lib"]` for the native macOS
+  build; `libs`/`ld_flags` are ignored by the cross-build script and the
+  vendored object supplies `ZSTD_*`.
+
+### Blood's own `--target` link path (recipe A) — tested, not used
+
+`blood build --target x86_64-unknown-linux-musl` fails before linking:
+
+```
+missing musl CRT or static libc for x86_64-unknown-linux-musl: install musl-dev
+(Debian/Ubuntu) or set BLOOD_MUSL_SYSROOT to a musl sysroot containing
+usr/lib/x86_64-linux-musl/crt1.o and libc.a
+```
+
+`--target x86_64-unknown-linux-gnu` fails linking (`cannot open Scrt1.o`,
+`unable to find library -lm`, ...).
+
+Zig's musl tree is source-only (no prebuilt `crt1.o`/`crti.o`/`crtn.o`/`libc.a`;
+`bits/alltypes.h` and `bits/syscall.h` are generated by zig at compile time).
+A sysroot can be hand-assembled from zig's headers
+(`lib/libc/include/{generic-musl,x86_64-linux-musl,any-linux-any}`), the
+`libc.a`/`crt1.o` that appear in `~/.cache/zig/o/<hash>/` after a zig cc link,
+dummy `crti.o`/`crtn.o`, and empty `libm.a`/`libpthread.a`. With a `BLOOD_CC`
+wrapper that translates `-march=x86-64-v3` → `-mcpu=x86_64_v3`,
+`--target=x86_64-unknown-linux-musl` → `-target x86_64-linux-musl`, drops
+`--`, and strips `-Wl,--push-state`, `-Wl,--pop-state`, and
+`-Wl,-z,nopack-relative-relocs` (zig's linker arg parser rejects them:
+`error: unsupported linker arg: --push-state`, `error: unsupported linker
+extension flag: -z nopack-relative-relocs`), this produced a 101,320-byte
+static stripped ELF. It was rejected as the default because the sysroot
+depends on zig cache hash paths, dummy CRT objects, and flag stripping. The
+IR + `zig cc` recipe needs none of that.
+
+### Native IR (recipe C) — rejected
+
+`blood build --emit ir` without `--target` emits `aarch64-apple-darwin` IR.
+Compiling those shards with `zig cc -target x86_64-linux-musl` warns
+`'apple-m1' is not a recognized processor for this target (ignoring
+processor)` and `overriding the module target triple`; the datalayout/triple
+mismatch makes the result untrustworthy. Always emit IR with
+`--target x86_64-unknown-linux-musl`.

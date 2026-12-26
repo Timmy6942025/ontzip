@@ -1,0 +1,129 @@
+namespace ontzip.checksum_tests
+
+test "crc32c known vectors" {
+    assert ontzip.checksum.crc32c(b"") == 0
+    assert ontzip.checksum.crc32c(b"123456789") == 0xE306_9283
+    assert ontzip.checksum.crc32c(b"abc") == 0x364B_3FB7
+    let all: Vec<u8> = []
+    for i in 0..256u64 {
+        all.push(i.to_u8())
+    }
+    assert ontzip.checksum.crc32c(all) == 0x9C44_184B
+}
+
+test "xxh64 known vectors" {
+    assert ontzip.checksum.xxh64_default(b"") == 0xEF46_DB37_51D8_E999
+    assert ontzip.checksum.xxh64_default(b"a") == 0xD24E_C4F1_A98C_6E5B
+    assert ontzip.checksum.xxh64_default(b"abc") == 0x44BC_2CF5_AD77_0999
+    assert ontzip.checksum.xxh64_default(b"123456789") == 0x8CB8_41DB_40E6_AE83
+    assert ontzip.checksum.xxh64_default(b"The quick brown fox jumps over the lazy dog") == 0x0B24_2D36_1FDA_71BC
+    let all: Vec<u8> = []
+    for i in 0..256u64 {
+        all.push(i.to_u8())
+    }
+    assert ontzip.checksum.xxh64_default(all) == 0x1FAC_BE84_06CD_904B
+    assert ontzip.checksum.xxh64(b"abc", 42) == 0x13C1_D910_7027_70E6
+    assert ontzip.checksum.xxh64(b"", 42) == 0x98B1_582B_0977_E704
+}
+
+test "crc32c streaming splits match one-shot" {
+    let data: Vec<u8> = []
+    for i in 0..1000u64 {
+        data.push(((i * 37 + 11) % 256).to_u8())
+    }
+    let want = ontzip.checksum.crc32c(data)
+    for cut in [0u64, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 100, 999, 1000] {
+        let c = ontzip.checksum.Crc32c.new()
+        c.update(data[0..cut])
+        c.update(data[cut..1000])
+        assert c.finish() == want
+    }
+    let c2 = ontzip.checksum.Crc32c.new()
+    c2.update(data[0..3])
+    c2.update(data[3..4])
+    c2.update(data[4..500])
+    c2.update(data[500..1000])
+    assert c2.finish() == want
+}
+
+test "xxh64 streaming splits match one-shot" {
+    let data: Vec<u8> = []
+    for i in 0..1000u64 {
+        data.push(((i * 53 + 7) % 256).to_u8())
+    }
+    let want = ontzip.checksum.xxh64_default(data)
+    for cut in [0u64, 1, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 100, 999, 1000] {
+        let h = ontzip.checksum.Xxh64.new(0)
+        h.update(data[0..cut])
+        h.update(data[cut..1000])
+        assert h.finish() == want
+    }
+    let h2 = ontzip.checksum.Xxh64.new(0)
+    h2.update(data[0..1])
+    h2.update(data[1..2])
+    h2.update(data[2..31])
+    h2.update(data[31..32])
+    h2.update(data[32..33])
+    h2.update(data[33..500])
+    h2.update(data[500..1000])
+    assert h2.finish() == want
+}
+
+test "xxh64 seeded streaming splits match one-shot" {
+    let data: Vec<u8> = []
+    for i in 0..777u64 {
+        data.push(((i * 17 + 3) % 256).to_u8())
+    }
+    let want = ontzip.checksum.xxh64(data, 0x1234_5678_9ABC_DEF0)
+    for cut in [0u64, 5, 31, 32, 33, 400, 777] {
+        let h = ontzip.checksum.Xxh64.new(0x1234_5678_9ABC_DEF0)
+        h.update(data[0..cut])
+        h.update(data[cut..777])
+        assert h.finish() == want
+    }
+}
+
+test "crc32c property: random streaming splits equal one-shot" {
+    verify.property(seed: 494, trials: 200) { mut t =>
+        let max = t.uint_span(0, 2048)
+        let data = t.bytes(max)
+        let n = data.len()
+        let cut = t.uint_span(0, n)
+        let want = ontzip.checksum.crc32c(data)
+        let c = ontzip.checksum.Crc32c.new()
+        c.update(data[0..cut])
+        c.update(data[cut..n])
+        c.finish() == want
+    }
+}
+
+test "xxh64 property: random streaming splits equal one-shot" {
+    verify.property(seed: 495, trials: 200) { mut t =>
+        let max = t.uint_span(0, 2048)
+        let data = t.bytes(max)
+        let n = data.len()
+        let cut = t.uint_span(0, n)
+        let seed = t.draw<u64>()
+        let want = ontzip.checksum.xxh64(data, seed)
+        let h = ontzip.checksum.Xxh64.new(seed)
+        h.update(data[0..cut])
+        h.update(data[cut..n])
+        h.finish() == want
+    }
+}
+
+test "checksum property: single bit flip changes checksum" {
+    verify.property(seed: 496, trials: 100) { mut t =>
+        let max = t.uint_span(1, 512)
+        let data = t.bytes(max)
+        let n = data.len()
+        if n == 0 {
+            return true
+        }
+        let pos = t.uint_span(0, n - 1)
+        let bit = t.uint_span(0, 7)
+        let flipped = data.clone()
+        flipped.items.set(pos, data[pos] ^ (1u8 << bit.to_u8()))
+        ontzip.checksum.crc32c(flipped) != ontzip.checksum.crc32c(data) && ontzip.checksum.xxh64_default(flipped) != ontzip.checksum.xxh64_default(data)
+    }
+}

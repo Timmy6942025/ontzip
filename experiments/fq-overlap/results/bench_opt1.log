@@ -1,0 +1,8 @@
+raw_bytes=246637171 comp_bytes=84083779 ratio=2.93
+records=3886 bases=123012560 hdr_bytes=99756 len_bytes=10422 seq_bytes=27363137 qual_bytes=56610436
+seq_bits_per_base=1.7795 qual_bits_per_qual=3.6816
+enc_ns=6360335458 dec_ns=4746151292 enc_mbps=38.7 dec_mbps=51.9
+peak_rss_bytes=1565343744
+blake3_raw=95c58c39d53cf9f8bf17cfea50ec5462aa990875d1393e1ab810dbb424cadf6d
+blake3_dec=95c58c39d53cf9f8bf17cfea50ec5462aa990875d1393e1ab810dbb424cadf6d
+roundtrip=true

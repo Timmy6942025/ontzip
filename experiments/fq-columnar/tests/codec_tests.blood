@@ -1,0 +1,70 @@
+namespace fq.columnar
+
+fn make_record(uuid_hex: str, read: u64, ch: u64, iso: str, seq: str, qual: str) -> str {
+    "@$uuid_hex runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=$read ch=$ch start_time=$iso\n$seq\n+\n$qual\n"
+}
+
+fn roundtrip(raw: str, opts: EncodeOptions) -> bool fails { CodecError, std.Malformed } {
+    let comp = std.bytes.Bytes.new()
+    encode_into_opts(std.bytes.of_str(raw), opts, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    decode_into(comp.view_of(), raw.len(), mut dec)?
+    let out = dec.to_str()?
+    out == raw
+}
+
+test "small roundtrip default" {
+    let raw = "@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7117 ch=1688 start_time=2021-07-28T18:21:20Z\nACGTACGTACGTACGTACGT\n+\n\"\"\"\"#$##\"\"\"\"#\"##$&&&\n@214e87c3-6265-42dc-affd-e24c7a73c8a9 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=2356 ch=2436 start_time=2021-07-28T17:30:50Z\nTTTTGGGGCCCCAAAATTTTGG\n+\n\"#&',-(())'&+&&'(32223=<\n"
+    assert roundtrip(raw, default_options())?
+}
+
+test "small roundtrip modes" {
+    let raw = "@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7117 ch=1688 start_time=2021-07-28T18:21:20Z\nACGTACGTACGTACGTACGT\n+\n\"\"\"\"#$##\"\"\"\"#\"##$&&&\n@214e87c3-6265-42dc-affd-e24c7a73c8a9 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=2356 ch=2436 start_time=2021-07-28T17:30:50Z\nTTTTGGGGCCCCAAAATTTTGG\n+\n\"#&',-(())'&+&&'(32223=<\n"
+    for k in 4..=8 {
+        let o = EncodeOptions { seq_mode: 0, seq_k: k.to_u8(), qual_mode: 0 }
+        assert roundtrip(raw, o)?
+    }
+    assert roundtrip(raw, EncodeOptions { seq_mode: 1, seq_k: 8, qual_mode: 0 })?
+    assert roundtrip(raw, EncodeOptions { seq_mode: 3, seq_k: 8, qual_mode: 0 })?
+    assert roundtrip(raw, EncodeOptions { seq_mode: 0, seq_k: 8, qual_mode: 2 })?
+}
+
+test "raw header and plus fallback" {
+    let raw = "@custom header line\nACGTACGT\n+comment here\n\"\"\"\"\"\"\"\"\n@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7117 ch=1688 start_time=2021-07-28T18:21:20Z\nGGGGTTTT\n+\n########\n"
+    assert roundtrip(raw, default_options())?
+}
+
+test "non-acgt raw fallback" {
+    let raw = "@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7117 ch=1688 start_time=2021-07-28T18:21:20Z\nACGTNACGT\n+\n\"\"\"\"\"\"\"\"\"\n"
+    assert roundtrip(raw, default_options())?
+}
+
+test "no trailing newline raw fallback" {
+    let raw = "@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7117 ch=1688 start_time=2021-07-28T18:21:20Z\nACGT\n+\n\"\"\"\""
+    assert roundtrip(raw, default_options())?
+}
+
+test "empty raw fallback" {
+    let raw = ""
+    assert roundtrip(raw, default_options())?
+}
+
+test "corrupt fails cleanly" {
+    let raw = "@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7117 ch=1688 start_time=2021-07-28T18:21:20Z\nACGTACGTACGTACGTACGT\n+\n\"\"\"\"#$##\"\"\"\"#\"##$&&&\n"
+    let comp = std.bytes.Bytes.new()
+    encode_into(std.bytes.of_str(raw), mut comp)?
+    let dec = std.bytes.Bytes.new()
+    // truncated
+    let r1 = try { decode_into(comp.view_of()[0..comp.len() - 5], raw.len(), mut dec)?; false } catch { CodecError { .. } => true }
+    assert r1
+    // bad magic
+    let bad = std.bytes.Bytes.new()
+    bad.push_bytes(comp.view_of())
+    let bs = bad.slice_mut(0, 1)
+    bs[0] = 'X'
+    let r2 = try { decode_into(bad.view_of(), raw.len(), mut dec)?; false } catch { CodecError { .. } => true }
+    assert r2
+    // wrong raw_len
+    let r3 = try { decode_into(comp.view_of(), raw.len() + 1, mut dec)?; false } catch { CodecError { .. } => true }
+    assert r3
+}

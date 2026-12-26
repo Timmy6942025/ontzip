@@ -1,0 +1,8 @@
+namespace ontzip
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let args = std.os.args()
+    provide { std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw } {
+        ontzip.io.run(args)
+    }
+}

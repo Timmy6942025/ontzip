@@ -1,0 +1,8 @@
+namespace sigspd
+
+pub enum CodecError {
+    BadMagic
+    BadVersion { version: u8 }
+    Truncated
+    Invalid { reason: str }
+}

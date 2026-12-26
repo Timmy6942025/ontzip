@@ -1,0 +1,47 @@
+namespace fq.columnar
+
+test "iso roundtrip" {
+    let t = parse_iso(b"2021-07-28T18:21:20Z", 0)
+    assert t == 1627496480
+    let b = std.bytes.Bytes.new()
+    push_iso(mut b, t.to_u64())
+    assert b.to_str()? == "2021-07-28T18:21:20Z"
+}
+test "parse header" {
+    let line = b"@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7117 ch=1688 start_time=2021-07-28T18:21:20Z"
+    let p = parse_header(line)
+    assert p.ok
+    assert p.read == 7117
+    assert p.ch == 1688
+    assert p.time == 1627496480
+    assert p.sid_len == 9
+}
+test "varint" {
+    let b = std.bytes.Bytes.new()
+    push_varint(mut b, 300)
+    push_varint(mut b, 0)
+    push_varint(mut b, 123456789)
+    let s = b.view_of()
+    let at: u64 = 0
+    assert read_varint(s, mut at)? == 300
+    assert read_varint(s, mut at)? == 0
+    assert read_varint(s, mut at)? == 123456789
+    assert at == s.len()
+}
+test "pack bits" {
+    let vals: [u64; 4] = [1, 2, 3, 5]
+    let b = std.bytes.Bytes.new()
+    pack_bits(vals, 3, mut b)
+    let s = b.view_of()
+    let out = Vec.with_capacity<u64>(4)
+    let at: u64 = 0
+    unpack_bits(s, mut at, 4, 3, mut out)?
+    assert out[0] == 1 && out[1] == 2 && out[2] == 3 && out[3] == 5
+}
+test "quant4" {
+    let (f, best) = quant4_8(1000, 1, 1, 1)
+    assert f[0] + f[1] + f[2] + f[3] == 255
+    assert best == 0
+    let f12 = expand4_12(f, best)
+    assert f12[0].to_u32() + f12[1].to_u32() + f12[2].to_u32() + f12[3].to_u32() == 4096
+}

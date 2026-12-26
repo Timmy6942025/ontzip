@@ -1,0 +1,427 @@
+namespace verify_exp
+
+// ONTZ v1 reference container implementation used by the verification suite.
+// Layout follows docs/SPEC.md section 5. Codec 0 = STORE; codec 3 is a reference RLE
+// test codec (pairs of count, value) so comp_len can differ from raw_len.
+
+pub const ONTZ_HEADER_LEN: u64 = 16u64
+pub const ONTZ_FRAME_HDR_LEN: u64 = 40u64
+pub const ONTZ_INDEX_ENTRY_LEN: u64 = 24u64
+pub const ONTZ_MAX_BLOCK_SIZE: u64 = 67108864u64
+pub const CODEC_STORE: u8 = 0u8
+pub const CODEC_RLE: u8 = 3u8
+pub const FLAG_INDEXED: u16 = 1u16
+
+@derive(Copy, Eq)
+pub struct FileHeader {
+    pub version: u8,
+    pub codec: u8,
+    pub flags: u16,
+    pub block_size: u32,
+    pub reserved: u32,
+}
+
+@derive(Copy, Eq)
+pub struct BlockFrame {
+    pub codec: u8,
+    pub flags: u8,
+    pub hdr_len: u16,
+    pub seq: u32,
+    pub raw_len: u32,
+    pub comp_len: u32,
+    pub raw_crc32c: u32,
+    pub comp_crc32c: u32,
+    pub raw_xxh64: u64,
+    pub reserved: u32,
+}
+
+@derive(Copy, Eq)
+pub struct IndexEntry {
+    pub offset: u64,
+    pub comp_len: u32,
+    pub raw_len: u32,
+    pub raw_crc32c: u32,
+    pub codec: u8,
+    pub flags: u8,
+    pub reserved: u16,
+}
+
+pub struct IndexFooter {
+    pub entries: Vec<IndexEntry>,
+    pub footer_crc32c: u32,
+    pub total_len: u64,
+}
+
+@derive(Copy, Eq)
+pub struct DecodeInfo {
+    pub blocks: u64,
+    pub raw_len: u64,
+    pub has_index: bool,
+}
+
+pub fn rle_encode(raw: [u8], mut out: std.bytes.Bytes) {
+    out.clear()
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let v: u8 = raw[i]
+        let run: u64 = 1u64
+        while i + run < raw.len() && raw[i + run] == v && run < 255u64 {
+            run += 1u64
+        }
+        out.push_byte(run.to_u8())
+        out.push_byte(v)
+        i += run
+    }
+}
+
+pub fn rle_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { Error } {
+    out.clear()
+    let at: u64 = 0u64
+    let produced: u64 = 0u64
+    while at < comp.len() {
+        if at + 2u64 > comp.len() {
+            fail Error.Truncated
+        }
+        let count: u64 = comp[at].to_u64()
+        let value: u8 = comp[at + 1u64]
+        at += 2u64
+        if count == 0u64 {
+            fail Error.BadLength
+        }
+        if produced + count > raw_len {
+            fail Error.BadLength
+        }
+        let k: u64 = 0u64
+        while k < count {
+            out.push_byte(value)
+            k += 1u64
+        }
+        produced += count
+    }
+    if produced != raw_len {
+        fail Error.BadLength
+    }
+}
+
+pub fn parse_file_header(data: [u8]) -> FileHeader fails { Error } {
+    need(data, 0u64, ONTZ_HEADER_LEN)?
+    if !(data[0] == 'O' && data[1] == 'N' && data[2] == 'T' && data[3] == 'Z') {
+        fail Error.BadMagic
+    }
+    let version: u8 = data[4]
+    if version != 1u8 {
+        fail Error.BadVersion
+    }
+    let codec: u8 = data[5]
+    if codec != CODEC_STORE && codec != CODEC_RLE {
+        fail Error.BadCodec
+    }
+    let flags: u16 = read_u16_le(data, 6u64)
+    if (flags & ~FLAG_INDEXED) != 0u16 {
+        fail Error.BadHeader
+    }
+    let block_size: u32 = read_u32_le(data, 8u64)
+    if block_size == 0u32 || block_size.to_u64() > ONTZ_MAX_BLOCK_SIZE {
+        fail Error.BadLength
+    }
+    let reserved: u32 = read_u32_le(data, 12u64)
+    if reserved != 0u32 {
+        fail Error.BadHeader
+    }
+    FileHeader { version: version, codec: codec, flags: flags, block_size: block_size, reserved: reserved }
+}
+
+pub fn parse_frame_header(data: [u8], at: u64) -> BlockFrame fails { Error } {
+    need(data, at, ONTZ_FRAME_HDR_LEN)?
+    if !(data[at] == 'O' && data[at + 1u64] == 'B' && data[at + 2u64] == 'L' && data[at + 3u64] == 'K') {
+        fail Error.BadMagic
+    }
+    let codec: u8 = data[at + 4u64]
+    let flags: u8 = data[at + 5u64]
+    let hdr_len: u16 = read_u16_le(data, at + 6u64)
+    let seq: u32 = read_u32_le(data, at + 8u64)
+    let raw_len: u32 = read_u32_le(data, at + 12u64)
+    let comp_len: u32 = read_u32_le(data, at + 16u64)
+    let raw_crc32c: u32 = read_u32_le(data, at + 20u64)
+    let comp_crc32c: u32 = read_u32_le(data, at + 24u64)
+    let raw_xxh64: u64 = read_u64_le(data, at + 28u64)
+    let reserved: u32 = read_u32_le(data, at + 36u64)
+    if hdr_len != 40u16 {
+        fail Error.BadHeader
+    }
+    if flags != 0u8 || reserved != 0u32 {
+        fail Error.BadHeader
+    }
+    if codec != CODEC_STORE && codec != CODEC_RLE {
+        fail Error.BadCodec
+    }
+    BlockFrame {
+        codec: codec,
+        flags: flags,
+        hdr_len: hdr_len,
+        seq: seq,
+        raw_len: raw_len,
+        comp_len: comp_len,
+        raw_crc32c: raw_crc32c,
+        comp_crc32c: comp_crc32c,
+        raw_xxh64: raw_xxh64,
+        reserved: reserved,
+    }
+}
+
+pub fn parse_index(data: [u8], at: u64) -> IndexFooter fails { Error } {
+    need(data, at, 12u64)?
+    if !(data[at] == 'O' && data[at + 1u64] == 'I' && data[at + 2u64] == 'D' && data[at + 3u64] == 'X') {
+        fail Error.BadMagic
+    }
+    let n_blocks: u64 = read_u64_le(data, at + 4u64)
+    if n_blocks > (data.len() - at) / ONTZ_INDEX_ENTRY_LEN {
+        fail Error.BadLength
+    }
+    let entries_len: u64 = n_blocks * ONTZ_INDEX_ENTRY_LEN
+    let crc_pos: u64 = at + 12u64 + entries_len
+    need(data, crc_pos, 4u64 + 8u64 + 8u64)?
+    let footer_crc: u32 = read_u32_le(data, crc_pos)
+    let total_len: u64 = read_u64_le(data, crc_pos + 4u64)
+    let end_pos: u64 = crc_pos + 12u64
+    if !(data[end_pos] == 'O' && data[end_pos + 1u64] == 'N' && data[end_pos + 2u64] == 'T'
+        && data[end_pos + 3u64] == 'Z' && data[end_pos + 4u64] == 'E' && data[end_pos + 5u64] == 'N'
+        && data[end_pos + 6u64] == 'D' && data[end_pos + 7u64] == '1') {
+        fail Error.BadFooter
+    }
+    if end_pos + 8u64 != data.len() {
+        fail Error.BadFooter
+    }
+    let calc: u32 = crc32c(data[at..crc_pos])
+    if calc != footer_crc {
+        fail Error.BadCrc
+    }
+    if total_len != data.len() {
+        fail Error.BadFooter
+    }
+    let entries: Vec<IndexEntry> = Vec.with_capacity(n_blocks)
+    let p: u64 = at + 12u64
+    let i: u64 = 0u64
+    while i < n_blocks {
+        let offset: u64 = read_u64_le(data, p)
+        let comp_len: u32 = read_u32_le(data, p + 8u64)
+        let raw_len: u32 = read_u32_le(data, p + 12u64)
+        let raw_crc32c: u32 = read_u32_le(data, p + 16u64)
+        let codec: u8 = data[p + 20u64]
+        let flags: u8 = data[p + 21u64]
+        let reserved: u16 = read_u16_le(data, p + 22u64)
+        if flags != 0u8 || reserved != 0u16 {
+            fail Error.BadFooter
+        }
+        entries.push(IndexEntry {
+            offset: offset,
+            comp_len: comp_len,
+            raw_len: raw_len,
+            raw_crc32c: raw_crc32c,
+            codec: codec,
+            flags: flags,
+            reserved: reserved,
+        })
+        p += ONTZ_INDEX_ENTRY_LEN
+        i += 1u64
+    }
+    IndexFooter { entries: entries, footer_crc32c: footer_crc, total_len: total_len }
+}
+
+/// Encodes `raw` into an ONTZ v1 file-mode container (header, frames, index footer) in `out`.
+pub fn encode_stream(raw: [u8], codec: u8, block_size: u32, mut out: std.bytes.Bytes) fails { Error } {
+    encode_stream_with(raw, codec, block_size, true, mut out)?
+}
+
+/// Encodes `raw` with or without the index footer (streaming mode sets flags = 0).
+pub fn encode_stream_with(raw: [u8], codec: u8, block_size: u32, indexed: bool, mut out: std.bytes.Bytes) fails { Error } {
+    if codec != CODEC_STORE && codec != CODEC_RLE {
+        fail Error.BadCodec
+    }
+    if block_size == 0u32 || block_size.to_u64() > ONTZ_MAX_BLOCK_SIZE {
+        fail Error.BadLength
+    }
+    out.clear()
+    out.push_bytes(b"ONTZ")
+    out.push_byte(1u8)
+    out.push_byte(codec)
+    out.push_u16_le(if indexed { FLAG_INDEXED } else { 0u16 })
+    out.push_u32_le(block_size)
+    out.push_u32_le(0u32)
+    let bs: u64 = block_size.to_u64()
+    let n_blocks: u64 = if raw.len() == 0u64 { 0u64 } else { (raw.len() + bs - 1u64) / bs }
+    let entries: Vec<IndexEntry> = Vec.with_capacity(n_blocks)
+    let scratch: std.bytes.Bytes = std.bytes.Bytes.new()
+    let pos: u64 = 0u64
+    let seq: u64 = 0u64
+    while pos < raw.len() {
+        let end: u64 = if pos + bs < raw.len() { pos + bs } else { raw.len() }
+        let chunk: [u8] = raw[pos..end]
+        scratch.clear()
+        if codec == CODEC_STORE {
+            scratch.push_bytes(chunk)
+        } else {
+            rle_encode(chunk, mut scratch)
+        }
+        let comp: [u8] = scratch.view_of()
+        let raw_crc: u32 = crc32c(chunk)
+        let comp_crc: u32 = crc32c(comp)
+        let raw_x: u64 = xxh64(chunk, 0u64)
+        let offset: u64 = out.len()
+        out.push_bytes(b"OBLK")
+        out.push_byte(codec)
+        out.push_byte(0u8)
+        out.push_u16_le(40u16)
+        out.push_u32_le(seq.to_u32())
+        out.push_u32_le(chunk.len().to_u32())
+        out.push_u32_le(comp.len().to_u32())
+        out.push_u32_le(raw_crc)
+        out.push_u32_le(comp_crc)
+        out.push_u64_le(raw_x)
+        out.push_u32_le(0u32)
+        out.push_bytes(comp)
+        entries.push(IndexEntry {
+            offset: offset,
+            comp_len: comp.len().to_u32(),
+            raw_len: chunk.len().to_u32(),
+            raw_crc32c: raw_crc,
+            codec: codec,
+            flags: 0u8,
+            reserved: 0u16,
+        })
+        pos = end
+        seq += 1u64
+    }
+    if !indexed {
+        return
+    }
+    let footer_start: u64 = out.len()
+    out.push_bytes(b"OIDX")
+    out.push_u64_le(entries.len())
+    for e in entries {
+        out.push_u64_le(e.offset)
+        out.push_u32_le(e.comp_len)
+        out.push_u32_le(e.raw_len)
+        out.push_u32_le(e.raw_crc32c)
+        out.push_byte(e.codec)
+        out.push_byte(e.flags)
+        out.push_u16_le(e.reserved)
+    }
+    let footer_bytes: [u8] = out.view_range(footer_start, out.len())
+    let footer_crc: u32 = crc32c(footer_bytes)
+    out.push_u32_le(footer_crc)
+    let total: u64 = out.len() + 16u64
+    out.push_u64_le(total)
+    out.push_bytes(b"ONTZEND1")
+}
+
+/// Decodes an ONTZ v1 container (file mode with index, or streaming mode without one).
+/// Every structural field, length, sequence number and checksum is validated before emitting.
+pub fn decode_stream(data: [u8], mut out: std.bytes.Bytes) -> DecodeInfo fails { Error } {
+    out.clear()
+    let hdr: FileHeader = parse_file_header(data)?
+    let bs: u64 = hdr.block_size.to_u64()
+    let at: u64 = ONTZ_HEADER_LEN
+    let seq: u64 = 0u64
+    let raw_total: u64 = 0u64
+    let entries: Vec<IndexEntry> = []
+    let scratch: std.bytes.Bytes = std.bytes.Bytes.new()
+    let saw_index: bool = false
+    while at < data.len() {
+        if at + 4u64 <= data.len() && data[at] == 'O' && data[at + 1u64] == 'I'
+            && data[at + 2u64] == 'D' && data[at + 3u64] == 'X' {
+            if (hdr.flags & FLAG_INDEXED) == 0u16 {
+                fail Error.BadFooter
+            }
+            let footer: IndexFooter = parse_index(data, at)?
+            if footer.entries.len() != seq {
+                fail Error.BadFooter
+            }
+            let i: u64 = 0u64
+            while i < seq {
+                let e: IndexEntry = footer.entries[i]
+                let r: IndexEntry = entries[i]
+                if e.offset != r.offset || e.comp_len != r.comp_len || e.raw_len != r.raw_len
+                    || e.raw_crc32c != r.raw_crc32c || e.codec != r.codec || e.flags != r.flags
+                    || e.reserved != r.reserved {
+                    fail Error.BadFooter
+                }
+                i += 1u64
+            }
+            saw_index = true
+            at = data.len()
+            break
+        }
+        let f: BlockFrame = parse_frame_header(data, at)?
+        if f.seq.to_u64() != seq {
+            fail Error.BadSeq
+        }
+        if f.codec != hdr.codec {
+            fail Error.BadCodec
+        }
+        if f.raw_len.to_u64() > bs {
+            fail Error.BadLength
+        }
+        if f.comp_len.to_u64() > ONTZ_MAX_BLOCK_SIZE {
+            fail Error.BadLength
+        }
+        let payload_at: u64 = at + ONTZ_FRAME_HDR_LEN
+        need(data, payload_at, f.comp_len.to_u64())?
+        let comp: [u8] = data[payload_at..payload_at + f.comp_len.to_u64()]
+        if crc32c(comp) != f.comp_crc32c {
+            fail Error.BadCrc
+        }
+        scratch.clear()
+        if f.codec == CODEC_STORE {
+            if f.comp_len != f.raw_len {
+                fail Error.BadLength
+            }
+            scratch.push_bytes(comp)
+        } else {
+            rle_decode(comp, f.raw_len.to_u64(), mut scratch)?
+        }
+        if scratch.len() != f.raw_len.to_u64() {
+            fail Error.BadLength
+        }
+        let raw: [u8] = scratch.view_of()
+        if crc32c(raw) != f.raw_crc32c {
+            fail Error.BadCrc
+        }
+        if xxh64(raw, 0u64) != f.raw_xxh64 {
+            fail Error.BadCrc
+        }
+        if raw_total > std.u64.MAX - f.raw_len.to_u64() {
+            fail Error.Overflow
+        }
+        out.push_bytes(raw)
+        raw_total += f.raw_len.to_u64()
+        entries.push(IndexEntry {
+            offset: at,
+            comp_len: f.comp_len,
+            raw_len: f.raw_len,
+            raw_crc32c: f.raw_crc32c,
+            codec: f.codec,
+            flags: f.flags,
+            reserved: 0u16,
+        })
+        at = payload_at + f.comp_len.to_u64()
+        seq += 1u64
+    }
+    if !saw_index && at != data.len() {
+        fail Error.Truncated
+    }
+    if (hdr.flags & FLAG_INDEXED) != 0u16 && !saw_index {
+        fail Error.BadFooter
+    }
+    DecodeInfo { blocks: seq, raw_len: raw_total, has_index: saw_index }
+}
+
+/// Returns 1 on a clean decode, 2 on a clean failure (never traps).
+pub fn decode_status(data: [u8], mut out: std.bytes.Bytes) -> u8 {
+    try {
+        decode_stream(data, mut out)?
+        1u8
+    } catch {
+        e => error_status(e)
+    }
+}

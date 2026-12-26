@@ -1,0 +1,4 @@
+Package {
+    name: "redteam"
+    entry: "redteam.main"
+}

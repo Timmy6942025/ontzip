@@ -1,0 +1,80 @@
+namespace sig_cm
+
+@overflow(wrap)
+priv fn lcg_next(x: u64) -> u64 {
+    (x * 6364136223846793005 + 1442695040888963407) & 0xFFFFFFFFFFFFFFFF
+}
+
+test "binary range coder roundtrip" {
+    let out = std.bytes.Bytes.with_capacity(4096)
+    let enc = bin_enc_new()
+    let seed: u64 = 12345
+    let bits = Vec.with_capacity<u32>(2000)
+    let probs = Vec.with_capacity<u32>(2000)
+    for i in 0..2000 {
+        seed = lcg_next(seed)
+        let p0: u32 = 1 + ((seed >> 16) % 4094).to_u32()
+        seed = lcg_next(seed)
+        let b: u32 = ((seed >> 20) & 1).to_u32()
+        bits.push(b)
+        probs.push(p0)
+        bin_enc_bit(mut enc, mut out, p0, b)
+    }
+    bin_enc_flush(mut enc, mut out)
+    let comp = out.view_of()
+    let dec = bin_dec_new(comp, 0, comp.len())?
+    for i in 0..2000 {
+        let b = bin_dec_bit(mut dec, comp, probs[i])?
+        assert b == bits[i]
+    }
+}
+
+test "multisym range coder roundtrip" {
+    let out = std.bytes.Bytes.with_capacity(4096)
+    let enc = rc_enc_new()
+    let seed: u64 = 999
+    let syms = Vec.with_capacity<u32>(3000)
+    for i in 0..3000 {
+        seed = lcg_next(seed)
+        let s: u32 = ((seed >> 24) % 64).to_u32()
+        syms.push(s)
+        rc_enc_symbol(mut enc, mut out, s, 1, 64)
+    }
+    rc_enc_flush(mut enc, mut out)
+    let comp = out.view_of()
+    let dec = rc_dec_new(comp, 0, comp.len())?
+    for i in 0..3000 {
+        let f = rc_dec_get_freq(mut dec, 64)
+        assert f == syms[i]
+        rc_dec_update(mut dec, comp, f, 1)?
+    }
+}
+
+test "multisym range coder variable freqs" {
+    let out = std.bytes.Bytes.with_capacity(4096)
+    let enc = rc_enc_new()
+    let seed: u64 = 4242
+    let syms = Vec.with_capacity<u32>(3000)
+    let freqs = Vec.with_capacity<u32>(3000)
+    let cums = Vec.with_capacity<u32>(3000)
+    for i in 0..3000 {
+        seed = lcg_next(seed)
+        let s: u32 = ((seed >> 24) % 8).to_u32()
+        let f: u32 = 1 + ((seed >> 8) % 7).to_u32()
+        let c: u32 = s * 8
+        let tot: u32 = 64
+        syms.push(s)
+        freqs.push(f)
+        cums.push(c)
+        rc_enc_symbol(mut enc, mut out, c, f, tot)
+    }
+    rc_enc_flush(mut enc, mut out)
+    let comp = out.view_of()
+    let dec = rc_dec_new(comp, 0, comp.len())?
+    for i in 0..3000 {
+        let f = rc_dec_get_freq(mut dec, 64)
+        let s = f / 8
+        assert s == syms[i]
+        rc_dec_update(mut dec, comp, cums[i], freqs[i])?
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "kind": "signal",
+  "name": "sig-edge",
+  "bench": "bench/sigedge",
+  "encode_args": ["encode"],
+  "decode_args": ["decode"]
+}

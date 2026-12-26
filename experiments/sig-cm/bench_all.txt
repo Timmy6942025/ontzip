@@ -1,0 +1,8 @@
+codec=bitplane comp=56629139 B/sample=0.8195 bits/sample=6.556 enc=75.9 MB/s dec=45.7 MB/s rss=533200896 roundtrip=true
+codec=cm comp=56631361 B/sample=0.8195 bits/sample=6.556 enc=30.7 MB/s dec=23.2 MB/s rss=533299200 roundtrip=true
+codec=adaptive comp=56816705 B/sample=0.8222 bits/sample=6.578 enc=98.3 MB/s dec=45.9 MB/s rss=534085632 roundtrip=true
+codec=lpc1 comp=57331004 B/sample=0.8297 bits/sample=6.637 enc=74.8 MB/s dec=51.0 MB/s rss=534085632 roundtrip=true
+codec=lpc2 comp=57525284 B/sample=0.8325 bits/sample=6.660 enc=71.7 MB/s dec=50.2 MB/s rss=534102016 roundtrip=true
+codec=lpc3 comp=57514090 B/sample=0.8323 bits/sample=6.658 enc=69.9 MB/s dec=50.0 MB/s rss=534102016 roundtrip=true
+codec=lpc4 comp=57512863 B/sample=0.8323 bits/sample=6.658 enc=67.4 MB/s dec=43.5 MB/s rss=534102016 roundtrip=true
+codec=delta encode failed: CodecError.UnsupportedVersion

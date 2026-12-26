@@ -1,0 +1,733 @@
+namespace verify_exp
+
+// Abstract ONTZ v1 container state machine for verify.spec model checking.
+// The state describes a byte stream (header, blocks, footer, truncation) plus at most one
+// injected fault; abstract_decode mirrors the concrete decoder's accept/reject rules.
+
+pub const MODEL_MAX_BLOCKS: u64 = 4u64
+
+pub const FAULT_NONE: u8 = 0u8
+pub const FAULT_EMPTY: u8 = 1u8
+pub const FAULT_BAD_MAGIC: u8 = 2u8
+pub const FAULT_BAD_VERSION: u8 = 3u8
+pub const FAULT_BAD_BLOCK_SIZE: u8 = 4u8
+pub const FAULT_RAW_CRC: u8 = 5u8
+pub const FAULT_COMP_CRC: u8 = 6u8
+pub const FAULT_TRUNC_HEADER: u8 = 7u8
+pub const FAULT_TRUNC_FRAME: u8 = 8u8
+pub const FAULT_TRUNC_FOOTER: u8 = 9u8
+pub const FAULT_REORDER: u8 = 10u8
+pub const FAULT_DUP_SEQ: u8 = 11u8
+pub const FAULT_OVERSIZED_RAW: u8 = 12u8
+pub const FAULT_OVERSIZED_COMP: u8 = 13u8
+pub const FAULT_FOOTER_CRC: u8 = 14u8
+pub const FAULT_FOOTER_COUNT: u8 = 15u8
+pub const FAULT_FOOTER_TOTAL: u8 = 16u8
+pub const FAULT_TRAILING: u8 = 17u8
+
+pub const ERR_NONE: u8 = 0u8
+pub const ERR_BAD_MAGIC: u8 = 1u8
+pub const ERR_BAD_VERSION: u8 = 2u8
+pub const ERR_BAD_BLOCK_SIZE: u8 = 3u8
+pub const ERR_TRUNCATED: u8 = 4u8
+pub const ERR_BAD_SEQ: u8 = 5u8
+pub const ERR_BAD_LENGTH: u8 = 6u8
+pub const ERR_BAD_RAW_CRC: u8 = 7u8
+pub const ERR_BAD_COMP_CRC: u8 = 8u8
+pub const ERR_BAD_FOOTER: u8 = 9u8
+pub const ERR_TRAILING: u8 = 10u8
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct ModelBlock {
+    pub seq: u8,
+    pub raw_len: u8,
+    pub comp_len: u8,
+    pub raw_len_field: u8,
+    pub comp_len_field: u8,
+    pub raw_crc_ok: bool,
+    pub comp_crc_ok: bool,
+    pub data_id: u8,
+}
+
+pub fn ModelBlock.zero() -> ModelBlock {
+    ModelBlock {
+        seq: 0u8,
+        raw_len: 0u8,
+        comp_len: 0u8,
+        raw_len_field: 0u8,
+        comp_len_field: 0u8,
+        raw_crc_ok: true,
+        comp_crc_ok: true,
+        data_id: 0u8,
+    }
+}
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct ContainerState {
+    pub header: u8,
+    pub n_blocks: u8,
+    pub blocks: [ModelBlock; 4],
+    pub footer: u8,
+    pub trunc: u8,
+    pub fault: u8,
+    pub verdict: u8,
+    pub err: u8,
+    pub raw_hash: u64,
+    pub expected_hash: u64,
+    pub raw_len: u16,
+    pub expected_len: u16,
+}
+
+@derive(Copy, Eq, Ord, Hash)
+pub enum ContainerAct {
+    InitHeader,
+    BadHeaderMagic,
+    BadHeaderVersion,
+    BadBlockSize,
+    AppendBlock { raw_len: u8 },
+    CorruptRawCrc { idx: u8 },
+    CorruptCompCrc { idx: u8 },
+    Truncate { kind: u8 },
+    ReorderSeq { lo: u8, hi: u8 },
+    DuplicateSeq { idx: u8 },
+    OversizedRawLen { idx: u8 },
+    OversizedCompLen { idx: u8 },
+    AppendFooter,
+    CorruptFooterCrc,
+    FooterWrongCount,
+    FooterWrongTotalLen,
+    AppendTrailingGarbage,
+}
+
+@derive(Copy)
+pub struct ContainerModel {
+    pub max_blocks: u8,
+}
+
+@overflow(wrap)
+pub fn model_hash_byte(h: u64, b: u8) -> u64 {
+    (h ^ b.to_u64()) * 0x100000001b3u64
+}
+
+pub fn model_init_state() -> ContainerState {
+    let z: ModelBlock = ModelBlock.zero()
+    let s: ContainerState = ContainerState {
+        header: 0u8,
+        n_blocks: 0u8,
+        blocks: [z, z, z, z],
+        footer: 0u8,
+        trunc: 0u8,
+        fault: FAULT_EMPTY,
+        verdict: 0u8,
+        err: 0u8,
+        raw_hash: 0u64,
+        expected_hash: 0xcbf29ce484222325u64,
+        raw_len: 0u16,
+        expected_len: 0u16,
+    }
+    model_finalize(s)
+}
+
+/// Abstract decoder: returns (verdict, err, raw_hash, raw_len); verdict 1 = Ok, 2 = Err.
+pub fn abstract_decode(s: ContainerState) -> (u8, u8, u64, u16) {
+    if s.header == 0u8 || s.header == 2u8 {
+        return (2u8, ERR_BAD_MAGIC, 0u64, 0u16)
+    }
+    if s.header == 3u8 {
+        return (2u8, ERR_BAD_VERSION, 0u64, 0u16)
+    }
+    if s.header == 4u8 {
+        return (2u8, ERR_BAD_BLOCK_SIZE, 0u64, 0u16)
+    }
+    if s.trunc == 1u8 {
+        return (2u8, ERR_TRUNCATED, 0u64, 0u16)
+    }
+    let i: u64 = 0u64
+    let n: u64 = s.n_blocks.to_u64()
+    let h: u64 = 0xcbf29ce484222325u64
+    let len: u16 = 0u16
+    while i < n {
+        let b: ModelBlock = s.blocks[i]
+        if s.trunc == 2u8 && i + 1u64 == n {
+            return (2u8, ERR_TRUNCATED, 0u64, 0u16)
+        }
+        if b.seq.to_u64() != i {
+            return (2u8, ERR_BAD_SEQ, 0u64, 0u16)
+        }
+        if b.raw_len_field != b.raw_len || b.comp_len_field != b.comp_len {
+            return (2u8, ERR_BAD_LENGTH, 0u64, 0u16)
+        }
+        if !b.comp_crc_ok {
+            return (2u8, ERR_BAD_COMP_CRC, 0u64, 0u16)
+        }
+        if !b.raw_crc_ok {
+            return (2u8, ERR_BAD_RAW_CRC, 0u64, 0u16)
+        }
+        let k: u64 = 0u64
+        while k < b.raw_len.to_u64() {
+            h = model_hash_byte(h, b.data_id)
+            k += 1u64
+        }
+        len += b.raw_len.to_u16()
+        i += 1u64
+    }
+    if s.trunc == 2u8 || s.trunc == 3u8 {
+        return (2u8, ERR_TRUNCATED, 0u64, 0u16)
+    }
+    if s.footer == 2u8 || s.footer == 3u8 || s.footer == 4u8 {
+        return (2u8, ERR_BAD_FOOTER, 0u64, 0u16)
+    }
+    if s.footer == 5u8 {
+        return (2u8, ERR_TRAILING, 0u64, 0u16)
+    }
+    (1u8, ERR_NONE, h, len)
+}
+
+pub fn model_finalize(s: ContainerState) -> ContainerState {
+    let (v, e, h, l) = abstract_decode(s)
+    ContainerState { verdict: v, err: e, raw_hash: h, raw_len: l, ..s }
+}
+
+pub fn model_is_valid(s: ContainerState) -> bool {
+    if s.header != 1u8 || s.trunc != 0u8 || s.footer >= 2u8 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < s.n_blocks.to_u64() {
+        let b: ModelBlock = s.blocks[i]
+        if b.seq.to_u64() != i || b.raw_len_field != b.raw_len || b.comp_len_field != b.comp_len
+            || !b.raw_crc_ok || !b.comp_crc_ok {
+            return false
+        }
+        i += 1u64
+    }
+    s.raw_hash == s.expected_hash && s.raw_len == s.expected_len
+}
+
+pub fn model_step_header(s: ContainerState, a: ContainerAct) -> Option<ContainerState> {
+    match a {
+        ContainerAct.InitHeader => {
+            let ns: ContainerState = ContainerState { header: 1u8, fault: FAULT_NONE, ..s }
+            Option.Some(model_finalize(ns))
+        },
+        ContainerAct.BadHeaderMagic => {
+            let ns: ContainerState = ContainerState { header: 2u8, fault: FAULT_BAD_MAGIC, ..s }
+            Option.Some(model_finalize(ns))
+        },
+        ContainerAct.BadHeaderVersion => {
+            let ns: ContainerState = ContainerState { header: 3u8, fault: FAULT_BAD_VERSION, ..s }
+            Option.Some(model_finalize(ns))
+        },
+        ContainerAct.BadBlockSize => {
+            let ns: ContainerState = ContainerState { header: 4u8, fault: FAULT_BAD_BLOCK_SIZE, ..s }
+            Option.Some(model_finalize(ns))
+        },
+        _ => Option.None,
+    }
+}
+
+pub fn model_append_block(m: ContainerModel, s: ContainerState, raw_len: u8) -> Option<ContainerState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if s.footer != 0u8 || s.trunc != 0u8 || n >= m.max_blocks.to_u64() || raw_len < 1u8 || raw_len > 2u8 {
+        return Option.None
+    }
+    let b: ModelBlock = ModelBlock {
+        seq: n.to_u8(),
+        raw_len: raw_len,
+        comp_len: 2u8,
+        raw_len_field: raw_len,
+        comp_len_field: 2u8,
+        raw_crc_ok: true,
+        comp_crc_ok: true,
+        data_id: (n + 1u64).to_u8(),
+    }
+    let blocks: [ModelBlock; 4] = s.blocks
+    blocks[n] = b
+    let eh: u64 = s.expected_hash
+    let k: u64 = 0u64
+    while k < raw_len.to_u64() {
+        eh = model_hash_byte(eh, b.data_id)
+        k += 1u64
+    }
+    let ns: ContainerState = ContainerState {
+        n_blocks: (n + 1u64).to_u8(),
+        blocks: blocks,
+        expected_hash: eh,
+        expected_len: s.expected_len + raw_len.to_u16(),
+        ..s
+    }
+    Option.Some(model_finalize(ns))
+}
+
+pub fn model_corrupt_crc(s: ContainerState, idx: u8, is_raw: bool) -> Option<ContainerState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if idx.to_u64() >= n || s.trunc != 0u8 {
+        return Option.None
+    }
+    let blocks: [ModelBlock; 4] = s.blocks
+    let b: ModelBlock = blocks[idx.to_u64()]
+    if is_raw {
+        blocks[idx.to_u64()] = ModelBlock { raw_crc_ok: false, ..b }
+        let ns: ContainerState = ContainerState { blocks: blocks, fault: FAULT_RAW_CRC, ..s }
+        Option.Some(model_finalize(ns))
+    } else {
+        blocks[idx.to_u64()] = ModelBlock { comp_crc_ok: false, ..b }
+        let ns: ContainerState = ContainerState { blocks: blocks, fault: FAULT_COMP_CRC, ..s }
+        Option.Some(model_finalize(ns))
+    }
+}
+
+pub fn model_truncate(s: ContainerState, kind: u8) -> Option<ContainerState> {
+    if s.trunc != 0u8 {
+        return Option.None
+    }
+    if kind == 1u8 {
+        let ns: ContainerState = ContainerState { trunc: 1u8, fault: FAULT_TRUNC_HEADER, ..s }
+        return Option.Some(model_finalize(ns))
+    }
+    if kind == 2u8 {
+        if s.n_blocks == 0u8 {
+            return Option.None
+        }
+        let ns: ContainerState = ContainerState { trunc: 2u8, fault: FAULT_TRUNC_FRAME, ..s }
+        return Option.Some(model_finalize(ns))
+    }
+    if kind == 3u8 {
+        if s.footer != 1u8 {
+            return Option.None
+        }
+        let ns: ContainerState = ContainerState { trunc: 3u8, fault: FAULT_TRUNC_FOOTER, ..s }
+        return Option.Some(model_finalize(ns))
+    }
+    Option.None
+}
+
+pub fn model_reorder(s: ContainerState, lo: u8, hi: u8) -> Option<ContainerState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if s.trunc != 0u8 || lo.to_u64() >= hi.to_u64() || hi.to_u64() >= n {
+        return Option.None
+    }
+    let blocks: [ModelBlock; 4] = s.blocks
+    let a: ModelBlock = blocks[lo.to_u64()]
+    let b: ModelBlock = blocks[hi.to_u64()]
+    blocks[lo.to_u64()] = ModelBlock { seq: b.seq, ..a }
+    blocks[hi.to_u64()] = ModelBlock { seq: a.seq, ..b }
+    let ns: ContainerState = ContainerState { blocks: blocks, fault: FAULT_REORDER, ..s }
+    Option.Some(model_finalize(ns))
+}
+
+pub fn model_duplicate(s: ContainerState, idx: u8) -> Option<ContainerState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if s.trunc != 0u8 || idx == 0u8 || idx.to_u64() >= n {
+        return Option.None
+    }
+    let blocks: [ModelBlock; 4] = s.blocks
+    let prev: ModelBlock = blocks[idx.to_u64() - 1u64]
+    let cur: ModelBlock = blocks[idx.to_u64()]
+    blocks[idx.to_u64()] = ModelBlock { seq: prev.seq, ..cur }
+    let ns: ContainerState = ContainerState { blocks: blocks, fault: FAULT_DUP_SEQ, ..s }
+    Option.Some(model_finalize(ns))
+}
+
+pub fn model_oversized(s: ContainerState, idx: u8, is_raw: bool) -> Option<ContainerState> {
+    let n: u64 = s.n_blocks.to_u64()
+    if s.trunc != 0u8 || idx.to_u64() >= n {
+        return Option.None
+    }
+    let blocks: [ModelBlock; 4] = s.blocks
+    let b: ModelBlock = blocks[idx.to_u64()]
+    if is_raw {
+        blocks[idx.to_u64()] = ModelBlock { raw_len_field: 250u8, ..b }
+        let ns: ContainerState = ContainerState { blocks: blocks, fault: FAULT_OVERSIZED_RAW, ..s }
+        Option.Some(model_finalize(ns))
+    } else {
+        blocks[idx.to_u64()] = ModelBlock { comp_len_field: 250u8, ..b }
+        let ns: ContainerState = ContainerState { blocks: blocks, fault: FAULT_OVERSIZED_COMP, ..s }
+        Option.Some(model_finalize(ns))
+    }
+}
+
+pub fn model_footer_fault(s: ContainerState, footer: u8, fault: u8) -> Option<ContainerState> {
+    if s.footer != 1u8 || s.trunc != 0u8 {
+        return Option.None
+    }
+    let ns: ContainerState = ContainerState { footer: footer, fault: fault, ..s }
+    Option.Some(model_finalize(ns))
+}
+
+pub fn model_step(m: ContainerModel, s: ContainerState, a: ContainerAct) -> Option<ContainerState> {
+    if s.header == 0u8 {
+        return model_step_header(s, a)
+    }
+    if s.header != 1u8 || s.fault != FAULT_NONE {
+        return Option.None
+    }
+    match a {
+        ContainerAct.AppendBlock { raw_len } => model_append_block(m, s, raw_len),
+        ContainerAct.CorruptRawCrc { idx } => model_corrupt_crc(s, idx, true),
+        ContainerAct.CorruptCompCrc { idx } => model_corrupt_crc(s, idx, false),
+        ContainerAct.Truncate { kind } => model_truncate(s, kind),
+        ContainerAct.ReorderSeq { lo, hi } => model_reorder(s, lo, hi),
+        ContainerAct.DuplicateSeq { idx } => model_duplicate(s, idx),
+        ContainerAct.OversizedRawLen { idx } => model_oversized(s, idx, true),
+        ContainerAct.OversizedCompLen { idx } => model_oversized(s, idx, false),
+        ContainerAct.AppendFooter => {
+            if s.footer != 0u8 || s.trunc != 0u8 {
+                return Option.None
+            }
+            let ns: ContainerState = ContainerState { footer: 1u8, ..s }
+            Option.Some(model_finalize(ns))
+        },
+        ContainerAct.CorruptFooterCrc => model_footer_fault(s, 2u8, FAULT_FOOTER_CRC),
+        ContainerAct.FooterWrongCount => model_footer_fault(s, 3u8, FAULT_FOOTER_COUNT),
+        ContainerAct.FooterWrongTotalLen => model_footer_fault(s, 4u8, FAULT_FOOTER_TOTAL),
+        ContainerAct.AppendTrailingGarbage => model_footer_fault(s, 5u8, FAULT_TRAILING),
+        _ => Option.None,
+    }
+}
+
+pub fn model_actions(m: ContainerModel, s: ContainerState, mut out: Vec<ContainerAct>) {
+    if s.header == 0u8 {
+        out.push(ContainerAct.InitHeader)
+        out.push(ContainerAct.BadHeaderMagic)
+        out.push(ContainerAct.BadHeaderVersion)
+        out.push(ContainerAct.BadBlockSize)
+        return
+    }
+    if s.header != 1u8 || s.fault != FAULT_NONE {
+        return
+    }
+    let n: u64 = s.n_blocks.to_u64()
+    if s.footer == 0u8 && s.trunc == 0u8 && n < m.max_blocks.to_u64() {
+        out.push(ContainerAct.AppendBlock { raw_len: 1u8 })
+        out.push(ContainerAct.AppendBlock { raw_len: 2u8 })
+    }
+    if s.trunc == 0u8 {
+        let i: u64 = 0u64
+        while i < n {
+            out.push(ContainerAct.CorruptRawCrc { idx: i.to_u8() })
+            out.push(ContainerAct.CorruptCompCrc { idx: i.to_u8() })
+            out.push(ContainerAct.OversizedRawLen { idx: i.to_u8() })
+            out.push(ContainerAct.OversizedCompLen { idx: i.to_u8() })
+            i += 1u64
+        }
+        out.push(ContainerAct.Truncate { kind: 1u8 })
+        if n >= 1u64 {
+            out.push(ContainerAct.Truncate { kind: 2u8 })
+        }
+        if s.footer == 1u8 {
+            out.push(ContainerAct.Truncate { kind: 3u8 })
+        }
+        let lo: u64 = 0u64
+        while lo < n {
+            let hi: u64 = lo + 1u64
+            while hi < n {
+                out.push(ContainerAct.ReorderSeq { lo: lo.to_u8(), hi: hi.to_u8() })
+                hi += 1u64
+            }
+            lo += 1u64
+        }
+        let d: u64 = 1u64
+        while d < n {
+            out.push(ContainerAct.DuplicateSeq { idx: d.to_u8() })
+            d += 1u64
+        }
+    }
+    if s.footer == 0u8 && s.trunc == 0u8 {
+        out.push(ContainerAct.AppendFooter)
+    }
+    if s.footer == 1u8 && s.trunc == 0u8 {
+        out.push(ContainerAct.CorruptFooterCrc)
+        out.push(ContainerAct.FooterWrongCount)
+        out.push(ContainerAct.FooterWrongTotalLen)
+        out.push(ContainerAct.AppendTrailingGarbage)
+    }
+}
+
+pub fn model_check(m: ContainerModel, s: ContainerState, mut broken: Vec<verify.FailureId>) {
+    if s.n_blocks.to_u64() > m.max_blocks.to_u64() {
+        broken.push(verify.FailureId.invariant("bounds", verify.FailureKind.Custom("too-many-blocks")))
+    }
+    if s.verdict == 0u8 {
+        broken.push(verify.FailureId.invariant("verdict", verify.FailureKind.Custom("undecided")))
+    }
+    if s.verdict == 1u8 {
+        if s.err != ERR_NONE {
+            broken.push(verify.FailureId.invariant("verdict", verify.FailureKind.Custom("ok-with-error")))
+        }
+        if s.header != 1u8 {
+            broken.push(verify.FailureId.invariant("header", verify.FailureKind.Custom("ok-bad-header")))
+        }
+        if s.trunc != 0u8 {
+            broken.push(verify.FailureId.invariant("trunc", verify.FailureKind.Custom("ok-truncated")))
+        }
+        if s.footer >= 2u8 {
+            broken.push(verify.FailureId.invariant("footer", verify.FailureKind.Custom("ok-bad-footer")))
+        }
+        if s.fault != FAULT_NONE {
+            broken.push(verify.FailureId.invariant("fault", verify.FailureKind.Custom("ok-with-fault")))
+        }
+        if s.raw_hash != s.expected_hash {
+            broken.push(verify.FailureId.invariant("reconstruct", verify.FailureKind.Custom("ok-hash-mismatch")))
+        }
+        if s.raw_len != s.expected_len {
+            broken.push(verify.FailureId.invariant("reconstruct", verify.FailureKind.Custom("ok-len-mismatch")))
+        }
+        let i: u64 = 0u64
+        while i < s.n_blocks.to_u64() {
+            let b: ModelBlock = s.blocks[i]
+            if b.seq.to_u64() != i {
+                broken.push(verify.FailureId.invariant("seq", verify.FailureKind.Custom("ok-bad-seq")))
+            }
+            if b.raw_len_field != b.raw_len || b.comp_len_field != b.comp_len {
+                broken.push(verify.FailureId.invariant("length", verify.FailureKind.Custom("ok-bad-length")))
+            }
+            if !b.raw_crc_ok || !b.comp_crc_ok {
+                broken.push(verify.FailureId.invariant("crc", verify.FailureKind.Custom("ok-bad-crc")))
+            }
+            i += 1u64
+        }
+    }
+    if s.verdict == 2u8 {
+        if s.err == ERR_NONE {
+            broken.push(verify.FailureId.invariant("verdict", verify.FailureKind.Custom("err-without-code")))
+        }
+        if model_is_valid(s) {
+            broken.push(verify.FailureId.invariant("verdict", verify.FailureKind.Custom("false-reject")))
+        }
+    }
+    if s.fault == FAULT_NONE && s.verdict != 1u8 {
+        broken.push(verify.FailureId.invariant("fault", verify.FailureKind.Custom("clean-not-ok")))
+    }
+    if s.fault != FAULT_NONE && s.verdict != 2u8 {
+        broken.push(verify.FailureId.invariant("fault", verify.FailureKind.Custom("fault-not-caught")))
+    }
+    let (v, e, h, l) = abstract_decode(s)
+    if v != s.verdict || e != s.err || (v == 1u8 && (h != s.raw_hash || l != s.raw_len)) {
+        broken.push(verify.FailureId.invariant("decode", verify.FailureKind.Custom("decode-mismatch")))
+    }
+}
+
+impl verify.Model<ContainerState, ContainerAct> for ContainerModel {
+    fn init(m: Self, mut out: Vec<ContainerState>) {
+        out.push(model_init_state())
+    }
+    fn actions(m: Self, s: ContainerState, mut out: Vec<ContainerAct>) {
+        model_actions(m, s, mut out)
+    }
+    fn step(m: Self, s: ContainerState, a: ContainerAct) -> Option<ContainerState> {
+        model_step(m, s, a)
+    }
+    fn check(m: Self, s: ContainerState, mut broken: Vec<verify.FailureId>) {
+        model_check(m, s, mut broken)
+    }
+}
+
+pub fn container_action_name(a: ContainerAct) -> str {
+    match a {
+        ContainerAct.InitHeader => "init-header",
+        ContainerAct.BadHeaderMagic => "bad-header-magic",
+        ContainerAct.BadHeaderVersion => "bad-header-version",
+        ContainerAct.BadBlockSize => "bad-block-size",
+        ContainerAct.AppendBlock { raw_len } => "append-block-${raw_len}",
+        ContainerAct.CorruptRawCrc { idx } => "corrupt-raw-crc-${idx}",
+        ContainerAct.CorruptCompCrc { idx } => "corrupt-comp-crc-${idx}",
+        ContainerAct.Truncate { kind } => "truncate-${kind}",
+        ContainerAct.ReorderSeq { lo, hi } => "reorder-seq-${lo}-${hi}",
+        ContainerAct.DuplicateSeq { idx } => "duplicate-seq-${idx}",
+        ContainerAct.OversizedRawLen { idx } => "oversized-raw-len-${idx}",
+        ContainerAct.OversizedCompLen { idx } => "oversized-comp-len-${idx}",
+        ContainerAct.AppendFooter => "append-footer",
+        ContainerAct.CorruptFooterCrc => "corrupt-footer-crc",
+        ContainerAct.FooterWrongCount => "footer-wrong-count",
+        ContainerAct.FooterWrongTotalLen => "footer-wrong-total-len",
+        ContainerAct.AppendTrailingGarbage => "append-trailing-garbage",
+    }
+}
+
+impl verify.Named<ContainerAct> for ContainerModel {
+    fn action_name(_m: Self, a: ContainerAct) -> str {
+        container_action_name(a)
+    }
+}
+
+/// A deliberately broken model: a raw-CRC fault leaves the verdict Ok, so the model
+/// checker must find the "fault-not-caught" invariant violation.
+@derive(Copy)
+pub struct BrokenContainerModel {
+    pub max_blocks: u8,
+}
+
+pub fn broken_step(m: BrokenContainerModel, s: ContainerState, a: ContainerAct) -> Option<ContainerState> {
+    match a {
+        ContainerAct.CorruptRawCrc { idx } => {
+            let n: u64 = s.n_blocks.to_u64()
+            if s.header != 1u8 || s.fault != FAULT_NONE || s.trunc != 0u8 || idx.to_u64() >= n {
+                return Option.None
+            }
+            let blocks: [ModelBlock; 4] = s.blocks
+            let b: ModelBlock = blocks[idx.to_u64()]
+            blocks[idx.to_u64()] = ModelBlock { raw_crc_ok: false, ..b }
+            let ns: ContainerState = ContainerState { blocks: blocks, fault: FAULT_RAW_CRC, ..s }
+            Option.Some(ns)
+        },
+        _ => model_step(ContainerModel { max_blocks: m.max_blocks }, s, a),
+    }
+}
+
+impl verify.Model<ContainerState, ContainerAct> for BrokenContainerModel {
+    fn init(m: Self, mut out: Vec<ContainerState>) {
+        out.push(model_init_state())
+    }
+    fn actions(m: Self, s: ContainerState, mut out: Vec<ContainerAct>) {
+        model_actions(ContainerModel { max_blocks: m.max_blocks }, s, mut out)
+    }
+    fn step(m: Self, s: ContainerState, a: ContainerAct) -> Option<ContainerState> {
+        broken_step(m, s, a)
+    }
+    fn check(m: Self, s: ContainerState, mut broken: Vec<verify.FailureId>) {
+        model_check(ContainerModel { max_blocks: m.max_blocks }, s, mut broken)
+    }
+}
+
+impl verify.Named<ContainerAct> for BrokenContainerModel {
+    fn action_name(_m: Self, a: ContainerAct) -> str {
+        container_action_name(a)
+    }
+}
+
+/// Materializes an abstract state into concrete ONTZ v1 bytes (with the injected fault).
+pub fn materialize(s: ContainerState) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    if s.header == 0u8 {
+        return out
+    }
+    if s.header == 2u8 {
+        out.push_bytes(b"ONTX")
+        out.push_byte(1u8)
+        out.push_byte(CODEC_RLE)
+        out.push_u16_le(0u16)
+        out.push_u32_le(8u32)
+        out.push_u32_le(0u32)
+        return out
+    }
+    if s.header == 3u8 {
+        out.push_bytes(b"ONTZ")
+        out.push_byte(2u8)
+        out.push_byte(CODEC_RLE)
+        out.push_u16_le(0u16)
+        out.push_u32_le(8u32)
+        out.push_u32_le(0u32)
+        return out
+    }
+    if s.header == 4u8 {
+        out.push_bytes(b"ONTZ")
+        out.push_byte(1u8)
+        out.push_byte(CODEC_RLE)
+        out.push_u16_le(0u16)
+        out.push_u32_le(0u32)
+        out.push_u32_le(0u32)
+        return out
+    }
+    out.push_bytes(b"ONTZ")
+    out.push_byte(1u8)
+    out.push_byte(CODEC_RLE)
+    out.push_u16_le(if s.footer >= 1u8 { FLAG_INDEXED } else { 0u16 })
+    out.push_u32_le(8u32)
+    out.push_u32_le(0u32)
+    let entries: Vec<IndexEntry> = []
+    let n: u64 = s.n_blocks.to_u64()
+    let i: u64 = 0u64
+    let last_frame_start: u64 = 0u64
+    while i < n {
+        let b: ModelBlock = s.blocks[i]
+        last_frame_start = out.len()
+        let raw: std.bytes.Bytes = std.bytes.Bytes.new()
+        let k: u64 = 0u64
+        while k < b.raw_len.to_u64() {
+            raw.push_byte(b.data_id)
+            k += 1u64
+        }
+        let raw_slice: [u8] = raw.view_of()
+        let comp: std.bytes.Bytes = std.bytes.Bytes.new()
+        rle_encode(raw_slice, mut comp)
+        let comp_slice: [u8] = comp.view_of()
+        let raw_crc: u32 = crc32c(raw_slice)
+        let comp_crc: u32 = crc32c(comp_slice)
+        let raw_x: u64 = xxh64(raw_slice, 0u64)
+        let raw_crc_field: u32 = if b.raw_crc_ok { raw_crc } else { raw_crc ^ 0xffffffffu32 }
+        let comp_crc_field: u32 = if b.comp_crc_ok { comp_crc } else { comp_crc ^ 0xffffffffu32 }
+        out.push_bytes(b"OBLK")
+        out.push_byte(CODEC_RLE)
+        out.push_byte(0u8)
+        out.push_u16_le(40u16)
+        out.push_u32_le(b.seq.to_u32())
+        out.push_u32_le(b.raw_len_field.to_u32())
+        out.push_u32_le(b.comp_len_field.to_u32())
+        out.push_u32_le(raw_crc_field)
+        out.push_u32_le(comp_crc_field)
+        out.push_u64_le(raw_x)
+        out.push_u32_le(0u32)
+        out.push_bytes(comp_slice)
+        entries.push(IndexEntry {
+            offset: last_frame_start,
+            comp_len: b.comp_len_field.to_u32(),
+            raw_len: b.raw_len_field.to_u32(),
+            raw_crc32c: raw_crc_field,
+            codec: CODEC_RLE,
+            flags: 0u8,
+            reserved: 0u16,
+        })
+        i += 1u64
+    }
+    let footer_start: u64 = out.len()
+    if s.footer >= 1u8 {
+        out.push_bytes(b"OIDX")
+        let count: u64 = if s.footer == 3u8 { entries.len() + 1u64 } else { entries.len() }
+        out.push_u64_le(count)
+        for e in entries {
+            out.push_u64_le(e.offset)
+            out.push_u32_le(e.comp_len)
+            out.push_u32_le(e.raw_len)
+            out.push_u32_le(e.raw_crc32c)
+            out.push_byte(e.codec)
+            out.push_byte(e.flags)
+            out.push_u16_le(e.reserved)
+        }
+        let footer_bytes: [u8] = out.view_range(footer_start, out.len())
+        let footer_crc: u32 = crc32c(footer_bytes)
+        let crc_field: u32 = if s.footer == 2u8 { footer_crc ^ 0xffffffffu32 } else { footer_crc }
+        out.push_u32_le(crc_field)
+        let total: u64 = out.len() + 16u64
+        let total_field: u64 = if s.footer == 4u8 { total + 1u64 } else { total }
+        out.push_u64_le(total_field)
+        out.push_bytes(b"ONTZEND1")
+        if s.footer == 5u8 {
+            out.push_byte(0xaau8)
+        }
+    }
+    if s.trunc == 1u8 {
+        out.truncate(8u64)
+    } else if s.trunc == 2u8 {
+        out.truncate(last_frame_start + 41u64)
+    } else if s.trunc == 3u8 {
+        out.truncate(footer_start + 10u64)
+    }
+    out
+}
+
+/// The raw bytes a valid container built from `s` must reconstruct.
+pub fn model_expected_raw(s: ContainerState) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < s.n_blocks.to_u64() {
+        let b: ModelBlock = s.blocks[i]
+        let k: u64 = 0u64
+        while k < b.raw_len.to_u64() {
+            out.push_byte(b.data_id)
+            k += 1u64
+        }
+        i += 1u64
+    }
+    out
+}

@@ -1,0 +1,88 @@
+namespace perfchecksum
+
+shareable extern service PerfCrc {
+    fn crc32c_pmull(crc: u32, data: [u8]) -> u32 = "perf_crc32c_pmull"
+    fn xxh64_u2(data: [u8], seed: u64) -> u64 = "perf_xxh64_u2"
+    fn xxh64_u4(data: [u8], seed: u64) -> u64 = "perf_xxh64_u4"
+}
+
+fn bench1(name: str, data: [u8], iters: u64, f: |[u8]| -> u64 from {}) -> u64 needs { std.sys.Stdio } {
+    let sink: u64 = 0
+    let t0 = std.perf.now_ns()
+    let i: u64 = 0
+    while i < iters {
+        sink ^= f(data)
+        i += 1
+    }
+    let t1 = std.perf.now_ns()
+    let ns = t1 - t0
+    let mbps = (data.len().to_f64() * iters.to_f64() * 1000.0) / ns.to_f64()
+    std.sys.Stdio.eprintln("${name}: ${mbps.to_u64()} MB/s sink=$sink")
+    sink
+}
+
+@overflow(wrap)
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { std.tasks.PoolTasks, PerfCrc } {
+        let n: u64 = 16_777_216
+        let buf = Vec.filled<u8>(n, 0)
+        let s: u64 = 12345
+        for i in 0..n {
+            s = s * 6364136223846793005 + 1442695040888963407
+            buf[i] = (s >> 33).to_u8()
+        }
+        let data: [u8] = buf
+        let iters: u64 = 8
+        // correctness
+        let c0 = std.hash.crc32c(data)
+        let c1 = perfchecksum.old.crc32c(data)
+        let c2 = PerfCrc.crc32c_pmull(0, data)
+        let x0 = std.hash.xxh64(data, 0)
+        let x1 = PerfCrc.xxh64_u2(data, 0)
+        let x2 = PerfCrc.xxh64_u4(data, 0)
+        let x3 = perfchecksum.xxh64_u2_blood(data, 0)
+        std.sys.Stdio.eprintln("crc std=$c0 old=$c1 pmull=$c2 ok=${c0 == c1 && c0 == c2}")
+        std.sys.Stdio.eprintln("xxh std=$x0 u2=$x1 u4=$x2 blood=$x3 ok=${x0 == x1 && x0 == x2 && x0 == x3}")
+        let lens: [u64; 6] = [0, 1, 7, 31, 33, 2_100_003]
+        for li in 0..6 {
+            let ln = lens[li]
+            let a = std.hash.xxh64(data[0..ln], 0)
+            let b = perfchecksum.xxh64_u2_blood(data[0..ln], 0)
+            let c = PerfCrc.xxh64_u2(data[0..ln], 0)
+            std.sys.Stdio.eprintln("len=$ln std=$a blood=$b c=$c ok=${a == b && a == c}")
+        }
+        let _ = bench1("crc32c_std_hash", data, iters, |d| std.hash.crc32c(d).to_u64())
+        let _ = bench1("crc32c_old_slice8", data, iters, |d| perfchecksum.old.crc32c(d).to_u64())
+        let _ = bench1("crc32c_pmull", data, iters, |d| PerfCrc.crc32c_pmull(0, d).to_u64())
+        let _ = bench1("xxh64_std_hash", data, iters, |d| std.hash.xxh64(d, 0))
+        let _ = bench1("xxh64_c_u2", data, iters, |d| PerfCrc.xxh64_u2(d, 0))
+        let _ = bench1("xxh64_c_u4", data, iters, |d| PerfCrc.xxh64_u4(d, 0))
+        let _ = bench1("xxh64_blood_u2", data, iters, |d| perfchecksum.xxh64_u2_blood(d, 0))
+        // 8T aggregate: 8 slices of 2 MiB, par_map_dynamic
+        let slice: u64 = n / 8
+        let slices: [u64] = [0, 1, 2, 3, 4, 5, 6, 7]
+        let t0 = std.perf.now_ns()
+        let it: u64 = 0
+        let sink: u64 = 0
+        while it < 32 {
+            let res = std.tasks.par_map_dynamic(slices, 1, { k => std.hash.crc32c(data[k * slice..k * slice + slice]).to_u64() })
+            for v in res { sink ^= v }
+            it += 1
+        }
+        let t1 = std.perf.now_ns()
+        let mbps = (n.to_f64() * 32.0 * 1000.0) / (t1 - t0).to_f64()
+        std.sys.Stdio.eprintln("crc32c_std_hash_8T: ${mbps.to_u64()} MB/s sink=$sink")
+        let t2 = std.perf.now_ns()
+        let it2: u64 = 0
+        let sink2: u64 = 0
+        while it2 < 32 {
+            let res = std.tasks.par_map_dynamic(slices, 1, { k => PerfCrc.crc32c_pmull(0, data[k * slice..k * slice + slice]).to_u64() })
+            for v in res { sink2 ^= v }
+            it2 += 1
+        }
+        let t3 = std.perf.now_ns()
+        let mbps2 = (n.to_f64() * 32.0 * 1000.0) / (t3 - t2).to_f64()
+        std.sys.Stdio.eprintln("crc32c_pmull_8T: ${mbps2.to_u64()} MB/s sink=$sink2")
+        0
+    }
+}

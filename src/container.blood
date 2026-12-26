@@ -1,0 +1,698 @@
+namespace ontzip.container
+
+pub const FILE_MAGIC: [u8; 4] = b"ONTZ"
+pub const BLOCK_MAGIC: [u8; 4] = b"OBLK"
+pub const INDEX_MAGIC: [u8; 4] = b"OIDX"
+pub const FOOTER_MAGIC: [u8; 8] = b"ONTZEND1"
+
+pub const FILE_HEADER_LEN: u64 = 16
+pub const BLOCK_HEADER_LEN: u64 = 40
+pub const INDEX_ENTRY_LEN: u64 = 24
+pub const FOOTER_TRAILER_LEN: u64 = 20
+
+pub const VERSION: u8 = 1
+pub const FLAG_INDEX: u16 = 1
+pub const BLOCK_FLAG_RECORD_ALIGNED: u8 = 1
+
+pub const MIN_BLOCK_SIZE: u32 = 1024
+pub const MAX_BLOCK_SIZE: u32 = 67_108_864
+pub const DEFAULT_BLOCK_SIZE: u32 = 8_388_608
+pub const MAX_RAW_LEN: u32 = 268_435_456
+pub const MAX_COMP_LEN: u32 = 536_870_912
+pub const ONTR_EXTENSION_CAP: u64 = 4_194_304
+pub const MAX_DECODE_RAW: u32 = MAX_BLOCK_SIZE + 4_194_304
+
+/// Refinement types for ONTZ v1 header invariants.
+pub type Version = u8 where self == 1
+pub type BlockSize = u32 where self >= 1024 && self <= 67_108_864
+pub type FileCodec = u8 where self <= 3 || self == 255
+pub type BlockCodec = u8 where self <= 3
+pub type HdrLen = u16 where self == 40
+pub type RawLen = u32 where self >= 1 && self <= 268_435_456
+pub type CompLen = u32 where self >= 1 && self <= 536_870_912
+
+@inline
+@overflow(wrap)
+pub fn read_u16_le(d: [u8], at: u64) -> u16 {
+    d[at].to_u16() | (d[at + 1].to_u16() << 8)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u32_le(d: [u8], at: u64) -> u32 {
+    d[at].to_u32()
+        | (d[at + 1].to_u32() << 8)
+        | (d[at + 2].to_u32() << 16)
+        | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u64_le(d: [u8], at: u64) -> u64 {
+    d[at].to_u64()
+        | (d[at + 1].to_u64() << 8)
+        | (d[at + 2].to_u64() << 16)
+        | (d[at + 3].to_u64() << 24)
+        | (d[at + 4].to_u64() << 32)
+        | (d[at + 5].to_u64() << 40)
+        | (d[at + 6].to_u64() << 48)
+        | (d[at + 7].to_u64() << 56)
+}
+
+/// Validate a block's declared raw length against the file header block size and
+/// the global decode cap before any output buffer is allocated. Record-aligned
+/// blocks may extend up to the ONTR extension cap beyond the nominal block size.
+pub fn block_raw_len_ok(fh: FileHeader, bh: BlockHeader) -> bool {
+    let bs = fh.block_size.to_u64()
+    let ext: u64 = if (bh.flags & BLOCK_FLAG_RECORD_ALIGNED) != 0 {
+        ONTR_EXTENSION_CAP
+    } else {
+        0
+    }
+    let rl = bh.raw_len.to_u64()
+    rl <= bs + ext && rl <= MAX_DECODE_RAW.to_u64()
+}
+
+/// ONTZ v1 file header (16 bytes on disk).
+/// The trailing u32 of the 16-byte header is CRC32C of the first 12 bytes
+/// (it occupies the spec's `reserved` slot).
+@derive(Copy, Eq)
+pub struct FileHeader {
+    pub version: Version,
+    pub codec: FileCodec,
+    pub flags: u16,
+    pub block_size: BlockSize,
+}
+
+pub fn FileHeader.make(codec: u8, flags: u16, block_size: u32) -> FileHeader fails { ontzip.codec.CodecError } {
+    if (flags & ~FLAG_INDEX) != 0 {
+        fail .BadHeader { reason: "unknown file header flags" }
+    }
+    let c = FileCodec.check(codec) ?? { fail .BadHeader { reason: "bad file codec" } }
+    let bs = BlockSize.check(block_size) ?? { fail .BadHeader { reason: "bad block size" } }
+    FileHeader { version: Version(1), codec: c, flags: flags, block_size: bs }
+}
+
+pub fn FileHeader.encode(h: FileHeader, mut out: std.bytes.Bytes) -> () {
+    let start = out.len()
+    let v: u8 = h.version
+    let c: u8 = h.codec
+    let bs: u32 = h.block_size
+    out.push_bytes(FILE_MAGIC)
+    out.push_byte(v)
+    out.push_byte(c)
+    out.push_u16_le(h.flags)
+    out.push_u32_le(bs)
+    let crc = ontzip.checksum.crc32c(out.view_of()[start..out.len()])
+    out.push_u32_le(crc)
+}
+
+pub fn FileHeader.decode(data: [u8]) -> FileHeader fails { ontzip.codec.CodecError } {
+    if data.len() < FILE_HEADER_LEN {
+        fail .Truncated
+    }
+    if !std.bytes.eq(data[0..4], FILE_MAGIC) {
+        fail .BadMagic
+    }
+    let version = data[4]
+    let ver = Version.check(version) ?? { fail .BadVersion { version: version } }
+    let codec = data[5]
+    let c = FileCodec.check(codec) ?? { fail .BadHeader { reason: "bad file codec" } }
+    let flags = read_u16_le(data, 6)
+    if (flags & ~FLAG_INDEX) != 0 {
+        fail .BadHeader { reason: "unknown file header flags" }
+    }
+    let block_size = read_u32_le(data, 8)
+    let bs = BlockSize.check(block_size) ?? { fail .BadHeader { reason: "bad block size" } }
+    let stored_crc = read_u32_le(data, 12)
+    let computed_crc = ontzip.checksum.crc32c(data[0..12])
+    if stored_crc != computed_crc {
+        fail .ChecksumMismatch
+    }
+    FileHeader { version: ver, codec: c, flags: flags, block_size: bs }
+}
+
+/// ONTZ v1 block frame header (40 bytes on disk).
+/// The trailing u32 of the 40-byte header is CRC32C of the first 36 bytes
+/// (it occupies the spec's `reserved` slot).
+@derive(Copy, Eq)
+pub struct BlockHeader {
+    pub codec: BlockCodec,
+    pub flags: u8,
+    pub hdr_len: HdrLen,
+    pub seq: u32,
+    pub raw_len: RawLen,
+    pub comp_len: CompLen,
+    pub raw_crc32c: u32,
+    pub comp_crc32c: u32,
+    pub raw_xxh64: u64,
+}
+
+pub fn BlockHeader.encode(h: BlockHeader, mut out: std.bytes.Bytes) -> () {
+    let start = out.len()
+    let c: u8 = h.codec
+    let rl: u32 = h.raw_len
+    let cl: u32 = h.comp_len
+    let hl: u16 = h.hdr_len
+    out.push_bytes(BLOCK_MAGIC)
+    out.push_byte(c)
+    out.push_byte(h.flags)
+    out.push_u16_le(hl)
+    out.push_u32_le(h.seq)
+    out.push_u32_le(rl)
+    out.push_u32_le(cl)
+    out.push_u32_le(h.raw_crc32c)
+    out.push_u32_le(h.comp_crc32c)
+    out.push_u64_le(h.raw_xxh64)
+    let crc = ontzip.checksum.crc32c(out.view_of()[start..out.len()])
+    out.push_u32_le(crc)
+}
+
+pub fn BlockHeader.decode(data: [u8]) -> BlockHeader fails { ontzip.codec.CodecError } {
+    if data.len() < BLOCK_HEADER_LEN {
+        fail .Truncated
+    }
+    if !std.bytes.eq(data[0..4], BLOCK_MAGIC) {
+        fail .BadMagic
+    }
+    let codec = data[4]
+    let c = BlockCodec.check(codec) ?? { fail .BadHeader { reason: "bad block codec" } }
+    let flags = data[5]
+    if (flags & ~BLOCK_FLAG_RECORD_ALIGNED) != 0 {
+        fail .BadHeader { reason: "unknown block flags" }
+    }
+    let hdr_len = read_u16_le(data, 6)
+    let hl = HdrLen.check(hdr_len) ?? { fail .BadHeader { reason: "bad block header length" } }
+    let seq = read_u32_le(data, 8)
+    let raw_len = read_u32_le(data, 12)
+    let rl = RawLen.check(raw_len) ?? { fail .BadHeader { reason: "bad raw length" } }
+    let comp_len = read_u32_le(data, 16)
+    let cl = CompLen.check(comp_len) ?? { fail .BadHeader { reason: "bad comp length" } }
+    let raw_crc = read_u32_le(data, 20)
+    let comp_crc = read_u32_le(data, 24)
+    let raw_xxh = read_u64_le(data, 28)
+    let stored_crc = read_u32_le(data, 36)
+    let computed_crc = ontzip.checksum.crc32c(data[0..36])
+    if stored_crc != computed_crc {
+        fail .ChecksumMismatch
+    }
+    BlockHeader {
+        codec: c,
+        flags: flags,
+        hdr_len: hl,
+        seq: seq,
+        raw_len: rl,
+        comp_len: cl,
+        raw_crc32c: raw_crc,
+        comp_crc32c: comp_crc,
+        raw_xxh64: raw_xxh,
+    }
+}
+
+/// One index footer entry (24 bytes on disk).
+@derive(Copy, Eq)
+pub struct IndexEntry {
+    pub offset: u64,
+    pub comp_len: u32,
+    pub raw_len: u32,
+    pub raw_crc32c: u32,
+    pub codec: u8,
+    pub flags: u8,
+}
+
+pub fn IndexEntry.encode(e: IndexEntry, mut out: std.bytes.Bytes) -> () {
+    out.push_u64_le(e.offset)
+    out.push_u32_le(e.comp_len)
+    out.push_u32_le(e.raw_len)
+    out.push_u32_le(e.raw_crc32c)
+    out.push_byte(e.codec)
+    out.push_byte(e.flags)
+    out.push_u16_le(0)
+}
+
+pub fn IndexEntry.decode(data: [u8], at: u64) -> IndexEntry fails { ontzip.codec.CodecError } {
+    if at + INDEX_ENTRY_LEN > data.len() {
+        fail .Truncated
+    }
+    let offset = read_u64_le(data, at)
+    let comp_len = read_u32_le(data, at + 8)
+    let raw_len = read_u32_le(data, at + 12)
+    let raw_crc = read_u32_le(data, at + 16)
+    let codec = data[at + 20]
+    let flags = data[at + 21]
+    let reserved = read_u16_le(data, at + 22)
+    if reserved != 0 {
+        fail .BadHeader { reason: "index entry reserved not zero" }
+    }
+    if codec > 3 {
+        fail .BadHeader { reason: "index entry codec" }
+    }
+    if (flags & ~BLOCK_FLAG_RECORD_ALIGNED) != 0 {
+        fail .BadHeader { reason: "index entry flags" }
+    }
+    if raw_len == 0 || raw_len > MAX_RAW_LEN {
+        fail .BadHeader { reason: "index entry raw length" }
+    }
+    if comp_len == 0 || comp_len > MAX_COMP_LEN {
+        fail .BadHeader { reason: "index entry comp length" }
+    }
+    IndexEntry {
+        offset: offset,
+        comp_len: comp_len,
+        raw_len: raw_len,
+        raw_crc32c: raw_crc,
+        codec: codec,
+        flags: flags,
+    }
+}
+
+pub fn footer_len(n_blocks: u64) -> u64 {
+    32 + INDEX_ENTRY_LEN * n_blocks
+}
+
+pub struct IndexFooter {
+    pub entries: Vec<IndexEntry>,
+    pub total_len: u64,
+}
+
+pub fn encode_footer(entries: [IndexEntry], total_len: u64, mut out: std.bytes.Bytes) -> () {
+    let start = out.len()
+    out.push_bytes(INDEX_MAGIC)
+    out.push_u64_le(entries.len())
+    for e in entries {
+        e.encode(mut out)
+    }
+    let crc = ontzip.checksum.crc32c(out.view_of()[start..out.len()])
+    out.push_u32_le(crc)
+    out.push_u64_le(total_len)
+    out.push_bytes(FOOTER_MAGIC)
+}
+
+pub fn decode_footer(data: [u8]) -> IndexFooter fails { ontzip.codec.CodecError } {
+    if data.len() < 32 {
+        fail .Truncated
+    }
+    if !std.bytes.eq(data[0..4], INDEX_MAGIC) {
+        fail .BadMagic
+    }
+    let n_blocks = read_u64_le(data, 4)
+    if n_blocks > (std.u64.MAX - 32) / INDEX_ENTRY_LEN {
+        fail .BadHeader { reason: "footer block count overflow" }
+    }
+    let want_len = 32 + INDEX_ENTRY_LEN * n_blocks
+    if data.len() != want_len {
+        fail .BadHeader { reason: "footer length mismatch" }
+    }
+    if !std.bytes.eq(data[data.len() - 8..data.len()], FOOTER_MAGIC) {
+        fail .BadMagic
+    }
+    let stored_crc = read_u32_le(data, data.len() - 20)
+    let computed_crc = ontzip.checksum.crc32c(data[0..data.len() - 20])
+    if stored_crc != computed_crc {
+        fail .ChecksumMismatch
+    }
+    let total_len = read_u64_le(data, data.len() - 16)
+    let entries = Vec.with_capacity(n_blocks)
+    let at: u64 = 12
+    for _ in 0..n_blocks {
+        entries.push(IndexEntry.decode(data, at)?)
+        at += INDEX_ENTRY_LEN
+    }
+    IndexFooter { entries: entries, total_len: total_len }
+}
+
+/// Encoded block ready to be framed and written.
+pub struct EncodedBlock {
+    pub seq: u32,
+    pub codec: BlockCodec,
+    pub flags: u8,
+    pub raw_len: RawLen,
+    pub comp_len: CompLen,
+    pub raw_crc32c: u32,
+    pub comp_crc32c: u32,
+    pub raw_xxh64: u64,
+    pub comp: std.bytes.Bytes,
+}
+
+pub fn EncodedBlock.header(eb: EncodedBlock) -> BlockHeader {
+    BlockHeader {
+        codec: eb.codec,
+        flags: eb.flags,
+        hdr_len: HdrLen(40),
+        seq: eb.seq,
+        raw_len: eb.raw_len,
+        comp_len: eb.comp_len,
+        raw_crc32c: eb.raw_crc32c,
+        comp_crc32c: eb.comp_crc32c,
+        raw_xxh64: eb.raw_xxh64,
+    }
+}
+
+/// Encode one raw block. `codec` may be CODEC_AUTO (format-guided fallback).
+pub fn encode_block(seq: u32, codec: u8, format: u8, raw: [u8], flags: u8) -> EncodedBlock fails { ontzip.codec.CodecError } {
+    encode_block_mode(seq, codec, format, raw, flags, ontzip.codec.SIGNAL_MODE_MAX)?
+}
+
+/// Encode one raw block with an explicit signal encoder mode.
+pub fn encode_block_mode(seq: u32, codec: u8, format: u8, raw: [u8], flags: u8, signal_mode: u8) -> EncodedBlock fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty block" }
+    }
+    if n > MAX_RAW_LEN.to_u64() {
+        fail .TooLarge
+    }
+    let has_header: bool = format == ontzip.codec.FORMAT_ONTR && seq == 0
+    let raw_len = RawLen.check(n.to_u32()) ?? { fail .TooLarge }
+    let raw_crc = ontzip.checksum.crc32c(raw)
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    if codec == ontzip.codec.CODEC_STORE {
+        let comp_len = CompLen.check(n.to_u32()) ?? { fail .TooLarge }
+        let comp = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(n))
+        comp.push_bytes(raw)
+        return EncodedBlock {
+            seq: seq,
+            codec: BlockCodec(0),
+            flags: flags,
+            raw_len: raw_len,
+            comp_len: comp_len,
+            raw_crc32c: raw_crc,
+            comp_crc32c: raw_crc,
+            raw_xxh64: raw_xxh,
+            comp: comp,
+        }
+    }
+    if codec == ontzip.codec.CODEC_AUTO {
+        let comp = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(n / 2 + 64))
+        let used = ontzip.codec.encode_auto_mode_hdr(format, signal_mode, has_header, raw, mut comp)
+        if used == ontzip.codec.CODEC_STORE {
+            let comp_len = CompLen.check(n.to_u32()) ?? { fail .TooLarge }
+            let copy = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(n))
+            copy.push_bytes(raw)
+            return EncodedBlock {
+                seq: seq,
+                codec: BlockCodec(0),
+                flags: flags,
+                raw_len: raw_len,
+                comp_len: comp_len,
+                raw_crc32c: raw_crc,
+                comp_crc32c: raw_crc,
+                raw_xxh64: raw_xxh,
+                comp: copy,
+            }
+        }
+        let clen = comp.len()
+        if clen == 0 {
+            fail .Invalid { reason: "empty compressed block" }
+        }
+        if clen > MAX_COMP_LEN.to_u64() {
+            fail .TooLarge
+        }
+        let comp_len = CompLen.check(clen.to_u32()) ?? { fail .TooLarge }
+        let comp_crc = ontzip.checksum.crc32c(comp)
+        let bc = BlockCodec.check(used) ?? { fail .Unsupported { codec: used } }
+        return EncodedBlock {
+            seq: seq,
+            codec: bc,
+            flags: flags,
+            raw_len: raw_len,
+            comp_len: comp_len,
+            raw_crc32c: raw_crc,
+            comp_crc32c: comp_crc,
+            raw_xxh64: raw_xxh,
+            comp: comp,
+        }
+    }
+    let bc = BlockCodec.check(codec) ?? { fail .Unsupported { codec: codec } }
+    let comp = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(n / 2 + 64))
+    ontzip.codec.encode_into_mode_hdr(codec, signal_mode, has_header, raw, mut comp)?
+    let clen = comp.len()
+    if clen == 0 {
+        fail .Invalid { reason: "empty compressed block" }
+    }
+    if clen > MAX_COMP_LEN.to_u64() {
+        fail .TooLarge
+    }
+    let comp_len = CompLen.check(clen.to_u32()) ?? { fail .TooLarge }
+    let comp_crc = ontzip.checksum.crc32c(comp)
+    EncodedBlock {
+        seq: seq,
+        codec: bc,
+        flags: flags,
+        raw_len: raw_len,
+        comp_len: comp_len,
+        raw_crc32c: raw_crc,
+        comp_crc32c: comp_crc,
+        raw_xxh64: raw_xxh,
+        comp: comp,
+    }
+}
+
+/// Decoded block with verified raw bytes.
+pub struct DecodedBlock {
+    pub seq: u32,
+    pub codec: u8,
+    pub flags: u8,
+    pub raw: std.bytes.Bytes,
+}
+
+/// Decode one block from an owned compressed payload, verifying comp CRC,
+/// raw length, raw CRC32C and raw XXH64. STORE reuses `comp` without copying.
+pub fn decode_block_owned(header: BlockHeader, move comp: std.bytes.Bytes) -> DecodedBlock fails { ontzip.codec.CodecError } {
+    let codec: u8 = header.codec
+    let rl: u32 = header.raw_len
+    let cl: u32 = header.comp_len
+    let raw_len = rl.to_u64()
+    if raw_len > MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != cl.to_u64() {
+        fail .Invalid { reason: "compressed length mismatch" }
+    }
+    let comp_crc = ontzip.checksum.crc32c(comp)
+    if comp_crc != header.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    if codec == ontzip.codec.CODEC_STORE {
+        if comp.len() != raw_len {
+            fail .Invalid { reason: "store raw length mismatch" }
+        }
+        if header.raw_crc32c != comp_crc {
+            fail .ChecksumMismatch
+        }
+        let x = ontzip.checksum.xxh64_default(comp)
+        if x != header.raw_xxh64 {
+            fail .ChecksumMismatch
+        }
+        return DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: comp }
+    }
+    let raw = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(raw_len))
+    ontzip.codec.decode_into(codec, comp, raw_len, mut raw)?
+    if raw.len() != raw_len {
+        fail .Invalid { reason: "decoded raw length mismatch" }
+    }
+    let raw_crc = ontzip.checksum.crc32c(raw)
+    if raw_crc != header.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    if raw_xxh != header.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+}
+
+/// Decode one block from a borrowed compressed payload.
+pub fn decode_block_slice(header: BlockHeader, comp: [u8]) -> DecodedBlock fails { ontzip.codec.CodecError } {
+    let codec: u8 = header.codec
+    let rl: u32 = header.raw_len
+    let cl: u32 = header.comp_len
+    let raw_len = rl.to_u64()
+    if raw_len > MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != cl.to_u64() {
+        fail .Invalid { reason: "compressed length mismatch" }
+    }
+    let comp_crc = ontzip.checksum.crc32c(comp)
+    if comp_crc != header.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(raw_len))
+    if codec == ontzip.codec.CODEC_STORE {
+        if comp.len() != raw_len {
+            fail .Invalid { reason: "store raw length mismatch" }
+        }
+        if header.raw_crc32c != comp_crc {
+            fail .ChecksumMismatch
+        }
+        let x = ontzip.checksum.xxh64_default(comp)
+        if x != header.raw_xxh64 {
+            fail .ChecksumMismatch
+        }
+        raw.push_bytes(comp)
+        return DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+    }
+    ontzip.codec.decode_into(codec, comp, raw_len, mut raw)?
+    if raw.len() != raw_len {
+        fail .Invalid { reason: "decoded raw length mismatch" }
+    }
+    let raw_crc = ontzip.checksum.crc32c(raw)
+    if raw_crc != header.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    if raw_xxh != header.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+}
+
+/// Decode one block from a borrowed compressed payload using hardware CRC32C.
+pub fn decode_block_slice_hw(header: BlockHeader, comp: [u8]) -> DecodedBlock needs { ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
+    let codec: u8 = header.codec
+    let rl: u32 = header.raw_len
+    let cl: u32 = header.comp_len
+    let raw_len = rl.to_u64()
+    if raw_len > MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != cl.to_u64() {
+        fail .Invalid { reason: "compressed length mismatch" }
+    }
+    let comp_crc = ontzip.checksum.CrcHw.crc32c_hw(0, comp)
+    if comp_crc != header.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(raw_len))
+    if codec == ontzip.codec.CODEC_STORE {
+        if comp.len() != raw_len {
+            fail .Invalid { reason: "store raw length mismatch" }
+        }
+        if header.raw_crc32c != comp_crc {
+            fail .ChecksumMismatch
+        }
+        let x = ontzip.checksum.xxh64_default(comp)
+        if x != header.raw_xxh64 {
+            fail .ChecksumMismatch
+        }
+        raw.push_bytes(comp)
+        return DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+    }
+    ontzip.codec.decode_into(codec, comp, raw_len, mut raw)?
+    if raw.len() != raw_len {
+        fail .Invalid { reason: "decoded raw length mismatch" }
+    }
+    let raw_crc = ontzip.checksum.CrcHw.crc32c_hw(0, raw)
+    if raw_crc != header.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    if raw_xxh != header.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+}
+
+/// Decode one block from a borrowed compressed payload.
+pub fn decode_block(header: BlockHeader, comp: [u8]) -> DecodedBlock fails { ontzip.codec.CodecError } {
+    decode_block_slice(header, comp)?
+}
+
+/// Append a framed block (40-byte header + payload) to `out` and return its index entry.
+pub fn append_block(mut out: std.bytes.Bytes, eb: EncodedBlock) -> IndexEntry {
+    let offset = out.len()
+    let hdr = eb.header()
+    hdr.encode(mut out)
+    out.push_bytes(eb.comp)
+    let cl: u32 = eb.comp_len
+    let rl: u32 = eb.raw_len
+    let c: u8 = eb.codec
+    IndexEntry {
+        offset: offset,
+        comp_len: cl,
+        raw_len: rl,
+        raw_crc32c: eb.raw_crc32c,
+        codec: c,
+        flags: eb.flags,
+    }
+}
+
+/// In-memory decode of a complete ONTZ v1 container, verifying every block,
+/// sequence number, and (when present) the index footer.
+pub fn decode_container_bytes(data: [u8]) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+    if data.len() < FILE_HEADER_LEN {
+        fail .Truncated
+    }
+    let fh = FileHeader.decode(data[0..16])?
+    let out = std.bytes.Bytes.with_capacity(data.len())
+    let entries = Vec.new()
+    let pos: u64 = FILE_HEADER_LEN
+    let seq: u32 = 0
+    loop {
+        if pos == data.len() {
+            break
+        }
+        if pos + 4 > data.len() {
+            fail .Truncated
+        }
+        if std.bytes.eq(data[pos..pos + 4], INDEX_MAGIC) {
+            break
+        }
+        if pos + BLOCK_HEADER_LEN > data.len() {
+            fail .Truncated
+        }
+        let bh = BlockHeader.decode(data[pos..pos + BLOCK_HEADER_LEN])?
+        if bh.seq != seq {
+            fail .Invalid { reason: "block sequence mismatch" }
+        }
+        if !block_raw_len_ok(fh, bh) {
+            fail .Invalid { reason: "raw length exceeds block size" }
+        }
+        let cl: u32 = bh.comp_len
+        let cl64 = cl.to_u64()
+        if pos + BLOCK_HEADER_LEN + cl64 > data.len() {
+            fail .Truncated
+        }
+        let comp = data[pos + BLOCK_HEADER_LEN..pos + BLOCK_HEADER_LEN + cl64]
+        let dec = decode_block(bh, comp)?
+        out.push_bytes(dec.raw)
+        let rl: u32 = bh.raw_len
+        let bc: u8 = bh.codec
+        entries.push(IndexEntry {
+            offset: pos,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: bh.raw_crc32c,
+            codec: bc,
+            flags: bh.flags,
+        })
+        pos += BLOCK_HEADER_LEN + cl64
+        seq += 1
+    }
+    if (fh.flags & FLAG_INDEX) != 0 {
+        if pos >= data.len() {
+            fail .Truncated
+        }
+        let footer = decode_footer(data[pos..])?
+        if footer.total_len != data.len() {
+            fail .Invalid { reason: "footer total length mismatch" }
+        }
+        if footer.entries.len() != entries.len() {
+            fail .Invalid { reason: "footer block count mismatch" }
+        }
+        for i in 0..entries.len() {
+            let a = entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                fail .Invalid { reason: "footer entry mismatch" }
+            }
+        }
+        pos = data.len()
+    }
+    if pos != data.len() {
+        fail .Invalid { reason: "trailing bytes after blocks" }
+    }
+    out
+}

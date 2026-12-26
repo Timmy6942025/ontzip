@@ -1,0 +1,4 @@
+Package {
+    name: "xcompile_broken"
+    entry: "xcompile_broken.main"
+}

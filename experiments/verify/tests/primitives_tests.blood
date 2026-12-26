@@ -1,0 +1,370 @@
+namespace verify_exp.tests
+
+// ---------------------------------------------------------------------------
+// CRC32C known vectors + streaming equivalence
+// ---------------------------------------------------------------------------
+
+test "crc32c known RFC 3720 vectors" {
+    assert verify_exp.crc32c(b"") == 0x00000000u32
+    assert verify_exp.crc32c(b"123456789") == 0xe3069283u32
+    let zeros: [u8; 32] = [0u8; 32]
+    assert verify_exp.crc32c(zeros) == 0x8a9136aau32
+    let ones: [u8; 32] = [0xffu8; 32]
+    assert verify_exp.crc32c(ones) == 0x62a8ab43u32
+    let asc: [u8; 32] = [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    assert verify_exp.crc32c(asc) == 0x46dd794eu32
+    let desc: [u8; 32] = [31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+    assert verify_exp.crc32c(desc) == 0x113fdb5cu32
+}
+
+test "crc32c matches std.hash oracle" {
+    verify.property(name: "crc32c_oracle", seed: 0x1234u64, trials: 200u64) { mut t =>
+        let data = t.bytes(300u64)
+        verify_exp.crc32c(data.view_of()) == std.hash.crc32c(data.view_of())
+    }
+}
+
+test "crc32c streaming equivalence across random splits" {
+    verify.property(name: "crc32c_stream", seed: 0x5678u64, trials: 200u64) { mut t =>
+        let data = t.bytes(300u64)
+        let n: u64 = data.len()
+        let whole: u32 = verify_exp.crc32c(data.view_of())
+        let c: verify_exp.Crc32c = verify_exp.Crc32c.new()
+        let at: u64 = 0u64
+        while at < n {
+            let take: u64 = t.uint_span(0u64, 17u64)
+            let end: u64 = if at + take < n { at + take } else { n }
+            c.update(data.view_of()[at..end])
+            at = end
+        }
+        let streamed: u32 = c.finish()
+        let split: u64 = t.uint_span(0u64, n)
+        let chained: u32 = verify_exp.crc32c_from(verify_exp.crc32c(data.view_of()[0..split]), data.view_of()[split..n])
+        streamed == whole && chained == whole
+    }
+}
+
+// ---------------------------------------------------------------------------
+// XXH64 known vectors + streaming equivalence
+// ---------------------------------------------------------------------------
+
+test "xxh64 known vectors" {
+    assert verify_exp.xxh64(b"", 0u64) == 0xef46db3751d8e999u64
+    assert verify_exp.xxh64(b"a", 0u64) == 0xd24ec4f1a98c6e5bu64
+    assert verify_exp.xxh64(b"abc", 0u64) == 0x44bc2cf5ad770999u64
+    assert verify_exp.xxh64(b"123456789", 0u64) == 0x8cb841db40e6ae83u64
+    assert verify_exp.xxh64(b"hello world", 0u64) == 0x45ab6734b21e6968u64
+    let seq32: [u8; 32] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    assert verify_exp.xxh64(seq32, 0u64) == 0xcbf59c5116ff32b4u64
+    let seq100: [u8; 100] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]
+    assert verify_exp.xxh64(seq100, 0u64) == 0x6ac1e58032166597u64
+    let seed: u64 = 0x9E3779B185EBCA87u64
+    assert verify_exp.xxh64(b"", seed) == 0x6ec6d05f61c7e7a7u64
+    assert verify_exp.xxh64(b"abc", seed) == 0xa7cb2aac405e36c7u64
+    assert verify_exp.xxh64(b"123456789", seed) == 0x3005bb411ed586b8u64
+}
+
+test "xxh64 matches std.hash oracle" {
+    verify.property(name: "xxh64_oracle", seed: 0x9abcu64, trials: 200u64) { mut t =>
+        let data = t.bytes(300u64)
+        let seed: u64 = t.draw<u64>()
+        verify_exp.xxh64(data.view_of(), seed) == std.hash.xxh64(data.view_of(), seed)
+    }
+}
+
+test "xxh64 streaming equivalence across random splits" {
+    verify.property(name: "xxh64_stream", seed: 0xdef0u64, trials: 200u64) { mut t =>
+        let data = t.bytes(300u64)
+        let seed: u64 = t.draw<u64>()
+        let n: u64 = data.len()
+        let whole: u64 = verify_exp.xxh64(data.view_of(), seed)
+        let h: verify_exp.Xxh64 = verify_exp.Xxh64.new(seed)
+        let at: u64 = 0u64
+        while at < n {
+            let take: u64 = t.uint_span(0u64, 37u64)
+            let end: u64 = if at + take < n { at + take } else { n }
+            h.update(data.view_of()[at..end])
+            at = end
+        }
+        h.finish() == whole
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Zigzag + varint
+// ---------------------------------------------------------------------------
+
+test "zigzag known values" {
+    assert verify_exp.zigzag_encode(0i64) == 0u64
+    assert verify_exp.zigzag_encode(-1i64) == 1u64
+    assert verify_exp.zigzag_encode(1i64) == 2u64
+    assert verify_exp.zigzag_encode(-2i64) == 3u64
+    assert verify_exp.zigzag_encode(2i64) == 4u64
+    assert verify_exp.zigzag_encode(std.i64.MAX) == 0xfffffffffffffffeu64
+    assert verify_exp.zigzag_encode(std.i64.MIN) == 0xffffffffffffffffu64
+    assert verify_exp.zigzag_decode(0u64) == 0i64
+    assert verify_exp.zigzag_decode(1u64) == -1i64
+    assert verify_exp.zigzag_decode(0xffffffffffffffffu64) == std.i64.MIN
+    assert verify_exp.zigzag_decode(0xfffffffffffffffeu64) == std.i64.MAX
+}
+
+test "zigzag round-trip" {
+    verify.property(name: "zigzag_roundtrip", seed: 0x2468u64, trials: 300u64) { mut t =>
+        let v: i64 = t.draw<i64>()
+        verify_exp.zigzag_decode(verify_exp.zigzag_encode(v)) == v
+    }
+}
+
+test "varint known encodings" {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.write_varint(mut b, 0u64)
+    assert b.len() == 1u64 && b.byte(0u64) == 0u8
+    b.clear()
+    verify_exp.write_varint(mut b, 127u64)
+    assert b.len() == 1u64 && b.byte(0u64) == 0x7fu8
+    b.clear()
+    verify_exp.write_varint(mut b, 128u64)
+    assert b.len() == 2u64 && b.byte(0u64) == 0x80u8 && b.byte(1u64) == 0x01u8
+    b.clear()
+    verify_exp.write_varint(mut b, 300u64)
+    assert b.len() == 2u64 && b.byte(0u64) == 0xacu8 && b.byte(1u64) == 0x02u8
+    b.clear()
+    verify_exp.write_varint(mut b, std.u64.MAX)
+    assert b.len() == 10u64 && b.byte(9u64) == 0x01u8
+    assert verify_exp.varint_len(std.u64.MAX) == 10u64
+}
+
+priv fn varint_roundtrip(v: u64) -> bool {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.write_varint(mut b, v)
+    let data: [u8] = b.view_of()
+    let at: u64 = 0u64
+    let got: u64 = 0u64
+    let ok: bool = try {
+        got = verify_exp.read_varint(data, mut at)?
+        true
+    } catch {
+        e => verify_exp.error_status(e) != 2u8
+    }
+    ok && got == v && at == data.len() && verify_exp.varint_len(v) == data.len()
+}
+
+test "varint round-trip" {
+    verify.property(name: "varint_roundtrip", seed: 0x1357u64, trials: 300u64) { mut t =>
+        let v: u64 = t.draw<u64>()
+        varint_roundtrip(v)
+    }
+}
+
+test "varint edge values round-trip" {
+    assert varint_roundtrip(0u64)
+    assert varint_roundtrip(1u64)
+    assert varint_roundtrip(127u64)
+    assert varint_roundtrip(128u64)
+    assert varint_roundtrip(16383u64)
+    assert varint_roundtrip(16384u64)
+    assert varint_roundtrip(0xffffffffu64)
+    assert varint_roundtrip(0xffffffffffffffffu64)
+    assert varint_roundtrip(0x8000000000000000u64)
+}
+
+test "varint rejects truncation, overlong and overflow cleanly" {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    verify_exp.write_varint(mut b, 300u64)
+    let data: [u8] = b.view_of()
+    let at: u64 = 0u64
+    let truncated: bool = try {
+        let _ = verify_exp.read_varint(data[0..1], mut at)?
+        false
+    } catch {
+        e => verify_exp.error_status(e) == 2u8
+    }
+    assert truncated
+    let overlong: [u8; 2] = [0x80u8, 0x00u8]
+    let at2: u64 = 0u64
+    let rejected: bool = try {
+        let _ = verify_exp.read_varint(overlong, mut at2)?
+        false
+    } catch {
+        e => verify_exp.error_status(e) == 2u8
+    }
+    assert rejected
+    let overflow: [u8; 10] = [0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0x02u8]
+    let at3: u64 = 0u64
+    let rejected2: bool = try {
+        let _ = verify_exp.read_varint(overflow, mut at3)?
+        false
+    } catch {
+        e => verify_exp.error_status(e) == 2u8
+    }
+    assert rejected2
+}
+
+// ---------------------------------------------------------------------------
+// Bit writer / reader
+// ---------------------------------------------------------------------------
+
+test "bit writer/reader known layout" {
+    let w: verify_exp.BitWriter = verify_exp.BitWriter.new()
+    w.write_bits(0b101u64, 3u64)
+    w.write_bits(0b11110000u64, 8u64)
+    let b: std.bytes.Bytes = w.finish()
+    assert b.len() == 2u64
+    assert b.byte(0u64) == 0b10000101u8
+    assert b.byte(1u64) == 0b00000111u8
+    let r: verify_exp.BitReader = verify_exp.BitReader.new()
+    let data: [u8] = b.view_of()
+    let x: u64 = try { r.read_bits(data, 3u64)? } catch { e => if verify_exp.error_status(e) == 2u8 { 0u64 } else { 0u64 } }
+    let y: u64 = try { r.read_bits(data, 8u64)? } catch { e => if verify_exp.error_status(e) == 2u8 { 0u64 } else { 0u64 } }
+    assert x == 0b101u64
+    assert y == 0b11110000u64
+    assert r.remaining_bits(data) == 5u64
+}
+
+test "bit writer/reader round-trip" {
+    verify.property(name: "bits_roundtrip", seed: 0x4242u64, trials: 200u64) { mut t =>
+        let count: u64 = t.uint_span(0u64, 24u64)
+        let vals: Vec<u64> = []
+        let widths: Vec<u64> = []
+        let w: verify_exp.BitWriter = verify_exp.BitWriter.new()
+        let total_bits: u64 = 0u64
+        let i: u64 = 0u64
+        while i < count {
+            let width: u64 = t.uint_span(0u64, 64u64)
+            let v: u64 = t.draw<u64>()
+            let mask: u64 = if width == 0u64 { 0u64 } else if width == 64u64 { 0xffffffffffffffffu64 } else { (1u64 << width) - 1u64 }
+            let masked: u64 = v & mask
+            w.write_bits(masked, width)
+            vals.push(masked)
+            widths.push(width)
+            total_bits += width
+            i += 1u64
+        }
+        let b: std.bytes.Bytes = w.finish()
+        let data: [u8] = b.view_of()
+        if data.len() != (total_bits + 7u64) / 8u64 {
+            return false
+        }
+        let r: verify_exp.BitReader = verify_exp.BitReader.new()
+        let ok: bool = true
+        let j: u64 = 0u64
+        while j < count {
+            let got: u64 = 0u64
+            let read_ok: bool = try {
+                got = r.read_bits(data, widths[j])?
+                true
+            } catch {
+                e => verify_exp.error_status(e) != 2u8
+            }
+            if !read_ok || got != vals[j] {
+                ok = false
+            }
+            j += 1u64
+        }
+        ok && r.remaining_bits(data) == (total_bits + 7u64) / 8u64 * 8u64 - total_bits
+    }
+}
+
+test "bit reader rejects truncation cleanly" {
+    let r: verify_exp.BitReader = verify_exp.BitReader.new()
+    let data: [u8; 1] = [0xffu8]
+    let rejected: bool = try {
+        let _ = r.read_bits(data, 9u64)?
+        false
+    } catch {
+        e => verify_exp.error_status(e) == 2u8
+    }
+    assert rejected
+}
+
+// ---------------------------------------------------------------------------
+// rANS
+// ---------------------------------------------------------------------------
+
+priv fn rans_roundtrip(data: [u8], counts: [u64; 256]) -> bool {
+    let model: verify_exp.RansModel = verify_exp.rans_build_model(counts) ?? return false
+    let comp: std.bytes.Bytes = std.bytes.Bytes.new()
+    let enc_ok: bool = try {
+        verify_exp.rans_encode(data, model, mut comp)?
+        true
+    } catch {
+        e => verify_exp.error_status(e) != 2u8
+    }
+    if !enc_ok {
+        return false
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let dec_ok: bool = try {
+        verify_exp.rans_decode(comp.view_of(), data.len(), model, mut out)?
+        true
+    } catch {
+        e => verify_exp.error_status(e) != 2u8
+    }
+    if !dec_ok || out.len() != data.len() {
+        return false
+    }
+    let a: [u8] = data
+    let b: [u8] = out.view_of()
+    let k: u64 = 0u64
+    while k < data.len() {
+        if a[k] != b[k] {
+            return false
+        }
+        k += 1u64
+    }
+    true
+}
+
+test "rans round-trip on random distributions" {
+    verify.property(name: "rans_roundtrip", seed: 0x7777u64, trials: 120u64) { mut t =>
+        let alphabet: u64 = t.uint_span(1u64, 16u64)
+        let s: u64 = 0u64
+        while s < alphabet {
+            let _w: u64 = t.uint_span(1u64, 1000u64)
+            s += 1u64
+        }
+        let n: u64 = t.uint_span(0u64, 400u64)
+        let data: Vec<u8> = Vec.with_capacity(n)
+        let counts: [u64; 256] = [0u64; 256]
+        let i: u64 = 0u64
+        while i < n {
+            let sym: u8 = t.uint_span(0u64, alphabet - 1u64).to_u8()
+            data.push(sym)
+            counts[sym.to_u64()] += 1u64
+            i += 1u64
+        }
+        rans_roundtrip(data.view_of(), counts)
+    }
+}
+
+test "rans single-symbol and skewed distributions" {
+    let counts: [u64; 256] = [0u64; 256]
+    counts[65] = 1000u64
+    let data: [u8; 64] = [65u8; 64]
+    assert rans_roundtrip(data, counts)
+    let counts2: [u64; 256] = [0u64; 256]
+    counts2[0] = 999u64
+    counts2[255] = 1u64
+    let data2: [u8; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255]
+    assert rans_roundtrip(data2, counts2)
+}
+
+test "rans decode rejects corrupted payloads cleanly" {
+    verify.property(name: "rans_fuzz", seed: 0x8888u64, trials: 200u64) { mut t =>
+        let counts: [u64; 256] = [0u64; 256]
+        counts[0] = 500u64
+        counts[1] = 300u64
+        counts[2] = 200u64
+        let model: verify_exp.RansModel = verify_exp.rans_build_model(counts) ?? return false
+        let comp = t.bytes(64u64)
+        let raw_len: u64 = t.uint_span(0u64, 64u64)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let ok: bool = try {
+            verify_exp.rans_decode(comp.view_of(), raw_len, model, mut out)?
+            out.len() == raw_len
+        } catch {
+            e => verify_exp.error_status(e) == 2u8
+        }
+        ok
+    }
+}

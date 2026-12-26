@@ -1,0 +1,206 @@
+namespace sigspd
+
+pub const STREAM_MAGIC: [u8; 4] = ['S', 'F', 'S', 'F']
+pub const FRAME_MAGIC: [u8; 4] = ['S', 'F', 'S', 'B']
+pub const STREAM_HDR_LEN: u64 = 16
+pub const FRAME_HDR_LEN: u64 = 20
+pub const DEFAULT_BLOCK: u64 = 8_388_608
+pub const READ_CHUNK: u64 = 1_048_576
+
+pub fn write_stream_header(mode: u8, block_size: u64, mut out: std.bytes.Bytes) {
+    out.push_bytes(STREAM_MAGIC)
+    out.push_byte(1)
+    out.push_byte(mode)
+    out.push_byte(CHUNK_LOG2)
+    out.push_byte(0)
+    out.push_u32_le(block_size.to_u32())
+    out.push_u32_le(0)
+}
+
+/// Encode one raw ONTR block into a frame (20-byte header + compressed block) on stdout.
+fn write_frame(raw: [u8], has_header: bool, mode: u8, mut comp: std.bytes.Bytes) needs { std.sys.Stdio } fails { CodecError, std.sys.IoError } {
+    comp.clear()
+    encode_block_mode(raw, has_header, mode, mut comp)?
+    let raw_crc = std.hash.crc32c(raw)
+    let comp_crc = std.hash.crc32c(comp.view_of())
+    let hdr = std.bytes.Bytes.with_capacity(FRAME_HDR_LEN)
+    hdr.push_bytes(FRAME_MAGIC)
+    hdr.push_u32_le(raw.len().to_u32())
+    hdr.push_u32_le(comp.len().to_u32())
+    hdr.push_u32_le(raw_crc)
+    hdr.push_u32_le(comp_crc)
+    std.sys.Stdio.write_out(hdr.view_of())?
+    std.sys.Stdio.write_out(comp.view_of())?
+}
+
+/// Streaming encoder: reads an ONTR stream from stdin, writes SFSF frames to stdout.
+/// Splits at record boundaries into blocks of at least block_size raw bytes.
+pub fn encode_stream(mode: u8, block_size: u64) needs { std.sys.Stdio } fails { CodecError, std.sys.IoError } {
+    let buf = std.bytes.Bytes.with_capacity(block_size + 2_097_152)
+    let eof = false
+    while buf.len() < ONTR_HEADER && !eof {
+        let n = std.sys.Stdio.read_in_max(mut buf, READ_CHUNK)?
+        if n == 0 {
+            eof = true
+        }
+    }
+    if buf.len() < ONTR_HEADER {
+        fail .Invalid { reason: "empty or short ONTR input" }
+    }
+    if buf.byte(0) != 'O' || buf.byte(1) != 'N' || buf.byte(2) != 'T' || buf.byte(3) != 'R' {
+        fail .BadMagic
+    }
+    if rd_u32(buf.view_of(), 4) != 1 {
+        fail .BadVersion { version: buf.byte(4) }
+    }
+    let hdr = std.bytes.Bytes.with_capacity(STREAM_HDR_LEN)
+    write_stream_header(mode, block_size, mut hdr)
+    std.sys.Stdio.write_out(hdr.view_of())?
+    let comp = std.bytes.Bytes.with_capacity(block_size / 2 + 65536)
+    let pos: u64 = ONTR_HEADER
+    let block_start: u64 = 0
+    let first = true
+    while true {
+        let need_meta = pos + READ_META
+        while buf.len() < need_meta && !eof {
+            let n = std.sys.Stdio.read_in_max(mut buf, READ_CHUNK)?
+            if n == 0 {
+                eof = true
+            }
+        }
+        if buf.len() < need_meta {
+            break
+        }
+        let ns = rd_u32(buf.view_of(), pos + 50).to_u64()
+        let need = pos + READ_META + ns * 2
+        while buf.len() < need && !eof {
+            let n = std.sys.Stdio.read_in_max(mut buf, READ_CHUNK)?
+            if n == 0 {
+                eof = true
+            }
+        }
+        if buf.len() < need {
+            fail .Truncated
+        }
+        pos = need
+        if pos - block_start >= block_size {
+            write_frame(buf.view_of()[block_start..pos], first, mode, mut comp)?
+            first = false
+            let rem = buf.len() - pos
+            if rem == 0 {
+                buf.truncate(0)
+                pos = 0
+                block_start = 0
+            } else if pos >= rem {
+                buf.copy_within(0, pos, rem)
+                buf.truncate(rem)
+                pos = 0
+                block_start = 0
+            } else {
+                block_start = pos
+            }
+        }
+    }
+    if block_start < buf.len() {
+        write_frame(buf.view_of()[block_start..buf.len()], first, mode, mut comp)?
+        first = false
+    }
+    if first {
+        fail .Invalid { reason: "no ONTR block produced" }
+    }
+}
+
+struct InBuf {
+    buf: std.bytes.Bytes
+    pos: u64
+    eof: bool
+}
+
+fn inbuf_fill(mut r: InBuf, need: u64) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    while r.buf.len() - r.pos < need && !r.eof {
+        let n = std.sys.Stdio.read_in_max(mut r.buf, READ_CHUNK)?
+        if n == 0 {
+            r.eof = true
+        }
+    }
+    r.buf.len() - r.pos >= need
+}
+
+fn inbuf_compact(mut r: InBuf) {
+    if r.pos == 0 {
+        return
+    }
+    let rem = r.buf.len() - r.pos
+    if rem == 0 {
+        r.buf.truncate(0)
+        r.pos = 0
+    } else if r.pos >= rem {
+        r.buf.copy_within(0, r.pos, rem)
+        r.buf.truncate(rem)
+        r.pos = 0
+    }
+}
+
+/// Streaming decoder: reads SFSF frames from stdin, writes raw ONTR bytes to stdout.
+/// Each frame is decoded with up to `threads` chunk-range workers.
+pub fn decode_stream(threads: u64) needs { std.sys.Stdio, std.sys.Env, std.tasks.Tasks } fails { CodecError, std.sys.IoError } {
+    let r = InBuf { buf: std.bytes.Bytes.with_capacity(4_194_304), pos: 0, eof: false }
+    if !inbuf_fill(mut r, STREAM_HDR_LEN)? {
+        fail .Truncated
+    }
+    let hv = r.buf.view_of()
+    if hv[0] != STREAM_MAGIC[0] || hv[1] != STREAM_MAGIC[1] || hv[2] != STREAM_MAGIC[2] || hv[3] != STREAM_MAGIC[3] {
+        fail .BadMagic
+    }
+    if hv[4] != 1 {
+        fail .BadVersion { version: hv[4] }
+    }
+    let mode = hv[5]
+    if mode != MODE_RICE && mode != MODE_RANS {
+        fail .Invalid { reason: "unknown stream mode" }
+    }
+    r.pos = STREAM_HDR_LEN
+    let raw = std.bytes.Bytes.with_capacity(DEFAULT_BLOCK + 2_097_152)
+    let comp_ns: u64 = 0
+    while true {
+        if !inbuf_fill(mut r, FRAME_HDR_LEN)? {
+            if r.buf.len() - r.pos == 0 {
+                break
+            }
+            fail .Truncated
+        }
+        let fv = r.buf.view_of()
+        let fp = r.pos
+        if fv[fp] != FRAME_MAGIC[0] || fv[fp + 1] != FRAME_MAGIC[1] || fv[fp + 2] != FRAME_MAGIC[2] || fv[fp + 3] != FRAME_MAGIC[3] {
+            fail .BadMagic
+        }
+        let raw_len = rd_u32(fv, fp + 4).to_u64()
+        let comp_len = rd_u32(fv, fp + 8).to_u64()
+        let raw_crc = rd_u32(fv, fp + 12)
+        let comp_crc = rd_u32(fv, fp + 16)
+        r.pos = fp + FRAME_HDR_LEN
+        if !inbuf_fill(mut r, comp_len)? {
+            fail .Truncated
+        }
+        let cv = r.buf.view_of()
+        let cp = r.pos
+        let comp_slice = cv[cp..cp + comp_len]
+        if std.hash.crc32c(comp_slice) != comp_crc {
+            fail .Invalid { reason: "frame compressed crc mismatch" }
+        }
+        raw.clear()
+        let tc0 = std.perf.now_ns()
+        decode_block_parallel(comp_slice, raw_len, threads, mut raw)?
+        let tc1 = std.perf.now_ns()
+        comp_ns += tc1 - tc0
+        if std.hash.crc32c(raw.view_of()) != raw_crc {
+            fail .Invalid { reason: "frame raw crc mismatch" }
+        }
+        std.sys.Stdio.write_out(raw.view_of())?
+        r.pos = cp + comp_len
+        inbuf_compact(mut r)
+    }
+    if (std.sys.Env.var("SIGSPD_STATS") ?? "") == "1" {
+        std.sys.Stdio.eprintln("ontz-bench decode_compute_ns=${comp_ns}")
+    }
+}

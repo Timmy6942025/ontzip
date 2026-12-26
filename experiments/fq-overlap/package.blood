@@ -1,0 +1,5 @@
+Package {
+    name: "fq-overlap"
+    version: "0.1.0"
+    entry: "fqoverlap.main"
+}

@@ -1,0 +1,33 @@
+namespace spinew
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let path = "/Users/Timothy/.capy/work/spine/wtest_blood"
+    let n: u64 = 2_500_000
+    let buf = std.bytes.Bytes.with_capacity(n)
+    for i in 0..n {
+        buf.push_byte((i % 251).to_u8())
+    }
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate) ?? { return 1 }
+    defer std.sys.Fs.close_quiet(move fd)
+    let t0 = std.perf.now_ns()
+    let off: u64 = 0
+    let k: u64 = 0
+    while k < 55 {
+        let w = std.sys.Fs.write_at(fd, off, buf.view_of()) ?? { return 2 }
+        off += w
+        k += 1
+    }
+    let t1 = std.perf.now_ns()
+    let fd2 = std.sys.Fs.open(path, std.sys.OpenHow.Truncate) ?? { return 3 }
+    defer std.sys.Fs.close_quiet(move fd2)
+    let t2 = std.perf.now_ns()
+    let k2: u64 = 0
+    while k2 < 55 {
+        std.sys.Fs.write_all(fd2, buf.view_of()) ?? { return 4 }
+        k2 += 1
+    }
+    let t3 = std.perf.now_ns()
+    std.sys.Stdio.eprintln("write_at: ${(off.to_f64()*1000.0)/(t1-t0).to_f64()} MB/s (${t1-t0} ns) bytes=$off")
+    std.sys.Stdio.eprintln("write_all: ${(off.to_f64()*1000.0)/(t3-t2).to_f64()} MB/s (${t3-t2} ns)")
+    0
+}

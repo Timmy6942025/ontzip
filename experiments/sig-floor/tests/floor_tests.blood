@@ -1,0 +1,11 @@
+namespace sig_floor.floor_tests
+
+test "target and bound arithmetic" {
+    assert sig_floor.target_bytes(sig_floor.SAMPLES, sig_floor.TARGET_BITS_X10000) == sig_floor.TARGET_BYTES
+    assert sig_floor.target_bytes(sig_floor.SAMPLES, sig_floor.FREE_SIDE_INFO_BITS_X10000) == sig_floor.FREE_SIDE_INFO_BYTES
+    assert sig_floor.target_bytes(sig_floor.SAMPLES, sig_floor.FREE_SEG_PLUS_SIGMA_BITS_X10000) == sig_floor.FREE_SEG_PLUS_SIGMA_BYTES
+    assert sig_floor.BEST_CODEC_BYTES == 56_229_696
+    assert sig_floor.FREE_SIDE_INFO_BYTES < sig_floor.TARGET_BYTES
+    assert sig_floor.FREE_SEG_PLUS_SIGMA_BYTES > sig_floor.TARGET_BYTES
+    assert sig_floor.BEST_CODEC_BYTES > sig_floor.TARGET_BYTES
+}

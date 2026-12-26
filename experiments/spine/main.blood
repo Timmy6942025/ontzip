@@ -1,0 +1,24 @@
+namespace spine_exp
+
+pub struct R { pub buf: std.bytes.Bytes }
+
+priv fn R.ensure_cap(mut r: R, need: u64) -> () {
+    if r.buf.cap() < need {
+        let nb = std.bytes.Bytes.with_capacity(need)
+        nb.push_bytes(r.buf)
+        r.buf = nb
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let r = R { buf: std.bytes.Bytes.with_capacity(8_388_608) }
+    r.buf.push_byte(1)
+    std.sys.Stdio.eprintln("start rss=${std.perf.rss_bytes() ?? 0}")
+    r.ensure_cap(8_870_376)
+    std.sys.Stdio.eprintln("after ensure rss=${std.perf.rss_bytes() ?? 0} cap=${r.buf.cap()}")
+    let blk = std.mem.take(mut r.buf)
+    std.sys.Stdio.eprintln("after take rss=${std.perf.rss_bytes() ?? 0} blk=${blk.len()} cap=${blk.cap()}")
+    r.buf = std.bytes.Bytes.with_capacity(8_388_608)
+    std.sys.Stdio.eprintln("after new rss=${std.perf.rss_bytes() ?? 0}")
+    0
+}

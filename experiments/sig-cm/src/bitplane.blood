@@ -1,0 +1,190 @@
+// Codec (b): bitplane separation. High bits (u >> 4) coded with a 6-bit CABAC-style binary tree
+// over 5670 residual contexts; low 4 bits raw; escape symbol 63 + 17 raw bits for |r| >= 504.
+namespace sig_cm
+
+const BP_NCTX: u64 = 5670
+const BP_NODES: u64 = 64
+
+priv fn encode_bitplane_body(raw: [u8], p: Parsed, mut out: std.bytes.Bytes, codec_id: u8) {
+    write_header(raw, p, codec_id, mut out)
+    let params = Vec.with_capacity<ReadParams>(p.n_reads)
+    for r in 0..p.n_reads {
+        params.push(read_params(raw, p.samp_off[r], p.nsamp[r].to_u64()))
+    }
+    write_read_params(params, mut out)
+    let rc_len_off = out.len()
+    out.push_u64_le(0)
+    let raw_len_off = out.len()
+    out.push_u64_le(0)
+    let rc_start = out.len()
+    let recip = make_recip()
+    let models = Vec.filled<u32>(BP_NCTX * BP_NODES, 524288)
+    let low_tree = codec_id == CODEC_BITPLANE_LOW
+    let low_models = Vec.filled<u32>(64 * 16, 524288)
+    let enc = bin_enc_new()
+    let bw = bitw_new()
+    let raw_out = std.bytes.Bytes.with_capacity(raw.len() / 4 + 64)
+    for r in 0..p.n_reads {
+        let n = p.nsamp[r].to_u64()
+        if n <= 1 { continue }
+        let soff = p.samp_off[r]
+        let pr = params[r]
+        let pred = pred_init(pr.first.to_i32(), pr.sq.to_i32())
+        let mean32 = pr.mean.to_i32()
+        let i: u64 = 1
+        while i < n {
+            let x = rd_i16(raw, soff + i * 2).to_i32()
+            let prnd = pred_round(pred)
+            let ri = x - prnd
+            let u = zigzag(ri)
+            let hv = u >> 4
+            let ctx = ctx_of(pred, mean32)
+            let base = ctx * BP_NODES
+            if hv >= 63 {
+                let node: u64 = 1
+                let bp: u32 = 6
+                while bp > 0 {
+                    bp -= 1
+                    let idx = base + node
+                    let m = models[idx]
+                    bin_enc_bit(mut enc, mut out, model_p0(m), 1)
+                    models[idx] = model_update(m, 1, recip)
+                    node = (node << 1) | 1
+                }
+                bitw_put(mut bw, mut raw_out, u.to_u64(), 17)
+            } else {
+                let node: u64 = 1
+                let bp: u32 = 6
+                while bp > 0 {
+                    bp -= 1
+                    let bit: u32 = (hv >> bp) & 1
+                    let idx = base + node
+                    let m = models[idx]
+                    bin_enc_bit(mut enc, mut out, model_p0(m), bit)
+                    models[idx] = model_update(m, bit, recip)
+                    node = (node << 1) | bit.to_u64()
+                }
+                if low_tree {
+                    let lv: u32 = u & 15
+                    let lnode: u64 = 1
+                    let lbp: u32 = 4
+                    while lbp > 0 {
+                        lbp -= 1
+                        let lbit: u32 = (lv >> lbp) & 1
+                        let lidx = hv.to_u64() * 16 + lnode
+                        let lm = low_models[lidx]
+                        bin_enc_bit(mut enc, mut out, model_p0(lm), lbit)
+                        low_models[lidx] = model_update(lm, lbit, recip)
+                        lnode = (lnode << 1) | lbit.to_u64()
+                    }
+                } else {
+                    bitw_put(mut bw, mut raw_out, (u & 15).to_u64(), 4)
+                }
+            }
+            pred_update(mut pred, x, ri)
+            i += 1
+        }
+    }
+    bin_enc_flush(mut enc, mut out)
+    let rc_len = out.len() - rc_start
+    bitw_flush(mut bw, mut raw_out)
+    let raw_bytes = raw_out.len()
+    out.push_bytes(raw_out.view_of())
+    out.put_u64_le(rc_len_off, rc_len)
+    out.put_u64_le(raw_len_off, raw_bytes)
+}
+
+priv fn decode_bitplane_body(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes, codec_id: u8) fails { CodecError } {
+    let h = read_header(comp)?
+    if h.codec != codec_id { fail CodecError.BadTable }
+    if h.raw_len != raw_len { fail CodecError.BadLength }
+    let (params, after_params) = read_read_params(comp, h)?
+    let rc_len_off = after_params
+    if rc_len_off + 16 > comp.len() { fail CodecError.Truncated }
+    let rc_len = rd_u64(comp, rc_len_off)
+    let raw_bytes = rd_u64(comp, rc_len_off + 8)
+    let rc_start = rc_len_off + 16
+    if rc_start > comp.len() || rc_len > comp.len() - rc_start { fail CodecError.Truncated }
+    let raw_start = rc_start + rc_len
+    if raw_bytes > comp.len() - raw_start { fail CodecError.Truncated }
+    if raw_start + raw_bytes != comp.len() { fail CodecError.BadLength }
+    let dec = bin_dec_new(comp, rc_start, raw_start)?
+    let br = bitr_new(raw_start, raw_start + raw_bytes)
+    let recip = make_recip()
+    let models = Vec.filled<u32>(BP_NCTX * BP_NODES, 524288)
+    let low_tree = codec_id == CODEC_BITPLANE_LOW
+    let low_models = Vec.filled<u32>(64 * 16, 524288)
+    if raw_len < 16 { fail CodecError.BadLength }
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let dst = out.slice_mut(base_out, base_out + raw_len)
+    for i in 0..16 {
+        dst[i] = comp[32 + i]
+    }
+    let out_pos: u64 = 16
+    for r in 0..h.n_reads {
+        let mo = h.meta_start + r * 54
+        if out_pos + 54 > raw_len { fail CodecError.BadLength }
+        for j in 0..54 {
+            dst[out_pos + j] = comp[mo + j]
+        }
+        out_pos += 54
+        let n = rd_u32(comp, mo + 50).to_u64()
+        if n == 0 { continue }
+        let pr = params[r]
+        if out_pos + 2 > raw_len { fail CodecError.BadLength }
+        put_i16_le(mut dst, out_pos, pr.first.to_i32())
+        out_pos += 2
+        if n <= 1 { continue }
+        let pred = pred_init(pr.first.to_i32(), pr.sq.to_i32())
+        let mean32 = pr.mean.to_i32()
+        let i: u64 = 1
+        while i < n {
+            let ctx = ctx_of(pred, mean32)
+            let base = ctx * BP_NODES
+            let node: u64 = 1
+            let hval: u32 = 0
+            let bp: u32 = 6
+            while bp > 0 {
+                bp -= 1
+                let idx = base + node
+                let m = models[idx]
+                let bit = bin_dec_bit(mut dec, comp, model_p0(m))?
+                models[idx] = model_update(m, bit, recip)
+                hval = (hval << 1) | bit
+                node = (node << 1) | bit.to_u64()
+            }
+            let u: u32 = if hval == 63 {
+                bitr_get(mut br, comp, 17)?.to_u32()
+            } else if low_tree {
+                let lnode: u64 = 1
+                let lval: u32 = 0
+                let lbp: u32 = 4
+                while lbp > 0 {
+                    lbp -= 1
+                    let lidx = hval.to_u64() * 16 + lnode
+                    let lm = low_models[lidx]
+                    let lbit = bin_dec_bit(mut dec, comp, model_p0(lm))?
+                    low_models[lidx] = model_update(lm, lbit, recip)
+                    lval = (lval << 1) | lbit
+                    lnode = (lnode << 1) | lbit.to_u64()
+                }
+                (hval << 4) | lval
+            } else {
+                let low = bitr_get(mut br, comp, 4)?.to_u32()
+                (hval << 4) | low
+            }
+            let ri = unzigzag(u)
+            let prnd = pred_round(pred)
+            let x = prnd + ri
+            if x < -32768 || x > 32767 { fail CodecError.BadStream }
+            if out_pos + 2 > raw_len { fail CodecError.BadLength }
+            put_i16_le(mut dst, out_pos, x)
+            out_pos += 2
+            pred_update(mut pred, x, ri)
+            i += 1
+        }
+    }
+    if out_pos != raw_len { fail CodecError.BadLength }
+    if br.pos != br.end || br.n >= 8 { fail CodecError.BadStream }
+}

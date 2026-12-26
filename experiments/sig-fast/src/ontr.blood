@@ -1,0 +1,90 @@
+namespace sigfast
+
+@inline
+@overflow(wrap)
+pub fn read_u32_le(d: [u8], at: u64) -> u32 requires at + 4 <= d.len() {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u64_le(d: [u8], at: u64) -> u64 requires at + 8 <= d.len() {
+    read_u32_le(d, at).to_u64() | (read_u32_le(d, at + 4).to_u64() << 32)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u16_le(d: [u8], at: u64) -> u16 requires at + 2 <= d.len() {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_u16()
+}
+
+@inline
+@overflow(wrap)
+pub fn read_i16_le(d: [u8], at: u64) -> i16 requires at + 2 <= d.len() {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_i16()
+}
+
+@inline
+@overflow(wrap)
+pub fn write_u32_le(mut d: [u8], at: u64, v: u32) requires at + 4 <= d.len() {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = ((v >> 8) & 0xff).to_u8()
+    d[at + 2] = ((v >> 16) & 0xff).to_u8()
+    d[at + 3] = ((v >> 24) & 0xff).to_u8()
+}
+
+@inline
+@overflow(wrap)
+pub fn write_u64_le(mut d: [u8], at: u64, v: u64) requires at + 8 <= d.len() {
+    write_u32_le(mut d, at, v.to_u32())
+    write_u32_le(mut d, at + 4, (v >> 32).to_u32())
+}
+
+@inline
+@overflow(wrap)
+pub fn write_u16_le(mut d: [u8], at: u64, v: u16) requires at + 2 <= d.len() {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = (v >> 8).to_u8()
+}
+
+@inline
+@overflow(wrap)
+pub fn write_i16_le(mut d: [u8], at: u64, v: i16) requires at + 2 <= d.len() {
+    let u = v.to_u16()
+    d[at] = (u & 0xff).to_u8()
+    d[at + 1] = (u >> 8).to_u8()
+}
+
+/// ONTR v1 header size and per-read metadata size (before n_samples).
+pub const ONTR_HEADER: u64 = 16
+pub const READ_META: u64 = 54
+
+/// Validate an ONTR v1 buffer and return (n_reads, total_samples).
+pub fn ontr_info(raw: [u8]) -> (u64, u64) fails { CodecError } {
+    if raw.len() < ONTR_HEADER || raw[0] != 'O' || raw[1] != 'N' || raw[2] != 'T' || raw[3] != 'R' {
+        fail CodecError.BadInput
+    }
+    if read_u32_le(raw, 4) != 1 {
+        fail CodecError.BadInput
+    }
+    let n_reads = read_u64_le(raw, 8)
+    let pos: u64 = ONTR_HEADER
+    let total: u64 = 0
+    let r: u64 = 0
+    while r < n_reads {
+        if pos + READ_META > raw.len() {
+            fail CodecError.BadInput
+        }
+        let n = read_u32_le(raw, pos + 50).to_u64()
+        if pos + READ_META + n * 2 > raw.len() {
+            fail CodecError.BadInput
+        }
+        total += n
+        pos += READ_META + n * 2
+        r += 1
+    }
+    if pos != raw.len() {
+        fail CodecError.BadInput
+    }
+    (n_reads, total)
+}

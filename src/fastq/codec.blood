@@ -1,0 +1,301 @@
+namespace ontzip.fastq.codec
+
+@derive(Copy)
+pub struct EncodeOptions {
+    seq_mode: u8
+    seq_k: u8
+    qual_mode: u8
+}
+
+pub fn default_options() -> EncodeOptions {
+    EncodeOptions { seq_mode: 0, seq_k: 0, qual_mode: 0 }
+}
+
+/// Pick the order-k context size that minimizes data + table bytes for a block of `total_bases`.
+pub fn choose_k(total_bases: u64) -> u8 {
+    if total_bases < 2_000_000 {
+        4
+    } else if total_bases < 3_300_000 {
+        5
+    } else if total_bases < 14_000_000 {
+        6
+    } else if total_bases < 44_000_000 {
+        7
+    } else {
+        8
+    }
+}
+
+pub struct Parsed {
+    ok: bool
+    n: u64
+    hdr_off: Vec<u64>
+    hdr_lens: Vec<u32>
+    seq_lens: Vec<u32>
+    plus_lens: Vec<u32>
+}
+
+pub fn parse_structure(raw: [u8]) -> Parsed {
+    let hdr_off = Vec.with_capacity<u64>(4096)
+    let hdr_lens = Vec.with_capacity<u32>(4096)
+    let seq_lens = Vec.with_capacity<u32>(4096)
+    let plus_lens = Vec.with_capacity<u32>(4096)
+    let ok = true
+    let n: u64 = raw.len()
+    if n == 0 || raw[n - 1] != '\n' {
+        ok = false
+    }
+    let pos: u64 = 0
+    while ok && pos < n {
+        let p0 = raw.find_byte(pos, n, '\n')
+        if p0 >= n { ok = false; break }
+        let hl = p0 - pos
+        if hl < 1 || raw[pos] != '@' { ok = false; break }
+        let p1 = raw.find_byte(p0 + 1, n, '\n')
+        if p1 >= n { ok = false; break }
+        let sl = p1 - (p0 + 1)
+        let p2 = raw.find_byte(p1 + 1, n, '\n')
+        if p2 >= n { ok = false; break }
+        let pl = p2 - (p1 + 1)
+        if pl < 1 || raw[p1 + 1] != '+' { ok = false; break }
+        let p3 = raw.find_byte(p2 + 1, n, '\n')
+        if p3 >= n { ok = false; break }
+        let ql = p3 - (p2 + 1)
+        if ql != sl { ok = false; break }
+        hdr_off.push(pos)
+        hdr_lens.push(hl.to_u32())
+        seq_lens.push(sl.to_u32())
+        plus_lens.push(pl.to_u32())
+        pos = p3 + 1
+    }
+    if ok && pos != n { ok = false }
+    let cnt = hdr_lens.len()
+    if ok && cnt == 0 { ok = false }
+    Parsed { ok, n: cnt, hdr_off, hdr_lens, seq_lens, plus_lens }
+}
+
+pub fn write_raw_fallback(raw: [u8], mut out: std.bytes.Bytes) {
+    out.clear()
+    out.resize(ontzip.fastq.util.FIXED_HDR, 0)
+    let os = out.slice_mut(0, ontzip.fastq.util.FIXED_HDR)
+    os[0] = 'F'; os[1] = 'Q'; os[2] = 'Z'; os[3] = '1'
+    os[4] = 0
+    os[5] = 0
+    ontzip.fastq.util.put_u64_le(mut os, 8, raw.len())
+    out.push_bytes(raw)
+}
+
+pub fn encode_seq_raw(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], mut out: std.bytes.Bytes) {
+    out.push_byte(3)
+    let n = seq_lens.len()
+    let total: u64 = 0
+    for r in 0..n { total += seq_lens[r].to_u64() }
+    out.push_u32_le(total.to_u32())
+    for r in 0..n {
+        let len = seq_lens[r].to_u64()
+        let so = hdr_off[r] + hdr_lens[r].to_u64() + 1
+        for i in 0..len { out.push_byte(raw[so + i]) }
+    }
+}
+
+pub fn decode_seq_raw(sec: [u8], n_records: u64, seq_lens: [u64], seq_out_off: [u64], mut dst: [u8]) fails { ontzip.codec.CodecError } {
+    if sec.len() < 5 { fail .Truncated }
+    let total = ontzip.fastq.util.read_u32_le(sec, 1).to_u64()
+    if 5 + total > sec.len() { fail .Truncated }
+    let g: u64 = 0
+    for r in 0..n_records {
+        let len = seq_lens[r]
+        let oo = seq_out_off[r]
+        for i in 0..len {
+            dst[oo + i] = sec[5 + g]
+            g += 1
+        }
+    }
+    if g != total { fail .Invalid { reason: "fastq length" } }
+}
+
+pub fn decode_seq_section(sec: [u8], n_records: u64, seq_lens: [u64], seq_out_off: [u64], mut dst: [u8]) fails { ontzip.codec.CodecError } {
+    if sec.len() < 1 { fail .Truncated }
+    let mode = sec[0]
+    if mode == 0 {
+        ontzip.fastq.seq.decode_seq_rans(sec, n_records, seq_lens, seq_out_off, mut dst)?
+    } else if mode == 1 {
+        ontzip.fastq.seq.decode_seq_pack2(sec, n_records, seq_lens, seq_out_off, mut dst)?
+    } else if mode == 3 {
+        decode_seq_raw(sec, n_records, seq_lens, seq_out_off, mut dst)?
+    } else {
+        fail .Invalid { reason: "fastq mode" }
+    }
+}
+
+pub fn encode_qual_raw(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], plus_lens: [u32], mut out: std.bytes.Bytes) -> bool {
+    out.push_byte(2)
+    let n = seq_lens.len()
+    let total: u64 = 0
+    for r in 0..n { total += seq_lens[r].to_u64() }
+    out.push_u32_le(total.to_u32())
+    for r in 0..n {
+        let len = seq_lens[r].to_u64()
+        let qo = ontzip.fastq.qual.qual_off_of(hdr_off[r], hdr_lens[r].to_u64(), len, plus_lens[r].to_u64())
+        for i in 0..len {
+            let c = raw[qo + i]
+            if c < 33 || c > 126 { return false }
+            out.push_byte(c)
+        }
+    }
+    true
+}
+
+pub fn decode_qual_raw(sec: [u8], n_records: u64, seq_lens: [u64], qual_out_off: [u64], mut dst: [u8]) fails { ontzip.codec.CodecError } {
+    if sec.len() < 5 { fail .Truncated }
+    let total = ontzip.fastq.util.read_u32_le(sec, 1).to_u64()
+    if 5 + total > sec.len() { fail .Truncated }
+    let g: u64 = 0
+    for r in 0..n_records {
+        let len = seq_lens[r]
+        let oo = qual_out_off[r]
+        for i in 0..len {
+            dst[oo + i] = sec[5 + g]
+            g += 1
+        }
+    }
+    if g != total { fail .Invalid { reason: "fastq length" } }
+}
+
+pub fn decode_qual_section(sec: [u8], n_records: u64, seq_lens: [u64], qual_out_off: [u64], mut dst: [u8]) fails { ontzip.codec.CodecError } {
+    if sec.len() < 1 { fail .Truncated }
+    let mode = sec[0]
+    if mode == 0 {
+        ontzip.fastq.qual.decode_qual_rans(sec, n_records, seq_lens, qual_out_off, mut dst)?
+    } else if mode == 2 {
+        decode_qual_raw(sec, n_records, seq_lens, qual_out_off, mut dst)?
+    } else {
+        fail .Invalid { reason: "fastq mode" }
+    }
+}
+
+pub const B_THRESHOLD: u64 = 41_943_040
+pub const OVL_THRESHOLD: u64 = 16_777_216
+
+pub fn encode_into_opts(raw: [u8], opts: EncodeOptions, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if raw.len() > 0xFFFF_FFFF { fail .TooLarge }
+    out.clear()
+    if opts.seq_mode == 0 && opts.seq_k == 0 && opts.qual_mode == 0 && raw.len() >= OVL_THRESHOLD {
+        if ontzip.fastq.cm.template_ok(raw) {
+            let cm_ok = try {
+                ontzip.fastq.cm.encode_into(raw, mut out)?
+                true
+            } catch {
+                ontzip.codec.CodecError.Unsupported { .. } => false,
+                ontzip.codec.CodecError.Invalid { .. } => false,
+                ontzip.codec.CodecError.Truncated => false,
+                ontzip.codec.CodecError.TooLarge => false,
+                ontzip.codec.CodecError.ChecksumMismatch => false,
+                ontzip.codec.CodecError.BadMagic => false,
+                ontzip.codec.CodecError.BadVersion { .. } => false,
+                ontzip.codec.CodecError.BadHeader { .. } => false,
+            }
+            if cm_ok { return }
+            out.clear()
+        }
+        ontzip.fastq.ovl.encode_into(raw, mut out)?
+        return
+    }
+    let pr = parse_structure(raw)
+    if !pr.ok {
+        write_raw_fallback(raw, mut out)
+        return
+    }
+    let total_bases: u64 = 0
+    for r in 0..pr.n { total_bases += pr.seq_lens[r].to_u64() }
+    out.resize(ontzip.fastq.util.FIXED_HDR, 0)
+    let hdr_sec = std.bytes.Bytes.new()
+    ontzip.fastq.headers.encode_header_section(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), pr.plus_lens.view_of(), mut hdr_sec)
+    out.push_bytes(hdr_sec.view_of())
+    let seq_at = out.len()
+    let seq_ok = if opts.seq_mode == 0 {
+        let k = if opts.seq_k == 0 { choose_k(total_bases) } else if opts.seq_k < 1 || opts.seq_k > 8 { 8 } else { opts.seq_k }
+        ontzip.fastq.seq.encode_seq_rans(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), k, mut out)
+    } else if opts.seq_mode == 1 {
+        ontzip.fastq.seq.encode_seq_pack2(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), mut out)
+    } else {
+        encode_seq_raw(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), mut out)
+        true
+    }
+    if !seq_ok {
+        write_raw_fallback(raw, mut out)
+        return
+    }
+    let seq_len = out.len() - seq_at
+    let qual_at = out.len()
+    let qual_ok = if opts.qual_mode == 0 {
+        ontzip.fastq.qual.encode_qual_rans(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), pr.plus_lens.view_of(), mut out)
+    } else {
+        encode_qual_raw(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), pr.plus_lens.view_of(), mut out)
+    }
+    if !qual_ok {
+        write_raw_fallback(raw, mut out)
+        return
+    }
+    let qual_len = out.len() - qual_at
+    let os = out.slice_mut(0, ontzip.fastq.util.FIXED_HDR)
+    os[0] = 'F'; os[1] = 'Q'; os[2] = 'Z'; os[3] = '1'
+    os[4] = 1
+    os[5] = 0
+    ontzip.fastq.util.put_u64_le(mut os, 8, raw.len())
+    ontzip.fastq.util.put_u32_le(mut os, 16, pr.n.to_u32())
+    ontzip.fastq.util.put_u64_le(mut os, 20, total_bases)
+    ontzip.fastq.util.put_u32_le(mut os, 28, hdr_sec.len().to_u32())
+    ontzip.fastq.util.put_u32_le(mut os, 32, seq_len.to_u32())
+    ontzip.fastq.util.put_u32_le(mut os, 36, qual_len.to_u32())
+}
+
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    encode_into_opts(raw, default_options(), mut out)?
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if comp.len() >= 4 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '4' {
+        out.clear()
+        ontzip.fastq.cm.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '3' {
+        out.clear()
+        ontzip.fastq.ovl.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '2' {
+        out.clear()
+        ontzip.fastq.bcodec.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() < ontzip.fastq.util.FIXED_HDR { fail .Truncated }
+    if comp[0] != 'F' || comp[1] != 'Q' || comp[2] != 'Z' || comp[3] != '1' { fail .BadMagic }
+    let mode = comp[4]
+    if mode == 0 {
+        if comp.len() != ontzip.fastq.util.FIXED_HDR + raw_len { fail .Truncated }
+        out.clear()
+        out.resize(raw_len, 0)
+        let dst = out.slice_mut(0, raw_len)
+        for i in 0..raw_len { dst[i] = comp[ontzip.fastq.util.FIXED_HDR + i] }
+        return
+    }
+    if mode != 1 { fail .Invalid { reason: "fastq mode" } }
+    let raw_len_hdr = ontzip.fastq.util.read_u64_le(comp, 8)
+    if raw_len_hdr != raw_len { fail .Invalid { reason: "fastq length" } }
+    let n_records = ontzip.fastq.util.read_u32_le(comp, 16).to_u64()
+    let hdr_len = ontzip.fastq.util.read_u32_le(comp, 28).to_u64()
+    let seq_c = ontzip.fastq.util.read_u32_le(comp, 32).to_u64()
+    let qual_c = ontzip.fastq.util.read_u32_le(comp, 36).to_u64()
+    let total = ontzip.fastq.util.FIXED_HDR + hdr_len + seq_c + qual_c
+    if total != comp.len() { fail .Truncated }
+    let hdr_sec = comp[ontzip.fastq.util.FIXED_HDR .. ontzip.fastq.util.FIXED_HDR + hdr_len]
+    let seq_sec = comp[ontzip.fastq.util.FIXED_HDR + hdr_len .. ontzip.fastq.util.FIXED_HDR + hdr_len + seq_c]
+    let qual_sec = comp[ontzip.fastq.util.FIXED_HDR + hdr_len + seq_c .. total]
+    let hd = ontzip.fastq.headers.decode_header_section(hdr_sec, raw_len, mut out)?
+    if hd.n != n_records { fail .BadHeader { reason: "fastq header" } }
+    let dst = out.slice_mut(0, raw_len)
+    decode_seq_section(seq_sec, n_records, hd.seq_lens.view_of(), hd.seq_out_off.view_of(), mut dst)?
+    decode_qual_section(qual_sec, n_records, hd.seq_lens.view_of(), hd.qual_out_off.view_of(), mut dst)?
+}

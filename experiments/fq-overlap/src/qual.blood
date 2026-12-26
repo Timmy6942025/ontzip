@@ -1,0 +1,1152 @@
+namespace fqoverlap
+
+// Hierarchical pruned context model for Phred qualities:
+//   base B = (prev1 * 5 + base) * 7 + hp7
+//   C2 = B * 9 + d2, C3 = C2 * 5 + prev_base, C4 = C3 * 4 + qrp4,
+//   C5 = C4 * 5 + next_base.  Contexts whose KL gain exceeds the table cost
+//   get their own table (12-bit frequencies, M=4096); others inherit the
+//   parent table.  Tables are sparse-serialized and compressed with a
+//   field-conditioned order-0 rANS coder.  5 independent rANS groups.
+
+pub const QUAL_M: u64 = 4096
+pub const QUAL_COST_Q16: i64 = 384 * 65536
+pub const QUAL_RANS_L: u32 = 8388608
+pub const QUAL_GROUPS: u64 = 5
+pub const QUAL_MAX_ROWS: u64 = 32768
+
+pub struct QualOut {
+    qsyms: Vec<u8>,
+    alphabet: Vec<u8>,
+}
+
+pub struct SparseCounts {
+    keys: Vec<u32>,
+    vals: Vec<u32>,
+    mask: u64,
+    rows: u64,
+    max_rows: u64,
+    counts: Vec<u32>,
+    K: u64,
+}
+
+pub fn hp_bucket(run: u64) -> u64 {
+    if run <= 1 { 0 } else if run == 2 { 1 } else if run == 3 { 2 } else if run <= 5 { 3 } else if run <= 9 { 4 } else if run <= 19 { 5 } else { 6 }
+}
+
+fn qrp_bucket(run: u64) -> u64 {
+    if run <= 1 { 0 } else if run == 2 { 1 } else if run == 3 { 2 } else { 3 }
+}
+
+fn sc_new(max_rows: u64, K: u64) -> SparseCounts {
+    let hsize: u64 = 1
+    while hsize < max_rows * 4 { hsize = hsize << 1 }
+    SparseCounts {
+        keys: Vec.filled<u32>(hsize, 0),
+        vals: Vec.filled<u32>(hsize, 0),
+        mask: hsize - 1,
+        rows: 0,
+        max_rows: max_rows,
+        counts: Vec.filled<u32>(max_rows * K, 0),
+        K: K,
+    }
+}
+
+@inline(always)
+fn sc_hash(k1: u64, mask: u64) -> u64 {
+    ((k1.wrapping_mul(2654435761)) >> 16) & mask
+}
+
+fn sc_get_or_insert(mut sc: SparseCounts, key: u32) -> u64 {
+    let k1 = key.to_u64() + 1
+    let h = sc_hash(k1, sc.mask)
+    loop {
+        let kk = sc.keys[h]
+        if kk == 0 {
+            if sc.rows >= sc.max_rows { return std.u64.MAX }
+            let row = sc.rows
+            sc.rows += 1
+            sc.keys[h] = k1.to_u32()
+            sc.vals[h] = row.to_u32()
+            let base = row * sc.K
+            for s in 0..sc.K { sc.counts[base + s] = 0 }
+            return row
+        }
+        if kk.to_u64() == k1 { return sc.vals[h].to_u64() }
+        h = (h + 1) & sc.mask
+    }
+}
+
+fn sc_find(sc: SparseCounts, key: u32) -> u64 {
+    let k1 = key.to_u64() + 1
+    let h = sc_hash(k1, sc.mask)
+    loop {
+        let kk = sc.keys[h]
+        if kk == 0 { return std.u64.MAX }
+        if kk.to_u64() == k1 { return sc.vals[h].to_u64() }
+        h = (h + 1) & sc.mask
+    }
+}
+
+fn quant_k(c: [u32], K: u64, M: u64, mut f: [u16]) {
+    let n: u64 = 0
+    for s in 0..K { n += c[s].to_u64() }
+    if n == 0 {
+        let base = M / K
+        let rem = M % K
+        for s in 0..K {
+            f[s] = (base + (if s < rem { 1 } else { 0 })).to_u16()
+        }
+        return
+    }
+    let sum: u64 = 0
+    for s in 0..K {
+        let cs = c[s].to_u64()
+        if cs == 0 {
+            f[s] = 0
+        } else {
+            let v = (cs * M + n / 2) / n
+            let fv = if v == 0 { 1 } else { v }
+            f[s] = fv.to_u16()
+            sum += fv
+        }
+    }
+    if sum < M {
+        let diff = M - sum
+        for _ in 0..diff {
+            let best: u64 = 0
+            let bestv: i64 = -1
+            for s in 0..K {
+                if c[s] > 0 {
+                    let fs = f[s].to_u64()
+                    let v = c[s].to_i64() * (log2_q16(fs + 1) - log2_q16(fs))
+                    if v > bestv {
+                        bestv = v
+                        best = s
+                    }
+                }
+            }
+            f[best] = (f[best].to_u64() + 1).to_u16()
+        }
+    } else if sum > M {
+        let diff = sum - M
+        for _ in 0..diff {
+            let best: u64 = 0
+            let bestv: i64 = std.i64.MAX
+            for s in 0..K {
+                let fs = f[s].to_u64()
+                if fs > 1 && c[s] > 0 {
+                    let v = c[s].to_i64() * (log2_q16(fs) - log2_q16(fs - 1))
+                    if v < bestv {
+                        bestv = v
+                        best = s
+                    }
+                }
+            }
+            if bestv < std.i64.MAX {
+                f[best] = (f[best].to_u64() - 1).to_u16()
+            }
+        }
+    }
+}
+
+fn gain_k(c: [u32], K: u64, child: [u16], pcums: [u16]) -> i64 {
+    let g: i64 = 0
+    for s in 0..K {
+        let cs = c[s].to_u64()
+        if cs > 0 {
+            let pf0 = pcums[s].to_u64()
+            let pf1 = pcums[s + 1].to_u64()
+            let pf = if pf1 > pf0 { pf1 - pf0 } else { 1 }
+            g += cs.to_i64() * (log2_q16(child[s].to_u64()) - log2_q16(pf))
+        }
+    }
+    g
+}
+
+fn append_cums(f: [u16], K: u64, mut tables_cums: Vec<u16>) {
+    let acc: u64 = 0
+    for s in 0..K {
+        tables_cums.push(acc.to_u16())
+        acc += f[s].to_u64()
+    }
+    tables_cums.push(acc.to_u16())
+}
+
+fn push_varint_ft(mut out: Vec<u8>, mut ft: Vec<u8>, x: u64, first_t: u8, cont_t: u8) {
+    let v = x
+    let first: bool = true
+    while v >= 128 {
+        out.push(((v & 127) | 128).to_u8())
+        ft.push(if first { first_t } else { cont_t })
+        first = false
+        v >>= 7
+    }
+    out.push(v.to_u8())
+    ft.push(if first { first_t } else { cont_t })
+}
+
+fn serialize_table(c: [u32], f: [u16], K: u64, mut tbl_bytes: Vec<u8>, mut tbl_ft: Vec<u8>) {
+    let npres: u64 = 0
+    for s in 0..K {
+        if f[s] > 0 { npres += 1 }
+    }
+    push_varint_ft(mut tbl_bytes, mut tbl_ft, npres, 0, 0)
+    if npres == 0 { return }
+    let prev_sym: i64 = -1
+    for s in 0..K {
+        let fv = f[s].to_u64()
+        if fv > 0 {
+            let delta = s.to_i64() - prev_sym - 1
+            tbl_bytes.push(delta.to_u8())
+            tbl_ft.push(1)
+            push_varint_ft(mut tbl_bytes, mut tbl_ft, fv, 2, 3)
+            prev_sym = s.to_i64()
+        }
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+fn ctx_parts(prev1: u64, prev2: u64, b: u64, hp7: u64, pb: u64, nb: u64, qrp: u64, K: u64) -> (u64, u64, u64, u64, u64) {
+    let d2: u64 = if prev2 == K { 8 } else {
+        let diff = if prev2 > prev1 { prev2 - prev1 } else { prev1 - prev2 }
+        if diff > 7 { 7 } else { diff }
+    }
+    let b2 = (prev1 * 5 + b) * 7 + hp7
+    let c2 = b2 * 9 + d2
+    let c3 = c2 * 5 + pb
+    let c4 = c3 * 4 + qrp
+    let c5 = c4 * 5 + nb
+    (b2, c2, c3, c4, c5)
+}
+
+fn count_all_levels(mut sc1: SparseCounts, mut sc2: SparseCounts, mut sc3: SparseCounts, mut sc4: SparseCounts, qsyms: [u8], bh: [u8], qrp: [u8], lens: [u64], offs: [u64], K: u64) {
+    let nreads = lens.len()
+    for r in 0..nreads {
+        let L = lens[r]
+        let lo = offs[r]
+        for j in 0..L {
+            let i = lo + j
+            let q = qsyms[i].to_u64()
+            let prev1: u64 = if j == 0 { K } else { qsyms[i - 1].to_u64() }
+            let prev2: u64 = if j < 2 { K } else { qsyms[i - 2].to_u64() }
+            let b = (bh[i] >> 3).to_u64()
+            let hp7 = (bh[i] & 7).to_u64()
+            let pb: u64 = if j == 0 { 4 } else { (bh[i - 1] >> 3).to_u64() }
+            let nb: u64 = if j + 1 == L { 4 } else { (bh[i + 1] >> 3).to_u64() }
+            let qr = qrp[i].to_u64()
+            let (b2, c2, c3, c4, c5) = ctx_parts(prev1, prev2, b, hp7, pb, nb, qr, K)
+            let row1 = sc_get_or_insert(mut sc1, c2.to_u32())
+            if row1 != std.u64.MAX {
+                let idx = row1 * K + q
+                sc1.counts[idx] = sc1.counts[idx] + 1
+            }
+            let row2 = sc_get_or_insert(mut sc2, c3.to_u32())
+            if row2 != std.u64.MAX {
+                let idx = row2 * K + q
+                sc2.counts[idx] = sc2.counts[idx] + 1
+            }
+            let row3 = sc_get_or_insert(mut sc3, c4.to_u32())
+            if row3 != std.u64.MAX {
+                let idx = row3 * K + q
+                sc3.counts[idx] = sc3.counts[idx] + 1
+            }
+            let row4 = sc_get_or_insert(mut sc4, c5.to_u32())
+            if row4 != std.u64.MAX {
+                let idx = row4 * K + q
+                sc4.counts[idx] = sc4.counts[idx] + 1
+            }
+        }
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+fn enc12_step(x0: u32, freq: u32, cum: u32, recip: [u64], mut out: [u8], pos0: u64) -> (u32, u64) {
+    let x = x0
+    let pos = pos0
+    let xmax = 524288u32 * freq
+    if x >= xmax {
+        pos -= 1
+        out[pos] = (x & 255).to_u8()
+        x >>= 8
+        if x >= xmax {
+            pos -= 1
+            out[pos] = (x & 255).to_u8()
+            x >>= 8
+        }
+    }
+    let q0 = ((x.to_u64() * recip[freq.to_u64()]) >> 32).to_u32()
+    let r0 = x - q0 * freq
+    let q = if r0 >= freq { q0 + 1 } else { q0 }
+    let r = if r0 >= freq { r0 - freq } else { r0 }
+    x = (q << 12) + r + cum
+    (x, pos)
+}
+
+@inline(always)
+@overflow(wrap)
+fn dec12_step(x0: u32, cums: [u16], coarse: [u16], ti: u64, cbase: u64, K: u64, d: [u8], pos0: u64) -> (u32, u32, u64) {
+    let x = x0
+    let pos = pos0
+    let slot = x & 4095
+    let lo = coarse[ti * 64 + (slot >> 6).to_u64()].to_u64()
+    while lo + 1 < K && cums[cbase + lo + 1].to_u32() <= slot { lo += 1 }
+    let sym = lo
+    let cum = cums[cbase + lo].to_u32()
+    let freq = cums[cbase + lo + 1].to_u32() - cum
+    x = freq * (x >> 12) + slot - cum
+    let b0 = d[pos].to_u32()
+    let b1 = d[pos + 1].to_u32()
+    let need1 = x < QUAL_RANS_L
+    let x1 = (x << 8) | b0
+    let xa = if need1 { x1 } else { x }
+    let need2 = need1 && (x1 < QUAL_RANS_L)
+    let x2 = (x1 << 8) | b1
+    x = if need2 { x2 } else { xa }
+    pos += (if need1 { 1u64 } else { 0u64 }) + (if need2 { 1u64 } else { 0u64 })
+    (x, sym.to_u32(), pos)
+}
+
+@inline(always)
+@overflow(wrap)
+fn dec_tbl_byte(x0: u32, t: u64, tfreqs: [u16], tcums: [u16], tslot: [u8], d: [u8], dlen: u64, pos0: u64) -> (u32, u8, u64) fails { CodecError } {
+    let x = x0
+    let pos = pos0
+    let slot = x & 4095
+    let sym = tslot[t * 4096 + slot.to_u64()]
+    let s = sym.to_u64()
+    let f = tfreqs[t * 256 + s].to_u32()
+    let c = tcums[t * 256 + s].to_u32()
+    x = f * (x >> 12) + slot - c
+    while x < QUAL_RANS_L {
+        if pos >= dlen { fail .Corrupt }
+        x = (x << 8) | d[pos].to_u32()
+        pos += 1
+    }
+    (x, sym, pos)
+}
+
+@overflow(wrap)
+pub fn encode_qual(qsyms: [u8], bh: [u8], lens: [u64], K: u64, alphabet: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    let n = qsyms.len()
+    let nreads = lens.len()
+    let offs = Vec.with_capacity(nreads + 1)
+    let acc: u64 = 0
+    for r in 0..nreads {
+        offs.push(acc)
+        acc += lens[r]
+    }
+    offs.push(acc)
+    if acc != n { fail .Corrupt }
+    if K == 0 || K > 256 { fail .Corrupt }
+
+    let nB = (K + 1) * 5 * 7
+    let nC2 = nB * 9
+    let nC3 = nC2 * 5
+    let nC4 = nC3 * 4
+    let nC5 = nC4 * 5
+
+    // qrun_prev buckets + base counts in one pass
+    let qrp = Vec.filled<u8>(n, 0)
+    let base_counts = Vec.filled<u32>(nB * K, 0)
+    for r in 0..nreads {
+        let L = lens[r]
+        let lo = offs[r]
+        let run: u64 = 1
+        for j in 0..L {
+            let i = lo + j
+            qrp[i] = qrp_bucket(run).to_u8()
+            if j >= 1 {
+                if qsyms[i] == qsyms[i - 1] { run += 1 } else { run = 1 }
+            }
+            let prev1: u64 = if j == 0 { K } else { qsyms[i - 1].to_u64() }
+            let b = (bh[i] >> 3).to_u64()
+            let hp7 = (bh[i] & 7).to_u64()
+            let b2 = (prev1 * 5 + b) * 7 + hp7
+            let idx = b2 * K + qsyms[i].to_u64()
+            base_counts[idx] = base_counts[idx] + 1
+        }
+    }
+
+    // tables_cums: table 0 = uniform
+    let tables_cums = Vec.with_capacity(2000000)
+    let ubase = QUAL_M / K
+    let urem = QUAL_M % K
+    let uacc: u64 = 0
+    for s in 0..K {
+        tables_cums.push(uacc.to_u16())
+        uacc += ubase + (if s < urem { 1 } else { 0 })
+    }
+    tables_cums.push(uacc.to_u16())
+    let ntables: u64 = 1
+
+    let tbl_bytes = Vec.with_capacity(800000)
+    let tbl_ft = Vec.with_capacity(800000)
+    let freqs = Vec.filled<u16>(K, 0)
+    let idx0 = Vec.filled<u16>(nB, 0)
+    for b2 in 0..nB {
+        let row = base_counts[b2 * K..b2 * K + K]
+        let nn: u64 = 0
+        for s in 0..K { nn += row[s].to_u64() }
+        if nn == 0 {
+            idx0[b2] = 0
+            push_varint_ft(mut tbl_bytes, mut tbl_ft, 0, 0, 0)
+        } else {
+            quant_k(row, K, QUAL_M, mut freqs)
+            append_cums(freqs, K, mut tables_cums)
+            if ntables >= 65535 { fail .Corrupt }
+            idx0[b2] = ntables.to_u16()
+            ntables += 1
+            serialize_table(row, freqs, K, mut tbl_bytes, mut tbl_ft)
+        }
+    }
+
+    // sparse levels 1..4
+    let sc1 = sc_new(QUAL_MAX_ROWS, K)
+    let sc2 = sc_new(QUAL_MAX_ROWS, K)
+    let sc3 = sc_new(QUAL_MAX_ROWS, K)
+    let sc4 = sc_new(QUAL_MAX_ROWS, K)
+    count_all_levels(mut sc1, mut sc2, mut sc3, mut sc4, qsyms, bh, qrp, lens, offs, K)
+    let bm1 = Vec.filled<u8>((nC2 + 7) / 8, 0)
+    let bm2 = Vec.filled<u8>((nC3 + 7) / 8, 0)
+    let bm3 = Vec.filled<u8>((nC4 + 7) / 8, 0)
+    let bm4 = Vec.filled<u8>((nC5 + 7) / 8, 0)
+    let idx_prev = idx0
+    let idx_cur = Vec.filled<u16>(nC2, 0)
+    // level 1
+    for ctx in 0..nC2 {
+        let parent = idx_prev[ctx / 9]
+        let row = sc_find(sc1, ctx.to_u32())
+        if row == std.u64.MAX {
+            idx_cur[ctx] = parent
+        } else {
+            let c = sc1.counts[row * K..row * K + K]
+            let nn: u64 = 0
+            for s in 0..K { nn += c[s].to_u64() }
+            if nn < 32 {
+                idx_cur[ctx] = parent
+            } else {
+                quant_k(c, K, QUAL_M, mut freqs)
+                let pbase = parent.to_u64() * (K + 1)
+                let g = gain_k(c, K, freqs, tables_cums[pbase..pbase + K + 1])
+                if g > QUAL_COST_Q16 && ntables < 65535 {
+                    append_cums(freqs, K, mut tables_cums)
+                    idx_cur[ctx] = ntables.to_u16()
+                    ntables += 1
+                    bm1[ctx >> 3] |= (1u64 << (ctx & 7)).to_u8()
+                    serialize_table(c, freqs, K, mut tbl_bytes, mut tbl_ft)
+                } else {
+                    idx_cur[ctx] = parent
+                }
+            }
+        }
+    }
+    let idx1 = idx_cur
+    let idx_cur2 = Vec.filled<u16>(nC3, 0)
+    // level 2
+    for ctx in 0..nC3 {
+        let parent = idx1[ctx / 5]
+        let row = sc_find(sc2, ctx.to_u32())
+        if row == std.u64.MAX {
+            idx_cur2[ctx] = parent
+        } else {
+            let c = sc2.counts[row * K..row * K + K]
+            let nn: u64 = 0
+            for s in 0..K { nn += c[s].to_u64() }
+            if nn < 32 {
+                idx_cur2[ctx] = parent
+            } else {
+                quant_k(c, K, QUAL_M, mut freqs)
+                let pbase = parent.to_u64() * (K + 1)
+                let g = gain_k(c, K, freqs, tables_cums[pbase..pbase + K + 1])
+                if g > QUAL_COST_Q16 && ntables < 65535 {
+                    append_cums(freqs, K, mut tables_cums)
+                    idx_cur2[ctx] = ntables.to_u16()
+                    ntables += 1
+                    bm2[ctx >> 3] |= (1u64 << (ctx & 7)).to_u8()
+                    serialize_table(c, freqs, K, mut tbl_bytes, mut tbl_ft)
+                } else {
+                    idx_cur2[ctx] = parent
+                }
+            }
+        }
+    }
+    let idx2 = idx_cur2
+    let idx_cur3 = Vec.filled<u16>(nC4, 0)
+    // level 3
+    for ctx in 0..nC4 {
+        let parent = idx2[ctx / 4]
+        let row = sc_find(sc3, ctx.to_u32())
+        if row == std.u64.MAX {
+            idx_cur3[ctx] = parent
+        } else {
+            let c = sc3.counts[row * K..row * K + K]
+            let nn: u64 = 0
+            for s in 0..K { nn += c[s].to_u64() }
+            if nn < 32 {
+                idx_cur3[ctx] = parent
+            } else {
+                quant_k(c, K, QUAL_M, mut freqs)
+                let pbase = parent.to_u64() * (K + 1)
+                let g = gain_k(c, K, freqs, tables_cums[pbase..pbase + K + 1])
+                if g > QUAL_COST_Q16 && ntables < 65535 {
+                    append_cums(freqs, K, mut tables_cums)
+                    idx_cur3[ctx] = ntables.to_u16()
+                    ntables += 1
+                    bm3[ctx >> 3] |= (1u64 << (ctx & 7)).to_u8()
+                    serialize_table(c, freqs, K, mut tbl_bytes, mut tbl_ft)
+                } else {
+                    idx_cur3[ctx] = parent
+                }
+            }
+        }
+    }
+    let idx3 = idx_cur3
+    let idx4 = Vec.filled<u16>(nC5, 0)
+    // level 4
+    for ctx in 0..nC5 {
+        let parent = idx3[ctx / 5]
+        let row = sc_find(sc4, ctx.to_u32())
+        if row == std.u64.MAX {
+            idx4[ctx] = parent
+        } else {
+            let c = sc4.counts[row * K..row * K + K]
+            let nn: u64 = 0
+            for s in 0..K { nn += c[s].to_u64() }
+            if nn < 32 {
+                idx4[ctx] = parent
+            } else {
+                quant_k(c, K, QUAL_M, mut freqs)
+                let pbase = parent.to_u64() * (K + 1)
+                let g = gain_k(c, K, freqs, tables_cums[pbase..pbase + K + 1])
+                if g > QUAL_COST_Q16 && ntables < 65535 {
+                    append_cums(freqs, K, mut tables_cums)
+                    idx4[ctx] = ntables.to_u16()
+                    ntables += 1
+                    bm4[ctx >> 3] |= (1u64 << (ctx & 7)).to_u8()
+                    serialize_table(c, freqs, K, mut tbl_bytes, mut tbl_ft)
+                } else {
+                    idx4[ctx] = parent
+                }
+            }
+        }
+    }
+
+    // compress bitmaps with order-0 rANS
+    let bm_total = bm1.len() + bm2.len() + bm3.len() + bm4.len()
+    let bm_bytes = Vec.filled<u8>(bm_total, 0)
+    let o1 = bm1.len()
+    let o2 = o1 + bm2.len()
+    let o3 = o2 + bm3.len()
+    for i in 0..bm1.len() { bm_bytes[i] = bm1[i] }
+    for i in 0..bm2.len() { bm_bytes[o1 + i] = bm2[i] }
+    for i in 0..bm3.len() { bm_bytes[o2 + i] = bm3[i] }
+    for i in 0..bm4.len() { bm_bytes[o3 + i] = bm4[i] }
+    let bcounts = Vec.filled<u64>(256, 0)
+    for i in 0..bm_bytes.len() {
+        let b = bm_bytes[i].to_u64()
+        bcounts[b] = bcounts[b] + 1
+    }
+    let bfreqs = Vec.filled<u16>(256, 0)
+    quantize_counts(bcounts, mut bfreqs, 256, 4096)
+    let bcums = Vec.filled<u16>(256, 0)
+    build_cums(bfreqs, mut bcums, 256)
+    let bslot = Vec.filled<u8>(4096, 0)
+    build_slot_table(bfreqs, bcums, mut bslot, 256)
+    let bcap = bm_bytes.len() * 2 + 64
+    let bbuf = Vec.filled<u8>(bcap, 0)
+    let bpos = byte_rans_encode(bm_bytes, bfreqs, bcums, mut bbuf, bcap)
+    let bm_comp = bbuf[bpos..bcap]
+
+    // compress table bytes with field-conditioned order-0 rANS (4 contexts)
+    let tb = tbl_bytes.view_of()
+    let tcounts = Vec.filled<u64>(4 * 256, 0)
+    for i in 0..tb.len() {
+        let t = tbl_ft[i].to_u64()
+        let b = tb[i].to_u64()
+        tcounts[t * 256 + b] = tcounts[t * 256 + b] + 1
+    }
+    let tfreqs = Vec.filled<u16>(4 * 256, 0)
+    for t in 0..4 {
+        quantize_counts(tcounts[t * 256..t * 256 + 256], mut tfreqs.items.slice_mut(t * 256, t * 256 + 256), 256, 4096)
+    }
+    for t in 0..4 {
+        if !valid_freqs(tfreqs[t * 256..t * 256 + 256], 256, 4096) { fail .Corrupt }
+    }
+    let tcums = Vec.filled<u16>(4 * 256, 0)
+    for t in 0..4 {
+        build_cums(tfreqs[t * 256..t * 256 + 256], mut tcums.items.slice_mut(t * 256, t * 256 + 256), 256)
+    }
+    let recip = Vec.filled<u64>(QUAL_M + 1, 0)
+    for f in 1..(QUAL_M + 1) {
+        recip[f] = 4294967296 / f
+    }
+    let tcap = tb.len() * 2 + 64
+    let tbuf = Vec.filled<u8>(tcap, 0)
+    let tpos = tcap
+    let tx: u32 = QUAL_RANS_L
+    let ti = tb.len()
+    while ti > 0 {
+        ti -= 1
+        let t = tbl_ft[ti].to_u64()
+        let s = tb[ti].to_u64()
+        let f = tfreqs[t * 256 + s].to_u32()
+        let c = tcums[t * 256 + s].to_u32()
+        let (nx, np) = enc12_step(tx, f, c, recip, mut tbuf, tpos)
+        tx = nx
+        tpos = np
+    }
+    tpos -= 4
+    write_u32_le(mut tbuf, tpos, tx)
+    let tbl_comp = tbuf[tpos..tcap]
+
+    // 5 group streams
+    let gcnt: [u64; 5] = [0, 0, 0, 0, 0]
+    for r in 0..nreads {
+        gcnt[r % 5] += lens[r]
+    }
+    let gend: [u64; 5] = [0, 0, 0, 0, 0]
+    let tot: u64 = 0
+    for g in 0..5 {
+        tot += gcnt[g] * 2 + 64
+        gend[g] = tot
+    }
+    let buf = Vec.filled<u8>(tot, 0)
+    let gpos: [u64; 5] = [gend[0], gend[1], gend[2], gend[3], gend[4]]
+    for g in 0..5 {
+        let x: u32 = QUAL_RANS_L
+        let pos = gend[g]
+        let r: i64 = if nreads > g { (g + 5 * ((nreads - 1 - g) / 5)).to_i64() } else { -1 }
+        while r >= 0 {
+            let ru = r.to_u64()
+            let L = lens[ru]
+            let lo = offs[ru]
+            let j: i64 = L.to_i64() - 1
+            while j >= 0 {
+                let ju = j.to_u64()
+                let i = lo + ju
+                let prev1: u64 = if ju == 0 { K } else { qsyms[i - 1].to_u64() }
+                let prev2: u64 = if ju < 2 { K } else { qsyms[i - 2].to_u64() }
+                let b = (bh[i] >> 3).to_u64()
+                let hp7 = (bh[i] & 7).to_u64()
+                let pb: u64 = if ju == 0 { 4 } else { (bh[i - 1] >> 3).to_u64() }
+                let nb: u64 = if ju + 1 == L { 4 } else { (bh[i + 1] >> 3).to_u64() }
+                let qr = qrp[i].to_u64()
+                let (b2, c2, c3, c4, c5) = ctx_parts(prev1, prev2, b, hp7, pb, nb, qr, K)
+                let ti2 = idx4[c5].to_u64()
+                let cbase = ti2 * (K + 1)
+                let s = qsyms[i].to_u64()
+                let cum = tables_cums[cbase + s].to_u32()
+                let freq = tables_cums[cbase + s + 1].to_u32() - cum
+                let (nx, np) = enc12_step(x, freq, cum, recip, mut buf, pos)
+                x = nx
+                pos = np
+                j -= 1
+            }
+            r -= 5
+        }
+        gpos[g] = pos - 4
+        write_u32_le(mut buf, gpos[g], x)
+    }
+
+    // emit section
+    put_varint(mut out, n)
+    put_varint(mut out, K)
+    for i in 0..K { out.push_byte(alphabet[i]) }
+    put_varint(mut out, tb.len())
+    put_varint(mut out, tbl_comp.len())
+    for i in 0..1024 {
+        out.push_u16_le(tfreqs[i])
+    }
+    out.push_bytes(tbl_comp)
+    put_varint(mut out, bm_bytes.len())
+    put_varint(mut out, bm_comp.len())
+    for i in 0..256 {
+        out.push_u16_le(bfreqs[i])
+    }
+    out.push_bytes(bm_comp)
+    for g in 0..5 {
+        put_varint(mut out, gend[g] - gpos[g])
+    }
+    for g in 0..5 {
+        out.push_bytes(buf[gpos[g]..gend[g]])
+    }
+}
+
+@overflow(wrap)
+pub fn decode_qual(d: [u8], mut pos: u64, bh: [u8], lens: [u64]) -> QualOut fails { CodecError } {
+    let n = read_varint(d, mut pos)?
+    let K = read_varint(d, mut pos)?
+    if K == 0 || K > 256 { fail .Corrupt }
+    let sum_lens: u64 = 0
+    for r in 0..lens.len() { sum_lens += lens[r] }
+    if n != sum_lens { fail .Corrupt }
+    let nB = (K + 1) * 5 * 7
+    let nC2 = nB * 9
+    let nC3 = nC2 * 5
+    let nC4 = nC3 * 4
+    let nC5 = nC4 * 5
+    let bm1_len = (nC2 + 7) / 8
+    let bm2_len = (nC3 + 7) / 8
+    let bm3_len = (nC4 + 7) / 8
+    let bm4_len = (nC5 + 7) / 8
+    let alphabet = Vec.with_capacity(K)
+    for _ in 0..K {
+        if pos >= d.len() { fail .Corrupt }
+        alphabet.push(d[pos])
+        pos += 1
+    }
+    let tbl_raw_len = read_varint(d, mut pos)?
+    let tbl_comp_len = read_varint(d, mut pos)?
+    let tfreqs = Vec.filled<u16>(4 * 256, 0)
+    for i in 0..1024 {
+        if pos + 2 > d.len() { fail .Corrupt }
+        tfreqs[i] = d[pos].to_u16() | (d[pos + 1].to_u16() << 8)
+        pos += 2
+    }
+    for t in 0..4 {
+        if !valid_freqs(tfreqs[t * 256..t * 256 + 256], 256, 4096) { fail .Corrupt }
+    }
+    let tcums = Vec.filled<u16>(4 * 256, 0)
+    for t in 0..4 {
+        build_cums(tfreqs[t * 256..t * 256 + 256], mut tcums.items.slice_mut(t * 256, t * 256 + 256), 256)
+    }
+    let tslot = Vec.filled<u8>(4 * 4096, 0)
+    for t in 0..4 {
+        let c = tcums[t * 256..t * 256 + 256]
+        for s in 0..256 {
+            let cc = c[s].to_u64()
+            let ff = tfreqs[t * 256 + s].to_u64()
+            for u in 0..ff {
+                tslot[t * 4096 + cc + u] = s.to_u8()
+            }
+        }
+    }
+    if pos + tbl_comp_len > d.len() { fail .Corrupt }
+    let tcomp = d[pos..pos + tbl_comp_len]
+    pos += tbl_comp_len
+    let bm_raw_len = read_varint(d, mut pos)?
+    let bm_comp_len = read_varint(d, mut pos)?
+    let bfreqs = Vec.filled<u16>(256, 0)
+    for i in 0..256 {
+        if pos + 2 > d.len() { fail .Corrupt }
+        bfreqs[i] = d[pos].to_u16() | (d[pos + 1].to_u16() << 8)
+        pos += 2
+    }
+    if !valid_freqs(bfreqs, 256, 4096) { fail .Corrupt }
+    let bcums = Vec.filled<u16>(256, 0)
+    build_cums(bfreqs, mut bcums, 256)
+    let bslot = Vec.filled<u8>(4096, 0)
+    build_slot_table(bfreqs, bcums, mut bslot, 256)
+    if pos + bm_comp_len > d.len() { fail .Corrupt }
+    if bm_raw_len != bm1_len + bm2_len + bm3_len + bm4_len { fail .Corrupt }
+    let bm = Vec.filled<u8>(bm_raw_len, 0)
+    let bused = byte_rans_decode(d[pos..pos + bm_comp_len], bm_raw_len, bfreqs, bcums, bslot, mut bm)?
+    if bused != bm_comp_len { fail .Corrupt }
+    pos += bm_comp_len
+    let o1 = bm1_len
+    let o2 = o1 + bm2_len
+    let o3 = o2 + bm3_len
+
+    // table decoder state
+    if tbl_comp_len < 4 { fail .Corrupt }
+    let tx: u32 = read_u32_le(tcomp, 0)?
+    let tbp: u64 = 4
+    let tdec: u64 = 0
+    let tables_cums = Vec.with_capacity(2000000)
+    let ubase = QUAL_M / K
+    let urem = QUAL_M % K
+    let uacc: u64 = 0
+    for s in 0..K {
+        tables_cums.push(uacc.to_u16())
+        uacc += ubase + (if s < urem { 1 } else { 0 })
+    }
+    tables_cums.push(uacc.to_u16())
+    let ntables: u64 = 1
+    let freqs = Vec.filled<u16>(K, 0)
+    let idx0 = Vec.filled<u16>(nB, 0)
+    // parse base tables
+    for b2 in 0..nB {
+        // npres varint, field type 0
+        let npres: u64 = 0
+        let sh: u64 = 0
+        loop {
+            let (nx, byte, np) = dec_tbl_byte(tx, 0, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+            tx = nx
+            tbp = np
+            tdec += 1
+            npres |= (byte & 127).to_u64() << sh
+            if (byte & 128) == 0 { break }
+            sh += 7
+            if sh >= 64 { fail .Corrupt }
+        }
+        if npres == 0 {
+            idx0[b2] = 0
+        } else {
+            if npres > K { fail .Corrupt }
+            for s in 0..K { freqs[s] = 0 }
+            let prev_sym: i64 = -1
+            for _ in 0..npres {
+                let (nx, delta, np) = dec_tbl_byte(tx, 1, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                let sym = prev_sym + 1 + delta.to_i64()
+                if sym < 0 || sym >= K.to_i64() { fail .Corrupt }
+                let fv: u64 = 0
+                let fsh: u64 = 0
+                let first: bool = true
+                loop {
+                    let ft: u64 = if first { 2 } else { 3 }
+                    let (nx2, fb, np2) = dec_tbl_byte(tx, ft, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                    tx = nx2
+                    tbp = np2
+                    tdec += 1
+                    first = false
+                    fv |= (fb & 127).to_u64() << fsh
+                    if (fb & 128) == 0 { break }
+                    fsh += 7
+                    if fsh >= 64 { fail .Corrupt }
+                }
+                if fv == 0 || fv > QUAL_M { fail .Corrupt }
+                freqs[sym.to_u64()] = fv.to_u16()
+                prev_sym = sym
+            }
+            let acc2: u64 = 0
+            for s in 0..K {
+                tables_cums.push(acc2.to_u16())
+                acc2 += freqs[s].to_u64()
+            }
+            if acc2 != QUAL_M { fail .Corrupt }
+            tables_cums.push(acc2.to_u16())
+            if ntables >= 65535 { fail .Corrupt }
+            idx0[b2] = ntables.to_u16()
+            ntables += 1
+        }
+    }
+    // parse levels 1..4
+    let idx_prev = idx0
+    let idx1 = Vec.filled<u16>(nC2, 0)
+    for ctx in 0..nC2 {
+        let parent = idx_prev[ctx / 9]
+        let bit = ((bm[ctx >> 3] >> (ctx & 7).to_u8()) & 1) != 0
+        if bit {
+            let npres: u64 = 0
+            let sh: u64 = 0
+            loop {
+                let (nx, byte, np) = dec_tbl_byte(tx, 0, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                npres |= (byte & 127).to_u64() << sh
+                if (byte & 128) == 0 { break }
+                sh += 7
+                if sh >= 64 { fail .Corrupt }
+            }
+            if npres == 0 || npres > K { fail .Corrupt }
+            for s in 0..K { freqs[s] = 0 }
+            let prev_sym: i64 = -1
+            for _ in 0..npres {
+                let (nx, delta, np) = dec_tbl_byte(tx, 1, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                let sym = prev_sym + 1 + delta.to_i64()
+                if sym < 0 || sym >= K.to_i64() { fail .Corrupt }
+                let fv: u64 = 0
+                let fsh: u64 = 0
+                let first: bool = true
+                loop {
+                    let ft: u64 = if first { 2 } else { 3 }
+                    let (nx2, fb, np2) = dec_tbl_byte(tx, ft, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                    tx = nx2
+                    tbp = np2
+                    tdec += 1
+                    first = false
+                    fv |= (fb & 127).to_u64() << fsh
+                    if (fb & 128) == 0 { break }
+                    fsh += 7
+                    if fsh >= 64 { fail .Corrupt }
+                }
+                if fv == 0 || fv > QUAL_M { fail .Corrupt }
+                freqs[sym.to_u64()] = fv.to_u16()
+                prev_sym = sym
+            }
+            let acc2: u64 = 0
+            for s in 0..K {
+                tables_cums.push(acc2.to_u16())
+                acc2 += freqs[s].to_u64()
+            }
+            if acc2 != QUAL_M { fail .Corrupt }
+            tables_cums.push(acc2.to_u16())
+            if ntables >= 65535 { fail .Corrupt }
+            idx1[ctx] = ntables.to_u16()
+            ntables += 1
+        } else {
+            idx1[ctx] = parent
+        }
+    }
+    let idx2 = Vec.filled<u16>(nC3, 0)
+    for ctx in 0..nC3 {
+        let parent = idx1[ctx / 5]
+        let idxb = o1 + (ctx >> 3)
+        let bit = ((bm[idxb] >> (ctx & 7).to_u8()) & 1) != 0
+        if bit {
+            let npres: u64 = 0
+            let sh: u64 = 0
+            loop {
+                let (nx, byte, np) = dec_tbl_byte(tx, 0, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                npres |= (byte & 127).to_u64() << sh
+                if (byte & 128) == 0 { break }
+                sh += 7
+                if sh >= 64 { fail .Corrupt }
+            }
+            if npres == 0 || npres > K { fail .Corrupt }
+            for s in 0..K { freqs[s] = 0 }
+            let prev_sym: i64 = -1
+            for _ in 0..npres {
+                let (nx, delta, np) = dec_tbl_byte(tx, 1, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                let sym = prev_sym + 1 + delta.to_i64()
+                if sym < 0 || sym >= K.to_i64() { fail .Corrupt }
+                let fv: u64 = 0
+                let fsh: u64 = 0
+                let first: bool = true
+                loop {
+                    let ft: u64 = if first { 2 } else { 3 }
+                    let (nx2, fb, np2) = dec_tbl_byte(tx, ft, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                    tx = nx2
+                    tbp = np2
+                    tdec += 1
+                    first = false
+                    fv |= (fb & 127).to_u64() << fsh
+                    if (fb & 128) == 0 { break }
+                    fsh += 7
+                    if fsh >= 64 { fail .Corrupt }
+                }
+                if fv == 0 || fv > QUAL_M { fail .Corrupt }
+                freqs[sym.to_u64()] = fv.to_u16()
+                prev_sym = sym
+            }
+            let acc2: u64 = 0
+            for s in 0..K {
+                tables_cums.push(acc2.to_u16())
+                acc2 += freqs[s].to_u64()
+            }
+            if acc2 != QUAL_M { fail .Corrupt }
+            tables_cums.push(acc2.to_u16())
+            if ntables >= 65535 { fail .Corrupt }
+            idx2[ctx] = ntables.to_u16()
+            ntables += 1
+        } else {
+            idx2[ctx] = parent
+        }
+    }
+    let idx3 = Vec.filled<u16>(nC4, 0)
+    for ctx in 0..nC4 {
+        let parent = idx2[ctx / 4]
+        let idxb = o2 + (ctx >> 3)
+        let bit = ((bm[idxb] >> (ctx & 7).to_u8()) & 1) != 0
+        if bit {
+            let npres: u64 = 0
+            let sh: u64 = 0
+            loop {
+                let (nx, byte, np) = dec_tbl_byte(tx, 0, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                npres |= (byte & 127).to_u64() << sh
+                if (byte & 128) == 0 { break }
+                sh += 7
+                if sh >= 64 { fail .Corrupt }
+            }
+            if npres == 0 || npres > K { fail .Corrupt }
+            for s in 0..K { freqs[s] = 0 }
+            let prev_sym: i64 = -1
+            for _ in 0..npres {
+                let (nx, delta, np) = dec_tbl_byte(tx, 1, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                let sym = prev_sym + 1 + delta.to_i64()
+                if sym < 0 || sym >= K.to_i64() { fail .Corrupt }
+                let fv: u64 = 0
+                let fsh: u64 = 0
+                let first: bool = true
+                loop {
+                    let ft: u64 = if first { 2 } else { 3 }
+                    let (nx2, fb, np2) = dec_tbl_byte(tx, ft, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                    tx = nx2
+                    tbp = np2
+                    tdec += 1
+                    first = false
+                    fv |= (fb & 127).to_u64() << fsh
+                    if (fb & 128) == 0 { break }
+                    fsh += 7
+                    if fsh >= 64 { fail .Corrupt }
+                }
+                if fv == 0 || fv > QUAL_M { fail .Corrupt }
+                freqs[sym.to_u64()] = fv.to_u16()
+                prev_sym = sym
+            }
+            let acc2: u64 = 0
+            for s in 0..K {
+                tables_cums.push(acc2.to_u16())
+                acc2 += freqs[s].to_u64()
+            }
+            if acc2 != QUAL_M { fail .Corrupt }
+            tables_cums.push(acc2.to_u16())
+            if ntables >= 65535 { fail .Corrupt }
+            idx3[ctx] = ntables.to_u16()
+            ntables += 1
+        } else {
+            idx3[ctx] = parent
+        }
+    }
+    let idx4 = Vec.filled<u16>(nC5, 0)
+    for ctx in 0..nC5 {
+        let parent = idx3[ctx / 5]
+        let idxb = o3 + (ctx >> 3)
+        let bit = ((bm[idxb] >> (ctx & 7).to_u8()) & 1) != 0
+        if bit {
+            let npres: u64 = 0
+            let sh: u64 = 0
+            loop {
+                let (nx, byte, np) = dec_tbl_byte(tx, 0, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                npres |= (byte & 127).to_u64() << sh
+                if (byte & 128) == 0 { break }
+                sh += 7
+                if sh >= 64 { fail .Corrupt }
+            }
+            if npres == 0 || npres > K { fail .Corrupt }
+            for s in 0..K { freqs[s] = 0 }
+            let prev_sym: i64 = -1
+            for _ in 0..npres {
+                let (nx, delta, np) = dec_tbl_byte(tx, 1, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                tx = nx
+                tbp = np
+                tdec += 1
+                let sym = prev_sym + 1 + delta.to_i64()
+                if sym < 0 || sym >= K.to_i64() { fail .Corrupt }
+                let fv: u64 = 0
+                let fsh: u64 = 0
+                let first: bool = true
+                loop {
+                    let ft: u64 = if first { 2 } else { 3 }
+                    let (nx2, fb, np2) = dec_tbl_byte(tx, ft, tfreqs, tcums, tslot, tcomp, tcomp.len(), tbp)?
+                    tx = nx2
+                    tbp = np2
+                    tdec += 1
+                    first = false
+                    fv |= (fb & 127).to_u64() << fsh
+                    if (fb & 128) == 0 { break }
+                    fsh += 7
+                    if fsh >= 64 { fail .Corrupt }
+                }
+                if fv == 0 || fv > QUAL_M { fail .Corrupt }
+                freqs[sym.to_u64()] = fv.to_u16()
+                prev_sym = sym
+            }
+            let acc2: u64 = 0
+            for s in 0..K {
+                tables_cums.push(acc2.to_u16())
+                acc2 += freqs[s].to_u64()
+            }
+            if acc2 != QUAL_M { fail .Corrupt }
+            tables_cums.push(acc2.to_u16())
+            if ntables >= 65535 { fail .Corrupt }
+            idx4[ctx] = ntables.to_u16()
+            ntables += 1
+        } else {
+            idx4[ctx] = parent
+        }
+    }
+    if tdec != tbl_raw_len { fail .Corrupt }
+    if tbp != tbl_comp_len { fail .Corrupt }
+    if tx != QUAL_RANS_L { fail .Corrupt }
+    let coarse = Vec.filled<u16>(ntables * 64, 0)
+    for tix in 0..ntables {
+        let cbase = tix * (K + 1)
+        let obase = tix * 64
+        let ss: u64 = 0
+        for b in 0..64 {
+            let slot = b * 64
+            while ss + 1 < K && tables_cums[cbase + ss + 1].to_u64() <= slot { ss += 1 }
+            coarse[obase + b] = ss.to_u16()
+        }
+    }
+
+    let glen: [u64; 5] = [0, 0, 0, 0, 0]
+    for g in 0..5 {
+        glen[g] = read_varint(d, mut pos)?
+    }
+    let total: u64 = glen[0] + glen[1] + glen[2] + glen[3] + glen[4]
+    if pos + total > d.len() { fail .Corrupt }
+    let psize = next_pow2(total + 8)
+    let comp_pad = Vec.filled<u8>(psize, 0)
+    let _ = std.slice.copy_bytes(mut comp_pad, d[pos..pos + total])
+    pos += total
+    let goff: [u64; 5] = [0, 0, 0, 0, 0]
+    let gend: [u64; 5] = [0, 0, 0, 0, 0]
+    let acc: u64 = 0
+    for g in 0..5 {
+        goff[g] = acc
+        acc += glen[g]
+        gend[g] = acc
+    }
+    let nreads = lens.len()
+    let offs = Vec.with_capacity(nreads + 1)
+    let acc2: u64 = 0
+    for r in 0..nreads {
+        offs.push(acc2)
+        acc2 += lens[r]
+    }
+    offs.push(acc2)
+    if acc2 != n { fail .Corrupt }
+    let qsyms = Vec.filled<u8>(n, 0)
+    for g in 0..5 {
+        if glen[g] < 4 { fail .Corrupt }
+        let x = read_u32_le(comp_pad, goff[g])?
+        let bp = goff[g] + 4
+        let bend = gend[g]
+        let r: u64 = g
+        while r < nreads {
+            let L = lens[r]
+            let lo = offs[r]
+            let run: u64 = 1
+            for j in 0..L {
+                if bp > bend { fail .Corrupt }
+                let i = lo + j
+                let prev1: u64 = if j == 0 { K } else { qsyms[i - 1].to_u64() }
+                let prev2: u64 = if j < 2 { K } else { qsyms[i - 2].to_u64() }
+                let b = (bh[i] >> 3).to_u64()
+                let hp7 = (bh[i] & 7).to_u64()
+                let pb: u64 = if j == 0 { 4 } else { (bh[i - 1] >> 3).to_u64() }
+                let nb: u64 = if j + 1 == L { 4 } else { (bh[i + 1] >> 3).to_u64() }
+                let qr = qrp_bucket(run)
+                let (b2, c2, c3, c4, c5) = ctx_parts(prev1, prev2, b, hp7, pb, nb, qr, K)
+                let ti2 = idx4[c5].to_u64()
+                let cbase = ti2 * (K + 1)
+                let (nx, sy, np) = dec12_step(x, tables_cums, coarse, ti2, cbase, K, comp_pad, bp)
+                x = nx
+                bp = np
+                qsyms[i] = sy.to_u8()
+                if j >= 1 {
+                    if qsyms[i] == qsyms[i - 1] { run += 1 } else { run = 1 }
+                }
+            }
+            r += 5
+        }
+        if bp > bend { fail .Corrupt }
+    }
+    QualOut { qsyms, alphabet }
+}

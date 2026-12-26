@@ -1,0 +1,12 @@
+Package {
+    name: "spine-ffi"
+    version: "0.1.0"
+    entry: "spineffi.main"
+    ffi: Ffi {
+        symbols: ["ontzip_crc32c_hw"]
+        common: Link {
+            c_sources: ["src/checksum_hw.c"]
+            c_flags: ["-O3"]
+        }
+    }
+}

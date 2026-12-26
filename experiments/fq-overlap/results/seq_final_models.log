@@ -1,0 +1,43 @@
+loaded 123012560 0.8564517498016357
+ctx 7 1.3727099895477295
+ctx 8 1.8996238708496094
+ctx 9 2.647627115249634
+ctx 10 3.2944400310516357
+ctx 11 3.9706509113311768
+counts 7 6.022637844085693
+counts 8 8.704759120941162
+counts 9 10.461741924285889
+counts 10 11.825171947479248
+counts 11 13.443305015563965
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:69: RuntimeWarning: divide by zero encountered in divide
+  cost = np.where((fs > 1) & (cs > 0), cs * np.log2(fs / (fs - 1.0)), 1e18)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:69: RuntimeWarning: invalid value encountered in multiply
+  cost = np.where((fs > 1) & (cs > 0), cs * np.log2(fs / (fs - 1.0)), 1e18)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:62: RuntimeWarning: divide by zero encountered in divide
+  benefit = np.where(cs > 0, cs * np.log2((fs + 1.0) / fs), -1.0)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:62: RuntimeWarning: invalid value encountered in multiply
+  benefit = np.where(cs > 0, cs * np.log2((fs + 1.0) / fs), -1.0)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:124: RuntimeWarning: divide by zero encountered in log2
+  gain = np.where(nz, ck * (np.log2(pk) - np.log2(pp)), 0.0).sum(axis=1)
+/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:124: RuntimeWarning: invalid value encountered in multiply
+  gain = np.where(nz, ck * (np.log2(pk) - np.log2(pp)), 0.0).sum(axis=1)
+M=256 base=7 max=10 cost=32.0: data=26.966MB (1.753712 b/base) tbl_raw=361.1KB tbl_h0=325.1KB bm_raw=168.0KB bm_h0=62.1KB total=27.363MB sel={8: 20938, 9: 36663, 10: 49258}
+M=256 base=7 max=10 cost=48.0: data=27.079MB (1.761028 b/base) tbl_raw=267.8KB tbl_h0=241.7KB bm_raw=168.0KB bm_h0=48.4KB total=27.376MB sel={8: 15800, 9: 26673, 10: 32541}
+M=256 base=7 max=10 cost=64.0: data=27.162MB (1.766483 b/base) tbl_raw=217.0KB tbl_h0=196.1KB bm_raw=168.0KB bm_h0=40.0KB total=27.404MB sel={8: 12815, 9: 20868, 10: 23986}
+M=512 base=7 max=10 cost=32.0: data=26.965MB (1.753663 b/base) tbl_raw=481.8KB tbl_h0=426.4KB bm_raw=168.0KB bm_h0=62.2KB total=27.466MB sel={8: 20934, 9: 36703, 10: 49327}
+M=512 base=7 max=10 cost=48.0: data=27.078MB (1.761007 b/base) tbl_raw=357.1KB tbl_h0=316.3KB bm_raw=168.0KB bm_h0=48.4KB total=27.452MB sel={8: 15796, 9: 26682, 10: 32553}
+M=512 base=7 max=10 cost=64.0: data=27.162MB (1.766427 b/base) tbl_raw=289.5KB tbl_h0=256.5KB bm_raw=168.0KB bm_h0=40.1KB total=27.465MB sel={8: 12809, 9: 20862, 10: 24053}
+M=1024 base=7 max=10 cost=32.0: data=26.965MB (1.753673 b/base) tbl_raw=481.7KB tbl_h0=459.1KB bm_raw=168.0KB bm_h0=62.2KB total=27.499MB sel={8: 20927, 9: 36695, 10: 49298}
+M=1024 base=7 max=10 cost=48.0: data=27.078MB (1.760988 b/base) tbl_raw=357.2KB tbl_h0=340.7KB bm_raw=168.0KB bm_h0=48.4KB total=27.476MB sel={8: 15802, 9: 26647, 10: 32599}
+M=1024 base=7 max=10 cost=64.0: data=27.162MB (1.766431 b/base) tbl_raw=289.5KB tbl_h0=276.3KB bm_raw=168.0KB bm_h0=40.1KB total=27.486MB sel={8: 12807, 9: 20868, 10: 24052}
+M=2048 base=7 max=10 cost=32.0: data=26.965MB (1.753667 b/base) tbl_raw=602.1KB tbl_h0=529.6KB bm_raw=168.0KB bm_h0=62.2KB total=27.571MB sel={8: 20926, 9: 36697, 10: 49295}
+M=2048 base=7 max=10 cost=48.0: data=27.078MB (1.760989 b/base) tbl_raw=446.4KB tbl_h0=393.2KB bm_raw=168.0KB bm_h0=48.4KB total=27.530MB sel={8: 15790, 9: 26657, 10: 32582}
+M=2048 base=7 max=10 cost=64.0: data=27.162MB (1.766439 b/base) tbl_raw=361.8KB tbl_h0=319.0KB bm_raw=168.0KB bm_h0=40.1KB total=27.529MB sel={8: 12814, 9: 20879, 10: 24020}
+=== order 11
+M=512 base=7 max=11 cost=32.0: data=26.643MB (1.732722 b/base) tbl_raw=662.5KB tbl_h0=586.1KB bm_raw=680.0KB bm_h0=113.6KB total=27.360MB sel={8: 20934, 9: 36703, 10: 49327, 11: 46244}
+M=512 base=7 max=11 cost=48.0: data=26.805MB (1.743240 b/base) tbl_raw=465.9KB tbl_h0=412.6KB bm_raw=680.0KB bm_h0=83.6KB total=27.313MB sel={8: 15796, 9: 26682, 10: 32553, 11: 27863}
+M=512 base=7 max=11 cost=64.0: data=26.913MB (1.750242 b/base) tbl_raw=367.0KB tbl_h0=325.1KB bm_raw=680.0KB bm_h0=67.1KB total=27.314MB sel={8: 12809, 9: 20862, 10: 24053, 11: 19839}
+M=1024 base=7 max=11 cost=32.0: data=26.643MB (1.732720 b/base) tbl_raw=662.5KB tbl_h0=631.3KB bm_raw=680.0KB bm_h0=113.7KB total=27.406MB sel={8: 20927, 9: 36695, 10: 49298, 11: 46295}
+M=1024 base=7 max=11 cost=48.0: data=26.805MB (1.743222 b/base) tbl_raw=466.0KB tbl_h0=444.3KB bm_raw=680.0KB bm_h0=83.6KB total=27.345MB sel={8: 15802, 9: 26647, 10: 32599, 11: 27858}
+M=1024 base=7 max=11 cost=64.0: data=26.912MB (1.750220 b/base) tbl_raw=367.2KB tbl_h0=350.1KB bm_raw=680.0KB bm_h0=67.1KB total=27.340MB sel={8: 12807, 9: 20868, 10: 24052, 11: 19880}
+done 139.71703100204468

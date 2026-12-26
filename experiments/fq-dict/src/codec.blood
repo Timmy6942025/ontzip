@@ -1,0 +1,356 @@
+namespace fq_dict
+
+@derive(Copy)
+pub struct CodecError {}
+
+@derive(Copy)
+pub struct RangeEnc {
+    low: u64,
+    range: u32,
+    cache: u8,
+    cache_size: u64,
+}
+
+@derive(Copy)
+pub struct RangeDec {
+    range: u32,
+    code: u32,
+    pos: u64,
+}
+
+pub fn range_enc_new() -> RangeEnc {
+    RangeEnc { low: 0, range: 0xFFFFFFFF, cache: 0, cache_size: 1 }
+}
+
+pub fn range_shift_low(mut enc: RangeEnc, mut out: std.bytes.Bytes) {
+    let low32 = (enc.low & 0xFFFFFFFF).to_u32()
+    if low32 < 0xFF000000 || (enc.low >> 32) != 0 {
+        let carry = (enc.low >> 32).to_u8()
+        let temp = enc.cache
+        loop {
+            out.push_byte((temp.to_u32() + carry.to_u32()).to_u8())
+            enc.cache_size -= 1
+            if enc.cache_size == 0 { break }
+            temp = 0xFF
+        }
+        enc.cache = ((enc.low >> 24) & 0xFF).to_u8()
+    }
+    enc.cache_size += 1
+    enc.low = (enc.low & 0x00FFFFFF) << 8
+}
+
+pub fn range_encode_bit(mut enc: RangeEnc, mut out: std.bytes.Bytes, prob: u16, bit: u8) -> u16 {
+    let bound = (enc.range >> 11) * prob.to_u32()
+    let p = prob
+    if bit == 0 {
+        enc.range = bound
+        p += (2048 - p) >> 5
+    } else {
+        enc.low += bound.to_u64()
+        enc.range -= bound
+        p -= p >> 5
+    }
+    if enc.range < 0x01000000 {
+        enc.range <<= 8
+        range_shift_low(mut enc, mut out)
+    }
+    p
+}
+
+pub fn range_dec_init(comp: [u8]) -> RangeDec {
+    loop (i: u64 = 0, pos: u64 = 0, code: u32 = 0) {
+        if i >= 5 { break RangeDec { range: 0xFFFFFFFF, code: code, pos: pos } }
+        let b: u32 = if pos < comp.len() { comp[pos].to_u32() } else { 0 }
+        continue(i + 1, pos + 1, (code << 8) | b)
+    }
+}
+
+pub fn range_decode_bit(mut dec: RangeDec, comp: [u8], prob: u16) -> (u8, u16) {
+    let bound = (dec.range >> 11) * prob.to_u32()
+    let p = prob
+    let bit: u8 = if dec.code < bound {
+        dec.range = bound
+        p += (2048 - p) >> 5
+        0
+    } else {
+        dec.code -= bound
+        dec.range -= bound
+        p -= p >> 5
+        1
+    }
+    if dec.range < 0x01000000 {
+        dec.range <<= 8
+        let b: u32 = if dec.pos < comp.len() { comp[dec.pos].to_u32() } else { 0 }
+        dec.pos += 1
+        dec.code = (dec.code << 8) | b
+    }
+    (bit, p)
+}
+
+pub fn reset_probs(mut probs: [u16]) {
+    for x in mut probs {
+        x = 1024
+    }
+}
+
+pub fn encode_byte(mut enc: RangeEnc, mut out: std.bytes.Bytes, mut probs: [u16], prev: u8, byte: u8) {
+    loop (bitpos: u32 = 8, node: u64 = 1) {
+        if bitpos == 0 { break }
+        let bp = bitpos - 1
+        let shifted: u32 = byte.to_u32() >> bp
+        let bit: u8 = (shifted & 1).to_u8()
+        let idx = (prev.to_u64() << 8) | node
+        let p = probs[idx]
+        probs[idx] = range_encode_bit(mut enc, mut out, p, bit)
+        continue(bp, (node << 1) | bit.to_u64())
+    }
+}
+
+pub fn decode_byte(mut dec: RangeDec, comp: [u8], mut probs: [u16], prev: u8) -> u8 {
+    loop (bitpos: u32 = 8, node: u64 = 1, acc: u32 = 0) {
+        if bitpos == 0 { break acc.to_u8() }
+        let idx = (prev.to_u64() << 8) | node
+        let p = probs[idx]
+        let (bit, p2) = range_decode_bit(mut dec, comp, p)
+        probs[idx] = p2
+        continue(bitpos - 1, (node << 1) | bit.to_u64(), (acc << 1) | bit.to_u32())
+    }
+}
+
+pub fn encode_stream(mut enc: RangeEnc, mut out: std.bytes.Bytes, mut probs: [u16], data: [u8]) {
+    reset_probs(mut probs)
+    let prev: u8 = 0
+    for i in 0..data.len() {
+        let b = data[i]
+        encode_byte(mut enc, mut out, mut probs, prev, b)
+        prev = b
+    }
+}
+
+pub fn decode_stream(mut dec: RangeDec, comp: [u8], mut probs: [u16], len: u64, mut out: std.bytes.Bytes) {
+    reset_probs(mut probs)
+    let prev: u8 = 0
+    loop (i: u64 = 0) {
+        if i >= len { break }
+        let b = decode_byte(mut dec, comp, mut probs, prev)
+        out.push_byte(b)
+        prev = b
+        continue(i + 1)
+    }
+}
+
+pub struct FastqCols {
+    n_records: u64,
+    crlf: bool,
+    trailing_nl: bool,
+    headers: std.bytes.Bytes,
+    seqs: std.bytes.Bytes,
+    plus: std.bytes.Bytes,
+    quals: std.bytes.Bytes,
+    hlen: Vec<u64>,
+    slen: Vec<u64>,
+    plen: Vec<u64>,
+}
+
+pub fn parse_fastq(raw: [u8]) -> Option<FastqCols> {
+    let headers = std.bytes.Bytes.new()
+    let seqs = std.bytes.Bytes.new()
+    let plus = std.bytes.Bytes.new()
+    let quals = std.bytes.Bytes.new()
+    let hlen = Vec.new<u64>()
+    let slen = Vec.new<u64>()
+    let plen = Vec.new<u64>()
+    let saw_lf = false
+    let saw_crlf = false
+    let trailing_nl = false
+    let line_start: u64 = 0
+    let line_idx: u64 = 0
+    let i: u64 = 0
+    let ok = true
+    while i < raw.len() {
+        if raw[i] == '\n' {
+            let end = i
+            let is_crlf = false
+            if end > line_start && raw[end - 1] == '\r' {
+                end -= 1
+                is_crlf = true
+            }
+            if is_crlf { saw_crlf = true } else { saw_lf = true }
+            let kind = line_idx % 4
+            if kind == 0 {
+                headers.push_bytes(raw[line_start..end])
+                hlen.push(end - line_start)
+            } else if kind == 1 {
+                seqs.push_bytes(raw[line_start..end])
+                slen.push(end - line_start)
+            } else if kind == 2 {
+                plus.push_bytes(raw[line_start..end])
+                plen.push(end - line_start)
+            } else {
+                let ql = end - line_start
+                if slen.len() == 0 || slen[slen.len() - 1] != ql {
+                    ok = false
+                    break
+                }
+                quals.push_bytes(raw[line_start..end])
+            }
+            line_idx += 1
+            line_start = i + 1
+            if i + 1 == raw.len() { trailing_nl = true }
+        }
+        i += 1
+    }
+    if ok && line_start < raw.len() {
+        let end = raw.len()
+        let kind = line_idx % 4
+        if kind == 0 {
+            headers.push_bytes(raw[line_start..end])
+            hlen.push(end - line_start)
+        } else if kind == 1 {
+            seqs.push_bytes(raw[line_start..end])
+            slen.push(end - line_start)
+        } else if kind == 2 {
+            plus.push_bytes(raw[line_start..end])
+            plen.push(end - line_start)
+        } else {
+            let ql = end - line_start
+            if slen.len() == 0 || slen[slen.len() - 1] != ql {
+                ok = false
+            } else {
+                quals.push_bytes(raw[line_start..end])
+            }
+        }
+        line_idx += 1
+        trailing_nl = false
+    }
+    if !ok || line_idx == 0 || line_idx % 4 != 0 { return .None }
+    if saw_lf && saw_crlf { return .None }
+    let crlf = saw_crlf && !saw_lf
+    let n_records = line_idx / 4
+    if hlen.len() != n_records || slen.len() != n_records || plen.len() != n_records { return .None }
+    .Some(FastqCols { n_records: n_records, crlf: crlf, trailing_nl: trailing_nl, headers: headers, seqs: seqs, plus: plus, quals: quals, hlen: hlen, slen: slen, plen: plen })
+}
+
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+    if raw.len() > 0x7FFFFFFF { fail CodecError {} }
+    if raw.len() == 0 {
+        out.push_byte(0)
+        push_varint(mut out, 0)
+        out.push_byte(0)
+        return
+    }
+    let parsed = parse_fastq(raw)
+    if parsed is .Some(cols) {
+        out.push_byte(0)
+        push_varint(mut out, cols.n_records)
+        let flags: u8 = (if cols.crlf { 1 } else { 0 }) | (if cols.trailing_nl { 2 } else { 0 })
+        out.push_byte(flags)
+        for i in 0..cols.n_records {
+            push_varint(mut out, cols.hlen[i])
+            push_varint(mut out, cols.slen[i])
+            push_varint(mut out, cols.plen[i])
+        }
+        let enc = range_enc_new()
+        let probs = Vec.filled<u16>(65536, 1024)
+        encode_stream(mut enc, mut out, mut probs, cols.headers.view_of())
+        encode_stream(mut enc, mut out, mut probs, cols.seqs.view_of())
+        encode_stream(mut enc, mut out, mut probs, cols.plus.view_of())
+        encode_stream(mut enc, mut out, mut probs, cols.quals.view_of())
+        for _ in 0..5 {
+            range_shift_low(mut enc, mut out)
+        }
+    } else {
+        out.push_byte(1)
+        let enc = range_enc_new()
+        let probs = Vec.filled<u16>(65536, 1024)
+        encode_stream(mut enc, mut out, mut probs, raw)
+        for _ in 0..5 {
+            range_shift_low(mut enc, mut out)
+        }
+    }
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+    if comp.len() == 0 { fail CodecError {} }
+    let mode = comp[0]
+    let pos: u64 = 1
+    if mode == 0 {
+        let (n_records, p1) = read_varint(comp, pos)?
+        pos = p1
+        if pos >= comp.len() { fail CodecError {} }
+        let flags = comp[pos]
+        pos += 1
+        let crlf = (flags & 1) != 0
+        let trailing_nl = (flags & 2) != 0
+        if n_records == 0 {
+            if raw_len != 0 { fail CodecError {} }
+            return
+        }
+        let hlen = Vec.with_capacity<u64>(n_records)
+        let slen = Vec.with_capacity<u64>(n_records)
+        let plen = Vec.with_capacity<u64>(n_records)
+        let total_h: u64 = 0
+        let total_s: u64 = 0
+        let total_p: u64 = 0
+        for _ in 0..n_records {
+            let (h, p2) = read_varint(comp, pos)?
+            pos = p2
+            let (s, p3) = read_varint(comp, pos)?
+            pos = p3
+            let (pl, p4) = read_varint(comp, pos)?
+            pos = p4
+            hlen.push(h)
+            slen.push(s)
+            plen.push(pl)
+            total_h += h
+            total_s += s
+            total_p += pl
+        }
+        let stream = comp[pos..]
+        let dec = range_dec_init(stream)
+        let probs = Vec.filled<u16>(65536, 1024)
+        let headers = std.bytes.Bytes.with_capacity(total_h)
+        let seqs = std.bytes.Bytes.with_capacity(total_s)
+        let plus = std.bytes.Bytes.with_capacity(total_p)
+        let quals = std.bytes.Bytes.with_capacity(total_s)
+        decode_stream(mut dec, stream, mut probs, total_h, mut headers)
+        decode_stream(mut dec, stream, mut probs, total_s, mut seqs)
+        decode_stream(mut dec, stream, mut probs, total_p, mut plus)
+        decode_stream(mut dec, stream, mut probs, total_s, mut quals)
+        let hi: u64 = 0
+        let si: u64 = 0
+        let pi: u64 = 0
+        let qi: u64 = 0
+        for i in 0..n_records {
+            let h = hlen[i]
+            let s = slen[i]
+            let pl = plen[i]
+            out.push_bytes(headers.view_of()[hi..hi + h])
+            hi += h
+            if crlf { out.push_byte('\r') }
+            out.push_byte('\n')
+            out.push_bytes(seqs.view_of()[si..si + s])
+            si += s
+            if crlf { out.push_byte('\r') }
+            out.push_byte('\n')
+            out.push_bytes(plus.view_of()[pi..pi + pl])
+            pi += pl
+            if crlf { out.push_byte('\r') }
+            out.push_byte('\n')
+            out.push_bytes(quals.view_of()[qi..qi + s])
+            qi += s
+            if i + 1 < n_records || trailing_nl {
+                if crlf { out.push_byte('\r') }
+                out.push_byte('\n')
+            }
+        }
+    } else if mode == 1 {
+        let stream = comp[1..]
+        let dec = range_dec_init(stream)
+        let probs = Vec.filled<u16>(65536, 1024)
+        decode_stream(mut dec, stream, mut probs, raw_len, mut out)
+    } else {
+        fail CodecError {}
+    }
+    if out.len() != raw_len { fail CodecError {} }
+}

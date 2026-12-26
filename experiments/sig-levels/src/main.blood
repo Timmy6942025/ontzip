@@ -1,0 +1,38 @@
+namespace sig_levels.main
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        std.sys.Stdio.write_err_bytes("usage: sig_levels encode|decode\n")?
+        return 2
+    }
+    let cmd = args[0]
+    let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    let out = std.bytes.Bytes.new()
+    if cmd == "encode" || cmd == "enc" {
+        sig_levels.codec.encode_into(input, mut out) catch {
+            _ => {
+                std.sys.Stdio.write_err_bytes("encode failed\n")?
+                return 1
+            }
+        }
+        std.sys.Stdio.write_out(out.view_of())?
+        return 0
+    }
+    if cmd == "decode" || cmd == "dec" {
+        let r = std.bytes.Reader.new(input)
+        let raw_len = r.u64_le() ?? 0
+        let rem = r.remaining()
+        let .Some(payload) = r.take(rem) else { return 1 }
+        sig_levels.codec.decode_into(payload, raw_len, mut out) catch {
+            _ => {
+                std.sys.Stdio.write_err_bytes("decode failed\n")?
+                return 1
+            }
+        }
+        std.sys.Stdio.write_out(out.view_of())?
+        return 0
+    }
+    std.sys.Stdio.write_err_bytes("unknown command\n")?
+    2
+}

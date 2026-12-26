@@ -1,0 +1,6 @@
+namespace xcompile_broken
+
+pub fn main() -> u8 {
+    let x: u64 = "not a number"
+    0
+}

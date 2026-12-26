@@ -1,0 +1,56 @@
+namespace sig_dwell
+
+fn hex32(h: [u8; 32]) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(64)
+    for i in 0..32u64 {
+        let b = h[i]
+        out.push_byte(digits.byte((b >> 4).to_u64()))
+        out.push_byte(digits.byte((b & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let path = if args.len() > 0 { args[0] } else { "/Users/Timothy/ontzip/corpora/signal_subset.ontr" }
+    let raw = std.sys.Fs.read(path)?
+    let n = raw.len()
+    let out = std.bytes.Bytes.with_capacity(n / 2)
+    let t0 = std.perf.now_ns()
+    encode_into(raw, mut out) catch {
+        _ => {
+            std.sys.Stdio.eprintln("encode failed")
+            return 1
+        }
+    }
+    let t1 = std.perf.now_ns()
+    let comp = out.view_of()
+    let dec = std.bytes.Bytes.with_capacity(n)
+    let t2 = std.perf.now_ns()
+    decode_into(comp, n, mut dec) catch {
+        _ => {
+            std.sys.Stdio.eprintln("decode failed")
+            return 1
+        }
+    }
+    let t3 = std.perf.now_ns()
+    let ok = dec.len() == n && std.bytes.cmp(dec.view_of(), raw) == .Equal
+    let enc_ns = t1 - t0
+    let dec_ns = t3 - t2
+    let enc_mbs = if enc_ns > 0 { (n * 1000) / enc_ns } else { 0 }
+    let dec_mbs = if dec_ns > 0 { (n * 1000) / dec_ns } else { 0 }
+    let n_reads = if n >= 16 { rd_u64(raw, 8) } else { 0 }
+    let samples = if n >= 16 + n_reads * 54 { (n - 16 - n_reads * 54) / 2 } else { 0 }
+    let bps_micro = if samples > 0 { (comp.len() * 1000000) / samples } else { 0 }
+    let bits_milli = if samples > 0 { (comp.len() * 8000) / samples } else { 0 }
+    let hr = std.crypto.Sha256.new()
+    hr.update(raw)
+    let hraw = hr.finish()
+    let hd = std.crypto.Sha256.new()
+    hd.update(dec.view_of())
+    let hdec = hd.finish()
+    let msg = "bytes=${comp.len()} raw=${n} samples=${samples} B/sample=${bps_micro}e-6 bits/sample=${bits_milli}e-3 enc_MB/s=${enc_mbs} dec_MB/s=${dec_mbs} rss=${std.perf.rss_bytes() ?? 0} roundtrip=${ok} sha_raw=${hex32(hraw)} sha_dec=${hex32(hdec)}"
+    std.sys.Stdio.eprintln(msg)
+    if ok { 0 } else { 2 }
+}

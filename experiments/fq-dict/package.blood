@@ -1,0 +1,5 @@
+Package {
+    name: "fq_dict"
+    version: "0.1.0"
+    entry: "fq_dict.main"
+}

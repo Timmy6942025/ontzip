@@ -1,0 +1,132 @@
+namespace ontzip.signal.ontr
+
+@inline
+@overflow(wrap)
+pub fn read_u32_le(d: [u8], at: u64) -> u32 requires at + 4 <= d.len() {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u64_le(d: [u8], at: u64) -> u64 requires at + 8 <= d.len() {
+    read_u32_le(d, at).to_u64() | (read_u32_le(d, at + 4).to_u64() << 32)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u16_le(d: [u8], at: u64) -> u16 requires at + 2 <= d.len() {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_u16()
+}
+
+@inline
+@overflow(wrap)
+pub fn read_i16_le(d: [u8], at: u64) -> i16 requires at + 2 <= d.len() {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_i16()
+}
+
+@inline
+@overflow(wrap)
+pub fn write_u32_le(mut d: [u8], at: u64, v: u32) requires at + 4 <= d.len() {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = ((v >> 8) & 0xff).to_u8()
+    d[at + 2] = ((v >> 16) & 0xff).to_u8()
+    d[at + 3] = ((v >> 24) & 0xff).to_u8()
+}
+
+@inline
+@overflow(wrap)
+pub fn write_u64_le(mut d: [u8], at: u64, v: u64) requires at + 8 <= d.len() {
+    write_u32_le(mut d, at, v.to_u32())
+    write_u32_le(mut d, at + 4, (v >> 32).to_u32())
+}
+
+@inline
+@overflow(wrap)
+pub fn write_u16_le(mut d: [u8], at: u64, v: u16) requires at + 2 <= d.len() {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = (v >> 8).to_u8()
+}
+
+@inline
+@overflow(wrap)
+pub fn write_i16_le(mut d: [u8], at: u64, v: i16) requires at + 2 <= d.len() {
+    let u = v.to_u16()
+    d[at] = (u & 0xff).to_u8()
+    d[at + 1] = (u >> 8).to_u8()
+}
+
+/// ONTR v1 header size and per-read metadata size (before n_samples).
+pub const ONTR_HEADER: u64 = 16
+pub const READ_META: u64 = 54
+
+/// Parsed shape of one signal block: either a full ONTR stream (header present)
+/// or a record-aligned block without the 16-byte ONTR header (container blocks 1..N).
+@derive(Copy)
+pub struct BlockInfo {
+    pub has_header: bool
+    pub n_records: u64
+    pub total_samples: u64
+    pub coded_samples: u64
+}
+
+/// Parse a signal block with an explicit ONTR header flag (no magic sniffing).
+pub fn parse_block_hdr(raw: [u8], has_header: bool) -> BlockInfo fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty signal block" }
+    }
+    if has_header {
+        if n < ONTR_HEADER {
+            fail .Truncated
+        }
+        if raw[0] != 'O' || raw[1] != 'N' || raw[2] != 'T' || raw[3] != 'R' {
+            fail .BadMagic
+        }
+        if read_u32_le(raw, 4) != 1 {
+            fail .BadVersion { version: raw[4] }
+        }
+    }
+    let pos: u64 = if has_header { ONTR_HEADER } else { 0 }
+    let n_records: u64 = 0
+    let total: u64 = 0
+    let coded: u64 = 0
+    while pos < n {
+        if pos + READ_META > n {
+            fail .Truncated
+        }
+        let ns = read_u32_le(raw, pos + 50).to_u64()
+        if pos + READ_META + ns * 2 > n {
+            fail .Truncated
+        }
+        n_records += 1
+        total += ns
+        if ns > 0 {
+            coded += ns - 1
+        }
+        pos += READ_META + ns * 2
+    }
+    BlockInfo {
+        has_header: has_header,
+        n_records: n_records,
+        total_samples: total,
+        coded_samples: coded,
+    }
+}
+
+/// Parse a signal block: optional ONTR header followed by 54-byte metadata + i16 samples.
+/// Auto-detects the header, falling back to headerless parsing when a headerless
+/// block's first read_id starts with "ONTR\x01...".
+pub fn parse_block(raw: [u8]) -> BlockInfo fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty signal block" }
+    }
+    if n >= ONTR_HEADER && raw[0] == 'O' && raw[1] == 'N' && raw[2] == 'T' && raw[3] == 'R' && read_u32_le(raw, 4) == 1 {
+        let r = try { parse_block_hdr(raw, true)? }
+        match r {
+            .Ok(v) => return v,
+            .Err(_) => (),
+        }
+    }
+    parse_block_hdr(raw, false)?
+}

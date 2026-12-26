@@ -1,0 +1,8 @@
+Package {
+    name: "xcompile_dummy"
+    entry: "xcompile_dummy.main"
+    ffi: Ffi {
+        symbols: ["dummy_add"]
+        common: Link { c_sources: ["shim.c"] }
+    }
+}

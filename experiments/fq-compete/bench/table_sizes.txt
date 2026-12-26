@@ -1,0 +1,13 @@
+loaded K=89 in 2.5s
+SEQUENCE tables (A=4):
+  order-6: used_ctx=4733 dense3=28.4KB sparse=62.4KB (zstd 36.6KB) delta=36.4KB (zstd 30.8KB)
+  order-7: used_ctx=17720 dense3=106.3KB sparse=238.5KB (zstd 138.3KB) delta=137.7KB (zstd 114.0KB)
+  order-8: used_ctx=67998 dense3=408.0KB sparse=930.3KB (zstd 510.6KB) delta=533.9KB (zstd 438.2KB)
+  order-9: used_ctx=266205 dense3=1597.2KB sparse=3649.5KB (zstd 1857.0KB) delta=2095.8KB (zstd 1610.5KB)
+QUALITY tables (A=89):
+  order-1               : nctx=90 used=90 dense12=12.0KB sparse=11.6KB (zstd 6.2KB) delta=9.6KB (zstd 5.1KB)
+  order-2               : nctx=8100 used=5321 dense12=710.4KB sparse=364.1KB (zstd 213.9KB) delta=556.2KB (zstd 235.6KB)
+  order-1+base+hp       : nctx=3150 used=2024 dense12=270.2KB sparse=164.2KB (zstd 95.9KB) delta=211.8KB (zstd 98.8KB)
+  order-2+base          : nctx=40500 used=18559 dense12=2477.6KB sparse=1109.2KB (zstd 654.4KB) delta=1910.5KB (zstd 717.6KB)
+  order-2+hp            : nctx=56700 used=23238 dense12=3102.3KB sparse=1173.0KB (zstd 715.5KB) delta=2368.8KB (zstd 793.0KB)
+done in 57.8s
