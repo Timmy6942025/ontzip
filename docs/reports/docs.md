@@ -110,8 +110,8 @@ No commits, no PR, no `.github/workflows`, no Dockerfiles. Root `src/`, `package
   (FASTQ); gzip -9 85,876,641 B (signal); zstd -3 81,450,369 B; SPRING 85,078,528 B (5.5330
   b/base, strongest FASTQ baseline); CoLoRd 1.2.1 -q org -p memory 90,024,198 B (4T) /
   90,024,196 B (8T) (5.8546 b/base); BAM/CRAM N/A (no corpus, no BAM support). All PASS SHA-256
-  and independently re-verified (`handoffs/bench/specialized_baselines.md`,
-  `handoffs/verification/specialized_results.json`).
+  and independently re-verified (`docs/benchmarks/specialized_baselines.md`,
+  `docs/benchmarks/specialized_results.json`).
 
 **Perf patch (applied to `src/io.blood` + `src/checksum.blood`):** channel pipeline + raw-buffer
 pool + inflight caps (initial 1M/2M = 8, 4M/8M = 3; max 1M = 10, 2M = 8, 4M/8M = 3) + pure-Blood
@@ -185,7 +185,7 @@ wc -l README.md docs/SPEC.md docs/BENCHMARKS.md docs/ARCHITECTURE.md docs/EXPERI
 
 FQZ4 16M/32M/64M and specialized baseline numbers are taken from the locked reports
 (`experiment.md` 03:07 UTC, `experiment.md` 03:53 UTC,
-`handoffs/bench/specialized_baselines.md`, `handoffs/verification/specialized_results.json`);
+`docs/benchmarks/specialized_baselines.md`, `docs/benchmarks/specialized_results.json`);
 they were not re-run in this update (FQZ4 is ~3.3 MB/s; full 16M/64M bench is very slow under
 load). Signal/FQZ1/FQZ3 rows are from the locked leaderboard; the final build's FQZ1 8M default
 was re-verified earlier in the thread (87,700,166 B, SHA-256 exact). FQZ4 hardening, auto

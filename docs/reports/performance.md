@@ -241,7 +241,7 @@ None. No commits, no pull requests; all work is in `experiments/perf/`, `experim
 ## Needs
 
 Nothing blocking. For the maintainer to decide:
-- Whether to apply the Phase 3 handoff patches (`handoffs/perf-phase3/io.blood.patch`, `checksum.blood.patch`) to root `src/io.blood` and `src/checksum.blood`; both are spine-owned edits I did not make. The patches are verified in `/tmp/ontzip-clean` (check, lint, selftest 9/9, sha256 match, error paths) and give 8T 2M pipe 2.64 GB/s at 51–61 MB RSS (root 2.31 GB/s at 66.7 MB) and devnull 2.92 GB/s at 53–61 MB (root 3.12 GB/s at 71.6 MB).
+- Whether to apply the Phase 3 handoff patches (the Phase 3 `io.blood` and `checksum.blood` patches) to root `src/io.blood` and `src/checksum.blood`; both are spine-owned edits I did not make. The patches are verified in `/tmp/ontzip-clean` (check, lint, selftest 9/9, sha256 match, error paths) and give 8T 2M pipe 2.64 GB/s at 51–61 MB RSS (root 2.31 GB/s at 66.7 MB) and devnull 2.92 GB/s at 53–61 MB (root 3.12 GB/s at 71.6 MB).
 - Whether to switch the root signal default from kalman to dwell (or Rice); root-owned edit I did not make.
 - Whether the 4× ONTR concat bug and the `heavy_hint` offset bug from the red-team report should be routed to the spine owner (they affect streaming and RSS measurements).
 - Note: all timings were taken while sibling crew threads kept load average at 4–18; re-measure on a quiet machine before treating the 2.5 GB/s target as missed or met. The patch trades ~6–11% devnull throughput at 8T for 12–20 MB lower RSS and +9–14% pipe throughput.

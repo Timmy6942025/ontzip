@@ -113,7 +113,7 @@ Compressed SHA-256: bgzip default `872e540623a0d3408c8bc4862df4d621143a67bd1f6a2
 
 CoLoRd breakdown (1T, `-q org -i org`): DNA 27,660,951 + Quality 62,281,700 + Header 81,221 + Meta 53 + Info 243 = 90,024,168 (+10 archive framing = 90,024,178 B). CoLoRd's default `-q 4-avg` is **lossy** quality binning; `-q org` is required for a lossless comparison (bench used `-q org`, correct). CoLoRd uses multiple threads internally even with `-t 1` (enc CPU 109.6 s > wall 63.8 s).
 
-### Comparison with bench thread's handoff (`handoffs/bench/leaderboard.md` + `results.json`, as of 01:53Z)
+### Comparison with bench thread's handoff (`docs/benchmarks/leaderboard.md` + `results.json`, as of 01:53Z)
 
 | Baseline | Bench bytes | My independent bytes | Verdict |
 |---|---:|---:|---|

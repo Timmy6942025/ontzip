@@ -93,7 +93,7 @@ records):
 
 Scripts `experiments/vcf-parquet/scripts/parquet_vcf.py`, `parquet_l3.py` (pyarrow 22.0.0 in
 `~/.local/ontzip-venv`; samtools 1.25). Entries added to `experiments/bench/results.json`
-(`source: "addon"`) and rendered in `tools/leaderboard.md` / `handoffs/bench/leaderboard.md`
+(`source: "addon"`) and rendered in `docs/benchmarks/leaderboard.md`
 §"Wave 2 — Parquet+zstd and VCF add-on baselines". **Correction: pyarrow's default zstd level is
 1, not 3** (verified: default == explicit L1 on both tables; R4 independently confirmed on 2,048
 BAM records).
@@ -256,11 +256,11 @@ additively (no root code changes, no commits):
 - **E1 conformance/red-team final**: 91 entries / 46 experiments / 15 corpora ALL PASS, 0
   failures, 100% SHA-256; red team 992 ok / 278 clean_fail / 62 accepted_invalid / 0 traps;
   fuzzers 17,958 mutations 0 findings; E1 re-running with bam2 added.
-- **Leaderboard/results**: `~/.ontzip-work/e2/add_wave3.py` added 18 `wave3-codec` entries to
+- **Leaderboard/results**: an `add_wave3.py` helper script added 18 `wave3-codec` entries to
   `experiments/bench/results.json` (SCM3 64M/8M, pod5 SCM3 plasmid/chrom/64M, FQZ5 zymo/16S,
   r3-learned, FQZ4 v2 seq 32M gm/zymo, SCM2 v6 64M/8M, BAMZ rANS ref/noref, BAMZ v2
-  tumor/normal/demo) and regenerated `tools/leaderboard.md` + `handoffs/bench/{leaderboard.md,
-  results.json,baseline_verification.txt}`. Headline now: fastq_zymo FQZ5 168,120,059 (+8.51% vs CoLoRd),
+  tumor/normal/demo) and regenerated `docs/benchmarks/{leaderboard.md, results.json,
+  baseline_verification.txt}`. Headline now: fastq_zymo FQZ5 168,120,059 (+8.51% vs CoLoRd),
   fastq_16s FQZ5 304,824,907 (+1.88%), bam_tumor/normal/demo BAMZ v2 96,243,396 / 43,297,186 /
   35,435,672 (+12.36% / +9.89% / +34.04% vs CRAM L9), pod5_plasmid SCM3 511,722,541 (+7.56% vs
   FLAC -8), pod5_chrom SCM3 64M 229,329,414 (+5.45%).
@@ -270,7 +270,7 @@ additively (no root code changes, no commits):
   marked superseded; `docs/EXPERIMENTS.md` §10.8 folded + §11 Wave 3 experiments (11.1–11.6);
   `docs/ARCHITECTURE.md` §10.3 Wave 3 additions; `docs/USAGE.md` Wave 3 codecs commands + top
   status/synopsis/options/troubleshooting updated; `README.md` Wave 3 status, CLI/codecs, Wave 3
-  results table, verification, repository layout; `handoffs/bench/wave2_baselines.md` Wave 3
+  results table, verification, repository layout; `docs/benchmarks/wave2_baselines.md` Wave 3
   section + pending folded.
 - **Verification**: `tools/bench.sh verify` → `VERIFY PASS: all reference baseline bytes match`;
   `tools/bench.sh selftest` → `SELFTEST PASS` (14 checks); `du -sh ~/ontzip` =
@@ -302,9 +302,8 @@ additively (no root code changes, no commits):
 - `README.md`: Wave 2 corpus table, Wave 2 baselines tables (incl. BAMZ), Parquet/VCF summary
   (corrected), Wave 2 codec results table (incl. VCF codec, table mode, R1); stale "no BAM
   support" fixed.
-- `tools/leaderboard.md` + `handoffs/bench/leaderboard.md` + `handoffs/bench/results.json` +
-  `handoffs/bench/baseline_verification.txt` regenerated with add-on + Wave 2 codec + R5/R1 entries;
-  `handoffs/bench/wave2_baselines.md` updated (status complete, pending rows filled, corrected
+- `docs/benchmarks/{leaderboard.md, results.json, baseline_verification.txt}` regenerated with add-on + Wave 2 codec + R5/R1 entries;
+  `docs/benchmarks/wave2_baselines.md` updated (status complete, pending rows filled, corrected
   Parquet/VCF section, Wave 2 codec results, R5/R1, build provenance).
 - **Wave 3 fold (05:55 UTC)**: `docs/BENCHMARKS.md` Wave 3 section (SCM3/pod5 SCM3, FQZ5, R3,
   W3-P1, BAMZ v2, E1) + header/status + BAM paragraph mentioning `bam`/`bam2`; `docs/SPEC.md` §4
@@ -312,9 +311,9 @@ additively (no root code changes, no commits):
   §9 corrections 32–37; `docs/EXPERIMENTS.md` §10.8 folded + §11 Wave 3 experiments; 
   `docs/ARCHITECTURE.md` §10.3 Wave 3 additions; `docs/USAGE.md` Wave 3 codec commands + top
   status/synopsis/options/troubleshooting; `README.md` Wave 3 status, CLI/codecs, Wave 3 results
-  table, verification, repository layout; `handoffs/bench/wave2_baselines.md` Wave 3 section;
+  table, verification, repository layout; `docs/benchmarks/wave2_baselines.md` Wave 3 section;
   `tools/leaderboard.md` + handoff leaderboard/results/verification regenerated with 18
-  `wave3-codec` entries via `~/.ontzip-work/e2/add_wave3.py`.
+  `wave3-codec` entries via an `add_wave3.py` helper script.
 
 ### 6. Disk / cleanup
 
@@ -323,7 +322,7 @@ additively (no root code changes, no commits):
   (1.4 GB), `~/.local/ontzip-tools/{src,include,spring-work}` (479 MB); left
   `/tmp/ontzip-tools/bam` untouched (another thread's scratch). Binaries/wrappers remain in
   `~/.local/ontzip-tools/bin/` (4.1 MB). Results JSONs and build provenance copied to
-  `~/.ontzip-work/e2/{results,build-provenance}/`; Wave 3 fold script in `~/.ontzip-work/e2/add_wave3.py`.
+  `~/.ontzip-work/e2/{results,build-provenance}/`; Wave 3 fold script in an `add_wave3.py` helper script.
 
 ## PR
 
@@ -332,7 +331,7 @@ Modified files: `tools/bench.py`, `tools/bench.sh`, `tools/leaderboard.md`,
 `experiments/bench/results.json`, `docs/{BENCHMARKS,SPEC,EXPERIMENTS,ARCHITECTURE,USAGE}.md`,
 `README.md`; Wave 3 fold also updated `docs/benchmarks/
 {wave2_baselines.md,leaderboard.md,results.json,baseline_verification.txt}` and added
-`~/.ontzip-work/e2/add_wave3.py`. No other threads' files touched.
+an `add_wave3.py` helper script. No other threads' files touched.
 
 ## Needs
 

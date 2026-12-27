@@ -50,7 +50,7 @@ None. No commits made (per crew rules); all changes are in the working tree.
 
 ## Needs
 
-1. **Spine/maintainer: wire `pod5-to-ontr` CLI** in `src/main.blood` and `src/io.blood` (exact patch in `handoffs/pod5/README.md`). Root `package.blood` FFI config is already in place; `blood check` and `tests/pod5_tests.blood` pass at root. The patch was verified end-to-end in a copy of the current root tree: `./ontzip pod5-to-ontr corpora/chrom_acc_576.pod5 /tmp/out.ontr --stride 4` -> 242 reads, byte-exact match with `corpora/signal_subset.ontr`.
+1. **Spine/maintainer: wire `pod5-to-ontr` CLI** in `src/main.blood` and `src/io.blood` (exact patch in the pod5 handoff notes). Root `package.blood` FFI config is already in place; `blood check` and `tests/pod5_tests.blood` pass at root. The patch was verified end-to-end in a copy of the current root tree: `./ontzip pod5-to-ontr corpora/chrom_acc_576.pod5 /tmp/out.ontr --stride 4` -> 242 reads, byte-exact match with `corpora/signal_subset.ontr`.
 2. **Linux cross-compile zstd dependency**: `src/ffi/pod5_reader.c` calls libzstd; there is no x86_64-linux-musl libzstd on this machine. Options: vendor zstd C sources into `Link.c_sources`, build static musl `libzstd.a` + `ONTZIP_LINUX_LDFLAGS="-L<dir> -lzstd"`, or guard/stub VBZ for cross builds. (Crosscompile thread documented the same blocker.)
 3. **SPEC correction**: `docs/SPEC.md` says ONTR per-read metadata is 50 bytes (16 + 34); actual format (and `signal_subset.ontr`) is **54 bytes** (16 + 38-byte `<HBBBBiqffffI`). File size confirms `16 + 242*54 + 69,097,518*2 = 138,208,120`.
 

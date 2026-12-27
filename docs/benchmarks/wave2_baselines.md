@@ -4,7 +4,7 @@ Generated: 2026-12-26 (UTC) by Track E2.
 Machine: macOS arm64 (Keerthi's MacBook Pro), 12 cores, 24 GiB RAM, shared with other crew threads.
 Raw data: `experiments/bench/results.json` (entries with corpora `fastq_zymo`, `fastq_16s`,
 `bam_tumor`, `bam_normal`, `bam_demo`, `pod5_plasmid`, `pod5_chrom`); rendered in
-`tools/leaderboard.md` and `handoffs/bench/leaderboard.md`.
+`docs/benchmarks/leaderboard.md`.
 
 Status: **complete** — all Wave 2 FASTQ (zymo, 16S), aligned BAM/CRAM (tumor, normal, demo),
 and POD5 (plasmid, chrom) baselines measured and verified; Parquet+zstd and VCF add-on baselines

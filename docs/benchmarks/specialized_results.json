@@ -1,12 +1,11 @@
 {
-  "thread": "jam_01MAQHR9TF71RMBFC9NS0K1FZN",
   "timestamp_utc": "2026-12-26T02:00Z",
   "host": "macOS arm64 (Keerthi's MacBook Pro)",
   "load_note": "Wall times inflated by concurrent crew load (loadavg 25-394 during runs); CPU times (user+sys) and byte counts are the reliable figures.",
   "tools": {
-    "flac": "flac 1.5.0 (/Users/Timothy/.homebrew/bin/flac)",
-    "zstd": "zstd v1.6.0 (/Users/Timothy/.homebrew/bin/zstd)",
-    "bgzip": "bgzip (htslib) 1.25 (/Users/Timothy/.homebrew/bin/bgzip)",
+    "flac": "flac 1.5.0 (~/.homebrew/bin/flac)",
+    "zstd": "zstd v1.6.0 (~/.homebrew/bin/zstd)",
+    "bgzip": "bgzip (htslib) 1.25 (~/.homebrew/bin/bgzip)",
     "gzip": "Apple gzip 487.40.2 (/usr/bin/gzip)",
     "colord": "CoLoRd 1.2.1 arm64 source build (/tmp/ontzip-tools/src/CoLoRd/bin/colord, sha256 fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2)",
     "spring": "SPRING arm64 source build (/tmp/ontzip-tools/src/Spring/build/spring, sha256 cf01e2cb495389c3f019b39ee1b4968610ac904789dea22ce82010d7f1e03964)"
@@ -16,8 +15,8 @@
   "signal": [
     {
       "name": "flac-8",
-      "enc_cmd": "/Users/Timothy/.homebrew/bin/flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 --silent -c -",
-      "dec_cmd": "/Users/Timothy/.homebrew/bin/flac -d --force-raw-format --endian=little --sign=signed --silent -c -",
+      "enc_cmd": "~/.homebrew/bin/flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 --silent -c -",
+      "dec_cmd": "~/.homebrew/bin/flac -d --force-raw-format --endian=little --sign=signed --silent -c -",
       "raw_bytes": 138195036,
       "comp_bytes": 59259707,
       "comp_sha256": "d1cc8421d4d1b651c1e8788f44407c0bacdee790d6dde806e93d15053cc29b81",
@@ -37,8 +36,8 @@
     },
     {
       "name": "zstd-19-raw-int16",
-      "enc_cmd": "/Users/Timothy/.homebrew/bin/zstd -19 -T1 -q -c -",
-      "dec_cmd": "/Users/Timothy/.homebrew/bin/zstd -d -q -c -",
+      "enc_cmd": "~/.homebrew/bin/zstd -19 -T1 -q -c -",
+      "dec_cmd": "~/.homebrew/bin/zstd -d -q -c -",
       "raw_bytes": 138195036,
       "comp_bytes": 72118275,
       "comp_sha256": "c069c3d9e78f07bb5985a659cb14cb3b8b9997aaabe70cfcdd29bec903351aea",
@@ -58,8 +57,8 @@
     },
     {
       "name": "zstd-22-raw-int16",
-      "enc_cmd": "/Users/Timothy/.homebrew/bin/zstd --ultra -22 -T1 -q -c -",
-      "dec_cmd": "/Users/Timothy/.homebrew/bin/zstd -d -q -c -",
+      "enc_cmd": "~/.homebrew/bin/zstd --ultra -22 -T1 -q -c -",
+      "dec_cmd": "~/.homebrew/bin/zstd -d -q -c -",
       "raw_bytes": 138195036,
       "comp_bytes": 71042005,
       "comp_sha256": "b963f8847b7bec3a7d2e7147c2af9b6f67b443f0b28927fc4bf3227ada94a586",
@@ -81,8 +80,8 @@
   "fastq": [
     {
       "name": "bgzip-default",
-      "enc_cmd": "/Users/Timothy/.homebrew/bin/bgzip -c",
-      "dec_cmd": "/Users/Timothy/.homebrew/bin/bgzip -d -c",
+      "enc_cmd": "~/.homebrew/bin/bgzip -c",
+      "dec_cmd": "~/.homebrew/bin/bgzip -d -c",
       "raw_bytes": 246637171,
       "comp_bytes": 103552228,
       "comp_sha256": "872e540623a0d3408c8bc4862df4d621143a67bd1f6a296b7e8739eeb71b5938",
@@ -102,8 +101,8 @@
     },
     {
       "name": "bgzip-9",
-      "enc_cmd": "/Users/Timothy/.homebrew/bin/bgzip -l 9 -c",
-      "dec_cmd": "/Users/Timothy/.homebrew/bin/bgzip -d -c",
+      "enc_cmd": "~/.homebrew/bin/bgzip -l 9 -c",
+      "dec_cmd": "~/.homebrew/bin/bgzip -d -c",
       "raw_bytes": 246637171,
       "comp_bytes": 101482702,
       "comp_sha256": "89bec1f91a675cbd96ae1580a2477a69c2b646ad75fc7fac0300fa0c9c7f1048",
@@ -144,8 +143,8 @@
     },
     {
       "name": "zstd-22",
-      "enc_cmd": "/Users/Timothy/.homebrew/bin/zstd --ultra -22 -T1 -q -c -",
-      "dec_cmd": "/Users/Timothy/.homebrew/bin/zstd -d -q -c -",
+      "enc_cmd": "~/.homebrew/bin/zstd --ultra -22 -T1 -q -c -",
+      "dec_cmd": "~/.homebrew/bin/zstd -d -q -c -",
       "raw_bytes": 246637171,
       "comp_bytes": 96890094,
       "comp_sha256": "a968f56974f55fddb9269b319304ca0e953db231c19d60f0207c6e11e6fbf204",
@@ -167,8 +166,8 @@
   "colord": {
     "lossless-1t": {
       "name": "colord-lossless-1t",
-      "enc_cmd": "/tmp/ontzip-tools/src/CoLoRd/bin/colord compress-ont -t 1 -q org -i org /Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz /Users/Timothy/.capy/work/verify-specialized/tmp/full.colord",
-      "dec_cmd": "/tmp/ontzip-tools/src/CoLoRd/bin/colord decompress /Users/Timothy/.capy/work/verify-specialized/tmp/full.colord /Users/Timothy/.capy/work/verify-specialized/tmp/dec.fifo",
+      "enc_cmd": "/tmp/ontzip-tools/src/CoLoRd/bin/colord compress-ont -t 1 -q org -i org ~/ontzip/corpora/gm24631_271.fastq.gz /tmp/verify-specialized/tmp/full.colord",
+      "dec_cmd": "/tmp/ontzip-tools/src/CoLoRd/bin/colord decompress /tmp/verify-specialized/tmp/full.colord /tmp/verify-specialized/tmp/dec.fifo",
       "threads": 1,
       "raw_bytes": 246637171,
       "comp_bytes": 90024178,
@@ -196,8 +195,8 @@
   "spring": {
     "1t": {
       "name": "spring-long-1t",
-      "enc_cmd": "/tmp/ontzip-tools/src/Spring/build/spring -c -l -g -i /Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz -o /Users/Timothy/.capy/work/verify-specialized/tmp/full.spring -t 1 -w /Users/Timothy/.capy/work/verify-specialized/tmp/sprw",
-      "dec_cmd": "/tmp/ontzip-tools/src/Spring/build/spring -d -i /Users/Timothy/.capy/work/verify-specialized/tmp/full.spring -o /Users/Timothy/.capy/work/verify-specialized/tmp/spring_out.fastq.gz -g -t 1 -w /Users/Timothy/.capy/work/verify-specialized/tmp/sprw",
+      "enc_cmd": "/tmp/ontzip-tools/src/Spring/build/spring -c -l -g -i ~/ontzip/corpora/gm24631_271.fastq.gz -o /tmp/verify-specialized/tmp/full.spring -t 1 -w /tmp/verify-specialized/tmp/sprw",
+      "dec_cmd": "/tmp/ontzip-tools/src/Spring/build/spring -d -i /tmp/verify-specialized/tmp/full.spring -o /tmp/verify-specialized/tmp/spring_out.fastq.gz -g -t 1 -w /tmp/verify-specialized/tmp/sprw",
       "threads": 1,
       "raw_bytes": 246637171,
       "comp_bytes": 85078528,

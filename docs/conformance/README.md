@@ -122,7 +122,7 @@ over stdin/stdout.
 ### Adapters
 
 - `integrated-<kind>` — generated Blood harness calling `ontzip.<kind>.codec.encode_into/decode_into`
-  (built from a scratch copy of the root package in `~/.ontzip-work/conformance/integrated/`).
+  (built from a scratch copy of the root package in `~/.ontzip/work/conformance/integrated/`).
   The harness supports both failing and non-failing `encode_into`/`decode_into` signatures.
 - `integrated-cli-*` — `build/ontzip` CLI adapters: `signal-scm` 1t/4t, `signal-scm2` 4t,
   `signal-edge/fast/levels/rice/speed/speed-rice` 4t, `fastq` 1t/4t + block sizes
@@ -209,7 +209,7 @@ schema (`tools/bench.py`).
 If the experiment has a `package.blood` and any `.blood` file declares free functions
 `pub fn encode_into(raw: [u8], mut out: Bytes)` and
 `pub fn decode_into(comp: [u8], raw_len: u64, mut out: Bytes)` (the SPEC codec interface),
-the runner copies the package to `~/.ontzip-work/conformance/harness/<exp>/`, adds a generated
+the runner copies the package to `~/.ontzip/work/conformance/harness/<exp>/`, adds a generated
 `conf_harness.bench.main` that speaks stdio-v1 (with timing lines), builds it with
 `blood build --release -o bench`, and runs it. The original experiment directory is not
 modified. `encode_into`/`decode_into` may or may not have a `fails` clause.

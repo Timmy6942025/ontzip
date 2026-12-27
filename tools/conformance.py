@@ -181,7 +181,7 @@ FASTQ_BASELINES = [
     {"name": "zstd -19", "bytes": 98_851_859, "note": "2.49x"},
     {"name": "zstd --ultra -22", "bytes": 96_890_094, "note": "2.55x"},
 ]
-# Wave 2 baselines are filled from E2's measurements (handoffs/bench) as they land;
+# Wave 2 baselines are filled from E2's measurements (docs/benchmarks) as they land;
 # the original file size is always a valid reference point.
 CORPUS_BASELINES = {
     "signal": SIGNAL_BASELINES,

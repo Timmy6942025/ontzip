@@ -125,7 +125,7 @@ Notes:
 
 The verification thread independently re-ran the specialized baselines (see
 `docs/reports/verification.md` and
-`handoffs/verification/specialized_results.json`). Byte counts match exactly for FLAC -8 (59,259,707), zstd -19
+`docs/benchmarks/specialized_results.json`). Byte counts match exactly for FLAC -8 (59,259,707), zstd -19
 (72,118,275), zstd --ultra -22 (71,042,005), BGZF -9 FASTQ (101,482,702), gzip -9 FASTQ (111,431,629), zstd --ultra -22
 FASTQ (96,890,094), and SPRING 1T (85,078,528). CoLoRd differs by 18–20 B due to priority metadata/thread-dependent DNA
 stream (same ratio 5.8546 bits/base). gzip compressed SHA differs only because Apple gzip writes current time into the
