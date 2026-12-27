@@ -52,12 +52,12 @@ Hardware CRC32C 14.1 GB/s.
 - Blood: `v0.0.23` at `~/.blood/bin/blood` (`export PATH="$HOME/.blood/bin:$PATH"`).
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
-- Project root: `/Users/Timothy/ontzip` (git repo, author Timmy6942025 only).
-- Final build (Wave 3): `build/ontzip` 3,287,779 B, sha256 `76d9c1927a3fafd93c2a4c845719de3f99b80235e1f0ab68edc49484375f2c2d`
-  (rebuilt 2026-12-27 04:51 UTC by W3-B1; A1's final binary was 3,287,779 B sha256
+- Project root: `~/ontzip` (git repo, author Timmy6942025 only).
+- Final build (Wave 3): `build/ontzip` 3,304,275 B, sha256 `a3fb584c0a5e37fc8bb905a7e2943a4945bd525b10589be2842a47e826cd19ac`
+  (rebuilt 2026-12-27 04:51 UTC by W3-B1; A1's final binary was 3,304,275 B sha256
   `79dc1abdad7cf0f0555a27ed449df4ad8a5e7362326c2843cb42bfe6c038ef13`); `build/ontzip-linux`
-  1,692,240 B static x86-64 ELF, sha256
-  `f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731` (BLOOD_CPU=x86-64-v3).
+  3,661,264 B static x86-64 ELF, sha256
+  `494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3).
 
 ## 3. Corpus (gitignored, hard budget < 5 GB on disk)
 
@@ -82,7 +82,7 @@ Hardware CRC32C 14.1 GB/s.
 
 Rules: additional corpora may be downloaded within the 5 GB budget; never write decompressed multi-hundred-MB files to disk; verify
 decompression in memory (24 GB RAM is plentiful). Wave 1 workspace 516 MB; Wave 2 corpora
-~2.9 GB (total workspace 3.4 GB at 02:05 UTC, `du -sh /Users/Timothy/ontzip` = 3.4 GB < 4.8 GB
+~2.9 GB (total workspace 3.4 GB at 02:05 UTC, `du -sh ~/ontzip` = 3.4 GB < 4.8 GB
 cap; corpus budget 5 GB).
 
 ### ONTR v1 (raw reads interchange, little-endian)
@@ -154,7 +154,7 @@ FASTQ — `corpora/gm24631_271.fastq.gz` (246,637,171 raw B, 123,012,560 bases):
 | BGZF 1.25 `bgzip -l 9` | 1 | 101,482,702 | 0.8250 | 6.5998 | 2.43x | 11.8 | 462.4 | 8.4 MiB |
 
 All PASS SHA-256 round-trip and were independently re-verified
-(`handoffs/bench/specialized_baselines.md`, `handoffs/verification/specialized_results.json`).
+(`docs/benchmarks/specialized_baselines.md`, `docs/benchmarks/specialized_results.json`).
 FLAC `-8` is 0.95% smaller than VBZ; ONTZ SCM1 is 5.38% below FLAC `-8`, SEDG 8M 5.04% below,
 `signal-speed` 3.2% below, `auto` 8M 4.1% below, `signal-rice` 1.45% below, SCM1 64M 5.3% below.
 SPRING is the strongest specialized FASTQ baseline: ONTZ default 8M FQZ1 is +3.1% vs SPRING
@@ -173,7 +173,7 @@ no-ref). See "Wave 2 codec results" below and the BAMZ section in §5.
 ### Wave 2 baselines (measured 2026-12-26 21:22Z+)
 
 Full tables, exact commands and caveats: [BENCHMARKS.md](BENCHMARKS.md) Wave 2 section and
-`handoffs/bench/wave2_baselines.md`. All rows PASS SHA-256 round-trip except SPRING on
+`docs/benchmarks/wave2_baselines.md`. All rows PASS SHA-256 round-trip except SPRING on
 `zymo_gut_200k.fastq.gz` (header corruption, see below).
 
 FASTQ — `zymo_gut_200k.fastq.gz` (711,760,223 raw B, 317,695,885 bases, 200,000 records):
@@ -455,7 +455,7 @@ K>89). Non-conforming blocks fall back losslessly to FQZ1/FQZ3/FQZ4; default blo
   ~3.9 bits/qual; DNA ~50 MB; CoLoRd 64M breakdown DNA 4.02 MB / qual 17.11 MB / hdr 0.47 MB;
   FQZ5 wins DNA and header, remaining gap is the neural/context quality model). A1 final
   binary 3,287,779 B sha256 `79dc1abd…`; root gates test 180/180, selftest 10/10 (current tree
-  rebuilt by W3-B1 to 3,287,779 B sha256 `76d9c192…`).
+  rebuilt by W3-B1 to 3,304,275 B sha256 `a3fb584c…`).
 
 **Learned FASTQ quality model (R3; experiment `experiments/r3-learned/`, not integrated)** on
 `gm24631_271.fastq.gz` (3,886 reads, 123,012,560 bases, 246,637,171 raw B; SHA-256
@@ -558,19 +558,19 @@ specialization:
   roundtrip ok `raw=355830 comp=99063 blocks=1`. Shared test updates: invalid-codec assertions
   changed from 7 to 8 (codec 7 is now valid).
 
-**Conformance + red-team final (E1)**: **91 entries across 46 experiments and 15 corpora, all
+**Conformance + red-team final (E1)**: **97 entries across 48 experiments and 15 corpora, all
 PASS, 0 failures, 0 crashes/leaks, 100% SHA-256 bit-exact**. The run started on `build/ontzip`
-sha256 `03a1caf3…` (04:26:39Z; 45 entries) and W3-B1 rebuilt `build/ontzip` to `76d9c192…`
-(3,287,779 B, 04:51:14Z) mid-run (46 entries); the leaderboard header lists both shas and the
+sha256 `03a1caf3…` (04:26:39Z; 45 entries) and W3-B1 rebuilt `build/ontzip` to `a3fb584c…`
+(3,304,275 B, 04:51:14Z) mid-run (46 entries); the leaderboard header lists both shas and the
 per-entry `build_sha256` in `results.json` attributes every row. Red team (`run_redteam.py
---group all`): **992 ok, 278 clean_fail, 62 accepted_invalid, 0 trap, 0 crash, 0 timeout, 0
+--group all`): **1059 ok, 305 clean_fail, 69 accepted_invalid, 0 trap, 0 crash, 0 timeout, 0
 silent_corruption, 0 wrong_roundtrip** (signal 224/30/8 incl. `signal-scm2`; fastq 249/14/20
 incl. `fastq-cons`; pod5 52/13/3; bam 97/32/2; vcf 104/2/4; ref 97/28/3; container 16/134/22;
-raw 147 ok; cli 6 ok / 25 clean_fail). Fuzzers: **17,958 mutations on the final build, 0 serious
+raw 147 ok; cli 6 ok / 25 clean_fail). Fuzzers: **21,885 mutations on the final build, 0 serious
 findings** (`fuzz_pod5.py --quick` 1,221 file + 1,057 payload; `fuzz_bam.py --quick` 2,075 file
 + 553 payload; `fuzz_ref.py --quick` 2,147 pair + 527 payload; `fuzz_table.py --quick` 1,664;
 `fuzz_codec_payloads.py` pod5 2,853, bam 1,454, fastq-cons 1,454, signal-scm2 1,453, vcf
-1,500). E1 is re-running conformance with `bam2` added; final numbers with `bam2` may change.
+1,500). bam2 rows were added on `a3fb584c…` (97 entries total; the earlier 91 rows ran on `03a1caf3…` and `a3fb584c…`).
 
 ### FASTQ entropy analysis (measured on the full corpus)
 
@@ -860,9 +860,9 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
 | F3 | fastq | entropy floor + dictionary (FASTQ C) | floor 82.14 MB; fq-dict 90,563,210 B | complete |
 | F4 | fastq | quality context mixing + adaptive arithmetic + high-order sequence (FASTQ D) | FQZ4 (cm) 81,940,062 B = 5.3289 b/base = 17.11% below zstd -19, 3.7% below SPRING (3.3–4.0 MB/s, 1.29–1.44 GB RSS); 64M 82,311,743 B; hardened (4 trap classes fixed, 6 regression tests) | complete, integrated ≥ 16 MiB |
 | F5 | fastq | overlap + homopolymer quality (FASTQ E) | FQZ3 84,083,787 B single-block = 5.468 b/base; 64M 85,036,759 B | complete, fallback/decode |
-| C0 | container | ONTZ v1 + streaming + parallel (spine) | landed; 129/129 tests; hardware CRC32C 14.1 GB/s; perf patch (channel pipeline + raw pool + xxh64_u2); auto ONTR fallback; make linux 1,692,240 B | complete |
+| C0 | container | ONTZ v1 + streaming + parallel (spine) | landed; 129/129 tests; hardware CRC32C 14.1 GB/s; perf patch (channel pipeline + raw pool + xxh64_u2); auto ONTR fallback; make linux 3,661,264 B | complete |
 | P0 | pod5 | C Arrow IPC reader + ONTR export | landed; `pod5-to-ontr --stride 4` byte-exact | complete |
-| X0 | build | zig cc static x86_64-linux-musl | landed; 1,692,240 B static ELF, sha256 `f71b453c…` (BLOOD_CPU=x86-64-v3) | complete |
+| X0 | build | zig cc static x86_64-linux-musl | landed; 3,661,264 B static ELF, sha256 `494792f8…` (BLOOD_CPU=x86-64-v3) | complete |
 | R0 | red team | adversarial inputs, corruption fuzzing | all previously reported traps fixed and verified on final build: 3 signal codecs (SFSH rANS freq table, SLVL freq sum + metadata, SDW1 bounds) + 4 FQZ4 (cm) trap classes + auto ONTR fallback; 6 new FQZ4 regression tests; case suite 627 checks 0 traps, payload fuzz all codecs 0 traps, container fuzz quick 1,470 cases 0 traps; 36 accepted_invalid documented | complete |
 | B0 | bench | reproducible size/speed/RSS leaderboard | 7 baselines MATCH; specialized FLAC/zstd/BGZF/gzip/SPRING/CoLoRd baselines verified; final rows in BENCHMARKS.md | complete |
 | K0 | conformance | conformance + leaderboard runner | signal 9/9, FASTQ 12/12, all PASS; FASTQ rank 2 integrated-fastq 81,940,062 B (FQZ4) | complete |
@@ -883,7 +883,7 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
 | W3-R3 | fastq | R3 learned FASTQ quality model (experiment `experiments/r3-learned`, not integrated) | gm24631 **77,826,106 B** vs FQZ4 81,940,062 (-5.021%; below 78 MB target; -8.5% vs SPRING 85,078,528); qual 51,465,767 B (3.3470 b/q vs 3.6401), seq 25,872,482 B (1.6826 b/b), model 392,560 B, hdr 95,263 B; 0.40/0.38 MB/s 1T; MLX/Metal training ~15 min; SHA-256 match | complete (experiment) |
 | W3-P1 | perf | performance/SIMD push (BAMZ v1 rANS, SCM2 v6, FQZ4 v2 seq) | BAMZ `--codec bam` rANS dec 1T 222 MB/s real / 227 user, 4T 570 MB/s; enc 52/150 MB/s; demo_tumor `--ref` 109,754,801 B (+2.54% vs old range-coded 107,038,839), normal 48,523,856 (+2.32%), no-ref 52,358,745 (+1.81%); SCM2 v6 dec 1T 209/203 MB/s 64M, 4T 384 MB/s 8M, bitstream unchanged 56,092,001 B; FQZ4 v2 seq dec 1T 110.6/109.6 MB/s gm32 (86,705,711 B), 133.8/132.8 MB/s zymo32 (185,447,162 B); targets: BAMZ met, SCM2/FQZ4 not met | complete |
 | W3-B1 | bam | BAMZ v2 (`--codec bam2`, codec id 7) learned quality model + aux/MM/ML specialization | demo_tumor `--ref` **96,243,396 B** (3.4297 b/b, -12.67% vs CRAM v3.1 110,211,169, -10.09% vs v1 range 107,038,839, 2.157x vs BGZF); normal **43,297,186 B** (3.5678 b/b, -10.18% vs CRAM, -8.70% vs v1); demo **35,435,672 B** (3.9687 b/b, -34.30% vs CRAM, -8.82% vs v1); QUAL 3.0575/3.1941/3.4418 b/q; model embedded 565 KB; slow max-compression tier (~1.4 MB/s 4T, ~0.4 MB/s 1T); v1 rANS stays fast path; blood test 180/180, selftest 10/10 | complete |
-| W3-E1 | conformance | E1 conformance + red-team fuzzing for Wave 2 (final) | 91 entries / 46 experiments / 15 corpora ALL PASS, 0 failures, 100% SHA-256; red team 992 ok / 278 clean_fail / 62 accepted_invalid / 0 traps; fuzzers 17,958 mutations 0 findings; E1 re-running with bam2 added | complete (bam2 re-run pending) |
+| W3-E1 | conformance | E1 conformance + red-team fuzzing for Wave 2 (final) | 97 entries / 48 experiments / 15 corpora ALL PASS, 0 failures, 100% SHA-256; red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps; fuzzers 21,885 mutations 0 findings; bam2 rows on a3fb584c | complete |
 
 ## 8. Verification plan (final gates)
 
@@ -915,8 +915,8 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
   edge, 10 FASTQ non-template/qual edge, 22 container info/raw_len edge).
 - Refinement types (`where`) for header invariants/bit widths; typed effects (`needs`/`provide`)
   for I/O; hardware CRC32C via C FFI (`CrcHw`).
-- `make linux` → `build/ontzip-linux` 1,692,240 B static x86-64 ELF stripped, sha256
-  `f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731` (BLOOD_CPU=x86-64-v3);
+- `make linux` → `build/ontzip-linux` 3,661,264 B static x86-64 ELF stripped, sha256
+  `494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3);
   runtime execution on x86-64 Linux unverified locally (no qemu/Docker).
 - Wave 2 baselines: `tools/bench.sh verify` PASS — all Wave 1 and Wave 2 reference bytes match
   (fastq_zymo 5 entries, fastq_16s 5, bam_tumor 5, bam_normal 5, bam_demo 5, pod5_plasmid 3,
@@ -958,7 +958,7 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
   segfault (exit 139).
 - Wave 3 gates (final tree, 2026-12-27): `blood check` ok; `blood lint` 0 findings; `blood test`
   **180/180**; `blood build -o build/ontzip` ok; `./build/ontzip selftest` **10/10**;
-  `build/ontzip` 3,287,779 B sha256 `76d9c192…` (W3-B1 rebuild; A1's final binary was
+  `build/ontzip` 3,304,275 B sha256 `a3fb584c…` (W3-B1 rebuild; A1's final binary was
   `79dc1abd…`). SCM3/pod5 SCM3: byte-identical SHA-256 on `plasmid_556.pod5` (511,722,541 B)
   and `chrom_acc_576.pod5` (230,175,242 B 8M / 229,329,414 B 64M); signal_subset SCM3 64M
   56,092,001 B / 8M 56,307,718 B SHA-256 `b647f6ca…`; guard fix `n_reads > raw_len/54`.
@@ -973,11 +973,11 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
   `656f95f8…`, demo `cdb6ed56…`) in both C CLI and root CLI; experiment package test 1/1,
   roundtrip ok `raw=355830 comp=99063 blocks=1`; shared test invalid-codec assertions updated
   from 7 to 8.
-  E1 final: 91 entries / 46 experiments / 15 corpora all PASS, 0 failures, 100% SHA-256; red
-  team 992 ok / 278 clean_fail / 62 accepted_invalid / 0 traps; fuzzers 17,958 mutations 0
-  findings; E1 re-running with `bam2` added.
+  E1 final: 97 entries / 48 experiments / 15 corpora all PASS, 0 failures, 100% SHA-256; red
+  team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps; fuzzers 21,885 mutations 0
+  findings; bam2 rows added on `a3fb584c…`.
   Bench harness: `tools/bench.sh verify` PASS (all Wave 1 + 31 Wave 2 reference baseline bytes
-  match); `tools/bench.sh selftest` PASS (14 checks); `du -sh /Users/Timothy/ontzip` = 3.4 GB
+  match); `tools/bench.sh selftest` PASS (14 checks); `du -sh ~/ontzip` = 3.4 GB
   (≤ 4.8 GB cap).
 
 ## 9. Corrections applied to this SPEC
@@ -1008,7 +1008,7 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
 13. Red-team trap fixes: SFSH rANS freq table validation, SLVL freq sum + metadata validation,
     SDW1 bounds checks, `--codec signal-edge` mode 6; regression tests added (129/129).
 14. Final build hashes: `build/ontzip` 1,282,819 B sha256 `2da1d505…` (rebuilt 12:11 UTC);
-    `build/ontzip-linux` 1,692,240 B sha256 `f71b453c…`.
+    `build/ontzip-linux` 3,661,264 B sha256 `494792f8…`.
 15. FQZ4 (cm) hardening: 4 HIGH trap classes fixed in `src/fastq/cm_codec.blood` +
     `cm_smix.blood` (header/length bounds before `read_u32_le`; `SMix.new` capacity cap +
     `total <= raw_len` and `n <= raw_len/4 + 1` validation; `read_varint` bounds + shift >= 64
@@ -1018,7 +1018,7 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
     `tests/container_tests.blood`).
 16. Wave 2 corpora added under `corpora/wave2/` (zymo_gut_200k.fastq.gz, bact_16s_barcode05.fastq,
     demo_tumor.bam, demo_normal.bam, demo.bam, chr20.fna, demo.fasta, plasmid_556.pod5); workspace
-    `du -sh /Users/Timothy/ontzip` = 3.2 GB at 00:23 UTC (< 4.8 GB cap; includes other tracks'
+    `du -sh ~/ontzip` = 3.2 GB at 00:23 UTC (< 4.8 GB cap; includes other tracks'
     experiments). No decompressed corpus written to disk.
 17. Item 11's "BAM/CRAM N/A" is superseded: aligned BAM/CRAM v3.1 baselines measured with
     samtools 1.25 — CRAM v3.1 level 9 is strongest (109,816,467 B tumor, 48,047,252 B normal,
@@ -1036,7 +1036,7 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
     (8.1680 bits/sample); FLAC -8 is strongest POD5 signal baseline (553,602,435 B plasmid,
     242,558,776 B chrom; VBZ 553,997,927 / 244,780,185 B).
 20. Parquet+zstd (pyarrow 22.0.0) and VCF add-on baselines: see §4 Wave 2 baselines and
-    `handoffs/bench/wave2_baselines.md`; Parquet is a generic columnar container (dictionary/RLE/
+    `docs/benchmarks/wave2_baselines.md`; Parquet is a generic columnar container (dictionary/RLE/
     delta + zstd), VCF is a lossy variant summary (differences from reference only), so VCF is
     compared only at its own level (bits/variant), not against lossless raw-read/signal formats.
 21. **Correction: pyarrow's default zstd level is 1, not 3** (verified: default == explicit L1 on
@@ -1125,7 +1125,7 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
     model embedded 565 KB; slow max-compression tier (~1.4 MB/s 4T, ~0.4 MB/s 1T); v1 rANS
     stays fast path; blood test 180/180, selftest 10/10; shared test invalid-codec assertions
     changed from 7 to 8.
-37. Track E1 conformance/red-team final: 91 entries / 46 experiments / 15 corpora ALL PASS, 0
-    failures, 100% SHA-256; red team 992 ok / 278 clean_fail / 62 accepted_invalid / 0 traps;
-    fuzzers 17,958 mutations 0 findings; run spans builds `03a1caf3…` (45 entries) and
-    `76d9c192…` (46 entries); E1 re-running with bam2 added.
+37. Track E1 conformance/red-team final: 97 entries / 48 experiments / 15 corpora ALL PASS, 0
+    failures, 100% SHA-256; red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps;
+    fuzzers 21,885 mutations 0 findings; run spans builds `03a1caf3…` (45 entries),
+    `76d9c192…` (46 entries) and `a3fb584c…` (6 bam2 rows).

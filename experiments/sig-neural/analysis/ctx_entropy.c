@@ -21,7 +21,7 @@ static inline uint32_t b_abs(int32_t a, const int32_t *th, int n) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     size_t cap = c.total;
     int16_t *res = malloc(sizeof(int16_t) * cap);

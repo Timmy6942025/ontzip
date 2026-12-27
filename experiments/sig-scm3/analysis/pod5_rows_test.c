@@ -165,7 +165,7 @@ static void run(Row *rows, int nrows, int per_block, int iters, int force_cfg0, 
     free(counts);free(freq);free(log2t);
 }
 int main(int argc,char**argv){
-    const char *path=argc>1?argv[1]:"/Users/Timothy/ontzip/corpora/wave2/plasmid_556.pod5";
+    const char *path=argc>1?argv[1]:"~/ontzip/corpora/wave2/plasmid_556.pod5";
     char err[256]={0};
     pod5_layout *l=pod5_layout_open_path(path,err,sizeof(err));
     if(!l){fprintf(stderr,"open: %s\n",err);return 1;}

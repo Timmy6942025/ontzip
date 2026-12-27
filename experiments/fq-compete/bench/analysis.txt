@@ -14,11 +14,11 @@ Quality conditional entropies:
   H(q|prev1..prev5) [subsample 972 reads] = 2.5586 bits/qual  (full est 41.41 MB)
 Quality with extra context:
 Traceback (most recent call last):
-  File "/Users/Timothy/ontzip/experiments/fq-compete/tools/analyze.py", line 413, in <module>
+  File "~/ontzip/experiments/fq-compete/tools/analyze.py", line 413, in <module>
     main()
-  File "/Users/Timothy/ontzip/experiments/fq-compete/tools/analyze.py", line 221, in main
+  File "~/ontzip/experiments/fq-compete/tools/analyze.py", line 221, in main
     q_ctx_entropy(2, extra=[br], name="prev1,prev2,base")
-  File "/Users/Timothy/ontzip/experiments/fq-compete/tools/analyze.py", line 114, in q_ctx_entropy
+  File "~/ontzip/experiments/fq-compete/tools/analyze.py", line 114, in q_ctx_entropy
     E *= int(e.max()) + 1
              ^^^^^
 AttributeError: 'list' object has no attribute 'max'

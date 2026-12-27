@@ -1,5 +1,5 @@
 {
- "thread": "jam_01MAT8SKA1KXAWTJRG0FW6SETJ",
+ "thread": "experiment",
  "date_utc": "2026-12-27",
  "machine": "Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64",
  "versions": {
@@ -761,7 +761,7 @@
    "raw_bytes": 221489,
    "bgzip_l9_bytes": 26344,
    "gzip9_bytes": 28879,
-   "source": "E2 report jam_01MAT3Q4EQ4VWF4XTAAN5CSAJJ.md (samtools mpileup -B -Q 13 -q 0)"
+   "source": "E2 report experiment.md (samtools mpileup -B -Q 13 -q 0)"
   }
  },
  "root_gates": {

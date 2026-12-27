@@ -12,7 +12,7 @@ static void write_file(const char *path, const void *data, size_t bytes) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     const char *prefix = argc > 2 ? argv[2] : "/tmp/sig_neural/train";
     int r0 = argc > 3 ? atoi(argv[3]) : 0;
     int r1 = argc > 4 ? atoi(argv[4]) : 40;

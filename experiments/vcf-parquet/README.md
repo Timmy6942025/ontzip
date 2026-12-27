@@ -19,6 +19,6 @@ Build the DNA coder: `clang -O2 -o scripts/dna_rans scripts/dna_rans.c`.
 
 ## Results
 
-See `~/.capy/artifacts/captain-ontzip/reports/jam_01MAT8SKA1KXAWTJRG0FW6SETJ.md` and
-`~/.capy/artifacts/captain-ontzip/handoffs/jam_01MAT8SKA1KXAWTJRG0FW6SETJ/` for the full
+See `docs/reports/track-r4-vcf-parquet.md` and
+`docs/reports/` for the full
 measured tables, exact commands, logs, and `results.json`.

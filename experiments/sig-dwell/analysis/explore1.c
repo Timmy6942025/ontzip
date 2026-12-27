@@ -2,7 +2,7 @@
 #include "common.h"
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     printf("reads=%llu samples=%zu\n", (unsigned long long)c.n_reads, c.total);
     // 1) Quiet-region noise stats: samples where |diff| <= 30 for 8 consecutive diffs

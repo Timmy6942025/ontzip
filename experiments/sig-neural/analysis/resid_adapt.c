@@ -16,7 +16,7 @@ static double cond_H(const uint32_t *ctx, const uint8_t *sym, size_t N, uint32_t
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     size_t cap = c.total;
     int16_t *res = malloc(sizeof(int16_t) * cap);

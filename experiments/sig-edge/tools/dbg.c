@@ -1,6 +1,6 @@
 #include "common.h"
 int main() {
-    Corpus c = load_ontr("/Users/Timothy/ontzip/corpora/signal_subset.ontr");
+    Corpus c = load_ontr("~/ontzip/corpora/signal_subset.ontr");
     uint32_t n = c.n[0];
     const int16_t *s = c.sig[0];
     PredA p; predA_init(&p, s, n);

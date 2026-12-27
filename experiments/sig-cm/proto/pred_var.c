@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
     int WRESET = argc > 10 ? atoi(argv[10]) : 0;
     int PREVRST = argc > 11 ? atoi(argv[11]) : 0;
     int K0RST = argc > 12 ? atoi(argv[12]) : 256;
-    const char *path = argc > 13 ? argv[13] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 13 ? argv[13] : "~/ontzip/corpora/signal_subset.ontr";
     size_t len; uint8_t *buf = read_file(path, &len);
     uint64_t n_reads; memcpy(&n_reads, buf + 8, 8);
     size_t pos = 16;

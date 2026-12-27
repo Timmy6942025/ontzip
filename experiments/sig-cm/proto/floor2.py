@@ -1,5 +1,5 @@
 import numpy as np, sys
-sys.path.insert(0, "/Users/Timothy/ontzip/experiments/sig-dwell/analysis")
+sys.path.insert(0, "~/ontzip/experiments/sig-dwell/analysis")
 from load import load_ontr
 reads = load_ontr()
 tot = sum(len(r["samples"]) for r in reads)

@@ -70,7 +70,7 @@ bases, quality conditioned on signal features) beats the best separate codecs on
   i.e. 0.15-0.49% below separate best, versus 10% required. **Joint does not win on
   this pair.**
 
-## Root ontzip bug found (report to Captain)
+## Root ontzip bug found (report to maintainer)
 
 `ontzip enc --codec signal-scm` on an ONTR file with ultra-long reads produces an
 archive that `ontzip dec` rejects with `CodecError.Invalid { reason: raw length

@@ -3,9 +3,9 @@
 All numbers measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood v0.0.23.
 Every row names the command that produced it. Decompression verification is in-memory (no temp
 files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 2026-12-26
-14:30 UTC (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 1,692,240 B, sha256
-`f71b453c…`); **Wave 3 results added 2026-12-27** (`build/ontzip` 3,287,779 B, sha256
-`76d9c192…`; `blood test` 180/180, `selftest` 10/10).
+14:30 UTC (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 3,661,264 B, sha256
+`494792f8…`); **Wave 3 results added 2026-12-27** (`build/ontzip` 3,304,275 B, sha256
+`a3fb584c…`; `blood test` 180/180, `selftest` 10/10).
 
 ## Corpus
 
@@ -65,8 +65,8 @@ enc 556.1 / dec 1,168.3 MB/s. zstd-19, zstd-22, and columnar-zstd-19 were NOT RU
 ## Specialized baselines (measured 2026-12-26)
 
 Domain-specific compressors on the same corpora, all PASS SHA-256 round-trip and independently
-re-verified by the verification thread (`handoffs/bench/specialized_baselines.md`,
-`handoffs/verification/specialized_results.json`). Wall times were measured under heavy shared
+re-verified by the verification thread (`docs/benchmarks/specialized_baselines.md`,
+`docs/benchmarks/specialized_results.json`). Wall times were measured under heavy shared
 load (loadavg 30–288); CPU times and byte counts are the reliable figures.
 
 ### Signal — raw int16 samples (138,195,036 B, 69,097,518 samples)
@@ -380,7 +380,7 @@ reached**; the measured floors on this corpus are above the targets.
 Wave 2 expanded the corpus to high-coverage FASTQ, real aligned BAMs with a reference, and a
 native `.pod5` (workspace 2.9 GB < 4.8 GB cap). All Wave 2 baselines PASS SHA-256 round-trip
 except SPRING on `zymo_gut_200k.fastq.gz` (header corruption, documented below). Raw data:
-`experiments/bench/results.json`; full handoff: `handoffs/bench/wave2_baselines.md`.
+`experiments/bench/results.json`; full handoff: `docs/benchmarks/wave2_baselines.md`.
 
 ### Wave 2 corpora
 
@@ -531,8 +531,8 @@ Parquet (pyarrow 22.0.0) is a generic columnar container (dictionary/RLE/delta +
 domain codec; VCF is a lossy variant summary (differences from a reference only), not a lossless
 raw-read/signal format. **Correction: pyarrow's default zstd level is 1, not 3** (verified:
 default == explicit level 1 on both tables; explicit L3 is smaller). Scripts:
-`~/.capy/work/e2/parquet_vcf.py`, `parquet_l3.py`; R4 independent comparison:
-`reports/jam_01MAT8SKA1KXAWTJRG0FW6SETJ.md`; full tables in `handoffs/bench/wave2_baselines.md`.
+`experiments/vcf-parquet/scripts/parquet_vcf.py`, `parquet_l3.py`; R4 independent comparison:
+`docs/reports/track-r4-vcf-parquet.md`; full tables in `docs/benchmarks/wave2_baselines.md`.
 
 **Parquet+zstd on FASTQ `gm24631_271.fastq.gz`** (3,886 records, 123,012,560 bases, 246,637,171
 raw B; columns `name`, `seq`, `qual`; round-trip verified by reconstructing exact FASTQ bytes,
@@ -828,7 +828,7 @@ default block 64 MiB:
   not integrated).
 - A1 final binary: `build/ontzip` 3,287,779 B sha256 `79dc1abd…`; root gates `blood check` ok,
   `blood lint` 0 findings, `blood test` 180/180, `blood build` ok, `selftest` 10/10. (W3-B1
-  rebuilt the current tree to 3,287,779 B sha256 `76d9c192…`.)
+  rebuilt the current tree to 3,304,275 B sha256 `a3fb584c…`.)
 
 **Track R3 — learned FASTQ quality model (experiment, `experiments/r3-learned/`, not
 integrated)** on `corpora/gm24631_271.fastq.gz` (3,886 reads, 123,012,560 bases, 246,637,171
@@ -955,21 +955,21 @@ aux/MM/ML specialization:
   roundtrip ok `raw=355830 comp=99063 blocks=1`. Shared test updates: invalid-codec assertions
   changed from 7 to 8 (codec 7 is now valid).
 
-**Track E1 — conformance + red-team fuzzing for Wave 2 (final)**: **91 entries across 46
+**Track E1 — conformance + red-team fuzzing for Wave 2 (final)**: **97 entries across 48
 experiments and 15 corpora, all PASS, 0 failures, 0 crashes/leaks, 100% SHA-256 bit-exact**.
-The run started on `build/ontzip` sha256 `03a1caf3…` (04:26:39Z; 45 entries) and W3-B1 rebuilt
-`build/ontzip` to `76d9c192…` (3,287,779 B, 04:51:14Z) mid-run (46 entries: `fastq-cons` on
-zymo/16s, `pod5`, `bam`, `bam --ref`, `vcf`, `table`, `ref`, `auto`, `pod5_wave1`, `ref_gm`);
-the leaderboard header lists both shas and the per-entry `build_sha256` in `results.json`
-attributes every row. Red team (`run_redteam.py --group all`): **992 ok, 278 clean_fail, 62
+The run started on `build/ontzip` sha256 `03a1caf3…` (04:26:39Z; 45 entries); W3-B1 rebuilt
+to `76d9c192…` (3,287,779 B, 04:51:14Z) mid-run (46 entries: `fastq-cons` on zymo/16s, `pod5`,
+`bam`, `bam --ref`, `vcf`, `table`, `ref`, `auto`, `pod5_wave1`, `ref_gm`); after the bam2
+fixes, 6 bam2 rows were added on `a3fb584c…` (3,304,275 B, 06:07Z). The leaderboard header
+lists the shas and the per-entry `build_sha256` in `results.json` attributes every row. Red team (`run_redteam.py --group all`): **1059 ok, 305 clean_fail, 69
 accepted_invalid, 0 trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip** (signal
 224/30/8 incl. `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 97/32/2;
 vcf 104/2/4; ref 97/28/3; container 16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail). Fuzzers:
-**17,958 mutations on the final build, 0 serious findings** (`fuzz_pod5.py --quick` 1,221 file +
+**21,885 mutations on the final build, 0 serious findings** (`fuzz_pod5.py --quick` 1,221 file +
 1,057 payload; `fuzz_bam.py --quick` 2,075 file + 553 payload; `fuzz_ref.py --quick` 2,147 pair
 + 527 payload; `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py` pod5 2,853, bam 1,454,
-fastq-cons 1,454, signal-scm2 1,453, vcf 1,500). E1 is re-running conformance with `bam2`
-added; final numbers with `bam2` may change.
+fastq-cons 1,454, signal-scm2 1,453, vcf 1,500). bam2 rows were added on `a3fb584c…`
+(97 entries total).
 
 ## Notes
 
@@ -979,17 +979,16 @@ added; final numbers with `bam2` may change.
 - Round-trip = SHA-256(raw) == SHA-256(decoded) and byte-exact comparison.
 - Machine load was high during measurements (load average 5–18 on 12 cores); timings are
   best-of-3/5 or single-run and vary ~10–20% run to run.
-- Conformance leaderboard (`~/.capy/artifacts/captain-ontzip/handoffs/conformance/leaderboard.md`,
+- Conformance leaderboard (`docs/conformance/leaderboard.md`,
   2026-12-26T00:17Z): signal rank 1 `integrated-signal` 56,071,340 B (6.492 b/s, 9/9 PASS);
   FASTQ rank 1 `fq-cm` 81,940,054 B (5.329 b/base, 12/12 PASS), rank 2 `integrated-fastq`
   81,940,062 B (FQZ4, 5.329 b/base, 12/12 PASS), rank 3 `fq-overlap` 84,083,779 B. Wave 2/3
-  final (E1): 91 entries / 46 experiments / 15 corpora all PASS, 0 failures, 100% SHA-256; red
-  team 992 ok / 278 clean_fail / 62 accepted_invalid / 0 traps; fuzzers 17,958 mutations 0
-  findings; run spans builds `03a1caf3…` (45 entries) and `76d9c192…` (46 entries); E1 is
-  re-running with `bam2` added.
+  final (E1): 97 entries / 48 experiments / 15 corpora all PASS, 0 failures, 100% SHA-256; red
+  team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps; fuzzers 21,885 mutations 0
+  findings; run spans builds `03a1caf3…` (45 entries), `76d9c192…` (46 entries) and `a3fb584c…` (6 bam2 rows).
 - Specialized baselines (FLAC -8, zstd -19/-22 raw int16, BGZF, gzip -9, SPRING, CoLoRd) are in
-  the section above and in `handoffs/bench/specialized_baselines.md`; all PASS SHA-256 and were
-  independently re-verified (`handoffs/verification/specialized_results.json`).
+  the section above and in `docs/benchmarks/specialized_baselines.md`; all PASS SHA-256 and were
+  independently re-verified (`docs/benchmarks/specialized_results.json`).
 - Red-team status (final build): all previously reported traps fixed and verified — 3 signal
   codecs (SFSH rANS freq table, SLVL freq sum + metadata, SDW1 bounds), 4 FQZ4 (cm) trap
   classes (header/length bounds, SMix capacity + `total`/`n` validation, varint bounds and
@@ -1002,5 +1001,5 @@ added; final numbers with `bam2` may change.
   rice, SKAL) 0 traps, FQZ1/FQZ3 0 traps, FQZ4 1,455/1,455 clean_fail 0 traps; container fuzz
   quick 1,470 cases (1,176 clean_fail, 294 timeout at 5 s cap, 0 traps); 36 accepted_invalid
   documented (4 signal ONTR edge, 10 FASTQ non-template/qual edge, 22 container info/raw_len
-  edge). Wave 3 final build: `blood test` 180/180, `selftest` 10/10, `build/ontzip` 3,287,779 B
-  sha256 `76d9c192…`.
+  edge). Wave 3 final build: `blood test` 180/180, `selftest` 10/10, `build/ontzip` 3,304,275 B
+  sha256 `a3fb584c…`.

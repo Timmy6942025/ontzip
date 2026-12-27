@@ -1,7 +1,7 @@
 import subprocess, sys, itertools
 base = dict(ql=4, qs=0.05, damp=0.98, R=144, qstep=10000, lam=0.11, K=8, Rscale=1.0, qstep2=0, wstep2=0)
 def run(cfgs, reads=20):
-    args = ['./gsf', '/Users/Timothy/ontzip/corpora/signal_subset.ontr', str(reads)]
+    args = ['./gsf', '~/ontzip/corpora/signal_subset.ontr', str(reads)]
     for c in cfgs:
         args += [str(c[k]) for k in ['ql','qs','damp','R','qstep','lam','K','Rscale','qstep2','wstep2']]
     out = subprocess.run(args, capture_output=True, text=True).stdout

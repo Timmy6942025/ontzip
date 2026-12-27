@@ -2657,7 +2657,7 @@ def default_paths(root: Path, args) -> tuple[Path, Path, Path]:
     leaderboard = Path(getattr(args, "leaderboard", None) or (root / "tools" / "leaderboard.md"))
     handoff = Path(
         getattr(args, "handoff_dir", None)
-        or os.path.expanduser("~/.capy/artifacts/captain-ontzip/handoffs/bench")
+        or os.path.expanduser("docs/benchmarks")
     )
     return results, leaderboard, handoff
 
@@ -2740,7 +2740,7 @@ def _fmt_roundtrip(run) -> str:
     if enc_rc not in (0, None) or dec_rc not in (0, None):
         return f"ERROR (rc {enc_rc}/{dec_rc})"
     if rt is True:
-        return "PASS (sha256)" if run.get("roundtrip_source") in ("harness", "harness-stream-verify", "captain-cli-sha256", "reconstructed-sha256", "sam-sha256", "byte-identical-sha256", "sha256") else "PASS (reported)"
+        return "PASS (sha256)" if run.get("roundtrip_source") in ("harness", "harness-stream-verify", "cli-sha256", "reconstructed-sha256", "sam-sha256", "byte-identical-sha256", "sha256") else "PASS (reported)"
     if rt is False:
         return "FAIL"
     return "not reported"

@@ -19,8 +19,8 @@ cd experiments/pod5-native
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 blood check
 blood build -o /tmp/ontzip-d1/pod5_native_exp
-POD5_PATH=/Users/Timothy/ontzip/corpora/chrom_acc_576.pod5 /tmp/ontzip-d1/pod5_native_exp
-POD5_PATH=/Users/Timothy/ontzip/corpora/wave2/plasmid_556.pod5 /tmp/ontzip-d1/pod5_native_exp
+POD5_PATH=~/ontzip/corpora/chrom_acc_576.pod5 /tmp/ontzip-d1/pod5_native_exp
+POD5_PATH=~/ontzip/corpora/wave2/plasmid_556.pod5 /tmp/ontzip-d1/pod5_native_exp
 ```
 
 ## Layout + VBZ recompress experiment

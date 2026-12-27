@@ -60,7 +60,7 @@ static int nctxs[NVAR]={1080,540,600,240,120,648,360,400,432,240};
 static inline int agb9(uint32_t age){return age<1?0:age<2?1:age<3?2:age<4?3:age<8?4:age<16?5:age<32?6:age<64?7:8;}
 static inline int agb5(uint32_t age){return age<1?0:age<2?1:age<4?2:age<8?3:4;}
 int main(int argc,char**argv){
-    const char *path=argc>1?argv[1]:"/Users/Timothy/ontzip/corpora/wave2/plasmid_556.pod5";
+    const char *path=argc>1?argv[1]:"~/ontzip/corpora/wave2/plasmid_556.pod5";
     int per_block=argc>2?atoi(argv[2]):14;
     int nrows=0; int16_t **rows=NULL; uint32_t *lens=NULL; ReadSigma *rss=NULL;
     if(strstr(path,".ontr")){

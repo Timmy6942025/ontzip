@@ -722,7 +722,7 @@
             "blake3_dec": "95c58c39d53cf9f8bf17cfea50ec5462aa990875d1393e1ab810dbb424cadf6d"
           },
           "command": "experiments/fq-compete/fqcompete",
-          "binary_path": "/Users/Timothy/ontzip/experiments/fq-compete/fqcompete",
+          "binary_path": "~/ontzip/experiments/fq-compete/fqcompete",
           "binary_sha256": "41038e7930d47d0040a2823cecf5b3cd08005d4f7ec369d16322beca58f1e6b7",
           "binary_mtime": "2026-12-25T23:03:58Z",
           "loadavg_start": [
@@ -780,7 +780,7 @@
           "process_cpu_s": 10.574133,
           "process_rss_mib": 415.46875,
           "wall_s": 3.07609530959691,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 56273581\nratio: 2.456x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 6.5 MB/s, dec 3.7 MB/s\nmulti_thread (4): enc 28.3 MB/s, dec 20.3 MB/s\npeak_rss: 415.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 56273581\nratio: 2.456x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 6.5 MB/s, dec 3.7 MB/s\nmulti_thread (4): enc 28.3 MB/s, dec 20.3 MB/s\npeak_rss: 415.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "8388608",
@@ -800,7 +800,7 @@
             "ratio": 2.456,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal --block-size 8M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal --block-size 8M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -808,7 +808,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:18:54Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -839,7 +839,7 @@
           "process_cpu_s": 10.574133,
           "process_rss_mib": 415.46875,
           "wall_s": 0.8363375735182401,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 56273581\nratio: 2.456x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 6.5 MB/s, dec 3.7 MB/s\nmulti_thread (4): enc 28.3 MB/s, dec 20.3 MB/s\npeak_rss: 415.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 56273581\nratio: 2.456x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 6.5 MB/s, dec 3.7 MB/s\nmulti_thread (4): enc 28.3 MB/s, dec 20.3 MB/s\npeak_rss: 415.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "8388608",
@@ -859,7 +859,7 @@
             "ratio": 2.456,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal --block-size 8M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal --block-size 8M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -867,7 +867,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:18:54Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -912,7 +912,7 @@
           "process_cpu_s": 14.612545,
           "process_rss_mib": 665.984375,
           "wall_s": 4.572588153041956,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 33554432\nblocks: 4\nraw_bytes: 138208120\ncontainer_bytes: 56206151\nratio: 2.459x\ncodec_blocks: store=0 signal=4 fastq=0 delta=0\nsingle_thread: enc 6.5 MB/s, dec 5.3 MB/s\nmulti_thread (4): enc 45.3 MB/s, dec 19.5 MB/s\npeak_rss: 665.9 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 33554432\nblocks: 4\nraw_bytes: 138208120\ncontainer_bytes: 56206151\nratio: 2.459x\ncodec_blocks: store=0 signal=4 fastq=0 delta=0\nsingle_thread: enc 6.5 MB/s, dec 5.3 MB/s\nmulti_thread (4): enc 45.3 MB/s, dec 19.5 MB/s\npeak_rss: 665.9 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "33554432",
@@ -932,7 +932,7 @@
             "ratio": 2.459,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal --block-size 32M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal --block-size 32M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -940,7 +940,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:19:54Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -971,7 +971,7 @@
           "process_cpu_s": 14.612545,
           "process_rss_mib": 665.984375,
           "wall_s": 1.2103294110913247,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 33554432\nblocks: 4\nraw_bytes: 138208120\ncontainer_bytes: 56206151\nratio: 2.459x\ncodec_blocks: store=0 signal=4 fastq=0 delta=0\nsingle_thread: enc 6.5 MB/s, dec 5.3 MB/s\nmulti_thread (4): enc 45.3 MB/s, dec 19.5 MB/s\npeak_rss: 665.9 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 33554432\nblocks: 4\nraw_bytes: 138208120\ncontainer_bytes: 56206151\nratio: 2.459x\ncodec_blocks: store=0 signal=4 fastq=0 delta=0\nsingle_thread: enc 6.5 MB/s, dec 5.3 MB/s\nmulti_thread (4): enc 45.3 MB/s, dec 19.5 MB/s\npeak_rss: 665.9 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "33554432",
@@ -991,7 +991,7 @@
             "ratio": 2.459,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal --block-size 32M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal --block-size 32M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -999,7 +999,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:19:54Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -1044,7 +1044,7 @@
           "process_cpu_s": 17.327856999999998,
           "process_rss_mib": 316.46875,
           "wall_s": 4.553687428180575,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 67108864\nblocks: 2\nraw_bytes: 138208120\ncontainer_bytes: 56113986\nratio: 2.463x\ncodec_blocks: store=0 signal=2 fastq=0 delta=0\nsingle_thread: enc 8.6 MB/s, dec 3.1 MB/s\nmulti_thread (4): enc 10.3 MB/s, dec 4.9 MB/s\npeak_rss: 316.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 67108864\nblocks: 2\nraw_bytes: 138208120\ncontainer_bytes: 56113986\nratio: 2.463x\ncodec_blocks: store=0 signal=2 fastq=0 delta=0\nsingle_thread: enc 8.6 MB/s, dec 3.1 MB/s\nmulti_thread (4): enc 10.3 MB/s, dec 4.9 MB/s\npeak_rss: 316.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "67108864",
@@ -1064,7 +1064,7 @@
             "ratio": 2.463,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal --block-size 64M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal --block-size 64M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -1072,7 +1072,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:21:42Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -1103,7 +1103,7 @@
           "process_cpu_s": 17.327856999999998,
           "process_rss_mib": 316.46875,
           "wall_s": 2.335110193968239,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 67108864\nblocks: 2\nraw_bytes: 138208120\ncontainer_bytes: 56113986\nratio: 2.463x\ncodec_blocks: store=0 signal=2 fastq=0 delta=0\nsingle_thread: enc 8.6 MB/s, dec 3.1 MB/s\nmulti_thread (4): enc 10.3 MB/s, dec 4.9 MB/s\npeak_rss: 316.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: max\nblock_size: 67108864\nblocks: 2\nraw_bytes: 138208120\ncontainer_bytes: 56113986\nratio: 2.463x\ncodec_blocks: store=0 signal=2 fastq=0 delta=0\nsingle_thread: enc 8.6 MB/s, dec 3.1 MB/s\nmulti_thread (4): enc 10.3 MB/s, dec 4.9 MB/s\npeak_rss: 316.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "67108864",
@@ -1123,7 +1123,7 @@
             "ratio": 2.463,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal --block-size 64M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal --block-size 64M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -1131,7 +1131,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:21:42Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -1176,7 +1176,7 @@
           "process_cpu_s": 3.685982,
           "process_rss_mib": 293.5625,
           "wall_s": 0.8645517211893136,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: speed\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 57364988\nratio: 2.409x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 4.1 MB/s, dec 6.9 MB/s\nmulti_thread (8): enc 21.7 MB/s, dec 23.7 MB/s\npeak_rss: 293.6 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: speed\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 57364988\nratio: 2.409x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 4.1 MB/s, dec 6.9 MB/s\nmulti_thread (8): enc 21.7 MB/s, dec 23.7 MB/s\npeak_rss: 293.6 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "8388608",
@@ -1196,7 +1196,7 @@
             "ratio": 2.409,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal-speed --block-size 8M --threads 8 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal-speed --block-size 8M --threads 8 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -1204,7 +1204,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:49:50Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 8,
@@ -1235,7 +1235,7 @@
           "process_cpu_s": 3.685982,
           "process_rss_mib": 293.5625,
           "wall_s": 0.15333614235962534,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: speed\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 57364988\nratio: 2.409x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 4.1 MB/s, dec 6.9 MB/s\nmulti_thread (8): enc 21.7 MB/s, dec 23.7 MB/s\npeak_rss: 293.6 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: speed\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 57364988\nratio: 2.409x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 4.1 MB/s, dec 6.9 MB/s\nmulti_thread (8): enc 21.7 MB/s, dec 23.7 MB/s\npeak_rss: 293.6 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "8388608",
@@ -1255,7 +1255,7 @@
             "ratio": 2.409,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal-speed --block-size 8M --threads 8 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal-speed --block-size 8M --threads 8 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -1263,7 +1263,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:49:50Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -1308,7 +1308,7 @@
           "process_cpu_s": 3.63952,
           "process_rss_mib": 439.484375,
           "wall_s": 1.0159773308287299,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: auto (requested)\nsignal_mode: fast\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 56818260\nratio: 2.432x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 9.7 MB/s, dec 17.4 MB/s\nmulti_thread (4): enc 29.9 MB/s, dec 53.4 MB/s\npeak_rss: 439.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: auto (requested)\nsignal_mode: fast\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 56818260\nratio: 2.432x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 9.7 MB/s, dec 17.4 MB/s\nmulti_thread (4): enc 29.9 MB/s, dec 53.4 MB/s\npeak_rss: 439.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "8388608",
@@ -1328,7 +1328,7 @@
             "ratio": 2.432,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec auto --block-size 8M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec auto --block-size 8M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -1336,7 +1336,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:51:28Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -1367,7 +1367,7 @@
           "process_cpu_s": 3.63952,
           "process_rss_mib": 439.484375,
           "wall_s": 0.27527891059518844,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: auto (requested)\nsignal_mode: fast\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 56818260\nratio: 2.432x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 9.7 MB/s, dec 17.4 MB/s\nmulti_thread (4): enc 29.9 MB/s, dec 53.4 MB/s\npeak_rss: 439.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: auto (requested)\nsignal_mode: fast\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 56818260\nratio: 2.432x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 9.7 MB/s, dec 17.4 MB/s\nmulti_thread (4): enc 29.9 MB/s, dec 53.4 MB/s\npeak_rss: 439.5 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "8388608",
@@ -1387,7 +1387,7 @@
             "ratio": 2.432,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec auto --block-size 8M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec auto --block-size 8M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -1395,7 +1395,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:51:28Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -1440,7 +1440,7 @@
           "process_cpu_s": 4.593146,
           "process_rss_mib": 373.65625,
           "wall_s": 1.4786754344370396,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: rice\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 58399679\nratio: 2.367x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 6.0 MB/s, dec 10.2 MB/s\nmulti_thread (4): enc 17.1 MB/s, dec 24.8 MB/s\npeak_rss: 373.7 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: rice\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 58399679\nratio: 2.367x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 6.0 MB/s, dec 10.2 MB/s\nmulti_thread (4): enc 17.1 MB/s, dec 24.8 MB/s\npeak_rss: 373.7 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "8388608",
@@ -1460,7 +1460,7 @@
             "ratio": 2.367,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal-rice --block-size 8M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal-rice --block-size 8M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -1468,7 +1468,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:53:25Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -1499,7 +1499,7 @@
           "process_cpu_s": 4.593146,
           "process_rss_mib": 373.65625,
           "wall_s": 0.39035986495359687,
-          "stdout_tail": "bench: /Users/Timothy/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: rice\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 58399679\nratio: 2.367x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 6.0 MB/s, dec 10.2 MB/s\nmulti_thread (4): enc 17.1 MB/s, dec 24.8 MB/s\npeak_rss: 373.7 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
+          "stdout_tail": "bench: ~/ontzip/corpora/signal_subset.ontr\ncodec: signal (requested)\nsignal_mode: rice\nblock_size: 8388608\nblocks: 16\nraw_bytes: 138208120\ncontainer_bytes: 58399679\nratio: 2.367x\ncodec_blocks: store=0 signal=16 fastq=0 delta=0\nsingle_thread: enc 6.0 MB/s, dec 10.2 MB/s\nmulti_thread (4): enc 17.1 MB/s, dec 24.8 MB/s\npeak_rss: 373.7 MB\nround_trip: OK (CRC32C + XXH64 + memcmp)\n",
           "stderr_tail": "",
           "parsed_metrics": {
             "block_size": "8388608",
@@ -1519,7 +1519,7 @@
             "ratio": 2.367,
             "round_trip": "OK"
           },
-          "command": "build/ontzip bench --codec signal-rice --block-size 8M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr",
+          "command": "build/ontzip bench --codec signal-rice --block-size 8M --threads 4 ~/ontzip/corpora/signal_subset.ontr",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
@@ -1527,7 +1527,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:53:25Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -1585,7 +1585,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:23:28Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -1629,7 +1629,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:24:02Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 8,
@@ -1673,7 +1673,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:24:47Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -1731,7 +1731,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:26:52Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -1775,7 +1775,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:31:09Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -1833,7 +1833,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:36:42Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -1877,7 +1877,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:48:25Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -1922,7 +1922,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "enc: 138208120 -> 57607106 bytes, 90 blocks (store=0 signal=90 fastq=0 delta=0)\n",
           "dec_stderr_tail": "dec: 57607106 -> 138208120 bytes, 90 blocks\n",
-          "command_enc": "build/ontzip enc --codec signal-speed --block-size 1M --threads 1 /Users/Timothy/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-2alsu0uh.ontz",
+          "command_enc": "build/ontzip enc --codec signal-speed --block-size 1M --threads 1 ~/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-2alsu0uh.ontz",
           "command_dec": "build/ontzip dec --threads 1 /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-2alsu0uh.ontz /dev/null",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
@@ -1935,7 +1935,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:50:12Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -1966,7 +1966,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "enc: 138208120 -> 57607106 bytes, 90 blocks (store=0 signal=90 fastq=0 delta=0)\n",
           "dec_stderr_tail": "dec: 57607106 -> 138208120 bytes, 90 blocks\n",
-          "command_enc": "build/ontzip enc --codec signal-speed --block-size 1M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-snta82rj.ontz",
+          "command_enc": "build/ontzip enc --codec signal-speed --block-size 1M --threads 4 ~/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-snta82rj.ontz",
           "command_dec": "build/ontzip dec --threads 4 /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-snta82rj.ontz /dev/null",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
@@ -1979,7 +1979,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:50:21Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 8,
@@ -2010,7 +2010,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "enc: 138208120 -> 57607106 bytes, 90 blocks (store=0 signal=90 fastq=0 delta=0)\n",
           "dec_stderr_tail": "dec: 57607106 -> 138208120 bytes, 90 blocks\n",
-          "command_enc": "build/ontzip enc --codec signal-speed --block-size 1M --threads 8 /Users/Timothy/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-y5eer5em.ontz",
+          "command_enc": "build/ontzip enc --codec signal-speed --block-size 1M --threads 8 ~/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-y5eer5em.ontz",
           "command_dec": "build/ontzip dec --threads 8 /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-y5eer5em.ontz /dev/null",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
@@ -2023,7 +2023,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:50:27Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -2068,7 +2068,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "enc: 138208120 -> 57484252 bytes, 54 blocks (store=0 signal=54 fastq=0 delta=0)\n",
           "dec_stderr_tail": "dec: 57484252 -> 138208120 bytes, 54 blocks\n",
-          "command_enc": "build/ontzip enc --codec signal-speed --block-size 2M --threads 1 /Users/Timothy/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ipwpmclh.ontz",
+          "command_enc": "build/ontzip enc --codec signal-speed --block-size 2M --threads 1 ~/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ipwpmclh.ontz",
           "command_dec": "build/ontzip dec --threads 1 /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ipwpmclh.ontz /dev/null",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
@@ -2081,7 +2081,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:50:41Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -2112,7 +2112,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "enc: 138208120 -> 57484252 bytes, 54 blocks (store=0 signal=54 fastq=0 delta=0)\n",
           "dec_stderr_tail": "dec: 57484252 -> 138208120 bytes, 54 blocks\n",
-          "command_enc": "build/ontzip enc --codec signal-speed --block-size 2M --threads 4 /Users/Timothy/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-aq23877e.ontz",
+          "command_enc": "build/ontzip enc --codec signal-speed --block-size 2M --threads 4 ~/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-aq23877e.ontz",
           "command_dec": "build/ontzip dec --threads 4 /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-aq23877e.ontz /dev/null",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
@@ -2125,7 +2125,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:50:46Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 8,
@@ -2156,7 +2156,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "enc: 138208120 -> 57484252 bytes, 54 blocks (store=0 signal=54 fastq=0 delta=0)\n",
           "dec_stderr_tail": "dec: 57484252 -> 138208120 bytes, 54 blocks\n",
-          "command_enc": "build/ontzip enc --codec signal-speed --block-size 2M --threads 8 /Users/Timothy/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ankxe1sg.ontz",
+          "command_enc": "build/ontzip enc --codec signal-speed --block-size 2M --threads 8 ~/ontzip/corpora/signal_subset.ontr /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ankxe1sg.ontz",
           "command_dec": "build/ontzip dec --threads 8 /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ankxe1sg.ontz /dev/null",
           "binary_path": "build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
@@ -2169,7 +2169,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:50:52Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -2227,7 +2227,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:51:54Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -2271,7 +2271,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:52:08Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 8,
@@ -2315,7 +2315,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:52:24Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -2373,7 +2373,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:54:25Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -2417,7 +2417,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:54:49Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 8,
@@ -2461,7 +2461,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:55:13Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -2534,7 +2534,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:56:46Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -2593,7 +2593,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:56:46Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -2651,7 +2651,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:57:24Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -2695,7 +2695,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:57:42Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 8,
@@ -2739,7 +2739,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T02:57:58Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -2805,7 +2805,7 @@
             "round_trip": "OK"
           },
           "command": "build/ontzip bench --codec fastq --block-size 16M --threads 4 -",
-          "binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "binary_path": "~/ontzip/build/ontzip",
           "binary_sha256": "90d3c210ad3eacc3712196db4c14fcb5d2266a4fc9835351a8564254abb95d48",
           "binary_mtime": "2026-12-26T02:49:11Z",
           "loadavg_start": [
@@ -2870,7 +2870,7 @@
             "round_trip": "OK"
           },
           "command": "build/ontzip bench --codec fastq --block-size 16M --threads 4 -",
-          "binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "binary_path": "~/ontzip/build/ontzip",
           "binary_sha256": "90d3c210ad3eacc3712196db4c14fcb5d2266a4fc9835351a8564254abb95d48",
           "binary_mtime": "2026-12-26T02:49:11Z",
           "loadavg_start": [
@@ -2930,10 +2930,10 @@
           "dec_stderr_tail": "dec: 86521250 -> 246637171 bytes, 15 blocks\n",
           "command_enc": "build/ontzip enc --codec fastq --block-size 16M --threads 1 - -",
           "command_dec": "build/ontzip dec --threads 1 - -",
-          "binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "binary_path": "~/ontzip/build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
-          "dec_binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "dec_binary_path": "~/ontzip/build/ontzip",
           "dec_binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "stream_mode": "memory-feed",
           "wall_s": 9.269716957991477,
@@ -2980,10 +2980,10 @@
           "dec_stderr_tail": "dec: 86521250 -> 246637171 bytes, 15 blocks\n",
           "command_enc": "build/ontzip enc --codec fastq --block-size 16M --threads 4 - -",
           "command_dec": "build/ontzip dec --threads 4 - -",
-          "binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "binary_path": "~/ontzip/build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
-          "dec_binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "dec_binary_path": "~/ontzip/build/ontzip",
           "dec_binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "stream_mode": "memory-feed",
           "wall_s": 9.671233875007601,
@@ -3030,10 +3030,10 @@
           "dec_stderr_tail": "dec: 86521250 -> 246637171 bytes, 15 blocks\n",
           "command_enc": "build/ontzip enc --codec fastq --block-size 16M --threads 8 - -",
           "command_dec": "build/ontzip dec --threads 8 - -",
-          "binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "binary_path": "~/ontzip/build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
-          "dec_binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "dec_binary_path": "~/ontzip/build/ontzip",
           "dec_binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "stream_mode": "memory-feed",
           "wall_s": 9.834656041988637,
@@ -3113,7 +3113,7 @@
             "round_trip": "OK"
           },
           "command": "build/ontzip bench --codec fastq --block-size 64M --threads 4 -",
-          "binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "binary_path": "~/ontzip/build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
           "loadavg_start": [
@@ -3178,7 +3178,7 @@
             "round_trip": "OK"
           },
           "command": "build/ontzip bench --codec fastq --block-size 64M --threads 4 -",
-          "binary_path": "/Users/Timothy/ontzip/build/ontzip",
+          "binary_path": "~/ontzip/build/ontzip",
           "binary_sha256": "e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd",
           "binary_mtime": "2026-12-26T00:01:49Z",
           "loadavg_start": [
@@ -3204,7 +3204,7 @@
       "source": "native",
       "cmd_template": "experiments/fq-overlap/bench/fq-overlap bench -",
       "feed_stdin": true,
-      "note": "FASTQ E FQZ3 single-block experiment binary (84,083,779 B measured; Captain reported 84,083,787 B, 8 B diff)",
+      "note": "FASTQ E FQZ3 single-block experiment binary (84,083,779 B measured; maintainer reported 84,083,787 B, 8 B diff)",
       "corpus_verified": true,
       "runs": [
         {
@@ -3260,7 +3260,7 @@
             "blake3_dec": "95c58c39d53cf9f8bf17cfea50ec5462aa990875d1393e1ab810dbb424cadf6d"
           },
           "command": "experiments/fq-overlap/bench/fq-overlap bench -",
-          "binary_path": "/Users/Timothy/ontzip/experiments/fq-overlap/bench/fq-overlap",
+          "binary_path": "~/ontzip/experiments/fq-overlap/bench/fq-overlap",
           "binary_sha256": "6174c80dd390dbe9e1fb00be48e35ee4e17ce01de828243c5b6ea55fdbca3bd6",
           "binary_mtime": "2026-12-25T23:15:32Z",
           "loadavg_start": [
@@ -3324,10 +3324,10 @@
           "dec_stderr_tail": "",
           "command_enc": "experiments/fq-overlap/bench/fq-overlap encode",
           "command_dec": "experiments/fq-overlap/bench/fq-overlap decode",
-          "binary_path": "/Users/Timothy/ontzip/experiments/fq-overlap/bench/fq-overlap",
+          "binary_path": "~/ontzip/experiments/fq-overlap/bench/fq-overlap",
           "binary_sha256": "6174c80dd390dbe9e1fb00be48e35ee4e17ce01de828243c5b6ea55fdbca3bd6",
           "binary_mtime": "2026-12-25T23:15:32Z",
-          "dec_binary_path": "/Users/Timothy/ontzip/experiments/fq-overlap/bench/fq-overlap",
+          "dec_binary_path": "~/ontzip/experiments/fq-overlap/bench/fq-overlap",
           "dec_binary_sha256": "6174c80dd390dbe9e1fb00be48e35ee4e17ce01de828243c5b6ea55fdbca3bd6",
           "loadavg_start": [
             9.22,
@@ -3390,10 +3390,10 @@
           "dec_stderr_tail": "",
           "command_enc": "experiments/fq-compete/fqcompete enc -",
           "command_dec": "experiments/fq-compete/fqcompete dec -",
-          "binary_path": "/Users/Timothy/ontzip/experiments/fq-compete/fqcompete",
+          "binary_path": "~/ontzip/experiments/fq-compete/fqcompete",
           "binary_sha256": "41038e7930d47d0040a2823cecf5b3cd08005d4f7ec369d16322beca58f1e6b7",
           "binary_mtime": "2026-12-25T23:03:58Z",
-          "dec_binary_path": "/Users/Timothy/ontzip/experiments/fq-compete/fqcompete",
+          "dec_binary_path": "~/ontzip/experiments/fq-compete/fqcompete",
           "dec_binary_sha256": "41038e7930d47d0040a2823cecf5b3cd08005d4f7ec369d16322beca58f1e6b7",
           "loadavg_start": [
             8.13,
@@ -3420,7 +3420,7 @@
       "dec_template": "experiments/fq-cm/fq_cm dec",
       "enc_mt": false,
       "dec_mt": false,
-      "note": "FASTQ D context-mixing; single-threaded; in-memory RSS; current binary measured 81,940,054 B (Captain reported 81,889,041 B, 51,013 B diff)",
+      "note": "FASTQ D context-mixing; single-threaded; in-memory RSS; current binary measured 81,940,054 B (maintainer reported 81,889,041 B, 51,013 B diff)",
       "corpus_verified": true,
       "runs": [
         {
@@ -3456,10 +3456,10 @@
           "dec_stderr_tail": "",
           "command_enc": "experiments/fq-cm/fq_cm enc",
           "command_dec": "experiments/fq-cm/fq_cm dec",
-          "binary_path": "/Users/Timothy/ontzip/experiments/fq-cm/fq_cm",
+          "binary_path": "~/ontzip/experiments/fq-cm/fq_cm",
           "binary_sha256": "232e79e1e4a5f5266c332dddeae2d976dfb964cdb313f18edc3a1e51c5ef29d6",
           "binary_mtime": "2026-12-25T23:44:28Z",
-          "dec_binary_path": "/Users/Timothy/ontzip/experiments/fq-cm/fq_cm",
+          "dec_binary_path": "~/ontzip/experiments/fq-cm/fq_cm",
           "dec_binary_sha256": "232e79e1e4a5f5266c332dddeae2d976dfb964cdb313f18edc3a1e51c5ef29d6",
           "loadavg_start": [
             7.83,
@@ -3486,7 +3486,7 @@
       "dec_template": "flac -d --force-raw-format --endian=little --sign=signed -c -",
       "enc_mt": false,
       "dec_mt": false,
-      "note": "FLAC 1.5.0 -8 lossless raw int16 mono 5 kHz (Captain directive); FLAC MD5 unset when writing stdout; harness verified byte-exact round-trip; speed/RSS from clean run (sample rate is STREAMINFO metadata only)",
+      "note": "FLAC 1.5.0 -8 lossless raw int16 mono 5 kHz (maintainer directive); FLAC MD5 unset when writing stdout; harness verified byte-exact round-trip; speed/RSS from clean run (sample rate is STREAMINFO metadata only)",
       "corpus_verified": true,
       "runs": [
         {
@@ -3522,10 +3522,10 @@
           "dec_stderr_tail": "\nflac 1.5.0\nCopyright (C) 2000-2009  Josh Coalson, 2011-2025  Xiph.Org Foundation\nflac comes with ABSOLUTELY NO WARRANTY.  This is free software, and you are\nwelcome to redistribute it under certain conditions.  Type `flac' for details.\n\n-: wrote 48599040 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 69097518 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bWARNING, cannot check MD5 signature since it was unset in the STREAMINFO\ndone         \n",
           "command_enc": "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
           "command_dec": "flac -d --force-raw-format --endian=little --sign=signed -c -",
-          "binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "binary_path": "~/.homebrew/bin/flac",
           "binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
           "binary_mtime": "2026-12-26T00:17:25Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "dec_binary_path": "~/.homebrew/bin/flac",
           "dec_binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
           "loadavg_start": [
             44.44,
@@ -3539,7 +3539,7 @@
           ],
           "timestamp": "2026-12-26T03:52:32Z",
           "wall_s": 5.146504339867664,
-          "restored_from": "clean FLAC -8 run; sample-rate metadata updated to 5000 per Captain directive"
+          "restored_from": "clean FLAC -8 run; sample-rate metadata updated to 5000 per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T03:52:32Z"
@@ -3590,10 +3590,10 @@
           "dec_stderr_tail": "",
           "command_enc": "bgzip -l 9 -c",
           "command_dec": "bgzip -d -c",
-          "binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "binary_path": "~/.homebrew/bin/bgzip",
           "binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
           "binary_mtime": "2026-12-26T00:17:26Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "dec_binary_path": "~/.homebrew/bin/bgzip",
           "dec_binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
           "loadavg_start": [
             45.12,
@@ -3722,10 +3722,10 @@
           "dec_stderr_tail": "",
           "command_enc": "zstd -3 -T1 -c -",
           "command_dec": "zstd -d -c -",
-          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_path": "~/.homebrew/bin/zstd",
           "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "binary_mtime": "2026-12-23T19:17:00Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_path": "~/.homebrew/bin/zstd",
           "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "loadavg_start": [
             39.55,
@@ -3788,10 +3788,10 @@
           "dec_stderr_tail": "",
           "command_enc": "bgzip -l 9 -c",
           "command_dec": "bgzip -d -c",
-          "binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "binary_path": "~/.homebrew/bin/bgzip",
           "binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
           "binary_mtime": "2026-12-26T00:17:26Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "dec_binary_path": "~/.homebrew/bin/bgzip",
           "dec_binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
           "loadavg_start": [
             41.93,
@@ -3854,10 +3854,10 @@
           "dec_stderr_tail": "",
           "command_enc": "zstd -19 -T1 -c -",
           "command_dec": "zstd -d -c -",
-          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_path": "~/.homebrew/bin/zstd",
           "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "binary_mtime": "2026-12-23T19:17:00Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_path": "~/.homebrew/bin/zstd",
           "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "loadavg_start": [
             31.05,
@@ -3920,10 +3920,10 @@
           "dec_stderr_tail": "",
           "command_enc": "zstd --ultra -22 -T1 -c -",
           "command_dec": "zstd -d -c -",
-          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_path": "~/.homebrew/bin/zstd",
           "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "binary_mtime": "2026-12-23T19:17:00Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_path": "~/.homebrew/bin/zstd",
           "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "loadavg_start": [
             141.94,
@@ -3980,7 +3980,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\nRunning compression.\n2%\r5%\r8%\r11%\r15%\r19%\r22%\r26%\r29%\r32%\r35%\r39%\r42%\r46%\r49%\r52%\r56%\r59%\r62%\r66%\r70%\r74%\r77%\r80%\r84%\r87%\r91%\r94%\r98%\r100%\r\nDNA size        : 27660953\nQuality size    : 62281700\nHeader size     : 81221\nMeta size       : 53\nInfo size       : 261\nTotal time      : 419.228s\n",
           "dec_stderr_tail": "Running decompression.\n0%\r1%\r2%\r3%\r4%\r5%\r6%\r7%\r8%\r9%\r10%\r11%\r12%\r13%\r14%\r15%\r16%\r17%\r18%\r19%\r20%\r21%\r22%\r23%\r24%\r25%\r26%\r27%\r28%\r29%\r30%\r31%\r32%\r33%\r34%\r35%\r36%\r37%\r38%\r39%\r40%\r41%\r42%\r43%\r44%\r45%\r46%\r47%\r48%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\n",
-          "command_enc": "/tmp/ontzip-tools/src/CoLoRd/bin/colord compress-ont -q org -p memory -t 4 /Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ze47flmg.ontz",
+          "command_enc": "/tmp/ontzip-tools/src/CoLoRd/bin/colord compress-ont -q org -p memory -t 4 ~/ontzip/corpora/gm24631_271.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ze47flmg.ontz",
           "command_dec": "/tmp/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ze47flmg.ontz /dev/null",
           "binary_path": "/tmp/ontzip-tools/src/CoLoRd/bin/colord",
           "binary_sha256": "fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2",
@@ -4030,7 +4030,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\nRunning compression.\n2%\r5%\r8%\r11%\r15%\r19%\r22%\r26%\r29%\r32%\r35%\r39%\r42%\r46%\r49%\r52%\r56%\r59%\r62%\r66%\r70%\r74%\r77%\r80%\r84%\r87%\r91%\r94%\r98%\r100%\r\nDNA size        : 27660951\nQuality size    : 62281700\nHeader size     : 81221\nMeta size       : 53\nInfo size       : 261\nTotal time      : 253.473s\n",
           "dec_stderr_tail": "Running decompression.\n0%\r1%\r2%\r3%\r4%\r5%\r6%\r7%\r8%\r9%\r10%\r11%\r12%\r13%\r14%\r15%\r16%\r17%\r18%\r19%\r20%\r21%\r22%\r23%\r24%\r25%\r26%\r27%\r28%\r29%\r30%\r31%\r32%\r33%\r34%\r35%\r36%\r37%\r38%\r39%\r40%\r41%\r42%\r43%\r44%\r45%\r46%\r47%\r48%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\n",
-          "command_enc": "/tmp/ontzip-tools/src/CoLoRd/bin/colord compress-ont -q org -p memory -t 8 /Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-264acjrn.ontz",
+          "command_enc": "/tmp/ontzip-tools/src/CoLoRd/bin/colord compress-ont -q org -p memory -t 8 ~/ontzip/corpora/gm24631_271.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-264acjrn.ontz",
           "command_dec": "/tmp/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-264acjrn.ontz /dev/null",
           "binary_path": "/tmp/ontzip-tools/src/CoLoRd/bin/colord",
           "binary_sha256": "fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2",
@@ -4094,7 +4094,7 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "Temporary directory: /tmp/ontzip-tools/spring-work/tmp.5PN2qmWqBl/\nStarting decompression...\nUntarring tar archive ...\nUntarring archive done!\nDecompressing ...\nDecompression done!\nTotal time for decompression: 59 s\n",
-          "command_enc": "/tmp/ontzip-tools/src/Spring/build/spring -c -i /Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-sp76r2yc.ontz -g -l -t 1 -w /tmp/ontzip-tools/spring-work",
+          "command_enc": "/tmp/ontzip-tools/src/Spring/build/spring -c -i ~/ontzip/corpora/gm24631_271.fastq.gz -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-sp76r2yc.ontz -g -l -t 1 -w /tmp/ontzip-tools/spring-work",
           "command_dec": "/tmp/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-sp76r2yc.ontz /dev/null",
           "binary_path": "/tmp/ontzip-tools/src/Spring/build/spring",
           "binary_sha256": "cf01e2cb495389c3f019b39ee1b4968610ac904789dea22ce82010d7f1e03964",
@@ -4126,7 +4126,7 @@
       "source": "native",
       "cmd_template": "build/ontzip bench --codec fastq --block-size 16M --threads 4 -",
       "feed_stdin": true,
-      "note": "FQZ3 16M blocks, old build e13263c6 (00:01); clean 00:29 run; speed/RSS restored per Captain directive.",
+      "note": "FQZ3 16M blocks, old build e13263c6 (00:01); clean 00:29 run; speed/RSS restored per maintainer directive.",
       "corpus_verified": true,
       "runs": [
         {
@@ -4186,7 +4186,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T03:04:35Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         },
         {
           "threads": 4,
@@ -4245,7 +4245,7 @@
           "loadavg_end": null,
           "timestamp": "2026-12-26T03:04:35Z",
           "loadavg_note": "clean 00:29 run",
-          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per Captain directive"
+          "restored_from": "00:29 clean run (pre-load-churn); speed/RSS restored per maintainer directive"
         }
       ],
       "timestamp": "2026-12-26T00:29:00Z"
@@ -4255,10 +4255,10 @@
       "corpus": "fastq",
       "category": "ontz",
       "mode": "native",
-      "source": "captain-cli",
+      "source": "maintainer-cli",
       "cmd_template": "build/ontzip enc --codec fastq --block-size 32M --threads 1 - -",
       "feed_stdin": true,
-      "note": "FQZ4 (cm) 32M blocks, 8 blocks; 82,764,716 B from FASTQ D CLI report (Captain); enc 96 s / dec 117 s single-thread; no harness RSS; current build 02:49 (90d3c210).",
+      "note": "FQZ4 (cm) 32M blocks, 8 blocks; 82,764,716 B from FASTQ D CLI report (maintainer); enc 96 s / dec 117 s single-thread; no harness RSS; current build 02:49 (90d3c210).",
       "corpus_verified": true,
       "runs": [
         {
@@ -4293,7 +4293,7 @@
           "binary_mtime": "2026-12-26T02:49:11Z",
           "loadavg_start": null,
           "loadavg_end": null,
-          "loadavg_note": "Captain CLI / FASTQ D report",
+          "loadavg_note": "maintainer CLI / FASTQ D report",
           "timestamp": "2026-12-26T02:49:11Z"
         }
       ],
@@ -4304,10 +4304,10 @@
       "corpus": "fastq",
       "category": "ontz",
       "mode": "native",
-      "source": "captain-cli",
+      "source": "maintainer-cli",
       "cmd_template": "build/ontzip enc --codec fastq --block-size 64M --threads 4 - -",
       "feed_stdin": true,
-      "note": "FQZ4 (cm) 64M blocks, 4 blocks; 82,311,743 B measured at low load (loadavg ~3\u201310) on current build 02:49 (90d3c210); enc 74.42 s = 3.31 MB/s, dec 86.12 s = 2.86 MB/s; SHA-256 round-trip exact; no harness RSS; 1T/4T values as reported by Captain.",
+      "note": "FQZ4 (cm) 64M blocks, 4 blocks; 82,311,743 B measured at low load (loadavg ~3\u201310) on current build 02:49 (90d3c210); enc 74.42 s = 3.31 MB/s, dec 86.12 s = 2.86 MB/s; SHA-256 round-trip exact; no harness RSS; 1T/4T values as reported by maintainer.",
       "corpus_verified": true,
       "runs": [
         {
@@ -4328,7 +4328,7 @@
           "peak_rss_mib": null,
           "rss_source": null,
           "roundtrip": true,
-          "roundtrip_source": "captain-cli-sha256",
+          "roundtrip_source": "cli-sha256",
           "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
           "sha256_comp": null,
           "sha256_decoded": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
@@ -4341,7 +4341,7 @@
           "binary_mtime": "2026-12-26T02:49:11Z",
           "loadavg_start": null,
           "loadavg_end": null,
-          "loadavg_note": "loadavg ~3\u201310 (Captain low-load run)",
+          "loadavg_note": "loadavg ~3\u201310 (maintainer low-load run)",
           "timestamp": "2026-12-26T04:42:00Z",
           "threads": 1
         },
@@ -4363,7 +4363,7 @@
           "peak_rss_mib": null,
           "rss_source": null,
           "roundtrip": true,
-          "roundtrip_source": "captain-cli-sha256",
+          "roundtrip_source": "cli-sha256",
           "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
           "sha256_comp": null,
           "sha256_decoded": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
@@ -4376,7 +4376,7 @@
           "binary_mtime": "2026-12-26T02:49:11Z",
           "loadavg_start": null,
           "loadavg_end": null,
-          "loadavg_note": "loadavg ~3\u201310 (Captain low-load run)",
+          "loadavg_note": "loadavg ~3\u201310 (maintainer low-load run)",
           "timestamp": "2026-12-26T04:42:00Z",
           "threads": 4
         }
@@ -4474,9 +4474,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-lmhipjnv.bam /Users/Timothy/ontzip/corpora/wave2/demo_tumor.bam",
+          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-lmhipjnv.bam ~/ontzip/corpora/wave2/demo_tumor.bam",
           "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-lmhipjnv.bam",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -4533,9 +4533,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-nvjlpybx.bam /Users/Timothy/ontzip/corpora/wave2/demo_tumor.bam",
+          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-nvjlpybx.bam ~/ontzip/corpora/wave2/demo_tumor.bam",
           "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-nvjlpybx.bam",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -4592,9 +4592,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-kknaa4or.cram /Users/Timothy/ontzip/corpora/wave2/demo_tumor.bam",
-          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-kknaa4or.cram",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "command_enc": "samtools view -C -T ~/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-kknaa4or.cram ~/ontzip/corpora/wave2/demo_tumor.bam",
+          "command_dec": "samtools view -T ~/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-kknaa4or.cram",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -4651,9 +4651,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-f52mkqtl.cram /Users/Timothy/ontzip/corpora/wave2/demo_tumor.bam",
-          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-f52mkqtl.cram",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "command_enc": "samtools view -C -T ~/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-f52mkqtl.cram ~/ontzip/corpora/wave2/demo_tumor.bam",
+          "command_dec": "samtools view -T ~/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-f52mkqtl.cram",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -4762,9 +4762,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-0lzb33s7.bam /Users/Timothy/ontzip/corpora/wave2/demo_normal.bam",
+          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-0lzb33s7.bam ~/ontzip/corpora/wave2/demo_normal.bam",
           "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-0lzb33s7.bam",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -4821,9 +4821,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p9nso6br.bam /Users/Timothy/ontzip/corpora/wave2/demo_normal.bam",
+          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p9nso6br.bam ~/ontzip/corpora/wave2/demo_normal.bam",
           "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p9nso6br.bam",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -4880,9 +4880,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-3go3uoaf.cram /Users/Timothy/ontzip/corpora/wave2/demo_normal.bam",
-          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-3go3uoaf.cram",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "command_enc": "samtools view -C -T ~/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-3go3uoaf.cram ~/ontzip/corpora/wave2/demo_normal.bam",
+          "command_dec": "samtools view -T ~/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-3go3uoaf.cram",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -4939,9 +4939,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-368slglg.cram /Users/Timothy/ontzip/corpora/wave2/demo_normal.bam",
-          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-368slglg.cram",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "command_enc": "samtools view -C -T ~/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-368slglg.cram ~/ontzip/corpora/wave2/demo_normal.bam",
+          "command_dec": "samtools view -T ~/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-368slglg.cram",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -5050,9 +5050,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-fb31hhn8.bam /Users/Timothy/ontzip/corpora/wave2/demo.bam",
+          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-fb31hhn8.bam ~/ontzip/corpora/wave2/demo.bam",
           "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-fb31hhn8.bam",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -5109,9 +5109,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-xq00aa6q.bam /Users/Timothy/ontzip/corpora/wave2/demo.bam",
+          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-xq00aa6q.bam ~/ontzip/corpora/wave2/demo.bam",
           "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-xq00aa6q.bam",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -5168,9 +5168,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/demo.fasta -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-wbh4kyi4.cram /Users/Timothy/ontzip/corpora/wave2/demo.bam",
-          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/demo.fasta /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-wbh4kyi4.cram",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "command_enc": "samtools view -C -T ~/ontzip/corpora/wave2/demo.fasta -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-wbh4kyi4.cram ~/ontzip/corpora/wave2/demo.bam",
+          "command_dec": "samtools view -T ~/ontzip/corpora/wave2/demo.fasta /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-wbh4kyi4.cram",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -5227,9 +5227,9 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/demo.fasta -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-vg9vetbf.cram /Users/Timothy/ontzip/corpora/wave2/demo.bam",
-          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/demo.fasta /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-vg9vetbf.cram",
-          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "command_enc": "samtools view -C -T ~/ontzip/corpora/wave2/demo.fasta -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-vg9vetbf.cram ~/ontzip/corpora/wave2/demo.bam",
+          "command_dec": "samtools view -T ~/ontzip/corpora/wave2/demo.fasta /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-vg9vetbf.cram",
+          "binary_path": "~/.homebrew/bin/samtools",
           "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
           "binary_mtime": "2026-12-26T00:17:27Z",
           "loadavg_start": [
@@ -5338,10 +5338,10 @@
           "dec_stderr_tail": "rote 355475456 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 390770688 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 431026176 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 469131264 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 503910400 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 542273536 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 585138176 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 626941952 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 654130945 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bWARNING, cannot check MD5 signature since it was unset in the STREAMINFO\ndone         \n",
           "command_enc": "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
           "command_dec": "flac -d --force-raw-format --endian=little --sign=signed -c -",
-          "binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "binary_path": "~/.homebrew/bin/flac",
           "binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
           "binary_mtime": "2026-12-26T00:17:25Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "dec_binary_path": "~/.homebrew/bin/flac",
           "dec_binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
           "stream_mode": "pod5-raw-stream",
           "wall_s": 19.272884375001013,
@@ -5451,10 +5451,10 @@
           "dec_stderr_tail": "and you are\nwelcome to redistribute it under certain conditions.  Type `flac' for details.\n\n-: wrote 44785664 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 90861568 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 137998336 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 181637120 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 225275904 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 265445376 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 282753070 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bWARNING, cannot check MD5 signature since it was unset in the STREAMINFO\ndone         \n",
           "command_enc": "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
           "command_dec": "flac -d --force-raw-format --endian=little --sign=signed -c -",
-          "binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "binary_path": "~/.homebrew/bin/flac",
           "binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
           "binary_mtime": "2026-12-26T00:17:25Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "dec_binary_path": "~/.homebrew/bin/flac",
           "dec_binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
           "stream_mode": "pod5-raw-stream",
           "wall_s": 9.388178000000153,
@@ -5585,10 +5585,10 @@
           "dec_stderr_tail": "",
           "command_enc": "bgzip -l 9 -c",
           "command_dec": "bgzip -d -c",
-          "binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "binary_path": "~/.homebrew/bin/bgzip",
           "binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
           "binary_mtime": "2026-12-26T00:17:26Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "dec_binary_path": "~/.homebrew/bin/bgzip",
           "dec_binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
           "loadavg_start": [
             12.38,
@@ -5611,8 +5611,8 @@
       "category": "specialized",
       "mode": "stream",
       "source": "harness",
-      "enc_template": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64 -c -i {input} -o {comp} -g -l -t {threads} -w /Users/Timothy/.local/ontzip-tools/spring-work",
-      "dec_template": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec {comp} {out}",
+      "enc_template": "~/.local/ontzip-tools/bin/spring-arm64 -c -i {input} -o {comp} -g -l -t {threads} -w ~/.local/ontzip-tools/spring-work",
+      "dec_template": "~/.local/ontzip-tools/bin/spring-dec {comp} {out}",
       "note": "SPRING arm64 source build (commit 12a71c1); lossless -l long-read mode; -g gzipped input",
       "corpus_verified": true,
       "runs": [
@@ -5645,12 +5645,12 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64 -c -i /Users/Timothy/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p450mt7u.ontz -g -l -t 1 -w /Users/Timothy/.local/ontzip-tools/spring-work",
-          "command_dec": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p450mt7u.ontz /dev/null",
-          "binary_path": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64",
+          "command_enc": "~/.local/ontzip-tools/bin/spring-arm64 -c -i ~/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p450mt7u.ontz -g -l -t 1 -w ~/.local/ontzip-tools/spring-work",
+          "command_dec": "~/.local/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p450mt7u.ontz /dev/null",
+          "binary_path": "~/.local/ontzip-tools/bin/spring-arm64",
           "binary_sha256": "f66bc7e90f90a605561d10f74de26e9ad2219a77d58e5ea7e7d7ee1cdc7cb520",
           "binary_mtime": "2026-12-26T21:43:17Z",
-          "dec_binary_path": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec",
+          "dec_binary_path": "~/.local/ontzip-tools/bin/spring-dec",
           "dec_binary_sha256": "ce59cbdbf77bd705306e614a9088e2adda62be05cfae195bc8d75df147bcd4d2",
           "stream_mode": "file-paths",
           "wall_s": 107.90887712499989,
@@ -5675,8 +5675,8 @@
       "category": "specialized",
       "mode": "stream",
       "source": "harness",
-      "enc_template": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t {threads} {input} {comp}",
-      "dec_template": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec {comp} {out}",
+      "enc_template": "~/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t {threads} {input} {comp}",
+      "dec_template": "~/.local/ontzip-tools/bin/colord-dec {comp} {out}",
       "note": "CoLoRd 1.2.1 arm64 source build (commit 25b2860); lossless -q org -p memory",
       "corpus_verified": true,
       "runs": [
@@ -5709,12 +5709,12 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "4%\r95%\r96%\r97%\r98%\r99%\r100%\r\nRunning compression.\n1%\r2%\r3%\r5%\r6%\r7%\r9%\r10%\r11%\r13%\r14%\r15%\r17%\r18%\r19%\r21%\r22%\r23%\r25%\r26%\r27%\r29%\r30%\r31%\r32%\r34%\r35%\r36%\r38%\r39%\r40%\r42%\r43%\r44%\r46%\r47%\r48%\r50%\r51%\r52%\r54%\r55%\r56%\r58%\r59%\r60%\r62%\r63%\r64%\r65%\r67%\r68%\r69%\r71%\r72%\r73%\r75%\r76%\r77%\r79%\r80%\r81%\r83%\r84%\r85%\r87%\r88%\r89%\r91%\r92%\r93%\r95%\r96%\r97%\r98%\r100%\r\nDNA size        : 16048458\nQuality size    : 160720234\nHeader size     : 6996569\nMeta size       : 53\nInfo size       : 282\nTotal time      : 104.139s\n",
           "dec_stderr_tail": "Running decompression.\n0%\r1%\r2%\r3%\r4%\r5%\r6%\r7%\r8%\r9%\r10%\r11%\r12%\r13%\r14%\r15%\r16%\r17%\r18%\r19%\r20%\r21%\r22%\r23%\r24%\r25%\r26%\r27%\r28%\r29%\r30%\r31%\r32%\r33%\r34%\r35%\r36%\r37%\r38%\r39%\r40%\r41%\r42%\r43%\r44%\r45%\r46%\r47%\r48%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\n",
-          "command_enc": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 /Users/Timothy/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-9v0khsu3.ontz",
-          "command_dec": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-9v0khsu3.ontz /dev/null",
-          "binary_path": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64",
+          "command_enc": "~/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 ~/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-9v0khsu3.ontz",
+          "command_dec": "~/.local/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-9v0khsu3.ontz /dev/null",
+          "binary_path": "~/.local/ontzip-tools/bin/colord-arm64",
           "binary_sha256": "fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2",
           "binary_mtime": "2026-12-26T21:42:09Z",
-          "dec_binary_path": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec",
+          "dec_binary_path": "~/.local/ontzip-tools/bin/colord-dec",
           "dec_binary_sha256": "39ae026d113c51aebba3b6803416ce263659bc0a0b57dcf5dcd5b5bdef66c853",
           "stream_mode": "file-paths",
           "wall_s": 139.7217368749998,
@@ -5845,10 +5845,10 @@
           "dec_stderr_tail": "",
           "command_enc": "bgzip -l 9 -c",
           "command_dec": "bgzip -d -c",
-          "binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "binary_path": "~/.homebrew/bin/bgzip",
           "binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
           "binary_mtime": "2026-12-26T00:17:26Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "dec_binary_path": "~/.homebrew/bin/bgzip",
           "dec_binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
           "loadavg_start": [
             14.62,
@@ -5871,8 +5871,8 @@
       "category": "specialized",
       "mode": "stream",
       "source": "harness",
-      "enc_template": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64 -c -i {input} -o {comp} -l -t {threads} -w /Users/Timothy/.local/ontzip-tools/spring-work",
-      "dec_template": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec {comp} {out}",
+      "enc_template": "~/.local/ontzip-tools/bin/spring-arm64 -c -i {input} -o {comp} -l -t {threads} -w ~/.local/ontzip-tools/spring-work",
+      "dec_template": "~/.local/ontzip-tools/bin/spring-dec {comp} {out}",
       "note": "SPRING arm64 source build (commit 12a71c1); lossless -l long-read mode",
       "corpus_verified": true,
       "runs": [
@@ -5905,12 +5905,12 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "",
           "dec_stderr_tail": "",
-          "command_enc": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64 -c -i /Users/Timothy/ontzip/corpora/wave2/bact_16s_barcode05.fastq -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-d8odcqqm.ontz -l -t 1 -w /Users/Timothy/.local/ontzip-tools/spring-work",
-          "command_dec": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-d8odcqqm.ontz /dev/null",
-          "binary_path": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64",
+          "command_enc": "~/.local/ontzip-tools/bin/spring-arm64 -c -i ~/ontzip/corpora/wave2/bact_16s_barcode05.fastq -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-d8odcqqm.ontz -l -t 1 -w ~/.local/ontzip-tools/spring-work",
+          "command_dec": "~/.local/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-d8odcqqm.ontz /dev/null",
+          "binary_path": "~/.local/ontzip-tools/bin/spring-arm64",
           "binary_sha256": "f66bc7e90f90a605561d10f74de26e9ad2219a77d58e5ea7e7d7ee1cdc7cb520",
           "binary_mtime": "2026-12-26T21:43:17Z",
-          "dec_binary_path": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec",
+          "dec_binary_path": "~/.local/ontzip-tools/bin/spring-dec",
           "dec_binary_sha256": "ce59cbdbf77bd705306e614a9088e2adda62be05cfae195bc8d75df147bcd4d2",
           "stream_mode": "file-paths",
           "wall_s": 140.87161095900046,
@@ -5935,8 +5935,8 @@
       "category": "specialized",
       "mode": "stream",
       "source": "harness",
-      "enc_template": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t {threads} {input} {comp}",
-      "dec_template": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec {comp} {out}",
+      "enc_template": "~/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t {threads} {input} {comp}",
+      "dec_template": "~/.local/ontzip-tools/bin/colord-dec {comp} {out}",
       "note": "CoLoRd 1.2.1 arm64 source build (commit 25b2860); lossless -q org -p memory",
       "corpus_verified": true,
       "runs": [
@@ -5969,12 +5969,12 @@
           "dec_timed_out": false,
           "enc_stderr_tail": "3%\r14%\r16%\r17%\r18%\r19%\r20%\r21%\r22%\r23%\r24%\r25%\r26%\r27%\r28%\r29%\r30%\r31%\r32%\r33%\r34%\r35%\r36%\r37%\r38%\r39%\r40%\r41%\r42%\r43%\r44%\r45%\r46%\r47%\r48%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\nDNA size        : 40227882\nQuality size    : 265220964\nHeader size     : 5228459\nMeta size       : 53\nInfo size       : 284\nTotal time      : 49.8705s\n",
           "dec_stderr_tail": "Running decompression.\n0%\r1%\r2%\r3%\r4%\r5%\r6%\r7%\r8%\r9%\r10%\r11%\r12%\r13%\r14%\r15%\r16%\r17%\r18%\r19%\r20%\r21%\r22%\r23%\r24%\r25%\r26%\r27%\r28%\r29%\r30%\r31%\r32%\r33%\r34%\r35%\r36%\r37%\r38%\r39%\r40%\r41%\r42%\r43%\r44%\r45%\r46%\r47%\r48%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\n",
-          "command_enc": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 /Users/Timothy/ontzip/corpora/wave2/bact_16s_barcode05.fastq /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-zrbk6m7m.ontz",
-          "command_dec": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-zrbk6m7m.ontz /dev/null",
-          "binary_path": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64",
+          "command_enc": "~/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 ~/ontzip/corpora/wave2/bact_16s_barcode05.fastq /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-zrbk6m7m.ontz",
+          "command_dec": "~/.local/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-zrbk6m7m.ontz /dev/null",
+          "binary_path": "~/.local/ontzip-tools/bin/colord-arm64",
           "binary_sha256": "fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2",
           "binary_mtime": "2026-12-26T21:42:09Z",
-          "dec_binary_path": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec",
+          "dec_binary_path": "~/.local/ontzip-tools/bin/colord-dec",
           "dec_binary_sha256": "39ae026d113c51aebba3b6803416ce263659bc0a0b57dcf5dcd5b5bdef66c853",
           "stream_mode": "file-paths",
           "wall_s": 76.25978900100017,
@@ -6039,10 +6039,10 @@
           "dec_stderr_tail": "",
           "command_enc": "zstd --ultra -22 -T1 -c",
           "command_dec": "zstd -d -c",
-          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_path": "~/.homebrew/bin/zstd",
           "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "binary_mtime": "2026-12-23T19:17:00Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_path": "~/.homebrew/bin/zstd",
           "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "loadavg_start": [
             11.64,
@@ -6100,10 +6100,10 @@
           "dec_stderr_tail": "",
           "command_enc": "zstd --ultra -22 -T1 -c -",
           "command_dec": "zstd -d -c -",
-          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_path": "~/.homebrew/bin/zstd",
           "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "binary_mtime": "2026-12-23T19:17:00Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_path": "~/.homebrew/bin/zstd",
           "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "stream_mode": "pod5-raw-stream",
           "wall_s": 835.6943074160004,
@@ -6163,10 +6163,10 @@
           "dec_stderr_tail": "",
           "command_enc": "zstd --ultra -22 -T1 -c -",
           "command_dec": "zstd -d -c -",
-          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_path": "~/.homebrew/bin/zstd",
           "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "binary_mtime": "2026-12-23T19:17:00Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_path": "~/.homebrew/bin/zstd",
           "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "stream_mode": "pod5-raw-stream",
           "wall_s": 1401.6051263749996,
@@ -6231,10 +6231,10 @@
           "dec_stderr_tail": "",
           "command_enc": "zstd --ultra -22 -T1 -c",
           "command_dec": "zstd -d -c",
-          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_path": "~/.homebrew/bin/zstd",
           "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "binary_mtime": "2026-12-23T19:17:00Z",
-          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_path": "~/.homebrew/bin/zstd",
           "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
           "loadavg_start": [
             11.64,

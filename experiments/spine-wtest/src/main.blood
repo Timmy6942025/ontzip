@@ -1,7 +1,7 @@
 namespace spinew
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let path = "/Users/Timothy/.capy/work/spine/wtest_blood"
+    let path = "/tmp/ontzip_wtest"
     let n: u64 = 2_500_000
     let buf = std.bytes.Bytes.with_capacity(n)
     for i in 0..n {

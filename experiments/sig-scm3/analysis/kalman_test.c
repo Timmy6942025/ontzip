@@ -75,7 +75,7 @@ static double eval_kalman(Corpus *c, ReadSigma *rs, int stride, KParams kp, uint
     free(counts); *Nout=N; return N?h/N+(double)ebsum/N:0;
 }
 int main(int argc,char**argv){
-    const char *path=argc>1?argv[1]:"/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path=argc>1?argv[1]:"~/ontzip/corpora/signal_subset.ontr";
     int stride=argc>2?atoi(argv[2]):8;
     Corpus c=load_corpus(path);
     ReadSigma *rs=malloc(sizeof(ReadSigma)*c.n_reads);

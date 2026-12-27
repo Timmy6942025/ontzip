@@ -16,7 +16,7 @@ static double entropy_i32_range(const int32_t *v, size_t n, int lo, int hi) {
 static int cmp_dbl(const void *a, const void *b) { double x = *(const double*)a, y = *(const double*)b; return x < y ? -1 : x > y ? 1 : 0; }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     // ---- 1) Empirical noise entropy on flat windows (range <= 45) ----
     // h[i] = x[i] - 0.5*(x[i-1]+x[i+1]) = x[i] - (x[i-1]+x[i+1])/2; for white noise var(h) = 1.5 sigma^2.

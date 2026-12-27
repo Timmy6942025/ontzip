@@ -9,17 +9,17 @@ counts 8 8.704759120941162
 counts 9 10.461741924285889
 counts 10 11.825171947479248
 counts 11 13.443305015563965
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:69: RuntimeWarning: divide by zero encountered in divide
+~/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:69: RuntimeWarning: divide by zero encountered in divide
   cost = np.where((fs > 1) & (cs > 0), cs * np.log2(fs / (fs - 1.0)), 1e18)
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:69: RuntimeWarning: invalid value encountered in multiply
+~/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:69: RuntimeWarning: invalid value encountered in multiply
   cost = np.where((fs > 1) & (cs > 0), cs * np.log2(fs / (fs - 1.0)), 1e18)
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:62: RuntimeWarning: divide by zero encountered in divide
+~/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:62: RuntimeWarning: divide by zero encountered in divide
   benefit = np.where(cs > 0, cs * np.log2((fs + 1.0) / fs), -1.0)
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:62: RuntimeWarning: invalid value encountered in multiply
+~/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:62: RuntimeWarning: invalid value encountered in multiply
   benefit = np.where(cs > 0, cs * np.log2((fs + 1.0) / fs), -1.0)
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:124: RuntimeWarning: divide by zero encountered in log2
+~/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:124: RuntimeWarning: divide by zero encountered in log2
   gain = np.where(nz, ck * (np.log2(pk) - np.log2(pp)), 0.0).sum(axis=1)
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:124: RuntimeWarning: invalid value encountered in multiply
+~/ontzip/experiments/fq-overlap/tools/analyze_seq3.py:124: RuntimeWarning: invalid value encountered in multiply
   gain = np.where(nz, ck * (np.log2(pk) - np.log2(pp)), 0.0).sum(axis=1)
 M=256 base=7 max=10 cost=32.0: data=26.966MB (1.753712 b/base) tbl_raw=361.1KB tbl_h0=325.1KB bm_raw=168.0KB bm_h0=62.1KB total=27.363MB sel={8: 20938, 9: 36663, 10: 49258}
 M=256 base=7 max=10 cost=48.0: data=27.079MB (1.761028 b/base) tbl_raw=267.8KB tbl_h0=241.7KB bm_raw=168.0KB bm_h0=48.4KB total=27.376MB sel={8: 15800, 9: 26673, 10: 32541}

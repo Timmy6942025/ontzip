@@ -149,7 +149,7 @@ static int cmp_i32(const void *a, const void *b) { int32_t x = *(const int32_t*)
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     double k = argc > 2 ? atof(argv[2]) : 2.0;
     Corpus c = load_corpus(path);
     printf("structure: reads=%llu samples=%zu k=%.2f\n", (unsigned long long)c.n_reads, c.total, k);

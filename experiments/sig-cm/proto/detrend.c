@@ -98,7 +98,7 @@ static uint64_t table_bytes(uint32_t *cnt, int nctx, int nsym) {
 }
 int main(int argc, char **argv) {
     int mode = argc > 1 ? atoi(argv[1]) : 0; // 0=LS slope, 1=endpoint slope, 2=quarter means slope
-    const char *path = argc > 2 ? argv[2] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 2 ? argv[2] : "~/ontzip/corpora/signal_subset.ontr";
     size_t len; uint8_t *buf = read_file(path, &len);
     uint64_t n_reads; memcpy(&n_reads, buf + 8, 8);
     size_t pos = 16;

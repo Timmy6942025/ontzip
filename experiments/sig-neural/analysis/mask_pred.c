@@ -85,7 +85,7 @@ static double cond_H(const uint32_t *ctx, const uint8_t *sym, size_t N, uint32_t
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     double k = argc > 2 ? atof(argv[2]) : 2.0;
     int reset_mode = argc > 3 ? atoi(argv[3]) : 0; // 0: level=x<<8, prev=0, age=0; 1: level=x<<8, prev=ri, age=0; 2: soft reset w=256
     Corpus c = load_corpus(path);

@@ -32,7 +32,7 @@ typedef struct { const char *name; int kind; double p0, p1, p2, p3, p4; } Test;
 // kind 3: soft-llt: p0=ql, p1=qs, p2=R, p3=k, p4=blend
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     printf("reads=%llu samples=%zu\n", (unsigned long long)c.n_reads, c.total); fflush(stdout);
     double *sigmas = malloc(sizeof(double) * c.n_reads);

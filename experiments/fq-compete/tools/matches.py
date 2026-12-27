@@ -3,7 +3,7 @@
 import subprocess, time
 import numpy as np
 
-FASTQ = "/Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz"
+FASTQ = "~/ontzip/corpora/gm24631_271.fastq.gz"
 B = np.uint64(0x9E3779B97F4A7C15)
 INVB = np.uint64(pow(int(B), -1, 1 << 64))
 

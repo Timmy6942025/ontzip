@@ -1,7 +1,7 @@
 import numpy as np, struct, sys, hashlib
 from collections import Counter, defaultdict
 
-PATH = "/Users/Timothy/ontzip/corpora/signal_subset.ontr"
+PATH = "~/ontzip/corpora/signal_subset.ontr"
 
 def load_ontr(path=PATH):
     buf = open(path, "rb").read()

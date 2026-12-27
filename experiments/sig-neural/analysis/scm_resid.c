@@ -122,7 +122,7 @@ static inline uint32_t eb_of(uint32_t sym) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     printf("reads=%llu samples=%zu\n", (unsigned long long)c.n_reads, c.total);
     // Pass 1: residuals + contexts

@@ -45,7 +45,7 @@ static uint64_t isqrt64(uint64_t n) {
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     int32_t k2 = argc > 2 ? atoi(argv[2]) : 0;
     int32_t damp = argc > 3 ? atoi(argv[3]) : 256;
     Corpus c = load_corpus(path);

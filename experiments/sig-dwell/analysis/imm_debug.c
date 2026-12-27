@@ -1,6 +1,6 @@
 #include "common.h"
 int main() {
-    Corpus c = load_corpus("/Users/Timothy/ontzip/corpora/signal_subset.ontr");
+    Corpus c = load_corpus("~/ontzip/corpora/signal_subset.ontr");
     int16_t *s = c.sigs[0]; uint32_t n = c.lens[0];
     double sigma = 12.0;
     double ql0=2, qs0=0.05, ql1=400, qs1=1, R=100, p_step=0.08, p_return=0.5;

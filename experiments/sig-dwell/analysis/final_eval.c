@@ -49,7 +49,7 @@ static double quantize_bits(const uint32_t *cnt, const uint32_t *tot, int nctx, 
 }
 
 int main() {
-    Corpus c = load_corpus("/Users/Timothy/ontzip/corpora/signal_subset.ontr");
+    Corpus c = load_corpus("~/ontzip/corpora/signal_subset.ontr");
     double *sigmas = malloc(sizeof(double) * c.n_reads);
     for (uint64_t r = 0; r < c.n_reads; r++) sigmas[r] = read_sigma(c.sigs[r], c.lens[r]);
     size_t N = c.total + 16;

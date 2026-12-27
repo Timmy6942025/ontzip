@@ -141,7 +141,7 @@ static double cond_entropy(const uint32_t *counts,int nctx,int nsym,uint64_t *ou
 }
 
 int main(int argc,char**argv){
-    const char *path=argc>1?argv[1]:"/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path=argc>1?argv[1]:"~/ontzip/corpora/signal_subset.ontr";
     Corpus c=load_corpus(path);
     uint32_t *counts=calloc((size_t)NCTX*NSYM,sizeof(uint32_t));
     uint16_t *freq=calloc((size_t)NCTX*NSYM,sizeof(uint16_t));

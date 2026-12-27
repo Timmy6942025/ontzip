@@ -10,9 +10,9 @@ extern service Bamz2C {
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
-    let bam = if args.len() > 0 { args[0] } else { "/Users/Timothy/ontzip/experiments/bam-v2/sample.bam" }
-    let ref = if args.len() > 1 { args[1] } else { "/Users/Timothy/ontzip/experiments/bam-v2/sample.fa" }
-    let model = if args.len() > 2 { args[2] } else { "/Users/Timothy/ontzip/experiments/bam-v2/model.bamq" }
+    let bam = if args.len() > 0 { args[0] } else { "~/ontzip/experiments/bam-v2/sample.bam" }
+    let ref = if args.len() > 1 { args[1] } else { "~/ontzip/experiments/bam-v2/sample.fa" }
+    let model = if args.len() > 2 { args[2] } else { "~/ontzip/experiments/bam-v2/model.bamq" }
     provide { std.mem.Arena, Bamz2C } {
         let cb = std.ffi.CStr.from_str(bam) catch { _ => { std.sys.Stdio.eprintln("bad bam path"); return 1 } }
         let cr = std.ffi.CStr.from_str(ref) catch { _ => { std.sys.Stdio.eprintln("bad ref path"); return 1 } }

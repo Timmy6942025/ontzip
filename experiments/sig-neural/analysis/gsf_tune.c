@@ -120,7 +120,7 @@ static double scm1_nll(const int16_t *s, uint32_t n) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     int max_reads = argc > 2 ? atoi(argv[2]) : 5;
     Corpus c = load_corpus(path);
     if (max_reads > (int)c.n_reads) max_reads = (int)c.n_reads;

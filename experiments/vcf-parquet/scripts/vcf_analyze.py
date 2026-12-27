@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 
-def analyze(path, bgzip="/Users/Timothy/.homebrew/bin/bgzip"):
+def analyze(path, bgzip="~/.homebrew/bin/bgzip"):
     p = subprocess.Popen([bgzip, "-dc", path], stdout=subprocess.PIPE)
     col_bytes = collections.Counter()
     info_key_bytes = collections.Counter()

@@ -426,7 +426,7 @@ static double now_sec(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC,
 static long peak_rss_kb(void) { struct rusage ru; getrusage(RUSAGE_SELF, &ru); return ru.ru_maxrss / 1024; }
 
 int main(int argc, char **argv) {
-    const char *ontr = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *ontr = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     const char *model_path = argc > 2 ? argv[2] : "/tmp/sig_neural/model72_i8.bin";
     const char *write_dec = argc > 3 ? argv[3] : NULL;
     init_tabs();

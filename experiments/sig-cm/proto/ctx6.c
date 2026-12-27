@@ -121,7 +121,7 @@ int main(int argc, char **argv) {
     int variant = argc > 1 ? atoi(argv[1]) : 0;
     int TH1 = argc > 2 ? atoi(argv[2]) : 54;
     int TH2 = argc > 3 ? atoi(argv[3]) : 60;
-    const char *path = argc > 4 ? argv[4] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 4 ? argv[4] : "~/ontzip/corpora/signal_subset.ontr";
     size_t len; uint8_t *buf = read_file(path, &len);
     uint64_t n_reads; memcpy(&n_reads, buf + 8, 8);
     size_t pos = 16;

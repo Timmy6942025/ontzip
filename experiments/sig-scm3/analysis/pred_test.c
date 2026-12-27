@@ -133,7 +133,7 @@ typedef struct { int32_t L; int32_t P; int32_t prev; uint32_t age; int32_t prev_
 static inline int32_t k_round(int32_t L){int32_t q=L>>8,f=L&255;return q+(f>128?1:0);}
 
 int main(int argc,char**argv){
-    const char *path=argc>1?argv[1]:"/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path=argc>1?argv[1]:"~/ontzip/corpora/signal_subset.ontr";
     int mode=argc>2?atoi(argv[2]):0; // 0 baseline, 1 coord-descent prefix, 2 coord-descent full
     Corpus c=load_corpus(path);
     uint32_t *counts=calloc((size_t)NCTX*NSYM,sizeof(uint32_t));

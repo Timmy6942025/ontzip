@@ -48,7 +48,7 @@ static int bucket_lvl(int d) {
     if (d < -64) return 0; if (d < -16) return 1; if (d < 0) return 2; if (d < 16) return 3; if (d < 64) return 4; return 5;
 }
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     size_t len; uint8_t *buf = read_file(path, &len);
     uint64_t n_reads; memcpy(&n_reads, buf + 8, 8);
     size_t pos = 16;

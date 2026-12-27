@@ -66,7 +66,7 @@ def main():
         if ce < best2[0]: best2 = (ce, a)
     print(f"log-linear mix best: alpha={best2[1]:.2f} CE={best2[0]:.4f} bits (total {best2[0]+1.0817:.4f})", flush=True)
     # per-read experiments on first 5 val reads (need full val logits for those reads)
-    lens = read_lens("/Users/Timothy/ontzip/corpora/signal_subset.ontr", 40, 60)
+    lens = read_lens("~/ontzip/corpora/signal_subset.ontr", 40, 60)
     need = sum(L - 1 for L in lens[:5])
     vfeat2, vsym2, vctx2, vpsym2 = load("val2", need)
     logits2 = np.zeros((need, NSYM), dtype=np.float32)

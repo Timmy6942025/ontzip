@@ -1,6 +1,6 @@
 import numpy as np, struct, sys
 
-def load_ontr(path="/Users/Timothy/ontzip/corpora/signal_subset.ontr"):
+def load_ontr(path="~/ontzip/corpora/signal_subset.ontr"):
     buf = open(path, "rb").read()
     assert buf[:4] == b"ONTR"
     ver, n_reads = struct.unpack_from("<IQ", buf, 4)

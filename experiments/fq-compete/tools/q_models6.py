@@ -3,7 +3,7 @@
 import subprocess, time
 import numpy as np
 
-FASTQ = "/Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz"
+FASTQ = "~/ontzip/corpora/gm24631_271.fastq.gz"
 
 def load():
     p = subprocess.Popen(["gzip", "-dc", FASTQ], stdout=subprocess.PIPE, bufsize=1 << 20)

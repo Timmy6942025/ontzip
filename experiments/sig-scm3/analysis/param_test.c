@@ -117,7 +117,7 @@ static void collect(const int16_t *s,uint32_t n,ReadSigma rs,int cfg,uint32_t *c
     }
 }
 int main(int argc,char**argv){
-    const char *path=argc>1?argv[1]:"/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path=argc>1?argv[1]:"~/ontzip/corpora/signal_subset.ontr";
     Corpus c=load_corpus(path);
     uint32_t *counts=calloc((size_t)NCTX*NSYM,sizeof(uint32_t));
     uint16_t *freq=calloc((size_t)NCTX*NSYM,sizeof(uint16_t));

@@ -1,0 +1,159 @@
+# Baseline verification log
+
+Generated: 2026-12-27T05:53:15Z
+
+## Corpus checks
+
+- signal: `corpora/signal_subset.ontr` — 242 reads, 69,097,518 samples, 138,195,036 raw sample bytes, ONTR file 138,208,120 B; file SHA-256 `b647f6ca126712cd5409a76a57a4056ae7f3b7298beb2543eb33bb9e531c0a6d`; samples SHA-256 `af9c243542625103cd5b18e42ed7dceef671927d3b948b16b3525f00e2483589`.
+- fastq: `corpora/gm24631_271.fastq.gz` — 3,886 records, 123,012,560 bases, 246,637,171 raw bytes (111,565,984 gzip bytes); raw SHA-256 `417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74`.
+- fastq_zymo: `corpora/wave2/zymo_gut_200k.fastq.gz` — 200,000 records, 317,695,885 bases, 711,760,223 raw bytes (284,634,034 gzip bytes); raw SHA-256 `4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2`.
+- fastq_16s: `corpora/wave2/bact_16s_barcode05.fastq` — 334,571 records, 512,598,331 bases, 1,039,248,644 raw bytes; raw SHA-256 `d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd`.
+- bam_tumor: `corpora/wave2/demo_tumor.bam` 207,601,904 B, 14,990 records, 224,493,646 bases, SAM 502,302,551 B SHA-256 `6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94`; ref `chr20.fna` 65,518,244 B.
+- bam_normal: `corpora/wave2/demo_normal.bam` 90,012,452 B, 7,642 records, 97,084,654 bases, SAM 214,747,664 B SHA-256 `7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c`; ref `chr20.fna`.
+- bam_demo: `corpora/wave2/demo.bam` 69,977,139 B, 6,632 records, 71,428,107 bases, SAM 168,655,732 B SHA-256 `557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c`; ref `demo.fasta` 238,627,688 B (chr6/chr20/chrM).
+- pod5_plasmid: `corpora/wave2/plasmid_556.pod5` 556,222,416 B, 208 reads, 654,130,945 samples, 1,308,261,890 raw int16 bytes; samples SHA-256 `96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe`.
+- pod5_chrom: `corpora/chrom_acc_576.pod5` 245,311,232 B, 966 reads, 282,753,070 samples, 565,506,140 raw int16 bytes; samples SHA-256 `ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a`.
+
+## Reference vs measured
+
+| Corpus | Codec | Reference bytes | Measured bytes | Delta | Status | Ref enc s | Measured enc wall s | Measured enc CPU s | Ref RSS | Measured RSS | Load avg (start → end) |
+|---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---|
+| signal | vbz | 59,830,803 | 59,830,803 | +0 | MATCH | — | 0.14 | 0.13 | — | 511.3 MiB | 10.4 → 10.4 |
+| fastq | zstd-1 | 117,798,039 | 117,798,039 | +0 | MATCH | 0.4 | 0.44 | 0.49 | — | 13.0 MiB | 10.4 → 10.4 |
+| fastq | zstd-3 | 113,685,781 | 113,685,781 | +0 | MATCH | 0.9 | 0.99 | 1.01 | — | 43.1 MiB | 10.4 → 10.3 |
+| fastq | zstd-19 | 98,851,859 | 98,851,859 | +0 | MATCH | 142.4 | 261.67 | 214.45 | 235.3 MiB | 220.3 MiB | 30.1 → 21.0 |
+| fastq | zstd-22 | 96,890,094 | 96,890,094 | +0 | MATCH | 244.0 | 289.97 | 274.80 | 1.01 GB | 944.8 MiB | 24.5 → 9.1 |
+| fastq | gzip-9 | 111,431,629 | 111,431,629 | +0 | MATCH | 47.4 | 61.96 | 53.72 | 1.5 MiB | 1.4 MiB | 10.3 → 14.7 |
+| fastq | columnar-zstd-19 | 94,117,881 | 94,117,881 | +0 | MATCH | — | 191.49 | 187.92 | — | 235.0 MiB | 12.9 → 9.6 |
+| fastq_zymo | colord-ont-lossless | 183,765,606 | 183,765,606 | +0 | MATCH | — | 104.62 | 171.95 | — | 462.4 MiB | 20.9 → 19.1 |
+| fastq_zymo | spring-long-lossless | 207,489,536 | 207,489,536 | +0 | MATCH | — | 41.95 | 39.87 | — | 440.0 MiB | 10.8 → 20.9 |
+| fastq_zymo | zstd-22 | 209,193,546 | 209,193,546 | +0 | MATCH | — | 916.57 | 798.82 | — | 1.39 GiB | 11.6 → 10.2 |
+| fastq_zymo | gzip-9 | 273,403,797 | 273,403,797 | +0 | MATCH | — | 47.07 | 44.18 | — | 1.4 MiB | 14.8 → 12.4 |
+| fastq_zymo | bgzf-9 | 282,121,447 | 282,121,447 | +0 | MATCH | — | 52.82 | 51.58 | — | 7.9 MiB | 12.4 → 10.8 |
+| fastq_16s | colord-ont-lossless | 310,677,652 | 310,677,652 | +0 | MATCH | — | 49.98 | 175.05 | — | 1.92 GiB | 6.7 → 6.6 |
+| fastq_16s | spring-long-lossless | 348,765,696 | 348,765,696 | +0 | MATCH | — | 60.57 | 60.23 | — | 720.3 MiB | 12.4 → 6.7 |
+| fastq_16s | zstd-22 | 357,919,190 | 357,919,190 | +0 | MATCH | — | 1,493.41 | 1,364.84 | — | 1.51 GiB | 11.6 → 6.3 |
+| fastq_16s | bgzf-9 | 492,040,937 | 492,040,937 | +0 | MATCH | — | 83.34 | 79.95 | — | 7.6 MiB | 14.6 → 12.4 |
+| fastq_16s | gzip-9 | 503,139,806 | 503,139,806 | +0 | MATCH | — | 144.60 | 140.05 | — | 1.4 MiB | 9.8 → 14.6 |
+| bam_tumor | bam-orig | 207,601,904 | 207,601,904 | +0 | MATCH | — | — | — | — | — | 8.8 → 8.8 |
+| bam_tumor | bam-bgzf | 207,540,478 | 207,540,478 | +0 | MATCH | — | 4.77 | 4.65 | — | 8.6 MiB | 8.8 → 8.7 |
+| bam_tumor | bam-bgzf9 | 197,811,852 | 197,811,852 | +0 | MATCH | — | 18.82 | 18.48 | — | 8.5 MiB | 8.7 → 8.9 |
+| bam_tumor | bam-cram31 | 110,211,169 | 110,211,169 | +0 | MATCH | — | 2.91 | 2.79 | — | 406.4 MiB | 8.9 → 9.2 |
+| bam_tumor | bam-cram31-l9 | 109,816,467 | 109,816,467 | +0 | MATCH | — | 6.06 | 5.79 | — | 404.9 MiB | 9.2 → 9.3 |
+| bam_normal | bam-orig | 90,012,452 | 90,012,452 | +0 | MATCH | — | — | — | — | — | 9.3 → 9.3 |
+| bam_normal | bam-bgzf | 90,013,463 | 90,013,463 | +0 | MATCH | — | 2.02 | 1.99 | — | 10.0 MiB | 9.3 → 9.8 |
+| bam_normal | bam-bgzf9 | 85,915,615 | 85,915,615 | +0 | MATCH | — | 7.85 | 7.74 | — | 9.4 MiB | 9.8 → 9.5 |
+| bam_normal | bam-cram31 | 48,205,626 | 48,205,626 | +0 | MATCH | — | 1.11 | 1.08 | — | 262.4 MiB | 9.5 → 9.5 |
+| bam_normal | bam-cram31-l9 | 48,047,252 | 48,047,252 | +0 | MATCH | — | 2.19 | 2.17 | — | 266.3 MiB | 9.5 → 9.5 |
+| bam_demo | bam-orig | 69,977,139 | 69,977,139 | +0 | MATCH | — | — | — | — | — | 9.5 → 9.5 |
+| bam_demo | bam-bgzf | 69,978,547 | 69,978,547 | +0 | MATCH | — | 1.50 | 1.48 | — | 10.6 MiB | 9.5 → 9.4 |
+| bam_demo | bam-bgzf9 | 66,487,515 | 66,487,515 | +0 | MATCH | — | 6.41 | 6.31 | — | 10.4 MiB | 9.4 → 9.6 |
+| bam_demo | bam-cram31 | 53,936,768 | 53,936,768 | +0 | MATCH | — | 1.21 | 1.17 | — | 381.2 MiB | 9.6 → 9.7 |
+| bam_demo | bam-cram31-l9 | 53,724,957 | 53,724,957 | +0 | MATCH | — | 2.27 | 2.25 | — | 389.9 MiB | 9.7 → 9.7 |
+| pod5_plasmid | vbz | 553,997,927 | 553,997,927 | +0 | MATCH | — | 2.38 | 2.34 | — | 2.81 GiB | 10.1 → 10.1 |
+| pod5_plasmid | flac-8 | 553,602,435 | 553,602,435 | +0 | MATCH | — | 14.46 | 12.14 | — | 2.7 MiB | 10.1 → 10.2 |
+| pod5_plasmid | zstd-22 | 608,477,607 | 608,477,607 | +0 | MATCH | — | 1,398.90 | 1,275.34 | — | 2.00 GiB | 11.6 → 10.1 |
+| pod5_chrom | vbz | 244,780,185 | 244,780,185 | +0 | MATCH | — | 1.15 | 1.13 | — | 1.00 GiB | 10.2 → 10.2 |
+| pod5_chrom | flac-8 | 242,558,776 | 242,558,776 | +0 | MATCH | — | 7.32 | 6.28 | — | 2.6 MiB | 10.2 → 10.3 |
+| pod5_chrom | zstd-22 | 288,690,528 | 288,690,528 | +0 | MATCH | — | 834.78 | 716.59 | — | 1.30 GiB | 11.6 → 12.1 |
+
+| Column | Reference bytes | Measured bytes | Delta |
+|---|---:|---:|---:|
+| seq | 28,704,894 | 28,704,894 | +0 |
+| qual | 65,304,597 | 65,304,597 | +0 |
+| hdr | 108,390 | 108,390 | +0 |
+
+## Exact commands (from results.json)
+
+- vbz [signal]: `pod5.vbz_compress_signal / pod5.vbz_decompress_signal per ONTR read`
+- zstd-1 [fastq] enc: `zstd -1 -T1 -c`
+- zstd-1 [fastq] dec: `zstd -d -c`
+- zstd-3 [fastq] enc: `zstd -3 -T1 -c`
+- zstd-3 [fastq] dec: `zstd -d -c`
+- gzip-9 [fastq] enc: `gzip -9 -c`
+- gzip-9 [fastq] dec: `gzip -d -c`
+- zstd-19 [fastq] enc: `zstd -19 -T1 -c`
+- zstd-19 [fastq] dec: `zstd -d -c`
+- zstd-22 [fastq] enc: `zstd --ultra -22 -T1 -c`
+- zstd-22 [fastq] dec: `zstd -d -c`
+- columnar-zstd-19 [fastq]: `zstd -19 -T1 -c per column (hdr/seq/qual, newline-terminated); sum`
+- flac-8 [signal_raw] enc: `flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -`
+- flac-8 [signal_raw] dec: `flac -d --force-raw-format --endian=little --sign=signed -c -`
+- bgzf-9 [signal_raw] enc: `bgzip -l 9 -c`
+- bgzf-9 [signal_raw] dec: `bgzip -d -c`
+- gzip-9 [signal_raw] enc: `gzip -9 -c`
+- gzip-9 [signal_raw] dec: `gzip -d -c`
+- zstd-3 [signal_raw] enc: `zstd -3 -T1 -c -`
+- zstd-3 [signal_raw] dec: `zstd -d -c -`
+- bgzf-9 [fastq] enc: `bgzip -l 9 -c`
+- bgzf-9 [fastq] dec: `bgzip -d -c`
+- zstd-19 [signal_raw] enc: `zstd -19 -T1 -c -`
+- zstd-19 [signal_raw] dec: `zstd -d -c -`
+- zstd-22 [signal_raw] enc: `zstd --ultra -22 -T1 -c -`
+- zstd-22 [signal_raw] dec: `zstd -d -c -`
+- colord-ont-lossless [fastq] enc: `/tmp/ontzip-tools/src/CoLoRd/bin/colord compress-ont -q org -p memory -t 4 ~/ontzip/corpora/gm24631_271.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ze47flmg.ontz`
+- colord-ont-lossless [fastq] dec: `/tmp/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-ze47flmg.ontz /dev/null`
+- spring-long-lossless [fastq] enc: `/tmp/ontzip-tools/src/Spring/build/spring -c -i ~/ontzip/corpora/gm24631_271.fastq.gz -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-sp76r2yc.ontz -g -l -t 1 -w /tmp/ontzip-tools/spring-work`
+- spring-long-lossless [fastq] dec: `/tmp/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-sp76r2yc.ontz /dev/null`
+- bam-orig [bam_tumor] enc: `original BAM (BGZF, as distributed)`
+- bam-orig [bam_tumor] dec: `samtools view <bam> | sha256`
+- bam-bgzf [bam_tumor] enc: `samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-lmhipjnv.bam ~/ontzip/corpora/wave2/demo_tumor.bam`
+- bam-bgzf [bam_tumor] dec: `samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-lmhipjnv.bam`
+- bam-bgzf9 [bam_tumor] enc: `samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-nvjlpybx.bam ~/ontzip/corpora/wave2/demo_tumor.bam`
+- bam-bgzf9 [bam_tumor] dec: `samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-nvjlpybx.bam`
+- bam-cram31 [bam_tumor] enc: `samtools view -C -T ~/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-kknaa4or.cram ~/ontzip/corpora/wave2/demo_tumor.bam`
+- bam-cram31 [bam_tumor] dec: `samtools view -T ~/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-kknaa4or.cram`
+- bam-cram31-l9 [bam_tumor] enc: `samtools view -C -T ~/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-f52mkqtl.cram ~/ontzip/corpora/wave2/demo_tumor.bam`
+- bam-cram31-l9 [bam_tumor] dec: `samtools view -T ~/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-f52mkqtl.cram`
+- bam-orig [bam_normal] enc: `original BAM (BGZF, as distributed)`
+- bam-orig [bam_normal] dec: `samtools view <bam> | sha256`
+- bam-bgzf [bam_normal] enc: `samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-0lzb33s7.bam ~/ontzip/corpora/wave2/demo_normal.bam`
+- bam-bgzf [bam_normal] dec: `samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-0lzb33s7.bam`
+- bam-bgzf9 [bam_normal] enc: `samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p9nso6br.bam ~/ontzip/corpora/wave2/demo_normal.bam`
+- bam-bgzf9 [bam_normal] dec: `samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p9nso6br.bam`
+- bam-cram31 [bam_normal] enc: `samtools view -C -T ~/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-3go3uoaf.cram ~/ontzip/corpora/wave2/demo_normal.bam`
+- bam-cram31 [bam_normal] dec: `samtools view -T ~/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-3go3uoaf.cram`
+- bam-cram31-l9 [bam_normal] enc: `samtools view -C -T ~/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-368slglg.cram ~/ontzip/corpora/wave2/demo_normal.bam`
+- bam-cram31-l9 [bam_normal] dec: `samtools view -T ~/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-368slglg.cram`
+- bam-orig [bam_demo] enc: `original BAM (BGZF, as distributed)`
+- bam-orig [bam_demo] dec: `samtools view <bam> | sha256`
+- bam-bgzf [bam_demo] enc: `samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-fb31hhn8.bam ~/ontzip/corpora/wave2/demo.bam`
+- bam-bgzf [bam_demo] dec: `samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-fb31hhn8.bam`
+- bam-bgzf9 [bam_demo] enc: `samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-xq00aa6q.bam ~/ontzip/corpora/wave2/demo.bam`
+- bam-bgzf9 [bam_demo] dec: `samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-xq00aa6q.bam`
+- bam-cram31 [bam_demo] enc: `samtools view -C -T ~/ontzip/corpora/wave2/demo.fasta -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-wbh4kyi4.cram ~/ontzip/corpora/wave2/demo.bam`
+- bam-cram31 [bam_demo] dec: `samtools view -T ~/ontzip/corpora/wave2/demo.fasta /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-wbh4kyi4.cram`
+- bam-cram31-l9 [bam_demo] enc: `samtools view -C -T ~/ontzip/corpora/wave2/demo.fasta -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-vg9vetbf.cram ~/ontzip/corpora/wave2/demo.bam`
+- bam-cram31-l9 [bam_demo] dec: `samtools view -T ~/ontzip/corpora/wave2/demo.fasta /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-vg9vetbf.cram`
+- vbz [pod5_plasmid]: `pod5.vbz_compress_signal / pod5.vbz_decompress_signal per POD5 read`
+- flac-8 [pod5_plasmid] enc: `flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -`
+- flac-8 [pod5_plasmid] dec: `flac -d --force-raw-format --endian=little --sign=signed -c -`
+- vbz [pod5_chrom]: `pod5.vbz_compress_signal / pod5.vbz_decompress_signal per POD5 read`
+- flac-8 [pod5_chrom] enc: `flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -`
+- flac-8 [pod5_chrom] dec: `flac -d --force-raw-format --endian=little --sign=signed -c -`
+- gzip-9 [fastq_zymo] enc: `gzip -9 -c`
+- gzip-9 [fastq_zymo] dec: `gzip -d -c`
+- bgzf-9 [fastq_zymo] enc: `bgzip -l 9 -c`
+- bgzf-9 [fastq_zymo] dec: `bgzip -d -c`
+- spring-long-lossless [fastq_zymo] enc: `~/.local/ontzip-tools/bin/spring-arm64 -c -i ~/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p450mt7u.ontz -g -l -t 1 -w ~/.local/ontzip-tools/spring-work`
+- spring-long-lossless [fastq_zymo] dec: `~/.local/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p450mt7u.ontz /dev/null`
+- colord-ont-lossless [fastq_zymo] enc: `~/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 ~/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-9v0khsu3.ontz`
+- colord-ont-lossless [fastq_zymo] dec: `~/.local/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-9v0khsu3.ontz /dev/null`
+- gzip-9 [fastq_16s] enc: `gzip -9 -c`
+- gzip-9 [fastq_16s] dec: `gzip -d -c`
+- bgzf-9 [fastq_16s] enc: `bgzip -l 9 -c`
+- bgzf-9 [fastq_16s] dec: `bgzip -d -c`
+- spring-long-lossless [fastq_16s] enc: `~/.local/ontzip-tools/bin/spring-arm64 -c -i ~/ontzip/corpora/wave2/bact_16s_barcode05.fastq -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-d8odcqqm.ontz -l -t 1 -w ~/.local/ontzip-tools/spring-work`
+- spring-long-lossless [fastq_16s] dec: `~/.local/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-d8odcqqm.ontz /dev/null`
+- colord-ont-lossless [fastq_16s] enc: `~/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 ~/ontzip/corpora/wave2/bact_16s_barcode05.fastq /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-zrbk6m7m.ontz`
+- colord-ont-lossless [fastq_16s] dec: `~/.local/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-zrbk6m7m.ontz /dev/null`
+- zstd-22 [fastq_16s] enc: `zstd --ultra -22 -T1 -c`
+- zstd-22 [fastq_16s] dec: `zstd -d -c`
+- zstd-22 [pod5_chrom] enc: `zstd --ultra -22 -T1 -c -`
+- zstd-22 [pod5_chrom] dec: `zstd -d -c -`
+- zstd-22 [pod5_plasmid] enc: `zstd --ultra -22 -T1 -c -`
+- zstd-22 [pod5_plasmid] dec: `zstd -d -c -`
+- zstd-22 [fastq_zymo] enc: `zstd --ultra -22 -T1 -c`
+- zstd-22 [fastq_zymo] dec: `zstd -d -c`
+
+Harness: `tools/bench.sh baselines --verify` (see tools/bench.py for templates).

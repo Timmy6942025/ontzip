@@ -1,7 +1,7 @@
 # ONTZ Usage
 
 Status: CLI reference for the Wave 3 ONTZ v1 implementation (2026-12-27 04:51 UTC; `build/ontzip`
-3,287,779 B, sha256 `76d9c192…`; `make linux` 1,692,240 B, sha256 `f71b453c…`). `enc`, `dec`,
+3,304,275 B, sha256 `a3fb584c…`; `make linux` 3,661,264 B, sha256 `494792f8…`). `enc`, `dec`,
 `info`, `bench`, `selftest`, `pod5-to-ontr`, `table enc|dec`, and `--help` work; STORE, DELTA,
 SIGNAL (SEDG, SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, legacy SKAL), FASTQ (FQZ1, FQZ4 v1/v2,
 FQZ3, FQZ5 `fastq-cons`/`fqz5`, FQZR `--ref`, legacy FQZ2), BAM (BAMZ v1 `bam`, BAMZ v2 `bam2`),
@@ -104,7 +104,7 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-27 04:51 UTC; 3,287,779 B, sha256 `76d9c192…`):
+Verified against `build/ontzip` (2026-12-27 04:51 UTC; 3,304,275 B, sha256 `a3fb584c…`):
 
 | Code | Meaning | Examples |
 |---:|---|---|
@@ -355,7 +355,7 @@ Wave 2 baseline results (CoLoRd 183,765,606 B zymo / 310,677,652 B 16S; SPRING F
 348,765,696 B 16S; CRAM v3.1 level 9 109,816,467 / 48,047,252 / 53,724,957 B; FLAC -8
 553,602,435 / 242,558,776 B; VBZ 553,997,927 / 244,780,185 B; zstd -22 raw int16 288,690,528 B
 chrom) are in [BENCHMARKS.md](BENCHMARKS.md) and
-`~/.capy/artifacts/captain-ontzip/handoffs/bench/wave2_baselines.md`.
+`docs/benchmarks/wave2_baselines.md`.
 
 ### Wave 2 codecs
 
@@ -459,11 +459,11 @@ default zstd level is 1, not 3**):
 
 ```sh
 # Parquet+zstd on FASTQ name/seq/qual (gm24631_271) and BAM SAM columns (demo_tumor.bam)
-~/.local/ontzip-venv/bin/python ~/.capy/work/e2/parquet_vcf.py fastq_parquet
-~/.local/ontzip-venv/bin/python ~/.capy/work/e2/parquet_vcf.py bam_parquet
-~/.local/ontzip-venv/bin/python ~/.capy/work/e2/parquet_l3.py   # explicit L1/L3 comparison
+~/.local/ontzip-venv/bin/python experiments/vcf-parquet/scripts/parquet_vcf.py fastq_parquet
+~/.local/ontzip-venv/bin/python experiments/vcf-parquet/scripts/parquet_vcf.py bam_parquet
+~/.local/ontzip-venv/bin/python experiments/vcf-parquet/scripts/parquet_l3.py   # explicit L1/L3 comparison
 # VCF from demo_tumor.bam + chr20.fna (samtools mpileup -B + majority-allele caller)
-~/.local/ontzip-venv/bin/python ~/.capy/work/e2/parquet_vcf.py vcf
+~/.local/ontzip-venv/bin/python experiments/vcf-parquet/scripts/parquet_vcf.py vcf
 # Results: Parquet default L1 114,635,137 B (FASTQ) / 176,376,081 B (BAM); explicit L3
 # 108,567,322 / 156,880,220 B; L19 94,730,482 / 130,075,867 B.
 # VCF 3,491 SNPs, BGZF 26,344 B (60.37 bits/variant), gzip -9 28,879 B (66.18 bits/variant).
@@ -548,8 +548,8 @@ file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, s
 ```
 
 `make linux` now succeeds with the vendored zstd 1.5.7 amalgamation (`third_party/zstd/`):
-`build/ontzip-linux` is **1,692,240 B**, static x86-64 ELF stripped, sha256
-`f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731` (BLOOD_CPU=x86-64-v3 default;
+`build/ontzip-linux` is **3,661,264 B**, static x86-64 ELF stripped, sha256
+`494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3 default;
 `BLOOD_CPU=generic` for baseline x86-64). See [CROSSCOMPILE.md](CROSSCOMPILE.md) for the
 recipe. Runtime execution on x86-64 Linux is still unverified locally (no `qemu-x86_64`/Docker).
 

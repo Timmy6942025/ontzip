@@ -11,9 +11,9 @@ counts 9 5.809884786605835
 counts 10 6.553809881210327
 === hierarchy M=1024 base=7
   order-8: selected=20941 of 65536 used; gain=495439B; bitmap_raw=8192B zstd=7216B
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq2.py:117: RuntimeWarning: divide by zero encountered in log2
+~/ontzip/experiments/fq-overlap/tools/analyze_seq2.py:117: RuntimeWarning: divide by zero encountered in log2
   gain = np.where(nz, ck * (np.log2(pk) - np.log2(pp)), 0.0).sum(axis=1)
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_seq2.py:117: RuntimeWarning: invalid value encountered in multiply
+~/ontzip/experiments/fq-overlap/tools/analyze_seq2.py:117: RuntimeWarning: invalid value encountered in multiply
   gain = np.where(nz, ck * (np.log2(pk) - np.log2(pp)), 0.0).sum(axis=1)
   order-9: selected=36736 of 262110 used; gain=512294B; bitmap_raw=32768B zstd=18990B
   order-10: selected=49288 of 1039497 used; gain=451674B; bitmap_raw=131072B zstd=36573B

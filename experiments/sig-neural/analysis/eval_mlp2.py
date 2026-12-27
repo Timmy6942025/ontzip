@@ -63,7 +63,7 @@ def main():
         ce = -np.log(pm[np.arange(n), vsym] + 1e-30).mean() / np.log(2)
         if ce < best2[0]: best2 = (ce, a)
     print(f"log-linear mix best: alpha={best2[1]:.2f} CE={best2[0]:.4f} bits (total {best2[0]+1.0817:.4f})", flush=True)
-    lens = read_lens("/Users/Timothy/ontzip/corpora/signal_subset.ontr", 40, 60)
+    lens = read_lens("~/ontzip/corpora/signal_subset.ontr", 40, 60)
     # per-read experiments on first 5 val reads
     G = 8
     grp = np.minimum((np.arange(NSYM) * G) // NSYM, G - 1)

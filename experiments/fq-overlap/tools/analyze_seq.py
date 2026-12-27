@@ -1,7 +1,7 @@
 import gzip, math, time, json
 import numpy as np
 
-FASTQ = '/Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz'
+FASTQ = '~/ontzip/corpora/gm24631_271.fastq.gz'
 t0 = time.time()
 seqs = []
 with gzip.open(FASTQ, 'rb') as f:

@@ -47,7 +47,7 @@ static double cond_entropy_u32(const uint32_t *v, const uint32_t *ctx, size_t n,
     free(cnt); free(tot); return h/n;
 }
 int main() {
-    Corpus c = load_corpus("/Users/Timothy/ontzip/corpora/signal_subset.ontr");
+    Corpus c = load_corpus("~/ontzip/corpora/signal_subset.ontr");
     double *sigmas = malloc(sizeof(double)*c.n_reads);
     for (uint64_t r=0;r<c.n_reads;r++) sigmas[r]=read_sigma(c.sigs[r],c.lens[r]);
     size_t maxn=0; for (uint64_t r=0;r<c.n_reads;r++) if (c.lens[r]>maxn) maxn=c.lens[r];

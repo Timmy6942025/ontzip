@@ -54,7 +54,7 @@ static int bucket_vol(int v) {
 static int beta_q8 = 0;
 int main(int argc, char **argv) {
     if (argc > 2) beta_q8 = atoi(argv[2]);
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     size_t len; uint8_t *buf = read_file(path, &len);
     uint64_t n_reads; memcpy(&n_reads, buf + 8, 8);
     size_t pos = 16;

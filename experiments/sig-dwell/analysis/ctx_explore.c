@@ -30,7 +30,7 @@ static inline int pb16_of(int a) { return a < 2 ? 0 : a < 4 ? 1 : a < 6 ? 2 : a 
 static inline int ab_of(int a) { return a < 1 ? 0 : a < 2 ? 1 : a < 4 ? 2 : a < 8 ? 3 : a < 16 ? 4 : a < 32 ? 5 : a < 64 ? 6 : 7; }
 
 int main() {
-    Corpus c = load_corpus("/Users/Timothy/ontzip/corpora/signal_subset.ontr");
+    Corpus c = load_corpus("~/ontzip/corpora/signal_subset.ontr");
     double *sigmas = malloc(sizeof(double) * c.n_reads);
     for (uint64_t r = 0; r < c.n_reads; r++) sigmas[r] = read_sigma(c.sigs[r], c.lens[r]);
     size_t N = c.total + 16;

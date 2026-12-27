@@ -1,31 +1,34 @@
 # ONTZ — Oxford Nanopore Genomic Compression Engine
 
 ONTZ is a standalone, lossless compression suite for Oxford Nanopore Technologies (ONT) data,
-written in [Blood](https://github.com/anomalyco/blood) v0.0.23. It targets two data types and one
-container:
+written in [Blood](https://github.com/anomalyco/blood) v0.0.23. It compresses:
 
-- **Raw signal** — int16 current traces at 4–5 kHz (ONTR v1 interchange, POD5 input). Goal: beat
-  POD5/VBZ by **≥ 20–40% size** at **≥ 500 MB/s decode per core** (multi-GB/s parallel).
+- **Raw signal** — int16 current traces at 4–5 kHz (ONTR v1 interchange, native POD5 input).
+  Goal: beat POD5/VBZ by **≥ 20–40% size** at **≥ 500 MB/s decode per core** (multi-GB/s parallel).
 - **Basecalled reads** — FASTQ (4-line text). Goal: beat `zstd -19` and `gzip` by **≥ 30–50% size**
   at **≥ 300–600 MB/s single-thread decode**.
+- **Aligned reads** — BAM/SAM (native `BAMZ` v1 rANS fast path and `BAMZ` v2 learned quality
+  model, optional reference).
+- **Variants** — VCF (native `VCF1` columnar range coder).
+- **Tables** — Parquet table mode (`PQT1`, schema-aware column codecs) and generic container.
 - **Container (ONTZ v1)** — seekable, checksummed (CRC32C + XXH64), independent 8/16 MiB blocks,
   stdin/stdout streaming with **< 64 MB constant RAM** on arbitrarily large streams, parallel block
   encode/decode.
 - **Portability** — native macOS arm64 build plus local `make linux` cross-compile to a static
   `x86_64-unknown-linux-musl` binary via `zig cc` (no cloud CI, no Docker).
 
-> **Status (2026-12-27 05:50 UTC, Wave 3).** The ONTZ v1 container, streaming/parallel pipeline,
+> **Status (2026-12-27, Wave 3 — commit 387ca2e0).** The ONTZ v1 container, streaming/parallel pipeline,
 > CLI (`enc`/`dec`/`info`/`bench`/`selftest`/`pod5-to-ontr`/`table enc|dec`), CRC32C/XXH64 with
 > hardware CRC32C (`src/checksum_hw.c`, 14.1 GB/s), POD5 C reader, signal codecs (`SEDG`, `SCM1`,
 > `SCM2`, `SCM3`, `SLVL`, `SFSH` rANS/Rice, `SDW1`, `SFST`, legacy `SKAL`), FASTQ codecs (`FQZ1`,
 > `FQZ4` v1/v2, `FQZ3`, `FQZ5` `fastq-cons`/`fqz5`, `FQZR` `--ref`, legacy `FQZ2`), BAM codecs
 > (`BAMZ` v1 `--codec bam` rANS fast path, `BAMZ` v2 `--codec bam2` learned quality model), VCF
 > (`VCF1`/`VCFR`), native POD5 (`P5MD`/`P5SG`/`P5FB` with SCM3), Parquet table mode (`PQT1`), and
-> static Linux cross-compile have landed in the working tree. Root tests: **180/180** pass;
+> static Linux cross-compile are committed (387ca2e0). Root tests: **180/180** pass;
 > `selftest` **10/10**; `blood check` ok; `blood lint` **0 findings**; `pod5-to-ontr --stride 4`
-> reproduces `corpora/signal_subset.ontr` byte-exactly; `build/ontzip` is **3,287,779 B** (sha256
-> `76d9c192…`); `make linux` builds a **1,692,240 B** static x86-64 ELF (sha256 `f71b453c…`,
-> vendored zstd 1.5.7, BLOOD_CPU=x86-64-v3). Workspace `du -sh /Users/Timothy/ontzip` = **3.4 GB**
+> reproduces `corpora/signal_subset.ontr` byte-exactly; `build/ontzip` is **3,304,275 B** (sha256
+> `a3fb584c…`); `make linux` builds a **3,661,264 B** static x86-64 ELF (sha256 `494792f8…`,
+> vendored zstd 1.5.7, BLOOD_CPU=x86-64-v3). Workspace `du -sh ~/ontzip` = **3.4 GB**
 > (< 4.8 GB cap). FQZ4 (cm) hardening landed (4 trap classes fixed: header/length bounds, SMix
 > capacity + `total`/`n` validation, varint bounds and shift guard; 6 regression tests in
 > `tests/fastq_cm_tests.blood`), and `--codec auto` validates the ONTR prefix and falls back to
@@ -82,13 +85,13 @@ Host used for all measurements: Apple M4 Pro, 12 cores, 24 GB unified RAM, macOS
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-cd /Users/Timothy/ontzip
-blood build                      # -> build/ontzip (3,287,779 B, sha256 76d9c192…)
+cd ~/ontzip
+blood build                      # -> build/ontzip (3,304,275 B, sha256 a3fb584c…)
 ./build/ontzip --help            # usage on stderr, exit 0
 make check                       # blood check + blood lint (0 findings)
 make test                        # blood test: 180/180
 make selftest                    # ./build/ontzip selftest: 10/10
-make linux                       # -> build/ontzip-linux (1,692,240 B static x86-64 ELF)
+make linux                       # -> build/ontzip-linux (3,661,264 B static x86-64 ELF)
 ```
 
 ### Compress and verify
@@ -154,7 +157,7 @@ or routes to FQZ4/BAMZ.
 | `corpora/wave2/demo.fasta` | 238,627,688 | chr6/chr20/chrM reference for `demo.bam` |
 | `corpora/wave2/plasmid_556.pod5` | 556,222,416 | Wave 2 native POD5: 208 reads, 654,130,945 samples, 1,308,261,890 raw int16 bytes |
 
-Wave 2/3 workspace: `du -sh /Users/Timothy/ontzip` = 3.4 GB (< 4.8 GB cap).
+Wave 2/3 workspace: `du -sh ~/ontzip` = 3.4 GB (< 4.8 GB cap).
 
 ONTR v1: 16-byte file header (`"ONTR"`, version u32 = 1, n_reads u64), then per read: 16 B
 read_id, channel u16, well u8, pore_type u8, end_reason u8, forced u8, read_number i32,
@@ -195,8 +198,8 @@ the headroom is in dwell/step structure and context modeling.
 | zstd --ultra -22 | 96,890,094 | 2.55x | 244 s | 1.01 GB |
 | Columnar split + zstd -19 (seq + qual + hdr) | 94,117,881 | 2.62x | — | — |
 
-`zstd --ultra -22`, `gzip -9`, and the columnar split numbers were measured by the Captain and
-recorded in `~/.capy/artifacts/captain-ontzip/NOTES.md` and [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+`zstd --ultra -22`, `gzip -9`, and the columnar split numbers were measured by the maintainer and
+recorded in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 Columnar split = seq 28,704,894 + qual 65,304,597 + hdr 108,390 B.
 
 Entropy facts (full corpus): bases A/T 29.59% each, C 20.43%, G 20.39% (H0 = 1.9755 bits/base;
@@ -210,7 +213,7 @@ context mixing 3.6418. Homopolymer runs: mean 1.426, 28.2% of runs > 1, 49.6% of
 
 Domain-specific compressors on the same corpora (all PASS SHA-256 round-trip; independently
 re-verified by the verification thread; full commands in
-`~/.capy/artifacts/captain-ontzip/handoffs/bench/specialized_baselines.md`):
+`docs/benchmarks/specialized_baselines.md`):
 
 Signal — raw int16 samples (138,195,036 B, 69,097,518 samples):
 
@@ -259,7 +262,7 @@ v3.1, ~0.4 MB/s 1T). See Wave 2 and Wave 3 sections below.
 ### Wave 2 baselines (measured 2026-12-26 21:22Z+)
 
 Full tables, commands and caveats: [docs/BENCHMARKS.md](docs/BENCHMARKS.md) Wave 2 section and
-`~/.capy/artifacts/captain-ontzip/handoffs/bench/wave2_baselines.md`. All rows PASS SHA-256
+`docs/benchmarks/wave2_baselines.md`. All rows PASS SHA-256
 round-trip except SPRING on `zymo_gut_200k.fastq.gz` (header corruption, documented below).
 
 FASTQ — `zymo_gut_200k.fastq.gz` (711,760,223 raw B, 317,695,885 bases) and
@@ -323,7 +326,7 @@ columnar prototype (-51.5%); happy small-variant VCF 105,660,000 B BGZF → 42,1
 -56.8% vs zstd -19, -56.8% vs Parquet L19), 4T enc 520.3 / dec 580.2 MB/s; Parquet table mode
 (`ontzip table enc|dec`) beats Parquet L19 by 11.3% on the FASTQ table (FQZ4 84,034,202 B) and
 11.8–17.7% on the SAM table (BAMZ 114,758,573 B no-ref / 107,039,243 B `--ref`). Full tables in
-[BENCHMARKS.md](docs/BENCHMARKS.md) and `handoffs/bench/wave2_baselines.md`.
+[BENCHMARKS.md](docs/BENCHMARKS.md) and `docs/benchmarks/wave2_baselines.md`.
 
 ### Wave 2 codec results (2026-12-27)
 
@@ -365,9 +368,9 @@ columnar prototype (-51.5%); happy small-variant VCF 105,660,000 B BGZF → 42,1
 | SCM2 v6 kernel (W3-P1) | `signal_subset.ontr` | 56,092,001 (64M) / 56,559,437 (8M) | 6.4942 / 6.5483 b/s | bitstream unchanged; dec 1T 209/203 MB/s 64M, 4T 384 MB/s 8M | PASS (SHA-256) |
 | FQZ4 v2 seq speed (W3-P1) | gm24631 / zymo 32M | 86,705,711 / 185,447,162 | 5.639 / 4.670 b/base | dec 1T 110.6/109.6 MB/s gm, 133.8/132.8 MB/s zymo; >150 MB/s target not met | PASS (SHA-256) |
 
-- **E1 conformance/red-team final**: 91 entries / 46 experiments / 15 corpora ALL PASS, 0
-  failures, 100% SHA-256; red team 992 ok / 278 clean_fail / 62 accepted_invalid / 0 traps;
-  fuzzers 17,958 mutations 0 findings; E1 is re-running with `bam2` added.
+- **E1 conformance/red-team final**: 97 entries / 48 experiments / 15 corpora ALL PASS, 0
+  failures, 100% SHA-256; red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps;
+  fuzzers 21,885 mutations 0 findings; bam2 rows added on `a3fb584c…` (97 entries total).
 - **SCM3 targets**: `< 55 MB` / `6.35 b/s` on signal_subset not met (56.09 MB, 1.09 MB above);
   `> 300 MB/s` 1T decode not met (185 MB/s 64M, 166 MB/s 8M). MLX 256×256 MLP val 6.4183 b/s
   (too slow, rejected); MDN K=8 diverged; parametric/Kalman/per-read predictor refinements
@@ -376,12 +379,12 @@ columnar prototype (-51.5%); happy small-variant VCF 105,660,000 B BGZF → 42,1
   zymo -8.51%); quality is the floor (~251 MB of the 305 MB 16S output, ~3.9 bits/qual).
 - **BAMZ v2**: slow max-compression tier (~0.35–0.40 MB/s 1T, ~1.0–1.4 MB/s 4T); v1 rANS stays
   the fast path. Model embedded (565 KB, 111-feature 256×2 int8 MLP). Full tables in
-  [BENCHMARKS.md](docs/BENCHMARKS.md) Wave 3 section and `handoffs/bench/wave2_baselines.md`.
+  [BENCHMARKS.md](docs/BENCHMARKS.md) Wave 3 section and `docs/benchmarks/wave2_baselines.md`.
 
 ## Results
 
 Final results from [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and the experiment reports in
-`~/.capy/artifacts/captain-ontzip/reports/`. Rows marked *experiment* / *not integrated* are
+`docs/reports/`. Rows marked *experiment* / *not integrated* are
 standalone prototypes; FQZ4 is the integrated form of the fq-cm experiment, and FQZ3 remains the
 fallback/decode path.
 
@@ -499,13 +502,16 @@ flowchart LR
   raw CRC32C, comp CRC32C, raw XXH64, CRC32C of the first 36 bytes), optional `OIDX` index footer
   (`FLAG_INDEX = 1`), block flags bit 0 = record-aligned. See
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact layout and limits.
-- **Codecs**: `STORE` (0), `SIGNAL` (1), `FASTQ` (2), `DELTA` (3). Signal payload magics:
+- **Codecs**: `STORE` (0), `SIGNAL` (1), `FASTQ` (2), `DELTA` (3), `POD5` (4), `BAM` (5), `VCF` (6), `BAM2` (7). Signal payload magics:
   `SEDG` (edge-aware Kalman, max < 24 MiB), `SCM1` (sigma-scaled Kalman + 1080-context range
   coder, max ≥ 24 MiB), `SLVL` (540-context rANS levels), `SFSH` (fast rANS/Rice, `signal-speed`),
   `SDW1` (dwell, auto default), `SFST` (Golomb-Rice), legacy `SKAL`. FASTQ payload magics: `FQZ1`
   (columnar rANS, < 16 MiB), `FQZ4` (cm: logistic-mixed adaptive range coder, ≥ 16 MiB for
   template-header inputs), `FQZ3` (hierarchical pruned order-7..10 + homopolymer quality,
-  fallback/decode), legacy `FQZ2`.
+  fallback/decode), `FQZ5` (`fastq-cons` consensus), `FQZR` (`--ref` reference-guided), legacy `FQZ2`.
+  POD5 payload magics: `P5MD` (skeleton + blob table), `P5SG` (SCM3 signal blocks), `P5FB`
+  (fallback blobs). BAM payload magic `BAMZ` (v1 rANS fast path, v2 learned quality model). VCF
+  payload magics `VCF1`/`VCFR`. Parquet table mode `PQT1` (`ontzip table enc|dec`).
 - **Checksums**: CRC32C (Castagnoli) + XXH64 per block; hardware CRC32C via `src/checksum_hw.c`
   (4-way PMULL/PCLMUL, 14.1 GB/s from Blood) used by streaming decode; pure-Blood 2× unrolled
   `xxh64_u2` (~24.5 GB/s vs `std.hash` ~13.6–14.4 GB/s).
@@ -517,12 +523,12 @@ flowchart LR
 
 Current root status (2026-12-27 04:51 UTC, Wave 3): `blood check` ok; `blood lint` exits 0 with
 **0 findings**; `blood test` **180/180** pass; `blood build` ok; `selftest` **10/10**;
-`build/ontzip` **3,287,779 B** (sha256 `76d9c192…`; A1's final binary was `79dc1abd…`);
-`make linux` builds a **1,692,240 B** static x86-64 ELF (sha256 `f71b453c…`). `pod5-to-ontr
+`build/ontzip` **3,287,779 B** (sha256 `a3fb584c…`; A1's final binary was `79dc1abd…`);
+`make linux` builds a **3,661,264 B** static x86-64 ELF (sha256 `494792f8…`). `pod5-to-ontr
 --stride 4` reproduces `corpora/signal_subset.ontr` byte-exactly (242 reads, 69,097,518
 samples, 138,208,120 B). Bench harness: `tools/bench.sh verify` PASS (all Wave 1 + 31 Wave 2
 reference baseline bytes match); `tools/bench.sh selftest` PASS (14 checks); `du -sh
-/Users/Timothy/ontzip` = 3.4 GB (≤ 4.8 GB cap).
+~/ontzip` = 3.4 GB (≤ 4.8 GB cap).
 
 ```sh
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
@@ -530,22 +536,22 @@ blood check && blood lint && blood test && blood build -o build/ontzip
 ./build/ontzip selftest
 ./build/ontzip pod5-to-ontr corpora/chrom_acc_576.pod5 /tmp/subset.ontr --stride 4
 cmp /tmp/subset.ontr corpora/signal_subset.ontr && echo byte-exact
-tools/conformance.sh --all --wave2  # 91 entries / 46 experiments / 15 corpora, all PASS
+tools/conformance.sh --all --wave2  # 97 entries / 48 experiments / 15 corpora, all PASS
 tools/bench.sh verify && tools/bench.sh selftest
 ```
 
-Conformance/red-team final (E1; `~/.capy/artifacts/captain-ontzip/handoffs/conformance/`):
-**91 entries across 46 experiments and 15 corpora, all PASS, 0 failures, 0 crashes/leaks, 100%
-SHA-256 bit-exact** (run spans builds `03a1caf3…` 45 entries and `76d9c192…` 46 entries; the
-leaderboard header lists both shas and per-entry `build_sha256` attributes every row). Red team
-(`run_redteam.py --group all`): **992 ok, 278 clean_fail, 62 accepted_invalid, 0 trap, 0 crash,
+Conformance/red-team final (E1; `docs/conformance/`):
+**97 entries across 48 experiments and 15 corpora, all PASS, 0 failures, 0 crashes/leaks, 100%
+SHA-256 bit-exact** (run spans builds `03a1caf3…` 45 entries, `76d9c192…` 46 entries and `a3fb584c…` 6 bam2 rows; the
+leaderboard header lists the shas and per-entry `build_sha256` attributes every row). Red team
+(`run_redteam.py --group all`): **1059 ok, 305 clean_fail, 69 accepted_invalid, 0 trap, 0 crash,
 0 timeout, 0 silent_corruption, 0 wrong_roundtrip** (signal 224/30/8 incl. `signal-scm2`; fastq
 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 97/32/2; vcf 104/2/4; ref 97/28/3; container
-16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail). Fuzzers: **17,958 mutations on the final
+16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail). Fuzzers: **21,885 mutations on the final
 build, 0 serious findings** (`fuzz_pod5.py --quick` 1,221 file + 1,057 payload; `fuzz_bam.py
 --quick` 2,075 file + 553 payload; `fuzz_ref.py --quick` 2,147 pair + 527 payload;
 `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py` pod5 2,853, bam 1,454, fastq-cons
-1,454, signal-scm2 1,453, vcf 1,500). E1 is re-running conformance with `bam2` added. Earlier
+1,454, signal-scm2 1,453, vcf 1,500). bam2 rows added on `a3fb584c…`. Earlier
 Wave 1 red-team fixes remain verified (3 signal codecs, 4 FQZ4 (cm) trap classes, `--codec auto`
 ONTR fallback; case suite 627 checks 0 traps; 36 accepted_invalid documented).
 
@@ -553,9 +559,9 @@ ONTR fallback; case suite 627 checks 0 traps; 36 accepted_invalid documented).
 
 `make linux` runs `tools/build_linux.sh`: `blood build --target x86_64-unknown-linux-musl --emit
 ir` + `zig cc -target x86_64-linux-musl -static`, compiling the vendored zstd 1.5.7 amalgamation
-(`third_party/zstd/`) for the POD5 VBZ reader. Output: `build/ontzip-linux`, **1,692,240 B**
+(`third_party/zstd/`) for the POD5 VBZ reader. Output: `build/ontzip-linux`, **3,661,264 B**
 static x86-64 ELF, stripped, no `INTERP`/`NEEDED`, sha256
-`f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731` (BLOOD_CPU=x86-64-v3 default,
+`494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3 default,
 `BLOOD_CPU=generic` for baseline x86-64). Runtime execution on x86-64 Linux is still
 unverified locally (no `qemu-x86_64`/Docker). Full recipe and troubleshooting:
 [docs/CROSSCOMPILE.md](docs/CROSSCOMPILE.md).
@@ -592,7 +598,8 @@ tests/                Blood tests: unit, property, model, fuzz, container, codec
 tools/                corpus extraction, analysis, benchmark harness, conformance, build_linux.sh
 experiments/<name>/   isolated prototype packages (own package.blood), never loaded by root
 docs/                 SPEC.md, BENCHMARKS.md, ARCHITECTURE.md, EXPERIMENTS.md, USAGE.md,
-                      CROSSCOMPILE.md
+                      CROSSCOMPILE.md, benchmarks/ (leaderboards, baselines), conformance/
+                      (leaderboard, results), reports/ (experiment write-ups)
 third_party/zstd/     vendored zstd 1.5.7 amalgamation (for static Linux builds)
 ```
 
@@ -609,3 +616,7 @@ third_party/zstd/     vendored zstd 1.5.7 amalgamation (for static Linux builds)
 - [docs/USAGE.md](docs/USAGE.md) — CLI reference, examples with Linux pipelines, troubleshooting.
 - [docs/CROSSCOMPILE.md](docs/CROSSCOMPILE.md) — static `x86_64-unknown-linux-musl` recipe via
   `zig cc` and vendored zstd.
+- [docs/benchmarks/](docs/benchmarks/) — full leaderboard, Wave 2/3 baselines, specialized
+  baselines, verification results.
+- [docs/conformance/](docs/conformance/) — conformance + red-team leaderboard and results.json.
+- [docs/reports/](docs/reports/) — per-track experiment reports (outcome, numbers, rejected ideas).

@@ -313,7 +313,7 @@ def decompress_stream(comp, codec=0):
 
 def open_vcf(path):
     if path.endswith(".gz") or path.endswith(".bgz"):
-        return subprocess.Popen(["/Users/Timothy/.homebrew/bin/bgzip", "-dc", path],
+        return subprocess.Popen(["~/.homebrew/bin/bgzip", "-dc", path],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     return None
 

@@ -2,7 +2,7 @@ import gzip, math, time, json
 import numpy as np
 import zstandard as zstd
 
-FASTQ = '/Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz'
+FASTQ = '~/ontzip/corpora/gm24631_271.fastq.gz'
 t0 = time.time()
 seqs, quals = [], []
 with gzip.open(FASTQ, 'rb') as f:
@@ -177,6 +177,6 @@ for name, C, P in variants:
         pp = (cP + 0.5) / (nPt[:, None] + 0.5*K)
     g, r = analyze(name, C, P, pp, M=2048)
     out[name] = {str(k): v for k, v in r.items()}
-with open('/Users/Timothy/ontzip/experiments/fq-overlap/results/qual_prune.json', 'w') as f:
+with open('~/ontzip/experiments/fq-overlap/results/qual_prune.json', 'w') as f:
     json.dump(out, f, indent=1)
 print('done', time.time()-t0)

@@ -1,7 +1,7 @@
 import gzip, math, time, json, sys
 import numpy as np
 
-FASTQ = '/Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz'
+FASTQ = '~/ontzip/corpora/gm24631_271.fastq.gz'
 LN2 = math.log(2.0)
 
 def load_fastq(path=FASTQ):
@@ -168,6 +168,6 @@ variants = [
 ]
 for name, ctx in variants:
     out['variants'][name] = eval_ctx(name, ctx)
-with open('/Users/Timothy/ontzip/experiments/fq-overlap/results/qual_models.json', 'w') as f:
+with open('~/ontzip/experiments/fq-overlap/results/qual_models.json', 'w') as f:
     json.dump(out, f, indent=1)
 print('done', time.time()-t0)

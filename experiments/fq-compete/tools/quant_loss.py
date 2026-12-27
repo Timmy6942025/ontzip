@@ -1,5 +1,5 @@
 import subprocess, numpy as np, math
-FASTQ = "/Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz"
+FASTQ = "~/ontzip/corpora/gm24631_271.fastq.gz"
 p = subprocess.Popen(["gzip", "-dc", FASTQ], stdout=subprocess.PIPE, bufsize=1<<20)
 data = p.stdout.read(); p.wait()
 lines = data.split(b"\n")

@@ -126,7 +126,7 @@ static void run_read(const int16_t *s, uint32_t n, int sq, int32_t mean, int inv
     }
 }
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     int max_reads = argc > 2 ? atoi(argv[2]) : 1000000;
     size_t len; uint8_t *buf = read_file(path, &len);
     uint64_t n_reads; memcpy(&n_reads, buf + 8, 8);

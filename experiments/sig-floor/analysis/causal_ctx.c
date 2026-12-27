@@ -60,7 +60,7 @@ static uint64_t isqrt64(uint64_t n) {
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     printf("causal_ctx: reads=%llu samples=%zu\n", (unsigned long long)c.n_reads, c.total);
     // residual arrays and contexts

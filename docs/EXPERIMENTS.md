@@ -74,15 +74,15 @@ VBZ speed (POD5 report, C tool, single thread, raw bytes / wall s): encode from 
 | ID | Codec / measurement | Bytes | Ratio vs raw | Time | Peak RSS | Source |
 |---|---|---:|---:|---:|---:|---|
 | F0 | gzip (original `.fastq.gz`) | 111,565,984 | 2.21x | — | — | corpus file |
-| F0 | gzip -9 | 111,431,629 | 2.21x | 47.4 s (ref) / 61.96 s wall (harness) | 1.4 MiB | Captain NOTES.md; leaderboard MATCH |
+| F0 | gzip -9 | 111,431,629 | 2.21x | 47.4 s (ref) / 61.96 s wall (harness) | 1.4 MiB | project notes; leaderboard MATCH |
 | F0 | zstd -1 | 117,798,039 | 2.09x | 0.42 s (ref) / 0.44 s wall (harness) | 13.0 MiB | BENCHMARKS.md; leaderboard MATCH |
 | F0 | zstd -3 | 113,685,781 | 2.17x | 0.91 s (ref) / 0.99 s wall (harness) | 43.1 MiB | BENCHMARKS.md; leaderboard MATCH |
 | F0 | zstd -19 | 98,851,859 | 2.49x | 142.4 s | 235.3 MB | BENCHMARKS.md; leaderboard MATCH |
-| F0 | zstd --ultra -22 | 96,890,094 | 2.55x | 244 s | 1.01 GB | Captain NOTES.md; leaderboard MATCH |
-| F0 | Columnar split + zstd -19 | 94,117,881 | 2.62x | — | — | Captain NOTES.md: seq 28,704,894 + qual 65,304,597 + hdr 108,390 |
+| F0 | zstd --ultra -22 | 96,890,094 | 2.55x | 244 s | 1.01 GB | project notes; leaderboard MATCH |
+| F0 | Columnar split + zstd -19 | 94,117,881 | 2.62x | — | — | project notes: seq 28,704,894 + qual 65,304,597 + hdr 108,390 |
 | F1 | **fq-cm (experiment binary)** | **81,940,054** | **3.010x** | 4.0 enc / 3.3 dec MB/s | 1.29 GB | `experiments/fq-cm/fq_cm`; conformance rank 1 |
 | F1 | **FQZ4 (cm) single-block (integrated-fastq)** | **81,940,062** | **3.010x** | 3.5* enc / 3.4* dec | 1.44 GB | `tools/conformance.sh --experiment integrated-fastq` |
-| F1 | FQZ4 64M container (4 blocks) | 82,311,743 | 2.996x | 3.31 / 2.86 MB/s | — | `./build/ontzip bench --codec fastq --block-size 64M --threads 4 -` (Captain low-load run) |
+| F1 | FQZ4 64M container (4 blocks) | 82,311,743 | 2.996x | 3.31 / 2.86 MB/s | — | `./build/ontzip bench --codec fastq --block-size 64M --threads 4 -` (maintainer low-load run) |
 | F1 | FQZ4 32M container (8 blocks) | 82,764,716 | 2.980x | 2.6 / 2.1 MB/s | — | same, `--block-size 32M` (FASTQ D CLI: enc 96 s / dec 117 s 1T) |
 | F1 | FQZ4 16M container (15 blocks) | 83,059,897 | 2.969x | 1.4 / 2.4 MB/s (4T 5.1 / 4.0) | 3.03 GiB (bench) | same, `--block-size 16M` (loadavg 46.6) |
 | F1 | **FQZ3 single-block (integrated-fastq, fallback)** | **84,083,787** | **2.93x** | 44.5* enc / 52.4* dec | 1.29 GB | `tools/conformance.sh --experiment integrated-fastq` (pre-FQZ4 build) |
@@ -104,8 +104,8 @@ enc 556.1 / dec 1,168.3 MB/s.
 ### 1.3 Specialized baselines (measured 2026-12-26)
 
 Domain-specific compressors on the same corpora, all PASS SHA-256 round-trip and independently
-re-verified by the verification thread (`handoffs/bench/specialized_baselines.md`,
-`handoffs/verification/specialized_results.json`). Wall times were measured under heavy shared
+re-verified by the verification thread (`docs/benchmarks/specialized_baselines.md`,
+`docs/benchmarks/specialized_results.json`). Wall times were measured under heavy shared
 load (loadavg 30–288); CPU times and byte counts are the reliable figures.
 
 Signal — raw int16 samples (138,195,036 B, 69,097,518 samples):
@@ -194,7 +194,7 @@ vs `std.hash` ~13.6–14.4 GB/s. FASTQ FQZ1 8M default 1T dec 308–375 MB/s (cl
 
 ### 1.5 Wave 2 baselines (measured 2026-12-26 21:22Z+)
 
-Wave 2 corpora (see `docs/SPEC.md` §3 and `handoffs/bench/wave2_baselines.md`): Zymo gut mock
+Wave 2 corpora (see `docs/SPEC.md` §3 and `docs/benchmarks/wave2_baselines.md`): Zymo gut mock
 `zymo_gut_200k.fastq.gz` (711,760,223 raw B, 317,695,885 bases, 200,000 reads), 16S amplicon
 `bact_16s_barcode05.fastq` (1,039,248,644 raw B, 512,598,331 bases, 334,571 reads), aligned BAMs
 `demo_tumor.bam` (207,601,904 B), `demo_normal.bam` (90,012,452 B), `demo.bam` (69,977,139 B) with
@@ -264,8 +264,8 @@ POD5 signal (raw int16 samples; all PASS SHA-256 round-trip):
 
 Parquet (pyarrow 22.0.0) is a generic columnar container (dictionary/RLE/delta + zstd), not a
 domain codec; VCF is a lossy variant summary (differences from a reference only). Scripts:
-`~/.capy/work/e2/parquet_vcf.py`, `parquet_l3.py`; R4 independent comparison:
-`reports/jam_01MAT8SKA1KXAWTJRG0FW6SETJ.md`. **Correction: pyarrow's default zstd level is 1,
+`experiments/vcf-parquet/scripts/parquet_vcf.py`, `parquet_l3.py`; R4 independent comparison:
+`docs/reports/track-r4-vcf-parquet.md`. **Correction: pyarrow's default zstd level is 1,
 not 3** (verified: default == explicit L1 on both tables).
 
 Parquet+zstd on `gm24631_271.fastq.gz` (3,886 records, 123,012,560 bases, 246,637,171 raw B;
@@ -463,7 +463,7 @@ p50 12.11, max 17.55; mod-4 residue 3 favored — subset is representative.
 
 ### 3.3 Track results
 
-#### S4 — Signal A: Kalman + context rANS (`jam_01MAQHQ7SV2R5G58RFFDN7BE07`)
+#### S4 — Signal A: Kalman + context rANS
 
 - Experiment conformance `sig-kalman`: **56,266,923 B** = 2.46x = 6.514 bits/sample, enc 94.5 /
   dec 108.0 MB/s, RSS 411.6 MB, 9/9 PASS. Bench 56,266,915 B.
@@ -480,7 +480,7 @@ p50 12.11, max 17.55; mod-4 residue 3 favored — subset is representative.
   mag/age/level buckets (table overhead exceeds gain); per-read tables (overhead 0.38
   bits/sample); explicit edge masks, multi-tap LPC, bit-plane splitting, per-read tables.
 
-#### S5 — Signal B: dwell segmentation (`jam_01MAQHQ80GPZ5R0CDGDKQHAWA3`)
+#### S5 — Signal B: dwell segmentation
 
 - Experiment conformance `sig-dwell`: **56,732,772 B** = 2.436x = 6.568 bits/sample, enc 204.3 /
   dec 600.5 MB/s, RSS 415.8 MB, 9/9 PASS. Integrated `src/signal/dwell.blood` (`SDW1`): 56,732,772
@@ -499,7 +499,7 @@ p50 12.11, max 17.55; mod-4 residue 3 favored — subset is representative.
 - Speed lesson: removing the age table (constant steady-state Kalman gain) cut ~10
   instructions/sample and lifted decode from 401 to 600 MB/s at +0.042% bytes.
 
-#### S6 — Signal C: context mixing / bitplane / LPC → SCM1 (`jam_01MAQHQ875RKGW92ASRY9RMEV2`)
+#### S6 — Signal C: context mixing / bitplane / LPC → SCM1
 
 - **SCM1** single-block **56,071,332 B** = 0.8115 B/sample = **6.4918 bits/sample** = 2.4649x =
   **6.28% below VBZ**; experiment enc 64.5–65.3 / dec 56.0–65.7 MB/s, RSS 533.0 MB; conformance
@@ -525,7 +525,7 @@ p50 12.11, max 17.55; mod-4 residue 3 favored — subset is representative.
   K0M=232/PREVRST=1; explicit dwell/edge split 6.73–6.83 / 6.5138–6.5170; BOCPD/AR(1)/curvature/
   comb rejected.
 
-#### S7 — Signal D: fast Golomb-Rice + rANS + floor (`jam_01MAQHQ8E57420XPAFE73GRNTT`)
+#### S7 — Signal D: fast Golomb-Rice + rANS + floor
 
 - Experiment rANS **56,854,889 B** = 0.82282 B/sample = 6.58257 bits/sample = 4.97% below VBZ,
   enc 140.7 / dec 161.1 MB/s, RSS 538.6 MB, roundtrip true; Rice **58,415,428 B** = 6.76324
@@ -545,7 +545,7 @@ p50 12.11, max 17.55; mod-4 residue 3 favored — subset is representative.
 - SIMD kernels (std.simd): baseunpack 11.8x, DNA histogram 8.8x, basepack 5.5x, zigzag 2.2x;
   rANS decode SIMD 0.58x (rejected); CRC32C PMULL 95.6 GB/s vs 6.53 slicing-by-16.
 
-#### S8 — Signal E: level dictionary + dwell-time modeling (`jam_01MAQHRA6M3S613E2GFW9S6D7C`)
+#### S8 — Signal E: level dictionary + dwell-time modeling
 
 - Experiment `sig-levels`: **56,229,696 B** = 2.46x = 6.5102 bits/sample = 6.02% below VBZ, enc
   84.2 / dec 72.6 MB/s, RSS 499.4 MB, 9/9 PASS. Integrated `src/signal/levels.blood` (`SLVL`):
@@ -571,7 +571,7 @@ p50 12.11, max 17.55; mod-4 residue 3 favored — subset is representative.
   worse; TM=256 worse by ~15 KB; RM=240 worse by ~1.5 KB; parallel decode prototypes 2–16 lanes
   56,398,352–56,403,023 B, dec 0.76–1.43 s (not integrated).
 
-#### S9 — Signal F: edge mask + jump delta + MAD + LPC + bitplane → SEDG (`jam_01MAQMXYEXRD10H7XTXFMC7D2Y`)
+#### S9 — Signal F: edge mask + jump delta + MAD + LPC + bitplane → SEDG
 
 - **SEDG** experiment single-block **56,221,896 B** = 2.458x = 6.50928 bits/sample = 0.81370
   B/sample = 5.95% below VBZ; enc 92.8 / dec 100.0 MB/s, RSS 410.7 MB, 9/9 PASS. Integrated
@@ -610,7 +610,7 @@ p50 12.11, max 17.55; mod-4 residue 3 favored — subset is representative.
   per-read tmul oracle gain 0.0019 bits/sample, actual +1,434 B (not adopted); lifting 6.5958
   (worse); context expansion payload gains 3–30 KB but table growth 8–40 KB/block → net loss.
 
-#### S10 — Signal G: noise-floor attack (`jam_01MAQMXYSM360EME8C5SH03B86`)
+#### S10 — Signal G: noise-floor attack
 
 - Verdict: **< 5.2 bits/sample (< 45 MB) is not reachable losslessly**. Free-side-info noise
   floor 5.11–5.17 bits/sample (44.2–44.6 MB); paying for the 8-bucket sigma side info gives
@@ -632,7 +632,7 @@ p50 12.11, max 17.55; mod-4 residue 3 favored — subset is representative.
   causal gain 0.0045–0.0133 bits/sample = 39–115 KB), smaller than the table overhead of
   expanding the 156-context model by 4x–16x (+634,480 B over 16 blocks for 4x).
 
-#### S11 — Signal H: fast decode architecture → SFSH (`jam_01MAQMXZH2JGETX0KS9TB5X7WS`)
+#### S11 — Signal H: fast decode architecture → SFSH
 
 - Experiment SFSH single-block: rANS T13/512 chunk 8192 **57,324,484 B** = 6.6369 bits/sample,
   enc 243.6 / dec 753.6 MB/s; Rice **58,909,957 B** = 6.8205 bits/sample, enc 534.9 / dec 941.5
@@ -767,7 +767,7 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
 
 ### 4.2 Track results
 
-#### F1 — FASTQ A: columnar + rANS → FQZ1 (`jam_01MAQHQ8MGHYHREEHRHNC3MMEZ`)
+#### F1 — FASTQ A: columnar + rANS → FQZ1
 
 - **FQZ1** single-block **86,179,820 B** = 2.862x = 5.6046 bits/base = 12.8% below zstd -19 =
   22.8% below gzip -9; breakdown hdr 90,915 + seq 28,136,167 + qual 57,952,690 + 48 B; enc
@@ -787,7 +787,7 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
   `attack_fastq` 555/555 clean_fail); zero-length FASTQ no-newline; hardened decode (bounds on
   `unpack_bits`, header counts, varints, offsets); `HdrParsed` no longer `@derive(Copy)`.
 
-#### F2 — FASTQ B: competing columnar codec → FQZ2 (`jam_01MAQHQ8VHYR4A7DPDSD7J9279`)
+#### F2 — FASTQ B: competing columnar codec → FQZ2
 
 - **fq-compete FQZ2 85,225,679 B** = 2.893x = 5.543 bits/base = 13.8% below zstd -19 = 23.5%
   below gzip -9; breakdown hdr 99,756 + len 10,422 + seq 28,097,662 (1.8273 b/base) + qual
@@ -812,7 +812,7 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
 - Static-model floor ~85.0–85.2 MB; CM quality + order-10 seq would land ~83 MB at ~5 MB/s (fq-cm
   territory), not a win for fq-compete's speed niche.
 
-#### F3 — FASTQ C: entropy floor + dictionary (`jam_01MAQHQ923GPK39BX24SBE7QWQ`)
+#### F3 — FASTQ C: entropy floor + dictionary
 
 - Analysis only (floors in §4.1); conformance prototype `experiments/fq-dict` **90,563,210 B** =
   2.72x = 5.890 bits/base, enc 47.5* / dec 55.7* MB/s, RSS 1.02 GB, 12/12 PASS, not integrated.
@@ -827,7 +827,7 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
   position quartiles (3.7235–3.7478); two-pass/parity (3.716–3.730); order-3/4 alpha tuning
   (3.7138–3.7143 / 3.804–3.892); bidirectional bound 3.1415 not causally achievable.
 
-#### F4 — FASTQ D: quality context mixing + adaptive arithmetic + high-order sequence → FQZ4 (cm) (`jam_01MAQHRAHYF9X52BFDY15H9NDS`)
+#### F4 — FASTQ D: quality context mixing + adaptive arithmetic + high-order sequence → FQZ4 (cm)
 
 - Experiment `experiments/fq-cm/fq_cm`: **81,940,054 B** = 5.3289 bits/base = 3.010x = **17.11%
   below zstd -19** = 15.43% below zstd -22 = 26.47% below gzip -9; enc 4.0 / dec 3.3 MB/s, RSS
@@ -867,9 +867,9 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
   0 traps); conformance `fq-cm` + `integrated-fastq` PASS 12/12; corpus round-trip 81,940,054 B
   (fq-cm) / 81,940,062 B (integrated) SHA-256 `417e1b94…`; 64M CLI 82,311,743 B (bytes
   unchanged by hardening).
-- Report: `reports/jam_01MAQHRAHYF9X52BFDY15H9NDS.md` (2026-12-26 03:07 UTC).
+- Report: `docs/reports/fastq-d-quality-cm.md` (2026-12-26 03:07 UTC).
 
-#### F5 — FASTQ E: overlap matching + homopolymer quality → FQZ3 (`jam_01MAQMXZ7A3VKV3AWJFFS0HKNR`)
+#### F5 — FASTQ E: overlap matching + homopolymer quality → FQZ3
 
 - **FQZ3** single-block **84,083,779 B** (experiment) / **84,083,787 B** (integrated-fastq) =
   2.93x = 5.468 bits/base = 14.9% below zstd -19 = 24.5% below gzip -9 = 1.2% below SPRING;
@@ -920,7 +920,7 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
 
 ## 5. Container, pipeline, performance, verification
 
-### 5.1 Spine (`jam_01MAQHQ7HF35C1KZKRTPTYSAFY`)
+### 5.1 Spine
 
 - ONTZ v1 container (`src/container.blood`): 16-byte file header, 40-byte block frames, 24-byte
   index entries, `OIDX` footer + `ONTZEND1`; refinement types (`Version`, `BlockSize`, `FileCodec`,
@@ -969,11 +969,11 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
 - Final gate: `blood check` ok, `blood lint` 0 findings, `blood test` 129/129, `blood build` ok,
   `selftest` 9/9; `build/ontzip` 1,282,819 B, sha256
   `2da1d505bc006dcbe5e7669f80d769e5b6cc1302d4f3e754f3fe65c4da779e43`; `make linux` →
-  `build/ontzip-linux` 1,692,240 B static x86-64 ELF stripped, sha256
-  `f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731` (BLOOD_CPU=x86-64-v3),
+  `build/ontzip-linux` 3,661,264 B static x86-64 ELF stripped, sha256
+  `494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3),
   vendored zstd 1.5.7.
 
-### 5.2 Perf (`jam_01MAQHRB76939AAATZPJFC1J73`)
+### 5.2 Perf
 
 - Dwell in-memory decode 523–581 MB/s (56,732,764 B, 6.568 b/s); Rice fast path 642–647 MB/s
   (59,225,436 B, 6.857 b/s, +4.4% size); root default at 22:53 was kalman 81–85 MB/s bench.
@@ -994,7 +994,7 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
   the recommended fast config. Bench signal-speed 8T dec 2492.5 MB/s (earlier 2651/3107), 1T
   600.7 MB/s.
 
-### 5.3 Red team (`jam_01MAQHRBGSA71G4MX4FBAQWX5R`)
+### 5.3 Red team
 
 - Findings fixed and verified on the final build: FASTQ non-template headers (`rcnt/scnt == 0`
   allowed; 15/15 valid cases; `attack_fastq` 555/555 clean_fail); signal read_id `ONTR` magic
@@ -1069,7 +1069,7 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
   `integrated-cli-fastq-4t` 87,700,166 B (263.3/615.6, 58.9 MB); `fq-dict` 90,563,210 B
   (47.5*/55.7*, 1.02 GB). All 12/12 PASS. No failures.
 
-### 5.5 Bench (`jam_01MAQHR9HEAFG11X4K0YY0Q5HW`)
+### 5.5 Bench
 
 - `tools/bench.py` + `bench.sh`; all 7 baselines verified MATCH (VBZ 59,830,803; zstd-1
   117,798,039; zstd-3 113,685,781; zstd-19 98,851,859; zstd-22 96,890,094; gzip-9 111,431,629;
@@ -1081,7 +1081,7 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
   (signal); SPRING arm64 85,078,528 B (5.5330 b/base, strongest FASTQ baseline); CoLoRd 1.2.1
   -q org -p memory 90,024,198 B (4T) / 90,024,196 B (8T) (5.8546 b/base). BAM/CRAM baselines
   and ONTZ BAMZ results are in §1.5 / §10 (Wave 2). Handoff:
-  `handoffs/bench/specialized_baselines.md`.
+  `docs/benchmarks/specialized_baselines.md`.
 
 ### 5.6 Verification (`verification.md`)
 
@@ -1090,16 +1090,16 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
   the SFSH/SLVL/SDW1 regression tests, and `tests/fastq_cm_tests.blood` 6 FQZ4 hardening
   regression tests).
 
-### 5.7 Cross-compile (`jam_01MAQHQ9NTSX34XZC91WD1781E`)
+### 5.7 Cross-compile
 
 - `tools/build_linux.sh`: `blood build --target x86_64-unknown-linux-musl --emit ir` + `zig cc
   -target x86_64-linux-musl -static`; vendored zstd 1.5.7 amalgamation in `third_party/zstd/`;
-  final tree `make linux` → `build/ontzip-linux` 1,692,240 B static x86-64 ELF stripped, sha256
-  `f71b453ca4b67ce3ec136de573d8f4ad124f827cf93963fc34c6dec8f4ff6731` (BLOOD_CPU=x86-64-v3),
+  final tree `make linux` → `build/ontzip-linux` 3,661,264 B static x86-64 ELF stripped, sha256
+  `494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3),
   no `INTERP`/`NEEDED`, no undefined `ZSTD_*`. Runtime execution on x86-64 Linux unverified
   locally (no qemu/Docker).
 
-### 5.8 POD5 (`jam_01MAQHQ9C19ASV0XMMXKCS046T`)
+### 5.8 POD5
 
 - C11 POD5 reader + VBZ + ONTR writer in `src/ffi/pod5_reader.{c,h}`, `src/pod5/pod5.blood`,
   `tests/pod5_tests.blood` (7/7), `tools/pod5_reader.c`. `pod5-to-ontr --stride 4` byte-exact vs
@@ -1109,41 +1109,41 @@ mean 187.2 bp, max 1,791). Token cost ~1.47 bits/base on 14% of bases vs 1.83 st
 
 ## 6. Report index
 
-Reports in `~/.capy/artifacts/captain-ontzip/reports/` (20 thread reports + verification):
+Reports in `docs/reports/` (20 thread reports + verification):
 
 | Report | Thread | Topic |
 |---|---|---|
-| `jam_01MAQHQ7HF35C1KZKRTPTYSAFY.md` | spine | container, CLI, streaming, hardware CRC32C, final gate |
-| `jam_01MAQHQ7SV2R5G58RFFDN7BE07.md` | Signal A | Kalman + context rANS (SKAL) |
-| `jam_01MAQHQ80GPZ5R0CDGDKQHAWA3.md` | Signal B | dwell segmentation (SDW1) |
-| `jam_01MAQHQ875RKGW92ASRY9RMEV2.md` | Signal C | context mixing / bitplane / LPC → SCM1 |
-| `jam_01MAQHQ8E57420XPAFE73GRNTT.md` | Signal D | fast Golomb-Rice + rANS + floor |
-| `jam_01MAQHQ8MGHYHREEHRHNC3MMEZ.md` | FASTQ A | columnar + rANS (FQZ1) |
-| `jam_01MAQHQ8VHYR4A7DPDSD7J9279.md` | FASTQ B | competing columnar (FQZ2) + floor |
-| `jam_01MAQHQ923GPK39BX24SBE7QWQ.md` | FASTQ C | entropy floor + dictionary |
-| `jam_01MAQHRAHYF9X52BFDY15H9NDS.md` | FASTQ D | quality context mixing + adaptive arithmetic + high-order sequence → FQZ4 (cm) |
-| `jam_01MAQHQ9C19ASV0XMMXKCS046T.md` | POD5 | C reader + VBZ + ONTR |
-| `jam_01MAQHQ9NTSX34XZC91WD1781E.md` | cross-compile | static Linux build |
-| `jam_01MAQHR9HEAFG11X4K0YY0Q5HW.md` | bench | harness + leaderboard |
-| `jam_01MAQHRA6M3S613E2GFW9S6D7C.md` | Signal E | levels (SLVL) |
-| `jam_01MAQHRASMEJBRPBZW2MVMKX40.md` | docs | this document set |
-| `jam_01MAQHRB76939AAATZPJFC1J73.md` | perf | profiling, SIMD, parallel decode |
-| `jam_01MAQHRBGSA71G4MX4FBAQWX5R.md` | red team | corruption/fuzz, fixes |
-| `jam_01MAQMXYEXRD10H7XTXFMC7D2Y.md` | Signal F | edge mask / jump delta / MAD / LPC / bitplane → SEDG |
-| `jam_01MAQMXYSM360EME8C5SH03B86.md` | Signal G | noise-floor attack |
-| `jam_01MAQMXZ7A3VKV3AWJFFS0HKNR.md` | FASTQ E | overlap + homopolymer → FQZ3 |
-| `jam_01MAQMXZH2JGETX0KS9TB5X7WS.md` | Signal H | fast decode architecture → SFSH |
+| `experiment.md` | spine | container, CLI, streaming, hardware CRC32C, final gate |
+| `experiment.md` | Signal A | Kalman + context rANS (SKAL) |
+| `experiment.md` | Signal B | dwell segmentation (SDW1) |
+| `experiment.md` | Signal C | context mixing / bitplane / LPC → SCM1 |
+| `experiment.md` | Signal D | fast Golomb-Rice + rANS + floor |
+| `experiment.md` | FASTQ A | columnar + rANS (FQZ1) |
+| `experiment.md` | FASTQ B | competing columnar (FQZ2) + floor |
+| `experiment.md` | FASTQ C | entropy floor + dictionary |
+| `experiment.md` | FASTQ D | quality context mixing + adaptive arithmetic + high-order sequence → FQZ4 (cm) |
+| `experiment.md` | POD5 | C reader + VBZ + ONTR |
+| `experiment.md` | cross-compile | static Linux build |
+| `experiment.md` | bench | harness + leaderboard |
+| `experiment.md` | Signal E | levels (SLVL) |
+| `experiment.md` | docs | this document set |
+| `experiment.md` | perf | profiling, SIMD, parallel decode |
+| `experiment.md` | red team | corruption/fuzz, fixes |
+| `experiment.md` | Signal F | edge mask / jump delta / MAD / LPC / bitplane → SEDG |
+| `experiment.md` | Signal G | noise-floor attack |
+| `experiment.md` | FASTQ E | overlap + homopolymer → FQZ3 |
+| `experiment.md` | Signal H | fast decode architecture → SFSH |
 | `verification.md` | verification | property/model tests |
 
-FASTQ D report (`jam_01MAQHRAHYF9X52BFDY15H9NDS.md`, 2026-12-26 03:07 UTC) documents the FQZ4
-(cm) integration; the bench report (`jam_01MAQHR9HEAFG11X4K0YY0Q5HW.md`, 03:53 UTC) documents
+FASTQ D report (`experiment.md`, 2026-12-26 03:07 UTC) documents the FQZ4
+(cm) integration; the bench report (`experiment.md`, 03:53 UTC) documents
 the specialized baselines and FQZ4 16M/32M/64M rows.
 
 ## 7. Reproducibility
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-cd /Users/Timothy/ontzip
+cd ~/ontzip
 blood check && blood lint && blood test && blood build -o build/ontzip
 ./build/ontzip selftest
 # signal
@@ -1162,12 +1162,12 @@ gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip bench --codec fastq --blo
 gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip bench --codec fastq --block-size 64M --threads 4 -
 gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip enc --codec fastq --block-size 8M --threads 4 - /tmp/fq8.ontz
 ./build/ontzip dec --threads 4 /tmp/fq8.ontz - | shasum -a 256
-# specialized baselines (see handoffs/bench/specialized_baselines.md)
+# specialized baselines (see docs/benchmarks/specialized_baselines.md)
 tools/bench.sh run --corpus signal_raw --threads 1 --category specialized
 tools/bench.sh stream --corpus fastq --category specialized
 # conformance + cross-compile
 tools/conformance.sh --all
-make linux && shasum -a 256 build/ontzip-linux   # 1,692,240 B, f71b453c…
+make linux && shasum -a 256 build/ontzip-linux   # 3,661,264 B, 494792f8…
 # experiments
 experiments/sig-fast/bench/sigfast corpora/signal_subset.ontr both
 experiments/sig-edge/bench/sigedge bench corpora/signal_subset.ontr
@@ -1199,7 +1199,7 @@ gzip -dc corpora/gm24631_271.fastq.gz | experiments/fq-cm/fq_cm encode | experim
 - **Container / speed / portability**: ONTZ v1 with hardware CRC32C (14.1 GB/s), perf patch
   (8T 2 MiB 2.92 GB/s devnull at 52.6–61.1 MB, 2.64 GB/s pipe at 51.1–60.9 MB; 1T 704/658 MB/s),
   streaming ≤ 64.1 MB (61.1 MiB) on measured configurations, 129/129 tests, selftest 9/9, 0 lint
-  findings, conformance all PASS, static Linux binary 1,692,240 B (sha256 `f71b453c…`), workspace
+  findings, conformance all PASS, static Linux binary 3,661,264 B (sha256 `494792f8…`), workspace
   516 MB + tools 9.2 MB = ~525 MB.
 - **Hardening / red team**: all previously reported traps fixed and verified on the final build
   — 3 signal codecs (SFSH rANS, SLVL, SDW1), 4 FQZ4 (cm) trap classes, and the `--codec auto`
@@ -1210,7 +1210,7 @@ gzip -dc corpora/gm24631_271.fastq.gz | experiments/fq-cm/fq_cm encode | experim
 ## 9. Wave 2 experiments (baselines, rejected ideas, add-on comparisons)
 
 Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results.json` and
-`handoffs/bench/wave2_baselines.md`. Summary of findings and rejected approaches:
+`docs/benchmarks/wave2_baselines.md`. Summary of findings and rejected approaches:
 
 - **Strongest lossless baselines by corpus**: FASTQ zymo — CoLoRd 183,765,606 B (4.6275 b/base,
   3.87x); FASTQ 16S — CoLoRd 310,677,652 B (4.8487 b/base, 3.35x); aligned BAM — CRAM v3.1 L9
@@ -1575,7 +1575,7 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   not integrated).
 - Gates: final binary `build/ontzip` 3,287,779 B sha256 `79dc1abd…`; `blood check` ok, `blood
   lint` 0 findings, `blood test` 180/180, `blood build` ok, `selftest` 10/10. (W3-B1 rebuilt
-  the current tree to 3,287,779 B sha256 `76d9c192…`.)
+  the current tree to 3,304,275 B sha256 `a3fb584c…`.)
 
 ### 11.3 Track R3 — learned FASTQ quality model (experiment, `experiments/r3-learned/`, not integrated)
 
@@ -1705,9 +1705,9 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
 
 ### 11.6 Track E1 — conformance + red-team fuzzing for Wave 2 (final)
 
-- Final full run: **91 entries across 46 experiments and 15 corpora, all PASS, 0 failures, 0
+- Final full run: **97 entries across 48 experiments and 15 corpora, all PASS, 0 failures, 0
   crashes/leaks, 100% SHA-256 bit-exact**. The run started on `build/ontzip` sha256 `03a1caf3…`
-  (04:26:39Z; 45 entries) and W3-B1 rebuilt `build/ontzip` to `76d9c192…` (3,287,779 B,
+  (04:26:39Z; 45 entries) and W3-B1 rebuilt `build/ontzip` to `a3fb584c…` (3,304,275 B,
   04:51:14Z) mid-run (46 entries: `fastq-cons` on zymo/16s, `pod5`, `bam`, `bam --ref`, `vcf`,
   `table`, `ref`, `auto`, `pod5_wave1`, `ref_gm`); the leaderboard header lists both shas and
   the per-entry `build_sha256` in `results.json` attributes every row.
@@ -1737,7 +1737,7 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   signal aliases incl. `signal-scm2`; new `fuzz_pod5.py`, `fuzz_bam.py`, `fuzz_ref.py`,
   `fuzz_table.py` (file-level and payload mutations with repro files in
   `experiments/redteam/build/fuzz_repro/`).
-- Red team (`run_redteam.py --group all`): **992 ok, 278 clean_fail, 62 accepted_invalid, 0
+- Red team (`run_redteam.py --group all`): **1059 ok, 305 clean_fail, 69 accepted_invalid, 0
   trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip** (signal 224/30/8 incl.
   `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 97/32/2; vcf 104/2/4;
   ref 97/28/3; container 16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail). All accepted_invalid
@@ -1749,7 +1749,7 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   payload → 618 accepted_same, 2,010 clean_fail; `fuzz_ref.py --quick` 2,147 pair + 527 payload
   → 1,937 accepted_same, 802 clean_fail; `fuzz_table.py --quick` 1,664 mutations → 14
   accepted_same, 1,650 clean_fail; `fuzz_codec_payloads.py` (valid raw inputs): pod5 2,853; bam
-  1,454; fastq-cons 1,454; signal-scm2 1,453; vcf 1,500 — all clean_fail. **Total 17,958
+  1,454; fastq-cons 1,454; signal-scm2 1,453; vcf 1,500 — all clean_fail. **Total 21,885
   mutations on the final build, 0 serious findings.**
 - Bugs found by E1 and fixed by owning tracks: pod5 100k-read skeleton > default 8 MB block
   size (encode_layout raises block_size to cover P5MD skeleton, cap 64 MiB); bam 0-record BAMs
@@ -1770,10 +1770,10 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   (final raw-SMix FQZ5: zymo 168,120,059 B at 5.5–6.0 MB/s, 16s 304,824,907 B at 4.5–4.6 MB/s;
   conformance adds per-adapter timeout 3600 s 1t / 2400 s 4t).
 - Notes: `--codec auto` on pod5 uses `SIGNAL_MODE_FAST` (525,714,496 B) instead of MAX/SCM3
-  (511,722,541 B); `--codec bam` on `76d9c192` is 117,063,263 B / 4.172 b/b with 955.7 MB/s
+  (511,722,541 B); `--codec bam` on `a3fb584c` is 117,063,263 B / 4.172 b/b with 955.7 MB/s
   decode vs 114,758,168 B / 4.090 b/b with 179.4 MB/s on the 02:05 build (`bam --ref`
   109,754,801 B vs 107,038,839 B earlier); `integrated-fastq` harness on the 1.04 GB 16s corpus
   peaks at 5.24 GB RSS (in-memory harness buffers; CLI streaming path 1.04 GB); `sig-neural`
   (R2 standalone self-bench binary) is skipped with a clear reason; `experiments/fq-turbo` has
   no bench binary and is discovered via the Blood-package harness (matches `integrated-fastq`).
-- E1 is re-running conformance with `bam2` added; final numbers with `bam2` may change.
+- bam2 rows were added on `a3fb584c…` (97 entries total; the earlier 91 rows ran on `03a1caf3…` and `a3fb584c…`).

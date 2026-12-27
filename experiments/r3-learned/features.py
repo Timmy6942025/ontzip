@@ -92,7 +92,7 @@ def build_features(lens, off, q, s, read_id, pos):
     d2 = np.clip(qm[1].astype(np.int16) - qm[2].astype(np.int16) + 8, 0, 16).astype(np.uint8)
     def mb(m): return np.clip((m * 0.5).astype(np.int32), 0, 44).astype(np.uint8)
     # channel bucket from header
-    raw = gzip.open('/Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz','rb').read()
+    raw = gzip.open('~/ontzip/corpora/gm24631_271.fastq.gz','rb').read()
     lines = raw.split(b'\n')
     hdr_re = re.compile(rb'^@([0-9a-f-]{36}) runid=([0-9a-f]{40}) sampleid=(\S+) read=(\d+) ch=(\d+) start_time=(\S+)$')
     chs = np.zeros(len(lens), dtype=np.int32)

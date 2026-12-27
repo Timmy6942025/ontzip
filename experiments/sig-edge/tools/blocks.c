@@ -645,7 +645,7 @@ static void eval_variant(const Corpus *c, const Variant *v, const char *name) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_ontr(path);
     printf("corpus: reads=%d samples=%llu\n", c.n_reads, (unsigned long long)c.total_samples);
     Variant base = {99, 3, 100, 128, 0, 0, 0, 0, 12, 0};

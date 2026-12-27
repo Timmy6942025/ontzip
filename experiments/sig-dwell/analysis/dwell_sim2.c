@@ -130,7 +130,7 @@ static void mask_rm(const Corpus *c, int T, int W) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     res = malloc(sizeof(int32_t) * c.total); ctxs = malloc(sizeof(int32_t) * c.total);
     int Ts[] = {900, 1377, 2000, 3000};

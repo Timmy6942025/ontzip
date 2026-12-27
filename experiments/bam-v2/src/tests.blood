@@ -12,7 +12,7 @@ fn roundtrip_bytes(bam: str, ref: str, model: str) -> Result<i64, str> needs { b
 
 test "bam v2 codec roundtrip sample" {
     provide { bam_v2.Bamz2C } {
-        let n = match roundtrip_bytes("/Users/Timothy/ontzip/experiments/bam-v2/sample.bam", "/Users/Timothy/ontzip/experiments/bam-v2/sample.fa", "/Users/Timothy/ontzip/experiments/bam-v2/model.bamq") {
+        let n = match roundtrip_bytes("~/ontzip/experiments/bam-v2/sample.bam", "~/ontzip/experiments/bam-v2/sample.fa", "~/ontzip/experiments/bam-v2/model.bamq") {
             .Ok(v) => v
             .Err(_) => -1
         }

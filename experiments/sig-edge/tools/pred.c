@@ -262,7 +262,7 @@ static void pred_kalman_ar(const Corpus *c, Out *o, int a256) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_ontr(path);
     Out o = alloc_out(&c);
     // baseline kalman

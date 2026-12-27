@@ -1,7 +1,7 @@
 {
   "inputs": {
-    "pod5": "/Users/Timothy/ontzip/corpora/wave2/plasmid_556.pod5",
-    "fastq": "/Users/Timothy/ontzip/corpora/wave2/plasmid_basecalls.fastq",
+    "pod5": "~/ontzip/corpora/wave2/plasmid_556.pod5",
+    "fastq": "~/ontzip/corpora/wave2/plasmid_basecalls.fastq",
     "matched_records": 203
   },
   "params": {

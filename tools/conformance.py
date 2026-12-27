@@ -66,8 +66,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = 2
-DEFAULT_OUT_DIR = Path.home() / ".capy/artifacts/captain-ontzip/handoffs/conformance"
-DEFAULT_WORK_DIR = Path.home() / ".capy/work/conformance"
+DEFAULT_OUT_DIR = Path.home() / ".ontzip" / "conformance"
+DEFAULT_WORK_DIR = Path.home() / ".ontzip" / "work" / "conformance"
 BLOOD_BIN = Path.home() / ".blood/bin"
 HOMEBREW_BIN = Path.home() / ".homebrew/bin"
 SIGNAL_CORPUS = "corpora/signal_subset.ontr"
@@ -2097,7 +2097,7 @@ def probe_inputs(kind: str) -> list[dict]:
 
 
 def _write_temp_ref(work_dir: Path | None, name: str, data: bytes) -> str:
-    base = work_dir if work_dir is not None else Path.home() / ".capy/work/conformance"
+    base = work_dir if work_dir is not None else Path.home() / ".ontzip" / "work" / "conformance"
     d = base / "refs"
     d.mkdir(parents=True, exist_ok=True)
     p = d / name

@@ -49,7 +49,7 @@ print("mod32 factor:", np.round(f32, 3).tolist())
 # Check the comb in the full POD5 corpus (first 20 reads) using pod5
 try:
     import pod5
-    with pod5.Reader("/Users/Timothy/ontzip/corpora/chrom_acc_576.pod5") as rdr:
+    with pod5.Reader("~/ontzip/corpora/chrom_acc_576.pod5") as rdr:
         vals = []
         for i, rec in enumerate(rdr.reads()):
             if i >= 20: break

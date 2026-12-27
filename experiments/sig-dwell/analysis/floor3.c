@@ -1,7 +1,7 @@
 // Overall empirical highpass noise entropy (all samples) and flat-window check.
 #include "common.h"
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     int32_t *h2 = malloc(sizeof(int32_t) * c.total);
     size_t nh = 0;

@@ -188,7 +188,7 @@ static size_t table_bytes_g(const uint16_t *freq,int nctx,int mode,const uint16_
     size_t len=e.len; free(e.out); free(symm); free(fm); return len;
 }
 int main(int argc,char**argv){
-    const char *path=argc>1?argv[1]:"/Users/Timothy/ontzip/corpora/wave2/plasmid_556.pod5";
+    const char *path=argc>1?argv[1]:"~/ontzip/corpora/wave2/plasmid_556.pod5";
     int per_block=argc>2?atoi(argv[2]):14;
     for(int i=0;i<1024;i++) recip_tab[i]=(uint16_t)(65536/(i+2));
     char err[256]={0};

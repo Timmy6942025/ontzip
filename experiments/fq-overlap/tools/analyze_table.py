@@ -2,7 +2,7 @@ import gzip, math, time
 import numpy as np
 import zstandard as zstd
 
-FASTQ = '/Users/Timothy/ontzip/corpora/gm24631_271.fastq.gz'
+FASTQ = '~/ontzip/corpora/gm24631_271.fastq.gz'
 t0 = time.time()
 seqs, quals = [], []
 with gzip.open(FASTQ, 'rb') as f:

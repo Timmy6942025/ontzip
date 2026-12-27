@@ -372,7 +372,7 @@ static void eval_predictor(const PParams *pp, const char *name) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_ontr(path);
     g_c = &c;
     printf("corpus: reads=%d samples=%llu\n", c.n_reads, (unsigned long long)c.total_samples);

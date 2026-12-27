@@ -377,7 +377,7 @@ static void floor_measure(const Corpus *c) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     res = malloc(sizeof(int32_t) * c.total); ctxs = malloc(sizeof(int32_t) * c.total);
     azs = malloc(sizeof(int32_t) * c.total); xs = malloc(sizeof(int32_t) * c.total);

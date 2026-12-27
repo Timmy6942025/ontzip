@@ -22,7 +22,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     let msg2 = "verdict: <5.2 bits/sample (<45 MB) is NOT reachable losslessly; best codec 6.5102 bits/sample (56,229,696 B)\n"
     let msg3 = "free-side-info noise floor (oracle segmentation + per-dwell sigma, held-out): 5.1693 bits/sample = 44,648,224 B\n"
     let msg4 = "free segmentation + sigma bucket side info (held-out): 5.4547 bits/sample = 47,113,278 B (> 45 MB target)\n"
-    let msg5 = "see experiments/sig-floor/analysis/ and reports/jam_01MAQMXYSM360EME8C5SH03B86.md\n"
+    let msg5 = "see experiments/sig-floor/analysis/ and docs/reports/signal-g-noise-floor.md\n"
     std.sys.Stdio.write_out(msg)?
     std.sys.Stdio.write_out(msg2)?
     std.sys.Stdio.write_out(msg3)?

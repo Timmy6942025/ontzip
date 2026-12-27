@@ -1,6 +1,6 @@
-[run ] fq-overlap (fastq) via binary: /Users/Timothy/ontzip/experiments/fq-overlap/bench/fq-overlap encode
+[run ] fq-overlap (fastq) via binary: ~/ontzip/experiments/fq-overlap/bench/fq-overlap encode
        84,083,779 B  ratio 2.93x  5.468 bits/base  enc 52.3 MB/s  dec 54.1 MB/s  rss 1.34 GB  edges 12/12
 
-results: /Users/Timothy/.capy/artifacts/captain-ontzip/handoffs/conformance/results.json
-leaderboard: /Users/Timothy/.capy/artifacts/captain-ontzip/handoffs/conformance/leaderboard.md
+results: docs/conformance/results.json
+leaderboard: docs/conformance/leaderboard.md
 tested 1 codec(s); all passed

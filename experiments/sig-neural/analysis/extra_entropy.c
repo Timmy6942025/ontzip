@@ -21,7 +21,7 @@ static inline uint32_t eb_val(int32_t ri, uint32_t sym) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_corpus(path);
     size_t cap = c.total;
     uint8_t *sym = malloc(cap), *lvb = malloc(cap), *ageb = malloc(cap), *prevb = malloc(cap), *volb = malloc(cap);

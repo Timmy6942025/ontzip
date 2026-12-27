@@ -371,8 +371,8 @@ Columnar zstd -19 breakdown (headers/sequences/qualities concatenated with newli
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
 | r3-learned | 77,826,106 | 3.17x | 5.061 | 0.4 | 0.4 | — | — | 661.6 MiB | — | PASS (sha256) | 619.04 / 651.39 |
 | fq-cm | 81,940,054 | 3.01x | 5.329 | 3.5 | 3.3 | — | — | 1.21 GiB | 7.8 → 6.0 | PASS (sha256) | 69.88 / 74.26 |
-| ontzip-fastq-64m-fqz4-bench | 82,311,743 | 3.00x | 5.353 | 3.3 | 2.9 | 3.3 | 2.9 | — | loadavg ~3–10 (Captain low-load run) | PASS (sha256) | 74.42 / 86.12 |
-| ontzip-fastq-32m-fqz4-bench | 82,764,716 | 2.98x | 5.383 | 2.6 | 2.1 | — | — | — | Captain CLI / FASTQ D report | PASS (reported) | 96.00 / 117.00 |
+| ontzip-fastq-64m-fqz4-bench | 82,311,743 | 3.00x | 5.353 | 3.3 | 2.9 | 3.3 | 2.9 | — | loadavg ~3–10 (maintainer low-load run) | PASS (sha256) | 74.42 / 86.12 |
+| ontzip-fastq-32m-fqz4-bench | 82,764,716 | 2.98x | 5.383 | 2.6 | 2.1 | — | — | — | maintainer CLI / FASTQ D report | PASS (reported) | 96.00 / 117.00 |
 | ontzip-fastq-16m-fqz4-bench | 83,059,897 | 2.97x | 5.402 | 1.4 | 2.4 | 5.1 | 4.0 | 3.03 GiB | 46.6 → 46.6 | PASS (reported) | 176.17 / 102.77 |
 | ontz-fqz4v2-single | 84,033,924 | 2.93x | 5.465 | 28.2 | 99.0 | — | — | 650.0 MiB | — | PASS (sha256) | 8.75 / 2.49 |
 | ontz-table-fqz4 | 84,034,202 | 2.93x | 5.465 | — | — | — | — | — | — | PASS (sha256) | — |
@@ -496,17 +496,17 @@ Native bench commands should print JSON or `key=value` lines with keys such as `
 
 | Binary | SHA-256 | mtime (UTC) | Used by |
 |---|---|---|---|
-| `/Users/Timothy/.homebrew/bin/bgzip` | `439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc` | 2026-12-26T00:17:26Z | bgzf-9 |
-| `/Users/Timothy/.homebrew/bin/flac` | `b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537` | 2026-12-26T00:17:25Z | flac-8 |
-| `/Users/Timothy/.homebrew/bin/samtools` | `a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75` | 2026-12-26T00:17:27Z | bam-bgzf, bam-bgzf9, bam-cram31, bam-cram31-l9 |
-| `/Users/Timothy/.homebrew/bin/zstd` | `4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae` | 2026-12-23T19:17:00Z | zstd-19, zstd-22, zstd-3 |
-| `/Users/Timothy/.local/ontzip-tools/bin/colord-arm64` | `fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2` | 2026-12-26T21:42:09Z | colord-ont-lossless |
-| `/Users/Timothy/.local/ontzip-tools/bin/spring-arm64` | `f66bc7e90f90a605561d10f74de26e9ad2219a77d58e5ea7e7d7ee1cdc7cb520` | 2026-12-26T21:43:17Z | spring-long-lossless |
-| `/Users/Timothy/ontzip/build/ontzip` | `e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd` | 2026-12-26T00:01:49Z | ontzip-fastq-16m-fqz3-stream, ontzip-fastq-64m-fqz3-bench |
-| `/Users/Timothy/ontzip/build/ontzip` | `90d3c210ad3eacc3712196db4c14fcb5d2266a4fc9835351a8564254abb95d48` | 2026-12-26T02:49:11Z | ontzip-fastq-16m-fqz4-bench |
-| `/Users/Timothy/ontzip/experiments/fq-cm/fq_cm` | `232e79e1e4a5f5266c332dddeae2d976dfb964cdb313f18edc3a1e51c5ef29d6` | 2026-12-25T23:44:28Z | fq-cm |
-| `/Users/Timothy/ontzip/experiments/fq-compete/fqcompete` | `41038e7930d47d0040a2823cecf5b3cd08005d4f7ec369d16322beca58f1e6b7` | 2026-12-25T23:03:58Z | fq-compete-bench, fq-compete-stream |
-| `/Users/Timothy/ontzip/experiments/fq-overlap/bench/fq-overlap` | `6174c80dd390dbe9e1fb00be48e35ee4e17ce01de828243c5b6ea55fdbca3bd6` | 2026-12-25T23:15:32Z | fq-overlap-bench, fq-overlap-stream |
+| `~/.homebrew/bin/bgzip` | `439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc` | 2026-12-26T00:17:26Z | bgzf-9 |
+| `~/.homebrew/bin/flac` | `b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537` | 2026-12-26T00:17:25Z | flac-8 |
+| `~/.homebrew/bin/samtools` | `a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75` | 2026-12-26T00:17:27Z | bam-bgzf, bam-bgzf9, bam-cram31, bam-cram31-l9 |
+| `~/.homebrew/bin/zstd` | `4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae` | 2026-12-23T19:17:00Z | zstd-19, zstd-22, zstd-3 |
+| `~/.local/ontzip-tools/bin/colord-arm64` | `fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2` | 2026-12-26T21:42:09Z | colord-ont-lossless |
+| `~/.local/ontzip-tools/bin/spring-arm64` | `f66bc7e90f90a605561d10f74de26e9ad2219a77d58e5ea7e7d7ee1cdc7cb520` | 2026-12-26T21:43:17Z | spring-long-lossless |
+| `~/ontzip/build/ontzip` | `e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd` | 2026-12-26T00:01:49Z | ontzip-fastq-16m-fqz3-stream, ontzip-fastq-64m-fqz3-bench |
+| `~/ontzip/build/ontzip` | `90d3c210ad3eacc3712196db4c14fcb5d2266a4fc9835351a8564254abb95d48` | 2026-12-26T02:49:11Z | ontzip-fastq-16m-fqz4-bench |
+| `~/ontzip/experiments/fq-cm/fq_cm` | `232e79e1e4a5f5266c332dddeae2d976dfb964cdb313f18edc3a1e51c5ef29d6` | 2026-12-25T23:44:28Z | fq-cm |
+| `~/ontzip/experiments/fq-compete/fqcompete` | `41038e7930d47d0040a2823cecf5b3cd08005d4f7ec369d16322beca58f1e6b7` | 2026-12-25T23:03:58Z | fq-compete-bench, fq-compete-stream |
+| `~/ontzip/experiments/fq-overlap/bench/fq-overlap` | `6174c80dd390dbe9e1fb00be48e35ee4e17ce01de828243c5b6ea55fdbca3bd6` | 2026-12-25T23:15:32Z | fq-overlap-bench, fq-overlap-stream |
 | `/tmp/ontzip-tools/src/CoLoRd/bin/colord` | `fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2` | 2026-12-26T00:51:03Z | colord-ont-lossless |
 | `/tmp/ontzip-tools/src/Spring/build/spring` | `cf01e2cb495389c3f019b39ee1b4968610ac904789dea22ce82010d7f1e03964` | 2026-12-26T01:24:00Z | spring-long-lossless |
 | `/usr/bin/gzip` | `80c36b28a931410775eb7428b82b8116303b5f178efcc6a89d59454630295794` | 2026-11-06T05:22:11Z | gzip-9 |

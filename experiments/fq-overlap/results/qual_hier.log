@@ -1,9 +1,9 @@
 features 5.673633098602295
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: divide by zero encountered in log2
+~/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: divide by zero encountered in log2
   gain = np.where(nz, cC * (np.log2(pC) - np.log2(pp)), 0.0).sum(axis=1)
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: invalid value encountered in subtract
+~/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: invalid value encountered in subtract
   gain = np.where(nz, cC * (np.log2(pC) - np.log2(pp)), 0.0).sum(axis=1)
-/Users/Timothy/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: invalid value encountered in multiply
+~/ontzip/experiments/fq-overlap/tools/analyze_qual4.py:137: RuntimeWarning: invalid value encountered in multiply
   gain = np.where(nz, cC * (np.log2(pC) - np.log2(pp)), 0.0).sum(axis=1)
   B2->d2->prevbase->qrp4 level d2: sel=1988 of 12089 gain=401765B
   B2->d2->prevbase->qrp4 level prevbase: sel=1790 of 16231 gain=176712B

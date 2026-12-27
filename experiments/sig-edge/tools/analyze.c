@@ -831,7 +831,7 @@ static void floor_measure(const Corpus *c) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
     Corpus c = load_ontr(path);
     printf("corpus: reads=%d samples=%llu\n", c.n_reads, (unsigned long long)c.total_samples);
     run_baseline(&c);

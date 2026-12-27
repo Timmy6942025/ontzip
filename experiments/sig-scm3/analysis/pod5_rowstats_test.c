@@ -67,7 +67,7 @@ static inline uint32_t sym_of(int32_t ri,int *eb_o){
 static const char *names[NVAR]={"base","stdq4","rq4","rq8","stdq4_rq4","stdq8_rq4","stdq4_rq4_mean4","stdq4_rq4_sq4","stdq4_rq4_sq4_mean4","stdq4_rq4_age4","stdq4_rq4_age4_mean4","stdq4_rq4_sq4_age4"};
 static int nctxs[NVAR]={NCTX,NCTX*4,NCTX*4,NCTX*8,NCTX*16,NCTX*32,NCTX*64,NCTX*64,NCTX*256,NCTX*64,NCTX*256,NCTX*256};
 int main(int argc,char**argv){
-    const char *path=argc>1?argv[1]:"/Users/Timothy/ontzip/corpora/wave2/plasmid_556.pod5";
+    const char *path=argc>1?argv[1]:"~/ontzip/corpora/wave2/plasmid_556.pod5";
     char err[256]={0};
     pod5_layout *l=pod5_layout_open_path(path,err,sizeof(err));
     if(!l){fprintf(stderr,"open: %s\n",err);return 1;}

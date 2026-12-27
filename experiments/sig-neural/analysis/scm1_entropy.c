@@ -5,7 +5,7 @@
 #endif
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "/Users/Timothy/ontzip/corpora/signal_subset.ontr";
+    const char *path = argc > 1 ? argv[1] : "~/ontzip/corpora/signal_subset.ontr";
 #ifdef USE_POD5
     Corpus c = (strstr(path, ".pod5") ? load_pod5_corpus(path) : load_corpus(path));
 #else
