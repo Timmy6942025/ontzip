@@ -1,0 +1,15 @@
+Package {
+    name: "fqz6"
+    version: "0.1.0"
+    entry: "fqz6.main"
+    ffi: Ffi {
+        symbols: ["fqz6_*", "fqz4v2_*"]
+        common: Link {
+            c_sources: ["src/ffi/fqz6_qual.c", "src/ffi/fqz4v2_qual.c"]
+            include_dirs: ["src/ffi"]
+            c_flags: ["-O3", "-I/opt/homebrew/include"]
+            libs: ["m", "lzma"]
+            ld_flags: ["-L/opt/homebrew/lib", "-Wl,-rpath,/opt/homebrew/lib"]
+        }
+    }
+}

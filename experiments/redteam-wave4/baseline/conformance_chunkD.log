@@ -1,0 +1,10 @@
+[run ] integrated-cli-bam2-4t (bam/bam) via binary: <repo>/build/ontzip enc --codec bam2 --threads 4
+       103,968,744 B  ratio 2.00x  3.705 bits/base  enc 0.5 MB/s  dec 0.5 MB/s  rss 760.1 MB  edges 17/17
+[run ] integrated-cli-bam2-4t (bam/bam_normal) via binary: <repo>/build/ontzip enc --codec bam2 --threads 4
+       47,270,872 B  ratio 1.90x  3.895 bits/base  enc 0.8 MB/s  dec 0.7 MB/s  rss 599.9 MB  edges 17/17
+[run ] integrated-cli-bam2-4t (bam/bam_demo) via binary: <repo>/build/ontzip enc --codec bam2 --threads 4
+       37,072,262 B  ratio 1.89x  4.152 bits/base  enc 0.7 MB/s  dec 1.0 MB/s  rss 591.2 MB  edges 17/17
+
+results: <repo>/experiments/redteam-wave4/baseline/conformance-d/results.json
+leaderboard: <repo>/experiments/redteam-wave4/baseline/conformance-d/leaderboard.md
+tested 3 codec(s); all passed

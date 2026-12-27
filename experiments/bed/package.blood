@@ -1,0 +1,15 @@
+Package {
+    name: "bed_codec"
+    version: "0.1.0"
+    entry: "bed_codec.main"
+    ffi: Ffi {
+        symbols: ["ontzip_zstd_bound", "ontzip_zstd_compress", "ontzip_zstd_decompress", "ontzip_gz_decompress"]
+        common: Link {
+            c_sources: ["src/zstd_ffi.c", "src/gz_ffi.c"]
+            include_dirs: ["src"]
+            c_flags: ["-O3", "-I/opt/homebrew/include"]
+            libs: ["zstd", "z"]
+            ld_flags: ["-L/opt/homebrew/lib", "-Wl,-rpath,/opt/homebrew/lib"]
+        }
+    }
+}

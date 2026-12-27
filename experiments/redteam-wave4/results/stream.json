@@ -1,0 +1,280 @@
+{
+ "bin": "<repo>/build/ontzip",
+ "summary": {
+  "counts": {
+   "ok": 10
+  },
+  "serious": 0,
+  "total": 10
+ },
+ "results": [
+  {
+   "alias": "store",
+   "codec": "store",
+   "input_kind": "raw",
+   "input_bytes": 15555575,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=15191",
+     "4096": "ok blocks=3798",
+     "65536": "ok blocks=238",
+     "1M": "ok blocks=15"
+    },
+    "stream": {
+     "enc_rss_mb": 4.9,
+     "dec_rss_mb": 8.3,
+     "enc_s": 0.13,
+     "dec_s": 0.15,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 8,
+   "payload_magic": "unknown",
+   "status": "pass"
+  },
+  {
+   "alias": "signal",
+   "codec": "signal",
+   "input_kind": "ontr",
+   "input_bytes": 16001744,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=32",
+     "4096": "ok blocks=32",
+     "65536": "ok blocks=32",
+     "1M": "ok blocks=11"
+    },
+    "stream": {
+     "enc_rss_mb": 10.7,
+     "dec_rss_mb": 9.5,
+     "enc_s": 0.56,
+     "dec_s": 0.41,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 7,
+   "payload_magic": "signal:edge",
+   "status": "pass"
+  },
+  {
+   "alias": "fastq",
+   "codec": "fastq",
+   "input_kind": "fastq",
+   "input_bytes": 16000210,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=12204",
+     "4096": "ok blocks=3755",
+     "65536": "ok blocks=244",
+     "1M": "ok blocks=16"
+    },
+    "stream": {
+     "enc_rss_mb": 13.5,
+     "dec_rss_mb": 13.4,
+     "enc_s": 0.38,
+     "dec_s": 0.2,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 8,
+   "payload_magic": "fastq:fqz1",
+   "status": "pass"
+  },
+  {
+   "alias": "delta",
+   "codec": "delta",
+   "input_kind": "raw",
+   "input_bytes": 15555575,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=15191",
+     "4096": "ok blocks=3798",
+     "65536": "ok blocks=238",
+     "1M": "ok blocks=15"
+    },
+    "stream": {
+     "enc_rss_mb": 8.0,
+     "dec_rss_mb": 8.3,
+     "enc_s": 0.2,
+     "dec_s": 0.14,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 8,
+   "payload_magic": "unknown",
+   "status": "pass"
+  },
+  {
+   "alias": "pod5",
+   "codec": "pod5",
+   "input_kind": "pod5",
+   "input_bytes": 1741920,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "65536": "ok blocks=17",
+     "1M": "ok blocks=7"
+    },
+    "stream": {
+     "enc_rss_mb": 19.7,
+     "dec_rss_mb": 9.7,
+     "enc_s": 0.71,
+     "dec_s": 0.09,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 5,
+   "payload_magic": "pod5:meta",
+   "status": "pass"
+  },
+  {
+   "alias": "bam",
+   "codec": "bam",
+   "input_kind": "bam",
+   "input_bytes": 16000013,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=14556",
+     "4096": "ok blocks=3878",
+     "65536": "ok blocks=244",
+     "1M": "ok blocks=16"
+    },
+    "stream": {
+     "enc_rss_mb": 40.0,
+     "dec_rss_mb": 17.5,
+     "enc_s": 1.62,
+     "dec_s": 0.26,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 8,
+   "payload_magic": "bam:bamz",
+   "status": "pass"
+  },
+  {
+   "alias": "vcf",
+   "codec": "vcf",
+   "input_kind": "vcf",
+   "input_bytes": 16000009,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=15863",
+     "4096": "ok blocks=3921",
+     "65536": "ok blocks=245",
+     "1M": "ok blocks=16"
+    },
+    "stream": {
+     "enc_rss_mb": 10.5,
+     "dec_rss_mb": 10.0,
+     "enc_s": 0.35,
+     "dec_s": 0.3,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 8,
+   "payload_magic": "vcf:vcf1",
+   "status": "pass"
+  },
+  {
+   "alias": "bam2",
+   "codec": "bam2",
+   "input_kind": "bam",
+   "input_bytes": 16000013,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1M": "ok blocks=16"
+    },
+    "stream": {
+     "enc_rss_mb": 48.9,
+     "dec_rss_mb": 23.4,
+     "enc_s": 54.9,
+     "dec_s": 43.14,
+     "rss_limit_mb": 1024
+    }
+   },
+   "serious": [],
+   "blocks": 8,
+   "payload_magic": "bam:bamz",
+   "status": "pass"
+  },
+  {
+   "alias": "large_single_record",
+   "status": "pass",
+   "input_bytes": 8000070,
+   "serious": []
+  },
+  {
+   "alias": "large_stream",
+   "status": "pass",
+   "results": [
+    {
+     "alias": "store",
+     "kind": "ontr",
+     "input_bytes": 64001744,
+     "container_bytes": 64003776,
+     "blocks": 31,
+     "enc_rss_mb": 4.9,
+     "dec_rss_mb": 8.5,
+     "enc_s": 1.1,
+     "dec_s": 0.72
+    },
+    {
+     "alias": "delta",
+     "kind": "ontr",
+     "input_bytes": 64001744,
+     "container_bytes": 32003298,
+     "blocks": 31,
+     "enc_rss_mb": 7.6,
+     "dec_rss_mb": 7.5,
+     "enc_s": 0.83,
+     "dec_s": 0.43
+    },
+    {
+     "alias": "signal-fast",
+     "kind": "ontr",
+     "input_bytes": 64001744,
+     "container_bytes": 16990995,
+     "blocks": 16,
+     "enc_rss_mb": 13.3,
+     "dec_rss_mb": 10.8,
+     "enc_s": 1.33,
+     "dec_s": 0.42
+    },
+    {
+     "alias": "fastq",
+     "kind": "fastq",
+     "input_bytes": 32000050,
+     "container_bytes": 13359809,
+     "blocks": 16,
+     "enc_rss_mb": 13.4,
+     "dec_rss_mb": 12.2,
+     "enc_s": 0.58,
+     "dec_s": 0.34
+    }
+   ],
+   "serious": []
+  }
+ ]
+}

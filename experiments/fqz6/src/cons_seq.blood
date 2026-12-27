@@ -1,0 +1,1856 @@
+namespace fqz6.cons
+
+const CONS_K: u64 = 31
+const CONS_W: u64 = 10
+const HSIZE_BITS: u32 = 22
+const HSIZE: u64 = 4_194_304
+const KMASK: u64 = 0x3FFF_FFFF_FFFF_FFFF
+
+const VS: u64 = 8192
+const SKIP_THR: u16 = 32
+const EXT_SKIP_THR: u16 = 256
+const SCAN_CAP: u64 = 128
+const FALLBACK_CAP: u64 = 4096
+const CONS_MIN_SUPPORT: u64 = 2
+
+const P_SKIP_Q: u64 = 0
+const P_SKIP_R: u64 = 32
+const P_OP: u64 = 40
+const P_SUB: u64 = 56
+const P_ESC: u64 = 96
+const P_LEN: u64 = 104
+const P_LENX: u64 = 120
+const P_INSB: u64 = 136
+const P_TOTAL: u64 = 176
+
+const OP_SUB: u32 = 0
+const OP_INS: u32 = 1
+const OP_DEL: u32 = 2
+
+const DICT_FLAG_EMBED: u8 = 1
+const DICT_FLAG_EXTERNAL: u8 = 2
+
+@derive(Copy)
+pub struct SeqStats {
+    mapped: u64
+    unmapped: u64
+    contigs: u64
+    contig_bases: u64
+    diff_events: u64
+}
+
+// ---------------- range coder ----------------
+
+struct REnc {
+    low: u64
+    range: u32
+    cache: u8
+    cache_size: u64
+    out: std.bytes.Bytes
+}
+
+priv fn REnc.new() -> REnc {
+    REnc {
+        low: 0
+        range: 0xFFFFFFFF
+        cache: 0
+        cache_size: 1
+        out: std.bytes.Bytes.with_capacity(1 << 16)
+    }
+}
+
+priv fn REnc.shift_low(mut e: REnc) {
+    if e.low < 0xFF000000 || e.low > 0xFFFFFFFF {
+        let temp: u8 = e.cache
+        loop {
+            e.out.push_byte((temp.to_u64() + (e.low >> 32)).to_u8())
+            temp = 0xFF
+            e.cache_size -= 1
+            if e.cache_size == 0 { break }
+        }
+        e.cache = ((e.low >> 24) & 0xFF).to_u8()
+    }
+    e.cache_size += 1
+    e.low = (e.low << 8) & 0xFFFFFFFF
+}
+
+priv fn REnc.bit(mut e: REnc, bit: u32, p1: u32) {
+    let bound: u32 = (e.range >> 12) * p1
+    if bit != 0 {
+        e.range = bound
+    } else {
+        e.low += bound.to_u64()
+        e.range -= bound
+    }
+    while e.range < 0x01000000 {
+        e.range <<= 8
+        e.shift_low()
+    }
+}
+
+priv fn REnc.finish(mut e: REnc) {
+    for _ in 0..5 { e.shift_low() }
+}
+
+struct RDec {
+    code: u32
+    range: u32
+    src: std.bytes.Bytes
+    pos: u64
+    over: u64
+}
+
+priv fn RDec.new(move src: std.bytes.Bytes) -> RDec {
+    let d = RDec { code: 0, range: 0xFFFFFFFF, src: src, pos: 0, over: 0 }
+    for _ in 0..5 {
+        d.code = (d.code << 8) | d.next_byte()
+    }
+    d
+}
+
+priv fn RDec.next_byte(mut d: RDec) -> u32 {
+    let b: u32 = 0
+    if d.pos < d.src.len() {
+        b = d.src.view_of()[d.pos].to_u32()
+        d.pos += 1
+    } else {
+        d.over += 1
+    }
+    b
+}
+
+priv fn RDec.bit(mut d: RDec, p1: u32) -> u32 {
+    let bound: u32 = (d.range >> 12) * p1
+    let bit: u32 = 0
+    if d.code < bound {
+        d.range = bound
+        bit = 1
+    } else {
+        d.code -= bound
+        d.range -= bound
+    }
+    while d.range < 0x01000000 {
+        d.range <<= 8
+        d.code = (d.code << 8) | d.next_byte()
+    }
+    bit
+}
+
+priv fn enc_adapt(mut e: REnc, mut probs: Vec<u16>, idx: u64, bit: u32) {
+    let p = probs[idx].to_u32()
+    e.bit(bit, p)
+    let np = if bit != 0 { p + ((4096 - p) >> 5) } else { p - (p >> 5) }
+    probs.items.set(idx, std.num.clamp(np, 1, 4095).to_u16())
+}
+
+priv fn dec_adapt(mut d: RDec, mut probs: Vec<u16>, idx: u64) -> u32 {
+    let p = probs[idx].to_u32()
+    let bit = d.bit(p)
+    let np = if bit != 0 { p + ((4096 - p) >> 5) } else { p - (p >> 5) }
+    probs.items.set(idx, std.num.clamp(np, 1, 4095).to_u16())
+    bit
+}
+
+priv fn enc_tree3(mut e: REnc, mut probs: Vec<u16>, base: u64, sym: u32) {
+    let node: u64 = 1
+    for i in 0..3 {
+        let shift: u32 = 2 - i.to_u32()
+        let bit: u32 = (sym >> shift) & 1
+        enc_adapt(mut e, mut probs, base + node, bit)
+        node = node * 2 + bit.to_u64()
+    }
+}
+
+priv fn dec_tree3(mut d: RDec, mut probs: Vec<u16>, base: u64) -> u32 {
+    let node: u64 = 1
+    let sym: u32 = 0
+    for _ in 0..3 {
+        let bit = dec_adapt(mut d, mut probs, base + node)
+        sym = (sym << 1) | bit
+        node = node * 2 + bit.to_u64()
+    }
+    sym
+}
+
+priv fn enc_tree2(mut e: REnc, mut probs: Vec<u16>, base: u64, sym: u32) {
+    let node: u64 = 1
+    for i in 0..2 {
+        let shift: u32 = 1 - i.to_u32()
+        let bit: u32 = (sym >> shift) & 1
+        enc_adapt(mut e, mut probs, base + node, bit)
+        node = node * 2 + bit.to_u64()
+    }
+}
+
+priv fn dec_tree2(mut d: RDec, mut probs: Vec<u16>, base: u64) -> u32 {
+    let node: u64 = 1
+    let sym: u32 = 0
+    for _ in 0..2 {
+        let bit = dec_adapt(mut d, mut probs, base + node)
+        sym = (sym << 1) | bit
+        node = node * 2 + bit.to_u64()
+    }
+    sym
+}
+
+priv fn enc_byte(mut e: REnc, mut probs: Vec<u16>, base: u64, v: u32) {
+    for i in 0..8 {
+        let shift: u32 = 7 - i.to_u32()
+        let bit: u32 = (v >> shift) & 1
+        enc_adapt(mut e, mut probs, base + i, bit)
+    }
+}
+
+priv fn dec_byte(mut d: RDec, mut probs: Vec<u16>, base: u64) -> u32 {
+    let v: u32 = 0
+    for i in 0..8 {
+        let bit = dec_adapt(mut d, mut probs, base + i)
+        v = (v << 1) | bit
+    }
+    v
+}
+
+priv fn enc_rice(mut e: REnc, mut probs: Vec<u16>, v: u64, k: u8) {
+    let q = v >> k.to_u64()
+    let qcap: u64 = 31
+    if q < qcap {
+        for i in 0..q {
+            enc_adapt(mut e, mut probs, P_SKIP_Q + i, 1)
+        }
+        enc_adapt(mut e, mut probs, P_SKIP_Q + q, 0)
+    } else {
+        for i in 0..qcap {
+            enc_adapt(mut e, mut probs, P_SKIP_Q + i, 1)
+        }
+        let extra = q - qcap
+        let hi = (extra >> 8) & 255
+        let lo = extra & 255
+        enc_byte(mut e, mut probs, P_LENX, hi.to_u32())
+        enc_byte(mut e, mut probs, P_LENX, lo.to_u32())
+    }
+    let r = v & ((1u64 << k.to_u64()) - 1)
+    for i in 0..k.to_u64() {
+        let shift: u32 = (k.to_u64() - 1 - i).to_u32()
+        let bit: u32 = ((r >> shift) & 1).to_u32()
+        enc_adapt(mut e, mut probs, P_SKIP_R + i, bit)
+    }
+}
+
+priv fn dec_rice(mut d: RDec, mut probs: Vec<u16>, k: u8) -> u64 {
+    let qcap: u64 = 31
+    let q: u64 = 0
+    loop {
+        let bit = dec_adapt(mut d, mut probs, P_SKIP_Q + q)
+        if bit == 0 { break }
+        q += 1
+        if q == qcap { break }
+    }
+    let qq = if q == qcap {
+        let hi = dec_byte(mut d, mut probs, P_LENX).to_u64()
+        let lo = dec_byte(mut d, mut probs, P_LENX).to_u64()
+        qcap + (hi << 8) + lo
+    } else {
+        q
+    }
+    let r: u64 = 0
+    for i in 0..k.to_u64() {
+        let bit = dec_adapt(mut d, mut probs, P_SKIP_R + i).to_u64()
+        r = (r << 1) | bit
+    }
+    (qq << k.to_u64()) | r
+}
+
+priv fn enc_len(mut e: REnc, mut probs: Vec<u16>, v: u64) {
+    let x = v - 1
+    let cap: u64 = 15
+    if x < cap {
+        for i in 0..x {
+            enc_adapt(mut e, mut probs, P_LEN + i, 1)
+        }
+        enc_adapt(mut e, mut probs, P_LEN + x, 0)
+    } else {
+        for i in 0..cap {
+            enc_adapt(mut e, mut probs, P_LEN + i, 1)
+        }
+        let extra = x - cap
+        enc_byte(mut e, mut probs, P_LENX, ((extra >> 8) & 255).to_u32())
+        enc_byte(mut e, mut probs, P_LENX, (extra & 255).to_u32())
+    }
+}
+
+priv fn dec_len(mut d: RDec, mut probs: Vec<u16>) -> u64 {
+    let cap: u64 = 15
+    let x: u64 = 0
+    loop {
+        let bit = dec_adapt(mut d, mut probs, P_LEN + x)
+        if bit == 0 { break }
+        x += 1
+        if x == cap { break }
+    }
+    let xx = if x == cap {
+        let hi = dec_byte(mut d, mut probs, P_LENX).to_u64()
+        let lo = dec_byte(mut d, mut probs, P_LENX).to_u64()
+        cap + (hi << 8) + lo
+    } else {
+        x
+    }
+    xx + 1
+}
+
+// ---------------- minimizers ----------------
+
+priv fn base_code(c: u8) -> u8 {
+    if c == 'A' { 0 } else if c == 'C' { 1 } else if c == 'G' { 2 } else if c == 'T' { 3 } else { 4 }
+}
+
+priv fn base_char(b: u8) -> u8 {
+    if b == 0 { 'A' } else if b == 1 { 'C' } else if b == 2 { 'G' } else if b == 3 { 'T' } else { 'N' }
+}
+
+@overflow(wrap)
+priv fn mhash(key: u64) -> u64 {
+    ((key * 11400714819323198485) >> 40) & (HSIZE - 1)
+}
+
+@overflow(wrap)
+priv fn minimizers(s: [u8], L: u64, mut mpos: Vec<u32>, mut mkey: Vec<u64>, mut kv: Vec<u64>, mut kp: Vec<u32>, mut dq: Vec<u32>) -> u64 {
+    mpos.clear()
+    mkey.clear()
+    kv.clear()
+    kp.clear()
+    dq.clear()
+    let f: u64 = 0
+    let rv: u64 = 0
+    let valid: u64 = 0
+    for i in 0..L {
+        let b = base_code(s[i])
+        if b >= 4 {
+            valid = 0
+            f = 0
+            rv = 0
+            continue
+        }
+        let bu = b.to_u64()
+        f = ((f << 2) | bu) & KMASK
+        rv = (rv >> 2) | ((3 - bu) << 60)
+        valid += 1
+        if valid >= CONS_K {
+            let key = if f < rv { f } else { rv }
+            kv.push(key)
+            kp.push((i + 1 - CONS_K).to_u32())
+        }
+    }
+    let nk = kv.len()
+    if nk == 0 { return 0 }
+    for _ in 0..nk { dq.push(0) }
+    let qh: u64 = 0
+    let qt: u64 = 0
+    let nm: u64 = 0
+    for i in 0..nk {
+        let ki = kv[i]
+        while qt > qh && kv[dq[qt - 1].to_u64()] >= ki { qt -= 1 }
+        dq.items.set(qt, i.to_u32())
+        qt += 1
+        if i >= CONS_W && dq[qh].to_u64() <= i - CONS_W { qh += 1 }
+        if i + 1 >= CONS_W {
+            let mi = dq[qh].to_u64()
+            let pos = kp[mi]
+            if nm == 0 || mpos[nm - 1] != pos {
+                mpos.push(pos)
+                mkey.push(kv[mi])
+                nm += 1
+            }
+        }
+    }
+    nm
+}
+
+// ---------------- index ----------------
+
+pub struct MiniIndex {
+    head: Vec<i32>
+    bcnt: Vec<u16>
+    keys: Vec<u64>
+    ids: Vec<u32>
+    poss: Vec<u32>
+    next: Vec<i32>
+    nocc: u64
+}
+
+pub fn MiniIndex.empty() -> MiniIndex {
+    MiniIndex {
+        head: Vec.new()
+        bcnt: Vec.new()
+        keys: Vec.new()
+        ids: Vec.new()
+        poss: Vec.new()
+        next: Vec.new()
+        nocc: 0
+    }
+}
+
+pub fn MiniIndex.new() -> MiniIndex {
+    MiniIndex {
+        head: Vec.filled<i32>(HSIZE, -1)
+        bcnt: Vec.filled<u16>(HSIZE, 0)
+        keys: Vec.with_capacity<u64>(1 << 20)
+        ids: Vec.with_capacity<u32>(1 << 20)
+        poss: Vec.with_capacity<u32>(1 << 20)
+        next: Vec.with_capacity<i32>(1 << 20)
+        nocc: 0
+    }
+}
+
+pub fn MiniIndex.add(mut ix: MiniIndex, key: u64, id: u32, pos: u32) {
+    let h = mhash(key)
+    let o = ix.nocc
+    ix.keys.push(key)
+    ix.ids.push(id)
+    ix.poss.push(pos)
+    ix.next.push(ix.head[h])
+    ix.head.items.set(h, o.to_i32())
+    let bc = ix.bcnt[h]
+    if bc < 65535 { ix.bcnt.items.set(h, bc + 1) }
+    ix.nocc = o + 1
+}
+
+// ---------------- votes ----------------
+
+struct Votes {
+    id: Vec<i32>
+    off: Vec<i32>
+    str: Vec<u8>
+    cnt: Vec<u16>
+    gen: Vec<u32>
+    touched: Vec<u32>
+    cur: u32
+    nt: u64
+    adds: u64
+}
+
+priv fn Votes.new() -> Votes {
+    Votes {
+        id: Vec.filled<i32>(VS, 0)
+        off: Vec.filled<i32>(VS, 0)
+        str: Vec.filled<u8>(VS, 0)
+        cnt: Vec.filled<u16>(VS, 0)
+        gen: Vec.filled<u32>(VS, 0)
+        touched: Vec.filled<u32>(VS, 0)
+        cur: 0
+        nt: 0
+        adds: 0
+    }
+}
+
+priv fn Votes.reset(mut v: Votes) {
+    v.cur += 1
+    if v.cur == 0 {
+        v.gen = Vec.filled<u32>(VS, 0)
+        v.cur = 1
+    }
+    v.nt = 0
+}
+
+@overflow(wrap)
+priv fn Votes.add(mut v: Votes, id: i32, off: i32, str: u8) {
+    v.adds += 1
+    let slot = ((id.to_i64() * 131 + off.to_i64() * 17 + str.to_i64() * 7) & (VS - 1).to_i64()).to_u64()
+    for t in 0..16 {
+        let sl = (slot + t) & (VS - 1)
+        if v.gen[sl] != v.cur {
+            v.gen.items.set(sl, v.cur)
+            v.id.items.set(sl, id)
+            v.off.items.set(sl, off)
+            v.str.items.set(sl, str)
+            v.cnt.items.set(sl, 1)
+            if v.nt < VS {
+                v.touched.items.set(v.nt, sl.to_u32())
+                v.nt += 1
+            }
+            return
+        }
+        if v.id[sl] == id && v.off[sl] == off && v.str[sl] == str {
+            let c = v.cnt[sl]
+            if c < 65535 { v.cnt.items.set(sl, c + 1) }
+            return
+        }
+    }
+}
+
+priv fn Votes.best(v: Votes) -> (i32, i32, u8, u32) {
+    let best: i64 = -1
+    let bc: u32 = 0
+    for ti in 0..v.nt {
+        let sl = v.touched[ti].to_u64()
+        let c = v.cnt[sl].to_u32()
+        if c > bc {
+            bc = c
+            best = sl.to_i64()
+        }
+    }
+    if best < 0 { return (-1, 0, 0, 0) }
+    let sl = best.to_u64()
+    (v.id[sl], v.off[sl], v.str[sl], bc)
+}
+
+// ---------------- alignment ----------------
+
+@derive(Copy)
+pub struct AlignRes {
+    matches: u64
+    aligned: u64
+    diffs: u64
+    ins: u64
+    del: u64
+    sub: u64
+    end_i: u64
+    end_j: i64
+}
+
+priv fn align_greedy(s: [u8], L: u64, c: [u8], C: u64, off: i64) -> AlignRes {
+    let i: i64 = 0
+    let j: i64 = off
+    let Li = L.to_i64()
+    let Ci = C.to_i64()
+    let matches: u64 = 0
+    let aligned: u64 = 0
+    let diffs: u64 = 0
+    let ins: u64 = 0
+    let del: u64 = 0
+    let sub: u64 = 0
+    while i < Li {
+        if j >= 0 && j < Ci && s[i.to_u64()] == c[j.to_u64()] {
+            i += 1
+            j += 1
+            matches += 1
+            aligned += 1
+            continue
+        }
+        let bestd: i64 = 0
+        let bestscore: i64 = -1
+        for di in 0..7 {
+            let d = di.to_i64() - 3
+            let score: i64 = 0
+            for k in 0..10 {
+                let kk = k.to_i64()
+                let ii = i + kk
+                if ii >= Li { break }
+                let jj = j + d + kk
+                if jj >= 0 && jj < Ci && s[ii.to_u64()] == c[jj.to_u64()] { score += 1 }
+            }
+            let ad = if d < 0 { -d } else { d }
+            let bd = if bestd < 0 { -bestd } else { bestd }
+            if score > bestscore || (score == bestscore && ad < bd) {
+                bestscore = score
+                bestd = d
+            }
+        }
+        if bestscore >= 4 && bestd != 0 {
+            if bestd > 0 {
+                let mut_dd = bestd
+                if j + mut_dd > Ci { mut_dd = Ci - j }
+                if mut_dd < 1 { mut_dd = 1 }
+                del += mut_dd.to_u64()
+                diffs += 1
+                j += mut_dd
+            } else {
+                let mut_dd = -bestd
+                if i + mut_dd > Li { mut_dd = Li - i }
+                ins += mut_dd.to_u64()
+                diffs += 1
+                i += mut_dd
+            }
+        } else {
+            if j < 0 || j >= Ci {
+                ins += 1
+                diffs += 1
+                i += 1
+            } else {
+                sub += 1
+                diffs += 1
+                i += 1
+                j += 1
+                aligned += 1
+            }
+        }
+    }
+    AlignRes { matches: matches, aligned: aligned, diffs: diffs, ins: ins, del: del, sub: sub, end_i: i.to_u64(), end_j: j }
+}
+
+priv fn align_update(s: [u8], L: u64, c: [u8], C: u64, off: i64, mut cnts: Vec<Vec<u8>>, cid: u64) -> AlignRes {
+    let i: i64 = 0
+    let j: i64 = off
+    let Li = L.to_i64()
+    let Ci = C.to_i64()
+    let matches: u64 = 0
+    let aligned: u64 = 0
+    let diffs: u64 = 0
+    let ins: u64 = 0
+    let del: u64 = 0
+    let sub: u64 = 0
+    while i < Li {
+        if j >= 0 && j < Ci && s[i.to_u64()] == c[j.to_u64()] {
+            let b = base_code(s[i.to_u64()]).to_u64()
+            if b < 4 {
+                let idx = j.to_u64() * 4 + b
+                let v = cnts[cid][idx]
+                if v < 255 { cnts[cid].items.set(idx, v + 1) }
+            }
+            i += 1
+            j += 1
+            matches += 1
+            aligned += 1
+            continue
+        }
+        let bestd: i64 = 0
+        let bestscore: i64 = -1
+        for di in 0..7 {
+            let d = di.to_i64() - 3
+            let score: i64 = 0
+            for k in 0..10 {
+                let kk = k.to_i64()
+                let ii = i + kk
+                if ii >= Li { break }
+                let jj = j + d + kk
+                if jj >= 0 && jj < Ci && s[ii.to_u64()] == c[jj.to_u64()] { score += 1 }
+            }
+            let ad = if d < 0 { -d } else { d }
+            let bd = if bestd < 0 { -bestd } else { bestd }
+            if score > bestscore || (score == bestscore && ad < bd) {
+                bestscore = score
+                bestd = d
+            }
+        }
+        if bestscore >= 4 && bestd != 0 {
+            if bestd > 0 {
+                let mut_dd = bestd
+                if j + mut_dd > Ci { mut_dd = Ci - j }
+                if mut_dd < 1 { mut_dd = 1 }
+                del += mut_dd.to_u64()
+                diffs += 1
+                j += mut_dd
+            } else {
+                let mut_dd = -bestd
+                if i + mut_dd > Li { mut_dd = Li - i }
+                ins += mut_dd.to_u64()
+                diffs += 1
+                i += mut_dd
+            }
+        } else {
+            if j < 0 || j >= Ci {
+                ins += 1
+                diffs += 1
+                i += 1
+            } else {
+                let b = base_code(s[i.to_u64()]).to_u64()
+                if b < 4 {
+                    let idx = j.to_u64() * 4 + b
+                    let v = cnts[cid][idx]
+                    if v < 255 { cnts[cid].items.set(idx, v + 1) }
+                }
+                sub += 1
+                diffs += 1
+                i += 1
+                j += 1
+                aligned += 1
+            }
+        }
+    }
+    AlignRes { matches: matches, aligned: aligned, diffs: diffs, ins: ins, del: del, sub: sub, end_i: i.to_u64(), end_j: j }
+}
+
+priv fn revcomp_into(s: [u8], L: u64, mut dst: Vec<u8>) {
+    dst.clear()
+    for t in 0..L {
+        let b = base_code(s[L - 1 - t])
+        dst.push(if b < 4 { base_char(3 - b) } else { 'N' })
+    }
+}
+
+priv fn refine_offset(s: [u8], L: u64, c: [u8], C: u64, off: i64) -> i64 {
+    let bestoff = off
+    let bestm: i64 = -1
+    let lim = if L < 100 { L } else { 100 }
+    for di in 0..17 {
+        let d = di.to_i64() - 8
+        let o = off + d
+        let m: i64 = 0
+        for k in 0..lim {
+            let j = o + k.to_i64()
+            if j >= 0 && j < C.to_i64() && s[k] == c[j.to_u64()] { m += 1 }
+        }
+        if m > bestm {
+            bestm = m
+            bestoff = o
+        }
+    }
+    bestoff
+}
+
+// ---------------- dict ----------------
+
+pub struct ConsDict {
+    seqs: Vec<u8>
+    offs: Vec<u64>
+    lens: Vec<u64>
+    n: u64
+    idx: MiniIndex
+    has_idx: bool
+}
+
+pub fn ConsDict.empty() -> ConsDict {
+    ConsDict {
+        seqs: Vec.new()
+        offs: Vec.new()
+        lens: Vec.new()
+        n: 0
+        idx: MiniIndex.empty()
+        has_idx: false
+    }
+}
+
+pub fn build_dict_index(mut d: ConsDict) {
+    let ix = MiniIndex.new()
+    d.idx = ix
+    d.has_idx = true
+    let mpos: Vec<u32> = Vec.with_capacity(4096)
+    let mkey: Vec<u64> = Vec.with_capacity(4096)
+    let kv: Vec<u64> = Vec.with_capacity(65536)
+    let kp: Vec<u32> = Vec.with_capacity(65536)
+    let dq: Vec<u32> = Vec.with_capacity(65536)
+    for cid in 0..d.n {
+        let co = d.offs[cid]
+        let cl = d.lens[cid]
+        let cs = d.seqs.view_of()[co..co + cl]
+        let nm = minimizers(cs, cl, mut mpos, mut mkey, mut kv, mut kp, mut dq)
+        for i in 0..nm {
+            d.idx.add(mkey[i], cid.to_u32(), mpos[i])
+        }
+    }
+}
+
+priv fn encode_dict(d: ConsDict, mut out: std.bytes.Bytes) fails { fqz6.codec.CodecError } {
+    fqz6.ovl.put_varint(mut out, d.n)
+    for cid in 0..d.n {
+        fqz6.ovl.put_varint(mut out, d.lens[cid])
+    }
+    if d.n == 0 { return }
+    let total: u64 = d.seqs.len()
+    let syms: Vec<u8> = Vec.with_capacity(total)
+    let lens: Vec<u64> = Vec.with_capacity(d.n)
+    let exc_pos: Vec<u64> = Vec.with_capacity(16)
+    let exc_val: Vec<u8> = Vec.with_capacity(16)
+    let g: u64 = 0
+    for cid in 0..d.n {
+        let cl = d.lens[cid]
+        lens.push(cl)
+        let co = d.offs[cid]
+        for i in 0..cl {
+            let ch = d.seqs[co + i]
+            let b = base_code(ch)
+            if b < 4 {
+                syms.push(b)
+            } else {
+                syms.push(0)
+                exc_pos.push(g)
+                exc_val.push(ch)
+            }
+            g += 1
+        }
+    }
+    let seq_out = std.bytes.Bytes.with_capacity(total)
+    fqz6.cons.encode_seq_smix(syms.view_of(), lens.view_of(), exc_pos.view_of(), exc_val.view_of(), mut seq_out)?
+    fqz6.ovl.put_varint(mut out, seq_out.len())
+    out.push_bytes(seq_out.view_of())
+}
+
+priv fn decode_dict(sec: [u8], mut pos: u64) -> ConsDict fails { fqz6.codec.CodecError } {
+    let n = fqz6.ovl.read_varint(sec, mut pos)?
+    if n > 10_000_000 { fail .Invalid { reason: "fastq" } }
+    let lens: Vec<u64> = Vec.with_capacity(n)
+    let total: u64 = 0
+    for _ in 0..n {
+        let L = fqz6.ovl.read_varint(sec, mut pos)?
+        lens.push(L)
+        total += L
+        if total > 2_000_000_000 { fail .Invalid { reason: "fastq" } }
+    }
+    let seqs: Vec<u8> = Vec.with_capacity(total)
+    if n > 0 {
+        let slen = fqz6.ovl.read_varint(sec, mut pos)?
+        if pos + slen > sec.len() { fail .Truncated }
+        let mut_sp: u64 = 0
+        let sout = fqz6.cons.decode_seq_smix(sec[pos..pos + slen], mut mut_sp, lens.view_of())?
+        if mut_sp != slen { fail .Invalid { reason: "fastq" } }
+        if sout.syms.len() != total { fail .Invalid { reason: "fastq" } }
+        for i in 0..total {
+            seqs.push(base_char(sout.syms[i]))
+        }
+        for e in 0..sout.exc_pos.len() {
+            let p = sout.exc_pos[e]
+            if p >= total { fail .Invalid { reason: "fastq" } }
+            seqs.items.set(p, sout.exc_val[e])
+        }
+        pos += slen
+    }
+    let offs: Vec<u64> = Vec.with_capacity(n)
+    let acc: u64 = 0
+    for cid in 0..n {
+        offs.push(acc)
+        acc += lens[cid]
+    }
+    ConsDict { seqs: seqs, offs: offs, lens: lens, n: n, idx: MiniIndex.empty(), has_idx: false }
+}
+
+pub fn decode_dict_from_seq_sec(sec: [u8]) -> ConsDict fails { fqz6.codec.CodecError } {
+    if sec.len() < 1 { fail .Truncated }
+    let flags = sec[0]
+    if (flags & DICT_FLAG_EMBED) == 0 { fail .Invalid { reason: "fastq" } }
+    let pos: u64 = 1
+    let dlen = fqz6.ovl.read_varint(sec, mut pos)?
+    if pos + dlen > sec.len() { fail .Truncated }
+    let mut_dp: u64 = 0
+    let d = decode_dict(sec[pos..pos + dlen], mut mut_dp)?
+    if mut_dp != dlen { fail .Invalid { reason: "fastq" } }
+    d
+}
+
+// ---------------- contig builder ----------------
+
+priv fn sort_order_by_len(mut order: Vec<u32>, lens: [u64]) {
+    let n = order.len()
+    if n <= 1 { return }
+    let tmp: Vec<u32> = Vec.filled<u32>(n, 0)
+    let width: u64 = 1
+    while width < n {
+        let left: u64 = 0
+        while left < n {
+            let mid = std.num.min(left + width, n)
+            let right = std.num.min(left + 2 * width, n)
+            let i: u64 = left
+            let j: u64 = mid
+            let k: u64 = left
+            while i < mid && j < right {
+                let li = lens[order[i].to_u64()]
+                let lj = lens[order[j].to_u64()]
+                if li >= lj {
+                    tmp.items.set(k, order[i])
+                    i += 1
+                } else {
+                    tmp.items.set(k, order[j])
+                    j += 1
+                }
+                k += 1
+            }
+            while i < mid {
+                tmp.items.set(k, order[i])
+                i += 1
+                k += 1
+            }
+            while j < right {
+                tmp.items.set(k, order[j])
+                j += 1
+                k += 1
+            }
+            left += 2 * width
+        }
+        for t in 0..n { order.items.set(t, tmp[t]) }
+        width *= 2
+    }
+}
+
+pub fn build_contigs(seqs: [u8], offs: [u64], lens: [u64], n: u64, thr_ext: u64, thr_map: u64) -> ConsDict {
+    let rix = MiniIndex.new()
+    let mpos: Vec<u32> = Vec.with_capacity(4096)
+    let mkey: Vec<u64> = Vec.with_capacity(4096)
+    let kv: Vec<u64> = Vec.with_capacity(65536)
+    let kp: Vec<u32> = Vec.with_capacity(65536)
+    let dq: Vec<u32> = Vec.with_capacity(65536)
+    for r in 0..n {
+        let ro = offs[r]
+        let L = lens[r]
+        let nm = minimizers(seqs[ro..ro + L], L, mut mpos, mut mkey, mut kv, mut kp, mut dq)
+        for i in 0..nm {
+            rix.add(mkey[i], r.to_u32(), mpos[i])
+        }
+    }
+    let order: Vec<u32> = Vec.with_capacity(n)
+    for r in 0..n { order.push(r.to_u32()) }
+    sort_order_by_len(mut order, lens)
+    let covered: Vec<u8> = Vec.filled<u8>(n, 0)
+    let c_seqs: Vec<Vec<u8>> = Vec.new()
+    let c_cnts: Vec<Vec<u8>> = Vec.new()
+    let c_lens: Vec<u64> = Vec.new()
+    let c_sup: Vec<u32> = Vec.new()
+    let cix = MiniIndex.new()
+    let votes = Votes.new()
+    let rc: Vec<u8> = Vec.with_capacity(4096)
+    for oi in 0..n {
+        let r = order[oi].to_u64()
+        if covered[r] != 0 { continue }
+        let ro = offs[r]
+        let L = lens[r]
+        let rs = seqs[ro..ro + L]
+        let mut_mapped = false
+        let mut_mapped_cid: u64 = 0
+        if cix.nocc > 0 {
+            let nm = minimizers(rs, L, mut mpos, mut mkey, mut kv, mut kp, mut dq)
+            votes.reset()
+            for i in 0..nm {
+                let h = mhash(mkey[i])
+                if cix.bcnt[h] > SKIP_THR { continue }
+                let mut_o = cix.head[h]
+                let lim: u64 = 0
+                while mut_o >= 0 && lim < SCAN_CAP {
+                    let o = mut_o.to_u64()
+                    if cix.keys[o] == mkey[i] {
+                        let cid = cix.ids[o].to_i32()
+                        let cp = cix.poss[o].to_i64()
+                        let mp = mpos[i].to_i64()
+                        votes.add(cid, (cp - mp).to_i32(), 0)
+                        votes.add(cid, (cp - (L.to_i64() - CONS_K.to_i64() - mp)).to_i32(), 1)
+                    }
+                    mut_o = cix.next[o]
+                    lim += 1
+                }
+            }
+            let (cid, off, str, cnt) = votes.best()
+            if cid >= 0 && cnt >= 2 {
+                let cid_u = cid.to_u64()
+                let co = cix.ids.len()
+                let _ = co
+                let cseq = c_seqs[cid_u].view_of()
+                let clen = c_lens[cid_u]
+                let rs2 = if str == 0 { rs } else { revcomp_into(rs, L, mut rc); rc.view_of()[0..L] }
+                let boff = refine_offset(rs2, L, cseq, clen, off.to_i64())
+                let ar = align_greedy(rs2, L, cseq, clen, boff)
+                if ar.aligned >= L / 2 && ar.matches * 100 >= ar.aligned * thr_map {
+                    mut_mapped = true
+                    mut_mapped_cid = cid_u
+                }
+            }
+        }
+        if mut_mapped {
+            covered.items.set(r, 1)
+            if mut_mapped_cid < c_sup.len() { c_sup.items.set(mut_mapped_cid, c_sup[mut_mapped_cid] + 1) }
+            continue
+        }
+        // seed new contig
+        let new_seq: Vec<u8> = Vec.with_capacity(L + 1024)
+        for i in 0..L { new_seq.push(rs[i]) }
+        let new_cnt: Vec<u8> = Vec.filled<u8>(L * 4, 0)
+        for i in 0..L {
+            let b = base_code(rs[i])
+            if b < 4 { new_cnt.items.set(i * 4 + b.to_u64(), 1) }
+        }
+        c_seqs.push(move new_seq)
+        c_cnts.push(move new_cnt)
+        c_lens.push(L)
+        c_sup.push(1)
+        let myid = c_seqs.len() - 1
+        covered.items.set(r, 1)
+        for dir in 0..2 {
+            for _ in 0..5000 {
+                let clen = c_lens[myid]
+                let qlen = if clen < 400 { clen } else { 400 }
+                let qbase = if dir == 0 { clen - qlen } else { 0 }
+                let qs = c_seqs[myid].view_of()[qbase..qbase + qlen]
+                let qm = minimizers(qs, qlen, mut mpos, mut mkey, mut kv, mut kp, mut dq)
+                votes.reset()
+                for i in 0..qm {
+                    let h = mhash(mkey[i])
+                    if rix.bcnt[h] > EXT_SKIP_THR { continue }
+                    let mut_o = rix.head[h]
+                    let lim: u64 = 0
+                    while mut_o >= 0 && lim < SCAN_CAP {
+                        let o = mut_o.to_u64()
+                        if rix.keys[o] == mkey[i] {
+                            let rid = rix.ids[o].to_u64()
+                            if covered[rid] == 0 {
+                                let rp = rix.poss[o].to_i64()
+                                let mp = mpos[i].to_i64()
+                                let qpos = qbase.to_i64() + mp
+                                votes.add(rid.to_i32(), (qpos - rp).to_i32(), 0)
+                                votes.add(rid.to_i32(), (qpos - (lens[rid].to_i64() - CONS_K.to_i64() - rp)).to_i32(), 1)
+                            }
+                        }
+                        mut_o = rix.next[o]
+                        lim += 1
+                    }
+                }
+                let (rid_i, off, str, cnt) = votes.best()
+                if rid_i < 0 || cnt < 2 { break }
+                let rid = rid_i.to_u64()
+                let Lr = lens[rid]
+                let rro = offs[rid]
+                let rs2 = if str == 0 { seqs[rro..rro + Lr] } else { revcomp_into(seqs[rro..rro + Lr], Lr, mut rc); rc.view_of()[0..Lr] }
+                let boff = refine_offset(rs2, Lr, c_seqs[myid].view_of(), clen, off.to_i64())
+                let ar = align_update(rs2, Lr, c_seqs[myid].view_of(), clen, boff, mut c_cnts, myid)
+                if ar.aligned < 50 || ar.matches * 100 < ar.aligned * thr_ext { break }
+                let mut_extended = false
+                if dir == 0 {
+                    if ar.end_j >= clen.to_i64() && ar.end_i < Lr {
+                        let oh = Lr - ar.end_i
+                        if oh > 0 && oh < 2000 {
+                            for t in 0..oh { c_seqs[myid].push(rs2[ar.end_i + t]) }
+                            let old_len = c_cnts[myid].len()
+                            for _ in 0..oh * 4 { c_cnts[myid].push(0) }
+                            for t in 0..oh {
+                                let b = base_code(rs2[ar.end_i + t])
+                                if b < 4 { c_cnts[myid].items.set(old_len + t * 4 + b.to_u64(), 1) }
+                            }
+                            c_lens.items.set(myid, clen + oh)
+                            covered.items.set(rid, 1)
+                            c_sup.items.set(myid, c_sup[myid] + 1)
+                            mut_extended = true
+                        }
+                    }
+                } else {
+                    if boff < 0 {
+                        let mut_oh = -boff
+                        if mut_oh > Lr.to_i64() { mut_oh = Lr.to_i64() }
+                        let oh = mut_oh.to_u64()
+                        if oh > 0 && oh < 2000 {
+                            let old_seq = c_seqs[myid]
+                            let old_cnt = c_cnts[myid]
+                            let ns: Vec<u8> = Vec.with_capacity(clen + oh + 1024)
+                            for t in 0..oh { ns.push(rs2[t]) }
+                            for t in 0..clen { ns.push(old_seq[t]) }
+                            let nc: Vec<u8> = Vec.filled<u8>((clen + oh) * 4, 0)
+                            for t in 0..oh {
+                                let b = base_code(rs2[t])
+                                if b < 4 { nc.items.set(t * 4 + b.to_u64(), 1) }
+                            }
+                            for t in 0..clen * 4 { nc.items.set(oh * 4 + t, old_cnt[t]) }
+                            c_seqs.items.set(myid, move ns)
+                            c_cnts.items.set(myid, move nc)
+                            c_lens.items.set(myid, clen + oh)
+                            covered.items.set(rid, 1)
+                            c_sup.items.set(myid, c_sup[myid] + 1)
+                            mut_extended = true
+                        }
+                    }
+                }
+                if !mut_extended { break }
+            }
+        }
+        // finalize consensus
+        let clen = c_lens[myid]
+        for i in 0..clen {
+            let p = i * 4
+            let c0 = c_cnts[myid][p].to_u64()
+            let c1 = c_cnts[myid][p + 1].to_u64()
+            let c2 = c_cnts[myid][p + 2].to_u64()
+            let c3 = c_cnts[myid][p + 3].to_u64()
+            let mut_best: u64 = 0
+            let mut_bv = c0
+            if c1 > mut_bv { mut_bv = c1; mut_best = 1 }
+            if c2 > mut_bv { mut_bv = c2; mut_best = 2 }
+            if c3 > mut_bv { mut_bv = c3; mut_best = 3 }
+            if mut_bv > 0 {
+                c_seqs[myid].items.set(i, base_char(mut_best.to_u8()))
+            }
+        }
+        // add contig minimizers to index
+        let cm = minimizers(c_seqs[myid].view_of(), clen, mut mpos, mut mkey, mut kv, mut kp, mut dq)
+        for i in 0..cm {
+            cix.add(mkey[i], myid.to_u32(), mpos[i])
+        }
+    }
+    // flatten
+    let total: u64 = 0
+    for cid in 0..c_seqs.len() {
+        if c_sup[cid].to_u64() >= CONS_MIN_SUPPORT { total += c_lens[cid] }
+    }
+    let fseqs: Vec<u8> = Vec.with_capacity(total)
+    let foffs: Vec<u64> = Vec.with_capacity(c_seqs.len())
+    let flens: Vec<u64> = Vec.with_capacity(c_seqs.len())
+    let acc: u64 = 0
+    for cid in 0..c_seqs.len() {
+        if c_sup[cid].to_u64() < CONS_MIN_SUPPORT { continue }
+        foffs.push(acc)
+        let cl = c_lens[cid]
+        flens.push(cl)
+        for t in 0..cl { fseqs.push(c_seqs[cid][t]) }
+        acc += cl
+    }
+    ConsDict { seqs: fseqs, offs: foffs, lens: flens, n: flens.len(), idx: MiniIndex.empty(), has_idx: false }
+}
+
+// ---------------- event walkers ----------------
+
+priv fn count_events(s: [u8], L: u64, c: [u8], C: u64, off: u64) -> u64 {
+    let i: i64 = 0
+    let j: i64 = off.to_i64()
+    let Li = L.to_i64()
+    let Ci = C.to_i64()
+    let ev: u64 = 0
+    if j < 0 {
+        let dd = if -j < Li { -j } else { Li }
+        ev += 1
+        i += dd
+        j = 0
+    }
+    if j >= Ci {
+        if i < Li { ev += 1 }
+        return ev
+    }
+    while i < Li {
+        if j < Ci && s[i.to_u64()] == c[j.to_u64()] {
+            i += 1
+            j += 1
+            continue
+        }
+        if j >= Ci {
+            ev += 1
+            break
+        }
+        let bestd: i64 = 0
+        let bestscore: i64 = -1
+        for di in 0..7 {
+            let d = di.to_i64() - 3
+            let score: i64 = 0
+            for k in 0..10 {
+                let kk = k.to_i64()
+                let ii = i + kk
+                if ii >= Li { break }
+                let jj = j + d + kk
+                if jj >= 0 && jj < Ci && s[ii.to_u64()] == c[jj.to_u64()] { score += 1 }
+            }
+            let ad = if d < 0 { -d } else { d }
+            let bd = if bestd < 0 { -bestd } else { bestd }
+            if score > bestscore || (score == bestscore && ad < bd) {
+                bestscore = score
+                bestd = d
+            }
+        }
+        if bestscore >= 4 && bestd != 0 {
+            if bestd > 0 {
+                let mut_dd = bestd
+                if j + mut_dd > Ci { mut_dd = Ci - j }
+                if mut_dd < 1 { mut_dd = 1 }
+                j += mut_dd
+                ev += 1
+            } else {
+                let mut_dd = -bestd
+                if i + mut_dd > Li { mut_dd = Li - i }
+                i += mut_dd
+                ev += 1
+            }
+        } else {
+            if j < 0 || j >= Ci {
+                i += 1
+                ev += 1
+            } else {
+                i += 1
+                j += 1
+                ev += 1
+            }
+        }
+    }
+    ev
+}
+
+priv fn enc_ins_bases(mut e: REnc, mut probs: Vec<u16>, s: [u8], start: u64, count: u64) {
+    let mut_pb: u64 = 4
+    for t in 0..count {
+        let b = base_code(s[start + t]).to_u32()
+        enc_tree3(mut e, mut probs, P_INSB + mut_pb * 8, b)
+        mut_pb = b.to_u64()
+    }
+}
+
+priv fn enc_events(mut e: REnc, mut probs: Vec<u16>, s: [u8], L: u64, c: [u8], C: u64, off: u64, k: u8) {
+    let i: i64 = 0
+    let j: i64 = off.to_i64()
+    let Li = L.to_i64()
+    let Ci = C.to_i64()
+    let prev_op: u32 = 0
+    let skip: u64 = 0
+    if j < 0 {
+        let dd = if -j < Li { -j } else { Li }
+        enc_rice(mut e, mut probs, 0, k)
+        enc_tree2(mut e, mut probs, P_OP + prev_op.to_u64() * 4, OP_INS)
+        enc_len(mut e, mut probs, dd.to_u64())
+        enc_ins_bases(mut e, mut probs, s, 0, dd.to_u64())
+        i += dd
+        j = 0
+        prev_op = OP_INS
+    }
+    if j >= Ci {
+        if i < Li {
+            let dd = L - i.to_u64()
+            enc_rice(mut e, mut probs, 0, k)
+            enc_tree2(mut e, mut probs, P_OP + prev_op.to_u64() * 4, OP_INS)
+            enc_len(mut e, mut probs, dd)
+            enc_ins_bases(mut e, mut probs, s, i.to_u64(), dd)
+        }
+        return
+    }
+    while i < Li {
+        if j < Ci && s[i.to_u64()] == c[j.to_u64()] {
+            i += 1
+            j += 1
+            skip += 1
+            continue
+        }
+        if j >= Ci {
+            let dd = L - i.to_u64()
+            enc_rice(mut e, mut probs, skip, k)
+            enc_tree2(mut e, mut probs, P_OP + prev_op.to_u64() * 4, OP_INS)
+            enc_len(mut e, mut probs, dd)
+            enc_ins_bases(mut e, mut probs, s, i.to_u64(), dd)
+            return
+        }
+        let bestd: i64 = 0
+        let bestscore: i64 = -1
+        for di in 0..7 {
+            let d = di.to_i64() - 3
+            let score: i64 = 0
+            for kk in 0..10 {
+                let kki = kk.to_i64()
+                let ii = i + kki
+                if ii >= Li { break }
+                let jj = j + d + kki
+                if jj >= 0 && jj < Ci && s[ii.to_u64()] == c[jj.to_u64()] { score += 1 }
+            }
+            let ad = if d < 0 { -d } else { d }
+            let bd = if bestd < 0 { -bestd } else { bestd }
+            if score > bestscore || (score == bestscore && ad < bd) {
+                bestscore = score
+                bestd = d
+            }
+        }
+        if bestscore >= 4 && bestd != 0 {
+            if bestd > 0 {
+                let mut_dd = bestd
+                if j + mut_dd > Ci { mut_dd = Ci - j }
+                if mut_dd < 1 { mut_dd = 1 }
+                enc_rice(mut e, mut probs, skip, k)
+                enc_tree2(mut e, mut probs, P_OP + prev_op.to_u64() * 4, OP_DEL)
+                enc_len(mut e, mut probs, mut_dd.to_u64())
+                j += mut_dd
+                skip = 0
+                prev_op = OP_DEL
+            } else {
+                let mut_dd = -bestd
+                if i + mut_dd > Li { mut_dd = Li - i }
+                enc_rice(mut e, mut probs, skip, k)
+                enc_tree2(mut e, mut probs, P_OP + prev_op.to_u64() * 4, OP_INS)
+                enc_len(mut e, mut probs, mut_dd.to_u64())
+                let mut_pb: u64 = 4
+                for t in 0..mut_dd {
+                    let b = base_code(s[i.to_u64() + t.to_u64()]).to_u32()
+                    enc_tree3(mut e, mut probs, P_INSB + mut_pb * 8, b)
+                    mut_pb = b.to_u64()
+                }
+                i += mut_dd
+                skip = 0
+                prev_op = OP_INS
+            }
+        } else {
+            if j < 0 || j >= Ci {
+                enc_rice(mut e, mut probs, skip, k)
+                enc_tree2(mut e, mut probs, P_OP + prev_op.to_u64() * 4, OP_INS)
+                enc_len(mut e, mut probs, 1)
+                let b = base_code(s[i.to_u64()]).to_u32()
+                enc_tree3(mut e, mut probs, P_INSB + 4 * 8, b)
+                i += 1
+                skip = 0
+                prev_op = OP_INS
+            } else {
+                enc_rice(mut e, mut probs, skip, k)
+                enc_tree2(mut e, mut probs, P_OP + prev_op.to_u64() * 4, OP_SUB)
+                let cb = base_code(c[j.to_u64()]).to_u64()
+                let rb = base_code(s[i.to_u64()]).to_u32()
+                enc_tree3(mut e, mut probs, P_SUB + cb * 8, rb)
+                if rb == 4 {
+                    enc_byte(mut e, mut probs, P_ESC, s[i.to_u64()].to_u32())
+                }
+                i += 1
+                j += 1
+                skip = 0
+                prev_op = OP_SUB
+            }
+        }
+    }
+}
+
+priv fn dec_events(mut d: RDec, mut probs: Vec<u16>, mut s: Vec<u8>, L: u64, c: [u8], C: u64, off: u64, nd: u64, k: u8) fails { fqz6.codec.CodecError } {
+    let i: u64 = 0
+    let j: u64 = off
+    let prev_op: u32 = 0
+    for _ in 0..nd {
+        let skip = dec_rice(mut d, mut probs, k)
+        if j + skip > C || i + skip > L { fail .Invalid { reason: "fastq" } }
+        for t in 0..skip { s.items.set(i + t, c[j + t]) }
+        i += skip
+        j += skip
+        let op = dec_tree2(mut d, mut probs, P_OP + prev_op.to_u64() * 4)
+        if op == OP_SUB {
+            if j >= C || i >= L { fail .Invalid { reason: "fastq" } }
+            let cb = base_code(c[j]).to_u64()
+            let rb = dec_tree3(mut d, mut probs, P_SUB + cb * 8)
+            if rb == 4 {
+                let ch = dec_byte(mut d, mut probs, P_ESC).to_u8()
+                s.items.set(i, ch)
+            } else {
+                s.items.set(i, base_char(rb.to_u8()))
+            }
+            i += 1
+            j += 1
+            prev_op = OP_SUB
+        } else if op == OP_INS {
+            let kk = dec_len(mut d, mut probs)
+            if i + kk > L { fail .Invalid { reason: "fastq" } }
+            let mut_pb: u64 = 4
+            for t in 0..kk {
+                let rb = dec_tree3(mut d, mut probs, P_INSB + mut_pb * 8)
+                if rb == 4 {
+                    let ch = dec_byte(mut d, mut probs, P_ESC).to_u8()
+                    s.items.set(i + t, ch)
+                    mut_pb = 4
+                } else {
+                    s.items.set(i + t, base_char(rb.to_u8()))
+                    mut_pb = rb.to_u64()
+                }
+            }
+            i += kk
+            prev_op = OP_INS
+        } else if op == OP_DEL {
+            let kk = dec_len(mut d, mut probs)
+            if j + kk > C { fail .Invalid { reason: "fastq" } }
+            j += kk
+            prev_op = OP_DEL
+        } else {
+            fail .Invalid { reason: "fastq" }
+        }
+    }
+    let rem = L - i
+    if j + rem > C { fail .Invalid { reason: "fastq" } }
+    for t in 0..rem { s.items.set(i + t, c[j + t]) }
+}
+
+priv fn diff_k(L: u64, nd: u64) -> u8 {
+    let mean = L / (nd + 1)
+    let b = fqz6.util.bits_for(mean)
+    let k = if b > 2 { b - 1 } else { 2 }
+    if k > 8 { 8 } else { k }
+}
+
+// ---------------- consensus polishing ----------------
+
+pub fn polish_dict(mut d: ConsDict, seqs: [u8], offs: [u64], lens: [u64]) {
+    if d.n == 0 || d.seqs.len() == 0 { return }
+    let nb = d.seqs.len()
+    let votes = Vec.filled<u8>(nb * 4, 0)
+    for cid in 0..d.n {
+        let co = d.offs[cid]
+        let cl = d.lens[cid]
+        for i in 0..cl {
+            let b = base_code(d.seqs[co + i]).to_u64()
+            if b < 4 { votes.items.set((co + i) * 4 + b, 1) }
+        }
+    }
+    let mpos: Vec<u32> = Vec.with_capacity(4096)
+    let mkey: Vec<u64> = Vec.with_capacity(4096)
+    let kv: Vec<u64> = Vec.with_capacity(65536)
+    let kp: Vec<u32> = Vec.with_capacity(65536)
+    let dq: Vec<u32> = Vec.with_capacity(65536)
+    let v = Votes.new()
+    let rc: Vec<u8> = Vec.with_capacity(4096)
+    let nreads = lens.len()
+    for r in 0..nreads {
+        let ro = offs[r]
+        let L = lens[r]
+        let rs = seqs[ro..ro + L]
+        let nm = minimizers(rs, L, mut mpos, mut mkey, mut kv, mut kp, mut dq)
+        let mut_cid: i64 = -1
+        let mut_off: i64 = 0
+        let mut_str: u8 = 0
+        for pass in 0..2 {
+            v.reset()
+            for i in 0..nm {
+                let h = mhash(mkey[i])
+                if pass == 0 && d.idx.bcnt[h] > SKIP_THR { continue }
+                let mut_o = d.idx.head[h]
+                let lim: u64 = 0
+                let cap = if pass == 0 { SCAN_CAP } else { FALLBACK_CAP }
+                while mut_o >= 0 && lim < cap {
+                    let o = mut_o.to_u64()
+                    if d.idx.keys[o] == mkey[i] {
+                        let cid = d.idx.ids[o].to_i32()
+                        let cp = d.idx.poss[o].to_i64()
+                        let mp = mpos[i].to_i64()
+                        v.add(cid, (cp - mp).to_i32(), 0)
+                        v.add(cid, (cp - (L.to_i64() - CONS_K.to_i64() - mp)).to_i32(), 1)
+                    }
+                    mut_o = d.idx.next[o]
+                    lim += 1
+                }
+            }
+            let (cid_i, off, str, cnt) = v.best()
+            if cid_i < 0 || cnt < 2 { continue }
+            let cid = cid_i.to_u64()
+            if cid >= d.n { continue }
+            let co = d.offs[cid]
+            let cl = d.lens[cid]
+            let cseq = d.seqs.view_of()[co..co + cl]
+            let rs2 = if str == 0 { rs } else { revcomp_into(rs, L, mut rc); rc.view_of()[0..L] }
+            let boff = refine_offset(rs2, L, cseq, cl, off.to_i64())
+            let ar = align_greedy(rs2, L, cseq, cl, boff)
+            if ar.aligned >= L / 2 && ar.matches * 100 >= ar.aligned * CONS_THR_MAP {
+                mut_cid = cid.to_i64()
+                mut_off = boff
+                mut_str = str
+                break
+            }
+        }
+        if mut_cid < 0 { continue }
+        let cid = mut_cid.to_u64()
+        let co = d.offs[cid]
+        let cl = d.lens[cid]
+        let cseq = d.seqs.view_of()[co..co + cl]
+        let rs2 = if mut_str == 0 { rs } else { rc.view_of()[0..L] }
+        let i: i64 = 0
+        let j: i64 = mut_off
+        let Li = L.to_i64()
+        let Ci = cl.to_i64()
+        if j < 0 {
+            let dd = if -j < Li { -j } else { Li }
+            i += dd
+            j = 0
+        }
+        while i < Li {
+            if j >= 0 && j < Ci && rs2[i.to_u64()] == cseq[j.to_u64()] {
+                let b = base_code(rs2[i.to_u64()]).to_u64()
+                if b < 4 {
+                    let idx = (co + j.to_u64()) * 4 + b
+                    let c = votes[idx]
+                    if c < 255 { votes.items.set(idx, c + 1) }
+                }
+                i += 1
+                j += 1
+                continue
+            }
+            if j >= Ci { break }
+            let bestd: i64 = 0
+            let bestscore: i64 = -1
+            for di in 0..7 {
+                let dd = di.to_i64() - 3
+                let score: i64 = 0
+                for kk in 0..10 {
+                    let kki = kk.to_i64()
+                    let ii = i + kki
+                    if ii >= Li { break }
+                    let jj = j + dd + kki
+                    if jj >= 0 && jj < Ci && rs2[ii.to_u64()] == cseq[jj.to_u64()] { score += 1 }
+                }
+                let ad = if dd < 0 { -dd } else { dd }
+                let bd = if bestd < 0 { -bestd } else { bestd }
+                if score > bestscore || (score == bestscore && ad < bd) {
+                    bestscore = score
+                    bestd = dd
+                }
+            }
+            if bestscore >= 4 && bestd != 0 {
+                if bestd > 0 {
+                    let mut_dd = bestd
+                    if j + mut_dd > Ci { mut_dd = Ci - j }
+                    if mut_dd < 1 { mut_dd = 1 }
+                    j += mut_dd
+                } else {
+                    let mut_dd = -bestd
+                    if i + mut_dd > Li { mut_dd = Li - i }
+                    i += mut_dd
+                }
+            } else {
+                if j < 0 || j >= Ci {
+                    i += 1
+                } else {
+                    let b = base_code(rs2[i.to_u64()]).to_u64()
+                    if b < 4 {
+                        let idx = (co + j.to_u64()) * 4 + b
+                        let c = votes[idx]
+                        if c < 255 { votes.items.set(idx, c + 1) }
+                    }
+                    i += 1
+                    j += 1
+                }
+            }
+        }
+    }
+    for cid in 0..d.n {
+        let co = d.offs[cid]
+        let cl = d.lens[cid]
+        for i in 0..cl {
+            let base = (co + i) * 4
+            let c0 = votes[base].to_u64()
+            let c1 = votes[base + 1].to_u64()
+            let c2 = votes[base + 2].to_u64()
+            let c3 = votes[base + 3].to_u64()
+            let orig = base_code(d.seqs[co + i]).to_u64()
+            let best: u64 = 0
+            let bestc = c0
+            if c1 > bestc { best = 1; bestc = c1 }
+            if c2 > bestc { best = 2; bestc = c2 }
+            if c3 > bestc { best = 3; bestc = c3 }
+            if best != orig && bestc >= 2 {
+                d.seqs.items.set(co + i, base_char(best.to_u8()))
+            }
+        }
+    }
+}
+
+// ---------------- sequence section ----------------
+
+priv fn build_prime_syms(dict: ConsDict, mut ps: Vec<u8>, mut pl: Vec<u64>) {
+    for cid in 0..dict.n {
+        let co = dict.offs[cid]
+        let cl = dict.lens[cid]
+        pl.push(cl)
+        for i in 0..cl {
+            let b = base_code(dict.seqs[co + i])
+            ps.push(if b < 4 { b } else { 0 })
+        }
+    }
+}
+
+priv fn encode_seq_sec(seqs: [u8], offs: [u64], lens: [u64], n: u64, dict: ConsDict, embed_dict: bool, uses_external: bool, thr_map: u64, mut out: std.bytes.Bytes) -> SeqStats {
+    let smix = fqz6.cons.SMix.new(seqs.len())
+    encode_seq_sec_state(seqs, offs, lens, n, dict, embed_dict, uses_external, thr_map, mut smix, mut out)
+}
+
+priv fn encode_seq_sec_state(seqs: [u8], offs: [u64], lens: [u64], n: u64, dict: ConsDict, embed_dict: bool, uses_external: bool, thr_map: u64, mut smix: fqz6.cons.SMix, mut out: std.bytes.Bytes) -> SeqStats {
+    let flags: u8 = (if embed_dict { DICT_FLAG_EMBED } else { 0 }) | (if uses_external { DICT_FLAG_EXTERNAL } else { 0 })
+    out.push_byte(flags)
+    if embed_dict {
+        let dict_sec = std.bytes.Bytes.with_capacity(1 << 16)
+        let _ = try { encode_dict(dict, mut dict_sec)?; true } catch { fqz6.codec.CodecError.Unsupported { .. } => false, fqz6.codec.CodecError.Invalid { .. } => false, fqz6.codec.CodecError.Truncated => false, fqz6.codec.CodecError.TooLarge => false, fqz6.codec.CodecError.ChecksumMismatch => false, fqz6.codec.CodecError.BadMagic => false, fqz6.codec.CodecError.BadVersion { .. } => false, fqz6.codec.CodecError.BadHeader { .. } => false }
+        fqz6.ovl.put_varint(mut out, dict_sec.len())
+        out.push_bytes(dict_sec.view_of())
+    }
+    let mapped_flag: Vec<u8> = Vec.filled<u8>(n, 0)
+    let m_cid: Vec<u32> = Vec.with_capacity(n)
+    let m_str: Vec<u8> = Vec.with_capacity(n)
+    let m_off: Vec<u64> = Vec.with_capacity(n)
+    let m_nd: Vec<u32> = Vec.with_capacity(n)
+    let raw_syms: Vec<u8> = Vec.with_capacity(seqs.len() / 4)
+    let raw_lens: Vec<u64> = Vec.with_capacity(n / 4)
+    let raw_exc_pos: Vec<u64> = Vec.with_capacity(16)
+    let raw_exc_val: Vec<u8> = Vec.with_capacity(16)
+    let mpos: Vec<u32> = Vec.with_capacity(4096)
+    let mkey: Vec<u64> = Vec.with_capacity(4096)
+    let kv: Vec<u64> = Vec.with_capacity(65536)
+    let kp: Vec<u32> = Vec.with_capacity(65536)
+    let dq: Vec<u32> = Vec.with_capacity(65536)
+    let votes = Votes.new()
+    let rc: Vec<u8> = Vec.with_capacity(4096)
+    let mapped: u64 = 0
+    let unmapped: u64 = 0
+    let diff_events: u64 = 0
+    let raw_base_off: u64 = 0
+    for r in 0..n {
+        let ro = offs[r]
+        let L = lens[r]
+        let rs = seqs[ro..ro + L]
+        let mut_found = false
+        if dict.n > 0 && dict.has_idx {
+            let nm = minimizers(rs, L, mut mpos, mut mkey, mut kv, mut kp, mut dq)
+            for pass in 0..2 {
+                if pass == 1 {
+                    votes.reset()
+                    for i in 0..nm {
+                        let h = mhash(mkey[i])
+                        let mut_o = dict.idx.head[h]
+                        let lim: u64 = 0
+                        while mut_o >= 0 && lim < FALLBACK_CAP {
+                            let o = mut_o.to_u64()
+                            if dict.idx.keys[o] == mkey[i] {
+                                let cid = dict.idx.ids[o].to_i32()
+                                let cp = dict.idx.poss[o].to_i64()
+                                let mp = mpos[i].to_i64()
+                                votes.add(cid, (cp - mp).to_i32(), 0)
+                                votes.add(cid, (cp - (L.to_i64() - CONS_K.to_i64() - mp)).to_i32(), 1)
+                            }
+                            mut_o = dict.idx.next[o]
+                            lim += 1
+                        }
+                    }
+                } else {
+                    votes.reset()
+                    for i in 0..nm {
+                        let h = mhash(mkey[i])
+                        if dict.idx.bcnt[h] > SKIP_THR { continue }
+                        let mut_o = dict.idx.head[h]
+                        let lim: u64 = 0
+                        while mut_o >= 0 && lim < SCAN_CAP {
+                            let o = mut_o.to_u64()
+                            if dict.idx.keys[o] == mkey[i] {
+                                let cid = dict.idx.ids[o].to_i32()
+                                let cp = dict.idx.poss[o].to_i64()
+                                let mp = mpos[i].to_i64()
+                                votes.add(cid, (cp - mp).to_i32(), 0)
+                                votes.add(cid, (cp - (L.to_i64() - CONS_K.to_i64() - mp)).to_i32(), 1)
+                            }
+                            mut_o = dict.idx.next[o]
+                            lim += 1
+                        }
+                    }
+                }
+                let (cid_i, off, str, cnt) = votes.best()
+                if cid_i < 0 || cnt < 2 { continue }
+                let cid = cid_i.to_u64()
+                if cid >= dict.n { continue }
+                let co = dict.offs[cid]
+                let clen = dict.lens[cid]
+                let cseq = dict.seqs.view_of()[co..co + clen]
+                let rs2 = if str == 0 { rs } else { revcomp_into(rs, L, mut rc); rc.view_of()[0..L] }
+                let boff = refine_offset(rs2, L, cseq, clen, off.to_i64())
+                let ar = align_greedy(rs2, L, cseq, clen, boff)
+                if ar.aligned >= L / 2 && ar.matches * 100 >= ar.aligned * thr_map {
+                    mut_found = true
+                    let off_norm = if boff < 0 { 0 } else { boff.to_u64() }
+                    let nd = count_events(rs2, L, cseq, clen, off_norm)
+                    m_cid.push(cid.to_u32())
+                    m_str.push(str)
+                    m_off.push(off_norm)
+                    m_nd.push(nd.to_u32())
+                    diff_events += nd
+                    break
+                }
+            }
+        }
+        if mut_found {
+            mapped_flag.items.set(r, 1)
+            mapped += 1
+        } else {
+            unmapped += 1
+            raw_lens.push(L)
+            for i in 0..L {
+                let ch = rs[i]
+                let b = base_code(ch)
+                if b < 4 {
+                    raw_syms.push(b)
+                } else {
+                    raw_syms.push(0)
+                    raw_exc_pos.push(raw_base_off + i)
+                    raw_exc_val.push(ch)
+                }
+            }
+            raw_base_off += L
+        }
+    }
+    // meta
+    let meta = std.bytes.Bytes.with_capacity(n * 8)
+    let nbytes = (n + 7) / 8
+    for bi in 0..nbytes {
+        let v: u8 = 0
+        for t in 0..8 {
+            let r = bi * 8 + t
+            if r < n && mapped_flag[r] != 0 {
+                v |= ((1u64 << t) & 255).to_u8()
+            }
+        }
+        meta.push_byte(v)
+    }
+    fqz6.ovl.put_varint(mut meta, mapped)
+    for i in 0..m_cid.len() {
+        fqz6.ovl.put_varint(mut meta, m_cid[i].to_u64())
+    }
+    let sb = (mapped + 7) / 8
+    for bi in 0..sb {
+        let v: u8 = 0
+        for t in 0..8 {
+            let i = bi * 8 + t
+            if i < mapped && m_str[i] != 0 {
+                v |= ((1u64 << t) & 255).to_u8()
+            }
+        }
+        meta.push_byte(v)
+    }
+    for i in 0..m_off.len() {
+        fqz6.ovl.put_varint(mut meta, m_off[i])
+    }
+    for i in 0..m_nd.len() {
+        fqz6.ovl.put_varint(mut meta, m_nd[i].to_u64())
+    }
+    // raw sequence stream
+    let raw_sec = std.bytes.Bytes.with_capacity(raw_syms.len() / 2 + 64)
+    if raw_lens.len() > 0 {
+        let prime_syms: Vec<u8> = Vec.with_capacity(dict.seqs.len())
+        let prime_lens: Vec<u64> = Vec.with_capacity(dict.n)
+        if dict.n > 0 { build_prime_syms(dict, mut prime_syms, mut prime_lens) }
+        let _ = try { fqz6.cons.encode_seq_smix_state(raw_syms.view_of(), raw_lens.view_of(), raw_exc_pos.view_of(), raw_exc_val.view_of(), prime_syms.view_of(), prime_lens.view_of(), mut smix, mut raw_sec)?; true } catch { fqz6.codec.CodecError.Unsupported { .. } => false, fqz6.codec.CodecError.Invalid { .. } => false, fqz6.codec.CodecError.Truncated => false, fqz6.codec.CodecError.TooLarge => false, fqz6.codec.CodecError.ChecksumMismatch => false, fqz6.codec.CodecError.BadMagic => false, fqz6.codec.CodecError.BadVersion { .. } => false, fqz6.codec.CodecError.BadHeader { .. } => false }
+    }
+    // diff stream
+    let e = REnc.new()
+    let probs: Vec<u16> = Vec.filled<u16>(P_TOTAL, 2048)
+    let mut_mi: u64 = 0
+    for r in 0..n {
+        if mapped_flag[r] == 0 { continue }
+        let ro = offs[r]
+        let L = lens[r]
+        let rs = seqs[ro..ro + L]
+        let cid = m_cid[mut_mi].to_u64()
+        let str = m_str[mut_mi]
+        let off = m_off[mut_mi]
+        let nd = m_nd[mut_mi].to_u64()
+        let co = dict.offs[cid]
+        let clen = dict.lens[cid]
+        let cseq = dict.seqs.view_of()[co..co + clen]
+        let rs2 = if str == 0 { rs } else { revcomp_into(rs, L, mut rc); rc.view_of()[0..L] }
+        let k = diff_k(L, nd)
+        enc_events(mut e, mut probs, rs2, L, cseq, clen, off, k)
+        mut_mi += 1
+    }
+    e.finish()
+    fqz6.ovl.put_varint(mut out, meta.len())
+    out.push_bytes(meta.view_of())
+    fqz6.ovl.put_varint(mut out, raw_sec.len())
+    out.push_bytes(raw_sec.view_of())
+    fqz6.ovl.put_varint(mut out, e.out.len())
+    out.push_bytes(e.out.view_of())
+    SeqStats { mapped: mapped, unmapped: unmapped, contigs: dict.n, contig_bases: dict.seqs.len(), diff_events: diff_events }
+}
+
+pub fn decode_seq_sec(sec: [u8], n: u64, lens: [u64], ext_dict: ConsDict, mut seq_buf: Vec<u8>) fails { fqz6.codec.CodecError } {
+    let smix = fqz6.cons.SMix.new(0)
+    decode_seq_sec_state(sec, n, lens, ext_dict, mut smix, mut seq_buf)?
+}
+
+pub fn decode_seq_sec_state(sec: [u8], n: u64, lens: [u64], ext_dict: ConsDict, mut smix: fqz6.cons.SMix, mut seq_buf: Vec<u8>) fails { fqz6.codec.CodecError } {
+    if sec.len() < 1 { fail .Truncated }
+    let pos: u64 = 0
+    let flags = sec[pos]
+    pos += 1
+    if (flags & ~(DICT_FLAG_EMBED | DICT_FLAG_EXTERNAL)) != 0 { fail .Invalid { reason: "fastq" } }
+    let embed = (flags & DICT_FLAG_EMBED) != 0
+    let external = (flags & DICT_FLAG_EXTERNAL) != 0
+    if embed {
+        let dlen = fqz6.ovl.read_varint(sec, mut pos)?
+        if pos + dlen > sec.len() { fail .Truncated }
+        let mut_dp: u64 = 0
+        let d = decode_dict(sec[pos..pos + dlen], mut mut_dp)?
+        if mut_dp != dlen { fail .Invalid { reason: "fastq" } }
+        pos += dlen
+        decode_seq_sec_body(sec, mut pos, n, lens, d, mut smix, mut seq_buf)?
+    } else if external {
+        if ext_dict.n == 0 { fail .Invalid { reason: "fastq" } }
+        decode_seq_sec_body(sec, mut pos, n, lens, ext_dict, mut smix, mut seq_buf)?
+    } else {
+        fail .Invalid { reason: "fastq" }
+    }
+}
+
+priv fn decode_seq_sec_body(sec: [u8], mut pos: u64, n: u64, lens: [u64], dict: ConsDict, mut smix: fqz6.cons.SMix, mut seq_buf: Vec<u8>) fails { fqz6.codec.CodecError } {
+    let meta_len = fqz6.ovl.read_varint(sec, mut pos)?
+    if pos + meta_len > sec.len() { fail .Truncated }
+    let meta = sec[pos..pos + meta_len]
+    pos += meta_len
+    let raw_len = fqz6.ovl.read_varint(sec, mut pos)?
+    if pos + raw_len > sec.len() { fail .Truncated }
+    let raw_sec = sec[pos..pos + raw_len]
+    pos += raw_len
+    let diff_len = fqz6.ovl.read_varint(sec, mut pos)?
+    if pos + diff_len > sec.len() { fail .Truncated }
+    let diff_sec = sec[pos..pos + diff_len]
+    pos += diff_len
+    if pos != sec.len() { fail .Invalid { reason: "fastq" } }
+    // parse meta
+    let mp: u64 = 0
+    let nbytes = (n + 7) / 8
+    if mp + nbytes > meta.len() { fail .Truncated }
+    let bitmap = meta[mp..mp + nbytes]
+    mp += nbytes
+    let mapped = fqz6.ovl.read_varint(meta, mut mp)?
+    if mapped > n { fail .Invalid { reason: "fastq" } }
+    let m_cid: Vec<u32> = Vec.with_capacity(mapped)
+    for _ in 0..mapped {
+        let v = fqz6.ovl.read_varint(meta, mut mp)?
+        if v >= dict.n { fail .Invalid { reason: "fastq" } }
+        m_cid.push(v.to_u32())
+    }
+    let sb = (mapped + 7) / 8
+    if mp + sb > meta.len() { fail .Truncated }
+    let strbits = meta[mp..mp + sb]
+    mp += sb
+    let m_off: Vec<u64> = Vec.with_capacity(mapped)
+    for _ in 0..mapped {
+        let v = fqz6.ovl.read_varint(meta, mut mp)?
+        m_off.push(v)
+    }
+    let m_nd: Vec<u32> = Vec.with_capacity(mapped)
+    for _ in 0..mapped {
+        let v = fqz6.ovl.read_varint(meta, mut mp)?
+        m_nd.push(v.to_u32())
+    }
+    if mp != meta.len() { fail .Invalid { reason: "fastq" } }
+    // raw unmapped sequences
+    let raw_lens: Vec<u64> = Vec.with_capacity(n - mapped)
+    for r in 0..n {
+        let bit = (bitmap[r >> 3].to_u64() >> (r & 7)) & 1
+        if bit == 0 { raw_lens.push(lens[r]) }
+    }
+    let raw_ascii: Vec<u8> = Vec.with_capacity(if raw_lens.len() > 0 { raw_len * 2 } else { 0 })
+    if raw_lens.len() > 0 {
+        let mut_rp: u64 = 0
+        let prime_syms: Vec<u8> = Vec.with_capacity(dict.seqs.len())
+        let prime_lens: Vec<u64> = Vec.with_capacity(dict.n)
+        if dict.n > 0 { build_prime_syms(dict, mut prime_syms, mut prime_lens) }
+        let sout = fqz6.cons.decode_seq_smix_state(raw_sec, mut mut_rp, raw_lens.view_of(), prime_syms.view_of(), prime_lens.view_of(), mut smix)?
+        if mut_rp != raw_len { fail .Invalid { reason: "fastq" } }
+        let total_raw: u64 = 0
+        for L in raw_lens { total_raw += L }
+        if sout.syms.len() != total_raw { fail .Invalid { reason: "fastq" } }
+        for i in 0..total_raw { raw_ascii.push(base_char(sout.syms[i])) }
+        for e in 0..sout.exc_pos.len() {
+            let p = sout.exc_pos[e]
+            if p >= total_raw { fail .Invalid { reason: "fastq" } }
+            raw_ascii.items.set(p, sout.exc_val[e])
+        }
+    }
+    // diff decoder
+    let db = std.bytes.Bytes.with_capacity(diff_len)
+    db.push_bytes(diff_sec)
+    let d = RDec.new(move db)
+    let probs: Vec<u16> = Vec.filled<u16>(P_TOTAL, 2048)
+    let read_buf: Vec<u8> = Vec.with_capacity(65536)
+    seq_buf.clear()
+    let mut_mi: u64 = 0
+    let raw_pos: u64 = 0
+    for r in 0..n {
+        let L = lens[r]
+        let bit = (bitmap[r >> 3].to_u64() >> (r & 7)) & 1
+        if bit != 0 {
+            let cid = m_cid[mut_mi].to_u64()
+            let str = (strbits[mut_mi >> 3].to_u64() >> (mut_mi & 7)) & 1
+            let off = m_off[mut_mi]
+            let nd = m_nd[mut_mi].to_u64()
+            let co = dict.offs[cid]
+            let clen = dict.lens[cid]
+            let cseq = dict.seqs.view_of()[co..co + clen]
+            read_buf.clear()
+            read_buf.resize_u8(L, 0)
+            let k = diff_k(L, nd)
+            dec_events(mut d, mut probs, mut read_buf, L, cseq, clen, off, nd, k)?
+            if str == 0 {
+                for t in 0..L { seq_buf.push(read_buf[t]) }
+            } else {
+                for t in 0..L {
+                    let ch = read_buf[L - 1 - t]
+                    let b = base_code(ch)
+                    seq_buf.push(if b < 4 { base_char(3 - b) } else { ch })
+                }
+            }
+            mut_mi += 1
+        } else {
+            for t in 0..L {
+                seq_buf.push(raw_ascii[raw_pos + t])
+            }
+            raw_pos += L
+        }
+    }
+    if d.over > 8 { fail .Invalid { reason: "fastq" } }
+    if d.pos > diff_len { fail .Invalid { reason: "fastq" } }
+}

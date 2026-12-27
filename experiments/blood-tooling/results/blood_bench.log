@@ -1,0 +1,7 @@
+name                                median ns/iter  p95 ns/iter  peak RSS  instr/iter  cyc/iter
+-----------------------------------------------------------------------------------------------
+blood_kernels.bench_crc32c_std              248376      1228776   2.9 MiB     3567368    818604
+blood_kernels.bench_xxh64_blood_u2           49254       342624   2.9 MiB      529659    189263
+blood_kernels.bench_xxh64_std                47186       604996   2.9 MiB      596528    194221
+bench: 3 benchmarks (-O3)
+saved baseline: /tmp/bk/bench_final.json

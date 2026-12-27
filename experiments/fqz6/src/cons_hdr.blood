@@ -1,0 +1,826 @@
+namespace fqz6.cons
+
+const HDR_FLAG_ALL_PLUS: u8 = 1
+const HDR_FLAG_TOKENIZED: u8 = 2
+
+const MODE_DICT: u8 = 0
+const MODE_INT: u8 = 1
+const MODE_TS: u8 = 2
+const MODE_UUID_EQ: u8 = 3
+const MODE_RAW: u8 = 4
+const MODE_UUID: u8 = 5
+const MODE_UUID_EQ_EXC: u8 = 6
+
+pub struct HdrDecoded {
+    n: u64
+    seq_lens: Vec<u64>
+    hdr_off: Vec<u64>
+    hdr_lens: Vec<u64>
+    plus_off: Vec<u64>
+    plus_lens: Vec<u64>
+    hdr_data: Vec<u8>
+    plus_data: Vec<u8>
+    seq_out_off: Vec<u64>
+    qual_out_off: Vec<u64>
+}
+
+priv fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+priv fn is_hex_lower(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+}
+
+priv fn hex_val(c: u8) -> u8 {
+    if c <= '9' { c - '0' } else { (c - 'a') + 10 }
+}
+
+priv fn push_hex_byte(mut out: Vec<u8>, x: u8) {
+    let hi = x >> 4
+    let lo = x & 15
+    out.push(if hi < 10 { '0' + hi } else { 'a' + (hi - 10) })
+    out.push(if lo < 10 { '0' + lo } else { 'a' + (lo - 10) })
+}
+
+priv fn push_dec_vec(mut out: Vec<u8>, v: u64) {
+    if v == 0 {
+        out.push('0')
+        return
+    }
+    let tmp: [u8; 24] = [0; 24]
+    let n: u64 = 0
+    let x = v
+    while x > 0 {
+        tmp[n] = ('0' + (x % 10).to_u8())
+        n += 1
+        x = x / 10
+    }
+    for j in 0..n {
+        out.push(tmp[n - 1 - j])
+    }
+}
+
+priv fn push_2digits_vec(mut out: Vec<u8>, v: u64) {
+    out.push(('0' + (v / 10).to_u8()))
+    out.push(('0' + (v % 10).to_u8()))
+}
+
+priv fn uuid_ok(d: [u8], at: u64) -> bool {
+    if at + 36 > d.len() { return false }
+    for t in 0..36 {
+        let c = d[at + t]
+        if t == 8 || t == 13 || t == 18 || t == 23 {
+            if c != '-' { return false }
+        } else if !is_hex_lower(c) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn uuid_val_eq(raw: [u8], vo: u64, uuids: [u8], uo: u64) -> bool {
+    if !uuid_ok(raw, vo) { return false }
+    let nib: u8 = 0
+    let cnt: u64 = 0
+    for t in 0..36 {
+        let c = raw[vo + t]
+        if c != '-' {
+            nib = (nib << 4) | hex_val(c)
+            cnt += 1
+            if (cnt & 1) == 0 {
+                if nib != uuids[uo + (cnt / 2 - 1)] { return false }
+                nib = 0
+            }
+        }
+    }
+    true
+}
+
+priv fn uuid_to_bytes(d: [u8], at: u64, mut out: Vec<u8>) {
+    let nib: u8 = 0
+    let count: u64 = 0
+    for t in 0..36 {
+        let c = d[at + t]
+        if c != '-' {
+            nib = (nib << 4) | hex_val(c)
+            count += 1
+            if (count & 1) == 0 {
+                out.push(nib)
+                nib = 0
+            }
+        }
+    }
+}
+
+priv fn push_uuid_hex(mut out: Vec<u8>, d: [u8], at: u64) {
+    for t in 0..16 {
+        if t == 4 || t == 6 || t == 8 || t == 10 {
+            out.push('-')
+        }
+        push_hex_byte(mut out, d[at + t])
+    }
+}
+
+priv fn parse_u64(d: [u8], a: u64, b: u64) -> (bool, u64) {
+    let len = b - a
+    if len == 0 || len > 19 { return (false, 0) }
+    if len > 1 && d[a] == '0' { return (false, 0) }
+    let v: u64 = 0
+    for i in a..b {
+        let c = d[i]
+        if !is_digit(c) { return (false, 0) }
+        let nv = v * 10 + (c - '0').to_u64()
+        if nv < v { return (false, 0) }
+        v = nv
+    }
+    (true, v)
+}
+
+priv fn parse_ts(d: [u8], a: u64, b: u64) -> (bool, u64, u8, u64, u64) {
+    // Returns (ok, epoch_ns, frac_digits, tz_start, tz_len)
+    let len = b - a
+    if len < 20 { return (false, 0, 0, 0, 0) }
+    if d[a + 4] != '-' || d[a + 7] != '-' || d[a + 10] != 'T' || d[a + 13] != ':' || d[a + 16] != ':' {
+        return (false, 0, 0, 0, 0)
+    }
+    let y: i64 = 0
+    let mo: i64 = 0
+    let day: i64 = 0
+    let hh: i64 = 0
+    let mi: i64 = 0
+    let ss: i64 = 0
+    for i in 0..4 {
+        let c = d[a + i]
+        if !is_digit(c) { return (false, 0, 0, 0, 0) }
+        y = y * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = d[a + 5 + i]
+        if !is_digit(c) { return (false, 0, 0, 0, 0) }
+        mo = mo * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = d[a + 8 + i]
+        if !is_digit(c) { return (false, 0, 0, 0, 0) }
+        day = day * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = d[a + 11 + i]
+        if !is_digit(c) { return (false, 0, 0, 0, 0) }
+        hh = hh * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = d[a + 14 + i]
+        if !is_digit(c) { return (false, 0, 0, 0, 0) }
+        mi = mi * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = d[a + 17 + i]
+        if !is_digit(c) { return (false, 0, 0, 0, 0) }
+        ss = ss * 10 + (c - '0').to_i64()
+    }
+    if y < 1970 || y > 9999 || mo < 1 || mo > 12 || day < 1 || day > 31 || hh > 23 || mi > 59 || ss > 59 {
+        return (false, 0, 0, 0, 0)
+    }
+    let pos = a + 19
+    let frac_digits: u8 = 0
+    let frac_ns: u64 = 0
+    if pos < b && d[pos] == '.' {
+        pos += 1
+        let fs = pos
+        while pos < b && is_digit(d[pos]) && (pos - fs) < 9 {
+            frac_ns = frac_ns * 10 + (d[pos] - '0').to_u64()
+            pos += 1
+        }
+        frac_digits = (pos - fs).to_u8()
+        if frac_digits == 0 { return (false, 0, 0, 0, 0) }
+        let scale: u64 = 1
+        for _ in 0..(9 - frac_digits.to_u64()) { scale *= 10 }
+        frac_ns = frac_ns * scale
+    }
+    if pos >= b { return (false, 0, 0, 0, 0) }
+    let tz_start = pos
+    let tz_len = b - pos
+    if d[pos] == 'Z' {
+        if tz_len != 1 { return (false, 0, 0, 0, 0) }
+    } else if d[pos] == '+' || d[pos] == '-' {
+        if tz_len != 6 || d[pos + 3] != ':' || !is_digit(d[pos + 1]) || !is_digit(d[pos + 2]) || !is_digit(d[pos + 4]) || !is_digit(d[pos + 5]) {
+            return (false, 0, 0, 0, 0)
+        }
+    } else {
+        return (false, 0, 0, 0, 0)
+    }
+    let days = fqz6.util.days_from_civil(y, mo, day)
+    let secs = days * 86400 + hh * 3600 + mi * 60 + ss
+    if secs < 0 { return (false, 0, 0, 0, 0) }
+    let ns = secs.to_u64() * 1_000_000_000 + frac_ns
+    (true, ns, frac_digits, tz_start, tz_len)
+}
+
+priv fn push_timestamp_vec(mut out: Vec<u8>, epoch_ns: u64, frac_digits: u8, tz: [u8]) {
+    let secs = epoch_ns / 1_000_000_000
+    let frac = epoch_ns % 1_000_000_000
+    let days = (secs / 86400).to_i64()
+    let rem = secs % 86400
+    let (y, mo, d) = fqz6.util.civil_from_days(days)
+    let y4 = y.to_u64()
+    out.push(('0' + (y4 / 1000).to_u8()))
+    out.push(('0' + ((y4 / 100) % 10).to_u8()))
+    out.push(('0' + ((y4 / 10) % 10).to_u8()))
+    out.push(('0' + (y4 % 10).to_u8()))
+    out.push('-')
+    push_2digits_vec(mut out, mo.to_u64())
+    out.push('-')
+    push_2digits_vec(mut out, d.to_u64())
+    out.push('T')
+    push_2digits_vec(mut out, rem / 3600)
+    out.push(':')
+    push_2digits_vec(mut out, (rem % 3600) / 60)
+    out.push(':')
+    push_2digits_vec(mut out, rem % 60)
+    if frac_digits > 0 {
+        out.push('.')
+        let div: u64 = 1
+        for _ in 0..(9 - frac_digits.to_u64()) { div *= 10 }
+        let f = frac / div
+        let tmp: [u8; 9] = [0; 9]
+        let fd = frac_digits.to_u64()
+        for i in 0..fd {
+            let p = fd - 1 - i
+            let mut_pow: u64 = 1
+            for _ in 0..p { mut_pow *= 10 }
+            tmp[i] = ('0' + ((f / mut_pow) % 10).to_u8())
+        }
+        for i in 0..fd {
+            out.push(tmp[i])
+        }
+    }
+    for i in 0..tz.len() {
+        out.push(tz[i])
+    }
+}
+
+pub fn encode_hdr_sec(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], plus_lens: [u32], mut out: std.bytes.Bytes) -> bool {
+    let n = hdr_lens.len()
+    if n == 0 { return false }
+    let all_plus = for r in 0..n {
+        let pl = plus_lens[r].to_u64()
+        let po = hdr_off[r] + hdr_lens[r].to_u64() + 1 + seq_lens[r].to_u64() + 1
+        if pl != 1 || po >= raw.len() || raw[po] != '+' { break false }
+    } else { true }
+    let uuids: Vec<u8> = Vec.with_capacity(n * 16)
+    let keys: Vec<Vec<u8>> = Vec.new()
+    let vals_off: Vec<Vec<u64>> = Vec.new()
+    let vals_len: Vec<Vec<u64>> = Vec.new()
+    let have_schema = false
+    for r in 0..n {
+        let ho = hdr_off[r]
+        let hl = hdr_lens[r].to_u64()
+        if hl < 37 || raw[ho] != '@' { return false }
+        if !uuid_ok(raw, ho + 1) { return false }
+        uuid_to_bytes(raw, ho + 1, mut uuids)
+        let pos = ho + 37
+        let end = ho + hl
+        let ntok: u64 = 0
+        if pos < end {
+            if raw[pos] != ' ' { return false }
+            pos += 1
+            while pos < end {
+                let ts = pos
+                while pos < end && raw[pos] != ' ' { pos += 1 }
+                let te = pos
+                let eq: u64 = std.u64.MAX
+                for i in ts..te {
+                    if raw[i] == '=' {
+                        eq = i
+                        break
+                    }
+                }
+                if eq == std.u64.MAX || eq == ts || eq + 1 == te { return false }
+                let klen = eq - ts
+                let vlen = te - (eq + 1)
+                if !have_schema {
+                    let kb: Vec<u8> = Vec.with_capacity(klen)
+                    for i in 0..klen { kb.push(raw[ts + i]) }
+                    keys.push(move kb)
+                    vals_off.push(Vec.new())
+                    vals_len.push(Vec.new())
+                } else {
+                    if ntok >= keys.len() { return false }
+                    let kb = keys[ntok]
+                    if kb.len() != klen { return false }
+                    for i in 0..klen {
+                        if kb[i] != raw[ts + i] { return false }
+                    }
+                }
+                vals_off[ntok].push(eq + 1)
+                vals_len[ntok].push(vlen)
+                ntok += 1
+                if pos < end {
+                    pos += 1
+                    if pos == end { return false }
+                }
+            }
+        }
+        if !have_schema {
+            have_schema = true
+        } else if ntok != keys.len() {
+            return false
+        }
+        if pos != end { return false }
+    }
+    let k = keys.len()
+    let flags: u8 = HDR_FLAG_TOKENIZED | (if all_plus { HDR_FLAG_ALL_PLUS } else { 0 })
+    out.push_byte(flags)
+    fqz6.ovl.put_varint(mut out, n)
+    // sequence lengths
+    let min_len: u64 = seq_lens[0].to_u64()
+    let max_len: u64 = min_len
+    for r in 0..n {
+        let v = seq_lens[r].to_u64()
+        if v < min_len { min_len = v }
+        if v > max_len { max_len = v }
+    }
+    let bw = fqz6.util.bits_for(max_len - min_len)
+    out.push_u64_le(min_len)
+    out.push_byte(bw)
+    let len_vals: Vec<u64> = Vec.with_capacity(n)
+    for r in 0..n { len_vals.push(seq_lens[r].to_u64() - min_len) }
+    fqz6.util.pack_bits(len_vals.view_of(), bw, mut out)
+    // uuids
+    let all_v4 = true
+    let all_var2 = true
+    for r in 0..n {
+        let b6 = uuids[r * 16 + 6]
+        let b8 = uuids[r * 16 + 8]
+        if (b6 >> 4) != 4 { all_v4 = false }
+        if (b8 >> 6) != 2 { all_var2 = false }
+    }
+    let umode: u8 = if all_v4 && all_var2 { 1 } else if all_var2 { 2 } else { 0 }
+    out.push_byte(umode)
+    if umode == 0 {
+        out.push_bytes(uuids.view_of())
+    } else {
+        let acc: u64 = 0
+        let nb: u64 = 0
+        for r in 0..n {
+            for byte in 0..16u64 {
+                let v = uuids[r * 16 + byte]
+                for bit in 0..8u64 {
+                    if umode == 1 && ((byte == 6 && bit < 4) || (byte == 8 && bit < 2)) { continue }
+                    if umode == 2 && (byte == 8 && bit < 2) { continue }
+                    let b = (v.to_u64() >> (7 - bit)) & 1
+                    acc = (acc << 1) | b
+                    nb += 1
+                    if nb == 8 {
+                        out.push_byte(acc.to_u8())
+                        acc = 0
+                        nb = 0
+                    }
+                }
+            }
+        }
+        if nb > 0 {
+            out.push_byte((acc << (8 - nb)).to_u8())
+        }
+    }
+    // schema keys
+    fqz6.ovl.put_varint(mut out, k)
+    for ki in 0..k {
+        let kb = keys[ki]
+        fqz6.ovl.put_varint(mut out, kb.len())
+        out.push_bytes(kb.view_of())
+    }
+    // per-key values
+    let tmp_vals: Vec<u64> = Vec.with_capacity(n)
+    for ki in 0..k {
+        let offs = vals_off[ki]
+        let lens = vals_len[ki]
+        let nv = offs.len()
+        if nv != n { return false }
+        // uuid_eq / uuid_eq_exc / uuid?
+        let all_uuid = for r in 0..n {
+            if lens[r] != 36 || !uuid_ok(raw, offs[r]) { break false }
+        } else { true }
+        if all_uuid {
+            let eq_count: u64 = 0
+            for r in 0..n {
+                if uuid_val_eq(raw, offs[r], uuids.view_of(), r * 16) { eq_count += 1 }
+            }
+            if eq_count == n {
+                out.push_byte(MODE_UUID_EQ)
+                continue
+            }
+            let neq = n - eq_count
+            let bm_len = (n + 7) / 8
+            if bm_len + neq * 16 < n * 16 {
+                out.push_byte(MODE_UUID_EQ_EXC)
+                let bm: Vec<u8> = Vec.filled<u8>(bm_len, 0)
+                for r in 0..n {
+                    if uuid_val_eq(raw, offs[r], uuids.view_of(), r * 16) {
+                        bm.items.set(r >> 3, bm[r >> 3] | (1 << (r & 7)).to_u8())
+                    }
+                }
+                out.push_bytes(bm.view_of())
+                for r in 0..n {
+                    if ((bm[r >> 3].to_u64() >> (r & 7)) & 1) == 0 {
+                        let vo = offs[r]
+                        let nib: u8 = 0
+                        let cnt: u64 = 0
+                        for t in 0..36 {
+                            let c = raw[vo + t]
+                            if c != '-' {
+                                nib = (nib << 4) | hex_val(c)
+                                cnt += 1
+                                if (cnt & 1) == 0 {
+                                    out.push_byte(nib)
+                                    nib = 0
+                                }
+                            }
+                        }
+                    }
+                }
+                continue
+            }
+            out.push_byte(MODE_UUID)
+            for r in 0..n {
+                let vo = offs[r]
+                let nib: u8 = 0
+                let cnt: u64 = 0
+                for t in 0..36 {
+                    let c = raw[vo + t]
+                    if c != '-' {
+                        nib = (nib << 4) | hex_val(c)
+                        cnt += 1
+                        if (cnt & 1) == 0 {
+                            out.push_byte(nib)
+                            nib = 0
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        // all int?
+        let all_int = true
+        let min_int: u64 = 0
+        let max_int: u64 = 0
+        tmp_vals.clear()
+        for r in 0..n {
+            let (ok, v) = parse_u64(raw, offs[r], offs[r] + lens[r])
+            if !ok { all_int = false; break }
+            tmp_vals.push(v)
+            if r == 0 { min_int = v; max_int = v }
+            else {
+                if v < min_int { min_int = v }
+                if v > max_int { max_int = v }
+            }
+        }
+        if all_int {
+            out.push_byte(MODE_INT)
+            let ibw = fqz6.util.bits_for(max_int - min_int)
+            out.push_u64_le(min_int)
+            out.push_byte(ibw)
+            for r in 0..n { tmp_vals.items.set(r, tmp_vals[r] - min_int) }
+            fqz6.util.pack_bits(tmp_vals.view_of(), ibw, mut out)
+            continue
+        }
+        // all timestamp with same frac/tz?
+        let all_ts = true
+        let ts_vals: Vec<u64> = Vec.with_capacity(n)
+        let ts_frac: u8 = 0
+        let ts_tz_start: u64 = 0
+        let ts_tz_len: u64 = 0
+        for r in 0..n {
+            let (ok, ns, fd, tzs, tzl) = parse_ts(raw, offs[r], offs[r] + lens[r])
+            if !ok { all_ts = false; break }
+            if r == 0 {
+                ts_frac = fd
+                ts_tz_start = tzs
+                ts_tz_len = tzl
+            } else {
+                if fd != ts_frac || tzl != ts_tz_len { all_ts = false; break }
+                for t in 0..tzl {
+                    if raw[tzs + t] != raw[ts_tz_start + t] { all_ts = false; break }
+                }
+                if !all_ts { break }
+            }
+            ts_vals.push(ns)
+        }
+        if all_ts {
+            out.push_byte(MODE_TS)
+            out.push_byte(ts_frac)
+            out.push_byte(ts_tz_len.to_u8())
+            for t in 0..ts_tz_len { out.push_byte(raw[ts_tz_start + t]) }
+            out.push_u64_le(ts_vals[0])
+            for r in 1..n {
+                let delta = ts_vals[r].wrapping_sub(ts_vals[r - 1]).to_i64()
+                fqz6.ovl.put_varint(mut out, fqz6.ovl.zigzag_enc(delta))
+            }
+            continue
+        }
+        // dictionary?
+        let dict_map: Map<Vec<u8>, u64> = Map.new()
+        let dict_vals: Vec<Vec<u8>> = Vec.new()
+        let dict_idx: Vec<u64> = Vec.with_capacity(n)
+        let raw_bytes: u64 = 0
+        let dict_bytes: u64 = 0
+        for r in 0..n {
+            let vo = offs[r]
+            let vl = lens[r]
+            raw_bytes += vl + fqz6.ovl.varint_len(vl)
+            let key: Vec<u8> = Vec.with_capacity(vl)
+            for t in 0..vl { key.push(raw[vo + t]) }
+            let found = dict_map.lookup(key)
+            if found is .Some(idv) {
+                dict_idx.push(idv)
+            } else {
+                let id = dict_vals.len()
+                dict_map.insert(key.clone(), id)
+                dict_vals.push(key)
+                dict_idx.push(id)
+                dict_bytes += vl + fqz6.ovl.varint_len(vl)
+            }
+        }
+        let nd = dict_vals.len()
+        let dbw = fqz6.util.bits_for(if nd > 0 { nd - 1 } else { 0 })
+        let dict_total = dict_bytes + (n * dbw.to_u64() + 7) / 8 + fqz6.ovl.varint_len(nd)
+        if nd <= 4096 && dict_total < raw_bytes {
+            out.push_byte(MODE_DICT)
+            fqz6.ovl.put_varint(mut out, nd)
+            for dv in dict_vals {
+                fqz6.ovl.put_varint(mut out, dv.len())
+                out.push_bytes(dv.view_of())
+            }
+            fqz6.util.pack_bits(dict_idx.view_of(), dbw, mut out)
+        } else {
+            out.push_byte(MODE_RAW)
+            for r in 0..n {
+                let vo = offs[r]
+                let vl = lens[r]
+                fqz6.ovl.put_varint(mut out, vl)
+                for t in 0..vl { out.push_byte(raw[vo + t]) }
+            }
+        }
+    }
+    if !all_plus {
+        for r in 0..n {
+            let pl = plus_lens[r].to_u64()
+            let po = hdr_off[r] + hdr_lens[r].to_u64() + 1 + seq_lens[r].to_u64() + 1
+            fqz6.ovl.put_varint(mut out, pl)
+            for t in 0..pl { out.push_byte(raw[po + t]) }
+        }
+    }
+    true
+}
+
+pub fn decode_hdr_sec(sec: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> HdrDecoded fails { fqz6.codec.CodecError } {
+    let pos: u64 = 0
+    if sec.len() < 1 { fail .Truncated }
+    let flags = sec[pos]
+    pos += 1
+    if (flags & ~(HDR_FLAG_ALL_PLUS | HDR_FLAG_TOKENIZED)) != 0 { fail .Invalid { reason: "fastq header" } }
+    let all_plus = (flags & HDR_FLAG_ALL_PLUS) != 0
+    let tokenized = (flags & HDR_FLAG_TOKENIZED) != 0
+    if !tokenized { fail .Invalid { reason: "fastq header" } }
+    let n = fqz6.ovl.read_varint(sec, mut pos)?
+    if n == 0 || n > raw_len { fail .Invalid { reason: "fastq header" } }
+    if pos + 9 > sec.len() { fail .Truncated }
+    let min_len = fqz6.util.read_u64_le(sec, pos)
+    pos += 8
+    let bw = sec[pos]
+    pos += 1
+    let len_vals: Vec<u64> = Vec.with_capacity(n)
+    fqz6.util.unpack_bits(sec, mut pos, n, bw, mut len_vals)?
+    let seq_lens: Vec<u64> = Vec.with_capacity(n)
+    let total_bases: u64 = 0
+    for r in 0..n {
+        let L = min_len + len_vals[r]
+        seq_lens.push(L)
+        total_bases += L
+        if total_bases > raw_len { fail .Invalid { reason: "fastq header" } }
+    }
+    if pos >= sec.len() { fail .Truncated }
+    let umode = sec[pos]
+    pos += 1
+    let uuids: Vec<u8> = Vec.with_capacity(n * 16)
+    if umode == 0 {
+        if pos + n * 16 > sec.len() { fail .Truncated }
+        for i in 0..n * 16 { uuids.push(sec[pos + i]) }
+        pos += n * 16
+    } else if umode == 1 || umode == 2 {
+        let bits_per: u64 = if umode == 1 { 122 } else { 126 }
+        let total_bits = bits_per * n
+        let total_bytes = (total_bits + 7) / 8
+        if pos + total_bytes > sec.len() { fail .Truncated }
+        let bitpos: u64 = 0
+        for _ in 0..n {
+            let u: [u8; 16] = [0; 16]
+            if umode == 1 { u[6] = 0x40 } else { u[6] = 0 }
+            u[8] = 0x80
+            for byte in 0..16u64 {
+                for bit in 0..8u64 {
+                    if umode == 1 && ((byte == 6 && bit < 4) || (byte == 8 && bit < 2)) { continue }
+                    if umode == 2 && (byte == 8 && bit < 2) { continue }
+                    let bi = pos + (bitpos >> 3)
+                    let sh = 7 - (bitpos & 7)
+                    let v = (sec[bi].to_u64() >> sh) & 1
+                    if v != 0 { u[byte] = u[byte] | (1 << (7 - bit)).to_u8() }
+                    bitpos += 1
+                }
+            }
+            for t in 0..16 { uuids.push(u[t]) }
+        }
+        pos += total_bytes
+    } else {
+        fail .Invalid { reason: "fastq header" }
+    }
+    let k = fqz6.ovl.read_varint(sec, mut pos)?
+    if k > 1024 { fail .Invalid { reason: "fastq header" } }
+    let keys: Vec<Vec<u8>> = Vec.with_capacity(k)
+    for _ in 0..k {
+        let kl = fqz6.ovl.read_varint(sec, mut pos)?
+        if kl > 1024 || pos + kl > sec.len() { fail .Truncated }
+        let kb: Vec<u8> = Vec.with_capacity(kl)
+        for t in 0..kl { kb.push(sec[pos + t]) }
+        keys.push(move kb)
+        pos += kl
+    }
+    let val_data: Vec<u8> = Vec.with_capacity(n * 8)
+    let val_off: Vec<Vec<u64>> = Vec.new()
+    let val_len: Vec<Vec<u64>> = Vec.new()
+    for ki in 0..k {
+        let offs: Vec<u64> = Vec.with_capacity(n)
+        let lens: Vec<u64> = Vec.with_capacity(n)
+        if pos >= sec.len() { fail .Truncated }
+        let mode = sec[pos]
+        pos += 1
+        if mode == MODE_UUID_EQ {
+            for r in 0..n {
+                offs.push(val_data.len())
+                lens.push(36)
+                push_uuid_hex(mut val_data, uuids.view_of(), r * 16)
+            }
+        } else if mode == MODE_UUID {
+            if pos + n * 16 > sec.len() { fail .Truncated }
+            for r in 0..n {
+                offs.push(val_data.len())
+                lens.push(36)
+                push_uuid_hex(mut val_data, sec, pos + r * 16)
+            }
+            pos += n * 16
+        } else if mode == MODE_UUID_EQ_EXC {
+            let bm_len = (n + 7) / 8
+            if pos + bm_len > sec.len() { fail .Truncated }
+            let bm = sec[pos..pos + bm_len]
+            pos += bm_len
+            for r in 0..n {
+                offs.push(val_data.len())
+                lens.push(36)
+                if ((bm[r >> 3].to_u64() >> (r & 7)) & 1) != 0 {
+                    push_uuid_hex(mut val_data, uuids.view_of(), r * 16)
+                } else {
+                    if pos + 16 > sec.len() { fail .Truncated }
+                    push_uuid_hex(mut val_data, sec, pos)
+                    pos += 16
+                }
+            }
+        } else if mode == MODE_INT {
+            if pos + 9 > sec.len() { fail .Truncated }
+            let min_int = fqz6.util.read_u64_le(sec, pos)
+            pos += 8
+            let ibw = sec[pos]
+            pos += 1
+            let iv: Vec<u64> = Vec.with_capacity(n)
+            fqz6.util.unpack_bits(sec, mut pos, n, ibw, mut iv)?
+            for r in 0..n {
+                offs.push(val_data.len())
+                let start = val_data.len()
+                push_dec_vec(mut val_data, min_int + iv[r])
+                lens.push(val_data.len() - start)
+            }
+        } else if mode == MODE_TS {
+            if pos + 2 > sec.len() { fail .Truncated }
+            let frac_digits = sec[pos]
+            pos += 1
+            let tzl = sec[pos].to_u64()
+            pos += 1
+            if tzl > 32 || pos + tzl + 8 > sec.len() { fail .Truncated }
+            let tz = sec[pos..pos + tzl]
+            pos += tzl
+            let first = fqz6.util.read_u64_le(sec, pos)
+            pos += 8
+            let cur: u64 = first
+            for r in 0..n {
+                if r > 0 {
+                    let z = fqz6.ovl.read_varint(sec, mut pos)?
+                    let d = fqz6.ovl.zigzag_dec(z)
+                    cur = cur.wrapping_add(d.to_u64())
+                }
+                offs.push(val_data.len())
+                let start = val_data.len()
+                push_timestamp_vec(mut val_data, cur, frac_digits, tz)
+                lens.push(val_data.len() - start)
+            }
+        } else if mode == MODE_DICT {
+            let nd = fqz6.ovl.read_varint(sec, mut pos)?
+            if nd == 0 || nd > 4096 { fail .Invalid { reason: "fastq header" } }
+            let dvals: Vec<Vec<u8>> = Vec.with_capacity(nd)
+            for _ in 0..nd {
+                let vl = fqz6.ovl.read_varint(sec, mut pos)?
+                if vl > 1_000_000 || pos + vl > sec.len() { fail .Truncated }
+                let dv: Vec<u8> = Vec.with_capacity(vl)
+                for t in 0..vl { dv.push(sec[pos + t]) }
+                dvals.push(move dv)
+                pos += vl
+            }
+            let dbw = fqz6.util.bits_for(nd - 1)
+            let idx: Vec<u64> = Vec.with_capacity(n)
+            fqz6.util.unpack_bits(sec, mut pos, n, dbw, mut idx)?
+            for r in 0..n {
+                let id = idx[r]
+                if id >= nd { fail .Invalid { reason: "fastq header" } }
+                let dv = dvals[id]
+                offs.push(val_data.len())
+                lens.push(dv.len())
+                for t in 0..dv.len() { val_data.push(dv[t]) }
+            }
+        } else if mode == MODE_RAW {
+            for _ in 0..n {
+                let vl = fqz6.ovl.read_varint(sec, mut pos)?
+                if vl > 1_000_000 || pos + vl > sec.len() { fail .Truncated }
+                offs.push(val_data.len())
+                lens.push(vl)
+                for t in 0..vl { val_data.push(sec[pos + t]) }
+                pos += vl
+            }
+        } else {
+            fail .Invalid { reason: "fastq header" }
+        }
+        val_off.push(offs)
+        val_len.push(lens)
+    }
+    let plus_data: Vec<u8> = Vec.with_capacity(if all_plus { 0 } else { n * 2 })
+    let plus_off: Vec<u64> = Vec.with_capacity(n)
+    let plus_lens: Vec<u64> = Vec.with_capacity(n)
+    if all_plus {
+        for _ in 0..n {
+            plus_off.push(0)
+            plus_lens.push(1)
+        }
+    } else {
+        for _ in 0..n {
+            let pl = fqz6.ovl.read_varint(sec, mut pos)?
+            if pl > 1_000_000 || pos + pl > sec.len() { fail .Truncated }
+            plus_off.push(plus_data.len())
+            plus_lens.push(pl)
+            for t in 0..pl { plus_data.push(sec[pos + t]) }
+            pos += pl
+        }
+    }
+    if pos != sec.len() { fail .Invalid { reason: "fastq header" } }
+    // reconstruct headers and offsets
+    let hdr_data: Vec<u8> = Vec.with_capacity(n * 32)
+    let hdr_off: Vec<u64> = Vec.with_capacity(n)
+    let hdr_lens: Vec<u64> = Vec.with_capacity(n)
+    let seq_out_off: Vec<u64> = Vec.with_capacity(n)
+    let qual_out_off: Vec<u64> = Vec.with_capacity(n)
+    let cur: u64 = 0
+    for r in 0..n {
+        hdr_off.push(hdr_data.len())
+        let hs = hdr_data.len()
+        hdr_data.push('@')
+        push_uuid_hex(mut hdr_data, uuids.view_of(), r * 16)
+        for ki in 0..k {
+            let kb = keys[ki]
+            let vo = val_off[ki][r]
+            let vl = val_len[ki][r]
+            hdr_data.push(' ')
+            for t in 0..kb.len() { hdr_data.push(kb[t]) }
+            hdr_data.push('=')
+            for t in 0..vl { hdr_data.push(val_data[vo + t]) }
+        }
+        let hl = hdr_data.len() - hs
+        hdr_lens.push(hl)
+        let so = cur + hl + 1
+        seq_out_off.push(so)
+        let pl = plus_lens[r]
+        let qo = so + seq_lens[r] + 1 + pl + 1
+        qual_out_off.push(qo)
+        cur = qo + seq_lens[r] + 1
+    }
+    if cur != raw_len { fail .Invalid { reason: "fastq header" } }
+    HdrDecoded {
+        n: n,
+        seq_lens: seq_lens,
+        hdr_off: hdr_off,
+        hdr_lens: hdr_lens,
+        plus_off: plus_off,
+        plus_lens: plus_lens,
+        hdr_data: hdr_data,
+        plus_data: plus_data,
+        seq_out_off: seq_out_off,
+        qual_out_off: qual_out_off,
+    }
+}

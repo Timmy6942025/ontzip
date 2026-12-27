@@ -1,0 +1,57 @@
+{
+ "bin": "<repo>/build/ontzip",
+ "summary": {
+  "counts": {
+   "ok": 6,
+   "skipped": 6
+  },
+  "serious": 0,
+  "total": 12
+ },
+ "results": [
+  {
+   "feature": "info_json",
+   "status": "skipped"
+  },
+  {
+   "feature": "profile",
+   "status": "skipped"
+  },
+  {
+   "feature": "index",
+   "status": "skipped"
+  },
+  {
+   "feature": "recover",
+   "status": "skipped"
+  },
+  {
+   "feature": "verify",
+   "status": "skipped"
+  },
+  {
+   "feature": "extract",
+   "status": "skipped"
+  },
+  {
+   "feature": "info_text",
+   "status": "pass"
+  },
+  {
+   "feature": "selftest",
+   "status": "pass"
+  },
+  {
+   "feature": "bench",
+   "status": "pass"
+  },
+  {
+   "feature": "pod5_to_ontr",
+   "status": "pass"
+  },
+  {
+   "feature": "table",
+   "status": "pass"
+  }
+ ]
+}

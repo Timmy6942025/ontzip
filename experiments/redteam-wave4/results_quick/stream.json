@@ -1,0 +1,222 @@
+{
+ "bin": "<repo>/build/ontzip",
+ "summary": {
+  "counts": {
+   "ok": 9,
+   "skipped": 1
+  },
+  "serious": 0,
+  "total": 10
+ },
+ "results": [
+  {
+   "alias": "store",
+   "codec": "store",
+   "input_kind": "raw",
+   "input_bytes": 3888920,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3798",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 4.9,
+     "dec_rss_mb": 9.2,
+     "enc_s": 0.04,
+     "dec_s": 0.07,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "unknown",
+   "status": "pass"
+  },
+  {
+   "alias": "signal",
+   "codec": "signal",
+   "input_kind": "ontr",
+   "input_bytes": 4001744,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=32",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 7.6,
+     "dec_rss_mb": 8.7,
+     "enc_s": 0.09,
+     "dec_s": 0.07,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "signal:edge",
+   "status": "pass"
+  },
+  {
+   "alias": "fastq",
+   "codec": "fastq",
+   "input_kind": "fastq",
+   "input_bytes": 4000002,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3058",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 11.5,
+     "dec_rss_mb": 10.8,
+     "enc_s": 0.06,
+     "dec_s": 0.04,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "fastq:fqz1",
+   "status": "pass"
+  },
+  {
+   "alias": "delta",
+   "codec": "delta",
+   "input_kind": "raw",
+   "input_bytes": 3888920,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3798",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 8.0,
+     "dec_rss_mb": 9.2,
+     "enc_s": 0.04,
+     "dec_s": 0.04,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "unknown",
+   "status": "pass"
+  },
+  {
+   "alias": "pod5",
+   "codec": "pod5",
+   "input_kind": "pod5",
+   "input_bytes": 509136,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1M": "ok blocks=3"
+    },
+    "stream": {
+     "enc_rss_mb": 13.1,
+     "dec_rss_mb": 9.5,
+     "enc_s": 0.26,
+     "dec_s": 0.02,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "pod5:meta",
+   "status": "pass"
+  },
+  {
+   "alias": "bam",
+   "codec": "bam",
+   "input_kind": "bam",
+   "input_bytes": 4000113,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3647",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 33.9,
+     "dec_rss_mb": 13.8,
+     "enc_s": 0.52,
+     "dec_s": 0.04,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "bam:bamz",
+   "status": "pass"
+  },
+  {
+   "alias": "vcf",
+   "codec": "vcf",
+   "input_kind": "vcf",
+   "input_bytes": 4000012,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3953",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 8.7,
+     "dec_rss_mb": 5.5,
+     "enc_s": 0.07,
+     "dec_s": 0.05,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "vcf:vcf1",
+   "status": "pass"
+  },
+  {
+   "alias": "bam2",
+   "codec": "bam2",
+   "input_kind": "bam",
+   "input_bytes": 4000113,
+   "checks": {
+    "determinism": "ok",
+    "info": "ok",
+    "block_sizes": {
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 31.7,
+     "dec_rss_mb": 21.9,
+     "enc_s": 12.35,
+     "dec_s": 13.91,
+     "rss_limit_mb": 1024
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "bam:bamz",
+   "status": "pass"
+  },
+  {
+   "alias": "large_single_record",
+   "status": "pass",
+   "input_bytes": 2000070,
+   "serious": []
+  },
+  {
+   "alias": "large_stream",
+   "status": "skip",
+   "reason": "quick mode"
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+namespace fqz6.codec
+
+pub enum CodecError {
+    Unsupported { codec: u8 }
+    Invalid { reason: str }
+    Truncated
+    TooLarge
+    ChecksumMismatch
+    BadMagic
+    BadVersion { version: u8 }
+    BadHeader { reason: str }
+}
+
+pub struct Parsed {
+    pub ok: bool
+    pub n: u64
+    pub hdr_off: Vec<u64>
+    pub hdr_lens: Vec<u32>
+    pub seq_lens: Vec<u32>
+    pub plus_lens: Vec<u32>
+}
+
+pub fn parse_structure(raw: [u8]) -> Parsed {
+    let hdr_off = Vec.with_capacity<u64>(4096)
+    let hdr_lens = Vec.with_capacity<u32>(4096)
+    let seq_lens = Vec.with_capacity<u32>(4096)
+    let plus_lens = Vec.with_capacity<u32>(4096)
+    let ok = true
+    let n: u64 = raw.len()
+    if n == 0 || raw[n - 1] != '\n' {
+        ok = false
+    }
+    let pos: u64 = 0
+    while ok && pos < n {
+        let p0 = raw.find_byte(pos, n, '\n')
+        if p0 >= n { ok = false; break }
+        let hl = p0 - pos
+        if hl < 1 || raw[pos] != '@' { ok = false; break }
+        let p1 = raw.find_byte(p0 + 1, n, '\n')
+        if p1 >= n { ok = false; break }
+        let sl = p1 - (p0 + 1)
+        let p2 = raw.find_byte(p1 + 1, n, '\n')
+        if p2 >= n { ok = false; break }
+        let pl = p2 - (p1 + 1)
+        if pl < 1 || raw[p1 + 1] != '+' { ok = false; break }
+        let p3 = raw.find_byte(p2 + 1, n, '\n')
+        if p3 >= n { ok = false; break }
+        let ql = p3 - (p2 + 1)
+        if ql != sl { ok = false; break }
+        hdr_off.push(pos)
+        hdr_lens.push(hl.to_u32())
+        seq_lens.push(sl.to_u32())
+        plus_lens.push(pl.to_u32())
+        pos = p3 + 1
+    }
+    if ok && pos != n { ok = false }
+    let cnt = hdr_lens.len()
+    if ok && cnt == 0 { ok = false }
+    Parsed { ok, n: cnt, hdr_off, hdr_lens, seq_lens, plus_lens }
+}

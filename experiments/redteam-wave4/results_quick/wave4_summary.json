@@ -1,0 +1,70 @@
+{
+ "generated_at": "2026-12-27T21:06:33Z",
+ "bin": "<repo>/build/ontzip",
+ "build": {
+  "sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca",
+  "size": 3271315
+ },
+ "quick": true,
+ "suites": [
+  {
+   "suite": "corrupt",
+   "rc": 0,
+   "counts": {
+    "ok": 8
+   },
+   "serious": 0,
+   "total": 8
+  },
+  {
+   "suite": "fuzz",
+   "rc": 0,
+   "counts": {
+    "ok": 9
+   },
+   "serious": 0,
+   "total": 9
+  },
+  {
+   "suite": "stream",
+   "rc": 0,
+   "counts": {
+    "ok": 9,
+    "skipped": 1
+   },
+   "serious": 0,
+   "total": 10
+  },
+  {
+   "suite": "cross_version",
+   "rc": 0,
+   "counts": {
+    "ok": 20
+   },
+   "serious": 0,
+   "total": 20
+  },
+  {
+   "suite": "platform",
+   "rc": 0,
+   "counts": {
+    "ok": 6,
+    "skipped": 6
+   },
+   "serious": 0,
+   "total": 12
+  },
+  {
+   "suite": "audit",
+   "rc": 1,
+   "counts": {
+    "defect": 15,
+    "ok": 6,
+    "info": 1
+   },
+   "serious": 15,
+   "total": 22
+  }
+ ],
+ "serious_total": 15
+}

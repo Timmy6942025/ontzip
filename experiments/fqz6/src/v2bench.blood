@@ -1,0 +1,164 @@
+namespace fqz6.v2bench
+
+fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    std.sys.Fs.read(path) catch { _ => Vec.new<u8>() }
+}
+
+fn write_file(path: str, data: [u8]) needs { std.sys.Fs } {
+    let v = Vec.with_capacity<u8>(data.len())
+    for i in 0..data.len() { v.push(data[i]) }
+    std.sys.Fs.write(path, v) catch { _ => () }
+}
+
+// Timed decode: mirrors v2_decode_fast_v2 with per-section timing.
+fn decode_timed(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes, mut t: Vec<u64>, use_c: bool) needs { fqz6.cons.Fqz6QualC } fails { fqz6.v2.v2_BadInput, fqz6.v2.v2_Bad } {
+    let n = fqz6.v2.v2_read_u32_le(comp, 6).to_u64()
+    let total = fqz6.v2.v2_read_u64_le(comp, 10)
+    let flags = comp[5]
+    let pos: u64 = 18
+    let hdr_len = fqz6.v2.v2_read_u32_le(comp, pos).to_u64()
+    pos += 4
+    let hdr_start = pos
+    pos += hdr_len
+    let seq_len = fqz6.v2.v2_read_u32_le(comp, pos).to_u64()
+    pos += 4
+    let seq_start = pos
+    pos += seq_len
+    let qual_len = fqz6.v2.v2_read_u32_le(comp, pos).to_u64()
+    pos += 4
+    let qual_start = pos
+    pos += qual_len
+    let t0 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    let hd = if (flags & 8) != 0 {
+        fqz6.v2.v2_dec_headers_zymo(comp[hdr_start..hdr_start + hdr_len], n, flags)?
+    } else {
+        let hp = hdr_start
+        fqz6.v2.v2_dec_headers(comp, mut hp, n, flags)?
+    }
+    let t1 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    let sd = fqz6.v2.v2_decode_seq_init(comp[seq_start..seq_start + seq_len], total)?
+    let qd = if use_c {
+        fqz6.v2.v2_decode_qual_init(comp[qual_start..qual_start + qual_len], total, sd.bounds)?
+    } else {
+        fqz6.v2.v2_decode_qual_init(comp[qual_start..qual_start + qual_len], total, sd.bounds)?
+    }
+    let t2 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    let seq_off = Vec.with_capacity(n)
+    let qual_off = Vec.with_capacity(n)
+    let total_out: u64 = 0
+    for i in 0..n {
+        total_out += hd.hdr_len[i] + 1 + hd.lens[i] + 1 + hd.plus_len[i] + 1 + hd.lens[i] + 1
+    }
+    let base = out.len()
+    out.resize(base + total_out, 0)
+    let dst = out.slice_mut(base, base + total_out)
+    let p: u64 = 0
+    let hdrs = hd.hdrs.view_of()
+    let pluses = hd.pluses.view_of()
+    for i in 0..n {
+        let hl = hd.hdr_len[i]
+        let ho = hd.hdr_off[i]
+        for k in 0..hl { dst[p + k] = hdrs[ho + k] }
+        p += hl
+        dst[p] = '\n'
+        p += 1
+        seq_off.push(p)
+        p += hd.lens[i]
+        dst[p] = '\n'
+        p += 1
+        if (flags & 2) != 0 {
+            dst[p] = '+'
+            p += 1
+        } else {
+            let pl = hd.plus_len[i]
+            let po = hd.plus_off[i]
+            for k in 0..pl { dst[p + k] = pluses[po + k] }
+            p += pl
+        }
+        dst[p] = '\n'
+        p += 1
+        qual_off.push(p)
+        p += hd.lens[i]
+        dst[p] = '\n'
+        p += 1
+    }
+    let t3 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    let base_lut = fqz6.v2.v2_make_base_lut()
+    fqz6.v2.v2_decode_seq_into(sd, hd.lens.view_of(), seq_off.view_of(), mut dst)?
+    let t4 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    if use_c {
+        let rc = fqz6.cons.Fqz6QualC.fqz4v2_qual_decode(comp[qual_start..qual_start + qual_len], hd.lens.view_of(), seq_off.view_of(), qual_off.view_of(), sd.bounds, base_lut, mut dst)
+        if rc != 0 { fail fqz6.v2.v2_Bad {} }
+    } else {
+        fqz6.v2.v2_decode_qual_into(qd, sd.bounds, hd.lens.view_of(), seq_off.view_of(), qual_off.view_of(), base_lut, mut dst)?
+    }
+    let t5 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    t.push((t1 - t0).to_u64())
+    t.push((t2 - t1).to_u64())
+    t.push((t3 - t2).to_u64())
+    t.push((t4 - t3).to_u64())
+    t.push((t5 - t4).to_u64())
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    provide { fqz6.cons.Fqz6QualC } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        std.sys.Stdio.eprintln("usage: v2bench <fastq> [out.fqz4v2]")
+        return 1
+    }
+    let use_c = args.len() > 1 && args[1] == "--c"
+    let raw = read_file(args[0])
+    if raw.len() == 0 {
+        std.sys.Stdio.eprintln("cannot read input")
+        return 2
+    }
+    let comp = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65536)
+    let t0 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    let ok = try {
+        fqz6.v2.v2_encode_fast_into(raw.view_of(), mut comp)?
+        true
+    } catch {
+        _ => false
+    }
+    let t1 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    if !ok {
+        std.sys.Stdio.eprintln("encode failed")
+        return 3
+    }
+    if args.len() > 1 && args[1] != "--c" {
+        write_file(args[1], comp.view_of())
+    }
+    let dec = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    let t = Vec.with_capacity<u64>(8)
+    let t2 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    let dok = try {
+        decode_timed(comp.view_of(), raw.len(), mut dec, mut t, use_c)?
+        true
+    } catch {
+        _ => false
+    }
+    let t3 = fqz6.cons.Fqz6QualC.fqz6_cpu_ns()
+    if !dok {
+        std.sys.Stdio.eprintln("decode failed")
+        return 4
+    }
+    let a = dec.view_of()
+    let b = raw.view_of()
+    let same = a.len() == b.len()
+    if same {
+        for i in 0..raw.len() {
+            if a[i] != b[i] { std.sys.Stdio.eprintln("mismatch at ${i}"); return 5 }
+        }
+    }
+    let enc_ms = (t1 - t0) / 1_000_000
+    let dec_ms = (t3 - t2) / 1_000_000
+    let raw_mb = raw.len() / 1_000_000
+    let enc_u = if enc_ms > 0 { enc_ms.to_u64() } else { 1 }
+    let dec_u = if dec_ms > 0 { dec_ms.to_u64() } else { 1 }
+    std.sys.Stdio.eprintln("v2: raw=${raw.len()} comp=${comp.len()} enc_ms=${enc_ms} dec_ms=${dec_ms} enc_MBps=${raw_mb * 1000 / enc_u} dec_MBps=${raw_mb * 1000 / dec_u}")
+    std.sys.Stdio.eprintln("v2 decode sections ms: hdr=${t[0] / 1_000_000} init=${t[1] / 1_000_000} layout=${t[2] / 1_000_000} seq=${t[3] / 1_000_000} qual=${t[4] / 1_000_000}")
+    std.sys.Stdio.eprintln("roundtrip ${if same { "OK" } else { "FAIL" }}")
+    0
+    }
+}

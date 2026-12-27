@@ -1,0 +1,111 @@
+[skip] bam-v2: no bench binary and no Blood encode_into/decode_into
+[skip] bam-v3: no bench binary and no Blood encode_into/decode_into
+[run ] fq-cm (fastq/fastq) via binary: <repo>/experiments/fq-cm/fq_cm enc
+       81,940,054 B  ratio 3.01x  5.329 bits/base  enc 2.1 MB/s  dec 1.6 MB/s  rss 1.07 GB  edges 18/18
+[run ] fq-columnar (fastq/fastq) via binary: <repo>/experiments/fq-columnar/bench/fq-columnar enc
+       86,179,820 B  ratio 2.86x  5.605 bits/base  enc 58.7 MB/s  dec 157.1 MB/s  rss 548.1 MB  edges 18/18
+[run ] fq-compete (fastq/fastq) via binary: <repo>/experiments/fq-compete/fqcompete enc
+       85,225,679 B  ratio 2.89x  5.543 bits/base  enc 54.5 MB/s  dec 104.0 MB/s  rss 1.26 GB  edges 18/18
+[skip] fq-cons: no bench binary and no Blood encode_into/decode_into
+[run ] fq-dict (fastq/fastq) via blood-harness: /tmp/redteam-wave4/conformance-work/harness/fq-dict/bench encode
+       90,563,210 B  ratio 2.72x  5.890 bits/base  enc 24.5 MB/s  dec 33.0 MB/s  rss 1.02 GB  edges 18/18
+[run ] fq-overlap (fastq/fastq) via binary: <repo>/experiments/fq-overlap/bench/fq-overlap encode
+       84,083,779 B  ratio 2.93x  5.468 bits/base  enc 22.0 MB/s  dec 25.8 MB/s  rss 1.35 GB  edges 18/18
+[skip] fq-ref: no bench binary and no Blood encode_into/decode_into
+[run ] fq-turbo (fastq/fastq) via blood-harness: /tmp/redteam-wave4/conformance-work/harness/fq-turbo/bench encode
+       84,033,924 B  ratio 2.93x  5.465 bits/base  enc 13.8 MB/s  dec 36.0 MB/s  rss 603.2 MB  edges 18/18
+[skip] fqz6: no bench binary and no Blood encode_into/decode_into
+[skip] lit-sigcomp-mlp: no bench binary and no Blood encode_into/decode_into
+[skip] lit-signal-models: no bench binary and no Blood encode_into/decode_into
+[skip] perf-velocity: unknown kind (name has no sig/fq/pod5/bam/ref hint; add conformance.json or --kind)
+[skip] perf-w3: unknown kind (name has no sig/fq/pod5/bam/ref hint; add conformance.json or --kind)
+[skip] platform: unknown kind (name has no sig/fq/pod5/bam/ref hint; add conformance.json or --kind)
+[skip] pod5: no bench binary and no Blood encode_into/decode_into
+[skip] pod5-native: no bench binary and no Blood encode_into/decode_into
+[FAIL] sig-cm: protocol probe failed for bench (signal): probe encode exit 1: 
+[run ] sig-dwell (signal/signal) via blood-harness: /tmp/redteam-wave4/conformance-work/harness/sig-dwell/bench encode
+       56,732,772 B  ratio 2.44x  6.568 bits/sample  enc 59.8 MB/s  dec 145.8 MB/s  rss 415.5 MB  edges 9/9
+[run ] sig-edge (signal/signal) via binary: <repo>/experiments/sig-edge/bench/sigedge encode
+       56,221,896 B  ratio 2.46x  6.509 bits/sample  enc 47.6 MB/s  dec 62.3 MB/s  rss 411.9 MB  edges 9/9
+[run ] sig-fast (signal/signal) via blood-harness: /tmp/redteam-wave4/conformance-work/harness/sig-fast/bench encode
+       56,854,897 B  ratio 2.43x  6.583 bits/sample  enc 99.9 MB/s  dec 118.5 MB/s  rss 497.5 MB  edges 9/9
+[skip] sig-floor: no bench binary and no Blood encode_into/decode_into
+[skip] sig-frontier: no bench binary and no Blood encode_into/decode_into
+[run ] sig-kalman (signal/signal) via blood-harness: /tmp/redteam-wave4/conformance-work/harness/sig-kalman/bench encode
+       56,266,923 B  ratio 2.46x  6.514 bits/sample  enc 59.1 MB/s  dec 55.9 MB/s  rss 411.6 MB  edges 9/9
+[run ] sig-levels (signal/signal) via blood-harness: /tmp/redteam-wave4/conformance-work/harness/sig-levels/bench encode
+       56,229,696 B  ratio 2.46x  6.510 bits/sample  enc 52.4 MB/s  dec 58.8 MB/s  rss 498.3 MB  edges 9/9
+[skip] sig-neural: binary did not respond to stdin within 8s (not a stdio-v1 bench)
+[skip] sig-scm3: no bench binary and no Blood encode_into/decode_into
+[run ] sig-speed (signal/signal) via binary: <repo>/experiments/sig-speed/bench/sigspd encode
+       57,364,252 B  ratio 2.41x  6.642 bits/sample  enc 122.9 MB/s  dec 636.5 MB/s  rss 35.2 MB  edges 9/9
+[run ] sig-speed2 (signal/signal) via blood-harness: /tmp/redteam-wave4/conformance-work/harness/sig-speed2/bench encode
+       56,055,846 B  ratio 2.47x  6.490 bits/sample  enc 13.7 MB/s  dec 129.4 MB/s  rss 409.5 MB  edges 9/9
+[skip] vcf-parquet: no bench binary and no Blood encode_into/decode_into
+[skip] vcf-v2: no bench binary and no Blood encode_into/decode_into
+[run ] integrated-signal (signal/signal) via blood-harness: /tmp/redteam-wave4/conformance-work/integrated/harness/integrated-signal/bench encode
+       56,055,846 B  ratio 2.47x  6.490 bits/sample  enc 15.0 MB/s  dec 135.4 MB/s  rss 416.5 MB  edges 9/9
+[run ] integrated-fastq (fastq/fastq) via blood-harness: /tmp/redteam-wave4/conformance-work/integrated/harness/integrated-fastq/bench encode
+       84,033,923 B  ratio 2.93x  5.465 bits/base  enc 12.2 MB/s  dec 52.6 MB/s  rss 651.8 MB  edges 18/18
+[run ] integrated-fastq (fastq/fastq_zymo) via blood-harness: /tmp/redteam-wave4/conformance-work/integrated/harness/integrated-fastq/bench encode
+       173,643,218 B  ratio 4.10x  4.373 bits/base  enc 13.7 MB/s  dec 13.2 MB/s  rss 1.84 GB  edges 18/18
+[run ] integrated-fastq (fastq/fastq_16s) via blood-harness: /tmp/redteam-wave4/conformance-work/integrated/harness/integrated-fastq/bench encode
+       337,237,778 B  ratio 3.08x  5.263 bits/base  enc 17.5 MB/s  dec 18.3 MB/s  rss 1.91 GB  edges 18/18
+[skip] integrated-bam: src/bam/codec.blood has no encode_into/decode_into pair
+[skip] integrated-vcf: src/vcf/codec.blood has no encode_into/decode_into pair
+[skip] integrated-table: src/table/codec.blood has no encode_into/decode_into pair
+[run ] integrated-cli-signal-1t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-scm --threads 1
+       56,273,581 B  ratio 2.46x  6.515 bits/sample  enc 24.6 MB/s  dec 24.6 MB/s  rss 37.7 MB  edges 9/9
+[run ] integrated-cli-signal-4t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-scm --threads 4
+       56,273,581 B  ratio 2.46x  6.515 bits/sample  enc 20.9 MB/s  dec 20.4 MB/s  rss 35.7 MB  edges 9/9
+[run ] integrated-cli-signal-edge-4t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-edge --threads 4
+       56,273,581 B  ratio 2.46x  6.515 bits/sample  enc 19.6 MB/s  dec 20.7 MB/s  rss 35.9 MB  edges 9/9
+[run ] integrated-cli-signal-fast-4t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-fast --threads 4
+       56,818,260 B  ratio 2.43x  6.578 bits/sample  enc 51.6 MB/s  dec 135.2 MB/s  rss 30.2 MB  edges 9/9
+[run ] integrated-cli-signal-levels-4t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-levels --threads 4
+       56,655,076 B  ratio 2.44x  6.559 bits/sample  enc 19.7 MB/s  dec 21.7 MB/s  rss 42.8 MB  edges 9/9
+[run ] integrated-cli-signal-rice-4t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-rice --threads 4
+       58,399,679 B  ratio 2.37x  6.761 bits/sample  enc 44.0 MB/s  dec 90.1 MB/s  rss 30.0 MB  edges 9/9
+[run ] integrated-cli-signal-speed-4t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-speed --threads 4
+       57,364,988 B  ratio 2.41x  6.642 bits/sample  enc 73.0 MB/s  dec 240.8 MB/s  rss 34.2 MB  edges 9/9
+[run ] integrated-cli-signal-speed-rice-4t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-speed-rice --threads 4
+       58,911,689 B  ratio 2.35x  6.821 bits/sample  enc 147.3 MB/s  dec 284.8 MB/s  rss 32.5 MB  edges 9/9
+[run ] integrated-cli-signal-scm2-4t (signal/signal) via binary: <repo>/build/ontzip enc --codec signal-scm2 --threads 4
+       56,092,001 B  ratio 2.46x  6.494 bits/sample  enc 7.1 MB/s  dec 54.0 MB/s  rss 208.1 MB  edges 9/9
+[run ] integrated-cli-fastq-1t (fastq/fastq) via binary: <repo>/build/ontzip enc --codec fastq --threads 1
+       87,700,166 B  ratio 2.81x  5.703 bits/base  enc 42.0 MB/s  dec 140.6 MB/s  rss 28.0 MB  edges 18/18
+[run ] integrated-cli-fastq-1t (fastq/fastq_zymo) via binary: <repo>/build/ontzip enc --codec fastq --threads 1
+       291,056,612 B  ratio 2.45x  7.329 bits/base  enc 39.6 MB/s  dec 147.8 MB/s  rss 30.4 MB  edges 18/18
+[run ] integrated-cli-fastq-1t (fastq/fastq_16s) via binary: <repo>/build/ontzip enc --codec fastq --threads 1
+       399,797,120 B  ratio 2.60x  6.240 bits/base  enc 36.5 MB/s  dec 65.8 MB/s  rss 37.6 MB  edges 18/18
+[run ] integrated-cli-fastq-4t (fastq/fastq) via binary: <repo>/build/ontzip enc --codec fastq --threads 4
+       87,700,166 B  ratio 2.81x  5.703 bits/base  enc 63.1 MB/s  dec 339.9 MB/s  rss 60.0 MB  edges 18/18
+[run ] integrated-cli-fastq-4t (fastq/fastq_zymo) via binary: <repo>/build/ontzip enc --codec fastq --threads 4
+       291,056,612 B  ratio 2.45x  7.329 bits/base  enc 63.5 MB/s  dec 266.8 MB/s  rss 64.9 MB  edges 18/18
+[run ] integrated-cli-fastq-4t (fastq/fastq_16s) via binary: <repo>/build/ontzip enc --codec fastq --threads 4
+       399,797,120 B  ratio 2.60x  6.240 bits/base  enc 49.9 MB/s  dec 326.7 MB/s  rss 74.5 MB  edges 18/18
+[run ] integrated-cli-fastq-1t-32m (fastq/fastq) via binary: <repo>/build/ontzip enc --codec fastq --block-size 32M --threads 1
+       86,705,711 B  ratio 2.84x  5.639 bits/base  enc 6.0 MB/s  dec 25.4 MB/s  rss 206.2 MB  edges 18/18
+[run ] integrated-cli-fastq-1t-32m (fastq/fastq_zymo) via binary: <repo>/build/ontzip enc --codec fastq --block-size 32M --threads 1
+       185,447,162 B  ratio 3.84x  4.670 bits/base  enc 13.8 MB/s  dec 58.3 MB/s  rss 148.8 MB  edges 18/18
+[run ] integrated-cli-fastq-1t-32m (fastq/fastq_16s) via binary: <repo>/build/ontzip enc --codec fastq --block-size 32M --threads 1
+       FAIL: corpus encode failed: exit -15 (signal 15): 
+[run ] integrated-cli-fastq-4t-32m (fastq/fastq) via binary: <repo>/build/ontzip enc --codec fastq --block-size 32M --threads 4
+       86,705,711 B  ratio 2.84x  5.639 bits/base  enc 21.8 MB/s  dec 91.4 MB/s  rss 243.5 MB  edges 18/18
+[run ] integrated-cli-fastq-4t-32m (fastq/fastq_zymo) via binary: <repo>/build/ontzip enc --codec fastq --block-size 32M --threads 4
+       185,447,162 B  ratio 3.84x  4.670 bits/base  enc 24.2 MB/s  dec 116.1 MB/s  rss 155.3 MB  edges 18/18
+[run ] integrated-cli-fastq-4t-32m (fastq/fastq_16s) via binary: <repo>/build/ontzip enc --codec fastq --block-size 32M --threads 4
+       356,840,248 B  ratio 2.91x  5.569 bits/base  enc 26.6 MB/s  dec 27.3 MB/s  rss 325.4 MB  edges 18/18
+[run ] integrated-cli-fastq-4t-16m (fastq/fastq) via binary: <repo>/build/ontzip enc --codec fastq --block-size 16M --threads 4
+       87,984,658 B  ratio 2.80x  5.722 bits/base  enc 15.0 MB/s  dec 77.6 MB/s  rss 154.4 MB  edges 18/18
+[run ] integrated-cli-fastq-4t-16m (fastq/fastq_zymo) via binary: <repo>/build/ontzip enc --codec fastq --block-size 16M --threads 4
+       190,805,190 B  ratio 3.73x  4.805 bits/base  enc 16.0 MB/s  dec 70.3 MB/s  rss 100.7 MB  edges 18/18
+[run ] integrated-cli-fastq-4t-16m (fastq/fastq_16s) via binary: <repo>/build/ontzip enc --codec fastq --block-size 16M --threads 4
+       364,438,371 B  ratio 2.85x  5.688 bits/base  enc 22.6 MB/s  dec 35.9 MB/s  rss 220.1 MB  edges 18/18
+[run ] integrated-cli-fastq-4t-64m (fastq/fastq) via binary: <repo>/build/ontzip enc --codec fastq --block-size 64M --threads 4
+       85,626,905 B  ratio 2.88x  5.569 bits/base  enc 14.1 MB/s  dec 83.3 MB/s  rss 306.3 MB  edges 18/18
+[run ] integrated-cli-fastq-4t-64m (fastq/fastq_zymo) via binary: <repo>/build/ontzip enc --codec fastq --block-size 64M --threads 4
+       180,514,770 B  ratio 3.94x  4.546 bits/base  enc 27.3 MB/s  dec 96.4 MB/s  rss 266.0 MB  edges 18/18
+[run ] integrated-cli-fastq-4t-64m (fastq/fastq_16s) via binary: <repo>/build/ontzip enc --codec fastq --block-size 64M --threads 4
+       351,038,892 B  ratio 2.96x  5.479 bits/base  enc 16.8 MB/s  dec 20.9 MB/s  rss 503.3 MB  edges 18/18
+[run ] integrated-cli-fastq-cons-1t (fastq/fastq) via binary: <repo>/build/ontzip enc --codec fastq-cons --threads 1

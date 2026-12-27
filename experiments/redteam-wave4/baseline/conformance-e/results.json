@@ -1,0 +1,998 @@
+{
+  "schema": 2,
+  "updated_at": "2026-12-27T23:08:55Z",
+  "project": "<repo>",
+  "corpora": {
+    "bam": {
+      "corpus": "bam",
+      "kind": "bam",
+      "desc": "Real ONT chr20 aligned BAM (14,990 records, 224,492,945 bases, 207,601,904 B BGZF)",
+      "path": "<repo>/corpora/wave2/demo_tumor.bam",
+      "source_bytes": 207601904,
+      "n_records": 14990,
+      "n_bases": 224492945,
+      "n_mapped": 14990,
+      "n_unmapped": 0,
+      "n_aux": 14990,
+      "max_len": 137658,
+      "n_ref": 1,
+      "refs": [
+        "chr20"
+      ],
+      "header_text_len": 755,
+      "sha256": "a125889076873e9a212d0188724067cdbbc0581a9ea3b191a9a7712e0445981c",
+      "sha256_source": "3d11695b9c7b6110fafeec787c983dc30e62bc02eabfebc86b8280167c3cc485",
+      "ref_path": "<repo>/corpora/wave2/chr20.fna",
+      "ref_bytes": 65518244,
+      "ref_bases": 64444167,
+      "ref_acgt": 63944257,
+      "ref_n": 499910,
+      "ref_records": 1,
+      "ref_names": [
+        "chr20"
+      ],
+      "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7",
+      "raw_bytes": 382070490,
+      "unit": "base",
+      "wave": 2
+    },
+    "bam_normal": {
+      "corpus": "bam_normal",
+      "kind": "bam",
+      "desc": "Real ONT aligned BAM (7,642 records, 97,084,611 bases, 90,012,452 B BGZF)",
+      "path": "<repo>/corpora/wave2/demo_normal.bam",
+      "source_bytes": 90012452,
+      "n_records": 7642,
+      "n_bases": 97084611,
+      "n_mapped": 7642,
+      "n_unmapped": 0,
+      "n_aux": 7642,
+      "max_len": 120303,
+      "n_ref": 195,
+      "refs": [
+        "chr1",
+        "chr2",
+        "chr3",
+        "chr4",
+        "chr5",
+        "chr6",
+        "chr7",
+        "chr8"
+      ],
+      "header_text_len": 168812,
+      "sha256": "656f95f8b735be02e3cde957315a507e4e01a3d51252fdadece0f1e3d87d8a62",
+      "sha256_source": "c3d7f3c5e82732e0ade5c1524c17a03561397915f8ed410da2372443f162869e",
+      "ref_path": "<repo>/corpora/wave2/chr20.fna",
+      "ref_bytes": 65518244,
+      "ref_bases": 64444167,
+      "ref_acgt": 63944257,
+      "ref_n": 499910,
+      "ref_records": 1,
+      "ref_names": [
+        "chr20"
+      ],
+      "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7",
+      "raw_bytes": 163501549,
+      "unit": "base",
+      "wave": 2
+    },
+    "bam_demo": {
+      "corpus": "bam_demo",
+      "kind": "bam",
+      "desc": "Real ONT aligned BAM (6,632 records, 71,426,197 bases, 69,977,139 B BGZF)",
+      "path": "<repo>/corpora/wave2/demo.bam",
+      "source_bytes": 69977139,
+      "n_records": 6632,
+      "n_bases": 71426197,
+      "n_mapped": 6632,
+      "n_unmapped": 0,
+      "n_aux": 6632,
+      "max_len": 263186,
+      "n_ref": 195,
+      "refs": [
+        "chr1",
+        "chr2",
+        "chr3",
+        "chr4",
+        "chr5",
+        "chr6",
+        "chr7",
+        "chr8"
+      ],
+      "header_text_len": 262031,
+      "sha256": "cdb6ed56e3f7e98b164c572d06103036eb871c8daadd26eef07bd553fc2c81d1",
+      "sha256_source": "c48afe5d794c781582dc9e0be11d4e68e4373903f1c5f15ce8beca11643b303c",
+      "ref_path": "<repo>/corpora/wave2/demo.fasta",
+      "ref_bytes": 238627688,
+      "ref_bases": 235266715,
+      "ref_acgt": 234039347,
+      "ref_n": 1227367,
+      "ref_records": 3,
+      "ref_names": [
+        "chr6",
+        "chr20",
+        "chrM"
+      ],
+      "ref_sha256": "50c15bd3c4bf5a3ee288db8f48bed59801c5d522bac6ab4188a6c452fc331995",
+      "raw_bytes": 128498002,
+      "unit": "base",
+      "wave": 2
+    }
+  },
+  "experiments": {
+    "integrated-cli-bam2-ref-4t": {
+      "experiment": "integrated-cli-bam2-ref-4t",
+      "entries": [
+        {
+          "experiment": "integrated-cli-bam2-ref-4t",
+          "kind": "bam",
+          "corpus_key": "bam",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli bam2 --ref 4t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "bam2",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "decode_args": [
+              "dec",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "corpora": [
+              "bam",
+              "bam_normal",
+              "bam_demo"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec bam2 --ref, --threads 4",
+            "timeout": 1200.0
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "bam",
+            "raw_bytes": 382070490,
+            "source_bytes": 207601904,
+            "comp_bytes": 96243396,
+            "ratio": 2.157050900406715,
+            "ratio_vs_raw": 3.969835914767596,
+            "ratio_vs_source": 2.157050900406715,
+            "units": 224492945,
+            "unit_name": "base",
+            "bits_per_unit": 3.429716546326211,
+            "bytes_per_unit": 0.42871456829077637,
+            "sha256_raw": "a125889076873e9a212d0188724067cdbbc0581a9ea3b191a9a7712e0445981c",
+            "sha256_decoded": "a125889076873e9a212d0188724067cdbbc0581a9ea3b191a9a7712e0445981c",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 717.532374,
+            "enc_mb_s": 0.5324783996743311,
+            "enc_wall_seconds": 717.532374,
+            "enc_wall_mb_s": 0.5324783996743311,
+            "enc_cpu_seconds": 1342.411198,
+            "enc_cpu_mb_s": 0.28461509451741035,
+            "enc_rss_bytes": 446873600,
+            "dec_seconds": 752.473829,
+            "dec_mb_s": 0.5077525296492267,
+            "dec_wall_seconds": 752.473829,
+            "dec_wall_mb_s": 0.5077525296492267,
+            "dec_cpu_seconds": 1343.260926,
+            "dec_cpu_mb_s": 0.28443505100512395,
+            "dec_rss_bytes": 589332480,
+            "peak_rss_bytes": 589332480,
+            "enc_runs_seconds": [
+              717.532374
+            ],
+            "dec_runs_seconds": [
+              752.473829
+            ],
+            "bgzf_roundtrip_ok": true,
+            "bgzf_comp_bytes": 103968744,
+            "bgzf_enc_seconds": 653.537108,
+            "bgzf_dec_seconds": 427.611026,
+            "bgzf_enc_mb_s": 0.31765893872671325,
+            "bgzf_dec_mb_s": 0.48549240144948347
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte input (round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam empty }",
+              "comp_bytes": null,
+              "enc_seconds": 0.158373,
+              "dec_seconds": null
+            },
+            {
+              "name": "minimal_empty_header",
+              "desc": "valid BAM: empty header, 0 references, 0 records",
+              "raw_bytes": 12,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 420,
+              "enc_seconds": 0.143348,
+              "dec_seconds": 0.274766
+            },
+            {
+              "name": "header_only",
+              "desc": "valid BAM: header with chr20, 0 records",
+              "raw_bytes": 76,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 507,
+              "enc_seconds": 0.143102,
+              "dec_seconds": 0.27756
+            },
+            {
+              "name": "one_record",
+              "desc": "valid BAM: 1 mapped read, 8 bases",
+              "raw_bytes": 134,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 536,
+              "enc_seconds": 0.144535,
+              "dec_seconds": 0.276927
+            },
+            {
+              "name": "unmapped_read",
+              "desc": "valid BAM: unmapped read (flag 4, refID=-1, pos=-1, qual 0xFF)",
+              "raw_bytes": 130,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 532,
+              "enc_seconds": 0.142665,
+              "dec_seconds": 0.277211
+            },
+            {
+              "name": "aux_tags",
+              "desc": "valid BAM: read with NM/AS/XS/MD/RG/SA/B:C/H/f/A aux tags",
+              "raw_bytes": 233,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 685,
+              "enc_seconds": 0.146187,
+              "dec_seconds": 0.278329
+            },
+            {
+              "name": "multi_record",
+              "desc": "valid BAM: mapped/unmapped/secondary/supplementary/duplicate/=X reads",
+              "raw_bytes": 620,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 711,
+              "enc_seconds": 0.146758,
+              "dec_seconds": 0.275761
+            },
+            {
+              "name": "long_read_100k",
+              "desc": "valid BAM: 1 read, 100,000 bases",
+              "raw_bytes": 150125,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 33562,
+              "enc_seconds": 0.565184,
+              "dec_seconds": 0.706808
+            },
+            {
+              "name": "zero_seq_read",
+              "desc": "valid BAM: unmapped read with l_seq=0",
+              "raw_bytes": 117,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 525,
+              "enc_seconds": 0.145932,
+              "dec_seconds": 0.280917
+            },
+            {
+              "name": "truncated_bam",
+              "desc": "truncated BAM record (round-trip or clean reject)",
+              "raw_bytes": 67,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.152187,
+              "dec_seconds": null
+            },
+            {
+              "name": "bad_magic",
+              "desc": "corrupt BAM magic (round-trip or clean reject)",
+              "raw_bytes": 134,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam magic }",
+              "comp_bytes": null,
+              "enc_seconds": 0.148245,
+              "dec_seconds": null
+            },
+            {
+              "name": "truncated_record",
+              "desc": "BAM record cut short (round-trip or clean reject)",
+              "raw_bytes": 129,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.150235,
+              "dec_seconds": null
+            },
+            {
+              "name": "huge_block_size",
+              "desc": "BAM record block_size=0x7FFFFFFF (round-trip or clean reject)",
+              "raw_bytes": 112,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.TooLarge",
+              "comp_bytes": null,
+              "enc_seconds": 0.149109,
+              "dec_seconds": null
+            },
+            {
+              "name": "bgzf_one_record",
+              "desc": "BGZF-compressed BAM with 1 record (decodes to uncompressed BAM)",
+              "raw_bytes": 159,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 536,
+              "enc_seconds": 0.151311,
+              "dec_seconds": 0.288379
+            },
+            {
+              "name": "bgzf_header_only",
+              "desc": "BGZF-compressed header-only BAM (decodes to uncompressed BAM)",
+              "raw_bytes": 125,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 507,
+              "enc_seconds": 0.148869,
+              "dec_seconds": 0.282378
+            },
+            {
+              "name": "bgzf_truncated",
+              "desc": "truncated BGZF BAM (round-trip or clean reject)",
+              "raw_bytes": 79,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.15202,
+              "dec_seconds": null
+            },
+            {
+              "name": "bgzf_corrupt",
+              "desc": "corrupt BGZF BAM payload (round-trip or clean reject)",
+              "raw_bytes": 159,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam bgzf inflate }",
+              "comp_bytes": null,
+              "enc_seconds": 0.151752,
+              "dec_seconds": null
+            }
+          ],
+          "extra_checks": [
+            {
+              "name": "decode_without_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }"
+            },
+            {
+              "name": "decode_wrong_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }"
+            }
+          ],
+          "tested_at": "2026-12-27T21:58:58Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        },
+        {
+          "experiment": "integrated-cli-bam2-ref-4t",
+          "kind": "bam",
+          "corpus_key": "bam_normal",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli bam2 --ref 4t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "bam2",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "decode_args": [
+              "dec",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "corpora": [
+              "bam",
+              "bam_normal",
+              "bam_demo"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec bam2 --ref, --threads 4",
+            "timeout": 1200.0
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "bam_normal",
+            "raw_bytes": 163501549,
+            "source_bytes": 90012452,
+            "comp_bytes": 43297186,
+            "ratio": 2.078944622405715,
+            "ratio_vs_raw": 3.7762627113919134,
+            "ratio_vs_source": 2.078944622405715,
+            "units": 97084611,
+            "unit_name": "base",
+            "bits_per_unit": 3.567789832314413,
+            "bytes_per_unit": 0.4459737290393016,
+            "sha256_raw": "656f95f8b735be02e3cde957315a507e4e01a3d51252fdadece0f1e3d87d8a62",
+            "sha256_decoded": "656f95f8b735be02e3cde957315a507e4e01a3d51252fdadece0f1e3d87d8a62",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 205.876372,
+            "enc_mb_s": 0.7941734507002821,
+            "enc_wall_seconds": 205.876372,
+            "enc_wall_mb_s": 0.7941734507002821,
+            "enc_cpu_seconds": 511.137848,
+            "enc_cpu_mb_s": 0.31987760178541896,
+            "enc_rss_bytes": 413925376,
+            "dec_seconds": 246.923268,
+            "dec_mb_s": 0.6621552948630076,
+            "dec_wall_seconds": 246.923268,
+            "dec_wall_mb_s": 0.6621552948630076,
+            "dec_cpu_seconds": 549.443339,
+            "dec_cpu_mb_s": 0.29757672428530435,
+            "dec_rss_bytes": 575635456,
+            "peak_rss_bytes": 575635456,
+            "enc_runs_seconds": [
+              205.876372
+            ],
+            "dec_runs_seconds": [
+              246.923268
+            ],
+            "bgzf_roundtrip_ok": true,
+            "bgzf_comp_bytes": 47270872,
+            "bgzf_enc_seconds": 281.136348,
+            "bgzf_dec_seconds": 246.374302,
+            "bgzf_enc_mb_s": 0.3201736549556476,
+            "bgzf_dec_mb_s": 0.3653483790001547
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte input (round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam empty }",
+              "comp_bytes": null,
+              "enc_seconds": 0.158373,
+              "dec_seconds": null
+            },
+            {
+              "name": "minimal_empty_header",
+              "desc": "valid BAM: empty header, 0 references, 0 records",
+              "raw_bytes": 12,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 420,
+              "enc_seconds": 0.143348,
+              "dec_seconds": 0.274766
+            },
+            {
+              "name": "header_only",
+              "desc": "valid BAM: header with chr20, 0 records",
+              "raw_bytes": 76,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 507,
+              "enc_seconds": 0.143102,
+              "dec_seconds": 0.27756
+            },
+            {
+              "name": "one_record",
+              "desc": "valid BAM: 1 mapped read, 8 bases",
+              "raw_bytes": 134,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 536,
+              "enc_seconds": 0.144535,
+              "dec_seconds": 0.276927
+            },
+            {
+              "name": "unmapped_read",
+              "desc": "valid BAM: unmapped read (flag 4, refID=-1, pos=-1, qual 0xFF)",
+              "raw_bytes": 130,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 532,
+              "enc_seconds": 0.142665,
+              "dec_seconds": 0.277211
+            },
+            {
+              "name": "aux_tags",
+              "desc": "valid BAM: read with NM/AS/XS/MD/RG/SA/B:C/H/f/A aux tags",
+              "raw_bytes": 233,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 685,
+              "enc_seconds": 0.146187,
+              "dec_seconds": 0.278329
+            },
+            {
+              "name": "multi_record",
+              "desc": "valid BAM: mapped/unmapped/secondary/supplementary/duplicate/=X reads",
+              "raw_bytes": 620,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 711,
+              "enc_seconds": 0.146758,
+              "dec_seconds": 0.275761
+            },
+            {
+              "name": "long_read_100k",
+              "desc": "valid BAM: 1 read, 100,000 bases",
+              "raw_bytes": 150125,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 33562,
+              "enc_seconds": 0.565184,
+              "dec_seconds": 0.706808
+            },
+            {
+              "name": "zero_seq_read",
+              "desc": "valid BAM: unmapped read with l_seq=0",
+              "raw_bytes": 117,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 525,
+              "enc_seconds": 0.145932,
+              "dec_seconds": 0.280917
+            },
+            {
+              "name": "truncated_bam",
+              "desc": "truncated BAM record (round-trip or clean reject)",
+              "raw_bytes": 67,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.152187,
+              "dec_seconds": null
+            },
+            {
+              "name": "bad_magic",
+              "desc": "corrupt BAM magic (round-trip or clean reject)",
+              "raw_bytes": 134,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam magic }",
+              "comp_bytes": null,
+              "enc_seconds": 0.148245,
+              "dec_seconds": null
+            },
+            {
+              "name": "truncated_record",
+              "desc": "BAM record cut short (round-trip or clean reject)",
+              "raw_bytes": 129,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.150235,
+              "dec_seconds": null
+            },
+            {
+              "name": "huge_block_size",
+              "desc": "BAM record block_size=0x7FFFFFFF (round-trip or clean reject)",
+              "raw_bytes": 112,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.TooLarge",
+              "comp_bytes": null,
+              "enc_seconds": 0.149109,
+              "dec_seconds": null
+            },
+            {
+              "name": "bgzf_one_record",
+              "desc": "BGZF-compressed BAM with 1 record (decodes to uncompressed BAM)",
+              "raw_bytes": 159,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 536,
+              "enc_seconds": 0.151311,
+              "dec_seconds": 0.288379
+            },
+            {
+              "name": "bgzf_header_only",
+              "desc": "BGZF-compressed header-only BAM (decodes to uncompressed BAM)",
+              "raw_bytes": 125,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 507,
+              "enc_seconds": 0.148869,
+              "dec_seconds": 0.282378
+            },
+            {
+              "name": "bgzf_truncated",
+              "desc": "truncated BGZF BAM (round-trip or clean reject)",
+              "raw_bytes": 79,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.15202,
+              "dec_seconds": null
+            },
+            {
+              "name": "bgzf_corrupt",
+              "desc": "corrupt BGZF BAM payload (round-trip or clean reject)",
+              "raw_bytes": 159,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam bgzf inflate }",
+              "comp_bytes": null,
+              "enc_seconds": 0.151752,
+              "dec_seconds": null
+            }
+          ],
+          "extra_checks": [
+            {
+              "name": "decode_without_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }"
+            },
+            {
+              "name": "decode_wrong_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }"
+            }
+          ],
+          "tested_at": "2026-12-27T22:43:05Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        },
+        {
+          "experiment": "integrated-cli-bam2-ref-4t",
+          "kind": "bam",
+          "corpus_key": "bam_demo",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli bam2 --ref 4t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "bam2",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "decode_args": [
+              "dec",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "corpora": [
+              "bam",
+              "bam_normal",
+              "bam_demo"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec bam2 --ref, --threads 4",
+            "timeout": 1200.0
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "bam_demo",
+            "raw_bytes": 128498002,
+            "source_bytes": 69977139,
+            "comp_bytes": 35435672,
+            "ratio": 1.9747654002441382,
+            "ratio_vs_raw": 3.626232966599307,
+            "ratio_vs_source": 1.9747654002441382,
+            "units": 71426197,
+            "unit_name": "base",
+            "bits_per_unit": 3.9689271990779518,
+            "bytes_per_unit": 0.49611589988474397,
+            "sha256_raw": "cdb6ed56e3f7e98b164c572d06103036eb871c8daadd26eef07bd553fc2c81d1",
+            "sha256_decoded": "cdb6ed56e3f7e98b164c572d06103036eb871c8daadd26eef07bd553fc2c81d1",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 169.814584,
+            "enc_mb_s": 0.756695914141202,
+            "enc_wall_seconds": 169.814584,
+            "enc_wall_mb_s": 0.756695914141202,
+            "enc_cpu_seconds": 438.204548,
+            "enc_cpu_mb_s": 0.29323749054288684,
+            "enc_rss_bytes": 1025884160,
+            "dec_seconds": 124.792388,
+            "dec_mb_s": 1.0296942282818826,
+            "dec_wall_seconds": 124.792388,
+            "dec_wall_mb_s": 1.0296942282818826,
+            "dec_cpu_seconds": 404.308643,
+            "dec_cpu_mb_s": 0.31782155594432837,
+            "dec_rss_bytes": 831717376,
+            "peak_rss_bytes": 1025884160,
+            "enc_runs_seconds": [
+              169.814584
+            ],
+            "dec_runs_seconds": [
+              124.792388
+            ],
+            "bgzf_roundtrip_ok": true,
+            "bgzf_comp_bytes": 37072262,
+            "bgzf_enc_seconds": 134.013571,
+            "bgzf_dec_seconds": 123.99761,
+            "bgzf_enc_mb_s": 0.5221645709611603,
+            "bgzf_dec_mb_s": 0.5643426414850552
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte input (round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam empty }",
+              "comp_bytes": null,
+              "enc_seconds": 0.158373,
+              "dec_seconds": null
+            },
+            {
+              "name": "minimal_empty_header",
+              "desc": "valid BAM: empty header, 0 references, 0 records",
+              "raw_bytes": 12,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 420,
+              "enc_seconds": 0.143348,
+              "dec_seconds": 0.274766
+            },
+            {
+              "name": "header_only",
+              "desc": "valid BAM: header with chr20, 0 records",
+              "raw_bytes": 76,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 507,
+              "enc_seconds": 0.143102,
+              "dec_seconds": 0.27756
+            },
+            {
+              "name": "one_record",
+              "desc": "valid BAM: 1 mapped read, 8 bases",
+              "raw_bytes": 134,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 536,
+              "enc_seconds": 0.144535,
+              "dec_seconds": 0.276927
+            },
+            {
+              "name": "unmapped_read",
+              "desc": "valid BAM: unmapped read (flag 4, refID=-1, pos=-1, qual 0xFF)",
+              "raw_bytes": 130,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 532,
+              "enc_seconds": 0.142665,
+              "dec_seconds": 0.277211
+            },
+            {
+              "name": "aux_tags",
+              "desc": "valid BAM: read with NM/AS/XS/MD/RG/SA/B:C/H/f/A aux tags",
+              "raw_bytes": 233,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 685,
+              "enc_seconds": 0.146187,
+              "dec_seconds": 0.278329
+            },
+            {
+              "name": "multi_record",
+              "desc": "valid BAM: mapped/unmapped/secondary/supplementary/duplicate/=X reads",
+              "raw_bytes": 620,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 711,
+              "enc_seconds": 0.146758,
+              "dec_seconds": 0.275761
+            },
+            {
+              "name": "long_read_100k",
+              "desc": "valid BAM: 1 read, 100,000 bases",
+              "raw_bytes": 150125,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 33562,
+              "enc_seconds": 0.565184,
+              "dec_seconds": 0.706808
+            },
+            {
+              "name": "zero_seq_read",
+              "desc": "valid BAM: unmapped read with l_seq=0",
+              "raw_bytes": 117,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 525,
+              "enc_seconds": 0.145932,
+              "dec_seconds": 0.280917
+            },
+            {
+              "name": "truncated_bam",
+              "desc": "truncated BAM record (round-trip or clean reject)",
+              "raw_bytes": 67,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.152187,
+              "dec_seconds": null
+            },
+            {
+              "name": "bad_magic",
+              "desc": "corrupt BAM magic (round-trip or clean reject)",
+              "raw_bytes": 134,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam magic }",
+              "comp_bytes": null,
+              "enc_seconds": 0.148245,
+              "dec_seconds": null
+            },
+            {
+              "name": "truncated_record",
+              "desc": "BAM record cut short (round-trip or clean reject)",
+              "raw_bytes": 129,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.150235,
+              "dec_seconds": null
+            },
+            {
+              "name": "huge_block_size",
+              "desc": "BAM record block_size=0x7FFFFFFF (round-trip or clean reject)",
+              "raw_bytes": 112,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.TooLarge",
+              "comp_bytes": null,
+              "enc_seconds": 0.149109,
+              "dec_seconds": null
+            },
+            {
+              "name": "bgzf_one_record",
+              "desc": "BGZF-compressed BAM with 1 record (decodes to uncompressed BAM)",
+              "raw_bytes": 159,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 536,
+              "enc_seconds": 0.151311,
+              "dec_seconds": 0.288379
+            },
+            {
+              "name": "bgzf_header_only",
+              "desc": "BGZF-compressed header-only BAM (decodes to uncompressed BAM)",
+              "raw_bytes": 125,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 507,
+              "enc_seconds": 0.148869,
+              "dec_seconds": 0.282378
+            },
+            {
+              "name": "bgzf_truncated",
+              "desc": "truncated BGZF BAM (round-trip or clean reject)",
+              "raw_bytes": 79,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Truncated",
+              "comp_bytes": null,
+              "enc_seconds": 0.15202,
+              "dec_seconds": null
+            },
+            {
+              "name": "bgzf_corrupt",
+              "desc": "corrupt BGZF BAM payload (round-trip or clean reject)",
+              "raw_bytes": 159,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: bam bgzf inflate }",
+              "comp_bytes": null,
+              "enc_seconds": 0.151752,
+              "dec_seconds": null
+            }
+          ],
+          "extra_checks": [
+            {
+              "name": "decode_without_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }"
+            },
+            {
+              "name": "decode_wrong_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }"
+            }
+          ],
+          "tested_at": "2026-12-27T22:59:34Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        }
+      ]
+    }
+  },
+  "skipped": {},
+  "probe_failures": {},
+  "build": {
+    "path": "build/ontzip",
+    "sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca",
+    "size": 3271315,
+    "mtime": "2026-12-27T20:24:18Z"
+  }
+}

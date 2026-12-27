@@ -1,0 +1,121 @@
+namespace ontzip.fast5
+
+@repr(C) @derive(Copy)
+pub struct ChunkInfo {
+    pub file_offset: u64
+    pub stored_len: u32
+    pub raw_len: u32
+    pub samples: u32
+    pub filter_id: u32
+    pub filter_mask: u32
+    pub cd0: u32
+    pub cd1: u32
+    pub cd2: u32
+    pub cd3: u32
+    pub cd_n: u32
+    pub flags: u32
+    pub reserved: u32
+}
+
+pub linear struct Scan {
+    handle: u64
+}
+
+extern service Fast5C {
+    fn f5_open(path: std.ffi.CStr, mut err: [u8]) -> u64 = "f5_open"
+    fn f5_close(handle: u64) = "f5_close"
+    fn f5_file_size(handle: u64) -> u64 = "f5_file_size"
+    fn f5_num_chunks(handle: u64) -> u64 = "f5_num_chunks"
+    fn f5_chunk_info_at(handle: u64, index: u64, mut info: ChunkInfo, mut err: [u8]) -> i32 = "f5_chunk_info_at"
+    fn f5_chunk_raw(stored: [u8], filter_id: u32, filter_mask: u32, cd0: u32, cd1: u32, cd2: u32, cd3: u32, cd_n: u32, raw_len: u32, mut out: [u8], mut err: [u8]) -> i64 = "f5_chunk_raw"
+    fn f5_chunk_encode(raw: [u8], filter_id: u32, filter_mask: u32, cd0: u32, cd1: u32, cd2: u32, cd3: u32, cd_n: u32, mut out: [u8], mut err: [u8]) -> i64 = "f5_chunk_encode"
+    fn f5_zstd_bound(n: u64) -> u64 = "f5_zstd_bound"
+    fn f5_zstd_compress(src: [u8], mut out: [u8], level: i32, mut err: [u8]) -> i64 = "f5_zstd_compress"
+    fn f5_zstd_decompress(src: [u8], mut out: [u8], mut err: [u8]) -> i64 = "f5_zstd_decompress"
+    fn f5_crc32c(data: [u8]) -> u32 = "f5_crc32c"
+    fn f5_peak_rss_kb() -> u64 = "f5_peak_rss_kb"
+}
+
+priv fn err_text(buf: [u8; 256]) -> str {
+    let n: u64 = 0
+    while n < 256 && buf[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(buf[0..n]) catch { std.Malformed { .. } => "fast5 error" }
+}
+
+pub fn open_path(path: str) -> Result<Scan, str> needs { Fast5C } {
+    provide { std.mem.Arena } {
+        let cpath = std.ffi.CStr.from_str(path) catch { _ => return .Err("path contains NUL") }
+        let err: [u8; 256] = [0; 256]
+        let h = Fast5C.f5_open(cpath, mut err)
+        if h == 0 { .Err(err_text(err)) } else { .Ok(Scan { handle: h }) }
+    }
+}
+
+pub fn Scan.close(move s: Scan) needs { Fast5C } {
+    let Scan { handle } = s
+    Fast5C.f5_close(handle)
+}
+
+pub fn Scan.file_size(s: Scan) -> u64 needs { Fast5C } {
+    Fast5C.f5_file_size(s.handle)
+}
+
+pub fn Scan.num_chunks(s: Scan) -> u64 needs { Fast5C } {
+    Fast5C.f5_num_chunks(s.handle)
+}
+
+pub fn Scan.chunk_info(s: Scan, index: u64) -> Result<ChunkInfo, str> needs { Fast5C } {
+    let info = ChunkInfo {
+        file_offset: 0, stored_len: 0, raw_len: 0, samples: 0,
+        filter_id: 0, filter_mask: 0, cd0: 0, cd1: 0, cd2: 0, cd3: 0,
+        cd_n: 0, flags: 0, reserved: 0,
+    }
+    let err: [u8; 256] = [0; 256]
+    let rc = Fast5C.f5_chunk_info_at(s.handle, index, mut info, mut err)
+    if rc != 0 { .Err(err_text(err)) } else { .Ok(info) }
+}
+
+pub fn chunk_raw(stored: [u8], ci: ChunkInfo, mut out: [u8]) -> Result<u64, str> needs { Fast5C } {
+    let err: [u8; 256] = [0; 256]
+    let n = Fast5C.f5_chunk_raw(stored, ci.filter_id, ci.filter_mask, ci.cd0, ci.cd1, ci.cd2, ci.cd3, ci.cd_n, ci.raw_len, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn chunk_encode(raw: [u8], ci: ChunkInfo, mut out: [u8]) -> Result<u64, str> needs { Fast5C } {
+    let err: [u8; 256] = [0; 256]
+    let n = Fast5C.f5_chunk_encode(raw, ci.filter_id, ci.filter_mask, ci.cd0, ci.cd1, ci.cd2, ci.cd3, ci.cd_n, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn zstd_compress_into(src: [u8], level: i32, mut out: std.bytes.Bytes) -> Result<u64, str> needs { Fast5C } {
+    let bound = Fast5C.f5_zstd_bound(src.len())
+    let cap = if bound == 0 { 1 } else { bound }
+    let tmp: Vec<u8> = Vec.filled(cap, 0u8)
+    let sl = tmp.items.slice_mut(0, cap)
+    let err: [u8; 256] = [0; 256]
+    let n = Fast5C.f5_zstd_compress(src, mut sl, level, mut err)
+    if n < 0 { return .Err(err_text(err)) }
+    let nu = n.to_u64()
+    out.push_bytes(tmp.view_of()[0..nu])
+    .Ok(nu)
+}
+
+pub fn zstd_decompress_into(src: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> Result<u64, str> needs { Fast5C } {
+    let cap = if raw_len == 0 { 1 } else { raw_len }
+    let tmp: Vec<u8> = Vec.filled(cap, 0u8)
+    let sl = tmp.items.slice_mut(0, raw_len)
+    let err: [u8; 256] = [0; 256]
+    let n = Fast5C.f5_zstd_decompress(src, mut sl, mut err)
+    if n < 0 { return .Err(err_text(err)) }
+    if n.to_u64() != raw_len { return .Err("zstd length mismatch") }
+    out.push_bytes(tmp.view_of()[0..raw_len])
+    .Ok(raw_len)
+}
+
+pub fn crc32c(data: [u8]) -> u32 needs { Fast5C } {
+    Fast5C.f5_crc32c(data)
+}
+
+pub fn peak_rss_kb() -> u64 needs { Fast5C } {
+    Fast5C.f5_peak_rss_kb()
+}

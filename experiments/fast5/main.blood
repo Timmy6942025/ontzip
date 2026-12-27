@@ -1,0 +1,490 @@
+namespace fast5_exp
+
+pub enum F5Error {
+    Msg { reason: str }
+}
+
+@derive(Copy)
+struct CRec {
+    info: ontzip.fast5.ChunkInfo
+    mode: u8
+    crc: u32
+}
+
+const BLOCK_TARGET: u64 = 67_108_864
+const HDR_LEN: u64 = 64
+const CENTRY_LEN: u64 = 48
+const BLOCK_HDR_LEN: u64 = 40
+
+@inline
+@overflow(wrap)
+fn rd_u16(d: [u8], at: u64) -> u16 {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_u16()
+}
+
+@inline
+@overflow(wrap)
+fn rd_u32(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+fn rd_u64(d: [u8], at: u64) -> u64 {
+    rd_u32(d, at).to_u64() | (rd_u32(d, at + 4).to_u64() << 32)
+}
+
+@inline
+@overflow(wrap)
+fn wr_u32(mut d: [u8], at: u64, v: u32) {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = ((v >> 8) & 0xff).to_u8()
+    d[at + 2] = ((v >> 16) & 0xff).to_u8()
+    d[at + 3] = ((v >> 24) & 0xff).to_u8()
+}
+
+@inline
+@overflow(wrap)
+fn wr_u64(mut d: [u8], at: u64, v: u64) {
+    wr_u32(mut d, at, v.to_u32())
+    wr_u32(mut d, at + 4, (v >> 32).to_u32())
+}
+
+fn out_line(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(s) catch { _ => () }
+}
+
+fn flush_block(mut block_raw: std.bytes.Bytes, n_records: u64, mut blocks: std.bytes.Bytes) -> Result<(), F5Error> needs { ontzip.fast5.Fast5C } {
+    if n_records == 0 { return .Ok(()) }
+    let hdr_sl = block_raw.slice_mut(0, 16)
+    hdr_sl[0] = 'O'
+    hdr_sl[1] = 'N'
+    hdr_sl[2] = 'T'
+    hdr_sl[3] = 'R'
+    wr_u32(mut hdr_sl, 4, 1)
+    wr_u64(mut hdr_sl, 8, n_records)
+    let raw_len = block_raw.len()
+    let raw_crc = ontzip.fast5.crc32c(block_raw.view_of())
+    let comp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
+    let enc = try { ontzip.signal.scm3.encode_into_hdr(block_raw.view_of(), true, mut comp)? }
+    let flags: u32 = 0
+    let comp_len: u64 = 0
+    let comp_crc: u32 = 0
+    let ok = match enc { .Ok(_) => true, .Err(_) => false }
+    if ok {
+        comp_len = comp.len()
+        comp_crc = ontzip.fast5.crc32c(comp.view_of())
+    } else {
+        flags = 1
+        comp_len = raw_len
+        comp_crc = raw_crc
+    }
+    let bh = std.bytes.Bytes.with_capacity(40)
+    bh.push_u32_le(n_records.to_u32())
+    bh.push_u32_le(flags)
+    bh.push_u64_le(raw_len)
+    bh.push_u64_le(comp_len)
+    bh.push_u32_le(comp_crc)
+    bh.push_u32_le(raw_crc)
+    bh.push_u64_le(0)
+    blocks.push_bytes(bh.view_of())
+    if ok { blocks.push_bytes(comp.view_of()) } else { blocks.push_bytes(block_raw.view_of()) }
+    block_raw.clear()
+    .Ok(())
+}
+
+fn encode_file(in_path: str, out_path: str) -> Result<(), F5Error> needs { std.sys.Stdio, std.sys.Fs, ontzip.fast5.Fast5C } {
+    let t0 = std.perf.now_ns()
+    let scan = match ontzip.fast5.open_path(in_path) {
+        .Ok(s) => s
+        .Err(e) => return .Err(.Msg { reason: e })
+    }
+    let file_size = scan.file_size()
+    let n_chunks = scan.num_chunks()
+    let orig = std.sys.Fs.read(in_path) catch { _ => { scan.close(); return .Err(.Msg { reason: "read input failed" }) } }
+    if orig.len() != file_size {
+        scan.close()
+        return .Err(.Msg { reason: "input size mismatch" })
+    }
+    let chunks = Vec.with_capacity<CRec>(n_chunks)
+    let max_raw: u64 = 1
+    let max_stored: u64 = 1
+    let skeleton_len: u64 = file_size
+    let raw_signal_len: u64 = 0
+    for i in 0..n_chunks {
+        let ci = match scan.chunk_info(i) {
+            .Ok(v) => v
+            .Err(e) => { scan.close(); return .Err(.Msg { reason: e }) }
+        }
+        if ci.raw_len.to_u64() > max_raw { max_raw = ci.raw_len.to_u64() }
+        if ci.stored_len.to_u64() > max_stored { max_stored = ci.stored_len.to_u64() }
+        skeleton_len -= ci.stored_len.to_u64()
+        raw_signal_len += ci.raw_len.to_u64()
+        chunks.push(CRec { info: ci, mode: 0, crc: 0 })
+    }
+    scan.close()
+    let file_crc = ontzip.fast5.crc32c(orig.view_of())
+    let skel = std.bytes.Bytes.with_capacity(skeleton_len)
+    let pos: u64 = 0
+    for i in 0..n_chunks {
+        let ci = chunks[i].info
+        let off = ci.file_offset
+        if off > pos { skel.push_bytes(orig.view_of()[pos..off]) }
+        pos = off + ci.stored_len.to_u64()
+    }
+    if pos < file_size { skel.push_bytes(orig.view_of()[pos..file_size]) }
+    if skel.len() != skeleton_len { return .Err(.Msg { reason: "skeleton length mismatch" }) }
+    let skel_comp = std.bytes.Bytes.with_capacity(skeleton_len / 4 + 1024)
+    let _ = match ontzip.fast5.zstd_compress_into(skel.view_of(), 12, mut skel_comp) {
+        .Ok(v) => v
+        .Err(e) => return .Err(.Msg { reason: e })
+    }
+    let raw_buf: Vec<u8> = Vec.filled(max_raw, 0u8)
+    let re_cap = max_stored * 2 + 65536
+    let re_buf: Vec<u8> = Vec.filled(re_cap, 0u8)
+    let block_raw = std.bytes.Bytes.with_capacity(BLOCK_TARGET + max_raw + 1024)
+    let blocks = std.bytes.Bytes.with_capacity(1024)
+    let verbatim = std.bytes.Bytes.with_capacity(1024)
+    let block_records: u64 = 0
+    let n_blocks: u64 = 0
+    let sig_raw_total: u64 = 0
+    let sig_comp_total: u64 = 0
+    let n_signal_chunks: u64 = 0
+    let n_verbatim_chunks: u64 = 0
+    for i in 0..n_chunks {
+        let ci = chunks[i].info
+        let off = ci.file_offset
+        let slen = ci.stored_len.to_u64()
+        let stored = orig.view_of()[off..off + slen]
+        let crc = ontzip.fast5.crc32c(stored)
+        let mode: u8 = 1
+        if ci.filter_id != 32020 {
+            let rlen = ci.raw_len.to_u64()
+            let raw_sl = raw_buf.items.slice_mut(0, rlen)
+            let rn = match ontzip.fast5.chunk_raw(stored, ci, mut raw_sl) {
+                .Ok(v) => v
+                .Err(e) => return .Err(.Msg { reason: e })
+            }
+            if rn != rlen { return .Err(.Msg { reason: "raw chunk length mismatch" }) }
+            let re_sl = re_buf.items.slice_mut(0, re_cap)
+            let cn = match ontzip.fast5.chunk_encode(raw_sl, ci, mut re_sl) {
+                .Ok(v) => v
+                .Err(_) => 0
+            }
+            if cn == slen && std.bytes.eq(re_sl[0..cn], stored) {
+                mode = 0
+            }
+        }
+        chunks[i].mode = mode
+        chunks[i].crc = crc
+        if mode == 0 {
+            let rlen = ci.raw_len.to_u64()
+            if block_records > 0 && block_raw.len() + 54 + rlen > BLOCK_TARGET {
+                match flush_block(mut block_raw, block_records, mut blocks) {
+                    .Ok(_) => ()
+                    .Err(e) => return .Err(e)
+                }
+                n_blocks += 1
+                block_records = 0
+            }
+            if block_records == 0 {
+                let z: [u8; 16] = [0; 16]
+                block_raw.push_bytes(z)
+            }
+            let z50: [u8; 50] = [0; 50]
+            block_raw.push_bytes(z50)
+            block_raw.push_u32_le(ci.samples)
+            let raw_sl = raw_buf.items.slice_mut(0, rlen)
+            let _ = match ontzip.fast5.chunk_raw(stored, ci, mut raw_sl) {
+                .Ok(v) => v
+                .Err(e) => return .Err(.Msg { reason: e })
+            }
+            block_raw.push_bytes(raw_sl)
+            block_records += 1
+            sig_raw_total += rlen
+            n_signal_chunks += 1
+        } else {
+            verbatim.push_bytes(stored)
+            n_verbatim_chunks += 1
+        }
+    }
+    if block_records > 0 {
+        match flush_block(mut block_raw, block_records, mut blocks) {
+            .Ok(_) => ()
+            .Err(e) => return .Err(e)
+        }
+        n_blocks += 1
+    }
+    let boff: u64 = 0
+    for b in 0..n_blocks {
+        let raw_len = rd_u64(blocks.view_of(), boff + 8)
+        let comp_len = rd_u64(blocks.view_of(), boff + 16)
+        sig_comp_total += comp_len
+        boff += BLOCK_HDR_LEN + comp_len
+        if raw_len == 0 { return .Err(.Msg { reason: "empty block" }) }
+    }
+    let ct = std.bytes.Bytes.with_capacity(n_chunks * CENTRY_LEN)
+    for i in 0..n_chunks {
+        let ci = chunks[i].info
+        ct.push_u64_le(ci.file_offset)
+        ct.push_u32_le(ci.stored_len)
+        ct.push_u32_le(ci.raw_len)
+        ct.push_u32_le(ci.samples)
+        ct.push_u16_le(ci.filter_id.to_u16())
+        ct.push_u16_le(ci.filter_mask.to_u16())
+        ct.push_u32_le(ci.cd0)
+        ct.push_u32_le(ci.cd1)
+        ct.push_u32_le(ci.cd2)
+        ct.push_u32_le(ci.cd3)
+        ct.push_byte(ci.cd_n.to_u8())
+        ct.push_byte(chunks[i].mode)
+        ct.push_byte(0)
+        ct.push_byte(0)
+        ct.push_u32_le(chunks[i].crc)
+    }
+    let hdr = std.bytes.Bytes.with_capacity(64)
+    hdr.push_byte('F')
+    hdr.push_byte('5')
+    hdr.push_byte('Z')
+    hdr.push_byte('1')
+    hdr.push_byte(1)
+    hdr.push_byte(0)
+    hdr.push_u16_le(0)
+    hdr.push_u64_le(file_size)
+    hdr.push_u64_le(skeleton_len)
+    hdr.push_u64_le(skel_comp.len())
+    hdr.push_u32_le(n_chunks.to_u32())
+    hdr.push_u32_le(n_blocks.to_u32())
+    hdr.push_u64_le(verbatim.len())
+    hdr.push_u32_le(file_crc)
+    let hcrc = ontzip.fast5.crc32c(hdr.view_of())
+    hdr.push_u32_le(hcrc)
+    hdr.push_u64_le(0)
+    let out = std.bytes.Bytes.with_capacity(file_size + 4096)
+    out.push_bytes(hdr.view_of())
+    out.push_bytes(skel_comp.view_of())
+    out.push_bytes(ct.view_of())
+    out.push_bytes(blocks.view_of())
+    out.push_bytes(verbatim.view_of())
+    let out_size = out.len()
+    std.sys.Fs.write(out_path, std.bytes.Bytes.into_vec(move out)) catch { _ => return .Err(.Msg { reason: "write output failed" }) }
+    let t1 = std.perf.now_ns()
+    let ms = (t1 - t0) / 1_000_000
+    let rss = ontzip.fast5.peak_rss_kb()
+    out_line("f5z enc: file=${file_size} chunks=${n_chunks} signal_chunks=${n_signal_chunks} verbatim_chunks=${n_verbatim_chunks} blocks=${n_blocks}\n")
+    out_line("f5z enc: skeleton=${skeleton_len}->${skel_comp.len()} signal_raw=${sig_raw_total} signal_comp=${sig_comp_total} verbatim=${verbatim.len()} out=${out_size} ms=${ms} rss_kb=${rss}\n")
+    .Ok(())
+}
+
+fn decode_file(in_path: str, out_path: str) -> Result<(), F5Error> needs { std.sys.Stdio, std.sys.Fs, ontzip.fast5.Fast5C } {
+    let t0 = std.perf.now_ns()
+    let comp = std.sys.Fs.read(in_path) catch { _ => return .Err(.Msg { reason: "read input failed" }) }
+    let c = comp.view_of()
+    if c.len() < HDR_LEN { return .Err(.Msg { reason: "truncated header" }) }
+    if c[0] != 'F' || c[1] != '5' || c[2] != 'Z' || c[3] != '1' { return .Err(.Msg { reason: "bad magic" }) }
+    if c[4] != 1 { return .Err(.Msg { reason: "bad version" }) }
+    let hcrc = rd_u32(c, 52)
+    if ontzip.fast5.crc32c(c[0..52]) != hcrc { return .Err(.Msg { reason: "header crc mismatch" }) }
+    let file_size = rd_u64(c, 8)
+    let skeleton_len = rd_u64(c, 16)
+    let skel_comp_len = rd_u64(c, 24)
+    let n_chunks = rd_u32(c, 32).to_u64()
+    let n_blocks = rd_u32(c, 36).to_u64()
+    let verbatim_len = rd_u64(c, 40)
+    let file_crc = rd_u32(c, 48)
+    let off: u64 = HDR_LEN
+    if off + skel_comp_len > c.len() { return .Err(.Msg { reason: "truncated skeleton" }) }
+    let skel = std.bytes.Bytes.with_capacity(skeleton_len)
+    let sn = match ontzip.fast5.zstd_decompress_into(c[off..off + skel_comp_len], skeleton_len, mut skel) {
+        .Ok(v) => v
+        .Err(e) => return .Err(.Msg { reason: e })
+    }
+    if sn != skeleton_len { return .Err(.Msg { reason: "skeleton length mismatch" }) }
+    off += skel_comp_len
+    if off + n_chunks * CENTRY_LEN > c.len() { return .Err(.Msg { reason: "truncated chunk table" }) }
+    let chunks = Vec.with_capacity<CRec>(n_chunks)
+    let max_stored: u64 = 1
+    for i in 0..n_chunks {
+        let base = off + i * CENTRY_LEN
+        let ci = ontzip.fast5.ChunkInfo {
+            file_offset: rd_u64(c, base),
+            stored_len: rd_u32(c, base + 8),
+            raw_len: rd_u32(c, base + 12),
+            samples: rd_u32(c, base + 16),
+            filter_id: rd_u16(c, base + 20).to_u32(),
+            filter_mask: rd_u16(c, base + 22).to_u32(),
+            cd0: rd_u32(c, base + 24),
+            cd1: rd_u32(c, base + 28),
+            cd2: rd_u32(c, base + 32),
+            cd3: rd_u32(c, base + 36),
+            cd_n: c[base + 40].to_u32(),
+            flags: 0,
+            reserved: 0,
+        }
+        let mode = c[base + 41]
+        let crc = rd_u32(c, base + 44)
+        if ci.stored_len.to_u64() > max_stored { max_stored = ci.stored_len.to_u64() }
+        chunks.push(CRec { info: ci, mode: mode, crc: crc })
+    }
+    off += n_chunks * CENTRY_LEN
+    let sig_stored = std.bytes.Bytes.with_capacity(1024)
+    let enc_buf: Vec<u8> = Vec.filled(max_stored * 2 + 65536, 0u8)
+    let ci_idx: u64 = 0
+    for b in 0..n_blocks {
+        if off + BLOCK_HDR_LEN > c.len() { return .Err(.Msg { reason: "truncated block header" }) }
+        let n_records = rd_u32(c, off).to_u64()
+        let flags = rd_u32(c, off + 4)
+        let raw_ontr_len = rd_u64(c, off + 8)
+        let comp_len = rd_u64(c, off + 16)
+        let comp_crc = rd_u32(c, off + 24)
+        let raw_crc = rd_u32(c, off + 28)
+        off += BLOCK_HDR_LEN
+        if off + comp_len > c.len() { return .Err(.Msg { reason: "truncated block payload" }) }
+        let payload = c[off..off + comp_len]
+        if ontzip.fast5.crc32c(payload) != comp_crc { return .Err(.Msg { reason: "block payload crc mismatch" }) }
+        off += comp_len
+        let raw_ontr = std.bytes.Bytes.with_capacity(raw_ontr_len)
+        if (flags & 1) != 0 {
+            if comp_len != raw_ontr_len { return .Err(.Msg { reason: "raw block length mismatch" }) }
+            raw_ontr.push_bytes(payload)
+        } else {
+            match try { ontzip.signal.scm3.decode_into(payload, raw_ontr_len, mut raw_ontr)? } {
+                .Ok(_) => ()
+                .Err(_) => return .Err(.Msg { reason: "scm3 decode failed" })
+            }
+            if raw_ontr.len() != raw_ontr_len { return .Err(.Msg { reason: "scm3 decode length mismatch" }) }
+        }
+        if ontzip.fast5.crc32c(raw_ontr.view_of()) != raw_crc { return .Err(.Msg { reason: "block raw crc mismatch" }) }
+        let ro = raw_ontr.view_of()
+        let rp: u64 = 16
+        for r in 0..n_records {
+            if rp + 54 > ro.len() { return .Err(.Msg { reason: "truncated ontr record" }) }
+            let ns = rd_u32(ro, rp + 50).to_u64()
+            let rs = rp + 54
+            let re = rs + ns * 2
+            if re > ro.len() { return .Err(.Msg { reason: "truncated ontr samples" }) }
+            while ci_idx < n_chunks && chunks[ci_idx].mode != 0 { ci_idx += 1 }
+            if ci_idx >= n_chunks { return .Err(.Msg { reason: "too many signal records" }) }
+            let ci = chunks[ci_idx].info
+            if ns != ci.samples.to_u64() { return .Err(.Msg { reason: "sample count mismatch" }) }
+            let esl = enc_buf.items.slice_mut(0, enc_buf.len())
+            let en = match ontzip.fast5.chunk_encode(ro[rs..re], ci, mut esl) {
+                .Ok(v) => v
+                .Err(e) => return .Err(.Msg { reason: e })
+            }
+            if en != ci.stored_len.to_u64() { return .Err(.Msg { reason: "re-encode length mismatch" }) }
+            if ontzip.fast5.crc32c(esl[0..en]) != chunks[ci_idx].crc { return .Err(.Msg { reason: "re-encode crc mismatch" }) }
+            sig_stored.push_bytes(esl[0..en])
+            ci_idx += 1
+            rp = re
+        }
+        if rp != ro.len() { return .Err(.Msg { reason: "ontr trailing bytes" }) }
+    }
+    while ci_idx < n_chunks && chunks[ci_idx].mode != 0 { ci_idx += 1 }
+    if ci_idx != n_chunks { return .Err(.Msg { reason: "missing signal chunks" }) }
+    if off + verbatim_len != c.len() { return .Err(.Msg { reason: "verbatim length mismatch" }) }
+    let verb_start = off
+    let out = std.bytes.Bytes.with_capacity(file_size)
+    let skel_pos: u64 = 0
+    let file_pos: u64 = 0
+    let sig_pos: u64 = 0
+    let verb_pos: u64 = verb_start
+    for i in 0..n_chunks {
+        let ci = chunks[i].info
+        if ci.file_offset < file_pos { return .Err(.Msg { reason: "chunk order error" }) }
+        let gap = ci.file_offset - file_pos
+        if gap > 0 {
+            if skel_pos + gap > skeleton_len { return .Err(.Msg { reason: "skeleton overrun" }) }
+            out.push_bytes(skel.view_of()[skel_pos..skel_pos + gap])
+            skel_pos += gap
+        }
+        let slen = ci.stored_len.to_u64()
+        if chunks[i].mode == 0 {
+            if sig_pos + slen > sig_stored.len() { return .Err(.Msg { reason: "signal overrun" }) }
+            out.push_bytes(sig_stored.view_of()[sig_pos..sig_pos + slen])
+            sig_pos += slen
+        } else {
+            if verb_pos + slen > c.len() { return .Err(.Msg { reason: "verbatim overrun" }) }
+            out.push_bytes(c[verb_pos..verb_pos + slen])
+            verb_pos += slen
+        }
+        file_pos = ci.file_offset + slen
+    }
+    if skel_pos < skeleton_len {
+        out.push_bytes(skel.view_of()[skel_pos..skeleton_len])
+    }
+    if out.len() != file_size { return .Err(.Msg { reason: "output size mismatch" }) }
+    if ontzip.fast5.crc32c(out.view_of()) != file_crc { return .Err(.Msg { reason: "output crc mismatch" }) }
+    std.sys.Fs.write(out_path, std.bytes.Bytes.into_vec(move out)) catch { _ => return .Err(.Msg { reason: "write output failed" }) }
+    let t1 = std.perf.now_ns()
+    let ms = (t1 - t0) / 1_000_000
+    let rss = ontzip.fast5.peak_rss_kb()
+    out_line("f5z dec: file=${file_size} chunks=${n_chunks} blocks=${n_blocks} out=${file_size} ms=${ms} rss_kb=${rss}\n")
+    .Ok(())
+}
+
+fn info_file(in_path: str) -> Result<(), F5Error> needs { std.sys.Stdio, ontzip.fast5.Fast5C } {
+    let scan = match ontzip.fast5.open_path(in_path) {
+        .Ok(s) => s
+        .Err(e) => return .Err(.Msg { reason: e })
+    }
+    let file_size = scan.file_size()
+    let n = scan.num_chunks()
+    let raw: u64 = 0
+    let stored: u64 = 0
+    let deflate: u64 = 0
+    let vbz: u64 = 0
+    let none: u64 = 0
+    for i in 0..n {
+        let ci = match scan.chunk_info(i) {
+            .Ok(v) => v
+            .Err(e) => { scan.close(); return .Err(.Msg { reason: e }) }
+        }
+        raw += ci.raw_len.to_u64()
+        stored += ci.stored_len.to_u64()
+        if ci.filter_id == 1 { deflate += 1 } else if ci.filter_id == 32020 { vbz += 1 } else { none += 1 }
+    }
+    scan.close()
+    out_line("fast5: file=${file_size} chunks=${n} raw=${raw} stored=${stored} skeleton=${file_size - stored} deflate=${deflate} vbz=${vbz} none=${none}\n")
+    .Ok(())
+}
+
+fn usage() needs { std.sys.Stdio } {
+    out_line("usage: fast5_exp enc <in.fast5> <out.f5z> | dec <in.f5z> <out.fast5> | info <in.fast5>\n")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        usage()
+        return 2
+    }
+    provide { ontzip.fast5.Fast5C } {
+        let cmd = args[0]
+        if cmd == "enc" {
+            if args.len() < 3 { usage(); return 2 }
+            let r = try { encode_file(args[1], args[2])? }
+            match r {
+                .Ok(_) => 0
+                .Err(e) => { match e { .Msg { reason } => out_line("enc error: ${reason}\n") }; 1 }
+            }
+        } else if cmd == "dec" {
+            if args.len() < 3 { usage(); return 2 }
+            let r = try { decode_file(args[1], args[2])? }
+            match r {
+                .Ok(_) => 0
+                .Err(e) => { match e { .Msg { reason } => out_line("dec error: ${reason}\n") }; 1 }
+            }
+        } else if cmd == "info" {
+            if args.len() < 2 { usage(); return 2 }
+            let r = try { info_file(args[1])? }
+            match r {
+                .Ok(_) => 0
+                .Err(e) => { match e { .Msg { reason } => out_line("info error: ${reason}\n") }; 1 }
+            }
+        } else {
+            usage()
+            2
+        }
+    }
+}

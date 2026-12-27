@@ -1,0 +1,41 @@
+crc32c verify: std=4152848138 c_hw=4152848138 ok=true
+crc32c_std_blood: best_ns=2989250 med_ns=6113042 best_mbps=5612 med_mbps=2744
+crc32c_c_pmull: best_ns=1288833 med_ns=1372667 best_mbps=13017 med_mbps=12222
+crc32c sink=0
+xxh64 verify: std=6286766540796929594 blood_u2=6286766540796929594 c_u2=6286766540796929594 c_u4=6286766540796929594 ok=true
+xxh64_std_blood: best_ns=824792 med_ns=930125 best_mbps=20341 med_mbps=18037
+xxh64_blood_u2: best_ns=789958 med_ns=968375 best_mbps=21238 med_mbps=17325
+xxh64_c_u2: best_ns=795458 med_ns=981334 best_mbps=21091 med_mbps=17096
+xxh64_c_u4: best_ns=847834 med_ns=1321709 best_mbps=19788 med_mbps=12693
+xxh64 sink=0
+range blood verify: ok=true bytes=1836624 over=false
+range_blood_enc: best_ns=202281542 med_ns=211192625 best_mbps=10 med_mbps=9
+range_blood_dec: best_ns=179386000 med_ns=184166959 best_mbps=11 med_mbps=11
+range_c_enc: best_ns=83242958 med_ns=141719292 best_mbps=25 med_mbps=14
+range_c_dec: best_ns=171347583 med_ns=199272875 best_mbps=12 med_mbps=10
+range c verify: ok=true clen=1836624 sink=220
+rans_blood_enc: best_ns=12230042 med_ns=15592625 best_mbps=171 med_mbps=134
+rans_blood_dec: best_ns=21537042 med_ns=25739291 best_mbps=97 med_mbps=81
+rans_c_enc: best_ns=11181584 med_ns=12064250 best_mbps=187 med_mbps=173
+rans_c_dec: best_ns=22313875 med_ns=27532958 best_mbps=93 med_mbps=76
+rans verify: blood=true c=true sink=0
+scm_pred_blood: best_ns=1368613709 med_ns=1519533166 best_mbps=100 med_mbps=90
+scm_pred_c: best_ns=1350234292 med_ns=1399644875 best_mbps=102 med_mbps=98
+scm verify: samples=69097518/69097518 hash=4383360887764/4383360887764 counts_equal=true
+cm_smix_blood_enc: best_ns=305313000 med_ns=425609916 best_mbps=3 med_mbps=2
+cm_smix_blood_dec: best_ns=372041500 med_ns=381679542 best_mbps=2 med_mbps=2
+cm_smix_c_enc: best_ns=227993292 med_ns=293188250 best_mbps=4 med_mbps=3
+cm_smix_c_dec: best_ns=299336500 med_ns=381581917 best_mbps=3 med_mbps=2
+cm smix verify: blood=true c=true blen=111446 clen=111446 hash=18262017419370149825/12209277835316154551
+cm_qmix_blood_enc: best_ns=728311459 med_ns=878539250 best_mbps=1 med_mbps=1
+cm_qmix_blood_dec: best_ns=711817083 med_ns=812637333 best_mbps=1 med_mbps=1
+cm_qmix_c_enc: best_ns=555457875 med_ns=574473584 best_mbps=1 med_mbps=1
+cm_qmix_c_dec: best_ns=461993958 med_ns=594975042 best_mbps=2 med_mbps=1
+cm qmix verify: blood=true c=true blen=299472 clen=299472 hash=10865988639278160072/4668475854801516927 sink=0
+zstd_blood_enc: best_ns=59948625 med_ns=90330041 best_mbps=139 med_mbps=92
+zstd_blood_dec: best_ns=9264583 med_ns=24538166 best_mbps=905 med_mbps=341
+zstd_c_l3_enc: best_ns=67525208 med_ns=85303167 best_mbps=124 med_mbps=98
+zstd_c_l3_dec: best_ns=20589833 med_ns=30388250 best_mbps=407 med_mbps=276
+zstd_c_l19_enc: best_ns=6685796792 med_ns=7149918541 best_mbps=1 med_mbps=1
+zstd_c_l19_dec: best_ns=12191000 med_ns=29328958 best_mbps=688 med_mbps=286
+zstd verify: blood=true c3=true c19=true sizes: blood=2657702 c3=2639820 c19=2188133 sink=0

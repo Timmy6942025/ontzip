@@ -1,0 +1,27 @@
+Package {
+    name: "fast5_exp"
+    entry: "fast5_exp.main"
+    ffi: Ffi {
+        symbols: [
+            "f5_open",
+            "f5_close",
+            "f5_file_size",
+            "f5_num_chunks",
+            "f5_chunk_info_at",
+            "f5_chunk_raw",
+            "f5_chunk_encode",
+            "f5_zstd_bound",
+            "f5_zstd_compress",
+            "f5_zstd_decompress",
+            "f5_crc32c",
+            "f5_peak_rss_kb",
+        ]
+        common: Link {
+            c_sources: ["fast5_h5.c"]
+            include_dirs: [".", "hdf5_inc"]
+            c_flags: ["-std=c11", "-O2"]
+            libs: ["hdf5.320.0.0", "vbz_hdf_plugin", "z", "zstd"]
+            lib_dirs: ["lib"]
+        }
+    }
+}

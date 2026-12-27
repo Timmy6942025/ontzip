@@ -1,0 +1,822 @@
+namespace ontzip.fastq.cm
+
+// FQZ4 v2 sequence codec: hierarchical pruned order-7..10 static tables
+// (M=256, 4 symbols) mixed with a 16-mer match model via cumulative averaging.
+// 4 independent chunks (contiguous read ranges), each with its own match
+// model state and rANS stream, decoded 4-way interleaved for ILP.
+
+pub const v2_SEQ_GROUPS: u64 = 4
+pub const v2_SEQ_N7: u64 = 16384
+pub const v2_SEQ_N8: u64 = 65536
+pub const v2_SEQ_N9: u64 = 262144
+pub const v2_SEQ_N10: u64 = 1048576
+pub const v2_SEQ_COST_Q16: i64 = 48 * 65536
+pub fn v2_match_bits_for(total: u64) -> u32 {
+    if total >= 8_000_000 { 17 } else { 16 }
+}
+
+pub fn v2_window_bits_for(total: u64) -> u32 {
+    if total >= 200_000_000 { 24 } else if total >= 32_000_000 { 22 } else if total >= 8_000_000 { 21 } else { 19 }
+}
+
+@inline(always)
+fn v2_pack4(f0: u64, f1: u64, f2: u64, f3: u64) -> u32 {
+    (f0 & 255).to_u32() | ((f1 & 255).to_u32() << 8) | ((f2 & 255).to_u32() << 16) | ((f3 & 255).to_u32() << 24)
+}
+
+@inline(always)
+fn v2_freq_of(v: u32, s: u64) -> u64 {
+    ((v >> (s << 3).to_u32()) & 255).to_u64()
+}
+
+@inline(always)
+fn v2_cum_of(v: u32, s: u64) -> u64 {
+    if s == 0 { return 0 }
+    let f0 = (v & 255).to_u64()
+    let f1 = ((v >> 8) & 255).to_u64()
+    let f2 = ((v >> 16) & 255).to_u64()
+    let f3 = ((v >> 24) & 255).to_u64()
+    if s == 1 { return f0 }
+    if s == 2 { return f0 + f1 }
+    if s == 3 { return f0 + f1 + f2 }
+    f0 + f1 + f2 + f3
+}
+
+// Quantize 4 counts to 8-bit freqs summing to 256, min 1 each.
+fn v2_quant4(c0: u64, c1: u64, c2: u64, c3: u64) -> u32 {
+    let c: [u64; 4] = [c0, c1, c2, c3]
+    let f: [u64; 4] = [1, 1, 1, 1]
+    let n = c0 + c1 + c2 + c3
+    if n == 0 { return v2_pack4(64, 64, 64, 64) }
+    let sum: u64 = 0
+    let am: u64 = 0
+    let amv: u64 = 0
+    for s in 0..4 {
+        let v = (c[s] * 256 + n / 2) / n
+        let fv = if v < 1 { 1 } else { v }
+        f[s] = fv
+        sum += fv
+        if fv > amv { amv = fv; am = s }
+    }
+    if sum < 256 {
+        f[am] += 256 - sum
+    } else if sum > 256 {
+        let diff = sum - 256
+        if f[am] > diff + 1 {
+            f[am] -= diff
+        } else {
+            let left = diff
+            for s in 0..4 {
+                if s != am && left > 0 {
+                    let take = if f[s] > 1 { if f[s] - 1 < left { f[s] - 1 } else { left } } else { 0 }
+                    f[s] -= take
+                    left -= take
+                }
+            }
+            if left > 0 { f[am] -= left }
+        }
+    }
+    v2_pack4(f[0], f[1], f[2], f[3])
+}
+
+fn v2_gain4(c: [u32], child: u32, parent: u32) -> i64 {
+    let g: i64 = 0
+    for s in 0..4 {
+        let cs = c[s].to_u64()
+        if cs > 0 {
+            let cf = v2_freq_of(child, s)
+            let pf = v2_freq_of(parent, s)
+            g += cs.to_i64() * (v2_log2_q16(cf) - v2_log2_q16(pf))
+        }
+    }
+    g
+}
+
+fn v2_build_level(counts: Vec<u32>, nctx: u64, parent_eff: Vec<u32>, mut eff: Vec<u32>, mut bm: Vec<u8>, mut sel: Vec<u32>) {
+    for ctx in 0..nctx {
+        let parent = parent_eff[ctx >> 2]
+        let base = ctx * 4
+        let c0 = counts[base].to_u64()
+        let c1 = counts[base + 1].to_u64()
+        let c2 = counts[base + 2].to_u64()
+        let c3 = counts[base + 3].to_u64()
+        let n = c0 + c1 + c2 + c3
+        if n < 32 {
+            eff[ctx] = parent
+        } else {
+            let f = v2_quant4(c0, c1, c2, c3)
+            let c: [u32; 4] = [counts[base], counts[base + 1], counts[base + 2], counts[base + 3]]
+            let g = v2_gain4(c, f, parent)
+            if g > v2_SEQ_COST_Q16 {
+                eff[ctx] = f
+                bm[ctx >> 3] = bm[ctx >> 3] | (1u64 << (ctx & 7)).to_u8()
+                sel.push(f)
+            } else {
+                eff[ctx] = parent
+            }
+        }
+    }
+}
+
+fn v2_push_table3(mut out: Vec<u8>, v: u32) {
+    out.push((v & 255).to_u8())
+    out.push(((v >> 8) & 255).to_u8())
+    out.push(((v >> 16) & 255).to_u8())
+}
+
+const v2_MBUCKET: [u8; 128] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+
+@inline(always)
+fn v2_match_bucket(mlen: u64) -> u64 {
+    v2_MBUCKET[std.num.min(mlen, 127) & 127].to_u64()
+}
+
+pub struct v2_MatchState {
+    table: Vec<u64>
+    hist: Vec<u8>
+    tmask: u64
+    wmask: u64
+    hl: u64
+    mpos: u64
+    mlen: u64
+    pred: u64
+    hctx: u64
+    rlen: u64
+    prev_h: u64
+}
+
+pub fn v2_MatchState.new(bits: u32, wbits: u32) -> v2_MatchState {
+    let tsize: u64 = 1u64 << bits
+    let wsize: u64 = 1u64 << wbits
+    v2_MatchState {
+        table: Vec.filled<u64>(tsize, 0)
+        hist: Vec.filled<u8>(wsize, 0)
+        tmask: tsize - 1
+        wmask: wsize - 1
+        hl: 0
+        mpos: 0
+        mlen: 0
+        pred: 4
+        hctx: 0
+        rlen: 0
+        prev_h: 0
+    }
+}
+
+@inline(always)
+fn v2_ms_reset_read(mut m: v2_MatchState) {
+    m.mpos = 0
+    m.mlen = 0
+    m.pred = 4
+    m.hctx = 0
+    m.rlen = 0
+}
+
+@inline(always)
+fn v2_ms_ctx(m: v2_MatchState) -> u64 {
+    if m.mlen >= 16 && m.pred < 4 {
+        1 + v2_match_bucket(m.mlen) * 4 + m.pred
+    } else {
+        0
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+fn v2_ms_update(mut m: v2_MatchState, sym: u32) {
+    if m.mlen >= 16 {
+        if m.pred == sym.to_u64() {
+            m.mpos += 1
+            m.mlen += 1
+        } else {
+            m.mlen = 0
+            m.mpos = 0
+        }
+    }
+    let hl = m.hl
+    let hctx_old = m.hctx
+    let hlen = m.hist.len()
+    m.hist.items.set(hl & (hlen - 1), sym.to_u8())
+    let hl1 = hl + 1
+    m.hl = hl1
+    if m.mlen >= 16 {
+        if m.mpos < hl1 {
+            m.pred = m.hist[m.mpos & (hlen - 1)].to_u64()
+        } else {
+            m.pred = 4
+        }
+    }
+    let hctx_new = ((hctx_old << 2) | sym.to_u64()) & 0xFFFFFFFF
+    m.hctx = hctx_new
+    let tlen = m.table.len()
+    let h = ((hctx_new * 2654435761u64) >> 32) & (tlen - 1)
+    if m.mlen < 16 && m.rlen >= 16 {
+        let entry = m.table[h]
+        if (entry & 0xFFFFFFFF) == hctx_new {
+            let p = (entry >> 34) & 0x3FFFFFFF
+            if p >= 16 && p < hl1 && p + m.wmask + 1 > hl1 {
+                m.mpos = p
+                m.mlen = 16
+                m.pred = (entry >> 32) & 3
+            }
+        }
+    }
+    if hl > 0 {
+        m.table.items.set(m.prev_h & (tlen - 1), (hl << 34) | (sym.to_u64() << 32) | hctx_old)
+    }
+    m.prev_h = h
+    m.rlen += 1
+}
+
+pub fn v2_chunk_bounds(lens: [u64], total: u64) -> [u64; 5] {
+    let b: [u64; 5] = [0, 0, 0, 0, lens.len()]
+    let acc: u64 = 0
+    let c: u64 = 0
+    for i in 0..lens.len() {
+        acc += lens[i]
+        while c < 3 && acc * 4 >= total * (c + 1) {
+            c += 1
+            b[c] = i + 1
+        }
+    }
+    b
+}
+
+fn v2_count_chunk(raw: [u8], recs: Vec<v2_Rec>, bounds: [u64; 5], c: u64, roff: Vec<u64>, mut c7: Vec<u32>, mut c8: Vec<u32>, mut c9: Vec<u32>, mut c10: Vec<u32>, mut mc: Vec<u32>, mut cm_all: Vec<u8>, mbits: u32, wbits: u32, do10: bool) -> v2_MatchState {
+    let ms = v2_MatchState.new(mbits, wbits)
+    for ri in bounds[c]..bounds[c + 1] {
+        let rec = recs[ri]
+        let s0 = rec.seq_start
+        let L = rec.len
+        let gbase = roff[ri]
+        let ctx7: u64 = 0
+        let ctx8: u64 = 0
+        let ctx9: u64 = 0
+        let ctx10: u64 = 0
+        v2_ms_reset_read(mut ms)
+        for j in 0..L {
+            let sym = v2_base_code(raw[s0 + j]).to_u64()
+            let i7 = ctx7 * 4 + sym
+            c7.items.set(i7, c7[i7] + 1)
+            let i8 = ctx8 * 4 + sym
+            c8.items.set(i8, c8[i8] + 1)
+            let i9 = ctx9 * 4 + sym
+            c9.items.set(i9, c9[i9] + 1)
+            if do10 {
+                let i10 = ctx10 * 4 + sym
+                c10.items.set(i10, c10[i10] + 1)
+            }
+            let cm = v2_ms_ctx(ms)
+            cm_all[gbase + j] = cm.to_u8()
+            let im = cm * 4 + sym
+            mc.items.set(im, mc[im] + 1)
+            v2_ms_update(mut ms, sym.to_u32())
+            ctx7 = ((ctx7 << 2) | sym) & 0x3FFF
+            ctx8 = ((ctx8 << 2) | sym) & 0xFFFF
+            ctx9 = ((ctx9 << 2) | sym) & 0x3FFFF
+            ctx10 = ((ctx10 << 2) | sym) & 0xFFFFF
+        }
+    }
+    ms
+}
+
+fn v2_encode_chunk(raw: [u8], recs: Vec<v2_Rec>, bounds: [u64; 5], c: u64, roff: Vec<u64>, cm_all: Vec<u8>, eff10: Vec<u32>, fm: Vec<u32>, weights: [u8; 5], recip: Vec<u32>, mask10: u64, mut out: std.bytes.Bytes) {
+    let gcnt: u64 = 0
+    for ri in bounds[c]..bounds[c + 1] { gcnt += recs[ri].len }
+    let x: u32 = v2_RANS_L
+    let data = Vec.filled<u8>(gcnt / 16 + 65536, 0)
+    let pos = data.len()
+    let r: i64 = bounds[c + 1].to_i64() - 1
+    while r >= bounds[c].to_i64() {
+        let ru = r.to_u64()
+        let rec = recs[ru]
+        let s0 = rec.seq_start
+        let L = rec.len
+        let gbase = roff[ru]
+        let ctxbuf = Vec.filled<u32>(L, 0)
+        let ctx: u64 = 0
+        for j in 0..L {
+            ctxbuf[j] = ctx.to_u32()
+            let sym = v2_base_code(raw[s0 + j]).to_u64()
+            ctx = ((ctx << 2) | sym) & 0xFFFFF
+        }
+        let j: i64 = L.to_i64() - 1
+        while j >= 0 {
+            let ju = j.to_u64()
+            let sym = v2_base_code(raw[s0 + ju]).to_u64()
+            let cm = cm_all[gbase + ju].to_u64()
+            let ctx10 = ctxbuf[ju].to_u64()
+            let vO = eff10[ctx10 & mask10]
+            let vM = fm[cm]
+            let w: u32 = if cm == 0 { 0 } else { weights[(cm - 1) >> 2].to_u32() }
+            let iw = 16 - w
+            let cO0 = v2_cum_of(vO, sym)
+            let cO1 = v2_cum_of(vO, sym + 1)
+            let cM0 = v2_cum_of(vM, sym)
+            let cM1 = v2_cum_of(vM, sym + 1)
+            let c0 = ((cO0 * iw.to_u64() + cM0 * w.to_u64()) >> 4).to_u32()
+            let c1 = ((cO1 * iw.to_u64() + cM1 * w.to_u64()) >> 4).to_u32()
+            if pos < 4 {
+                let oldcap = data.len()
+                let used = oldcap - pos
+                let newcap = oldcap * 2 + 4096
+                let nd = Vec.filled<u8>(newcap, 0)
+                let _ = std.slice.copy_bytes(mut nd.items.slice_mut(newcap - used, newcap), data.view_of()[pos..oldcap])
+                data = nd
+                pos = newcap - used
+            }
+            let (nx, np) = v2_enc8_step_fc(x, c1 - c0, c0, recip.view_of(), mut data, pos)
+            x = nx
+            pos = np
+            j -= 1
+        }
+        r -= 1
+    }
+    pos -= 4
+    v2_put_u32_le(mut data, pos, x)
+    let slen = data.len() - pos
+    out.push_u32_le(slen.to_u32())
+    out.push_bytes(data[pos..data.len()])
+}
+
+fn v2_count_all(raw: [u8], recs: Vec<v2_Rec>, bounds: [u64; 5], roff: Vec<u64>, mut c7: Vec<u32>, mut c8: Vec<u32>, mut c9: Vec<u32>, mut c10: Vec<u32>, mut mc: Vec<u32>, mut cm_all: Vec<u8>, mbits: u32, wbits: u32, do10: bool) {
+    let ms0 = v2_count_chunk(raw, recs, bounds, 0, roff, mut c7, mut c8, mut c9, mut c10, mut mc, mut cm_all, mbits, wbits, do10)
+    let ms1 = v2_count_chunk(raw, recs, bounds, 1, roff, mut c7, mut c8, mut c9, mut c10, mut mc, mut cm_all, mbits, wbits, do10)
+    let ms2 = v2_count_chunk(raw, recs, bounds, 2, roff, mut c7, mut c8, mut c9, mut c10, mut mc, mut cm_all, mbits, wbits, do10)
+    let ms3 = v2_count_chunk(raw, recs, bounds, 3, roff, mut c7, mut c8, mut c9, mut c10, mut mc, mut cm_all, mbits, wbits, do10)
+    let _ = ms0
+    let _ = ms1
+    let _ = ms2
+    let _ = ms3
+}
+
+fn v2_eval_sample(raw: [u8], recs: Vec<v2_Rec>, eff9: Vec<u32>, eff10: Vec<u32>, fm: Vec<u32>, weights: [u8; 5], cm_all: Vec<u8>, roff: Vec<u64>) -> (i64, i64) {
+    let b9: i64 = 0
+    let b10: i64 = 0
+    let limit: u64 = 4_000_000
+    let seen: u64 = 0
+    for ri in 0..recs.len() {
+        if seen >= limit { break }
+        let rec = recs[ri]
+        let s0 = rec.seq_start
+        let L = rec.len
+        let gbase = roff[ri]
+        let ctx: u64 = 0
+        for j in 0..L {
+            if seen >= limit { break }
+            let sym = v2_base_code(raw[s0 + j]).to_u64()
+            let cm = cm_all[gbase + j].to_u64()
+            let vM = fm[cm]
+            let w: u32 = if cm == 0 { 0 } else { weights[(cm - 1) >> 2].to_u32() }
+            let iw = 16 - w
+            let cM0 = v2_cum_of(vM, sym)
+            let cM1 = v2_cum_of(vM, sym + 1)
+            let v9 = eff9[ctx & 0x3FFFF]
+            let c90 = ((v2_cum_of(v9, sym) * iw.to_u64() + cM0 * w.to_u64()) >> 4).to_u32()
+            let c91 = ((v2_cum_of(v9, sym + 1) * iw.to_u64() + cM1 * w.to_u64()) >> 4).to_u32()
+            b9 += (8 * 65536) - v2_log2_q16((c91 - c90).to_u64())
+            let v10 = eff10[ctx]
+            let c100 = ((v2_cum_of(v10, sym) * iw.to_u64() + cM0 * w.to_u64()) >> 4).to_u32()
+            let c101 = ((v2_cum_of(v10, sym + 1) * iw.to_u64() + cM1 * w.to_u64()) >> 4).to_u32()
+            b10 += (8 * 65536) - v2_log2_q16((c101 - c100).to_u64())
+            ctx = ((ctx << 2) | sym) & 0xFFFFF
+            seen += 1
+        }
+    }
+    (b9, b10)
+}
+
+// Encode sequence section. Returns Bytes.
+pub fn v2_encode_seq_into(raw: [u8], recs: Vec<v2_Rec>, total: u64, mut out: std.bytes.Bytes) {
+    let lens = Vec.with_capacity(recs.len())
+    for r in recs { lens.push(r.len) }
+    let bounds = v2_chunk_bounds(lens.view_of(), total)
+    let c7 = Vec.filled<u32>(v2_SEQ_N7 * 4, 0)
+    let c8 = Vec.filled<u32>(v2_SEQ_N8 * 4, 0)
+    let c9 = Vec.filled<u32>(v2_SEQ_N9 * 4, 0)
+    let want10 = total >= 64_000_000
+    let c10 = if want10 { Vec.filled<u32>(v2_SEQ_N10 * 4, 0) } else { Vec.filled<u32>(4, 0) }
+    let mc = Vec.filled<u32>(21 * 4, 0)
+    let cm_all = Vec.filled<u8>(total, 0)
+    let roff = Vec.with_capacity(recs.len())
+    let gidx: u64 = 0
+    for r in recs {
+        roff.push(gidx)
+        gidx += r.len
+    }
+    // pass 1: counts + match contexts (per-chunk match state)
+    let mbits = v2_match_bits_for(total)
+    let wbits = v2_window_bits_for(total)
+    v2_count_all(raw, recs, bounds, roff, mut c7, mut c8, mut c9, mut c10, mut mc, mut cm_all, mbits, wbits, want10)
+    // build tables
+    let eff7 = Vec.filled<u32>(v2_SEQ_N7, 0)
+    for ctx in 0..v2_SEQ_N7 {
+        let b = ctx * 4
+        eff7[ctx] = v2_quant4(c7[b].to_u64(), c7[b + 1].to_u64(), c7[b + 2].to_u64(), c7[b + 3].to_u64())
+    }
+    let eff8 = Vec.filled<u32>(v2_SEQ_N8, 0)
+    let bm8 = Vec.filled<u8>(v2_SEQ_N8 / 8, 0)
+    let sel8 = Vec.with_capacity(4096)
+    v2_build_level(c8, v2_SEQ_N8, eff7, mut eff8, mut bm8, mut sel8)
+    let eff9 = Vec.filled<u32>(v2_SEQ_N9, 0)
+    let bm9 = Vec.filled<u8>(v2_SEQ_N9 / 8, 0)
+    let sel9 = Vec.with_capacity(8192)
+    v2_build_level(c9, v2_SEQ_N9, eff8, mut eff9, mut bm9, mut sel9)
+    let eff10 = if want10 { Vec.filled<u32>(v2_SEQ_N10, 0) } else { Vec.filled<u32>(0, 0) }
+    let bm10 = if want10 { Vec.filled<u8>(v2_SEQ_N10 / 8, 0) } else { Vec.filled<u8>(0, 0) }
+    let sel10 = if want10 { Vec.with_capacity(16384) } else { Vec.with_capacity(0) }
+    if want10 { v2_build_level(c10, v2_SEQ_N10, eff9, mut eff10, mut bm10, mut sel10) }
+    let fm = Vec.filled<u32>(21, 0)
+    for cm in 0..21 {
+        let b = cm * 4
+        fm[cm] = v2_quant4(mc[b].to_u64(), mc[b + 1].to_u64(), mc[b + 2].to_u64(), mc[b + 3].to_u64())
+    }
+    fm[0] = v2_pack4(64, 64, 64, 64)
+    let weights: [u8; 5] = [4, 8, 10, 14, 16]
+    let use10 = if !want10 { false } else {
+        let (b9, b10) = v2_eval_sample(raw, recs, eff9, eff10, fm, weights, cm_all, roff)
+        let nsamp: u64 = if total < 4_000_000 { total } else { 4_000_000 }
+        let cost10: i64 = (sel10.len().to_i64() * 24) + (bm10.len().to_i64() * 8)
+        if nsamp == 0 { false } else {
+            let scale = total.to_i64() / nsamp.to_i64()
+            (b10 - b9) * scale + cost10 < 0
+        }
+    }
+    let max_order: u8 = if use10 { 10 } else { 9 }
+    let nsel10_out: u64 = if use10 { sel10.len() } else { 0 }
+    out.push_u32_le(sel8.len().to_u32())
+    out.push_u32_le(sel9.len().to_u32())
+    out.push_u32_le(nsel10_out.to_u32())
+    for i in 0..5 { out.push_u32_le(bounds[i].to_u32()) }
+    out.push_byte(mbits.to_u8())
+    out.push_byte(wbits.to_u8())
+    out.push_byte(max_order)
+    // bitmaps blob
+    let bm_len = bm8.len() + bm9.len() + (if use10 { bm10.len() } else { 0 })
+    let bm_all = Vec.filled<u8>(bm_len, 0)
+    for i in 0..bm8.len() { bm_all[i] = bm8[i] }
+    let o9 = bm8.len()
+    for i in 0..bm9.len() { bm_all[o9 + i] = bm9[i] }
+    if use10 {
+        let o10 = o9 + bm9.len()
+        for i in 0..bm10.len() { bm_all[o10 + i] = bm10[i] }
+    }
+    v2_compress_bytes(bm_all.view_of(), mut out)
+    // tables blob: base v7 + selected
+    let tbl = Vec.with_capacity(49152 + 3 * (sel8.len() + sel9.len() + nsel10_out))
+    for ctx in 0..v2_SEQ_N7 { v2_push_table3(mut tbl, eff7[ctx]) }
+    for v in sel8 { v2_push_table3(mut tbl, v) }
+    for v in sel9 { v2_push_table3(mut tbl, v) }
+    if use10 {
+        for v in sel10 { v2_push_table3(mut tbl, v) }
+    }
+    v2_compress_bytes(tbl.view_of(), mut out)
+    for cm in 0..21 { out.push_u32_le(fm[cm]) }
+    for i in 0..5 { out.push_byte(weights[i]) }
+    // pass 2: encode 4 chunks
+    let recip = v2_make_recip8()
+    let mask10: u64 = if use10 { 0xFFFFF } else { 0x3FFFF }
+    let vO10 = if use10 { eff10 } else { eff9 }
+    v2_encode_chunk(raw, recs, bounds, 0, roff, cm_all, vO10, fm, weights, recip, mask10, mut out)
+    v2_encode_chunk(raw, recs, bounds, 1, roff, cm_all, vO10, fm, weights, recip, mask10, mut out)
+    v2_encode_chunk(raw, recs, bounds, 2, roff, cm_all, vO10, fm, weights, recip, mask10, mut out)
+    v2_encode_chunk(raw, recs, bounds, 3, roff, cm_all, vO10, fm, weights, recip, mask10, mut out)
+}
+
+pub struct v2_SeqDec {
+    mbits: u32
+    wbits: u32
+    mask10: u64
+    eff7: Vec<u32>
+    eff8: Vec<u32>
+    eff9: Vec<u32>
+    eff10: Vec<u32>
+    fm: Vec<u32>
+    weights: [u8; 5]
+    bounds: [u64; 5]
+    streams: [Vec<u8>; 4]
+    slens: [u64; 4]
+    xs: [u32; 4]
+    poss: [u64; 4]
+}
+
+pub fn v2_decode_seq_init(sec: [u8], total: u64) -> v2_SeqDec fails { v2_Bad } {
+    if sec.len() < 35 + 520 + 520 + 84 + 5 { fail v2_Bad {} }
+    let nsel8 = v2_read_u32_le(sec, 0).to_u64()
+    let nsel9 = v2_read_u32_le(sec, 4).to_u64()
+    let nsel10 = v2_read_u32_le(sec, 8).to_u64()
+    if nsel8 > v2_SEQ_N8 || nsel9 > v2_SEQ_N9 || nsel10 > v2_SEQ_N10 { fail v2_Bad {} }
+    let bounds: [u64; 5] = [0, 0, 0, 0, 0]
+    for i in 0..5 { bounds[i] = v2_read_u32_le(sec, 12 + i * 4).to_u64() }
+    if bounds[0] != 0 { fail v2_Bad {} }
+    for i in 1..5 {
+        if bounds[i] < bounds[i - 1] { fail v2_Bad {} }
+    }
+    let mbits = sec[32].to_u32()
+    let wbits = sec[33].to_u32()
+    let max_order = sec[34].to_u32()
+    if mbits < 14 || mbits > 22 || wbits < 16 || wbits > 26 { fail v2_Bad {} }
+    if max_order != 9 && max_order != 10 { fail v2_Bad {} }
+    if max_order == 9 && nsel10 != 0 { fail v2_Bad {} }
+    let pos: u64 = 35
+    let bm_raw = v2_SEQ_N8 / 8 + v2_SEQ_N9 / 8 + (if max_order == 10 { v2_SEQ_N10 / 8 } else { 0 })
+    let bm_all = Vec.filled<u8>(bm_raw, 0)
+    pos = v2_decompress_bytes(sec, mut pos, mut bm_all)?
+    let tbl_raw = v2_SEQ_N7 * 3 + 3 * (nsel8 + nsel9 + nsel10)
+    let tbl = Vec.filled<u8>(tbl_raw, 0)
+    pos = v2_decompress_bytes(sec, mut pos, mut tbl)?
+    if pos + 84 + 5 > sec.len() { fail v2_Bad {} }
+    let fm = Vec.filled<u32>(21, 0)
+    for cm in 0..21 {
+        fm[cm] = v2_read_u32_le(sec, pos + cm * 4)
+    }
+    pos += 84
+    let weights: [u8; 5] = [0, 0, 0, 0, 0]
+    for i in 0..5 { weights[i] = sec[pos + i] }
+    pos += 5
+    // rebuild eff tables
+    let eff7 = Vec.filled<u32>(v2_SEQ_N7, 0)
+    let tp: u64 = 0
+    for ctx in 0..v2_SEQ_N7 {
+        let f0 = tbl[tp].to_u32()
+        let f1 = tbl[tp + 1].to_u32()
+        let f2 = tbl[tp + 2].to_u32()
+        let f3 = 256 - f0 - f1 - f2
+        if f3 > 256 { fail v2_Bad {} }
+        eff7[ctx] = f0 | (f1 << 8) | (f2 << 16) | (f3 << 24)
+        tp += 3
+    }
+    let eff8 = Vec.filled<u32>(v2_SEQ_N8, 0)
+    let si: u64 = 0
+    for ctx in 0..v2_SEQ_N8 {
+        let parent = eff7[ctx >> 2]
+        if (bm_all[ctx >> 3].to_u32() >> (ctx & 7).to_u32()) & 1 != 0 {
+            if si >= nsel8 || tp + 3 > tbl.len() { fail v2_Bad {} }
+            let f0 = tbl[tp].to_u32()
+            let f1 = tbl[tp + 1].to_u32()
+            let f2 = tbl[tp + 2].to_u32()
+            let f3 = 256 - f0 - f1 - f2
+            if f3 > 256 { fail v2_Bad {} }
+            eff8[ctx] = f0 | (f1 << 8) | (f2 << 16) | (f3 << 24)
+            tp += 3
+            si += 1
+        } else {
+            eff8[ctx] = parent
+        }
+    }
+    if si != nsel8 { fail v2_Bad {} }
+    let eff9 = Vec.filled<u32>(v2_SEQ_N9, 0)
+    let bm9off = v2_SEQ_N8 / 8
+    si = 0
+    for ctx in 0..v2_SEQ_N9 {
+        let parent = eff8[ctx >> 2]
+        let bi = bm9off + (ctx >> 3)
+        if (bm_all[bi].to_u32() >> (ctx & 7).to_u32()) & 1 != 0 {
+            if si >= nsel9 || tp + 3 > tbl.len() { fail v2_Bad {} }
+            let f0 = tbl[tp].to_u32()
+            let f1 = tbl[tp + 1].to_u32()
+            let f2 = tbl[tp + 2].to_u32()
+            let f3 = 256 - f0 - f1 - f2
+            if f3 > 256 { fail v2_Bad {} }
+            eff9[ctx] = f0 | (f1 << 8) | (f2 << 16) | (f3 << 24)
+            tp += 3
+            si += 1
+        } else {
+            eff9[ctx] = parent
+        }
+    }
+    if si != nsel9 { fail v2_Bad {} }
+    let eff10 = if max_order == 10 {
+        let e10 = Vec.filled<u32>(v2_SEQ_N10, 0)
+        let bm10off = bm9off + v2_SEQ_N9 / 8
+        si = 0
+        for ctx in 0..v2_SEQ_N10 {
+            let parent = eff9[ctx >> 2]
+            let bi = bm10off + (ctx >> 3)
+            if (bm_all[bi].to_u32() >> (ctx & 7).to_u32()) & 1 != 0 {
+                if si >= nsel10 || tp + 3 > tbl.len() { fail v2_Bad {} }
+                let f0 = tbl[tp].to_u32()
+                let f1 = tbl[tp + 1].to_u32()
+                let f2 = tbl[tp + 2].to_u32()
+                let f3 = 256 - f0 - f1 - f2
+                if f3 > 256 { fail v2_Bad {} }
+                e10[ctx] = f0 | (f1 << 8) | (f2 << 16) | (f3 << 24)
+                tp += 3
+                si += 1
+            } else {
+                e10[ctx] = parent
+            }
+        }
+        if si != nsel10 { fail v2_Bad {} }
+        e10
+    } else {
+        eff9
+    }
+    if tp != tbl.len() { fail v2_Bad {} }
+    let streams: [Vec<u8>; 4] = [Vec.filled<u8>(8, 0), Vec.filled<u8>(8, 0), Vec.filled<u8>(8, 0), Vec.filled<u8>(8, 0)]
+    let slens: [u64; 4] = [0, 0, 0, 0]
+    let xs: [u32; 4] = [0, 0, 0, 0]
+    let poss: [u64; 4] = [0, 0, 0, 0]
+    for g in 0..4 {
+        if pos + 4 > sec.len() { fail v2_Bad {} }
+        let slen = v2_read_u32_le(sec, pos).to_u64()
+        pos += 4
+        if slen < 4 || pos + slen > sec.len() { fail v2_Bad {} }
+        let buf = Vec.filled<u8>(slen + 8, 0)
+        let dst = buf.items.slice_mut(0, slen)
+        let src = sec[pos..pos + slen]
+        let _ = std.slice.copy_bytes(mut dst, src)
+        streams[g] = buf
+        slens[g] = slen
+        xs[g] = v2_read_u32_le(sec, pos)
+        poss[g] = 4
+        pos += slen
+    }
+    if pos != sec.len() { fail v2_Bad {} }
+    v2_SeqDec {
+        mbits: mbits
+        wbits: wbits
+        mask10: if max_order == 10 { 0xFFFFF } else { 0x3FFFF }
+        eff7: eff7
+        eff8: eff8
+        eff9: eff9
+        eff10: eff10
+        fm: fm
+        weights: weights
+        bounds: bounds
+        streams: streams
+        slens: slens
+        xs: xs
+        poss: poss
+    }
+}
+
+pub struct v2_SeqChunk {
+    x: u32
+    pos: u64
+    slen: u64
+    ms: v2_MatchState
+    r: u64
+    r_end: u64
+    j: u64
+    L: u64
+    out_pos: u64
+    ctx10: u64
+    alive: bool
+}
+
+fn v2_seq_chunk_new(sd: v2_SeqDec, c: u64, lens: [u64], seq_off: [u64]) -> v2_SeqChunk {
+    let cs = v2_SeqChunk {
+        x: sd.xs[c]
+        pos: sd.poss[c]
+        slen: sd.slens[c]
+        ms: v2_MatchState.new(sd.mbits, sd.wbits)
+        r: sd.bounds[c]
+        r_end: sd.bounds[c + 1]
+        j: 0
+        L: 0
+        out_pos: 0
+        ctx10: 0
+        alive: true
+    }
+    let ok = v2_seq_chunk_next(mut cs, sd, lens, seq_off)
+    cs.alive = ok
+    cs
+}
+
+fn v2_seq_chunk_next(mut cs: v2_SeqChunk, sd: v2_SeqDec, lens: [u64], seq_off: [u64]) -> bool {
+    while cs.r < cs.r_end {
+        let L = lens[cs.r]
+        if L > 0 {
+            cs.L = L
+            cs.j = 0
+            cs.out_pos = seq_off[cs.r]
+            cs.ctx10 = 0
+            cs.ms.mpos = 0
+            cs.ms.mlen = 0
+            cs.ms.hctx = 0
+            cs.ms.rlen = 0
+            cs.r += 1
+            return true
+        }
+        cs.r += 1
+    }
+    cs.alive = false
+    false
+}
+
+@inline(always)
+@overflow(wrap)
+fn v2_seq_chunk_step(mut cs: v2_SeqChunk, eff10: [u32], fm: [u32], weights: [u8; 5], stream: [u8], mask10: u64, mut out: [u8]) {
+    let cm: u64 = if cs.ms.mlen >= 16 && cs.ms.pred < 4 {
+        1 + v2_match_bucket(cs.ms.mlen) * 4 + cs.ms.pred
+    } else {
+        0
+    }
+    let vO = eff10[cs.ctx10 & mask10]
+    let sym: u32 = 0
+    if cm == 0 {
+        let (nx, s, np) = v2_dec8_step(cs.x, vO, stream, cs.pos)
+        cs.x = nx
+        cs.pos = np
+        sym = s
+    } else {
+        let vM = fm[cm]
+        let w: u32 = weights[(cm - 1) >> 2].to_u32()
+        let (nx, s, np) = v2_dec8_step_mix(cs.x, vO, vM, w, stream, cs.pos)
+        cs.x = nx
+        cs.pos = np
+        sym = s
+    }
+    if cs.ms.mlen >= 16 {
+        if cs.ms.pred == sym.to_u64() {
+            cs.ms.mpos += 1
+            cs.ms.mlen += 1
+        } else {
+            cs.ms.mlen = 0
+            cs.ms.mpos = 0
+        }
+    }
+    let hl = cs.ms.hl
+    let hctx_old = cs.ms.hctx
+    let hlen = cs.ms.hist.len()
+    cs.ms.hist.items.set(hl & (hlen - 1), sym.to_u8())
+    let hl1 = hl + 1
+    cs.ms.hl = hl1
+    if cs.ms.mlen >= 16 {
+        if cs.ms.mpos < hl1 {
+            cs.ms.pred = cs.ms.hist[cs.ms.mpos & (hlen - 1)].to_u64()
+        } else {
+            cs.ms.pred = 4
+        }
+    }
+    let hctx_new = ((hctx_old << 2) | sym.to_u64()) & 0xFFFFFFFF
+    cs.ms.hctx = hctx_new
+    let tlen = cs.ms.table.len()
+    let h = ((hctx_new * 2654435761u64) >> 32) & (tlen - 1)
+    if cs.ms.mlen < 16 && cs.ms.rlen >= 16 {
+        let entry = cs.ms.table[h]
+        if (entry & 0xFFFFFFFF) == hctx_new {
+            let p = (entry >> 34) & 0x3FFFFFFF
+            if p >= 16 && p < hl1 && p + cs.ms.wmask + 1 > hl1 {
+                cs.ms.mpos = p
+                cs.ms.mlen = 16
+                cs.ms.pred = (entry >> 32) & 3
+            }
+        }
+    }
+    if hl > 0 {
+        cs.ms.table.items.set(cs.ms.prev_h & (tlen - 1), (hl << 34) | (sym.to_u64() << 32) | hctx_old)
+    }
+    cs.ms.prev_h = h
+    cs.ms.rlen += 1
+    out[cs.out_pos] = v2_BASE_CHARS[sym]
+    cs.out_pos += 1
+    cs.ctx10 = ((cs.ctx10 << 2) | sym.to_u64()) & 0xFFFFF
+    cs.j += 1
+}
+
+// Decode all sequence bases into out at seq_off[i]..seq_off[i]+lens[i].
+pub fn v2_decode_seq_into(sd: v2_SeqDec, lens: [u64], seq_off: [u64], mut out: [u8]) fails { v2_Bad } {
+    let cs0 = v2_seq_chunk_new(sd, 0, lens, seq_off)
+    let cs1 = v2_seq_chunk_new(sd, 1, lens, seq_off)
+    let cs2 = v2_seq_chunk_new(sd, 2, lens, seq_off)
+    let cs3 = v2_seq_chunk_new(sd, 3, lens, seq_off)
+    let alive: u64 = (if cs0.alive { 1u64 } else { 0u64 }) + (if cs1.alive { 1u64 } else { 0u64 }) + (if cs2.alive { 1u64 } else { 0u64 }) + (if cs3.alive { 1u64 } else { 0u64 })
+    let eff10 = sd.eff10.view_of()
+    let fm = sd.fm.view_of()
+    let st0 = sd.streams[0].view_of()
+    let st1 = sd.streams[1].view_of()
+    let st2 = sd.streams[2].view_of()
+    let st3 = sd.streams[3].view_of()
+    while alive > 0 {
+        if cs0.alive {
+            v2_seq_chunk_step(mut cs0, eff10, fm, sd.weights, st0, sd.mask10, mut out)
+            if cs0.j == cs0.L {
+                if !v2_seq_chunk_next(mut cs0, sd, lens, seq_off) { alive -= 1 }
+            }
+        }
+        if cs1.alive {
+            v2_seq_chunk_step(mut cs1, eff10, fm, sd.weights, st1, sd.mask10, mut out)
+            if cs1.j == cs1.L {
+                if !v2_seq_chunk_next(mut cs1, sd, lens, seq_off) { alive -= 1 }
+            }
+        }
+        if cs2.alive {
+            v2_seq_chunk_step(mut cs2, eff10, fm, sd.weights, st2, sd.mask10, mut out)
+            if cs2.j == cs2.L {
+                if !v2_seq_chunk_next(mut cs2, sd, lens, seq_off) { alive -= 1 }
+            }
+        }
+        if cs3.alive {
+            v2_seq_chunk_step(mut cs3, eff10, fm, sd.weights, st3, sd.mask10, mut out)
+            if cs3.j == cs3.L {
+                if !v2_seq_chunk_next(mut cs3, sd, lens, seq_off) { alive -= 1 }
+            }
+        }
+    }
+    if cs0.x != v2_RANS_L || cs0.pos != cs0.slen { fail v2_Bad {} }
+    if cs1.x != v2_RANS_L || cs1.pos != cs1.slen { fail v2_Bad {} }
+    if cs2.x != v2_RANS_L || cs2.pos != cs2.slen { fail v2_Bad {} }
+    if cs3.x != v2_RANS_L || cs3.pos != cs3.slen { fail v2_Bad {} }
+}

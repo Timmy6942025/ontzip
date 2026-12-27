@@ -1,0 +1,28 @@
+Package {
+    name: "slow5_exp"
+    entry: "slow5_exp.main"
+    ffi: Ffi {
+        symbols: [
+            "s5_zstd_bound",
+            "s5_zstd_compress",
+            "s5_zstd_decompress",
+            "s5_zstd_frame_size",
+            "s5_zlib_compress",
+            "s5_zlib_decompress",
+            "s5_zlib_uncompressed_size",
+            "s5_svb_zd_decode",
+            "s5_svb_zd_encode",
+            "s5_format_i16_csv",
+            "s5_parse_i16_csv",
+            "s5_crc32c",
+            "s5_peak_rss_kb",
+        ]
+        common: Link {
+            c_sources: ["slow5_codec.c"]
+            include_dirs: ["."]
+            c_flags: ["-std=c11", "-O2"]
+            libs: ["z", "zstd"]
+            lib_dirs: ["lib"]
+        }
+    }
+}

@@ -1,0 +1,92 @@
+namespace sig_frontier
+
+extern service SfC {
+    fn sf_selftest_run(model: std.ffi.CStr) -> i64 = "sf_selftest_run"
+    fn sf_roundtrip_ontr(ontr: std.ffi.CStr, model: std.ffi.CStr, threads: i32, lr_x100000: i32, decay_x100000: i32) -> i64 = "sf_roundtrip_ontr"
+    fn sf_roundtrip_pod5(pod5: std.ffi.CStr, model: std.ffi.CStr, threads: i32, lr_x100000: i32, decay_x100000: i32) -> i64 = "sf_roundtrip_pod5"
+    fn sf_encode_ontr_file(inp: std.ffi.CStr, model: std.ffi.CStr, out: std.ffi.CStr, threads: i32, lr_x100000: i32, decay_x100000: i32) -> i64 = "sf_encode_ontr_file"
+    fn sf_decode_ontr_file(inp: std.ffi.CStr, out: std.ffi.CStr, threads: i32, lr_x100000: i32, decay_x100000: i32) -> i64 = "sf_decode_ontr_file"
+    fn sf_encode_pod5_file(inp: std.ffi.CStr, model: std.ffi.CStr, out: std.ffi.CStr, threads: i32, lr_x100000: i32, decay_x100000: i32) -> i64 = "sf_encode_pod5_file"
+    fn sf_decode_pod5_file(inp: std.ffi.CStr, out: std.ffi.CStr, threads: i32, lr_x100000: i32, decay_x100000: i32) -> i64 = "sf_decode_pod5_file"
+    fn sf_last_bytes() -> i64 = "sf_last_bytes"
+    fn sf_last_samples() -> i64 = "sf_last_samples"
+    fn sf_last_rc() -> i64 = "sf_last_rc"
+    fn sf_last_eb() -> i64 = "sf_last_eb"
+    fn sf_last_model() -> i64 = "sf_last_model"
+    fn sf_last_enc_ms() -> i64 = "sf_last_enc_ms"
+    fn sf_last_dec_ms() -> i64 = "sf_last_dec_ms"
+    fn sf_last_rss_x10() -> i64 = "sf_last_rss_x10"
+}
+
+pub fn selftest(model_path: str) -> Result<i64, str> needs { SfC } {
+    provide { std.mem.Arena } {
+        let cm = std.ffi.CStr.from_str(model_path) catch { _ => return .Err("model path contains NUL") }
+        let r = SfC.sf_selftest_run(cm)
+        if r == 0 { .Ok(0) } else { .Err("selftest failed") }
+    }
+}
+
+pub fn roundtrip_ontr(ontr_path: str, model_path: str, threads: i32, lr_x100000: i32, decay_x100000: i32) -> Result<i64, str> needs { SfC } {
+    provide { std.mem.Arena } {
+        let co = std.ffi.CStr.from_str(ontr_path) catch { _ => return .Err("ontr path contains NUL") }
+        let cm = std.ffi.CStr.from_str(model_path) catch { _ => return .Err("model path contains NUL") }
+        let n = SfC.sf_roundtrip_ontr(co, cm, threads, lr_x100000, decay_x100000)
+        if n < 0 { .Err("roundtrip failed") } else { .Ok(n) }
+    }
+}
+
+pub fn roundtrip_pod5(pod5_path: str, model_path: str, threads: i32, lr_x100000: i32, decay_x100000: i32) -> Result<i64, str> needs { SfC } {
+    provide { std.mem.Arena } {
+        let cp = std.ffi.CStr.from_str(pod5_path) catch { _ => return .Err("pod5 path contains NUL") }
+        let cm = std.ffi.CStr.from_str(model_path) catch { _ => return .Err("model path contains NUL") }
+        let n = SfC.sf_roundtrip_pod5(cp, cm, threads, lr_x100000, decay_x100000)
+        if n < 0 { .Err("roundtrip failed") } else { .Ok(n) }
+    }
+}
+
+pub fn encode_ontr(inp: str, out: str, model_path: str, threads: i32, lr_x100000: i32, decay_x100000: i32) -> Result<i64, str> needs { SfC } {
+    provide { std.mem.Arena } {
+        let ci = std.ffi.CStr.from_str(inp) catch { _ => return .Err("in path contains NUL") }
+        let co = std.ffi.CStr.from_str(out) catch { _ => return .Err("out path contains NUL") }
+        let cm = std.ffi.CStr.from_str(model_path) catch { _ => return .Err("model path contains NUL") }
+        let n = SfC.sf_encode_ontr_file(ci, cm, co, threads, lr_x100000, decay_x100000)
+        if n < 0 { .Err("encode failed") } else { .Ok(n) }
+    }
+}
+
+pub fn decode_ontr(inp: str, out: str, threads: i32, lr_x100000: i32, decay_x100000: i32) -> Result<i64, str> needs { SfC } {
+    provide { std.mem.Arena } {
+        let ci = std.ffi.CStr.from_str(inp) catch { _ => return .Err("in path contains NUL") }
+        let co = std.ffi.CStr.from_str(out) catch { _ => return .Err("out path contains NUL") }
+        let n = SfC.sf_decode_ontr_file(ci, co, threads, lr_x100000, decay_x100000)
+        if n < 0 { .Err("decode failed") } else { .Ok(n) }
+    }
+}
+
+pub fn encode_pod5(inp: str, out: str, model_path: str, threads: i32, lr_x100000: i32, decay_x100000: i32) -> Result<i64, str> needs { SfC } {
+    provide { std.mem.Arena } {
+        let ci = std.ffi.CStr.from_str(inp) catch { _ => return .Err("in path contains NUL") }
+        let co = std.ffi.CStr.from_str(out) catch { _ => return .Err("out path contains NUL") }
+        let cm = std.ffi.CStr.from_str(model_path) catch { _ => return .Err("model path contains NUL") }
+        let n = SfC.sf_encode_pod5_file(ci, cm, co, threads, lr_x100000, decay_x100000)
+        if n < 0 { .Err("encode failed") } else { .Ok(n) }
+    }
+}
+
+pub fn decode_pod5(inp: str, out: str, threads: i32, lr_x100000: i32, decay_x100000: i32) -> Result<i64, str> needs { SfC } {
+    provide { std.mem.Arena } {
+        let ci = std.ffi.CStr.from_str(inp) catch { _ => return .Err("in path contains NUL") }
+        let co = std.ffi.CStr.from_str(out) catch { _ => return .Err("out path contains NUL") }
+        let n = SfC.sf_decode_pod5_file(ci, co, threads, lr_x100000, decay_x100000)
+        if n < 0 { .Err("decode failed") } else { .Ok(n) }
+    }
+}
+
+pub fn last_bytes() -> i64 needs { SfC } { SfC.sf_last_bytes() }
+pub fn last_samples() -> i64 needs { SfC } { SfC.sf_last_samples() }
+pub fn last_rc() -> i64 needs { SfC } { SfC.sf_last_rc() }
+pub fn last_eb() -> i64 needs { SfC } { SfC.sf_last_eb() }
+pub fn last_model() -> i64 needs { SfC } { SfC.sf_last_model() }
+pub fn last_enc_ms() -> i64 needs { SfC } { SfC.sf_last_enc_ms() }
+pub fn last_dec_ms() -> i64 needs { SfC } { SfC.sf_last_dec_ms() }
+pub fn last_rss_x10() -> i64 needs { SfC } { SfC.sf_last_rss_x10() }

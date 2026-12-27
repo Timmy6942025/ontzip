@@ -1,0 +1,723 @@
+namespace slow5_exp
+
+pub enum S5Error {
+    Msg { reason: str }
+}
+
+const BLOCK_TARGET: u64 = 67_108_864
+const HDR_LEN: u64 = 80
+const BLOCK_HDR_LEN: u64 = 40
+
+@inline
+@overflow(wrap)
+fn rd_u16(d: [u8], at: u64) -> u16 {
+    (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_u16()
+}
+
+@inline
+@overflow(wrap)
+fn rd_u32(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+fn rd_u64(d: [u8], at: u64) -> u64 {
+    rd_u32(d, at).to_u64() | (rd_u32(d, at + 4).to_u64() << 32)
+}
+
+@inline
+@overflow(wrap)
+fn wr_u32(mut d: [u8], at: u64, v: u32) {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = ((v >> 8) & 0xff).to_u8()
+    d[at + 2] = ((v >> 16) & 0xff).to_u8()
+    d[at + 3] = ((v >> 24) & 0xff).to_u8()
+}
+
+@inline
+@overflow(wrap)
+fn wr_u64(mut d: [u8], at: u64, v: u64) {
+    wr_u32(mut d, at, v.to_u32())
+    wr_u32(mut d, at + 4, (v >> 32).to_u32())
+}
+
+fn out_line(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(s) catch { _ => () }
+}
+
+fn zstd_comp(src: [u8], level: i32, mut out: std.bytes.Bytes) -> Result<u64, S5Error> needs { ontzip.slow5.Slow5C } {
+    match ontzip.slow5.zstd_compress_into(src, level, mut out) {
+        .Ok(v) => .Ok(v)
+        .Err(e) => .Err(.Msg { reason: e })
+    }
+}
+
+fn zstd_decomp(src: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> Result<u64, S5Error> needs { ontzip.slow5.Slow5C } {
+    match ontzip.slow5.zstd_decompress_into(src, raw_len, mut out) {
+        .Ok(v) => .Ok(v)
+        .Err(e) => .Err(.Msg { reason: e })
+    }
+}
+
+fn zlib_comp(src: [u8], level: i32, mut out: std.bytes.Bytes) -> Result<u64, S5Error> needs { ontzip.slow5.Slow5C } {
+    match ontzip.slow5.zlib_compress_into(src, level, mut out) {
+        .Ok(v) => .Ok(v)
+        .Err(e) => .Err(.Msg { reason: e })
+    }
+}
+
+fn zlib_decomp(src: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> Result<u64, S5Error> needs { ontzip.slow5.Slow5C } {
+    match ontzip.slow5.zlib_decompress_into(src, raw_len, mut out) {
+        .Ok(v) => .Ok(v)
+        .Err(e) => .Err(.Msg { reason: e })
+    }
+}
+
+fn flush_block(mut block_raw: std.bytes.Bytes, n_records: u64, mut blocks: std.bytes.Bytes) -> Result<(), S5Error> needs { ontzip.slow5.Slow5C } {
+    if n_records == 0 { return .Ok(()) }
+    let hdr_sl = block_raw.slice_mut(0, 16)
+    hdr_sl[0] = 'O'
+    hdr_sl[1] = 'N'
+    hdr_sl[2] = 'T'
+    hdr_sl[3] = 'R'
+    wr_u32(mut hdr_sl, 4, 1)
+    wr_u64(mut hdr_sl, 8, n_records)
+    let raw_len = block_raw.len()
+    let raw_crc = ontzip.slow5.crc32c(block_raw.view_of())
+    let comp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
+    let enc = try { ontzip.signal.scm3.encode_into_hdr(block_raw.view_of(), true, mut comp)? }
+    let flags: u32 = 0
+    let comp_len: u64 = 0
+    let comp_crc: u32 = 0
+    let ok = match enc { .Ok(_) => true, .Err(_) => false }
+    if ok {
+        comp_len = comp.len()
+        comp_crc = ontzip.slow5.crc32c(comp.view_of())
+    } else {
+        flags = 1
+        comp_len = raw_len
+        comp_crc = raw_crc
+    }
+    let bh = std.bytes.Bytes.with_capacity(40)
+    bh.push_u32_le(n_records.to_u32())
+    bh.push_u32_le(flags)
+    bh.push_u64_le(raw_len)
+    bh.push_u64_le(comp_len)
+    bh.push_u32_le(comp_crc)
+    bh.push_u32_le(raw_crc)
+    bh.push_u64_le(0)
+    blocks.push_bytes(bh.view_of())
+    if ok { blocks.push_bytes(comp.view_of()) } else { blocks.push_bytes(block_raw.view_of()) }
+    block_raw.clear()
+    .Ok(())
+}
+
+fn write_container(out_path: str, flags: u8, recm: u8, sigm: u8, file_size: u64,
+                    hdr_bytes: [u8], meta_raw: [u8], blocks: [u8], verbatim: [u8],
+                    n_records: u64, n_blocks: u64, file_crc: u32) -> Result<u64, S5Error> needs { std.sys.Fs, ontzip.slow5.Slow5C } {
+    let hdr_comp = std.bytes.Bytes.with_capacity(hdr_bytes.len() / 2 + 1024)
+    let _ = match zstd_comp(hdr_bytes, 12, mut hdr_comp) { .Ok(v) => v, .Err(e) => return .Err(e) }
+    let meta_comp = std.bytes.Bytes.with_capacity(meta_raw.len() / 2 + 1024)
+    let _ = match zstd_comp(meta_raw, 12, mut meta_comp) { .Ok(v) => v, .Err(e) => return .Err(e) }
+    let hdr = std.bytes.Bytes.with_capacity(80)
+    hdr.push_byte('B')
+    hdr.push_byte('5')
+    hdr.push_byte('Z')
+    hdr.push_byte('1')
+    hdr.push_byte(1)
+    hdr.push_byte(flags)
+    hdr.push_byte(recm)
+    hdr.push_byte(sigm)
+    hdr.push_u64_le(file_size)
+    hdr.push_u64_le(hdr_bytes.len())
+    hdr.push_u64_le(hdr_comp.len())
+    hdr.push_u32_le(n_records.to_u32())
+    hdr.push_u32_le(n_blocks.to_u32())
+    hdr.push_u64_le(meta_raw.len())
+    hdr.push_u64_le(meta_comp.len())
+    hdr.push_u64_le(verbatim.len())
+    hdr.push_u32_le(file_crc)
+    let hcrc = ontzip.slow5.crc32c(hdr.view_of())
+    hdr.push_u32_le(hcrc)
+    hdr.push_u64_le(0)
+    let out = std.bytes.Bytes.with_capacity(file_size + 4096)
+    out.push_bytes(hdr.view_of())
+    out.push_bytes(hdr_comp.view_of())
+    out.push_bytes(meta_comp.view_of())
+    out.push_bytes(blocks)
+    out.push_bytes(verbatim)
+    let out_size = out.len()
+    std.sys.Fs.write(out_path, std.bytes.Bytes.into_vec(move out)) catch { _ => return .Err(.Msg { reason: "write failed" }) }
+    .Ok(out_size)
+}
+
+fn encode_blow5(orig: [u8], out_path: str) -> Result<(), S5Error> needs { std.sys.Stdio, std.sys.Fs, ontzip.slow5.Slow5C } {
+    let t0 = std.perf.now_ns()
+    let n = orig.len()
+    if n < 73 { return .Err(.Msg { reason: "too small" }) }
+    if orig[0] != 'B' || orig[1] != 'L' || orig[2] != 'O' || orig[3] != 'W' || orig[4] != '5' || orig[5] != 1 {
+        return .Err(.Msg { reason: "bad blow5 magic" })
+    }
+    let major = orig[6]
+    let minor = orig[7]
+    let recm = orig[9]
+    let sigm = if major > 0 || minor >= 2 { orig[14] } else { 0 }
+    let hsz = rd_u32(orig, 64).to_u64()
+    let rec_start = 68 + hsz
+    if rec_start > n - 5 { return .Err(.Msg { reason: "bad header size" }) }
+    if orig[n - 5] != '5' || orig[n - 4] != 'W' || orig[n - 3] != 'O' || orig[n - 2] != 'L' || orig[n - 1] != 'B' {
+        return .Err(.Msg { reason: "missing eof marker" })
+    }
+    let hdr_bytes = orig[0..rec_start]
+    let meta_raw = std.bytes.Bytes.with_capacity(1024)
+    let verbatim = std.bytes.Bytes.with_capacity(1024)
+    let block_raw = std.bytes.Bytes.with_capacity(BLOCK_TARGET + 1_048_576)
+    let blocks = std.bytes.Bytes.with_capacity(1024)
+    let block_records: u64 = 0
+    let n_blocks: u64 = 0
+    let n_records: u64 = 0
+    let n_sig: u64 = 0
+    let n_verb: u64 = 0
+    let sig_raw_total: u64 = 0
+    let pos: u64 = rec_start
+    let end = n - 5
+    let inner_buf = std.bytes.Bytes.with_capacity(1024)
+    let raw_buf = std.bytes.Bytes.with_capacity(1024)
+    let re_buf = std.bytes.Bytes.with_capacity(1024)
+    while pos < end {
+        if pos + 8 > end { return .Err(.Msg { reason: "truncated record size" }) }
+        let rec_start_pos = pos
+        let rsize = rd_u64(orig, pos)
+        pos += 8
+        if pos + rsize > end { return .Err(.Msg { reason: "truncated record" }) }
+        let payload = orig[pos..pos + rsize]
+        pos += rsize
+        n_records += 1
+        let mode: u8 = 1
+        inner_buf.clear()
+        let inner_ok: bool = true
+        if recm == 0 {
+            inner_buf.push_bytes(payload)
+        } else if recm == 1 {
+            let usz = ontzip.slow5.zlib_uncompressed_size(payload)
+            if usz < 0 { inner_ok = false } else {
+                match zlib_decomp(payload, usz.to_u64(), mut inner_buf) { .Ok(_) => (), .Err(_) => inner_ok = false }
+            }
+        } else if recm == 2 {
+            let usz = ontzip.slow5.zstd_frame_size(payload)
+            if usz < 0 { inner_ok = false } else {
+                match zstd_decomp(payload, usz.to_u64(), mut inner_buf) { .Ok(_) => (), .Err(_) => inner_ok = false }
+            }
+        } else {
+            inner_ok = false
+        }
+        if inner_ok {
+            let inner = inner_buf.view_of()
+            if inner.len() >= 46 {
+                let rid_len = rd_u16(inner, 0).to_u64()
+                let sig_off = 46 + rid_len
+                if sig_off <= inner.len() {
+                    let len_field = rd_u64(inner, 38 + rid_len)
+                    let sig_len = if sigm == 0 { len_field * 2 } else { len_field }
+                    if sig_off + sig_len <= inner.len() {
+                        let prefix = inner[0..sig_off]
+                        let signal = inner[sig_off..sig_off + sig_len]
+                        let suffix = inner[sig_off + sig_len..inner.len()]
+                        raw_buf.clear()
+                        let sig_ok: bool = true
+                        let samples: u64 = 0
+                        if sigm == 0 {
+                            raw_buf.push_bytes(signal)
+                            samples = len_field
+                        } else if sigm == 1 {
+                            if sig_len < 4 { sig_ok = false } else {
+                                let ns = rd_u32(signal, 0).to_u64()
+                                let raw_len = ns * 2
+                                let tmp: Vec<u8> = Vec.filled(if raw_len == 0 { 1 } else { raw_len }, 0u8)
+                                let sl = tmp.items.slice_mut(0, raw_len)
+                                match ontzip.slow5.svb_zd_decode_into(signal, mut sl) {
+                                    .Ok(v) => {
+                                        if v != raw_len { sig_ok = false } else {
+                                            raw_buf.push_bytes(sl[0..raw_len])
+                                            samples = ns
+                                            let re_cap = sig_len * 2 + 65536
+                                            let re_tmp: Vec<u8> = Vec.filled(re_cap, 0u8)
+                                            let re_sl = re_tmp.items.slice_mut(0, re_cap)
+                                            match ontzip.slow5.svb_zd_encode_into(sl[0..raw_len], mut re_sl) {
+                                                .Ok(cn) => { if cn != sig_len || !std.bytes.eq(re_sl[0..cn], signal) { sig_ok = false } }
+                                                .Err(_) => sig_ok = false
+                                            }
+                                        }
+                                    }
+                                    .Err(_) => sig_ok = false
+                                }
+                            }
+                        } else {
+                            sig_ok = false
+                        }
+                        if sig_ok {
+                            let rec_ok: bool = true
+                            if recm == 1 {
+                                re_buf.clear()
+                                match zlib_comp(inner, 6, mut re_buf) {
+                                    .Ok(cn) => { if cn != rsize || !std.bytes.eq(re_buf.view_of(), payload) { rec_ok = false } }
+                                    .Err(_) => rec_ok = false
+                                }
+                            } else if recm == 2 {
+                                re_buf.clear()
+                                match zstd_comp(inner, 1, mut re_buf) {
+                                    .Ok(cn) => { if cn != rsize || !std.bytes.eq(re_buf.view_of(), payload) { rec_ok = false } }
+                                    .Err(_) => rec_ok = false
+                                }
+                            }
+                            if rec_ok {
+                                mode = 0
+                                meta_raw.push_byte(0)
+                                meta_raw.push_u32_le(prefix.len().to_u32())
+                                meta_raw.push_u32_le(suffix.len().to_u32())
+                                meta_raw.push_bytes(prefix)
+                                meta_raw.push_bytes(suffix)
+                                let rlen = raw_buf.len()
+                                if block_records > 0 && block_raw.len() + 54 + rlen > BLOCK_TARGET {
+                                    match flush_block(mut block_raw, block_records, mut blocks) { .Ok(_) => (), .Err(e) => return .Err(e) }
+                                    n_blocks += 1
+                                    block_records = 0
+                                }
+                                if block_records == 0 {
+                                    let z: [u8; 16] = [0; 16]
+                                    block_raw.push_bytes(z)
+                                }
+                                let z50: [u8; 50] = [0; 50]
+                                block_raw.push_bytes(z50)
+                                block_raw.push_u32_le(samples.to_u32())
+                                block_raw.push_bytes(raw_buf.view_of())
+                                block_records += 1
+                                sig_raw_total += rlen
+                                n_sig += 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if mode == 1 {
+            meta_raw.push_byte(1)
+            verbatim.push_bytes(orig[rec_start_pos..pos])
+            n_verb += 1
+        }
+    }
+    if pos != end { return .Err(.Msg { reason: "record parse end mismatch" }) }
+    if block_records > 0 {
+        match flush_block(mut block_raw, block_records, mut blocks) { .Ok(_) => (), .Err(e) => return .Err(e) }
+        n_blocks += 1
+    }
+    let file_crc = ontzip.slow5.crc32c(orig)
+    let out_size = match write_container(out_path, 1, recm, sigm, n, hdr_bytes, meta_raw.view_of(), blocks.view_of(), verbatim.view_of(), n_records, n_blocks, file_crc) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let t1 = std.perf.now_ns()
+    out_line("b5z enc: format=blow5 file=${n} records=${n_records} signal_records=${n_sig} verbatim_records=${n_verb} blocks=${n_blocks}\n")
+    out_line("b5z enc: header=${hdr_bytes.len()} meta=${meta_raw.len()} signal_raw=${sig_raw_total} blocks=${blocks.len()} verbatim=${verbatim.len()} out=${out_size} ms=${(t1 - t0) / 1_000_000} rss_kb=${ontzip.slow5.peak_rss_kb()}\n")
+    .Ok(())
+}
+
+fn parse_u64_field(d: [u8], start: u64, end: u64) -> u64 {
+    let v: u64 = 0
+    let i = start
+    while i < end {
+        let c = d[i]
+        if c >= '0' && c <= '9' { v = v * 10 + (c - '0').to_u64() }
+        i += 1
+    }
+    v
+}
+
+fn encode_slow5(orig: [u8], out_path: str) -> Result<(), S5Error> needs { std.sys.Stdio, std.sys.Fs, ontzip.slow5.Slow5C } {
+    let t0 = std.perf.now_ns()
+    let n = orig.len()
+    let p: u64 = 0
+    while p < n {
+        let ls = p
+        let le = p
+        while le < n && orig[le] != '\n' { le += 1 }
+        if ls < n && (orig[ls] == '#' || orig[ls] == '@') {
+            p = if le < n { le + 1 } else { n }
+        } else {
+            break
+        }
+    }
+    let hdr_end = p
+    if hdr_end == 0 { return .Err(.Msg { reason: "no slow5 header" }) }
+    let hdr_bytes = orig[0..hdr_end]
+    let meta_raw = std.bytes.Bytes.with_capacity(1024)
+    let verbatim = std.bytes.Bytes.with_capacity(1024)
+    let block_raw = std.bytes.Bytes.with_capacity(BLOCK_TARGET + 1_048_576)
+    let blocks = std.bytes.Bytes.with_capacity(1024)
+    let block_records: u64 = 0
+    let n_blocks: u64 = 0
+    let n_records: u64 = 0
+    let n_sig: u64 = 0
+    let n_verb: u64 = 0
+    let sig_raw_total: u64 = 0
+    while p < n {
+        let ls = p
+        let le = p
+        while le < n && orig[le] != '\n' { le += 1 }
+        let line_end = if le < n { le + 1 } else { n }
+        let line = orig[ls..line_end]
+        p = line_end
+        n_records += 1
+        let mode: u8 = 1
+        let tabs: u64 = 0
+        let sig_start: u64 = 0
+        let sig_end: u64 = 0
+        let len_start: u64 = 0
+        let len_end: u64 = 0
+        let i: u64 = 0
+        while i < line.len() {
+            if line[i] == '\t' {
+                tabs += 1
+                if tabs == 6 { len_start = i + 1 }
+                if tabs == 7 { len_end = i; sig_start = i + 1 }
+                if tabs == 8 { sig_end = i }
+            }
+            i += 1
+        }
+        if tabs >= 7 {
+            if sig_end == 0 {
+                sig_end = if le < n { le - ls } else { line.len() }
+            }
+            let expected = parse_u64_field(line, len_start, len_end)
+            let sig_text = line[sig_start..sig_end]
+            let raw_cap = if expected == 0 { 1 } else { expected * 2 }
+            let raw_tmp: Vec<u8> = Vec.filled(raw_cap, 0u8)
+            let raw_sl = raw_tmp.items.slice_mut(0, raw_cap)
+            match ontzip.slow5.parse_i16_csv_into(sig_text, mut raw_sl) {
+                .Ok(res) => {
+                    let samples = res.0
+                    let bytes = res.1
+                    if samples == expected && bytes == expected * 2 {
+                        let fmt_cap = if samples == 0 { 1 } else { samples * 7 + 16 }
+                        let fmt_tmp: Vec<u8> = Vec.filled(fmt_cap, 0u8)
+                        let fmt_sl = fmt_tmp.items.slice_mut(0, fmt_cap)
+                        match ontzip.slow5.format_i16_csv_into(raw_sl[0..bytes], samples, mut fmt_sl) {
+                            .Ok(flen) => {
+                                if std.bytes.eq(fmt_sl[0..flen], sig_text) {
+                                    mode = 0
+                                    let pre = line[0..sig_start]
+                                    let post = line[sig_end..line.len()]
+                                    meta_raw.push_byte(0)
+                                    meta_raw.push_u32_le(pre.len().to_u32())
+                                    meta_raw.push_u32_le(post.len().to_u32())
+                                    meta_raw.push_bytes(pre)
+                                    meta_raw.push_bytes(post)
+                                    if block_records > 0 && block_raw.len() + 54 + bytes > BLOCK_TARGET {
+                                        match flush_block(mut block_raw, block_records, mut blocks) { .Ok(_) => (), .Err(e) => return .Err(e) }
+                                        n_blocks += 1
+                                        block_records = 0
+                                    }
+                                    if block_records == 0 {
+                                        let z: [u8; 16] = [0; 16]
+                                        block_raw.push_bytes(z)
+                                    }
+                                    let z50: [u8; 50] = [0; 50]
+                                    block_raw.push_bytes(z50)
+                                    block_raw.push_u32_le(samples.to_u32())
+                                    block_raw.push_bytes(raw_sl[0..bytes])
+                                    block_records += 1
+                                    sig_raw_total += bytes
+                                    n_sig += 1
+                                }
+                            }
+                            .Err(_) => ()
+                        }
+                    }
+                }
+                .Err(_) => ()
+            }
+        }
+        if mode == 1 {
+            meta_raw.push_byte(1)
+            meta_raw.push_u32_le(line.len().to_u32())
+            verbatim.push_bytes(line)
+            n_verb += 1
+        }
+    }
+    if block_records > 0 {
+        match flush_block(mut block_raw, block_records, mut blocks) { .Ok(_) => (), .Err(e) => return .Err(e) }
+        n_blocks += 1
+    }
+    let file_crc = ontzip.slow5.crc32c(orig)
+    let out_size = match write_container(out_path, 0, 0, 0, n, hdr_bytes, meta_raw.view_of(), blocks.view_of(), verbatim.view_of(), n_records, n_blocks, file_crc) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let t1 = std.perf.now_ns()
+    out_line("b5z enc: format=slow5 file=${n} records=${n_records} signal_records=${n_sig} verbatim_records=${n_verb} blocks=${n_blocks}\n")
+    out_line("b5z enc: header=${hdr_bytes.len()} meta=${meta_raw.len()} signal_raw=${sig_raw_total} blocks=${blocks.len()} verbatim=${verbatim.len()} out=${out_size} ms=${(t1 - t0) / 1_000_000} rss_kb=${ontzip.slow5.peak_rss_kb()}\n")
+    .Ok(())
+}
+
+fn decode_file(in_path: str, out_path: str) -> Result<(), S5Error> needs { std.sys.Stdio, std.sys.Fs, ontzip.slow5.Slow5C } {
+    let t0 = std.perf.now_ns()
+    let comp = std.sys.Fs.read(in_path) catch { _ => return .Err(.Msg { reason: "read failed" }) }
+    let c = comp.view_of()
+    if c.len() < HDR_LEN { return .Err(.Msg { reason: "truncated header" }) }
+    if c[0] != 'B' || c[1] != '5' || c[2] != 'Z' || c[3] != '1' { return .Err(.Msg { reason: "bad magic" }) }
+    if c[4] != 1 { return .Err(.Msg { reason: "bad version" }) }
+    let flags = c[5]
+    let recm = c[6]
+    let sigm = c[7]
+    let is_blow5 = (flags & 1) != 0
+    let hcrc = rd_u32(c, 68)
+    if ontzip.slow5.crc32c(c[0..68]) != hcrc { return .Err(.Msg { reason: "header crc mismatch" }) }
+    let file_size = rd_u64(c, 8)
+    let hdr_len = rd_u64(c, 16)
+    let hdr_comp_len = rd_u64(c, 24)
+    let n_records = rd_u32(c, 32).to_u64()
+    let n_blocks = rd_u32(c, 36).to_u64()
+    let meta_raw_len = rd_u64(c, 40)
+    let meta_comp_len = rd_u64(c, 48)
+    let verbatim_len = rd_u64(c, 56)
+    let file_crc = rd_u32(c, 64)
+    let off: u64 = HDR_LEN
+    if off + hdr_comp_len > c.len() { return .Err(.Msg { reason: "truncated header bytes" }) }
+    let hdr = std.bytes.Bytes.with_capacity(hdr_len)
+    let _ = match zstd_decomp(c[off..off + hdr_comp_len], hdr_len, mut hdr) { .Ok(v) => v, .Err(e) => return .Err(e) }
+    off += hdr_comp_len
+    if off + meta_comp_len > c.len() { return .Err(.Msg { reason: "truncated meta" }) }
+    let meta = std.bytes.Bytes.with_capacity(meta_raw_len)
+    let _ = match zstd_decomp(c[off..off + meta_comp_len], meta_raw_len, mut meta) { .Ok(v) => v, .Err(e) => return .Err(e) }
+    off += meta_comp_len
+    let blocks_start = off
+    if verbatim_len > c.len() - blocks_start { return .Err(.Msg { reason: "bad verbatim length" }) }
+    let verb_start = c.len() - verbatim_len
+    let out = std.bytes.Bytes.with_capacity(file_size)
+    out.push_bytes(hdr.view_of())
+    let mo = meta.view_of()
+    let meta_pos: u64 = 0
+    let block_pos: u64 = blocks_start
+    let blocks_read: u64 = 0
+    let cur_raw = std.bytes.Bytes.with_capacity(1024)
+    let cur_records_left: u64 = 0
+    let cur_rp: u64 = 16
+    let verb_pos: u64 = verb_start
+    let inner_buf = std.bytes.Bytes.with_capacity(1024)
+    let payload_buf = std.bytes.Bytes.with_capacity(1024)
+    let n_sig: u64 = 0
+    let n_verb: u64 = 0
+    for ri in 0..n_records {
+        if meta_pos >= mo.len() { return .Err(.Msg { reason: "meta overrun" }) }
+        let mode = mo[meta_pos]
+        meta_pos += 1
+        if mode == 0 {
+            if meta_pos + 8 > mo.len() { return .Err(.Msg { reason: "meta prefix header overrun" }) }
+            let plen = rd_u32(mo, meta_pos).to_u64()
+            let slen = rd_u32(mo, meta_pos + 4).to_u64()
+            meta_pos += 8
+            if meta_pos + plen + slen > mo.len() { return .Err(.Msg { reason: "meta bytes overrun" }) }
+            let pre = mo[meta_pos..meta_pos + plen]
+            let post = mo[meta_pos + plen..meta_pos + plen + slen]
+            meta_pos += plen + slen
+            if cur_records_left == 0 {
+                if blocks_read >= n_blocks { return .Err(.Msg { reason: "missing block" }) }
+                if block_pos + BLOCK_HDR_LEN > c.len() { return .Err(.Msg { reason: "truncated block header" }) }
+                let nrec = rd_u32(c, block_pos).to_u64()
+                let bflags = rd_u32(c, block_pos + 4)
+                let raw_ontr_len = rd_u64(c, block_pos + 8)
+                let comp_len = rd_u64(c, block_pos + 16)
+                let comp_crc = rd_u32(c, block_pos + 24)
+                let raw_crc = rd_u32(c, block_pos + 28)
+                block_pos += BLOCK_HDR_LEN
+                if block_pos + comp_len > verb_start { return .Err(.Msg { reason: "truncated block payload" }) }
+                let payload = c[block_pos..block_pos + comp_len]
+                if ontzip.slow5.crc32c(payload) != comp_crc { return .Err(.Msg { reason: "block payload crc mismatch" }) }
+                block_pos += comp_len
+                cur_raw.clear()
+                if (bflags & 1) != 0 {
+                    if comp_len != raw_ontr_len { return .Err(.Msg { reason: "raw block length mismatch" }) }
+                    cur_raw.push_bytes(payload)
+                } else {
+                    match try { ontzip.signal.scm3.decode_into(payload, raw_ontr_len, mut cur_raw)? } {
+                        .Ok(_) => ()
+                        .Err(_) => return .Err(.Msg { reason: "scm3 decode failed" })
+                    }
+                    if cur_raw.len() != raw_ontr_len { return .Err(.Msg { reason: "scm3 decode length mismatch" }) }
+                }
+                if ontzip.slow5.crc32c(cur_raw.view_of()) != raw_crc { return .Err(.Msg { reason: "block raw crc mismatch" }) }
+                blocks_read += 1
+                cur_records_left = nrec
+                cur_rp = 16
+            }
+            let ro = cur_raw.view_of()
+            if cur_rp + 54 > ro.len() { return .Err(.Msg { reason: "truncated ontr record" }) }
+            let ns = rd_u32(ro, cur_rp + 50).to_u64()
+            let rs = cur_rp + 54
+            let re = rs + ns * 2
+            if re > ro.len() { return .Err(.Msg { reason: "truncated ontr samples" }) }
+            let raw_sig = ro[rs..re]
+            cur_rp = re
+            cur_records_left -= 1
+            if is_blow5 {
+                inner_buf.clear()
+                inner_buf.push_bytes(pre)
+                if sigm == 0 {
+                    inner_buf.push_bytes(raw_sig)
+                } else if sigm == 1 {
+                    let cap = raw_sig.len() * 2 + 65536
+                    let enc_tmp: Vec<u8> = Vec.filled(cap, 0u8)
+                    let enc_sl = enc_tmp.items.slice_mut(0, cap)
+                    match ontzip.slow5.svb_zd_encode_into(raw_sig, mut enc_sl) {
+                        .Ok(cn) => inner_buf.push_bytes(enc_sl[0..cn])
+                        .Err(e) => return .Err(.Msg { reason: e })
+                    }
+                } else {
+                    return .Err(.Msg { reason: "unsupported sigm" })
+                }
+                inner_buf.push_bytes(post)
+                let inner = inner_buf.view_of()
+                if recm == 0 {
+                    out.push_u64_le(inner.len())
+                    out.push_bytes(inner)
+                } else if recm == 1 {
+                    payload_buf.clear()
+                    let _ = match zlib_comp(inner, 6, mut payload_buf) { .Ok(v) => v, .Err(e) => return .Err(e) }
+                    out.push_u64_le(payload_buf.len())
+                    out.push_bytes(payload_buf.view_of())
+                } else if recm == 2 {
+                    payload_buf.clear()
+                    let _ = match zstd_comp(inner, 1, mut payload_buf) { .Ok(v) => v, .Err(e) => return .Err(e) }
+                    out.push_u64_le(payload_buf.len())
+                    out.push_bytes(payload_buf.view_of())
+                } else {
+                    return .Err(.Msg { reason: "unsupported recm" })
+                }
+            } else {
+                let cap = if ns == 0 { 1 } else { ns * 7 + 16 }
+                let fmt_tmp: Vec<u8> = Vec.filled(cap, 0u8)
+                let fmt_sl = fmt_tmp.items.slice_mut(0, cap)
+                match ontzip.slow5.format_i16_csv_into(raw_sig, ns, mut fmt_sl) {
+                    .Ok(flen) => {
+                        out.push_bytes(pre)
+                        out.push_bytes(fmt_sl[0..flen])
+                        out.push_bytes(post)
+                    }
+                    .Err(e) => return .Err(.Msg { reason: e })
+                }
+            }
+            n_sig += 1
+        } else if mode == 1 {
+            if is_blow5 {
+                if verb_pos + 8 > c.len() { return .Err(.Msg { reason: "verbatim overrun" }) }
+                let rsize = rd_u64(c, verb_pos)
+                let total = 8 + rsize
+                if verb_pos + total > c.len() { return .Err(.Msg { reason: "verbatim record overrun" }) }
+                out.push_bytes(c[verb_pos..verb_pos + total])
+                verb_pos += total
+            } else {
+                if meta_pos + 4 > mo.len() { return .Err(.Msg { reason: "verbatim meta overrun" }) }
+                let llen = rd_u32(mo, meta_pos).to_u64()
+                meta_pos += 4
+                if verb_pos + llen > c.len() { return .Err(.Msg { reason: "verbatim line overrun" }) }
+                out.push_bytes(c[verb_pos..verb_pos + llen])
+                verb_pos += llen
+            }
+            n_verb += 1
+        } else {
+            return .Err(.Msg { reason: "bad record mode" })
+        }
+    }
+    if meta_pos != mo.len() { return .Err(.Msg { reason: "meta trailing bytes" }) }
+    if blocks_read != n_blocks { return .Err(.Msg { reason: "unused blocks" }) }
+    if block_pos != verb_start { return .Err(.Msg { reason: "block region mismatch" }) }
+    if verb_pos != c.len() { return .Err(.Msg { reason: "verbatim trailing bytes" }) }
+    if is_blow5 {
+        out.push_byte('5')
+        out.push_byte('W')
+        out.push_byte('O')
+        out.push_byte('L')
+        out.push_byte('B')
+    }
+    if out.len() != file_size { return .Err(.Msg { reason: "output size mismatch" }) }
+    if ontzip.slow5.crc32c(out.view_of()) != file_crc { return .Err(.Msg { reason: "output crc mismatch" }) }
+    std.sys.Fs.write(out_path, std.bytes.Bytes.into_vec(move out)) catch { _ => return .Err(.Msg { reason: "write failed" }) }
+    let t1 = std.perf.now_ns()
+    out_line("b5z dec: format=${if is_blow5 { "blow5" } else { "slow5" }} file=${file_size} records=${n_records} signal_records=${n_sig} verbatim_records=${n_verb} blocks=${n_blocks} ms=${(t1 - t0) / 1_000_000} rss_kb=${ontzip.slow5.peak_rss_kb()}\n")
+    .Ok(())
+}
+
+fn info_file(path: str) -> Result<(), S5Error> needs { std.sys.Stdio, std.sys.Fs, ontzip.slow5.Slow5C } {
+    let data = std.sys.Fs.read(path) catch { _ => return .Err(.Msg { reason: "read failed" }) }
+    let d = data.view_of()
+    if d.len() >= 4 && d[0] == 'B' && d[1] == '5' && d[2] == 'Z' && d[3] == '1' {
+        if d.len() < HDR_LEN { return .Err(.Msg { reason: "truncated container" }) }
+        out_line("b5z: flags=${d[5]} recm=${d[6]} sigm=${d[7]} file=${rd_u64(d, 8)} hdr=${rd_u64(d, 16)}->${rd_u64(d, 24)} records=${rd_u32(d, 32)} blocks=${rd_u32(d, 36)} meta=${rd_u64(d, 40)}->${rd_u64(d, 48)} verbatim=${rd_u64(d, 56)}\n")
+        .Ok(())
+    } else if d.len() >= 6 && d[0] == 'B' && d[1] == 'L' && d[2] == 'O' && d[3] == 'W' && d[4] == '5' {
+        let major = d[6]
+        let minor = d[7]
+        let patch = d[8]
+        let recm = d[9]
+        let sigm = if major > 0 || minor >= 2 { d[14] } else { 0 }
+        let hsz = rd_u32(d, 64)
+        out_line("blow5: version=${major}.${minor}.${patch} recm=${recm} sigm=${sigm} header_size=${hsz} file=${d.len()}\n")
+        .Ok(())
+    } else {
+        let p: u64 = 0
+        let n = d.len()
+        let lines: u64 = 0
+        while p < n {
+            let le = p
+            while le < n && d[le] != '\n' { le += 1 }
+            lines += 1
+            p = if le < n { le + 1 } else { n }
+        }
+        out_line("slow5: file=${n} lines=${lines}\n")
+        .Ok(())
+    }
+}
+
+fn usage() needs { std.sys.Stdio } {
+    out_line("usage: slow5_exp enc <in.blow5|in.slow5> <out.b5z> | dec <in.b5z> <out> | info <file>\n")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        usage()
+        return 2
+    }
+    provide { ontzip.slow5.Slow5C } {
+        let cmd = args[0]
+        if cmd == "enc" {
+            if args.len() < 3 { usage(); return 2 }
+            let data = std.sys.Fs.read(args[1]) catch { _ => { out_line("read error\n"); return 1 } }
+            let d = data.view_of()
+            let is_blow5 = d.len() >= 6 && d[0] == 'B' && d[1] == 'L' && d[2] == 'O' && d[3] == 'W' && d[4] == '5'
+            let r = if is_blow5 { try { encode_blow5(d, args[2])? } } else { try { encode_slow5(d, args[2])? } }
+            match r {
+                .Ok(_) => 0
+                .Err(e) => { match e { .Msg { reason } => out_line("enc error: ${reason}\n") }; 1 }
+            }
+        } else if cmd == "dec" {
+            if args.len() < 3 { usage(); return 2 }
+            let r = try { decode_file(args[1], args[2])? }
+            match r {
+                .Ok(_) => 0
+                .Err(e) => { match e { .Msg { reason } => out_line("dec error: ${reason}\n") }; 1 }
+            }
+        } else if cmd == "info" {
+            if args.len() < 2 { usage(); return 2 }
+            let r = try { info_file(args[1])? }
+            match r {
+                .Ok(_) => 0
+                .Err(e) => { match e { .Msg { reason } => out_line("info error: ${reason}\n") }; 1 }
+            }
+        } else {
+            usage()
+            2
+        }
+    }
+}

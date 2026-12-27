@@ -1,0 +1,139 @@
+{
+ "bin": "<repo>/build/ontzip",
+ "seed": 20261227,
+ "random": 64,
+ "summary": {
+  "counts": {
+   "ok": 9
+  },
+  "serious": 0,
+  "total": 9
+ },
+ "results": [
+  {
+   "alias": "store",
+   "codec": "store",
+   "status": "pass",
+   "input_kind": "raw",
+   "input_bytes": 304,
+   "file_counts": {
+    "accepted_invalid": 64
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "signal",
+   "codec": "signal",
+   "status": "pass",
+   "input_kind": "ontr",
+   "input_bytes": 188,
+   "file_counts": {
+    "accepted_invalid": 32,
+    "clean_fail": 32
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fastq",
+   "codec": "fastq",
+   "status": "pass",
+   "input_kind": "fastq",
+   "input_bytes": 596,
+   "file_counts": {
+    "accepted_invalid": 42,
+    "clean_fail": 22
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "delta",
+   "codec": "delta",
+   "status": "pass",
+   "input_kind": "raw",
+   "input_bytes": 304,
+   "file_counts": {
+    "accepted_invalid": 64
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "pod5",
+   "codec": "pod5",
+   "status": "pass",
+   "input_kind": "pod5",
+   "input_bytes": 14664,
+   "file_counts": {
+    "accepted_invalid": 34,
+    "clean_fail": 30
+   },
+   "payload_counts": {
+    "clean_fail": 40
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "bam",
+   "codec": "bam",
+   "status": "pass",
+   "input_kind": "bam",
+   "input_bytes": 362,
+   "file_counts": {
+    "accepted_invalid": 25,
+    "clean_fail": 39
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "vcf",
+   "codec": "vcf",
+   "status": "pass",
+   "input_kind": "vcf",
+   "input_bytes": 398,
+   "file_counts": {
+    "accepted_invalid": 64
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "bam2",
+   "codec": "bam2",
+   "status": "pass",
+   "input_kind": "bam",
+   "input_bytes": 362,
+   "file_counts": {
+    "accepted_invalid": 27,
+    "clean_fail": 37
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  }
+ ]
+}

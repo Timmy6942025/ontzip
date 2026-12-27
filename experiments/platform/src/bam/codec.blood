@@ -1,0 +1,2630 @@
+namespace ontzip.bam.codec
+
+pub const BAMZ_MAGIC: [u8; 4] = b"BAMZ"
+pub const BAMZ_VERSION: u8 = 1
+pub const FLAG_HAS_HEADER: u8 = 1
+pub const FLAG_HAS_REF: u8 = 2
+pub const FLAG_SEQ_ZSTD: u8 = 4
+
+pub const SEC_META: u8 = 0
+pub const SEC_NAMES: u8 = 1
+pub const SEC_CIGAR: u8 = 2
+pub const SEC_QUAL: u8 = 3
+pub const SEC_SEQ: u8 = 4
+pub const SEC_AUX_MM: u8 = 5
+pub const SEC_AUX_MD: u8 = 6
+pub const SEC_AUX_ML: u8 = 7
+pub const SEC_AUX_REST: u8 = 8
+pub const SEC_AUX_STRUCT: u8 = 9
+pub const SEC_MISC: u8 = 10
+pub const N_SECTIONS: u64 = 11
+
+pub const METHOD_RAW: u8 = 0
+pub const METHOD_ZSTD: u8 = 1
+pub const METHOD_RANGE: u8 = 2
+pub const METHOD_RANS: u8 = 3
+
+pub const ZSTD_LEVEL: i32 = 19
+pub const COUNT_LIMIT: u32 = 4096
+
+@inline
+@overflow(wrap)
+pub fn rd_u16(d: [u8], at: u64) -> u16 {
+    d[at].to_u16() | (d[at + 1].to_u16() << 8)
+}
+
+@inline
+@overflow(wrap)
+pub fn rd_u32(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn rd_i32(d: [u8], at: u64) -> i32 {
+    rd_u32(d, at).to_i32()
+}
+
+@inline
+@overflow(wrap)
+pub fn rd_u64(d: [u8], at: u64) -> u64 {
+    rd_u32(d, at).to_u64() | (rd_u32(d, at + 4).to_u64() << 32)
+}
+
+pub fn put_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 0x80 {
+        out.push_byte(((x & 0x7F) | 0x80).to_u8())
+        x >>= 7
+    }
+    out.push_byte(x.to_u8())
+}
+
+@inline
+@overflow(wrap)
+pub fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+@inline
+@overflow(wrap)
+pub fn unzigzag(u: u64) -> i64 {
+    (u >> 1).to_i64() ^ (-((u & 1).to_i64()))
+}
+
+@derive(Copy)
+pub struct Rd {
+    pub d: [u8],
+    pub pos: u64,
+}
+
+@overflow(wrap)
+pub fn Rd.varint(mut r: Rd) -> u64 fails { ontzip.codec.CodecError } {
+    let v: u64 = 0
+    let shift: u32 = 0
+    loop {
+        if r.pos >= r.d.len() {
+            fail .Truncated
+        }
+        let b = r.d[r.pos]
+        r.pos += 1
+        if shift > 63 {
+            fail .Invalid { reason: "bam varint overflow" }
+        }
+        v |= (b & 0x7F).to_u64() << shift
+        if (b & 0x80) == 0 {
+            break
+        }
+        shift += 7
+    }
+    v
+}
+
+pub struct Rec {
+    pub ref_id: i32,
+    pub pos: i32,
+    pub mapq: u8,
+    pub bin: u16,
+    pub n_cig: u16,
+    pub flag: u16,
+    pub l_seq: u32,
+    pub nref: i32,
+    pub npos: i32,
+    pub tlen: i32,
+    pub name_off: u64,
+    pub name_len: u32,
+    pub name_idx: u32,
+    pub cig_off: u64,
+    pub seq_off: u64,
+    pub qual_off: u64,
+    pub aux_off: u64,
+    pub aux_len: u64,
+}
+
+@derive(Copy)
+pub struct Tok {
+    pub tag0: u8,
+    pub tag1: u8,
+    pub typ: u8,
+    pub off: u64,
+    pub len: u64,
+}
+
+pub struct Sec {
+    pub id: u8,
+    pub method: u8,
+    pub raw_len: u32,
+    pub comp_len: u32,
+    pub data: std.bytes.Bytes,
+}
+
+@inline
+pub fn nib_code(nib: u8) -> u32 {
+    if nib == 1 {
+        0
+    } else if nib == 2 {
+        1
+    } else if nib == 4 {
+        2
+    } else if nib == 8 {
+        3
+    } else {
+        4
+    }
+}
+
+@inline
+pub fn code_nib(c: u32) -> u8 {
+    if c == 0 {
+        1
+    } else if c == 1 {
+        2
+    } else if c == 2 {
+        4
+    } else if c == 3 {
+        8
+    } else {
+        15
+    }
+}
+
+@inline
+pub fn ref_code(b: u8) -> u32 {
+    if b == 'A' {
+        0
+    } else if b == 'C' {
+        1
+    } else if b == 'G' {
+        2
+    } else if b == 'T' {
+        3
+    } else {
+        4
+    }
+}
+
+@inline
+pub fn nib_base(nib: u8) -> u8 {
+    if nib == 1 {
+        'A'
+    } else if nib == 2 {
+        'C'
+    } else if nib == 4 {
+        'G'
+    } else if nib == 8 {
+        'T'
+    } else if nib == 15 {
+        'N'
+    } else if nib == 0 {
+        '='
+    } else if nib == 3 {
+        'M'
+    } else if nib == 5 {
+        'R'
+    } else if nib == 6 {
+        'S'
+    } else if nib == 7 {
+        'V'
+    } else if nib == 9 {
+        'W'
+    } else if nib == 10 {
+        'Y'
+    } else if nib == 11 {
+        'H'
+    } else if nib == 12 {
+        'K'
+    } else if nib == 13 {
+        'D'
+    } else {
+        'B'
+    }
+}
+
+const NIB_BASE: [u8; 16] = [61, 65, 67, 77, 71, 82, 83, 86, 84, 87, 89, 72, 75, 68, 66, 78]
+
+@inline
+pub fn seq_nibble(flat: [u8], off: u64, sp: u64) -> u8 {
+    let b = flat[off + (sp >> 1)]
+    if (sp & 1) == 0 {
+        b >> 4
+    } else {
+        b & 15
+    }
+}
+
+@inline
+@overflow(wrap)
+pub fn set_nibble(mut flat: [u8], off: u64, sp: u64, nib: u8) {
+    let idx = off + (sp >> 1)
+    if (sp & 1) == 0 {
+        flat[idx] = (flat[idx] & 0x0F) | (nib << 4)
+    } else {
+        flat[idx] = (flat[idx] & 0xF0) | (nib & 0x0F)
+    }
+}
+
+@inline
+pub fn contig_of(ref_map: [u16], ref_id: i32) -> u16 {
+    if ref_id < 0 {
+        return 0xFFFF
+    }
+    let ri = ref_id.to_u64()
+    if ri >= ref_map.len() {
+        return 0xFFFF
+    }
+    ref_map[ri]
+}
+
+@overflow(wrap)
+pub fn reg2bin(beg: i64, end: i64) -> u16 {
+    let e = end - 1
+    if (beg >> 14) == (e >> 14) {
+        (4681 + (beg >> 14)).to_u16()
+    } else if (beg >> 17) == (e >> 17) {
+        (585 + (beg >> 17)).to_u16()
+    } else if (beg >> 20) == (e >> 20) {
+        (73 + (beg >> 20)).to_u16()
+    } else if (beg >> 23) == (e >> 23) {
+        (9 + (beg >> 23)).to_u16()
+    } else if (beg >> 26) == (e >> 26) {
+        (1 + (beg >> 26)).to_u16()
+    } else {
+        0
+    }
+}
+
+pub fn ref_span(cig: [u32]) -> u64 {
+    let s: u64 = 0
+    for c in cig {
+        let op = c & 15
+        if op == 0 || op == 2 || op == 3 || op == 7 || op == 8 {
+            s += (c >> 4).to_u64()
+        }
+    }
+    s
+}
+
+@inline
+pub fn op_class(op: u32) -> u32 {
+    if op == 0 {
+        0
+    } else if op == 1 {
+        1
+    } else if op == 2 {
+        2
+    } else if op == 3 {
+        3
+    } else if op == 4 {
+        4
+    } else {
+        5
+    }
+}
+
+@inline
+fn hex_val(c: u8) -> u8 {
+    if c >= '0' && c <= '9' {
+        c - '0'
+    } else if c >= 'a' && c <= 'f' {
+        c - 'a' + 10
+    } else {
+        255
+    }
+}
+
+@inline
+fn hex_char(v: u8) -> u8 {
+    if v < 10 {
+        '0' + v
+    } else {
+        'a' + (v - 10)
+    }
+}
+
+pub fn is_uuid_name(nm: [u8]) -> bool {
+    if nm.len() != 36 {
+        return false
+    }
+    if nm[8] != '-' || nm[13] != '-' || nm[18] != '-' || nm[23] != '-' {
+        return false
+    }
+    for i in 0..36 {
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            continue
+        }
+        if hex_val(nm[i]) == 255 {
+            return false
+        }
+    }
+    true
+}
+
+pub fn push_uuid_bytes(mut out: std.bytes.Bytes, nm: [u8]) {
+    let i: u64 = 0
+    while i < 36 {
+        if nm[i] == '-' {
+            i += 1
+            continue
+        }
+        let hi = hex_val(nm[i])
+        let lo = hex_val(nm[i + 1])
+        out.push_byte((hi << 4) | lo)
+        i += 2
+    }
+}
+
+pub fn push_uuid_str(mut out: std.bytes.Bytes, b: [u8]) {
+    for i in 0..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            out.push_byte('-')
+        }
+        let hi = b[i] >> 4
+        let lo = b[i] & 15
+        out.push_byte(hex_char(hi))
+        out.push_byte(hex_char(lo))
+    }
+}
+
+pub fn append_num(mut out: std.bytes.Bytes, n: u64) {
+    if n < 10 {
+        out.push_byte('0' + n.to_u8())
+    } else {
+        let tmp: [u8; 24] = [0; 24]
+        let k: u64 = 0
+        let x = n
+        while x > 0 {
+            tmp[k] = '0' + (x % 10).to_u8()
+            k += 1
+            x /= 10
+        }
+        while k > 0 {
+            k -= 1
+            out.push_byte(tmp[k])
+        }
+    }
+}
+
+pub fn build_md(cig: [u32], seq_flat: [u8], seq_off: u64, l_seq: u64, ref: [u8], pos: i64, mut out: std.bytes.Bytes) -> bool {
+    let rp = pos
+    let sp: u64 = 0
+    let mrun: u64 = 0
+    let rlen = ref.len().to_i64()
+    for c in cig {
+        let op = c & 15
+        let len = (c >> 4).to_u64()
+        if op == 0 || op == 7 || op == 8 {
+            if sp + len <= l_seq && rp >= 0 && rp + len.to_i64() <= rlen {
+                let rpu = rp.to_u64()
+                let sp0 = sp
+                let k: u64 = 0
+                if (sp0 & 1) == 1 && len > 0 {
+                    let b = seq_flat[seq_off + (sp0 >> 1)]
+                    let rb0 = NIB_BASE[(b & 15).to_u64()]
+                    let fb0 = ref[rpu]
+                    if rb0 == fb0 {
+                        mrun += 1
+                    } else {
+                        append_num(mut out, mrun)
+                        out.push_byte(fb0)
+                        mrun = 0
+                    }
+                    k = 1
+                }
+                while k + 1 < len {
+                    let b = seq_flat[seq_off + ((sp0 + k) >> 1)]
+                    let rb0 = NIB_BASE[(b >> 4).to_u64()]
+                    let fb0 = ref[rpu + k]
+                    if rb0 == fb0 {
+                        mrun += 1
+                    } else {
+                        append_num(mut out, mrun)
+                        out.push_byte(fb0)
+                        mrun = 0
+                    }
+                    let rb1 = NIB_BASE[(b & 15).to_u64()]
+                    let fb1 = ref[rpu + k + 1]
+                    if rb1 == fb1 {
+                        mrun += 1
+                    } else {
+                        append_num(mut out, mrun)
+                        out.push_byte(fb1)
+                        mrun = 0
+                    }
+                    k += 2
+                }
+                if k < len {
+                    let b = seq_flat[seq_off + ((sp0 + k) >> 1)]
+                    let rb0 = NIB_BASE[(b >> 4).to_u64()]
+                    let fb0 = ref[rpu + k]
+                    if rb0 == fb0 {
+                        mrun += 1
+                    } else {
+                        append_num(mut out, mrun)
+                        out.push_byte(fb0)
+                        mrun = 0
+                    }
+                }
+                rp += len.to_i64()
+                sp += len
+            } else {
+                for _ in 0..len {
+                    if sp >= l_seq {
+                        return false
+                    }
+                    let rb = nib_base(seq_nibble(seq_flat, seq_off, sp))
+                    let fb: u8 = if rp >= 0 && rp < rlen {
+                        ref[rp.to_u64()]
+                    } else {
+                        'N'
+                    }
+                    if rb == fb {
+                        mrun += 1
+                    } else {
+                        append_num(mut out, mrun)
+                        out.push_byte(fb)
+                        mrun = 0
+                    }
+                    rp += 1
+                    sp += 1
+                }
+            }
+        } else if op == 1 {
+            sp += len
+        } else if op == 2 {
+            append_num(mut out, mrun)
+            out.push_byte('^')
+            mrun = 0
+            for _ in 0..len {
+                let fb: u8 = if rp >= 0 && rp < rlen {
+                    ref[rp.to_u64()]
+                } else {
+                    'N'
+                }
+                out.push_byte(fb)
+                rp += 1
+            }
+        } else if op == 3 {
+            rp += len.to_i64()
+        } else if op == 4 {
+            sp += len
+        }
+    }
+    append_num(mut out, mrun)
+    true
+}
+
+pub fn parse_aux_tokens(aux: [u8]) -> Vec<Tok> fails { ontzip.codec.CodecError } {
+    let toks: Vec<Tok> = Vec.new()
+    let o: u64 = 0
+    let n = aux.len()
+    while o < n {
+        if o + 3 > n {
+            fail .Invalid { reason: "bam aux tag" }
+        }
+        let tag0 = aux[o]
+        let tag1 = aux[o + 1]
+        let typ = aux[o + 2]
+        let start = o
+        o += 3
+        if typ == 'A' || typ == 'c' || typ == 'C' {
+            if o + 1 > n {
+                fail .Invalid { reason: "bam aux value" }
+            }
+            o += 1
+        } else if typ == 's' || typ == 'S' {
+            if o + 2 > n {
+                fail .Invalid { reason: "bam aux value" }
+            }
+            o += 2
+        } else if typ == 'i' || typ == 'I' || typ == 'f' {
+            if o + 4 > n {
+                fail .Invalid { reason: "bam aux value" }
+            }
+            o += 4
+        } else if typ == 'Z' || typ == 'H' {
+            let e = std.bytes.find_byte(aux, o, n, 0)
+            if e >= n {
+                fail .Invalid { reason: "bam aux string" }
+            }
+            o = e + 1
+        } else if typ == 'B' {
+            if o + 5 > n {
+                fail .Invalid { reason: "bam aux array" }
+            }
+            let sub = aux[o]
+            let cnt = rd_i32(aux, o + 1).to_i64()
+            if cnt < 0 {
+                fail .Invalid { reason: "bam aux array count" }
+            }
+            let esz: u64 = if sub == 'c' || sub == 'C' {
+                1
+            } else if sub == 's' || sub == 'S' {
+                2
+            } else if sub == 'i' || sub == 'I' || sub == 'f' {
+                4
+            } else {
+                fail .Invalid { reason: "bam aux array type" }
+            }
+            let need = cnt.to_u64() * esz
+            if need > n - (o + 5) {
+                fail .Invalid { reason: "bam aux array length" }
+            }
+            o += 5 + need
+        } else {
+            fail .Invalid { reason: "bam aux type" }
+        }
+        toks.push(Tok { tag0: tag0, tag1: tag1, typ: typ, off: start, len: o - start })
+    }
+    toks
+}
+
+pub fn bam_header_len(raw: [u8]) -> u64 fails { ontzip.codec.CodecError } {
+    if raw.len() < 12 || !(raw[0] == 'B' && raw[1] == 'A' && raw[2] == 'M' && raw[3] == 1) {
+        fail .Invalid { reason: "bam magic" }
+    }
+    let l_text = rd_u32(raw, 4).to_u64()
+    let off = 8 + l_text
+    if off + 4 > raw.len() {
+        fail .Truncated
+    }
+    let n_ref = rd_u32(raw, off).to_u64()
+    if n_ref > raw.len() / 8 + 1 {
+        fail .Invalid { reason: "bam header refs" }
+    }
+    let p = off + 4
+    for _ in 0..n_ref {
+        if p + 4 > raw.len() {
+            fail .Truncated
+        }
+        let l_name = rd_u32(raw, p).to_u64()
+        if l_name < 1 || p + 4 + l_name + 4 > raw.len() {
+            fail .Invalid { reason: "bam header ref" }
+        }
+        if rd_i32(raw, p + 4 + l_name) < 0 {
+            fail .Invalid { reason: "bam header ref len" }
+        }
+        p += 4 + l_name + 4
+    }
+    p
+}
+
+pub fn zstd_section(raw: [u8], level: i32) -> (u8, std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } {
+    if raw.len() == 0 {
+        return (METHOD_RAW, std.bytes.Bytes.new())
+    }
+    let comp = ontzip.bam.zstd.compress_bytes(raw, level)
+    if comp.len() == 0 || comp.len() >= raw.len() {
+        let copy = std.bytes.Bytes.with_capacity(raw.len())
+        copy.push_bytes(raw)
+        (METHOD_RAW, copy)
+    } else {
+        (METHOD_ZSTD, comp)
+    }
+}
+
+pub fn section_bytes(sec: [u8], method: u8, raw_len: u32) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if method == METHOD_RAW {
+        if sec.len() != raw_len.to_u64() {
+            fail .Invalid { reason: "bam section raw length" }
+        }
+        let out = std.bytes.Bytes.with_capacity(sec.len())
+        out.push_bytes(sec)
+        out
+    } else if method == METHOD_ZSTD {
+        ontzip.bam.zstd.decompress_bytes(sec, raw_len.to_u64()) ?? { fail .Invalid { reason: "bam section zstd" } }
+    } else {
+        fail .Invalid { reason: "bam section method" }
+    }
+}
+
+pub fn encode_block(seq: u32, raw: [u8], has_header: bool, r: ontzip.bam.ref.BamRef, ref_map: [u16], flags: u8) -> ontzip.container.EncodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let n_raw = raw.len()
+    if n_raw == 0 {
+        fail .Invalid { reason: "empty bam block" }
+    }
+    if n_raw > ontzip.container.MAX_RAW_LEN.to_u64() {
+        fail .TooLarge
+    }
+    let hdr_len: u64 = if has_header { bam_header_len(raw)? } else { 0 }
+    let recs: Vec<Rec> = Vec.new()
+    let cigar: Vec<u32> = Vec.new()
+    let pos: u64 = hdr_len
+    while pos < n_raw {
+        if pos + 4 > n_raw {
+            fail .Truncated
+        }
+        let bs = rd_u32(raw, pos).to_u64()
+        pos += 4
+        if bs < 32 {
+            fail .Invalid { reason: "bam record size" }
+        }
+        if pos + bs > n_raw {
+            fail .Truncated
+        }
+        let ref_id = rd_i32(raw, pos)
+        let rpos = rd_i32(raw, pos + 4)
+        if ref_id < -1 {
+            fail .Invalid { reason: "bam ref id" }
+        }
+        if rpos < -1 {
+            fail .Invalid { reason: "bam pos" }
+        }
+        let l_rn = raw[pos + 8].to_u64()
+        let mapq = raw[pos + 9]
+        let bin = rd_u16(raw, pos + 10)
+        let n_cig = rd_u16(raw, pos + 12)
+        let flag = rd_u16(raw, pos + 14)
+        let l_seq = rd_u32(raw, pos + 16)
+        let nref = rd_i32(raw, pos + 20)
+        let npos = rd_i32(raw, pos + 24)
+        let tlen = rd_i32(raw, pos + 28)
+        if nref < -1 {
+            fail .Invalid { reason: "bam nref" }
+        }
+        if npos < -1 {
+            fail .Invalid { reason: "bam npos" }
+        }
+        if l_rn < 1 {
+            fail .Invalid { reason: "bam read name" }
+        }
+        let name_off = pos + 32
+        if name_off + l_rn > pos + bs {
+            fail .Invalid { reason: "bam read name" }
+        }
+        if raw[name_off + l_rn - 1] != 0 {
+            fail .Invalid { reason: "bam read name" }
+        }
+        let cig_off_b = name_off + l_rn
+        let cig_bytes = n_cig.to_u64() * 4
+        if cig_off_b + cig_bytes > pos + bs {
+            fail .Invalid { reason: "bam cigar" }
+        }
+        let seq_off = cig_off_b + cig_bytes
+        let seq_bytes = (l_seq.to_u64() + 1) / 2
+        if seq_off + seq_bytes > pos + bs {
+            fail .Invalid { reason: "bam seq" }
+        }
+        let qual_off = seq_off + seq_bytes
+        if qual_off + l_seq.to_u64() > pos + bs {
+            fail .Invalid { reason: "bam qual" }
+        }
+        let aux_off = qual_off + l_seq.to_u64()
+        let aux_len = pos + bs - aux_off
+        let cig_idx = cigar.len()
+        for j in 0..n_cig.to_u64() {
+            cigar.push(rd_u32(raw, cig_off_b + j * 4))
+        }
+        recs.push(Rec {
+            ref_id: ref_id,
+            pos: rpos,
+            mapq: mapq,
+            bin: bin,
+            n_cig: n_cig,
+            flag: flag,
+            l_seq: l_seq,
+            nref: nref,
+            npos: npos,
+            tlen: tlen,
+            name_off: name_off,
+            name_len: l_rn.to_u32() - 1,
+            name_idx: 0,
+            cig_off: cig_idx,
+            seq_off: seq_off,
+            qual_off: qual_off,
+            aux_off: aux_off,
+            aux_len: aux_len,
+        })
+        pos += bs
+    }
+    let n_records = recs.len()
+    let use_ref = r.hash != 0 && any_ref(ref_map)
+
+    // NAMES
+    let cap: u64 = next_pow2(n_records * 2 + 16)
+    let table = Vec.filled<u32>(cap, 0xFFFF_FFFF)
+    let names_blob = std.bytes.Bytes.with_capacity(n_records * 40)
+    let name_off = Vec.new<u32>()
+    let name_len = Vec.new<u32>()
+    let name_kind = Vec.new<u8>()
+    let name_idx = Vec.new<u32>()
+    for i in 0..n_records {
+        let rec = recs[i]
+        let nm = raw[rec.name_off..rec.name_off + rec.name_len.to_u64()]
+        let h = ontzip.checksum.xxh64_default(nm)
+        let slot = h & (cap - 1)
+        let probe = slot
+        let found: u32 = 0xFFFF_FFFF
+        loop {
+            let e = table[probe]
+            if e == 0xFFFF_FFFF {
+                break
+            }
+            let eo = name_off[e].to_u64()
+            let el = name_len[e].to_u64()
+            if el == nm.len() && std.bytes.eq(names_blob.view_of()[eo..eo + el], nm) {
+                found = e
+                break
+            }
+            probe = (probe + 1) & (cap - 1)
+        }
+        if found == 0xFFFF_FFFF {
+            let idx = name_off.len().to_u32()
+            name_off.push(names_blob.len().to_u32())
+            name_len.push(nm.len().to_u32())
+            if is_uuid_name(nm) {
+                name_kind.push(0)
+            } else {
+                name_kind.push(1)
+            }
+            names_blob.push_bytes(nm)
+            table[probe] = idx
+            name_idx.push(idx)
+        } else {
+            name_idx.push(found)
+        }
+    }
+    let n_names = name_off.len()
+    let names_sec = std.bytes.Bytes.with_capacity(n_records * 4 + n_names * 40)
+    put_varint(mut names_sec, n_names)
+    for j in 0..n_names {
+        let o = name_off[j].to_u64()
+        let l = name_len[j].to_u64()
+        if name_kind[j] == 0 {
+            names_sec.push_byte(0)
+            push_uuid_bytes(mut names_sec, names_blob.view_of()[o..o + l])
+        } else {
+            names_sec.push_byte(1)
+            put_varint(mut names_sec, l)
+            names_sec.push_bytes(names_blob.view_of()[o..o + l])
+        }
+    }
+
+    // META
+    let meta = std.bytes.Bytes.with_capacity(n_records * 24)
+    let prev_ref: i32 = 0
+    let prev_pos: i32 = 0
+    for i in 0..n_records {
+        let rec = recs[i]
+        put_varint(mut meta, zigzag(rec.ref_id.to_i64() - prev_ref.to_i64()))
+        if rec.ref_id == prev_ref {
+            put_varint(mut meta, zigzag(rec.pos.to_i64() - prev_pos.to_i64()))
+        } else {
+            put_varint(mut meta, zigzag(rec.pos.to_i64()))
+        }
+        meta.push_byte(rec.mapq)
+        put_varint(mut meta, rec.flag.to_u64())
+        put_varint(mut meta, rec.l_seq.to_u64())
+        put_varint(mut meta, rec.n_cig.to_u64())
+        put_varint(mut meta, zigzag(rec.nref.to_i64()))
+        put_varint(mut meta, zigzag(rec.npos.to_i64()))
+        put_varint(mut meta, zigzag(rec.tlen.to_i64()))
+        put_varint(mut meta, name_idx[i].to_u64())
+        prev_ref = rec.ref_id
+        prev_pos = rec.pos
+    }
+
+    // CIGAR
+    let recip = ontzip.bam.rans.recip_table(COUNT_LIMIT)
+    let enc = ontzip.bam.rans.RangeEnc.new()
+    let op_counts = ontzip.bam.rans.counts_new(256)
+    let len_counts = ontzip.bam.rans.counts_new(1536)
+    let prev_op: u32 = 15
+    let total_cig: u64 = 0
+    for i in 0..n_records {
+        let rec = recs[i]
+        for j in 0..rec.n_cig.to_u64() {
+            let c = cigar[rec.cig_off + j]
+            let op = c & 15
+            let len = c >> 4
+            ontzip.bam.rans.enc_tree(mut enc, mut op_counts, prev_op.to_u64() * 16, 4, op, recip, COUNT_LIMIT)
+            let oc = op_class(op)
+            if len >= 1 && len <= 255 {
+                ontzip.bam.rans.enc_tree(mut enc, mut len_counts, oc.to_u64() * 256, 8, len - 1, recip, COUNT_LIMIT)
+            } else {
+                ontzip.bam.rans.enc_tree(mut enc, mut len_counts, oc.to_u64() * 256, 8, 255, recip, COUNT_LIMIT)
+                enc.encode_raw_bits(len.to_u64(), 32)
+            }
+            prev_op = op
+            total_cig += 1
+        }
+    }
+    let cigar_sec = enc.finish()
+
+    // QUAL v2: order-1 static rANS (128 ctx x 128 sym, 12-bit, 4 interleaved chunks)
+    let qual_esc = std.bytes.Bytes.new()
+    let total_qual: u64 = 0
+    let q_sym = Vec.with_capacity<u8>(raw.len())
+    let q_ctx = Vec.with_capacity<u8>(raw.len())
+    let q_cnt = Vec.filled<u32>(128 * 128, 0)
+    let hq_bits = Vec.filled<u8>((n_records + 7) / 8, 0)
+    let prev: u64 = 127
+    for i in 0..n_records {
+        let rec = recs[i]
+        let l = rec.l_seq.to_u64()
+        if l == 0 {
+            continue
+        }
+        total_qual += l
+        let has_q = any_qual(raw, rec.qual_off, l)
+        if has_q {
+            hq_bits[i >> 3] = hq_bits[i >> 3] | (1u32 << (i & 7).to_u32()).to_u8()
+        }
+        if !has_q {
+            continue
+        }
+        for k in 0..l {
+            let q = raw[rec.qual_off + k]
+            let sym: u8 = if q < 127 { q } else { 127 }
+            q_sym.push(sym)
+            q_ctx.push(prev.to_u8())
+            q_cnt[prev * 128 + sym.to_u64()] += 1
+            if q >= 127 {
+                qual_esc.push_byte(q)
+            }
+            prev = sym.to_u64()
+        }
+    }
+    let q_freq = ontzip.bam.rans.rans_normalize(q_cnt.view_of(), 128, 128, 10)
+    let q_cum = ontzip.bam.rans.rans_cum(q_freq.view_of(), 128, 128)
+    let q_nsym = q_sym.len()
+    let q_clen = Vec.filled<u32>(4, 0)
+    let q_iprev = Vec.filled<u8>(4, 0)
+    let q_slen = Vec.filled<u32>(4, 0)
+    let q_streams = Vec.with_capacity<Vec<u8>>(4)
+    let q_q = q_nsym / 4
+    for k in 0..4u64 {
+        let start = q_q * k
+        let end = if k == 3 { q_nsym } else { q_q * (k + 1) }
+        q_clen[k] = (end - start).to_u32()
+        q_iprev[k] = if start < q_nsym { q_ctx[start] } else { 127 }
+        let enc = ontzip.bam.rans.RansEnc.new()
+        let i = end
+        while i > start {
+            i -= 1
+            let ctx = q_ctx[i].to_u64()
+            let sym = q_sym[i].to_u64()
+            let f = q_freq[ctx * 128 + sym].to_u32()
+            let c = q_cum[ctx * 128 + sym].to_u32()
+            enc.put(f, c, 10)
+        }
+        let st = enc.finish()
+        q_slen[k] = st.len().to_u32()
+        q_streams.push(st)
+    }
+    let qual_sec = std.bytes.Bytes.with_capacity(42 + 32768 + hq_bits.len() + q_slen[0].to_u64() + q_slen[1].to_u64() + q_slen[2].to_u64() + q_slen[3].to_u64())
+    qual_sec.push_byte(1)
+    qual_sec.push_u32_le(q_nsym.to_u32())
+    qual_sec.push_byte(4)
+    for k in 0..4u64 {
+        qual_sec.push_u32_le(q_clen[k])
+    }
+    for k in 0..4u64 {
+        qual_sec.push_byte(q_iprev[k])
+    }
+    for k in 0..4u64 {
+        qual_sec.push_u32_le(q_slen[k])
+    }
+    for j in 0..16384u64 {
+        qual_sec.push_u16_le(q_freq[j])
+    }
+    qual_sec.push_bytes(hq_bits.view_of())
+    for k in 0..4u64 {
+        qual_sec.push_bytes(q_streams[k].view_of())
+    }
+
+    // SEQ
+    let total_seq_bytes: u64 = 0
+    for i in 0..n_records {
+        total_seq_bytes += (recs[i].l_seq.to_u64() + 1) / 2
+    }
+    let pad_idx = Vec.new<u32>()
+    let pad_val = Vec.new<u8>()
+    let seq_range = std.bytes.Bytes.new()
+    let seq_raw = std.bytes.Bytes.new()
+    if use_ref {
+        let s_ctx = Vec.with_capacity<u8>(total_qual)
+        let s_sym = Vec.with_capacity<u8>(total_qual)
+        let s_nib = Vec.with_capacity<u8>(1024)
+        let s_cnt = Vec.filled<u32>(128, 0)
+        let prev1: u32 = 0
+        for i in 0..n_records {
+            let rec = recs[i]
+            let l = rec.l_seq.to_u64()
+            if l == 0 {
+                continue
+            }
+            let contig = contig_of(ref_map, rec.ref_id)
+            let valid_ref = contig != 0xFFFF && rec.pos >= 0
+            let roff = if valid_ref { r.seq_off[contig] } else { 0 }
+            let rlen = if valid_ref { r.seq_len[contig] } else { 0 }
+            let rp: u64 = if valid_ref { rec.pos.to_u64() } else { 0 }
+            let sp: u64 = 0
+            for j in 0..rec.n_cig.to_u64() {
+                let c = cigar[rec.cig_off + j]
+                let op = c & 15
+                let len = (c >> 4).to_u64()
+                if op == 0 || op == 7 || op == 8 {
+                    for _ in 0..len {
+                        if sp >= l {
+                            fail .Invalid { reason: "bam cigar seq mismatch" }
+                        }
+                        let nib = seq_nibble(raw, rec.seq_off, sp)
+                        let bcode = nib_code(nib)
+                        let use_r = valid_ref && rp < rlen
+                        let rcode: u32 = if use_r { ref_code(r.seq[roff + rp]) } else { 4 }
+                        let ctx = rcode * 5 + prev1
+                        s_ctx.push(ctx.to_u8())
+                        s_sym.push(bcode.to_u8())
+                        s_cnt[ctx * 5 + bcode] += 1
+                        if bcode == 4 {
+                            s_nib.push(nib)
+                        }
+                        prev1 = bcode
+                        rp += 1
+                        sp += 1
+                    }
+                } else if op == 1 || op == 4 {
+                    for _ in 0..len {
+                        if sp >= l {
+                            fail .Invalid { reason: "bam cigar seq mismatch" }
+                        }
+                        let nib = seq_nibble(raw, rec.seq_off, sp)
+                        let bcode = nib_code(nib)
+                        let ctx = 4 * 5 + prev1
+                        s_ctx.push(ctx.to_u8())
+                        s_sym.push(bcode.to_u8())
+                        s_cnt[ctx * 5 + bcode] += 1
+                        if bcode == 4 {
+                            s_nib.push(nib)
+                        }
+                        prev1 = bcode
+                        sp += 1
+                    }
+                } else if op == 2 || op == 3 {
+                    rp += len
+                }
+            }
+            while sp < l {
+                let nib = seq_nibble(raw, rec.seq_off, sp)
+                let bcode = nib_code(nib)
+                let ctx = 4 * 5 + prev1
+                s_ctx.push(ctx.to_u8())
+                s_sym.push(bcode.to_u8())
+                s_cnt[ctx * 5 + bcode] += 1
+                if bcode == 4 {
+                    s_nib.push(nib)
+                }
+                prev1 = bcode
+                sp += 1
+            }
+            if (l & 1) == 1 {
+                let last = raw[rec.seq_off + (l - 1) / 2]
+                let pad = last & 15
+                if pad != 0 {
+                    pad_idx.push(i.to_u32())
+                    pad_val.push(pad)
+                }
+            }
+        }
+        let s_freq = ontzip.bam.rans.rans_normalize(s_cnt.view_of(), 25, 5, 10)
+        let s_cum = ontzip.bam.rans.rans_cum(s_freq.view_of(), 25, 5)
+        let s_nb = s_sym.len()
+        let s_q = s_nb / 4
+        let s_clen = Vec.filled<u32>(4, 0)
+        let s_iprev = Vec.filled<u8>(4, 0)
+        let s_slen = Vec.filled<u32>(4, 0)
+        let s_streams = Vec.with_capacity<Vec<u8>>(4)
+        let nib_pos = s_nib.len()
+        let kk: u64 = 4
+        while kk > 0 {
+            kk -= 1
+            let start = s_q * kk
+            let end = if kk == 3 { s_nb } else { s_q * (kk + 1) }
+            s_clen[kk] = (end - start).to_u32()
+            s_iprev[kk] = if start > 0 { s_sym[start - 1] } else { 0 }
+            let enc_s = ontzip.bam.rans.RansEnc.new()
+            let i = end
+            while i > start {
+                i -= 1
+                let ctx = s_ctx[i].to_u64()
+                let sym = s_sym[i].to_u64()
+                let f = s_freq[ctx * 5 + sym].to_u32()
+                let c = s_cum[ctx * 5 + sym].to_u32()
+                if sym == 4 {
+                    nib_pos -= 1
+                    let nib = s_nib[nib_pos].to_u32()
+                    enc_s.put(64, nib * 64, 10)
+                }
+                enc_s.put(f, c, 10)
+            }
+            let st = enc_s.finish()
+            s_slen[kk] = st.len().to_u32()
+            s_streams.push(st)
+        }
+        seq_range.push_byte(2)
+        seq_range.push_u32_le(s_nb.to_u32())
+        seq_range.push_byte(4)
+        for k in 0..4u64 {
+            seq_range.push_u32_le(s_clen[k])
+        }
+        for k in 0..4u64 {
+            seq_range.push_byte(s_iprev[k])
+        }
+        for k in 0..4u64 {
+            seq_range.push_u32_le(s_slen[k])
+        }
+        for j in 0..125u64 {
+            seq_range.push_u16_le(s_freq[j])
+        }
+        for k in 0..4u64 {
+            seq_range.push_bytes(s_streams[3 - k].view_of())
+        }
+    } else {
+        for i in 0..n_records {
+            let rec = recs[i]
+            let nb = (rec.l_seq.to_u64() + 1) / 2
+            if nb > 0 {
+                seq_raw.push_bytes(raw[rec.seq_off..rec.seq_off + nb])
+            }
+        }
+    }
+
+    // AUX
+    let aux_mm = std.bytes.Bytes.new()
+    let aux_md = std.bytes.Bytes.new()
+    let aux_ml = std.bytes.Bytes.new()
+    let aux_rest = std.bytes.Bytes.new()
+    let aux_struct = std.bytes.Bytes.new()
+    let md_buf = std.bytes.Bytes.with_capacity(1024)
+    for i in 0..n_records {
+        let rec = recs[i]
+        let aux = raw[rec.aux_off..rec.aux_off + rec.aux_len]
+        let toks = parse_aux_tokens(aux)?
+        let n_md: u64 = 0
+        for t in toks {
+            if t.tag0 == 'M' && t.tag1 == 'D' && t.typ == 'Z' {
+                n_md += 1
+            }
+        }
+        let md_recon = false
+        if n_md == 1 && rec.l_seq > 0 && rec.pos >= 0 {
+            let contig = contig_of(ref_map, rec.ref_id)
+            if contig != 0xFFFF {
+                md_buf.clear()
+                let roff = r.seq_off[contig]
+                let rlen = r.seq_len[contig]
+                let ok = build_md(cigar[rec.cig_off..rec.cig_off + rec.n_cig.to_u64()], raw, rec.seq_off, rec.l_seq.to_u64(), r.seq.view_of()[roff..roff + rlen], rec.pos.to_i64(), mut md_buf)
+                if ok {
+                    for t in toks {
+                        if t.tag0 == 'M' && t.tag1 == 'D' && t.typ == 'Z' {
+                            let vlen = t.len - 4
+                            if vlen == md_buf.len() && std.bytes.eq(md_buf.view_of(), aux[t.off + 3..t.off + 3 + vlen]) {
+                                md_recon = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        put_varint(mut aux_struct, toks.len())
+        for t in toks {
+            let tok_bytes = aux[t.off..t.off + t.len]
+            if t.tag0 == 'M' && t.tag1 == 'M' {
+                aux_mm.push_bytes(tok_bytes)
+                aux_struct.push_byte(0)
+                put_varint(mut aux_struct, t.len)
+            } else if t.tag0 == 'M' && t.tag1 == 'D' && t.typ == 'Z' {
+                if md_recon {
+                    aux_struct.push_byte(1)
+                    put_varint(mut aux_struct, 0)
+                } else {
+                    aux_md.push_bytes(tok_bytes)
+                    aux_struct.push_byte(2)
+                    put_varint(mut aux_struct, t.len)
+                }
+            } else if t.tag0 == 'M' && t.tag1 == 'L' {
+                aux_ml.push_bytes(tok_bytes)
+                aux_struct.push_byte(3)
+                put_varint(mut aux_struct, t.len)
+            } else {
+                aux_rest.push_bytes(tok_bytes)
+                aux_struct.push_byte(4)
+                put_varint(mut aux_struct, t.len)
+            }
+        }
+    }
+
+    // MISC
+    let misc = std.bytes.Bytes.with_capacity(64)
+    let bin_idx = Vec.new<u32>()
+    let bin_val = Vec.new<u16>()
+    for i in 0..n_records {
+        let rec = recs[i]
+        let rlen = ref_span(cigar[rec.cig_off..rec.cig_off + rec.n_cig.to_u64()])
+        let calc = reg2bin(rec.pos.to_i64(), rec.pos.to_i64() + rlen.to_i64())
+        if calc != rec.bin {
+            bin_idx.push(i.to_u32())
+            bin_val.push(rec.bin)
+        }
+    }
+    put_varint(mut misc, bin_idx.len())
+    for j in 0..bin_idx.len() {
+        put_varint(mut misc, bin_idx[j].to_u64())
+        misc.push_u16_le(bin_val[j])
+    }
+    put_varint(mut misc, qual_esc.len())
+    misc.push_bytes(qual_esc)
+    put_varint(mut misc, pad_idx.len())
+    for j in 0..pad_idx.len() {
+        put_varint(mut misc, pad_idx[j].to_u64())
+        misc.push_byte(pad_val[j])
+    }
+
+    // header block
+    let hdr_method: u8 = METHOD_RAW
+    let hdr_comp = std.bytes.Bytes.new()
+    if has_header {
+        let (hm, hc) = zstd_section(raw[0..hdr_len], ZSTD_LEVEL)
+        hdr_method = hm
+        hdr_comp = hc
+    }
+
+    // sections
+    let secs: Vec<Sec> = Vec.with_capacity(11)
+    let (m0, d0) = zstd_section(meta.view_of(), ZSTD_LEVEL)
+    secs.push(Sec { id: SEC_META, method: m0, raw_len: meta.len().to_u32(), comp_len: d0.len().to_u32(), data: d0 })
+    let (m1, d1) = zstd_section(names_sec.view_of(), ZSTD_LEVEL)
+    secs.push(Sec { id: SEC_NAMES, method: m1, raw_len: names_sec.len().to_u32(), comp_len: d1.len().to_u32(), data: d1 })
+    secs.push(Sec { id: SEC_CIGAR, method: METHOD_RANGE, raw_len: (total_cig * 4).to_u32(), comp_len: cigar_sec.len().to_u32(), data: cigar_sec })
+    secs.push(Sec { id: SEC_QUAL, method: METHOD_RANS, raw_len: total_qual.to_u32(), comp_len: qual_sec.len().to_u32(), data: qual_sec })
+    if use_ref {
+        secs.push(Sec { id: SEC_SEQ, method: METHOD_RANS, raw_len: total_seq_bytes.to_u32(), comp_len: seq_range.len().to_u32(), data: seq_range })
+    } else {
+        let (m4, d4) = zstd_section(seq_raw.view_of(), ZSTD_LEVEL)
+        secs.push(Sec { id: SEC_SEQ, method: m4, raw_len: seq_raw.len().to_u32(), comp_len: d4.len().to_u32(), data: d4 })
+    }
+    let (m5, d5) = zstd_section(aux_mm.view_of(), ZSTD_LEVEL)
+    secs.push(Sec { id: SEC_AUX_MM, method: m5, raw_len: aux_mm.len().to_u32(), comp_len: d5.len().to_u32(), data: d5 })
+    let (m6, d6) = zstd_section(aux_md.view_of(), ZSTD_LEVEL)
+    secs.push(Sec { id: SEC_AUX_MD, method: m6, raw_len: aux_md.len().to_u32(), comp_len: d6.len().to_u32(), data: d6 })
+    let (m7, d7) = zstd_section(aux_ml.view_of(), ZSTD_LEVEL)
+    secs.push(Sec { id: SEC_AUX_ML, method: m7, raw_len: aux_ml.len().to_u32(), comp_len: d7.len().to_u32(), data: d7 })
+    let (m8, d8) = zstd_section(aux_rest.view_of(), ZSTD_LEVEL)
+    secs.push(Sec { id: SEC_AUX_REST, method: m8, raw_len: aux_rest.len().to_u32(), comp_len: d8.len().to_u32(), data: d8 })
+    let (m9, d9) = zstd_section(aux_struct.view_of(), ZSTD_LEVEL)
+    secs.push(Sec { id: SEC_AUX_STRUCT, method: m9, raw_len: aux_struct.len().to_u32(), comp_len: d9.len().to_u32(), data: d9 })
+    let (m10, d10) = zstd_section(misc.view_of(), ZSTD_LEVEL)
+    secs.push(Sec { id: SEC_MISC, method: m10, raw_len: misc.len().to_u32(), comp_len: d10.len().to_u32(), data: d10 })
+
+    // payload
+    let total_pay: u64 = 20 + (if has_header { 9 + hdr_comp.len() } else { 0 })
+        + (if use_ref { 12 + ref_map.len() * 2 } else { 0 }) + 11 * 12 + 64
+    let pay = std.bytes.Bytes.with_capacity(total_pay)
+    for s in secs {
+        total_pay += s.comp_len.to_u64()
+    }
+    pay.push_bytes(BAMZ_MAGIC)
+    pay.push_byte(BAMZ_VERSION)
+    let pflags: u8 = (if has_header { FLAG_HAS_HEADER } else { 0 }) | (if use_ref { FLAG_HAS_REF } else { 0 }) | (if use_ref { 0 } else { FLAG_SEQ_ZSTD })
+    pay.push_byte(pflags)
+    pay.push_u16_le(0)
+    pay.push_u32_le(n_records.to_u32())
+    pay.push_u32_le(n_raw.to_u32())
+    pay.push_u16_le(N_SECTIONS.to_u16())
+    pay.push_u16_le(0)
+    if has_header {
+        pay.push_u32_le(hdr_len.to_u32())
+        pay.push_u32_le(hdr_comp.len().to_u32())
+        pay.push_byte(hdr_method)
+        pay.push_bytes(hdr_comp)
+    }
+    if use_ref {
+        pay.push_u64_le(r.hash)
+        pay.push_u32_le(ref_map.len().to_u32())
+        for c in ref_map {
+            pay.push_u16_le(c)
+        }
+    }
+    for s in secs {
+        pay.push_byte(s.id)
+        pay.push_byte(s.method)
+        pay.push_u32_le(s.raw_len)
+        pay.push_u32_le(s.comp_len)
+        pay.push_u16_le(0)
+    }
+    for s in secs {
+        pay.push_bytes(s.data)
+    }
+
+    let raw_crc = ontzip.checksum.crc32c(raw)
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    let comp_crc = ontzip.checksum.crc32c(pay)
+    let clen = pay.len()
+    if clen == 0 {
+        fail .Invalid { reason: "empty compressed block" }
+    }
+    if clen > ontzip.container.MAX_COMP_LEN.to_u64() {
+        fail .TooLarge
+    }
+    let raw_len = ontzip.container.RawLen.check(n_raw.to_u32()) ?? { fail .TooLarge }
+    let comp_len = ontzip.container.CompLen.check(clen.to_u32()) ?? { fail .TooLarge }
+    ontzip.container.EncodedBlock {
+        seq: seq,
+        codec: ontzip.container.BlockCodec(ontzip.codec.CODEC_BAM),
+        flags: flags,
+        raw_len: raw_len,
+        comp_len: comp_len,
+        raw_crc32c: raw_crc,
+        comp_crc32c: comp_crc,
+        raw_xxh64: raw_xxh,
+        comp: pay,
+    }
+}
+
+fn any_ref(ref_map: [u16]) -> bool {
+    for c in ref_map {
+        if c != 0xFFFF {
+            return true
+        }
+    }
+    false
+}
+
+fn any_qual(raw: [u8], off: u64, l: u64) -> bool {
+    for k in 0..l {
+        if raw[off + k] != 0xFF {
+            return true
+        }
+    }
+    false
+}
+
+fn next_pow2(n: u64) -> u64 {
+    let p: u64 = 16
+    while p < n {
+        p <<= 1
+    }
+    p
+}
+
+pub fn decode_block(header: ontzip.container.BlockHeader, comp: [u8], r: ontzip.bam.ref.BamRef) -> ontzip.container.DecodedBlock needs { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
+    let codec: u8 = header.codec
+    if codec != ontzip.codec.CODEC_BAM {
+        fail .Unsupported { codec: codec }
+    }
+    let rl: u32 = header.raw_len
+    let cl: u32 = header.comp_len
+    let raw_len = rl.to_u64()
+    if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != cl.to_u64() {
+        fail .Invalid { reason: "compressed length mismatch" }
+    }
+    let comp_crc = ontzip.checksum.CrcHw.crc32c_hw(0, comp)
+    if comp_crc != header.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw = decode_payload(comp, raw_len, header.seq, r)?
+    if raw.len() != raw_len {
+        fail .Invalid { reason: "decoded raw length mismatch" }
+    }
+    let raw_crc = ontzip.checksum.CrcHw.crc32c_hw(0, raw)
+    if raw_crc != header.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    if raw_xxh != header.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+}
+
+@overflow(wrap)
+fn qual_decode_rans(qsec: [u8], n_records: u64, mut recs: [Rec], total_seq: u64, qual_esc: [u8], mut qual: Vec<u8>) -> u64 fails { ontzip.codec.CodecError } {
+    if qsec.len() < 42 {
+        fail .Truncated
+    }
+    if qsec[0] != 1 {
+        fail .Invalid { reason: "bam qual fmt" }
+    }
+    let q_nsym = rd_u32(qsec, 1).to_u64()
+    if qsec[5] != 4 {
+        fail .Invalid { reason: "bam qual chunks" }
+    }
+    if q_nsym > total_seq {
+        fail .Invalid { reason: "bam qual symbols" }
+    }
+    let q_clen = Vec.filled<u32>(4, 0)
+    let q_iprev = Vec.filled<u8>(4, 0)
+    let q_slen = Vec.filled<u32>(4, 0)
+    let q_sum: u64 = 0
+    for k in 0..4u64 {
+        q_clen[k] = rd_u32(qsec, 6 + k * 4)
+        q_iprev[k] = qsec[22 + k]
+        q_slen[k] = rd_u32(qsec, 26 + k * 4)
+        q_sum += q_clen[k].to_u64()
+    }
+    if q_sum != q_nsym {
+        fail .Invalid { reason: "bam qual chunk sum" }
+    }
+    let hq_len = (n_records + 7) / 8
+    let hq_off: u64 = 42 + 32768
+    if qsec.len() < hq_off + hq_len {
+        fail .Truncated
+    }
+    let hq_bits = qsec[hq_off..hq_off + hq_len]
+    let q_freq = Vec.filled<u16>(128 * 128, 0)
+    for j in 0..16384u64 {
+        q_freq[j] = rd_u16(qsec, 42 + j * 2)
+    }
+    if !ontzip.bam.rans.rans_freq_ok(q_freq.view_of(), 128, 128, 10) {
+        fail .Invalid { reason: "bam qual freq" }
+    }
+    let q_tab = ontzip.bam.rans.rans_slot_table(q_freq.view_of(), 128, 128, 10)
+    let q_soff = Vec.filled<u64>(4, 0)
+    let q_off: u64 = hq_off + hq_len
+    for k in 0..4u64 {
+        let sl = q_slen[k].to_u64()
+        if q_off + sl > qsec.len() {
+            fail .Truncated
+        }
+        q_soff[k] = q_off
+        q_off += sl
+    }
+    if q_off != qsec.len() {
+        fail .Invalid { reason: "bam qual trailing" }
+    }
+    let all_hq = true
+    for i in 0..n_records {
+        if recs[i].l_seq > 0 {
+            let bit = ((hq_bits[i >> 3] >> (i & 7).to_u8()) & 1u8).to_u32()
+            if bit == 0 {
+                all_hq = false
+            }
+        }
+    }
+    let qcap = next_pow2(q_nsym + 1)
+    let qbuf = Vec.filled<u8>(qcap, 0)
+    let qmask = qcap - 1
+    let tot_slen = q_slen[0].to_u64() + q_slen[1].to_u64() + q_slen[2].to_u64() + q_slen[3].to_u64()
+    let scap = next_pow2(tot_slen + 8)
+    let sbuf = Vec.filled<u8>(scap, 0)
+    let smask = scap - 1
+    let so = Vec.filled<u64>(4, 0)
+    let acc: u64 = 0
+    for k in 0..4u64 {
+        so[k] = acc
+        let sl = q_slen[k].to_u64()
+        let src = q_soff[k]
+        for j in 0..sl {
+            sbuf[acc + j] = qsec[src + j]
+        }
+        acc += sl
+    }
+    let q = q_nsym / 4
+    let rem = q_nsym - q * 4
+    let e0 = so[0] + q_slen[0].to_u64()
+    let e1 = so[1] + q_slen[1].to_u64()
+    let e2 = so[2] + q_slen[2].to_u64()
+    let e3 = so[3] + q_slen[3].to_u64()
+    let sb = sbuf.view_of()
+    let tab = q_tab.view_of()
+    let st0: u32 = ontzip.bam.rans.rd_u32_be(sb, so[0])
+    let st1: u32 = ontzip.bam.rans.rd_u32_be(sb, so[1])
+    let st2: u32 = ontzip.bam.rans.rd_u32_be(sb, so[2])
+    let st3: u32 = ontzip.bam.rans.rd_u32_be(sb, so[3])
+    let p0: u64 = so[0] + 4
+    let p1: u64 = so[1] + 4
+    let p2: u64 = so[2] + 4
+    let p3: u64 = so[3] + 4
+    let pr0: u64 = q_iprev[0].to_u64()
+    let pr1: u64 = q_iprev[1].to_u64()
+    let pr2: u64 = q_iprev[2].to_u64()
+    let pr3: u64 = q_iprev[3].to_u64()
+    let b1 = q
+    let b2 = q * 2
+    let b3 = q * 3
+    for j in 0..q {
+        let sl0 = st0 & 1023
+        let ev0 = tab[((pr0 << 10) | sl0.to_u64()) & 0x1FFFF]
+        let sy0 = ev0 & 0xFF
+        st0 = ((ev0 >> 20) + 1) * (st0 >> 10) + sl0 - ((ev0 >> 8) & 0xFFF)
+        if st0 < ontzip.bam.rans.RANS_L {
+            st0 = (st0 << 8) | sb[(p0 & smask)].to_u32()
+            p0 += 1
+            if st0 < ontzip.bam.rans.RANS_L {
+                st0 = (st0 << 8) | sb[(p0 & smask)].to_u32()
+                p0 += 1
+            }
+        }
+        qbuf[(j) & qmask] = sy0.to_u8()
+        pr0 = sy0.to_u64()
+        let sl1 = st1 & 1023
+        let ev1 = tab[((pr1 << 10) | sl1.to_u64()) & 0x1FFFF]
+        let sy1 = ev1 & 0xFF
+        st1 = ((ev1 >> 20) + 1) * (st1 >> 10) + sl1 - ((ev1 >> 8) & 0xFFF)
+        if st1 < ontzip.bam.rans.RANS_L {
+            st1 = (st1 << 8) | sb[(p1 & smask)].to_u32()
+            p1 += 1
+            if st1 < ontzip.bam.rans.RANS_L {
+                st1 = (st1 << 8) | sb[(p1 & smask)].to_u32()
+                p1 += 1
+            }
+        }
+        qbuf[(b1 + j) & qmask] = sy1.to_u8()
+        pr1 = sy1.to_u64()
+        let sl2 = st2 & 1023
+        let ev2 = tab[((pr2 << 10) | sl2.to_u64()) & 0x1FFFF]
+        let sy2 = ev2 & 0xFF
+        st2 = ((ev2 >> 20) + 1) * (st2 >> 10) + sl2 - ((ev2 >> 8) & 0xFFF)
+        if st2 < ontzip.bam.rans.RANS_L {
+            st2 = (st2 << 8) | sb[(p2 & smask)].to_u32()
+            p2 += 1
+            if st2 < ontzip.bam.rans.RANS_L {
+                st2 = (st2 << 8) | sb[(p2 & smask)].to_u32()
+                p2 += 1
+            }
+        }
+        qbuf[(b2 + j) & qmask] = sy2.to_u8()
+        pr2 = sy2.to_u64()
+        let sl3 = st3 & 1023
+        let ev3 = tab[((pr3 << 10) | sl3.to_u64()) & 0x1FFFF]
+        let sy3 = ev3 & 0xFF
+        st3 = ((ev3 >> 20) + 1) * (st3 >> 10) + sl3 - ((ev3 >> 8) & 0xFFF)
+        if st3 < ontzip.bam.rans.RANS_L {
+            st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+            p3 += 1
+            if st3 < ontzip.bam.rans.RANS_L {
+                st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+                p3 += 1
+            }
+        }
+        qbuf[(b3 + j) & qmask] = sy3.to_u8()
+        pr3 = sy3.to_u64()
+    }
+    for j in 0..rem {
+        let sl3 = st3 & 1023
+        let ev3 = tab[((pr3 << 10) | sl3.to_u64()) & 0x1FFFF]
+        let sy3 = ev3 & 0xFF
+        st3 = ((ev3 >> 20) + 1) * (st3 >> 10) + sl3 - ((ev3 >> 8) & 0xFFF)
+        if st3 < ontzip.bam.rans.RANS_L {
+            st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+            p3 += 1
+            if st3 < ontzip.bam.rans.RANS_L {
+                st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+                p3 += 1
+            }
+        }
+        qbuf[(b3 + q + j) & qmask] = sy3.to_u8()
+        pr3 = sy3.to_u64()
+    }
+    if p0 != e0 || p1 != e1 || p2 != e2 || p3 != e3 {
+        fail .Invalid { reason: "bam qual stream trailing" }
+    }
+    let esc_pos: u64 = 0
+    if qual_esc.len() > 0 {
+        for i in 0..q_nsym {
+            if qbuf[i] == 127 {
+                if esc_pos >= qual_esc.len() {
+                    fail .Invalid { reason: "bam qual escape" }
+                }
+                qbuf[i] = qual_esc[esc_pos]
+                esc_pos += 1
+            }
+        }
+    }
+    let qbufv = qbuf.view_of()[0..q_nsym]
+    let qpos: u64 = 0
+    for i in 0..n_records {
+        recs[i].qual_off = qpos
+        qpos += recs[i].l_seq.to_u64()
+    }
+    if all_hq {
+        qual.push_bytes(qbufv)
+    } else {
+        let sym_pos: u64 = 0
+        for i in 0..n_records {
+            let l = recs[i].l_seq.to_u64()
+            if l == 0 {
+                continue
+            }
+            let bit = ((hq_bits[i >> 3] >> (i & 7).to_u8()) & 1u8).to_u32()
+            if bit == 1 {
+                for k in 0..l {
+                    qual.push(qbufv[sym_pos + k])
+                }
+                sym_pos += l
+            } else {
+                for _ in 0..l {
+                    qual.push(0xFF)
+                }
+            }
+        }
+    }
+    if qual.len() != total_seq {
+        fail .Invalid { reason: "bam qual length" }
+    }
+    esc_pos
+}
+
+@overflow(wrap)
+fn seq_decode_rans(ssec: [u8], n_records: u64, mut recs: [Rec], total_seq: u64, total_seq_bytes: u64, ref_map: [u16], cigar: [u32], r: ontzip.bam.ref.BamRef, mut seq_nib: [u8]) -> () fails { ontzip.codec.CodecError } {
+    if ssec.len() < 292 {
+        fail .Truncated
+    }
+    if ssec[0] != 2 {
+        fail .Invalid { reason: "bam seq fmt" }
+    }
+    let s_nbases = rd_u32(ssec, 1).to_u64()
+    if s_nbases != total_seq {
+        fail .Invalid { reason: "bam seq bases" }
+    }
+    if ssec[5] != 4 {
+        fail .Invalid { reason: "bam seq chunks" }
+    }
+    let s_clen = Vec.filled<u32>(4, 0)
+    let s_iprev = Vec.filled<u8>(4, 0)
+    let s_slen = Vec.filled<u32>(4, 0)
+    let s_sum: u64 = 0
+    for k in 0..4u64 {
+        s_clen[k] = rd_u32(ssec, 6 + k * 4)
+        s_iprev[k] = ssec[22 + k]
+        s_slen[k] = rd_u32(ssec, 26 + k * 4)
+        s_sum += s_clen[k].to_u64()
+    }
+    if s_sum != s_nbases {
+        fail .Invalid { reason: "bam seq chunk sum" }
+    }
+    let s_freq = Vec.filled<u16>(160, 0)
+    for j in 0..125u64 {
+        s_freq[j] = rd_u16(ssec, 42 + j * 2)
+    }
+    if !ontzip.bam.rans.rans_freq_ok(s_freq.view_of(), 25, 5, 10) {
+        fail .Invalid { reason: "bam seq freq" }
+    }
+    let s_tab = ontzip.bam.rans.rans_slot_table(s_freq.view_of(), 32, 5, 10)
+    let tot_slen = s_slen[0].to_u64() + s_slen[1].to_u64() + s_slen[2].to_u64() + s_slen[3].to_u64()
+    let soff: u64 = 292
+    if soff + tot_slen != ssec.len() {
+        fail .Invalid { reason: "bam seq trailing" }
+    }
+    let scap = next_pow2(tot_slen + 8)
+    let sbuf = Vec.filled<u8>(scap, 0)
+    let smask = scap - 1
+    let so = Vec.filled<u64>(4, 0)
+    let acc: u64 = 0
+    for k in 0..4u64 {
+        so[k] = acc
+        let sl = s_slen[k].to_u64()
+        let src = soff + acc
+        for j in 0..sl {
+            sbuf[acc + j] = ssec[src + j]
+        }
+        acc += sl
+    }
+    let sb = sbuf.view_of()
+    let tab = s_tab.view_of()
+    let ref_lut = Vec.filled<u8>(256, 4)
+    ref_lut[65] = 0
+    ref_lut[67] = 1
+    ref_lut[71] = 2
+    ref_lut[84] = 3
+    let nib_lut = Vec.filled<u8>(8, 15)
+    nib_lut[0] = 1
+    nib_lut[1] = 2
+    nib_lut[2] = 4
+    nib_lut[3] = 8
+    let ncap = next_pow2(total_seq + 1)
+    let rcode_arr = Vec.filled<u8>(ncap, 4)
+    let nmask = ncap - 1
+    let seq_pos: u64 = 0
+    let base_pos: u64 = 0
+    for i in 0..n_records {
+        let rec = recs[i]
+        let l = rec.l_seq.to_u64()
+        recs[i].seq_off = seq_pos
+        let nb = (l + 1) / 2
+        if l == 0 {
+            continue
+        }
+        let contig = contig_of(ref_map, rec.ref_id)
+        let valid_ref = contig != 0xFFFF && rec.pos >= 0
+        let roff = if valid_ref { r.seq_off[contig] } else { 0 }
+        let rlen = if valid_ref { r.seq_len[contig] } else { 0 }
+        let rp: u64 = if valid_ref { rec.pos.to_u64() } else { 0 }
+        let sp: u64 = 0
+        for j in 0..rec.n_cig.to_u64() {
+            let c = cigar[rec.cig_off + j]
+            let op = c & 15
+            let len = (c >> 4).to_u64()
+            if op == 0 || op == 7 || op == 8 {
+                if sp + len <= l && valid_ref && rp + len <= rlen {
+                    let rsl = r.seq.view_of()[roff..roff + rlen]
+                    for _ in 0..len {
+                        rcode_arr[(base_pos + sp) & nmask] = ref_lut[rsl[rp].to_u64()]
+                        rp += 1
+                        sp += 1
+                    }
+                } else {
+                    for _ in 0..len {
+                        if sp >= l {
+                            fail .Invalid { reason: "bam cigar seq mismatch" }
+                        }
+                        let use_r = valid_ref && rp < rlen
+                        if use_r {
+                            rcode_arr[(base_pos + sp) & nmask] = ref_lut[r.seq[roff + rp].to_u64()]
+                        }
+                        rp += 1
+                        sp += 1
+                    }
+                }
+            } else if op == 1 || op == 4 {
+                if sp + len > l {
+                    fail .Invalid { reason: "bam cigar seq mismatch" }
+                }
+                sp += len
+            } else if op == 2 || op == 3 {
+                rp += len
+            }
+        }
+        if sp > l {
+            fail .Invalid { reason: "bam cigar seq mismatch" }
+        }
+        seq_pos += nb
+        base_pos += l
+    }
+    let nib_out = Vec.filled<u8>(ncap, 0)
+    let q = total_seq / 4
+    let rem = total_seq - q * 4
+    let e0 = so[0] + s_slen[0].to_u64()
+    let e1 = so[1] + s_slen[1].to_u64()
+    let e2 = so[2] + s_slen[2].to_u64()
+    let e3 = so[3] + s_slen[3].to_u64()
+    let st0: u32 = ontzip.bam.rans.rd_u32_be(sb, so[0])
+    let st1: u32 = ontzip.bam.rans.rd_u32_be(sb, so[1])
+    let st2: u32 = ontzip.bam.rans.rd_u32_be(sb, so[2])
+    let st3: u32 = ontzip.bam.rans.rd_u32_be(sb, so[3])
+    let p0: u64 = so[0] + 4
+    let p1: u64 = so[1] + 4
+    let p2: u64 = so[2] + 4
+    let p3: u64 = so[3] + 4
+    let pr0: u64 = s_iprev[0].to_u64()
+    let pr1: u64 = s_iprev[1].to_u64()
+    let pr2: u64 = s_iprev[2].to_u64()
+    let pr3: u64 = s_iprev[3].to_u64()
+    let b1 = q
+    let b2 = q * 2
+    let b3 = q * 3
+    for j in 0..q {
+        let ctx0 = rcode_arr[(j) & nmask].to_u64() * 5 + pr0
+        let slot0 = st0 & 1023
+        let ev0 = tab[((ctx0 << 10) | slot0.to_u64()) & 0x7FFF]
+        let sy0 = ev0 & 0xFF
+        st0 = ((ev0 >> 20) + 1) * (st0 >> 10) + slot0 - ((ev0 >> 8) & 0xFFF)
+        if st0 < ontzip.bam.rans.RANS_L {
+            st0 = (st0 << 8) | sb[(p0 & smask)].to_u32()
+            p0 += 1
+            if st0 < ontzip.bam.rans.RANS_L {
+                st0 = (st0 << 8) | sb[(p0 & smask)].to_u32()
+                p0 += 1
+            }
+        }
+        let nb0: u8 = if sy0 == 4 {
+            let sl2 = st0 & 1023
+            let v = (sl2 >> 6).to_u8()
+            st0 = 64 * (st0 >> 10) + (sl2 & 63)
+            if st0 < ontzip.bam.rans.RANS_L {
+                st0 = (st0 << 8) | sb[(p0 & smask)].to_u32()
+                p0 += 1
+                if st0 < ontzip.bam.rans.RANS_L {
+                    st0 = (st0 << 8) | sb[(p0 & smask)].to_u32()
+                    p0 += 1
+                }
+            }
+            v
+        } else {
+            nib_lut[(sy0 & 7).to_u64()]
+        }
+        nib_out[(j) & nmask] = nb0
+        pr0 = sy0.to_u64()
+        let ctx1 = rcode_arr[(b1 + j) & nmask].to_u64() * 5 + pr1
+        let slot1 = st1 & 1023
+        let ev1 = tab[((ctx1 << 10) | slot1.to_u64()) & 0x7FFF]
+        let sy1 = ev1 & 0xFF
+        st1 = ((ev1 >> 20) + 1) * (st1 >> 10) + slot1 - ((ev1 >> 8) & 0xFFF)
+        if st1 < ontzip.bam.rans.RANS_L {
+            st1 = (st1 << 8) | sb[(p1 & smask)].to_u32()
+            p1 += 1
+            if st1 < ontzip.bam.rans.RANS_L {
+                st1 = (st1 << 8) | sb[(p1 & smask)].to_u32()
+                p1 += 1
+            }
+        }
+        let nb1: u8 = if sy1 == 4 {
+            let sl2 = st1 & 1023
+            let v = (sl2 >> 6).to_u8()
+            st1 = 64 * (st1 >> 10) + (sl2 & 63)
+            if st1 < ontzip.bam.rans.RANS_L {
+                st1 = (st1 << 8) | sb[(p1 & smask)].to_u32()
+                p1 += 1
+                if st1 < ontzip.bam.rans.RANS_L {
+                    st1 = (st1 << 8) | sb[(p1 & smask)].to_u32()
+                    p1 += 1
+                }
+            }
+            v
+        } else {
+            nib_lut[(sy1 & 7).to_u64()]
+        }
+        nib_out[(b1 + j) & nmask] = nb1
+        pr1 = sy1.to_u64()
+        let ctx2 = rcode_arr[(b2 + j) & nmask].to_u64() * 5 + pr2
+        let slot2 = st2 & 1023
+        let ev2 = tab[((ctx2 << 10) | slot2.to_u64()) & 0x7FFF]
+        let sy2 = ev2 & 0xFF
+        st2 = ((ev2 >> 20) + 1) * (st2 >> 10) + slot2 - ((ev2 >> 8) & 0xFFF)
+        if st2 < ontzip.bam.rans.RANS_L {
+            st2 = (st2 << 8) | sb[(p2 & smask)].to_u32()
+            p2 += 1
+            if st2 < ontzip.bam.rans.RANS_L {
+                st2 = (st2 << 8) | sb[(p2 & smask)].to_u32()
+                p2 += 1
+            }
+        }
+        let nb2: u8 = if sy2 == 4 {
+            let sl2 = st2 & 1023
+            let v = (sl2 >> 6).to_u8()
+            st2 = 64 * (st2 >> 10) + (sl2 & 63)
+            if st2 < ontzip.bam.rans.RANS_L {
+                st2 = (st2 << 8) | sb[(p2 & smask)].to_u32()
+                p2 += 1
+                if st2 < ontzip.bam.rans.RANS_L {
+                    st2 = (st2 << 8) | sb[(p2 & smask)].to_u32()
+                    p2 += 1
+                }
+            }
+            v
+        } else {
+            nib_lut[(sy2 & 7).to_u64()]
+        }
+        nib_out[(b2 + j) & nmask] = nb2
+        pr2 = sy2.to_u64()
+        let ctx3 = rcode_arr[(b3 + j) & nmask].to_u64() * 5 + pr3
+        let slot3 = st3 & 1023
+        let ev3 = tab[((ctx3 << 10) | slot3.to_u64()) & 0x7FFF]
+        let sy3 = ev3 & 0xFF
+        st3 = ((ev3 >> 20) + 1) * (st3 >> 10) + slot3 - ((ev3 >> 8) & 0xFFF)
+        if st3 < ontzip.bam.rans.RANS_L {
+            st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+            p3 += 1
+            if st3 < ontzip.bam.rans.RANS_L {
+                st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+                p3 += 1
+            }
+        }
+        let nb3: u8 = if sy3 == 4 {
+            let sl2 = st3 & 1023
+            let v = (sl2 >> 6).to_u8()
+            st3 = 64 * (st3 >> 10) + (sl2 & 63)
+            if st3 < ontzip.bam.rans.RANS_L {
+                st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+                p3 += 1
+                if st3 < ontzip.bam.rans.RANS_L {
+                    st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+                    p3 += 1
+                }
+            }
+            v
+        } else {
+            nib_lut[(sy3 & 7).to_u64()]
+        }
+        nib_out[(b3 + j) & nmask] = nb3
+        pr3 = sy3.to_u64()
+    }
+    for j in 0..rem {
+        let ctx3 = rcode_arr[(b3 + q + j) & nmask].to_u64() * 5 + pr3
+        let slot3 = st3 & 1023
+        let ev3 = tab[((ctx3 << 10) | slot3.to_u64()) & 0x7FFF]
+        let sy3 = ev3 & 0xFF
+        st3 = ((ev3 >> 20) + 1) * (st3 >> 10) + slot3 - ((ev3 >> 8) & 0xFFF)
+        if st3 < ontzip.bam.rans.RANS_L {
+            st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+            p3 += 1
+            if st3 < ontzip.bam.rans.RANS_L {
+                st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+                p3 += 1
+            }
+        }
+        let nb3: u8 = if sy3 == 4 {
+            let sl2 = st3 & 1023
+            let v = (sl2 >> 6).to_u8()
+            st3 = 64 * (st3 >> 10) + (sl2 & 63)
+            if st3 < ontzip.bam.rans.RANS_L {
+                st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+                p3 += 1
+                if st3 < ontzip.bam.rans.RANS_L {
+                    st3 = (st3 << 8) | sb[(p3 & smask)].to_u32()
+                    p3 += 1
+                }
+            }
+            v
+        } else {
+            nib_lut[(sy3 & 7).to_u64()]
+        }
+        nib_out[(b3 + q + j) & nmask] = nb3
+        pr3 = sy3.to_u64()
+    }
+    if p0 != e0 || p1 != e1 || p2 != e2 || p3 != e3 {
+        fail .Invalid { reason: "bam seq stream trailing" }
+    }
+    let bpos: u64 = 0
+    for i in 0..n_records {
+        let rec = recs[i]
+        let l = rec.l_seq.to_u64()
+        let nb = (l + 1) / 2
+        let so2 = rec.seq_off
+        for k in 0..nb {
+            let hi = nib_out[(bpos + k * 2) & nmask]
+            let lo: u8 = if k * 2 + 1 < l { nib_out[(bpos + k * 2 + 1) & nmask] } else { 0 }
+            seq_nib[so2 + k] = (hi << 4) | (lo & 15)
+        }
+        bpos += l
+    }
+}
+
+pub fn decode_payload(comp: [u8], raw_len: u64, seq: u32, r: ontzip.bam.ref.BamRef) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 20 {
+        fail .Truncated
+    }
+    if !std.bytes.eq(comp[0..4], BAMZ_MAGIC) {
+        fail .BadMagic
+    }
+    if comp[4] != BAMZ_VERSION {
+        fail .BadVersion { version: comp[4] }
+    }
+    let pflags = comp[5]
+    if (pflags & ~7) != 0 {
+        fail .Invalid { reason: "bam payload flags" }
+    }
+    if rd_u16(comp, 6) != 0 {
+        fail .Invalid { reason: "bam payload reserved" }
+    }
+    let n_records = rd_u32(comp, 8).to_u64()
+    let pay_raw_len = rd_u32(comp, 12).to_u64()
+    if pay_raw_len != raw_len {
+        fail .Invalid { reason: "bam payload raw length" }
+    }
+    let n_sections = rd_u16(comp, 16).to_u64()
+    if n_sections != N_SECTIONS {
+        fail .Invalid { reason: "bam section count" }
+    }
+    if rd_u16(comp, 18) != 0 {
+        fail .Invalid { reason: "bam payload reserved" }
+    }
+    let has_header = (pflags & FLAG_HAS_HEADER) != 0
+    let has_ref = (pflags & FLAG_HAS_REF) != 0
+    if (seq == 0) != has_header {
+        fail .Invalid { reason: "bam header flag" }
+    }
+    if n_records > raw_len / 32 + 1 {
+        fail .Invalid { reason: "bam record count" }
+    }
+    let pos: u64 = 20
+    let hdr_raw_len: u64 = 0
+    let hdr_method: u8 = METHOD_RAW
+    let hdr_off: u64 = 0
+    let hdr_clen: u64 = 0
+    if has_header {
+        if pos + 9 > comp.len() {
+            fail .Truncated
+        }
+        hdr_raw_len = rd_u32(comp, pos).to_u64()
+        hdr_clen = rd_u32(comp, pos + 4).to_u64()
+        hdr_method = comp[pos + 8]
+        pos += 9
+        if pos + hdr_clen > comp.len() {
+            fail .Truncated
+        }
+        hdr_off = pos
+        pos += hdr_clen
+    }
+    let ref_map = Vec.new<u16>()
+    if has_ref {
+        if pos + 12 > comp.len() {
+            fail .Truncated
+        }
+        let ref_hash = rd_u64(comp, pos)
+        let n_map = rd_u32(comp, pos + 8).to_u64()
+        pos += 12
+        if n_map > 1_000_000 {
+            fail .Invalid { reason: "bam ref map" }
+        }
+        if pos + n_map * 2 > comp.len() {
+            fail .Truncated
+        }
+        for j in 0..n_map {
+            let c = rd_u16(comp, pos + j * 2)
+            if c != 0xFFFF && c.to_u64() >= r.seq_len.len() {
+                fail .Invalid { reason: "bam ref map" }
+            }
+            ref_map.push(c)
+        }
+        pos += n_map * 2
+        if r.hash == 0 {
+            fail .Invalid { reason: "bam reference required" }
+        }
+        if r.hash != ref_hash {
+            fail .Invalid { reason: "bam reference mismatch" }
+        }
+    }
+    if pos + N_SECTIONS * 12 > comp.len() {
+        fail .Truncated
+    }
+    let sec_method = Vec.new<u8>()
+    let sec_raw = Vec.new<u32>()
+    let sec_comp = Vec.new<u32>()
+    let sec_off = Vec.new<u64>()
+    for j in 0..N_SECTIONS {
+        let id = comp[pos]
+        let m = comp[pos + 1]
+        let rl2 = rd_u32(comp, pos + 2)
+        let cl2 = rd_u32(comp, pos + 6)
+        let res = rd_u16(comp, pos + 10)
+        if id != j.to_u8() {
+            fail .Invalid { reason: "bam section id" }
+        }
+        if res != 0 {
+            fail .Invalid { reason: "bam section reserved" }
+        }
+        sec_method.push(m)
+        sec_raw.push(rl2)
+        sec_comp.push(cl2)
+        pos += 12
+    }
+    for j in 0..N_SECTIONS {
+        let cl2 = sec_comp[j].to_u64()
+        if pos + cl2 > comp.len() {
+            fail .Truncated
+        }
+        sec_off.push(pos)
+        pos += cl2
+    }
+    if pos != comp.len() {
+        fail .Invalid { reason: "bam payload trailing" }
+    }
+
+    let out = std.bytes.Bytes.with_capacity(raw_len)
+    if has_header {
+        let hdr = section_bytes(comp[hdr_off..hdr_off + hdr_clen], hdr_method, hdr_raw_len.to_u32())?
+        if hdr.len() != hdr_raw_len {
+            fail .Invalid { reason: "bam header length" }
+        }
+        let hl = bam_header_len(hdr.view_of())?
+        if hl != hdr_raw_len {
+            fail .Invalid { reason: "bam header length" }
+        }
+        out.push_bytes(hdr)
+    }
+
+    // MISC
+    let misc = section_bytes(comp[sec_off[10]..sec_off[10] + sec_comp[10].to_u64()], sec_method[10], sec_raw[10])?
+    let mr = Rd { d: misc.view_of(), pos: 0 }
+    let n_bin = mr.varint()?
+    if n_bin > n_records {
+        fail .Invalid { reason: "bam bin exc" }
+    }
+    let bin_idx = Vec.new<u32>()
+    let bin_val = Vec.new<u16>()
+    for _ in 0..n_bin {
+        let ri = mr.varint()?
+        if ri >= n_records {
+            fail .Invalid { reason: "bam bin exc" }
+        }
+        if mr.pos + 2 > mr.d.len() {
+            fail .Truncated
+        }
+        bin_idx.push(ri.to_u32())
+        bin_val.push(rd_u16(mr.d, mr.pos))
+        mr.pos += 2
+    }
+    let n_esc = mr.varint()?
+    if n_esc > mr.d.len() - mr.pos {
+        fail .Truncated
+    }
+    let qual_esc = Vec.with_capacity(n_esc)
+    for j in 0..n_esc {
+        qual_esc.push(mr.d[mr.pos + j])
+    }
+    mr.pos += n_esc
+    let n_pad = mr.varint()?
+    if n_pad > n_records {
+        fail .Invalid { reason: "bam pad exc" }
+    }
+    let pad_idx = Vec.new<u32>()
+    let pad_val = Vec.new<u8>()
+    for _ in 0..n_pad {
+        let ri = mr.varint()?
+        if ri >= n_records {
+            fail .Invalid { reason: "bam pad exc" }
+        }
+        if mr.pos + 1 > mr.d.len() {
+            fail .Truncated
+        }
+        pad_idx.push(ri.to_u32())
+        pad_val.push(mr.d[mr.pos])
+        mr.pos += 1
+    }
+    if mr.pos != mr.d.len() {
+        fail .Invalid { reason: "bam misc trailing" }
+    }
+
+    // META
+    let meta = section_bytes(comp[sec_off[0]..sec_off[0] + sec_comp[0].to_u64()], sec_method[0], sec_raw[0])?
+    let rr = Rd { d: meta.view_of(), pos: 0 }
+    let recs: Vec<Rec> = Vec.with_capacity(n_records)
+    let prev_ref: i32 = 0
+    let prev_pos: i32 = 0
+    let total_seq: u64 = 0
+    let total_seq_bytes: u64 = 0
+    let total_cig: u64 = 0
+    for _ in 0..n_records {
+        let dref = unzigzag(rr.varint()?)
+        let ref_id64 = prev_ref.to_i64() + dref
+        if ref_id64 < -1 || ref_id64 > 2_147_483_647 {
+            fail .Invalid { reason: "bam ref id" }
+        }
+        let ref_id = ref_id64.to_i32()
+        let dpos = unzigzag(rr.varint()?)
+        let pos64 = if ref_id == prev_ref { prev_pos.to_i64() + dpos } else { dpos }
+        if pos64 < -1 || pos64 > 2_147_483_647 {
+            fail .Invalid { reason: "bam pos" }
+        }
+        let rpos = pos64.to_i32()
+        if rr.pos + 1 > rr.d.len() {
+            fail .Truncated
+        }
+        let mapq = rr.d[rr.pos]
+        rr.pos += 1
+        let flag = rr.varint()?
+        if flag > 65535 {
+            fail .Invalid { reason: "bam flag" }
+        }
+        let l_seq = rr.varint()?
+        if l_seq > raw_len {
+            fail .Invalid { reason: "bam l_seq" }
+        }
+        let n_cig = rr.varint()?
+        if n_cig > 65535 {
+            fail .Invalid { reason: "bam n_cig" }
+        }
+        let nref64 = unzigzag(rr.varint()?)
+        if nref64 < -1 || nref64 > 2_147_483_647 {
+            fail .Invalid { reason: "bam nref" }
+        }
+        let npos64 = unzigzag(rr.varint()?)
+        if npos64 < -1 || npos64 > 2_147_483_647 {
+            fail .Invalid { reason: "bam npos" }
+        }
+        let tlen64 = unzigzag(rr.varint()?)
+        if tlen64 < -2_147_483_648 || tlen64 > 2_147_483_647 {
+            fail .Invalid { reason: "bam tlen" }
+        }
+        let ni = rr.varint()?
+        total_seq += l_seq
+        if total_seq > raw_len {
+            fail .Invalid { reason: "bam seq total" }
+        }
+        total_seq_bytes += (l_seq + 1) / 2
+        if total_seq_bytes > raw_len {
+            fail .Invalid { reason: "bam seq total" }
+        }
+        total_cig += n_cig
+        if total_cig > raw_len / 4 + 1 {
+            fail .Invalid { reason: "bam cigar total" }
+        }
+        recs.push(Rec {
+            ref_id: ref_id,
+            pos: rpos,
+            mapq: mapq,
+            bin: 0,
+            n_cig: n_cig.to_u16(),
+            flag: flag.to_u16(),
+            l_seq: l_seq.to_u32(),
+            nref: nref64.to_i32(),
+            npos: npos64.to_i32(),
+            tlen: tlen64.to_i32(),
+            name_off: 0,
+            name_len: 0,
+            name_idx: ni.to_u32(),
+            cig_off: 0,
+            seq_off: 0,
+            qual_off: 0,
+            aux_off: 0,
+            aux_len: 0,
+        })
+        prev_ref = ref_id
+        prev_pos = rpos
+    }
+    if rr.pos != rr.d.len() {
+        fail .Invalid { reason: "bam meta trailing" }
+    }
+
+    // NAMES
+    let names_sec = section_bytes(comp[sec_off[1]..sec_off[1] + sec_comp[1].to_u64()], sec_method[1], sec_raw[1])?
+    let nr = Rd { d: names_sec.view_of(), pos: 0 }
+    let n_names = nr.varint()?
+    if n_names > n_records {
+        fail .Invalid { reason: "bam names count" }
+    }
+    let names_blob = std.bytes.Bytes.with_capacity(n_names * 40)
+    let name_off = Vec.new<u32>()
+    let name_len = Vec.new<u32>()
+    for _ in 0..n_names {
+        if nr.pos >= nr.d.len() {
+            fail .Truncated
+        }
+        let kind = nr.d[nr.pos]
+        nr.pos += 1
+        if kind == 0 {
+            if nr.pos + 16 > nr.d.len() {
+                fail .Truncated
+            }
+            name_off.push(names_blob.len().to_u32())
+            name_len.push(36)
+            push_uuid_str(mut names_blob, nr.d[nr.pos..nr.pos + 16])
+            nr.pos += 16
+        } else if kind == 1 {
+            let ln = nr.varint()?
+            if ln > 254 {
+                fail .Invalid { reason: "bam name length" }
+            }
+            if nr.pos + ln > nr.d.len() {
+                fail .Truncated
+            }
+            name_off.push(names_blob.len().to_u32())
+            name_len.push(ln.to_u32())
+            names_blob.push_bytes(nr.d[nr.pos..nr.pos + ln])
+            nr.pos += ln
+        } else {
+            fail .Invalid { reason: "bam name kind" }
+        }
+        if names_blob.len() > raw_len {
+            fail .Invalid { reason: "bam names too large" }
+        }
+    }
+    for i in 0..n_records {
+        if recs[i].name_idx.to_u64() >= n_names {
+            fail .Invalid { reason: "bam name idx" }
+        }
+    }
+    if nr.pos != nr.d.len() {
+        fail .Invalid { reason: "bam names trailing" }
+    }
+
+    // CIGAR
+    if sec_method[2] != METHOD_RANGE {
+        fail .Invalid { reason: "bam cigar method" }
+    }
+    let cd = ontzip.bam.rans.RangeDec.init(comp[sec_off[2]..sec_off[2] + sec_comp[2].to_u64()])
+    let op_counts = ontzip.bam.rans.counts_new(256)
+    let len_counts = ontzip.bam.rans.counts_new(1536)
+    let recip = ontzip.bam.rans.recip_table(COUNT_LIMIT)
+    let cigar = Vec.with_capacity(total_cig)
+    let prev_op: u32 = 15
+    for i in 0..n_records {
+        let nc = recs[i].n_cig.to_u64()
+        recs[i].cig_off = cigar.len()
+        for _ in 0..nc {
+            let op = ontzip.bam.rans.dec_tree(mut cd, mut op_counts, prev_op.to_u64() * 16, 4, recip, COUNT_LIMIT)
+            let oc = op_class(op)
+            let sym = ontzip.bam.rans.dec_tree(mut cd, mut len_counts, oc.to_u64() * 256, 8, recip, COUNT_LIMIT)
+            let len: u64 = if sym == 255 { cd.decode_raw_bits(32) } else { sym.to_u64() + 1 }
+            if len > 0x0FFF_FFFF {
+                fail .Invalid { reason: "bam cigar len" }
+            }
+            cigar.push((len.to_u32() << 4) | op)
+            prev_op = op
+        }
+    }
+    if !cd.ok() {
+        fail .Invalid { reason: "bam cigar range" }
+    }
+
+    // QUAL
+    let qual = Vec.with_capacity<u8>(total_seq)
+    let esc_pos: u64 = 0
+    if sec_method[3] == METHOD_RANS {
+        esc_pos = qual_decode_rans(comp[sec_off[3]..sec_off[3] + sec_comp[3].to_u64()], n_records, mut recs, total_seq, qual_esc.view_of(), mut qual)?
+    } else if sec_method[3] == METHOD_RANGE {
+        let qd = ontzip.bam.rans.RangeDec.init(comp[sec_off[3]..sec_off[3] + sec_comp[3].to_u64()])
+        let q_counts = ontzip.bam.rans.counts_new(16384 * 128)
+        let hq_counts = ontzip.bam.rans.counts_new(1)
+        for i in 0..n_records {
+            let rec = recs[i]
+            let l = rec.l_seq.to_u64()
+            recs[i].qual_off = qual.len()
+            if l == 0 {
+                continue
+            }
+            let hp = ontzip.bam.rans.model_prob(hq_counts, 0, recip)
+            let has_q = qd.decode_bit(hp)
+            ontzip.bam.rans.model_update(mut hq_counts, 0, has_q, COUNT_LIMIT)
+            if has_q == 0 {
+                for _ in 0..l {
+                    qual.push(0xFF)
+                }
+                continue
+            }
+            let prev: u64 = 127
+            let prev2: u64 = 127
+            for _ in 0..l {
+                let ctx = prev2 * 128 + prev
+                let base = ctx * 128
+                let m: u64 = 1
+                let bi: u32 = 7
+                while bi > 0 {
+                    bi -= 1
+                    let idx = base + m
+                    let c = q_counts[idx]
+                    let n0 = c & 0xFFFF
+                    let n1 = c >> 16
+                    let n = n0 + n1
+                    let p1 = (((2 * n1 + 1).to_u64() * recip[n].to_u64()) >> 12).to_u32()
+                    let p0 = 4096 - p1
+                    let p = std.num.min(std.num.max(p0, 1), 4095)
+                    let bound = (qd.range >> 12) * p
+                    let bit: u8 = 0
+                    if qd.code < bound {
+                        qd.range = bound
+                    } else {
+                        qd.code -= bound
+                        qd.range -= bound
+                        bit = 1
+                    }
+                    while qd.range < 0x0100_0000 {
+                        qd.range <<= 8
+                        qd.code = (qd.code << 8) | qd.next_byte().to_u32()
+                    }
+                    let a = if bit == 0 { n0 + 1 } else { n0 }
+                    let b = if bit == 1 { n1 + 1 } else { n1 }
+                    if a + b >= COUNT_LIMIT {
+                        q_counts[idx] = ((a + 1) >> 1) | (((b + 1) >> 1) << 16)
+                    } else {
+                        q_counts[idx] = a | (b << 16)
+                    }
+                    m = (m << 1) | bit.to_u64()
+                }
+                let sym = m - 128
+                let q: u8 = if sym == 127 {
+                    if esc_pos >= qual_esc.len() {
+                        fail .Invalid { reason: "bam qual escape" }
+                    }
+                    let b = qual_esc[esc_pos]
+                    esc_pos += 1
+                    b
+                } else {
+                    sym.to_u8()
+                }
+                qual.push(q)
+                prev2 = prev
+                prev = if q < 127 { q.to_u64() } else { 127 }
+            }
+        }
+        if !qd.ok() {
+            fail .Invalid { reason: "bam qual range" }
+        }
+    } else {
+        fail .Invalid { reason: "bam qual method" }
+    }
+    if esc_pos != qual_esc.len() {
+        fail .Invalid { reason: "bam qual escape trailing" }
+    }
+
+    // SEQ
+    let seq_nib = Vec.filled<u8>(total_seq_bytes, 0)
+    if has_ref {
+        if sec_method[4] == METHOD_RANS {
+            seq_decode_rans(comp[sec_off[4]..sec_off[4] + sec_comp[4].to_u64()], n_records, mut recs, total_seq, total_seq_bytes, ref_map.view_of(), cigar.view_of(), r, mut seq_nib)?
+        } else if sec_method[4] == METHOD_RANGE {
+            let sd = ontzip.bam.rans.RangeDec.init(comp[sec_off[4]..sec_off[4] + sec_comp[4].to_u64()])
+            let match_counts = ontzip.bam.rans.counts_new(32)
+            let mm_counts = ontzip.bam.rans.counts_new(5 * 8)
+            let lit_counts = ontzip.bam.rans.counts_new(50 * 8)
+            let seq_pos: u64 = 0
+            for i in 0..n_records {
+                let rec = recs[i]
+                let l = rec.l_seq.to_u64()
+                recs[i].seq_off = seq_pos
+                let nb = (l + 1) / 2
+                if l == 0 {
+                    continue
+                }
+                let contig = contig_of(ref_map.view_of(), rec.ref_id)
+                let valid_ref = contig != 0xFFFF && rec.pos >= 0
+                let roff = if valid_ref { r.seq_off[contig] } else { 0 }
+                let rlen = if valid_ref { r.seq_len[contig] } else { 0 }
+                let rp: u64 = if valid_ref { rec.pos.to_u64() } else { 0 }
+                let sp: u64 = 0
+                let prev1: u32 = 0
+                let prev2: u32 = 0
+                let prev_mm: u32 = 0
+                for j in 0..rec.n_cig.to_u64() {
+                    let c = cigar[rec.cig_off + j]
+                    let op = c & 15
+                    let len = (c >> 4).to_u64()
+                    if op == 0 || op == 7 || op == 8 {
+                        for _ in 0..len {
+                            if sp >= l {
+                                fail .Invalid { reason: "bam cigar seq mismatch" }
+                            }
+                            let qb = (qual[rec.qual_off + sp] >> 4).to_u64()
+                            let use_r = valid_ref && rp < rlen
+                            let rcode: u32 = if use_r { ref_code(r.seq[roff + rp]) } else { 4 }
+                            let nib: u8 = 0
+                            if use_r && rcode != 4 {
+                                let ctx = prev_mm.to_u64() * 16 + qb
+                                let p = ontzip.bam.rans.model_prob(match_counts, ctx, recip)
+                                let is_mm = sd.decode_bit(p)
+                                ontzip.bam.rans.model_update(mut match_counts, ctx, is_mm, COUNT_LIMIT)
+                                if is_mm == 0 {
+                                    nib = code_nib(rcode)
+                                    prev_mm = 0
+                                    prev2 = prev1
+                                    prev1 = rcode
+                                } else {
+                                    prev_mm = 1
+                                    let mctx = rcode.to_u64()
+                                    let bcode = ontzip.bam.rans.dec_tree(mut sd, mut mm_counts, mctx * 8, 3, recip, COUNT_LIMIT)
+                                    if bcode > 4 {
+                                        fail .Invalid { reason: "bam seq base" }
+                                    }
+                                    if bcode == 4 {
+                                        nib = sd.decode_raw_bits(4).to_u8()
+                                    } else {
+                                        nib = code_nib(bcode)
+                                    }
+                                    prev2 = prev1
+                                    prev1 = bcode
+                                }
+                            } else {
+                                let lctx = (prev2 * 5 + prev1).to_u64()
+                                let bcode = ontzip.bam.rans.dec_tree(mut sd, mut lit_counts, lctx * 8, 3, recip, COUNT_LIMIT)
+                                if bcode > 4 {
+                                    fail .Invalid { reason: "bam seq base" }
+                                }
+                                if bcode == 4 {
+                                    nib = sd.decode_raw_bits(4).to_u8()
+                                } else {
+                                    nib = code_nib(bcode)
+                                }
+                                prev2 = prev1
+                                prev1 = bcode
+                                prev_mm = 0
+                            }
+                            set_nibble(mut seq_nib, seq_pos, sp, nib)
+                            rp += 1
+                            sp += 1
+                        }
+                    } else if op == 1 {
+                        for _ in 0..len {
+                            if sp >= l {
+                                fail .Invalid { reason: "bam cigar seq mismatch" }
+                            }
+                            let lctx = (prev2 * 5 + prev1).to_u64()
+                            let bcode = ontzip.bam.rans.dec_tree(mut sd, mut lit_counts, lctx * 8, 3, recip, COUNT_LIMIT)
+                            if bcode > 4 {
+                                fail .Invalid { reason: "bam seq base" }
+                            }
+                            let nib: u8 = if bcode == 4 { sd.decode_raw_bits(4).to_u8() } else { code_nib(bcode) }
+                            set_nibble(mut seq_nib, seq_pos, sp, nib)
+                            prev2 = prev1
+                            prev1 = bcode
+                            sp += 1
+                        }
+                    } else if op == 4 {
+                        for _ in 0..len {
+                            if sp >= l {
+                                fail .Invalid { reason: "bam cigar seq mismatch" }
+                            }
+                            let lctx = (25 + prev2 * 5 + prev1).to_u64()
+                            let bcode = ontzip.bam.rans.dec_tree(mut sd, mut lit_counts, lctx * 8, 3, recip, COUNT_LIMIT)
+                            if bcode > 4 {
+                                fail .Invalid { reason: "bam seq base" }
+                            }
+                            let nib: u8 = if bcode == 4 { sd.decode_raw_bits(4).to_u8() } else { code_nib(bcode) }
+                            set_nibble(mut seq_nib, seq_pos, sp, nib)
+                            prev2 = prev1
+                            prev1 = bcode
+                            sp += 1
+                        }
+                    } else if op == 2 || op == 3 {
+                        rp += len
+                    }
+                }
+                while sp < l {
+                    let lctx = (prev2 * 5 + prev1).to_u64()
+                    let bcode = ontzip.bam.rans.dec_tree(mut sd, mut lit_counts, lctx * 8, 3, recip, COUNT_LIMIT)
+                    if bcode > 4 {
+                        fail .Invalid { reason: "bam seq base" }
+                    }
+                    let nib: u8 = if bcode == 4 { sd.decode_raw_bits(4).to_u8() } else { code_nib(bcode) }
+                    set_nibble(mut seq_nib, seq_pos, sp, nib)
+                    prev2 = prev1
+                    prev1 = bcode
+                    sp += 1
+                }
+                seq_pos += nb
+            }
+        } else {
+            fail .Invalid { reason: "bam seq method" }
+        }
+        for j in 0..pad_idx.len() {
+            let ri = pad_idx[j].to_u64()
+            let rec = recs[ri]
+            let l = rec.l_seq.to_u64()
+            if (l & 1) == 0 {
+                fail .Invalid { reason: "bam pad exc" }
+            }
+            let idx = rec.seq_off + (l - 1) / 2
+            seq_nib[idx] = (seq_nib[idx] & 0xF0) | (pad_val[j] & 0x0F)
+        }
+    } else {
+        let seq_raw = section_bytes(comp[sec_off[4]..sec_off[4] + sec_comp[4].to_u64()], sec_method[4], sec_raw[4])?
+        if seq_raw.len() != total_seq_bytes {
+            fail .Invalid { reason: "bam seq length" }
+        }
+        let seq_pos: u64 = 0
+        for i in 0..n_records {
+            let rec = recs[i]
+            let nb = (rec.l_seq.to_u64() + 1) / 2
+            recs[i].seq_off = seq_pos
+            if nb > 0 {
+                for k in 0..nb {
+                    seq_nib[seq_pos + k] = seq_raw.view_of()[seq_pos + k]
+                }
+            }
+            seq_pos += nb
+        }
+    }
+
+    // AUX
+    let mm_sec = section_bytes(comp[sec_off[5]..sec_off[5] + sec_comp[5].to_u64()], sec_method[5], sec_raw[5])?
+    let md_sec = section_bytes(comp[sec_off[6]..sec_off[6] + sec_comp[6].to_u64()], sec_method[6], sec_raw[6])?
+    let ml_sec = section_bytes(comp[sec_off[7]..sec_off[7] + sec_comp[7].to_u64()], sec_method[7], sec_raw[7])?
+    let rest_sec = section_bytes(comp[sec_off[8]..sec_off[8] + sec_comp[8].to_u64()], sec_method[8], sec_raw[8])?
+    let st_sec = section_bytes(comp[sec_off[9]..sec_off[9] + sec_comp[9].to_u64()], sec_method[9], sec_raw[9])?
+    let sr = Rd { d: st_sec.view_of(), pos: 0 }
+    let mm_pos: u64 = 0
+    let md_pos: u64 = 0
+    let ml_pos: u64 = 0
+    let rest_pos: u64 = 0
+    let aux = std.bytes.Bytes.with_capacity(raw_len / 4 + 1024)
+    for i in 0..n_records {
+        let rec = recs[i]
+        recs[i].aux_off = aux.len()
+        let nt = sr.varint()?
+        if nt > 100_000 {
+            fail .Invalid { reason: "bam aux tokens" }
+        }
+        for _ in 0..nt {
+            if sr.pos >= sr.d.len() {
+                fail .Truncated
+            }
+            let kind = sr.d[sr.pos]
+            sr.pos += 1
+            let ln = sr.varint()?
+            if kind == 0 {
+                if ln > mm_sec.len() - mm_pos {
+                    fail .Invalid { reason: "bam aux mm" }
+                }
+                aux.push_bytes(mm_sec.view_of()[mm_pos..mm_pos + ln])
+                mm_pos += ln
+            } else if kind == 1 {
+                if ln != 0 {
+                    fail .Invalid { reason: "bam aux md recon" }
+                }
+                let contig = contig_of(ref_map.view_of(), rec.ref_id)
+                if contig == 0xFFFF || rec.pos < 0 || rec.l_seq == 0 {
+                    fail .Invalid { reason: "bam md reconstruct" }
+                }
+                let roff = r.seq_off[contig]
+                let rlen = r.seq_len[contig]
+                aux.push_byte('M')
+                aux.push_byte('D')
+                aux.push_byte('Z')
+                let ok = build_md(cigar[rec.cig_off..rec.cig_off + rec.n_cig.to_u64()], seq_nib.view_of(), rec.seq_off, rec.l_seq.to_u64(), r.seq.view_of()[roff..roff + rlen], rec.pos.to_i64(), mut aux)
+                if !ok {
+                    fail .Invalid { reason: "bam md reconstruct" }
+                }
+                aux.push_byte(0)
+            } else if kind == 2 {
+                if ln > md_sec.len() - md_pos {
+                    fail .Invalid { reason: "bam aux md" }
+                }
+                aux.push_bytes(md_sec.view_of()[md_pos..md_pos + ln])
+                md_pos += ln
+            } else if kind == 3 {
+                if ln > ml_sec.len() - ml_pos {
+                    fail .Invalid { reason: "bam aux ml" }
+                }
+                aux.push_bytes(ml_sec.view_of()[ml_pos..ml_pos + ln])
+                ml_pos += ln
+            } else if kind == 4 {
+                if ln > rest_sec.len() - rest_pos {
+                    fail .Invalid { reason: "bam aux rest" }
+                }
+                aux.push_bytes(rest_sec.view_of()[rest_pos..rest_pos + ln])
+                rest_pos += ln
+            } else {
+                fail .Invalid { reason: "bam aux kind" }
+            }
+        }
+        recs[i].aux_len = aux.len() - recs[i].aux_off
+        if aux.len() > raw_len {
+            fail .Invalid { reason: "bam aux too large" }
+        }
+    }
+    if sr.pos != sr.d.len() {
+        fail .Invalid { reason: "bam aux struct trailing" }
+    }
+    if mm_pos != mm_sec.len() || md_pos != md_sec.len() || ml_pos != ml_sec.len() || rest_pos != rest_sec.len() {
+        fail .Invalid { reason: "bam aux trailing" }
+    }
+
+    // bins
+    let bins = Vec.filled<u16>(n_records, 0)
+    for i in 0..n_records {
+        let rec = recs[i]
+        let rlen = ref_span(cigar[rec.cig_off..rec.cig_off + rec.n_cig.to_u64()])
+        bins[i] = reg2bin(rec.pos.to_i64(), rec.pos.to_i64() + rlen.to_i64())
+    }
+    for j in 0..bin_idx.len() {
+        bins[bin_idx[j].to_u64()] = bin_val[j]
+    }
+
+    // serialize
+    for i in 0..n_records {
+        let rec = recs[i]
+        let ni = rec.name_idx.to_u64()
+        let noff = name_off[ni].to_u64()
+        let nlen = name_len[ni].to_u64()
+        let l_rn = nlen + 1
+        let l_seq = rec.l_seq.to_u64()
+        let seq_bytes = (l_seq + 1) / 2
+        let bs = 32 + l_rn + rec.n_cig.to_u64() * 4 + seq_bytes + l_seq + rec.aux_len
+        if out.len() + bs > raw_len {
+            fail .Invalid { reason: "bam raw length mismatch" }
+        }
+        out.push_u32_le(bs.to_u32())
+        out.push_u32_le(rec.ref_id.to_u32())
+        out.push_u32_le(rec.pos.to_u32())
+        out.push_byte(l_rn.to_u8())
+        out.push_byte(rec.mapq)
+        out.push_u16_le(bins[i])
+        out.push_u16_le(rec.n_cig)
+        out.push_u16_le(rec.flag)
+        out.push_u32_le(rec.l_seq)
+        out.push_u32_le(rec.nref.to_u32())
+        out.push_u32_le(rec.npos.to_u32())
+        out.push_u32_le(rec.tlen.to_u32())
+        out.push_bytes(names_blob.view_of()[noff..noff + nlen])
+        out.push_byte(0)
+        for j in 0..rec.n_cig.to_u64() {
+            out.push_u32_le(cigar[rec.cig_off + j])
+        }
+        if seq_bytes > 0 {
+            out.push_bytes(seq_nib.view_of()[rec.seq_off..rec.seq_off + seq_bytes])
+        }
+        if l_seq > 0 {
+            out.push_bytes(qual.view_of()[rec.qual_off..rec.qual_off + l_seq])
+        }
+        if rec.aux_len > 0 {
+            out.push_bytes(aux.view_of()[rec.aux_off..rec.aux_off + rec.aux_len])
+        }
+    }
+    if out.len() != raw_len {
+        fail .Invalid { reason: "bam raw length mismatch" }
+    }
+    out
+}

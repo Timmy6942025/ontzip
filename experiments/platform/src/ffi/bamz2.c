@@ -1,0 +1,2143 @@
+// BAMZ v2 codec: learned quality model + specialized aux encoders
+#include "bamz2_common.h"
+#include "bamz2_bam.h"
+#include "bamz2_feat.h"
+#ifdef BAMZ2_CLI
+#include <zlib.h>
+#endif
+#include <time.h>
+#include <pthread.h>
+
+#define BAMZ2_VERSION 2
+#define SEC_META 0
+#define SEC_NAMES 1
+#define SEC_CIGAR 2
+#define SEC_QUAL 3
+#define SEC_SEQ 4
+#define SEC_AUX_MM 5
+#define SEC_AUX_MD 6
+#define SEC_AUX_ML 7
+#define SEC_AUX_REST 8
+#define SEC_AUX_STRUCT 9
+#define SEC_MISC 10
+#define N_SECTIONS 11
+#define METHOD_RAW 0
+#define METHOD_ZSTD 1
+#define METHOD_RANGE 2
+#define METHOD_QUAL 3
+#define METHOD_AUX 4
+#define ZSTD_LEVEL 19
+#define COUNT_LIMIT 4096
+
+// ---------- aux token parsing ----------
+typedef struct { uint8_t tag0, tag1, typ; const uint8_t *val; uint32_t vlen; uint32_t raw_len; } Tok;
+static int parse_aux_tokens(const uint8_t *aux, size_t n, Tok *toks, int max_toks) {
+    size_t p = 0; int nt = 0;
+    while (p < n) {
+        if (p + 3 > n || nt >= max_toks) return -1;
+        uint8_t t0 = aux[p], t1 = aux[p+1], typ = aux[p+2]; p += 3;
+        const uint8_t *v = aux + p; uint32_t vlen = 0;
+        if (typ == 'A' || typ == 'c' || typ == 'C') vlen = 1;
+        else if (typ == 's' || typ == 'S') vlen = 2;
+        else if (typ == 'i' || typ == 'I' || typ == 'f') vlen = 4;
+        else if (typ == 'Z' || typ == 'H') {
+            size_t e = p; while (e < n && aux[e] != 0) e++;
+            if (e >= n) return -1;
+            vlen = (uint32_t)(e - p); p = e + 1;
+            toks[nt++] = (Tok){t0, t1, typ, v, vlen, (uint32_t)(3 + vlen + 1)};
+            continue;
+        } else if (typ == 'B') {
+            if (p + 5 > n) return -1;
+            uint8_t st = aux[p]; uint32_t cnt = rd_u32(aux, p + 1); p += 5;
+            size_t sz = (st == 'c' || st == 'C') ? 1 : ((st == 's' || st == 'S') ? 2 : 4);
+            if ((uint64_t)cnt * sz > n - p) return -1;
+            vlen = 5 + cnt * (uint32_t)sz; p += (size_t)cnt * sz;
+            toks[nt++] = (Tok){t0, t1, typ, v, vlen, 3 + vlen};
+            continue;
+        } else return -1;
+        if (p + vlen > n) return -1;
+        p += vlen;
+        toks[nt++] = (Tok){t0, t1, typ, v, vlen, 3 + vlen};
+    }
+    return nt;
+}
+
+static int64_t tok_num_val(const Tok *t) {
+    if (t->typ == 'c') return (int8_t)t->val[0];
+    if (t->typ == 's') return (int16_t)rd_u16(t->val, 0);
+    if (t->typ == 'i') return rd_i32(t->val, 0);
+    if (t->typ == 'C') return t->val[0];
+    if (t->typ == 'S') return rd_u16(t->val, 0);
+    return rd_u32(t->val, 0);
+}
+static uint8_t derive_num_type(int64_t val) {
+    if (val < 0) return (val >= -128) ? 'c' : ((val >= -32768) ? 's' : 'i');
+    return (val <= 255) ? 'C' : ((val <= 65535) ? 'S' : 'I');
+}
+static void buf_put_dec(Buf *out, uint64_t v) {
+    char tmp[24]; int n = 0;
+    if (v == 0) { buf_put(out, '0'); return; }
+    while (v > 0) { tmp[n++] = (char)('0' + (v % 10)); v /= 10; }
+    while (n > 0) buf_put(out, (uint8_t)tmp[--n]);
+}
+// build MD string from cigar/seq/ref (matches Blood build_md)
+static int build_md(const uint32_t *cig, int n_cig, const uint8_t *seq_nib, uint64_t seq_off, uint32_t l_seq,
+                    const uint8_t *ref, uint64_t rlen, int64_t pos, Buf *out) {
+    out->len = 0;
+    int64_t rp = pos; uint64_t sp = 0, mrun = 0;
+    for (int j = 0; j < n_cig; j++) {
+        uint32_t c = cig[j]; int op = c & 15; uint64_t len = c >> 4;
+        if (op == 0 || op == 7 || op == 8) {
+            for (uint64_t k = 0; k < len; k++) {
+                if (sp >= l_seq) return 0;
+                uint8_t nib = (sp & 1) ? (seq_nib[seq_off + (sp >> 1)] & 15) : (seq_nib[seq_off + (sp >> 1)] >> 4);
+                uint8_t rb = b2_nib_base(nib);
+                uint8_t fb = (rp >= 0 && (uint64_t)rp < rlen) ? ref[rp] : 'N';
+                if (rb == fb) mrun++;
+                else { buf_put_dec(out, mrun); buf_put(out, fb); mrun = 0; }
+                rp++; sp++;
+            }
+        } else if (op == 1) sp += len;
+        else if (op == 2) {
+            buf_put_dec(out, mrun); buf_put(out, '^'); mrun = 0;
+            for (uint64_t k = 0; k < len; k++) {
+                uint8_t fb = (rp >= 0 && (uint64_t)rp < rlen) ? ref[rp] : 'N';
+                buf_put(out, fb); rp++;
+            }
+        } else if (op == 3) rp += (int64_t)len;
+        else if (op == 4) sp += len;
+    }
+    buf_put_dec(out, mrun);
+    return 1;
+}
+
+static int is_uuid_name(const uint8_t *nm, uint32_t len) {
+    if (len != 36) return 0;
+    for (uint32_t i = 0; i < 36; i++) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) { if (nm[i] != '-') return 0; }
+        else { uint8_t c = nm[i]; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return 0; }
+    }
+    return 1;
+}
+static int hexval(uint8_t c) { if (c >= '0' && c <= '9') return c - '0'; if (c >= 'a' && c <= 'f') return c - 'a' + 10; if (c >= 'A' && c <= 'F') return c - 'A' + 10; return 0; }
+static void push_uuid_bytes(Buf *out, const uint8_t *nm) {
+    static const int pos[16] = {0,2,4,6, 9,11, 14,16, 19,21, 24,26,28,30,32,34};
+    for (int i = 0; i < 16; i++) buf_put(out, (uint8_t)((hexval(nm[pos[i]]) << 4) | hexval(nm[pos[i]+1])));
+}
+static void push_uuid_str(Buf *out, const uint8_t *b) {
+    static const char *H = "0123456789abcdef";
+    for (int i = 0; i < 16; i++) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) buf_put(out, '-');
+        buf_put(out, (uint8_t)H[b[i] >> 4]); buf_put(out, (uint8_t)H[b[i] & 15]);
+    }
+}
+
+// ---------- aux tag dictionary / schema ----------
+#define K_NUM 0
+#define K_NUM_SIGNED 1
+#define K_FLOAT 2
+#define K_CHAR 3
+#define K_STR 4
+#define K_HEX 5
+#define K_ARR 6
+#define K_MM 7
+#define K_MD 8
+#define K_ML 9
+#define K_F5 10
+#define K_ST 11
+#define K_SA 12
+
+typedef struct { uint8_t t0, t1, kind, mode; } TagDef;
+typedef struct { uint32_t off; uint16_t len; } Schema;
+
+// stream ids for aux
+#define AUXS_MAX 256
+typedef struct { uint16_t tag_id; uint8_t sub; Buf b; } AuxStream;
+typedef struct {
+    TagDef tags[64]; int ntags;
+    Schema schemas[256]; int nschemas;
+    uint8_t *schema_blob; size_t schema_blob_len;
+    AuxStream streams[AUXS_MAX]; int nstreams;
+    Buf struct_stream;
+    Buf mm_hdr; Buf mm_delta; Buf mm_raw;
+    Buf ml1, mlx, ml2, ml_raw;
+    Buf md_raw; Buf md_ref;
+    Buf f5_nums; Buf f5_raw; Buf f5_prefixes;
+    Buf st_vals; Buf st_raw;
+    Buf sa_raw;
+} AuxEnc;
+static AuxStream *aux_stream(AuxEnc *a, int tag_id, uint8_t sub) {
+    for (int i = 0; i < a->nstreams; i++) if (a->streams[i].tag_id == tag_id && a->streams[i].sub == sub) return &a->streams[i];
+    if (a->nstreams >= AUXS_MAX) return NULL;
+    AuxStream *s = &a->streams[a->nstreams++];
+    s->tag_id = (uint16_t)tag_id; s->sub = sub; buf_init(&s->b, 64);
+    return s;
+}
+static int aux_find_tag(AuxEnc *a, uint8_t t0, uint8_t t1) {
+    for (int i = 0; i < a->ntags; i++) if (a->tags[i].t0 == t0 && a->tags[i].t1 == t1) return i;
+    return -1;
+}
+static int aux_add_tag(AuxEnc *a, uint8_t t0, uint8_t t1, uint8_t kind) {
+    if (a->ntags >= 64) return -1;
+    int id = a->ntags++;
+    a->tags[id] = (TagDef){t0, t1, kind, 0};
+    return id;
+}
+static int aux_find_schema(AuxEnc *a, const uint8_t *ids, int n) {
+    for (int i = 0; i < a->nschemas; i++) {
+        if (a->schemas[i].len == n && memcmp(a->schema_blob + a->schemas[i].off, ids, n) == 0) return i;
+    }
+    if (a->nschemas >= 256) return -1;
+    size_t off = a->schema_blob_len;
+    a->schema_blob = (uint8_t*)realloc(a->schema_blob, off + n);
+    memcpy(a->schema_blob + off, ids, n);
+    a->schema_blob_len = off + n;
+    a->schemas[a->nschemas] = (Schema){(uint32_t)off, (uint16_t)n};
+    return a->nschemas++;
+}
+
+// ---------- aux encode ----------
+typedef struct { const uint8_t *name; uint32_t name_len; const uint8_t *md; uint32_t md_len; int rec_idx; } MdRef;
+
+static void pack_stream(Buf *out, const uint8_t *src, size_t n) {
+    Buf c; buf_init(&c, 1024);
+    if (n > 0 && zstd_comp(src, n, &c, ZSTD_LEVEL) == 0 && c.len < n) {
+        buf_put_u32(out, (uint32_t)n); buf_put_u32(out, (uint32_t)c.len); buf_put(out, 1);
+        buf_putn(out, c.p, c.len);
+    } else {
+        buf_put_u32(out, (uint32_t)n); buf_put_u32(out, (uint32_t)n); buf_put(out, 0);
+        buf_putn(out, src, n);
+    }
+    buf_free(&c);
+}
+static int unpack_stream(const uint8_t *sec, size_t sec_len, size_t *pos, Buf *dst) {
+    if (*pos + 9 > sec_len) return -1;
+    uint32_t raw = rd_u32(sec, *pos), comp = rd_u32(sec, *pos + 4); uint8_t method = sec[*pos + 8]; *pos += 9;
+    if (*pos + comp > sec_len) return -1;
+    if (method == 1) {
+        buf_reserve(dst, raw); if (!dst->p) return -1; dst->len = raw;
+        if (ZSTD_decompress(dst->p, dst->cap, sec + *pos, comp) != raw) return -1;
+    } else if (method == 0) {
+        if (comp != raw) return -1;
+        dst->len = 0; buf_putn(dst, sec + *pos, raw);
+    } else return -1;
+    *pos += comp;
+    return 0;
+}
+
+static int aux_encode_block(const uint8_t *raw, const Rec *recs, int n_recs, const uint32_t *cigs,
+                            const RefData *ref, const uint8_t *seq_nib, uint64_t seq_nib_len,
+                            Buf *out_mm, Buf *out_md, Buf *out_ml, Buf *out_rest, Buf *out_struct) {
+    AuxEnc a; memset(&a, 0, sizeof(a));
+    buf_init(&a.struct_stream, 1024);
+    buf_init(&a.mm_hdr, 1024); buf_init(&a.mm_delta, 1<<16); buf_init(&a.mm_raw, 1024);
+    buf_init(&a.ml1, 1<<16); buf_init(&a.mlx, 1024); buf_init(&a.ml2, 1<<16); buf_init(&a.ml_raw, 1024);
+    buf_init(&a.md_raw, 1024); buf_init(&a.md_ref, 1024);
+    buf_init(&a.f5_nums, 1024); buf_init(&a.f5_raw, 1024); buf_init(&a.f5_prefixes, 256);
+    buf_init(&a.st_vals, 1024); buf_init(&a.st_raw, 1024);
+    buf_init(&a.sa_raw, 1024);
+    char mm_headers[16][16]; int n_mm_headers = 0;
+    char f5_prefixes[16][256]; int f5_prefix_lens[16]; int n_f5_prefixes = 0;
+    // pass 1: collect tags, kinds, occurrence counts
+    int tag_max_occ[64]; memset(tag_max_occ, 0, sizeof(tag_max_occ));
+    uint8_t need_typ[64]; memset(need_typ, 0, sizeof(need_typ));
+    Tok toks[128];
+    for (int i = 0; i < n_recs; i++) {
+        const Rec *r = &recs[i];
+        int nt = parse_aux_tokens(raw + r->aux_off, r->aux_len, toks, 128);
+        if (nt < 0) nt = 0;
+        int occ[64]; memset(occ, 0, sizeof(occ));
+        for (int j = 0; j < nt; j++) {
+            Tok *t = &toks[j];
+            int id = aux_find_tag(&a, t->tag0, t->tag1);
+            uint8_t kind;
+            if (t->tag0 == 'M' && t->tag1 == 'M') kind = K_MM;
+            else if (t->tag0 == 'M' && t->tag1 == 'D') kind = K_MD;
+            else if (t->tag0 == 'M' && t->tag1 == 'L') kind = K_ML;
+            else if (t->tag0 == 'f' && t->tag1 == '5') kind = K_F5;
+            else if (t->tag0 == 's' && t->tag1 == 't') kind = K_ST;
+            else if (t->tag0 == 'S' && t->tag1 == 'A') kind = K_SA;
+            else if (t->typ == 'A') kind = K_CHAR;
+            else if (t->typ == 'f') kind = K_FLOAT;
+            else if (t->typ == 'Z') kind = K_STR;
+            else if (t->typ == 'H') kind = K_HEX;
+            else if (t->typ == 'B') kind = K_ARR;
+            else if (t->typ == 'c' || t->typ == 's' || t->typ == 'i') kind = K_NUM_SIGNED;
+            else kind = K_NUM;
+            if (id < 0) id = aux_add_tag(&a, t->tag0, t->tag1, kind);
+            else if (kind == K_NUM_SIGNED && a.tags[id].kind == K_NUM) a.tags[id].kind = K_NUM_SIGNED;
+            if (id < 0) return -1;
+            if ((kind == K_NUM || kind == K_NUM_SIGNED) && derive_num_type(tok_num_val(t)) != t->typ) need_typ[id] = 1;
+            occ[id]++;
+        }
+        for (int id = 0; id < a.ntags; id++) if (occ[id] > tag_max_occ[id]) tag_max_occ[id] = occ[id];
+    }
+    for (int id = 0; id < a.ntags; id++) {
+        uint8_t k = a.tags[id].kind;
+        if ((k == K_NUM || k == K_NUM_SIGNED) && tag_max_occ[id] == 2) a.tags[id].mode = 1;
+        if (need_typ[id]) a.tags[id].mode |= 2;
+    }
+    // pass 2: encode
+    MdRef *md_refs = (MdRef*)malloc(sizeof(MdRef) * (n_recs + 1)); int n_md_refs = 0;
+    Buf md_calc; buf_init(&md_calc, 1024);
+    uint8_t *md_strs = NULL; size_t md_strs_len = 0, md_strs_cap = 0;
+    uint8_t *md_off = (uint8_t*)calloc(n_recs + 1, 4); // offset into md_strs per record (0 = none)
+    uint32_t *md_len_arr = (uint32_t*)calloc(n_recs + 1, 4);
+    for (int i = 0; i < n_recs; i++) {
+        const Rec *r = &recs[i];
+        int nt = parse_aux_tokens(raw + r->aux_off, r->aux_len, toks, 128);
+        if (nt < 0) nt = 0;
+        uint8_t ids[128];
+        for (int j = 0; j < nt; j++) { int tid = aux_find_tag(&a, toks[j].tag0, toks[j].tag1); if (tid < 0) return -1; ids[j] = (uint8_t)tid; }
+        int sid = aux_find_schema(&a, ids, nt);
+        buf_put_varint(&a.struct_stream, (uint64_t)sid);
+        int occ_seen[64]; memset(occ_seen, 0, sizeof(occ_seen));
+        int64_t first_val[64]; memset(first_val, 0, sizeof(first_val));
+        int mm_ndeltas[4]; int n_mm_toks = 0;
+        int mm_ndeltas_pre[4]; int n_mm_pre = 0;
+        for (int j = 0; j < nt && n_mm_pre < 4; j++) {
+            if (toks[j].tag0 == 'M' && toks[j].tag1 == 'M') {
+                const uint8_t *ms = toks[j].val; uint32_t ml = toks[j].vlen; uint32_t p = 0;
+                while (p < ml && n_mm_pre < 4) {
+                    uint32_t e = p; while (e < ml && ms[e] != ';') e++;
+                    int commas = 0; for (uint32_t k = p; k < e; k++) if (ms[k] == ',') commas++;
+                    mm_ndeltas_pre[n_mm_pre++] = commas >= 2 ? commas - 1 : 0;
+                    p = e + 1;
+                }
+            }
+        }
+        const uint8_t *prev_mm_deltas = NULL; uint32_t prev_mm_deltas_len = 0;
+        for (int j = 0; j < nt; j++) {
+            Tok *t = &toks[j];
+            int id = ids[j]; TagDef *td = &a.tags[id]; uint8_t kind = td->kind;
+            int oc = occ_seen[id]++;
+            if (kind == K_NUM || kind == K_NUM_SIGNED) {
+                int64_t val = tok_num_val(t);
+                if ((td->mode & 1) && oc == 1) {
+                    AuxStream *s = aux_stream(&a, id, 1);
+                    buf_put_varint(&s->b, zigzag64(val - first_val[id]));
+                    if (td->mode & 2) { AuxStream *s0 = aux_stream(&a, id, 0); buf_put(&s0->b, t->typ); }
+                } else {
+                    AuxStream *s = aux_stream(&a, id, 0);
+                    buf_put_varint(&s->b, kind == K_NUM_SIGNED ? zigzag64(val) : (uint64_t)val);
+                    if (td->mode & 2) buf_put(&s->b, t->typ);
+                }
+                if (oc == 0) first_val[id] = val;
+            } else if (kind == K_FLOAT || kind == K_CHAR) {
+                AuxStream *s = aux_stream(&a, id, 0);
+                buf_putn(&s->b, t->val, t->vlen);
+            } else if (kind == K_STR || kind == K_HEX) {
+                buf_put_varint(&a.struct_stream, t->vlen);
+                AuxStream *s = aux_stream(&a, id, 0);
+                buf_putn(&s->b, t->val, t->vlen);
+            } else if (kind == K_ARR) {
+                buf_put(&a.struct_stream, t->val[0]);
+                buf_put_varint(&a.struct_stream, rd_u32(t->val, 1));
+                AuxStream *s = aux_stream(&a, id, 0);
+                buf_putn(&s->b, t->val + 5, t->vlen - 5);
+            } else if (kind == K_MM) {
+                const uint8_t *s = t->val; uint32_t sl = t->vlen;
+                int canonical = (sl > 0 && s[sl-1] == ';');
+                int nparts = 0; int part_hdr_id[8]; uint64_t part_mode[8]; int part_has_mode[8]; int part_nd[8];
+                Buf deltas; buf_init(&deltas, 256);
+                Buf chk; buf_init(&chk, sl + 16);
+                if (canonical) {
+                    uint32_t p = 0;
+                    while (p < sl) {
+                        uint32_t e = p; while (e < sl && s[e] != ';') e++;
+                        if (e >= sl) { canonical = 0; break; }
+                        uint32_t q = p; while (q < e && s[q] != ',') q++;
+                        uint32_t hlen = q - p;
+                        if (hlen == 0 || hlen >= 16 || nparts >= 8) { canonical = 0; break; }
+                        int hid = -1;
+                        for (int h = 0; h < n_mm_headers; h++) if (strlen(mm_headers[h]) == hlen && memcmp(mm_headers[h], s + p, hlen) == 0) { hid = h; break; }
+                        if (hid < 0) { if (n_mm_headers >= 16) { canonical = 0; break; } memcpy(mm_headers[n_mm_headers], s + p, hlen); mm_headers[n_mm_headers][hlen] = 0; hid = n_mm_headers++; }
+                        part_hdr_id[nparts] = hid;
+                        buf_putn(&chk, s + p, hlen);
+                        uint64_t mode = 0; int has_mode = 0; int nd = 0;
+                        if (q < e) {
+                            has_mode = 1;
+                            uint32_t m0 = q + 1; uint32_t m1 = m0; while (m1 < e && s[m1] != ',') m1++;
+                            if (m1 == m0 || m1 - m0 > 9) { canonical = 0; break; }
+                            for (uint32_t k = m0; k < m1; k++) { if (s[k] < '0' || s[k] > '9') { canonical = 0; break; } mode = mode * 10 + (s[k] - '0'); }
+                            if (!canonical) break;
+                            buf_put(&chk, ','); buf_putn(&chk, s + m0, m1 - m0);
+                            q = m1;
+                            while (q < e) {
+                                if (s[q] != ',') { canonical = 0; break; }
+                                q++;
+                                uint32_t d0 = q; uint64_t dv = 0;
+                                while (q < e && s[q] != ',') { if (s[q] < '0' || s[q] > '9') { canonical = 0; break; } dv = dv * 10 + (s[q] - '0'); if (dv > 1000000000ULL) { canonical = 0; break; } q++; }
+                                if (!canonical || q == d0) { canonical = 0; break; }
+                                buf_put_varint(&deltas, dv);
+                                buf_put(&chk, ','); buf_putn(&chk, s + d0, q - d0);
+                                nd++;
+                            }
+                            if (!canonical) break;
+                        }
+                        buf_put(&chk, ';');
+                        part_mode[nparts] = mode; part_has_mode[nparts] = has_mode; part_nd[nparts] = nd; nparts++;
+                        p = e + 1;
+                    }
+                    if (canonical && (chk.len != sl || memcmp(chk.p, s, sl) != 0)) canonical = 0;
+                }
+                buf_free(&chk);
+                if (!canonical) {
+                    buf_put(&a.struct_stream, 1);
+                    buf_put_varint(&a.struct_stream, sl);
+                    buf_putn(&a.mm_raw, s, sl);
+                    buf_free(&deltas);
+                    if (prev_mm_deltas) { free((void*)prev_mm_deltas); prev_mm_deltas = NULL; prev_mm_deltas_len = 0; }
+                    {
+                        uint32_t p = 0;
+                        while (p < sl && n_mm_toks < 4) {
+                            uint32_t e = p; while (e < sl && s[e] != ';') e++;
+                            int commas = 0; for (uint32_t k = p; k < e; k++) if (s[k] == ',') commas++;
+                            mm_ndeltas[n_mm_toks++] = commas >= 2 ? commas - 1 : 0;
+                            p = e + 1;
+                        }
+                    }
+                } else {
+                    int same = (prev_mm_deltas && prev_mm_deltas_len == deltas.len && memcmp(prev_mm_deltas, deltas.p, deltas.len) == 0);
+                    uint8_t flag = same ? 2 : 0;
+                    buf_put(&a.struct_stream, flag);
+                    int total_nd = 0;
+                    for (int pi = 0; pi < nparts; pi++) total_nd += part_nd[pi];
+                    buf_put_varint(&a.struct_stream, (uint64_t)nparts);
+                    buf_put_varint(&a.struct_stream, (uint64_t)total_nd);
+                    for (int pi = 0; pi < nparts; pi++) {
+                        buf_put(&a.mm_hdr, (uint8_t)part_hdr_id[pi]);
+                        buf_put(&a.mm_hdr, (uint8_t)part_has_mode[pi]);
+                        buf_put_varint(&a.mm_hdr, part_mode[pi]);
+                        buf_put_varint(&a.mm_hdr, (uint64_t)part_nd[pi]);
+                    }
+                    if (!same) buf_putn(&a.mm_delta, deltas.p, deltas.len);
+                    if (prev_mm_deltas) free((void*)prev_mm_deltas);
+                    prev_mm_deltas = (const uint8_t*)malloc(deltas.len ? deltas.len : 1);
+                    memcpy((void*)prev_mm_deltas, deltas.p, deltas.len); prev_mm_deltas_len = (uint32_t)deltas.len;
+                    buf_free(&deltas);
+                    for (int pi = 0; pi < nparts; pi++) { if (n_mm_toks < 4) mm_ndeltas[n_mm_toks] = part_nd[pi]; n_mm_toks++; }
+                }
+            } else if (kind == K_ML) {
+                uint8_t st = t->val[0]; uint32_t cnt = rd_u32(t->val, 1);
+                const uint8_t *data = t->val + 5; uint32_t dlen = t->vlen - 5;
+                int ok = (st == 'C' && cnt == dlen && n_mm_toks == 2 && cnt == (uint32_t)(mm_ndeltas[0] + mm_ndeltas[1] + 2));
+                if (ok) {
+                    buf_put(&a.struct_stream, 0);
+                    int n1 = mm_ndeltas[0], n2 = mm_ndeltas[1];
+                    buf_putn(&a.ml1, data, n1);
+                    buf_putn(&a.mlx, data + n1, 2);
+                    buf_putn(&a.ml2, data + n1 + 2, n2);
+                } else {
+                    buf_put(&a.struct_stream, 1);
+                    buf_put(&a.struct_stream, st);
+                    buf_put_varint(&a.struct_stream, cnt);
+                    buf_putn(&a.ml_raw, data, dlen);
+                }
+            } else if (kind == K_MD) {
+                // reconstruct
+                int ok = 0;
+                if (r->l_seq > 0 && r->pos >= 0 && ref && r->ref_id >= 0 && (uint32_t)r->ref_id < ref->n_map) {
+                    uint16_t c = ref->ref_map[r->ref_id];
+                    if (c != 0xFFFF && c < ref->n_ref) {
+                        const uint8_t *rs = ref->seq + ref->seq_off[c]; uint64_t rlen = ref->seq_len_arr[c];
+                        if (build_md(cigs + r->cig_off, r->n_cig, seq_nib, r->seq_off, r->l_seq, rs, rlen, r->pos, &md_calc)) {
+                            if (md_calc.len == t->vlen && memcmp(md_calc.p, t->val, t->vlen) == 0) ok = 1;
+                        }
+                    }
+                }
+                if (ok) {
+                    buf_put(&a.struct_stream, 0);
+                } else {
+                    // look for earlier same-name same-MD record
+                    const uint8_t *nm = raw + r->name_off; uint32_t nml = r->name_len;
+                    int found = -1;
+                    for (int k = n_md_refs - 1; k >= 0; k--) {
+                        if (md_refs[k].name_len == nml && memcmp(md_refs[k].name, nm, nml) == 0 && md_refs[k].md_len == t->vlen && memcmp(md_refs[k].md, t->val, t->vlen) == 0) { found = md_refs[k].rec_idx; break; }
+                    }
+                    if (found >= 0) {
+                        buf_put(&a.struct_stream, 1);
+                        buf_put_varint(&a.struct_stream, (uint64_t)(i - found));
+                    } else {
+                        buf_put(&a.struct_stream, 2);
+                        buf_put_varint(&a.struct_stream, t->vlen);
+                        buf_putn(&a.md_raw, t->val, t->vlen);
+                    }
+                }
+                md_refs[n_md_refs++] = (MdRef){raw + r->name_off, r->name_len, t->val, t->vlen, i};
+            } else if (kind == K_F5) {
+                const uint8_t *s = t->val; uint32_t sl = t->vlen;
+                int ok = 0; uint32_t num = 0; uint32_t plen = 0;
+                if (sl > 5 && memcmp(s + sl - 5, ".pod5", 5) == 0) {
+                    uint32_t e = sl - 5; uint32_t d0 = e;
+                    while (d0 > 0 && s[d0-1] >= '0' && s[d0-1] <= '9') d0--;
+                    if (d0 < e && e - d0 <= 9 && d0 <= 255) {
+                        uint64_t v = 0; for (uint32_t k = d0; k < e; k++) v = v * 10 + (s[k] - '0');
+                        num = (uint32_t)v; plen = d0; ok = 1;
+                    }
+                }
+                if (ok) {
+                    int pid = -1;
+                    for (int k = 0; k < n_f5_prefixes; k++) if (f5_prefix_lens[k] == (int)plen && memcmp(f5_prefixes[k], s, plen) == 0) { pid = k; break; }
+                    if (pid < 0 && n_f5_prefixes < 16) { memcpy(f5_prefixes[n_f5_prefixes], s, plen); f5_prefix_lens[n_f5_prefixes] = (int)plen; pid = n_f5_prefixes++; }
+                    if (pid >= 0) {
+                        buf_put(&a.struct_stream, 0);
+                        buf_put(&a.struct_stream, (uint8_t)pid);
+                        buf_put_varint(&a.f5_nums, num);
+                    } else ok = 0;
+                }
+                if (!ok) {
+                    buf_put(&a.struct_stream, 1);
+                    buf_put_varint(&a.struct_stream, sl);
+                    buf_putn(&a.f5_raw, s, sl);
+                }
+            } else if (kind == K_ST) {
+                const uint8_t *s = t->val; uint32_t sl = t->vlen;
+                int ok = 0; int64_t day = 0; uint64_t tod_ms = 0; int flen = 0;
+                // YYYY-MM-DDTHH:MM:SS.<1-3 digits>+00:00
+                if (sl >= 20 + 6 + 2 && s[4] == '-' && s[7] == '-' && s[10] == 'T' && s[13] == ':' && s[16] == ':' && s[19] == '.' && memcmp(s + sl - 6, "+00:00", 6) == 0) {
+                    int digits_ok = 1;
+                    for (int k = 0; k < 19; k++) if (k != 4 && k != 7 && k != 10 && k != 13 && k != 16 && (s[k] < '0' || s[k] > '9')) digits_ok = 0;
+                    int y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
+                    int mo = (s[5]-'0')*10 + (s[6]-'0'), d = (s[8]-'0')*10 + (s[9]-'0');
+                    int hh = (s[11]-'0')*10 + (s[12]-'0'), mi = (s[14]-'0')*10 + (s[15]-'0'), ss = (s[17]-'0')*10 + (s[18]-'0');
+                    uint32_t f0 = 20, f1 = sl - 6; flen = (int)(f1 - f0);
+                    if (digits_ok && flen >= 1 && flen <= 3 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && hh < 24 && mi < 60 && ss < 60) {
+                        int fv = 0; int fok = 1;
+                        for (uint32_t k = f0; k < f1; k++) { if (s[k] < '0' || s[k] > '9') fok = 0; fv = fv * 10 + (s[k] - '0'); }
+                        if (fok) {
+                            // days since 1970-01-01 (civil algorithm)
+                            int yy = y - (mo <= 2); int era = (yy >= 0 ? yy : yy - 399) / 400; int yoe = yy - era * 400;
+                            int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1; int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+                            day = (int64_t)era * 146097 + doe - 719468;
+                            int ms = fv; if (flen == 1) ms *= 100; else if (flen == 2) ms *= 10;
+                            tod_ms = (uint64_t)(hh * 3600 + mi * 60 + ss) * 1000 + ms;
+                            ok = 1;
+                        }
+                    }
+                }
+                if (ok) {
+                    buf_put(&a.struct_stream, 0);
+                    buf_put_varint(&a.st_vals, zigzag64(day));
+                    buf_put_varint(&a.st_vals, (tod_ms << 2) | (uint64_t)(flen - 1));
+                } else {
+                    buf_put(&a.struct_stream, 1);
+                    buf_put_varint(&a.struct_stream, sl);
+                    buf_putn(&a.st_raw, s, sl);
+                }
+            } else if (kind == K_SA) {
+                buf_put_varint(&a.struct_stream, t->vlen);
+                buf_putn(&a.sa_raw, t->val, t->vlen);
+            }
+        }
+        if (prev_mm_deltas) { free((void*)prev_mm_deltas); prev_mm_deltas = NULL; }
+    }
+    // ---- assemble AUX_STRUCT ----
+    {
+        Buf raw_s; buf_init(&raw_s, 4096);
+        buf_put(&raw_s, (uint8_t)a.ntags);
+        for (int i = 0; i < a.ntags; i++) { buf_put(&raw_s, a.tags[i].t0); buf_put(&raw_s, a.tags[i].t1); buf_put(&raw_s, a.tags[i].kind); buf_put(&raw_s, a.tags[i].mode); }
+        buf_put_u16(&raw_s, (uint16_t)a.nschemas);
+        for (int i = 0; i < a.nschemas; i++) {
+            buf_put(&raw_s, (uint8_t)a.schemas[i].len);
+            buf_putn(&raw_s, a.schema_blob + a.schemas[i].off, a.schemas[i].len);
+        }
+        buf_putn(&raw_s, a.struct_stream.p, a.struct_stream.len);
+        if (zstd_comp(raw_s.p, raw_s.len, out_struct, ZSTD_LEVEL) != 0) { out_struct->len = 0; buf_putn(out_struct, raw_s.p, raw_s.len); }
+        buf_free(&raw_s);
+    }
+    // ---- assemble AUX_MM ----
+    {
+        Buf raw_m; buf_init(&raw_m, 4096);
+        buf_put(&raw_m, (uint8_t)n_mm_headers);
+        for (int i = 0; i < n_mm_headers; i++) { uint8_t l = (uint8_t)strlen(mm_headers[i]); buf_put(&raw_m, l); buf_putn(&raw_m, mm_headers[i], l); }
+        pack_stream(&raw_m, a.mm_hdr.p, a.mm_hdr.len);
+        pack_stream(&raw_m, a.mm_delta.p, a.mm_delta.len);
+        pack_stream(&raw_m, a.mm_raw.p, a.mm_raw.len);
+        buf_putn(out_mm, raw_m.p, raw_m.len);
+        buf_free(&raw_m);
+    }
+    // ---- assemble AUX_ML ----
+    {
+        Buf raw_l; buf_init(&raw_l, 4096);
+        pack_stream(&raw_l, a.ml1.p, a.ml1.len);
+        pack_stream(&raw_l, a.mlx.p, a.mlx.len);
+        pack_stream(&raw_l, a.ml2.p, a.ml2.len);
+        pack_stream(&raw_l, a.ml_raw.p, a.ml_raw.len);
+        buf_putn(out_ml, raw_l.p, raw_l.len);
+        buf_free(&raw_l);
+    }
+    // ---- assemble AUX_MD ----
+    {
+        if (zstd_comp(a.md_raw.p, a.md_raw.len, out_md, ZSTD_LEVEL) != 0) { out_md->len = 0; buf_putn(out_md, a.md_raw.p, a.md_raw.len); }
+    }
+    // ---- assemble AUX_REST ----
+    {
+        // add special streams: f5 prefix table as stream (tag 0xFFFE, sub 0); f5 nums/raw, st vals/raw, sa raw
+        int f5_id = aux_find_tag(&a, 'f', '5'); int st_id = aux_find_tag(&a, 's', 't'); int sa_id = aux_find_tag(&a, 'S', 'A');
+        if (f5_id >= 0) { AuxStream *s = aux_stream(&a, f5_id, 0); buf_putn(&s->b, a.f5_nums.p, a.f5_nums.len); s = aux_stream(&a, f5_id, 1); buf_putn(&s->b, a.f5_raw.p, a.f5_raw.len); }
+        if (st_id >= 0) { AuxStream *s = aux_stream(&a, st_id, 0); buf_putn(&s->b, a.st_vals.p, a.st_vals.len); s = aux_stream(&a, st_id, 1); buf_putn(&s->b, a.st_raw.p, a.st_raw.len); }
+        if (sa_id >= 0) { AuxStream *s = aux_stream(&a, sa_id, 0); buf_putn(&s->b, a.sa_raw.p, a.sa_raw.len); }
+        Buf raw_r; buf_init(&raw_r, 4096);
+        buf_put(&raw_r, (uint8_t)n_f5_prefixes);
+        for (int i = 0; i < n_f5_prefixes; i++) { buf_put(&raw_r, (uint8_t)f5_prefix_lens[i]); buf_putn(&raw_r, f5_prefixes[i], f5_prefix_lens[i]); }
+        buf_put_u16(&raw_r, (uint16_t)a.nstreams);
+        // compress each stream
+        Buf comp; buf_init(&comp, 4096);
+        uint32_t *clens = (uint32_t*)malloc(4 * (a.nstreams + 1));
+        uint8_t *methods = (uint8_t*)malloc(a.nstreams + 1);
+        for (int i = 0; i < a.nstreams; i++) {
+            AuxStream *s = &a.streams[i];
+            if (s->b.len == 0) { clens[i] = 0; methods[i] = 0; continue; }
+            comp.len = 0;
+            if (zstd_comp(s->b.p, s->b.len, &comp, ZSTD_LEVEL) == 0 && comp.len < s->b.len) { clens[i] = (uint32_t)comp.len; methods[i] = 1; }
+            else { clens[i] = (uint32_t)s->b.len; methods[i] = 0; }
+        }
+        for (int i = 0; i < a.nstreams; i++) {
+            AuxStream *s = &a.streams[i];
+            buf_put_u16(&raw_r, s->tag_id); buf_put(&raw_r, s->sub); buf_put(&raw_r, methods[i]);
+            buf_put_u32(&raw_r, (uint32_t)s->b.len); buf_put_u32(&raw_r, clens[i]);
+        }
+        for (int i = 0; i < a.nstreams; i++) {
+            AuxStream *s = &a.streams[i];
+            if (clens[i] == 0) continue;
+            if (methods[i] == 1) { comp.len = 0; zstd_comp(s->b.p, s->b.len, &comp, ZSTD_LEVEL); buf_putn(&raw_r, comp.p, comp.len); }
+            else buf_putn(&raw_r, s->b.p, s->b.len);
+        }
+        free(clens); free(methods); buf_free(&comp);
+        if (zstd_comp(raw_r.p, raw_r.len, out_rest, ZSTD_LEVEL) != 0) { out_rest->len = 0; buf_putn(out_rest, raw_r.p, raw_r.len); }
+        buf_free(&raw_r);
+    }
+    // cleanup
+    for (int i = 0; i < a.nstreams; i++) buf_free(&a.streams[i].b);
+    buf_free(&a.struct_stream); buf_free(&a.mm_hdr); buf_free(&a.mm_delta); buf_free(&a.mm_raw);
+    buf_free(&a.ml1); buf_free(&a.mlx); buf_free(&a.ml2); buf_free(&a.ml_raw);
+    buf_free(&a.md_raw); buf_free(&a.md_ref); buf_free(&a.f5_nums); buf_free(&a.f5_raw); buf_free(&a.f5_prefixes);
+    buf_free(&a.st_vals); buf_free(&a.st_raw); buf_free(&a.sa_raw);
+    free(a.schema_blob); free(md_refs); free(md_off); free(md_len_arr); free(md_strs); buf_free(&md_calc);
+    return 0;
+}
+
+// ---------- aux decode ----------
+typedef struct { const uint8_t *p; size_t len, pos; } Cur;
+static inline uint64_t cur_varint(Cur *c) {
+    uint64_t v = 0; int sh = 0;
+    while (c->pos < c->len) {
+        uint8_t b = c->p[c->pos++];
+        v |= (uint64_t)(b & 127) << sh;
+        if (!(b & 128)) return v;
+        sh += 7; if (sh > 63) break;
+    }
+    c->pos = c->len; return 0;
+}
+static inline const uint8_t *cur_take(Cur *c, size_t n) {
+    if (n > c->len - c->pos) { c->pos = c->len; return NULL; }
+    const uint8_t *r = c->p + c->pos; c->pos += n; return r;
+}
+
+typedef struct { uint16_t tag_id; uint8_t sub; uint8_t method; uint32_t raw_len, comp_len; uint8_t *raw; Cur cur; } DecStream;
+
+static int aux_decode_block(const uint8_t *sec_mm, size_t mm_len, const uint8_t *sec_md, size_t md_len,
+                            const uint8_t *sec_ml, size_t ml_len, const uint8_t *sec_rest, size_t rest_len,
+                            const uint8_t *sec_struct, size_t struct_len,
+                            int n_recs, const Rec *recs, const uint32_t *cigs, const RefData *ref,
+                            const uint8_t *seq_nib, uint64_t seq_nib_len,
+                            const uint8_t *names_blob, const uint32_t *name_off, const uint16_t *name_len, const uint32_t *rec_name_idx,
+                            Buf *aux_out, uint32_t *aux_off_arr, uint32_t *aux_len_arr) {
+    // decompress sections (raw_len unknown: use zstd frame content size)
+    int rc = -1;
+    Buf b_struct, b_mm, b_md, b_ml, b_rest;
+    buf_init(&b_struct, 4096); buf_init(&b_mm, 4096); buf_init(&b_md, 4096); buf_init(&b_ml, 4096); buf_init(&b_rest, 4096);
+    Buf b_mm_hdr, b_mm_delta, b_mm_raw, b_ml1, b_mlx, b_ml2, b_mlraw;
+    buf_init(&b_mm_hdr, 1024); buf_init(&b_mm_delta, 4096); buf_init(&b_mm_raw, 1024);
+    buf_init(&b_ml1, 4096); buf_init(&b_mlx, 256); buf_init(&b_ml2, 4096); buf_init(&b_mlraw, 256);
+    uint8_t *schema_ids = NULL; int schema_off[256], schema_len[256];
+    size_t schema_total = 0;
+    DecStream ds[AUXS_MAX]; memset(ds, 0, sizeof(ds));
+    int nstreams = 0;
+    Buf md_store; buf_init(&md_store, 4096);
+    uint32_t *md_off = NULL, *md_len_arr = NULL;
+    uint64_t *prev_mm_deltas = NULL; size_t prev_mm_cap = 0;
+    int prev_mm_nd = 0;
+    Buf rec_aux; buf_init(&rec_aux, 256);
+    Buf md_calc; buf_init(&md_calc, 1024);
+    #define DECOMP_SEC(src, srclen, dst) do { \
+        unsigned long long fcs = ZSTD_getFrameContentSize((src), (srclen)); \
+        if (fcs == ZSTD_CONTENTSIZE_ERROR || fcs == ZSTD_CONTENTSIZE_UNKNOWN || fcs > (1ULL<<31)) goto done; \
+        buf_reserve(&(dst), (size_t)fcs); if (!(dst).p) goto done; (dst).len = (size_t)fcs; \
+        if (ZSTD_decompress((dst).p, (dst).cap, (src), (srclen)) != (size_t)fcs) goto done; \
+    } while(0)
+    DECOMP_SEC(sec_struct, struct_len, b_struct);
+    b_mm.len = 0; buf_putn(&b_mm, sec_mm, mm_len);
+    DECOMP_SEC(sec_md, md_len, b_md);
+    b_ml.len = 0; buf_putn(&b_ml, sec_ml, ml_len);
+    DECOMP_SEC(sec_rest, rest_len, b_rest);
+    #undef DECOMP_SEC
+    // parse struct
+    Cur cs = { b_struct.p, b_struct.len, 0 };
+    if (cs.len < 1) goto done;
+    int ntags = b_struct.p[cs.pos++];
+    if (ntags > 64) goto done;
+    TagDef tags[64];
+    for (int i = 0; i < ntags; i++) {
+        if (cs.pos + 4 > cs.len) goto done;
+        tags[i].t0 = b_struct.p[cs.pos]; tags[i].t1 = b_struct.p[cs.pos+1]; tags[i].kind = b_struct.p[cs.pos+2]; tags[i].mode = b_struct.p[cs.pos+3]; cs.pos += 4;
+    }
+    if (cs.pos + 2 > cs.len) goto done;
+    int nschemas = rd_u16(b_struct.p, cs.pos); cs.pos += 2;
+    if (nschemas > 256) goto done;
+    for (int i = 0; i < nschemas; i++) {
+        if (cs.pos + 1 > cs.len) goto done;
+        int l = b_struct.p[cs.pos++];
+        if (cs.pos + l > cs.len) goto done;
+        schema_off[i] = (int)schema_total; schema_len[i] = l;
+        schema_ids = (uint8_t*)realloc(schema_ids, schema_total + l);
+        if (!schema_ids) goto done;
+        memcpy(schema_ids + schema_total, b_struct.p + cs.pos, l); schema_total += l; cs.pos += l;
+    }
+    Cur cstruct = { b_struct.p + cs.pos, b_struct.len - cs.pos, 0 };
+    // parse MM
+    Cur cmm = { b_mm.p, b_mm.len, 0 };
+    char mm_headers[16][16]; int n_mm_headers = 0;
+    if (cmm.len < 1) goto done;
+    n_mm_headers = b_mm.p[cmm.pos++];
+    if (n_mm_headers > 16) goto done;
+    for (int i = 0; i < n_mm_headers; i++) {
+        if (cmm.pos + 1 > cmm.len) goto done;
+        int l = b_mm.p[cmm.pos++]; if (l >= 16 || cmm.pos + l > cmm.len) goto done;
+        memcpy(mm_headers[i], b_mm.p + cmm.pos, l); mm_headers[i][l] = 0; cmm.pos += l;
+    }
+    if (unpack_stream(b_mm.p, b_mm.len, &cmm.pos, &b_mm_hdr) != 0) goto done;
+    if (unpack_stream(b_mm.p, b_mm.len, &cmm.pos, &b_mm_delta) != 0) goto done;
+    if (unpack_stream(b_mm.p, b_mm.len, &cmm.pos, &b_mm_raw) != 0) goto done;
+    if (cmm.pos != cmm.len) goto done;
+    Cur cmm_hdr = { b_mm_hdr.p, b_mm_hdr.len, 0 };
+    Cur cmm_delta = { b_mm_delta.p, b_mm_delta.len, 0 };
+    Cur cmm_raw = { b_mm_raw.p, b_mm_raw.len, 0 };
+    // parse ML
+    size_t mlpos = 0;
+    if (unpack_stream(b_ml.p, b_ml.len, &mlpos, &b_ml1) != 0) goto done;
+    if (unpack_stream(b_ml.p, b_ml.len, &mlpos, &b_mlx) != 0) goto done;
+    if (unpack_stream(b_ml.p, b_ml.len, &mlpos, &b_ml2) != 0) goto done;
+    if (unpack_stream(b_ml.p, b_ml.len, &mlpos, &b_mlraw) != 0) goto done;
+    if (mlpos != b_ml.len) goto done;
+    Cur cml1 = { b_ml1.p, b_ml1.len, 0 };
+    Cur cmlx = { b_mlx.p, b_mlx.len, 0 };
+    Cur cml2 = { b_ml2.p, b_ml2.len, 0 };
+    Cur cmlraw = { b_mlraw.p, b_mlraw.len, 0 };
+    // parse MD
+    Cur cmd_raw = { b_md.p, b_md.len, 0 };
+    // parse REST
+    Cur crest = { b_rest.p, b_rest.len, 0 };
+    if (crest.len < 1) goto done;
+    int n_f5p = b_rest.p[crest.pos++];
+    if (n_f5p > 16) goto done;
+    char f5_prefixes[16][256]; int f5_plen[16];
+    for (int i = 0; i < n_f5p; i++) {
+        if (crest.pos + 1 > crest.len) goto done;
+        int l = b_rest.p[crest.pos++]; if (l > 255 || crest.pos + l > crest.len) goto done;
+        memcpy(f5_prefixes[i], b_rest.p + crest.pos, l); f5_plen[i] = l; crest.pos += l;
+    }
+    if (crest.pos + 2 > crest.len) goto done;
+    int ns = rd_u16(b_rest.p, crest.pos); crest.pos += 2;
+    if (ns > AUXS_MAX) goto done;
+    nstreams = ns;
+    for (int i = 0; i < nstreams; i++) {
+        if (crest.pos + 12 > crest.len) goto done;
+        ds[i].tag_id = (uint16_t)rd_u16(b_rest.p, crest.pos); ds[i].sub = b_rest.p[crest.pos+2]; ds[i].method = b_rest.p[crest.pos+3];
+        ds[i].raw_len = rd_u32(b_rest.p, crest.pos+4); ds[i].comp_len = rd_u32(b_rest.p, crest.pos+8); crest.pos += 12;
+    }
+    for (int i = 0; i < nstreams; i++) {
+        if (crest.pos + ds[i].comp_len > crest.len) goto done;
+        const uint8_t *src = b_rest.p + crest.pos; crest.pos += ds[i].comp_len;
+        ds[i].raw = (uint8_t*)malloc(ds[i].raw_len ? ds[i].raw_len : 1);
+        if (!ds[i].raw) goto done;
+        if (ds[i].method == 1) {
+            if (ZSTD_decompress(ds[i].raw, ds[i].raw_len, src, ds[i].comp_len) != ds[i].raw_len) goto done;
+        } else {
+            if (ds[i].comp_len != ds[i].raw_len) goto done;
+            memcpy(ds[i].raw, src, ds[i].raw_len);
+        }
+        ds[i].cur = (Cur){ ds[i].raw, ds[i].raw_len, 0 };
+    }
+    // per-record decode
+    // md string storage per record: offsets into md_store buffer
+    md_off = (uint32_t*)calloc(n_recs + 1, 4); md_len_arr = (uint32_t*)calloc(n_recs + 1, 4);
+    if (!md_off || !md_len_arr) goto done;
+    for (int i = 0; i < n_recs; i++) {
+        const Rec *r = &recs[i];
+        rec_aux.len = 0;
+        uint64_t sid = cur_varint(&cstruct);
+        if (sid >= (uint64_t)nschemas) goto done;
+        int nt = schema_len[sid]; const uint8_t *ids = schema_ids + schema_off[sid];
+        int occ_seen[64]; memset(occ_seen, 0, sizeof(occ_seen));
+        int64_t first_val[64]; memset(first_val, 0, sizeof(first_val));
+        int mm_ndeltas[4]; int n_mm_toks = 0;
+        prev_mm_nd = 0;
+        for (int j = 0; j < nt; j++) {
+            int id = ids[j]; if (id >= ntags) goto done;
+            TagDef *td = &tags[id]; uint8_t kind = td->kind; int oc = occ_seen[id]++;
+            buf_put(&rec_aux, td->t0); buf_put(&rec_aux, td->t1);
+            if (kind == K_NUM || kind == K_NUM_SIGNED) {
+                int64_t val;
+                if (td->mode & 1) {
+                    if (oc == 1) {
+                        DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 1) { s = &ds[k]; break; }
+                        if (!s) goto done;
+                        val = first_val[id] + unzigzag64(cur_varint(&s->cur));
+                    } else {
+                        DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                        if (!s) goto done;
+                        uint64_t u = cur_varint(&s->cur);
+                        val = kind == K_NUM_SIGNED ? unzigzag64(u) : (int64_t)u;
+                    }
+                } else {
+                    DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                    if (!s) goto done;
+                    uint64_t u = cur_varint(&s->cur);
+                    val = kind == K_NUM_SIGNED ? unzigzag64(u) : (int64_t)u;
+                }
+                if (oc == 0) first_val[id] = val;
+                uint8_t typ;
+                if (td->mode & 2) {
+                    DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                    if (!s || s->cur.pos >= s->cur.len) goto done;
+                    typ = s->cur.p[s->cur.pos++];
+                } else if (val < 0) {
+                    typ = (val >= -128) ? 'c' : ((val >= -32768) ? 's' : 'i');
+                } else {
+                    typ = (val <= 255) ? 'C' : ((val <= 65535) ? 'S' : 'I');
+                }
+                buf_put(&rec_aux, typ);
+                if (typ == 'c' || typ == 'C') buf_put(&rec_aux, (uint8_t)val);
+                else if (typ == 's' || typ == 'S') buf_put_u16(&rec_aux, (uint16_t)val);
+                else buf_put_u32(&rec_aux, (uint32_t)val);
+            } else if (kind == K_FLOAT || kind == K_CHAR) {
+                DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                if (!s) goto done;
+                size_t vl = kind == K_FLOAT ? 4 : 1;
+                const uint8_t *v = cur_take(&s->cur, vl); if (!v) goto done;
+                buf_put(&rec_aux, kind == K_FLOAT ? 'f' : 'A'); buf_putn(&rec_aux, v, vl);
+            } else if (kind == K_STR || kind == K_HEX) {
+                uint64_t l = cur_varint(&cstruct);
+                DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                if (!s) goto done;
+                const uint8_t *v = cur_take(&s->cur, l); if (!v && l) goto done;
+                buf_put(&rec_aux, kind == K_STR ? 'Z' : 'H'); buf_putn(&rec_aux, v, l); buf_put(&rec_aux, 0);
+            } else if (kind == K_ARR) {
+                if (cstruct.pos >= cstruct.len) goto done;
+                uint8_t st = cstruct.p[cstruct.pos++];
+                uint64_t cnt = cur_varint(&cstruct);
+                size_t sz = (st == 'c' || st == 'C') ? 1 : ((st == 's' || st == 'S') ? 2 : 4);
+                DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                if (!s) goto done;
+                if (cnt > (uint64_t)(s->cur.len - s->cur.pos) / sz) goto done;
+                const uint8_t *v = cur_take(&s->cur, (size_t)(cnt * sz)); if (!v && cnt) goto done;
+                buf_put(&rec_aux, 'B'); buf_put(&rec_aux, st); buf_put_u32(&rec_aux, (uint32_t)cnt); buf_putn(&rec_aux, v, cnt * sz);
+            } else if (kind == K_MM) {
+                if (cstruct.pos >= cstruct.len) goto done;
+                uint8_t flag = cstruct.p[cstruct.pos++];
+                if (flag & 1) {
+                    uint64_t l = cur_varint(&cstruct);
+                    const uint8_t *v = cur_take(&cmm_raw, l); if (!v && l) goto done;
+                    buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, v, l); buf_put(&rec_aux, 0);
+                    {
+                        uint32_t p = 0;
+                        while (p < l && n_mm_toks < 4) {
+                            uint32_t e = p; while (e < l && v[e] != ';') e++;
+                            int commas = 0; for (uint32_t k = p; k < e; k++) if (v[k] == ',') commas++;
+                            mm_ndeltas[n_mm_toks++] = commas >= 2 ? commas - 1 : 0;
+                            p = e + 1;
+                        }
+                    }
+                    prev_mm_nd = 0;
+                } else {
+                    uint64_t nparts = cur_varint(&cstruct);
+                    uint64_t total_nd = cur_varint(&cstruct);
+                    if (nparts > 8) goto done;
+                    if (total_nd > (uint64_t)cmm_delta.len) goto done;
+                    int same = (flag & 2) != 0;
+                    int nd_used = 0;
+                    Buf str; buf_init(&str, 256);
+                    for (uint64_t pi = 0; pi < nparts; pi++) {
+                        if (cmm_hdr.pos >= cmm_hdr.len) { buf_free(&str); goto done; }
+                        uint8_t hid = cmm_hdr.p[cmm_hdr.pos++];
+                        if (hid >= n_mm_headers) { buf_free(&str); goto done; }
+                        if (cmm_hdr.pos >= cmm_hdr.len) { buf_free(&str); goto done; }
+                        uint8_t has_mode = cmm_hdr.p[cmm_hdr.pos++];
+                        uint64_t mode = cur_varint(&cmm_hdr);
+                        uint64_t nd = cur_varint(&cmm_hdr);
+                        if (nd > total_nd) { buf_free(&str); goto done; }
+                        if (n_mm_toks < 4) mm_ndeltas[n_mm_toks] = (int)nd; n_mm_toks++;
+                        buf_putn(&str, mm_headers[hid], strlen(mm_headers[hid]));
+                        if (has_mode) { buf_put(&str, ','); char tmp[24]; int tl = snprintf(tmp, sizeof(tmp), "%llu", (unsigned long long)mode); if (tl > (int)sizeof(tmp) - 1) tl = (int)sizeof(tmp) - 1; buf_putn(&str, tmp, tl); }
+                        for (uint64_t k = 0; k < nd; k++) {
+                            uint64_t dv;
+                            if (same) { if (nd_used >= prev_mm_nd) { buf_free(&str); goto done; } dv = prev_mm_deltas[nd_used]; }
+                            else {
+                                if (cmm_delta.pos >= cmm_delta.len) { buf_free(&str); goto done; }
+                                dv = cur_varint(&cmm_delta);
+                                if ((size_t)nd_used >= prev_mm_cap) {
+                                    size_t nc = prev_mm_cap ? prev_mm_cap * 2 : 8192;
+                                    while (nc <= (size_t)nd_used) nc *= 2;
+                                    uint64_t *np = (uint64_t*)realloc(prev_mm_deltas, sizeof(uint64_t) * nc);
+                                    if (!np) { buf_free(&str); goto done; }
+                                    prev_mm_deltas = np; prev_mm_cap = nc;
+                                }
+                                prev_mm_deltas[nd_used] = dv;
+                            }
+                            nd_used++;
+                            buf_put(&str, ','); char tmp[24]; int tl = snprintf(tmp, sizeof(tmp), "%llu", (unsigned long long)dv); if (tl > (int)sizeof(tmp) - 1) tl = (int)sizeof(tmp) - 1; buf_putn(&str, tmp, tl);
+                        }
+                        buf_put(&str, ';');
+                    }
+                    if ((uint64_t)nd_used != total_nd) { buf_free(&str); goto done; }
+                    prev_mm_nd = nd_used;
+                    buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, str.p, str.len); buf_put(&rec_aux, 0);
+                    buf_free(&str);
+                }
+            } else if (kind == K_ML) {
+                if (cstruct.pos >= cstruct.len) goto done;
+                uint8_t flag = cstruct.p[cstruct.pos++];
+                if (flag == 0) {
+                    if (n_mm_toks != 2) goto done;
+                    int n1 = mm_ndeltas[0], n2 = mm_ndeltas[1];
+                    const uint8_t *v1 = cur_take(&cml1, n1); const uint8_t *vx = cur_take(&cmlx, 2); const uint8_t *v2 = cur_take(&cml2, n2);
+                    if ((!v1 && n1) || !vx || (!v2 && n2)) goto done;
+                    buf_put(&rec_aux, 'B'); buf_put(&rec_aux, 'C'); buf_put_u32(&rec_aux, (uint32_t)(n1 + n2 + 2));
+                    buf_putn(&rec_aux, v1, n1); buf_putn(&rec_aux, vx, 2); buf_putn(&rec_aux, v2, n2);
+                } else {
+                    if (cstruct.pos >= cstruct.len) goto done;
+                    uint8_t st = cstruct.p[cstruct.pos++];
+                    uint64_t cnt = cur_varint(&cstruct);
+                    size_t sz = (st == 'c' || st == 'C') ? 1 : ((st == 's' || st == 'S') ? 2 : 4);
+                    if (cnt > (uint64_t)(cmlraw.len - cmlraw.pos) / sz) goto done;
+                    const uint8_t *v = cur_take(&cmlraw, (size_t)(cnt * sz)); if (!v && cnt) goto done;
+                    buf_put(&rec_aux, 'B'); buf_put(&rec_aux, st); buf_put_u32(&rec_aux, (uint32_t)cnt); buf_putn(&rec_aux, v, cnt * sz);
+                }
+            } else if (kind == K_MD) {
+                if (cstruct.pos >= cstruct.len) goto done;
+                uint8_t flag = cstruct.p[cstruct.pos++];
+                const uint8_t *mdp = NULL; uint32_t mdl = 0;
+                if (flag == 0) {
+                    int ok = 0;
+                    if (r->l_seq > 0 && r->pos >= 0 && ref && r->ref_id >= 0 && (uint32_t)r->ref_id < ref->n_map) {
+                        uint16_t c = ref->ref_map[r->ref_id];
+                        if (c != 0xFFFF && c < ref->n_ref) {
+                            const uint8_t *rs = ref->seq + ref->seq_off[c]; uint64_t rlen = ref->seq_len_arr[c];
+                            if (build_md(cigs + r->cig_off, r->n_cig, seq_nib, r->seq_off, r->l_seq, rs, rlen, r->pos, &md_calc)) { mdp = md_calc.p; mdl = (uint32_t)md_calc.len; ok = 1; }
+                        }
+                    }
+                    if (!ok) goto done;
+                } else if (flag == 1) {
+                    uint64_t delta = cur_varint(&cstruct);
+                    if (delta == 0 || delta > (uint64_t)i) goto done;
+                    int ri = i - (int)delta;
+                    if (md_len_arr[ri] == 0) goto done;
+                    mdp = md_store.p + md_off[ri]; mdl = md_len_arr[ri];
+                } else if (flag == 2) {
+                    uint64_t l = cur_varint(&cstruct);
+                    mdp = cur_take(&cmd_raw, l); if (!mdp && l) goto done; mdl = (uint32_t)l;
+                } else goto done;
+                // store md string for future refs
+                md_off[i] = (uint32_t)md_store.len; md_len_arr[i] = mdl;
+                buf_putn(&md_store, mdp, mdl);
+                buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, mdp, mdl); buf_put(&rec_aux, 0);
+            } else if (kind == K_F5) {
+                if (cstruct.pos >= cstruct.len) goto done;
+                uint8_t flag = cstruct.p[cstruct.pos++];
+                if (flag == 0) {
+                    if (cstruct.pos >= cstruct.len) goto done;
+                    uint8_t pid = cstruct.p[cstruct.pos++]; if (pid >= n_f5p) goto done;
+                    DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                    if (!s) goto done;
+                    uint64_t num = cur_varint(&s->cur);
+                    buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, f5_prefixes[pid], f5_plen[pid]);
+                    char tmp[32]; int tl = snprintf(tmp, sizeof(tmp), "%llu.pod5", (unsigned long long)num); if (tl > (int)sizeof(tmp) - 1) tl = (int)sizeof(tmp) - 1; buf_putn(&rec_aux, tmp, tl); buf_put(&rec_aux, 0);
+                } else {
+                    uint64_t l = cur_varint(&cstruct);
+                    DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 1) { s = &ds[k]; break; }
+                    if (!s) goto done;
+                    const uint8_t *v = cur_take(&s->cur, l); if (!v && l) goto done;
+                    buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, v, l); buf_put(&rec_aux, 0);
+                }
+            } else if (kind == K_ST) {
+                if (cstruct.pos >= cstruct.len) goto done;
+                uint8_t flag = cstruct.p[cstruct.pos++];
+                if (flag == 0) {
+                    DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                    if (!s) goto done;
+                    int64_t day = unzigzag64(cur_varint(&s->cur));
+                    uint64_t packed = cur_varint(&s->cur);
+                    int flen = (int)(packed & 3) + 1; uint64_t tod_ms = packed >> 2;
+                    // civil from days
+                    int64_t z = day + 719468; int64_t era = (z >= 0 ? z : z - 146096) / 146097; int64_t doe = z - era * 146097;
+                    int64_t yoe = (doe - doe/1460 + doe/36524 - doe/146096) / 365; int64_t y = yoe + era * 400;
+                    int64_t doy = doe - (365*yoe + yoe/4 - yoe/100); int64_t mp = (5*doy + 2) / 153;
+                    int64_t d = doy - (153*mp+2)/5 + 1; int64_t mo = mp + (mp < 10 ? 3 : -9); y += (mo <= 2);
+                    int hh = (int)(tod_ms / 3600000); tod_ms %= 3600000; int mi = (int)(tod_ms / 60000); tod_ms %= 60000; int ss = (int)(tod_ms / 1000); int ms = (int)(tod_ms % 1000);
+                    int fv = flen == 1 ? ms / 100 : (flen == 2 ? ms / 10 : ms);
+                    char tmp[96]; int tl = snprintf(tmp, sizeof(tmp), "%04d-%02d-%02dT%02d:%02d:%02d.%0*d+00:00", (int)y, (int)mo, (int)d, hh, mi, ss, flen, fv);
+                    if (tl > (int)sizeof(tmp) - 1) tl = (int)sizeof(tmp) - 1;
+                    buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, tmp, tl); buf_put(&rec_aux, 0);
+                } else {
+                    uint64_t l = cur_varint(&cstruct);
+                    DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 1) { s = &ds[k]; break; }
+                    if (!s) goto done;
+                    const uint8_t *v = cur_take(&s->cur, l); if (!v && l) goto done;
+                    buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, v, l); buf_put(&rec_aux, 0);
+                }
+            } else if (kind == K_SA) {
+                uint64_t l = cur_varint(&cstruct);
+                DecStream *s = NULL; for (int k = 0; k < nstreams; k++) if (ds[k].tag_id == id && ds[k].sub == 0) { s = &ds[k]; break; }
+                if (!s) goto done;
+                const uint8_t *v = cur_take(&s->cur, l); if (!v && l) goto done;
+                buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, v, l); buf_put(&rec_aux, 0);
+            }
+        }
+        aux_off_arr[i] = (uint32_t)aux_out->len; aux_len_arr[i] = (uint32_t)rec_aux.len;
+        buf_putn(aux_out, rec_aux.p, rec_aux.len);
+    }
+    rc = 0;
+done:
+    for (int i = 0; i < nstreams; i++) free(ds[i].raw);
+    free(schema_ids); free(md_off); free(md_len_arr); free(prev_mm_deltas);
+    buf_free(&rec_aux); buf_free(&md_calc); buf_free(&md_store);
+    buf_free(&b_struct); buf_free(&b_mm); buf_free(&b_md); buf_free(&b_ml); buf_free(&b_rest);
+    buf_free(&b_mm_hdr); buf_free(&b_mm_delta); buf_free(&b_mm_raw);
+    buf_free(&b_ml1); buf_free(&b_mlx); buf_free(&b_ml2); buf_free(&b_mlraw);
+    return rc;
+}
+
+// ---------- helpers for sections ----------
+typedef struct { uint8_t id, method; uint32_t raw_len, comp_len; Buf data; } Section;
+static void sec_zstd(Section *s, uint8_t id, const uint8_t *raw, size_t n) {
+    s->id = id; s->raw_len = (uint32_t)n; buf_init(&s->data, 64);
+    if (n == 0) { s->method = METHOD_RAW; s->comp_len = 0; return; }
+    if (zstd_comp(raw, n, &s->data, ZSTD_LEVEL) == 0 && s->data.len < n) { s->method = METHOD_ZSTD; s->comp_len = (uint32_t)s->data.len; }
+    else { s->method = METHOD_RAW; s->data.len = 0; buf_putn(&s->data, raw, n); s->comp_len = (uint32_t)n; }
+}
+static void sec_take(Section *s, uint8_t id, uint8_t method, uint32_t raw_len, Buf *data) {
+    s->id = id; s->method = method; s->raw_len = raw_len; s->comp_len = (uint32_t)data->len; s->data = *data; data->p = NULL; data->len = data->cap = 0;
+}
+
+static uint32_t *b2_recip_table(uint32_t limit) {
+    uint32_t *t = (uint32_t*)malloc(4 * (limit + 4));
+    for (uint32_t i = 0; i < limit + 4; i++) t[i] = (uint32_t)((1u << 24) / (2 * i + 2));
+    return t;
+}
+static inline uint32_t b2_op_class(uint32_t op) {
+    if (op == 0 || op == 7 || op == 8) return 0; if (op == 1) return 1; if (op == 2) return 2; if (op == 3) return 3; if (op == 4) return 4; return 5;
+}
+static inline uint64_t b2_ref_span(const uint32_t *cig, int n) {
+    uint64_t s = 0;
+    for (int i = 0; i < n; i++) { uint32_t op = cig[i] & 15, len = cig[i] >> 4; if (op == 0 || op == 2 || op == 3 || op == 7 || op == 8) s += len; }
+    return s;
+}
+static inline uint16_t b2_reg2bin(int64_t beg, int64_t end) {
+    int64_t e = end - 1; if (e < beg) e = beg;
+    if ((beg >> 14) == (e >> 14)) return (uint16_t)(((1 << 15) - 1) / 7 + (beg >> 14));
+    if ((beg >> 17) == (e >> 17)) return (uint16_t)(((1 << 12) - 1) / 7 + (beg >> 17));
+    if ((beg >> 20) == (e >> 20)) return (uint16_t)(((1 << 9) - 1) / 7 + (beg >> 20));
+    if ((beg >> 23) == (e >> 23)) return (uint16_t)(((1 << 6) - 1) / 7 + (beg >> 23));
+    if ((beg >> 26) == (e >> 26)) return (uint16_t)(((1 << 3) - 1) / 7 + (beg >> 26));
+    return 0;
+}
+
+// ---------- QUAL encode/decode ----------
+static int qual_encode(const Model *m, const uint8_t *raw, const Rec *recs, int n_recs, const uint32_t *cigs,
+                       const RefData *ref, const uint8_t *seq_nib, uint64_t seq_nib_len,
+                       Buf *out_freq, Buf *out_bin, Buf *out_esc, Buf *out_stats, int *has_esc_out) {
+    QWork w; qwork_init(&w, m);
+    FEnc fe; fenc_init(&fe, out_freq);
+    Buf bin; buf_init(&bin, 1024);
+    BEnc be; benc_init(&be, &bin);
+    uint32_t *hq_counts = (uint32_t*)calloc(1, 4);
+    uint32_t *esc_counts = (uint32_t*)calloc(1, 4);
+    uint32_t *recip = b2_recip_table(COUNT_LIMIT);
+    int has_esc = 0;
+    for (int i = 0; i < n_recs; i++) {
+        const Rec *r = &recs[i]; uint32_t L = r->l_seq; if (L == 0) continue;
+        const uint8_t *qb = raw + r->qual_off;
+        int all_ff = 1; for (uint32_t t = 0; t < L; t++) if (qb[t] != 0xFF) { all_ff = 0; break; }
+        uint8_t hb = all_ff ? 0 : 1;
+        uint32_t hp = model_prob(hq_counts, 0, recip); benc_bit(&be, hp, hb); model_update(hq_counts, 0, hb, COUNT_LIMIT);
+        if (!hb) continue;
+        for (uint32_t t = 0; t < L; t++) if (qb[t] > 90) { has_esc = 1; break; }
+    }
+    // second pass: actual encode (we need has_esc known before encoding escape bits; for corpora has_esc=0)
+    // reset binary coder and redo has_q bits
+    bin.len = 0; benc_init(&be, &bin); memset(hq_counts, 0, 4);
+    uint8_t *s = NULL; uint8_t *refb = NULL, *aligned = NULL, *indel = NULL, *clip = NULL, *refhpv = NULL, *match = NULL;
+    uint32_t capL = 0;
+    uint16_t fv[BAMQ_NFEAT];
+    for (int i = 0; i < n_recs; i++) {
+        const Rec *r = &recs[i]; uint32_t L = r->l_seq; if (L == 0) continue;
+        const uint8_t *qb = raw + r->qual_off;
+        int all_ff = 1; for (uint32_t t = 0; t < L; t++) if (qb[t] != 0xFF) { all_ff = 0; break; }
+        uint8_t hb = all_ff ? 0 : 1;
+        uint32_t hp = model_prob(hq_counts, 0, recip); benc_bit(&be, hp, hb); model_update(hq_counts, 0, hb, COUNT_LIMIT);
+        if (!hb) continue;
+        if (L > capL) {
+            capL = L + 1024;
+            s = (uint8_t*)realloc(s, capL); refb = (uint8_t*)realloc(refb, capL); aligned = (uint8_t*)realloc(aligned, capL);
+            indel = (uint8_t*)realloc(indel, capL); clip = (uint8_t*)realloc(clip, capL); refhpv = (uint8_t*)realloc(refhpv, capL); match = (uint8_t*)realloc(match, capL);
+        }
+        for (uint32_t t = 0; t < L; t++) { uint8_t nb = (t & 1) ? (raw[r->seq_off + (t>>1)] & 15) : (raw[r->seq_off + (t>>1)] >> 4); s[t] = b2_nib_code(nb); }
+        b2_align_read((int)L, s, cigs + r->cig_off, r->n_cig, r->ref_id, r->pos, ref, refb, aligned, indel, clip, refhpv, match);
+        double rsum = 0, rsq = 0; for (uint32_t t = 0; t < L; t++) { rsum += qb[t]; rsq += (double)qb[t]*qb[t]; }
+        double rmean_d = rsum / L; double rvar = rsq / L - rmean_d*rmean_d; if (rvar < 0) rvar = 0;
+        int rmean_b = (int)(rmean_d + 0.5); if (rmean_b > 90) rmean_b = 90;
+        int rstd_b = (int)(sqrt(rvar) * 0.5); if (rstd_b > 15) rstd_b = 15;
+        buf_put(out_stats, (uint8_t)rmean_b); buf_put(out_stats, (uint8_t)rstd_b);
+        int fb0 = (r->flag == 0 || r->flag == 16) ? 0 : ((r->flag == 256 || r->flag == 272) ? 1 : ((r->flag == 2048 || r->flag == 2064) ? 2 : 3));
+        int flagb = fb0 * 2 + ((r->flag & 16) ? 1 : 0);
+        int mapqb = r->mapq >> 4; if (mapqb > 3) mapqb = 3;
+        QState st; qstate_init(&st, (int)L, s, m, flagb, mapqb, rmean_b, rstd_b);
+        st.refb = refb; st.aligned = aligned; st.indel = indel; st.clip = clip; st.refhpv = refhpv; st.match = match;
+        for (uint32_t t = 0; t < L; t++) {
+            qstate_compute(&st, fv);
+            model_forward(m, fv, w.logits, &w);
+            logits_to_freq(m, w.logits, w.freq, w.cum);
+            uint8_t q = qb[t];
+            if (has_esc) {
+                uint8_t esc = q > 90 ? 1 : 0;
+                uint32_t ep = model_prob(esc_counts, 0, recip); benc_bit(&be, ep, esc); model_update(esc_counts, 0, esc, COUNT_LIMIT);
+                if (esc) { buf_put(out_esc, q); qstate_update(&st, q); continue; }
+            }
+            fenc_freq(&fe, w.cum[q], w.freq[q], 16384);
+            qstate_update(&st, q);
+        }
+    }
+    fenc_finish(&fe);
+    benc_finish(&be);
+    *out_bin = bin;
+    *has_esc_out = has_esc;
+    free(s); free(refb); free(aligned); free(indel); free(clip); free(refhpv); free(match);
+    free(hq_counts); free(esc_counts); free(recip);
+    qwork_free(&w);
+    return 0;
+}
+
+static int qual_decode(const Model *m, const uint8_t *freq_src, size_t freq_len, const uint8_t *bin_src, size_t bin_len,
+                       const uint8_t *esc_src, size_t esc_len, const uint8_t *stats_src, size_t stats_len, int has_esc,
+                       const Rec *recs, int n_recs, const uint32_t *cigs, const RefData *ref,
+                       const uint8_t *seq_nib, uint64_t seq_nib_len, uint8_t *qual_out, uint64_t qual_total) {
+    QWork w; qwork_init(&w, m);
+    FDec fd; fdec_init(&fd, freq_src, freq_len);
+    BDec bd; bdec_init(&bd, bin_src, bin_len);
+    uint32_t *hq_counts = (uint32_t*)calloc(1, 4);
+    uint32_t *esc_counts = (uint32_t*)calloc(1, 4);
+    uint32_t *recip = b2_recip_table(COUNT_LIMIT);
+    uint8_t *s = NULL; uint8_t *refb = NULL, *aligned = NULL, *indel = NULL, *clip = NULL, *refhpv = NULL, *match = NULL;
+    uint32_t capL = 0; uint16_t fv[BAMQ_NFEAT];
+    uint64_t qpos = 0, spos = 0, epos = 0;
+    for (int i = 0; i < n_recs; i++) {
+        const Rec *r = &recs[i]; uint32_t L = r->l_seq; if (L == 0) continue;
+        uint32_t hp = model_prob(hq_counts, 0, recip); uint8_t hb = bdec_bit(&bd, hp); model_update(hq_counts, 0, hb, COUNT_LIMIT);
+        if (!hb) { for (uint32_t t = 0; t < L; t++) qual_out[qpos++] = 0xFF; continue; }
+        if (spos + 2 > stats_len) return -1;
+        int rmean_b = stats_src[spos++], rstd_b = stats_src[spos++];
+        if (L > capL) {
+            capL = L + 1024;
+            s = (uint8_t*)realloc(s, capL); refb = (uint8_t*)realloc(refb, capL); aligned = (uint8_t*)realloc(aligned, capL);
+            indel = (uint8_t*)realloc(indel, capL); clip = (uint8_t*)realloc(clip, capL); refhpv = (uint8_t*)realloc(refhpv, capL); match = (uint8_t*)realloc(match, capL);
+        }
+        for (uint32_t t = 0; t < L; t++) { uint8_t nb = (t & 1) ? (seq_nib[r->seq_off + (t>>1)] & 15) : (seq_nib[r->seq_off + (t>>1)] >> 4); s[t] = b2_nib_code(nb); }
+        b2_align_read((int)L, s, cigs + r->cig_off, r->n_cig, r->ref_id, r->pos, ref, refb, aligned, indel, clip, refhpv, match);
+        int fb0 = (r->flag == 0 || r->flag == 16) ? 0 : ((r->flag == 256 || r->flag == 272) ? 1 : ((r->flag == 2048 || r->flag == 2064) ? 2 : 3));
+        int flagb = fb0 * 2 + ((r->flag & 16) ? 1 : 0);
+        int mapqb = r->mapq >> 4; if (mapqb > 3) mapqb = 3;
+        QState st; qstate_init(&st, (int)L, s, m, flagb, mapqb, rmean_b, rstd_b);
+        st.refb = refb; st.aligned = aligned; st.indel = indel; st.clip = clip; st.refhpv = refhpv; st.match = match;
+        for (uint32_t t = 0; t < L; t++) {
+            qstate_compute(&st, fv);
+            model_forward(m, fv, w.logits, &w);
+            logits_to_freq(m, w.logits, w.freq, w.cum);
+            uint8_t q;
+            if (has_esc) {
+                uint32_t ep = model_prob(esc_counts, 0, recip); uint8_t esc = bdec_bit(&bd, ep); model_update(esc_counts, 0, esc, COUNT_LIMIT);
+                if (esc) { if (epos >= esc_len) return -1; q = esc_src[epos++]; qual_out[qpos++] = q; qstate_update(&st, q); continue; }
+            }
+            uint32_t sym = fdec_freq(&fd, 16384, w.cum, w.freq, m->nout);
+            if (sym >= 91) return -1;
+            q = (uint8_t)sym; qual_out[qpos++] = q; qstate_update(&st, q);
+        }
+    }
+    if (fd.over || bd.over || epos != esc_len) return -1;
+    free(s); free(refb); free(aligned); free(indel); free(clip); free(refhpv); free(match);
+    free(hq_counts); free(esc_counts); free(recip); qwork_free(&w);
+    return 0;
+}
+
+uint32_t g_sec_comp[N_SECTIONS]; uint32_t g_sec_raw[N_SECTIONS];
+// ---------- encode block ----------
+static int any_ref_map(const uint16_t *rm, uint32_t n) { for (uint32_t i = 0; i < n; i++) if (rm[i] != 0xFFFF) return 1; return 0; }
+
+static int bamz2_encode_block(const Model *m, const uint8_t *raw, size_t raw_len, const RefData *ref, Buf *pay) {
+    uint64_t hdr_len = b2_bam_header_len(raw, raw_len);
+    int has_header = hdr_len > 0;
+    Rec *recs = NULL; uint32_t *cigs = NULL; uint32_t ncig = 0;
+    int n_recs = b2_parse_records(raw, raw_len, hdr_len, &recs, &cigs, &ncig);
+    if (n_recs < 0) return -1;
+    int use_ref = (ref && ref->hash != 0 && ref->n_map > 0 && any_ref_map(ref->ref_map, ref->n_map));
+    uint32_t *recip = b2_recip_table(COUNT_LIMIT);
+    // ---- NAMES ----
+    Buf names_sec; buf_init(&names_sec, 1024);
+    uint32_t *name_idx = (uint32_t*)malloc(4 * (n_recs + 1));
+    {
+        uint64_t cap = 16; while (cap < (uint64_t)n_recs * 2 + 16) cap <<= 1;
+        uint32_t *table = (uint32_t*)malloc(4 * cap); memset(table, 0xFF, 4 * cap);
+        Buf blob; buf_init(&blob, (size_t)n_recs * 40);
+        uint32_t *noff = (uint32_t*)malloc(4 * (n_recs + 1)), *nlen = (uint32_t*)malloc(4 * (n_recs + 1));
+        uint8_t *nkind = (uint8_t*)malloc(n_recs + 1);
+        int n_names = 0;
+        for (int i = 0; i < n_recs; i++) {
+            const uint8_t *nm = raw + recs[i].name_off; uint32_t nl = recs[i].name_len;
+            uint64_t h = b2_xxh64(nm, nl); uint64_t slot = h & (cap - 1); uint64_t probe = slot; uint32_t found = 0xFFFFFFFFu;
+            for (;;) {
+                uint32_t e = table[probe]; if (e == 0xFFFFFFFFu) break;
+                if (nlen[e] == nl && memcmp(blob.p + noff[e], nm, nl) == 0) { found = e; break; }
+                probe = (probe + 1) & (cap - 1);
+            }
+            if (found == 0xFFFFFFFFu) {
+                uint32_t idx = (uint32_t)n_names++;
+                noff[idx] = (uint32_t)blob.len; nlen[idx] = nl; nkind[idx] = is_uuid_name(nm, nl) ? 0 : 1;
+                buf_putn(&blob, nm, nl); table[probe] = idx; name_idx[i] = idx;
+            } else name_idx[i] = found;
+        }
+        buf_put_varint(&names_sec, (uint64_t)n_names);
+        for (int j = 0; j < n_names; j++) {
+            if (nkind[j] == 0) { buf_put(&names_sec, 0); push_uuid_bytes(&names_sec, blob.p + noff[j]); }
+            else { buf_put(&names_sec, 1); buf_put_varint(&names_sec, nlen[j]); buf_putn(&names_sec, blob.p + noff[j], nlen[j]); }
+        }
+        free(table); buf_free(&blob); free(noff); free(nlen); free(nkind);
+    }
+    // ---- META ----
+    Buf meta; buf_init(&meta, (size_t)n_recs * 24);
+    {
+        int32_t prev_ref = 0, prev_pos = 0;
+        for (int i = 0; i < n_recs; i++) {
+            const Rec *r = &recs[i];
+            buf_put_varint(&meta, zigzag64((int64_t)r->ref_id - prev_ref));
+            if (r->ref_id == prev_ref) buf_put_varint(&meta, zigzag64((int64_t)r->pos - prev_pos));
+            else buf_put_varint(&meta, zigzag64(r->pos));
+            buf_put(&meta, r->mapq);
+            buf_put_varint(&meta, r->flag);
+            buf_put_varint(&meta, r->l_seq);
+            buf_put_varint(&meta, r->n_cig);
+            buf_put_varint(&meta, zigzag64(r->nref));
+            buf_put_varint(&meta, zigzag64(r->npos));
+            buf_put_varint(&meta, zigzag64(r->tlen));
+            buf_put_varint(&meta, name_idx[i]);
+            prev_ref = r->ref_id; prev_pos = r->pos;
+        }
+    }
+    free(name_idx);
+    // ---- CIGAR ----
+    Buf cigar_sec; buf_init(&cigar_sec, 1 << 16);
+    uint64_t total_cig = 0;
+    {
+        BEnc ce; benc_init(&ce, &cigar_sec);
+        uint32_t *op_counts = (uint32_t*)calloc(256, 4);
+        uint32_t *len_counts = (uint32_t*)calloc(1536, 4);
+        uint32_t *esc_counts = (uint32_t*)calloc(6 * 32, 4);
+        uint32_t prev_op = 15;
+        for (int i = 0; i < n_recs; i++) {
+            const Rec *r = &recs[i];
+            for (int j = 0; j < r->n_cig; j++) {
+                uint32_t c = cigs[r->cig_off + j]; uint32_t op = c & 15, len = c >> 4;
+                benc_tree(&ce, op_counts, prev_op * 16, 4, op, recip, COUNT_LIMIT);
+                uint32_t oc = b2_op_class(op);
+                if (len >= 1 && len <= 255) benc_tree(&ce, len_counts, oc * 256, 8, len - 1, recip, COUNT_LIMIT);
+                else {
+                    benc_tree(&ce, len_counts, oc * 256, 8, 255, recip, COUNT_LIMIT);
+                    uint32_t bl = len == 0 ? 0 : (uint32_t)(32 - __builtin_clz(len));
+                    benc_tree(&ce, esc_counts, oc * 32, 5, bl, recip, COUNT_LIMIT);
+                    if (bl > 1) benc_raw_bits(&ce, len & ((1u << (bl - 1)) - 1), (int)(bl - 1));
+                }
+                prev_op = op; total_cig++;
+            }
+        }
+        benc_finish(&ce);
+        free(op_counts); free(len_counts); free(esc_counts);
+    }
+    // ---- SEQ ----
+    uint64_t total_seq_bytes = 0;
+    for (int i = 0; i < n_recs; i++) total_seq_bytes += ((uint64_t)recs[i].l_seq + 1) / 2;
+    Buf seq_sec; buf_init(&seq_sec, 1 << 16);
+    uint8_t seq_method = METHOD_ZSTD;
+    uint32_t *pad_idx = NULL, *pad_val = NULL; int n_pad = 0;
+    {
+        pad_idx = (uint32_t*)malloc(4 * (n_recs + 1)); pad_val = (uint32_t*)malloc(4 * (n_recs + 1));
+        if (use_ref) {
+            seq_method = METHOD_RANGE;
+            BEnc se; benc_init(&se, &seq_sec);
+            uint32_t *match_counts = (uint32_t*)calloc(128, 4);
+            uint32_t *mm_counts = (uint32_t*)calloc(5 * 8, 4);
+            uint32_t *lit_counts = (uint32_t*)calloc(50 * 8, 4);
+            Buf clip_raw; buf_init(&clip_raw, 1 << 16);
+            for (int i = 0; i < n_recs; i++) {
+                const Rec *r = &recs[i]; uint32_t L = r->l_seq; if (L == 0) continue;
+                uint16_t contig = (ref && r->ref_id >= 0 && (uint32_t)r->ref_id < ref->n_map) ? ref->ref_map[r->ref_id] : 0xFFFF;
+                int valid_ref = (contig != 0xFFFF && r->pos >= 0);
+                uint64_t roff = valid_ref ? ref->seq_off[contig] : 0, rlen = valid_ref ? ref->seq_len_arr[contig] : 0;
+                int64_t rp = valid_ref ? r->pos : 0; uint32_t sp = 0, prev1 = 0, prev2 = 0, prev_mm = 0, prev2_mm = 0, prev_indel = 0;
+                for (int j = 0; j < r->n_cig; j++) {
+                    uint32_t c = cigs[r->cig_off + j]; uint32_t op = c & 15, len = c >> 4;
+                    if (op == 0 || op == 7 || op == 8) {
+                        for (uint32_t k = 0; k < len; k++) {
+                            if (sp >= L) { fprintf(stderr, "SEQ sp>=L rec %d L %u sp %u\n", i, L, sp); free(match_counts); free(mm_counts); free(lit_counts); free(pad_idx); free(pad_val); free(recs); free(cigs); free(recip); buf_free(&names_sec); buf_free(&meta); buf_free(&cigar_sec); buf_free(&seq_sec); return -1; }
+                            uint8_t nib = (sp & 1) ? (raw[r->seq_off + (sp >> 1)] & 15) : (raw[r->seq_off + (sp >> 1)] >> 4);
+                            uint32_t bcode = b2_nib_code(nib);
+                            int use_r = valid_ref && (uint64_t)rp < rlen;
+                            uint32_t rcode = use_r ? b2_ref_code(ref->seq[roff + rp]) : 4;
+                            if (use_r && rcode != 4) {
+                                uint32_t ctx = ((prev_mm * 2 + prev2_mm) * 2 + prev_indel) * 4 + rcode;
+                                uint32_t p = model_prob(match_counts, ctx, recip);
+                                uint8_t is_mm = bcode == rcode ? 0 : 1;
+                                benc_bit(&se, p, is_mm); model_update(match_counts, ctx, is_mm, COUNT_LIMIT);
+                                prev2_mm = prev_mm; prev_indel = 0;
+                                if (is_mm == 0) { prev_mm = 0; prev2 = prev1; prev1 = rcode; }
+                                else {
+                                    prev_mm = 1;
+                                    benc_tree(&se, mm_counts, rcode * 8, 3, bcode, recip, COUNT_LIMIT);
+                                    if (bcode == 4) benc_raw_bits(&se, nib, 4);
+                                    prev2 = prev1; prev1 = bcode;
+                                }
+                            } else {
+                                uint32_t lctx = prev2 * 5 + prev1;
+                                benc_tree(&se, lit_counts, lctx * 8, 3, bcode, recip, COUNT_LIMIT);
+                                if (bcode == 4) benc_raw_bits(&se, nib, 4);
+                                prev2 = prev1; prev1 = bcode; prev_mm = 0;
+                            }
+                            rp++; sp++;
+                        }
+                    } else if (op == 1) {
+                        for (uint32_t k = 0; k < len; k++) {
+                            if (sp >= L) { fprintf(stderr, "SEQ sp>=L rec %d L %u sp %u\n", i, L, sp); free(match_counts); free(mm_counts); free(lit_counts); free(pad_idx); free(pad_val); free(recs); free(cigs); free(recip); buf_free(&names_sec); buf_free(&meta); buf_free(&cigar_sec); buf_free(&seq_sec); return -1; }
+                            uint8_t nib = (sp & 1) ? (raw[r->seq_off + (sp >> 1)] & 15) : (raw[r->seq_off + (sp >> 1)] >> 4);
+                            uint32_t bcode = b2_nib_code(nib);
+                            uint32_t lctx = prev2 * 5 + prev1;
+                            benc_tree(&se, lit_counts, lctx * 8, 3, bcode, recip, COUNT_LIMIT);
+                            if (bcode == 4) benc_raw_bits(&se, nib, 4);
+                            prev2 = prev1; prev1 = bcode; sp++;
+                        }
+                        prev_indel = 1;
+                    } else if (op == 4) {
+                        for (uint32_t k = 0; k < len; k++) {
+                            if (sp >= L) { fprintf(stderr, "SEQ sp>=L rec %d L %u sp %u\n", i, L, sp); free(match_counts); free(mm_counts); free(lit_counts); free(pad_idx); free(pad_val); free(recs); free(cigs); free(recip); buf_free(&names_sec); buf_free(&meta); buf_free(&cigar_sec); buf_free(&seq_sec); buf_free(&clip_raw); return -1; }
+                            uint8_t nib = (sp & 1) ? (raw[r->seq_off + (sp >> 1)] & 15) : (raw[r->seq_off + (sp >> 1)] >> 4);
+                            buf_put(&clip_raw, nib);
+                            sp++;
+                        }
+                    } else if (op == 2 || op == 3) { rp += len; prev_indel = 1; }
+                }
+                while (sp < L) {
+                    uint8_t nib = (sp & 1) ? (raw[r->seq_off + (sp >> 1)] & 15) : (raw[r->seq_off + (sp >> 1)] >> 4);
+                    uint32_t bcode = b2_nib_code(nib);
+                    uint32_t lctx = prev2 * 5 + prev1;
+                    benc_tree(&se, lit_counts, lctx * 8, 3, bcode, recip, COUNT_LIMIT);
+                    if (bcode == 4) benc_raw_bits(&se, nib, 4);
+                    prev2 = prev1; prev1 = bcode; sp++;
+                }
+                if (L & 1) {
+                    uint8_t last = raw[r->seq_off + (L - 1) / 2]; uint8_t pad = last & 15;
+                    if (pad != 0) { pad_idx[n_pad] = (uint32_t)i; pad_val[n_pad] = pad; n_pad++; }
+                }
+            }
+            benc_finish(&se);
+            {
+                size_t range_len = seq_sec.len;
+                Buf packed; buf_init(&packed, (clip_raw.len + 1) / 2 + 16);
+                for (size_t ci = 0; ci + 1 < clip_raw.len; ci += 2) buf_put(&packed, (uint8_t)((clip_raw.p[ci] << 4) | clip_raw.p[ci + 1]));
+                if (clip_raw.len & 1) buf_put(&packed, (uint8_t)(clip_raw.p[clip_raw.len - 1] << 4));
+                Buf clip_comp; buf_init(&clip_comp, 1024);
+                uint8_t clip_method = 0;
+                if (packed.len > 0 && zstd_comp(packed.p, packed.len, &clip_comp, ZSTD_LEVEL) == 0 && clip_comp.len < packed.len) clip_method = 1;
+                else { clip_comp.len = 0; buf_putn(&clip_comp, packed.p, packed.len); }
+                Buf seq2; buf_init(&seq2, range_len + 13 + clip_comp.len);
+                buf_put_u32(&seq2, (uint32_t)range_len);
+                buf_putn(&seq2, seq_sec.p, range_len);
+                buf_put_u32(&seq2, (uint32_t)packed.len);
+                buf_put_u32(&seq2, (uint32_t)clip_comp.len);
+                buf_put(&seq2, clip_method);
+                buf_putn(&seq2, clip_comp.p, clip_comp.len);
+                buf_free(&seq_sec); seq_sec = seq2;
+                buf_free(&packed); buf_free(&clip_comp); buf_free(&clip_raw);
+            }
+            free(match_counts); free(mm_counts); free(lit_counts);
+        } else {
+            Buf seq_raw; buf_init(&seq_raw, total_seq_bytes + 16);
+            for (int i = 0; i < n_recs; i++) {
+                const Rec *r = &recs[i]; uint64_t nb = ((uint64_t)r->l_seq + 1) / 2;
+                if (nb) buf_putn(&seq_raw, raw + r->seq_off, nb);
+            }
+            if (zstd_comp(seq_raw.p, seq_raw.len, &seq_sec, ZSTD_LEVEL) != 0) { seq_sec.len = 0; buf_putn(&seq_sec, seq_raw.p, seq_raw.len); seq_method = METHOD_RAW; }
+            buf_free(&seq_raw);
+        }
+    }
+    // ---- QUAL ----
+    Buf qual_freq, qual_bin, qual_esc, qual_stats;
+    buf_init(&qual_freq, 1 << 16); buf_init(&qual_bin, 1024); buf_init(&qual_esc, 64); buf_init(&qual_stats, 1024);
+    int has_esc = 0;
+    if (qual_encode(m, raw, recs, n_recs, cigs, ref, raw, raw_len, &qual_freq, &qual_bin, &qual_esc, &qual_stats, &has_esc) != 0) return -1;
+    Buf qual_sec; buf_init(&qual_sec, qual_freq.len + qual_bin.len + 16);
+    buf_put(&qual_sec, has_esc ? 1 : 0);
+    buf_put_u32(&qual_sec, (uint32_t)qual_bin.len); buf_put_u32(&qual_sec, (uint32_t)qual_freq.len);
+    buf_putn(&qual_sec, qual_bin.p, qual_bin.len); buf_putn(&qual_sec, qual_freq.p, qual_freq.len);
+    // ---- AUX ----
+    Buf aux_mm, aux_md, aux_ml, aux_rest, aux_struct;
+    buf_init(&aux_mm, 4096); buf_init(&aux_md, 1024); buf_init(&aux_ml, 4096); buf_init(&aux_rest, 4096); buf_init(&aux_struct, 4096);
+    if (aux_encode_block(raw, recs, n_recs, cigs, ref, raw, raw_len, &aux_mm, &aux_md, &aux_ml, &aux_rest, &aux_struct) != 0) return -1;
+    // ---- MISC ----
+    Buf misc; buf_init(&misc, 1024);
+    {
+        // bin exceptions
+        uint32_t *bin_idx = (uint32_t*)malloc(4 * (n_recs + 1)); uint16_t *bin_val = (uint16_t*)malloc(2 * (n_recs + 1)); int n_bin = 0;
+        for (int i = 0; i < n_recs; i++) {
+            const Rec *r = &recs[i];
+            uint64_t rlen = b2_ref_span(cigs + r->cig_off, r->n_cig);
+            uint16_t calc = b2_reg2bin(r->pos, (int64_t)r->pos + (int64_t)rlen);
+            if (calc != r->bin) { bin_idx[n_bin] = (uint32_t)i; bin_val[n_bin] = r->bin; n_bin++; }
+        }
+        buf_put_varint(&misc, (uint64_t)n_bin);
+        for (int j = 0; j < n_bin; j++) { buf_put_varint(&misc, bin_idx[j]); buf_put_u16(&misc, bin_val[j]); }
+        buf_put_varint(&misc, (uint64_t)qual_esc.len); buf_putn(&misc, qual_esc.p, qual_esc.len);
+        buf_put_varint(&misc, (uint64_t)n_pad);
+        for (int j = 0; j < n_pad; j++) { buf_put_varint(&misc, pad_idx[j]); buf_put(&misc, (uint8_t)pad_val[j]); }
+        buf_put_varint(&misc, (uint64_t)qual_stats.len); buf_putn(&misc, qual_stats.p, qual_stats.len);
+        free(bin_idx); free(bin_val);
+    }
+    // ---- header ----
+    Buf hdr_comp; buf_init(&hdr_comp, 1024); uint8_t hdr_method = METHOD_RAW;
+    if (has_header) {
+        if (zstd_comp(raw, hdr_len, &hdr_comp, ZSTD_LEVEL) == 0 && hdr_comp.len < hdr_len) hdr_method = METHOD_ZSTD;
+        else { hdr_comp.len = 0; buf_putn(&hdr_comp, raw, hdr_len); hdr_method = METHOD_RAW; }
+    }
+    // ---- sections ----
+    Section secs[N_SECTIONS];
+    sec_zstd(&secs[SEC_META], SEC_META, meta.p, meta.len);
+    sec_zstd(&secs[SEC_NAMES], SEC_NAMES, names_sec.p, names_sec.len);
+    sec_take(&secs[SEC_CIGAR], SEC_CIGAR, METHOD_RANGE, (uint32_t)(total_cig * 4), &cigar_sec);
+    sec_take(&secs[SEC_QUAL], SEC_QUAL, METHOD_QUAL, 0, &qual_sec);
+    sec_take(&secs[SEC_SEQ], SEC_SEQ, seq_method, (uint32_t)total_seq_bytes, &seq_sec);
+    sec_take(&secs[SEC_AUX_MM], SEC_AUX_MM, METHOD_AUX, 0, &aux_mm);
+    sec_take(&secs[SEC_AUX_MD], SEC_AUX_MD, METHOD_AUX, 0, &aux_md);
+    sec_take(&secs[SEC_AUX_ML], SEC_AUX_ML, METHOD_AUX, 0, &aux_ml);
+    sec_take(&secs[SEC_AUX_REST], SEC_AUX_REST, METHOD_AUX, 0, &aux_rest);
+    sec_take(&secs[SEC_AUX_STRUCT], SEC_AUX_STRUCT, METHOD_AUX, 0, &aux_struct);
+    sec_zstd(&secs[SEC_MISC], SEC_MISC, misc.p, misc.len);
+    // ---- assemble payload ----
+    pay->len = 0;
+    buf_putn(pay, "BAMZ", 4); buf_put(pay, BAMZ2_VERSION);
+    uint8_t pflags = (has_header ? 1 : 0) | (use_ref ? 2 : 0) | (has_esc ? 4 : 0);
+    buf_put(pay, pflags); buf_put_u16(pay, 0);
+    buf_put_u32(pay, (uint32_t)n_recs); buf_put_u32(pay, (uint32_t)raw_len);
+    buf_put_u16(pay, N_SECTIONS); buf_put_u16(pay, 0);
+    if (has_header) { buf_put_u32(pay, (uint32_t)hdr_len); buf_put_u32(pay, (uint32_t)hdr_comp.len); buf_put(pay, hdr_method); buf_putn(pay, hdr_comp.p, hdr_comp.len); }
+    if (use_ref) {
+        buf_put_u64(pay, ref->hash); buf_put_u32(pay, ref->n_map);
+        for (uint32_t i = 0; i < ref->n_map; i++) buf_put_u16(pay, ref->ref_map[i]);
+    }
+    for (int i = 0; i < N_SECTIONS; i++) {
+        buf_put(pay, secs[i].id); buf_put(pay, secs[i].method); buf_put_u32(pay, secs[i].raw_len); buf_put_u32(pay, secs[i].comp_len); buf_put_u16(pay, 0);
+    }
+    for (int i = 0; i < N_SECTIONS; i++) { buf_putn(pay, secs[i].data.p, secs[i].data.len); g_sec_comp[i] = secs[i].comp_len; g_sec_raw[i] = secs[i].raw_len; }
+    // cleanup
+    for (int i = 0; i < N_SECTIONS; i++) buf_free(&secs[i].data);
+    buf_free(&meta); buf_free(&names_sec); buf_free(&hdr_comp); buf_free(&misc);
+    buf_free(&qual_freq); buf_free(&qual_bin); buf_free(&qual_esc); buf_free(&qual_stats);
+    free(pad_idx); free(pad_val); free(recs); free(cigs); free(recip);
+    return 0;
+}
+
+// ---------- decode block ----------
+static int bamz2_decode_block(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out) {
+    uint32_t *recip = b2_recip_table(COUNT_LIMIT);
+    if (comp_len < 20 || memcmp(comp, "BAMZ", 4) != 0 || comp[4] != BAMZ2_VERSION) return -1;
+    uint8_t pflags = comp[5];
+    if (pflags & ~7) return -1;
+    if (rd_u16(comp, 6) != 0) return -1;
+    uint64_t n_recs = rd_u32(comp, 8), raw_len = rd_u32(comp, 12);
+    if (n_recs > raw_len / 32) return -1;
+    if (rd_u16(comp, 16) != N_SECTIONS || rd_u16(comp, 18) != 0) return -1;
+    int has_header = (pflags & 1) != 0, has_ref = (pflags & 2) != 0, has_esc = (pflags & 4) != 0;
+    size_t pos = 20;
+    const uint8_t *hdr_src = NULL; size_t hdr_clen = 0, hdr_raw_len = 0; uint8_t hdr_method = 0;
+    if (has_header) {
+        if (pos + 9 > comp_len) return -1;
+        hdr_raw_len = rd_u32(comp, pos); hdr_clen = rd_u32(comp, pos + 4); hdr_method = comp[pos + 8]; pos += 9;
+        if (pos + hdr_clen > comp_len) return -1;
+        hdr_src = comp + pos; pos += hdr_clen;
+    }
+    uint16_t *ref_map = NULL; uint32_t n_map = 0; uint64_t ref_hash = 0;
+    if (has_ref) {
+        if (pos + 12 > comp_len) return -1;
+        ref_hash = rd_u64(comp, pos); n_map = rd_u32(comp, pos + 8); pos += 12;
+        if (n_map > 1000000 || pos + (uint64_t)n_map * 2 > comp_len) return -1;
+        ref_map = (uint16_t*)malloc(2 * (n_map + 1));
+        for (uint32_t i = 0; i < n_map; i++) { ref_map[i] = (uint16_t)rd_u16(comp, pos + i * 2); if (ref_map[i] != 0xFFFF && (!ref || ref_map[i] >= ref->n_ref)) { free(ref_map); return -1; } }
+        pos += (uint64_t)n_map * 2;
+        if (!ref || ref->hash == 0 || ref->hash != ref_hash) { free(ref_map); return -1; }
+    }
+    if (pos + N_SECTIONS * 12 > comp_len) return -1;
+    uint8_t sec_method[N_SECTIONS]; uint32_t sec_raw[N_SECTIONS], sec_comp[N_SECTIONS]; size_t sec_off[N_SECTIONS];
+    for (int j = 0; j < N_SECTIONS; j++) {
+        if (comp[pos] != j || rd_u16(comp, pos + 10) != 0) { free(ref_map); return -1; }
+        sec_method[j] = comp[pos + 1]; sec_raw[j] = rd_u32(comp, pos + 2); sec_comp[j] = rd_u32(comp, pos + 6); pos += 12;
+    }
+    for (int j = 0; j < N_SECTIONS; j++) { if (pos + sec_comp[j] > comp_len) { free(ref_map); return -1; } sec_off[j] = pos; pos += sec_comp[j]; }
+    if (pos != comp_len) { free(ref_map); return -1; }
+    // build RefData view with decoded ref_map
+    RefData rview; memset(&rview, 0, sizeof(rview));
+    if (ref) { rview.seq = ref->seq; rview.seq_len = ref->seq_len; rview.seq_off = ref->seq_off; rview.seq_len_arr = ref->seq_len_arr; rview.n_ref = ref->n_ref; }
+    rview.ref_map = ref_map; rview.n_map = n_map; rview.hash = ref_hash;
+    const RefData *rp = has_ref ? &rview : NULL;
+    int rc = -1;
+    Buf misc, meta, names_sec, seq_buf, qual_buf, aux_out;
+    buf_init(&misc, 1024); buf_init(&meta, 4096); buf_init(&names_sec, 1024); buf_init(&seq_buf, 4096); buf_init(&qual_buf, 4096); buf_init(&aux_out, 4096);
+    Rec *recs = NULL; uint32_t *cigs = NULL; uint32_t *aux_off_arr = NULL, *aux_len_arr = NULL;
+    uint8_t *names_blob = NULL; uint32_t *name_off = NULL; uint16_t *name_len = NULL;
+    uint8_t *seq_nib = NULL; uint8_t *qual = NULL; uint8_t *clip_buf = NULL; size_t clip_len = 0, clip_pos = 0;
+    uint32_t *bin_idx = NULL; uint16_t *bin_val = NULL; int n_bin = 0;
+    uint32_t *pad_idx = NULL; uint8_t *pad_val = NULL; int n_pad = 0;
+    const uint8_t *qual_esc = NULL; size_t n_esc = 0;
+    const uint8_t *qual_stats = NULL; size_t n_qstats = 0;
+    #define DECOMP(id, dst) do { \
+        if (sec_method[id] == METHOD_ZSTD) { \
+            unsigned long long fcs = ZSTD_getFrameContentSize(comp + sec_off[id], sec_comp[id]); \
+            if (fcs == ZSTD_CONTENTSIZE_ERROR || fcs == ZSTD_CONTENTSIZE_UNKNOWN || fcs > (1ULL<<31)) goto done; \
+            buf_reserve(&(dst), (size_t)fcs); (dst).len = (size_t)fcs; \
+            if (ZSTD_decompress((dst).p, (dst).cap, comp + sec_off[id], sec_comp[id]) != (size_t)fcs) goto done; \
+        } else if (sec_method[id] == METHOD_RAW) { \
+            (dst).len = 0; buf_putn(&(dst), comp + sec_off[id], sec_comp[id]); \
+        } else goto done; \
+    } while(0)
+    // MISC
+    DECOMP(SEC_MISC, misc);
+    {
+        Rd r = { misc.p, misc.len, 0, 0 };
+        uint64_t nb = rd_varint(&r); if (nb > n_recs) goto done; n_bin = (int)nb;
+        bin_idx = (uint32_t*)malloc(4 * (n_bin + 1)); bin_val = (uint16_t*)malloc(2 * (n_bin + 1));
+        for (int j = 0; j < n_bin; j++) { uint64_t ri = rd_varint(&r); if (ri >= n_recs || r.pos + 2 > r.len) goto done; bin_idx[j] = (uint32_t)ri; bin_val[j] = (uint16_t)rd_u16(r.d, r.pos); r.pos += 2; }
+        uint64_t ne = rd_varint(&r); if (ne > r.len - r.pos) goto done; n_esc = ne; qual_esc = r.d + r.pos; r.pos += ne;
+        uint64_t np = rd_varint(&r); if (np > n_recs) goto done; n_pad = (int)np;
+        pad_idx = (uint32_t*)malloc(4 * (n_pad + 1)); pad_val = (uint8_t*)malloc(n_pad + 1);
+        for (int j = 0; j < n_pad; j++) { uint64_t ri = rd_varint(&r); if (ri >= n_recs || r.pos + 1 > r.len) goto done; pad_idx[j] = (uint32_t)ri; pad_val[j] = r.d[r.pos++]; }
+        uint64_t ns = rd_varint(&r); if (ns > r.len - r.pos) goto done; n_qstats = ns; qual_stats = r.d + r.pos; r.pos += ns;
+        if (r.pos != r.len) goto done;
+    }
+    // META
+    DECOMP(SEC_META, meta);
+    recs = (Rec*)calloc(n_recs + 1, sizeof(Rec));
+    if (!recs) goto done;
+    {
+        Rd r = { meta.p, meta.len, 0, 0 };
+        int32_t prev_ref = 0, prev_pos = 0;
+        uint64_t total_seq = 0, total_seq_bytes = 0, total_cig = 0;
+        for (uint64_t i = 0; i < n_recs; i++) {
+            int64_t ref_id64 = (int64_t)prev_ref + unzigzag64(rd_varint(&r));
+            if (ref_id64 < -1 || ref_id64 > 2147483647LL) goto done;
+            int32_t ref_id = (int32_t)ref_id64;
+            int64_t dpos = unzigzag64(rd_varint(&r));
+            int64_t pos64 = (ref_id == prev_ref) ? (int64_t)prev_pos + dpos : dpos;
+            if (pos64 < -1 || pos64 > 2147483647LL) goto done;
+            if (r.pos + 1 > r.len) goto done;
+            uint8_t mapq = r.d[r.pos++];
+            uint64_t flag = rd_varint(&r); if (flag > 65535) goto done;
+            uint64_t l_seq = rd_varint(&r); if (l_seq > raw_len) goto done;
+            uint64_t n_cig = rd_varint(&r); if (n_cig > 65535) goto done;
+            int64_t nref = unzigzag64(rd_varint(&r)); if (nref < -1 || nref > 2147483647LL) goto done;
+            int64_t npos = unzigzag64(rd_varint(&r)); if (npos < -1 || npos > 2147483647LL) goto done;
+            int64_t tlen = unzigzag64(rd_varint(&r)); if (tlen < -2147483648LL || tlen > 2147483647LL) goto done;
+            uint64_t ni = rd_varint(&r);
+            total_seq += l_seq; if (total_seq > raw_len) goto done;
+            total_seq_bytes += (l_seq + 1) / 2; if (total_seq_bytes > raw_len) goto done;
+            total_cig += n_cig; if (total_cig > raw_len / 4 + 1) goto done;
+            Rec *rc = &recs[i];
+            rc->ref_id = ref_id; rc->pos = (int32_t)pos64; rc->mapq = mapq; rc->flag = (uint16_t)flag; rc->l_seq = (uint32_t)l_seq;
+            rc->n_cig = (uint16_t)n_cig; rc->nref = (int32_t)nref; rc->npos = (int32_t)npos; rc->tlen = (int32_t)tlen;
+            rc->name_off = ni; // temporarily store name_idx
+            prev_ref = ref_id; prev_pos = (int32_t)pos64;
+        }
+        if (r.pos != r.len) goto done;
+        // NAMES
+        DECOMP(SEC_NAMES, names_sec);
+        Rd nr = { names_sec.p, names_sec.len, 0, 0 };
+        uint64_t n_names = rd_varint(&nr); if (n_names > n_recs) goto done;
+        Buf nb; buf_init(&nb, (size_t)n_names * 40);
+        if (!nb.p) goto done;
+        name_off = (uint32_t*)malloc(4 * (n_names + 1)); name_len = (uint16_t*)malloc(2 * (n_names + 1));
+        for (uint64_t j = 0; j < n_names; j++) {
+            if (nr.pos >= nr.len) { buf_free(&nb); goto done; }
+            uint8_t kind = nr.d[nr.pos++];
+            name_off[j] = (uint32_t)nb.len;
+            if (kind == 0) {
+                if (nr.pos + 16 > nr.len) { buf_free(&nb); goto done; }
+                name_len[j] = 36; push_uuid_str(&nb, nr.d + nr.pos); nr.pos += 16;
+            } else if (kind == 1) {
+                uint64_t ln = rd_varint(&nr); if (ln > 254 || nr.pos + ln > nr.len) { buf_free(&nb); goto done; }
+                name_len[j] = (uint16_t)ln; buf_putn(&nb, nr.d + nr.pos, ln); nr.pos += ln;
+            } else { buf_free(&nb); goto done; }
+            if (nb.len > raw_len) { buf_free(&nb); goto done; }
+        }
+        if (nr.pos != nr.len) { buf_free(&nb); goto done; }
+        names_blob = nb.p;
+        for (uint64_t i = 0; i < n_recs; i++) if (recs[i].name_off >= n_names) goto done;
+        // CIGAR
+        if (sec_method[SEC_CIGAR] != METHOD_RANGE) goto done;
+        cigs = (uint32_t*)malloc(4 * (total_cig + 1));
+        if (!cigs) goto done;
+        {
+            BDec cd; bdec_init(&cd, comp + sec_off[SEC_CIGAR], sec_comp[SEC_CIGAR]);
+            uint32_t *op_counts = (uint32_t*)calloc(256, 4);
+            uint32_t *len_counts = (uint32_t*)calloc(1536, 4);
+            uint32_t *esc_counts = (uint32_t*)calloc(6 * 32, 4);
+            uint32_t prev_op = 15; uint64_t cpos = 0;
+            for (uint64_t i = 0; i < n_recs; i++) {
+                recs[i].cig_off = cpos;
+                for (uint32_t j = 0; j < recs[i].n_cig; j++) {
+                    uint32_t op = bdec_tree(&cd, op_counts, prev_op * 16, 4, recip, COUNT_LIMIT);
+                    uint32_t oc = b2_op_class(op);
+                    uint32_t sym = bdec_tree(&cd, len_counts, oc * 256, 8, recip, COUNT_LIMIT);
+                    uint64_t len;
+                    if (sym == 255) {
+                        uint32_t bl = bdec_tree(&cd, esc_counts, oc * 32, 5, recip, COUNT_LIMIT);
+                        if (bl > 31) { free(op_counts); free(len_counts); free(esc_counts); goto done; }
+                        if (bl == 0) len = 0;
+                        else { uint64_t mant = bl > 1 ? bdec_raw_bits(&cd, (int)(bl - 1)) : 0; len = (1ULL << (bl - 1)) | mant; }
+                    } else len = (uint64_t)sym + 1;
+                    if (len > 0x0FFFFFFFULL) { free(op_counts); free(len_counts); free(esc_counts); goto done; }
+                    cigs[cpos++] = ((uint32_t)len << 4) | op;
+                    prev_op = op;
+                }
+            }
+            free(op_counts); free(len_counts); free(esc_counts);
+            if (cd.over) goto done;
+        }
+        // SEQ
+        seq_nib = (uint8_t*)calloc(total_seq_bytes + 1, 1);
+        if (!seq_nib) goto done;
+        uint64_t seq_pos = 0;
+        if (has_ref) {
+            if (sec_method[SEC_SEQ] != METHOD_RANGE) goto done;
+            BDec sd;
+            {
+                const uint8_t *ss = comp + sec_off[SEC_SEQ]; size_t sl = sec_comp[SEC_SEQ];
+                if (sl < 4) goto done;
+                uint32_t range_len = rd_u32(ss, 0);
+                if (4 + (uint64_t)range_len + 9 > sl) goto done;
+                bdec_init(&sd, ss + 4, range_len);
+                uint32_t packed_len = rd_u32(ss, 4 + range_len);
+                uint32_t clip_clen = rd_u32(ss, 4 + range_len + 4);
+                uint8_t clip_method = ss[4 + range_len + 8];
+                if (4 + (uint64_t)range_len + 9 + clip_clen != sl) goto done;
+                if (packed_len > 0) {
+                    clip_buf = (uint8_t*)malloc(packed_len);
+                    if (!clip_buf) goto done;
+                    if (clip_method == 1) {
+                        if (ZSTD_decompress(clip_buf, packed_len, ss + 4 + range_len + 9, clip_clen) != packed_len) goto done;
+                    } else if (clip_method == 0) {
+                        if (clip_clen != packed_len) goto done;
+                        memcpy(clip_buf, ss + 4 + range_len + 9, packed_len);
+                    } else goto done;
+                    clip_len = packed_len;
+                }
+            }
+            uint32_t *match_counts = (uint32_t*)calloc(128, 4);
+            uint32_t *mm_counts = (uint32_t*)calloc(5 * 8, 4);
+            uint32_t *lit_counts = (uint32_t*)calloc(50 * 8, 4);
+            for (uint64_t i = 0; i < n_recs; i++) {
+                Rec *r = &recs[i]; uint32_t L = r->l_seq; r->seq_off = seq_pos; uint64_t nb = ((uint64_t)L + 1) / 2;
+                if (L == 0) continue;
+                uint16_t contig = (rp && r->ref_id >= 0 && (uint32_t)r->ref_id < rp->n_map) ? rp->ref_map[r->ref_id] : 0xFFFF;
+                int valid_ref = (contig != 0xFFFF && r->pos >= 0);
+                uint64_t roff = valid_ref ? rp->seq_off[contig] : 0, rlen = valid_ref ? rp->seq_len_arr[contig] : 0;
+                int64_t rpos = valid_ref ? r->pos : 0; uint32_t sp = 0, prev1 = 0, prev2 = 0, prev_mm = 0, prev2_mm = 0, prev_indel = 0;
+                #define SET_NIB(pos, sp2, nib) do { uint64_t bi = (pos) + ((sp2) >> 1); if (((sp2) & 1) == 0) seq_nib[bi] = (uint8_t)((seq_nib[bi] & 0x0F) | (((nib) & 15) << 4)); else seq_nib[bi] = (uint8_t)((seq_nib[bi] & 0xF0) | ((nib) & 15)); } while(0)
+                for (int j = 0; j < r->n_cig; j++) {
+                    uint32_t c = cigs[r->cig_off + j]; uint32_t op = c & 15, len = c >> 4;
+                    if (op == 0 || op == 7 || op == 8) {
+                        for (uint32_t k = 0; k < len; k++) {
+                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            int use_r = valid_ref && (uint64_t)rpos < rlen;
+                            uint32_t rcode = use_r ? b2_ref_code(rp->seq[roff + rpos]) : 4;
+                            uint8_t nib;
+                            if (use_r && rcode != 4) {
+                                uint32_t ctx = ((prev_mm * 2 + prev2_mm) * 2 + prev_indel) * 4 + rcode;
+                                uint32_t p = model_prob(match_counts, ctx, recip);
+                                uint8_t is_mm = bdec_bit(&sd, p); model_update(match_counts, ctx, is_mm, COUNT_LIMIT);
+                                prev2_mm = prev_mm; prev_indel = 0;
+                                if (is_mm == 0) { nib = b2_code_nib((uint8_t)rcode); prev_mm = 0; prev2 = prev1; prev1 = rcode; }
+                                else {
+                                    prev_mm = 1;
+                                    uint32_t bcode = bdec_tree(&sd, mm_counts, rcode * 8, 3, recip, COUNT_LIMIT);
+                                    if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                                    nib = bcode == 4 ? (uint8_t)bdec_raw_bits(&sd, 4) : b2_code_nib((uint8_t)bcode);
+                                    prev2 = prev1; prev1 = bcode;
+                                }
+                            } else {
+                                uint32_t lctx = prev2 * 5 + prev1;
+                                uint32_t bcode = bdec_tree(&sd, lit_counts, lctx * 8, 3, recip, COUNT_LIMIT);
+                                if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                                nib = bcode == 4 ? (uint8_t)bdec_raw_bits(&sd, 4) : b2_code_nib((uint8_t)bcode);
+                                prev2 = prev1; prev1 = bcode; prev_mm = 0;
+                            }
+                            SET_NIB(seq_pos, sp, nib); rpos++; sp++;
+                        }
+                    } else if (op == 1) {
+                        for (uint32_t k = 0; k < len; k++) {
+                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            uint32_t lctx = prev2 * 5 + prev1;
+                            uint32_t bcode = bdec_tree(&sd, lit_counts, lctx * 8, 3, recip, COUNT_LIMIT);
+                            if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            uint8_t nib = bcode == 4 ? (uint8_t)bdec_raw_bits(&sd, 4) : b2_code_nib((uint8_t)bcode);
+                            SET_NIB(seq_pos, sp, nib); prev2 = prev1; prev1 = bcode; sp++;
+                        }
+                        prev_indel = 1;
+                    } else if (op == 4) {
+                        for (uint32_t k = 0; k < len; k++) {
+                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            if ((clip_pos >> 1) >= clip_len) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            uint8_t byte = clip_buf[clip_pos >> 1];
+                            uint8_t nib = (clip_pos & 1) ? (byte & 15) : (byte >> 4);
+                            clip_pos++;
+                            SET_NIB(seq_pos, sp, nib); sp++;
+                        }
+                    } else if (op == 2 || op == 3) { rpos += len; prev_indel = 1; }
+                }
+                while (sp < L) {
+                    uint32_t lctx = prev2 * 5 + prev1;
+                    uint32_t bcode = bdec_tree(&sd, lit_counts, lctx * 8, 3, recip, COUNT_LIMIT);
+                    if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                    uint8_t nib = bcode == 4 ? (uint8_t)bdec_raw_bits(&sd, 4) : b2_code_nib((uint8_t)bcode);
+                    SET_NIB(seq_pos, sp, nib); prev2 = prev1; prev1 = bcode; sp++;
+                }
+                #undef SET_NIB
+                seq_pos += nb;
+            }
+            if ((clip_pos + 1) / 2 != clip_len) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+            free(match_counts); free(mm_counts); free(lit_counts);
+            if (sd.over) goto done;
+        } else {
+            if (sec_method[SEC_SEQ] == METHOD_ZSTD) {
+                if (ZSTD_decompress(seq_nib, total_seq_bytes ? total_seq_bytes : 1, comp + sec_off[SEC_SEQ], sec_comp[SEC_SEQ]) != total_seq_bytes) goto done;
+            } else if (sec_method[SEC_SEQ] == METHOD_RAW) {
+                if (sec_comp[SEC_SEQ] != total_seq_bytes) goto done;
+                memcpy(seq_nib, comp + sec_off[SEC_SEQ], total_seq_bytes);
+            } else goto done;
+            for (uint64_t i = 0; i < n_recs; i++) { recs[i].seq_off = seq_pos; seq_pos += ((uint64_t)recs[i].l_seq + 1) / 2; }
+        }
+        // pad exceptions
+        for (int j = 0; j < n_pad; j++) {
+            uint32_t ri = pad_idx[j]; if (ri >= n_recs) goto done;
+            Rec *r = &recs[ri]; if (r->l_seq == 0 || (r->l_seq & 1) == 0) goto done;
+            seq_nib[r->seq_off + (r->l_seq - 1) / 2] = (uint8_t)((seq_nib[r->seq_off + (r->l_seq - 1) / 2] & 0xF0) | (pad_val[j] & 15));
+        }
+        // QUAL
+        if (sec_method[SEC_QUAL] != METHOD_QUAL || sec_comp[SEC_QUAL] < 9) goto done;
+        {
+            const uint8_t *qs = comp + sec_off[SEC_QUAL];
+            uint8_t qflags = qs[0]; if (qflags & ~1) goto done;
+            uint32_t qbin_len = rd_u32(qs, 1), qfreq_len = rd_u32(qs, 5);
+            if (9 + (uint64_t)qbin_len + qfreq_len != sec_comp[SEC_QUAL]) goto done;
+            if ((qflags & 1) != has_esc) goto done;
+            qual = (uint8_t*)malloc(total_seq + 1);
+            if (!qual) goto done;
+            uint64_t qoff = 0;
+            for (uint64_t i = 0; i < n_recs; i++) { recs[i].qual_off = qoff; qoff += recs[i].l_seq; }
+            if (qual_decode(m, qs + 9 + qbin_len, qfreq_len, qs + 9, qbin_len, qual_esc, n_esc, qual_stats, n_qstats, has_esc,
+                            recs, (int)n_recs, cigs, rp, seq_nib, total_seq_bytes, qual, total_seq) != 0) goto done;
+        }
+        // AUX
+        if (sec_method[SEC_AUX_MM] != METHOD_AUX || sec_method[SEC_AUX_MD] != METHOD_AUX || sec_method[SEC_AUX_ML] != METHOD_AUX ||
+            sec_method[SEC_AUX_REST] != METHOD_AUX || sec_method[SEC_AUX_STRUCT] != METHOD_AUX) goto done;
+        aux_off_arr = (uint32_t*)calloc(n_recs + 1, 4); aux_len_arr = (uint32_t*)calloc(n_recs + 1, 4);
+        {
+            uint32_t *rec_name_idx = (uint32_t*)malloc(4 * (n_recs + 1));
+            for (uint64_t i = 0; i < n_recs; i++) rec_name_idx[i] = (uint32_t)recs[i].name_off;
+            int ar = aux_decode_block(comp + sec_off[SEC_AUX_MM], sec_comp[SEC_AUX_MM], comp + sec_off[SEC_AUX_MD], sec_comp[SEC_AUX_MD],
+                                      comp + sec_off[SEC_AUX_ML], sec_comp[SEC_AUX_ML], comp + sec_off[SEC_AUX_REST], sec_comp[SEC_AUX_REST],
+                                      comp + sec_off[SEC_AUX_STRUCT], sec_comp[SEC_AUX_STRUCT],
+                                      (int)n_recs, recs, cigs, rp, seq_nib, total_seq_bytes, names_blob, name_off, name_len, rec_name_idx,
+                                      &aux_out, aux_off_arr, aux_len_arr);
+            free(rec_name_idx);
+            if (ar != 0) goto done;
+        }
+        // assemble raw BAM block
+        out->len = 0;
+        if (has_header) {
+            if (hdr_method == METHOD_ZSTD) {
+                buf_reserve(out, hdr_raw_len); out->len = hdr_raw_len;
+                if (ZSTD_decompress(out->p, out->cap, hdr_src, hdr_clen) != hdr_raw_len) goto done;
+            } else if (hdr_method == METHOD_RAW) {
+                if (hdr_clen != hdr_raw_len) goto done;
+                buf_putn(out, hdr_src, hdr_clen);
+            } else goto done;
+        }
+        // bin exception lookup: build map rec_idx -> bin
+        for (uint64_t i = 0; i < n_recs; i++) {
+            Rec *r = &recs[i];
+            uint32_t ni = (uint32_t)r->name_off; // name_idx stored in name_off
+            uint32_t nml = name_len[ni];
+            uint64_t rlen = b2_ref_span(cigs + r->cig_off, r->n_cig);
+            uint16_t bin = b2_reg2bin(r->pos, (int64_t)r->pos + (int64_t)rlen);
+            for (int j = 0; j < n_bin; j++) if (bin_idx[j] == i) { bin = bin_val[j]; break; }
+            uint32_t seqb = (r->l_seq + 1) / 2;
+            uint32_t bs = 32 + (nml + 1) + r->n_cig * 4 + seqb + r->l_seq + aux_len_arr[i];
+            buf_put_u32(out, bs);
+            buf_put_u32(out, (uint32_t)r->ref_id); buf_put_u32(out, (uint32_t)r->pos);
+            buf_put(out, (uint8_t)(nml + 1)); buf_put(out, r->mapq); buf_put_u16(out, bin);
+            buf_put_u16(out, r->n_cig); buf_put_u16(out, r->flag); buf_put_u32(out, r->l_seq);
+            buf_put_u32(out, (uint32_t)r->nref); buf_put_u32(out, (uint32_t)r->npos); buf_put_u32(out, (uint32_t)r->tlen);
+            buf_putn(out, names_blob + name_off[ni], nml); buf_put(out, 0);
+            for (uint32_t j = 0; j < r->n_cig; j++) buf_put_u32(out, cigs[r->cig_off + j]);
+            if (seqb) buf_putn(out, seq_nib + r->seq_off, seqb);
+            if (r->l_seq) buf_putn(out, qual + r->qual_off, r->l_seq);
+            if (aux_len_arr[i]) buf_putn(out, aux_out.p + aux_off_arr[i], aux_len_arr[i]);
+        }
+        if (out->len != raw_len) goto done;
+        rc = 0;
+    }
+done:
+    free(recip); free(ref_map); free(recs); free(cigs); free(aux_off_arr); free(aux_len_arr); free(clip_buf);
+    free(names_blob); free(name_off); free(name_len); free(seq_nib); free(qual);
+    free(bin_idx); free(bin_val); free(pad_idx); free(pad_val);
+    buf_free(&misc); buf_free(&meta); buf_free(&names_sec); buf_free(&seq_buf); buf_free(&qual_buf); buf_free(&aux_out);
+    return rc;
+}
+
+// ---------- embedded model ----------
+#include "bamz2_model.h"
+int64_t bamz2_model_len(void) { return (int64_t)sizeof(bamz2_model_data); }
+int64_t bamz2_model_copy(uint8_t *dst, size_t cap) {
+    size_t n = sizeof(bamz2_model_data);
+    if (n > cap) return -1;
+    memcpy(dst, bamz2_model_data, n);
+    return (int64_t)n;
+}
+
+// ---------- FFI wrappers ----------
+int64_t bamz2_ffi_encode(const uint8_t *raw, size_t raw_len,
+                         const uint8_t *ref_seq, size_t ref_seq_len,
+                         const uint64_t *ref_off, const uint64_t *ref_len, uint32_t n_ref,
+                         const uint16_t *ref_map, uint32_t n_map, uint64_t ref_hash,
+                         const uint8_t *model_buf, size_t model_len, uint8_t **out_ptr) {
+    Model m; if (!model_load(&m, model_buf, model_len)) return -1;
+    RefData ref; memset(&ref, 0, sizeof(ref));
+    ref.seq = (uint8_t*)ref_seq; ref.seq_len = ref_seq_len; ref.seq_off = (uint64_t*)ref_off; ref.seq_len_arr = (uint64_t*)ref_len;
+    ref.n_ref = n_ref; ref.ref_map = (uint16_t*)ref_map; ref.n_map = n_map; ref.hash = ref_hash;
+    Buf pay; buf_init(&pay, 1 << 16);
+    int r = bamz2_encode_block(&m, raw, raw_len, &ref, &pay);
+    model_free(&m);
+    if (r != 0) { buf_free(&pay); return -1; }
+    *out_ptr = pay.p;
+    return (int64_t)pay.len;
+}
+int64_t bamz2_ffi_decode(const uint8_t *comp, size_t comp_len,
+                         const uint8_t *ref_seq, size_t ref_seq_len,
+                         const uint64_t *ref_off, const uint64_t *ref_len, uint32_t n_ref,
+                         const uint16_t *ref_map, uint32_t n_map, uint64_t ref_hash,
+                         const uint8_t *model_buf, size_t model_len, uint8_t **out_ptr) {
+    Model m; if (!model_load(&m, model_buf, model_len)) return -1;
+    RefData ref; memset(&ref, 0, sizeof(ref));
+    ref.seq = (uint8_t*)ref_seq; ref.seq_len = ref_seq_len; ref.seq_off = (uint64_t*)ref_off; ref.seq_len_arr = (uint64_t*)ref_len;
+    ref.n_ref = n_ref; ref.ref_map = (uint16_t*)ref_map; ref.n_map = n_map; ref.hash = ref_hash;
+    Buf out; buf_init(&out, 1 << 16);
+    int r = bamz2_decode_block(&m, comp, comp_len, &ref, &out);
+    model_free(&m);
+    if (r != 0) { buf_free(&out); return -1; }
+    *out_ptr = out.p;
+    return (int64_t)out.len;
+}
+void bamz2_ffi_free(uint8_t *p) { free(p); }
+
+int64_t bamz2_block_encode(const uint8_t *raw, size_t raw_len,
+                           const uint8_t *ref_seq, size_t ref_seq_len,
+                           const uint64_t *ref_off, size_t n_ref,
+                           const uint64_t *ref_len, size_t ref_len_len,
+                           const uint16_t *ref_map, size_t n_map,
+                           uint64_t ref_hash,
+                           const uint8_t *model_buf, size_t model_len,
+                           uint8_t *out, size_t out_cap) {
+    (void)ref_len_len;
+    Model m; if (!model_load(&m, model_buf, model_len)) return -1;
+    RefData ref; memset(&ref, 0, sizeof(ref));
+    ref.seq = (uint8_t*)ref_seq; ref.seq_len = ref_seq_len; ref.seq_off = (uint64_t*)ref_off; ref.seq_len_arr = (uint64_t*)ref_len;
+    ref.n_ref = (uint32_t)n_ref; ref.ref_map = (uint16_t*)ref_map; ref.n_map = (uint32_t)n_map; ref.hash = ref_hash;
+    Buf pay; buf_init(&pay, 1 << 16);
+    int r = bamz2_encode_block(&m, raw, raw_len, &ref, &pay);
+    model_free(&m);
+    if (r != 0) { buf_free(&pay); return -1; }
+    if (pay.len > out_cap) { buf_free(&pay); return -2; }
+    memcpy(out, pay.p, pay.len);
+    int64_t n = (int64_t)pay.len; buf_free(&pay); return n;
+}
+
+int64_t bamz2_block_decode(const uint8_t *comp, size_t comp_len,
+                           const uint8_t *ref_seq, size_t ref_seq_len,
+                           const uint64_t *ref_off, size_t n_ref,
+                           const uint64_t *ref_len, size_t ref_len_len,
+                           const uint16_t *ref_map, size_t n_map,
+                           uint64_t ref_hash,
+                           const uint8_t *model_buf, size_t model_len,
+                           uint8_t *out, size_t out_cap) {
+    (void)ref_len_len;
+    Model m; if (!model_load(&m, model_buf, model_len)) return -1;
+    RefData ref; memset(&ref, 0, sizeof(ref));
+    ref.seq = (uint8_t*)ref_seq; ref.seq_len = ref_seq_len; ref.seq_off = (uint64_t*)ref_off; ref.seq_len_arr = (uint64_t*)ref_len;
+    ref.n_ref = (uint32_t)n_ref; ref.ref_map = (uint16_t*)ref_map; ref.n_map = (uint32_t)n_map; ref.hash = ref_hash;
+    Buf o; buf_init(&o, 1 << 16);
+    int r = bamz2_decode_block(&m, comp, comp_len, &ref, &o);
+    model_free(&m);
+    if (r != 0) { buf_free(&o); return -1; }
+    if (o.len > out_cap) { buf_free(&o); return -2; }
+    memcpy(out, o.p, o.len);
+    int64_t n = (int64_t)o.len; buf_free(&o); return n;
+}
+
+
+// ---------- CLI ----------
+#ifdef BAMZ2_CLI
+static uint8_t *cli_read_bam(const char *path, size_t *len) {
+    gzFile f = gzopen(path, "rb"); if (!f) { fprintf(stderr, "cannot open %s\n", path); return NULL; }
+    size_t cap = 1 << 28, n = 0; uint8_t *b = (uint8_t*)malloc(cap);
+    for (;;) {
+        if (n == cap) { cap *= 2; b = (uint8_t*)realloc(b, cap); }
+        int r = gzread(f, b + n, (unsigned)(cap - n > (1u << 30) ? (1u << 30) : cap - n));
+        if (r <= 0) break; n += r;
+    }
+    gzclose(f); *len = n; return b;
+}
+static int cli_build_ref(const uint8_t *bam, size_t bam_len, const char *fasta_path, RefData *ref, Fasta *fa) {
+    memset(ref, 0, sizeof(*ref));
+    if (!b2_load_fasta(fasta_path, fa)) return 0;
+    ref->seq = fa->seq; ref->seq_len = fa->seq_len; ref->seq_off = fa->seq_off; ref->seq_len_arr = fa->seq_len_arr; ref->n_ref = fa->n;
+    uint64_t h = b2_xxh64(fa->seq, fa->seq_len);
+    for (uint32_t i = 0; i < fa->n; i++) h = b2_mix64(h ^ fa->seq_len_arr[i]);
+    ref->hash = h;
+    // parse BAM header ref names
+    if (bam_len < 12 || memcmp(bam, "BAM\1", 4) != 0) return 0;
+    uint32_t l_text = rd_u32(bam, 4); size_t off = 8 + l_text;
+    if (off + 4 > bam_len) return 0;
+    uint32_t n_ref = rd_u32(bam, off); off += 4;
+    ref->ref_map = (uint16_t*)malloc(2 * (n_ref + 1)); ref->n_map = n_ref;
+    for (uint32_t i = 0; i < n_ref; i++) {
+        if (off + 4 > bam_len) return 0;
+        uint32_t ln = rd_u32(bam, off); off += 4;
+        if (off + ln + 4 > bam_len) return 0;
+        char nm[256]; uint32_t cl = ln > 255 ? 255 : ln; memcpy(nm, bam + off, cl); nm[cl] = 0;
+        off += ln + 4;
+        ref->ref_map[i] = 0xFFFF;
+        for (uint32_t j = 0; j < fa->n; j++) if (strcmp(nm, fa->names[j]) == 0) { ref->ref_map[i] = (uint16_t)j; break; }
+    }
+    return 1;
+}
+static uint8_t *cli_read_file(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb"); if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    uint8_t *b = (uint8_t*)malloc(n + 1); if (fread(b, 1, n, f) != (size_t)n) { fclose(f); free(b); return NULL; }
+    fclose(f); *len = n; return b;
+}
+static double cli_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+
+static int64_t g_last_raw = 0, g_last_comp = 0, g_last_blocks = 0, g_last_enc_ms = 0, g_last_dec_ms = 0;
+int64_t bamz2_selftest(const char *bam_path, const char *ref_path, const char *model_path) {
+    size_t bam_len = 0, model_len = 0;
+    uint8_t *bam = cli_read_bam(bam_path, &bam_len); if (!bam) return -1;
+    uint8_t *mbuf = cli_read_file(model_path, &model_len); if (!mbuf) { free(bam); return -1; }
+    Fasta fa; RefData ref; if (!cli_build_ref(bam, bam_len, ref_path, &ref, &fa)) { free(bam); free(mbuf); return -1; }
+    Model m; if (!model_load(&m, mbuf, model_len)) { free(bam); free(mbuf); return -1; }
+    uint64_t hdr_len = b2_bam_header_len(bam, bam_len);
+    Rec *recs = NULL; uint32_t *cigs = NULL; uint32_t ncig = 0;
+    int nrecs = b2_parse_records(bam, bam_len, hdr_len, &recs, &cigs, &ncig);
+    if (nrecs < 0) { free(bam); free(mbuf); return -1; }
+    size_t block_size = 32u << 20;
+    uint64_t *boff = (uint64_t*)malloc(8 * (nrecs + 2)); int nblocks = 0;
+    { uint64_t cur = hdr_len; boff[0] = 0; int start = 0;
+      for (int i = 0; i < nrecs; i++) {
+        uint64_t rsz = 4 + 32 + recs[i].name_len + 1 + (uint64_t)recs[i].n_cig * 4 + ((uint64_t)recs[i].l_seq + 1) / 2 + recs[i].l_seq + recs[i].aux_len;
+        if (cur + rsz > block_size && i > start) { boff[++nblocks] = recs[i].rec_off; start = i; cur = 0; }
+        cur += rsz;
+        if (i == nrecs - 1) boff[++nblocks] = recs[i].aux_off + recs[i].aux_len;
+      }
+      if (nblocks == 0) { boff[1] = hdr_len; nblocks = 1; }
+    }
+    Buf *pays = (Buf*)calloc(nblocks, sizeof(Buf));
+    double t0 = cli_now();
+    for (int bi = 0; bi < nblocks; bi++) {
+        buf_init(&pays[bi], 1 << 16);
+        if (bamz2_encode_block(&m, bam + boff[bi], (size_t)(boff[bi + 1] - boff[bi]), &ref, &pays[bi]) != 0) { free(bam); free(mbuf); return -1; }
+    }
+    double t1 = cli_now();
+    Buf out; buf_init(&out, bam_len + 16);
+    for (int bi = 0; bi < nblocks; bi++) {
+        Buf blk; buf_init(&blk, (size_t)(boff[bi + 1] - boff[bi]) + 16);
+        if (bamz2_decode_block(&m, pays[bi].p, pays[bi].len, &ref, &blk) != 0 || blk.len != boff[bi + 1] - boff[bi] || memcmp(blk.p, bam + boff[bi], blk.len) != 0) { free(bam); free(mbuf); return -1; }
+        buf_putn(&out, blk.p, blk.len); buf_free(&blk);
+    }
+    double t2 = cli_now();
+    int ok = (out.len == bam_len && memcmp(out.p, bam, bam_len) == 0);
+    g_last_raw = (int64_t)bam_len; g_last_comp = 0;
+    for (int bi = 0; bi < nblocks; bi++) g_last_comp += (int64_t)pays[bi].len;
+    g_last_blocks = nblocks; g_last_enc_ms = (int64_t)((t1 - t0) * 1000); g_last_dec_ms = (int64_t)((t2 - t1) * 1000);
+    for (int bi = 0; bi < nblocks; bi++) buf_free(&pays[bi]);
+    free(pays); free(boff); free(recs); free(cigs); free(bam); free(mbuf); buf_free(&out); model_free(&m);
+    return ok ? (int64_t)bam_len : -1;
+}
+int64_t bamz2_last_comp(void) { return g_last_comp; }
+int64_t bamz2_last_blocks(void) { return g_last_blocks; }
+int64_t bamz2_last_enc_ms(void) { return g_last_enc_ms; }
+int64_t bamz2_last_dec_ms(void) { return g_last_dec_ms; }
+
+
+typedef struct {
+    const Model *m; const uint8_t *bam; const uint64_t *boff; int nblocks; const RefData *ref;
+    Buf *pays; int *next; int fail;
+} EncJob;
+static void *enc_worker(void *arg) {
+    EncJob *j = (EncJob*)arg;
+    for (;;) {
+        int bi = __sync_fetch_and_add(j->next, 1);
+        if (bi >= j->nblocks) break;
+        uint64_t a = j->boff[bi], b = j->boff[bi + 1];
+        buf_init(&j->pays[bi], 1 << 16);
+        if (bamz2_encode_block(j->m, j->bam + a, (size_t)(b - a), j->ref, &j->pays[bi]) != 0) { fprintf(stderr, "encode block %d failed (raw %llu)\n", bi, (unsigned long long)(b - a)); j->fail = 1; break; }
+    }
+    return NULL;
+}
+typedef struct {
+    const Model *m; const uint8_t *in; size_t in_len; const uint64_t *boff; int nblocks; const RefData *ref;
+    Buf *outs; int *next; int fail;
+} DecJob;
+static void *dec_worker(void *arg) {
+    DecJob *j = (DecJob*)arg;
+    for (;;) {
+        int bi = __sync_fetch_and_add(j->next, 1);
+        if (bi >= j->nblocks) break;
+        // locate payload for block bi: stored in boff? we pass payload offsets via separate arrays; handled by caller
+        (void)j; break;
+    }
+    return NULL;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) { fprintf(stderr, "usage: bamz2 enc|dec|bench <bam> <ref.fasta> <model.bamq> [out] [max_records] [block_mb]\n"); return 1; }
+    const char *mode = argv[1];
+    if (argc < 5) { fprintf(stderr, "need bam ref model\n"); return 1; }
+    const char *bampath = argv[2], *refpath = argv[3], *modelpath = argv[4];
+    const char *outpath = argc > 5 ? argv[5] : NULL;
+    int max_records = argc > 6 ? atoi(argv[6]) : 0;
+    int block_mb = argc > 7 ? atoi(argv[7]) : 32;
+    int nthreads = argc > 8 ? atoi(argv[8]) : 4; if (nthreads < 1) nthreads = 1; if (nthreads > 16) nthreads = 16;
+    size_t model_len; uint8_t *model_buf = cli_read_file(modelpath, &model_len);
+    if (!model_buf) { fprintf(stderr, "cannot read model\n"); return 1; }
+    Model m; if (!model_load(&m, model_buf, model_len)) { fprintf(stderr, "bad model\n"); return 1; }
+    if (strcmp(mode, "dec") == 0) {
+        // dec <in.b2> <ref> <model> <out.bam>
+        size_t in_len; uint8_t *in = cli_read_file(bampath, &in_len);
+        if (!in || in_len < 8 || memcmp(in, "B2", 2) != 0) { fprintf(stderr, "bad input\n"); return 1; }
+        uint32_t nblocks = rd_u32(in, 2); size_t pos = 6;
+        Fasta fa; RefData ref; memset(&ref, 0, sizeof(ref));
+        if (!b2_load_fasta(refpath, &fa)) { fprintf(stderr, "bad ref\n"); return 1; }
+        ref.seq = fa.seq; ref.seq_len = fa.seq_len; ref.seq_off = fa.seq_off; ref.seq_len_arr = fa.seq_len_arr; ref.n_ref = fa.n;
+        FILE *fo = outpath ? fopen(outpath, "wb") : stdout;
+        double t0 = cli_now(); uint64_t total = 0;
+        for (uint32_t bi = 0; bi < nblocks; bi++) {
+            if (pos + 8 > in_len) { fprintf(stderr, "truncated\n"); return 1; }
+            uint32_t raw_len = rd_u32(in, pos), comp_len = rd_u32(in, pos + 4); pos += 8;
+            if (pos + comp_len > in_len) { fprintf(stderr, "truncated payload\n"); return 1; }
+            // parse ref hash/map from payload header: decode_block expects ref with matching hash; extract payload ref info
+            const uint8_t *pay = in + pos; pos += comp_len;
+            RefData r2 = ref; r2.hash = 0; r2.ref_map = NULL; r2.n_map = 0;
+            // peek payload ref hash/map
+            if (pay[5] & 2) {
+                size_t p2 = 20; if (pay[5] & 1) { uint32_t cl = rd_u32(pay, p2 + 4); p2 += 9 + cl; }
+                r2.hash = rd_u64(pay, p2); r2.n_map = rd_u32(pay, p2 + 8); r2.ref_map = (uint16_t*)malloc(2 * (r2.n_map + 1));
+                for (uint32_t k = 0; k < r2.n_map; k++) r2.ref_map[k] = (uint16_t)rd_u16(pay, p2 + 12 + k * 2);
+            }
+            Buf out; buf_init(&out, raw_len + 16);
+            if (bamz2_decode_block(&m, pay, comp_len, &r2, &out) != 0) { fprintf(stderr, "decode block %u failed\n", bi); return 1; }
+            if (out.len != raw_len) { fprintf(stderr, "raw len mismatch %zu vs %u\n", out.len, raw_len); return 1; }
+            fwrite(out.p, 1, out.len, fo); total += out.len;
+            buf_free(&out); if (r2.ref_map) free(r2.ref_map);
+        }
+        if (outpath) fclose(fo);
+        double dt = cli_now() - t0;
+        fprintf(stderr, "decoded %llu bytes in %.2f s (%.1f MB/s)\n", (unsigned long long)total, dt, total / 1e6 / dt);
+        return 0;
+    }
+    // enc / bench
+    size_t bam_len; uint8_t *bam = cli_read_bam(bampath, &bam_len);
+    if (!bam) return 1;
+    Fasta fa; RefData ref;
+    if (!cli_build_ref(bam, bam_len, refpath, &ref, &fa)) { fprintf(stderr, "ref build failed\n"); return 1; }
+    uint64_t hdr_len = b2_bam_header_len(bam, bam_len);
+    // split into blocks at record boundaries
+    size_t block_size = (size_t)block_mb << 20;
+    Rec *recs = NULL; uint32_t *cigs = NULL; uint32_t ncig = 0;
+    int nrecs = b2_parse_records(bam, bam_len, hdr_len, &recs, &cigs, &ncig);
+    if (nrecs < 0) { fprintf(stderr, "parse failed\n"); return 1; }
+    if (max_records > 0 && nrecs > max_records) nrecs = max_records;
+    // compute block boundaries
+    uint64_t *boff = (uint64_t*)malloc(8 * (nrecs + 2)); int nblocks = 0;
+    {
+        uint64_t cur = hdr_len; boff[0] = 0; int start = 0;
+        for (int i = 0; i < nrecs; i++) {
+            uint64_t rsz = 4 + 32 + recs[i].name_len + 1 + (uint64_t)recs[i].n_cig * 4 + ((uint64_t)recs[i].l_seq + 1) / 2 + recs[i].l_seq + recs[i].aux_len;
+            uint64_t rec_end = recs[i].aux_off + recs[i].aux_len;
+            if (cur + rsz > block_size && i > start) { boff[++nblocks] = recs[i].rec_off; start = i; cur = 0; }
+            cur += rsz;
+            if (i == nrecs - 1) boff[++nblocks] = rec_end;
+        }
+        if (nblocks == 0) { boff[1] = hdr_len; nblocks = 1; }
+    }
+    Buf *pays = (Buf*)calloc(nblocks, sizeof(Buf));
+    double t0 = cli_now();
+    uint64_t total_comp = 0, total_raw = 0;
+    {
+        EncJob job = { &m, bam, boff, nblocks, &ref, pays, (int*)calloc(1, 4), 0 };
+        pthread_t th[16];
+        int nt = nthreads < nblocks ? nthreads : nblocks;
+        for (int t = 0; t < nt; t++) pthread_create(&th[t], NULL, enc_worker, &job);
+        for (int t = 0; t < nt; t++) pthread_join(th[t], NULL);
+        free(job.next);
+        if (job.fail) { fprintf(stderr, "encode failed\n"); return 1; }
+    }
+    for (int bi = 0; bi < nblocks; bi++) {
+        uint64_t a = boff[bi], b = boff[bi + 1];
+        total_comp += pays[bi].len; total_raw += (b - a);
+        fprintf(stderr, "block %d raw %llu comp %zu\n", bi, (unsigned long long)(b - a), pays[bi].len);
+    }
+    double enc_t = cli_now() - t0;
+    { const char *sn[N_SECTIONS] = {"META","NAMES","CIGAR","QUAL","SEQ","AUX_MM","AUX_MD","AUX_ML","AUX_REST","AUX_STRUCT","MISC"};
+      for (int i = 0; i < N_SECTIONS; i++) fprintf(stderr, "  sec %-10s raw %10u comp %10u\n", sn[i], g_sec_raw[i], g_sec_comp[i]); }
+    { uint64_t tb = 0; for (int i = 0; i < nrecs; i++) tb += recs[i].l_seq;
+      fprintf(stderr, "encoded %llu -> %llu bytes (%.4f b/base) in %.2f s (%.1f MB/s)\n", (unsigned long long)total_raw, (unsigned long long)total_comp, tb ? total_comp * 8.0 / (double)tb : 0.0, enc_t, total_raw / 1e6 / enc_t); }
+    if (strcmp(mode, "bench") == 0) {
+        double t1 = cli_now(); int ok = 1;
+        for (int bi = 0; bi < nblocks; bi++) {
+            uint64_t a = boff[bi], b = boff[bi + 1];
+            Buf out; buf_init(&out, (size_t)(b - a) + 16);
+            if (bamz2_decode_block(&m, pays[bi].p, pays[bi].len, &ref, &out) != 0 || out.len != b - a || memcmp(out.p, bam + a, (size_t)(b - a)) != 0) { fprintf(stderr, "block %d roundtrip FAIL\n", bi); ok = 0; }
+            buf_free(&out);
+        }
+        double dec_t = cli_now() - t1;
+        fprintf(stderr, "roundtrip %s, dec %.2f s (%.1f MB/s)\n", ok ? "OK" : "FAIL", dec_t, total_raw / 1e6 / dec_t);
+        if (!ok) return 2;
+    }
+    if (outpath) {
+        FILE *fo = fopen(outpath, "wb");
+        fwrite("B2", 1, 2, fo); uint32_t nb = (uint32_t)nblocks; fwrite(&nb, 4, 1, fo);
+        for (int bi = 0; bi < nblocks; bi++) {
+            uint64_t a = boff[bi], b = boff[bi + 1];
+            uint32_t rl = (uint32_t)(b - a), cl = (uint32_t)pays[bi].len;
+            fwrite(&rl, 4, 1, fo); fwrite(&cl, 4, 1, fo); fwrite(pays[bi].p, 1, cl, fo);
+        }
+        fclose(fo);
+    }
+    return 0;
+}
+
+#endif

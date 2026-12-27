@@ -1,0 +1,266 @@
+namespace fqz6.util
+
+pub const MAGIC: [u8; 4] = b"FQZ1"
+pub const FIXED_HDR: u64 = 48
+
+pub fn read_u32_le(s: [u8], at: u64) -> u32 {
+    s[at].to_u32()
+        | (s[at + 1].to_u32() << 8)
+        | (s[at + 2].to_u32() << 16)
+        | (s[at + 3].to_u32() << 24)
+}
+
+pub fn read_u64_le(s: [u8], at: u64) -> u64 {
+    read_u32_le(s, at).to_u64() | (read_u32_le(s, at + 4).to_u64() << 32)
+}
+
+pub fn put_u32_le(mut s: [u8], at: u64, v: u32) {
+    s[at] = (v & 255).to_u8()
+    s[at + 1] = ((v >> 8) & 255).to_u8()
+    s[at + 2] = ((v >> 16) & 255).to_u8()
+    s[at + 3] = ((v >> 24) & 255).to_u8()
+}
+
+pub fn put_u64_le(mut s: [u8], at: u64, v: u64) {
+    put_u32_le(mut s, at, v.to_u32())
+    put_u32_le(mut s, at + 4, (v >> 32).to_u32())
+}
+
+pub fn push_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 128 {
+        out.push_byte(((x & 127) | 128).to_u8())
+        x = x >> 7
+    }
+    out.push_byte(x.to_u8())
+}
+
+pub fn read_varint(s: [u8], mut at: u64) -> u64 fails { fqz6.codec.CodecError } {
+    let v: u64 = 0
+    let shift: u64 = 0
+    while true {
+        if at >= s.len() { fail .Truncated }
+        let b = s[at]
+        at += 1
+        if shift >= 64 { fail .BadHeader { reason: "fastq header" } }
+        v |= (b & 127).to_u64() << shift
+        if (b & 128) == 0 { break }
+        shift += 7
+    }
+    v
+}
+
+pub fn varint_len(v: u64) -> u64 {
+    let x = v
+    let n: u64 = 1
+    while x >= 128 {
+        x = x >> 7
+        n += 1
+    }
+    n
+}
+
+pub fn pack_bits(vals: [u64], bw: u8, mut out: std.bytes.Bytes) {
+    if bw == 0 { return }
+    let acc: u64 = 0
+    let nbits: u64 = 0
+    for v in vals {
+        for b in 0..bw.to_u64() {
+            let bit = (v >> b) & 1
+            acc |= bit << nbits
+            nbits += 1
+            if nbits == 8 {
+                out.push_byte(acc.to_u8())
+                acc = 0
+                nbits = 0
+            }
+        }
+    }
+    if nbits > 0 {
+        out.push_byte(acc.to_u8())
+    }
+}
+
+pub fn unpack_bits(s: [u8], mut at: u64, n: u64, bw: u8, mut vals: Vec<u64>) fails { fqz6.codec.CodecError } {
+    if bw > 64 { fail .BadHeader { reason: "fastq header" } }
+    if bw == 0 {
+        for _ in 0..n { vals.push(0) }
+        return
+    }
+    if n > s.len() * 8 { fail .Truncated }
+    let need = (n * bw.to_u64() + 7) / 8
+    if at > s.len() || need > s.len() - at { fail .Truncated }
+    let acc: u64 = 0
+    let nbits: u64 = 0
+    let pos = at
+    for _ in 0..n {
+        let v: u64 = 0
+        for b in 0..bw.to_u64() {
+            if nbits == 0 {
+                acc = s[pos].to_u64()
+                pos += 1
+                nbits = 8
+            }
+            let bit = acc & 1
+            acc = acc >> 1
+            nbits -= 1
+            v |= bit << b
+        }
+        vals.push(v)
+    }
+    at = pos
+}
+
+pub fn bits_for(max_val: u64) -> u8 {
+    if max_val == 0 { return 0 }
+    let v = max_val
+    let n: u8 = 0
+    while v > 0 {
+        n += 1
+        v = v >> 1
+    }
+    n
+}
+
+pub fn hex_val(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { return c - '0' }
+    if c >= 'a' && c <= 'f' { return (c - 'a') + 10 }
+    255
+}
+
+pub fn push_hex_byte(mut out: std.bytes.Bytes, x: u8) {
+    let hi = x >> 4
+    let lo = x & 15
+    out.push_byte(if hi < 10 { '0' + hi } else { 'a' + (hi - 10) })
+    out.push_byte(if lo < 10 { '0' + lo } else { 'a' + (lo - 10) })
+}
+
+pub fn push_dec(mut out: std.bytes.Bytes, v: u64) {
+    if v == 0 {
+        out.push_byte('0')
+        return
+    }
+    let tmp: [u8; 24] = [0; 24]
+    let n: u64 = 0
+    let x = v
+    while x > 0 {
+        tmp[n] = ('0' + (x % 10).to_u8())
+        n += 1
+        x = x / 10
+    }
+    for j in 0..n {
+        out.push_byte(tmp[n - 1 - j])
+    }
+}
+
+pub fn dec_digits(v: u64) -> u64 {
+    if v == 0 { return 1 }
+    let x = v
+    let n: u64 = 0
+    while x > 0 {
+        n += 1
+        x = x / 10
+    }
+    n
+}
+
+pub fn push_2digits(mut out: std.bytes.Bytes, v: u64) {
+    out.push_byte(('0' + (v / 10).to_u8()))
+    out.push_byte(('0' + (v % 10).to_u8()))
+}
+
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let yy = if m <= 2 { y - 1 } else { y }
+    let era = if yy >= 0 { yy / 400 } else { (yy - 399) / 400 }
+    let yoe = yy - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let zz = z + 719468
+    let era = if zz >= 0 { zz / 146097 } else { (zz - 146096) / 146097 }
+    let doe = zz - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y0 = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = if m <= 2 { y0 + 1 } else { y0 }
+    (y, m, d)
+}
+
+// Parse YYYY-MM-DDTHH:MM:SSZ (exactly 20 bytes at s[at..at+20]); returns epoch seconds or -1.
+pub fn parse_iso(s: [u8], at: u64) -> i64 {
+    if at + 20 > s.len() { return -1 }
+    if s[at + 4] != '-' || s[at + 7] != '-' || s[at + 10] != 'T' || s[at + 13] != ':' || s[at + 16] != ':' || s[at + 19] != 'Z' {
+        return -1
+    }
+    let y: i64 = 0
+    let mo: i64 = 0
+    let d: i64 = 0
+    let hh: i64 = 0
+    let mi: i64 = 0
+    let ss: i64 = 0
+    for i in 0..4 {
+        let c = s[at + i]
+        if c < '0' || c > '9' { return -1 }
+        y = y * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = s[at + 5 + i]
+        if c < '0' || c > '9' { return -1 }
+        mo = mo * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = s[at + 8 + i]
+        if c < '0' || c > '9' { return -1 }
+        d = d * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = s[at + 11 + i]
+        if c < '0' || c > '9' { return -1 }
+        hh = hh * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = s[at + 14 + i]
+        if c < '0' || c > '9' { return -1 }
+        mi = mi * 10 + (c - '0').to_i64()
+    }
+    for i in 0..2 {
+        let c = s[at + 17 + i]
+        if c < '0' || c > '9' { return -1 }
+        ss = ss * 10 + (c - '0').to_i64()
+    }
+    if y < 1970 || y > 9999 { return -1 }
+    if mo < 1 || mo > 12 { return -1 }
+    if d < 1 || d > 31 { return -1 }
+    if hh > 23 || mi > 59 || ss > 59 { return -1 }
+    let days = days_from_civil(y, mo, d)
+    days * 86400 + hh * 3600 + mi * 60 + ss
+}
+
+pub fn push_iso(mut out: std.bytes.Bytes, epoch: u64) {
+    let days = (epoch / 86400).to_i64()
+    let secs = epoch % 86400
+    let (y, mo, d) = civil_from_days(days)
+    let y4 = y.to_u64()
+    out.push_byte(('0' + (y4 / 1000).to_u8()))
+    out.push_byte(('0' + ((y4 / 100) % 10).to_u8()))
+    out.push_byte(('0' + ((y4 / 10) % 10).to_u8()))
+    out.push_byte(('0' + (y4 % 10).to_u8()))
+    out.push_byte('-')
+    push_2digits(mut out, mo.to_u64())
+    out.push_byte('-')
+    push_2digits(mut out, d.to_u64())
+    out.push_byte('T')
+    push_2digits(mut out, secs / 3600)
+    out.push_byte(':')
+    push_2digits(mut out, (secs % 3600) / 60)
+    out.push_byte(':')
+    push_2digits(mut out, secs % 60)
+    out.push_byte('Z')
+}

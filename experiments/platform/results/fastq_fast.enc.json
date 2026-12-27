@@ -1,0 +1,1 @@
+{"input":"-","output":"/tmp/ontzip-platform/fastq_fast.ontz","profile":"fast","format":"fastq","codec":"fastq","signal_mode":"fast","block_size":8388608,"threads":4,"raw_bytes":246637171,"comp_bytes":87700166,"blocks":30,"ratio":2.8122771284150136,"encode_ms":3677,"encode_mbps":67.07565161816699,"verified":false,"index_path":"","index_records":0,"index_bytes":0}

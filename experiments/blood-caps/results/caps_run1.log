@@ -1,0 +1,14 @@
+hist_scalar_lut: best_ns=27983834 med_ns=105201625 best_mbps=599 med_mbps=159
+hist_simd_udot: best_ns=842959 med_ns=864333 best_mbps=19902 med_mbps=19410
+hist sink=0
+crc32c_1T: best_ns=2788917 med_ns=6085042 best_mbps=6015 med_mbps=2757
+crc32c_8T: best_ns=901042 med_ns=1089542 best_mbps=18619 med_mbps=15398
+threads sink=0
+channel: n=1000000 ns=16961167 Mmsg_s=58 sum=499999500000
+atomic: ops=2000000 ns=51442417 Mops_s=38 total=2000000
+deflate_enc: best_ns=5908417 med_ns=7527708 best_mbps=177 med_mbps=139
+deflate_dec: best_ns=895541 med_ns=1447208 best_mbps=1170 med_mbps=724
+gzip_dec: best_ns=834750 med_ns=1925167 best_mbps=1256 med_mbps=544
+zstd_blood_dec_1M: best_ns=714542 med_ns=749375 best_mbps=1467 med_mbps=1399
+compress: deflate=282101 gzip=282119 zstd=313498 sink=1330677
+budget: heap_allocs_delta=0 buffer_copies_delta=0 acc=127493856

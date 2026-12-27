@@ -1,0 +1,15 @@
+Package {
+    name: "vcf_v2"
+    version: "0.1.0"
+    entry: "vcf_v2.main"
+    ffi: Ffi {
+        symbols: ["ontzip_zstd_bound", "ontzip_zstd_compress", "ontzip_zstd_decompress"]
+        common: Link {
+            c_sources: ["src/zstd_ffi.c"]
+            include_dirs: ["src"]
+            c_flags: ["-O3", "-I/opt/homebrew/include"]
+            libs: ["zstd"]
+            ld_flags: ["-L/opt/homebrew/lib", "-Wl,-rpath,/opt/homebrew/lib"]
+        }
+    }
+}

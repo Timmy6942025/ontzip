@@ -1,0 +1,216 @@
+// Deterministic corruption/mutation engine for Wave 4 red-team fuzzing.
+// The Python driver (tools/corrupt.py) implements the same xorshift64* schedule
+// independently; `mutate` output is cross-checked against it (determinism oracle).
+namespace redteam_wave4.mutate
+
+pub const MUT_FLIP: u8 = 0
+pub const MUT_SET: u8 = 1
+pub const MUT_TRUNC: u8 = 2
+pub const MUT_APPEND: u8 = 3
+pub const MUT_ZERO: u8 = 4
+
+@derive(Copy, Eq, std.Show)
+pub struct Mutation {
+    pub kind: u8
+    pub offset: u64
+    pub value: u8
+    pub len: u64
+}
+
+@derive(Copy)
+pub struct Rng {
+    pub state: u64
+}
+
+pub fn Rng.new(seed: u64) -> Rng {
+    let s = if seed == 0 { 0x9E3779B97F4A7C15 } else { seed }
+    Rng { state: s }
+}
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u64 {
+    let x = r.state
+    x = x ^ (x >> 12)
+    x = x ^ (x << 25)
+    x = x ^ (x >> 27)
+    r.state = x
+    x * 0x2545F4914F6CDD1D
+}
+
+pub fn Rng.below(mut r: Rng, n: u64) -> u64 {
+    if n == 0 {
+        0
+    } else {
+        r.next() % n
+    }
+}
+
+pub fn kind_name(kind: u8) -> str {
+    if kind == MUT_FLIP {
+        "flip"
+    } else if kind == MUT_SET {
+        "set"
+    } else if kind == MUT_TRUNC {
+        "trunc"
+    } else if kind == MUT_APPEND {
+        "append"
+    } else if kind == MUT_ZERO {
+        "zero"
+    } else {
+        "unknown"
+    }
+}
+
+pub fn plan(len: u64, seed: u64, count: u64) -> Vec<Mutation> {
+    let out = Vec.with_capacity<Mutation>(count)
+    let r = Rng.new(seed)
+    let i: u64 = 0
+    while i < count {
+        let kind = (r.next() % 5).to_u8()
+        if len == 0 {
+            kind = MUT_APPEND
+        }
+        if kind == MUT_FLIP {
+            let off = r.below(len)
+            let bit = r.below(8)
+            out.push(Mutation { kind: MUT_FLIP, offset: off, value: (1 << bit).to_u8(), len: 1 })
+        } else if kind == MUT_SET {
+            let off = r.below(len)
+            let v = (r.next() & 0xFF).to_u8()
+            out.push(Mutation { kind: MUT_SET, offset: off, value: v, len: 1 })
+        } else if kind == MUT_TRUNC {
+            let off = r.below(len + 1)
+            out.push(Mutation { kind: MUT_TRUNC, offset: off, value: 0, len: 0 })
+        } else if kind == MUT_APPEND {
+            let n = 1 + r.below(8)
+            let v = (r.next() & 0xFF).to_u8()
+            out.push(Mutation { kind: MUT_APPEND, offset: len, value: v, len: n })
+        } else {
+            let off = r.below(len)
+            let avail = len - off
+            let maxn = if avail < 16 { avail } else { 16 }
+            let n = 1 + r.below(maxn)
+            out.push(Mutation { kind: MUT_ZERO, offset: off, value: 0, len: n })
+        }
+        i += 1
+    }
+    out
+}
+
+pub fn apply(data: [u8], m: Mutation, mut out: std.bytes.Bytes) {
+    out.clear()
+    if m.kind == MUT_APPEND {
+        out.push_bytes(data)
+        for _ in 0..m.len {
+            out.push_byte(m.value)
+        }
+        return
+    }
+    if m.kind == MUT_TRUNC {
+        let n = if m.offset < data.len() { m.offset } else { data.len() }
+        out.push_bytes(data[0..n])
+        return
+    }
+    let end = if m.offset >= data.len() {
+        data.len()
+    } else if m.len > data.len() - m.offset {
+        data.len()
+    } else {
+        m.offset + m.len
+    }
+    for i in 0..data.len() {
+        let b = data[i]
+        if i == m.offset {
+            if m.kind == MUT_FLIP {
+                out.push_byte(b ^ m.value)
+            } else if m.kind == MUT_SET {
+                out.push_byte(m.value)
+            } else if m.kind == MUT_ZERO {
+                out.push_byte(0)
+            } else {
+                out.push_byte(b)
+            }
+        } else if m.kind == MUT_ZERO && i > m.offset && i < end {
+            out.push_byte(0)
+        } else {
+            out.push_byte(b)
+        }
+    }
+}
+
+pub fn describe(m: Mutation) -> str {
+    "${kind_name(m.kind)} ${m.offset} ${m.value.to_u64()} ${m.len}"
+}
+
+test "rng deterministic" {
+    let a = Rng.new(42)
+    let b = Rng.new(42)
+    for _ in 0..16 {
+        assert a.next() == b.next()
+    }
+    let c = Rng.new(43)
+    let a2 = Rng.new(42)
+    assert a2.next() != c.next()
+    let z = Rng.new(0)
+    assert z.next() != 0
+}
+
+test "plan deterministic and in bounds" {
+    let p1 = plan(1000, 7, 200)
+    let p2 = plan(1000, 7, 200)
+    assert p1.len() == 200
+    assert p2.len() == 200
+    for i in 0..p1.len() {
+        assert p1[i].kind == p2[i].kind
+        assert p1[i].offset == p2[i].offset
+        assert p1[i].value == p2[i].value
+        assert p1[i].len == p2[i].len
+        if p1[i].kind == MUT_FLIP || p1[i].kind == MUT_SET {
+            assert p1[i].offset < 1000
+        }
+        if p1[i].kind == MUT_TRUNC {
+            assert p1[i].offset <= 1000
+        }
+        if p1[i].kind == MUT_ZERO {
+            assert p1[i].offset < 1000
+            assert p1[i].len >= 1
+            assert p1[i].offset + p1[i].len <= 1000
+        }
+    }
+    let p3 = plan(1000, 8, 200)
+    let same = true
+    for i in 0..p1.len() {
+        if p1[i].kind != p3[i].kind || p1[i].offset != p3[i].offset {
+            same = false
+        }
+    }
+    assert !same
+}
+
+test "apply mutations" {
+    let data = b"abcdefghij"
+    let out = std.bytes.Bytes.new()
+    apply(data, Mutation { kind: MUT_FLIP, offset: 2, value: 1, len: 1 }, mut out)
+    assert out.len() == 10
+    assert out.view_of()[2] == ('c' ^ 1)
+    assert out.view_of()[0] == 'a'
+    apply(data, Mutation { kind: MUT_SET, offset: 0, value: 'Z', len: 1 }, mut out)
+    assert out.view_of()[0] == 'Z'
+    apply(data, Mutation { kind: MUT_TRUNC, offset: 4, value: 0, len: 0 }, mut out)
+    assert out.len() == 4
+    assert out.view_of()[3] == 'd'
+    apply(data, Mutation { kind: MUT_APPEND, offset: 10, value: 0xAA, len: 3 }, mut out)
+    assert out.len() == 13
+    assert out.view_of()[12] == 0xAA
+    apply(data, Mutation { kind: MUT_ZERO, offset: 3, value: 0, len: 4 }, mut out)
+    assert out.len() == 10
+    assert out.view_of()[3] == 0
+    assert out.view_of()[6] == 0
+    assert out.view_of()[7] == 'h'
+    assert out.view_of()[2] == 'c'
+}
+
+test "describe mutation" {
+    assert describe(Mutation { kind: MUT_FLIP, offset: 12, value: 4, len: 1 }) == "flip 12 4 1"
+    assert describe(Mutation { kind: MUT_TRUNC, offset: 5, value: 0, len: 0 }) == "trunc 5 0 0"
+}

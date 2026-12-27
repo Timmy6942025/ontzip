@@ -1,0 +1,10 @@
+[run ] integrated-cli-fastq-cons-4t (fastq/fastq) via binary: <repo>/build/ontzip enc --codec fastq-cons --threads 4
+       81,856,090 B  ratio 3.01x  5.323 bits/base  enc 0.9 MB/s  dec 1.2 MB/s  rss 1.05 GB  edges 18/18
+[run ] integrated-cli-fastq-cons-4t (fastq/fastq_zymo) via binary: <repo>/build/ontzip enc --codec fastq-cons --threads 4
+       168,120,059 B  ratio 4.23x  4.233 bits/base  enc 2.2 MB/s  dec 1.9 MB/s  rss 1.16 GB  edges 18/18
+[run ] integrated-cli-fastq-cons-4t (fastq/fastq_16s) via binary: <repo>/build/ontzip enc --codec fastq-cons --threads 4
+       304,824,907 B  ratio 3.41x  4.757 bits/base  enc 1.4 MB/s  dec 2.2 MB/s  rss 1.20 GB  edges 18/18
+
+results: <repo>/experiments/redteam-wave4/baseline/conformance-c/results.json
+leaderboard: <repo>/experiments/redteam-wave4/baseline/conformance-c/leaderboard.md
+tested 3 codec(s); all passed

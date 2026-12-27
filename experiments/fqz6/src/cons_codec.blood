@@ -1,0 +1,283 @@
+namespace fqz6.cons
+
+pub const MAGIC: [u8; 4] = b"FQZ5"
+pub const CONS_THR_EXT: u64 = 90
+pub const CONS_THR_MAP: u64 = 90
+pub const CONS_RAW_ONLY: bool = true
+
+const FLAG_DICT_EMBED: u8 = 1
+const FLAG_USES_GLOBAL: u8 = 2
+const FLAG_GLOBAL_ROOT: u8 = 4
+
+fn make_hp_lut() -> [u8; 64] {
+    let lut: [u8; 64] = [6; 64]
+    lut[0] = 0
+    lut[1] = 0
+    lut[2] = 1
+    lut[3] = 2
+    lut[4] = 3
+    lut[5] = 3
+    for r in 6..10 { lut[r] = 4 }
+    for r in 10..20 { lut[r] = 5 }
+    lut
+}
+
+pub fn extract_seqs(raw: [u8], mut seqs: Vec<u8>, mut offs: Vec<u64>, mut lens: Vec<u64>) -> bool {
+    let pr = fqz6.codec.parse_structure(raw)
+    if !pr.ok { return false }
+    for r in 0..pr.n {
+        if pr.seq_lens[r] == 0 { return false }
+        if pr.plus_lens[r] != 1 { return false }
+        let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
+        let po = so + pr.seq_lens[r].to_u64() + 1
+        if po >= raw.len() || raw[po] != '+' { return false }
+        let L = pr.seq_lens[r].to_u64()
+        offs.push(seqs.len())
+        lens.push(L)
+        for i in 0..L { seqs.push(raw[so + i]) }
+    }
+    true
+}
+
+pub fn extract_seqs_sampled(raw: [u8], stride: u64, mut seqs: Vec<u8>, mut offs: Vec<u64>, mut lens: Vec<u64>) -> bool {
+    let pr = fqz6.codec.parse_structure(raw)
+    if !pr.ok { return false }
+    for r in 0..pr.n {
+        if (r % stride) != 0 { continue }
+        if pr.seq_lens[r] == 0 { return false }
+        if pr.plus_lens[r] != 1 { return false }
+        let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
+        let po = so + pr.seq_lens[r].to_u64() + 1
+        if po >= raw.len() || raw[po] != '+' { return false }
+        let L = pr.seq_lens[r].to_u64()
+        offs.push(seqs.len())
+        lens.push(L)
+        for i in 0..L { seqs.push(raw[so + i]) }
+    }
+    true
+}
+
+pub fn build_global_dict(seqs: [u8], offs: [u64], lens: [u64], thr_ext: u64, thr_map: u64) -> ConsDict {
+    let mut_d = build_contigs(seqs, offs, lens, lens.len(), thr_ext, thr_map)
+    build_dict_index(mut mut_d)
+    polish_dict(mut mut_d, seqs, offs, lens)
+    build_dict_index(mut mut_d)
+    mut_d
+}
+
+pub fn encode_into_cons(raw: [u8], dict: ConsDict, mode: u8, mut out: std.bytes.Bytes) -> bool {
+    let smix = fqz6.cons.SMix.new(0)
+    encode_into_cons_state(raw, dict, mode, mut smix, mut out)
+}
+
+pub fn encode_into_cons_state(raw: [u8], dict: ConsDict, mode: u8, mut smix: fqz6.cons.SMix, mut out: std.bytes.Bytes) -> bool {
+    // mode 0 = local dict, 1 = global root (embed dict), 2 = global later (external dict)
+    let pr = fqz6.codec.parse_structure(raw)
+    if !pr.ok { return false }
+    let n = pr.n
+    if n == 0 { return false }
+    for r in 0..n {
+        if pr.seq_lens[r] == 0 { return false }
+        if pr.plus_lens[r] != 1 { return false }
+        let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
+        let po = so + pr.seq_lens[r].to_u64() + 1
+        if po >= raw.len() || raw[po] != '+' { return false }
+    }
+    let hdr_sec = std.bytes.Bytes.with_capacity(raw.len() / 16 + 64)
+    if !encode_hdr_sec(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), pr.plus_lens.view_of(), mut hdr_sec) {
+        return false
+    }
+    let total_bases: u64 = 0
+    for r in 0..n { total_bases += pr.seq_lens[r].to_u64() }
+    if total_bases == 0 || total_bases > 0xFFFF_FFFF { return false }
+    let seqs: Vec<u8> = Vec.with_capacity(total_bases)
+    let offs: Vec<u64> = Vec.with_capacity(n)
+    let lens: Vec<u64> = Vec.with_capacity(n)
+    let quals: Vec<u8> = Vec.with_capacity(total_bases)
+    let bh: Vec<u8> = Vec.with_capacity(total_bases)
+    let hp_lut = make_hp_lut()
+    for r in 0..n {
+        let L = pr.seq_lens[r].to_u64()
+        let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
+        let qo = so + L + 1 + pr.plus_lens[r].to_u64() + 1
+        offs.push(seqs.len())
+        lens.push(L)
+        let run: u64 = 0
+        let prevb: u64 = 4
+        for i in 0..L {
+            let c = raw[so + i]
+            seqs.push(c)
+            let b = base_code(c)
+            let bu = b.to_u64()
+            if bu != prevb { run = 1 } else if run < 63 { run += 1 }
+            bh.push((bu * 8 + hp_lut[run & 63].to_u64()).to_u8())
+            prevb = bu
+            quals.push(raw[qo + i])
+        }
+    }
+    // quality alphabet
+    let qhist = Vec.filled<u64>(256, 0)
+    for i in 0..quals.len() {
+        let b = quals[i].to_u64()
+        qhist[b] = qhist[b] + 1
+    }
+    let alphabet: Vec<u8> = Vec.with_capacity(256)
+    let qmap = Vec.filled<u8>(256, 0)
+    for b in 0..256 {
+        if qhist[b] > 0 {
+            qmap[b] = alphabet.len().to_u8()
+            alphabet.push(b.to_u8())
+        }
+    }
+    let K = alphabet.len()
+    if K == 0 || K > 256 { return false }
+    let qsyms: Vec<u8> = Vec.with_capacity(quals.len())
+    for i in 0..quals.len() {
+        qsyms.push(qmap[quals[i].to_u64()])
+    }
+    let qual_sec = std.bytes.Bytes.with_capacity(total_bases / 2 + 64)
+    let qok = try {
+        fqz6.cons.encode_qual_cons(qsyms.view_of(), bh.view_of(), lens.view_of(), K, alphabet.view_of(), mut qual_sec)?
+        true
+    } catch {
+        fqz6.codec.CodecError.Unsupported { .. } => false, fqz6.codec.CodecError.Invalid { .. } => false, fqz6.codec.CodecError.Truncated => false, fqz6.codec.CodecError.TooLarge => false, fqz6.codec.CodecError.ChecksumMismatch => false, fqz6.codec.CodecError.BadMagic => false, fqz6.codec.CodecError.BadVersion { .. } => false, fqz6.codec.CodecError.BadHeader { .. } => false
+    }
+    if !qok { return false }
+    let seq_sec = std.bytes.Bytes.with_capacity(total_bases / 2 + 64)
+    let mut_dict = dict
+    let embed = mode != 2
+    let uses_ext = mode == 2
+    if mode == 0 {
+        let local = build_contigs(seqs.view_of(), offs.view_of(), lens.view_of(), n, CONS_THR_EXT, CONS_THR_MAP)
+        build_dict_index(mut local)
+        polish_dict(mut local, seqs.view_of(), offs.view_of(), lens.view_of())
+        build_dict_index(mut local)
+        let _ = encode_seq_sec_state(seqs.view_of(), offs.view_of(), lens.view_of(), n, local, true, false, CONS_THR_MAP, mut smix, mut seq_sec)
+    } else {
+        if mut_dict.n > 0 && !mut_dict.has_idx { return false }
+        let _ = encode_seq_sec_state(seqs.view_of(), offs.view_of(), lens.view_of(), n, mut_dict, embed, uses_ext, CONS_THR_MAP, mut smix, mut seq_sec)
+    }
+    let flags: u8 = (if embed { FLAG_DICT_EMBED } else { 0 })
+        | (if uses_ext { FLAG_USES_GLOBAL } else { 0 })
+        | (if mode == 1 { FLAG_GLOBAL_ROOT } else { 0 })
+    out.clear()
+    out.push_bytes(MAGIC)
+    out.push_byte(flags)
+    fqz6.ovl.put_varint(mut out, n)
+    fqz6.ovl.put_varint(mut out, total_bases)
+    fqz6.ovl.put_varint(mut out, hdr_sec.len())
+    fqz6.ovl.put_varint(mut out, seq_sec.len())
+    fqz6.ovl.put_varint(mut out, qual_sec.len())
+    out.push_bytes(hdr_sec.view_of())
+    out.push_bytes(seq_sec.view_of())
+    out.push_bytes(qual_sec.view_of())
+    true
+}
+
+
+
+pub fn extract_dict(comp: [u8]) -> ConsDict fails { fqz6.codec.CodecError } {
+    if comp.len() < 5 { fail .Truncated }
+    if comp[0] != MAGIC[0] || comp[1] != MAGIC[1] || comp[2] != MAGIC[2] || comp[3] != MAGIC[3] { fail .Invalid { reason: "fastq" } }
+    let flags = comp[4]
+    if (flags & FLAG_DICT_EMBED) == 0 { fail .Invalid { reason: "fastq" } }
+    let pos: u64 = 5
+    let _n = fqz6.ovl.read_varint(comp, mut pos)?
+    let _tb = fqz6.ovl.read_varint(comp, mut pos)?
+    let hdr_len = fqz6.ovl.read_varint(comp, mut pos)?
+    let seq_len = fqz6.ovl.read_varint(comp, mut pos)?
+    let qual_len = fqz6.ovl.read_varint(comp, mut pos)?
+    if pos + hdr_len + seq_len + qual_len != comp.len() { fail .Invalid { reason: "fastq" } }
+    let seq_sec = comp[pos + hdr_len..pos + hdr_len + seq_len]
+    decode_dict_from_seq_sec(seq_sec)?
+}
+
+pub fn decode_into_dict(comp: [u8], raw_len: u64, ext_dict: ConsDict, mut out: std.bytes.Bytes) fails { fqz6.codec.CodecError } {
+    let smix = fqz6.cons.SMix.new(0)
+    decode_into_dict_state(comp, raw_len, ext_dict, mut smix, mut out)?
+}
+
+pub fn decode_into_dict_state(comp: [u8], raw_len: u64, ext_dict: ConsDict, mut smix: fqz6.cons.SMix, mut out: std.bytes.Bytes) fails { fqz6.codec.CodecError } {
+    if comp.len() < 5 { fail .Truncated }
+    if comp[0] != MAGIC[0] || comp[1] != MAGIC[1] || comp[2] != MAGIC[2] || comp[3] != MAGIC[3] { fail .BadMagic }
+    let flags = comp[4]
+    if (flags & ~(FLAG_DICT_EMBED | FLAG_USES_GLOBAL | FLAG_GLOBAL_ROOT)) != 0 { fail .Invalid { reason: "fastq" } }
+    let pos: u64 = 5
+    let n = fqz6.ovl.read_varint(comp, mut pos)?
+    let total_bases = fqz6.ovl.read_varint(comp, mut pos)?
+    let hdr_len = fqz6.ovl.read_varint(comp, mut pos)?
+    let seq_len = fqz6.ovl.read_varint(comp, mut pos)?
+    let qual_len = fqz6.ovl.read_varint(comp, mut pos)?
+    if n == 0 || n > raw_len || total_bases > raw_len { fail .Invalid { reason: "fastq" } }
+    if pos + hdr_len + seq_len + qual_len != comp.len() { fail .Invalid { reason: "fastq" } }
+    let hdr_sec = comp[pos..pos + hdr_len]
+    pos += hdr_len
+    let seq_sec = comp[pos..pos + seq_len]
+    pos += seq_len
+    let qual_sec = comp[pos..pos + qual_len]
+    if (flags & FLAG_USES_GLOBAL) != 0 && ext_dict.n == 0 { fail .Invalid { reason: "fastq" } }
+    out.clear()
+    let hd = decode_hdr_sec(hdr_sec, raw_len, mut out)?
+    if hd.n != n { fail .Invalid { reason: "fastq" } }
+    let sum_lens: u64 = 0
+    for r in 0..n { sum_lens += hd.seq_lens[r] }
+    if sum_lens != total_bases { fail .Invalid { reason: "fastq" } }
+    let seq_buf: Vec<u8> = Vec.with_capacity(total_bases)
+    decode_seq_sec_state(seq_sec, n, hd.seq_lens.view_of(), ext_dict, mut smix, mut seq_buf)?
+    if seq_buf.len() != total_bases { fail .Invalid { reason: "fastq" } }
+    // build bh from decoded sequences
+    let hp_lut = make_hp_lut()
+    let bh: Vec<u8> = Vec.with_capacity(total_bases)
+    let ro: u64 = 0
+    for r in 0..n {
+        let L = hd.seq_lens[r]
+        let run: u64 = 0
+        let prevb: u64 = 4
+        for j in 0..L {
+            let b = base_code(seq_buf[ro + j])
+            let bu = b.to_u64()
+            if bu != prevb { run = 1 } else if run < 63 { run += 1 }
+            bh.push((bu * 8 + hp_lut[run & 63].to_u64()).to_u8())
+            prevb = bu
+        }
+        ro += L
+    }
+    let qout = fqz6.cons.decode_qual_cons(qual_sec, bh.view_of(), hd.seq_lens.view_of())?
+    if qout.qsyms.len() != total_bases { fail .Invalid { reason: "fastq" } }
+    let alphabet = qout.alphabet
+    if alphabet.len() > 256 { fail .Invalid { reason: "fastq" } }
+    let qlut = Vec.filled<u8>(256, 0)
+    for s in 0..alphabet.len() {
+        qlut.items.set(s, alphabet[s])
+    }
+    // write into out
+    out.resize(raw_len, 0)
+    let dst = out.slice_mut(0, raw_len)
+    let ro2: u64 = 0
+    for r in 0..n {
+        let L = hd.seq_lens[r]
+        let hl = hd.hdr_lens[r]
+        let so = hd.seq_out_off[r]
+        let qo = hd.qual_out_off[r]
+        let hstart = so - hl - 1
+        for t in 0..hl { dst[hstart + t] = hd.hdr_data[hd.hdr_off[r] + t] }
+        dst[hstart + hl] = '\n'
+        for t in 0..L { dst[so + t] = seq_buf[ro2 + t] }
+        dst[so + L] = '\n'
+        let po = so + L + 1
+        let pl = hd.plus_lens[r]
+        if hd.plus_data.len() == 0 {
+            dst[po] = '+'
+        } else {
+            for t in 0..pl { dst[po + t] = hd.plus_data[hd.plus_off[r] + t] }
+        }
+        dst[po + pl] = '\n'
+        for t in 0..L { dst[qo + t] = qlut[qout.qsyms[ro2 + t].to_u64()] }
+        dst[qo + L] = '\n'
+        ro2 += L
+    }
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { fqz6.codec.CodecError } {
+    decode_into_dict(comp, raw_len, ConsDict.empty(), mut out)?
+}

@@ -1,0 +1,19 @@
+namespace cram.tests
+
+test "parse_mode accepts names and numeric aliases" {
+    assert cram.parse_mode("auto") == 0
+    assert cram.parse_mode("gzip") == 1
+    assert cram.parse_mode("rans") == 2
+    assert cram.parse_mode("0") == 0
+    assert cram.parse_mode("1") == 1
+    assert cram.parse_mode("2") == 2
+    assert cram.parse_mode("bogus") == -1
+}
+
+test "parse_header_flag defaults to header on" {
+    assert cram.parse_header_flag("--no-header") == 0
+    assert cram.parse_header_flag("noheader") == 0
+    assert cram.parse_header_flag("0") == 0
+    assert cram.parse_header_flag("1") == 1
+    assert cram.parse_header_flag("anything") == 1
+}

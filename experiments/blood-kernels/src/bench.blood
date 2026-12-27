@@ -1,0 +1,31 @@
+namespace blood_kernels
+
+pub fn bench_crc32c_std(mut b: std.perf.Bencher) -> u64 {
+    let buf = Vec.filled<u8>(1 << 20, 7)
+    let d = buf.view_of()
+    let acc: u64 = 0
+    while b.step() {
+        acc ^= std.hash.crc32c(d).to_u64()
+    }
+    acc
+}
+
+pub fn bench_xxh64_std(mut b: std.perf.Bencher) -> u64 {
+    let buf = Vec.filled<u8>(1 << 20, 7)
+    let d = buf.view_of()
+    let acc: u64 = 0
+    while b.step() {
+        acc ^= std.hash.xxh64(d, 0)
+    }
+    acc
+}
+
+pub fn bench_xxh64_blood_u2(mut b: std.perf.Bencher) -> u64 {
+    let buf = Vec.filled<u8>(1 << 20, 7)
+    let d = buf.view_of()
+    let acc: u64 = 0
+    while b.step() {
+        acc ^= blood_kernels.xxh.xxh64_u2_blood(d, 0)
+    }
+    acc
+}

@@ -1,0 +1,2 @@
+EXACT MATCH chr20 == chr20 (64444167 bases)
+chunks 12397 total_bytes 235266715 unique_bytes 170822548 dedup_saved 64444167 shared_demo_chr20 64444167

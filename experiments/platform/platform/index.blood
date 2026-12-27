@@ -1,0 +1,1120 @@
+namespace ontzip.platform.index
+
+// Block index, random access, and sidecar record index for ONTZ v1 containers.
+
+pub const INDEX_MAGIC: [u8; 5] = b"ONTZI"
+pub const INDEX_VERSION: u8 = 1
+pub const INDEX_FOOTER_MAGIC: [u8; 8] = b"ONTZIEND"
+pub const INDEX_HEADER_LEN: u64 = 44
+pub const INDEX_BLOCK_ENTRY_LEN: u64 = 24
+pub const INDEX_FOOTER_LEN: u64 = 20
+
+pub const DIR_NONE: u8 = 0
+pub const DIR_FULL: u8 = 1
+pub const DIR_COUNTS: u8 = 2
+
+pub const FLAG_READ_IDS: u16 = 1
+
+@derive(Copy, Eq)
+pub struct BlockEntry {
+    pub offset: u64
+    pub comp_len: u32
+    pub raw_len: u32
+    pub raw_crc32c: u32
+    pub codec: u8
+    pub flags: u8
+}
+
+pub struct ContainerIndex {
+    pub path: str
+    pub file_size: u64
+    pub header: ontzip.container.FileHeader
+    pub entries: Vec<BlockEntry>
+    pub footer_ok: bool
+    pub footer_offset: u64
+    pub total_len: u64
+}
+
+pub struct Refs {
+    pub path: str
+    pub bam_ref: ontzip.bam.ref.BamRef
+    pub fastq_ref: ontzip.fastq.refref.Reference
+    pub has_bam_ref: bool
+    pub has_fastq_ref: bool
+}
+
+pub fn empty_refs() -> Refs {
+    Refs {
+        path: "",
+        bam_ref: ontzip.bam.ref.empty(),
+        fastq_ref: ontzip.fastq.refref.empty_reference(),
+        has_bam_ref: false,
+        has_fastq_ref: false,
+    }
+}
+
+pub fn load_refs(codec: u8, path: str) -> Refs needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if path == "" {
+        return empty_refs()
+    }
+    if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 {
+        let br = ontzip.bam.ref.load_fasta(path)?
+        Refs {
+            path: path.clone(),
+            bam_ref: br,
+            fastq_ref: ontzip.fastq.refref.empty_reference(),
+            has_bam_ref: true,
+            has_fastq_ref: false,
+        }
+    } else if codec == ontzip.codec.CODEC_FASTQ {
+        let fr = ontzip.fastq.refref.load_fasta(path)?
+        Refs {
+            path: path.clone(),
+            bam_ref: ontzip.bam.ref.empty(),
+            fastq_ref: fr,
+            has_bam_ref: false,
+            has_fastq_ref: true,
+        }
+    } else {
+        empty_refs()
+    }
+}
+
+priv fn pread_exact(fd: std.os.Fd, at: u64, len: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let buf = std.bytes.Bytes.with_capacity(if len == 0 { 1 } else { len })
+    let n = std.sys.Fs.read_at(fd, at, len, mut buf)?
+    if n != len {
+        fail .Truncated
+    }
+    buf
+}
+
+priv fn entry_from_header(offset: u64, bh: ontzip.container.BlockHeader) -> BlockEntry {
+    let cl: u32 = bh.comp_len
+    let rl: u32 = bh.raw_len
+    let c: u8 = bh.codec
+    BlockEntry {
+        offset: offset,
+        comp_len: cl,
+        raw_len: rl,
+        raw_crc32c: bh.raw_crc32c,
+        codec: c,
+        flags: bh.flags,
+    }
+}
+
+fn entries_contiguous(entries: [BlockEntry], footer_offset: u64) -> bool {
+    let pos: u64 = 16
+    for e in entries {
+        if e.offset != pos {
+            return false
+        }
+        let cl = e.comp_len.to_u64()
+        if cl == 0 || cl > ontzip.container.MAX_COMP_LEN.to_u64() {
+            return false
+        }
+        if e.raw_len == 0 || e.raw_len > ontzip.container.MAX_RAW_LEN {
+            return false
+        }
+        if e.codec > 7 {
+            return false
+        }
+        if (e.flags & ~ontzip.container.BLOCK_FLAG_RECORD_ALIGNED) != 0 {
+            return false
+        }
+        if pos > footer_offset || 40 + cl > footer_offset - pos {
+            return false
+        }
+        pos += 40 + cl
+    }
+    pos == footer_offset
+}
+
+/// Try to locate and decode the index footer from the tail of the file without
+/// scanning every block header. Returns None when the footer is absent or does
+/// not validate (caller falls back to a forward scan).
+priv fn load_footer_fast(fd: std.os.Fd, file_size: u64) -> Option<(Vec<BlockEntry>, u64, u64)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if file_size < 16 + 32 {
+        return .None
+    }
+    let tail = pread_exact(fd, file_size - 20, 20) catch { _ => return .None }
+    let tv = tail.view_of()
+    if !std.bytes.eq(tv[12..20], ontzip.container.FOOTER_MAGIC) {
+        return .None
+    }
+    let total_len = ontzip.container.read_u64_le(tv, 4)
+    if total_len != file_size {
+        return .None
+    }
+    let end = file_size - 20
+    if end <= 16 {
+        return .None
+    }
+    let avail = end - 16
+    let chunk: u64 = 4096
+    let mut_chunk = chunk
+    loop {
+        let c = if mut_chunk > avail { avail } else { mut_chunk }
+        let start = if end - 16 > c { end - c } else { 16 }
+        let buf = pread_exact(fd, start, end - start) catch { _ => return .None }
+        let bv = buf.view_of()
+        let n = bv.len()
+        let found_at: u64 = 0
+        let found = false
+        let i: u64 = 0
+        while i + 12 <= n {
+            if bv[i] == 'O' && bv[i + 1] == 'I' && bv[i + 2] == 'D' && bv[i + 3] == 'X' {
+                let n_blocks = ontzip.container.read_u64_le(bv, i + 4)
+                if n_blocks <= (file_size - 16) / ontzip.container.INDEX_ENTRY_LEN + 1 {
+                    let flen = 32 + ontzip.container.INDEX_ENTRY_LEN * n_blocks
+                    let abs = start + i
+                    if abs + flen == file_size {
+                        found_at = abs
+                        found = true
+                        break
+                    }
+                }
+            }
+            i += 1
+        }
+        if found {
+            let flen = file_size - found_at
+            let fbuf = pread_exact(fd, found_at, flen) catch { _ => return .None }
+            let footer = ontzip.container.decode_footer(fbuf.view_of()) catch { _ => return .None }
+            if footer.total_len != file_size {
+                return .None
+            }
+            let entries = Vec.with_capacity(footer.entries.len())
+            for fe in footer.entries {
+                entries.push(BlockEntry {
+                    offset: fe.offset,
+                    comp_len: fe.comp_len,
+                    raw_len: fe.raw_len,
+                    raw_crc32c: fe.raw_crc32c,
+                    codec: fe.codec,
+                    flags: fe.flags,
+                })
+            }
+            if !entries_contiguous(entries.view_of(), found_at) {
+                return .None
+            }
+            return .Some((entries, found_at, file_size))
+        }
+        if start == 16 {
+            break
+        }
+        mut_chunk = c * 4
+    }
+    .None
+}
+
+priv fn scan_forward(fd: std.os.Fd, file_size: u64, fh: ontzip.container.FileHeader) -> (Vec<BlockEntry>, bool, u64, u64) needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let entries = Vec.new()
+    let pos: u64 = 16
+    let seq: u32 = 0
+    let footer_offset: u64 = 0
+    let has_footer = false
+    loop {
+        if pos >= file_size {
+            break
+        }
+        if file_size - pos < 4 {
+            fail .Truncated
+        }
+        let mb = pread_exact(fd, pos, 4)?
+        if std.bytes.eq(mb.view_of(), ontzip.container.INDEX_MAGIC) {
+            footer_offset = pos
+            has_footer = true
+            break
+        }
+        if !std.bytes.eq(mb.view_of(), ontzip.container.BLOCK_MAGIC) {
+            fail .BadMagic
+        }
+        if file_size - pos < 40 {
+            fail .Truncated
+        }
+        let hb = pread_exact(fd, pos, 40)?
+        let bh = ontzip.container.BlockHeader.decode(hb.view_of())?
+        if bh.seq != seq {
+            fail .Invalid { reason: "block sequence mismatch" }
+        }
+        if !ontzip.container.block_raw_len_ok(fh, bh) {
+            fail .Invalid { reason: "raw length exceeds block size" }
+        }
+        let cl = bh.comp_len.to_u64()
+        if cl > file_size - pos - 40 {
+            fail .Truncated
+        }
+        entries.push(entry_from_header(pos, bh))
+        pos += 40 + cl
+        seq += 1
+    }
+    let footer_ok = false
+    if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+        if !has_footer {
+            fail .Truncated
+        }
+        let flen = file_size - footer_offset
+        let fbuf = pread_exact(fd, footer_offset, flen)?
+        let footer = ontzip.container.decode_footer(fbuf.view_of())?
+        if footer.total_len != file_size {
+            fail .Invalid { reason: "footer total length mismatch" }
+        }
+        if footer.entries.len() != entries.len() {
+            fail .Invalid { reason: "footer block count mismatch" }
+        }
+        for i in 0..entries.len() {
+            let a = entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                fail .Invalid { reason: "footer entry mismatch" }
+            }
+        }
+        footer_ok = true
+    } else {
+        if has_footer {
+            fail .Invalid { reason: "unexpected footer" }
+        }
+        if pos != file_size {
+            fail .Invalid { reason: "trailing bytes" }
+        }
+    }
+    (entries, footer_ok, footer_offset, file_size)
+}
+
+pub fn load_index_fd(fd: std.os.Fd, path: str) -> ContainerIndex needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let file_size = std.sys.Fs.size(fd)?
+    if file_size < 16 {
+        fail .Truncated
+    }
+    let hb = pread_exact(fd, 0, 16)?
+    let fh = ontzip.container.FileHeader.decode(hb.view_of())?
+    if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+        let fast = load_footer_fast(fd, file_size) catch { std.sys.IoError { .. } => .None }
+        if fast is .Some(v) {
+            let (entries, footer_offset, total_len) = v
+            return ContainerIndex {
+                path: path.clone(),
+                file_size: file_size,
+                header: fh,
+                entries: entries,
+                footer_ok: true,
+                footer_offset: footer_offset,
+                total_len: total_len,
+            }
+        }
+    }
+    let (entries, footer_ok, footer_offset, total_len) = scan_forward(fd, file_size, fh)?
+    ContainerIndex {
+        path: path.clone(),
+        file_size: file_size,
+        header: fh,
+        entries: entries,
+        footer_ok: footer_ok,
+        footer_offset: footer_offset,
+        total_len: total_len,
+    }
+}
+
+pub fn load_index(path: str) -> ContainerIndex needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    load_index_fd(fd, path)?
+}
+
+
+/// Parse a complete in-memory container (header + blocks + footer) and return
+/// its block index. Used to validate rebuilt containers without touching disk.
+pub fn load_index_bytes(data: [u8]) -> ContainerIndex fails { ontzip.codec.CodecError } {
+    let n = data.len()
+    if n < 16 {
+        fail .Truncated
+    }
+    let fh = ontzip.container.FileHeader.decode(data[0..16])?
+    if (fh.flags & ontzip.container.FLAG_INDEX) == 0 {
+        fail .Invalid { reason: "no index flag" }
+    }
+    if n < 16 + 32 {
+        fail .Truncated
+    }
+    if !std.bytes.eq(data[n - 8..n], ontzip.container.FOOTER_MAGIC) {
+        fail .BadMagic
+    }
+    let total_len = ontzip.container.read_u64_le(data, n - 16)
+    if total_len != n {
+        fail .Invalid { reason: "footer total length mismatch" }
+    }
+    let found: u64 = 0
+    let ok = false
+    let i: u64 = 16
+    while i + 32 <= n {
+        if data[i] == 'O' && data[i + 1] == 'I' && data[i + 2] == 'D' && data[i + 3] == 'X' {
+            let nb = ontzip.container.read_u64_le(data, i + 4)
+            if nb <= (n - 16) / ontzip.container.INDEX_ENTRY_LEN + 1 {
+                let flen = 32 + ontzip.container.INDEX_ENTRY_LEN * nb
+                if i + flen == n {
+                    found = i
+                    ok = true
+                    break
+                }
+            }
+        }
+        i += 1
+    }
+    if !ok {
+        fail .BadMagic
+    }
+    let footer = ontzip.container.decode_footer(data[found..n])?
+    let entries = Vec.with_capacity(footer.entries.len())
+    for fe in footer.entries {
+        entries.push(BlockEntry {
+            offset: fe.offset,
+            comp_len: fe.comp_len,
+            raw_len: fe.raw_len,
+            raw_crc32c: fe.raw_crc32c,
+            codec: fe.codec,
+            flags: fe.flags,
+        })
+    }
+    if !entries_contiguous(entries.view_of(), found) {
+        fail .Invalid { reason: "footer entries not contiguous" }
+    }
+    ContainerIndex {
+        path: "".clone(),
+        file_size: n,
+        header: fh,
+        entries: entries,
+        footer_ok: true,
+        footer_offset: found,
+        total_len: n,
+    }
+}
+
+/// Decode one block payload with the right codec decoder for its container
+/// codec ID. FQZ5 sequential replay is handled by Reader.decode_block.
+pub fn decode_payload_at(header: ontzip.container.BlockHeader, comp: [u8], refs: Refs) -> ontzip.container.DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.codec.CodecError } {
+    let codec: u8 = header.codec
+    if codec == ontzip.codec.CODEC_SIGNAL && comp.len() >= 4 && comp[0] == 'P' && comp[1] == '5' && ((comp[2] == 'M' && comp[3] == 'D') || (comp[2] == 'S' && comp[3] == 'G') || (comp[2] == 'F' && comp[3] == 'B')) {
+        return ontzip.pod5.container.decode_pod5_block(header, comp)?
+    }
+    if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA || codec == ontzip.codec.CODEC_SIGNAL || codec == ontzip.codec.CODEC_FASTQ {
+        if codec == ontzip.codec.CODEC_FASTQ && comp.len() >= 4 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == 'R' {
+            if !refs.has_fastq_ref {
+                fail .Invalid { reason: "reference required for FQZR block" }
+            }
+            let raw_len = header.raw_len.to_u64()
+            if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+                fail .Invalid { reason: "raw length exceeds maximum" }
+            }
+            if comp.len() != header.comp_len.to_u64() {
+                fail .Invalid { reason: "compressed length mismatch" }
+            }
+            let comp_crc = ontzip.checksum.CrcHw.crc32c_hw(0, comp)
+            if comp_crc != header.comp_crc32c {
+                fail .ChecksumMismatch
+            }
+            let raw = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(raw_len))
+            ontzip.fastq.refcodec.decode_into(comp, raw_len, refs.fastq_ref, mut raw)?
+            if raw.len() != raw_len {
+                fail .Invalid { reason: "decoded raw length mismatch" }
+            }
+            if ontzip.checksum.CrcHw.crc32c_hw(0, raw.view_of()) != header.raw_crc32c {
+                fail .ChecksumMismatch
+            }
+            if ontzip.checksum.xxh64_default(raw.view_of()) != header.raw_xxh64 {
+                fail .ChecksumMismatch
+            }
+            return ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+        }
+        return ontzip.container.decode_block_slice_hw(header, comp)?
+    }
+    if codec == ontzip.codec.CODEC_POD5 {
+        return ontzip.pod5.container.decode_pod5_block(header, comp)?
+    }
+    if codec == ontzip.codec.CODEC_BAM {
+        return ontzip.bam.codec.decode_block(header, comp, refs.bam_ref)?
+    }
+    if codec == ontzip.codec.CODEC_BAM2 {
+        return ontzip.bam.v2.decode_block_public(header, comp, refs.bam_ref)?
+    }
+    if codec == ontzip.codec.CODEC_VCF {
+        let raw_len = header.raw_len.to_u64()
+        if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+            fail .Invalid { reason: "raw length exceeds maximum" }
+        }
+        if comp.len() != header.comp_len.to_u64() {
+            fail .Invalid { reason: "compressed length mismatch" }
+        }
+        let comp_crc = ontzip.checksum.CrcHw.crc32c_hw(0, comp)
+        if comp_crc != header.comp_crc32c {
+            fail .ChecksumMismatch
+        }
+        let raw = ontzip.vcf.codec.decode_block(comp, raw_len)?
+        if raw.len() != raw_len {
+            fail .Invalid { reason: "decoded raw length mismatch" }
+        }
+        if ontzip.checksum.CrcHw.crc32c_hw(0, raw.view_of()) != header.raw_crc32c {
+            fail .ChecksumMismatch
+        }
+        if ontzip.checksum.xxh64_default(raw.view_of()) != header.raw_xxh64 {
+            fail .ChecksumMismatch
+        }
+        return ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+    }
+    fail .Unsupported { codec: codec }
+}
+
+/// Open random-access reader over a container file. Keeps one file descriptor
+/// open; the block index is loaded from the footer (fast path) or by scanning.
+pub struct Reader {
+    pub path: str
+    pub fd: Option<std.os.Fd>
+    pub file_size: u64
+    pub header: ontzip.container.FileHeader
+    pub entries: Vec<BlockEntry>
+    pub footer_ok: bool
+    pub refs: Refs
+    pub fqz5: bool
+}
+
+pub fn Reader.open(path: str, ref_path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    let idx = load_index_fd(fd, path) catch { e => { std.sys.Fs.close_quiet(move fd); fail e } }
+    let refs = load_refs(idx.header.codec, ref_path) catch { e => { std.sys.Fs.close_quiet(move fd); fail e } }
+    let fqz5 = false
+    if idx.header.codec == ontzip.codec.CODEC_FASTQ && idx.entries.len() > 0 {
+        let e0 = idx.entries[0]
+        let m = pread_exact(fd, e0.offset + 40, 5) catch { _ => std.bytes.Bytes.new() }
+        let mv = m.view_of()
+        if mv.len() >= 4 && mv[0] == 'F' && mv[1] == 'Q' && mv[2] == 'Z' && mv[3] == '5' {
+            fqz5 = true
+        }
+    }
+    Reader {
+        path: path.clone(),
+        fd: .Some(fd),
+        file_size: idx.file_size,
+        header: idx.header,
+        entries: idx.entries,
+        footer_ok: idx.footer_ok,
+        refs: refs,
+        fqz5: fqz5,
+    }
+}
+
+pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
+    match move r.fd {
+        .Some(fd) => std.sys.Fs.close_quiet(move fd),
+        .None => (),
+    }
+}
+
+pub fn Reader.num_blocks(r: Reader) -> u64 {
+    r.entries.len()
+}
+
+pub fn Reader.total_raw(r: Reader) -> u64 {
+    let t: u64 = 0
+    for e in r.entries {
+        t += e.raw_len.to_u64()
+    }
+    t
+}
+
+/// Read and validate one block frame (40-byte header + compressed payload).
+pub fn Reader.read_frame(r: Reader, seq: u64) -> (ontzip.container.BlockHeader, std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if seq >= r.entries.len() {
+        fail .Invalid { reason: "block out of range" }
+    }
+    let e = r.entries[seq]
+    match r.fd {
+        .Some(fd) => {
+            let hb = pread_exact(fd, e.offset, 40)?
+            let bh = ontzip.container.BlockHeader.decode(hb.view_of())?
+            if bh.seq != seq.to_u32() {
+                fail .Invalid { reason: "block sequence mismatch" }
+            }
+            let c: u8 = bh.codec
+            let rl: u32 = bh.raw_len
+            let cl: u32 = bh.comp_len
+            if c != e.codec || rl != e.raw_len || cl != e.comp_len || bh.raw_crc32c != e.raw_crc32c || bh.flags != e.flags {
+                fail .Invalid { reason: "block header does not match index" }
+            }
+            if !ontzip.container.block_raw_len_ok(r.header, bh) {
+                fail .Invalid { reason: "raw length exceeds block size" }
+            }
+            let comp = pread_exact(fd, e.offset + 40, cl.to_u64())?
+            (bh, comp)
+        },
+        .None => fail .Invalid { reason: "reader closed" },
+    }
+}
+
+/// Decode one block by sequence number. FQZ5 containers replay blocks 0..seq
+/// because SMix state crosses block boundaries; all other codecs are independent.
+pub fn Reader.decode_block(r: Reader, seq: u64) -> ontzip.container.DecodedBlock needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if seq >= r.entries.len() {
+        fail .Invalid { reason: "block out of range" }
+    }
+    if r.fqz5 {
+        let dict = ontzip.fastq.cons.ConsDict.empty()
+        let smix = ontzip.fastq.cons.SMix.new(0)
+        let i: u64 = 0
+        while i <= seq {
+            let (bh, comp) = r.read_frame(i)?
+            let cv = comp.view_of()
+            let dec = ontzip.container.decode_block_slice_hw_dict_state(bh, cv, dict, mut smix)?
+            if cv.len() >= 5 && (cv[4] & 1) != 0 {
+                dict = ontzip.fastq.cons.extract_dict(cv)?
+            }
+            if i == seq {
+                return dec
+            }
+            i += 1
+        }
+        fail .Invalid { reason: "block out of range" }
+    }
+    let (bh, comp) = r.read_frame(seq)?
+    decode_payload_at(bh, comp.view_of(), r.refs)?
+}
+
+/// Decode a raw byte range [offset, offset+length) of the container's raw
+/// stream, decoding only the blocks that overlap the range.
+pub fn Reader.read_range(r: Reader, offset: u64, length: u64) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if r.header.codec == ontzip.codec.CODEC_POD5 {
+        fail .Invalid { reason: "range access not supported for pod5 containers; use block or record access" }
+    }
+    let total = r.total_raw()
+    if offset > total || length > total - offset {
+        fail .Invalid { reason: "range out of bounds" }
+    }
+    let out = std.bytes.Bytes.with_capacity(length)
+    if length == 0 {
+        return out
+    }
+    let end = offset + length
+    let pos: u64 = 0
+    let i: u64 = 0
+    while i < r.entries.len() && pos < end {
+        let rl = r.entries[i].raw_len.to_u64()
+        let b_end = pos + rl
+        if b_end > offset {
+            let dec = r.decode_block(i)?
+            let raw = dec.raw.view_of()
+            let from = if offset > pos { offset - pos } else { 0 }
+            let to = if end < b_end { end - pos } else { rl }
+            if to > raw.len() || from > to {
+                fail .Invalid { reason: "decoded block shorter than index raw_len" }
+            }
+            out.push_bytes(raw[from..to])
+        }
+        pos = b_end
+        i += 1
+    }
+    if out.len() != length {
+        fail .Invalid { reason: "range decode length mismatch" }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Sidecar record index (.oidx)
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq)
+pub struct RecBlock {
+    pub raw_len: u32
+    pub n_records: u32
+    pub first_record: u64
+    pub dir_offset: u64
+}
+
+@derive(Copy, Eq)
+pub struct ReadIdEntry {
+    pub id: [u8; 16]
+    pub ordinal: u64
+}
+
+pub struct RecordIndex {
+    pub path: str
+    pub format: u8
+    pub dir_mode: u8
+    pub flags: u16
+    pub container_size: u64
+    pub n_blocks: u64
+    pub n_records: u64
+    pub block_size: u32
+    pub blocks: Vec<RecBlock>
+    pub dir: Vec<u32>
+    pub read_ids: Vec<ReadIdEntry>
+}
+
+@derive(std.Json)
+pub struct BuildReport {
+    pub container: str
+    pub sidecar: str
+    pub format: str
+    pub dir_mode: str
+    pub n_blocks: u64
+    pub n_records: u64
+    pub read_ids: u64
+    pub sidecar_bytes: u64
+    pub build_ms: u64
+    pub container_bytes: u64
+}
+
+fn format_label(f: u8) -> str {
+    if f == ontzip.codec.FORMAT_ONTR {
+        "ontr"
+    } else if f == ontzip.codec.FORMAT_FASTQ {
+        "fastq"
+    } else if f == ontzip.codec.FORMAT_BAM {
+        "bam"
+    } else if f == ontzip.codec.FORMAT_VCF {
+        "vcf"
+    } else if f == ontzip.codec.FORMAT_POD5 {
+        "pod5"
+    } else {
+        "generic"
+    }
+}
+
+fn dir_mode_label(m: u8) -> str {
+    if m == DIR_FULL {
+        "full"
+    } else if m == DIR_COUNTS {
+        "counts"
+    } else {
+        "none"
+    }
+}
+
+/// Parse ONTR records in a raw block. `start` is 16 for a block carrying the
+/// ONTR file header, 0 for headerless blocks. Appends record offsets (relative
+/// to block raw start) and, when `want_ids`, read ids.
+fn parse_ontr_block(raw: [u8], start: u64, want_ids: bool, mut offsets: Vec<u32>, mut ids: Vec<[u8; 16]>) fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    let pos: u64 = start
+    while pos < n {
+        if n - pos < 54 {
+            fail .Invalid { reason: "ontr record header truncated" }
+        }
+        let ns = ontzip.container.read_u32_le(raw, pos + 50).to_u64()
+        let rec_len = 54 + ns * 2
+        if rec_len > n - pos {
+            fail .Invalid { reason: "ontr record truncated" }
+        }
+        offsets.push(pos.to_u32())
+        if want_ids {
+            let id: [u8; 16] = [raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3], raw[pos + 4], raw[pos + 5], raw[pos + 6], raw[pos + 7], raw[pos + 8], raw[pos + 9], raw[pos + 10], raw[pos + 11], raw[pos + 12], raw[pos + 13], raw[pos + 14], raw[pos + 15]]
+            ids.push(id)
+        }
+        pos += rec_len
+    }
+}
+
+fn next_line_end(raw: [u8], from: u64) -> u64 {
+    let n = raw.len()
+    let nl = std.bytes.find_byte(raw, from, n, '\n')
+    if nl < n {
+        nl + 1
+    } else {
+        n
+    }
+}
+
+/// Parse 4-line FASTQ records in a raw block; appends record start offsets.
+fn parse_fastq_block(raw: [u8], mut offsets: Vec<u32>) fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    let pos: u64 = 0
+    while pos < n {
+        let l1 = next_line_end(raw, pos)
+        if l1 == pos {
+            fail .Invalid { reason: "fastq empty line" }
+        }
+        let l2 = next_line_end(raw, l1)
+        let l3 = next_line_end(raw, l2)
+        let l4 = next_line_end(raw, l3)
+        if l4 <= pos {
+            fail .Invalid { reason: "fastq record truncated" }
+        }
+        offsets.push(pos.to_u32())
+        pos = l4
+    }
+}
+
+/// Count BAM records in a raw block (block 0 starts after the BAM header).
+fn count_bam_records(raw: [u8], first: bool) -> u64 fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    let start: u64 = if first { ontzip.bam.codec.bam_header_len(raw)? } else { 0 }
+    let pos: u64 = start
+    let count: u64 = 0
+    while pos < n {
+        if n - pos < 4 {
+            fail .Invalid { reason: "bam record size truncated" }
+        }
+        let bs = ontzip.container.read_u32_le(raw, pos).to_i32()
+        if bs < 0 {
+            fail .Invalid { reason: "bam record negative size" }
+        }
+        let rec_len = 4 + bs.to_u64()
+        if rec_len > n - pos {
+            fail .Invalid { reason: "bam record truncated" }
+        }
+        count += 1
+        pos += rec_len
+    }
+    count
+}
+
+/// Count VCF data records (non-header lines) in a raw block.
+fn count_vcf_records(raw: [u8]) -> u64 {
+    let n = raw.len()
+    let pos: u64 = 0
+    let count: u64 = 0
+    while pos < n {
+        let end = next_line_end(raw, pos)
+        if raw[pos] != '#' {
+            count += 1
+        }
+        pos = end
+    }
+    count
+}
+
+/// Build a sidecar record index for a container. Supports ONTR, FASTQ, POD5
+/// (P5SG ONTR records), BAM (counts only), and VCF (counts only).
+pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let t0 = std.perf.now_ns()
+    let r = Reader.open(container_path, ref_path)?
+    defer r.close()
+    let codec: u8 = r.header.codec
+    let fmt: u8 = if codec == ontzip.codec.CODEC_SIGNAL {
+        let (_, c0) = r.read_frame(0)?
+        let m = ontzip.platform.registry.payload_magic(codec, c0.view_of())
+        if m == "P5MD" || m == "P5SG" || m == "P5FB" {
+            ontzip.codec.FORMAT_POD5
+        } else {
+            ontzip.codec.FORMAT_ONTR
+        }
+    } else if codec == ontzip.codec.CODEC_FASTQ {
+        ontzip.codec.FORMAT_FASTQ
+    } else if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 {
+        ontzip.codec.FORMAT_BAM
+    } else if codec == ontzip.codec.CODEC_VCF {
+        ontzip.codec.FORMAT_VCF
+    } else {
+        ontzip.codec.FORMAT_GENERIC
+    }
+    let full_dir = fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_FASTQ || fmt == ontzip.codec.FORMAT_POD5
+    let dir_mode: u8 = if full_dir { DIR_FULL } else if fmt == ontzip.codec.FORMAT_BAM || fmt == ontzip.codec.FORMAT_VCF { DIR_COUNTS } else { DIR_NONE }
+    let want_ids = fmt == ontzip.codec.FORMAT_ONTR
+    let blocks = Vec.with_capacity(r.entries.len())
+    let all_offsets = Vec.new()
+    let all_ids = Vec.new()
+    let first_record: u64 = 0
+    let seq: u64 = 0
+    while seq < r.entries.len() {
+        let e = r.entries[seq]
+        let dec = r.decode_block(seq)?
+        let raw = dec.raw.view_of()
+        let n_before = all_offsets.len()
+        let n_rec: u64 = 0
+        if fmt == ontzip.codec.FORMAT_ONTR {
+            let start: u64 = if seq == 0 { 16 } else { 0 }
+            parse_ontr_block(raw, start, want_ids, mut all_offsets, mut all_ids)?
+            n_rec = all_offsets.len() - n_before
+        } else if fmt == ontzip.codec.FORMAT_FASTQ {
+            parse_fastq_block(raw, mut all_offsets)?
+            n_rec = all_offsets.len() - n_before
+        } else if fmt == ontzip.codec.FORMAT_POD5 {
+            let (_, comp0) = r.read_frame(seq)?
+            let m = ontzip.platform.registry.payload_magic(codec, comp0.view_of())
+            if m == "P5SG" {
+                parse_ontr_block(raw, 16, false, mut all_offsets, mut all_ids)?
+                n_rec = all_offsets.len() - n_before
+            }
+        } else if fmt == ontzip.codec.FORMAT_BAM {
+            n_rec = count_bam_records(raw, seq == 0)?
+        } else if fmt == ontzip.codec.FORMAT_VCF {
+            n_rec = count_vcf_records(raw)
+        }
+        blocks.push(RecBlock {
+            raw_len: e.raw_len,
+            n_records: n_rec.to_u32(),
+            first_record: first_record,
+            dir_offset: 0,
+        })
+        first_record += n_rec
+        seq += 1
+    }
+    let n_records = first_record
+    let n_blocks = blocks.len()
+    let has_ids = want_ids && all_ids.len() > 0
+    let flags: u16 = if has_ids { FLAG_READ_IDS } else { 0 }
+    let dir_bytes: u64 = if dir_mode == DIR_FULL { n_records * 4 } else { 0 }
+    let ids_bytes: u64 = if has_ids { n_records * 24 } else { 0 }
+    let total_len = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks + dir_bytes + ids_bytes + INDEX_FOOTER_LEN
+    let out = std.bytes.Bytes.with_capacity(total_len)
+    out.push_bytes(INDEX_MAGIC)
+    out.push_byte(INDEX_VERSION)
+    out.push_byte(fmt)
+    out.push_byte(dir_mode)
+    out.push_u16_le(flags)
+    out.push_u16_le(0)
+    out.push_u64_le(r.file_size)
+    out.push_u64_le(n_blocks)
+    out.push_u64_le(n_records)
+    out.push_u32_le(r.header.block_size)
+    out.push_u32_le(0)
+    let dir_base = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks
+    let mut_first: u64 = 0
+    for i in 0..n_blocks {
+        let b = blocks[i]
+        let dir_off: u64 = if dir_mode == DIR_FULL { dir_base + mut_first * 4 } else { 0 }
+        out.push_u32_le(b.raw_len)
+        out.push_u32_le(b.n_records)
+        out.push_u64_le(b.first_record)
+        out.push_u64_le(dir_off)
+        mut_first += b.n_records.to_u64()
+    }
+    if dir_mode == DIR_FULL {
+        for off in all_offsets {
+            out.push_u32_le(off)
+        }
+    }
+    if has_ids {
+        for i in 0..all_ids.len() {
+            let id = all_ids[i]
+            out.push_bytes(id)
+            out.push_u64_le(i)
+        }
+    }
+    let crc = ontzip.checksum.crc32c(out.view_of())
+    out.push_u32_le(crc)
+    out.push_u64_le(total_len)
+    out.push_bytes(INDEX_FOOTER_MAGIC)
+    let sfd = std.sys.Fs.open(sidecar_path, std.sys.OpenHow.Truncate)?
+    defer std.sys.Fs.close_quiet(move sfd)
+    std.sys.Fs.write_all(sfd, out.view_of())?
+    let t1 = std.perf.now_ns()
+    BuildReport {
+        container: container_path.clone(),
+        sidecar: sidecar_path.clone(),
+        format: format_label(fmt),
+        dir_mode: dir_mode_label(dir_mode),
+        n_blocks: n_blocks,
+        n_records: n_records,
+        read_ids: if has_ids { n_records } else { 0 },
+        sidecar_bytes: total_len,
+        build_ms: (t1 - t0) / 1_000_000,
+        container_bytes: r.file_size,
+    }
+}
+
+pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let data = std.sys.Fs.read(path)?
+    let d = data.view_of()
+    let n = d.len()
+    if n < INDEX_HEADER_LEN + INDEX_FOOTER_LEN {
+        fail .Truncated
+    }
+    if !std.bytes.eq(d[0..5], INDEX_MAGIC) {
+        fail .BadMagic
+    }
+    if d[5] != INDEX_VERSION {
+        fail .BadVersion { version: d[5] }
+    }
+    if !std.bytes.eq(d[n - 8..n], INDEX_FOOTER_MAGIC) {
+        fail .BadMagic
+    }
+    let stored_crc = ontzip.container.read_u32_le(d, n - 20)
+    let computed_crc = ontzip.checksum.crc32c(d[0..n - 20])
+    if stored_crc != computed_crc {
+        fail .ChecksumMismatch
+    }
+    let total_len = ontzip.container.read_u64_le(d, n - 16)
+    if total_len != n {
+        fail .Invalid { reason: "sidecar total length mismatch" }
+    }
+    let fmt = d[6]
+    let dir_mode = d[7]
+    let flags = ontzip.container.read_u16_le(d, 8)
+    let container_size = ontzip.container.read_u64_le(d, 12)
+    let n_blocks = ontzip.container.read_u64_le(d, 20)
+    let n_records = ontzip.container.read_u64_le(d, 28)
+    let block_size = ontzip.container.read_u32_le(d, 36)
+    if n_blocks > (n - INDEX_HEADER_LEN - INDEX_FOOTER_LEN) / INDEX_BLOCK_ENTRY_LEN {
+        fail .Invalid { reason: "sidecar block count overflow" }
+    }
+    let table_end = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks
+    if table_end > n - INDEX_FOOTER_LEN {
+        fail .Truncated
+    }
+    let blocks = Vec.with_capacity(n_blocks)
+    let at: u64 = INDEX_HEADER_LEN
+    for _ in 0..n_blocks {
+        let raw_len = ontzip.container.read_u32_le(d, at)
+        let n_rec = ontzip.container.read_u32_le(d, at + 4)
+        let first = ontzip.container.read_u64_le(d, at + 8)
+        let dir_off = ontzip.container.read_u64_le(d, at + 16)
+        blocks.push(RecBlock { raw_len: raw_len, n_records: n_rec, first_record: first, dir_offset: dir_off })
+        at += INDEX_BLOCK_ENTRY_LEN
+    }
+    let dir = Vec.new()
+    if dir_mode == DIR_FULL {
+        let dir_bytes = n_records * 4
+        if table_end + dir_bytes > n - INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        for i in 0..n_records {
+            dir.push(ontzip.container.read_u32_le(d, table_end + i * 4))
+        }
+    }
+    let ids = Vec.new()
+    if (flags & FLAG_READ_IDS) != 0 {
+        let ids_base = table_end + if dir_mode == DIR_FULL { n_records * 4 } else { 0 }
+        if ids_base + n_records * 24 > n - INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        for i in 0..n_records {
+            let p = ids_base + i * 24
+            let id: [u8; 16] = [d[p], d[p + 1], d[p + 2], d[p + 3], d[p + 4], d[p + 5], d[p + 6], d[p + 7], d[p + 8], d[p + 9], d[p + 10], d[p + 11], d[p + 12], d[p + 13], d[p + 14], d[p + 15]]
+            let ord = ontzip.container.read_u64_le(d, p + 16)
+            ids.push(ReadIdEntry { id: id, ordinal: ord })
+        }
+    }
+    RecordIndex {
+        path: path.clone(),
+        format: fmt,
+        dir_mode: dir_mode,
+        flags: flags,
+        container_size: container_size,
+        n_blocks: n_blocks,
+        n_records: n_records,
+        block_size: block_size,
+        blocks: blocks,
+        dir: dir,
+        read_ids: ids,
+    }
+}
+
+/// Find the block containing a record ordinal (binary search over first_record).
+pub fn RecordIndex.find_block(ri: RecordIndex, ordinal: u64) -> Option<u64> {
+    if ordinal >= ri.n_records || ri.blocks.len() == 0 {
+        return .None
+    }
+    let lo: u64 = 0
+    let hi: u64 = ri.blocks.len()
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2
+        let b = ri.blocks[mid]
+        if b.first_record <= ordinal {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    .Some(lo)
+}
+
+/// Find a record ordinal by 16-byte read id (ONTR read-id table, linear scan).
+pub fn RecordIndex.find_read(ri: RecordIndex, id: [u8; 16]) -> Option<u64> {
+    for e in ri.read_ids {
+        if std.bytes.eq(e.id, id) {
+            return .Some(e.ordinal)
+        }
+    }
+    .None
+}
+
+/// Decode one record by ordinal. Requires a full-directory sidecar index
+/// (ONTR, FASTQ, POD5).
+pub fn Reader.read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if ri.dir_mode != DIR_FULL {
+        fail .Invalid { reason: "record directory not available (counts-only index)" }
+    }
+    if ordinal >= ri.n_records {
+        fail .Invalid { reason: "record ordinal out of range" }
+    }
+    let bi = ri.find_block(ordinal) ?? { fail .Invalid { reason: "record block not found" } }
+    let b = ri.blocks[bi]
+    let dec = r.decode_block(bi)?
+    let raw = dec.raw.view_of()
+    let off = ri.dir[ordinal].to_u64()
+    if off >= raw.len() {
+        fail .Invalid { reason: "record offset out of range" }
+    }
+    let end: u64 = if ordinal + 1 < ri.n_records && ordinal + 1 < b.first_record + b.n_records.to_u64() {
+        ri.dir[ordinal + 1].to_u64()
+    } else if ri.format == ontzip.codec.FORMAT_ONTR || ri.format == ontzip.codec.FORMAT_POD5 {
+        if raw.len() - off < 54 {
+            fail .Invalid { reason: "ontr record header truncated" }
+        }
+        let ns = ontzip.container.read_u32_le(raw, off + 50).to_u64()
+        off + 54 + ns * 2
+    } else {
+        raw.len()
+    }
+    if end > raw.len() || end < off {
+        fail .Invalid { reason: "record end out of range" }
+    }
+    let out = std.bytes.Bytes.with_capacity(end - off)
+    out.push_bytes(raw[off..end])
+    out
+}
+
+/// Decode one record by 16-byte read id (ONTR containers with read-id table).
+pub fn Reader.read_read(r: Reader, ri: RecordIndex, id: [u8; 16]) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let ord = ri.find_read(id) ?? { fail .Invalid { reason: "read id not found in index" } }
+    r.read_record(ri, ord)?
+}
+
+/// Parse a 32-hex-character UUID string into 16 bytes.
+pub fn parse_uuid_hex(s: str) -> Option<[u8; 16]> {
+    let nibs: Vec<u8> = Vec.with_capacity(32)
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c != '-' {
+            let n = hex_nib(c) ?? { return .None }
+            nibs.push(n)
+        }
+    }
+    if nibs.len() != 32 {
+        return .None
+    }
+    let out: [u8; 16] = [0; 16]
+    for i in 0..16 {
+        out[i] = (nibs[i * 2] << 4) | nibs[i * 2 + 1]
+    }
+    .Some(out)
+}
+
+fn hex_nib(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' {
+        .Some(c - '0')
+    } else if c >= 'a' && c <= 'f' {
+        .Some(c - 'a' + 10)
+    } else if c >= 'A' && c <= 'F' {
+        .Some(c - 'A' + 10)
+    } else {
+        .None
+    }
+}
+
+pub fn format_uuid_hex(id: [u8; 16]) -> str {
+    let hex = "0123456789abcdef"
+    let out = ""
+    for i in 0..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            out.push("-")
+        }
+        let b = id[i]
+        let hi = (b >> 4).to_u64()
+        let lo = (b & 15).to_u64()
+        out.push(hex[hi..hi + 1])
+        out.push(hex[lo..lo + 1])
+    }
+    out
+}

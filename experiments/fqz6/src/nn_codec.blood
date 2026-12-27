@@ -1,0 +1,182 @@
+namespace fqz6.cons
+
+// FQZ6: FQZ5 header + FQZ5 raw SMix sequence + learned neural quality coder
+// (C FFI, fqz6_qual.c).  Single-block, self-contained archive (model embedded,
+// xz-compressed).
+
+pub const NN_MAGIC: [u8; 4] = b"FQZ6"
+
+shareable extern service Fqz6QualC {
+    fn fqz6_model_nout(model: [u8]) -> i64 = "fqz6_model_nout"
+    fn fqz6_qual_encode(seqs: [u8], quals: [u8], lens: [u64], chs: [u32], n: u64, model: [u8], mut out: [u8]) -> i64 = "fqz6_qual_encode"
+    fn fqz6_qual_decode(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], mut out: [u8]) -> i64 = "fqz6_qual_decode"
+    fn fqz6_qual_encode_mt(seqs: [u8], quals: [u8], lens: [u64], chs: [u32], n: u64, model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz6_qual_encode_mt"
+    fn fqz6_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz6_qual_decode_mt"
+    fn fqz6_xz_compress(src: [u8], mut out: [u8]) -> i64 = "fqz6_xz_compress"
+    fn fqz6_xz_decompress(src: [u8], mut out: [u8]) -> i64 = "fqz6_xz_decompress"
+    fn fqz6_cpu_ns() -> i64 = "fqz6_cpu_ns"
+    fn fqz4v2_qual_decode(sec: [u8], lens: [u64], seq_off: [u64], qual_off: [u64], bounds: [u64], base_lut: [u8], mut out: [u8]) -> i64 = "fqz4v2_qual_decode_b"
+}
+
+fn nn_parse_ch(hdr: [u8]) -> u32 {
+    let n = hdr.len()
+    let i: u64 = 0
+    while i + 4 <= n {
+        if hdr[i] == ' ' && hdr[i + 1] == 'c' && hdr[i + 2] == 'h' && hdr[i + 3] == '=' {
+            let j = i + 4
+            let k = j
+            let v: u64 = 0
+            while k < n && hdr[k] >= '0' && hdr[k] <= '9' {
+                v = v * 10 + (hdr[k] - '0').to_u64()
+                k += 1
+            }
+            if k > j { return v.to_u32() }
+            return 0
+        }
+        i += 1
+    }
+    0
+}
+
+pub fn encode_into_nn(raw: [u8], model: [u8], mut out: std.bytes.Bytes) -> bool needs { Fqz6QualC } {
+    let pr = fqz6.codec.parse_structure(raw)
+    if !pr.ok { return false }
+    let n = pr.n
+    if n == 0 { return false }
+    for r in 0..n {
+        if pr.seq_lens[r] == 0 { return false }
+        if pr.plus_lens[r] != 1 { return false }
+        let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
+        let po = so + pr.seq_lens[r].to_u64() + 1
+        if po >= raw.len() || raw[po] != '+' { return false }
+    }
+    let hdr_sec = std.bytes.Bytes.with_capacity(raw.len() / 16 + 64)
+    if !encode_hdr_sec(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), pr.plus_lens.view_of(), mut hdr_sec) {
+        return false
+    }
+    let total_bases: u64 = 0
+    for r in 0..n { total_bases += pr.seq_lens[r].to_u64() }
+    if total_bases == 0 || total_bases > 0xFFFF_FFFF { return false }
+    let seqs = Vec.with_capacity<u8>(total_bases)
+    let quals = Vec.with_capacity<u8>(total_bases)
+    let offs = Vec.with_capacity<u64>(n)
+    let lens = Vec.with_capacity<u64>(n)
+    let chs = Vec.with_capacity<u32>(n)
+    for r in 0..n {
+        let L = pr.seq_lens[r].to_u64()
+        let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
+        let qo = so + L + 1 + pr.plus_lens[r].to_u64() + 1
+        offs.push(seqs.len())
+        lens.push(L)
+        for i in 0..L {
+            seqs.push(raw[so + i])
+            quals.push(raw[qo + i])
+        }
+        let hs = pr.hdr_off[r]
+        let he = hs + pr.hdr_lens[r].to_u64()
+        chs.push(nn_parse_ch(raw[hs..he]))
+    }
+    let smix = SMix.new(0)
+    let seq_sec = std.bytes.Bytes.with_capacity(total_bases / 2 + 64)
+    let _ = encode_seq_sec_state(seqs.view_of(), offs.view_of(), lens.view_of(), n, ConsDict.empty(), true, false, CONS_THR_MAP, mut smix, mut seq_sec)
+    let qcap = total_bases * 2 + 65536
+    let qbuf = Vec.filled<u8>(qcap, 0)
+    let qlen = Fqz6QualC.fqz6_qual_encode_mt(seqs.view_of(), quals.view_of(), lens.view_of(), chs.view_of(), n, model, 4, mut qbuf)
+    if qlen <= 0 { return false }
+    let ql = qlen.to_u64()
+    let mcap = model.len() + 65536
+    let mbuf = Vec.filled<u8>(mcap, 0)
+    let mlen = Fqz6QualC.fqz6_xz_compress(model, mut mbuf)
+    if mlen <= 0 { return false }
+    let ml = mlen.to_u64()
+    out.clear()
+    out.push_bytes(NN_MAGIC)
+    out.push_byte(1)
+    fqz6.ovl.put_varint(mut out, raw.len())
+    fqz6.ovl.put_varint(mut out, n)
+    fqz6.ovl.put_varint(mut out, total_bases)
+    fqz6.ovl.put_varint(mut out, hdr_sec.len())
+    fqz6.ovl.put_varint(mut out, seq_sec.len())
+    fqz6.ovl.put_varint(mut out, ql)
+    fqz6.ovl.put_varint(mut out, ml + 4)
+    out.push_bytes(hdr_sec.view_of())
+    out.push_bytes(seq_sec.view_of())
+    out.push_bytes(qbuf.view_of()[0..ql])
+    out.push_u32_le(model.len().to_u32())
+    out.push_bytes(mbuf.view_of()[0..ml])
+    true
+}
+
+pub fn decode_into_nn(comp: [u8], mut out: std.bytes.Bytes) needs { Fqz6QualC } fails { fqz6.codec.CodecError } {
+    if comp.len() < 6 { fail .Truncated }
+    if comp[0] != NN_MAGIC[0] || comp[1] != NN_MAGIC[1] || comp[2] != NN_MAGIC[2] || comp[3] != NN_MAGIC[3] { fail .BadMagic }
+    if comp[4] != 1 { fail .BadVersion { version: comp[4] } }
+    let pos: u64 = 5
+    let raw_len = fqz6.ovl.read_varint(comp, mut pos)?
+    if raw_len == 0 || raw_len > 0xFFFF_FFFF { fail .Invalid { reason: "fastq" } }
+    let n = fqz6.ovl.read_varint(comp, mut pos)?
+    let total_bases = fqz6.ovl.read_varint(comp, mut pos)?
+    let hdr_len = fqz6.ovl.read_varint(comp, mut pos)?
+    let seq_len = fqz6.ovl.read_varint(comp, mut pos)?
+    let qual_len = fqz6.ovl.read_varint(comp, mut pos)?
+    let model_len = fqz6.ovl.read_varint(comp, mut pos)?
+    if n == 0 || n > raw_len || total_bases > raw_len { fail .Invalid { reason: "fastq" } }
+    if model_len < 8 { fail .Invalid { reason: "fastq" } }
+    if pos + hdr_len + seq_len + qual_len + model_len != comp.len() { fail .Invalid { reason: "fastq" } }
+    let hdr_sec = comp[pos..pos + hdr_len]
+    pos += hdr_len
+    let seq_sec = comp[pos..pos + seq_len]
+    pos += seq_len
+    let qual_sec = comp[pos..pos + qual_len]
+    pos += qual_len
+    let model_sec = comp[pos..pos + model_len]
+    pos += model_len
+    let mraw_len = fqz6.ovl.read_u32_le(model_sec, 0)?.to_u64()
+    if mraw_len == 0 || mraw_len > 16_777_216 { fail .Invalid { reason: "fastq" } }
+    let model_buf = Vec.filled<u8>(mraw_len, 0)
+    let mres = Fqz6QualC.fqz6_xz_decompress(model_sec[4..model_len], mut model_buf)
+    if mres != mraw_len.to_i64() { fail .Invalid { reason: "fastq" } }
+    let hd = decode_hdr_sec(hdr_sec, raw_len, mut out)?
+    if hd.n != n { fail .Invalid { reason: "fastq" } }
+    let sum_lens: u64 = 0
+    for r in 0..n { sum_lens += hd.seq_lens[r] }
+    if sum_lens != total_bases { fail .Invalid { reason: "fastq" } }
+    let seq_buf = Vec.with_capacity<u8>(total_bases)
+    let smix = SMix.new(0)
+    decode_seq_sec_state(seq_sec, n, hd.seq_lens.view_of(), ConsDict.empty(), mut smix, mut seq_buf)?
+    if seq_buf.len() != total_bases { fail .Invalid { reason: "fastq" } }
+    let chs = Vec.with_capacity<u32>(n)
+    for r in 0..n {
+        let ho = hd.hdr_off[r]
+        let hl = hd.hdr_lens[r]
+        chs.push(nn_parse_ch(hd.hdr_data[ho..ho + hl]))
+    }
+    let qbuf = Vec.filled<u8>(total_bases, 0)
+    let qn = Fqz6QualC.fqz6_qual_decode_mt(seq_buf.view_of(), hd.seq_lens.view_of(), chs.view_of(), n, qual_sec, model_buf.view_of(), 4, mut qbuf)
+    if qn != total_bases.to_i64() { fail .Invalid { reason: "fastq" } }
+    out.resize(raw_len, 0)
+    let dst = out.slice_mut(0, raw_len)
+    let ro2: u64 = 0
+    for r in 0..n {
+        let L = hd.seq_lens[r]
+        let hl = hd.hdr_lens[r]
+        let so = hd.seq_out_off[r]
+        let qo = hd.qual_out_off[r]
+        let hstart = so - hl - 1
+        for t in 0..hl { dst[hstart + t] = hd.hdr_data[hd.hdr_off[r] + t] }
+        dst[hstart + hl] = '\n'
+        for t in 0..L { dst[so + t] = seq_buf[ro2 + t] }
+        dst[so + L] = '\n'
+        let po = so + L + 1
+        let pl = hd.plus_lens[r]
+        if hd.plus_data.len() == 0 {
+            dst[po] = '+'
+        } else {
+            for t in 0..pl { dst[po + t] = hd.plus_data[hd.plus_off[r] + t] }
+        }
+        dst[po + pl] = '\n'
+        for t in 0..L { dst[qo + t] = qbuf[ro2 + t] }
+        dst[qo + L] = '\n'
+        ro2 += L
+    }
+}

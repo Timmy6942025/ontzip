@@ -1,0 +1,1388 @@
+{
+  "schema": 2,
+  "updated_at": "2026-12-27T22:02:07Z",
+  "project": "<repo>",
+  "corpora": {
+    "pod5_wave1": {
+      "corpus": "pod5_wave1",
+      "kind": "pod5",
+      "desc": "POD5/VBZ baseline file (966 reads, 282,753,070 samples, 245,311,232 B)",
+      "path": "<repo>/corpora/chrom_acc_576.pod5",
+      "source_bytes": 245311232,
+      "n_reads": 966,
+      "n_samples": 282753070,
+      "raw_signal_bytes": 565506140,
+      "sha256": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d",
+      "raw_bytes": 245311232,
+      "unit": "sample",
+      "wave": 1
+    },
+    "ref_gm": {
+      "corpus": "ref_gm",
+      "kind": "ref",
+      "desc": "Reference-guided FASTQ fallback: gm24631_271 (3,886 reads, 123,012,560 bases; mostly unmapped) + chr20.fna",
+      "path": "<repo>/corpora/gm24631_271.fastq.gz",
+      "source_bytes": 111565984,
+      "n_records": 3886,
+      "n_bases": 123012560,
+      "sha256": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+      "ref_path": "<repo>/corpora/wave2/chr20.fna",
+      "ref_bytes": 65518244,
+      "ref_bases": 64444167,
+      "ref_acgt": 63944257,
+      "ref_n": 499910,
+      "ref_records": 1,
+      "ref_names": [
+        "chr20"
+      ],
+      "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7",
+      "raw_bytes": 246637171,
+      "unit": "base",
+      "wave": 1
+    }
+  },
+  "experiments": {
+    "integrated-cli-pod5-1t": {
+      "experiment": "integrated-cli-pod5-1t",
+      "entries": [
+        {
+          "experiment": "integrated-cli-pod5-1t",
+          "kind": "pod5",
+          "corpus_key": "pod5_wave1",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli pod5 1t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "pod5",
+              "--threads",
+              "1"
+            ],
+            "decode_args": [
+              "dec",
+              "--threads",
+              "1"
+            ],
+            "corpora": [
+              "pod5_wave1"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec pod5, --threads 1",
+            "timeout": null
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "pod5_wave1",
+            "raw_bytes": 245311232,
+            "source_bytes": 245311232,
+            "comp_bytes": 230175242,
+            "ratio": 1.0657585493056634,
+            "ratio_vs_raw": 1.0657585493056634,
+            "ratio_vs_source": 1.0657585493056634,
+            "units": 282753070,
+            "unit_name": "sample",
+            "bits_per_unit": 6.5124029811594975,
+            "bytes_per_unit": 0.8140503726449372,
+            "sha256_raw": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d",
+            "sha256_decoded": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 63.898279,
+            "enc_mb_s": 3.83908978584068,
+            "enc_wall_seconds": 63.898279,
+            "enc_wall_mb_s": 3.83908978584068,
+            "enc_cpu_seconds": 34.166515,
+            "enc_cpu_mb_s": 7.1798728082158805,
+            "enc_rss_bytes": 545882112,
+            "dec_seconds": 7.760462,
+            "dec_mb_s": 31.610389529987696,
+            "dec_wall_seconds": 7.760462,
+            "dec_wall_mb_s": 31.610389529987696,
+            "dec_cpu_seconds": 5.332863,
+            "dec_cpu_mb_s": 45.99991261729394,
+            "dec_rss_bytes": 31064064,
+            "peak_rss_bytes": 545882112,
+            "enc_runs_seconds": [
+              63.898279
+            ],
+            "dec_runs_seconds": [
+              7.760462
+            ]
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte input (round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.054349,
+              "dec_seconds": null
+            },
+            {
+              "name": "one_read_8",
+              "desc": "valid tiny .pod5: 1 read, 8 samples",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15107,
+              "enc_seconds": 0.023195,
+              "dec_seconds": 0.025394
+            },
+            {
+              "name": "one_read_1",
+              "desc": "valid tiny .pod5: 1 read, 1 sample",
+              "raw_bytes": 14688,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15053,
+              "enc_seconds": 0.025328,
+              "dec_seconds": 0.021808
+            },
+            {
+              "name": "two_reads",
+              "desc": "valid tiny .pod5: 2 reads of 17/300 samples",
+              "raw_bytes": 14808,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15299,
+              "enc_seconds": 0.027513,
+              "dec_seconds": 0.025472
+            },
+            {
+              "name": "multi_read_16",
+              "desc": "valid tiny .pod5: 16 reads",
+              "raw_bytes": 17416,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18320,
+              "enc_seconds": 0.027398,
+              "dec_seconds": 0.022019
+            },
+            {
+              "name": "long_read_100k",
+              "desc": "valid tiny .pod5: 1 read, 100,000 samples",
+              "raw_bytes": 16472,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 49788,
+              "enc_seconds": 0.03695,
+              "dec_seconds": 0.028866
+            },
+            {
+              "name": "many_reads_100k",
+              "desc": "valid .pod5: 100,000 reads (skeleton 16.9 MB > 8 MiB block size)",
+              "raw_bytes": 16055168,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 20705512,
+              "enc_seconds": 0.139816,
+              "dec_seconds": 0.213554
+            },
+            {
+              "name": "max_int16",
+              "desc": "valid tiny .pod5: int16 min/max samples",
+              "raw_bytes": 14704,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15143,
+              "enc_seconds": 0.021518,
+              "dec_seconds": 0.023704
+            },
+            {
+              "name": "all_zero_signal",
+              "desc": "valid tiny .pod5: 4096 zero samples",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15100,
+              "enc_seconds": 0.030289,
+              "dec_seconds": 0.020578
+            },
+            {
+              "name": "truncated_header",
+              "desc": "truncated .pod5 (32 bytes; round-trip or clean reject)",
+              "raw_bytes": 32,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.024217,
+              "dec_seconds": null
+            },
+            {
+              "name": "truncated_half",
+              "desc": "truncated .pod5 (half; round-trip or clean reject)",
+              "raw_bytes": 7348,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.02063,
+              "dec_seconds": null
+            },
+            {
+              "name": "truncated_footer",
+              "desc": "truncated .pod5 (footer cut; round-trip or clean reject)",
+              "raw_bytes": 14680,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.023594,
+              "dec_seconds": null
+            },
+            {
+              "name": "bad_magic",
+              "desc": "corrupt .pod5 magic (round-trip or clean reject)",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.021507,
+              "dec_seconds": null
+            },
+            {
+              "name": "corrupt_footer",
+              "desc": "corrupt .pod5 footer bytes (round-trip or clean reject)",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.019139,
+              "dec_seconds": null
+            },
+            {
+              "name": "corrupt_middle",
+              "desc": "corrupt .pod5 middle bytes (round-trip or clean reject)",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15107,
+              "enc_seconds": 0.023449,
+              "dec_seconds": 0.025837
+            }
+          ],
+          "extra_checks": [],
+          "tested_at": "2026-12-27T21:58:59Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        }
+      ]
+    },
+    "integrated-cli-pod5-4t": {
+      "experiment": "integrated-cli-pod5-4t",
+      "entries": [
+        {
+          "experiment": "integrated-cli-pod5-4t",
+          "kind": "pod5",
+          "corpus_key": "pod5_wave1",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli pod5 4t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "pod5",
+              "--threads",
+              "4"
+            ],
+            "decode_args": [
+              "dec",
+              "--threads",
+              "4"
+            ],
+            "corpora": [
+              "pod5_wave1"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec pod5, --threads 4",
+            "timeout": null
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "pod5_wave1",
+            "raw_bytes": 245311232,
+            "source_bytes": 245311232,
+            "comp_bytes": 230175242,
+            "ratio": 1.0657585493056634,
+            "ratio_vs_raw": 1.0657585493056634,
+            "ratio_vs_source": 1.0657585493056634,
+            "units": 282753070,
+            "unit_name": "sample",
+            "bits_per_unit": 6.5124029811594975,
+            "bytes_per_unit": 0.8140503726449372,
+            "sha256_raw": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d",
+            "sha256_decoded": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 19.11455,
+            "enc_mb_s": 12.833743257745624,
+            "enc_wall_seconds": 19.11455,
+            "enc_wall_mb_s": 12.833743257745624,
+            "enc_cpu_seconds": 31.54892,
+            "enc_cpu_mb_s": 7.775582555599368,
+            "enc_rss_bytes": 549797888,
+            "dec_seconds": 5.805511,
+            "dec_mb_s": 42.25489147843858,
+            "dec_wall_seconds": 5.805511,
+            "dec_wall_mb_s": 42.25489147843858,
+            "dec_cpu_seconds": 4.514831,
+            "dec_cpu_mb_s": 54.33453256611377,
+            "dec_rss_bytes": 83656704,
+            "peak_rss_bytes": 549797888,
+            "enc_runs_seconds": [
+              19.11455
+            ],
+            "dec_runs_seconds": [
+              5.805511
+            ]
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte input (round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.022812,
+              "dec_seconds": null
+            },
+            {
+              "name": "one_read_8",
+              "desc": "valid tiny .pod5: 1 read, 8 samples",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15107,
+              "enc_seconds": 0.016632,
+              "dec_seconds": 0.04915
+            },
+            {
+              "name": "one_read_1",
+              "desc": "valid tiny .pod5: 1 read, 1 sample",
+              "raw_bytes": 14688,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15053,
+              "enc_seconds": 0.016923,
+              "dec_seconds": 0.021096
+            },
+            {
+              "name": "two_reads",
+              "desc": "valid tiny .pod5: 2 reads of 17/300 samples",
+              "raw_bytes": 14808,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15299,
+              "enc_seconds": 0.019275,
+              "dec_seconds": 0.020332
+            },
+            {
+              "name": "multi_read_16",
+              "desc": "valid tiny .pod5: 16 reads",
+              "raw_bytes": 17416,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18320,
+              "enc_seconds": 0.023588,
+              "dec_seconds": 0.01784
+            },
+            {
+              "name": "long_read_100k",
+              "desc": "valid tiny .pod5: 1 read, 100,000 samples",
+              "raw_bytes": 16472,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 49788,
+              "enc_seconds": 0.037161,
+              "dec_seconds": 0.020041
+            },
+            {
+              "name": "many_reads_100k",
+              "desc": "valid .pod5: 100,000 reads (skeleton 16.9 MB > 8 MiB block size)",
+              "raw_bytes": 16055168,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 20705512,
+              "enc_seconds": 0.128267,
+              "dec_seconds": 0.226587
+            },
+            {
+              "name": "max_int16",
+              "desc": "valid tiny .pod5: int16 min/max samples",
+              "raw_bytes": 14704,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15143,
+              "enc_seconds": 0.018229,
+              "dec_seconds": 0.014926
+            },
+            {
+              "name": "all_zero_signal",
+              "desc": "valid tiny .pod5: 4096 zero samples",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15100,
+              "enc_seconds": 0.016412,
+              "dec_seconds": 0.023773
+            },
+            {
+              "name": "truncated_header",
+              "desc": "truncated .pod5 (32 bytes; round-trip or clean reject)",
+              "raw_bytes": 32,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.020895,
+              "dec_seconds": null
+            },
+            {
+              "name": "truncated_half",
+              "desc": "truncated .pod5 (half; round-trip or clean reject)",
+              "raw_bytes": 7348,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.016829,
+              "dec_seconds": null
+            },
+            {
+              "name": "truncated_footer",
+              "desc": "truncated .pod5 (footer cut; round-trip or clean reject)",
+              "raw_bytes": 14680,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.012859,
+              "dec_seconds": null
+            },
+            {
+              "name": "bad_magic",
+              "desc": "corrupt .pod5 magic (round-trip or clean reject)",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.020149,
+              "dec_seconds": null
+            },
+            {
+              "name": "corrupt_footer",
+              "desc": "corrupt .pod5 footer bytes (round-trip or clean reject)",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: pod5 layout error }",
+              "comp_bytes": null,
+              "enc_seconds": 0.017271,
+              "dec_seconds": null
+            },
+            {
+              "name": "corrupt_middle",
+              "desc": "corrupt .pod5 middle bytes (round-trip or clean reject)",
+              "raw_bytes": 14696,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 15107,
+              "enc_seconds": 0.019068,
+              "dec_seconds": 0.020506
+            }
+          ],
+          "extra_checks": [],
+          "tested_at": "2026-12-27T22:00:18Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        }
+      ]
+    },
+    "integrated-cli-ref-fastq-1t": {
+      "experiment": "integrated-cli-ref-fastq-1t",
+      "entries": [
+        {
+          "experiment": "integrated-cli-ref-fastq-1t",
+          "kind": "ref",
+          "corpus_key": "ref_gm",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli fastq --ref 1t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "fastq",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "1"
+            ],
+            "decode_args": [
+              "dec",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "1"
+            ],
+            "corpora": [
+              "ref_gm"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec fastq --ref, --threads 1",
+            "timeout": null
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "ref_gm",
+            "raw_bytes": 246637171,
+            "source_bytes": 111565984,
+            "comp_bytes": 87195811,
+            "ratio": 2.8285438047018108,
+            "ratio_vs_raw": 2.8285438047018108,
+            "ratio_vs_source": 1.2794878873252293,
+            "units": 123012560,
+            "unit_name": "base",
+            "bits_per_unit": 5.670693204011037,
+            "bytes_per_unit": 0.7088366505013797,
+            "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+            "sha256_decoded": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 35.040248,
+            "enc_mb_s": 7.038682257038644,
+            "enc_wall_seconds": 35.040248,
+            "enc_wall_mb_s": 7.038682257038644,
+            "enc_cpu_seconds": 12.480105,
+            "enc_cpu_mb_s": 19.762427559704026,
+            "enc_rss_bytes": 353222656,
+            "dec_seconds": 2.791962,
+            "dec_mb_s": 88.33830718140615,
+            "dec_wall_seconds": 2.791962,
+            "dec_wall_mb_s": 88.33830718140615,
+            "dec_cpu_seconds": 1.101032,
+            "dec_cpu_mb_s": 224.00545215761213,
+            "dec_rss_bytes": 207880192,
+            "peak_rss_bytes": 353222656,
+            "enc_runs_seconds": [
+              35.040248
+            ],
+            "dec_runs_seconds": [
+              2.791962
+            ],
+            "ref_path": "<repo>/corpora/wave2/chr20.fna",
+            "ref_bytes": 65518244,
+            "ref_bases": 64444167,
+            "ref_acgt": 63944257,
+            "ref_n": 499910,
+            "ref_records": 1,
+            "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte FASTQ with valid reference (round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 48,
+              "enc_seconds": 0.015231,
+              "dec_seconds": 0.021334
+            },
+            {
+              "name": "one_record_match",
+              "desc": "1 read matching the reference (150 bases)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.024423,
+              "dec_seconds": 0.018429
+            },
+            {
+              "name": "one_base",
+              "desc": "1 record, 1 base",
+              "raw_bytes": 10,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19227,
+              "enc_seconds": 0.016697,
+              "dec_seconds": 0.016057
+            },
+            {
+              "name": "ref_mismatch",
+              "desc": "reads unrelated to the reference (must round-trip)",
+              "raw_bytes": 718,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19272,
+              "enc_seconds": 0.016242,
+              "dec_seconds": 0.017907
+            },
+            {
+              "name": "empty_ref",
+              "desc": "empty reference (round-trip or clean reject)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: empty reference }",
+              "comp_bytes": null,
+              "enc_seconds": 0.01837,
+              "dec_seconds": null
+            },
+            {
+              "name": "ref_header_only",
+              "desc": "reference with header but no sequence (round-trip or clean reject)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: empty reference }",
+              "comp_bytes": null,
+              "enc_seconds": 0.017567,
+              "dec_seconds": null
+            },
+            {
+              "name": "ref_lowercase_n",
+              "desc": "reference with lowercase bases and an N run",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18300,
+              "enc_seconds": 0.055207,
+              "dec_seconds": 0.027514
+            },
+            {
+              "name": "ref_shorter_than_read",
+              "desc": "read longer than the 100-base reference",
+              "raw_bytes": 1008,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18252,
+              "enc_seconds": 0.017136,
+              "dec_seconds": 0.01488
+            },
+            {
+              "name": "ref_crlf",
+              "desc": "reference with CRLF line endings",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.014767,
+              "dec_seconds": 0.01804
+            },
+            {
+              "name": "ref_with_description",
+              "desc": "reference header with description text",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.015579,
+              "dec_seconds": 0.016894
+            },
+            {
+              "name": "reverse_complement",
+              "desc": "read is the reverse complement of a reference slice",
+              "raw_bytes": 309,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18141,
+              "enc_seconds": 0.017104,
+              "dec_seconds": 0.015488
+            },
+            {
+              "name": "reads_with_n_lowercase",
+              "desc": "read with lowercase bases and N run",
+              "raw_bytes": 309,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18301,
+              "enc_seconds": 0.017237,
+              "dec_seconds": 0.014803
+            },
+            {
+              "name": "multi_record",
+              "desc": "3 reads: exact match, 1 SNP, reverse complement",
+              "raw_bytes": 924,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18157,
+              "enc_seconds": 0.015926,
+              "dec_seconds": 0.015074
+            },
+            {
+              "name": "crlf_fastq",
+              "desc": "CRLF FASTQ line endings",
+              "raw_bytes": 312,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 472,
+              "enc_seconds": 0.020307,
+              "dec_seconds": 0.021861
+            },
+            {
+              "name": "missing_trailing_newline",
+              "desc": "no newline after final quality line",
+              "raw_bytes": 307,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 467,
+              "enc_seconds": 0.014321,
+              "dec_seconds": 0.020401
+            },
+            {
+              "name": "long_read_256k",
+              "desc": "1 read of 262,144 bases matching a 262,144-base reference",
+              "raw_bytes": 524296,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18149,
+              "enc_seconds": 0.023257,
+              "dec_seconds": 0.016612
+            }
+          ],
+          "extra_checks": [
+            {
+              "name": "decode_without_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: reference required }"
+            },
+            {
+              "name": "decode_wrong_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: reference mismatch }"
+            }
+          ],
+          "tested_at": "2026-12-27T22:00:44Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        }
+      ]
+    },
+    "integrated-cli-ref-fastq-4t": {
+      "experiment": "integrated-cli-ref-fastq-4t",
+      "entries": [
+        {
+          "experiment": "integrated-cli-ref-fastq-4t",
+          "kind": "ref",
+          "corpus_key": "ref_gm",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli fastq --ref 4t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "fastq",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "decode_args": [
+              "dec",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "corpora": [
+              "ref_gm"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec fastq --ref, --threads 4",
+            "timeout": null
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "ref_gm",
+            "raw_bytes": 246637171,
+            "source_bytes": 111565984,
+            "comp_bytes": 87195811,
+            "ratio": 2.8285438047018108,
+            "ratio_vs_raw": 2.8285438047018108,
+            "ratio_vs_source": 1.2794878873252293,
+            "units": 123012560,
+            "unit_name": "base",
+            "bits_per_unit": 5.670693204011037,
+            "bytes_per_unit": 0.7088366505013797,
+            "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+            "sha256_decoded": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 18.775573,
+            "enc_mb_s": 13.136066318204474,
+            "enc_wall_seconds": 18.775573,
+            "enc_wall_mb_s": 13.136066318204474,
+            "enc_cpu_seconds": 12.194609,
+            "enc_cpu_mb_s": 20.225098730102786,
+            "enc_rss_bytes": 333037568,
+            "dec_seconds": 0.957094,
+            "dec_mb_s": 257.69374668338435,
+            "dec_wall_seconds": 0.957094,
+            "dec_wall_mb_s": 257.69374668338435,
+            "dec_cpu_seconds": 1.057898,
+            "dec_cpu_mb_s": 233.1388952432087,
+            "dec_rss_bytes": 251019264,
+            "peak_rss_bytes": 333037568,
+            "enc_runs_seconds": [
+              18.775573
+            ],
+            "dec_runs_seconds": [
+              0.957094
+            ],
+            "ref_path": "<repo>/corpora/wave2/chr20.fna",
+            "ref_bytes": 65518244,
+            "ref_bases": 64444167,
+            "ref_acgt": 63944257,
+            "ref_n": 499910,
+            "ref_records": 1,
+            "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte FASTQ with valid reference (round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 48,
+              "enc_seconds": 0.015562,
+              "dec_seconds": 0.019091
+            },
+            {
+              "name": "one_record_match",
+              "desc": "1 read matching the reference (150 bases)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.016005,
+              "dec_seconds": 0.017658
+            },
+            {
+              "name": "one_base",
+              "desc": "1 record, 1 base",
+              "raw_bytes": 10,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19227,
+              "enc_seconds": 0.013393,
+              "dec_seconds": 0.01788
+            },
+            {
+              "name": "ref_mismatch",
+              "desc": "reads unrelated to the reference (must round-trip)",
+              "raw_bytes": 718,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19272,
+              "enc_seconds": 0.016854,
+              "dec_seconds": 0.023991
+            },
+            {
+              "name": "empty_ref",
+              "desc": "empty reference (round-trip or clean reject)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: empty reference }",
+              "comp_bytes": null,
+              "enc_seconds": 0.02222,
+              "dec_seconds": null
+            },
+            {
+              "name": "ref_header_only",
+              "desc": "reference with header but no sequence (round-trip or clean reject)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: empty reference }",
+              "comp_bytes": null,
+              "enc_seconds": 0.017844,
+              "dec_seconds": null
+            },
+            {
+              "name": "ref_lowercase_n",
+              "desc": "reference with lowercase bases and an N run",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18300,
+              "enc_seconds": 0.013268,
+              "dec_seconds": 0.04074
+            },
+            {
+              "name": "ref_shorter_than_read",
+              "desc": "read longer than the 100-base reference",
+              "raw_bytes": 1008,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18252,
+              "enc_seconds": 0.013334,
+              "dec_seconds": 0.021844
+            },
+            {
+              "name": "ref_crlf",
+              "desc": "reference with CRLF line endings",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.014924,
+              "dec_seconds": 0.019633
+            },
+            {
+              "name": "ref_with_description",
+              "desc": "reference header with description text",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.017533,
+              "dec_seconds": 0.048792
+            },
+            {
+              "name": "reverse_complement",
+              "desc": "read is the reverse complement of a reference slice",
+              "raw_bytes": 309,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18141,
+              "enc_seconds": 0.017571,
+              "dec_seconds": 0.01844
+            },
+            {
+              "name": "reads_with_n_lowercase",
+              "desc": "read with lowercase bases and N run",
+              "raw_bytes": 309,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18301,
+              "enc_seconds": 0.018979,
+              "dec_seconds": 0.014374
+            },
+            {
+              "name": "multi_record",
+              "desc": "3 reads: exact match, 1 SNP, reverse complement",
+              "raw_bytes": 924,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18157,
+              "enc_seconds": 0.014374,
+              "dec_seconds": 0.020308
+            },
+            {
+              "name": "crlf_fastq",
+              "desc": "CRLF FASTQ line endings",
+              "raw_bytes": 312,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 472,
+              "enc_seconds": 0.017064,
+              "dec_seconds": 0.017106
+            },
+            {
+              "name": "missing_trailing_newline",
+              "desc": "no newline after final quality line",
+              "raw_bytes": 307,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 467,
+              "enc_seconds": 0.013405,
+              "dec_seconds": 0.01408
+            },
+            {
+              "name": "long_read_256k",
+              "desc": "1 read of 262,144 bases matching a 262,144-base reference",
+              "raw_bytes": 524296,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18149,
+              "enc_seconds": 0.024412,
+              "dec_seconds": 0.02197
+            }
+          ],
+          "extra_checks": [
+            {
+              "name": "decode_without_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: reference required }"
+            },
+            {
+              "name": "decode_wrong_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: reference mismatch }"
+            }
+          ],
+          "tested_at": "2026-12-27T22:01:25Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        }
+      ]
+    },
+    "integrated-cli-ref-auto-4t": {
+      "experiment": "integrated-cli-ref-auto-4t",
+      "entries": [
+        {
+          "experiment": "integrated-cli-ref-auto-4t",
+          "kind": "ref",
+          "corpus_key": "ref_gm",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli auto --ref 4t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "auto",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "decode_args": [
+              "dec",
+              "--ref",
+              "{ref}",
+              "--threads",
+              "4"
+            ],
+            "corpora": [
+              "ref_gm"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec auto --ref, --threads 4",
+            "timeout": null
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "ref_gm",
+            "raw_bytes": 246637171,
+            "source_bytes": 111565984,
+            "comp_bytes": 87195811,
+            "ratio": 2.8285438047018108,
+            "ratio_vs_raw": 2.8285438047018108,
+            "ratio_vs_source": 1.2794878873252293,
+            "units": 123012560,
+            "unit_name": "base",
+            "bits_per_unit": 5.670693204011037,
+            "bytes_per_unit": 0.7088366505013797,
+            "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+            "sha256_decoded": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 19.829426,
+            "enc_mb_s": 12.43793825268473,
+            "enc_wall_seconds": 19.829426,
+            "enc_wall_mb_s": 12.43793825268473,
+            "enc_cpu_seconds": 12.357859,
+            "enc_cpu_mb_s": 19.957920785469394,
+            "enc_rss_bytes": 333053952,
+            "dec_seconds": 0.962555,
+            "dec_mb_s": 256.2318028881148,
+            "dec_wall_seconds": 0.962555,
+            "dec_wall_mb_s": 256.2318028881148,
+            "dec_cpu_seconds": 1.090413,
+            "dec_cpu_mb_s": 226.18693192395907,
+            "dec_rss_bytes": 247808000,
+            "peak_rss_bytes": 333053952,
+            "enc_runs_seconds": [
+              19.829426
+            ],
+            "dec_runs_seconds": [
+              0.962555
+            ],
+            "ref_path": "<repo>/corpora/wave2/chr20.fna",
+            "ref_bytes": 65518244,
+            "ref_bases": 64444167,
+            "ref_acgt": 63944257,
+            "ref_n": 499910,
+            "ref_records": 1,
+            "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte FASTQ with valid reference (round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 48,
+              "enc_seconds": 0.075073,
+              "dec_seconds": 0.017326
+            },
+            {
+              "name": "one_record_match",
+              "desc": "1 read matching the reference (150 bases)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.016404,
+              "dec_seconds": 0.01678
+            },
+            {
+              "name": "one_base",
+              "desc": "1 record, 1 base",
+              "raw_bytes": 10,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19227,
+              "enc_seconds": 0.037017,
+              "dec_seconds": 0.016606
+            },
+            {
+              "name": "ref_mismatch",
+              "desc": "reads unrelated to the reference (must round-trip)",
+              "raw_bytes": 718,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19272,
+              "enc_seconds": 0.036735,
+              "dec_seconds": 0.015604
+            },
+            {
+              "name": "empty_ref",
+              "desc": "empty reference (round-trip or clean reject)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: empty reference }",
+              "comp_bytes": null,
+              "enc_seconds": 0.016642,
+              "dec_seconds": null
+            },
+            {
+              "name": "ref_header_only",
+              "desc": "reference with header but no sequence (round-trip or clean reject)",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "clean-reject",
+              "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: empty reference }",
+              "comp_bytes": null,
+              "enc_seconds": 0.057559,
+              "dec_seconds": null
+            },
+            {
+              "name": "ref_lowercase_n",
+              "desc": "reference with lowercase bases and an N run",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18300,
+              "enc_seconds": 0.013296,
+              "dec_seconds": 0.033696
+            },
+            {
+              "name": "ref_shorter_than_read",
+              "desc": "read longer than the 100-base reference",
+              "raw_bytes": 1008,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18252,
+              "enc_seconds": 0.014869,
+              "dec_seconds": 0.03155
+            },
+            {
+              "name": "ref_crlf",
+              "desc": "reference with CRLF line endings",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.014114,
+              "dec_seconds": 0.018991
+            },
+            {
+              "name": "ref_with_description",
+              "desc": "reference header with description text",
+              "raw_bytes": 308,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18139,
+              "enc_seconds": 0.018502,
+              "dec_seconds": 0.058148
+            },
+            {
+              "name": "reverse_complement",
+              "desc": "read is the reverse complement of a reference slice",
+              "raw_bytes": 309,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18141,
+              "enc_seconds": 0.014013,
+              "dec_seconds": 0.015469
+            },
+            {
+              "name": "reads_with_n_lowercase",
+              "desc": "read with lowercase bases and N run",
+              "raw_bytes": 309,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18301,
+              "enc_seconds": 0.016557,
+              "dec_seconds": 0.013364
+            },
+            {
+              "name": "multi_record",
+              "desc": "3 reads: exact match, 1 SNP, reverse complement",
+              "raw_bytes": 924,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18157,
+              "enc_seconds": 0.01641,
+              "dec_seconds": 0.01435
+            },
+            {
+              "name": "crlf_fastq",
+              "desc": "CRLF FASTQ line endings",
+              "raw_bytes": 312,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 472,
+              "enc_seconds": 0.013575,
+              "dec_seconds": 0.029552
+            },
+            {
+              "name": "missing_trailing_newline",
+              "desc": "no newline after final quality line",
+              "raw_bytes": 307,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 467,
+              "enc_seconds": 0.012793,
+              "dec_seconds": 0.012656
+            },
+            {
+              "name": "long_read_256k",
+              "desc": "1 read of 262,144 bases matching a 262,144-base reference",
+              "raw_bytes": 524296,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 18149,
+              "enc_seconds": 0.030007,
+              "dec_seconds": 0.023896
+            }
+          ],
+          "extra_checks": [
+            {
+              "name": "decode_without_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: reference required }"
+            },
+            {
+              "name": "decode_wrong_ref",
+              "status": "pass",
+              "detail": "clean fail exit 1: ontzip: codec error: CodecError.Invalid { reason: reference mismatch }"
+            }
+          ],
+          "tested_at": "2026-12-27T22:01:46Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        }
+      ]
+    }
+  },
+  "skipped": {},
+  "probe_failures": {},
+  "build": {
+    "path": "build/ontzip",
+    "sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca",
+    "size": 3271315,
+    "mtime": "2026-12-27T20:24:18Z"
+  }
+}

@@ -1,0 +1,3 @@
+index build: /tmp/ontzip-platform/signal_balanced.ontz -> /tmp/ontzip-platform/signal_balanced.ontz.oidx
+format: ontr dir_mode: full blocks: 16 records: 242 read_ids: 242
+sidecar_bytes: 7224 build_ms: 1033

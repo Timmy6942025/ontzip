@@ -1,0 +1,112 @@
+namespace sig_frontier
+
+priv fn default_model() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    return std.path.join(home, "ontzip/experiments/sig-frontier/models/model_128_rid8_nf104.sfm")
+}
+
+priv fn arg_i32(i: u64, dflt: i32) -> i32 needs { std.sys.Env } {
+    let s = std.sys.Env.arg(i) ?? ""
+    if s.is_empty() { return dflt }
+    let v = std.num.parse_i64(s) ?? dflt.to_i64()
+    return v.to_i32()
+}
+
+priv fn print_stats(mode: str, bytes: i64, samples: i64) -> () needs { std.sys.Stdio, SfC } fails { std.sys.IoError } {
+    let bps_x100000 = if samples > 0 { bytes * 800000 / samples } else { 0 }
+    let msg = "${mode}: bytes=${bytes} samples=${samples} bits_x100000=${bps_x100000} rc=${last_rc()} eb=${last_eb()} model=${last_model()} enc_ms=${last_enc_ms()} dec_ms=${last_dec_ms()} rss_x10=${last_rss_x10()}\n"
+    std.sys.Stdio.write_out(msg)?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    provide { SfC } {
+        let mode = std.sys.Env.arg(0) ?? "selftest"
+        if mode == "selftest" {
+            let model = std.sys.Env.arg(1) ?? default_model()
+            let r = match selftest(model) {
+                .Ok(v) => v
+                .Err(e) => { std.sys.Stdio.write_out("selftest err: $e\n")?; return 1 }
+            }
+            std.sys.Stdio.write_out("sig-frontier selftest: ${r}\n")?
+            return 0
+        }
+        let inp = std.sys.Env.arg(1) ?? ""
+        let out = std.sys.Env.arg(2) ?? ""
+        if inp.is_empty() || out.is_empty() {
+            std.sys.Stdio.write_out("usage: sig-frontier selftest [model] | enc_ontr|dec_ontr|enc_pod5|dec_pod5 <in> <out> [model] [threads] [lr_x100000] [decay_x100000] | roundtrip_ontr|roundtrip_pod5 <in> [model] [threads] [lr_x100000] [decay_x100000]\n")?
+            return 1
+        }
+        if mode == "enc_ontr" {
+            let model = std.sys.Env.arg(3) ?? default_model()
+            let threads = arg_i32(4, 8)
+            let lr = arg_i32(5, 300)
+            let decay = arg_i32(6, 0)
+            let n = match encode_ontr(inp, out, model, threads, lr, decay) {
+                .Ok(v) => v
+                .Err(e) => { std.sys.Stdio.write_out("enc_ontr err: $e\n")?; return 1 }
+            }
+            print_stats("enc_ontr", n, last_samples())?
+            return 0
+        }
+        if mode == "dec_ontr" {
+            let threads = arg_i32(4, 8)
+            let lr = arg_i32(5, 300)
+            let decay = arg_i32(6, 0)
+            let n = match decode_ontr(inp, out, threads, lr, decay) {
+                .Ok(v) => v
+                .Err(e) => { std.sys.Stdio.write_out("dec_ontr err: $e\n")?; return 1 }
+            }
+            print_stats("dec_ontr", n, last_samples())?
+            return 0
+        }
+        if mode == "enc_pod5" {
+            let model = std.sys.Env.arg(3) ?? default_model()
+            let threads = arg_i32(4, 8)
+            let lr = arg_i32(5, 300)
+            let decay = arg_i32(6, 0)
+            let n = match encode_pod5(inp, out, model, threads, lr, decay) {
+                .Ok(v) => v
+                .Err(e) => { std.sys.Stdio.write_out("enc_pod5 err: $e\n")?; return 1 }
+            }
+            print_stats("enc_pod5", n, last_samples())?
+            return 0
+        }
+        if mode == "dec_pod5" {
+            let threads = arg_i32(4, 8)
+            let lr = arg_i32(5, 300)
+            let decay = arg_i32(6, 0)
+            let n = match decode_pod5(inp, out, threads, lr, decay) {
+                .Ok(v) => v
+                .Err(e) => { std.sys.Stdio.write_out("dec_pod5 err: $e\n")?; return 1 }
+            }
+            print_stats("dec_pod5", n, last_samples())?
+            return 0
+        }
+        if mode == "roundtrip_ontr" {
+            let model = std.sys.Env.arg(2) ?? default_model()
+            let threads = arg_i32(3, 8)
+            let lr = arg_i32(4, 300)
+            let decay = arg_i32(5, 0)
+            let n = match roundtrip_ontr(inp, model, threads, lr, decay) {
+                .Ok(v) => v
+                .Err(e) => { std.sys.Stdio.write_out("roundtrip_ontr err: $e\n")?; return 1 }
+            }
+            print_stats("roundtrip_ontr", n, last_samples())?
+            return 0
+        }
+        if mode == "roundtrip_pod5" {
+            let model = std.sys.Env.arg(2) ?? default_model()
+            let threads = arg_i32(3, 8)
+            let lr = arg_i32(4, 300)
+            let decay = arg_i32(5, 0)
+            let n = match roundtrip_pod5(inp, model, threads, lr, decay) {
+                .Ok(v) => v
+                .Err(e) => { std.sys.Stdio.write_out("roundtrip_pod5 err: $e\n")?; return 1 }
+            }
+            print_stats("roundtrip_pod5", n, last_samples())?
+            return 0
+        }
+        std.sys.Stdio.write_out("unknown mode: $mode\n")?
+        return 1
+    }
+}

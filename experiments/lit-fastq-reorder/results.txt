@@ -1,0 +1,16 @@
+enc: 16778470 -> 5150476 bytes, 1 blocks (store=0 signal=0 fastq=1 delta=0)
+enc: 16778470 -> 5146038 bytes, 1 blocks (store=0 signal=0 fastq=1 delta=0)
+enc: 16778470 -> 5135930 bytes, 1 blocks (store=0 signal=0 fastq=1 delta=0)
+enc: 16777917 -> 4046102 bytes, 1 blocks (store=0 signal=0 fastq=1 delta=0)
+enc: 16777917 -> 4052845 bytes, 1 blocks (store=0 signal=0 fastq=1 delta=0)
+enc: 16777917 -> 4044484 bytes, 1 blocks (store=0 signal=0 fastq=1 delta=0)
+16s: reads 7526 bases 8231189 raw 16778470 perm_est 12114
+  zstd12 DNA: orig 1453150 first24 1381415 (-71735) minimizer 1288468 (-164682); net minimizer -152568
+  FQZ5 orig: 5150476
+  FQZ5 first24: 5146038
+  FQZ5 minim: 5135930
+zymo: reads 4704 bases 7490793 raw 16777917 perm_est 7173
+  zstd12 DNA: orig 576023 first24 566812 (-9211) minimizer 505656 (-70367); net minimizer -63194
+  FQZ5 orig: 4046102
+  FQZ5 first24: 4052845
+  FQZ5 minim: 4044484

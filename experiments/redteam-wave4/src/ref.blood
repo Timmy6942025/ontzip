@@ -1,0 +1,540 @@
+// Independent Blood reference for ONTZ v1 / ONTR v1 (from docs/SPEC.md) plus
+// Wave 4 format sniffing. Used as a red-team oracle: validate encoder output and
+// synthesize structurally valid adversarial containers.
+namespace redteam_wave4.ref
+
+@derive(Copy, Eq, std.Show)
+pub enum RefErr {
+    Short
+    BadMagic
+    BadVersion
+    BadHeader
+    BadBlock
+    BadCrc
+    BadFooter
+    BadIndex
+    BadOntr
+    UnknownFormat
+}
+
+@derive(Copy)
+pub struct OntrStats {
+    pub n_reads: u64
+    pub n_samples: u64
+    pub raw_bytes: u64
+}
+
+@derive(Copy)
+pub struct ContainerStats {
+    pub version: u8
+    pub codec: u8
+    pub flags: u16
+    pub block_size: u32
+    pub n_blocks: u64
+    pub has_index: bool
+    pub total_comp: u64
+    pub total_raw: u64
+    pub first_magic: [u8; 4]
+    pub first_magic_ok: bool
+}
+
+const P1: u64 = 11400714785074694791
+const P2: u64 = 14029467366897019727
+const P3: u64 = 1609587929392839161
+const P4: u64 = 9650029242287828579
+const P5: u64 = 2870177450012600261
+
+priv fn rd_u16_le(d: [u8], at: u64) -> u16 {
+    d[at].to_u16() | (d[at + 1].to_u16() << 8)
+}
+
+priv fn rd_u32_le(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+priv fn rd_u64_le(d: [u8], at: u64) -> u64 {
+    rd_u32_le(d, at).to_u64() | (rd_u32_le(d, at + 4).to_u64() << 32)
+}
+
+priv fn has_magic4(d: [u8], at: u64, m: [u8; 4]) -> bool {
+    d[at] == m[0] && d[at + 1] == m[1] && d[at + 2] == m[2] && d[at + 3] == m[3]
+}
+
+priv fn has_magic8(d: [u8], at: u64, m: [u8; 8]) -> bool {
+    let ok = true
+    for i in 0..8 {
+        if d[at + i] != m[i] {
+            ok = false
+        }
+    }
+    ok
+}
+
+@overflow(wrap)
+pub fn crc32c(data: [u8]) -> u32 {
+    let c: u32 = 0xFFFFFFFF
+    for i in 0..data.len() {
+        c = c ^ data[i].to_u32()
+        for _ in 0..8 {
+            if (c & 1) != 0 {
+                c = (c >> 1) ^ 0x82F63B78
+            } else {
+                c = c >> 1
+            }
+        }
+    }
+    c ^ 0xFFFFFFFF
+}
+
+@overflow(wrap)
+priv fn xxh_round(acc: u64, inp: u64) -> u64 {
+    let a = acc + inp * P2
+    a.rotate_left(31) * P1
+}
+
+@overflow(wrap)
+priv fn xxh_merge(acc: u64, val: u64) -> u64 {
+    let v = xxh_round(0, val)
+    (acc ^ v) * P1 + P4
+}
+
+@overflow(wrap)
+pub fn xxh64(data: [u8], seed: u64) -> u64 {
+    let n = data.len()
+    let p: u64 = 0
+    let h: u64 = 0
+    if n >= 32 {
+        let v1: u64 = seed + P1 + P2
+        let v2: u64 = seed + P2
+        let v3: u64 = seed
+        let v4: u64 = seed - P1
+        while p + 32 <= n {
+            v1 = xxh_round(v1, rd_u64_le(data, p))
+            v2 = xxh_round(v2, rd_u64_le(data, p + 8))
+            v3 = xxh_round(v3, rd_u64_le(data, p + 16))
+            v4 = xxh_round(v4, rd_u64_le(data, p + 24))
+            p += 32
+        }
+        h = v1.rotate_left(1) + v2.rotate_left(7) + v3.rotate_left(12) + v4.rotate_left(18)
+        h = xxh_merge(h, v1)
+        h = xxh_merge(h, v2)
+        h = xxh_merge(h, v3)
+        h = xxh_merge(h, v4)
+    } else {
+        h = seed + P5
+    }
+    h = h + n
+    while p + 8 <= n {
+        let k1 = xxh_round(0, rd_u64_le(data, p))
+        h = h ^ k1
+        h = h.rotate_left(27) * P1 + P4
+        p += 8
+    }
+    if p + 4 <= n {
+        let k1 = rd_u32_le(data, p).to_u64()
+        h = h ^ (k1 * P1)
+        h = h.rotate_left(23) * P2 + P3
+        p += 4
+    }
+    while p < n {
+        h = h ^ (data[p].to_u64() * P5)
+        h = h.rotate_left(11) * P1
+        p += 1
+    }
+    h = h ^ (h >> 33)
+    h = h * P2
+    h = h ^ (h >> 29)
+    h = h * P3
+    h ^ (h >> 32)
+}
+
+pub fn ontr_parse(data: [u8]) -> OntrStats fails { RefErr } {
+    if data.len() < 16 {
+        fail RefErr.Short
+    }
+    if !has_magic4(data, 0, b"ONTR") {
+        fail RefErr.BadMagic
+    }
+    let version = rd_u32_le(data, 4)
+    if version != 1 {
+        fail RefErr.BadVersion
+    }
+    let n_reads = rd_u64_le(data, 8)
+    let at: u64 = 16
+    let total_samples: u64 = 0
+    let i: u64 = 0
+    while i < n_reads {
+        if at + 54 > data.len() {
+            fail RefErr.BadOntr
+        }
+        let n_samples = rd_u32_le(data, at + 50)
+        at += 54
+        let need = n_samples.to_u64() * 2
+        if at + need > data.len() {
+            fail RefErr.BadOntr
+        }
+        at += need
+        total_samples += n_samples.to_u64()
+        i += 1
+    }
+    if at != data.len() {
+        fail RefErr.BadOntr
+    }
+    OntrStats { n_reads: n_reads, n_samples: total_samples, raw_bytes: at }
+}
+
+pub fn container_parse(data: [u8]) -> ContainerStats fails { RefErr } {
+    container_parse_max(data, 15)?
+}
+
+pub fn container_parse_max(data: [u8], max_codec: u8) -> ContainerStats fails { RefErr } {
+    if data.len() < 16 {
+        fail RefErr.Short
+    }
+    if !has_magic4(data, 0, b"ONTZ") {
+        fail RefErr.BadMagic
+    }
+    let version = data[4]
+    if version != 1 {
+        fail RefErr.BadVersion
+    }
+    let codec = data[5]
+    if !(codec <= max_codec || codec == 255) {
+        fail RefErr.BadHeader
+    }
+    let flags = rd_u16_le(data, 6)
+    if (flags & 0xFFFE) != 0 {
+        fail RefErr.BadHeader
+    }
+    let block_size = rd_u32_le(data, 8)
+    if block_size < 1024 || block_size > 67_108_864 {
+        fail RefErr.BadHeader
+    }
+    if crc32c(data[0..12]) != rd_u32_le(data, 12) {
+        fail RefErr.BadCrc
+    }
+    let at: u64 = 16
+    let n_blocks: u64 = 0
+    let total_comp: u64 = 0
+    let total_raw: u64 = 0
+    let has_index = false
+    let scanning = true
+    let first_magic: [u8; 4] = [0, 0, 0, 0]
+    let first_magic_ok = false
+    while scanning {
+        if at == data.len() && (flags & 1) == 0 {
+            scanning = false
+        } else if at + 4 > data.len() {
+            fail RefErr.BadBlock
+        } else if has_magic4(data, at, b"OIDX") {
+            has_index = true
+            scanning = false
+        } else {
+            if !has_magic4(data, at, b"OBLK") {
+                fail RefErr.BadBlock
+            }
+            if at + 40 > data.len() {
+                fail RefErr.BadBlock
+            }
+            let bcodec = data[at + 4]
+            if bcodec > max_codec {
+                fail RefErr.BadHeader
+            }
+            let bflags = data[at + 5]
+            if (bflags & 0xFE) != 0 {
+                fail RefErr.BadHeader
+            }
+            let hdr_len = rd_u16_le(data, at + 6)
+            if hdr_len != 40 {
+                fail RefErr.BadHeader
+            }
+            let seq = rd_u32_le(data, at + 8)
+            if seq.to_u64() != n_blocks {
+                fail RefErr.BadBlock
+            }
+            let raw_len = rd_u32_le(data, at + 12)
+            if raw_len == 0 || raw_len > 268_435_456 {
+                fail RefErr.BadHeader
+            }
+            let comp_len = rd_u32_le(data, at + 16)
+            if comp_len == 0 || comp_len > 536_870_912 {
+                fail RefErr.BadHeader
+            }
+            let raw_crc = rd_u32_le(data, at + 20)
+            let comp_crc = rd_u32_le(data, at + 24)
+            let raw_xxh = rd_u64_le(data, at + 28)
+            if crc32c(data[at..at + 36]) != rd_u32_le(data, at + 36) {
+                fail RefErr.BadCrc
+            }
+            let pstart = at + 40
+            if pstart + comp_len.to_u64() > data.len() {
+                fail RefErr.BadBlock
+            }
+            let comp = data[pstart..pstart + comp_len.to_u64()]
+            if crc32c(comp) != comp_crc {
+                fail RefErr.BadCrc
+            }
+            if bcodec == 0 {
+                if comp_len != raw_len {
+                    fail RefErr.BadBlock
+                }
+                if raw_crc != comp_crc {
+                    fail RefErr.BadCrc
+                }
+                if xxh64(comp, 0) != raw_xxh {
+                    fail RefErr.BadCrc
+                }
+            }
+            if n_blocks == 0 && comp_len >= 4 {
+                first_magic[0] = comp[0]
+                first_magic[1] = comp[1]
+                first_magic[2] = comp[2]
+                first_magic[3] = comp[3]
+                first_magic_ok = true
+            }
+            total_comp += comp_len.to_u64()
+            total_raw += raw_len.to_u64()
+            at = pstart + comp_len.to_u64()
+            n_blocks += 1
+        }
+    }
+    if (flags & 1) != 0 {
+        if !has_index {
+            fail RefErr.BadFooter
+        }
+        if at + 12 > data.len() {
+            fail RefErr.BadFooter
+        }
+        let nb = rd_u64_le(data, at + 4)
+        if nb > (std.u64.MAX - 32) / 24 {
+            fail RefErr.BadFooter
+        }
+        let want_len = 32 + 24 * nb
+        if data.len() - at != want_len {
+            fail RefErr.BadFooter
+        }
+        if !has_magic8(data, data.len() - 8, b"ONTZEND1") {
+            fail RefErr.BadFooter
+        }
+        let body_end = data.len() - 20
+        if crc32c(data[at..body_end]) != rd_u32_le(data, body_end) {
+            fail RefErr.BadCrc
+        }
+        if rd_u64_le(data, body_end + 4) != data.len() {
+            fail RefErr.BadFooter
+        }
+        if nb != n_blocks {
+            fail RefErr.BadIndex
+        }
+        let i: u64 = 0
+        let bat: u64 = 16
+        while i < nb {
+            let eo = at + 12 + 24 * i
+            let off = rd_u64_le(data, eo)
+            let clen = rd_u32_le(data, eo + 8)
+            let rlen = rd_u32_le(data, eo + 12)
+            let rcrc = rd_u32_le(data, eo + 16)
+            let ecodec = data[eo + 20]
+            let eflags = data[eo + 21]
+            let eres = rd_u16_le(data, eo + 22)
+            if eres != 0 {
+                fail RefErr.BadIndex
+            }
+            if ecodec > max_codec {
+                fail RefErr.BadIndex
+            }
+            if (eflags & 0xFE) != 0 {
+                fail RefErr.BadIndex
+            }
+            if rlen == 0 || rlen > 268_435_456 {
+                fail RefErr.BadIndex
+            }
+            if clen == 0 || clen > 536_870_912 {
+                fail RefErr.BadIndex
+            }
+            if off != bat {
+                fail RefErr.BadIndex
+            }
+            if !has_magic4(data, bat, b"OBLK") {
+                fail RefErr.BadIndex
+            }
+            if data[bat + 4] != ecodec {
+                fail RefErr.BadIndex
+            }
+            if data[bat + 5] != eflags {
+                fail RefErr.BadIndex
+            }
+            if rd_u32_le(data, bat + 12) != rlen {
+                fail RefErr.BadIndex
+            }
+            if rd_u32_le(data, bat + 16) != clen {
+                fail RefErr.BadIndex
+            }
+            if rd_u32_le(data, bat + 20) != rcrc {
+                fail RefErr.BadIndex
+            }
+            bat = bat + 40 + clen.to_u64()
+            i += 1
+        }
+    } else {
+        if has_index {
+            fail RefErr.BadFooter
+        }
+        if at != data.len() {
+            fail RefErr.BadFooter
+        }
+    }
+    ContainerStats {
+        version: version,
+        codec: codec,
+        flags: flags,
+        block_size: block_size,
+        n_blocks: n_blocks,
+        has_index: has_index,
+        total_comp: total_comp,
+        total_raw: total_raw,
+        first_magic: first_magic,
+        first_magic_ok: first_magic_ok,
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.write_out("usage: redteam-ref <file>\n")?
+        return 2
+    }
+    let data = std.sys.Fs.read_regular_bounded(args[0], 1_000_000_000)?
+    let d = data.view_of()
+    if d.len() >= 4 && has_magic4(d, 0, b"ONTR") {
+        let r = try ontr_parse(d)
+        match r {
+            .Ok(s) => {
+                std.sys.Stdio.write_out("OK ontr reads=${s.n_reads} samples=${s.n_samples} bytes=${s.raw_bytes}\n")?
+                0
+            }
+            .Err(e) => {
+                std.sys.Stdio.write_out("ERR ontr ${e}\n")?
+                1
+            }
+        }
+    } else if d.len() >= 4 && has_magic4(d, 0, b"ONTZ") {
+        let r = try container_parse(d)
+        match r {
+            .Ok(s) => {
+                std.sys.Stdio.write_out("OK ontz blocks=${s.n_blocks} index=${s.has_index} comp=${s.total_comp} raw=${s.total_raw}\n")?
+                0
+            }
+            .Err(e) => {
+                std.sys.Stdio.write_out("ERR ontz ${e}\n")?
+                1
+            }
+        }
+    } else {
+        std.sys.Stdio.write_out("ERR unknown magic\n")?
+        1
+    }
+}
+
+test "crc32c vector" {
+    assert crc32c(b"123456789") == 0xE3069283
+}
+
+test "xxh64 vectors" {
+    assert xxh64(b"", 0) == 0xEF46DB3751D8E999
+    assert xxh64(b"a", 0) == 0xD24EC4F1A98C6E5B
+    assert xxh64(b"abc", 0) == 0x44BC2CF5AD770999
+}
+
+test "ontr roundtrip parse" {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(b"ONTR")
+    b.push_u32_le(1)
+    b.push_u64_le(1)
+    for _ in 0..16 {
+        b.push_byte(0)
+    }
+    b.push_u16_le(1)
+    b.push_byte(1)
+    b.push_byte(0)
+    b.push_byte(0)
+    b.push_byte(0)
+    b.push_u32_le(0)
+    b.push_u64_le(0)
+    b.push_u32_le(0)
+    b.push_u32_le(0)
+    b.push_u32_le(0)
+    b.push_u32_le(0)
+    b.push_u32_le(2)
+    b.push_u16_le(7)
+    b.push_u16_le(9)
+    let s = ontr_parse(b.view_of())?
+    assert s.n_reads == 1
+    assert s.n_samples == 2
+    assert s.raw_bytes == b.len()
+}
+
+test "container parse valid store and rejects corruption" {
+    let raw = b"hello redteam wave4"
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(b"ONTZ")
+    b.push_byte(1)
+    b.push_byte(0)
+    b.push_u16_le(1)
+    b.push_u32_le(1024)
+    let hdr_crc = crc32c(b.view_of()[0..12])
+    b.push_u32_le(hdr_crc)
+    let block_off = b.len()
+    b.push_bytes(b"OBLK")
+    b.push_byte(0)
+    b.push_byte(0)
+    b.push_u16_le(40)
+    b.push_u32_le(0)
+    b.push_u32_le(raw.len().to_u32())
+    b.push_u32_le(raw.len().to_u32())
+    b.push_u32_le(crc32c(raw))
+    b.push_u32_le(crc32c(raw))
+    b.push_u64_le(xxh64(raw, 0))
+    let bh_crc = crc32c(b.view_of()[block_off..block_off + 36])
+    b.push_u32_le(bh_crc)
+    b.push_bytes(raw)
+    let footer_off = b.len()
+    b.push_bytes(b"OIDX")
+    b.push_u64_le(1)
+    b.push_u64_le(block_off)
+    b.push_u32_le(raw.len().to_u32())
+    b.push_u32_le(raw.len().to_u32())
+    b.push_u32_le(crc32c(raw))
+    b.push_byte(0)
+    b.push_byte(0)
+    b.push_u16_le(0)
+    let f_crc = crc32c(b.view_of()[footer_off..b.len()])
+    b.push_u32_le(f_crc)
+    b.push_u64_le(b.len() + 16)
+    b.push_bytes(b"ONTZEND1")
+    let s = container_parse(b.view_of())?
+    assert s.n_blocks == 1
+    assert s.has_index
+    assert s.total_raw == raw.len()
+    assert s.first_magic_ok
+    assert s.first_magic[0] == 'h'
+    // corrupt one payload byte -> BadCrc
+    let c = std.bytes.Bytes.new()
+    c.push_bytes(b.view_of())
+    let sl = c.slice_mut(block_off + 40, block_off + 41)
+    sl[0] = 'H'
+    let r = try container_parse(c.view_of())
+    assert r.is_err()
+}
+
+test "container rejects bad codec and bad flags" {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(b"ONTZ")
+    b.push_byte(1)
+    b.push_byte(200)
+    b.push_u16_le(0)
+    b.push_u32_le(1024)
+    b.push_u32_le(crc32c(b.view_of()[0..12]))
+    let r = try container_parse(b.view_of())
+    assert r.is_err()
+}

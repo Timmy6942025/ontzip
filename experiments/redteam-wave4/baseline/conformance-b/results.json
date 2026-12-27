@@ -1,0 +1,892 @@
+{
+  "schema": 2,
+  "updated_at": "2026-12-27T22:38:40Z",
+  "project": "<repo>",
+  "corpora": {
+    "fastq": {
+      "corpus": "fastq",
+      "kind": "fastq",
+      "desc": "FASTQ gzip baseline (3,886 reads, 123,012,560 bases)",
+      "path": "<repo>/corpora/gm24631_271.fastq.gz",
+      "source_bytes": 111565984,
+      "n_records": 3886,
+      "n_bases": 123012560,
+      "sha256": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+      "raw_bytes": 246637171,
+      "unit": "base",
+      "wave": 1
+    },
+    "fastq_zymo": {
+      "corpus": "fastq_zymo",
+      "kind": "fastq",
+      "desc": "Zymo gut mock community (200,000 reads, 317,695,885 bases, 8 bacteria ~20x+)",
+      "path": "<repo>/corpora/wave2/zymo_gut_200k.fastq.gz",
+      "source_bytes": 284634034,
+      "n_records": 200000,
+      "n_bases": 317695885,
+      "sha256": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+      "raw_bytes": 711760223,
+      "unit": "base",
+      "wave": 2
+    },
+    "fastq_16s": {
+      "corpus": "fastq_16s",
+      "kind": "fastq",
+      "desc": "16S amplicon barcode05 (334,571 reads, 512,598,331 bases, extreme coverage)",
+      "path": "<repo>/corpora/wave2/bact_16s_barcode05.fastq",
+      "source_bytes": 1039248644,
+      "n_records": 334571,
+      "n_bases": 512598331,
+      "sha256": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+      "raw_bytes": 1039248644,
+      "unit": "base",
+      "wave": 2
+    }
+  },
+  "experiments": {
+    "integrated-cli-fastq-cons-1t": {
+      "experiment": "integrated-cli-fastq-cons-1t",
+      "entries": [
+        {
+          "experiment": "integrated-cli-fastq-cons-1t",
+          "kind": "fastq",
+          "corpus_key": "fastq",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli fastq-cons 1t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "fastq-cons",
+              "--threads",
+              "1"
+            ],
+            "decode_args": [
+              "dec",
+              "--threads",
+              "1"
+            ],
+            "corpora": [
+              "fastq",
+              "fastq_zymo",
+              "fastq_16s"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec fastq-cons, --threads 1",
+            "timeout": 3600.0
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "fastq",
+            "raw_bytes": 246637171,
+            "source_bytes": 111565984,
+            "comp_bytes": 81856090,
+            "ratio": 3.013058295357132,
+            "ratio_vs_raw": 3.013058295357132,
+            "ratio_vs_source": 1.3629527625861435,
+            "units": 123012560,
+            "unit_name": "base",
+            "bits_per_unit": 5.323429737581268,
+            "bytes_per_unit": 0.6654287171976585,
+            "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+            "sha256_decoded": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 262.257866,
+            "enc_mb_s": 0.9404376495574659,
+            "enc_wall_seconds": 262.257866,
+            "enc_wall_mb_s": 0.9404376495574659,
+            "enc_cpu_seconds": 114.443078,
+            "enc_cpu_mb_s": 2.1551078082677924,
+            "enc_rss_bytes": 956710912,
+            "dec_seconds": 208.202596,
+            "dec_mb_s": 1.1846018029742909,
+            "dec_wall_seconds": 208.202596,
+            "dec_wall_mb_s": 1.1846018029742909,
+            "dec_cpu_seconds": 108.461257,
+            "dec_cpu_mb_s": 2.27396563364557,
+            "dec_rss_bytes": 1090535424,
+            "peak_rss_bytes": 1090535424,
+            "enc_runs_seconds": [
+              262.257866
+            ],
+            "dec_runs_seconds": [
+              208.202596
+            ]
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte input (0 records; round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 48,
+              "enc_seconds": 0.029308,
+              "dec_seconds": 0.02949
+            },
+            {
+              "name": "one_record",
+              "desc": "1 record, 4 bases",
+              "raw_bytes": 16,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.014683,
+              "dec_seconds": 0.02706
+            },
+            {
+              "name": "one_base",
+              "desc": "1 record, 1 base",
+              "raw_bytes": 10,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.017886,
+              "dec_seconds": 0.015696
+            },
+            {
+              "name": "n_bases",
+              "desc": "N bases in sequence",
+              "raw_bytes": 56,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 216,
+              "enc_seconds": 0.016946,
+              "dec_seconds": 0.014519
+            },
+            {
+              "name": "lowercase_bases",
+              "desc": "lowercase acgt bases",
+              "raw_bytes": 32,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 192,
+              "enc_seconds": 0.020014,
+              "dec_seconds": 0.014873
+            },
+            {
+              "name": "crlf",
+              "desc": "CRLF line endings",
+              "raw_bytes": 28,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 188,
+              "enc_seconds": 0.014656,
+              "dec_seconds": 0.016438
+            },
+            {
+              "name": "missing_trailing_newline",
+              "desc": "no newline after final quality line",
+              "raw_bytes": 23,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 183,
+              "enc_seconds": 0.034406,
+              "dec_seconds": 0.012642
+            },
+            {
+              "name": "plus_line_with_id",
+              "desc": "plus line repeats read id",
+              "raw_bytes": 26,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19228,
+              "enc_seconds": 0.014178,
+              "dec_seconds": 0.013875
+            },
+            {
+              "name": "qual_starts_with_at_plus",
+              "desc": "quality line starts with @ and +",
+              "raw_bytes": 24,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.015494,
+              "dec_seconds": 0.019395
+            },
+            {
+              "name": "header_with_description",
+              "desc": "header has description after read id",
+              "raw_bytes": 35,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19242,
+              "enc_seconds": 0.013694,
+              "dec_seconds": 0.020444
+            },
+            {
+              "name": "multi_record",
+              "desc": "3 records of lengths 1/12/300",
+              "raw_bytes": 650,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19267,
+              "enc_seconds": 0.014693,
+              "dec_seconds": 0.017121
+            },
+            {
+              "name": "identical_reads",
+              "desc": "32 identical 150-base reads (overlap/consensus)",
+              "raw_bytes": 9888,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19886,
+              "enc_seconds": 0.015406,
+              "dec_seconds": 0.020464
+            },
+            {
+              "name": "near_identical_reads",
+              "desc": "32 reads with 1-2 SNPs (high-coverage consensus)",
+              "raw_bytes": 9974,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 20015,
+              "enc_seconds": 0.013705,
+              "dec_seconds": 0.013415
+            },
+            {
+              "name": "high_coverage_shared_prefix",
+              "desc": "100 reads of 300 bases sharing a 200-base prefix",
+              "raw_bytes": 61090,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 22125,
+              "enc_seconds": 0.021568,
+              "dec_seconds": 0.019661
+            },
+            {
+              "name": "homopolymer_long",
+              "desc": "500 A + 500 C homopolymer read",
+              "raw_bytes": 2008,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19224,
+              "enc_seconds": 0.017332,
+              "dec_seconds": 0.017554
+            },
+            {
+              "name": "qual_extremes",
+              "desc": "quality values at ASCII 33 and 126",
+              "raw_bytes": 264,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.022858,
+              "dec_seconds": 0.027306
+            },
+            {
+              "name": "zero_length_seq",
+              "desc": "record with 0-length sequence/quality (round-trip or clean reject)",
+              "raw_bytes": 8,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.021738,
+              "dec_seconds": 0.017915
+            },
+            {
+              "name": "very_long_read_1m",
+              "desc": "1 record, 1,048,576 bases",
+              "raw_bytes": 2097160,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.034601,
+              "dec_seconds": 0.031864
+            }
+          ],
+          "extra_checks": [],
+          "tested_at": "2026-12-27T21:59:00Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        },
+        {
+          "experiment": "integrated-cli-fastq-cons-1t",
+          "kind": "fastq",
+          "corpus_key": "fastq_zymo",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli fastq-cons 1t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "fastq-cons",
+              "--threads",
+              "1"
+            ],
+            "decode_args": [
+              "dec",
+              "--threads",
+              "1"
+            ],
+            "corpora": [
+              "fastq",
+              "fastq_zymo",
+              "fastq_16s"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec fastq-cons, --threads 1",
+            "timeout": 3600.0
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "fastq_zymo",
+            "raw_bytes": 711760223,
+            "source_bytes": 284634034,
+            "comp_bytes": 168120059,
+            "ratio": 4.233642476892064,
+            "ratio_vs_raw": 4.233642476892064,
+            "ratio_vs_source": 1.6930402933061068,
+            "units": 317695885,
+            "unit_name": "base",
+            "bits_per_unit": 4.2334840817972825,
+            "bytes_per_unit": 0.5291855102246603,
+            "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+            "sha256_decoded": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 321.001328,
+            "enc_mb_s": 2.217312395234706,
+            "enc_wall_seconds": 321.001328,
+            "enc_wall_mb_s": 2.217312395234706,
+            "enc_cpu_seconds": 179.97868,
+            "enc_cpu_mb_s": 3.954691872392886,
+            "enc_rss_bytes": 1155334144,
+            "dec_seconds": 374.442829,
+            "dec_mb_s": 1.9008515277376261,
+            "dec_wall_seconds": 374.442829,
+            "dec_wall_mb_s": 1.9008515277376261,
+            "dec_cpu_seconds": 193.283207,
+            "dec_cpu_mb_s": 3.682473164882866,
+            "dec_rss_bytes": 1095286784,
+            "peak_rss_bytes": 1155334144,
+            "enc_runs_seconds": [
+              321.001328
+            ],
+            "dec_runs_seconds": [
+              374.442829
+            ]
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte input (0 records; round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 48,
+              "enc_seconds": 0.029308,
+              "dec_seconds": 0.02949
+            },
+            {
+              "name": "one_record",
+              "desc": "1 record, 4 bases",
+              "raw_bytes": 16,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.014683,
+              "dec_seconds": 0.02706
+            },
+            {
+              "name": "one_base",
+              "desc": "1 record, 1 base",
+              "raw_bytes": 10,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.017886,
+              "dec_seconds": 0.015696
+            },
+            {
+              "name": "n_bases",
+              "desc": "N bases in sequence",
+              "raw_bytes": 56,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 216,
+              "enc_seconds": 0.016946,
+              "dec_seconds": 0.014519
+            },
+            {
+              "name": "lowercase_bases",
+              "desc": "lowercase acgt bases",
+              "raw_bytes": 32,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 192,
+              "enc_seconds": 0.020014,
+              "dec_seconds": 0.014873
+            },
+            {
+              "name": "crlf",
+              "desc": "CRLF line endings",
+              "raw_bytes": 28,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 188,
+              "enc_seconds": 0.014656,
+              "dec_seconds": 0.016438
+            },
+            {
+              "name": "missing_trailing_newline",
+              "desc": "no newline after final quality line",
+              "raw_bytes": 23,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 183,
+              "enc_seconds": 0.034406,
+              "dec_seconds": 0.012642
+            },
+            {
+              "name": "plus_line_with_id",
+              "desc": "plus line repeats read id",
+              "raw_bytes": 26,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19228,
+              "enc_seconds": 0.014178,
+              "dec_seconds": 0.013875
+            },
+            {
+              "name": "qual_starts_with_at_plus",
+              "desc": "quality line starts with @ and +",
+              "raw_bytes": 24,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.015494,
+              "dec_seconds": 0.019395
+            },
+            {
+              "name": "header_with_description",
+              "desc": "header has description after read id",
+              "raw_bytes": 35,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19242,
+              "enc_seconds": 0.013694,
+              "dec_seconds": 0.020444
+            },
+            {
+              "name": "multi_record",
+              "desc": "3 records of lengths 1/12/300",
+              "raw_bytes": 650,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19267,
+              "enc_seconds": 0.014693,
+              "dec_seconds": 0.017121
+            },
+            {
+              "name": "identical_reads",
+              "desc": "32 identical 150-base reads (overlap/consensus)",
+              "raw_bytes": 9888,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19886,
+              "enc_seconds": 0.015406,
+              "dec_seconds": 0.020464
+            },
+            {
+              "name": "near_identical_reads",
+              "desc": "32 reads with 1-2 SNPs (high-coverage consensus)",
+              "raw_bytes": 9974,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 20015,
+              "enc_seconds": 0.013705,
+              "dec_seconds": 0.013415
+            },
+            {
+              "name": "high_coverage_shared_prefix",
+              "desc": "100 reads of 300 bases sharing a 200-base prefix",
+              "raw_bytes": 61090,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 22125,
+              "enc_seconds": 0.021568,
+              "dec_seconds": 0.019661
+            },
+            {
+              "name": "homopolymer_long",
+              "desc": "500 A + 500 C homopolymer read",
+              "raw_bytes": 2008,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19224,
+              "enc_seconds": 0.017332,
+              "dec_seconds": 0.017554
+            },
+            {
+              "name": "qual_extremes",
+              "desc": "quality values at ASCII 33 and 126",
+              "raw_bytes": 264,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.022858,
+              "dec_seconds": 0.027306
+            },
+            {
+              "name": "zero_length_seq",
+              "desc": "record with 0-length sequence/quality (round-trip or clean reject)",
+              "raw_bytes": 8,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.021738,
+              "dec_seconds": 0.017915
+            },
+            {
+              "name": "very_long_read_1m",
+              "desc": "1 record, 1,048,576 bases",
+              "raw_bytes": 2097160,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.034601,
+              "dec_seconds": 0.031864
+            }
+          ],
+          "extra_checks": [],
+          "tested_at": "2026-12-27T22:06:52Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        },
+        {
+          "experiment": "integrated-cli-fastq-cons-1t",
+          "kind": "fastq",
+          "corpus_key": "fastq_16s",
+          "adapter": {
+            "type": "binary",
+            "label": "ontzip-cli fastq-cons 1t",
+            "path": "<repo>",
+            "bench": "<repo>/build/ontzip",
+            "encode_args": [
+              "enc",
+              "--codec",
+              "fastq-cons",
+              "--threads",
+              "1"
+            ],
+            "decode_args": [
+              "dec",
+              "--threads",
+              "1"
+            ],
+            "corpora": [
+              "fastq",
+              "fastq_zymo",
+              "fastq_16s"
+            ],
+            "ref_path": null,
+            "notes": "build/ontzip container, --codec fastq-cons, --threads 1",
+            "timeout": 3600.0
+          },
+          "status": "pass",
+          "error": null,
+          "corpus": {
+            "corpus": "fastq_16s",
+            "raw_bytes": 1039248644,
+            "source_bytes": 1039248644,
+            "comp_bytes": 304824907,
+            "ratio": 3.409329815689897,
+            "ratio_vs_raw": 3.409329815689897,
+            "ratio_vs_source": 3.409329815689897,
+            "units": 512598331,
+            "unit_name": "base",
+            "bits_per_unit": 4.757329683931413,
+            "bytes_per_unit": 0.5946662104914267,
+            "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+            "sha256_decoded": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+            "byte_exact": true,
+            "roundtrip_ok": true,
+            "runs": 1,
+            "enc_timing": "wall",
+            "dec_timing": "wall",
+            "enc_seconds": 731.327607,
+            "enc_mb_s": 1.4210439122973915,
+            "enc_wall_seconds": 731.327607,
+            "enc_wall_mb_s": 1.4210439122973915,
+            "enc_cpu_seconds": 329.291626,
+            "enc_cpu_mb_s": 3.1560129743475467,
+            "enc_rss_bytes": 1162739712,
+            "dec_seconds": 474.937567,
+            "dec_mb_s": 2.1881794914285653,
+            "dec_wall_seconds": 474.937567,
+            "dec_wall_mb_s": 2.1881794914285653,
+            "dec_cpu_seconds": 342.204466,
+            "dec_cpu_mb_s": 3.036923089133501,
+            "dec_rss_bytes": 1218658304,
+            "peak_rss_bytes": 1218658304,
+            "enc_runs_seconds": [
+              731.327607
+            ],
+            "dec_runs_seconds": [
+              474.937567
+            ]
+          },
+          "edge_cases": [
+            {
+              "name": "empty_input",
+              "desc": "0-byte input (0 records; round-trip or clean reject)",
+              "raw_bytes": 0,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 48,
+              "enc_seconds": 0.029308,
+              "dec_seconds": 0.02949
+            },
+            {
+              "name": "one_record",
+              "desc": "1 record, 4 bases",
+              "raw_bytes": 16,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.014683,
+              "dec_seconds": 0.02706
+            },
+            {
+              "name": "one_base",
+              "desc": "1 record, 1 base",
+              "raw_bytes": 10,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.017886,
+              "dec_seconds": 0.015696
+            },
+            {
+              "name": "n_bases",
+              "desc": "N bases in sequence",
+              "raw_bytes": 56,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 216,
+              "enc_seconds": 0.016946,
+              "dec_seconds": 0.014519
+            },
+            {
+              "name": "lowercase_bases",
+              "desc": "lowercase acgt bases",
+              "raw_bytes": 32,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 192,
+              "enc_seconds": 0.020014,
+              "dec_seconds": 0.014873
+            },
+            {
+              "name": "crlf",
+              "desc": "CRLF line endings",
+              "raw_bytes": 28,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 188,
+              "enc_seconds": 0.014656,
+              "dec_seconds": 0.016438
+            },
+            {
+              "name": "missing_trailing_newline",
+              "desc": "no newline after final quality line",
+              "raw_bytes": 23,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 183,
+              "enc_seconds": 0.034406,
+              "dec_seconds": 0.012642
+            },
+            {
+              "name": "plus_line_with_id",
+              "desc": "plus line repeats read id",
+              "raw_bytes": 26,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19228,
+              "enc_seconds": 0.014178,
+              "dec_seconds": 0.013875
+            },
+            {
+              "name": "qual_starts_with_at_plus",
+              "desc": "quality line starts with @ and +",
+              "raw_bytes": 24,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.015494,
+              "dec_seconds": 0.019395
+            },
+            {
+              "name": "header_with_description",
+              "desc": "header has description after read id",
+              "raw_bytes": 35,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19242,
+              "enc_seconds": 0.013694,
+              "dec_seconds": 0.020444
+            },
+            {
+              "name": "multi_record",
+              "desc": "3 records of lengths 1/12/300",
+              "raw_bytes": 650,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19267,
+              "enc_seconds": 0.014693,
+              "dec_seconds": 0.017121
+            },
+            {
+              "name": "identical_reads",
+              "desc": "32 identical 150-base reads (overlap/consensus)",
+              "raw_bytes": 9888,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19886,
+              "enc_seconds": 0.015406,
+              "dec_seconds": 0.020464
+            },
+            {
+              "name": "near_identical_reads",
+              "desc": "32 reads with 1-2 SNPs (high-coverage consensus)",
+              "raw_bytes": 9974,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 20015,
+              "enc_seconds": 0.013705,
+              "dec_seconds": 0.013415
+            },
+            {
+              "name": "high_coverage_shared_prefix",
+              "desc": "100 reads of 300 bases sharing a 200-base prefix",
+              "raw_bytes": 61090,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 22125,
+              "enc_seconds": 0.021568,
+              "dec_seconds": 0.019661
+            },
+            {
+              "name": "homopolymer_long",
+              "desc": "500 A + 500 C homopolymer read",
+              "raw_bytes": 2008,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19224,
+              "enc_seconds": 0.017332,
+              "dec_seconds": 0.017554
+            },
+            {
+              "name": "qual_extremes",
+              "desc": "quality values at ASCII 33 and 126",
+              "raw_bytes": 264,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.022858,
+              "dec_seconds": 0.027306
+            },
+            {
+              "name": "zero_length_seq",
+              "desc": "record with 0-length sequence/quality (round-trip or clean reject)",
+              "raw_bytes": 8,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.021738,
+              "dec_seconds": 0.017915
+            },
+            {
+              "name": "very_long_read_1m",
+              "desc": "1 record, 1,048,576 bases",
+              "raw_bytes": 2097160,
+              "status": "pass",
+              "mode": "roundtrip",
+              "detail": "",
+              "comp_bytes": 19223,
+              "enc_seconds": 0.034601,
+              "dec_seconds": 0.031864
+            }
+          ],
+          "extra_checks": [],
+          "tested_at": "2026-12-27T22:18:32Z",
+          "build_sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca"
+        }
+      ]
+    }
+  },
+  "skipped": {},
+  "probe_failures": {},
+  "build": {
+    "path": "build/ontzip",
+    "sha256": "e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca",
+    "size": 3271315,
+    "mtime": "2026-12-27T20:24:18Z"
+  }
+}

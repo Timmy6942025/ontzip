@@ -1,0 +1,3327 @@
+namespace ontzip.io
+
+pub const INFLIGHT_BUDGET: u64 = 54_525_952
+pub const PEEK_BYTES: u64 = 262_144
+pub const FASTQ_PEEK_MAX: u64 = 4_194_304
+
+@derive(Show)
+pub struct UsageError {
+    pub msg: str,
+}
+
+@derive(Eq)
+pub struct EncConfig {
+    pub codec: u8,
+    pub signal_mode: u8,
+    pub block_size: u32,
+    pub threads: u64,
+    pub input: str,
+    pub output: str,
+    pub ref: str,
+}
+
+@derive(Eq)
+pub struct DecConfig {
+    pub threads: u64,
+    pub input: str,
+    pub output: str,
+    pub ref: str,
+}
+
+@derive(Eq)
+pub struct BenchConfig {
+    pub codec: u8,
+    pub signal_mode: u8,
+    pub block_size: u32,
+    pub threads: u64,
+    pub input: str,
+    pub breakdown: bool,
+    pub ref: str,
+}
+
+@derive(Copy, Eq)
+pub struct Range {
+    pub seq: u32,
+    pub off: u64,
+    pub len: u64,
+}
+
+pub struct RawItem {
+    pub seq: u32,
+    pub data: std.bytes.Bytes,
+}
+
+pub struct Frame {
+    pub header: ontzip.container.BlockHeader,
+    pub offset: u64,
+    pub comp: std.bytes.Bytes,
+}
+
+@derive(Copy)
+pub struct FrameSlice {
+    pub header: ontzip.container.BlockHeader,
+    pub offset: u64,
+    pub comp_off: u64,
+    pub comp_len: u64,
+}
+
+@derive(Copy)
+pub struct EncodeStats {
+    pub raw_bytes: u64,
+    pub comp_bytes: u64,
+    pub blocks: u64,
+    pub store_blocks: u64,
+    pub signal_blocks: u64,
+    pub fastq_blocks: u64,
+    pub delta_blocks: u64,
+}
+
+@derive(Copy)
+pub struct DecodeStats {
+    pub raw_bytes: u64,
+    pub comp_bytes: u64,
+    pub blocks: u64,
+}
+
+@derive(Copy)
+pub struct Selftest {
+    pub passed: u64,
+    pub total: u64,
+}
+
+/// Input source: stdin ("-" or "") or a file descriptor.
+pub struct Source {
+    pub fd: Option<std.os.Fd>,
+    pub is_stdin: bool,
+    pub path: str,
+}
+
+pub fn Source.open(path: str) -> Source needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        Source { fd: .None, is_stdin: true, path: "" }
+    } else {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        Source { fd: .Some(fd), is_stdin: false, path: path.clone() }
+    }
+}
+
+pub fn Source.read_more(s: Source, mut buf: std.bytes.Bytes) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if s.is_stdin {
+        std.sys.Stdio.read_in(mut buf)?
+    } else {
+        match s.fd {
+            .Some(fd) => std.sys.Fs.read_some(fd, mut buf)?,
+            .None => 0,
+        }
+    }
+}
+
+pub fn Source.read_more_max(s: Source, mut buf: std.bytes.Bytes, max_bytes: u64) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if s.is_stdin {
+        std.sys.Stdio.read_in_max(mut buf, max_bytes)?
+    } else {
+        match s.fd {
+            .Some(fd) => std.sys.Fs.read_some_max(fd, mut buf, max_bytes)?,
+            .None => 0,
+        }
+    }
+}
+
+pub fn Source.close(move s: Source) needs { std.sys.Fs } {
+    match move s.fd {
+        .Some(fd) => std.sys.Fs.close_quiet(move fd),
+        .None => (),
+    }
+}
+
+/// Output sink: stdout ("-" or "") or a file descriptor.
+pub struct Sink {
+    pub fd: Option<std.os.Fd>,
+    pub is_stdout: bool,
+}
+
+pub fn Sink.open(path: str) -> Sink needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        Sink { fd: .None, is_stdout: true }
+    } else {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+        Sink { fd: .Some(fd), is_stdout: false }
+    }
+}
+
+pub fn Sink.write_all(s: Sink, data: [u8]) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if s.is_stdout {
+        std.sys.Stdio.write_out(data)?
+    } else {
+        match s.fd {
+            .Some(fd) => std.sys.Fs.write_all(fd, data)?,
+            .None => (),
+        }
+    }
+}
+
+pub fn Sink.close(move s: Sink) needs { std.sys.Fs } {
+    match move s.fd {
+        .Some(fd) => std.sys.Fs.close_quiet(move fd),
+        .None => (),
+    }
+}
+
+priv fn same_file_stat(a: std.sys.Stat, b: std.sys.Stat) -> bool {
+    match (std.sys.Stat.file_id(a), std.sys.Stat.file_id(b)) {
+        (.Some(x), .Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// True when two path arguments name the same existing file (same path, symlink, or hardlink).
+pub fn same_file_path(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if a == "-" || a == "" || b == "-" || b == "" {
+        return false
+    }
+    let sa = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(a)) catch { std.sys.IoError { .. } => return false }
+    let sb = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(b)) catch { std.sys.IoError { .. } => return false }
+    same_file_stat(sa, sb)
+}
+
+pub fn open_pair(input: str, output: str) -> (Source, Sink) needs { std.sys.Fs } fails { UsageError, std.sys.IoError } {
+    let src = Source.open(input)?
+    if !src.is_stdin && output != "-" && output != "" {
+        let same = try {
+            let out_st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(output))?
+            match src.fd {
+                .Some(fd) => {
+                    let in_st = std.sys.Fs.stat_fd(fd)?
+                    same_file_stat(in_st, out_st)
+                },
+                .None => false,
+            }
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if same {
+            src.close()
+            fail UsageError { msg: "input and output are the same file: $input" }
+        }
+    }
+    let sink = try {
+        Sink.open(output)?
+    } catch {
+        e => {
+            src.close()
+            fail e
+        },
+    }
+    (src, sink)
+}
+
+pub fn parse_u64_arg(s: str, what: str) -> u64 fails { UsageError } {
+    let v = try {
+        std.num.parse_u64(s)?
+    } catch {
+        _ => { fail UsageError { msg: "invalid $what: $s" } },
+    }
+    v
+}
+
+pub fn parse_block_size(s: str) -> u32 fails { UsageError } {
+    let mult: u64 = 1
+    let num_part: str = s
+    if s.ends_with("K") || s.ends_with("k") {
+        mult = 1024
+        num_part = s[0..s.len() - 1]
+    } else if s.ends_with("M") || s.ends_with("m") {
+        mult = 1_048_576
+        num_part = s[0..s.len() - 1]
+    } else if s.ends_with("G") || s.ends_with("g") {
+        mult = 1_073_741_824
+        num_part = s[0..s.len() - 1]
+    }
+    let base = parse_u64_arg(num_part, "block size")?
+    if base > 1_000_000_000 || base * mult > 67_108_864 || base * mult < 1024 {
+        fail UsageError { msg: "block size out of range (1024..67108864): $s" }
+    }
+    (base * mult).to_u32()
+}
+
+pub fn parse_threads(s: str) -> u64 fails { UsageError } {
+    let n = parse_u64_arg(s, "threads")?
+    if n < 1 || n > 64 {
+        fail UsageError { msg: "threads out of range (1..64): $s" }
+    }
+    n
+}
+
+pub fn parse_codec(s: str) -> u8 fails { UsageError } {
+    let c = ontzip.codec.codec_from_name(s) ?? { fail UsageError { msg: "unknown codec: $s" } }
+    c
+}
+
+/// Parse a --codec value, returning (codec id, optional signal mode override).
+pub fn parse_codec_spec(s: str) -> (u8, Option<u8>) fails { UsageError } {
+    if s == "signal-fast" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_FAST))
+    } else if s == "signal-rice" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_RICE))
+    } else if s == "signal-levels" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_LEVELS))
+    } else if s == "signal-speed" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_SPEED))
+    } else if s == "signal-speed-rice" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_SPEED_RICE))
+    } else if s == "signal-edge" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_EDGE))
+    } else if s == "signal-scm2" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_SCM2))
+    } else if s == "signal-scm3" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_SCM3))
+    } else if s == "signal-scm" || s == "signal-kalman" || s == "signal-max" || s == "signal" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_MAX))
+    } else if s == "pod5" {
+        (ontzip.codec.CODEC_POD5, .Some(ontzip.codec.SIGNAL_MODE_MAX))
+    } else if s == "fastq-cons" || s == "fqz5" {
+        (ontzip.codec.CODEC_FASTQ, .Some(ontzip.codec.FASTQ_MODE_CONS))
+    } else {
+        let c = ontzip.codec.codec_from_name(s) ?? { fail UsageError { msg: "unknown codec: $s" } }
+        (c, .None)
+    }
+}
+
+pub fn parse_signal_mode(s: str) -> u8 fails { UsageError } {
+    let m = ontzip.codec.signal_mode_from_name(s) ?? { fail UsageError { msg: "unknown signal mode: $s (expected max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3)" } }
+    m
+}
+
+pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
+    let codec: u8 = ontzip.codec.CODEC_AUTO
+    let signal_mode: u8 = ontzip.codec.SIGNAL_MODE_FAST
+    let block_size: u32 = ontzip.container.DEFAULT_BLOCK_SIZE
+    let block_size_set = false
+    let threads: u64 = 4
+    let input: str = "-"
+    let output: str = "-"
+    let ref_path: str = ""
+    let pos: u64 = 0
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--ref" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--ref needs a value" } }
+            ref_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--ref=") {
+            ref_path = a[6..].clone()
+            i += 1
+        } else if a == "--codec" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--codec needs a value" } }
+            let (c, m) = parse_codec_spec(args[i + 1])?
+            codec = c
+            match m {
+                .Some(v) => signal_mode = v,
+                .None => (),
+            }
+            i += 2
+        } else if a.starts_with("--codec=") {
+            let (c, m) = parse_codec_spec(a[8..])?
+            codec = c
+            match m {
+                .Some(v) => signal_mode = v,
+                .None => (),
+            }
+            i += 1
+        } else if a == "--signal-mode" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--signal-mode needs a value" } }
+            signal_mode = parse_signal_mode(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--signal-mode=") {
+            signal_mode = parse_signal_mode(a[14..])?
+            i += 1
+        } else if a == "--block-size" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--block-size needs a value" } }
+            block_size = parse_block_size(args[i + 1])?
+            block_size_set = true
+            i += 2
+        } else if a.starts_with("--block-size=") {
+            block_size = parse_block_size(a[13..])?
+            block_size_set = true
+            i += 1
+        } else if a == "--threads" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--threads needs a value" } }
+            threads = parse_threads(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--threads=") {
+            threads = parse_threads(a[10..])?
+            i += 1
+        } else if a.starts_with("-") && a != "-" {
+            fail UsageError { msg: "unknown option: $a" }
+        } else {
+            if pos == 0 {
+                input = a.clone()
+            } else if pos == 1 {
+                output = a.clone()
+            } else {
+                fail UsageError { msg: "too many positional arguments" }
+            }
+            pos += 1
+            i += 1
+        }
+    }
+    if !block_size_set && codec == ontzip.codec.CODEC_SIGNAL && signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
+        block_size = 67_108_864
+    }
+    if !block_size_set && codec == ontzip.codec.CODEC_SIGNAL && signal_mode == ontzip.codec.SIGNAL_MODE_SCM3 {
+        block_size = 8_388_608
+    }
+    if !block_size_set && codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
+        block_size = 67_108_864
+    }
+    EncConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, threads: threads, input: input, output: output, ref: ref_path }
+}
+
+pub fn parse_dec_args(args: [str]) -> DecConfig fails { UsageError } {
+    let threads: u64 = 4
+    let input: str = "-"
+    let output: str = "-"
+    let ref_path: str = ""
+    let pos: u64 = 0
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--ref" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--ref needs a value" } }
+            ref_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--ref=") {
+            ref_path = a[6..].clone()
+            i += 1
+        } else if a == "--threads" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--threads needs a value" } }
+            threads = parse_threads(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--threads=") {
+            threads = parse_threads(a[10..])?
+            i += 1
+        } else if a.starts_with("-") && a != "-" {
+            fail UsageError { msg: "unknown option: $a" }
+        } else {
+            if pos == 0 {
+                input = a.clone()
+            } else if pos == 1 {
+                output = a.clone()
+            } else {
+                fail UsageError { msg: "too many positional arguments" }
+            }
+            pos += 1
+            i += 1
+        }
+    }
+    DecConfig { threads: threads, input: input, output: output, ref: ref_path }
+}
+
+pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
+    let codec: u8 = ontzip.codec.CODEC_AUTO
+    let signal_mode: u8 = ontzip.codec.SIGNAL_MODE_FAST
+    let block_size: u32 = ontzip.container.DEFAULT_BLOCK_SIZE
+    let block_size_set = false
+    let threads: u64 = 4
+    let input: str = "-"
+    let breakdown = false
+    let ref_path: str = ""
+    let pos: u64 = 0
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--ref" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--ref needs a value" } }
+            ref_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--ref=") {
+            ref_path = a[6..].clone()
+            i += 1
+        } else if a == "--codec" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--codec needs a value" } }
+            let (c, m) = parse_codec_spec(args[i + 1])?
+            codec = c
+            match m {
+                .Some(v) => signal_mode = v,
+                .None => (),
+            }
+            i += 2
+        } else if a.starts_with("--codec=") {
+            let (c, m) = parse_codec_spec(a[8..])?
+            codec = c
+            match m {
+                .Some(v) => signal_mode = v,
+                .None => (),
+            }
+            i += 1
+        } else if a == "--signal-mode" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--signal-mode needs a value" } }
+            signal_mode = parse_signal_mode(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--signal-mode=") {
+            signal_mode = parse_signal_mode(a[14..])?
+            i += 1
+        } else if a == "--block-size" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--block-size needs a value" } }
+            block_size = parse_block_size(args[i + 1])?
+            block_size_set = true
+            i += 2
+        } else if a.starts_with("--block-size=") {
+            block_size = parse_block_size(a[13..])?
+            block_size_set = true
+            i += 1
+        } else if a == "--threads" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--threads needs a value" } }
+            threads = parse_threads(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--threads=") {
+            threads = parse_threads(a[10..])?
+            i += 1
+        } else if a == "--breakdown" {
+            breakdown = true
+            i += 1
+        } else if a.starts_with("-") && a != "-" {
+            fail UsageError { msg: "unknown option: $a" }
+        } else {
+            if pos == 0 {
+                input = a.clone()
+            } else {
+                fail UsageError { msg: "too many positional arguments" }
+            }
+            pos += 1
+            i += 1
+        }
+    }
+    if !block_size_set && codec == ontzip.codec.CODEC_SIGNAL && signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
+        block_size = 67_108_864
+    }
+    if !block_size_set && codec == ontzip.codec.CODEC_SIGNAL && signal_mode == ontzip.codec.SIGNAL_MODE_SCM3 {
+        block_size = 8_388_608
+    }
+    if !block_size_set && codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
+        block_size = 67_108_864
+    }
+    BenchConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, threads: threads, input: input, breakdown: breakdown, ref: ref_path }
+}
+
+pub fn parse_info_args(args: [str]) -> str fails { UsageError } {
+    if args.len() == 0 {
+        fail UsageError { msg: "info needs a file" }
+    }
+    if args.len() > 1 {
+        fail UsageError { msg: "info takes one file" }
+    }
+    args[0].clone()
+}
+
+pub fn looks_like_fastq(d: [u8]) -> bool {
+    let n = d.len()
+    if n < 4 || d[0] != '@' {
+        return false
+    }
+    let nl1 = std.bytes.find_byte(d, 0, n, '\n')
+    if nl1 >= n { return false }
+    let s2 = nl1 + 1
+    let nl2 = std.bytes.find_byte(d, s2, n, '\n')
+    if nl2 >= n { return false }
+    let s3 = nl2 + 1
+    let nl3 = std.bytes.find_byte(d, s3, n, '\n')
+    if nl3 >= n { return false }
+    let s4 = nl3 + 1
+    if d[s3] != '+' { return false }
+    let seq_len = nl2 - s2
+    let nl4 = std.bytes.find_byte(d, s4, n, '\n')
+    let qual_len = if nl4 < n { nl4 - s4 } else { n - s4 }
+    if seq_len == 0 {
+        return qual_len == 0
+    }
+    seq_len == qual_len
+}
+
+/// True when `d` is a valid ONTR v1 prefix: header plus complete records up to
+/// the end of `d`, or a record boundary when `eof` is false.
+pub fn ontr_prefix_valid(d: [u8], eof: bool) -> bool {
+    let n = d.len()
+    if n < 16 {
+        return false
+    }
+    if !std.bytes.eq(d[0..4], b"ONTR") {
+        return false
+    }
+    if ontzip.container.read_u32_le(d, 4) != 1 {
+        return false
+    }
+    let pos: u64 = 16
+    loop {
+        if pos == n {
+            return true
+        }
+        if n - pos < 54 {
+            return !eof
+        }
+        let n_samples = ontzip.container.read_u32_le(d, pos + 50)
+        let rec_len = 54 + n_samples.to_u64() * 2
+        if rec_len > n - pos {
+            return !eof
+        }
+        pos += rec_len
+    }
+}
+
+/// Largest ONTR record length (54-byte metadata + samples) in a full buffer.
+pub fn ontr_max_record(raw: [u8]) -> u64 fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    if n < 16 {
+        fail .Invalid { reason: "truncated ONTR header" }
+    }
+    if !std.bytes.eq(raw[0..4], b"ONTR") {
+        fail .Invalid { reason: "bad ONTR magic" }
+    }
+    if ontzip.container.read_u32_le(raw, 4) != 1 {
+        fail .Invalid { reason: "unsupported ONTR version" }
+    }
+    let pos: u64 = 16
+    let max: u64 = 0
+    while pos < n {
+        if pos + 54 > n {
+            fail .Invalid { reason: "truncated ONTR record metadata" }
+        }
+        let n_samples = ontzip.container.read_u32_le(raw, pos + 50)
+        let rec_len = 54 + n_samples.to_u64() * 2
+        if pos + rec_len > n {
+            fail .Invalid { reason: "truncated ONTR record samples" }
+        }
+        if rec_len > max {
+            max = rec_len
+        }
+        pos += rec_len
+    }
+    max
+}
+
+/// Scan a regular ONTR file for its largest record length without buffering the file.
+/// Returns None for stdin/FIFOs, unreadable files, or malformed ONTR.
+priv fn scan_ontr_file_max(path: str) -> Option<u64> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { std.sys.IoError { .. } => return .None }
+    if st.kind != .File {
+        return .None
+    }
+    let src = Source.open(path) catch { std.sys.IoError { .. } => return .None }
+    defer src.close()
+    let buf = std.bytes.Bytes.with_capacity(1_048_576)
+    let eof = false
+    let max: u64 = 0
+    let got_header = false
+    loop {
+        if !got_header {
+            while buf.len() < 16 && !eof {
+                let n = src.read_more_max(mut buf, 1_048_576)?
+                if n == 0 {
+                    eof = true
+                }
+            }
+            if buf.len() < 16 {
+                return .None
+            }
+            if !std.bytes.eq(buf.view_of()[0..4], b"ONTR") {
+                return .None
+            }
+            if ontzip.container.read_u32_le(buf.view_of(), 4) != 1 {
+                return .None
+            }
+            buf.consume(16)
+            got_header = true
+        }
+        while buf.len() < 54 && !eof {
+            let n = src.read_more_max(mut buf, 1_048_576)?
+            if n == 0 {
+                eof = true
+            }
+        }
+        if buf.len() == 0 && eof {
+            break
+        }
+        if buf.len() < 54 {
+            return .None
+        }
+        let n_samples = ontzip.container.read_u32_le(buf.view_of(), 50)
+        let rec_len = 54 + n_samples.to_u64() * 2
+        if rec_len > max {
+            max = rec_len
+        }
+        let rem: u64 = rec_len
+        while rem > 0 {
+            if buf.len() == 0 {
+                if eof {
+                    return .None
+                }
+                let n = src.read_more_max(mut buf, 1_048_576)?
+                if n == 0 {
+                    eof = true
+                }
+                continue
+            }
+            let take = std.num.min(rem, buf.len())
+            buf.consume(take)
+            rem -= take
+        }
+    }
+    .Some(max)
+}
+
+pub fn detect_format(d: [u8]) -> u8 {
+    if ontzip.pod5.container.is_pod5_magic(d) {
+        ontzip.codec.FORMAT_POD5
+    } else if d.len() >= 16 && std.bytes.eq(d[0..4], b"ONTR") && ontzip.container.read_u32_le(d, 4) == 1 {
+        ontzip.codec.FORMAT_ONTR
+    } else if looks_like_fastq(d) {
+        ontzip.codec.FORMAT_FASTQ
+    } else {
+        ontzip.codec.FORMAT_GENERIC
+    }
+}
+
+/// Full-buffer format detection: an ONTR magic/version prefix must also parse
+/// as a complete ONTR stream, otherwise the input is treated as generic.
+pub fn detect_format_full(d: [u8]) -> u8 {
+    let f = detect_format(d)
+    if f == ontzip.codec.FORMAT_ONTR && !ontr_prefix_valid(d, true) {
+        ontzip.codec.FORMAT_GENERIC
+    } else {
+        f
+    }
+}
+
+/// Streaming block reader with record-boundary extension for ONTR/FASTQ.
+pub struct BlockReader {
+    pub src: Source,
+    pub buf: std.bytes.Bytes,
+    pub eof: bool,
+    pub format: u8,
+    pub block_size: u64,
+    pub max_raw: u64,
+    pub first: bool,
+    pub total_raw: u64,
+}
+
+pub fn BlockReader.close(move r: BlockReader) needs { std.sys.Fs } {
+    r.src.close()
+}
+
+priv fn BlockReader.ensure_cap(mut r: BlockReader, need: u64) -> () {
+    if r.buf.cap() < need {
+        let nb = std.bytes.Bytes.with_capacity(need)
+        nb.push_bytes(r.buf)
+        r.buf = nb
+    }
+}
+
+pub fn BlockReader.read_more_max(mut r: BlockReader, max_bytes: u64) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if r.eof {
+        return 0
+    }
+    let n = r.src.read_more_max(mut r.buf, max_bytes)?
+    if n == 0 {
+        r.eof = true
+    }
+    n
+}
+
+pub fn BlockReader.fill_to(mut r: BlockReader, need: u64) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    while r.buf.len() < need && !r.eof {
+        let want = need - r.buf.len()
+        let n = r.read_more_max(want)?
+        if n == 0 {
+            break
+        }
+    }
+    r.buf.len() >= need
+}
+
+pub fn extension_cap(format: u8) -> u64 {
+    if format == ontzip.codec.FORMAT_ONTR {
+        4_194_304
+    } else if format == ontzip.codec.FORMAT_FASTQ {
+        1_048_576
+    } else {
+        0
+    }
+}
+
+pub fn BlockReader.next_block(mut r: BlockReader) -> Option<std.bytes.Bytes> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let base_cap = if r.format == ontzip.codec.FORMAT_GENERIC {
+        r.block_size
+    } else {
+        ontzip.codec.round_cap(r.block_size + extension_cap(r.format))
+    }
+    r.ensure_cap(base_cap)
+    let _ = r.fill_to(r.block_size)?
+    if r.buf.len() == 0 {
+        return .None
+    }
+    if r.format == ontzip.codec.FORMAT_ONTR {
+        let cut: u64 = 0
+        if r.first {
+            if !r.fill_to(16)? {
+                fail .Invalid { reason: "truncated ONTR header" }
+            }
+            if !std.bytes.eq(r.buf.view_of()[0..4], b"ONTR") {
+                fail .Invalid { reason: "bad ONTR magic" }
+            }
+            if ontzip.container.read_u32_le(r.buf.view_of(), 4) != 1 {
+                fail .Invalid { reason: "unsupported ONTR version" }
+            }
+            cut = 16
+        }
+        let base: u64 = if r.first { 16 } else { 0 }
+        loop {
+            if !r.fill_to(cut + 54)? {
+                if r.eof && cut == r.buf.len() {
+                    break
+                }
+                fail .Invalid { reason: "truncated ONTR record metadata" }
+            }
+            let n_samples = ontzip.container.read_u32_le(r.buf.view_of(), cut + 50)
+            let rec_len = 54 + n_samples.to_u64() * 2
+            let rec_end = cut + rec_len
+            if r.max_raw > 0 && base + rec_len > r.max_raw {
+                fail .TooLarge
+            }
+            if r.max_raw > 0 && cut > base && rec_end > r.max_raw {
+                break
+            }
+            r.ensure_cap(ontzip.codec.round_cap(rec_end))
+            if !r.fill_to(rec_end)? {
+                fail .Invalid { reason: "truncated ONTR record samples" }
+            }
+            cut = rec_end
+            if cut >= r.block_size {
+                break
+            }
+        }
+        if cut == 0 {
+            return .None
+        }
+        r.first = false
+        r.total_raw += cut
+        if cut == r.buf.len() {
+            let blk = std.mem.take(mut r.buf)
+            return .Some(blk)
+        }
+        let blk = std.bytes.Bytes.with_capacity(cut)
+        blk.push_bytes(r.buf.view_of()[0..cut])
+        r.buf.consume(cut)
+        return .Some(blk)
+    }
+    if r.format == ontzip.codec.FORMAT_FASTQ {
+        let cut: u64 = 0
+        loop {
+            let p: u64 = cut
+            let lines: u64 = 0
+            let rec_end: u64 = cut
+            let ok = false
+            let ended_nl = false
+            let seq_len: u64 = 0
+            while lines < 4 {
+                if p >= r.buf.len() {
+                    break
+                }
+                let nl = std.bytes.find_byte(r.buf, p, r.buf.len(), '\n')
+                if nl < r.buf.len() {
+                    if lines == 1 {
+                        seq_len = nl - p
+                    }
+                    p = nl + 1
+                    lines += 1
+                    ended_nl = true
+                } else if r.eof {
+                    if lines == 1 {
+                        seq_len = r.buf.len() - p
+                    }
+                    p = r.buf.len()
+                    lines += 1
+                    ended_nl = false
+                } else {
+                    break
+                }
+            }
+            if lines == 3 && ended_nl && r.eof && p >= r.buf.len() && seq_len == 0 {
+                lines = 4
+            }
+            if lines == 4 {
+                rec_end = p
+                ok = true
+            }
+            if !ok {
+                if r.eof {
+                    if cut == r.buf.len() {
+                        break
+                    }
+                    fail .Invalid { reason: "truncated FASTQ record" }
+                }
+                if r.buf.len() == r.buf.cap() {
+                    r.ensure_cap(ontzip.codec.round_cap(r.buf.len() + 1_048_576))
+                }
+                let want = std.num.min(4096, r.buf.cap() - r.buf.len())
+                let _ = r.read_more_max(want)?
+                continue
+            }
+            cut = rec_end
+            if cut >= r.block_size {
+                break
+            }
+        }
+        if cut == 0 {
+            return .None
+        }
+        if cut == r.buf.len() {
+            let blk = std.mem.take(mut r.buf)
+            r.total_raw += cut
+            return .Some(blk)
+        }
+        let blk = std.bytes.Bytes.with_capacity(cut)
+        blk.push_bytes(r.buf.view_of()[0..cut])
+        r.buf.consume(cut)
+        r.total_raw += cut
+        return .Some(blk)
+    }
+    let n = std.num.min(r.block_size, r.buf.len())
+    r.total_raw += n
+    if n == r.buf.len() {
+        let blk = std.mem.take(mut r.buf)
+        return .Some(blk)
+    }
+    let blk = std.bytes.Bytes.with_capacity(n)
+    blk.push_bytes(r.buf.view_of()[0..n])
+    r.buf.consume(n)
+    .Some(blk)
+}
+
+pub fn initial_inflight(block_size: u32, threads: u64, heavy: bool) -> u64 {
+    let bs = block_size.to_u64()
+    let cap: u64 = if bs <= 2_097_152 {
+        if heavy { 8 } else { 8 }
+    } else if bs <= 4_194_304 {
+        if heavy { 3 } else { 3 }
+    } else if bs <= 8_388_608 {
+        if heavy { 3 } else { 3 }
+    } else {
+        1
+    }
+    let n = std.num.min(threads, cap)
+    if n < 1 { 1 } else { n }
+}
+
+pub fn max_inflight(block_size: u32) -> u64 {
+    let bs = block_size.to_u64()
+    if bs > 8_388_608 {
+        1
+    } else if bs > 4_194_304 {
+        3
+    } else if bs > 2_097_152 {
+        3
+    } else if bs > 1_048_576 {
+        8
+    } else {
+        10
+    }
+}
+
+pub fn block_overhead(codec: u8, comp: [u8]) -> u64 {
+    if codec == ontzip.codec.CODEC_SIGNAL {
+        if comp.len() >= 4 {
+            if comp[0] == 'S' && comp[1] == 'F' && comp[2] == 'S' && comp[3] == 'H' {
+                262_144
+            } else if comp[0] == 'S' && comp[1] == 'L' && comp[2] == 'V' && comp[3] == 'L' {
+                524_288
+            } else if comp[0] == 'S' && comp[1] == 'D' && comp[2] == 'W' && comp[3] == '1' {
+                524_288
+            } else if comp[0] == 'S' && comp[1] == 'F' && comp[2] == 'S' && comp[3] == 'T' {
+                262_144
+            } else if comp[0] == 'S' && comp[1] == 'K' && comp[2] == 'A' && comp[3] == 'L' {
+                3_145_728
+            } else if comp[0] == 'S' && comp[1] == 'E' && comp[2] == 'D' && comp[3] == 'G' {
+                3_407_872
+            } else {
+                3_145_728
+            }
+        } else {
+            3_145_728
+        }
+    } else if codec == ontzip.codec.CODEC_FASTQ {
+        8_388_608
+    } else {
+        0
+    }
+}
+
+pub fn encode_overhead(codec: u8, signal_mode: u8) -> u64 {
+    if codec == ontzip.codec.CODEC_SIGNAL {
+        if signal_mode == ontzip.codec.SIGNAL_MODE_SPEED || signal_mode == ontzip.codec.SIGNAL_MODE_SPEED_RICE {
+            262_144
+        } else if signal_mode == ontzip.codec.SIGNAL_MODE_RICE {
+            262_144
+        } else if signal_mode == ontzip.codec.SIGNAL_MODE_FAST || signal_mode == ontzip.codec.SIGNAL_MODE_LEVELS {
+            524_288
+        } else {
+            3_407_872
+        }
+    } else if codec == ontzip.codec.CODEC_FASTQ {
+        8_388_608
+    } else {
+        0
+    }
+}
+
+priv fn encode_ref_block(seq: u32, raw: [u8], flags: u8, r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> ontzip.container.EncodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty block" }
+    }
+    if n > ontzip.container.MAX_RAW_LEN.to_u64() {
+        fail .TooLarge
+    }
+    let raw_len = ontzip.container.RawLen.check(n.to_u32()) ?? { fail .TooLarge }
+    let raw_crc = ontzip.checksum.crc32c(raw)
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    let comp = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(n / 2 + 64))
+    ontzip.fastq.refcodec.encode_into(raw, r, idx, mut comp)?
+    let clen = comp.len()
+    if clen == 0 {
+        fail .Invalid { reason: "empty compressed block" }
+    }
+    if clen > ontzip.container.MAX_COMP_LEN.to_u64() {
+        fail .TooLarge
+    }
+    let comp_len = ontzip.container.CompLen.check(clen.to_u32()) ?? { fail .TooLarge }
+    let comp_crc = ontzip.checksum.crc32c(comp)
+    ontzip.container.EncodedBlock {
+        seq: seq,
+        codec: ontzip.container.BlockCodec(2),
+        flags: flags,
+        raw_len: raw_len,
+        comp_len: comp_len,
+        raw_crc32c: raw_crc,
+        comp_crc32c: comp_crc,
+        raw_xxh64: raw_xxh,
+        comp: comp,
+    }
+}
+
+priv fn decode_ref_block_slice(header: ontzip.container.BlockHeader, comp: [u8], r: ontzip.fastq.refref.Reference) -> ontzip.container.DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let codec: u8 = header.codec
+    let raw_len = header.raw_len.to_u64()
+    if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != header.comp_len.to_u64() {
+        fail .Invalid { reason: "compressed length mismatch" }
+    }
+    let comp_crc = ontzip.checksum.crc32c(comp)
+    if comp_crc != header.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(raw_len))
+    if codec == ontzip.codec.CODEC_FASTQ && comp.len() >= 4 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == 'R' {
+        ontzip.fastq.refcodec.decode_into(comp, raw_len, r, mut raw)?
+    } else {
+        ontzip.codec.decode_into(codec, comp, raw_len, mut raw)?
+    }
+    if raw.len() != raw_len {
+        fail .Invalid { reason: "decoded raw length mismatch" }
+    }
+    let raw_crc = ontzip.checksum.crc32c(raw)
+    if raw_crc != header.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    if raw_xxh != header.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+}
+
+pub fn encode_stream(move src: Source, move sink: Sink, codec: u8, block_size: u32, threads: u64) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    encode_stream_mode(move src, move sink, codec, block_size, threads, ontzip.codec.SIGNAL_MODE_MAX)?
+}
+
+pub fn encode_stream_mode(move src: Source, move sink: Sink, codec: u8, block_size: u32, threads: u64, signal_mode: u8) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    encode_stream_mode_prefixed(move src, move sink, std.bytes.Bytes.new(), codec, block_size, threads, signal_mode)?
+}
+
+pub fn encode_stream_mode_prefixed(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, codec: u8, block_size: u32, threads: u64, signal_mode: u8) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    encode_stream_impl(move src, move sink, move prefix, codec, block_size, threads, signal_mode, false, ontzip.fastq.refref.empty_reference(), ontzip.fastq.refref.empty_index())?
+}
+
+pub fn encode_stream_ref(move src: Source, move sink: Sink, codec: u8, block_size: u32, threads: u64, signal_mode: u8, r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    encode_stream_impl(move src, move sink, std.bytes.Bytes.new(), codec, block_size, threads, signal_mode, true, r, idx)?
+}
+
+pub fn encode_stream_ref_prefixed(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, codec: u8, block_size: u32, threads: u64, signal_mode: u8, r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    encode_stream_impl(move src, move sink, move prefix, codec, block_size, threads, signal_mode, true, r, idx)?
+}
+
+const CONS_DICT_BLOCKS: u64 = 2
+
+priv fn encode_stream_cons_impl(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, block_size: u32, threads: u64) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let src_path = src.path.clone()
+    let src_is_stdin = src.is_stdin
+    let init_buf = std.bytes.Bytes.with_capacity(PEEK_BYTES)
+    init_buf.push_bytes(prefix)
+    let reader = BlockReader {
+        src: src,
+        buf: init_buf,
+        eof: false,
+        format: ontzip.codec.FORMAT_FASTQ,
+        block_size: block_size.to_u64(),
+        max_raw: 0,
+        first: true,
+        total_raw: 0,
+    }
+    defer reader.close()
+    defer sink.close()
+    let codec = ontzip.codec.CODEC_FASTQ
+    let fh = ontzip.container.FileHeader.make(codec, ontzip.container.FLAG_INDEX, block_size)?
+    let hdr_buf = std.bytes.Bytes.with_capacity(16)
+    fh.encode(mut hdr_buf)
+    sink.write_all(hdr_buf)?
+    let entries = Vec.new()
+    let seq: u32 = 0
+    let total_written: u64 = 16
+    let total_raw: u64 = 0
+    let total_comp: u64 = 0
+    let c_store: u64 = 0
+    let c_signal: u64 = 0
+    let c_fastq: u64 = 0
+    let c_delta: u64 = 0
+    let flags: u8 = ontzip.container.BLOCK_FLAG_RECORD_ALIGNED
+    let hdr_frame = std.bytes.Bytes.with_capacity(40)
+    let seqs: Vec<u8> = Vec.with_capacity(1 << 20)
+    let offs: Vec<u64> = Vec.with_capacity(4096)
+    let lens: Vec<u64> = Vec.with_capacity(4096)
+    let sampled = false
+    let stride: u64 = 1
+    if !ontzip.fastq.cons.CONS_RAW_ONLY && !src_is_stdin && src_path.len() > 0 {
+        let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src_path)) catch { std.sys.IoError { .. } => std.sys.Stat { kind: .File, len: 0, modified: std.time.Timestamp { ns: 0 }, inode: 0, inode_hi: 0, mode: 0, dev: 0, changed: std.time.Timestamp { ns: 0 }, nlink: 0 } }
+        let fsz = st.len
+        let est = if src_path.ends_with(".gz") { fsz * 3 } else { fsz }
+        let sd = est / 134_217_728
+        if sd > 1 { stride = sd }
+        let ssrc = Source.open(src_path)?
+        let sreader = BlockReader {
+            src: ssrc,
+            buf: std.bytes.Bytes.with_capacity(PEEK_BYTES),
+            eof: false,
+            format: ontzip.codec.FORMAT_FASTQ,
+            block_size: block_size.to_u64(),
+            max_raw: 0,
+            first: true,
+            total_raw: 0,
+        }
+        defer sreader.close()
+        loop {
+            let .Some(blk) = sreader.next_block()? else { break }
+            let _ = ontzip.fastq.cons.extract_seqs_sampled(blk.view_of(), stride, mut seqs, mut offs, mut lens)
+        }
+        sampled = true
+    }
+    let window = Vec.with_capacity(CONS_DICT_BLOCKS)
+    if !sampled && !ontzip.fastq.cons.CONS_RAW_ONLY {
+        while window.len() < CONS_DICT_BLOCKS {
+            let .Some(blk) = reader.next_block()? else { break }
+            window.push(RawItem { seq: seq + window.len().to_u32(), data: blk })
+        }
+        for i in 0..window.len() {
+            let _ = ontzip.fastq.cons.extract_seqs(window[i].data.view_of(), mut seqs, mut offs, mut lens)
+        }
+    }
+    let dict = if ontzip.fastq.cons.CONS_RAW_ONLY {
+        ontzip.fastq.cons.ConsDict.empty()
+    } else if lens.len() > 0 {
+        let d = ontzip.fastq.cons.build_global_dict(seqs.view_of(), offs.view_of(), lens.view_of(), ontzip.fastq.cons.CONS_THR_EXT, ontzip.fastq.cons.CONS_THR_MAP)
+        ontzip.fastq.cons.build_dict_index(mut d)
+        d
+    } else {
+        ontzip.fastq.cons.ConsDict.empty()
+    }
+    let global_ok = false
+    for i in 0..window.len() {
+        let mode: u8 = if i == 0 { 1 } else { if global_ok { 2 } else { 0 } }
+        let eb = ontzip.container.encode_block_cons(window[i].seq, window[i].data.view_of(), flags, dict, mode)?
+        if i == 0 {
+            let comp = eb.comp.view_of()
+            if comp.len() >= 5 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '5' && (comp[4] & 1) != 0 {
+                global_ok = true
+            }
+        }
+        let hdr = eb.header()
+        hdr_frame.clear()
+        hdr.encode(mut hdr_frame)
+        sink.write_all(hdr_frame)?
+        let cl: u32 = eb.comp_len
+        let rl: u32 = eb.raw_len
+        let c: u8 = eb.codec
+        let fl: u8 = eb.flags
+        let rcrc = eb.raw_crc32c
+        sink.write_all(eb.comp)?
+        entries.push(ontzip.container.IndexEntry {
+            offset: total_written,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: rcrc,
+            codec: c,
+            flags: fl,
+        })
+        total_written += 40 + cl.to_u64()
+        total_comp += cl.to_u64()
+        total_raw += rl.to_u64()
+        if c == ontzip.codec.CODEC_STORE { c_store += 1 }
+        else if c == ontzip.codec.CODEC_SIGNAL { c_signal += 1 }
+        else if c == ontzip.codec.CODEC_FASTQ { c_fastq += 1 }
+        else if c == ontzip.codec.CODEC_DELTA { c_delta += 1 }
+        seq += 1
+    }
+    let inf = if threads < 1 { 1 } else if threads > 4 { 4 } else { threads }
+    let shared_smix = ontzip.fastq.cons.SMix.new(0)
+    loop {
+        let want = if ontzip.fastq.cons.CONS_RAW_ONLY { 1 } else if seq == 0 { 1 } else { inf }
+        let batch = Vec.with_capacity(want)
+        while batch.len() < want {
+            let .Some(blk) = reader.next_block()? else { break }
+            batch.push(RawItem { seq: seq + batch.len().to_u32(), data: blk })
+        }
+        if batch.len() == 0 {
+            break
+        }
+        let mode: u8 = if ontzip.fastq.cons.CONS_RAW_ONLY { 1 } else if seq == 0 { 1 } else if global_ok { 2 } else { 0 }
+        let results: Vec<Result<ontzip.container.EncodedBlock, ontzip.codec.CodecError>> = if threads == 1 || batch.len() == 1 {
+            let res = Vec.with_capacity(batch.len())
+            for i in 0..batch.len() {
+                let enc_res = if ontzip.fastq.cons.CONS_RAW_ONLY {
+                    try { ontzip.container.encode_block_cons_state(batch[i].seq, batch[i].data.view_of(), flags, dict, mode, mut shared_smix)? }
+                } else {
+                    try { ontzip.container.encode_block_cons(batch[i].seq, batch[i].data.view_of(), flags, dict, mode)? }
+                }
+                res.push(move enc_res)
+            }
+            res
+        } else {
+            std.tasks.par_map_dynamic(batch, 1, { item => try { ontzip.container.encode_block_cons(item.seq, item.data.view_of(), flags, dict, mode)? } })
+        }
+        for enc_res in move results {
+            let eb = enc_res?
+            if seq == 0 {
+                let comp = eb.comp.view_of()
+                if comp.len() >= 5 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '5' && (comp[4] & 1) != 0 {
+                    global_ok = true
+                }
+            }
+            let hdr = eb.header()
+            hdr_frame.clear()
+            hdr.encode(mut hdr_frame)
+            sink.write_all(hdr_frame)?
+            let cl: u32 = eb.comp_len
+            let rl: u32 = eb.raw_len
+            let c: u8 = eb.codec
+            let fl: u8 = eb.flags
+            let rcrc = eb.raw_crc32c
+            sink.write_all(eb.comp)?
+            entries.push(ontzip.container.IndexEntry {
+                offset: total_written,
+                comp_len: cl,
+                raw_len: rl,
+                raw_crc32c: rcrc,
+                codec: c,
+                flags: fl,
+            })
+            total_written += 40 + cl.to_u64()
+            total_comp += cl.to_u64()
+            total_raw += rl.to_u64()
+            if c == ontzip.codec.CODEC_STORE { c_store += 1 }
+            else if c == ontzip.codec.CODEC_SIGNAL { c_signal += 1 }
+            else if c == ontzip.codec.CODEC_FASTQ { c_fastq += 1 }
+            else if c == ontzip.codec.CODEC_DELTA { c_delta += 1 }
+            seq += 1
+        }
+    }
+    let total_len = total_written + ontzip.container.footer_len(entries.len())
+    let footer_buf = std.bytes.Bytes.with_capacity(ontzip.container.footer_len(entries.len()))
+    ontzip.container.encode_footer(entries, total_len, mut footer_buf)
+    sink.write_all(footer_buf)?
+    total_written += footer_buf.len()
+    EncodeStats {
+        raw_bytes: total_raw,
+        comp_bytes: total_written,
+        blocks: entries.len(),
+        store_blocks: c_store,
+        signal_blocks: c_signal,
+        fastq_blocks: c_fastq,
+        delta_blocks: c_delta,
+    }
+}
+
+priv fn encode_stream_impl(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, codec: u8, block_size: u32, threads: u64, signal_mode: u8, has_ref: bool, r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS && !has_ref {
+        return encode_stream_cons_impl(move src, move sink, move prefix, block_size, threads)?
+    }
+    if codec == ontzip.codec.CODEC_POD5 {
+        src.close()
+        sink.close()
+        fail .Unsupported { codec: codec }
+    }
+    if has_ref && codec != ontzip.codec.CODEC_FASTQ && codec != ontzip.codec.CODEC_AUTO {
+        src.close()
+        sink.close()
+        fail .Invalid { reason: "reference mode requires fastq codec" }
+    }
+    let init_buf = std.bytes.Bytes.with_capacity(PEEK_BYTES)
+    init_buf.push_bytes(prefix)
+    let reader = BlockReader {
+        src: src,
+        buf: init_buf,
+        eof: false,
+        format: ontzip.codec.FORMAT_GENERIC,
+        block_size: block_size.to_u64(),
+        max_raw: 0,
+        first: true,
+        total_raw: 0,
+    }
+    defer reader.close()
+    defer sink.close()
+    let format: u8 = if codec == ontzip.codec.CODEC_AUTO {
+        while reader.buf.len() < PEEK_BYTES && !reader.eof {
+            let want = PEEK_BYTES - reader.buf.len()
+            let _ = reader.read_more_max(want)?
+        }
+        let fmt = detect_format(reader.buf)
+        if fmt == ontzip.codec.FORMAT_ONTR && !ontr_prefix_valid(reader.buf.view_of(), reader.eof) {
+            fmt = ontzip.codec.FORMAT_GENERIC
+        }
+        if fmt == ontzip.codec.FORMAT_GENERIC && reader.buf.len() > 0 && reader.buf.view_of()[0] == '@' {
+            while fmt == ontzip.codec.FORMAT_GENERIC && reader.buf.len() < FASTQ_PEEK_MAX && !reader.eof {
+                let want = std.num.min(65_536, FASTQ_PEEK_MAX - reader.buf.len())
+                let _ = reader.read_more_max(want)?
+                fmt = detect_format(reader.buf)
+            }
+        }
+        fmt
+    } else if codec == ontzip.codec.CODEC_SIGNAL {
+        ontzip.codec.FORMAT_ONTR
+    } else if codec == ontzip.codec.CODEC_FASTQ {
+        ontzip.codec.FORMAT_FASTQ
+    } else {
+        ontzip.codec.FORMAT_GENERIC
+    }
+    if has_ref && codec == ontzip.codec.CODEC_AUTO && reader.buf.len() == 0 {
+        format = ontzip.codec.FORMAT_FASTQ
+    }
+    if has_ref && format != ontzip.codec.FORMAT_FASTQ {
+        fail .Invalid { reason: "reference mode requires FASTQ input" }
+    }
+    reader.format = format
+    let header_block_size: u32 = block_size
+    let max_raw: u64 = 0
+    if format == ontzip.codec.FORMAT_ONTR {
+        let scanned: Option<u64> = if block_size >= ontzip.container.MAX_BLOCK_SIZE {
+            .None
+        } else if !reader.src.is_stdin && reader.src.path != "" {
+            scan_ontr_file_max(reader.src.path) catch { std.sys.IoError { .. } => .None }
+        } else {
+            .None
+        }
+        let max_rec: u64 = match scanned {
+            .Some(v) => v,
+            .None => ontzip.container.MAX_BLOCK_SIZE.to_u64(),
+        }
+        if max_rec > ontzip.container.MAX_DECODE_RAW.to_u64() {
+            fail .TooLarge
+        }
+        let need = if max_rec > block_size.to_u64() { max_rec } else { block_size.to_u64() }
+        let hb = if need > ontzip.container.MAX_BLOCK_SIZE.to_u64() {
+            ontzip.container.MAX_BLOCK_SIZE.to_u64()
+        } else {
+            need
+        }
+        header_block_size = hb.to_u32()
+        max_raw = header_block_size.to_u64() + ontzip.container.ONTR_EXTENSION_CAP
+        reader.max_raw = max_raw
+    }
+    let fh = ontzip.container.FileHeader.make(codec, ontzip.container.FLAG_INDEX, header_block_size)?
+    let hdr_buf = std.bytes.Bytes.with_capacity(16)
+    fh.encode(mut hdr_buf)
+    sink.write_all(hdr_buf)?
+    let entries = Vec.new()
+    let seq: u32 = 0
+    let total_written: u64 = 16
+    let total_raw: u64 = 0
+    let total_comp: u64 = 0
+    let c_store: u64 = 0
+    let c_signal: u64 = 0
+    let c_fastq: u64 = 0
+    let c_delta: u64 = 0
+    let heavy_hint: bool = has_ref || codec == ontzip.codec.CODEC_SIGNAL || codec == ontzip.codec.CODEC_FASTQ
+        || (codec == ontzip.codec.CODEC_AUTO
+            && ((format == ontzip.codec.FORMAT_ONTR && ontzip.codec.signal_available())
+                || (format == ontzip.codec.FORMAT_FASTQ && ontzip.codec.fastq_available())))
+    let inflight = initial_inflight(header_block_size, threads, heavy_hint)
+    let max_comp_cap: u64 = 0
+    let max_raw_cap: u64 = 0
+    let sum_raw_cap: u64 = 0
+    let sum_comp_cap: u64 = 0
+    let sum_heavy: u64 = 0
+    let cap_blocks: u64 = 0
+    let flags: u8 = if format != ontzip.codec.FORMAT_GENERIC { ontzip.container.BLOCK_FLAG_RECORD_ALIGNED } else { 0 }
+    let hdr_frame = std.bytes.Bytes.with_capacity(40)
+    if codec == ontzip.codec.CODEC_STORE {
+        loop {
+            let batch = Vec.with_capacity(inflight)
+            while batch.len() < inflight {
+                let .Some(blk) = reader.next_block()? else { break }
+                if blk.cap() > max_raw_cap { max_raw_cap = blk.cap() }
+                let item = RawItem { seq: seq + batch.len().to_u32(), data: blk }
+                batch.push(move item)
+            }
+            if batch.len() == 0 {
+                break
+            }
+            for i in 0..batch.len() {
+                let raw = batch[i].data
+                let n = raw.len()
+                if n > ontzip.container.MAX_RAW_LEN.to_u64() {
+                    fail .TooLarge
+                }
+                let raw_crc = ontzip.checksum.crc32c(raw)
+                let raw_xxh = ontzip.checksum.xxh64_default(raw)
+                let rl = ontzip.container.RawLen.check(n.to_u32()) ?? { fail .TooLarge }
+                let cl = ontzip.container.CompLen.check(n.to_u32()) ?? { fail .TooLarge }
+                let hdr = ontzip.container.BlockHeader {
+                    codec: ontzip.container.BlockCodec(0),
+                    flags: flags,
+                    hdr_len: ontzip.container.HdrLen(40),
+                    seq: batch[i].seq,
+                    raw_len: rl,
+                    comp_len: cl,
+                    raw_crc32c: raw_crc,
+                    comp_crc32c: raw_crc,
+                    raw_xxh64: raw_xxh,
+                }
+                hdr_frame.clear()
+                hdr.encode(mut hdr_frame)
+                sink.write_all(hdr_frame)?
+                sink.write_all(raw)?
+                entries.push(ontzip.container.IndexEntry {
+                    offset: total_written,
+                    comp_len: n.to_u32(),
+                    raw_len: n.to_u32(),
+                    raw_crc32c: raw_crc,
+                    codec: 0,
+                    flags: flags,
+                })
+                total_written += 40 + n
+                total_comp += n
+                total_raw += n
+                c_store += 1
+                seq += 1
+            }
+            if max_raw_cap > 0 {
+                let cap = INFLIGHT_BUDGET / max_raw_cap
+                let max_inf: u64 = max_inflight(header_block_size)
+                let ni = std.num.min(threads, std.num.min(max_inf, cap))
+                inflight = if ni < 1 { 1 } else { ni }
+            }
+        }
+    } else {
+        loop {
+            let batch = Vec.with_capacity(inflight)
+            while batch.len() < inflight {
+                let .Some(blk) = reader.next_block()? else { break }
+                if blk.cap() > max_raw_cap { max_raw_cap = blk.cap() }
+                sum_raw_cap += blk.cap()
+                let item = RawItem { seq: seq + batch.len().to_u32(), data: blk }
+                batch.push(move item)
+            }
+            if batch.len() == 0 {
+                break
+            }
+            let results: Vec<Result<ontzip.container.EncodedBlock, ontzip.codec.CodecError>> = if threads == 1 || batch.len() == 1 {
+                let res = Vec.with_capacity(batch.len())
+                for i in 0..batch.len() {
+                    let enc_res = if has_ref {
+                        try { encode_ref_block(batch[i].seq, batch[i].data, flags, r, idx)? }
+                    } else {
+                        try { ontzip.container.encode_block_mode(batch[i].seq, codec, format, batch[i].data, flags, signal_mode)? }
+                    }
+                    res.push(move enc_res)
+                }
+                res
+            } else {
+                let cdc = codec
+                let fmt = format
+                let flg = flags
+                let sm = signal_mode
+                if has_ref {
+                    std.tasks.par_map_dynamic(batch, 1, { item => try { encode_ref_block(item.seq, item.data, flg, r, idx)? } })
+                } else {
+                    std.tasks.par_map_dynamic(batch, 1, { item => try { ontzip.container.encode_block_mode(item.seq, cdc, fmt, item.data, flg, sm)? } })
+                }
+            }
+            for enc_res in move results {
+                let eb = enc_res?
+                let hdr = eb.header()
+                hdr_frame.clear()
+                hdr.encode(mut hdr_frame)
+                sink.write_all(hdr_frame)?
+                let cl: u32 = eb.comp_len
+                let rl: u32 = eb.raw_len
+                let c: u8 = eb.codec
+                let fl: u8 = eb.flags
+                let rcrc = eb.raw_crc32c
+                if eb.comp.cap() > max_comp_cap { max_comp_cap = eb.comp.cap() }
+                sum_comp_cap += eb.comp.cap()
+                sum_heavy += encode_overhead(c, signal_mode)
+                cap_blocks += 1
+                sink.write_all(eb.comp)?
+                entries.push(ontzip.container.IndexEntry {
+                    offset: total_written,
+                    comp_len: cl,
+                    raw_len: rl,
+                    raw_crc32c: rcrc,
+                    codec: c,
+                    flags: fl,
+                })
+                total_written += 40 + cl.to_u64()
+                total_comp += cl.to_u64()
+                total_raw += rl.to_u64()
+                if c == ontzip.codec.CODEC_STORE { c_store += 1 }
+                else if c == ontzip.codec.CODEC_SIGNAL { c_signal += 1 }
+                else if c == ontzip.codec.CODEC_FASTQ { c_fastq += 1 }
+                else if c == ontzip.codec.CODEC_DELTA { c_delta += 1 }
+                seq += 1
+            }
+            let per_block = if cap_blocks > 0 {
+                sum_raw_cap / cap_blocks + sum_comp_cap / cap_blocks + sum_heavy / cap_blocks
+            } else {
+                0
+            }
+            if per_block > 0 {
+                let cap = INFLIGHT_BUDGET / per_block
+                let max_inf: u64 = max_inflight(header_block_size)
+                let ni = if threads >= 4 {
+                    std.num.min(max_inf, cap)
+                } else {
+                    std.num.min(threads, std.num.min(max_inf, cap))
+                }
+                inflight = if ni < 1 { 1 } else { ni }
+            }
+        }
+    }
+    let total_len = total_written + ontzip.container.footer_len(entries.len())
+    let footer_buf = std.bytes.Bytes.with_capacity(ontzip.container.footer_len(entries.len()))
+    ontzip.container.encode_footer(entries, total_len, mut footer_buf)
+    sink.write_all(footer_buf)?
+    total_written += footer_buf.len()
+    EncodeStats {
+        raw_bytes: total_raw,
+        comp_bytes: total_written,
+        blocks: entries.len(),
+        store_blocks: c_store,
+        signal_blocks: c_signal,
+        fastq_blocks: c_fastq,
+        delta_blocks: c_delta,
+    }
+}
+
+/// Streaming frame reader for decode.
+pub struct FrameReader {
+    pub src: Source,
+    pub buf: std.bytes.Bytes,
+    pub eof: bool,
+}
+
+pub fn FrameReader.close(move r: FrameReader) needs { std.sys.Fs } {
+    r.src.close()
+}
+
+pub fn FrameReader.fill(mut r: FrameReader, need: u64) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    while r.buf.len() < need && !r.eof {
+        let want = need - r.buf.len()
+        let n = r.src.read_more_max(mut r.buf, want)?
+        if n == 0 {
+            r.eof = true
+        }
+    }
+    r.buf.len() >= need
+}
+
+pub fn FrameReader.read_payload(mut r: FrameReader, mut out: std.bytes.Bytes, need: u64) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    while out.len() < need && r.buf.len() > 0 {
+        let take = std.num.min(need - out.len(), r.buf.len())
+        out.push_bytes(r.buf.view_of()[0..take])
+        r.buf.consume(take)
+    }
+    while out.len() < need && !r.eof {
+        let want = need - out.len()
+        let n = r.src.read_more_max(mut out, want)?
+        if n == 0 {
+            r.eof = true
+        }
+    }
+    out.len() >= need
+}
+
+/// Decode one block from a borrowed compressed payload into a reusable raw buffer.
+fn decode_block_slice_hw_into(header: ontzip.container.BlockHeader, comp: [u8], move raw_in: std.bytes.Bytes, has_ref: bool, r: ontzip.fastq.refref.Reference) -> ontzip.container.DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let raw = raw_in
+    let codec: u8 = header.codec
+    let rl: u32 = header.raw_len
+    let cl: u32 = header.comp_len
+    let raw_len = rl.to_u64()
+    if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != cl.to_u64() {
+        fail .Invalid { reason: "compressed length mismatch" }
+    }
+    let comp_crc = ontzip.checksum.CrcHw.crc32c_hw(0, comp)
+    if comp_crc != header.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    raw.clear()
+    if codec == ontzip.codec.CODEC_STORE {
+        if comp.len() != raw_len {
+            fail .Invalid { reason: "store raw length mismatch" }
+        }
+        if header.raw_crc32c != comp_crc {
+            fail .ChecksumMismatch
+        }
+        let x = ontzip.checksum.xxh64_default(comp)
+        if x != header.raw_xxh64 {
+            fail .ChecksumMismatch
+        }
+        raw.push_bytes(comp)
+        return ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+    }
+    if codec == ontzip.codec.CODEC_FASTQ && comp.len() >= 4 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == 'R' {
+        if !has_ref {
+            fail .Invalid { reason: "reference required" }
+        }
+        ontzip.fastq.refcodec.decode_into(comp, raw_len, r, mut raw)?
+    } else {
+        ontzip.codec.decode_into(codec, comp, raw_len, mut raw)?
+    }
+    if raw.len() != raw_len {
+        fail .Invalid { reason: "decoded raw length mismatch" }
+    }
+    let raw_crc = ontzip.checksum.CrcHw.crc32c_hw(0, raw)
+    if raw_crc != header.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw_xxh = ontzip.checksum.xxh64_default(raw)
+    if raw_xxh != header.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+}
+
+pub fn decode_stream(move src: Source, move sink: Sink, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    decode_stream_prefixed(move src, move sink, std.bytes.Bytes.new(), threads)?
+}
+
+pub fn decode_stream_prefixed(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    decode_stream_impl(move src, move sink, move prefix, threads, false, ontzip.fastq.refref.empty_reference())?
+}
+
+pub fn decode_stream_ref(move src: Source, move sink: Sink, threads: u64, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    decode_stream_impl(move src, move sink, std.bytes.Bytes.new(), threads, true, r)?
+}
+
+pub fn decode_stream_ref_prefixed(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    decode_stream_impl(move src, move sink, move prefix, threads, true, r)?
+}
+
+priv fn decode_stream_cons_body(mut fr: FrameReader, fh: ontzip.container.FileHeader, sink: Sink, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let entries = Vec.new()
+    let seq: u32 = 0
+    let total_read: u64 = 16
+    let total_raw: u64 = 0
+    let footer_seen = false
+    let dict = ontzip.fastq.cons.ConsDict.empty()
+    let shared_smix = ontzip.fastq.cons.SMix.new(0)
+    loop {
+        if !fr.fill(4)? {
+            if fr.buf.len() == 0 {
+                break
+            }
+            fail .Truncated
+        }
+        if std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.INDEX_MAGIC) {
+            footer_seen = true
+            break
+        }
+        if !std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.BLOCK_MAGIC) {
+            fail .BadMagic
+        }
+        if !fr.fill(40)? {
+            fail .Truncated
+        }
+        let bh = ontzip.container.BlockHeader.decode(fr.buf.view_of()[0..40])?
+        fr.buf.consume(40)
+        if bh.seq != seq {
+            fail .Invalid { reason: "block sequence mismatch" }
+        }
+        if !ontzip.container.block_raw_len_ok(fh, bh) {
+            fail .Invalid { reason: "raw length exceeds block size" }
+        }
+        let cl: u32 = bh.comp_len
+        let cl64 = cl.to_u64()
+        let comp = std.bytes.Bytes.with_capacity(if cl64 == 0 { 64 } else { cl64 })
+        if !fr.read_payload(mut comp, cl64)? {
+            fail .Truncated
+        }
+        let cv = comp.view_of()
+        let is_fqz5 = cv.len() >= 5 && cv[0] == 'F' && cv[1] == 'Q' && cv[2] == 'Z' && cv[3] == '5'
+        let dec = if is_fqz5 {
+            let d = ontzip.container.decode_block_slice_hw_dict_state(bh, cv, dict, mut shared_smix)?
+            if (cv[4] & 1) != 0 {
+                dict = ontzip.fastq.cons.extract_dict(cv)?
+            }
+            d
+        } else {
+            ontzip.container.decode_block_slice_hw(bh, cv)?
+        }
+        if dec.seq != seq {
+            fail .Invalid { reason: "decoded sequence mismatch" }
+        }
+        sink.write_all(dec.raw)?
+        total_raw += dec.raw.len()
+        let rl: u32 = bh.raw_len
+        let c: u8 = bh.codec
+        entries.push(ontzip.container.IndexEntry {
+            offset: total_read,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: bh.raw_crc32c,
+            codec: c,
+            flags: bh.flags,
+        })
+        total_read += 40 + cl64
+        seq += 1
+    }
+    if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+        if !footer_seen {
+            fail .Truncated
+        }
+        let footer_buf = std.bytes.Bytes.with_capacity(1024)
+        footer_buf.push_bytes(fr.buf)
+        while !fr.eof {
+            let n = fr.src.read_more_max(mut footer_buf, 65_536)?
+            if n == 0 { fr.eof = true }
+        }
+        let footer = ontzip.container.decode_footer(footer_buf)?
+        total_read += footer_buf.len()
+        if footer.total_len != total_read {
+            fail .Invalid { reason: "footer total length mismatch" }
+        }
+        if footer.entries.len() != entries.len() {
+            fail .Invalid { reason: "footer block count mismatch" }
+        }
+        for i in 0..entries.len() {
+            let a = entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                fail .Invalid { reason: "footer entry mismatch" }
+            }
+        }
+    } else {
+        if footer_seen {
+            fail .Invalid { reason: "unexpected footer" }
+        }
+        if fr.buf.len() != 0 {
+            fail .Invalid { reason: "trailing bytes" }
+        }
+    }
+    DecodeStats { raw_bytes: total_raw, comp_bytes: total_read, blocks: entries.len() }
+}
+
+priv fn decode_stream_impl(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64, has_ref: bool, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let init_buf = std.bytes.Bytes.with_capacity(if prefix.len() > 64 { prefix.len() } else { 64 })
+    init_buf.push_bytes(prefix)
+    let fr = FrameReader { src: src, buf: init_buf, eof: false }
+    defer fr.close()
+    defer sink.close()
+    if !fr.fill(16)? {
+        fail .Truncated
+    }
+    let fh = ontzip.container.FileHeader.decode(fr.buf.view_of()[0..16])?
+    fr.buf.consume(16)
+    let _ = fr.fill(44)?
+    if fr.buf.len() >= 44 && std.bytes.eq(fr.buf.view_of()[40..44], b"FQZ5") {
+        return decode_stream_cons_body(mut fr, fh, sink, threads)?
+    }
+    let bs: u32 = fh.block_size
+    let entries = Vec.new()
+    let seq: u32 = 0
+    let total_read: u64 = 16
+    let total_raw: u64 = 0
+    let heavy_hint = false
+    if fr.fill(9)? {
+        if std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.BLOCK_MAGIC) {
+            let c0 = fr.buf.view_of()[4]
+            if c0 == ontzip.codec.CODEC_SIGNAL || c0 == ontzip.codec.CODEC_FASTQ {
+                heavy_hint = true
+            }
+        }
+    }
+    let inflight = initial_inflight(bs, threads, heavy_hint)
+    let sum_raw_cap: u64 = 0
+    let sum_comp_cap: u64 = 0
+    let sum_heavy: u64 = 0
+    let cap_blocks: u64 = 0
+    let footer_seen = false
+    let raw_pool: std.sync.Shared<std.sync.Mutex<Vec<std.bytes.Bytes>>> = std.sync.Shared.new_mutex<Vec<std.bytes.Bytes>>(Vec.new<std.bytes.Bytes>())
+    defer std.sync.Shared.release_mutex(move raw_pool)
+    let ch: std.sync.Channel<(u64, Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>)> = std.sync.Channel.new<(u64, Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>)>(4)
+    let sk = ch.sink()
+    defer {
+        std.sync.Sink.close(sk)
+        std.sync.Sink.release(move sk)
+        std.sync.Channel.close(ch)
+        std.sync.Channel.release(move ch)
+    }
+    let read_seq: u32 = 0
+    loop {
+        let batch = Vec.with_capacity(inflight)
+        let read_pos = total_read
+        let hit_footer = false
+        while batch.len() < inflight {
+            if !fr.fill(4)? {
+                if fr.buf.len() == 0 {
+                    break
+                }
+                fail .Truncated
+            }
+            if std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.INDEX_MAGIC) {
+                hit_footer = true
+                break
+            }
+            if !std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.BLOCK_MAGIC) {
+                fail .BadMagic
+            }
+            if !fr.fill(40)? {
+                fail .Truncated
+            }
+            let bh = ontzip.container.BlockHeader.decode(fr.buf.view_of()[0..40])?
+            fr.buf.consume(40)
+            if bh.seq != read_seq + batch.len().to_u32() {
+                fail .Invalid { reason: "block sequence mismatch" }
+            }
+            if !ontzip.container.block_raw_len_ok(fh, bh) {
+                fail .Invalid { reason: "raw length exceeds block size" }
+            }
+            let cl: u32 = bh.comp_len
+            let cl64 = cl.to_u64()
+            let comp = std.bytes.Bytes.with_capacity(if cl64 == 0 { 64 } else { cl64 })
+            sum_comp_cap += comp.cap()
+            if !fr.read_payload(mut comp, cl64)? {
+                fail .Truncated
+            }
+            sum_heavy += block_overhead(bh.codec, comp.view_of())
+            batch.push(Frame { header: bh, offset: read_pos, comp: comp })
+            read_pos += 40 + cl64
+        }
+        total_read = read_pos
+        let batch_len = batch.len()
+        read_seq += batch_len.to_u32()
+        if batch_len > 0 {
+            for i in 0..batch.len() {
+                let bh = batch[i].header
+                let cl: u32 = bh.comp_len
+                let rl: u32 = bh.raw_len
+                let c: u8 = bh.codec
+                entries.push(ontzip.container.IndexEntry {
+                    offset: batch[i].offset,
+                    comp_len: cl,
+                    raw_len: rl,
+                    raw_crc32c: bh.raw_crc32c,
+                    codec: c,
+                    flags: bh.flags,
+                })
+            }
+            let werr: std.Option<ontzip.codec.CodecError> = .None
+            let wio: std.Option<std.sys.IoError> = .None
+            scope {
+                let t: std.tasks.Task<(), std.tasks.NoError> = fork {
+                    std.tasks.for_n_unordered(batch_len, inflight, |i| {
+                        let f = batch[i]
+                        let need = ontzip.codec.round_cap(f.header.raw_len.to_u64())
+                        let raw = std.sync.Shared.with_mutex<Vec<std.bytes.Bytes>, std.bytes.Bytes>(raw_pool, |mut st| {
+                            if st.len() > 0 {
+                                st.pop() ?? std.bytes.Bytes.with_capacity(need)
+                            } else {
+                                std.bytes.Bytes.with_capacity(need)
+                            }
+                        })
+                        let dec_res: Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError> = try {
+                            Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>.Ok(decode_block_slice_hw_into(f.header, f.comp, move raw, has_ref, r)?)
+                        } catch { e => Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>.Err(e) }
+                        let _ = sk.send((i, dec_res))
+                    })
+                }
+                let items: Vec<(u64, Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>)> = Vec.with_capacity(batch_len)
+                let next_write: u64 = 0
+                let got: u64 = 0
+                while got < batch_len {
+                    let item = ch.recv() ?? (0u64, Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>.Err(ontzip.codec.CodecError.Truncated))
+                    items.push(item)
+                    got += 1
+                    let progressed = true
+                    while progressed {
+                        progressed = false
+                        let j: u64 = 0
+                        while j < items.len() {
+                            if items[j].0 == next_write {
+                                let (_, dec_res) = items.swap_remove(j) ?? (0u64, Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>.Err(ontzip.codec.CodecError.Truncated))
+                                match dec_res {
+                                    Result.Ok(dec) => {
+                                        let keep = match werr {
+                                            .None => true
+                                            .Some(_) => false
+                                        }
+                                        if keep {
+                                            if dec.seq != seq {
+                                                werr = .Some(ontzip.codec.CodecError.Invalid { reason: "decoded sequence mismatch" })
+                                            } else {
+                                                let _wok = try { sink.write_all(dec.raw)?; true } catch { e => { wio = .Some(e); false } }
+                                                let rl = dec.raw.len()
+                                                total_raw += rl
+                                                sum_raw_cap += dec.raw.cap()
+                                                std.sync.Shared.with_mutex<Vec<std.bytes.Bytes>, ()>(raw_pool, |mut st| {
+                                                    st.push(dec.raw)
+                                                })
+                                                seq += 1
+                                            }
+                                        }
+                                    }
+                                    Result.Err(e) => { werr = .Some(e) }
+                                }
+                                next_write += 1
+                                progressed = true
+                                break
+                            }
+                            j += 1
+                        }
+                    }
+                }
+                std.tasks.Task.join_ok(move t)
+            }
+            match wio {
+                .Some(e) => { fail e }
+                .None => {}
+            }
+            match werr {
+                .Some(e) => { fail e }
+                .None => {}
+            }
+            cap_blocks += batch_len
+            let per_block = sum_raw_cap / cap_blocks + sum_comp_cap / cap_blocks + sum_heavy / cap_blocks
+            if per_block > 0 {
+                let cap = INFLIGHT_BUDGET / per_block
+                let max_inf: u64 = max_inflight(bs)
+                let ni = if threads >= 4 {
+                    std.num.min(max_inf, cap)
+                } else {
+                    std.num.min(threads, std.num.min(max_inf, cap))
+                }
+                inflight = if ni < 1 { 1 } else { ni }
+            }
+        }
+        if hit_footer {
+            footer_seen = true
+            break
+        }
+        if batch_len == 0 {
+            break
+        }
+    }
+    if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+        if !footer_seen {
+            fail .Truncated
+        }
+        let footer_buf = std.bytes.Bytes.with_capacity(1024)
+        footer_buf.push_bytes(fr.buf)
+        while !fr.eof {
+            let n = fr.src.read_more_max(mut footer_buf, 65_536)?
+            if n == 0 { fr.eof = true }
+        }
+        let footer = ontzip.container.decode_footer(footer_buf)?
+        total_read += footer_buf.len()
+        if footer.total_len != total_read {
+            fail .Invalid { reason: "footer total length mismatch" }
+        }
+        if footer.entries.len() != entries.len() {
+            fail .Invalid { reason: "footer block count mismatch" }
+        }
+        for i in 0..entries.len() {
+            let a = entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                fail .Invalid { reason: "footer entry mismatch" }
+            }
+        }
+    } else {
+        if footer_seen {
+            fail .Invalid { reason: "unexpected footer" }
+        }
+        if fr.buf.len() != 0 {
+            fail .Invalid { reason: "trailing bytes" }
+        }
+    }
+    DecodeStats { raw_bytes: total_raw, comp_bytes: total_read, blocks: entries.len() }
+}
+
+/// Split an in-memory buffer into block ranges, aligned to record boundaries for ONTR/FASTQ.
+pub fn split_ranges(raw: [u8], format: u8, block_size: u64) -> Vec<Range> fails { ontzip.codec.CodecError } {
+    split_ranges_cap(raw, format, block_size, 0)?
+}
+
+/// Split ranges with an optional maximum raw block length (0 = unlimited).
+pub fn split_ranges_cap(raw: [u8], format: u8, block_size: u64, max_raw: u64) -> Vec<Range> fails { ontzip.codec.CodecError } {
+    let ranges = Vec.new()
+    let n = raw.len()
+    if n == 0 {
+        return ranges
+    }
+    if format == ontzip.codec.FORMAT_ONTR {
+        if n < 16 {
+            fail .Invalid { reason: "truncated ONTR header" }
+        }
+        if !std.bytes.eq(raw[0..4], b"ONTR") {
+            fail .Invalid { reason: "bad ONTR magic" }
+        }
+        if ontzip.container.read_u32_le(raw, 4) != 1 {
+            fail .Invalid { reason: "unsupported ONTR version" }
+        }
+        let pos: u64 = 16
+        let block_start: u64 = 0
+        let seq: u32 = 0
+        loop {
+            if pos == n {
+                if pos > block_start {
+                    ranges.push(Range { seq: seq, off: block_start, len: pos - block_start })
+                }
+                break
+            }
+            if pos + 54 > n {
+                fail .Invalid { reason: "truncated ONTR record metadata" }
+            }
+            let n_samples = ontzip.container.read_u32_le(raw, pos + 50)
+            let rec_len = 54 + n_samples.to_u64() * 2
+            if pos + rec_len > n {
+                fail .Invalid { reason: "truncated ONTR record samples" }
+            }
+            if max_raw > 0 && rec_len > max_raw {
+                fail .TooLarge
+            }
+            if max_raw > 0 && pos > block_start && (pos - block_start) + rec_len > max_raw {
+                ranges.push(Range { seq: seq, off: block_start, len: pos - block_start })
+                block_start = pos
+                seq += 1
+            }
+            pos += rec_len
+            if pos - block_start >= block_size {
+                ranges.push(Range { seq: seq, off: block_start, len: pos - block_start })
+                block_start = pos
+                seq += 1
+            }
+        }
+        return ranges
+    }
+    if format == ontzip.codec.FORMAT_FASTQ {
+        let pos: u64 = 0
+        let block_start: u64 = 0
+        let seq: u32 = 0
+        loop {
+            if pos == n {
+                if pos > block_start {
+                    ranges.push(Range { seq: seq, off: block_start, len: pos - block_start })
+                }
+                break
+            }
+            let p: u64 = pos
+            let lines: u64 = 0
+            let ended_nl = false
+            let seq_len: u64 = 0
+            while lines < 4 {
+                if p >= n {
+                    break
+                }
+                let nl = std.bytes.find_byte(raw, p, n, '\n')
+                if nl < n {
+                    if lines == 1 {
+                        seq_len = nl - p
+                    }
+                    p = nl + 1
+                    lines += 1
+                    ended_nl = true
+                } else {
+                    if lines == 1 {
+                        seq_len = n - p
+                    }
+                    p = n
+                    lines += 1
+                    ended_nl = false
+                }
+            }
+            if lines == 3 && ended_nl && p >= n && seq_len == 0 {
+                lines = 4
+            }
+            if lines < 4 {
+                fail .Invalid { reason: "truncated FASTQ record" }
+            }
+            pos = p
+            if pos - block_start >= block_size {
+                ranges.push(Range { seq: seq, off: block_start, len: pos - block_start })
+                block_start = pos
+                seq += 1
+            }
+        }
+        return ranges
+    }
+    let off: u64 = 0
+    let seq: u32 = 0
+    while off < n {
+        let len = std.num.min(block_size, n - off)
+        ranges.push(Range { seq: seq, off: off, len: len })
+        off += len
+        seq += 1
+    }
+    ranges
+}
+
+/// In-memory parallel decode of a complete container (used by bench).
+pub fn decode_container_parallel(data: [u8], threads: u64) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    decode_container_parallel_impl(data, threads, false, ontzip.fastq.refref.empty_reference())?
+}
+
+pub fn decode_container_parallel_ref(data: [u8], threads: u64, r: ontzip.fastq.refref.Reference) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    decode_container_parallel_impl(data, threads, true, r)?
+}
+
+priv fn decode_container_parallel_impl(data: [u8], threads: u64, has_ref: bool, r: ontzip.fastq.refref.Reference) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if data.len() < 16 {
+        fail .Truncated
+    }
+    let fh = ontzip.container.FileHeader.decode(data[0..16])?
+    let frames = Vec.new()
+    let entries = Vec.new()
+    let pos: u64 = 16
+    let seq: u32 = 0
+    loop {
+        if pos == data.len() {
+            break
+        }
+        if pos + 4 > data.len() {
+            fail .Truncated
+        }
+        if std.bytes.eq(data[pos..pos + 4], ontzip.container.INDEX_MAGIC) {
+            break
+        }
+        if !std.bytes.eq(data[pos..pos + 4], ontzip.container.BLOCK_MAGIC) {
+            fail .BadMagic
+        }
+        if pos + 40 > data.len() {
+            fail .Truncated
+        }
+        let bh = ontzip.container.BlockHeader.decode(data[pos..pos + 40])?
+        if bh.seq != seq {
+            fail .Invalid { reason: "block sequence mismatch" }
+        }
+        if !ontzip.container.block_raw_len_ok(fh, bh) {
+            fail .Invalid { reason: "raw length exceeds block size" }
+        }
+        let cl: u32 = bh.comp_len
+        let cl64 = cl.to_u64()
+        if pos + 40 + cl64 > data.len() {
+            fail .Truncated
+        }
+        frames.push(FrameSlice { header: bh, offset: pos, comp_off: pos + 40, comp_len: cl64 })
+        let rl: u32 = bh.raw_len
+        let c: u8 = bh.codec
+        entries.push(ontzip.container.IndexEntry {
+            offset: pos,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: bh.raw_crc32c,
+            codec: c,
+            flags: bh.flags,
+        })
+        pos += 40 + cl64
+        seq += 1
+    }
+    if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+        if pos >= data.len() {
+            fail .Truncated
+        }
+        let footer = ontzip.container.decode_footer(data[pos..])?
+        if footer.total_len != data.len() {
+            fail .Invalid { reason: "footer total length mismatch" }
+        }
+        if footer.entries.len() != entries.len() {
+            fail .Invalid { reason: "footer block count mismatch" }
+        }
+        for i in 0..entries.len() {
+            let a = entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                fail .Invalid { reason: "footer entry mismatch" }
+            }
+        }
+    } else if pos != data.len() {
+        fail .Invalid { reason: "trailing bytes" }
+    }
+    let is_cons = false
+    if frames.len() > 0 {
+        let f0 = frames[0]
+        if f0.comp_len >= 5 && data[f0.comp_off] == 'F' && data[f0.comp_off + 1] == 'Q' && data[f0.comp_off + 2] == 'Z' && data[f0.comp_off + 3] == '5' {
+            is_cons = true
+        }
+    }
+    if is_cons {
+        let out = std.bytes.Bytes.with_capacity(data.len())
+        let dict = ontzip.fastq.cons.ConsDict.empty()
+        let shared_smix = ontzip.fastq.cons.SMix.new(0)
+        for i in 0..frames.len() {
+            let f = frames[i]
+            let comp = data[f.comp_off..f.comp_off + f.comp_len]
+            let is_fqz5 = comp.len() >= 5 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '5'
+            let dec = if is_fqz5 {
+                let d = ontzip.container.decode_block_slice_dict_state(f.header, comp, dict, mut shared_smix)?
+                if (comp[4] & 1) != 0 {
+                    dict = ontzip.fastq.cons.extract_dict(comp)?
+                }
+                d
+            } else {
+                ontzip.container.decode_block_slice(f.header, comp)?
+            }
+            out.push_bytes(dec.raw)
+        }
+        return out
+    }
+    let out = std.bytes.Bytes.with_capacity(data.len())
+    let start: u64 = 0
+    while start < frames.len() {
+        let end = std.num.min(start + threads, frames.len())
+        let batch = Vec.with_capacity(end - start)
+        for i in start..end {
+            batch.push(frames[i])
+        }
+        let results: Vec<Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>> = if threads == 1 || batch.len() == 1 {
+            let res = Vec.with_capacity(batch.len())
+            for i in 0..batch.len() {
+                let f = batch[i]
+                let dec_res = if has_ref {
+                    try { decode_ref_block_slice(f.header, data[f.comp_off..f.comp_off + f.comp_len], r)? }
+                } else {
+                    try { ontzip.container.decode_block_slice(f.header, data[f.comp_off..f.comp_off + f.comp_len])? }
+                }
+                res.push(move dec_res)
+            }
+            res
+        } else {
+            if has_ref {
+                std.tasks.par_map(batch, { f => try { decode_ref_block_slice(f.header, data[f.comp_off..f.comp_off + f.comp_len], r)? } })
+            } else {
+                std.tasks.par_map(batch, { f => try { ontzip.container.decode_block_slice(f.header, data[f.comp_off..f.comp_off + f.comp_len])? } })
+            }
+        }
+        for dec_res in move results {
+            let dec = dec_res?
+            out.push_bytes(dec.raw)
+        }
+        start = end
+    }
+    out
+}
+
+@overflow(wrap)
+pub fn fmt_ratio(raw: u64, comp: u64) -> str {
+    if comp == 0 {
+        return "0.000"
+    }
+    let whole = raw / comp
+    let rem = raw % comp
+    let mut_frac = (rem * 1000 + comp / 2) / comp
+    let frac = mut_frac
+    if frac >= 1000 {
+        whole += 1
+        frac = 0
+    }
+    let s = ""
+    s.push_u64(whole)
+    s.push(".")
+    if frac < 10 {
+        s.push("00")
+    } else if frac < 100 {
+        s.push("0")
+    }
+    s.push_u64(frac)
+    s
+}
+
+pub fn fmt_hex32(x: u32) -> str {
+    let digits = "0123456789abcdef"
+    let s = ""
+    let i: u32 = 8
+    while i > 0 {
+        i -= 1
+        let nib = (x >> (i * 4)) & 0xF
+        let at = nib.to_u64()
+        s.push(digits[at..at + 1])
+    }
+    s
+}
+
+pub fn fmt_mbps(bytes: u64, ns: u64) -> str {
+    if ns == 0 {
+        return "0.0"
+    }
+    let mbps = (bytes.to_f64() * 1000.0) / ns.to_f64()
+    let tenths = (mbps * 10.0 + 0.5).to_u64()
+    let s = ""
+    s.push_u64(tenths / 10)
+    s.push(".")
+    s.push_u64(tenths % 10)
+    s
+}
+
+pub fn fmt_mb(bytes: u64) -> str {
+    let tenths = (bytes * 10 + 524_288) / 1_048_576
+    let s = ""
+    s.push_u64(tenths / 10)
+    s.push(".")
+    s.push_u64(tenths % 10)
+    s
+}
+
+priv fn is_pod5_container_prefix(d: [u8]) -> bool {
+    d.len() >= 60 && std.bytes.eq(d[16..20], ontzip.container.BLOCK_MAGIC) && d[20] == ontzip.codec.CODEC_SIGNAL && std.bytes.eq(d[56..60], ontzip.pod5.container.P5MD_MAGIC)
+}
+
+priv fn print_info(path: str, file_size: u64, fh: ontzip.container.FileHeader, entries: Vec<ontzip.container.IndexEntry>, footer_ok: bool, pod5: bool) needs { std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let total_raw: u64 = 0
+    let total_comp: u64 = 0
+    let c0: u64 = 0
+    let c1: u64 = 0
+    let c2: u64 = 0
+    let c3: u64 = 0
+    for e in entries {
+        let rl = e.raw_len.to_u64()
+        let cl = e.comp_len.to_u64()
+        if rl > std.u64.MAX - total_raw || cl > std.u64.MAX - total_comp {
+            fail .Invalid { reason: "index totals overflow" }
+        }
+        total_raw += rl
+        total_comp += cl
+        if e.codec == 0 { c0 += 1 }
+        else if e.codec == 1 { c1 += 1 }
+        else if e.codec == 2 { c2 += 1 }
+        else if e.codec == 3 { c3 += 1 }
+    }
+    let codec: u8 = fh.codec
+    let bs: u32 = fh.block_size
+    let idx_str = if (fh.flags & ontzip.container.FLAG_INDEX) != 0 { "yes" } else { "no" }
+    let foot_str = if footer_ok { "valid" } else { "absent" }
+    let out = ""
+    out.push("file: $path\n")
+    out.push("size: $file_size bytes\n")
+    out.push("format: ONTZ v1\n")
+    if pod5 {
+        out.push("codec: pod5 ($codec)\n")
+        out.push("pod5: yes\n")
+    } else {
+        out.push("codec: ${ontzip.codec.codec_name(codec)} ($codec)\n")
+    }
+    out.push("flags: ${fh.flags} (index: $idx_str)\n")
+    out.push("block_size: $bs\n")
+    out.push("blocks: ${entries.len()}\n")
+    out.push("raw_bytes: $total_raw\n")
+    out.push("payload_bytes: $total_comp\n")
+    out.push("ratio: ${fmt_ratio(total_raw, file_size)}x (raw/container)\n")
+    out.push("codec_blocks: store=$c0 signal=$c1 fastq=$c2 delta=$c3\n")
+    out.push("footer: $foot_str\n")
+    out.push("blocks:\n")
+    for i in 0..entries.len() {
+        let e = entries[i]
+        out.push("  seq=$i offset=${e.offset} codec=${ontzip.codec.codec_name(e.codec)} flags=${e.flags} raw=${e.raw_len} comp=${e.comp_len} crc=${fmt_hex32(e.raw_crc32c)}\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+pub fn cmd_info(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if path == "-" || path == "" {
+        let data = std.bytes.Bytes.with_capacity(65_536)
+        loop {
+            let n = std.sys.Stdio.read_in(mut data)?
+            if n == 0 { break }
+        }
+        if data.len() < 16 {
+            fail .Truncated
+        }
+        let fh = ontzip.container.FileHeader.decode(data.view_of()[0..16])?
+        let entries = Vec.new()
+        let pos: u64 = 16
+        let seq: u32 = 0
+        let footer_offset: u64 = 0
+        let has_footer = false
+        loop {
+            if pos >= data.len() {
+                break
+            }
+            if data.len() - pos < 4 {
+                fail .Truncated
+            }
+            if std.bytes.eq(data.view_of()[pos..pos + 4], ontzip.container.INDEX_MAGIC) {
+                footer_offset = pos
+                has_footer = true
+                break
+            }
+            if !std.bytes.eq(data.view_of()[pos..pos + 4], ontzip.container.BLOCK_MAGIC) {
+                fail .BadMagic
+            }
+            if data.len() - pos < 40 {
+                fail .Truncated
+            }
+            let bh = ontzip.container.BlockHeader.decode(data.view_of()[pos..pos + 40])?
+            if bh.seq != seq {
+                fail .Invalid { reason: "block sequence mismatch" }
+            }
+            let cl: u32 = bh.comp_len
+            let rl: u32 = bh.raw_len
+            let c: u8 = bh.codec
+            entries.push(ontzip.container.IndexEntry {
+                offset: pos,
+                comp_len: cl,
+                raw_len: rl,
+                raw_crc32c: bh.raw_crc32c,
+                codec: c,
+                flags: bh.flags,
+            })
+            if cl.to_u64() > data.len() - pos - 40 {
+                fail .Truncated
+            }
+            pos += 40 + cl.to_u64()
+            seq += 1
+        }
+        let footer_ok = false
+        if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+            if !has_footer {
+                fail .Truncated
+            }
+            let footer = ontzip.container.decode_footer(data.view_of()[footer_offset..])?
+            if footer.total_len != data.len() {
+                fail .Invalid { reason: "footer total length mismatch" }
+            }
+            if footer.entries.len() != entries.len() {
+                fail .Invalid { reason: "footer block count mismatch" }
+            }
+            for i in 0..entries.len() {
+                let a = entries[i]
+                let b = footer.entries[i]
+                if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                    || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                    fail .Invalid { reason: "footer entry mismatch" }
+                }
+            }
+            footer_ok = true
+        } else {
+            if has_footer {
+                fail .Invalid { reason: "unexpected footer" }
+            }
+            if pos != data.len() {
+                fail .Invalid { reason: "trailing bytes" }
+            }
+        }
+        let is_pod5 = is_pod5_container_prefix(data.view_of())
+        print_info("-", data.len(), fh, entries, footer_ok, is_pod5)?
+        return 0
+    }
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let file_size = std.sys.Fs.size(fd)?
+    if file_size < 16 {
+        fail .Truncated
+    }
+    let hbuf = std.bytes.Bytes.with_capacity(16)
+    let hn = std.sys.Fs.read_at(fd, 0, 16, mut hbuf)?
+    if hn < 16 {
+        fail .Truncated
+    }
+    let fh = ontzip.container.FileHeader.decode(hbuf)?
+    let pbuf = std.bytes.Bytes.with_capacity(60)
+    let pn = std.sys.Fs.read_at(fd, 0, 60, mut pbuf)?
+    let is_pod5 = pn >= 60 && is_pod5_container_prefix(pbuf.view_of())
+    let entries = Vec.new()
+    let pos: u64 = 16
+    let seq: u32 = 0
+    let footer_offset: u64 = 0
+    let has_footer = false
+    let magic_buf = std.bytes.Bytes.with_capacity(4)
+    let bh_buf = std.bytes.Bytes.with_capacity(40)
+    loop {
+        if pos >= file_size {
+            break
+        }
+        if file_size - pos < 4 {
+            fail .Truncated
+        }
+        magic_buf.clear()
+        let mn = std.sys.Fs.read_at(fd, pos, 4, mut magic_buf)?
+        if mn < 4 {
+            fail .Truncated
+        }
+        if std.bytes.eq(magic_buf, ontzip.container.INDEX_MAGIC) {
+            footer_offset = pos
+            has_footer = true
+            break
+        }
+        if !std.bytes.eq(magic_buf, ontzip.container.BLOCK_MAGIC) {
+            fail .BadMagic
+        }
+        if file_size - pos < 40 {
+            fail .Truncated
+        }
+        bh_buf.clear()
+        let bn = std.sys.Fs.read_at(fd, pos, 40, mut bh_buf)?
+        if bn < 40 {
+            fail .Truncated
+        }
+        let bh = ontzip.container.BlockHeader.decode(bh_buf)?
+        if bh.seq != seq {
+            fail .Invalid { reason: "block sequence mismatch" }
+        }
+        let cl: u32 = bh.comp_len
+        let rl: u32 = bh.raw_len
+        let c: u8 = bh.codec
+        entries.push(ontzip.container.IndexEntry {
+            offset: pos,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: bh.raw_crc32c,
+            codec: c,
+            flags: bh.flags,
+        })
+        if cl.to_u64() > file_size - pos - 40 {
+            fail .Truncated
+        }
+        pos += 40 + cl.to_u64()
+        seq += 1
+    }
+    let footer_ok = false
+    if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+        if !has_footer {
+            fail .Truncated
+        }
+        let fhdr = std.bytes.Bytes.with_capacity(12)
+        let fhn = std.sys.Fs.read_at(fd, footer_offset, 12, mut fhdr)?
+        if fhn < 12 {
+            fail .Truncated
+        }
+        if !std.bytes.eq(fhdr.view_of()[0..4], ontzip.container.INDEX_MAGIC) {
+            fail .BadMagic
+        }
+        let n_blocks = ontzip.container.read_u64_le(fhdr, 4)
+        if n_blocks > (std.u64.MAX - 32) / 24 {
+            fail .BadHeader { reason: "footer overflow" }
+        }
+        let flen = 32 + 24 * n_blocks
+        if footer_offset > file_size || flen > file_size - footer_offset {
+            fail .Invalid { reason: "footer length mismatch" }
+        }
+        if flen != file_size - footer_offset {
+            fail .Invalid { reason: "footer length mismatch" }
+        }
+        let fbuf = std.bytes.Bytes.with_capacity(flen)
+        let fbn = std.sys.Fs.read_at(fd, footer_offset, flen, mut fbuf)?
+        if fbn < flen {
+            fail .Truncated
+        }
+        let footer = ontzip.container.decode_footer(fbuf)?
+        if footer.total_len != file_size {
+            fail .Invalid { reason: "footer total length mismatch" }
+        }
+        if footer.entries.len() != entries.len() {
+            fail .Invalid { reason: "footer block count mismatch" }
+        }
+        for i in 0..entries.len() {
+            let a = entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                fail .Invalid { reason: "footer entry mismatch" }
+            }
+        }
+        footer_ok = true
+    } else {
+        if has_footer {
+            fail .Invalid { reason: "unexpected footer" }
+        }
+        if pos != file_size {
+            fail .Invalid { reason: "trailing bytes" }
+        }
+    }
+    print_info(path, file_size, fh, entries, footer_ok, is_pod5)?
+    0
+}
+
+pub fn bench_decode_breakdown(data: [u8]) -> str fails { ontzip.codec.CodecError } {
+    let _fh = ontzip.container.FileHeader.decode(data[0..16])?
+    let pos: u64 = 16
+    let n_parse: u64 = 0
+    let n_codec: u64 = 0
+    let n_comp_crc: u64 = 0
+    let n_raw_crc: u64 = 0
+    let n_raw_xxh: u64 = 0
+    let total_raw: u64 = 0
+    let total_comp: u64 = 0
+    let blocks: u64 = 0
+    let sink: u64 = 0
+    let dict = ontzip.fastq.cons.ConsDict.empty()
+    let shared_smix = ontzip.fastq.cons.SMix.new(0)
+    loop {
+        if pos == data.len() { break }
+        if pos + 4 > data.len() { fail .Truncated }
+        if std.bytes.eq(data[pos..pos + 4], ontzip.container.INDEX_MAGIC) { break }
+        if pos + 40 > data.len() { fail .Truncated }
+        let t0 = std.perf.now_ns()
+        let bh = ontzip.container.BlockHeader.decode(data[pos..pos + 40])?
+        let cl = bh.comp_len.to_u64()
+        if pos + 40 + cl > data.len() { fail .Truncated }
+        let comp = data[pos + 40..pos + 40 + cl]
+        let t1 = std.perf.now_ns()
+        n_parse += t1 - t0
+        let raw_len = bh.raw_len.to_u64()
+        let raw = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(raw_len))
+        let t2 = std.perf.now_ns()
+        let is_fqz5 = comp.len() >= 5 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '5'
+        if is_fqz5 {
+            ontzip.codec.decode_into_dict_state(bh.codec, comp, raw_len, dict, mut shared_smix, mut raw)?
+            if (comp[4] & 1) != 0 {
+                dict = ontzip.fastq.cons.extract_dict(comp)?
+            }
+        } else {
+            ontzip.codec.decode_into(bh.codec, comp, raw_len, mut raw)?
+        }
+        let t3 = std.perf.now_ns()
+        n_codec += t3 - t2
+        let t4 = std.perf.now_ns()
+        let cc = ontzip.checksum.crc32c(comp)
+        let t5 = std.perf.now_ns()
+        n_comp_crc += t5 - t4
+        let t6 = std.perf.now_ns()
+        let rc = ontzip.checksum.crc32c(raw)
+        let t7 = std.perf.now_ns()
+        n_raw_crc += t7 - t6
+        let t8 = std.perf.now_ns()
+        let rx = ontzip.checksum.xxh64_default(raw)
+        let t9 = std.perf.now_ns()
+        n_raw_xxh += t9 - t8
+        sink ^= cc.to_u64() ^ rc.to_u64() ^ rx
+        total_raw += raw.len()
+        total_comp += cl
+        blocks += 1
+        pos += 40 + cl
+    }
+    let out = ""
+    out.push("breakdown (${blocks} blocks, raw=$total_raw, comp=$total_comp, sink=$sink):\n")
+    out.push("  parse: ${fmt_mbps(total_raw, n_parse)} MB/s (${n_parse} ns)\n")
+    out.push("  codec_decode: ${fmt_mbps(total_raw, n_codec)} MB/s (${n_codec} ns)\n")
+    out.push("  comp_crc32c: ${fmt_mbps(total_comp, n_comp_crc)} MB/s (${n_comp_crc} ns)\n")
+    out.push("  raw_crc32c: ${fmt_mbps(total_raw, n_raw_crc)} MB/s (${n_raw_crc} ns)\n")
+    out.push("  raw_xxh64: ${fmt_mbps(total_raw, n_raw_xxh)} MB/s (${n_raw_xxh} ns)\n")
+    out
+}
+
+pub fn cmd_bench(cfg: BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let raw: std.bytes.Bytes = if cfg.input == "-" || cfg.input == "" {
+        let b = std.bytes.Bytes.with_capacity(1_048_576)
+        loop {
+            let n = std.sys.Stdio.read_in(mut b)?
+            if n == 0 { break }
+        }
+        b
+    } else {
+        let v = std.sys.Fs.read(cfg.input)?
+        std.bytes.Bytes.from_vec(move v)
+    }
+    let format: u8 = if cfg.codec == ontzip.codec.CODEC_SIGNAL {
+        ontzip.codec.FORMAT_ONTR
+    } else if cfg.codec == ontzip.codec.CODEC_FASTQ {
+        ontzip.codec.FORMAT_FASTQ
+    } else if cfg.codec == ontzip.codec.CODEC_AUTO {
+        detect_format_full(raw)
+    } else {
+        ontzip.codec.FORMAT_GENERIC
+    }
+    if cfg.codec == ontzip.codec.CODEC_POD5 || format == ontzip.codec.FORMAT_POD5 {
+        return ontzip.pod5.container.bench(move raw, cfg.block_size, cfg.threads, cfg.signal_mode)?
+    }
+    let header_block_size: u32 = cfg.block_size
+    let max_raw: u64 = 0
+    if format == ontzip.codec.FORMAT_ONTR {
+        let max_rec = ontr_max_record(raw)?
+        if max_rec > ontzip.container.MAX_DECODE_RAW.to_u64() {
+            fail .TooLarge
+        }
+        let need = if max_rec > cfg.block_size.to_u64() { max_rec } else { cfg.block_size.to_u64() }
+        let hb = if need > ontzip.container.MAX_BLOCK_SIZE.to_u64() {
+            ontzip.container.MAX_BLOCK_SIZE.to_u64()
+        } else {
+            need
+        }
+        header_block_size = hb.to_u32()
+        max_raw = header_block_size.to_u64() + ontzip.container.ONTR_EXTENSION_CAP
+    }
+    let ranges = split_ranges_cap(raw, format, cfg.block_size.to_u64(), max_raw)?
+    let flags: u8 = if format != ontzip.codec.FORMAT_GENERIC { ontzip.container.BLOCK_FLAG_RECORD_ALIGNED } else { 0 }
+    let fh = ontzip.container.FileHeader.make(cfg.codec, ontzip.container.FLAG_INDEX, header_block_size)?
+    // single-thread encode
+    let c1 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    fh.encode(mut c1)
+    let e1 = Vec.new()
+    let t0 = std.perf.now_ns()
+    for i in 0..ranges.len() {
+        let rg = ranges[i]
+        let eb = ontzip.container.encode_block_mode(rg.seq, cfg.codec, format, raw.view_of()[rg.off..rg.off + rg.len], flags, cfg.signal_mode)?
+        let entry = ontzip.container.append_block(mut c1, eb)
+        e1.push(entry)
+    }
+    let total_len1 = c1.len() + ontzip.container.footer_len(e1.len())
+    ontzip.container.encode_footer(e1, total_len1, mut c1)
+    let t1 = std.perf.now_ns()
+    let enc_single_ns = t1 - t0
+    // single-thread decode
+    let t2 = std.perf.now_ns()
+    let d1 = ontzip.container.decode_container_bytes(c1)?
+    let t3 = std.perf.now_ns()
+    let dec_single_ns = t3 - t2
+    let bd = if cfg.breakdown { bench_decode_breakdown(c1)? } else { "" }
+    let ok1 = d1.len() == raw.len() && std.bytes.eq(d1, raw)
+        && ontzip.checksum.crc32c(d1) == ontzip.checksum.crc32c(raw)
+        && ontzip.checksum.xxh64_default(d1) == ontzip.checksum.xxh64_default(raw)
+    // multi-thread encode
+    let c2 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    fh.encode(mut c2)
+    let e2 = Vec.new()
+    let data: [u8] = raw.view_of()
+    let t4 = std.perf.now_ns()
+    let start: u64 = 0
+    while start < ranges.len() {
+        let end = std.num.min(start + cfg.threads, ranges.len())
+        let batch = Vec.with_capacity(end - start)
+        for i in start..end {
+            batch.push(ranges[i])
+        }
+        let cdc = cfg.codec
+        let fmt = format
+        let flg = flags
+        let sm = cfg.signal_mode
+        let results: Vec<Result<(Range, ontzip.container.EncodedBlock), ontzip.codec.CodecError>> = if cfg.threads == 1 || batch.len() == 1 {
+            let res = Vec.with_capacity(batch.len())
+            for i in 0..batch.len() {
+                let rg = batch[i]
+                let r = try {
+                    let eb = ontzip.container.encode_block_mode(rg.seq, cdc, fmt, data[rg.off..rg.off + rg.len], flg, sm)?
+                    (rg, eb)
+                }
+                res.push(move r)
+            }
+            res
+        } else {
+            std.tasks.par_map(batch, { rg => try {
+                let eb = ontzip.container.encode_block_mode(rg.seq, cdc, fmt, data[rg.off..rg.off + rg.len], flg, sm)?
+                (rg, eb)
+            } })
+        }
+        for r in move results {
+            let (_, eb) = r?
+            let entry = ontzip.container.append_block(mut c2, eb)
+            e2.push(entry)
+        }
+        start = end
+    }
+    let total_len2 = c2.len() + ontzip.container.footer_len(e2.len())
+    ontzip.container.encode_footer(e2, total_len2, mut c2)
+    let t5 = std.perf.now_ns()
+    let enc_multi_ns = t5 - t4
+    // multi-thread decode
+    let t6 = std.perf.now_ns()
+    let d2 = decode_container_parallel(c2, cfg.threads)?
+    let t7 = std.perf.now_ns()
+    let dec_multi_ns = t7 - t6
+    let ok2 = d2.len() == raw.len() && std.bytes.eq(d2, raw)
+        && ontzip.checksum.crc32c(d2) == ontzip.checksum.crc32c(raw)
+        && ontzip.checksum.xxh64_default(d2) == ontzip.checksum.xxh64_default(raw)
+    let same_container = std.bytes.eq(c1, c2)
+    let rt_str = if ok1 && ok2 && same_container { "OK" } else { "FAIL" }
+    let c0: u64 = 0
+    let c1n: u64 = 0
+    let c2n: u64 = 0
+    let c3n: u64 = 0
+    for e in e1 {
+        if e.codec == 0 { c0 += 1 }
+        else if e.codec == 1 { c1n += 1 }
+        else if e.codec == 2 { c2n += 1 }
+        else if e.codec == 3 { c3n += 1 }
+    }
+    let out = ""
+    out.push("bench: ${cfg.input}\n")
+    out.push("codec: ${ontzip.codec.codec_name(cfg.codec)} (requested)\n")
+    out.push("signal_mode: ${ontzip.codec.signal_mode_name(cfg.signal_mode)}\n")
+    out.push("block_size: ${cfg.block_size}\n")
+    out.push("blocks: ${ranges.len()}\n")
+    out.push("raw_bytes: ${raw.len()}\n")
+    out.push("container_bytes: ${c1.len()}\n")
+    out.push("ratio: ${fmt_ratio(raw.len(), c1.len())}x\n")
+    out.push("codec_blocks: store=$c0 signal=$c1n fastq=$c2n delta=$c3n\n")
+    out.push("single_thread: enc ${fmt_mbps(raw.len(), enc_single_ns)} MB/s, dec ${fmt_mbps(raw.len(), dec_single_ns)} MB/s\n")
+    out.push("multi_thread (${cfg.threads}): enc ${fmt_mbps(raw.len(), enc_multi_ns)} MB/s, dec ${fmt_mbps(raw.len(), dec_multi_ns)} MB/s\n")
+    out.push("peak_rss: ${fmt_mb(std.perf.peak_rss_bytes() ?? 0)} MB\n")
+    out.push("round_trip: $rt_str (CRC32C + XXH64 + memcmp)\n")
+    if cfg.breakdown {
+        out.push(bd)
+    }
+    std.sys.Stdio.write_out(out)?
+    if ok1 && ok2 && same_container { 0 } else { 1 }
+}
+
+
+pub fn cmd_bench_ref(cfg: BenchConfig, r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let raw: std.bytes.Bytes = if cfg.input == "-" || cfg.input == "" {
+        let b = std.bytes.Bytes.with_capacity(1_048_576)
+        loop {
+            let n = std.sys.Stdio.read_in(mut b)?
+            if n == 0 { break }
+        }
+        b
+    } else {
+        let v = std.sys.Fs.read(cfg.input)?
+        std.bytes.Bytes.from_vec(move v)
+    }
+    let format = ontzip.codec.FORMAT_FASTQ
+    let ranges = split_ranges(raw, format, cfg.block_size.to_u64())?
+    let flags: u8 = ontzip.container.BLOCK_FLAG_RECORD_ALIGNED
+    let fh = ontzip.container.FileHeader.make(ontzip.codec.CODEC_FASTQ, ontzip.container.FLAG_INDEX, cfg.block_size)?
+    let c1 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    fh.encode(mut c1)
+    let e1 = Vec.new()
+    let t0 = std.perf.now_ns()
+    for i in 0..ranges.len() {
+        let rg = ranges[i]
+        let eb = encode_ref_block(rg.seq, raw.view_of()[rg.off..rg.off + rg.len], flags, r, idx)?
+        let entry = ontzip.container.append_block(mut c1, eb)
+        e1.push(entry)
+    }
+    let total_len1 = c1.len() + ontzip.container.footer_len(e1.len())
+    ontzip.container.encode_footer(e1, total_len1, mut c1)
+    let t1 = std.perf.now_ns()
+    let enc_single_ns = t1 - t0
+    let t2 = std.perf.now_ns()
+    let d1 = decode_container_parallel_ref(c1, 1, r)?
+    let t3 = std.perf.now_ns()
+    let dec_single_ns = t3 - t2
+    let ok1 = d1.len() == raw.len() && std.bytes.eq(d1, raw)
+        && ontzip.checksum.crc32c(d1) == ontzip.checksum.crc32c(raw)
+        && ontzip.checksum.xxh64_default(d1) == ontzip.checksum.xxh64_default(raw)
+    let c2 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    fh.encode(mut c2)
+    let e2 = Vec.new()
+    let data: [u8] = raw.view_of()
+    let t4 = std.perf.now_ns()
+    let start: u64 = 0
+    while start < ranges.len() {
+        let end = std.num.min(start + cfg.threads, ranges.len())
+        let batch = Vec.with_capacity(end - start)
+        for i in start..end {
+            batch.push(ranges[i])
+        }
+        let flg = flags
+        let results: Vec<Result<(Range, ontzip.container.EncodedBlock), ontzip.codec.CodecError>> = if cfg.threads == 1 || batch.len() == 1 {
+            let res = Vec.with_capacity(batch.len())
+            for i in 0..batch.len() {
+                let rg = batch[i]
+                let rr = try {
+                    let eb = encode_ref_block(rg.seq, data[rg.off..rg.off + rg.len], flg, r, idx)?
+                    (rg, eb)
+                }
+                res.push(move rr)
+            }
+            res
+        } else {
+            std.tasks.par_map(batch, { rg => try {
+                let eb = encode_ref_block(rg.seq, data[rg.off..rg.off + rg.len], flg, r, idx)?
+                (rg, eb)
+            } })
+        }
+        for rr in move results {
+            let (_, eb) = rr?
+            let entry = ontzip.container.append_block(mut c2, eb)
+            e2.push(entry)
+        }
+        start = end
+    }
+    let total_len2 = c2.len() + ontzip.container.footer_len(e2.len())
+    ontzip.container.encode_footer(e2, total_len2, mut c2)
+    let t5 = std.perf.now_ns()
+    let enc_multi_ns = t5 - t4
+    let t6 = std.perf.now_ns()
+    let d2 = decode_container_parallel_ref(c2, cfg.threads, r)?
+    let t7 = std.perf.now_ns()
+    let dec_multi_ns = t7 - t6
+    let ok2 = d2.len() == raw.len() && std.bytes.eq(d2, raw)
+        && ontzip.checksum.crc32c(d2) == ontzip.checksum.crc32c(raw)
+        && ontzip.checksum.xxh64_default(d2) == ontzip.checksum.xxh64_default(raw)
+    let same_container = std.bytes.eq(c1, c2)
+    let rt_str = if ok1 && ok2 && same_container { "OK" } else { "FAIL" }
+    let c2n: u64 = 0
+    let mapped: u64 = 0
+    let records: u64 = 0
+    let pos: u64 = 16
+    while pos + 40 <= c1.len() {
+        if std.bytes.eq(c1.view_of()[pos..pos + 4], ontzip.container.BLOCK_MAGIC) {
+            let bh = ontzip.container.BlockHeader.decode(c1.view_of()[pos..pos + 40])?
+            let cl = bh.comp_len.to_u64()
+            if pos + 40 + cl > c1.len() { break }
+            if bh.codec == 2 { c2n += 1 }
+            let pay = c1.view_of()[pos + 40..pos + 40 + cl]
+            if pay.len() >= 24 && pay[0] == 'F' && pay[1] == 'Q' && pay[2] == 'Z' && pay[3] == 'R' {
+                records += ontzip.fastq.util.read_u32_le(pay, 16).to_u64()
+                mapped += ontzip.fastq.util.read_u32_le(pay, 20).to_u64()
+            }
+            pos += 40 + cl
+        } else {
+            break
+        }
+    }
+    let out = ""
+    out.push("bench: ${cfg.input}\n")
+    out.push("codec: fastq+ref (requested)\n")
+    out.push("ref_hash: ${r.hash}\n")
+    out.push("ref_len: ${r.total_len}\n")
+    out.push("ref_contigs: ${r.contig_off.len()}\n")
+    out.push("ref_records: mapped=$mapped unmapped=${records - mapped} total=$records\n")
+    out.push("block_size: ${cfg.block_size}\n")
+    out.push("blocks: ${ranges.len()}\n")
+    out.push("raw_bytes: ${raw.len()}\n")
+    out.push("container_bytes: ${c1.len()}\n")
+    out.push("ratio: ${fmt_ratio(raw.len(), c1.len())}x\n")
+    out.push("codec_blocks: store=0 signal=0 fastq=$c2n delta=0\n")
+    out.push("single_thread: enc ${fmt_mbps(raw.len(), enc_single_ns)} MB/s, dec ${fmt_mbps(raw.len(), dec_single_ns)} MB/s\n")
+    out.push("multi_thread (${cfg.threads}): enc ${fmt_mbps(raw.len(), enc_multi_ns)} MB/s, dec ${fmt_mbps(raw.len(), dec_multi_ns)} MB/s\n")
+    out.push("peak_rss: ${fmt_mb(std.perf.peak_rss_bytes() ?? 0)} MB\n")
+    out.push("round_trip: $rt_str (CRC32C + XXH64 + memcmp)\n")
+    std.sys.Stdio.write_out(out)?
+    if ok1 && ok2 && same_container { 0 } else { 1 }
+}
+
+pub fn selftest_check(name: str, ok: bool, mut st: Selftest) needs { std.sys.Stdio } {
+    st.total += 1
+    if ok {
+        st.passed += 1
+        std.sys.Stdio.eprintln("ok   $name")
+    } else {
+        std.sys.Stdio.eprintln("FAIL $name")
+    }
+}
+
+pub fn selftest_roundtrip(codec: u8, data: [u8]) -> bool needs { std.sys.Stdio } {
+    let eb = try {
+        ontzip.container.encode_block(0, codec, ontzip.codec.FORMAT_GENERIC, data, 0)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: encode failed: $e")
+            return false
+        },
+    }
+    let hdr = eb.header()
+    let dec = try {
+        ontzip.container.decode_block(hdr, eb.comp)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: decode failed: $e")
+            return false
+        },
+    }
+    dec.raw.len() == data.len() && std.bytes.eq(dec.raw, data)
+}
+
+pub fn selftest_build_container(codec: u8, data: [u8], block_size: u32) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+    let out = std.bytes.Bytes.with_capacity(data.len() + 1024)
+    let fh = ontzip.container.FileHeader.make(codec, ontzip.container.FLAG_INDEX, block_size)?
+    fh.encode(mut out)
+    let entries = Vec.new()
+    let ranges = split_ranges(data, ontzip.codec.FORMAT_GENERIC, block_size.to_u64())?
+    for i in 0..ranges.len() {
+        let rg = ranges[i]
+        let eb = ontzip.container.encode_block(rg.seq, codec, ontzip.codec.FORMAT_GENERIC, data[rg.off..rg.off + rg.len], 0)?
+        let entry = ontzip.container.append_block(mut out, eb)
+        entries.push(entry)
+    }
+    let total_len = out.len() + ontzip.container.footer_len(entries.len())
+    ontzip.container.encode_footer(entries, total_len, mut out)
+    out
+}
+
+pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, ontzip.bam.zstd.ZstdC } {
+    let st = Selftest { passed: 0, total: 0 }
+    selftest_check("crc32c vector", ontzip.checksum.crc32c(b"123456789") == 0xE306_9283, mut st)
+    selftest_check("xxh64 vector", ontzip.checksum.xxh64_default(b"") == 0xEF46_DB37_51D8_E999, mut st)
+    let pat = std.bytes.Bytes.with_capacity(4096)
+    for i in 0..4096u64 {
+        pat.push_byte(((i * 37 + (i / 7) * 11) % 256).to_u8())
+    }
+    selftest_check("store round-trip", selftest_roundtrip(ontzip.codec.CODEC_STORE, pat), mut st)
+    selftest_check("delta round-trip", selftest_roundtrip(ontzip.codec.CODEC_DELTA, pat), mut st)
+    let empty = std.bytes.Bytes.new()
+    let empty_rejected = try {
+        let _ = ontzip.container.encode_block(0, ontzip.codec.CODEC_STORE, ontzip.codec.FORMAT_GENERIC, empty, 0)?
+        false
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: expected error: $e")
+            true
+        },
+    }
+    selftest_check("empty block rejected", empty_rejected, mut st)
+    let c = try {
+        selftest_build_container(ontzip.codec.CODEC_DELTA, pat, 1024)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: build failed: $e")
+            std.bytes.Bytes.new()
+        },
+    }
+    let dec = try {
+        ontzip.container.decode_container_bytes(c)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: decode failed: $e")
+            std.bytes.Bytes.new()
+        },
+    }
+    selftest_check("container round-trip", dec.len() == pat.len() && std.bytes.eq(dec, pat), mut st)
+    let bad = c.clone()
+    if bad.len() > 60 {
+        bad.set(60, bad.byte(60) ^ 0xFF)
+    }
+    let detected = try {
+        let _ = ontzip.container.decode_container_bytes(bad)?
+        false
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: expected error: $e")
+            true
+        },
+    }
+    selftest_check("corruption detected", detected, mut st)
+    let truncated = c.view_of()[0..c.len() - 1]
+    let trunc_detected = try {
+        let _ = ontzip.container.decode_container_bytes(truncated)?
+        false
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: expected error: $e")
+            true
+        },
+    }
+    selftest_check("truncation detected", trunc_detected, mut st)
+    let empty_c = try {
+        selftest_build_container(ontzip.codec.CODEC_STORE, empty, 1024)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: build failed: $e")
+            std.bytes.Bytes.new()
+        },
+    }
+    let empty_dec = try {
+        ontzip.container.decode_container_bytes(empty_c)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: decode failed: $e")
+            std.bytes.Bytes.new()
+        },
+    }
+    selftest_check("empty container round-trip", empty_dec.len() == 0, mut st)
+    let vcf_raw = std.bytes.of_str("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\nchr1\t10\t.\tA\tG\t.\t.\t.\tGT\t0/1\nchr1\t20\t.\tC\tT\t.\t.\t.\tGT\t1/1\n")
+    let vcf_ok = try {
+        let vc = ontzip.vcf.codec.encode_block(vcf_raw.view_of(), true)?
+        let vd = ontzip.vcf.codec.decode_block(vc.view_of(), vcf_raw.len())?
+        std.bytes.eq(vd.view_of(), vcf_raw.view_of())
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: vcf failed: $e")
+            false
+        },
+    }
+    selftest_check("vcf codec round-trip", vcf_ok, mut st)
+    std.sys.Stdio.eprintln("selftest: ${st.passed}/${st.total} passed")
+    if st.passed == st.total { 0 } else { 1 }
+}
+
+fn peek_is_bam(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    if path == "-" || path == "" {
+        return false
+    }
+    let s = try { Source.open(path)? } catch { std.sys.IoError { .. } => return false }
+    let pk = std.bytes.Bytes.with_capacity(131_072)
+    let n = try { s.read_more_max(mut pk, 131_072)? } catch { std.sys.IoError { .. } => { s.close(); return false } }
+    s.close()
+    n >= 4 && ontzip.bam.bgzf.looks_like_bam(pk.view_of())
+}
+
+fn peek_is_vcf(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    if path == "-" || path == "" {
+        return false
+    }
+    if ontzip.vcf.stream.path_is_vcf(path) {
+        return true
+    }
+    let s = try { Source.open(path)? } catch { std.sys.IoError { .. } => return false }
+    let pk = std.bytes.Bytes.with_capacity(131_072)
+    let n = try { s.read_more_max(mut pk, 131_072)? } catch { std.sys.IoError { .. } => { s.close(); return false } }
+    s.close()
+    n >= 7 && ontzip.vcf.stream.looks_like_vcf(pk.view_of())
+}
+
+pub fn print_usage() needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: ontzip <command> [options]")
+    std.sys.Stdio.eprintln("  enc [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|bam|bam2|vcf|pod5|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [in] [out]")
+    std.sys.Stdio.eprintln("  dec [--threads N] [--ref <ref.fa>] [in] [out]")
+    std.sys.Stdio.eprintln("  info <file>")
+    std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode max|fast|rice|levels|speed|speed-rice] [--ref <ref.fa>] [--block-size N] [--threads N] <file>")
+    std.sys.Stdio.eprintln("  table enc|dec [--mode auto|columnar|fastq] [in] [out]")
+    std.sys.Stdio.eprintln("  selftest")
+    std.sys.Stdio.eprintln("  pod5-to-ontr <in.pod5> <out.ontr> [--stride N] [--limit N]")
+    std.sys.Stdio.eprintln("  in/out omitted or '-' means stdin/stdout")
+}
+
+pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+    if args.len() == 0 {
+        print_usage()
+        return 2
+    }
+    let cmd = args[0]
+    if cmd == "enc" {
+        let cfg = parse_enc_args(args[1..args.len()])?
+        if cfg.ref != "" && cfg.codec != ontzip.codec.CODEC_FASTQ && cfg.codec != ontzip.codec.CODEC_AUTO && cfg.codec != ontzip.codec.CODEC_BAM && cfg.codec != ontzip.codec.CODEC_BAM2 {
+            fail UsageError { msg: "--ref requires --codec fastq, bam or auto" }
+        }
+        if cfg.codec == ontzip.codec.CODEC_BAM {
+            let br = if cfg.ref != "" { ontzip.bam.ref.load_fasta(cfg.ref)? } else { ontzip.bam.ref.empty() }
+            let (src, sink) = open_pair(cfg.input, cfg.output)?
+            let bst = ontzip.bam.stream.encode_prefixed(move src, move sink, std.bytes.Bytes.new(), cfg.block_size, cfg.threads, br)?
+            std.sys.Stdio.eprintln("enc: ${bst.raw_bytes} -> ${bst.comp_bytes} bytes, ${bst.blocks} blocks (bam records=${bst.records})")
+            return 0
+        }
+        if cfg.codec == ontzip.codec.CODEC_BAM2 {
+            let br = if cfg.ref != "" { ontzip.bam.ref.load_fasta(cfg.ref)? } else { ontzip.bam.ref.empty() }
+            let (src, sink) = open_pair(cfg.input, cfg.output)?
+            let bst = ontzip.bam.v2.encode_prefixed(move src, move sink, std.bytes.Bytes.new(), cfg.block_size, cfg.threads, br)?
+            std.sys.Stdio.eprintln("enc: ${bst.raw_bytes} -> ${bst.comp_bytes} bytes, ${bst.blocks} blocks (bam2 records=${bst.records})")
+            return 0
+        }
+        if cfg.codec == ontzip.codec.CODEC_VCF {
+            let (src, sink) = open_pair(cfg.input, cfg.output)?
+            let vst = ontzip.vcf.stream.encode_prefixed(move src, move sink, std.bytes.Bytes.new(), cfg.block_size, cfg.threads)?
+            std.sys.Stdio.eprintln("enc: ${vst.raw_bytes} -> ${vst.comp_bytes} bytes, ${vst.blocks} blocks (vcf records=${vst.records} gzip_input=${vst.gzip_input})")
+            return 0
+        }
+        let ref_r = if cfg.ref != "" { ontzip.fastq.refref.load_fasta(cfg.ref)? } else { ontzip.fastq.refref.empty_reference() }
+        let ref_idx = if cfg.ref != "" { ontzip.fastq.refref.build_index(ref_r)? } else { ontzip.fastq.refref.empty_index() }
+        let (src, sink) = open_pair(cfg.input, cfg.output)?
+        let stats = if cfg.codec == ontzip.codec.CODEC_AUTO {
+            let peek = std.bytes.Bytes.with_capacity(131_072)
+            while peek.len() < 131_072 {
+                let n = try { src.read_more_max(mut peek, 131_072 - peek.len())? } catch { e => { src.close(); sink.close(); fail e } }
+                if n == 0 { break }
+            }
+            if ontzip.pod5.container.is_pod5_magic(peek.view_of()) {
+                if !src.is_stdin && src.path != "" {
+                    ontzip.pod5.container.encode_stream(move src, move sink, cfg.block_size, cfg.threads, cfg.signal_mode)?
+                } else {
+                    loop {
+                        let n = try { src.read_more(mut peek)? } catch { e => { src.close(); sink.close(); fail e } }
+                        if n == 0 { break }
+                    }
+                    src.close()
+                    let st = try { ontzip.pod5.container.encode_bytes(move peek, sink, cfg.block_size, cfg.threads, cfg.signal_mode)? } catch { e => { sink.close(); fail e } }
+                    sink.close()
+                    st
+                }
+            } else if ontzip.bam.bgzf.looks_like_bam(peek.view_of()) {
+                let br = try {
+                    if cfg.ref != "" { ontzip.bam.ref.load_fasta(cfg.ref)? } else { ontzip.bam.ref.empty() }
+                } catch { e => { src.close(); sink.close(); fail e } }
+                let bst = ontzip.bam.stream.encode_prefixed(move src, move sink, move peek, cfg.block_size, cfg.threads, br)?
+                EncodeStats {
+                    raw_bytes: bst.raw_bytes,
+                    comp_bytes: bst.comp_bytes,
+                    blocks: bst.blocks,
+                    store_blocks: 0,
+                    signal_blocks: 0,
+                    fastq_blocks: 0,
+                    delta_blocks: 0,
+                }
+            } else if ontzip.vcf.stream.looks_like_vcf(peek.view_of()) || ontzip.vcf.stream.path_is_vcf(cfg.input) {
+                let vst = ontzip.vcf.stream.encode_prefixed(move src, move sink, move peek, cfg.block_size, cfg.threads)?
+                EncodeStats {
+                    raw_bytes: vst.raw_bytes,
+                    comp_bytes: vst.comp_bytes,
+                    blocks: vst.blocks,
+                    store_blocks: 0,
+                    signal_blocks: 0,
+                    fastq_blocks: 0,
+                    delta_blocks: 0,
+                }
+            } else if cfg.ref != "" {
+                encode_stream_ref_prefixed(move src, move sink, move peek, cfg.codec, cfg.block_size, cfg.threads, cfg.signal_mode, ref_r, ref_idx)?
+            } else {
+                encode_stream_mode_prefixed(move src, move sink, move peek, cfg.codec, cfg.block_size, cfg.threads, cfg.signal_mode)?
+            }
+        } else if cfg.ref != "" {
+            encode_stream_ref(move src, move sink, cfg.codec, cfg.block_size, cfg.threads, cfg.signal_mode, ref_r, ref_idx)?
+        } else if cfg.codec == ontzip.codec.CODEC_POD5 {
+            ontzip.pod5.container.encode_stream(move src, move sink, cfg.block_size, cfg.threads, cfg.signal_mode)?
+        } else {
+            encode_stream_mode(move src, move sink, cfg.codec, cfg.block_size, cfg.threads, cfg.signal_mode)?
+        }
+        std.sys.Stdio.eprintln("enc: ${stats.raw_bytes} -> ${stats.comp_bytes} bytes, ${stats.blocks} blocks (store=${stats.store_blocks} signal=${stats.signal_blocks} fastq=${stats.fastq_blocks} delta=${stats.delta_blocks})")
+        return 0
+    }
+    if cmd == "dec" {
+        let cfg = parse_dec_args(args[1..args.len()])?
+        let ref_r = if cfg.ref != "" { ontzip.fastq.refref.load_fasta(cfg.ref)? } else { ontzip.fastq.refref.empty_reference() }
+        let (src, sink) = open_pair(cfg.input, cfg.output)?
+        let peek = std.bytes.Bytes.with_capacity(64)
+        while peek.len() < 60 {
+            let n = try { src.read_more_max(mut peek, 60 - peek.len())? } catch { e => { src.close(); sink.close(); fail e } }
+            if n == 0 { break }
+        }
+        let stats = if is_pod5_container_prefix(peek.view_of()) {
+            ontzip.pod5.container.decode_prefixed(move src, move sink, move peek, cfg.threads)?
+        } else if peek.len() >= 6 && std.bytes.eq(peek.view_of()[0..4], b"ONTZ") && peek.view_of()[5] == ontzip.codec.CODEC_BAM {
+            let br = try {
+                if cfg.ref != "" { ontzip.bam.ref.load_fasta(cfg.ref)? } else { ontzip.bam.ref.empty() }
+            } catch { e => { src.close(); sink.close(); fail e } }
+            ontzip.bam.stream.decode_prefixed(move src, move sink, move peek, cfg.threads, br)?
+        } else if peek.len() >= 6 && std.bytes.eq(peek.view_of()[0..4], b"ONTZ") && peek.view_of()[5] == ontzip.codec.CODEC_BAM2 {
+            let br = try {
+                if cfg.ref != "" { ontzip.bam.ref.load_fasta(cfg.ref)? } else { ontzip.bam.ref.empty() }
+            } catch { e => { src.close(); sink.close(); fail e } }
+            ontzip.bam.v2.decode_prefixed(move src, move sink, move peek, cfg.threads, br)?
+        } else if peek.len() >= 6 && std.bytes.eq(peek.view_of()[0..4], b"ONTZ") && peek.view_of()[5] == ontzip.codec.CODEC_VCF {
+            ontzip.vcf.stream.decode_prefixed(move src, move sink, move peek, cfg.threads)?
+        } else if cfg.ref != "" {
+            decode_stream_ref_prefixed(move src, move sink, move peek, cfg.threads, ref_r)?
+        } else {
+            decode_stream_prefixed(move src, move sink, move peek, cfg.threads)?
+        }
+        std.sys.Stdio.eprintln("dec: ${stats.comp_bytes} -> ${stats.raw_bytes} bytes, ${stats.blocks} blocks")
+        return 0
+    }
+    if cmd == "info" {
+        let path = parse_info_args(args[1..args.len()])?
+        return cmd_info(path)?
+    }
+    if cmd == "bench" {
+        let cfg = parse_bench_args(args[1..args.len()])?
+        if cfg.codec == ontzip.codec.CODEC_BAM || (cfg.codec == ontzip.codec.CODEC_AUTO && peek_is_bam(cfg.input)) {
+            let br = if cfg.ref != "" { ontzip.bam.ref.load_fasta(cfg.ref)? } else { ontzip.bam.ref.empty() }
+            return ontzip.bam.stream.bench(cfg, br)?
+        }
+        if cfg.codec == ontzip.codec.CODEC_BAM2 {
+            let br = if cfg.ref != "" { ontzip.bam.ref.load_fasta(cfg.ref)? } else { ontzip.bam.ref.empty() }
+            return ontzip.bam.v2.bench(cfg, br)?
+        }
+        if cfg.codec == ontzip.codec.CODEC_VCF || (cfg.codec == ontzip.codec.CODEC_AUTO && peek_is_vcf(cfg.input)) {
+            return ontzip.vcf.stream.bench(cfg)?
+        }
+        if cfg.ref != "" {
+            if cfg.codec != ontzip.codec.CODEC_FASTQ && cfg.codec != ontzip.codec.CODEC_AUTO {
+                fail UsageError { msg: "--ref requires --codec fastq or auto" }
+            }
+            let r = ontzip.fastq.refref.load_fasta(cfg.ref)?
+            let idx = ontzip.fastq.refref.build_index(r)?
+            return cmd_bench_ref(cfg, r, idx)?
+        }
+        return cmd_bench(cfg)?
+    }
+    if cmd == "table" {
+        return ontzip.table.stream.cmd_table(args[1..args.len()])?
+    }
+    if cmd == "selftest" {
+        return cmd_selftest()
+    }
+    if cmd == "pod5-to-ontr" {
+        let in_arg = ""
+        let out_arg = ""
+        let rest = args[1..args.len()]
+        let pi: u64 = 0
+        while pi < rest.len() {
+            let a = rest[pi]
+            if a == "--stride" || a == "--limit" {
+                pi += 2
+            } else if a.starts_with("--") {
+                pi += 1
+            } else if in_arg == "" {
+                in_arg = a.clone()
+                pi += 1
+            } else if out_arg == "" {
+                out_arg = a.clone()
+                pi += 1
+            } else {
+                pi += 1
+            }
+        }
+        if in_arg != "" && out_arg != "" && same_file_path(in_arg, out_arg) {
+            std.sys.Stdio.eprintln("ontzip: input and output are the same file: $in_arg")
+            return 2
+        }
+        let n = match ontzip.pod5.run_pod5_to_ontr(args[1..args.len()]) {
+            .Ok(n) => n
+            .Err(msg) => {
+                std.sys.Stdio.eprintln("ontzip: $msg")
+                return 1
+            }
+        }
+        std.sys.Stdio.eprintln("pod5-to-ontr: ${n} reads")
+        return 0
+    }
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        print_usage()
+        return 0
+    }
+    fail UsageError { msg: "unknown command: $cmd" }
+}
+
+pub fn run(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+    try {
+        dispatch(args)?
+    } catch {
+        UsageError { msg } => {
+            std.sys.Stdio.eprintln("ontzip: $msg")
+            2
+        },
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("ontzip: I/O error")
+            1
+        },
+        e => {
+            std.sys.Stdio.eprintln("ontzip: codec error: $e")
+            1
+        },
+    }
+}

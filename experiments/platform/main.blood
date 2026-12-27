@@ -1,0 +1,8 @@
+namespace ontzip_platform
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let args = std.os.args()
+    provide { std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC } {
+        ontzip.platform.cli.run(args)
+    }
+}

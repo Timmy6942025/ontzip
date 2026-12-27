@@ -1,0 +1,12 @@
+Package {
+    name: "blood_caps"
+    version: "0.1.0"
+    entry: "blood_caps.main"
+    ffi: Ffi {
+        symbols: ["probe_sum_ptr", "probe_scale_ptr"]
+        common: Link {
+            c_sources: ["src/c_probe.c"]
+            c_flags: ["-O3"]
+        }
+    }
+}

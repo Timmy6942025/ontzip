@@ -1,0 +1,134 @@
+namespace fqz6
+
+fn read_input(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } {
+    if path == "-" {
+        let b = std.bytes.Bytes.with_capacity(1 << 20)
+        loop {
+            let r = std.sys.Stdio.read_in(mut b) catch { _ => { break } }
+            if r == 0 { break }
+        }
+        let v = Vec.with_capacity<u8>(b.len())
+        for i in 0..b.len() { v.push(b.view_of()[i]) }
+        return v
+    }
+    std.sys.Fs.read(path) catch { _ => Vec.new<u8>() }
+}
+
+fn write_output(path: str, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } {
+    if path == "-" {
+        std.sys.Stdio.write_out(data) catch { _ => () }
+        return
+    }
+    let v = Vec.with_capacity<u8>(data.len())
+    for i in 0..data.len() { v.push(data[i]) }
+    std.sys.Fs.write(path, v) catch { _ => () }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    provide { fqz6.cons.Fqz6QualC } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        std.sys.Stdio.eprintln("usage: fqz6 enc <in.fastq|-> <out.fqz6|-> <model.bin> | dec <in.fqz6|-> <out.fastq|-> | selftest <fastq> <model.bin>")
+        return 1
+    }
+    let cmd = args[0]
+    if cmd == "enc" {
+        if args.len() < 4 {
+            std.sys.Stdio.eprintln("usage: fqz6 enc <in.fastq|-> <out.fqz6|-> <model.bin>")
+            return 1
+        }
+        let raw = read_input(args[1])
+        let model = read_input(args[3])
+        if raw.len() == 0 || model.len() == 0 {
+            std.sys.Stdio.eprintln("fqz6: cannot read input or model")
+            return 2
+        }
+        let out = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65536)
+        let t0 = std.perf.now_ns()
+        let ok = fqz6.cons.encode_into_nn(raw.view_of(), model.view_of(), mut out)
+        let t1 = std.perf.now_ns()
+        if !ok {
+            std.sys.Stdio.eprintln("fqz6: encode failed")
+            return 3
+        }
+        write_output(args[2], out.view_of())
+        let ms = (t1 - t0) / 1_000_000
+        let mbps = if ms > 0 { (raw.len() * 1000 / ms) } else { 0 }
+        std.sys.Stdio.eprintln("fqz6 enc: raw=${raw.len()} comp=${out.len()} enc_ms=${ms} enc_kBps=${mbps}")
+        return 0
+    }
+    if cmd == "dec" {
+        if args.len() < 3 {
+            std.sys.Stdio.eprintln("usage: fqz6 dec <in.fqz6|-> <out.fastq|->")
+            return 1
+        }
+        let comp = read_input(args[1])
+        if comp.len() == 0 {
+            std.sys.Stdio.eprintln("fqz6: cannot read input")
+            return 2
+        }
+        let out = std.bytes.Bytes.with_capacity(1 << 20)
+        let t0 = std.perf.now_ns()
+        let r = try {
+            fqz6.cons.decode_into_nn(comp.view_of(), mut out)?
+            true
+        } catch {
+            _ => false
+        }
+        let t1 = std.perf.now_ns()
+        if !r {
+            std.sys.Stdio.eprintln("fqz6: decode failed")
+            return 3
+        }
+        write_output(args[2], out.view_of())
+        let ms = (t1 - t0) / 1_000_000
+        let mbps = if ms > 0 { (out.len() * 1000 / ms) } else { 0 }
+        std.sys.Stdio.eprintln("fqz6 dec: raw=${out.len()} comp=${comp.len()} dec_ms=${ms} dec_kBps=${mbps}")
+        return 0
+    }
+    if cmd == "selftest" {
+        if args.len() < 3 {
+            std.sys.Stdio.eprintln("usage: fqz6 selftest <fastq> <model.bin>")
+            return 1
+        }
+        let raw = read_input(args[1])
+        let model = read_input(args[2])
+        if raw.len() == 0 || model.len() == 0 {
+            std.sys.Stdio.eprintln("fqz6: cannot read input or model")
+            return 2
+        }
+        let out = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65536)
+        if !fqz6.cons.encode_into_nn(raw.view_of(), model.view_of(), mut out) {
+            std.sys.Stdio.eprintln("fqz6: encode failed")
+            return 3
+        }
+        let dec = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+        let r = try {
+            fqz6.cons.decode_into_nn(out.view_of(), mut dec)?
+            true
+        } catch {
+            _ => false
+        }
+        if !r {
+            std.sys.Stdio.eprintln("fqz6: decode failed")
+            return 4
+        }
+        if dec.len() != raw.len() {
+            std.sys.Stdio.eprintln("fqz6: length mismatch ${dec.len()} vs ${raw.len()}")
+            return 5
+        }
+        let a = dec.view_of()
+        let b = raw.view_of()
+        for i in 0..raw.len() {
+            if a[i] != b[i] {
+                std.sys.Stdio.eprintln("fqz6: byte mismatch at ${i}")
+                return 6
+            }
+        }
+        std.sys.Stdio.eprintln("fqz6 selftest OK: raw=${raw.len()} comp=${out.len()}")
+        return 0
+    }
+    std.sys.Stdio.eprintln("fqz6: unknown command")
+    1
+    }
+}

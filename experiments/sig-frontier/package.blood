@@ -1,0 +1,14 @@
+Package {
+    name: "sig_frontier"
+    entry: "sig_frontier.main"
+    ffi: Ffi {
+        symbols: ["sf_*"]
+        common: Link {
+            c_sources: ["proto/sf_api.c", "proto/sf_codec.c", "proto/pod5_reader.c", "proto/checksum_hw.c"]
+            include_dirs: ["proto"]
+            c_flags: ["-O3", "-I/opt/homebrew/include"]
+            libs: ["zstd", "m", "pthread"]
+            ld_flags: ["-L/opt/homebrew/lib", "-Wl,-rpath,/opt/homebrew/lib"]
+        }
+    }
+}

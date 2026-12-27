@@ -1,0 +1,14 @@
+[run ] integrated-cli-pod5-1t (pod5/pod5_wave1) via binary: <repo>/build/ontzip enc --codec pod5 --threads 1
+       230,175,242 B  ratio 1.07x  6.512 bits/sample  enc 3.8 MB/s  dec 31.6 MB/s  rss 545.9 MB  edges 15/15
+[run ] integrated-cli-pod5-4t (pod5/pod5_wave1) via binary: <repo>/build/ontzip enc --codec pod5 --threads 4
+       230,175,242 B  ratio 1.07x  6.512 bits/sample  enc 12.8 MB/s  dec 42.3 MB/s  rss 549.8 MB  edges 15/15
+[run ] integrated-cli-ref-fastq-1t (ref/ref_gm) via binary: <repo>/build/ontzip enc --codec fastq --ref {ref} --threads 1
+       87,195,811 B  ratio 2.83x  5.671 bits/base  enc 7.0 MB/s  dec 88.3 MB/s  rss 353.2 MB  edges 16/16
+[run ] integrated-cli-ref-fastq-4t (ref/ref_gm) via binary: <repo>/build/ontzip enc --codec fastq --ref {ref} --threads 4
+       87,195,811 B  ratio 2.83x  5.671 bits/base  enc 13.1 MB/s  dec 257.7 MB/s  rss 333.0 MB  edges 16/16
+[run ] integrated-cli-ref-auto-4t (ref/ref_gm) via binary: <repo>/build/ontzip enc --codec auto --ref {ref} --threads 4
+       87,195,811 B  ratio 2.83x  5.671 bits/base  enc 12.4 MB/s  dec 256.2 MB/s  rss 333.1 MB  edges 16/16
+
+results: <repo>/experiments/redteam-wave4/baseline/conformance-extra/results.json
+leaderboard: <repo>/experiments/redteam-wave4/baseline/conformance-extra/leaderboard.md
+tested 5 codec(s); all passed

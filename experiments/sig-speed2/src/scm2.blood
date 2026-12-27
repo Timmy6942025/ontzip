@@ -1,0 +1,2234 @@
+// Signal SCM2: read-clustered predictor configs + delta-coded 1080-context tables
+// + chunked 13-bit rANS with raw extra bits and 4-lane SIMD decode.
+namespace sig_speed2.scm2
+
+const S2_NCTX: u64 = 1080
+const S2_NSYM: u64 = 144
+const S2_TOT: u32 = 8192
+const S2_TBITS: u32 = 13
+const S2_RANS_L: u32 = 8388608
+const S2_CHUNK_LOG2: u8 = 20
+const S2_CHUNK_SIZE: u64 = 1048576
+const S2_HDR_LEN: u64 = 40
+const S2_ONTR_HDR: u64 = 16
+const S2_READ_META: u64 = 54
+const S2_NCFG: u64 = 16
+const S2_SUB: u64 = 32768
+const S2_CLUT_LOG2: u32 = 11
+const S2_CLUT: u64 = 2048
+const S2_CLUT_SHIFT: u32 = 2
+
+const S2_GAINS: [u64; 64] = [25769839492, 51539635487, 85899371113, 120259108422, 154618846371, 188978584576, 219043355589, 253403093941, 283467865014, 313532636094, 343597407177, 377957145557, 403726949345, 433791720430, 463856491514, 493921262598, 523986033682, 549755837470, 579820608554, 605590412342, 635655183425, 661424987212, 687194791000, 712964594787, 738734398574, 764504202360, 790274006147, 816043809933, 837518646423, 863288450210, 884763286699, 910533090485, 932007926975, 953482763464, 974957599953, 996432436442, 1017907272931, 1039382109420, 1060856945908, 1078036815100, 1099511651588, 1116691520780, 1133871389972, 1155346226460, 1172526095651, 1189705964842, 1206885834033, 1219770735928, 1236950605119, 1254130474309, 1267015376204, 1284195245394, 1297080147288, 1309965049182, 1322849951076, 1340029820265, 1352914722159, 1361504656756, 1374389558649, 1387274460542, 1400159362435, 1408749297032, 1421634198924, 1430224133521]
+const S2_LV_TAB: [u8; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+const S2_BASE: [i32; 144] = [0, 1, 1, 2, 2, 3, 3, 4, 4, 6, 6, 8, 8, 10, 10, 12, 12, 14, 14, 16, 16, 18, 18, 20, 20, 22, 22, 24, 24, 26, 26, 28, 28, 32, 32, 36, 36, 40, 40, 44, 44, 48, 48, 52, 52, 56, 56, 60, 60, 68, 68, 76, 76, 84, 84, 92, 92, 100, 100, 108, 108, 116, 116, 124, 124, 140, 140, 156, 156, 172, 172, 188, 188, 204, 204, 220, 220, 236, 236, 252, 252, 284, 284, 316, 316, 348, 348, 380, 380, 412, 412, 444, 444, 476, 476, 508, 508, 572, 572, 636, 636, 700, 700, 764, 764, 828, 828, 892, 892, 956, 956, 1020, 1020, 1148, 1148, 1276, 1276, 1404, 1404, 1532, 1532, 1660, 1660, 1788, 1788, 1916, 1916, 2044, 2044, 2300, 2300, 2556, 2556, 2812, 2812, 3068, 3068, 3324, 3324, 3580, 3580, 3836, 3836, 0]
+const S2_EB: [u8; 144] = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 32]
+const S2_NEG: [u8; 144] = [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]
+const S2_LOG2_MANT: [u16; 256] = [0, 1, 3, 4, 6, 7, 9, 10, 11, 13, 14, 16, 17, 18, 20, 21, 22, 24, 25, 26, 28, 29, 30, 32, 33, 34, 36, 37, 38, 40, 41, 42, 44, 45, 46, 47, 49, 50, 51, 52, 54, 55, 56, 57, 59, 60, 61, 62, 63, 65, 66, 67, 68, 69, 71, 72, 73, 74, 75, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90, 92, 93, 94, 95, 96, 97, 98, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 178, 179, 180, 181, 182, 183, 184, 185, 185, 186, 187, 188, 189, 190, 191, 192, 192, 193, 194, 195, 196, 197, 198, 198, 199, 200, 201, 202, 203, 203, 204, 205, 206, 207, 208, 208, 209, 210, 211, 212, 212, 213, 214, 215, 216, 216, 217, 218, 219, 220, 220, 221, 222, 223, 224, 224, 225, 226, 227, 228, 228, 229, 230, 231, 231, 232, 233, 234, 234, 235, 236, 237, 238, 238, 239, 240, 241, 241, 242, 243, 244, 244, 245, 246, 247, 247, 248, 249, 249, 250, 251, 252, 252, 253, 254, 255, 255]
+
+const S2_CFG_TM: [i32; 16] = [352, 352, 352, 288, 320, 384, 416, 352, 352, 352, 352, 352, 352, 352, 352, 320]
+const S2_CFG_RM: [i32; 16] = [256, 256, 256, 256, 256, 256, 256, 224, 288, 256, 256, 256, 256, 256, 256, 256]
+const S2_CFG_BETA: [i32; 16] = [2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 4, 2, 2, 2, 2, 2]
+const S2_CFG_RST: [i32; 16] = [32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 24, 48, 32, 32, 32]
+const S2_CFG_K0M: [i32; 16] = [232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 200, 264, 232]
+const S2_CFG_AR1: [i32; 16] = [0, 16, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16]
+const S2_SYMTAB: [u32; 144] = [0, 65536, 65792, 131072, 131328, 196608, 196864, 262145, 262401, 393217, 393473, 524289, 524545, 655361, 655617, 786433, 786689, 917505, 917761, 1048577, 1048833, 1179649, 1179905, 1310721, 1310977, 1441793, 1442049, 1572865, 1573121, 1703937, 1704193, 1835010, 1835266, 2097154, 2097410, 2359298, 2359554, 2621442, 2621698, 2883586, 2883842, 3145730, 3145986, 3407874, 3408130, 3670018, 3670274, 3932163, 3932419, 4456451, 4456707, 4980739, 4980995, 5505027, 5505283, 6029315, 6029571, 6553603, 6553859, 7077891, 7078147, 7602179, 7602435, 8126468, 8126724, 9175044, 9175300, 10223620, 10223876, 11272196, 11272452, 12320772, 12321028, 13369348, 13369604, 14417924, 14418180, 15466500, 15466756, 16515077, 16515333, 18612229, 18612485, 20709381, 20709637, 22806533, 22806789, 24903685, 24903941, 27000837, 27001093, 29097989, 29098245, 31195141, 31195397, 33292294, 33292550, 37486598, 37486854, 41680902, 41681158, 45875206, 45875462, 50069510, 50069766, 54263814, 54264070, 58458118, 58458374, 62652422, 62652678, 66846727, 66846983, 75235335, 75235591, 83623943, 83624199, 92012551, 92012807, 100401159, 100401415, 108789767, 108790023, 117178375, 117178631, 125566983, 125567239, 133955592, 133955848, 150732808, 150733064, 167510024, 167510280, 184287240, 184287496, 201064456, 201064712, 217841672, 217841928, 234618888, 234619144, 251396104, 251396360, 32]
+const S2_AG120: [u32; 65] = [0, 120, 240, 360, 480, 480, 480, 480, 600, 600, 600, 600, 600, 600, 600, 600, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 840, 960]
+const S2_LV20: [u32; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 40, 40, 40, 40, 40, 40, 60, 60, 60, 60, 60, 60, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+const S2_PAB4: [u32; 64] = [0, 0, 0, 0, 0, 0, 4, 4, 4, 4, 4, 4, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+const S2_GLO: [i32; 64] = [35716, 27935, 25193, 24134, 23715, 23552, 23493, 23477, 23478, 23486, 23497, 23509, 23521, 23534, 23546, 23558, 23570, 23582, 23594, 23606, 23617, 23628, 23640, 23651, 23662, 23672, 23683, 23693, 23703, 23714, 23723, 23733, 23743, 23752, 23761, 23770, 23779, 23788, 23796, 23804, 23812, 23820, 23828, 23836, 23843, 23850, 23857, 23864, 23871, 23877, 23884, 23890, 23896, 23902, 23908, 23913, 23919, 23924, 23929, 23934, 23939, 23944, 23948, 23953]
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_u16(d: [u8], at: u64) -> u16 {
+    d[at].to_u16() | (d[at + 1].to_u16() << 8)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_u32(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_u64(d: [u8], at: u64) -> u64 {
+    rd_u32(d, at).to_u64() | (rd_u32(d, at + 4).to_u64() << 32)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_i16(d: [u8], at: u64) -> i16 {
+    rd_u16(d, at).to_i16()
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn put_i16_le(mut dst: [u8], at: u64, x: i32) {
+    let u: u32 = x.to_u32()
+    dst[at] = (u & 255).to_u8()
+    dst[at + 1] = ((u >> 8) & 255).to_u8()
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_u32_u(d: [u8], at: u64) -> u32 requires d.len() >= 4 && at <= d.len() - 4 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn rd_u64_u(d: [u8], at: u64) -> u64 requires d.len() >= 8 && at <= d.len() - 8 {
+    let x: u64 = d[at].to_u64() | (d[at + 1].to_u64() << 8) | (d[at + 2].to_u64() << 16) | (d[at + 3].to_u64() << 24)
+    let y: u64 = d[at + 4].to_u64() | (d[at + 5].to_u64() << 8) | (d[at + 6].to_u64() << 16) | (d[at + 7].to_u64() << 24)
+    x | (y << 32)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn put_i16_le_u(mut dst: [u8], at: u64, x: i32) requires dst.len() >= 2 && at <= dst.len() - 2 {
+    let u: u32 = x.to_u32()
+    dst[at] = (u & 255).to_u8()
+    dst[at + 1] = ((u >> 8) & 255).to_u8()
+}
+
+priv fn s2_isqrt64(v: u64) -> u64 {
+    if v == 0 { return 0 }
+    let x: u64 = v
+    let y: u64 = (x + 1) / 2
+    while y < x {
+        x = y
+        y = (x + v / x) / 2
+    }
+    x
+}
+
+priv fn s2_read_sigma(raw: [u8], soff: u64, n: u64) -> (u8, i32, u16) {
+    let sum: i64 = 0
+    let sum2: i64 = 0
+    let i: u64 = 0
+    while i < n {
+        let v: i64 = rd_i16(raw, soff + i * 2).to_i64()
+        sum += v
+        sum2 += v * v
+        i += 1
+    }
+    let mean_i: i64 = sum / n.to_i64()
+    let mean_c: i64 = if mean_i < -32768 { -32768 } else if mean_i > 32767 { 32767 } else { mean_i }
+    let mean32: i32 = mean_c.to_i32()
+    let var: i64 = sum2 / n.to_i64() - mean_i * mean_i
+    let var_c: i64 = if var < 1 { 1 } else { var }
+    let sd: u64 = s2_isqrt64(var_c.to_u64())
+    let stdq: u16 = if sd < 1 { 1 } else if sd > 65535 { 65535 } else { sd.to_u16() }
+    let hist: [u32; 1024] = [0; 1024]
+    let total_d2: u32 = 0
+    if n >= 3 {
+        let span: u64 = n - 2
+        let step: u64 = if span > 8192 { span / 8192 } else { 1 }
+        let j: u64 = 2
+        while j < n {
+            let d2: i32 = rd_i16(raw, soff + j * 2).to_i32() - 2 * rd_i16(raw, soff + (j - 1) * 2).to_i32() + rd_i16(raw, soff + (j - 2) * 2).to_i32()
+            let a: i32 = if d2 < 0 { -d2 } else { d2 }
+            let b: u64 = if a > 1023 { 1023 } else { a.to_u64() }
+            hist[b] += 1
+            total_d2 += 1
+            j += step
+        }
+    }
+    let med: u32 = 0
+    if total_d2 > 0 {
+        let half: u32 = (total_d2 + 1) / 2
+        let cum: u32 = 0
+        let b: u64 = 0
+        while b < 1024 {
+            cum += hist[b]
+            if cum >= half {
+                med = b.to_u32()
+                break
+            }
+            b += 1
+        }
+    }
+    let sq0: u32 = (med * 2421 + 500) / 1000
+    let sq: u8 = if sq0 < 1 { 1 } else if sq0 > 255 { 255 } else { sq0.to_u8() }
+    (sq, mean32, stdq)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_ctx_of(level: i32, prev: i32, age: u32, sq: i32, mean: i32, inv_std: i32) -> u64 {
+    let d: i64 = ((level >> 8) - mean).to_i64()
+    let dn: i64 = (d * 16 * inv_std.to_i64()) >> 20
+    let dc: i64 = if dn < -32 { -32 } else if dn > 31 { 31 } else { dn }
+    let lvb: u64 = S2_LV_TAB[((dc + 32) & 63).to_u64()].to_u64()
+    let agb: u64 = if age < 1 { 0 } else if age < 2 { 1 } else if age < 3 { 2 } else if age < 4 { 3 } else if age < 8 { 4 } else if age < 16 { 5 } else if age < 32 { 6 } else if age < 64 { 7 } else { 8 }
+    let a: i32 = if prev < 0 { -prev } else { prev }
+    let pab: u64 = if a < 6 { 0 } else if a < 12 { 1 } else if a < 24 { 2 } else if a < 48 { 3 } else { 4 }
+    let pv: u64 = if prev < 0 { 1 } else { 0 }
+    let s2: u64 = if sq < 54 { 0 } else { 1 }
+    ((((agb * 6 + lvb) * 5 + pab) * 2 + pv) * 2 + s2)
+}
+
+// Packed: sym | (eb << 8) | (ev << 16) for non-escape; escape sym=143, eb=32, ev=ri bits.
+@inline(always)
+@overflow(wrap)
+priv fn s2_sym_of(ri: i32) -> u64 {
+    let a: i32 = if ri < 0 { -ri } else { ri }
+    let neg: u64 = if ri < 0 { 1 } else { 0 }
+    if a <= 3 {
+        if a == 0 { return 0 }
+        return 1 + ((a - 1).to_u64() * 2) + neg
+    }
+    if a < 28 {
+        let d: u64 = (a - 4).to_u64()
+        return (7 + (d >> 1) * 2 + neg) | ((d & 1) << 16) | (1 << 8)
+    }
+    if a < 60 {
+        let d: u64 = (a - 28).to_u64()
+        return (31 + (d >> 2) * 2 + neg) | ((d & 3) << 16) | (2 << 8)
+    }
+    if a < 124 {
+        let d: u64 = (a - 60).to_u64()
+        return (47 + (d >> 3) * 2 + neg) | ((d & 7) << 16) | (3 << 8)
+    }
+    if a < 252 {
+        let d: u64 = (a - 124).to_u64()
+        return (63 + (d >> 4) * 2 + neg) | ((d & 15) << 16) | (4 << 8)
+    }
+    if a < 508 {
+        let d: u64 = (a - 252).to_u64()
+        return (79 + (d >> 5) * 2 + neg) | ((d & 31) << 16) | (5 << 8)
+    }
+    if a < 1020 {
+        let d: u64 = (a - 508).to_u64()
+        return (95 + (d >> 6) * 2 + neg) | ((d & 63) << 16) | (6 << 8)
+    }
+    if a < 2044 {
+        let d: u64 = (a - 1020).to_u64()
+        return (111 + (d >> 7) * 2 + neg) | ((d & 127) << 16) | (7 << 8)
+    }
+    if a < 4092 {
+        let d: u64 = (a - 2044).to_u64()
+        return (127 + (d >> 8) * 2 + neg) | ((d & 255) << 16) | (8 << 8)
+    }
+    143 | (32 << 8) | (ri.to_u32().to_u64() << 16)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_unsym(sym: u32, ev: u32) -> i32 {
+    let a: i32 = S2_BASE[sym.to_u64()] + ev.to_i32()
+    if S2_NEG[sym.to_u64()] != 0 { -a } else { a }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_log2_fix(f: u32) -> u16 {
+    if f <= 1 { return 0 }
+    let b: u32 = 0
+    let v: u32 = f
+    while (1u32 << (b + 1)) <= v { b += 1 }
+    let mant: u32 = if b <= 8 { (v << (8 - b)) - 256 } else { (v >> (b - 8)) - 256 }
+    (b * 256 + S2_LOG2_MANT[(mant & 255).to_u64()].to_u32()).to_u16()
+}
+
+// Normalize counts to 13-bit frequencies (exact, largest remainder).
+priv fn s2_normalize(counts: Vec<u32>, mut freq: Vec<u16>, mut cum: Vec<u32>) {
+    let f: [u32; 144] = [0; 144]
+    let rem: [u64; 144] = [0; 144]
+    for c in 0..S2_NCTX {
+        let base = c * S2_NSYM
+        let total: u64 = 0
+        let nz: u32 = 0
+        for s in 0..S2_NSYM {
+            let v: u32 = counts[base + s]
+            if v != 0 {
+                total += v.to_u64()
+                nz += 1
+            }
+        }
+        if total == 0 {
+            for s in 0..S2_NSYM {
+                freq[base + s] = 0
+                cum[base + s] = 0
+            }
+            continue
+        }
+        let R: u64 = (S2_TOT - nz).to_u64()
+        let sum: u64 = 0
+        for s in 0..S2_NSYM {
+            let v: u32 = counts[base + s]
+            if v != 0 {
+                let prod: u64 = v.to_u64() * R
+                let fl: u64 = prod / total
+                rem[s] = prod - fl * total
+                let fv: u32 = (1 + fl).to_u32()
+                f[s] = fv
+                sum += fv.to_u64()
+            } else {
+                f[s] = 0
+                rem[s] = 0
+            }
+        }
+        let left: u64 = (S2_TOT.to_u64() - sum)
+        let k: u64 = 0
+        while k < left {
+            let best: i32 = -1
+            let bv: u64 = 0
+            for s in 0..S2_NSYM {
+                if counts[base + s] != 0 && rem[s] > bv {
+                    bv = rem[s]
+                    best = s.to_i32()
+                }
+            }
+            if best < 0 { break }
+            let bi: u64 = best.to_u64()
+            f[bi] += 1
+            rem[bi] = 0
+            k += 1
+        }
+        let acc: u32 = 0
+        for s in 0..S2_NSYM {
+            freq[base + s] = f[s].to_u16()
+            cum[base + s] = acc
+            acc += f[s]
+        }
+    }
+}
+
+const S2_MODEL_LIMIT: u32 = 1023
+
+priv fn s2_make_recip() -> Vec<u16> {
+    let r = Vec.filled<u16>(1024, 0)
+    for i in 0..1024 {
+        r[i] = (65536 / (i + 2)).to_u16()
+    }
+    r
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_model_update(m: u32, bit: u32, recip: [u16], limit: u32) -> u32 {
+    let p: i32 = (m & 0xFFFFF).to_i32()
+    let c: u32 = m >> 20
+    let target: i32 = if bit != 0 { 1048576 } else { 0 }
+    let r: i64 = recip[c].to_i64()
+    let d: i64 = ((target - p).to_i64() * r + 32768) >> 16
+    let np0: i32 = p + d.to_i32()
+    let np: i32 = if np0 < 1 { 1 } else if np0 > 1048575 { 1048575 } else { np0 }
+    let nc: u32 = if c < limit { c + 1 } else { c }
+    np.to_u32() | (nc << 20)
+}
+
+@inline(always)
+priv fn s2_model_p1(m: u32) -> u32 {
+    let p: u32 = (m & 0xFFFFF) >> 8
+    if p < 1 { 1 } else if p > 4095 { 4095 } else { p }
+}
+
+@inline(always)
+priv fn s2_model_p0(m: u32) -> u32 {
+    4096 - s2_model_p1(m)
+}
+
+@derive(Copy)
+priv struct S2BinEnc {
+    low: u64
+    range: u32
+    cache: u8
+    cache_size: u64
+}
+
+priv fn s2_bin_enc_new() -> S2BinEnc {
+    S2BinEnc { low: 0, range: 0xFFFFFFFF, cache: 0, cache_size: 1 }
+}
+
+@overflow(wrap)
+priv fn s2_bin_enc_shift_low(mut e: S2BinEnc, mut out: std.bytes.Bytes) {
+    if e.low < 0xFF000000 || e.low > 0xFFFFFFFF {
+        let temp: u8 = e.cache
+        let carry: u8 = (e.low >> 32).to_u8()
+        loop {
+            out.push_byte(temp + carry)
+            temp = 0xFF
+            e.cache_size -= 1
+            if e.cache_size == 0 { break }
+        }
+        e.cache = ((e.low >> 24) & 255).to_u8()
+    }
+    e.cache_size += 1
+    e.low = (e.low << 8) & 0xFFFFFFFF
+}
+
+@overflow(wrap)
+priv fn s2_bin_enc_bit(mut e: S2BinEnc, mut out: std.bytes.Bytes, p0: u32, bit: u32) {
+    let bound: u32 = (e.range >> 12) * p0
+    if bit == 0 {
+        e.range = bound
+    } else {
+        e.low += bound.to_u64()
+        e.range -= bound
+    }
+    while e.range < 0x01000000 {
+        e.range <<= 8
+        s2_bin_enc_shift_low(mut e, mut out)
+    }
+}
+
+@overflow(wrap)
+priv fn s2_bin_enc_flush(mut e: S2BinEnc, mut out: std.bytes.Bytes) {
+    for _ in 0..5 {
+        s2_bin_enc_shift_low(mut e, mut out)
+    }
+}
+
+@derive(Copy)
+priv struct S2BinDec {
+    code: u32
+    range: u32
+    pos: u64
+    end: u64
+}
+
+priv fn s2_bin_dec_new(comp: [u8], start: u64, end: u64) -> S2BinDec fails { ontzip.codec.CodecError } {
+    if start + 5 > end || end > comp.len() { fail ontzip.codec.CodecError.Truncated }
+    let code: u32 = 0
+    let p: u64 = start
+    for _ in 0..5 {
+        code = (code << 8) | comp[p].to_u32()
+        p += 1
+    }
+    S2BinDec { code, range: 0xFFFFFFFF, pos: p, end }
+}
+
+@overflow(wrap)
+priv fn s2_bin_dec_bit(mut d: S2BinDec, comp: [u8], p0: u32) -> u32 fails { ontzip.codec.CodecError } {
+    let bound: u32 = (d.range >> 12) * p0
+    let bit: u32 = 0
+    if d.code < bound {
+        d.range = bound
+        bit = 0
+    } else {
+        d.code -= bound
+        d.range -= bound
+        bit = 1
+    }
+    while d.range < 0x01000000 {
+        if d.pos >= d.end { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad table" } }
+        d.code = (d.code << 8) | comp[d.pos].to_u32()
+        d.pos += 1
+        d.range <<= 8
+    }
+    bit
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_chain_ref(c: u64) -> i64 {
+    let agb: u64 = c / 120
+    let lvb: u64 = (c / 20) % 6
+    let pab: u64 = (c / 4) % 5
+    let pv: u64 = (c / 2) % 2
+    let s2: u64 = c % 2
+    if agb > 0 { return (((((agb - 1) * 6 + lvb) * 5 + pab) * 2 + pv) * 2 + s2).to_i64() }
+    if lvb > 0 { return ((((agb * 6 + (lvb - 1)) * 5 + pab) * 2 + pv) * 2 + s2).to_i64() }
+    if pab > 0 { return ((((agb * 6 + lvb) * 5 + (pab - 1)) * 2 + pv) * 2 + s2).to_i64() }
+    if pv > 0 { return ((((agb * 6 + lvb) * 5 + pab) * 2 + (pv - 1)) * 2 + s2).to_i64() }
+    if s2 > 0 { return ((((agb * 6 + lvb) * 5 + pab) * 2 + pv) * 2 + (s2 - 1)).to_i64() }
+    -1
+}
+
+// Delta-coded adaptive binary table: presence (ref-conditioned) + 14-bit zigzag delta tree.
+priv fn s2_write_tables(freq: Vec<u16>, mut out: std.bytes.Bytes) {
+    let recip = s2_make_recip()
+    let tenc = s2_bin_enc_new()
+    let tbl_out = std.bytes.Bytes.with_capacity(65536)
+    let ctxm: u32 = 524288
+    let symm = Vec.filled<u32>(S2_NSYM * 2, 524288)
+    let fm = Vec.filled<u32>(8 * 5 * 16384, 524288)
+    for c in 0..S2_NCTX {
+        let base = c * S2_NSYM
+        let present: u32 = 0
+        for s in 0..S2_NSYM {
+            if freq[base + s] != 0 {
+                present = 1
+                break
+            }
+        }
+        s2_bin_enc_bit(mut tenc, mut tbl_out, s2_model_p0(ctxm), present)
+        ctxm = s2_model_update(ctxm, present, recip, 255)
+        if present == 0 { continue }
+        let rc: i64 = s2_chain_ref(c)
+        for s in 0..S2_NSYM {
+            let fv: u16 = freq[base + s]
+            let bit: u32 = if fv != 0 { 1 } else { 0 }
+            let rp: u64 = if rc >= 0 && freq[rc.to_u64() * S2_NSYM + s] != 0 { 1 } else { 0 }
+            let mi = s * 2 + rp
+            s2_bin_enc_bit(mut tenc, mut tbl_out, s2_model_p0(symm[mi]), bit)
+            symm[mi] = s2_model_update(symm[mi], bit, recip, 255)
+            if bit == 0 { continue }
+            let rf: i32 = if rc >= 0 {
+                let rfv: u16 = freq[rc.to_u64() * S2_NSYM + s]
+                if rfv != 0 { rfv.to_i32() } else { 1 }
+            } else { 1 }
+            let fv32: i32 = fv.to_i32()
+            let d: i32 = fv32 - rf
+            let zz0: i32 = if d >= 0 { d * 2 } else { (-d) * 2 - 1 }
+            let zz: u32 = if zz0 > 16383 { 16383 } else { zz0.to_u32() }
+            let fvb: u64 = if rf < 2 { 0 } else if rf < 4 { 1 } else if rf < 8 { 2 } else if rf < 16 { 3 } else { 4 }
+            let g: u64 = (s * 8) / S2_NSYM
+            let node: u64 = 1
+            let bp: i32 = 13
+            while bp >= 0 {
+                let b: u32 = (zz >> bp.to_u32()) & 1
+                let idx = (g * 5 + fvb) * 16384 + node
+                let m = fm[idx]
+                s2_bin_enc_bit(mut tenc, mut tbl_out, s2_model_p0(m), b)
+                fm[idx] = s2_model_update(m, b, recip, 31)
+                node = (node << 1) | b.to_u64()
+                bp -= 1
+            }
+        }
+    }
+    s2_bin_enc_flush(mut tenc, mut tbl_out)
+    out.push_bytes(tbl_out.view_of())
+}
+
+priv fn s2_read_tables(comp: [u8], start: u64, end: u64, mut freq: Vec<u16>, mut fc: Vec<u64>, mut clut: Vec<u8>, mut nxt: Vec<u8>) -> u64 fails { ontzip.codec.CodecError } {
+    let recip = s2_make_recip()
+    let tdec = s2_bin_dec_new(comp, start, end)?
+    let ctxm: u32 = 524288
+    let symm = Vec.filled<u32>(S2_NSYM * 2, 524288)
+    let fm = Vec.filled<u32>(8 * 5 * 16384, 524288)
+    for c in 0..S2_NCTX {
+        let base = c * S2_NSYM
+        let present = s2_bin_dec_bit(mut tdec, comp, s2_model_p0(ctxm))?
+        ctxm = s2_model_update(ctxm, present, recip, 255)
+        if present == 0 {
+            for s in 0..S2_NSYM {
+                freq[base + s] = 0
+                fc[base + s] = 0
+                nxt[base + s] = 144
+            }
+            continue
+        }
+        let rc: i64 = s2_chain_ref(c)
+        for s in 0..S2_NSYM {
+            let rp: u64 = if rc >= 0 && freq[rc.to_u64() * S2_NSYM + s] != 0 { 1 } else { 0 }
+            let mi = s * 2 + rp
+            let bit = s2_bin_dec_bit(mut tdec, comp, s2_model_p0(symm[mi]))?
+            symm[mi] = s2_model_update(symm[mi], bit, recip, 255)
+            if bit == 0 {
+                freq[base + s] = 0
+                continue
+            }
+            let rf: i32 = if rc >= 0 {
+                let rfv: u16 = freq[rc.to_u64() * S2_NSYM + s]
+                if rfv != 0 { rfv.to_i32() } else { 1 }
+            } else { 1 }
+            let fvb: u64 = if rf < 2 { 0 } else if rf < 4 { 1 } else if rf < 8 { 2 } else if rf < 16 { 3 } else { 4 }
+            let g: u64 = (s * 8) / S2_NSYM
+            let node: u64 = 1
+            let zz: u32 = 0
+            let bp: i32 = 13
+            while bp >= 0 {
+                let idx = (g * 5 + fvb) * 16384 + node
+                let m = fm[idx]
+                let b = s2_bin_dec_bit(mut tdec, comp, s2_model_p0(m))?
+                fm[idx] = s2_model_update(m, b, recip, 31)
+                zz = (zz << 1) | b
+                node = (node << 1) | b.to_u64()
+                bp -= 1
+            }
+            let d: i32 = if (zz & 1) == 0 { (zz >> 1).to_i32() } else { -((zz >> 1).to_i32()) - 1 }
+            let fv: i32 = rf + d
+            if fv < 1 || fv > 8192 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad table" } }
+            freq[base + s] = fv.to_u16()
+        }
+        let acc: u32 = 0
+        let cb = c * S2_CLUT
+        for s in 0..S2_NSYM {
+            let fv: u16 = freq[base + s]
+            let info: u32 = S2_SYMTAB[s]
+            let ebv: u64 = (info & 255).to_u64()
+            let negv: u64 = ((info >> 8) & 1).to_u64()
+            let basev: u64 = (info >> 16).to_u64()
+            fc[base + s] = fv.to_u64() | (acc.to_u64() << 16) | (ebv << 32) | (negv << 40) | (basev << 48)
+            if fv != 0 {
+                let a0: u64 = acc.to_u64()
+                let a1: u64 = a0 + fv.to_u64()
+                let b0: u64 = (a0 + 3) >> S2_CLUT_SHIFT
+                let b1: u64 = (a1 - 1) >> S2_CLUT_SHIFT
+                let b: u64 = b0
+                while b <= b1 {
+                    clut[cb + b] = s.to_u8()
+                    b += 1
+                }
+                acc += fv.to_u32()
+            }
+        }
+        if acc != S2_TOT { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad table" } }
+        let na: u8 = 144
+        let ss: i32 = 143
+        while ss >= 0 {
+            let su: u64 = ss.to_u64()
+            nxt[base + su] = na
+            if freq[base + su] != 0 { na = ss.to_u8() }
+            ss -= 1
+        }
+    }
+    end
+}
+
+@derive(Copy)
+priv struct S2BitW {
+    acc: u64
+    n: u32
+}
+
+priv fn s2_bitw_new() -> S2BitW {
+    S2BitW { acc: 0, n: 0 }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_bitw_put(mut w: S2BitW, mut out: std.bytes.Bytes, val: u64, bits: u32) {
+    let one: u64 = 1
+    let mask: u64 = (one << bits) - 1
+    w.acc |= (val & mask) << w.n
+    w.n += bits
+    while w.n >= 8 {
+        out.push_byte((w.acc & 255).to_u8())
+        w.acc >>= 8
+        w.n -= 8
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_bitw_flush(mut w: S2BitW, mut out: std.bytes.Bytes) {
+    if w.n > 0 {
+        out.push_byte((w.acc & 255).to_u8())
+        w.acc = 0
+        w.n = 0
+    }
+}
+
+@derive(Copy)
+priv struct S2BitR {
+    acc: u64
+    n: u32
+    pos: u64
+    end: u64
+}
+
+priv fn s2_bitr_new(pos: u64, end: u64) -> S2BitR {
+    S2BitR { acc: 0, n: 0, pos, end }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_bitr_get(mut r: S2BitR, data: [u8], bits: u32) -> u64 fails { ontzip.codec.CodecError } {
+    while r.n < bits {
+        if r.pos >= r.end { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        r.acc |= data[r.pos].to_u64() << r.n
+        r.pos += 1
+        r.n += 8
+    }
+    let one: u64 = 1
+    let mask: u64 = (one << bits) - 1
+    let v: u64 = r.acc & mask
+    r.acc >>= bits
+    r.n -= bits
+    v
+}
+
+priv struct S2Parsed {
+    has_header: bool
+    n_reads: u64
+    meta_off: Vec<u64>
+    samp_off: Vec<u64>
+    nsamp: Vec<u32>
+    total_samples: u64
+}
+
+priv fn s2_parse_ontr(raw: [u8], has_header: bool) -> S2Parsed fails { ontzip.codec.CodecError } {
+    let raw_len = raw.len()
+    let meta_off = Vec.with_capacity<u64>(256)
+    let samp_off = Vec.with_capacity<u64>(256)
+    let nsamp = Vec.with_capacity<u32>(256)
+    if has_header {
+        if raw_len < 16 { fail ontzip.codec.CodecError.Truncated }
+        if raw[0] != 'O' || raw[1] != 'N' || raw[2] != 'T' || raw[3] != 'R' { fail ontzip.codec.CodecError.BadMagic }
+        if rd_u32(raw, 4) != 1 { fail ontzip.codec.CodecError.BadVersion { version: raw[4] } }
+    }
+    let pos: u64 = if has_header { 16 } else { 0 }
+    let total: u64 = 0
+    while pos < raw_len {
+        if pos + S2_READ_META > raw_len { fail ontzip.codec.CodecError.Truncated }
+        let n = rd_u32(raw, pos + 50).to_u64()
+        let need = S2_READ_META + n * 2
+        if pos + need > raw_len { fail ontzip.codec.CodecError.Truncated }
+        meta_off.push(pos)
+        samp_off.push(pos + S2_READ_META)
+        nsamp.push(n.to_u32())
+        total += n
+        pos += need
+    }
+    let n_reads: u64 = nsamp.len()
+    if n_reads > 4294967295 { fail ontzip.codec.CodecError.TooLarge }
+    S2Parsed { has_header: has_header, n_reads: n_reads, meta_off: meta_off, samp_off: samp_off, nsamp: nsamp, total_samples: total }
+}
+
+@repr(C)
+@derive(Copy)
+priv struct S2Params {
+    first: i16
+    sq: u8
+    mean: i16
+    stdq: u16
+}
+
+@repr(C)
+@derive(Copy)
+priv struct S2Chunk {
+    x0: i16
+    state: u32
+    stream_len: u32
+    extra_len: u32
+    rans_off: u64
+    extra_off: u64
+    out_off: u64
+    n: u32
+    read_idx: u32
+}
+
+@repr(C)
+@derive(Copy)
+priv struct S2LaneStateC {
+    pbp: u64
+    at: u64
+    rem: u64
+    st: u32
+    age: u32
+    level: i32
+    prev: i32
+    prev_ri: i32
+    pad: i32
+}
+
+shareable extern service Scm2C {
+    fn decode_group8_state_v2(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S2Chunk], params: [S2Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S2LaneStateC]) -> i32 = "scm3_decode_group8_state_v2_c"
+    fn decode_group4_state_v2(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S2Chunk], params: [S2Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S2LaneStateC]) -> i32 = "scm3_decode_group4_state_v2_c"
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_varint_len(v: u64) -> u64 {
+    let n: u64 = 1
+    let x: u64 = v
+    while x >= 128 {
+        x >>= 7
+        n += 1
+    }
+    n
+}
+
+priv fn s2_push_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x: u64 = v
+    loop {
+        let b: u8 = (x & 127).to_u8()
+        x >>= 7
+        if x == 0 {
+            out.push_byte(b)
+            break
+        }
+        out.push_byte(b | 128)
+    }
+}
+
+priv fn s2_read_varint(comp: [u8], mut pos: u64, end: u64) -> (u64, u64) fails { ontzip.codec.CodecError } {
+    let v: u64 = 0
+    let shift: u32 = 0
+    loop {
+        if pos >= end { fail ontzip.codec.CodecError.Truncated }
+        let b: u8 = comp[pos]
+        pos += 1
+        v |= (b & 127).to_u64() << shift
+        if (b & 128) == 0 { break }
+        shift += 7
+        if shift >= 64 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad varint" } }
+    }
+    (v, pos)
+}
+
+@inline(always)
+@overflow(wrap)
+@overflow(wrap)
+priv fn s2_zigzag(v: i64) -> u64 {
+    if v >= 0 { (v * 2).to_u64() } else { ((-v) * 2 - 1).to_u64() }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_zz_delta(cur: i64, prev: i64) -> u64 {
+    s2_zigzag(cur - prev)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_unzz_add(prev: i64, z: u64) -> i64 {
+    prev + s2_unzigzag(z)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_unzigzag(v: u64) -> i64 {
+    if (v & 1) == 0 { (v >> 1).to_i64() } else { -((v >> 1).to_i64()) - 1 }
+}
+
+priv fn s2_col_width(j: u64) -> u64 {
+    if j == 0 { 16 } else if j == 1 { 2 } else if j == 2 { 1 } else if j == 3 { 1 } else if j == 4 { 1 } else if j == 5 { 1 } else if j == 6 { 4 } else if j == 7 { 8 } else if j == 8 { 4 } else if j == 9 { 4 } else if j == 10 { 4 } else if j == 11 { 4 } else { 4 }
+}
+
+priv fn s2_col_off(j: u64) -> u64 {
+    if j == 0 { 0 } else if j == 1 { 16 } else if j == 2 { 18 } else if j == 3 { 19 } else if j == 4 { 20 } else if j == 5 { 21 } else if j == 6 { 22 } else if j == 7 { 26 } else if j == 8 { 34 } else if j == 9 { 38 } else if j == 10 { 42 } else if j == 11 { 46 } else { 50 }
+}
+
+priv fn s2_col_get(raw: [u8], at: u64, w: u64) -> u64 {
+    if w == 1 { return raw[at].to_u64() }
+    if w == 2 { return rd_u16(raw, at).to_u64() }
+    if w == 4 { return rd_u32(raw, at).to_u64() }
+    rd_u64(raw, at)
+}
+
+priv fn s2_col_put(mut dst: [u8], at: u64, w: u64, v: u64) {
+    if w == 1 {
+        dst[at] = v.to_u8()
+    } else if w == 2 {
+        dst[at] = (v & 255).to_u8()
+        dst[at + 1] = ((v >> 8) & 255).to_u8()
+    } else if w == 4 {
+        dst[at] = (v & 255).to_u8()
+        dst[at + 1] = ((v >> 8) & 255).to_u8()
+        dst[at + 2] = ((v >> 16) & 255).to_u8()
+        dst[at + 3] = ((v >> 24) & 255).to_u8()
+    } else {
+        let i: u64 = 0
+        while i < 8 {
+            dst[at + i] = ((v >> (i * 8).to_u32()) & 255).to_u8()
+            i += 1
+        }
+    }
+}
+
+// Encode metadata columns (13 columns: rid + 12 fields) with best of raw/const/varint/delta/dict.
+priv fn s2_write_meta(raw: [u8], p: S2Parsed, mut out: std.bytes.Bytes) {
+    let n = p.n_reads
+    let vals = Vec.filled<u64>(n, 0)
+    for j in 0..13 {
+        let w: u64 = s2_col_width(j)
+        let off: u64 = s2_col_off(j)
+        if j == 0 {
+            // read_id: raw only
+            out.push_byte(0)
+            for r in 0..n {
+                let mo = p.meta_off[r]
+                out.push_bytes(raw[mo..mo + 16])
+            }
+            continue
+        }
+        for r in 0..n {
+            vals[r] = s2_col_get(raw, p.meta_off[r] + off, w)
+        }
+        let raw_sz: u64 = n * w
+        let best_mode: u8 = 0
+        let best_sz: u64 = raw_sz
+        // const
+        let all_same: bool = for r in 1..n {
+            if vals[r] != vals[0] { break false }
+        } else { true }
+        if all_same && 1 + w < best_sz {
+            best_mode = 1
+            best_sz = 1 + w
+        }
+        // varint
+        let v_sz: u64 = 1
+        for r in 0..n {
+            v_sz += s2_varint_len(vals[r])
+        }
+        if v_sz < best_sz {
+            best_mode = 2
+            best_sz = v_sz
+        }
+        // delta zigzag varint
+        let d_sz: u64 = 1
+        let prev: i64 = 0
+        for r in 0..n {
+            let cur: i64 = vals[r].to_i64()
+            d_sz += s2_varint_len(s2_zz_delta(cur, prev))
+            prev = cur
+        }
+        if d_sz < best_sz {
+            best_mode = 3
+            best_sz = d_sz
+        }
+        // dict
+        let map = Map.new<u64, u64>()
+        let uniq = Vec.with_capacity<u64>(16)
+        for r in 0..n {
+            let v = vals[r]
+            if !map.contains(v) {
+                map.insert(v, uniq.len())
+                uniq.push(v)
+            }
+        }
+        let u = uniq.len()
+        let idx_w: u64 = if u <= 256 { 1 } else { 2 }
+        let dict_sz: u64 = 1 + 2 + u * w + n * idx_w
+        if u <= 65536 && dict_sz < best_sz {
+            best_mode = 4
+            best_sz = dict_sz
+        }
+        out.push_byte(best_mode)
+        if best_mode == 0 {
+            for r in 0..n {
+                let mo = p.meta_off[r]
+                out.push_bytes(raw[mo + off..mo + off + w])
+            }
+        } else if best_mode == 1 {
+            let mo = p.meta_off[0]
+            out.push_bytes(raw[mo + off..mo + off + w])
+        } else if best_mode == 2 {
+            for r in 0..n {
+                s2_push_varint(mut out, vals[r])
+            }
+        } else if best_mode == 3 {
+            let prev: i64 = 0
+            for r in 0..n {
+                let cur: i64 = vals[r].to_i64()
+                s2_push_varint(mut out, s2_zz_delta(cur, prev))
+                prev = cur
+            }
+        } else {
+            out.push_u16_le(u.to_u16())
+            for i in 0..u {
+                let v = uniq[i]
+                if w == 1 {
+                    out.push_byte(v.to_u8())
+                } else if w == 2 {
+                    out.push_u16_le(v.to_u16())
+                } else if w == 4 {
+                    out.push_u32_le(v.to_u32())
+                } else {
+                    out.push_u64_le(v)
+                }
+            }
+            for r in 0..n {
+                let idx = map.get(vals[r]) ?? 0
+                if idx_w == 1 {
+                    out.push_byte(idx.to_u8())
+                } else {
+                    out.push_u16_le(idx.to_u16())
+                }
+            }
+        }
+    }
+}
+
+priv fn s2_read_meta(comp: [u8], mut pos: u64, end: u64, n: u64, mut meta: Vec<u8>) -> u64 fails { ontzip.codec.CodecError } {
+    for j in 0..13 {
+        let w: u64 = s2_col_width(j)
+        let off: u64 = s2_col_off(j)
+        if pos >= end { fail ontzip.codec.CodecError.Truncated }
+        let mode: u8 = comp[pos]
+        pos += 1
+        if j == 0 {
+            if mode != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad meta" } }
+            if n * 16 > end - pos { fail ontzip.codec.CodecError.Truncated }
+            for r in 0..n {
+                let mo = r * S2_READ_META
+                let i: u64 = 0
+                while i < 16 {
+                    meta[mo + i] = comp[pos + r * 16 + i]
+                    i += 1
+                }
+            }
+            pos += n * 16
+            continue
+        }
+        if mode == 0 {
+            if n * w > end - pos { fail ontzip.codec.CodecError.Truncated }
+            for r in 0..n {
+                let mo = r * S2_READ_META + off
+                let i: u64 = 0
+                while i < w {
+                    meta[mo + i] = comp[pos + r * w + i]
+                    i += 1
+                }
+            }
+            pos += n * w
+        } else if mode == 1 {
+            if w > end - pos { fail ontzip.codec.CodecError.Truncated }
+            let v: u64 = s2_col_get(comp, pos, w)
+            pos += w
+            for r in 0..n {
+                s2_col_put(mut meta, r * S2_READ_META + off, w, v)
+            }
+        } else if mode == 2 {
+            for r in 0..n {
+                let (v, np) = s2_read_varint(comp, mut pos, end)?
+                pos = np
+                s2_col_put(mut meta, r * S2_READ_META + off, w, v)
+            }
+        } else if mode == 3 {
+            let prev: i64 = 0
+            for r in 0..n {
+                let (z, np) = s2_read_varint(comp, mut pos, end)?
+                pos = np
+                let cur: i64 = s2_unzz_add(prev, z)
+                prev = cur
+                s2_col_put(mut meta, r * S2_READ_META + off, w, cur.to_u64())
+            }
+        } else if mode == 4 {
+            if pos + 2 > end { fail ontzip.codec.CodecError.Truncated }
+            let u: u64 = rd_u16(comp, pos).to_u64()
+            pos += 2
+            if u == 0 || u > 65536 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad meta" } }
+            if u * w > end - pos { fail ontzip.codec.CodecError.Truncated }
+            let dict = Vec.with_capacity<u64>(u)
+            for i in 0..u {
+                dict.push(s2_col_get(comp, pos + i * w, w))
+            }
+            pos += u * w
+            let idx_w: u64 = if u <= 256 { 1 } else { 2 }
+            if n * idx_w > end - pos { fail ontzip.codec.CodecError.Truncated }
+            for r in 0..n {
+                let idx: u64 = if idx_w == 1 { comp[pos + r].to_u64() } else { rd_u16(comp, pos + r * 2).to_u64() }
+                if idx >= u { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad meta" } }
+                s2_col_put(mut meta, r * S2_READ_META + off, w, dict[idx])
+            }
+            pos += n * idx_w
+        } else {
+            fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad meta" }
+        }
+    }
+    pos
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_k0b_of(age: u32, km: i32, k0m: i32) -> i32 {
+    let ag: u64 = if age < 63 { age.to_u64() } else { 63 }
+    let g: u64 = S2_GAINS[ag]
+    let k0a: i32 = (g & 4294967295).to_i32()
+    let k0: i32 = ((k0a.to_i64() * km.to_i64()) >> 8).to_i32()
+    ((k0.to_i64() * k0m.to_i64()) >> 8).to_i32()
+}
+
+@derive(Copy)
+priv struct S2Pred {
+    level: i32
+    prev: i32
+    age: u32
+    prev_ri: i32
+    T: i32
+    ramp: i32
+    inv_ramp: i32
+    km: i32
+    inv_std: i32
+    sq: i32
+    mean: i32
+    k0m: i32
+    ar1: i32
+    rst: i32
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_pred_init(first: i32, sq: i32, mean: i32, stdq: i32, cfg: u64) -> S2Pred {
+    let tm: i32 = S2_CFG_TM[cfg]
+    let rm: i32 = S2_CFG_RM[cfg]
+    let beta: i32 = S2_CFG_BETA[cfg]
+    let t0: i32 = (sq * 99 + 80) / 160
+    let T: i32 = (t0 * tm + 128) >> 8
+    let r0: i32 = (sq * 3 + 5) / 10
+    let r1: i32 = (r0 * rm + 128) >> 8
+    let ramp: i32 = if r1 < 1 { 1 } else { r1 }
+    let inv_ramp: i32 = 32768 / ramp
+    let km0: i32 = 256 + beta * (sq - 48)
+    let km: i32 = if km0 < 128 { 128 } else if km0 > 512 { 512 } else { km0 }
+    let inv_std: i32 = 1048576 / stdq
+    S2Pred { level: first << 8, prev: 0, age: 0, prev_ri: 0, T: T, ramp: ramp, inv_ramp: inv_ramp, km: km, inv_std: inv_std, sq: sq, mean: mean, k0m: S2_CFG_K0M[cfg], ar1: S2_CFG_AR1[cfg], rst: S2_CFG_RST[cfg] }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_pred_round(p: S2Pred) -> i32 {
+    let q: i32 = p.level >> 8
+    let f: i32 = p.level & 255
+    q + (if f > 128 { 1 } else { 0 })
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_pred_update(mut p: S2Pred, x: i32, ri: i32) {
+    let a: i32 = if ri < 0 { -ri } else { ri }
+    let t_lo: i32 = p.T - p.ramp
+    let t_hi: i32 = p.T + p.ramp
+    let w0: i32 = ((a - t_lo) * p.inv_ramp) >> 8
+    let w1: i32 = if a <= t_lo { 0 } else { w0 }
+    let w: i32 = if a >= t_hi { 256 } else { w1 }
+    let k0b: i32 = s2_k0b_of(p.age, p.km, p.k0m)
+    let lvl_u: i32 = p.level + (((ri.to_i64() * k0b.to_i64()) >> 8).to_i32())
+    let level: i32 = lvl_u + (((w.to_i64() * ((x << 8) - lvl_u).to_i64()) >> 8).to_i32())
+    let reset: bool = w > p.rst
+    p.level = level
+    p.prev = ri
+    p.prev_ri = ri
+    p.age = if reset { 0 } else { p.age + 1 }
+}
+
+// Evaluate a candidate config on a read prefix; returns Q8 bit cost under freq table.
+priv fn s2_eval_cfg(raw: [u8], soff: u64, n: u64, pr: S2Params, cfg: u64, freq: Vec<u16>, log2_fix: Vec<u16>) -> u64 {
+    let p = s2_pred_init(pr.first.to_i32(), pr.sq.to_i32(), pr.mean.to_i32(), pr.stdq.to_i32(), cfg)
+    let cost: u64 = 0
+    let i: u64 = 1
+    while i < n {
+        let x = rd_i16(raw, soff + i * 2).to_i32()
+        let ri = x - s2_pred_round(p)
+        let ri_sym: i32 = if p.ar1 != 0 { ri - ((p.prev_ri * p.ar1) >> 8) } else { ri }
+        let ctx = s2_ctx_of(p.level, p.prev, p.age, p.sq, p.mean, p.inv_std)
+        let packed = s2_sym_of(ri_sym)
+        let sym: u64 = packed & 255
+        let eb: u32 = ((packed >> 8) & 255).to_u32()
+        let fv: u16 = freq[ctx * S2_NSYM + sym]
+        if fv == 0 {
+            cost += 20 * 256
+        } else {
+            cost += (13 * 256 - log2_fix[fv.to_u64()].to_u64())
+        }
+        cost += eb.to_u64() * 256
+        s2_pred_update(mut p, x, ri)
+        i += 1
+    }
+    cost
+}
+
+priv fn s2_collect_counts(raw: [u8], p: S2Parsed, params: Vec<S2Params>, cfgs: Vec<u8>, mut counts: Vec<u32>) {
+    for r in 0..p.n_reads {
+        let ns = p.nsamp[r].to_u64()
+        if ns <= 1 { continue }
+        let soff = p.samp_off[r]
+        let pr = params[r]
+        let cfg: u64 = cfgs[r].to_u64()
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n: u64 = if ns - cstart < S2_CHUNK_SIZE { ns - cstart } else { S2_CHUNK_SIZE }
+            let x0 = rd_i16(raw, soff + cstart * 2)
+            let pred = s2_pred_init(x0.to_i32(), pr.sq.to_i32(), pr.mean.to_i32(), pr.stdq.to_i32(), cfg)
+            let i: u64 = 1
+            while i < n {
+                let x = rd_i16(raw, soff + (cstart + i) * 2).to_i32()
+                let ri = x - s2_pred_round(pred)
+                let ri_sym: i32 = if pred.ar1 != 0 { ri - ((pred.prev_ri * pred.ar1) >> 8) } else { ri }
+                let ctx = s2_ctx_of(pred.level, pred.prev, pred.age, pred.sq, pred.mean, pred.inv_std)
+                let packed = s2_sym_of(ri_sym)
+                let sym: u64 = packed & 255
+                counts[ctx * S2_NSYM + sym] += 1
+                s2_pred_update(mut pred, x, ri)
+                i += 1
+            }
+            cstart += n
+        }
+    }
+}
+
+/// Encode a signal block (ONTR stream or headerless record-aligned block) into out.
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let sniff = raw.len() >= 16 && raw[0] == 'O' && raw[1] == 'N' && raw[2] == 'T' && raw[3] == 'R' && rd_u32(raw, 4) == 1
+    if sniff {
+        let r = try { encode_into_hdr(raw, true, mut out)? }
+        match r {
+            .Ok(_) => return,
+            .Err(_) => (),
+        }
+        out.clear()
+    }
+    encode_into_hdr(raw, false, mut out)?
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn encode_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let p = s2_parse_ontr(raw, has_header)?
+    let params = Vec.with_capacity<S2Params>(p.n_reads)
+    for r in 0..p.n_reads {
+        let n = p.nsamp[r].to_u64()
+        if n == 0 {
+            params.push(S2Params { first: 0, sq: 1, mean: 0, stdq: 1 })
+        } else {
+            let (sq, mean32, stdq) = s2_read_sigma(raw, p.samp_off[r], n)
+            let first = rd_i16(raw, p.samp_off[r])
+            params.push(S2Params { first: first, sq: sq, mean: mean32.to_i16(), stdq: stdq })
+        }
+    }
+    // log2 table for config selection
+    let log2_fix = Vec.filled<u16>(8193, 0)
+    for f in 2..8193 {
+        log2_fix[f] = s2_log2_fix(f.to_u32())
+    }
+    let counts = Vec.filled<u32>(S2_NCTX * S2_NSYM, 0)
+    let freq = Vec.filled<u16>(S2_NCTX * S2_NSYM, 0)
+    let cum = Vec.filled<u32>(S2_NCTX * S2_NSYM, 0)
+    let cfgs = Vec.filled<u8>(p.n_reads, 0)
+    // pass 1: default config counts
+    s2_collect_counts(raw, p, params, cfgs, mut counts)
+    s2_normalize(counts, mut freq, mut cum)
+    // two selection iterations on a prefix of each read
+    for _ in 0..2 {
+        for r in 0..p.n_reads {
+            let n = p.nsamp[r].to_u64()
+            if n <= 1 { continue }
+            let nn: u64 = if n > S2_SUB { S2_SUB } else { n }
+            let best_cfg: u64 = 0
+            let best_cost: u64 = 0xFFFFFFFFFFFFFFFF
+            for ci in 0..S2_NCFG {
+                let c = s2_eval_cfg(raw, p.samp_off[r], nn, params[r], ci, freq, log2_fix)
+                if c < best_cost {
+                    best_cost = c
+                    best_cfg = ci
+                }
+            }
+            cfgs[r] = best_cfg.to_u8()
+        }
+        for e in mut counts { e = 0 }
+        s2_collect_counts(raw, p, params, cfgs, mut counts)
+        s2_normalize(counts, mut freq, mut cum)
+    }
+    // header
+    let n_chunks: u64 = 0
+    for r in 0..p.n_reads {
+        let n = p.nsamp[r].to_u64()
+        if n > 0 { n_chunks += (n + S2_CHUNK_SIZE - 1) / S2_CHUNK_SIZE }
+    }
+    out.push_byte('S')
+    out.push_byte('C')
+    out.push_byte('M')
+    out.push_byte('2')
+    out.push_byte(1)
+    out.push_byte(if p.has_header { 1 } else { 0 })
+    out.push_u16_le(0)
+    out.push_u64_le(raw.len())
+    out.push_u64_le(p.n_reads)
+    out.push_u64_le(p.total_samples)
+    out.push_byte(S2_CHUNK_LOG2)
+    out.push_byte(0)
+    out.push_byte(0)
+    out.push_byte(0)
+    out.push_u32_le(n_chunks.to_u32())
+    if p.has_header {
+        out.push_bytes(raw[0..16])
+    } else {
+        for _ in 0..16 { out.push_byte(0) }
+    }
+    s2_write_meta(raw, p, mut out)
+    for r in 0..p.n_reads {
+        out.push_u16_le(params[r].first.to_u16())
+    }
+    for r in 0..p.n_reads {
+        out.push_byte(params[r].sq)
+    }
+    for r in 0..p.n_reads {
+        out.push_u16_le(params[r].mean.to_u16())
+    }
+    for r in 0..p.n_reads {
+        out.push_u16_le(params[r].stdq)
+    }
+    // config ids packed 4 bits/read
+    let ci: u64 = 0
+    while ci < p.n_reads {
+        let lo: u8 = cfgs[ci] & 15
+        let hi: u8 = if ci + 1 < p.n_reads { cfgs[ci + 1] & 15 } else { 0 }
+        out.push_byte(lo | (hi << 4))
+        ci += 2
+    }
+    // tables
+    let tbl_start = out.len()
+    out.push_u64_le(0)
+    s2_write_tables(freq, mut out)
+    let tbl_len = out.len() - tbl_start - 8
+    out.put_u64_le(tbl_start, tbl_len)
+    // descriptors placeholder
+    let desc_start = out.len()
+    for _ in 0..n_chunks {
+        for _ in 0..14 { out.push_byte(0) }
+    }
+    let syms = Vec.with_capacity<u8>(S2_CHUNK_SIZE)
+    let ctxs = Vec.with_capacity<u16>(S2_CHUNK_SIZE)
+    let evs = Vec.with_capacity<u32>(S2_CHUNK_SIZE)
+    let ebs = Vec.with_capacity<u8>(S2_CHUNK_SIZE)
+    let extra = std.bytes.Bytes.with_capacity(65536)
+    let rb = Vec.filled<u8>(S2_CHUNK_SIZE * 2 + 128, 0)
+    let chunk_idx: u64 = 0
+    for r in 0..p.n_reads {
+        let ns = p.nsamp[r].to_u64()
+        if ns == 0 { continue }
+        let soff = p.samp_off[r]
+        let pr = params[r]
+        let cfg: u64 = cfgs[r].to_u64()
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n: u64 = if ns - cstart < S2_CHUNK_SIZE { ns - cstart } else { S2_CHUNK_SIZE }
+            let x0 = rd_i16(raw, soff + cstart * 2)
+            syms.clear()
+            ctxs.clear()
+            evs.clear()
+            ebs.clear()
+            extra.clear()
+            let pred = s2_pred_init(x0.to_i32(), pr.sq.to_i32(), pr.mean.to_i32(), pr.stdq.to_i32(), cfg)
+            let bw = s2_bitw_new()
+            let i: u64 = 1
+            while i < n {
+                let x = rd_i16(raw, soff + (cstart + i) * 2).to_i32()
+                let ri = x - s2_pred_round(pred)
+                let ri_sym: i32 = if pred.ar1 != 0 { ri - ((pred.prev_ri * pred.ar1) >> 8) } else { ri }
+                let ctx = s2_ctx_of(pred.level, pred.prev, pred.age, pred.sq, pred.mean, pred.inv_std)
+                let packed = s2_sym_of(ri_sym)
+                let sym: u8 = (packed & 255).to_u8()
+                let eb: u8 = ((packed >> 8) & 255).to_u8()
+                let ev: u32 = (packed >> 16).to_u32()
+                syms.push(sym)
+                ctxs.push(ctx.to_u16())
+                ebs.push(eb)
+                evs.push(ev)
+                if eb > 0 {
+                    s2_bitw_put(mut bw, mut extra, ev.to_u64(), eb.to_u32())
+                }
+                s2_pred_update(mut pred, x, ri)
+                i += 1
+            }
+            s2_bitw_flush(mut bw, mut extra)
+            // rANS encode reverse
+            let st: u32 = S2_RANS_L
+            let rpos: u64 = rb.len()
+            let j: u64 = syms.len()
+            let jj: u64 = j
+            while jj > 0 {
+                jj -= 1
+                let ctx: u64 = ctxs[jj].to_u64()
+                let sym: u64 = syms[jj].to_u64()
+                let idx = ctx * S2_NSYM + sym
+                let f: u32 = freq[idx].to_u32()
+                let c: u32 = cum[idx]
+                if f == 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 zero freq" } }
+                let x_max: u32 = (S2_RANS_L >> S2_TBITS) << 8
+                let xm: u32 = x_max * f
+                while st >= xm {
+                    if rpos == 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 rans overflow" } }
+                    rpos -= 1
+                    rb[rpos] = (st & 255).to_u8()
+                    st >>= 8
+                }
+                let q: u32 = st / f
+                let rem: u32 = st - q * f
+                st = (q << S2_TBITS) + rem + c
+            }
+            let rlen: u64 = rb.len() - rpos
+            let elen: u64 = extra.len()
+            // descriptor
+            let dp = desc_start + chunk_idx * 14
+            out.put_u16_le(dp, x0.to_u16())
+            out.put_u32_le(dp + 2, st)
+            out.put_u32_le(dp + 6, rlen.to_u32())
+            out.put_u32_le(dp + 10, elen.to_u32())
+            out.push_bytes(rb.view_of()[rpos..rb.len()])
+            out.push_bytes(extra.view_of())
+            chunk_idx += 1
+            cstart += n
+        }
+    }
+    // 8-byte zero padding at block end for safe over-reads
+    for _ in 0..8 { out.push_byte(0) }
+}
+
+priv struct S2DecCtx {
+    fc: Vec<u64>
+    clut: Vec<u8>
+    nxt: Vec<u8>
+    params: Vec<S2Params>
+    cfgs: Vec<u8>
+    meta: Vec<u8>
+    chunks: Vec<S2Chunk>
+}
+
+@derive(Copy)
+priv struct S2LaneState {
+    st: u32
+    p: u64
+    bp: u64
+    level: i32
+    prev: i32
+    age: u32
+    prev_ri: i32
+}
+
+priv struct S2LaneCfg {
+    T: i32
+    ramp: i32
+    inv_ramp: i32
+    km: i32
+    k0m: i32
+    ar1: i32
+    rst: i32
+    inv_std: i32
+    sq: i32
+    mean: i32
+    s2c: i32
+    rans_end: u64
+    eend: u64
+    out_off: u64
+    n: u64
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_lane_cfg(dc: S2DecCtx, ch: S2Chunk) -> S2LaneCfg {
+    let r = ch.read_idx.to_u64()
+    let pr = dc.params[r]
+    let cfg: u64 = dc.cfgs[r].to_u64()
+    let sq: i32 = pr.sq.to_i32()
+    let tm: i32 = S2_CFG_TM[cfg]
+    let rm: i32 = S2_CFG_RM[cfg]
+    let beta: i32 = S2_CFG_BETA[cfg]
+    let t0: i32 = (sq * 99 + 80) / 160
+    let T: i32 = (t0 * tm + 128) >> 8
+    let r0: i32 = (sq * 3 + 5) / 10
+    let r1: i32 = (r0 * rm + 128) >> 8
+    let ramp: i32 = if r1 < 1 { 1 } else { r1 }
+    let inv_ramp: i32 = 32768 / ramp
+    let km0: i32 = 256 + beta * (sq - 48)
+    let km: i32 = if km0 < 128 { 128 } else if km0 > 512 { 512 } else { km0 }
+    S2LaneCfg {
+        T: T,
+        ramp: ramp,
+        inv_ramp: inv_ramp,
+        km: km,
+        k0m: S2_CFG_K0M[cfg],
+        ar1: S2_CFG_AR1[cfg],
+        rst: S2_CFG_RST[cfg],
+        inv_std: 1048576 / pr.stdq.to_i32(),
+        sq: sq,
+        mean: pr.mean.to_i32(),
+        s2c: if sq < 54 { 0 } else { 1 },
+        rans_end: ch.rans_off + ch.stream_len.to_u64(),
+        eend: ch.extra_off + ch.extra_len.to_u64(),
+        out_off: ch.out_off,
+        n: ch.n.to_u64(),
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn s2_scan_slow(fc: Vec<u64>, nxt: Vec<u8>, ctx: u64, slot: u32, sym0: u32, f0: u32, c0: u32) -> (u32, u64, u32, u32) fails { ontzip.codec.CodecError } {
+    let sym: u32 = sym0
+    let idx: u64 = ctx * S2_NSYM + sym.to_u64()
+    let v: u64 = fc[idx]
+    let f: u32 = (v & 65535).to_u32()
+    let c: u32 = ((v >> 16) & 65535).to_u32()
+    let guard: u32 = 0
+    while slot >= c + f {
+        sym = nxt[idx].to_u32()
+        if sym >= 144 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        idx = ctx * S2_NSYM + sym.to_u64()
+        v = fc[idx]
+        f = (v & 65535).to_u32()
+        c = ((v >> 16) & 65535).to_u32()
+        guard += 1
+        if guard > 144 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+    }
+    (sym, v, f, c)
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn s2_extra_slow(comp: [u8], epos0: u64, eend: u64, acc0: u64, nb0: u32, eb: u32) -> (u64, u64, u32) fails { ontzip.codec.CodecError } {
+    let epos: u64 = epos0
+    let acc: u64 = acc0
+    let nb: u32 = nb0
+    while nb < eb {
+        if epos >= eend { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        acc |= comp[epos].to_u64() << nb
+        epos += 1
+        nb += 8
+    }
+    (acc, epos, nb)
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn s2_decode_scalar_range(comp: [u8], dc: S2DecCtx, ch: S2Chunk, mut ls: S2LaneState, start_i: u64, mut dst: [u8]) fails { ontzip.codec.CodecError } {
+    let cf = s2_lane_cfg(dc, ch)
+    let n: u64 = cf.n
+    if start_i >= n { return }
+    let k0b_tab: [i32; 64] = [0; 64]
+    for a in 0..64u64 {
+        let g: u64 = S2_GAINS[a]
+        let k0a: i32 = (g & 4294967295).to_i32()
+        let k0: i32 = ((k0a.to_i64() * cf.km.to_i64()) >> 8).to_i32()
+        k0b_tab[a] = ((k0.to_i64() * cf.k0m.to_i64()) >> 8).to_i32()
+    }
+    let fc = dc.fc
+    let clut = dc.clut
+    let nxt = dc.nxt
+    let out_off: u64 = cf.out_off
+    let rans_end: u64 = cf.rans_end
+    let eend: u64 = cf.eend
+    if comp.len() < 8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+    let clen8: u64 = comp.len() - 8
+    let i: u64 = start_i
+    while i < n {
+        let d: i64 = ((ls.level >> 8) - cf.mean).to_i64()
+        let dn: i64 = (d * cf.inv_std.to_i64()) >> 16
+        let dc0: i64 = if dn < -32 { -32 } else if dn > 31 { 31 } else { dn }
+        let ag: u64 = if ls.age < 64 { ls.age.to_u64() } else { 64 }
+        let a: i32 = if ls.prev < 0 { -ls.prev } else { ls.prev }
+        let ap: u64 = if a < 63 { a.to_u64() } else { 63 }
+        let pv: u32 = if ls.prev < 0 { 2 } else { 0 }
+        let ctx: u64 = (S2_AG120[ag] + S2_LV20[((dc0 + 32) & 63).to_u64()] + S2_PAB4[ap] + pv + cf.s2c.to_u32()).to_u64()
+        let slot: u32 = ls.st & 8191
+        let sym0: u32 = clut[ctx * S2_CLUT + (slot >> 2).to_u64()].to_u32()
+        let idx0: u64 = ctx * S2_NSYM + sym0.to_u64()
+        let v0: u64 = fc[idx0]
+        let f0: u32 = (v0 & 65535).to_u32()
+        let c0: u32 = ((v0 >> 16) & 65535).to_u32()
+        let v: u64 = v0
+        let f: u32 = f0
+        let c: u32 = c0
+        if slot >= c + f {
+            let res = s2_scan_slow(fc, nxt, ctx, slot, sym0, f0, c0)?
+            v = res.1
+            f = res.2
+            c = res.3
+        }
+        if f == 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        ls.st = f * (ls.st >> 13) + slot - c
+        if ls.st < 8388608 {
+            if ls.p >= rans_end { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+            ls.st = (ls.st << 8) | comp[ls.p].to_u32()
+            ls.p += 1
+            if ls.st < 8388608 {
+                if ls.p >= rans_end { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+                ls.st = (ls.st << 8) | comp[ls.p].to_u32()
+                ls.p += 1
+            }
+        }
+        let eb: u32 = ((v >> 32) & 255).to_u32()
+        let ev: u32 = 0
+        if eb > 0 {
+            let by: u64 = ls.bp >> 3
+            let sh: u32 = (ls.bp & 7).to_u32()
+            if by > clen8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+            let w: u64 = rd_u64_u(comp, by)
+            let mask: u64 = (1u64 << eb) - 1
+            ev = ((w >> sh) & mask).to_u32()
+            ls.bp += eb.to_u64()
+        }
+        let base: i32 = (v >> 48).to_i32()
+        let ri_sym: i32 = base + ev.to_i32()
+        let ri0: i32 = if ((v >> 40) & 1) != 0 { -ri_sym } else { ri_sym }
+        let ri: i32 = if cf.ar1 != 0 { ri0 + ((ls.prev_ri * cf.ar1) >> 8) } else { ri0 }
+        let q: i32 = ls.level >> 8
+        let fr: i32 = ls.level & 255
+        let x: i32 = q + (if fr > 128 { 1 } else { 0 }) + ri
+        put_i16_le(mut dst, out_off + i * 2, x)
+        let aa: i32 = if ri < 0 { -ri } else { ri }
+        let t_lo: i32 = cf.T - cf.ramp
+        let t_hi: i32 = cf.T + cf.ramp
+        let w0: i32 = ((aa - t_lo) * cf.inv_ramp) >> 8
+        let w1: i32 = if aa <= t_lo { 0 } else { w0 }
+        let w: i32 = if aa >= t_hi { 256 } else { w1 }
+        let ag2: u64 = if ls.age < 63 { ls.age.to_u64() } else { 63 }
+        let k0b: i32 = k0b_tab[ag2]
+        let lvl_u: i32 = ls.level + ((ri.to_i64() * k0b.to_i64()) >> 8).to_i32()
+        let level2: i32 = lvl_u + ((w.to_i64() * ((x << 8) - lvl_u).to_i64()) >> 8).to_i32()
+        ls.level = level2
+        ls.prev = ri
+        ls.prev_ri = ri
+        ls.age = if w > cf.rst { 0 } else { ls.age + 1 }
+        i += 1
+    }
+    if ls.p > rans_end + 2 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+    if ls.bp > eend * 8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn s2_decode_chunk(comp: [u8], dc: S2DecCtx, ci: u64, mut dst: [u8]) fails { ontzip.codec.CodecError } {
+    let ch = dc.chunks[ci]
+    put_i16_le(mut dst, ch.out_off, ch.x0.to_i32())
+    if ch.n <= 1 { return }
+    let ls = S2LaneState { st: ch.state, p: ch.rans_off, bp: ch.extra_off * 8, level: ch.x0.to_i32() << 8, prev: 0, age: 0, prev_ri: 0 }
+    s2_decode_scalar_range(comp, dc, ch, mut ls, 1, mut dst)?
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn s2_thr(t: i64, inv_std: i32) -> i32 {
+    let a: i64 = t * 65536
+    let b: i64 = inv_std.to_i64()
+    let q: i64 = if a >= 0 { (a + b - 1) / b } else { -((-a) / b) }
+    q.to_i32()
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn s2_decode_group4(comp: [u8], dc: S2DecCtx, ci0: u64, ci1: u64, ci2: u64, ci3: u64, mut dst: [u8]) fails { ontzip.codec.CodecError }
+requires dc.fc.len() >= 295168 && dc.clut.len() >= 4194304 && dc.nxt.len() >= 295168
+requires dst.len() >= dc.chunks[ci0].out_off + dc.chunks[ci0].n.to_u64() * 2
+requires dst.len() >= dc.chunks[ci1].out_off + dc.chunks[ci1].n.to_u64() * 2
+requires dst.len() >= dc.chunks[ci2].out_off + dc.chunks[ci2].n.to_u64() * 2
+requires dst.len() >= dc.chunks[ci3].out_off + dc.chunks[ci3].n.to_u64() * 2 {
+    let ch0 = dc.chunks[ci0]
+    let ch1 = dc.chunks[ci1]
+    let ch2 = dc.chunks[ci2]
+    let ch3 = dc.chunks[ci3]
+    put_i16_le(mut dst, ch0.out_off, ch0.x0.to_i32())
+    put_i16_le(mut dst, ch1.out_off, ch1.x0.to_i32())
+    put_i16_le(mut dst, ch2.out_off, ch2.x0.to_i32())
+    put_i16_le(mut dst, ch3.out_off, ch3.x0.to_i32())
+    let cf0 = s2_lane_cfg(dc, ch0)
+    let cf1 = s2_lane_cfg(dc, ch1)
+    let cf2 = s2_lane_cfg(dc, ch2)
+    let cf3 = s2_lane_cfg(dc, ch3)
+    let n0: u64 = cf0.n
+    let n1: u64 = cf1.n
+    let n2: u64 = cf2.n
+    let n3: u64 = cf3.n
+    let m: u64 = std.num.min(std.num.min(n0, n1), std.num.min(n2, n3))
+    let st0: u32 = ch0.state
+    let st1: u32 = ch1.state
+    let st2: u32 = ch2.state
+    let st3: u32 = ch3.state
+    let p0: u64 = ch0.rans_off
+    let p1: u64 = ch1.rans_off
+    let p2: u64 = ch2.rans_off
+    let p3: u64 = ch3.rans_off
+    let bp0: u64 = ch0.extra_off * 8
+    let bp1: u64 = ch1.extra_off * 8
+    let bp2: u64 = ch2.extra_off * 8
+    let bp3: u64 = ch3.extra_off * 8
+    let re0: u64 = cf0.rans_end
+    let re1: u64 = cf1.rans_end
+    let re2: u64 = cf2.rans_end
+    let re3: u64 = cf3.rans_end
+    let ee0: u64 = cf0.eend
+    let ee1: u64 = cf1.eend
+    let ee2: u64 = cf2.eend
+    let ee3: u64 = cf3.eend
+    let at0: u64 = cf0.out_off + 2
+    let at1: u64 = cf1.out_off + 2
+    let at2: u64 = cf2.out_off + 2
+    let at3: u64 = cf3.out_off + 2
+    if comp.len() < 8 || dst.len() < 2 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+    let clen2: u64 = comp.len() - 2
+    let clen8: u64 = comp.len() - 8
+    let dlen2: u64 = dst.len() - 2
+    let k0b_tab: [i32; 256] = [0; 256]
+    for a in 0..64u64 {
+        let g: i32 = S2_GLO[a]
+        let k0_0: i32 = ((g.to_i64() * cf0.km.to_i64()) >> 8).to_i32()
+        let k0_1: i32 = ((g.to_i64() * cf1.km.to_i64()) >> 8).to_i32()
+        let k0_2: i32 = ((g.to_i64() * cf2.km.to_i64()) >> 8).to_i32()
+        let k0_3: i32 = ((g.to_i64() * cf3.km.to_i64()) >> 8).to_i32()
+        k0b_tab[a] = ((k0_0.to_i64() * cf0.k0m.to_i64()) >> 8).to_i32()
+        k0b_tab[64 + a] = ((k0_1.to_i64() * cf1.k0m.to_i64()) >> 8).to_i32()
+        k0b_tab[128 + a] = ((k0_2.to_i64() * cf2.k0m.to_i64()) >> 8).to_i32()
+        k0b_tab[192 + a] = ((k0_3.to_i64() * cf3.k0m.to_i64()) >> 8).to_i32()
+    }
+    let ri0_arr: [i32; 4] = [0, 0, 0, 0]
+    let fc = dc.fc
+    let clut = dc.clut
+    let nxt = dc.nxt
+
+    let T_v = std.simd.i32x4.from_array([cf0.T, cf1.T, cf2.T, cf3.T])
+    let ramp_v = std.simd.i32x4.from_array([cf0.ramp, cf1.ramp, cf2.ramp, cf3.ramp])
+    let inv_ramp_v = std.simd.i32x4.from_array([cf0.inv_ramp, cf1.inv_ramp, cf2.inv_ramp, cf3.inv_ramp])
+    let ar1_v = std.simd.i32x4.from_array([cf0.ar1, cf1.ar1, cf2.ar1, cf3.ar1])
+    let rst_v = std.simd.i32x4.from_array([cf0.rst, cf1.rst, cf2.rst, cf3.rst])
+    let mean_v = std.simd.i32x4.from_array([cf0.mean, cf1.mean, cf2.mean, cf3.mean])
+    let s2c_v = std.simd.i32x4.from_array([cf0.s2c, cf1.s2c, cf2.s2c, cf3.s2c])
+    let t1_v = std.simd.i32x4.from_array([s2_thr(-16, cf0.inv_std), s2_thr(-16, cf1.inv_std), s2_thr(-16, cf2.inv_std), s2_thr(-16, cf3.inv_std)])
+    let t2_v = std.simd.i32x4.from_array([s2_thr(-6, cf0.inv_std), s2_thr(-6, cf1.inv_std), s2_thr(-6, cf2.inv_std), s2_thr(-6, cf3.inv_std)])
+    let t3_v = std.simd.i32x4.from_array([s2_thr(0, cf0.inv_std), s2_thr(0, cf1.inv_std), s2_thr(0, cf2.inv_std), s2_thr(0, cf3.inv_std)])
+    let t4_v = std.simd.i32x4.from_array([s2_thr(6, cf0.inv_std), s2_thr(6, cf1.inv_std), s2_thr(6, cf2.inv_std), s2_thr(6, cf3.inv_std)])
+    let t5_v = std.simd.i32x4.from_array([s2_thr(16, cf0.inv_std), s2_thr(16, cf1.inv_std), s2_thr(16, cf2.inv_std), s2_thr(16, cf3.inv_std)])
+    let level_v = std.simd.i32x4.from_array([ch0.x0.to_i32() << 8, ch1.x0.to_i32() << 8, ch2.x0.to_i32() << 8, ch3.x0.to_i32() << 8])
+    let age_v = std.simd.i32x4.splat(0)
+    let agb_v = std.simd.i32x4.splat(0)
+    let thr_v = std.simd.i32x4.splat(1)
+    let prev_ri_v = std.simd.i32x4.splat(0)
+    let ctx_base_v = s2c_v
+    let i: u64 = 1
+    while i < m {
+        if at0 > dlen2 || at1 > dlen2 || at2 > dlen2 || at3 > dlen2 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let by0: u64 = bp0 >> 3
+        let by1: u64 = bp1 >> 3
+        let by2: u64 = bp2 >> 3
+        let by3: u64 = bp3 >> 3
+        if std.num.max(std.num.max(by0, by1), std.num.max(by2, by3)) > clen8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let ww0: u64 = rd_u64_u(comp, by0)
+        let ww1: u64 = rd_u64_u(comp, by1)
+        let ww2: u64 = rd_u64_u(comp, by2)
+        let ww3: u64 = rd_u64_u(comp, by3)
+        let d_v = (level_v >> 8) - mean_v
+        let lvb_a = std.simd.i32x4.select(d_v >= t1_v, std.simd.i32x4.splat(-1), std.simd.i32x4.splat(0))
+        let lvb_b = std.simd.i32x4.select(d_v >= t2_v, std.simd.i32x4.splat(-1), std.simd.i32x4.splat(0))
+        let lvb_c = std.simd.i32x4.select(d_v >= t3_v, std.simd.i32x4.splat(-1), std.simd.i32x4.splat(0))
+        let lvb_d = std.simd.i32x4.select(d_v >= t4_v, std.simd.i32x4.splat(-1), std.simd.i32x4.splat(0))
+        let lvb_e = std.simd.i32x4.select(d_v >= t5_v, std.simd.i32x4.splat(-1), std.simd.i32x4.splat(0))
+        let lvb5 = (std.simd.i32x4.splat(0) - lvb_a) - (lvb_b + lvb_c) - (lvb_d + lvb_e)
+        let ctx_v = ctx_base_v + lvb5 * std.simd.i32x4.splat(20)
+        let ctx_arr = std.simd.i32x4.to_array(ctx_v)
+        let ctx0: u64 = ctx_arr[0].to_u64() & 2047
+        let slot0: u32 = st0 & 8191
+        let sym0: u32 = clut[ctx0 * 2048 + (slot0 >> 2).to_u64()].to_u32()
+        let idx0: u64 = ctx0 * 144 + sym0.to_u64()
+        let v0: u64 = fc[idx0]
+        let f0: u32 = (v0 & 65535).to_u32()
+        let c0: u32 = ((v0 >> 16) & 65535).to_u32()
+        if slot0 >= c0 + f0 {
+            let idxs0: u64 = idx0
+            let guard0: u32 = 0
+            while slot0 >= c0 + f0 {
+                let s1_0: u32 = nxt[idxs0].to_u32()
+                if s1_0 >= 144 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+                idxs0 = ctx0 * 144 + s1_0.to_u64()
+                let v1_0: u64 = fc[idxs0]
+                v0 = v1_0
+                f0 = (v1_0 & 65535).to_u32()
+                c0 = ((v1_0 >> 16) & 65535).to_u32()
+                guard0 += 1
+                if guard0 > 8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+            }
+        }
+        let stv0: u32 = f0 * (st0 >> 13) + slot0 - c0
+        if p0 > clen2 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let b0_0: u32 = comp[p0].to_u32()
+        let b1_0: u32 = comp[p0 + 1].to_u32()
+        let n1_0: u32 = if stv0 < 8388608 { 1 } else { 0 }
+        let n2_0: u32 = if stv0 < 32768 { 1 } else { 0 }
+        let st1_0: u32 = (stv0 << 8) | b0_0
+        let st2_0: u32 = (st1_0 << 8) | b1_0
+        let st12_0: u32 = if n2_0 != 0 { st2_0 } else { st1_0 }
+        st0 = if n1_0 != 0 { st12_0 } else { stv0 }
+        p0 += (n1_0 + n2_0).to_u64()
+        let eb0: u32 = ((v0 >> 32) & 255).to_u32()
+        let sh0: u32 = (bp0 & 7).to_u32()
+        let w0: u64 = ww0
+        let ev0: u32 = ((w0 >> sh0) & ((1u64 << eb0) - 1)).to_u32()
+        bp0 += eb0.to_u64()
+        let base0: i32 = (v0 >> 48).to_i32()
+        let ris0: i32 = base0 + ev0.to_i32()
+        ri0_arr[0] = if ((v0 >> 40) & 1) != 0 { -ris0 } else { ris0 }
+        let ctx1: u64 = ctx_arr[1].to_u64() & 2047
+        let slot1: u32 = st1 & 8191
+        let sym1: u32 = clut[ctx1 * 2048 + (slot1 >> 2).to_u64()].to_u32()
+        let idx1: u64 = ctx1 * 144 + sym1.to_u64()
+        let v1: u64 = fc[idx1]
+        let f1: u32 = (v1 & 65535).to_u32()
+        let c1: u32 = ((v1 >> 16) & 65535).to_u32()
+        if slot1 >= c1 + f1 {
+            let idxs1: u64 = idx1
+            let guard1: u32 = 0
+            while slot1 >= c1 + f1 {
+                let s1_1: u32 = nxt[idxs1].to_u32()
+                if s1_1 >= 144 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+                idxs1 = ctx1 * 144 + s1_1.to_u64()
+                let v1_1: u64 = fc[idxs1]
+                v1 = v1_1
+                f1 = (v1_1 & 65535).to_u32()
+                c1 = ((v1_1 >> 16) & 65535).to_u32()
+                guard1 += 1
+                if guard1 > 8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+            }
+        }
+        let stv1: u32 = f1 * (st1 >> 13) + slot1 - c1
+        if p1 > clen2 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let b0_1: u32 = comp[p1].to_u32()
+        let b1_1: u32 = comp[p1 + 1].to_u32()
+        let n1_1: u32 = if stv1 < 8388608 { 1 } else { 0 }
+        let n2_1: u32 = if stv1 < 32768 { 1 } else { 0 }
+        let st1_1: u32 = (stv1 << 8) | b0_1
+        let st2_1: u32 = (st1_1 << 8) | b1_1
+        let st12_1: u32 = if n2_1 != 0 { st2_1 } else { st1_1 }
+        st1 = if n1_1 != 0 { st12_1 } else { stv1 }
+        p1 += (n1_1 + n2_1).to_u64()
+        let eb1: u32 = ((v1 >> 32) & 255).to_u32()
+        let sh1: u32 = (bp1 & 7).to_u32()
+        let w1: u64 = ww1
+        let ev1: u32 = ((w1 >> sh1) & ((1u64 << eb1) - 1)).to_u32()
+        bp1 += eb1.to_u64()
+        let base1: i32 = (v1 >> 48).to_i32()
+        let ris1: i32 = base1 + ev1.to_i32()
+        ri0_arr[1] = if ((v1 >> 40) & 1) != 0 { -ris1 } else { ris1 }
+        let ctx2: u64 = ctx_arr[2].to_u64() & 2047
+        let slot2: u32 = st2 & 8191
+        let sym2: u32 = clut[ctx2 * 2048 + (slot2 >> 2).to_u64()].to_u32()
+        let idx2: u64 = ctx2 * 144 + sym2.to_u64()
+        let v2: u64 = fc[idx2]
+        let f2: u32 = (v2 & 65535).to_u32()
+        let c2: u32 = ((v2 >> 16) & 65535).to_u32()
+        if slot2 >= c2 + f2 {
+            let idxs2: u64 = idx2
+            let guard2: u32 = 0
+            while slot2 >= c2 + f2 {
+                let s1_2: u32 = nxt[idxs2].to_u32()
+                if s1_2 >= 144 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+                idxs2 = ctx2 * 144 + s1_2.to_u64()
+                let v1_2: u64 = fc[idxs2]
+                v2 = v1_2
+                f2 = (v1_2 & 65535).to_u32()
+                c2 = ((v1_2 >> 16) & 65535).to_u32()
+                guard2 += 1
+                if guard2 > 8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+            }
+        }
+        let stv2: u32 = f2 * (st2 >> 13) + slot2 - c2
+        if p2 > clen2 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let b0_2: u32 = comp[p2].to_u32()
+        let b1_2: u32 = comp[p2 + 1].to_u32()
+        let n1_2: u32 = if stv2 < 8388608 { 1 } else { 0 }
+        let n2_2: u32 = if stv2 < 32768 { 1 } else { 0 }
+        let st1_2: u32 = (stv2 << 8) | b0_2
+        let st2_2: u32 = (st1_2 << 8) | b1_2
+        let st12_2: u32 = if n2_2 != 0 { st2_2 } else { st1_2 }
+        st2 = if n1_2 != 0 { st12_2 } else { stv2 }
+        p2 += (n1_2 + n2_2).to_u64()
+        let eb2: u32 = ((v2 >> 32) & 255).to_u32()
+        let sh2: u32 = (bp2 & 7).to_u32()
+        let w2: u64 = ww2
+        let ev2: u32 = ((w2 >> sh2) & ((1u64 << eb2) - 1)).to_u32()
+        bp2 += eb2.to_u64()
+        let base2: i32 = (v2 >> 48).to_i32()
+        let ris2: i32 = base2 + ev2.to_i32()
+        ri0_arr[2] = if ((v2 >> 40) & 1) != 0 { -ris2 } else { ris2 }
+        let ctx3: u64 = ctx_arr[3].to_u64() & 2047
+        let slot3: u32 = st3 & 8191
+        let sym3: u32 = clut[ctx3 * 2048 + (slot3 >> 2).to_u64()].to_u32()
+        let idx3: u64 = ctx3 * 144 + sym3.to_u64()
+        let v3: u64 = fc[idx3]
+        let f3: u32 = (v3 & 65535).to_u32()
+        let c3: u32 = ((v3 >> 16) & 65535).to_u32()
+        if slot3 >= c3 + f3 {
+            let idxs3: u64 = idx3
+            let guard3: u32 = 0
+            while slot3 >= c3 + f3 {
+                let s1_3: u32 = nxt[idxs3].to_u32()
+                if s1_3 >= 144 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+                idxs3 = ctx3 * 144 + s1_3.to_u64()
+                let v1_3: u64 = fc[idxs3]
+                v3 = v1_3
+                f3 = (v1_3 & 65535).to_u32()
+                c3 = ((v1_3 >> 16) & 65535).to_u32()
+                guard3 += 1
+                if guard3 > 8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+            }
+        }
+        let stv3: u32 = f3 * (st3 >> 13) + slot3 - c3
+        if p3 > clen2 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let b0_3: u32 = comp[p3].to_u32()
+        let b1_3: u32 = comp[p3 + 1].to_u32()
+        let n1_3: u32 = if stv3 < 8388608 { 1 } else { 0 }
+        let n2_3: u32 = if stv3 < 32768 { 1 } else { 0 }
+        let st1_3: u32 = (stv3 << 8) | b0_3
+        let st2_3: u32 = (st1_3 << 8) | b1_3
+        let st12_3: u32 = if n2_3 != 0 { st2_3 } else { st1_3 }
+        st3 = if n1_3 != 0 { st12_3 } else { stv3 }
+        p3 += (n1_3 + n2_3).to_u64()
+        let eb3: u32 = ((v3 >> 32) & 255).to_u32()
+        let sh3: u32 = (bp3 & 7).to_u32()
+        let w3: u64 = ww3
+        let ev3: u32 = ((w3 >> sh3) & ((1u64 << eb3) - 1)).to_u32()
+        bp3 += eb3.to_u64()
+        let base3: i32 = (v3 >> 48).to_i32()
+        let ris3: i32 = base3 + ev3.to_i32()
+        ri0_arr[3] = if ((v3 >> 40) & 1) != 0 { -ris3 } else { ris3 }
+        let ri0_v = std.simd.i32x4.from_array(ri0_arr)
+        let ri_v = ri0_v + ((prev_ri_v * ar1_v) >> 8)
+        let round_v = (level_v + std.simd.i32x4.splat(127)) >> 8
+        let x_v = round_v + ri_v
+        let x_arr = std.simd.i32x4.to_array(x_v)
+        std.bytes.store_u16_le_slice(mut dst, at0, x_arr[0].to_u16())
+        std.bytes.store_u16_le_slice(mut dst, at1, x_arr[1].to_u16())
+        std.bytes.store_u16_le_slice(mut dst, at2, x_arr[2].to_u16())
+        std.bytes.store_u16_le_slice(mut dst, at3, x_arr[3].to_u16())
+        let a_v = std.simd.i32x4.max(ri_v, std.simd.i32x4.splat(0) - ri_v)
+        let t_lo = T_v - ramp_v
+        let t_hi = T_v + ramp_v
+        let w0 = ((a_v - t_lo) * inv_ramp_v) >> 8
+        let w_v = std.simd.i32x4.select(a_v <= t_lo, std.simd.i32x4.splat(0), std.simd.i32x4.select(a_v >= t_hi, std.simd.i32x4.splat(256), w0))
+        let agc = std.simd.i32x4.min(age_v, std.simd.i32x4.splat(63))
+        let agarr = std.simd.i32x4.to_array(agc)
+        let k0b_v = std.simd.i32x4.from_array([k0b_tab[agarr[0].to_u64() & 63], k0b_tab[64 + (agarr[1].to_u64() & 63)], k0b_tab[128 + (agarr[2].to_u64() & 63)], k0b_tab[192 + (agarr[3].to_u64() & 63)]])
+        let lvl_u = level_v + ri_v * (k0b_v >> 8) + ((ri_v * (k0b_v & std.simd.i32x4.splat(255))) >> 8)
+        let diff = (x_v << 8) - lvl_u
+        let dh2 = diff >> 8
+        let dl2 = diff & std.simd.i32x4.splat(255)
+        let level_new = lvl_u + w_v * dh2 + ((w_v * dl2) >> 8)
+        let reset = w_v > rst_v
+        let age_new = std.simd.i32x4.select(reset, std.simd.i32x4.splat(0), age_v + std.simd.i32x4.splat(1))
+        let hit = age_new >= thr_v
+        let agb_inc = std.simd.i32x4.min(std.simd.i32x4.select(hit, agb_v + std.simd.i32x4.splat(1), agb_v), std.simd.i32x4.splat(8))
+        let thr_next = std.simd.i32x4.select(thr_v < std.simd.i32x4.splat(4), thr_v + std.simd.i32x4.splat(1), thr_v * std.simd.i32x4.splat(2))
+        let thr_upd = std.simd.i32x4.select(hit, thr_next, thr_v)
+        agb_v = std.simd.i32x4.select(reset, std.simd.i32x4.splat(0), agb_inc)
+        thr_v = std.simd.i32x4.select(reset, std.simd.i32x4.splat(1), thr_upd)
+        age_v = age_new
+        prev_ri_v = ri_v
+        level_v = level_new
+        let ap_v = std.simd.i32x4.max(ri_v, std.simd.i32x4.splat(0) - ri_v)
+        let pab_a = std.simd.i32x4.select(ap_v >= std.simd.i32x4.splat(48), std.simd.i32x4.splat(1), std.simd.i32x4.splat(0))
+        let pab_b = std.simd.i32x4.select(ap_v >= std.simd.i32x4.splat(24), std.simd.i32x4.splat(1), std.simd.i32x4.splat(0))
+        let pab_c = std.simd.i32x4.select(ap_v >= std.simd.i32x4.splat(12), std.simd.i32x4.splat(1), std.simd.i32x4.splat(0))
+        let pab_d = std.simd.i32x4.select(ap_v >= std.simd.i32x4.splat(6), std.simd.i32x4.splat(1), std.simd.i32x4.splat(0))
+        let pab_v = (pab_a + pab_b) + (pab_c + pab_d)
+        let pv_v = std.simd.i32x4.select(ri_v < std.simd.i32x4.splat(0), std.simd.i32x4.splat(1), std.simd.i32x4.splat(0))
+        ctx_base_v = agb_v * std.simd.i32x4.splat(120) + pab_v * std.simd.i32x4.splat(4) + pv_v * std.simd.i32x4.splat(2) + s2c_v
+        at0 += 2
+        at1 += 2
+        at2 += 2
+        at3 += 2
+        i += 1
+    }
+    if p0 > re0 + 2 || bp0 > ee0 * 8 || p1 > re1 + 2 || bp1 > ee1 * 8 || p2 > re2 + 2 || bp2 > ee2 * 8 || p3 > re3 + 2 || bp3 > ee3 * 8 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+    let level_arr = std.simd.i32x4.to_array(level_v)
+    let age_arr = std.simd.i32x4.to_array(age_v)
+    let pri_arr = std.simd.i32x4.to_array(prev_ri_v)
+    if n0 > m {
+        let ls = S2LaneState { st: st0, p: p0, bp: bp0, level: level_arr[0], prev: pri_arr[0], age: age_arr[0].to_u32(), prev_ri: pri_arr[0] }
+        s2_decode_scalar_range(comp, dc, ch0, mut ls, m, mut dst)?
+    }
+    if n1 > m {
+        let ls = S2LaneState { st: st1, p: p1, bp: bp1, level: level_arr[1], prev: pri_arr[1], age: age_arr[1].to_u32(), prev_ri: pri_arr[1] }
+        s2_decode_scalar_range(comp, dc, ch1, mut ls, m, mut dst)?
+    }
+    if n2 > m {
+        let ls = S2LaneState { st: st2, p: p2, bp: bp2, level: level_arr[2], prev: pri_arr[2], age: age_arr[2].to_u32(), prev_ri: pri_arr[2] }
+        s2_decode_scalar_range(comp, dc, ch2, mut ls, m, mut dst)?
+    }
+    if n3 > m {
+        let ls = S2LaneState { st: st3, p: p3, bp: bp3, level: level_arr[3], prev: pri_arr[3], age: age_arr[3].to_u32(), prev_ri: pri_arr[3] }
+        s2_decode_scalar_range(comp, dc, ch3, mut ls, m, mut dst)?
+    }
+}
+@inline(never)
+@overflow(wrap)
+priv fn s2_decode_greedy(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S2Chunk], params: [S2Params], cfgs: [u8], mut dst: [u8]) needs { Scm2C } fails { ontzip.codec.CodecError } {
+    let n_chunks = chunks.len()
+    let states = Vec.with_capacity<S2LaneStateC>(n_chunks)
+    for ci in 0..n_chunks {
+        let ch = chunks[ci]
+        put_i16_le(mut dst, ch.out_off, ch.x0.to_i32())
+        let rem: u64 = if ch.n > 1 { ch.n.to_u64() - 1 } else { 0 }
+        states.push(S2LaneStateC { pbp: ((ch.extra_off * 8) << 32) | ch.rans_off, at: ch.out_off + 2, rem: rem, st: ch.state, age: 0, level: ch.x0.to_i32() << 8, prev: 0, prev_ri: 0, pad: 0 })
+    }
+    let act = Vec.with_capacity<u64>(n_chunks)
+    for ci in 0..n_chunks {
+        if states[ci].rem > 0 { act.push(ci) }
+    }
+    let na = act.len()
+    while na >= 8 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let rc = Scm2C.decode_group8_state_v2(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, 0, act[0].to_u32(), act[1].to_u32(), act[2].to_u32(), act[3].to_u32(), act[4].to_u32(), act[5].to_u32(), act[6].to_u32(), act[7].to_u32(), 1080, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    while na >= 5 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let pad = act[na - 1]
+        let i0 = act[0]
+        let i1 = if na > 1 { act[1] } else { pad }
+        let i2 = if na > 2 { act[2] } else { pad }
+        let i3 = if na > 3 { act[3] } else { pad }
+        let i4 = if na > 4 { act[4] } else { pad }
+        let i5 = if na > 5 { act[5] } else { pad }
+        let i6 = if na > 6 { act[6] } else { pad }
+        let i7 = pad
+        let rc = Scm2C.decode_group8_state_v2(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, 0, i0.to_u32(), i1.to_u32(), i2.to_u32(), i3.to_u32(), i4.to_u32(), i5.to_u32(), i6.to_u32(), i7.to_u32(), 1080, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    while na >= 2 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let pad = act[na - 1]
+        let i0 = act[0]
+        let i1 = if na > 1 { act[1] } else { pad }
+        let i2 = if na > 2 { act[2] } else { pad }
+        let i3 = pad
+        let rc = Scm2C.decode_group4_state_v2(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, 0, i0.to_u32(), i1.to_u32(), i2.to_u32(), i3.to_u32(), 1080, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    if na == 1 {
+        let ci = act[0]
+        let rc = Scm2C.decode_group4_state_v2(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, 0, ci.to_u32(), ci.to_u32(), ci.to_u32(), ci.to_u32(), 1080, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+    }
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { Scm2C } fails { ontzip.codec.CodecError } {
+    if comp.len() < S2_HDR_LEN { fail ontzip.codec.CodecError.Truncated }
+    if comp[0] != 'S' || comp[1] != 'C' || comp[2] != 'M' || comp[3] != '2' { fail ontzip.codec.CodecError.BadMagic }
+    if comp[4] != 1 { fail ontzip.codec.CodecError.BadVersion { version: comp[4] } }
+    let flags = comp[5]
+    if (flags & 0xfe) != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad flags" } }
+    let has_header = (flags & 1) != 0
+    let hdr_raw_len = rd_u64(comp, 8)
+    if hdr_raw_len != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "scm2 length mismatch" } }
+    let n_reads = rd_u64(comp, 16)
+    let total_samples = rd_u64(comp, 24)
+    if comp[32] != S2_CHUNK_LOG2 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad chunk size" } }
+    let n_chunks = rd_u32(comp, 36).to_u64()
+    if n_reads > raw_len / S2_READ_META { fail ontzip.codec.CodecError.Truncated }
+    let pos: u64 = S2_HDR_LEN
+    if has_header {
+        if pos + 16 > comp.len() { fail ontzip.codec.CodecError.Truncated }
+        pos += 16
+    } else {
+        pos += 16
+    }
+    if pos > comp.len() { fail ontzip.codec.CodecError.Truncated }
+    let meta = Vec.filled<u8>(n_reads * S2_READ_META, 0)
+    pos = s2_read_meta(comp, mut pos, comp.len(), n_reads, mut meta)?
+    let need_params = n_reads * 7
+    if pos > comp.len() || need_params > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let firsts_off = pos
+    let sq_off = firsts_off + n_reads * 2
+    let mean_off = sq_off + n_reads
+    let stdq_off = mean_off + n_reads * 2
+    let params = Vec.with_capacity<S2Params>(n_reads)
+    for r in 0..n_reads {
+        let first = rd_u16(comp, firsts_off + r * 2).to_i16()
+        let sq = comp[sq_off + r]
+        let mean = rd_u16(comp, mean_off + r * 2).to_i16()
+        let stdq = rd_u16(comp, stdq_off + r * 2)
+        if stdq == 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad params" } }
+        params.push(S2Params { first: first, sq: sq, mean: mean, stdq: stdq })
+    }
+    pos = stdq_off + n_reads * 2
+    let cfg_bytes = (n_reads + 1) / 2
+    if pos > comp.len() || cfg_bytes > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let cfgs = Vec.with_capacity<u8>(n_reads)
+    for r in 0..n_reads {
+        let b = comp[pos + r / 2]
+        let c: u8 = if (r & 1) == 0 { b & 15 } else { b >> 4 }
+        if c.to_u64() >= S2_NCFG { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad cfg" } }
+        cfgs.push(c)
+    }
+    pos += cfg_bytes
+    if pos + 8 > comp.len() { fail ontzip.codec.CodecError.Truncated }
+    let tbl_len = rd_u64(comp, pos)
+    pos += 8
+    if pos > comp.len() || tbl_len > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let tbl_end = pos + tbl_len
+    let freq = Vec.filled<u16>(S2_NCTX * S2_NSYM, 0)
+    let fc = Vec.filled<u64>(2048 * 144 + 256, 0)
+    let clut = Vec.filled<u8>(2048 * 2048, 0)
+    let nxt = Vec.filled<u8>(2048 * 144 + 256, 144)
+    let after_tbl = s2_read_tables(comp, pos, tbl_end, mut freq, mut fc, mut clut, mut nxt)?
+    pos = after_tbl
+    let desc_bytes = n_chunks * 14
+    if pos > comp.len() || desc_bytes > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let desc_start = pos
+    let streams_start = desc_start + desc_bytes
+    let chunks = Vec.with_capacity<S2Chunk>(n_chunks)
+    let out_pos: u64 = if has_header { 16 } else { 0 }
+    let chunk_idx: u64 = 0
+    let stream_pos: u64 = streams_start
+    let total_out_samples: u64 = 0
+    for r in 0..n_reads {
+        let mo = r * S2_READ_META
+        let ns = rd_u32(meta, mo + 50).to_u64()
+        total_out_samples += ns
+        out_pos += S2_READ_META
+        if ns == 0 { continue }
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n: u64 = if ns - cstart < S2_CHUNK_SIZE { ns - cstart } else { S2_CHUNK_SIZE }
+            if chunk_idx >= n_chunks { fail ontzip.codec.CodecError.Invalid { reason: "scm2 chunk mismatch" } }
+            let dp = desc_start + chunk_idx * 14
+            let x0 = rd_u16(comp, dp).to_i16()
+            let state = rd_u32(comp, dp + 2)
+            let slen = rd_u32(comp, dp + 6).to_u64()
+            let elen = rd_u32(comp, dp + 10).to_u64()
+            if stream_pos > comp.len() || slen + elen > comp.len() - stream_pos { fail ontzip.codec.CodecError.Truncated }
+            chunks.push(S2Chunk { x0: x0, state: state, stream_len: slen.to_u32(), extra_len: elen.to_u32(), rans_off: stream_pos, extra_off: stream_pos + slen, out_off: out_pos + cstart * 2, n: n.to_u32(), read_idx: r.to_u32() })
+            stream_pos += slen + elen
+            chunk_idx += 1
+            cstart += n
+        }
+        out_pos += ns * 2
+    }
+    if chunk_idx != n_chunks { fail ontzip.codec.CodecError.Invalid { reason: "scm2 chunk mismatch" } }
+    if out_pos != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "scm2 length mismatch" } }
+    if total_out_samples != total_samples { fail ontzip.codec.CodecError.Invalid { reason: "scm2 length mismatch" } }
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let dst = out.slice_mut(base_out, base_out + raw_len)
+    if has_header {
+        for i in 0..16 {
+            dst[i] = comp[S2_HDR_LEN + i]
+        }
+    }
+    let mpos: u64 = if has_header { 16 } else { 0 }
+    for r in 0..n_reads {
+        let mo = r * S2_READ_META
+        let j: u64 = 0
+        while j < S2_READ_META {
+            dst[mpos + j] = meta[mo + j]
+            j += 1
+        }
+        let ns = rd_u32(meta, mo + 50).to_u64()
+        mpos += S2_READ_META + ns * 2
+    }
+    // bucket chunks by log2(n) descending so 4-lane groups have similar lengths
+    let counts: [u64; 21] = [0; 21]
+    for ci in 0..n_chunks {
+        let n = chunks[ci].n.to_u64()
+        let b: u64 = 0
+        let x: u64 = n
+        while x > 1 {
+            x >>= 1
+            b += 1
+        }
+        counts[b] += 1
+    }
+    let starts: [u64; 21] = [0; 21]
+    let accn: u64 = 0
+    let bi: i32 = 20
+    while bi >= 0 {
+        let bu: u64 = bi.to_u64()
+        starts[bu] = accn
+        accn += counts[bu]
+        bi -= 1
+    }
+    let order = Vec.filled<u64>(n_chunks, 0)
+    let curs: [u64; 21] = [0; 21]
+    for b in 0..21u64 {
+        curs[b] = starts[b]
+    }
+    for ci in 0..n_chunks {
+        let n = chunks[ci].n.to_u64()
+        let b: u64 = 0
+        let x: u64 = n
+        while x > 1 {
+            x >>= 1
+            b += 1
+        }
+        order[curs[b]] = ci
+        curs[b] += 1
+    }
+    if n_chunks <= 1024 {
+        let si: u64 = 1
+        while si < n_chunks {
+            let key = order[si]
+            let kn = chunks[key].n
+            let sj: u64 = si
+            while sj > 0 && chunks[order[sj - 1]].n < kn {
+                order[sj] = order[sj - 1]
+                sj -= 1
+            }
+            order[sj] = key
+            si += 1
+        }
+    }
+    let fast_ok = raw_len <= 0x7FFFFFFF
+    if fast_ok {
+        for r in 0..n_reads {
+            if params[r].stdq < 17 { fast_ok = false }
+        }
+        if fast_ok {
+            let lim = S2_NCTX * S2_NSYM
+            for i in 0..lim {
+                if (fc[i] & 65535) != 0 && ((fc[i] >> 32) & 63) >= 16 { fast_ok = false; break }
+            }
+        }
+    }
+    if fast_ok {
+        s2_decode_greedy(comp, fc.view_of(), clut.view_of(), nxt.view_of(), chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst)?
+    } else {
+        let dc = S2DecCtx { fc: fc, clut: clut, nxt: nxt, params: params, cfgs: cfgs, meta: meta, chunks: chunks }
+        let oi: u64 = 0
+        while oi + 4 <= n_chunks {
+            s2_decode_group4(comp, dc, order[oi], order[oi + 1], order[oi + 2], order[oi + 3], mut dst)?
+            oi += 4
+        }
+        while oi < n_chunks {
+            s2_decode_chunk(comp, dc, order[oi], mut dst)?
+            oi += 1
+        }
+    }
+}

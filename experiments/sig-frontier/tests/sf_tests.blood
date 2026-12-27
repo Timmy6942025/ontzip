@@ -1,0 +1,44 @@
+namespace sig_frontier.tests
+
+priv fn model_path(name: str) -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    return std.path.join(home, "ontzip/experiments/sig-frontier/models/$name")
+}
+
+test "sig-frontier selftest 128x128" {
+    provide { std.sys.Host, sig_frontier.SfC } {
+        let model = model_path("model_128_rid8_nf104.sfm")
+        let rc = match sig_frontier.selftest(model) {
+            .Ok(v) => v
+            .Err(_) => -1
+        }
+        assert rc == 0
+    }
+}
+
+test "sig-frontier selftest 256x256" {
+    provide { std.sys.Host, sig_frontier.SfC } {
+        let model = model_path("model_256_rid8_nf104.sfm")
+        let rc = match sig_frontier.selftest(model) {
+            .Ok(v) => v
+            .Err(_) => -1
+        }
+        assert rc == 0
+    }
+}
+
+test "sig-frontier selftest deterministic" {
+    provide { std.sys.Host, sig_frontier.SfC } {
+        let model = model_path("model_128_rid8_nf104.sfm")
+        let a = match sig_frontier.selftest(model) {
+            .Ok(v) => v
+            .Err(_) => -1
+        }
+        let b = match sig_frontier.selftest(model) {
+            .Ok(v) => v
+            .Err(_) => -1
+        }
+        assert a == 0
+        assert b == 0
+    }
+}

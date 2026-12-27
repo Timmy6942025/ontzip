@@ -1,0 +1,5 @@
+Package {
+    name: "redteam_wave4"
+    version: "0.1.0"
+    entry: "redteam_wave4.main"
+}

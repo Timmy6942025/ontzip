@@ -1,0 +1,101 @@
+
+=== suite corrupt: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/corrupt.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results_quick/corrupt.json --quick
+corrupt store: pass {'clean_fail': 3890}
+corrupt signal: pass {'clean_fail': 303}
+corrupt fastq: pass {'clean_fail': 303}
+corrupt delta: pass {'clean_fail': 3899}
+corrupt pod5: pass {'clean_fail': 303}
+corrupt bam: pass {'clean_fail': 303}
+corrupt vcf: pass {'clean_fail': 3386}
+corrupt bam2: pass {'clean_fail': 303}
+summary: {"counts": {"ok": 8}, "serious": 0, "total": 8}
+wrote experiments/redteam-wave4/results_quick/corrupt.json
+
+=== suite fuzz: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/fuzz_wave4.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results_quick/fuzz.json --quick
+fuzz store: pass file={'accepted_invalid': 24} payload={'clean_fail': 16} serious=0
+fuzz signal: pass file={'accepted_invalid': 10, 'clean_fail': 14} payload={'clean_fail': 16} serious=0
+fuzz fastq: pass file={'accepted_invalid': 15, 'clean_fail': 9} payload={'clean_fail': 16} serious=0
+fuzz delta: pass file={'accepted_invalid': 24} payload={'clean_fail': 16} serious=0
+fuzz pod5: pass file={'accepted_invalid': 11, 'clean_fail': 13} payload={'clean_fail': 24} serious=0
+fuzz bam: pass file={'accepted_invalid': 10, 'clean_fail': 14} payload={'clean_fail': 16} serious=0
+fuzz vcf: pass file={'accepted_invalid': 24} payload={'clean_fail': 16} serious=0
+fuzz bam2: pass file={'accepted_invalid': 11, 'clean_fail': 13} payload={'clean_fail': 16} serious=0
+summary: {"counts": {"ok": 9}, "serious": 0, "total": 9}
+wrote experiments/redteam-wave4/results_quick/fuzz.json
+
+=== suite stream: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/stream_test.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results_quick/stream.json --quick
+stream store: pass {'enc_rss_mb': 4.9, 'dec_rss_mb': 9.2, 'enc_s': 0.04, 'dec_s': 0.07, 'rss_limit_mb': 128.0}
+stream signal: pass {'enc_rss_mb': 7.6, 'dec_rss_mb': 8.7, 'enc_s': 0.09, 'dec_s': 0.07, 'rss_limit_mb': 128.0}
+stream fastq: pass {'enc_rss_mb': 11.5, 'dec_rss_mb': 10.8, 'enc_s': 0.06, 'dec_s': 0.04, 'rss_limit_mb': 128.0}
+stream delta: pass {'enc_rss_mb': 8.0, 'dec_rss_mb': 9.2, 'enc_s': 0.04, 'dec_s': 0.04, 'rss_limit_mb': 128.0}
+stream pod5: pass {'enc_rss_mb': 13.1, 'dec_rss_mb': 9.5, 'enc_s': 0.26, 'dec_s': 0.02, 'rss_limit_mb': 128.0}
+stream bam: pass {'enc_rss_mb': 33.9, 'dec_rss_mb': 13.8, 'enc_s': 0.52, 'dec_s': 0.04, 'rss_limit_mb': 128.0}
+stream vcf: pass {'enc_rss_mb': 8.7, 'dec_rss_mb': 5.5, 'enc_s': 0.07, 'dec_s': 0.05, 'rss_limit_mb': 128.0}
+stream bam2: pass {'enc_rss_mb': 31.7, 'dec_rss_mb': 21.9, 'enc_s': 12.35, 'dec_s': 13.91, 'rss_limit_mb': 1024}
+summary: {"counts": {"ok": 9, "skipped": 1}, "serious": 0, "total": 10}
+wrote experiments/redteam-wave4/results_quick/stream.json
+
+=== suite cross_version: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/cross_version.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results_quick/cross_version.json
+cross_version golden_store: pass (store magic=unknown blocks=2)
+cross_version golden_signal: pass (signal magic=signal:edge blocks=1)
+cross_version golden_fastq: pass (fastq magic=fastq:fqz1 blocks=1)
+cross_version golden_delta: pass (delta magic=unknown blocks=2)
+cross_version golden_pod5: pass (pod5 magic=pod5:meta blocks=2)
+cross_version golden_bam: pass (bam magic=bam:bamz blocks=1)
+cross_version golden_vcf: pass (vcf magic=vcf:vcf1 blocks=1)
+cross_version golden_bam2: pass (bam2 magic=bam:bamz blocks=1)
+cross_version golden_store_stream: pass (store magic=unknown blocks=2)
+cross_version golden_fastq_stream: pass (fastq magic=fastq:fqz1 blocks=1)
+cross_version golden_bam_stream: pass (bam magic=bam:bamz blocks=1)
+cross_version golden_vcf_stream: pass (vcf magic=vcf:vcf1 blocks=1)
+cross_version legacy_skal: pass (legacy magic=signal:kalman-legacy blocks=13)
+cross_version legacy_sedg: pass (legacy magic=signal:edge blocks=13)
+cross_version legacy_sdw1: pass (legacy magic=signal:dwell blocks=13)
+cross_version legacy_slvl: pass (legacy magic=signal:levels blocks=13)
+cross_version legacy_sfsh: pass (legacy magic=signal:speed blocks=13)
+cross_version legacy_sfsh_rice: pass (legacy magic=signal:speed blocks=13)
+cross_version legacy_fqz1: pass (legacy magic=fastq:fqz1 blocks=3)
+cross_version legacy_store_3blocks: pass (legacy magic=unknown blocks=3)
+summary: {"counts": {"ok": 20}, "serious": 0, "total": 20}
+wrote experiments/redteam-wave4/results_quick/cross_version.json
+
+=== suite platform: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/platform_test.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results_quick/platform.json
+summary: {"counts": {"ok": 6, "skipped": 6}, "serious": 0, "total": 12}
+wrote experiments/redteam-wave4/results_quick/platform.json
+
+=== suite audit: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/audit_probe.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results_quick/audit.json --quick
+[defect] table_cli_threads_flag: table enc --mode auto --threads 4 -> clean_fail: rc=1 stderr=ontzip: I/O error
+[defect] table_cli_ref_flag: table enc --ref -> clean_fail: rc=1 stderr=ontzip: I/O error
+[defect] table_cli_unknown_mode: table enc --mode sam -> ok (unknown mode silently accepted as auto?)
+[defect] bench_stdin_bam: bench --codec bam - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
+[defect] bench_stdin_vcf: bench --codec vcf - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
+[defect] bench_stdin_bam2: bench --codec bam2 - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
+[ok] bench_stdin_fastq-cons: bench --codec fastq-cons - (stdin) -> ok: 
+[ok] bench_breakdown_store: bench --codec store --breakdown -> ok, breakdown_output=True: 
+[defect] bench_breakdown_bam: bench --codec bam --breakdown -> ok, breakdown_output=False: 
+[defect] bench_breakdown_vcf: bench --codec vcf --breakdown -> ok, breakdown_output=False: 
+[defect] bench_breakdown_pod5: bench --codec pod5 --breakdown -> ok, breakdown_output=False: 
+[ok] pod5_to_ontr_dispatch: pod5-to-ontr --stride 2 --limit 1 -> ok, valid_ontr=True: 
+[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-a11pji7z/tiny.pod5
+[ok] auto_vcf_tiny_vcf: enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF1'
+[ok] auto_vcf_tiny_vcf_gz: enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF1'
+[defect] gzip_fastq_codec_fastq: enc --codec fastq tiny.fastq.gz -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: truncated FASTQ record }
+[defect] gzip_fastq_codec_fastq_cons: enc --codec fastq-cons tiny.fastq.gz -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: truncated FASTQ record }
+[defect] gzip_fastq_auto: enc --codec auto tiny.fastq.gz -> ok, payload_magic=b'\x1f\x8b\x08\x00' (store/delta fallback, not FASTQ)
+[defect] auto_parquet: enc --codec auto tiny.pqt0 -> ok, payload_magic=b'PQT0' (store fallback)
+[defect] failed_enc_partial_output: failed enc (truncated ONTR 410316 B) -> clean_fail; output file exists=True size=13622 B
+[defect] pod5_header_codec_id: enc --codec pod5 container header codec byte=1 (CODEC_POD5=4; 1=SIGNAL)
+[info] auto_tiny_fastq: enc --codec auto tiny FASTQ (85 B) -> ok, magic=b'@rea'
+counts: {"defect": 15, "info": 1, "ok": 6}
+wrote experiments/redteam-wave4/results_quick/audit.json
+
+=== Wave 4 summary ===
+  corrupt: rc=0 total=8 serious=0 counts={'ok': 8}
+  fuzz: rc=0 total=9 serious=0 counts={'ok': 9}
+  stream: rc=0 total=10 serious=0 counts={'ok': 9, 'skipped': 1}
+  cross_version: rc=0 total=20 serious=0 counts={'ok': 20}
+  platform: rc=0 total=12 serious=0 counts={'ok': 6, 'skipped': 6}
+  audit: rc=1 total=22 serious=15 counts={'defect': 15, 'ok': 6, 'info': 1}
+  serious_total=15
+wrote experiments/redteam-wave4/results_quick/wave4_summary.json
+wrote experiments/redteam-wave4/results_quick/wave4_report.md

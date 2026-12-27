@@ -1,0 +1,60 @@
+{
+ "bin": "<repo>/build/ontzip",
+ "summary": {
+  "counts": {
+   "ok": 3
+  },
+  "serious": 0,
+  "total": 3
+ },
+ "results": [
+  {
+   "alias": "store",
+   "codec": "store",
+   "status": "pass",
+   "container_bytes": 432,
+   "raw_bytes": 320,
+   "blocks": 1,
+   "payload_magic": "unknown",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 3890
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "signal-fast",
+   "codec": "signal",
+   "status": "pass",
+   "container_bytes": 782,
+   "raw_bytes": 188,
+   "blocks": 1,
+   "payload_magic": "signal:dwell",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 303
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fastq",
+   "codec": "fastq",
+   "status": "pass",
+   "container_bytes": 19440,
+   "raw_bytes": 596,
+   "blocks": 1,
+   "payload_magic": "fastq:fqz1",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 303
+   },
+   "serious": [],
+   "serious_total": 0
+  }
+ ]
+}

@@ -1,0 +1,419 @@
+// Wave 4 format + codec registry (independent of the root package).
+// Single source of truth for magic bytes, container codec IDs, and payload magics
+// used by the red-team oracle and the Python driver (spec/registry.json mirrors this).
+namespace redteam_wave4.spec
+
+@derive(Copy, Eq, std.Show)
+pub enum Format {
+    Ontz
+    Ontr
+    Pod5
+    Fast5
+    Slow5
+    Blow5
+    Cram
+    Bam
+    Vcf
+    Fastq
+    Bed
+    Table
+    Gzip
+    Unknown
+}
+
+pub fn format_name(f: Format) -> str {
+    match f {
+        .Ontz => "ontz"
+        .Ontr => "ontr"
+        .Pod5 => "pod5"
+        .Fast5 => "fast5"
+        .Slow5 => "slow5"
+        .Blow5 => "blow5"
+        .Cram => "cram"
+        .Bam => "bam"
+        .Vcf => "vcf"
+        .Fastq => "fastq"
+        .Bed => "bed"
+        .Table => "table"
+        .Gzip => "gzip"
+        .Unknown => "unknown"
+    }
+}
+
+pub const CODEC_STORE: u8 = 0
+pub const CODEC_SIGNAL: u8 = 1
+pub const CODEC_FASTQ: u8 = 2
+pub const CODEC_DELTA: u8 = 3
+pub const CODEC_POD5: u8 = 4
+pub const CODEC_BAM: u8 = 5
+pub const CODEC_VCF: u8 = 6
+pub const CODEC_BAM2: u8 = 7
+pub const CODEC_AUTO: u8 = 255
+
+// Wave 4 reserves 8..15 for new container codecs (FAST5, SLOW5/BLOW5, CRAM, BED,
+// VCF v2, BAMZ v3, ...). The reference parser accepts up to this bound so it can
+// validate encoder output the moment a new codec lands; strict legacy checks pass 7.
+pub const CODEC_MAX_KNOWN: u8 = 15
+
+pub fn codec_name(id: u8) -> str {
+    if id == CODEC_STORE {
+        "store"
+    } else if id == CODEC_SIGNAL {
+        "signal"
+    } else if id == CODEC_FASTQ {
+        "fastq"
+    } else if id == CODEC_DELTA {
+        "delta"
+    } else if id == CODEC_POD5 {
+        "pod5"
+    } else if id == CODEC_BAM {
+        "bam"
+    } else if id == CODEC_VCF {
+        "vcf"
+    } else if id == CODEC_BAM2 {
+        "bam2"
+    } else if id == 8 {
+        "reserved8"
+    } else if id == 9 {
+        "reserved9"
+    } else if id == 10 {
+        "reserved10"
+    } else if id == 11 {
+        "reserved11"
+    } else if id == 12 {
+        "reserved12"
+    } else if id == 13 {
+        "reserved13"
+    } else if id == 14 {
+        "reserved14"
+    } else if id == 15 {
+        "reserved15"
+    } else if id == CODEC_AUTO {
+        "auto"
+    } else {
+        "unknown"
+    }
+}
+
+pub fn codec_id_for_name(name: str) -> Option<u8> {
+    if name == "store" {
+        .Some(CODEC_STORE)
+    } else if name == "signal" {
+        .Some(CODEC_SIGNAL)
+    } else if name == "fastq" {
+        .Some(CODEC_FASTQ)
+    } else if name == "delta" {
+        .Some(CODEC_DELTA)
+    } else if name == "pod5" {
+        .Some(CODEC_POD5)
+    } else if name == "bam" {
+        .Some(CODEC_BAM)
+    } else if name == "vcf" {
+        .Some(CODEC_VCF)
+    } else if name == "bam2" {
+        .Some(CODEC_BAM2)
+    } else if name == "auto" {
+        .Some(CODEC_AUTO)
+    } else {
+        .None
+    }
+}
+
+pub fn codec_known(id: u8) -> bool {
+    id <= CODEC_MAX_KNOWN || id == CODEC_AUTO
+}
+
+// Payload magics (first 4 bytes of a block payload). Planned Wave 4 magics are
+// listed so the oracle recognises them as soon as a codec emits them.
+pub fn payload_magic_name(m: [u8; 4]) -> str {
+    if eq4(m, b"SEDG") {
+        "signal:edge"
+    } else if eq4(m, b"SCM1") {
+        "signal:scm1"
+    } else if eq4(m, b"SCM2") {
+        "signal:scm2"
+    } else if eq4(m, b"SCM3") {
+        "signal:scm3"
+    } else if eq4(m, b"SCM4") {
+        "signal:scm4"
+    } else if eq4(m, b"SLVL") {
+        "signal:levels"
+    } else if eq4(m, b"SFSH") {
+        "signal:speed"
+    } else if eq4(m, b"SDW1") {
+        "signal:dwell"
+    } else if eq4(m, b"SFST") {
+        "signal:rice"
+    } else if eq4(m, b"SKAL") {
+        "signal:kalman-legacy"
+    } else if eq4(m, b"FQZ1") {
+        "fastq:fqz1"
+    } else if eq4(m, b"FQZ2") {
+        "fastq:fqz2-legacy"
+    } else if eq4(m, b"FQZ3") {
+        "fastq:fqz3"
+    } else if eq4(m, b"FQZ4") {
+        "fastq:fqz4"
+    } else if eq4(m, b"FQZ5") {
+        "fastq:fqz5"
+    } else if eq4(m, b"FQZ6") {
+        "fastq:fqz6"
+    } else if eq4(m, b"FQZR") {
+        "fastq:fqzr-ref"
+    } else if eq4(m, b"P5MD") {
+        "pod5:meta"
+    } else if eq4(m, b"P5SG") {
+        "pod5:signal"
+    } else if eq4(m, b"P5FB") {
+        "pod5:fallback"
+    } else if eq4(m, b"BAMZ") {
+        "bam:bamz"
+    } else if eq4(m, b"BAM3") {
+        "bam:bamz3"
+    } else if eq4(m, b"VCF1") {
+        "vcf:vcf1"
+    } else if eq4(m, b"VCF2") {
+        "vcf:vcf2"
+    } else if eq4(m, b"VCFR") {
+        "vcf:vcfr-raw"
+    } else if eq4(m, b"PQT1") {
+        "table:pqt1"
+    } else if eq4(m, b"PQTZ") {
+        "table:pqtz"
+    } else if eq4(m, b"F5Z1") {
+        "fast5:f5z1"
+    } else if eq4(m, b"SLW5") {
+        "slow5:slw5"
+    } else if eq4(m, b"BLW5") {
+        "blow5:blw5"
+    } else if eq4(m, b"CRM1") {
+        "cram:crm1"
+    } else if eq4(m, b"BED1") {
+        "bed:bed1"
+    } else {
+        "unknown"
+    }
+}
+
+pub fn payload_magic_known(m: [u8; 4]) -> bool {
+    payload_magic_name(m) != "unknown"
+}
+
+pub fn eq4(a: [u8; 4], b: [u8; 4]) -> bool {
+    a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3]
+}
+
+pub fn has4(d: [u8], at: u64, m: [u8; 4]) -> bool {
+    if d.len() < at + 4 {
+        return false
+    }
+    d[at] == m[0] && d[at + 1] == m[1] && d[at + 2] == m[2] && d[at + 3] == m[3]
+}
+
+pub fn has8(d: [u8], at: u64, m: [u8; 8]) -> bool {
+    if d.len() < at + 8 {
+        return false
+    }
+    let ok = true
+    for i in 0..8 {
+        if d[at + i] != m[i] {
+            ok = false
+        }
+    }
+    ok
+}
+
+pub fn starts_with_str(d: [u8], s: str) -> bool {
+    if d.len() < s.len() {
+        return false
+    }
+    let ok = true
+    for i in 0..s.len() {
+        if d[i] != s.byte(i) {
+            ok = false
+        }
+    }
+    ok
+}
+
+pub fn contains_bytes(d: [u8], needle: [u8]) -> bool {
+    if needle.len() == 0 {
+        return true
+    }
+    if d.len() < needle.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i + needle.len() <= d.len() {
+        let ok = true
+        for j in 0..needle.len() {
+            if d[i + j] != needle[j] {
+                ok = false
+            }
+        }
+        if ok {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+// Heuristic BED sniff: first non-comment line has >= 3 tab-separated fields and
+// fields 1 and 2 are decimal integers.
+priv fn looks_like_bed(d: [u8]) -> bool {
+    let i: u64 = 0
+    let limit = if d.len() < 4096 { d.len() } else { 4096 }
+    while i < limit {
+        let line_start = i
+        let line_end = i
+        while line_end < limit && d[line_end] != '\n' {
+            line_end += 1
+        }
+        if line_end > line_start {
+            let first = d[line_start]
+            if first != '#' && first != '@' {
+                if starts_with_str(d[line_start..line_end], "track ") || starts_with_str(d[line_start..line_end], "browser ") {
+                    i = line_end + 1
+                    continue
+                }
+                let tabs: u64 = 0
+                let t1: u64 = 0
+                let t2: u64 = 0
+                let t3: u64 = 0
+                let k = line_start
+                while k < line_end {
+                    if d[k] == '\t' {
+                        tabs += 1
+                        if tabs == 1 {
+                            t1 = k
+                        } else if tabs == 2 {
+                            t2 = k
+                        } else if tabs == 3 {
+                            t3 = k
+                        }
+                    }
+                    k += 1
+                }
+                if tabs >= 2 && t1 > line_start && t2 > t1 + 1 {
+                    let end2 = if tabs >= 3 { t3 } else { line_end }
+                    let ok1 = true
+                    let a = t1 + 1
+                    while a < t2 {
+                        if !is_digit(d[a]) {
+                            ok1 = false
+                        }
+                        a += 1
+                    }
+                    let ok2 = true
+                    let b = t2 + 1
+                    while b < end2 {
+                        if !is_digit(d[b]) {
+                            ok2 = false
+                        }
+                        b += 1
+                    }
+                    if ok1 && ok2 {
+                        return true
+                    }
+                }
+            }
+        }
+        i = line_end + 1
+    }
+    false
+}
+
+pub fn sniff(d: [u8]) -> Format {
+    if has4(d, 0, b"ONTZ") {
+        .Ontz
+    } else if has4(d, 0, b"ONTR") {
+        .Ontr
+    } else if has8(d, 0, [0x8b, 'P', 'O', 'D', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        .Pod5
+    } else if has8(d, 0, [0x89, 'H', 'D', 'F', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        .Fast5
+    } else if d.len() >= 6 && has4(d, 0, b"BLOW") && d[4] == '5' && d[5] == 1 {
+        .Blow5
+    } else if has4(d, 0, b"CRAM") {
+        .Cram
+    } else if has4(d, 0, b"PQT0") || has4(d, 0, b"PQTZ") {
+        .Table
+    } else if has4(d, 0, b"BAM\x01") {
+        .Bam
+    } else if d.len() >= 2 && d[0] == 0x1f && d[1] == 0x8b {
+        .Gzip
+    } else if starts_with_str(d, "#slow5_version") || starts_with_str(d, "@slow5_version") {
+        .Slow5
+    } else if starts_with_str(d, "##fileformat=VCF") {
+        .Vcf
+    } else if d.len() >= 4 && d[0] == '@' && contains_bytes(d, b"\n+\n") {
+        .Fastq
+    } else if looks_like_bed(d) {
+        .Bed
+    } else {
+        .Unknown
+    }
+}
+
+pub fn format_magic_hex(f: Format) -> str {
+    match f {
+        .Ontz => "4f4e545a"
+        .Ontr => "4f4e5452"
+        .Pod5 => "8b504f440d0a1a0a"
+        .Fast5 => "894844460d0a1a0a"
+        .Slow5 => "23736c6f77355f76657273696f6e"
+        .Blow5 => "424c4f573501"
+        .Cram => "4352414d"
+        .Bam => "42414d01"
+        .Vcf => "232366696c65666f726d61743d564346"
+        .Fastq => "40"
+        .Bed => "74657874"
+        .Table => "50515430"
+        .Gzip => "1f8b"
+        .Unknown => ""
+    }
+}
+
+test "sniff known magics" {
+    assert sniff(b"ONTZ\x01\x00\x01\x00\x00\x00\x00\x00") == .Ontz
+    assert sniff(b"ONTR\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00") == .Ontr
+    assert sniff([0x8b, 'P', 'O', 'D', 0x0d, 0x0a, 0x1a, 0x0a, 0]) == .Pod5
+    assert sniff([0x89, 'H', 'D', 'F', 0x0d, 0x0a, 0x1a, 0x0a, 0]) == .Fast5
+    assert sniff(b"BLOW5\x01rest") == .Blow5
+    assert sniff(b"CRAM\x03\x01rest") == .Cram
+    assert sniff(b"BAM\x01rest") == .Bam
+    assert sniff(b"#slow5_version\t0.2.0\n") == .Slow5
+    assert sniff(b"@slow5_version\t0.2.0\n") == .Slow5
+    assert sniff(b"##fileformat=VCFv4.2\n") == .Vcf
+    assert sniff(b"@r1\nACGT\n+\nIIII\n") == .Fastq
+    assert sniff(b"chr1\t100\t200\tname\t0\t+\n") == .Bed
+    assert sniff(b"PQT0\x00\x00") == .Table
+    assert sniff(b"random bytes") == .Unknown
+}
+
+test "codec registry" {
+    assert codec_name(0) == "store"
+    assert codec_name(7) == "bam2"
+    assert codec_name(255) == "auto"
+    assert codec_known(7)
+    assert codec_known(15)
+    assert !codec_known(16)
+    assert codec_id_for_name("vcf") == .Some(5 + 1)
+    assert codec_id_for_name("nope") == .None
+}
+
+test "payload magic registry" {
+    assert payload_magic_name(b"SCM3") == "signal:scm3"
+    assert payload_magic_name(b"SCM4") == "signal:scm4"
+    assert payload_magic_name(b"FQZ6") == "fastq:fqz6"
+    assert payload_magic_name(b"VCF2") == "vcf:vcf2"
+    assert payload_magic_name(b"BAMZ") == "bam:bamz"
+    assert payload_magic_name(b"ZZZZ") == "unknown"
+    assert payload_magic_known(b"P5MD")
+    assert !payload_magic_known(b"ZZZZ")
+}

@@ -1,0 +1,35 @@
+[defect] table_cli_threads_flag: table enc --mode auto --threads 4 -> clean_fail: rc=1 stderr=ontzip: I/O error
+[defect] table_cli_ref_flag: table enc --ref -> clean_fail: rc=1 stderr=ontzip: I/O error
+[defect] table_cli_unknown_mode: table enc --mode sam -> ok (unknown mode silently accepted as auto?)
+[defect] bench_stdin_bam: bench --codec bam - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
+[defect] bench_stdin_vcf: bench --codec vcf - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
+[defect] bench_stdin_bam2: bench --codec bam2 - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
+[ok] bench_stdin_fastq-cons: bench --codec fastq-cons - (stdin) -> ok: 
+[ok] bench_breakdown_store: bench --codec store --breakdown -> ok, breakdown_output=True: 
+[defect] bench_breakdown_bam: bench --codec bam --breakdown -> ok, breakdown_output=False: 
+[defect] bench_breakdown_vcf: bench --codec vcf --breakdown -> ok, breakdown_output=False: 
+[defect] bench_breakdown_pod5: bench --codec pod5 --breakdown -> ok, breakdown_output=False: 
+[ok] pod5_to_ontr_dispatch: pod5-to-ontr --stride 2 --limit 1 -> ok, valid_ontr=True: 
+[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-9urg7if2/tiny.pod5
+[ok] auto_vcf_tiny_vcf: enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF1'
+[ok] auto_vcf_tiny_vcf_gz: enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF1'
+[defect] scm1_cli_signal-scm: enc --codec signal-scm --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM1')
+[ok] scm1_cli_signal-scm2: enc --codec signal-scm2 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM2' (expected b'SCM2')
+[ok] scm1_cli_signal-scm3: enc --codec signal-scm3 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3')
+[ok] scm1_cli_signal_scm_8m: enc --codec signal-scm --block-size 8M -> ok, magic=b'SEDG' (expected SEDG)
+[defect] gzip_fastq_codec_fastq: enc --codec fastq tiny.fastq.gz -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: truncated FASTQ record }
+[defect] gzip_fastq_codec_fastq_cons: enc --codec fastq-cons tiny.fastq.gz -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: truncated FASTQ record }
+[defect] gzip_fastq_auto: enc --codec auto tiny.fastq.gz -> ok, payload_magic=b'\x1f\x8b\x08\x00' (store/delta fallback, not FASTQ)
+[defect] auto_parquet: enc --codec auto tiny.pqt0 -> ok, payload_magic=b'PQT0' (store fallback)
+[defect] failed_enc_partial_output: failed enc (truncated ONTR 410316 B) -> clean_fail; output file exists=True size=13622 B
+[defect] pod5_header_codec_id: enc --codec pod5 container header codec byte=1 (CODEC_POD5=4; 1=SIGNAL)
+[defect] oversized_bam_record: enc oversized BAM (5MB aux) -> ok; dec -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: raw length exceeds block size }
+[defect] oversized_vcf_record: enc oversized VCF line (5MB INFO) -> ok; dec -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: raw length exceeds block size }
+[defect] pod5_single_read_34m: enc --codec pod5 single read 34M samples -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.TooLarge
+[defect] bam_encode_batch_threads_rss: 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 72.1), threads=64 -> ('ok', 179.7)
+[ok] vcf_encode_batch_threads_rss: 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 18.6), threads=64 -> ('ok', 23.1)
+[defect] table_reads_whole_input: table enc columnar on 20.9 MB PQT0 -> ok, RSS=139.6 MB (reads whole input into memory)
+[defect] bench_reads_whole_input: bench --codec store on 32 MB file -> ok, RSS=163.4 MB (reads whole input)
+[info] auto_tiny_fastq: enc --codec auto tiny FASTQ (85 B) -> ok, magic=b'@rea'
+counts: {"defect": 22, "info": 1, "ok": 10}
+wrote experiments/redteam-wave4/results/audit_probe.json

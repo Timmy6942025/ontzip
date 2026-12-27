@@ -1,0 +1,582 @@
+namespace blood_kernels.cm
+
+// FQZ4 CM mixer kernels extracted from experiments/fq-cm/src/{main,smix,qmix}.blood.
+const TOP: u32 = 0x01000000
+const QLIMIT: u32 = 1024
+const SEQ_LIMIT: u32 = 16384
+struct RangeEnc {
+    low: u64
+    range: u32
+    cache: u8
+    cache_size: u64
+    out: std.bytes.Bytes
+}
+
+pub fn RangeEnc.new() -> RangeEnc {
+    RangeEnc {
+        low: 0
+        range: 0xFFFFFFFF
+        cache: 0
+        cache_size: 1
+        out: std.bytes.Bytes.with_capacity(1 << 20)
+    }
+}
+
+pub fn RangeEnc.shift_low(mut e: RangeEnc) {
+    if e.low < 0xFF000000 || e.low > 0xFFFFFFFF {
+        let temp: u8 = e.cache
+        loop {
+            e.out.push_byte((temp.to_u64() + (e.low >> 32)).to_u8())
+            temp = 0xFF
+            e.cache_size -= 1
+            if e.cache_size == 0 { break }
+        }
+        e.cache = ((e.low >> 24) & 0xFF).to_u8()
+    }
+    e.cache_size += 1
+    e.low = (e.low << 8) & 0xFFFFFFFF
+}
+
+pub fn RangeEnc.encode_bit(mut e: RangeEnc, bit: u32, p1: u32) {
+    let bound: u32 = (e.range >> 12) * p1
+    if bit != 0 {
+        e.range = bound
+    } else {
+        e.low += bound.to_u64()
+        e.range -= bound
+    }
+    while e.range < TOP {
+        e.range <<= 8
+        e.shift_low()
+    }
+}
+
+pub fn RangeEnc.finish(mut e: RangeEnc) {
+    for _ in 0..5 { e.shift_low() }
+}
+
+struct RangeDec {
+    code: u32
+    range: u32
+    src: std.bytes.Bytes
+    pos: u64
+    over: u64
+}
+
+pub fn RangeDec.new(move src: std.bytes.Bytes) -> RangeDec {
+    let d = RangeDec { code: 0, range: 0xFFFFFFFF, src: src, pos: 0, over: 0 }
+    for _ in 0..5 {
+        d.code = (d.code << 8) | d.next_byte()
+    }
+    d
+}
+
+pub fn RangeDec.next_byte(mut d: RangeDec) -> u32 {
+    let b: u32 = 0
+    if d.pos < d.src.len() {
+        b = d.src.view_of()[d.pos].to_u32()
+        d.pos += 1
+    } else {
+        d.over += 1
+    }
+    b
+}
+
+pub fn RangeDec.decode_bit(mut d: RangeDec, p1: u32) -> u32 {
+    let bound: u32 = (d.range >> 12) * p1
+    let bit: u32 = 0
+    if d.code < bound {
+        d.range = bound
+        bit = 1
+    } else {
+        d.code -= bound
+        d.range -= bound
+    }
+    while d.range < TOP {
+        d.range <<= 8
+        d.code = (d.code << 8) | d.next_byte()
+    }
+    bit
+}
+
+pub fn make_recip() -> Vec<u32> {
+    let r = Vec.with_capacity(SEQ_LIMIT.to_u64())
+    for n in 0..SEQ_LIMIT.to_u64() {
+        r.push((65536u64 / (n + 1)).to_u32())
+    }
+    r
+}
+namespace blood_kernels.cm
+
+const SM_N: u64 = 9
+const SM_OFF4: u64 = 0
+const SM_OFF6: u64 = 256 * 4
+const SM_OFF8: u64 = SM_OFF6 + 4096 * 4
+const SM_OFF9: u64 = SM_OFF8 + 65536 * 4
+const SM_OFF10: u64 = SM_OFF9 + 262144 * 4
+const SM_OFF12: u64 = SM_OFF10 + 1048576 * 4
+const SM_OFF14: u64 = SM_OFF12 + 1048576 * 4
+const SM_OFF16: u64 = SM_OFF14 + 1048576 * 4
+const SM_OFFM: u64 = SM_OFF16 + 1048576 * 4
+const SM_TOTAL: u64 = SM_OFFM + 21 * 4
+const SM_OFFS: [u64; 9] = [SM_OFF4, SM_OFF6, SM_OFF8, SM_OFF9, SM_OFF10, SM_OFF12, SM_OFF14, SM_OFF16, SM_OFFM]
+const SM_WSHIFT: i64 = 14
+
+pub struct SMix {
+    counts: Vec<u32>
+    w: Vec<i32>
+    recip: Vec<u32>
+    stretch: Vec<i32>
+    squash: Vec<u32>
+    apm: Vec<u16>
+    hist: Vec<u8>
+    table: Vec<u32>
+    mpos: u64
+    mlen: u64
+    hctx: u64
+    rlen: u64
+}
+
+pub fn SMix.new(total: u64) -> SMix {
+    let cap = if total < 268_435_456 { total } else { 268_435_456 }
+    SMix {
+        counts: Vec.filled<u32>(SM_TOTAL, 0)
+        w: Vec.filled<i32>(4 * 4 * SM_N, (65536 / SM_N).to_i32())
+        recip: make_recip()
+        stretch: make_stretch()
+        squash: make_squash()
+        apm: make_apm(4 * 4 * 33)
+        hist: Vec.with_capacity(cap)
+        table: Vec.filled<u32>(1 << 22, 0)
+        mpos: 0
+        mlen: 0
+        hctx: 0
+        rlen: 0
+    }
+}
+
+fn sm_reset_read(mut m: SMix) {
+    m.mpos = 0
+    m.mlen = 0
+    m.hctx = 0
+    m.rlen = 0
+}
+
+fn sm_upd(mut counts: Vec<u32>, idx: u64, bit: u32) {
+    let v = counts[idx]
+    let n0: u32 = v & 0xFFFF
+    let n1: u32 = v >> 16
+    let nn0 = n0
+    let nn1 = n1
+    if bit != 0 { nn1 += 1 } else { nn0 += 1 }
+    if nn0 + nn1 >= SEQ_LIMIT {
+        nn0 = (nn0 + 1) >> 1
+        nn1 = (nn1 + 1) >> 1
+    }
+    counts.items.set(idx, nn0 | (nn1 << 16))
+}
+
+fn sm_match_ctx(m: SMix) -> u64 {
+    if m.mlen >= 16 && m.mpos < m.hist.len() {
+        let psym = m.hist[m.mpos].to_u64()
+        let b = if m.mlen <= 16 { 0 } else if m.mlen <= 20 { 1 } else if m.mlen <= 32 { 2 } else if m.mlen <= 64 { 3 } else { 4 }
+        1 + b * 4 + psym
+    } else {
+        0
+    }
+}
+
+fn sm_ctxs(m: SMix, hist: u64) -> [u64; 9] {
+    let c4 = hist & 0xFF
+    let c6 = hist & 0xFFF
+    let c8 = hist & 0xFFFF
+    let c9 = hist & 0x3FFFF
+    let c10 = hist & 0xFFFFF
+    let c12 = ((hist & 0xFFFFF) ^ (((hist >> 20) & 0xF) * 0x9E37)) & 0xFFFFF
+    let c14 = ((hist & 0xFFFFF) ^ (((hist >> 20) & 0xFF) * 0x9E37)) & 0xFFFFF
+    let c16 = ((hist & 0xFFFFF) ^ (((hist >> 20) & 0xFFF) * 0x9E37)) & 0xFFFFF
+    let cm = sm_match_ctx(m)
+    [c4, c6, c8, c9, c10, c12, c14, c16, cm]
+}
+
+fn smix_bit_enc(mut e: RangeEnc, mut m: SMix, ctxs: [u64; 9], prevb: u64, node: u64, bit: u32) {
+    let idxs: [u64; 9] = [0; 9]
+    let sts: [i64; 9] = [0; 9]
+    let wb = (node * 4 + prevb) * SM_N
+    let dot: i64 = 0
+    for k in 0..SM_N {
+        let idx = SM_OFFS[k] + ctxs[k] * 4 + node
+        idxs[k] = idx
+        let st = m.stretch[qpred(m.counts, m.recip, idx).to_u64()].to_i64()
+        sts[k] = st
+        dot += m.w[wb + k].to_i64() * st
+    }
+    let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+    let pmix = m.squash[(logit + 2048).to_u64()]
+    let abase = (node * 4 + prevb) * 33
+    let bin = (pmix >> 7).to_u64()
+    let frac = pmix & 127
+    let t0 = m.apm[abase + bin].to_u32()
+    let t1 = m.apm[abase + bin + 1].to_u32()
+    let papm = (t0 * (128 - frac) + t1 * frac) >> 7
+    let pfin = std.num.clamp((pmix + 3 * papm) >> 2, 1, 4095)
+    e.encode_bit(bit, pfin)
+    let target: i32 = (bit << 12).to_i32()
+    m.apm.items.set(abase + bin, std.num.clamp(t0.to_i32() + ((target - t0.to_i32()) >> 5), 1, 4095).to_u16())
+    m.apm.items.set(abase + bin + 1, std.num.clamp(t1.to_i32() + ((target - t1.to_i32()) >> 5), 1, 4095).to_u16())
+    let err: i64 = (bit << 12).to_i64() - pmix.to_i64()
+    for k in 0..SM_N {
+        m.w.items.set(wb + k, std.num.clamp(m.w[wb + k] + ((err * sts[k]) >> SM_WSHIFT).to_i32(), -262144, 262144))
+        sm_upd(mut m.counts, idxs[k], bit)
+    }
+}
+
+fn smix_bit_dec(mut d: RangeDec, mut m: SMix, ctxs: [u64; 9], prevb: u64, node: u64) -> u32 {
+    let idxs: [u64; 9] = [0; 9]
+    let sts: [i64; 9] = [0; 9]
+    let wb = (node * 4 + prevb) * SM_N
+    let dot: i64 = 0
+    for k in 0..SM_N {
+        let idx = SM_OFFS[k] + ctxs[k] * 4 + node
+        idxs[k] = idx
+        let st = m.stretch[qpred(m.counts, m.recip, idx).to_u64()].to_i64()
+        sts[k] = st
+        dot += m.w[wb + k].to_i64() * st
+    }
+    let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+    let pmix = m.squash[(logit + 2048).to_u64()]
+    let abase = (node * 4 + prevb) * 33
+    let bin = (pmix >> 7).to_u64()
+    let frac = pmix & 127
+    let t0 = m.apm[abase + bin].to_u32()
+    let t1 = m.apm[abase + bin + 1].to_u32()
+    let papm = (t0 * (128 - frac) + t1 * frac) >> 7
+    let pfin = std.num.clamp((pmix + 3 * papm) >> 2, 1, 4095)
+    let bit = d.decode_bit(pfin)
+    let target: i32 = (bit << 12).to_i32()
+    m.apm.items.set(abase + bin, std.num.clamp(t0.to_i32() + ((target - t0.to_i32()) >> 5), 1, 4095).to_u16())
+    m.apm.items.set(abase + bin + 1, std.num.clamp(t1.to_i32() + ((target - t1.to_i32()) >> 5), 1, 4095).to_u16())
+    let err: i64 = (bit << 12).to_i64() - pmix.to_i64()
+    for k in 0..SM_N {
+        m.w.items.set(wb + k, std.num.clamp(m.w[wb + k] + ((err * sts[k]) >> SM_WSHIFT).to_i32(), -262144, 262144))
+        sm_upd(mut m.counts, idxs[k], bit)
+    }
+    bit
+}
+
+fn sm_update(mut m: SMix, sym: u32) {
+    if m.mlen >= 16 {
+        let pred = m.hist[m.mpos]
+        if pred == sym.to_u8() {
+            m.mpos += 1
+            m.mlen += 1
+        } else {
+            m.mlen = 0
+            m.mpos = 0
+        }
+    }
+    m.hist.push(sym.to_u8())
+    m.hctx = ((m.hctx << 2) | sym.to_u64()) & 0xFFFFFFFF
+    m.rlen += 1
+    let h = ((m.hctx * 2654435761u64) >> 32) & 0x3FFFFF
+    let p = m.table[h].to_u64()
+    let hl = m.hist.len()
+    if m.mlen < 16 && m.rlen >= 16 && p >= 16 && p < hl {
+        let ok = for k in 0..16 {
+            if m.hist[p - 16 + k] != m.hist[hl - 16 + k] { break false }
+        } else { true }
+        if ok {
+            m.mpos = p
+            m.mlen = 16
+        }
+    }
+    m.table.items.set(h, hl.to_u32())
+}
+
+fn smix_enc_base(mut e: RangeEnc, mut m: SMix, hist: u64, prevb: u64, sym: u32) {
+    let ctxs = sm_ctxs(m, hist)
+    let b0 = sym >> 1
+    smix_bit_enc(mut e, mut m, ctxs, prevb, 1, b0)
+    smix_bit_enc(mut e, mut m, ctxs, prevb, 2 + b0.to_u64(), sym & 1)
+    sm_update(mut m, sym)
+}
+
+fn smix_dec_base(mut d: RangeDec, mut m: SMix, hist: u64, prevb: u64) -> u32 {
+    let ctxs = sm_ctxs(m, hist)
+    let b0 = smix_bit_dec(mut d, mut m, ctxs, prevb, 1)
+    let b1 = smix_bit_dec(mut d, mut m, ctxs, prevb, 2 + b0.to_u64())
+    let sym = (b0 << 1) | b1
+    sm_update(mut m, sym)
+    sym
+}
+namespace blood_kernels.cm
+
+const QEXTRA: u32 = 4
+const QNMODELS: u64 = 8
+const QOFF0: u64 = 0
+const QOFF1: u64 = 128
+const QOFF2: u64 = QOFF1 + 89 * 128
+const QOFF3: u64 = QOFF2 + 89 * 89 * 128
+const QOFF4: u64 = QOFF3 + 89 * 89 * 4 * 5 * 128
+const QOFF5: u64 = QOFF4 + 89 * 89 * 5 * 128
+const QSIZE5: u64 = if QEXTRA == 1 { 89 * 89 * 4 * 128 } else if QEXTRA == 2 { 89 * 89 * 4 * 5 * 128 } else if QEXTRA == 3 { 89 * 89 * 8 * 128 } else { 89 * 89 * 5 * 5 * 128 }
+const QHASH_BITS: u32 = 18
+const QHSIZE: u64 = 1u64 << QHASH_BITS
+const QOFF6: u64 = QOFF5 + QSIZE5
+const QOFF7: u64 = QOFF6 + QHSIZE * 128
+const QTOTAL: u64 = QOFF7 + QHSIZE * 128
+const QOFFS: [u64; 8] = [QOFF0, QOFF1, QOFF2, QOFF3, QOFF4, QOFF5, QOFF6, QOFF7]
+const WSHIFT: i64 = 14
+const QAPM_MODE: u32 = 1
+const QAPM_W: u32 = 2
+const QAPM_RATE: i32 = 6
+
+pub struct QMix {
+    counts: Vec<u32>
+    w: Vec<i32>
+    recip: Vec<u32>
+    stretch: Vec<i32>
+    squash: Vec<u32>
+    apm: Vec<u16>
+}
+
+fn make_stretch() -> Vec<i32> {
+    let t = Vec.with_capacity(4096)
+    for p in 0..4096u64 {
+        let pf = if p == 0 { 0.5 } else if p == 4095 { 4095.5 } else { p.to_f64() }
+        let v = ((pf / (4096.0 - pf)).ln() * 256.0).to_i32()
+        t.push(std.num.clamp(v, -2047, 2047))
+    }
+    t
+}
+
+fn make_squash() -> Vec<u32> {
+    let t = Vec.with_capacity(4096)
+    for x in 0..4096u64 {
+        let xf = (x.to_i32() - 2048).to_f64() / 256.0
+        let p = (4096.0 / (1.0 + (-xf).exp())).to_u32()
+        t.push(std.num.clamp(p, 1, 4095))
+    }
+    t
+}
+
+fn make_apm(n: u64) -> Vec<u16> {
+    let t = Vec.with_capacity(n)
+    for i in 0..n {
+        let bin = i % 33
+        t.push(std.num.clamp(bin * 128, 1, 4095).to_u16())
+    }
+    t
+}
+
+pub fn QMix.new() -> QMix {
+    let w = Vec.filled<i32>(128 * QNMODELS, (65536 / QNMODELS).to_i32())
+    QMix {
+        counts: Vec.filled<u32>(QTOTAL, 0)
+        w: w
+        recip: make_recip()
+        stretch: make_stretch()
+        squash: make_squash()
+        apm: make_apm(128 * 8 * 33)
+    }
+}
+
+fn qpred(counts: Vec<u32>, recip: Vec<u32>, idx: u64) -> u32 {
+    let v = counts[idx]
+    let n0: u32 = v & 0xFFFF
+    let n1: u32 = v >> 16
+    let n: u32 = n0 + n1
+    std.num.clamp(((2 * n1 + 1) * recip[n.to_u64()]) >> 5, 1, 4095)
+}
+
+fn qupd(mut counts: Vec<u32>, idx: u64, bit: u32) {
+    let v = counts[idx]
+    let n0: u32 = v & 0xFFFF
+    let n1: u32 = v >> 16
+    let nn0 = n0
+    let nn1 = n1
+    if bit != 0 { nn1 += 1 } else { nn0 += 1 }
+    if nn0 + nn1 >= QLIMIT {
+        nn0 = (nn0 + 1) >> 1
+        nn1 = (nn1 + 1) >> 1
+    }
+    counts.items.set(idx, nn0 | (nn1 << 16))
+}
+
+fn qmix_enc(mut e: RangeEnc, mut m: QMix, ctxs: [u64; 8], sym: u32) {
+    let node: u64 = 1
+    for i in 0..7 {
+        let shift: u32 = 6 - i.to_u32()
+        let bit: u32 = (sym >> shift) & 1
+        let idxs: [u64; 8] = [0; 8]
+        let sts: [i64; 8] = [0; 8]
+        let wb = node * QNMODELS
+        let dot: i64 = 0
+        for k in 0..QNMODELS {
+            let idx = QOFFS[k] + ctxs[k] * 128 + node
+            idxs[k] = idx
+            let st = m.stretch[qpred(m.counts, m.recip, idx).to_u64()].to_i64()
+            sts[k] = st
+            dot += m.w[wb + k].to_i64() * st
+        }
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pmix = m.squash[(logit + 2048).to_u64()]
+        let ac = if QAPM_MODE == 1 { ctxs[1] >> 4 } else if QAPM_MODE == 2 { (ctxs[3] / 5) % 4 } else { ctxs[3] % 5 }
+        let abase = (node * 8 + ac) * 33
+        let bin = (pmix >> 7).to_u64()
+        let frac = pmix & 127
+        let t0 = m.apm[abase + bin].to_u32()
+        let t1 = m.apm[abase + bin + 1].to_u32()
+        let papm = (t0 * (128 - frac) + t1 * frac) >> 7
+        let pfin = if QAPM_W == 0 { pmix } else { std.num.clamp((pmix * (4 - QAPM_W) + papm * QAPM_W) >> 2, 1, 4095) }
+        e.encode_bit(bit, pfin)
+        let target: i32 = (bit << 12).to_i32()
+        m.apm.items.set(abase + bin, std.num.clamp(t0.to_i32() + ((target - t0.to_i32()) >> QAPM_RATE), 1, 4095).to_u16())
+        m.apm.items.set(abase + bin + 1, std.num.clamp(t1.to_i32() + ((target - t1.to_i32()) >> QAPM_RATE), 1, 4095).to_u16())
+        let err: i64 = (bit << 12).to_i64() - pmix.to_i64()
+        for k in 0..QNMODELS {
+            m.w.items.set(wb + k, std.num.clamp(m.w[wb + k] + ((err * sts[k]) >> WSHIFT).to_i32(), -262144, 262144))
+            qupd(mut m.counts, idxs[k], bit)
+        }
+        node = node * 2 + bit.to_u64()
+    }
+}
+
+fn qmix_dec(mut d: RangeDec, mut m: QMix, ctxs: [u64; 8]) -> u32 {
+    let node: u64 = 1
+    let sym: u32 = 0
+    for _ in 0..7 {
+        let idxs: [u64; 8] = [0; 8]
+        let sts: [i64; 8] = [0; 8]
+        let wb = node * QNMODELS
+        let dot: i64 = 0
+        for k in 0..QNMODELS {
+            let idx = QOFFS[k] + ctxs[k] * 128 + node
+            idxs[k] = idx
+            let st = m.stretch[qpred(m.counts, m.recip, idx).to_u64()].to_i64()
+            sts[k] = st
+            dot += m.w[wb + k].to_i64() * st
+        }
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pmix = m.squash[(logit + 2048).to_u64()]
+        let ac = if QAPM_MODE == 1 { ctxs[1] >> 4 } else if QAPM_MODE == 2 { (ctxs[3] / 5) % 4 } else { ctxs[3] % 5 }
+        let abase = (node * 8 + ac) * 33
+        let bin = (pmix >> 7).to_u64()
+        let frac = pmix & 127
+        let t0 = m.apm[abase + bin].to_u32()
+        let t1 = m.apm[abase + bin + 1].to_u32()
+        let papm = (t0 * (128 - frac) + t1 * frac) >> 7
+        let pfin = if QAPM_W == 0 { pmix } else { std.num.clamp((pmix * (4 - QAPM_W) + papm * QAPM_W) >> 2, 1, 4095) }
+        let bit = d.decode_bit(pfin)
+        sym = (sym << 1) | bit
+        let target: i32 = (bit << 12).to_i32()
+        m.apm.items.set(abase + bin, std.num.clamp(t0.to_i32() + ((target - t0.to_i32()) >> QAPM_RATE), 1, 4095).to_u16())
+        m.apm.items.set(abase + bin + 1, std.num.clamp(t1.to_i32() + ((target - t1.to_i32()) >> QAPM_RATE), 1, 4095).to_u16())
+        let err: i64 = (bit << 12).to_i64() - pmix.to_i64()
+        for k in 0..QNMODELS {
+            m.w.items.set(wb + k, std.num.clamp(m.w[wb + k] + ((err * sts[k]) >> WSHIFT).to_i32(), -262144, 262144))
+            qupd(mut m.counts, idxs[k], bit)
+        }
+        node = node * 2 + bit.to_u64()
+    }
+    sym
+}
+
+fn qctx5(c2: u64, base: u64, hp: u64, qrun: u64, pos8: u64) -> u64 {
+    if QEXTRA == 1 { c2 * 4 + base } else if QEXTRA == 2 { (c2 * 4 + base) * 5 + qrun } else if QEXTRA == 3 { c2 * 8 + pos8 } else { (c2 * 5 + hp) * 5 + qrun }
+}
+
+@overflow(wrap)
+pub fn smix_encode_all(syms: [u8], mut out: std.bytes.Bytes) -> u64 {
+    let e = RangeEnc.new()
+    let m = SMix.new(268_435_456)
+    let hist: u64 = 0
+    let prevb: u64 = 0
+    let i: u64 = 0
+    while i < syms.len() {
+        let sym = syms[i].to_u32()
+        smix_enc_base(mut e, mut m, hist, prevb, sym)
+        hist = ((hist << 2) | sym.to_u64()) & 0xFFFFFFFFFF
+        prevb = sym.to_u64()
+        if (i & 1023) == 1023 {
+            hist = 0
+            prevb = 0
+            sm_reset_read(mut m)
+        }
+        i += 1
+    }
+    e.finish()
+    let h: u64 = 1469598103934665603
+    let d = e.out.view_of()
+    for j in 0..d.len() {
+        h = (h ^ d[j].to_u64()) * 1099511628211
+    }
+    out.push_bytes(d)
+    h
+}
+
+@overflow(wrap)
+pub fn smix_decode_all(comp: [u8], n: u64, mut out: [u8]) -> u64 {
+    let src = std.bytes.Bytes.with_capacity(comp.len())
+    src.push_bytes(comp)
+    let d = RangeDec.new(src)
+    let m = SMix.new(268_435_456)
+    let hist: u64 = 0
+    let prevb: u64 = 0
+    let h: u64 = 1469598103934665603
+    let i: u64 = 0
+    while i < n {
+        let sym = smix_dec_base(mut d, mut m, hist, prevb)
+        out[i] = sym.to_u8()
+        h = (h ^ sym.to_u64()) * 1099511628211
+        hist = ((hist << 2) | sym.to_u64()) & 0xFFFFFFFFFF
+        prevb = sym.to_u64()
+        if (i & 1023) == 1023 {
+            hist = 0
+            prevb = 0
+            sm_reset_read(mut m)
+        }
+        i += 1
+    }
+    h
+}
+
+@overflow(wrap)
+pub fn qmix_encode_all(syms: [u8], ctxs: [u64], mut out: std.bytes.Bytes) -> u64 {
+    let e = RangeEnc.new()
+    let m = QMix.new()
+    let i: u64 = 0
+    while i < syms.len() {
+        let base = i * 8
+        let c: [u64; 8] = [ctxs[base], ctxs[base + 1], ctxs[base + 2], ctxs[base + 3], ctxs[base + 4], ctxs[base + 5], ctxs[base + 6], ctxs[base + 7]]
+        qmix_enc(mut e, mut m, c, syms[i].to_u32())
+        i += 1
+    }
+    e.finish()
+    let h: u64 = 1469598103934665603
+    let d = e.out.view_of()
+    for j in 0..d.len() {
+        h = (h ^ d[j].to_u64()) * 1099511628211
+    }
+    out.push_bytes(d)
+    h
+}
+
+@overflow(wrap)
+pub fn qmix_decode_all(comp: [u8], ctxs: [u64], n: u64, mut out: [u8]) -> u64 {
+    let src = std.bytes.Bytes.with_capacity(comp.len())
+    src.push_bytes(comp)
+    let d = RangeDec.new(src)
+    let m = QMix.new()
+    let h: u64 = 1469598103934665603
+    let i: u64 = 0
+    while i < n {
+        let base = i * 8
+        let c: [u64; 8] = [ctxs[base], ctxs[base + 1], ctxs[base + 2], ctxs[base + 3], ctxs[base + 4], ctxs[base + 5], ctxs[base + 6], ctxs[base + 7]]
+        let sym = qmix_dec(mut d, mut m, c)
+        out[i] = sym.to_u8()
+        h = (h ^ sym.to_u64()) * 1099511628211
+        i += 1
+    }
+    h
+}

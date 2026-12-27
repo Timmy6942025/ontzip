@@ -1,0 +1,15 @@
+Package {
+    name: "bam_v3"
+    version: "0.1.0"
+    entry: "bam_v3.main"
+    ffi: Ffi {
+        symbols: ["bamz2_*"]
+        common: Link {
+            c_sources: ["src/bamz2.c"]
+            include_dirs: ["src"]
+            c_flags: ["-O3", "-DBAMZ2_LIB", "-I/opt/homebrew/include"]
+            libs: ["z", "zstd", "m", "pthread"]
+            ld_flags: ["-L/opt/homebrew/lib", "-Wl,-rpath,/opt/homebrew/lib"]
+        }
+    }
+}

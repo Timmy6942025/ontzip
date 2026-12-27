@@ -1,0 +1,3 @@
+index build: /tmp/ontzip-platform/fastq_fast.ontz -> /tmp/ontzip-platform/fastq_fast.ontz.oidx
+format: fastq dir_mode: full blocks: 30 records: 3886 read_ids: 0
+sidecar_bytes: 16328 build_ms: 1653

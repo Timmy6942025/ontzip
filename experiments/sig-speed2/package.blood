@@ -1,0 +1,26 @@
+Package {
+    name: "sig_speed2"
+    version: "0.1.0"
+    entry: "sig_speed2.main"
+    ffi: Ffi {
+        symbols: [
+            "scm_build_merged",
+            "scm_build_merged_b",
+            "scm_build_packed",
+            "scm3_decode_group4_c",
+            "scm3_decode_chunk_c",
+            "scm3_decode_group8_state_c",
+            "scm3_decode_group4_state_c",
+            "scm3_decode_group8_state_m_c",
+            "scm3_decode_group4_state_m_c",
+            "scm3_decode_group8_state_v_c",
+            "scm3_decode_group8_state_v2_c",
+            "scm3_decode_group4_state_v2_c",
+            "scm3_decode_group4_state_v_c",
+        ]
+        common: Link {
+            c_sources: ["src/scm_kernel.c"]
+            c_flags: ["-O3"]
+        }
+    }
+}

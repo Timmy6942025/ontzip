@@ -1,0 +1,232 @@
+namespace blood_caps
+
+@derive(Copy, Eq, Ord, Hash, Show, Default)
+struct Point {
+    x: i32 = 1
+    y: i32 = 2
+}
+
+@derive(Copy, Eq, Show)
+enum Kind {
+    A
+    B { v: u64 }
+}
+
+@derive(Copy, std.SoA)
+struct Row {
+    a: u32
+    b: u64
+}
+
+linear struct Token {
+    id: u64
+}
+
+priv fn consume_token(move t: Token) -> u64 {
+    let Token { id } = t
+    id
+}
+
+@budget(max_heap_allocs: 0)
+priv fn hot_loop(mut buf: [u8], n: u64) -> u64 {
+    let acc: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let k = i & 1023
+        buf[k] = (i & 255).to_u8()
+        acc += buf[k].to_u64()
+        i += 1
+    }
+    acc
+}
+
+@overflow(wrap)
+priv fn wrap_add(a: u64, b: u64) -> u64 { a + b }
+
+priv fn checked_inc(x: u64) -> u64 requires x < 100 ensures { r => r > x } { x + 1 }
+
+shareable extern service Probe {
+    fn probe_sum_ptr(@ptr p: [i64], n: u64) -> i64 = "probe_sum_ptr"
+    fn probe_scale_ptr(@ptr mut p: [i64], n: u64, k: i64) = "probe_scale_ptr"
+}
+
+test "derive Copy Eq Ord Hash Show Default" {
+    let p = Point { x: 3, y: 4 }
+    let q = Point { ..p }
+    assert p == q
+    assert p < Point { x: 5, y: 0 }
+    assert std.text.show(p).len() > 0
+    let d = Point.default()
+    assert d.x == 1 && d.y == 2
+    let k = Kind.B { v: 7 }
+    assert k == Kind.B { v: 7 }
+    let m = Map.new<Point, u64>()
+    m.insert(p, 9)
+    assert (m.get(p) ?? 0) == 9
+}
+
+test "SoA derive" {
+    let s = Row.SoA.new()
+    s.push(Row { a: 1, b: 2 })
+    s.push(Row { a: 3, b: 4 })
+    assert s.len() == 2
+    let popped = s.pop() ?? Row { a: 0, b: 0 }
+    assert popped.a == 3 && popped.b == 4
+    assert s.len() == 1
+    let ok = try { s.set(0, Row { a: 9, b: 10 })?; true } catch { std.NotFound { .. } => false }
+    assert ok
+    let gone = try { s.swap_remove(0)? } catch { std.NotFound { .. } => Row { a: 0, b: 0 } }
+    assert gone.b == 10
+    assert s.is_empty()
+}
+
+test "linear token and linear Vec" {
+    let t = Token { id: 42 }
+    assert consume_token(t) == 42
+    let v = Vec.new_linear<Token>()
+    v.push_linear(Token { id: 1 })
+    v.push_linear(Token { id: 2 })
+    assert Vec.len_linear(v) == 2
+    let a = try { v.pop_linear()? } catch { std.NotFound { .. } => Token { id: 0 } }
+    let b = try { v.pop_linear()? } catch { std.NotFound { .. } => Token { id: 0 } }
+    assert consume_token(a) == 2
+    assert consume_token(b) == 1
+    assert Vec.is_empty_linear(v)
+    Vec.drain_with(move v) { move t => { let _ = consume_token(t) } }
+}
+
+test "budget zero heap allocs in hot loop" {
+    let buf = Vec.filled<u8>(1024, 0)
+    let b = buf.items.slice_mut(0, 1024)
+    let before = std.perf.heap_allocs()
+    let r = hot_loop(mut b, 10000)
+    let after = std.perf.heap_allocs()
+    assert r > 0
+    assert after - before == 0
+}
+
+test "overflow wrap and contracts" {
+    assert wrap_add(std.u64.MAX, 1) == 0
+    assert checked_inc(5) == 6
+}
+
+test "simd u8x32 ops" {
+    let data: [u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+    let v = std.simd.u8x32.load(data, 0)
+    let m = std.simd.u8x32.in_range(v, 65, 90)
+    let mask = std.simd.boolx32.bitmask(m)
+    assert mask == 0x03FF_FFFF
+    let sel = std.simd.u8x32.select(m, std.simd.u8x32.splat(1), std.simd.u8x32.splat(0))
+    assert std.simd.u8x32.lane(sel, 0) == 1
+    assert std.simd.u8x32.lane(sel, 26) == 0
+    let s = std.simd.u8x32.wrapping_add(v, std.simd.u8x32.splat(1))
+    assert std.simd.u8x32.lane(s, 0) == 66
+    let sw = std.simd.u8x32.swizzle(std.simd.u8x32.splat(7), std.simd.u8x32.splat(0))
+    assert std.simd.u8x32.lane(sw, 5) == 7
+}
+
+test "simd u8x16 udot" {
+    let a: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    let b: [u8; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    let va = std.simd.u8x16.load(a, 0)
+    let vb = std.simd.u8x16.load(b, 0)
+    let acc = std.simd.u32x4.splat(0)
+    let r = std.simd.u8x16.udot(acc, va, vb)
+    assert std.simd.u32x4.lane(r, 0) == 10
+    assert std.simd.u32x4.lane(r, 1) == 26
+    assert std.simd.u32x4.lane(r, 2) == 42
+    assert std.simd.u32x4.lane(r, 3) == 58
+}
+
+test "scope fork all race" {
+    provide { std.tasks.PoolTasks } {
+        let (a, b) = all { 2u64 + 3, 4u64 * 5 }
+        assert a == 5 && b == 20
+        let r = race { { 1u64 }, { 2u64 } }
+        assert r == 1 || r == 2
+        scope {
+            let t = fork { 21u64 * 2 }
+            let v = std.tasks.Task.join_ok(move t)
+            assert v == 42
+        }
+    }
+}
+
+test "par_map and par_map_dynamic" {
+    provide { std.tasks.PoolTasks } {
+        let xs: [u64; 4] = [1, 2, 3, 4]
+        let ys = std.tasks.par_map(xs, { x => x * 2 })
+        assert ys.len() == 4 && ys[3] == 8
+        let zs = std.tasks.par_map_dynamic(xs, 2, { x => x + 1 })
+        assert zs[0] == 2 && zs[3] == 5
+    }
+}
+
+test "channel and shared mutex" {
+    provide { std.tasks.PoolTasks } {
+        let ch = std.sync.Channel.new<u64>(0)
+        scope {
+            let t = fork {
+                let sink = ch.sink()
+                let _ = sink.send(7)
+                std.sync.Sink.release(move sink)
+            }
+            let v = ch.recv() ?? 0
+            assert v == 7
+            std.tasks.Task.join_ok(move t)
+        }
+        std.sync.Channel.release(move ch)
+        let sh = std.sync.Shared.new_mutex(0u64)
+        scope {
+            let t = fork {
+                let s2 = sh.share()
+                s2.with_mutex { v => v += 1 }
+                std.sync.Shared.release_mutex(move s2)
+            }
+            sh.with_mutex { v => v += 2 }
+            std.tasks.Task.join_ok(move t)
+        }
+        let total = match std.sync.Shared.try_unwrap_mutex(move sh) {
+            .Ok(v) => v
+            .Err(h) => { std.sync.Shared.release_mutex(h); 0 }
+        }
+        assert total == 3
+    }
+}
+
+test "ffi @ptr read and mut" {
+    provide { Probe } {
+        let xs: [i64; 4] = [1, 2, 3, 4]
+        let s = Probe.probe_sum_ptr(xs[..], 4)
+        assert s == 10
+        let ys = Vec.filled<i64>(4, 2)
+        let sl = ys.items.slice_mut(0, 4)
+        Probe.probe_scale_ptr(mut sl, 4, 3)
+        assert ys[0] == 6 && ys[3] == 6
+    }
+}
+
+test "std.compress deflate gzip zstd roundtrip" {
+    let text = "the quick brown fox jumps over the lazy dog; the quick brown fox jumps over the lazy dog; the quick brown fox jumps over the lazy dog"
+    let orig = std.bytes.of_str(text)
+    let d = std.compress.deflate.deflate(orig.view_of())
+    let back = std.compress.deflate.inflate(d, std.compress.deflate.Options.default()) ?? Vec.new<u8>()
+    assert std.bytes.eq(back.view_of(), orig.view_of())
+    let g = std.compress.gzip.compress(orig.view_of())
+    let gb = std.compress.gzip.decompress(g.view_of(), 4096) ?? Vec.new<u8>()
+    assert std.bytes.eq(gb.view_of(), orig.view_of())
+    let z = std.compress.zstd.compress(orig.view_of())
+    let zb = std.compress.zstd.decompress(z.view_of(), 4096) ?? Vec.new<u8>()
+    assert std.bytes.eq(zb.view_of(), orig.view_of())
+}
+
+test "std.hash algorithms" {
+    let d = std.bytes.of_str("hello")
+    assert std.hash.crc32c(d) == std.hash.crc32c_from(0, d)
+    assert std.hash.xxh64(d, 0) != 0
+    assert std.hash.blake3(d).len() == 32
+    assert std.hash.fnv1a(d) != 0
+    let w = std.hash.WyHash.new(0)
+    w.update(d)
+    assert w.finish() != 0
+}

@@ -1,0 +1,7 @@
+corpora/wave4/bed/giab_hg001_happy.bed raw=166794900 orig=166794900 gzip9=41036094 bgzip9=33064966 zstd19=31688298
+corpora/wave4/bed/human_GRCh38_trf.bed raw=7594623 orig=7594623 gzip9=2518795 bgzip9=1872615 zstd19=1668973
+corpora/wave4/corpus/hg001_calls.bed raw=228074 orig=228074 gzip9=33983 bgzip9=29952 zstd19=21149
+corpora/wave4/corpus/hg002_benchmark_v4.2.1.bed raw=11494021 orig=11494021 gzip9=3807991 bgzip9=2965906 zstd19=2396140
+corpora/wave4/corpus/hg002_sv_tier1_v0.6.bed raw=725960 orig=725960 gzip9=301853 bgzip9=243665 zstd19=214757
+corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz raw=417539127 orig=55948955 gzip9=53898405 bgzip9=46429258 zstd19=38688528
+corpora/wave4/corpus/hg002_benchmark_v4.1_draft.bed.gz raw=11495169 orig=3836289 gzip9=3807905 bgzip9=2966143 zstd19=2399755

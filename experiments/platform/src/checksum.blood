@@ -1,0 +1,157 @@
+namespace ontzip.checksum
+
+shareable extern service CrcHw {
+    fn crc32c_hw(crc: u32, data: [u8]) -> u32 = "ontzip_crc32c_hw"
+}
+
+/// Streaming CRC32C (Castagnoli, reflected polynomial 0x82F63B78).
+/// Delegates to std.hash.crc32c (optimized slicing implementation).
+@derive(Copy)
+pub struct Crc32c {
+    state: u32
+}
+
+pub fn Crc32c.new() -> Crc32c {
+    Crc32c { state: 0 }
+}
+
+pub fn Crc32c.update(mut c: Crc32c, data: [u8]) -> () {
+    c.state = std.hash.crc32c_from(c.state, data)
+}
+
+pub fn Crc32c.finish(c: Crc32c) -> u32 {
+    c.state
+}
+
+/// One-shot CRC32C over `data`.
+pub fn crc32c(data: [u8]) -> u32 {
+    std.hash.crc32c(data)
+}
+
+/// Streaming XXH64 (xxHash64, seedable).
+/// Delegates to std.hash.Xxh64 (optimized unaligned 64-bit loads).
+pub struct Xxh64 {
+    inner: std.hash.Xxh64,
+}
+
+pub fn Xxh64.new(seed: u64) -> Xxh64 {
+    Xxh64 { inner: std.hash.Xxh64.new(seed) }
+}
+
+pub fn Xxh64.update(mut h: Xxh64, data: [u8]) -> () {
+    h.inner.update(data)
+}
+
+pub fn Xxh64.finish(h: Xxh64) -> u64 {
+    let inner = h.inner
+    inner.finish()
+}
+
+
+const XP1: u64 = 0x9E37_79B1_85EB_CA87
+const XP2: u64 = 0xC2B2_AE3D_27D4_EB4F
+const XP3: u64 = 0x1656_67B1_9E37_79F9
+const XP4: u64 = 0x85EB_CA77_C2B2_AE63
+const XP5: u64 = 0x27D4_EB2F_1656_67C5
+
+@overflow(wrap)
+@inline(always)
+fn xround(acc: u64, v: u64) -> u64 {
+    (acc + v * XP2).rotate_left(31) * XP1
+}
+
+@overflow(wrap)
+@inline(always)
+fn xmerge(acc: u64, v: u64) -> u64 {
+    (acc ^ xround(0, v)) * XP1 + XP4
+}
+
+@overflow(wrap)
+@inline(always)
+fn xtail64(h: u64, v: u64) -> u64 {
+    (h ^ xround(0, v)).rotate_left(27) * XP1 + XP4
+}
+
+@overflow(wrap)
+@inline(always)
+fn xavalanche(h_in: u64) -> u64 {
+    let h = (h_in ^ (h_in >> 33)) * XP2
+    h = (h ^ (h >> 29)) * XP3
+    h ^ (h >> 32)
+}
+
+/// One-shot XXH64 with 2x unrolled 64-byte stripes (matches std.hash.xxh64 on all lengths).
+@overflow(wrap)
+pub fn xxh64_u2(data: [u8], seed: u64) -> u64 {
+    let n = data.len
+    let at: u64 = 0
+    if n < 32 {
+        let h: u64 = seed + XP5 + n
+        while at + 8 <= n {
+            h = xtail64(h, std.bytes.load_u64_le(data, at))
+            at += 8
+        }
+        if at + 4 <= n {
+            let v = std.bytes.load_u32_le(data, at).to_u64()
+            h = h ^ (v * XP1)
+            h = h.rotate_left(23) * XP2 + XP3
+            at += 4
+        }
+        while at < n {
+            h = h ^ (data[at].to_u64() * XP5)
+            h = h.rotate_left(11) * XP1
+            at += 1
+        }
+        return xavalanche(h)
+    }
+    let a: u64 = seed + XP1 + XP2
+    let b: u64 = seed + XP2
+    let c: u64 = seed
+    let d: u64 = seed - XP1
+    while at + 64 <= n {
+        a = xround(a, std.bytes.load_u64_le(data, at))
+        b = xround(b, std.bytes.load_u64_le(data, at + 8))
+        c = xround(c, std.bytes.load_u64_le(data, at + 16))
+        d = xround(d, std.bytes.load_u64_le(data, at + 24))
+        a = xround(a, std.bytes.load_u64_le(data, at + 32))
+        b = xround(b, std.bytes.load_u64_le(data, at + 40))
+        c = xround(c, std.bytes.load_u64_le(data, at + 48))
+        d = xround(d, std.bytes.load_u64_le(data, at + 56))
+        at += 64
+    }
+    while at + 32 <= n {
+        a = xround(a, std.bytes.load_u64_le(data, at))
+        b = xround(b, std.bytes.load_u64_le(data, at + 8))
+        c = xround(c, std.bytes.load_u64_le(data, at + 16))
+        d = xround(d, std.bytes.load_u64_le(data, at + 24))
+        at += 32
+    }
+    let s0 = a.rotate_left(1) + b.rotate_left(7) + c.rotate_left(12) + d.rotate_left(18)
+    let h: u64 = xmerge(xmerge(xmerge(xmerge(s0, a), b), c), d) + n
+    while at + 8 <= n {
+        h = xtail64(h, std.bytes.load_u64_le(data, at))
+        at += 8
+    }
+    if at + 4 <= n {
+        let v = std.bytes.load_u32_le(data, at).to_u64()
+        h = h ^ (v * XP1)
+        h = h.rotate_left(23) * XP2 + XP3
+        at += 4
+    }
+    while at < n {
+        h = h ^ (data[at].to_u64() * XP5)
+        h = h.rotate_left(11) * XP1
+        at += 1
+    }
+    xavalanche(h)
+}
+
+/// One-shot XXH64 with an explicit seed.
+pub fn xxh64(data: [u8], seed: u64) -> u64 {
+    xxh64_u2(data, seed)
+}
+
+/// One-shot XXH64 with seed 0.
+pub fn xxh64_default(data: [u8]) -> u64 {
+    xxh64(data, 0)
+}

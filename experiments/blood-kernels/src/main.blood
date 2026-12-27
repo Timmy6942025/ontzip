@@ -1,0 +1,742 @@
+namespace blood_kernels
+
+shareable extern service Kernels {
+    fn perf_crc32c_pmull(crc: u32, data: [u8]) -> u32 = "perf_crc32c_pmull"
+    fn perf_xxh64_u2(data: [u8], seed: u64) -> u64 = "perf_xxh64_u2"
+    fn perf_xxh64_u4(data: [u8], seed: u64) -> u64 = "perf_xxh64_u4"
+    fn bk_range_enc(syms: [u8], mut out: [u8], mut counts: [u32], recip: [u32]) -> i64 = "bk_range_enc"
+    fn bk_range_dec(comp: [u8], mut out: [u8], mut counts: [u32], recip: [u32]) -> i64 = "bk_range_dec"
+    fn bk_rans_enc_chunk(syms: [u8], ctxs: [u8], start: u64, end: u64, freq: [u16], cum: [u16], mut out: [u8]) -> i64 = "bk_rans_enc_chunk"
+    fn bk_rans_dec_chunk(comp: [u8], start: u64, end: u64, tab: [u32], mut out: [u8], prev_init: u32) -> i64 = "bk_rans_dec_chunk"
+    fn bk_scm_pred(raw: [u8], mut counts: [u32], mut out_hash: [u64]) -> i64 = "bk_scm_pred"
+    fn bk_cm_smix_enc(syms: [u8], mut out: [u8], mut out_hash: [u64]) -> i64 = "bk_cm_smix_enc"
+    fn bk_cm_smix_dec(comp: [u8], n: u64, mut out: [u8], mut out_hash: [u64]) -> i64 = "bk_cm_smix_dec"
+    fn bk_cm_qmix_enc(syms: [u8], ctxs: [u64], mut out: [u8], mut out_hash: [u64]) -> i64 = "bk_cm_qmix_enc"
+    fn bk_cm_qmix_dec(comp: [u8], ctxs: [u64], n: u64, mut out: [u8], mut out_hash: [u64]) -> i64 = "bk_cm_qmix_dec"
+    fn bk_zstd_compress(src: [u8], mut dst: [u8], level: i32) -> i64 = "bk_zstd_compress"
+    fn bk_zstd_decompress(src: [u8], mut dst: [u8]) -> i64 = "bk_zstd_decompress"
+}
+
+fn min_n(t: [u64], n: u64) -> u64 {
+    let m = t[0]
+    for i in 1..n {
+        if t[i] < m { m = t[i] }
+    }
+    m
+}
+
+fn med_n(t: [u64], n: u64) -> u64 {
+    let v = Vec.with_capacity<u64>(n)
+    for i in 0..n { v.push(t[i]) }
+    v.sort()
+    v[n / 2]
+}
+
+fn report(name: str, bytes: u64, best_ns: u64, med_ns: u64) -> () needs { std.sys.Stdio } {
+    let bm = if best_ns > 0 { (bytes.to_f64() * 1000.0) / best_ns.to_f64() } else { 0.0 }
+    let mm = if med_ns > 0 { (bytes.to_f64() * 1000.0) / med_ns.to_f64() } else { 0.0 }
+    std.sys.Stdio.eprintln("$name: best_ns=$best_ns med_ns=$med_ns best_mbps=${bm.to_u64()} med_mbps=${mm.to_u64()}")
+}
+
+@overflow(wrap)
+fn crc_bench() -> () needs { std.sys.Stdio, Kernels } {
+    let n: u64 = 16_777_216
+    let buf = Vec.filled<u8>(n, 0)
+    let s: u64 = 12345
+    for i in 0..n {
+        s = s * 6364136223846793005 + 1442695040888963407
+        buf[i] = (s >> 33).to_u8()
+    }
+    let data = buf.view_of()
+    let c0 = std.hash.crc32c(data)
+    let c1 = Kernels.perf_crc32c_pmull(0, data)
+    std.sys.Stdio.eprintln("crc32c verify: std=$c0 c_hw=$c1 ok=${c0 == c1}")
+    let iters: u64 = 8
+    let t: [u64; 8] = [0; 8]
+    let sink: u64 = 0
+    let k: u64 = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        sink ^= std.hash.crc32c(data).to_u64()
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("crc32c_std_blood", n, min_n(t, iters), med_n(t, iters))
+    k = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        sink ^= Kernels.perf_crc32c_pmull(0, data).to_u64()
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("crc32c_c_pmull", n, min_n(t, iters), med_n(t, iters))
+    std.sys.Stdio.eprintln("crc32c sink=$sink")
+}
+
+@overflow(wrap)
+fn xxh_bench() -> () needs { std.sys.Stdio, Kernels } {
+    let n: u64 = 16_777_216
+    let buf = Vec.filled<u8>(n, 0)
+    let s: u64 = 12345
+    for i in 0..n {
+        s = s * 6364136223846793005 + 1442695040888963407
+        buf[i] = (s >> 33).to_u8()
+    }
+    let data = buf.view_of()
+    let x0 = std.hash.xxh64(data, 0)
+    let x1 = blood_kernels.xxh.xxh64_u2_blood(data, 0)
+    let x2 = Kernels.perf_xxh64_u2(data, 0)
+    let x3 = Kernels.perf_xxh64_u4(data, 0)
+    std.sys.Stdio.eprintln("xxh64 verify: std=$x0 blood_u2=$x1 c_u2=$x2 c_u4=$x3 ok=${x0 == x1 && x0 == x2 && x0 == x3}")
+    let iters: u64 = 8
+    let t: [u64; 8] = [0; 8]
+    let sink: u64 = 0
+    let k: u64 = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        sink ^= std.hash.xxh64(data, 0)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("xxh64_std_blood", n, min_n(t, iters), med_n(t, iters))
+    k = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        sink ^= blood_kernels.xxh.xxh64_u2_blood(data, 0)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("xxh64_blood_u2", n, min_n(t, iters), med_n(t, iters))
+    k = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        sink ^= Kernels.perf_xxh64_u2(data, 0)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("xxh64_c_u2", n, min_n(t, iters), med_n(t, iters))
+    k = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        sink ^= Kernels.perf_xxh64_u4(data, 0)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("xxh64_c_u4", n, min_n(t, iters), med_n(t, iters))
+    std.sys.Stdio.eprintln("xxh64 sink=$sink")
+}
+
+@overflow(wrap)
+fn range_bench() -> () needs { std.sys.Stdio, Kernels } {
+    let n: u64 = 2_097_152
+    let syms = Vec.with_capacity<u8>(n)
+    let x: u64 = 0x1234_5678_9ABC_DEF0
+    let prev: u64 = 0
+    for _ in 0..n {
+        x = x * 6364136223846793005 + 1442695040888963407
+        let s = (((x >> 33) & 0x7F) ^ (prev & 0x0F)).to_u8()
+        syms.push(s)
+        prev = s.to_u64()
+    }
+    let recip = blood_kernels.rans.recip_table(4096)
+    let counts = Vec.filled<u32>(16 * 256, 0)
+    let out = Vec.filled<u8>(n * 2 + 4096, 0)
+    let dec = Vec.filled<u8>(n, 0)
+    let iters: u64 = 3
+    let t: [u64; 3] = [0; 3]
+    let sink: u64 = 0
+    let k: u64 = 0
+    while k < iters {
+        for e in mut counts { e = 0 }
+        let t0 = std.perf.now_ns()
+        let enc = blood_kernels.rans.RangeEnc.new()
+        let pr: u64 = 0
+        let i: u64 = 0
+        while i < n {
+            let s = syms[i].to_u32()
+            blood_kernels.rans.enc_tree(mut enc, mut counts, (pr & 15) * 256, 8, s, recip.view_of(), 4096)
+            pr = s.to_u64()
+            i += 1
+        }
+        let comp = enc.finish()
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= comp.len()
+        if k == 0 {
+            for e in mut counts { e = 0 }
+            let d = blood_kernels.rans.RangeDec.init(comp.view_of())
+            let pr2: u64 = 0
+            let j: u64 = 0
+            let ok = true
+            while j < n {
+                let s = blood_kernels.rans.dec_tree(mut d, mut counts, (pr2 & 15) * 256, 8, recip.view_of(), 4096)
+                if s != syms[j].to_u32() { ok = false }
+                pr2 = s.to_u64()
+                j += 1
+            }
+            std.sys.Stdio.eprintln("range blood verify: ok=$ok bytes=${comp.len()} over=${d.over}")
+        }
+        k += 1
+    }
+    report("range_blood_enc", n, min_n(t, iters), med_n(t, iters))
+    k = 0
+    while k < iters {
+        for e in mut counts { e = 0 }
+        let t0 = std.perf.now_ns()
+        let enc = blood_kernels.rans.RangeEnc.new()
+        let pr: u64 = 0
+        let i: u64 = 0
+        while i < n {
+            let s = syms[i].to_u32()
+            blood_kernels.rans.enc_tree(mut enc, mut counts, (pr & 15) * 256, 8, s, recip.view_of(), 4096)
+            pr = s.to_u64()
+            i += 1
+        }
+        let comp = enc.finish()
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= comp.len()
+        k += 1
+    }
+    // Blood decode timing (reuse comp from last encode)
+    let comp_b = blood_kernels.rans.RangeEnc.new()
+    let prb: u64 = 0
+    for i in 0..n {
+        let s = syms[i].to_u32()
+        blood_kernels.rans.enc_tree(mut comp_b, mut counts, (prb & 15) * 256, 8, s, recip.view_of(), 4096)
+        prb = s.to_u64()
+    }
+    let comp_bytes = comp_b.finish()
+    k = 0
+    while k < iters {
+        for e in mut counts { e = 0 }
+        let t0 = std.perf.now_ns()
+        let d = blood_kernels.rans.RangeDec.init(comp_bytes.view_of())
+        let pr2: u64 = 0
+        let j: u64 = 0
+        while j < n {
+            let s = blood_kernels.rans.dec_tree(mut d, mut counts, (pr2 & 15) * 256, 8, recip.view_of(), 4096)
+            pr2 = s.to_u64()
+            j += 1
+        }
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= pr2
+        k += 1
+    }
+    report("range_blood_dec", n, min_n(t, iters), med_n(t, iters))
+    // C encode
+    let cbuf = Vec.filled<u8>(n * 2 + 4096, 0)
+    let clen: u64 = 0
+    k = 0
+    while k < iters {
+        for e in mut counts { e = 0 }
+        let ob = cbuf.items.slice_mut(0, cbuf.len())
+        let cb = counts.items.slice_mut(0, counts.len())
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_range_enc(syms.view_of(), mut ob, mut cb, recip.view_of())
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        clen = r.to_u64()
+        sink ^= clen
+        k += 1
+    }
+    report("range_c_enc", n, min_n(t, iters), med_n(t, iters))
+    // C decode
+    let cdec = Vec.filled<u8>(n, 0)
+    k = 0
+    while k < iters {
+        for e in mut counts { e = 0 }
+        let db = cdec.items.slice_mut(0, cdec.len())
+        let cb = counts.items.slice_mut(0, counts.len())
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_range_dec(cbuf.view_of()[0..clen], mut db, mut cb, recip.view_of())
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= r.to_u64()
+        k += 1
+    }
+    report("range_c_dec", n, min_n(t, iters), med_n(t, iters))
+    let okc = std.bytes.eq(cdec.view_of(), syms.view_of())
+    std.sys.Stdio.eprintln("range c verify: ok=$okc clen=$clen sink=$sink")
+}
+
+@overflow(wrap)
+fn rans_bench() -> () needs { std.sys.Stdio, Kernels } {
+    let n: u64 = 2_097_152
+    let syms = Vec.with_capacity<u8>(n)
+    let ctxs = Vec.with_capacity<u8>(n)
+    let x: u64 = 0x9E37_79B9_7F4A_7C15
+    let prev: u64 = 0
+    for _ in 0..n {
+        x = x * 6364136223846793005 + 1442695040888963407
+        let r = (x >> 33) & 0xFF
+        let s: u64 = if r < 96 { r & 31 } else { (r >> 1) & 127 }
+        syms.push(s.to_u8())
+        ctxs.push((prev & 127).to_u8())
+        prev = s
+    }
+    let counts = Vec.filled<u32>(128 * 128, 0)
+    for i in 0..n {
+        counts[ctxs[i].to_u64() * 128 + syms[i].to_u64()] += 1
+    }
+    let freq = blood_kernels.rans.rans_normalize(counts.view_of(), 128, 128, 10)
+    let cum = blood_kernels.rans.rans_cum(freq.view_of(), 128, 128)
+    let tab = blood_kernels.rans.rans_slot_table(freq.view_of(), 128, 128, 10)
+    let q = n / 4
+    let iters: u64 = 3
+    let t: [u64; 3] = [0; 3]
+    let sink: u64 = 0
+    // Blood encode (4 chunks)
+    let bstreams = Vec.with_capacity<Vec<u8>>(4)
+    let k: u64 = 0
+    while k < iters {
+        bstreams.clear()
+        let t0 = std.perf.now_ns()
+        for c in 0..4u64 {
+            let start = q * c
+            let end = if c == 3 { n } else { q * (c + 1) }
+            let enc = blood_kernels.rans.RansEnc.new()
+            let i = end
+            while i > start {
+                i -= 1
+                let ctx = ctxs[i].to_u64()
+                let sym = syms[i].to_u64()
+                enc.put(freq[ctx * 128 + sym].to_u32(), cum[ctx * 128 + sym].to_u32(), 10)
+            }
+            bstreams.push(enc.finish())
+        }
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= bstreams[0].len()
+        k += 1
+    }
+    report("rans_blood_enc", n, min_n(t, iters), med_n(t, iters))
+    // Blood decode
+    let bdec = Vec.filled<u8>(n, 0)
+    k = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        for c in 0..4u64 {
+            let start = q * c
+            let end = if c == 3 { n } else { q * (c + 1) }
+            let prev_init: u32 = if start < n { ctxs[start].to_u32() } else { 127 }
+            let sl = bdec.items.slice_mut(start, end)
+            let _ = blood_kernels.rans.rans_dec_chunk(bstreams[c].view_of(), start, end, tab.view_of(), mut sl, prev_init)
+        }
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= bdec[0].to_u64()
+        k += 1
+    }
+    report("rans_blood_dec", n, min_n(t, iters), med_n(t, iters))
+    let okb = std.bytes.eq(bdec.view_of(), syms.view_of())
+    // C encode
+    let cbuf = Vec.filled<u8>(n * 2 + 4096, 0)
+    let clens: [u64; 4] = [0; 4]
+    let coffs: [u64; 4] = [0; 4]
+    k = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        let acc: u64 = 0
+        for c in 0..4u64 {
+            let start = q * c
+            let end = if c == 3 { n } else { q * (c + 1) }
+            let cap = (end - start) * 2 + 64
+            let ob = cbuf.items.slice_mut(acc, acc + cap)
+            let r = Kernels.bk_rans_enc_chunk(syms.view_of(), ctxs.view_of(), start, end, freq.view_of(), cum.view_of(), mut ob)
+            coffs[c] = acc
+            clens[c] = r.to_u64()
+            acc += cap
+        }
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= clens[0]
+        k += 1
+    }
+    report("rans_c_enc", n, min_n(t, iters), med_n(t, iters))
+    // C decode
+    let cdec = Vec.filled<u8>(n, 0)
+    k = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        for c in 0..4u64 {
+            let start = q * c
+            let end = if c == 3 { n } else { q * (c + 1) }
+            let prev_init: u32 = if start < n { ctxs[start].to_u32() } else { 127 }
+            let comp = cbuf.view_of()[coffs[c]..coffs[c] + clens[c] + 8]
+            let sl = cdec.items.slice_mut(start, end)
+            let _ = Kernels.bk_rans_dec_chunk(comp, start, end, tab.view_of(), mut sl, prev_init)
+        }
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= cdec[0].to_u64()
+        k += 1
+    }
+    report("rans_c_dec", n, min_n(t, iters), med_n(t, iters))
+    let okc = std.bytes.eq(cdec.view_of(), syms.view_of())
+    std.sys.Stdio.eprintln("rans verify: blood=$okb c=$okc sink=$sink")
+}
+
+@overflow(wrap)
+fn scm_bench() -> () needs { std.sys.Stdio, std.sys.Fs, Kernels } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read("corpora/signal_subset.ontr")?
+    let data = raw.view_of()
+    let counts_b = Vec.filled<u32>(1080 * 144, 0)
+    let counts_c = Vec.filled<u32>(1080 * 144, 0)
+    let hb = Vec.filled<u64>(1, 0)
+    let hc = Vec.filled<u64>(1, 0)
+    let iters: u64 = 2
+    let t: [u64; 2] = [0; 2]
+    let k: u64 = 0
+    let tot_b: u64 = 0
+    let hash_b: u64 = 0
+    while k < iters {
+        for e in mut counts_b { e = 0 }
+        let cb = counts_b.items.slice_mut(0, counts_b.len())
+        let t0 = std.perf.now_ns()
+        let (tot, h) = blood_kernels.scm.scm_pred(data, mut cb)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        tot_b = tot
+        hash_b = h
+        k += 1
+    }
+    report("scm_pred_blood", data.len(), min_n(t, iters), med_n(t, iters))
+    k = 0
+    let tot_c: u64 = 0
+    while k < iters {
+        for e in mut counts_c { e = 0 }
+        let cc = counts_c.items.slice_mut(0, counts_c.len())
+        let hh = hb.items.slice_mut(0, 1)
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_scm_pred(data, mut cc, mut hh)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        tot_c = r.to_u64()
+        k += 1
+    }
+    report("scm_pred_c", data.len(), min_n(t, iters), med_n(t, iters))
+    let hash_c = hb[0]
+    let same = tot_b == tot_c && hash_b == hash_c
+    for i in 0..counts_b.len() {
+        if counts_b[i] != counts_c[i] { same = false }
+    }
+    std.sys.Stdio.eprintln("scm verify: samples=$tot_b/$tot_c hash=$hash_b/$hash_c counts_equal=$same")
+}
+
+fn line_end(raw: [u8], start: u64) -> u64 {
+    let p = start
+    while p < raw.len() && raw[p] != '\n' { p += 1 }
+    p
+}
+
+fn base_code(c: u8) -> u32 {
+    if c == 'A' { 0 } else if c == 'C' { 1 } else if c == 'G' { 2 } else if c == 'T' { 3 } else { 0 }
+}
+
+@overflow(wrap)
+fn cm_bench() -> () needs { std.sys.Stdio, std.sys.Fs, Kernels } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read("corpora/wave2/plasmid_basecalls.fastq")?
+    let target: u64 = 1_000_000
+    let seqs = Vec.with_capacity<u8>(target)
+    let quals = Vec.with_capacity<u8>(target)
+    let starts = Vec.with_capacity<u64>(256)
+    let p: u64 = 0
+    while p < raw.len() && seqs.len() < target {
+        let e1 = line_end(raw, p)
+        if e1 >= raw.len() { break }
+        let s0 = e1 + 1
+        let e2 = line_end(raw, s0)
+        let q0 = e2 + 1
+        let e3 = line_end(raw, q0)
+        let qs = e3 + 1
+        let e4 = line_end(raw, qs)
+        if e4 > raw.len() { break }
+        let slen = e2 - s0
+        let qlen = e4 - qs
+        if slen != qlen { break }
+        starts.push(seqs.len())
+        let i: u64 = 0
+        while i < slen && seqs.len() < target {
+            seqs.push(raw[s0 + i])
+            quals.push(raw[qs + i])
+            i += 1
+        }
+        p = e4 + 1
+    }
+    let n = seqs.len()
+    let bsyms = Vec.with_capacity<u8>(n)
+    for i in 0..n { bsyms.push(base_code(seqs[i]).to_u8()) }
+    let iters: u64 = 2
+    let t: [u64; 2] = [0; 2]
+    let sink: u64 = 0
+    // smix Blood
+    let bcomp = std.bytes.Bytes.with_capacity(n * 2 + 4096)
+    let bh: u64 = 0
+    let k: u64 = 0
+    while k < iters {
+        bcomp.clear()
+        let t0 = std.perf.now_ns()
+        bh = blood_kernels.cm.smix_encode_all(bsyms.view_of(), mut bcomp)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("cm_smix_blood_enc", n, min_n(t, iters), med_n(t, iters))
+    let bdec = Vec.filled<u8>(n, 0)
+    k = 0
+    let bdh: u64 = 0
+    while k < iters {
+        let db = bdec.items.slice_mut(0, n)
+        let t0 = std.perf.now_ns()
+        bdh = blood_kernels.cm.smix_decode_all(bcomp.view_of(), n, mut db)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("cm_smix_blood_dec", n, min_n(t, iters), med_n(t, iters))
+    let okb = std.bytes.eq(bdec.view_of(), bsyms.view_of())
+    // smix C
+    let cbuf = Vec.filled<u8>(n * 2 + 4096, 0)
+    let ch = Vec.filled<u64>(1, 0)
+    let clen: u64 = 0
+    k = 0
+    while k < iters {
+        let ob = cbuf.items.slice_mut(0, cbuf.len())
+        let oh = ch.items.slice_mut(0, 1)
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_cm_smix_enc(bsyms.view_of(), mut ob, mut oh)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        clen = r.to_u64()
+        k += 1
+    }
+    report("cm_smix_c_enc", n, min_n(t, iters), med_n(t, iters))
+    let cdec = Vec.filled<u8>(n, 0)
+    k = 0
+    while k < iters {
+        let db = cdec.items.slice_mut(0, n)
+        let oh = ch.items.slice_mut(0, 1)
+        let t0 = std.perf.now_ns()
+        let _ = Kernels.bk_cm_smix_dec(cbuf.view_of()[0..clen], n, mut db, mut oh)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("cm_smix_c_dec", n, min_n(t, iters), med_n(t, iters))
+    let okc = std.bytes.eq(cdec.view_of(), bsyms.view_of())
+    std.sys.Stdio.eprintln("cm smix verify: blood=$okb c=$okc blen=${bcomp.len()} clen=$clen hash=$bh/${ch[0]}")
+    // qmix contexts
+    let qsyms = Vec.with_capacity<u8>(n)
+    let ctxs = Vec.with_capacity<u64>(n * 8)
+    let rs = starts.len()
+    for r in 0..rs {
+        let start = starts[r]
+        let end = if r + 1 < rs { starts[r + 1] } else { n }
+        let p1: u64 = 0
+        let p2: u64 = 0
+        let hp: u64 = 0
+        let qrun: u64 = 0
+        let prevb: u8 = 255
+        let idx = start
+        while idx < end {
+            let b = seqs[idx]
+            if b == prevb { if hp < 4 { hp += 1 } } else { hp = 1 }
+            prevb = b
+            let qb = quals[idx]
+            let q: u32 = if qb < 122 { (qb - 34).to_u32() } else { (qb - 35).to_u32() }
+            let c2 = p1 * 89 + p2
+            let bc = base_code(b).to_u64()
+            let c3 = (c2 * 4 + bc) * 5 + hp
+            let c4 = c2 * 5 + qrun
+            let c5 = (c2 * 5 + hp) * 5 + qrun
+            let i = idx - start
+            let pb: u64 = if i > 0 { base_code(seqs[idx - 1]).to_u64() } else { 0 }
+            let nb: u64 = if idx + 1 < end { base_code(seqs[idx + 1]).to_u64() } else { 0 }
+            let b2: u64 = if i >= 2 { base_code(seqs[idx - 2]).to_u64() } else { 0 }
+            let nb2: u64 = if idx + 2 < end { base_code(seqs[idx + 2]).to_u64() } else { 0 }
+            let kmer3 = (pb * 4 + bc) * 4 + nb
+            let kmer5 = ((((b2 * 4 + pb) * 4 + bc) * 4 + nb) * 4 + nb2)
+            let c6 = (((c2 * 64 + kmer3) * 2654435761) >> 32) & 262143
+            let c7 = (((c2 * 1024 + kmer5) * 2654435761) >> 32) & 262143
+            ctxs.push(0)
+            ctxs.push(p1)
+            ctxs.push(c2)
+            ctxs.push(c3)
+            ctxs.push(c4)
+            ctxs.push(c5)
+            ctxs.push(c6)
+            ctxs.push(c7)
+            qsyms.push(q.to_u8())
+            if q.to_u64() == p1 { if qrun < 4 { qrun += 1 } } else { qrun = 1 }
+            p2 = p1
+            p1 = q.to_u64()
+            idx += 1
+        }
+    }
+    let qn = qsyms.len()
+    // qmix Blood
+    let qbcomp = std.bytes.Bytes.with_capacity(qn * 2 + 4096)
+    let qbh: u64 = 0
+    k = 0
+    while k < iters {
+        qbcomp.clear()
+        let t0 = std.perf.now_ns()
+        qbh = blood_kernels.cm.qmix_encode_all(qsyms.view_of(), ctxs.view_of(), mut qbcomp)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("cm_qmix_blood_enc", qn, min_n(t, iters), med_n(t, iters))
+    let qbdec = Vec.filled<u8>(qn, 0)
+    k = 0
+    let qbdh: u64 = 0
+    while k < iters {
+        let db = qbdec.items.slice_mut(0, qn)
+        let t0 = std.perf.now_ns()
+        qbdh = blood_kernels.cm.qmix_decode_all(qbcomp.view_of(), ctxs.view_of(), qn, mut db)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("cm_qmix_blood_dec", qn, min_n(t, iters), med_n(t, iters))
+    let qokb = std.bytes.eq(qbdec.view_of(), qsyms.view_of())
+    // qmix C
+    let qcbuf = Vec.filled<u8>(qn * 2 + 4096, 0)
+    let qch = Vec.filled<u64>(1, 0)
+    let qclen: u64 = 0
+    k = 0
+    while k < iters {
+        let ob = qcbuf.items.slice_mut(0, qcbuf.len())
+        let oh = qch.items.slice_mut(0, 1)
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_cm_qmix_enc(qsyms.view_of(), ctxs.view_of(), mut ob, mut oh)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        qclen = r.to_u64()
+        k += 1
+    }
+    report("cm_qmix_c_enc", qn, min_n(t, iters), med_n(t, iters))
+    let qcdec = Vec.filled<u8>(qn, 0)
+    k = 0
+    while k < iters {
+        let db = qcdec.items.slice_mut(0, qn)
+        let oh = qch.items.slice_mut(0, 1)
+        let t0 = std.perf.now_ns()
+        let _ = Kernels.bk_cm_qmix_dec(qcbuf.view_of()[0..qclen], ctxs.view_of(), qn, mut db, mut oh)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("cm_qmix_c_dec", qn, min_n(t, iters), med_n(t, iters))
+    let qokc = std.bytes.eq(qcdec.view_of(), qsyms.view_of())
+    std.sys.Stdio.eprintln("cm qmix verify: blood=$qokb c=$qokc blen=${qbcomp.len()} clen=$qclen hash=$qbh/${qch[0]} sink=$sink")
+}
+
+@overflow(wrap)
+fn zstd_bench() -> () needs { std.sys.Stdio, std.sys.Fs, Kernels } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read("corpora/wave2/plasmid_basecalls.fastq")?
+    let n: u64 = 8_388_608
+    if raw.len() < n { return }
+    let data = raw.view_of()[0..n]
+    let iters: u64 = 2
+    let t: [u64; 2] = [0; 2]
+    let sink: u64 = 0
+    // Blood std.compress.zstd
+    let bcomp = Vec.new<u8>()
+    let k: u64 = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        bcomp = std.compress.zstd.compress(data)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        k += 1
+    }
+    report("zstd_blood_enc", n, min_n(t, iters), med_n(t, iters))
+    let bdec = std.compress.zstd.decompress(bcomp.view_of(), n) catch { _ => Vec.new<u8>() }
+    let okb = bdec.len() == n && std.bytes.eq(bdec.view_of(), data)
+    k = 0
+    while k < iters {
+        let t0 = std.perf.now_ns()
+        let d = std.compress.zstd.decompress(bcomp.view_of(), n) catch { _ => Vec.new<u8>() }
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= d.len()
+        k += 1
+    }
+    report("zstd_blood_dec", n, min_n(t, iters), med_n(t, iters))
+    // C libzstd level 3 and 19
+    let cbuf = Vec.filled<u8>(n + 65536, 0)
+    let cdec = Vec.filled<u8>(n, 0)
+    let c3len: u64 = 0
+    k = 0
+    while k < iters {
+        let ob = cbuf.items.slice_mut(0, cbuf.len())
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_zstd_compress(data, mut ob, 3)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        c3len = r.to_u64()
+        k += 1
+    }
+    report("zstd_c_l3_enc", n, min_n(t, iters), med_n(t, iters))
+    k = 0
+    while k < iters {
+        let db = cdec.items.slice_mut(0, n)
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_zstd_decompress(cbuf.view_of()[0..c3len], mut db)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= r.to_u64()
+        k += 1
+    }
+    report("zstd_c_l3_dec", n, min_n(t, iters), med_n(t, iters))
+    let ok3 = std.bytes.eq(cdec.view_of(), data)
+    let c19len: u64 = 0
+    k = 0
+    while k < iters {
+        let ob = cbuf.items.slice_mut(0, cbuf.len())
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_zstd_compress(data, mut ob, 19)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        c19len = r.to_u64()
+        k += 1
+    }
+    report("zstd_c_l19_enc", n, min_n(t, iters), med_n(t, iters))
+    k = 0
+    while k < iters {
+        let db = cdec.items.slice_mut(0, n)
+        let t0 = std.perf.now_ns()
+        let r = Kernels.bk_zstd_decompress(cbuf.view_of()[0..c19len], mut db)
+        let t1 = std.perf.now_ns()
+        t[k] = t1 - t0
+        sink ^= r.to_u64()
+        k += 1
+    }
+    report("zstd_c_l19_dec", n, min_n(t, iters), med_n(t, iters))
+    let ok19 = std.bytes.eq(cdec.view_of(), data)
+    std.sys.Stdio.eprintln("zstd verify: blood=$okb c3=$ok3 c19=$ok19 sizes: blood=${bcomp.len()} c3=$c3len c19=$c19len sink=$sink")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let mode = if args.len() > 0 { args[0] } else { "all" }
+    provide { Kernels } {
+        if mode == "crc" || mode == "all" { crc_bench() }
+        if mode == "xxh" || mode == "all" { xxh_bench() }
+        if mode == "range" || mode == "all" { range_bench() }
+        if mode == "rans" || mode == "all" { rans_bench() }
+        if mode == "scm" || mode == "all" { scm_bench()? }
+        if mode == "cm" || mode == "all" { cm_bench()? }
+        if mode == "zstd" || mode == "all" { zstd_bench()? }
+    }
+    0
+}

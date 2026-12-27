@@ -1,0 +1,37 @@
+== bench
+single-block: 1160380574 -> 20911944 bytes, roundtrip=true
+== blocks 32MiB
+blocks=35 block_size=33554432 total=21191688 bytes roundtrip=true
+== blocks 64MiB
+blocks=18 block_size=67108864 total=21070641 bytes roundtrip=true
+== stats
+single-block: 1160380574 -> 20911944 bytes, roundtrip=true
+  CHROM: 23780.46484375 bits = 2972 bytes (0 permille)
+  POS: 54806209.78125 bits = 6850776 bytes (327 permille)
+  ID: 22946.7890625 bits = 2868 bytes (0 permille)
+  REFALT_SNP: 16069266.1796875 bits = 2008658 bytes (96 permille)
+  REFALT_INDEL: 0.0 bits = 0 bytes (0 permille)
+  QUAL: 22939.1875 bits = 2867 bytes (0 permille)
+  FILTER: 22936.90625 bits = 2867 bytes (0 permille)
+  INFO_PAT: 65373.203125 bits = 8171 bytes (0 permille)
+  BS: 1486482.5 bits = 185810 bytes (8 permille)
+  REGIONS: 5606845.625 bits = 700855 bytes (33 permille)
+  INFO_GEN: 0.0 bits = 0 bytes (0 permille)
+  FMT_PAT: 1536302.01953125 bits = 192037 bytes (9 permille)
+  SAMPLE_REG: 5.5 bits = 0 bytes (0 permille)
+  GT: 5495669.15625 bits = 686958 bytes (32 permille)
+  QQ: 61454775.6484375 bits = 7681846 bytes (367 permille)
+  BD: 1107254.78125 bits = 138406 bytes (6 permille)
+  BK: 1053497.00390625 bits = 131687 bytes (6 permille)
+  BI: 24073.8984375 bits = 3009 bytes (0 permille)
+  BVT: 67967.98046875 bits = 8495 bytes (0 permille)
+  BLT: 10.28125 bits = 1 bytes (0 permille)
+  SAMPLE_GEN: 0.0 bits = 0 bytes (0 permille)
+  EXTRA: 0.0 bits = 0 bytes (0 permille)
+  CROSS_SAME: 780613.05859375 bits = 97576 bytes (4 permille)
+  INDEL_PAIR: 3383019.34765625 bits = 422877 bytes (20 permille)
+  INDEL_LEN: 1026926.0859375 bits = 128365 bytes (6 permille)
+  INDEL_REF: 5619140.92578125 bits = 702392 bytes (33 permille)
+  INDEL_ALT: 3542979.7578125 bits = 442872 bytes (21 permille)
+  CLS: 3592763.70703125 bits = 449095 bytes (21 permille)
+  NALT: 358648.91015625 bits = 44831 bytes (2 permille)

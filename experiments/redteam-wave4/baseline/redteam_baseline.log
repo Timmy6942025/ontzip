@@ -1,0 +1,72 @@
+bin: build/ontzip -> 'usage: ontzip <command> [options]\n  enc [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|bam|bam2|vcf|pod5'
+[accepted_invalid] ontr_empty.ontr:signal-scm2 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ontr_empty.ontr :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ontr_n_reads_huge.ontr:signal-scm2 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ontr_n_reads_huge.ontr :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ontr_n_reads_more.ontr:signal-scm2 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ontr_n_reads_more.ontr :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ontr_n_reads_less.ontr:signal-scm2 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ontr_n_reads_less.ontr :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_low_0.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_low_0.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_low_space.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_low_space.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_high_127.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_high_127.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_high_ff.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_high_ff.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_header_no_at.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_header_no_at.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_plus_not_plus.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_plus_not_plus.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_short.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_short.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_long.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_qual_long.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_nul_in_seq.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_nul_in_seq.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_space_in_seq.fastq:fastq-cons :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] fq_space_in_seq.fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] bam_bgzf_no_eof.bam:bam2 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] bam_bgzf_no_eof.bam :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] bam_aux_trunc.bam:bam2 :: enc+dec :: enc accepted, dec failed cleanly: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }
+[accepted_invalid] bam_aux_bad_type.bam:bam2 :: enc+dec :: enc accepted, dec failed cleanly: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }
+[accepted_invalid] bam_aux_z_unterminated.bam:bam2 :: enc+dec :: enc accepted, dec failed cleanly: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }
+[accepted_invalid] bam_aux_b_huge_count.bam:bam2 :: enc+dec :: enc accepted, dec failed cleanly: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }
+[accepted_invalid] bam_refid_out_of_range.bam:bam2 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] bam_refid_out_of_range.bam :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] bam_pos_neg2.bam:bam2 :: enc+dec :: enc accepted, dec failed cleanly: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: bam2 decode failed }
+[accepted_invalid] ref_bad_fastq :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ref_qual_mismatch :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ref_nul_ref :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] vcf_empty.vcf :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] vcf_truncated_record.vcf :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] vcf_binary_garbage.vcf :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] vcf_bgzf_no_eof.vcf :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] pod5_corrupt_middle.pod5 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] pod5_corrupt_first_payload.pod5 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] pod5_concat.pod5 :: enc+dec :: accepted and round-tripped losslessly
+[accepted_invalid] ctr_raw_len_gt_blocksize.ontz :: dec :: accepted invalid container, output 270 bytes
+[accepted_invalid] ctr_comp_crc_bad.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_xxh_bad.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_payload_flip.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_file_codec_255.ontz :: dec :: accepted invalid container, output 270 bytes
+[accepted_invalid] ctr_store_rawlen_mismatch.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_signal_garbage_payload.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_signal_truncated_payload.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_fastq_garbage_payload.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_fastq_truncated_payload.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_garbage_payload.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_truncated_payload.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode0_len_mismatch.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode1_trunc_varint.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode1_overlong_varint.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode1_varint_gt255.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode1_trailing.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode1_short_body.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode2_odd_missing_tail.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode2_trailing.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode2_short_body.ontz :: info :: info exited 0 on invalid container
+[accepted_invalid] ctr_delta_mode255.ontz :: info :: info exited 0 on invalid container
+summary: {"accepted_invalid": 69, "clean_fail": 305, "ok": 1059}
+wrote experiments/redteam-wave4/baseline/redteam_baseline.json

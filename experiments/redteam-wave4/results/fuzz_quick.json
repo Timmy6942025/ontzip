@@ -1,0 +1,61 @@
+{
+ "bin": "<repo>/build/ontzip",
+ "seed": 20261227,
+ "random": 12,
+ "summary": {
+  "counts": {
+   "ok": 4
+  },
+  "serious": 0,
+  "total": 4
+ },
+ "results": [
+  {
+   "alias": "store",
+   "codec": "store",
+   "status": "pass",
+   "input_kind": "raw",
+   "input_bytes": 304,
+   "file_counts": {
+    "accepted_invalid": 12
+   },
+   "payload_counts": {
+    "clean_fail": 16
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "signal-fast",
+   "codec": "signal",
+   "status": "pass",
+   "input_kind": "ontr",
+   "input_bytes": 188,
+   "file_counts": {
+    "accepted_invalid": 5,
+    "clean_fail": 7
+   },
+   "payload_counts": {
+    "clean_fail": 16
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fastq",
+   "codec": "fastq",
+   "status": "pass",
+   "input_kind": "fastq",
+   "input_bytes": 596,
+   "file_counts": {
+    "accepted_invalid": 8,
+    "clean_fail": 4
+   },
+   "payload_counts": {
+    "clean_fail": 16
+   },
+   "serious": [],
+   "serious_total": 0
+  }
+ ]
+}

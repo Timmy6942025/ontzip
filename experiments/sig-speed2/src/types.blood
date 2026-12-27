@@ -1,0 +1,12 @@
+namespace ontzip.codec
+
+pub enum CodecError {
+    Unsupported { codec: u8 }
+    Invalid { reason: str }
+    Truncated
+    TooLarge
+    ChecksumMismatch
+    BadMagic
+    BadVersion { version: u8 }
+    BadHeader { reason: str }
+}

@@ -1,0 +1,29 @@
+Package {
+    name: "blood_kernels"
+    version: "0.1.0"
+    entry: "blood_kernels.main"
+    ffi: Ffi {
+        symbols: [
+            "perf_crc32c_pmull",
+            "perf_xxh64_u2",
+            "perf_xxh64_u4",
+            "bk_range_enc",
+            "bk_range_dec",
+            "bk_rans_enc_chunk",
+            "bk_rans_dec_chunk",
+            "bk_scm_pred",
+            "bk_cm_smix_enc",
+            "bk_cm_smix_dec",
+            "bk_cm_qmix_enc",
+            "bk_cm_qmix_dec",
+            "bk_zstd_compress",
+            "bk_zstd_decompress",
+        ]
+        common: Link {
+            c_sources: ["src/checksum_hw.c", "src/c_kernels.c"]
+            c_flags: ["-O3", "-I/opt/homebrew/include"]
+            libs: ["zstd", "m"]
+            ld_flags: ["-L/opt/homebrew/lib"]
+        }
+    }
+}

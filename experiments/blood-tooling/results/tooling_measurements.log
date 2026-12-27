@@ -1,0 +1,204 @@
+# Tooling measurements — blood blood 0.0.25 (store vintage #e480e909), zig 0.17.1, 2026-12-27T20:54:47Z
+
+## Root build timings and sizes (outputs in /tmp/bk)
+### warm_default: blood build -o /tmp/bk/t_warm
+ok: built ontzip.main -> /tmp/bk/t_warm
+real 1.19
+user 0.72
+sys 0.31
+### dev: blood build --dev -o /tmp/bk/t_dev
+ok: built ontzip.main -> /tmp/bk/t_dev
+real 1.20
+user 0.42
+sys 0.19
+size=11339554 bytes
+### opt3: blood build --opt 3 -o /tmp/bk/t_opt3
+ok: built ontzip.main -> /tmp/bk/t_opt3
+real 1.34
+user 0.50
+sys 0.20
+size=3271315 bytes
+### lto_thin: blood build --lto thin -o /tmp/bk/t_thin
+ok: built ontzip.main -> /tmp/bk/t_thin
+real 1.66
+user 0.88
+sys 0.36
+size=3230051 bytes
+### lto_full: blood build --lto full -o /tmp/bk/t_full
+ok: built ontzip.main -> /tmp/bk/t_full
+real 48.48
+user 16.80
+sys 0.78
+size=3130595 bytes
+### cold_default: BLOOD_OBJ_CACHE=0 BLOOD_NO_VERDICT_CACHE=1 blood build -o /tmp/bk/t_cold
+ok: built ontzip.main -> /tmp/bk/t_cold
+real 0.87
+user 0.78
+sys 0.26
+size=3271315 bytes
+### selftest on thin build
+ok   empty container round-trip
+ok   vcf codec round-trip
+selftest: 10/10 passed
+
+## PGO
+### generate: blood build --pgo generate=/tmp/bk/pgo2 -o /tmp/bk/t_pgogen
+ok: built ontzip.main -> /tmp/bk/t_pgogen
+real 16.77
+user 35.78
+sys 3.13
+size=5203221 bytes
+total 1392
+drwxr-xr-x@  3 user  staff      96 Dec 27 20:55 .
+drwxr-xr-x@ 41 user  staff    1312 Dec 27 20:55 ..
+-rw-r--r--@  1 user  staff  712488 Dec 27 20:55 default_3285907487718508992_0.profraw
+profraw: /tmp/bk/pgo2/default_3285907487718508992_0.profraw
+merged.profdata=743632 bytes
+### use: blood build --pgo use=/tmp/bk/pgo2/merged.profdata -o /tmp/bk/t_pgouse
+ok: built ontzip.main -> /tmp/bk/t_pgouse
+real 13.81
+user 27.85
+sys 2.77
+size=2807525 bytes
+
+## Linux cross-compile
+### ONTZIP_LINUX_OUT=/tmp/bk/ontzip-linux2 tools/build_linux.sh
+==> linking static x86_64-linux-musl binary
+==> file: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+==> built /tmp/bk/ontzip-linux2 (3638608 bytes, BLOOD_CPU=x86-64-v3)
+real 21.94
+user 42.19
+sys 8.59
+size=3638608 bytes
+/tmp/bk/ontzip-linux2: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+
+## blood bench (blood-kernels)
+name                                median ns/iter  p95 ns/iter  peak RSS  instr/iter  cyc/iter
+-----------------------------------------------------------------------------------------------
+blood_kernels.bench_crc32c_std              192561       195932   2.9 MiB     3552312    749845
+blood_kernels.bench_xxh64_blood_u2           49050       247016   2.9 MiB      526857    190119
+blood_kernels.bench_xxh64_std                47218       444925   2.9 MiB      593843    210484
+bench: 3 benchmarks (-O3)
+saved baseline: /tmp/bk/bench_final2.json
+
+## blood profile (blood-kernels)
+### PMU run: blood profile --bin ./blood_kernels -- crc
+profile ./blood_kernels  cpu=apple-arm64  mode=bin  def=cc354ecc  std=none (ok)
+run (med of 6 +1w): wall 64.76ms  rss 18.0MiB  text 355.0KiB  stripped 504.0KiB  load 60.82/12
+pmu: insns 758.32M  cycles 215.35M  ipc 3.52  br-miss n/a  l1d n/a  dtlb n/a  llc n/a
+stalls & mem: fe n/a  be n/a  stlf n/a  allocs 15  buf-copies 0  regime=COMPUTE_BOUND
+
+FINDINGS: 0 (0 objects clean)
+### static census: blood profile --bin ./blood_kernels --static
+profile: --bin runs a prebuilt binary and cannot be combined with --static/--asm/--diff-asm/--mca/--prove/--profdata
+usage: blood profile [ENTRY|TARGET...] [--bin PATH] [--profdata PATH] [--cdylib] [--static] [--release] [--sample] [--lines] [--callers SUBSTR] [--sampler MODE] [--folded PATH] [--samply] [--prove] [--alloc] [--heap-live] [--against CMD] [--threads LIST] [--fn SUBSTR] [--asm] [--diff-asm PATH[:SYM]] [--mca] [--limit N] [--runs N] [--warmup N] [--allow-exit CODES] [--no-checksum] [--bytes N] [--sums TSV] [--save TAG|PATH] [--compare TAG|PATH] [--target TRIPLE] [-- ARGS...]
+flags: --bin=VAL --cdylib --static --release --sample --lines --callers=VAL --sampler=VAL --folded=VAL --samply --prove --against=VAL --asm --diff-asm=VAL --mca --alloc --heap-live --threads=VAL --fn=VAL --limit=VAL --runs=VAL --warmup=VAL --allow-exit=VAL --no-checksum --bytes=VAL --sums=VAL --save=VAL --compare=VAL --target=VAL --profdata=VAL
+global: --db DIR, --slot NAME, --store-branch NAME, --json, --color WHEN, --no-color, --format=tty|compact|json, --frozen, --read-only-store, --self-profile, --self-profile-json, --self-profile-trace FILE, --all-errors
+
+### prove: blood profile --bin ./blood_kernels --prove -- crc
+profile: --bin runs a prebuilt binary and cannot be combined with --cdylib/--static/--asm/--diff-asm/--mca/--prove/--profdata
+usage: blood profile [ENTRY|TARGET...] [--bin PATH] [--profdata PATH] [--cdylib] [--static] [--release] [--sample] [--lines] [--callers SUBSTR] [--sampler MODE] [--folded PATH] [--samply] [--prove] [--alloc] [--heap-live] [--against CMD] [--threads LIST] [--fn SUBSTR] [--asm] [--diff-asm PATH[:SYM]] [--mca] [--limit N] [--runs N] [--warmup N] [--allow-exit CODES] [--no-checksum] [--bytes N] [--sums TSV] [--save TAG|PATH] [--compare TAG|PATH] [--target TRIPLE] [-- ARGS...]
+flags: --bin=VAL --cdylib --static --release --sample --lines --callers=VAL --sampler=VAL --folded=VAL --samply --prove --against=VAL --asm --diff-asm=VAL --mca --alloc --heap-live --threads=VAL --fn=VAL --limit=VAL --runs=VAL --warmup=VAL --allow-exit=VAL --no-checksum --bytes=VAL --sums=VAL --save=VAL --compare=VAL --target=VAL --profdata=VAL
+global: --db DIR, --slot NAME, --store-branch NAME, --json, --color WHEN, --no-color, --format=tty|compact|json, --frozen, --read-only-store, --self-profile, --self-profile-json, --self-profile-trace FILE, --all-errors
+
+### alloc: blood profile --bin ./blood_kernels --alloc -- crc
+profile ./blood_kernels  cpu=apple-arm64  mode=bin  def=cc354ecc  std=none (ok)
+run (med of 6 +1w): wall 64.59ms  instrumentation rss 18.0MiB  text 355.0KiB  stripped 504.0KiB  load 60.82/12
+pmu: insns n/a  cycles n/a  ipc n/a  br-miss n/a  l1d n/a  dtlb n/a  llc n/a
+stalls & mem: fe n/a  be n/a  stlf n/a  allocs 15  buf-copies 0  regime=UNKNOWN
+
+FINDINGS: 0 (0 objects clean)
+ALLOC: allocs 15  bytes 16.0MiB (1118554.7 B/alloc)  buf-copies 0  runtime-sites=6  static-relocs=0
+RUNTIME ALLOC SITES (6):
+  16.0MiB  1x  elem=1B  blood_kernels:blood_kernels.crc_bench (src/main.blood:44)  <- main
+  448B  6x  elem=1B  blood_kernels:blood_kernels.report (src/main.blood:38)
+  272B  3x  elem=1B  <std.rt>
+  144B  2x  elem=8B  blood_kernels:blood_kernels.med_n (src/main.blood:29)
+  128B  2x  elem=1B  std.push_u64_large (std/text/fmt.blood:145)
+  104B  1x  elem=24B  std.os.args (std/os.blood:500)  <- main
+### asm: blood profile --bin ./blood_kernels --fn crc_bench --asm -- crc
+unexpected argument 'crc' for profile
+usage: blood profile [ENTRY|TARGET...] [--bin PATH] [--profdata PATH] [--cdylib] [--static] [--release] [--sample] [--lines] [--callers SUBSTR] [--sampler MODE] [--folded PATH] [--samply] [--prove] [--alloc] [--heap-live] [--against CMD] [--threads LIST] [--fn SUBSTR] [--asm] [--diff-asm PATH[:SYM]] [--mca] [--limit N] [--runs N] [--warmup N] [--allow-exit CODES] [--no-checksum] [--bytes N] [--sums TSV] [--save TAG|PATH] [--compare TAG|PATH] [--target TRIPLE] [-- ARGS...]
+flags: --bin=VAL --cdylib --static --release --sample --lines --callers=VAL --sampler=VAL --folded=VAL --samply --prove --against=VAL --asm --diff-asm=VAL --mca --alloc --heap-live --threads=VAL --fn=VAL --limit=VAL --runs=VAL --warmup=VAL --allow-exit=VAL --no-checksum --bytes=VAL --sums=VAL --save=VAL --compare=VAL --target=VAL --profdata=VAL
+global: --db DIR, --slot NAME, --store-branch NAME, --json, --color WHEN, --no-color, --format=tty|compact|json, --frozen, --read-only-store, --self-profile, --self-profile-json, --self-profile-trace FILE, --all-errors
+
+
+## blood profile — corrected invocations (entry name blood_kernels.main)
+### static: blood profile blood_kernels.main --static
+profile blood_kernels.main  cpu=apple-arm64  mode=static  def=e92d09eb  std=default (ok)
+static: 43/43 objects scanned (aarch64-apple-darwin, 0 runs)
+
+STATIC CENSUS (43/43 disassembled, tool=llvm-objdump, arch=aarch64, L1I=128 KiB (est, apple-arm64 E; 192 KiB P))
+  code: 906 fns, 370.4KiB total, 100059 insns, 5307 calls, 13049 branches
+  trap-calls: 832/5307 (15.7%)  brk #1: 18
+  acquire/lock: 600
+  empty/static-buf (heuristic): 275 calls (37 guarded)
+  tls/tlv: 351  mulh/magic-div: 29 (hw div: 45; crypto also uses umulh)
+  top fns vs L1I (est) (top 15 of 906):
+    20.4KiB (15.9% of L1I)  5216 insns  traps=56  blood_kernels.cm_bench
+    11.4KiB (8.9% of L1I)  2912 insns  traps=18  blood_kernels.main
+    6.9KiB (5.4% of L1I)  1760 insns  traps=9  blood_kernels.range_bench
+    5.6KiB (4.3% of L1I)  1424 insns  traps=1  std.compress.zstd.emit_sequences_quad
+    5.4KiB (4.2% of L1I)  1392 insns  traps=2  std.compress.zstd.huff_read
+    5.3KiB (4.1% of L1I)  1358 insns  traps=0  l___blood_unwind_write_body
+    4.9KiB (3.8% of L1I)  1258 insns  traps=5  std.compress.zstd.find_sequences_nodict_fast
+    4.7KiB (3.7% of L1I)  1206 insns  traps=1  std.rt.prof_emit_exit_to_fd
+    4.6KiB (3.6% of L1I)  1184 insns  traps=1  std.rt.prof_emit_table
+    4.3KiB (3.4% of L1I)  1113 insns  traps=0  std.compress.zstd.huff_4stream
+    3.9KiB (3.1% of L1I)  1010 insns  traps=17  std.sort_stack_direct_u8
+    3.8KiB (2.9% of L1I)  961 insns  traps=1  blood_kernels.xxh_bench
+    3.6KiB (2.8% of L1I)  928 insns  traps=13  std.compress.zstd.emit_literal_section_fast
+    3.6KiB (2.8% of L1I)  914 insns  traps=8  std.compress.zstd.find_sequences_nodict_17
+    3.5KiB (2.7% of L1I)  896 insns  traps=3  std.compress.zstd.huff_lengths_scratch
+
+STATIC FUNCTIONS (top 5 of 15, objdump=/Library/Developer/CommandLineTools/usr/bin/llvm-objdump)
+  20864B  vec=1B  frame=1856B  spills=1212  traps=56  blood_kernels.cm_bench
+  2196B  vec=1B  frame=32B  spills=0  traps=28  std.merge_idx
+  11648B  vec=1B  frame=1344B  spills=402  traps=18  blood_kernels.main
+  4040B  vec=1B  frame=0B  spills=2  traps=17  std.sort_stack_direct_u8
+  2432B  vec=1B  frame=640B  spills=71  traps=17  std.compress.zstd.run_compressed_block_body
+
+FINDINGS (15 total, 43 objects)
+ 1. LoopTrap blood_kernels.cm_bench (src/main.blood) count=56: __blood_trap_bounds_check (bir_checked=21)
+    fix: slice src[start..end] once before loop or add requires bound
+ 2. LoopTrap std.merge_idx (std/slice.blood) count=28: __blood_trap_bounds (bir_checked=0)
+    fix: slice src[start..end] once before loop or add requires bound
+  ... (+13 more; pass --json for full list)
+### prove: blood profile blood_kernels.main --prove
+prove blood_kernels.main
+
+def blood_kernels.main (src/main.blood)
+PROVED  BufGet  src/main.blood:731:36
+
+1 proved, 0 checked (0.0% loop-proved)
+### asm: blood profile blood_kernels.main --fn crc_bench --asm
+profile blood_kernels.main  cpu=apple-arm64  mode=asm  def=e92d09eb  std=default (ok)
+asm: filter='crc_bench'  matches=1  tool=llvm-objdump  source=lines  (aarch64-apple-darwin, 0 runs)
+
+ASM blood_kernels.crc_bench (src/main.blood)  2240B  [blood$blood_kernels_blood_kernels.crc_bench_56267c4a20b4f6081309b72113$bf31806614b9ad793ab81fa4378f6f03]
+; blood_kernels.crc_bench():
+; <repo>/experiments/blood-kernels/src/main.blood:41
+; @overflow(wrap)
+    5ec0:      	sub	sp, sp, #0x170
+    5ec4:      	stp	x28, x27, [sp, #0x110]
+    5ec8:      	stp	x26, x25, [sp, #0x120]
+    5ecc:      	stp	x24, x23, [sp, #0x130]
+    5ed0:      	stp	x22, x21, [sp, #0x140]
+    5ed4:      	stp	x20, x19, [sp, #0x150]
+    5ed8:      	stp	x29, x30, [sp, #0x160]
+    5edc:      	add	x29, sp, #0x160
+    5ee0:      	add	x23, sp, #0xa8
+; <repo>/experiments/blood-kernels/src/main.blood:44
+;     let buf = Vec.filled<u8>(n, 0)
+    5ee4:      	adrp	x2, 0x5000 <blood_kernels.cm_bench+0x42c0>
+		0000000000005ee4:  ARM64_RELOC_PAGE21	_.lsite_85fb495207cc6dd36f5dd967d7ff014a
+    5ee8:      	add	x2, x2, #0x0
+		0000000000005ee8:  ARM64_RELOC_PAGEOFF12	_.lsite_85fb495207cc6dd36f5dd967d7ff014a
+    5eec:      	mov	w20, #0x1000000         ; =16777216
+    5ef0:      	mov	w0, #0x1000000          ; =16777216
+    5ef4:      	mov	w1, #0x1                ; =1
+    5ef8:      	bl	0x5ef8 <blood_kernels.crc_bench+0x38>
+		0000000000005ef8:  ARM64_RELOC_BRANCH26	std.rt.buf_alloc_zeroed_buf
+    5efc:      	mov	x19, x0
+    5f00:      	mov	x9, #0x0                ; =0
+    5f04:      	mov	w8, #0x3039             ; =12345

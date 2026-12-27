@@ -1,0 +1,138 @@
+{
+ "bin": "<repo>/build/ontzip",
+ "summary": {
+  "counts": {
+   "ok": 6
+  },
+  "serious": 0,
+  "total": 6
+ },
+ "results": [
+  {
+   "alias": "store",
+   "codec": "store",
+   "input_kind": "raw",
+   "input_bytes": 3888920,
+   "checks": {
+    "determinism": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3798",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 4.9,
+     "dec_rss_mb": 9.2,
+     "enc_s": 0.07,
+     "dec_s": 0.05,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "unknown",
+   "status": "pass"
+  },
+  {
+   "alias": "signal-fast",
+   "codec": "signal",
+   "input_kind": "ontr",
+   "input_bytes": 4001744,
+   "checks": {
+    "determinism": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=32",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 6.5,
+     "dec_rss_mb": 6.8,
+     "enc_s": 0.12,
+     "dec_s": 0.06,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "signal:dwell",
+   "status": "pass"
+  },
+  {
+   "alias": "fastq",
+   "codec": "fastq",
+   "input_kind": "fastq",
+   "input_bytes": 4000002,
+   "checks": {
+    "determinism": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3058",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 11.8,
+     "dec_rss_mb": 11.3,
+     "enc_s": 0.15,
+     "dec_s": 0.1,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "fastq:fqz1",
+   "status": "pass"
+  },
+  {
+   "alias": "bam",
+   "codec": "bam",
+   "input_kind": "bam",
+   "input_bytes": 4000113,
+   "checks": {
+    "determinism": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3647",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 38.7,
+     "dec_rss_mb": 16.4,
+     "enc_s": 0.5,
+     "dec_s": 0.05,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "bam:bamz",
+   "status": "pass"
+  },
+  {
+   "alias": "vcf",
+   "codec": "vcf",
+   "input_kind": "vcf",
+   "input_bytes": 4000012,
+   "checks": {
+    "determinism": "ok",
+    "block_sizes": {
+     "1024": "ok blocks=3953",
+     "1M": "ok blocks=4"
+    },
+    "stream": {
+     "enc_rss_mb": 8.6,
+     "dec_rss_mb": 7.5,
+     "enc_s": 0.15,
+     "dec_s": 0.14,
+     "rss_limit_mb": 128.0
+    }
+   },
+   "serious": [],
+   "blocks": 2,
+   "payload_magic": "vcf:vcf1",
+   "status": "pass"
+  },
+  {
+   "alias": "large_single_record",
+   "status": "pass",
+   "input_bytes": 2000070,
+   "serious": []
+  }
+ ]
+}

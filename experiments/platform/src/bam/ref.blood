@@ -1,0 +1,185 @@
+namespace ontzip.bam.ref
+
+pub struct BamRef {
+    pub names: Vec<u8>,
+    pub name_off: Vec<u32>,
+    pub name_len: Vec<u16>,
+    pub seq: Vec<u8>,
+    pub seq_off: Vec<u64>,
+    pub seq_len: Vec<u64>,
+    pub hash: u64,
+}
+
+pub fn empty() -> BamRef {
+    BamRef {
+        names: Vec.new(),
+        name_off: Vec.new(),
+        name_len: Vec.new(),
+        seq: Vec.new(),
+        seq_off: Vec.new(),
+        seq_len: Vec.new(),
+        hash: 0,
+    }
+}
+
+@overflow(wrap)
+priv fn mix64(x: u64) -> u64 {
+    let z = x
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+@inline
+pub fn upper_base(c: u8) -> u8 {
+    if c >= 'a' && c <= 'z' {
+        c - 32
+    } else {
+        c
+    }
+}
+
+pub fn parse_fasta(data: [u8]) -> BamRef fails { ontzip.codec.CodecError } {
+    let r = empty()
+    let n = data.len()
+    let pos: u64 = 0
+    let have_hdr = false
+    let cur_len: u64 = 0
+    while pos < n {
+        let nl = std.bytes.find_byte(data, pos, n, '\n')
+        let end0 = nl
+        let end = if end0 > pos && data[end0 - 1] == '\r' { end0 - 1 } else { end0 }
+        if pos < end && data[pos] == '>' {
+            if have_hdr {
+                r.seq_len.push(cur_len)
+            }
+            let ns = pos + 1
+            let ne = ns
+            while ne < end && data[ne] != ' ' && data[ne] != '\t' {
+                ne += 1
+            }
+            if ne == ns {
+                fail .Invalid { reason: "bam ref name" }
+            }
+            r.name_off.push(r.names.len().to_u32())
+            let nl2 = ne - ns
+            if nl2 > 65535 {
+                fail .Invalid { reason: "bam ref name" }
+            }
+            r.name_len.push(nl2.to_u16())
+            for j in ns..ne {
+                r.names.push(data[j])
+            }
+            r.seq_off.push(r.seq.len())
+            have_hdr = true
+            cur_len = 0
+        } else if have_hdr {
+            for j in pos..end {
+                let c = data[j]
+                if c == ' ' || c == '\t' {
+                    continue
+                }
+                r.seq.push(upper_base(c))
+                cur_len += 1
+            }
+        } else {
+            let nonblank = false
+            for j in pos..end {
+                let c = data[j]
+                if c != ' ' && c != '\t' {
+                    nonblank = true
+                }
+            }
+            if nonblank {
+                fail .Invalid { reason: "bam ref fasta" }
+            }
+        }
+        if nl >= n {
+            break
+        }
+        pos = nl + 1
+    }
+    if have_hdr {
+        r.seq_len.push(cur_len)
+    }
+    if r.seq_len.len() == 0 || r.seq.len() == 0 {
+        fail .Invalid { reason: "bam ref empty" }
+    }
+    let h = ontzip.checksum.xxh64_default(r.seq.view_of())
+    for i in 0..r.seq_len.len() {
+        h = mix64(h ^ r.seq_len[i])
+    }
+    r.hash = h
+    r
+}
+
+pub fn load_fasta(path: str) -> BamRef needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let data = std.sys.Fs.read(path)?
+    parse_fasta(data.view_of())?
+}
+
+pub fn find_contig(r: BamRef, name: [u8]) -> Option<u64> {
+    let nl = name.len()
+    for i in 0..r.name_len.len() {
+        if r.name_len[i].to_u64() == nl {
+            let off = r.name_off[i].to_u64()
+            let same = for j in 0..nl {
+                if r.names[off + j] != name[j] {
+                    break false
+                }
+            } else {
+                true
+            }
+            if same {
+                return .Some(i)
+            }
+        }
+    }
+    .None
+}
+
+@inline
+@overflow(wrap)
+priv fn u32le(d: [u8], at: u64) -> u64 {
+    d[at].to_u64() | (d[at + 1].to_u64() << 8) | (d[at + 2].to_u64() << 16) | (d[at + 3].to_u64() << 24)
+}
+
+/// Parse the BAM header text @SQ lines and map each BAM refID to a reference contig
+/// by name (and length when LN is present). Unmatched refIDs map to 0xFFFF.
+pub fn build_map(header_raw: [u8], r: BamRef) -> Vec<u16> {
+    let map = Vec.new<u16>()
+    if header_raw.len() < 12 || !(header_raw[0] == 'B' && header_raw[1] == 'A' && header_raw[2] == 'M' && header_raw[3] == 1) {
+        return map
+    }
+    let l_text = u32le(header_raw, 4)
+    let text_start: u64 = 8
+    let text_end = text_start + l_text
+    if text_end + 4 > header_raw.len() {
+        return map
+    }
+    let n_ref = u32le(header_raw, text_end)
+    let off = text_end + 4
+    for _ in 0..n_ref {
+        if off + 4 > header_raw.len() {
+            break
+        }
+        let l_name = u32le(header_raw, off)
+        off += 4
+        if l_name < 1 || off + l_name + 4 > header_raw.len() {
+            break
+        }
+        let name = header_raw[off..off + l_name - 1]
+        off += l_name
+        let l_ref = u32le(header_raw, off)
+        off += 4
+        let contig: u16 = 0xFFFF
+        let found = find_contig(r, name)
+        if found is .Some(j) {
+            if r.seq_len[j] == l_ref {
+                contig = j.to_u16()
+            }
+        }
+        map.push(contig)
+    }
+    map
+}

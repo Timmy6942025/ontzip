@@ -1,0 +1,128 @@
+namespace ontzip.bam.bgzf
+
+@inline
+@overflow(wrap)
+pub fn u16le(d: [u8], at: u64) -> u64 {
+    d[at].to_u64() | (d[at + 1].to_u64() << 8)
+}
+
+@inline
+@overflow(wrap)
+pub fn u32le(d: [u8], at: u64) -> u64 {
+    d[at].to_u64() | (d[at + 1].to_u64() << 8) | (d[at + 2].to_u64() << 16) | (d[at + 3].to_u64() << 24)
+}
+
+pub fn is_gzip(d: [u8]) -> bool {
+    d.len() >= 2 && d[0] == 0x1f && d[1] == 0x8b
+}
+
+pub fn is_raw_bam(d: [u8]) -> bool {
+    d.len() >= 4 && d[0] == 'B' && d[1] == 'A' && d[2] == 'M' && d[3] == 1
+}
+
+/// Parse a BGZF member header at `at` and return the total member size (BSIZE + 1),
+/// or None when the header is malformed or the buffer is too short to hold it.
+pub fn member_size(d: [u8], at: u64) -> Option<u64> {
+    let n = d.len()
+    if at + 12 > n {
+        return .None
+    }
+    if d[at] != 0x1f || d[at + 1] != 0x8b || d[at + 2] != 8 {
+        return .None
+    }
+    if (d[at + 3] & 4) == 0 {
+        return .None
+    }
+    let xlen = u16le(d, at + 10)
+    if at + 12 + xlen > n {
+        return .None
+    }
+    let p = at + 12
+    let end = at + 12 + xlen
+    while p + 4 <= end {
+        let si1 = d[p]
+        let si2 = d[p + 1]
+        let slen = u16le(d, p + 2)
+        if si1 == 'B' && si2 == 'C' && slen == 2 && p + 6 <= end {
+            let total = u16le(d, p + 4) + 1
+            if total < 12 + xlen + 8 {
+                return .None
+            }
+            return .Some(total)
+        }
+        p += 4 + slen
+    }
+    .None
+}
+
+/// Inflate one complete BGZF member at `at` (total bytes = `total`), verifying CRC32 and ISIZE.
+pub fn inflate_member(d: [u8], at: u64, total: u64) -> Option<Vec<u8>> {
+    if at + total > d.len() || total < 26 {
+        return .None
+    }
+    let xlen = u16le(d, at + 10)
+    let comp_start = at + 12 + xlen
+    let comp_end = at + total - 8
+    if comp_end < comp_start {
+        return .None
+    }
+    let opts = std.compress.deflate.Options { max_out: 65536, max_blocks: 100000, size_hint: 65536 }
+    let out = try {
+        std.compress.deflate.inflate(d[comp_start..comp_end], opts)?
+    } catch {
+        std.compress.deflate.Error.Malformed | std.compress.deflate.Error.Truncated | std.compress.deflate.Error.OutputTooLarge | std.compress.deflate.Error.ChecksumMismatch | std.compress.deflate.Error.BlockLimit | std.compress.deflate.Error.UnsupportedDictionary => return .None
+    }
+    let isize = u32le(d, at + total - 4)
+    if isize != out.len() {
+        return .None
+    }
+    let crc = u32le(d, at + total - 8)
+    if crc != std.hash.crc32(out.view_of()).to_u64() {
+        return .None
+    }
+    .Some(out)
+}
+
+/// True when `d` begins with a raw BAM stream or a complete BGZF member whose payload starts with BAM\1.
+pub fn looks_like_bam(d: [u8]) -> bool {
+    if is_raw_bam(d) {
+        return true
+    }
+    if !is_gzip(d) {
+        return false
+    }
+    let total = member_size(d, 0) ?? { return false }
+    if total > d.len() {
+        return false
+    }
+    let out = inflate_member(d, 0, total) ?? { return false }
+    out.len() >= 4 && out[0] == 'B' && out[1] == 'A' && out[2] == 'M' && out[3] == 1
+}
+
+/// Decompress a complete BGZF (or raw) BAM buffer into raw BAM bytes.
+pub fn decompress_all(raw: [u8]) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+    if is_raw_bam(raw) {
+        let out = std.bytes.Bytes.with_capacity(raw.len())
+        out.push_bytes(raw)
+        return out
+    }
+    if !is_gzip(raw) {
+        fail .Invalid { reason: "bam input" }
+    }
+    let out = std.bytes.Bytes.with_capacity(raw.len() * 2 + 1024)
+    let pos: u64 = 0
+    let n = raw.len()
+    while pos < n {
+        let total = member_size(raw, pos) ?? { fail .Invalid { reason: "bam bgzf header" } }
+        if pos + total > n {
+            fail .Truncated
+        }
+        let part = inflate_member(raw, pos, total) ?? { fail .Invalid { reason: "bam bgzf inflate" } }
+        out.push_bytes(part.view_of())
+        pos += total
+    }
+    if out.len() < 4 || !(out.view_of()[0] == 'B' && out.view_of()[1] == 'A' && out.view_of()[2] == 'M' && out.view_of()[3] == 1) {
+        fail .Invalid { reason: "bam magic" }
+    }
+    out
+}
