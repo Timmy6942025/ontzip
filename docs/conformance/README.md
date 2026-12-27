@@ -13,7 +13,7 @@ renders the ranked tables per corpus with baselines, the edge-case matrix and re
 commands; if any entry was measured on a different build than the header build, the header
 lists those entries and their sha256.
 
-### Final results (build `76d9c192…`, 2026-12-27T04:51:14Z; 91 entries, 0 failures)
+### Final results (build `a3fb584c…`, 2026-12-27T07:27:49Z; 97 entries / 48 experiments / 15 corpora, 0 failures)
 
 | Codec / mode | Corpus | Compressed B | Ratio | bits/unit | Enc MB/s | Dec MB/s | Peak RSS | Edges |
 |---|---|---:|---:|---:|---:|---:|---:|---|
@@ -50,15 +50,28 @@ lists those entries and their sha256.
 | `--codec auto` 4t | pod5 / bam / bam_normal / bam_demo / vcf | 525,714,496 / 117,063,263 / 52,358,745 / 39,967,311 / 28,733,103 | 1.06x / 1.77x / 1.72x / 1.75x / 3.56x | 6.429 b/s / 4.172 / 4.314 / 4.476 / 39.248 | 96 / 40 / 29 / 39 / 631 | 242 / 928 / 640 / 774 / 627 | 0.25–2.0 GB | 15/15, 17/17, 19/19 |
 
 Notes: the run started on build `03a1caf3…` (45 entries: `fq-*`, `sig-*`, `integrated-*`,
-`integrated-cli-signal-*`, `integrated-cli-fastq-*`, `fastq-cons-1t/fastq`) and W3-B1
-rebuilt `build/ontzip` to `76d9c192…` at 04:51:14 mid-run (46 entries: `fastq-cons` on
-zymo/16s, `pod5`, `bam`, `bam --ref`, `vcf`, `table`, `ref`, `auto`, `pod5_wave1`,
-`ref_gm`); the leaderboard header lists both shas. The `bam2` rows (BAMZ v2, codec id 7)
-were measured on the final build `a3fb584c…` (06:07:02Z, 3,304,275 B; 6 entries, 4t,
-`--ref` and no-ref on all three BAM corpora). On `76d9c192` the `--codec bam` rows are
+`integrated-cli-signal-*`, `integrated-cli-fastq-*`, `fastq-cons-1t/fastq`), W3-B1 rebuilt
+`build/ontzip` to `76d9c192…` at 04:51:14 mid-run (46 entries: `fastq-cons` on zymo/16s,
+`pod5`, `bam`, `bam --ref`, `vcf`, `table`, `ref`, `auto`, `pod5_wave1`, `ref_gm`), and the
+`bam2` rows (BAMZ v2, codec id 7) were measured on the final build `a3fb584c…` (06:07:02Z,
+3,304,275 B; 6 entries, 4t, `--ref` and no-ref on all three BAM corpora) — 97 entries total;
+the leaderboard header lists all three shas. On `76d9c192` the `--codec bam` rows are
 W3-B1's BAMZ v2 in-progress build (117,063,263 B / 4.172 b/b, decode 955.7 MB/s vs
 114,758,168 B / 4.090 b/b, decode 179.4 MB/s on the 02:05 build). `--codec auto` on pod5
 uses `SIGNAL_MODE_FAST` (525,714,496 B) rather than MAX/SCM3 (511,722,541 B).
+
+### Red team + fuzzers (final build `a3fb584c…`)
+
+- `run_redteam.py --group all` (with bam2 cases added): **1059 ok, 305 clean_fail, 69
+  accepted_invalid, 0 trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip**.
+  Per group: signal 224/30/8 (incl. `signal-scm2`); fastq 249/14/20 (incl. `fastq-cons`);
+  pod5 52/13/3; bam 164/59/9 (bam v1 97/32/2 + bam2 67/27/7); vcf 104/2/4; ref 97/28/3;
+  container 16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail.
+- Fuzzers: **21,885 mutations, 0 serious findings** — `fuzz_pod5.py --quick` 1,221 file +
+  1,057 payload; `fuzz_bam.py --quick` 2,075 file + 553 payload; `fuzz_bam.py --codec bam2
+  --quick` 2,075 file + 509 payload; `fuzz_ref.py --quick` 2,147 pair + 527 payload;
+  `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py` pod5 2,853, bam 1,454, bam2 1,343,
+  fastq-cons 1,454, signal-scm2 1,453, vcf 1,500.
 
 ### Corpora (15)
 

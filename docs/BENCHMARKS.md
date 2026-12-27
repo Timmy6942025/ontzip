@@ -963,13 +963,14 @@ to `76d9c192…` (3,287,779 B, 04:51:14Z) mid-run (46 entries: `fastq-cons` on z
 fixes, 6 bam2 rows were added on `a3fb584c…` (3,304,275 B, 06:07Z). The leaderboard header
 lists the shas and the per-entry `build_sha256` in `results.json` attributes every row. Red team (`run_redteam.py --group all`): **1059 ok, 305 clean_fail, 69
 accepted_invalid, 0 trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip** (signal
-224/30/8 incl. `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 97/32/2;
-vcf 104/2/4; ref 97/28/3; container 16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail). Fuzzers:
-**21,885 mutations on the final build, 0 serious findings** (`fuzz_pod5.py --quick` 1,221 file +
-1,057 payload; `fuzz_bam.py --quick` 2,075 file + 553 payload; `fuzz_ref.py --quick` 2,147 pair
-+ 527 payload; `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py` pod5 2,853, bam 1,454,
-fastq-cons 1,454, signal-scm2 1,453, vcf 1,500). bam2 rows were added on `a3fb584c…`
-(97 entries total).
+224/30/8 incl. `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 164/59/9
+(bam v1 97/32/2 + bam2 67/27/7); vcf 104/2/4; ref 97/28/3; container 16/134/22; raw 147 ok;
+cli 6 ok / 25 clean_fail). Fuzzers: **21,885 mutations on the final build, 0 serious findings**
+(`fuzz_pod5.py --quick` 1,221 file + 1,057 payload; `fuzz_bam.py --quick` 2,075 file + 553
+payload; `fuzz_bam.py --codec bam2 --quick` 2,075 file + 509 payload; `fuzz_ref.py --quick`
+2,147 pair + 527 payload; `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py` pod5 2,853,
+bam 1,454, bam2 1,343, fastq-cons 1,454, signal-scm2 1,453, vcf 1,500). bam2 rows were added
+on `a3fb584c…` (97 entries total).
 
 ## Notes
 

@@ -1739,18 +1739,20 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   `experiments/redteam/build/fuzz_repro/`).
 - Red team (`run_redteam.py --group all`): **1059 ok, 305 clean_fail, 69 accepted_invalid, 0
   trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip** (signal 224/30/8 incl.
-  `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 97/32/2; vcf 104/2/4;
-  ref 97/28/3; container 16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail). All accepted_invalid
-  are lenient lossless round-trips (empty ONTR, quality bytes outside 33..126, BGZF without EOF,
-  corrupt pod5 payloads, ref fallback) or `info` accepting invalid containers — documented, no
-  silent corruption.
+  `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 164/59/9 (bam v1
+  97/32/2 + bam2 67/27/7); vcf 104/2/4; ref 97/28/3; container 16/134/22; raw 147 ok; cli 6 ok /
+  25 clean_fail). All accepted_invalid are lenient lossless round-trips (empty ONTR, quality
+  bytes outside 33..126, BGZF without EOF, corrupt pod5 payloads, ref fallback) or `info`
+  accepting invalid containers — documented, no silent corruption.
 - Fuzzers (all 0 traps/crashes/timeouts/silent corruption): `fuzz_pod5.py --quick` 1,221 file +
   1,057 payload → 602 accepted_same, 1,676 clean_fail; `fuzz_bam.py --quick` 2,075 file + 553
-  payload → 618 accepted_same, 2,010 clean_fail; `fuzz_ref.py --quick` 2,147 pair + 527 payload
-  → 1,937 accepted_same, 802 clean_fail; `fuzz_table.py --quick` 1,664 mutations → 14
-  accepted_same, 1,650 clean_fail; `fuzz_codec_payloads.py` (valid raw inputs): pod5 2,853; bam
-  1,454; fastq-cons 1,454; signal-scm2 1,453; vcf 1,500 — all clean_fail. **Total 21,885
-  mutations on the final build, 0 serious findings.**
+  payload → 618 accepted_same, 2,010 clean_fail; `fuzz_bam.py --codec bam2 --quick` 2,075 file +
+  509 payload → 621 accepted_same, 1,856 clean_fail, 107 accepted_invalid, 0 crash;
+  `fuzz_ref.py --quick` 2,147 pair + 527 payload → 1,937 accepted_same, 802 clean_fail;
+  `fuzz_table.py --quick` 1,664 mutations → 14 accepted_same, 1,650 clean_fail;
+  `fuzz_codec_payloads.py` (valid raw inputs): pod5 2,853; bam 1,454; bam2 1,343; fastq-cons
+  1,454; signal-scm2 1,453; vcf 1,500 — all clean_fail. **Total 21,885 mutations on the final
+  build, 0 serious findings.**
 - Bugs found by E1 and fixed by owning tracks: pod5 100k-read skeleton > default 8 MB block
   size (encode_layout raises block_size to cover P5MD skeleton, cap 64 MiB); bam 0-record BAMs
   bench round-trip FAIL (split_bam_ranges emits one header block); bam negative pos accepted

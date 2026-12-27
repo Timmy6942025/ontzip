@@ -584,16 +584,17 @@ All rows PASS SHA-256 round-trip unless noted.
 
 ### E1 conformance/red-team final
 
-- **91 entries across 46 experiments and 15 corpora, all PASS, 0 failures, 0 crashes/leaks, 100%
-  SHA-256 bit-exact**. Run started on `build/ontzip` sha256 `03a1caf3…` (04:26:39Z; 45 entries)
-  and W3-B1 rebuilt `build/ontzip` to `76d9c192…` (3,287,779 B, 04:51:14Z) mid-run (46 entries);
-  leaderboard header lists both shas and per-entry `build_sha256` attributes every row.
-- Red team (`run_redteam.py --group all`): **992 ok, 278 clean_fail, 62 accepted_invalid, 0
-  trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip** (signal 224/30/8 incl.
-  `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 97/32/2; vcf 104/2/4;
-  ref 97/28/3; container 16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail).
-- Fuzzers: **17,958 mutations on the final build, 0 serious findings** (`fuzz_pod5.py --quick`
-  1,221 file + 1,057 payload; `fuzz_bam.py --quick` 2,075 file + 553 payload; `fuzz_ref.py
-  --quick` 2,147 pair + 527 payload; `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py`
-  pod5 2,853, bam 1,454, fastq-cons 1,454, signal-scm2 1,453, vcf 1,500).
-- E1 is re-running conformance with `bam2` added; final numbers with `bam2` may change.
+- **97 entries across 48 experiments and 15 corpora, all PASS, 0 failures, 0 crashes/leaks, 100%
+  SHA-256 bit-exact** (final run 2026-12-27T07:27:49Z, `build/ontzip` sha256 `a3fb584c…`; the run
+  spans builds `03a1caf3…` 45 entries, `76d9c192…` 46 entries and `a3fb584c…` 6 bam2 rows; the
+  leaderboard header lists the shas and per-entry `build_sha256` attributes every row).
+- Red team (`run_redteam.py --group all`, with bam2 cases added): **1059 ok, 305 clean_fail, 69
+  accepted_invalid, 0 trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip** (signal
+  224/30/8 incl. `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 164/59/9
+  (bam v1 97/32/2 + bam2 67/27/7); vcf 104/2/4; ref 97/28/3; container 16/134/22; raw 147 ok;
+  cli 6 ok / 25 clean_fail).
+- Fuzzers: **21,885 mutations on the final build, 0 serious findings** (`fuzz_pod5.py --quick`
+  1,221 file + 1,057 payload; `fuzz_bam.py --quick` 2,075 file + 553 payload; `fuzz_bam.py
+  --codec bam2 --quick` 2,075 file + 509 payload; `fuzz_ref.py --quick` 2,147 pair + 527
+  payload; `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py` pod5 2,853, bam 1,454,
+  bam2 1,343, fastq-cons 1,454, signal-scm2 1,453, vcf 1,500).

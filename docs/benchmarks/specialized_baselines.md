@@ -111,8 +111,15 @@ Notes:
   CLI (fq-overlap experiment 84,083,779 B; -1.2% vs SPRING); FQZ3 64M is 85,036,759 B; fq-compete is 85,225,679 B.
   SPRING 85,078,528 B is the strongest specialized baseline; fq-cm beats it by 3,138,474 B (3.7%). CoLoRd 90,024,196 B
   is 5.8% larger than SPRING.
-- **Aligned reads (BAM/CRAM)**: N/A — no aligned BAM corpus exists in the repo and ONTZ has no BAM support; CRAM/BAM
-  baselines are deferred until BAM support lands. BGZF is the BAM container compression layer and is measured above.
+- **Aligned reads (BAM/CRAM)**: measured in Wave 2 (2026-12-27) on `corpora/wave2/demo_tumor.bam`,
+  `demo_normal.bam` and `demo.bam` with `samtools 1.25` — CRAM v3.1 level 9 is the strongest aligned
+  baseline (109,816,467 / 48,047,252 / 53,724,957 B; 47.1% / 46.6% / 23.2% smaller than the distributed
+  BAMs), CRAM v3.1 default 110,211,169 / 48,205,626 / 53,936,768 B, BGZF level 9 197,811,852 /
+  85,915,615 / 66,487,515 B. ONTZ now has two native BAM codecs: `--codec bam` (BAMZ v1 rANS fast path,
+  109,754,801 / 48,523,856 / 38,859,980 B with `--ref`, decode 222 MB/s 1T / 570 MB/s 4T) and
+  `--codec bam2` (BAMZ v2 learned quality model, 96,243,396 / 43,297,186 / 35,435,672 B with `--ref`,
+  -12.67% / -10.18% / -34.30% vs CRAM v3.1 level 9, ~1.4 MB/s 4T). Full tables and commands:
+  `docs/benchmarks/wave2_baselines.md` and `docs/BENCHMARKS.md`.
 
 ## Independent verification cross-check
 
