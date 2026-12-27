@@ -19,8 +19,25 @@ pub struct ReadMeta {
     signal_rows: u32
 }
 
+/// Per-signal-row blob layout matching C `pod5_blob_info`.
+@repr(C) @derive(Copy)
+pub struct BlobInfo {
+    pub orig_offset: u64
+    pub orig_len: u32
+    pub samples: u32
+    pub kind: u8
+    pub fallback: u8
+    pub reserved: u16
+    pub read_idx: u32
+}
+
 /// Opaque handle to an open POD5 reader. Must be closed with `Reader.close`.
 pub linear struct Reader {
+    handle: u64
+}
+
+/// Opaque handle to a POD5 layout scan. Must be closed with `Layout.close`.
+pub linear struct Layout {
     handle: u64
 }
 
@@ -43,6 +60,18 @@ extern service Pod5C {
     fn vbz_compress_bound(n: u64) -> u64 = "vbz_compress_bound"
     fn vbz_compress(samples: [i16], mut out: [u8]) -> i64 = "vbz_compress"
     fn vbz_decompress(comp: [u8], mut out: [i16]) -> i64 = "vbz_decompress"
+    fn vbz_compress_le_into(samples: [u8], mut out: [u8], mut scratch: [u8]) -> i64 = "vbz_compress_le_into"
+    fn pod5_layout_open_path(path: std.ffi.CStr, mut err: [u8]) -> u64 = "pod5_layout_open_path"
+    fn pod5_layout_open_mem(data: [u8], mut err: [u8]) -> u64 = "pod5_layout_open_mem"
+    fn pod5_layout_close(handle: u64) = "pod5_layout_close"
+    fn pod5_layout_file_size(handle: u64) -> u64 = "pod5_layout_file_size"
+    fn pod5_layout_skeleton_len(handle: u64) -> u64 = "pod5_layout_skeleton_len"
+    fn pod5_layout_num_blobs(handle: u64) -> u64 = "pod5_layout_num_blobs"
+    fn pod5_layout_total_samples(handle: u64) -> u64 = "pod5_layout_total_samples"
+    fn pod5_layout_skeleton(handle: u64, mut out: [u8], mut err: [u8]) -> i32 = "pod5_layout_skeleton"
+    fn pod5_layout_blob_info(handle: u64, index: u64, mut info: BlobInfo, mut err: [u8]) -> i32 = "pod5_layout_blob_info"
+    fn pod5_layout_blob_bytes(handle: u64, index: u64, mut out: [u8], mut err: [u8]) -> i64 = "pod5_layout_blob_bytes"
+    fn pod5_layout_blob_samples_bytes(handle: u64, index: u64, mut out: [u8], mut err: [u8]) -> i64 = "pod5_layout_blob_samples_bytes"
 }
 
 priv fn err_text(buf: [u8; 256]) -> str {
@@ -128,6 +157,76 @@ pub fn vbz_compress(samples: [i16], mut out: [u8]) -> Result<u64, str> needs { P
 pub fn vbz_decompress(comp: [u8], mut out: [i16]) -> Result<u64, str> needs { Pod5C } {
     let n = Pod5C.vbz_decompress(comp, mut out)
     if n < 0 { .Err("vbz_decompress failed") } else { .Ok(n.to_u64()) }
+}
+
+/// Compress little-endian int16 sample bytes into a VBZ blob.
+pub fn vbz_compress_le_into(samples: [u8], mut out: [u8], mut scratch: [u8]) -> Result<u64, str> needs { Pod5C } {
+    let n = Pod5C.vbz_compress_le_into(samples, mut out, mut scratch)
+    if n < 0 { .Err("vbz_compress_le_into failed") } else { .Ok(n.to_u64()) }
+}
+
+/// Open a POD5 file and scan its signal table layout (mmap path).
+pub fn layout_open_path(path: str) -> Result<Layout, str> needs { Pod5C } {
+    provide { std.mem.Arena } {
+        let cpath = std.ffi.CStr.from_str(path) catch { _ => return .Err("path contains NUL") }
+        let err: [u8; 256] = [0; 256]
+        let h = Pod5C.pod5_layout_open_path(cpath, mut err)
+        if h == 0 { .Err(err_text(err)) } else { .Ok(Layout { handle: h }) }
+    }
+}
+
+/// Open a POD5 image held in memory and scan its signal table layout.
+/// Open a POD5 layout over borrowed bytes; keep `data` alive until `Layout.close`.
+pub fn layout_open_mem(data: [u8]) -> Result<Layout, str> needs { Pod5C } {
+    let err: [u8; 256] = [0; 256]
+    let h = Pod5C.pod5_layout_open_mem(data, mut err)
+    if h == 0 { .Err(err_text(err)) } else { .Ok(Layout { handle: h }) }
+}
+
+pub fn Layout.file_size(l: Layout) -> u64 needs { Pod5C } {
+    Pod5C.pod5_layout_file_size(l.handle)
+}
+
+pub fn Layout.skeleton_len(l: Layout) -> u64 needs { Pod5C } {
+    Pod5C.pod5_layout_skeleton_len(l.handle)
+}
+
+pub fn Layout.num_blobs(l: Layout) -> u64 needs { Pod5C } {
+    Pod5C.pod5_layout_num_blobs(l.handle)
+}
+
+pub fn Layout.total_samples(l: Layout) -> u64 needs { Pod5C } {
+    Pod5C.pod5_layout_total_samples(l.handle)
+}
+
+pub fn Layout.skeleton(l: Layout, mut out: [u8]) -> Result<u64, str> needs { Pod5C } {
+    let err: [u8; 256] = [0; 256]
+    let rc = Pod5C.pod5_layout_skeleton(l.handle, mut out, mut err)
+    if rc != 0 { .Err(err_text(err)) } else { .Ok(out.len()) }
+}
+
+pub fn Layout.blob_info(l: Layout, index: u64) -> Result<BlobInfo, str> needs { Pod5C } {
+    let info = BlobInfo { orig_offset: 0, orig_len: 0, samples: 0, kind: 0, fallback: 0, reserved: 0, read_idx: 0 }
+    let err: [u8; 256] = [0; 256]
+    let rc = Pod5C.pod5_layout_blob_info(l.handle, index, mut info, mut err)
+    if rc != 0 { .Err(err_text(err)) } else { .Ok(info) }
+}
+
+pub fn Layout.blob_bytes(l: Layout, index: u64, mut out: [u8]) -> Result<u64, str> needs { Pod5C } {
+    let err: [u8; 256] = [0; 256]
+    let n = Pod5C.pod5_layout_blob_bytes(l.handle, index, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn Layout.blob_samples_bytes(l: Layout, index: u64, mut out: [u8]) -> Result<u64, str> needs { Pod5C } {
+    let err: [u8; 256] = [0; 256]
+    let n = Pod5C.pod5_layout_blob_samples_bytes(l.handle, index, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn Layout.close(move l: Layout) needs { Pod5C } {
+    let Layout { handle } = l
+    Pod5C.pod5_layout_close(handle)
 }
 
 pub fn parse_ontr_args(args: [str]) -> Result<OntrArgs, str> {

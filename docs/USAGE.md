@@ -1,32 +1,35 @@
 # ONTZ Usage
 
-Status: CLI reference for the final ONTZ v1 implementation (2026-12-26 14:30 UTC; `build/ontzip`
-1,282,819 B, sha256 `2da1d505…`; `make linux` 1,692,240 B, sha256 `f71b453c…`). `enc`, `dec`,
-`info`, `bench`, `selftest`, `pod5-to-ontr`, and `--help` work; STORE, DELTA, SIGNAL, and FASTQ
-codecs work end-to-end (`HAS_SIGNAL=true`, `HAS_FASTQ=true`). `--codec auto` on ONTR emits
-SIGNAL blocks (default signal mode `fast` = dwell `SDW1`; `--codec signal` = max compression:
-`SEDG` for blocks < 24 MiB, `SCM1` for blocks >= 24 MiB), and `--codec auto` on FASTQ emits
-FASTQ blocks (`FQZ1` for blocks < 16 MiB, `FQZ4` (cm) for blocks >= 16 MiB on template-header
-inputs, `FQZ3` fallback). All signal modes share container codec ID `SIGNAL=1`; the block
-payload magic (`SKAL`, `SDW1`, `SFST`, `SLVL`, `SFSH`, `SEDG`, `SCM1`) selects the decoder.
-FASTQ payload magics are `FQZ1`, `FQZ4`, `FQZ3`, and legacy `FQZ2` (decode-only). `SKAL`
-containers still decode; the current CLI encoder emits `SEDG`/`SCM1` for the max mode. FQZ4 (cm)
-is hardened: malformed payloads fail cleanly with `CodecError.Invalid { reason: "fastq cm" }`
-(4 trap classes fixed, 6 regression tests in `tests/fastq_cm_tests.blood`); `--codec auto`
-validates an ONTR prefix and falls back to generic DELTA/STORE on a malformed ONTR header
-(`auto_fake_ontr.bin` 48 -> 142 B delta=1, byte-exact round-trip). Root tests 129/129,
-selftest 9/9. Streaming `dec` uses hardware CRC32C (`src/checksum_hw.c`, 14.1 GB/s) when
-available and the perf-patched channel pipeline + raw-buffer pool + pure-Blood `xxh64_u2`.
+Status: CLI reference for the Wave 3 ONTZ v1 implementation (2026-12-27 04:51 UTC; `build/ontzip`
+3,287,779 B, sha256 `76d9c192…`; `make linux` 1,692,240 B, sha256 `f71b453c…`). `enc`, `dec`,
+`info`, `bench`, `selftest`, `pod5-to-ontr`, `table enc|dec`, and `--help` work; STORE, DELTA,
+SIGNAL (SEDG, SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, legacy SKAL), FASTQ (FQZ1, FQZ4 v1/v2,
+FQZ3, FQZ5 `fastq-cons`/`fqz5`, FQZR `--ref`, legacy FQZ2), BAM (BAMZ v1 `bam`, BAMZ v2 `bam2`),
+VCF (VCF1/VCFR), native POD5 (P5MD/P5SG/P5FB), and Parquet table (PQT1) codecs work end-to-end.
+`--codec auto` on ONTR emits SIGNAL blocks (default signal mode `fast` = dwell `SDW1`;
+`--codec signal` = max compression: `SEDG` for blocks < 24 MiB, `SCM1` for blocks >= 24 MiB),
+and `--codec auto` on FASTQ emits FASTQ blocks (`FQZ1` for blocks < 16 MiB, `FQZ4` (cm) for
+blocks >= 16 MiB on template-header inputs, `FQZ3` fallback). All signal modes share container
+codec ID `SIGNAL=1`; the block payload magic (`SKAL`, `SDW1`, `SFST`, `SLVL`, `SFSH`, `SEDG`,
+`SCM1`, `SCM2`, `SCM3`) selects the decoder. FASTQ payload magics are `FQZ1`, `FQZ4`, `FQZ3`,
+`FQZ5`, `FQZR`, and legacy `FQZ2` (decode-only). `SKAL` containers still decode; the current
+CLI encoder emits `SEDG`/`SCM1` for the max mode. FQZ4 (cm) is hardened: malformed payloads
+fail cleanly with `CodecError.Invalid { reason: "fastq cm" }` (4 trap classes fixed, 6
+regression tests in `tests/fastq_cm_tests.blood`); `--codec auto` validates an ONTR prefix and
+falls back to generic DELTA/STORE on a malformed ONTR header (`auto_fake_ontr.bin` 48 -> 142 B
+delta=1, byte-exact round-trip). Root tests 180/180, selftest 10/10. Streaming `dec` uses
+hardware CRC32C (`src/checksum_hw.c`, 14.1 GB/s) when available and the perf-patched channel
+pipeline + raw-buffer pool + pure-Blood `xxh64_u2`.
 
 ## Synopsis
 
 ```
-ontzip enc   [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|fastq|store|delta]
-             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm] [--block-size N] [--threads N] [in] [out]
-ontzip dec   [--threads N] [in] [out]
+ontzip enc   [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|bam|bam2|vcf|pod5|store|delta]
+             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [in] [out]
+ontzip dec   [--threads N] [--ref <ref.fa>] [in] [out]
 ontzip info  <file>
-ontzip bench [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|fastq|store|delta]
-             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm] [--block-size N] [--threads N] [--breakdown] [file]
+ontzip bench [--codec ...] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [--breakdown] <file>
+ontzip table enc|dec [--mode auto|columnar|fastq] [--ref <ref.fa>] [--threads N] [in] [out]
 ontzip selftest
 ontzip pod5-to-ontr <in.pod5> <out.ontr> [--stride N] [--limit N]
 ontzip --help | -h | help
@@ -61,8 +64,8 @@ ontzip --help | -h | help
 
 | Option | Values | Default | Meaning |
 |---|---|---|---|
-| `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-kalman`/`signal-max`, `fastq`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM1` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = explicit `SCM1`. `signal-kalman`/`signal-max` are accepted aliases for the same max mode. All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
-| `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM1` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,206,151 B at 32 MiB, 56,113,986 B at 64 MiB (6.4968 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = `SCM1`. Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
+| `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `bam`, `bam2`, `vcf`, `pod5`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, POD5 → native pod5, BAM/BGZF → BAMZ, VCF → VCF1, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM1` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = explicit `SCM1`, `signal-scm2` = `SCM2`, `signal-scm3` = `SCM3` (per-block context granularity). `signal-kalman`/`signal-max` are accepted aliases for the same max mode. `fastq-cons`/`fqz5` = FQZ5 high-coverage overlap/consensus codec. `bam` = BAMZ v1 (rANS fast path, optional `--ref`), `bam2` = BAMZ v2 (learned quality model, max compression, optional `--ref`), `vcf` = VCF1/VCFR, `pod5` = native POD5 container (SCM3 signal). All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
+| `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, `scm3` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM1` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,206,151 B at 32 MiB, 56,113,986 B at 64 MiB (6.4968 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = `SCM1`, `scm2` = `SCM2` (56,092,001 B at 64M, dec 203 MB/s 1T), `scm3` = `SCM3` (56,092,001 B at 64M / 56,307,718 B at 8M, dec 185 / 166 MB/s 1T). Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
 | `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB) | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`. |
 | `--threads` | integer 1..64 | `4` | Worker threads for parallel block encode/decode. Output bytes are identical for any value (`bench` verifies single-thread and multi-thread containers are byte-identical). |
 
@@ -101,13 +104,13 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-26 14:30 UTC; 1,282,819 B, sha256 `2da1d505…`):
+Verified against `build/ontzip` (2026-12-27 04:51 UTC; 3,287,779 B, sha256 `76d9c192…`):
 
 | Code | Meaning | Examples |
 |---:|---|---|
 | 0 | Success | Encode/decode/bench/info/selftest/help completed; checksums verified |
 | 1 | Runtime, I/O, container, or codec error | Missing file (`ontzip: I/O error`), bad magic (`CodecError.BadMagic`), truncated container (`CodecError.Truncated`), checksum mismatch, malformed payload, `--codec signal` on non-ONTR input (`CodecError.Invalid { reason: bad ONTR magic }`), `info` on a footer-overflow container (`CodecError.Invalid { reason: footer length mismatch }`), `raw_len` DoS (`CodecError.Invalid { reason: raw length exceeds block size }`), corrupted SFSH rANS table (`CodecError.Invalid { reason: bad rANS freq table }`), corrupted SLVL table/metadata (`CodecError.Invalid { reason: levels length mismatch }`), corrupted SDW1 payload (`CodecError.Truncated`), corrupted FQZ4 (cm) payload (`CodecError.Invalid { reason: fastq cm }`) |
-| 2 | Usage error | No args, unknown command (`ontzip: unknown command: frobnicate`), unknown codec (`ontzip: unknown codec: nope`), unknown signal mode (`ontzip: unknown signal mode: bogus (expected max\|fast\|rice\|levels\|speed\|speed-rice\|edge\|scm)`), bad block size (`ontzip: block size out of range (1024..67108864): 100`), missing operand, unknown option, same input/output file (`ontzip: input and output are the same file: <path>`; input preserved) |
+| 2 | Usage error | No args, unknown command (`ontzip: unknown command: frobnicate`), unknown codec (`ontzip: unknown codec: nope`), unknown signal mode (`ontzip: unknown signal mode: bogus (expected max\|fast\|rice\|levels\|speed\|speed-rice\|edge\|scm\|scm2\|scm3)`), bad block size (`ontzip: block size out of range (1024..67108864): 100`), missing operand, unknown option, same input/output file (`ontzip: input and output are the same file: <path>`; input preserved) |
 | 101 | Internal trap (bug) | Bounds/overflow/assertion failure in Blood; must never occur on malformed input (fuzz-tested) |
 
 On any non-zero exit, a diagnostic is written to stderr and no unverified decoded bytes are
@@ -310,6 +313,164 @@ rm -f /tmp/subset.ontr
 `tools/pod5_reader.c` also provides a standalone C converter with `--info`, `--vbz-bench`, and
 `--vbz-roundtrip`; see the POD5 report.)
 
+### Wave 2 corpora and baselines
+
+```sh
+# Wave 2 corpora (corpora/wave2/, gitignored; workspace 3.2 GB < 4.8 GB cap)
+#   zymo_gut_200k.fastq.gz (711,760,223 raw B, 200,000 reads, 317,695,885 bases)
+#   bact_16s_barcode05.fastq (1,039,248,644 raw B, 334,571 reads, 512,598,331 bases)
+#   demo_tumor.bam / demo_normal.bam / demo.bam + chr20.fna / demo.fasta
+#   plasmid_556.pod5 (556,222,416 B, 208 reads, 654,130,945 samples)
+
+# Run Wave 2 baselines via the harness (writes experiments/bench/results.json + leaderboard)
+export PATH="$HOME/.homebrew/bin:$PATH"
+tools/bench.sh baselines --only wave2 --timeout 7200
+tools/bench.sh baselines --only fastq_zymo   # zstd -22, gzip -9, BGZF, SPRING, CoLoRd
+tools/bench.sh baselines --only fastq_16s
+tools/bench.sh baselines --only bam          # BGZF + CRAM v3.1 (samtools 1.25)
+tools/bench.sh baselines --only pod5         # VBZ, FLAC -8, zstd -22 raw int16
+tools/bench.sh verify                        # Wave 1 + Wave 2 reference bytes
+tools/bench.sh leaderboard
+
+# Raw baseline commands (same as the harness templates)
+samtools view -b -@ 0 -o out.bam corpora/wave2/demo_tumor.bam
+samtools view -b -O bam,level=9 -@ 0 -o out9.bam corpora/wave2/demo_tumor.bam
+samtools view -C -T corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o out.cram corpora/wave2/demo_tumor.bam
+samtools view -C -T corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o out9.cram corpora/wave2/demo_tumor.bam
+samtools view -T corpora/wave2/chr20.fna out.cram | sha256sum   # == samtools view demo_tumor.bam | sha256sum
+# demo.bam uses -T corpora/wave2/demo.fasta (chr6/chr20/chrM)
+
+# POD5 signal baselines: VBZ sum via pod5-python; FLAC -8 / zstd -22 on raw int16 streamed from .pod5
+flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -
+zstd --ultra -22 -T1 -c -
+
+# Specialized FASTQ baselines (arm64 source builds in ~/.local/ontzip-tools/bin/)
+~/.local/ontzip-tools/bin/spring-arm64 -c -i corpora/wave2/zymo_gut_200k.fastq.gz -o zymo.spring -g -l -t 1 -w ~/.local/ontzip-tools/spring-work
+~/.local/ontzip-tools/bin/spring-dec zymo.spring - | sha256sum   # FAIL on zymo: 38,118 headers corrupted at '@'
+~/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 corpora/wave2/zymo_gut_200k.fastq.gz zymo.colord
+~/.local/ontzip-tools/bin/colord-dec zymo.colord - | sha256sum   # PASS (183,765,606 B)
+```
+
+Wave 2 baseline results (CoLoRd 183,765,606 B zymo / 310,677,652 B 16S; SPRING FAIL on zymo,
+348,765,696 B 16S; CRAM v3.1 level 9 109,816,467 / 48,047,252 / 53,724,957 B; FLAC -8
+553,602,435 / 242,558,776 B; VBZ 553,997,927 / 244,780,185 B; zstd -22 raw int16 288,690,528 B
+chrom) are in [BENCHMARKS.md](BENCHMARKS.md) and
+`~/.capy/artifacts/captain-ontzip/handoffs/bench/wave2_baselines.md`.
+
+### Wave 2 codecs
+
+```sh
+# Native BAM codec (BAMZ): --ref optional; decoded BAM is uncompressed BAM (SAM SHA-256 match)
+./build/ontzip enc --codec bam --ref corpora/wave2/chr20.fna corpora/wave2/demo_tumor.bam tumor.bam.ontz
+./build/ontzip dec --ref corpora/wave2/chr20.fna tumor.bam.ontz tumor.dec.bam
+samtools view tumor.dec.bam | shasum -a 256   # == samtools view demo_tumor.bam | shasum -a 256
+./build/ontzip enc --codec bam corpora/wave2/demo_normal.bam normal.bam.ontz   # no-ref
+# demo.bam uses --ref corpora/wave2/demo.fasta (chr6/chr20/chrM)
+# Results: --ref 107,038,839 / 47,425,190 / 38,859,980 B; no-ref 114,758,168 / 51,427,738 / 39,407,476 B
+
+# SCM2 signal codec (read-clustered contexts + 4-lane SIMD; default 64M blocks)
+./build/ontzip enc --codec signal-scm2 corpora/signal_subset.ontr sig_scm2.ontz
+./build/ontzip bench --codec signal-scm2 --block-size 64M --threads 4 corpora/signal_subset.ontr
+# Results: 56,055,846 B = 6.490 b/s integrated; CLI 64M 56,092,001 B; dec 217.3 MB/s 1T integrated
+
+# Native .pod5 end-to-end (byte-identical SHA-256 round-trip; auto-detected by --codec auto)
+./build/ontzip enc --codec pod5 corpora/wave2/plasmid_556.pod5 plasmid.ontz
+./build/ontzip info plasmid.ontz
+./build/ontzip dec plasmid.ontz plasmid.dec.pod5
+shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid.dec.pod5
+# Results: plasmid 514,970,977 B (6.298 b/s, -7.04% vs VBZ); chrom 230,234,889 B (6.514 b/s)
+
+# Reference-guided FASTQ (--ref <ref.fa>, FQZR payload; extracted FASTQ from BAMs or FASTQ files)
+./build/ontzip enc --codec fastq --ref corpora/wave2/chr20.fna demo_tumor.fastq tumor.fq.ontz
+./build/ontzip dec --ref corpora/wave2/chr20.fna tumor.fq.ontz tumor.fq.dec
+# Results: demo_tumor 117,395,892 B (4.2408 b/b, seq 0.3905); demo_normal 51,050,705 B;
+# demo 40,190,961 B; gm24631 87,195,811 B (5.6706 b/b)
+
+# FQZ4 v2 (static rANS, same FQZ4 magic version 2; v1 blobs still decode)
+./build/ontzip enc --codec fastq --block-size 32M --threads 1 corpora/wave2/zymo_gut_200k.fastq.gz zymo.ontz
+# Results: gm24631 single-block 84,033,924 B (5.4650 b/b, dec 99.0 MB/s); zymo single-block
+# 173,646,091 B (4.373 b/b, -5.51% vs CoLoRd); CLI 32M 86,705,712 / 185,447,570 B
+
+# Learned/neural signal experiment (not integrated; experiments/sig-neural/)
+cd experiments/sig-neural && blood build -o sig_neural && ./sig_neural
+# Results: signal_subset 55,737,508 B = 6.4532 b/s (-0.595% vs SCM1, -6.84% vs VBZ)
+
+# Native VCF codec (VCF1; auto-detects .vcf/.vcf.gz; lossy variant summary vs raw reads)
+./build/ontzip enc --codec vcf --threads 4 corpora/wave2/giab_hg001_happy.vcf.gz happy.ontz
+./build/ontzip dec happy.ontz happy.dec.vcf
+shasum -a 256 happy.dec.vcf   # == gzip -dc giab_hg001_happy.vcf.gz | shasum -a 256
+# Results: 28,733,704 B (39.248 bits/variant, 3.560x BGZF, -71.9% vs BGZF); 4T enc 520.3 / dec 580.2 MB/s
+
+# Parquet table mode (tools/parquet_ontz.py + ontzip table enc|dec; PQT1/FQZ4/BAMZ routing)
+~/.local/ontzip-venv/bin/python tools/parquet_ontz.py table-enc --in gm.parquet --out gm.pqt.ontz
+./build/ontzip table enc --mode auto --ref corpora/wave2/chr20.fna sam.parquet sam.ontz
+./build/ontzip table dec sam.ontz sam.dec.parquet
+# Results: FASTQ table FQZ4 84,034,202 B (-11.3% vs Parquet L19), PQT1 85,824,761 B;
+# SAM table BAMZ no-ref 114,758,573 B (-11.8%), --ref 107,039,243 B (-17.7%; -2.5% vs CRAM L9)
+```
+
+### Wave 3 codecs
+
+```sh
+# SCM3 signal codec (per-block context granularity modes 0=1080..3=120; default 8M on ONTR)
+./build/ontzip enc --codec signal-scm3 --block-size 64M --threads 4 corpora/signal_subset.ontr sig_scm3.ontz
+./build/ontzip dec --threads 4 sig_scm3.ontz - | shasum -a 256   # b647f6ca… matches corpus
+./build/ontzip bench --codec signal-scm3 --block-size 64M --threads 4 corpora/signal_subset.ontr
+# Results: SCM3 64M 56,092,001 B = 6.4942 b/s (dec 185 MB/s 1T); 8M 56,307,718 B = 6.5192 b/s (dec 166 MB/s 1T)
+
+# Native .pod5 with SCM3 (--codec pod5 routes P5SG to SCM3; byte-identical SHA-256 round-trip)
+./build/ontzip enc --codec pod5 --threads 4 corpora/wave2/plasmid_556.pod5 plasmid.ontz
+./build/ontzip dec --threads 4 plasmid.ontz plasmid.dec.pod5
+shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid.dec.pod5
+./build/ontzip enc --codec pod5 --block-size 64M --threads 1 corpora/chrom_acc_576.pod5 chrom64.ontz
+# Results: plasmid 511,722,541 B = 6.2583 b/s (-7.63% vs VBZ, -7.56% vs FLAC -8);
+# chrom 230,175,242 B = 6.5124 b/s at 8M / 229,329,414 B = 6.4885 b/s at 64M
+
+# FQZ5 high-coverage overlap/consensus FASTQ codec (--codec fastq-cons, alias fqz5; 64M blocks)
+./build/ontzip enc --codec fastq-cons --block-size 64M --threads 4 corpora/wave2/zymo_gut_200k.fastq.gz zymo.fqz5.ontz
+./build/ontzip dec --threads 4 zymo.fqz5.ontz - | shasum -a 256   # 4fb5bda6… matches corpus
+./build/ontzip enc --codec fqz5 --block-size 64M --threads 4 corpora/wave2/bact_16s_barcode05.fastq 16s.fqz5.ontz
+# Results: zymo 168,120,059 B (4.234 b/b, -8.51% vs CoLoRd, -18.97% vs SPRING);
+# 16S 304,824,907 B (4.757 b/b, -1.88% vs CoLoRd, -12.60% vs SPRING); enc/dec 3.9–5.4 MB/s
+
+# BAMZ v1 rANS fast path (--codec bam; dec 222 MB/s 1T / 570 MB/s 4T)
+./build/ontzip enc --codec bam --ref corpora/wave2/chr20.fna --threads 4 corpora/wave2/demo_tumor.bam tumor.bam.ontz
+./build/ontzip dec --ref corpora/wave2/chr20.fna --threads 4 tumor.bam.ontz tumor.dec.bam
+# Results: --ref 109,754,801 / 48,523,856 / 38,859,980 B (+2.54% / +2.32% / 0% vs old range-coded
+# 107,038,839 / 47,425,190 / 38,859,980 B, which still decode); no-ref normal 52,358,745 B
+
+# BAMZ v2 max-compression codec (--codec bam2, codec id 7; learned quality model, slow)
+./build/ontzip enc --codec bam2 --ref corpora/wave2/chr20.fna --block-size 33554432 --threads 4 corpora/wave2/demo_tumor.bam tumor.b2.ontz
+./build/ontzip dec --ref corpora/wave2/chr20.fna --threads 4 tumor.b2.ontz tumor.b2.dec.bam
+samtools view tumor.b2.dec.bam | shasum -a 256   # == samtools view demo_tumor.bam | shasum -a 256
+# Results: --ref 96,243,396 / 43,297,186 / 35,435,672 B (3.4297 / 3.5678 / 3.9687 b/base;
+# -12.67% / -10.18% / -34.30% vs CRAM v3.1; ~0.35–0.40 MB/s 1T, ~1.0–1.4 MB/s 4T)
+
+# R3 learned FASTQ quality model (experiment only, not integrated; experiments/r3-learned/)
+cd experiments/r3-learned
+clang -O3 -march=native -I/opt/homebrew/include -o r3codec src/r3codec.c -L/opt/homebrew/lib -llzma -lm
+./r3codec enc <fastq> model_q_seq3_h320c.bin out.r3q && ./r3codec dec out.r3q out.fastq
+blood check && blood lint && blood build -o /tmp/r3_learned && /tmp/r3_learned   # selftest sample.fastq
+# Results: gm24631 77,826,106 B vs FQZ4 81,940,062 (-5.021%); 0.40/0.38 MB/s 1T
+```
+
+Parquet+zstd and VCF add-on baselines (pyarrow 22.0.0 in `~/.local/ontzip-venv`; **pyarrow's
+default zstd level is 1, not 3**):
+
+```sh
+# Parquet+zstd on FASTQ name/seq/qual (gm24631_271) and BAM SAM columns (demo_tumor.bam)
+~/.local/ontzip-venv/bin/python ~/.capy/work/e2/parquet_vcf.py fastq_parquet
+~/.local/ontzip-venv/bin/python ~/.capy/work/e2/parquet_vcf.py bam_parquet
+~/.local/ontzip-venv/bin/python ~/.capy/work/e2/parquet_l3.py   # explicit L1/L3 comparison
+# VCF from demo_tumor.bam + chr20.fna (samtools mpileup -B + majority-allele caller)
+~/.local/ontzip-venv/bin/python ~/.capy/work/e2/parquet_vcf.py vcf
+# Results: Parquet default L1 114,635,137 B (FASTQ) / 176,376,081 B (BAM); explicit L3
+# 108,567,322 / 156,880,220 B; L19 94,730,482 / 130,075,867 B.
+# VCF 3,491 SNPs, BGZF 26,344 B (60.37 bits/variant), gzip -9 28,879 B (66.18 bits/variant).
+# R4 real ONT VCF comparison: experiments/vcf-parquet/ (Sniffles2 SV 14,152,349 B columnar vs
+# 29,193,537 B BGZF; happy 42,178,484 B vs 105,660,000 B BGZF).
+```
+
 ## Linux pipelines
 
 ONTZ is a normal Unix filter: it reads stdin and writes stdout when paths are omitted or `-`.
@@ -397,8 +558,8 @@ recipe. Runtime execution on x86-64 Linux is still unverified locally (no `qemu-
 | Symptom | Cause / fix |
 |---|---|
 | `usage: ontzip <command> ...` and exit 2 | No args, unknown command/flag, or missing operand; check `ontzip --help` |
-| `ontzip: unknown codec: X` (exit 2) | `--codec` must be `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-kalman`/`signal-max`, `fastq`, `store`, or `delta` |
-| `ontzip: unknown signal mode: X (expected max\|fast\|rice\|levels\|speed\|speed-rice\|edge\|scm)` (exit 2) | `--signal-mode` must be `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, or `scm` (aliases `kalman`, `dwell`) |
+| `ontzip: unknown codec: X` (exit 2) | `--codec` must be `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `bam`, `bam2`, `vcf`, `pod5`, `store`, or `delta` |
+| `ontzip: unknown signal mode: X (expected max\|fast\|rice\|levels\|speed\|speed-rice\|edge\|scm\|scm2\|scm3)` (exit 2) | `--signal-mode` must be `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, or `scm3` (aliases `kalman`, `dwell`) |
 | `ontzip: block size out of range (1024..67108864): X` (exit 2) | Use bytes or `K`/`M`/`G` suffix within 1024..67,108,864 |
 | `ontzip: threads out of range (1..64): X` (exit 2) | `--threads` must be 1..64 |
 | `ontzip: I/O error` (exit 1) | Missing/unreadable input or unwritable output path |
@@ -407,7 +568,7 @@ recipe. Runtime execution on x86-64 Linux is still unverified locally (no `qemu-
 | `ontzip: codec error: CodecError.ChecksumMismatch` | Data corruption in the archive; the block cannot be decoded losslessly |
 | `ontzip: codec error: CodecError.Invalid { reason: bad ONTR magic }` | `--codec signal`/`signal-fast`/`signal-rice`/`signal-levels`/`signal-speed`/`signal-speed-rice`/`signal-edge`/`signal-scm` need ONTR v1 input (starts with `"ONTR"`) |
 | `ontzip: codec error: CodecError.Invalid { reason: truncated FASTQ record }` | `--codec fastq` needs complete 4-line FASTQ records |
-| `ontzip: codec error: CodecError.Invalid { reason: raw length exceeds block size }` | Corrupted block header requests more raw bytes than the file's `block_size` (+4 MiB for record-aligned blocks); rejected before allocation (~2.5 MB RSS) |
+| `ontzip: codec error: CodecError.Invalid { reason: raw length exceeds block size }` | Corrupted block header requests more raw bytes than the file's `block_size` (+4 MiB for record-aligned blocks); rejected before allocation (~2.5 MB RSS). For ultra-long ONTR reads the encoder raises the file header `block_size` to cover the largest single record (capped at 64 MiB) and stops accumulating before a block would exceed `block_size + 4 MiB`, so valid archives stay within the same decoder bound |
 | `ontzip: codec error: CodecError.BadHeader { reason: fastq header }` | Corrupted FASTQ header section (bad counts/indices/lengths); valid non-template headers are supported (raw-header fallback, `rcnt/scnt == 0` allowed) |
 | `ontzip: codec error: CodecError.Unsupported { codec: 1 }` | Signal codec glue disabled (`HAS_SIGNAL=false`); run `make sync-codecs` |
 | `ontzip: codec error: CodecError.Unsupported { codec: 2 }` | FASTQ codec glue disabled (`HAS_FASTQ=false`); run `make sync-codecs` |

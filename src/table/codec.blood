@@ -1,0 +1,1468 @@
+namespace ontzip.table.codec
+
+// Parquet-aware columnar table codec (PQTZ).
+// Input/output raw columnar interchange format PQT0:
+//   "PQT0" n_rows u64 n_cols u32
+//   per col: name_len u16, name bytes, type u8, payload_len u64, payload bytes
+// PQTZ archive:
+//   "PQTZ" version u8 mode u8 n_rows u64 n_cols u32 schema
+//   mode 0 (COLUMNAR): per col method u8 raw_len u64 comp_len u64 crc32c u32 comp
+//   mode 1 (FASTQ): raw_len u64 comp_len u64 crc32c u32 FQZ4/FQZ1 payload
+//   mode 2 (SAM): handled by tools/parquet_ontz.py (ONTZ BAM container inside)
+
+pub const PQT_MAGIC: [u8; 4] = b"PQT0"
+pub const PQTZ_MAGIC: [u8; 4] = b"PQTZ"
+pub const PQTZ_VERSION: u8 = 1
+
+pub const MODE_AUTO: u8 = 255
+pub const MODE_COLUMNAR: u8 = 0
+pub const MODE_FASTQ: u8 = 1
+pub const MODE_SAM: u8 = 2
+
+pub const T_STRING: u8 = 0
+pub const T_INT64: u8 = 1
+pub const T_DOUBLE: u8 = 2
+pub const T_BOOL: u8 = 3
+pub const T_BINARY: u8 = 4
+
+pub const M_RAW: u8 = 0
+pub const M_ZSTD: u8 = 1
+pub const M_STR_DICT: u8 = 2
+pub const M_STR_ORDER1: u8 = 3
+pub const M_INT_DELTA: u8 = 4
+pub const M_INT_DICT: u8 = 5
+pub const M_QUAL: u8 = 6
+pub const M_SEQ: u8 = 7
+pub const M_BOOL: u8 = 8
+
+pub const COUNT_LIMIT: u32 = 1024
+pub const NO_ID: u32 = 0xFFFF_FFFF
+pub const ZSTD_LEVEL: i32 = 19
+pub const MAX_TABLE_RAW: u64 = 1_073_741_824
+pub const MAX_TABLE_ROWS: u64 = 100_000_000
+
+@derive(Copy)
+struct ColInfo {
+    name_off: u64,
+    name_len: u64,
+    typ: u8,
+    pay_off: u64,
+    pay_len: u64,
+}
+
+struct Pqt {
+    n_rows: u64,
+    n_cols: u64,
+    cols: Vec<ColInfo>,
+}
+
+struct StrRows {
+    off: Vec<u32>,
+    len: Vec<u32>,
+}
+
+@inline
+@overflow(wrap)
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+@inline
+@overflow(wrap)
+fn unzigzag(u: u64) -> i64 {
+    (u >> 1).to_i64() ^ (-((u & 1).to_i64()))
+}
+
+fn bit_length(u: u64) -> u32 {
+    let b: u32 = 0
+    let x = u
+    while x > 0 {
+        b += 1
+        x >>= 1
+    }
+    b
+}
+
+fn ceil_log2(n: u64) -> u32 {
+    if n <= 1 {
+        return 0
+    }
+    let k: u32 = 0
+    let p: u64 = 1
+    while p < n {
+        p <<= 1
+        k += 1
+    }
+    k
+}
+
+@overflow(wrap)
+fn mix64(x: u64) -> u64 {
+    let z = x + 0x9E37_79B9_7F4A_7C15
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+fn next_pow2(n: u64) -> u64 {
+    let p: u64 = 1
+    while p < n {
+        p <<= 1
+    }
+    p
+}
+
+fn has_ci(name: [u8], pat: [u8]) -> bool {
+    if pat.len() == 0 || name.len() < pat.len() {
+        return false
+    }
+    for i in 0..name.len() - pat.len() + 1 {
+        let ok = for j in 0..pat.len() {
+            let a = name[i + j]
+            let b = pat[j]
+            let al: u8 = if a >= 'A' && a <= 'Z' { a + 32 } else { a }
+            let bl: u8 = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+            if al != bl {
+                break false
+            }
+        } else {
+            true
+        }
+        if ok {
+            return true
+        }
+    }
+    false
+}
+
+fn parse_pqt(raw: [u8]) -> Pqt fails { ontzip.codec.CodecError } {
+    if raw.len() < 16 || !std.bytes.eq(raw[0..4], PQT_MAGIC) {
+        fail .BadMagic
+    }
+    let n_rows = ontzip.container.read_u64_le(raw, 4)
+    let n_cols = ontzip.container.read_u32_le(raw, 12).to_u64()
+    let names_off: Vec<u64> = Vec.with_capacity(n_cols)
+    let names_len: Vec<u64> = Vec.with_capacity(n_cols)
+    let types: Vec<u8> = Vec.with_capacity(n_cols)
+    let pos: u64 = 16
+    for _ in 0..n_cols {
+        if pos + 2 > raw.len() {
+            fail .Truncated
+        }
+        let nl = ontzip.container.read_u16_le(raw, pos).to_u64()
+        pos += 2
+        if pos + nl + 1 > raw.len() {
+            fail .Truncated
+        }
+        names_off.push(pos)
+        names_len.push(nl)
+        pos += nl
+        types.push(raw[pos])
+        pos += 1
+    }
+    let cols: Vec<ColInfo> = Vec.with_capacity(n_cols)
+    for i in 0..n_cols {
+        if pos + 8 > raw.len() {
+            fail .Truncated
+        }
+        let pl = ontzip.container.read_u64_le(raw, pos)
+        pos += 8
+        if pl > raw.len() - pos {
+            fail .Truncated
+        }
+        let poff = pos
+        pos += pl
+        cols.push(ColInfo { name_off: names_off[i], name_len: names_len[i], typ: types[i], pay_off: poff, pay_len: pl })
+    }
+    if pos != raw.len() {
+        fail .Invalid { reason: "pqt trailing" }
+    }
+    Pqt { n_rows: n_rows, n_cols: n_cols, cols: cols }
+}
+
+fn parse_str_rows(pay: [u8], n_rows: u64) -> Option<StrRows> {
+    let off: Vec<u32> = Vec.with_capacity(n_rows)
+    let len: Vec<u32> = Vec.with_capacity(n_rows)
+    let pos: u64 = 0
+    for _ in 0..n_rows {
+        if pos + 4 > pay.len() {
+            return .None
+        }
+        let l = ontzip.container.read_u32_le(pay, pos).to_u64()
+        pos += 4
+        if l > pay.len() - pos {
+            return .None
+        }
+        off.push(pos.to_u32())
+        len.push(l.to_u32())
+        pos += l
+    }
+    if pos != pay.len() {
+        return .None
+    }
+    .Some(StrRows { off: off, len: len })
+}
+
+fn looks_dna(pay: [u8], n_rows: u64) -> bool {
+    let rows = parse_str_rows(pay, n_rows) ?? { return false }
+    let total: u64 = 0
+    for i in 0..n_rows {
+        let o = rows.off[i].to_u64()
+        let l = rows.len[i].to_u64()
+        total += l
+        for j in 0..l {
+            let b = pay[o + j]
+            if b != 'A' && b != 'C' && b != 'G' && b != 'T' && b != 'N' {
+                return false
+            }
+        }
+    }
+    total > 0
+}
+
+fn looks_qual(pay: [u8], n_rows: u64) -> bool {
+    let rows = parse_str_rows(pay, n_rows) ?? { return false }
+    let total: u64 = 0
+    for i in 0..n_rows {
+        let o = rows.off[i].to_u64()
+        let l = rows.len[i].to_u64()
+        total += l
+        for j in 0..l {
+            let b = pay[o + j]
+            if b < 33 || b > 126 {
+                return false
+            }
+        }
+    }
+    total > 0 && total >= n_rows * 8
+}
+
+// ---------- length model (bucket + extra bits) ----------
+
+struct LenModel {
+    bucket: ontzip.vcf.rans.TreeModel,
+    extra: ontzip.vcf.rans.BitModel,
+    prev_bucket: u32,
+}
+
+fn len_model_new() -> LenModel {
+    LenModel {
+        bucket: ontzip.vcf.rans.TreeModel.new(8, 7, COUNT_LIMIT),
+        extra: ontzip.vcf.rans.BitModel.new(2048, COUNT_LIMIT),
+        prev_bucket: 0,
+    }
+}
+
+fn enc_len(mut lm: LenModel, mut e: ontzip.vcf.rans.RangeEnc, recip: [u32], v: u64) {
+    let bucket = bit_length(v)
+    lm.bucket.enc(mut e, recip, std.num.min(lm.prev_bucket, 7).to_u64(), bucket)
+    if bucket >= 2 {
+        let extra = v - (1u64 << (bucket - 1))
+        let eb = bucket - 1
+        for i in 0..eb {
+            let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+            lm.extra.enc(mut e, recip, (std.num.min(bucket, 63) * 32 + std.num.min(i, 31)).to_u64(), bit)
+        }
+    }
+    lm.prev_bucket = bucket
+}
+
+fn dec_len(mut lm: LenModel, mut d: ontzip.vcf.rans.RangeDec, recip: [u32]) -> u64 fails { ontzip.codec.CodecError } {
+    let bucket = lm.bucket.dec(mut d, recip, std.num.min(lm.prev_bucket, 7).to_u64())
+    if bucket > 64 {
+        fail .Invalid { reason: "table len bucket" }
+    }
+    let v: u64 = if bucket == 0 {
+        0
+    } else if bucket == 1 {
+        1
+    } else {
+        let eb = bucket - 1
+        let extra: u64 = 0
+        for i in 0..eb {
+            let bit = lm.extra.dec(mut d, recip, (std.num.min(bucket, 63) * 32 + std.num.min(i, 31)).to_u64()).to_u64()
+            extra = (extra << 1) | bit
+        }
+        (1u64 << (bucket - 1)) + extra
+    }
+    lm.prev_bucket = bucket
+    v
+}
+
+// ---------- string dictionary ----------
+
+fn enc_str_dict(pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC } {
+    let rows = parse_str_rows(pay, n_rows) ?? { return false }
+    let d = ontzip.vcf.codec.Dict.new()
+    let ids: Vec<u32> = Vec.with_capacity(n_rows)
+    for i in 0..n_rows {
+        let o = rows.off[i].to_u64()
+        let l = rows.len[i].to_u64()
+        let s = pay[o..o + l]
+        match ontzip.vcf.codec.Dict.find(d, s) {
+            .Some(id) => ids.push(id),
+            .None => {
+                if ontzip.vcf.codec.Dict.len(d) >= 65536 {
+                    return false
+                }
+                let id = ontzip.vcf.codec.Dict.add(mut d, s)
+                ids.push(id)
+            },
+        }
+    }
+    let n_dict = ontzip.vcf.codec.Dict.len(d)
+    if n_dict == 0 || (n_dict * 2 > n_rows && n_rows > 16) {
+        return false
+    }
+    let dict_blob = std.bytes.Bytes.with_capacity(pay.len() / 2 + 64)
+    for i in 0..n_dict {
+        let s = ontzip.vcf.codec.Dict.get(d, i.to_u32())
+        dict_blob.push_u32_le(s.len().to_u32())
+        dict_blob.push_bytes(s)
+    }
+    let dc = ontzip.bam.zstd.compress_bytes(dict_blob.view_of(), ZSTD_LEVEL)
+    if dc.len() == 0 && dict_blob.len() > 0 {
+        return false
+    }
+    let e = ontzip.vcf.rans.RangeEnc.new()
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let nbits = ceil_log2(n_dict)
+    let tm = ontzip.vcf.rans.TreeModel.new(1, nbits, COUNT_LIMIT)
+    for i in 0..n_rows {
+        tm.enc(mut e, recip, 0, ids[i])
+    }
+    let idx = e.finish()
+    out.push_u32_le(n_dict.to_u32())
+    out.push_u32_le(dict_blob.len().to_u32())
+    out.push_u32_le(dc.len().to_u32())
+    out.push_bytes(dc.view_of())
+    out.push_u32_le(idx.len().to_u32())
+    out.push_bytes(idx.view_of())
+    true
+}
+
+fn dec_str_dict(comp: [u8], n_rows: u64, raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 16 {
+        fail .Truncated
+    }
+    let n_dict = ontzip.container.read_u32_le(comp, 0).to_u64()
+    let dict_raw = ontzip.container.read_u32_le(comp, 4).to_u64()
+    let dict_clen = ontzip.container.read_u32_le(comp, 8).to_u64()
+    if n_dict > 65536 || n_dict > n_rows {
+        fail .Invalid { reason: "str dict size" }
+    }
+    if dict_raw > raw_len || dict_raw > MAX_TABLE_RAW {
+        fail .Invalid { reason: "str dict raw" }
+    }
+    if 12 + dict_clen + 4 > comp.len() {
+        fail .Truncated
+    }
+    let dict_blob = ontzip.bam.zstd.decompress_bytes(comp[12..12 + dict_clen], dict_raw) ?? { fail .Invalid { reason: "str dict zstd" } }
+    let db = dict_blob.view_of()
+    let off: Vec<u32> = Vec.with_capacity(n_dict)
+    let len: Vec<u32> = Vec.with_capacity(n_dict)
+    let p: u64 = 0
+    for _ in 0..n_dict {
+        if p + 4 > db.len() {
+            fail .Truncated
+        }
+        let l = ontzip.container.read_u32_le(db, p).to_u64()
+        p += 4
+        if l > db.len() - p {
+            fail .Truncated
+        }
+        off.push(p.to_u32())
+        len.push(l.to_u32())
+        p += l
+    }
+    if p != db.len() {
+        fail .Invalid { reason: "str dict trailing" }
+    }
+    let idx_len = ontzip.container.read_u32_le(comp, 12 + dict_clen).to_u64()
+    let idx_off = 12 + dict_clen + 4
+    if idx_len > comp.len() - idx_off {
+        fail .Truncated
+    }
+    let d = ontzip.vcf.rans.RangeDec.init(comp[idx_off..idx_off + idx_len])
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let nbits = ceil_log2(n_dict)
+    let tm = ontzip.vcf.rans.TreeModel.new(1, nbits, COUNT_LIMIT)
+    for _ in 0..n_rows {
+        let id = tm.dec(mut d, recip, 0).to_u64()
+        if id >= n_dict {
+            fail .Invalid { reason: "str dict id" }
+        }
+        let o = off[id].to_u64()
+        let l = len[id].to_u64()
+        if out.len() + 4 > raw_len || l > raw_len - out.len() - 4 {
+            fail .Invalid { reason: "str dict output" }
+        }
+        out.push_u32_le(l.to_u32())
+        out.push_bytes(db[o..o + l])
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "str dict range" }
+    }
+}
+
+// ---------- string order-1 byte model ----------
+
+fn enc_str_order1(pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> bool {
+    let rows = parse_str_rows(pay, n_rows) ?? { return false }
+    let e = ontzip.vcf.rans.RangeEnc.new()
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let lm = len_model_new()
+    let bt = ontzip.vcf.rans.TreeModel.new(64, 8, COUNT_LIMIT)
+    for i in 0..n_rows {
+        let o = rows.off[i].to_u64()
+        let l = rows.len[i].to_u64()
+        enc_len(mut lm, mut e, recip, l)
+        let prev: u8 = 0
+        for j in 0..l {
+            let b = pay[o + j]
+            bt.enc(mut e, recip, (prev & 63).to_u64(), b.to_u32())
+            prev = b
+        }
+    }
+    out.push_bytes(e.finish().view_of())
+    true
+}
+
+fn dec_str_order1(comp: [u8], n_rows: u64, raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let d = ontzip.vcf.rans.RangeDec.init(comp)
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let lm = len_model_new()
+    let bt = ontzip.vcf.rans.TreeModel.new(64, 8, COUNT_LIMIT)
+    for _ in 0..n_rows {
+        let l = dec_len(mut lm, mut d, recip)?
+        if out.len() + 4 > raw_len || l > raw_len - out.len() - 4 {
+            fail .Invalid { reason: "str order1 output" }
+        }
+        out.push_u32_le(l.to_u32())
+        let prev: u8 = 0
+        for _ in 0..l {
+            let b = bt.dec(mut d, recip, (prev & 63).to_u64()).to_u8()
+            out.push_byte(b)
+            prev = b
+        }
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "str order1 range" }
+    }
+}
+
+// ---------- quality model (order-2 adaptive tree, escape >= 127) ----------
+
+fn enc_qual(pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> bool {
+    let rows = parse_str_rows(pay, n_rows) ?? { return false }
+    let e = ontzip.vcf.rans.RangeEnc.new()
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let lm = len_model_new()
+    let qt = ontzip.vcf.rans.TreeModel.new(16384, 7, COUNT_LIMIT)
+    for i in 0..n_rows {
+        let o = rows.off[i].to_u64()
+        let l = rows.len[i].to_u64()
+        enc_len(mut lm, mut e, recip, l)
+        let prev: u64 = 127
+        let prev2: u64 = 127
+        for j in 0..l {
+            let q = pay[o + j]
+            let ctx = prev2 * 128 + prev
+            if q < 127 {
+                qt.enc(mut e, recip, ctx, q.to_u32())
+                prev2 = prev
+                prev = q.to_u64()
+            } else {
+                qt.enc(mut e, recip, ctx, 127)
+                e.encode_raw_bits(q.to_u64(), 8)
+                prev2 = prev
+                prev = 127
+            }
+        }
+    }
+    out.push_bytes(e.finish().view_of())
+    true
+}
+
+fn dec_qual(comp: [u8], n_rows: u64, raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let d = ontzip.vcf.rans.RangeDec.init(comp)
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let lm = len_model_new()
+    let qt = ontzip.vcf.rans.TreeModel.new(16384, 7, COUNT_LIMIT)
+    for _ in 0..n_rows {
+        let l = dec_len(mut lm, mut d, recip)?
+        if out.len() + 4 > raw_len || l > raw_len - out.len() - 4 {
+            fail .Invalid { reason: "qual output" }
+        }
+        out.push_u32_le(l.to_u32())
+        let prev: u64 = 127
+        let prev2: u64 = 127
+        for _ in 0..l {
+            let ctx = prev2 * 128 + prev
+            let sym = qt.dec(mut d, recip, ctx)
+            let q: u8 = if sym == 127 {
+                d.decode_raw_bits(8).to_u8()
+            } else {
+                sym.to_u8()
+            }
+            out.push_byte(q)
+            prev2 = prev
+            prev = if q < 127 { q.to_u64() } else { 127 }
+        }
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "qual range" }
+    }
+}
+
+// ---------- DNA sequence (4-bit pack + zstd-19) ----------
+
+fn enc_seq(pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC } {
+    let rows = parse_str_rows(pay, n_rows) ?? { return false }
+    let e = ontzip.vcf.rans.RangeEnc.new()
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let lm = len_model_new()
+    let total: u64 = 0
+    for i in 0..n_rows {
+        let l = rows.len[i].to_u64()
+        enc_len(mut lm, mut e, recip, l)
+        total += l
+    }
+    let len_comp = e.finish()
+    let packed = std.bytes.Bytes.with_capacity((total + 1) / 2)
+    let acc: u32 = 0
+    let have: u32 = 0
+    for i in 0..n_rows {
+        let o = rows.off[i].to_u64()
+        let l = rows.len[i].to_u64()
+        for j in 0..l {
+            let b = pay[o + j]
+            let code: u32 = if b == 'A' {
+                0
+            } else if b == 'C' {
+                1
+            } else if b == 'G' {
+                2
+            } else if b == 'T' {
+                3
+            } else if b == 'N' {
+                4
+            } else {
+                return false
+            }
+            if have == 0 {
+                acc = code
+                have = 1
+            } else {
+                packed.push_byte(((acc << 4) | code).to_u8())
+                acc = 0
+                have = 0
+            }
+        }
+    }
+    if have == 1 {
+        packed.push_byte((acc << 4).to_u8())
+    }
+    let sc = ontzip.bam.zstd.compress_bytes(packed.view_of(), ZSTD_LEVEL)
+    if sc.len() == 0 && packed.len() > 0 {
+        return false
+    }
+    out.push_u32_le(len_comp.len().to_u32())
+    out.push_bytes(len_comp.view_of())
+    out.push_u64_le(packed.len())
+    out.push_u64_le(sc.len())
+    out.push_bytes(sc.view_of())
+    true
+}
+
+fn dec_seq(comp: [u8], n_rows: u64, raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 4 {
+        fail .Truncated
+    }
+    let lcl = ontzip.container.read_u32_le(comp, 0).to_u64()
+    if 4 + lcl + 16 > comp.len() {
+        fail .Truncated
+    }
+    let d = ontzip.vcf.rans.RangeDec.init(comp[4..4 + lcl])
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let lm = len_model_new()
+    let lens: Vec<u64> = Vec.new()
+    let total: u64 = 0
+    for _ in 0..n_rows {
+        let l = dec_len(mut lm, mut d, recip)?
+        if total > raw_len || l > raw_len - total {
+            fail .Invalid { reason: "seq length" }
+        }
+        lens.push(l)
+        total += l
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "seq len range" }
+    }
+    if n_rows > raw_len / 4 || raw_len != n_rows * 4 + total {
+        fail .Invalid { reason: "seq raw len" }
+    }
+    let packed_len = ontzip.container.read_u64_le(comp, 4 + lcl)
+    let sc_len = ontzip.container.read_u64_le(comp, 4 + lcl + 8)
+    let sc_off = 4 + lcl + 16
+    if sc_len > comp.len() - sc_off {
+        fail .Truncated
+    }
+    if packed_len != (total + 1) / 2 || packed_len > raw_len {
+        fail .Invalid { reason: "seq packed len" }
+    }
+    let packed = ontzip.bam.zstd.decompress_bytes(comp[sc_off..sc_off + sc_len], packed_len) ?? { fail .Invalid { reason: "seq zstd" } }
+    if packed.len() != (total + 1) / 2 {
+        fail .Invalid { reason: "seq packed len" }
+    }
+    let pb = packed.view_of()
+    let bi: u64 = 0
+    for i in 0..n_rows {
+        let l = lens[i]
+        out.push_u32_le(l.to_u32())
+        for _ in 0..l {
+            let byte = pb[bi >> 1]
+            let code: u32 = if (bi & 1) == 0 {
+                (byte >> 4).to_u32()
+            } else {
+                (byte & 15).to_u32()
+            }
+            bi += 1
+            let b: u8 = if code == 0 {
+                'A'
+            } else if code == 1 {
+                'C'
+            } else if code == 2 {
+                'G'
+            } else if code == 3 {
+                'T'
+            } else if code == 4 {
+                'N'
+            } else {
+                fail .Invalid { reason: "seq code" }
+            }
+            out.push_byte(b)
+        }
+    }
+    if bi != total {
+        fail .Invalid { reason: "seq total" }
+    }
+}
+
+// ---------- int64 delta + bucket/extra bits ----------
+
+struct IntModel {
+    bucket: ontzip.vcf.rans.TreeModel,
+    extra: ontzip.vcf.rans.BitModel,
+    prev_bucket: u32,
+}
+
+fn int_model_new() -> IntModel {
+    IntModel {
+        bucket: ontzip.vcf.rans.TreeModel.new(8, 7, COUNT_LIMIT),
+        extra: ontzip.vcf.rans.BitModel.new(4096, COUNT_LIMIT),
+        prev_bucket: 0,
+    }
+}
+
+@overflow(wrap)
+fn enc_int_delta(pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> bool {
+    if pay.len() != n_rows * 8 {
+        return false
+    }
+    let e = ontzip.vcf.rans.RangeEnc.new()
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let m = int_model_new()
+    let prev: i64 = 0
+    for i in 0..n_rows {
+        let v = ontzip.container.read_u64_le(pay, i * 8).to_i64()
+        let delta = v - prev
+        let u = zigzag(delta)
+        let bucket = bit_length(u)
+        m.bucket.enc(mut e, recip, std.num.min(m.prev_bucket, 7).to_u64(), bucket)
+        if bucket >= 2 {
+            let extra = u - (1u64 << (bucket - 1))
+            let eb = bucket - 1
+            for j in 0..eb {
+                let bit = ((extra >> (eb - 1 - j)) & 1).to_u8()
+                m.extra.enc(mut e, recip, (std.num.min(bucket, 63) * 64 + std.num.min(j, 63)).to_u64(), bit)
+            }
+        }
+        m.prev_bucket = bucket
+        prev = v
+    }
+    out.push_bytes(e.finish().view_of())
+    true
+}
+
+@overflow(wrap)
+fn dec_int_delta(comp: [u8], n_rows: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let d = ontzip.vcf.rans.RangeDec.init(comp)
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let m = int_model_new()
+    let prev: i64 = 0
+    for _ in 0..n_rows {
+        let bucket = m.bucket.dec(mut d, recip, std.num.min(m.prev_bucket, 7).to_u64())
+        if bucket > 64 {
+            fail .Invalid { reason: "int delta bucket" }
+        }
+        let u: u64 = if bucket == 0 {
+            0
+        } else if bucket == 1 {
+            1
+        } else {
+            let eb = bucket - 1
+            let extra: u64 = 0
+            for j in 0..eb {
+                let bit = m.extra.dec(mut d, recip, (std.num.min(bucket, 63) * 64 + std.num.min(j, 63)).to_u64()).to_u64()
+                extra = (extra << 1) | bit
+            }
+            (1u64 << (bucket - 1)) + extra
+        }
+        m.prev_bucket = bucket
+        let delta = unzigzag(u)
+        let v = prev + delta
+        prev = v
+        out.push_u64_le(v.to_u64())
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "int delta range" }
+    }
+}
+
+// ---------- int64 dictionary ----------
+
+fn enc_int_dict(pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> bool {
+    if pay.len() != n_rows * 8 {
+        return false
+    }
+    let cap = next_pow2(n_rows * 2 + 16)
+    let table: Vec<u32> = Vec.filled<u32>(cap, NO_ID)
+    let vals: Vec<i64> = Vec.new()
+    let ids: Vec<u32> = Vec.with_capacity(n_rows)
+    for i in 0..n_rows {
+        let v = ontzip.container.read_u64_le(pay, i * 8).to_i64()
+        let h = mix64(v.to_u64())
+        let slot = h & (cap - 1)
+        let probe = slot
+        let found: u32 = NO_ID
+        loop {
+            let e = table[probe]
+            if e == NO_ID {
+                break
+            }
+            if vals[e] == v {
+                found = e
+                break
+            }
+            probe = (probe + 1) & (cap - 1)
+        }
+        if found == NO_ID {
+            if vals.len() >= 65536 {
+                return false
+            }
+            let id = vals.len().to_u32()
+            vals.push(v)
+            table[probe] = id
+            ids.push(id)
+        } else {
+            ids.push(found)
+        }
+    }
+    let n_dict = vals.len()
+    if n_dict == 0 || (n_dict * 2 > n_rows && n_rows > 16) {
+        return false
+    }
+    out.push_u32_le(n_dict.to_u32())
+    for i in 0..n_dict {
+        out.push_u64_le(vals[i].to_u64())
+    }
+    let e = ontzip.vcf.rans.RangeEnc.new()
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let nbits = ceil_log2(n_dict)
+    let tm = ontzip.vcf.rans.TreeModel.new(1, nbits, COUNT_LIMIT)
+    for i in 0..n_rows {
+        tm.enc(mut e, recip, 0, ids[i])
+    }
+    let idx = e.finish()
+    out.push_u32_le(idx.len().to_u32())
+    out.push_bytes(idx.view_of())
+    true
+}
+
+fn dec_int_dict(comp: [u8], n_rows: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if comp.len() < 4 {
+        fail .Truncated
+    }
+    let n_dict = ontzip.container.read_u32_le(comp, 0).to_u64()
+    if n_dict > 65536 || n_dict > n_rows {
+        fail .Invalid { reason: "int dict size" }
+    }
+    if 4 + n_dict * 8 + 4 > comp.len() {
+        fail .Truncated
+    }
+    let vals: Vec<i64> = Vec.with_capacity(n_dict)
+    for i in 0..n_dict {
+        vals.push(ontzip.container.read_u64_le(comp, 4 + i * 8).to_i64())
+    }
+    let idx_len = ontzip.container.read_u32_le(comp, 4 + n_dict * 8).to_u64()
+    let idx_off = 4 + n_dict * 8 + 4
+    if idx_len > comp.len() - idx_off {
+        fail .Truncated
+    }
+    let d = ontzip.vcf.rans.RangeDec.init(comp[idx_off..idx_off + idx_len])
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let nbits = ceil_log2(n_dict)
+    let tm = ontzip.vcf.rans.TreeModel.new(1, nbits, COUNT_LIMIT)
+    for _ in 0..n_rows {
+        let id = tm.dec(mut d, recip, 0).to_u64()
+        if id >= n_dict {
+            fail .Invalid { reason: "int dict id" }
+        }
+        out.push_u64_le(vals[id].to_u64())
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "int dict range" }
+    }
+}
+
+// ---------- bool bitpack + zstd ----------
+
+fn enc_bool(pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC } {
+    if pay.len() != n_rows {
+        return false
+    }
+    let packed_len = (n_rows + 7) / 8
+    let packed = std.bytes.Bytes.with_capacity(packed_len)
+    for _ in 0..packed_len {
+        packed.push_byte(0)
+    }
+    for i in 0..n_rows {
+        if (pay[i] & 1) != 0 {
+            let idx = i >> 3
+            let bit = (i & 7).to_u8()
+            packed.set(idx, packed.byte(idx) | (1u8 << bit))
+        }
+    }
+    let sc = ontzip.bam.zstd.compress_bytes(packed.view_of(), ZSTD_LEVEL)
+    if sc.len() == 0 && packed.len() > 0 {
+        return false
+    }
+    out.push_bytes(sc.view_of())
+    true
+}
+
+fn dec_bool(comp: [u8], n_rows: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let packed_len = (n_rows + 7) / 8
+    let packed = ontzip.bam.zstd.decompress_bytes(comp, packed_len) ?? { fail .Invalid { reason: "bool zstd" } }
+    let pb = packed.view_of()
+    for i in 0..n_rows {
+        let byte = pb[i >> 3]
+        let bit = (byte >> (i & 7).to_u8()) & 1
+        out.push_byte(bit)
+    }
+}
+
+// ---------- column method selection ----------
+
+fn zstd_cand(src: [u8]) -> Option<std.bytes.Bytes> needs { ontzip.bam.zstd.ZstdC } {
+    let c = ontzip.bam.zstd.compress_bytes(src, ZSTD_LEVEL)
+    if c.len() == 0 && src.len() > 0 {
+        return .None
+    }
+    .Some(c)
+}
+
+fn encode_column(typ: u8, name: [u8], pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> u8 needs { ontzip.bam.zstd.ZstdC } {
+    let method: u8 = M_RAW
+    out.push_bytes(pay)
+    if typ == T_STRING {
+        let seq_name = has_ci(name, b"seq")
+        let qual_name = has_ci(name, b"qual")
+        let is_seq = seq_name || (!qual_name && looks_dna(pay, n_rows))
+        let is_qual = qual_name || (!seq_name && !is_seq && looks_qual(pay, n_rows))
+        if is_seq {
+            let cand = std.bytes.Bytes.new()
+            if enc_seq(pay, n_rows, mut cand) {
+                if cand.len() < out.len() {
+                    method = M_SEQ
+                    out.clear()
+                    out.push_bytes(cand.view_of())
+                }
+            } else {
+                match zstd_cand(pay) {
+                    .Some(zc) => {
+                        if zc.len() < out.len() {
+                            method = M_ZSTD
+                            out.clear()
+                            out.push_bytes(zc.view_of())
+                        }
+                    },
+                    .None => (),
+                }
+            }
+        } else if is_qual {
+            let cand = std.bytes.Bytes.new()
+            if enc_qual(pay, n_rows, mut cand) {
+                if cand.len() < out.len() {
+                    method = M_QUAL
+                    out.clear()
+                    out.push_bytes(cand.view_of())
+                }
+            }
+            if pay.len() < 16_000_000 {
+                match zstd_cand(pay) {
+                    .Some(zc) => {
+                        if zc.len() < out.len() {
+                            method = M_ZSTD
+                            out.clear()
+                            out.push_bytes(zc.view_of())
+                        }
+                    },
+                    .None => (),
+                }
+            }
+        } else {
+            let cand = std.bytes.Bytes.new()
+            if enc_str_dict(pay, n_rows, mut cand) {
+                if cand.len() < out.len() {
+                    method = M_STR_DICT
+                    out.clear()
+                    out.push_bytes(cand.view_of())
+                }
+            }
+            let cand2 = std.bytes.Bytes.new()
+            if enc_str_order1(pay, n_rows, mut cand2) {
+                if cand2.len() < out.len() {
+                    method = M_STR_ORDER1
+                    out.clear()
+                    out.push_bytes(cand2.view_of())
+                }
+            }
+            match zstd_cand(pay) {
+                .Some(zc) => {
+                    if zc.len() < out.len() {
+                        method = M_ZSTD
+                        out.clear()
+                        out.push_bytes(zc.view_of())
+                    }
+                },
+                .None => (),
+            }
+        }
+    } else if typ == T_INT64 {
+        let cand = std.bytes.Bytes.new()
+        if enc_int_delta(pay, n_rows, mut cand) {
+            if cand.len() < out.len() {
+                method = M_INT_DELTA
+                out.clear()
+                out.push_bytes(cand.view_of())
+            }
+        }
+        let cand2 = std.bytes.Bytes.new()
+        if enc_int_dict(pay, n_rows, mut cand2) {
+            if cand2.len() < out.len() {
+                method = M_INT_DICT
+                out.clear()
+                out.push_bytes(cand2.view_of())
+            }
+        }
+        if pay.len() < 16_000_000 {
+            match zstd_cand(pay) {
+                .Some(zc) => {
+                    if zc.len() < out.len() {
+                        method = M_ZSTD
+                        out.clear()
+                        out.push_bytes(zc.view_of())
+                    }
+                },
+                .None => (),
+            }
+        }
+    } else if typ == T_BOOL {
+        let cand = std.bytes.Bytes.new()
+        if enc_bool(pay, n_rows, mut cand) {
+            if cand.len() < out.len() {
+                method = M_BOOL
+                out.clear()
+                out.push_bytes(cand.view_of())
+            }
+        }
+        match zstd_cand(pay) {
+            .Some(zc) => {
+                if zc.len() < out.len() {
+                    method = M_ZSTD
+                    out.clear()
+                    out.push_bytes(zc.view_of())
+                }
+            },
+            .None => (),
+        }
+    } else {
+        match zstd_cand(pay) {
+            .Some(zc) => {
+                if zc.len() < out.len() {
+                    method = M_ZSTD
+                    out.clear()
+                    out.push_bytes(zc.view_of())
+                }
+            },
+            .None => (),
+        }
+    }
+    method
+}
+
+fn decode_column(m: u8, typ: u8, comp: [u8], raw_len: u64, n_rows: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if raw_len > MAX_TABLE_RAW {
+        fail .TooLarge
+    }
+    if typ == T_STRING || typ == T_BINARY {
+        if n_rows > raw_len / 4 {
+            fail .Invalid { reason: "table n_rows" }
+        }
+    } else if typ == T_INT64 || typ == T_DOUBLE {
+        if n_rows > raw_len / 8 || raw_len != n_rows * 8 {
+            fail .Invalid { reason: "table int len" }
+        }
+    } else if typ == T_BOOL {
+        if raw_len != n_rows {
+            fail .Invalid { reason: "table bool len" }
+        }
+    } else {
+        fail .Invalid { reason: "table type" }
+    }
+    if m == M_RAW {
+        out.push_bytes(comp)
+        return
+    }
+    if m == M_ZSTD {
+        let d = ontzip.bam.zstd.decompress_bytes(comp, raw_len) ?? { fail .Invalid { reason: "column zstd" } }
+        out.push_bytes(d.view_of())
+        return
+    }
+    if m == M_STR_DICT {
+        if typ != T_STRING {
+            fail .Invalid { reason: "column method type" }
+        }
+        dec_str_dict(comp, n_rows, raw_len, mut out)?
+        return
+    }
+    if m == M_STR_ORDER1 {
+        if typ != T_STRING {
+            fail .Invalid { reason: "column method type" }
+        }
+        dec_str_order1(comp, n_rows, raw_len, mut out)?
+        return
+    }
+    if m == M_INT_DELTA {
+        if typ != T_INT64 {
+            fail .Invalid { reason: "column method type" }
+        }
+        dec_int_delta(comp, n_rows, mut out)?
+        return
+    }
+    if m == M_INT_DICT {
+        if typ != T_INT64 {
+            fail .Invalid { reason: "column method type" }
+        }
+        dec_int_dict(comp, n_rows, mut out)?
+        return
+    }
+    if m == M_QUAL {
+        if typ != T_STRING {
+            fail .Invalid { reason: "column method type" }
+        }
+        dec_qual(comp, n_rows, raw_len, mut out)?
+        return
+    }
+    if m == M_SEQ {
+        if typ != T_STRING {
+            fail .Invalid { reason: "column method type" }
+        }
+        dec_seq(comp, n_rows, raw_len, mut out)?
+        return
+    }
+    if m == M_BOOL {
+        if typ != T_BOOL {
+            fail .Invalid { reason: "column method type" }
+        }
+        dec_bool(comp, n_rows, mut out)?
+        return
+    }
+    fail .Invalid { reason: "column method" }
+}
+
+// ---------- FASTQ reconstruction ----------
+
+fn find_col(raw: [u8], pqt: Pqt, name: [u8]) -> u64 {
+    for i in 0..pqt.n_cols {
+        let c = pqt.cols[i]
+        if c.name_len == name.len() && std.bytes.eq(raw[c.name_off..c.name_off + c.name_len], name) {
+            return i
+        }
+    }
+    NO_ID.to_u64()
+}
+
+fn build_fastq(raw: [u8], pqt: Pqt) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+    if pqt.n_cols != 3 {
+        fail .Invalid { reason: "fastq schema" }
+    }
+    let i_name = find_col(raw, pqt, b"name")
+    let i_seq = find_col(raw, pqt, b"seq")
+    let i_qual = find_col(raw, pqt, b"qual")
+    if i_name == NO_ID.to_u64() || i_seq == NO_ID.to_u64() || i_qual == NO_ID.to_u64() {
+        fail .Invalid { reason: "fastq schema" }
+    }
+    if pqt.cols[i_name].typ != T_STRING || pqt.cols[i_seq].typ != T_STRING || pqt.cols[i_qual].typ != T_STRING {
+        fail .Invalid { reason: "fastq types" }
+    }
+    let cn = pqt.cols[i_name]
+    let cs = pqt.cols[i_seq]
+    let cq = pqt.cols[i_qual]
+    let pn = raw[cn.pay_off..cn.pay_off + cn.pay_len]
+    let ps = raw[cs.pay_off..cs.pay_off + cs.pay_len]
+    let pq = raw[cq.pay_off..cq.pay_off + cq.pay_len]
+    let rn = parse_str_rows(pn, pqt.n_rows) ?? { fail .Invalid { reason: "fastq name" } }
+    let rs = parse_str_rows(ps, pqt.n_rows) ?? { fail .Invalid { reason: "fastq seq" } }
+    let rq = parse_str_rows(pq, pqt.n_rows) ?? { fail .Invalid { reason: "fastq qual" } }
+    let out = std.bytes.Bytes.with_capacity(pn.len() + ps.len() + pq.len() + pqt.n_rows * 4 + 64)
+    for i in 0..pqt.n_rows {
+        let no = rn.off[i].to_u64()
+        let nl = rn.len[i].to_u64()
+        let so = rs.off[i].to_u64()
+        let sl = rs.len[i].to_u64()
+        let qo = rq.off[i].to_u64()
+        let ql = rq.len[i].to_u64()
+        if sl != ql {
+            fail .Invalid { reason: "fastq seq/qual len" }
+        }
+        for j in 0..nl {
+            let b = pn[no + j]
+            if b == '\n' || b == '\r' {
+                fail .Invalid { reason: "fastq name newline" }
+            }
+        }
+        for j in 0..sl {
+            let b = ps[so + j]
+            if b == '\n' || b == '\r' {
+                fail .Invalid { reason: "fastq seq newline" }
+            }
+        }
+        for j in 0..ql {
+            let b = pq[qo + j]
+            if b == '\n' || b == '\r' {
+                fail .Invalid { reason: "fastq qual newline" }
+            }
+        }
+        out.push_byte('@')
+        out.push_bytes(pn[no..no + nl])
+        out.push_byte('\n')
+        out.push_bytes(ps[so..so + sl])
+        out.push_byte('\n')
+        out.push_byte('+')
+        out.push_byte('\n')
+        out.push_bytes(pq[qo..qo + ql])
+        out.push_byte('\n')
+    }
+    out
+}
+
+fn is_fastq_schema(raw: [u8], pqt: Pqt) -> bool {
+    if pqt.n_cols != 3 {
+        return false
+    }
+    let i_name = find_col(raw, pqt, b"name")
+    let i_seq = find_col(raw, pqt, b"seq")
+    let i_qual = find_col(raw, pqt, b"qual")
+    if i_name == NO_ID.to_u64() || i_seq == NO_ID.to_u64() || i_qual == NO_ID.to_u64() {
+        return false
+    }
+    pqt.cols[i_name].typ == T_STRING && pqt.cols[i_seq].typ == T_STRING && pqt.cols[i_qual].typ == T_STRING
+}
+
+// ---------- archive encode / decode ----------
+
+pub fn encode_pqtz(raw: [u8], mut out: std.bytes.Bytes, mode_req: u8) -> u8 needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let pqt = parse_pqt(raw)?
+    let mode: u8 = if mode_req == MODE_FASTQ {
+        MODE_FASTQ
+    } else if mode_req == MODE_COLUMNAR {
+        MODE_COLUMNAR
+    } else if is_fastq_schema(raw, pqt) {
+        MODE_FASTQ
+    } else {
+        MODE_COLUMNAR
+    }
+    out.clear()
+    out.push_bytes(PQTZ_MAGIC)
+    out.push_byte(PQTZ_VERSION)
+    out.push_byte(mode)
+    out.push_u64_le(pqt.n_rows)
+    out.push_u32_le(pqt.n_cols.to_u32())
+    for i in 0..pqt.n_cols {
+        let c = pqt.cols[i]
+        out.push_u16_le(c.name_len.to_u16())
+        out.push_bytes(raw[c.name_off..c.name_off + c.name_len])
+        out.push_byte(c.typ)
+    }
+    out.push_u32_le(ontzip.checksum.crc32c(out.view_of()))
+    if mode == MODE_FASTQ {
+        let fastq = build_fastq(raw, pqt)?
+        let comp = std.bytes.Bytes.new()
+        ontzip.fastq.codec.encode_into(fastq.view_of(), mut comp)?
+        let m0 = out.len()
+        out.push_u64_le(fastq.len())
+        out.push_u64_le(comp.len())
+        out.push_u32_le(ontzip.checksum.crc32c(fastq.view_of()))
+        out.push_u32_le(ontzip.checksum.crc32c(out.view_of()[m0..out.len()]))
+        out.push_bytes(comp.view_of())
+    } else {
+        for i in 0..pqt.n_cols {
+            let c = pqt.cols[i]
+            let pay = raw[c.pay_off..c.pay_off + c.pay_len]
+            let comp = std.bytes.Bytes.new()
+            let m = encode_column(c.typ, raw[c.name_off..c.name_off + c.name_len], pay, pqt.n_rows, mut comp)
+            let m0 = out.len()
+            out.push_byte(m)
+            out.push_u64_le(c.pay_len)
+            out.push_u64_le(comp.len())
+            out.push_u32_le(ontzip.checksum.crc32c(pay))
+            out.push_u32_le(ontzip.checksum.crc32c(out.view_of()[m0..out.len()]))
+            out.push_bytes(comp.view_of())
+        }
+    }
+    mode
+}
+
+pub fn decode_pqtz(comp: [u8], mut out: std.bytes.Bytes) -> u8 needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 18 || !std.bytes.eq(comp[0..4], PQTZ_MAGIC) {
+        fail .BadMagic
+    }
+    let ver = comp[4]
+    if ver != PQTZ_VERSION {
+        fail .BadVersion { version: ver }
+    }
+    let mode = comp[5]
+    if mode != MODE_COLUMNAR && mode != MODE_FASTQ {
+        fail .Invalid { reason: "pqtz mode" }
+    }
+    let n_rows = ontzip.container.read_u64_le(comp, 6)
+    if n_rows > MAX_TABLE_ROWS {
+        fail .TooLarge
+    }
+    let n_cols = ontzip.container.read_u32_le(comp, 14).to_u64()
+    if n_cols > 65535 {
+        fail .Invalid { reason: "pqtz n_cols" }
+    }
+    let pos: u64 = 18
+    let names_off: Vec<u64> = Vec.with_capacity(n_cols)
+    let names_len: Vec<u64> = Vec.with_capacity(n_cols)
+    let types: Vec<u8> = Vec.with_capacity(n_cols)
+    for _ in 0..n_cols {
+        if pos + 2 > comp.len() {
+            fail .Truncated
+        }
+        let nl = ontzip.container.read_u16_le(comp, pos).to_u64()
+        pos += 2
+        if pos + nl + 1 > comp.len() {
+            fail .Truncated
+        }
+        names_off.push(pos)
+        names_len.push(nl)
+        pos += nl
+        types.push(comp[pos])
+        pos += 1
+    }
+    if pos + 4 > comp.len() {
+        fail .Truncated
+    }
+    let hdr_crc = ontzip.container.read_u32_le(comp, pos)
+    if ontzip.checksum.crc32c(comp[0..pos]) != hdr_crc {
+        fail .ChecksumMismatch
+    }
+    pos += 4
+    out.clear()
+    out.push_bytes(PQT_MAGIC)
+    out.push_u64_le(n_rows)
+    out.push_u32_le(n_cols.to_u32())
+    for i in 0..n_cols {
+        out.push_u16_le(names_len[i].to_u16())
+        out.push_bytes(comp[names_off[i]..names_off[i] + names_len[i]])
+        out.push_byte(types[i])
+    }
+    if mode == MODE_FASTQ {
+        if n_cols != 3 {
+            fail .Invalid { reason: "fastq schema" }
+        }
+        if pos + 24 > comp.len() {
+            fail .Truncated
+        }
+        let m0 = pos
+        let raw_len = ontzip.container.read_u64_le(comp, pos)
+        pos += 8
+        let clen = ontzip.container.read_u64_le(comp, pos)
+        pos += 8
+        let crc = ontzip.container.read_u32_le(comp, pos)
+        pos += 4
+        let meta_crc = ontzip.container.read_u32_le(comp, pos)
+        pos += 4
+        if ontzip.checksum.crc32c(comp[m0..m0 + 20]) != meta_crc {
+            fail .ChecksumMismatch
+        }
+        if raw_len > MAX_TABLE_RAW {
+            fail .TooLarge
+        }
+        if clen > comp.len() - pos {
+            fail .Truncated
+        }
+        let fastq = std.bytes.Bytes.new()
+        ontzip.fastq.codec.decode_into(comp[pos..pos + clen], raw_len, mut fastq)?
+        pos += clen
+        if fastq.len() != raw_len {
+            fail .Invalid { reason: "fastq len" }
+        }
+        if ontzip.checksum.crc32c(fastq.view_of()) != crc {
+            fail .ChecksumMismatch
+        }
+        let i_name: u64 = NO_ID.to_u64()
+        let i_seq: u64 = NO_ID.to_u64()
+        let i_qual: u64 = NO_ID.to_u64()
+        for i in 0..n_cols {
+            if types[i] != T_STRING {
+                fail .Invalid { reason: "fastq types" }
+            }
+            let nm = comp[names_off[i]..names_off[i] + names_len[i]]
+            if std.bytes.eq(nm, b"name") {
+                i_name = i
+            } else if std.bytes.eq(nm, b"seq") {
+                i_seq = i
+            } else if std.bytes.eq(nm, b"qual") {
+                i_qual = i
+            }
+        }
+        if i_name == NO_ID.to_u64() || i_seq == NO_ID.to_u64() || i_qual == NO_ID.to_u64() {
+            fail .Invalid { reason: "fastq schema" }
+        }
+        let pay_name = std.bytes.Bytes.new()
+        let pay_seq = std.bytes.Bytes.new()
+        let pay_qual = std.bytes.Bytes.new()
+        let fq = fastq.view_of()
+        let p: u64 = 0
+        let rows: u64 = 0
+        while p < fq.len() {
+            if fq[p] != '@' {
+                fail .Invalid { reason: "fastq @" }
+            }
+            p += 1
+            let ns = p
+            while p < fq.len() && fq[p] != '\n' {
+                p += 1
+            }
+            if p >= fq.len() {
+                fail .Truncated
+            }
+            let nl = p - ns
+            p += 1
+            let ss = p
+            while p < fq.len() && fq[p] != '\n' {
+                p += 1
+            }
+            if p >= fq.len() {
+                fail .Truncated
+            }
+            let sl = p - ss
+            p += 1
+            let ps = p
+            while p < fq.len() && fq[p] != '\n' {
+                p += 1
+            }
+            if p >= fq.len() {
+                fail .Truncated
+            }
+            let pl = p - ps
+            p += 1
+            if pl != 1 || fq[ps] != '+' {
+                fail .Invalid { reason: "fastq plus" }
+            }
+            let qs = p
+            while p < fq.len() && fq[p] != '\n' {
+                p += 1
+            }
+            if p >= fq.len() {
+                fail .Truncated
+            }
+            let ql = p - qs
+            p += 1
+            if sl != ql {
+                fail .Invalid { reason: "fastq seq/qual len" }
+            }
+            pay_name.push_u32_le(nl.to_u32())
+            pay_name.push_bytes(fq[ns..ns + nl])
+            pay_seq.push_u32_le(sl.to_u32())
+            pay_seq.push_bytes(fq[ss..ss + sl])
+            pay_qual.push_u32_le(ql.to_u32())
+            pay_qual.push_bytes(fq[qs..qs + ql])
+            rows += 1
+        }
+        if rows != n_rows {
+            fail .Invalid { reason: "fastq rows" }
+        }
+        for i in 0..n_cols {
+            let pay = if i == i_name {
+                pay_name
+            } else if i == i_seq {
+                pay_seq
+            } else {
+                pay_qual
+            }
+            out.push_u64_le(pay.len())
+            out.push_bytes(pay.view_of())
+        }
+    } else if mode == MODE_COLUMNAR {
+        for i in 0..n_cols {
+            if pos + 1 + 8 + 8 + 4 + 4 > comp.len() {
+                fail .Truncated
+            }
+            let m0 = pos
+            let m = comp[pos]
+            pos += 1
+            let raw_len = ontzip.container.read_u64_le(comp, pos)
+            pos += 8
+            let clen = ontzip.container.read_u64_le(comp, pos)
+            pos += 8
+            let crc = ontzip.container.read_u32_le(comp, pos)
+            pos += 4
+            let meta_crc = ontzip.container.read_u32_le(comp, pos)
+            pos += 4
+            if ontzip.checksum.crc32c(comp[m0..m0 + 21]) != meta_crc {
+                fail .ChecksumMismatch
+            }
+            if raw_len > MAX_TABLE_RAW {
+                fail .TooLarge
+            }
+            if clen > comp.len() - pos {
+                fail .Truncated
+            }
+            let cslice = comp[pos..pos + clen]
+            pos += clen
+            let pay = std.bytes.Bytes.new()
+            decode_column(m, types[i], cslice, raw_len, n_rows, mut pay)?
+            if pay.len() != raw_len {
+                fail .Invalid { reason: "column len" }
+            }
+            if ontzip.checksum.crc32c(pay.view_of()) != crc {
+                fail .ChecksumMismatch
+            }
+            out.push_u64_le(raw_len)
+            out.push_bytes(pay.view_of())
+        }
+    } else {
+        fail .Invalid { reason: "pqtz mode" }
+    }
+    if pos != comp.len() {
+        fail .Invalid { reason: "pqtz trailing" }
+    }
+    mode
+}

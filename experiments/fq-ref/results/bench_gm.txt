@@ -1,0 +1,16 @@
+bench: /tmp/gm.fastq
+codec: fastq+ref (requested)
+ref_hash: 7335032209201247766
+ref_len: 64444167
+ref_contigs: 1
+ref_records: mapped=313 unmapped=3573 total=3886
+block_size: 8388608
+blocks: 30
+raw_bytes: 246637171
+container_bytes: 87195811
+ratio: 2.829x
+codec_blocks: store=0 signal=0 fastq=30 delta=0
+single_thread: enc 27.5 MB/s, dec 345.1 MB/s
+multi_thread (4): enc 86.9 MB/s, dec 1172.2 MB/s
+peak_rss: 1426.6 MB
+round_trip: OK (CRC32C + XXH64 + memcmp)

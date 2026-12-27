@@ -1,13 +1,17 @@
 # ONTZ benchmark leaderboard
 
-Generated: 2026-12-26T05:23:27Z by `tools/bench.py`.
+Generated: 2026-12-27T05:53:15Z by `tools/bench.py`.
 
-Host: Apple M4 Pro (12 cores, arm64), macOS-27.2.1-arm64-arm-64bit; Python 3.12.11; Blood v0.0.23; zstd CLI 1.6.0; Apple gzip 487.40.2.
+Host: Apple M4 Pro (12 cores, arm64), macOS-27.2.1-arm64-arm-64bit-Mach-O; Python 3.14.4; Blood v0.0.23; zstd CLI 1.6.0; Apple gzip 487.40.2.
 
 ## Corpus
 
 - **Signal**: `corpora/signal_subset.ontr` — 242 reads, 69,097,518 samples, 138,195,036 raw sample bytes (ONTR file 138,208,120 B; 54 B per-read header). SHA-256 file `b647f6ca…`, samples `af9c2435…`.
 - **FASTQ**: `corpora/gm24631_271.fastq.gz` — 3,886 records, 123,012,560 bases, 246,637,171 raw bytes (111,565,984 gzip bytes). SHA-256 raw `417e1b94…`.
+- **Wave 2 FASTQ (Zymo gut mock)**: `corpora/wave2/zymo_gut_200k.fastq.gz` — 200,000 records, 317,695,885 bases, 711,760,223 raw bytes (284,634,034 gzip bytes), mean read 1,588.5 bp. SHA-256 raw `4fb5bda6…`.
+- **Wave 2 FASTQ (16S amplicon)**: `corpora/wave2/bact_16s_barcode05.fastq` — 334,571 records, 512,598,331 bases, 1,039,248,644 raw bytes, mean read 1,532.1 bp. SHA-256 raw `d8ea3349…`.
+- **Wave 2 aligned BAM (chr20)**: `demo_tumor.bam` 207,601,904 B (14,990 records, 224,493,646 bases, SAM 502,302,551 B); `demo_normal.bam` 90,012,452 B (7,642 records, 97,084,654 bases, SAM 214,747,664 B); `demo.bam` 69,977,139 B (6,632 records, 71,428,107 bases, SAM 168,655,732 B; chr6/chr20/chrM). References: `chr20.fna` 65,518,244 B (md5 `b18e6c53…`), `demo.fasta` 238,627,688 B.
+- **Wave 2 POD5**: `plasmid_556.pod5` 556,222,416 B (208 reads, 654,130,945 samples, 1,308,261,890 raw int16 bytes); `chrom_acc_576.pod5` 245,311,232 B (966 reads, 282,753,070 samples, 565,506,140 raw int16 bytes).
 
 ## Methodology
 
@@ -21,12 +25,19 @@ Host: Apple M4 Pro (12 cores, arm64), macOS-27.2.1-arm64-arm-64bit; Python 3.12.
 
 ## Headline results
 
+- **signal** `sig-neural` (in-memory): 55,737,508 B = 6.4532 bits/sample (0.8066 B/sample); 6.84% below VBZ (59,830,803 B); 1T enc 20.9 / dec 18.5 MB/s; 8T enc 20.9 / dec 18.5 MB/s; peak RSS 319.0 MiB; round-trip PASS (sha256).
+- **signal** `ontz-signal-scm2` (in-memory): 56,055,846 B = 6.4901 bits/sample (0.8113 B/sample); 6.31% below VBZ (59,830,803 B); 1T enc 26.7 / dec 217.3 MB/s; peak RSS 415.0 MiB; round-trip PASS (sha256).
+- **signal** `ontz-signal-scm2-64m` (in-memory): 56,092,001 B = 6.4942 bits/sample (0.8118 B/sample); 6.25% below VBZ (59,830,803 B); 1T enc 25.9 / dec 183.6 MB/s; 4T enc 25.9 / dec 183.6 MB/s; peak RSS 208.3 MiB; round-trip PASS (sha256).
+- **signal** `ontz-signal-scm2-v6-64m` (in-memory): 56,092,001 B = 6.4942 bits/sample (0.8118 B/sample); 6.25% below VBZ (59,830,803 B); 1T enc — / dec 203.0 MB/s; peak RSS —; round-trip PASS (sha256).
+- **signal** `ontz-signal-scm3-64m` (in-memory): 56,092,001 B = 6.4942 bits/sample (0.8118 B/sample); 6.25% below VBZ (59,830,803 B); 1T enc — / dec 185.0 MB/s; peak RSS —; round-trip PASS (sha256).
 - **signal** `ontzip-signal-max-64m-bench` (native): 56,113,986 B = 6.4968 bits/sample (0.8121 B/sample); 6.21% below VBZ (59,830,803 B); 1T enc 61.2 / dec 60.2 MB/s; 4T enc 120.5 / dec 116.3 MB/s; peak RSS 740.9 MiB; round-trip PASS (reported).
 - **signal** `ontzip-signal-max-64m-stream` (stream): 56,113,986 B = 6.4968 bits/sample (0.8121 B/sample); 6.21% below VBZ (59,830,803 B); 1T enc 60.9 / dec 62.3 MB/s; 4T enc 61.1 / dec 64.3 MB/s; peak RSS 198.4 MiB; round-trip PASS (sha256).
 - **signal** `ontzip-signal-max-32m-bench` (native): 56,206,151 B = 6.5075 bits/sample (0.8134 B/sample); 6.06% below VBZ (59,830,803 B); 1T enc 61.0 / dec 59.9 MB/s; 4T enc 233.0 / dec 223.9 MB/s; peak RSS 813.2 MiB; round-trip PASS (reported).
 - **signal** `ontzip-signal-max-32m-stream` (stream): 56,206,151 B = 6.5075 bits/sample (0.8134 B/sample); 6.06% below VBZ (59,830,803 B); 1T enc 60.6 / dec 57.3 MB/s; 4T enc 60.0 / dec 58.0 MB/s; peak RSS 121.9 MiB; round-trip PASS (sha256).
 - **signal** `ontzip-signal-max-8m-bench` (native): 56,273,581 B = 6.5153 bits/sample (0.8144 B/sample); 5.95% below VBZ (59,830,803 B); 1T enc 87.8 / dec 92.0 MB/s; 4T enc 312.3 / dec 350.9 MB/s; peak RSS 684.1 MiB; round-trip PASS (reported).
 - **signal** `ontzip-signal-max-8m-stream` (stream): 56,273,581 B = 6.5153 bits/sample (0.8144 B/sample); 5.95% below VBZ (59,830,803 B); 1T enc 86.9 / dec 93.8 MB/s; 8T enc 164.4 / dec 159.1 MB/s; peak RSS 35.7 MiB; round-trip PASS (sha256).
+- **signal** `ontz-signal-scm3-8m` (in-memory): 56,307,718 B = 6.5192 bits/sample (0.8149 B/sample); 5.89% below VBZ (59,830,803 B); 1T enc — / dec 166.0 MB/s; peak RSS —; round-trip PASS (sha256).
+- **signal** `ontz-signal-scm2-v6-8m` (in-memory): 56,559,437 B = 6.5484 bits/sample (0.8185 B/sample); 5.47% below VBZ (59,830,803 B); 1T enc — / dec 150.0 MB/s; 4T enc — / dec 150.0 MB/s; peak RSS —; round-trip PASS (sha256).
 - **signal** `ontzip-auto-8m-bench` (native): 56,818,260 B = 6.5783 bits/sample (0.8223 B/sample); 5.04% below VBZ (59,830,803 B); 1T enc 190.7 / dec 474.4 MB/s; 4T enc 731.3 / dec 1,601.2 MB/s; peak RSS 663.0 MiB; round-trip PASS (reported).
 - **signal** `ontzip-auto-8m-stream` (stream): 56,818,260 B = 6.5783 bits/sample (0.8223 B/sample); 5.04% below VBZ (59,830,803 B); 1T enc 183.1 / dec 514.1 MB/s; 8T enc 338.7 / dec 935.0 MB/s; peak RSS 28.1 MiB; round-trip PASS (sha256).
 - **signal** `ontzip-signal-speed-bench` (native): 57,364,988 B = 6.6416 bits/sample (0.8302 B/sample); 4.12% below VBZ (59,830,803 B); 1T enc 220.0 / dec 584.6 MB/s; 8T enc 1,370.0 / dec 2,634.1 MB/s; peak RSS 737.3 MiB; round-trip PASS (reported).
@@ -34,17 +45,24 @@ Host: Apple M4 Pro (12 cores, arm64), macOS-27.2.1-arm64-arm-64bit; Python 3.12.
 - **signal** `ontzip-signal-speed-stream-1m` (stream): 57,607,106 B = 6.6697 bits/sample (0.8337 B/sample); 3.72% below VBZ (59,830,803 B); 1T enc 212.4 / dec 694.0 MB/s; 8T enc 899.9 / dec 3,276.7 MB/s; peak RSS 12.4 MiB; round-trip PASS (sha256).
 - **signal** `ontzip-signal-rice-8m-bench` (native): 58,399,679 B = 6.7614 bits/sample (0.8452 B/sample); 2.39% below VBZ (59,830,803 B); 1T enc 146.9 / dec 256.9 MB/s; 4T enc 564.1 / dec 950.6 MB/s; peak RSS 695.0 MiB; round-trip PASS (reported).
 - **signal** `ontzip-signal-rice-8m-stream` (stream): 58,399,679 B = 6.7614 bits/sample (0.8452 B/sample); 2.39% below VBZ (59,830,803 B); 1T enc 144.6 / dec 271.7 MB/s; 8T enc 270.6 / dec 495.7 MB/s; peak RSS 28.0 MiB; round-trip PASS (sha256).
+- **fastq** `r3-learned` (in-memory): 77,826,106 B = 5.0613 bits/base; 21.27% below zstd -19 (98,851,859 B); 30.16% below gzip -9 (111,431,629 B); 1T enc 0.4 / dec 0.4 MB/s; peak RSS 661.6 MiB; round-trip PASS (sha256).
 - **fastq** `fq-cm` (pipe): 81,940,054 B = 5.3289 bits/base; 17.11% below zstd -19 (98,851,859 B); 26.47% below gzip -9 (111,431,629 B); 1T enc 3.5 / dec 3.3 MB/s; peak RSS 1.21 GiB; round-trip PASS (sha256).
 - **fastq** `ontzip-fastq-64m-fqz4-bench` (native): 82,311,743 B = 5.3531 bits/base; 16.73% below zstd -19 (98,851,859 B); 26.13% below gzip -9 (111,431,629 B); 1T enc 3.3 / dec 2.9 MB/s; 4T enc 3.3 / dec 2.9 MB/s; peak RSS —; round-trip PASS (sha256).
 - **fastq** `ontzip-fastq-32m-fqz4-bench` (native): 82,764,716 B = 5.3825 bits/base; 16.27% below zstd -19 (98,851,859 B); 25.73% below gzip -9 (111,431,629 B); 1T enc 2.6 / dec 2.1 MB/s; peak RSS —; round-trip PASS (reported).
 - **fastq** `ontzip-fastq-16m-fqz4-bench` (native): 83,059,897 B = 5.4017 bits/base; 15.98% below zstd -19 (98,851,859 B); 25.46% below gzip -9 (111,431,629 B); 1T enc 1.4 / dec 2.4 MB/s; 4T enc 5.1 / dec 4.0 MB/s; peak RSS 3.03 GiB; round-trip PASS (reported).
+- **fastq** `ontz-fqz4v2-single` (in-memory): 84,033,924 B = 5.4651 bits/base; 14.99% below zstd -19 (98,851,859 B); 24.59% below gzip -9 (111,431,629 B); 1T enc 28.2 / dec 99.0 MB/s; peak RSS 650.0 MiB; round-trip PASS (sha256).
+- **fastq** `ontz-table-fqz4` (in-memory): 84,034,202 B = 5.4651 bits/base; 14.99% below zstd -19 (98,851,859 B); 24.59% below gzip -9 (111,431,629 B); 1T enc — / dec — MB/s; peak RSS —; round-trip PASS (sha256).
 - **fastq** `fq-overlap-stream` (pipe): 84,083,779 B = 5.4683 bits/base; 14.94% below zstd -19 (98,851,859 B); 24.54% below gzip -9 (111,431,629 B); 1T enc 48.7 / dec 52.0 MB/s; peak RSS 1.25 GiB; round-trip PASS (sha256).
 - **fastq** `fq-overlap-bench` (native): 84,083,779 B = 5.4683 bits/base; 14.94% below zstd -19 (98,851,859 B); 24.54% below gzip -9 (111,431,629 B); 1T enc 49.6 / dec 54.5 MB/s; peak RSS 1.48 GiB; round-trip PASS (reported).
 - **fastq** `ontzip-fastq-64m-fqz3-bench` (native): 85,036,759 B = 5.5303 bits/base; 13.98% below zstd -19 (98,851,859 B); 23.69% below gzip -9 (111,431,629 B); 1T enc 40.4 / dec 47.4 MB/s; 4T enc 120.0 / dec 189.9 MB/s; peak RSS 2.34 GiB; round-trip PASS (reported).
 - **fastq** `fq-compete-stream` (pipe): 85,225,679 B = 5.5426 bits/base; 13.78% below zstd -19 (98,851,859 B); 23.52% below gzip -9 (111,431,629 B); 1T enc 109.2 / dec 189.0 MB/s; peak RSS 1.17 GiB; round-trip PASS (sha256).
 - **fastq** `fq-compete-bench` (native): 85,225,679 B = 5.5426 bits/base; 13.78% below zstd -19 (98,851,859 B); 23.52% below gzip -9 (111,431,629 B); 1T enc 111.3 / dec 215.6 MB/s; peak RSS 1.40 GiB; round-trip PASS (reported).
+- **fastq** `ontz-table-pqt1` (in-memory): 85,824,761 B = 5.5815 bits/base; 13.18% below zstd -19 (98,851,859 B); 22.98% below gzip -9 (111,431,629 B); 1T enc — / dec — MB/s; peak RSS —; round-trip PASS (sha256).
 - **fastq** `ontzip-fastq-16m-fqz3-bench` (native): 86,521,250 B = 5.6268 bits/base; 12.47% below zstd -19 (98,851,859 B); 22.35% below gzip -9 (111,431,629 B); 1T enc 44.5 / dec 67.7 MB/s; 4T enc 127.5 / dec 227.0 MB/s; peak RSS 1.70 GiB; round-trip PASS (reported).
 - **fastq** `ontzip-fastq-16m-fqz3-stream` (stream): 86,521,250 B = 5.6268 bits/base; 12.47% below zstd -19 (98,851,859 B); 22.35% below gzip -9 (111,431,629 B); 1T enc 43.7 / dec 67.9 MB/s; 8T enc 40.5 / dec 65.8 MB/s; peak RSS 261.4 MiB; round-trip PASS (sha256).
+- **fastq** `ontz-fqz4v2-seq-32m` (in-memory): 86,705,711 B = 5.6388 bits/base; 12.29% below zstd -19 (98,851,859 B); 22.19% below gzip -9 (111,431,629 B); 1T enc — / dec 109.6 MB/s; peak RSS —; round-trip PASS (sha256).
+- **fastq** `ontz-fqz4v2-32m` (in-memory): 86,705,712 B = 5.6388 bits/base; 12.29% below zstd -19 (98,851,859 B); 22.19% below gzip -9 (111,431,629 B); 1T enc 29.8 / dec 102.1 MB/s; peak RSS 243.4 MiB; round-trip PASS (sha256).
+- **fastq** `ontz-fastq-ref` (in-memory): 87,195,811 B = 5.6707 bits/base; 11.79% below zstd -19 (98,851,859 B); 21.75% below gzip -9 (111,431,629 B); 1T enc 86.9 / dec 1,172.2 MB/s; 4T enc 86.9 / dec 1,172.2 MB/s; peak RSS 1.39 GiB; round-trip PASS (sha256).
 - **fastq** `ontzip-fastq-8m-bench` (native): 87,700,166 B = 5.7035 bits/base; 11.28% below zstd -19 (98,851,859 B); 21.30% below gzip -9 (111,431,629 B); 1T enc 161.8 / dec 387.0 MB/s; 4T enc 586.0 / dec 1,280.8 MB/s; peak RSS 1.23 GiB; round-trip PASS (reported).
 - **fastq** `ontzip-fastq-8m-stream` (stream): 87,700,166 B = 5.7035 bits/base; 11.28% below zstd -19 (98,851,859 B); 21.30% below gzip -9 (111,431,629 B); 1T enc 157.4 / dec 424.1 MB/s; 8T enc 290.9 / dec 773.4 MB/s; peak RSS 26.5 MiB; round-trip PASS (sha256).
 
@@ -66,6 +84,37 @@ Host: Apple M4 Pro (12 cores, arm64), macOS-27.2.1-arm64-arm-64bit; Python 3.12.
 | fastq | zstd-22 | 96,890,094 | 96,890,094 | +0 | MATCH | 244.0 | 289.97 | 274.80 | 1.01 GB | 944.8 MiB | 24.5 → 9.1 |
 | fastq | gzip-9 | 111,431,629 | 111,431,629 | +0 | MATCH | 47.4 | 61.96 | 53.72 | 1.5 MiB | 1.4 MiB | 10.3 → 14.7 |
 | fastq | columnar-zstd-19 | 94,117,881 | 94,117,881 | +0 | MATCH | — | 191.49 | 187.92 | — | 235.0 MiB | 12.9 → 9.6 |
+| fastq_zymo | colord-ont-lossless | 183,765,606 | 183,765,606 | +0 | MATCH | — | 104.62 | 171.95 | — | 462.4 MiB | 20.9 → 19.1 |
+| fastq_zymo | spring-long-lossless | 207,489,536 | 207,489,536 | +0 | MATCH | — | 41.95 | 39.87 | — | 440.0 MiB | 10.8 → 20.9 |
+| fastq_zymo | zstd-22 | 209,193,546 | 209,193,546 | +0 | MATCH | — | 916.57 | 798.82 | — | 1.39 GiB | 11.6 → 10.2 |
+| fastq_zymo | gzip-9 | 273,403,797 | 273,403,797 | +0 | MATCH | — | 47.07 | 44.18 | — | 1.4 MiB | 14.8 → 12.4 |
+| fastq_zymo | bgzf-9 | 282,121,447 | 282,121,447 | +0 | MATCH | — | 52.82 | 51.58 | — | 7.9 MiB | 12.4 → 10.8 |
+| fastq_16s | colord-ont-lossless | 310,677,652 | 310,677,652 | +0 | MATCH | — | 49.98 | 175.05 | — | 1.92 GiB | 6.7 → 6.6 |
+| fastq_16s | spring-long-lossless | 348,765,696 | 348,765,696 | +0 | MATCH | — | 60.57 | 60.23 | — | 720.3 MiB | 12.4 → 6.7 |
+| fastq_16s | zstd-22 | 357,919,190 | 357,919,190 | +0 | MATCH | — | 1,493.41 | 1,364.84 | — | 1.51 GiB | 11.6 → 6.3 |
+| fastq_16s | bgzf-9 | 492,040,937 | 492,040,937 | +0 | MATCH | — | 83.34 | 79.95 | — | 7.6 MiB | 14.6 → 12.4 |
+| fastq_16s | gzip-9 | 503,139,806 | 503,139,806 | +0 | MATCH | — | 144.60 | 140.05 | — | 1.4 MiB | 9.8 → 14.6 |
+| bam_tumor | bam-orig | 207,601,904 | 207,601,904 | +0 | MATCH | — | — | — | — | — | 8.8 → 8.8 |
+| bam_tumor | bam-bgzf | 207,540,478 | 207,540,478 | +0 | MATCH | — | 4.77 | 4.65 | — | 8.6 MiB | 8.8 → 8.7 |
+| bam_tumor | bam-bgzf9 | 197,811,852 | 197,811,852 | +0 | MATCH | — | 18.82 | 18.48 | — | 8.5 MiB | 8.7 → 8.9 |
+| bam_tumor | bam-cram31 | 110,211,169 | 110,211,169 | +0 | MATCH | — | 2.91 | 2.79 | — | 406.4 MiB | 8.9 → 9.2 |
+| bam_tumor | bam-cram31-l9 | 109,816,467 | 109,816,467 | +0 | MATCH | — | 6.06 | 5.79 | — | 404.9 MiB | 9.2 → 9.3 |
+| bam_normal | bam-orig | 90,012,452 | 90,012,452 | +0 | MATCH | — | — | — | — | — | 9.3 → 9.3 |
+| bam_normal | bam-bgzf | 90,013,463 | 90,013,463 | +0 | MATCH | — | 2.02 | 1.99 | — | 10.0 MiB | 9.3 → 9.8 |
+| bam_normal | bam-bgzf9 | 85,915,615 | 85,915,615 | +0 | MATCH | — | 7.85 | 7.74 | — | 9.4 MiB | 9.8 → 9.5 |
+| bam_normal | bam-cram31 | 48,205,626 | 48,205,626 | +0 | MATCH | — | 1.11 | 1.08 | — | 262.4 MiB | 9.5 → 9.5 |
+| bam_normal | bam-cram31-l9 | 48,047,252 | 48,047,252 | +0 | MATCH | — | 2.19 | 2.17 | — | 266.3 MiB | 9.5 → 9.5 |
+| bam_demo | bam-orig | 69,977,139 | 69,977,139 | +0 | MATCH | — | — | — | — | — | 9.5 → 9.5 |
+| bam_demo | bam-bgzf | 69,978,547 | 69,978,547 | +0 | MATCH | — | 1.50 | 1.48 | — | 10.6 MiB | 9.5 → 9.4 |
+| bam_demo | bam-bgzf9 | 66,487,515 | 66,487,515 | +0 | MATCH | — | 6.41 | 6.31 | — | 10.4 MiB | 9.4 → 9.6 |
+| bam_demo | bam-cram31 | 53,936,768 | 53,936,768 | +0 | MATCH | — | 1.21 | 1.17 | — | 381.2 MiB | 9.6 → 9.7 |
+| bam_demo | bam-cram31-l9 | 53,724,957 | 53,724,957 | +0 | MATCH | — | 2.27 | 2.25 | — | 389.9 MiB | 9.7 → 9.7 |
+| pod5_plasmid | vbz | 553,997,927 | 553,997,927 | +0 | MATCH | — | 2.38 | 2.34 | — | 2.81 GiB | 10.1 → 10.1 |
+| pod5_plasmid | flac-8 | 553,602,435 | 553,602,435 | +0 | MATCH | — | 14.46 | 12.14 | — | 2.7 MiB | 10.1 → 10.2 |
+| pod5_plasmid | zstd-22 | 608,477,607 | 608,477,607 | +0 | MATCH | — | 1,398.90 | 1,275.34 | — | 2.00 GiB | 11.6 → 10.1 |
+| pod5_chrom | vbz | 244,780,185 | 244,780,185 | +0 | MATCH | — | 1.15 | 1.13 | — | 1.00 GiB | 10.2 → 10.2 |
+| pod5_chrom | flac-8 | 242,558,776 | 242,558,776 | +0 | MATCH | — | 7.32 | 6.28 | — | 2.6 MiB | 10.2 → 10.3 |
+| pod5_chrom | zstd-22 | 288,690,528 | 288,690,528 | +0 | MATCH | — | 834.78 | 716.59 | — | 1.30 GiB | 11.6 → 12.1 |
 
 Columnar zstd -19 breakdown (headers/sequences/qualities concatenated with newlines):
 
@@ -113,16 +162,201 @@ Columnar zstd -19 breakdown (headers/sequences/qualities concatenated with newli
 
 - **Strongest specialized FASTQ baseline:** SPRING 85,078,528 B (5.5330 bits/base, 2.90x). ONTZ default 8M FQZ1 87,700,166 B is +3.1% vs SPRING (but 424 MB/s / 26.5 MiB RSS); FQZ4 (cm) 81,940,062 B CLI (fq-cm experiment 81,940,054 B) is -3.7% vs SPRING; FQZ3 single-block 84,083,787 B CLI (fq-overlap experiment 84,083,779 B) is -1.2% vs SPRING.
 
+## Wave 2 — FASTQ baselines (Zymo gut 200k, 16S amplicon)
+
+### Zymo gut mock (`corpora/wave2/zymo_gut_200k.fastq.gz`)
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| colord-ont-lossless | 4T / 4T | 183,765,606 | 3.87x | 4.627 | 6.8 | 20.3 | 6.8 | 20.3 | 462.4 MiB | 20.9 → 19.1 | PASS (sha256) | 104.62 / 35.10 |
+| spring-long-lossless | 1T | 207,489,536 | 3.43x | 5.225 | 17.0 | 10.8 | — | — | 440.0 MiB | 10.8 → 20.9 | FAIL | 41.95 / 65.95 |
+| zstd-22 | 1T | 209,193,546 | 3.40x | 5.268 | 0.8 | 890.9 | — | — | 1.39 GiB | 11.6 → 10.2 | PASS (sha256) | 916.57 / 0.80 |
+| gzip-9 | 1T | 273,403,797 | 2.60x | 6.885 | 15.1 | 736.2 | — | — | 1.4 MiB | 14.8 → 12.4 | PASS (sha256) | 47.07 / 0.97 |
+| bgzf-9 | 1T | 282,121,447 | 2.52x | 7.104 | 13.5 | 805.1 | — | — | 7.9 MiB | 12.4 → 10.8 | PASS (sha256) | 52.82 / 0.88 |
+
+### 16S amplicon (`corpora/wave2/bact_16s_barcode05.fastq`)
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| colord-ont-lossless | 4T / 4T | 310,677,652 | 3.35x | 4.849 | 20.8 | 39.5 | 20.8 | 39.5 | 1.92 GiB | 6.7 → 6.6 | PASS (sha256) | 49.98 / 26.28 |
+| spring-long-lossless | 1T | 348,765,696 | 2.98x | 5.443 | 17.2 | 12.9 | — | — | 720.3 MiB | 12.4 → 6.7 | PASS (sha256) | 60.57 / 80.30 |
+| zstd-22 | 1T | 357,919,190 | 2.90x | 5.586 | 0.7 | 836.4 | — | — | 1.51 GiB | 11.6 → 6.3 | PASS (sha256) | 1493.41 / 1.24 |
+| bgzf-9 | 1T | 492,040,937 | 2.11x | 7.679 | 12.5 | 680.8 | — | — | 7.6 MiB | 14.6 → 12.4 | PASS (sha256) | 83.34 / 1.53 |
+| gzip-9 | 1T | 503,139,806 | 2.07x | 7.852 | 7.2 | 361.5 | — | — | 1.4 MiB | 9.8 → 14.6 | PASS (sha256) | 144.60 / 2.87 |
+
+## Wave 2 — aligned BAM / CRAM v3.1 baselines (samtools 1.25)
+
+### demo_tumor.bam (chr20, 14,990 records, 224,493,646 bases)
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| bam-cram31-l9 | 1T | 109,816,467 | 1.89x | 3.913 | 34.3 | 144.2 | — | — | 404.9 MiB | 9.2 → 9.3 | PASS (sha256) | 6.06 / 1.44 |
+| bam-cram31 | 1T | 110,211,169 | 1.88x | 3.927 | 71.3 | 174.7 | — | — | 406.4 MiB | 8.9 → 9.2 | PASS (sha256) | 2.91 / 1.19 |
+| bam-bgzf9 | 1T | 197,811,852 | 1.05x | 7.049 | 11.0 | 194.9 | — | — | 8.5 MiB | 8.7 → 8.9 | PASS (sha256) | 18.82 / 1.07 |
+| bam-bgzf | 1T | 207,540,478 | 1.00x | 7.396 | 43.6 | 196.9 | — | — | 8.6 MiB | 8.8 → 8.7 | PASS (sha256) | 4.77 / 1.05 |
+| bam-orig | 1T | 207,601,904 | 1.00x | 7.398 | — | — | — | — | — | 8.8 → 8.8 | PASS (sha256) | — |
+
+### demo_normal.bam (chr20, 7,642 records, 97,084,654 bases)
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| bam-cram31-l9 | 1T | 48,047,252 | 1.87x | 3.959 | 41.2 | 186.9 | — | — | 266.3 MiB | 9.5 → 9.5 | PASS (sha256) | 2.19 / 0.48 |
+| bam-cram31 | 1T | 48,205,626 | 1.87x | 3.972 | 80.8 | 179.7 | — | — | 262.4 MiB | 9.5 → 9.5 | PASS (sha256) | 1.11 / 0.50 |
+| bam-bgzf9 | 1T | 85,915,615 | 1.05x | 7.080 | 11.5 | 196.3 | — | — | 9.4 MiB | 9.8 → 9.5 | PASS (sha256) | 7.85 / 0.46 |
+| bam-orig | 1T | 90,012,452 | 1.00x | 7.417 | — | — | — | — | — | 9.3 → 9.3 | PASS (sha256) | — |
+| bam-bgzf | 1T | 90,013,463 | 1.00x | 7.417 | 44.5 | 176.6 | — | — | 10.0 MiB | 9.3 → 9.8 | PASS (sha256) | 2.02 / 0.51 |
+
+### demo.bam (chr6/chr20/chrM, 6,632 records, 71,428,107 bases)
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| bam-cram31-l9 | 1T | 53,724,957 | 1.30x | 6.017 | 30.8 | 144.7 | — | — | 389.9 MiB | 9.7 → 9.7 | PASS (sha256) | 2.27 / 0.48 |
+| bam-cram31 | 1T | 53,936,768 | 1.30x | 6.041 | 57.8 | 141.4 | — | — | 381.2 MiB | 9.6 → 9.7 | PASS (sha256) | 1.21 / 0.49 |
+| bam-bgzf9 | 1T | 66,487,515 | 1.05x | 7.447 | 10.9 | 139.7 | — | — | 10.4 MiB | 9.4 → 9.6 | PASS (sha256) | 6.41 / 0.50 |
+| bam-orig | 1T | 69,977,139 | 1.00x | 7.837 | — | — | — | — | — | 9.5 → 9.5 | PASS (sha256) | — |
+| bam-bgzf | 1T | 69,978,547 | 1.00x | 7.838 | 46.6 | 185.9 | — | — | 10.6 MiB | 9.5 → 9.4 | PASS (sha256) | 1.50 / 0.38 |
+
+## Wave 2 — POD5 signal baselines (VBZ, FLAC -8, zstd -22 raw int16)
+
+### plasmid_556.pod5 (208 reads, 654,130,945 samples, 1,308,261,890 raw int16 bytes)
+
+| Codec | Threads | Bytes | B/sample | bits/sample | Ratio | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| flac-8 | 1T | 553,602,435 | 0.8463 | 6.771 | 2.36x | 90.4 | 272.1 | — | — | 2.7 MiB | 10.1 → 10.2 | PASS (sha256) | 14.46 / 4.81 |
+| vbz | 1T | 553,997,927 | 0.8469 | 6.775 | 2.36x | 549.3 | 547.4 | — | — | 2.81 GiB | 10.1 → 10.1 | PASS (sha256) | 2.38 / 2.39 |
+| zstd-22 | 1T | 608,477,607 | 0.9302 | 7.442 | 2.15x | 0.9 | 484.2 | — | — | 2.00 GiB | 11.6 → 10.1 | PASS (sha256) | 1398.90 / 2.70 |
+
+### chrom_acc_576.pod5 (966 reads, 282,753,070 samples, 565,506,140 raw int16 bytes)
+
+| Codec | Threads | Bytes | B/sample | bits/sample | Ratio | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| flac-8 | 1T | 242,558,776 | 0.8578 | 6.863 | 2.33x | 77.3 | 272.8 | — | — | 2.6 MiB | 10.2 → 10.3 | PASS (sha256) | 7.32 / 2.07 |
+| vbz | 1T | 244,780,185 | 0.8657 | 6.926 | 2.31x | 492.2 | 521.1 | — | — | 1.00 GiB | 10.2 → 10.2 | PASS (sha256) | 1.15 / 1.09 |
+| zstd-22 | 1T | 288,690,528 | 1.0210 | 8.168 | 1.96x | 0.7 | 617.4 | — | — | 1.30 GiB | 11.6 → 12.1 | PASS (sha256) | 834.78 / 0.92 |
+
+## Wave 2 — Parquet+zstd and VCF add-on baselines
+
+| Corpus | Codec | Bytes | bits/unit | Ratio | Write s | Peak RSS | Round-trip | Note |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| bam_tumor | parquet-snappy-r4 | 318,240,290 | 11.341 | 0.65x | 1.94 | 472.2 MiB | PASS (sha256) | R4 tuned writer Parquet snappy (worse than original BAM) |
+| bam_tumor | parquet-zstd-default | 176,376,081 | 6.285 | 1.18x | 2.29 | 982.6 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet SAM columns (qname..aux), zstd default (level 1), dict on; round-trip SHA-256 match |
+| bam_tumor | parquet-zstd-default-nodict | 176,340,029 | 6.284 | 1.18x | 2.98 | 982.6 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet SAM columns, zstd default (L1), dict on qname/rname/cigar/rnext/aux only |
+| bam_tumor | parquet-zstd-l19 | 130,075,867 | 4.635 | 1.60x | 311.98 | 982.6 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet SAM columns (qname..aux), zstd L19, dict on; round-trip SHA-256 match |
+| bam_tumor | parquet-zstd-l3 | 156,880,220 | 5.591 | 1.32x | 1.63 | 982.6 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet SAM columns, explicit zstd L3, dict on; round-trip SHA-256 match |
+| bam_tumor | parquet-zstd-l3-r4 | 156,851,031 | 5.590 | 1.32x | 2.42 | 468.8 MiB | PASS (sha256) | R4 tuned writer Parquet zstd L3 (2.42 s, 469 MB RSS); round-trip SHA-256 match |
+| bam_tumor | parquet-zstd-l9-r4 | 157,763,144 | 5.622 | 1.32x | 9.07 | 480.7 MiB | PASS (sha256) | R4 tuned writer Parquet zstd L9 (non-monotonic: larger than L3; 9.07 s) |
+| bam_tumor | vcf-bgzf9 | 26,344 | 60.370 | 7880.42x | 0.02 | 53.2 MiB | not reported | lossy variant summary: 3,491 SNPs from demo_tumor.bam+chr20.fna; bgzip -l 9; not a lossless format |
+| bam_tumor | vcf-gzip9 | 28,879 | 66.179 | 7188.68x | 0.02 | 53.2 MiB | not reported | lossy variant summary: 3,491 SNPs from demo_tumor.bam+chr20.fna; gzip -9; not a lossless format |
+| fastq | parquet-zstd-default | 114,635,137 | 7.455 | 2.15x | 0.41 | 851.7 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet name/seq/qual, zstd default (level 1), dict on; round-trip SHA-256 match |
+| fastq | parquet-zstd-default-nodict | 114,638,640 | 7.455 | 2.15x | 2.10 | 851.7 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet name/seq/qual, zstd default (L1), dict on name only |
+| fastq | parquet-zstd-l19 | 94,730,482 | 6.161 | 2.60x | 176.40 | 851.7 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet name/seq/qual, zstd L19, dict on; round-trip SHA-256 match |
+| fastq | parquet-zstd-l19-nodict | 94,844,119 | 6.168 | 2.60x | 177.00 | 851.7 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet name/seq/qual, zstd L19, dict on name only |
+| fastq | parquet-zstd-l3 | 108,567,322 | 7.061 | 2.27x | 1.10 | 851.7 MiB | PASS (sha256) | pyarrow 22.0.0 Parquet name/seq/qual, explicit zstd L3, dict on; round-trip SHA-256 match |
+| vcf_giab_happy | bgzf-orig | 102,304,634 | 139.742 | 11.34x | — | — | not reported | BGZF as distributed (102,304,634 B); 5,856,769 records, 1,160,380,574 raw B; lossy vs raw reads |
+| vcf_giab_happy | bgzip-l9 | 90,302,885 | 123.348 | 12.85x | — | — | not reported | bgzip -l 9 baseline; lossy vs raw reads |
+| vcf_giab_happy | gzip-9 | 92,187,037 | 125.922 | 12.59x | 28.74 | — | not reported | gzip -9 baseline (28.74 s); lossy vs raw reads |
+| vcf_giab_happy | ontz-vcf-codec | 28,733,704 | 39.249 | 3.56x | 2.23 | 222.4 MiB | PASS (sha256) | R5 native --codec vcf (VCF1 columnar range coder) on giab_hg001_happy.vcf.gz; 39.248 bits/variant; -71.9% vs BGZF; 4T enc 520.3 / dec 580.2 MB/s; E1 conformance 19/19 PASS |
+| vcf_giab_happy | parquet-zstd-l19 | 66,491,104 | 90.823 | 17.45x | 243.30 | — | PASS (sha256) | R5 Parquet zstd L19 tuned on VCF columns (243.3 s); lossy vs raw reads |
+| vcf_giab_happy | parquet-zstd-l3 | 99,167,680 | 135.457 | 11.70x | 9.97 | — | PASS (sha256) | R5 Parquet zstd L3 tuned on VCF columns (9.97 s); lossy vs raw reads |
+| vcf_giab_happy | zstd-19 | 66,491,739 | 90.824 | 17.45x | 495.11 | 205.8 MiB | not reported | zstd -19 baseline (495.11 s, 205.8 MB RSS); lossy vs raw reads |
+| vcf_giab_happy | zstd-22 | 64,257,056 | 87.771 | 18.06x | 1,252.09 | 2.24 GiB | not reported | zstd --ultra -22 baseline (1252.09 s, 2.24 GiB RSS); lossy vs raw reads |
+| vcf_happy_r4 | happy-bgzf | 105,660,000 | 139.378 | 11.34x | — | — | not reported | R4 real ONT happy small-variant VCF (6,064,664 records, 1,198,241,194 raw B); BGZF as distributed; lossy vs raw reads |
+| vcf_happy_r4 | happy-columnar-v2 | 42,178,484 | 55.638 | 2.51x | 176.68 | 5.83 GiB | PASS (sha256) | R4 columnar VCF prototype v2 zstd L19 rANS DNA; -60.1% vs BGZF; lossy vs raw reads |
+| vcf_sv | sniffles2-sv-bgzf | 29,193,537 | 12455.245 | 13.20x | — | — | not reported | R4 real ONT Sniffles2 SV VCF (18,751 records, 385,321,231 raw B); BGZF as distributed; lossy vs raw reads |
+| vcf_sv | sniffles2-sv-columnar-v2 | 14,152,349 | 6038.014 | 2.06x | 23.02 | 710.3 MiB | PASS (sha256) | R4 columnar VCF prototype v2 zstd L19 rANS DNA; -51.5% vs BGZF; lossy vs raw reads |
+
+## Wave 2 — ONTZ / experiment results
+
+### fastq_zymo
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| ontz-fqz5 | 4T / 4T | 168,120,059 | 4.23x | 4.233 | 4.7 | 5.4 | 4.7 | 5.4 | 1.13 GiB | — | PASS (sha256) | 149.99 / 131.66 |
+| ontz-fqz4v2-single | 1T | 173,646,091 | 4.10x | 4.373 | 33.7 | 93.3 | — | — | 1.92 GiB | — | PASS (sha256) | 21.12 / 7.63 |
+| ontz-fqz4v2-seq-32m | 1T | 185,447,162 | 3.84x | 4.670 | — | 132.8 | — | — | — | — | PASS (sha256) | — / 5.36 |
+| ontz-fqz4v2-32m | 1T | 185,447,570 | 3.84x | 4.670 | 24.9 | 92.2 | — | — | 161.0 MiB | — | PASS (sha256) | 28.59 / 7.72 |
+
+### fastq_16s
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| ontz-fqz5 | 4T / 4T | 304,824,907 | 3.41x | 4.757 | 3.9 | 4.0 | 3.9 | 4.0 | 1.40 GiB | — | PASS (sha256) | 268.97 / 262.61 |
+
+### bam_tumor
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| ontz-bamz2-ref | 4T / 4T | 96,243,396 | 2.16x | 3.430 | 0.7 | 0.8 | 0.7 | 0.8 | 574.0 MiB | — | PASS (sha256) | 278.58 / 273.04 |
+| ontz-bamz-ref | 4T / 4T | 107,038,839 | 1.94x | 3.814 | 44.2 | 54.8 | 44.2 | 54.8 | 622.0 MiB | — | PASS (sha256) | 4.70 / 3.79 |
+| ontz-table-bamz-ref | 1T | 107,039,243 | 1.94x | 3.814 | — | — | — | — | — | — | PASS (sha256) | — |
+| ontz-bamz-rans-ref | 4T / 4T | 109,754,801 | 1.89x | 3.911 | 81.4 | 309.9 | 81.4 | 309.9 | 792.0 MiB | — | PASS (sha256) | 2.55 / 0.67 |
+| ontz-table-pqt1 | 1T | 114,114,912 | 1.82x | 4.067 | — | — | — | — | — | — | PASS (sha256) | — |
+| ontz-bamz-noref | 4T / 4T | 114,758,168 | 1.81x | 4.089 | 13.6 | 93.5 | 13.6 | 93.5 | 929.0 MiB | — | PASS (sha256) | 15.25 / 2.22 |
+| ontz-table-bamz-noref | 1T | 114,758,573 | 1.81x | 4.090 | — | — | — | — | — | — | PASS (sha256) | — |
+| ontz-fastq-ref | 4T / 4T | 117,395,892 | 4.09x | 4.241 | 119.0 | 1,311.2 | 119.0 | 1,311.2 | 2.64 GiB | — | PASS (sha256) | 4.04 / 0.37 |
+
+### bam_normal
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| ontz-bamz2-ref | 4T / 4T | 43,297,186 | 2.08x | 3.568 | 0.5 | 0.5 | 0.5 | 0.5 | 408.0 MiB | — | PASS (sha256) | 167.94 / 172.89 |
+| ontz-bamz-ref | 4T / 4T | 47,425,190 | 1.90x | 3.908 | 34.1 | 37.7 | 34.1 | 37.7 | 544.0 MiB | — | PASS (sha256) | 2.64 / 2.39 |
+| ontz-bamz-rans-ref | 4T / 4T | 48,523,856 | 1.86x | 3.998 | — | — | — | — | — | — | PASS (sha256) | — |
+| ontz-fastq-ref | 4T / 4T | 51,050,705 | 4.02x | 4.311 | 124.2 | 1,294.0 | 124.2 | 1,294.0 | 1.30 GiB | — | PASS (sha256) | 1.65 / 0.16 |
+| ontz-bamz-noref | 4T / 4T | 51,427,738 | 1.75x | 4.238 | 10.1 | 63.8 | 10.1 | 63.8 | 875.0 MiB | — | PASS (sha256) | 8.90 / 1.41 |
+| ontz-bamz-rans-noref | 4T / 4T | 52,358,745 | 1.72x | 4.314 | — | — | — | — | — | — | PASS (sha256) | — |
+
+### bam_demo
+
+| Codec | Threads | Bytes | Ratio | bits/base | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| ontz-bamz2-ref | 4T / 4T | 35,435,672 | 1.97x | 3.969 | 0.7 | 0.8 | 0.7 | 0.8 | 1.00 GiB | — | PASS (sha256) | 93.42 / 92.62 |
+| ontz-bamz-ref | 4T / 4T | 38,859,980 | 1.80x | 4.352 | 30.8 | 34.0 | 30.8 | 34.0 | 1.12 GiB | — | PASS (sha256) | 2.27 / 2.06 |
+| ontz-bamz-noref | 4T / 4T | 39,407,476 | 1.78x | 4.414 | 17.5 | 98.6 | 17.5 | 98.6 | 784.0 MiB | — | PASS (sha256) | 4.01 / 0.71 |
+| ontz-fastq-ref | 4T / 4T | 40,190,961 | 3.31x | 5.309 | 124.1 | 1,374.0 | 124.1 | 1,374.0 | 900.4 MiB | — | PASS (sha256) | 1.07 / 0.10 |
+
+### pod5_plasmid
+
+| Codec | Threads | Bytes | B/sample | bits/sample | Ratio | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| ontz-pod5-scm3 | 4T / 4T | 511,722,541 | 0.7823 | 6.258 | 2.56x | 69.4 | 288.2 | 69.4 | 288.2 | 925.0 MiB | — | PASS (sha256) | 18.86 / 4.54 |
+| ontz-pod5-native | 4T / 4T | 514,970,977 | 0.7873 | 6.298 | 2.54x | 43.8 | 68.9 | 43.8 | 68.9 | 1.73 GiB | — | PASS (sha256) | 29.87 / 18.99 |
+
+### pod5_chrom
+
+| Codec | Threads | Bytes | B/sample | bits/sample | Ratio | Enc MB/s ST | Dec MB/s ST | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| ontz-pod5-scm3-64m | 1T | 229,329,414 | 0.8111 | 6.488 | 2.47x | 17.6 | 108.3 | — | — | 526.0 MiB | — | PASS (sha256) | 32.13 / 5.22 |
+| ontz-pod5-scm3 | 4T / 4T | 230,175,242 | 0.8141 | 6.512 | 2.46x | 46.7 | 113.6 | 46.7 | 113.6 | 378.0 MiB | — | PASS (sha256) | 12.10 / 4.98 |
+| ontz-pod5-native | 4T / 4T | 230,234,889 | 0.8143 | 6.514 | 2.46x | 55.8 | 66.9 | 55.8 | 66.9 | 595.1 MiB | — | PASS (sha256) | 10.13 / 8.45 |
+
+### Wave 2 headline comparison
+
+- **fastq_zymo**: strongest baseline `colord-ont-lossless` 183,765,606 B; best ONTZ/experiment `ontz-fqz5` 168,120,059 B; +8.51% vs baseline.
+- **fastq_16s**: strongest baseline `colord-ont-lossless` 310,677,652 B; best ONTZ/experiment `ontz-fqz5` 304,824,907 B; +1.88% vs baseline.
+- **bam_tumor**: strongest baseline `bam-cram31-l9` 109,816,467 B; best ONTZ/experiment `ontz-bamz2-ref` 96,243,396 B; +12.36% vs baseline.
+- **bam_normal**: strongest baseline `bam-cram31-l9` 48,047,252 B; best ONTZ/experiment `ontz-bamz2-ref` 43,297,186 B; +9.89% vs baseline.
+- **bam_demo**: strongest baseline `bam-cram31-l9` 53,724,957 B; best ONTZ/experiment `ontz-bamz2-ref` 35,435,672 B; +34.04% vs baseline.
+- **pod5_plasmid**: strongest baseline `flac-8` 553,602,435 B; best ONTZ/experiment `ontz-pod5-scm3` 511,722,541 B; +7.56% vs baseline.
+- **pod5_chrom**: strongest baseline `flac-8` 242,558,776 B; best ONTZ/experiment `ontz-pod5-scm3-64m` 229,329,414 B; +5.45% vs baseline.
+
 ## ONTZ / experiment results — signal
 
 | Codec | Bytes | B/sample | bits/sample | Ratio | Enc MB/s 1T | Dec MB/s 1T | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| sig-neural | 55,737,508 | 0.8066 | 6.453 | 2.48x | 20.9 | 18.5 | 20.9 | 18.5 | 319.0 MiB | — | PASS (sha256) | 6.60 / 7.46 |
+| ontz-signal-scm2 | 56,055,846 | 0.8113 | 6.490 | 2.47x | 26.7 | 217.3 | — | — | 415.0 MiB | — | PASS (sha256) | 5.18 / 0.64 |
+| ontz-signal-scm2-64m | 56,092,001 | 0.8118 | 6.494 | 2.46x | 25.9 | 183.6 | 25.9 | 183.6 | 208.3 MiB | — | PASS (sha256) | 5.34 / 0.75 |
+| ontz-signal-scm2-v6-64m | 56,092,001 | 0.8118 | 6.494 | 2.46x | — | 203.0 | — | — | — | — | PASS (sha256) | — / 0.68 |
+| ontz-signal-scm3-64m | 56,092,001 | 0.8118 | 6.494 | 2.46x | — | 185.0 | — | — | — | — | PASS (sha256) | — / 0.75 |
 | ontzip-signal-max-64m-bench | 56,113,986 | 0.8121 | 6.497 | 2.46x | 61.2 | 60.2 | 120.5 | 116.3 | 740.9 MiB | clean 00:29 run | PASS (reported) | 2.26 / 2.30 |
 | ontzip-signal-max-64m-stream | 56,113,986 | 0.8121 | 6.497 | 2.46x | 60.9 | 62.3 | 61.1 | 64.3 | 198.4 MiB | clean 00:29 run | PASS (sha256) | 2.27 / 2.22 |
 | ontzip-signal-max-32m-bench | 56,206,151 | 0.8134 | 6.507 | 2.46x | 61.0 | 59.9 | 233.0 | 223.9 | 813.2 MiB | clean 00:29 run | PASS (reported) | 2.27 / 2.31 |
 | ontzip-signal-max-32m-stream | 56,206,151 | 0.8134 | 6.507 | 2.46x | 60.6 | 57.3 | 60.0 | 58.0 | 121.9 MiB | clean 00:29 run | PASS (sha256) | 2.28 / 2.41 |
 | ontzip-signal-max-8m-bench | 56,273,581 | 0.8144 | 6.515 | 2.46x | 87.8 | 92.0 | 312.3 | 350.9 | 684.1 MiB | clean 00:29 run | PASS (reported) | 1.57 / 1.50 |
 | ontzip-signal-max-8m-stream | 56,273,581 | 0.8144 | 6.515 | 2.46x | 86.9 | 93.8 | 164.4 | 159.1 | 35.7 MiB | clean 00:29 run | PASS (sha256) | 1.59 / 1.47 |
+| ontz-signal-scm3-8m | 56,307,718 | 0.8149 | 6.519 | 2.45x | — | 166.0 | — | — | — | — | PASS (sha256) | — / 0.83 |
+| ontz-signal-scm2-v6-8m | 56,559,437 | 0.8185 | 6.548 | 2.44x | — | 150.0 | — | 150.0 | — | — | PASS (sha256) | — / 0.92 |
 | ontzip-auto-8m-bench | 56,818,260 | 0.8223 | 6.578 | 2.43x | 190.7 | 474.4 | 731.3 | 1,601.2 | 663.0 MiB | clean 00:29 run | PASS (reported) | 0.72 / 0.29 |
 | ontzip-auto-8m-stream | 56,818,260 | 0.8223 | 6.578 | 2.43x | 183.1 | 514.1 | 338.7 | 935.0 | 28.1 MiB | clean 00:29 run | PASS (sha256) | 0.75 / 0.27 |
 | ontzip-signal-speed-bench | 57,364,988 | 0.8302 | 6.642 | 2.41x | 220.0 | 584.6 | 1,370.0 | 2,634.1 | 737.3 MiB | clean 00:29 run | PASS (reported) | 0.63 / 0.24 |
@@ -135,17 +369,24 @@ Columnar zstd -19 breakdown (headers/sequences/qualities concatenated with newli
 
 | Codec | Bytes | Ratio | bits/base | Enc MB/s 1T | Dec MB/s 1T | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| r3-learned | 77,826,106 | 3.17x | 5.061 | 0.4 | 0.4 | — | — | 661.6 MiB | — | PASS (sha256) | 619.04 / 651.39 |
 | fq-cm | 81,940,054 | 3.01x | 5.329 | 3.5 | 3.3 | — | — | 1.21 GiB | 7.8 → 6.0 | PASS (sha256) | 69.88 / 74.26 |
 | ontzip-fastq-64m-fqz4-bench | 82,311,743 | 3.00x | 5.353 | 3.3 | 2.9 | 3.3 | 2.9 | — | loadavg ~3–10 (Captain low-load run) | PASS (sha256) | 74.42 / 86.12 |
 | ontzip-fastq-32m-fqz4-bench | 82,764,716 | 2.98x | 5.383 | 2.6 | 2.1 | — | — | — | Captain CLI / FASTQ D report | PASS (reported) | 96.00 / 117.00 |
 | ontzip-fastq-16m-fqz4-bench | 83,059,897 | 2.97x | 5.402 | 1.4 | 2.4 | 5.1 | 4.0 | 3.03 GiB | 46.6 → 46.6 | PASS (reported) | 176.17 / 102.77 |
+| ontz-fqz4v2-single | 84,033,924 | 2.93x | 5.465 | 28.2 | 99.0 | — | — | 650.0 MiB | — | PASS (sha256) | 8.75 / 2.49 |
+| ontz-table-fqz4 | 84,034,202 | 2.93x | 5.465 | — | — | — | — | — | — | PASS (sha256) | — |
 | fq-overlap-bench | 84,083,779 | 2.93x | 5.468 | 49.6 | 54.5 | — | — | 1.48 GiB | 9.2 → 9.2 | PASS (reported) | 4.97 / 4.52 |
 | fq-overlap-stream | 84,083,779 | 2.93x | 5.468 | 48.7 | 52.0 | — | — | 1.25 GiB | 9.2 → 8.5 | PASS (sha256) | 5.07 / 4.74 |
 | ontzip-fastq-64m-fqz3-bench | 85,036,759 | 2.90x | 5.530 | 40.4 | 47.4 | 120.0 | 189.9 | 2.34 GiB | 8.9 → 8.9 | PASS (reported) | 6.10 / 5.20 |
 | fq-compete-bench | 85,225,679 | 2.89x | 5.543 | 111.3 | 215.6 | — | — | 1.40 GiB | 8.1 → 8.1 | PASS (reported) | 2.21 / 1.14 |
 | fq-compete-stream | 85,225,679 | 2.89x | 5.543 | 109.2 | 189.0 | — | — | 1.17 GiB | 8.1 → 8.0 | PASS (sha256) | 2.26 / 1.30 |
+| ontz-table-pqt1 | 85,824,761 | 2.87x | 5.582 | — | — | — | — | — | — | PASS (sha256) | — |
 | ontzip-fastq-16m-fqz3-bench | 86,521,250 | 2.85x | 5.627 | 44.5 | 67.7 | 127.5 | 227.0 | 1.70 GiB | clean 00:29 run | PASS (reported) | 5.54 / 3.64 |
 | ontzip-fastq-16m-fqz3-stream | 86,521,250 | 2.85x | 5.627 | 43.7 | 67.9 | 40.5 | 65.8 | 261.4 MiB | 4.2 → 4.8 | PASS (sha256) | 5.64 / 3.63 |
+| ontz-fqz4v2-seq-32m | 86,705,711 | 2.84x | 5.639 | — | 109.6 | — | — | — | — | PASS (sha256) | — / 2.25 |
+| ontz-fqz4v2-32m | 86,705,712 | 2.84x | 5.639 | 29.8 | 102.1 | — | — | 243.4 MiB | — | PASS (sha256) | 8.28 / 2.42 |
+| ontz-fastq-ref | 87,195,811 | 2.83x | 5.671 | 86.9 | 1,172.2 | 86.9 | 1,172.2 | 1.39 GiB | — | PASS (sha256) | 2.84 / 0.21 |
 | ontzip-fastq-8m-bench | 87,700,166 | 2.81x | 5.703 | 161.8 | 387.0 | 586.0 | 1,280.8 | 1.23 GiB | clean 00:29 run | PASS (reported) | 1.52 / 0.64 |
 | ontzip-fastq-8m-stream | 87,700,166 | 2.81x | 5.703 | 157.4 | 424.1 | 290.9 | 773.4 | 26.5 MiB | clean 00:29 run | PASS (sha256) | 1.57 / 0.58 |
 
@@ -175,6 +416,20 @@ Columnar zstd -19 breakdown (headers/sequences/qualities concatenated with newli
 | zstd-22 | fastq | pipe | 12 | 96,890,094 | 928.9 MiB | — | 928.9 MiB | 0.8 | — | not reported |
 | zstd-3 | fastq | pipe | 1 | 113,685,781 | 43.1 MiB | 6.5 MiB | 43.1 MiB | 250.0 | 978.9 | PASS (sha256) |
 | zstd-3 | fastq | pipe | 12 | 113,685,781 | 165.9 MiB | — | 165.9 MiB | 731.2 | — | not reported |
+| bgzf-9 | fastq_16s | pipe | 1 | 492,040,937 | 7.6 MiB | 6.0 MiB | 7.6 MiB | 12.5 | 680.8 | PASS (sha256) |
+| colord-ont-lossless | fastq_16s | stream | 4 | 310,677,652 | 1.92 GiB | 483.2 MiB | 1.92 GiB | 20.8 | 39.5 | PASS (sha256) |
+| gzip-9 | fastq_16s | pipe | 1 | 503,139,806 | 1.4 MiB | 1.2 MiB | 1.4 MiB | 7.2 | 361.5 | PASS (sha256) |
+| spring-long-lossless | fastq_16s | stream | 1 | 348,765,696 | 720.3 MiB | 659.8 MiB | 720.3 MiB | 17.2 | 12.9 | PASS (sha256) |
+| zstd-22 | fastq_16s | pipe | 1 | 357,919,190 | 1.51 GiB | 133.2 MiB | 1.51 GiB | 0.7 | 836.4 | PASS (sha256) |
+| bgzf-9 | fastq_zymo | pipe | 1 | 282,121,447 | 7.9 MiB | 6.0 MiB | 7.9 MiB | 13.5 | 805.1 | PASS (sha256) |
+| colord-ont-lossless | fastq_zymo | stream | 4 | 183,765,606 | 462.4 MiB | 454.4 MiB | 462.4 MiB | 6.8 | 20.3 | PASS (sha256) |
+| gzip-9 | fastq_zymo | pipe | 1 | 273,403,797 | 1.4 MiB | 1.2 MiB | 1.4 MiB | 15.1 | 736.2 | PASS (sha256) |
+| spring-long-lossless | fastq_zymo | stream | 1 | 207,489,536 | 329.1 MiB | 440.0 MiB | 440.0 MiB | 17.0 | 10.8 | FAIL |
+| zstd-22 | fastq_zymo | pipe | 1 | 209,193,546 | 1.39 GiB | 133.2 MiB | 1.39 GiB | 0.8 | 890.9 | PASS (sha256) |
+| flac-8 | pod5_chrom | stream | 1 | 242,558,776 | 2.6 MiB | 2.3 MiB | 2.6 MiB | 77.3 | 272.8 | PASS (sha256) |
+| zstd-22 | pod5_chrom | stream | 1 | 288,690,528 | 1.30 GiB | 133.2 MiB | 1.30 GiB | 0.7 | 617.4 | PASS (sha256) |
+| flac-8 | pod5_plasmid | stream | 1 | 553,602,435 | 2.7 MiB | 2.3 MiB | 2.7 MiB | 90.4 | 272.1 | PASS (sha256) |
+| zstd-22 | pod5_plasmid | stream | 1 | 608,477,607 | 2.00 GiB | 133.3 MiB | 2.00 GiB | 0.9 | 484.2 | PASS (sha256) |
 | ontzip-auto-8m-stream | signal | stream | 1 | 56,818,260 | 24.1 MiB | 28.1 MiB | 28.1 MiB | 183.1 | 514.1 | PASS (sha256) |
 | ontzip-auto-8m-stream | signal | stream | 4 | 56,818,260 | 39.8 MiB | 41.0 MiB | 41.0 MiB | 335.6 | 956.6 | PASS (sha256) |
 | ontzip-auto-8m-stream | signal | stream | 8 | 56,818,260 | 39.2 MiB | 41.0 MiB | 41.0 MiB | 338.7 | 935.0 | PASS (sha256) |
@@ -205,8 +460,13 @@ Columnar zstd -19 breakdown (headers/sequences/qualities concatenated with newli
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-tools/bench.sh baselines --verify            # all baselines (slow: zstd -19/-22 + columnar)
+tools/bench.sh baselines --verify            # all Wave 1 baselines (slow: zstd -19/-22 + columnar)
 tools/bench.sh baselines --skip-slow         # quick: VBZ, zstd -1/-3, gzip -9
+tools/bench.sh baselines --only wave2 --timeout 7200   # Wave 2 baselines (FASTQ/BAM/CRAM/POD5)
+tools/bench.sh baselines --only fastq_zymo   # zymo_gut_200k: zstd -22, gzip -9, BGZF, SPRING, CoLoRd
+tools/bench.sh baselines --only fastq_16s    # bact_16s_barcode05: zstd -22, gzip -9, BGZF, SPRING, CoLoRd
+tools/bench.sh baselines --only bam          # demo_tumor/demo_normal/demo: BGZF + CRAM v3.1 (samtools)
+tools/bench.sh baselines --only pod5         # plasmid_556/chrom_acc_576: VBZ, FLAC -8, zstd -22 raw int16
 tools/bench.sh run --name my-codec --corpus signal \
     --enc 'build/mycodec enc -t {threads}' --dec 'build/mycodec dec -t {threads}'
 tools/bench.sh stream --name my-codec-stream --corpus signal \
@@ -238,7 +498,10 @@ Native bench commands should print JSON or `key=value` lines with keys such as `
 |---|---|---|---|
 | `/Users/Timothy/.homebrew/bin/bgzip` | `439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc` | 2026-12-26T00:17:26Z | bgzf-9 |
 | `/Users/Timothy/.homebrew/bin/flac` | `b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537` | 2026-12-26T00:17:25Z | flac-8 |
+| `/Users/Timothy/.homebrew/bin/samtools` | `a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75` | 2026-12-26T00:17:27Z | bam-bgzf, bam-bgzf9, bam-cram31, bam-cram31-l9 |
 | `/Users/Timothy/.homebrew/bin/zstd` | `4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae` | 2026-12-23T19:17:00Z | zstd-19, zstd-22, zstd-3 |
+| `/Users/Timothy/.local/ontzip-tools/bin/colord-arm64` | `fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2` | 2026-12-26T21:42:09Z | colord-ont-lossless |
+| `/Users/Timothy/.local/ontzip-tools/bin/spring-arm64` | `f66bc7e90f90a605561d10f74de26e9ad2219a77d58e5ea7e7d7ee1cdc7cb520` | 2026-12-26T21:43:17Z | spring-long-lossless |
 | `/Users/Timothy/ontzip/build/ontzip` | `e13263c6b9a34521157db5d0f97701d33667832f723b61f2efeff666701ca1dd` | 2026-12-26T00:01:49Z | ontzip-fastq-16m-fqz3-stream, ontzip-fastq-64m-fqz3-bench |
 | `/Users/Timothy/ontzip/build/ontzip` | `90d3c210ad3eacc3712196db4c14fcb5d2266a4fc9835351a8564254abb95d48` | 2026-12-26T02:49:11Z | ontzip-fastq-16m-fqz4-bench |
 | `/Users/Timothy/ontzip/experiments/fq-cm/fq_cm` | `232e79e1e4a5f5266c332dddeae2d976dfb964cdb313f18edc3a1e51c5ef29d6` | 2026-12-25T23:44:28Z | fq-cm |

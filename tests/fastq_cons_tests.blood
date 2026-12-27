@@ -1,0 +1,208 @@
+namespace ontzip.fastq_cons_tests
+
+@overflow(wrap)
+priv fn lcg_next(s: u64) -> u64 {
+    s * 6364136223846793005 + 1442695040888963407
+}
+
+priv fn make_seq(len: u64, seed: u64) -> Vec<u8> {
+    let v = Vec.with_capacity<u8>(len)
+    let s = seed
+    let bases = b"ACGT"
+    for _ in 0..len {
+        s = lcg_next(s)
+        v.push(bases[((s >> 33) & 3)])
+    }
+    v
+}
+
+priv fn rc_seq(seq: [u8]) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(seq.len())
+    let i = seq.len()
+    while i > 0 {
+        i -= 1
+        let c = seq[i]
+        let r = if c == 'A' { 'T' } else if c == 'C' { 'G' } else if c == 'G' { 'C' } else if c == 'T' { 'A' } else { 'N' }
+        out.push(r)
+    }
+    out
+}
+
+priv fn mutate(src: [u8], seed: u64, sub_rate: u64, indel_rate: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(src.len() + 8)
+    let s = seed
+    let bases = b"ACGT"
+    for i in 0..src.len() {
+        s = lcg_next(s)
+        let r = (s >> 32) % 1000
+        if r < sub_rate {
+            out.push(bases[((s >> 40) & 3)])
+        } else if r < sub_rate + indel_rate {
+            if ((s >> 41) & 1) == 0 {
+                out.push(src[i])
+                out.push(bases[((s >> 42) & 3)])
+            }
+        } else if r < sub_rate + 2 * indel_rate {
+            // deletion: skip this base
+        } else {
+            out.push(src[i])
+        }
+    }
+    out
+}
+
+priv fn push_record(mut b: std.bytes.Bytes, hdr: str, seq: [u8], qual: [u8]) {
+    b.push_str(hdr)
+    b.push_byte('\n')
+    b.push_bytes(seq)
+    b.push_byte('\n')
+    b.push_byte('+')
+    b.push_byte('\n')
+    b.push_bytes(qual)
+    b.push_byte('\n')
+}
+
+priv fn make_qual(len: u64, seed: u64) -> Vec<u8> {
+    let q = Vec.with_capacity<u8>(len)
+    let s = seed
+    for _ in 0..len {
+        s = lcg_next(s)
+        q.push((34 + ((s >> 40) % 50)).to_u8())
+    }
+    q
+}
+
+priv fn uuid_hex(seed: u64, mut out: Vec<u8>) {
+    let s = seed
+    for i in 0..16 {
+        s = lcg_next(s)
+        let x = ((s >> 32) & 255).to_u8()
+        let hi = x >> 4
+        let lo = x & 15
+        out.push(if hi < 10 { '0' + hi } else { 'a' + (hi - 10) })
+        out.push(if lo < 10 { '0' + lo } else { 'a' + (lo - 10) })
+        if i == 3 || i == 5 || i == 7 || i == 9 { out.push('-') }
+    }
+}
+
+priv fn hdr_zymo(seed: u64, read: u64, ch: u64, sec: u64) -> str {
+    let u = Vec.with_capacity<u8>(36)
+    uuid_hex(seed, mut u)
+    let us = std.bytes.to_str(u.view_of()) ?? { "" }
+    let s = "@$us runid=1ecc5a44a43711f610a3a274736cacaa625372ac read=$read ch=$ch start_time=2023-09-13T13:13:54.${sec}+01:00 flow_cell_id=FAX41233 protocol_group_id=20230913_CLW_Gut sample_id=Gut_Kit14 barcode=barcode01 barcode_alias=barcode01 parent_read_id=$us basecall_model_version_id=dna_r10.4.1_e8.2_400bps_hac@v4.2.0"
+    s
+}
+
+priv fn hdr_uuid(seed: u64) -> str {
+    let u = Vec.with_capacity<u8>(36)
+    uuid_hex(seed, mut u)
+    let us = std.bytes.to_str(u.view_of()) ?? { "" }
+    "@$us"
+}
+
+test "cons header roundtrip zymo-like" {
+    let raw = std.bytes.Bytes.with_capacity(4096)
+    let n: u64 = 12
+    for r in 0..n {
+        let h = hdr_zymo(1000 + r, 100 + r * 3, 1 + (r % 4), 100000 + r * 7)
+        let seq = make_seq(40 + r, 2000 + r)
+        let q = make_qual(40 + r, 3000 + r)
+        push_record(mut raw, h, seq.view_of(), q.view_of())
+    }
+    let pr = ontzip.fastq.codec.parse_structure(raw.view_of())
+    assert pr.ok
+    let sec = std.bytes.Bytes.with_capacity(1024)
+    let ok = ontzip.fastq.cons.encode_hdr_sec(raw.view_of(), pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), pr.plus_lens.view_of(), mut sec)
+    assert ok
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let hd = ontzip.fastq.cons.decode_hdr_sec(sec.view_of(), raw.len(), mut out)?
+    assert hd.n == n
+    for r in 0..n {
+        let hl = hd.hdr_lens[r]
+        let ho = hd.hdr_off[r]
+        let want_off = pr.hdr_off[r]
+        let want_len = pr.hdr_lens[r].to_u64()
+        assert hl == want_len
+        for t in 0..hl {
+            assert hd.hdr_data[ho + t] == raw.view_of()[want_off + t]
+        }
+    }
+}
+
+test "cons local roundtrip synthetic" {
+    let tmpl = make_seq(3000, 42)
+    let raw = std.bytes.Bytes.with_capacity(1 << 20)
+    let n: u64 = 80
+    for r in 0..n {
+        let off = (r * 37) % 1800
+        let seg = tmpl.view_of()[off..off + 900]
+        let mut_s = mutate(seg, 5000 + r, 20, 8)
+        let seq = if (r % 3) == 0 { rc_seq(mut_s.view_of()) } else { mut_s }
+        let q = make_qual(seq.len(), 7000 + r)
+        let h = hdr_zymo(9000 + r, r, 1 + (r % 8), 123456 + r)
+        push_record(mut raw, h, seq.view_of(), q.view_of())
+    }
+    let comp = std.bytes.Bytes.with_capacity(raw.len())
+    let ok = ontzip.fastq.cons.encode_into_cons(raw.view_of(), ontzip.fastq.cons.ConsDict.empty(), 0, mut comp)
+    assert ok
+    assert comp.len() >= 4
+    assert comp.view_of()[0] == 'F' && comp.view_of()[1] == 'Q' && comp.view_of()[2] == 'Z' && comp.view_of()[3] == '5'
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    ontzip.fastq.cons.decode_into_dict(comp.view_of(), raw.len(), ontzip.fastq.cons.ConsDict.empty(), mut out)?
+    assert out.len() == raw.len()
+    assert std.bytes.eq(out.view_of(), raw.view_of())
+}
+
+test "cons fallback non-template" {
+    let raw = std.bytes.Bytes.with_capacity(4096)
+    for r in 0..5 {
+        let seq = make_seq(60 + r, 100 + r)
+        let q = make_qual(60 + r, 200 + r)
+        push_record(mut raw, "weird header $r", seq.view_of(), q.view_of())
+    }
+    let comp = std.bytes.Bytes.with_capacity(raw.len())
+    ontzip.fastq.cons.encode_into(raw.view_of(), mut comp)?
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    ontzip.fastq.codec.decode_into(comp.view_of(), raw.len(), mut out)?
+    assert std.bytes.eq(out.view_of(), raw.view_of())
+}
+
+test "cons global dict roundtrip" {
+    let tmpl = make_seq(4000, 77)
+    let raw0 = std.bytes.Bytes.with_capacity(1 << 20)
+    let raw1 = std.bytes.Bytes.with_capacity(1 << 20)
+    for r in 0..60 {
+        let off = (r * 53) % 2500
+        let seg = tmpl.view_of()[off..off + 1000]
+        let mut_s = mutate(seg, 11000 + r, 15, 6)
+        let seq = if (r % 4) == 0 { rc_seq(mut_s.view_of()) } else { mut_s }
+        let q = make_qual(seq.len(), 12000 + r)
+        push_record(mut raw0, hdr_uuid(13000 + r), seq.view_of(), q.view_of())
+    }
+    for r in 0..60 {
+        let off = (r * 71) % 2500
+        let seg = tmpl.view_of()[off..off + 1000]
+        let mut_s = mutate(seg, 21000 + r, 15, 6)
+        let seq = if (r % 5) == 0 { rc_seq(mut_s.view_of()) } else { mut_s }
+        let q = make_qual(seq.len(), 22000 + r)
+        push_record(mut raw1, hdr_uuid(23000 + r), seq.view_of(), q.view_of())
+    }
+    let seqs: Vec<u8> = Vec.with_capacity(1 << 20)
+    let offs: Vec<u64> = Vec.with_capacity(256)
+    let lens: Vec<u64> = Vec.with_capacity(256)
+    assert ontzip.fastq.cons.extract_seqs(raw0.view_of(), mut seqs, mut offs, mut lens)
+    let dict = ontzip.fastq.cons.build_global_dict(seqs.view_of(), offs.view_of(), lens.view_of(), 90, 90)
+    let comp0 = std.bytes.Bytes.with_capacity(raw0.len())
+    assert ontzip.fastq.cons.encode_into_cons(raw0.view_of(), dict, 1, mut comp0)
+    let comp1 = std.bytes.Bytes.with_capacity(raw1.len())
+    assert ontzip.fastq.cons.encode_into_cons(raw1.view_of(), dict, 2, mut comp1)
+    let out0 = std.bytes.Bytes.with_capacity(raw0.len())
+    ontzip.fastq.cons.decode_into_dict(comp0.view_of(), raw0.len(), ontzip.fastq.cons.ConsDict.empty(), mut out0)?
+    assert std.bytes.eq(out0.view_of(), raw0.view_of())
+    let ext = ontzip.fastq.cons.extract_dict(comp0.view_of())?
+    let out1 = std.bytes.Bytes.with_capacity(raw1.len())
+    ontzip.fastq.cons.decode_into_dict(comp1.view_of(), raw1.len(), ext, mut out1)?
+    assert std.bytes.eq(out1.view_of(), raw1.view_of())
+}
+
+

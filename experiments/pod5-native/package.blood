@@ -1,0 +1,14 @@
+Package {
+    name: "pod5_native_exp"
+    entry: "pod5_native_exp.main"
+    ffi: Ffi {
+        symbols: ["pod5_layout_*", "vbz_compress_bound", "vbz_compress_le_into"]
+        common: Link {
+            c_sources: ["pod5_reader.c"]
+            include_dirs: ["."]
+            c_flags: ["-std=c11", "-O2", "-I/opt/homebrew/include"]
+            libs: ["zstd"]
+            ld_flags: ["-L/opt/homebrew/lib", "-Wl,-rpath,/opt/homebrew/lib"]
+        }
+    }
+}

@@ -1975,3 +1975,653 @@ int64_t vbz_decompress(const uint8_t *comp, size_t comp_len, int16_t *out,
     free(scratch);
     return (int64_t)out_cap;
 }
+
+typedef struct pod5_entry {
+    int64_t offset;
+    int64_t length;
+    int16_t format;
+    int16_t content_type;
+} pod5_entry;
+
+struct pod5_layout {
+    int fd;
+    const uint8_t *data;
+    size_t size;
+    int owns_data;
+    pod5_blob_info *blobs;
+    uint64_t n_blobs;
+    uint64_t blobs_cap;
+    uint64_t total_samples;
+    uint64_t skeleton_len;
+    int16_t *tmp_samples;
+    size_t tmp_samples_cap;
+    uint8_t *tmp_out;
+    size_t tmp_out_cap;
+    uint8_t *scratch;
+    size_t scratch_cap;
+};
+
+static int parse_pod5_footer_entries(const uint8_t *data, size_t size,
+                                     pod5_entry **out_entries, uint32_t *out_n,
+                                     char *err, size_t err_cap) {
+    if (size < 64) {
+        set_err(err, err_cap, "file too small for POD5");
+        return 0;
+    }
+    if (memcmp(data, POD5_MAGIC, 8) != 0 || memcmp(data + size - 8, POD5_MAGIC, 8) != 0) {
+        set_err(err, err_cap, "bad POD5 signature");
+        return 0;
+    }
+    const uint8_t *marker = data + 8;
+    if (memcmp(data + size - 24, marker, 16) != 0) {
+        set_err(err, err_cap, "POD5 section marker mismatch");
+        return 0;
+    }
+    int64_t footer_len = rd_i64(data + size - 32);
+    if (footer_len <= 0 || (uint64_t)footer_len > (uint64_t)size - 64) {
+        set_err(err, err_cap, "bad POD5 footer length");
+        return 0;
+    }
+    size_t footer_off = size - 32 - (size_t)footer_len;
+    if (memcmp(data + footer_off - 8, FOOTER_MAGIC, 8) != 0) {
+        set_err(err, err_cap, "bad POD5 footer magic");
+        return 0;
+    }
+    if (memcmp(data + footer_off - 24, marker, 16) != 0) {
+        set_err(err, err_cap, "POD5 footer section marker mismatch");
+        return 0;
+    }
+    const uint8_t *fb = data + footer_off;
+    size_t fb_len = (size_t)footer_len;
+    size_t root = 0;
+    if (!fb_root(fb, fb_len, &root)) {
+        set_err(err, err_cap, "bad POD5 footer flatbuffer");
+        return 0;
+    }
+    size_t cdata = 0;
+    uint32_t cn = 0;
+    int cpresent = 0;
+    if (!fb_vector_field(fb, fb_len, root, 3, 4, &cdata, &cn, &cpresent) || !cpresent) {
+        set_err(err, err_cap, "bad POD5 footer contents");
+        return 0;
+    }
+    if (cn > 1000000u) {
+        set_err(err, err_cap, "POD5 footer too many entries");
+        return 0;
+    }
+    pod5_entry *ents = (pod5_entry *)calloc(cn ? cn : 1, sizeof(pod5_entry));
+    if (!ents) {
+        set_err(err, err_cap, "out of memory");
+        return 0;
+    }
+    for (uint32_t i = 0; i < cn; i++) {
+        size_t ep = cdata + (size_t)i * 4;
+        if (!fb_ok(fb_len, ep, 4)) {
+            set_err(err, err_cap, "bad POD5 footer entry");
+            free(ents);
+            return 0;
+        }
+        size_t t = ep + rd_u32(fb + ep);
+        if (t >= fb_len) {
+            set_err(err, err_cap, "bad POD5 footer entry table");
+            free(ents);
+            return 0;
+        }
+        int64_t off = 0, len = 0;
+        int16_t fmt = 0, ct = 0;
+        if (!fb_i64(fb, fb_len, t, 0, &off, 0) || !fb_i64(fb, fb_len, t, 1, &len, 0) ||
+            !fb_i16(fb, fb_len, t, 2, &fmt, 0) || !fb_i16(fb, fb_len, t, 3, &ct, 0)) {
+            set_err(err, err_cap, "bad POD5 footer entry fields");
+            free(ents);
+            return 0;
+        }
+        if (off < 24 || len <= 0 || (uint64_t)off > (uint64_t)size ||
+            (uint64_t)len > (uint64_t)size - (uint64_t)off) {
+            set_err(err, err_cap, "POD5 embedded file out of range");
+            free(ents);
+            return 0;
+        }
+        ents[i].offset = off;
+        ents[i].length = len;
+        ents[i].format = fmt;
+        ents[i].content_type = ct;
+    }
+    *out_entries = ents;
+    *out_n = cn;
+    return 1;
+}
+
+static int layout_add_blob(pod5_layout *l, uint64_t orig_offset, uint32_t orig_len,
+                           uint32_t samples, uint8_t kind, uint32_t read_idx, char *err,
+                           size_t err_cap) {
+    if (orig_offset > (uint64_t)l->size ||
+        (uint64_t)orig_len > (uint64_t)l->size - orig_offset) {
+        set_err(err, err_cap, "POD5 signal blob out of range");
+        return 0;
+    }
+    if (l->n_blobs > 0) {
+        const pod5_blob_info *prev = &l->blobs[l->n_blobs - 1];
+        uint64_t prev_end = prev->orig_offset + (uint64_t)prev->orig_len;
+        if (orig_offset < prev_end) {
+            set_err(err, err_cap, "POD5 signal blobs are not in file order");
+            return 0;
+        }
+    }
+    if (l->n_blobs == l->blobs_cap) {
+        uint64_t ncap = l->blobs_cap ? l->blobs_cap * 2 : 256;
+        if (ncap > 100000000ULL) {
+            set_err(err, err_cap, "too many POD5 signal rows");
+            return 0;
+        }
+        pod5_blob_info *nb = (pod5_blob_info *)realloc(
+            l->blobs, (size_t)ncap * sizeof(pod5_blob_info));
+        if (!nb) {
+            set_err(err, err_cap, "out of memory");
+            return 0;
+        }
+        l->blobs = nb;
+        l->blobs_cap = ncap;
+    }
+    pod5_blob_info *b = &l->blobs[l->n_blobs++];
+    memset(b, 0, sizeof(*b));
+    b->orig_offset = orig_offset;
+    b->orig_len = orig_len;
+    b->samples = samples;
+    b->kind = kind;
+    b->read_idx = read_idx;
+    if (l->total_samples > UINT64_MAX - (uint64_t)samples) {
+        set_err(err, err_cap, "POD5 sample count overflow");
+        return 0;
+    }
+    l->total_samples += (uint64_t)samples;
+    return 1;
+}
+
+static int layout_scan_signal_table(pod5_layout *l, int64_t table_off,
+                                    int64_t table_len, char *err, size_t err_cap) {
+    if (table_off < 0 || table_len <= 0 || (uint64_t)table_off > (uint64_t)l->size ||
+        (uint64_t)table_len > (uint64_t)l->size - (uint64_t)table_off) {
+        set_err(err, err_cap, "POD5 signal table out of range");
+        return 0;
+    }
+    arrow_file af;
+    if (!arrow_parse(l->data + table_off, (size_t)table_len, &af, err, err_cap)) {
+        return 0;
+    }
+    int col_sig = find_field(&af, "signal");
+    int col_samples = find_field(&af, "samples");
+    int col_read_id = find_field(&af, "read_id");
+    if (col_sig < 0 || col_samples < 0) {
+        set_err(err, err_cap, "signal table missing required columns");
+        arrow_free(&af);
+        return 0;
+    }
+    const arrow_field *sf = &af.fields[col_sig];
+    const arrow_field *smpf = &af.fields[col_samples];
+    int is_binary = (sf->type_kind == ARROW_LARGE_BINARY || sf->type_kind == ARROW_BINARY);
+    int is_list = (sf->type_kind == ARROW_LARGE_LIST || sf->type_kind == ARROW_LIST);
+    if (!is_binary && !is_list) {
+        set_err(err, err_cap, "unsupported signal column type %u", sf->type_kind);
+        arrow_free(&af);
+        return 0;
+    }
+    if (is_list) {
+        if (sf->n_children != 1 || sf->children[0].type_kind != ARROW_INT ||
+            sf->children[0].type_bits != 16 || sf->children[0].dict_id >= 0) {
+            set_err(err, err_cap, "uncompressed signal list must hold int16");
+            arrow_free(&af);
+            return 0;
+        }
+    }
+    if (smpf->type_kind != ARROW_INT || smpf->dict_id >= 0) {
+        set_err(err, err_cap, "signal samples column must be integer");
+        arrow_free(&af);
+        return 0;
+    }
+    const arrow_field *ridf = col_read_id >= 0 ? &af.fields[col_read_id] : NULL;
+    int has_rid = ridf && ridf->type_kind == ARROW_FIXED_SIZE_BINARY && ridf->fixed_size == 16;
+    uint32_t read_idx = 0;
+    uint8_t prev_rid[16];
+    int have_prev_rid = 0;
+    for (int32_t bi = 0; bi < af.n_batches; bi++) {
+        const arrow_batch *b = &af.batches[bi];
+        if (is_binary) {
+            int64_t off_len = 0, dat_len = 0;
+            const uint8_t *off_data = batch_buffer(b, sf->buffer_index + 1, &off_len);
+            const uint8_t *dat_data = batch_buffer(b, sf->buffer_index + 2, &dat_len);
+            if (!off_data || !dat_data) {
+                set_err(err, err_cap, "bad signal blob buffers");
+                arrow_free(&af);
+                return 0;
+            }
+            int bits = (sf->type_kind == ARROW_LARGE_BINARY) ? 64 : 32;
+            for (int64_t row = 0; row < b->nrows; row++) {
+                int64_t v = 0;
+                if (!read_uint_col(smpf, b, row, &v) || v < 0 || v > 0xFFFFFFFFLL) {
+                    set_err(err, err_cap, "bad signal samples column at row %lld",
+                            (long long)row);
+                    arrow_free(&af);
+                    return 0;
+                }
+                int64_t o0 = 0, o1 = 0;
+                if (!read_int_at(off_data, off_len, row, bits, 1, &o0) ||
+                    !read_int_at(off_data, off_len, row + 1, bits, 1, &o1) || o0 < 0 ||
+                    o1 < o0 || o1 > dat_len) {
+                    set_err(err, err_cap, "bad signal blob offsets");
+                    arrow_free(&af);
+                    return 0;
+                }
+                uint64_t blob_len = (uint64_t)(o1 - o0);
+                if (blob_len > 0xFFFFFFFFULL) {
+                    set_err(err, err_cap, "signal blob too large");
+                    arrow_free(&af);
+                    return 0;
+                }
+                const uint8_t *blob = dat_data + o0;
+                uint8_t kind = 0;
+                if (blob_len >= 4 && blob[0] == 0x28 && blob[1] == 0xb5 &&
+                    blob[2] == 0x2f && blob[3] == 0xfd) {
+                    kind = 0;
+                } else if (blob_len == (uint64_t)v * 2) {
+                    kind = 1;
+                } else {
+                    set_err(err, err_cap,
+                            "unsupported signal blob encoding at row %lld",
+                            (long long)row);
+                    arrow_free(&af);
+                    return 0;
+                }
+                uint64_t orig_offset = (uint64_t)(blob - l->data);
+                uint32_t ridx = (uint32_t)l->n_blobs;
+                if (has_rid) {
+                    const uint8_t *rid = NULL;
+                    if (!read_fixed_binary(ridf, b, row, &rid)) {
+                        set_err(err, err_cap, "bad signal read_id at row %lld",
+                                (long long)row);
+                        arrow_free(&af);
+                        return 0;
+                    }
+                    if (have_prev_rid && memcmp(rid, prev_rid, 16) != 0) read_idx++;
+                    memcpy(prev_rid, rid, 16);
+                    have_prev_rid = 1;
+                    ridx = read_idx;
+                }
+                if (!layout_add_blob(l, orig_offset, (uint32_t)blob_len, (uint32_t)v,
+                                     kind, ridx, err, err_cap)) {
+                    arrow_free(&af);
+                    return 0;
+                }
+            }
+        } else {
+            const arrow_field *child = &sf->children[0];
+            int64_t off_len = 0, dat_len = 0;
+            const uint8_t *off_data = batch_buffer(b, sf->buffer_index + 1, &off_len);
+            const uint8_t *dat_data = batch_buffer(b, child->buffer_index + 1, &dat_len);
+            if (!off_data || !dat_data) {
+                set_err(err, err_cap, "bad uncompressed signal buffers");
+                arrow_free(&af);
+                return 0;
+            }
+            int bits = (sf->type_kind == ARROW_LARGE_LIST) ? 64 : 32;
+            for (int64_t row = 0; row < b->nrows; row++) {
+                int64_t v = 0;
+                if (!read_uint_col(smpf, b, row, &v) || v < 0 || v > 0xFFFFFFFFLL) {
+                    set_err(err, err_cap, "bad signal samples column at row %lld",
+                            (long long)row);
+                    arrow_free(&af);
+                    return 0;
+                }
+                int64_t o0 = 0, o1 = 0;
+                if (!read_int_at(off_data, off_len, row, bits, 1, &o0) ||
+                    !read_int_at(off_data, off_len, row + 1, bits, 1, &o1) || o0 < 0 ||
+                    o1 < o0) {
+                    set_err(err, err_cap, "bad uncompressed signal offsets");
+                    arrow_free(&af);
+                    return 0;
+                }
+                uint64_t count = (uint64_t)(o1 - o0);
+                if (count != (uint64_t)v) {
+                    set_err(err, err_cap,
+                            "uncompressed signal sample count mismatch at row %lld",
+                            (long long)row);
+                    arrow_free(&af);
+                    return 0;
+                }
+                if (count > 0xFFFFFFFFULL / 2) {
+                    set_err(err, err_cap, "signal blob too large");
+                    arrow_free(&af);
+                    return 0;
+                }
+                uint64_t byte_off = (uint64_t)o0 * 2;
+                uint64_t byte_len = count * 2;
+                if (byte_off > (uint64_t)dat_len ||
+                    byte_len > (uint64_t)dat_len - byte_off) {
+                    set_err(err, err_cap, "bad uncompressed signal data");
+                    arrow_free(&af);
+                    return 0;
+                }
+                uint64_t orig_offset = (uint64_t)(dat_data - l->data) + byte_off;
+                uint32_t ridx = (uint32_t)l->n_blobs;
+                if (has_rid) {
+                    const uint8_t *rid = NULL;
+                    if (!read_fixed_binary(ridf, b, row, &rid)) {
+                        set_err(err, err_cap, "bad signal read_id at row %lld",
+                                (long long)row);
+                        arrow_free(&af);
+                        return 0;
+                    }
+                    if (have_prev_rid && memcmp(rid, prev_rid, 16) != 0) read_idx++;
+                    memcpy(prev_rid, rid, 16);
+                    have_prev_rid = 1;
+                    ridx = read_idx;
+                }
+                if (!layout_add_blob(l, orig_offset, (uint32_t)byte_len, (uint32_t)v, 1,
+                                     ridx, err, err_cap)) {
+                    arrow_free(&af);
+                    return 0;
+                }
+            }
+        }
+    }
+    arrow_free(&af);
+    return 1;
+}
+
+static int layout_init(pod5_layout *l, char *err, size_t err_cap) {
+    pod5_entry *entries = NULL;
+    uint32_t n_entries = 0;
+    if (!parse_pod5_footer_entries(l->data, l->size, &entries, &n_entries, err,
+                                   err_cap)) {
+        return 0;
+    }
+    for (uint32_t i = 1; i < n_entries; i++) {
+        pod5_entry key = entries[i];
+        int32_t j = (int32_t)i - 1;
+        while (j >= 0 && entries[j].offset > key.offset) {
+            entries[j + 1] = entries[j];
+            j--;
+        }
+        entries[j + 1] = key;
+    }
+    int found_signal = 0;
+    for (uint32_t i = 0; i < n_entries; i++) {
+        if (entries[i].content_type == POD5_CONTENT_SIGNAL) {
+            found_signal = 1;
+            if (!layout_scan_signal_table(l, entries[i].offset, entries[i].length, err,
+                                          err_cap)) {
+                free(entries);
+                return 0;
+            }
+        }
+    }
+    free(entries);
+    if (!found_signal) {
+        set_err(err, err_cap, "POD5 missing signal table");
+        return 0;
+    }
+    uint64_t blob_total = 0;
+    uint64_t max_samples = 0;
+    for (uint64_t i = 0; i < l->n_blobs; i++) {
+        blob_total += (uint64_t)l->blobs[i].orig_len;
+        if ((uint64_t)l->blobs[i].samples > max_samples) {
+            max_samples = (uint64_t)l->blobs[i].samples;
+        }
+    }
+    if (blob_total > (uint64_t)l->size) {
+        set_err(err, err_cap, "POD5 blob total exceeds file size");
+        return 0;
+    }
+    l->skeleton_len = (uint64_t)l->size - blob_total;
+    size_t key_len = ((size_t)max_samples + 7) / 8;
+    size_t scratch_cap = key_len + 2 * (size_t)max_samples;
+    if (scratch_cap == 0) scratch_cap = 1;
+    l->scratch = (uint8_t *)malloc(scratch_cap);
+    l->tmp_samples_cap = (size_t)(max_samples ? max_samples : 1);
+    l->tmp_samples = (int16_t *)malloc(l->tmp_samples_cap * sizeof(int16_t));
+    l->tmp_out_cap = vbz_compress_bound((size_t)max_samples);
+    if (l->tmp_out_cap == 0) l->tmp_out_cap = 1;
+    l->tmp_out = (uint8_t *)malloc(l->tmp_out_cap);
+    if (!l->scratch || !l->tmp_samples || !l->tmp_out) {
+        set_err(err, err_cap, "out of memory");
+        return 0;
+    }
+    l->scratch_cap = scratch_cap;
+    for (uint64_t i = 0; i < l->n_blobs; i++) {
+        pod5_blob_info *b = &l->blobs[i];
+        if (b->kind != 0 || b->samples == 0) continue;
+        const uint8_t *blob = l->data + b->orig_offset;
+        char sub[256] = {0};
+        if (!vbz_decode_into(blob, b->orig_len, l->tmp_samples, b->samples, l->scratch,
+                             l->scratch_cap, sub, sizeof(sub))) {
+            set_err(err, err_cap, "VBZ decode failed at signal row %llu: %s",
+                    (unsigned long long)i, sub);
+            return 0;
+        }
+        int64_t c = vbz_compress_into(l->tmp_samples, b->samples, l->tmp_out,
+                                      l->tmp_out_cap, l->scratch, l->scratch_cap);
+        if (c < 0) {
+            set_err(err, err_cap, "VBZ recompress failed at signal row %llu",
+                    (unsigned long long)i);
+            return 0;
+        }
+        if ((uint64_t)c != (uint64_t)b->orig_len ||
+            memcmp(l->tmp_out, blob, b->orig_len) != 0) {
+            b->fallback = 1;
+        }
+    }
+    return 1;
+}
+
+pod5_layout *pod5_layout_open_path(const char *path, char *err, size_t err_cap) {
+    pod5_layout *l = (pod5_layout *)calloc(1, sizeof(pod5_layout));
+    if (!l) {
+        set_err(err, err_cap, "out of memory");
+        return NULL;
+    }
+    l->fd = -1;
+    if (!map_file(path, &l->fd, &l->data, &l->size, err, err_cap)) {
+        free(l);
+        return NULL;
+    }
+    l->owns_data = 2;
+    if (!layout_init(l, err, err_cap)) {
+        pod5_layout_close(l);
+        return NULL;
+    }
+    return l;
+}
+
+pod5_layout *pod5_layout_open_mem(const uint8_t *data, size_t len, char *err,
+                                  size_t err_cap) {
+    if (!data || len == 0) {
+        set_err(err, err_cap, "empty POD5 input");
+        return NULL;
+    }
+    pod5_layout *l = (pod5_layout *)calloc(1, sizeof(pod5_layout));
+    if (!l) {
+        set_err(err, err_cap, "out of memory");
+        return NULL;
+    }
+    l->fd = -1;
+    l->data = data;
+    l->size = len;
+    l->owns_data = 0;
+    if (!layout_init(l, err, err_cap)) {
+        pod5_layout_close(l);
+        return NULL;
+    }
+    return l;
+}
+
+void pod5_layout_close(pod5_layout *l) {
+    if (!l) return;
+    free(l->blobs);
+    free(l->tmp_samples);
+    free(l->tmp_out);
+    free(l->scratch);
+    if (l->owns_data == 2 && l->data && l->size) munmap((void *)l->data, l->size);
+    if (l->owns_data == 1) free((void *)l->data);
+    if (l->fd >= 0) close(l->fd);
+    free(l);
+}
+
+uint64_t pod5_layout_file_size(const pod5_layout *l) {
+    return l ? (uint64_t)l->size : 0;
+}
+
+uint64_t pod5_layout_skeleton_len(const pod5_layout *l) {
+    return l ? l->skeleton_len : 0;
+}
+
+uint64_t pod5_layout_num_blobs(const pod5_layout *l) {
+    return l ? l->n_blobs : 0;
+}
+
+uint64_t pod5_layout_total_samples(const pod5_layout *l) {
+    return l ? l->total_samples : 0;
+}
+
+int pod5_layout_skeleton(const pod5_layout *l, uint8_t *out, size_t out_cap,
+                         char *err, size_t err_cap) {
+    if (!l || !out) {
+        set_err(err, err_cap, "null argument");
+        return -1;
+    }
+    if ((uint64_t)out_cap < l->skeleton_len) {
+        set_err(err, err_cap, "skeleton buffer too small");
+        return -1;
+    }
+    size_t pos = 0, out_pos = 0;
+    for (uint64_t i = 0; i < l->n_blobs; i++) {
+        uint64_t start = l->blobs[i].orig_offset;
+        uint64_t end = start + (uint64_t)l->blobs[i].orig_len;
+        if (start > (uint64_t)l->size || end > (uint64_t)l->size ||
+            start < (uint64_t)pos) {
+            set_err(err, err_cap, "bad blob layout");
+            return -1;
+        }
+        if (start > (uint64_t)pos) {
+            memcpy(out + out_pos, l->data + pos, (size_t)(start - (uint64_t)pos));
+            out_pos += (size_t)(start - (uint64_t)pos);
+        }
+        pos = (size_t)end;
+    }
+    if (pos < l->size) {
+        memcpy(out + out_pos, l->data + pos, l->size - pos);
+        out_pos += l->size - pos;
+    }
+    if ((uint64_t)out_pos != l->skeleton_len) {
+        set_err(err, err_cap, "skeleton length mismatch");
+        return -1;
+    }
+    return 0;
+}
+
+int pod5_layout_blob_info(const pod5_layout *l, uint64_t index,
+                          pod5_blob_info *out, char *err, size_t err_cap) {
+    if (!l || !out) {
+        set_err(err, err_cap, "null argument");
+        return -1;
+    }
+    if (index >= l->n_blobs) {
+        set_err(err, err_cap, "blob index out of range");
+        return -1;
+    }
+    *out = l->blobs[index];
+    return 0;
+}
+
+int64_t pod5_layout_blob_bytes(const pod5_layout *l, uint64_t index, uint8_t *out,
+                               size_t out_cap, char *err, size_t err_cap) {
+    if (!l || !out) {
+        set_err(err, err_cap, "null argument");
+        return -1;
+    }
+    if (index >= l->n_blobs) {
+        set_err(err, err_cap, "blob index out of range");
+        return -1;
+    }
+    const pod5_blob_info *b = &l->blobs[index];
+    if ((uint64_t)out_cap < (uint64_t)b->orig_len) {
+        set_err(err, err_cap, "blob buffer too small");
+        return -1;
+    }
+    if (b->orig_len > 0) memcpy(out, l->data + b->orig_offset, b->orig_len);
+    return (int64_t)b->orig_len;
+}
+
+static void store_i16_le(uint8_t *out, const int16_t *src, size_t n) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    for (size_t i = 0; i < n; i++) {
+        uint16_t u = (uint16_t)src[i];
+        out[2 * i] = (uint8_t)(u & 0xff);
+        out[2 * i + 1] = (uint8_t)(u >> 8);
+    }
+#else
+    if (n > 0) memcpy(out, src, n * 2);
+#endif
+}
+
+int64_t pod5_layout_blob_samples_bytes(const pod5_layout *l, uint64_t index,
+                                       uint8_t *out, size_t out_cap, char *err,
+                                       size_t err_cap) {
+    if (!l || !out) {
+        set_err(err, err_cap, "null argument");
+        return -1;
+    }
+    if (index >= l->n_blobs) {
+        set_err(err, err_cap, "blob index out of range");
+        return -1;
+    }
+    const pod5_blob_info *b = &l->blobs[index];
+    uint64_t need = (uint64_t)b->samples * 2;
+    if ((uint64_t)out_cap < need) {
+        set_err(err, err_cap, "samples buffer too small");
+        return -1;
+    }
+    if (b->samples == 0) return 0;
+    if (b->kind == 1) {
+        memcpy(out, l->data + b->orig_offset, (size_t)need);
+        return (int64_t)need;
+    }
+    char sub[256] = {0};
+    if (!vbz_decode_into(l->data + b->orig_offset, b->orig_len, l->tmp_samples,
+                         b->samples, l->scratch, l->scratch_cap, sub, sizeof(sub))) {
+        set_err(err, err_cap, "VBZ decode failed: %s", sub);
+        return -1;
+    }
+    store_i16_le(out, l->tmp_samples, b->samples);
+    return (int64_t)need;
+}
+
+int64_t vbz_compress_le_into(const uint8_t *samples_le, size_t samples_bytes,
+                             uint8_t *out, size_t out_cap, uint8_t *scratch,
+                             size_t scratch_cap) {
+    if ((samples_bytes & 1) != 0) return -1;
+    size_t n_samples = samples_bytes / 2;
+    if (n_samples == 0) return 0;
+    if (!samples_le || !out || !scratch) return -1;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    int16_t *tmp = (int16_t *)malloc(n_samples * sizeof(int16_t));
+    if (!tmp) return -1;
+    for (size_t i = 0; i < n_samples; i++) {
+        uint16_t u = (uint16_t)samples_le[2 * i] |
+                     ((uint16_t)samples_le[2 * i + 1] << 8);
+        tmp[i] = (int16_t)u;
+    }
+    int64_t r = vbz_compress_into(tmp, n_samples, out, out_cap, scratch, scratch_cap);
+    free(tmp);
+    return r;
+#else
+    if (((uintptr_t)samples_le & 1) == 0) {
+        return vbz_compress_into((const int16_t *)samples_le, n_samples, out, out_cap,
+                                 scratch, scratch_cap);
+    }
+    int16_t *tmp = (int16_t *)malloc(n_samples * sizeof(int16_t));
+    if (!tmp) return -1;
+    memcpy(tmp, samples_le, samples_bytes);
+    int64_t r = vbz_compress_into(tmp, n_samples, out, out_cap, scratch, scratch_cap);
+    free(tmp);
+    return r;
+#endif
+}

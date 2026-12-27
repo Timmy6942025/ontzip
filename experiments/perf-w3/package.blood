@@ -1,0 +1,5 @@
+Package {
+    name: "perf_w3"
+    version: "0.1.0"
+    entry: "perf_w3.main"
+}

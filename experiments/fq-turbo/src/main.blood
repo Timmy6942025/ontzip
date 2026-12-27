@@ -1,0 +1,254 @@
+namespace fq_turbo
+
+fn read_input(path: str) -> Vec<u8> needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        let buf = std.bytes.Bytes.with_capacity(1 << 20)
+        while std.sys.Stdio.read_in(mut buf)? > 0 {}
+        buf.into_vec()
+    } else {
+        std.sys.Fs.read(path)?
+    }
+}
+
+fn write_output(path: str, data: [u8]) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        std.sys.Stdio.write_out(data)?
+    } else {
+        let v: Vec<u8> = Vec.with_capacity(data.len())
+        for i in 0..data.len() {
+            v.push(data[i])
+        }
+        std.sys.Fs.write(path, v)?
+    }
+    0
+}
+
+fn fmt_mbps(bytes: u64, ns: u64) -> str {
+    if ns == 0 { return "inf" }
+    let tenths = (bytes.to_f64() * 10.0 / (1000000.0 * ns.to_f64() / 1000000000.0)).to_u64()
+    let s = ""
+    s.push_u64(tenths / 10)
+    s.push(".")
+    s.push_u64(tenths % 10)
+    s
+}
+
+fn fmt_bits(num_bytes: u64, count: u64) -> str {
+    if count == 0 { return "0.0000" }
+    let tenk = (num_bytes.to_f64() * 8.0 * 10000.0 / count.to_f64()).to_u64()
+    let s = ""
+    s.push_u64(tenk / 10000)
+    s.push(".")
+    let frac = tenk % 10000
+    s.push_u64(frac / 1000)
+    s.push_u64((frac % 1000) / 100)
+    s.push_u64((frac % 100) / 10)
+    s.push_u64(frac % 10)
+    s
+}
+
+fn run_bench(input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let t0 = std.perf.now_ns()
+    let comp = std.bytes.Bytes.with_capacity(input.len() / 2 + 1024)
+    encode_into(input, mut comp)
+    let t1 = std.perf.now_ns()
+    let dec = std.bytes.Bytes.with_capacity(input.len() + 1024)
+    let ok = true
+    let err = ""
+    try { decode_into(comp.view_of(), input.len(), mut dec)? } catch { Bad {} => { ok = false; err = "Bad" }, BadInput {} => { ok = false; err = "BadInput" } }
+    let t2 = std.perf.now_ns()
+    let same = ok && dec.len() == input.len() && std.bytes.cmp(dec.view_of(), input) == .Equal
+    let rss = std.perf.peak_rss_bytes() ?? 0
+    let s = ""
+    s.push("raw_bytes=${input.len()} comp_bytes=${comp.len()}\n")
+    let d = comp.view_of()
+    if d.len() >= 22 && (d[5] & 4) == 0 {
+        let n = read_u32_le(d, 6).to_u64()
+        let total = read_u64_le(d, 10)
+        let hdr_len = read_u32_le(d, 18).to_u64()
+        let seq_len = read_u32_le(d, 22 + hdr_len).to_u64()
+        let qual_len = read_u32_le(d, 26 + hdr_len + seq_len).to_u64()
+        s.push("records=$n bases=$total hdr_bytes=$hdr_len seq_bytes=$seq_len qual_bytes=$qual_len\n")
+        s.push("seq_bits_per_base=${fmt_bits(seq_len, total)} qual_bits_per_qual=${fmt_bits(qual_len, total)} total_bits_per_base=${fmt_bits(comp.len(), total)}\n")
+    }
+    s.push("enc_ns=${t1 - t0} dec_ns=${t2 - t1} enc_mbps=${fmt_mbps(input.len(), t1 - t0)} dec_mbps=${fmt_mbps(input.len(), t2 - t1)}\n")
+    s.push("peak_rss_bytes=$rss\n")
+    s.push("roundtrip=$same err=$err\n")
+    if !same && ok {
+        let n = if dec.len() < input.len() { dec.len() } else { input.len() }
+        let mm: u64 = 0
+        while mm < n && dec.view_of()[mm] == input[mm] { mm += 1 }
+        s.push("first_diff=$mm dec_len=${dec.len()} raw_len=${input.len()}\n")
+    }
+    std.sys.Stdio.write_out(s)?
+    if same { 0 } else { 1 }
+}
+
+
+fn run_seq(input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let recs = parse_fastq(input) ?? Vec.with_capacity(1)
+    let total: u64 = 0
+    for r in recs { total += r.len }
+    let t0 = std.perf.now_ns()
+    let seq_out = std.bytes.Bytes.with_capacity(1 << 20)
+    encode_seq_into(input, recs, total, mut seq_out)
+    let t1 = std.perf.now_ns()
+    let so = seq_out.view_of()
+    let bm_clen = read_u32_le(so, 35 + 516).to_u64()
+    let p2 = 35 + 520 + bm_clen
+    let tbl_clen = read_u32_le(so, p2 + 516).to_u64()
+    let s = ""
+    s.push("seq_bytes=${seq_out.len()} bm_clen=$bm_clen tbl_clen=$tbl_clen nsel8=${read_u32_le(so, 0)} nsel9=${read_u32_le(so, 4)} nsel10=${read_u32_le(so, 8)} maxord=${so[34]} enc_ms=${(t1 - t0) / 1000000}\n")
+    std.sys.Stdio.write_out(s)?
+    0
+}
+
+
+fn run_dbg(input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let comp = std.bytes.Bytes.with_capacity(4096)
+    encode_into(input, mut comp)
+    let d = comp.view_of()
+    let flags = d[5]
+    let n = read_u32_le(d, 6).to_u64()
+    let total = read_u64_le(d, 10)
+    let hdr_len = read_u32_le(d, 18).to_u64()
+    let hsec = d[22..22 + hdr_len]
+    let hd = try { dec_headers_zymo(hsec, n, flags)? } catch { BadInput {} => { return 1 } }
+    let s = ""
+    s.push("flags=$flags n=$n total=$total hdr_len=$hdr_len lens0=${hd.lens[0]} hdr_len0=${hd.hdr_len[0]} hdrs_len=${hd.hdrs.len()} plus_len0=${hd.plus_len[0]}\n")
+    s.push("hdr0=")
+    let hv = hd.hdrs.view_of()
+    for k in 0..hd.hdr_len[0] { s.push_byte(hv[k]) }
+    s.push("\n")
+    std.sys.Stdio.write_out(s)?
+    0
+}
+
+
+fn run_prof(input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let t0 = std.perf.now_ns()
+    let comp = std.bytes.Bytes.with_capacity(input.len() / 2 + 1024)
+    encode_into(input, mut comp)
+    let t1 = std.perf.now_ns()
+    let d = comp.view_of()
+    let flags = d[5]
+    let n = read_u32_le(d, 6).to_u64()
+    let total = read_u64_le(d, 10)
+    let hdr_len = read_u32_le(d, 18).to_u64()
+    let hdr_start: u64 = 22
+    let seq_len = read_u32_le(d, 22 + hdr_len).to_u64()
+    let seq_start = 26 + hdr_len
+    let qual_len = read_u32_le(d, 26 + hdr_len + seq_len).to_u64()
+    let qual_start = 30 + hdr_len + seq_len
+    let hd = if (flags & 8) != 0 {
+        try { dec_headers_zymo(d[hdr_start..hdr_start + hdr_len], n, flags)? } catch { BadInput {} => { return 1 } }
+    } else {
+        let hp = hdr_start
+        try { dec_headers(d, mut hp, n, flags)? } catch { BadInput {} => { return 1 } }
+    }
+    let t2 = std.perf.now_ns()
+    let sd = try { decode_seq_init(d[seq_start..seq_start + seq_len], total)? } catch { Bad {} => { return 1 } }
+    let t3 = std.perf.now_ns()
+    let qd = try { decode_qual_init(d[qual_start..qual_start + qual_len], total, sd.bounds)? } catch { Bad {} => { return 1 } }
+    let t4 = std.perf.now_ns()
+    let seq_off = Vec.with_capacity(n)
+    let qual_off = Vec.with_capacity(n)
+    let total_out: u64 = 0
+    for i in 0..n {
+        total_out += hd.hdr_len[i] + 1 + hd.lens[i] + 1 + hd.plus_len[i] + 1 + hd.lens[i] + 1
+    }
+    let out = std.bytes.Bytes.with_capacity(total_out)
+    out.resize(total_out, 0)
+    let dst = out.slice_mut(0, total_out)
+    let p: u64 = 0
+    let hdrs = hd.hdrs.view_of()
+    for i in 0..n {
+        let hl = hd.hdr_len[i]
+        let ho = hd.hdr_off[i]
+        for k in 0..hl { dst[p + k] = hdrs[ho + k] }
+        p += hl
+        dst[p] = '\n'
+        p += 1
+        seq_off.push(p)
+        p += hd.lens[i]
+        dst[p] = '\n'
+        p += 1
+        dst[p] = '+'
+        p += 1
+        dst[p] = '\n'
+        p += 1
+        qual_off.push(p)
+        p += hd.lens[i]
+        dst[p] = '\n'
+        p += 1
+    }
+    let t5 = std.perf.now_ns()
+    let base_lut = make_base_lut()
+    try { decode_seq_into(sd, hd.lens.view_of(), seq_off.view_of(), mut dst)? } catch { Bad {} => { return 1 } }
+    let t6 = std.perf.now_ns()
+    try { decode_qual_into(qd, sd.bounds, hd.lens.view_of(), seq_off.view_of(), qual_off.view_of(), base_lut, mut dst)? } catch { Bad {} => { return 1 } }
+    let t7 = std.perf.now_ns()
+    let s = ""
+    s.push("enc_ms=${(t1 - t0) / 1000000} hdr_ms=${(t2 - t1) / 1000000} init_seq_ms=${(t3 - t2) / 1000000} init_qual_ms=${(t4 - t3) / 1000000} layout_ms=${(t5 - t4) / 1000000} dec_seq_ms=${(t6 - t5) / 1000000} dec_qual_ms=${(t7 - t6) / 1000000}\n")
+    std.sys.Stdio.write_out(s)?
+    0
+}
+
+
+fn run_qual(input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let recs = parse_fastq(input) ?? Vec.with_capacity(1)
+    let total: u64 = 0
+    for r in recs { total += r.len }
+    let qhist = Vec.filled<u64>(256, 0)
+    for r in recs {
+        for j in 0..r.len {
+            let b = input[r.qual_start + j].to_u64()
+            qhist[b] = qhist[b] + 1
+        }
+    }
+    let alphabet = Vec.with_capacity(256)
+    for b in 0..256 { if qhist[b] > 0 { alphabet.push(b.to_u8()) } }
+    let t0 = std.perf.now_ns()
+    let qual_out = std.bytes.Bytes.with_capacity(1 << 20)
+    try { encode_qual_into(input, recs, total, alphabet, mut qual_out)? } catch { Bad {} => { return 1 } }
+    let t1 = std.perf.now_ns()
+    let s = ""
+    s.push("qual_bytes=${qual_out.len()} enc_ms=${(t1 - t0) / 1000000}\n")
+    std.sys.Stdio.write_out(s)?
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let mode = std.sys.Env.arg(0) ?? "enc"
+    let in_path = std.sys.Env.arg(1) ?? "-"
+    let out_path = std.sys.Env.arg(2) ?? "-"
+    let input = read_input(in_path)?
+    if mode == "dec" {
+        let out = std.bytes.Bytes.with_capacity(input.len() * 3 + 1024)
+        let ok = true
+        try { decode_into(input.view_of(), 0, mut out)? } catch { Bad {} => { ok = false }, BadInput {} => { ok = false } }
+        if !ok {
+            std.sys.Stdio.eprintln("decode failed")
+            return 1
+        }
+        return write_output(out_path, out.view_of())?
+    }
+    if mode == "bench" {
+        return run_bench(input.view_of())?
+    }
+    if mode == "seq" {
+        return run_seq(input.view_of())?
+    }
+    if mode == "dbg" {
+        return run_dbg(input.view_of())?
+    }
+    if mode == "prof" {
+        return run_prof(input.view_of())?
+    }
+    if mode == "qual" {
+        return run_qual(input.view_of())?
+    }
+    let out = std.bytes.Bytes.with_capacity(input.len() / 2 + 1024)
+    encode_into(input.view_of(), mut out)
+    return write_output(out_path, out.view_of())?
+}

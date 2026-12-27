@@ -1,0 +1,206 @@
+{
+  "corpora": {
+    "chrom_acc_576": {
+      "path": "corpora/chrom_acc_576.pod5",
+      "file_bytes": 245311232,
+      "sha256": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d",
+      "reads": 966,
+      "signal_rows": 2413,
+      "samples": 282753070,
+      "raw_int16_bytes": 565506140,
+      "skeleton_bytes": 199640,
+      "vbz_blob_bytes": 245111592,
+      "fallback_rows": 0,
+      "ontzip": {
+        "container_bytes": 230234889,
+        "bits_per_sample": 6.514091,
+        "blocks": 70,
+        "store_blocks": 1,
+        "signal_blocks": 69,
+        "enc_s": 3.72,
+        "dec_s": 3.17,
+        "enc_mbps_file": 65.9,
+        "dec_mbps_file": 77.4,
+        "enc_mbps_raw": 152.0,
+        "dec_mbps_raw": 178.4,
+        "enc_rss_bytes": 347176960,
+        "dec_rss_bytes": 65437696,
+        "round_trip_sha256": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d"
+      },
+      "baselines": {
+        "pod5_vbz_original_file": {
+          "bytes": 245311232,
+          "bits_per_sample": 6.940649
+        },
+        "pod5_vbz_python_api": {
+          "bytes": 245111592,
+          "bits_per_sample": 6.935001,
+          "enc_mbps": 913.3,
+          "dec_mbps": 1051.7,
+          "rss_bytes": 1295237120
+        },
+        "flac8": {
+          "bytes": 242558776,
+          "bits_per_sample": 6.862773,
+          "enc_mbps": 73.8,
+          "dec_mbps": 174.0,
+          "enc_rss_bytes": 2736128,
+          "dec_rss_bytes": 2441216
+        },
+        "zstd22_t4": {
+          "bytes": 288690528,
+          "bits_per_sample": 8.16799,
+          "enc_mbps": 1.13,
+          "dec_mbps": 218.3,
+          "enc_rss_bytes": 2013593600,
+          "dec_rss_bytes": 139673600
+        }
+      }
+    },
+    "plasmid_556": {
+      "path": "corpora/wave2/plasmid_556.pod5",
+      "file_bytes": 556222416,
+      "sha256": "342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533",
+      "reads": 208,
+      "signal_rows": 2290,
+      "samples": 654130945,
+      "raw_int16_bytes": 1308261890,
+      "skeleton_bytes": 123691,
+      "vbz_blob_bytes": 556098725,
+      "fallback_rows": 4,
+      "fallback_bytes": 1090970,
+      "ontzip": {
+        "container_bytes": 514970977,
+        "bits_per_sample": 6.298078,
+        "blocks": 169,
+        "store_blocks": 5,
+        "signal_blocks": 164,
+        "enc_s": 8.83,
+        "dec_s": 6.35,
+        "enc_mbps_file": 63.0,
+        "dec_mbps_file": 87.6,
+        "enc_mbps_raw": 148.2,
+        "dec_mbps_raw": 206.0,
+        "enc_rss_bytes": 671285248,
+        "dec_rss_bytes": 61341696,
+        "round_trip_sha256": "342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533"
+      },
+      "baselines": {
+        "pod5_vbz_original_file": {
+          "bytes": 556222416,
+          "bits_per_sample": 6.802582
+        },
+        "pod5_vbz_python_api": {
+          "bytes": 556098922,
+          "bits_per_sample": 6.801072,
+          "enc_mbps": 984.2,
+          "dec_mbps": 1047.4,
+          "rss_bytes": 2931146752
+        },
+        "flac8": {
+          "bytes": 553602435,
+          "bits_per_sample": 6.77054,
+          "enc_mbps": 106.7,
+          "dec_mbps": 287.5,
+          "enc_rss_bytes": 2719744,
+          "dec_rss_bytes": 2457600
+        },
+        "zstd22_t4": {
+          "bytes": 608477607,
+          "bits_per_sample": 7.4417,
+          "enc_mbps": 1.78,
+          "dec_mbps": 446.5,
+          "enc_rss_bytes": 2605170688,
+          "dec_rss_bytes": 139837440
+        }
+      }
+    }
+  },
+  "experiment": {
+    "chrom_acc_576": {
+      "layout_open_ms": 1046,
+      "reconstruct_ms": 1183,
+      "reconstruct_mbps": 207,
+      "verify": "OK"
+    },
+    "plasmid_556": {
+      "layout_open_ms": 2736,
+      "reconstruct_ms": 2181,
+      "reconstruct_mbps": 254,
+      "verify": "OK"
+    }
+  },
+  "conformance": {
+    "integrated-cli-pod5-4t": {
+      "pod5": {
+        "bytes": 514970977,
+        "bits_per_sample": 6.298078,
+        "enc_mbps": 43.8,
+        "dec_mbps": 68.9,
+        "enc_rss_bytes": 1726775296,
+        "dec_rss_bytes": 61816832,
+        "edges": "15/15"
+      },
+      "pod5_wave1": {
+        "bytes": 230234889,
+        "bits_per_sample": 6.514091,
+        "enc_mbps": 55.8,
+        "dec_mbps": 66.9,
+        "enc_rss_bytes": 595050496,
+        "dec_rss_bytes": 65044480,
+        "edges": "15/15"
+      }
+    },
+    "integrated-cli-pod5-1t": {
+      "pod5": {
+        "bytes": 514970977,
+        "bits_per_sample": 6.298,
+        "enc_mbps": 29.8,
+        "dec_mbps": 38.4,
+        "edges": "15/15"
+      },
+      "pod5_wave1": {
+        "bytes": 230234889,
+        "bits_per_sample": 6.514,
+        "enc_mbps": 31.7,
+        "dec_mbps": 37.8,
+        "edges": "15/15"
+      }
+    },
+    "integrated-cli-auto-4t": {
+      "pod5": {
+        "bytes": 527712878,
+        "bits_per_sample": 6.454,
+        "enc_mbps": 107.5,
+        "dec_mbps": 263.8,
+        "edges": "15/15"
+      },
+      "pod5_wave1": {
+        "bytes": 232686072,
+        "bits_per_sample": 6.583,
+        "enc_mbps": 107.8,
+        "dec_mbps": 269.1,
+        "edges": "15/15"
+      }
+    }
+  },
+  "redteam": {
+    "pod5_group": {
+      "ok": 52,
+      "clean_fail": 13,
+      "accepted_invalid": 3,
+      "traps": 0,
+      "crashes": 0,
+      "silent_corruption": 0
+    },
+    "fuzz_pod5_quick": {
+      "file_mutations": 1221,
+      "payload_mutations": 1010,
+      "accepted_same": 602,
+      "clean_fail": 1629,
+      "traps": 0,
+      "crashes": 0,
+      "silent_corruption": 0
+    }
+  }
+}

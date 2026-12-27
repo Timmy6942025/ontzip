@@ -1,0 +1,5 @@
+Package {
+    name: "fq_turbo"
+    version: "0.1.0"
+    entry: "fq_turbo.main"
+}

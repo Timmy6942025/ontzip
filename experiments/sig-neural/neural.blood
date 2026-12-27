@@ -1,0 +1,47 @@
+namespace sig_neural
+
+extern service NeuralC {
+    fn nscm_selftest(model: std.ffi.CStr) -> i32 = "nscm_selftest"
+    fn nscm_roundtrip_ontr(ontr: std.ffi.CStr, model: std.ffi.CStr, threads: i32) -> i64 = "nscm_roundtrip_ontr"
+    fn nscm_roundtrip_pod5(pod5: std.ffi.CStr, model: std.ffi.CStr, threads: i32) -> i64 = "nscm_roundtrip_pod5"
+    fn nscm_last_bytes() -> i64 = "nscm_last_bytes"
+    fn nscm_last_samples() -> i64 = "nscm_last_samples"
+    fn nscm_last_enc_ms() -> i64 = "nscm_last_enc_ms"
+    fn nscm_last_dec_ms() -> i64 = "nscm_last_dec_ms"
+    fn nscm_last_rc() -> i64 = "nscm_last_rc"
+    fn nscm_last_eb() -> i64 = "nscm_last_eb"
+    fn nscm_last_model() -> i64 = "nscm_last_model"
+}
+
+pub fn selftest(model_path: str) -> Result<i32, str> needs { NeuralC } {
+    provide { std.mem.Arena } {
+        let cm = std.ffi.CStr.from_str(model_path) catch { _ => return .Err("model path contains NUL") }
+        .Ok(NeuralC.nscm_selftest(cm))
+    }
+}
+
+pub fn roundtrip_ontr(ontr_path: str, model_path: str, threads: i32) -> Result<i64, str> needs { NeuralC } {
+    provide { std.mem.Arena } {
+        let co = std.ffi.CStr.from_str(ontr_path) catch { _ => return .Err("ontr path contains NUL") }
+        let cm = std.ffi.CStr.from_str(model_path) catch { _ => return .Err("model path contains NUL") }
+        let n = NeuralC.nscm_roundtrip_ontr(co, cm, threads)
+        if n < 0 { .Err("roundtrip failed") } else { .Ok(n) }
+    }
+}
+
+pub fn roundtrip_pod5(pod5_path: str, model_path: str, threads: i32) -> Result<i64, str> needs { NeuralC } {
+    provide { std.mem.Arena } {
+        let cp = std.ffi.CStr.from_str(pod5_path) catch { _ => return .Err("pod5 path contains NUL") }
+        let cm = std.ffi.CStr.from_str(model_path) catch { _ => return .Err("model path contains NUL") }
+        let n = NeuralC.nscm_roundtrip_pod5(cp, cm, threads)
+        if n < 0 { .Err("roundtrip failed") } else { .Ok(n) }
+    }
+}
+
+pub fn last_bytes() -> i64 needs { NeuralC } { NeuralC.nscm_last_bytes() }
+pub fn last_samples() -> i64 needs { NeuralC } { NeuralC.nscm_last_samples() }
+pub fn last_enc_ms() -> i64 needs { NeuralC } { NeuralC.nscm_last_enc_ms() }
+pub fn last_dec_ms() -> i64 needs { NeuralC } { NeuralC.nscm_last_dec_ms() }
+pub fn last_rc() -> i64 needs { NeuralC } { NeuralC.nscm_last_rc() }
+pub fn last_eb() -> i64 needs { NeuralC } { NeuralC.nscm_last_eb() }
+pub fn last_model() -> i64 needs { NeuralC } { NeuralC.nscm_last_model() }

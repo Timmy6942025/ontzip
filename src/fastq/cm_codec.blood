@@ -775,17 +775,27 @@ pub fn template_ok(raw: [u8]) -> bool {
     if raw.len() < 20 || raw[0] != '@' { return false }
     let end = std.bytes.find_byte(raw, 0, raw.len(), '\n')
     if end >= raw.len() { return false }
-    if parse_hdr(raw, 0, end) is .Some(_) { true } else { false }
+    if parse_hdr(raw, 0, end) is .Some(_) { return true }
+    if ontzip.fastq.cm.v2_parse_hdr_zymo(raw, 0, end) is .Some(_) { return true }
+    false
 }
 
 pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
-    let res = encode_fast(raw) ?? std.bytes.Bytes.new()
-    if res.len() == 0 { fail .Invalid { reason: "fastq cm" } }
-    out.push_bytes(res.view_of())
+    let ok = true
+    try { ontzip.fastq.cm.v2_encode_fast_into(raw, mut out)? } catch { v2_BadInput {} => { ok = false }, v2_Bad {} => { ok = false } }
+    if !ok { fail .Invalid { reason: "fastq cm" } }
 }
 
 pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
-    if comp.len() < 6 || comp[0] != 'F' || comp[1] != 'Q' || comp[2] != 'Z' || comp[3] != '4' || comp[4] != 1 { fail .BadMagic }
+    if comp.len() < 6 || comp[0] != 'F' || comp[1] != 'Q' || comp[2] != 'Z' || comp[3] != '4' { fail .BadMagic }
+    let ver = comp[4]
+    if ver == 2 {
+        let ok = true
+        try { ontzip.fastq.cm.v2_decode_into(comp, raw_len, mut out)? } catch { v2_BadInput {} => { ok = false }, v2_Bad {} => { ok = false } }
+        if !ok { fail .Invalid { reason: "fastq cm v2" } }
+        return
+    }
+    if ver != 1 { fail .BadVersion { version: ver } }
     let flags = comp[5]
     if (flags & 4) != 0 {
         if raw_len > 0 && comp.len() - 6 != raw_len { fail .Invalid { reason: "fastq cm length" } }

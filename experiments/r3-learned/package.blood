@@ -1,0 +1,15 @@
+Package {
+    name: "r3_learned"
+    version: "0.1.0"
+    entry: "r3_learned.main"
+    ffi: Ffi {
+        symbols: ["r3_*"]
+        common: Link {
+            c_sources: ["src/r3codec.c"]
+            include_dirs: ["src"]
+            c_flags: ["-O3", "-DR3_LIB", "-I/opt/homebrew/include"]
+            libs: ["m", "lzma"]
+            ld_flags: ["-L/opt/homebrew/lib", "-Wl,-rpath,/opt/homebrew/lib"]
+        }
+    }
+}

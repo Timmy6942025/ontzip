@@ -1,0 +1,1189 @@
+namespace fq_turbo
+
+const TOP: u32 = 0x01000000
+const QLIMIT: u32 = 1024
+const SEQ_LIMIT: u32 = 16384
+
+@derive(Copy)
+struct BadInput {}
+
+fn base_code(c: u8) -> u32 {
+    if c == 'A' { 0 } else if c == 'C' { 1 } else if c == 'G' { 2 } else if c == 'T' { 3 } else { 4 }
+}
+
+fn base_char(sym: u32) -> u8 {
+    if sym == 0 { 'A' } else if sym == 1 { 'C' } else if sym == 2 { 'G' } else { 'T' }
+}
+
+pub const BASE_CHARS: [u8; 4] = [65, 67, 71, 84]
+
+fn make_base_lut() -> [u8; 256] {
+    let lut: [u8; 256] = [4; 256]
+    lut[65] = 0
+    lut[67] = 1
+    lut[71] = 2
+    lut[84] = 3
+    lut
+}
+
+@derive(Copy)
+struct Rec {
+    hdr_start: u64
+    hdr_end: u64
+    seq_start: u64
+    len: u64
+    qual_start: u64
+}
+
+@derive(Copy)
+struct HdrFields {
+    uuid_start: u64
+    runid_start: u64
+    runid_len: u64
+    sample_start: u64
+    sample_len: u64
+    read_val: u64
+    ch_val: u64
+    time_val: i64
+}
+
+struct DecodedHdr {
+    lens: Vec<u64>
+    hdr_off: Vec<u64>
+    hdr_len: Vec<u64>
+    plus_off: Vec<u64>
+    plus_len: Vec<u64>
+    hdrs: std.bytes.Bytes
+    pluses: std.bytes.Bytes
+}
+
+fn hex_val(c: u8) -> u32 {
+    if c >= '0' && c <= '9' { (c - '0').to_u32() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u32() + 10 } else if c >= 'A' && c <= 'F' { (c - 'A').to_u32() + 10 } else { 16 }
+}
+
+fn hex_char(v: u8) -> u8 {
+    if v < 10 { '0' + v } else { 'a' + (v - 10) }
+}
+
+fn starts_with_at(raw: [u8], pos: u64, lit: str) -> bool {
+    for i in 0..lit.len() {
+        if raw[pos + i] != lit.byte(i) { return false }
+    }
+    true
+}
+
+fn bytes_eq(raw: [u8], a1: u64, b1: u64, a2: u64, b2: u64) -> bool {
+    if b1 - a1 != b2 - a2 { return false }
+    for i in 0..(b1 - a1) {
+        if raw[a1 + i] != raw[a2 + i] { return false }
+    }
+    true
+}
+
+fn parse_u64_range(raw: [u8], start: u64, end: u64) -> Option<u64> {
+    if end <= start { return .None }
+    let v: u64 = 0
+    for i in start..end {
+        let c = raw[i]
+        if c < '0' || c > '9' { return .None }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    .Some(v)
+}
+
+fn parse_digits_checked(raw: [u8], start: u64, count: u64) -> Option<u64> {
+    let v: u64 = 0
+    for i in 0..count {
+        let c = raw[start + i]
+        if c < '0' || c > '9' { return .None }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    .Some(v)
+}
+
+fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = if y >= 0 { y / 400 } else { (y - 399) / 400 }
+    let yoe = y - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+fn civil_from_days(z0: i64) -> (i64, i64, i64) {
+    let z = z0 + 719468
+    let era = if z >= 0 { z / 146097 } else { (z - 146096) / 146097 }
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let yy = if m <= 2 { y + 1 } else { y }
+    (yy, m, d)
+}
+
+fn parse_hdr(raw: [u8], start: u64, end: u64) -> Option<HdrFields> {
+    if end <= start + 1 || raw[start] != '@' { return .None }
+    let sp1 = std.bytes.find_byte(raw, start, end, ' ')
+    if sp1 >= end { return .None }
+    let uuid_start = start + 1
+    if sp1 - uuid_start != 36 { return .None }
+    for i in 0..36 {
+        let c = raw[uuid_start + i]
+        let ok = if i == 8 || i == 13 || i == 18 || i == 23 { c == '-' } else { hex_val(c) < 16 }
+        if !ok { return .None }
+    }
+    let sp2 = std.bytes.find_byte(raw, sp1 + 1, end, ' ')
+    if sp2 >= end { return .None }
+    if sp2 - (sp1 + 1) != 46 { return .None }
+    if !starts_with_at(raw, sp1 + 1, "runid=") { return .None }
+    let runid_start = sp1 + 7
+    for i in 0..40 {
+        if hex_val(raw[runid_start + i]) >= 16 { return .None }
+    }
+    let sp3 = std.bytes.find_byte(raw, sp2 + 1, end, ' ')
+    if sp3 >= end { return .None }
+    if !starts_with_at(raw, sp2 + 1, "sampleid=") { return .None }
+    let sample_start = sp2 + 10
+    let sample_len = sp3 - sample_start
+    if sample_len == 0 { return .None }
+    let sp4 = std.bytes.find_byte(raw, sp3 + 1, end, ' ')
+    if sp4 >= end { return .None }
+    if !starts_with_at(raw, sp3 + 1, "read=") { return .None }
+    let .Some(read_val) = parse_u64_range(raw, sp3 + 6, sp4) else { return .None }
+    let sp5 = std.bytes.find_byte(raw, sp4 + 1, end, ' ')
+    if sp5 >= end { return .None }
+    if !starts_with_at(raw, sp4 + 1, "ch=") { return .None }
+    let .Some(ch_val) = parse_u64_range(raw, sp4 + 4, sp5) else { return .None }
+    if !starts_with_at(raw, sp5 + 1, "start_time=") { return .None }
+    let ts = sp5 + 12
+    if end - ts != 20 { return .None }
+    if raw[ts + 4] != '-' || raw[ts + 7] != '-' || raw[ts + 10] != 'T' || raw[ts + 13] != ':' || raw[ts + 16] != ':' || raw[ts + 19] != 'Z' { return .None }
+    let .Some(y) = parse_digits_checked(raw, ts, 4) else { return .None }
+    let .Some(mo) = parse_digits_checked(raw, ts + 5, 2) else { return .None }
+    let .Some(d) = parse_digits_checked(raw, ts + 8, 2) else { return .None }
+    let .Some(h) = parse_digits_checked(raw, ts + 11, 2) else { return .None }
+    let .Some(mi) = parse_digits_checked(raw, ts + 14, 2) else { return .None }
+    let .Some(s) = parse_digits_checked(raw, ts + 17, 2) else { return .None }
+    if mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 60 { return .None }
+    let days = days_from_civil(y.to_i64(), mo.to_i64(), d.to_i64())
+    let t = days * 86400 + h.to_i64() * 3600 + mi.to_i64() * 60 + s.to_i64()
+    .Some(HdrFields {
+        uuid_start: uuid_start
+        runid_start: runid_start
+        runid_len: 40
+        sample_start: sample_start
+        sample_len: sample_len
+        read_val: read_val
+        ch_val: ch_val
+        time_val: t
+    })
+}
+
+fn push_varint(mut out: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 128 {
+        out.push_byte(((x & 0x7F) | 0x80).to_u8())
+        x >>= 7
+    }
+    out.push_byte(x.to_u8())
+}
+
+fn read_varint(src: [u8], mut pos: u64) -> (u64, u64) fails { BadInput } {
+    let v: u64 = 0
+    let shift: u64 = 0
+    loop {
+        if pos >= src.len() { fail BadInput {} }
+        if shift >= 64 { fail BadInput {} }
+        let b = src[pos].to_u64()
+        pos += 1
+        v |= (b & 0x7F) << shift
+        if b < 128 { break (v, pos) }
+        shift += 7
+    }
+}
+
+fn need(pos: u64, count: u64, len: u64) -> bool {
+    pos <= len && count <= len - pos
+}
+
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+fn unzigzag(v: u64) -> i64 {
+    (v >> 1).to_i64() ^ (-((v & 1).to_i64()))
+}
+
+fn push_uuid_bytes(mut out: std.bytes.Bytes, raw: [u8], start: u64) {
+    let hi: u32 = 0
+    let k: u64 = 0
+    for i in 0..36 {
+        let c = raw[start + i]
+        if c != '-' {
+            let v = hex_val(c)
+            if k % 2 == 0 { hi = v } else { out.push_byte(((hi << 4) | v).to_u8()) }
+            k += 1
+        }
+    }
+}
+
+fn push_uuid_hex(mut out: std.bytes.Bytes, src: [u8], start: u64) {
+    for i in 0..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push_byte('-') }
+        let b = src[start + i]
+        out.push_byte(hex_char((b >> 4) & 0xF))
+        out.push_byte(hex_char(b & 0xF))
+    }
+}
+
+fn push_digits(mut out: std.bytes.Bytes, v: u64, width: u64) {
+    let div: u64 = 1
+    for _ in 1..width { div *= 10 }
+    let x = v
+    for _ in 0..width {
+        let d = x / div
+        out.push_byte('0' + d.to_u8())
+        x = x % div
+        if div > 1 { div /= 10 }
+    }
+}
+
+fn push_iso(mut out: std.bytes.Bytes, t: i64) {
+    let days = t / 86400
+    let secs = t % 86400
+    let (y, m, d) = civil_from_days(days)
+    let h = secs / 3600
+    let mi = (secs % 3600) / 60
+    let s = secs % 60
+    push_digits(mut out, y.to_u64(), 4)
+    out.push_byte('-')
+    push_digits(mut out, m.to_u64(), 2)
+    out.push_byte('-')
+    push_digits(mut out, d.to_u64(), 2)
+    out.push_byte('T')
+    push_digits(mut out, h.to_u64(), 2)
+    out.push_byte(':')
+    push_digits(mut out, mi.to_u64(), 2)
+    out.push_byte(':')
+    push_digits(mut out, s.to_u64(), 2)
+    out.push_byte('Z')
+}
+
+fn parse_fastq(raw: [u8]) -> Vec<Rec> fails { BadInput } {
+    let recs = Vec.with_capacity(4096)
+    let n = raw.len()
+    let pos: u64 = 0
+    while pos < n {
+        let h_end = std.bytes.find_byte(raw, pos, n, '\n')
+        if h_end >= n { fail BadInput {} }
+        let s_start = h_end + 1
+        let s_end = std.bytes.find_byte(raw, s_start, n, '\n')
+        if s_end >= n { fail BadInput {} }
+        let p_start = s_end + 1
+        let p_end = std.bytes.find_byte(raw, p_start, n, '\n')
+        if p_end >= n { fail BadInput {} }
+        let q_start = p_end + 1
+        let q_end = std.bytes.find_byte(raw, q_start, n, '\n')
+        if q_end >= n { fail BadInput {} }
+        let len = s_end - s_start
+        if q_end - q_start != len { fail BadInput {} }
+        for i in 0..len {
+            if base_code(raw[s_start + i]) >= 4 { fail BadInput {} }
+            let q = raw[q_start + i]
+            if q < 34 || q > 123 || q == 122 { fail BadInput {} }
+        }
+        recs.push(Rec { hdr_start: pos, hdr_end: h_end, seq_start: s_start, len: len, qual_start: q_start })
+        pos = q_end + 1
+    }
+    recs
+}
+
+fn enc_headers(raw: [u8], recs: Vec<Rec>, mut hdr: std.bytes.Bytes) -> u8 {
+    let n = recs.len()
+    let plus_const = true
+    for r in recs {
+        let p = r.seq_start + r.len + 1
+        if raw[p] != '+' || raw[p + 1] != '\n' { plus_const = false }
+    }
+    let fields = Vec.with_capacity(n)
+    let tmpl_ok = true
+    for r in recs {
+        if parse_hdr(raw, r.hdr_start, r.hdr_end) is .Some(f) {
+            fields.push(f)
+        } else {
+            tmpl_ok = false
+            fields.push(HdrFields { uuid_start: 0, runid_start: 0, runid_len: 0, sample_start: 0, sample_len: 0, read_val: 0, ch_val: 0, time_val: 0 })
+        }
+    }
+    if tmpl_ok {
+        let f0 = fields[0]
+        for i in 1..n {
+            let fi = fields[i]
+            if !bytes_eq(raw, f0.runid_start, f0.runid_start + f0.runid_len, fi.runid_start, fi.runid_start + fi.runid_len) { tmpl_ok = false }
+            if !bytes_eq(raw, f0.sample_start, f0.sample_start + f0.sample_len, fi.sample_start, fi.sample_start + fi.sample_len) { tmpl_ok = false }
+        }
+    }
+    let flags: u8 = (if tmpl_ok { 1 } else { 0 }) | (if plus_const { 2 } else { 0 })
+    if tmpl_ok {
+        let f0 = fields[0]
+        hdr.push_byte(f0.runid_len.to_u8())
+        hdr.push_bytes(raw[f0.runid_start..f0.runid_start + f0.runid_len])
+        hdr.push_byte(f0.sample_len.to_u8())
+        hdr.push_bytes(raw[f0.sample_start..f0.sample_start + f0.sample_len])
+        for i in 0..n {
+            push_uuid_bytes(mut hdr, raw, fields[i].uuid_start)
+        }
+        for i in 0..n {
+            push_varint(mut hdr, fields[i].read_val)
+        }
+        for i in 0..n {
+            push_varint(mut hdr, fields[i].ch_val)
+        }
+        let prev: i64 = 0
+        for i in 0..n {
+            let t = fields[i].time_val
+            push_varint(mut hdr, zigzag(t - prev))
+            prev = t
+        }
+    } else {
+        for r in recs {
+            push_varint(mut hdr, r.hdr_end - r.hdr_start)
+            hdr.push_bytes(raw[r.hdr_start..r.hdr_end])
+        }
+    }
+    for r in recs {
+        push_varint(mut hdr, r.len)
+    }
+    if !plus_const {
+        for r in recs {
+            let p = r.seq_start + r.len + 1
+            let p_end = std.bytes.find_byte(raw, p, raw.len(), '\n')
+            push_varint(mut hdr, p_end - p)
+            hdr.push_bytes(raw[p..p_end])
+        }
+    }
+    flags
+}
+
+fn dec_headers(src: [u8], mut pos: u64, n: u64, flags: u8) -> DecodedHdr fails { BadInput } {
+    if pos > src.len() { fail BadInput {} }
+    let hcap = if n * 128 < 1_048_576 { n * 128 } else { 1_048_576 }
+    let vcap = if n < 65536 { n } else { 65536 }
+    let hdrs = std.bytes.Bytes.with_capacity(hcap)
+    let pluses = std.bytes.Bytes.with_capacity(16)
+    let lens = Vec.with_capacity(vcap)
+    let hdr_off = Vec.with_capacity(vcap)
+    let hdr_len = Vec.with_capacity(vcap)
+    let plus_off = Vec.with_capacity(vcap)
+    let plus_len = Vec.with_capacity(vcap)
+    if (flags & 1) != 0 {
+        if pos >= src.len() { fail BadInput {} }
+        let rl = src[pos].to_u64()
+        pos += 1
+        if rl > src.len() - pos { fail BadInput {} }
+        let runid_start = pos
+        pos += rl
+        if pos >= src.len() { fail BadInput {} }
+        let sl = src[pos].to_u64()
+        pos += 1
+        if sl > src.len() - pos { fail BadInput {} }
+        let sample_start = pos
+        pos += sl
+        if n > (src.len() - pos) / 16 { fail BadInput {} }
+        let uuid_start = pos
+        pos += n * 16
+        let reads = Vec.with_capacity(vcap)
+        for _ in 0..n {
+            let (v, np) = read_varint(src, mut pos)?
+            pos = np
+            reads.push(v)
+        }
+        let chs = Vec.with_capacity(vcap)
+        for _ in 0..n {
+            let (v, np) = read_varint(src, mut pos)?
+            pos = np
+            chs.push(v)
+        }
+        let times = Vec.with_capacity(vcap)
+        let prev: i64 = 0
+        for _ in 0..n {
+            let (v, np) = read_varint(src, mut pos)?
+            pos = np
+            let t = prev.wrapping_add(unzigzag(v))
+            if t < -62_135_596_800 || t > 253_402_300_799 { fail BadInput {} }
+            times.push(t)
+            prev = t
+        }
+        for i in 0..n {
+            hdr_off.push(hdrs.len())
+            hdrs.push_byte('@')
+            push_uuid_hex(mut hdrs, src, uuid_start + i * 16)
+            hdrs.push_str(" runid=")
+            hdrs.push_bytes(src[runid_start..runid_start + rl])
+            hdrs.push_str(" sampleid=")
+            hdrs.push_bytes(src[sample_start..sample_start + sl])
+            hdrs.push_str(" read=")
+            hdrs.push_u64(reads[i])
+            hdrs.push_str(" ch=")
+            hdrs.push_u64(chs[i])
+            hdrs.push_str(" start_time=")
+            push_iso(mut hdrs, times[i])
+            hdr_len.push(hdrs.len() - hdr_off[i])
+        }
+    } else {
+        for _ in 0..n {
+            let (hl, np) = read_varint(src, mut pos)?
+            pos = np
+            if hl > src.len() - pos { fail BadInput {} }
+            hdr_off.push(hdrs.len())
+            hdrs.push_bytes(src[pos..pos + hl])
+            pos += hl
+            hdr_len.push(hl)
+        }
+    }
+    for _ in 0..n {
+        let (l, np) = read_varint(src, mut pos)?
+        pos = np
+        lens.push(l)
+    }
+    if (flags & 2) == 0 {
+        for _ in 0..n {
+            let (pl, np) = read_varint(src, mut pos)?
+            pos = np
+            if pl > src.len() - pos { fail BadInput {} }
+            plus_off.push(pluses.len())
+            pluses.push_bytes(src[pos..pos + pl])
+            pos += pl
+            plus_len.push(pl)
+        }
+    } else {
+        for _ in 0..n {
+            plus_off.push(0)
+            plus_len.push(1)
+        }
+    }
+    DecodedHdr { lens: lens, hdr_off: hdr_off, hdr_len: hdr_len, plus_off: plus_off, plus_len: plus_len, hdrs: hdrs, pluses: pluses }
+}
+
+
+// ---------------- zymo-style template headers ----------------
+
+@derive(Copy)
+struct ZymoFields {
+    uuid_start: u64
+    runid_start: u64
+    read_val: u64
+    ch_val: u64
+    time_us: i64
+    tz_min: i64
+    flow_start: u64
+    flow_len: u64
+    proto_start: u64
+    proto_len: u64
+    sample_start: u64
+    sample_len: u64
+    bc_start: u64
+    bc_len: u64
+    alias_start: u64
+    alias_len: u64
+    parent_start: u64
+    model_start: u64
+    model_len: u64
+}
+
+fn expect_lit(raw: [u8], pos: u64, lit: str) -> bool {
+    if pos + lit.len() > raw.len() { return false }
+    for i in 0..lit.len() {
+        if raw[pos + i] != lit.byte(i) { return false }
+    }
+    true
+}
+
+fn token_end(raw: [u8], pos: u64, end: u64) -> u64 {
+    let p = pos
+    while p < end && raw[p] != ' ' { p += 1 }
+    p
+}
+
+fn parse_hdr_zymo(raw: [u8], start: u64, end: u64) -> Option<ZymoFields> {
+    if end <= start + 100 || raw[start] != '@' { return .None }
+    let uuid_start = start + 1
+    if uuid_start + 36 > end { return .None }
+    for i in 0..36 {
+        let c = raw[uuid_start + i]
+        let ok = if i == 8 || i == 13 || i == 18 || i == 23 { c == '-' } else { hex_val(c) < 16 }
+        if !ok { return .None }
+    }
+    let p = uuid_start + 36
+    if !expect_lit(raw, p, " runid=") { return .None }
+    p += 7
+    if p + 40 > end { return .None }
+    let runid_start = p
+    for i in 0..40 {
+        if hex_val(raw[runid_start + i]) >= 16 { return .None }
+    }
+    p += 40
+    if !expect_lit(raw, p, " read=") { return .None }
+    p += 6
+    let re = token_end(raw, p, end)
+    let .Some(read_val) = parse_u64_range(raw, p, re) else { return .None }
+    p = re
+    if !expect_lit(raw, p, " ch=") { return .None }
+    p += 4
+    let ce = token_end(raw, p, end)
+    let .Some(ch_val) = parse_u64_range(raw, p, ce) else { return .None }
+    p = ce
+    if !expect_lit(raw, p, " start_time=") { return .None }
+    p += 12
+    if p + 32 > end { return .None }
+    let ts = p
+    if raw[ts + 4] != '-' || raw[ts + 7] != '-' || raw[ts + 10] != 'T' || raw[ts + 13] != ':' || raw[ts + 16] != ':' || raw[ts + 19] != '.' || raw[ts + 26] != '+' && raw[ts + 26] != '-' || raw[ts + 29] != ':' { return .None }
+    let .Some(y) = parse_digits_checked(raw, ts, 4) else { return .None }
+    let .Some(mo) = parse_digits_checked(raw, ts + 5, 2) else { return .None }
+    let .Some(d) = parse_digits_checked(raw, ts + 8, 2) else { return .None }
+    let .Some(h) = parse_digits_checked(raw, ts + 11, 2) else { return .None }
+    let .Some(mi) = parse_digits_checked(raw, ts + 14, 2) else { return .None }
+    let .Some(s) = parse_digits_checked(raw, ts + 17, 2) else { return .None }
+    let .Some(us) = parse_digits_checked(raw, ts + 20, 6) else { return .None }
+    let .Some(tzh) = parse_digits_checked(raw, ts + 27, 2) else { return .None }
+    let .Some(tzm) = parse_digits_checked(raw, ts + 30, 2) else { return .None }
+    if mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 60 || tzh > 23 || tzm > 59 { return .None }
+    let days = days_from_civil(y.to_i64(), mo.to_i64(), d.to_i64())
+    let secs = days * 86400 + h.to_i64() * 3600 + mi.to_i64() * 60 + s.to_i64()
+    let time_us = secs * 1_000_000 + us.to_i64()
+    let tz_min = (tzh.to_i64() * 60 + tzm.to_i64()) * (if raw[ts + 26] == '+' { 1 } else { -1 })
+    p = ts + 32
+    if !expect_lit(raw, p, " flow_cell_id=") { return .None }
+    p += 14
+    let flow_start = p
+    let flow_end = token_end(raw, p, end)
+    if flow_end == flow_start { return .None }
+    p = flow_end
+    if !expect_lit(raw, p, " protocol_group_id=") { return .None }
+    p += 19
+    let proto_start = p
+    let proto_end = token_end(raw, p, end)
+    if proto_end == proto_start { return .None }
+    p = proto_end
+    if !expect_lit(raw, p, " sample_id=") { return .None }
+    p += 11
+    let sample_start = p
+    let sample_end = token_end(raw, p, end)
+    if sample_end == sample_start { return .None }
+    p = sample_end
+    if !expect_lit(raw, p, " barcode=") { return .None }
+    p += 9
+    let bc_start = p
+    let bc_end = token_end(raw, p, end)
+    if bc_end == bc_start { return .None }
+    p = bc_end
+    if !expect_lit(raw, p, " barcode_alias=") { return .None }
+    p += 15
+    let alias_start = p
+    let alias_end = token_end(raw, p, end)
+    if alias_end == alias_start { return .None }
+    p = alias_end
+    if !expect_lit(raw, p, " parent_read_id=") { return .None }
+    p += 16
+    if p + 36 > end { return .None }
+    let parent_start = p
+    for i in 0..36 {
+        let c = raw[parent_start + i]
+        let ok = if i == 8 || i == 13 || i == 18 || i == 23 { c == '-' } else { hex_val(c) < 16 }
+        if !ok { return .None }
+    }
+    p += 36
+    if !expect_lit(raw, p, " basecall_model_version_id=") { return .None }
+    p += 27
+    let model_start = p
+    let model_end = token_end(raw, p, end)
+    if model_end == model_start || model_end != end { return .None }
+    .Some(ZymoFields {
+        uuid_start: uuid_start
+        runid_start: runid_start
+        read_val: read_val
+        ch_val: ch_val
+        time_us: time_us
+        tz_min: tz_min
+        flow_start: flow_start
+        flow_len: flow_end - flow_start
+        proto_start: proto_start
+        proto_len: proto_end - proto_start
+        sample_start: sample_start
+        sample_len: sample_end - sample_start
+        bc_start: bc_start
+        bc_len: bc_end - bc_start
+        alias_start: alias_start
+        alias_len: alias_end - alias_start
+        parent_start: parent_start
+        model_start: model_start
+        model_len: model_end - model_start
+    })
+}
+
+fn push_digits6(mut out: std.bytes.Bytes, v: u64) {
+    let div: u64 = 100000
+    let x = v
+    for _ in 0..6 {
+        let d = x / div
+        out.push_byte('0' + d.to_u8())
+        x = x % div
+        if div > 1 { div /= 10 }
+    }
+}
+
+fn push_iso_local_us(mut out: std.bytes.Bytes, t_us: i64, tz_min: i64) {
+    let day_us: i64 = 86_400_000_000
+    let days = if t_us >= 0 { t_us / day_us } else { (t_us - day_us + 1) / day_us }
+    let rem = t_us - days * day_us
+    let secs = rem / 1_000_000
+    let us = rem % 1_000_000
+    let (y, m, d) = civil_from_days(days)
+    let h = secs / 3600
+    let mi = (secs % 3600) / 60
+    let s = secs % 60
+    push_digits(mut out, y.to_u64(), 4)
+    out.push_byte('-')
+    push_digits(mut out, m.to_u64(), 2)
+    out.push_byte('-')
+    push_digits(mut out, d.to_u64(), 2)
+    out.push_byte('T')
+    push_digits(mut out, h.to_u64(), 2)
+    out.push_byte(':')
+    push_digits(mut out, mi.to_u64(), 2)
+    out.push_byte(':')
+    push_digits(mut out, s.to_u64(), 2)
+    out.push_byte('.')
+    push_digits6(mut out, us.to_u64())
+    if tz_min >= 0 { out.push_byte('+') } else { out.push_byte('-') }
+    let am = if tz_min >= 0 { tz_min } else { -tz_min }
+    push_digits(mut out, (am / 60).to_u64(), 2)
+    out.push_byte(':')
+    push_digits(mut out, (am % 60).to_u64(), 2)
+}
+
+fn push_uuid_hex_at(mut out: std.bytes.Bytes, raw: [u8], start: u64) {
+    for i in 0..36 {
+        out.push_byte(raw[start + i])
+    }
+}
+
+fn bytes_eq_at(raw: [u8], a1: u64, a2: u64, n: u64) -> bool {
+    for i in 0..n {
+        if raw[a1 + i] != raw[a2 + i] { return false }
+    }
+    true
+}
+
+fn enc_headers_zymo(raw: [u8], recs: Vec<Rec>, mut hdr: std.bytes.Bytes) -> Option<u8> {
+    let n = recs.len()
+    if n == 0 { return .None }
+    let fields = Vec.with_capacity(n)
+    for r in recs {
+        if parse_hdr_zymo(raw, r.hdr_start, r.hdr_end) is .Some(f) {
+            fields.push(f)
+        } else {
+            return .None
+        }
+    }
+    let f0 = fields[0]
+    let const_ok = true
+    for i in 1..n {
+        let fi = fields[i]
+        if !bytes_eq_at(raw, f0.runid_start, fi.runid_start, 40) { const_ok = false }
+        if f0.flow_len != fi.flow_len || !bytes_eq_at(raw, f0.flow_start, fi.flow_start, f0.flow_len) { const_ok = false }
+        if f0.proto_len != fi.proto_len || !bytes_eq_at(raw, f0.proto_start, fi.proto_start, f0.proto_len) { const_ok = false }
+        if f0.sample_len != fi.sample_len || !bytes_eq_at(raw, f0.sample_start, fi.sample_start, f0.sample_len) { const_ok = false }
+        if f0.model_len != fi.model_len || !bytes_eq_at(raw, f0.model_start, fi.model_start, f0.model_len) { const_ok = false }
+        if f0.tz_min != fi.tz_min { const_ok = false }
+    }
+    if !const_ok { return .None }
+    // barcode dictionary + alias==barcode check + parent==uuid check
+    let bc_vals: Vec<u64> = Vec.with_capacity(16)
+    let bc_lens: Vec<u64> = Vec.with_capacity(16)
+    let bc_idx: Vec<u64> = Vec.with_capacity(n)
+    let alias_eq = true
+    let parent_eq = true
+    for i in 0..n {
+        let fi = fields[i]
+        if fi.alias_len != fi.bc_len || !bytes_eq_at(raw, fi.alias_start, fi.bc_start, fi.bc_len) { alias_eq = false }
+        if !bytes_eq_at(raw, fi.parent_start, fi.uuid_start, 36) { parent_eq = false }
+        let found: i64 = -1
+        for k in 0..bc_vals.len() {
+            if bc_lens[k] == fi.bc_len && bytes_eq_at(raw, bc_vals[k], fi.bc_start, fi.bc_len) {
+                found = k.to_i64()
+                break
+            }
+        }
+        if found < 0 {
+            if bc_vals.len() >= 255 { return .None }
+            bc_vals.push(fi.bc_start)
+            bc_lens.push(fi.bc_len)
+            bc_idx.push(bc_vals.len() - 1)
+        } else {
+            bc_idx.push(found.to_u64())
+        }
+    }
+    let flags: u8 = 8 | (if alias_eq { 16 } else { 0 }) | (if parent_eq { 32 } else { 0 })
+    hdr.push_byte(40)
+    hdr.push_bytes(raw[f0.runid_start..f0.runid_start + 40])
+    hdr.push_byte(f0.flow_len.to_u8())
+    hdr.push_bytes(raw[f0.flow_start..f0.flow_start + f0.flow_len])
+    hdr.push_byte(f0.proto_len.to_u8())
+    hdr.push_bytes(raw[f0.proto_start..f0.proto_start + f0.proto_len])
+    hdr.push_byte(f0.sample_len.to_u8())
+    hdr.push_bytes(raw[f0.sample_start..f0.sample_start + f0.sample_len])
+    hdr.push_byte(f0.model_len.to_u8())
+    hdr.push_bytes(raw[f0.model_start..f0.model_start + f0.model_len])
+    hdr.push_u16_le((f0.tz_min & 0xFFFF).to_u16())
+    hdr.push_byte(bc_vals.len().to_u8())
+    for k in 0..bc_vals.len() {
+        hdr.push_byte(bc_lens[k].to_u8())
+        hdr.push_bytes(raw[bc_vals[k]..bc_vals[k] + bc_lens[k]])
+    }
+    for i in 0..n {
+        push_uuid_bytes(mut hdr, raw, fields[i].uuid_start)
+    }
+    let prev_read: u64 = 0
+    for i in 0..n {
+        let v = fields[i].read_val
+        push_varint(mut hdr, zigzag(v.to_i64() - prev_read.to_i64()))
+        prev_read = v
+    }
+    for i in 0..n {
+        push_varint(mut hdr, fields[i].ch_val)
+    }
+    let prev_t: i64 = 0
+    for i in 0..n {
+        let t = fields[i].time_us
+        push_varint(mut hdr, zigzag(t - prev_t))
+        prev_t = t
+    }
+    for i in 0..n {
+        push_varint(mut hdr, bc_idx[i])
+    }
+    if !alias_eq {
+        for i in 0..n {
+            let fi = fields[i]
+            let found: u64 = 0
+            for k in 0..bc_vals.len() {
+                if bc_lens[k] == fi.alias_len && bytes_eq_at(raw, bc_vals[k], fi.alias_start, fi.alias_len) {
+                    found = k
+                    break
+                }
+            }
+            push_varint(mut hdr, found)
+        }
+    }
+    if !parent_eq {
+        let bm = Vec.filled<u8>((n + 7) / 8, 0)
+        for i in 0..n {
+            let fi = fields[i]
+            if bytes_eq_at(raw, fi.parent_start, fi.uuid_start, 36) {
+                bm[i >> 3] = bm[i >> 3] | (1u64 << (i & 7)).to_u8()
+            }
+        }
+        hdr.push_bytes(bm.view_of())
+        for i in 0..n {
+            let fi = fields[i]
+            if !bytes_eq_at(raw, fi.parent_start, fi.uuid_start, 36) {
+                push_uuid_bytes(mut hdr, raw, fi.parent_start)
+            }
+        }
+    }
+    for r in recs { push_varint(mut hdr, r.len) }
+    let plus_const = true
+    for r in recs {
+        let p = r.seq_start + r.len + 1
+        if raw[p] != '+' || raw[p + 1] != '\n' { plus_const = false }
+    }
+    if !plus_const {
+        for r in recs {
+            let p = r.seq_start + r.len + 1
+            let p_end = std.bytes.find_byte(raw, p, raw.len(), '\n')
+            push_varint(mut hdr, p_end - p)
+            hdr.push_bytes(raw[p..p_end])
+        }
+    }
+    .Some(flags)
+}
+
+fn dec_headers_zymo(hsec: [u8], n: u64, flags: u8) -> DecodedHdr fails { BadInput } {
+    let src = hsec
+    let pos: u64 = 0
+    if pos >= src.len() { fail BadInput {} }
+    let rl = src[pos].to_u64()
+    pos += 1
+    if rl != 40 || pos + rl > src.len() { fail BadInput {} }
+    let runid_start = pos
+    pos += rl
+    if pos >= src.len() { fail BadInput {} }
+    let fl = src[pos].to_u64()
+    pos += 1
+    if pos + fl > src.len() { fail BadInput {} }
+    let flow_start = pos
+    pos += fl
+    if pos >= src.len() { fail BadInput {} }
+    let pl = src[pos].to_u64()
+    pos += 1
+    if pos + pl > src.len() { fail BadInput {} }
+    let proto_start = pos
+    pos += pl
+    if pos >= src.len() { fail BadInput {} }
+    let sl = src[pos].to_u64()
+    pos += 1
+    if pos + sl > src.len() { fail BadInput {} }
+    let sample_start = pos
+    pos += sl
+    if pos >= src.len() { fail BadInput {} }
+    let ml = src[pos].to_u64()
+    pos += 1
+    if pos + ml > src.len() { fail BadInput {} }
+    let model_start = pos
+    pos += ml
+    if pos + 3 > src.len() { fail BadInput {} }
+    let tz_min = (src[pos].to_u32() | (src[pos + 1].to_u32() << 8)).to_i16().to_i64()
+    pos += 2
+    let nbc = src[pos].to_u64()
+    pos += 1
+    if nbc == 0 || nbc > 255 { fail BadInput {} }
+    let bc_off = Vec.with_capacity(nbc)
+    let bc_len = Vec.with_capacity(nbc)
+    for _ in 0..nbc {
+        if pos >= src.len() { fail BadInput {} }
+        let l = src[pos].to_u64()
+        pos += 1
+        if pos + l > src.len() { fail BadInput {} }
+        bc_off.push(pos)
+        bc_len.push(l)
+        pos += l
+    }
+    if n > (src.len() - pos) / 16 { fail BadInput {} }
+    let uuid_start = pos
+    pos += n * 16
+    let vcap = if n < 65536 { n } else { 65536 }
+    let reads = Vec.with_capacity(vcap)
+    let prev_read: i64 = 0
+    for _ in 0..n {
+        let (v, np) = read_varint(src, mut pos)?
+        pos = np
+        let rv = prev_read.wrapping_add(unzigzag(v))
+        if rv < 0 { fail BadInput {} }
+        reads.push(rv.to_u64())
+        prev_read = rv
+    }
+    let chs = Vec.with_capacity(vcap)
+    for _ in 0..n {
+        let (v, np) = read_varint(src, mut pos)?
+        pos = np
+        chs.push(v)
+    }
+    let times = Vec.with_capacity(vcap)
+    let prev_t: i64 = 0
+    for _ in 0..n {
+        let (v, np) = read_varint(src, mut pos)?
+        pos = np
+        let t = prev_t.wrapping_add(unzigzag(v))
+        if t < -62_135_596_800_000_000 || t > 253_402_300_799_000_000 { fail BadInput {} }
+        times.push(t)
+        prev_t = t
+    }
+    let bc_idx = Vec.with_capacity(vcap)
+    for _ in 0..n {
+        let (v, np) = read_varint(src, mut pos)?
+        pos = np
+        if v >= nbc { fail BadInput {} }
+        bc_idx.push(v)
+    }
+    let alias_eq = (flags & 16) != 0
+    let alias_idx = Vec.with_capacity(vcap)
+    if alias_eq {
+        for i in 0..n { alias_idx.push(bc_idx[i]) }
+    } else {
+        for _ in 0..n {
+            let (v, np) = read_varint(src, mut pos)?
+            pos = np
+            if v >= nbc { fail BadInput {} }
+            alias_idx.push(v)
+        }
+    }
+    let parent_eq = (flags & 32) != 0
+    let bm_len = (n + 7) / 8
+    let bm = Vec.filled<u8>(bm_len, 0)
+    if !parent_eq {
+        if pos + bm_len > src.len() { fail BadInput {} }
+        for i in 0..bm_len { bm[i] = src[pos + i] }
+        pos += bm_len
+    }
+    let exc_pos: u64 = 0
+    if !parent_eq {
+        for i in 0..n {
+            if (bm[i >> 3].to_u32() >> (i & 7).to_u32()) & 1 == 0 { exc_pos += 1 }
+        }
+        if pos + exc_pos * 16 > src.len() { fail BadInput {} }
+    }
+    let hcap = if n * 128 < 1_048_576 { n * 128 } else { 1_048_576 }
+    let hdrs = std.bytes.Bytes.with_capacity(hcap)
+    let hdr_off = Vec.with_capacity(vcap)
+    let hdr_len = Vec.with_capacity(vcap)
+    let lens = Vec.with_capacity(vcap)
+    let plus_off = Vec.with_capacity(vcap)
+    let plus_len = Vec.with_capacity(vcap)
+    let ep = pos
+    for i in 0..n {
+        hdr_off.push(hdrs.len())
+        hdrs.push_byte('@')
+        push_uuid_hex(mut hdrs, src, uuid_start + i * 16)
+        hdrs.push_str(" runid=")
+        hdrs.push_bytes(src[runid_start..runid_start + rl])
+        hdrs.push_str(" read=")
+        hdrs.push_u64(reads[i])
+        hdrs.push_str(" ch=")
+        hdrs.push_u64(chs[i])
+        hdrs.push_str(" start_time=")
+        push_iso_local_us(mut hdrs, times[i], tz_min)
+        hdrs.push_str(" flow_cell_id=")
+        hdrs.push_bytes(src[flow_start..flow_start + fl])
+        hdrs.push_str(" protocol_group_id=")
+        hdrs.push_bytes(src[proto_start..proto_start + pl])
+        hdrs.push_str(" sample_id=")
+        hdrs.push_bytes(src[sample_start..sample_start + sl])
+        hdrs.push_str(" barcode=")
+        let bi = bc_idx[i]
+        hdrs.push_bytes(src[bc_off[bi]..bc_off[bi] + bc_len[bi]])
+        hdrs.push_str(" barcode_alias=")
+        let ai = alias_idx[i]
+        hdrs.push_bytes(src[bc_off[ai]..bc_off[ai] + bc_len[ai]])
+        hdrs.push_str(" parent_read_id=")
+        if parent_eq || ((bm[i >> 3].to_u32() >> (i & 7).to_u32()) & 1 != 0) {
+            push_uuid_hex(mut hdrs, src, uuid_start + i * 16)
+        } else {
+            push_uuid_hex(mut hdrs, src, ep)
+            ep += 16
+        }
+        hdrs.push_str(" basecall_model_version_id=")
+        hdrs.push_bytes(src[model_start..model_start + ml])
+        hdr_len.push(hdrs.len() - hdr_off[i])
+    }
+    if !parent_eq && ep != pos + exc_pos * 16 { fail BadInput {} }
+    if !parent_eq { pos += exc_pos * 16 }
+    let pluses = std.bytes.Bytes.with_capacity(16)
+    for _ in 0..n {
+        let (l, np) = read_varint(src, mut pos)?
+        pos = np
+        lens.push(l)
+    }
+    if (flags & 2) == 0 {
+        for _ in 0..n {
+            let (pl, np) = read_varint(src, mut pos)?
+            pos = np
+            if pl > src.len() - pos { fail BadInput {} }
+            plus_off.push(pluses.len())
+            pluses.push_bytes(src[pos..pos + pl])
+            pos += pl
+            plus_len.push(pl)
+        }
+    } else {
+        for _ in 0..n {
+            plus_off.push(0)
+            plus_len.push(1)
+        }
+    }
+    DecodedHdr { lens: lens, hdr_off: hdr_off, hdr_len: hdr_len, plus_off: plus_off, plus_len: plus_len, hdrs: hdrs, pluses: pluses }
+}
+
+fn encode_fast(raw: [u8]) -> std.bytes.Bytes fails { BadInput, Bad } {
+    if raw.len() == 0 || raw[raw.len() - 1] != '\n' { fail BadInput {} }
+    let recs = parse_fastq(raw)?
+    let n = recs.len()
+    if n == 0 { fail BadInput {} }
+    let total: u64 = 0
+    for r in recs { total += r.len }
+    let hdr = std.bytes.Bytes.with_capacity(1 << 16)
+    let flags: u8 = 0
+    let plus_const = true
+    for r in recs {
+        let p = r.seq_start + r.len + 1
+        if raw[p] != '+' || raw[p + 1] != '\n' { plus_const = false }
+    }
+    if plus_const { flags = flags | 2 }
+    let gm_flags = enc_headers(raw, recs, mut hdr)
+    if (gm_flags & 1) != 0 {
+        flags = flags | 1
+    } else {
+        hdr.clear()
+        let zf = enc_headers_zymo(raw, recs, mut hdr)
+        if zf is .Some(zfl) {
+            flags = flags | (zfl & (8 | 16 | 32))
+        } else {
+            hdr.clear()
+            for r in recs {
+                push_varint(mut hdr, r.hdr_end - r.hdr_start)
+                hdr.push_bytes(raw[r.hdr_start..r.hdr_end])
+            }
+            for r in recs { push_varint(mut hdr, r.len) }
+            if !plus_const {
+                for r in recs {
+                    let p = r.seq_start + r.len + 1
+                    let p_end = std.bytes.find_byte(raw, p, raw.len(), '\n')
+                    push_varint(mut hdr, p_end - p)
+                    hdr.push_bytes(raw[p..p_end])
+                }
+            }
+        }
+    }
+    let qhist = Vec.filled<u64>(256, 0)
+    for r in recs {
+        for j in 0..r.len {
+            let b = raw[r.qual_start + j].to_u64()
+            qhist[b] = qhist[b] + 1
+        }
+    }
+    let alphabet = Vec.with_capacity(256)
+    for b in 0..256 {
+        if qhist[b] > 0 { alphabet.push(b.to_u8()) }
+    }
+    let out = std.bytes.Bytes.with_capacity(1 << 20)
+    out.push_bytes(b"FQZ4")
+    out.push_byte(2)
+    out.push_byte(flags)
+    out.push_u32_le(n.to_u32())
+    out.push_u64_le(total)
+    out.push_u32_le(hdr.len().to_u32())
+    out.push_bytes(hdr.view_of())
+    let seq_len_pos = out.len()
+    out.push_u32_le(0)
+    encode_seq_into(raw, recs, total, mut out)
+    let seq_len = out.len() - seq_len_pos - 4
+    let so = out.slice_mut(seq_len_pos, seq_len_pos + 4)
+    put_u32_le(mut so, 0, seq_len.to_u32())
+    let qual_len_pos = out.len()
+    out.push_u32_le(0)
+    encode_qual_into(raw, recs, total, alphabet, mut out)?
+    let qual_len = out.len() - qual_len_pos - 4
+    let qo = out.slice_mut(qual_len_pos, qual_len_pos + 4)
+    put_u32_le(mut qo, 0, qual_len.to_u32())
+    out
+}
+
+fn decode_fast_v2(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { BadInput, Bad } {
+    if comp.len() < 22 { fail BadInput {} }
+    if comp[0] != 'F' || comp[1] != 'Q' || comp[2] != 'Z' || comp[3] != '4' { fail BadInput {} }
+    if comp[4] != 2 { fail BadInput {} }
+    let flags = comp[5]
+    let n = read_u32_le(comp, 6).to_u64()
+    let total = read_u64_le(comp, 10)
+    if n > comp.len() + 1 { fail BadInput {} }
+    if raw_len > 0 {
+        if total > raw_len { fail BadInput {} }
+        if n > raw_len / 4 + 1 { fail BadInput {} }
+    } else {
+        if total > comp.len() * 64 + 1024 { fail BadInput {} }
+    }
+    let pos: u64 = 18
+    if !need(pos, 4, comp.len()) { fail BadInput {} }
+    let hdr_len = read_u32_le(comp, pos).to_u64()
+    pos += 4
+    if !need(pos, hdr_len, comp.len()) { fail BadInput {} }
+    let hdr_start = pos
+    pos += hdr_len
+    if !need(pos, 4, comp.len()) { fail BadInput {} }
+    let seq_len = read_u32_le(comp, pos).to_u64()
+    pos += 4
+    if !need(pos, seq_len, comp.len()) { fail BadInput {} }
+    let seq_start = pos
+    pos += seq_len
+    if !need(pos, 4, comp.len()) { fail BadInput {} }
+    let qual_len = read_u32_le(comp, pos).to_u64()
+    pos += 4
+    if !need(pos, qual_len, comp.len()) { fail BadInput {} }
+    let qual_start = pos
+    pos += qual_len
+    if pos != comp.len() { fail BadInput {} }
+    let hd = if (flags & 8) != 0 {
+        dec_headers_zymo(comp[hdr_start..hdr_start + hdr_len], n, flags)?
+    } else {
+        let hp = hdr_start
+        dec_headers(comp, mut hp, n, flags)?
+    }
+    let sum: u64 = 0
+    for i in 0..n {
+        let l = hd.lens[i]
+        if l > total - sum { fail BadInput {} }
+        sum += l
+    }
+    if sum != total { fail BadInput {} }
+    let sd = decode_seq_init(comp[seq_start..seq_start + seq_len], total)?
+    let qd = decode_qual_init(comp[qual_start..qual_start + qual_len], total, sd.bounds)?
+    let seq_off = Vec.with_capacity(n)
+    let qual_off = Vec.with_capacity(n)
+    let total_out: u64 = 0
+    for i in 0..n {
+        total_out += hd.hdr_len[i] + 1 + hd.lens[i] + 1 + hd.plus_len[i] + 1 + hd.lens[i] + 1
+    }
+    let base = out.len()
+    out.resize(base + total_out, 0)
+    let dst = out.slice_mut(base, base + total_out)
+    let p: u64 = 0
+    let hdrs = hd.hdrs.view_of()
+    let pluses = hd.pluses.view_of()
+    for i in 0..n {
+        let hl = hd.hdr_len[i]
+        let ho = hd.hdr_off[i]
+        for k in 0..hl { dst[p + k] = hdrs[ho + k] }
+        p += hl
+        dst[p] = '\n'
+        p += 1
+        seq_off.push(p)
+        p += hd.lens[i]
+        dst[p] = '\n'
+        p += 1
+        if (flags & 2) != 0 {
+            dst[p] = '+'
+            p += 1
+        } else {
+            let pl = hd.plus_len[i]
+            let po = hd.plus_off[i]
+            for k in 0..pl { dst[p + k] = pluses[po + k] }
+            p += pl
+        }
+        dst[p] = '\n'
+        p += 1
+        qual_off.push(p)
+        p += hd.lens[i]
+        dst[p] = '\n'
+        p += 1
+    }
+    let base_lut = make_base_lut()
+    decode_seq_into(sd, hd.lens.view_of(), seq_off.view_of(), mut dst)?
+    decode_qual_into(qd, sd.bounds, hd.lens.view_of(), seq_off.view_of(), qual_off.view_of(), base_lut, mut dst)?
+}
+
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) {
+    let res = encode_fast(raw) ?? std.bytes.Bytes.new()
+    if res.len() == 0 {
+        out.push_bytes(b"FQZ4")
+        out.push_byte(2)
+        out.push_byte(4)
+        out.push_bytes(raw)
+    } else {
+        out.push_bytes(res.view_of())
+    }
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { Bad, BadInput } {
+    if comp.len() < 6 || comp[0] != 'F' || comp[1] != 'Q' || comp[2] != 'Z' || comp[3] != '4' || comp[4] != 2 { fail Bad {} }
+    let flags = comp[5]
+    if (flags & 4) != 0 {
+        if raw_len > 0 && comp.len() - 6 != raw_len { fail Bad {} }
+        out.push_bytes(comp[6..])
+        return
+    }
+    let start = out.len()
+    decode_fast_v2(comp, raw_len, mut out)?
+    if raw_len > 0 && out.len() - start != raw_len { fail Bad {} }
+}

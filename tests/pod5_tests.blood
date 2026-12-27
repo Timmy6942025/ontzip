@@ -193,3 +193,398 @@ test "pod5 error paths" {
         assert r.read_signal(0, mut small).is_err()
     }
 }
+
+priv fn pod5_err_tag(e: ontzip.codec.CodecError) -> u8 {
+    match e {
+        ontzip.codec.CodecError.Unsupported { .. } => 1u8,
+        ontzip.codec.CodecError.Invalid { .. } => 2u8,
+        ontzip.codec.CodecError.Truncated => 3u8,
+        ontzip.codec.CodecError.TooLarge => 4u8,
+        ontzip.codec.CodecError.ChecksumMismatch => 5u8,
+        ontzip.codec.CodecError.BadMagic => 6u8,
+        ontzip.codec.CodecError.BadVersion { .. } => 7u8,
+        ontzip.codec.CodecError.BadHeader { .. } => 8u8,
+    }
+}
+
+priv fn pod5_bh_crc(bh: ontzip.container.BlockHeader, comp_crc: u32) -> ontzip.container.BlockHeader {
+    ontzip.container.BlockHeader {
+        codec: bh.codec,
+        flags: bh.flags,
+        hdr_len: bh.hdr_len,
+        seq: bh.seq,
+        raw_len: bh.raw_len,
+        comp_len: bh.comp_len,
+        raw_crc32c: bh.raw_crc32c,
+        comp_crc32c: comp_crc,
+        raw_xxh64: bh.raw_xxh64,
+    }
+}
+
+test "pod5 layout api tiny vbz" {
+    provide { std.sys.Host, ontzip.pod5.Pod5C } {
+        let path = "tests/fixtures/pod5/tiny_vbz.pod5"
+        let l = match ontzip.pod5.layout_open_path(path) {
+            .Ok(v) => v
+            .Err(_) => { assert false; return }
+        }
+        defer l.close()
+        assert l.file_size() == 15008
+        assert l.num_blobs() == 3
+        assert l.total_samples() == 138
+        let skel_len = l.skeleton_len()
+        assert skel_len > 0 && skel_len < 15008
+        let skel: Vec<u8> = Vec.filled(skel_len, 0u8)
+        let got = match l.skeleton(mut skel) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert got == skel_len
+        let b0 = match l.blob_info(0) {
+            .Ok(v) => v
+            .Err(_) => { assert false; return }
+        }
+        assert b0.samples == 100
+        assert b0.kind == 0
+        assert b0.fallback == 0
+        assert b0.orig_len > 0
+        let sbuf: Vec<u8> = Vec.filled(200, 0u8)
+        let sg = match l.blob_samples_bytes(0, mut sbuf) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert sg == 200
+        let blob: Vec<u8> = Vec.filled(b0.orig_len.to_u64(), 0u8)
+        let bg = match l.blob_bytes(0, mut blob) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert bg == b0.orig_len.to_u64()
+        let data = std.sys.Fs.read(path) catch { _ => { assert false; return } }
+        let lm = match ontzip.pod5.layout_open_mem(data.view_of()) {
+            .Ok(v) => v
+            .Err(_) => { assert false; return }
+        }
+        defer lm.close()
+        assert lm.file_size() == 15008
+        assert lm.num_blobs() == 3
+        assert lm.total_samples() == 138
+        let _keep = data.len()
+        let missing = match ontzip.pod5.layout_open_path("/nonexistent/ontzip.pod5") {
+            .Ok(v) => { v.close(); false }
+            .Err(_) => true
+        }
+        assert missing
+        let empty: [u8] = []
+        let empty_bad = match ontzip.pod5.layout_open_mem(empty) {
+            .Ok(v) => { v.close(); false }
+            .Err(_) => true
+        }
+        assert empty_bad
+        let bad = std.bytes.Bytes.with_capacity(16)
+        bad.push_bytes(b"not a pod5 file!!")
+        let bad_bad = match ontzip.pod5.layout_open_mem(bad.view_of()) {
+            .Ok(v) => { v.close(); false }
+            .Err(_) => true
+        }
+        assert bad_bad
+        assert l.blob_info(99).is_err()
+        let tiny: Vec<u8> = Vec.filled(1, 0u8)
+        assert l.blob_samples_bytes(0, mut tiny).is_err()
+        let sig: [i16] = [1014, 879, 882, 886, 896, 893, 893, 889, 889, 865]
+        let le = std.bytes.Bytes.with_capacity(20)
+        for i in 0..sig.len() {
+            le.push_u16_le(sig[i].to_u16())
+        }
+        let cap = ontzip.pod5.vbz_compress_bound(10)
+        let out: Vec<u8> = Vec.filled(cap, 0u8)
+        let key_len = (10 + 7) / 8
+        let scratch: Vec<u8> = Vec.filled(key_len + 20, 0u8)
+        let c = match ontzip.pod5.vbz_compress_le_into(le.view_of(), mut out, mut scratch) {
+            .Ok(v) => v
+            .Err(_) => 0
+        }
+        assert c == 23
+        let expected: [u8] = [
+            0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x0e, 0x71, 0x00, 0x00, 0x03, 0x00, 0xec,
+            0x07, 0x0d, 0x01, 0x06, 0x08, 0x14, 0x05, 0x00, 0x07, 0x00, 0x2f,
+        ]
+        for i in 0..23 { assert out[i] == expected[i] }
+    }
+}
+
+test "pod5 container roundtrip tiny fixtures" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let names = ["tiny_vbz.pod5", "tiny_uncompressed.pod5", "tiny_fallback.pod5"]
+        for i in 0..names.len() {
+            let name = names[i]
+            let in_path = std.path.join("tests/fixtures/pod5", name)
+            let orig = std.sys.Fs.read(in_path) catch { _ => { assert false; return } }
+            let enc_path = std.path.join(td.path(), "enc_${i}.ontz")
+            let rc = ontzip.io.run(["enc", "--codec", "pod5", in_path.clone(), enc_path.clone()])
+            assert rc == 0
+            let enc = std.sys.Fs.read(enc_path) catch { _ => { assert false; return } }
+            assert enc.len() > 60
+            assert enc[56] == 'P' && enc[57] == '5' && enc[58] == 'M' && enc[59] == 'D'
+            let rc_info = ontzip.io.run(["info", enc_path.clone()])
+            assert rc_info == 0
+            let dec_path = std.path.join(td.path(), "dec_${i}.pod5")
+            let rc2 = ontzip.io.run(["dec", enc_path.clone(), dec_path.clone()])
+            assert rc2 == 0
+            let out = std.sys.Fs.read(dec_path) catch { _ => { assert false; return } }
+            assert std.bytes.eq(out, orig)
+        }
+        let lf = match ontzip.pod5.layout_open_path("tests/fixtures/pod5/tiny_fallback.pod5") {
+            .Ok(v) => v
+            .Err(_) => { assert false; return }
+        }
+        let fb = match lf.blob_info(0) {
+            .Ok(v) => v
+            .Err(_) => { lf.close(); assert false; return }
+        }
+        assert fb.fallback == 1
+        lf.close()
+        let in_vbz = "tests/fixtures/pod5/tiny_vbz.pod5"
+        let orig_vbz = std.sys.Fs.read(in_vbz) catch { _ => { assert false; return } }
+        let auto_path = std.path.join(td.path(), "auto.ontz")
+        let rc3 = ontzip.io.run(["enc", "--codec", "auto", in_vbz.clone(), auto_path.clone()])
+        assert rc3 == 0
+        let auto_dec = std.path.join(td.path(), "auto.pod5")
+        let rc4 = ontzip.io.run(["dec", auto_path.clone(), auto_dec.clone()])
+        assert rc4 == 0
+        let auto_out = std.sys.Fs.read(auto_dec) catch { _ => { assert false; return } }
+        assert std.bytes.eq(auto_out, orig_vbz)
+        let auto_max_path = std.path.join(td.path(), "auto_max.ontz")
+        let rc5 = ontzip.io.run(["enc", "--codec", "auto", "--signal-mode", "max", in_vbz.clone(), auto_max_path.clone()])
+        assert rc5 == 0
+        let pod5_path = std.path.join(td.path(), "pod5.ontz")
+        let rc6 = ontzip.io.run(["enc", "--codec", "pod5", in_vbz.clone(), pod5_path.clone()])
+        assert rc6 == 0
+        let am = std.sys.Fs.read(auto_max_path) catch { _ => { assert false; return } }
+        let pm = std.sys.Fs.read(pod5_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(am, pm)
+        let rc7 = ontzip.io.run(["bench", "--codec", "pod5", in_vbz.clone()])
+        assert rc7 == 0
+    }
+}
+
+test "pod5 container in-memory encode and prefixed decode" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let orig = std.sys.Fs.read("tests/fixtures/pod5/tiny_vbz.pod5") catch { _ => { assert false; return } }
+        let cpath = std.path.join(td.path(), "c.ontz")
+        let sink = ontzip.io.Sink.open(cpath) catch { _ => { assert false; return } }
+        let est = ontzip.pod5.container.encode_bytes(std.bytes.Bytes.from_vec(orig.clone()), sink, 8_388_608, 4, ontzip.codec.SIGNAL_MODE_MAX) catch { _ => { sink.close(); assert false; return } }
+        sink.close()
+        assert est.raw_bytes == orig.len()
+        let cont = std.sys.Fs.read(cpath) catch { _ => { assert false; return } }
+        assert cont.len() == est.comp_bytes
+        let out_path = std.path.join(td.path(), "out.pod5")
+        let src = ontzip.io.Source.open(cpath) catch { _ => { assert false; return } }
+        let out_sink = ontzip.io.Sink.open(out_path) catch { _ => { src.close(); assert false; return } }
+        let dst = ontzip.pod5.container.decode_source(move src, move out_sink, 4) catch { _ => { assert false; return } }
+        assert dst.raw_bytes == orig.len()
+        let out = std.sys.Fs.read(out_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(out, orig)
+        let prefix = std.bytes.Bytes.with_capacity(60)
+        prefix.push_bytes(cont.view_of()[0..60])
+        let rest: Vec<u8> = Vec.with_capacity(cont.len() - 60)
+        rest.push_bytes(cont.view_of()[60..cont.len()])
+        let rest_path = std.path.join(td.path(), "rest.ontz")
+        std.sys.Fs.write_atomic(rest_path, rest) catch { _ => { assert false; return } }
+        let out2_path = std.path.join(td.path(), "out2.pod5")
+        let src2 = ontzip.io.Source.open(rest_path) catch { _ => { assert false; return } }
+        let out_sink2 = ontzip.io.Sink.open(out2_path) catch { _ => { src2.close(); assert false; return } }
+        let dst2 = ontzip.pod5.container.decode_prefixed(move src2, move out_sink2, move prefix, 4) catch { _ => { assert false; return } }
+        assert dst2.raw_bytes == orig.len()
+        let out2 = std.sys.Fs.read(out2_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(out2, orig)
+    }
+}
+
+test "pod5 malformed input rejected cleanly" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let orig = std.sys.Fs.read("tests/fixtures/pod5/tiny_vbz.pod5") catch { _ => { assert false; return } }
+        let p0 = std.path.join(td.path(), "bad0.ontz")
+        let sink0 = ontzip.io.Sink.open(p0) catch { _ => { assert false; return } }
+        let ok0 = try {
+            let _ = ontzip.pod5.container.encode_bytes(std.bytes.Bytes.new(), sink0, 8_388_608, 1, ontzip.codec.SIGNAL_MODE_MAX)?
+            true
+        } catch { e => { let _ = e; false } }
+        sink0.close()
+        assert !ok0
+        let cuts = [32u64, orig.len() / 2, orig.len() - 8]
+        for i in 0..cuts.len() {
+            let n = cuts[i]
+            let b = std.bytes.Bytes.with_capacity(n)
+            b.push_bytes(orig.view_of()[0..n])
+            let p = std.path.join(td.path(), "bad_${i}.ontz")
+            let sink = ontzip.io.Sink.open(p) catch { _ => { assert false; return } }
+            let ok = try {
+                let _ = ontzip.pod5.container.encode_bytes(move b, sink, 8_388_608, 1, ontzip.codec.SIGNAL_MODE_MAX)?
+                true
+            } catch { e => { let _ = e; false } }
+            sink.close()
+            assert !ok
+        }
+        let bad = std.bytes.Bytes.with_capacity(orig.len())
+        bad.push_byte(0)
+        bad.push_bytes(orig.view_of()[1..orig.len()])
+        let pm = std.path.join(td.path(), "bad_magic.ontz")
+        let sinkm = ontzip.io.Sink.open(pm) catch { _ => { assert false; return } }
+        let okm = try {
+            let _ = ontzip.pod5.container.encode_bytes(move bad, sinkm, 8_388_608, 1, ontzip.codec.SIGNAL_MODE_MAX)?
+            true
+        } catch { e => { let _ = e; false } }
+        sinkm.close()
+        assert !okm
+    }
+}
+
+test "pod5 container rejects malformed blocks" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let enc_path = std.path.join(td.path(), "tiny.ontz")
+        let rc = ontzip.io.run(["enc", "--codec", "pod5", "tests/fixtures/pod5/tiny_vbz.pod5", enc_path.clone()])
+        assert rc == 0
+        let enc = std.sys.Fs.read(enc_path) catch { _ => { assert false; return } }
+        let bh0 = ontzip.container.BlockHeader.decode(enc.view_of()[16..56]) ?? { assert false; return }
+        let pay0 = enc.view_of()[56..56 + bh0.comp_len.to_u64()]
+        let dec0 = ontzip.pod5.container.decode_pod5_block(bh0, pay0) catch { _ => { assert false; return } }
+        assert dec0.raw.len() == bh0.raw_len.to_u64()
+        assert dec0.raw.view_of()[0] == 'P'
+        let bad = std.bytes.Bytes.with_capacity(pay0.len())
+        bad.push_bytes(pay0)
+        bad.set(0, 'X')
+        let crc_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh0, bad.view_of())?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert crc_bad
+        let bh_bad = pod5_bh_crc(bh0, ontzip.checksum.crc32c(bad.view_of()))
+        let magic_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_bad, bad.view_of())?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert magic_bad
+        let ver = std.bytes.Bytes.with_capacity(pay0.len())
+        ver.push_bytes(pay0)
+        ver.set(4, 2)
+        let bh_ver = pod5_bh_crc(bh0, ontzip.checksum.crc32c(ver.view_of()))
+        let ver_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_ver, ver.view_of())?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert ver_bad
+        let res = std.bytes.Bytes.with_capacity(pay0.len())
+        res.push_bytes(pay0)
+        res.set(5, 1)
+        let bh_res = pod5_bh_crc(bh0, ontzip.checksum.crc32c(res.view_of()))
+        let res_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_res, res.view_of())?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert res_bad
+        let rl0: u32 = bh0.raw_len
+        let bh_len = ontzip.container.BlockHeader {
+            codec: bh0.codec,
+            flags: bh0.flags,
+            hdr_len: bh0.hdr_len,
+            seq: bh0.seq,
+            raw_len: ontzip.container.RawLen(rl0 + 1),
+            comp_len: bh0.comp_len,
+            raw_crc32c: bh0.raw_crc32c,
+            comp_crc32c: bh0.comp_crc32c,
+            raw_xxh64: bh0.raw_xxh64,
+        }
+        let len_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_len, pay0)?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert len_bad
+        let bh_codec = ontzip.container.BlockHeader {
+            codec: ontzip.container.BlockCodec(0),
+            flags: bh0.flags,
+            hdr_len: bh0.hdr_len,
+            seq: bh0.seq,
+            raw_len: bh0.raw_len,
+            comp_len: bh0.comp_len,
+            raw_crc32c: bh0.raw_crc32c,
+            comp_crc32c: bh0.comp_crc32c,
+            raw_xxh64: bh0.raw_xxh64,
+        }
+        let codec_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_codec, pay0)?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert codec_bad
+        let two: [u8; 2] = ['P', '5']
+        let bh_trunc = ontzip.container.BlockHeader {
+            codec: ontzip.container.BlockCodec(1),
+            flags: 0,
+            hdr_len: ontzip.container.HdrLen(40),
+            seq: 0,
+            raw_len: ontzip.container.RawLen(2),
+            comp_len: ontzip.container.CompLen(2),
+            raw_crc32c: 0,
+            comp_crc32c: ontzip.checksum.crc32c(two),
+            raw_xxh64: 0,
+        }
+        let trunc_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_trunc, two)?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert trunc_bad
+        let off1 = 16 + 40 + bh0.comp_len.to_u64()
+        let bh1 = ontzip.container.BlockHeader.decode(enc.view_of()[off1..off1 + 40]) ?? { assert false; return }
+        let pay1 = enc.view_of()[off1 + 40..off1 + 40 + bh1.comp_len.to_u64()]
+        let nested = std.bytes.Bytes.with_capacity(pay1.len())
+        nested.push_bytes(pay1)
+        nested.set(8, 'P')
+        nested.set(9, '5')
+        nested.set(10, 'M')
+        nested.set(11, 'D')
+        let bh_nested = pod5_bh_crc(bh1, ontzip.checksum.crc32c(nested.view_of()))
+        let nested_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_nested, nested.view_of())?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert nested_bad
+        let p5ver = std.bytes.Bytes.with_capacity(pay1.len())
+        p5ver.push_bytes(pay1)
+        p5ver.set(4, 2)
+        let bh_p5ver = pod5_bh_crc(bh1, ontzip.checksum.crc32c(p5ver.view_of()))
+        let p5ver_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_p5ver, p5ver.view_of())?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert p5ver_bad
+        let p5res = std.bytes.Bytes.with_capacity(pay1.len())
+        p5res.push_bytes(pay1)
+        p5res.set(5, 1)
+        let bh_p5res = pod5_bh_crc(bh1, ontzip.checksum.crc32c(p5res.view_of()))
+        let p5res_bad = try {
+            let _ = ontzip.pod5.container.decode_pod5_block(bh_p5res, p5res.view_of())?
+            false
+        } catch { e => pod5_err_tag(e) != 0 }
+        assert p5res_bad
+        let mut_cont = std.bytes.Bytes.with_capacity(enc.len())
+        mut_cont.push_bytes(enc.view_of())
+        mut_cont.set(60, mut_cont.byte(60) ^ 0xff)
+        let bad_path = std.path.join(td.path(), "bad.ontz")
+        std.sys.Fs.write_atomic(bad_path, mut_cont.view_of()) catch { _ => { assert false; return } }
+        let src = ontzip.io.Source.open(bad_path) catch { _ => { assert false; return } }
+        let sink = ontzip.io.Sink.open(std.path.join(td.path(), "bad.out")) catch { _ => { src.close(); assert false; return } }
+        let dec_bad = try {
+            let _ = ontzip.pod5.container.decode_source(move src, move sink, 4)?
+            false
+        } catch { e => { let _ = e; true } }
+        assert dec_bad
+    }
+}

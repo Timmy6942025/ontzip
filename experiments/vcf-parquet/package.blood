@@ -1,0 +1,4 @@
+Package {
+    name: "vcf-parquet"
+    version: "0.1.0"
+}

@@ -254,7 +254,7 @@ def parse_container(data: bytes, check_index: bool = True):
     version, codec, flags, block_size = struct.unpack_from("<BBHI", data, 4)
     if version != 1:
         raise ValueError(f"bad version {version}")
-    if not (codec <= 3 or codec == 255):
+    if not (codec <= 7 or codec == 255):
         raise ValueError(f"bad file codec {codec}")
     if flags & ~FLAG_INDEX:
         raise ValueError(f"bad file flags {flags}")
@@ -279,7 +279,7 @@ def parse_container(data: bytes, check_index: bool = True):
             raise ValueError(f"truncated block header at {at}")
         bcodec, bflags, hdr_len, seq, raw_len, comp_len, raw_crc, comp_crc, raw_xxh = \
             struct.unpack_from("<BBHIIIIIQ", data, at + 4)
-        if bcodec > 3:
+        if bcodec > 7:
             raise ValueError(f"bad block codec {bcodec}")
         if bflags & ~BLOCK_FLAG_RECORD_ALIGNED:
             raise ValueError(f"bad block flags {bflags}")
@@ -341,7 +341,7 @@ def parse_container(data: bytes, check_index: bool = True):
             ecodec, eflags, eres = struct.unpack_from("<BBH", data, eo + 20)
             if eres != 0:
                 raise ValueError(f"index entry {i} reserved != 0")
-            if ecodec > 3:
+            if ecodec > 7:
                 raise ValueError(f"index entry {i} codec {ecodec}")
             if eflags & ~BLOCK_FLAG_RECORD_ALIGNED:
                 raise ValueError(f"index entry {i} flags {eflags}")

@@ -1,0 +1,21 @@
+namespace sig_neural
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { NeuralC } {
+        let model = "/Users/Timothy/ontzip/experiments/sig-neural/model72_i8.bin"
+        let st = match selftest(model) {
+            .Ok(v) => v
+            .Err(e) => { std.sys.Stdio.write_out("selftest err: $e\n")?; return 1 }
+        }
+        std.sys.Stdio.write_out("sig-neural selftest: ${st}\n")?
+        let ontr = "/Users/Timothy/ontzip/corpora/signal_subset.ontr"
+        let n = match roundtrip_ontr(ontr, model, 8) {
+            .Ok(v) => v
+            .Err(e) => { std.sys.Stdio.write_out("roundtrip err: $e\n")?; return 1 }
+        }
+        let samples = last_samples()
+        let bps = n * 80000 / samples
+        std.sys.Stdio.write_out("signal_subset: bytes=${n} samples=${samples} bits_x10000=${bps} rc=${last_rc()} eb=${last_eb()} model=${last_model()} enc_ms=${last_enc_ms()} dec_ms=${last_dec_ms()}\n")?
+    }
+    0
+}

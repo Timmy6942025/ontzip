@@ -1,0 +1,20 @@
+namespace r3_learned.tests
+
+fn roundtrip_bytes(model: str, fastq: str) -> Result<i64, str> needs { r3_learned.R3C } {
+    provide { std.mem.Arena } {
+        let cm = std.ffi.CStr.from_str(model) catch { _ => return .Err("model path contains NUL") }
+        let cf = std.ffi.CStr.from_str(fastq) catch { _ => return .Err("fastq path contains NUL") }
+        let n = r3_learned.R3C.r3_roundtrip(cf, cm)
+        if n < 0 { .Err("roundtrip failed") } else { .Ok(n) }
+    }
+}
+
+test "r3 learned codec roundtrip sample" {
+    provide { r3_learned.R3C } {
+        let n = match roundtrip_bytes("/Users/Timothy/ontzip/experiments/r3-learned/model_q_seq3_h320c.bin", "/Users/Timothy/ontzip/experiments/r3-learned/sample.fastq") {
+            .Ok(v) => v
+            .Err(_) => -1
+        }
+        assert n > 0
+    }
+}

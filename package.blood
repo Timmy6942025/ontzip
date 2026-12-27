@@ -16,13 +16,32 @@ Package {
             "vbz_compress_bound",
             "vbz_compress",
             "vbz_decompress",
+            "vbz_compress_le_into",
+            "pod5_layout_open_path",
+            "pod5_layout_open_mem",
+            "pod5_layout_close",
+            "pod5_layout_file_size",
+            "pod5_layout_skeleton_len",
+            "pod5_layout_num_blobs",
+            "pod5_layout_total_samples",
+            "pod5_layout_skeleton",
+            "pod5_layout_blob_info",
+            "pod5_layout_blob_bytes",
+            "pod5_layout_blob_samples_bytes",
             "ontzip_crc32c_hw",
+            "ontzip_zstd_bound",
+            "ontzip_zstd_compress",
+            "ontzip_zstd_decompress",
+            "bamz2_model_len",
+            "bamz2_model_copy",
+            "bamz2_block_encode",
+            "bamz2_block_decode",
         ]
         common: Link {
-            c_sources: ["src/ffi/pod5_reader.c", "src/checksum_hw.c"]
+            c_sources: ["src/ffi/pod5_reader.c", "src/checksum_hw.c", "src/ffi/zstd_ffi.c", "src/ffi/bamz2.c"]
             include_dirs: ["src/ffi"]
             c_flags: ["-I/opt/homebrew/include"]
-            libs: ["zstd"]
+            libs: ["zstd", "z", "m", "pthread"]
             ld_flags: ["-L/opt/homebrew/lib"]
         }
     }

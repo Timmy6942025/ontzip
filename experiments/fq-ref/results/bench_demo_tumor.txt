@@ -1,0 +1,16 @@
+bench: /tmp/demo_tumor.fastq
+codec: fastq+ref (requested)
+ref_hash: 7335032209201247766
+ref_len: 64444167
+ref_contigs: 1
+ref_records: mapped=13410 unmapped=115 total=13525
+block_size: 8388608
+blocks: 57
+raw_bytes: 480143295
+container_bytes: 117395892
+ratio: 4.090x
+codec_blocks: store=0 signal=0 fastq=57 delta=0
+single_thread: enc 41.9 MB/s, dec 376.7 MB/s
+multi_thread (4): enc 119.0 MB/s, dec 1311.2 MB/s
+peak_rss: 2699.3 MB
+round_trip: OK (CRC32C + XXH64 + memcmp)

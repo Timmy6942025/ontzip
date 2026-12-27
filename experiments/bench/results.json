@@ -4382,6 +4382,3751 @@
         }
       ],
       "timestamp": "2026-12-26T04:42:00Z"
+    },
+    {
+      "name": "bam-orig",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "orig",
+      "dec_template": "orig",
+      "note": "original BAM (BGZF, as distributed)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 207601904,
+          "ratio": 1.0,
+          "b_per_unit": 0.9247562579120836,
+          "bits_per_unit": 7.398050063296669,
+          "enc_wall_s": null,
+          "enc_cpu_s": null,
+          "enc_mb_s": null,
+          "enc_cpu_mb_s": null,
+          "enc_rss_mib": null,
+          "dec_wall_s": null,
+          "dec_cpu_s": null,
+          "dec_mb_s": null,
+          "dec_cpu_mb_s": null,
+          "dec_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "sha256_comp": null,
+          "sha256_decoded": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "command_enc": "original BAM (BGZF, as distributed)",
+          "command_dec": "samtools view <bam> | sha256",
+          "loadavg_start": [
+            8.84,
+            9.16,
+            9.64
+          ],
+          "loadavg_end": [
+            8.84,
+            9.16,
+            9.64
+          ],
+          "timestamp": "2026-12-26T21:47:56Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:47:56Z"
+    },
+    {
+      "name": "bam-bgzf",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "bgzf",
+      "dec_template": "bgzf",
+      "note": "samtools view -b (BGZF, default level 6)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 207540478,
+          "ratio": 1.0002959711791741,
+          "b_per_unit": 0.924482637695679,
+          "bits_per_unit": 7.395861101565432,
+          "enc_wall_s": 4.765183500000148,
+          "enc_cpu_s": 4.651141,
+          "enc_mb_s": 43.56640284681451,
+          "enc_cpu_mb_s": 44.634618473187544,
+          "enc_rss_mib": 8.609375,
+          "dec_wall_s": 1.0544775829998798,
+          "dec_cpu_s": 0.86426,
+          "dec_mb_s": 196.87654564395197,
+          "dec_cpu_mb_s": 240.20769675792005,
+          "dec_rss_mib": 7.140625,
+          "peak_rss_mib": 8.609375,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "sha256_comp": null,
+          "sha256_decoded": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-lmhipjnv.bam /Users/Timothy/ontzip/corpora/wave2/demo_tumor.bam",
+          "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-lmhipjnv.bam",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            8.84,
+            9.16,
+            9.64
+          ],
+          "loadavg_end": [
+            8.69,
+            9.12,
+            9.62
+          ],
+          "timestamp": "2026-12-26T21:48:02Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:02Z"
+    },
+    {
+      "name": "bam-bgzf9",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "bgzf9",
+      "dec_template": "bgzf9",
+      "note": "samtools view -b -O bam,level=9 (BGZF level 9)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 197811852,
+          "ratio": 1.0494917362181109,
+          "b_per_unit": 0.8811467741942237,
+          "bits_per_unit": 7.04917419355379,
+          "enc_wall_s": 18.81713066600014,
+          "enc_cpu_s": 18.482769,
+          "enc_mb_s": 11.032601499393683,
+          "enc_cpu_mb_s": 11.232186259537194,
+          "enc_rss_mib": 8.5,
+          "dec_wall_s": 1.0652950419998888,
+          "dec_cpu_s": 0.8659039999999999,
+          "dec_mb_s": 194.87737745429374,
+          "dec_cpu_mb_s": 239.75163990465458,
+          "dec_rss_mib": 7.140625,
+          "peak_rss_mib": 8.5,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "sha256_comp": null,
+          "sha256_decoded": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-nvjlpybx.bam /Users/Timothy/ontzip/corpora/wave2/demo_tumor.bam",
+          "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-nvjlpybx.bam",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            8.69,
+            9.12,
+            9.62
+          ],
+          "loadavg_end": [
+            8.95,
+            9.16,
+            9.62
+          ],
+          "timestamp": "2026-12-26T21:48:22Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:22Z"
+    },
+    {
+      "name": "bam-cram31",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "cram31",
+      "dec_template": "cram31",
+      "note": "samtools view -C -O cram,version=3.1 with reference",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 110211169,
+          "ratio": 1.8836739133036506,
+          "b_per_unit": 0.4909322422426156,
+          "bits_per_unit": 3.927457937940925,
+          "enc_wall_s": 2.909999874999812,
+          "enc_cpu_s": 2.7949819999999996,
+          "enc_mb_s": 71.34086354557435,
+          "enc_cpu_mb_s": 74.27665151331924,
+          "enc_rss_mib": 406.40625,
+          "dec_wall_s": 1.1884076669998649,
+          "dec_cpu_s": 0.944089,
+          "dec_mb_s": 174.68913215958207,
+          "dec_cpu_mb_s": 219.89653941524583,
+          "dec_rss_mib": 229.640625,
+          "peak_rss_mib": 406.40625,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "sha256_comp": null,
+          "sha256_decoded": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-kknaa4or.cram /Users/Timothy/ontzip/corpora/wave2/demo_tumor.bam",
+          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-kknaa4or.cram",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            8.95,
+            9.16,
+            9.62
+          ],
+          "loadavg_end": [
+            9.2,
+            9.2,
+            9.64
+          ],
+          "timestamp": "2026-12-26T21:48:26Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:26Z"
+    },
+    {
+      "name": "bam-cram31-l9",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "cram31-l9",
+      "dec_template": "cram31-l9",
+      "note": "samtools view -C -O cram,version=3.1,level=9 with reference",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 109816467,
+          "ratio": 1.8904442081532271,
+          "b_per_unit": 0.48917405439617656,
+          "bits_per_unit": 3.9133924351694125,
+          "enc_wall_s": 6.05968675000031,
+          "enc_cpu_s": 5.785741,
+          "enc_mb_s": 34.25951085672693,
+          "enc_cpu_mb_s": 35.88164489215815,
+          "enc_rss_mib": 404.890625,
+          "dec_wall_s": 1.4396540419998018,
+          "dec_cpu_s": 1.0247259999999998,
+          "dec_mb_s": 144.20263337129472,
+          "dec_cpu_mb_s": 202.59259938754366,
+          "dec_rss_mib": 229.609375,
+          "peak_rss_mib": 404.890625,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "sha256_comp": null,
+          "sha256_decoded": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-f52mkqtl.cram /Users/Timothy/ontzip/corpora/wave2/demo_tumor.bam",
+          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-f52mkqtl.cram",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.2,
+            9.2,
+            9.64
+          ],
+          "loadavg_end": [
+            9.26,
+            9.22,
+            9.64
+          ],
+          "timestamp": "2026-12-26T21:48:34Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:34Z"
+    },
+    {
+      "name": "bam-orig",
+      "corpus": "bam_normal",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "orig",
+      "dec_template": "orig",
+      "note": "original BAM (BGZF, as distributed)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 90012452,
+          "ratio": 1.0,
+          "b_per_unit": 0.9271542750721448,
+          "bits_per_unit": 7.417234200577158,
+          "enc_wall_s": null,
+          "enc_cpu_s": null,
+          "enc_mb_s": null,
+          "enc_cpu_mb_s": null,
+          "enc_rss_mib": null,
+          "dec_wall_s": null,
+          "dec_cpu_s": null,
+          "dec_mb_s": null,
+          "dec_cpu_mb_s": null,
+          "dec_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "sha256_comp": null,
+          "sha256_decoded": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "command_enc": "original BAM (BGZF, as distributed)",
+          "command_dec": "samtools view <bam> | sha256",
+          "loadavg_start": [
+            9.26,
+            9.22,
+            9.64
+          ],
+          "loadavg_end": [
+            9.26,
+            9.22,
+            9.64
+          ],
+          "timestamp": "2026-12-26T21:48:34Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:34Z"
+    },
+    {
+      "name": "bam-bgzf",
+      "corpus": "bam_normal",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "bgzf",
+      "dec_template": "bgzf",
+      "note": "samtools view -b (BGZF, default level 6)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 90013463,
+          "ratio": 0.9999887683467972,
+          "b_per_unit": 0.9271646886643897,
+          "bits_per_unit": 7.417317509315118,
+          "enc_wall_s": 2.0230425419999847,
+          "enc_cpu_s": 1.992763,
+          "enc_mb_s": 44.493603140452734,
+          "enc_cpu_mb_s": 45.16967245979577,
+          "enc_rss_mib": 9.96875,
+          "dec_wall_s": 0.5095597079998697,
+          "dec_cpu_s": 0.41962299999999997,
+          "dec_mb_s": 176.64750683157038,
+          "dec_cpu_mb_s": 214.50790828910715,
+          "dec_rss_mib": 7.953125,
+          "peak_rss_mib": 9.96875,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "sha256_comp": null,
+          "sha256_decoded": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-0lzb33s7.bam /Users/Timothy/ontzip/corpora/wave2/demo_normal.bam",
+          "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-0lzb33s7.bam",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.26,
+            9.22,
+            9.64
+          ],
+          "loadavg_end": [
+            9.8,
+            9.33,
+            9.68
+          ],
+          "timestamp": "2026-12-26T21:48:37Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:37Z"
+    },
+    {
+      "name": "bam-bgzf9",
+      "corpus": "bam_normal",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "bgzf9",
+      "dec_template": "bgzf9",
+      "note": "samtools view -b -O bam,level=9 (BGZF level 9)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 85915615,
+          "ratio": 1.0476844284941684,
+          "b_per_unit": 0.8849556697189238,
+          "bits_per_unit": 7.0796453577513905,
+          "enc_wall_s": 7.8466897499997685,
+          "enc_cpu_s": 7.74332,
+          "enc_mb_s": 11.471391741976628,
+          "enc_cpu_mb_s": 11.624529529969058,
+          "enc_rss_mib": 9.375,
+          "dec_wall_s": 0.4585867920000055,
+          "dec_cpu_s": 0.37216799999999994,
+          "dec_mb_s": 196.2822601310308,
+          "dec_cpu_mb_s": 241.85973001440212,
+          "dec_rss_mib": 7.765625,
+          "peak_rss_mib": 9.375,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "sha256_comp": null,
+          "sha256_decoded": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p9nso6br.bam /Users/Timothy/ontzip/corpora/wave2/demo_normal.bam",
+          "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p9nso6br.bam",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.8,
+            9.33,
+            9.68
+          ],
+          "loadavg_end": [
+            9.52,
+            9.28,
+            9.66
+          ],
+          "timestamp": "2026-12-26T21:48:45Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:45Z"
+    },
+    {
+      "name": "bam-cram31",
+      "corpus": "bam_normal",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "cram31",
+      "dec_template": "cram31",
+      "note": "samtools view -C -O cram,version=3.1 with reference",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 48205626,
+          "ratio": 1.8672603069193625,
+          "b_per_unit": 0.49653188237144047,
+          "bits_per_unit": 3.9722550589715238,
+          "enc_wall_s": 1.1140815829999156,
+          "enc_cpu_s": 1.080209,
+          "enc_mb_s": 80.79520689824277,
+          "enc_cpu_mb_s": 83.32873730916887,
+          "enc_rss_mib": 262.390625,
+          "dec_wall_s": 0.5008960000000116,
+          "dec_cpu_s": 0.396377,
+          "dec_mb_s": 179.70287644540568,
+          "dec_cpu_mb_s": 227.08797937317252,
+          "dec_rss_mib": 168.25,
+          "peak_rss_mib": 262.390625,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "sha256_comp": null,
+          "sha256_decoded": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-3go3uoaf.cram /Users/Timothy/ontzip/corpora/wave2/demo_normal.bam",
+          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-3go3uoaf.cram",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.52,
+            9.28,
+            9.66
+          ],
+          "loadavg_end": [
+            9.52,
+            9.28,
+            9.66
+          ],
+          "timestamp": "2026-12-26T21:48:47Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:47Z"
+    },
+    {
+      "name": "bam-cram31-l9",
+      "corpus": "bam_normal",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "cram31-l9",
+      "dec_template": "cram31-l9",
+      "note": "samtools view -C -O cram,version=3.1,level=9 with reference",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 48047252,
+          "ratio": 1.8734151955246057,
+          "b_per_unit": 0.49490058439102025,
+          "bits_per_unit": 3.959204675128162,
+          "enc_wall_s": 2.18538745800015,
+          "enc_cpu_s": 2.165597,
+          "enc_mb_s": 41.188326431767145,
+          "enc_cpu_mb_s": 41.56472880226561,
+          "enc_rss_mib": 266.265625,
+          "dec_wall_s": 0.4816587920004167,
+          "dec_cpu_s": 0.383806,
+          "dec_mb_s": 186.8801182392247,
+          "dec_cpu_mb_s": 234.52591152822,
+          "dec_rss_mib": 168.34375,
+          "peak_rss_mib": 266.265625,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "sha256_comp": null,
+          "sha256_decoded": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-368slglg.cram /Users/Timothy/ontzip/corpora/wave2/demo_normal.bam",
+          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/chr20.fna /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-368slglg.cram",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.52,
+            9.28,
+            9.66
+          ],
+          "loadavg_end": [
+            9.52,
+            9.28,
+            9.66
+          ],
+          "timestamp": "2026-12-26T21:48:49Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:49Z"
+    },
+    {
+      "name": "bam-orig",
+      "corpus": "bam_demo",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "orig",
+      "dec_template": "orig",
+      "note": "original BAM (BGZF, as distributed)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 69977139,
+          "ratio": 1.0,
+          "b_per_unit": 0.9796863159204261,
+          "bits_per_unit": 7.837490527363409,
+          "enc_wall_s": null,
+          "enc_cpu_s": null,
+          "enc_mb_s": null,
+          "enc_cpu_mb_s": null,
+          "enc_rss_mib": null,
+          "dec_wall_s": null,
+          "dec_cpu_s": null,
+          "dec_mb_s": null,
+          "dec_cpu_mb_s": null,
+          "dec_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "sha256_comp": null,
+          "sha256_decoded": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "command_enc": "original BAM (BGZF, as distributed)",
+          "command_dec": "samtools view <bam> | sha256",
+          "loadavg_start": [
+            9.52,
+            9.28,
+            9.66
+          ],
+          "loadavg_end": [
+            9.52,
+            9.28,
+            9.66
+          ],
+          "timestamp": "2026-12-26T21:48:50Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:50Z"
+    },
+    {
+      "name": "bam-bgzf",
+      "corpus": "bam_demo",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "bgzf",
+      "dec_template": "bgzf",
+      "note": "samtools view -b (BGZF, default level 6)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 69978547,
+          "ratio": 0.999979879547942,
+          "b_per_unit": 0.9797060280485944,
+          "bits_per_unit": 7.837648224388755,
+          "enc_wall_s": 1.501556791999974,
+          "enc_cpu_s": 1.479077,
+          "enc_mb_s": 46.60305848758148,
+          "enc_cpu_mb_s": 47.311356339122305,
+          "enc_rss_mib": 10.578125,
+          "dec_wall_s": 0.3764283750001596,
+          "dec_cpu_s": 0.31310099999999996,
+          "dec_mb_s": 185.8976199654724,
+          "dec_cpu_mb_s": 223.49701534009796,
+          "dec_rss_mib": 8.59375,
+          "peak_rss_mib": 10.578125,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "sha256_comp": null,
+          "sha256_decoded": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -b -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-fb31hhn8.bam /Users/Timothy/ontzip/corpora/wave2/demo.bam",
+          "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-fb31hhn8.bam",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.52,
+            9.28,
+            9.66
+          ],
+          "loadavg_end": [
+            9.4,
+            9.26,
+            9.65
+          ],
+          "timestamp": "2026-12-26T21:48:52Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:52Z"
+    },
+    {
+      "name": "bam-bgzf9",
+      "corpus": "bam_demo",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "bgzf9",
+      "dec_template": "bgzf9",
+      "note": "samtools view -b -O bam,level=9 (BGZF level 9)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 66487515,
+          "ratio": 1.052485402710569,
+          "b_per_unit": 0.9308312622648672,
+          "bits_per_unit": 7.446650098118938,
+          "enc_wall_s": 6.414552875000027,
+          "enc_cpu_s": 6.3085700000000005,
+          "enc_mb_s": 10.90912186143601,
+          "enc_cpu_mb_s": 11.092393204799185,
+          "enc_rss_mib": 10.421875,
+          "dec_wall_s": 0.5008412919996772,
+          "dec_cpu_s": 0.381885,
+          "dec_mb_s": 139.7191887286424,
+          "dec_cpu_mb_s": 183.24139204210692,
+          "dec_rss_mib": 8.875,
+          "peak_rss_mib": 10.421875,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "sha256_comp": null,
+          "sha256_decoded": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -b -O bam,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-xq00aa6q.bam /Users/Timothy/ontzip/corpora/wave2/demo.bam",
+          "command_dec": "samtools view /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-xq00aa6q.bam",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.4,
+            9.26,
+            9.65
+          ],
+          "loadavg_end": [
+            9.6,
+            9.31,
+            9.66
+          ],
+          "timestamp": "2026-12-26T21:48:59Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:48:59Z"
+    },
+    {
+      "name": "bam-cram31",
+      "corpus": "bam_demo",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "cram31",
+      "dec_template": "cram31",
+      "note": "samtools view -C -O cram,version=3.1 with reference",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 53936768,
+          "ratio": 1.2973921425918586,
+          "b_per_unit": 0.7551196617880409,
+          "bits_per_unit": 6.040957294304327,
+          "enc_wall_s": 1.2103289169999698,
+          "enc_cpu_s": 1.170993,
+          "enc_mb_s": 57.8166298574867,
+          "enc_cpu_mb_s": 59.7588021448463,
+          "enc_rss_mib": 381.234375,
+          "dec_wall_s": 0.4947420839998813,
+          "dec_cpu_s": 0.417024,
+          "dec_mb_s": 141.44165467843402,
+          "dec_cpu_mb_s": 167.8012272674954,
+          "dec_rss_mib": 313.296875,
+          "peak_rss_mib": 381.234375,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "sha256_comp": null,
+          "sha256_decoded": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/demo.fasta -O cram,version=3.1 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-wbh4kyi4.cram /Users/Timothy/ontzip/corpora/wave2/demo.bam",
+          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/demo.fasta /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-wbh4kyi4.cram",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.6,
+            9.31,
+            9.66
+          ],
+          "loadavg_end": [
+            9.72,
+            9.34,
+            9.67
+          ],
+          "timestamp": "2026-12-26T21:49:00Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:49:00Z"
+    },
+    {
+      "name": "bam-cram31-l9",
+      "corpus": "bam_demo",
+      "category": "specialized",
+      "mode": "bam",
+      "source": "harness",
+      "enc_template": "cram31-l9",
+      "dec_template": "cram31-l9",
+      "note": "samtools view -C -O cram,version=3.1,level=9 with reference",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 53724957,
+          "ratio": 1.3025071197358056,
+          "b_per_unit": 0.7521542885071839,
+          "bits_per_unit": 6.017234308057471,
+          "enc_wall_s": 2.27468725000017,
+          "enc_cpu_s": 2.248262,
+          "enc_mb_s": 30.763411101897535,
+          "enc_cpu_mb_s": 31.12499299458871,
+          "enc_rss_mib": 389.859375,
+          "dec_wall_s": 0.48355216699974335,
+          "dec_cpu_s": 0.417005,
+          "dec_mb_s": 144.71476662834837,
+          "dec_cpu_mb_s": 167.80887279529023,
+          "dec_rss_mib": 313.703125,
+          "peak_rss_mib": 389.859375,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "sha256_comp": null,
+          "sha256_decoded": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "samtools view -C -T /Users/Timothy/ontzip/corpora/wave2/demo.fasta -O cram,version=3.1,level=9 -@ 0 -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-vg9vetbf.cram /Users/Timothy/ontzip/corpora/wave2/demo.bam",
+          "command_dec": "samtools view -T /Users/Timothy/ontzip/corpora/wave2/demo.fasta /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-vg9vetbf.cram",
+          "binary_path": "/Users/Timothy/.homebrew/bin/samtools",
+          "binary_sha256": "a07103a36a24d1fd974b7c5928b71bb5d85888516239397859cd9a22adf77e75",
+          "binary_mtime": "2026-12-26T00:17:27Z",
+          "loadavg_start": [
+            9.72,
+            9.34,
+            9.67
+          ],
+          "loadavg_end": [
+            9.72,
+            9.34,
+            9.67
+          ],
+          "timestamp": "2026-12-26T21:49:03Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:49:03Z"
+    },
+    {
+      "name": "vbz",
+      "corpus": "pod5_plasmid",
+      "category": "baseline",
+      "mode": "in-process",
+      "source": "pod5-python",
+      "note": "POD5 VBZ sum over 208 reads (654,130,945 samples); Python binding, single-threaded; RSS is the Python process peak (includes numpy+pod5 and mmap of the .pod5 file)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 553997927,
+          "ratio": 2.361492392371353,
+          "b_per_unit": 0.8469220593133688,
+          "bits_per_unit": 6.775376474506951,
+          "enc_wall_s": 2.3816640410004766,
+          "enc_cpu_s": 2.3430009999999997,
+          "enc_mb_s": 549.3058078210025,
+          "enc_cpu_mb_s": 558.3701799529749,
+          "enc_rss_mib": 2881.328125,
+          "dec_wall_s": 2.3900170839997372,
+          "dec_cpu_s": 2.3545170000000004,
+          "dec_mb_s": 547.3859993546992,
+          "dec_cpu_mb_s": 555.6391778016467,
+          "dec_rss_mib": 2881.328125,
+          "peak_rss_mib": 2881.328125,
+          "rss_scope": "python-process (includes numpy+pod5)",
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe",
+          "sha256_decoded": "96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "command": "pod5.vbz_compress_signal / pod5.vbz_decompress_signal per POD5 read",
+          "loadavg_start": [
+            10.05,
+            13.01,
+            12.82
+          ],
+          "loadavg_end": [
+            10.12,
+            12.98,
+            12.81
+          ],
+          "timestamp": "2026-12-26T22:04:09Z",
+          "samples_verified": true
+        }
+      ],
+      "timestamp": "2026-12-26T22:04:09Z"
+    },
+    {
+      "name": "flac-8",
+      "corpus": "pod5_plasmid",
+      "category": "specialized",
+      "mode": "stream",
+      "source": "harness",
+      "enc_template": "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
+      "dec_template": "flac -d --force-raw-format --endian=little --sign=signed -c -",
+      "note": "FLAC 1.5.0 -8 on raw int16 samples streamed from .pod5 (sample-rate 5000 metadata only)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 553602435,
+          "ratio": 2.3631794357985436,
+          "b_per_unit": 0.8463174525400262,
+          "bits_per_unit": 6.77053962032021,
+          "enc_wall_s": 14.464674833000572,
+          "enc_cpu_s": 12.13669,
+          "enc_mb_s": 90.44530244228189,
+          "enc_cpu_mb_s": 107.79396112119531,
+          "enc_rss_mib": 2.65625,
+          "dec_wall_s": 4.808209542000441,
+          "dec_cpu_s": 4.381144,
+          "dec_mb_s": 272.08920047517347,
+          "dec_cpu_mb_s": 298.611935604034,
+          "dec_rss_mib": 2.328125,
+          "peak_rss_mib": 2.65625,
+          "roundtrip": true,
+          "roundtrip_source": "harness-stream-verify",
+          "sha256_raw": "96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe",
+          "sha256_comp": null,
+          "sha256_decoded": "96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "\nflac 1.5.0\nCopyright (C) 2000-2009  Josh Coalson, 2011-2025  Xiph.Org Foundation\nflac comes with ABSOLUTELY NO WARRANTY.  This is free software, and you are\nwelcome to redistribute it under certain conditions.  Type `flac' for details.\n\n(No runtime statistics possible; please wait for encoding to finish...)\n-: WARNING, cannot write back MD5 sum when encoding to stdout\n",
+          "dec_stderr_tail": "rote 355475456 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 390770688 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 431026176 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 469131264 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 503910400 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 542273536 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 585138176 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 626941952 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 654130945 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bWARNING, cannot check MD5 signature since it was unset in the STREAMINFO\ndone         \n",
+          "command_enc": "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
+          "command_dec": "flac -d --force-raw-format --endian=little --sign=signed -c -",
+          "binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
+          "binary_mtime": "2026-12-26T00:17:25Z",
+          "dec_binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "dec_binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
+          "stream_mode": "pod5-raw-stream",
+          "wall_s": 19.272884375001013,
+          "loadavg_start": [
+            10.12,
+            12.98,
+            12.81
+          ],
+          "loadavg_end": [
+            10.22,
+            12.81,
+            12.76
+          ],
+          "timestamp": "2026-12-26T22:04:28Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:04:28Z"
+    },
+    {
+      "name": "vbz",
+      "corpus": "pod5_chrom",
+      "category": "baseline",
+      "mode": "in-process",
+      "source": "pod5-python",
+      "note": "POD5 VBZ sum over 966 reads (282,753,070 samples); Python binding, single-threaded; RSS is the Python process peak (includes numpy+pod5 and mmap of the .pod5 file)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 244780185,
+          "ratio": 2.3102611022211623,
+          "b_per_unit": 0.865703014294416,
+          "bits_per_unit": 6.925624114355328,
+          "enc_wall_s": 1.14897320900036,
+          "enc_cpu_s": 1.1288969999999998,
+          "enc_mb_s": 492.1839217574157,
+          "enc_cpu_mb_s": 500.9368790952585,
+          "enc_rss_mib": 1028.03125,
+          "dec_wall_s": 1.0851334170001792,
+          "dec_cpu_s": 1.0719089999999998,
+          "dec_mb_s": 521.1397337327661,
+          "dec_cpu_mb_s": 527.5691686514435,
+          "dec_rss_mib": 1028.03125,
+          "peak_rss_mib": 1028.03125,
+          "rss_scope": "python-process (includes numpy+pod5)",
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a",
+          "sha256_decoded": "ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "command": "pod5.vbz_compress_signal / pod5.vbz_decompress_signal per POD5 read",
+          "loadavg_start": [
+            10.22,
+            12.81,
+            12.76
+          ],
+          "loadavg_end": [
+            10.2,
+            12.77,
+            12.74
+          ],
+          "timestamp": "2026-12-26T22:04:32Z",
+          "samples_verified": true
+        }
+      ],
+      "timestamp": "2026-12-26T22:04:32Z"
+    },
+    {
+      "name": "flac-8",
+      "corpus": "pod5_chrom",
+      "category": "specialized",
+      "mode": "stream",
+      "source": "harness",
+      "enc_template": "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
+      "dec_template": "flac -d --force-raw-format --endian=little --sign=signed -c -",
+      "note": "FLAC 1.5.0 -8 on raw int16 samples streamed from .pod5 (sample-rate 5000 metadata only)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 242558776,
+          "ratio": 2.3314190041922047,
+          "b_per_unit": 0.8578466575093243,
+          "bits_per_unit": 6.8627732600745945,
+          "enc_wall_s": 7.315027374999772,
+          "enc_cpu_s": 6.281239,
+          "enc_mb_s": 77.30745368536883,
+          "enc_cpu_mb_s": 90.03098592491067,
+          "enc_rss_mib": 2.609375,
+          "dec_wall_s": 2.0731506250003804,
+          "dec_cpu_s": 1.622209,
+          "dec_mb_s": 272.77619541025695,
+          "dec_cpu_mb_s": 348.6025166917456,
+          "dec_rss_mib": 2.328125,
+          "peak_rss_mib": 2.609375,
+          "roundtrip": true,
+          "roundtrip_source": "harness-stream-verify",
+          "sha256_raw": "ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a",
+          "sha256_comp": null,
+          "sha256_decoded": "ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "\nflac 1.5.0\nCopyright (C) 2000-2009  Josh Coalson, 2011-2025  Xiph.Org Foundation\nflac comes with ABSOLUTELY NO WARRANTY.  This is free software, and you are\nwelcome to redistribute it under certain conditions.  Type `flac' for details.\n\n(No runtime statistics possible; please wait for encoding to finish...)\n-: WARNING, cannot write back MD5 sum when encoding to stdout\n",
+          "dec_stderr_tail": "and you are\nwelcome to redistribute it under certain conditions.  Type `flac' for details.\n\n-: wrote 44785664 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 90861568 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 137998336 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 181637120 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 225275904 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 265445376 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bwrote 282753070 samples\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\bWARNING, cannot check MD5 signature since it was unset in the STREAMINFO\ndone         \n",
+          "command_enc": "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
+          "command_dec": "flac -d --force-raw-format --endian=little --sign=signed -c -",
+          "binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
+          "binary_mtime": "2026-12-26T00:17:25Z",
+          "dec_binary_path": "/Users/Timothy/.homebrew/bin/flac",
+          "dec_binary_sha256": "b811dc6bd06dc2d6bace37fc16f5ac96034b0fae14f13c53d5db8879bb832537",
+          "stream_mode": "pod5-raw-stream",
+          "wall_s": 9.388178000000153,
+          "loadavg_start": [
+            10.2,
+            12.77,
+            12.74
+          ],
+          "loadavg_end": [
+            10.33,
+            12.71,
+            12.72
+          ],
+          "timestamp": "2026-12-26T22:04:41Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:04:41Z"
+    },
+    {
+      "name": "gzip-9",
+      "corpus": "fastq_zymo",
+      "category": "baseline",
+      "mode": "pipe",
+      "source": "harness",
+      "enc_template": "gzip -9 -c",
+      "dec_template": "gzip -d -c",
+      "enc_mt": false,
+      "dec_mt": false,
+      "note": "Apple gzip 487.40.2; single-threaded",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 273403797,
+          "ratio": 2.603329693332679,
+          "b_per_unit": 0.8605833751985802,
+          "bits_per_unit": 6.8846670015886415,
+          "enc_wall_s": 47.07457312500037,
+          "enc_cpu_s": 44.178278000000006,
+          "enc_mb_s": 15.119844445748107,
+          "enc_cpu_mb_s": 16.11109022855078,
+          "enc_rss_mib": 1.4375,
+          "dec_wall_s": 0.9667702500000814,
+          "dec_cpu_s": 0.942157,
+          "dec_mb_s": 736.2247886712898,
+          "dec_cpu_mb_s": 755.4581911507317,
+          "dec_rss_mib": 1.203125,
+          "peak_rss_mib": 1.4375,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "sha256_comp": "d3b39c9bccad89b338de201a0cac79c3050fa5d63005b2a612361d332093869e",
+          "sha256_decoded": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_reused": false,
+          "dec_skipped": false,
+          "dec_note": "",
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "gzip -9 -c",
+          "command_dec": "gzip -d -c",
+          "binary_path": "/usr/bin/gzip",
+          "binary_sha256": "80c36b28a931410775eb7428b82b8116303b5f178efcc6a89d59454630295794",
+          "binary_mtime": "2026-11-06T05:22:11Z",
+          "dec_binary_path": "/usr/bin/gzip",
+          "dec_binary_sha256": "80c36b28a931410775eb7428b82b8116303b5f178efcc6a89d59454630295794",
+          "loadavg_start": [
+            14.85,
+            11.26,
+            10.37
+          ],
+          "loadavg_end": [
+            12.38,
+            11.14,
+            10.37
+          ],
+          "timestamp": "2026-12-26T21:51:54Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:51:54Z"
+    },
+    {
+      "name": "bgzf-9",
+      "corpus": "fastq_zymo",
+      "category": "specialized",
+      "mode": "pipe",
+      "source": "harness",
+      "enc_template": "bgzip -l 9 -c",
+      "dec_template": "bgzip -d -c",
+      "enc_mt": false,
+      "dec_mt": false,
+      "note": "BGZF/htslib 1.25 bgzip -l 9",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 282121447,
+          "ratio": 2.5228859080678117,
+          "b_per_unit": 0.888023611007741,
+          "bits_per_unit": 7.104188888061928,
+          "enc_wall_s": 52.82338299999992,
+          "enc_cpu_s": 51.583462000000004,
+          "enc_mb_s": 13.474340009612808,
+          "enc_cpu_mb_s": 13.798225155961807,
+          "enc_rss_mib": 7.921875,
+          "dec_wall_s": 0.8840673330000755,
+          "dec_cpu_s": 0.8468429999999999,
+          "dec_mb_s": 805.0973002074936,
+          "dec_cpu_mb_s": 840.4866344765205,
+          "dec_rss_mib": 5.96875,
+          "peak_rss_mib": 7.921875,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "sha256_comp": "128618df057df1020dfd31e322bb0d02896b8c73e233b04ce064252a0e2a7d8e",
+          "sha256_decoded": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_reused": false,
+          "dec_skipped": false,
+          "dec_note": "",
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "bgzip -l 9 -c",
+          "command_dec": "bgzip -d -c",
+          "binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
+          "binary_mtime": "2026-12-26T00:17:26Z",
+          "dec_binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "dec_binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
+          "loadavg_start": [
+            12.38,
+            11.14,
+            10.37
+          ],
+          "loadavg_end": [
+            10.78,
+            10.94,
+            10.34
+          ],
+          "timestamp": "2026-12-26T21:52:48Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:52:48Z"
+    },
+    {
+      "name": "spring-long-lossless",
+      "corpus": "fastq_zymo",
+      "category": "specialized",
+      "mode": "stream",
+      "source": "harness",
+      "enc_template": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64 -c -i {input} -o {comp} -g -l -t {threads} -w /Users/Timothy/.local/ontzip-tools/spring-work",
+      "dec_template": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec {comp} {out}",
+      "note": "SPRING arm64 source build (commit 12a71c1); lossless -l long-read mode; -g gzipped input",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 207489536,
+          "ratio": 3.430342737862212,
+          "b_per_unit": 0.6531074080484234,
+          "bits_per_unit": 5.224859264387387,
+          "enc_wall_s": 41.954510417000165,
+          "enc_cpu_s": 39.871447,
+          "enc_mb_s": 16.96504656890458,
+          "enc_cpu_mb_s": 17.85137677596702,
+          "enc_rss_mib": 329.140625,
+          "dec_wall_s": 65.95436670799972,
+          "dec_cpu_s": 58.65725,
+          "dec_mb_s": 10.791707335333557,
+          "dec_cpu_mb_s": 12.134224209283593,
+          "dec_rss_mib": 440.0,
+          "peak_rss_mib": 440.0,
+          "roundtrip": false,
+          "roundtrip_source": "harness-stream-verify",
+          "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "sha256_comp": null,
+          "sha256_decoded": "3f8df98bc73e9556767e2fdb23110b48ece2c83af72d2435ff973ad7a216a197",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "ver_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64 -c -i /Users/Timothy/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p450mt7u.ontz -g -l -t 1 -w /Users/Timothy/.local/ontzip-tools/spring-work",
+          "command_dec": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-p450mt7u.ontz /dev/null",
+          "binary_path": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64",
+          "binary_sha256": "f66bc7e90f90a605561d10f74de26e9ad2219a77d58e5ea7e7d7ee1cdc7cb520",
+          "binary_mtime": "2026-12-26T21:43:17Z",
+          "dec_binary_path": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec",
+          "dec_binary_sha256": "ce59cbdbf77bd705306e614a9088e2adda62be05cfae195bc8d75df147bcd4d2",
+          "stream_mode": "file-paths",
+          "wall_s": 107.90887712499989,
+          "loadavg_start": [
+            10.78,
+            10.94,
+            10.34
+          ],
+          "loadavg_end": [
+            20.92,
+            14.49,
+            11.86
+          ],
+          "timestamp": "2026-12-26T21:56:04Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:56:04Z"
+    },
+    {
+      "name": "colord-ont-lossless",
+      "corpus": "fastq_zymo",
+      "category": "specialized",
+      "mode": "stream",
+      "source": "harness",
+      "enc_template": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t {threads} {input} {comp}",
+      "dec_template": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec {comp} {out}",
+      "note": "CoLoRd 1.2.1 arm64 source build (commit 25b2860); lossless -q org -p memory",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 183765606,
+          "ratio": 3.8731960702156636,
+          "b_per_unit": 0.5784324401935518,
+          "bits_per_unit": 4.627459521548414,
+          "enc_wall_s": 104.61842729199998,
+          "enc_cpu_s": 171.949952,
+          "enc_mb_s": 6.803392494263076,
+          "enc_cpu_mb_s": 4.139345284609327,
+          "enc_rss_mib": 462.375,
+          "dec_wall_s": 35.10330958299983,
+          "dec_cpu_s": 33.206516,
+          "dec_mb_s": 20.276157190166998,
+          "dec_cpu_mb_s": 21.43435411893256,
+          "dec_rss_mib": 454.390625,
+          "peak_rss_mib": 462.375,
+          "roundtrip": true,
+          "roundtrip_source": "harness-stream-verify",
+          "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "sha256_comp": null,
+          "sha256_decoded": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "ver_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "4%\r95%\r96%\r97%\r98%\r99%\r100%\r\nRunning compression.\n1%\r2%\r3%\r5%\r6%\r7%\r9%\r10%\r11%\r13%\r14%\r15%\r17%\r18%\r19%\r21%\r22%\r23%\r25%\r26%\r27%\r29%\r30%\r31%\r32%\r34%\r35%\r36%\r38%\r39%\r40%\r42%\r43%\r44%\r46%\r47%\r48%\r50%\r51%\r52%\r54%\r55%\r56%\r58%\r59%\r60%\r62%\r63%\r64%\r65%\r67%\r68%\r69%\r71%\r72%\r73%\r75%\r76%\r77%\r79%\r80%\r81%\r83%\r84%\r85%\r87%\r88%\r89%\r91%\r92%\r93%\r95%\r96%\r97%\r98%\r100%\r\nDNA size        : 16048458\nQuality size    : 160720234\nHeader size     : 6996569\nMeta size       : 53\nInfo size       : 282\nTotal time      : 104.139s\n",
+          "dec_stderr_tail": "Running decompression.\n0%\r1%\r2%\r3%\r4%\r5%\r6%\r7%\r8%\r9%\r10%\r11%\r12%\r13%\r14%\r15%\r16%\r17%\r18%\r19%\r20%\r21%\r22%\r23%\r24%\r25%\r26%\r27%\r28%\r29%\r30%\r31%\r32%\r33%\r34%\r35%\r36%\r37%\r38%\r39%\r40%\r41%\r42%\r43%\r44%\r45%\r46%\r47%\r48%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\n",
+          "command_enc": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 /Users/Timothy/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-9v0khsu3.ontz",
+          "command_dec": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-9v0khsu3.ontz /dev/null",
+          "binary_path": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64",
+          "binary_sha256": "fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2",
+          "binary_mtime": "2026-12-26T21:42:09Z",
+          "dec_binary_path": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec",
+          "dec_binary_sha256": "39ae026d113c51aebba3b6803416ce263659bc0a0b57dcf5dcd5b5bdef66c853",
+          "stream_mode": "file-paths",
+          "wall_s": 139.7217368749998,
+          "loadavg_start": [
+            20.92,
+            14.49,
+            11.86
+          ],
+          "loadavg_end": [
+            19.09,
+            18.04,
+            13.92
+          ],
+          "timestamp": "2026-12-26T21:58:51Z"
+        }
+      ],
+      "timestamp": "2026-12-26T21:58:51Z"
+    },
+    {
+      "name": "gzip-9",
+      "corpus": "fastq_16s",
+      "category": "baseline",
+      "mode": "pipe",
+      "source": "harness",
+      "enc_template": "gzip -9 -c",
+      "dec_template": "gzip -d -c",
+      "enc_mt": false,
+      "dec_mt": false,
+      "note": "Apple gzip 487.40.2; single-threaded",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 503139806,
+          "ratio": 2.0655265824863,
+          "b_per_unit": 0.9815478817858265,
+          "bits_per_unit": 7.852383054286612,
+          "enc_wall_s": 144.60017304200028,
+          "enc_cpu_s": 140.05158999999998,
+          "enc_mb_s": 7.187049794872251,
+          "enc_cpu_mb_s": 7.42047015674724,
+          "enc_rss_mib": 1.4375,
+          "dec_wall_s": 2.8748121670005276,
+          "dec_cpu_s": 2.405437,
+          "dec_mb_s": 361.5014072673532,
+          "dec_cpu_mb_s": 432.0415142861775,
+          "dec_rss_mib": 1.203125,
+          "peak_rss_mib": 1.4375,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "sha256_comp": "63bb0f2f57aabe3ab9509f7bd3961e84b5c6615e37de82597a9bcf7323d05cef",
+          "sha256_decoded": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_reused": false,
+          "dec_skipped": false,
+          "dec_note": "",
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "gzip -9 -c",
+          "command_dec": "gzip -d -c",
+          "binary_path": "/usr/bin/gzip",
+          "binary_sha256": "80c36b28a931410775eb7428b82b8116303b5f178efcc6a89d59454630295794",
+          "binary_mtime": "2026-11-06T05:22:11Z",
+          "dec_binary_path": "/usr/bin/gzip",
+          "dec_binary_sha256": "80c36b28a931410775eb7428b82b8116303b5f178efcc6a89d59454630295794",
+          "loadavg_start": [
+            9.85,
+            13.13,
+            12.86
+          ],
+          "loadavg_end": [
+            14.62,
+            13.41,
+            12.98
+          ],
+          "timestamp": "2026-12-26T22:06:15Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:06:15Z"
+    },
+    {
+      "name": "bgzf-9",
+      "corpus": "fastq_16s",
+      "category": "specialized",
+      "mode": "pipe",
+      "source": "harness",
+      "enc_template": "bgzip -l 9 -c",
+      "dec_template": "bgzip -d -c",
+      "enc_mt": false,
+      "dec_mt": false,
+      "note": "BGZF/htslib 1.25 bgzip -l 9",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 492040937,
+          "ratio": 2.112118252469713,
+          "b_per_unit": 0.9598957063322939,
+          "bits_per_unit": 7.679165650658351,
+          "enc_wall_s": 83.33838533299968,
+          "enc_cpu_s": 79.94892899999999,
+          "enc_mb_s": 12.470227732963846,
+          "enc_cpu_mb_s": 12.998906389352635,
+          "enc_rss_mib": 7.625,
+          "dec_wall_s": 1.5265249160001986,
+          "dec_cpu_s": 1.473125,
+          "dec_mb_s": 680.7937643907181,
+          "dec_cpu_mb_s": 705.47213848112,
+          "dec_rss_mib": 5.984375,
+          "peak_rss_mib": 7.625,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "sha256_comp": "52654fa573780b3d3e946abf5f69dd6a6b667e631834be37d0f6c30085243572",
+          "sha256_decoded": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_reused": false,
+          "dec_skipped": false,
+          "dec_note": "",
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "bgzip -l 9 -c",
+          "command_dec": "bgzip -d -c",
+          "binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
+          "binary_mtime": "2026-12-26T00:17:26Z",
+          "dec_binary_path": "/Users/Timothy/.homebrew/bin/bgzip",
+          "dec_binary_sha256": "439cf1d482a11fdec110ffb09a505c25721041e66e750921bf0c35fbfb7796fc",
+          "loadavg_start": [
+            14.62,
+            13.41,
+            12.98
+          ],
+          "loadavg_end": [
+            12.41,
+            13.17,
+            12.94
+          ],
+          "timestamp": "2026-12-26T22:07:40Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:07:40Z"
+    },
+    {
+      "name": "spring-long-lossless",
+      "corpus": "fastq_16s",
+      "category": "specialized",
+      "mode": "stream",
+      "source": "harness",
+      "enc_template": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64 -c -i {input} -o {comp} -l -t {threads} -w /Users/Timothy/.local/ontzip-tools/spring-work",
+      "dec_template": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec {comp} {out}",
+      "note": "SPRING arm64 source build (commit 12a71c1); lossless -l long-read mode",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 348765696,
+          "ratio": 2.979790317451404,
+          "b_per_unit": 0.6803878883483918,
+          "bits_per_unit": 5.4431031067871345,
+          "enc_wall_s": 60.57109966700045,
+          "enc_cpu_s": 60.225640999999996,
+          "enc_mb_s": 17.157500024160694,
+          "enc_cpu_mb_s": 17.255916695016996,
+          "enc_rss_mib": 720.28125,
+          "dec_wall_s": 80.30051129200001,
+          "dec_cpu_s": 80.17737500000001,
+          "dec_mb_s": 12.94199286254776,
+          "dec_cpu_mb_s": 12.961869155731275,
+          "dec_rss_mib": 659.828125,
+          "peak_rss_mib": 720.28125,
+          "roundtrip": true,
+          "roundtrip_source": "harness-stream-verify",
+          "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "sha256_comp": null,
+          "sha256_decoded": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "ver_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64 -c -i /Users/Timothy/ontzip/corpora/wave2/bact_16s_barcode05.fastq -o /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-d8odcqqm.ontz -l -t 1 -w /Users/Timothy/.local/ontzip-tools/spring-work",
+          "command_dec": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-d8odcqqm.ontz /dev/null",
+          "binary_path": "/Users/Timothy/.local/ontzip-tools/bin/spring-arm64",
+          "binary_sha256": "f66bc7e90f90a605561d10f74de26e9ad2219a77d58e5ea7e7d7ee1cdc7cb520",
+          "binary_mtime": "2026-12-26T21:43:17Z",
+          "dec_binary_path": "/Users/Timothy/.local/ontzip-tools/bin/spring-dec",
+          "dec_binary_sha256": "ce59cbdbf77bd705306e614a9088e2adda62be05cfae195bc8d75df147bcd4d2",
+          "stream_mode": "file-paths",
+          "wall_s": 140.87161095900046,
+          "loadavg_start": [
+            12.41,
+            13.17,
+            12.94
+          ],
+          "loadavg_end": [
+            6.72,
+            10.24,
+            11.75
+          ],
+          "timestamp": "2026-12-26T22:11:22Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:11:22Z"
+    },
+    {
+      "name": "colord-ont-lossless",
+      "corpus": "fastq_16s",
+      "category": "specialized",
+      "mode": "stream",
+      "source": "harness",
+      "enc_template": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t {threads} {input} {comp}",
+      "dec_template": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec {comp} {out}",
+      "note": "CoLoRd 1.2.1 arm64 source build (commit 25b2860); lossless -q org -p memory",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 310677652,
+          "ratio": 3.345102672528245,
+          "b_per_unit": 0.6060840100550386,
+          "bits_per_unit": 4.848672080440309,
+          "enc_wall_s": 49.98095629199997,
+          "enc_cpu_s": 175.048606,
+          "enc_mb_s": 20.79289235540985,
+          "enc_cpu_mb_s": 5.936914710420488,
+          "enc_rss_mib": 1963.953125,
+          "dec_wall_s": 26.2788327090002,
+          "dec_cpu_s": 32.484277999999996,
+          "dec_mb_s": 39.54698656170025,
+          "dec_cpu_mb_s": 31.992357779969748,
+          "dec_rss_mib": 483.15625,
+          "peak_rss_mib": 1963.953125,
+          "roundtrip": true,
+          "roundtrip_source": "harness-stream-verify",
+          "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "sha256_comp": null,
+          "sha256_decoded": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "ver_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "3%\r14%\r16%\r17%\r18%\r19%\r20%\r21%\r22%\r23%\r24%\r25%\r26%\r27%\r28%\r29%\r30%\r31%\r32%\r33%\r34%\r35%\r36%\r37%\r38%\r39%\r40%\r41%\r42%\r43%\r44%\r45%\r46%\r47%\r48%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\nDNA size        : 40227882\nQuality size    : 265220964\nHeader size     : 5228459\nMeta size       : 53\nInfo size       : 284\nTotal time      : 49.8705s\n",
+          "dec_stderr_tail": "Running decompression.\n0%\r1%\r2%\r3%\r4%\r5%\r6%\r7%\r8%\r9%\r10%\r11%\r12%\r13%\r14%\r15%\r16%\r17%\r18%\r19%\r20%\r21%\r22%\r23%\r24%\r25%\r26%\r27%\r28%\r29%\r30%\r31%\r32%\r33%\r34%\r35%\r36%\r37%\r38%\r39%\r40%\r41%\r42%\r43%\r44%\r45%\r46%\r47%\r48%\r49%\r50%\r51%\r52%\r53%\r54%\r55%\r56%\r57%\r58%\r59%\r60%\r61%\r62%\r63%\r64%\r65%\r66%\r67%\r68%\r69%\r70%\r71%\r72%\r73%\r74%\r75%\r76%\r77%\r78%\r79%\r80%\r81%\r82%\r83%\r84%\r85%\r86%\r87%\r88%\r89%\r90%\r91%\r92%\r93%\r94%\r95%\r96%\r97%\r98%\r99%\r100%\r\n",
+          "command_enc": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64 compress-ont -q org -p memory -t 4 /Users/Timothy/ontzip/corpora/wave2/bact_16s_barcode05.fastq /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-zrbk6m7m.ontz",
+          "command_dec": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/ontzip-bench-zrbk6m7m.ontz /dev/null",
+          "binary_path": "/Users/Timothy/.local/ontzip-tools/bin/colord-arm64",
+          "binary_sha256": "fc67c39032122c014b6241dc13a411b4985d4cb8fb5e1258d9fc2ccb65e9f1b2",
+          "binary_mtime": "2026-12-26T21:42:09Z",
+          "dec_binary_path": "/Users/Timothy/.local/ontzip-tools/bin/colord-dec",
+          "dec_binary_sha256": "39ae026d113c51aebba3b6803416ce263659bc0a0b57dcf5dcd5b5bdef66c853",
+          "stream_mode": "file-paths",
+          "wall_s": 76.25978900100017,
+          "loadavg_start": [
+            6.72,
+            10.24,
+            11.75
+          ],
+          "loadavg_end": [
+            6.56,
+            9.2,
+            11.17
+          ],
+          "timestamp": "2026-12-26T22:13:05Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:13:05Z"
+    },
+    {
+      "name": "zstd-22",
+      "corpus": "fastq_16s",
+      "category": "baseline",
+      "mode": "pipe",
+      "source": "harness",
+      "enc_template": "zstd --ultra -22 -T{threads} -c",
+      "dec_template": "zstd -d -c",
+      "enc_mt": true,
+      "dec_mt": false,
+      "note": "zstd CLI --ultra -22 single-thread (canonical bytes)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 357919190,
+          "ratio": 2.903584588465346,
+          "b_per_unit": 0.6982449382965314,
+          "bits_per_unit": 5.585959506372252,
+          "enc_wall_s": 1493.4133020420004,
+          "enc_cpu_s": 1364.841305,
+          "enc_mb_s": 0.6958881661084686,
+          "enc_cpu_mb_s": 0.7614428433494691,
+          "enc_rss_mib": 1546.3125,
+          "dec_wall_s": 1.2425113749995944,
+          "dec_cpu_s": 1.425576,
+          "dec_mb_s": 836.4097624461098,
+          "dec_cpu_mb_s": 729.0026235009568,
+          "dec_rss_mib": 133.1875,
+          "peak_rss_mib": 1546.3125,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "sha256_comp": "7fb113c5d80c28318f9e1cf4d9f85fe2a1fec261a4297732fd93938f35d609ce",
+          "sha256_decoded": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_reused": false,
+          "dec_skipped": false,
+          "dec_note": "",
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "zstd --ultra -22 -T1 -c",
+          "command_dec": "zstd -d -c",
+          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
+          "binary_mtime": "2026-12-23T19:17:00Z",
+          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
+          "loadavg_start": [
+            11.64,
+            11.11,
+            10.44
+          ],
+          "loadavg_end": [
+            6.34,
+            7.87,
+            9.86
+          ],
+          "timestamp": "2026-12-26T22:18:44Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:18:44Z"
+    },
+    {
+      "name": "zstd-22",
+      "corpus": "pod5_chrom",
+      "category": "specialized",
+      "mode": "stream",
+      "source": "harness",
+      "enc_template": "zstd --ultra -22 -T1 -c -",
+      "dec_template": "zstd -d -c -",
+      "note": "zstd 1.6.0 --ultra -22 -T1 on raw int16 samples streamed from .pod5",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 288690528,
+          "ratio": 1.9588662777325343,
+          "b_per_unit": 1.0209987392886664,
+          "bits_per_unit": 8.16798991430933,
+          "enc_wall_s": 834.7783911250003,
+          "enc_cpu_s": 716.5859790000001,
+          "enc_mb_s": 0.6774326528000899,
+          "enc_cpu_mb_s": 0.7891671851983026,
+          "enc_rss_mib": 1329.984375,
+          "dec_wall_s": 0.9159162910000305,
+          "dec_cpu_s": 1.17024,
+          "dec_mb_s": 617.421204925354,
+          "dec_cpu_mb_s": 483.2394551544982,
+          "dec_rss_mib": 133.203125,
+          "peak_rss_mib": 1329.984375,
+          "roundtrip": true,
+          "roundtrip_source": "harness-stream-verify",
+          "sha256_raw": "ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a",
+          "sha256_comp": null,
+          "sha256_decoded": "ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "zstd --ultra -22 -T1 -c -",
+          "command_dec": "zstd -d -c -",
+          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
+          "binary_mtime": "2026-12-23T19:17:00Z",
+          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
+          "stream_mode": "pod5-raw-stream",
+          "wall_s": 835.6943074160004,
+          "loadavg_start": [
+            11.64,
+            11.11,
+            10.44
+          ],
+          "loadavg_end": [
+            12.13,
+            13.1,
+            12.92
+          ],
+          "timestamp": "2026-12-26T22:07:42Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:07:42Z"
+    },
+    {
+      "name": "zstd-22",
+      "corpus": "pod5_plasmid",
+      "category": "specialized",
+      "mode": "stream",
+      "source": "harness",
+      "enc_template": "zstd --ultra -22 -T1 -c -",
+      "dec_template": "zstd -d -c -",
+      "note": "zstd 1.6.0 --ultra -22 -T1 on raw int16 samples streamed from .pod5",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 608477607,
+          "ratio": 2.1500575780432953,
+          "b_per_unit": 0.9302076467273689,
+          "bits_per_unit": 7.441661173818951,
+          "enc_wall_s": 1398.9030615419997,
+          "enc_cpu_s": 1275.343348,
+          "enc_mb_s": 0.9352055378003915,
+          "enc_cpu_mb_s": 1.0258115134654704,
+          "enc_rss_mib": 2049.25,
+          "dec_wall_s": 2.702064832999895,
+          "dec_cpu_s": 2.012085,
+          "dec_mb_s": 484.1711694043763,
+          "dec_cpu_mb_s": 650.2020988178929,
+          "dec_rss_mib": 133.34375,
+          "peak_rss_mib": 2049.25,
+          "roundtrip": true,
+          "roundtrip_source": "harness-stream-verify",
+          "sha256_raw": "96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe",
+          "sha256_comp": null,
+          "sha256_decoded": "96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "zstd --ultra -22 -T1 -c -",
+          "command_dec": "zstd -d -c -",
+          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
+          "binary_mtime": "2026-12-23T19:17:00Z",
+          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
+          "stream_mode": "pod5-raw-stream",
+          "wall_s": 1401.6051263749996,
+          "loadavg_start": [
+            11.64,
+            11.11,
+            10.44
+          ],
+          "loadavg_end": [
+            10.13,
+            8.57,
+            10.32
+          ],
+          "timestamp": "2026-12-26T22:17:07Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:17:07Z"
+    },
+    {
+      "name": "zstd-22",
+      "corpus": "fastq_zymo",
+      "category": "baseline",
+      "mode": "pipe",
+      "source": "harness",
+      "enc_template": "zstd --ultra -22 -T{threads} -c",
+      "dec_template": "zstd -d -c",
+      "enc_mt": true,
+      "dec_mt": false,
+      "note": "zstd CLI --ultra -22 single-thread (canonical bytes)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 209193546,
+          "ratio": 3.4024004880150556,
+          "b_per_unit": 0.6584710595165563,
+          "bits_per_unit": 5.26776847613245,
+          "enc_wall_s": 916.5684419580002,
+          "enc_cpu_s": 798.818183,
+          "enc_mb_s": 0.7765489083166742,
+          "enc_cpu_mb_s": 0.8910165518853744,
+          "enc_rss_mib": 1425.75,
+          "dec_wall_s": 0.7988842499999009,
+          "dec_cpu_s": 1.0778699999999999,
+          "dec_mb_s": 890.9428656280159,
+          "dec_cpu_mb_s": 660.3395799122344,
+          "dec_rss_mib": 133.171875,
+          "peak_rss_mib": 1425.75,
+          "roundtrip": true,
+          "roundtrip_source": "harness",
+          "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "sha256_comp": "be32299f63d3d02f8f1f11a3e14bf24d4172ceaa781ff2cabd60c599a22b2c31",
+          "sha256_decoded": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+          "enc_rc": 0,
+          "dec_rc": 0,
+          "enc_timed_out": false,
+          "dec_timed_out": false,
+          "enc_reused": false,
+          "dec_skipped": false,
+          "dec_note": "",
+          "enc_stderr_tail": "",
+          "dec_stderr_tail": "",
+          "command_enc": "zstd --ultra -22 -T1 -c",
+          "command_dec": "zstd -d -c",
+          "binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
+          "binary_mtime": "2026-12-23T19:17:00Z",
+          "dec_binary_path": "/Users/Timothy/.homebrew/bin/zstd",
+          "dec_binary_sha256": "4828222fa1464ef6b7fa53e2cdcbfdcf1355e1758b462b8beb47db06c5f588ae",
+          "loadavg_start": [
+            11.64,
+            11.11,
+            10.44
+          ],
+          "loadavg_end": [
+            10.24,
+            12.29,
+            12.62
+          ],
+          "timestamp": "2026-12-26T22:09:07Z"
+        }
+      ],
+      "timestamp": "2026-12-26T22:09:07Z"
+    },
+    {
+      "name": "parquet-zstd-default",
+      "corpus": "fastq",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet name/seq/qual, zstd default (level 1), dict on; round-trip SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 114635137,
+          "ratio": 2.151497153965978,
+          "b_per_unit": 0.931897824092109,
+          "bits_per_unit": 7.455182592736872,
+          "unit": "base",
+          "enc_wall_s": 0.41,
+          "enc_rss_mib": 851.7,
+          "peak_rss_mib": 851.7,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "parquet-zstd-l19",
+      "corpus": "fastq",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet name/seq/qual, zstd L19, dict on; round-trip SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 94730482,
+          "ratio": 2.603567149589717,
+          "b_per_unit": 0.7700878837087856,
+          "bits_per_unit": 6.1607030696702845,
+          "unit": "base",
+          "enc_wall_s": 176.4,
+          "enc_rss_mib": 851.7,
+          "peak_rss_mib": 851.7,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "parquet-zstd-l19-nodict",
+      "corpus": "fastq",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet name/seq/qual, zstd L19, dict on name only",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 94844119,
+          "ratio": 2.6004476988183103,
+          "b_per_unit": 0.7710116674264806,
+          "bits_per_unit": 6.168093339411845,
+          "unit": "base",
+          "enc_wall_s": 177.0,
+          "enc_rss_mib": 851.7,
+          "peak_rss_mib": 851.7,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "parquet-zstd-default-nodict",
+      "corpus": "fastq",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet name/seq/qual, zstd default (L1), dict on name only",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 114638640,
+          "ratio": 2.151431410909969,
+          "b_per_unit": 0.9319263008590343,
+          "bits_per_unit": 7.455410406872274,
+          "unit": "base",
+          "enc_wall_s": 2.1,
+          "enc_rss_mib": 851.7,
+          "peak_rss_mib": 851.7,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "parquet-zstd-default",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet SAM columns (qname..aux), zstd default (level 1), dict on; round-trip SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 176376081,
+          "ratio": 1.1770411431241632,
+          "b_per_unit": 0.7856617955236025,
+          "bits_per_unit": 6.28529436418882,
+          "unit": "base",
+          "enc_wall_s": 2.29,
+          "enc_rss_mib": 982.6,
+          "peak_rss_mib": 982.6,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "parquet-zstd-l19",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet SAM columns (qname..aux), zstd L19, dict on; round-trip SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 130075867,
+          "ratio": 1.59600630607367,
+          "b_per_unit": 0.5794189248456502,
+          "bits_per_unit": 4.635351398765201,
+          "unit": "base",
+          "enc_wall_s": 311.98,
+          "enc_rss_mib": 982.6,
+          "peak_rss_mib": 982.6,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "parquet-zstd-default-nodict",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet SAM columns, zstd default (L1), dict on qname/rname/cigar/rnext/aux only",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 176340029,
+          "ratio": 1.17728178438714,
+          "b_per_unit": 0.7855012030050953,
+          "bits_per_unit": 6.284009624040762,
+          "unit": "base",
+          "enc_wall_s": 2.98,
+          "enc_rss_mib": 982.6,
+          "peak_rss_mib": 982.6,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "vcf-gzip9",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "lossy variant summary: 3,491 SNPs from demo_tumor.bam+chr20.fna; gzip -9; not a lossless format",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 28879,
+          "ratio": 7188.680494476956,
+          "b_per_unit": 8.272414780865082,
+          "bits_per_unit": 66.17931824692066,
+          "unit": "variant",
+          "enc_wall_s": 0.02,
+          "enc_rss_mib": 53.2,
+          "peak_rss_mib": 53.2,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-variant-summary"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "vcf-bgzf9",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "lossy variant summary: 3,491 SNPs from demo_tumor.bam+chr20.fna; bgzip -l 9; not a lossless format",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 26344,
+          "ratio": 7880.424536896447,
+          "b_per_unit": 7.546261816098539,
+          "bits_per_unit": 60.370094528788314,
+          "unit": "variant",
+          "enc_wall_s": 0.02,
+          "enc_rss_mib": 53.2,
+          "peak_rss_mib": 53.2,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-variant-summary"
+        }
+      ],
+      "timestamp": "2026-12-27T00:22:49Z"
+    },
+    {
+      "name": "parquet-zstd-l3",
+      "corpus": "fastq",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet name/seq/qual, explicit zstd L3, dict on; round-trip SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 108567322,
+          "ratio": 2.2717440796780455,
+          "b_per_unit": 0.8825710317710647,
+          "bits_per_unit": 7.060568254168517,
+          "unit": "base",
+          "enc_wall_s": 1.1,
+          "dec_wall_s": null,
+          "enc_mb_s": 224.2,
+          "dec_mb_s": null,
+          "enc_rss_mib": 851.7,
+          "peak_rss_mib": 851.7,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "parquet-zstd-l3",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "pyarrow 22.0.0 Parquet SAM columns, explicit zstd L3, dict on; round-trip SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 156880220,
+          "ratio": 1.3233147174321913,
+          "b_per_unit": 0.6988180859248017,
+          "bits_per_unit": 5.590544687398413,
+          "unit": "base",
+          "enc_wall_s": 1.63,
+          "dec_wall_s": null,
+          "enc_mb_s": 127.4,
+          "dec_mb_s": null,
+          "enc_rss_mib": 982.6,
+          "peak_rss_mib": 982.6,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "parquet-zstd-l3-r4",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R4 tuned writer Parquet zstd L3 (2.42 s, 469 MB RSS); round-trip SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 156851031,
+          "ratio": 1.323560978059494,
+          "b_per_unit": 0.6986880644274449,
+          "bits_per_unit": 5.589504515419559,
+          "unit": "base",
+          "enc_wall_s": 2.42,
+          "dec_wall_s": null,
+          "enc_mb_s": 85.8,
+          "dec_mb_s": null,
+          "enc_rss_mib": 468.8,
+          "peak_rss_mib": 468.8,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "parquet-zstd-l9-r4",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R4 tuned writer Parquet zstd L9 (non-monotonic: larger than L3; 9.07 s)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 157763144,
+          "ratio": 1.315908765104225,
+          "b_per_unit": 0.702751043564057,
+          "bits_per_unit": 5.622008348512456,
+          "unit": "base",
+          "enc_wall_s": 9.07,
+          "dec_wall_s": null,
+          "enc_mb_s": 22.9,
+          "dec_mb_s": null,
+          "enc_rss_mib": 480.7,
+          "peak_rss_mib": 480.7,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "parquet-snappy-r4",
+      "corpus": "bam_tumor",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R4 tuned writer Parquet snappy (worse than original BAM)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 318240290,
+          "ratio": 0.6523432466706212,
+          "b_per_unit": 1.4175915250625846,
+          "bits_per_unit": 11.340732200500677,
+          "unit": "base",
+          "enc_wall_s": 1.94,
+          "dec_wall_s": null,
+          "enc_mb_s": 107.0,
+          "dec_mb_s": null,
+          "enc_rss_mib": 472.2,
+          "peak_rss_mib": 472.2,
+          "roundtrip": true,
+          "roundtrip_source": "reconstructed-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "sniffles2-sv-bgzf",
+      "corpus": "vcf_sv",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R4 real ONT Sniffles2 SV VCF (18,751 records, 385,321,231 raw B); BGZF as distributed; lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 29193537,
+          "ratio": 13.19885394496734,
+          "b_per_unit": 1556.9056050343981,
+          "bits_per_unit": 12455.244840275185,
+          "unit": "record",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-vcf"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "sniffles2-sv-columnar-v2",
+      "corpus": "vcf_sv",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R4 columnar VCF prototype v2 zstd L19 rANS DNA; -51.5% vs BGZF; lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 14152349,
+          "ratio": 2.0628050509494926,
+          "b_per_unit": 754.751693243027,
+          "bits_per_unit": 6038.013545944216,
+          "unit": "record",
+          "enc_wall_s": 23.02,
+          "dec_wall_s": 1.82,
+          "enc_mb_s": 16.7,
+          "dec_mb_s": 211.7,
+          "enc_rss_mib": 710.3,
+          "peak_rss_mib": 710.3,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "happy-bgzf",
+      "corpus": "vcf_happy_r4",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R4 real ONT happy small-variant VCF (6,064,664 records, 1,198,241,194 raw B); BGZF as distributed; lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 105660000,
+          "ratio": 11.34053751656256,
+          "b_per_unit": 17.422234768488412,
+          "bits_per_unit": 139.3778781479073,
+          "unit": "record",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-vcf"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "happy-columnar-v2",
+      "corpus": "vcf_happy_r4",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R4 columnar VCF prototype v2 zstd L19 rANS DNA; -60.1% vs BGZF; lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 42178484,
+          "ratio": 2.5050686980594183,
+          "b_per_unit": 6.95479320865921,
+          "bits_per_unit": 55.63834566927368,
+          "unit": "record",
+          "enc_wall_s": 176.68,
+          "dec_wall_s": 40.55,
+          "enc_mb_s": 6.8,
+          "dec_mb_s": 29.5,
+          "enc_rss_mib": 5974.6,
+          "peak_rss_mib": 5974.6,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-bamz-ref",
+      "corpus": "bam_tumor",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "BAMZ --ref chr20.fna; SAM SHA-256 match; decoded BAM uncompressed (382,070,490 B); -2.53% vs CRAM v3.1 L9",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 107038839,
+          "ratio": 1.9395007077758009,
+          "b_per_unit": 0.476801196413372,
+          "bits_per_unit": 3.814409571306976,
+          "unit": "base",
+          "enc_wall_s": 4.7,
+          "dec_wall_s": 3.79,
+          "enc_mb_s": 44.2,
+          "dec_mb_s": 54.8,
+          "enc_rss_mib": 622.0,
+          "peak_rss_mib": 622.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-bamz-noref",
+      "corpus": "bam_tumor",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "BAMZ no-ref; SAM SHA-256 match; beats BGZF 1.81x; +4.50% vs CRAM v3.1 L9",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 114758168,
+          "ratio": 1.809038150556743,
+          "b_per_unit": 0.5111867085984251,
+          "bits_per_unit": 4.089493668787401,
+          "unit": "base",
+          "enc_wall_s": 15.25,
+          "dec_wall_s": 2.22,
+          "enc_mb_s": 13.6,
+          "dec_mb_s": 93.5,
+          "enc_rss_mib": 929.0,
+          "peak_rss_mib": 929.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-bamz-ref",
+      "corpus": "bam_normal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "BAMZ --ref chr20.fna; SAM SHA-256 match; -1.29% vs CRAM v3.1 L9",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 47425190,
+          "ratio": 1.897988221027686,
+          "b_per_unit": 0.48849316597451126,
+          "bits_per_unit": 3.90794532779609,
+          "unit": "base",
+          "enc_wall_s": 2.64,
+          "dec_wall_s": 2.39,
+          "enc_mb_s": 34.1,
+          "dec_mb_s": 37.7,
+          "enc_rss_mib": 544.0,
+          "peak_rss_mib": 544.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-bamz-noref",
+      "corpus": "bam_normal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "BAMZ no-ref; SAM SHA-256 match; beats BGZF 1.75x; +7.04% vs CRAM v3.1 L9",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 51427738,
+          "ratio": 1.7502704863278256,
+          "b_per_unit": 0.5297205673720586,
+          "bits_per_unit": 4.237764538976469,
+          "unit": "base",
+          "enc_wall_s": 8.9,
+          "dec_wall_s": 1.41,
+          "enc_mb_s": 10.1,
+          "dec_mb_s": 63.8,
+          "enc_rss_mib": 875.0,
+          "peak_rss_mib": 875.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-bamz-ref",
+      "corpus": "bam_demo",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "BAMZ --ref demo.fasta; SAM SHA-256 match; -27.67% vs CRAM v3.1 L9",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 38859980,
+          "ratio": 1.8007507723884573,
+          "b_per_unit": 0.5440432573692594,
+          "bits_per_unit": 4.352346058954075,
+          "unit": "base",
+          "enc_wall_s": 2.27,
+          "dec_wall_s": 2.06,
+          "enc_mb_s": 30.8,
+          "dec_mb_s": 34.0,
+          "enc_rss_mib": 1143.0,
+          "peak_rss_mib": 1143.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-bamz-noref",
+      "corpus": "bam_demo",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "BAMZ no-ref; SAM SHA-256 match; beats BGZF 1.78x; -26.65% vs CRAM v3.1 L9",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 39407476,
+          "ratio": 1.7757325792699843,
+          "b_per_unit": 0.5517082512070494,
+          "bits_per_unit": 4.413666009656395,
+          "unit": "base",
+          "enc_wall_s": 4.01,
+          "dec_wall_s": 0.71,
+          "enc_mb_s": 17.5,
+          "dec_mb_s": 98.6,
+          "enc_rss_mib": 784.0,
+          "peak_rss_mib": 784.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-signal-scm2",
+      "corpus": "signal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "SCM2 integrated-signal single block; -0.028% vs SCM1, -6.31% vs VBZ; dec 217.3 MB/s 1T",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 56055846,
+          "ratio": 2.465309969632784,
+          "b_per_unit": 0.8112570121549084,
+          "bits_per_unit": 6.490056097239267,
+          "unit": "base",
+          "enc_wall_s": 5.176,
+          "dec_wall_s": 0.636,
+          "enc_mb_s": 26.7,
+          "dec_mb_s": 217.3,
+          "enc_rss_mib": 415.0,
+          "peak_rss_mib": 415.0,
+          "roundtrip": true,
+          "roundtrip_source": "harness"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-signal-scm2-64m",
+      "corpus": "signal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "SCM2 CLI 64M default (2 blocks, conformance); dec 183.6 MB/s streaming; RSS 208.3 MB",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 56092001,
+          "ratio": 2.4637209145025865,
+          "b_per_unit": 0.811780258156306,
+          "bits_per_unit": 6.494242065250448,
+          "unit": "base",
+          "enc_wall_s": 5.336,
+          "dec_wall_s": 0.753,
+          "enc_mb_s": 25.9,
+          "dec_mb_s": 183.6,
+          "enc_rss_mib": 208.3,
+          "peak_rss_mib": 208.3,
+          "roundtrip": true,
+          "roundtrip_source": "harness"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "sig-neural",
+      "corpus": "signal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "R2 learned/neural signal model (experiments/sig-neural, not integrated); -0.595% vs SCM1, -6.84% vs VBZ; 20.95/18.53 MB/s 8T",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 8,
+          "bytes": 55737508,
+          "ratio": 2.479390287775334,
+          "b_per_unit": 0.8066499291624338,
+          "bits_per_unit": 6.453199433299471,
+          "unit": "base",
+          "enc_wall_s": 6.596,
+          "dec_wall_s": 7.458,
+          "enc_mb_s": 20.9,
+          "dec_mb_s": 18.5,
+          "enc_rss_mib": 319.0,
+          "peak_rss_mib": 319.0,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-pod5-native",
+      "corpus": "pod5_plasmid",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "Native .pod5 container (P5MD/P5SG/P5FB); byte-identical SHA-256; -7.04% vs VBZ, -6.98% vs FLAC -8; 4T conformance enc 43.8 / dec 68.9 MB/s",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 514970977,
+          "ratio": 2.5404575178612445,
+          "b_per_unit": 0.787259769525198,
+          "bits_per_unit": 6.298078156201584,
+          "unit": "base",
+          "enc_wall_s": 29.869,
+          "dec_wall_s": 18.988,
+          "enc_mb_s": 43.8,
+          "dec_mb_s": 68.9,
+          "enc_rss_mib": 1771.5,
+          "peak_rss_mib": 1771.5,
+          "roundtrip": true,
+          "roundtrip_source": "byte-identical-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-pod5-native",
+      "corpus": "pod5_chrom",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "Native .pod5 container; byte-identical SHA-256; -5.94% vs VBZ, -5.08% vs FLAC -8; 4T conformance enc 55.8 / dec 66.9 MB/s",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 230234889,
+          "ratio": 2.4562139233380913,
+          "b_per_unit": 0.8142613234933223,
+          "bits_per_unit": 6.514090587946578,
+          "unit": "base",
+          "enc_wall_s": 10.135,
+          "dec_wall_s": 8.453,
+          "enc_mb_s": 55.8,
+          "dec_mb_s": 66.9,
+          "enc_rss_mib": 595.1,
+          "peak_rss_mib": 595.1,
+          "roundtrip": true,
+          "roundtrip_source": "byte-identical-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-fastq-ref",
+      "corpus": "fastq",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "FQZR --ref chr20.fna on gm24631; 4T enc 86.9 / dec 1172.2 MB/s; RSS 1426.6 MB; SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 87195811,
+          "ratio": 2.8285438047018108,
+          "b_per_unit": 0.7088366505013797,
+          "bits_per_unit": 5.670693204011037,
+          "unit": "base",
+          "enc_wall_s": 2.838,
+          "dec_wall_s": 0.21,
+          "enc_mb_s": 86.9,
+          "dec_mb_s": 1172.2,
+          "enc_rss_mib": 1426.6,
+          "peak_rss_mib": 1426.6,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-fastq-ref",
+      "corpus": "bam_tumor",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "FQZR --ref chr20.fna on FASTQ extracted from demo_tumor.bam (480,143,295 raw B, 221,451,311 bases); seq 0.3905 b/base; 4T enc 119.0 / dec 1311.2 MB/s",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 117395892,
+          "ratio": 4.089949714765147,
+          "b_per_unit": 0.5301205554840901,
+          "bits_per_unit": 4.240964443872721,
+          "unit": "base",
+          "enc_wall_s": 4.035,
+          "dec_wall_s": 0.366,
+          "enc_mb_s": 119.0,
+          "dec_mb_s": 1311.2,
+          "enc_rss_mib": 2699.3,
+          "peak_rss_mib": 2699.3,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-fastq-ref",
+      "corpus": "bam_normal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "FQZR --ref chr20.fna on FASTQ extracted from demo_normal.bam (205,247,791 raw B, 94,737,381 bases); seq 0.3665 b/base; 4T enc 124.2 / dec 1294.0 MB/s",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 51050705,
+          "ratio": 4.020469276575123,
+          "b_per_unit": 0.5388654875312628,
+          "bits_per_unit": 4.310923900250103,
+          "unit": "base",
+          "enc_wall_s": 1.653,
+          "dec_wall_s": 0.159,
+          "enc_mb_s": 124.2,
+          "dec_mb_s": 1294.0,
+          "enc_rss_mib": 1336.3,
+          "peak_rss_mib": 1336.3,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-fastq-ref",
+      "corpus": "bam_demo",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "FQZR --ref demo.fasta on FASTQ extracted from demo.bam (132,838,968 raw B, 60,558,067 bases); 4T enc 124.1 / dec 1374.0 MB/s",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 40190961,
+          "ratio": 3.305195115886878,
+          "b_per_unit": 0.6636764182053565,
+          "bits_per_unit": 5.309411345642852,
+          "unit": "base",
+          "enc_wall_s": 1.07,
+          "dec_wall_s": 0.097,
+          "enc_mb_s": 124.1,
+          "dec_mb_s": 1374.0,
+          "enc_rss_mib": 900.4,
+          "peak_rss_mib": 900.4,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-fqz4v2-single",
+      "corpus": "fastq",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "FQZ4 v2 static rANS single-block; -1.23% vs SPRING 85,078,528; +2.55% vs FQZ4 v1; dec 99.0 MB/s (29x v1); RSS 650 MB",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 84033924,
+          "ratio": 2.9349714884193676,
+          "b_per_unit": 0.6831328768379424,
+          "bits_per_unit": 5.4650630147035395,
+          "unit": "base",
+          "enc_wall_s": 8.746,
+          "dec_wall_s": 2.491,
+          "enc_mb_s": 28.2,
+          "dec_mb_s": 99.0,
+          "enc_rss_mib": 650.0,
+          "peak_rss_mib": 650.0,
+          "roundtrip": true,
+          "roundtrip_source": "harness"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-fqz4v2-32m",
+      "corpus": "fastq",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "FQZ4 v2 CLI 32M 1T; dec 102.1 MB/s; RSS 243.4 MB",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 86705712,
+          "ratio": 2.844531984236517,
+          "b_per_unit": 0.7048525126214754,
+          "bits_per_unit": 5.638820100971803,
+          "unit": "base",
+          "enc_wall_s": 8.276,
+          "dec_wall_s": 2.416,
+          "enc_mb_s": 29.8,
+          "dec_mb_s": 102.1,
+          "enc_rss_mib": 243.4,
+          "peak_rss_mib": 243.4,
+          "roundtrip": true,
+          "roundtrip_source": "harness"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-fqz4v2-single",
+      "corpus": "fastq_zymo",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "FQZ4 v2 static rANS single-block; -5.51% vs CoLoRd 183,765,606; dec 93.3 MB/s; RSS 1.92 GB",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 173646091,
+          "ratio": 4.098913018433568,
+          "b_per_unit": 0.5465796039504887,
+          "bits_per_unit": 4.372636831603909,
+          "unit": "base",
+          "enc_wall_s": 21.12,
+          "dec_wall_s": 7.629,
+          "enc_mb_s": 33.7,
+          "dec_mb_s": 93.3,
+          "enc_rss_mib": 1966.1,
+          "peak_rss_mib": 1966.1,
+          "roundtrip": true,
+          "roundtrip_source": "harness"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-fqz4v2-32m",
+      "corpus": "fastq_zymo",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "FQZ4 v2 CLI 32M 1T; dec 92.2 MB/s; RSS 161.0 MB",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 185447570,
+          "ratio": 3.838067131319111,
+          "b_per_unit": 0.5837266982542125,
+          "bits_per_unit": 4.6698135860337,
+          "unit": "base",
+          "enc_wall_s": 28.585,
+          "dec_wall_s": 7.72,
+          "enc_mb_s": 24.9,
+          "dec_mb_s": 92.2,
+          "enc_rss_mib": 161.0,
+          "peak_rss_mib": 161.0,
+          "roundtrip": true,
+          "roundtrip_source": "harness"
+        }
+      ],
+      "timestamp": "2026-12-27T01:45:37Z"
+    },
+    {
+      "name": "ontz-vcf-codec",
+      "corpus": "vcf_giab_happy",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R5 native --codec vcf (VCF1 columnar range coder) on giab_hg001_happy.vcf.gz; 39.248 bits/variant; -71.9% vs BGZF; 4T enc 520.3 / dec 580.2 MB/s; E1 conformance 19/19 PASS",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 28733704,
+          "ratio": 3.5604401715838656,
+          "b_per_unit": 4.906067492161633,
+          "bits_per_unit": 39.24853993729307,
+          "unit": "record",
+          "enc_wall_s": 2.23,
+          "dec_wall_s": 2.0,
+          "enc_mb_s": 520.4,
+          "dec_mb_s": 580.2,
+          "enc_rss_mib": 222.4,
+          "peak_rss_mib": 222.4,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "bgzf-orig",
+      "corpus": "vcf_giab_happy",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "BGZF as distributed (102,304,634 B); 5,856,769 records, 1,160,380,574 raw B; lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 102304634,
+          "ratio": 11.34240482205332,
+          "b_per_unit": 17.46775978359399,
+          "bits_per_unit": 139.74207826875192,
+          "unit": "record",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-vcf"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "bgzip-l9",
+      "corpus": "vcf_giab_happy",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "bgzip -l 9 baseline; lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 90302885,
+          "ratio": 12.849872670181025,
+          "b_per_unit": 15.418549886464705,
+          "bits_per_unit": 123.34839909171764,
+          "unit": "record",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-vcf"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "gzip-9",
+      "corpus": "vcf_giab_happy",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "gzip -9 baseline (28.74 s); lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 92187037,
+          "ratio": 12.587242325621117,
+          "b_per_unit": 15.740254908465742,
+          "bits_per_unit": 125.92203926772594,
+          "unit": "record",
+          "enc_wall_s": 28.74,
+          "dec_wall_s": null,
+          "enc_mb_s": 40.4,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-vcf"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "zstd-19",
+      "corpus": "vcf_giab_happy",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "zstd -19 baseline (495.11 s, 205.8 MB RSS); lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 66491739,
+          "ratio": 17.451499862261084,
+          "b_per_unit": 11.352972773896324,
+          "bits_per_unit": 90.8237821911706,
+          "unit": "record",
+          "enc_wall_s": 495.11,
+          "dec_wall_s": null,
+          "enc_mb_s": 2.3,
+          "dec_mb_s": null,
+          "enc_rss_mib": 205.8,
+          "peak_rss_mib": 205.8,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-vcf"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "zstd-22",
+      "corpus": "vcf_giab_happy",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "zstd --ultra -22 baseline (1252.09 s, 2.24 GiB RSS); lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 64257056,
+          "ratio": 18.058414845522957,
+          "b_per_unit": 10.971417175579232,
+          "bits_per_unit": 87.77133740463385,
+          "unit": "record",
+          "enc_wall_s": 1252.09,
+          "dec_wall_s": null,
+          "enc_mb_s": 0.9,
+          "dec_mb_s": null,
+          "enc_rss_mib": 2293.8,
+          "peak_rss_mib": 2293.8,
+          "roundtrip": null,
+          "roundtrip_source": "lossy-vcf"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "parquet-zstd-l3",
+      "corpus": "vcf_giab_happy",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R5 Parquet zstd L3 tuned on VCF columns (9.97 s); lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 99167680,
+          "ratio": 11.70119714406952,
+          "b_per_unit": 16.932148083695978,
+          "bits_per_unit": 135.45718466956782,
+          "unit": "record",
+          "enc_wall_s": 9.97,
+          "dec_wall_s": null,
+          "enc_mb_s": 116.4,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "parquet-zstd-l19",
+      "corpus": "vcf_giab_happy",
+      "category": "specialized",
+      "mode": "in-memory",
+      "source": "addon",
+      "note": "R5 Parquet zstd L19 tuned on VCF columns (243.3 s); lossy vs raw reads",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 66491104,
+          "ratio": 17.45166652669807,
+          "b_per_unit": 11.35286435234171,
+          "bits_per_unit": 90.82291481873368,
+          "unit": "record",
+          "enc_wall_s": 243.3,
+          "dec_wall_s": null,
+          "enc_mb_s": 4.8,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "ontz-table-fqz4",
+      "corpus": "fastq",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "R5 Parquet table mode (tools/parquet_ontz.py) FASTQ table -> FQZ4 single-block; -11.3% vs Parquet L19 (95,928,032 tuned / 94,730,381 default rg1); -22.6% vs tuned L3 108,640,898; table equality + canonical hash match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 84034202,
+          "ratio": 2.9349617790146922,
+          "b_per_unit": 0.6831351367697738,
+          "bits_per_unit": 5.46508109415819,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "ontz-table-pqt1",
+      "corpus": "fastq",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "R5 PQT1 columnar codec on FASTQ table; -9.4% vs Parquet L19; table equality + canonical hash match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 85824761,
+          "ratio": 2.873729773625586,
+          "b_per_unit": 0.6976910406547103,
+          "bits_per_unit": 5.581528325237683,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "ontz-table-bamz-noref",
+      "corpus": "bam_tumor",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "R5 Parquet table mode SAM table -> BAMZ no-ref; -11.8% vs Parquet L19 (130,076,336); +4.5% vs CRAM v3.1 L9; table equality + canonical hash match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 114758573,
+          "ratio": 1.809031766193189,
+          "b_per_unit": 0.5111885126583939,
+          "bits_per_unit": 4.0895081012671515,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "ontz-table-bamz-ref",
+      "corpus": "bam_tumor",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "R5 Parquet table mode SAM table -> BAMZ --ref chr20.fna; -17.7% vs Parquet L19; -2.5% vs CRAM v3.1 L9; table equality + canonical hash match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 107039243,
+          "ratio": 1.9394933874859335,
+          "b_per_unit": 0.4768029960188717,
+          "bits_per_unit": 3.8144239681509737,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "ontz-table-pqt1",
+      "corpus": "bam_tumor",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave2-codec",
+      "note": "R5 PQT1 columnar codec on SAM table no-ref; -12.3% vs Parquet L19; best reference-free table codec; table equality + canonical hash match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 114114912,
+          "ratio": 1.819235543905077,
+          "b_per_unit": 0.5083213446495497,
+          "bits_per_unit": 4.066570757196398,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T01:59:56Z"
+    },
+    {
+      "name": "ontz-signal-scm3-64m",
+      "corpus": "signal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-S1 SCM3 64M (2 blocks, mode 0; identical size to SCM2 64M); -0.32% vs SEDG 8M 56,273,581, -6.25% vs VBZ; dec 185 MB/s 1T; <55 MB / 6.35 b/s target not met (1.09 MB above)",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 56092001,
+          "ratio": 2.4637209145025865,
+          "b_per_unit": 0.811780258156306,
+          "bits_per_unit": 6.494242065250448,
+          "unit": "sample",
+          "enc_wall_s": null,
+          "dec_wall_s": 0.747,
+          "enc_mb_s": null,
+          "dec_mb_s": 185.0,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-signal-scm3-8m",
+      "corpus": "signal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-S1 SCM3 8M (16 blocks, modes {1:6, 3:8, 2:2}); dec 166 MB/s 1T; per-block context granularity 120-600 contexts",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 56307718,
+          "ratio": 2.4542823063793846,
+          "b_per_unit": 0.8149021792649629,
+          "bits_per_unit": 6.519217434119703,
+          "unit": "sample",
+          "enc_wall_s": null,
+          "dec_wall_s": 0.833,
+          "enc_mb_s": null,
+          "dec_mb_s": 166.0,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-pod5-scm3",
+      "corpus": "pod5_plasmid",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-S1 native pod5 with SCM3 (91 blocks: 5 store + 86 signal); -7.63% vs VBZ 553,997,927, -7.56% vs FLAC -8 553,602,435, -0.63% vs SEDG 8M 514,970,977; SCM3 ONTR FIFO 8M 511,419,166 B = 6.2546 b/s; byte-identical SHA-256",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 511722541,
+          "ratio": 2.5565844479772486,
+          "b_per_unit": 0.7822937363099371,
+          "bits_per_unit": 6.258349890479497,
+          "unit": "sample",
+          "enc_wall_s": 18.86,
+          "dec_wall_s": 4.54,
+          "enc_mb_s": 69.4,
+          "dec_mb_s": 288.2,
+          "enc_rss_mib": 925.0,
+          "peak_rss_mib": 925.0,
+          "roundtrip": true,
+          "roundtrip_source": "byte-identical-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-pod5-scm3",
+      "corpus": "pod5_chrom",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-S1 native pod5 with SCM3 default 8M (73 blocks, modes {2:16, 3:48, 1:8}); -5.97% vs VBZ 244,780,185, -5.11% vs FLAC -8 242,558,776, -0.03% vs SEDG 8M 230,234,889; 64M 229,329,414 B = 6.4885 b/s; byte-identical SHA-256",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 230175242,
+          "ratio": 2.4568504200812353,
+          "b_per_unit": 0.8140503726449372,
+          "bits_per_unit": 6.5124029811594975,
+          "unit": "sample",
+          "enc_wall_s": 12.1,
+          "dec_wall_s": 4.98,
+          "enc_mb_s": 46.7,
+          "dec_mb_s": 113.6,
+          "enc_rss_mib": 378.0,
+          "peak_rss_mib": 378.0,
+          "roundtrip": true,
+          "roundtrip_source": "byte-identical-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-pod5-scm3-64m",
+      "corpus": "pod5_chrom",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-S1 native pod5 with SCM3 --block-size 64M (10 blocks, modes {0:9}); -6.31% vs VBZ, -5.45% vs FLAC -8; enc 32.13 s 1T / 526 MB, dec 5.22 s 1T / 182 MB; byte-identical SHA-256",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 229329414,
+          "ratio": 2.4659119392334032,
+          "b_per_unit": 0.8110589709954343,
+          "bits_per_unit": 6.488471767963475,
+          "unit": "sample",
+          "enc_wall_s": 32.13,
+          "dec_wall_s": 5.22,
+          "enc_mb_s": 17.6,
+          "dec_mb_s": 108.3,
+          "enc_rss_mib": 526.0,
+          "peak_rss_mib": 526.0,
+          "roundtrip": true,
+          "roundtrip_source": "byte-identical-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-fqz5",
+      "corpus": "fastq_zymo",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "A1 FQZ5 --codec fastq-cons (alias fqz5), 64M blocks; 4.234 b/base; -8.51% vs CoLoRd 183,765,606, -18.97% vs SPRING 207,489,536, -21.73% vs zstd -19 214,795,549; 64M slice 15,958,446 vs CoLoRd 17,372,882 (-8.1%); SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 168120059,
+          "ratio": 4.233642476892064,
+          "b_per_unit": 0.5291855102246603,
+          "bits_per_unit": 4.2334840817972825,
+          "unit": "base",
+          "enc_wall_s": 149.99,
+          "dec_wall_s": 131.66,
+          "enc_mb_s": 4.7,
+          "dec_mb_s": 5.4,
+          "enc_rss_mib": 1160.0,
+          "peak_rss_mib": 1160.0,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-fqz5",
+      "corpus": "fastq_16s",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "A1 FQZ5 --codec fastq-cons, 64M blocks; 4.757 b/base; -1.88% vs CoLoRd 310,677,652, -12.60% vs SPRING 348,765,696, -24.04% vs zstd -19 401,314,967; 64M slice 20,037,634 vs CoLoRd 21,609,325 (-7.3%); SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 304824907,
+          "ratio": 3.409329815689897,
+          "b_per_unit": 0.5946662104914267,
+          "bits_per_unit": 4.757329683931413,
+          "unit": "base",
+          "enc_wall_s": 268.97,
+          "dec_wall_s": 262.61,
+          "enc_mb_s": 3.9,
+          "dec_mb_s": 4.0,
+          "enc_rss_mib": 1430.0,
+          "peak_rss_mib": 1430.0,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "r3-learned",
+      "corpus": "fastq",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "R3 learned FASTQ quality model (experiment experiments/r3-learned, not integrated); -5.021% vs FQZ4 81,940,062, -8.5% vs SPRING 85,078,528; qual 51,465,767 B = 3.3470 b/q (vs 3.6401), seq 25,872,482 B = 1.6826 b/b, model 392,560 B, hdr 95,263 B; 0.40/0.38 MB/s; SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 77826106,
+          "ratio": 3.169080192705517,
+          "b_per_unit": 0.6326679649622771,
+          "bits_per_unit": 5.0613437196982165,
+          "unit": "base",
+          "enc_wall_s": 619.04,
+          "dec_wall_s": 651.39,
+          "enc_mb_s": 0.4,
+          "dec_mb_s": 0.4,
+          "enc_rss_mib": 661.6,
+          "peak_rss_mib": 661.6,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-fqz4v2-seq-32m",
+      "corpus": "fastq",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-P1 FQZ4 v2 sequence decode speedup; 1T dec 110.6 user / 109.6 real MB/s (gm32); SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 86705711,
+          "ratio": 2.84453201704326,
+          "b_per_unit": 0.7048525044922243,
+          "bits_per_unit": 5.638820035937794,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": 2.25,
+          "enc_mb_s": null,
+          "dec_mb_s": 109.6,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-fqz4v2-seq-32m",
+      "corpus": "fastq_zymo",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-P1 FQZ4 v2 sequence decode speedup; 1T dec 133.8 user / 132.8 real MB/s (zymo32); SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 185447162,
+          "ratio": 3.838075575402982,
+          "b_per_unit": 0.5837254140071723,
+          "bits_per_unit": 4.669803312057378,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": 5.36,
+          "enc_mb_s": null,
+          "dec_mb_s": 132.8,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-signal-scm2-v6-64m",
+      "corpus": "signal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-P1 SCM2 v6 4-lane SIMD kernel, 64M blocks (bitstream unchanged 56,092,001 B); dec 1T 209 user / 203 real MB/s (vs old 187/180); guard fix n_reads > raw_len/54; SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 1,
+          "bytes": 56092001,
+          "ratio": 2.4637209145025865,
+          "b_per_unit": 0.811780258156306,
+          "bits_per_unit": 6.494242065250448,
+          "unit": "sample",
+          "enc_wall_s": null,
+          "dec_wall_s": 0.681,
+          "enc_mb_s": null,
+          "dec_mb_s": 203.0,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-signal-scm2-v6-8m",
+      "corpus": "signal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-P1 SCM2 v6 4-lane SIMD kernel, 8M blocks (16 blocks); dec 1T 152/150 MB/s, 4T 384 MB/s; SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 56559437,
+          "ratio": 2.443359469791045,
+          "b_per_unit": 0.818545132113139,
+          "bits_per_unit": 6.548361056905112,
+          "unit": "sample",
+          "enc_wall_s": null,
+          "dec_wall_s": 0.921,
+          "enc_mb_s": null,
+          "dec_mb_s": 150.0,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-bamz-rans-ref",
+      "corpus": "bam_tumor",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-P1 BAMZ v1 rANS fast path (--codec bam --ref chr20.fna); +2.54% vs old range-coded 107,038,839; dec 1T 222 MB/s real / 227 user, 4T 570 MB/s; enc 1T 51.4 / 4T 149.8 MB/s; SAM SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 109754801,
+          "ratio": 1.891506358797006,
+          "b_per_unit": 0.4888993651071977,
+          "bits_per_unit": 3.911194920857582,
+          "unit": "base",
+          "enc_wall_s": 2.55,
+          "dec_wall_s": 0.67,
+          "enc_mb_s": 81.4,
+          "dec_mb_s": 309.9,
+          "enc_rss_mib": 792.0,
+          "peak_rss_mib": 792.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-bamz-rans-ref",
+      "corpus": "bam_normal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-P1 BAMZ v1 rANS fast path (--codec bam --ref chr20.fna); +2.32% vs old range-coded 47,425,190; SAM SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 48523856,
+          "ratio": 1.855014407758526,
+          "b_per_unit": 0.49980974336067574,
+          "bits_per_unit": 3.998477946885406,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-bamz-rans-noref",
+      "corpus": "bam_normal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-P1 BAMZ v1 rANS fast path no-ref; +1.81% vs old range-coded 51,427,738; SAM SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 52358745,
+          "ratio": 1.7191483867690105,
+          "b_per_unit": 0.5393102085938319,
+          "bits_per_unit": 4.3144816687506555,
+          "unit": "base",
+          "enc_wall_s": null,
+          "dec_wall_s": null,
+          "enc_mb_s": null,
+          "dec_mb_s": null,
+          "enc_rss_mib": null,
+          "peak_rss_mib": null,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-bamz2-ref",
+      "corpus": "bam_tumor",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-B1 BAMZ v2 --codec bam2 --ref chr20.fna (codec id 7, embedded 565 KB int8 MLP); 3.4297 b/base; -12.67% vs CRAM v3.1 110,211,169, -10.09% vs v1 range 107,038,839, 2.157x vs BGZF; QUAL 3.0575 b/q; slow max-compression tier (~1.4 MB/s 4T); SAM SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 96243396,
+          "ratio": 2.157050900406715,
+          "b_per_unit": 0.4287132295940349,
+          "bits_per_unit": 3.4297058367522792,
+          "unit": "base",
+          "enc_wall_s": 278.58,
+          "dec_wall_s": 273.04,
+          "enc_mb_s": 0.7,
+          "dec_mb_s": 0.8,
+          "enc_rss_mib": 574.0,
+          "peak_rss_mib": 574.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-bamz2-ref",
+      "corpus": "bam_normal",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-B1 BAMZ v2 --codec bam2 --ref chr20.fna; 3.5678 b/base; -10.18% vs CRAM v3.1 48,205,626, -8.70% vs v1 range 47,425,190, 2.079x vs BGZF; QUAL 3.1941 b/q; SAM SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 43297186,
+          "ratio": 2.078944622405715,
+          "b_per_unit": 0.44597353151199365,
+          "bits_per_unit": 3.567788252095949,
+          "unit": "base",
+          "enc_wall_s": 167.94,
+          "dec_wall_s": 172.89,
+          "enc_mb_s": 0.5,
+          "dec_mb_s": 0.5,
+          "enc_rss_mib": 408.0,
+          "peak_rss_mib": 408.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
+    },
+    {
+      "name": "ontz-bamz2-ref",
+      "corpus": "bam_demo",
+      "category": "experiment",
+      "mode": "in-memory",
+      "source": "wave3-codec",
+      "note": "W3-B1 BAMZ v2 --codec bam2 --ref demo.fasta; 3.9687 b/base; -34.30% vs CRAM v3.1 53,936,768, -8.82% vs v1 range 38,859,980, 1.975x vs BGZF; QUAL 3.4418 b/q; SAM SHA-256 match",
+      "corpus_verified": true,
+      "runs": [
+        {
+          "threads": 4,
+          "bytes": 35435672,
+          "ratio": 1.9747654002441382,
+          "b_per_unit": 0.49610263365932405,
+          "bits_per_unit": 3.9688210692745924,
+          "unit": "base",
+          "enc_wall_s": 93.42,
+          "dec_wall_s": 92.62,
+          "enc_mb_s": 0.7,
+          "dec_mb_s": 0.8,
+          "enc_rss_mib": 1027.0,
+          "peak_rss_mib": 1027.0,
+          "roundtrip": true,
+          "roundtrip_source": "sam-sha256"
+        }
+      ],
+      "timestamp": "2026-12-27T05:53:15Z"
     }
   ],
   "reference": {
@@ -4426,6 +8171,113 @@
           "hdr": 108390
         }
       }
+    },
+    "fastq_zymo": {
+      "colord-ont-lossless": {
+        "bytes": 183765606
+      },
+      "spring-long-lossless": {
+        "bytes": 207489536
+      },
+      "zstd-22": {
+        "bytes": 209193546
+      },
+      "gzip-9": {
+        "bytes": 273403797
+      },
+      "bgzf-9": {
+        "bytes": 282121447
+      }
+    },
+    "fastq_16s": {
+      "colord-ont-lossless": {
+        "bytes": 310677652
+      },
+      "spring-long-lossless": {
+        "bytes": 348765696
+      },
+      "zstd-22": {
+        "bytes": 357919190
+      },
+      "bgzf-9": {
+        "bytes": 492040937
+      },
+      "gzip-9": {
+        "bytes": 503139806
+      }
+    },
+    "bam_tumor": {
+      "bam-orig": {
+        "bytes": 207601904
+      },
+      "bam-bgzf": {
+        "bytes": 207540478
+      },
+      "bam-bgzf9": {
+        "bytes": 197811852
+      },
+      "bam-cram31": {
+        "bytes": 110211169
+      },
+      "bam-cram31-l9": {
+        "bytes": 109816467
+      }
+    },
+    "bam_normal": {
+      "bam-orig": {
+        "bytes": 90012452
+      },
+      "bam-bgzf": {
+        "bytes": 90013463
+      },
+      "bam-bgzf9": {
+        "bytes": 85915615
+      },
+      "bam-cram31": {
+        "bytes": 48205626
+      },
+      "bam-cram31-l9": {
+        "bytes": 48047252
+      }
+    },
+    "bam_demo": {
+      "bam-orig": {
+        "bytes": 69977139
+      },
+      "bam-bgzf": {
+        "bytes": 69978547
+      },
+      "bam-bgzf9": {
+        "bytes": 66487515
+      },
+      "bam-cram31": {
+        "bytes": 53936768
+      },
+      "bam-cram31-l9": {
+        "bytes": 53724957
+      }
+    },
+    "pod5_plasmid": {
+      "vbz": {
+        "bytes": 553997927
+      },
+      "flac-8": {
+        "bytes": 553602435
+      },
+      "zstd-22": {
+        "bytes": 608477607
+      }
+    },
+    "pod5_chrom": {
+      "vbz": {
+        "bytes": 244780185
+      },
+      "flac-8": {
+        "bytes": 242558776
+      },
+      "zstd-22": {
+        "bytes": 288690528
+      }
     }
   },
   "corpora": {
@@ -4459,20 +8311,108 @@
       "unit_name": "base",
       "records": 3886,
       "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74"
+    },
+    "fastq_zymo": {
+      "path": "corpora/wave2/zymo_gut_200k.fastq.gz",
+      "kind": "fastq",
+      "gzip_bytes": 284634034,
+      "raw_bytes": 711760223,
+      "unit_count": 317695885,
+      "unit_name": "base",
+      "records": 200000,
+      "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+      "sha256_file": "4dd14919744a6efbf4dc7243edce9cf39c19730ebb89a7263c52a1ceced9124d"
+    },
+    "fastq_16s": {
+      "path": "corpora/wave2/bact_16s_barcode05.fastq",
+      "kind": "fastq",
+      "raw_bytes": 1039248644,
+      "unit_count": 512598331,
+      "unit_name": "base",
+      "records": 334571,
+      "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+      "sha256_file": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd"
+    },
+    "bam_tumor": {
+      "path": "corpora/wave2/demo_tumor.bam",
+      "kind": "bam",
+      "file_bytes": 207601904,
+      "raw_bytes": 207601904,
+      "unit_count": 224493646,
+      "unit_name": "base",
+      "records": 14990,
+      "bases": 224493646,
+      "sam_bytes": 502302551,
+      "sha256_file": "3d11695b9c7b6110fafeec787c983dc30e62bc02eabfebc86b8280167c3cc485",
+      "sha256_sam": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+      "ref": "corpora/wave2/chr20.fna",
+      "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+    },
+    "bam_normal": {
+      "path": "corpora/wave2/demo_normal.bam",
+      "kind": "bam",
+      "file_bytes": 90012452,
+      "raw_bytes": 90012452,
+      "unit_count": 97084654,
+      "unit_name": "base",
+      "records": 7642,
+      "bases": 97084654,
+      "sam_bytes": 214747664,
+      "sha256_file": "c3d7f3c5e82732e0ade5c1524c17a03561397915f8ed410da2372443f162869e",
+      "sha256_sam": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+      "ref": "corpora/wave2/chr20.fna",
+      "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+    },
+    "bam_demo": {
+      "path": "corpora/wave2/demo.bam",
+      "kind": "bam",
+      "file_bytes": 69977139,
+      "raw_bytes": 69977139,
+      "unit_count": 71428107,
+      "unit_name": "base",
+      "records": 6632,
+      "bases": 71428107,
+      "sam_bytes": 168655732,
+      "sha256_file": "c48afe5d794c781582dc9e0be11d4e68e4373903f1c5f15ce8beca11643b303c",
+      "sha256_sam": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+      "ref": "corpora/wave2/demo.fasta",
+      "ref_sha256": "50c15bd3c4bf5a3ee288db8f48bed59801c5d522bac6ab4188a6c452fc331995"
+    },
+    "pod5_plasmid": {
+      "path": "corpora/wave2/plasmid_556.pod5",
+      "kind": "pod5",
+      "file_bytes": 556222416,
+      "raw_bytes": 1308261890,
+      "unit_count": 654130945,
+      "unit_name": "sample",
+      "reads": 208,
+      "sha256_file": "342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533",
+      "sha256_samples": "96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe"
+    },
+    "pod5_chrom": {
+      "path": "corpora/chrom_acc_576.pod5",
+      "kind": "pod5",
+      "file_bytes": 245311232,
+      "raw_bytes": 565506140,
+      "unit_count": 282753070,
+      "unit_name": "sample",
+      "reads": 966,
+      "sha256_file": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d",
+      "sha256_samples": "ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a"
     }
   },
-  "generated_at": "2026-12-26T05:23:27Z",
+  "generated_at": "2026-12-27T05:53:15Z",
   "host": {
-    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
     "machine": "arm64",
     "cpu": "Apple M4 Pro",
     "cpu_count": 12,
     "loadavg": [
-      6.53,
-      6.63,
-      8.74
+      6.69,
+      3.64,
+      3.25
     ],
-    "python": "3.12.11",
-    "timestamp": "2026-12-26T05:23:27Z"
+    "python": "3.14.4",
+    "timestamp": "2026-12-27T05:53:15Z"
   }
 }

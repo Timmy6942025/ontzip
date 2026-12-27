@@ -1,0 +1,54 @@
+{
+  "inputs": {
+    "pod5": "/Users/Timothy/ontzip/corpora/wave2/plasmid_556.pod5",
+    "fastq": "/Users/Timothy/ontzip/corpora/wave2/plasmid_basecalls.fastq",
+    "matched_records": 203
+  },
+  "params": {
+    "max_bases": 4000,
+    "full_prefix": true,
+    "chunk": 12,
+    "k": 6,
+    "offset": 2,
+    "lambda": 10.0,
+    "seed": 0,
+    "test_frac": 0.2
+  },
+  "quality": {
+    "bases": 7672494,
+    "covered_bases": 7672494,
+    "H_Q": 4.280580926967269,
+    "H_Q_given_prevQ": 2.6452070277145077,
+    "MI_Q_base": 0.036074135232102136,
+    "MI_Q_runlen": 0.029082740483875887,
+    "MI_Q_sigchunk_mean_q8": 0.05878541010747804,
+    "H_Q_given_prevQ_sigchunk_mean_q8": 2.6389762867182407,
+    "MI_Q_sigchunk_std_q8": 0.009402246719333724,
+    "H_Q_given_prevQ_sigchunk_std_q8": 2.643163143550301,
+    "MI_Q_sigchunk_noise_q8": 0.004974191607862425,
+    "H_Q_given_prevQ_sigchunk_noise_q8": 2.6435734873016044,
+    "gain_prevQ_to_prevQ_sigchunk_mean": 0.00623074099626697,
+    "gain_prevQ_to_prevQ_sigchunk_std": 0.002043884164206755,
+    "gain_prevQ_to_prevQ_sigchunk_noise": 0.0016335404129033115
+  },
+  "kmer": {
+    "reads_used": 202,
+    "reads_full_prefix": 203,
+    "covered_bases": 7672487,
+    "covered_samples": 92069844,
+    "test_samples": 1550777,
+    "train_samples": 6120498,
+    "contexts_seen_train": 4096,
+    "contexts_seen_test": 4096,
+    "global_mean": 391.082437913277,
+    "heldout_R2": 0.052696042606847016,
+    "var_y": 9370.839533468765,
+    "var_resid": 8877.03337415117,
+    "gauss_bits_per_sample": 0.03905034174387168,
+    "gauss_bytes_on_covered": 449419.8590631192,
+    "empirical_H_y_bits": 8.45197910901424,
+    "empirical_H_resid_bits": 8.421123575052949,
+    "y_hist_bins": 734,
+    "resid_hist_bins": 819
+  }
+}

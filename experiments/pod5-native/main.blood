@@ -1,0 +1,107 @@
+namespace pod5_native_exp
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.sys.Env.var_non_empty("POD5_PATH") ?? "/Users/Timothy/ontzip/corpora/chrom_acc_576.pod5"
+    provide { ontzip.pod5.Pod5LayoutC } {
+        let t0 = std.perf.now_ns()
+        let l = match ontzip.pod5.open_path(path) {
+            .Ok(v) => v
+            .Err(e) => { std.sys.Stdio.write_out("open err: $e\n")?; return 1 }
+        }
+        let t1 = std.perf.now_ns()
+        let file_size = l.file_size()
+        let skel_len = l.skeleton_len()
+        let n_blobs = l.num_blobs()
+        let total_samples = l.total_samples()
+        let skel: Vec<u8> = Vec.filled(skel_len, 0u8)
+        let _ = match l.skeleton(mut skel) {
+            .Ok(v) => v
+            .Err(e) => { l.close(); std.sys.Stdio.write_out("skeleton err: $e\n")?; return 1 }
+        }
+        let infos: Vec<ontzip.pod5.BlobInfo> = Vec.with_capacity(n_blobs)
+        let max_samples: u64 = 0
+        let fallback_rows: u64 = 0
+        for i in 0..n_blobs {
+            let info = match l.blob_info(i) {
+                .Ok(v) => v
+                .Err(e) => { l.close(); std.sys.Stdio.write_out("blob info err: $e\n")?; return 1 }
+            }
+            infos.push(info)
+            if info.samples.to_u64() > max_samples { max_samples = info.samples.to_u64() }
+            if info.fallback != 0 { fallback_rows += 1 }
+        }
+        let sbuf: Vec<u8> = Vec.filled(if max_samples == 0 { 1 } else { max_samples * 2 }, 0u8)
+        let out_cap = ontzip.pod5.vbz_compress_bound(max_samples)
+        let obuf: Vec<u8> = Vec.filled(if out_cap == 0 { 1 } else { out_cap }, 0u8)
+        let key_len = (max_samples + 7) / 8
+        let scratch: Vec<u8> = Vec.filled(if key_len + 2 * max_samples == 0 { 1 } else { key_len + 2 * max_samples }, 0u8)
+        let out = std.bytes.Bytes.with_capacity(file_size)
+        let t2 = std.perf.now_ns()
+        let skel_pos: u64 = 0
+        let file_pos: u64 = 0
+        let blob_bytes: u64 = 0
+        for i in 0..n_blobs {
+            let info = infos[i]
+            let ns = info.samples.to_u64()
+            let gap = info.orig_offset - file_pos
+            if gap > 0 {
+                out.push_bytes(skel.view_of()[skel_pos..skel_pos + gap])
+                skel_pos += gap
+            }
+            let sl = sbuf.items.slice_mut(0, ns * 2)
+            let got = match l.blob_samples_bytes(i, mut sl) {
+                .Ok(v) => v
+                .Err(e) => { l.close(); std.sys.Stdio.write_out("samples err: $e\n")?; return 1 }
+            }
+            if got != ns * 2 { l.close(); std.sys.Stdio.write_out("samples length mismatch\n")?; return 1 }
+            if info.fallback != 0 {
+                let fb: Vec<u8> = Vec.filled(info.orig_len.to_u64(), 0u8)
+                let fg = match l.blob_bytes(i, mut fb) {
+                    .Ok(v) => v
+                    .Err(e) => { l.close(); std.sys.Stdio.write_out("fallback err: $e\n")?; return 1 }
+                }
+                if fg != info.orig_len.to_u64() { l.close(); std.sys.Stdio.write_out("fallback length mismatch\n")?; return 1 }
+                out.push_bytes(fb.view_of())
+                blob_bytes += fg
+            } else if info.kind == 0 {
+                let ob = obuf.items.slice_mut(0, out_cap)
+                let sc = scratch.items.slice_mut(0, key_len + 2 * max_samples)
+                let c = match ontzip.pod5.vbz_compress_le_into(sbuf.view_of()[0..ns * 2], mut ob, mut sc) {
+                    .Ok(v) => v
+                    .Err(e) => { l.close(); std.sys.Stdio.write_out("vbz err: $e\n")?; return 1 }
+                }
+                if c != info.orig_len.to_u64() { l.close(); std.sys.Stdio.write_out("vbz length mismatch\n")?; return 1 }
+                out.push_bytes(obuf.view_of()[0..c])
+                blob_bytes += c
+            } else {
+                out.push_bytes(sbuf.view_of()[0..ns * 2])
+                blob_bytes += ns * 2
+            }
+            file_pos = info.orig_offset + info.orig_len.to_u64()
+        }
+        if skel_pos < skel_len {
+            out.push_bytes(skel.view_of()[skel_pos..skel_len])
+        }
+        let t3 = std.perf.now_ns()
+        l.close()
+        let orig = std.sys.Fs.read(path) catch { _ => { std.sys.Stdio.write_out("read orig err\n")?; return 1 } }
+        let ok = out.len() == orig.len() && std.bytes.eq(out.view_of(), orig)
+        let open_ms = (t1 - t0) / 1_000_000
+        let recon_ms = (t3 - t2) / 1_000_000
+        let mbps = if recon_ms > 0 { (file_size / 1_000_000) * 1000 / recon_ms } else { 0 }
+        let s = "pod5-native experiment\n"
+        s.push("path: $path\n")
+        s.push("file_bytes: $file_size\n")
+        s.push("skeleton_bytes: $skel_len\n")
+        s.push("blobs: $n_blobs\n")
+        s.push("fallback_rows: $fallback_rows\n")
+        s.push("total_samples: $total_samples\n")
+        s.push("blob_bytes: $blob_bytes\n")
+        s.push("layout_open_ms: $open_ms\n")
+        s.push("reconstruct_ms: $recon_ms\n")
+        s.push("reconstruct_mbps: $mbps\n")
+        s.push("verify: ${if ok { "OK" } else { "FAIL" }}\n")
+        std.sys.Stdio.write_out(s)?
+        if ok { 0 } else { 1 }
+    }
+}

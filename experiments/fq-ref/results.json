@@ -1,0 +1,244 @@
+{
+  "experiment": "fq-ref",
+  "codec": "FQZR (reference-guided FASTQ, --ref <ref.fa>)",
+  "reference": "corpora/wave2/chr20.fna (64,444,167 bp, 1 contig, hash 7335032209201247766)",
+  "our_ref_mode": {
+    "demo_tumor": {
+      "raw_bytes": 480143295,
+      "bases": 221451311,
+      "records": 13525,
+      "mapped": 13410,
+      "unmapped": 115,
+      "container_bytes": 117395892,
+      "ratio": 4.09,
+      "bits_per_base": 4.2408,
+      "hdr_bytes": 10756606,
+      "seq_bytes": 10810264,
+      "qual_bytes": 95821165,
+      "edit_bytes": 9931891,
+      "unmapped_bytes": 797649,
+      "enc_mbps_1t": 41.9,
+      "enc_mbps_4t": 119.0,
+      "dec_mbps_1t": 376.7,
+      "dec_mbps_4t": 1311.2,
+      "peak_rss_mb": 2699.3,
+      "sha256": "516dd4e999c88e63d1cd92e13d7738f7dd6e257df73aa7bec0b50bf290d48977"
+    },
+    "demo_normal": {
+      "raw_bytes": 205247791,
+      "bases": 94737381,
+      "records": 7154,
+      "mapped": 7099,
+      "unmapped": 55,
+      "container_bytes": 51050705,
+      "ratio": 4.02,
+      "bits_per_base": 4.3108,
+      "hdr_bytes": 4680846,
+      "seq_bytes": 4340690,
+      "qual_bytes": 42025696,
+      "edit_bytes": 3921655,
+      "unmapped_bytes": 376337,
+      "enc_mbps_1t": 44.2,
+      "enc_mbps_4t": 124.2,
+      "dec_mbps_1t": 379.4,
+      "dec_mbps_4t": 1294.0,
+      "peak_rss_mb": 1336.3,
+      "sha256": "032991fdfacb317a3c8d71d1dc14cbcf33e5f450c319327047dc3ad01d957443"
+    },
+    "demo": {
+      "raw_bytes": 132838968,
+      "bases": 60558067,
+      "records": 3781,
+      "mapped": 1789,
+      "unmapped": 1992,
+      "container_bytes": 40190961,
+      "ratio": 3.305,
+      "bits_per_base": 5.3093,
+      "enc_mbps_4t": 124.1,
+      "dec_mbps_4t": 1374.0,
+      "peak_rss_mb": 900.4
+    },
+    "gm24631": {
+      "raw_bytes": 246637171,
+      "bases": 123012560,
+      "records": 3886,
+      "mapped": 313,
+      "unmapped": 3573,
+      "container_bytes": 87195811,
+      "ratio": 2.829,
+      "bits_per_base": 5.6706,
+      "enc_mbps_4t": 86.9,
+      "dec_mbps_4t": 1172.2,
+      "peak_rss_mb": 1426.6
+    }
+  },
+  "baselines": {
+    "demo_normal": {
+      "fqz1_8m": {
+        "bytes": 80173964,
+        "bits_per_base": 6.77,
+        "enc_mbps_1t": 141.0,
+        "enc_mbps_4t": 464.1,
+        "dec_mbps_1t": 347.6,
+        "dec_mbps_4t": 858.1,
+        "rss_mb": 976
+      },
+      "fqz3_64m_fallback": {
+        "bytes": 76503301,
+        "bits_per_base": 6.46,
+        "enc_mbps_1t": 31.9,
+        "enc_mbps_4t": 112.8,
+        "dec_mbps_1t": 52.3,
+        "dec_mbps_4t": 169.9,
+        "rss_mb": 2071
+      },
+      "zstd_ultra_22": {
+        "bytes": 58193346,
+        "bits_per_base": 4.914,
+        "enc_seconds": 195.38,
+        "rss_bytes": 1006043136,
+        "roundtrip": "sha256 OK"
+      },
+      "gzip_9": {
+        "bytes": 89243111,
+        "bits_per_base": 7.535,
+        "enc_seconds": 30.27,
+        "rss_bytes": 1507328,
+        "roundtrip": "sha256 OK"
+      },
+      "spring_exact": {
+        "status": "crash rc=139 (segfault on 6078-byte BAM header tags)"
+      },
+      "colord_exact": {
+        "status": "crash rc=139 (segfault on long headers)"
+      },
+      "spring_short_headers": {
+        "bytes": 48296448,
+        "bits_per_base": 4.078,
+        "enc_seconds": 19.0,
+        "rss_bytes": 793067520,
+        "note": "header-shortened variant (189,775,230 raw B)"
+      },
+      "colord_short_headers": {
+        "bytes": 55057120,
+        "bits_per_base": 4.649,
+        "enc_seconds": 32.89,
+        "rss_bytes": 755974144,
+        "note": "header-shortened variant"
+      },
+      "our_ref_short_headers": {
+        "bytes": 46508376,
+        "bits_per_base": 3.927,
+        "note": "same header-shortened variant"
+      }
+    },
+    "demo_tumor": {
+      "fqz1_8m": {
+        "bytes": 184644291,
+        "bits_per_base": 6.67,
+        "enc_mbps_1t": 168.9,
+        "enc_mbps_4t": 615.7,
+        "dec_mbps_1t": 433.2,
+        "dec_mbps_4t": 1258.5,
+        "rss_mb": 2240.7
+      },
+      "fqz3_64m_fallback": {
+        "bytes": 166750426,
+        "bits_per_base": 6.024,
+        "enc_mbps_1t": 46.5,
+        "enc_mbps_4t": 143.4,
+        "dec_mbps_1t": 56.4,
+        "dec_mbps_4t": 164.5,
+        "rss_mb": 3514.4
+      },
+      "zstd_ultra_22": {
+        "bytes": 130571750,
+        "bits_per_base": 4.717,
+        "enc_seconds": 382.9,
+        "rss_bytes": 1363427328,
+        "roundtrip": "sha256 OK"
+      },
+      "gzip_9": {
+        "bytes": 206484821,
+        "bits_per_base": 7.46,
+        "enc_seconds": 140.46,
+        "rss_bytes": 1458176,
+        "roundtrip": "sha256 OK"
+      },
+      "spring_exact": {
+        "status": "crash rc=139 (segfault on long headers)"
+      },
+      "colord_exact": {
+        "status": "crash rc=139 (segfault on long headers)"
+      },
+      "spring_short_headers": {
+        "bytes": 106259968,
+        "bits_per_base": 3.838,
+        "enc_seconds": 37.71,
+        "rss_bytes": 940949504,
+        "note": "header-shortened variant (443,470,672 raw B)"
+      },
+      "colord_short_headers": {
+        "bytes": 126317315,
+        "bits_per_base": 4.563,
+        "enc_seconds": 63.62,
+        "rss_bytes": 1121370112,
+        "note": "header-shortened variant"
+      },
+      "our_ref_short_headers": {
+        "bytes": 106899216,
+        "bits_per_base": 3.861,
+        "note": "same header-shortened variant"
+      }
+    },
+    "fqz4_reference_free": {
+      "status": "N/A on BAM-extracted FASTQ: headers are non-template, FQZ4 falls back to FQZ3; FQZ1 8M and FQZ3 64M fallback reported instead"
+    }
+  },
+  "fuzz": {
+    "tool": "experiments/redteam/tools/fuzz_ref.py",
+    "pair_mutations": 2147,
+    "payload_mutations": 527,
+    "counts": {
+      "accepted_same": 1937,
+      "clean_fail": 802
+    },
+    "traps": 0,
+    "crashes": 0,
+    "timeouts": 0,
+    "silent_corruption": 0,
+    "accepted_invalid": 0
+  },
+  "rejected_attempts": [
+    {
+      "attempt": "naive LZ77 header compressor (64KB window, 4-byte hash, varint tokens)",
+      "result": "37,186,573 -> 26,489,509 B (1.40x)",
+      "why": "too weak vs zstd -9 10,599,570 B (3.51x); rejected"
+    },
+    {
+      "attempt": "map_read anchor-only exact extension",
+      "result": "mapped 4,415/13,525, container 157,893,073 B",
+      "why": "extension stops at first error; noisy long reads clipped; rejected"
+    },
+    {
+      "attempt": "map_read diagonal tolerance 512",
+      "result": "mapped 13,039/13,525, container 117,988,599 B",
+      "why": "includes spurious extreme hits; worse than 64; rejected"
+    },
+    {
+      "attempt": "map_read anchor-derived coordinates for min/max hits",
+      "result": "mapped 13,326/13,525, container 118,505,944 B",
+      "why": "anchor hit not always representative; worse than min/max hit coordinates; rejected"
+    },
+    {
+      "attempt": "FQZ4 reference-free baseline on BAM-extracted FASTQ",
+      "result": "N/A",
+      "why": "non-template headers force FQZ3 fallback"
+    },
+    {
+      "attempt": "SPRING/CoLoRd on exact BAM-extracted FASTQ",
+      "result": "segfault rc=139",
+      "why": "long MM/ML/MD header tags; measured on header-shortened variant instead"
+    }
+  ]
+}

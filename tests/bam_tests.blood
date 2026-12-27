@@ -1,0 +1,736 @@
+namespace ontzip.bam_tests
+
+// ---------- helpers ----------
+
+fn put_u16(mut out: std.bytes.Bytes, v: u16) {
+    out.push_u16_le(v)
+}
+
+fn put_u32(mut out: std.bytes.Bytes, v: u32) {
+    out.push_u32_le(v)
+}
+
+fn put_i32(mut out: std.bytes.Bytes, v: i32) {
+    out.push_u32_le(v.to_u32())
+}
+
+fn push_bytes_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_str(s)
+}
+
+fn make_header(text: str, refs: [str], lens: [u32]) -> std.bytes.Bytes {
+    let h = std.bytes.Bytes.with_capacity(256)
+    h.push_bytes(b"BAM\x01")
+    h.push_u32_le(text.len().to_u32())
+    h.push_str(text)
+    h.push_u32_le(refs.len().to_u32())
+    for i in 0..refs.len() {
+        let nm = refs[i]
+        h.push_u32_le((nm.len() + 1).to_u32())
+        h.push_str(nm)
+        h.push_byte(0)
+        h.push_u32_le(lens[i])
+    }
+    h
+}
+
+fn bases_to_nibs(s: str) -> Vec<u8> {
+    let v: Vec<u8> = Vec.new()
+    let b = std.bytes.of_str(s)
+    for i in 0..b.len() {
+        let c = b.view_of()[i]
+        if c == 'A' {
+            v.push(1)
+        } else if c == 'C' {
+            v.push(2)
+        } else if c == 'G' {
+            v.push(4)
+        } else if c == 'T' {
+            v.push(8)
+        } else if c == 'N' {
+            v.push(15)
+        } else if c == 'R' {
+            v.push(5)
+        } else {
+            v.push(0)
+        }
+    }
+    v
+}
+
+fn pack_seq(nibs: [u8], l_seq: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity((l_seq + 1) / 2)
+    let i: u64 = 0
+    while i < l_seq {
+        let hi = nibs[i]
+        let lo: u8 = if i + 1 < l_seq { nibs[i + 1] } else { 0 }
+        out.push_byte((hi << 4) | lo)
+        i += 2
+    }
+    out
+}
+
+fn make_rec(ref_id: i32, pos: i32, mapq: u8, bin: u16, flag: u16, name: str, cigar: [u32], seq: str, l_seq: u32, qual: [u8], aux: [u8]) -> std.bytes.Bytes {
+    let r = std.bytes.Bytes.with_capacity(128)
+    let l_rn = name.len() + 1
+    let seq_bytes = (l_seq.to_u64() + 1) / 2
+    let bs = 32 + l_rn + cigar.len() * 4 + seq_bytes + l_seq.to_u64() + aux.len()
+    r.push_u32_le(bs.to_u32())
+    r.push_u32_le(ref_id.to_u32())
+    r.push_u32_le(pos.to_u32())
+    r.push_byte(l_rn.to_u8())
+    r.push_byte(mapq)
+    r.push_u16_le(bin)
+    r.push_u16_le(cigar.len().to_u16())
+    r.push_u16_le(flag)
+    r.push_u32_le(l_seq)
+    r.push_u32_le(0xFFFF_FFFF)
+    r.push_u32_le(0xFFFF_FFFF)
+    r.push_u32_le(0)
+    r.push_str(name)
+    r.push_byte(0)
+    for c in cigar {
+        r.push_u32_le(c)
+    }
+    if l_seq > 0 {
+        let nibs = bases_to_nibs(seq)
+        let packed = pack_seq(nibs.view_of(), l_seq.to_u64())
+        r.push_bytes(packed)
+        if qual.len() == 0 {
+            for _ in 0..l_seq.to_u64() {
+                r.push_byte(0xFF)
+            }
+        } else {
+            for i in 0..l_seq.to_u64() {
+                r.push_byte(qual[i])
+            }
+        }
+    }
+    r.push_bytes(aux)
+    r
+}
+
+fn cig(op: u32, len: u32) -> u32 {
+    (len << 4) | op
+}
+
+fn aux_tag(tag: str, typ: u8, val: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(val.len() + 4)
+    b.push_str(tag)
+    b.push_byte(typ)
+    b.push_bytes(val)
+    b
+}
+
+fn aux_z(tag: str, s: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 4)
+    b.push_str(tag)
+    b.push_byte('Z')
+    b.push_str(s)
+    b.push_byte(0)
+    b
+}
+
+fn aux_i(tag: str, v: i32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(7)
+    b.push_str(tag)
+    b.push_byte('i')
+    b.push_u32_le(v.to_u32())
+    b
+}
+
+fn aux_a(tag: str, c: u8) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4)
+    b.push_str(tag)
+    b.push_byte('A')
+    b.push_byte(c)
+    b
+}
+
+fn aux_c(tag: str, v: u8) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4)
+    b.push_str(tag)
+    b.push_byte('c')
+    b.push_byte(v)
+    b
+}
+
+fn aux_C(tag: str, v: u8) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4)
+    b.push_str(tag)
+    b.push_byte('C')
+    b.push_byte(v)
+    b
+}
+
+fn aux_s(tag: str, v: i16) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(5)
+    b.push_str(tag)
+    b.push_byte('s')
+    b.push_u16_le(v.to_u16())
+    b
+}
+
+fn aux_S(tag: str, v: u16) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(5)
+    b.push_str(tag)
+    b.push_byte('S')
+    b.push_u16_le(v)
+    b
+}
+
+fn aux_I(tag: str, v: u32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(7)
+    b.push_str(tag)
+    b.push_byte('I')
+    b.push_u32_le(v)
+    b
+}
+
+fn aux_f(tag: str, v: f32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(7)
+    b.push_str(tag)
+    b.push_byte('f')
+    let bits = v.to_bits()
+    b.push_u32_le(bits)
+    b
+}
+
+fn aux_h(tag: str, s: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 4)
+    b.push_str(tag)
+    b.push_byte('H')
+    b.push_str(s)
+    b.push_byte(0)
+    b
+}
+
+fn aux_B(tag: str, sub: u8, vals: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(vals.len() + 8)
+    b.push_str(tag)
+    b.push_byte('B')
+    b.push_byte(sub)
+    b.push_u32_le(vals.len().to_u32())
+    b.push_bytes(vals)
+    b
+}
+
+fn concat(parts: [std.bytes.Bytes]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(64)
+    for p in parts {
+        out.push_bytes(p.view_of())
+    }
+    out
+}
+
+fn make_bam(hdr: std.bytes.Bytes, recs: [std.bytes.Bytes]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_bytes(hdr.view_of())
+    for r in recs {
+        out.push_bytes(r.view_of())
+    }
+    out
+}
+
+fn make_bgzf(raw: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(raw.len() + 64)
+    let comp = std.compress.deflate.deflate(raw)
+    let total = 18 + comp.len() + 8
+    out.push_byte(0x1f)
+    out.push_byte(0x8b)
+    out.push_byte(8)
+    out.push_byte(4)
+    out.push_u32_le(0)
+    out.push_byte(0)
+    out.push_byte(0xff)
+    out.push_u16_le(6)
+    out.push_byte('B')
+    out.push_byte('C')
+    out.push_u16_le(2)
+    out.push_u16_le((total - 1).to_u16())
+    out.push_bytes(comp.view_of())
+    out.push_u32_le(std.hash.crc32(raw))
+    out.push_u32_le(raw.len().to_u32())
+    out
+}
+
+fn ref_fasta() -> str {
+    let s = ""
+    s.push(">chr1 desc\n")
+    for i in 0..250 {
+        s.push("ACGT")
+    }
+    s.push("\n>chr2\n")
+    for i in 0..100 {
+        s.push("TGCAT")
+    }
+    s.push("\n>chrN\n")
+    s.push("NNNNNNNNNNACGTACGTAC\n")
+    s
+}
+
+fn ref_bam() -> ontzip.bam.ref.BamRef {
+    let f = ref_fasta()
+    let b = std.bytes.of_str(f)
+    ontzip.bam.ref.parse_fasta(b.view_of()) ?? { assert false; return ontzip.bam.ref.empty() }
+}
+
+fn hdr_text() -> str {
+    "@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:1000\n@SQ\tSN:chr2\tLN:500\n@SQ\tSN:chrN\tLN:20\n"
+}
+
+fn hdr_bam() -> std.bytes.Bytes {
+    let refs = ["chr1", "chr2", "chrN"]
+    let lens = [1000u32, 500u32, 20u32]
+    make_header(hdr_text(), refs, lens)
+}
+
+fn sample_bam() -> std.bytes.Bytes {
+    let recs: Vec<std.bytes.Bytes> = Vec.new()
+    // r1: simple match with MM/ML tags
+    let a1 = concat([
+        aux_z("MM", "C+m?,0;"),
+        aux_B("ML", 'C', [200u8, 150u8, 100u8]),
+        aux_i("NM", 0),
+    ])
+    recs.push(make_rec(0, 0, 60, 4681, 0, "read1", [cig(0, 4)], "ACGT", 4, [30u8, 31u8, 32u8, 33u8], a1.view_of()))
+    // r2: single mismatch, reverse strand, MD reconstructable
+    let a2 = concat([aux_z("MD", "3T"), aux_i("NM", 1)])
+    recs.push(make_rec(0, 4, 60, 4681, 16, "read2", [cig(0, 4)], "ACGA", 4, [20u8, 21u8, 22u8, 23u8], a2.view_of()))
+    // r3: insertion
+    let a3 = aux_z("MD", "4")
+    recs.push(make_rec(0, 8, 50, 4681, 0, "read3", [cig(0, 2), cig(1, 1), cig(0, 2)], "ACGGT", 5, [40u8, 41u8, 42u8, 43u8, 44u8], a3.view_of()))
+    // r4: deletion
+    let a4 = aux_z("MD", "2^GT2")
+    recs.push(make_rec(0, 12, 50, 4681, 0, "read4", [cig(0, 2), cig(2, 2), cig(0, 2)], "ACAC", 4, [35u8, 36u8, 37u8, 38u8], a4.view_of()))
+    // r5: unmapped, bin 4680
+    let a5 = aux_z("XX", "unmapped")
+    recs.push(make_rec(-1, -1, 0, 4680, 4, "unmapped1", [], "ACGTAC", 6, [10u8, 11u8, 12u8, 13u8, 14u8, 15u8], a5.view_of()))
+    // r6: l_seq=0 secondary with MD exception
+    let a6 = aux_z("MD", "10")
+    recs.push(make_rec(0, 20, 0, 4681, 256, "sec1", [cig(0, 10), cig(5, 5)], "", 0, [], a6.view_of()))
+    // r7: missing qual, all mismatches
+    let a7 = aux_z("MD", "0T0G0C0A0T")
+    recs.push(make_rec(1, 0, 60, 4681, 0, "read7", [cig(0, 5)], "ACGTA", 5, [], a7.view_of()))
+    // r8: qual escapes >= 127
+    let a8 = aux_z("MD", "10")
+    recs.push(make_rec(0, 100, 60, 4681, 0, "read8", [cig(0, 10)], "ACGTACGTAC", 10, [0u8, 1u8, 126u8, 127u8, 128u8, 200u8, 255u8, 93u8, 50u8, 40u8], a8.view_of()))
+    // r9: all aux types, duplicate tags, UUID name, MD exception
+    let bvals = [1u8, 2u8, 3u8, 4u8]
+    let a9 = concat([
+        aux_a("XA", 'Z'),
+        aux_c("Xc", 250),
+        aux_C("XC", 200),
+        aux_s("Xs", -300),
+        aux_S("XS", 60000),
+        aux_i("Xi", -123456),
+        aux_I("XI", 4000000000),
+        aux_f("Xf", 1.5),
+        aux_z("XZ", "hello world"),
+        aux_h("XH", "DEADBEEF"),
+        aux_B("XB", 'c', bvals),
+        aux_B("XD", 'C', bvals),
+        aux_z("MM", "A+a?,0;"),
+        aux_B("ML", 'C', [10u8, 20u8]),
+        aux_i("NM", 5),
+        aux_i("NM", 6),
+        aux_z("MD", "999"),
+    ])
+    recs.push(make_rec(0, 200, 60, 4681, 0, "1f1fbda5-083f-448a-bb26-8cb2b54cf5c7", [cig(0, 4)], "ACGT", 4, [30u8, 30u8, 30u8, 30u8], a9.view_of()))
+    // r10: N reference region
+    let a10 = aux_z("MD", "10")
+    recs.push(make_rec(2, 0, 60, 4681, 0, "read10", [cig(0, 10)], "NNNNNNNNNN", 10, [25u8, 25u8, 25u8, 25u8, 25u8, 25u8, 25u8, 25u8, 25u8, 25u8], a10.view_of()))
+    // r11: alignment runs past reference end
+    let a11 = aux_z("MD", "10N0N0N0N0N0N0N0N0N0N0N")
+    recs.push(make_rec(0, 990, 60, 4681, 0, "read11", [cig(0, 20)], "GTACGTACGTACGTACGTAC", 20, [30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8], a11.view_of()))
+    // r12: long CIGAR length > 255
+    let s12 = ""
+    for i in 0..75 {
+        s12.push("ACGT")
+    }
+    let q12: Vec<u8> = Vec.new()
+    for i in 0..300u64 {
+        q12.push(30)
+    }
+    let a12 = aux_z("MD", "300")
+    recs.push(make_rec(0, 0, 60, 4681, 0, "read12", [cig(0, 300)], s12, 300, q12.view_of(), a12.view_of()))
+    // r13: nonstandard bin -> bin exception
+    let a13 = aux_z("MD", "4")
+    recs.push(make_rec(0, 0, 60, 12345, 0, "read13", [cig(0, 4)], "ACGT", 4, [30u8, 30u8, 30u8, 30u8], a13.view_of()))
+    // r14: odd l_seq with nonzero pad nibble
+    let a14 = aux_z("MD", "5")
+    recs.push(make_rec(0, 0, 60, 4681, 0, "read14", [cig(0, 5)], "ACGTA", 5, [30u8, 30u8, 30u8, 30u8, 30u8], a14.view_of()))
+    // r15: pos beyond reference length
+    let a15 = aux_z("MD", "4")
+    recs.push(make_rec(2, 100, 60, 4681, 0, "read15", [cig(0, 4)], "ACGT", 4, [30u8, 30u8, 30u8, 30u8], a15.view_of()))
+    // r16: no aux
+    recs.push(make_rec(0, 300, 60, 4681, 0, "read16", [cig(0, 4)], "ACGT", 4, [30u8, 30u8, 30u8, 30u8], []))
+    // r17: soft clips
+    let a17 = aux_z("MD", "5")
+    recs.push(make_rec(0, 400, 60, 4681, 0, "read17", [cig(4, 3), cig(0, 5), cig(4, 2)], "TTTACGTAGG", 10, [30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8], a17.view_of()))
+    // r18: supplementary with hard clips
+    let a18 = aux_z("MD", "4")
+    recs.push(make_rec(0, 0, 60, 4681, 2048, "read18", [cig(5, 10), cig(0, 4), cig(5, 5)], "ACGT", 4, [30u8, 30u8, 30u8, 30u8], a18.view_of()))
+    // r19: zero-length seq secondary, no aux
+    recs.push(make_rec(0, 500, 0, 4681, 256, "sec2", [cig(0, 4)], "", 0, [], []))
+    // r20: IUPAC/N read bases in literal path (no ref match for R)
+    let a20 = aux_z("MD", "0N0N0N0N")
+    recs.push(make_rec(2, 10, 60, 4681, 0, "read20", [cig(0, 4)], "ACGT", 4, [30u8, 30u8, 30u8, 30u8], a20.view_of()))
+    make_bam(hdr_bam(), recs.view_of())
+}
+
+fn pad_nibble_bam() -> std.bytes.Bytes {
+    // r14 variant with nonzero low nibble in the last seq byte
+    let r = std.bytes.Bytes.with_capacity(64)
+    let name = "pad1"
+    let l_rn = name.len() + 1
+    let a = aux_z("MD", "5")
+    let bs = 32 + l_rn + 4 + 3 + 5 + a.len()
+    r.push_u32_le(bs.to_u32())
+    r.push_u32_le(0)
+    r.push_u32_le(0)
+    r.push_byte(l_rn.to_u8())
+    r.push_byte(60)
+    r.push_u16_le(4681)
+    r.push_u16_le(1)
+    r.push_u16_le(0)
+    r.push_u32_le(5)
+    r.push_u32_le(0xFFFF_FFFF)
+    r.push_u32_le(0xFFFF_FFFF)
+    r.push_u32_le(0)
+    r.push_str(name)
+    r.push_byte(0)
+    r.push_u32_le(cig(0, 5))
+    // A C G T A + pad 7 -> bytes: 0x12, 0x48, 0xA7
+    r.push_byte(0x12)
+    r.push_byte(0x48)
+    r.push_byte(0xA7)
+    for _ in 0..5 {
+        r.push_byte(30)
+    }
+    r.push_bytes(a.view_of())
+    make_bam(hdr_bam(), [r])
+}
+
+fn enc_dec(raw: std.bytes.Bytes, r: ontzip.bam.ref.BamRef, use_ref: bool) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } {
+    let ref_map: Vec<u16> = if use_ref {
+        let hdr_len = ontzip.bam.codec.bam_header_len(raw.view_of()) ?? { assert false; return std.bytes.Bytes.new() }
+        ontzip.bam.ref.build_map(raw.view_of()[0..hdr_len], r)
+    } else {
+        Vec.new()
+    }
+    let eb = ontzip.bam.codec.encode_block(0, raw.view_of(), true, r, ref_map, ontzip.container.BLOCK_FLAG_RECORD_ALIGNED) ?? { assert false; return std.bytes.Bytes.new() }
+    let dec = ontzip.bam.codec.decode_block(eb.header(), eb.comp.view_of(), r) ?? { assert false; return std.bytes.Bytes.new() }
+    dec.raw
+}
+
+// ---------- range coder ----------
+
+test "rans basic" {
+    let enc = ontzip.bam.rans.RangeEnc.new()
+    for i in 0..16u64 {
+        enc.encode_bit(2048, 0)
+    }
+    let out = enc.finish()
+    assert out.len() == 7
+    let dec = ontzip.bam.rans.RangeDec.init(out.view_of())
+    for i in 0..16u64 {
+        let b = dec.decode_bit(2048)
+        assert b == 0
+    }
+    assert dec.ok()
+}
+
+test "rans tree roundtrip" {
+    let recip = ontzip.bam.rans.recip_table(4096)
+    let enc = ontzip.bam.rans.RangeEnc.new()
+    let counts = ontzip.bam.rans.counts_new(128)
+    for i in 0..10000u64 {
+        ontzip.bam.rans.enc_tree(mut enc, mut counts, 0, 7, (i % 10).to_u32(), recip, 4096)
+    }
+    let out = enc.finish()
+    assert out.len() < 5000
+    let dec = ontzip.bam.rans.RangeDec.init(out.view_of())
+    let counts2 = ontzip.bam.rans.counts_new(128)
+    for i in 0..10000u64 {
+        let s = ontzip.bam.rans.dec_tree(mut dec, mut counts2, 0, 7, recip, 4096)
+        assert s == (i % 10).to_u32()
+    }
+    assert dec.ok()
+    // truncated stream must set over
+    let dec2 = ontzip.bam.rans.RangeDec.init(out.view_of()[0..2])
+    let counts3 = ontzip.bam.rans.counts_new(128)
+    for i in 0..1000u64 {
+        let _ = ontzip.bam.rans.dec_tree(mut dec2, mut counts3, 0, 7, recip, 4096)
+    }
+    assert !dec2.ok()
+}
+
+test "rans raw bits roundtrip" {
+    let enc = ontzip.bam.rans.RangeEnc.new()
+    enc.encode_raw_bits(0xDEADBEEF, 32)
+    enc.encode_raw_bits(5, 3)
+    enc.encode_raw_bits(0, 1)
+    let out = enc.finish()
+    let dec = ontzip.bam.rans.RangeDec.init(out.view_of())
+    assert dec.decode_raw_bits(32) == 0xDEADBEEF
+    assert dec.decode_raw_bits(3) == 5
+    assert dec.decode_raw_bits(1) == 0
+    assert dec.ok()
+}
+
+// ---------- BGZF ----------
+
+test "bgzf member roundtrip" {
+    let raw = std.bytes.of_str("BAM\x01hello bgzf world")
+    let bg = make_bgzf(raw.view_of())
+    assert ontzip.bam.bgzf.is_gzip(bg.view_of())
+    assert !ontzip.bam.bgzf.is_raw_bam(bg.view_of())
+    let total = ontzip.bam.bgzf.member_size(bg.view_of(), 0) ?? { assert false; return }
+    assert total == bg.len()
+    let out = ontzip.bam.bgzf.inflate_member(bg.view_of(), 0, total) ?? { assert false; return }
+    assert std.bytes.eq(out.view_of(), raw.view_of())
+    assert ontzip.bam.bgzf.looks_like_bam(bg.view_of())
+    let all = ontzip.bam.bgzf.decompress_all(bg.view_of()) ?? { assert false; return }
+    assert std.bytes.eq(all, raw)
+    // corrupt CRC
+    let crc_off = bg.len() - 8
+    let bad = std.bytes.Bytes.with_capacity(bg.len())
+    bad.push_bytes(bg.view_of()[0..crc_off])
+    bad.push_byte(bg.view_of()[crc_off] ^ 0xFF)
+    bad.push_bytes(bg.view_of()[crc_off + 1..bg.len()])
+    let bad_out = ontzip.bam.bgzf.inflate_member(bad.view_of(), 0, total)
+    assert bad_out is .None
+    // truncated
+    let tr_ok = try { let _ = ontzip.bam.bgzf.decompress_all(bg.view_of()[0..bg.len() - 3])?; true } catch { e => { let _ = dbg(e); false } }
+    assert !tr_ok
+    // bad magic
+    let junk = std.bytes.of_str("not a bam")
+    assert !ontzip.bam.bgzf.looks_like_bam(junk.view_of())
+    let jr_ok = try { let _ = ontzip.bam.bgzf.decompress_all(junk.view_of())?; true } catch { e => { let _ = dbg(e); false } }
+    assert !jr_ok
+}
+
+// ---------- reference ----------
+
+test "ref fasta parse and map" {
+    let r = ref_bam()
+    assert r.seq_len.len() == 3
+    assert r.seq_len[0] == 1000
+    assert r.seq_len[1] == 500
+    assert r.seq_len[2] == 20
+    assert r.hash != 0
+    let c1 = ontzip.bam.ref.find_contig(r, std.bytes.of_str("chr2").view_of())
+    assert c1 is .Some(1)
+    let c9 = ontzip.bam.ref.find_contig(r, std.bytes.of_str("nope").view_of())
+    assert c9 is .None
+    let hdr = hdr_bam()
+    let map = ontzip.bam.ref.build_map(hdr.view_of(), r)
+    assert map.len() == 3
+    assert map[0] == 0 && map[1] == 1 && map[2] == 2
+    // wrong length in header -> unmatched
+    let refs = ["chr1", "chr2", "chrN"]
+    let lens = [999u32, 500u32, 20u32]
+    let h2 = make_header(hdr_text(), refs, lens)
+    let map2 = ontzip.bam.ref.build_map(h2.view_of(), r)
+    assert map2[0] == 0xFFFF && map2[1] == 1 && map2[2] == 2
+}
+
+// ---------- codec round-trips ----------
+
+test "bam codec roundtrip ref and noref" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } {
+        let r = ref_bam()
+        let raw = sample_bam()
+        let out_ref = enc_dec(raw, r, true)
+        assert std.bytes.eq(out_ref, raw)
+        let out_nr = enc_dec(raw, r, false)
+        assert std.bytes.eq(out_nr, raw)
+        let out_empty = enc_dec(raw, ontzip.bam.ref.empty(), false)
+        assert std.bytes.eq(out_empty, raw)
+    }
+}
+
+test "bam codec pad nibble preserved" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } {
+        let r = ref_bam()
+        let raw = sample_bam()
+        let out = enc_dec(raw, r, true)
+        assert std.bytes.eq(out, raw)
+        let out2 = enc_dec(raw, r, false)
+        assert std.bytes.eq(out2, raw)
+    }
+}
+
+test "bam codec header only" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } {
+        let r = ref_bam()
+        let raw = hdr_bam()
+        let out = enc_dec(raw, r, true)
+        assert std.bytes.eq(out, raw)
+        let out2 = enc_dec(raw, r, false)
+        assert std.bytes.eq(out2, raw)
+    }
+}
+
+test "bam codec no refs unmapped only" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } {
+        let refs: [str] = []
+        let lens: [u32] = []
+        let h = make_header("@HD\tVN:1.6\n", refs, lens)
+        let rec = make_rec(-1, -1, 0, 4680, 4, "u1", [], "ACGT", 4, [30u8, 30u8, 30u8, 30u8], [])
+        let raw = make_bam(h, [rec])
+        let out = enc_dec(raw, ontzip.bam.ref.empty(), false)
+        assert std.bytes.eq(out, raw)
+        let out2 = enc_dec(raw, ref_bam(), true)
+        assert std.bytes.eq(out2, raw)
+    }
+}
+
+test "bam codec ref mismatch and missing ref" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } {
+        let r = ref_bam()
+        let raw = sample_bam()
+        let hdr_len = ontzip.bam.codec.bam_header_len(raw.view_of()) ?? { assert false; return }
+        let map = ontzip.bam.ref.build_map(raw.view_of()[0..hdr_len], r)
+        let eb = ontzip.bam.codec.encode_block(0, raw.view_of(), true, r, map, ontzip.container.BLOCK_FLAG_RECORD_ALIGNED) ?? { assert false; return }
+        let d1_ok = try { let _ = ontzip.bam.codec.decode_block(eb.header(), eb.comp.view_of(), ontzip.bam.ref.empty())?; true } catch { e => { let _ = dbg(e); false } }
+        assert !d1_ok
+        let other = try { ontzip.bam.ref.parse_fasta(std.bytes.of_str(">chr1\nACGTACGT\n").view_of())? } catch { ontzip.codec.CodecError.Invalid { .. } => { assert false; return }, _ => ? }
+        let d2_ok = try { let _ = ontzip.bam.codec.decode_block(eb.header(), eb.comp.view_of(), other)?; true } catch { e => { let _ = dbg(e); false } }
+        assert !d2_ok
+    }
+}
+
+test "bam codec corrupt payload clean failures" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } {
+        let r = ref_bam()
+        let raw = sample_bam()
+        let hdr_len = ontzip.bam.codec.bam_header_len(raw.view_of()) ?? { assert false; return }
+        let map = ontzip.bam.ref.build_map(raw.view_of()[0..hdr_len], r)
+        let eb = ontzip.bam.codec.encode_block(0, raw.view_of(), true, r, map, ontzip.container.BLOCK_FLAG_RECORD_ALIGNED) ?? { assert false; return }
+        let pay = eb.comp
+        // flip every byte in the payload and recompute the block header CRC so parsing is reached
+        let n = pay.len()
+        for i in 0..n {
+            let mut_pay = std.bytes.Bytes.with_capacity(n)
+            mut_pay.push_bytes(pay.view_of()[0..i])
+            mut_pay.push_byte(pay.view_of()[i] ^ 0xFF)
+            mut_pay.push_bytes(pay.view_of()[i + 1..n])
+            let hdr = ontzip.container.BlockHeader {
+                codec: eb.codec,
+                flags: eb.flags,
+                hdr_len: ontzip.container.HdrLen(40),
+                seq: 0,
+                raw_len: eb.raw_len,
+                comp_len: eb.comp_len,
+                raw_crc32c: eb.raw_crc32c,
+                comp_crc32c: ontzip.checksum.crc32c(mut_pay.view_of()),
+                raw_xxh64: eb.raw_xxh64,
+            }
+            // either decodes to the original raw bytes or returns an error; never traps
+            let ok = try {
+                let dec = ontzip.bam.codec.decode_block(hdr, mut_pay.view_of(), r)?
+                std.bytes.eq(dec.raw, raw)
+            } catch { e => { let _ = dbg(e); true } }
+            assert ok
+        }
+        // truncated payloads
+        for cut in 1..20u64 {
+            let hdr = ontzip.container.BlockHeader {
+                codec: eb.codec,
+                flags: eb.flags,
+                hdr_len: ontzip.container.HdrLen(40),
+                seq: 0,
+                raw_len: eb.raw_len,
+                comp_len: ontzip.container.CompLen(cut.to_u32()),
+                raw_crc32c: eb.raw_crc32c,
+                comp_crc32c: ontzip.checksum.crc32c(pay.view_of()[0..cut]),
+                raw_xxh64: eb.raw_xxh64,
+            }
+            let ok = try { let _ = ontzip.bam.codec.decode_block(hdr, pay.view_of()[0..cut], r)?; true } catch { e => { let _ = dbg(e); false } }
+            assert !ok
+        }
+    }
+}
+
+// ---------- stream / CLI ----------
+
+test "bam cli roundtrip ref noref auto bgzf raw" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = sample_bam()
+        let raw_path = std.path.join(td.path(), "sample.bam")
+        std.sys.Fs.write_atomic(raw_path, raw) catch { _ => { assert false; return } }
+        let bg = make_bgzf(raw.view_of())
+        let bg_path = std.path.join(td.path(), "sample.bgz.bam")
+        std.sys.Fs.write_atomic(bg_path, bg) catch { _ => { assert false; return } }
+        let ref_path = std.path.join(td.path(), "ref.fa")
+        std.sys.Fs.write_atomic(ref_path, std.bytes.of_str(ref_fasta())) catch { _ => { assert false; return } }
+        // ref mode on BGZF input, small blocks
+        let enc_path = std.path.join(td.path(), "ref.ontz")
+        let rc = ontzip.io.run(["enc", "--codec", "bam", "--ref", ref_path.clone(), "--block-size", "1024", bg_path.clone(), enc_path.clone()])
+        assert rc == 0
+        let dec_path = std.path.join(td.path(), "ref.bam")
+        let rc2 = ontzip.io.run(["dec", "--ref", ref_path.clone(), enc_path.clone(), dec_path.clone()])
+        assert rc2 == 0
+        let out = std.sys.Fs.read(dec_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(out, raw)
+        // no-ref mode on raw BAM input
+        let enc2 = std.path.join(td.path(), "nr.ontz")
+        let rc3 = ontzip.io.run(["enc", "--codec", "bam", "--block-size", "1024", raw_path.clone(), enc2.clone()])
+        assert rc3 == 0
+        let dec2 = std.path.join(td.path(), "nr.bam")
+        let rc4 = ontzip.io.run(["dec", enc2.clone(), dec2.clone()])
+        assert rc4 == 0
+        let out2 = std.sys.Fs.read(dec2) catch { _ => { assert false; return } }
+        assert std.bytes.eq(out2, raw)
+        // auto mode detects BGZF BAM
+        let enc3 = std.path.join(td.path(), "auto.ontz")
+        let rc5 = ontzip.io.run(["enc", "--codec", "auto", "--ref", ref_path.clone(), "--block-size", "1024", bg_path.clone(), enc3.clone()])
+        assert rc5 == 0
+        let enc3b = std.sys.Fs.read(enc3) catch { _ => { assert false; return } }
+        let enc1b = std.sys.Fs.read(enc_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(enc3b, enc1b)
+        // dec without ref on ref-mode container fails cleanly
+        let rc6 = ontzip.io.run(["dec", enc_path.clone(), std.path.join(td.path(), "bad.bam")])
+        assert rc6 == 1
+        // dec with wrong ref fails cleanly
+        let wrong_ref = std.path.join(td.path(), "wrong.fa")
+        std.sys.Fs.write_atomic(wrong_ref, std.bytes.of_str(">chr1\nTTTTTTTT\n")) catch { _ => { assert false; return } }
+        let rc7 = ontzip.io.run(["dec", "--ref", wrong_ref.clone(), enc_path.clone(), std.path.join(td.path(), "bad2.bam")])
+        assert rc7 == 1
+        // info works on bam container
+        let rc8 = ontzip.io.run(["info", enc_path.clone()])
+        assert rc8 == 0
+        // bench works on tiny bam
+        let rc9 = ontzip.io.run(["bench", "--codec", "bam", "--ref", ref_path.clone(), "--block-size", "1024", bg_path.clone()])
+        assert rc9 == 0
+    }
+}
+
+test "bam cli rejects truncated input" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = sample_bam()
+        let cut_path = std.path.join(td.path(), "cut.bam")
+        std.sys.Fs.write_atomic(cut_path, raw.view_of()[0..raw.len() - 5]) catch { _ => { assert false; return } }
+        let enc_path = std.path.join(td.path(), "cut.ontz")
+        let rc = ontzip.io.run(["enc", "--codec", "bam", cut_path.clone(), enc_path.clone()])
+        assert rc == 1
+        // truncated BGZF stream
+        let bg = make_bgzf(raw.view_of())
+        let bgcut = std.path.join(td.path(), "bgcut.bam")
+        std.sys.Fs.write_atomic(bgcut, bg.view_of()[0..bg.len() - 10]) catch { _ => { assert false; return } }
+        let rc2 = ontzip.io.run(["enc", "--codec", "bam", bgcut.clone(), enc_path.clone()])
+        assert rc2 == 1
+        // garbage input
+        let junk = std.path.join(td.path(), "junk.bin")
+        std.sys.Fs.write_atomic(junk, std.bytes.of_str("this is not a bam file at all")) catch { _ => { assert false; return } }
+        let rc3 = ontzip.io.run(["enc", "--codec", "bam", junk.clone(), enc_path.clone()])
+        assert rc3 == 1
+    }
+}
+

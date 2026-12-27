@@ -1,0 +1,139 @@
+{
+  "corpus": {
+    "pod5_bytes": 556222416,
+    "pod5_reads": 208,
+    "pod5_samples": 654130945,
+    "fastq_bytes": 15383355,
+    "fastq_records": 203,
+    "fastq_bases": 7672494,
+    "fastq_sha256": "bc95750529491dad0d55ff81e83704d37ae8a801695df429776702d26d69499b"
+  },
+  "signal_baselines": {
+    "pod5_native_verified": {
+      "bytes": 514970977,
+      "bits_per_sample": 6.298078156201584,
+      "sha256_roundtrip": "342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533",
+      "verified": true,
+      "note": "ontzip enc --codec pod5 (native .pod5 container); dec SHA-256 == input"
+    },
+    "vbz_verified": {
+      "bytes": 553997927,
+      "bits_per_sample": 6.775376474506951,
+      "verified": true,
+      "note": "pod5.vbz_compress_signal sum (bench wave2_baselines.md)"
+    },
+    "flac8_verified": {
+      "bytes": 553602435,
+      "bits_per_sample": 6.77053962032021,
+      "verified": true,
+      "note": "FLAC -8 on raw int16 samples (bench wave2_baselines.md)"
+    },
+    "scm1_8m_nominal_unverified": {
+      "bytes": 512189761,
+      "bits_per_sample": 6.2640639757533565,
+      "verified": false,
+      "note": "ontzip enc --codec signal-scm on ONTR; decode fails raw length exceeds block size (root ONTR block overshoot bug)"
+    },
+    "scm1_64m_nominal_unverified": {
+      "bytes": 514868147,
+      "bits_per_sample": 6.2968205486747,
+      "verified": false,
+      "note": "ontzip enc --codec signal-scm --block-size 64M on ONTR; decode fails raw length exceeds block size"
+    }
+  },
+  "fastq_baselines": {
+    "fqz4_verified": {
+      "bytes": 3350809,
+      "bits_per_base": 3.4938407250628023,
+      "sha256_roundtrip": "bc95750529491dad0d55ff81e83704d37ae8a801695df429776702d26d69499b",
+      "verified": true,
+      "note": "experiments/fq-cm/fq_cm (FQZ4 prototype); dec SHA-256 == input"
+    },
+    "spring_verified": {
+      "bytes": 3636224,
+      "bits_per_base": 3.791438872418799,
+      "verified": true,
+      "note": "spring-arm64 -c -l; round-trip SHA-256 matches"
+    },
+    "ontz_fqz1_verified": {
+      "bytes": 3658610,
+      "bits_per_base": 3.814780435149249,
+      "verified": true,
+      "note": "ontzip enc --codec fastq --block-size 16M; round-trip SHA-256 matches"
+    },
+    "zstd19_verified": {
+      "bytes": 4103445,
+      "bits_per_base": 4.278603541429945,
+      "verified": true,
+      "note": "zstd -19 -T1; round-trip SHA-256 matches"
+    },
+    "gzip9_verified": {
+      "bytes": 4542395,
+      "bits_per_base": 4.736290442195197,
+      "verified": true,
+      "note": "gzip -9; round-trip SHA-256 matches"
+    },
+    "colord_failed": {
+      "bytes": null,
+      "verified": false,
+      "note": "CoLoRd 1.2.1 segfaulted (exit 139, 0-byte output) on this 15 MB FASTQ"
+    }
+  },
+  "quality": {
+    "H_Q": 4.280580926967269,
+    "H_Q_given_prevQ": 2.6452070277145077,
+    "MI_Q_base": 0.036074135232102136,
+    "MI_Q_runlen": 0.029082740483875887,
+    "MI_Q_sigchunk_mean_q8": 0.05878541010747804,
+    "MI_Q_sigchunk_std_q8": 0.009402246719333724,
+    "MI_Q_sigchunk_noise_q8": 0.004974191607862425,
+    "H_Q_given_prevQ_sigchunk_mean_q8": 2.6389762867182407,
+    "gain_prevQ_to_prevQ_sigchunk_mean_bits_per_base": 0.00623074099626697,
+    "gain_prevQ_to_prevQ_sigchunk_mean_bytes_total": 5975.665363676544
+  },
+  "separate_best": {
+    "signal_codec": "pod5_native_verified",
+    "fastq_codec": "fqz4_verified",
+    "bytes": 518321786,
+    "target_10pct_below_bytes": 466489607.40000004
+  },
+  "joint_projections": {
+    "first_4k_bases": {
+      "heldout_R2": 0.14707704348385586,
+      "covered_bases": 732279,
+      "covered_samples": 8787348,
+      "empirical_H_y_bits": 8.451720769711683,
+      "empirical_H_resid_bits": 8.442309784207177,
+      "empirical_gain_bits_per_sample": 0.009410985504505476,
+      "gauss_gain_bits_per_sample": 0.11475633216543504,
+      "empirical_gain_bytes_on_covered": 10337.200581380648,
+      "gauss_gain_bytes_on_covered": 126050.47824265891,
+      "empirical_gain_bytes_extrapolated_654M": 769502.1051804336,
+      "gauss_gain_bytes_extrapolated_654M": 9383208.50051374,
+      "joint_projected_bytes_empirical": 517546308.2294559,
+      "joint_projected_bytes_gauss": 508932601.8341226,
+      "joint_vs_separate_pct_below_empirical": 0.1496131923237569,
+      "joint_vs_separate_pct_below_gauss": 1.811458522385436,
+      "gap_to_10pct_target_bytes_empirical": 51056700.82945585
+    },
+    "full_prefix": {
+      "heldout_R2": 0.052696042606847016,
+      "covered_bases": 7672487,
+      "covered_samples": 92069844,
+      "empirical_H_y_bits": 8.45197910901424,
+      "empirical_H_resid_bits": 8.421123575052949,
+      "empirical_gain_bits_per_sample": 0.030855533961291925,
+      "gauss_gain_bits_per_sample": 0.03905034174387168,
+      "empirical_gain_bytes_on_covered": 355108.0247941062,
+      "gauss_gain_bytes_on_covered": 449419.8590631192,
+      "empirical_gain_bytes_extrapolated_654M": 2522944.948572435,
+      "gauss_gain_bytes_extrapolated_654M": 3193004.6184364664,
+      "joint_projected_bytes_empirical": 515792865.3860639,
+      "joint_projected_bytes_gauss": 515122805.7161999,
+      "joint_vs_separate_pct_below_empirical": 0.4879055216745465,
+      "joint_vs_separate_pct_below_gauss": 0.6171803636670069,
+      "gap_to_10pct_target_bytes_empirical": 49303257.98606384
+    }
+  },
+  "verdict": "Joint conditioning does not beat the best separate codecs by 10% on this pair. Best separate sum is 518,321,786 B (native pod5 514,970,977 + FQZ4 3,350,809). Quality conditioning on signal chunk features saves ~5,976 B total; signal conditioning on basecall k-mers saves ~0.77 MB (first 4k bases) to ~2.52 MB (full prefix) extrapolated empirically, i.e. 0.15-0.49% of the archive, versus the 51.8 MB needed for a 10% win. The matched basecalls are also not base-level aligned to the pod5 signal (single-read held-out R2 negative; empirical residual entropy ~= y entropy)."
+}

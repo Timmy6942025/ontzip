@@ -48,6 +48,40 @@ int64_t vbz_compress(const int16_t *samples, size_t n_samples, uint8_t *out,
                      size_t out_cap);
 int64_t vbz_decompress(const uint8_t *comp, size_t comp_len, int16_t *out,
                        size_t out_cap);
+int64_t vbz_compress_le_into(const uint8_t *samples_le, size_t samples_bytes,
+                             uint8_t *out, size_t out_cap, uint8_t *scratch,
+                             size_t scratch_cap);
+
+typedef struct pod5_layout pod5_layout;
+
+typedef struct pod5_blob_info {
+    uint64_t orig_offset;
+    uint32_t orig_len;
+    uint32_t samples;
+    uint8_t kind;
+    uint8_t fallback;
+    uint16_t reserved;
+    uint32_t read_idx;
+} pod5_blob_info;
+
+pod5_layout *pod5_layout_open_path(const char *path, char *err, size_t err_cap);
+/* Borrows data: the caller must keep it alive until pod5_layout_close. */
+pod5_layout *pod5_layout_open_mem(const uint8_t *data, size_t len, char *err,
+                                  size_t err_cap);
+void pod5_layout_close(pod5_layout *l);
+uint64_t pod5_layout_file_size(const pod5_layout *l);
+uint64_t pod5_layout_skeleton_len(const pod5_layout *l);
+uint64_t pod5_layout_num_blobs(const pod5_layout *l);
+uint64_t pod5_layout_total_samples(const pod5_layout *l);
+int pod5_layout_skeleton(const pod5_layout *l, uint8_t *out, size_t out_cap,
+                         char *err, size_t err_cap);
+int pod5_layout_blob_info(const pod5_layout *l, uint64_t index,
+                          pod5_blob_info *out, char *err, size_t err_cap);
+int64_t pod5_layout_blob_bytes(const pod5_layout *l, uint64_t index, uint8_t *out,
+                               size_t out_cap, char *err, size_t err_cap);
+int64_t pod5_layout_blob_samples_bytes(const pod5_layout *l, uint64_t index,
+                                       uint8_t *out, size_t out_cap, char *err,
+                                       size_t err_cap);
 
 #ifdef __cplusplus
 }

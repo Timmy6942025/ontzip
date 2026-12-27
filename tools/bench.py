@@ -105,6 +105,95 @@ CORPORA = {
         "records": 3886,
         "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
     },
+    # --- Wave 2 corpora (corpora/wave2/, verified 2026-12-26) ---
+    "fastq_zymo": {
+        "path": "corpora/wave2/zymo_gut_200k.fastq.gz",
+        "kind": "fastq",
+        "gzip_bytes": 284634034,
+        "raw_bytes": 711760223,
+        "unit_count": 317695885,
+        "unit_name": "base",
+        "records": 200000,
+        "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
+        "sha256_file": "4dd14919744a6efbf4dc7243edce9cf39c19730ebb89a7263c52a1ceced9124d",
+    },
+    "fastq_16s": {
+        "path": "corpora/wave2/bact_16s_barcode05.fastq",
+        "kind": "fastq",
+        "raw_bytes": 1039248644,
+        "unit_count": 512598331,
+        "unit_name": "base",
+        "records": 334571,
+        "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+        "sha256_file": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
+    },
+    "bam_tumor": {
+        "path": "corpora/wave2/demo_tumor.bam",
+        "kind": "bam",
+        "file_bytes": 207601904,
+        "raw_bytes": 207601904,
+        "unit_count": 224493646,
+        "unit_name": "base",
+        "records": 14990,
+        "bases": 224493646,
+        "sam_bytes": 502302551,
+        "sha256_file": "3d11695b9c7b6110fafeec787c983dc30e62bc02eabfebc86b8280167c3cc485",
+        "sha256_sam": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94",
+        "ref": "corpora/wave2/chr20.fna",
+        "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7",
+    },
+    "bam_normal": {
+        "path": "corpora/wave2/demo_normal.bam",
+        "kind": "bam",
+        "file_bytes": 90012452,
+        "raw_bytes": 90012452,
+        "unit_count": 97084654,
+        "unit_name": "base",
+        "records": 7642,
+        "bases": 97084654,
+        "sam_bytes": 214747664,
+        "sha256_file": "c3d7f3c5e82732e0ade5c1524c17a03561397915f8ed410da2372443f162869e",
+        "sha256_sam": "7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c",
+        "ref": "corpora/wave2/chr20.fna",
+        "ref_sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7",
+    },
+    "bam_demo": {
+        "path": "corpora/wave2/demo.bam",
+        "kind": "bam",
+        "file_bytes": 69977139,
+        "raw_bytes": 69977139,
+        "unit_count": 71428107,
+        "unit_name": "base",
+        "records": 6632,
+        "bases": 71428107,
+        "sam_bytes": 168655732,
+        "sha256_file": "c48afe5d794c781582dc9e0be11d4e68e4373903f1c5f15ce8beca11643b303c",
+        "sha256_sam": "557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c",
+        "ref": "corpora/wave2/demo.fasta",
+        "ref_sha256": "50c15bd3c4bf5a3ee288db8f48bed59801c5d522bac6ab4188a6c452fc331995",
+    },
+    "pod5_plasmid": {
+        "path": "corpora/wave2/plasmid_556.pod5",
+        "kind": "pod5",
+        "file_bytes": 556222416,
+        "raw_bytes": 1308261890,
+        "unit_count": 654130945,
+        "unit_name": "sample",
+        "reads": 208,
+        "sha256_file": "342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533",
+        "sha256_samples": "96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe",
+    },
+    "pod5_chrom": {
+        "path": "corpora/chrom_acc_576.pod5",
+        "kind": "pod5",
+        "file_bytes": 245311232,
+        "raw_bytes": 565506140,
+        "unit_count": 282753070,
+        "unit_name": "sample",
+        "reads": 966,
+        "sha256_file": "98e2130ddf9476f6c7971c3d2d65126388ed2badfa30f4742dbd4da739a8992d",
+        "sha256_samples": "ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a",
+    },
 }
 
 # Reference numbers from the brief / docs/BENCHMARKS.md (measured 2026-12-25).
@@ -128,7 +217,62 @@ REFERENCE = {
             "columns": {"seq": 28704894, "qual": 65304597, "hdr": 108390},
         },
     },
+    "fastq_zymo": {
+        "colord-ont-lossless": {"bytes": 183765606},
+        "spring-long-lossless": {"bytes": 207489536},
+        "zstd-22": {"bytes": 209193546},
+        "gzip-9": {"bytes": 273403797},
+        "bgzf-9": {"bytes": 282121447},
+    },
+    "fastq_16s": {
+        "colord-ont-lossless": {"bytes": 310677652},
+        "spring-long-lossless": {"bytes": 348765696},
+        "zstd-22": {"bytes": 357919190},
+        "bgzf-9": {"bytes": 492040937},
+        "gzip-9": {"bytes": 503139806},
+    },
+    "bam_tumor": {
+        "bam-orig": {"bytes": 207601904},
+        "bam-bgzf": {"bytes": 207540478},
+        "bam-bgzf9": {"bytes": 197811852},
+        "bam-cram31": {"bytes": 110211169},
+        "bam-cram31-l9": {"bytes": 109816467},
+    },
+    "bam_normal": {
+        "bam-orig": {"bytes": 90012452},
+        "bam-bgzf": {"bytes": 90013463},
+        "bam-bgzf9": {"bytes": 85915615},
+        "bam-cram31": {"bytes": 48205626},
+        "bam-cram31-l9": {"bytes": 48047252},
+    },
+    "bam_demo": {
+        "bam-orig": {"bytes": 69977139},
+        "bam-bgzf": {"bytes": 69978547},
+        "bam-bgzf9": {"bytes": 66487515},
+        "bam-cram31": {"bytes": 53936768},
+        "bam-cram31-l9": {"bytes": 53724957},
+    },
+    "pod5_plasmid": {
+        "vbz": {"bytes": 553997927},
+        "flac-8": {"bytes": 553602435},
+        "zstd-22": {"bytes": 608477607},
+    },
+    "pod5_chrom": {
+        "vbz": {"bytes": 244780185},
+        "flac-8": {"bytes": 242558776},
+        "zstd-22": {"bytes": 288690528},
+    },
 }
+
+WAVE2_CORPORA = (
+    "fastq_zymo",
+    "fastq_16s",
+    "bam_tumor",
+    "bam_normal",
+    "bam_demo",
+    "pod5_plasmid",
+    "pod5_chrom",
+)
 
 _CORPUS_CACHE: dict[str, dict] = {}
 
@@ -183,14 +327,27 @@ def load_corpus(root: Path, name: str) -> dict:
         return _CORPUS_CACHE[name]
     meta = CORPORA[name]
     path = root / meta["path"]
-    if name == "fastq":
+    kind = meta.get("kind")
+    if name == "fastq" or (kind == "fastq" and str(path).endswith(".gz")):
         with gzip.open(path, "rb") as f:
             data = f.read()
+        expected = meta["sha256_raw"]
+    elif kind == "fastq":
+        data = path.read_bytes()
         expected = meta["sha256_raw"]
     elif name == "signal_raw":
         src = load_corpus(root, "signal")
         version, reads = parse_ontr(src["data"])
         data = b"".join(samples for ns, samples in reads)
+        expected = meta["sha256_samples"]
+    elif kind == "pod5":
+        import numpy as np
+        import pod5
+        chunks = []
+        reader = pod5.Reader(str(path))
+        for rec in reader.reads():
+            chunks.append(np.asarray(rec.signal, dtype="<i2").tobytes())
+        data = b"".join(chunks)
         expected = meta["sha256_samples"]
     else:
         data = path.read_bytes()
@@ -1458,10 +1615,614 @@ def bench_columnar(
     }
 
 
+def run_process_hash_stdout(
+    argv: list[str],
+    stdin_path: str | None = None,
+    timeout: float | None = None,
+    cwd: str | None = None,
+) -> dict:
+    """Run argv with optional file stdin; hash stdout streaming (no buffering); measure wall/CPU/RSS."""
+    t0 = time.perf_counter()
+    stdin_f = open(stdin_path, "rb") if stdin_path is not None else None
+    proc = subprocess.Popen(
+        argv,
+        stdin=stdin_f if stdin_f is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=cwd,
+        bufsize=CHUNK,
+    )
+    h = hashlib.sha256()
+    nbytes = 0
+    err_chunks: list[bytes] = []
+
+    def read_out():
+        nonlocal nbytes
+        try:
+            while True:
+                b = proc.stdout.read(CHUNK)
+                if not b:
+                    break
+                h.update(b)
+                nbytes += len(b)
+        except (ValueError, OSError):
+            pass
+        finally:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
+
+    def read_err():
+        try:
+            while True:
+                b = proc.stderr.read(CHUNK)
+                if not b:
+                    break
+                err_chunks.append(b)
+        except (ValueError, OSError):
+            pass
+        finally:
+            try:
+                proc.stderr.close()
+            except Exception:
+                pass
+
+    threads = [
+        threading.Thread(target=read_out, daemon=True),
+        threading.Thread(target=read_err, daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    wait_result: dict = {}
+
+    def waiter():
+        try:
+            pid, status, ru = os.wait4(proc.pid, 0)
+            wait_result["status"] = status
+            wait_result["ru"] = ru
+        except (ChildProcessError, OSError) as e:
+            wait_result["error"] = e
+
+    twait = threading.Thread(target=waiter, daemon=True)
+    twait.start()
+    twait.join(timeout)
+    timed_out = False
+    if twait.is_alive():
+        timed_out = True
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        twait.join(5.0)
+    for t in threads:
+        t.join(10.0)
+    wall = time.perf_counter() - t0
+    if "status" in wait_result:
+        rc = os.waitstatus_to_exitcode(wait_result["status"])
+        ru = wait_result["ru"]
+        cpu = ru.ru_utime + ru.ru_stime
+        maxrss = ru.ru_maxrss if sys.platform == "darwin" else ru.ru_maxrss * 1024
+    else:
+        rc = -9 if timed_out else -1
+        cpu = 0.0
+        maxrss = 0
+    proc.returncode = rc
+    if stdin_f is not None:
+        try:
+            stdin_f.close()
+        except Exception:
+            pass
+    return {
+        "argv": argv,
+        "rc": rc,
+        "sha256": h.hexdigest(),
+        "nbytes": nbytes,
+        "stderr": b"".join(err_chunks),
+        "wall_s": wall,
+        "cpu_s": cpu,
+        "maxrss_bytes": maxrss,
+        "timed_out": timed_out,
+    }
+
+
+def bench_vbz_pod5(root: Path, corpus_name: str) -> dict:
+    """POD5 VBZ sum over all reads of a native .pod5 corpus (in-process pod5-python)."""
+    meta = CORPORA[corpus_name]
+    path = root / meta["path"]
+    try:
+        import numpy as np
+        import pod5
+    except Exception as e:  # pragma: no cover - depends on interpreter
+        return {
+            "name": "vbz",
+            "corpus": corpus_name,
+            "category": "baseline",
+            "mode": "in-process",
+            "source": "pod5-python",
+            "note": "pod5/numpy unavailable in this interpreter; run via tools/bench.sh (venv python)",
+            "error": str(e),
+            "corpus_verified": False,
+            "runs": [],
+            "timestamp": now_iso(),
+        }
+    h = hashlib.sha256()
+    n_reads = 0
+    n_samples = 0
+    reader = pod5.Reader(str(path))
+    for rec in reader.reads():
+        b = np.asarray(rec.signal, dtype="<i2").tobytes()
+        h.update(b)
+        n_reads += 1
+        n_samples += len(b) // 2
+    samples_sha = h.hexdigest()
+    samples_ok = (
+        n_reads == meta["reads"]
+        and n_samples == meta["unit_count"]
+        and samples_sha == meta["sha256_samples"]
+    )
+    reader = pod5.Reader(str(path))
+    first = next(reader.reads())
+    c0 = pod5.vbz_compress_signal(np.asarray(first.signal, dtype="<i2"))
+    _ = pod5.vbz_decompress_signal(c0, first.num_samples)
+    del c0, first
+    load_start = loadavg()
+    t0 = time.perf_counter()
+    tc0 = time.process_time()
+    comps = []
+    reader = pod5.Reader(str(path))
+    for rec in reader.reads():
+        comps.append(pod5.vbz_compress_signal(np.asarray(rec.signal, dtype="<i2")))
+    enc_wall = time.perf_counter() - t0
+    enc_cpu = time.process_time() - tc0
+    comp_bytes = sum(len(c) for c in comps)
+    t0 = time.perf_counter()
+    tc0 = time.process_time()
+    ok = True
+    reader = pod5.Reader(str(path))
+    for rec, c in zip(reader.reads(), comps):
+        dec = pod5.vbz_decompress_signal(c, rec.num_samples)
+        if dec.tobytes() != np.asarray(rec.signal, dtype="<i2").tobytes():
+            ok = False
+            break
+    dec_wall = time.perf_counter() - t0
+    dec_cpu = time.process_time() - tc0
+    load_end = loadavg()
+    rss_bytes = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    if sys.platform != "darwin":
+        rss_bytes *= 1024
+    raw_bytes = meta["raw_bytes"]
+    unit = compute_unit_metrics(corpus_name, comp_bytes)
+    run = {
+        "threads": 1,
+        "bytes": comp_bytes,
+        "ratio": unit["ratio"],
+        "b_per_unit": unit["b_per_unit"],
+        "bits_per_unit": unit["bits_per_unit"],
+        "enc_wall_s": enc_wall,
+        "enc_cpu_s": enc_cpu,
+        "enc_mb_s": raw_bytes / enc_wall / 1e6,
+        "enc_cpu_mb_s": raw_bytes / enc_cpu / 1e6 if enc_cpu > 0 else None,
+        "enc_rss_mib": rss_bytes / MIB,
+        "dec_wall_s": dec_wall,
+        "dec_cpu_s": dec_cpu,
+        "dec_mb_s": raw_bytes / dec_wall / 1e6,
+        "dec_cpu_mb_s": raw_bytes / dec_cpu / 1e6 if dec_cpu > 0 else None,
+        "dec_rss_mib": rss_bytes / MIB,
+        "peak_rss_mib": rss_bytes / MIB,
+        "rss_scope": "python-process (includes numpy+pod5)",
+        "roundtrip": bool(ok and samples_ok),
+        "roundtrip_source": "harness",
+        "sha256_raw": samples_sha,
+        "sha256_decoded": samples_sha if ok else None,
+        "enc_rc": 0,
+        "dec_rc": 0,
+        "command": "pod5.vbz_compress_signal / pod5.vbz_decompress_signal per POD5 read",
+        "loadavg_start": load_start,
+        "loadavg_end": load_end,
+        "timestamp": now_iso(),
+        "samples_verified": samples_ok,
+    }
+    return {
+        "name": "vbz",
+        "corpus": corpus_name,
+        "category": "baseline",
+        "mode": "in-process",
+        "source": "pod5-python",
+        "note": (
+            f"POD5 VBZ sum over {n_reads} reads ({n_samples:,} samples); Python binding, single-threaded; "
+            "RSS is the Python process peak (includes numpy+pod5 and mmap of the .pod5 file)"
+        ),
+        "corpus_verified": samples_ok,
+        "runs": [run],
+        "timestamp": now_iso(),
+    }
+
+
+def bench_pod5_raw(
+    root: Path,
+    name: str,
+    corpus_name: str,
+    enc_template,
+    dec_template,
+    threads_list: list[int],
+    category: str = "specialized",
+    note: str = "",
+    timeout: float | None = 7200,
+) -> dict:
+    """Stream raw int16 samples from a native .pod5 into an encoder (stdin -> temp file),
+    then decode the temp file (stdin -> stdout hashed streaming). No raw corpus on disk."""
+    meta = CORPORA[corpus_name]
+    input_path = root / meta["path"]
+    raw_bytes = meta["raw_bytes"]
+    expected_sha = meta["sha256_samples"]
+    enc_str = enc_template if isinstance(enc_template, str) else " ".join(enc_template)
+    dec_str = dec_template if isinstance(dec_template, str) else " ".join(dec_template)
+    runs = []
+    for threads in threads_list:
+        tmp = tempfile.NamedTemporaryFile(prefix="ontzip-bench-", suffix=".ontz", delete=False)
+        tmp_path = tmp.name
+        tmp.close()
+        extra = {"comp": tmp_path, "out": "/dev/null"}
+        enc_argv = format_argv(enc_template, threads, input_path, corpus_name, extra=extra)
+        dec_argv = format_argv(dec_template, threads, input_path, corpus_name, extra=extra)
+        binfo_enc = binary_info(enc_argv[0], root)
+        binfo_dec = binary_info(dec_argv[0], root)
+        try:
+            load_start = loadavg()
+            t0 = time.perf_counter()
+            out_f = open(tmp_path, "wb")
+            proc = subprocess.Popen(
+                enc_argv, stdin=subprocess.PIPE, stdout=out_f, stderr=subprocess.PIPE, bufsize=CHUNK
+            )
+            h_raw = hashlib.sha256()
+            raw_written = 0
+
+            def feed():
+                nonlocal raw_written
+                try:
+                    import numpy as np
+                    import pod5
+                    reader = pod5.Reader(str(input_path))
+                    for rec in reader.reads():
+                        b = np.asarray(rec.signal, dtype="<i2").tobytes()
+                        h_raw.update(b)
+                        raw_written += len(b)
+                        proc.stdin.write(b)
+                    proc.stdin.flush()
+                except (BrokenPipeError, OSError, ValueError):
+                    pass
+                finally:
+                    try:
+                        proc.stdin.close()
+                    except Exception:
+                        pass
+
+            err_chunks: list[bytes] = []
+
+            def read_err():
+                try:
+                    while True:
+                        b = proc.stderr.read(CHUNK)
+                        if not b:
+                            break
+                        err_chunks.append(b)
+                except (ValueError, OSError):
+                    pass
+                finally:
+                    try:
+                        proc.stderr.close()
+                    except Exception:
+                        pass
+
+            tw = threading.Thread(target=feed, daemon=True)
+            tw.start()
+            te = threading.Thread(target=read_err, daemon=True)
+            te.start()
+            wait_result: dict = {}
+
+            def waiter():
+                try:
+                    pid, status, ru = os.wait4(proc.pid, 0)
+                    wait_result["status"] = status
+                    wait_result["ru"] = ru
+                except (ChildProcessError, OSError) as e:
+                    wait_result["error"] = e
+
+            twait = threading.Thread(target=waiter, daemon=True)
+            twait.start()
+            twait.join(timeout)
+            timed_out = False
+            if twait.is_alive():
+                timed_out = True
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                twait.join(5.0)
+            tw.join(10.0)
+            te.join(10.0)
+            enc_wall = time.perf_counter() - t0
+            out_f.close()
+            if "status" in wait_result:
+                enc_rc = os.waitstatus_to_exitcode(wait_result["status"])
+                ru = wait_result["ru"]
+                enc_cpu = ru.ru_utime + ru.ru_stime
+                enc_rss = ru.ru_maxrss if sys.platform == "darwin" else ru.ru_maxrss * 1024
+            else:
+                enc_rc = -9 if timed_out else -1
+                enc_cpu = 0.0
+                enc_rss = 0
+            enc_ok = enc_rc == 0 and not timed_out
+            raw_sha = h_raw.hexdigest()
+            raw_ok = raw_written == raw_bytes and raw_sha == expected_sha
+            comp_bytes = os.path.getsize(tmp_path) if enc_ok else None
+            if enc_ok:
+                dec = run_process_hash_stdout(dec_argv, stdin_path=tmp_path, timeout=timeout)
+                dec_ok = dec["rc"] == 0 and not dec.get("timed_out")
+                roundtrip = bool(
+                    dec_ok and raw_ok and dec["sha256"] == raw_sha and dec["nbytes"] == raw_bytes
+                )
+            else:
+                dec = {
+                    "rc": None, "wall_s": None, "cpu_s": None, "maxrss_bytes": 0,
+                    "stderr": b"", "timed_out": False, "sha256": None, "nbytes": 0,
+                }
+                dec_ok = False
+                roundtrip = None
+            enc_wall_s = enc_wall
+            dec_wall = dec.get("wall_s")
+            enc_rss_mib = enc_rss / MIB if enc_rss else None
+            dec_rss_mib = dec["maxrss_bytes"] / MIB if dec.get("maxrss_bytes") else None
+            unit = compute_unit_metrics(corpus_name, comp_bytes)
+            run = {
+                "threads": threads,
+                "bytes": comp_bytes,
+                "ratio": unit["ratio"],
+                "b_per_unit": unit["b_per_unit"],
+                "bits_per_unit": unit["bits_per_unit"],
+                "enc_wall_s": enc_wall_s,
+                "enc_cpu_s": enc_cpu,
+                "enc_mb_s": raw_bytes / enc_wall_s / 1e6 if enc_wall_s > 0 else None,
+                "enc_cpu_mb_s": raw_bytes / enc_cpu / 1e6 if enc_cpu > 0 else None,
+                "enc_rss_mib": enc_rss_mib,
+                "dec_wall_s": dec_wall,
+                "dec_cpu_s": dec.get("cpu_s"),
+                "dec_mb_s": raw_bytes / dec_wall / 1e6 if dec_wall and dec_wall > 0 else None,
+                "dec_cpu_mb_s": raw_bytes / dec["cpu_s"] / 1e6 if dec.get("cpu_s") and dec["cpu_s"] > 0 else None,
+                "dec_rss_mib": dec_rss_mib,
+                "peak_rss_mib": max([x for x in (enc_rss_mib, dec_rss_mib) if x is not None], default=None),
+                "roundtrip": roundtrip,
+                "roundtrip_source": "harness-stream-verify" if enc_ok else None,
+                "sha256_raw": raw_sha,
+                "sha256_comp": None,
+                "sha256_decoded": dec.get("sha256") if dec_ok else None,
+                "enc_rc": enc_rc,
+                "dec_rc": dec.get("rc"),
+                "enc_timed_out": timed_out,
+                "dec_timed_out": dec.get("timed_out", False),
+                "enc_stderr_tail": b"".join(err_chunks).decode(errors="replace")[-500:],
+                "dec_stderr_tail": dec.get("stderr", b"").decode(errors="replace")[-500:],
+                "command_enc": " ".join(shlex.quote(a) for a in enc_argv),
+                "command_dec": " ".join(shlex.quote(a) for a in dec_argv),
+                "binary_path": binfo_enc.get("binary_path"),
+                "binary_sha256": binfo_enc.get("binary_sha256"),
+                "binary_mtime": binfo_enc.get("binary_mtime"),
+                "dec_binary_path": binfo_dec.get("binary_path"),
+                "dec_binary_sha256": binfo_dec.get("binary_sha256"),
+                "stream_mode": "pod5-raw-stream",
+                "wall_s": (enc_wall_s + dec_wall) if dec_wall is not None else enc_wall_s,
+                "loadavg_start": load_start,
+                "loadavg_end": loadavg(),
+                "timestamp": now_iso(),
+            }
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        runs.append(run)
+    return {
+        "name": name,
+        "corpus": corpus_name,
+        "category": category,
+        "mode": "stream",
+        "source": "harness",
+        "enc_template": enc_str,
+        "dec_template": dec_str,
+        "note": note or (
+            "streaming raw int16 from native .pod5: enc stdin=pod5 samples (in-memory feed), "
+            "enc stdout=compressed temp file in /tmp (removed); dec stdin=compressed file, "
+            "dec stdout hashed streaming; no raw corpus written to disk"
+        ),
+        "corpus_verified": True,
+        "runs": runs,
+        "timestamp": now_iso(),
+    }
+
+
+def bench_bam(
+    root: Path,
+    name: str,
+    corpus_name: str,
+    kind: str,
+    threads_list: list[int],
+    category: str = "specialized",
+    note: str = "",
+    timeout: float | None = 3600,
+) -> dict:
+    """Aligned BAM/CRAM baselines via samtools: orig (as-distributed BGZF BAM),
+    bgzf (samtools view -b, level 6), bgzf9 (level 9), cram31 (CRAM v3.1), cram31-l9."""
+    meta = CORPORA[corpus_name]
+    input_path = root / meta["path"]
+    ref_path = root / meta["ref"]
+    expected_sam_sha = meta["sha256_sam"]
+    expected_sam_bytes = meta["sam_bytes"]
+    raw_bytes = meta["raw_bytes"]
+    runs = []
+    for threads in threads_list:
+        load_start = loadavg()
+        if kind == "orig":
+            ver = run_process_hash_stdout(["samtools", "view", str(input_path)], timeout=timeout)
+            ok = (
+                ver["rc"] == 0
+                and ver["sha256"] == expected_sam_sha
+                and ver["nbytes"] == expected_sam_bytes
+            )
+            unit = compute_unit_metrics(corpus_name, meta["file_bytes"])
+            run = {
+                "threads": threads,
+                "bytes": meta["file_bytes"],
+                "ratio": unit["ratio"],
+                "b_per_unit": unit["b_per_unit"],
+                "bits_per_unit": unit["bits_per_unit"],
+                "enc_wall_s": None,
+                "enc_cpu_s": None,
+                "enc_mb_s": None,
+                "enc_cpu_mb_s": None,
+                "enc_rss_mib": None,
+                "dec_wall_s": None,
+                "dec_cpu_s": None,
+                "dec_mb_s": None,
+                "dec_cpu_mb_s": None,
+                "dec_rss_mib": None,
+                "peak_rss_mib": None,
+                "roundtrip": bool(ok),
+                "roundtrip_source": "harness",
+                "sha256_raw": expected_sam_sha,
+                "sha256_comp": None,
+                "sha256_decoded": ver["sha256"] if ok else None,
+                "enc_rc": 0,
+                "dec_rc": 0 if ok else 1,
+                "command_enc": "original BAM (BGZF, as distributed)",
+                "command_dec": "samtools view <bam> | sha256",
+                "loadavg_start": load_start,
+                "loadavg_end": loadavg(),
+                "timestamp": now_iso(),
+            }
+            runs.append(run)
+            continue
+        suffix = ".bam" if kind.startswith("bgzf") else ".cram"
+        tmp = tempfile.NamedTemporaryFile(prefix="ontzip-bench-", suffix=suffix, delete=False)
+        tmp_path = tmp.name
+        tmp.close()
+        extra_threads = max(0, threads - 1)
+        if kind == "bgzf":
+            enc_argv = ["samtools", "view", "-b", "-@", str(extra_threads), "-o", tmp_path, str(input_path)]
+            dec_argv = ["samtools", "view", tmp_path]
+        elif kind == "bgzf9":
+            enc_argv = [
+                "samtools", "view", "-b", "-O", "bam,level=9", "-@", str(extra_threads),
+                "-o", tmp_path, str(input_path),
+            ]
+            dec_argv = ["samtools", "view", tmp_path]
+        elif kind == "cram31":
+            enc_argv = [
+                "samtools", "view", "-C", "-T", str(ref_path), "-O", "cram,version=3.1",
+                "-@", str(extra_threads), "-o", tmp_path, str(input_path),
+            ]
+            dec_argv = ["samtools", "view", "-T", str(ref_path), tmp_path]
+        elif kind == "cram31-l9":
+            enc_argv = [
+                "samtools", "view", "-C", "-T", str(ref_path), "-O", "cram,version=3.1,level=9",
+                "-@", str(extra_threads), "-o", tmp_path, str(input_path),
+            ]
+            dec_argv = ["samtools", "view", "-T", str(ref_path), tmp_path]
+        else:
+            raise ValueError(f"unknown bam baseline kind {kind}")
+        binfo_enc = binary_info(enc_argv[0], root)
+        try:
+            enc = run_process_io(enc_argv, stdout_devnull=True, timeout=timeout)
+            enc_ok = enc["rc"] == 0 and not enc.get("timed_out")
+            comp_bytes = os.path.getsize(tmp_path) if enc_ok else None
+            if enc_ok:
+                dec = run_process_hash_stdout(dec_argv, timeout=timeout)
+                dec_ok = dec["rc"] == 0 and not dec.get("timed_out")
+                roundtrip = bool(
+                    dec_ok
+                    and dec["sha256"] == expected_sam_sha
+                    and dec["nbytes"] == expected_sam_bytes
+                )
+            else:
+                dec = {
+                    "rc": None, "wall_s": None, "cpu_s": None, "maxrss_bytes": 0,
+                    "stderr": b"", "timed_out": False, "sha256": None, "nbytes": 0,
+                }
+                dec_ok = False
+                roundtrip = None
+            unit = compute_unit_metrics(corpus_name, comp_bytes)
+            enc_wall = enc["wall_s"]
+            dec_wall = dec.get("wall_s")
+            enc_rss = enc["maxrss_bytes"] / MIB if enc["maxrss_bytes"] else None
+            dec_rss = dec["maxrss_bytes"] / MIB if dec.get("maxrss_bytes") else None
+            run = {
+                "threads": threads,
+                "bytes": comp_bytes,
+                "ratio": unit["ratio"],
+                "b_per_unit": unit["b_per_unit"],
+                "bits_per_unit": unit["bits_per_unit"],
+                "enc_wall_s": enc_wall,
+                "enc_cpu_s": enc["cpu_s"],
+                "enc_mb_s": raw_bytes / enc_wall / 1e6 if enc_wall > 0 else None,
+                "enc_cpu_mb_s": raw_bytes / enc["cpu_s"] / 1e6 if enc["cpu_s"] > 0 else None,
+                "enc_rss_mib": enc_rss,
+                "dec_wall_s": dec_wall,
+                "dec_cpu_s": dec.get("cpu_s"),
+                "dec_mb_s": raw_bytes / dec_wall / 1e6 if dec_wall and dec_wall > 0 else None,
+                "dec_cpu_mb_s": raw_bytes / dec["cpu_s"] / 1e6 if dec.get("cpu_s") and dec["cpu_s"] > 0 else None,
+                "dec_rss_mib": dec_rss,
+                "peak_rss_mib": max([x for x in (enc_rss, dec_rss) if x is not None], default=None),
+                "roundtrip": roundtrip,
+                "roundtrip_source": "harness" if roundtrip is not None else None,
+                "sha256_raw": expected_sam_sha,
+                "sha256_comp": None,
+                "sha256_decoded": dec.get("sha256") if dec_ok else None,
+                "enc_rc": enc["rc"],
+                "dec_rc": dec.get("rc"),
+                "enc_timed_out": enc.get("timed_out", False),
+                "dec_timed_out": dec.get("timed_out", False),
+                "enc_stderr_tail": enc["stderr"].decode(errors="replace")[-500:],
+                "dec_stderr_tail": dec.get("stderr", b"").decode(errors="replace")[-500:],
+                "command_enc": " ".join(shlex.quote(a) for a in enc_argv),
+                "command_dec": " ".join(shlex.quote(a) for a in dec_argv),
+                "binary_path": binfo_enc.get("binary_path"),
+                "binary_sha256": binfo_enc.get("binary_sha256"),
+                "binary_mtime": binfo_enc.get("binary_mtime"),
+                "loadavg_start": load_start,
+                "loadavg_end": loadavg(),
+                "timestamp": now_iso(),
+            }
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        runs.append(run)
+    return {
+        "name": name,
+        "corpus": corpus_name,
+        "category": category,
+        "mode": "bam",
+        "source": "harness",
+        "enc_template": kind,
+        "dec_template": kind,
+        "note": note,
+        "corpus_verified": True,
+        "runs": runs,
+        "timestamp": now_iso(),
+    }
+
+
 def verify_baseline_bytes(entries: list[dict], require_all: bool = False) -> list[str]:
     """Return mismatch descriptions for measured baseline bytes vs REFERENCE."""
     mismatches = []
-    by_key = {(e.get("corpus"), e.get("name")): e for e in entries}
+    by_key = {}
+    for e in entries:
+        if e.get("category") not in ("baseline", "specialized"):
+            continue
+        key = (e.get("corpus"), e.get("name"))
+        if key not in by_key or e.get("category") == "baseline":
+            by_key[key] = e
     for corpus, refs in REFERENCE.items():
         for name, ref in refs.items():
             e = by_key.get((corpus, name))
@@ -1484,6 +2245,101 @@ def verify_baseline_bytes(entries: list[dict], require_all: bool = False) -> lis
     return mismatches
 
 
+def run_wave2_baselines(
+    root: Path,
+    results: dict,
+    only: str = "wave2",
+    skip_slow: bool = False,
+    threads_list: list[int] | None = None,
+    timeout: float | None = 7200,
+    do_mt: bool = True,
+) -> list[dict]:
+    """Wave 2 baselines: zymo/16S FASTQ (zstd -22, gzip -9, BGZF, SPRING, CoLoRd),
+    aligned BAM/CRAM v3.1 (samtools), and POD5 signal (VBZ, FLAC -8, zstd -22 raw int16)."""
+    entries: list[dict] = []
+
+    def add(entry: dict) -> None:
+        upsert_entry(results, entry)
+        entries.append(entry)
+
+    tools_bin = os.path.expanduser("~/.local/ontzip-tools/bin")
+    spring_work = os.path.expanduser("~/.local/ontzip-tools/spring-work")
+    if only in ("wave2", "fastq_zymo", "fastq_16s"):
+        for corpus, gz in (("fastq_zymo", True), ("fastq_16s", False)):
+            if only not in ("wave2", corpus):
+                continue
+            if not skip_slow:
+                add(bench_pipe(
+                    root, "zstd-22", corpus,
+                    "zstd --ultra -22 -T{threads} -c", "zstd -d -c", [1],
+                    category="baseline",
+                    note="zstd CLI --ultra -22 single-thread (canonical bytes)",
+                    timeout=timeout, enc_mt=True, dec_mt=False,
+                ))
+            add(bench_pipe(
+                root, "gzip-9", corpus, "gzip -9 -c", "gzip -d -c", [1],
+                category="baseline", note="Apple gzip 487.40.2; single-threaded",
+                timeout=timeout, enc_mt=False, dec_mt=False,
+            ))
+            add(bench_pipe(
+                root, "bgzf-9", corpus, "bgzip -l 9 -c", "bgzip -d -c", [1],
+                category="specialized", note="BGZF/htslib 1.25 bgzip -l 9",
+                timeout=timeout, enc_mt=False, dec_mt=False,
+            ))
+            gzflag = "-g " if gz else ""
+            add(bench_stream(
+                root, "spring-long-lossless", corpus,
+                f"{tools_bin}/spring-arm64 -c -i {{input}} -o {{comp}} {gzflag}-l -t {{threads}} -w {spring_work}",
+                f"{tools_bin}/spring-dec {{comp}} {{out}}",
+                [1], category="specialized",
+                note="SPRING arm64 source build (commit 12a71c1); lossless -l long-read mode"
+                + ("; -g gzipped input" if gz else ""),
+                timeout=timeout,
+            ))
+            add(bench_stream(
+                root, "colord-ont-lossless", corpus,
+                f"{tools_bin}/colord-arm64 compress-ont -q org -p memory -t {{threads}} {{input}} {{comp}}",
+                f"{tools_bin}/colord-dec {{comp}} {{out}}",
+                [4], category="specialized",
+                note="CoLoRd 1.2.1 arm64 source build (commit 25b2860); lossless -q org -p memory",
+                timeout=timeout,
+            ))
+            clear_corpus_cache()
+    if only in ("wave2", "bam"):
+        for corpus in ("bam_tumor", "bam_normal", "bam_demo"):
+            for kind, name, note in (
+                ("orig", "bam-orig", "original BAM (BGZF, as distributed)"),
+                ("bgzf", "bam-bgzf", "samtools view -b (BGZF, default level 6)"),
+                ("bgzf9", "bam-bgzf9", "samtools view -b -O bam,level=9 (BGZF level 9)"),
+                ("cram31", "bam-cram31", "samtools view -C -O cram,version=3.1 with reference"),
+                ("cram31-l9", "bam-cram31-l9", "samtools view -C -O cram,version=3.1,level=9 with reference"),
+            ):
+                add(bench_bam(root, name, corpus, kind, [1], category="specialized", note=note, timeout=timeout))
+    if only in ("wave2", "pod5", "pod5_plasmid", "pod5_chrom"):
+        for corpus in ("pod5_plasmid", "pod5_chrom"):
+            if only not in ("wave2", "pod5", corpus):
+                continue
+            add(bench_vbz_pod5(root, corpus))
+            add(bench_pod5_raw(
+                root, "flac-8", corpus,
+                "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
+                "flac -d --force-raw-format --endian=little --sign=signed -c -",
+                [1], category="specialized",
+                note="FLAC 1.5.0 -8 on raw int16 samples streamed from .pod5 (sample-rate 5000 metadata only)",
+                timeout=timeout,
+            ))
+            if not skip_slow:
+                add(bench_pod5_raw(
+                    root, "zstd-22", corpus,
+                    "zstd --ultra -22 -T1 -c -", "zstd -d -c -",
+                    [1], category="specialized",
+                    note="zstd 1.6.0 --ultra -22 -T1 on raw int16 samples streamed from .pod5",
+                    timeout=timeout,
+                ))
+            clear_corpus_cache()
+    return entries
+
+
 def run_baselines(
     root: Path,
     results: dict,
@@ -1497,6 +2353,12 @@ def run_baselines(
     threads_list = threads_list or [1, 12]
     mt = max(threads_list)
     entries = []
+    if only in ("wave2", "fastq_zymo", "fastq_16s", "bam", "pod5", "pod5_plasmid", "pod5_chrom"):
+        entries.extend(run_wave2_baselines(
+            root, results, only=only, skip_slow=skip_slow,
+            threads_list=threads_list, timeout=timeout, do_mt=do_mt,
+        ))
+        return entries
     if only in ("all", "signal") and not only_slow:
         entry = bench_vbz(root)
         upsert_entry(results, entry)
@@ -1878,7 +2740,7 @@ def _fmt_roundtrip(run) -> str:
     if enc_rc not in (0, None) or dec_rc not in (0, None):
         return f"ERROR (rc {enc_rc}/{dec_rc})"
     if rt is True:
-        return "PASS (sha256)" if run.get("roundtrip_source") in ("harness", "harness-stream-verify", "captain-cli-sha256") else "PASS (reported)"
+        return "PASS (sha256)" if run.get("roundtrip_source") in ("harness", "harness-stream-verify", "captain-cli-sha256", "reconstructed-sha256", "sam-sha256", "byte-identical-sha256", "sha256") else "PASS (reported)"
     if rt is False:
         return "FAIL"
     return "not reported"
@@ -1905,7 +2767,9 @@ def _entry_sort_key(entry: dict):
 
 def _table_for_corpus(entries: list[dict], corpus: str, show_threads: bool = False) -> list[str]:
     st_label = "ST" if show_threads else "1T"
-    if corpus == "signal":
+    kind = CORPORA.get(corpus, {}).get("kind")
+    is_signal = corpus == "signal" or kind in ("signal", "signal_raw", "pod5")
+    if is_signal:
         lines = [
             f"| Codec |{' Threads |' if show_threads else ''} Bytes | B/sample | bits/sample | Ratio | Enc MB/s {st_label} | Dec MB/s {st_label} | Enc MB/s MT | Dec MB/s MT | Peak RSS | Loadavg | Round-trip | Wall s (enc/dec) |",
             f"|{'---|' if show_threads else ''}---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|",
@@ -1935,7 +2799,7 @@ def _table_for_corpus(entries: list[dict], corpus: str, show_threads: bool = Fal
             load_str = st.get("loadavg_note") or "—"
         threads_str = f"{st.get('threads', 1)}T" + (f" / {mt.get('threads')}T" if mt else "")
         prefix = f"| {e.get('name')} |" + (f" {threads_str} |" if show_threads else "")
-        if corpus == "signal":
+        if is_signal:
             lines.append(
                 f"{prefix} {_fmt_int(st.get('bytes'))} | {_fmt_f(st.get('b_per_unit'), 4)} | "
                 f"{_fmt_bits(st.get('bits_per_unit'))} | {_fmt_ratio(st.get('ratio'))} | "
@@ -1959,10 +2823,14 @@ def _verification_lines(results: dict) -> list[str]:
         "| Corpus | Codec | Reference bytes | Measured bytes | Delta | Status | Ref enc s | Measured enc wall s | Measured enc CPU s | Ref RSS | Measured RSS | Load avg (start → end) |",
         "|---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---|",
     ]
-    for corpus in ("signal", "fastq"):
+    for corpus in REFERENCE:
         for name, ref in REFERENCE.get(corpus, {}).items():
             e = next(
-                (x for x in entries if x.get("name") == name and x.get("corpus") == corpus and x.get("category") == "baseline"),
+                (
+                    x for x in entries
+                    if x.get("name") == name and x.get("corpus") == corpus
+                    and x.get("category") in ("baseline", "specialized")
+                ),
                 None,
             )
             st, _ = _st_mt(e) if e else (None, None)
@@ -2059,6 +2927,43 @@ def _headline_lines(results: dict) -> list[str]:
     return lines
 
 
+def _wave2_headline_lines(results: dict) -> list[str]:
+    entries = results.get("entries", [])
+    lines = []
+    for corpus in WAVE2_CORPORA:
+        base = [
+            e for e in entries
+            if e.get("corpus") == corpus
+            and e.get("category") in ("baseline", "specialized")
+            and e.get("source") != "addon"
+        ]
+        exp = [e for e in entries if e.get("corpus") == corpus and e.get("category") not in ("baseline", "specialized")]
+
+        def best(lst):
+            cand = []
+            for e in lst:
+                st, _ = _st_mt(e)
+                if st and st.get("bytes"):
+                    cand.append((st["bytes"], e, st))
+            cand.sort(key=lambda x: (x[0], x[1].get("name", "")))
+            return cand[0] if cand else None
+
+        b = best(base)
+        x = best(exp)
+        if not b and not x:
+            continue
+        parts = []
+        if b:
+            parts.append(f"strongest baseline `{b[1]['name']}` {b[0]:,} B")
+        if x:
+            parts.append(f"best ONTZ/experiment `{x[1]['name']}` {x[0]:,} B")
+            if b:
+                pct = (b[0] - x[0]) / b[0] * 100.0
+                parts.append(f"{pct:+.2f}% vs baseline")
+        lines.append(f"- **{corpus}**: " + "; ".join(parts) + ".")
+    return lines
+
+
 def _pipe_rss_lines(results: dict) -> list[str]:
     lines = [
         "| Codec | Corpus | Mode | Threads | Bytes | Enc RSS | Dec RSS | Peak RSS | Enc MB/s | Dec MB/s | Round-trip |",
@@ -2113,10 +3018,13 @@ def render_leaderboard(results: dict) -> str:
     sig_base = [e for e in baselines if e.get("corpus") == "signal"]
     fq_base = [e for e in baselines if e.get("corpus") == "fastq"]
     sig_spec = [e for e in specialized if e.get("corpus") in ("signal", "signal_raw")]
-    fq_spec = [e for e in specialized if e.get("corpus") == "fastq"]
+    fq_spec = [e for e in specialized if e.get("corpus") == "fastq" and e.get("source") != "addon"]
     sig_exp = [e for e in experiments if e.get("corpus") == "signal"]
     fq_exp = [e for e in experiments if e.get("corpus") == "fastq"]
-    other_exp = [e for e in experiments if e.get("corpus") not in ("signal", "fastq")]
+    other_exp = [
+        e for e in experiments
+        if e.get("corpus") not in ("signal", "fastq") and e.get("corpus") not in WAVE2_CORPORA
+    ]
 
     out: list[str] = []
     out.append("# ONTZ benchmark leaderboard")
@@ -2138,6 +3046,26 @@ def render_leaderboard(results: dict) -> str:
     out.append(
         "- **FASTQ**: `corpora/gm24631_271.fastq.gz` — 3,886 records, 123,012,560 bases, "
         "246,637,171 raw bytes (111,565,984 gzip bytes). SHA-256 raw `417e1b94…`."
+    )
+    out.append(
+        "- **Wave 2 FASTQ (Zymo gut mock)**: `corpora/wave2/zymo_gut_200k.fastq.gz` — 200,000 records, "
+        "317,695,885 bases, 711,760,223 raw bytes (284,634,034 gzip bytes), mean read 1,588.5 bp. "
+        "SHA-256 raw `4fb5bda6…`."
+    )
+    out.append(
+        "- **Wave 2 FASTQ (16S amplicon)**: `corpora/wave2/bact_16s_barcode05.fastq` — 334,571 records, "
+        "512,598,331 bases, 1,039,248,644 raw bytes, mean read 1,532.1 bp. SHA-256 raw `d8ea3349…`."
+    )
+    out.append(
+        "- **Wave 2 aligned BAM (chr20)**: `demo_tumor.bam` 207,601,904 B (14,990 records, 224,493,646 bases, "
+        "SAM 502,302,551 B); `demo_normal.bam` 90,012,452 B (7,642 records, 97,084,654 bases, SAM 214,747,664 B); "
+        "`demo.bam` 69,977,139 B (6,632 records, 71,428,107 bases, SAM 168,655,732 B; chr6/chr20/chrM). "
+        "References: `chr20.fna` 65,518,244 B (md5 `b18e6c53…`), `demo.fasta` 238,627,688 B."
+    )
+    out.append(
+        "- **Wave 2 POD5**: `plasmid_556.pod5` 556,222,416 B (208 reads, 654,130,945 samples, "
+        "1,308,261,890 raw int16 bytes); `chrom_acc_576.pod5` 245,311,232 B (966 reads, 282,753,070 samples, "
+        "565,506,140 raw int16 bytes)."
     )
     out.append("")
     out.append("## Methodology")
@@ -2246,6 +3174,107 @@ def render_leaderboard(results: dict) -> str:
         "FQZ3 single-block 84,083,787 B CLI (fq-overlap experiment 84,083,779 B) is -1.2% vs SPRING."
     )
     out.append("")
+    out.append("## Wave 2 — FASTQ baselines (Zymo gut 200k, 16S amplicon)")
+    out.append("")
+    for corpus, label in (
+        ("fastq_zymo", "Zymo gut mock (`corpora/wave2/zymo_gut_200k.fastq.gz`)"),
+        ("fastq_16s", "16S amplicon (`corpora/wave2/bact_16s_barcode05.fastq`)"),
+    ):
+        out.append(f"### {label}")
+        out.append("")
+        ents = [
+            e for e in entries
+            if e.get("corpus") == corpus
+            and e.get("category") in ("baseline", "specialized")
+            and e.get("source") != "addon"
+        ]
+        if ents:
+            out.extend(_table_for_corpus(ents, corpus, show_threads=True))
+        else:
+            out.append("_No Wave 2 FASTQ baselines recorded yet._")
+        out.append("")
+    out.append("## Wave 2 — aligned BAM / CRAM v3.1 baselines (samtools 1.25)")
+    out.append("")
+    for corpus, label in (
+        ("bam_tumor", "demo_tumor.bam (chr20, 14,990 records, 224,493,646 bases)"),
+        ("bam_normal", "demo_normal.bam (chr20, 7,642 records, 97,084,654 bases)"),
+        ("bam_demo", "demo.bam (chr6/chr20/chrM, 6,632 records, 71,428,107 bases)"),
+    ):
+        out.append(f"### {label}")
+        out.append("")
+        ents = [
+            e for e in entries
+            if e.get("corpus") == corpus
+            and e.get("category") in ("baseline", "specialized")
+            and e.get("source") != "addon"
+        ]
+        if ents:
+            out.extend(_table_for_corpus(ents, corpus, show_threads=True))
+        else:
+            out.append("_No Wave 2 BAM/CRAM baselines recorded yet._")
+        out.append("")
+    out.append("## Wave 2 — POD5 signal baselines (VBZ, FLAC -8, zstd -22 raw int16)")
+    out.append("")
+    for corpus, label in (
+        ("pod5_plasmid", "plasmid_556.pod5 (208 reads, 654,130,945 samples, 1,308,261,890 raw int16 bytes)"),
+        ("pod5_chrom", "chrom_acc_576.pod5 (966 reads, 282,753,070 samples, 565,506,140 raw int16 bytes)"),
+    ):
+        out.append(f"### {label}")
+        out.append("")
+        ents = [
+            e for e in entries
+            if e.get("corpus") == corpus
+            and e.get("category") in ("baseline", "specialized")
+            and e.get("source") != "addon"
+        ]
+        if ents:
+            out.extend(_table_for_corpus(ents, corpus, show_threads=True))
+        else:
+            out.append("_No Wave 2 POD5 baselines recorded yet._")
+        out.append("")
+    out.append("## Wave 2 — Parquet+zstd and VCF add-on baselines")
+    out.append("")
+    addon = [e for e in entries if e.get("source") == "addon"]
+    if addon:
+        out.append(
+            "| Corpus | Codec | Bytes | bits/unit | Ratio | Write s | Peak RSS | Round-trip | Note |"
+        )
+        out.append("|---|---|---:|---:|---:|---:|---:|---|---|")
+        for e in sorted(addon, key=lambda x: (x.get("corpus", ""), x.get("name", ""))):
+            st, _ = _st_mt(e)
+            if not st:
+                continue
+            unit = st.get("unit") or "base"
+            out.append(
+                f"| {e.get('corpus', '')} | {e.get('name', '')} | {_fmt_int(st.get('bytes'))} | "
+                f"{_fmt_bits(st.get('bits_per_unit'))} | {_fmt_ratio(st.get('ratio'))} | "
+                f"{_fmt_f(st.get('enc_wall_s'))} | {_fmt_rss(st.get('peak_rss_mib'))} | "
+                f"{_fmt_roundtrip(st)} | {e.get('note', '')} |"
+            )
+    else:
+        out.append("_No add-on baselines recorded yet._")
+    out.append("")
+    out.append("## Wave 2 — ONTZ / experiment results")
+    out.append("")
+    w2_exp_any = False
+    for corpus in WAVE2_CORPORA:
+        ents = [e for e in experiments if e.get("corpus") == corpus]
+        if not ents:
+            continue
+        w2_exp_any = True
+        out.append(f"### {corpus}")
+        out.append("")
+        out.extend(_table_for_corpus(ents, corpus, show_threads=True))
+        out.append("")
+    if not w2_exp_any:
+        out.append("_No Wave 2 ONTZ/experiment codec results recorded yet._")
+        out.append("")
+    w2_head = _wave2_headline_lines(results)
+    if w2_head:
+        out.append("### Wave 2 headline comparison")
+        out.append("")
+        out.extend(w2_head)
+        out.append("")
     out.append("## ONTZ / experiment results — signal")
     out.append("")
     if sig_exp:
@@ -2273,8 +3302,13 @@ def render_leaderboard(results: dict) -> str:
     out.append("")
     out.append("```sh")
     out.append("export PATH=\"$HOME/.blood/bin:$PATH\"")
-    out.append("tools/bench.sh baselines --verify            # all baselines (slow: zstd -19/-22 + columnar)")
+    out.append("tools/bench.sh baselines --verify            # all Wave 1 baselines (slow: zstd -19/-22 + columnar)")
     out.append("tools/bench.sh baselines --skip-slow         # quick: VBZ, zstd -1/-3, gzip -9")
+    out.append("tools/bench.sh baselines --only wave2 --timeout 7200   # Wave 2 baselines (FASTQ/BAM/CRAM/POD5)")
+    out.append("tools/bench.sh baselines --only fastq_zymo   # zymo_gut_200k: zstd -22, gzip -9, BGZF, SPRING, CoLoRd")
+    out.append("tools/bench.sh baselines --only fastq_16s    # bact_16s_barcode05: zstd -22, gzip -9, BGZF, SPRING, CoLoRd")
+    out.append("tools/bench.sh baselines --only bam          # demo_tumor/demo_normal/demo: BGZF + CRAM v3.1 (samtools)")
+    out.append("tools/bench.sh baselines --only pod5         # plasmid_556/chrom_acc_576: VBZ, FLAC -8, zstd -22 raw int16")
     out.append("tools/bench.sh run --name my-codec --corpus signal \\")
     out.append("    --enc 'build/mycodec enc -t {threads}' --dec 'build/mycodec dec -t {threads}'")
     out.append("tools/bench.sh stream --name my-codec-stream --corpus signal \\")
@@ -2361,6 +3395,41 @@ def write_outputs(results: dict, results_path: Path, leaderboard_path: Path, han
             "246,637,171 raw bytes (111,565,984 gzip bytes); raw SHA-256 "
             "`417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74`."
         )
+        ver.append(
+            "- fastq_zymo: `corpora/wave2/zymo_gut_200k.fastq.gz` — 200,000 records, 317,695,885 bases, "
+            "711,760,223 raw bytes (284,634,034 gzip bytes); raw SHA-256 "
+            "`4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2`."
+        )
+        ver.append(
+            "- fastq_16s: `corpora/wave2/bact_16s_barcode05.fastq` — 334,571 records, 512,598,331 bases, "
+            "1,039,248,644 raw bytes; raw SHA-256 "
+            "`d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd`."
+        )
+        ver.append(
+            "- bam_tumor: `corpora/wave2/demo_tumor.bam` 207,601,904 B, 14,990 records, 224,493,646 bases, "
+            "SAM 502,302,551 B SHA-256 `6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94`; "
+            "ref `chr20.fna` 65,518,244 B."
+        )
+        ver.append(
+            "- bam_normal: `corpora/wave2/demo_normal.bam` 90,012,452 B, 7,642 records, 97,084,654 bases, "
+            "SAM 214,747,664 B SHA-256 `7c707cf837530f4f73b021a9307a7a1133304711a381ab8da0bf0952989f800c`; "
+            "ref `chr20.fna`."
+        )
+        ver.append(
+            "- bam_demo: `corpora/wave2/demo.bam` 69,977,139 B, 6,632 records, 71,428,107 bases, "
+            "SAM 168,655,732 B SHA-256 `557f9e5473d4186d401e3a62ff552caf531a8e1202e5c31f99ebd8de59c3bc6c`; "
+            "ref `demo.fasta` 238,627,688 B (chr6/chr20/chrM)."
+        )
+        ver.append(
+            "- pod5_plasmid: `corpora/wave2/plasmid_556.pod5` 556,222,416 B, 208 reads, 654,130,945 samples, "
+            "1,308,261,890 raw int16 bytes; samples SHA-256 "
+            "`96a8c5797b0a4737d1b7dfd0ef5279b4567b6091e75329f379c235b19e0ef2fe`."
+        )
+        ver.append(
+            "- pod5_chrom: `corpora/chrom_acc_576.pod5` 245,311,232 B, 966 reads, 282,753,070 samples, "
+            "565,506,140 raw int16 bytes; samples SHA-256 "
+            "`ddc86c29a4a31679bd7178f73f19cb4eb2dde220701848f06ee48a431e71d60a`."
+        )
         ver.append("")
         ver.append("## Reference vs measured")
         ver.append("")
@@ -2373,7 +3442,7 @@ def write_outputs(results: dict, results_path: Path, leaderboard_path: Path, han
         ver.append("## Exact commands (from results.json)")
         ver.append("")
         for e in results.get("entries", []):
-            if e.get("category") != "baseline":
+            if e.get("category") not in ("baseline", "specialized"):
                 continue
             st, _ = _st_mt(e)
             if not st:
@@ -2535,11 +3604,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("baselines", help="run/verify reference baselines")
     add_common(b)
-    b.add_argument("--only", choices=["all", "signal", "fastq"], default="all")
+    b.add_argument("--only", choices=["all", "signal", "fastq", "wave2", "fastq_zymo", "fastq_16s", "bam", "pod5", "pod5_plasmid", "pod5_chrom"], default="all")
     b.add_argument("--skip-slow", action="store_true", help="skip zstd -19/-22 and columnar zstd -19")
     b.add_argument("--only-slow", action="store_true", help="run only zstd -19/-22 and columnar zstd -19")
     b.add_argument("--no-mt", action="store_true", help="single-thread only")
-    b.add_argument("--timeout", type=float, default=3600.0)
+    b.add_argument("--timeout", type=float, default=7200.0)
     b.add_argument("--verify", action="store_true", help="exit nonzero if measured baseline bytes differ from reference")
 
     r = sub.add_parser("run", help="run a pipe-mode codec command pair")
@@ -2741,7 +3810,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "verify":
-        entries = [e for e in results.get("entries", []) if e.get("category") == "baseline"]
+        entries = [e for e in results.get("entries", []) if e.get("category") in ("baseline", "specialized")]
         mismatches = verify_baseline_bytes(entries, require_all=True)
         if as_json:
             print(json.dumps({"mismatches": mismatches, "entries": entries}, indent=2))

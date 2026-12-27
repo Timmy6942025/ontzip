@@ -1,0 +1,131 @@
+namespace ontzip.vcf_tests
+
+fn enc_dec(raw: [u8]) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } {
+    let comp = ontzip.vcf.codec.encode_block(raw, true) ?? { return std.bytes.Bytes.new() }
+    ontzip.vcf.codec.decode_block(comp.view_of(), raw.len()) ?? { return std.bytes.Bytes.new() }
+}
+
+fn sample_vcf() -> str {
+    "##fileformat=VCFv4.2\n##source=test\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tTRUTH\tQUERY\nchr1\t10109\t.\tA\tT\t.\t.\tBS=10109;Regions=no_homopolymers,no_hpsGt9\tGT:QQ:BD:BK:BI:BVT:BLT\t.:.:UNK:.:.:NOCALL:nocall\t0/1:15.57:UNK:.:tv:SNP:het\nchr1\t10150\t.\tC\tT\t.\t.\tBS=10150;Regions=no_homopolymers,no_hpsGt9\tGT:BD:BK:QQ:BI:BVT:BLT\t0/1:TP:gm:68.44:ti:SNP:het\t0/1:TP:gm:68.44:ti:SNP:het\nchr1\t10177\t.\tA\tAC\t.\t.\tBS=10178;Regions=no_homopolymers\tGT:QQ:BD:BK:BI:BVT:BLT\t1/1:31.32:TP:gm:i1_5:INDEL:homalt\t1/1:31.32:TP:gm:i1_5:INDEL:homalt\nchr1\t10200\t.\tG\tA,C\t.\t.\tBS=10200;Regions=CONF,TS_contained\tGT:QQ:BD:BK:BI:BVT:BLT\t1/2:5.5:TP:gm:ti,tv:SNP:hetalt\t2/1:5.5:TP:gm:ti,tv:SNP:hetalt\nchr2\t500\t.\tAT\tA\t.\t.\tBS=501;Regions=hpsGt9\tGT:QQ:BD:BK:BI:BVT:BLT\t0/1:0:TP:gm:d1_5:INDEL:het\t0/1:0:TP:gm:d1_5:INDEL:het\nchr2\t900\t.\tC\tG\t.\t.\tBS=900\tGT:QQ:BD:BK:BI:BVT:BLT\t0/1:12.90:FP:lm:tv:SNP:het\t0/1:12.90:FP:lm:tv:SNP:het\n"
+}
+
+test "vcf rans bit and tree roundtrip" {
+    let recip = ontzip.vcf.rans.recip_table(1024)
+    let enc = ontzip.vcf.rans.RangeEnc.new()
+    let bm = ontzip.vcf.rans.BitModel.new(4, 1024)
+    let tm = ontzip.vcf.rans.TreeModel.new(3, 5, 1024)
+    let bits: Vec<u8> = [0, 1, 1, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 0, 1, 1]
+    for i in 0..bits.len() {
+        bm.enc(mut enc, recip, i % 4, bits[i])
+    }
+    let syms: Vec<u32> = [0, 1, 2, 3, 17, 31, 5, 5, 5, 0, 31, 16, 8, 4, 2, 1]
+    for i in 0..syms.len() {
+        tm.enc(mut enc, recip, i % 3, syms[i])
+    }
+    enc.encode_raw_bits(0xABCDE, 20)
+    enc.encode_raw_bits(0, 1)
+    enc.encode_raw_bits(1, 1)
+    let comp = enc.finish()
+    let dec = ontzip.vcf.rans.RangeDec.init(comp.view_of())
+    let bm2 = ontzip.vcf.rans.BitModel.new(4, 1024)
+    let tm2 = ontzip.vcf.rans.TreeModel.new(3, 5, 1024)
+    for i in 0..bits.len() {
+        let b = bm2.dec(mut dec, recip, i % 4)
+        assert b == bits[i]
+    }
+    for i in 0..syms.len() {
+        let s = tm2.dec(mut dec, recip, i % 3)
+        assert s == syms[i]
+    }
+    assert dec.decode_raw_bits(20) == 0xABCDE
+    assert dec.decode_raw_bits(1) == 0
+    assert dec.decode_raw_bits(1) == 1
+    assert dec.ok()
+}
+
+test "vcf codec roundtrip small" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = std.bytes.of_str(sample_vcf())
+        let out = enc_dec(raw.view_of())
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+        let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
+        assert comp.len() > 0
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF1")
+    }
+}
+
+test "vcf codec roundtrip no trailing newline" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let s = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\t.\tA\tG\t.\t.\t.\nchr1\t20\t.\tC\tT\t.\t.\t."
+        let raw = std.bytes.of_str(s)
+        let out = enc_dec(raw.view_of())
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+    }
+}
+
+test "vcf codec roundtrip sites only and weird values" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let s = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\trs1\tA\tG\t50.5\tPASS\tDP=10;AF=0.5\nchr1\t20\t.\tN\t<DEL>\t.\t.\t.\nchr1\t30\t.\tACGT\tTGCA\t.\t.\tFLAG\n"
+        let raw = std.bytes.of_str(s)
+        let out = enc_dec(raw.view_of())
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+    }
+}
+
+test "vcf codec fallback raw on irregular columns" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let s = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\t.\tA\tG\t.\t.\t.\nchr1\t20\t.\tC\tT\t.\t.\n"
+        let raw = std.bytes.of_str(s)
+        let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCFR")
+        let out = ontzip.vcf.codec.decode_block(comp.view_of(), raw.len())?
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+    }
+}
+
+test "vcf codec corrupt payload fails" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = std.bytes.of_str(sample_vcf())
+        let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
+        let bad = std.bytes.Bytes.with_capacity(comp.len())
+        bad.push_bytes(comp.view_of())
+        let bsl = bad.slice_mut(0, 1)
+        bsl[0] = 'X'
+        let r = try {
+            ontzip.vcf.codec.decode_block(bad.view_of(), raw.len())?
+            false
+        } catch {
+            ontzip.codec.CodecError.Unsupported { .. } => true,
+            ontzip.codec.CodecError.Invalid { .. } => true,
+            ontzip.codec.CodecError.Truncated => true,
+            ontzip.codec.CodecError.TooLarge => true,
+            ontzip.codec.CodecError.ChecksumMismatch => true,
+            ontzip.codec.CodecError.BadMagic => true,
+            ontzip.codec.CodecError.BadVersion { .. } => true,
+            ontzip.codec.CodecError.BadHeader { .. } => true,
+        }
+        assert r
+    }
+}
+
+test "vcf codec roundtrip long fields" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = std.bytes.Bytes.with_capacity(400_000)
+        raw.push_bytes(std.bytes.of_str("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n").view_of())
+        raw.push_bytes(std.bytes.of_str("chr20\t100\t").view_of())
+        for _ in 0..70_000 { raw.push_byte('I') }
+        raw.push_byte('\t')
+        for _ in 0..70_000 { raw.push_byte('A') }
+        raw.push_byte('\t')
+        for _ in 0..70_000 { raw.push_byte('G') }
+        raw.push_bytes(std.bytes.of_str("\t50\tPASS\tANN=").view_of())
+        for _ in 0..70_000 { raw.push_byte('X') }
+        raw.push_bytes(std.bytes.of_str("\tGT\t").view_of())
+        for _ in 0..70_000 { raw.push_byte('0') }
+        raw.push_byte('\n')
+        raw.push_bytes(std.bytes.of_str("chr20\t200\t.\tC\tT\t50\tPASS\tDP=1\tGT\t0/1\n").view_of())
+        let out = enc_dec(raw.view_of())
+        assert out.len() == raw.len()
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+    }
+}

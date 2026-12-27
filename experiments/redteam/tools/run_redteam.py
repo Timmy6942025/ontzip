@@ -91,6 +91,16 @@ class Runner:
         self.results = []
         self.tmp = tempfile.mkdtemp(prefix="ontzip-redteam-")
         self.bin_version = self._probe_bin()
+        self._codec_support = {}
+
+    def _supports_codec(self, codec):
+        if codec in self._codec_support:
+            return self._codec_support[codec]
+        r = self.cli(["enc", "--codec", codec, "-", "-"], stdin_data=b"")
+        err = r["stderr"].decode("utf-8", "replace")
+        ok = "unknown codec" not in err and not (r["rc"] == 2 and "unknown option" in err)
+        self._codec_support[codec] = ok
+        return ok
 
     def _probe_bin(self):
         r = run_cmd([self.bin], timeout=5)
@@ -117,6 +127,22 @@ class Runner:
         group = c["group"]
         codec = c["codec"]
         data = open(c["path"], "rb").read()
+        if group == "fastq" and self._supports_codec("fastq-cons"):
+            if c["kind"] == "valid":
+                self.run_valid_codec(name + ":fastq-cons", "fastq-cons", c["path"], data,
+                                     group, c["kind"], c["note"], do_auto=False,
+                                     do_bench=False, do_info=False, do_stdio=True)
+            else:
+                self.run_invalid_codec(name + ":fastq-cons", "fastq-cons", c["path"], data,
+                                       group, c["kind"], c["note"])
+        if group == "signal" and self._supports_codec("signal-scm2"):
+            if c["kind"] == "valid":
+                self.run_valid_codec(name + ":signal-scm2", "signal-scm2", c["path"], data,
+                                     group, c["kind"], c["note"], do_auto=False,
+                                     do_bench=False, do_info=False, do_stdio=True)
+            else:
+                self.run_invalid_codec(name + ":signal-scm2", "signal-scm2", c["path"], data,
+                                       group, c["kind"], c["note"])
         enc_path = os.path.join(self.tmp, name + ".ontz")
         dec_path = os.path.join(self.tmp, name + ".out")
         for p in (enc_path, dec_path):
@@ -320,6 +346,299 @@ class Runner:
             self.record(name, "enc+dec", "silent_corruption",
                         f"accepted invalid input, decoded {len(out)} != {len(data)} bytes",
                         dict(group=group, kind=c["kind"], note=c["note"]))
+
+    # ------------------------------------------------------------ Wave 2 codecs
+    def run_valid_codec(self, name, codec, path, data, group, kind, note, expect=None,
+                        extra_args=None, multiblock_size="1024", bench_codec=None,
+                        do_auto=True, do_bench=True, do_info=True, do_stdio=True):
+        extra_args = extra_args or []
+        expect = data if expect is None else expect
+        enc_path = os.path.join(self.tmp, name + ".ontz")
+        dec_path = os.path.join(self.tmp, name + ".out")
+        for p in (enc_path, dec_path):
+            if os.path.exists(p):
+                os.unlink(p)
+        r = self.cli(["enc", "--codec", codec] + extra_args + [path, enc_path])
+        v, d = classify(r)
+        if v in ("trap", "crash", "timeout"):
+            self.record(name, "enc", v, d, dict(group=group, kind=kind, note=note))
+            return
+        if v != "ok":
+            self.record(name, "enc", "wrong_roundtrip", f"valid input rejected: {d}",
+                        dict(group=group, kind=kind))
+            return
+        if not os.path.exists(enc_path):
+            self.record(name, "enc", "wrong_roundtrip", "exit 0 but no output file",
+                        dict(group=group, kind=kind))
+            return
+        enc_bytes = open(enc_path, "rb").read()
+        try:
+            parsed = ref.parse_container(enc_bytes)
+            self.record(name, "enc_container_spec", "ok",
+                        f"blocks={len(parsed['blocks'])} index={parsed['has_index']}",
+                        dict(group=group, kind=kind, size=len(enc_bytes)))
+        except Exception as e:
+            self.record(name, "enc_container_spec", "spec_mismatch",
+                        f"ref parser rejects encoder output: {e}",
+                        dict(group=group, kind=kind, size=len(enc_bytes)))
+        r2 = self.cli(["dec"] + extra_args + [enc_path, dec_path])
+        v2, d2 = classify(r2)
+        if v2 in ("trap", "crash", "timeout"):
+            self.record(name, "dec", v2, d2, dict(group=group, kind=kind))
+            return
+        if v2 != "ok":
+            self.record(name, "dec", "wrong_roundtrip", f"decode failed: {d2}",
+                        dict(group=group, kind=kind))
+            return
+        out = open(dec_path, "rb").read() if os.path.exists(dec_path) else None
+        if out != expect:
+            self.record(name, "roundtrip", "silent_corruption",
+                        f"decoded {len(out) if out is not None else 'missing'} != expected {len(expect)}",
+                        dict(group=group, kind=kind))
+        else:
+            self.record(name, "roundtrip", "ok", f"{len(expect)} bytes exact",
+                        dict(group=group, kind=kind, size=len(expect)))
+        if multiblock_size and len(data) > 1024:
+            mb_enc = os.path.join(self.tmp, name + ".mb.ontz")
+            mb_dec = os.path.join(self.tmp, name + ".mb.out")
+            for p in (mb_enc, mb_dec):
+                if os.path.exists(p):
+                    os.unlink(p)
+            rm = self.cli(["enc", "--codec", codec] + extra_args +
+                          ["--block-size", str(multiblock_size), "--threads", "2", path, mb_enc])
+            vm, dm = classify(rm)
+            if vm in ("trap", "crash", "timeout"):
+                self.record(name, "enc_multiblock", vm, dm, dict(group=group, kind=kind))
+            elif vm != "ok":
+                self.record(name, "enc_multiblock", "wrong_roundtrip",
+                            f"multiblock enc failed: {dm}", dict(group=group, kind=kind))
+            else:
+                mb_bytes = open(mb_enc, "rb").read()
+                try:
+                    mp = ref.parse_container(mb_bytes)
+                    self.record(name, "enc_multiblock_spec", "ok",
+                                f"blocks={len(mp['blocks'])}",
+                                dict(group=group, kind=kind, size=len(mb_bytes)))
+                except Exception as e:
+                    self.record(name, "enc_multiblock_spec", "spec_mismatch",
+                                f"ref parser rejects multiblock output: {e}",
+                                dict(group=group, kind=kind, size=len(mb_bytes)))
+                rmd = self.cli(["dec"] + extra_args + ["--threads", "2", mb_enc, mb_dec])
+                vmd, dmd = classify(rmd)
+                if vmd in ("trap", "crash", "timeout"):
+                    self.record(name, "dec_multiblock", vmd, dmd, dict(group=group, kind=kind))
+                elif vmd != "ok":
+                    self.record(name, "dec_multiblock", "wrong_roundtrip",
+                                f"multiblock dec failed: {dmd}", dict(group=group, kind=kind))
+                else:
+                    mout = open(mb_dec, "rb").read() if os.path.exists(mb_dec) else None
+                    if mout != expect:
+                        self.record(name, "multiblock_roundtrip", "silent_corruption",
+                                    f"multiblock decoded {len(mout) if mout is not None else 'missing'} != {len(expect)}",
+                                    dict(group=group, kind=kind))
+                    else:
+                        self.record(name, "multiblock_roundtrip", "ok", f"{len(expect)} bytes",
+                                    dict(group=group, kind=kind))
+        if do_auto:
+            auto_enc = os.path.join(self.tmp, name + ".auto.ontz")
+            auto_dec = os.path.join(self.tmp, name + ".auto.out")
+            for p in (auto_enc, auto_dec):
+                if os.path.exists(p):
+                    os.unlink(p)
+            auto_args = []
+            if "--ref" in extra_args:
+                auto_args = ["--ref", extra_args[extra_args.index("--ref") + 1]]
+            ra = self.cli(["enc", "--codec", "auto"] + auto_args + [path, auto_enc])
+            va, da = classify(ra)
+            if va in ("trap", "crash", "timeout"):
+                self.record(name, "enc_auto", va, da, dict(group=group, kind=kind))
+            elif va != "ok":
+                self.record(name, "enc_auto", "wrong_roundtrip", f"auto enc failed: {da}",
+                            dict(group=group, kind=kind))
+            else:
+                rad = self.cli(["dec"] + auto_args + [auto_enc, auto_dec])
+                vad, dad = classify(rad)
+                if vad in ("trap", "crash", "timeout"):
+                    self.record(name, "dec_auto", vad, dad, dict(group=group, kind=kind))
+                elif vad != "ok":
+                    self.record(name, "dec_auto", "wrong_roundtrip", f"auto dec failed: {dad}",
+                                dict(group=group, kind=kind))
+                else:
+                    aout = open(auto_dec, "rb").read() if os.path.exists(auto_dec) else None
+                    if aout != expect:
+                        self.record(name, "auto_roundtrip", "silent_corruption",
+                                    f"auto decoded {len(aout) if aout is not None else 'missing'} != {len(expect)}",
+                                    dict(group=group, kind=kind))
+                    else:
+                        self.record(name, "auto_roundtrip", "ok", f"{len(expect)} bytes",
+                                    dict(group=group, kind=kind))
+        if do_bench and len(data) <= 2_000_000:
+            bench_args = ["bench", "--codec", bench_codec or codec] + extra_args
+            if multiblock_size:
+                bench_args += ["--block-size", str(multiblock_size)]
+            bench_args += ["--threads", "2", path]
+            rb = self.cli(bench_args, timeout=max(self.timeout, 30))
+            vb, db = classify(rb)
+            if vb in ("trap", "crash", "timeout"):
+                self.record(name, "bench", vb, db, dict(group=group, kind=kind))
+            elif vb != "ok":
+                self.record(name, "bench", "wrong_roundtrip", f"bench failed: {db}",
+                            dict(group=group, kind=kind))
+            elif b"round_trip: OK" not in rb["stdout"]:
+                self.record(name, "bench", "wrong_roundtrip",
+                            f"bench round_trip not OK: {rb['stdout'][-160:]!r}",
+                            dict(group=group, kind=kind))
+            else:
+                self.record(name, "bench", "ok", "", dict(group=group, kind=kind))
+        if do_info:
+            r3 = self.cli(["info", enc_path])
+            v3, d3 = classify(r3)
+            if v3 in ("trap", "crash", "timeout"):
+                self.record(name, "info", v3, d3, dict(group=group, kind=kind))
+            elif v3 != "ok":
+                self.record(name, "info", "clean_fail", d3, dict(group=group, kind=kind))
+            else:
+                self.record(name, "info", "ok", "", dict(group=group, kind=kind))
+        if do_stdio and len(data) <= 200_000:
+            r4 = self.cli(["enc", "--codec", codec] + extra_args + ["-", "-"], stdin_data=data)
+            v4, d4 = classify(r4)
+            if v4 in ("trap", "crash", "timeout"):
+                self.record(name, "enc_stdio", v4, d4, dict(group=group, kind=kind))
+            elif v4 != "ok":
+                self.record(name, "enc_stdio", "wrong_roundtrip", f"stdio enc failed: {d4}",
+                            dict(group=group, kind=kind))
+            else:
+                r5 = self.cli(["dec"] + extra_args + ["-", "-"], stdin_data=r4["stdout"])
+                v5, d5 = classify(r5)
+                if v5 in ("trap", "crash", "timeout"):
+                    self.record(name, "dec_stdio", v5, d5, dict(group=group, kind=kind))
+                elif v5 != "ok":
+                    self.record(name, "dec_stdio", "wrong_roundtrip", f"stdio dec failed: {d5}",
+                                dict(group=group, kind=kind))
+                elif r5["stdout"] != expect:
+                    self.record(name, "dec_stdio", "silent_corruption", "stdio round-trip mismatch",
+                                dict(group=group, kind=kind))
+                else:
+                    self.record(name, "stdio_roundtrip", "ok", "", dict(group=group, kind=kind))
+
+    def run_invalid_codec(self, name, codec, path, data, group, kind, note,
+                          extra_args=None, expect=None):
+        extra_args = extra_args or []
+        enc_path = os.path.join(self.tmp, name + ".ontz")
+        dec_path = os.path.join(self.tmp, name + ".out")
+        for p in (enc_path, dec_path):
+            if os.path.exists(p):
+                os.unlink(p)
+        r = self.cli(["enc", "--codec", codec] + extra_args + [path, enc_path])
+        v, d = classify(r)
+        if v in ("trap", "crash", "timeout"):
+            self.record(name, "enc", v, d, dict(group=group, kind=kind, note=note))
+            return
+        if v == "clean_fail":
+            self.record(name, "enc", "clean_fail", d, dict(group=group, kind=kind, note=note))
+            return
+        if not os.path.exists(enc_path):
+            self.record(name, "enc", "clean_fail", "exit 0 but no output file",
+                        dict(group=group, kind=kind, note=note))
+            return
+        r2 = self.cli(["dec"] + extra_args + [enc_path, dec_path])
+        v2, d2 = classify(r2)
+        if v2 in ("trap", "crash", "timeout"):
+            self.record(name, "dec", v2, d2, dict(group=group, kind=kind, note=note))
+            return
+        if v2 != "ok":
+            self.record(name, "enc+dec", "accepted_invalid",
+                        f"enc accepted, dec failed cleanly: {d2}",
+                        dict(group=group, kind=kind, note=note))
+            return
+        out = open(dec_path, "rb").read() if os.path.exists(dec_path) else b""
+        ok = (out == data) or (expect is not None and out == expect)
+        if ok:
+            self.record(name, "enc+dec", "accepted_invalid",
+                        "accepted and round-tripped losslessly",
+                        dict(group=group, kind=kind, note=note))
+        else:
+            self.record(name, "enc+dec", "silent_corruption",
+                        f"accepted invalid input, decoded {len(out)} != {len(data)} bytes",
+                        dict(group=group, kind=kind, note=note))
+
+    def run_pod5_case(self, c):
+        name = c["name"]
+        data = open(c["path"], "rb").read()
+        if c["kind"] == "valid":
+            self.run_valid_codec(name, "pod5", c["path"], data, "pod5", c["kind"], c["note"],
+                                 multiblock_size=None)
+        else:
+            self.run_invalid_codec(name, "pod5", c["path"], data, "pod5", c["kind"], c["note"])
+
+    def run_bam_case(self, c):
+        name = c["name"]
+        data = open(c["path"], "rb").read()
+        expect = open(c["expect_path"], "rb").read() if c.get("expect_path") else data
+        if self._supports_codec("bam2"):
+            if c["kind"] == "valid":
+                self.run_valid_codec(name + ":bam2", "bam2", c["path"], data, "bam", c["kind"],
+                                     c["note"], expect=expect, multiblock_size="65536",
+                                     do_auto=False, do_info=False, do_stdio=True)
+            else:
+                self.run_invalid_codec(name + ":bam2", "bam2", c["path"], data, "bam", c["kind"],
+                                       c["note"], expect=expect)
+        if c["kind"] == "valid":
+            self.run_valid_codec(name, "bam", c["path"], data, "bam", c["kind"], c["note"],
+                                 expect=expect, multiblock_size="65536")
+        else:
+            self.run_invalid_codec(name, "bam", c["path"], data, "bam", c["kind"], c["note"],
+                                   expect=expect)
+
+    def run_vcf_case(self, c):
+        name = c["name"]
+        data = open(c["path"], "rb").read()
+        expect = open(c["expect_path"], "rb").read() if c.get("expect_path") else data
+        if c["kind"] == "valid":
+            self.run_valid_codec(name, "vcf", c["path"], data, "vcf", c["kind"], c["note"],
+                                 expect=expect, multiblock_size="65536")
+        else:
+            self.run_invalid_codec(name, "vcf", c["path"], data, "vcf", c["kind"], c["note"],
+                                   expect=expect)
+
+    def run_ref_case(self, c):
+        name = c["name"]
+        data = open(c["path"], "rb").read()
+        ref_path = c["ref_path"]
+        extra = ["--ref", ref_path]
+        if c["kind"] == "valid":
+            self.run_valid_codec(name, "fastq", c["path"], data, "ref", c["kind"], c["note"],
+                                 extra_args=extra, multiblock_size="1024")
+            enc_path = os.path.join(self.tmp, name + ".ontz")
+            if os.path.exists(enc_path):
+                wrong_ref = os.path.join(self.tmp, name + ".wrong.fa")
+                open(wrong_ref, "wb").write(b">chr20\n" + (b"ACGT" * 1000) + b"\n")
+                for label, args in [
+                    ("dec_wrong_ref", ["dec", "--ref", wrong_ref, enc_path,
+                                       os.path.join(self.tmp, name + ".wr.out")]),
+                    ("dec_no_ref", ["dec", enc_path, os.path.join(self.tmp, name + ".nr.out")]),
+                ]:
+                    out_p = args[-1]
+                    if os.path.exists(out_p):
+                        os.unlink(out_p)
+                    rr = self.cli(args)
+                    vv, dd = classify(rr)
+                    if vv in ("trap", "crash", "timeout"):
+                        self.record(name, label, vv, dd, dict(group="ref", kind=c["kind"]))
+                    elif vv == "ok":
+                        out = open(out_p, "rb").read() if os.path.exists(out_p) else None
+                        if out == data:
+                            self.record(name, label, "ok", "round-trip ok (raw fallback)",
+                                        dict(group="ref", kind=c["kind"]))
+                        else:
+                            self.record(name, label, "silent_corruption",
+                                        f"decoded {len(out) if out is not None else 'missing'} != {len(data)}",
+                                        dict(group="ref", kind=c["kind"]))
+                    else:
+                        self.record(name, label, "clean_fail", dd, dict(group="ref", kind=c["kind"]))
+        else:
+            self.run_invalid_codec(name, "fastq", c["path"], data, "ref", c["kind"], c["note"],
+                                   extra_args=extra)
 
     def run_container_case(self, c):
         name = c["name"]
@@ -559,6 +878,14 @@ class Runner:
                 continue
             if c["group"] in ("signal", "fastq"):
                 self.run_signal_or_fastq_case(c)
+            elif c["group"] == "pod5":
+                self.run_pod5_case(c)
+            elif c["group"] == "bam":
+                self.run_bam_case(c)
+            elif c["group"] == "vcf":
+                self.run_vcf_case(c)
+            elif c["group"] == "ref":
+                self.run_ref_case(c)
             elif c["group"] == "container":
                 self.run_container_case(c)
             elif c["group"] == "raw":
@@ -578,7 +905,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=os.path.join(ROOT, "build", "ontzip"))
     ap.add_argument("--cases", default=os.path.join(HERE, "..", "build", "cases"))
-    ap.add_argument("--group", default="all", choices=["signal", "fastq", "container", "raw", "cli", "all"])
+    ap.add_argument("--group", default="all",
+                    choices=["signal", "fastq", "pod5", "bam", "vcf", "ref", "container", "raw", "cli", "all"])
     ap.add_argument("--timeout", type=float, default=20.0)
     ap.add_argument("--out", default=os.path.join(HERE, "..", "build", "results.json"))
     ap.add_argument("--verbose", action="store_true")

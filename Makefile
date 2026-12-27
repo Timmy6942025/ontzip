@@ -60,6 +60,10 @@ sync-codecs:
 	      echo "        ontzip.signal.codec.encode_speed_rice_into(raw, mut out)?"; \
 	      echo "    } else if mode == 6 {"; \
 	      echo "        ontzip.signal.codec.encode_edge_into(raw, mut out)?"; \
+	      echo "    } else if mode == 7 {"; \
+	      echo "        ontzip.signal.codec.encode_scm2_into(raw, mut out)?"; \
+	      echo "    } else if mode == 8 {"; \
+	      echo "        ontzip.signal.codec.encode_scm3_into(raw, mut out)?"; \
 	      echo "    } else {"; \
 	      echo "        fail .Unsupported { codec: 1 }"; \
 	      echo "    }"; \
@@ -80,6 +84,10 @@ sync-codecs:
 	      echo "        ontzip.signal.codec.encode_speed_rice_into_hdr(raw, has_header, mut out)?"; \
 	      echo "    } else if mode == 6 {"; \
 	      echo "        ontzip.signal.codec.encode_edge_into_hdr(raw, has_header, mut out)?"; \
+	      echo "    } else if mode == 7 {"; \
+	      echo "        ontzip.signal.codec.encode_scm2_into_hdr(raw, has_header, mut out)?"; \
+	      echo "    } else if mode == 8 {"; \
+	      echo "        ontzip.signal.codec.encode_scm3_into_hdr(raw, has_header, mut out)?"; \
 	      echo "    } else {"; \
 	      echo "        fail .Unsupported { codec: 1 }"; \
 	      echo "    }"; \

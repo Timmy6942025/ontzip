@@ -229,6 +229,37 @@ def gen_fastq(outdir):
     add("fq_utf8_header.fastq", rec("@r\u00e9ad\u2603", "ACGT", "+", "IIII"), "valid",
         "non-ASCII UTF-8 header")
 
+    # high-coverage / overlap / consensus cases (FQZ5 and overlap codecs)
+    base = "ACGT" * 37 + "AC"
+    add("fq_identical_32.fastq", rec("@dup", base, "+", "I" * len(base)) * 32, "valid",
+        "32 identical 150-base reads")
+    near = []
+    for i in range(32):
+        s = list(base)
+        s[(i * 7) % len(s)] = "T" if s[(i * 7) % len(s)] != "T" else "A"
+        if i % 3 == 0:
+            s[(i * 11 + 5) % len(s)] = "G"
+        near.append(rec(f"@near{i}", "".join(s), "+", "I" * len(s)))
+    add("fq_near_identical_32.fastq", b"".join(near), "valid",
+        "32 reads with 1-2 SNPs")
+    shared = "ACGTACGTAC" * 20
+    cov = []
+    for i in range(100):
+        tail = "".join("ACGT"[(i * 13 + j * 7) % 4] for j in range(100))
+        cov.append(rec(f"@cov{i}", shared + tail, "+", "I" * 300))
+    add("fq_highcov_100.fastq", b"".join(cov), "valid",
+        "100 reads of 300 bases sharing a 200-base prefix")
+    add("fq_identical_1000.fastq", rec("@dup", base, "+", "I" * len(base)) * 1000, "valid",
+        "1000 identical 150-base reads")
+    add("fq_homopolymer_500.fastq", rec("@hp", "A" * 500 + "C" * 500, "+", "I" * 1000),
+        "valid", "500 A + 500 C homopolymer")
+    add("fq_qual_extremes.fastq", rec("@qe", "ACGT" * 32, "+", "\x21\x7e" * 64), "valid",
+        "quality chars 33 and 126 alternating")
+    add("fq_dup_headers.fastq", rec("@same", "ACGT", "+", "IIII") * 4, "valid",
+        "4 records with identical header")
+    add("fq_long_n_run.fastq", rec("@nr", "A" * 100 + "N" * 5000 + "T" * 100, "+", "I" * 5200),
+        "valid", "5000-base N run")
+
     # ambiguous / invalid FASTQ (must fail cleanly or round-trip; never trap)
     add("fq_multiline_seq.fastq",
         b"@r1\nACGT\nACGT\n+\nIIII\nIIII\n", "reject_or_roundtrip",
@@ -264,6 +295,315 @@ def gen_fastq(outdir):
     add("fq_space_in_seq.fastq", rec("@r1", "AC GT", "+", "IIIII"), "invalid",
         "space in sequence")
     return cases
+
+
+def gen_bam(outdir):
+    """BAM / BGZF cases (raw uncompressed BAM streams + BGZF-wrapped .bam files)."""
+    import gzip as _gzip
+    import bam_build as B
+    cases = []
+
+    def add(name, data, kind, note, expect=None):
+        path = os.path.join(outdir, "bam", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        entry = dict(name=name, group="bam", path=path, kind=kind, note=note,
+                     codec="bam", size=len(data))
+        if expect is not None:
+            ep = os.path.join(outdir, "bam", name + ".expect")
+            with open(ep, "wb") as f:
+                f.write(expect)
+            entry["expect_path"] = ep
+        cases.append(entry)
+
+    hdr = B.ref_header()
+    empty_hdr = B.bam_header(b"", [])
+    one = hdr + B.bam_record(0, 1000, 60, 0, -1, -1, 0, b"read1", [(8, 0)],
+                             b"ACGTACGT", qual=bytes([30] * 8))
+    unmapped = hdr + B.bam_record(-1, -1, 0, 4, -1, -1, 0, b"unmapped1", [], b"ACGTN",
+                                  qual=None)
+    aux = hdr + B.bam_record(0, 2000, 60, 0, -1, -1, 0, b"aux1", [(12, 0)],
+                             b"ACGTACGTACGT", qual=bytes([40] * 12), aux=B.rich_aux())
+    multi = hdr + b"".join([
+        B.bam_record(0, 100, 60, 0, -1, -1, 0, b"m1", [(50, 0)], b"ACGT" * 12 + b"AC",
+                     qual=bytes([35] * 50)),
+        B.bam_record(-1, -1, 0, 4, -1, -1, 0, b"u1", [], b"ACGTN", qual=None),
+        B.bam_record(0, 200, 20, 0x100, 0, 200, 0, b"s1", [(30, 4), (20, 0)],
+                     b"ACGT" * 12 + b"AC", qual=bytes([20] * 50)),
+        B.bam_record(0, 300, 30, 0x800, 0, 300, 0, b"sup1",
+                     [(10, 5), (25, 0), (2, 1), (3, 2), (5, 3), (10, 0)],
+                     b"ACGT" * 12 + b"AC", qual=bytes([25] * 50)),
+        B.bam_record(0, 400, 60, 0x400, -1, -1, 0, b"dup1", [(8, 0)], b"ACGTACGT",
+                     qual=bytes([30] * 8)),
+        B.bam_record(0, 500, 60, 0, -1, -1, 0, b"eqx", [(4, 7), (4, 8)], b"ACGTACGT",
+                     qual=bytes([30] * 8)),
+    ])
+    long_read = hdr + B.bam_record(0, 1000, 60, 0, -1, -1, 0, b"long100k", [(100_000, 0)],
+                                   b"ACGT" * 25000, qual=bytes([30]) * 100_000)
+    zero_seq = hdr + B.bam_record(-1, -1, 0, 4, -1, -1, 0, b"zero", [], b"", qual=b"")
+    valid_bam = B.make_valid_bam(3, True)
+    many = B.make_valid_bam(1000, True)
+    add("bam_empty_header.bam", empty_hdr, "valid", "valid BAM: empty header, 0 refs, 0 records")
+    add("bam_header_only.bam", hdr, "valid", "valid BAM: header only")
+    add("bam_one_record.bam", one, "valid", "valid BAM: 1 mapped read")
+    add("bam_unmapped.bam", unmapped, "valid", "valid BAM: unmapped read")
+    add("bam_aux_tags.bam", aux, "valid", "valid BAM: all aux tag types")
+    add("bam_multi_record.bam", multi, "valid", "valid BAM: mixed flags/CIGARs")
+    add("bam_long_100k.bam", long_read, "valid", "valid BAM: 100k-base read")
+    add("bam_zero_seq.bam", zero_seq, "valid", "valid BAM: l_seq=0 unmapped read")
+    add("bam_3records.bam", valid_bam, "valid", "valid BAM: 3 records with rich aux")
+    add("bam_1000records.bam", many, "valid", "valid BAM: 1000 records")
+    add("bam_qual_missing.bam", hdr + B.bam_record(0, 1000, 60, 0, -1, -1, 0, b"r",
+        [(4, 0)], b"ACGT", qual=None), "valid", "valid BAM: qual=0xFF (missing)")
+    bgzf_one = B.bgzf_compress(one)
+    bgzf_valid = B.bgzf_compress(valid_bam)
+    add("bam_bgzf_one.bam", bgzf_one, "valid", "BGZF BAM: 1 record", expect=one)
+    add("bam_bgzf_header_only.bam", B.bgzf_compress(hdr), "valid", "BGZF BAM: header only",
+        expect=hdr)
+    add("bam_bgzf_3records.bam", bgzf_valid, "valid", "BGZF BAM: 3 records", expect=valid_bam)
+    add("bam_bgzf_multimember.bam", B.bgzf_compress(valid_bam, block_size=64), "valid",
+        "BGZF BAM: multi-member (64-byte blocks)", expect=valid_bam)
+    add("bam_bgzf_no_eof.bam", bgzf_one[:-28], "reject_or_roundtrip",
+        "BGZF BAM without EOF marker", expect=one)
+    add("bam_empty.bam", b"", "invalid", "0-byte file")
+    add("bam_1byte.bam", b"B", "invalid", "1-byte file")
+    add("bam_bad_magic.bam", b"BAM\x02" + one[4:], "invalid", "bad BAM magic")
+    add("bam_trunc_header.bam", one[:10], "invalid", "truncated header")
+    add("bam_trunc_record.bam", one[:-5], "invalid", "truncated record")
+    add("bam_trunc_half.bam", valid_bam[:len(valid_bam) // 2], "invalid",
+        "truncated mid-record")
+    add("bam_huge_block_size.bam", hdr + struct.pack("<i", 0x7FFFFFFF) + b"\x00" * 32,
+        "invalid", "block_size=0x7FFFFFFF")
+    add("bam_neg_block_size.bam", hdr + struct.pack("<i", -1) + b"\x00" * 32,
+        "invalid", "block_size=-1")
+    add("bam_zero_block_size.bam", hdr + struct.pack("<i", 0), "invalid", "block_size=0")
+    add("bam_small_block_size.bam", hdr + struct.pack("<i", 31) + b"\x00" * 31,
+        "invalid", "block_size=31 (<32)")
+    add("bam_l_read_name_0.bam",
+        hdr + struct.pack("<i", 32) + struct.pack("<iiBBHHHiiii", 0, 0, 0, 60, 4680, 0, 0, 0, -1, -1, 0),
+        "invalid", "l_read_name=0")
+    add("bam_l_seq_neg.bam",
+        hdr + struct.pack("<i", 33) + struct.pack("<iiBBHHHiiii", 0, 0, 1, 60, 4680, 0, 0, -1, -1, -1, 0) + b"\x00",
+        "invalid", "l_seq=-1")
+    add("bam_l_seq_huge.bam",
+        hdr + struct.pack("<i", 40) + struct.pack("<iiBBHHHiiii", 0, 0, 1, 60, 4680, 0, 0, 0x7FFFFFFF, -1, -1, 0) + b"\x00" * 8,
+        "invalid", "l_seq=0x7FFFFFFF")
+    add("bam_n_cigar_huge.bam",
+        hdr + struct.pack("<i", 40) + struct.pack("<iiBBHHHiiii", 0, 0, 1, 60, 4680, 0xFFFF, 0, 0, -1, -1, 0) + b"\x00" * 8,
+        "invalid", "n_cigar_op=0xFFFF")
+    add("bam_l_text_neg.bam", b"BAM\x01" + struct.pack("<i", -1) + b"\x00" * 8,
+        "invalid", "l_text=-1")
+    add("bam_l_text_huge.bam", b"BAM\x01" + struct.pack("<i", 0x7FFFFFFF) + b"\x00" * 8,
+        "invalid", "l_text=0x7FFFFFFF")
+    add("bam_n_ref_neg.bam", b"BAM\x01" + struct.pack("<i", 0) + struct.pack("<i", -1),
+        "invalid", "n_ref=-1")
+    add("bam_n_ref_huge.bam", b"BAM\x01" + struct.pack("<i", 0) + struct.pack("<i", 0x7FFFFFFF),
+        "invalid", "n_ref=0x7FFFFFFF")
+    add("bam_ref_l_name_0.bam",
+        b"BAM\x01" + struct.pack("<i", 0) + struct.pack("<i", 1) + struct.pack("<i", 0) + struct.pack("<i", 100),
+        "invalid", "ref l_name=0")
+    add("bam_ref_l_name_huge.bam",
+        b"BAM\x01" + struct.pack("<i", 0) + struct.pack("<i", 1) + struct.pack("<i", 0x7FFFFFFF),
+        "invalid", "ref l_name=0x7FFFFFFF")
+    add("bam_ref_l_ref_neg.bam",
+        b"BAM\x01" + struct.pack("<i", 0) + struct.pack("<i", 1) + struct.pack("<i", 2) + b"c\x00" + struct.pack("<i", -5),
+        "invalid", "ref l_ref=-5")
+    add("bam_trailing_garbage.bam", one + b"\x00" * 4, "invalid", "valid + 4 trailing bytes")
+    add("bam_concatenated.bam", one + one, "invalid", "two BAM streams concatenated")
+    add("bam_random.bam", bytes((i * 37 + 11) % 256 for i in range(4096)), "invalid",
+        "4096 pseudo-random bytes")
+    add("bam_bgzf_trunc.bam", bgzf_valid[:len(bgzf_valid) // 2], "invalid", "truncated BGZF")
+    bg = bytearray(bgzf_one)
+    bg[len(bg) // 2] ^= 0xFF
+    add("bam_bgzf_corrupt.bam", bytes(bg), "invalid", "corrupt BGZF payload")
+    add("bam_gzip_plain.bam", _gzip.compress(one), "reject_or_roundtrip",
+        "plain gzip (not BGZF) BAM", expect=one)
+    add("bam_aux_trunc.bam",
+        hdr + B.bam_record(0, 1000, 60, 0, -1, -1, 0, b"r", [(4, 0)], b"ACGT",
+                           qual=bytes([30] * 4), aux=b"NM"), "invalid", "truncated aux tag")
+    add("bam_aux_bad_type.bam",
+        hdr + B.bam_record(0, 1000, 60, 0, -1, -1, 0, b"r", [(4, 0)], b"ACGT",
+                           qual=bytes([30] * 4), aux=b"NM\x00\x00\x00\x00"),
+        "invalid", "invalid aux type 0x00")
+    add("bam_aux_z_unterminated.bam",
+        hdr + B.bam_record(0, 1000, 60, 0, -1, -1, 0, b"r", [(4, 0)], b"ACGT",
+                           qual=bytes([30] * 4), aux=b"RGZabc"),
+        "invalid", "unterminated Z aux string")
+    add("bam_aux_b_huge_count.bam",
+        hdr + B.bam_record(0, 1000, 60, 0, -1, -1, 0, b"r", [(4, 0)], b"ACGT",
+                           qual=bytes([30] * 4), aux=b"BBC" + struct.pack("<I", 0xFFFFFFFF)),
+        "invalid", "B array count=0xFFFFFFFF")
+    add("bam_refid_out_of_range.bam",
+        hdr + B.bam_record(5, 1000, 60, 0, -1, -1, 0, b"r", [(4, 0)], b"ACGT",
+                           qual=bytes([30] * 4)), "reject_or_roundtrip",
+        "refID=5 with n_ref=1")
+    add("bam_pos_neg2.bam",
+        hdr + B.bam_record(0, -2, 60, 0, -1, -1, 0, b"r", [(4, 0)], b"ACGT",
+                           qual=bytes([30] * 4)), "reject_or_roundtrip", "pos=-2")
+    return cases
+
+
+def gen_ref(outdir):
+    """Reference-guided FASTQ (--ref) cases: FASTQ + reference FASTA pairs."""
+    import random as _random
+    cases = []
+
+    def add(name, fastq, ref_fa, kind, note):
+        d = os.path.join(outdir, "ref")
+        os.makedirs(d, exist_ok=True)
+        fp = os.path.join(d, name + ".fastq")
+        rp = os.path.join(d, name + ".fa")
+        with open(fp, "wb") as f:
+            f.write(fastq)
+        with open(rp, "wb") as f:
+            f.write(ref_fa)
+        cases.append(dict(name=name, group="ref", path=fp, ref_path=rp, kind=kind,
+                          note=note, codec="fastq-ref", size=len(fastq), ref_size=len(ref_fa)))
+
+    def rec(h, s, q=None):
+        if isinstance(h, str):
+            h = h.encode()
+        if isinstance(s, str):
+            s = s.encode()
+        if q is None:
+            q = b"I" * len(s)
+        elif isinstance(q, str):
+            q = q.encode()
+        return h + b"\n" + s + b"\n+\n" + q + b"\n"
+
+    def fasta(name, seq, width=60):
+        out = [b">" + name]
+        for i in range(0, len(seq), width):
+            out.append(seq[i:i + width])
+        return b"\n".join(out) + b"\n"
+
+    rng = _random.Random(7)
+    table = bytes(b"ACGT"[b & 3] for b in range(256))
+    ref_seq = rng.randbytes(4000).translate(table)
+    ref_fa = fasta(b"chr20", ref_seq)
+    read150 = ref_seq[100:250]
+    lower_ref = ref_seq[:1000].lower() + b"N" * 50 + ref_seq[1050:2000]
+    rc = ref_seq[100:250].translate(bytes.maketrans(b"ACGT", b"TGCA"))[::-1]
+    add("ref_one_match", rec("@r1", read150), ref_fa, "valid", "1 read matching ref")
+    add("ref_one_base", rec("@r1", "A"), ref_fa, "valid", "1-base read")
+    add("ref_mismatch",
+        rec("@mm1", rng.randbytes(150).translate(table)) + rec("@mm2", rng.randbytes(200).translate(table)),
+        ref_fa, "valid", "reads unrelated to ref")
+    add("ref_lowercase_n", rec("@r1", lower_ref[100:250]), fasta(b"chr20", lower_ref),
+        "valid", "lowercase + N ref")
+    add("ref_short", rec("@r1", ref_seq[:100] + rng.randbytes(400).translate(table)),
+        fasta(b"chr20", ref_seq[:100]), "valid", "read longer than 100-base ref")
+    add("ref_crlf", rec("@r1", read150),
+        fasta(b"chr20", ref_seq[:1000]).replace(b"\n", b"\r\n"), "valid", "CRLF ref")
+    add("ref_desc_header", rec("@r1", read150),
+        b">chr20 description here\n" + fasta(b"x", ref_seq[:1000])[3:], "valid",
+        "ref header with description")
+    add("ref_revcomp", rec("@rc", rc), ref_fa, "valid", "reverse-complement read")
+    add("ref_multi",
+        rec("@r1", read150) + rec("@r2", read150[:50] + b"A" + read150[51:]) +
+        rec("@r3", ref_seq[500:650]), ref_fa, "valid", "3 reads")
+    add("ref_crlf_fastq", rec("@r1", read150).replace(b"\n", b"\r\n"), ref_fa, "valid",
+        "CRLF FASTQ")
+    add("ref_no_final_nl", rec("@r1", read150)[:-1], ref_fa, "valid", "no trailing newline")
+    add("ref_empty_fastq", b"", ref_fa, "valid", "empty FASTQ")
+    add("ref_zero_len_seq", rec("@r1", ""), ref_fa, "valid", "zero-length seq")
+    add("ref_iupac_reads", rec("@r1", "RYSWKMBDHVN" * 10), ref_fa, "valid", "IUPAC reads")
+    add("ref_long_256k", rec("@r1", ref_seq * 64), fasta(b"chr20", ref_seq * 64), "valid",
+        "262,144-base read/ref")
+    add("ref_empty_ref", rec("@r1", read150), b"", "reject_or_roundtrip", "empty ref")
+    add("ref_header_only_ref", rec("@r1", read150), b">chr20\n", "reject_or_roundtrip",
+        "header-only ref")
+    add("ref_binary_ref", rec("@r1", read150),
+        bytes((i * 37 + 11) % 256 for i in range(4096)), "reject_or_roundtrip", "binary ref")
+    add("ref_trunc_fastq", rec("@r1", read150) + b"@r2\nACGT\n+\n", ref_fa, "invalid",
+        "truncated FASTQ")
+    add("ref_bad_fastq", rec("r1", read150), ref_fa, "invalid", "header missing @")
+    add("ref_qual_mismatch", rec("@r1", "ACGT", "III"), ref_fa, "invalid",
+        "qual shorter than seq")
+    add("ref_nul_ref", rec("@r1", read150), b">chr20\nACGT\x00ACGT\n", "reject_or_roundtrip",
+        "NUL byte in ref")
+    return cases
+
+
+def gen_vcf(outdir):
+    """File-level VCF cases: valid VCF text, BGZF-wrapped VCF, long fields, malformed."""
+    import bam_build as B
+    cases = []
+    d = os.path.join(outdir, "vcf")
+    os.makedirs(d, exist_ok=True)
+
+    def add(name, data, kind, note, expect=None):
+        fp = os.path.join(d, name + ".vcf")
+        with open(fp, "wb") as f:
+            f.write(data)
+        ep = None
+        if expect is not None:
+            ep = fp + ".expect"
+            with open(ep, "wb") as f:
+                f.write(expect)
+        cases.append(dict(name=name + ".vcf", group="vcf", path=fp, kind=kind, note=note,
+                          codec="vcf", size=len(data), expect_path=ep))
+
+    hdr = (b"##fileformat=VCFv4.2\n"
+           b"##contig=<ID=chr20,length=64444167>\n"
+           b"#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n")
+    rec1 = b"chr20\t100\t.\tA\tG\t50\tPASS\tDP=10\tGT:GQ\t0/1:40\n"
+    rec2 = b"chr20\t200\trs1\tACGT\tA\t60\tPASS\tDP=20;AF=0.5\tGT:GQ:DP\t1/1:60:20\n"
+    rec3 = b"chr20\t300\t.\tT\t<DEL>\t30\tq10\tSVTYPE=DEL;END=400\tGT\t0/1\n"
+    one = hdr + rec1
+    multi = hdr + rec1 + rec2 + rec3
+    add("vcf_header_only", hdr, "valid", "header only, 0 records")
+    add("vcf_one_record", one, "valid", "1 SNV record")
+    add("vcf_multi_record", multi, "valid", "SNV + indel + symbolic <DEL>")
+    add("vcf_no_header", rec1 + rec2, "valid", "records without header")
+    add("vcf_crlf", (hdr + rec1 + rec2).replace(b"\n", b"\r\n"), "valid", "CRLF line endings")
+    add("vcf_no_final_nl", one[:-1], "valid", "no trailing newline")
+    add("vcf_long_info_64k", hdr + b"chr20\t100\t.\tA\tG\t50\tPASS\tANN=" + b"X" * 65535 + b"\tGT\t0/1\n",
+        "valid", "INFO value 65,535 bytes")
+    add("vcf_long_info_100k", hdr + b"chr20\t100\t.\tA\tG\t50\tPASS\tANN=" + b"X" * 100000 + b"\tGT\t0/1\n",
+        "valid", "INFO value 100,000 bytes")
+    add("vcf_long_id_70k", hdr + b"chr20\t100\t" + b"I" * 70000 + b"\tA\tG\t50\tPASS\tDP=1\tGT\t0/1\n",
+        "valid", "ID 70,000 bytes")
+    add("vcf_long_sample_70k", hdr + b"chr20\t100\t.\tA\tG\t50\tPASS\tDP=1\tGT\t" + b"0/1" * 23334 + b"\n",
+        "valid", "sample value 70,002 bytes")
+    add("vcf_lowercase", hdr + b"chr20\t100\t.\ta\tg\t50\tPASS\tDP=1\tGT\t0/1\n",
+        "valid", "lowercase REF/ALT")
+    add("vcf_symbolic", hdr + rec3, "valid", "symbolic ALT <DEL>")
+    add("vcf_two_samples",
+        b"##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\tS2\n"
+        b"chr20\t100\t.\tA\tG\t50\tPASS\tDP=10\tGT:GQ\t0/1:40\t1/1:50\n",
+        "valid", "2 sample columns")
+    add("vcf_utf8_header", b"##fileformat=VCFv4.2\n##note=caf\xc3\xa9 \xe2\x98\x83\n" + hdr[18:] + rec1,
+        "valid", "UTF-8 header comment")
+    bgzf_one = B.bgzf_compress(one)
+    bgzf_multi = B.bgzf_compress(multi)
+    add("vcf_bgzf_one", bgzf_one, "valid", "BGZF-wrapped VCF, 1 record", expect=one)
+    add("vcf_bgzf_multi", bgzf_multi, "valid", "BGZF-wrapped VCF, 3 records", expect=multi)
+    add("vcf_empty", b"", "reject_or_roundtrip", "0-byte input")
+    add("vcf_truncated_record", hdr + rec1 + b"chr20\t200\trs1\tAC", "reject_or_roundtrip",
+        "truncated final record")
+    add("vcf_binary_garbage", bytes(range(256)) * 4, "reject_or_roundtrip", "binary garbage")
+    add("vcf_bgzf_truncated", bgzf_one[:len(bgzf_one) // 2], "reject_or_roundtrip",
+        "truncated BGZF VCF", expect=one)
+    bad = bytearray(bgzf_one)
+    bad[len(bad) // 2] ^= 0xFF
+    add("vcf_bgzf_corrupt", bytes(bad), "reject_or_roundtrip", "corrupt BGZF VCF payload", expect=one)
+    add("vcf_bgzf_no_eof", bgzf_one[:-28], "reject_or_roundtrip", "BGZF VCF without EOF marker", expect=one)
+    return cases
+
+
+def gen_pod5(outdir):
+    """Tiny valid + corrupt .pod5 cases (delegated to the pod5-enabled venv python)."""
+    import subprocess
+    venv = os.path.expanduser("~/.local/ontzip-venv/bin/python")
+    helper = os.path.join(HERE, "gen_pod5_cases.py")
+    py = venv if os.path.exists(venv) else sys.executable
+    p = subprocess.run([py, helper, outdir], capture_output=True, text=True)
+    if p.returncode != 0:
+        print(f"warning: pod5 case generation failed: {p.stderr.strip()[:300]}", file=sys.stderr)
+        return []
+    return json.loads(p.stdout)
 
 
 def gen_container(outdir):
@@ -570,6 +910,10 @@ def main():
     cases = []
     cases += gen_signal(outdir)
     cases += gen_fastq(outdir)
+    cases += gen_bam(outdir)
+    cases += gen_ref(outdir)
+    cases += gen_vcf(outdir)
+    cases += gen_pod5(outdir)
     cases += gen_container(outdir)
     cases += gen_raw(outdir)
     manifest = os.path.join(outdir, "manifest.json")

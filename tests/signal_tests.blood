@@ -174,6 +174,130 @@ priv fn scm_roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
     dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
 }
 
+priv fn scm2_roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.scm2.encode_into(raw, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.signal.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
+    dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+}
+
+test "scm2 codec edge cases roundtrip" {
+    let empty = ontr_new(0)
+    assert scm2_roundtrip(empty.view_of())?
+    let zero = ontr_new(1)
+    let none: [i16] = []
+    ontr_push(mut zero, none)
+    assert scm2_roundtrip(zero.view_of())?
+    let one = ontr_new(1)
+    let s1: [i16] = [1234i16]
+    ontr_push(mut one, s1)
+    assert scm2_roundtrip(one.view_of())?
+    let mx = ontr_new(1)
+    let sm: [i16] = [32767i16, -32768i16, 32767i16, -32768i16, 0i16, -1i16, 1i16, -32768i16, 32767i16, 32767i16, -32768i16, 32767i16, -32768i16, 0i16, 0i16, 32767i16, -32768i16, 1i16, -1i16, 32767i16]
+    ontr_push(mut mx, sm)
+    assert scm2_roundtrip(mx.view_of())?
+    let az = ontr_new(1)
+    let sz: [i16] = [0i16; 4096]
+    ontr_push(mut az, sz)
+    assert scm2_roundtrip(az.view_of())?
+    let multi = ontr_new(3)
+    let m1: [i16] = [5i16]
+    let m2 = Vec.filled<i16>(17, 0)
+    let m3 = Vec.filled<i16>(300, 0)
+    for i in 0..17u64 {
+        m2[i] = (i * 3).to_i16() - 20
+    }
+    for i in 0..300u64 {
+        m3[i] = (i % 50).to_i16() - 25
+    }
+    ontr_push(mut multi, m1)
+    ontr_push(mut multi, m2.view_of())
+    ontr_push(mut multi, m3.view_of())
+    assert scm2_roundtrip(multi.view_of())?
+    let big = ontr_new(1)
+    let sb = synth(1000000, 99)
+    ontr_push(mut big, sb.view_of())
+    assert scm2_roundtrip(big.view_of())?
+    let hl = std.bytes.Bytes.with_capacity(1024)
+    let a = synth(500, 3)
+    let b = synth(77, 5)
+    ontr_push(mut hl, a.view_of())
+    ontr_push(mut hl, b.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.scm2.encode_into_hdr(hl.view_of(), false, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.signal.codec.decode_into(comp.view_of(), hl.len(), mut dec)?
+    assert std.bytes.eq(dec.view_of(), hl.view_of())
+}
+
+test "signal scm2 corrupted payloads fail cleanly" {
+    let raw = ontr_new(2)
+    let a = synth(120, 51)
+    let b = synth(40, 52)
+    ontr_push(mut raw, a.view_of())
+    ontr_push(mut raw, b.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.scm2.encode_into(raw.view_of(), mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, comp.view_of(), raw.len(), mut dec)?
+    assert std.bytes.eq(dec.view_of(), raw.view_of())
+    let c = comp.view_of()
+    let n = c.len()
+    let step = if n / 48 > 1 { n / 48 } else { 1 }
+    let tl: u64 = 0
+    while tl < n {
+        let d = std.bytes.Bytes.new()
+        let _ = try {
+            ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, c[0..tl], raw.len(), mut d)?
+            true
+        } catch {
+            e => is_reject(e)
+        }
+        tl += step
+    }
+    let t2: u64 = 1
+    while t2 <= 8 && t2 <= n {
+        let d = std.bytes.Bytes.new()
+        let _ = try {
+            ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, c[0..n - t2], raw.len(), mut d)?
+            true
+        } catch {
+            e => is_reject(e)
+        }
+        t2 += 1
+    }
+    let off: u64 = 0
+    while off < n {
+        let m = std.bytes.Bytes.new()
+        m.push_bytes(c)
+        m.set(off, c[off] ^ 0xFF)
+        let d = std.bytes.Bytes.new()
+        let _ = try {
+            ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, m.view_of(), raw.len(), mut d)?
+            true
+        } catch {
+            e => is_reject(e)
+        }
+        off += step
+    }
+    let f2: u64 = 0
+    while f2 < 16 && f2 < n {
+        let off2 = n - 1 - f2
+        let m = std.bytes.Bytes.new()
+        m.push_bytes(c)
+        m.set(off2, c[off2] ^ 0xFF)
+        let d = std.bytes.Bytes.new()
+        let _ = try {
+            ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, m.view_of(), raw.len(), mut d)?
+            true
+        } catch {
+            e => is_reject(e)
+        }
+        f2 += 1
+    }
+}
+
 test "scm codec edge cases roundtrip" {
     let empty = ontr_new(0)
     assert scm_roundtrip(empty.view_of())?
@@ -394,6 +518,130 @@ test "signal dwell corrupted payloads fail cleanly" {
         t2 += 1
     }
     // Sampled single-byte flips across the payload must decode or fail cleanly, never trap.
+    let off: u64 = 0
+    while off < n {
+        let m = std.bytes.Bytes.new()
+        m.push_bytes(c)
+        m.set(off, c[off] ^ 0xFF)
+        let d = std.bytes.Bytes.new()
+        let _ = try {
+            ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, m.view_of(), raw.len(), mut d)?
+            true
+        } catch {
+            e => is_reject(e)
+        }
+        off += step
+    }
+    let f2: u64 = 0
+    while f2 < 16 && f2 < n {
+        let off2 = n - 1 - f2
+        let m = std.bytes.Bytes.new()
+        m.push_bytes(c)
+        m.set(off2, c[off2] ^ 0xFF)
+        let d = std.bytes.Bytes.new()
+        let _ = try {
+            ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, m.view_of(), raw.len(), mut d)?
+            true
+        } catch {
+            e => is_reject(e)
+        }
+        f2 += 1
+    }
+}
+
+priv fn scm3_roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.scm3.encode_into(raw, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.signal.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
+    dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+}
+
+test "scm3 codec edge cases roundtrip" {
+    let empty = ontr_new(0)
+    assert scm3_roundtrip(empty.view_of())?
+    let zero = ontr_new(1)
+    let none: [i16] = []
+    ontr_push(mut zero, none)
+    assert scm3_roundtrip(zero.view_of())?
+    let one = ontr_new(1)
+    let s1: [i16] = [1234i16]
+    ontr_push(mut one, s1)
+    assert scm3_roundtrip(one.view_of())?
+    let mx = ontr_new(1)
+    let sm: [i16] = [32767i16, -32768i16, 32767i16, -32768i16, 0i16, -1i16, 1i16, -32768i16, 32767i16, 32767i16, -32768i16, 32767i16, -32768i16, 0i16, 0i16, 32767i16, -32768i16, 1i16, -1i16, 32767i16]
+    ontr_push(mut mx, sm)
+    assert scm3_roundtrip(mx.view_of())?
+    let az = ontr_new(1)
+    let sz: [i16] = [0i16; 4096]
+    ontr_push(mut az, sz)
+    assert scm3_roundtrip(az.view_of())?
+    let multi = ontr_new(3)
+    let m1: [i16] = [5i16]
+    let m2 = Vec.filled<i16>(17, 0)
+    let m3 = Vec.filled<i16>(300, 0)
+    for i in 0..17u64 {
+        m2[i] = (i * 3).to_i16() - 20
+    }
+    for i in 0..300u64 {
+        m3[i] = (i % 50).to_i16() - 25
+    }
+    ontr_push(mut multi, m1)
+    ontr_push(mut multi, m2.view_of())
+    ontr_push(mut multi, m3.view_of())
+    assert scm3_roundtrip(multi.view_of())?
+    let big = ontr_new(1)
+    let sb = synth(1000000, 99)
+    ontr_push(mut big, sb.view_of())
+    assert scm3_roundtrip(big.view_of())?
+    let hl = std.bytes.Bytes.with_capacity(1024)
+    let a = synth(500, 3)
+    let b = synth(77, 5)
+    ontr_push(mut hl, a.view_of())
+    ontr_push(mut hl, b.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.scm3.encode_into_hdr(hl.view_of(), false, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.signal.codec.decode_into(comp.view_of(), hl.len(), mut dec)?
+    assert std.bytes.eq(dec.view_of(), hl.view_of())
+}
+
+test "signal scm3 corrupted payloads fail cleanly" {
+    let raw = ontr_new(2)
+    let a = synth(120, 51)
+    let b = synth(40, 52)
+    ontr_push(mut raw, a.view_of())
+    ontr_push(mut raw, b.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.scm3.encode_into(raw.view_of(), mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, comp.view_of(), raw.len(), mut dec)?
+    assert std.bytes.eq(dec.view_of(), raw.view_of())
+    let c = comp.view_of()
+    let n = c.len()
+    let step = if n / 48 > 1 { n / 48 } else { 1 }
+    let tl: u64 = 0
+    while tl < n {
+        let d = std.bytes.Bytes.new()
+        let _ = try {
+            ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, c[0..tl], raw.len(), mut d)?
+            true
+        } catch {
+            e => is_reject(e)
+        }
+        tl += step
+    }
+    let t2: u64 = 1
+    while t2 <= 8 && t2 <= n {
+        let d = std.bytes.Bytes.new()
+        let _ = try {
+            ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, c[0..n - t2], raw.len(), mut d)?
+            true
+        } catch {
+            e => is_reject(e)
+        }
+        t2 += 1
+    }
     let off: u64 = 0
     while off < n {
         let m = std.bytes.Bytes.new()

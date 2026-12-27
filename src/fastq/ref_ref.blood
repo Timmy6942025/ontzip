@@ -1,0 +1,780 @@
+namespace ontzip.fastq.refref
+
+// Reference FASTA loader, minimizer index, read mapper and greedy edit-script builder
+// for the reference-guided FASTQ codec (FQZR).
+
+pub const K: u64 = 15
+pub const W: u64 = 16
+pub const KMASK: u32 = 0x3FFF_FFFF
+pub const HASH_MUL: u32 = 0x9E37_79B1
+pub const MAX_HITS: u64 = 8192
+
+pub struct Reference {
+    pub name: Vec<u8>
+    pub seq: Vec<u8>
+    pub contig_off: Vec<u64>
+    pub contig_len: Vec<u64>
+    pub hash: u64
+    pub total_len: u64
+}
+
+pub fn empty_reference() -> Reference {
+    Reference {
+        name: Vec.new(),
+        seq: Vec.new(),
+        contig_off: Vec.new(),
+        contig_len: Vec.new(),
+        hash: 0,
+        total_len: 0,
+    }
+}
+
+@overflow(wrap)
+priv fn mix64(x: u64) -> u64 {
+    let z = x
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+@overflow(wrap)
+priv fn hash_ref(h: u64, lens: [u64]) -> u64 {
+    let acc = mix64(h ^ (lens.len() * 0x9E37_79B9_7F4A_7C15))
+    for i in 0..lens.len() {
+        acc = mix64(acc ^ lens[i])
+    }
+    acc
+}
+
+@inline
+@overflow(wrap)
+pub fn hash_key(key: u32) -> u32 {
+    let h = key * HASH_MUL
+    h ^ (h >> 16)
+}
+
+@inline
+pub fn is_upper_acgt(c: u8) -> bool {
+    c == 'A' || c == 'C' || c == 'G' || c == 'T'
+}
+
+@inline
+pub fn base_code(c: u8) -> u8 {
+    if c == 'A' || c == 'a' {
+        0
+    } else if c == 'C' || c == 'c' {
+        1
+    } else if c == 'G' || c == 'g' {
+        2
+    } else if c == 'T' || c == 't' {
+        3
+    } else {
+        255
+    }
+}
+
+@inline
+pub fn comp_base(c: u8) -> u8 {
+    if c == 'A' {
+        'T'
+    } else if c == 'C' {
+        'G'
+    } else if c == 'G' {
+        'C'
+    } else if c == 'T' {
+        'A'
+    } else {
+        c
+    }
+}
+
+@inline
+pub fn upper_base(c: u8) -> u8 {
+    if c >= 'a' && c <= 'z' {
+        c - 32
+    } else {
+        c
+    }
+}
+
+pub fn parse_fasta(data: [u8]) -> Reference fails { ontzip.codec.CodecError } {
+    let r = empty_reference()
+    let n = data.len()
+    let pos: u64 = 0
+    let have_hdr = false
+    let cur_len: u64 = 0
+    while pos < n {
+        let nl = std.bytes.find_byte(data, pos, n, '\n')
+        let line_end = nl
+        let end = line_end
+        if end > pos && data[end - 1] == '\r' {
+            end -= 1
+        }
+        if pos < end && data[pos] == '>' {
+            if have_hdr {
+                r.contig_len.push(cur_len)
+            }
+            let ns = pos + 1
+            let ne = ns
+            while ne < end && data[ne] != ' ' && data[ne] != '\t' {
+                ne += 1
+            }
+            if r.name.len() == 0 {
+                let take = std.num.min(ne - ns, 64)
+                for j in 0..take {
+                    r.name.push(data[ns + j])
+                }
+            }
+            r.contig_off.push(r.seq.len())
+            have_hdr = true
+            cur_len = 0
+        } else if have_hdr {
+            for j in pos..end {
+                let c = data[j]
+                if c == ' ' || c == '\t' {
+                    continue
+                }
+                r.seq.push(upper_base(c))
+                cur_len += 1
+            }
+        } else {
+            let nonblank = false
+            for j in pos..end {
+                let c = data[j]
+                if c != ' ' && c != '\t' {
+                    nonblank = true
+                }
+            }
+            if nonblank {
+                fail .Invalid { reason: "bad fasta" }
+            }
+        }
+        if nl >= n {
+            break
+        }
+        pos = nl + 1
+    }
+    if have_hdr {
+        r.contig_len.push(cur_len)
+    }
+    if r.contig_len.len() == 0 || r.seq.len() == 0 {
+        fail .Invalid { reason: "empty reference" }
+    }
+    r.total_len = r.seq.len()
+    let h = ontzip.checksum.xxh64_default(r.seq.view_of())
+    r.hash = hash_ref(h, r.contig_len.view_of())
+    r
+}
+
+pub fn load_fasta(path: str) -> Reference needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let data = std.sys.Fs.read(path)?
+    parse_fasta(data.view_of())?
+}
+
+pub struct RefIndex {
+    pub slots: Vec<u64>
+    pub mask: u64
+}
+
+pub fn empty_index() -> RefIndex {
+    RefIndex { slots: Vec.new(), mask: 0 }
+}
+
+pub fn build_index(r: Reference) -> RefIndex fails { ontzip.codec.CodecError } {
+    if r.total_len > 0x7FFF_FFFF {
+        fail .TooLarge
+    }
+    let expected = (r.total_len * 2) / (W + 1) + 16
+    let target = expected * 2
+    let bits: u32 = 10
+    while bits < 25 && (1u64 << bits) < target {
+        bits += 1
+    }
+    let nslots = 1u64 << bits
+    let mask = nslots - 1
+    let slots = Vec.filled<u64>(nslots, 0)
+    let dq_pos: [u64; 32] = [0; 32]
+    let dq_key: [u32; 32] = [0; 32]
+    let dq_ori: [u8; 32] = [0; 32]
+    for ci in 0..r.contig_len.len() {
+        let off = r.contig_off[ci]
+        let clen = r.contig_len[ci]
+        if clen < K {
+            continue
+        }
+        let f: u32 = 0
+        let rv: u32 = 0
+        let run: u64 = 0
+        let head: u64 = 0
+        let tail: u64 = 0
+        let count: u64 = 0
+        let last_emit: i64 = -1
+        for p in 0..clen {
+            let b = base_code(r.seq[off + p])
+            if b == 255 {
+                run = 0
+                f = 0
+                rv = 0
+                continue
+            }
+            f = ((f << 2) | b.to_u32()) & KMASK
+            rv = (rv >> 2) | ((3 - b).to_u32() << 28)
+            run += 1
+            if run < K {
+                continue
+            }
+            let s = p + 1 - K
+            let canon = std.num.min(f, rv)
+            let ori: u8 = if f <= rv { 0 } else { 1 }
+            let key = canon + 1
+            while count > 0 {
+                let bi = (tail + 31) % 32
+                if dq_key[bi] >= key {
+                    tail = bi
+                    count -= 1
+                } else {
+                    break
+                }
+            }
+            let ti = tail
+            dq_pos[ti] = s
+            dq_key[ti] = key
+            dq_ori[ti] = ori
+            tail = (tail + 1) % 32
+            count += 1
+            while count > 0 && dq_pos[head] + W <= s {
+                head = (head + 1) % 32
+                count -= 1
+            }
+            if s + 1 >= W && count > 0 {
+                let fp = dq_pos[head]
+                if fp.to_i64() != last_emit {
+                    last_emit = fp.to_i64()
+                    let fk = dq_key[head]
+                    let fo = dq_ori[head]
+                    let gpos = off + fp
+                    let slot = (fk.to_u64() << 32) | (gpos | (fo.to_u64() << 31))
+                    let idx = (hash_key(fk).to_u64()) & mask
+                    let probes: u64 = 0
+                    while probes < nslots {
+                        let cur = slots[idx]
+                        if cur == 0 {
+                            slots[idx] = slot
+                            break
+                        }
+                        if (cur >> 32).to_u32() == fk {
+                            break
+                        }
+                        idx = (idx + 1) & mask
+                        probes += 1
+                    }
+                }
+            }
+        }
+    }
+    RefIndex { slots: slots, mask: mask }
+}
+
+@inline
+pub fn lookup(idx: RefIndex, key: u32) -> u64 {
+    let nslots = idx.slots.len()
+    if nslots == 0 {
+        return 0
+    }
+    let mask = idx.mask
+    let i = (hash_key(key).to_u64()) & mask
+    let probes: u64 = 0
+    while probes < nslots {
+        let cur = idx.slots[i]
+        if cur == 0 {
+            return 0
+        }
+        if (cur >> 32).to_u32() == key {
+            return cur
+        }
+        i = (i + 1) & mask
+        probes += 1
+    }
+    0
+}
+
+@derive(Copy)
+pub struct Hit {
+    pub d: i64
+    pub rpos: u32
+    pub ppos: u32
+    pub rev: u8
+}
+
+pub fn collect_hits(r: Reference, idx: RefIndex, read: [u8], mut hits: Vec<Hit>) -> () {
+    hits.clear()
+    let n = read.len()
+    if n < K || idx.slots.len() == 0 {
+        return
+    }
+    let dq_pos: [u64; 32] = [0; 32]
+    let dq_key: [u32; 32] = [0; 32]
+    let dq_ori: [u8; 32] = [0; 32]
+    let f: u32 = 0
+    let rv: u32 = 0
+    let run: u64 = 0
+    let head: u64 = 0
+    let tail: u64 = 0
+    let count: u64 = 0
+    let last_emit: i64 = -1
+    for p in 0..n {
+        let b = base_code(read[p])
+        if b == 255 {
+            run = 0
+            f = 0
+            rv = 0
+            continue
+        }
+        f = ((f << 2) | b.to_u32()) & KMASK
+        rv = (rv >> 2) | ((3 - b).to_u32() << 28)
+        run += 1
+        if run < K {
+            continue
+        }
+        let s = p + 1 - K
+        let canon = std.num.min(f, rv)
+        let ori: u8 = if f <= rv { 0 } else { 1 }
+        let key = canon + 1
+        while count > 0 {
+            let bi = (tail + 31) % 32
+            if dq_key[bi] >= key {
+                tail = bi
+                count -= 1
+            } else {
+                break
+            }
+        }
+        let ti = tail
+        dq_pos[ti] = s
+        dq_key[ti] = key
+        dq_ori[ti] = ori
+        tail = (tail + 1) % 32
+        count += 1
+        while count > 0 && dq_pos[head] + W <= s {
+            head = (head + 1) % 32
+            count -= 1
+        }
+        if s + 1 >= W && count > 0 {
+            let fp = dq_pos[head]
+            if fp.to_i64() != last_emit {
+                last_emit = fp.to_i64()
+                let fk = dq_key[head]
+                let fo = dq_ori[head]
+                let slot = lookup(idx, fk)
+                if slot != 0 {
+                    let low = (slot & 0xFFFF_FFFF).to_u32()
+                    let ppos = low & 0x7FFF_FFFF
+                    let rori: u8 = (low >> 31).to_u8()
+                    let rev: u8 = if fo == rori { 0 } else { 1 }
+                    let d: i64 = if rev == 0 {
+                        ppos.to_i64() - fp.to_i64()
+                    } else {
+                        ppos.to_i64() + fp.to_i64() + (K - 1).to_i64()
+                    }
+                    hits.push(Hit { d: d, rpos: fp.to_u32(), ppos: ppos, rev: rev })
+                    if hits.len() >= MAX_HITS {
+                        return
+                    }
+                }
+            }
+        }
+    }
+}
+
+@derive(Copy)
+pub struct Align {
+    pub mapped: bool
+    pub contig: u32
+    pub ref_pos: u64
+    pub reverse: bool
+    pub i_start: u64
+    pub i_end: u64
+    pub j_start: u64
+}
+
+pub fn unmapped_align() -> Align {
+    Align { mapped: false, contig: 0, ref_pos: 0, reverse: false, i_start: 0, i_end: 0, j_start: 0 }
+}
+
+priv fn floor_div32(d: i64) -> i64 {
+    if d >= 0 {
+        d / 32
+    } else {
+        -((-d + 31) / 32)
+    }
+}
+
+pub fn map_read(r: Reference, idx: RefIndex, read: [u8], mut hits: Vec<Hit>) -> Align {
+    collect_hits(r, idx, read, mut hits)
+    let nh = hits.len()
+    if nh == 0 {
+        return unmapped_align()
+    }
+    let bkeys: [i64; 1024] = [0; 1024]
+    let bori: [u8; 1024] = [0; 1024]
+    let bcnt: [u32; 1024] = [0; 1024]
+    let bgen: [u32; 1024] = [0; 1024]
+    let gen: u32 = 1
+    let best_bucket: i64 = 0
+    let best_rev: u8 = 0
+    let best_cnt: u32 = 0
+    for hi in 0..nh {
+        let h = hits[hi]
+        let bucket = floor_div32(h.d)
+        let hk = bucket * 2 + h.rev.to_i64()
+        let i = mix64(hk.to_u64()) & 1023
+        let probes: u64 = 0
+        while probes < 1024 {
+            if bgen[i] != gen {
+                bgen[i] = gen
+                bkeys[i] = bucket
+                bori[i] = h.rev
+                bcnt[i] = 1
+                if 1 > best_cnt {
+                    best_cnt = 1
+                    best_bucket = bucket
+                    best_rev = h.rev
+                }
+                break
+            }
+            if bkeys[i] == bucket && bori[i] == h.rev {
+                bcnt[i] += 1
+                if bcnt[i] > best_cnt {
+                    best_cnt = bcnt[i]
+                    best_bucket = bucket
+                    best_rev = h.rev
+                }
+                break
+            }
+            i = (i + 1) & 1023
+            probes += 1
+        }
+    }
+    if best_cnt == 0 {
+        return unmapped_align()
+    }
+    let sum_d: i64 = 0
+    let cnt: u64 = 0
+    for hi in 0..nh {
+        let h = hits[hi]
+        if h.rev == best_rev && floor_div32(h.d) == best_bucket {
+            sum_d += h.d
+            cnt += 1
+        }
+    }
+    if cnt == 0 {
+        return unmapped_align()
+    }
+    let avg_d = sum_d / cnt.to_i64()
+    let min_r: u32 = 0xFFFF_FFFF
+    let max_r: u32 = 0
+    let l_ppos: u32 = 0
+    let r_ppos: u32 = 0
+    let anchor_ppos: u32 = 0
+    let anchor_r: u32 = 0
+    let best_dist: i64 = 0x7FFF_FFFF_FFFF_FFFF
+    let sel: u64 = 0
+    for hi in 0..nh {
+        let h = hits[hi]
+        if h.rev != best_rev {
+            continue
+        }
+        let dd = h.d - avg_d
+        let ad = if dd < 0 { -dd } else { dd }
+        if ad > 64 {
+            continue
+        }
+        sel += 1
+        if h.rpos < min_r {
+            min_r = h.rpos
+            l_ppos = h.ppos
+        }
+        if h.rpos > max_r {
+            max_r = h.rpos
+            r_ppos = h.ppos
+        }
+        if ad < best_dist {
+            best_dist = ad
+            anchor_ppos = h.ppos
+            anchor_r = h.rpos
+        }
+    }
+    if sel == 0 {
+        return unmapped_align()
+    }
+    let lo: u64 = 0
+    let hi: u64 = r.contig_off.len()
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2
+        if r.contig_off[mid] <= anchor_ppos.to_u64() {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    let c = lo
+    let off = r.contig_off[c]
+    let clen = r.contig_len[c]
+    if anchor_ppos.to_u64() < off || anchor_ppos.to_u64() >= off + clen {
+        return unmapped_align()
+    }
+    let mut_lp = l_ppos.to_u64() - off
+    let mut_rp = r_ppos.to_u64() - off
+    let rev = best_rev == 1
+    let bad_order = if rev { mut_lp < mut_rp } else { mut_lp > mut_rp }
+    if mut_lp + K > clen || mut_rp + K > clen || bad_order {
+        let ap = anchor_ppos.to_u64() - off
+        if ap + K > clen {
+            return unmapped_align()
+        }
+        mut_lp = ap
+        mut_rp = ap
+        min_r = anchor_r
+        max_r = anchor_r
+    }
+    let L = read.len()
+    let i_start: u64 = 0
+    let j_start: u64 = 0
+    let i_end: u64 = 0
+    if !rev {
+        let i = min_r.to_u64()
+        let j = mut_lp
+        while i > 0 && j > 0 && read[i - 1] == r.seq[off + j - 1] {
+            i -= 1
+            j -= 1
+        }
+        i_start = i
+        j_start = j
+        let i2 = std.num.min(max_r.to_u64() + K, L)
+        let j2 = mut_rp + K
+        while i2 < L && j2 < clen && read[i2] == r.seq[off + j2] {
+            i2 += 1
+            j2 += 1
+        }
+        i_end = i2
+    } else {
+        let i = min_r.to_u64()
+        let j = mut_lp + K - 1
+        while i > 0 && j + 1 < clen && read[i - 1] == comp_base(r.seq[off + j + 1]) {
+            i -= 1
+            j += 1
+        }
+        i_start = i
+        j_start = j
+        let i2 = std.num.min(max_r.to_u64() + K, L)
+        let j2: i64 = mut_rp.to_i64() - 1
+        let jj = j2
+        let ii = i2
+        while ii < L && jj >= 0 && read[ii] == comp_base(r.seq[off + jj.to_u64()]) {
+            ii += 1
+            jj -= 1
+        }
+        i_end = ii
+    }
+    if i_start >= i_end || j_start >= clen {
+        return unmapped_align()
+    }
+    Align {
+        mapped: true,
+        contig: c.to_u32(),
+        ref_pos: j_start,
+        reverse: rev,
+        i_start: i_start,
+        i_end: i_end,
+        j_start: j_start,
+    }
+}
+
+@derive(Copy)
+pub struct Op {
+    pub m: u32
+    pub etype: u8
+    pub len: u32
+}
+
+@inline
+pub fn ref_base(r: Reference, off: u64, j: u64, reverse: bool) -> u8 {
+    let c = r.seq[off + j]
+    if reverse {
+        comp_base(c)
+    } else {
+        c
+    }
+}
+
+pub fn build_ops(r: Reference, read: [u8], al: Align, mut ops: Vec<Op>) -> bool {
+    ops.clear()
+    if !al.mapped {
+        return false
+    }
+    let L = read.len()
+    let off = r.contig_off[al.contig.to_u64()]
+    let clen = r.contig_len[al.contig.to_u64()]
+    let rev = al.reverse
+    let step: i64 = if rev { -1 } else { 1 }
+    let i_end = al.i_end
+    let i_start = al.i_start
+    if i_start > 0 {
+        ops.push(Op { m: 0, etype: 1, len: i_start.to_u32() })
+    }
+    let i: u64 = i_start
+    let j: i64 = al.j_start.to_i64()
+    let prev_i: u64 = i_start
+    let W: u64 = 8
+    let clen_i = clen.to_i64()
+    let guard: u64 = 0
+    let guard_max = (i_end - i_start) * 2 + 64
+    while i < i_end {
+        guard += 1
+        if guard > guard_max {
+            ops.clear()
+            return false
+        }
+        if j >= 0 && j < clen_i {
+            if read[i] == ref_base(r, off, j.to_u64(), rev) {
+                i += 1
+                j += step
+                continue
+            }
+        } else {
+            ops.push(Op { m: (i - prev_i).to_u32(), etype: 1, len: (i_end - i).to_u32() })
+            i = i_end
+            prev_i = i
+            break
+        }
+        let m_sub: i64 = 0
+        let t0: u64 = 0
+        while t0 < W {
+            let ii = i + 1 + t0
+            if ii >= i_end {
+                break
+            }
+            let jx = j + step + t0.to_i64() * step
+            if jx < 0 || jx >= clen_i {
+                break
+            }
+            if read[ii] == ref_base(r, off, jx.to_u64(), rev) {
+                m_sub += 1
+            }
+            t0 += 1
+        }
+        let best_score: i64 = m_sub * 4
+        let best_et: u8 = 0
+        let best_ex: u32 = 1
+        let ci: u64 = 1
+        while ci < 7 {
+            let di: u64 = if ci == 1 { 1 } else if ci == 2 { 0 } else if ci == 3 { 2 } else if ci == 4 { 0 } else if ci == 5 { 3 } else { 0 }
+            let dj: u64 = if ci == 1 { 0 } else if ci == 2 { 1 } else if ci == 3 { 0 } else if ci == 4 { 2 } else if ci == 5 { 0 } else { 3 }
+            let cost: i64 = if ci == 1 || ci == 2 { 1 } else if ci == 3 || ci == 4 { 2 } else { 3 }
+            let et: u8 = if ci == 1 || ci == 3 || ci == 5 { 1 } else { 2 }
+            let ex: u32 = if ci == 1 || ci == 2 { 1 } else if ci == 3 || ci == 4 { 2 } else { 3 }
+            if i + di <= i_end {
+                let j0 = j + dj.to_i64() * step
+                if j0 >= 0 && j0 < clen_i {
+                    let m: i64 = 0
+                    let t: u64 = 0
+                    while t < W {
+                        let ii = i + di + t
+                        if ii >= i_end {
+                            break
+                        }
+                        let jx = j0 + t.to_i64() * step
+                        if jx < 0 || jx >= clen_i {
+                            break
+                        }
+                        if read[ii] == ref_base(r, off, jx.to_u64(), rev) {
+                            m += 1
+                        }
+                        t += 1
+                    }
+                    let sc = m * 4 - cost * 2
+                    if m >= 4 && sc > best_score {
+                        best_score = sc
+                        best_et = et
+                        best_ex = ex
+                    }
+                }
+            }
+            ci += 1
+        }
+        if best_score < (W * 4).to_i64() - 4 {
+            let s: u64 = 4
+            while s <= 64 {
+                if i + s <= i_end {
+                    let m: i64 = 0
+                    let t: u64 = 0
+                    while t < W {
+                        let ii = i + s + t
+                        if ii >= i_end {
+                            break
+                        }
+                        let jx = j + t.to_i64() * step
+                        if jx < 0 || jx >= clen_i {
+                            break
+                        }
+                        if read[ii] == ref_base(r, off, jx.to_u64(), rev) {
+                            m += 1
+                        }
+                        t += 1
+                    }
+                    let sc = m * 4 - s.to_i64()
+                    if m >= 5 && sc > best_score {
+                        best_score = sc
+                        best_et = 1
+                        best_ex = s.to_u32()
+                    }
+                }
+                let j0 = j + s.to_i64() * step
+                if j0 >= 0 && j0 < clen_i {
+                    let m: i64 = 0
+                    let t: u64 = 0
+                    while t < W {
+                        let ii = i + t
+                        if ii >= i_end {
+                            break
+                        }
+                        let jx = j0 + t.to_i64() * step
+                        if jx < 0 || jx >= clen_i {
+                            break
+                        }
+                        if read[ii] == ref_base(r, off, jx.to_u64(), rev) {
+                            m += 1
+                        }
+                        t += 1
+                    }
+                    let sc = m * 4 - s.to_i64()
+                    if m >= 5 && sc > best_score {
+                        best_score = sc
+                        best_et = 2
+                        best_ex = s.to_u32()
+                    }
+                }
+                s += 1
+            }
+        }
+        ops.push(Op { m: (i - prev_i).to_u32(), etype: best_et, len: best_ex })
+        if best_et == 0 {
+            i += 1
+            j += step
+            prev_i = i
+        } else if best_et == 1 {
+            i += best_ex.to_u64()
+            prev_i = i
+        } else {
+            j += best_ex.to_i64() * step
+            prev_i = i
+        }
+    }
+    let final_m = i_end - prev_i
+    if i_end < L {
+        ops.push(Op { m: final_m.to_u32(), etype: 1, len: (L - i_end).to_u32() })
+    } else if final_m > 0 {
+        ops.push(Op { m: final_m.to_u32(), etype: 3, len: 0 })
+    }
+    true
+}

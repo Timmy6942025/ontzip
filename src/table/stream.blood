@@ -1,0 +1,82 @@
+namespace ontzip.table.stream
+
+fn read_all(path: str) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        let b = std.bytes.Bytes.with_capacity(1 << 20)
+        loop {
+            let n = std.sys.Stdio.read_in(mut b)?
+            if n == 0 {
+                break
+            }
+        }
+        return b
+    }
+    let v = std.sys.Fs.read(path)?
+    std.bytes.Bytes.from_vec(move v)
+}
+
+fn write_all(path: str, data: [u8]) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        std.sys.Stdio.write_out(data)?
+    } else {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, data)?
+    }
+}
+
+fn parse_mode(s: str) -> u8 {
+    if s == "columnar" {
+        return ontzip.table.codec.MODE_COLUMNAR
+    }
+    if s == "fastq" {
+        return ontzip.table.codec.MODE_FASTQ
+    }
+    ontzip.table.codec.MODE_AUTO
+}
+
+pub fn cmd_table(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if args.len() < 1 {
+        std.sys.Stdio.eprintln("usage: ontzip table enc|dec [--mode auto|columnar|fastq] [in] [out]")
+        return 2
+    }
+    let sub = args[0]
+    let mode: u8 = ontzip.table.codec.MODE_AUTO
+    let in_arg = "-"
+    let out_arg = "-"
+    let pos: u64 = 0
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--mode" && i + 1 < args.len() {
+            mode = parse_mode(args[i + 1])
+            i += 2
+        } else if pos == 0 {
+            in_arg = a
+            pos = 1
+            i += 1
+        } else {
+            out_arg = a
+            pos = 2
+            i += 1
+        }
+    }
+    if sub == "enc" {
+        let raw = read_all(in_arg)?
+        let out = std.bytes.Bytes.new()
+        let used = ontzip.table.codec.encode_pqtz(raw.view_of(), mut out, mode)?
+        write_all(out_arg, out.view_of())?
+        std.sys.Stdio.eprintln("table enc: ${raw.len()} -> ${out.len()} bytes (mode=${used})")
+        return 0
+    }
+    if sub == "dec" {
+        let comp = read_all(in_arg)?
+        let out = std.bytes.Bytes.new()
+        let used = ontzip.table.codec.decode_pqtz(comp.view_of(), mut out)?
+        write_all(out_arg, out.view_of())?
+        std.sys.Stdio.eprintln("table dec: ${comp.len()} -> ${out.len()} bytes (mode=${used})")
+        return 0
+    }
+    std.sys.Stdio.eprintln("usage: ontzip table enc|dec [--mode auto|columnar|fastq] [in] [out]")
+    2
+}

@@ -93,11 +93,12 @@ fn write_prefix(raw: [u8], info: ontzip.signal.ontr.BlockInfo, mode: u8, nctx: u
 }
 
 /// Encode a signal block (ONTR stream or headerless record-aligned block) with the
-/// best max-mode codec: Signal C static-context range codec (SCM1) for blocks large
-/// enough to amortize its per-block tables, Signal F edge-aware Kalman (SEDG) otherwise.
+/// best max-mode codec: Signal C2 (SCM2: read-clustered configs + delta tables) for
+/// blocks large enough to amortize its per-block tables, Signal F edge-aware Kalman
+/// (SEDG) otherwise.
 pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
     if raw.len() >= SCM_MIN_BLOCK {
-        ontzip.signal.scm.encode_into(raw, mut out)?
+        ontzip.signal.scm3.encode_into(raw, mut out)?
     } else {
         ontzip.signal.edge.encode_into(raw, mut out)?
     }
@@ -106,7 +107,7 @@ pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.Cod
 /// Encode a signal block with the default codec and an explicit ONTR header flag.
 pub fn encode_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
     if raw.len() >= SCM_MIN_BLOCK {
-        ontzip.signal.scm.encode_into_hdr(raw, has_header, mut out)?
+        ontzip.signal.scm3.encode_into_hdr(raw, has_header, mut out)?
     } else {
         ontzip.signal.edge.encode_into_hdr(raw, has_header, mut out)?
     }
@@ -120,6 +121,26 @@ pub fn encode_scm_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec
 /// Encode a signal block with the Signal C codec and an explicit ONTR header flag.
 pub fn encode_scm_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
     ontzip.signal.scm.encode_into_hdr(raw, has_header, mut out)?
+}
+
+/// Encode a signal block with the Signal C2 codec (SCM2: read-clustered configs + delta tables).
+pub fn encode_scm2_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.scm2.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the Signal C2 codec and an explicit ONTR header flag.
+pub fn encode_scm2_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.scm2.encode_into_hdr(raw, has_header, mut out)?
+}
+
+/// Encode a signal block with the Signal C3 codec (SCM2 predictor + selectable context granularity).
+pub fn encode_scm3_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.scm3.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the Signal C3 codec and an explicit ONTR header flag.
+pub fn encode_scm3_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.scm3.encode_into_hdr(raw, has_header, mut out)?
 }
 
 /// Encode a signal block with the Signal F edge-aware Kalman codec (SEDG).
@@ -218,6 +239,14 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
     }
     if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'C' && comp[2] == 'M' && comp[3] == '1' {
         ontzip.signal.scm.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'C' && comp[2] == 'M' && comp[3] == '2' {
+        ontzip.signal.scm2.decode_into(comp, raw_len, mut out)?
+        return
+    }
+    if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'C' && comp[2] == 'M' && comp[3] == '3' {
+        ontzip.signal.scm3.decode_into(comp, raw_len, mut out)?
         return
     }
     if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'E' && comp[2] == 'D' && comp[3] == 'G' {

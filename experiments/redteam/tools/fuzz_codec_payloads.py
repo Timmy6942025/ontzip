@@ -24,11 +24,12 @@ sys.path.insert(0, HERE)
 import ref
 from run_redteam import run_cmd, classify
 
-CODEC_IDS = {"store": 0, "signal": 1, "fastq": 2, "delta": 3}
+CODEC_IDS = {"store": 0, "signal": 1, "fastq": 2, "delta": 3,
+             "pod5": 1, "bam": 5, "bam2": 7, "fastq-cons": 2, "vcf": 6}
 # CLI codec aliases that all map to container codec id 1 (signal) but select a specific signal codec.
 SIGNAL_ALIASES = ["signal-fast", "signal-rice", "signal-levels", "signal-speed",
-                  "signal-speed-rice", "signal-edge", "signal-scm", "signal-kalman",
-                  "signal-max"]
+                  "signal-speed-rice", "signal-edge", "signal-scm", "signal-scm2",
+                  "signal-kalman", "signal-max"]
 for _a in SIGNAL_ALIASES:
     CODEC_IDS[_a] = 1
 RAW_LENS = [1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 63, 64, 127, 128, 255, 256, 1023, 1024,

@@ -1,0 +1,100 @@
+namespace ontzip.pod5
+
+@repr(C) @derive(Copy)
+pub struct BlobInfo {
+    pub orig_offset: u64
+    pub orig_len: u32
+    pub samples: u32
+    pub kind: u8
+    pub fallback: u8
+    pub reserved: u16
+}
+
+pub linear struct Layout {
+    handle: u64
+}
+
+extern service Pod5LayoutC {
+    fn pod5_layout_open_path(path: std.ffi.CStr, mut err: [u8]) -> u64 = "pod5_layout_open_path"
+    fn pod5_layout_close(handle: u64) = "pod5_layout_close"
+    fn pod5_layout_file_size(handle: u64) -> u64 = "pod5_layout_file_size"
+    fn pod5_layout_skeleton_len(handle: u64) -> u64 = "pod5_layout_skeleton_len"
+    fn pod5_layout_num_blobs(handle: u64) -> u64 = "pod5_layout_num_blobs"
+    fn pod5_layout_total_samples(handle: u64) -> u64 = "pod5_layout_total_samples"
+    fn pod5_layout_skeleton(handle: u64, mut out: [u8], mut err: [u8]) -> i32 = "pod5_layout_skeleton"
+    fn pod5_layout_blob_info(handle: u64, index: u64, mut info: BlobInfo, mut err: [u8]) -> i32 = "pod5_layout_blob_info"
+    fn pod5_layout_blob_bytes(handle: u64, index: u64, mut out: [u8], mut err: [u8]) -> i64 = "pod5_layout_blob_bytes"
+    fn pod5_layout_blob_samples_bytes(handle: u64, index: u64, mut out: [u8], mut err: [u8]) -> i64 = "pod5_layout_blob_samples_bytes"
+    fn vbz_compress_bound(n: u64) -> u64 = "vbz_compress_bound"
+    fn vbz_compress_le_into(samples: [u8], mut out: [u8], mut scratch: [u8]) -> i64 = "vbz_compress_le_into"
+}
+
+priv fn err_text(buf: [u8; 256]) -> str {
+    let n: u64 = 0
+    while n < 256 && buf[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(buf[0..n]) catch { std.Malformed { .. } => "pod5 layout error" }
+}
+
+pub fn open_path(path: str) -> Result<Layout, str> needs { Pod5LayoutC } {
+    provide { std.mem.Arena } {
+        let cpath = std.ffi.CStr.from_str(path) catch { _ => return .Err("path contains NUL") }
+        let err: [u8; 256] = [0; 256]
+        let h = Pod5LayoutC.pod5_layout_open_path(cpath, mut err)
+        if h == 0 { .Err(err_text(err)) } else { .Ok(Layout { handle: h }) }
+    }
+}
+
+pub fn Layout.close(move l: Layout) needs { Pod5LayoutC } {
+    let Layout { handle } = l
+    Pod5LayoutC.pod5_layout_close(handle)
+}
+
+pub fn Layout.file_size(l: Layout) -> u64 needs { Pod5LayoutC } {
+    Pod5LayoutC.pod5_layout_file_size(l.handle)
+}
+
+pub fn Layout.skeleton_len(l: Layout) -> u64 needs { Pod5LayoutC } {
+    Pod5LayoutC.pod5_layout_skeleton_len(l.handle)
+}
+
+pub fn Layout.num_blobs(l: Layout) -> u64 needs { Pod5LayoutC } {
+    Pod5LayoutC.pod5_layout_num_blobs(l.handle)
+}
+
+pub fn Layout.total_samples(l: Layout) -> u64 needs { Pod5LayoutC } {
+    Pod5LayoutC.pod5_layout_total_samples(l.handle)
+}
+
+pub fn Layout.skeleton(l: Layout, mut out: [u8]) -> Result<u64, str> needs { Pod5LayoutC } {
+    let err: [u8; 256] = [0; 256]
+    let rc = Pod5LayoutC.pod5_layout_skeleton(l.handle, mut out, mut err)
+    if rc != 0 { .Err(err_text(err)) } else { .Ok(out.len()) }
+}
+
+pub fn Layout.blob_info(l: Layout, index: u64) -> Result<BlobInfo, str> needs { Pod5LayoutC } {
+    let info = BlobInfo { orig_offset: 0, orig_len: 0, samples: 0, kind: 0, fallback: 0, reserved: 0 }
+    let err: [u8; 256] = [0; 256]
+    let rc = Pod5LayoutC.pod5_layout_blob_info(l.handle, index, mut info, mut err)
+    if rc != 0 { .Err(err_text(err)) } else { .Ok(info) }
+}
+
+pub fn Layout.blob_bytes(l: Layout, index: u64, mut out: [u8]) -> Result<u64, str> needs { Pod5LayoutC } {
+    let err: [u8; 256] = [0; 256]
+    let n = Pod5LayoutC.pod5_layout_blob_bytes(l.handle, index, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn Layout.blob_samples_bytes(l: Layout, index: u64, mut out: [u8]) -> Result<u64, str> needs { Pod5LayoutC } {
+    let err: [u8; 256] = [0; 256]
+    let n = Pod5LayoutC.pod5_layout_blob_samples_bytes(l.handle, index, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn vbz_compress_bound(n: u64) -> u64 needs { Pod5LayoutC } {
+    Pod5LayoutC.vbz_compress_bound(n)
+}
+
+pub fn vbz_compress_le_into(samples: [u8], mut out: [u8], mut scratch: [u8]) -> Result<u64, str> needs { Pod5LayoutC } {
+    let n = Pod5LayoutC.vbz_compress_le_into(samples, mut out, mut scratch)
+    if n < 0 { .Err("vbz_compress_le_into failed") } else { .Ok(n.to_u64()) }
+}

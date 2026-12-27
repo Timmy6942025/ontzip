@@ -1,0 +1,775 @@
+{
+ "thread": "jam_01MAT8SKA1KXAWTJRG0FW6SETJ",
+ "date_utc": "2026-12-27",
+ "machine": "Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64",
+ "versions": {
+  "blood": "0.0.23",
+  "samtools": "1.25 (htslib 1.25)",
+  "bgzip": "htslib 1.25",
+  "zstd_cli": "1.6.0",
+  "gzip": "Apple gzip 487.40.2",
+  "pyarrow": "22.0.0",
+  "zstandard": "0.26.0",
+  "numpy": "2.5.5",
+  "ontzip_build_sha256": "af5e5b17a4b54c44adf6b96d6dc308071f72b185e4455003ca0ab3a5cfb02a8c (00:52 UTC, Track C in progress)"
+ },
+ "bam_demo_tumor": {
+  "input": {
+   "file": "corpora/wave2/demo_tumor.bam",
+   "bytes": 207601904,
+   "records": 14990,
+   "bases": 224493646,
+   "sam_bytes": 502302551,
+   "sam_sha256": "6dfe71de4d8c7c15c70e22bbfe58ede9fed0b8a2a08c7b410902da2196e6ad94"
+  },
+  "rows": [
+   {
+    "name": "Original BAM (BGZF L6 distributed)",
+    "bytes": 207601904,
+    "bits_per_base": 7.3981,
+    "bits_per_record": 110794.88,
+    "lossless": "byte-identical"
+   },
+   {
+    "name": "BGZF L9 (samtools view -b -O bam,level=9)",
+    "bytes": 197811801,
+    "bits_per_base": 7.0492,
+    "bits_per_record": 105570.01,
+    "enc_s": 17.97,
+    "enc_mb_s": 27.95,
+    "dec_s": 1.36,
+    "dec_mb_s": 369.34,
+    "rss_enc_mb": 8.9,
+    "rss_dec_mb": 7.6,
+    "lossless": "SAM sha256 match"
+   },
+   {
+    "name": "CRAM v3.1 default (-T chr20.fna)",
+    "bytes": 110211111,
+    "bits_per_base": 3.9275,
+    "bits_per_record": 58818.47,
+    "enc_s": 2.57,
+    "enc_mb_s": 195.45,
+    "dec_s": 1.51,
+    "dec_mb_s": 332.65,
+    "rss_enc_mb": 420.0,
+    "rss_dec_mb": 238.3,
+    "lossless": "SAM sha256 match"
+   },
+   {
+    "name": "CRAM v3.1 L9 (-T chr20.fna)",
+    "bytes": 109816412,
+    "bits_per_base": 3.9134,
+    "bits_per_record": 58607.82,
+    "enc_s": 5.41,
+    "enc_mb_s": 92.85,
+    "dec_s": 1.55,
+    "dec_mb_s": 324.07,
+    "rss_enc_mb": 428.4,
+    "rss_dec_mb": 240.3,
+    "lossless": "SAM sha256 match"
+   },
+   {
+    "name": "ONTZ BAM codec (Track C, build 00:52, no ref)",
+    "bytes": 114758168,
+    "bits_per_base": 4.0895,
+    "bits_per_record": 61245.19,
+    "enc_s": 11.82,
+    "enc_mb_s": 42.5,
+    "dec_s": 2.09,
+    "dec_mb_s": 240.34,
+    "rss_enc_mb": 919.3,
+    "rss_dec_mb": 466.4,
+    "lossless": "SAM sha256 match; decoded BAM is uncompressed BAM 382,070,490 B, not byte-identical BGZF"
+   },
+   {
+    "name": "ONTZ BAM codec --ref chr20.fna (Track C, build 00:52)",
+    "bytes": 107038839,
+    "bits_per_base": 3.8144,
+    "bits_per_record": 57125.46,
+    "enc_s": 3.52,
+    "enc_mb_s": 142.7,
+    "dec_s": 3.0,
+    "dec_mb_s": 167.43,
+    "rss_enc_mb": 621.4,
+    "rss_dec_mb": 516.4,
+    "lossless": "SAM sha256 match; decoded BAM uncompressed 382,070,490 B"
+   },
+   {
+    "name": "Parquet zstd L3 tuned",
+    "bytes": 156851031,
+    "bits_per_base": 5.5895,
+    "bits_per_record": 83709.69,
+    "enc_s": 2.42,
+    "enc_mb_s": 207.56,
+    "rss_enc_mb": 468.8,
+    "write_s": 1.359,
+    "read_arrow_s": 0.237,
+    "verify_reconstruct_s": 0.79,
+    "verify_rss_mb": 1001.6,
+    "lossless": "SAM sha256 match"
+   },
+   {
+    "name": "Parquet zstd L9 tuned",
+    "bytes": 157763144,
+    "bits_per_base": 5.622,
+    "bits_per_record": 84196.47,
+    "enc_s": 9.07,
+    "enc_mb_s": 55.38,
+    "rss_enc_mb": 480.7,
+    "write_s": 7.033,
+    "lossless": "not verified separately (same writer)"
+   },
+   {
+    "name": "Parquet zstd L19 tuned",
+    "bytes": 130076336,
+    "bits_per_base": 4.6354,
+    "bits_per_record": 69420.33,
+    "enc_s": 184.23,
+    "enc_mb_s": 2.73,
+    "rss_enc_mb": 583.7,
+    "write_s": 183.115,
+    "read_arrow_s": 0.237,
+    "verify_reconstruct_s": 0.79,
+    "verify_rss_mb": 1001.6,
+    "lossless": "SAM sha256 match"
+   },
+   {
+    "name": "Parquet snappy tuned",
+    "bytes": 318240290,
+    "bits_per_base": 11.3407,
+    "bits_per_record": 169841.38,
+    "enc_s": 1.94,
+    "enc_mb_s": 258.92,
+    "rss_enc_mb": 472.2,
+    "write_s": 0.929,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "Parquet default encoding zstd L3",
+    "bytes": 156952256,
+    "bits_per_base": 5.5931,
+    "bits_per_record": 83763.71,
+    "enc_s": 4.54,
+    "enc_mb_s": 110.64,
+    "rss_enc_mb": 449.7,
+    "write_s": 1.517,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "Parquet split meta zstd L19",
+    "bytes": 13069065,
+    "bits_per_base": 0.4657,
+    "bits_per_record": 6974.82,
+    "enc_s": 14.67,
+    "enc_mb_s": 34.24,
+    "rss_enc_mb": 446.8,
+    "write_s": 12.799,
+    "columns": "qname,flag,rname,pos,mapq,cigar,rnext,pnext,tlen,aux"
+   },
+   {
+    "name": "Parquet split seq+qual zstd L19",
+    "bytes": 117007619,
+    "bits_per_base": 4.1697,
+    "bits_per_record": 62445.69,
+    "enc_s": 258.9,
+    "enc_mb_s": 1.94,
+    "rss_enc_mb": 495.7,
+    "write_s": 250.895,
+    "columns": "seq,qual",
+    "note": "timing measured while another benchmark ran concurrently; size is exact"
+   }
+  ],
+  "parquet_zstd19_per_column": {
+   "seq": {
+    "comp": 7440569,
+    "unc": 224559879,
+    "bits_per_base": 0.265
+   },
+   "qual": {
+    "comp": 109554455,
+    "unc": 224577473,
+    "bits_per_base": 3.904
+   },
+   "aux": {
+    "comp": 10354930,
+    "unc": 45264408,
+    "bits_per_base": 0.369
+   },
+   "cigar": {
+    "comp": 2384067,
+    "unc": 7189034,
+    "bits_per_base": 0.085
+   },
+   "qname": {
+    "comp": 270143,
+    "unc": 600487
+   },
+   "pos": {
+    "comp": 20318,
+    "unc": 21109
+   },
+   "flag": {
+    "comp": 4568,
+    "unc": 6317
+   },
+   "mapq": {
+    "comp": 1707,
+    "unc": 2066
+   },
+   "rname": {
+    "comp": 720,
+    "unc": 576
+   },
+   "rnext": {
+    "comp": 624,
+    "unc": 480
+   },
+   "pnext": {
+    "comp": 615,
+    "unc": 1085
+   },
+   "tlen": {
+    "comp": 615,
+    "unc": 1085
+   },
+   "sum_columns": 130033331,
+   "file_bytes": 130076336
+  },
+  "pyarrow_default_zstd_level_test_2048_records": {
+   "default": 23447091,
+   "level1": 23447091,
+   "level3": 20820403,
+   "level3_nodict": 20811917,
+   "level19": 17338442,
+   "note": "pyarrow default zstd level == level 1, not 3; E2's 'default (L3)' 176,376,081 B is L1"
+  }
+ },
+ "fastq_gm24631_subset": {
+  "input": {
+   "file": "corpora/gm24631_271.fastq.gz first 1,506 whole reads -> /tmp/r4/gm_subset.fastq",
+   "raw_bytes": 99951050,
+   "bases": 49856930,
+   "reads": 1506,
+   "sha256": "268eea390f56349bf32480414f6af73b14d858b5fd35d944f5e7f284c2541640"
+  },
+  "rows": [
+   {
+    "name": "ONTZ FQZ4 64M (max block)",
+    "bytes": 34759096,
+    "bits_per_base": 5.5774,
+    "bits_per_record": 184643.27,
+    "enc_s": 3.94,
+    "enc_mb_s": 25.37,
+    "dec_s": 1.0,
+    "dec_mb_s": 99.95,
+    "rss_enc_mb": 303.4,
+    "rss_dec_mb": 166.5,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "ONTZ FQZ1 default 8M",
+    "bytes": 35518405,
+    "bits_per_base": 5.6993,
+    "bits_per_record": 188676.79,
+    "enc_s": 0.33,
+    "enc_mb_s": 302.88,
+    "dec_s": 0.12,
+    "dec_mb_s": 832.93,
+    "rss_enc_mb": 57.7,
+    "rss_dec_mb": 58.7,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "Parquet zstd L3 tuned",
+    "bytes": 43949754,
+    "bits_per_base": 7.0521,
+    "bits_per_record": 233464.83,
+    "enc_s": 0.49,
+    "enc_mb_s": 203.98,
+    "rss_enc_mb": 209.8,
+    "write_s": 0.352,
+    "read_arrow_s": 0.078,
+    "verify_reconstruct_s": 0.107,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "Parquet zstd L9 tuned",
+    "bytes": 41278289,
+    "bits_per_base": 6.6235,
+    "bits_per_record": 219273.78,
+    "enc_s": 1.7,
+    "enc_mb_s": 58.79,
+    "rss_enc_mb": 218.4,
+    "write_s": 1.558,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "Parquet zstd L19 tuned",
+    "bytes": 38777876,
+    "bits_per_base": 6.2223,
+    "bits_per_record": 205991.37,
+    "enc_s": 42.05,
+    "enc_mb_s": 2.38,
+    "rss_enc_mb": 295.0,
+    "write_s": 41.915,
+    "read_arrow_s": 0.078,
+    "lossless": "not verified separately (same writer)"
+   },
+   {
+    "name": "Parquet zstd L19 tuned 4MB pages",
+    "bytes": 38564645,
+    "bits_per_base": 6.188,
+    "bits_per_record": 204858.67,
+    "enc_s": 53.06,
+    "enc_mb_s": 1.88,
+    "rss_enc_mb": 363.4,
+    "write_s": 52.922,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "Parquet snappy tuned",
+    "bytes": 67654759,
+    "bits_per_base": 10.8558,
+    "bits_per_record": 359387.83,
+    "enc_s": 0.3,
+    "enc_mb_s": 333.17,
+    "rss_enc_mb": 208.2,
+    "write_s": 0.159,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "Parquet default encoding zstd L3",
+    "bytes": 43953714,
+    "bits_per_base": 7.0528,
+    "bits_per_record": 233485.86,
+    "enc_s": 0.56,
+    "enc_mb_s": 178.48,
+    "rss_enc_mb": 186.1,
+    "write_s": 0.393,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "gzip -9",
+    "bytes": 45032944,
+    "bits_per_base": 7.2259,
+    "bits_per_record": 239218.83,
+    "enc_s": 19.19,
+    "enc_mb_s": 5.21,
+    "dec_s": 0.17,
+    "dec_mb_s": 587.95,
+    "rss_enc_mb": 2.4,
+    "rss_dec_mb": 2.4,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "bgzip -l 9",
+    "bytes": 41017822,
+    "bits_per_base": 6.5817,
+    "bits_per_record": 217890.16,
+    "enc_s": 8.29,
+    "enc_mb_s": 12.06,
+    "dec_s": 0.15,
+    "dec_mb_s": 666.34,
+    "rss_enc_mb": 8.7,
+    "rss_dec_mb": 6.2,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "zstd -19 -T1",
+    "bytes": 40008721,
+    "bits_per_base": 6.4198,
+    "bits_per_record": 212529.73,
+    "enc_s": 55.15,
+    "enc_mb_s": 1.81,
+    "dec_s": 0.16,
+    "dec_mb_s": 624.69,
+    "rss_enc_mb": 214.2,
+    "rss_dec_mb": 13.6,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "zstd --ultra -22 -T1",
+    "bytes": 39455719,
+    "bits_per_base": 6.331,
+    "bits_per_record": 209592.13,
+    "enc_s": 88.63,
+    "enc_mb_s": 1.13,
+    "dec_s": 0.14,
+    "dec_mb_s": 713.94,
+    "rss_enc_mb": 882.3,
+    "rss_dec_mb": 104.3,
+    "lossless": "not verified separately"
+   }
+  ],
+  "parquet_zstd19_per_column": {
+   "name": 46696,
+   "seq": {
+    "comp": 11970369,
+    "bits_per_base": 1.921
+   },
+   "qual": {
+    "comp": 26747686,
+    "bits_per_base": 4.292
+   },
+   "file_bytes": 38777876
+  }
+ },
+ "vcf_sniffles_sv": {
+  "input": {
+   "file": "hg002_sup_tp.vcf.gz (S3 ont-open-data giab_2025.01/analysis/truvari-benchmark/hg002/SUP_PAW70337/tp-comp.vcf.gz)",
+   "bgzf_bytes": 29193537,
+   "raw_bytes": 385321231,
+   "records": 18751,
+   "samples": 1,
+   "chr20_records": 548,
+   "ref_bases": 3667107,
+   "alt_bases": 5889145,
+   "sha256": "47f832783499ba51f6f63c350aee2a70de4e7cb1c60bceec8c12e2ceaca27cf6"
+  },
+  "rows": [
+   {
+    "name": "BGZF as distributed",
+    "bytes": 29193537,
+    "bits_per_base": null,
+    "bits_per_record": 12455.24,
+    "lossless": "VCF text"
+   },
+   {
+    "name": "bgzip -l 9",
+    "bytes": 27029156,
+    "bits_per_base": null,
+    "bits_per_record": 11531.82,
+    "enc_s": 23.15,
+    "enc_mb_s": 16.64,
+    "dec_s": 0.1,
+    "dec_mb_s": 3853.21,
+    "rss_enc_mb": 8.7,
+    "rss_dec_mb": 6.2,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "gzip -9",
+    "bytes": 23740691,
+    "bits_per_base": null,
+    "bits_per_record": 10128.82,
+    "enc_s": 6.51,
+    "enc_mb_s": 59.19,
+    "dec_s": 0.1,
+    "dec_mb_s": 3853.21,
+    "rss_enc_mb": 6.2,
+    "rss_dec_mb": 2.3,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "zstd -19 -T1",
+    "bytes": 16852949,
+    "bits_per_base": null,
+    "bits_per_record": 7190.21,
+    "enc_s": 32.41,
+    "enc_mb_s": 11.89,
+    "dec_s": 0.09,
+    "dec_mb_s": 4281.35,
+    "rss_enc_mb": 223.4,
+    "rss_dec_mb": 13.8,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "Parquet zstd L3 tuned",
+    "bytes": 21322368,
+    "bits_per_base": null,
+    "bits_per_record": 9097.06,
+    "enc_s": 0.8,
+    "enc_mb_s": 481.65,
+    "rss_enc_mb": 646.4,
+    "write_s": 0.373,
+    "read_arrow_s": 0.106,
+    "verify_reconstruct_s": 0.446,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "Parquet zstd L19 tuned",
+    "bytes": 18428434,
+    "bits_per_base": null,
+    "bits_per_record": 7862.38,
+    "enc_s": 31.1,
+    "enc_mb_s": 12.39,
+    "rss_enc_mb": 767.7,
+    "write_s": 30.501,
+    "verify_reconstruct_s": 0.592,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "ONTZ columnar VCF prototype v2 zstd L19 (rANS DNA)",
+    "bytes": 14152349,
+    "bits_per_base": null,
+    "bits_per_record": 6038.01,
+    "enc_s": 23.02,
+    "enc_mb_s": 16.74,
+    "dec_s": 1.82,
+    "dec_mb_s": 211.71,
+    "rss_enc_mb": 710.3,
+    "parse_s": 2.69,
+    "compress_s": 19.6,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "ONTZ columnar VCF prototype v2 zstd L9 (rANS DNA)",
+    "bytes": 15158724,
+    "bits_per_base": null,
+    "bits_per_record": 6467.38,
+    "enc_s": 3.83,
+    "enc_mb_s": 100.61,
+    "dec_s": 2.87,
+    "dec_mb_s": 134.26,
+    "rss_enc_mb": 632.3,
+    "parse_s": 2.536,
+    "compress_s": 0.561,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "ONTZ columnar VCF prototype v1 zstd L19 (rejected iteration)",
+    "bytes": 17524801,
+    "bits_per_base": null,
+    "bits_per_record": 7476.85,
+    "enc_s": 70.49,
+    "enc_mb_s": 5.47,
+    "dec_s": 1.79,
+    "dec_mb_s": 215.26,
+    "rss_enc_mb": 1376.0,
+    "lossless": "sha256 match"
+   }
+  ],
+  "streams_top_v2": {
+   "info_RNAMES_uuid": 8174049,
+   "info_ANN": 3185867,
+   "alt_dna": 1352909,
+   "ref_dna": 876200,
+   "info_PHASE": 62887,
+   "info_COVERAGE": 56746,
+   "pos_delta": 48484
+  }
+ },
+ "vcf_happy_small": {
+  "input": {
+   "file": "hg002_hac_happy.vcf.gz (S3 ont-open-data giab_2025.01/analysis/happy-benchmark/hac/HG002_PAW70337/happy_GIABv4.2.1.vcf.gz)",
+   "bgzf_bytes": 105660000,
+   "raw_bytes": 1198241194,
+   "records": 6064664,
+   "samples": 2,
+   "chr20_records": 170823,
+   "ref_bases": 8243880,
+   "alt_bases": 8259799,
+   "sha256": "ee4ebc089cb1134d8ec7f1d333bfa3919566a064ae55678df787267e3e15698f"
+  },
+  "rows": [
+   {
+    "name": "BGZF as distributed",
+    "bytes": 105660000,
+    "bits_per_base": null,
+    "bits_per_record": 139.38,
+    "lossless": "VCF text"
+   },
+   {
+    "name": "gzip -9",
+    "bytes": 95314213,
+    "bits_per_base": null,
+    "bits_per_record": 125.73,
+    "enc_s": 19.4,
+    "enc_mb_s": 61.77,
+    "dec_s": 0.461,
+    "dec_mb_s": 2599.22,
+    "rss_enc_mb": 6.2,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "zstd -3 -T1",
+    "bytes": 108996221,
+    "bits_per_base": null,
+    "bits_per_record": 143.78,
+    "enc_s": 1.18,
+    "enc_mb_s": 1015.46,
+    "rss_enc_mb": 38.0,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "zstd -9 -T1",
+    "bytes": 90974584,
+    "bits_per_base": null,
+    "bits_per_record": 120.01,
+    "enc_s": 5.89,
+    "enc_mb_s": 203.44,
+    "dec_s": 0.379,
+    "dec_mb_s": 3161.59,
+    "rss_enc_mb": 81.8,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "zstd -19 -T1",
+    "bytes": 68618554,
+    "bits_per_base": null,
+    "bits_per_record": 90.52,
+    "enc_s": 491.27,
+    "enc_mb_s": 2.44,
+    "rss_enc_mb": 223.4,
+    "lossless": "not verified separately"
+   },
+   {
+    "name": "Parquet zstd L3 tuned",
+    "bytes": 102066969,
+    "bits_per_base": null,
+    "bits_per_record": 134.64,
+    "enc_s": 9.16,
+    "enc_mb_s": 130.81,
+    "rss_enc_mb": 216.1,
+    "write_s": 6.465,
+    "read_arrow_s": 0.344,
+    "verify_reconstruct_s": 19.55,
+    "verify_rss_mb": 299.3,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "Parquet zstd L9 tuned",
+    "bytes": 82777424,
+    "bits_per_base": null,
+    "bits_per_record": 109.19,
+    "enc_s": 16.21,
+    "enc_mb_s": 73.92,
+    "rss_enc_mb": 237.0,
+    "write_s": 12.832,
+    "verify_reconstruct_s": 32.628,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "Parquet snappy tuned",
+    "bytes": 183056187,
+    "bits_per_base": null,
+    "bits_per_record": 241.47,
+    "enc_s": 8.73,
+    "enc_mb_s": 137.26,
+    "rss_enc_mb": 220.4,
+    "write_s": 6.065,
+    "verify_reconstruct_s": 20.942,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "Parquet zstd L19 tuned (first 200k records)",
+    "bytes": 2558272,
+    "bits_per_base": null,
+    "bits_per_record": 102.33,
+    "enc_s": 7.63,
+    "enc_mb_s": 5.31,
+    "rss_enc_mb": 252.1,
+    "write_s": 7.529,
+    "lossless": "sha256 match on subset"
+   },
+   {
+    "name": "ONTZ columnar VCF prototype v2 zstd L19 (rANS DNA)",
+    "bytes": 42178484,
+    "bits_per_base": null,
+    "bits_per_record": 55.64,
+    "enc_s": 176.68,
+    "enc_mb_s": 6.78,
+    "dec_s": 40.55,
+    "dec_mb_s": 29.55,
+    "rss_enc_mb": 5974.6,
+    "rss_dec_mb": 1715.0,
+    "parse_s": 47.28,
+    "compress_s": 62.27,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "ONTZ columnar VCF prototype v2 zstd L19 (first 200k records)",
+    "bytes": 1630765,
+    "bits_per_base": null,
+    "bits_per_record": 65.23,
+    "enc_s": 4.64,
+    "enc_mb_s": 8.73,
+    "dec_s": 2.06,
+    "dec_mb_s": 19.66,
+    "rss_enc_mb": 321.0,
+    "parse_s": 1.124,
+    "compress_s": 1.855,
+    "lossless": "sha256 match on subset"
+   },
+   {
+    "name": "ONTZ columnar VCF prototype v1 zstd L19 (rejected iteration)",
+    "bytes": 54445148,
+    "bits_per_base": null,
+    "bits_per_record": 71.82,
+    "enc_s": 139.36,
+    "enc_mb_s": 8.6,
+    "dec_s": 41.83,
+    "dec_mb_s": 28.65,
+    "rss_enc_mb": 6804.6,
+    "rss_dec_mb": 1921.2,
+    "lossless": "sha256 match"
+   }
+  ],
+  "streams_top_v2": {
+   "fmt_1_QQ": 10693040,
+   "pos_delta": 8001428,
+   "fmt_0_QQ": 7081878,
+   "ref_dna": 2013310,
+   "alt_dna": 2004154,
+   "fmt_1_BI": 1490328,
+   "fmt_0_BI": 1263568,
+   "info_Regions": 1058500,
+   "info_BS_delta": 802586
+  }
+ },
+ "vcf_demo_tumor_derived": {
+  "input": {
+   "file": "/tmp/r4/demo_tumor_snvs.vcf",
+   "raw_bytes": 6545,
+   "records": 79,
+   "caller": "make_vcf_from_bam.py: samtools mpileup -f chr20.fna -q 20 -Q 13 -d 10000 + simple SNV caller (min_dp 8, min_alt 3, min_af 0.25)",
+   "sha256": "da589eddaccbefd0435763a5557d214e035f700931c98e3b2caff7dc4d37a50d",
+   "mpileup_time_s": 760.4,
+   "mpileup_rss_bytes": 17994989568
+  },
+  "rows": [
+   {
+    "name": "raw VCF",
+    "bytes": 6545
+   },
+   {
+    "name": "bgzip -l 9",
+    "bytes": 1651
+   },
+   {
+    "name": "gzip -9",
+    "bytes": 1775
+   },
+   {
+    "name": "zstd -19",
+    "bytes": 1511
+   },
+   {
+    "name": "Parquet zstd L19",
+    "bytes": 5365,
+    "lossless": "sha256 match"
+   },
+   {
+    "name": "ONTZ columnar VCF prototype v2 zstd L19",
+    "bytes": 3427,
+    "lossless": "sha256 match"
+   }
+  ],
+  "e2_majority_allele_caller": {
+   "records": 3491,
+   "raw_bytes": 221489,
+   "bgzip_l9_bytes": 26344,
+   "gzip9_bytes": 28879,
+   "source": "E2 report jam_01MAT3Q4EQ4VWF4XTAAN5CSAJJ.md (samtools mpileup -B -Q 13 -q 0)"
+  }
+ },
+ "root_gates": {
+  "blood_check": "ok",
+  "blood_lint": "exit 1: 19 findings in sibling threads' untracked files (src/fastq/cons_*.blood, src/signal/scm2.blood, src/table/codec.blood); 0 in experiments/vcf-parquet (no Blood code)",
+  "blood_test": "176/176 passed",
+  "blood_build": "ok (/tmp/r4/ontzip_r4)",
+  "selftest": "10/10 passed",
+  "du": "3.3G"
+ }
+}

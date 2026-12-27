@@ -1,0 +1,31 @@
+namespace r3_learned
+
+extern service R3C {
+    fn r3_selftest(model: std.ffi.CStr, fastq: std.ffi.CStr) -> i32 = "r3_selftest"
+    fn r3_roundtrip(fastq: std.ffi.CStr, model: std.ffi.CStr) -> i64 = "r3_roundtrip"
+    fn r3_last_bytes() -> i64 = "r3_last_bytes"
+    fn r3_last_hdr() -> i64 = "r3_last_hdr"
+    fn r3_last_seq() -> i64 = "r3_last_seq"
+    fn r3_last_qual() -> i64 = "r3_last_qual"
+    fn r3_last_model() -> i64 = "r3_last_model"
+    fn r3_last_enc_ms() -> i64 = "r3_last_enc_ms"
+    fn r3_last_dec_ms() -> i64 = "r3_last_dec_ms"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    let model = if args.len() > 0 { args[0] } else { "/Users/Timothy/ontzip/experiments/r3-learned/model_q_seq3_h320c.bin" }
+    let fastq = if args.len() > 1 { args[1] } else { "/Users/Timothy/ontzip/experiments/r3-learned/sample.fastq" }
+    provide { std.mem.Arena, R3C } {
+        let cm = std.ffi.CStr.from_str(model) catch { _ => { std.sys.Stdio.eprintln("bad model path"); return 1 } }
+        let cf = std.ffi.CStr.from_str(fastq) catch { _ => { std.sys.Stdio.eprintln("bad fastq path"); return 1 } }
+        let n = R3C.r3_roundtrip(cf, cm)
+        if n < 0 {
+            std.sys.Stdio.eprintln("r3-learned roundtrip failed")
+            return 2
+        }
+        let msg = "r3-learned roundtrip ok: bytes=${n} hdr=${R3C.r3_last_hdr()} seq=${R3C.r3_last_seq()} qual=${R3C.r3_last_qual()} model=${R3C.r3_last_model()} enc_ms=${R3C.r3_last_enc_ms()} dec_ms=${R3C.r3_last_dec_ms()}"
+        std.sys.Stdio.eprintln(msg)
+    }
+    0
+}

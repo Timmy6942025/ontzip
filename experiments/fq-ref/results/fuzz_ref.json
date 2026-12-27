@@ -1,0 +1,11 @@
+{
+ "fastq_size": 6170,
+ "ref_size": 4172,
+ "pair_mutations": 2147,
+ "payload_mutations": 527,
+ "counts": {
+  "accepted_same": 1937,
+  "clean_fail": 802
+ },
+ "findings": []
+}

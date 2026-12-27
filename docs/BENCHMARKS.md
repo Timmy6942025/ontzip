@@ -2,9 +2,10 @@
 
 All numbers measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood v0.0.23.
 Every row names the command that produced it. Decompression verification is in-memory (no temp
-files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; **final results locked 2026-12-26
-14:30 UTC** (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 1,692,240 B, sha256
-`f71b453c…`).
+files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 2026-12-26
+14:30 UTC (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 1,692,240 B, sha256
+`f71b453c…`); **Wave 3 results added 2026-12-27** (`build/ontzip` 3,287,779 B, sha256
+`76d9c192…`; `blood test` 180/180, `selftest` 10/10).
 
 ## Corpus
 
@@ -121,9 +122,14 @@ Commands: `tools/bench.sh stream --corpus fastq --category specialized` with
   verification (337.9/355.2 MiB); bytes, ratio, CPU times and round-trip agree. gzip compressed
   SHA-256 is non-deterministic (Apple gzip writes MTIME when stdin is a pipe); size and decoded
   SHA-256 match.
-- Aligned reads (BAM/CRAM): **N/A** — no aligned BAM corpus exists in the repo and ONTZ has no
-  BAM support; CRAM v3.1/BAM baselines are deferred. BGZF (the BAM container compression layer)
-  is measured above.
+- Aligned reads (BAM/CRAM): measured in Wave 2 — CRAM v3.1 level 9 is the strongest aligned
+  baseline (109,816,467 / 48,047,252 / 53,724,957 B on demo_tumor / demo_normal / demo; 47.1% /
+  46.6% / 23.2% smaller than the distributed BAMs). ONTZ now has two native BAM codecs:
+  `--codec bam` (BAMZ v1, W3-P1 rANS fast path: 109,754,801 / 48,523,856 / 38,859,980 B with
+  `--ref`, dec 222 MB/s 1T / 570 MB/s 4T; old range-coded containers 107,038,839 / 47,425,190 /
+  38,859,980 B still decode) and `--codec bam2` (BAMZ v2 learned quality model, max-compression
+  tier: **96,243,396 / 43,297,186 / 35,435,672 B** with `--ref`, -12.67% / -10.18% / -34.30% vs
+  CRAM v3.1, ~0.4 MB/s 1T). See "Wave 2 codec results" and "Wave 3 codec results" below.
 
 ## Final signal leaderboard (locked 2026-12-26 14:30 UTC)
 
@@ -369,6 +375,602 @@ reached**; the measured floors on this corpus are above the targets.
 - Hardware CRC32C 14.1 GB/s from Blood (15.7 GB/s standalone); ~4–5% streaming decode gain;
   pure-Blood `xxh64_u2` ~24.5 GB/s vs `std.hash` ~13.6–14.4 GB/s.
 
+## Wave 2 corpora and baselines (measured 2026-12-26 21:22Z+)
+
+Wave 2 expanded the corpus to high-coverage FASTQ, real aligned BAMs with a reference, and a
+native `.pod5` (workspace 2.9 GB < 4.8 GB cap). All Wave 2 baselines PASS SHA-256 round-trip
+except SPRING on `zymo_gut_200k.fastq.gz` (header corruption, documented below). Raw data:
+`experiments/bench/results.json`; full handoff: `handoffs/bench/wave2_baselines.md`.
+
+### Wave 2 corpora
+
+| Corpus | Bytes | Content |
+|---|---:|---|
+| `corpora/wave2/zymo_gut_200k.fastq.gz` | 284,634,034 gz (711,760,223 raw) | Zymo gut mock, 200,000 reads, 317,695,885 bases, mean 1,588.5 bp, 8 bacteria ~20x+ coverage |
+| `corpora/wave2/bact_16s_barcode05.fastq` | 1,039,248,644 | 16S amplicon, 334,571 reads, 512,598,331 bases, mean 1,532.1 bp, extreme coverage |
+| `corpora/wave2/demo_tumor.bam` | 207,601,904 | ONT chr20 aligned BAM, 14,990 records, 224,493,646 bases, SAM 502,302,551 B |
+| `corpora/wave2/demo_normal.bam` | 90,012,452 | ONT chr20 aligned BAM, 7,642 records, 97,084,654 bases, SAM 214,747,664 B |
+| `corpora/wave2/demo.bam` | 69,977,139 | ONT chr6/chr20/chrM aligned BAM, 6,632 records, 71,428,107 bases, SAM 168,655,732 B |
+| `corpora/wave2/chr20.fna` | 65,518,244 | GRCh38 chr20 reference (md5 `b18e6c53…`) |
+| `corpora/wave2/demo.fasta` | 238,627,688 | chr6/chr20/chrM reference for `demo.bam` |
+| `corpora/wave2/plasmid_556.pod5` | 556,222,416 | native POD5, 208 reads, 654,130,945 samples, 1,308,261,890 raw int16 B |
+| `corpora/chrom_acc_576.pod5` | 245,311,232 | native POD5, 966 reads, 282,753,070 samples, 565,506,140 raw int16 B |
+
+### Wave 2 FASTQ baselines
+
+#### `zymo_gut_200k.fastq.gz` (711,760,223 raw B, 317,695,885 bases, 200,000 records)
+
+| Codec | Threads | Bytes | B/base | bits/base | Ratio | Enc MB/s (wall) | Enc CPU s | Dec MB/s (wall) | Dec CPU s | Peak RSS | Round-trip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **CoLoRd 1.2.1 `-q org -p memory`** | 4 | **183,765,606** | **0.5784** | **4.6275** | **3.87x** | 6.8 | 171.95 | 20.3 | 33.21 | 462.4 MiB | PASS (sha256) |
+| SPRING arm64 `-c -l -g` | 1 | 207,489,536 | 0.6531 | 5.2248 | 3.43x | 17.0 | 39.87 | 10.8 | 58.66 | 440.0 MiB | **FAIL (header corruption)** |
+| gzip 487.40.2 `-9` | 1 | 273,403,797 | 0.8606 | 6.8847 | 2.60x | 15.1 | 44.18 | 736.2 | 0.94 | 1.4 MiB | PASS (sha256) |
+| BGZF 1.25 `bgzip -l 9` | 1 | 282,121,447 | 0.8880 | 7.1042 | 2.52x | 13.5 | 51.58 | 805.1 | 0.85 | 7.9 MiB | PASS (sha256) |
+| zstd 1.6.0 `--ultra -22 -T1` | 1 | 209,193,546 | 0.6585 | 5.2680 | 3.40x | 0.78 | 798.82 | 890.9 | 1.08 | 1.39 GiB | PASS (sha256) |
+
+- **SPRING is NOT lossless on `zymo_gut_200k.fastq.gz`**: decode exits 0 but 38,118 of 200,000
+  header lines differ (`hac@v4.2.0` → `hac2v4.2.0` / `hac4v4.2.0` / `hac0v4.2.0`; all 200,000
+  zymo headers contain an internal `@`), decoded SHA-256 `3f8df98b…` vs raw `4fb5bda6…`, decoded
+  length 711,755,334 vs 711,760,223 B (−4,889 B); sequence/`+`/quality lines are byte-identical.
+  Root cause is SPRING's ID compression (`src/id_compression/src/id_compression.cpp`) with
+  variable token counts across UUID hex runs; `-l` is required (default mode rejects reads >
+  MAX_READ_LEN; zymo max 4,963 bp). Recorded as FAIL; not a valid lossless baseline. The
+  strongest lossless specialized baseline on zymo is **CoLoRd 183,765,606 B** (4.6275 bits/base,
+  3.87x). 16S headers have no internal `@` (0 of 334,571), so SPRING round-trips there.
+- zstd -22 on zymo is 209,193,546 B (5.2680 bits/base, 3.40x, PASS): 13.8% smaller than gzip -9
+  (273,403,797 B), 25.9% smaller than BGZF -l 9 (282,121,447 B), 12.2% larger than CoLoRd
+  (183,765,606 B), and 1.8% larger than SPRING's invalid 207,489,536 B. zstd -22 enc CPU 798.82 s
+  (0.89 MB/s CPU), dec CPU 1.08 s (660 MB/s CPU), RSS 1.39 GiB.
+
+#### `bact_16s_barcode05.fastq` (1,039,248,644 raw B, 512,598,331 bases, 334,571 records)
+
+| Codec | Threads | Bytes | B/base | bits/base | Ratio | Enc MB/s (wall) | Enc CPU s | Dec MB/s (wall) | Dec CPU s | Peak RSS | Round-trip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **CoLoRd 1.2.1 `-q org -p memory`** | 4 | **310,677,652** | **0.6061** | **4.8487** | **3.35x** | 20.8 | 175.05 | 39.5 | 32.48 | 1.92 GiB (enc) / 483.2 MiB (dec) | PASS (sha256) |
+| SPRING arm64 `-c -l` | 1 | 348,765,696 | 0.6804 | 5.4431 | 2.98x | 17.2 | 60.23 | 12.9 | 80.18 | 720.3 MiB | PASS (sha256) |
+| zstd 1.6.0 `--ultra -22 -T1` | 1 | 357,919,190 | 0.6982 | 5.5860 | 2.90x | 0.70 | 1364.84 | 836.4 | 1.43 | 1.51 GiB | PASS (sha256) |
+| BGZF 1.25 `bgzip -l 9` | 1 | 492,040,937 | 0.9599 | 7.6792 | 2.11x | 12.5 | 79.95 | 680.8 | 1.47 | 7.6 MiB | PASS (sha256) |
+| gzip 487.40.2 `-9` | 1 | 503,139,806 | 0.9816 | 7.8524 | 2.07x | 7.2 | 140.05 | 361.5 | 2.41 | 1.4 MiB | PASS (sha256) |
+
+- SPRING round-trips on 16S (PASS sha256; 16S headers have no internal `@`), confirming the zymo
+  failure is specific to headers with internal `@`. CoLoRd is the strongest lossless baseline on
+  16S: 310,677,652 B = 4.8487 bits/base = 3.35x, 10.9% smaller than SPRING (348,765,696 B) and
+  36.9% smaller than BGZF (492,040,937 B). CoLoRd encoder RSS is 1.92 GiB on 16S (extreme
+  coverage; decoder 483.2 MiB). BGZF -l 9 is 2.2% smaller than gzip -9 on 16S (492.0 vs 503.1 MB).
+- zstd -22 on 16S is 357,919,190 B (0.6982 B/base, 5.5860 bits/base, 2.90x, PASS): 2.6% larger
+  than SPRING, 15.1% smaller than BGZF -9; enc CPU 1364.84 s (0.76 MB/s CPU), dec CPU 1.43 s
+  (729 MB/s CPU), RSS 1.51 GiB.
+
+### Wave 2 aligned BAM / CRAM v3.1 baselines (samtools 1.25)
+
+All rows PASS SHA-256 round-trip (decoded SAM SHA-256 == original SAM SHA-256, byte-exact
+length). `samtools view -@ 0` = single-threaded. CRAM files are CRAM v3.1 (magic `CRAM\x03\x01`).
+`bam-orig` is the as-distributed BGZF BAM (verified by hashing `samtools view <bam>`).
+
+#### `demo_tumor.bam` (chr20, 14,990 records, 224,493,646 bases, ref `chr20.fna`)
+
+| Codec | Bytes | Ratio vs orig | bits/base | Enc MB/s | Dec MB/s | Enc CPU s | Dec CPU s | Peak RSS | Round-trip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **CRAM v3.1 level 9** | **109,816,467** | **1.89x** | **3.913** | 34.3 | 144.2 | 5.79 | 1.02 | 404.9 MiB | PASS (sha256) |
+| CRAM v3.1 default | 110,211,169 | 1.88x | 3.927 | 71.3 | 174.7 | 2.79 | 0.94 | 406.4 MiB | PASS (sha256) |
+| BGZF level 9 (`-O bam,level=9`) | 197,811,852 | 1.05x | 7.049 | 11.0 | 194.9 | 18.48 | 0.87 | 8.5 MiB | PASS (sha256) |
+| BGZF default (`samtools view -b`) | 207,540,478 | 1.00x | 7.396 | 43.6 | 196.9 | 4.65 | 0.86 | 8.6 MiB | PASS (sha256) |
+| Original BAM (as distributed) | 207,601,904 | 1.00x | 7.398 | — | — | — | — | — | PASS (sha256) |
+
+#### `demo_normal.bam` (chr20, 7,642 records, 97,084,654 bases, ref `chr20.fna`)
+
+| Codec | Bytes | Ratio vs orig | bits/base | Enc MB/s | Dec MB/s | Enc CPU s | Dec CPU s | Peak RSS | Round-trip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **CRAM v3.1 level 9** | **48,047,252** | **1.87x** | **3.959** | 41.2 | 186.9 | 2.17 | 0.38 | 266.3 MiB | PASS (sha256) |
+| CRAM v3.1 default | 48,205,626 | 1.87x | 3.972 | 80.8 | 179.7 | 1.08 | 0.40 | 262.4 MiB | PASS (sha256) |
+| BGZF level 9 | 85,915,615 | 1.05x | 7.080 | 11.5 | 196.3 | 7.74 | 0.37 | 9.4 MiB | PASS (sha256) |
+| BGZF default | 90,013,463 | 1.00x | 7.417 | 44.5 | 176.6 | 1.99 | 0.42 | 10.0 MiB | PASS (sha256) |
+| Original BAM (as distributed) | 90,012,452 | 1.00x | 7.417 | — | — | — | — | — | PASS (sha256) |
+
+#### `demo.bam` (chr6/chr20/chrM, 6,632 records, 71,428,107 bases, ref `demo.fasta`)
+
+| Codec | Bytes | Ratio vs orig | bits/base | Enc MB/s | Dec MB/s | Enc CPU s | Dec CPU s | Peak RSS | Round-trip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **CRAM v3.1 level 9** | **53,724,957** | **1.30x** | **6.017** | 30.8 | 144.7 | 2.25 | 0.42 | 389.9 MiB | PASS (sha256) |
+| CRAM v3.1 default | 53,936,768 | 1.30x | 6.041 | 57.8 | 141.4 | 1.17 | 0.42 | 381.2 MiB | PASS (sha256) |
+| BGZF level 9 | 66,487,515 | 1.05x | 7.447 | 10.9 | 139.7 | 6.31 | 0.38 | 10.4 MiB | PASS (sha256) |
+| BGZF default | 69,978,547 | 1.00x | 7.838 | 46.6 | 185.9 | 1.48 | 0.31 | 10.6 MiB | PASS (sha256) |
+| Original BAM (as distributed) | 69,977,139 | 1.00x | 7.837 | — | — | — | — | — | PASS (sha256) |
+
+- CRAM v3.1 is the strongest aligned-read baseline: 46.9% smaller than the distributed BAM on
+  `demo_tumor.bam` (110,211,169 vs 207,601,904 B; level 9 109,816,467 B = 47.1% smaller), 46.4%
+  on `demo_normal.bam` (48,205,626 vs 90,012,452 B; level 9 48,047,252 B = 46.6% smaller), and
+  22.9% on `demo.bam` (53,936,768 vs 69,977,139 B; level 9 53,724,957 B = 23.2% smaller).
+  `demo.bam` has 1,910 secondary + 941 supplementary records and chr6/chrM reads, so its CRAM
+  ratio is lower.
+- BGZF level 9 saves only 4.7–5.0% vs the distributed BAM; default `samtools view -b` is within
+  ±0.01% of the distributed size. `samtools view -l 9` is a library filter, not compression
+  level; use `-O bam,level=9` / `-O cram,version=3.1,level=9`.
+
+### Wave 2 POD5 signal baselines
+
+All rows PASS SHA-256 round-trip (decoded raw int16 samples SHA-256 == samples SHA-256,
+byte-exact length). VBZ = sum over reads of `pod5.vbz_compress_signal`; FLAC/zstd receive
+concatenated raw int16 samples streamed from the `.pod5` (no raw file on disk).
+
+#### `plasmid_556.pod5` (208 reads, 654,130,945 samples, 1,308,261,890 raw int16 bytes)
+
+| Codec | Bytes | B/sample | bits/sample | Ratio vs raw | Enc MB/s (wall) | Dec MB/s (wall) | Enc CPU s | Dec CPU s | Peak RSS | Round-trip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **FLAC 1.5.0 `-8`** | **553,602,435** | **0.8463** | **6.7705** | **2.36x** | 90.4 | 272.1 | 12.14 | 4.38 | 2.66 MiB | PASS (sha256) |
+| POD5 VBZ (sum) | 553,997,927 | 0.8469 | 6.7754 | 2.36x | 549.3 | 547.4 | 2.34 | 2.36 | 2.81 GiB (Python) | PASS (sha256) |
+| zstd 1.6.0 `--ultra -22 -T1` | 608,477,607 | 0.9302 | 7.4417 | 2.15x | 0.94 | 484.2 | 1275.34 | 2.01 | 2.00 GiB | PASS (sha256) |
+
+#### `chrom_acc_576.pod5` (966 reads, 282,753,070 samples, 565,506,140 raw int16 bytes)
+
+| Codec | Bytes | B/sample | bits/sample | Ratio vs raw | Enc MB/s (wall) | Dec MB/s (wall) | Enc CPU s | Dec CPU s | Peak RSS | Round-trip |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **FLAC 1.5.0 `-8`** | **242,558,776** | **0.8578** | **6.8628** | **2.33x** | 77.3 | 272.8 | 6.28 | 1.62 | 2.61 MiB | PASS (sha256) |
+| POD5 VBZ (sum) | 244,780,185 | 0.8657 | 6.9256 | 2.31x | 492.2 | 521.1 | 1.13 | 1.07 | 1.00 GiB (Python) | PASS (sha256) |
+| zstd 1.6.0 `--ultra -22 -T1` | 288,690,528 | 1.0211 | 8.1680 | 1.96x | 0.68 | 617.4 | 716.59 | 1.17 | 1.30 GiB | PASS (sha256) |
+
+- `chrom_acc_576.pod5` VBZ sum 244,780,185 B matches the Wave 1 SPEC number exactly (0.8657
+  B/sample, 6.9256 bits/sample); the POD5 file itself is 245,311,232 B (0.8676 B/sample).
+- FLAC -8 is 0.91% smaller than VBZ on `chrom_acc_576` (242,558,776 vs 244,780,185 B) and 0.07%
+  smaller on `plasmid_556` (553,602,435 vs 553,997,927 B). `plasmid_556.pod5` is 556,222,416 B on
+  disk (VBZ sum is 0.40% smaller than the file).
+- VBZ RSS is the Python process peak (includes numpy+pod5 and mmap of the `.pod5`): 2.81 GiB for
+  `plasmid_556.pod5`, 1.00 GiB for `chrom_acc_576.pod5` (each measured in its own harness
+  invocation); FLAC/zstd RSS is the native child process (2.6 MiB for FLAC).
+- zstd -22 on `chrom_acc_576` raw int16 is 288,690,528 B (1.0211 B/sample, 8.1680 bits/sample,
+  1.96x, PASS): 19.0% larger than FLAC -8 (242,558,776 B) and 17.9% larger than VBZ
+  (244,780,185 B); enc CPU 716.59 s (0.79 MB/s CPU), dec CPU 1.17 s (483 MB/s CPU), RSS 1.30 GiB.
+  This matches the Wave 1 signal_raw ordering (zstd -22 71,042,005 B vs FLAC 59,259,707 B).
+- zstd -22 on `plasmid_556` raw int16 is 608,477,607 B (0.9302 B/sample, 7.4417 bits/sample,
+  2.15x, PASS): 9.9% larger than FLAC -8 (553,602,435 B) and 9.8% larger than VBZ
+  (553,997,927 B); enc CPU 1275.34 s (1.03 MB/s CPU), dec CPU 2.01 s (650 MB/s CPU), RSS 2.00 GiB.
+
+### Wave 2 add-on: Parquet+zstd and VCF baselines
+
+Parquet (pyarrow 22.0.0) is a generic columnar container (dictionary/RLE/delta + zstd), not a
+domain codec; VCF is a lossy variant summary (differences from a reference only), not a lossless
+raw-read/signal format. **Correction: pyarrow's default zstd level is 1, not 3** (verified:
+default == explicit level 1 on both tables; explicit L3 is smaller). Scripts:
+`~/.capy/work/e2/parquet_vcf.py`, `parquet_l3.py`; R4 independent comparison:
+`reports/jam_01MAT8SKA1KXAWTJRG0FW6SETJ.md`; full tables in `handoffs/bench/wave2_baselines.md`.
+
+**Parquet+zstd on FASTQ `gm24631_271.fastq.gz`** (3,886 records, 123,012,560 bases, 246,637,171
+raw B; columns `name`, `seq`, `qual`; round-trip verified by reconstructing exact FASTQ bytes,
+SHA-256 match):
+
+| Encoding | Bytes | bits/base | Ratio | Write s |
+|---|---:|---:|---:|---:|
+| Parquet zstd default (level 1) | 114,635,137 | 7.4552 | 2.15x | 0.41–0.76 |
+| Parquet zstd explicit level 3 | 108,567,322 | 7.0606 | 2.27x | 1.10 |
+| Parquet zstd level 19 | 94,730,482 | 6.1607 | 2.60x | 176–181 |
+| Parquet zstd level 19, no dict on seq/qual | 94,844,119 | 6.1681 | 2.60x | 177–182 |
+| Parquet zstd default (L1), no dict on seq/qual | 114,638,640 | 7.4554 | 2.15x | 2.1–2.6 |
+
+- ONTZ FQZ4 single-block 81,940,062 B (5.3289 b/base) is 13.5% smaller than Parquet zstd L19 and
+  28.5% smaller than Parquet default L1; ONTZ FQZ1 8M 87,700,166 B is 7.4% / 23.5% smaller; ONTZ
+  FQZ3 84,083,787 B is 11.2% smaller than Parquet L19. Parquet L19 is 2.2% smaller than raw
+  zstd -22 (96,890,094 B) and 0.65% larger than the Wave 1 custom columnar experiment
+  (94,117,881 B); Parquet default L1 is 2.9% larger than gzip -9 (111,431,629 B). Peak RSS
+  851.7 MiB. R4 on the 100 MB subset (1,506 reads, 49,856,930 bases): Parquet L3 tuned
+  43,949,754 B (7.052 b/base), L9 41,278,289 B, L19 38,777,876 B (6.222 b/base, 42.05 s), L19
+  4 MB pages 38,564,645 B; ONTZ FQZ4 64M 34,759,096 B (5.577 b/base, 3.94 s) is 10.4% smaller
+  and 10.7x faster to write; ONTZ FQZ1 35,518,405 B (5.699 b/base, 0.33 s) is 8.4% smaller and
+  127x faster.
+
+**Parquet+zstd on BAM `demo_tumor.bam`** (14,990 records, 224,493,646 bases, SAM 502,302,551 B,
+BAM 207,601,904 B; columns `qname, flag, rname, pos, mapq, cigar, rnext, pnext, tlen, seq, qual,
+aux`; round-trip verified by reconstructing exact SAM bytes, SHA-256 `6dfe71de…` match):
+
+| Encoding | Bytes | bits/base | Ratio vs BAM | Write s |
+|---|---:|---:|---:|---:|
+| Parquet zstd default (level 1) | 176,376,081 | 6.2853 | 1.177x | 0.77–2.29 |
+| Parquet zstd explicit level 3 | 156,880,220 | 5.5905 | 1.324x | 1.63 |
+| Parquet zstd level 19 | 130,075,867 | 4.6354 | 1.596x | 311.98 |
+| Parquet zstd default (L1), no dict on long cols | 176,340,029 | 6.2840 | 1.177x | 2.98 |
+
+- Parquet zstd L19 is 37.3% smaller than the original BAM and 34.2% smaller than BGZF level 9
+  (197,811,852 B), but 18.4% larger than CRAM v3.1 level 9 (109,816,467 B), 21.5% larger than
+  ONTZ BAMZ `--ref` (107,038,839 B), and 13.3% larger than ONTZ BAMZ no-ref (114,758,168 B).
+  Parquet default L1 is 15.0% smaller than the original BAM and 60.6% larger than CRAM v3.1 L9.
+  Peak RSS 982.6 MiB. R4 tuned writer: L3 156,851,031 B (5.5895 b/base, 2.42 s), L9 157,763,144 B
+  (non-monotonic: larger than L3), snappy 318,240,290 B, split meta 13,069,065 B + seq+qual
+  117,007,619 B = 130,076,684 B; L19 130,076,336 B (469 B from our writer). Per-column L19:
+  seq 7,440,569 B (0.265 b/base, overlapping-read artifact), qual 109,554,455 B (3.904 b/base,
+  84% of file), aux 10,354,930 B, cigar 2,384,067 B.
+
+**VCF from `demo_tumor.bam` + `chr20.fna`** (majority-allele caller on `samtools mpileup -B -Q 13
+-q 0`; 3,055,824 pileup positions, 3,491 SNPs, 0 indels; VCF 4.2 with `GT:DP:AD`):
+
+| Metric | Value |
+|---|---:|
+| Raw VCF bytes | 221,489 |
+| gzip -9 bytes | 28,879 (66.18 bits/variant) |
+| BGZF (`bgzip -l 9`) bytes | 26,344 (60.37 bits/variant) |
+| vs original BAM (207,601,904 B) | 0.0127% (7,881x smaller) |
+| vs CRAM v3.1 level 9 (109,816,467 B) | 0.0240% (4,169x smaller) |
+
+- VCF is lossy (only 3,491 variant sites; no read sequences, qualities, or raw signal), so it is
+  compared only at its own level (60.37 bits/variant BGZF, 66.18 bits/variant gzip -9), not
+  against lossless raw-read/signal formats. `bcftools` is not installed and samtools 1.25
+  `mpileup` no longer emits VCF; BAQ was disabled for speed (9.7 s, 53.2 MiB RSS vs >10 min with
+  BAQ). R4's strict caller (`mpileup -q 20 -Q 13 -d 10000`, min DP 8/alt 3/AF 0.25) got 79 SNVs:
+  6,545 raw B, bgzip -l 9 1,651 B, gzip -9 1,775 B, zstd -19 1,511 B, Parquet L19 5,365 B,
+  columnar v2 3,427 B.
+- R4 real ONT VCF comparison (lossy vs raw reads; compare only at VCF level): Sniffles2 SV VCF
+  (18,751 records, 385,321,231 raw B): BGZF 29,193,537 B, bgzip -l 9 27,029,156 B, gzip -9
+  23,740,691 B, zstd -19 16,852,949 B, Parquet L3 21,322,368 B, Parquet L19 18,428,434 B,
+  columnar v2 prototype 14,152,349 B (6,038 bits/record, -51.5% vs BGZF). Happy small-variant VCF
+  (6,064,664 records, 1,198,241,194 raw B): BGZF 105,660,000 B, gzip -9 95,314,213 B, zstd -19
+  68,618,554 B, Parquet L3 102,066,969 B, L9 82,777,424 B, snappy 183,056,187 B, columnar v2
+  prototype 42,178,484 B (55.6 bits/record, -60.1% vs BGZF).
+
+### Wave 2 codec results (2026-12-27)
+
+**Track C — native BAM codec (`--codec bam`, BAMZ; optional `--ref <fasta>`)** — all rows PASS
+SAM SHA-256 round-trip; raw BAM byte-identical (`gzip -dc` SHA-256) in both modes:
+
+| Corpus | Uncompressed BAM | BGZF | BGZF -9 | CRAM v3.1 | CRAM v3.1 -9 | zstd -19 | zstd -22 | gzip -9 | **ONTZ BAMZ `--ref`** | ONTZ BAMZ no-ref |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `demo_tumor.bam` | 382,070,490 | 207,601,904 | 197,811,852 | 110,211,169 | 109,816,467 | 138,378,693 | 135,545,861 | 209,580,210 | **107,038,839** (3.8144 b/b) | 114,758,168 (4.0895 b/b) |
+| `demo_normal.bam` | 163,501,549 | 90,012,452 | 85,915,615 | 48,205,626 | 48,047,252 | 62,153,475 | 61,229,060 | 90,261,392 | **47,425,190** (3.9079 b/b) | 51,427,738 (4.2378 b/b) |
+| `demo.bam` | 128,498,002 | 69,977,139 | 66,487,515 | 53,936,768 | 53,724,957 | 47,311,341 | 46,580,460 | 71,711,724 | **38,859,980** (4.3525 b/b) | 39,407,476 (4.4138 b/b) |
+
+- `--ref` beats CRAM v3.1 on all three corpora: -2.88% / -1.62% / -27.95% vs CRAM v3.1 default
+  and -2.53% / -1.29% / -27.67% vs CRAM v3.1 level 9; beats BGZF by 1.80–1.94x (1.71–1.85x vs
+  BGZF -9), zstd -19 by 1.22–1.31x, zstd -22 by 1.20–1.29x, gzip -9 by 1.82–1.96x. No-ref beats
+  BGZF 1.75–1.81x and beats CRAM on `demo.bam` (-26.94%).
+- Speed/RSS (final binary, `/usr/bin/time -l`): `demo_tumor --ref` enc 4.70 s / 622 MB, dec
+  3.79 s / 517 MB; no-ref enc 15.25 s / 929 MB, dec 2.22 s / 459 MB. `bench --codec bam` 1T/4T:
+  tumor `--ref` 28.2/22.0 → 69.7/63.8 MB/s; normal `--ref` 35.9/36.6 → 88.8/92.3 MB/s; demo
+  `--ref` 32.0/38.6 → 100.4/137.2 MB/s. Decoded BAM is uncompressed BAM (382,070,490 B for
+  tumor), not byte-identical BGZF; SAM SHA-256 matches.
+- Tests: 13 new `tests/bam_tests.blood`; full suite 170/170; selftest 9/9; red-team bam group
+  97 ok / 32 clean_fail / 2 accepted_invalid / 0 traps; `fuzz_bam.py --quick` 2,075 file + 493
+  payload mutations, 0 traps.
+
+**Track D2 — SCM2 signal codec (`--codec signal-scm2` / `--signal-mode scm2`)** — read-clustered
+1080 contexts, 144-symbol rANS, 4-lane SIMD decode:
+
+| Measurement | Bytes | bits/sample | Enc MB/s | Dec MB/s | RSS |
+|---|---:|---:|---:|---:|---:|
+| integrated-signal (single block, harness) | **56,055,846** | **6.490** | 26.7 | **217.3** (1T) | 415.0 MB |
+| CLI 64M default (2 blocks, conformance) | 56,092,001 | 6.494 | 25.9 | 183.6 (streaming) | 208.3 MB |
+| `bench --codec signal-scm2 --block-size 64M --threads 4` | 56,092,001 | 6.494 | 43.2 | 373.3 (4T) / 192.5 (1T) | 727 MB |
+| `bench --block-size 32M --threads 4` | 56,171,698 | 6.5035 | 86.3 | 530.2 (4T) | — |
+| `bench --block-size 8M --threads 4` | 56,559,437 | 6.548 | 92.5 | 469.5 (4T) | 709 MB |
+| SCM1 reference (integrated-signal) | 56,071,332 | 6.4918 | 63.2 | 60.9 | 418.7 MB |
+| `plasmid_subset.ontr` (292,207,140 B, 146,102,158 samples) | 116,799,932 | 6.395 | — | 218 (1T) | — |
+
+- SCM2 is 15,486 B smaller than SCM1 on `signal_subset` (-0.028%) and 6.31% below VBZ
+  (59,830,803 B); decode is 3.6x faster than SCM1 (217.3 vs 60.9 MB/s 1T integrated). Integrated
+  for blocks >= 24 MiB; `--codec signal-scm2` defaults to 64M blocks.
+
+**Track D1 — native `.pod5` end-to-end (`--codec pod5`, auto-detected by `--codec auto`)** —
+byte-identical SHA-256 round-trip, preserving POD5 skeleton, Arrow IPC tables, read UUIDs,
+calibration/run metadata and footer; container blocks `P5MD` (skeleton + blob table), `P5SG`
+(SCM1/SEDG-compressed ONTR signal), `P5FB` (fallback original blob):
+
+| Corpus | POD5 file | ONTZ native POD5 | bits/sample | vs VBZ | vs FLAC -8 | Round-trip |
+|---|---:|---:|---:|---:|---:|---|
+| `plasmid_556.pod5` | 556,222,416 | **514,970,977** | **6.298** | **-7.04%** (553,997,927) | **-6.98%** (553,602,435) | PASS (byte-identical SHA-256) |
+| `chrom_acc_576.pod5` | 245,311,232 | **230,234,889** | **6.514** | **-5.94%** (244,780,185) | **-5.08%** (242,558,776) | PASS (byte-identical SHA-256) |
+
+**Track A2 — reference-guided FASTQ (`--codec fastq --ref <ref.fa>`, FQZR payload)** — 68-byte
+header + minimizer index (K=15, W=16) + diagonal-bucket mapper + Rice edit script + FQZ1 quality
+coder; SHA-256 round-trip verified:
+
+| Corpus | Raw FASTQ B | Bases | Mapped | Container B | Ratio | bits/base | Seq bits/base | Enc 4T MB/s | Dec 4T MB/s | RSS MB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| demo_tumor (chr20.fna) | 480,143,295 | 221,451,311 | 13,410/13,525 | **117,395,892** | 4.090x | 4.2408 | 0.3905 | 119.0 | 1311.2 | 2699.3 |
+| demo_normal (chr20.fna) | 205,247,791 | 94,737,381 | 7,099/7,154 | **51,050,705** | 4.020x | 4.3108 | 0.3665 | 124.2 | 1294.0 | 1336.3 |
+| demo (demo.fasta) | 132,838,968 | 60,558,067 | 1,789/3,781 | **40,190,961** | 3.305x | 5.3093 | — | 124.1 | 1374.0 | 900.4 |
+| gm24631 (chr20.fna) | 246,637,171 | 123,012,560 | 313/3,886 | **87,195,811** | 2.829x | 5.6706 | — | 86.9 | 1172.2 | 1426.6 |
+
+- Sequence component 0.37–0.39 bits/base (target 0.1–0.4), ~5.1x smaller than FQZ1 8M's sequence
+  component on demo_normal (22,262,068 → 4,340,690 B). Baselines on the same extracted FASTQ:
+  demo_tumor FQZ1 8M 184,644,291 B (6.670 b/b), FQZ3 64M 166,750,426 B (6.024 b/b), zstd -22
+  130,571,750 B (4.717 b/b); demo_normal FQZ1 80,173,964 B (6.770 b/b), FQZ3 76,503,301 B
+  (6.460 b/b), zstd -22 58,193,346 B (4.914 b/b). `--ref` with wrong/missing ref exits 1 cleanly;
+  `tests/fastq_ref_tests.blood` 12/12.
+
+**Track B — FQZ4 v2 (static rANS, same `FQZ4` magic, version byte 2; v1 decode kept)**:
+
+| Corpus / mode | Bytes | bits/base | Enc MB/s | Dec MB/s | RSS | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| gm24631 single-block | **84,033,924** | **5.4650** | 28.2 | **99.0** | 650.0 MB | -1.23% vs SPRING 85,078,528; +2.55% vs FQZ4 v1 81,940,062; dec 29x v1 |
+| gm24631 CLI 32M 1T | 86,705,712 | 5.639 | 29.8 | 102.1 | 243.4 MB | +1.9% vs SPRING |
+| zymo single-block | **173,646,091** | **4.373** | 33.7 | **93.3** | 1.92 GB | -5.51% vs CoLoRd 183,765,606 |
+| zymo CLI 32M 1T | 185,447,570 | 4.670 | 24.9 | 92.2 | 161.0 MB | +0.9% vs CoLoRd |
+
+- FQZ4 v2 trades 2.55% size vs v1 for 29x decode speed (99.0 MB/s) and 2.2x lower single-block
+  RSS; 32M streaming blocks meet the 128–256 MB RSS target (243 MB gm, 161 MB zymo). Blocks
+  < 16 MiB still dispatch to OVL/FQZ3 (`OVL_THRESHOLD = 16_777_216`).
+
+**Track R2 — learned/neural signal model (experiment, `experiments/sig-neural/`, not integrated)**:
+
+| Corpus | Bytes | bits/sample | vs SCM1 | vs VBZ | Notes |
+|---|---:|---:|---:|---:|---|
+| `signal_subset.ontr` | **55,737,508** | **6.4532** | **-0.595%** | **-6.84%** | MLP 52→48→48→72 int8 + range coder; 20.95/18.53 MB/s 8T; RSS 319 MiB |
+| `plasmid_556.pod5` (trained) | 520,958,279 | 6.3713 | +0.468% | — | SCM1 remains best on plasmid (518,532,129 B = 6.3407 b/s) |
+
+- Honest finding: the 5.1693 b/s free-side-info floor is non-causal; the causal entropy rate is
+  ~6.4 b/s, and the learned model captures only ~0.039 b/s beyond SCM1. The < 5.8 b/s target was
+  not reached.
+
+**Track R5 — native VCF codec (`--codec vcf`, CODEC_VCF=6; VCF1 columnar adaptive range coder +
+VCFR zstd raw fallback)** on `corpora/wave2/giab_hg001_happy.vcf.gz` (102,304,634 B BGZF;
+1,160,380,574 B raw; 5,856,769 records; 212 header lines; 22 chroms; 2 samples; raw SHA-256
+`de5edef1…`; lossy variant summary vs raw reads — compare only at VCF level):
+
+| Codec | Bytes | bits/record | Ratio vs raw | vs BGZF | Enc / Dec |
+|---|---:|---:|---:|---:|---|
+| **ONTZ `--codec vcf` (VCF1)** | **28,733,704** | **39.248** | **40.388x** | **-71.9%** | 4T 520.3 / 580.2 MB/s (2.23 / 2.00 s, RSS 222.4 / 153.1 MB); 1T 164.6 / 199.7 MB/s |
+| zstd `--ultra -22` | 64,257,056 | 87.77 | 18.06x | -37.2% | 1252.09 s, 2.24 GiB RSS |
+| zstd -19 | 66,491,739 | 90.82 | 17.45x | -35.0% | 495.11 s, 205.8 MB RSS |
+| Parquet zstd L19 tuned | 66,491,104 | 90.82 | 17.45x | -35.0% | 243.3 s |
+| bgzip -l 9 | 90,302,885 | 123.35 | 12.85x | -11.7% | — |
+| gzip -9 | 92,187,037 | 125.92 | 12.59x | -9.9% | 28.74 s |
+| Parquet zstd L3 tuned | 99,167,680 | 135.46 | 11.70x | -3.1% | 9.97 s |
+| BGZF as distributed | 102,304,634 | 139.74 | 11.34x | — | — |
+
+- ONTZ VCF codec beats every baseline by 55–72% (vs BGZF -71.9%, bgzip -l 9 -68.2%, gzip -9
+  -68.8%, zstd -19 -56.8%, zstd -22 -55.3%, Parquet L3 -71.0%, Parquet L19 -56.8%); decode
+  SHA-256 matches raw. `bench --codec vcf --threads 4`: container 28,733,284 B (34 blocks), 1T
+  enc 176.2 / dec 186.6 MB/s, 4T enc 472.5 / dec 483.5 MB/s, peak RSS 1,231.9 MB, round_trip OK.
+  E1 conformance PASS on 01:49 build: `integrated-cli-vcf-4t` 28,733,103 B (39.248 bits/record,
+  264.9 MB/s enc, 268.9 MB/s dec, 234.0 MB RSS, edges 19/19 incl. long_info_100k, long_id_70k,
+  long_sample_70k, BGZF-wrapped/truncated/corrupt); payload fuzz 1,269/1,269 clean_fail, 0 traps.
+  Long-field ≥ 65,536 B bug fixed (32-bit lengths; 11 long-field cases round-trip).
+
+**Track R5 — Parquet mode** (`tools/parquet_ontz.py` + `src/table/` PQT1 + `ontzip table
+enc|dec`; pyarrow 22.0.0):
+
+- Generic lossless container on `.parquet` files: byte-identical STORE wrapper (+816…+1,264 B);
+  `zstd -19` on the `.parquet` file is 0.02–0.34% smaller — not a generic compressor.
+- Table mode on FASTQ `gm24631_271` (3,886 rows, 123,012,560 bases): ONTZ table auto FQZ4
+  single-block **84,034,202 B** (5.465 b/base; -11.3% vs Parquet L19 95,928,032 tuned /
+  94,730,381 default rg1; -22.6% vs tuned L3 108,640,898); PQT1 columnar 85,824,761 B (-9.4%);
+  current tree FQZ4 v2 84,033,974 B; Wave 1 FQZ4 v1 81,940,062 B (-13.5% vs Parquet L19). Table
+  equality + canonical hash match.
+- Table mode on SAM `demo_tumor.bam` (14,990 rows, 224,493,646 bases): ONTZ table auto BAMZ
+  no-ref **114,758,573 B** (4.090 b/base; -11.8% vs Parquet L19 130,076,336; +4.5% vs CRAM v3.1
+  L9 109,816,467); with `--ref chr20.fna` **107,039,243 B** (3.815 b/base; -17.7% vs Parquet L19;
+  -2.5% vs CRAM v3.1 L9); PQT1 columnar no-ref 114,114,912 B (4.067 b/base; -12.3% vs Parquet
+  L19; best reference-free). Table equality + canonical hash match. E1 table conformance PASS on
+  `happy_200k.pqt0` (46,308,825 B → 2,679,370 B, 17.28x, edges 11/11).
+
+**Track R1 — joint run-level archive (experiment, rejected)** on `plasmid_556.pod5` + matched
+basecalls `plasmid_basecalls.fastq` (203 records, 15,383,355 B, 7,672,494 bases; 5 pod5 UUIDs
+missing; basecalls far shorter than pod5 reads and do not align at base level): best separate sum
+518,321,786 B (native pod5 514,970,977 + FQZ4 3,350,809); 10% target 466,489,607 B; empirical
+cross-layer gain at most ~2.53 MB (0.49%; quality conditioned on signal 0.00623 b/base = 5,976 B
+total; signal conditioned on bases 0.0094–0.0309 b/sample), joint projection 515.79 MB — still
+49.3 MB above target. Separate basecall baselines on `plasmid_basecalls.fastq`: FQZ4 prototype
+3,350,809 B (3.4938 b/base), SPRING 3,636,224 B (3.7914), FQZ1 16M 3,658,610 B (3.8148), zstd
+-19 4,103,445 B, gzip -9 4,542,395 B; CoLoRd segfaulted (exit 139, 0-byte output).
+
+### Wave 3 codec results (2026-12-27)
+
+**Track W3-S1 — SCM3 + native pod5 SCM3** (`src/signal/scm3.blood`; `--codec signal-scm3` /
+`--signal-mode scm3`; `--codec pod5` now routes P5SG blocks to SCM3): SCM2 predictor/config
+selection + 13-bit rANS + 4-lane SIMD decode with per-block selectable context granularity
+(modes 0=1080 SCM2 exact, 1=360, 2=240, 3=120, 4=540, 5=600; header byte 33 = ctx_mode). The
+encoder aggregates 1080 counts into each mode, estimates stream bits + table bytes, picks the
+minimum, then collects exact counts in the chosen mode; table coder `chain_ref(c, mode)` is
+mode-aware. The pod5 container concatenates all signal rows of a read into one ONTR record
+(164 → 86 signal blocks on plasmid), skips fallback rows from the signal stream (stored only in
+P5FB and emitted from there on decode), and decodes with `min(threads,3)` inflight when the
+header block size is large:
+
+| Corpus / mode | Bytes | bits/sample | vs strongest baseline | Enc | Dec | RSS | Round-trip |
+|---|---:|---:|---|---:|---:|---:|---|
+| **`plasmid_556.pod5` native pod5 SCM3** | **511,722,541** | **6.2583** | **-7.63% vs VBZ** (553,997,927), -7.56% vs FLAC -8 (553,602,435), -0.63% vs SEDG 8M (514,970,977), -0.90% vs SCM2 8M (516,380,659) | 4T 18.86 s | 4T 4.54 s / 1T 10.80 s | 925 MB enc / 329 MB dec 4T / 248 MB dec 1T | PASS (byte-identical SHA-256) |
+| `plasmid_556` SCM3 ONTR FIFO 8M (same signal, no container) | 511,419,166 | 6.2546 | -0.15% vs SCM1 (512,171,048), -0.10% vs SCM2 8M (511,935,331), -3.44% vs SFSH (529,660,416), -2.67% vs SDW1 (525,466,591), -0.54% vs SCM2 64M (514,184,105) | — | — | — | PASS |
+| **`chrom_acc_576.pod5` native pod5 SCM3 8M (default)** | **230,175,242** | **6.5124** | **-5.97% vs VBZ** (244,780,185), -5.11% vs FLAC -8 (242,558,776), -0.03% vs SEDG 8M (230,234,889), -0.66% vs SCM2 8M (231,705,910) | 4T 12.10 s | 1T 4.98 s | 378 MB enc / 31 MB dec | PASS (byte-identical SHA-256) |
+| `chrom_acc_576.pod5` native pod5 SCM3 64M | 229,329,414 | 6.4885 | -6.31% vs VBZ, -5.45% vs FLAC -8, -0.39% vs SEDG 8M, -0.02% vs SCM2 64M (229,380,292) | 1T 32.13 s | 1T 5.22 s | 526 MB enc / 182 MB dec | PASS (byte-identical SHA-256) |
+| `signal_subset.ontr` SCM3 64M (2 blocks, mode 0) | 56,092,001 | 6.4942 | -0.32% vs SEDG 8M (56,273,581), -6.25% vs VBZ (59,830,803), -5.35% vs FLAC -8 (59,259,707); identical size to SCM2 64M | — | 1T 185 MB/s | — | PASS (SHA-256) |
+| `signal_subset.ontr` SCM3 8M (16 blocks, modes {1:6, 3:8, 2:2}) | 56,307,718 | 6.5192 | — | — | 1T 166 MB/s | — | PASS (SHA-256) |
+
+- Plasmid pod5 breakdown (91 blocks: 5 store + 86 signal; modes {1:24, 4:41, 5:14, 3:5, 0:2}):
+  streams 508,538,591 + tables 1,891,818 + meta/desc 24,983 + P5SG 688 + store 1,260,589
+  (P5MD 169,523 + 4 P5FB blobs 1,090,970) + container overhead ~5,872. SCM3 ONTR FIFO 8M
+  tables 1,895,175 + streams 509,490,999. Chrom 8M 73 blocks (modes {2:16, 3:48, 1:8});
+  64M 10 blocks (modes {0:9}).
+- Targets: `< 55 MB` / `6.35 b/s` on `signal_subset` **not met** (56.09 MB, 1.09 MB above
+  target); `> 300 MB/s` 1T decode **not met** (185 MB/s 64M, 166 MB/s 8M). SCM3 8M decode loses
+  ~14% vs 64M because each block has ~7.6 chunks and the 4-lane grouping leaves ~20% scalar tail
+  chunks.
+- MLX neural 256×256 MLP over 70 causal features (8 epochs, 8.78M train / 9.33M val): val CE
+  5.3425 + eb 1.0758 = **6.4183 b/s** vs SCM2 static table 6.4791 (-0.94%, -0.061 b/s) — far
+  from the 6.35 target and ~1000x too slow for >300 MB/s decode; not integrated. MDN K=8
+  diverged (val NLL 6.99–7.95). Rejected: parametric residual models (Laplace 6.63269, Gaussian
+  6.60003, GenGauss 6.59210, TwoSideLaplace 6.59005 vs empirical 6.47708), Kalman predictor grid
+  (6.48426 vs 6.48213), per-read predictor coordinate descent (6.48213 → 6.48113, -0.001 b/s),
+  context refinements (valCE -0.004 b/s, overfit), tuned table estimates v2 (plasmid +9 KB worse,
+  chrom -19/-55 KB better; reverted to v1).
+- Caveats: pod5 container format semantics changed without bumping `P5_VERSION` (ONTR records
+  are now per-read, fallback rows omitted from the signal stream; old containers with fallback
+  rows fail cleanly on the new decoder, old containers without fallback rows still decode).
+  `--codec signal-scm3` on ONTR defaults to 8M blocks (best for plasmid); signal_subset is
+  better at 64M (56.09 MB vs 56.31 MB); chrom pod5 is better at `--block-size 64M` (229.33 MB
+  vs 230.18 MB). `--codec auto` on pod5 uses FAST (525,714,496 B) rather than MAX/SCM3
+  (511,722,541 B).
+
+**Track A1 — FQZ5 high-coverage overlap/consensus FASTQ codec** (`--codec fastq-cons`, alias
+`fqz5`, container `CODEC_FASTQ` + mode 200, payload magic `FQZ5`; `src/fastq/cons_{codec,hdr,seq,qual}.blood`):
+tokenized `key=value` header schema with per-column modes (UUID_EQ, UUID_EQ_EXC, UUID, INT, TS,
+DICT, RAW), packed sequence lengths, UUID bit packing (122 bits v4 / 126 bits variant-2); raw
+SMix context-mixing DNA coder (9 contexts: orders 4, 6, 8, 9, 10, 12, 14, 16 + match; logistic
+mixer + APM selected by `(node, prev_base, match_length_bucket)`; `SM_LIMIT=4096`,
+`SM_WSHIFT=11`, APM rate 4 / weight 1/2; SMix state shared sequentially across blocks on encode
+and decode; contig/diff path disabled); QMix adaptive bit-tree quality coder for K≤89 (6-bit
+tree K≤64, 7-bit otherwise, 8 context models, delta mapping `q=(qraw-p1+K)%K`, reverse-order
+coding, WM=15, AC=0, QHASH_BITS=18, QLIMIT=1024, WSHIFT=14, APM_W=2, APM_RATE=6; fallback to
+`ovl.encode_qual` for K>89). Non-conforming blocks fall back losslessly to FQZ1/FQZ3/FQZ4;
+default block 64 MiB:
+
+| Corpus | Raw | gzip -9 | zstd -19 | zstd -22 | SPRING | CoLoRd | FQZ3 | **FQZ5** |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `bact_16s_barcode05.fastq` | 1,039,248,644 | 503,139,831 | 401,314,967 | 357,919,194 | 348,765,696 | 310,677,572 | 351,038,892 | **304,824,907** (4.757 b/b, 3.409x) |
+| `zymo_gut_200k.fastq.gz` | 711,760,223 | 273,403,797 | 214,795,549 | 209,193,546 | 207,489,536 (FAIL header) | 183,765,527 | 186,081,966 | **168,120,059** (4.234 b/b, 4.234x) |
+
+- 16S: **-1.88% vs CoLoRd**, -12.60% vs SPRING, -13.16% vs FQZ3, -24.04% vs zstd -19, -39.42%
+  vs gzip -9; enc 268.97 s (3.86 MB/s raw, RSS 1.43 GB), dec 262.61 s (3.96 MB/s, RSS 1.14 GB);
+  SHA-256 match. Zymo: **-8.51% vs CoLoRd**, -18.97% vs SPRING, -9.65% vs FQZ3, -21.73% vs
+  zstd -19, -38.51% vs gzip -9; enc 149.99 s (4.75 MB/s raw, RSS 1.16 GB), dec 131.66 s
+  (5.41 MB/s, RSS 1.08 GB); SHA-256 match. 64 MiB slices: 16S 20,037,634 vs CoLoRd 21,609,325
+  (-7.3%); Zymo 15,958,446 vs CoLoRd 17,372,882 (-8.1%).
+- Honest gap: the 15–35% below-CoLoRd target was **not reached** on full corpora (16S -1.88%,
+  Zymo -8.51%). Quality is the floor: on 16S quality is ~251 MB of the 305 MB output (~3.9
+  bits/qual), DNA ~50 MB; CoLoRd's 64M breakdown is DNA 4.02 MB / qual 17.11 MB / hdr 0.47 MB;
+  FQZ5 already wins the DNA and header portions, and the remaining gap is the neural/context
+  quality model (R3's 3.347 b/q on gm24631 could close much of it but runs ~0.4 MB/s and was
+  not integrated).
+- A1 final binary: `build/ontzip` 3,287,779 B sha256 `79dc1abd…`; root gates `blood check` ok,
+  `blood lint` 0 findings, `blood test` 180/180, `blood build` ok, `selftest` 10/10. (W3-B1
+  rebuilt the current tree to 3,287,779 B sha256 `76d9c192…`.)
+
+**Track R3 — learned FASTQ quality model (experiment, `experiments/r3-learned/`, not
+integrated)** on `corpora/gm24631_271.fastq.gz` (3,886 reads, 123,012,560 bases, 246,637,171
+raw B; SHA-256 `417e1b94…`): **77,826,106 B** vs FQZ4 81,940,062 (-5.021%, 16,953 B below the
+exact 5% threshold 77,843,059; below the 78 MB target; -8.5% vs SPRING 85,078,528):
+
+| Section | FQZ4 | r3-learned | Delta |
+|---|---:|---:|---:|
+| header | 95,263 | 95,263 | 0 |
+| sequence | 25,872,482 (1.6826 b/b) | 25,872,482 (1.6826 b/b) | 0 |
+| quality | 55,972,279 (3.6401 b/q) | 51,465,767 (3.3470 b/q) | -4,506,512 (-8.05%) |
+| model | 0 | 392,560 (xz -9e of 467,440 B) | — |
+| container | 8 | 34 | — |
+| **total** | **81,940,062** | **77,826,106** | **-4,113,956 (-5.021%)** |
+
+- Model `m_seq3_h320c`: embedding MLP over 87 causal features, hidden 320, 2 layers, 30k + 10k
+  + 10k fine-tune steps (AdamW wd=0.01, cosine lr 1e-3→5e-5, 1e-4→1e-5, 5e-5→1e-5), int8
+  quantized (per-table embedding scales folded into W0, per-row weight scales, activation
+  scales from calibration max). Held-out (read_id % 5 == 0, 500k positions): 3.3443 b/q
+  float32, 3.3452 quantized. Quality coder: 89-symbol softmax → exp table → 65536-total
+  frequency range coder (QTOT=65536; 4096-total cost 0.015 b/q = 0.23 MB). Sequence: FQZ4 SMix
+  ported to C, bit-exact 25,872,482 B; header: FQZ4 header coder ported to C, bit-exact
+  95,263 B. C feature implementation verified against Python on the first 200 reads (7,513,040
+  positions, 87/87 features, 0 mismatches).
+- Speed (1T, h320c): encode 619.04 s (597.76 s user) = 0.40 MB/s; decode 651.39 s = 0.38 MB/s;
+  peak RSS 693,731,328 B enc / 496,795,648 B dec (h256 ~25% faster: enc 494 s, dec 479 s).
+  MLX/Metal training ~15 min. Blood package gates: check ok, lint 0, test 1/1, build ok,
+  selftest round-trips `sample.fastq`. Earlier variants: `m_seq3_big` (h256, 20k steps,
+  QTOT=4096) 78,302,577 B (-4.44%); `m_seq3_h320` (30k steps) 77,854,286 B (-4.986%, 11,227 B
+  above the 5% threshold).
+
+**Track W3-P1 — performance/SIMD push (BAMZ v1 rANS, SCM2 v6, FQZ4 v2 seq)**:
+
+- **BAMZ v1 rANS** (`src/bam/codec.blood`, `src/bam/rans.blood`; `METHOD_RANS = 3` for QUAL and
+  SEQ; old `METHOD_RANGE` decode kept): QUAL order-1 static rANS, 128 contexts × 128 symbols,
+  prec=10 (512 KB slot table), 4 interleaved chunks, flat prev chain, 42-byte header +
+  32,768-byte u16 freq table + has_q bitset + 4 streams; SEQ model B context = rcode*5 + prev1
+  (25 ctx × 5 sym), prec=10, 4 interleaved chunks, flat prev1 chain, 292-byte header + 4
+  streams; decoder builds `rcode_arr` from ref/cigar then 4-way decode; escapes replaced in
+  qbuf; `all_hq` fast path; `build_md` optimized (AUX 22 → 12 ms/block). Two bugs fixed by
+  `tests/bam_tests.blood`: SEQ slot-table mask `0x1FFFF` → `0x7FFF`; encoder escape put order
+  (nibble before symbol). `blood test tests/bam_tests.blood` 13/13.
+  - Size trade-off: `demo_tumor --ref` **109,754,801 B** (3.9112 b/base) vs old range
+    107,038,839 B (3.8144) = **+2.54%**; `demo_normal --ref` 48,523,856 vs 47,425,190 (+2.32%);
+    no-ref 52,358,745 vs 51,427,738 (+1.81%); SHA-256 identical on all.
+  - Speed (`demo_tumor.bam`, 382,070,490 B raw, 224,492,945 bases, 14,990 records, 12 blocks,
+    `--ref chr20.fna`): dec 1T **1.68 s user / 1.72 s real = 227 / 222 MB/s** (codec-only
+    profile 26.3B insns, 6.78B cycles; old bench 22.0 MB/s ≈ 10x); dec 4T **0.67 s real = 570
+    MB/s**; enc 1T 7.36 s user / 7.43 s real = 51.9 / 51.4 MB/s; enc 4T 2.55 s real = 149.8
+    MB/s. Peak RSS: enc 1T 451 MB, enc 4T 792 MB, dec 1T 313 MB, dec 4T 841 MB.
+- **SCM2 v6 kernel** (`src/signal/scm2.blood`): ported v6 4-lane SIMD kernel (precomputed lvb
+  thresholds `s2_thr`, `ctx_base_v` incremental context base, hoisted 8-byte extra-bit loads
+  with one max check, branchless 2-byte renorm, `store_u16_le_slice` stores, guard counters in
+  the slow symbol search); bitstream unchanged. Guard bug fixed: `n_reads > comp.len()/54` →
+  `raw_len/54` in `decode_into`. Speed (`signal_subset.ontr`, 138,208,120 B, 69,097,518
+  samples): 64M blocks (2 blocks, 56,092,001 B = 6.4942 b/s) dec 1T **0.66 s user / 0.68 s real
+  = 209 / 203 MB/s** vs old kernel 0.74/0.77 s = 187/180 MB/s (+12% user); dec 4T 203 MB/s
+  (2 blocks); enc 1T 5.41 s user = 25.5 MB/s; RSS enc 142 MB, dec 208 MB. 8M blocks (16 blocks,
+  56,559,437 B = 6.5483 b/s) dec 1T 0.91/0.92 s = 152/150 MB/s; dec 4T 0.36 s = 384 MB/s; enc
+  1T 25.0 MB/s, enc 4T 48.0 MB/s (2.88 s); RSS enc 33/77 MB, dec 41/87 MB. SHA-256 raw =
+  decoded `b647f6ca…` for both block sizes. Gap: loop is ~658 instructions per 4 samples
+  (register spills of st/p/bp, `fmov` lane extracts, 8-way unrolled branchy symbol search);
+  300 MB/s needs a structural rewrite, not micro-tweaks (rejected: inline slow lookup, p+bp
+  packing, ctx mask removal, sub-slice store, clut_fc u32/shift2/shift3, w_v clamp, lvb tree,
+  --no-hoist, per-lane by).
+- **FQZ4 v2 seq decode**: 1T 110.6 MB/s user / 109.6 real on gm24631 32M (86,705,711 B),
+  133.8/132.8 MB/s on zymo 32M (185,447,162 B); target >150 MB/s 1T **not met**.
+
+**Track W3-B1 — BAMZ v2 (`--codec bam2`, codec id 7; `src/bam/v2.blood`, `src/ffi/bamz2.c` +
+headers + embedded model; experiment package `experiments/bam-v2/`)**: learned quality model +
+aux/MM/ML specialization:
+
+| Corpus | Raw BAM | Bases | **ONTZ bam2** (root CLI container) | bits/base | QUAL bytes | bits/q | vs CRAM v3.1 | vs CRAM -9 | vs v1 range | vs BGZF |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `demo_tumor.bam` (chr20.fna) | 382,070,490 | 224,492,945 | **96,243,396** (C CLI 96,242,720) | 3.4297 | 85,798,977 | 3.0575 | **-12.67%** | -12.36% | -10.09% | 2.157x |
+| `demo_normal.bam` (chr20.fna) | 163,501,549 | 97,084,611 | **43,297,186** (C CLI 43,297,627) | 3.5678 | 38,761,973 | 3.1941 | **-10.18%** | -9.89% | -8.70% | 2.079x |
+| `demo.bam` (demo.fasta) | 128,498,002 | 71,426,197 | **35,435,672** (C CLI 35,433,912) | 3.9687 | 30,729,032 | 3.4418 | **-34.30%** | -34.05% | -8.82% | 1.975x |
+
+- Targets: tumor <99 MB (96.24 MB, -12.67% vs CRAM 110,211,169), normal <44 MB (43.30 MB,
+  -10.18% vs CRAM 48,205,626), demo <36 MB (35.43 MB, -34.30% vs CRAM 53,936,768) — all pass.
+  Root CLI container sizes are 96,243,396 / 43,297,186 / 35,435,672 B (container overhead
+  0.7–1.8 KB; normal is 441 B smaller than the C CLI because block boundaries differ).
+- SHA-256 round-trip (raw BAM, `gzip -dc <orig>.bam` vs decoded BAM, both C CLI and root CLI):
+  tumor `a1258890…`, normal `656f95f8…`, demo `cdb6ed56…`.
+- Section breakdown (C CLI v2e, compressed bytes): META 129,440 / 66,549 / 48,811; NAMES
+  232,239 / 125,257 / 96,667; CIGAR 1,881,605 / 773,234 / 775,792; QUAL 85,798,977 / 38,761,973
+  / 30,729,032; SEQ 3,019,838 / 1,338,324 / 1,417,125; AUX_MM 1,087,561 / 511,118 / 528,778;
+  AUX_MD 268,468 / 45 / 36; AUX_ML 3,044,881 / 1,379,794 / 1,522,525; AUX_REST 722,005 /
+  303,648 / 276,233; AUX_STRUCT 42,116 / 16,584 / 18,030; MISC 13,079 / 7,049 / 5,148; total
+  96,242,720 / 43,297,627 / 35,433,912.
+- Model `m_s1p8s2`: 111-feature MLP, hidden 256×2 (533,931 params), int8-quantized to 564,912 B
+  (`model_final.bamq`, embedded as `src/ffi/bamz2_model.h`). Trained 30k steps on
+  stride-1/pstride-8 features from all records (tumor 28.07M + normal 12.14M + demo 8.93M =
+  49.1M positions). Held-out test bits/q (records i%5==0): tumor 3.0554, normal 3.1858, demo
+  3.3625; quantized vs float loss 0.0011 b/q.
+- What changed: strand-aware `flagb` feature (card 8: primary/secondary/supplementary/other ×
+  forward/reverse) — the single biggest QUAL win (-0.048 to -0.057 b/q); soft-clip literal
+  stream moved out of the range coder into a 4-bit-packed zstd -19 stream inside the SEQ section
+  (demo SEQ 3.17 MB → 1.42 MB; 0.60 b/base vs 1.9 b/base order-2 range coder); MM/ML fixes
+  (explicit `nparts` in the MM struct stream, raw MM tags count parts like the encoder
+  pre-pass, `prev_mm_deltas` growable, ML split uses parts seen before ML and the 2 mode bytes
+  ml1/mlx/ml2/mlraw); match-flag context extended to (prev_mm, prev2_mm, prev_indel, ref_base)
+  — 32 contexts (SEQ -2.0% on normal); QUAL frequency precision 4096 → 16384 (14-bit) and
+  CIGAR escape lengths coded as 5-bit bitlen tree + raw mantissa (tumor CIGAR 2.62 MB → 1.88
+  MB); new model trained on all records (pstride=8).
+- Speed/RSS (`/usr/bin/time -l`): C CLI enc 4T / dec 1T / root CLI enc 4T / dec 4T / RSS enc /
+  dec: tumor 280.26 s (1.36 MB/s) / 1002.51 s (0.38 MB/s) / 278.58 s (1.37 MB/s) / 273.04 s
+  (1.40 MB/s) / 574 / 618 MB; normal 175.27 s (0.93) / 450.10 s (0.36) / 167.94 s (0.97) /
+  172.89 s (0.95) / 408 / 571 MB; demo 102.37 s (1.26) / 331.59 s (0.39) / 93.42 s (1.38) /
+  92.62 s (1.39) / 1,027 / 846 MB. Decode is compute-bound on the 256×2 MLP (~117k int8
+  MACs/base, NEON `vdotq_s32`): ~0.35–0.40 MB/s 1T, ~1.0–1.4 MB/s 4T; cannot meet the
+  150–200 MB/s 1T fast-decode target. v1 rANS remains the fast path (222 MB/s 1T, 109.75 MB
+  tumor), `bam2` is the max-compression codec (96.24 MB tumor, -12.31% vs v1 rANS). Model is
+  embedded (565 KB) so `bam2` needs no external model file.
+- Rejected: pstride=20 stride=1 model (3.1339/3.2302/3.4089 vs 3.1298/3.2260/3.4064); h512
+  (3.1957 vs 3.2022 overall, -0.0065 b/q, not worth 4x decode cost); h128 3.2322, h192 3.2195;
+  demo-only model 3.4674 vs 3.4064 (overfit); ML adaptive context model simulation 1,328,423 B
+  vs zstd 1,367,871 B (-39 KB, 2.9%) not worth complexity; xz -9 vs zstd -19 on ML streams only
+  4 KB better; SA-based soft-clip prediction (12% covered, 28.7% match); higher-order literal
+  context (1.94→1.91 b/base); QUAL frequency quantization loss 0.0036 b/q at total 16384, float
+  vs quantized 0.0011 b/q.
+- Root gates: `blood check` ok; `blood lint` 0 findings; `blood test` 180/180; `blood build -o
+  build/ontzip` ok; `./build/ontzip selftest` 10/10. Experiment package test 1/1, build ok,
+  roundtrip ok `raw=355830 comp=99063 blocks=1`. Shared test updates: invalid-codec assertions
+  changed from 7 to 8 (codec 7 is now valid).
+
+**Track E1 — conformance + red-team fuzzing for Wave 2 (final)**: **91 entries across 46
+experiments and 15 corpora, all PASS, 0 failures, 0 crashes/leaks, 100% SHA-256 bit-exact**.
+The run started on `build/ontzip` sha256 `03a1caf3…` (04:26:39Z; 45 entries) and W3-B1 rebuilt
+`build/ontzip` to `76d9c192…` (3,287,779 B, 04:51:14Z) mid-run (46 entries: `fastq-cons` on
+zymo/16s, `pod5`, `bam`, `bam --ref`, `vcf`, `table`, `ref`, `auto`, `pod5_wave1`, `ref_gm`);
+the leaderboard header lists both shas and the per-entry `build_sha256` in `results.json`
+attributes every row. Red team (`run_redteam.py --group all`): **992 ok, 278 clean_fail, 62
+accepted_invalid, 0 trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip** (signal
+224/30/8 incl. `signal-scm2`; fastq 249/14/20 incl. `fastq-cons`; pod5 52/13/3; bam 97/32/2;
+vcf 104/2/4; ref 97/28/3; container 16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail). Fuzzers:
+**17,958 mutations on the final build, 0 serious findings** (`fuzz_pod5.py --quick` 1,221 file +
+1,057 payload; `fuzz_bam.py --quick` 2,075 file + 553 payload; `fuzz_ref.py --quick` 2,147 pair
++ 527 payload; `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py` pod5 2,853, bam 1,454,
+fastq-cons 1,454, signal-scm2 1,453, vcf 1,500). E1 is re-running conformance with `bam2`
+added; final numbers with `bam2` may change.
+
 ## Notes
 
 - MB/s = raw input bytes / wall seconds (decimal MB); single thread unless noted (1T/4T/8T).
@@ -380,7 +982,11 @@ reached**; the measured floors on this corpus are above the targets.
 - Conformance leaderboard (`~/.capy/artifacts/captain-ontzip/handoffs/conformance/leaderboard.md`,
   2026-12-26T00:17Z): signal rank 1 `integrated-signal` 56,071,340 B (6.492 b/s, 9/9 PASS);
   FASTQ rank 1 `fq-cm` 81,940,054 B (5.329 b/base, 12/12 PASS), rank 2 `integrated-fastq`
-  81,940,062 B (FQZ4, 5.329 b/base, 12/12 PASS), rank 3 `fq-overlap` 84,083,779 B.
+  81,940,062 B (FQZ4, 5.329 b/base, 12/12 PASS), rank 3 `fq-overlap` 84,083,779 B. Wave 2/3
+  final (E1): 91 entries / 46 experiments / 15 corpora all PASS, 0 failures, 100% SHA-256; red
+  team 992 ok / 278 clean_fail / 62 accepted_invalid / 0 traps; fuzzers 17,958 mutations 0
+  findings; run spans builds `03a1caf3…` (45 entries) and `76d9c192…` (46 entries); E1 is
+  re-running with `bam2` added.
 - Specialized baselines (FLAC -8, zstd -19/-22 raw int16, BGZF, gzip -9, SPRING, CoLoRd) are in
   the section above and in `handoffs/bench/specialized_baselines.md`; all PASS SHA-256 and were
   independently re-verified (`handoffs/verification/specialized_results.json`).
@@ -396,4 +1002,5 @@ reached**; the measured floors on this corpus are above the targets.
   rice, SKAL) 0 traps, FQZ1/FQZ3 0 traps, FQZ4 1,455/1,455 clean_fail 0 traps; container fuzz
   quick 1,470 cases (1,176 clean_fail, 294 timeout at 5 s cap, 0 traps); 36 accepted_invalid
   documented (4 signal ONTR edge, 10 FASTQ non-template/qual edge, 22 container info/raw_len
-  edge).
+  edge). Wave 3 final build: `blood test` 180/180, `selftest` 10/10, `build/ontzip` 3,287,779 B
+  sha256 `76d9c192…`.

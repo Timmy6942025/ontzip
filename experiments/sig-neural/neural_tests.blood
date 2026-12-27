@@ -1,0 +1,28 @@
+namespace sig_neural.tests
+
+test "neural codec selftest roundtrip" {
+    provide { sig_neural.NeuralC } {
+        let model = "/Users/Timothy/ontzip/experiments/sig-neural/model72_i8.bin"
+        let rc = match sig_neural.selftest(model) {
+            .Ok(v) => v
+            .Err(_) => -1
+        }
+        assert rc == 0
+    }
+}
+
+test "neural codec selftest deterministic" {
+    provide { sig_neural.NeuralC } {
+        let model = "/Users/Timothy/ontzip/experiments/sig-neural/model72_i8.bin"
+        let a = match sig_neural.selftest(model) {
+            .Ok(v) => v
+            .Err(_) => -1
+        }
+        let b = match sig_neural.selftest(model) {
+            .Ok(v) => v
+            .Err(_) => -1
+        }
+        assert a == 0
+        assert b == 0
+    }
+}

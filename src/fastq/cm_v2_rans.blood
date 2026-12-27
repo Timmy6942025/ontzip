@@ -1,0 +1,420 @@
+namespace ontzip.fastq.cm
+
+// rANS primitives for FQZ4 v2: 12-bit quality (M=4096, 89 symbols) and
+// 8-bit sequence (M=256, 4 symbols), plus order-0 byte rANS for tables.
+
+pub const v2_RANS_L: u32 = 8388608
+pub const v2_QM: u64 = 4096
+pub const v2_SM: u64 = 256
+
+@derive(Copy)
+pub struct v2_Bad {}
+
+pub fn v2_make_recip12() -> Vec<u32> {
+    let r = Vec.with_capacity(4097)
+    r.push(0)
+    for n in 1..4097u64 {
+        r.push(if n == 1 { 0xFFFFFFFF } else { ((1u64 << 32) / n).to_u32() })
+    }
+    r
+}
+
+pub fn v2_make_recip8() -> Vec<u32> {
+    let r = Vec.with_capacity(257)
+    r.push(0)
+    for n in 1..257u64 {
+        r.push(if n == 1 { 0xFFFFFFFF } else { ((1u64 << 32) / n).to_u32() })
+    }
+    r
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn v2_enc12_step(x0: u32, freq: u32, cum: u32, recip: [u32], mut out: [u8], pos0: u64) -> (u32, u64) {
+    let x = x0
+    let pos = pos0
+    let xmax = 524288u32 * freq
+    if x >= xmax {
+        pos -= 1
+        out[pos] = (x & 255).to_u8()
+        x >>= 8
+        if x >= xmax {
+            pos -= 1
+            out[pos] = (x & 255).to_u8()
+            x >>= 8
+        }
+    }
+    let q0 = ((x.to_u64() * recip[freq.to_u64()].to_u64()) >> 32).to_u32()
+    let r0 = x - q0 * freq
+    let q = if r0 >= freq { q0 + 1 } else { q0 }
+    let r = if r0 >= freq { r0 - freq } else { r0 }
+    x = (q << 12) + r + cum
+    (x, pos)
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn v2_dec12_step(x0: u32, cums: [u16], coarse: [u8], ti: u64, cbase: u64, K: u64, d: [u8], pos0: u64) -> (u32, u32, u64) {
+    let x = x0
+    let pos = pos0
+    let slot = x & 4095
+    let lo0 = coarse[ti * 256 + (slot >> 4).to_u64()].to_u64()
+    let lo = lo0
+    while lo + 1 < K && cums[cbase + lo + 1].to_u32() <= slot { lo += 1 }
+    let sym = lo
+    let cum = cums[cbase + lo].to_u32()
+    let freq = cums[cbase + lo + 1].to_u32() - cum
+    x = freq * (x >> 12) + slot - cum
+    let b0 = d[pos].to_u32()
+    let b1 = d[pos + 1].to_u32()
+    let need1 = x < v2_RANS_L
+    let x1 = (x << 8) | b0
+    let xa = if need1 { x1 } else { x }
+    let need2 = need1 && (x1 < v2_RANS_L)
+    let x2 = (x1 << 8) | b1
+    x = if need2 { x2 } else { xa }
+    pos += (if need1 { 1u64 } else { 0u64 }) + (if need2 { 1u64 } else { 0u64 })
+    (x, sym.to_u32(), pos)
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn v2_enc8_step(x0: u32, v: u32, s: u64, recip: [u32], mut out: [u8], pos0: u64) -> (u32, u64) {
+    let x = x0
+    let pos = pos0
+    let sh: u32 = (s << 3).to_u32()
+    let f = (v >> sh) & 255
+    let f0 = v & 255
+    let f1 = (v >> 8) & 255
+    let f2 = (v >> 16) & 255
+    let c = (if s >= 1 { f0 } else { 0u32 }) + (if s >= 2 { f1 } else { 0u32 }) + (if s >= 3 { f2 } else { 0u32 })
+    let xmax = v2_RANS_L * f
+    if x >= xmax {
+        pos -= 1
+        out[pos] = (x & 255).to_u8()
+        x >>= 8
+        if x >= xmax {
+            pos -= 1
+            out[pos] = (x & 255).to_u8()
+            x >>= 8
+        }
+    }
+    let q0 = ((x.to_u64() * recip[f.to_u64()].to_u64()) >> 32).to_u32()
+    let r0 = x - q0 * f
+    let q = if r0 >= f { q0 + 1 } else { q0 }
+    let r = if r0 >= f { r0 - f } else { r0 }
+    x = (q << 8) + r + c
+    (x, pos)
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn v2_dec8_step(x0: u32, v: u32, d: [u8], pos0: u64) -> (u32, u32, u64) {
+    let x = x0
+    let pos = pos0
+    let slot = x & 255
+    let f0 = v & 255
+    let f1 = (v >> 8) & 255
+    let f2 = (v >> 16) & 255
+    let f3 = (v >> 24) & 255
+    let c1 = f0
+    let c2 = c1 + f1
+    let c3 = c2 + f2
+    let sym: u32 = if slot < c1 { 0 } else if slot < c2 { 1 } else if slot < c3 { 2 } else { 3 }
+    let cum: u32 = if sym == 0 { 0 } else if sym == 1 { c1 } else if sym == 2 { c2 } else { c3 }
+    let freq: u32 = if sym == 0 { f0 } else if sym == 1 { f1 } else if sym == 2 { f2 } else { f3 }
+    x = freq * (x >> 8) + slot - cum
+    let b0 = d[pos].to_u32()
+    let b1 = d[pos + 1].to_u32()
+    let need1 = x < v2_RANS_L
+    let x1 = (x << 8) | b0
+    let xa = if need1 { x1 } else { x }
+    let need2 = need1 && (x1 < v2_RANS_L)
+    let x2 = (x1 << 8) | b1
+    x = if need2 { x2 } else { xa }
+    pos += (if need1 { 1u64 } else { 0u64 }) + (if need2 { 1u64 } else { 0u64 })
+    (x, sym, pos)
+}
+
+pub fn v2_quantize_counts(counts: [u64], mut freqs: [u16], A: u64, M: u64) {
+    let total: u64 = 0
+    for i in 0..A { total += counts[i] }
+    if total == 0 {
+        let base = M / A
+        let rem = M % A
+        for i in 0..A {
+            freqs[i] = (base + (if i < rem { 1 } else { 0 })).to_u16()
+        }
+        return
+    }
+    let sum: u64 = 0
+    let best: u64 = 0
+    let bestc: u64 = 0
+    for i in 0..A {
+        let c = counts[i]
+        if c == 0 {
+            freqs[i] = 0
+        } else {
+            let f = c * M / total
+            let ff = if f == 0 { 1 } else { f }
+            freqs[i] = ff.to_u16()
+            sum += ff
+            if ff > bestc {
+                bestc = ff
+                best = i
+            }
+        }
+    }
+    if sum < M {
+        freqs[best] = (freqs[best].to_u64() + (M - sum)).to_u16()
+    } else if sum > M {
+        let diff = sum - M
+        while diff > 0 {
+            let b = 0
+            let bc: u64 = 0
+            for i in 0..A {
+                let f = freqs[i].to_u64()
+                if f > bc {
+                    bc = f
+                    b = i
+                }
+            }
+            if bc <= 1 { break }
+            freqs[b] = (bc - 1).to_u16()
+            diff -= 1
+        }
+    }
+}
+
+pub fn v2_valid_freqs(freqs: [u16], A: u64, M: u64) -> bool {
+    let sum: u64 = 0
+    for i in 0..A {
+        let f = freqs[i].to_u64()
+        if f > M { return false }
+        sum += f
+    }
+    sum == M
+}
+
+pub fn v2_build_cums(freqs: [u16], mut cums: [u16], A: u64) {
+    let acc: u64 = 0
+    for i in 0..A {
+        cums[i] = acc.to_u16()
+        acc += freqs[i].to_u64()
+    }
+}
+
+pub fn v2_build_slot_table(freqs: [u16], cums: [u16], mut slot_sym: [u8], A: u64) {
+    for s in 0..A {
+        let c = cums[s].to_u64()
+        let f = freqs[s].to_u64()
+        for t in 0..f {
+            slot_sym[c + t] = s.to_u8()
+        }
+    }
+}
+
+@overflow(wrap)
+pub fn v2_byte_rans_encode(syms: [u8], freqs: [u16], cums: [u16], mut out: [u8], pos0: u64) -> u64 {
+    let pos = pos0
+    let x: u32 = v2_RANS_L
+    let i = syms.len()
+    while i > 0 {
+        i -= 1
+        let s = syms[i].to_u64()
+        let f = freqs[s].to_u32()
+        let c = cums[s].to_u32()
+        let xmax = 524288u32 * f
+        while x >= xmax {
+            pos -= 1
+            out[pos] = (x & 255).to_u8()
+            x >>= 8
+        }
+        x = ((x / f) << 12) + (x % f) + c
+    }
+    pos -= 4
+    out[pos] = (x & 255).to_u8()
+    out[pos + 1] = ((x >> 8) & 255).to_u8()
+    out[pos + 2] = ((x >> 16) & 255).to_u8()
+    out[pos + 3] = ((x >> 24) & 255).to_u8()
+    pos
+}
+
+@overflow(wrap)
+pub fn v2_byte_rans_decode(d: [u8], n: u64, freqs: [u16], cums: [u16], slot_sym: [u8], mut out: [u8]) -> u64 fails { v2_Bad } {
+    if d.len() < 4 { fail v2_Bad {} }
+    let x0 = d[0].to_u32() | (d[1].to_u32() << 8) | (d[2].to_u32() << 16) | (d[3].to_u32() << 24)
+    let x = x0
+    let pos: u64 = 4
+    let i: u64 = 0
+    while i < n {
+        let slot = x & 4095
+        let sym = slot_sym[slot.to_u64()]
+        let s = sym.to_u64()
+        let f = freqs[s].to_u32()
+        let c = cums[s].to_u32()
+        out[i] = sym
+        x = f * (x >> 12) + slot - c
+        while x < v2_RANS_L {
+            if pos >= d.len() { fail v2_Bad {} }
+            x = (x << 8) | d[pos].to_u32()
+            pos += 1
+        }
+        i += 1
+    }
+    pos
+}
+
+pub fn v2_read_u32_le(src: [u8], pos: u64) -> u32 {
+    src[pos].to_u32() | (src[pos + 1].to_u32() << 8) | (src[pos + 2].to_u32() << 16) | (src[pos + 3].to_u32() << 24)
+}
+
+pub fn v2_read_u64_le(src: [u8], pos: u64) -> u64 {
+    v2_read_u32_le(src, pos).to_u64() | (v2_read_u32_le(src, pos + 4).to_u64() << 32)
+}
+
+pub fn v2_put_u32_le(mut dst: [u8], pos: u64, v: u32) {
+    dst[pos] = (v & 255).to_u8()
+    dst[pos + 1] = ((v >> 8) & 255).to_u8()
+    dst[pos + 2] = ((v >> 16) & 255).to_u8()
+    dst[pos + 3] = ((v >> 24) & 255).to_u8()
+}
+
+pub fn v2_put_u64_le(mut dst: [u8], pos: u64, v: u64) {
+    v2_put_u32_le(mut dst, pos, (v & 0xFFFFFFFF).to_u32())
+    v2_put_u32_le(mut dst, pos + 4, (v >> 32).to_u32())
+}
+
+// log2(1 + i/256) * 65536 for i = 0..256 (Q16 fixed point).
+pub const v2_LOG2_FRAC: [u32; 257] = [
+    0, 369, 736, 1102, 1466, 1829, 2190, 2551, 2909, 3267, 3623, 3978, 4331, 4683, 5034, 5384,
+    5732, 6079, 6425, 6769, 7112, 7454, 7795, 8134, 8473, 8810, 9146, 9480, 9814, 10146, 10477, 10807,
+    11136, 11464, 11791, 12116, 12440, 12764, 13086, 13407, 13727, 14046, 14363, 14680, 14996, 15310, 15624, 15937,
+    16248, 16559, 16868, 17177, 17484, 17791, 18096, 18401, 18704, 19007, 19308, 19609, 19909, 20207, 20505, 20802,
+    21098, 21393, 21687, 21980, 22272, 22564, 22854, 23144, 23433, 23720, 24007, 24293, 24579, 24863, 25146, 25429,
+    25711, 25992, 26272, 26551, 26830, 27108, 27384, 27660, 27936, 28210, 28484, 28757, 29029, 29300, 29571, 29840,
+    30109, 30378, 30645, 30912, 31178, 31443, 31707, 31971, 32234, 32496, 32758, 33019, 33279, 33538, 33797, 34055,
+    34312, 34569, 34825, 35080, 35334, 35588, 35841, 36094, 36346, 36597, 36847, 37097, 37346, 37595, 37842, 38090,
+    38336, 38582, 38827, 39072, 39316, 39559, 39802, 40044, 40286, 40527, 40767, 41006, 41246, 41484, 41722, 41959,
+    42196, 42432, 42667, 42902, 43137, 43370, 43603, 43836, 44068, 44300, 44530, 44761, 44990, 45220, 45448, 45676,
+    45904, 46131, 46357, 46583, 46809, 47034, 47258, 47482, 47705, 47928, 48150, 48372, 48593, 48813, 49034, 49253,
+    49472, 49691, 49909, 50127, 50344, 50560, 50776, 50992, 51207, 51422, 51636, 51850, 52063, 52276, 52488, 52700,
+    52911, 53122, 53332, 53542, 53751, 53960, 54169, 54377, 54584, 54791, 54998, 55204, 55410, 55615, 55820, 56025,
+    56229, 56432, 56635, 56838, 57040, 57242, 57443, 57644, 57845, 58045, 58245, 58444, 58643, 58841, 59039, 59237,
+    59434, 59631, 59827, 60023, 60219, 60414, 60609, 60803, 60997, 61190, 61384, 61576, 61769, 61961, 62152, 62343,
+    62534, 62725, 62915, 63104, 63294, 63483, 63671, 63859, 64047, 64234, 64421, 64608, 64794, 64980, 65166, 65351,
+    65536,
+]
+
+pub fn v2_log2_q16(f: u64) -> i64 {
+    if f <= 1 { return 0 }
+    let b: u64 = 63 - std.u64.leading_zeros(f)
+    let m: u64 = if b <= 16 { f << (16 - b) } else { f >> (b - 16) }
+    let off: u64 = m - 65536
+    let idx: u64 = off >> 8
+    let frac: u64 = off & 255
+    let t0: i64 = v2_LOG2_FRAC[idx].to_i64()
+    let t1: i64 = v2_LOG2_FRAC[idx + 1].to_i64()
+    let interp: i64 = t0 + (((t1 - t0) * frac.to_i64()) >> 8)
+    (b.to_i64() << 16) + interp
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn v2_enc8_step_fc(x0: u32, freq: u32, cum: u32, recip: [u32], mut out: [u8], pos0: u64) -> (u32, u64) {
+    let x = x0
+    let pos = pos0
+    let xmax = v2_RANS_L * freq
+    if x >= xmax {
+        pos -= 1
+        out[pos] = (x & 255).to_u8()
+        x >>= 8
+        if x >= xmax {
+            pos -= 1
+            out[pos] = (x & 255).to_u8()
+            x >>= 8
+        }
+    }
+    let q0 = ((x.to_u64() * recip[freq.to_u64()].to_u64()) >> 32).to_u32()
+    let r0 = x - q0 * freq
+    let q = if r0 >= freq { q0 + 1 } else { q0 }
+    let r = if r0 >= freq { r0 - freq } else { r0 }
+    x = (q << 8) + r + cum
+    (x, pos)
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn v2_dec8_step_mix(x0: u32, vO: u32, vM: u32, w: u32, d: [u8], pos0: u64) -> (u32, u32, u64) {
+    let x = x0
+    let pos = pos0
+    let slot = x & 255
+    let o0 = vO & 255
+    let o1 = (vO >> 8) & 255
+    let o2 = (vO >> 16) & 255
+    let m0 = vM & 255
+    let m1 = (vM >> 8) & 255
+    let m2 = (vM >> 16) & 255
+    let iw = 16 - w
+    let c1 = (o0 * iw + m0 * w) >> 4
+    let c2 = ((o0 + o1) * iw + (m0 + m1) * w) >> 4
+    let c3 = ((o0 + o1 + o2) * iw + (m0 + m1 + m2) * w) >> 4
+    let sym: u32 = if slot < c1 { 0 } else if slot < c2 { 1 } else if slot < c3 { 2 } else { 3 }
+    let cum: u32 = if sym == 0 { 0 } else if sym == 1 { c1 } else if sym == 2 { c2 } else { c3 }
+    let freq: u32 = if sym == 0 { c1 } else if sym == 1 { c2 - c1 } else if sym == 2 { c3 - c2 } else { 256 - c3 }
+    x = freq * (x >> 8) + slot - cum
+    let b0 = d[pos].to_u32()
+    let b1 = d[pos + 1].to_u32()
+    let need1 = x < v2_RANS_L
+    let x1 = (x << 8) | b0
+    let xa = if need1 { x1 } else { x }
+    let need2 = need1 && (x1 < v2_RANS_L)
+    let x2 = (x1 << 8) | b1
+    x = if need2 { x2 } else { xa }
+    pos += (if need1 { 1u64 } else { 0u64 }) + (if need2 { 1u64 } else { 0u64 })
+    (x, sym, pos)
+}
+
+// Compress bytes with order-0 rANS: u16 freqs[256] + u32 raw_len + u32 comp_len + comp.
+pub fn v2_compress_bytes(src: [u8], mut out: std.bytes.Bytes) {
+    let counts = Vec.filled<u64>(256, 0)
+    for i in 0..src.len() {
+        let b = src[i].to_u64()
+        counts[b] = counts[b] + 1
+    }
+    let freqs = Vec.filled<u16>(256, 0)
+    v2_quantize_counts(counts.view_of(), mut freqs, 256, 4096)
+    let cums = Vec.filled<u16>(256, 0)
+    v2_build_cums(freqs.view_of(), mut cums, 256)
+    let cap = src.len() * 2 + 64
+    let buf = Vec.filled<u8>(cap, 0)
+    let pos = v2_byte_rans_encode(src, freqs.view_of(), cums.view_of(), mut buf, cap)
+    let clen = cap - pos
+    for i in 0..256 { out.push_u16_le(freqs[i]) }
+    out.push_u32_le(src.len().to_u32())
+    out.push_u32_le(clen.to_u32())
+    out.push_bytes(buf[pos..cap])
+}
+
+pub fn v2_decompress_bytes(src: [u8], mut pos: u64, mut dst: Vec<u8>) -> u64 fails { v2_Bad } {
+    if pos + 520 > src.len() { fail v2_Bad {} }
+    let freqs = Vec.filled<u16>(256, 0)
+    for i in 0..256 {
+        freqs[i] = (src[pos + 2 * i].to_u32() | (src[pos + 2 * i + 1].to_u32() << 8)).to_u16()
+    }
+    pos += 512
+    let raw_len = v2_read_u32_le(src, pos).to_u64()
+    let comp_len = v2_read_u32_le(src, pos + 4).to_u64()
+    pos += 8
+    if pos + comp_len > src.len() { fail v2_Bad {} }
+    if raw_len > dst.len() { fail v2_Bad {} }
+    if !v2_valid_freqs(freqs.view_of(), 256, 4096) { fail v2_Bad {} }
+    let cums = Vec.filled<u16>(256, 0)
+    v2_build_cums(freqs.view_of(), mut cums, 256)
+    let slot = Vec.filled<u8>(4096, 0)
+    v2_build_slot_table(freqs.view_of(), cums.view_of(), mut slot, 256)
+    let comp = src[pos..pos + comp_len]
+    let used = v2_byte_rans_decode(comp, raw_len, freqs.view_of(), cums.view_of(), slot.view_of(), mut dst)?
+    if used != comp_len { fail v2_Bad {} }
+    pos + comp_len
+}
