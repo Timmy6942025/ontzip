@@ -1,7 +1,7 @@
 # Wave 2 baselines — ONTZ benchmark harness
 
 Generated: 2026-12-26 (UTC) by Track E2.
-Machine: macOS arm64 (Keerthi's MacBook Pro), 12 cores, 24 GiB RAM, shared with other crew threads.
+Machine: macOS arm64 (Apple M4 Pro), 12 cores, 24 GiB RAM, shared with concurrent benchmark runs.
 Raw data: `experiments/bench/results.json` (entries with corpora `fastq_zymo`, `fastq_16s`,
 `bam_tumor`, `bam_normal`, `bam_demo`, `pod5_plasmid`, `pod5_chrom`); rendered in
 `docs/benchmarks/leaderboard.md`.
@@ -45,7 +45,7 @@ archive) folded in 2026-12-27 02:05 UTC below.
     FLAC -8 and zstd -22 receive the concatenated raw int16 samples streamed from the `.pod5` in
     memory (no raw file on disk); decoder output is hashed streaming and compared to the samples
     SHA-256.
-- **Wall times are inflated by concurrent crew load** (loadavg ~8–16 during these runs); CPU time
+- **Wall times are inflated by concurrent benchmark load** (loadavg ~8–16 during these runs); CPU time
   (user+sys) and byte counts are the reliable figures; each run records `loadavg_start`/`loadavg_end`
   in `results.json`. RSS is per-child `wait4` `ru_maxrss` (macOS bytes → MiB), max of encoder/decoder
   where shown; VBZ RSS is the Python process peak (includes numpy+pod5 and mmap of the `.pod5`).

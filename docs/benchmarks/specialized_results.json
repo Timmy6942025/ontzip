@@ -1,7 +1,7 @@
 {
   "timestamp_utc": "2026-12-26T02:00Z",
-  "host": "macOS arm64 (Keerthi's MacBook Pro)",
-  "load_note": "Wall times inflated by concurrent crew load (loadavg 25-394 during runs); CPU times (user+sys) and byte counts are the reliable figures.",
+  "host": "macOS arm64 (Apple M4 Pro)",
+  "load_note": "Wall times inflated by concurrent benchmark load (loadavg 25-394 during runs); CPU times (user+sys) and byte counts are the reliable figures.",
   "tools": {
     "flac": "flac 1.5.0 (~/.homebrew/bin/flac)",
     "zstd": "zstd v1.6.0 (~/.homebrew/bin/zstd)",

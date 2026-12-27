@@ -1,7 +1,7 @@
 # Specialized domain SOTA baselines — ONTZ benchmark harness
 
 Generated: 2026-12-26 (UTC) by the bench thread.
-Machine: macOS arm64 (Keerthi's MacBook Pro), 12 cores, 24 GiB RAM, shared with other crew threads.
+Machine: macOS arm64 (Apple M4 Pro), 12 cores, 24 GiB RAM, shared with concurrent benchmark runs.
 Raw data: `experiments/bench/results.json` (entries with `category: "specialized"`); rendered in `leaderboard.md`.
 
 ## Scope and methodology
@@ -17,7 +17,7 @@ Raw data: `experiments/bench/results.json` (entries with `category: "specialized
 - **Round-trip**: `PASS (sha256)` means the harness independently checked decoded SHA-256 == raw SHA-256 and byte-exact
   length (and for pipe entries, byte-exact equality). CoLoRd/SPRING stream entries use a separate verification decode
   pass hashing stdout/FIFO output.
-- **Wall times are inflated by concurrent crew load** (loadavg 30–288 during these runs). CPU time (user+sys) and byte
+- **Wall times are inflated by concurrent benchmark load** (loadavg 30–288 during these runs). CPU time (user+sys) and byte
   counts are the reliable figures; each run records `loadavg_start`/`loadavg_end` in `results.json`.
 - **RSS** is per-child `wait4` `ru_maxrss` (macOS bytes → MiB), max of encoder/decoder where shown.
 - **Versions**: FLAC 1.5.0, zstd CLI 1.6.0, BGZF/htslib 1.25, Apple gzip 487.40.2, CoLoRd 1.2.1 (arm64 source build),
