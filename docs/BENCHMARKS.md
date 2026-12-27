@@ -1,6 +1,6 @@
 # ONTZ Benchmarks
 
-All numbers measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood v0.0.23.
+All numbers measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64). Wave 1–3 numbers were measured on Blood v0.0.23; Wave 4 uses Blood v0.0.25.
 Every row names the command that produced it. Decompression verification is in-memory (no temp
 files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 2026-12-26
 14:30 UTC (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 3,661,264 B, sha256

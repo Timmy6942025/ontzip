@@ -2875,7 +2875,7 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
     lines.append("# ONTZ codec conformance leaderboard")
     lines.append("")
     lines.append(f"Generated: {results.get('updated_at', now_iso())}  ")
-    lines.append("Host: macOS arm64 (Apple M4 Pro), Blood v0.0.23  ")
+    lines.append("Host: macOS arm64 (Apple M4 Pro), Blood v0.0.25  ")
     lines.append("Runner: `tools/conformance.sh` (`tools/conformance.py`) — stdio-v1 bench protocol  ")
     binfo = results.get("build")
     if not binfo:

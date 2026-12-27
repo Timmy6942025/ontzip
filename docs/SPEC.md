@@ -1,4 +1,4 @@
-# ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.23)
+# ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.25)
 
 Status: final engineering ledger (2026-12-26 14:30 UTC); Wave 2 baselines added 2026-12-26 23:58 UTC;
 Wave 2 codec results (BAMZ, SCM2, native POD5, `--ref` FASTQ, FQZ4 v2, neural signal, R4
@@ -11,7 +11,7 @@ CLI reference: [USAGE.md](USAGE.md).
 
 ## 1. Mission
 
-Build a standalone, lossless, high-throughput genomic compression suite in **Blood v0.0.23** that
+Build a standalone, lossless, high-throughput genomic compression suite in **Blood v0.0.25** that
 beats Oxford Nanopore's **POD5 (VBZ)** and **zstd** on both compression ratio and decompression
 throughput:
 
@@ -49,7 +49,7 @@ Hardware CRC32C 14.1 GB/s.
 ## 2. Hardware & environment
 
 - Host: Apple M4 Pro, 12 cores, 24 GB unified RAM, macOS arm64.
-- Blood: `v0.0.23` at `~/.blood/bin/blood` (`export PATH="$HOME/.blood/bin:$PATH"`).
+- Blood: `v0.0.25` at `~/.blood/bin/blood` (`export PATH="$HOME/.blood/bin:$PATH"`).
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).

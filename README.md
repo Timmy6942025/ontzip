@@ -1,7 +1,7 @@
 # ONTZ — Oxford Nanopore Genomic Compression Engine
 
 ONTZ is a standalone, lossless compression suite for Oxford Nanopore Technologies (ONT) data,
-written in [Blood](https://github.com/anomalyco/blood) v0.0.23. It compresses raw signal
+written in [Blood](https://github.com/anomalyco/blood) v0.0.25. It compresses raw signal
 (POD5/ONTR), basecalled reads (FASTQ), aligned reads (BAM/SAM), variants (VCF), and
 Parquet-shaped tables into a seekable, checksummed streaming container.
 
@@ -35,7 +35,7 @@ binary via `zig cc` (no cloud CI, no Docker).
 
 ## Quick start
 
-Prerequisites: [Blood](https://github.com/anomalyco/blood) v0.0.23 (`~/.blood/bin/blood`), a C
+Prerequisites: [Blood](https://github.com/anomalyco/blood) v0.0.25 (`~/.blood/bin/blood`), a C
 compiler (clang 16+), and Zig 0.17.1 (`~/.local/bin/zig`) for `make linux`. Python 3 with
 `numpy`, `zstandard`, `pod5`, and `pyarrow` is only needed for corpus tools and Parquet
 interop.
@@ -186,8 +186,8 @@ Parquet+zstd) are documented with exact commands in
 - **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 180/180,
   `selftest` 10/10; conformance **97 entries / 48 experiments / 15 corpora all PASS** (100%
   SHA-256 bit-exact); red team **1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps**;
-  fuzzers **21,885 mutations, 0 findings**. Final build: `build/ontzip` 3,304,275 B (sha256
-  `a3fb584c…`); `build/ontzip-linux` 3,661,264 B static x86-64 ELF (sha256 `494792f8…`).
+  fuzzers **21,885 mutations, 0 findings**. Final build (Blood v0.0.25): `build/ontzip` 3,271,315 B (sha256
+  `e61bf608…`); `build/ontzip-linux` 3,638,608 B static x86-64 ELF (sha256 `8d2f43c4…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
   on FASTQ) are not physically reachable on these corpora and were not met. Measured gains are
   **-6.3% vs VBZ / -5.4% vs FLAC -8** on signal and **-17.1% vs zstd -19 / -3.7% vs SPRING** on

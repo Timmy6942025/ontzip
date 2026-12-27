@@ -1,10 +1,10 @@
 # Cross-compiling ontzip to static x86_64-unknown-linux-musl
 
 Status: working recipe verified 2026-12-25 on macOS arm64 (Apple M4 Pro) with
-Blood v0.0.23 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`).
+Blood v0.0.25 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`).
 No Docker, no cloud CI, no external musl sysroot. Final tree (2026-12-26 14:30 UTC):
-`make linux` → `build/ontzip-linux` **3,661,264 B**, sha256
-`494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3;
+`make linux` → `build/ontzip-linux` **3,638,608 B**, sha256
+`8d2f43c4c1f2779b7f911ce23d5d76ea2949d68e385f1e6ffa53afbd08e1a752` (BLOOD_CPU=x86-64-v3;
 stripped static ELF, no `INTERP`/`NEEDED`).
 
 ## Quick start

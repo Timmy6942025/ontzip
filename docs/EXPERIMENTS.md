@@ -19,7 +19,7 @@ Conventions:
   138,195,036 raw bytes (ONTR file 138,208,120 B; 54 B per-read metadata); FASTQ
   `corpora/gm24631_271.fastq.gz` = 3,886 records, 123,012,560 bases, 246,637,171 raw bytes,
   111,565,984 gzip bytes.
-- Host: Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64; Blood v0.0.23. Load average 5–18 during
+- Host: Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64; Blood v0.0.23 (Wave 1–3), v0.0.25 (Wave 4+). Load average 5–18 during
   measurements; timings vary ~10–20% run to run.
 
 ## 1. Baselines
