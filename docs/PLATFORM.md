@@ -1,11 +1,11 @@
-# ONTZ Platform & Ecosystem Layer (Wave 2B, integrated)
+# ONTZ Platform & Ecosystem Layer (Wave 2B/2C, integrated)
 
-Status: integrated into root `src/platform/` (Wave 2B, 2026-12-28). Toolchain: Blood 0.0.25,
-zig 0.17.1, macOS arm64. The Wave 1 prototype in `experiments/platform/` is superseded; root
-`src/` is the single source of truth and the platform modules compile directly against it (no
-`src/` snapshot, no `.Path` dependency). Root gates: `blood check` ok, `blood lint` 0 findings,
-`blood test` 211/211, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 24/24,
-`make linux` ok.
+Status: integrated into root `src/platform/` (Wave 2B, 2026-12-28; Wave 2C BAMZ v3 + CRAM
+integrated 2026-12-28). Toolchain: Blood 0.0.25, zig 0.17.1, macOS arm64. The Wave 1 prototype
+in `experiments/platform/` is superseded; root `src/` is the single source of truth and the
+platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency). Root
+gates: `blood check` ok, `blood lint` 0 findings, `blood test` 215/215, `blood build -o
+build/ontzip` ok, `./build/ontzip selftest` 26/26, `make linux` ok.
 
 ## 1. What this layer is
 
@@ -15,7 +15,7 @@ zig 0.17.1, macOS arm64. The Wave 1 prototype in `experiments/platform/` is supe
 |---|---|
 | `src/platform/profiles.blood` | User-facing profiles (`fast`, `balanced`, `max`, `archive`) mapped to concrete codec/mode/block-size plans per input format (24-row matrix = 4 profiles × 6 formats; `resolve` also handles BED). |
 | `src/platform/registry.blood` | Versioned codec registry: container codec IDs, payload magics, payload versions, lifecycle status, random-access class, compatibility policy. |
-| `src/platform/index.blood` | Footer block index reader, random-access `Reader` (block/range/record/read), sidecar `.oidx` record index builder/loader, FQZ5 sequential replay, POD5/BAM/BAM2/VCF payload dispatch. |
+| `src/platform/index.blood` | Footer block index reader, random-access `Reader` (block/range/record/read), sidecar `.oidx` record index builder/loader, FQZ5 sequential replay, POD5/BAM/BAM2/CRAM/VCF payload dispatch. |
 | `src/platform/info.blood` | Stable `ontzip.info.v1` JSON schema + text renderer, shallow/deep inspection, integrity report, sidecar auto-detection. |
 | `src/platform/recovery.blood` | Resynchronizing recovery for truncated/corrupted containers, optional rebuilt container, `ontzip.recovery.v1` JSON report. |
 | `src/platform/api.blood` | High-level encode/decode/verify API (file, bytes, stdin/stdout), gzip FASTQ auto-decompression, atomic file output, validation. |
@@ -26,9 +26,15 @@ zig 0.17.1, macOS arm64. The Wave 1 prototype in `experiments/platform/` is supe
 Root integration points:
 
 - `src/bam/v2.blood` exposes `pub fn decode_block_public(...)` so `platform/index.blood` and
-  `platform/recovery.blood` can decode BAMZ v2 blocks.
+  `platform/recovery.blood` can decode BAMZ v3 blocks.
 - `src/io.blood` dispatches the platform commands and provides the new FFI capabilities
-  (`FmtC`, `FsxC`, `Env`); `src/main.blood` provides them.
+  (`FmtC`, `FsxC`, `Env`, `CramC`); `src/main.blood` provides them.
+- Wave 2C: `src/cram/` adds native CRAM v3.1 (`CODEC_CRAM = 11`, `FORMAT_CRAM = 9`, payload
+  `CRAM` v3, sequential). `platform/api.blood` routes `--codec cram` encode (BAM file path +
+  `--ref`) and CRAM decode (container or external `CRAM` magic, `--ref`, SAM direct to output
+  path); `platform/info.blood` reports `codec: cram (11)` and `cram=`; `platform/index.blood`
+  treats CRAM as counts-only; `platform/registry.blood` registers CRAM and BAMZ v3 (codec 7
+  version 3).
 - `src/table/stream.blood` rejects `--threads`, `--ref`, and unknown `--mode` values (including
   `sam`) with `UsageError` (exit 2), and writes output atomically.
 - `src/io.blood` `enc`/`dec`/`table` write file outputs to a sibling temp file and rename on
@@ -45,7 +51,7 @@ Root integration points:
 ```sh
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 blood check && blood lint && blood test && blood build -o build/ontzip
-./build/ontzip selftest          # selftest: 24/24 passed
+./build/ontzip selftest          # selftest: 26/26 passed
 ```
 
 Encode/decode with a profile (file or `-` for stdin/stdout):
@@ -86,8 +92,13 @@ CLI notes:
 - `enc` auto-decompresses gzip FASTQ/ONTR inputs as a stream (single or multi-member gzip) and
   reports `format: fastq`/`ontr`; gzip + `--ref` and gzip + `fastq-cons` are rejected with a
   clear message (pipe `gzip -dc` for those).
-- `--ref` is validated: only FASTQ and BAM/BAM2 inputs accept it, and incompatible explicit
-  `--codec` values are rejected with exit code 2.
+- `--ref` is validated: only FASTQ and BAM/BAM2/CRAM inputs accept it, and incompatible
+  explicit `--codec` values are rejected with exit code 2. CRAM is explicit-only (`--codec
+  cram --ref`); profiles never select it. CRAM encode requires a BAM file path and `--ref`;
+  CRAM decode requires `--ref`; external CRAM is auto-detected by its `CRAM` magic; CRAM input
+  is decode-only. CRAM decode supports methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); archive
+  methods 4/6/7 and tok3 arith fail cleanly with `unsupported block method=N` and leave no
+  output.
 - `PAR1` (Parquet) and `PQT0` (ONTZ table interchange) inputs are detected and reported as
   `format: parquet` / `format: pqt0`; generic `enc` stores their bytes as-is. Use `table enc`
   for PQT0 columnar compression (2,679,418 B on `happy_200k.pqt0` vs 46.3 MB generic).
@@ -140,11 +151,11 @@ ontzip.platform.api.write_file_atomic("out.bin", data)?
 
 - Minimal encode/decode snippet: 2 calls (`encode_file` + `decode_file`) or 2 calls for bytes
   (`encode_bytes` + `decode_bytes`); options default to `balanced`, 4 threads.
-- Platform modules total 5,542 lines including `tests/platform_tests.blood` (672 lines); the
-  library modules are `api` 667, `cli` 952, `index` 1,160, `info` 583, `interop` 501,
-  `profiles` 258, `recovery` 421, `registry` 303 lines plus `fmt.c` 25 lines.
+- Platform modules total 5,651 lines including `tests/platform_tests.blood` (672 lines); the
+  library modules are `api` 728, `cli` 952, `index` 1,164, `info` 590, `interop` 501,
+  `profiles` 268, `recovery` 421, `registry` 330 lines plus `fmt.c` 25 lines.
 - Warm `blood check`: ~0.02 s; warm `blood build`: ~0.7 s; final binary `build/ontzip`:
-  4,001,635 B (Blood 0.0.25, macOS arm64, sha256 `77423ab3…`).
+  4,152,835 B (Blood 0.0.25, macOS arm64, sha256 `26aa1b99…`).
 - CLI process overhead vs in-process API: `get-block` on `signal_fast.ontz` took 0.00–0.01 s
   wall (3 runs) while the in-process block decode median is 4,007 µs (Wave 1 prototype);
   `get-record` on `fastq_fast.ontz` took 0.02–0.03 s wall vs 76,389 µs in-process record median;
@@ -162,12 +173,13 @@ plans. `archive` = `max` codec + post-encode verification + sidecar record index
 |---|---|---|---|---|---|---|
 | `fast` | SIGNAL SFSH speed, 2 MiB | FQZ1 8 MiB | BAMZ v1 32 MiB | VCF2 8 MiB (effective 32 MiB) | POD5 SDW1 8 MiB | AUTO 8 MiB |
 | `balanced` | SIGNAL SCM3 8 MiB | FQZ4 v2 32 MiB | BAMZ v1 16 MiB | VCF2 32 MiB | POD5 SCM3 8 MiB | AUTO 16 MiB |
-| `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v2 32 MiB | VCF2 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
-| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v2 32 MiB + verify + index | VCF2 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
+| `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v3 32 MiB | VCF2 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
+| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v3 32 MiB + verify + index | VCF2 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
 
 BED is handled by `resolve` (fast 8 MiB → effective 32 MiB, balanced 32 MiB, max/archive
-64 MiB) but is not one of the 24 matrix rows. `./build/ontzip profiles --json` emits the full
-24-row matrix with descriptions.
+64 MiB) but is not one of the 24 matrix rows. CRAM is explicit-only (`--codec cram --ref`);
+profiles never select it (`resolve` returns a CRAM plan for API completeness only).
+`./build/ontzip profiles --json` emits the full 24-row matrix with descriptions.
 
 ### Measured profile results
 
@@ -241,8 +253,10 @@ Competitor on the exact same `demo_tumor.bam`: **CRAM v3.1 level 9 = 109,813,798
 `samtools view -C -T demo.fasta -@ 4 -O cram,level=9 -o tumor.cram demo_tumor.bam`; encode
 3.23 s wall / 7.50 s user, decode 0.37 s wall / 0.98 s user, SAM SHA matches `samtools view`).
 ONTZ fast is 0.05% smaller than CRAM L9; balanced is +0.30%. Docs baselines: BGZF 207,601,904 B,
-CRAM v3.1 default 110,211,169 B, BAMZ v2 96,243,396 B (not re-run here; BAMZ v2 is ~0.6 MB/s
-4T decode on demo.bam, so tumor BAMZ v2 was not re-run in this session).
+CRAM v3.1 default 110,211,169 B. Wave 2C BAMZ v3 root CLI (8 MiB blocks, 4T) gives 95,011,691 B
+on tumor (-13.79% vs CRAM v3.1), 42,775,170 B normal, 31,324,387 B demo; native CRAM v3.1
+(`--codec cram --ref`) gives 113,431,211 / 49,526,174 / 41,417,884 B (+2.92% / +2.74% /
+-23.21% vs samtools CRAM v3.1 default).
 
 #### VCF — `corpora/wave2/giab_hg001_happy.vcf.gz` (102,304,634 BGZF; 1,160,380,574 raw B; 5,856,769 records)
 
@@ -317,8 +331,9 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 4 | pod5 | P5MD, P5SG, P5FB | 1 | block | legacy/alternate POD5 ID; current writer uses ID 1 |
 | 5 | bam | BAMZ | 1 | block | BAMZ v1 rANS |
 | 6 | vcf | VCF1, VCFR | 1 | block | VCF2 payload under VCF1 magic; VCFR fallback |
-| 7 | bam2 | BAMZ | 2 | block | BAMZ v2 learned quality model |
+| 7 | bam2 | BAMZ | 3 | block | BAMZ v3 learned quality model (v2 blocks not decodable) |
 | 10 | bed | BEDZ | 1 | block | BED3–BED18; format ID `FORMAT_BED = 8` |
+| 11 | cram | CRAM | 3 | sequential | native CRAM v3.1 stream; format ID `FORMAT_CRAM = 9`; blocks store raw CRAM chunks |
 
 Compatibility policy:
 
@@ -328,7 +343,9 @@ Compatibility policy:
    unknown magics with `BadMagic`.
 4. Payload versions are monotonic; readers decode all versions <= current; writers emit current.
 5. Blocks are independent unless the registry marks the codec sequential-only (currently FQZ5,
-   whose SMix state crosses blocks).
+   whose SMix state crosses blocks, and CRAM, whose raw CRAM chunks must be concatenated in
+   order). BAMZ payload version 3 is not backward-compatible with v2 blocks; v1 rANS remains
+   decodable.
 
 POD5 disambiguation (audit finding #5): the POD5 container file header uses codec ID **1**
 (`CODEC_SIGNAL`), not ID 4; `info` reports `format.name=pod5`, `payload_magic=P5MD/P5SG/P5FB`,
@@ -354,6 +371,7 @@ CRC32C):
 | FASTQ | full (u32 offsets) | `get-record` | — |
 | POD5 | full (u32 offsets, blobs) | `get-record` | deferred (P5SG ONTR read_ids are zeroed) |
 | BAM/BAM2 | counts-only | — | — |
+| CRAM | counts-only | — | — |
 | VCF | counts-only | — | — |
 | BED | full (u32 offsets) | `get-record` | — |
 | generic | none | — | — |
@@ -409,7 +427,7 @@ limitation; per-record BAM/VCF offsets remain future work).
   `header_crc_ok`
 - `footer`: `present`, `valid`, `entries`, `total_len`, `offset`
 - `block_count`, `raw_bytes`, `payload_bytes`, `ratio`, `codec_counts` (store, signal, fastq,
-  delta, pod5, bam, vcf, bam2, bed), `payload_magics`
+  delta, pod5, bam, vcf, bam2, bed, cram), `payload_magics`
 - `blocks[]`: `seq`, `offset`, `comp_len`, `raw_len`, `raw_crc32c`, `codec_id`, `codec`,
   `flags`, `record_aligned`, `payload_magic`, `payload_version`, `random_access`
 - `format`: `name`, `payload_magic`, `container_codec_id`, `container_codec`, and deep-only
@@ -421,7 +439,8 @@ limitation; per-record BAM/VCF offsets remain future work).
 
 Deep inspection decodes every block and verifies payload checksums; it computes format stats
 (ONTR reads/samples, FASTQ records/bases, POD5 records/reads/samples, BAM records/bases, VCF
-records, BED records). POD5 deep stats: `records` and `reads` both count P5SG ONTR records,
+records, BED records). CRAM deep inspection verifies chunk checksums but does not compute
+records/bases (`records` is omitted). POD5 deep stats: `records` and `reads` both count P5SG ONTR records,
 `samples` comes from P5MD. BAM `bases` sums `l_seq` at record offset +20 (fixed in Wave 2B;
 requires block raw length >= 32). Auto-detects `<path>.oidx` unless `--index` is given.
 
@@ -439,7 +458,7 @@ blocks: 1
 raw_bytes: 6
 payload_bytes: 6
 ratio: 0.051x (raw/container)
-codec_blocks: store=1 signal=0 fastq=0 delta=0 pod5=0 bam=0 vcf=0 bam2=0 bed=0
+codec_blocks: store=1 signal=0 fastq=0 delta=0 pod5=0 bam=0 vcf=0 bam2=0 bed=0 cram=0
 format: generic
 footer: valid
 record_index: absent
@@ -569,9 +588,18 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
 
 ## 11. Limitations and open items
 
-- **BAM/VCF record index**: `.oidx` is counts-only for BAM/VCF; add per-record offsets (or a
-  region index) for `get-record`/region queries. BAM random access currently decodes a whole
-  16–32 MiB block; `samtools` + `.bai` is faster for small regions.
+- **BAM/VCF/CRAM record index**: `.oidx` is counts-only for BAM/VCF/CRAM; add per-record
+  offsets (or a region index) for `get-record`/region queries. BAM random access currently
+  decodes a whole 16–32 MiB block; `samtools` + `.bai` is faster for small regions. CRAM
+  containers are sequential raw chunks (no record-level random access).
+- **CRAM caveats**: native CRAM v3.1 is +2.92% / +2.74% vs samtools default on tumor/normal
+  and -23.21% on demo; integrated gzip is self-contained fixed-Huffman (+1.05% / +0.72% /
+  +1.93% vs zlib prototype); bzip2/lzma decode is macOS-only; archive methods 4/6/7 and tok3
+  arith fail cleanly; encode is single-threaded and requires a BAM file path + `--ref`; decode
+  requires `--ref`.
+- **BAMZ v3**: payload version 3 cannot decode v2 blocks; encode/decode are compute-bound on
+  the 256×2 int8 MLP (~0.9–1.3 MB/s 4T encode, ~0.9–1.5 MB/s 4T decode); BAMZ v1 rANS remains
+  the fast path.
 - **POD5 read-id lookup**: P5SG ONTR read_ids are zeroed; add a read-id table in the POD5
   container or sidecar.
 - **FQZ5 random access**: sequential-only by design; `Reader` replays 0..seq. Consider periodic
@@ -612,3 +640,33 @@ profile encodes on signal/FASTQ/BAM/VCF/POD5/BED/table, gzip streaming, `info --
 `verify` good/corrupt, `index build/show`, `get-block/get-range/get-record/get-read`, `recover`
 truncate/corrupt `--rebuild`, `bench-random`, `bench-recovery`, `bam2sam` SHA checks,
 `pod5-to-ontr --stride 4`, atomic-output sentinel checks, and oversized-record rejection.
+
+## 13. Wave 2C integration notes (BAMZ v3 + native CRAM v3.1)
+
+- **BAMZ v3**: `src/ffi/bamz2.c`, `src/ffi/bamz2_common.h`, `src/ffi/bamz2_feat.h`,
+  `src/ffi/bamz2_model.h` regenerated from `model.bamq` (564,912 B); `src/bam/v2.blood` API
+  unchanged. Payload version 2 -> 3; registry `MagicDef` BAMZ codec 7 version 3. Root CLI 8 MiB
+  blocks (4T): tumor 95,011,691 B (3.3858 b/base, -13.79% vs CRAM v3.1), normal 42,775,170 B
+  (3.5248 b/b, -11.27%), demo 31,324,387 B (3.5084 b/b, -41.92%); decoded BAM SHA-256 matches
+  raw BAM on all three.
+- **Native CRAM v3.1**: `src/cram/{cram.blood,stream.blood,cram_native.c,cram_codecs.c,
+  cram_tok3.c,cram_md5.c,cram_gzip.c}`; `CODEC_CRAM = 11`, `FORMAT_CRAM = 9`, payload magic
+  `CRAM` version 3, sequential. BAM -> CRAM v3.1 in C (no htslib) -> ONTZ blocks storing raw
+  CRAM chunks (default 8 MiB, `raw_len == comp_len`, flags 0); `dec --ref` concatenates chunks
+  and decodes CRAM -> SAM directly to the output path (atomic temp + rename). External CRAM is
+  auto-detected by `CRAM` magic; CRAM input is decode-only; encode requires a BAM file path and
+  `--ref`; decode requires `--ref`. `info` shows `codec: cram (11)` and `cram=`; `verify`,
+  `index build/show`, `bench --codec cram` work. Results (8 MiB blocks): tumor 113,431,211 B
+  (+2.92% vs samtools CRAM v3.1 default), normal 49,526,174 B (+2.74%), demo 41,417,884 B
+  (-23.21%); SAM SHA-256 matches `samtools view -h --no-PG -T ref` on all three. External
+  fixtures default/bzip2/lzma decode matches samtools; archive CRAM fails cleanly at method 6
+  with `unsupported block method=6` and leaves no output.
+- **Tests/gates**: `tests/cram_tests.blood` (3 tests) + `tests/fixtures/cram/`; BAMZ v3 test
+  added to `tests/bam_tests.blood`; invalid-codec tests updated 11 -> 12; registry codecs 10;
+  `CramC` added to test `provide` blocks. `blood check` ok; `blood lint` 0 findings; `blood
+  test` 215/215; `blood build -o build/ontzip` ok; `./build/ontzip selftest` 26/26; `make linux`
+  ok; `build/ontzip` 4,152,835 B sha256
+  `26aa1b99d542a01d61d5e0cde4d144e43d66138b441bd0f1b2ebf3a8e91b5fac`; `build/ontzip-linux`
+  4,557,192 B static x86-64 ELF sha256
+  `0d150b5917b9caa174eeeaa038409e4a7abd4cdf896ff39eec3406bb6efb826a` (runtime on x86-64 Linux
+  unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2C.

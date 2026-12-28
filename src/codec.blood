@@ -9,6 +9,7 @@ pub const CODEC_BAM: u8 = 5
 pub const CODEC_VCF: u8 = 6
 pub const CODEC_BAM2: u8 = 7
 pub const CODEC_BED: u8 = 10
+pub const CODEC_CRAM: u8 = 11
 pub const CODEC_AUTO: u8 = 255
 
 pub const SIGNAL_MODE_MAX: u8 = 0
@@ -29,6 +30,7 @@ pub const FORMAT_POD5: u8 = 3
 pub const FORMAT_BAM: u8 = 4
 pub const FORMAT_VCF: u8 = 5
 pub const FORMAT_BED: u8 = 8
+pub const FORMAT_CRAM: u8 = 9
 
 /// Failure type shared by every block codec.
 @derive(Eq, Show)
@@ -64,6 +66,8 @@ pub fn codec_from_name(name: str) -> Option<u8> {
         .Some(CODEC_BAM2)
     } else if name == "bed" {
         .Some(CODEC_BED)
+    } else if name == "cram" {
+        .Some(CODEC_CRAM)
     } else {
         .None
     }
@@ -136,6 +140,8 @@ pub fn codec_name(id: u8) -> str {
         "bam2"
     } else if id == CODEC_BED {
         "bed"
+    } else if id == CODEC_CRAM {
+        "cram"
     } else if id == CODEC_AUTO {
         "auto"
     } else {
@@ -167,6 +173,8 @@ pub fn format_name(format: u8) -> str {
         "vcf"
     } else if format == FORMAT_BED {
         "bed"
+    } else if format == FORMAT_CRAM {
+        "cram"
     } else {
         "generic"
     }
@@ -185,6 +193,8 @@ pub fn format_from_codec(codec: u8) -> u8 {
         FORMAT_VCF
     } else if codec == CODEC_BED {
         FORMAT_BED
+    } else if codec == CODEC_CRAM {
+        FORMAT_CRAM
     } else {
         FORMAT_GENERIC
     }
@@ -203,6 +213,8 @@ pub fn codec_for_format(format: u8) -> u8 {
         CODEC_VCF
     } else if format == FORMAT_BED {
         CODEC_BED
+    } else if format == FORMAT_CRAM {
+        CODEC_CRAM
     } else {
         CODEC_DELTA
     }
@@ -420,6 +432,8 @@ pub fn encode_into_mode(codec: u8, signal_mode: u8, raw: [u8], mut out: std.byte
         }
     } else if codec == CODEC_BED {
         ontzip.bed.codec.encode_into(raw, mut out)?
+    } else if codec == CODEC_CRAM {
+        store_encode_into(raw, mut out)
     } else {
         fail .Unsupported { codec: codec }
     }
@@ -441,6 +455,8 @@ pub fn encode_into_mode_hdr(codec: u8, signal_mode: u8, has_header: bool, raw: [
         }
     } else if codec == CODEC_BED {
         ontzip.bed.codec.encode_into(raw, mut out)?
+    } else if codec == CODEC_CRAM {
+        store_encode_into(raw, mut out)
     } else {
         fail .Unsupported { codec: codec }
     }
@@ -458,6 +474,8 @@ pub fn decode_into(codec: u8, comp: [u8], raw_len: u64, mut out: std.bytes.Bytes
         ontzip.codec_glue.fastq_decode(comp, raw_len, mut out)?
     } else if codec == CODEC_BED {
         ontzip.bed.codec.decode_into(comp, raw_len, mut out)?
+    } else if codec == CODEC_CRAM {
+        store_decode_into(comp, raw_len, mut out)?
     } else {
         fail .Unsupported { codec: codec }
     }

@@ -780,6 +780,8 @@ priv fn scan_ontr_file_max(path: str) -> Option<u64> needs { std.sys.Fs, std.sys
 pub fn detect_format(d: [u8]) -> u8 {
     if ontzip.pod5.container.is_pod5_magic(d) {
         ontzip.codec.FORMAT_POD5
+    } else if d.len() >= 4 && std.bytes.eq(d[0..4], b"CRAM") {
+        ontzip.codec.FORMAT_CRAM
     } else if d.len() >= 16 && std.bytes.eq(d[0..4], b"ONTR") && ontzip.container.read_u32_le(d, 4) == 1 {
         ontzip.codec.FORMAT_ONTR
     } else if looks_like_fastq(d) {
@@ -2938,7 +2940,7 @@ pub fn cmd_info_cmd(cfg: InfoConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, on
     0
 }
 
-pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.platform.api.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let opts = ontzip.platform.api.EncodeOptions.default()
     opts.profile = cfg.profile
     opts.codec = cfg.codec
@@ -2989,7 +2991,7 @@ pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
     0
 }
 
-pub fn cmd_dec(cfg: DecConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.platform.api.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_dec(cfg: DecConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let opts = ontzip.platform.api.DecodeOptions.default()
     opts.threads = cfg.threads
     opts.ref = cfg.ref.clone()
@@ -3636,8 +3638,10 @@ pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontz
     let parch = ontzip.platform.profiles.resolve(ontzip.platform.profiles.PROFILE_ARCHIVE, ontzip.codec.FORMAT_FASTQ, false, 4)
     selftest_check("profile archive fastq plan", parch.verify_after_encode && parch.build_record_index && parch.block_size == 67_108_864, mut st)
     let defs = ontzip.platform.registry.codec_defs()
-    selftest_check("registry codecs", defs.len() == 9 && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ"), mut st)
-    selftest_check("registry compat", ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 1) == "ok" && ontzip.platform.registry.compat(2, 0, "", 1) == "unsupported" && ontzip.platform.registry.compat(1, 99, "", 1) == "unsupported", mut st)
+    selftest_check("registry codecs", defs.len() == 10 && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_CRAM, "CRAM"), mut st)
+    selftest_check("registry compat", ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 1) == "ok" && ontzip.platform.registry.compat(1, ontzip.codec.CODEC_CRAM, "CRAM", 3) == "ok" && ontzip.platform.registry.compat(2, 0, "", 1) == "unsupported" && ontzip.platform.registry.compat(1, 99, "", 1) == "unsupported", mut st)
+    selftest_check("cram codec mapping", ontzip.codec.codec_from_name("cram") == .Some(ontzip.codec.CODEC_CRAM) && ontzip.codec.format_name(ontzip.codec.FORMAT_CRAM) == "cram" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_CRAM) == ontzip.codec.FORMAT_CRAM && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_CRAM) == ontzip.codec.CODEC_CRAM, mut st)
+    selftest_check("bamz v3 model", ontzip.bam.v2.Bamz2C.bamz2_model_len() == 564_912, mut st)
     let fq_raw = std.bytes.of_str("@r1\nACGT\n+\nIIII\n@r2\nTTTT\n+\nJJJJ\n@r3\nGGGG\n+\nKKKK\n")
     let fq_opts = ontzip.platform.api.EncodeOptions.default()
     fq_opts.codec = ontzip.codec.CODEC_FASTQ
@@ -3769,7 +3773,7 @@ fn peek_is_bed(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 
 pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: ontzip <command> [options]")
-    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|bam|bam2|vcf|bed|pod5|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
+    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|bam|bam2|cram|vcf|bed|pod5|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  dec [--threads N] [--ref <ref.fa>] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  info [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>")
     std.sys.Stdio.eprintln("  verify [--json] [--ref <ref.fa>] <file>")
@@ -3793,13 +3797,14 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("notes:")
     std.sys.Stdio.eprintln("  - file outputs are written to a sibling temp file and renamed on success; failed enc/dec/table leaves no partial output")
     std.sys.Stdio.eprintln("  - gzip FASTQ/ONTR inputs are auto-decompressed (not with --ref or fastq-cons; pipe gzip -dc for those)")
-    std.sys.Stdio.eprintln("  - --ref is only valid for FASTQ and BAM/BAM2 inputs; incompatible --codec/--ref combinations are rejected")
+    std.sys.Stdio.eprintln("  - --ref is valid for FASTQ, BAM/BAM2, and CRAM encode; CRAM decode requires --ref; incompatible --codec/--ref combinations are rejected")
+    std.sys.Stdio.eprintln("  - CRAM encode requires a BAM file path and --ref; CRAM input is decode-only (dec --ref); CRAM decode supports methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); methods 4/6/7 and tok3 arith are not decoded")
     std.sys.Stdio.eprintln("  - Parquet (PAR1) and PQT0 inputs are reported as format=parquet/pqt0 and encoded as generic bytes; use `table enc` for PQT0")
     std.sys.Stdio.eprintln("  - table rejects --threads/--ref and unknown --mode values instead of silently ignoring them")
     std.sys.Stdio.eprintln("  - info/index/get-*/bench-* need a seekable file; enc/dec/table accept stdin/stdout")
 }
 
-pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     if args.len() == 0 {
         print_usage()
         return 2
@@ -3855,6 +3860,9 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     }
     if cmd == "bench" {
         let cfg = parse_bench_args(args[1..args.len()])?
+        if cfg.codec == ontzip.codec.CODEC_CRAM {
+            return ontzip.cram.stream.bench(cfg)?
+        }
         if cfg.input == "-" || cfg.input == "" {
             let data = read_all_input("-")?
             let dv = data.view_of()
@@ -3961,7 +3969,7 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     fail UsageError { msg: "unknown command: $cmd" }
 }
 
-pub fn run(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC } {
+pub fn run(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC } {
     try {
         dispatch(args)?
     } catch {

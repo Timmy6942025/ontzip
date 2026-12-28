@@ -37,6 +37,7 @@ pub struct InfoCodecCounts {
     pub vcf: u64
     pub bam2: u64
     pub bed: u64
+    pub cram: u64
 }
 
 @derive(std.Json)
@@ -136,6 +137,8 @@ fn format_label(f: u8) -> str {
         "pod5"
     } else if f == ontzip.codec.FORMAT_BED {
         "bed"
+    } else if f == ontzip.codec.FORMAT_CRAM {
+        "cram"
     } else {
         "generic"
     }
@@ -172,6 +175,8 @@ pub fn container_format(r: ontzip.platform.index.Reader) -> u8 needs { std.sys.F
         ontzip.codec.FORMAT_BED
     } else if codec == ontzip.codec.CODEC_POD5 {
         ontzip.codec.FORMAT_POD5
+    } else if codec == ontzip.codec.CODEC_CRAM {
+        ontzip.codec.FORMAT_CRAM
     } else if codec == ontzip.codec.CODEC_AUTO && r.entries.len() > 0 {
         let (bh0, c0) = r.read_frame(0)?
         let m = ontzip.platform.registry.payload_magic(bh0.codec, c0.view_of())
@@ -319,6 +324,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
     let c6: u64 = 0
     let c7: u64 = 0
     let c10: u64 = 0
+    let c11: u64 = 0
     let total_raw: u64 = 0
     let total_comp: u64 = 0
     let blocks_ok: u64 = 0
@@ -406,6 +412,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         else if e.codec == 6 { c6 += 1 }
         else if e.codec == 7 { c7 += 1 }
         else if e.codec == ontzip.codec.CODEC_BED { c10 += 1 }
+        else if e.codec == ontzip.codec.CODEC_CRAM { c11 += 1 }
         total_raw += e.raw_len.to_u64()
         total_comp += e.comp_len.to_u64()
         if deep {
@@ -455,7 +462,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         payload_magic: if blocks.len() > 0 { blocks[0].payload_magic.clone() } else { "" },
         container_codec_id: codec,
         container_codec: ontzip.codec.codec_name(codec).clone(),
-        records: if deep { .Some(deep_records) } else { .None },
+        records: if deep && fmt != ontzip.codec.FORMAT_CRAM { .Some(deep_records) } else { .None },
         bases: if deep && (fmt == ontzip.codec.FORMAT_FASTQ || fmt == ontzip.codec.FORMAT_BAM) { .Some(deep_bases) } else { .None },
         samples: if deep && (fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_POD5) { .Some(deep_samples) } else { .None },
         reads: if deep && (fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_POD5) { .Some(deep_reads) } else { .None },
@@ -509,7 +516,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         raw_bytes: total_raw,
         payload_bytes: total_comp,
         ratio: ratio,
-        codec_counts: InfoCodecCounts { store: c0, signal: c1, fastq: c2, delta: c3, pod5: c4, bam: c5, vcf: c6, bam2: c7, bed: c10 },
+        codec_counts: InfoCodecCounts { store: c0, signal: c1, fastq: c2, delta: c3, pod5: c4, bam: c5, vcf: c6, bam2: c7, bed: c10, cram: c11 },
         payload_magics: magic_counts,
         blocks: blocks,
         format: format,
@@ -545,7 +552,7 @@ pub fn info_text(doc: InfoDoc) -> str {
     out.push("raw_bytes: ${doc.raw_bytes}\n")
     out.push("payload_bytes: ${doc.payload_bytes}\n")
     out.push("ratio: ${ontzip.io.fmt_ratio(doc.raw_bytes, doc.size_bytes)}x (raw/container)\n")
-    out.push("codec_blocks: store=${doc.codec_counts.store} signal=${doc.codec_counts.signal} fastq=${doc.codec_counts.fastq} delta=${doc.codec_counts.delta} pod5=${doc.codec_counts.pod5} bam=${doc.codec_counts.bam} vcf=${doc.codec_counts.vcf} bam2=${doc.codec_counts.bam2} bed=${doc.codec_counts.bed}\n")
+    out.push("codec_blocks: store=${doc.codec_counts.store} signal=${doc.codec_counts.signal} fastq=${doc.codec_counts.fastq} delta=${doc.codec_counts.delta} pod5=${doc.codec_counts.pod5} bam=${doc.codec_counts.bam} vcf=${doc.codec_counts.vcf} bam2=${doc.codec_counts.bam2} bed=${doc.codec_counts.bed} cram=${doc.codec_counts.cram}\n")
     if doc.payload_magics.len() > 0 {
         out.push("payload_magics:")
         for mc in doc.payload_magics {

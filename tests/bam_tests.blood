@@ -657,7 +657,7 @@ test "bam codec corrupt payload clean failures" {
 // ---------- stream / CLI ----------
 
 test "bam cli roundtrip ref noref auto bgzf raw" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let raw = sample_bam()
@@ -711,7 +711,7 @@ test "bam cli roundtrip ref noref auto bgzf raw" {
 }
 
 test "bam cli rejects truncated input" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let raw = sample_bam()
@@ -734,3 +734,43 @@ test "bam cli rejects truncated input" {
     }
 }
 
+
+// ---------- BAMZ v3 ----------
+
+test "bamz v3 model size and cli roundtrip" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
+        assert ontzip.bam.v2.Bamz2C.bamz2_model_len() == 564_912
+        let td = std.test.TempDir.with_prefix("ontzip-bamz3") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = sample_bam()
+        let raw_path = std.path.join(td.path(), "sample.bam")
+        std.sys.Fs.write_atomic(raw_path, raw) catch { _ => { assert false; return } }
+        let ref_path = std.path.join(td.path(), "ref.fa")
+        std.sys.Fs.write_atomic(ref_path, std.bytes.of_str(ref_fasta())) catch { _ => { assert false; return } }
+        let enc_path = std.path.join(td.path(), "bamz3.ontz")
+        let rc = ontzip.io.run(["enc", "--codec", "bam2", "--ref", ref_path.clone(), "--block-size", "1024", raw_path.clone(), enc_path.clone()])
+        assert rc == 0
+        let enc = std.sys.Fs.read(enc_path) catch { _ => { assert false; return } }
+        let fh = ontzip.container.FileHeader.decode(enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh.codec == ontzip.codec.CODEC_BAM2
+        let bh = ontzip.container.BlockHeader.decode(enc.view_of()[16..56]) ?? { assert false; return }
+        assert bh.codec == ontzip.codec.CODEC_BAM2
+        let cl = bh.comp_len.to_u64()
+        let comp = enc.view_of()[56..56 + cl]
+        assert comp.len() >= 5 && comp[0] == 'B' && comp[1] == 'A' && comp[2] == 'M' && comp[3] == 'Z' && comp[4] == 3
+        let dec = ontzip.bam.v2.decode_block_public(bh, comp, ref_bam()) ?? { assert false; return }
+        assert dec.raw.len() > 0 && dec.raw.len() <= raw.len()
+        assert std.bytes.eq(dec.raw.view_of(), raw.view_of()[0..dec.raw.len()])
+        let dec_path = std.path.join(td.path(), "dec.bam")
+        let rc2 = ontzip.io.run(["dec", "--ref", ref_path.clone(), enc_path.clone(), dec_path.clone()])
+        assert rc2 == 0
+        let out = std.sys.Fs.read(dec_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(out, raw)
+        std.sys.Stdio.Capture.clear_stdout()
+        let rc3 = ontzip.io.run(["info", enc_path.clone()])
+        assert rc3 == 0
+        let info_s = std.bytes.to_str(std.sys.Stdio.Capture.stdout_bytes().view_of()) ?? { "" }
+        assert info_s.contains("codec: bam2 (7)")
+        assert info_s.contains("ver=3")
+    }
+}

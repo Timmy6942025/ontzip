@@ -3,7 +3,7 @@ namespace ontzip.platform.registry
 // Versioned codec definitions for ONTZ v1 containers.
 //
 // The registry is the single source of truth for:
-//   - container codec IDs (0..10) and their payload magics
+//   - container codec IDs (0..11) and their payload magics
 //   - payload format versions emitted by the current writer
 //   - minimum reader schema that can decode each payload
 //   - random-access class (block-independent, sequential-only, or none)
@@ -140,11 +140,11 @@ pub fn codec_defs() -> Vec<CodecDef> {
         name: "bam2",
         container: "ontz-v1",
         payload_magics: ["BAMZ"],
-        format_version: 2,
+        format_version: 3,
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "native BAM max-compression codec (BAMZ v2, learned quality model); payload magic BAMZ version 2",
+        description: "native BAM max-compression codec (BAMZ v3, learned quality model + MISC dedup plan); payload magic BAMZ version 3",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_BED,
@@ -156,6 +156,17 @@ pub fn codec_defs() -> Vec<CodecDef> {
         status: "stable",
         random_access: "block",
         description: "native BED/BED.gz codec (BEDZ columnar interval codec); gzip/BGZF input stored decompressed",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_CRAM,
+        name: "cram",
+        container: "ontz-v1",
+        payload_magics: ["CRAM"],
+        format_version: 3,
+        min_reader: 1,
+        status: "experimental",
+        random_access: "sequential",
+        description: "native CRAM v3.1 stream codec (BAM -> CRAM v3.1, SAM output); blocks store raw CRAM chunks; explicit --codec cram --ref required",
     })
     v
 }
@@ -181,10 +192,11 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "P5SG", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 signal block (ONTR records per read)" })
     v.push(MagicDef { magic: "P5FB", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 fallback blob block" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 5, codec: "bam", version: 1, status: "stable", random_access: "block", notes: "BAMZ v1 columnar BAM" })
-    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 2, status: "stable", random_access: "block", notes: "BAMZ v2 learned quality model" })
+    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 3, status: "stable", random_access: "block", notes: "BAMZ v3 learned quality model + MISC dedup plan" })
     v.push(MagicDef { magic: "VCF1", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "columnar adaptive range coder" })
     v.push(MagicDef { magic: "VCFR", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "zstd raw fallback" })
     v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 1, status: "stable", random_access: "block", notes: "columnar BED interval codec" })
+    v.push(MagicDef { magic: "CRAM", codec_id: 11, codec: "cram", version: 3, status: "experimental", random_access: "sequential", notes: "CRAM v3.1 stream; blocks store raw CRAM chunks; sequential decode" })
     v
 }
 
@@ -218,6 +230,12 @@ pub fn payload_magic(codec: u8, comp: [u8]) -> str {
     if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA {
         return ""
     }
+    if codec == ontzip.codec.CODEC_CRAM {
+        if comp.len() >= 4 && comp[0] == 'C' && comp[1] == 'R' && comp[2] == 'A' && comp[3] == 'M' {
+            return "CRAM"
+        }
+        return ""
+    }
     if comp.len() < 4 {
         return ""
     }
@@ -247,6 +265,12 @@ pub fn payload_version(codec: u8, comp: [u8]) -> u32 {
     if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA {
         return 0
     }
+    if codec == ontzip.codec.CODEC_CRAM {
+        if comp[0] == 'C' && comp[1] == 'R' && comp[2] == 'A' && comp[3] == 'M' {
+            return comp[4].to_u32()
+        }
+        return 0
+    }
     comp[4].to_u32()
 }
 
@@ -266,6 +290,9 @@ pub fn magic_registered(codec: u8, magic: str) -> bool {
 
 /// Random-access class for a payload: "block", "sequential", or "unknown".
 pub fn random_access_class(codec: u8, magic: str) -> str {
+    if codec == ontzip.codec.CODEC_CRAM {
+        return "sequential"
+    }
     if magic == "" {
         if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA {
             return "block"

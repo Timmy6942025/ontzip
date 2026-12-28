@@ -2,7 +2,7 @@
 
 ONTZ is a standalone, lossless compression suite for Oxford Nanopore Technologies (ONT) data,
 written in [Blood](https://github.com/anomalyco/blood) v0.0.25. It compresses raw signal
-(POD5/ONTR), basecalled reads (FASTQ), aligned reads (BAM/SAM), variants (VCF), BED intervals
+(POD5/ONTR), basecalled reads (FASTQ), aligned reads (BAM/SAM/CRAM), variants (VCF), BED intervals
 (BED/BED.gz), and Parquet-shaped tables into a seekable, checksummed streaming container.
 
 Every result below is lossless (SHA-256 verified) and measured on public ONT Open Data corpora
@@ -21,8 +21,9 @@ baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.
 | **FASTQ** (high-coverage) | `zymo_gut_200k.fastq.gz` (711,760,223 raw B) | **168,120,059 B** = 4.234 bits/base (FQZ5) | CoLoRd 183,765,606 B; SPRING 207,489,536 B | **-8.51%** vs CoLoRd, **-18.97%** vs SPRING |
 | **FASTQ** (16S amplicon) | `bact_16s_barcode05.fastq` (1,039,248,644 B) | **304,824,907 B** = 4.757 bits/base (FQZ5) | CoLoRd 310,677,652 B; SPRING 348,765,696 B | **-1.88%** vs CoLoRd, **-12.60%** vs SPRING |
 | **FASTQ** (`--ref`) | `demo_tumor` FASTQ (480,143,295 B) | **117,395,892 B** = 4.2408 bits/base | gzip `-9` 206,484,804 B | **-43.1%** vs gzip `-9`; 4.09x vs raw |
-| **BAM** (max compression) | `demo_tumor.bam` (207,601,904 B BGZF) | **96,243,396 B** = 3.4297 bits/base (BAMZ v2 `--ref`) | CRAM v3.1 110,211,169 B; CRAM v3.1 L9 109,816,467 B | **-12.67%** vs CRAM v3.1 |
+| **BAM** (max compression) | `demo_tumor.bam` (207,601,904 B BGZF) | **95,011,691 B** = 3.3858 bits/base (BAMZ v3 `--ref`) | CRAM v3.1 110,211,169 B; CRAM v3.1 L9 109,816,467 B | **-13.79%** vs CRAM v3.1 |
 | **BAM** (fast path) | `demo_tumor.bam` | **109,754,801 B** = 3.9112 bits/base (BAMZ v1 rANS `--ref`) | CRAM v3.1 L9 109,816,467 B | -0.06% vs CRAM v3.1 L9; decode **222 MB/s 1T / 570 MB/s 4T** |
+| **BAM** (native CRAM v3.1) | `demo.bam` (69,977,139 B BGZF) | **41,417,884 B** = 4.6389 bits/base (`--codec cram --ref`) | samtools CRAM v3.1 53,936,768 B; CRAM v3.1 L9 53,724,957 B | **-23.21%** vs CRAM v3.1 (tumor/normal +2.92% / +2.74%) |
 | **VCF** | `giab_hg001_happy.vcf.gz` (102,304,634 B BGZF) | **21,191,237 B** = 28.946 bits/variant (VCF2) | BGZF 102,304,634 B; zstd `-19` 66,491,739 B; VCF1 28,733,704 B | **-79.3%** vs BGZF, **-68.1%** vs zstd `-19`, **-26.25%** vs VCF1 |
 | **BED** | `giab_hg001_happy.bed` (166,794,900 B) | **11,339,610 B** = 14.709x raw (BEDZ) | zstd `-19` 31,688,298 B; gzip `-9` 41,036,094 B | **-64.2%** vs zstd `-19`, **-72.4%** vs gzip `-9` |
 | **BED** (BED18 pileup) | `chrom_acc_pba15156_pileup_A0.bed.gz` (417,539,127 raw / 55,948,955 BGZF) | **10,527,968 B** = 39.660x raw (BEDZ) | zstd `-19` 38,688,528 B; original BGZF 55,948,955 B | **-72.8%** vs zstd `-19`, **-81.2%** vs BGZF |
@@ -51,8 +52,8 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 git clone https://github.com/Timmy6942025/ontzip.git && cd ontzip
 blood build                      # -> build/ontzip
 make check                       # blood check + blood lint (0 findings)
-make test                        # blood test: 211/211
-make selftest                    # ./build/ontzip selftest: 24/24
+make test                        # blood test: 215/215
+make selftest                    # ./build/ontzip selftest: 26/26
 make linux                       # -> build/ontzip-linux (static x86-64 ELF)
 ```
 
@@ -74,6 +75,9 @@ gzip -dc corpora/gm24631_271.fastq.gz \
 # Native POD5, BAM with reference, VCF, BED, and Parquet table mode
 ./build/ontzip enc --codec pod5 --threads 4 corpora/wave2/plasmid_556.pod5 /tmp/plasmid.ontz
 ./build/ontzip enc --codec bam2 --ref corpora/wave2/chr20.fna --threads 4 corpora/wave2/demo_tumor.bam /tmp/tumor.ontz
+./build/ontzip enc --codec cram --ref corpora/wave2/chr20.fna --threads 4 corpora/wave2/demo_tumor.bam /tmp/tumor.cram.ontz
+./build/ontzip dec --ref corpora/wave2/chr20.fna /tmp/tumor.cram.ontz /tmp/tumor.sam
+./build/ontzip dec --ref corpora/wave2/chr20.fna external.cram /tmp/external.sam
 ./build/ontzip enc --codec vcf --threads 4 corpora/wave2/giab_hg001_happy.vcf.gz /tmp/happy.ontz
 ./build/ontzip enc --codec bed --threads 4 corpora/wave4/bed/giab_hg001_happy.bed /tmp/happy.bed.ontz
 ./build/ontzip table enc --mode auto input.pqt0 /tmp/table.ontz
@@ -91,7 +95,7 @@ gzip -dc corpora/gm24631_271.fastq.gz \
 CLI summary (full reference in [docs/USAGE.md](docs/USAGE.md)):
 
 ```
-ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|bam|bam2|vcf|bed|pod5|store|delta]
+ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|bam|bam2|cram|vcf|bed|pod5|store|delta]
              [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]
 ontzip dec   [--threads N] [--ref <ref.fa>] [--json] [in] [out]
 ontzip info  [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>
@@ -116,13 +120,16 @@ ontzip --help | -h | help
 ```
 
 `in`/`out` omitted or `-` means stdin/stdout. `--codec auto` detects ONTR, FASTQ, POD5, BAM/BGZF,
-VCF, BED/BED.gz/BGZF, and Parquet, and falls back to DELTA/STORE for anything else. For BED,
-gzip/BGZF input is stored decompressed and `dec` emits plain BED (logical lossless). `enc`
-without `--profile` keeps the legacy defaults (codec `auto`, signal mode `fast`, 8 MiB blocks);
-`--profile` selects the 4×6 plan in [docs/PLATFORM.md](docs/PLATFORM.md). `enc`/`dec`/`table`
-write file outputs to a sibling temp file and rename on success; gzip FASTQ/ONTR inputs are
-stream-decompressed automatically (not with `--ref` or `fastq-cons`); `table` rejects
-`--threads`, `--ref`, and unknown `--mode` values (including `sam`).
+VCF, BED/BED.gz/BGZF, CRAM (decode-only), and Parquet, and falls back to DELTA/STORE for
+anything else. For BED, gzip/BGZF input is stored decompressed and `dec` emits plain BED
+(logical lossless). `--codec cram` requires a BAM file path and `--ref`; CRAM decode requires
+`--ref` and writes SAM directly to the output path; external CRAM is auto-detected by its
+`CRAM` magic. `enc` without `--profile` keeps the legacy defaults (codec `auto`, signal mode
+`fast`, 8 MiB blocks); `--profile` selects the 4×6 plan in
+[docs/PLATFORM.md](docs/PLATFORM.md). `enc`/`dec`/`table` write file outputs to a sibling temp
+file and rename on success; gzip FASTQ/ONTR inputs are stream-decompressed automatically (not
+with `--ref` or `fastq-cons`); `table` rejects `--threads`, `--ref`, and unknown `--mode`
+values (including `sam`).
 
 ## Architecture
 
@@ -133,7 +140,7 @@ and decode parallelize trivially and a corrupted block never poisons its neighbo
 flowchart LR
     IN[raw input: ONTR / FASTQ / POD5 / BAM / VCF / BED / table] --> BR[BlockReader<br/>record-aligned blocks]
     BR --> Q[parallel pipeline<br/>bounded in-flight]
-    Q --> ENC[codec encode<br/>STORE / DELTA / SIGNAL / FASTQ / POD5 / BAM / BAM2 / VCF / BED]
+    Q --> ENC[codec encode<br/>STORE / DELTA / SIGNAL / FASTQ / POD5 / BAM / BAM2 / CRAM / VCF / BED]
     ENC --> FR[block frame<br/>OBLK + CRC32C + XXH64]
     FR --> OUT[ONTZ v1 stream<br/>header + blocks + OIDX footer]
     OUT --> DEC[decoder<br/>codec dispatch by magic]
@@ -146,12 +153,13 @@ flowchart LR
   comp CRC32C, raw XXH64, frame CRC32C), optional `OIDX` index footer for seeking. See
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact layout and limits.
 - **Codecs:** `STORE` (0), `SIGNAL` (1), `FASTQ` (2), `DELTA` (3), `POD5` (4), `BAM` (5),
-  `VCF` (6), `BAM2` (7), `BED` (10; format ID `FORMAT_BED = 8`). Signal payload magics: `SEDG`,
-  `SCM1`, `SCM2`, `SCM3`, `SLVL`, `SFSH`, `SDW1`, `SFST`, legacy `SKAL`. FASTQ: `FQZ1`, `FQZ4`
-  v1/v2, `FQZ3`, `FQZ5`, `FQZR`, legacy `FQZ2`. POD5: `P5MD`/`P5SG`/`P5FB`. BAM: `BAMZ`
-  v1/v2. VCF: `VCF1` (VCF2 payload, magic kept for compatibility) / `VCFR` fallback. BED: `BEDZ`.
-  Table: `PQT1`. BED gzip/BGZF input is stored decompressed; `dec` emits plain BED (logical
-  lossless).
+  `VCF` (6), `BAM2` (7), `BED` (10; format ID `FORMAT_BED = 8`), `CRAM` (11; format ID
+  `FORMAT_CRAM = 9`). Signal payload magics: `SEDG`, `SCM1`, `SCM2`, `SCM3`, `SLVL`, `SFSH`,
+  `SDW1`, `SFST`, legacy `SKAL`. FASTQ: `FQZ1`, `FQZ4` v1/v2, `FQZ3`, `FQZ5`, `FQZR`, legacy
+  `FQZ2`. POD5: `P5MD`/`P5SG`/`P5FB`. BAM: `BAMZ` v1/v3 (v2 blocks are not decodable by v3).
+  CRAM: `CRAM` v3 (blocks store raw CRAM v3.1 chunks, sequential). VCF: `VCF1` (VCF2 payload,
+  magic kept for compatibility) / `VCFR` fallback. BED: `BEDZ`. Table: `PQT1`. BED gzip/BGZF
+  input is stored decompressed; `dec` emits plain BED (logical lossless).
 - **Checksums:** CRC32C (Castagnoli) + XXH64 per block; hardware CRC32C via
   `src/checksum_hw.c` (14.1 GB/s) and pure-Blood `xxh64_u2` (~24.5 GB/s).
 - **Streaming:** bounded in-flight blocks, raw-buffer pool, stdin/stdout, no temp files.
@@ -162,7 +170,7 @@ flowchart LR
 |---|---|---|---|
 | Raw signal (ONTR/POD5) | `--codec signal`, `signal-scm3`, `signal-scm2`, `signal-scm`, `signal-speed`, `signal-rice`, `signal-levels`, `signal-edge`, `--codec pod5` | SCM3 / SCM2 / SCM1 / SEDG / SFSH / SFST / SLVL / SDW1 | POD5 plasmid **511,722,541 B** (6.2583 b/s, -7.63% vs VBZ); ONTR **56,092,001 B** (6.4942 b/s); fast path `signal-speed` 602–704 MB/s 1T, 2.64–2.92 GB/s 8T |
 | FASTQ | `--codec fastq`, `fastq-cons` (`fqz5`), `--ref` | FQZ4 v1/v2, FQZ5, FQZ3, FQZ1, FQZR | gm24631 **81,940,062 B** (5.3289 b/b, -3.7% vs SPRING); zymo **168,120,059 B** (-8.51% vs CoLoRd); 16S **304,824,907 B** (-1.88% vs CoLoRd); FQZ1 8M 87,700,166 B at 424 MB/s 1T |
-| Aligned reads | `--codec bam`, `--codec bam2`, `--ref` | BAMZ v1 rANS (fast), BAMZ v2 learned quality (max) | tumor **96,243,396 B** (-12.67% vs CRAM v3.1); v1 rANS 109,754,801 B at 222 MB/s 1T / 570 MB/s 4T |
+| Aligned reads | `--codec bam`, `--codec bam2`, `--codec cram`, `--ref` | BAMZ v1 rANS (fast), BAMZ v3 learned quality (max), native CRAM v3.1 | tumor **95,011,691 B** (-13.79% vs CRAM v3.1; normal 42,775,170 B -11.27%; demo 31,324,387 B -41.92%); v1 rANS 109,754,801 B at 222 MB/s 1T / 570 MB/s 4T; CRAM tumor 113,431,211 B (+2.92% vs samtools), normal 49,526,174 B (+2.74%), demo 41,417,884 B (-23.21%) |
 | Variants | `--codec vcf` | VCF2 columnar range coder (`VCF1` magic, `VCFR` fallback) | GIAB happy **21,191,237 B** (28.946 bits/variant, -79.3% vs BGZF, -68.1% vs zstd -19, -26.25% vs VCF1); 64M 21,069,424 B; streaming 4T enc 335 / dec 416 MB/s. SV VCFs with long REF/ALT/INFO can exceed BGZF (see BENCHMARKS) |
 | BED | `--codec bed` | BEDZ columnar rANS (BED3–BED18; plain or gzip/BGZF input) | GIAB BED **11,339,610 B** (-64.2% vs zstd -19, -72.4% vs gzip -9); BED18 pileup **10,527,968 B** (-72.8% vs zstd -19, -81.2% vs original BGZF); 32 MiB default blocks, `--block-size 64M` option |
 | Tables | `ontzip table enc\|dec` | PQT1 columnar / FQZ4 / BAMZ routing | FASTQ table **84,034,202 B** (-11.3% vs Parquet L19); SAM table **107,039,243 B** (-17.7% vs Parquet L19) |
@@ -174,14 +182,15 @@ flowchart LR
 src/                  Blood sources: container, streaming pipeline, CLI, codecs
   signal/             SEDG, SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, SKAL
   fastq/              FQZ1, FQZ4 v1/v2, FQZ3, FQZ5, FQZR, legacy FQZ2
-  bam/                BAMZ v1 (rANS fast path) + BAMZ v2 (learned quality model)
+  bam/                BAMZ v1 (rANS fast path) + BAMZ v3 (learned quality model)
+  cram/               native CRAM v3.1 stream codec (BAM -> CRAM, SAM output)
   vcf/                VCF2 native VCF codec (VCF1 magic) + VCFR fallback
   bed/                BEDZ native BED/BED.gz codec + self-contained gzip/BGZF inflater
   table/              PQT1 Parquet table codec
   pod5/               POD5 reader + native POD5 container (P5MD/P5SG/P5FB)
   platform/           profiles, registry, info JSON, index/random access, recovery, verify,
                       interop (bam2sam, pod5-to-ontr), atomic output, CLI commands
-  ffi/                thin C11 shims (POD5 reader, zstd, bamz2)
+  ffi/                thin C11 shims (POD5 reader, zstd, bamz2) + src/cram C sources
 tests/                unit, property, model, fuzz, container, codec edge cases
 tools/                bench harness, conformance runner, corpus tools, build_linux.sh
 experiments/<name>/   isolated prototype packages (own package.blood), never loaded by root
@@ -227,25 +236,33 @@ Parquet+zstd) are documented with exact commands in
 
 ## Status and limitations
 
-- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 211/211,
-  `selftest` 24/24; Wave 3 conformance **97 entries / 48 experiments / 15 corpora all PASS**
-  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B); red team **1059 ok / 305 clean_fail /
+- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 215/215,
+  `selftest` 26/26; Wave 3 conformance **97 entries / 48 experiments / 15 corpora all PASS**
+  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C); red team **1059 ok / 305 clean_fail /
   69 accepted_invalid / 0 traps**; fuzzers **21,885 mutations, 0 findings**. Final build (Blood
-  v0.0.25): `build/ontzip` 4,001,635 B (sha256 `77423ab3…`); `build/ontzip-linux` 4,336,456 B
-  static x86-64 ELF (sha256 `6d6aaa31…`).
+  v0.0.25): `build/ontzip` 4,152,835 B (sha256 `26aa1b99…`); `build/ontzip-linux` 4,557,192 B
+  static x86-64 ELF (sha256 `0d150b59…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
   on FASTQ) are not physically reachable on these corpora and were not met. Measured gains are
   **-6.3% vs VBZ / -5.4% vs FLAC -8** on signal and **-17.1% vs zstd -19 / -3.7% vs SPRING** on
   FASTQ. The free-side-info signal noise floor is 5.11–5.17 bits/sample; the best causal codec
   is 6.4918 bits/sample.
-- **Speed trade-offs:** FQZ4 (cm) runs at 3.3–4.0 MB/s; FQZ5 at 3.9–5.4 MB/s; BAMZ v2 at
-  ~1.4 MB/s 4T; SCM3 decode is 185 MB/s 1T (not > 300 MB/s). Fast paths: FQZ1 424 MB/s 1T,
-  `signal-speed` 602–704 MB/s 1T / 2.64–2.92 GB/s 8T, BAMZ v1 rANS 222 MB/s 1T / 570 MB/s 4T,
-  VCF2 streaming 4T enc 335 / dec 416 MB/s, BEDZ streaming 4T enc 112–141 / dec 185–464 MB/s.
-- **BEDZ/VCF2 caveats:** BEDZ gzip/BGZF input is stored decompressed and `dec` emits plain BED
+- **Speed trade-offs:** FQZ4 (cm) runs at 3.3–4.0 MB/s; FQZ5 at 3.9–5.4 MB/s; BAMZ v3 at
+  ~0.9–1.3 MB/s 4T encode / ~0.9–1.5 MB/s 4T decode; SCM3 decode is 185 MB/s 1T (not >
+  300 MB/s). Fast paths: FQZ1 424 MB/s 1T, `signal-speed` 602–704 MB/s 1T / 2.64–2.92 GB/s 8T,
+  BAMZ v1 rANS 222 MB/s 1T / 570 MB/s 4T, VCF2 streaming 4T enc 335 / dec 416 MB/s, BEDZ
+  streaming 4T enc 112–141 / dec 185–464 MB/s. CRAM encode is single-threaded (15.2 / 8.2 /
+  31.8 s on tumor / normal / demo) and decode writes SAM directly (5.0 / 2.2 / 13.0 s).
+- **Codec caveats:** BEDZ gzip/BGZF input is stored decompressed and `dec` emits plain BED
   (logical lossless, not byte-identical `.bed.gz`); its gzip/BGZF inflater is self-contained (no
   zlib dependency). VCF2 is tuned for small-variant VCFs; on SV VCFs with long REF/ALT/INFO
-  sequences it is larger than BGZF (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+  sequences it is larger than BGZF (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)). BAMZ v3
+  payload version 3 cannot decode v2 blocks. Native CRAM v3.1 is ~2–3% larger than samtools
+  default on tumor/normal (23.2% smaller on demo), uses self-contained fixed-Huffman gzip
+  (+1.05% / +0.72% / +1.93% vs the zlib prototype), supports bzip2/lzma decode on macOS only
+  (Linux returns unsupported), and rejects archive methods 4/6/7 and tok3 arith cleanly; CRAM
+  encode requires a BAM file path and `--ref`, decode requires `--ref`, and CRAM containers are
+  sequential (no record-level random access).
 - **Platforms:** the static Linux binary builds locally via `zig cc`; runtime execution on
   x86-64 Linux is not verified in this repository's environment (no qemu/Docker). No cloud CI.
 - **License:** this repository currently has no `LICENSE` file. The benchmark datasets have

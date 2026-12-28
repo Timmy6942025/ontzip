@@ -25,8 +25,8 @@ pub const MAX_DECODE_RAW: u32 = MAX_BLOCK_SIZE + 4_194_304
 /// Refinement types for ONTZ v1 header invariants.
 pub type Version = u8 where self == 1
 pub type BlockSize = u32 where self >= 1024 && self <= 67_108_864
-pub type FileCodec = u8 where self <= 10 || self == 255
-pub type BlockCodec = u8 where self <= 10
+pub type FileCodec = u8 where self <= 11 || self == 255
+pub type BlockCodec = u8 where self <= 11
 pub type HdrLen = u16 where self == 40
 pub type RawLen = u32 where self >= 1 && self <= 268_435_456
 pub type CompLen = u32 where self >= 1 && self <= 536_870_912
@@ -244,7 +244,7 @@ pub fn IndexEntry.decode(data: [u8], at: u64) -> IndexEntry fails { ontzip.codec
     if reserved != 0 {
         fail .BadHeader { reason: "index entry reserved not zero" }
     }
-    if codec > 10 {
+    if codec > 11 {
         fail .BadHeader { reason: "index entry codec" }
     }
     if (flags & ~BLOCK_FLAG_RECORD_ALIGNED) != 0 {

@@ -1,0 +1,277 @@
+namespace ontzip.cram.stream
+
+fn count_blocks(data: [u8]) -> u64 {
+    let at: u64 = 16
+    let n: u64 = 0
+    while at + 40 <= data.len() {
+        if !std.bytes.eq(data[at..at + 4], ontzip.container.BLOCK_MAGIC) {
+            break
+        }
+        let cl = ontzip.container.read_u32_le(data, at + 16).to_u64()
+        if at + 40 + cl > data.len() {
+            break
+        }
+        at += 40 + cl
+        n += 1
+    }
+    n
+}
+
+/// Encode a BAM file to a CRAM v3.1 stream and wrap it in an ONTZ container
+/// whose blocks store raw CRAM chunks (codec 11).
+pub fn encode_file(input: str, move sink: ontzip.io.Sink, block_size: u32, threads: u64, ref_path: str) -> ontzip.io.EncodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.cram.CramC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    defer sink.close()
+    let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(input))?
+    let bam_bytes = st.len
+    let h = ontzip.cram.encode_handle(input, ref_path, 6, 0, 0, 0)
+    if h == 0 {
+        fail .Invalid { reason: "cram encode failed" }
+    }
+    defer ontzip.cram.handle_free(h)
+    let total = ontzip.cram.handle_len(h)
+    if total == 0 {
+        fail .Invalid { reason: "cram encode produced no data" }
+    }
+    let bs = block_size.to_u64()
+    let nblocks = (total + bs - 1) / bs
+    let total_len = 16 + nblocks * 40 + total + ontzip.container.footer_len(nblocks)
+    let fh = ontzip.container.FileHeader.make(ontzip.codec.CODEC_CRAM, ontzip.container.FLAG_INDEX, block_size)?
+    let hdr = std.bytes.Bytes.with_capacity(16)
+    fh.encode(mut hdr)
+    sink.write_all(hdr.view_of())?
+    let entries = Vec.with_capacity(nblocks)
+    let off: u64 = 0
+    let seq: u32 = 0
+    let pos: u64 = 16
+    while off < total {
+        let take = std.num.min(bs, total - off)
+        let buf = Vec.filled<u8>(take, 0)
+        let got = ontzip.cram.handle_copy(h, off, mut buf)
+        if got != take {
+            fail .Invalid { reason: "cram handle copy failed" }
+        }
+        let chunk = std.bytes.Bytes.with_capacity(take)
+        chunk.push_bytes(buf.view_of()[0..take])
+        let crc = ontzip.checksum.crc32c(chunk.view_of())
+        let xxh = ontzip.checksum.xxh64_default(chunk.view_of())
+        let rl = ontzip.container.RawLen.check(take.to_u32()) ?? { fail .TooLarge }
+        let cl = ontzip.container.CompLen.check(take.to_u32()) ?? { fail .TooLarge }
+        let bh = ontzip.container.BlockHeader {
+            codec: ontzip.container.BlockCodec(ontzip.codec.CODEC_CRAM),
+            flags: 0,
+            hdr_len: ontzip.container.HdrLen(40),
+            seq: seq,
+            raw_len: rl,
+            comp_len: cl,
+            raw_crc32c: crc,
+            comp_crc32c: crc,
+            raw_xxh64: xxh,
+        }
+        let hb = std.bytes.Bytes.with_capacity(40)
+        bh.encode(mut hb)
+        sink.write_all(hb.view_of())?
+        sink.write_all(chunk.view_of())?
+        entries.push(ontzip.container.IndexEntry {
+            offset: pos,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: crc,
+            codec: ontzip.codec.CODEC_CRAM,
+            flags: 0,
+        })
+        pos += 40 + take
+        off += take
+        seq += 1
+    }
+    let fb = std.bytes.Bytes.with_capacity(ontzip.container.footer_len(nblocks))
+    ontzip.container.encode_footer(entries, total_len, mut fb)
+    sink.write_all(fb.view_of())?
+    ontzip.io.EncodeStats {
+        raw_bytes: bam_bytes,
+        comp_bytes: total_len,
+        blocks: nblocks,
+        store_blocks: 0,
+        signal_blocks: 0,
+        fastq_blocks: 0,
+        delta_blocks: 0,
+    }
+}
+
+/// Decode an ONTZ CRAM container file to SAM, writing SAM directly to out_path.
+pub fn decode_container_file(input: str, out_path: str, ref_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let r = ontzip.platform.index.Reader.open(input, ref_path)?
+    defer r.close()
+    if r.header.codec != ontzip.codec.CODEC_CRAM {
+        fail .Unsupported { codec: r.header.codec }
+    }
+    let total = r.total_raw()
+    let cram = std.bytes.Bytes.with_capacity(total)
+    let seq: u64 = 0
+    while seq < r.entries.len() {
+        let dec = r.decode_block(seq)?
+        cram.push_bytes(dec.raw.view_of())
+        seq += 1
+    }
+    let rc = ontzip.cram.decode_mem_to_path(cram.view_of(), ref_path, out_path, true)
+    if rc != 0 {
+        fail .Invalid { reason: "cram decode failed" }
+    }
+    let out_bytes = ontzip.cram.last_out_bytes()
+    ontzip.io.DecodeStats {
+        raw_bytes: out_bytes,
+        comp_bytes: r.file_size,
+        blocks: r.entries.len(),
+    }
+}
+
+/// Decode an in-memory ONTZ CRAM container to SAM at out_path.
+pub fn decode_container_mem(data: [u8], out_path: str, ref_path: str) -> ontzip.io.DecodeStats needs { ontzip.bam.zstd.ZstdC, ontzip.cram.CramC } fails { ontzip.codec.CodecError } {
+    let cram = ontzip.container.decode_container_bytes(data)?
+    let rc = ontzip.cram.decode_mem_to_path(cram.view_of(), ref_path, out_path, true)
+    if rc != 0 {
+        fail .Invalid { reason: "cram decode failed" }
+    }
+    let out_bytes = ontzip.cram.last_out_bytes()
+    ontzip.io.DecodeStats {
+        raw_bytes: out_bytes,
+        comp_bytes: data.len(),
+        blocks: count_blocks(data),
+    }
+}
+
+/// Decode an external CRAM v3.1 file to SAM at out_path.
+pub fn decode_external_file(input: str, out_path: str, ref_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, ontzip.cram.CramC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(input))?
+    let comp_bytes = st.len
+    let rc = ontzip.cram.decode_file_to_path(input, ref_path, out_path, true)
+    if rc != 0 {
+        fail .Invalid { reason: "cram decode failed" }
+    }
+    let out_bytes = ontzip.cram.last_out_bytes()
+    let containers = ontzip.cram.last_containers()
+    ontzip.io.DecodeStats {
+        raw_bytes: out_bytes,
+        comp_bytes: comp_bytes,
+        blocks: containers,
+    }
+}
+
+/// Decode an in-memory external CRAM v3.1 stream to SAM at out_path.
+pub fn decode_external_mem(data: [u8], out_path: str, ref_path: str) -> ontzip.io.DecodeStats needs { ontzip.cram.CramC } fails { ontzip.codec.CodecError } {
+    let rc = ontzip.cram.decode_mem_to_path(data, ref_path, out_path, true)
+    if rc != 0 {
+        fail .Invalid { reason: "cram decode failed" }
+    }
+    let out_bytes = ontzip.cram.last_out_bytes()
+    let containers = ontzip.cram.last_containers()
+    ontzip.io.DecodeStats {
+        raw_bytes: out_bytes,
+        comp_bytes: data.len(),
+        blocks: containers,
+    }
+}
+
+/// Benchmark CRAM encode/decode through the ONTZ container.
+pub fn bench(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if cfg.input == "-" || cfg.input == "" {
+        fail .Invalid { reason: "cram bench requires a BAM file path" }
+    }
+    if cfg.ref == "" {
+        fail .Invalid { reason: "cram bench requires --ref <ref.fa>" }
+    }
+    let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(cfg.input))?
+    let bam_bytes = st.len
+    let t0 = std.perf.now_ns()
+    let h = ontzip.cram.encode_handle(cfg.input, cfg.ref, 6, 0, 0, 0)
+    if h == 0 {
+        fail .Invalid { reason: "cram encode failed" }
+    }
+    let total = ontzip.cram.handle_len(h)
+    if total == 0 {
+        ontzip.cram.handle_free(h)
+        fail .Invalid { reason: "cram encode produced no data" }
+    }
+    let buf = Vec.filled<u8>(total, 0)
+    let got = ontzip.cram.handle_copy(h, 0, mut buf)
+    ontzip.cram.handle_free(h)
+    if got != total {
+        fail .Invalid { reason: "cram handle copy failed" }
+    }
+    let cram = std.bytes.Bytes.with_capacity(total)
+    cram.push_bytes(buf.view_of()[0..total])
+    let bs = cfg.block_size.to_u64()
+    let nblocks = (total + bs - 1) / bs
+    let fh = ontzip.container.FileHeader.make(ontzip.codec.CODEC_CRAM, ontzip.container.FLAG_INDEX, cfg.block_size)?
+    let c = std.bytes.Bytes.with_capacity(total + 16 + nblocks * 40 + ontzip.container.footer_len(nblocks))
+    fh.encode(mut c)
+    let entries = Vec.with_capacity(nblocks)
+    let off: u64 = 0
+    let seq: u32 = 0
+    let pos: u64 = 16
+    while off < total {
+        let take = std.num.min(bs, total - off)
+        let chunk = cram.view_of()[off..off + take]
+        let crc = ontzip.checksum.crc32c(chunk)
+        let xxh = ontzip.checksum.xxh64_default(chunk)
+        let rl = ontzip.container.RawLen.check(take.to_u32()) ?? { fail .TooLarge }
+        let cl = ontzip.container.CompLen.check(take.to_u32()) ?? { fail .TooLarge }
+        let bh = ontzip.container.BlockHeader {
+            codec: ontzip.container.BlockCodec(ontzip.codec.CODEC_CRAM),
+            flags: 0,
+            hdr_len: ontzip.container.HdrLen(40),
+            seq: seq,
+            raw_len: rl,
+            comp_len: cl,
+            raw_crc32c: crc,
+            comp_crc32c: crc,
+            raw_xxh64: xxh,
+        }
+        bh.encode(mut c)
+        c.push_bytes(chunk)
+        entries.push(ontzip.container.IndexEntry {
+            offset: pos,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: crc,
+            codec: ontzip.codec.CODEC_CRAM,
+            flags: 0,
+        })
+        pos += 40 + take
+        off += take
+        seq += 1
+    }
+    let total_len = c.len() + ontzip.container.footer_len(entries.len())
+    ontzip.container.encode_footer(entries, total_len, mut c)
+    let t1 = std.perf.now_ns()
+    let enc_ns = t1 - t0
+    let t2 = std.perf.now_ns()
+    let dec_cram = ontzip.container.decode_container_bytes(c.view_of())?
+    let stream_ok = std.bytes.eq(dec_cram, cram)
+    let rc = ontzip.cram.decode_mem_to_path(dec_cram.view_of(), cfg.ref, "/dev/null", true)
+    let t3 = std.perf.now_ns()
+    let dec_ns = t3 - t2
+    let out_bytes = ontzip.cram.last_out_bytes()
+    let ok = stream_ok && rc == 0
+    let out = ""
+    out.push("bench: ${cfg.input}\n")
+    out.push("codec: cram (requested)\n")
+    out.push("signal_mode: ${ontzip.codec.signal_mode_name(cfg.signal_mode)}\n")
+    out.push("block_size: ${cfg.block_size}\n")
+    out.push("blocks: $nblocks\n")
+    out.push("raw_bytes: $bam_bytes\n")
+    out.push("cram_bytes: $total\n")
+    out.push("sam_bytes: $out_bytes\n")
+    out.push("container_bytes: ${c.len()}\n")
+    out.push("ratio: ${ontzip.io.fmt_ratio(bam_bytes, c.len())}x\n")
+    out.push("codec_blocks: store=0 signal=0 fastq=0 delta=0 cram=$nblocks\n")
+    out.push("single_thread: enc ${ontzip.io.fmt_mbps(bam_bytes, enc_ns)} MB/s, dec ${ontzip.io.fmt_mbps(out_bytes, dec_ns)} MB/s\n")
+    out.push("multi_thread (${cfg.threads}): enc ${ontzip.io.fmt_mbps(bam_bytes, enc_ns)} MB/s, dec ${ontzip.io.fmt_mbps(out_bytes, dec_ns)} MB/s\n")
+    out.push("peak_rss: ${ontzip.io.fmt_mb(std.perf.peak_rss_bytes() ?? 0)} MB\n")
+    out.push("round_trip: ${if ok { "OK" } else { "FAIL" }} (container CRAM stream match + C decode)\n")
+    out.push("note: CRAM encode/decode is single-threaded; multi_thread values mirror single_thread\n")
+    if cfg.breakdown {
+        out.push("breakdown: CRAM encode/decode is a single C pass; no per-stage breakdown\n")
+    }
+    std.sys.Stdio.write_out(out)?
+    if ok { 0 } else { 1 }
+}

@@ -7,6 +7,9 @@ namespace ontzip.platform.profiles
 //   balanced - default: strong ratio with practical encode/decode speed
 //   max      - smallest output, speed secondary
 //   archive  - max compression + post-encode verification + record index
+//
+// CRAM is explicit-only (--codec cram --ref <ref.fa>); profiles never select it
+// for BAM inputs.
 
 pub const PROFILE_FAST: u8 = 0
 pub const PROFILE_BALANCED: u8 = 1
@@ -127,6 +130,9 @@ pub fn resolve(profile: u8, format: u8, has_ref: bool, threads_in: u64) -> Plan 
             // BAMZ v2 32 MiB: 96.24 MB tumor --ref (-12.67% vs CRAM v3.1), slow (~0.4 MB/s 1T).
             plan(profile, format, ontzip.codec.CODEC_BAM2, ontzip.codec.SIGNAL_MODE_MAX, 33_554_432, threads)
         }
+    } else if format == ontzip.codec.FORMAT_CRAM {
+        // CRAM is explicit-only; resolve is provided for API completeness.
+        plan(profile, format, ontzip.codec.CODEC_CRAM, ontzip.codec.SIGNAL_MODE_MAX, 8_388_608, threads)
     } else if format == ontzip.codec.FORMAT_VCF {
         if profile == PROFILE_FAST {
             plan(profile, format, ontzip.codec.CODEC_VCF, ontzip.codec.SIGNAL_MODE_MAX, 8_388_608, threads)
@@ -191,6 +197,8 @@ fn format_label(f: u8) -> str {
         "pod5"
     } else if f == ontzip.codec.FORMAT_BED {
         "bed"
+    } else if f == ontzip.codec.FORMAT_CRAM {
+        "cram"
     } else {
         "generic"
     }
@@ -219,6 +227,8 @@ fn plan_codec_name(p: Plan) -> str {
         "pod5"
     } else if p.codec == ontzip.codec.CODEC_BED {
         "bed"
+    } else if p.codec == ontzip.codec.CODEC_CRAM {
+        "cram"
     } else if p.codec == ontzip.codec.CODEC_AUTO {
         "auto"
     } else {

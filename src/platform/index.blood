@@ -57,7 +57,7 @@ pub fn load_refs(codec: u8, path: str) -> Refs needs { std.sys.Fs } fails { std.
     if path == "" {
         return empty_refs()
     }
-    if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 {
+    if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_CRAM {
         let br = ontzip.bam.ref.load_fasta(path)?
         Refs {
             path: path.clone(),
@@ -116,7 +116,7 @@ fn entries_contiguous(entries: [BlockEntry], footer_offset: u64) -> bool {
         if e.raw_len == 0 || e.raw_len > ontzip.container.MAX_RAW_LEN {
             return false
         }
-        if e.codec > 10 {
+        if e.codec > 11 {
             return false
         }
         if (e.flags & ~ontzip.container.BLOCK_FLAG_RECORD_ALIGNED) != 0 {
@@ -398,7 +398,7 @@ pub fn decode_payload_at(header: ontzip.container.BlockHeader, comp: [u8], refs:
     if codec == ontzip.codec.CODEC_SIGNAL && comp.len() >= 4 && comp[0] == 'P' && comp[1] == '5' && ((comp[2] == 'M' && comp[3] == 'D') || (comp[2] == 'S' && comp[3] == 'G') || (comp[2] == 'F' && comp[3] == 'B')) {
         return ontzip.pod5.container.decode_pod5_block(header, comp)?
     }
-    if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA || codec == ontzip.codec.CODEC_SIGNAL || codec == ontzip.codec.CODEC_FASTQ || codec == ontzip.codec.CODEC_BED {
+    if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA || codec == ontzip.codec.CODEC_SIGNAL || codec == ontzip.codec.CODEC_FASTQ || codec == ontzip.codec.CODEC_BED || codec == ontzip.codec.CODEC_CRAM {
         if codec == ontzip.codec.CODEC_FASTQ && comp.len() >= 4 && comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == 'R' {
             if !refs.has_fastq_ref {
                 fail .Invalid { reason: "reference required for FQZR block" }
@@ -683,6 +683,8 @@ fn format_label(f: u8) -> str {
         "pod5"
     } else if f == ontzip.codec.FORMAT_BED {
         "bed"
+    } else if f == ontzip.codec.FORMAT_CRAM {
+        "cram"
     } else {
         "generic"
     }
@@ -831,6 +833,8 @@ pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str)
         ontzip.codec.FORMAT_BED
     } else if codec == ontzip.codec.CODEC_POD5 {
         ontzip.codec.FORMAT_POD5
+    } else if codec == ontzip.codec.CODEC_CRAM {
+        ontzip.codec.FORMAT_CRAM
     } else if codec == ontzip.codec.CODEC_AUTO && r.entries.len() > 0 {
         let (bh0, c0) = r.read_frame(0)?
         let m = ontzip.platform.registry.payload_magic(bh0.codec, c0.view_of())

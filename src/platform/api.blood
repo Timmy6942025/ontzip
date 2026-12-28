@@ -146,6 +146,8 @@ fn format_label(f: u8) -> str {
         "pod5"
     } else if f == ontzip.codec.FORMAT_BED {
         "bed"
+    } else if f == ontzip.codec.FORMAT_CRAM {
+        "cram"
     } else if f == FORMAT_PARQUET {
         "parquet"
     } else if f == FORMAT_PQT0 {
@@ -174,14 +176,25 @@ fn count_blocks(data: [u8]) -> u64 {
 
 pub fn validate_plan(fmt: u8, codec: u8, signal_mode: u8, ref: str) -> () fails { ontzip.io.UsageError } {
     let explicit = codec != ontzip.codec.CODEC_AUTO
+    if fmt == ontzip.codec.FORMAT_CRAM {
+        fail ontzip.io.UsageError { msg: "CRAM input is decode-only; use `ontzip dec --ref <ref.fa> <in.cram> <out.sam>`" }
+    }
+    if codec == ontzip.codec.CODEC_CRAM {
+        if fmt != ontzip.codec.FORMAT_BAM {
+            fail ontzip.io.UsageError { msg: "CRAM encode requires BAM input (detected format: ${format_label(fmt)})" }
+        }
+        if ref == "" {
+            fail ontzip.io.UsageError { msg: "--codec cram requires --ref <ref.fa>" }
+        }
+    }
     if ref != "" {
         if fmt == ontzip.codec.FORMAT_FASTQ {
             if explicit && codec != ontzip.codec.CODEC_FASTQ {
                 fail ontzip.io.UsageError { msg: "--ref with FASTQ requires a fastq codec (or auto)" }
             }
         } else if fmt == ontzip.codec.FORMAT_BAM {
-            if explicit && codec != ontzip.codec.CODEC_BAM && codec != ontzip.codec.CODEC_BAM2 {
-                fail ontzip.io.UsageError { msg: "--ref with BAM requires --codec bam or bam2 (or auto)" }
+            if explicit && codec != ontzip.codec.CODEC_BAM && codec != ontzip.codec.CODEC_BAM2 && codec != ontzip.codec.CODEC_CRAM {
+                fail ontzip.io.UsageError { msg: "--ref with BAM requires --codec bam, bam2, cram, or auto" }
             }
         } else {
             fail ontzip.io.UsageError { msg: "--ref is only supported for FASTQ and BAM inputs (detected format: ${format_label(fmt)})" }
@@ -193,8 +206,8 @@ pub fn validate_plan(fmt: u8, codec: u8, signal_mode: u8, ref: str) -> () fails 
     if fmt == ontzip.codec.FORMAT_VCF && explicit && codec != ontzip.codec.CODEC_VCF && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
         fail ontzip.io.UsageError { msg: "VCF input supports --codec vcf, store, delta, or auto" }
     }
-    if fmt == ontzip.codec.FORMAT_BAM && explicit && codec != ontzip.codec.CODEC_BAM && codec != ontzip.codec.CODEC_BAM2 && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
-        fail ontzip.io.UsageError { msg: "BAM input supports --codec bam, bam2, store, delta, or auto" }
+    if fmt == ontzip.codec.FORMAT_BAM && explicit && codec != ontzip.codec.CODEC_BAM && codec != ontzip.codec.CODEC_BAM2 && codec != ontzip.codec.CODEC_CRAM && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "BAM input supports --codec bam, bam2, cram, store, delta, or auto" }
     }
     if fmt == ontzip.codec.FORMAT_FASTQ && explicit && codec != ontzip.codec.CODEC_FASTQ && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
         fail ontzip.io.UsageError { msg: "FASTQ input supports --codec fastq, store, delta, or auto" }
@@ -218,6 +231,9 @@ fn is_pod5_container_prefix(d: [u8]) -> bool {
 pub fn detect_format(path: str, peek: [u8], eof: bool) -> u8 {
     if ontzip.pod5.container.is_pod5_magic(peek) {
         return ontzip.codec.FORMAT_POD5
+    }
+    if peek.len() >= 4 && std.bytes.eq(peek[0..4], b"CRAM") {
+        return ontzip.codec.FORMAT_CRAM
     }
     if ontzip.bam.bgzf.looks_like_bam(peek) {
         return ontzip.codec.FORMAT_BAM
@@ -281,7 +297,7 @@ fn err_tag(e: ontzip.codec.CodecError) -> str {
 /// Encode a file (or stdin/stdout with "-") using a profile. Dispatches to the
 /// right format codec (ONTR, FASTQ, POD5, BAM, BAM2, VCF, BED, generic) and
 /// optionally verifies the result and builds a sidecar record index.
-pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
     let t0 = std.perf.now_ns()
     let file_output = output != "" && output != "-" && output != "/dev/null"
     if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
@@ -374,6 +390,17 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
                 comp_bytes = st.comp_bytes
                 blocks = st.blocks
             }
+        } else if fmt == ontzip.codec.FORMAT_BAM && codec == ontzip.codec.CODEC_CRAM {
+            if input == "-" || input == "" {
+                src.close()
+                sink.close()
+                fail ontzip.io.UsageError { msg: "CRAM encode requires a BAM file path (stdin not supported)" }
+            }
+            src.close()
+            let st = ontzip.cram.stream.encode_file(input, move sink, block_size, threads, opts.ref)?
+            raw_bytes = st.raw_bytes
+            comp_bytes = st.comp_bytes
+            blocks = st.blocks
         } else if fmt == ontzip.codec.FORMAT_VCF && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_VCF) {
             let st = ontzip.vcf.stream.encode_prefixed(move src, move sink, move peek, block_size, threads)?
             raw_bytes = st.raw_bytes
@@ -456,8 +483,42 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     }
 }
 
-fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64, ref_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64, ref_path: str, out_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let pv = peek.view_of()
+    if pv.len() >= 4 && std.bytes.eq(pv[0..4], b"CRAM") {
+        if !src.is_stdin && src.path != "" {
+            let p = src.path.clone()
+            src.close()
+            sink.close()
+            return ontzip.cram.stream.decode_external_file(p, out_path, ref_path)?
+        }
+        let data = std.bytes.Bytes.with_capacity(peek.len() + 1_048_576)
+        data.push_bytes(peek.view_of())
+        loop {
+            let n = try { src.read_more(mut data)? } catch { e => { src.close(); sink.close(); fail e } }
+            if n == 0 { break }
+        }
+        src.close()
+        sink.close()
+        return ontzip.cram.stream.decode_external_mem(data.view_of(), out_path, ref_path)?
+    }
+    if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_CRAM {
+        if !src.is_stdin && src.path != "" {
+            let p = src.path.clone()
+            src.close()
+            sink.close()
+            return ontzip.cram.stream.decode_container_file(p, out_path, ref_path)?
+        }
+        let data = std.bytes.Bytes.with_capacity(peek.len() + 1_048_576)
+        data.push_bytes(peek.view_of())
+        loop {
+            let n = try { src.read_more(mut data)? } catch { e => { src.close(); sink.close(); fail e } }
+            if n == 0 { break }
+        }
+        src.close()
+        sink.close()
+        return ontzip.cram.stream.decode_container_mem(data.view_of(), out_path, ref_path)?
+    }
     if is_pod5_container_prefix(pv) {
         ontzip.pod5.container.decode_prefixed(move src, move sink, move peek, threads)?
     } else if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_BAM {
@@ -484,7 +545,7 @@ fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move p
 
 /// Decode a container file (or stdin/stdout with "-") to the original bytes.
 /// File outputs are written to a sibling temp file and renamed on success.
-pub fn decode_file(input: str, output: str, opts: DecodeOptions) -> DecodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+pub fn decode_file(input: str, output: str, opts: DecodeOptions) -> DecodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
     let t0 = std.perf.now_ns()
     let file_output = output != "" && output != "-" && output != "/dev/null"
     if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
@@ -509,7 +570,7 @@ pub fn decode_file(input: str, output: str, opts: DecodeOptions) -> DecodeReport
         if n == 0 { break }
     }
     let threads = if opts.threads == 0 { 4 } else { opts.threads }
-    let st = dispatch_decode(move src, move sink, move peek, threads, opts.ref)?
+    let st = dispatch_decode(move src, move sink, move peek, threads, opts.ref, tmp_path)?
     if file_output {
         let rc = fs_rename(tmp_path, output)
         if rc != 0 {
@@ -545,7 +606,7 @@ pub fn encode_bytes(data: [u8], opts: EncodeOptions) -> std.bytes.Bytes needs { 
     let codec = if opts.codec != ontzip.codec.CODEC_AUTO { opts.codec } else { base.codec }
     let signal_mode = if opts.signal_mode != SIGNAL_MODE_PROFILE { opts.signal_mode } else { base.signal_mode }
     let bs = if opts.block_size != 0 { opts.block_size } else { base.block_size }
-    if codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_VCF {
+    if codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_VCF || codec == ontzip.codec.CODEC_CRAM {
         fail .Unsupported { codec: codec }
     }
     let out = std.bytes.Bytes.with_capacity(data.len() + 1024)
@@ -587,7 +648,7 @@ pub fn decode_bytes(container: [u8], opts: DecodeOptions) -> std.bytes.Bytes nee
         let threads = if opts.threads == 0 { 4 } else { opts.threads }
         return ontzip.vcf.stream.decode_container_mem(container, threads)?
     }
-    if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_POD5 {
+    if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_CRAM {
         fail .Unsupported { codec: codec }
     }
     ontzip.container.decode_container_bytes(container)?

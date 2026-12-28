@@ -1914,3 +1914,63 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   symbolic link, and a load reads only a package's own regular files`); gates were run with the
   symlink moved aside and a hardlink `corpora/chrom_acc_576.pod5` for `blood test`, then the
   symlink was restored. This is a tooling quirk, not a code change.
+
+### 12.4 Wave 2C — BAMZ v3 and native CRAM v3.1
+
+- **BAMZ v3 integrated** (`src/ffi/bamz2.c`, `src/ffi/bamz2_common.h`, `src/ffi/bamz2_feat.h`,
+  `src/ffi/bamz2_model.h` regenerated from `model.bamq`, 564,912 B; `src/bam/v2.blood` API
+  unchanged). Changes vs v2: supplementary/secondary SEQ+QUAL dedupe (MISC plan; 764 records /
+  3,040,928 bases on tumor), 16-bit QUAL frequency precision, fixed-reference retrained model,
+  faster `model_forward`/`qstate`, MM/ML duplicate-tag dedupe. Payload version bumped 2 → 3
+  (format changed; v2 blocks are not decodable by v3); registry `MagicDef` BAMZ codec 7 version
+  3; `CodecDef` description updated.
+- Root CLI (8 MiB blocks, 4T) BAMZ v3 results: `demo_tumor.bam` **95,011,691 B** (3.3858
+  b/base; -13.79% vs CRAM v3.1 110,211,169, -13.48% vs CRAM -9 109,816,467, 2.185x vs BGZF);
+  `demo_normal.bam` **42,775,170 B** (3.5248 b/base; -11.27% vs CRAM 48,205,626, -10.97% vs
+  CRAM -9 48,047,252, 2.104x vs BGZF); `demo.bam` **31,324,387 B** (3.5084 b/base; -41.92% vs
+  CRAM 53,936,768, -41.69% vs CRAM -9 53,724,957, 2.234x vs BGZF). Decoded uncompressed BAM
+  SHA-256: tumor `a1258890…`, normal `656f95f8…`, demo `cdb6ed56…` — all match raw BAM
+  (`gzip -dc`).
+- Root 8 MiB block containers are slightly smaller than the C CLI 32 MB block sizes:
+  95,011,691 vs 95,012,063 B tumor (-372 B), 42,775,170 vs 42,775,177 B normal (-7 B),
+  31,324,387 vs 31,325,536 B demo (-1,149 B). Encode/decode timings (4T, host load varied):
+  tumor 286 s enc / 356 s dec, normal 191 s / 188 s, demo 100 s / 84 s; decode is compute-bound
+  on the 256×2 int8 MLP (~0.87–1.53 MB/s 4T). BAMZ v1 rANS remains the fast path.
+- **Native CRAM v3.1 integrated** (`src/cram/{cram.blood,stream.blood,cram_native.c,cram_codecs.c,
+  cram_tok3.c,cram_md5.c,cram_gzip.c}`; `CODEC_CRAM = 11`, `FORMAT_CRAM = 9`, payload magic
+  `CRAM`, payload version 3, sequential). BAM → CRAM v3.1 in C (no htslib) → ONTZ blocks storing
+  raw CRAM chunks (default 8 MiB, `raw_len == comp_len`, flags 0); `dec --ref` concatenates
+  chunks and decodes CRAM → SAM directly to the output path (atomic temp + rename). External
+  CRAM auto-detected by `CRAM` magic; CRAM input is decode-only; encode requires a BAM file path
+  and `--ref`; decode requires `--ref`. `info` shows `codec: cram (11)`, `cram=`; `verify`,
+  `index build/show`, `bench --codec cram` supported.
+- CRAM results (root CLI, 8 MiB blocks; CRAM stream / ONTZ container): `demo_tumor.bam`
+  **113,430,267 / 113,431,211 B** (4.0422 b/base; +2.92% vs samtools CRAM v3.1 default
+  110,211,169 B, +3.29% vs CRAM -9 109,816,467 B); `demo_normal.bam` **49,525,742 / 49,526,174 B**
+  (4.0811 b/base; +2.74% vs 48,205,626 B, +3.08% vs 48,047,252 B); `demo.bam` **41,417,516 /
+  41,417,884 B** (4.6389 b/base; -23.21% vs 53,936,768 B, -22.91% vs 53,724,957 B). SAM SHA-256
+  matches `samtools view -h --no-PG -T ref` on all three (tumor `dc516cf2…`, normal
+  `fb520c2a…`, demo `7261aa72…`). Encode 15.2 / 8.2 / 31.8 s and decode 5.0 / 2.2 / 13.0 s
+  (root CLI, host load varied); encode is single-threaded. Container overhead 944 / 432 / 368 B
+  for 14 / 6 / 5 blocks.
+- **Honest CRAM deviations**: (1) integrated gzip is a self-contained RFC 1951/1952 fixed-Huffman
+  deflate + inflate (`src/cram/cram_gzip.c`) on all platforms, so CRAM streams are +1.05% /
+  +0.72% / +1.93% larger than the zlib-deflate prototype (112,251,282 / 49,173,780 /
+  40,632,608 B); (2) bzip2/lzma decode uses system `libbz2`/`liblzma` on macOS and returns a
+  clean unsupported error on Linux (static musl build has no bz2/lzma); (3) archive CRAM
+  methods 4/6/7 and tok3 arith are not implemented — `sample_archive.cram` fails cleanly at
+  method 6 with `unsupported block method=6` and leaves no output; (4) CRAM encode is
+  single-threaded and requires a BAM file path (stdin rejected); (5) CRAM blocks are sequential
+  raw chunks, so random access/record index for CRAM containers is counts-only (`dir_mode none`,
+  records 0).
+- **Tests/fixtures**: `tests/cram_tests.blood` (3 tests: registry/mapping, CLI encode/decode/
+  info/verify/index/bench/error cases, external default/bzip2/lzma decode + archive rejection +
+  samtools SHA interop) and `tests/fixtures/cram/{ref.fa,sample.bam,sample.sam,
+  sample_default.cram,sample_bzip2.cram,sample_lzma.cram,sample_archive.cram}`. BAMZ v3 test
+  added to `tests/bam_tests.blood` (model size 564,912, `decode_block_public`, CLI round-trip,
+  payload version 3). Shared invalid-codec tests updated from 11 to 12; registry codec count
+  updated 9 → 10; `CramC` added to test `provide` blocks.
+- **Gates**: `blood check` ok; `blood lint` 0 findings; `blood test` 215/215; `blood build -o
+  build/ontzip` ok; `./build/ontzip selftest` 26/26; `make linux` ok (static x86-64 ELF,
+  4,557,192 B). `build/ontzip` 4,152,835 B sha256 `26aa1b99…`; `build/ontzip-linux` 4,557,192 B
+  sha256 `0d150b59…`. Conformance/red-team/fuzz suites were not rerun for Wave 2C.

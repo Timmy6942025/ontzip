@@ -173,11 +173,12 @@ static inline uint32_t fdec_freq(FDec *d, uint32_t total, const uint32_t *cum, c
 
 // ---------- neural model (BAMQ) ----------
 #define BAMQ_NFEAT 111
+#define BAMQ_NFEAT_MAX 128
 #define BAMQ_NOUT 91
 typedef struct {
     int nfeat, D, H1, H2, nout, Dpad, H1pad, H2pad;
-    int card[BAMQ_NFEAT], dim[BAMQ_NFEAT];
-    float *E_scale; int8_t *E_buf; size_t E_off[BAMQ_NFEAT];
+    int card[BAMQ_NFEAT_MAX], dim[BAMQ_NFEAT_MAX];
+    float *E_scale; int8_t *E_buf; size_t E_off[BAMQ_NFEAT_MAX];
     float s_h1, s_h2;
     int8_t *W0; float *s_W0, *b0;
     int8_t *W1; float *s_W1, *b1;
@@ -198,7 +199,7 @@ static int model_load(Model *m, const uint8_t *buf, size_t len) {
     uint32_t hdr[5];
     if (!mr_read(&p, &left, hdr, 20)) return 0;
     m->nfeat = hdr[0]; m->D = hdr[1]; m->H1 = hdr[2]; m->H2 = hdr[3]; m->nout = hdr[4];
-    if (m->nfeat != BAMQ_NFEAT || m->nout != BAMQ_NOUT) return 0;
+    if (m->nfeat > BAMQ_NFEAT_MAX || m->nout != BAMQ_NOUT) return 0;
     m->Dpad = (m->D + 15) & ~15; m->H1pad = (m->H1 + 15) & ~15; m->H2pad = (m->H2 + 15) & ~15;
     m->E_scale = (float*)malloc(sizeof(float) * m->nfeat);
     size_t total = 0;
@@ -208,7 +209,7 @@ static int model_load(Model *m, const uint8_t *buf, size_t len) {
         m->card[i] = cd[0]; m->dim[i] = cd[1]; m->E_scale[i] = sc;
         m->E_off[i] = total; total += (size_t)cd[0] * cd[1];
     }
-    m->E_buf = (int8_t*)malloc(total ? total : 1);
+    m->E_buf = (int8_t*)malloc((total ? total : 1) + 16);
     if (!mr_read(&p, &left, m->E_buf, total)) return 0;
     if (!mr_read(&p, &left, &m->s_h1, 4) || !mr_read(&p, &left, &m->s_h2, 4)) return 0;
     uint32_t lh[2];
@@ -262,19 +263,90 @@ static inline int32_t dot_i8(const int8_t *a, const int8_t *b, int n) {
 
 typedef struct { int8_t *xbuf, *h1buf, *h2buf; float logits[BAMQ_NOUT]; uint32_t freq[BAMQ_NOUT], cum[BAMQ_NOUT]; } QWork;
 static void qwork_init(QWork *w, const Model *m) {
-    w->xbuf = (int8_t*)malloc(m->Dpad); w->h1buf = (int8_t*)malloc(m->H1pad); w->h2buf = (int8_t*)malloc(m->H2pad > 0 ? m->H2pad : 16);
+    w->xbuf = (int8_t*)malloc(m->Dpad + 16); w->h1buf = (int8_t*)malloc(m->H1pad); w->h2buf = (int8_t*)malloc(m->H2pad > 0 ? m->H2pad : 16);
 }
 static void qwork_free(QWork *w) { free(w->xbuf); free(w->h1buf); free(w->h2buf); }
 
-static inline void model_forward(const Model *m, const uint16_t *fv, float *logits, QWork *w) {
-    int off = 0;
-    for (int f = 0; f < m->nfeat; f++) {
-        int d = m->dim[f];
-        memcpy(w->xbuf + off, m->E_buf + m->E_off[f] + (size_t)fv[f] * d, d);
-        off += d;
+#ifdef __ARM_NEON
+static inline void gemm_relu_8(const int8_t *W, int rows, int cols, const int8_t *x, const float *sW, const float *b, float inv_h, int8_t *out) {
+    float32x4_t zero = vdupq_n_f32(0.0f), half = vdupq_n_f32(0.5f), invv = vdupq_n_f32(inv_h);
+    int32x4_t v127 = vdupq_n_s32(127);
+    int j = 0;
+    for (; j + 8 <= rows; j += 8) {
+        const int8_t *w0 = W + (size_t)j * cols, *w1 = w0 + cols, *w2 = w1 + cols, *w3 = w2 + cols;
+        const int8_t *w4 = w3 + cols, *w5 = w4 + cols, *w6 = w5 + cols, *w7 = w6 + cols;
+        int32x4_t a0 = vdupq_n_s32(0), a1 = vdupq_n_s32(0), a2 = vdupq_n_s32(0), a3 = vdupq_n_s32(0);
+        int32x4_t a4 = vdupq_n_s32(0), a5 = vdupq_n_s32(0), a6 = vdupq_n_s32(0), a7 = vdupq_n_s32(0);
+        for (int i = 0; i < cols; i += 16) {
+            int8x16_t xv = vld1q_s8(x + i);
+            a0 = vdotq_s32(a0, vld1q_s8(w0 + i), xv);
+            a1 = vdotq_s32(a1, vld1q_s8(w1 + i), xv);
+            a2 = vdotq_s32(a2, vld1q_s8(w2 + i), xv);
+            a3 = vdotq_s32(a3, vld1q_s8(w3 + i), xv);
+            a4 = vdotq_s32(a4, vld1q_s8(w4 + i), xv);
+            a5 = vdotq_s32(a5, vld1q_s8(w5 + i), xv);
+            a6 = vdotq_s32(a6, vld1q_s8(w6 + i), xv);
+            a7 = vdotq_s32(a7, vld1q_s8(w7 + i), xv);
+        }
+        float32x4_t acc0 = (float32x4_t){ (float)vaddvq_s32(a0), (float)vaddvq_s32(a1), (float)vaddvq_s32(a2), (float)vaddvq_s32(a3) };
+        float32x4_t acc1 = (float32x4_t){ (float)vaddvq_s32(a4), (float)vaddvq_s32(a5), (float)vaddvq_s32(a6), (float)vaddvq_s32(a7) };
+        float32x4_t z0 = vmaxq_f32(vfmaq_f32(vld1q_f32(b + j), acc0, vld1q_f32(sW + j)), zero);
+        float32x4_t z1 = vmaxq_f32(vfmaq_f32(vld1q_f32(b + j + 4), acc1, vld1q_f32(sW + j + 4)), zero);
+        int32x4_t q0 = vminq_s32(vcvtq_s32_f32(vaddq_f32(vmulq_f32(z0, invv), half)), v127);
+        int32x4_t q1 = vminq_s32(vcvtq_s32_f32(vaddq_f32(vmulq_f32(z1, invv), half)), v127);
+        int16x4_t h0 = vmovn_s32(q0), h1 = vmovn_s32(q1);
+        int8x8_t q8 = vmovn_s16(vcombine_s16(h0, h1));
+        vst1_s8(out + j, q8);
     }
+    for (; j < rows; j++) {
+        int32_t acc = dot_i8(W + (size_t)j * cols, x, cols);
+        float z = (float)acc * sW[j] + b[j]; if (z < 0) z = 0;
+        int v = (int)(z * inv_h + 0.5f); if (v > 127) v = 127; out[j] = (int8_t)v;
+    }
+}
+static inline void gemm_out_8(const int8_t *W, int rows, int cols, const int8_t *x, const float *sW, const float *b, float *out) {
+    int j = 0;
+    for (; j + 8 <= rows; j += 8) {
+        const int8_t *w0 = W + (size_t)j * cols, *w1 = w0 + cols, *w2 = w1 + cols, *w3 = w2 + cols;
+        const int8_t *w4 = w3 + cols, *w5 = w4 + cols, *w6 = w5 + cols, *w7 = w6 + cols;
+        int32x4_t a0 = vdupq_n_s32(0), a1 = vdupq_n_s32(0), a2 = vdupq_n_s32(0), a3 = vdupq_n_s32(0);
+        int32x4_t a4 = vdupq_n_s32(0), a5 = vdupq_n_s32(0), a6 = vdupq_n_s32(0), a7 = vdupq_n_s32(0);
+        for (int i = 0; i < cols; i += 16) {
+            int8x16_t xv = vld1q_s8(x + i);
+            a0 = vdotq_s32(a0, vld1q_s8(w0 + i), xv);
+            a1 = vdotq_s32(a1, vld1q_s8(w1 + i), xv);
+            a2 = vdotq_s32(a2, vld1q_s8(w2 + i), xv);
+            a3 = vdotq_s32(a3, vld1q_s8(w3 + i), xv);
+            a4 = vdotq_s32(a4, vld1q_s8(w4 + i), xv);
+            a5 = vdotq_s32(a5, vld1q_s8(w5 + i), xv);
+            a6 = vdotq_s32(a6, vld1q_s8(w6 + i), xv);
+            a7 = vdotq_s32(a7, vld1q_s8(w7 + i), xv);
+        }
+        float32x4_t acc0 = (float32x4_t){ (float)vaddvq_s32(a0), (float)vaddvq_s32(a1), (float)vaddvq_s32(a2), (float)vaddvq_s32(a3) };
+        float32x4_t acc1 = (float32x4_t){ (float)vaddvq_s32(a4), (float)vaddvq_s32(a5), (float)vaddvq_s32(a6), (float)vaddvq_s32(a7) };
+        float32x4_t z0 = vfmaq_f32(vld1q_f32(b + j), acc0, vld1q_f32(sW + j));
+        float32x4_t z1 = vfmaq_f32(vld1q_f32(b + j + 4), acc1, vld1q_f32(sW + j + 4));
+        vst1q_f32(out + j, z0); vst1q_f32(out + j + 4, z1);
+    }
+    for (; j < rows; j++) {
+        int32_t acc = dot_i8(W + (size_t)j * cols, x, cols);
+        out[j] = (float)acc * sW[j] + b[j];
+    }
+}
+#endif
+static inline void model_forward(const Model *m, const uint16_t *fv, float *logits, QWork *w) {
+    int8_t *x = w->xbuf;
+    for (int f = 0; f < m->nfeat; f++) {
+        const int8_t *src = m->E_buf + m->E_off[f] + (size_t)fv[f] * m->dim[f];
+        uint64_t v; memcpy(&v, src, 8); memcpy(x, &v, 8);
+        x += m->dim[f];
+    }
+    int off = (int)(x - w->xbuf);
     for (int i = off; i < m->Dpad; i++) w->xbuf[i] = 0;
     float inv_h1 = 1.0f / m->s_h1;
+#ifdef __ARM_NEON
+    gemm_relu_8(m->W0, m->H1, m->Dpad, w->xbuf, m->s_W0, m->b0, inv_h1, w->h1buf);
+#else
     for (int j = 0; j < m->H1; j++) {
         int32_t acc = dot_i8(m->W0 + (size_t)j * m->Dpad, w->xbuf, m->Dpad);
         float z = (float)acc * m->s_W0[j] + m->b0[j];
@@ -282,10 +354,14 @@ static inline void model_forward(const Model *m, const uint16_t *fv, float *logi
         int v = (int)(z * inv_h1 + 0.5f); if (v > 127) v = 127;
         w->h1buf[j] = (int8_t)v;
     }
+#endif
     for (int j = m->H1; j < m->H1pad; j++) w->h1buf[j] = 0;
     const int8_t *hlast = w->h1buf; int hlastpad = m->H1pad;
     if (m->H2 > 0) {
         float inv_h2 = 1.0f / m->s_h2;
+#ifdef __ARM_NEON
+        gemm_relu_8(m->W1, m->H2, m->H1pad, w->h1buf, m->s_W1, m->b1, inv_h2, w->h2buf);
+#else
         for (int j = 0; j < m->H2; j++) {
             int32_t acc = dot_i8(m->W1 + (size_t)j * m->H1pad, w->h1buf, m->H1pad);
             float z = (float)acc * m->s_W1[j] + m->b1[j];
@@ -293,13 +369,18 @@ static inline void model_forward(const Model *m, const uint16_t *fv, float *logi
             int v = (int)(z * inv_h2 + 0.5f); if (v > 127) v = 127;
             w->h2buf[j] = (int8_t)v;
         }
+#endif
         for (int j = m->H2; j < m->H2pad; j++) w->h2buf[j] = 0;
         hlast = w->h2buf; hlastpad = m->H2pad;
     }
+#ifdef __ARM_NEON
+    gemm_out_8(m->Wout, m->nout, hlastpad, hlast, m->s_Wout, m->bout, logits);
+#else
     for (int k = 0; k < m->nout; k++) {
         int32_t acc = dot_i8(m->Wout + (size_t)k * hlastpad, hlast, hlastpad);
         logits[k] = (float)acc * m->s_Wout[k] + m->bout[k];
     }
+#endif
 }
 static inline void logits_to_freq(const Model *m, const float *logits, uint32_t *freq, uint32_t *cum) {
     int n = m->nout;
@@ -312,13 +393,13 @@ static inline void logits_to_freq(const Model *m, const float *logits, uint32_t 
     uint64_t invW = (1ULL << 32) / W;
     uint32_t sum = 0; int kmax = 0; uint32_t fmax = 0;
     for (int k = 0; k < n; k++) {
-        uint32_t f = (uint32_t)(((uint64_t)w[k] * invW) >> 18);
+        uint32_t f = (uint32_t)(((uint64_t)w[k] * invW) >> 16);
         if (f < 1) f = 1;
         freq[k] = f; sum += f; if (f > fmax) { fmax = f; kmax = k; }
     }
-    if (sum < 16384) freq[kmax] += 16384 - sum;
-    else if (sum > 16384) {
-        uint32_t excess = sum - 16384;
+    if (sum < 65536) freq[kmax] += 65536 - sum;
+    else if (sum > 65536) {
+        uint32_t excess = sum - 65536;
         if (freq[kmax] > excess + 1) freq[kmax] -= excess;
         else {
             for (int k = 0; k < n && excess > 0; k++) if (k != kmax && freq[k] > 1) {

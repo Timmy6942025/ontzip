@@ -5,7 +5,8 @@ Every row names the command that produced it. Decompression verification is in-m
 files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 2026-12-26
 14:30 UTC (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 3,661,264 B, sha256
 `494792f8…`); **Wave 3 results added 2026-12-27** (`build/ontzip` 3,304,275 B, sha256
-`a3fb584c…`; `blood test` 180/180, `selftest` 10/10).
+`a3fb584c…`; `blood test` 180/180, `selftest` 10/10); **Wave 2C results added 2026-12-28**
+(`build/ontzip` 4,152,835 B, sha256 `26aa1b99…`; `blood test` 215/215, `selftest` 26/26).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
 
@@ -129,9 +130,12 @@ Commands: `tools/bench.sh stream --corpus fastq --category specialized` with
   46.6% / 23.2% smaller than the distributed BAMs). ONTZ now has two native BAM codecs:
   `--codec bam` (BAMZ v1, W3-P1 rANS fast path: 109,754,801 / 48,523,856 / 39,582,837 B with
   `--ref`, dec 222 MB/s 1T / 570 MB/s 4T; old Wave 2 range-coded containers 107,038,839 /
-  47,425,190 / 38,859,980 B still decode) and `--codec bam2` (BAMZ v2 learned quality model, max-compression
-  tier: **96,243,396 / 43,297,186 / 35,435,672 B** with `--ref`, -12.67% / -10.18% / -34.30% vs
-  CRAM v3.1, ~0.4 MB/s 1T). See "Wave 2 codec results" and "Wave 3 codec results" below.
+  47,425,190 / 38,859,980 B still decode), `--codec bam2` (BAMZ v3 learned quality model +
+  MISC dedup plan, max-compression tier: **95,011,691 / 42,775,170 / 31,324,387 B** with
+  `--ref`, -13.79% / -11.27% / -41.92% vs CRAM v3.1, ~0.9–1.3 MB/s 4T encode / ~0.9–1.5 MB/s
+  4T decode), and native CRAM v3.1 (`--codec cram --ref`: 113,431,211 / 49,526,174 /
+  41,417,884 B, +2.92% / +2.74% / -23.21% vs samtools CRAM v3.1 default). See "Wave 2 codec
+  results", "Wave 3 codec results", and "Wave 2C — BAMZ v3 and native CRAM v3.1" below.
 
 ## Final signal leaderboard (locked 2026-12-26 14:30 UTC)
 
@@ -1097,6 +1101,61 @@ findings; `blood test` **200/200**; `blood build -o build/ontzip` ok; `./build/o
 `bf7fc67834882b62df69dfd6f6b314cc517b8bf049a39fc9d41af6e292a7ff1f` (runtime on x86-64 Linux
 unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2A (Wave 3 results
 remain the last full run).
+
+## Wave 2C — BAMZ v3 and native CRAM v3.1
+
+Measured 2026-12-28 on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood 0.0.25, zig
+0.17.1, samtools 1.25. Root CLI, 8 MiB blocks, 4 threads; host load varied, timings are
+single-run and should be read as approximate.
+
+### BAMZ v3 (`--codec bam2`, codec ID 7, payload `BAMZ` version 3)
+
+| Corpus | Raw BAM | Bases | **ONTZ bam2 v3** | bits/base | vs CRAM v3.1 | vs CRAM -9 | vs BGZF | vs v2 | Enc s | Dec s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `demo_tumor.bam` (chr20.fna) | 382,070,490 | 224,492,945 | **95,011,691** | 3.3858 | **-13.79%** | -13.48% | 2.185x | -1.28% | 286 | 356 |
+| `demo_normal.bam` (chr20.fna) | 163,501,549 | 97,084,611 | **42,775,170** | 3.5248 | **-11.27%** | -10.97% | 2.104x | -1.21% | 191 | 188 |
+| `demo.bam` (demo.fasta) | 128,498,002 | 71,426,197 | **31,324,387** | 3.5084 | **-41.92%** | -41.69% | 2.234x | -11.60% | 100 | 84 |
+
+- Decoded uncompressed BAM SHA-256: tumor `a125889076873e9a212d0188724067cdbbc0581a9ea3b191a9a7712e0445981c`,
+  normal `656f95f8b735be02e3cde957315a507e4e01a3d51252fdadece0f1e3d87d8a62`, demo
+  `cdb6ed56e3f7e98b164c572d06103036eb871c8daadd26eef07bd553fc2c81d1` — all match the raw
+  BAM (`gzip -dc`).
+- Root CLI 8 MiB block containers are slightly smaller than the C CLI 32 MB block sizes:
+  95,011,691 vs 95,012,063 B tumor (-372 B), 42,775,170 vs 42,775,177 B normal (-7 B),
+  31,324,387 vs 31,325,536 B demo (-1,149 B). Container overhead for 12/5/4 blocks is
+  816/592/544 B.
+- Encode/decode are compute-bound on the 256×2 int8 MLP: ~0.86–1.33 MB/s 4T encode and
+  ~0.87–1.53 MB/s 4T decode on these runs (tumor decode 356 s, normal 188 s, demo 84 s).
+  BAMZ v1 rANS remains the fast path.
+- Model: 564,912 B int8 MLP (`src/ffi/bamz2_model.h`, regenerated from `model.bamq`); payload
+  version 3; v2 blocks are not decodable by v3.
+- Tests: `tests/bam_tests.blood` adds model size 564,912, block decode via
+  `decode_block_public`, CLI round-trip, and payload version 3 checks.
+
+### Native CRAM v3.1 (`--codec cram`, codec ID 11, payload `CRAM` version 3)
+
+| Corpus | BAM (BGZF) | Bases | CRAM stream | ONTZ container | bits/base | vs samtools CRAM v3.1 | vs CRAM -9 | Enc s | Dec s | SAM SHA-256 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `demo_tumor.bam` (chr20.fna) | 207,601,904 | 224,492,945 | 113,430,267 | **113,431,211** | 4.0422 | +2.92% | +3.29% | 15.2 | 5.0 | `dc516cf2…` |
+| `demo_normal.bam` (chr20.fna) | 90,012,452 | 97,084,611 | 49,525,742 | **49,526,174** | 4.0811 | +2.74% | +3.08% | 8.2 | 2.2 | `fb520c2a…` |
+| `demo.bam` (demo.fasta) | 69,977,139 | 71,426,197 | 41,417,516 | **41,417,884** | 4.6389 | **-23.21%** | -22.91% | 31.8 | 13.0 | `7261aa72…` |
+
+- `samtools CRAM v3.1` default sizes: 110,211,169 / 48,205,626 / 53,936,768 B; L9:
+  109,816,467 / 48,047,252 / 53,724,957 B. Our CRAM is ~2–3% larger than samtools default on
+  tumor/normal and 23.2% smaller on demo (the demo QS block compresses better with our rANS
+  Nx16 variant search).
+- SAM output matches `samtools view -h --no-PG -T ref` SHA-256 on all three corpora; external
+  CRAM fixtures (`sample_default.cram`, `sample_bzip2.cram`, `sample_lzma.cram`) match
+  `samtools view -h --no-PG -T ref` byte-for-byte.
+- Integrated fixed-Huffman gzip is +1.05% / +0.72% / +1.93% larger than the zlib-deflate
+  prototype (112,251,282 / 49,173,780 / 40,632,608 B stream). CRAM encode is single-threaded;
+  decode writes SAM directly to the output path.
+- Archive CRAM (`sample_archive.cram`, methods 2/6/7/8) fails cleanly at method 6 with
+  `unsupported block method=6` and leaves no output. Methods 0/1/2/3/5 and tok3 rANS (8) are
+  supported; methods 4/6/7 and tok3 arith are not.
+- Container overhead: 944 B (14 blocks tumor), 432 B (6 blocks normal), 368 B (5 blocks demo).
+- Tests: `tests/cram_tests.blood` (3 tests) + `tests/fixtures/cram/` (ref.fa, sample.bam/sam,
+  default/bzip2/lzma/archive CRAM).
 
 ## Notes
 

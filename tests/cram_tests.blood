@@ -1,0 +1,158 @@
+namespace ontzip.cram_tests
+
+// CRAM v3.1 codec integration tests: registry mapping, BAM -> ONTZ -> SAM
+// round-trip, external CRAM decode (default, bzip2, lzma), archive rejection,
+// info/verify/index/bench, and error handling.
+
+priv fn read_file(path: str) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let v = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return std.bytes.Bytes.new() }
+    std.bytes.Bytes.from_vec(move v)
+}
+
+priv fn sh_ok(cmd: str) -> bool needs { std.sys.Process } {
+    let c = std.sys.command("sh")
+    std.sys.arg(mut c, "-c")
+    std.sys.arg(mut c, cmd)
+    let out = std.sys.Process.run_status(c) catch { std.sys.IoError { .. } => return false }
+    match out.status {
+        std.sys.Exit.Code { code } => code == 0,
+        _ => false,
+    }
+}
+
+priv fn sh_out(cmd: str) -> str needs { std.sys.Process } {
+    let c = std.sys.command("sh")
+    std.sys.arg(mut c, "-c")
+    std.sys.arg(mut c, cmd)
+    let out = std.sys.Process.run_status(c) catch { std.sys.IoError { .. } => return "" }
+    match out.status {
+        std.sys.Exit.Code { code } => if code == 0 { out.stdout.clone() } else { "" },
+        _ => "",
+    }
+}
+
+test "cram codec registry and mapping" {
+    assert ontzip.codec.codec_from_name("cram") == .Some(ontzip.codec.CODEC_CRAM)
+    assert ontzip.codec.codec_name(ontzip.codec.CODEC_CRAM) == "cram"
+    assert ontzip.codec.format_name(ontzip.codec.FORMAT_CRAM) == "cram"
+    assert ontzip.codec.format_from_codec(ontzip.codec.CODEC_CRAM) == ontzip.codec.FORMAT_CRAM
+    assert ontzip.codec.codec_for_format(ontzip.codec.FORMAT_CRAM) == ontzip.codec.CODEC_CRAM
+    assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_CRAM, "CRAM")
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_CRAM, "CRAM", 3) == "ok"
+    assert ontzip.platform.registry.random_access_class(ontzip.codec.CODEC_CRAM, "CRAM") == "sequential"
+    let defs = ontzip.platform.registry.codec_defs()
+    assert defs.len() == 10
+}
+
+test "cram cli encode decode info verify index bench" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
+        let td = std.test.TempDir.with_prefix("ontzip-cram") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let bam_path = "tests/fixtures/cram/sample.bam"
+        let ref_path = "tests/fixtures/cram/ref.fa"
+        let expected_sam = read_file("tests/fixtures/cram/sample.sam")
+        assert expected_sam.len() > 0
+        let enc_path = std.path.join(td.path(), "sample.ontz")
+        let rc = ontzip.io.run(["enc", "--codec", "cram", "--ref", ref_path.clone(), "--block-size", "1024", bam_path.clone(), enc_path.clone()])
+        assert rc == 0
+        let enc = read_file(enc_path)
+        let fh = ontzip.container.FileHeader.decode(enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh.codec == ontzip.codec.CODEC_CRAM
+        assert fh.block_size == 1024
+        let bh = ontzip.container.BlockHeader.decode(enc.view_of()[16..56]) ?? { assert false; return }
+        assert bh.codec == ontzip.codec.CODEC_CRAM
+        assert bh.raw_len == bh.comp_len
+        let cl = bh.comp_len.to_u64()
+        let pay = enc.view_of()[56..56 + cl]
+        assert pay.len() >= 4 && pay[0] == 'C' && pay[1] == 'R' && pay[2] == 'A' && pay[3] == 'M'
+        // count blocks and check every block is codec 11 with raw_len == comp_len
+        let mut_pos: u64 = 16
+        let nblocks: u64 = 0
+        while mut_pos + 40 <= enc.len() {
+            if !std.bytes.eq(enc.view_of()[mut_pos..mut_pos + 4], ontzip.container.BLOCK_MAGIC) {
+                break
+            }
+            let b = ontzip.container.BlockHeader.decode(enc.view_of()[mut_pos..mut_pos + 40]) ?? { assert false; return }
+            assert b.codec == ontzip.codec.CODEC_CRAM && b.raw_len == b.comp_len
+            mut_pos += 40 + b.comp_len.to_u64()
+            nblocks += 1
+        }
+        assert nblocks > 1
+        let dec_path = std.path.join(td.path(), "sample.dec.sam")
+        let rc2 = ontzip.io.run(["dec", "--ref", ref_path.clone(), enc_path.clone(), dec_path.clone()])
+        assert rc2 == 0
+        let dec = read_file(dec_path)
+        assert std.bytes.eq(dec.view_of(), expected_sam.view_of())
+        // info
+        std.sys.Stdio.Capture.clear_stdout()
+        let rc3 = ontzip.io.run(["info", enc_path.clone()])
+        assert rc3 == 0
+        let info_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert info_s.contains("codec: cram (11)")
+        assert info_s.contains("cram=")
+        assert info_s.contains("format: cram")
+        // verify
+        std.sys.Stdio.Capture.clear_stdout()
+        let rc4 = ontzip.io.run(["verify", "--ref", ref_path.clone(), enc_path.clone()])
+        assert rc4 == 0
+        let verify_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert verify_s.contains("ok: true")
+        // index build/show
+        let idx_path = std.path.join(td.path(), "sample.oidx")
+        let rc5 = ontzip.io.run(["index", "build", enc_path.clone(), idx_path.clone(), "--ref", ref_path.clone()])
+        assert rc5 == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        let rc6 = ontzip.io.run(["index", "show", idx_path.clone()])
+        assert rc6 == 0
+        let idx_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert idx_s.contains("format: cram")
+        // bench
+        std.sys.Stdio.Capture.clear_stdout()
+        let rc7 = ontzip.io.run(["bench", "--codec", "cram", "--ref", ref_path.clone(), "--block-size", "1024", bam_path.clone()])
+        assert rc7 == 0
+        let bench_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert bench_s.contains("codec: cram (requested)")
+        assert bench_s.contains("round_trip: OK")
+        // missing --ref rejected
+        let bad_out = std.path.join(td.path(), "bad.ontz")
+        let rc9 = ontzip.io.run(["enc", "--codec", "cram", bam_path.clone(), bad_out.clone()])
+        assert rc9 == 2
+        assert !(std.sys.Fs.exists(bad_out) ?? true)
+        // non-BAM input rejected
+        let rc10 = ontzip.io.run(["enc", "--codec", "cram", "--ref", ref_path.clone(), "tests/fixtures/cram/sample.sam", bad_out.clone()])
+        assert rc10 == 2
+        assert !(std.sys.Fs.exists(bad_out) ?? true)
+    }
+}
+
+test "cram external decode default bzip2 lzma and archive rejection" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
+        let td = std.test.TempDir.with_prefix("ontzip-cram-ext") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let ref_path = "tests/fixtures/cram/ref.fa"
+        let crams = ["sample_default.cram", "sample_bzip2.cram", "sample_lzma.cram"]
+        let have_samtools = sh_ok("command -v samtools >/dev/null 2>&1")
+        for i in 0..crams.len() {
+            let name = crams[i]
+            let in_path = "tests/fixtures/cram/${name}"
+            let out_path = std.path.join(td.path(), "dec_${i}.sam")
+            let rc = ontzip.io.run(["dec", "--ref", ref_path.clone(), in_path.clone(), out_path.clone()])
+            assert rc == 0
+            let dec = read_file(out_path)
+            let dec_s = std.bytes.to_str(dec.view_of()) ?? { "" }
+            assert dec_s.contains("@SQ\tSN:chr1\tLN:1000")
+            assert dec_s.contains("r1\t0\tchr1\t10\t60\t50M")
+            assert dec_s.contains("r4\t4\t*\t0\t0\t*")
+            if have_samtools {
+                let h1 = sh_out("shasum -a 256 < ${out_path}")
+                let h2 = sh_out("samtools view -h --no-PG -T ${ref_path} ${in_path} | shasum -a 256")
+                assert h1 != "" && h1 == h2
+            }
+        }
+        // archive CRAM fails cleanly and leaves no output
+        let arch_out = std.path.join(td.path(), "archive.sam")
+        let rc_arch = ontzip.io.run(["dec", "--ref", ref_path.clone(), "tests/fixtures/cram/sample_archive.cram", arch_out.clone()])
+        assert rc_arch == 1
+        assert !(std.sys.Fs.exists(arch_out) ?? true)
+    }
+}
