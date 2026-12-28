@@ -4,7 +4,7 @@ Status: integrated into root `src/platform/` (Wave 2B, 2026-12-28; Wave 2C BAMZ 
 integrated 2026-12-28; Wave 2D2 FQZ6 `fastq-nn` integrated 2026-12-28; Wave 2E BAMZ v4 + SF
 neural signal integrated 2026-12-28; Wave 2F FAST5 + SLOW5/BLOW5 integrated 2026-12-28;
 Wave 2G1 VCF3 + CRAM v2 + BEDZ v2 integrated 2026-12-28; Wave 2G2 platform v2 + ONTC corpus
-layer integrated 2026-12-28). Toolchain: Blood 0.0.25, zig 0.17.1,
+layer integrated 2026-12-28; Wave 2G3 FQZ9 `fastq-nn` integrated 2026-12-28). Toolchain: Blood 0.0.25, zig 0.17.1,
 macOS arm64. The Wave 1 prototype in `experiments/platform/` is superseded; root `src/` is the
 single source of truth and the platform modules compile directly against it (no `src/`
 snapshot, no `.Path` dependency). Root gates: `blood check` ok, `blood lint` 0 findings,
@@ -46,12 +46,15 @@ Root integration points:
 - `src/io.blood` `GzBlockReader` streams gzip FASTQ/ONTR inputs (single or multi-member) through
   the block encoder; gzip + `--ref`, gzip + `fastq-cons`, and gzip + `fastq-nn` are rejected
   with exit 2.
-- Wave 2D2: `src/fastq/nn_codec.blood` + `src/ffi/fqz6_qual.c` add FQZ6 (`CODEC_FASTQ_NN = 12`,
-  `FORMAT_FASTQ = 2`, payload magic `FQZ6`, sequential). `platform/api.blood` routes
+- Wave 2D2: `src/fastq/nn_codec.blood` + `src/ffi/fqz6_qual.c` added FQZ6 (`CODEC_FASTQ_NN = 12`,
+  `FORMAT_FASTQ = 2`, payload magic `FQZ6`, sequential); superseded by Wave 2G3 FQZ9 below.
+- Wave 2G3: `src/fastq/nn_codec.blood` + `src/ffi/fqz9_qual.c` + `model.h`/`featstate.h`/`rc.h`
+  + `fqz9_model.h` replace FQZ6 with FQZ9 (`CODEC_FASTQ_NN = 12`, `FORMAT_FASTQ = 2`, payload
+  magic `FQZ9`, sequential, registry format_version 2). `platform/api.blood` routes
   `--codec fastq-nn` encode (whole-file archive wrapped in STORE chunks, default built-in gm
   model or `--model <model.bin>`) and decode; `platform/info.blood` reports `codec: fastq-nn
   (12)`, `fastq_nn=` and deep FASTQ stats; `platform/index.blood` rejects record-index build
-  and range access for codec 12; `platform/registry.blood` registers codec 12 and magic `FQZ6`.
+  and range access for codec 12; `platform/registry.blood` registers codec 12 and magic `FQZ9`.
 - Wave 2F: `src/fast5/` and `src/slow5/` add native FAST5 (`CODEC_FAST5 = 8`,
   `FORMAT_FAST5 = 10`, payload magics `F5Z2`/`F5Z3`) and SLOW5/BLOW5 (`CODEC_SLOW5 = 9`,
   `FORMAT_SLOW5 = 11`, payload magics `B5Z2`/`B5Z3`) codecs. `platform/api.blood` routes
@@ -358,7 +361,7 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 9 | slow5 | B5Z2, B5Z3 | 2 | sequential | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A) |
 | 10 | bed | BEDZ | 2 | block | BEDZ v2 (rich models, derived rules); BED3–BED18; format ID `FORMAT_BED = 8` |
 | 11 | cram | CRAM | 3 | sequential | native CRAM v3.1 v2 stream; format ID `FORMAT_CRAM = 9`; blocks store raw CRAM chunks |
-| 12 | fastq-nn | FQZ6 | 1 | sequential | FQZ6 neural-quality FASTQ archive; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
+| 12 | fastq-nn | FQZ9 | 2 | sequential | FQZ9 neural-quality FASTQ archive (160 features, dim2n/6-bit embeddings, 64-bit range coder); format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
 
 Compatibility policy:
 
@@ -369,10 +372,11 @@ Compatibility policy:
    (VCF1 archives are not decodable; `VCFR` fallback retained).
 4. Payload versions are monotonic; readers decode all versions <= current; writers emit current.
    Exception: incompatible codec version bumps drop prior payloads (BEDZ v1 archives are not
-   decodable by v2 and fail `BadVersion`; VCF1 is not decodable by VCF3).
+   decodable by v2 and fail `BadVersion`; VCF1 is not decodable by VCF3; FQZ6 archives are not
+   decodable because the magic was replaced by FQZ9).
 5. Blocks are independent unless the registry marks the codec sequential-only (currently FQZ5,
    whose SMix state crosses blocks, CRAM, whose raw CRAM chunks must be concatenated in order,
-   FQZ6, whose STORE chunks form one whole-file archive, and FAST5/SLOW5, whose STORE chunks
+   FQZ9, whose STORE chunks form one whole-file archive, and FAST5/SLOW5, whose STORE chunks
    form one whole-file F5Z2/F5Z3 or B5Z2/B5Z3 stream). BAMZ payload version 3 is not
    backward-compatible with v2 blocks; v1 rANS remains decodable.
 
@@ -425,7 +429,7 @@ honestly.
 
 FQZ5 is sequential-only: `Reader.decode_block(seq)` replays blocks 0..seq with shared SMix
 state; `verify_file` replays once. POD5 `read_range` is rejected (use block/record access).
-FQZ6 (`fastq-nn`) is sequential-only: `build_record_index` rejects codec 12 with `Unsupported`,
+FQZ9 (`fastq-nn`) is sequential-only: `build_record_index` rejects codec 12 with `Unsupported`,
 `Reader.read_range` rejects codec 12 with `Invalid`, and `verify_file` verifies the STORE
 chunks then decodes the whole archive (`raw_bytes` = decoded FASTQ length). FAST5/SLOW5
 (codecs 8/9) are likewise sequential-only: `build_record_index` rejects them with
@@ -492,9 +496,9 @@ limitation; per-record BAM/VCF offsets remain future work).
 
 Deep inspection decodes every block and verifies payload checksums; it computes format stats
 (ONTR reads/samples, FASTQ records/bases, POD5 records/reads/samples, BAM records/bases, VCF
-records, BED records). For `fastq-nn` containers the blocks are STORE chunks of the FQZ6
+records, BED records). For `fastq-nn` containers the blocks are STORE chunks of the FQZ9
 archive, so `raw_bytes`/`payload_bytes` count the archive chunks; `--deep` decodes the whole
-archive to compute FASTQ `records`/`bases` and reports `format.payload_magic=FQZ6`. CRAM deep
+archive to compute FASTQ `records`/`bases` and reports `format.payload_magic=FQZ9`. CRAM deep
 inspection verifies chunk checksums but does not compute records/bases (`records` is omitted).
 POD5 deep stats: `records` and `reads` both count P5SG ONTR records,
 `samples` comes from P5MD. BAM `bases` sums `l_seq` at record offset +20 (fixed in Wave 2B;
@@ -680,12 +684,13 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   rejected; SF variants require `--model` for encode/bench and embed the model in the
   bitstream; `info` `raw_bytes` is the inner stream size, not the original file size; FAST5
   stdin input is staged to a temporary file for the HDF5 scan.
-- **FQZ6 (`fastq-nn`)**: whole-file codec (archive encoded/decoded in memory; peak RSS 1.32 GB
-  enc / 0.92 GB dec on gm, 3.93 GB / 2.30 GB on zymo, 5.23 GB / 1.15 GB on 16S); sequential
-  only (no record index, no range access); requires 4-line FASTQ with UUID headers, plus line
-  exactly `+`, and quality bytes inside the model alphabet; `--threads` clamps to 1..4 and is
-  stored in the archive; gzip input is rejected (pipe `gzip -dc`); `--ref` and `--index` are
-  rejected. Streaming/checkpointed FQZ6 is future work.
+- **FQZ9 (`fastq-nn`)**: whole-file codec (archive encoded/decoded in memory; peak RSS
+  1.29 GB (1,292,320,768 B) enc / 0.91 GB (914,046,976 B) dec on gm, 3.93 GB (3,925,458,944 B) / 2.34 GB (2,339,258,368 B) on zymo,
+  4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B) on 16S); sequential only (no record index, no range access);
+  requires 4-line FASTQ with UUID headers, plus line exactly `+`, and quality bytes inside the
+  model alphabet; `--threads` clamps to 1..4 and is stored in the archive; gzip input is
+  rejected (pipe `gzip -dc`); `--ref` and `--index` are rejected. Streaming/checkpointed FQZ9
+  is future work. FQZ6 archives are not decodable (magic replaced by FQZ9).
 - **Recovery memory**: `recover`/`bench-recovery` stream in 8 MiB chunks; `corrupt_block_header`
   loses the corrupted block (resync finds the next block). FQZ5 corrupt-block recovery loses
   sequential state and marks subsequent blocks corrupt (`fqz5 state lost`); FQZ5
@@ -937,3 +942,44 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   CRAM members are raw chunks because root CRAM v2 decodes to SAM, not byte-exact BAM/CRAM;
   `corpus create` reads each original file into memory for recipe detection (peak RSS scales
   with the largest member); ONTC metadata can be large for millions of chunks.
+
+## 17. Wave 2G3 integration notes (FQZ9 fastq-nn codec)
+
+- **Codec swap**: FQZ9 replaces FQZ6 as root codec 12 (`--codec fastq-nn`, alias `fqz9`,
+  `CODEC_FASTQ_NN = 12`, `FORMAT_FASTQ = 2`, payload magic `FQZ9`, archive version 1,
+  sequential; registry format_version 2, MagicDef `FQZ9` version 1). `src/fastq/nn_codec.blood`
+  keeps the FQZ5 tokenized header + raw SMix sequence sections and the zstd -19 model section
+  `[u32 raw_len LE][zstd frame]` (no liblzma dependency); the quality coder is
+  `src/ffi/fqz9_qual.c` with `model.h`/`featstate.h`/`rc.h` (160 causal features, dim2n
+  embeddings D=560 fast2 / D=578 fast2x2, 6-bit per-table embedding quantization, 64-bit range
+  coder, 20-bit frequency totals, T = clamped `--threads` 1..4 stored in the archive);
+  `model.h` adds `model_free`, bounds checks, and scalar `dot4_*` fallbacks for non-NEON
+  builds (`make linux`). Default
+  model `models/gm_fast2_dim2n_h192_all.bin` embedded in C (`src/ffi/fqz9_model.h`, 503,093 B
+  raw); `--model` overrides with `models/zymo_fast2_dim2n_h192_all.bin` or
+  `models/16s_fast2x2_h192_all.bin`; FQZ8 fast2 models (same FQ8M format) remain loadable.
+  FQZ6 archives are not decodable (magic replaced by FQZ9, like VCF1/BEDZ v1/BAMZ v2-v3).
+- **Model container deviation**: root keeps zstd -19 instead of the handoff's xz -9e: gm
+  342,289 B vs xz 338,412 (+3,877), zymo 327,147 vs 324,768 (+2,379), 16s 325,421 vs 320,372
+  (+5,049). Root archive sizes are therefore 77,103,159 / 155,628,757 / 287,297,223 B
+  (handoff xz archives 77,099,282 / 155,626,378 / 287,292,174 B); ONTZ containers add
+  48 + 64 × blocks bytes (10 / 19 / 35 blocks) = 77,103,847 / 155,630,021 / 287,299,511 B.
+- **Results (root CLI, 4T, 8 MiB chunks)**: gm **77,103,847 B** container (5.0144 b/b, 3.199x;
+  -5.81% vs FQZ5 81,856,090, -9.37% vs SPRING 85,078,528, -22.00% vs zstd -19, -30.81% vs
+  gzip -9; enc 256.6 s / 0.961 MB/s, RSS 1.29 GB (1,292,320,768 B); dec 230.3 s /
+  1.071 MB/s, RSS 0.91 GB (914,046,976 B); SHA-256 `417e1b94…` match; verify 10/10, info --deep
+  3,886 records / 123,012,560 bases); zymo **155,630,021 B** (3.9190 b/b, 4.573x; -7.43% vs
+  FQZ5 168,120,059, -15.31% vs CoLoRd 183,765,606, -24.99% vs SPRING 207,489,536, -27.55% vs
+  zstd -19, -43.08% vs gzip -9; enc 545.6 s / 1.305 MB/s, RSS
+  3.93 GB (3,925,458,944 B); dec 505.8 s / 1.407 MB/s, RSS 2.34 GB (2,339,258,368 B);
+  SHA-256 `4fb5bda6…` match; verify 19/19); 16S **287,299,511 B** (4.4838 b/b, 3.617x; -5.75%
+  vs FQZ5 304,824,907, -7.52% vs CoLoRd 310,677,652, -17.62% vs SPRING 348,765,696, -28.41%
+  vs zstd -19, -42.90% vs gzip -9; enc 1049.3 s / 0.990 MB/s, RSS
+  4.42 GB (4,420,730,880 B); dec 934.2 s / 1.112 MB/s, RSS 3.13 GB (3,130,064,896 B); SHA-256
+  `d8ea3349…` match; verify 35/35).
+- **Tests/gates**: `tests/fastq_nn_tests.blood` updated for FQZ9 magic, model filenames, and
+  `fqz9` alias; selftest magic check updated to `FQZ9`; full suite 257/257, selftest 33/33;
+  `blood check` ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux` ok.
+  Final binaries: `build/ontzip` 8,471,587 B sha256 `00b40cf0…`; `build/ontzip-linux`
+  8,409,968 B static x86-64 ELF sha256 `0d4fc637…`. Conformance/red-team/fuzz suites
+  were not rerun for Wave 2G3.

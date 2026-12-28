@@ -1521,7 +1521,7 @@ priv fn encode_seq_sec(seqs: [u8], offs: [u64], lens: [u64], n: u64, dict: ConsD
     encode_seq_sec_state(seqs, offs, lens, n, dict, embed_dict, uses_external, thr_map, mut smix, mut out)
 }
 
-/// Raw SMix sequence section with an embedded empty dictionary (FQZ6).
+/// Raw SMix sequence section with an embedded empty dictionary (FQZ9).
 pub fn encode_seq_sec_raw(seqs: [u8], offs: [u64], lens: [u64], n: u64, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) -> SeqStats {
     encode_seq_sec_state(seqs, offs, lens, n, ConsDict.empty(), true, false, CONS_THR_MAP, mut smix, mut out)
 }

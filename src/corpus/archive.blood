@@ -524,7 +524,7 @@ fn push_ref(mut b: std.bytes.Bytes, r: RefEntry) {
 pub fn resolve_codec(name: str) -> (u8, u8) fails { CorpusError } {
     if name == "fastq-cons" || name == "fqz5" {
         (ontzip.codec.CODEC_FASTQ, ontzip.codec.FASTQ_MODE_CONS)
-    } else if name == "fastq-nn" || name == "fqz6" {
+    } else if name == "fastq-nn" || name == "fqz9" {
         (ontzip.codec.CODEC_FASTQ_NN, ontzip.codec.SIGNAL_MODE_FAST)
     } else if name == "pod5" {
         (ontzip.codec.CODEC_POD5, ontzip.codec.SIGNAL_MODE_MAX)

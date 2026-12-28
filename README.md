@@ -24,9 +24,9 @@ baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.
 | **FASTQ** | `gm24631_271.fastq.gz` (246,637,171 raw B) | **81,940,062 B** = 5.3289 bits/base (FQZ4) | SPRING 85,078,528 B; zstd `-19` 98,851,859 B | **-3.7%** vs SPRING, **-17.11%** vs zstd `-19` |
 | **FASTQ** (high-coverage) | `zymo_gut_200k.fastq.gz` (711,760,223 raw B) | **168,120,059 B** = 4.234 bits/base (FQZ5) | CoLoRd 183,765,606 B; SPRING 207,489,536 B | **-8.51%** vs CoLoRd, **-18.97%** vs SPRING |
 | **FASTQ** (16S amplicon) | `bact_16s_barcode05.fastq` (1,039,248,644 B) | **304,824,907 B** = 4.757 bits/base (FQZ5) | CoLoRd 310,677,652 B; SPRING 348,765,696 B | **-1.88%** vs CoLoRd, **-12.60%** vs SPRING |
-| **FASTQ** (neural quality) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **77,691,641 B** = 5.0526 bits/base (FQZ6) | FQZ5 81,856,090 B; SPRING 85,078,528 B | **-5.09%** vs FQZ5, **-8.68%** vs SPRING |
-| **FASTQ** (neural quality, high-coverage) | `zymo_gut_200k.fastq.gz` (711,760,223 raw B) | **158,086,592 B** = 3.9808 bits/base (FQZ6) | CoLoRd 183,765,606 B; FQZ5 168,120,059 B | **-13.97%** vs CoLoRd, **-5.97%** vs FQZ5 |
-| **FASTQ** (neural quality, 16S amplicon) | `bact_16s_barcode05.fastq` (1,039,248,644 B) | **290,276,587 B** = 4.5303 bits/base (FQZ6) | CoLoRd 310,677,652 B; FQZ5 304,824,907 B | **-6.57%** vs CoLoRd, **-4.77%** vs FQZ5 |
+| **FASTQ** (neural quality) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **77,103,847 B** = 5.0144 bits/base (FQZ9) | FQZ5 81,856,090 B; SPRING 85,078,528 B | **-5.81%** vs FQZ5, **-9.37%** vs SPRING |
+| **FASTQ** (neural quality, high-coverage) | `zymo_gut_200k.fastq.gz` (711,760,223 raw B) | **155,630,021 B** = 3.9190 bits/base (FQZ9) | CoLoRd 183,765,606 B; FQZ5 168,120,059 B | **-15.31%** vs CoLoRd, **-7.43%** vs FQZ5 |
+| **FASTQ** (neural quality, 16S amplicon) | `bact_16s_barcode05.fastq` (1,039,248,644 B) | **287,299,511 B** = 4.4838 bits/base (FQZ9) | CoLoRd 310,677,652 B; FQZ5 304,824,907 B | **-7.52%** vs CoLoRd, **-5.75%** vs FQZ5 |
 | **FASTQ** (`--ref`) | `demo_tumor` FASTQ (480,143,295 B) | **117,395,892 B** = 4.2408 bits/base | gzip `-9` 206,484,804 B | **-43.1%** vs gzip `-9`; 4.09x vs raw |
 | **BAM** (max compression) | `demo_tumor.bam` (207,601,904 B BGZF) | **93,540,363 B** = 3.3334 bits/base (BAMZ v4 `--ref`, 8 MiB blocks) | CRAM v3.1 110,211,169 B; CRAM v3.1 L9 109,816,467 B; BAMZ v3 95,011,691 B | **-15.13%** vs CRAM v3.1, **-1.55%** vs BAMZ v3 |
 | **BAM** (fast path) | `demo_tumor.bam` | **109,754,801 B** = 3.9112 bits/base (BAMZ v1 rANS `--ref`) | CRAM v3.1 L9 109,816,467 B | -0.06% vs CRAM v3.1 L9; decode **222 MB/s 1T / 570 MB/s 4T** |
@@ -142,7 +142,7 @@ gzip -dc corpora/gm24631_271.fastq.gz \
 CLI summary (full reference in [docs/USAGE.md](docs/USAGE.md)):
 
 ```
-ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fqz5|fastq-nn|fqz6|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta]
+ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fqz5|fastq-nn|fqz9|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta]
              [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]
 ontzip dec   [--threads N] [--ref <ref.fa>] [--model <model>] [--json] [in] [out]
 ontzip info  [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>
@@ -187,7 +187,7 @@ are in 0..1 and `--sf-bias-mode` is 0..16. `enc` without `--profile` keeps the l
 `fast`, 8 MiB blocks); `--profile` selects the 4×6 plan in
 [docs/PLATFORM.md](docs/PLATFORM.md). `enc`/`dec`/`table` write file outputs to a sibling temp
 file and rename on success; gzip FASTQ/ONTR inputs are stream-decompressed automatically (not
-with `--ref`, `fastq-cons`, or `fastq-nn`); `fastq-nn` (FQZ6) encodes whole FASTQ files with
+with `--ref`, `fastq-cons`, or `fastq-nn`); `fastq-nn` (FQZ9) encodes whole FASTQ files with
 the built-in gm model or `--model <model.bin>` (decode needs no model file; `--threads` 1..4;
 `--ref`/`--index` rejected); `table` rejects `--threads`, `--ref`, and unknown `--mode` values
 (including `sam`).
@@ -219,7 +219,7 @@ flowchart LR
   `FORMAT_CRAM = 9`), `FASTQ_NN` (12; format ID `FORMAT_FASTQ = 2`), `SIGNAL_SF` (13; SF neural
   signal codec). Signal payload magics: `SEDG`, `SCM1`, `SCM2`, `SCM3`, `SLVL`, `SFSH`, `SDW1`,
   `SFST`, legacy `SKAL`; SF: `SF01` (ONTR), `P5MD`/`SFMD`/`P5SG`/`P5FB` (POD5). FASTQ: `FQZ1`,
-  `FQZ4` v1/v2, `FQZ3`, `FQZ5`, `FQZ6`, `FQZR`, legacy `FQZ2`. FAST5: `F5Z2` (default) /
+  `FQZ4` v1/v2, `FQZ3`, `FQZ5`, `FQZ9`, `FQZR`, legacy `FQZ2` (FQZ6 archives are not decodable). FAST5: `F5Z2` (default) /
   `F5Z3` (SF model embedded). SLOW5/BLOW5: `B5Z2` (default) / `B5Z3` (SF model embedded). POD5:
   `P5MD`/`P5SG`/`P5FB`. BAM: `BAMZ` v1/v4 (v2/v3 blocks are not decodable by v4). CRAM:
   `CRAM` v3 (CRAM v2 codec; blocks store raw CRAM v3.1 chunks, sequential). VCF: `VCF3` v1 /
@@ -236,7 +236,7 @@ flowchart LR
 |---|---|---|---|
 | Raw signal (ONTR/POD5) | `--codec signal`, `signal-scm3`, `signal-scm2`, `signal-scm`, `signal-speed`, `signal-rice`, `signal-levels`, `signal-edge`, `--codec pod5` | SCM3 / SCM2 / SCM1 / SEDG / SFSH / SFST / SLVL / SDW1 | POD5 plasmid **511,722,541 B** (6.2583 b/s, -7.63% vs VBZ); HG002 POD5 **447,939,273 B** at 64M (6.4725 b/s, -6.31% vs VBZ, byte-exact via legacy zstd 1.5.0); ONTR **56,092,001 B** (6.4942 b/s); SCM3/SCM2 v3 kernel decode **345 MB/s 1T** on signal_subset, **250–260 MB/s 1T** on plasmid POD5 (best 299.5 MB/s at load ~12.6); fast path `signal-speed` 602–704 MB/s 1T, 2.64–2.92 GB/s 8T |
 | Raw signal (SF neural) | `--codec signal-sf --model <model.sfm> [--sf-lr F] [--sf-decay F] [--sf-bias-mode N]` | SF01 (ONTR) / P5MD+SFMD+P5SG+P5FB (POD5), codec ID 13 | plasmid POD5 **502,598,132 B** (6.1468 b/s, -9.28% vs VBZ, -1.78% vs SCM3, fast64); ONTR signal_subset **55,681,095 B** (6.4467 b/s, -6.94% vs VBZ, -0.73% vs SCM3, ss_128); model embedded in bitstream; slow (~2–5 MB/s 4T under load) |
-| FASTQ | `--codec fastq`, `fastq-cons` (`fqz5`), `fastq-nn` (`fqz6`), `--ref` | FQZ4 v1/v2, FQZ5, FQZ6, FQZ3, FQZ1, FQZR | gm24631 **81,940,062 B** (5.3289 b/b, -3.7% vs SPRING; FQZ6 **77,691,641 B** = 5.0526 b/b, -5.09% vs FQZ5, -8.68% vs SPRING); zymo **168,120,059 B** (-8.51% vs CoLoRd; FQZ6 **158,086,592 B** = 3.9808 b/b, -13.97% vs CoLoRd); 16S **304,824,907 B** (-1.88% vs CoLoRd; FQZ6 **290,276,587 B** = 4.5303 b/b, -6.57% vs CoLoRd, -4.77% vs FQZ5); FQZ1 8M 87,700,166 B at 424 MB/s 1T |
+| FASTQ | `--codec fastq`, `fastq-cons` (`fqz5`), `fastq-nn` (`fqz9`), `--ref` | FQZ4 v1/v2, FQZ5, FQZ9, FQZ3, FQZ1, FQZR | gm24631 **81,940,062 B** (5.3289 b/b, -3.7% vs SPRING; FQZ9 **77,103,847 B** = 5.0144 b/b, -5.81% vs FQZ5, -9.37% vs SPRING); zymo **168,120,059 B** (-8.51% vs CoLoRd; FQZ9 **155,630,021 B** = 3.9190 b/b, -15.31% vs CoLoRd); 16S **304,824,907 B** (-1.88% vs CoLoRd; FQZ9 **287,299,511 B** = 4.4838 b/b, -7.52% vs CoLoRd, -5.75% vs FQZ5); FQZ1 8M 87,700,166 B at 424 MB/s 1T |
 | Aligned reads | `--codec bam`, `--codec bam2`, `--codec cram`, `--ref` | BAMZ v1 rANS (fast), BAMZ v4 learned quality + B4 global AUX/dedupe (max), native CRAM v3.1 (v2 codec) | tumor **93,540,363 B** (-15.13% vs CRAM v3.1, -1.55% vs BAMZ v3; 8 MiB blocks); v1 rANS 109,754,801 B at 222 MB/s 1T / 570 MB/s 4T; CRAM tumor 109,229,271 B container (-0.89% vs samtools), normal 47,818,130 B (-0.80%), demo 39,451,705 B (-26.86%); level 6 default, level 9 optional via native API |
 | Variants | `--codec vcf` | VCF3 columnar range coder (`VCF3` magic, `VCFR` fallback) | GIAB happy **21,033,368 B** container (payload 21,031,080 B; 28.7272 bits/variant, -79.44% vs BGZF, -68.37% vs zstd -19, -0.745% vs VCF2); 64M 20,900,523 B container; SV Tier 1 **10,472,603 B** (-59.31% vs BGZF, -60.69% vs VCF2); SUP **20,641,831 B** (-53.13% vs BGZF, -86.12% vs VCF2); streaming 4T GIAB enc 424.6 / dec 273.8 MB/s. VCF1 archives are not decodable |
 | BED | `--codec bed` | BEDZ v2 columnar rANS (BED3–BED18; plain or gzip/BGZF input) | GIAB BED **10,745,826 B** root ONTZ (BEDZ container 10,745,551 B; -66.09% vs zstd -19, -73.81% vs gzip -9, -5.24% vs v1); BED18 pileup **7,134,583 B** root ONTZ (container 7,133,924 B; -81.56% vs zstd -19, -87.25% vs original BGZF, -32.23% vs v1); 32 MiB default blocks, `--block-size 64M` option; BEDZ v1 archives are not decodable |
@@ -251,7 +251,7 @@ flowchart LR
 src/                  Blood sources: container, streaming pipeline, CLI, codecs
   signal/             SEDG, SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, SKAL; sf/ (SF neural
                       codec wrappers, container, block decode, models/)
-  fastq/              FQZ1, FQZ4 v1/v2, FQZ3, FQZ5, FQZ6 (nn_codec), FQZR, legacy FQZ2
+  fastq/              FQZ1, FQZ4 v1/v2, FQZ3, FQZ5, FQZ9 (nn_codec), FQZR, legacy FQZ2
   bam/                BAMZ v1 (rANS fast path) + BAMZ v4 (learned quality model, B4 container)
   cram/               native CRAM v3.1 stream codec v2 (BAM -> CRAM, SAM output)
   vcf/                VCF3 native VCF codec (VCF3 magic) + VCFR fallback
@@ -266,11 +266,11 @@ src/                  Blood sources: container, streaming pipeline, CLI, codecs
   corpus/             ONTC v1 corpus archive: CDC chunk store, zstd blocks, gzip/BGZF/FASTA
                       recipes, reference store, in-process ONTZ member encode/decode, CLI
   ffi/                thin C11 shims (POD5 reader, zstd, zstd 1.5.0 legacy VBZ, scm_kernel v3,
-                      bamz2, fqz6_qual.c + model/featstate/rc/fqz6_model.h, sf_codec/sf_api,
+                      bamz2, fqz9_qual.c + model/featstate/rc/fqz9_model.h, sf_codec/sf_api,
                       fast5_v2.c, slow5_v2.c, h5scan.c, h5scan_fast5_adapter.c, sf_block_impl.c,
                       vbz_wrap145.c, vbz_wrap148.c, zstd145_lib.c, zstd148_lib.c, corpus_ffi.c)
                       + src/cram C sources
-models/               FQZ6 int8 model files (gm_h320c.bin default, zymo_h320.bin, 16s_h320.bin)
+models/               FQZ9 int8 model files (gm_fast2_dim2n_h192_all.bin default, zymo_fast2_dim2n_h192_all.bin, 16s_fast2x2_h192_all.bin)
 tests/                unit, property, model, fuzz, container, codec edge cases
 tools/                bench harness, conformance runner, corpus tools, build_linux.sh
 experiments/<name>/   isolated prototype packages (own package.blood), never loaded by root
@@ -324,20 +324,22 @@ Parquet+zstd) are documented with exact commands in
 
 - **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 257/257,
   `selftest` 33/33; Wave 3 conformance **97 entries / 48 experiments / 15 corpora all PASS**
-  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2); red team
+  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2/2G3); red team
   **1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps**; fuzzers **21,885 mutations,
-  0 findings** (not rerun for Wave 2E/2F/2G1/2G2). Final build (Blood v0.0.25, Wave 2G2):
-  `build/ontzip` 8,389,027 B (sha256 `c0854b8f…`); `build/ontzip-linux` 8,324,464 B static
-  x86-64 ELF (sha256 `9ae4a9bf…`).
+  0 findings** (not rerun for Wave 2E/2F/2G1/2G2/2G3). Final build (Blood v0.0.25, Wave 2G3):
+  `build/ontzip` 8,471,587 B (sha256 `00b40cf0…`); `build/ontzip-linux` 8,409,968 B static
+  x86-64 ELF (sha256 `0d4fc637…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
   on FASTQ) are not physically reachable on these corpora and were not met. Measured gains are
   **-6.3% to -7.6% vs VBZ / -5.4% to -7.6% vs FLAC -8** on signal (HG002 POD5 -6.31% / -5.54%
   at 64M; plasmid -7.63% / -7.56%) and **-17.1% vs zstd -19 / -3.7% vs SPRING** on FASTQ. The
   free-side-info signal noise floor is 5.11–5.17 bits/sample; the best causal codec is 6.4918
   bits/sample.
-- **Speed trade-offs:** FQZ4 (cm) runs at 3.3–4.0 MB/s; FQZ5 at 3.9–5.4 MB/s; FQZ6
-  (`fastq-nn`) at ~0.7–1.3 MB/s 4T encode/decode with whole-file memory (peak RSS 1.32 GB /
-  0.92 GB on gm, 3.93 GB / 2.30 GB on zymo, 5.23 GB / 1.15 GB on 16S); BAMZ v4 at
+- **Speed trade-offs:** FQZ4 (cm) runs at 3.3–4.0 MB/s; FQZ5 at 3.9–5.4 MB/s; FQZ9
+  (`fastq-nn`) at 0.961/1.071 MB/s 4T on gm, 1.305/1.407 on
+  zymo, 0.990/1.112 on 16S (whole-file memory; peak RSS 1.29 GB (1,292,320,768 B) /
+  0.91 GB (914,046,976 B) on gm, 3.93 GB (3,925,458,944 B) / 2.34 GB (2,339,258,368 B) on zymo, 4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B) on
+  16S; measured under host load 34–38); BAMZ v4 at
   ~0.29 MB/s 4T encode / 0.37 MB/s 4T decode on tumor under host load 25–35 (1,335 s enc /
   1,023 s dec for 382 MB raw BAM); SF neural signal at 2.5–4.7 MB/s 4T under load (fast64 plasmid 3.1 / 2.9 MB/s,
   ss_128 signal_subset 4.7 / 4.6 MB/s, chrom_128 2.9 / 2.5 MB/s); SCM3/SCM2 decode is **345 MB/s 1T** on
@@ -360,7 +362,14 @@ Parquet+zstd) are documented with exact commands in
   decode reads the embedded model; `info --deep` is rejected for SF containers; block-level
   `decode_into` decodes only SF01 block 0; `verify`/random access are not supported for
   multi-block SF containers; POD5 SF `info` `raw_bytes` is the sum of block raw lengths, not
-  the original POD5 size. FAST5/SLOW5/BLOW5 codecs are whole-file and sequential-only: ONTZ
+  the original POD5 size. FQZ9 (`fastq-nn`, codec 12) replaces FQZ6: FQZ6 archives are not decodable (magic `FQZ9`,
+  registry format_version 2); it requires 4-line FASTQ with UUID headers, rejects gzip input
+  (pipe `gzip -dc`), `--ref`, and `--index`, is sequential-only, and quality bytes must lie in
+  the model alphabet (mismatched model fails cleanly with `CodecError.Invalid` and no output
+  file; root CLI exit 1). The default model is embedded (`models/gm_fast2_dim2n_h192_all.bin`);
+  `--model` selects `zymo_fast2_dim2n_h192_all.bin` or `16s_fast2x2_h192_all.bin` (FQZ8 fast2
+  models also load). The model container is zstd -19 (no liblzma), +3,877 / +2,379 / +5,049 B
+  vs the handoff's xz -9e archives. FAST5/SLOW5/BLOW5 codecs are whole-file and sequential-only: ONTZ
   blocks are STORE chunks of the inner F5Z2/F5Z3 or B5Z2/B5Z3 stream (mapping A), `--index` and
   `--ref` are rejected, and `info` `raw_bytes` reports the inner stream size rather than the
   original file size; SF variants require `--model` for encode/bench and embed the model in the
@@ -371,6 +380,18 @@ Parquet+zstd) are documented with exact commands in
   macOS only (Linux returns unsupported), and archive methods 4/6/7 and tok3 arith are rejected
   cleanly; CRAM encode requires a BAM file path and `--ref`, decode requires `--ref`, and CRAM
   containers are sequential (no record-level random access).
+- **FQZ9 fastq-nn (Wave 2G3):** codec 12 (`--codec fastq-nn`, alias `fqz9`) now uses the FQZ9
+  coder: FQZ5 header/sequence sections plus a learned int8 embedding-MLP quality model (160
+  causal features, dim2n embeddings D=560 fast2 / D=578 fast2x2, 6-bit embedding quantization,
+  T balanced read groups with independent range-coder streams, T = clamped `--threads` 1..4).
+  Container mapping A unchanged (STORE chunks of the archive, default 8 MiB). Results: gm
+  **77,103,847 B** container (archive 77,103,159 B, 5.0144 b/b, -5.81% vs FQZ5, -9.37% vs
+  SPRING, -22.00% vs zstd -19, -587,794 B vs FQZ6 container); zymo **155,630,021 B** (archive
+  155,628,757 B, 3.9190 b/b, -7.43% vs FQZ5, -15.31% vs CoLoRd, -2,456,571 B vs FQZ6); 16S
+  **287,299,511 B** (archive 287,297,223 B, 4.4838 b/b, -5.75% vs FQZ5, -7.52% vs CoLoRd,
+  -2,977,076 B vs FQZ6); all SHA-256 verified, `verify` 10/10, 19/19, 35/35. FQZ8 fast2 model
+  sanity passed; mismatched model rejected cleanly. FQZ6 archives are not decodable; old FQZ6
+  models removed. `tests/fastq_nn_tests.blood` and `src/io.blood` selftest updated.
 - **Platform v2 (Wave 2G2):** `.oidx` v2 adds per-record offsets and region summaries
   (`index build --index full|coarse|none`; default auto = full BAM, coarse VCF), POD5 read-id
   lookup from the P5MD skeleton table (only when `n_reads == n_records`), and opt-in FQZ5

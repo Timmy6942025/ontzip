@@ -2340,3 +2340,61 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   format_version checks. Full suite **242/242** (vcf_tests 14, bed_tests 20, cram_tests 4),
   selftest **33/33**; `blood check` ok; `blood lint` 0 findings; `blood build -o build/ontzip`
   ok; `make linux` ok. Conformance/red-team/fuzz suites were not rerun for Wave 2G1.
+
+### 12.9 Wave 2G3 — FQZ9 fastq-nn codec integration
+
+- **Codec swap.** Replaced root codec 12 FQZ6 with FQZ9 from the Wave 3 FQZ9 handoff:
+  `src/ffi/fqz6_qual.c` -> `src/ffi/fqz9_qual.c`, `src/ffi/fqz6_model.h` ->
+  `src/ffi/fqz9_model.h`, and `src/ffi/model.h`/`featstate.h`/`rc.h` updated to the FQZ9
+  versions (FQ8M/FQ7M model loader with 4 layers and 192 max features, 160 causal features,
+  64-bit range coder with 20-bit totals). `fqz9_qual.c` drops the experiment's xz helpers
+  (`fqz9_xz_compress`/`fqz9_xz_decompress`/`fqz9_cpu_ns`) and liblzma include; the root archive
+  keeps the zstd -19 model container (`[u32 raw_len LE][zstd frame]`) for the Linux static
+  build. Added `fqz9_default_model_len`/`fqz9_default_model_copy` embedding
+  `models/gm_fast2_dim2n_h192_all.bin` (503,093 B raw) in `src/ffi/fqz9_model.h`. Added
+  `model_free` and bounds checks to `model.h` (D/H/Hpad <= 4096, nfeat <= 192, fidx < 160,
+  embedding bytes <= 64 MiB, gmean lengths <= 65536, xbuf end <= Dpad) so malformed embedded
+  models fail cleanly instead of over-allocating or reading out of bounds, plus scalar
+  `dot4_*` fallbacks in the non-NEON branch so `make linux` (x86-64) compiles (the experiment
+  header only defined them under `__ARM_NEON`).
+- **Blood/CLI wiring.** `src/bam/zstd.blood` FFI declarations renamed `fqz6_*` -> `fqz9_*`
+  (still extending the existing `ontzip.bam.zstd.ZstdC` service); `package.blood` c_sources and
+  FFI symbols updated. `src/fastq/nn_codec.blood`: `NN_MAGIC = b"FQZ9"`, version 1, same
+  section layout and mapping A container (STORE chunks of the archive, default 8 MiB, footer
+  index); `qcap = total_bases * 2 + 65536 * T` for the T streams. `src/platform/registry.blood`:
+  codec 12 payload magic `FQZ9`, format_version 2, MagicDef `FQZ9` version 1; `src/platform/
+  info.blood` reports `format.payload_magic=FQZ9`; `src/io.blood` alias `fqz6` -> `fqz9`,
+  selftest magic check `FQZ9`, help text updated; `src/corpus/archive.blood` alias updated.
+  FQZ6 archives are not decodable (magic replaced by FQZ9; documented like VCF1/BEDZ v1/BAMZ
+  v2-v3 version bumps). Models in `models/`: `gm_fast2_dim2n_h192_all.bin` (503,093 B),
+  `zymo_fast2_dim2n_h192_all.bin` (487,298 B), `16s_fast2x2_h192_all.bin` (486,782 B); old
+  `gm_h320c.bin`/`zymo_h320.bin`/`16s_h320.bin` removed.
+- **Model container deviation.** Root keeps zstd -19 instead of the handoff's xz -9e: gm
+  342,289 B vs xz 338,412 (+3,877), zymo 327,147 vs 324,768 (+2,379), 16s 325,421 vs 320,372
+  (+5,049). Root archive sizes are 77,103,159 / 155,628,757 / 287,297,223 B vs handoff xz
+  archives 77,099,282 / 155,626,378 / 287,292,174 B; ONTZ containers add 48 + 64 × blocks bytes
+  (10 / 19 / 35 blocks) = 77,103,847 / 155,630,021 / 287,299,511 B.
+- **Results (root CLI, 4T, 8 MiB chunks).** gm24631: **77,103,847 B** container (5.0144 b/b,
+  3.199x; -5.81% vs FQZ5 81,856,090, -9.37% vs SPRING 85,078,528, -22.00% vs zstd -19,
+  -30.81% vs gzip -9; enc 256.6 s (0.961 MB/s, RSS 1.29 GB (1,292,320,768 B)), dec
+  230.3 s (1.071 MB/s, RSS 0.91 GB (914,046,976 B)); SHA-256 `417e1b94…` match; verify
+  10/10, info --deep 3,886 records / 123,012,560 bases). zymo: **155,630,021 B** (3.9190 b/b,
+  4.573x; -7.43% vs FQZ5 168,120,059, -15.31% vs CoLoRd 183,765,606, -24.99% vs SPRING
+  207,489,536, -27.55% vs zstd -19, -43.08% vs gzip -9; enc 545.6 s (1.305
+  MB/s, RSS 3.93 GB (3,925,458,944 B)), dec 505.8 s (1.407 MB/s, RSS
+  2.34 GB (2,339,258,368 B)); SHA-256 `4fb5bda6…` match; verify 19/19). 16S: **287,299,511 B** (4.4838
+  b/b, 3.617x; -5.75% vs FQZ5 304,824,907, -7.52% vs CoLoRd 310,677,652, -17.62% vs SPRING
+  348,765,696, -28.41% vs zstd -19, -42.90% vs gzip -9; enc 1049.3 s (0.990
+  MB/s, RSS 4.42 GB (4,420,730,880 B)), dec 934.2 s (1.112 MB/s, RSS 3.13 GB (3,130,064,896 B));
+  SHA-256 `d8ea3349…` match; verify 35/35). Quality coder bits/qual unchanged from the handoff:
+  gm 3.3126, zymo 3.4753, 16S 3.6370. FQZ8 fast2 model sanity: `gm_fast2_h192_all.bin`
+  encodes/decodes `sample.fastq` byte-exactly under the FQZ9 coder. Mismatched model: 16S
+  model on the gm sample fails cleanly with `CodecError.Invalid { reason: quality byte outside
+  model alphabet }` and no output file (root CLI exit 1 per its documented codec-error
+  contract; the standalone FQZ9 experiment CLI exits 3).
+- **Tests/gates.** `tests/fastq_nn_tests.blood` updated for `FQZ9` magic, new model filenames,
+  and `fqz9` alias; `src/io.blood` selftest magic check updated to `FQZ9`. Full suite
+  **257/257**, selftest **33/33**; `blood check` ok; `blood lint` 0 findings; `blood build -o
+  build/ontzip` ok; `make linux` ok. Final binaries: `build/ontzip` 8,471,587 B sha256
+  `00b40cf0…`; `build/ontzip-linux` 8,409,968 B static x86-64 ELF sha256
+  `0d4fc637…`. Conformance/red-team/fuzz suites were not rerun for Wave 2G3.

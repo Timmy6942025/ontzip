@@ -308,7 +308,7 @@ pub fn parse_codec_spec(s: str) -> (u8, Option<u8>) fails { UsageError } {
         (ontzip.codec.CODEC_POD5, .Some(ontzip.codec.SIGNAL_MODE_MAX))
     } else if s == "fastq-cons" || s == "fqz5" {
         (ontzip.codec.CODEC_FASTQ, .Some(ontzip.codec.FASTQ_MODE_CONS))
-    } else if s == "fqz6" {
+    } else if s == "fqz9" {
         (ontzip.codec.CODEC_FASTQ_NN, .None)
     } else if s == "fast5" {
         (ontzip.codec.CODEC_FAST5, .Some(ontzip.codec.SIGNAL_MODE_MAX))
@@ -1667,7 +1667,7 @@ pub fn encode_gzip_auto(move src: Source, move sink: Sink, move prefix: std.byte
     (st, gfmt, codec, signal_mode, block_size)
 }
 
-/// Encode a whole FASTQ input as an FQZ6 archive wrapped in an ONTZ container
+/// Encode a whole FASTQ input as an FQZ9 archive wrapped in an ONTZ container
 /// (file codec CODEC_FASTQ_NN, CODEC_STORE chunks of the archive, footer index).
 pub fn encode_nn_stream(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, model_path: str, threads: u64, block_size: u32) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     defer src.close()
@@ -4288,7 +4288,7 @@ pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontz
     let parch = ontzip.platform.profiles.resolve(ontzip.platform.profiles.PROFILE_ARCHIVE, ontzip.codec.FORMAT_FASTQ, false, 4)
     selftest_check("profile archive fastq plan", parch.verify_after_encode && parch.build_record_index && parch.block_size == 67_108_864, mut st)
     let defs = ontzip.platform.registry.codec_defs()
-    selftest_check("registry codecs", defs.len() == 13 && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_VCF, "VCF3") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_CRAM, "CRAM") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FASTQ_NN, "FQZ6") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FAST5, "F5Z2") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FAST5, "F5Z3") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SLOW5, "B5Z2") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SLOW5, "B5Z3"), mut st)
+    selftest_check("registry codecs", defs.len() == 13 && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_VCF, "VCF3") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_CRAM, "CRAM") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FASTQ_NN, "FQZ9") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FAST5, "F5Z2") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FAST5, "F5Z3") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SLOW5, "B5Z2") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SLOW5, "B5Z3"), mut st)
     selftest_check("registry compat", ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 2) == "ok" && ontzip.platform.registry.compat(1, ontzip.codec.CODEC_VCF, "VCF3", 1) == "ok" && ontzip.platform.registry.compat(1, ontzip.codec.CODEC_CRAM, "CRAM", 3) == "ok" && ontzip.platform.registry.compat(2, 0, "", 1) == "unsupported" && ontzip.platform.registry.compat(1, 99, "", 1) == "unsupported", mut st)
     selftest_check("cram codec mapping", ontzip.codec.codec_from_name("cram") == .Some(ontzip.codec.CODEC_CRAM) && ontzip.codec.format_name(ontzip.codec.FORMAT_CRAM) == "cram" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_CRAM) == ontzip.codec.FORMAT_CRAM && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_CRAM) == ontzip.codec.CODEC_CRAM, mut st)
     selftest_check("fastq-nn codec mapping", ontzip.codec.codec_from_name("fastq-nn") == .Some(ontzip.codec.CODEC_FASTQ_NN) && ontzip.codec.codec_name(ontzip.codec.CODEC_FASTQ_NN) == "fastq-nn" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_FASTQ_NN) == ontzip.codec.FORMAT_FASTQ && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_FASTQ) == ontzip.codec.CODEC_FASTQ, mut st)
@@ -4521,7 +4521,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("notes:")
     std.sys.Stdio.eprintln("  - file outputs are written to a sibling temp file and renamed on success; failed enc/dec/table leaves no partial output")
     std.sys.Stdio.eprintln("  - gzip FASTQ/ONTR inputs are auto-decompressed (not with --ref, fastq-cons, or fastq-nn; pipe gzip -dc for those)")
-    std.sys.Stdio.eprintln("  - fastq-nn (FQZ6) encodes whole FASTQ files with the built-in gm model or --model <model.bin>; decode needs no model file; --threads 1..4")
+    std.sys.Stdio.eprintln("  - fastq-nn (FQZ9) encodes whole FASTQ files with the built-in gm model or --model <model.bin>; decode needs no model file; --threads 1..4")
     std.sys.Stdio.eprintln("  - --ref is valid for FASTQ, BAM/BAM2, and CRAM encode; CRAM decode requires --ref; incompatible --codec/--ref combinations are rejected")
     std.sys.Stdio.eprintln("  - CRAM encode requires a BAM file path and --ref; CRAM input is decode-only (dec --ref); CRAM decode supports methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); methods 4/6/7 and tok3 arith are not decoded")
     std.sys.Stdio.eprintln("  - signal-sf encode requires --model <model.sfm> and ONTR or POD5 file input; decode reads the embedded model and needs no --model; --sf-lr/--sf-decay are in 0..1 and --sf-bias-mode is 0..16")

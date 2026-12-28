@@ -1,9 +1,10 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-28, Wave 2G2). Describes the landed ONTZ v1
+Status: final implementation reference (2026-12-28, Wave 2G3). Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
-(`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, streaming pipeline, memory
-behaviour, and error handling. Every number here was measured on the corpus in
+(`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, FQZ9 fastq-nn codec (codec 12,
+payload magic `FQZ9`, registry format_version 2), streaming pipeline, memory behaviour, and
+error handling. Every number here was measured on the corpus in
 [BENCHMARKS.md](BENCHMARKS.md); the hypothesis ledger is [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## 1. Overview
@@ -129,7 +130,7 @@ and `src/fastq/codec.blood` dispatch on payload magic so `dec` needs no codec fl
 | 9 | SLOW5 | `B5Z2`, `B5Z3` | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); sequential |
 | 10 | BED | `BEDZ` | BEDZ v2 native BED/BED.gz codec (rich models, derived rules); format ID `FORMAT_BED = 8` |
 | 11 | CRAM | `CRAM` | native CRAM v3.1 v2 stream (BAM -> CRAM, SAM output); format ID `FORMAT_CRAM = 9` |
-| 12 | FASTQ_NN | `FQZ6` | FQZ6 neural-quality FASTQ archive; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A); sequential |
+| 12 | FASTQ_NN | `FQZ9` | FQZ9 neural-quality FASTQ archive; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A); sequential |
 | 13 | SIGNAL_SF | `SF01`, `P5MD`, `SFMD`, `P5SG`, `P5FB` | SF neural signal codec (ONTR + POD5); format ID `FORMAT_GENERIC = 0` |
 
 `FileCodec = u8 where self <= 13 || self == 255`, `BlockCodec = u8 where self <= 13`, and
@@ -204,25 +205,29 @@ BAM SHA-256 `a1258890…` matches handoff target, `samtools view` matches origin
 Handoff 32 MB-block reference sizes: 93,539,649 / 42,464,759 / 31,230,367 B (tumor / normal /
 demo); normal/demo not rerun on root.
 
-### 3.6 FQZ6 dispatch
+### 3.6 FQZ9 dispatch
 
-`--codec fastq-nn` (alias `fqz6`) writes container codec ID `FASTQ_NN = 12`, format ID
-`FORMAT_FASTQ = 2`, payload magic `FQZ6`, sequential. `src/fastq/nn_codec.blood` builds a
-whole-file archive (magic `FQZ6`, version 1, varints, FQZ5 tokenized header + raw SMix sequence
-+ learned int8 embedding-MLP quality coder + zstd -19 model section) and wraps it in ONTZ
-mapping A: blocks are `CODEC_STORE` chunks of the archive (chunk size = `block_size`, default
-8 MiB), flags 0, `raw_len = comp_len = chunk len`, `raw_crc32c = comp_crc32c = CRC32C(chunk)`,
-`raw_xxh64 = XXH64(chunk)`, footer index. Decode concatenates the STORE chunks and decodes the
-archive. Default model `models/gm_h320c.bin` is embedded in C (`src/ffi/fqz6_model.h`); `--model`
-selects `models/zymo_h320.bin` or `models/16s_h320.bin`. Quality coder: `src/ffi/fqz6_qual.c`
-with `model.h`/`featstate.h`/`rc.h`; T = clamped `--threads` 1..4 is stored in the archive and
-used by decode. Whole-file in memory; `--ref`/`--index` rejected; gzip input rejected (pipe
-`gzip -dc`); `build_record_index` rejects codec 12 (`Unsupported`); `Reader.read_range` rejects
-codec 12 (`Invalid`); `verify` verifies STORE chunks then decodes the archive (`raw_bytes` =
-decoded FASTQ length); `info --deep` decodes the archive for FASTQ `records`/`bases` and reports
-`format.payload_magic=FQZ6`, `codec_counts.fastq_nn` (mapping A blocks are STORE, so `store=N`,
-`fastq_nn=0`). Results: gm 77,691,641 B (5.0526 b/b), zymo 158,086,592 B (3.9808 b/b), 16S
-290,276,587 B (4.5303 b/b).
+`--codec fastq-nn` (alias `fqz9`) writes container codec ID `FASTQ_NN = 12`, format ID
+`FORMAT_FASTQ = 2`, payload magic `FQZ9`, sequential. `src/fastq/nn_codec.blood` builds a
+whole-file archive (magic `FQZ9`, version 1, varints, FQZ5 tokenized header + raw SMix sequence
++ learned int8 embedding-MLP quality coder over 160 causal features with dim2n embeddings and
+6-bit per-table embedding quantization, 64-bit range coder with 20-bit frequency totals + zstd
+-19 model section) and wraps it in ONTZ mapping A: blocks are `CODEC_STORE` chunks of the
+archive (chunk size = `block_size`, default 8 MiB), flags 0, `raw_len = comp_len = chunk len`,
+`raw_crc32c = comp_crc32c = CRC32C(chunk)`, `raw_xxh64 = XXH64(chunk)`, footer index. Decode
+concatenates the STORE chunks and decodes the archive. Default model
+`models/gm_fast2_dim2n_h192_all.bin` is embedded in C (`src/ffi/fqz9_model.h`, 503,093 B raw);
+`--model` selects `models/zymo_fast2_dim2n_h192_all.bin` or
+`models/16s_fast2x2_h192_all.bin`; FQZ8 fast2 models (same FQ8M format) remain loadable.
+Quality coder: `src/ffi/fqz9_qual.c` with `model.h`/`featstate.h`/`rc.h`; T = clamped
+`--threads` 1..4 is stored in the archive and used by decode. Whole-file in memory;
+`--ref`/`--index` rejected; gzip input rejected (pipe `gzip -dc`); `build_record_index` rejects
+codec 12 (`Unsupported`); `Reader.read_range` rejects codec 12 (`Invalid`); `verify` verifies
+STORE chunks then decodes the archive (`raw_bytes` = decoded FASTQ length); `info --deep`
+decodes the archive for FASTQ `records`/`bases` and reports `format.payload_magic=FQZ9`,
+`codec_counts.fastq_nn` (mapping A blocks are STORE, so `store=N`, `fastq_nn=0`). FQZ6
+archives are not decodable (magic replaced by FQZ9). Results: gm 77,103,847 B (5.0144 b/b),
+zymo 155,630,021 B (3.9190 b/b), 16S 287,299,511 B (4.4838 b/b).
 
 ### 3.7 SF neural signal dispatch
 
@@ -1151,7 +1156,7 @@ Superseded for current builds by Wave 2G1 (§10.8): VCF3 replaces VCF2, BEDZ v2 
   codec IDs 0–7, 10, 11, and 12, payload magics, versions, status, random-access class,
   compatibility policy), `index.blood` (footer block index, `.oidx` sidecar record index,
   `Reader` with `pread` block/range/record/read access, FQZ5 sequential replay,
-  POD5/BAM/BAM2/VCF dispatch, FQZ6 sequential-only rejection),
+  POD5/BAM/BAM2/VCF dispatch, FQZ9 sequential-only rejection),
   `info.blood` (`ontzip.info.v1` JSON + text renderer, shallow/deep inspection, integrity,
   sidecar auto-detection), `recovery.blood` (`ontzip.recovery.v1`, resync on `OBLK`, optional
   rebuild), `api.blood` (encode/decode/verify file/bytes, gzip FASTQ auto-decompression,
@@ -1416,3 +1421,63 @@ historical (BAMZ v4 is current).
   manifest (`.tsv`/`.manifest`/`.list` or `--manifest`) or a list of files with `best` auto
   selection; `corpus info|list|verify|extract|range|ref|selftest` are available. Tests:
   `tests/corpus_tests.blood` (9 tests) and `tests/platform_v2_tests.blood` (5 tests).
+
+### 10.10 Wave 2G3 FQZ9 fastq-nn codec (2026-12-28)
+
+- **Codec 12 swap**: `src/fastq/nn_codec.blood` now emits/reads the FQZ9 archive (magic `FQZ9`,
+  version 1, `NN_MAGIC = b"FQZ9"`), replacing FQZ6. Registry: codec 12 payload magic `FQZ9`,
+  `format_version = 2`, description updated; `MagicDef` `FQZ9` codec_id 12 version 1;
+  `src/platform/info.blood` reports `payload_magic = "FQZ9"`; `src/io.blood` alias `fqz6` ->
+  `fqz9`; `src/corpus/archive.blood` alias `fqz9`. FQZ6 archives are not decodable.
+- **Archive layout**: magic `FQZ9`, version 1, varints `raw_len`, `n_reads`, `total_bases`,
+  `hdr_len`, `seq_len`, `qual_len`, `model_len`; FQZ5 tokenized header section; FQZ5 raw SMix
+  sequence section; learned int8 embedding-MLP quality section (160 causal features, dim2n
+  embeddings D=560 fast2 / D=578 fast2x2, 6-bit per-table embedding quantization, 64-bit range
+  coder with 20-bit frequency totals, alphabet-general K symbols, T balanced read groups with
+  independent streams, T = clamped `--threads` 1..4 stored in the archive); model section
+  `[u32 raw_len LE][zstd -19 frame]`. `nn_codec.blood` sizes the quality buffer as
+  `qcap = total_bases * 2 + 65536 * T`.
+- **C port** (`src/ffi/fqz9_qual.c`, `model.h`, `featstate.h`, `rc.h`, generated
+  `fqz9_model.h` 1,574,095 B from `models/gm_fast2_dim2n_h192_all.bin` 503,093 B): experiment
+  xz helpers and liblzma removed; `fqz9_default_model_len`/`fqz9_default_model_copy` added;
+  `model.h` adds `model_free` and bounds checks (D/H/Hpad <= 4096, nfeat <= 192, fidx < 160,
+  embedding bytes <= 64 MiB, gmean lengths <= 65536, xbuf end <= Dpad) plus scalar `dot4_*`
+  fallbacks in the non-NEON branch so `make linux` (x86-64) compiles. FFI symbols renamed
+  `fqz6_*` -> `fqz9_*` in `package.blood` and `src/bam/zstd.blood` (still extending
+  `ontzip.bam.zstd.ZstdC`); `c_sources` `fqz6_qual.c` -> `fqz9_qual.c`; `fqz6_qual.c` and
+  `fqz6_model.h` deleted.
+- **Models**: `models/gm_fast2_dim2n_h192_all.bin` (503,093 B, default embedded),
+  `models/zymo_fast2_dim2n_h192_all.bin` (487,298 B), `models/16s_fast2x2_h192_all.bin`
+  (486,782 B); old `gm_h320c.bin`/`zymo_h320.bin`/`16s_h320.bin` removed. FQZ8 fast2 models
+  (same FQ8M format) load and round-trip. Mismatched model (16S model on gm sample) fails
+  cleanly with `CodecError.Invalid { reason: quality byte outside model alphabet }` and no
+  output file (root CLI exit 1; standalone experiment CLI exit 3).
+- **Container mapping A unchanged**: ONTZ header codec 12; blocks are `CODEC_STORE` chunks of
+  the archive (chunk size = `block_size`, default 8 MiB), flags 0, `raw_len = comp_len = chunk
+  len`, `raw_crc32c = comp_crc32c = CRC32C(chunk)`, `raw_xxh64 = XXH64(chunk)`, footer index;
+  decode concatenates chunks and decodes the FASTQ. Whole-file in memory; sequential-only
+  (`build_record_index` rejects codec 12 with `Unsupported`, `Reader.read_range` rejects with
+  `Invalid`); `verify` verifies STORE chunks then decodes the archive; `info --deep` decodes
+  the archive for FASTQ `records`/`bases`, reports `payload_magic=FQZ9`, and
+  `codec_counts.fastq_nn` counts block codec 12 (mapping A blocks are STORE, so `store=N`,
+  `fastq_nn=0`).
+- **Results** (root CLI, 4T, 8 MiB chunks, host load 34–38): gm **77,103,847 B** container
+  (archive 77,103,159 B, 10 blocks, 5.0144 b/b, -5.81% vs FQZ5, -9.37% vs SPRING, -22.00% vs
+  zstd -19, -587,794 B vs FQZ6 container; enc 256.6 s / 0.961 MB/s, dec
+  230.3 s / 1.071 MB/s; RSS 1.29 GB (1,292,320,768 B) / 0.91 GB (914,046,976 B); SHA-256
+  `417e1b94…` match; verify 10/10); zymo **155,630,021 B** (archive 155,628,757 B, 19 blocks,
+  3.9190 b/b, -7.43% vs FQZ5, -15.31% vs CoLoRd, -2,456,571 B vs FQZ6; enc 545.6 s /
+  1.305 MB/s, dec 505.8 s / 1.407 MB/s; RSS 3.93 GB (3,925,458,944 B) /
+  2.34 GB (2,339,258,368 B); SHA-256 `4fb5bda6…` match; verify 19/19); 16S **287,299,511 B** (archive
+  287,297,223 B, 35 blocks, 4.4838 b/b, -5.75% vs FQZ5, -7.52% vs CoLoRd, -2,977,076 B vs
+  FQZ6; enc 1049.3 s / 0.990 MB/s, dec 934.2 s / 1.112
+  MB/s; RSS 4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B); SHA-256 `d8ea3349…` match; verify 35/35).
+  Model container zstd -19 (no liblzma): gm 342,289 B vs xz 338,412 (+3,877), zymo 327,147 vs
+  324,768 (+2,379), 16s 325,421 vs 320,372 (+5,049); handoff xz archives were 77,099,282 /
+  155,626,378 / 287,292,174 B. Quality coder bits/qual: gm 3.3126, zymo 3.4753, 16S 3.6370.
+- **Tests/gates**: `tests/fastq_nn_tests.blood` updated (FQZ9 magic, new model paths,
+  `parse_codec_spec("fqz9")`); `src/io.blood` selftest magic check `FQZ9`. `blood check` ok;
+  `blood lint` 0 findings; `blood test` 257/257; `blood build -o build/ontzip` ok; `./build/ontzip
+  selftest` 33/33; `make linux` ok. Final binaries: `build/ontzip` 8,471,587 B sha256
+  `00b40cf0…`; `build/ontzip-linux` 8,409,968 B static x86-64 ELF sha256
+  `0d4fc637…`. Conformance/red-team/fuzz suites were not rerun for Wave 2G3.

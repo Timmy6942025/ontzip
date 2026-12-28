@@ -10,7 +10,9 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 **Wave 2D1 results added 2026-12-28** (`build/ontzip` 5,513,763 B, sha256 `ec496533…`;
 `build/ontzip-linux` 5,248,696 B, sha256 `df8cb277…`; `blood test` 220/220, `selftest` 26/26);
 **Wave 2D2 results added 2026-12-28** (`build/ontzip` 6,059,219 B, sha256 `e99414f3…`;
-`build/ontzip-linux` 5,783,864 B, sha256 `2af98176…`; `blood test` 227/227, `selftest` 29/29).
+`build/ontzip-linux` 5,783,864 B, sha256 `2af98176…`; `blood test` 227/227, `selftest` 29/29);
+**Wave 2G3 results added 2026-12-28** (`build/ontzip` 8,471,587 B, sha256 `00b40cf0…`;
+`build/ontzip-linux` 8,409,968 B, sha256 `0d4fc637…`; `blood test` 257/257, `selftest` 33/33).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
 
@@ -1437,6 +1439,59 @@ numbers for current builds.
   end-derived DNA START, 186,624-ctx DNA, DNA_ALT paired alt column, order-2 DICT, derived
   D_SUB2/D_SUB3/D_PCT, gap mode selection, `RICH_MIN_LINES = 100,000` per block). BEDZ v1
   archives are not decodable by v2 (`BadVersion`).
+
+## Wave 2G3 — FQZ9 fastq-nn codec (2026-12-28)
+
+FQZ9 replaces FQZ6 as root codec 12 (`--codec fastq-nn`, alias `fqz9`, container
+`CODEC_FASTQ_NN = 12`, format `FORMAT_FASTQ = 2`, payload magic `FQZ9`, registry
+format_version 2; `src/fastq/nn_codec.blood`, `src/ffi/fqz9_qual.c` + `model.h`/`featstate.h`/
+`rc.h`/`fqz9_model.h`). Whole-file archive with FQZ5 tokenized header + raw SMix sequence +
+learned int8 embedding-MLP quality coder (160 causal features, dim2n embeddings D=560 fast2 /
+D=578 fast2x2, 6-bit per-table embedding quantization, 64-bit range coder, 20-bit frequency
+totals, T = clamped `--threads` 1..4 stored in the archive) + zstd -19 model section
+(`[u32 raw_len LE][zstd frame]`). Default model `models/gm_fast2_dim2n_h192_all.bin` embedded
+in C (`src/ffi/fqz9_model.h`, 503,093 B raw); `--model` selects
+`models/zymo_fast2_dim2n_h192_all.bin` or `models/16s_fast2x2_h192_all.bin`; FQZ8 fast2 models
+(same FQ8M format) remain loadable. Container mapping A: file codec 12, blocks are
+`CODEC_STORE` chunks of the archive (default 8 MiB), footer index; decode concatenates chunks
+and decodes the FASTQ. Whole-file in memory; sequential-only; FQZ6 archives are not decodable
+(magic replaced by FQZ9).
+
+| Corpus | Raw | FQZ5 | CoLoRd | SPRING | **FQZ9** | Blocks | Enc | Dec | Peak RSS (enc / dec) |
+|---|---:|---:|---:|---:|---:|---:|---|---|---|
+| `gm24631_271.fastq.gz` | 246,637,171 | 81,856,090 | — | 85,078,528 | **77,103,847** (5.0144 b/b, 3.199x) | 10 | 256.6 s (0.961 MB/s) | 230.3 s (1.071 MB/s) | 1.29 GB (1,292,320,768 B) / 0.91 GB (914,046,976 B) |
+| `zymo_gut_200k.fastq.gz` | 711,760,223 | 168,120,059 | 183,765,606 | 207,489,536 | **155,630,021** (3.9190 b/b, 4.573x) | 19 | 545.6 s (1.305 MB/s) | 505.8 s (1.407 MB/s) | 3.93 GB (3,925,458,944 B) / 2.34 GB (2,339,258,368 B) |
+| `bact_16s_barcode05.fastq` | 1,039,248,644 | 304,824,907 | 310,677,652 | 348,765,696 | **287,299,511** (4.4838 b/b, 3.617x) | 35 | 1049.3 s (0.990 MB/s) | 934.2 s (1.112 MB/s) | 4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B) |
+
+- gm: **-5.81% vs FQZ5**, -9.37% vs SPRING, -22.00% vs zstd -19, -30.81% vs gzip -9; SHA-256
+  `417e1b94…` match; `verify` 10/10, `info --deep` 3,886 records / 123,012,560 bases.
+- zymo: **-7.43% vs FQZ5**, -15.31% vs CoLoRd, -24.99% vs SPRING, -27.55% vs zstd -19, -43.08%
+  vs gzip -9; SHA-256 `4fb5bda6…` match; `verify` 19/19 (raw_bytes 711,760,223).
+- 16S: **-5.75% vs FQZ5**, -7.52% vs CoLoRd, -17.62% vs SPRING, -28.41% vs zstd -19, -42.90%
+  vs gzip -9; SHA-256 `d8ea3349…` match; `verify` 35/35 (raw_bytes 1,039,248,644).
+- Model container is zstd -19 instead of the handoff's xz -9e (no liblzma dependency): gm
+  342,289 B vs xz 338,412 (+3,877), zymo 327,147 vs 324,768 (+2,379), 16s 325,421 vs 320,372
+  (+5,049). Root archive sizes 77,103,159 / 155,628,757 / 287,297,223 B vs handoff xz archives
+  77,099,282 / 155,626,378 / 287,292,174 B; ONTZ framing adds 48 + 64 × blocks bytes (688 /
+  1,264 / 2,288 B).
+- Quality coder bits/qual: gm 3.3126, zymo 3.4753, 16S 3.6370 (handoff verified; section sizes
+  unchanged by the zstd model container). Handoff slice speed: FQZ9 is ~1.05x (gm), ~1.13x
+  (zymo), ~1.23x (16S) slower than FQZ8 fast2, i.e. ~1.8x / ~1.8-2.0x / ~1.65-1.86x faster
+  than FQZ6.
+- Commands:
+  ```
+  gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip enc --codec fastq-nn --threads 4 - /tmp/gm.ontz
+  ./build/ontzip dec /tmp/gm.ontz - | shasum -a 256
+  gzip -dc corpora/wave2/zymo_gut_200k.fastq.gz | ./build/ontzip enc --codec fastq-nn --model models/zymo_fast2_dim2n_h192_all.bin --threads 4 - /tmp/zymo.ontz
+  ./build/ontzip enc --codec fastq-nn --model models/16s_fast2x2_h192_all.bin --threads 4 corpora/wave2/bact_16s_barcode05.fastq /tmp/16s.ontz
+  ./build/ontzip verify /tmp/gm.ontz
+  ./build/ontzip info --deep /tmp/gm.ontz
+  ```
+- Limits: 4-line FASTQ with UUID headers (`@<uuid36> key=value ...`), plus line exactly `+`,
+  non-empty sequences, quality bytes inside the model alphabet (gm 34..121 plus 123; zymo/16s
+  34..83); gzip input rejected (pipe `gzip -dc`); `--ref`/`--index` rejected; sequential-only
+  (`index build` rejects codec 12, `get-range` rejects codec 12). FQZ6 archives are not
+  decodable.
 
 ## Notes
 

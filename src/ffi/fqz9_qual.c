@@ -1,4 +1,4 @@
-// FQZ6 neural quality coder: learned embedding-MLP quality model over causal
+// FQZ9 neural quality coder: learned embedding-MLP quality model over causal
 // features, range-coded with a 65536-total frequency table.  Alphabet-general
 // (K symbols, model nout must equal K).  Multi-threaded variant splits reads
 // into T balanced groups, each with its own range-coded stream (independent
@@ -12,9 +12,9 @@
 #include "rc.h"
 #include "model.h"
 #include "featstate.h"
-#include "fqz6_model.h"
+#include "fqz9_model.h"
 
-#define QTOT 65536
+#define QTOT (1u << 20)
 
 static inline uint32_t base_code(uint8_t c) { return c == 'A' ? 0 : c == 'C' ? 1 : c == 'G' ? 2 : 3; }
 
@@ -36,10 +36,10 @@ static void logits_to_freq(const float *logits, int n, const uint32_t *exp_table
         w[k] = exp_table[di]; if (w[k] == 0) w[k] = 1;
         W += w[k];
     }
-    uint64_t invW = (1ULL << 32) / W;
+    uint64_t invW = (1ULL << 52) / W;
     uint32_t sum = 0; int kmax = 0; uint32_t fmax = 0;
     for (int k = 0; k < n; k++) {
-        uint32_t f = (uint32_t)(((uint64_t)w[k] * invW) >> 16);
+        uint32_t f = (uint32_t)(((uint64_t)w[k] * invW) >> 32);
         if (f < 1) f = 1;
         freq[k] = f; sum += f;
         if (f > fmax) { fmax = f; kmax = k; }
@@ -63,30 +63,27 @@ static void logits_to_freq(const float *logits, int n, const uint32_t *exp_table
 
 typedef struct {
     uint32_t exp_table[4096];
-    int8_t *xbuf, *h1buf, *h2buf;
+    int8_t *scratch;
     float logits[256];
     uint32_t freq[256], cum[256];
 } QCtx;
 
 static int qctx_init(QCtx *q, const Model *m) {
     build_exp_table(q->exp_table);
-    q->xbuf = (int8_t*)malloc((size_t)m->Dpad);
-    q->h1buf = (int8_t*)malloc((size_t)m->H1pad);
-    q->h2buf = (int8_t*)malloc((size_t)(m->H2pad > 0 ? m->H2pad : 16));
-    return q->xbuf && q->h1buf && q->h2buf;
+    q->scratch = (int8_t*)malloc((size_t)m->scratch_size);
+    return q->scratch != NULL;
 }
-static void qctx_free(QCtx *q) { free(q->xbuf); free(q->h1buf); free(q->h2buf); }
+static void qctx_free(QCtx *q) { free(q->scratch); }
 
 static int model_alphabet(const Model *m, uint8_t *alphabet, uint8_t *qmap) {
     if (!m->has_alphabet) return 0;
     int K = m->nout;
-    if (K <= 0 || K > 255) return 0;
     memset(qmap, 255, 256);
     for (int i = 0; i < K; i++) { alphabet[i] = m->alphabet[i]; qmap[m->alphabet[i]] = (uint8_t)i; }
     return K;
 }
 
-int64_t fqz6_model_nout(const uint8_t *model_buf, size_t model_len) {
+int64_t fqz9_model_nout(const uint8_t *model_buf, size_t model_len) {
     Model m;
     if (!model_load_buf(&m, model_buf, model_len)) return -1;
     int64_t nout = (int64_t)m.nout;
@@ -94,14 +91,14 @@ int64_t fqz6_model_nout(const uint8_t *model_buf, size_t model_len) {
     return nout;
 }
 
-int64_t fqz6_default_model_len(void) {
-    return (int64_t)sizeof(fqz6_default_model_data);
+int64_t fqz9_default_model_len(void) {
+    return (int64_t)sizeof(fqz9_default_model_data);
 }
 
-int64_t fqz6_default_model_copy(uint8_t *dst, size_t cap) {
-    size_t n = sizeof(fqz6_default_model_data);
+int64_t fqz9_default_model_copy(uint8_t *dst, size_t cap) {
+    size_t n = sizeof(fqz9_default_model_data);
     if (!dst || cap < n) return -1;
-    memcpy(dst, fqz6_default_model_data, n);
+    memcpy(dst, fqz9_default_model_data, n);
     return (int64_t)n;
 }
 
@@ -110,7 +107,7 @@ static int64_t encode_range(const uint8_t *seqs, const uint8_t *quals, const uin
                             size_t r0, size_t r1, uint64_t base_off, const Model *model, const uint8_t *qmap,
                             uint8_t *out, size_t out_cap) {
     QCtx qc;
-    if (!qctx_init(&qc, model)) { qctx_free(&qc); return -4; }
+    if (!qctx_init(&qc, model)) return -4;
     RangeEnc e; rc_enc_init(&e, 1 << 20);
     FeatState st;
     int64_t global_last88 = -1000000;
@@ -119,8 +116,7 @@ static int64_t encode_range(const uint8_t *seqs, const uint8_t *quals, const uin
     int K = model->nout;
     for (size_t r = r0; r < r1; r++) {
         int L = (int)lens[r];
-        if (L <= 0) { free(sbuf); qctx_free(&qc); free(e.out); return -2; }
-        if (L > sbuf_cap) { sbuf_cap = L; sbuf = (uint8_t*)realloc(sbuf, (size_t)L); if (!sbuf) { qctx_free(&qc); free(e.out); return -4; } }
+        if (L > sbuf_cap) { sbuf_cap = L; sbuf = (uint8_t*)realloc(sbuf, (size_t)L); }
         const uint8_t *seq = seqs + base_off;
         const uint8_t *qual = quals + base_off;
         for (int i = 0; i < L; i++) sbuf[i] = (uint8_t)base_code(seq[i]);
@@ -129,7 +125,7 @@ static int64_t encode_range(const uint8_t *seqs, const uint8_t *quals, const uin
         fs_init(&st, sbuf, L, ch, model->gmean5, model->gmean7, -l88, K);
         for (int t = 0; t < L; t++) {
             fs_compute(&st, fv);
-            model_forward(model, fv, qc.logits, qc.xbuf, qc.h1buf, qc.h2buf);
+            model_forward(model, fv, qc.logits, qc.scratch);
             logits_to_freq(qc.logits, model->nout, qc.exp_table, qc.freq, qc.cum);
             int y = qmap[qual[t]];
             rc_encode_freq(&e, qc.cum[y], qc.freq[y], QTOT);
@@ -152,7 +148,7 @@ static int64_t decode_range(const uint8_t *seqs, const uint64_t *lens, const uin
                             size_t r0, size_t r1, uint64_t base_off, const Model *model, const uint8_t *alphabet,
                             const uint8_t *stream, size_t stream_len, uint8_t *out) {
     QCtx qc;
-    if (!qctx_init(&qc, model)) { qctx_free(&qc); return -5; }
+    if (!qctx_init(&qc, model)) return -5;
     RangeDec d; rc_dec_init(&d, stream, stream_len);
     FeatState st;
     int64_t global_last88 = -1000000;
@@ -161,8 +157,7 @@ static int64_t decode_range(const uint8_t *seqs, const uint64_t *lens, const uin
     int K = model->nout;
     for (size_t r = r0; r < r1; r++) {
         int L = (int)lens[r];
-        if (L <= 0) { free(sbuf); qctx_free(&qc); return -2; }
-        if (L > sbuf_cap) { sbuf_cap = L; sbuf = (uint8_t*)realloc(sbuf, (size_t)L); if (!sbuf) { qctx_free(&qc); return -5; } }
+        if (L > sbuf_cap) { sbuf_cap = L; sbuf = (uint8_t*)realloc(sbuf, (size_t)L); }
         const uint8_t *seq = seqs + base_off;
         for (int i = 0; i < L; i++) sbuf[i] = (uint8_t)base_code(seq[i]);
         int ch = (int)chs[r];
@@ -170,7 +165,7 @@ static int64_t decode_range(const uint8_t *seqs, const uint64_t *lens, const uin
         fs_init(&st, sbuf, L, ch, model->gmean5, model->gmean7, -l88, K);
         for (int t = 0; t < L; t++) {
             fs_compute(&st, fv);
-            model_forward(model, fv, qc.logits, qc.xbuf, qc.h1buf, qc.h2buf);
+            model_forward(model, fv, qc.logits, qc.scratch);
             logits_to_freq(qc.logits, model->nout, qc.exp_table, qc.freq, qc.cum);
             uint32_t y = rc_decode_freq(&d, QTOT, qc.cum, qc.freq, model->nout);
             out[base_off + t] = alphabet[y];
@@ -227,20 +222,15 @@ static void *dec_thread(void *arg) {
     return NULL;
 }
 
-int64_t fqz6_qual_encode_mt(const uint8_t *seqs, size_t seqs_len, const uint8_t *quals, size_t quals_len,
+int64_t fqz9_qual_encode_mt(const uint8_t *seqs, size_t seqs_len, const uint8_t *quals, size_t quals_len,
                             const uint64_t *lens, size_t lens_len, const uint32_t *chs, size_t chs_len,
                             uint64_t n, const uint8_t *model_buf, size_t model_len, int64_t nthreads,
                             uint8_t *out, size_t out_cap) {
     (void)seqs_len; (void)quals_len; (void)lens_len; (void)chs_len;
-    if (!seqs || !quals || !lens || !chs || !model_buf || !out || n == 0) return -2;
     Model model;
     if (!model_load_buf(&model, model_buf, model_len)) return -1;
     uint64_t total = 0;
-    for (size_t r = 0; r < n; r++) {
-        if (lens[r] == 0 || lens[r] > 0x7FFFFFFFULL) { model_free(&model); return -2; }
-        if (lens[r] > UINT64_MAX - total) { model_free(&model); return -2; }
-        total += lens[r];
-    }
+    for (size_t r = 0; r < n; r++) total += lens[r];
     uint8_t alphabet[256], qmap[256];
     int K = model_alphabet(&model, alphabet, qmap);
     if (K <= 0 || K > 255) { model_free(&model); return -2; }
@@ -256,6 +246,7 @@ int64_t fqz6_qual_encode_mt(const uint8_t *seqs, size_t seqs_len, const uint8_t 
     out[0] = (uint8_t)K;
     memcpy(out + 1, alphabet, (size_t)K);
     out[1 + K] = (uint8_t)T;
+    // Each thread writes into a temporary buffer; then assemble.
     Job jobs[16];
     pthread_t th[16];
     uint8_t *bufs[16];
@@ -294,13 +285,12 @@ int64_t fqz6_qual_encode_mt(const uint8_t *seqs, size_t seqs_len, const uint8_t 
     return (int64_t)pos;
 }
 
-int64_t fqz6_qual_decode_mt(const uint8_t *seqs, size_t seqs_len, const uint64_t *lens, size_t lens_len,
+int64_t fqz9_qual_decode_mt(const uint8_t *seqs, size_t seqs_len, const uint64_t *lens, size_t lens_len,
                             const uint32_t *chs, size_t chs_len, uint64_t n,
                             const uint8_t *sec, size_t sec_len,
                             const uint8_t *model_buf, size_t model_len, int64_t nthreads,
                             uint8_t *out, size_t out_cap) {
     (void)seqs_len; (void)lens_len; (void)chs_len; (void)nthreads;
-    if (!seqs || !lens || !chs || !sec || !model_buf || !out || n == 0) return -2;
     Model model;
     if (!model_load_buf(&model, model_buf, model_len)) return -1;
     if (sec_len < 2) { model_free(&model); return -2; }
@@ -313,11 +303,7 @@ int64_t fqz6_qual_decode_mt(const uint8_t *seqs, size_t seqs_len, const uint64_t
     size_t hdr = (size_t)(1 + K + 1 + 4 * T);
     if (sec_len < hdr) { model_free(&model); return -2; }
     uint64_t total = 0;
-    for (size_t r = 0; r < n; r++) {
-        if (lens[r] == 0 || lens[r] > 0x7FFFFFFFULL) { model_free(&model); return -2; }
-        if (lens[r] > UINT64_MAX - total) { model_free(&model); return -2; }
-        total += lens[r];
-    }
+    for (size_t r = 0; r < n; r++) total += lens[r];
     if (total > out_cap) { model_free(&model); return -4; }
     size_t bounds[17];
     split_reads(lens, (size_t)n, T, bounds);
@@ -344,20 +330,20 @@ int64_t fqz6_qual_decode_mt(const uint8_t *seqs, size_t seqs_len, const uint64_t
         for (int t = 0; t < T; t++) pthread_create(&th[t], NULL, dec_thread, &jobs[t]);
         for (int t = 0; t < T; t++) pthread_join(th[t], NULL);
     }
-    for (int t = 0; t < T; t++) if (jobs[t].result != 0) { model_free(&model); return -6; }
     model_free(&model);
+    for (int t = 0; t < T; t++) if (jobs[t].result != 0) return -6;
     return (int64_t)total;
 }
 
 // Single-stream compatibility wrappers (T=1).
-int64_t fqz6_qual_encode(const uint8_t *seqs, size_t seqs_len, const uint8_t *quals, size_t quals_len,
+int64_t fqz9_qual_encode(const uint8_t *seqs, size_t seqs_len, const uint8_t *quals, size_t quals_len,
                          const uint64_t *lens, size_t lens_len, const uint32_t *chs, size_t chs_len,
                          uint64_t n, const uint8_t *model_buf, size_t model_len, uint8_t *out, size_t out_cap) {
-    return fqz6_qual_encode_mt(seqs, seqs_len, quals, quals_len, lens, lens_len, chs, chs_len, n, model_buf, model_len, 1, out, out_cap);
+    return fqz9_qual_encode_mt(seqs, seqs_len, quals, quals_len, lens, lens_len, chs, chs_len, n, model_buf, model_len, 1, out, out_cap);
 }
-int64_t fqz6_qual_decode(const uint8_t *seqs, size_t seqs_len, const uint64_t *lens, size_t lens_len,
+int64_t fqz9_qual_decode(const uint8_t *seqs, size_t seqs_len, const uint64_t *lens, size_t lens_len,
                          const uint32_t *chs, size_t chs_len, uint64_t n,
                          const uint8_t *sec, size_t sec_len,
                          const uint8_t *model_buf, size_t model_len, uint8_t *out, size_t out_cap) {
-    return fqz6_qual_decode_mt(seqs, seqs_len, lens, lens_len, chs, chs_len, n, sec, sec_len, model_buf, model_len, 1, out, out_cap);
+    return fqz9_qual_decode_mt(seqs, seqs_len, lens, lens_len, chs, chs_len, n, sec, sec_len, model_buf, model_len, 1, out, out_cap);
 }

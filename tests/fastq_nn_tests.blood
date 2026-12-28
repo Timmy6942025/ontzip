@@ -1,6 +1,6 @@
 namespace ontzip.fastq_nn_tests
 
-// FQZ6 (fastq-nn) tests: archive round-trip, model override, alphabet and
+// FQZ9 (fastq-nn) tests: archive round-trip, model override, alphabet and
 // FASTQ structure validation, container framing (mapping A), corruption and
 // truncation detection, and platform info/verify/index behaviour.
 
@@ -119,7 +119,7 @@ test "fastq-nn round-trip and container layout" {
 test "fastq-nn model override" {
     provide { std.sys.SystemFs, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let raw = make_fastq(12, 777, 35, 45)
-        let model = ontzip.fastq.nn.load_model("models/zymo_h320.bin")?
+        let model = ontzip.fastq.nn.load_model("models/zymo_fast2_dim2n_h192_all.bin")?
         assert model.len() > 100_000
         let archive = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65_536)
         ontzip.fastq.nn.encode_into(raw.view_of(), model.view_of(), 2, mut archive)?
@@ -212,7 +212,7 @@ test "fastq-nn platform info verify and index rejection" {
         assert doc.container.codec_id == ontzip.codec.CODEC_FASTQ_NN
         assert doc.container.codec == "fastq-nn"
         assert doc.format.name == "fastq"
-        assert doc.format.payload_magic == "FQZ6"
+        assert doc.format.payload_magic == "FQZ9"
         assert doc.format.records == .Some(6u64)
         assert doc.format.bases == .Some(310u64)
         assert doc.codec_counts.store == doc.block_count && doc.codec_counts.fastq_nn == 0
@@ -247,16 +247,16 @@ test "fastq-nn platform info verify and index rejection" {
 
 test "fastq-nn cli option validation" {
     let model_bad = try {
-        let _ = ontzip.io.parse_enc_args(["--codec", "fastq", "--model", "models/zymo_h320.bin"])?
+        let _ = ontzip.io.parse_enc_args(["--codec", "fastq", "--model", "models/zymo_fast2_dim2n_h192_all.bin"])?
         false
     } catch {
         ontzip.io.UsageError { .. } => true,
     }
     assert model_bad
-    let (c, m) = ontzip.io.parse_codec_spec("fqz6")?
+    let (c, m) = ontzip.io.parse_codec_spec("fqz9")?
     assert c == ontzip.codec.CODEC_FASTQ_NN && m.is_none()
-    let cfg = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--model", "models/zymo_h320.bin", "--threads", "2"])?
-    assert cfg.codec == ontzip.codec.CODEC_FASTQ_NN && cfg.model == "models/zymo_h320.bin" && cfg.threads == 2
-    let bcfg = ontzip.io.parse_bench_args(["--codec", "fastq-nn", "--model", "models/16s_h320.bin"])?
-    assert bcfg.codec == ontzip.codec.CODEC_FASTQ_NN && bcfg.model == "models/16s_h320.bin"
+    let cfg = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--model", "models/zymo_fast2_dim2n_h192_all.bin", "--threads", "2"])?
+    assert cfg.codec == ontzip.codec.CODEC_FASTQ_NN && cfg.model == "models/zymo_fast2_dim2n_h192_all.bin" && cfg.threads == 2
+    let bcfg = ontzip.io.parse_bench_args(["--codec", "fastq-nn", "--model", "models/16s_fast2x2_h192_all.bin"])?
+    assert bcfg.codec == ontzip.codec.CODEC_FASTQ_NN && bcfg.model == "models/16s_fast2x2_h192_all.bin"
 }
