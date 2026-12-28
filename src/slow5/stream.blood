@@ -1,0 +1,65 @@
+namespace ontzip.slow5.stream
+
+pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    defer sink.close()
+    let data = ontzip.io.read_all_prefixed(move src, move peek)?
+    let out = match ontzip.slow5.codec.decode_container(data.view_of(), threads) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    sink.write_all(out.view_of())?
+    ontzip.io.DecodeStats { raw_bytes: out.len(), comp_bytes: data.len(), blocks: ontzip.fast5.stream.count_blocks(data.view_of()) }
+}
+
+pub fn bench(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let raw = ontzip.io.read_all_input(cfg.input)?
+    let sf = cfg.signal_mode == ontzip.codec.SLOW5_MODE_SF
+    let bs = if cfg.block_size == 0 { 8_388_608 } else { cfg.block_size }
+    let t0 = std.perf.now_ns()
+    let inner1 = match ontzip.slow5.codec.encode_slow5(raw.view_of(), sf, cfg.model, 1, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let c1 = ontzip.fast5.stream.build_container_bytes(ontzip.codec.CODEC_SLOW5, bs, inner1.view_of())?
+    let t1 = std.perf.now_ns()
+    let t2 = std.perf.now_ns()
+    let out1 = match ontzip.slow5.codec.decode_container(c1.view_of(), 1) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let t3 = std.perf.now_ns()
+    let t4 = std.perf.now_ns()
+    let inner2 = match ontzip.slow5.codec.encode_slow5(raw.view_of(), sf, cfg.model, cfg.threads, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let c2 = ontzip.fast5.stream.build_container_bytes(ontzip.codec.CODEC_SLOW5, bs, inner2.view_of())?
+    let t5 = std.perf.now_ns()
+    let t6 = std.perf.now_ns()
+    let out2 = match ontzip.slow5.codec.decode_container(c2.view_of(), cfg.threads) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let t7 = std.perf.now_ns()
+    let ok1 = out1.len() == raw.len() && std.bytes.eq(out1, raw)
+    let ok2 = out2.len() == raw.len() && std.bytes.eq(out2, raw)
+    let same_container = std.bytes.eq(c1, c2)
+    let rt_str = if ok1 && ok2 && same_container { "OK" } else { "FAIL" }
+    let blocks = ontzip.fast5.stream.count_blocks(c1.view_of())
+    let out = ""
+    out.push("bench: ${cfg.input}\n")
+    out.push("codec: ${ontzip.codec.codec_name(cfg.codec)} (requested)\n")
+    out.push("signal_mode: ${ontzip.codec.signal_mode_name(cfg.signal_mode)}\n")
+    out.push("block_size: ${bs}\n")
+    out.push("blocks: $blocks\n")
+    out.push("raw_bytes: ${raw.len()}\n")
+    out.push("container_bytes: ${c1.len()}\n")
+    out.push("ratio: ${ontzip.io.fmt_ratio(raw.len(), c1.len())}x\n")
+    out.push("codec_blocks: store=$blocks signal=0 fastq=0 delta=0\n")
+    out.push("single_thread: enc ${ontzip.io.fmt_mbps(raw.len(), t1 - t0)} MB/s, dec ${ontzip.io.fmt_mbps(raw.len(), t3 - t2)} MB/s\n")
+    out.push("multi_thread (${cfg.threads}): enc ${ontzip.io.fmt_mbps(raw.len(), t5 - t4)} MB/s, dec ${ontzip.io.fmt_mbps(raw.len(), t7 - t6)} MB/s\n")
+    out.push("peak_rss: ${ontzip.io.fmt_mb(std.perf.peak_rss_bytes() ?? 0)} MB\n")
+    out.push("round_trip: $rt_str (CRC32C + XXH64 + memcmp)\n")
+    std.sys.Stdio.write_out(out)?
+    if ok1 && ok2 && same_container { 0 } else { 1 }
+}

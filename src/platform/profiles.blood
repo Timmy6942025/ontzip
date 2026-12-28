@@ -160,6 +160,18 @@ pub fn resolve(profile: u8, format: u8, has_ref: bool, threads_in: u64) -> Plan 
             // Native POD5 with SCM3 64 MiB: smallest, 10 blocks on chrom_acc_576.
             plan(profile, format, ontzip.codec.CODEC_POD5, ontzip.codec.SIGNAL_MODE_MAX, 67_108_864, threads)
         }
+    } else if format == ontzip.codec.FORMAT_FAST5 {
+        if profile == PROFILE_FAST || profile == PROFILE_BALANCED {
+            plan(profile, format, ontzip.codec.CODEC_FAST5, ontzip.codec.SIGNAL_MODE_MAX, 8_388_608, threads)
+        } else {
+            plan(profile, format, ontzip.codec.CODEC_FAST5, ontzip.codec.SIGNAL_MODE_MAX, 67_108_864, threads)
+        }
+    } else if format == ontzip.codec.FORMAT_SLOW5 {
+        if profile == PROFILE_FAST || profile == PROFILE_BALANCED {
+            plan(profile, format, ontzip.codec.CODEC_SLOW5, ontzip.codec.SIGNAL_MODE_MAX, 8_388_608, threads)
+        } else {
+            plan(profile, format, ontzip.codec.CODEC_SLOW5, ontzip.codec.SIGNAL_MODE_MAX, 67_108_864, threads)
+        }
     } else {
         // Generic bytes: DELTA with STORE fallback (auto).
         if profile == PROFILE_FAST {
@@ -199,6 +211,10 @@ fn format_label(f: u8) -> str {
         "bed"
     } else if f == ontzip.codec.FORMAT_CRAM {
         "cram"
+    } else if f == ontzip.codec.FORMAT_FAST5 {
+        "fast5"
+    } else if f == ontzip.codec.FORMAT_SLOW5 {
+        "slow5"
     } else {
         "generic"
     }
@@ -231,6 +247,10 @@ fn plan_codec_name(p: Plan) -> str {
         "bed"
     } else if p.codec == ontzip.codec.CODEC_CRAM {
         "cram"
+    } else if p.codec == ontzip.codec.CODEC_FAST5 {
+        if p.signal_mode == ontzip.codec.FAST5_MODE_SF { "fast5-sf" } else { "fast5" }
+    } else if p.codec == ontzip.codec.CODEC_SLOW5 {
+        if p.signal_mode == ontzip.codec.SLOW5_MODE_SF { "slow5-sf" } else { "slow5" }
     } else if p.codec == ontzip.codec.CODEC_AUTO {
         "auto"
     } else {

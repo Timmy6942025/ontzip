@@ -1,0 +1,191 @@
+namespace ontzip.fast5_slow5_tests
+
+// FAST5 (F5Z2/F5Z3) and SLOW5/BLOW5 (B5Z2/B5Z3) codec integration tests:
+// registry mapping, CLI round-trips, info/verify/bench, auto-detection,
+// SF model handling, multi-block containers, and usage rejections.
+
+const MODEL_FAST64: str = "src/signal/sf/models/model_fast64.sfm"
+
+priv fn read_file(path: str) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let v = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return std.bytes.Bytes.new() }
+    std.bytes.Bytes.from_vec(move v)
+}
+
+test "fast5 slow5 codec registry and mapping" {
+    assert ontzip.codec.codec_from_name("fast5") == .Some(ontzip.codec.CODEC_FAST5)
+    assert ontzip.codec.codec_from_name("fast5-sf") == .Some(ontzip.codec.CODEC_FAST5)
+    assert ontzip.codec.codec_from_name("slow5") == .Some(ontzip.codec.CODEC_SLOW5)
+    assert ontzip.codec.codec_from_name("slow5-sf") == .Some(ontzip.codec.CODEC_SLOW5)
+    assert ontzip.codec.codec_from_name("blow5") == .Some(ontzip.codec.CODEC_SLOW5)
+    assert ontzip.codec.codec_from_name("blow5-sf") == .Some(ontzip.codec.CODEC_SLOW5)
+    assert ontzip.codec.codec_name(ontzip.codec.CODEC_FAST5) == "fast5"
+    assert ontzip.codec.codec_name(ontzip.codec.CODEC_SLOW5) == "slow5"
+    assert ontzip.codec.format_name(ontzip.codec.FORMAT_FAST5) == "fast5"
+    assert ontzip.codec.format_name(ontzip.codec.FORMAT_SLOW5) == "slow5"
+    assert ontzip.codec.format_from_codec(ontzip.codec.CODEC_FAST5) == ontzip.codec.FORMAT_FAST5
+    assert ontzip.codec.format_from_codec(ontzip.codec.CODEC_SLOW5) == ontzip.codec.FORMAT_SLOW5
+    assert ontzip.codec.codec_for_format(ontzip.codec.FORMAT_FAST5) == ontzip.codec.CODEC_FAST5
+    assert ontzip.codec.codec_for_format(ontzip.codec.FORMAT_SLOW5) == ontzip.codec.CODEC_SLOW5
+    assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FAST5, "F5Z2")
+    assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FAST5, "F5Z3")
+    assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SLOW5, "B5Z2")
+    assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SLOW5, "B5Z3")
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FAST5, "F5Z2", 2) == "ok"
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FAST5, "F5Z3", 3) == "ok"
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SLOW5, "B5Z2", 2) == "ok"
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SLOW5, "B5Z3", 3) == "ok"
+    assert ontzip.platform.registry.random_access_class(ontzip.codec.CODEC_FAST5, "F5Z2") == "sequential"
+    assert ontzip.platform.registry.random_access_class(ontzip.codec.CODEC_SLOW5, "B5Z2") == "sequential"
+    let defs = ontzip.platform.registry.codec_defs()
+    assert defs.len() == 13
+}
+
+test "fast5 cli roundtrip info verify bench sf and rejections" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+        let td = std.test.TempDir.with_prefix("ontzip-fast5") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let f5_path = "tests/fixtures/fast5/ssm1.fast5"
+        let raw = read_file(f5_path)
+        assert raw.len() > 0
+        let enc_path = std.path.join(td.path(), "ssm1.ontz")
+        assert ontzip.io.run(["enc", "--codec", "fast5", f5_path.clone(), enc_path.clone()]) == 0
+        let enc = read_file(enc_path)
+        let fh = ontzip.container.FileHeader.decode(enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh.codec == ontzip.codec.CODEC_FAST5
+        let bh = ontzip.container.BlockHeader.decode(enc.view_of()[16..56]) ?? { assert false; return }
+        assert bh.codec == ontzip.codec.CODEC_STORE
+        assert bh.raw_len == bh.comp_len
+        let cl = bh.comp_len.to_u64()
+        let pay = enc.view_of()[56..56 + cl]
+        assert pay.len() >= 8 && pay[0] == 'F' && pay[1] == '5' && pay[2] == 'Z' && pay[3] == '2'
+        let dec_path = std.path.join(td.path(), "ssm1.dec.fast5")
+        assert ontzip.io.run(["dec", enc_path.clone(), dec_path.clone()]) == 0
+        assert std.bytes.eq(read_file(dec_path), raw)
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["info", enc_path.clone()]) == 0
+        let info_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert info_s.contains("codec: fast5 (8)")
+        assert info_s.contains("format: fast5")
+        assert info_s.contains("payload_magics: F5Z2=1")
+        assert info_s.contains("access=sequential")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["verify", enc_path.clone()]) == 0
+        let verify_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert verify_s.contains("ok: true")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["bench", "--codec", "fast5", f5_path.clone()]) == 0
+        let bench_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert bench_s.contains("codec: fast5 (requested)")
+        assert bench_s.contains("round_trip: OK")
+        // multi-block container (55 blocks at 1024 B)
+        let mb_path = std.path.join(td.path(), "ssm1.mb.ontz")
+        assert ontzip.io.run(["enc", "--codec", "fast5", "--block-size", "1024", f5_path.clone(), mb_path.clone()]) == 0
+        let mb = read_file(mb_path)
+        let mb_fh = ontzip.container.FileHeader.decode(mb.view_of()[0..16]) ?? { assert false; return }
+        assert mb_fh.codec == ontzip.codec.CODEC_FAST5 && mb_fh.block_size == 1024
+        let mb_dec = std.path.join(td.path(), "ssm1.mb.dec.fast5")
+        assert ontzip.io.run(["dec", mb_path.clone(), mb_dec.clone()]) == 0
+        assert std.bytes.eq(read_file(mb_dec), raw)
+        // auto-detect
+        let auto_path = std.path.join(td.path(), "ssm1.auto.ontz")
+        assert ontzip.io.run(["enc", "--codec", "auto", f5_path.clone(), auto_path.clone()]) == 0
+        let auto = read_file(auto_path)
+        let auto_fh = ontzip.container.FileHeader.decode(auto.view_of()[0..16]) ?? { assert false; return }
+        assert auto_fh.codec == ontzip.codec.CODEC_FAST5
+        // SF variant emits F5Z3 and decodes without --model
+        let sf_path = std.path.join(td.path(), "ssm1.sf.ontz")
+        assert ontzip.io.run(["enc", "--codec", "fast5-sf", "--model", MODEL_FAST64, f5_path.clone(), sf_path.clone()]) == 0
+        let sf = read_file(sf_path)
+        let sf_bh = ontzip.container.BlockHeader.decode(sf.view_of()[16..56]) ?? { assert false; return }
+        let sf_cl = sf_bh.comp_len.to_u64()
+        let sf_pay = sf.view_of()[56..56 + sf_cl]
+        assert sf_pay.len() >= 8 && sf_pay[0] == 'F' && sf_pay[1] == '5' && sf_pay[2] == 'Z' && sf_pay[3] == '3'
+        let sf_dec = std.path.join(td.path(), "ssm1.sf.dec.fast5")
+        assert ontzip.io.run(["dec", sf_path.clone(), sf_dec.clone()]) == 0
+        assert std.bytes.eq(read_file(sf_dec), raw)
+        // rejections
+        let bad = std.path.join(td.path(), "bad.ontz")
+        assert ontzip.io.run(["enc", "--codec", "fast5", "--index", f5_path.clone(), bad.clone()]) == 2
+        assert !(std.sys.Fs.exists(bad) ?? true)
+        assert ontzip.io.run(["enc", "--codec", "fast5", "--model", MODEL_FAST64, f5_path.clone(), bad.clone()]) == 2
+        assert ontzip.io.run(["enc", "--codec", "fast5-sf", f5_path.clone(), bad.clone()]) == 2
+        assert ontzip.io.run(["enc", "--codec", "fast5", "--ref", "tests/fixtures/cram/ref.fa", f5_path.clone(), bad.clone()]) == 2
+        assert ontzip.io.run(["enc", "--codec", "fast5", "--signal-mode", "fast", f5_path.clone(), bad.clone()]) == 2
+    }
+}
+
+test "slow5 blow5 cli roundtrip info verify bench sf and rejections" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+        let td = std.test.TempDir.with_prefix("ontzip-slow5") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let s5_path = "tests/fixtures/slow5/exp_1_lossless.slow5"
+        let raw = read_file(s5_path)
+        assert raw.len() > 0
+        let enc_path = std.path.join(td.path(), "exp.ontz")
+        assert ontzip.io.run(["enc", "--codec", "slow5", s5_path.clone(), enc_path.clone()]) == 0
+        let enc = read_file(enc_path)
+        let fh = ontzip.container.FileHeader.decode(enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh.codec == ontzip.codec.CODEC_SLOW5
+        let bh = ontzip.container.BlockHeader.decode(enc.view_of()[16..56]) ?? { assert false; return }
+        assert bh.codec == ontzip.codec.CODEC_STORE
+        assert bh.raw_len == bh.comp_len
+        let cl = bh.comp_len.to_u64()
+        let pay = enc.view_of()[56..56 + cl]
+        assert pay.len() >= 8 && pay[0] == 'B' && pay[1] == '5' && pay[2] == 'Z' && pay[3] == '2'
+        let dec_path = std.path.join(td.path(), "exp.dec.slow5")
+        assert ontzip.io.run(["dec", enc_path.clone(), dec_path.clone()]) == 0
+        assert std.bytes.eq(read_file(dec_path), raw)
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["info", enc_path.clone()]) == 0
+        let info_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert info_s.contains("codec: slow5 (9)")
+        assert info_s.contains("format: slow5")
+        assert info_s.contains("payload_magics: B5Z2=1")
+        assert info_s.contains("access=sequential")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["verify", enc_path.clone()]) == 0
+        let verify_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert verify_s.contains("ok: true")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["bench", "--codec", "slow5", s5_path.clone()]) == 0
+        let bench_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert bench_s.contains("codec: slow5 (requested)")
+        assert bench_s.contains("round_trip: OK")
+        // SF variant emits B5Z3 and decodes without --model
+        let sf_path = std.path.join(td.path(), "exp.sf.ontz")
+        assert ontzip.io.run(["enc", "--codec", "slow5-sf", "--model", MODEL_FAST64, s5_path.clone(), sf_path.clone()]) == 0
+        let sf = read_file(sf_path)
+        let sf_bh = ontzip.container.BlockHeader.decode(sf.view_of()[16..56]) ?? { assert false; return }
+        let sf_cl = sf_bh.comp_len.to_u64()
+        let sf_pay = sf.view_of()[56..56 + sf_cl]
+        assert sf_pay.len() >= 8 && sf_pay[0] == 'B' && sf_pay[1] == '5' && sf_pay[2] == 'Z' && sf_pay[3] == '3'
+        let sf_dec = std.path.join(td.path(), "exp.sf.dec.slow5")
+        assert ontzip.io.run(["dec", sf_path.clone(), sf_dec.clone()]) == 0
+        assert std.bytes.eq(read_file(sf_dec), raw)
+        // BLOW5 input (zstd + svb-zd) and auto-detect
+        let b5_path = "tests/fixtures/slow5/exp_1_lossless_zstd_svb_v0.2.0.blow5"
+        let b5_raw = read_file(b5_path)
+        assert b5_raw.len() > 0
+        let b5_enc = std.path.join(td.path(), "exp.b5.ontz")
+        assert ontzip.io.run(["enc", "--codec", "blow5", b5_path.clone(), b5_enc.clone()]) == 0
+        let b5 = read_file(b5_enc)
+        let b5_fh = ontzip.container.FileHeader.decode(b5.view_of()[0..16]) ?? { assert false; return }
+        assert b5_fh.codec == ontzip.codec.CODEC_SLOW5
+        let b5_dec = std.path.join(td.path(), "exp.b5.dec.blow5")
+        assert ontzip.io.run(["dec", b5_enc.clone(), b5_dec.clone()]) == 0
+        assert std.bytes.eq(read_file(b5_dec), b5_raw)
+        let auto_path = std.path.join(td.path(), "exp.auto.ontz")
+        assert ontzip.io.run(["enc", "--codec", "auto", b5_path.clone(), auto_path.clone()]) == 0
+        let auto = read_file(auto_path)
+        let auto_fh = ontzip.container.FileHeader.decode(auto.view_of()[0..16]) ?? { assert false; return }
+        assert auto_fh.codec == ontzip.codec.CODEC_SLOW5
+        // rejections
+        let bad = std.path.join(td.path(), "bad.ontz")
+        assert ontzip.io.run(["enc", "--codec", "slow5", "--index", s5_path.clone(), bad.clone()]) == 2
+        assert !(std.sys.Fs.exists(bad) ?? true)
+        assert ontzip.io.run(["enc", "--codec", "slow5", "--model", MODEL_FAST64, s5_path.clone(), bad.clone()]) == 2
+        assert ontzip.io.run(["enc", "--codec", "slow5-sf", s5_path.clone(), bad.clone()]) == 2
+        assert ontzip.io.run(["enc", "--codec", "slow5", "--ref", "tests/fixtures/cram/ref.fa", s5_path.clone(), bad.clone()]) == 2
+        assert ontzip.io.run(["enc", "--codec", "slow5", "--signal-mode", "fast", s5_path.clone(), bad.clone()]) == 2
+    }
+}

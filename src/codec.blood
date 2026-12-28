@@ -8,6 +8,8 @@ pub const CODEC_POD5: u8 = 4
 pub const CODEC_BAM: u8 = 5
 pub const CODEC_VCF: u8 = 6
 pub const CODEC_BAM2: u8 = 7
+pub const CODEC_FAST5: u8 = 8
+pub const CODEC_SLOW5: u8 = 9
 pub const CODEC_BED: u8 = 10
 pub const CODEC_CRAM: u8 = 11
 pub const CODEC_FASTQ_NN: u8 = 12
@@ -24,6 +26,8 @@ pub const SIGNAL_MODE_EDGE: u8 = 6
 pub const SIGNAL_MODE_SCM2: u8 = 7
 pub const SIGNAL_MODE_SCM3: u8 = 8
 pub const FASTQ_MODE_CONS: u8 = 200
+pub const FAST5_MODE_SF: u8 = 201
+pub const SLOW5_MODE_SF: u8 = 202
 
 pub const FORMAT_GENERIC: u8 = 0
 pub const FORMAT_ONTR: u8 = 1
@@ -33,6 +37,8 @@ pub const FORMAT_BAM: u8 = 4
 pub const FORMAT_VCF: u8 = 5
 pub const FORMAT_BED: u8 = 8
 pub const FORMAT_CRAM: u8 = 9
+pub const FORMAT_FAST5: u8 = 10
+pub const FORMAT_SLOW5: u8 = 11
 
 /// Failure type shared by every block codec.
 @derive(Eq, Show)
@@ -74,6 +80,10 @@ pub fn codec_from_name(name: str) -> Option<u8> {
         .Some(CODEC_FASTQ_NN)
     } else if name == "signal-sf" || name == "sf" {
         .Some(CODEC_SIGNAL_SF)
+    } else if name == "fast5" || name == "fast5-sf" {
+        .Some(CODEC_FAST5)
+    } else if name == "slow5" || name == "blow5" || name == "slow5-sf" || name == "blow5-sf" {
+        .Some(CODEC_SLOW5)
     } else {
         .None
     }
@@ -122,6 +132,10 @@ pub fn signal_mode_name(mode: u8) -> str {
         "scm2"
     } else if mode == SIGNAL_MODE_SCM3 {
         "scm3"
+    } else if mode == FAST5_MODE_SF {
+        "fast5-sf"
+    } else if mode == SLOW5_MODE_SF {
+        "slow5-sf"
     } else {
         "max"
     }
@@ -152,6 +166,10 @@ pub fn codec_name(id: u8) -> str {
         "fastq-nn"
     } else if id == CODEC_SIGNAL_SF {
         "signal-sf"
+    } else if id == CODEC_FAST5 {
+        "fast5"
+    } else if id == CODEC_SLOW5 {
+        "slow5"
     } else if id == CODEC_AUTO {
         "auto"
     } else {
@@ -185,6 +203,10 @@ pub fn format_name(format: u8) -> str {
         "bed"
     } else if format == FORMAT_CRAM {
         "cram"
+    } else if format == FORMAT_FAST5 {
+        "fast5"
+    } else if format == FORMAT_SLOW5 {
+        "slow5"
     } else {
         "generic"
     }
@@ -207,6 +229,10 @@ pub fn format_from_codec(codec: u8) -> u8 {
         FORMAT_CRAM
     } else if codec == CODEC_SIGNAL_SF {
         FORMAT_GENERIC
+    } else if codec == CODEC_FAST5 {
+        FORMAT_FAST5
+    } else if codec == CODEC_SLOW5 {
+        FORMAT_SLOW5
     } else {
         FORMAT_GENERIC
     }
@@ -227,6 +253,10 @@ pub fn codec_for_format(format: u8) -> u8 {
         CODEC_BED
     } else if format == FORMAT_CRAM {
         CODEC_CRAM
+    } else if format == FORMAT_FAST5 {
+        CODEC_FAST5
+    } else if format == FORMAT_SLOW5 {
+        CODEC_SLOW5
     } else {
         CODEC_DELTA
     }
@@ -525,6 +555,10 @@ pub fn auto_preferred(format: u8) -> u8 {
         CODEC_FASTQ
     } else if format == FORMAT_BED {
         CODEC_BED
+    } else if format == FORMAT_FAST5 {
+        CODEC_FAST5
+    } else if format == FORMAT_SLOW5 {
+        CODEC_SLOW5
     } else {
         CODEC_DELTA
     }

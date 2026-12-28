@@ -1,0 +1,130 @@
+namespace ontzip.fast5.stream
+
+pub fn count_blocks(data: [u8]) -> u64 {
+    let at: u64 = 16
+    let n: u64 = 0
+    while at + 40 <= data.len() {
+        if !std.bytes.eq(data[at..at + 4], ontzip.container.BLOCK_MAGIC) { break }
+        let cl = ontzip.container.read_u32_le(data, at + 16).to_u64()
+        if at + 40 + cl > data.len() { break }
+        at += 40 + cl
+        n += 1
+    }
+    n
+}
+
+pub fn build_container_bytes(codec: u8, block_size: u32, inner: [u8]) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+    let out = std.bytes.Bytes.with_capacity(inner.len() + 4096)
+    let fh = ontzip.container.FileHeader.make(codec, ontzip.container.FLAG_INDEX, block_size)?
+    fh.encode(mut out)
+    let entries = Vec.new()
+    let chunk = block_size.to_u64()
+    let off: u64 = 0
+    let seq: u32 = 0
+    while off < inner.len() {
+        let len = std.num.min(chunk, inner.len() - off)
+        let chunk_sl = inner[off..off + len]
+        let raw_len = len.to_u32()
+        let raw_crc = ontzip.checksum.crc32c(chunk_sl)
+        let raw_xxh = ontzip.checksum.xxh64_default(chunk_sl)
+        let rl = ontzip.container.RawLen.check(raw_len) ?? { fail .TooLarge }
+        let cl = ontzip.container.CompLen.check(raw_len) ?? { fail .TooLarge }
+        let bh = ontzip.container.BlockHeader {
+            codec: ontzip.container.BlockCodec(0),
+            flags: 0,
+            hdr_len: ontzip.container.HdrLen(40),
+            seq: seq,
+            raw_len: rl,
+            comp_len: cl,
+            raw_crc32c: raw_crc,
+            comp_crc32c: raw_crc,
+            raw_xxh64: raw_xxh,
+        }
+        let block_off = out.len()
+        bh.encode(mut out)
+        out.push_bytes(chunk_sl)
+        entries.push(ontzip.container.IndexEntry { offset: block_off, comp_len: raw_len, raw_len: raw_len, raw_crc32c: raw_crc, codec: 0, flags: 0 })
+        off += len
+        seq += 1
+    }
+    let total_len = out.len() + ontzip.container.footer_len(entries.len())
+    ontzip.container.encode_footer(entries, total_len, mut out)
+    out
+}
+
+pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    defer sink.close()
+    let data = ontzip.io.read_all_prefixed(move src, move peek)?
+    let out = match ontzip.fast5.codec.decode_container(data.view_of(), threads) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    sink.write_all(out.view_of())?
+    ontzip.io.DecodeStats { raw_bytes: out.len(), comp_bytes: data.len(), blocks: count_blocks(data.view_of()) }
+}
+
+pub fn bench(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let raw = ontzip.io.read_all_input(cfg.input)?
+    let stdin_input = cfg.input == "-" || cfg.input == ""
+    let scan_path = if stdin_input {
+        let tmp = "/tmp/ontzip-f5-bench-${std.perf.now_ns()}.fast5"
+        std.sys.Fs.write_atomic(tmp, raw.view_of())?
+        tmp
+    } else {
+        cfg.input.clone()
+    }
+    defer {
+        if stdin_input {
+            std.sys.Fs.remove_tree(scan_path) ?? ()
+        }
+    }
+    let sf = cfg.signal_mode == ontzip.codec.FAST5_MODE_SF
+    let bs = if cfg.block_size == 0 { 8_388_608 } else { cfg.block_size }
+    let t0 = std.perf.now_ns()
+    let inner1 = match ontzip.fast5.codec.encode_fast5(raw.view_of(), scan_path, sf, cfg.model, 1, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let c1 = build_container_bytes(ontzip.codec.CODEC_FAST5, bs, inner1.view_of())?
+    let t1 = std.perf.now_ns()
+    let t2 = std.perf.now_ns()
+    let out1 = match ontzip.fast5.codec.decode_container(c1.view_of(), 1) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let t3 = std.perf.now_ns()
+    let t4 = std.perf.now_ns()
+    let inner2 = match ontzip.fast5.codec.encode_fast5(raw.view_of(), scan_path, sf, cfg.model, cfg.threads, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let c2 = build_container_bytes(ontzip.codec.CODEC_FAST5, bs, inner2.view_of())?
+    let t5 = std.perf.now_ns()
+    let t6 = std.perf.now_ns()
+    let out2 = match ontzip.fast5.codec.decode_container(c2.view_of(), cfg.threads) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let t7 = std.perf.now_ns()
+    let ok1 = out1.len() == raw.len() && std.bytes.eq(out1, raw)
+    let ok2 = out2.len() == raw.len() && std.bytes.eq(out2, raw)
+    let same_container = std.bytes.eq(c1, c2)
+    let rt_str = if ok1 && ok2 && same_container { "OK" } else { "FAIL" }
+    let blocks = count_blocks(c1.view_of())
+    let out = ""
+    out.push("bench: ${cfg.input}\n")
+    out.push("codec: ${ontzip.codec.codec_name(cfg.codec)} (requested)\n")
+    out.push("signal_mode: ${ontzip.codec.signal_mode_name(cfg.signal_mode)}\n")
+    out.push("block_size: ${bs}\n")
+    out.push("blocks: $blocks\n")
+    out.push("raw_bytes: ${raw.len()}\n")
+    out.push("container_bytes: ${c1.len()}\n")
+    out.push("ratio: ${ontzip.io.fmt_ratio(raw.len(), c1.len())}x\n")
+    out.push("codec_blocks: store=$blocks signal=0 fastq=0 delta=0\n")
+    out.push("single_thread: enc ${ontzip.io.fmt_mbps(raw.len(), t1 - t0)} MB/s, dec ${ontzip.io.fmt_mbps(raw.len(), t3 - t2)} MB/s\n")
+    out.push("multi_thread (${cfg.threads}): enc ${ontzip.io.fmt_mbps(raw.len(), t5 - t4)} MB/s, dec ${ontzip.io.fmt_mbps(raw.len(), t7 - t6)} MB/s\n")
+    out.push("peak_rss: ${ontzip.io.fmt_mb(std.perf.peak_rss_bytes() ?? 0)} MB\n")
+    out.push("round_trip: $rt_str (CRC32C + XXH64 + memcmp)\n")
+    std.sys.Stdio.write_out(out)?
+    if ok1 && ok2 && same_container { 0 } else { 1 }
+}

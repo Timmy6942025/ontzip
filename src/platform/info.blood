@@ -140,6 +140,10 @@ fn format_label(f: u8) -> str {
         "bed"
     } else if f == ontzip.codec.FORMAT_CRAM {
         "cram"
+    } else if f == ontzip.codec.FORMAT_FAST5 {
+        "fast5"
+    } else if f == ontzip.codec.FORMAT_SLOW5 {
+        "slow5"
     } else {
         "generic"
     }
@@ -178,6 +182,10 @@ pub fn container_format(r: ontzip.platform.index.Reader) -> u8 needs { std.sys.F
         ontzip.codec.FORMAT_POD5
     } else if codec == ontzip.codec.CODEC_CRAM {
         ontzip.codec.FORMAT_CRAM
+    } else if codec == ontzip.codec.CODEC_FAST5 {
+        ontzip.codec.FORMAT_FAST5
+    } else if codec == ontzip.codec.CODEC_SLOW5 {
+        ontzip.codec.FORMAT_SLOW5
     } else if codec == ontzip.codec.CODEC_AUTO && r.entries.len() > 0 {
         let (bh0, c0) = r.read_frame(0)?
         let m = ontzip.platform.registry.payload_magic(bh0.codec, c0.view_of())
@@ -364,11 +372,12 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
                 if mut_ok {
                     let mb = std.bytes.Bytes.with_capacity(5)
                     let mn = std.sys.Fs.read_at(fd, e.offset + 40, 5, mut mb)?
+                    let magic_codec: u8 = if codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 { codec } else { e.codec }
                     if mn >= 4 {
-                        mut_magic = ontzip.platform.registry.payload_magic(e.codec, mb.view_of())
+                        mut_magic = ontzip.platform.registry.payload_magic(magic_codec, mb.view_of())
                     }
                     if mn >= 5 {
-                        mut_ver = ontzip.platform.registry.payload_version(e.codec, mb.view_of())
+                        mut_ver = ontzip.platform.registry.payload_version(magic_codec, mb.view_of())
                     }
                 }
             },
@@ -377,7 +386,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         if !mut_ok {
             block_headers_ok = false
         }
-        let ra = ontzip.platform.registry.random_access_class(e.codec, mut_magic)
+        let ra = if codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 { "sequential" } else { ontzip.platform.registry.random_access_class(e.codec, mut_magic) }
         blocks.push(InfoBlock {
             seq: seq.to_u32(),
             offset: e.offset,
@@ -489,7 +498,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         payload_magic: if codec == ontzip.codec.CODEC_FASTQ_NN { "FQZ6" } else if blocks.len() > 0 { blocks[0].payload_magic.clone() } else { "" },
         container_codec_id: codec,
         container_codec: ontzip.codec.codec_name(codec).clone(),
-        records: if deep && fmt != ontzip.codec.FORMAT_CRAM { .Some(deep_records) } else { .None },
+        records: if deep && fmt != ontzip.codec.FORMAT_CRAM && fmt != ontzip.codec.FORMAT_FAST5 && fmt != ontzip.codec.FORMAT_SLOW5 { .Some(deep_records) } else { .None },
         bases: if deep && (fmt == ontzip.codec.FORMAT_FASTQ || fmt == ontzip.codec.FORMAT_BAM) { .Some(deep_bases) } else { .None },
         samples: if deep && (fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_POD5) { .Some(deep_samples) } else { .None },
         reads: if deep && (fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_POD5) { .Some(deep_reads) } else { .None },

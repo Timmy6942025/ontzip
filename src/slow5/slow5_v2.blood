@@ -1,0 +1,114 @@
+namespace ontzip.slow5
+
+priv fn err_text(buf: [u8; 256]) -> str {
+    let n: u64 = 0
+    while n < 256 && buf[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(buf[0..n]) catch { std.Malformed { .. } => "slow5 error" }
+}
+
+pub fn zstd_compress_into(src: [u8], level: i32, mut out: std.bytes.Bytes) -> Result<u64, str> needs { ontzip.signal.scm3.ScmC } {
+    let bound = ontzip.signal.scm3.ScmC.s5_zstd_bound(src.len())
+    let cap = if bound == 0 { 1 } else { bound }
+    let tmp: Vec<u8> = Vec.filled(cap, 0u8)
+    let sl = tmp.items.slice_mut(0, cap)
+    let err: [u8; 256] = [0; 256]
+    let n = ontzip.signal.scm3.ScmC.s5_zstd_compress(src, mut sl, level, mut err)
+    if n < 0 { return .Err(err_text(err)) }
+    let nu = n.to_u64()
+    out.push_bytes(tmp.view_of()[0..nu])
+    .Ok(nu)
+}
+
+pub fn zstd_decompress_into(src: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> Result<u64, str> needs { ontzip.signal.scm3.ScmC } {
+    let cap = if raw_len == 0 { 1 } else { raw_len }
+    let tmp: Vec<u8> = Vec.filled(cap, 0u8)
+    let sl = tmp.items.slice_mut(0, raw_len)
+    let err: [u8; 256] = [0; 256]
+    let n = ontzip.signal.scm3.ScmC.s5_zstd_decompress(src, mut sl, mut err)
+    if n < 0 { return .Err(err_text(err)) }
+    if n.to_u64() != raw_len { return .Err("zstd length mismatch") }
+    out.push_bytes(tmp.view_of()[0..raw_len])
+    .Ok(raw_len)
+}
+
+pub fn zstd_frame_size(src: [u8]) -> i64 needs { ontzip.signal.scm3.ScmC } {
+    ontzip.signal.scm3.ScmC.s5_zstd_frame_size(src)
+}
+
+pub fn zlib_uncompressed_size(src: [u8]) -> i64 needs { ontzip.signal.scm3.ScmC } {
+    ontzip.signal.scm3.ScmC.s5_zlib_uncompressed_size(src)
+}
+
+pub fn zlib_decompress_into(src: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> Result<u64, str> needs { ontzip.signal.scm3.ScmC } {
+    let cap = if raw_len == 0 { 1 } else { raw_len }
+    let tmp: Vec<u8> = Vec.filled(cap, 0u8)
+    let sl = tmp.items.slice_mut(0, raw_len)
+    let err: [u8; 256] = [0; 256]
+    let n = ontzip.signal.scm3.ScmC.s5_zlib_decompress(src, mut sl, mut err)
+    if n < 0 { return .Err(err_text(err)) }
+    if n.to_u64() != raw_len { return .Err("zlib length mismatch") }
+    out.push_bytes(tmp.view_of()[0..raw_len])
+    .Ok(raw_len)
+}
+
+pub fn zlib_compress_into(src: [u8], level: i32, mut out: std.bytes.Bytes) -> Result<u64, str> needs { ontzip.signal.scm3.ScmC } {
+    let cap = src.len() + src.len() / 2 + 65536
+    let tmp: Vec<u8> = Vec.filled(cap, 0u8)
+    let sl = tmp.items.slice_mut(0, cap)
+    let err: [u8; 256] = [0; 256]
+    let n = ontzip.signal.scm3.ScmC.s5_zlib_compress(src, mut sl, level, mut err)
+    if n < 0 { return .Err(err_text(err)) }
+    let nu = n.to_u64()
+    out.push_bytes(tmp.view_of()[0..nu])
+    .Ok(nu)
+}
+
+pub fn svb_zd_decode_into(src: [u8], mut out: [u8]) -> Result<u64, str> needs { ontzip.signal.scm3.ScmC } {
+    let err: [u8; 256] = [0; 256]
+    let n = ontzip.signal.scm3.ScmC.s5_svb_zd_decode(src, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn svb_zd_encode_into(raw: [u8], mut out: [u8]) -> Result<u64, str> needs { ontzip.signal.scm3.ScmC } {
+    let err: [u8; 256] = [0; 256]
+    let n = ontzip.signal.scm3.ScmC.s5_svb_zd_encode(raw, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn format_i16_csv_into(raw: [u8], n_samples: u64, mut out: [u8]) -> Result<u64, str> needs { ontzip.signal.scm3.ScmC } {
+    let err: [u8; 256] = [0; 256]
+    let n = ontzip.signal.scm3.ScmC.s5_format_i16_csv(raw, n_samples, mut out, mut err)
+    if n < 0 { .Err(err_text(err)) } else { .Ok(n.to_u64()) }
+}
+
+pub fn parse_i16_csv_into(text: [u8], mut out: [u8]) -> Result<(u64, u64), str> needs { ontzip.signal.scm3.ScmC } {
+    let err: [u8; 256] = [0; 256]
+    let r = ontzip.signal.scm3.ScmC.s5_parse_i16_csv(text, mut out, mut err)
+    if r < 0 { return .Err(err_text(err)) }
+    let u = r.to_u64()
+    let samples = u >> 32
+    let bytes = u & 0xffffffff
+    .Ok((samples, bytes))
+}
+
+pub fn crc32c(data: [u8]) -> u32 needs { ontzip.signal.scm3.ScmC } {
+    ontzip.signal.scm3.ScmC.s5_crc32c(data)
+}
+
+pub fn hash128(data: [u8]) -> (u64, u64) needs { ontzip.signal.scm3.ScmC } {
+    let h: [u8; 16] = [0; 16]
+    ontzip.signal.scm3.ScmC.s5_hash128(data, mut h)
+    let h1: u64 = 0
+    let h2: u64 = 0
+    let i: u64 = 0
+    while i < 8 {
+        h1 |= h[i].to_u64() << (i * 8)
+        h2 |= h[i + 8].to_u64() << (i * 8)
+        i += 1
+    }
+    (h1, h2)
+}
+
+pub fn peak_rss_kb() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    ontzip.signal.scm3.ScmC.s5_peak_rss_kb()
+}

@@ -42,6 +42,23 @@ const S3_NMODES: u64 = 6
 const S3_MODE_NCTX: [u64; 6] = [1080, 360, 240, 120, 540, 600]
 const S3_TBL_EST: [u64; 6] = [35000, 16000, 11000, 7400, 24000, 22000]
 
+@repr(C) @derive(Copy)
+pub struct ChunkInfo {
+    pub file_offset: u64
+    pub stored_len: u32
+    pub raw_len: u32
+    pub samples: u32
+    pub filter_id: u32
+    pub filter_mask: u32
+    pub cd0: u32
+    pub cd1: u32
+    pub cd2: u32
+    pub cd3: u32
+    pub cd_n: u32
+    pub flags: u32
+    pub reserved: u32
+}
+
 shareable extern service ScmC {
     fn build_merged(mut merged: [u64], fc: [u64], clut: [u8], nctx: u64) -> () = "scm_build_merged"
     fn build_merged_b(mut merged: [u64], fc: [u64], clut: [u8], nctx: u64, bshift: u32) -> () = "scm_build_merged_b"
@@ -79,6 +96,40 @@ shareable extern service ScmC {
     fn sf_last_enc_ms() -> i64 = "sf_last_enc_ms"
     fn sf_last_dec_ms() -> i64 = "sf_last_dec_ms"
     fn sf_last_rss_x10() -> i64 = "sf_last_rss_x10"
+    fn f5_open(path: std.ffi.CStr, mut err: [u8]) -> u64 = "f5_open"
+    fn f5_close(handle: u64) = "f5_close"
+    fn f5_file_size(handle: u64) -> u64 = "f5_file_size"
+    fn f5_num_chunks(handle: u64) -> u64 = "f5_num_chunks"
+    fn f5_chunk_info_at(handle: u64, index: u64, mut info: ChunkInfo, mut err: [u8]) -> i32 = "f5_chunk_info_at"
+    fn f5_chunk_raw(stored: [u8], filter_id: u32, filter_mask: u32, cd0: u32, cd1: u32, cd2: u32, cd3: u32, cd_n: u32, raw_len: u32, mut out: [u8], mut err: [u8]) -> i64 = "f5_chunk_raw"
+    fn f5_chunk_encode_variant(raw: [u8], filter_id: u32, filter_mask: u32, cd0: u32, cd1: u32, cd2: u32, cd3: u32, cd_n: u32, variant: u32, vbz_ver: u32, mut out: [u8], mut err: [u8]) -> i64 = "f5_chunk_encode_variant"
+    fn f5_zstd_bound(n: u64) -> u64 = "f5_zstd_bound"
+    fn f5_zstd_compress(src: [u8], mut out: [u8], level: i32, mut err: [u8]) -> i64 = "f5_zstd_compress"
+    fn f5_zstd_decompress(src: [u8], mut out: [u8], mut err: [u8]) -> i64 = "f5_zstd_decompress"
+    fn f5_crc32c(data: [u8]) -> u32 = "f5_crc32c"
+    fn f5_hash128(data: [u8], mut out: [u8]) = "f5_hash128"
+    fn f5_peak_rss_kb() -> u64 = "f5_peak_rss_kb"
+    fn s5_zstd_bound(n: u64) -> u64 = "s5_zstd_bound"
+    fn s5_zstd_compress(src: [u8], mut out: [u8], level: i32, mut err: [u8]) -> i64 = "s5_zstd_compress"
+    fn s5_zstd_decompress(src: [u8], mut out: [u8], mut err: [u8]) -> i64 = "s5_zstd_decompress"
+    fn s5_zstd_frame_size(src: [u8]) -> i64 = "s5_zstd_frame_size"
+    fn s5_zlib_compress(src: [u8], mut out: [u8], level: i32, mut err: [u8]) -> i64 = "s5_zlib_compress"
+    fn s5_zlib_decompress(src: [u8], mut out: [u8], mut err: [u8]) -> i64 = "s5_zlib_decompress"
+    fn s5_zlib_uncompressed_size(src: [u8]) -> i64 = "s5_zlib_uncompressed_size"
+    fn s5_svb_zd_decode(src: [u8], mut out: [u8], mut err: [u8]) -> i64 = "s5_svb_zd_decode"
+    fn s5_svb_zd_encode(raw: [u8], mut out: [u8], mut err: [u8]) -> i64 = "s5_svb_zd_encode"
+    fn s5_format_i16_csv(raw: [u8], n_samples: u64, mut out: [u8], mut err: [u8]) -> i64 = "s5_format_i16_csv"
+    fn s5_parse_i16_csv(text: [u8], mut out: [u8], mut err: [u8]) -> i64 = "s5_parse_i16_csv"
+    fn s5_crc32c(data: [u8]) -> u32 = "s5_crc32c"
+    fn s5_hash128(data: [u8], mut out: [u8]) = "s5_hash128"
+    fn s5_peak_rss_kb() -> u64 = "s5_peak_rss_kb"
+    fn sfb_model_pack(raw: [u8], mut out: [u8]) -> i64 = "sfb_model_pack"
+    fn sfb_model_load_raw(raw: [u8]) -> i64 = "sfb_model_load_raw"
+    fn sfb_model_load_packed(packed: [u8]) -> i64 = "sfb_model_load_packed"
+    fn sfb_model_load_file(path: std.ffi.CStr) -> i64 = "sfb_model_load_file"
+    fn sfb_model_free(h: i64) = "sfb_model_free"
+    fn sfb_encode_block(h: i64, ontr: [u8], rid_base: u32, threads: i32, lr_x100000: i32, decay_x100000: i32, bias_mode: i32, mut out: [u8]) -> i64 = "sfb_encode_block"
+    fn sfb_decode_block(h: i64, payload: [u8], mut out: [u8], threads: i32, lr_x100000: i32, decay_x100000: i32, bias_mode: i32) -> i64 = "sfb_decode_block"
 }
 
 @inline(always)

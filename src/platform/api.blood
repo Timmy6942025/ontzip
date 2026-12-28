@@ -58,6 +58,9 @@ pub struct EncodeOptions {
     pub model: str
     pub verify: bool
     pub build_index: bool
+    pub sf_lr_x: i32
+    pub sf_decay_x: i32
+    pub sf_bias_mode: i32
 }
 
 pub fn EncodeOptions.default() -> EncodeOptions {
@@ -71,6 +74,9 @@ pub fn EncodeOptions.default() -> EncodeOptions {
         model: "",
         verify: false,
         build_index: false,
+        sf_lr_x: 0,
+        sf_decay_x: 0,
+        sf_bias_mode: 0,
     }
 }
 
@@ -150,6 +156,10 @@ fn format_label(f: u8) -> str {
         "bed"
     } else if f == ontzip.codec.FORMAT_CRAM {
         "cram"
+    } else if f == ontzip.codec.FORMAT_FAST5 {
+        "fast5"
+    } else if f == ontzip.codec.FORMAT_SLOW5 {
+        "slow5"
     } else if f == FORMAT_PARQUET {
         "parquet"
     } else if f == FORMAT_PQT0 {
@@ -226,6 +236,30 @@ pub fn validate_plan(fmt: u8, codec: u8, signal_mode: u8, ref: str) -> () fails 
     if fmt == ontzip.codec.FORMAT_BED && explicit && codec != ontzip.codec.CODEC_BED && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
         fail ontzip.io.UsageError { msg: "BED input supports --codec bed, store, delta, or auto" }
     }
+    if codec == ontzip.codec.CODEC_FAST5 && fmt != ontzip.codec.FORMAT_FAST5 {
+        fail ontzip.io.UsageError { msg: "fast5 requires FAST5 input (detected format: ${format_label(fmt)})" }
+    }
+    if codec == ontzip.codec.CODEC_SLOW5 && fmt != ontzip.codec.FORMAT_SLOW5 {
+        fail ontzip.io.UsageError { msg: "slow5 requires SLOW5/BLOW5 input (detected format: ${format_label(fmt)})" }
+    }
+    if fmt == ontzip.codec.FORMAT_FAST5 && explicit && codec != ontzip.codec.CODEC_FAST5 && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "FAST5 input supports --codec fast5, fast5-sf, store, delta, or auto" }
+    }
+    if fmt == ontzip.codec.FORMAT_SLOW5 && explicit && codec != ontzip.codec.CODEC_SLOW5 && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "SLOW5/BLOW5 input supports --codec slow5, slow5-sf, blow5, blow5-sf, store, delta, or auto" }
+    }
+    if signal_mode == ontzip.codec.FAST5_MODE_SF && codec != ontzip.codec.CODEC_FAST5 {
+        fail ontzip.io.UsageError { msg: "fast5-sf requires --codec fast5-sf" }
+    }
+    if signal_mode == ontzip.codec.SLOW5_MODE_SF && codec != ontzip.codec.CODEC_SLOW5 {
+        fail ontzip.io.UsageError { msg: "slow5-sf requires --codec slow5-sf or blow5-sf" }
+    }
+    if codec == ontzip.codec.CODEC_FAST5 && signal_mode != ontzip.codec.SIGNAL_MODE_MAX && signal_mode != ontzip.codec.FAST5_MODE_SF {
+        fail ontzip.io.UsageError { msg: "fast5 supports only --codec fast5 or fast5-sf" }
+    }
+    if codec == ontzip.codec.CODEC_SLOW5 && signal_mode != ontzip.codec.SIGNAL_MODE_MAX && signal_mode != ontzip.codec.SLOW5_MODE_SF {
+        fail ontzip.io.UsageError { msg: "slow5 supports only --codec slow5/blow5 or slow5-sf/blow5-sf" }
+    }
     if signal_mode == ontzip.codec.FASTQ_MODE_CONS && fmt != ontzip.codec.FORMAT_FASTQ {
         fail ontzip.io.UsageError { msg: "fastq-cons mode requires FASTQ input" }
     }
@@ -242,6 +276,12 @@ pub fn detect_format(path: str, peek: [u8], eof: bool) -> u8 {
     }
     if peek.len() >= 4 && std.bytes.eq(peek[0..4], b"CRAM") {
         return ontzip.codec.FORMAT_CRAM
+    }
+    if ontzip.fast5.codec.looks_like_fast5(peek) {
+        return ontzip.codec.FORMAT_FAST5
+    }
+    if ontzip.slow5.codec.looks_like_slow5(peek) {
+        return ontzip.codec.FORMAT_SLOW5
     }
     if ontzip.bam.bgzf.looks_like_bam(peek) {
         return ontzip.codec.FORMAT_BAM
@@ -284,6 +324,10 @@ fn plan_codec_name(codec: u8, signal_mode: u8) -> str {
         }
     } else if codec == ontzip.codec.CODEC_FASTQ_NN {
         "fastq-nn"
+    } else if codec == ontzip.codec.CODEC_FAST5 {
+        if signal_mode == ontzip.codec.FAST5_MODE_SF { "fast5-sf" } else { "fast5" }
+    } else if codec == ontzip.codec.CODEC_SLOW5 {
+        if signal_mode == ontzip.codec.SLOW5_MODE_SF { "slow5-sf" } else { "slow5" }
     } else if codec == ontzip.codec.CODEC_AUTO {
         "auto"
     } else {
@@ -302,6 +346,51 @@ fn err_tag(e: ontzip.codec.CodecError) -> str {
         ontzip.codec.CodecError.BadVersion { .. } => "bad_version",
         ontzip.codec.CodecError.BadHeader { reason } => "bad_header: $reason",
     }
+}
+
+priv fn write_ontz_container(sink: ontzip.io.Sink, codec: u8, block_size: u32, inner: [u8]) -> (u64, u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let fh = ontzip.container.FileHeader.make(codec, ontzip.container.FLAG_INDEX, block_size)?
+    let hdr = std.bytes.Bytes.with_capacity(16)
+    fh.encode(mut hdr)
+    sink.write_all(hdr.view_of())?
+    let entries = Vec.new()
+    let chunk = block_size.to_u64()
+    let off: u64 = 0
+    let seq: u32 = 0
+    let total: u64 = 16
+    while off < inner.len() {
+        let len = std.num.min(chunk, inner.len() - off)
+        let chunk_sl = inner[off..off + len]
+        let raw_len = len.to_u32()
+        let raw_crc = ontzip.checksum.crc32c(chunk_sl)
+        let raw_xxh = ontzip.checksum.xxh64_default(chunk_sl)
+        let rl = ontzip.container.RawLen.check(raw_len) ?? { fail .TooLarge }
+        let cl = ontzip.container.CompLen.check(raw_len) ?? { fail .TooLarge }
+        let bh = ontzip.container.BlockHeader {
+            codec: ontzip.container.BlockCodec(0),
+            flags: 0,
+            hdr_len: ontzip.container.HdrLen(40),
+            seq: seq,
+            raw_len: rl,
+            comp_len: cl,
+            raw_crc32c: raw_crc,
+            comp_crc32c: raw_crc,
+            raw_xxh64: raw_xxh,
+        }
+        let block_hdr = std.bytes.Bytes.with_capacity(40)
+        bh.encode(mut block_hdr)
+        sink.write_all(block_hdr.view_of())?
+        sink.write_all(chunk_sl)?
+        entries.push(ontzip.container.IndexEntry { offset: total, comp_len: raw_len, raw_len: raw_len, raw_crc32c: raw_crc, codec: 0, flags: 0 })
+        total += 40 + len
+        off += len
+        seq += 1
+    }
+    let total_len = total + ontzip.container.footer_len(entries.len())
+    let footer = std.bytes.Bytes.with_capacity(32 + 24 * entries.len())
+    ontzip.container.encode_footer(entries, total_len, mut footer)
+    sink.write_all(footer.view_of())?
+    (total_len, entries.len())
 }
 
 /// Encode a file (or stdin/stdout with "-") using a profile. Dispatches to the
@@ -342,19 +431,46 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     }
     let fmt = detect_format(input, peek.view_of(), eof)
     let gzip_magic = peek.len() >= 2 && peek.byte(0) == 0x1f && peek.byte(1) == 0x8b
-    let gzip_candidate = gzip_magic && fmt != ontzip.codec.FORMAT_BAM && fmt != ontzip.codec.FORMAT_VCF && fmt != ontzip.codec.FORMAT_POD5 && fmt != ontzip.codec.FORMAT_BED
+    let gzip_candidate = gzip_magic && fmt != ontzip.codec.FORMAT_BAM && fmt != ontzip.codec.FORMAT_VCF && fmt != ontzip.codec.FORMAT_POD5 && fmt != ontzip.codec.FORMAT_BED && fmt != ontzip.codec.FORMAT_FAST5 && fmt != ontzip.codec.FORMAT_SLOW5
     let base = ontzip.platform.profiles.resolve(opts.profile, fmt, opts.ref != "", opts.threads)
-    let codec = if opts.codec != ontzip.codec.CODEC_AUTO { opts.codec } else { base.codec }
-    let signal_mode = if opts.signal_mode != SIGNAL_MODE_PROFILE { opts.signal_mode } else { base.signal_mode }
+    let codec0 = if opts.codec != ontzip.codec.CODEC_AUTO { opts.codec } else { base.codec }
+    let codec = if fmt == ontzip.codec.FORMAT_FAST5 && (codec0 == ontzip.codec.CODEC_AUTO || codec0 == ontzip.codec.CODEC_FAST5) {
+        ontzip.codec.CODEC_FAST5
+    } else if fmt == ontzip.codec.FORMAT_SLOW5 && (codec0 == ontzip.codec.CODEC_AUTO || codec0 == ontzip.codec.CODEC_SLOW5) {
+        ontzip.codec.CODEC_SLOW5
+    } else {
+        codec0
+    }
+    let signal_mode0 = if opts.signal_mode != SIGNAL_MODE_PROFILE { opts.signal_mode } else { base.signal_mode }
+    let signal_mode = if (codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5)
+        && signal_mode0 != ontzip.codec.FAST5_MODE_SF && signal_mode0 != ontzip.codec.SLOW5_MODE_SF {
+        ontzip.codec.SIGNAL_MODE_MAX
+    } else {
+        signal_mode0
+    }
     let block_size = if opts.block_size != 0 { opts.block_size } else { base.block_size }
     let threads = if opts.threads == 0 { 4 } else { opts.threads }
-    if opts.model != "" && codec != ontzip.codec.CODEC_FASTQ_NN {
+    let is_sf_fast5 = codec == ontzip.codec.CODEC_FAST5 && signal_mode == ontzip.codec.FAST5_MODE_SF
+    let is_sf_slow5 = codec == ontzip.codec.CODEC_SLOW5 && signal_mode == ontzip.codec.SLOW5_MODE_SF
+    if opts.model != "" && codec != ontzip.codec.CODEC_FASTQ_NN && !is_sf_fast5 && !is_sf_slow5 {
         src.close()
-        fail ontzip.io.UsageError { msg: "--model is only valid with --codec fastq-nn" }
+        fail ontzip.io.UsageError { msg: "--model is only valid with --codec fastq-nn, fast5-sf, or slow5-sf" }
+    }
+    if is_sf_fast5 && opts.model == "" {
+        src.close()
+        fail ontzip.io.UsageError { msg: "--codec fast5-sf requires --model <model.sfm>" }
+    }
+    if is_sf_slow5 && opts.model == "" {
+        src.close()
+        fail ontzip.io.UsageError { msg: "--codec slow5-sf requires --model <model.sfm>" }
     }
     if codec == ontzip.codec.CODEC_FASTQ_NN && (opts.build_index || base.build_record_index) {
         src.close()
         fail ontzip.io.UsageError { msg: "fastq-nn does not support --index (whole-file codec)" }
+    }
+    if (codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5) && (opts.build_index || base.build_record_index) {
+        src.close()
+        fail ontzip.io.UsageError { msg: "fast5/slow5 do not support --index (whole-file codec)" }
     }
     let raw_bytes: u64 = 0
     let comp_bytes: u64 = 0
@@ -379,13 +495,46 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
         signal_mode_out = gsm
         block_size_out = gbs
     } else {
-        validate_plan(fmt, opts.codec, opts.signal_mode, opts.ref) catch { e => { src.close(); fail e } }
+        validate_plan(fmt, codec, signal_mode, opts.ref) catch { e => { src.close(); fail e } }
         let sink = ontzip.io.Sink.open(tmp_path) catch { e => { src.close(); fail e } }
         if codec == ontzip.codec.CODEC_FASTQ_NN {
             let st = ontzip.io.encode_nn_stream(move src, move sink, move peek, opts.model, threads, block_size)?
             raw_bytes = st.raw_bytes
             comp_bytes = st.comp_bytes
             blocks = st.blocks
+        } else if (fmt == ontzip.codec.FORMAT_FAST5 && codec == ontzip.codec.CODEC_FAST5) || (fmt == ontzip.codec.FORMAT_SLOW5 && codec == ontzip.codec.CODEC_SLOW5) {
+            defer sink.close()
+            let all = ontzip.io.read_all_prefixed(move src, move peek)?
+            let is_fast5 = fmt == ontzip.codec.FORMAT_FAST5
+            let sf = if is_fast5 { signal_mode == ontzip.codec.FAST5_MODE_SF } else { signal_mode == ontzip.codec.SLOW5_MODE_SF }
+            let inner_res: Result<std.bytes.Bytes, str> = if is_fast5 {
+                let stdin_input = input == "-" || input == ""
+                let scan_path = if stdin_input {
+                    let tmp = "/tmp/ontzip-f5-${std.perf.now_ns()}.fast5"
+                    std.sys.Fs.write_atomic(tmp, all.view_of())?
+                    tmp
+                } else {
+                    input.clone()
+                }
+                let r = ontzip.fast5.codec.encode_fast5(all.view_of(), scan_path, sf, opts.model, threads, opts.sf_lr_x, opts.sf_decay_x, opts.sf_bias_mode)
+                if stdin_input { std.sys.Fs.remove_tree(scan_path) ?? () }
+                r
+            } else {
+                ontzip.slow5.codec.encode_slow5(all.view_of(), sf, opts.model, threads, opts.sf_lr_x, opts.sf_decay_x, opts.sf_bias_mode)
+            }
+            let inner = match inner_res {
+                .Ok(v) => v,
+                .Err(e) => fail .Invalid { reason: e },
+            }
+            let actual_codec = if is_fast5 { ontzip.codec.CODEC_FAST5 } else { ontzip.codec.CODEC_SLOW5 }
+            let (cbytes, nblocks) = write_ontz_container(sink, actual_codec, block_size, inner.view_of())?
+            raw_bytes = all.len()
+            comp_bytes = cbytes
+            blocks = nblocks
+            fmt_out = fmt
+            codec_out = actual_codec
+            signal_mode_out = signal_mode
+            block_size_out = block_size
         } else if fmt == ontzip.codec.FORMAT_POD5 && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_POD5) {
             let st = if !src.is_stdin && src.path != "" {
                 ontzip.pod5.container.encode_stream(move src, move sink, block_size, threads, signal_mode)?
@@ -562,6 +711,10 @@ fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move p
         ontzip.vcf.stream.decode_prefixed(move src, move sink, move peek, threads)?
     } else if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_BED {
         ontzip.bed.stream.decode_prefixed(move src, move sink, move peek, threads)?
+    } else if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_FAST5 {
+        ontzip.fast5.stream.decode_prefixed(move src, move sink, move peek, threads)?
+    } else if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_SLOW5 {
+        ontzip.slow5.stream.decode_prefixed(move src, move sink, move peek, threads)?
     } else if ref_path != "" {
         let r = try { ontzip.fastq.refref.load_fasta(ref_path)? } catch { e => { src.close(); sink.close(); fail e } }
         ontzip.io.decode_stream_ref_prefixed(move src, move sink, move peek, threads, r)?
@@ -648,7 +801,7 @@ pub fn encode_bytes(data: [u8], opts: EncodeOptions) -> std.bytes.Bytes needs { 
         ontzip.fastq.nn.encode_into(data, model.view_of(), opts.threads, mut archive)?
         return ontzip.fastq.nn.build_container(archive.view_of(), bs)?
     }
-    if codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_VCF || codec == ontzip.codec.CODEC_CRAM {
+    if codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_VCF || codec == ontzip.codec.CODEC_CRAM || codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 || fmt == ontzip.codec.FORMAT_FAST5 || fmt == ontzip.codec.FORMAT_SLOW5 {
         fail .Unsupported { codec: codec }
     }
     let out = std.bytes.Bytes.with_capacity(data.len() + 1024)
@@ -686,12 +839,26 @@ pub fn decode_bytes(container: [u8], opts: DecodeOptions) -> std.bytes.Bytes nee
     }
     let fh = ontzip.container.FileHeader.decode(container[0..16])?
     let codec: u8 = fh.codec
+    let threads = if opts.threads == 0 { 4 } else { opts.threads }
     if codec == ontzip.codec.CODEC_VCF {
-        let threads = if opts.threads == 0 { 4 } else { opts.threads }
         return ontzip.vcf.stream.decode_container_mem(container, threads)?
     }
     if codec == ontzip.codec.CODEC_FASTQ_NN {
         return ontzip.fastq.nn.decode_container(container)?
+    }
+    if codec == ontzip.codec.CODEC_FAST5 {
+        let r = ontzip.fast5.codec.decode_container(container, threads)
+        match r {
+            .Ok(v) => return v,
+            .Err(e) => fail .Invalid { reason: e },
+        }
+    }
+    if codec == ontzip.codec.CODEC_SLOW5 {
+        let r = ontzip.slow5.codec.decode_container(container, threads)
+        match r {
+            .Ok(v) => return v,
+            .Err(e) => fail .Invalid { reason: e },
+        }
     }
     if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_CRAM {
         fail .Unsupported { codec: codec }
@@ -793,6 +960,24 @@ pub fn verify_file(path: str, ref_path: str) -> VerifyReport needs { std.sys.Fs,
                 raw_bytes += dec.raw.len()
             }
             i += 1
+        }
+    }
+    if (r.header.codec == ontzip.codec.CODEC_FAST5 || r.header.codec == ontzip.codec.CODEC_SLOW5) && fail_count == 0 {
+        let data = std.sys.Fs.read(path)?
+        let inner_ok = if r.header.codec == ontzip.codec.CODEC_FAST5 {
+            match ontzip.fast5.codec.decode_container(data.view_of(), 1) {
+                .Ok(v) => { raw_bytes = v.len(); true },
+                .Err(_) => false,
+            }
+        } else {
+            match ontzip.slow5.codec.decode_container(data.view_of(), 1) {
+                .Ok(v) => { raw_bytes = v.len(); true },
+                .Err(_) => false,
+            }
+        }
+        if !inner_ok {
+            fail_count += 1
+            if first_error == "" { first_error = "inner decode failed" }
         }
     }
     let t1 = std.perf.now_ns()

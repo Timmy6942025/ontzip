@@ -1226,3 +1226,5 @@ int sf_selftest(const char *model_path) {
     model_free(&m);
     return ok ? 0 : -1;
 }
+
+#include "sf_block_impl.c"

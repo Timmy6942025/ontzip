@@ -688,6 +688,10 @@ fn format_label(f: u8) -> str {
         "bed"
     } else if f == ontzip.codec.FORMAT_CRAM {
         "cram"
+    } else if f == ontzip.codec.FORMAT_FAST5 {
+        "fast5"
+    } else if f == ontzip.codec.FORMAT_SLOW5 {
+        "slow5"
     } else {
         "generic"
     }
@@ -818,7 +822,7 @@ pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str)
     let r = Reader.open(container_path, ref_path)?
     defer r.close()
     let codec: u8 = r.header.codec
-    if codec == ontzip.codec.CODEC_FASTQ_NN {
+    if codec == ontzip.codec.CODEC_FASTQ_NN || codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 {
         fail .Unsupported { codec: codec }
     }
     let fmt: u8 = if codec == ontzip.codec.CODEC_SIGNAL {

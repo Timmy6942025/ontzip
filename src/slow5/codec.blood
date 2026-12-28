@@ -1,0 +1,725 @@
+namespace ontzip.slow5.codec
+
+const S5_HDR_LEN: u64 = 80
+const SF_MODEL_HDR: u64 = 12
+
+pub fn looks_like_slow5(d: [u8]) -> bool {
+    let n = d.len()
+    if n == 0 { return false }
+    if n >= 6 && d[0] == 'B' && d[1] == 'L' && d[2] == 'O' && d[3] == 'W' && d[4] == '5' && d[5] == 1 { return true }
+    if n >= 14 && std.bytes.eq(d[0..14], b"#slow5_version") { return true }
+    if d[0] != '#' && d[0] != '@' { return false }
+    let pos: u64 = 0
+    let lines: u64 = 0
+    let saw_at_tab = false
+    while pos < n && lines < 64 {
+        let nl = std.bytes.find_byte(d, pos, n, '\n')
+        let le = if nl < n { nl } else { n }
+        let line = d[pos..le]
+        if line.len() == 0 { break }
+        if line[0] == '#' {
+            if line.len() >= 14 && std.bytes.eq(line[0..14], b"#slow5_version") { return true }
+        } else if line[0] == '@' {
+            let has_tab = false
+            let i: u64 = 0
+            while i < line.len() {
+                if line[i] == '\t' { has_tab = true; break }
+                i += 1
+            }
+            if has_tab { saw_at_tab = true } else { break }
+        } else {
+            let tabs: u64 = 0
+            let i: u64 = 0
+            while i < line.len() {
+                if line[i] == '\t' { tabs += 1 }
+                i += 1
+            }
+            if tabs >= 7 { return saw_at_tab }
+            break
+        }
+        if nl >= n { break }
+        pos = nl + 1
+        lines += 1
+    }
+    saw_at_tab
+}
+
+fn parse_u64_field(d: [u8], start: u64, end: u64) -> u64 {
+    let v: u64 = 0
+    let i = start
+    while i < end {
+        let c = d[i]
+        if c >= '0' && c <= '9' { v = v * 10 + (c - '0').to_u64() }
+        i += 1
+    }
+    v
+}
+
+fn s5_write_container(sf: bool, flags: u8, recm: u8, sigm: u8, file_size: u64,
+                      hdr_bytes: [u8], meta_raw: [u8], blocks: [u8], verbatim: [u8],
+                      n_records: u64, n_blocks: u64, n_unique_raw: u64, file_crc: u32,
+                      model_section: [u8]) -> Result<std.bytes.Bytes, str> needs { ontzip.signal.scm3.ScmC } {
+    let hdr_comp = std.bytes.Bytes.with_capacity(hdr_bytes.len() / 2 + 1024)
+    match ontzip.fast5.block.zstd_best2_into(hdr_bytes, 12, 19, mut hdr_comp) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    let meta_comp = std.bytes.Bytes.with_capacity(meta_raw.len() / 2 + 1024)
+    match ontzip.fast5.block.zstd_best2_into(meta_raw, 12, 19, mut meta_comp) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    let hdr = std.bytes.Bytes.with_capacity(80)
+    hdr.push_byte('B')
+    hdr.push_byte('5')
+    hdr.push_byte('Z')
+    if sf { hdr.push_byte('3') } else { hdr.push_byte('2') }
+    if sf { hdr.push_byte(3) } else { hdr.push_byte(2) }
+    hdr.push_byte(flags)
+    hdr.push_byte(recm)
+    hdr.push_byte(sigm)
+    hdr.push_u64_le(file_size)
+    hdr.push_u64_le(hdr_bytes.len())
+    hdr.push_u64_le(hdr_comp.len())
+    hdr.push_u32_le(n_records.to_u32())
+    hdr.push_u32_le(n_blocks.to_u32())
+    hdr.push_u64_le(meta_raw.len())
+    hdr.push_u64_le(meta_comp.len())
+    hdr.push_u64_le(verbatim.len())
+    hdr.push_u32_le(file_crc)
+    hdr.push_u32_le(n_unique_raw.to_u32())
+    hdr.push_u32_le(model_section.len().to_u32())
+    let hcrc = ontzip.slow5.crc32c(hdr.view_of())
+    hdr.push_u32_le(hcrc)
+    let out = std.bytes.Bytes.with_capacity(file_size + 4096 + model_section.len())
+    out.push_bytes(hdr.view_of())
+    out.push_bytes(model_section)
+    out.push_bytes(hdr_comp.view_of())
+    out.push_bytes(meta_comp.view_of())
+    out.push_bytes(blocks)
+    out.push_bytes(verbatim)
+    .Ok(out)
+}
+
+fn encode_blow5(orig: [u8], sf: bool, sf_enc: ontzip.fast5.block.SfEncCfg, mut model_section: std.bytes.Bytes) -> Result<std.bytes.Bytes, str> needs { ontzip.signal.scm3.ScmC } {
+    let o = orig
+    let n = o.len()
+    if n < 73 { return .Err("too small") }
+    if o[0] != 'B' || o[1] != 'L' || o[2] != 'O' || o[3] != 'W' || o[4] != '5' || o[5] != 1 {
+        return .Err("bad blow5 magic")
+    }
+    let major = o[6]
+    let minor = o[7]
+    let recm = o[9]
+    let sigm = if major > 0 || minor >= 2 { o[14] } else { 0 }
+    let hsz = ontzip.fast5.block.rd_u32(o, 64).to_u64()
+    let rec_start = 68 + hsz
+    if rec_start > n - 5 { return .Err("bad header size") }
+    if o[n - 5] != '5' || o[n - 4] != 'W' || o[n - 3] != 'O' || o[n - 2] != 'L' || o[n - 1] != 'B' {
+        return .Err("missing eof marker")
+    }
+    let hdr_bytes = o[0..rec_start]
+    let meta_raw = std.bytes.Bytes.with_capacity(1024)
+    let verbatim = std.bytes.Bytes.with_capacity(1024)
+    let block_raw = std.bytes.Bytes.with_capacity(ontzip.fast5.block.BLOCK_TARGET + 1_048_576)
+    let blocks = std.bytes.Bytes.with_capacity(1024)
+    let dedup = Map.new<ontzip.fast5.block.DedupKey, u32>()
+    let vdedup = Map.new<ontzip.fast5.block.DedupKey, u64>()
+    let block_records: u64 = 0
+    let n_blocks: u64 = 0
+    let n_records: u64 = 0
+    let n_sig: u64 = 0
+    let n_dedup: u64 = 0
+    let n_verb: u64 = 0
+    let n_vdedup: u64 = 0
+    let next_uid: u64 = 0
+    let sf_used: bool = false
+    let sig_raw_total: u64 = 0
+    let pos: u64 = rec_start
+    let end = n - 5
+    let inner_buf = std.bytes.Bytes.with_capacity(1024)
+    let raw_buf = std.bytes.Bytes.with_capacity(1024)
+    let re_buf = std.bytes.Bytes.with_capacity(1024)
+    while pos < end {
+        if pos + 8 > end { return .Err("truncated record size") }
+        let rec_start_pos = pos
+        let rsize = ontzip.fast5.block.rd_u64(o, pos)
+        pos += 8
+        if pos + rsize > end { return .Err("truncated record") }
+        let payload = o[pos..pos + rsize]
+        pos += rsize
+        n_records += 1
+        let did_signal: bool = false
+        inner_buf.clear()
+        let inner_ok: bool = true
+        if recm == 0 {
+            inner_buf.push_bytes(payload)
+        } else if recm == 1 {
+            let usz = ontzip.slow5.zlib_uncompressed_size(payload)
+            if usz < 0 { inner_ok = false } else {
+                match ontzip.slow5.zlib_decompress_into(payload, usz.to_u64(), mut inner_buf) { .Ok(_) => (), .Err(_) => inner_ok = false }
+            }
+        } else if recm == 2 {
+            let usz = ontzip.slow5.zstd_frame_size(payload)
+            if usz < 0 { inner_ok = false } else {
+                match ontzip.slow5.zstd_decompress_into(payload, usz.to_u64(), mut inner_buf) { .Ok(_) => (), .Err(_) => inner_ok = false }
+            }
+        } else {
+            inner_ok = false
+        }
+        if inner_ok {
+            let inner = inner_buf.view_of()
+            if inner.len() >= 46 {
+                let rid_len = ontzip.fast5.block.rd_u16(inner, 0).to_u64()
+                let sig_off = 46 + rid_len
+                if sig_off <= inner.len() {
+                    let len_field = ontzip.fast5.block.rd_u64(inner, 38 + rid_len)
+                    let sig_len = if sigm == 0 { len_field * 2 } else { len_field }
+                    if sig_off + sig_len <= inner.len() {
+                        let prefix = inner[0..sig_off]
+                        let signal = inner[sig_off..sig_off + sig_len]
+                        let suffix = inner[sig_off + sig_len..inner.len()]
+                        raw_buf.clear()
+                        let raw_ok: bool = true
+                        if sigm == 0 {
+                            raw_buf.push_bytes(signal)
+                        } else if sigm == 1 {
+                            if sig_len < 4 { raw_ok = false } else {
+                                let ns = ontzip.fast5.block.rd_u32(signal, 0).to_u64()
+                                let raw_len = ns * 2
+                                let tmp: Vec<u8> = Vec.filled(if raw_len == 0 { 1 } else { raw_len }, 0u8)
+                                let sl = tmp.items.slice_mut(0, raw_len)
+                                match ontzip.slow5.svb_zd_decode_into(signal, mut sl) {
+                                    .Ok(v) => {
+                                        if v != raw_len { raw_ok = false } else {
+                                            raw_buf.push_bytes(sl[0..raw_len])
+                                            let re_cap = sig_len * 2 + 65536
+                                            let re_tmp: Vec<u8> = Vec.filled(re_cap, 0u8)
+                                            let re_sl = re_tmp.items.slice_mut(0, re_cap)
+                                            match ontzip.slow5.svb_zd_encode_into(sl[0..raw_len], mut re_sl) {
+                                                .Ok(cn) => { if cn != sig_len || !std.bytes.eq(re_sl[0..cn], signal) { raw_ok = false } }
+                                                .Err(_) => raw_ok = false
+                                            }
+                                        }
+                                    }
+                                    .Err(_) => raw_ok = false
+                                }
+                            }
+                        } else {
+                            raw_ok = false
+                        }
+                        if raw_ok {
+                            let rec_ok: bool = true
+                            if recm == 1 {
+                                re_buf.clear()
+                                match ontzip.slow5.zlib_compress_into(inner, 6, mut re_buf) {
+                                    .Ok(cn) => { if cn != rsize || !std.bytes.eq(re_buf.view_of(), payload) { rec_ok = false } }
+                                    .Err(_) => rec_ok = false
+                                }
+                            } else if recm == 2 {
+                                re_buf.clear()
+                                match ontzip.slow5.zstd_compress_into(inner, 1, mut re_buf) {
+                                    .Ok(cn) => { if cn != rsize || !std.bytes.eq(re_buf.view_of(), payload) { rec_ok = false } }
+                                    .Err(_) => rec_ok = false
+                                }
+                            }
+                            if rec_ok {
+                                did_signal = true
+                                let raw_sl = raw_buf.view_of()
+                                let (h1, h2) = ontzip.slow5.hash128(raw_sl)
+                                let key = ontzip.fast5.block.DedupKey { len: raw_sl.len(), h1: h1, h2: h2 }
+                                let is_dup: bool = false
+                                let ref_uid: u32 = 0
+                                match dedup.lookup(key) {
+                                    .Some(u) => { is_dup = true; ref_uid = u }
+                                    .None => ()
+                                }
+                                if is_dup {
+                                    meta_raw.push_byte(2)
+                                    ontzip.fast5.block.push_varint(mut meta_raw, prefix.len())
+                                    ontzip.fast5.block.push_varint(mut meta_raw, suffix.len())
+                                    meta_raw.push_bytes(prefix)
+                                    meta_raw.push_bytes(suffix)
+                                    ontzip.fast5.block.push_varint(mut meta_raw, ref_uid.to_u64())
+                                    n_dedup += 1
+                                } else {
+                                    let uid = next_uid
+                                    next_uid += 1
+                                    dedup.insert(key, uid.to_u32())
+                                    meta_raw.push_byte(0)
+                                    ontzip.fast5.block.push_varint(mut meta_raw, prefix.len())
+                                    ontzip.fast5.block.push_varint(mut meta_raw, suffix.len())
+                                    meta_raw.push_bytes(prefix)
+                                    meta_raw.push_bytes(suffix)
+                                    let rlen = raw_sl.len()
+                                    if block_records > 0 && block_raw.len() + 54 + rlen > ontzip.fast5.block.BLOCK_TARGET {
+                                        let rid_base: u64 = n_sig - block_records
+                                        match ontzip.fast5.block.flush_block(mut block_raw, block_records, mut blocks, 0, 12, sf_enc, rid_base) { .Ok(v) => { if v { sf_used = true } }, .Err(e) => return .Err(e) }
+                                        n_blocks += 1
+                                        block_records = 0
+                                    }
+                                    if block_records == 0 {
+                                        let z: [u8; 16] = [0; 16]
+                                        block_raw.push_bytes(z)
+                                    }
+                                    let z50: [u8; 50] = [0; 50]
+                                    block_raw.push_bytes(z50)
+                                    block_raw.push_u32_le((rlen / 2).to_u32())
+                                    block_raw.push_bytes(raw_sl)
+                                    block_records += 1
+                                    sig_raw_total += rlen
+                                    n_sig += 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if did_signal == false {
+            let stored = o[rec_start_pos..pos]
+            let (h1, h2) = ontzip.slow5.hash128(stored)
+            let key = ontzip.fast5.block.DedupKey { len: stored.len(), h1: h1, h2: h2 }
+            let is_vdup: bool = false
+            let ref_voff: u64 = 0
+            match vdedup.lookup(key) {
+                .Some(v) => { is_vdup = true; ref_voff = v }
+                .None => ()
+            }
+            if is_vdup {
+                meta_raw.push_byte(3)
+                ontzip.fast5.block.push_varint(mut meta_raw, stored.len())
+                ontzip.fast5.block.push_varint(mut meta_raw, ref_voff)
+                n_vdedup += 1
+            } else {
+                vdedup.insert(key, verbatim.len())
+                meta_raw.push_byte(1)
+                ontzip.fast5.block.push_varint(mut meta_raw, stored.len())
+                verbatim.push_bytes(stored)
+                n_verb += 1
+            }
+        }
+    }
+    if pos != end { return .Err("record parse end mismatch") }
+    if block_records > 0 {
+        let rid_base: u64 = n_sig - block_records
+        match ontzip.fast5.block.flush_block(mut block_raw, block_records, mut blocks, 0, 12, sf_enc, rid_base) { .Ok(v) => { if v { sf_used = true } }, .Err(e) => return .Err(e) }
+        n_blocks += 1
+    }
+    if !sf_used { model_section.clear() }
+    let file_crc = ontzip.slow5.crc32c(o)
+    s5_write_container(sf, 1, recm, sigm, n, hdr_bytes, meta_raw.view_of(), blocks.view_of(), verbatim.view_of(), n_records, n_blocks, next_uid, file_crc, model_section.view_of())
+}
+
+fn encode_slow5_text(orig: [u8], sf: bool, sf_enc: ontzip.fast5.block.SfEncCfg, mut model_section: std.bytes.Bytes) -> Result<std.bytes.Bytes, str> needs { ontzip.signal.scm3.ScmC } {
+    let o = orig
+    let n = o.len()
+    let p: u64 = 0
+    while p < n {
+        let ls = p
+        let le = p
+        while le < n && o[le] != '\n' { le += 1 }
+        if ls < n && (o[ls] == '#' || o[ls] == '@') {
+            p = if le < n { le + 1 } else { n }
+        } else {
+            break
+        }
+    }
+    let hdr_end = p
+    if hdr_end == 0 { return .Err("no slow5 header") }
+    let hdr_bytes = o[0..hdr_end]
+    let meta_raw = std.bytes.Bytes.with_capacity(1024)
+    let verbatim = std.bytes.Bytes.with_capacity(1024)
+    let block_raw = std.bytes.Bytes.with_capacity(ontzip.fast5.block.BLOCK_TARGET + 1_048_576)
+    let blocks = std.bytes.Bytes.with_capacity(1024)
+    let dedup = Map.new<ontzip.fast5.block.DedupKey, u32>()
+    let vdedup = Map.new<ontzip.fast5.block.DedupKey, u64>()
+    let block_records: u64 = 0
+    let n_blocks: u64 = 0
+    let n_records: u64 = 0
+    let n_sig: u64 = 0
+    let n_dedup: u64 = 0
+    let n_verb: u64 = 0
+    let n_vdedup: u64 = 0
+    let next_uid: u64 = 0
+    let sf_used: bool = false
+    let sig_raw_total: u64 = 0
+    while p < n {
+        let ls = p
+        let le = p
+        while le < n && o[le] != '\n' { le += 1 }
+        let line_end = if le < n { le + 1 } else { n }
+        let line = o[ls..line_end]
+        p = line_end
+        n_records += 1
+        let did_signal: bool = false
+        let tabs: u64 = 0
+        let sig_start: u64 = 0
+        let sig_end: u64 = 0
+        let len_start: u64 = 0
+        let len_end: u64 = 0
+        let i: u64 = 0
+        while i < line.len() {
+            if line[i] == '\t' {
+                tabs += 1
+                if tabs == 6 { len_start = i + 1 }
+                if tabs == 7 { len_end = i; sig_start = i + 1 }
+                if tabs == 8 { sig_end = i }
+            }
+            i += 1
+        }
+        if tabs >= 7 {
+            if sig_end == 0 {
+                sig_end = if le < n { le - ls } else { line.len() }
+            }
+            let expected = parse_u64_field(line, len_start, len_end)
+            let sig_text = line[sig_start..sig_end]
+            let raw_cap = if expected == 0 { 1 } else { expected * 2 }
+            let raw_tmp: Vec<u8> = Vec.filled(raw_cap, 0u8)
+            let raw_sl = raw_tmp.items.slice_mut(0, raw_cap)
+            match ontzip.slow5.parse_i16_csv_into(sig_text, mut raw_sl) {
+                .Ok(res) => {
+                    let samples = res.0
+                    let bytes = res.1
+                    if samples == expected && bytes == expected * 2 {
+                        let fmt_cap = if samples == 0 { 1 } else { samples * 7 + 16 }
+                        let fmt_tmp: Vec<u8> = Vec.filled(fmt_cap, 0u8)
+                        let fmt_sl = fmt_tmp.items.slice_mut(0, fmt_cap)
+                        match ontzip.slow5.format_i16_csv_into(raw_sl[0..bytes], samples, mut fmt_sl) {
+                            .Ok(flen) => {
+                                if std.bytes.eq(fmt_sl[0..flen], sig_text) {
+                                    did_signal = true
+                                    let pre = line[0..sig_start]
+                                    let post = line[sig_end..line.len()]
+                                    let raw_view = raw_sl[0..bytes]
+                                    let (h1, h2) = ontzip.slow5.hash128(raw_view)
+                                    let key = ontzip.fast5.block.DedupKey { len: bytes, h1: h1, h2: h2 }
+                                    let is_dup: bool = false
+                                    let ref_uid: u32 = 0
+                                    match dedup.lookup(key) {
+                                        .Some(u) => { is_dup = true; ref_uid = u }
+                                        .None => ()
+                                    }
+                                    if is_dup {
+                                        meta_raw.push_byte(2)
+                                        ontzip.fast5.block.push_varint(mut meta_raw, pre.len())
+                                        ontzip.fast5.block.push_varint(mut meta_raw, post.len())
+                                        meta_raw.push_bytes(pre)
+                                        meta_raw.push_bytes(post)
+                                        ontzip.fast5.block.push_varint(mut meta_raw, ref_uid.to_u64())
+                                        n_dedup += 1
+                                    } else {
+                                        let uid = next_uid
+                                        next_uid += 1
+                                        dedup.insert(key, uid.to_u32())
+                                        meta_raw.push_byte(0)
+                                        ontzip.fast5.block.push_varint(mut meta_raw, pre.len())
+                                        ontzip.fast5.block.push_varint(mut meta_raw, post.len())
+                                        meta_raw.push_bytes(pre)
+                                        meta_raw.push_bytes(post)
+                                        if block_records > 0 && block_raw.len() + 54 + bytes > ontzip.fast5.block.BLOCK_TARGET {
+                                            let rid_base: u64 = n_sig - block_records
+                                            match ontzip.fast5.block.flush_block(mut block_raw, block_records, mut blocks, 0, 12, sf_enc, rid_base) { .Ok(v) => { if v { sf_used = true } }, .Err(e) => return .Err(e) }
+                                            n_blocks += 1
+                                            block_records = 0
+                                        }
+                                        if block_records == 0 {
+                                            let z: [u8; 16] = [0; 16]
+                                            block_raw.push_bytes(z)
+                                        }
+                                        let z50: [u8; 50] = [0; 50]
+                                        block_raw.push_bytes(z50)
+                                        block_raw.push_u32_le(samples.to_u32())
+                                        block_raw.push_bytes(raw_view)
+                                        block_records += 1
+                                        sig_raw_total += bytes
+                                        n_sig += 1
+                                    }
+                                }
+                            }
+                            .Err(_) => ()
+                        }
+                    }
+                }
+                .Err(_) => ()
+            }
+        }
+        if did_signal == false {
+            let (h1, h2) = ontzip.slow5.hash128(line)
+            let key = ontzip.fast5.block.DedupKey { len: line.len(), h1: h1, h2: h2 }
+            let is_vdup: bool = false
+            let ref_voff: u64 = 0
+            match vdedup.lookup(key) {
+                .Some(v) => { is_vdup = true; ref_voff = v }
+                .None => ()
+            }
+            if is_vdup {
+                meta_raw.push_byte(3)
+                ontzip.fast5.block.push_varint(mut meta_raw, line.len())
+                ontzip.fast5.block.push_varint(mut meta_raw, ref_voff)
+                n_vdedup += 1
+            } else {
+                vdedup.insert(key, verbatim.len())
+                meta_raw.push_byte(1)
+                ontzip.fast5.block.push_varint(mut meta_raw, line.len())
+                verbatim.push_bytes(line)
+                n_verb += 1
+            }
+        }
+    }
+    if block_records > 0 {
+        let rid_base: u64 = n_sig - block_records
+        match ontzip.fast5.block.flush_block(mut block_raw, block_records, mut blocks, 0, 12, sf_enc, rid_base) { .Ok(v) => { if v { sf_used = true } }, .Err(e) => return .Err(e) }
+        n_blocks += 1
+    }
+    if !sf_used { model_section.clear() }
+    let file_crc = ontzip.slow5.crc32c(o)
+    s5_write_container(sf, 0, 0, 0, n, hdr_bytes, meta_raw.view_of(), blocks.view_of(), verbatim.view_of(), n_records, n_blocks, next_uid, file_crc, model_section.view_of())
+}
+
+pub fn encode_slow5(orig: [u8], sf: bool, model_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32) -> Result<std.bytes.Bytes, str> needs { std.sys.Fs, ontzip.signal.scm3.ScmC } {
+    let th: i32 = if threads == 0 { 1 } else { threads.to_i32() }
+    let sf_model: i64 = 0
+    let model_section = std.bytes.Bytes.with_capacity(1024)
+    if sf {
+        if model_path == "" || model_path == "-" { return .Err("slow5-sf requires a model file") }
+        let raw_model = std.sys.Fs.read(model_path) catch { std.sys.IoError { .. } => return .Err("read model failed") }
+        let raw_view = raw_model.view_of()
+        let pack_cap = raw_view.len() + 16
+        let pack_tmp: Vec<u8> = Vec.filled(pack_cap, 0u8)
+        let pack_sl = pack_tmp.items.slice_mut(0, pack_cap)
+        let plen = ontzip.signal.scm3.ScmC.sfb_model_pack(raw_view, mut pack_sl)
+        if plen <= 0 { return .Err("model pack failed") }
+        let packed = pack_sl[0..plen.to_u64()]
+        sf_model = ontzip.signal.scm3.ScmC.sfb_model_load_packed(packed)
+        if sf_model == 0 { return .Err("model load failed") }
+        model_section.push_u32_le(lr_x.to_u32())
+        model_section.push_u32_le(decay_x.to_u32())
+        model_section.push_byte(bias_mode.to_u8())
+        let z3: [u8; 3] = [0; 3]
+        model_section.push_bytes(z3)
+        model_section.push_bytes(packed)
+    }
+    let n = orig.len()
+    let est_blocks: u64 = if n > 40_000_000 { n / 40_000_000 } else { 1 }
+    let min_saving: u64 = if model_section.len() > 0 { model_section.len() / est_blocks } else { 0 }
+    let sf_enc = ontzip.fast5.block.SfEncCfg { model: sf_model, threads: th, lr: lr_x, decay: decay_x, bias_mode: bias_mode, min_saving: min_saving }
+    let is_blow5 = n >= 6 && orig[0] == 'B' && orig[1] == 'L' && orig[2] == 'O' && orig[3] == 'W' && orig[4] == '5' && orig[5] == 1
+    let res = if is_blow5 {
+        encode_blow5(orig, sf, sf_enc, mut model_section)
+    } else {
+        encode_slow5_text(orig, sf, sf_enc, mut model_section)
+    }
+    if sf_model != 0 { ontzip.signal.scm3.ScmC.sfb_model_free(sf_model) }
+    res
+}
+
+pub fn decode_slow5(comp: [u8], threads: u64) -> Result<std.bytes.Bytes, str> needs { ontzip.signal.scm3.ScmC } {
+    let c = comp
+    if c.len() < S5_HDR_LEN { return .Err("truncated header") }
+    if c[0] != 'B' || c[1] != '5' || c[2] != 'Z' || (c[3] != '2' && c[3] != '3') { return .Err("bad magic") }
+    if c[3] == '2' {
+        if c[4] != 2 { return .Err("bad version") }
+    } else {
+        if c[4] != 3 { return .Err("bad version") }
+    }
+    let flags = c[5]
+    let recm = c[6]
+    let sigm = c[7]
+    let is_blow5 = (flags & 1) != 0
+    let hcrc = ontzip.fast5.block.rd_u32(c, 76)
+    if ontzip.slow5.crc32c(c[0..76]) != hcrc { return .Err("header crc mismatch") }
+    let file_size = ontzip.fast5.block.rd_u64(c, 8)
+    let hdr_len = ontzip.fast5.block.rd_u64(c, 16)
+    let hdr_comp_len = ontzip.fast5.block.rd_u64(c, 24)
+    let n_records = ontzip.fast5.block.rd_u32(c, 32).to_u64()
+    let n_blocks = ontzip.fast5.block.rd_u32(c, 36).to_u64()
+    let meta_raw_len = ontzip.fast5.block.rd_u64(c, 40)
+    let meta_comp_len = ontzip.fast5.block.rd_u64(c, 48)
+    let verbatim_len = ontzip.fast5.block.rd_u64(c, 56)
+    let file_crc = ontzip.fast5.block.rd_u32(c, 64)
+    let n_unique_raw = ontzip.fast5.block.rd_u32(c, 68).to_u64()
+    let model_len = ontzip.fast5.block.rd_u32(c, 72).to_u64()
+    let off: u64 = S5_HDR_LEN
+    let sf_model: i64 = 0
+    let sf_lr: i32 = 0
+    let sf_decay: i32 = 0
+    let sf_bias: i32 = 0
+    if model_len > 0 {
+        if c[3] == '2' { return .Err("v2 model section") }
+        if model_len < SF_MODEL_HDR || off + model_len > c.len() { return .Err("bad model section") }
+        sf_lr = ontzip.fast5.block.rd_u32(c, off).to_i32()
+        sf_decay = ontzip.fast5.block.rd_u32(c, off + 4).to_i32()
+        sf_bias = c[off + 8].to_i32()
+        sf_model = ontzip.signal.scm3.ScmC.sfb_model_load_packed(c[off + 12..off + model_len])
+        if sf_model == 0 { return .Err("bad sf model") }
+        off += model_len
+    }
+    let th: i32 = if threads == 0 { 1 } else { threads.to_i32() }
+    let sf_dec = ontzip.fast5.block.SfDecCfg { model: sf_model, threads: th, lr: sf_lr, decay: sf_decay, bias_mode: sf_bias }
+    if off + hdr_comp_len > c.len() { return .Err("truncated header bytes") }
+    let hdr = std.bytes.Bytes.with_capacity(hdr_len)
+    match ontzip.slow5.zstd_decompress_into(c[off..off + hdr_comp_len], hdr_len, mut hdr) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    off += hdr_comp_len
+    if off + meta_comp_len > c.len() { return .Err("truncated meta") }
+    let meta = std.bytes.Bytes.with_capacity(meta_raw_len)
+    match ontzip.slow5.zstd_decompress_into(c[off..off + meta_comp_len], meta_raw_len, mut meta) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    off += meta_comp_len
+    let blocks_start = off
+    if verbatim_len > c.len() - blocks_start { return .Err("bad verbatim length") }
+    let verb_start = c.len() - verbatim_len
+    let mo = meta.view_of()
+    let ref_set = Set.new<u64>()
+    let mp0: u64 = 0
+    for ri in 0..n_records {
+        if mp0 >= mo.len() { return .Err("meta overrun") }
+        let mode = mo[mp0]
+        mp0 += 1
+        if mode == 0 || mode == 2 {
+            let plen = ontzip.fast5.block.rd_varint(mo, mut mp0)
+            let slen = ontzip.fast5.block.rd_varint(mo, mut mp0)
+            if mp0 + plen + slen > mo.len() { return .Err("meta bytes overrun") }
+            mp0 += plen + slen
+            if mode == 2 {
+                let ref_uid = ontzip.fast5.block.rd_varint(mo, mut mp0)
+                ref_set.insert(ref_uid)
+            }
+        } else if mode == 1 {
+            let _clen = ontzip.fast5.block.rd_varint(mo, mut mp0)
+        } else if mode == 3 {
+            let _clen = ontzip.fast5.block.rd_varint(mo, mut mp0)
+            let _voff = ontzip.fast5.block.rd_varint(mo, mut mp0)
+        } else {
+            return .Err("bad meta mode")
+        }
+    }
+    if mp0 != mo.len() { return .Err("meta trailing bytes") }
+    let st = ontzip.fast5.block.BlockStream {
+        pos: blocks_start, end: verb_start, blocks_read: 0, n_blocks: n_blocks,
+        cur_raw: std.bytes.Bytes.with_capacity(1024), records_left: 0, rp: 16,
+    }
+    let raw_sig = std.bytes.Bytes.with_capacity(1024)
+    let cache_buf = std.bytes.Bytes.with_capacity(1024)
+    let cache_map = Map.new<u64, ontzip.fast5.block.SliceRef>()
+    let out = std.bytes.Bytes.with_capacity(file_size)
+    out.push_bytes(hdr.view_of())
+    let mp: u64 = 0
+    let verb_pos: u64 = verb_start
+    let next_uid: u64 = 0
+    let inner_buf = std.bytes.Bytes.with_capacity(1024)
+    let payload_buf = std.bytes.Bytes.with_capacity(1024)
+    for ri in 0..n_records {
+        if mp >= mo.len() { return .Err("meta overrun") }
+        let mode = mo[mp]
+        mp += 1
+        if mode == 0 || mode == 2 {
+            let plen = ontzip.fast5.block.rd_varint(mo, mut mp)
+            let slen = ontzip.fast5.block.rd_varint(mo, mut mp)
+            if mp + plen + slen > mo.len() { return .Err("meta bytes overrun") }
+            let pre = mo[mp..mp + plen]
+            let post = mo[mp + plen..mp + plen + slen]
+            mp += plen + slen
+            let ref_uid: u64 = 0
+            if mode == 2 { ref_uid = ontzip.fast5.block.rd_varint(mo, mut mp) }
+            if mode == 0 {
+                match ontzip.fast5.block.next_raw(mut st, c, sf_dec, mut raw_sig) { .Ok(_) => (), .Err(e) => return .Err(e) }
+                let uid = next_uid
+                next_uid += 1
+                if ref_set.contains(uid) {
+                    let coff = cache_buf.len()
+                    cache_buf.push_bytes(raw_sig.view_of())
+                    cache_map.insert(uid, ontzip.fast5.block.SliceRef { off: coff, len: raw_sig.len() })
+                }
+            } else {
+                let sr = match cache_map.lookup(ref_uid) { .Some(v) => v, .None => return .Err("missing dedup raw") }
+                raw_sig.clear()
+                raw_sig.push_bytes(cache_buf.view_of()[sr.off..sr.off + sr.len])
+            }
+            let raw_sl = raw_sig.view_of()
+            if is_blow5 {
+                inner_buf.clear()
+                inner_buf.push_bytes(pre)
+                if sigm == 0 {
+                    inner_buf.push_bytes(raw_sl)
+                } else if sigm == 1 {
+                    let cap = raw_sl.len() * 2 + 65536
+                    let enc_tmp: Vec<u8> = Vec.filled(cap, 0u8)
+                    let enc_sl = enc_tmp.items.slice_mut(0, cap)
+                    match ontzip.slow5.svb_zd_encode_into(raw_sl, mut enc_sl) {
+                        .Ok(cn) => inner_buf.push_bytes(enc_sl[0..cn])
+                        .Err(e) => return .Err(e)
+                    }
+                } else {
+                    return .Err("unsupported sigm")
+                }
+                inner_buf.push_bytes(post)
+                let inner = inner_buf.view_of()
+                if recm == 0 {
+                    out.push_u64_le(inner.len())
+                    out.push_bytes(inner)
+                } else if recm == 1 {
+                    payload_buf.clear()
+                    match ontzip.slow5.zlib_compress_into(inner, 6, mut payload_buf) { .Ok(_) => (), .Err(e) => return .Err(e) }
+                    out.push_u64_le(payload_buf.len())
+                    out.push_bytes(payload_buf.view_of())
+                } else if recm == 2 {
+                    payload_buf.clear()
+                    match ontzip.slow5.zstd_compress_into(inner, 1, mut payload_buf) { .Ok(_) => (), .Err(e) => return .Err(e) }
+                    out.push_u64_le(payload_buf.len())
+                    out.push_bytes(payload_buf.view_of())
+                } else {
+                    return .Err("unsupported recm")
+                }
+            } else {
+                let ns = raw_sl.len() / 2
+                let cap = if ns == 0 { 1 } else { ns * 7 + 16 }
+                let fmt_tmp: Vec<u8> = Vec.filled(cap, 0u8)
+                let fmt_sl = fmt_tmp.items.slice_mut(0, cap)
+                match ontzip.slow5.format_i16_csv_into(raw_sl, ns, mut fmt_sl) {
+                    .Ok(flen) => {
+                        out.push_bytes(pre)
+                        out.push_bytes(fmt_sl[0..flen])
+                        out.push_bytes(post)
+                    }
+                    .Err(e) => return .Err(e)
+                }
+            }
+        } else if mode == 1 || mode == 3 {
+            let clen = ontzip.fast5.block.rd_varint(mo, mut mp)
+            if mode == 1 {
+                if verb_pos + clen > c.len() { return .Err("verbatim overrun") }
+                out.push_bytes(c[verb_pos..verb_pos + clen])
+                verb_pos += clen
+            } else {
+                let voff = ontzip.fast5.block.rd_varint(mo, mut mp)
+                let src = verb_start + voff
+                if src + clen > c.len() { return .Err("verbatim dedup overrun") }
+                out.push_bytes(c[src..src + clen])
+            }
+        } else {
+            return .Err("bad meta mode")
+        }
+    }
+    if mp != mo.len() { return .Err("meta trailing bytes") }
+    if is_blow5 {
+        out.push_byte('5')
+        out.push_byte('W')
+        out.push_byte('O')
+        out.push_byte('L')
+        out.push_byte('B')
+    }
+    if out.len() != file_size { return .Err("output size mismatch") }
+    if ontzip.slow5.crc32c(out.view_of()) != file_crc { return .Err("output crc mismatch") }
+    if st.blocks_read != n_blocks { return .Err("unused blocks") }
+    if st.pos != verb_start { return .Err("block region mismatch") }
+    if st.records_left != 0 { return .Err("unused block records") }
+    if next_uid != n_unique_raw { return .Err("uid count mismatch") }
+    if verb_pos != c.len() { return .Err("verbatim trailing bytes") }
+    if sf_model != 0 { ontzip.signal.scm3.ScmC.sfb_model_free(sf_model) }
+    .Ok(out)
+}
+
+pub fn decode_container(container: [u8], threads: u64) -> Result<std.bytes.Bytes, str> needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    if container.len() < 16 { return .Err("truncated container") }
+    let fh_res = try { ontzip.container.FileHeader.decode(container[0..16])? }
+    let fh = match fh_res { .Ok(v) => v, .Err(_) => return .Err("bad container header") }
+    let codec: u8 = fh.codec
+    if codec != ontzip.codec.CODEC_SLOW5 { return .Err("not a slow5 container") }
+    let inner_res = try { ontzip.container.decode_container_bytes(container)? }
+    let inner = match inner_res { .Ok(v) => v, .Err(_) => return .Err("bad container blocks") }
+    decode_slow5(inner.view_of(), threads)
+}

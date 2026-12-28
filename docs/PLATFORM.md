@@ -2,12 +2,12 @@
 
 Status: integrated into root `src/platform/` (Wave 2B, 2026-12-28; Wave 2C BAMZ v3 + CRAM
 integrated 2026-12-28; Wave 2D2 FQZ6 `fastq-nn` integrated 2026-12-28; Wave 2E BAMZ v4 + SF
-neural signal integrated 2026-12-28). Toolchain: Blood 0.0.25,
-zig 0.17.1, macOS arm64. The Wave 1 prototype in `experiments/platform/` is superseded; root
-`src/` is the single source of truth and the platform modules compile directly against it (no
-`src/` snapshot, no `.Path` dependency). Root gates: `blood check` ok, `blood lint` 0 findings,
-`blood test` 231/231, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 30/30,
-`make linux` ok.
+neural signal integrated 2026-12-28; Wave 2F FAST5 + SLOW5/BLOW5 integrated 2026-12-28).
+Toolchain: Blood 0.0.25, zig 0.17.1, macOS arm64. The Wave 1 prototype in
+`experiments/platform/` is superseded; root `src/` is the single source of truth and the
+platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
+Root gates: `blood check` ok, `blood lint` 0 findings, `blood test` 234/234,
+`blood build -o build/ontzip` ok, `./build/ontzip selftest` 33/33, `make linux` ok.
 
 ## 1. What this layer is
 
@@ -50,6 +50,15 @@ Root integration points:
   model or `--model <model.bin>`) and decode; `platform/info.blood` reports `codec: fastq-nn
   (12)`, `fastq_nn=` and deep FASTQ stats; `platform/index.blood` rejects record-index build
   and range access for codec 12; `platform/registry.blood` registers codec 12 and magic `FQZ6`.
+- Wave 2F: `src/fast5/` and `src/slow5/` add native FAST5 (`CODEC_FAST5 = 8`,
+  `FORMAT_FAST5 = 10`, payload magics `F5Z2`/`F5Z3`) and SLOW5/BLOW5 (`CODEC_SLOW5 = 9`,
+  `FORMAT_SLOW5 = 11`, payload magics `B5Z2`/`B5Z3`) codecs. `platform/api.blood` routes
+  `--codec fast5`/`fast5-sf`/`slow5`/`slow5-sf`/`blow5`/`blow5-sf` encode (whole-file
+  inner stream wrapped in STORE chunks, mapping A) and decode; `platform/info.blood` reports
+  `codec: fast5 (8)`/`slow5 (9)`, `payload_magics`, `format: fast5`/`slow5`, and
+  `access=sequential`; `platform/index.blood` rejects record-index build and range access for
+  codecs 8/9; `platform/registry.blood` registers codecs 8/9 and magics `F5Z2`/`F5Z3`/
+  `B5Z2`/`B5Z3`; `platform/profiles.blood` labels them and keeps the 24-row matrix.
 - `src/io.blood` `bench` accepts stdin for BAM/BAM2/VCF/POD5/gzip FASTQ and reports per-stage
   decode breakdown for all codecs.
 - Oversized BAM/VCF/BED/FASTQ records fail `enc` cleanly with `CodecError.TooLarge` (exit 1)
@@ -60,7 +69,7 @@ Root integration points:
 ```sh
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 blood check && blood lint && blood test && blood build -o build/ontzip
-./build/ontzip selftest          # selftest: 26/26 passed
+./build/ontzip selftest          # selftest: 33/33 passed
 ```
 
 Encode/decode with a profile (file or `-` for stdin/stdout):
@@ -341,6 +350,8 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 5 | bam | BAMZ | 1 | block | BAMZ v1 rANS |
 | 6 | vcf | VCF1, VCFR | 1 | block | VCF2 payload under VCF1 magic; VCFR fallback |
 | 7 | bam2 | BAMZ | 3 | block | BAMZ v3 learned quality model (v2 blocks not decodable) |
+| 8 | fast5 | F5Z2, F5Z3 | 2 | sequential | native FAST5 whole-file codec; format ID `FORMAT_FAST5 = 10`; blocks are STORE chunks of the inner F5Z2/F5Z3 stream (mapping A) |
+| 9 | slow5 | B5Z2, B5Z3 | 2 | sequential | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A) |
 | 10 | bed | BEDZ | 1 | block | BED3–BED18; format ID `FORMAT_BED = 8` |
 | 11 | cram | CRAM | 3 | sequential | native CRAM v3.1 stream; format ID `FORMAT_CRAM = 9`; blocks store raw CRAM chunks |
 | 12 | fastq-nn | FQZ6 | 1 | sequential | FQZ6 neural-quality FASTQ archive; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
@@ -354,7 +365,8 @@ Compatibility policy:
 4. Payload versions are monotonic; readers decode all versions <= current; writers emit current.
 5. Blocks are independent unless the registry marks the codec sequential-only (currently FQZ5,
    whose SMix state crosses blocks, CRAM, whose raw CRAM chunks must be concatenated in order,
-   and FQZ6, whose STORE chunks form one whole-file archive). BAMZ payload version 3 is not
+   FQZ6, whose STORE chunks form one whole-file archive, and FAST5/SLOW5, whose STORE chunks
+   form one whole-file F5Z2/F5Z3 or B5Z2/B5Z3 stream). BAMZ payload version 3 is not
    backward-compatible with v2 blocks; v1 rANS remains decodable.
 
 POD5 disambiguation (audit finding #5): the POD5 container file header uses codec ID **1**
@@ -384,13 +396,17 @@ CRC32C):
 | CRAM | counts-only | — | — |
 | VCF | counts-only | — | — |
 | BED | full (u32 offsets) | `get-record` | — |
+| FAST5/SLOW5 | none | — | — |
 | generic | none | — | — |
 
 FQZ5 is sequential-only: `Reader.decode_block(seq)` replays blocks 0..seq with shared SMix
 state; `verify_file` replays once. POD5 `read_range` is rejected (use block/record access).
 FQZ6 (`fastq-nn`) is sequential-only: `build_record_index` rejects codec 12 with `Unsupported`,
 `Reader.read_range` rejects codec 12 with `Invalid`, and `verify_file` verifies the STORE
-chunks then decodes the whole archive (`raw_bytes` = decoded FASTQ length).
+chunks then decodes the whole archive (`raw_bytes` = decoded FASTQ length). FAST5/SLOW5
+(codecs 8/9) are likewise sequential-only: `build_record_index` rejects them with
+`Unsupported`, range access is rejected, and `verify_file` verifies the STORE chunks then
+decodes the whole inner stream.
 
 ### Random-access measurements
 
@@ -458,7 +474,10 @@ archive to compute FASTQ `records`/`bases` and reports `format.payload_magic=FQZ
 inspection verifies chunk checksums but does not compute records/bases (`records` is omitted).
 POD5 deep stats: `records` and `reads` both count P5SG ONTR records,
 `samples` comes from P5MD. BAM `bases` sums `l_seq` at record offset +20 (fixed in Wave 2B;
-requires block raw length >= 32). Auto-detects `<path>.oidx` unless `--index` is given.
+requires block raw length >= 32). FAST5/SLOW5 containers report `format.name=fast5`/`slow5`,
+`payload_magic=F5Z2/F5Z3`/`B5Z2/B5Z3`, `container_codec_id=8/9`, `access=sequential`, and
+omit record counts (`records` is None); `raw_bytes`/`payload_bytes` count the inner stream
+chunks. Auto-detects `<path>.oidx` unless `--index` is given.
 
 `info` text output (verified on a 6-byte STORE container, `--block-size 1024`):
 
@@ -620,6 +639,11 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   container or sidecar.
 - **FQZ5 random access**: sequential-only by design; `Reader` replays 0..seq. Consider periodic
   checkpoints if random access on FQZ5 is required.
+- **FAST5/SLOW5**: whole-file codecs (inner F5Z2/F5Z3 or B5Z2/B5Z3 stream encoded/decoded
+  in memory); sequential-only (no record index, no range access); `--index` and `--ref` are
+  rejected; SF variants require `--model` for encode/bench and embed the model in the
+  bitstream; `info` `raw_bytes` is the inner stream size, not the original file size; FAST5
+  stdin input is staged to a temporary file for the HDF5 scan.
 - **FQZ6 (`fastq-nn`)**: whole-file codec (archive encoded/decoded in memory; peak RSS 1.32 GB
   enc / 0.92 GB dec on gm, 3.93 GB / 2.30 GB on zymo, 5.23 GB / 1.15 GB on 16S); sequential
   only (no record index, no range access); requires 4-line FASTQ with UUID headers, plus line
@@ -692,3 +716,54 @@ truncate/corrupt `--rebuild`, `bench-random`, `bench-recovery`, `bam2sam` SHA ch
   4,557,192 B static x86-64 ELF sha256
   `0d150b5917b9caa174eeeaa038409e4a7abd4cdf896ff39eec3406bb6efb826a` (runtime on x86-64 Linux
   unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2C.
+
+## 14. Wave 2F integration notes (FAST5 + SLOW5/BLOW5)
+
+- **Codecs**: `src/fast5/` (`fast5_v2.blood`, `block.blood`, `codec.blood`, `stream.blood`)
+  and `src/slow5/` (`slow5_v2.blood`, `codec.blood`, `stream.blood`) wrap C sources
+  `src/ffi/{fast5_v2.c,slow5_v2.c,h5scan.c,h5scan_fast5_adapter.c,sf_block_impl.c,
+  vbz_wrap145.c,vbz_wrap148.c,zstd145_lib.c,zstd148_lib.c}` plus vendored zstd 1.4.5/1.4.8
+  (symbol-prefixed `zstd145_`/`zstd148_`) and zlib 1.2.12 (`Z_PREFIX`). FAST5 uses
+  `CODEC_FAST5 = 8`, `FORMAT_FAST5 = 10`, payload magics `F5Z2` (v2) / `F5Z3` (v3, SF);
+  SLOW5/BLOW5 uses `CODEC_SLOW5 = 9`, `FORMAT_SLOW5 = 11`, payload magics `B5Z2` (v2) /
+  `B5Z3` (v3, SF).
+- **Mapping A**: ONTZ file/block codec is 8 or 9; blocks are `CODEC_STORE` chunks of the inner
+  F5Z2/F5Z3 or B5Z2/B5Z3 byte stream (default 8 MiB chunks), flags 0, `raw_len == comp_len`,
+  CRC32C + XXH64 per chunk, footer index. Decode concatenates the STORE chunks and runs the
+  inner decoder. ONTZ framing adds 112 B for a 1-block file (16 B header + 40 B block header +
+  56 B footer); 12 blocks add 816 B, 11 blocks 752 B, 79 blocks 5,104 B, 77 blocks 4,976 B.
+- **CLI**: `--codec fast5`/`slow5`/`blow5` emit F5Z2/B5Z2 by default;
+  `--codec fast5-sf`/`slow5-sf`/`blow5-sf` require `--model <model.sfm>` and emit
+  F5Z3/B5Z3 with the embedded model (decode reads the embedded model and needs no `--model`).
+  `--index` and `--ref` are rejected (exit 2); `--signal-mode` is not supported with these
+  codecs; `--block-size` controls the STORE chunk size (default 8 MiB); `--verify` verifies
+  the STORE chunks then decodes the inner stream; `bench --codec fast5|slow5|blow5` checks
+  single-thread/multi-thread container byte-identity and round-trip. `--codec auto` detects
+  FAST5 (HDF5 signature) and SLOW5/BLOW5 (BLOW5 magic, `#slow5_version`, or `@` header with
+  tab-separated fields and a >=7-tab data line).
+- **Results** (byte-exact SHA-256 round-trips; inner sizes match the reference prototypes):
+  - `ssm1.fast5` 265,252 -> 55,685 B (inner F5Z2 55,573 B, 1 block).
+  - `single_fast5_v0.6.fast5` 31,379 -> 11,025 B.
+  - `PAF27096_pass_d9de0dac_0.fast5` 149,411,680 -> F5Z2 93,610,396 B (inner 93,609,580 B,
+    12 blocks); F5Z3 with `model_paf_fast5_fast64.sfm` 92,945,118 B (inner 92,944,302 B,
+    12 blocks).
+  - `test1.slow5` 20,281,193 -> 4,048,238 B (inner B5Z2 4,048,126 B); `test1.blow5`
+    6,202,664 -> 4,048,872 B (inner 4,048,760 B); `example3.blow5` 706,116 -> 657,742 B
+    (inner 657,630 B).
+  - `paf_zstd_svb.blow5` 97,491,274 -> B5Z2 92,604,020 B (inner 92,603,204 B, 12 blocks);
+    B5Z3 with `model_paf_blow5_fast64.sfm` 91,909,804 B (inner 91,909,052 B, 11 blocks).
+  - `uhr_rna004_20k.blow5` 719,411,836 -> B5Z2 655,761,223 B (inner 655,756,119 B, 79 blocks);
+    B5Z3 with `model_uhr_fast64.sfm --sf-lr 0.003 --sf-bias-mode 15` 644,904,128 B (inner
+    644,899,152 B, 77 blocks).
+  - Small SF fixtures (`ssm1.fast5`, `example3.blow5`, `test1.slow5`) round-trip byte-exact
+    and emit F5Z3/B5Z3 magic with `model_len=0` when SF is not selected by the encoder.
+- **Tests/gates**: `tests/fast5_slow5_tests.blood` (3 tests) + `tests/fixtures/fast5/` and
+  `tests/fixtures/slow5/`; registry codec count updated 11 -> 13 in
+  `tests/platform_tests.blood` and `tests/cram_tests.blood`; selftest adds FAST5/SLOW5
+  mapping and a SLOW5 round-trip (33/33). `blood check` ok; `blood lint` 0 findings;
+  `blood test` 234/234; `blood build -o build/ontzip` ok; `./build/ontzip selftest` 33/33;
+  `make linux` ok; `build/ontzip` 7,807,443 B sha256
+  `61b68d5efff4f4efe022debe30c84375cc6da25db7ef2e9905be986e0e6185a0`; `build/ontzip-linux`
+  7,712,376 B static x86-64 ELF sha256
+  `3da33594dee2524d4fb1cb1db98afa943b5dfe9a1a0cb9c71494974b68f435ff` (runtime on x86-64 Linux
+  unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2F.

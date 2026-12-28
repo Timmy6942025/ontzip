@@ -310,6 +310,14 @@ pub fn parse_codec_spec(s: str) -> (u8, Option<u8>) fails { UsageError } {
         (ontzip.codec.CODEC_FASTQ, .Some(ontzip.codec.FASTQ_MODE_CONS))
     } else if s == "fqz6" {
         (ontzip.codec.CODEC_FASTQ_NN, .None)
+    } else if s == "fast5" {
+        (ontzip.codec.CODEC_FAST5, .Some(ontzip.codec.SIGNAL_MODE_MAX))
+    } else if s == "fast5-sf" {
+        (ontzip.codec.CODEC_FAST5, .Some(ontzip.codec.FAST5_MODE_SF))
+    } else if s == "slow5" || s == "blow5" {
+        (ontzip.codec.CODEC_SLOW5, .Some(ontzip.codec.SIGNAL_MODE_MAX))
+    } else if s == "slow5-sf" || s == "blow5-sf" {
+        (ontzip.codec.CODEC_SLOW5, .Some(ontzip.codec.SLOW5_MODE_SF))
     } else {
         let c = ontzip.codec.codec_from_name(s) ?? { fail UsageError { msg: "unknown codec: $s" } }
         (c, .None)
@@ -480,6 +488,9 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
             i += 1
         }
     }
+    if (codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5) && signal_mode != ontzip.codec.SIGNAL_MODE_MAX && signal_mode != ontzip.codec.FAST5_MODE_SF && signal_mode != ontzip.codec.SLOW5_MODE_SF {
+        fail UsageError { msg: "--signal-mode is not supported with fast5/slow5 codecs" }
+    }
     if !block_size_set && codec == ontzip.codec.CODEC_SIGNAL && signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
         block_size = 67_108_864
     }
@@ -489,8 +500,16 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
     if !block_size_set && codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
         block_size = 67_108_864
     }
-    if model != "" && codec != ontzip.codec.CODEC_FASTQ_NN && codec != ontzip.codec.CODEC_SIGNAL_SF {
-        fail UsageError { msg: "--model requires --codec fastq-nn or signal-sf" }
+    let is_sf_fast5 = codec == ontzip.codec.CODEC_FAST5 && signal_mode == ontzip.codec.FAST5_MODE_SF
+    let is_sf_slow5 = codec == ontzip.codec.CODEC_SLOW5 && signal_mode == ontzip.codec.SLOW5_MODE_SF
+    if model != "" && codec != ontzip.codec.CODEC_FASTQ_NN && codec != ontzip.codec.CODEC_SIGNAL_SF && !is_sf_fast5 && !is_sf_slow5 {
+        fail UsageError { msg: "--model requires --codec fastq-nn, signal-sf, fast5-sf, or slow5-sf" }
+    }
+    if is_sf_fast5 && model == "" {
+        fail UsageError { msg: "--codec fast5-sf requires --model <path>" }
+    }
+    if is_sf_slow5 && model == "" {
+        fail UsageError { msg: "--codec slow5-sf requires --model <path>" }
     }
     EncConfig {
         codec: codec,
@@ -672,6 +691,9 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
             i += 1
         }
     }
+    if (codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5) && signal_mode != ontzip.codec.SIGNAL_MODE_MAX && signal_mode != ontzip.codec.FAST5_MODE_SF && signal_mode != ontzip.codec.SLOW5_MODE_SF {
+        fail UsageError { msg: "--signal-mode is not supported with fast5/slow5 codecs" }
+    }
     if !block_size_set && codec == ontzip.codec.CODEC_SIGNAL && signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
         block_size = 67_108_864
     }
@@ -681,8 +703,16 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
     if !block_size_set && codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
         block_size = 67_108_864
     }
-    if model != "" && codec != ontzip.codec.CODEC_FASTQ_NN && codec != ontzip.codec.CODEC_SIGNAL_SF {
-        fail UsageError { msg: "--model requires --codec fastq-nn or signal-sf" }
+    let is_sf_fast5 = codec == ontzip.codec.CODEC_FAST5 && signal_mode == ontzip.codec.FAST5_MODE_SF
+    let is_sf_slow5 = codec == ontzip.codec.CODEC_SLOW5 && signal_mode == ontzip.codec.SLOW5_MODE_SF
+    if model != "" && codec != ontzip.codec.CODEC_FASTQ_NN && codec != ontzip.codec.CODEC_SIGNAL_SF && !is_sf_fast5 && !is_sf_slow5 {
+        fail UsageError { msg: "--model requires --codec fastq-nn, signal-sf, fast5-sf, or slow5-sf" }
+    }
+    if is_sf_fast5 && model == "" {
+        fail UsageError { msg: "--codec fast5-sf requires --model <path>" }
+    }
+    if is_sf_slow5 && model == "" {
+        fail UsageError { msg: "--codec slow5-sf requires --model <path>" }
     }
     BenchConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, block_size_set: block_size_set, threads: threads, input: input, breakdown: breakdown, ref: ref_path, model: model, sf_lr_x: sf_lr_x, sf_decay_x: sf_decay_x, sf_bias_mode: sf_bias_mode }
 }
@@ -911,6 +941,10 @@ pub fn detect_format(d: [u8]) -> u8 {
         ontzip.codec.FORMAT_CRAM
     } else if d.len() >= 16 && std.bytes.eq(d[0..4], b"ONTR") && ontzip.container.read_u32_le(d, 4) == 1 {
         ontzip.codec.FORMAT_ONTR
+    } else if ontzip.fast5.codec.looks_like_fast5(d) {
+        ontzip.codec.FORMAT_FAST5
+    } else if ontzip.slow5.codec.looks_like_slow5(d) {
+        ontzip.codec.FORMAT_SLOW5
     } else if looks_like_fastq(d) {
         ontzip.codec.FORMAT_FASTQ
     } else {
@@ -3504,6 +3538,9 @@ pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
     opts.model = cfg.model.clone()
     opts.verify = cfg.verify
     opts.build_index = cfg.build_index
+    opts.sf_lr_x = cfg.sf_lr_x
+    opts.sf_decay_x = cfg.sf_decay_x
+    opts.sf_bias_mode = cfg.sf_bias_mode
     let rep = ontzip.platform.api.encode_file(cfg.input, cfg.output, opts)?
     let report_to_stderr = cfg.output == "-" || cfg.output == ""
     if cfg.json {
@@ -3571,6 +3608,17 @@ pub fn read_all_input(path: str) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.
         let v = std.sys.Fs.read(path)?
         std.bytes.Bytes.from_vec(move v)
     }
+}
+
+pub fn read_all_prefixed(move src: Source, move peek: std.bytes.Bytes) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.bytes.Bytes.with_capacity(peek.len() + 1_048_576)
+    data.push_bytes(peek.view_of())
+    loop {
+        let n = try { src.read_more(mut data)? } catch { e => { src.close(); fail e } }
+        if n == 0 { break }
+    }
+    src.close()
+    data
 }
 
 pub fn gunzip_all(comp: [u8]) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
@@ -3726,6 +3774,12 @@ pub fn bench_decode_breakdown(data: [u8]) -> str needs { ontzip.bam.zstd.ZstdC, 
 }
 
 pub fn cmd_bench(cfg: BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if cfg.codec == ontzip.codec.CODEC_FAST5 {
+        return ontzip.fast5.stream.bench(cfg)?
+    }
+    if cfg.codec == ontzip.codec.CODEC_SLOW5 {
+        return ontzip.slow5.stream.bench(cfg)?
+    }
     let raw = read_all_input(cfg.input)?
     cmd_bench_bytes(cfg, move raw)?
 }
@@ -4234,12 +4288,14 @@ pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontz
     let parch = ontzip.platform.profiles.resolve(ontzip.platform.profiles.PROFILE_ARCHIVE, ontzip.codec.FORMAT_FASTQ, false, 4)
     selftest_check("profile archive fastq plan", parch.verify_after_encode && parch.build_record_index && parch.block_size == 67_108_864, mut st)
     let defs = ontzip.platform.registry.codec_defs()
-    selftest_check("registry codecs", defs.len() == 11 && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_CRAM, "CRAM") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FASTQ_NN, "FQZ6"), mut st)
+    selftest_check("registry codecs", defs.len() == 13 && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_CRAM, "CRAM") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FASTQ_NN, "FQZ6") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FAST5, "F5Z2") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FAST5, "F5Z3") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SLOW5, "B5Z2") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SLOW5, "B5Z3"), mut st)
     selftest_check("registry compat", ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 1) == "ok" && ontzip.platform.registry.compat(1, ontzip.codec.CODEC_CRAM, "CRAM", 3) == "ok" && ontzip.platform.registry.compat(2, 0, "", 1) == "unsupported" && ontzip.platform.registry.compat(1, 99, "", 1) == "unsupported", mut st)
     selftest_check("cram codec mapping", ontzip.codec.codec_from_name("cram") == .Some(ontzip.codec.CODEC_CRAM) && ontzip.codec.format_name(ontzip.codec.FORMAT_CRAM) == "cram" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_CRAM) == ontzip.codec.FORMAT_CRAM && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_CRAM) == ontzip.codec.CODEC_CRAM, mut st)
     selftest_check("fastq-nn codec mapping", ontzip.codec.codec_from_name("fastq-nn") == .Some(ontzip.codec.CODEC_FASTQ_NN) && ontzip.codec.codec_name(ontzip.codec.CODEC_FASTQ_NN) == "fastq-nn" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_FASTQ_NN) == ontzip.codec.FORMAT_FASTQ && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_FASTQ) == ontzip.codec.CODEC_FASTQ, mut st)
     selftest_check("bamz v4 model", ontzip.bam.v2.Bamz2C.bamz2_model_len() == 1_134_384, mut st)
     selftest_check("signal-sf codec mapping", ontzip.codec.codec_from_name("signal-sf") == .Some(ontzip.codec.CODEC_SIGNAL_SF) && ontzip.codec.codec_name(ontzip.codec.CODEC_SIGNAL_SF) == "signal-sf", mut st)
+    selftest_check("fast5 codec mapping", ontzip.codec.codec_from_name("fast5") == .Some(ontzip.codec.CODEC_FAST5) && ontzip.codec.codec_from_name("fast5-sf") == .Some(ontzip.codec.CODEC_FAST5) && ontzip.codec.codec_name(ontzip.codec.CODEC_FAST5) == "fast5" && ontzip.codec.format_name(ontzip.codec.FORMAT_FAST5) == "fast5" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_FAST5) == ontzip.codec.FORMAT_FAST5 && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_FAST5) == ontzip.codec.CODEC_FAST5, mut st)
+    selftest_check("slow5 codec mapping", ontzip.codec.codec_from_name("slow5") == .Some(ontzip.codec.CODEC_SLOW5) && ontzip.codec.codec_from_name("blow5") == .Some(ontzip.codec.CODEC_SLOW5) && ontzip.codec.codec_from_name("slow5-sf") == .Some(ontzip.codec.CODEC_SLOW5) && ontzip.codec.codec_name(ontzip.codec.CODEC_SLOW5) == "slow5" && ontzip.codec.format_name(ontzip.codec.FORMAT_SLOW5) == "slow5" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_SLOW5) == ontzip.codec.FORMAT_SLOW5 && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_SLOW5) == ontzip.codec.CODEC_SLOW5, mut st)
     let fq_raw = std.bytes.of_str("@r1\nACGT\n+\nIIII\n@r2\nTTTT\n+\nJJJJ\n@r3\nGGGG\n+\nKKKK\n")
     let fq_opts = ontzip.platform.api.EncodeOptions.default()
     fq_opts.codec = ontzip.codec.CODEC_FASTQ
@@ -4260,6 +4316,15 @@ pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontz
         },
     }
     selftest_check("platform bytes round-trip", fq_dec.len() == fq_raw.len() && std.bytes.eq(fq_dec, fq_raw), mut st)
+    let s5_raw = std.bytes.of_str("#slow5_version\t0.1.0\n@asic_id\t1\nr1\t0\t1\t0\t1\t4000\t4\t1,2,3,4\n")
+    let s5_ok = match ontzip.slow5.codec.encode_slow5(s5_raw.view_of(), false, "", 1, 0, 0, 0) {
+        .Ok(s5_enc) => match ontzip.slow5.codec.decode_slow5(s5_enc.view_of(), 1) {
+            .Ok(s5_dec) => std.bytes.eq(s5_dec.view_of(), s5_raw.view_of()),
+            .Err(_) => false,
+        },
+        .Err(_) => false,
+    }
+    selftest_check("slow5 codec round-trip", s5_ok, mut st)
     let nn_opts = ontzip.platform.api.EncodeOptions.default()
     nn_opts.codec = ontzip.codec.CODEC_FASTQ_NN
     nn_opts.block_size = 1024
@@ -4401,9 +4466,31 @@ fn peek_is_bed(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     n >= 3 && ontzip.bed.stream.looks_like_bed(pk.view_of())
 }
 
+fn peek_is_fast5(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    if path == "-" || path == "" {
+        return false
+    }
+    let s = try { Source.open(path)? } catch { std.sys.IoError { .. } => return false }
+    let pk = std.bytes.Bytes.with_capacity(64)
+    let n = try { s.read_more_max(mut pk, 64)? } catch { std.sys.IoError { .. } => { s.close(); return false } }
+    s.close()
+    n >= 8 && ontzip.fast5.codec.looks_like_fast5(pk.view_of())
+}
+
+fn peek_is_slow5(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    if path == "-" || path == "" {
+        return false
+    }
+    let s = try { Source.open(path)? } catch { std.sys.IoError { .. } => return false }
+    let pk = std.bytes.Bytes.with_capacity(4096)
+    let n = try { s.read_more_max(mut pk, 4096)? } catch { std.sys.IoError { .. } => { s.close(); return false } }
+    s.close()
+    n >= 1 && ontzip.slow5.codec.looks_like_slow5(pk.view_of())
+}
+
 pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: ontzip <command> [options]")
-    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
+    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  dec [--threads N] [--ref <ref.fa>] [--model <model>] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  info [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>")
     std.sys.Stdio.eprintln("  verify [--json] [--ref <ref.fa>] <file>")
@@ -4431,6 +4518,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  - --ref is valid for FASTQ, BAM/BAM2, and CRAM encode; CRAM decode requires --ref; incompatible --codec/--ref combinations are rejected")
     std.sys.Stdio.eprintln("  - CRAM encode requires a BAM file path and --ref; CRAM input is decode-only (dec --ref); CRAM decode supports methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); methods 4/6/7 and tok3 arith are not decoded")
     std.sys.Stdio.eprintln("  - signal-sf encode requires --model <model.sfm> and ONTR or POD5 file input; decode reads the embedded model and needs no --model; --sf-lr/--sf-decay are in 0..1 and --sf-bias-mode is 0..16")
+    std.sys.Stdio.eprintln("  - fast5/slow5/blow5 encode whole files (F5Z2/B5Z2 default); fast5-sf/slow5-sf/blow5-sf require --model <model.sfm> and emit F5Z3/B5Z3 with the embedded model; decode auto-detects the embedded model; --index and --ref are not supported")
     std.sys.Stdio.eprintln("  - Parquet (PAR1) and PQT0 inputs are reported as format=parquet/pqt0 and encoded as generic bytes; use `table enc` for PQT0")
     std.sys.Stdio.eprintln("  - table rejects --threads/--ref and unknown --mode values instead of silently ignoring them")
     std.sys.Stdio.eprintln("  - info/index/get-*/bench-* need a seekable file; enc/dec/table accept stdin/stdout")
@@ -4492,6 +4580,20 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     }
     if cmd == "bench" {
         let cfg = parse_bench_args(args[1..args.len()])?
+        if cfg.codec == ontzip.codec.CODEC_FAST5 {
+            return ontzip.fast5.stream.bench(cfg)?
+        }
+        if cfg.codec == ontzip.codec.CODEC_SLOW5 {
+            return ontzip.slow5.stream.bench(cfg)?
+        }
+        if cfg.codec == ontzip.codec.CODEC_AUTO && cfg.input != "-" && cfg.input != "" {
+            if peek_is_fast5(cfg.input) {
+                return ontzip.fast5.stream.bench(cfg)?
+            }
+            if peek_is_slow5(cfg.input) {
+                return ontzip.slow5.stream.bench(cfg)?
+            }
+        }
         if cfg.codec == ontzip.codec.CODEC_SIGNAL_SF {
             return cmd_bench_sf(cfg)?
         }

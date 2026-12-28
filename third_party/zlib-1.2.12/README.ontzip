@@ -1,0 +1,5 @@
+Vendored zlib 1.2.12 (https://zlib.net/fossils/zlib-1.2.12.tar.gz), BSD-style
+license in README. Only the deflate/inflate/compress/uncompress/adler32/crc32
+sources are built, with -DZ_PREFIX so symbols are z_* and do not collide with
+the system libz. zutil.c includes <stdio.h> before zutil.h to avoid the
+TARGET_OS_MAC fdopen macro breaking gzguts.h on macOS.

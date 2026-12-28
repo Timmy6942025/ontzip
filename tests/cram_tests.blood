@@ -41,7 +41,7 @@ test "cram codec registry and mapping" {
     assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_CRAM, "CRAM", 3) == "ok"
     assert ontzip.platform.registry.random_access_class(ontzip.codec.CODEC_CRAM, "CRAM") == "sequential"
     let defs = ontzip.platform.registry.codec_defs()
-    assert defs.len() == 11
+    assert defs.len() == 13
 }
 
 test "cram cli encode decode info verify index bench" {
