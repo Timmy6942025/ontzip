@@ -325,13 +325,13 @@ Parquet+zstd) are documented with exact commands in
 
 ## Status and limitations
 
-- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 260/260,
+- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 261/261,
   `selftest` 33/33; Wave 3 conformance **97 entries / 48 experiments / 15 corpora all PASS**
-  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2/2G3/4B); red team
+  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2/2G3/4B/4C); red team
   **1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps**; fuzzers **21,885 mutations,
-  0 findings** (not rerun for Wave 2E/2F/2G1/2G2/2G3/4B). Final build (Blood v0.0.25, Wave 4B):
-  `build/ontzip` 8,638,483 B (sha256 `79c0de87…`); `build/ontzip-linux` 8,593,320 B static
-  x86-64 ELF (sha256 `b7562289…`).
+  0 findings** (not rerun for Wave 2E/2F/2G1/2G2/2G3/4B/4C). Final build (Blood v0.0.25, Wave 4C+4B):
+  `build/ontzip` 8,705,283 B (sha256 `43009e5c…`); `build/ontzip-linux` 8,668,712 B static
+  x86-64 ELF (sha256 `ffa78b76…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
   on FASTQ) are not physically reachable on these corpora and were not met. Measured gains are
   **-6.3% to -7.6% vs VBZ / -5.4% to -7.6% vs FLAC -8** on signal (HG002 POD5 -6.31% / -5.54%
@@ -339,13 +339,13 @@ Parquet+zstd) are documented with exact commands in
   free-side-info signal noise floor is 5.11–5.17 bits/sample; the best causal codec is 6.4918
   bits/sample.
 - **Speed trade-offs:** FQZ4 (cm) runs at 3.3–4.0 MB/s; FQZ5 at 3.9–5.4 MB/s; FQZ9
-  (`fastq-nn`) at 0.961/1.071 MB/s 4T on gm, 1.305/1.407 on
-  zymo, 0.990/1.112 on 16S (v1; v2 chunked gm measured 1.459/1.411 MB/s at 78,225,912 B,
-  +1.46% vs v1; whole-file memory; peak RSS 1.29 GB (1,292,320,768 B) /
-  0.91 GB (914,046,976 B) on gm, 3.93 GB (3,925,458,944 B) / 2.34 GB (2,339,258,368 B) on zymo, 4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B) on
-  16S; measured under host load 34–38); BAMZ v4 at
-  ~0.29 MB/s 4T encode / 0.37 MB/s 4T decode on tumor under host load 25–35 (1,335 s enc /
-  1,023 s dec for 382 MB raw BAM); SF neural signal at 2.5–4.7 MB/s 4T under load (fast64 plasmid 3.1 / 2.9 MB/s,
+  (`fastq-nn`) at 0.75/0.96 MB/s 4T on gm, 1.07/1.06 on zymo, 0.99/1.12 on 16S (v1; v2
+  chunked gm measured 1.459/1.411 MB/s at 78,225,912 B, +1.46% vs v1; whole-file memory;
+  Wave 4C peak RSS 0.65 GB (653,377,536 B) / 0.78 GB (778,518,528 B) on gm, 1.72 GB
+  (1,722,040,320 B) / 1.70 GB (1,697,054,720 B) on zymo, 2.36 GB (2,362,998,784 B) / 2.84 GB
+  (2,837,446,656 B) on 16S; baseline was 1.31/0.91, 3.94/2.34, 4.42/3.13 GB); BAMZ v4 at
+  ~0.28 MB/s 4T encode / 0.34 MB/s 4T decode on tumor (1,370 s enc / 1,122 s dec for 382 MB
+  raw BAM; Wave 4C RSS 889 MB enc / 839 MB dec); SF neural signal at 2.5–4.7 MB/s 4T under load (fast64 plasmid 3.1 / 2.9 MB/s,
   ss_128 signal_subset 4.7 / 4.6 MB/s, chrom_128 2.9 / 2.5 MB/s); SCM3/SCM2 decode is **345 MB/s 1T** on
   `signal_subset` (0.40 s user) and **250–260 MB/s 1T** on plasmid POD5 (v3 kernel + cross-block
   pooling; best 299.5 MB/s at load ~12.6); 4T plasmid 221 MB/s (5.91 s user), 4T signal_subset
@@ -353,6 +353,17 @@ Parquet+zstd) are documented with exact commands in
   2.64–2.92 GB/s 8T, BAMZ v1 rANS 222 MB/s 1T / 570 MB/s 4T, VCF3 streaming 4T GIAB enc 424.6 /
   dec 273.8 MB/s, BEDZ v2 bench 4T enc 193–455 / dec 259–719 MB/s. CRAM encode is single-threaded
   (root bench tumor enc 38.4 / dec 464.8 MB/s, RSS 906.8 MB) and decode writes SAM directly.
+- **Wave 4C peak RSS:** FQZ9 offset-based raw access/direct decode, FAST5/SLOW5 streaming
+  encode/decode, BAMZ v4 alloc-handle encode/direct decode, and FQZ5 cons offset quality path
+  cut peak RSS on FQZ9 (gm 1.31→0.65 GB enc, 0.91→0.78 GB dec; zymo 3.94→1.72 / 2.34→1.70;
+  16S 4.42→2.36 / 3.13→2.84), FAST5 PAF (0.94→0.58 / 0.55→0.22), SLOW5 PAF (0.90→0.45 /
+  0.43→0.14), SLOW5 uhr (3.05→1.29 / 3.09→0.21), and BAMZ v4 tumor enc (1.03→0.89); all
+  compressed bytes/SHA-256 unchanged. Rebased onto Wave 4B (`954ced0`/`de938a2`) and
+  re-verified: container/decoded SHAs unchanged; concurrent-load RSS gm 763/778 MB, zymo
+  1.74/2.04 GB, 16S 2.33/2.84 GB, FAST5 PAF 561/224 MB, SLOW5 PAF 400/142 MB, SLOW5 uhr
+  1.20/0.23 GB, BAMZ v4 tumor 914/921 MB. ONTC create archive is byte-identical
+  (1,774,307,106 B SHA `c1a6a390…`); corpus-level create RSS was 3.14 GB vs baseline 3.02 GB
+  (member zymo FQZ5 1.26→1.10 GB, uhr SLOW5 3.05→1.29 GB; peak not reduced at corpus level).
 - **Codec caveats:** BEDZ v2 gzip/BGZF input is stored decompressed and `dec` emits plain BED
   (logical lossless, not byte-identical `.bed.gz`); its gzip/BGZF inflater is self-contained (no
   zlib dependency); BEDZ v1 archives are not decodable (`BadVersion`). VCF3 is lossless for

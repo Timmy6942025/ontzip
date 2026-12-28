@@ -90,36 +90,25 @@ pub fn encode_into_cons_state(raw: [u8], dict: ConsDict, mode: u8, mut smix: ont
     let total_bases: u64 = 0
     for r in 0..n { total_bases += pr.seq_lens[r].to_u64() }
     if total_bases == 0 || total_bases > 0xFFFF_FFFF { return false }
-    let seqs: Vec<u8> = Vec.with_capacity(total_bases)
-    let offs: Vec<u64> = Vec.with_capacity(n)
+    let seq_off: Vec<u64> = Vec.with_capacity(n)
+    let qual_off: Vec<u64> = Vec.with_capacity(n)
     let lens: Vec<u64> = Vec.with_capacity(n)
-    let quals: Vec<u8> = Vec.with_capacity(total_bases)
-    let bh: Vec<u8> = Vec.with_capacity(total_bases)
-    let hp_lut = make_hp_lut()
     for r in 0..n {
         let L = pr.seq_lens[r].to_u64()
         let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
         let qo = so + L + 1 + pr.plus_lens[r].to_u64() + 1
-        offs.push(seqs.len())
+        seq_off.push(so)
+        qual_off.push(qo)
         lens.push(L)
-        let run: u64 = 0
-        let prevb: u64 = 4
-        for i in 0..L {
-            let c = raw[so + i]
-            seqs.push(c)
-            let b = base_code(c)
-            let bu = b.to_u64()
-            if bu != prevb { run = 1 } else if run < 63 { run += 1 }
-            bh.push((bu * 8 + hp_lut[run & 63].to_u64()).to_u8())
-            prevb = bu
-            quals.push(raw[qo + i])
-        }
     }
-    // quality alphabet
     let qhist = Vec.filled<u64>(256, 0)
-    for i in 0..quals.len() {
-        let b = quals[i].to_u64()
-        qhist[b] = qhist[b] + 1
+    for r in 0..n {
+        let L = lens[r]
+        let qo = qual_off[r]
+        for i in 0..L {
+            let b = raw[qo + i].to_u64()
+            qhist[b] = qhist[b] + 1
+        }
     }
     let alphabet: Vec<u8> = Vec.with_capacity(256)
     let qmap = Vec.filled<u8>(256, 0)
@@ -131,31 +120,74 @@ pub fn encode_into_cons_state(raw: [u8], dict: ConsDict, mode: u8, mut smix: ont
     }
     let K = alphabet.len()
     if K == 0 || K > 256 { return false }
-    let qsyms: Vec<u8> = Vec.with_capacity(quals.len())
-    for i in 0..quals.len() {
-        qsyms.push(qmap[quals[i].to_u64()])
-    }
     let qual_sec = std.bytes.Bytes.with_capacity(total_bases / 2 + 64)
-    let qok = try {
-        ontzip.fastq.cons.encode_qual_cons(qsyms.view_of(), bh.view_of(), lens.view_of(), K, alphabet.view_of(), mut qual_sec)?
-        true
-    } catch {
-        ontzip.codec.CodecError.Unsupported { .. } => false, ontzip.codec.CodecError.Invalid { .. } => false, ontzip.codec.CodecError.Truncated => false, ontzip.codec.CodecError.TooLarge => false, ontzip.codec.CodecError.ChecksumMismatch => false, ontzip.codec.CodecError.BadMagic => false, ontzip.codec.CodecError.BadVersion { .. } => false, ontzip.codec.CodecError.BadHeader { .. } => false
-    }
-    if !qok { return false }
     let seq_sec = std.bytes.Bytes.with_capacity(total_bases / 2 + 64)
     let mut_dict = dict
     let embed = mode != 2
     let uses_ext = mode == 2
-    if mode == 0 {
-        let local = build_contigs(seqs.view_of(), offs.view_of(), lens.view_of(), n, CONS_THR_EXT, CONS_THR_MAP)
-        build_dict_index(mut local)
-        polish_dict(mut local, seqs.view_of(), offs.view_of(), lens.view_of())
-        build_dict_index(mut local)
-        let _ = encode_seq_sec_state(seqs.view_of(), offs.view_of(), lens.view_of(), n, local, true, false, CONS_THR_MAP, mut smix, mut seq_sec)
+    if K <= QMAXK {
+        let qok = try {
+            ontzip.fastq.cons.encode_qual_cons_off(raw, seq_off.view_of(), qual_off.view_of(), qmap.view_of(), lens.view_of(), K, alphabet.view_of(), mut qual_sec)?
+            true
+        } catch {
+            ontzip.codec.CodecError.Unsupported { .. } => false, ontzip.codec.CodecError.Invalid { .. } => false, ontzip.codec.CodecError.Truncated => false, ontzip.codec.CodecError.TooLarge => false, ontzip.codec.CodecError.ChecksumMismatch => false, ontzip.codec.CodecError.BadMagic => false, ontzip.codec.CodecError.BadVersion { .. } => false, ontzip.codec.CodecError.BadHeader { .. } => false
+        }
+        if !qok { return false }
+        if mode == 0 {
+            let local = build_contigs(raw, seq_off.view_of(), lens.view_of(), n, CONS_THR_EXT, CONS_THR_MAP)
+            build_dict_index(mut local)
+            polish_dict(mut local, raw, seq_off.view_of(), lens.view_of())
+            build_dict_index(mut local)
+            let _ = encode_seq_sec_state(raw, seq_off.view_of(), lens.view_of(), n, local, true, false, CONS_THR_MAP, mut smix, mut seq_sec)
+        } else {
+            if mut_dict.n > 0 && !mut_dict.has_idx { return false }
+            let _ = encode_seq_sec_state(raw, seq_off.view_of(), lens.view_of(), n, mut_dict, embed, uses_ext, CONS_THR_MAP, mut smix, mut seq_sec)
+        }
     } else {
-        if mut_dict.n > 0 && !mut_dict.has_idx { return false }
-        let _ = encode_seq_sec_state(seqs.view_of(), offs.view_of(), lens.view_of(), n, mut_dict, embed, uses_ext, CONS_THR_MAP, mut smix, mut seq_sec)
+        let seqs: Vec<u8> = Vec.with_capacity(total_bases)
+        let offs: Vec<u64> = Vec.with_capacity(n)
+        let quals: Vec<u8> = Vec.with_capacity(total_bases)
+        let bh: Vec<u8> = Vec.with_capacity(total_bases)
+        let hp_lut = make_hp_lut()
+        for r in 0..n {
+            let L = lens[r]
+            let so = seq_off[r]
+            let qo = qual_off[r]
+            offs.push(seqs.len())
+            let run: u64 = 0
+            let prevb: u64 = 4
+            for i in 0..L {
+                let c = raw[so + i]
+                seqs.push(c)
+                let b = base_code(c)
+                let bu = b.to_u64()
+                if bu != prevb { run = 1 } else if run < 63 { run += 1 }
+                bh.push((bu * 8 + hp_lut[run & 63].to_u64()).to_u8())
+                prevb = bu
+                quals.push(raw[qo + i])
+            }
+        }
+        let qsyms: Vec<u8> = Vec.with_capacity(quals.len())
+        for i in 0..quals.len() {
+            qsyms.push(qmap[quals[i].to_u64()])
+        }
+        let qok = try {
+            ontzip.fastq.cons.encode_qual_cons(qsyms.view_of(), bh.view_of(), lens.view_of(), K, alphabet.view_of(), mut qual_sec)?
+            true
+        } catch {
+            ontzip.codec.CodecError.Unsupported { .. } => false, ontzip.codec.CodecError.Invalid { .. } => false, ontzip.codec.CodecError.Truncated => false, ontzip.codec.CodecError.TooLarge => false, ontzip.codec.CodecError.ChecksumMismatch => false, ontzip.codec.CodecError.BadMagic => false, ontzip.codec.CodecError.BadVersion { .. } => false, ontzip.codec.CodecError.BadHeader { .. } => false
+        }
+        if !qok { return false }
+        if mode == 0 {
+            let local = build_contigs(seqs.view_of(), offs.view_of(), lens.view_of(), n, CONS_THR_EXT, CONS_THR_MAP)
+            build_dict_index(mut local)
+            polish_dict(mut local, seqs.view_of(), offs.view_of(), lens.view_of())
+            build_dict_index(mut local)
+            let _ = encode_seq_sec_state(seqs.view_of(), offs.view_of(), lens.view_of(), n, local, true, false, CONS_THR_MAP, mut smix, mut seq_sec)
+        } else {
+            if mut_dict.n > 0 && !mut_dict.has_idx { return false }
+            let _ = encode_seq_sec_state(seqs.view_of(), offs.view_of(), lens.view_of(), n, mut_dict, embed, uses_ext, CONS_THR_MAP, mut smix, mut seq_sec)
+        }
     }
     let flags: u8 = (if embed { FLAG_DICT_EMBED } else { 0 })
         | (if uses_ext { FLAG_USES_GLOBAL } else { 0 })

@@ -1762,14 +1762,52 @@ pub fn encode_gzip_auto(move src: Source, move sink: Sink, move prefix: std.byte
 pub fn encode_nn_stream(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, model_path: str, threads: u64, block_size: u32, random_access: bool, chunk_bases: u64) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     defer src.close()
     defer sink.close()
-    let raw = std.bytes.Bytes.with_capacity(if prefix.len() > 0 { prefix.len() + 1_048_576 } else { 1_048_576 })
-    raw.push_bytes(prefix)
-    loop {
-        let n = src.read_more(mut raw)?
-        if n == 0 { break }
+    let raw = if src.is_stdin {
+        let tmp = "/tmp/ontzip-nn-${std.perf.now_ns()}.fastq"
+        let fd = std.sys.Fs.open(tmp, std.sys.OpenHow.Truncate)?
+        {
+            defer std.sys.Fs.close_quiet(move fd)
+            if prefix.len() > 0 {
+                std.sys.Fs.write_all(fd, prefix.view_of())?
+            }
+            let buf = std.bytes.Bytes.with_capacity(1_048_576)
+            loop {
+                buf.clear()
+                let n = src.read_more_max(mut buf, 1_048_576)?
+                if n == 0 { break }
+                std.sys.Fs.write_all(fd, buf.view_of())?
+            }
+        }
+        let st = std.sys.Fs.stat(tmp)?
+        let raw = std.bytes.Bytes.with_capacity(st.len)
+        let rfd = std.sys.Fs.open(tmp, std.sys.OpenHow.Read)?
+        {
+            defer std.sys.Fs.close_quiet(move rfd)
+            loop {
+                let n = std.sys.Fs.read_some(rfd, mut raw)?
+                if n == 0 { break }
+            }
+        }
+        std.sys.Fs.remove_tree(tmp) ?? ()
+        raw
+    } else {
+        let st_res = try { std.sys.Fs.stat(src.path)? }
+        let cap = match st_res {
+            .Ok(st) => st.len,
+            .Err(_) => 1_048_576,
+        }
+        let raw = std.bytes.Bytes.with_capacity(cap)
+        if prefix.len() > 0 {
+            raw.push_bytes(prefix.view_of())
+        }
+        loop {
+            let n = src.read_more(mut raw)?
+            if n == 0 { break }
+        }
+        raw
     }
     let model = ontzip.fastq.nn.load_model(model_path)?
-    let archive = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65_536)
+    let archive = std.bytes.Bytes.new()
     if random_access || chunk_bases > 0 {
         ontzip.fastq.nn.encode_into_v2(raw.view_of(), model.view_of(), threads, chunk_bases, mut archive)?
     } else {
@@ -2446,7 +2484,7 @@ priv fn decode_stream_nn_body(mut fr: FrameReader, fh: ontzip.container.FileHead
     let seq: u32 = 0
     let total_read: u64 = 16
     let footer_seen = false
-    let archive = std.bytes.Bytes.with_capacity(1_048_576)
+    let chunks: Vec<std.bytes.Bytes> = Vec.new()
     loop {
         if !fr.fill(4)? {
             if fr.buf.len() == 0 {
@@ -2482,7 +2520,7 @@ priv fn decode_stream_nn_body(mut fr: FrameReader, fh: ontzip.container.FileHead
         if dec.seq != seq {
             fail .Invalid { reason: "decoded sequence mismatch" }
         }
-        archive.push_bytes(dec.raw)
+        chunks.push(dec.raw)
         let rl: u32 = bh.raw_len
         let c: u8 = bh.codec
         entries.push(ontzip.container.IndexEntry {
@@ -2530,7 +2568,14 @@ priv fn decode_stream_nn_body(mut fr: FrameReader, fh: ontzip.container.FileHead
             fail .Invalid { reason: "trailing bytes" }
         }
     }
-    let raw = std.bytes.Bytes.with_capacity(archive.len() * 2 + 1024)
+    let arch_len: u64 = 0
+    for c in chunks { arch_len += c.len() }
+    let archive = std.bytes.Bytes.with_capacity(arch_len)
+    for c in chunks { archive.push_bytes(c.view_of()) }
+    chunks.clear()
+    let rl = ontzip.fastq.nn.archive_raw_len(archive.view_of())
+    let cap = if rl > 0 { rl } else { archive.len() * 2 + 1024 }
+    let raw = std.bytes.Bytes.with_capacity(cap)
     ontzip.fastq.nn.decode_into(archive.view_of(), mut raw)?
     sink.write_all(raw)?
     DecodeStats { raw_bytes: raw.len(), comp_bytes: total_read, blocks: entries.len() }
@@ -3109,7 +3154,9 @@ priv fn decode_container_parallel_impl(data: [u8], threads: u64, has_ref: bool, 
             }
             start = end
         }
-        let out = std.bytes.Bytes.with_capacity(archive.len() * 2 + 1024)
+        let rl = ontzip.fastq.nn.archive_raw_len(archive.view_of())
+        let cap = if rl > 0 { rl } else { archive.len() * 2 + 1024 }
+        let out = std.bytes.Bytes.with_capacity(cap)
         ontzip.fastq.nn.decode_into(archive.view_of(), mut out)?
         return out
     }

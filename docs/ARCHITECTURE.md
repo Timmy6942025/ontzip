@@ -1,6 +1,6 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-28, Wave 2G3). Describes the landed ONTZ v1
+Status: final implementation reference (2026-12-28, Wave 4C). Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
 (`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, FQZ9 fastq-nn codec (codec 12,
 payload magic `FQZ9`, registry format_version 2), streaming pipeline, memory behaviour, and
@@ -1493,3 +1493,57 @@ historical (BAMZ v4 is current).
   selftest` 33/33; `make linux` ok. Final binaries: `build/ontzip` 8,488,147 B sha256
   `4014baef…`; `build/ontzip-linux` 8,427,592 B static x86-64 ELF sha256
   `b4ae1f3c…`. Conformance/red-team/fuzz suites were not rerun for Wave 2G3.
+
+### 10.11 Wave 4C bounded peak RSS (2026-12-28)
+
+- **FQZ9**: `src/ffi/fqz9_qual.c` adds offset-based raw access (`use_off`, `raw`, `seq_off`,
+  `qual_off`) and alloc-return per-thread streams; `fqz9_qual_encode_mt_off` /
+  `fqz9_qual_decode_mt_off` FFI wrappers in `src/bam/zstd.blood` and `package.blood`.
+  `src/fastq/nn_codec.blood` removes `seqs`/`quals` copies, sizes `out` to exact archive
+  capacity, retries `qbuf` on `-5`, decodes quality directly into `out`, and decodes sequence
+  directly into `out` via `decode_seq_sec_state_into`. `src/fastq/cons_smix.blood` raises the
+  history cap to 1 GiB and adds `encode_seq_smix_state_raw`; `src/fastq/cons_seq.blood` adds
+  direct-dst decode and a raw SMix encode fast path for `dict.n == 0`, removes the `raw_ascii`
+  copy, and sizes `raw_syms` to `total_bases/4` for the dict path. `src/io.blood`
+  `encode_nn_stream` sizes raw capacity from file stat (stdin is copied to a temp file and read
+  exactly), concatenates archive chunks into exact capacity, and `archive_raw_len` sizes decode
+  output exactly; `src/platform/api.blood` `encode_bytes` archive starts empty.
+- **FAST5/SLOW5**: `src/fast5/block.blood` `encode_block` returns `(Bytes,bool)`;
+  `src/fast5/codec.blood` adds `F5Pieces`/`concat_f5`/`F5Src`/`encode_fast5_stream`;
+  `src/slow5/codec.blood` adds `S5Pieces`/`concat_s5`/`S5Src`/`encode_slow5_stream`;
+  `src/fast5/stream.blood` adds `StoreWriter`/`StoreReader`/`OutStream`/streaming decode/
+  `encode_file_to_sink`; `src/slow5/stream.blood` adds `S5Out`/streaming decode/
+  `encode_file_to_sink`. `src/platform/api.blood` FAST5/SLOW5 encode streams through
+  `encode_file_to_sink`; stdin is copied to a temp file via `copy_source_to_file`.
+  `OutStream`/`S5Out` derive `Copy`; `StoreWriter.new` has no fails row.
+- **BAMZ v4**: `src/ffi/bamz2.c` adds `Bamz2Buf`, `bamz2_container_encode_buf` and alloc API
+  (`bamz2_container_encode_alloc`/`bamz2_buf_len`/`bamz2_buf_copy`/`bamz2_buf_free`); decode
+  writes blocks directly into caller `out` via per-thread local buffers and global dedup on
+  views. `src/bam/v2.blood` adds FFI declarations, `write_b4_framed` streams the framed
+  container to the sink, and `encode_prefixed` uses the alloc API with exact raw capacity from
+  file stat.
+- **FQZ5 cons memory**: `src/fastq/cons_qual.blood` adds `encode_qual_cons_off` (per-read `bh`
+  buffer, raw seq/qual offsets + `qmap`); `src/fastq/cons_codec.blood`
+  `encode_into_cons_state` uses the offset path for `K <= QMAXK` (no `seqs`/`quals`/`bh`/
+  `qsyms` copies) and retains the array path for `K > QMAXK`; `src/fastq/cons_seq.blood`
+  sizes `raw_syms` to `total_bases/4`.
+- **Tests/gates**: `tests/fast5_slow5_tests.blood` adds `fast5 slow5 stdin stdout streaming
+  roundtrip`; `blood check` ok; `blood lint` 0 findings; `blood test` 261/261; `blood build -o
+  build/ontzip` ok; `./build/ontzip selftest` 33/33; `make linux` ok. Final binaries:
+  `build/ontzip` 8,705,283 B sha256 `43009e5c…`; `build/ontzip-linux` 8,668,712 B static
+  x86-64 ELF sha256 `ffa78b76…`.
+- **Results** (bytes/SHA unchanged from baseline `7bf9b08`): FQZ9 enc/dec RSS gm
+  1,311,293,440 → 653,377,536 / 914,046,976 → 778,518,528 B; zymo 3,941,236,736 →
+  1,722,040,320 / 2,339,258,368 → 1,697,054,720 B; 16S 4,420,730,880 → 2,362,998,784 /
+  3,130,064,896 → 2,837,446,656 B. FAST5 PAF 941,031,424 → 582,221,824 / 553,893,888 →
+  223,592,448 B; SLOW5 PAF 899,809,280 → 446,382,080 / 428,195,840 → 141,361,152 B; SLOW5
+  uhr 3,046,998,016 → 1,293,090,816 / 3,086,958,592 → 205,701,120 B. BAMZ v4 tumor enc
+  1,026,555,904 → 889,356,288 B, dec 838,762,496 B. ONTC create archive 1,774,307,106 B SHA
+  `c1a6a390…` identical; create RSS 3,139,567,616 B vs baseline 3,018,342,400 B (no corpus-level
+  reduction; zymo FQZ5 cons member 1,258,504,192 → 1,099,874,304 B; uhr SLOW5 member
+  3,046,998,016 → 1,293,090,816 B); 16/16 members verify OK. Rebased onto Wave 4B
+  (`954ced0`/`de938a2`) and re-verified: container/decoded SHAs unchanged; concurrent-load
+  RSS FQZ9 gm 763,265,024 / 778,452,992 B, zymo 1,735,344,128 / 2,042,183,680 B, 16S
+  2,328,117,248 / 2,837,364,736 B, FAST5 PAF 560,906,240 / 223,838,208 B, SLOW5 PAF
+  400,228,352 / 141,557,760 B, SLOW5 uhr 1,200,652,288 / 232,292,352 B, BAMZ v4 tumor
+  914,391,040 / 921,255,936 B.

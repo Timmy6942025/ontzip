@@ -9,6 +9,8 @@ shareable extern service ZstdC {
     fn fqz9_default_model_copy(mut dst: [u8]) -> i64 = "fqz9_default_model_copy"
     fn fqz9_qual_encode_mt(seqs: [u8], quals: [u8], lens: [u64], chs: [u32], n: u64, model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz9_qual_encode_mt"
     fn fqz9_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz9_qual_decode_mt"
+    fn fqz9_qual_encode_mt_off(raw: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz9_qual_encode_mt_off"
+    fn fqz9_qual_decode_mt_off(mut buf: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64) -> i64 = "fqz9_qual_decode_mt_off"
 }
 
 pub fn bound(n: u64) -> u64 needs { ZstdC } {
@@ -75,4 +77,12 @@ pub fn fqz9_qual_encode_mt(seqs: [u8], quals: [u8], lens: [u64], chs: [u32], n: 
 
 pub fn fqz9_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 needs { ZstdC } {
     ZstdC.fqz9_qual_decode_mt(seqs, lens, chs, n, sec, model, nthreads, mut out)
+}
+
+pub fn fqz9_qual_encode_mt_off(raw: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, model: [u8], nthreads: i64, mut out: [u8]) -> i64 needs { ZstdC } {
+    ZstdC.fqz9_qual_encode_mt_off(raw, seq_off, qual_off, lens, chs, n, model, nthreads, mut out)
+}
+
+pub fn fqz9_qual_decode_mt_off(mut buf: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64) -> i64 needs { ZstdC } {
+    ZstdC.fqz9_qual_decode_mt_off(mut buf, seq_off, qual_off, lens, chs, n, sec, model, nthreads)
 }

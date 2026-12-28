@@ -13,6 +13,8 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 `build/ontzip-linux` 5,783,864 B, sha256 `2af98176…`; `blood test` 227/227, `selftest` 29/29);
 **Wave 2G3 results added 2026-12-28** (`build/ontzip` 8,488,147 B, sha256 `4014baef…`;
 `build/ontzip-linux` 8,427,592 B, sha256 `b4ae1f3c…`; `blood test` 257/257, `selftest` 33/33).
+**Wave 4C peak-RSS results added 2026-12-28** (rebased onto Wave 4B `954ced0`/`de938a2`; `build/ontzip` 8,705,283 B, sha256 `43009e5c…`;
+`build/ontzip-linux` 8,668,712 B, sha256 `ffa78b76…`; `blood test` 261/261, `selftest` 33/33).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
 
@@ -1476,9 +1478,11 @@ and decodes the FASTQ. Whole-file in memory; sequential-only; FQZ6 archives are 
 
 | Corpus | Raw | FQZ5 | CoLoRd | SPRING | **FQZ9** | Blocks | Enc | Dec | Peak RSS (enc / dec) |
 |---|---:|---:|---:|---:|---:|---:|---|---|---|
-| `gm24631_271.fastq.gz` | 246,637,171 | 81,856,090 | — | 85,078,528 | **77,103,847** (5.0144 b/b, 3.199x) | 10 | 256.6 s (0.961 MB/s) | 230.3 s (1.071 MB/s) | 1.29 GB (1,292,320,768 B) / 0.91 GB (914,046,976 B) |
-| `zymo_gut_200k.fastq.gz` | 711,760,223 | 168,120,059 | 183,765,606 | 207,489,536 | **155,630,021** (3.9190 b/b, 4.573x) | 19 | 545.6 s (1.305 MB/s) | 505.8 s (1.407 MB/s) | 3.93 GB (3,925,458,944 B) / 2.34 GB (2,339,258,368 B) |
-| `bact_16s_barcode05.fastq` | 1,039,248,644 | 304,824,907 | 310,677,652 | 348,765,696 | **287,299,511** (4.4838 b/b, 3.617x) | 35 | 1049.3 s (0.990 MB/s) | 934.2 s (1.112 MB/s) | 4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B) |
+| `gm24631_271.fastq.gz` | 246,637,171 | 81,856,090 | — | 85,078,528 | **77,103,847** (5.0144 b/b, 3.199x) | 10 | 256.6 s (0.961 MB/s) | 230.3 s (1.071 MB/s) | 0.65 GB (653,377,536 B) / 0.78 GB (778,518,528 B) |
+| `zymo_gut_200k.fastq.gz` | 711,760,223 | 168,120,059 | 183,765,606 | 207,489,536 | **155,630,021** (3.9190 b/b, 4.573x) | 19 | 545.6 s (1.305 MB/s) | 505.8 s (1.407 MB/s) | 1.72 GB (1,722,040,320 B) / 1.70 GB (1,697,054,720 B) |
+| `bact_16s_barcode05.fastq` | 1,039,248,644 | 304,824,907 | 310,677,652 | 348,765,696 | **287,299,511** (4.4838 b/b, 3.617x) | 35 | 1049.3 s (0.990 MB/s) | 934.2 s (1.112 MB/s) | 2.36 GB (2,362,998,784 B) / 2.84 GB (2,837,446,656 B) |
+
+Peak RSS in the table is the Wave 4C final-build remeasurement (bytes and SHA-256 unchanged); Wave 2G3 times are retained here and Wave 4C times are in the Wave 4C section below.
 
 - gm: **-5.81% vs FQZ5**, -9.37% vs SPRING, -22.00% vs zstd -19, -30.81% vs gzip -9; SHA-256
   `417e1b94…` match; `verify` 10/10, `info --deep` 3,886 records / 123,012,560 bases.
@@ -1509,6 +1513,82 @@ and decodes the FASTQ. Whole-file in memory; sequential-only; FQZ6 archives are 
   34..83); gzip input rejected (pipe `gzip -dc`); `--ref`/`--index` rejected; sequential-only
   (`index build` rejects codec 12, `get-range` rejects codec 12). FQZ6 archives are not
   decodable.
+
+## Wave 4C — bounded peak RSS (FQZ9, FAST5/SLOW5, BAMZ v4, ONTC) (2026-12-28)
+
+Final build (rebased onto Wave 4B `954ced0`/`de938a2`) `build/ontzip` 8,705,283 B sha256
+`43009e5c…`; `build/ontzip-linux` 8,668,712 B sha256 `ffa78b76…`; `blood test` 261/261,
+`selftest` 33/33. All compressed bytes and SHA-256
+values are unchanged from the baseline (`7bf9b08`, `build/ontzip` 8,488,147 B sha256
+`4014baef…`); measurements are `/usr/bin/time -l` peak RSS on Apple M4 Pro, 4T, 8 MiB blocks
+(FQZ9/FAST5/SLOW5/BAMZ v4), single runs under concurrent host load.
+
+### FQZ9 (`--codec fastq-nn`)
+
+| Corpus | Container B (unchanged) | SHA-256 (unchanged) | Enc RSS baseline → new | Dec RSS baseline → new | Enc s | Dec s |
+|---|---:|---|---:|---:|---:|---:|
+| `gm24631_271.fastq.gz` | 77,103,847 | `da5cbf01…` | 1,311,293,440 → **653,377,536** (-50.2%) | 914,046,976 → **778,518,528** (-14.8%) | 328.4 | 255.7 |
+| `zymo_gut_200k.fastq.gz` | 155,630,021 | `3631127b…` | 3,941,236,736 → **1,722,040,320** (-56.3%) | 2,339,258,368 → **1,697,054,720** (-27.5%) | 662.6 | 671.8 |
+| `bact_16s_barcode05.fastq` | 287,299,511 | `3601d4d1…` | 4,420,730,880 → **2,362,998,784** (-46.6%) | 3,130,064,896 → **2,837,446,656** (-9.3%) | 1047.9 | 927.4 |
+
+- Decoded SHA-256 matches raw for all three (`417e1b94…`, `4fb5bda6…`, `d8ea3349…`); baseline
+  rerun of 16S encode measured 4,904,255,488 B under concurrent load (Wave 2G3 recorded
+  4,420,730,880 B).
+- FQZ9 encode uses offset-based raw access (`fqz9_qual_encode_mt_off`), exact raw capacity from
+  file stat or a stdin temp file, and direct sequence/quality decode into the output buffer;
+  `qbuf` retries on `-5` with a larger buffer. 16S decode floor is dominated by raw output
+  (1,039,248,644 B), SMix history (512 MB), archive (287 MB), and chunk concatenation.
+
+### FAST5 / SLOW5
+
+| Corpus | Codec | Container B (unchanged) | SHA-256 | Enc RSS baseline → new | Dec RSS baseline → new | Enc s | Dec s |
+|---|---|---:|---|---:|---:|---:|---:|
+| `PAF27096_pass_d9de0dac_0.fast5` | FAST5 | 93,610,396 | `01f92b28…` | 941,031,424 → **582,221,824** (-38.1%) | 553,893,888 → **223,592,448** (-59.6%) | 59.5 | 4.98 |
+| `paf_zstd_svb.blow5` | SLOW5 | 92,604,020 | `517d0f12…` | 899,809,280 → **446,382,080** (-50.4%) | 428,195,840 → **141,361,152** (-67.0%) | 62.0 | 5.70 |
+| `uhr_rna004_20k.blow5` | SLOW5 | 655,761,223 | `7c58537a…` | 3,046,998,016 → **1,293,090,816** (-57.6%) | 3,086,958,592 → **205,701,120** (-93.3%) | 436.8 | 54.4 |
+
+- Decoded SHA-256 matches raw (`06bc10ba…`, `10e12464…`, `bce9ba28…`). Streaming encode reads
+  input via fd and writes ONTZ STORE blocks through `StoreWriter`; streaming decode uses
+  `StoreReader` with in-memory fallback when `verbatim_len > 0`; stdin is copied to a temp file
+  for FAST5/SLOW5. New test `fast5 slow5 stdin stdout streaming roundtrip` in
+  `tests/fast5_slow5_tests.blood`.
+
+### BAMZ v4 (`--codec bam2`)
+
+| Corpus | Container B (unchanged) | SHA-256 | Enc RSS baseline → new | Dec RSS new | Enc s | Dec s |
+|---|---:|---|---:|---:|---:|---:|
+| `demo_tumor.bam` + `chr20.fna` | 93,540,363 | `73a2eb8a…` | 1,026,555,904 → **889,356,288** (-13.4%) | **838,762,496** | 1369.6 | 1122.1 |
+
+- Decoded uncompressed BAM SHA-256 `a1258890…` matches; encode uses the C alloc-handle API
+  (`bamz2_container_encode_alloc`/`bamz2_buf_*`) and `write_b4_framed`; decode writes blocks
+  directly into caller `out` and applies global dedup on views.
+
+### ONTC corpus create
+
+| Archive | Size B | SHA-256 | Create RSS | Create s |
+|---|---:|---|---:|---:|
+| baseline `/tmp/w2o_base.ontc` | 1,774,307,106 | `c1a6a390…` | 3,018,342,400 | 1772.3 |
+| new `/tmp/w2o_new2.ontc` | 1,774,307,106 | `c1a6a390…` | 3,139,567,616 | 1703.6 |
+
+- Byte-identical archive (16/16 members verify OK). Member-level reductions: zymo FQZ5 cons
+  create 1,258,504,192 → 1,099,874,304 B; uhr SLOW5 encode 3,046,998,016 → 1,293,090,816 B;
+  full corpus create peak did not drop (new 3.14 GB vs baseline 3.02 GB) and remains dominated
+  by another member/allocator; reported honestly as a partial result.
+
+### Rebased verification (2026-12-28)
+
+After rebasing onto Wave 4B (`954ced0`/`de938a2`), all container and decoded SHA-256 values
+were rechecked and are unchanged: FQZ9 gm 77,103,847 B `da5cbf01…` / raw `417e1b94…`; zymo
+155,630,021 B `3631127b…` / raw `4fb5bda6…`; 16S 287,299,511 B `3601d4d1…` / raw
+`d8ea3349…`; FAST5 PAF 93,610,396 B `01f92b28…` / raw `06bc10ba…`; SLOW5 PAF 92,604,020 B
+`517d0f12…` / raw `10e12464…`; SLOW5 uhr 655,761,223 B `7c58537a…` / raw `bce9ba28…`;
+BAMZ v4 tumor 93,540,363 B `73a2eb8a…` / decoded BAM `a1258890…`. Rebased RSS measured
+under concurrent verification load (7 heavy jobs): FQZ9 gm 763,265,024 / 778,452,992 B; zymo
+1,735,344,128 / 2,042,183,680 B; 16S 2,328,117,248 / 2,837,364,736 B; FAST5 PAF 560,906,240 /
+223,838,208 B; SLOW5 PAF 400,228,352 / 141,557,760 B; SLOW5 uhr 1,200,652,288 / 232,292,352 B;
+BAMZ v4 tumor 914,391,040 / 921,255,936 B. These are in the same bounded range as the
+isolated pre-rebase numbers above (load/allocator variance; zymo decode and BAMZ decode were
+higher under concurrent load).
 
 ## Notes
 

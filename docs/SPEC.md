@@ -10,7 +10,8 @@ Wave 3 results folded in 2026-12-27 05:55 UTC; Wave 2A VCF2 + BEDZ integration f
 corrections 61–67); Wave 2G3 FQZ9 fastq-nn integration folded in 2026-12-28 (§4 Wave 2G3
 results, §5 codec 12, §7 W2G3 row, §8 Wave 2G3 verification, §9 corrections 74–78); Wave 4B
 random access for FQZ9/FAST5/SLOW5/BLOW5 folded in 2026-12-28 (§4 Wave 4B results, §5 FQZ9
-v2/FAST5/SLOW5, §7 W4B row, §9 corrections 79–82). Every claim here is reproducible with a command in this repo. Final
+v2/FAST5/SLOW5, §7 W4B row, §9 corrections 79–82); Wave 4C peak-RSS results folded in
+2026-12-28 (§4 Wave 4C results, §8 Wave 4C verification). Every claim here is reproducible with a command in this repo. Final
 leaderboard: [BENCHMARKS.md](BENCHMARKS.md); full experiment record:
 [EXPERIMENTS.md](EXPERIMENTS.md); implementation reference: [ARCHITECTURE.md](ARCHITECTURE.md);
 CLI reference: [USAGE.md](USAGE.md).
@@ -1051,15 +1052,15 @@ format_version 2); FQZ6 archives are not decodable.
 | `bact_16s_barcode05.fastq` | 1,039,248,644 | 512,598,331 | 304,824,907 | 310,677,652 | 348,765,696 | **287,299,511** | 287,297,223 | 35 | 4.4838 | -5.75% | -2,977,076 (-1.026%) |
 
 - gm: -9.37% vs SPRING, -22.00% vs zstd -19, -30.81% vs gzip -9; enc 256.6 s
-  (0.961 MB/s raw, RSS 1.29 GB (1,292,320,768 B)), dec 230.3 s (1.071 MB/s,
-  RSS 0.91 GB (914,046,976 B)); SHA-256 `417e1b94…` match; verify 10/10, info --deep 3,886 records /
+  (0.961 MB/s raw, RSS 0.65 GB (653,377,536 B)), dec 230.3 s (1.071 MB/s,
+  RSS 0.78 GB (778,518,528 B)); SHA-256 `417e1b94…` match; verify 10/10, info --deep 3,886 records /
   123,012,560 bases.
 - zymo: -15.31% vs CoLoRd, -24.99% vs SPRING, -27.55% vs zstd -19, -43.08% vs gzip -9; enc
-  545.6 s (1.305 MB/s raw, RSS 3.93 GB (3,925,458,944 B)), dec 505.8 s
-  (1.407 MB/s, RSS 2.34 GB (2,339,258,368 B)); SHA-256 `4fb5bda6…` match; verify 19/19.
+  545.6 s (1.305 MB/s raw, RSS 1.72 GB (1,722,040,320 B)), dec 505.8 s
+  (1.407 MB/s, RSS 1.70 GB (1,697,054,720 B)); SHA-256 `4fb5bda6…` match; verify 19/19.
 - 16S: -7.52% vs CoLoRd, -17.62% vs SPRING, -28.41% vs zstd -19, -42.90% vs gzip -9; enc
-  1049.3 s (0.990 MB/s raw, RSS 4.42 GB (4,420,730,880 B)), dec 934.2 s
-  (1.112 MB/s, RSS 3.13 GB (3,130,064,896 B)); SHA-256 `d8ea3349…` match; verify 35/35.
+  1049.3 s (0.990 MB/s raw, RSS 2.36 GB (2,362,998,784 B)), dec 934.2 s
+  (1.112 MB/s, RSS 2.84 GB (2,837,446,656 B)); SHA-256 `d8ea3349…` match; verify 35/35.
 - Model container is zstd -19 instead of the handoff's xz -9e (no liblzma dependency): gm
   342,289 B vs xz 338,412 (+3,877), zymo 327,147 vs 324,768 (+2,379), 16s 325,421 vs 320,372
   (+5,049). Root archive sizes 77,103,159 / 155,628,757 / 287,297,223 B vs handoff xz archives
@@ -1152,6 +1153,51 @@ block tables.
   unavailable; `bench-random` range/record on FAST5/SLOW5 includes the full-decode range
   fallback and was noisy under host load.
 
+
+### Wave 4C — bounded peak RSS results (2026-12-28)
+
+Final build (rebased onto Wave 4B `954ced0`/`de938a2`) `build/ontzip` 8,705,283 B sha256
+`43009e5c…`; `build/ontzip-linux` 8,668,712 B sha256 `ffa78b76…`; `blood test` 261/261,
+`selftest` 33/33. Compressed bytes and SHA-256 are
+unchanged from baseline `7bf9b08`; RSS is `/usr/bin/time -l` peak on Apple M4 Pro, 4T, 8 MiB
+blocks, single runs under concurrent host load. Peak RSS in the Wave 2G3 bullets above was
+updated to the final-build measurements; bytes/times there remain Wave 2G3.
+
+| Workload | Bytes (unchanged) | SHA-256 | Enc RSS baseline → new | Dec RSS baseline → new |
+|---|---:|---|---:|---:|
+| FQZ9 gm | 77,103,847 | `da5cbf01…` | 1,311,293,440 → **653,377,536** | 914,046,976 → **778,518,528** |
+| FQZ9 zymo | 155,630,021 | `3631127b…` | 3,941,236,736 → **1,722,040,320** | 2,339,258,368 → **1,697,054,720** |
+| FQZ9 16S | 287,299,511 | `3601d4d1…` | 4,420,730,880 → **2,362,998,784** | 3,130,064,896 → **2,837,446,656** |
+| FAST5 PAF | 93,610,396 | `01f92b28…` | 941,031,424 → **582,221,824** | 553,893,888 → **223,592,448** |
+| SLOW5 PAF | 92,604,020 | `517d0f12…` | 899,809,280 → **446,382,080** | 428,195,840 → **141,361,152** |
+| SLOW5 uhr | 655,761,223 | `7c58537a…` | 3,046,998,016 → **1,293,090,816** | 3,086,958,592 → **205,701,120** |
+| BAMZ v4 tumor | 93,540,363 | `73a2eb8a…` | 1,026,555,904 → **889,356,288** | **838,762,496** (new) |
+
+- FQZ9: offset-based raw access in `fqz9_qual.c` (`fqz9_qual_encode_mt_off`/
+  `fqz9_qual_decode_mt_off`), exact raw capacity from file stat or stdin temp file, direct
+  sequence/quality decode into output, `qbuf` retry on `-5`. Decoded SHAs match raw
+  (`417e1b94…`, `4fb5bda6…`, `d8ea3349…`).
+- FAST5/SLOW5: streaming encode via `StoreWriter`/`OutStream`/`S5Out`, streaming decode via
+  `StoreReader` with in-memory fallback; stdin copied to temp file; decoded SHAs match raw
+  (`06bc10ba…`, `10e12464…`, `bce9ba28…`). New test `fast5 slow5 stdin stdout streaming
+  roundtrip`.
+- BAMZ v4: C alloc-handle API (`bamz2_container_encode_alloc`/`bamz2_buf_*`) + `write_b4_framed`;
+  decode writes blocks directly into caller `out` with global dedup on views; decoded BAM SHA
+  `a1258890…` matches.
+- ONTC: new archive 1,774,307,106 B SHA `c1a6a390…` identical to baseline; create RSS
+  3,139,567,616 B vs baseline 3,018,342,400 B (no corpus-level reduction; member zymo FQZ5
+  cons 1,258,504,192 → 1,099,874,304 B, uhr SLOW5 3,046,998,016 → 1,293,090,816 B); 16/16
+  members verify OK.
+
+- Rebased verification (onto Wave 4B `954ced0`/`de938a2`): container and decoded SHA-256
+  unchanged for FQZ9 gm/zymo/16S (`da5cbf01…`/`417e1b94…`, `3631127b…`/`4fb5bda6…`,
+  `3601d4d1…`/`d8ea3349…`), FAST5 PAF (`01f92b28…`/`06bc10ba…`), SLOW5 PAF
+  (`517d0f12…`/`10e12464…`), SLOW5 uhr (`7c58537a…`/`bce9ba28…`), BAMZ v4 tumor
+  (`73a2eb8a…`/`a1258890…`). Rebased RSS under concurrent verification load: FQZ9 gm
+  763,265,024 / 778,452,992 B; zymo 1,735,344,128 / 2,042,183,680 B; 16S 2,328,117,248 /
+  2,837,364,736 B; FAST5 PAF 560,906,240 / 223,838,208 B; SLOW5 PAF 400,228,352 /
+  141,557,760 B; SLOW5 uhr 1,200,652,288 / 232,292,352 B; BAMZ v4 tumor 914,391,040 /
+  921,255,936 B.
 
 ## 5. Architecture
 
@@ -2027,6 +2073,19 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
   SHA-256 `d8ea3349…`); enc/dec timings and RSS in §4 Wave 2G3 results. FQZ8 fast2 model
   sanity and mismatched-model rejection verified. Conformance/red-team/fuzz suites were not
   rerun for Wave 2G3.
+
+- Wave 4C gates (final tree rebased onto Wave 4B `954ced0`, 2026-12-28): `blood check` ok;
+  `blood lint` 0 findings; `blood test` **261/261**; `blood build -o build/ontzip` ok;
+  `./build/ontzip selftest` **33/33**; `make linux` ok. Final binaries: `build/ontzip`
+  8,705,283 B sha256 `43009e5c…`; `build/ontzip-linux` 8,668,712 B static x86-64 ELF sha256
+  `ffa78b76…`. Byte-identical
+  verification against baseline `7bf9b08`: FQZ9 gm/zymo/16S containers 77,103,847 /
+  155,630,021 / 287,299,511 B with SHAs `da5cbf01…` / `3631127b…` / `3601d4d1…`; decoded
+  SHAs `417e1b94…` / `4fb5bda6…` / `d8ea3349…`; FAST5 PAF 93,610,396 B `01f92b28…`, SLOW5 PAF
+  92,604,020 B `517d0f12…`, SLOW5 uhr 655,761,223 B `7c58537a…`; BAMZ v4 tumor 93,540,363 B
+  `73a2eb8a…`, decoded BAM `a1258890…`; ONTC 1,774,307,106 B `c1a6a390…`, `corpus verify`
+  16/16 OK. Peak RSS in §4 Wave 4C results. Conformance/red-team/fuzz suites were not rerun
+  for Wave 4C.
 
 ## 9. Corrections applied to this SPEC
 

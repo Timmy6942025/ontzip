@@ -198,8 +198,8 @@ pub fn zstd_best_generic(src: [u8], mut out: std.bytes.Bytes) -> Result<u8, str>
     .Ok(best_level)
 }
 
-pub fn flush_block(mut block_raw: std.bytes.Bytes, n_records: u64, mut blocks: std.bytes.Bytes, kind: u8, svb_level: i32, sf: SfEncCfg, rid_base: u64) -> Result<bool, str> needs { ontzip.signal.scm3.ScmC } {
-    if n_records == 0 { return .Ok(false) }
+pub fn encode_block(mut block_raw: std.bytes.Bytes, n_records: u64, kind: u8, svb_level: i32, sf: SfEncCfg, rid_base: u64) -> Result<(std.bytes.Bytes, bool), str> needs { ontzip.signal.scm3.ScmC } {
+    if n_records == 0 { return .Ok((std.bytes.Bytes.new(), false)) }
     let hdr_sl = block_raw.slice_mut(0, 16)
     hdr_sl[0] = 'O'
     hdr_sl[1] = 'N'
@@ -214,22 +214,23 @@ pub fn flush_block(mut block_raw: std.bytes.Bytes, n_records: u64, mut blocks: s
     let aux_len: u64 = 0
     let comp_len: u64 = raw_len
     let comp_crc: u32 = raw_crc
-    let scm_comp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
-    let svb_comp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
-    let zcomp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
-    let sf_comp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
+    let payload = std.bytes.Bytes.new()
     if kind == 1 {
+        let zcomp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
         let zlevel = match zstd_best_generic(block_raw.view_of(), mut zcomp) { .Ok(v) => v, .Err(_) => 0 }
         if zlevel != 0 && zcomp.len() < raw_len {
             codec = CODEC_ZSTD
             level = zlevel
             comp_len = zcomp.len()
             comp_crc = ontzip.fast5.crc32c(zcomp.view_of())
+            payload = zcomp
         }
     } else {
+        let scm_comp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
         let scm_ok: bool = false
         let enc = try { ontzip.signal.scm3.encode_into_hdr(block_raw.view_of(), true, mut scm_comp)? }
         match enc { .Ok(_) => scm_ok = true, .Err(_) => scm_ok = false }
+        let svb_comp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
         let svb_ok: bool = false
         let svb_aux_len: u64 = 0
         let svb_used_level: u8 = 0
@@ -268,6 +269,7 @@ pub fn flush_block(mut block_raw: std.bytes.Bytes, n_records: u64, mut blocks: s
                 .Err(_) => svb_ok = false
             }
         }
+        let sf_comp = std.bytes.Bytes.with_capacity(raw_len / 2 + 1024)
         let sf_ok: bool = false
         if sf.model != 0 {
             let sf_cap = raw_len + 1_048_576
@@ -288,38 +290,52 @@ pub fn flush_block(mut block_raw: std.bytes.Bytes, n_records: u64, mut blocks: s
             codec = CODEC_SCM3
             comp_len = scm_comp.len()
             comp_crc = ontzip.fast5.crc32c(scm_comp.view_of())
+            payload = scm_comp
         } else if best_codec == CODEC_SVB {
             codec = CODEC_SVB
             level = svb_used_level
             aux_len = svb_aux_len
             comp_len = svb_comp.len()
             comp_crc = ontzip.fast5.crc32c(svb_comp.view_of())
+            payload = svb_comp
         } else if best_codec == CODEC_SF {
             codec = CODEC_SF
             comp_len = sf_comp.len()
             comp_crc = ontzip.fast5.crc32c(sf_comp.view_of())
+            payload = sf_comp
         }
     }
-    let bh = std.bytes.Bytes.with_capacity(48)
-    bh.push_u32_le(n_records.to_u32())
-    bh.push_byte(codec)
-    bh.push_byte(level)
-    bh.push_u16_le(0)
-    bh.push_u64_le(raw_len)
-    bh.push_u64_le(aux_len)
-    bh.push_u64_le(comp_len)
-    bh.push_u32_le(comp_crc)
-    bh.push_u32_le(raw_crc)
-    bh.push_u64_le(0)
-    blocks.push_bytes(bh.view_of())
-    if codec == CODEC_SCM3 { blocks.push_bytes(scm_comp.view_of()) }
-    else if codec == CODEC_SVB { blocks.push_bytes(svb_comp.view_of()) }
-    else if codec == CODEC_ZSTD { blocks.push_bytes(zcomp.view_of()) }
-    else if codec == CODEC_SF { blocks.push_bytes(sf_comp.view_of()) }
-    else { blocks.push_bytes(block_raw.view_of()) }
+    let out = std.bytes.Bytes.with_capacity(48 + if codec == CODEC_RAW { raw_len } else { comp_len })
+    out.push_u32_le(n_records.to_u32())
+    out.push_byte(codec)
+    out.push_byte(level)
+    out.push_u16_le(0)
+    out.push_u64_le(raw_len)
+    out.push_u64_le(aux_len)
+    out.push_u64_le(comp_len)
+    out.push_u32_le(comp_crc)
+    out.push_u32_le(raw_crc)
+    out.push_u64_le(0)
+    if codec == CODEC_RAW {
+        out.push_bytes(block_raw.view_of())
+    } else {
+        out.push_bytes(payload.view_of())
+    }
     let used_sf = codec == CODEC_SF
     block_raw.clear()
-    .Ok(used_sf)
+    .Ok((out, used_sf))
+}
+
+pub fn flush_block(mut block_raw: std.bytes.Bytes, n_records: u64, mut blocks: std.bytes.Bytes, kind: u8, svb_level: i32, sf: SfEncCfg, rid_base: u64) -> Result<bool, str> needs { ontzip.signal.scm3.ScmC } {
+    if n_records == 0 { return .Ok(false) }
+    match encode_block(mut block_raw, n_records, kind, svb_level, sf, rid_base) {
+        .Ok(v) => {
+            let (blk, used) = v
+            blocks.push_bytes(blk.view_of())
+            .Ok(used)
+        }
+        .Err(e) => .Err(e),
+    }
 }
 
 pub fn rd_block_hdr(c: [u8], off: u64) -> BlockHdr {

@@ -52,15 +52,530 @@ pub fn build_container_bytes(codec: u8, block_size: u32, inner: [u8]) -> std.byt
     out
 }
 
+pub struct StoreWriter {
+    block_size: u64
+    buf: std.bytes.Bytes
+    entries: Vec<ontzip.container.IndexEntry>
+    seq: u32
+    total: u64
+}
+
+pub fn StoreWriter.new(codec: u8, block_size: u32) -> StoreWriter {
+    let bs = if block_size == 0 { ontzip.container.DEFAULT_BLOCK_SIZE } else { block_size }
+    StoreWriter {
+        block_size: bs.to_u64(),
+        buf: std.bytes.Bytes.with_capacity(bs.to_u64()),
+        entries: Vec.new(),
+        seq: 0,
+        total: 16,
+    }
+}
+
+pub fn StoreWriter.write_header(sink: ontzip.io.Sink, codec: u8, block_size: u32) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let bs = if block_size == 0 { ontzip.container.DEFAULT_BLOCK_SIZE } else { block_size }
+    let fh = ontzip.container.FileHeader.make(codec, ontzip.container.FLAG_INDEX, bs)?
+    let hdr = std.bytes.Bytes.with_capacity(16)
+    fh.encode(mut hdr)
+    sink.write_all(hdr.view_of())?
+}
+
+fn StoreWriter.flush_chunk(mut w: StoreWriter, sink: ontzip.io.Sink) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if w.buf.len() == 0 { return }
+    let chunk = w.buf.view_of()
+    let n = chunk.len()
+    let rl = ontzip.container.RawLen.check(n.to_u32()) ?? { fail .TooLarge }
+    let cl = ontzip.container.CompLen.check(n.to_u32()) ?? { fail .TooLarge }
+    let crc = ontzip.checksum.crc32c(chunk)
+    let xxh = ontzip.checksum.xxh64_default(chunk)
+    let bh = ontzip.container.BlockHeader {
+        codec: ontzip.container.BlockCodec(0),
+        flags: 0,
+        hdr_len: ontzip.container.HdrLen(40),
+        seq: w.seq,
+        raw_len: rl,
+        comp_len: cl,
+        raw_crc32c: crc,
+        comp_crc32c: crc,
+        raw_xxh64: xxh,
+    }
+    let hdr = std.bytes.Bytes.with_capacity(40)
+    bh.encode(mut hdr)
+    sink.write_all(hdr.view_of())?
+    sink.write_all(chunk)?
+    w.entries.push(ontzip.container.IndexEntry { offset: w.total, comp_len: cl, raw_len: rl, raw_crc32c: crc, codec: 0, flags: 0 })
+    w.total += 40 + n
+    w.seq += 1
+    w.buf.clear()
+}
+
+pub fn StoreWriter.write(mut w: StoreWriter, sink: ontzip.io.Sink, data: [u8]) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let off: u64 = 0
+    while off < data.len() {
+        let space = w.block_size - w.buf.len()
+        let take = std.num.min(space, data.len() - off)
+        w.buf.push_bytes(data[off..off + take])
+        off += take
+        if w.buf.len() == w.block_size {
+            w.flush_chunk(sink)?
+        }
+    }
+}
+
+pub fn StoreWriter.finish(mut w: StoreWriter, sink: ontzip.io.Sink) -> (u64, u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    w.flush_chunk(sink)?
+    let total_len = w.total + ontzip.container.footer_len(w.entries.len())
+    let footer = std.bytes.Bytes.with_capacity(32 + 24 * w.entries.len())
+    ontzip.container.encode_footer(w.entries, total_len, mut footer)
+    sink.write_all(footer.view_of())?
+    (total_len, w.entries.len())
+}
+
+pub struct StoreReader {
+    fr: ontzip.io.FrameReader
+    fh: ontzip.container.FileHeader
+    entries: Vec<ontzip.container.IndexEntry>
+    seq: u32
+    total_read: u64
+    cur: std.bytes.Bytes
+    cur_pos: u64
+    footer_seen: bool
+    eof: bool
+    blocks: u64
+}
+
+pub fn StoreReader.close(move r: StoreReader) needs { std.sys.Fs } {
+    r.fr.close()
+}
+
+pub fn StoreReader.open(move src: ontzip.io.Source, move peek: std.bytes.Bytes) -> Result<StoreReader, str> needs { std.sys.Fs, std.sys.Stdio } {
+    let fr = ontzip.io.FrameReader { src: src, buf: peek, eof: false }
+    let ok = fr.fill(16) catch { std.sys.IoError { .. } => { fr.close(); return .Err("read failed") } }
+    if !ok {
+        fr.close()
+        return .Err("truncated container")
+    }
+    let fh_res = try { ontzip.container.FileHeader.decode(fr.buf.view_of()[0..16])? }
+    let fh = match fh_res {
+        .Ok(v) => v,
+        .Err(_) => { fr.close(); return .Err("bad container header") },
+    }
+    fr.buf.consume(16)
+    .Ok(StoreReader {
+        fr: fr,
+        fh: fh,
+        entries: Vec.new(),
+        seq: 0,
+        total_read: 16,
+        cur: std.bytes.Bytes.with_capacity(1024),
+        cur_pos: 0,
+        footer_seen: false,
+        eof: false,
+        blocks: 0,
+    })
+}
+
+pub fn StoreReader.read_some(mut r: StoreReader, mut out: std.bytes.Bytes, max: u64) -> Result<u64, str> needs { std.sys.Fs, std.sys.Stdio } {
+    if max == 0 { return .Ok(0) }
+    if r.cur_pos < r.cur.len() {
+        let avail = r.cur.len() - r.cur_pos
+        let take = std.num.min(max, avail)
+        out.push_bytes(r.cur.view_of()[r.cur_pos..r.cur_pos + take])
+        r.cur_pos += take
+        return .Ok(take)
+    }
+    if r.footer_seen || r.eof { return .Ok(0) }
+    let ok4 = r.fr.fill(4) catch { std.sys.IoError { .. } => return .Err("read failed") }
+    if !ok4 { return .Err("truncated container") }
+    if std.bytes.eq(r.fr.buf.view_of()[0..4], ontzip.container.INDEX_MAGIC) {
+        let footer_buf = std.bytes.Bytes.with_capacity(1024)
+        footer_buf.push_bytes(r.fr.buf.view_of())
+        while !r.fr.eof {
+            let n = r.fr.src.read_more_max(mut footer_buf, 65_536) catch { std.sys.IoError { .. } => return .Err("read failed") }
+            if n == 0 { r.fr.eof = true }
+        }
+        let footer_res = try { ontzip.container.decode_footer(footer_buf.view_of())? }
+        let footer = match footer_res {
+            .Ok(v) => v,
+            .Err(_) => return .Err("bad footer"),
+        }
+        if footer.total_len != r.total_read + footer_buf.len() { return .Err("footer total length mismatch") }
+        if footer.entries.len() != r.entries.len() { return .Err("footer block count mismatch") }
+        for i in 0..r.entries.len() {
+            let a = r.entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                return .Err("footer entry mismatch")
+            }
+        }
+        r.total_read += footer_buf.len()
+        r.footer_seen = true
+        r.eof = true
+        return .Ok(0)
+    }
+    if !std.bytes.eq(r.fr.buf.view_of()[0..4], ontzip.container.BLOCK_MAGIC) { return .Err("bad block magic") }
+    let ok40 = r.fr.fill(40) catch { std.sys.IoError { .. } => return .Err("read failed") }
+    if !ok40 { return .Err("truncated container") }
+    let bh_res = try { ontzip.container.BlockHeader.decode(r.fr.buf.view_of()[0..40])? }
+    let bh = match bh_res {
+        .Ok(v) => v,
+        .Err(_) => return .Err("bad block header"),
+    }
+    r.fr.buf.consume(40)
+    if bh.seq != r.seq { return .Err("block sequence mismatch") }
+    if !ontzip.container.block_raw_len_ok(r.fh, bh) { return .Err("raw length exceeds block size") }
+    if bh.codec != 0 { return .Err("non-store container block") }
+    let cl = bh.comp_len.to_u64()
+    if bh.raw_len.to_u64() != cl { return .Err("store raw length mismatch") }
+    r.cur.clear()
+    let okp = r.fr.read_payload(mut r.cur, cl) catch { std.sys.IoError { .. } => return .Err("read failed") }
+    if !okp { return .Err("truncated container") }
+    if r.cur.len() != cl { return .Err("truncated container") }
+    let crc = ontzip.checksum.crc32c(r.cur.view_of())
+    if crc != bh.comp_crc32c || crc != bh.raw_crc32c { return .Err("block crc mismatch") }
+    if ontzip.checksum.xxh64_default(r.cur.view_of()) != bh.raw_xxh64 { return .Err("block xxh mismatch") }
+    r.entries.push(ontzip.container.IndexEntry {
+        offset: r.total_read,
+        comp_len: bh.comp_len,
+        raw_len: bh.raw_len,
+        raw_crc32c: bh.raw_crc32c,
+        codec: bh.codec,
+        flags: bh.flags,
+    })
+    r.total_read += 40 + cl
+    r.seq += 1
+    r.blocks += 1
+    r.cur_pos = 0
+    let take = std.num.min(max, r.cur.len())
+    out.push_bytes(r.cur.view_of()[0..take])
+    r.cur_pos = take
+    .Ok(take)
+}
+
+pub fn StoreReader.read_exact(mut r: StoreReader, mut out: std.bytes.Bytes, need: u64) -> Result<(), str> needs { std.sys.Fs, std.sys.Stdio } {
+    out.clear()
+    while out.len() < need {
+        let n = match r.read_some(mut out, need - out.len()) { .Ok(v) => v, .Err(e) => return .Err(e) }
+        if n == 0 { return .Err("truncated inner stream") }
+    }
+    .Ok(())
+}
+
+pub fn StoreReader.finish(mut r: StoreReader) -> Result<(), str> needs { std.sys.Fs, std.sys.Stdio } {
+    if r.cur_pos < r.cur.len() { return .Err("trailing inner bytes") }
+    let tmp = std.bytes.Bytes.with_capacity(64)
+    let n = match r.read_some(mut tmp, 64) { .Ok(v) => v, .Err(e) => return .Err(e) }
+    if n != 0 { return .Err("trailing inner bytes") }
+    if !r.footer_seen { return .Err("missing footer") }
+    .Ok(())
+}
+
+@derive(Copy)
+struct OutStream {
+    crc: ontzip.checksum.Crc32c
+    len: u64
+}
+
+fn OutStream.write(mut o: OutStream, sink: ontzip.io.Sink, data: [u8]) -> Result<(), str> needs { std.sys.Fs, std.sys.Stdio } {
+    if data.len() == 0 { return .Ok(()) }
+    sink.write_all(data) catch { std.sys.IoError { .. } => return .Err("write failed") }
+    o.crc.update(data)
+    o.len += data.len()
+    .Ok(())
+}
+
+fn load_next_block_stream(mut st: ontzip.fast5.block.BlockStream, mut rd: StoreReader, mut payload_buf: std.bytes.Bytes, sf: ontzip.fast5.block.SfDecCfg) -> Result<(), str> needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC } {
+    if st.blocks_read >= st.n_blocks { return .Err("missing block") }
+    let hdr_buf = std.bytes.Bytes.with_capacity(48)
+    match rd.read_exact(mut hdr_buf, 48) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    let bh = ontzip.fast5.block.rd_block_hdr(hdr_buf.view_of(), 0)
+    match rd.read_exact(mut payload_buf, bh.comp_len) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    if ontzip.fast5.crc32c(payload_buf.view_of()) != bh.comp_crc { return .Err("block payload crc mismatch") }
+    match ontzip.fast5.block.decode_block_payload(payload_buf.view_of(), bh, sf, mut st.cur_raw) {
+        .Ok(_) => (),
+        .Err(e) => return .Err(e),
+    }
+    st.records_left = bh.n_records
+    st.rp = 16
+    st.blocks_read += 1
+    .Ok(())
+}
+
+pub fn next_raw_stream(mut st: ontzip.fast5.block.BlockStream, mut rd: StoreReader, mut payload_buf: std.bytes.Bytes, sf: ontzip.fast5.block.SfDecCfg, mut raw_out: std.bytes.Bytes) -> Result<(), str> needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC } {
+    if st.records_left == 0 {
+        match load_next_block_stream(mut st, mut rd, mut payload_buf, sf) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    }
+    let ro = st.cur_raw.view_of()
+    if st.rp + 54 > ro.len() { return .Err("truncated ontr record") }
+    let ns = ontzip.fast5.block.rd_u32(ro, st.rp + 50).to_u64()
+    let rs = st.rp + 54
+    let re = rs + ns * 2
+    if re > ro.len() { return .Err("truncated ontr samples") }
+    raw_out.clear()
+    raw_out.push_bytes(ro[rs..re])
+    st.rp = re
+    st.records_left -= 1
+    .Ok(())
+}
+
+fn decode_f5_stream_body(mut rd: StoreReader, hdr_buf: std.bytes.Bytes, sink: ontzip.io.Sink, threads: u64) -> Result<ontzip.io.DecodeStats, str> needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC } {
+    let c = hdr_buf.view_of()
+    let file_size = ontzip.fast5.block.rd_u64(c, 8)
+    let skeleton_len = ontzip.fast5.block.rd_u64(c, 16)
+    let skel_comp_len = ontzip.fast5.block.rd_u64(c, 24)
+    let n_chunks = ontzip.fast5.block.rd_u32(c, 32).to_u64()
+    let n_blocks = ontzip.fast5.block.rd_u32(c, 36).to_u64()
+    let verbatim_len = ontzip.fast5.block.rd_u64(c, 40)
+    let file_crc = ontzip.fast5.block.rd_u32(c, 48)
+    let table_raw_len = ontzip.fast5.block.rd_u64(c, 52)
+    let table_comp_len = ontzip.fast5.block.rd_u64(c, 60)
+    let n_unique_raw = ontzip.fast5.block.rd_u32(c, 68).to_u64()
+    let model_len = ontzip.fast5.block.rd_u32(c, 72).to_u64()
+    if verbatim_len != 0 { return .Err("verbatim streaming unsupported") }
+    let sf_model: i64 = 0
+    let sf_lr: i32 = 0
+    let sf_decay: i32 = 0
+    let sf_bias: i32 = 0
+    if model_len > 0 {
+        if c[3] == '2' { return .Err("v2 model section") }
+        if model_len < 12 { return .Err("bad model section") }
+        let model_buf = std.bytes.Bytes.with_capacity(model_len)
+        match rd.read_exact(mut model_buf, model_len) { .Ok(_) => (), .Err(e) => return .Err(e) }
+        let mo = model_buf.view_of()
+        sf_lr = ontzip.fast5.block.rd_u32(mo, 0).to_i32()
+        sf_decay = ontzip.fast5.block.rd_u32(mo, 4).to_i32()
+        sf_bias = mo[8].to_i32()
+        sf_model = ontzip.signal.scm3.ScmC.sfb_model_load_packed(mo[12..model_len])
+        if sf_model == 0 { return .Err("bad sf model") }
+    }
+    let th: i32 = if threads == 0 { 1 } else { threads.to_i32() }
+    let sf_dec = ontzip.fast5.block.SfDecCfg { model: sf_model, threads: th, lr: sf_lr, decay: sf_decay, bias_mode: sf_bias }
+    let skel_comp_buf = std.bytes.Bytes.with_capacity(skel_comp_len)
+    match rd.read_exact(mut skel_comp_buf, skel_comp_len) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    let skel = std.bytes.Bytes.with_capacity(skeleton_len)
+    match ontzip.fast5.zstd_decompress_into(skel_comp_buf.view_of(), skeleton_len, mut skel) {
+        .Ok(_) => (),
+        .Err(e) => return .Err(e),
+    }
+    let table_comp_buf = std.bytes.Bytes.with_capacity(table_comp_len)
+    match rd.read_exact(mut table_comp_buf, table_comp_len) { .Ok(_) => (), .Err(e) => return .Err(e) }
+    let table = std.bytes.Bytes.with_capacity(table_raw_len)
+    match ontzip.fast5.zstd_decompress_into(table_comp_buf.view_of(), table_raw_len, mut table) {
+        .Ok(_) => (),
+        .Err(e) => return .Err(e),
+    }
+    let to = table.view_of()
+    let tp: u64 = 0
+    let recs = Vec.with_capacity<ontzip.fast5.codec.F5DecRec>(n_chunks)
+    let ref_set = Set.new<u64>()
+    let prev_end: u64 = 0
+    let next_uid: u64 = 0
+    let max_stored: u64 = 1
+    for i in 0..n_chunks {
+        if tp >= to.len() { return .Err("table overrun") }
+        let mode = to[tp]
+        tp += 1
+        let gap = ontzip.fast5.block.rd_varint(to, mut tp)
+        let slen = ontzip.fast5.block.rd_varint(to, mut tp)
+        let foff = prev_end + gap
+        prev_end = foff + slen
+        if slen > max_stored { max_stored = slen }
+        let rec = ontzip.fast5.codec.F5DecRec {
+            file_offset: foff, stored_len: slen, raw_len: 0, mode: mode,
+            filter_id: 0, filter_mask: 0, cd0: 0, cd1: 0, cd2: 0, cd3: 0, cd_n: 0,
+            variant: 0, vbz_ver: 0, crc: 0, ref_uid: 0, ref_voff: 0, uid: 0,
+        }
+        if mode == 0 || mode == 2 || mode == 4 || mode == 5 {
+            if mode == 4 || mode == 5 { rec.raw_len = ontzip.fast5.block.rd_varint(to, mut tp) }
+            rec.filter_id = ontzip.fast5.block.rd_varint(to, mut tp).to_u32()
+            rec.filter_mask = ontzip.fast5.block.rd_varint(to, mut tp).to_u32()
+            if tp >= to.len() { return .Err("table overrun") }
+            let cdn = to[tp].to_u64()
+            tp += 1
+            rec.cd_n = cdn.to_u32()
+            if cdn > 0 { rec.cd0 = ontzip.fast5.block.rd_varint(to, mut tp).to_u32() }
+            if cdn > 1 { rec.cd1 = ontzip.fast5.block.rd_varint(to, mut tp).to_u32() }
+            if cdn > 2 { rec.cd2 = ontzip.fast5.block.rd_varint(to, mut tp).to_u32() }
+            if cdn > 3 { rec.cd3 = ontzip.fast5.block.rd_varint(to, mut tp).to_u32() }
+            if tp + 6 > to.len() { return .Err("table overrun") }
+            rec.variant = to[tp]
+            rec.vbz_ver = to[tp + 1]
+            rec.crc = ontzip.fast5.block.rd_u32(to, tp + 2)
+            tp += 6
+            if mode == 2 || mode == 5 {
+                rec.ref_uid = ontzip.fast5.block.rd_varint(to, mut tp)
+                ref_set.insert(rec.ref_uid)
+            } else {
+                rec.uid = next_uid
+                next_uid += 1
+            }
+        } else if mode == 3 {
+            rec.ref_voff = ontzip.fast5.block.rd_varint(to, mut tp)
+        } else if mode != 1 {
+            return .Err("bad chunk mode")
+        }
+        recs.push(rec)
+    }
+    if tp != to.len() { return .Err("table trailing bytes") }
+    if next_uid != n_unique_raw { return .Err("uid count mismatch") }
+    let st = ontzip.fast5.block.BlockStream {
+        pos: 0, end: 0, blocks_read: 0, n_blocks: n_blocks,
+        cur_raw: std.bytes.Bytes.with_capacity(1024), records_left: 0, rp: 16,
+    }
+    let raw_sig = std.bytes.Bytes.with_capacity(1024)
+    let cache_buf = std.bytes.Bytes.with_capacity(1024)
+    let cache_map = Map.new<u64, ontzip.fast5.block.SliceRef>()
+    let enc_buf: Vec<u8> = Vec.filled(max_stored * 2 + 65536, 0u8)
+    let payload_buf = std.bytes.Bytes.with_capacity(1024)
+    let out = OutStream { crc: ontzip.checksum.Crc32c.new(), len: 0 }
+    let skel_pos: u64 = 0
+    let file_pos: u64 = 0
+    let next_uid2: u64 = 0
+    for i in 0..n_chunks {
+        let rec = recs[i].clone()
+        if rec.file_offset < file_pos { return .Err("chunk order error") }
+        let gap = rec.file_offset - file_pos
+        if gap > 0 {
+            if skel_pos + gap > skeleton_len { return .Err("skeleton overrun") }
+            match out.write(sink, skel.view_of()[skel_pos..skel_pos + gap]) { .Ok(_) => (), .Err(_) => return .Err("write failed") }
+            skel_pos += gap
+        }
+        if rec.mode == 0 || rec.mode == 2 || rec.mode == 4 || rec.mode == 5 {
+            let rlen: u64 = 0
+            if rec.mode == 0 || rec.mode == 4 {
+                match next_raw_stream(mut st, mut rd, mut payload_buf, sf_dec, mut raw_sig) { .Ok(_) => (), .Err(e) => return .Err(e) }
+                if rec.mode == 0 {
+                    rlen = raw_sig.len()
+                } else {
+                    rlen = rec.raw_len
+                    if raw_sig.len() < rlen { return .Err("raw record too short") }
+                }
+                let uid = next_uid2
+                next_uid2 += 1
+                if ref_set.contains(uid) {
+                    let coff = cache_buf.len()
+                    cache_buf.push_bytes(raw_sig.view_of()[0..rlen])
+                    cache_map.insert(uid, ontzip.fast5.block.SliceRef { off: coff, len: rlen })
+                }
+            } else {
+                let sr = match cache_map.lookup(rec.ref_uid) { .Some(v) => v, .None => return .Err("missing dedup raw") }
+                if rec.mode == 2 {
+                    rlen = sr.len
+                } else {
+                    rlen = rec.raw_len
+                    if sr.len != rlen { return .Err("dedup raw length mismatch") }
+                }
+                raw_sig.clear()
+                raw_sig.push_bytes(cache_buf.view_of()[sr.off..sr.off + sr.len])
+            }
+            let raw_sl = raw_sig.view_of()[0..rlen]
+            let ci = ontzip.signal.scm3.ChunkInfo {
+                file_offset: rec.file_offset, stored_len: rec.stored_len.to_u32(),
+                raw_len: rlen.to_u32(), samples: ((rlen + 1) / 2).to_u32(),
+                filter_id: rec.filter_id, filter_mask: rec.filter_mask,
+                cd0: rec.cd0, cd1: rec.cd1, cd2: rec.cd2, cd3: rec.cd3, cd_n: rec.cd_n,
+                flags: 0, reserved: 0,
+            }
+            let enc_sl = enc_buf.items.slice_mut(0, enc_buf.len())
+            let en = match ontzip.fast5.chunk_encode_variant(raw_sl, ci, rec.variant.to_u32(), rec.vbz_ver.to_u32(), mut enc_sl) {
+                .Ok(v) => v,
+                .Err(e) => return .Err(e),
+            }
+            if en != rec.stored_len { return .Err("re-encode length mismatch") }
+            if ontzip.fast5.crc32c(enc_sl[0..en]) != rec.crc { return .Err("re-encode crc mismatch") }
+            match out.write(sink, enc_sl[0..en]) { .Ok(_) => (), .Err(_) => return .Err("write failed") }
+        } else if rec.mode == 1 || rec.mode == 3 {
+            return .Err("verbatim streaming unsupported")
+        } else {
+            return .Err("bad chunk mode")
+        }
+        file_pos = rec.file_offset + rec.stored_len
+    }
+    if skel_pos < skeleton_len {
+        match out.write(sink, skel.view_of()[skel_pos..skeleton_len]) { .Ok(_) => (), .Err(_) => return .Err("write failed") }
+    }
+    if out.len != file_size { return .Err("output size mismatch") }
+    if out.crc.finish() != file_crc { return .Err("output crc mismatch") }
+    if st.blocks_read != n_blocks { return .Err("unused blocks") }
+    if st.records_left != 0 { return .Err("unused block records") }
+    if next_uid2 != n_unique_raw { return .Err("uid count mismatch") }
+    match rd.finish() { .Ok(_) => (), .Err(e) => return .Err(e) }
+    if sf_model != 0 { ontzip.signal.scm3.ScmC.sfb_model_free(sf_model) }
+    .Ok(ontzip.io.DecodeStats { raw_bytes: out.len, comp_bytes: rd.total_read, blocks: rd.blocks })
+}
+
 pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     defer sink.close()
-    let data = ontzip.io.read_all_prefixed(move src, move peek)?
-    let out = match ontzip.fast5.codec.decode_container(data.view_of(), threads) {
+    let rd = match StoreReader.open(move src, move peek) {
         .Ok(v) => v,
         .Err(e) => fail .Invalid { reason: e },
     }
-    sink.write_all(out.view_of())?
-    ontzip.io.DecodeStats { raw_bytes: out.len(), comp_bytes: data.len(), blocks: count_blocks(data.view_of()) }
+    defer rd.close()
+    if rd.fh.codec != ontzip.codec.CODEC_FAST5 {
+        fail .Invalid { reason: "not a fast5 container" }
+    }
+    let hdr_buf = std.bytes.Bytes.with_capacity(80)
+    match rd.read_exact(mut hdr_buf, 80) {
+        .Ok(_) => (),
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let hc = hdr_buf.view_of()
+    if hc[0] != 'F' || hc[1] != '5' || hc[2] != 'Z' || (hc[3] != '2' && hc[3] != '3') {
+        fail .Invalid { reason: "bad magic" }
+    }
+    let hcrc = ontzip.fast5.block.rd_u32(hc, 76)
+    if ontzip.fast5.crc32c(hc[0..76]) != hcrc {
+        fail .Invalid { reason: "header crc mismatch" }
+    }
+    let verbatim_len = ontzip.fast5.block.rd_u64(hc, 40)
+    if verbatim_len > 0 {
+        let rest = std.bytes.Bytes.with_capacity(1_048_576)
+        loop {
+            let n = match rd.read_some(mut rest, 1_048_576) {
+                .Ok(v) => v,
+                .Err(e) => fail .Invalid { reason: e },
+            }
+            if n == 0 { break }
+        }
+        match rd.finish() {
+            .Ok(_) => (),
+            .Err(e) => fail .Invalid { reason: e },
+        }
+        let inner = std.bytes.Bytes.with_capacity(hdr_buf.len() + rest.len())
+        inner.push_bytes(hdr_buf.view_of())
+        inner.push_bytes(rest.view_of())
+        let out = match ontzip.fast5.codec.decode_fast5(inner.view_of(), threads) {
+            .Ok(v) => v,
+            .Err(e) => fail .Invalid { reason: e },
+        }
+        sink.write_all(out.view_of())?
+        return ontzip.io.DecodeStats { raw_bytes: out.len(), comp_bytes: rd.total_read, blocks: rd.blocks }
+    }
+    let st = match decode_f5_stream_body(mut rd, hdr_buf, sink, threads) {
+        .Ok(v) => v,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    st
+}
+
+pub fn encode_file_to_sink(path: str, sink: ontzip.io.Sink, block_size: u32, sf: bool, model_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32) -> (u64, u64, u64) needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let pieces = match ontzip.fast5.codec.encode_fast5_stream(path, sf, model_path, threads, lr_x, decay_x, bias_mode) {
+        .Ok(p) => p,
+        .Err(e) => fail .Invalid { reason: e },
+    }
+    let raw_bytes = ontzip.fast5.block.rd_u64(pieces.hdr.view_of(), 8)
+    let w = StoreWriter.new(ontzip.codec.CODEC_FAST5, block_size)
+    StoreWriter.write_header(sink, ontzip.codec.CODEC_FAST5, block_size)?
+    w.write(sink, pieces.hdr.view_of())?
+    w.write(sink, pieces.model.view_of())?
+    w.write(sink, pieces.skel_comp.view_of())?
+    w.write(sink, pieces.table_comp.view_of())?
+    for b in pieces.blocks {
+        w.write(sink, b.view_of())?
+    }
+    w.write(sink, pieces.verbatim.view_of())?
+    let (comp_bytes, blocks) = w.finish(sink)?
+    (raw_bytes, comp_bytes, blocks)
 }
 
 pub fn bench(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {

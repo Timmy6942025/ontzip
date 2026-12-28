@@ -28,7 +28,61 @@ pub fn looks_like_fast5(d: [u8]) -> bool {
         && d[4] == '\r' && d[5] == '\n' && d[6] == 0x1a && d[7] == '\n'
 }
 
-pub fn encode_fast5(orig: [u8], scan_path: str, sf: bool, model_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32) -> Result<std.bytes.Bytes, str> needs { std.sys.Fs, ontzip.signal.scm3.ScmC } {
+pub struct F5Pieces {
+    pub hdr: std.bytes.Bytes
+    pub model: std.bytes.Bytes
+    pub skel_comp: std.bytes.Bytes
+    pub table_comp: std.bytes.Bytes
+    pub blocks: Vec<std.bytes.Bytes>
+    pub verbatim: std.bytes.Bytes
+}
+
+pub fn concat_f5(p: F5Pieces) -> std.bytes.Bytes {
+    let total: u64 = p.hdr.len() + p.model.len() + p.skel_comp.len() + p.table_comp.len() + p.verbatim.len()
+    for b in p.blocks { total += b.len() }
+    let out = std.bytes.Bytes.with_capacity(total)
+    out.push_bytes(p.hdr.view_of())
+    out.push_bytes(p.model.view_of())
+    out.push_bytes(p.skel_comp.view_of())
+    out.push_bytes(p.table_comp.view_of())
+    for b in p.blocks { out.push_bytes(b.view_of()) }
+    out.push_bytes(p.verbatim.view_of())
+    out
+}
+
+struct F5Src {
+    fd: Option<std.os.Fd>
+    mem: [u8]
+    use_src: bool
+    pos: u64
+}
+
+fn F5Src.close(move s: F5Src) needs { std.sys.Fs } {
+    match move s.fd {
+        .Some(fd) => std.sys.Fs.close_quiet(move fd),
+        .None => (),
+    }
+}
+
+fn f5_read_append(src: F5Src, at: u64, len: u64, mut out: std.bytes.Bytes) -> Result<(), str> needs { std.sys.Fs } {
+    if len == 0 { return .Ok(()) }
+    if src.use_src {
+        let start = out.len()
+        while out.len() - start < len {
+            let want = len - (out.len() - start)
+            let n = match src.fd {
+                .Some(fd) => std.sys.Fs.read_at(fd, at + (out.len() - start), want, mut out) catch { std.sys.IoError { .. } => return .Err("read input failed") },
+                .None => 0,
+            }
+            if n == 0 { return .Err("truncated input") }
+        }
+    } else {
+        out.push_bytes(src.mem[at..at + len])
+    }
+    .Ok(())
+}
+
+fn encode_fast5_common(src: F5Src, scan_path: str, sf: bool, model_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32) -> Result<F5Pieces, str> needs { std.sys.Fs, ontzip.signal.scm3.ScmC } {
     let th: i32 = if threads == 0 { 1 } else { threads.to_i32() }
     let sf_model: i64 = 0
     let model_section = std.bytes.Bytes.with_capacity(1024)
@@ -57,7 +111,7 @@ pub fn encode_fast5(orig: [u8], scan_path: str, sf: bool, model_path: str, threa
     let min_saving: u64 = if model_section.len() > 0 { model_section.len() / est_blocks } else { 0 }
     let sf_enc = ontzip.fast5.block.SfEncCfg { model: sf_model, threads: th, lr: lr_x, decay: decay_x, bias_mode: bias_mode, min_saving: min_saving }
     let n_chunks = scan.num_chunks()
-    if orig.len() != file_size { scan.close(); return .Err("input size mismatch") }
+    if !src.use_src && src.mem.len() != file_size { scan.close(); return .Err("input size mismatch") }
     let chunks = Vec.with_capacity<ontzip.signal.scm3.ChunkInfo>(n_chunks)
     let max_raw: u64 = 1
     let max_stored: u64 = 1
@@ -70,27 +124,13 @@ pub fn encode_fast5(orig: [u8], scan_path: str, sf: bool, model_path: str, threa
         chunks.push(ci)
     }
     scan.close()
-    let file_crc = ontzip.fast5.crc32c(orig)
     let skel = std.bytes.Bytes.with_capacity(skeleton_len)
-    let pos: u64 = 0
-    for i in 0..n_chunks {
-        let ci = chunks[i]
-        let off = ci.file_offset
-        if off > pos { skel.push_bytes(orig[pos..off]) }
-        pos = off + ci.stored_len.to_u64()
-    }
-    if pos < file_size { skel.push_bytes(orig[pos..file_size]) }
-    if skel.len() != skeleton_len { return .Err("skeleton length mismatch") }
-    let skel_comp = std.bytes.Bytes.with_capacity(skeleton_len / 4 + 1024)
-    match ontzip.fast5.block.zstd_best2_into(skel.view_of(), 12, 19, mut skel_comp) {
-        .Ok(_) => ()
-        .Err(e) => return .Err(e)
-    }
+    let file_crc_state = ontzip.checksum.Crc32c.new()
     let raw_buf: Vec<u8> = Vec.filled(max_raw, 0u8)
     let re_cap = max_stored * 2 + 65536
     let re_buf: Vec<u8> = Vec.filled(re_cap, 0u8)
     let block_raw = std.bytes.Bytes.with_capacity(ontzip.fast5.block.BLOCK_TARGET + max_raw + 1024)
-    let blocks = std.bytes.Bytes.with_capacity(1024)
+    let block_chunks: Vec<std.bytes.Bytes> = Vec.new()
     let verbatim = std.bytes.Bytes.with_capacity(1024)
     let table_raw = std.bytes.Bytes.with_capacity(n_chunks * 16 + 64)
     let dedup = Map.new<ontzip.fast5.block.DedupKey, u32>()
@@ -106,15 +146,27 @@ pub fn encode_fast5(orig: [u8], scan_path: str, sf: bool, model_path: str, threa
     let n_sf_recs: u64 = 0
     let sf_used: bool = false
     let sig_raw_total: u64 = 0
-    let prev_end: u64 = 0
+    let pos: u64 = 0
+    let stored_buf = std.bytes.Bytes.with_capacity(1024)
     for i in 0..n_chunks {
         let ci = chunks[i]
         let off = ci.file_offset
         let slen = ci.stored_len.to_u64()
-        let stored = orig[off..off + slen]
+        if off < pos { return .Err("chunk order error") }
+        if off > pos {
+            let gap = off - pos
+            let gs = skel.len()
+            match f5_read_append(src, pos, gap, mut skel) { .Ok(_) => (), .Err(e) => return .Err(e) }
+            file_crc_state.update(skel.view_of()[gs..skel.len()])
+            pos = off
+        }
+        stored_buf.clear()
+        match f5_read_append(src, off, slen, mut stored_buf) { .Ok(_) => (), .Err(e) => return .Err(e) }
+        file_crc_state.update(stored_buf.view_of())
+        pos = off + slen
+        let stored = stored_buf.view_of()
         let crc = ontzip.fast5.crc32c(stored)
-        let gap = off - prev_end
-        prev_end = off + slen
+        let gap = off - (if i == 0 { 0 } else { chunks[i - 1].file_offset + chunks[i - 1].stored_len.to_u64() })
         let sig_ok: bool = false
         let variant: u8 = 0
         let vbz_ver: u8 = 0
@@ -211,7 +263,14 @@ pub fn encode_fast5(orig: [u8], scan_path: str, sf: bool, model_path: str, threa
                 let padded = ((rlen + 1) / 2) * 2
                 if block_records > 0 && (kind != block_kind || block_raw.len() + 54 + padded > ontzip.fast5.block.BLOCK_TARGET) {
                     let rid_base: u64 = if block_kind == 0 { n_sf_recs - block_records } else { 0 }
-                    match ontzip.fast5.block.flush_block(mut block_raw, block_records, mut blocks, block_kind, 12, sf_enc, rid_base) { .Ok(v) => { if v { sf_used = true } }, .Err(e) => return .Err(e) }
+                    match ontzip.fast5.block.encode_block(mut block_raw, block_records, block_kind, 12, sf_enc, rid_base) {
+                        .Ok(v) => {
+                            let (blk, used) = v
+                            block_chunks.push(blk)
+                            if used { sf_used = true }
+                        }
+                        .Err(e) => return .Err(e),
+                    }
                     n_blocks += 1
                     block_records = 0
                 }
@@ -255,9 +314,30 @@ pub fn encode_fast5(orig: [u8], scan_path: str, sf: bool, model_path: str, threa
             }
         }
     }
+    if pos < file_size {
+        let gap = file_size - pos
+        let gs = skel.len()
+        match f5_read_append(src, pos, gap, mut skel) { .Ok(_) => (), .Err(e) => return .Err(e) }
+        file_crc_state.update(skel.view_of()[gs..skel.len()])
+        pos = file_size
+    }
+    if skel.len() != skeleton_len { return .Err("skeleton length mismatch") }
+    let file_crc = file_crc_state.finish()
+    let skel_comp = std.bytes.Bytes.with_capacity(skeleton_len / 4 + 1024)
+    match ontzip.fast5.block.zstd_best2_into(skel.view_of(), 12, 19, mut skel_comp) {
+        .Ok(_) => ()
+        .Err(e) => return .Err(e)
+    }
     if block_records > 0 {
         let rid_base: u64 = if block_kind == 0 { n_sf_recs - block_records } else { 0 }
-        match ontzip.fast5.block.flush_block(mut block_raw, block_records, mut blocks, block_kind, 12, sf_enc, rid_base) { .Ok(v) => { if v { sf_used = true } }, .Err(e) => return .Err(e) }
+        match ontzip.fast5.block.encode_block(mut block_raw, block_records, block_kind, 12, sf_enc, rid_base) {
+            .Ok(v) => {
+                let (blk, used) = v
+                block_chunks.push(blk)
+                if used { sf_used = true }
+            }
+            .Err(e) => return .Err(e),
+        }
         n_blocks += 1
     }
     if !sf_used { model_section.clear() }
@@ -288,15 +368,31 @@ pub fn encode_fast5(orig: [u8], scan_path: str, sf: bool, model_path: str, threa
     hdr.push_u32_le(model_section.len().to_u32())
     let hcrc = ontzip.fast5.crc32c(hdr.view_of())
     hdr.push_u32_le(hcrc)
-    let out = std.bytes.Bytes.with_capacity(file_size + 4096 + model_section.len())
-    out.push_bytes(hdr.view_of())
-    out.push_bytes(model_section.view_of())
-    out.push_bytes(skel_comp.view_of())
-    out.push_bytes(table_comp.view_of())
-    out.push_bytes(blocks.view_of())
-    out.push_bytes(verbatim.view_of())
     if sf_model != 0 { ontzip.signal.scm3.ScmC.sfb_model_free(sf_model) }
-    .Ok(out)
+    .Ok(F5Pieces {
+        hdr: hdr,
+        model: model_section,
+        skel_comp: skel_comp,
+        table_comp: table_comp,
+        blocks: block_chunks,
+        verbatim: verbatim,
+    })
+}
+
+pub fn encode_fast5(orig: [u8], scan_path: str, sf: bool, model_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32) -> Result<std.bytes.Bytes, str> needs { std.sys.Fs, ontzip.signal.scm3.ScmC } {
+    let src = F5Src { fd: .None, mem: orig, use_src: false, pos: 0 }
+    defer src.close()
+    match encode_fast5_common(src, scan_path, sf, model_path, threads, lr_x, decay_x, bias_mode) {
+        .Ok(p) => .Ok(concat_f5(p)),
+        .Err(e) => .Err(e),
+    }
+}
+
+pub fn encode_fast5_stream(path: str, sf: bool, model_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32) -> Result<F5Pieces, str> needs { std.sys.Fs, ontzip.signal.scm3.ScmC } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => return .Err("open input failed") }
+    let src = F5Src { fd: .Some(fd), mem: [], use_src: true, pos: 0 }
+    defer src.close()
+    encode_fast5_common(src, path, sf, model_path, threads, lr_x, decay_x, bias_mode)
 }
 
 pub fn decode_fast5(comp: [u8], threads: u64) -> Result<std.bytes.Bytes, str> needs { ontzip.signal.scm3.ScmC } {

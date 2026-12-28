@@ -402,6 +402,20 @@ priv fn write_ontz_container(sink: ontzip.io.Sink, codec: u8, block_size: u32, i
     (total_len, entries.len())
 }
 
+priv fn copy_source_to_file(move src: ontzip.io.Source, move peek: std.bytes.Bytes, path: str) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    defer src.close()
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    if peek.len() > 0 { std.sys.Fs.write_all(fd, peek.view_of())? }
+    let buf = std.bytes.Bytes.with_capacity(1_048_576)
+    loop {
+        buf.clear()
+        let n = src.read_more_max(mut buf, 1_048_576)?
+        if n == 0 { break }
+        std.sys.Fs.write_all(fd, buf.view_of())?
+    }
+}
+
 /// Encode a file (or stdin/stdout with "-") using a profile. Dispatches to the
 /// right format codec (ONTR, FASTQ, POD5, BAM, BAM2, VCF, BED, generic) and
 /// optionally verifies the result and builds a sidecar record index.
@@ -520,33 +534,31 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
             blocks = st.blocks
         } else if (fmt == ontzip.codec.FORMAT_FAST5 && codec == ontzip.codec.CODEC_FAST5) || (fmt == ontzip.codec.FORMAT_SLOW5 && codec == ontzip.codec.CODEC_SLOW5) {
             defer sink.close()
-            let all = ontzip.io.read_all_prefixed(move src, move peek)?
             let is_fast5 = fmt == ontzip.codec.FORMAT_FAST5
             let sf = if is_fast5 { signal_mode == ontzip.codec.FAST5_MODE_SF } else { signal_mode == ontzip.codec.SLOW5_MODE_SF }
-            let inner_res: Result<std.bytes.Bytes, str> = if is_fast5 {
-                let stdin_input = input == "-" || input == ""
-                let scan_path = if stdin_input {
-                    let tmp = "/tmp/ontzip-f5-${std.perf.now_ns()}.fast5"
-                    std.sys.Fs.write_atomic(tmp, all.view_of())?
-                    tmp
-                } else {
-                    input.clone()
-                }
-                let r = ontzip.fast5.codec.encode_fast5(all.view_of(), scan_path, sf, opts.model, threads, opts.sf_lr_x, opts.sf_decay_x, opts.sf_bias_mode)
-                if stdin_input { std.sys.Fs.remove_tree(scan_path) ?? () }
-                r
-            } else {
-                ontzip.slow5.codec.encode_slow5(all.view_of(), sf, opts.model, threads, opts.sf_lr_x, opts.sf_decay_x, opts.sf_bias_mode)
-            }
-            let inner = match inner_res {
-                .Ok(v) => v,
-                .Err(e) => fail .Invalid { reason: e },
-            }
             let actual_codec = if is_fast5 { ontzip.codec.CODEC_FAST5 } else { ontzip.codec.CODEC_SLOW5 }
-            let (cbytes, nblocks) = write_ontz_container(sink, actual_codec, block_size, inner.view_of())?
-            raw_bytes = all.len()
-            comp_bytes = cbytes
-            blocks = nblocks
+            let stdin_input = input == "-" || input == ""
+            let tmp_in = if stdin_input {
+                let tmp = "/tmp/ontzip-f5-${std.perf.now_ns()}.in"
+                copy_source_to_file(move src, move peek, tmp)?
+                tmp
+            } else {
+                src.close()
+                input.clone()
+            }
+            defer {
+                if stdin_input {
+                    std.sys.Fs.remove_tree(tmp_in) ?? ()
+                }
+            }
+            let (raw_b, comp_b, nblk) = if is_fast5 {
+                ontzip.fast5.stream.encode_file_to_sink(tmp_in, sink, block_size, sf, opts.model, threads, opts.sf_lr_x, opts.sf_decay_x, opts.sf_bias_mode)?
+            } else {
+                ontzip.slow5.stream.encode_file_to_sink(tmp_in, sink, block_size, sf, opts.model, threads, opts.sf_lr_x, opts.sf_decay_x, opts.sf_bias_mode)?
+            }
+            raw_bytes = raw_b
+            comp_bytes = comp_b
+            blocks = nblk
             fmt_out = fmt
             codec_out = actual_codec
             signal_mode_out = signal_mode
@@ -859,7 +871,7 @@ pub fn encode_bytes(data: [u8], opts: EncodeOptions) -> std.bytes.Bytes needs { 
         if model.len() == 0 {
             fail .Invalid { reason: "fastq-nn model" }
         }
-        let archive = std.bytes.Bytes.with_capacity(data.len() / 2 + 65536)
+        let archive = std.bytes.Bytes.new()
         if opts.random_access || opts.chunk_bases > 0 {
             ontzip.fastq.nn.encode_into_v2(data, model.view_of(), opts.threads, opts.chunk_bases, mut archive)?
         } else {
