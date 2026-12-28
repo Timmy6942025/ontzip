@@ -911,10 +911,10 @@ decodes both, verifies round-trip. `FileCodec`/`BlockCodec`/`IndexEntry` bounds 
 
 | Corpus | Input B | Model | Params | **ONTZ SF B** | bits/sample | vs strongest baseline | Enc / Dec (4T, load 25–35) | Decoded SHA-256 |
 |---|---:|---|---|---:|---:|---|---|---|
-| `signal_subset.ontr` (69,097,518 samples) | 138,208,120 | `model_ss_128.sfm` | lr 0.003, decay 0, bias 0 | **55,669,815** (3 blocks, 64 MiB) | **6.4454** | **-6.95%** vs VBZ 59,830,803; **-6.06%** vs FLAC -8 59,259,707; **-0.75%** vs SCM3 56,092,001 | 23.7 s (5.8 MB/s) / 18.8 s (7.4 MB/s) | `b647f6ca…` ✓ |
-| `plasmid_556.pod5` (654,130,945 samples) | 556,222,416 | `model_fast64.sfm` | lr 0, decay 0, bias 0 | **502,486,508** (93 blocks) | **6.1454** | **-9.30%** vs VBZ 553,997,927; **-9.23%** vs FLAC -8 553,602,435; **-1.80%** vs SCM3 511,722,541 | 110.7 s (5.0 MB/s) / 108.2 s (5.1 MB/s) | `342d303b…` ✓ |
-| `chrom_acc_576.pod5` (282,753,070 samples) | 245,311,232 | `model_chrom_128.sfm` | lr 0.003, decay 0, bias 0 | **226,750,552** (75 blocks) | **6.4155** | **-7.37%** vs VBZ 244,780,185; **-6.52%** vs FLAC -8 242,558,776; **-1.47%** vs SCM3 8M 230,175,242; **-1.12%** vs SCM3 64M 229,329,414 | 67.8 s (3.6 MB/s) / 69.5 s (3.5 MB/s) | `98e2130d…` ✓ |
-| `plasmid_556.pod5` v3 384×3 | 556,222,416 | `model_plasmid_v3.sfm` | lr 0, decay 0, bias 0, ad_lr_w 1e-6, ad_group_mode 1 | **498,773,529** (93 blocks) | **6.09998** | **-9.97%** vs VBZ 553,997,927; **-9.90%** vs FLAC -8 553,602,435; **-2.53%** vs SCM3 511,722,541; **-0.76%** vs v2 fast64 | 3027.0 s (50.4 min, 8T) / 4682.4 s (78.0 min, 8T) | `342d303b…` ✓ |
+| `signal_subset.ontr` (69,097,518 samples) | 138,208,120 | `model_ss_128.sfm` | lr 0.003, decay 0, bias 0 | **55,669,815** (3 blocks, 64 MiB) | **6.4454** | **-6.95%** vs VBZ 59,830,803; **-6.06%** vs FLAC -8 59,259,707; **-0.75%** vs SCM3 56,092,001 | 12.7 s (10.9 MB/s) / 13.6 s (10.2 MB/s) | `b647f6ca…` ✓ |
+| `plasmid_556.pod5` (654,130,945 samples) | 556,222,416 | `model_fast64.sfm` | lr 0, decay 0, bias 0 | **502,486,508** (93 blocks) | **6.1454** | **-9.30%** vs VBZ 553,997,927; **-9.23%** vs FLAC -8 553,602,435; **-1.80%** vs SCM3 511,722,541 | 80.3 s (6.9 MB/s) / 85.8 s (6.5 MB/s) | `342d303b…` ✓ |
+| `chrom_acc_576.pod5` (282,753,070 samples) | 245,311,232 | `model_chrom_128.sfm` | lr 0.003, decay 0, bias 0 | **226,750,552** (75 blocks) | **6.4155** | **-7.37%** vs VBZ 244,780,185; **-6.52%** vs FLAC -8 242,558,776; **-1.47%** vs SCM3 8M 230,175,242; **-1.12%** vs SCM3 64M 229,329,414 | 52.9 s (4.6 MB/s) / 53.2 s (4.6 MB/s) | `98e2130d…` ✓ |
+| `plasmid_556.pod5` v3 384×3 | 556,222,416 | `model_plasmid_v3.sfm` | lr 0, decay 0, bias 0, ad_lr_w 1e-6, ad_group_mode 1 | **498,773,529** (93 blocks) | **6.09998** | **-9.97%** vs VBZ 553,997,927; **-9.90%** vs FLAC -8 553,602,435; **-2.53%** vs SCM3 511,722,541; **-0.76%** vs v2 fast64 | 2889.1 s (48.2 min, 8T) / 2873.7 s (47.9 min, 8T) | `342d303b…` ✓ |
 | `plasmid_556.pod5` QAT 384×3 | 556,222,416 | `model_plasmid_qat384.sfm` | lr 0.010, decay 0, bias 15 | not run (tiny fixture ✓) | — | — | — | `342d303b…` (prototype) |
 
 - Exact deltas vs v3 prototype binary: plasmid v3 498,772,344 -> 498,773,529 B (+1,185 B =
@@ -953,10 +953,10 @@ decodes both, verifies round-trip. `FileCodec`/`BlockCodec`/`IndexEntry` bounds 
   corruption exit 1 + no partial output; POD5 CLI round-trip on all four fixtures + lr/decay/
   bias + v3 adapter; model codecs 0/1/2; bench/model/flag checks). Final root gates: `blood
   check` ok, `blood lint` 0 findings, `blood test` **258/258**, `blood build -o build/ontzip`
-  ok, `build/ontzip` 8,456,131 B sha256
-  `8cb3e00d8abec226ef3955c30820ffcb60c404c065429fc8d22bb21b049cc602`, `./build/ontzip
-  selftest` **33/33**, `make linux` ok, `build/ontzip-linux` 8,400,752 B static x86-64 ELF
-  sha256 `d59f5989d964c54b6eb44196b180e43fa6bb023313fa72c2071286e4e49bc519` (runtime on
+  ok, `build/ontzip` 8,538,755 B sha256
+  `390ac454a67c1d6421fa5d0738dbb9fa18c259eeda244f3745403721f34781ab`, `./build/ontzip
+  selftest` **33/33**, `make linux` ok, `build/ontzip-linux` 8,504,136 B static x86-64 ELF
+  sha256 `04a06ad6630751f1a566f9d1edea13199c70a74e60f991a709828def004ccdc4` (runtime on
   x86-64 Linux unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave
   2G4.
 
@@ -1578,10 +1578,10 @@ file; `--threads` 1..4; `--index` and `--ref` are rejected); `table` rejects `--
 | Signal D Rice experiment | 58,415,428 | 6.7632 | −2.37% | 155.2 | 279.3 | 461.7 MB |
 | FLAC 1.5.0 `-8` (specialized baseline) | 59,259,707 | 6.8610 | −0.95% | 31.4 | 185.4 | 2.7 MiB |
 | POD5 VBZ baseline | 59,830,803 | 6.927 | — | 1,023.2 | 1,119.5 | 511.3 MiB |
-| **SF neural ss_128** (v3, 64M, lr 0.003) | **55,669,815** | **6.4454** | **−6.95%** | 5.8 (4T) | 7.4 (4T) | — |
-| SF neural fast64 plasmid (v3, 8M) | 502,486,508 | 6.1454 | −9.30% vs VBZ | 5.0 (4T) | 5.1 (4T) | — |
-| SF neural chrom_128 chrom POD5 (v3, 8M) | 226,750,552 | 6.4155 | −7.37% vs VBZ | 3.6 (4T) | 3.5 (4T) | — |
-| SF neural v3 384×3 plasmid (v3, 8M) | 498,773,529 | 6.09998 | −9.97% vs VBZ | 0.2 (8T) | 0.1 (8T) | — |
+| **SF neural ss_128** (v3, 64M, lr 0.003) | **55,669,815** | **6.4454** | **−6.95%** | 10.9 (4T) | 10.2 (4T) | — |
+| SF neural fast64 plasmid (v3, 8M) | 502,486,508 | 6.1454 | −9.30% vs VBZ | 6.9 (4T) | 6.5 (4T) | — |
+| SF neural chrom_128 chrom POD5 (v3, 8M) | 226,750,552 | 6.4155 | −7.37% vs VBZ | 4.6 (4T) | 4.6 (4T) | — |
+| SF neural v3 384×3 plasmid (v3, 8M) | 498,773,529 | 6.09998 | −9.97% vs VBZ | 0.2 (8T) | 0.2 (8T) | — |
 
 `--codec signal` / `--signal-mode max` dispatches to SEDG for blocks < 24 MiB and SCM1 for blocks
 ≥ 24 MiB (`SCM_MIN_BLOCK = 25,165,824`). `--codec auto` on ONTR = dwell (`SDW1`). `signal-speed`

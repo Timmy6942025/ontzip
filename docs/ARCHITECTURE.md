@@ -262,7 +262,7 @@ SCM3); `plasmid_556.pod5` fast64 **502,486,508 B** (6.1454 b/s, -9.30% vs VBZ, -
 `chrom_acc_576.pod5` chrom_128 **226,750,552 B** (6.4155 b/s, -7.37% vs VBZ, -1.12% vs SCM3
 64M); `plasmid_556.pod5` v3 384×3 (`model_plasmid_v3.sfm`, ad_lr_w 1e-6, ad_group_mode 1)
 **498,773,529 B** (6.09998 b/s, -9.97% vs VBZ, -2.53% vs SCM3, -0.76% vs v2 fast64; 93 blocks;
-50.4 min encode / 78.0 min decode at 8T). QAT 384×3 full-corpus plasmid not rerun (tiny fixture
+48.2 min encode / 47.9 min decode at 8T). QAT 384×3 full-corpus plasmid not rerun (tiny fixture
 round-trip + model selftest pass; prototype 500,577,583 B).
 
 ### 3.8 CRAM dispatch
@@ -471,10 +471,10 @@ Experiment: `experiments/sig-speed/`.
 | Signal D Rice experiment | 58,415,428 | 6.7632 | −2.37% | 155.2 | 279.3 | 461.7 MB |
 | FLAC 1.5.0 `-8` (specialized baseline) | 59,259,707 | 6.8610 | −0.95% | 31.4 | 185.4 | 2.7 MiB |
 | VBZ baseline | 59,830,803 | 6.927 | — | 1,023.2 | 1,119.5 | 511.3 MiB |
-| SF neural ss_128 (v3, 64M) | 55,669,815 | 6.4454 | −6.95% | 5.8 (4T) | 7.4 (4T) | — |
-| SF neural fast64 plasmid (v3, 8M) | 502,486,508 | 6.1454 | −9.30% vs VBZ | 5.0 (4T) | 5.1 (4T) | — |
-| SF neural chrom_128 chrom POD5 (v3, 8M) | 226,750,552 | 6.4155 | −7.37% vs VBZ | 3.6 (4T) | 3.5 (4T) | — |
-| SF neural v3 384×3 plasmid (v3, 8M) | 498,773,529 | 6.09998 | −9.97% vs VBZ | 0.2 (8T) | 0.1 (8T) | — |
+| SF neural ss_128 (v3, 64M) | 55,669,815 | 6.4454 | −6.95% | 10.9 (4T) | 10.2 (4T) | — |
+| SF neural fast64 plasmid (v3, 8M) | 502,486,508 | 6.1454 | −9.30% vs VBZ | 6.9 (4T) | 6.5 (4T) | — |
+| SF neural chrom_128 chrom POD5 (v3, 8M) | 226,750,552 | 6.4155 | −7.37% vs VBZ | 4.6 (4T) | 4.6 (4T) | — |
+| SF neural v3 384×3 plasmid (v3, 8M) | 498,773,529 | 6.09998 | −9.97% vs VBZ | 0.2 (8T) | 0.2 (8T) | — |
 
 ### 4.9 Signal floor analysis and Phase 2/3 verdict
 

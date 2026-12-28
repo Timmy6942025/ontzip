@@ -2431,26 +2431,28 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   `--sf-ad-lr-w F` (0..1 → ×1e9) and `--sf-ad-group-mode N` (-1..23); `--sf-bias-mode` range
   extended to 0..23; `info` prints `ad_lr_w_x1e9`/`ad_group_mode`. SFB1/F5Z3/B5Z3 reset eb and
   adapter state at entry and keep the legacy SFB1 payload format.
-- **Full-corpus root CLI results** (v3 codec; 4T for the three smaller runs, 8T for plasmid v3;
-  host load 8–15; all decoded SHA-256 match the corpora):
+- **Full-corpus root CLI results** (v3 codec; post-rebase rerun on `f1439ae`, 4T for the three
+  smaller runs, 8T for plasmid v3; host load 5–7; all decoded SHA-256 match the corpora and
+  all sizes/container SHAs are byte-identical to the pre-rebase run):
   - `plasmid_556.pod5` + `model_plasmid_v3.sfm` (lr 0, decay 0, bias 0, ad_lr_w 1e-6,
     ad_group_mode 1): **498,773,529 B** (93 blocks, 6.09998 b/s; -9.97% vs VBZ 553,997,927,
     -9.90% vs FLAC -8 553,602,435, -2.53% vs SCM3 511,722,541, -0.76% vs v2 fast64); rc
-    412,434,740, eb 84,915,757, model 270,750, x0 1,454; enc 3026.95 s (50.4 min), dec
-    4682.4 s (78.0 min); SHA-256 `342d303b…` ✓. Target 6.10 b/s = 498,774,846 B; root is
+    412,434,740, eb 84,915,757, model 270,750, x0 1,454; enc 2889.1 s (48.2 min), dec
+    2873.7 s (47.9 min); container SHA-256 `8146a4c7…` identical to pre-rebase; decoded SHA-256
+    `342d303b…` ✓. Target 6.10 b/s = 498,774,846 B; root is
     1,317 B below target.
   - `plasmid_556.pod5` + `model_fast64.sfm` (lr 0): **502,486,508 B** (93 blocks, 6.1454 b/s;
     -9.30% vs VBZ, -9.23% vs FLAC -8, -1.80% vs SCM3); rc 416,382,530, eb 84,915,757, model
-    35,915; enc 110.7 s (5.0 MB/s) / dec 108.2 s (5.1 MB/s), RSS 3,991/2,099 MB; SHA
+    35,915; enc 80.3 s (6.9 MB/s) / dec 85.8 s (6.5 MB/s), RSS 3,984/2,101 MB; SHA
     `342d303b…` ✓.
   - `signal_subset.ontr` + `model_ss_128.sfm` (lr 0.003): **55,669,815 B** (3 blocks, 6.4454
     b/s; -6.95% vs VBZ 59,830,803, -6.06% vs FLAC -8 59,259,707, -0.75% vs SCM3 56,092,001);
-    rc 46,255,659, eb 9,336,060, model 57,030; enc 23.7 s (5.8 MB/s) / dec 18.8 s (7.4 MB/s),
-    RSS 369/221 MB; SHA `b647f6ca…` ✓.
+    rc 46,255,659, eb 9,336,060, model 57,030; enc 12.7 s (10.9 MB/s) / dec 13.6 s (10.2 MB/s),
+    RSS 369/214 MB; SHA `b647f6ca…` ✓.
   - `chrom_acc_576.pod5` + `model_chrom_128.sfm` (lr 0.003): **226,750,552 B** (75 blocks,
     6.4155 b/s; -7.37% vs VBZ 244,780,185, -6.52% vs FLAC -8 242,558,776, -1.47% vs SCM3 8M
     230,175,242, -1.12% vs SCM3 64M 229,329,414); rc 188,542,185, eb 38,033,461, model 61,148;
-    enc 67.8 s (3.6 MB/s) / dec 69.5 s (3.5 MB/s), RSS 1,790/866 MB; SHA `98e2130d…` ✓.
+    enc 52.9 s (4.6 MB/s) / dec 53.2 s (4.6 MB/s), RSS 1,797/870 MB; SHA `98e2130d…` ✓.
 - **Deviations vs v3 prototype binary** (`sig-frontier-v3` handoff): plasmid v3 +1,185 B
   (model pack +1,149 B [270,750 vs 269,601] + SFMD v3 header +20 B + P5MD v2 wrapper +16 B;
   rc/eb identical); plasmid fast64 -466 B (model pack -502 B [35,915 vs 36,417] + framing
@@ -2465,9 +2467,9 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   round-trips, adapter flag range validation, and model codecs 0/1/2 via
   `sfb_model_pack`/`sfb_model_load_packed`); updated stored model sizes (fast64 35,915, qat384
   192,661) and SF01 v2 flags 7. Final gates: `blood check` ok; `blood lint` 0 findings;
-  `blood test` **258/258**; `blood build -o build/ontzip` ok, `build/ontzip` 8,456,131 B
-  sha256 `8cb3e00d8abec226ef3955c30820ffcb60c404c065429fc8d22bb21b049cc602`; `./build/ontzip
-  selftest` **33/33**; `make linux` ok, `build/ontzip-linux` 8,400,752 B static x86-64 ELF
-  sha256 `d59f5989d964c54b6eb44196b180e43fa6bb023313fa72c2071286e4e49bc519` (runtime on
+  `blood test` **258/258**; `blood build -o build/ontzip` ok, `build/ontzip` 8,538,755 B
+  sha256 `390ac454a67c1d6421fa5d0738dbb9fa18c259eeda244f3745403721f34781ab`; `./build/ontzip
+  selftest` **33/33**; `make linux` ok, `build/ontzip-linux` 8,504,136 B static x86-64 ELF
+  sha256 `04a06ad6630751f1a566f9d1edea13199c70a74e60f991a709828def004ccdc4` (runtime on
   x86-64 Linux unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave
   2G4.
