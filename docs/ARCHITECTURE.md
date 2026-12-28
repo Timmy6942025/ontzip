@@ -125,10 +125,11 @@ and `src/fastq/codec.blood` dispatch on payload magic so `dec` needs no codec fl
 | 7 | BAM2 | `BAMZ` | BAMZ v3 learned quality model (payload version 3; v2 blocks not decodable) |
 | 10 | BED | `BEDZ` | BEDZ native BED/BED.gz codec; format ID `FORMAT_BED = 8` |
 | 11 | CRAM | `CRAM` | native CRAM v3.1 stream (BAM -> CRAM, SAM output); format ID `FORMAT_CRAM = 9` |
+| 12 | FASTQ_NN | `FQZ6` | FQZ6 neural-quality FASTQ archive; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A); sequential |
 
 IDs 8 and 9 are reserved codec IDs (9 is the `FORMAT_CRAM` format ID). `FileCodec = u8 where
-self <= 11 || self == 255`, `BlockCodec = u8 where self <= 11`, and `IndexEntry.decode` accepts
-codec `<= 11`; existing invalid-codec tests use 12.
+self <= 12 || self == 255`, `BlockCodec = u8 where self <= 12`, and `IndexEntry.decode` accepts
+codec `<= 12`; existing invalid-codec tests use 13.
 
 ### 3.2 Signal modes and CLI aliases
 
@@ -186,7 +187,27 @@ Payload version bumped 2 -> 3; v2 blocks are not decodable by v3. Registry `Magi
 v3.1), normal 42,775,170 B (3.5248 b/b, -11.27%), demo 31,324,387 B (3.5084 b/b, -41.92%);
 decoded BAM SHA-256 matches raw BAM on all three.
 
-### 3.6 CRAM dispatch
+### 3.6 FQZ6 dispatch
+
+`--codec fastq-nn` (alias `fqz6`) writes container codec ID `FASTQ_NN = 12`, format ID
+`FORMAT_FASTQ = 2`, payload magic `FQZ6`, sequential. `src/fastq/nn_codec.blood` builds a
+whole-file archive (magic `FQZ6`, version 1, varints, FQZ5 tokenized header + raw SMix sequence
++ learned int8 embedding-MLP quality coder + zstd -19 model section) and wraps it in ONTZ
+mapping A: blocks are `CODEC_STORE` chunks of the archive (chunk size = `block_size`, default
+8 MiB), flags 0, `raw_len = comp_len = chunk len`, `raw_crc32c = comp_crc32c = CRC32C(chunk)`,
+`raw_xxh64 = XXH64(chunk)`, footer index. Decode concatenates the STORE chunks and decodes the
+archive. Default model `models/gm_h320c.bin` is embedded in C (`src/ffi/fqz6_model.h`); `--model`
+selects `models/zymo_h320.bin` or `models/16s_h320.bin`. Quality coder: `src/ffi/fqz6_qual.c`
+with `model.h`/`featstate.h`/`rc.h`; T = clamped `--threads` 1..4 is stored in the archive and
+used by decode. Whole-file in memory; `--ref`/`--index` rejected; gzip input rejected (pipe
+`gzip -dc`); `build_record_index` rejects codec 12 (`Unsupported`); `Reader.read_range` rejects
+codec 12 (`Invalid`); `verify` verifies STORE chunks then decodes the archive (`raw_bytes` =
+decoded FASTQ length); `info --deep` decodes the archive for FASTQ `records`/`bases` and reports
+`format.payload_magic=FQZ6`, `codec_counts.fastq_nn` (mapping A blocks are STORE, so `store=N`,
+`fastq_nn=0`). Results: gm 77,691,641 B (5.0526 b/b), zymo 158,086,592 B (3.9808 b/b), 16S
+290,276,587 B (4.5303 b/b).
+
+### 3.7 CRAM dispatch
 
 `--codec cram` writes container/block codec ID `CRAM = 11`, format ID `FORMAT_CRAM = 9`, payload
 magic `CRAM` version 3, sequential. `src/cram/{cram.blood,stream.blood,cram_native.c,
@@ -674,8 +695,8 @@ speed them up.
     partial output and preserves any existing output file.
   - `table` rejects `--threads`, `--ref`, and unknown `--mode` values (including `sam`) with
     `UsageError` (exit 2) instead of silently ignoring them.
-  - gzip FASTQ/ONTR inputs are stream-decompressed by `enc`/`bench`; gzip + `--ref` and gzip +
-    `fastq-cons` are rejected with `UsageError` (exit 2).
+  - gzip FASTQ/ONTR inputs are stream-decompressed by `enc`/`bench`; gzip + `--ref`, gzip +
+    `fastq-cons`, and gzip + `fastq-nn` are rejected with `UsageError` (exit 2).
   - Oversized BAM/VCF/BED/FASTQ records fail `enc` with `CodecError.TooLarge` (exit 1) when a
     block would exceed `block_size + ONTR_EXTENSION_CAP` (4 MiB), leaving no output.
   - `verify` decodes every block and checks comp CRC32C, raw CRC32C, raw XXH64; a corrupted
@@ -1037,9 +1058,10 @@ Open items / notes:
 
 - **Modules**: `src/platform/profiles.blood` (4 profiles × 6 formats = 24-row matrix; `resolve`
   also handles BED; `archive` = `max` + verify + index), `registry.blood` (`ontzip.registry.v1`
-  codec IDs 0–7 and 10, payload magics, versions, status, random-access class, compatibility
-  policy), `index.blood` (footer block index, `.oidx` sidecar record index, `Reader` with
-  `pread` block/range/record/read access, FQZ5 sequential replay, POD5/BAM/BAM2/VCF dispatch),
+  codec IDs 0–7, 10, 11, and 12, payload magics, versions, status, random-access class,
+  compatibility policy), `index.blood` (footer block index, `.oidx` sidecar record index,
+  `Reader` with `pread` block/range/record/read access, FQZ5 sequential replay,
+  POD5/BAM/BAM2/VCF dispatch, FQZ6 sequential-only rejection),
   `info.blood` (`ontzip.info.v1` JSON + text renderer, shallow/deep inspection, integrity,
   sidecar auto-detection), `recovery.blood` (`ontzip.recovery.v1`, resync on `OBLK`, optional
   rebuild), `api.blood` (encode/decode/verify file/bytes, gzip FASTQ auto-decompression,

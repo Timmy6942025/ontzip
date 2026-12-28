@@ -116,7 +116,7 @@ fn entries_contiguous(entries: [BlockEntry], footer_offset: u64) -> bool {
         if e.raw_len == 0 || e.raw_len > ontzip.container.MAX_RAW_LEN {
             return false
         }
-        if e.codec > 11 {
+        if e.codec > 12 {
             return false
         }
         if (e.flags & ~ontzip.container.BLOCK_FLAG_RECORD_ALIGNED) != 0 {
@@ -591,6 +591,9 @@ pub fn Reader.read_range(r: Reader, offset: u64, length: u64) -> std.bytes.Bytes
     if r.pod5 {
         fail .Invalid { reason: "range access not supported for pod5 containers; use block or record access" }
     }
+    if r.header.codec == ontzip.codec.CODEC_FASTQ_NN {
+        fail .Invalid { reason: "range access not supported for fastq-nn containers; decode the whole file" }
+    }
     let total = r.total_raw()
     if offset > total || length > total - offset {
         fail .Invalid { reason: "range out of bounds" }
@@ -815,6 +818,9 @@ pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str)
     let r = Reader.open(container_path, ref_path)?
     defer r.close()
     let codec: u8 = r.header.codec
+    if codec == ontzip.codec.CODEC_FASTQ_NN {
+        fail .Unsupported { codec: codec }
+    }
     let fmt: u8 = if codec == ontzip.codec.CODEC_SIGNAL {
         let (_, c0) = r.read_frame(0)?
         let m = ontzip.platform.registry.payload_magic(codec, c0.view_of())

@@ -55,6 +55,7 @@ pub struct EncodeOptions {
     pub block_size: u32
     pub threads: u64
     pub ref: str
+    pub model: str
     pub verify: bool
     pub build_index: bool
 }
@@ -67,6 +68,7 @@ pub fn EncodeOptions.default() -> EncodeOptions {
         block_size: 0,
         threads: 4,
         ref: "",
+        model: "",
         verify: false,
         build_index: false,
     }
@@ -187,6 +189,12 @@ pub fn validate_plan(fmt: u8, codec: u8, signal_mode: u8, ref: str) -> () fails 
             fail ontzip.io.UsageError { msg: "--codec cram requires --ref <ref.fa>" }
         }
     }
+    if codec == ontzip.codec.CODEC_FASTQ_NN && fmt != ontzip.codec.FORMAT_FASTQ {
+        fail ontzip.io.UsageError { msg: "fastq-nn requires FASTQ input (detected format: ${format_label(fmt)})" }
+    }
+    if codec == ontzip.codec.CODEC_FASTQ_NN && ref != "" {
+        fail ontzip.io.UsageError { msg: "--ref is not supported with fastq-nn" }
+    }
     if ref != "" {
         if fmt == ontzip.codec.FORMAT_FASTQ {
             if explicit && codec != ontzip.codec.CODEC_FASTQ {
@@ -209,8 +217,8 @@ pub fn validate_plan(fmt: u8, codec: u8, signal_mode: u8, ref: str) -> () fails 
     if fmt == ontzip.codec.FORMAT_BAM && explicit && codec != ontzip.codec.CODEC_BAM && codec != ontzip.codec.CODEC_BAM2 && codec != ontzip.codec.CODEC_CRAM && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
         fail ontzip.io.UsageError { msg: "BAM input supports --codec bam, bam2, cram, store, delta, or auto" }
     }
-    if fmt == ontzip.codec.FORMAT_FASTQ && explicit && codec != ontzip.codec.CODEC_FASTQ && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
-        fail ontzip.io.UsageError { msg: "FASTQ input supports --codec fastq, store, delta, or auto" }
+    if fmt == ontzip.codec.FORMAT_FASTQ && explicit && codec != ontzip.codec.CODEC_FASTQ && codec != ontzip.codec.CODEC_FASTQ_NN && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "FASTQ input supports --codec fastq, fastq-nn, store, delta, or auto" }
     }
     if fmt == ontzip.codec.FORMAT_ONTR && explicit && codec != ontzip.codec.CODEC_SIGNAL && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
         fail ontzip.io.UsageError { msg: "ONTR input supports --codec signal, store, delta, or auto" }
@@ -274,6 +282,8 @@ fn plan_codec_name(codec: u8, signal_mode: u8) -> str {
         } else {
             "fastq"
         }
+    } else if codec == ontzip.codec.CODEC_FASTQ_NN {
+        "fastq-nn"
     } else if codec == ontzip.codec.CODEC_AUTO {
         "auto"
     } else {
@@ -338,6 +348,14 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     let signal_mode = if opts.signal_mode != SIGNAL_MODE_PROFILE { opts.signal_mode } else { base.signal_mode }
     let block_size = if opts.block_size != 0 { opts.block_size } else { base.block_size }
     let threads = if opts.threads == 0 { 4 } else { opts.threads }
+    if opts.model != "" && codec != ontzip.codec.CODEC_FASTQ_NN {
+        src.close()
+        fail ontzip.io.UsageError { msg: "--model is only valid with --codec fastq-nn" }
+    }
+    if codec == ontzip.codec.CODEC_FASTQ_NN && (opts.build_index || base.build_record_index) {
+        src.close()
+        fail ontzip.io.UsageError { msg: "fastq-nn does not support --index (whole-file codec)" }
+    }
     let raw_bytes: u64 = 0
     let comp_bytes: u64 = 0
     let blocks: u64 = 0
@@ -346,6 +364,10 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     let signal_mode_out = signal_mode
     let block_size_out = block_size
     if gzip_candidate {
+        if opts.codec == ontzip.codec.CODEC_FASTQ_NN {
+            src.close()
+            fail ontzip.io.UsageError { msg: "gzip input with fastq-nn is not supported; use: gzip -dc input.fastq.gz | ontzip enc --codec fastq-nn - out" }
+        }
         let sink = ontzip.io.Sink.open(tmp_path) catch { e => { src.close(); fail e } }
         let res = ontzip.io.encode_gzip_auto(move src, move sink, move peek, opts.profile, opts.codec, opts.signal_mode, opts.block_size, threads, opts.ref)?
         let (st, gfmt, gcodec, gsm, gbs) = res
@@ -359,7 +381,12 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     } else {
         validate_plan(fmt, opts.codec, opts.signal_mode, opts.ref) catch { e => { src.close(); fail e } }
         let sink = ontzip.io.Sink.open(tmp_path) catch { e => { src.close(); fail e } }
-        if fmt == ontzip.codec.FORMAT_POD5 && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_POD5) {
+        if codec == ontzip.codec.CODEC_FASTQ_NN {
+            let st = ontzip.io.encode_nn_stream(move src, move sink, move peek, opts.model, threads, block_size)?
+            raw_bytes = st.raw_bytes
+            comp_bytes = st.comp_bytes
+            blocks = st.blocks
+        } else if fmt == ontzip.codec.FORMAT_POD5 && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_POD5) {
             let st = if !src.is_stdin && src.path != "" {
                 ontzip.pod5.container.encode_stream(move src, move sink, block_size, threads, signal_mode)?
             } else {
@@ -606,6 +633,21 @@ pub fn encode_bytes(data: [u8], opts: EncodeOptions) -> std.bytes.Bytes needs { 
     let codec = if opts.codec != ontzip.codec.CODEC_AUTO { opts.codec } else { base.codec }
     let signal_mode = if opts.signal_mode != SIGNAL_MODE_PROFILE { opts.signal_mode } else { base.signal_mode }
     let bs = if opts.block_size != 0 { opts.block_size } else { base.block_size }
+    if codec == ontzip.codec.CODEC_FASTQ_NN {
+        if opts.model != "" {
+            fail .Invalid { reason: "encode_bytes does not support --model; use encode_file" }
+        }
+        if fmt != ontzip.codec.FORMAT_FASTQ {
+            fail .Invalid { reason: "fastq-nn requires FASTQ input" }
+        }
+        let model = ontzip.fastq.nn.default_model()
+        if model.len() == 0 {
+            fail .Invalid { reason: "fastq-nn model" }
+        }
+        let archive = std.bytes.Bytes.with_capacity(data.len() / 2 + 65536)
+        ontzip.fastq.nn.encode_into(data, model.view_of(), opts.threads, mut archive)?
+        return ontzip.fastq.nn.build_container(archive.view_of(), bs)?
+    }
     if codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_VCF || codec == ontzip.codec.CODEC_CRAM {
         fail .Unsupported { codec: codec }
     }
@@ -648,6 +690,9 @@ pub fn decode_bytes(container: [u8], opts: DecodeOptions) -> std.bytes.Bytes nee
         let threads = if opts.threads == 0 { 4 } else { opts.threads }
         return ontzip.vcf.stream.decode_container_mem(container, threads)?
     }
+    if codec == ontzip.codec.CODEC_FASTQ_NN {
+        return ontzip.fastq.nn.decode_container(container)?
+    }
     if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_CRAM {
         fail .Unsupported { codec: codec }
     }
@@ -665,7 +710,47 @@ pub fn verify_file(path: str, ref_path: str) -> VerifyReport needs { std.sys.Fs,
     let raw_bytes: u64 = 0
     let first_error = ""
     let n = r.entries.len()
-    if r.fqz5 {
+    if r.header.codec == ontzip.codec.CODEC_FASTQ_NN {
+        let archive = std.bytes.Bytes.with_capacity(r.file_size)
+        let i: u64 = 0
+        while i < n {
+            let dec_opt: Option<ontzip.container.DecodedBlock> = try {
+                .Some(r.decode_block(i)?)
+            } catch {
+                std.sys.IoError { .. } => {
+                    fail_count += 1
+                    if first_error == "" { first_error = "io_error" }
+                    .None
+                },
+                e => {
+                    fail_count += 1
+                    if first_error == "" { first_error = err_tag(e) }
+                    .None
+                },
+            }
+            if dec_opt is .Some(dec) {
+                ok_count += 1
+                archive.push_bytes(dec.raw)
+            }
+            i += 1
+        }
+        if fail_count == 0 {
+            let out = std.bytes.Bytes.with_capacity(archive.len() * 2 + 1024)
+            let dec_ok = try {
+                ontzip.fastq.nn.decode_into(archive.view_of(), mut out)?
+                true
+            } catch {
+                e => {
+                    fail_count += 1
+                    if first_error == "" { first_error = "fastq-nn: ${err_tag(e)}" }
+                    false
+                },
+            }
+            if dec_ok {
+                raw_bytes = out.len()
+            }
+        }
+    } else if r.fqz5 {
         let dict = ontzip.fastq.cons.ConsDict.empty()
         let smix = ontzip.fastq.cons.SMix.new(0)
         let i: u64 = 0

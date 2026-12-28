@@ -1,11 +1,12 @@
 # ONTZ Platform & Ecosystem Layer (Wave 2B/2C, integrated)
 
 Status: integrated into root `src/platform/` (Wave 2B, 2026-12-28; Wave 2C BAMZ v3 + CRAM
-integrated 2026-12-28). Toolchain: Blood 0.0.25, zig 0.17.1, macOS arm64. The Wave 1 prototype
-in `experiments/platform/` is superseded; root `src/` is the single source of truth and the
-platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency). Root
-gates: `blood check` ok, `blood lint` 0 findings, `blood test` 215/215, `blood build -o
-build/ontzip` ok, `./build/ontzip selftest` 26/26, `make linux` ok.
+integrated 2026-12-28; Wave 2D2 FQZ6 `fastq-nn` integrated 2026-12-28). Toolchain: Blood 0.0.25,
+zig 0.17.1, macOS arm64. The Wave 1 prototype in `experiments/platform/` is superseded; root
+`src/` is the single source of truth and the platform modules compile directly against it (no
+`src/` snapshot, no `.Path` dependency). Root gates: `blood check` ok, `blood lint` 0 findings,
+`blood test` 227/227, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 29/29,
+`make linux` ok.
 
 ## 1. What this layer is
 
@@ -40,7 +41,14 @@ Root integration points:
 - `src/io.blood` `enc`/`dec`/`table` write file outputs to a sibling temp file and rename on
   success; failed runs leave no partial output and preserve any existing output file.
 - `src/io.blood` `GzBlockReader` streams gzip FASTQ/ONTR inputs (single or multi-member) through
-  the block encoder; gzip + `--ref` and gzip + `fastq-cons` are rejected with exit 2.
+  the block encoder; gzip + `--ref`, gzip + `fastq-cons`, and gzip + `fastq-nn` are rejected
+  with exit 2.
+- Wave 2D2: `src/fastq/nn_codec.blood` + `src/ffi/fqz6_qual.c` add FQZ6 (`CODEC_FASTQ_NN = 12`,
+  `FORMAT_FASTQ = 2`, payload magic `FQZ6`, sequential). `platform/api.blood` routes
+  `--codec fastq-nn` encode (whole-file archive wrapped in STORE chunks, default built-in gm
+  model or `--model <model.bin>`) and decode; `platform/info.blood` reports `codec: fastq-nn
+  (12)`, `fastq_nn=` and deep FASTQ stats; `platform/index.blood` rejects record-index build
+  and range access for codec 12; `platform/registry.blood` registers codec 12 and magic `FQZ6`.
 - `src/io.blood` `bench` accepts stdin for BAM/BAM2/VCF/POD5/gzip FASTQ and reports per-stage
   decode breakdown for all codecs.
 - Oversized BAM/VCF/BED/FASTQ records fail `enc` cleanly with `CodecError.TooLarge` (exit 1)
@@ -334,6 +342,7 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 7 | bam2 | BAMZ | 3 | block | BAMZ v3 learned quality model (v2 blocks not decodable) |
 | 10 | bed | BEDZ | 1 | block | BED3–BED18; format ID `FORMAT_BED = 8` |
 | 11 | cram | CRAM | 3 | sequential | native CRAM v3.1 stream; format ID `FORMAT_CRAM = 9`; blocks store raw CRAM chunks |
+| 12 | fastq-nn | FQZ6 | 1 | sequential | FQZ6 neural-quality FASTQ archive; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
 
 Compatibility policy:
 
@@ -343,9 +352,9 @@ Compatibility policy:
    unknown magics with `BadMagic`.
 4. Payload versions are monotonic; readers decode all versions <= current; writers emit current.
 5. Blocks are independent unless the registry marks the codec sequential-only (currently FQZ5,
-   whose SMix state crosses blocks, and CRAM, whose raw CRAM chunks must be concatenated in
-   order). BAMZ payload version 3 is not backward-compatible with v2 blocks; v1 rANS remains
-   decodable.
+   whose SMix state crosses blocks, CRAM, whose raw CRAM chunks must be concatenated in order,
+   and FQZ6, whose STORE chunks form one whole-file archive). BAMZ payload version 3 is not
+   backward-compatible with v2 blocks; v1 rANS remains decodable.
 
 POD5 disambiguation (audit finding #5): the POD5 container file header uses codec ID **1**
 (`CODEC_SIGNAL`), not ID 4; `info` reports `format.name=pod5`, `payload_magic=P5MD/P5SG/P5FB`,
@@ -378,6 +387,9 @@ CRC32C):
 
 FQZ5 is sequential-only: `Reader.decode_block(seq)` replays blocks 0..seq with shared SMix
 state; `verify_file` replays once. POD5 `read_range` is rejected (use block/record access).
+FQZ6 (`fastq-nn`) is sequential-only: `build_record_index` rejects codec 12 with `Unsupported`,
+`Reader.read_range` rejects codec 12 with `Invalid`, and `verify_file` verifies the STORE
+chunks then decodes the whole archive (`raw_bytes` = decoded FASTQ length).
 
 ### Random-access measurements
 
@@ -427,7 +439,7 @@ limitation; per-record BAM/VCF offsets remain future work).
   `header_crc_ok`
 - `footer`: `present`, `valid`, `entries`, `total_len`, `offset`
 - `block_count`, `raw_bytes`, `payload_bytes`, `ratio`, `codec_counts` (store, signal, fastq,
-  delta, pod5, bam, vcf, bam2, bed, cram), `payload_magics`
+  delta, pod5, bam, vcf, bam2, bed, cram, fastq_nn), `payload_magics`
 - `blocks[]`: `seq`, `offset`, `comp_len`, `raw_len`, `raw_crc32c`, `codec_id`, `codec`,
   `flags`, `record_aligned`, `payload_magic`, `payload_version`, `random_access`
 - `format`: `name`, `payload_magic`, `container_codec_id`, `container_codec`, and deep-only
@@ -439,8 +451,11 @@ limitation; per-record BAM/VCF offsets remain future work).
 
 Deep inspection decodes every block and verifies payload checksums; it computes format stats
 (ONTR reads/samples, FASTQ records/bases, POD5 records/reads/samples, BAM records/bases, VCF
-records, BED records). CRAM deep inspection verifies chunk checksums but does not compute
-records/bases (`records` is omitted). POD5 deep stats: `records` and `reads` both count P5SG ONTR records,
+records, BED records). For `fastq-nn` containers the blocks are STORE chunks of the FQZ6
+archive, so `raw_bytes`/`payload_bytes` count the archive chunks; `--deep` decodes the whole
+archive to compute FASTQ `records`/`bases` and reports `format.payload_magic=FQZ6`. CRAM deep
+inspection verifies chunk checksums but does not compute records/bases (`records` is omitted).
+POD5 deep stats: `records` and `reads` both count P5SG ONTR records,
 `samples` comes from P5MD. BAM `bases` sums `l_seq` at record offset +20 (fixed in Wave 2B;
 requires block raw length >= 32). Auto-detects `<path>.oidx` unless `--index` is given.
 
@@ -458,7 +473,7 @@ blocks: 1
 raw_bytes: 6
 payload_bytes: 6
 ratio: 0.051x (raw/container)
-codec_blocks: store=1 signal=0 fastq=0 delta=0 pod5=0 bam=0 vcf=0 bam2=0 bed=0 cram=0
+codec_blocks: store=1 signal=0 fastq=0 delta=0 pod5=0 bam=0 vcf=0 bam2=0 bed=0 cram=0 fastq_nn=0
 format: generic
 footer: valid
 record_index: absent
@@ -579,7 +594,7 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
 |---|---|
 | 1. `ontzip table` ignores `--threads`/`--ref`; README quick start fails; `--mode sam` silently maps to auto | `src/table/stream.blood` rejects `--threads`, `--ref`, and unknown `--mode` (including `sam`) with exit 2; README/USAGE examples updated |
 | 2. `bench --codec bam/vcf/bam2 -` fails I/O; `bench --codec auto -` on BAM stdin falls back generic | `bench` accepts stdin for BAM/BAM2/VCF/POD5/gzip FASTQ; `--codec auto` on BAM stdin detects BAM; `--breakdown` works for all codecs |
-| 3. gzipped FASTQ not auto-decompressed | `GzBlockReader` streams gzip FASTQ/ONTR through the encoder (single/multi-member); gzip + `--ref`/`fastq-cons` rejected exit 2 |
+| 3. gzipped FASTQ not auto-decompressed | `GzBlockReader` streams gzip FASTQ/ONTR through the encoder (single/multi-member); gzip + `--ref`/`fastq-cons`/`fastq-nn` rejected exit 2 |
 | 4. `--codec auto` stores Parquet/PQT0 (46.3 MB vs 2.68 MB) | `enc` reports `format=parquet`/`pqt0` honestly; `table enc` produces 2,679,418 B on `happy_200k.pqt0` with round-trip SHA |
 | 5. POD5 header codec is CODEC_SIGNAL (1), not CODEC_POD5 (4); info special-cases | `info` reports `format.name=pod5`, `payload_magic`, `container_codec_id=1`, `container_codec=signal`; random-access decoder dispatches P5MD/P5SG/P5FB under codec 1 |
 | 6. Failed enc leaves partial output; table/bench read whole input | `enc`/`dec`/`table` write temp sibling + rename on success; failed validation/verify leaves no partial output and preserves existing output; `table` uses `write_file_atomic`; `bench-random` uses `pread` per block |
@@ -604,6 +619,12 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   container or sidecar.
 - **FQZ5 random access**: sequential-only by design; `Reader` replays 0..seq. Consider periodic
   checkpoints if random access on FQZ5 is required.
+- **FQZ6 (`fastq-nn`)**: whole-file codec (archive encoded/decoded in memory; peak RSS 1.32 GB
+  enc / 0.92 GB dec on gm, 3.93 GB / 2.30 GB on zymo, 5.23 GB / 1.15 GB on 16S); sequential
+  only (no record index, no range access); requires 4-line FASTQ with UUID headers, plus line
+  exactly `+`, and quality bytes inside the model alphabet; `--threads` clamps to 1..4 and is
+  stored in the archive; gzip input is rejected (pipe `gzip -dc`); `--ref` and `--index` are
+  rejected. Streaming/checkpointed FQZ6 is future work.
 - **Recovery memory**: `recover`/`bench-recovery` read the whole container; stream for multi-GB
   files. `corrupt_block_header` loses the corrupted block (resync finds the next block).
 - **Interop**: `bam2sam` streams file inputs but buffers stdin; VCF→BCF deferred until

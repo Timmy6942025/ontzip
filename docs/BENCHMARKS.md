@@ -8,7 +8,9 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 `a3fb584c…`; `blood test` 180/180, `selftest` 10/10); **Wave 2C results added 2026-12-28**
 (`build/ontzip` 4,152,835 B, sha256 `26aa1b99…`; `blood test` 215/215, `selftest` 26/26);
 **Wave 2D1 results added 2026-12-28** (`build/ontzip` 5,513,763 B, sha256 `ec496533…`;
-`build/ontzip-linux` 5,248,696 B, sha256 `df8cb277…`; `blood test` 220/220, `selftest` 26/26).
+`build/ontzip-linux` 5,248,696 B, sha256 `df8cb277…`; `blood test` 220/220, `selftest` 26/26);
+**Wave 2D2 results added 2026-12-28** (`build/ontzip` 6,059,219 B, sha256 `e99414f3…`;
+`build/ontzip-linux` 5,783,864 B, sha256 `2af98176…`; `blood test` 227/227, `selftest` 29/29).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
 
@@ -914,6 +916,48 @@ default block 64 MiB:
 - A1 final binary: `build/ontzip` 3,287,779 B sha256 `79dc1abd…`; root gates `blood check` ok,
   `blood lint` 0 findings, `blood test` 180/180, `blood build` ok, `selftest` 10/10. (W3-B1
   rebuilt the current tree to 3,304,275 B sha256 `a3fb584c…`.)
+
+**Wave 2D2 — FQZ6 neural-quality FASTQ codec** (`--codec fastq-nn`, alias `fqz6`, container
+`CODEC_FASTQ_NN = 12`, format `FORMAT_FASTQ = 2`, payload magic `FQZ6`; `src/fastq/nn_codec.blood`,
+`src/ffi/fqz6_qual.c`): whole-file archive with FQZ5 tokenized header + raw SMix sequence +
+learned int8 embedding-MLP quality coder (65536-total range coder, alphabet-general K symbols,
+T balanced read groups with independent streams, T = clamped `--threads` 1..4 stored in the
+archive) + zstd -19 model section (`[u32 raw_len LE][zstd frame]`). Default model
+`models/gm_h320c.bin` embedded in C (`src/ffi/fqz6_model.h`, 467,533 B raw); `--model` selects
+`models/zymo_h320.bin` or `models/16s_h320.bin`. Container mapping A: file codec 12, blocks are
+`CODEC_STORE` chunks of the archive (default 8 MiB), footer index; decode concatenates chunks
+and decodes the FASTQ. Whole-file in memory; sequential-only.
+
+| Corpus | Raw | FQZ5 | CoLoRd | SPRING | **FQZ6** | Blocks | Enc | Dec | Peak RSS (enc / dec) |
+|---|---:|---:|---:|---:|---:|---:|---|---|---|
+| `gm24631_271.fastq.gz` | 246,637,171 | 81,856,090 | — | 85,078,528 | **77,691,641** (5.0526 b/b, 3.175x) | 10 | 207.66 s (1.188 MB/s) | 183.30 s (1.346 MB/s) | 1,316,765,696 B / 915,554,304 B |
+| `zymo_gut_200k.fastq.gz` | 711,760,223 | 168,120,059 | 183,765,606 | 207,489,536 | **158,086,592** (3.9808 b/b, 4.502x) | 19 | 586.97 s (1.213 MB/s) | 634.37 s (1.122 MB/s) | 3,927,719,936 B / 2,299,199,488 B |
+| `bact_16s_barcode05.fastq` | 1,039,248,644 | 304,824,907 | 310,677,652 | 348,765,696 | **290,276,587** (4.5303 b/b, 3.580x) | 35 | 1521.03 s (0.683 MB/s) | 1257.08 s (0.827 MB/s) | 5,226,430,464 B / 1,154,023,424 B |
+
+- gm: **-5.09% vs FQZ5**, -8.68% vs SPRING, -21.41% vs zstd -19, -30.28% vs gzip -9; SHA-256
+  `417e1b94…` match; `verify` 10/10, `info --deep` 3,886 records / 123,012,560 bases.
+- zymo: **-5.97% vs FQZ5**, -13.97% vs CoLoRd, -23.81% vs SPRING, -26.40% vs zstd -19, -42.18%
+  vs gzip -9; SHA-256 `4fb5bda6…` match; `verify` 19/19 (raw_bytes 711,760,223).
+- 16S: **-4.77% vs FQZ5**, -6.57% vs CoLoRd, -16.77% vs SPRING, -27.67% vs zstd -19, -42.31%
+  vs gzip -9; SHA-256 `d8ea3349…` match; `verify` 35/35 (raw_bytes 1,039,248,644).
+- Model container is zstd -19 instead of xz (no liblzma dependency): gm 400,358 B vs xz
+  392,640 (+7,718), zymo 393,619 vs 386,320 (+7,299), 16s 385,269 vs 376,412 (+8,857).
+  Integrated containers vs prototype archives: gm 77,691,641 vs 77,683,235 (+8,406 B), zymo
+  158,086,592 vs 158,078,029 (+8,563 B), 16S 290,276,587 vs 290,265,442 (+11,145 B), from the
+  zstd model delta plus ONTZ framing (48 + 64 × blocks bytes).
+- Commands:
+  ```
+  gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip enc --codec fastq-nn --threads 4 - /tmp/gm.ontz
+  ./build/ontzip dec /tmp/gm.ontz - | shasum -a 256
+  gzip -dc corpora/wave2/zymo_gut_200k.fastq.gz | ./build/ontzip enc --codec fastq-nn --model models/zymo_h320.bin --threads 4 - /tmp/zymo.ontz
+  ./build/ontzip enc --codec fastq-nn --model models/16s_h320.bin --threads 4 corpora/wave2/bact_16s_barcode05.fastq /tmp/16s.ontz
+  ./build/ontzip verify /tmp/gm.ontz
+  ./build/ontzip info --deep /tmp/gm.ontz
+  ```
+- Limits: 4-line FASTQ with UUID headers (`@<uuid36> key=value ...`), plus line exactly `+`,
+  non-empty sequences, quality bytes inside the model alphabet (gm 34..121 plus 123; zymo/16s
+  34..83); gzip input rejected (pipe `gzip -dc`); `--ref`/`--index` rejected; sequential-only
+  (`index build` rejects codec 12, `get-range` rejects codec 12).
 
 **Track R3 — learned FASTQ quality model (experiment, `experiments/r3-learned/`, not
 integrated)** on `corpora/gm24631_271.fastq.gz` (3,886 reads, 123,012,560 bases, 246,637,171

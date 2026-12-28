@@ -240,7 +240,7 @@ test "platform profiles and registry" {
         assert ontzip.platform.profiles.profile_from_name("balanced") == .Some(ontzip.platform.profiles.PROFILE_BALANCED)
         assert ontzip.platform.profiles.profile_from_name("bogus").is_none()
         let defs = ontzip.platform.registry.codec_defs()
-        assert defs.len() == 10
+        assert defs.len() == 11
         let bed = ontzip.platform.registry.codec_def(ontzip.codec.CODEC_BED) ?? { assert false; return }
         assert bed.id == 10 && bed.name == "bed" && bed.payload_magics.len() == 1 && bed.payload_magics[0] == "BEDZ"
         assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ")

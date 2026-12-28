@@ -235,9 +235,9 @@ are the reliable speed figures on this shared machine).
 - **bact_16s_barcode05** (1,039,248,644 raw B, 512,598,331 bases): FQZ5 304,824,907 (4.7573) < CoLoRd
   310,677,624 (4.8487) < SPRING 348,765,696 (5.4431) < FQZ1 399,797,120 < bgzip 492,040,937 < gzip
   503,139,806. FQZ5 is **-1.9% vs CoLoRd, -12.6% vs SPRING, -38.1% vs gzip**.
-- Sibling FQZ6 (verified separately, not in root CLI): 77,683,235 B gm (-5.10% vs FQZ5, -8.69% vs
-  SPRING), 158,078,029 B zymo (-5.97% vs FQZ5, -13.98% vs CoLoRd), 290,265,442 B 16S (-4.78% vs FQZ5,
-  -6.57% vs CoLoRd) — max-compression, ~0.3–0.4 MB/s per CPU-second.
+- FQZ6 (integrated root CLI, Wave 2D2): 77,691,641 B gm (-5.09% vs FQZ5, -8.68% vs SPRING),
+  158,086,592 B zymo (-5.97% vs FQZ5, -13.97% vs CoLoRd), 290,276,587 B 16S (-4.77% vs FQZ5,
+  -6.57% vs CoLoRd) — max-compression, ~0.7–1.3 MB/s 4T, whole-file memory.
 
 ### BAM / CRAM — aligned reads
 
@@ -643,7 +643,7 @@ actual, delta, elapsed, argv) is in `results/verification.json`; the console log
   F5Z1 far58230 6,856,184 B, B5Z1 example3 657,642 B (all byte-exact round-trip); gzip -9 PAF
   99,742,985 B; zstd -19 PAF 98,152,265 B; slow5tools f2s PAF zstd+svb-zd 97,491,274 B and
   zlib+svb-zd 103,360,059 B; slow5tools refuses R7_1 / compress_fast5 / pore_set (rc 1);
-  FQZ6 archives 77,683,235 / 158,078,029 / 290,265,442 B and 16S 64M 19,412,133 B; BEDZ giab
+  FQZ6 containers 77,691,641 / 158,086,592 / 290,276,587 B and 16S 64M 19,412,133 B; BEDZ giab
   11,339,335 B, pileup 10,527,309 B, hg002 1,639,132 B, trf 964,933 B; VCF2 single-block GIAB
   20,911,952 B; CRAM prototype demo L6 40,632,608 B; samtools CRAM v3.1 L9/default tumor, normal,
   demo within ±500 B; platform signal balanced 56,307,718 B and VCF max 28,695,221 B.

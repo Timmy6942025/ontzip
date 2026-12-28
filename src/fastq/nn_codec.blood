@@ -1,0 +1,326 @@
+namespace ontzip.fastq.nn
+
+// FQZ6: FQZ5 header + FQZ5 raw SMix sequence + learned neural quality coder
+// (C FFI, fqz6_qual.c).  Single whole-file archive with the int8 model
+// embedded (zstd-compressed), so decode needs no external model file.
+
+pub const NN_MAGIC: [u8; 4] = b"FQZ6"
+pub const NN_VERSION: u8 = 1
+pub const NN_MAX_RAW: u64 = 0xFFFF_FFFF
+pub const NN_MAX_THREADS: u64 = 4
+pub const MODEL_MAX_RAW: u64 = 16_777_216
+
+fn nn_parse_ch(hdr: [u8]) -> u32 {
+    let n = hdr.len()
+    let i: u64 = 0
+    while i + 4 <= n {
+        if hdr[i] == ' ' && hdr[i + 1] == 'c' && hdr[i + 2] == 'h' && hdr[i + 3] == '=' {
+            let j = i + 4
+            let k = j
+            let v: u64 = 0
+            while k < n && hdr[k] >= '0' && hdr[k] <= '9' {
+                v = v * 10 + (hdr[k] - '0').to_u64()
+                k += 1
+            }
+            if k > j { return v.to_u32() }
+            return 0
+        }
+        i += 1
+    }
+    0
+}
+
+/// Built-in default model (gm_h320c int8 R3MQ model + alphabet suffix).
+pub fn default_model() -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } {
+    let n = ontzip.bam.zstd.fqz6_default_model_len()
+    if n <= 0 {
+        return std.bytes.Bytes.new()
+    }
+    let buf = Vec.filled<u8>(n.to_u64(), 0)
+    let r = ontzip.bam.zstd.fqz6_default_model_copy(mut buf)
+    if r != n {
+        return std.bytes.Bytes.new()
+    }
+    let out = std.bytes.Bytes.with_capacity(n.to_u64())
+    out.push_bytes(buf.view_of()[0..n.to_u64()])
+    out
+}
+
+/// Load a model file, or the built-in default when `path` is empty.
+pub fn load_model(path: str) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError } {
+    if path == "" {
+        return default_model()
+    }
+    let v = std.sys.Fs.read(path)?
+    std.bytes.Bytes.from_vec(move v)
+}
+
+pub fn encode_into(raw: [u8], model: [u8], threads: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if raw.len() == 0 || raw.len() > NN_MAX_RAW {
+        fail .Invalid { reason: "fastq-nn raw length" }
+    }
+    if model.len() == 0 || model.len() > MODEL_MAX_RAW {
+        fail .Invalid { reason: "fastq-nn model" }
+    }
+    let nout = ontzip.bam.zstd.fqz6_model_nout(model)
+    if nout <= 0 || nout > 255 {
+        fail .Invalid { reason: "fastq-nn model" }
+    }
+    let pr = ontzip.fastq.codec.parse_structure(raw)
+    if !pr.ok {
+        fail .Invalid { reason: "fastq-nn input" }
+    }
+    let n = pr.n
+    if n == 0 {
+        fail .Invalid { reason: "fastq-nn input" }
+    }
+    for r in 0..n {
+        if pr.seq_lens[r] == 0 {
+            fail .Invalid { reason: "fastq-nn input" }
+        }
+        if pr.plus_lens[r] != 1 {
+            fail .Invalid { reason: "fastq-nn input" }
+        }
+        let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
+        let po = so + pr.seq_lens[r].to_u64() + 1
+        if po >= raw.len() || raw[po] != '+' {
+            fail .Invalid { reason: "fastq-nn input" }
+        }
+    }
+    let hdr_sec = std.bytes.Bytes.with_capacity(raw.len() / 16 + 64)
+    if !ontzip.fastq.cons.encode_hdr_sec(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), pr.seq_lens.view_of(), pr.plus_lens.view_of(), mut hdr_sec) {
+        fail .Invalid { reason: "fastq-nn header" }
+    }
+    let total_bases: u64 = 0
+    for r in 0..n { total_bases += pr.seq_lens[r].to_u64() }
+    if total_bases == 0 || total_bases > NN_MAX_RAW {
+        fail .TooLarge
+    }
+    let seqs = Vec.with_capacity<u8>(total_bases)
+    let quals = Vec.with_capacity<u8>(total_bases)
+    let offs = Vec.with_capacity<u64>(n)
+    let lens = Vec.with_capacity<u64>(n)
+    let chs = Vec.with_capacity<u32>(n)
+    for r in 0..n {
+        let L = pr.seq_lens[r].to_u64()
+        let so = pr.hdr_off[r] + pr.hdr_lens[r].to_u64() + 1
+        let qo = so + L + 1 + pr.plus_lens[r].to_u64() + 1
+        offs.push(seqs.len())
+        lens.push(L)
+        for i in 0..L {
+            seqs.push(raw[so + i])
+            quals.push(raw[qo + i])
+        }
+        let hs = pr.hdr_off[r]
+        let he = hs + pr.hdr_lens[r].to_u64()
+        chs.push(nn_parse_ch(raw[hs..he]))
+    }
+    let smix = ontzip.fastq.cons.SMix.new(0)
+    let seq_sec = std.bytes.Bytes.with_capacity(total_bases / 2 + 64)
+    let _ = ontzip.fastq.cons.encode_seq_sec_raw(seqs.view_of(), offs.view_of(), lens.view_of(), n, mut smix, mut seq_sec)
+    let qcap = total_bases * 2 + 65536
+    let qbuf = Vec.filled<u8>(qcap, 0)
+    let t = if threads < 1 { 1 } else if threads > NN_MAX_THREADS { NN_MAX_THREADS } else { threads }
+    let qlen = ontzip.bam.zstd.fqz6_qual_encode_mt(seqs.view_of(), quals.view_of(), lens.view_of(), chs.view_of(), n, model, t.to_i64(), mut qbuf)
+    if qlen < 0 {
+        let reason = if qlen == -7 {
+            "quality byte outside model alphabet"
+        } else if qlen == -2 {
+            "model alphabet invalid"
+        } else if qlen == -1 {
+            "bad model"
+        } else {
+            "fastq-nn quality encode"
+        }
+        fail .Invalid { reason: reason }
+    }
+    if qlen == 0 {
+        fail .Invalid { reason: "fastq-nn quality encode" }
+    }
+    let ql = qlen.to_u64()
+    let mcomp = ontzip.bam.zstd.compress_bytes(model, 19)
+    if mcomp.len() == 0 {
+        fail .Invalid { reason: "fastq-nn model compress" }
+    }
+    let ml = mcomp.len()
+    out.clear()
+    out.push_bytes(NN_MAGIC)
+    out.push_byte(NN_VERSION)
+    ontzip.fastq.ovl.put_varint(mut out, raw.len())
+    ontzip.fastq.ovl.put_varint(mut out, n)
+    ontzip.fastq.ovl.put_varint(mut out, total_bases)
+    ontzip.fastq.ovl.put_varint(mut out, hdr_sec.len())
+    ontzip.fastq.ovl.put_varint(mut out, seq_sec.len())
+    ontzip.fastq.ovl.put_varint(mut out, ql)
+    ontzip.fastq.ovl.put_varint(mut out, ml + 4)
+    out.push_bytes(hdr_sec.view_of())
+    out.push_bytes(seq_sec.view_of())
+    out.push_bytes(qbuf.view_of()[0..ql])
+    out.push_u32_le(model.len().to_u32())
+    out.push_bytes(mcomp.view_of())
+}
+
+/// Block-dispatch entry point: encode with the built-in default model, T=1.
+pub fn encode_into_default(raw: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let model = default_model()
+    if model.len() == 0 {
+        fail .Invalid { reason: "fastq-nn model" }
+    }
+    encode_into(raw, model.view_of(), 1, mut out)?
+}
+
+pub fn decode_into(comp: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 6 {
+        fail .Truncated
+    }
+    if comp[0] != NN_MAGIC[0] || comp[1] != NN_MAGIC[1] || comp[2] != NN_MAGIC[2] || comp[3] != NN_MAGIC[3] {
+        fail .BadMagic
+    }
+    if comp[4] != NN_VERSION {
+        fail .BadVersion { version: comp[4] }
+    }
+    let pos: u64 = 5
+    let raw_len = ontzip.fastq.ovl.read_varint(comp, mut pos)?
+    if raw_len == 0 || raw_len > NN_MAX_RAW {
+        fail .Invalid { reason: "fastq-nn" }
+    }
+    let n = ontzip.fastq.ovl.read_varint(comp, mut pos)?
+    let total_bases = ontzip.fastq.ovl.read_varint(comp, mut pos)?
+    let hdr_len = ontzip.fastq.ovl.read_varint(comp, mut pos)?
+    let seq_len = ontzip.fastq.ovl.read_varint(comp, mut pos)?
+    let qual_len = ontzip.fastq.ovl.read_varint(comp, mut pos)?
+    let model_len = ontzip.fastq.ovl.read_varint(comp, mut pos)?
+    if n == 0 || n > raw_len || total_bases > raw_len {
+        fail .Invalid { reason: "fastq-nn" }
+    }
+    if model_len < 8 {
+        fail .Invalid { reason: "fastq-nn" }
+    }
+    if pos + hdr_len + seq_len + qual_len + model_len != comp.len() {
+        fail .Invalid { reason: "fastq-nn" }
+    }
+    let hdr_sec = comp[pos..pos + hdr_len]
+    pos += hdr_len
+    let seq_sec = comp[pos..pos + seq_len]
+    pos += seq_len
+    let qual_sec = comp[pos..pos + qual_len]
+    pos += qual_len
+    let model_sec = comp[pos..pos + model_len]
+    let mraw_len = ontzip.fastq.ovl.read_u32_le(model_sec, 0)?.to_u64()
+    if mraw_len == 0 || mraw_len > MODEL_MAX_RAW {
+        fail .Invalid { reason: "fastq-nn model" }
+    }
+    let model_buf = match ontzip.bam.zstd.decompress_bytes(model_sec[4..model_len], mraw_len) {
+        .Some(v) => v,
+        .None => fail .Invalid { reason: "fastq-nn model" },
+    }
+    out.clear()
+    let hd = ontzip.fastq.cons.decode_hdr_sec(hdr_sec, raw_len, mut out)?
+    if hd.n != n {
+        fail .Invalid { reason: "fastq-nn" }
+    }
+    let sum_lens: u64 = 0
+    for r in 0..n { sum_lens += hd.seq_lens[r] }
+    if sum_lens != total_bases {
+        fail .Invalid { reason: "fastq-nn" }
+    }
+    let seq_buf = Vec.with_capacity<u8>(total_bases)
+    let smix = ontzip.fastq.cons.SMix.new(0)
+    ontzip.fastq.cons.decode_seq_sec_state(seq_sec, n, hd.seq_lens.view_of(), ontzip.fastq.cons.ConsDict.empty(), mut smix, mut seq_buf)?
+    if seq_buf.len() != total_bases {
+        fail .Invalid { reason: "fastq-nn" }
+    }
+    let chs = Vec.with_capacity<u32>(n)
+    for r in 0..n {
+        let ho = hd.hdr_off[r]
+        let hl = hd.hdr_lens[r]
+        chs.push(nn_parse_ch(hd.hdr_data[ho..ho + hl]))
+    }
+    let qbuf = Vec.filled<u8>(total_bases, 0)
+    let qn = ontzip.bam.zstd.fqz6_qual_decode_mt(seq_buf.view_of(), hd.seq_lens.view_of(), chs.view_of(), n, qual_sec, model_buf.view_of(), 1, mut qbuf)
+    if qn != total_bases.to_i64() {
+        fail .Invalid { reason: "fastq-nn quality decode" }
+    }
+    out.resize(raw_len, 0)
+    let dst = out.slice_mut(0, raw_len)
+    let ro2: u64 = 0
+    for r in 0..n {
+        let L = hd.seq_lens[r]
+        let hl = hd.hdr_lens[r]
+        let so = hd.seq_out_off[r]
+        let qo = hd.qual_out_off[r]
+        let hstart = so - hl - 1
+        for t in 0..hl { dst[hstart + t] = hd.hdr_data[hd.hdr_off[r] + t] }
+        dst[hstart + hl] = '\n'
+        for t in 0..L { dst[so + t] = seq_buf[ro2 + t] }
+        dst[so + L] = '\n'
+        let po = so + L + 1
+        let pl = hd.plus_lens[r]
+        if hd.plus_data.len() == 0 {
+            dst[po] = '+'
+        } else {
+            for t in 0..pl { dst[po + t] = hd.plus_data[hd.plus_off[r] + t] }
+        }
+        dst[po + pl] = '\n'
+        for t in 0..L { dst[qo + t] = qbuf[ro2 + t] }
+        dst[qo + L] = '\n'
+        ro2 += L
+    }
+}
+
+/// Build an ONTZ v1 container for an FQZ6 archive: file codec CODEC_FASTQ_NN,
+/// blocks are CODEC_STORE chunks of the archive (mapping A), footer index.
+pub fn build_container(archive: [u8], block_size: u32) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+    let bs = if block_size == 0 { ontzip.container.DEFAULT_BLOCK_SIZE } else { block_size }
+    let out = std.bytes.Bytes.with_capacity(archive.len() + 1024)
+    let fh = ontzip.container.FileHeader.make(ontzip.codec.CODEC_FASTQ_NN, ontzip.container.FLAG_INDEX, bs)?
+    fh.encode(mut out)
+    let entries = Vec.new()
+    let chunk_size = bs.to_u64()
+    let pos: u64 = 0
+    let seq: u32 = 0
+    while pos < archive.len() {
+        let end = std.num.min(pos + chunk_size, archive.len())
+        let chunk = archive[pos..end]
+        let offset = out.len()
+        let n = chunk.len()
+        let rl = ontzip.container.RawLen.check(n.to_u32()) ?? { fail .TooLarge }
+        let cl = ontzip.container.CompLen.check(n.to_u32()) ?? { fail .TooLarge }
+        let crc = ontzip.checksum.crc32c(chunk)
+        let xxh = ontzip.checksum.xxh64_default(chunk)
+        let bh = ontzip.container.BlockHeader {
+            codec: ontzip.container.BlockCodec(0),
+            flags: 0,
+            hdr_len: ontzip.container.HdrLen(40),
+            seq: seq,
+            raw_len: rl,
+            comp_len: cl,
+            raw_crc32c: crc,
+            comp_crc32c: crc,
+            raw_xxh64: xxh,
+        }
+        bh.encode(mut out)
+        out.push_bytes(chunk)
+        entries.push(ontzip.container.IndexEntry {
+            offset: offset,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: crc,
+            codec: 0,
+            flags: 0,
+        })
+        pos = end
+        seq += 1
+    }
+    let total_len = out.len() + ontzip.container.footer_len(entries.len())
+    ontzip.container.encode_footer(entries, total_len, mut out)
+    out
+}
+
+/// Decode an ONTZ v1 FQZ6 container (mapping A) back to FASTQ bytes.
+pub fn decode_container(container: [u8]) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
+    let archive = ontzip.container.decode_container_bytes(container)?
+    let out = std.bytes.Bytes.with_capacity(archive.len() * 2 + 1024)
+    decode_into(archive.view_of(), mut out)?
+    out
+}

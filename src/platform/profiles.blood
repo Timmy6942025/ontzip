@@ -217,6 +217,8 @@ fn plan_codec_name(p: Plan) -> str {
         }
     } else if p.codec == ontzip.codec.CODEC_FASTQ {
         "fastq"
+    } else if p.codec == ontzip.codec.CODEC_FASTQ_NN {
+        "fastq-nn"
     } else if p.codec == ontzip.codec.CODEC_BAM {
         "bam"
     } else if p.codec == ontzip.codec.CODEC_BAM2 {

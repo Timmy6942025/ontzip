@@ -10,6 +10,7 @@ pub const CODEC_VCF: u8 = 6
 pub const CODEC_BAM2: u8 = 7
 pub const CODEC_BED: u8 = 10
 pub const CODEC_CRAM: u8 = 11
+pub const CODEC_FASTQ_NN: u8 = 12
 pub const CODEC_AUTO: u8 = 255
 
 pub const SIGNAL_MODE_MAX: u8 = 0
@@ -68,6 +69,8 @@ pub fn codec_from_name(name: str) -> Option<u8> {
         .Some(CODEC_BED)
     } else if name == "cram" {
         .Some(CODEC_CRAM)
+    } else if name == "fastq-nn" {
+        .Some(CODEC_FASTQ_NN)
     } else {
         .None
     }
@@ -142,6 +145,8 @@ pub fn codec_name(id: u8) -> str {
         "bed"
     } else if id == CODEC_CRAM {
         "cram"
+    } else if id == CODEC_FASTQ_NN {
+        "fastq-nn"
     } else if id == CODEC_AUTO {
         "auto"
     } else {
@@ -183,7 +188,7 @@ pub fn format_name(format: u8) -> str {
 pub fn format_from_codec(codec: u8) -> u8 {
     if codec == CODEC_SIGNAL {
         FORMAT_ONTR
-    } else if codec == CODEC_FASTQ {
+    } else if codec == CODEC_FASTQ || codec == CODEC_FASTQ_NN {
         FORMAT_FASTQ
     } else if codec == CODEC_POD5 {
         FORMAT_POD5
@@ -434,6 +439,8 @@ pub fn encode_into_mode(codec: u8, signal_mode: u8, raw: [u8], mut out: std.byte
         ontzip.bed.codec.encode_into(raw, mut out)?
     } else if codec == CODEC_CRAM {
         store_encode_into(raw, mut out)
+    } else if codec == CODEC_FASTQ_NN {
+        ontzip.fastq.nn.encode_into_default(raw, mut out)?
     } else {
         fail .Unsupported { codec: codec }
     }
@@ -457,6 +464,8 @@ pub fn encode_into_mode_hdr(codec: u8, signal_mode: u8, has_header: bool, raw: [
         ontzip.bed.codec.encode_into(raw, mut out)?
     } else if codec == CODEC_CRAM {
         store_encode_into(raw, mut out)
+    } else if codec == CODEC_FASTQ_NN {
+        ontzip.fastq.nn.encode_into_default(raw, mut out)?
     } else {
         fail .Unsupported { codec: codec }
     }
@@ -476,6 +485,8 @@ pub fn decode_into(codec: u8, comp: [u8], raw_len: u64, mut out: std.bytes.Bytes
         ontzip.bed.codec.decode_into(comp, raw_len, mut out)?
     } else if codec == CODEC_CRAM {
         store_decode_into(comp, raw_len, mut out)?
+    } else if codec == CODEC_FASTQ_NN {
+        ontzip.fastq.nn.decode_into(comp, mut out)?
     } else {
         fail .Unsupported { codec: codec }
     }

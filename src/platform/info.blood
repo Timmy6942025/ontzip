@@ -38,6 +38,7 @@ pub struct InfoCodecCounts {
     pub bam2: u64
     pub bed: u64
     pub cram: u64
+    pub fastq_nn: u64
 }
 
 @derive(std.Json)
@@ -165,7 +166,7 @@ pub fn container_format(r: ontzip.platform.index.Reader) -> u8 needs { std.sys.F
         } else {
             ontzip.codec.FORMAT_ONTR
         }
-    } else if codec == ontzip.codec.CODEC_FASTQ {
+    } else if codec == ontzip.codec.CODEC_FASTQ || codec == ontzip.codec.CODEC_FASTQ_NN {
         ontzip.codec.FORMAT_FASTQ
     } else if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 {
         ontzip.codec.FORMAT_BAM
@@ -325,6 +326,8 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
     let c7: u64 = 0
     let c10: u64 = 0
     let c11: u64 = 0
+    let c12: u64 = 0
+    let nn_archive = std.bytes.Bytes.with_capacity(1_048_576)
     let total_raw: u64 = 0
     let total_comp: u64 = 0
     let blocks_ok: u64 = 0
@@ -413,13 +416,16 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         else if e.codec == 7 { c7 += 1 }
         else if e.codec == ontzip.codec.CODEC_BED { c10 += 1 }
         else if e.codec == ontzip.codec.CODEC_CRAM { c11 += 1 }
+        else if e.codec == ontzip.codec.CODEC_FASTQ_NN { c12 += 1 }
         total_raw += e.raw_len.to_u64()
         total_comp += e.comp_len.to_u64()
         if deep {
             let dec = r.decode_block(seq) catch { std.sys.IoError { .. } => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.Unsupported { .. } => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.Invalid { .. } => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.Truncated => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.TooLarge => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.ChecksumMismatch => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.BadMagic => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.BadVersion { .. } => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.BadHeader { .. } => { blocks_failed += 1; seq += 1; continue } }
             blocks_ok += 1
             let raw = dec.raw.view_of()
-            if fmt == ontzip.codec.FORMAT_ONTR {
+            if codec == ontzip.codec.CODEC_FASTQ_NN {
+                nn_archive.push_bytes(raw)
+            } else if fmt == ontzip.codec.FORMAT_ONTR {
                 let start: u64 = if seq == 0 { 16 } else { 0 }
                 let (reads, samples) = ontr_stats(raw, start)
                 deep_reads += reads
@@ -455,11 +461,32 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         deep_samples = pod5_samples
         deep_reads = deep_records
     }
+    if deep && codec == ontzip.codec.CODEC_FASTQ_NN {
+        let nn_raw = std.bytes.Bytes.with_capacity(nn_archive.len() * 2 + 1024)
+        let nn_ok = try {
+            ontzip.fastq.nn.decode_into(nn_archive.view_of(), mut nn_raw)?
+            true
+        } catch {
+            ontzip.codec.CodecError.Unsupported { .. } => { blocks_failed += 1; payloads_verified = false; false },
+            ontzip.codec.CodecError.Invalid { .. } => { blocks_failed += 1; payloads_verified = false; false },
+            ontzip.codec.CodecError.Truncated => { blocks_failed += 1; payloads_verified = false; false },
+            ontzip.codec.CodecError.TooLarge => { blocks_failed += 1; payloads_verified = false; false },
+            ontzip.codec.CodecError.ChecksumMismatch => { blocks_failed += 1; payloads_verified = false; false },
+            ontzip.codec.CodecError.BadMagic => { blocks_failed += 1; payloads_verified = false; false },
+            ontzip.codec.CodecError.BadVersion { .. } => { blocks_failed += 1; payloads_verified = false; false },
+            ontzip.codec.CodecError.BadHeader { .. } => { blocks_failed += 1; payloads_verified = false; false },
+        }
+        if nn_ok {
+            let (recs, bases) = fastq_stats(nn_raw.view_of())
+            deep_records = recs
+            deep_bases = bases
+        }
+    }
     let size = r.file_size
     let ratio = if size > 0 { total_raw.to_f64() / size.to_f64() } else { 0.0 }
     let format = InfoFormat {
         name: format_label(fmt).clone(),
-        payload_magic: if blocks.len() > 0 { blocks[0].payload_magic.clone() } else { "" },
+        payload_magic: if codec == ontzip.codec.CODEC_FASTQ_NN { "FQZ6" } else if blocks.len() > 0 { blocks[0].payload_magic.clone() } else { "" },
         container_codec_id: codec,
         container_codec: ontzip.codec.codec_name(codec).clone(),
         records: if deep && fmt != ontzip.codec.FORMAT_CRAM { .Some(deep_records) } else { .None },
@@ -516,7 +543,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         raw_bytes: total_raw,
         payload_bytes: total_comp,
         ratio: ratio,
-        codec_counts: InfoCodecCounts { store: c0, signal: c1, fastq: c2, delta: c3, pod5: c4, bam: c5, vcf: c6, bam2: c7, bed: c10, cram: c11 },
+        codec_counts: InfoCodecCounts { store: c0, signal: c1, fastq: c2, delta: c3, pod5: c4, bam: c5, vcf: c6, bam2: c7, bed: c10, cram: c11, fastq_nn: c12 },
         payload_magics: magic_counts,
         blocks: blocks,
         format: format,
@@ -552,7 +579,7 @@ pub fn info_text(doc: InfoDoc) -> str {
     out.push("raw_bytes: ${doc.raw_bytes}\n")
     out.push("payload_bytes: ${doc.payload_bytes}\n")
     out.push("ratio: ${ontzip.io.fmt_ratio(doc.raw_bytes, doc.size_bytes)}x (raw/container)\n")
-    out.push("codec_blocks: store=${doc.codec_counts.store} signal=${doc.codec_counts.signal} fastq=${doc.codec_counts.fastq} delta=${doc.codec_counts.delta} pod5=${doc.codec_counts.pod5} bam=${doc.codec_counts.bam} vcf=${doc.codec_counts.vcf} bam2=${doc.codec_counts.bam2} bed=${doc.codec_counts.bed} cram=${doc.codec_counts.cram}\n")
+    out.push("codec_blocks: store=${doc.codec_counts.store} signal=${doc.codec_counts.signal} fastq=${doc.codec_counts.fastq} delta=${doc.codec_counts.delta} pod5=${doc.codec_counts.pod5} bam=${doc.codec_counts.bam} vcf=${doc.codec_counts.vcf} bam2=${doc.codec_counts.bam2} bed=${doc.codec_counts.bed} cram=${doc.codec_counts.cram} fastq_nn=${doc.codec_counts.fastq_nn}\n")
     if doc.payload_magics.len() > 0 {
         out.push("payload_magics:")
         for mc in doc.payload_magics {

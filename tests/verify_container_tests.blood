@@ -217,13 +217,15 @@ test "verify refinement type boundaries" {
     assert ontzip.container.FileCodec.check(8u8) is .Some(_)
     assert ontzip.container.FileCodec.check(10u8) is .Some(_)
     assert ontzip.container.FileCodec.check(11u8) is .Some(_)
-    assert ontzip.container.FileCodec.check(12u8) is .None
+    assert ontzip.container.FileCodec.check(12u8) is .Some(_)
+    assert ontzip.container.FileCodec.check(13u8) is .None
     assert ontzip.container.FileCodec.check(255u8) is .Some(_)
     assert ontzip.container.BlockCodec.check(3u8) is .Some(_)
     assert ontzip.container.BlockCodec.check(8u8) is .Some(_)
     assert ontzip.container.BlockCodec.check(10u8) is .Some(_)
     assert ontzip.container.BlockCodec.check(11u8) is .Some(_)
-    assert ontzip.container.BlockCodec.check(12u8) is .None
+    assert ontzip.container.BlockCodec.check(12u8) is .Some(_)
+    assert ontzip.container.BlockCodec.check(13u8) is .None
     assert ontzip.container.BlockCodec.check(255u8) is .None
     assert ontzip.container.HdrLen.check(40u16) is .Some(_)
     assert ontzip.container.HdrLen.check(39u16) is .None
@@ -259,7 +261,7 @@ test "verify FileHeader.make validates codec, flags and block size" {
     }
     assert bad_flags
     let bad_codec: bool = try {
-        let _ = ontzip.container.FileHeader.make(12u8, 1u16, 1024u32)?
+        let _ = ontzip.container.FileHeader.make(13u8, 1u16, 1024u32)?
         false
     } catch {
         e => err_status(e) == 2u8
@@ -327,10 +329,10 @@ test "verify file header truncation and field validation" {
     m1.set(4u64, 2u8)
     fix_file_header_crc(mut m1)
     assert decode_file_header_status(m1.view_of()) == 2u8
-    // codec = 12 with valid CRC
+    // codec = 13 with valid CRC
     let m2: std.bytes.Bytes = std.bytes.Bytes.new()
     m2.push_bytes(data)
-    m2.set(5u64, 12u8)
+    m2.set(5u64, 13u8)
     fix_file_header_crc(mut m2)
     assert decode_file_header_status(m2.view_of()) == 2u8
     // flags = 2 with valid CRC
@@ -408,10 +410,10 @@ test "verify block header truncation and field validation" {
         assert decode_block_header_status(data[0..cut]) == 2u8
         cut += 1u64
     }
-    // codec = 12 with valid CRC
+    // codec = 13 with valid CRC
     let m1: std.bytes.Bytes = std.bytes.Bytes.new()
     m1.push_bytes(data)
-    m1.set(4u64, 12u8)
+    m1.set(4u64, 13u8)
     fix_block_header_crc(mut m1, 0u64)
     assert decode_block_header_status(m1.view_of()) == 2u8
     // flags = 2 with valid CRC
@@ -536,10 +538,10 @@ test "verify footer field validation with valid CRC" {
     m1.set(12u64 + 22u64, 1u8)
     fix_footer_crc(mut m1, 0u64)
     assert decode_footer_status(m1.view_of()) == 2u8
-    // entry codec = 12 with valid footer CRC
+    // entry codec = 13 with valid footer CRC
     let m2: std.bytes.Bytes = std.bytes.Bytes.new()
     m2.push_bytes(data)
-    m2.set(12u64 + 20u64, 12u8)
+    m2.set(12u64 + 20u64, 13u8)
     fix_footer_crc(mut m2, 0u64)
     assert decode_footer_status(m2.view_of()) == 2u8
     // entry flags = 2 with valid footer CRC

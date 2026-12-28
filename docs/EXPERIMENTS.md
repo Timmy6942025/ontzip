@@ -2075,3 +2075,64 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   -> `selftest: 26/26 passed`; `make linux` -> ok, `build/ontzip-linux` 5,248,696 B static
   x86-64 ELF sha256 `df8cb2772a3f4f0f88f7d15b100855aea64194ad3603fd9fce87da13cdf1a2c9`.
   Conformance/red-team/fuzz suites were not rerun for Wave 2D1.
+
+### 12.6 Wave 2D2 — FQZ6 neural-quality FASTQ codec integration
+
+- **Codec.** `--codec fastq-nn` (alias `fqz6`), container `CODEC_FASTQ_NN = 12`, format
+  `FORMAT_FASTQ = 2`, payload magic `FQZ6`, sequential. `src/fastq/nn_codec.blood` builds a
+  whole-file archive: magic `FQZ6`, version 1, varints `raw_len`, `n_reads`, `total_bases`,
+  `hdr_len`, `seq_len`, `qual_len`, `model_len`, then FQZ5 tokenized header section, FQZ5 raw
+  SMix sequence section, learned quality section, and model section `[u32 raw_len LE][zstd -19
+  frame]`. Quality coder (`src/ffi/fqz6_qual.c` + `model.h`/`featstate.h`/`rc.h`): int8
+  embedding-MLP over causal features (hidden 320, 2 layers), 65536-total frequency range coder,
+  alphabet-general K symbols; encoder splits reads into T balanced groups (T = clamped
+  `--threads` 1..4, stored in the archive) with independent range-coded streams; decode uses
+  the stored T. Default model `models/gm_h320c.bin` embedded in C (`src/ffi/fqz6_model.h`,
+  467,533 B raw); `--model` overrides with `models/zymo_h320.bin` or `models/16s_h320.bin`.
+- **Container mapping A.** ONTZ file header codec 12; blocks are `CODEC_STORE` chunks of the
+  archive (chunk size = `block_size`, default 8 MiB), flags 0, `raw_len = comp_len = chunk
+  len`, `raw_crc32c = comp_crc32c = CRC32C(chunk)`, `raw_xxh64 = XXH64(chunk)`, footer index;
+  decode concatenates the STORE chunks into the archive and decodes the FASTQ. Chosen over a
+  single block because ONTZ `MAX_RAW_LEN` (268 MB) / `MAX_DECODE_RAW` (71 MB) cannot hold the
+  1.04 GB 16S raw stream. Whole-file in memory; measured peak RSS: gm 1.32 GB enc / 0.92 GB
+  dec, zymo 3.93 GB / 2.30 GB, 16S 5.23 GB / 1.15 GB. Streaming/checkpointing is future work.
+- **Model container deviation.** Switched from xz to zstd -19 to avoid a liblzma dependency in
+  the FQZ6 path: gm 400,358 B vs xz 392,640 (+7,718), zymo 393,619 vs 386,320 (+7,299), 16s
+  385,269 vs 376,412 (+8,857). Integrated containers vs prototype archives: gm 77,691,641 vs
+  77,683,235 (+8,406 B), zymo 158,086,592 vs 158,078,029 (+8,563 B), 16S 290,276,587 vs
+  290,265,442 (+11,145 B), from the zstd model delta plus ONTZ framing (48 + 64 × blocks bytes).
+- **FFI service decision.** The FQZ6 ops (`fqz6_model_nout`, `fqz6_default_model_len`,
+  `fqz6_default_model_copy`, `fqz6_qual_encode_mt`, `fqz6_qual_decode_mt`) extend the existing
+  `ontzip.bam.zstd.ZstdC` service in `src/bam/zstd.blood` rather than adding a new service to
+  every `needs`/`provide` list in `src/` and `tests/`; `nn_codec` needs only `ZstdC`.
+- **Limits.** 4-line FASTQ with UUID header (`@<uuid36> key=value ...`), plus line exactly `+`,
+  non-empty sequences, `raw_len <= 0xFFFFFFFF`, `total_bases <= 0xFFFFFFFF`, quality bytes
+  inside the model alphabet (gm 34..121 plus 123; zymo/16s 34..83); gzip input rejected (pipe
+  `gzip -dc`); `--ref` and `--index` rejected; sequential-only (`build_record_index` rejects
+  codec 12 with `Unsupported`, `Reader.read_range` rejects with `Invalid`); `verify` verifies
+  the STORE chunks then decodes the archive (`raw_bytes` = decoded FASTQ length); `info --deep`
+  decodes the archive for FASTQ `records`/`bases`, reports `format.payload_magic=FQZ6`, and
+  `codec_counts.fastq_nn` counts block codec 12 (mapping A blocks are STORE, so `store=N`,
+  `fastq_nn=0`).
+- **Results (root CLI, 4T, 8 MiB chunks).** gm24631: **77,691,641 B** (10 blocks, 5.0526 b/b,
+  3.175x; -5.09% vs FQZ5 81,856,090, -8.68% vs SPRING 85,078,528, -21.41% vs zstd -19,
+  -30.28% vs gzip -9); enc 207.66 s (1.188 MB/s, RSS 1,316,765,696 B), dec 183.30 s (1.346
+  MB/s, RSS 915,554,304 B); SHA-256 `417e1b94…` match; `verify` 10/10, `info --deep` 3,886
+  records / 123,012,560 bases. zymo: **158,086,592 B** (19 blocks, 3.9808 b/b, 4.502x; -5.97%
+  vs FQZ5 168,120,059, -13.97% vs CoLoRd 183,765,606, -23.81% vs SPRING 207,489,536, -26.40%
+  vs zstd -19, -42.18% vs gzip -9); enc 586.97 s (1.213 MB/s, RSS 3,927,719,936 B), dec 634.37
+  s (1.122 MB/s, RSS 2,299,199,488 B); SHA-256 `4fb5bda6…` match; `verify` 19/19. 16S:
+  **290,276,587 B** (35
+  blocks, 4.5303 b/b, 3.580x; -4.77% vs FQZ5 304,824,907, -6.57% vs CoLoRd 310,677,652,
+  -16.77% vs SPRING 348,765,696, -27.67% vs zstd -19, -42.31% vs gzip -9); enc 1521.03 s
+  (0.683 MB/s, RSS 5,226,430,464 B), dec 1257.08 s (0.827 MB/s, RSS 1,154,023,424 B);
+  SHA-256 `d8ea3349…` match; `verify` 35/35.
+- **Tests/gates.** New `tests/fastq_nn_tests.blood` (6 tests: round-trip + container layout +
+  parallel decode, model override, alphabet mismatch, malformed FASTQ, corruption/truncation,
+  platform info/verify/index/range rejection, CLI option validation); registry codec count
+  updated 10 → 11; invalid-codec tests updated 12 → 13; selftest 29/29. Gates: `blood check`
+  ok, `blood lint` 0 findings, `blood test` 227/227, `blood build -o build/ontzip` ok,
+  `./build/ontzip selftest` 29/29, `make linux` ok (static x86-64 ELF). Final binaries:
+  `build/ontzip` 6,059,219 B sha256
+  `e99414f396182cca67670ec522fd453493cc162b4f3cdc90129ddad74b4f7086`; `build/ontzip-linux`
+  5,783,864 B sha256 `2af981764aab4236e958738d1b37c92a3b4d751d2851b9350c29e22f31f15357`.

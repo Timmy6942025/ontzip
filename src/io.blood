@@ -18,6 +18,7 @@ pub struct EncConfig {
     pub input: str,
     pub output: str,
     pub ref: str,
+    pub model: str,
     pub profile: u8,
     pub signal_mode_set: bool,
     pub block_size_set: bool,
@@ -53,6 +54,7 @@ pub struct BenchConfig {
     pub input: str,
     pub breakdown: bool,
     pub ref: str,
+    pub model: str,
 }
 
 @derive(Copy, Eq)
@@ -297,6 +299,8 @@ pub fn parse_codec_spec(s: str) -> (u8, Option<u8>) fails { UsageError } {
         (ontzip.codec.CODEC_POD5, .Some(ontzip.codec.SIGNAL_MODE_MAX))
     } else if s == "fastq-cons" || s == "fqz5" {
         (ontzip.codec.CODEC_FASTQ, .Some(ontzip.codec.FASTQ_MODE_CONS))
+    } else if s == "fqz6" {
+        (ontzip.codec.CODEC_FASTQ_NN, .None)
     } else {
         let c = ontzip.codec.codec_from_name(s) ?? { fail UsageError { msg: "unknown codec: $s" } }
         (c, .None)
@@ -318,6 +322,7 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
     let input: str = "-"
     let output: str = "-"
     let ref_path: str = ""
+    let model_path: str = ""
     let profile: u8 = ontzip.platform.profiles.PROFILE_NONE
     let verify = false
     let build_index = false
@@ -332,6 +337,13 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
             i += 2
         } else if a.starts_with("--ref=") {
             ref_path = a[6..].clone()
+            i += 1
+        } else if a == "--model" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--model needs a value" } }
+            model_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--model=") {
+            model_path = a[8..].clone()
             i += 1
         } else if a == "--profile" {
             if i + 1 >= args.len() { fail UsageError { msg: "--profile needs a value" } }
@@ -420,6 +432,9 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
     if !block_size_set && codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
         block_size = 67_108_864
     }
+    if model_path != "" && codec != ontzip.codec.CODEC_FASTQ_NN {
+        fail UsageError { msg: "--model requires --codec fastq-nn" }
+    }
     EncConfig {
         codec: codec,
         signal_mode: signal_mode,
@@ -428,6 +443,7 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
         input: input,
         output: output,
         ref: ref_path,
+        model: model_path,
         profile: profile,
         signal_mode_set: signal_mode_set,
         block_size_set: block_size_set,
@@ -490,6 +506,7 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
     let input: str = "-"
     let breakdown = false
     let ref_path: str = ""
+    let model_path: str = ""
     let pos: u64 = 0
     let i: u64 = 0
     while i < args.len() {
@@ -500,6 +517,13 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
             i += 2
         } else if a.starts_with("--ref=") {
             ref_path = a[6..].clone()
+            i += 1
+        } else if a == "--model" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--model needs a value" } }
+            model_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--model=") {
+            model_path = a[8..].clone()
             i += 1
         } else if a == "--codec" {
             if i + 1 >= args.len() { fail UsageError { msg: "--codec needs a value" } }
@@ -565,7 +589,10 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
     if !block_size_set && codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
         block_size = 67_108_864
     }
-    BenchConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, threads: threads, input: input, breakdown: breakdown, ref: ref_path }
+    if model_path != "" && codec != ontzip.codec.CODEC_FASTQ_NN {
+        fail UsageError { msg: "--model requires --codec fastq-nn" }
+    }
+    BenchConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, threads: threads, input: input, breakdown: breakdown, ref: ref_path, model: model_path }
 }
 
 pub fn parse_info_args(args: [str]) -> str fails { UsageError } {
@@ -1402,6 +1429,9 @@ pub fn encode_gzip_auto(move src: Source, move sink: Sink, move prefix: std.byte
     if codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
         fail UsageError { msg: "gzip input with fastq-cons is not supported; use: gzip -dc input.fastq.gz | ontzip enc --codec fastq-cons - out" }
     }
+    if codec == ontzip.codec.CODEC_FASTQ_NN {
+        fail UsageError { msg: "gzip input with fastq-nn is not supported; use: gzip -dc input.fastq.gz | ontzip enc --codec fastq-nn - out" }
+    }
     ontzip.platform.api.validate_plan(gfmt, codec_in, signal_mode_in, "")?
     reader.format = gfmt
     reader.block_size = block_size.to_u64()
@@ -1501,6 +1531,82 @@ pub fn encode_gzip_auto(move src: Source, move sink: Sink, move prefix: std.byte
         delta_blocks: c_delta,
     }
     (st, gfmt, codec, signal_mode, block_size)
+}
+
+/// Encode a whole FASTQ input as an FQZ6 archive wrapped in an ONTZ container
+/// (file codec CODEC_FASTQ_NN, CODEC_STORE chunks of the archive, footer index).
+pub fn encode_nn_stream(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, model_path: str, threads: u64, block_size: u32) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    defer src.close()
+    defer sink.close()
+    let raw = std.bytes.Bytes.with_capacity(if prefix.len() > 0 { prefix.len() + 1_048_576 } else { 1_048_576 })
+    raw.push_bytes(prefix)
+    loop {
+        let n = src.read_more(mut raw)?
+        if n == 0 { break }
+    }
+    let model = ontzip.fastq.nn.load_model(model_path)?
+    let archive = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65_536)
+    ontzip.fastq.nn.encode_into(raw.view_of(), model.view_of(), threads, mut archive)?
+    let bs = if block_size == 0 { ontzip.container.DEFAULT_BLOCK_SIZE } else { block_size }
+    let fh = ontzip.container.FileHeader.make(ontzip.codec.CODEC_FASTQ_NN, ontzip.container.FLAG_INDEX, bs)?
+    let hdr_buf = std.bytes.Bytes.with_capacity(16)
+    fh.encode(mut hdr_buf)
+    sink.write_all(hdr_buf)?
+    let entries = Vec.new()
+    let seq: u32 = 0
+    let total_written: u64 = 16
+    let chunk_size = bs.to_u64()
+    let pos: u64 = 0
+    let hdr_frame = std.bytes.Bytes.with_capacity(40)
+    while pos < archive.len() {
+        let end = std.num.min(pos + chunk_size, archive.len())
+        let chunk = archive.view_of()[pos..end]
+        let n = chunk.len()
+        let rl = ontzip.container.RawLen.check(n.to_u32()) ?? { fail .TooLarge }
+        let cl = ontzip.container.CompLen.check(n.to_u32()) ?? { fail .TooLarge }
+        let crc = ontzip.checksum.crc32c(chunk)
+        let xxh = ontzip.checksum.xxh64_default(chunk)
+        let bh = ontzip.container.BlockHeader {
+            codec: ontzip.container.BlockCodec(0),
+            flags: 0,
+            hdr_len: ontzip.container.HdrLen(40),
+            seq: seq,
+            raw_len: rl,
+            comp_len: cl,
+            raw_crc32c: crc,
+            comp_crc32c: crc,
+            raw_xxh64: xxh,
+        }
+        hdr_frame.clear()
+        bh.encode(mut hdr_frame)
+        sink.write_all(hdr_frame)?
+        sink.write_all(chunk)?
+        entries.push(ontzip.container.IndexEntry {
+            offset: total_written,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: crc,
+            codec: 0,
+            flags: 0,
+        })
+        total_written += 40 + n
+        pos = end
+        seq += 1
+    }
+    let total_len = total_written + ontzip.container.footer_len(entries.len())
+    let footer_buf = std.bytes.Bytes.with_capacity(ontzip.container.footer_len(entries.len()))
+    ontzip.container.encode_footer(entries, total_len, mut footer_buf)
+    sink.write_all(footer_buf)?
+    total_written += footer_buf.len()
+    EncodeStats {
+        raw_bytes: raw.len(),
+        comp_bytes: total_written,
+        blocks: entries.len(),
+        store_blocks: entries.len(),
+        signal_blocks: 0,
+        fastq_blocks: 0,
+        delta_blocks: 0,
+    }
 }
 
 pub fn encode_stream(move src: Source, move sink: Sink, codec: u8, block_size: u32, threads: u64) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
@@ -2107,6 +2213,101 @@ pub fn decode_stream_ref_prefixed(move src: Source, move sink: Sink, move prefix
     decode_stream_impl(move src, move sink, move prefix, threads, true, r)?
 }
 
+priv fn decode_stream_nn_body(mut fr: FrameReader, fh: ontzip.container.FileHeader, sink: Sink, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let entries = Vec.new()
+    let seq: u32 = 0
+    let total_read: u64 = 16
+    let footer_seen = false
+    let archive = std.bytes.Bytes.with_capacity(1_048_576)
+    loop {
+        if !fr.fill(4)? {
+            if fr.buf.len() == 0 {
+                break
+            }
+            fail .Truncated
+        }
+        if std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.INDEX_MAGIC) {
+            footer_seen = true
+            break
+        }
+        if !std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.BLOCK_MAGIC) {
+            fail .BadMagic
+        }
+        if !fr.fill(40)? {
+            fail .Truncated
+        }
+        let bh = ontzip.container.BlockHeader.decode(fr.buf.view_of()[0..40])?
+        fr.buf.consume(40)
+        if bh.seq != seq {
+            fail .Invalid { reason: "block sequence mismatch" }
+        }
+        if !ontzip.container.block_raw_len_ok(fh, bh) {
+            fail .Invalid { reason: "raw length exceeds block size" }
+        }
+        let cl: u32 = bh.comp_len
+        let cl64 = cl.to_u64()
+        let comp = std.bytes.Bytes.with_capacity(if cl64 == 0 { 64 } else { cl64 })
+        if !fr.read_payload(mut comp, cl64)? {
+            fail .Truncated
+        }
+        let dec = ontzip.container.decode_block_slice_hw(bh, comp.view_of())?
+        if dec.seq != seq {
+            fail .Invalid { reason: "decoded sequence mismatch" }
+        }
+        archive.push_bytes(dec.raw)
+        let rl: u32 = bh.raw_len
+        let c: u8 = bh.codec
+        entries.push(ontzip.container.IndexEntry {
+            offset: total_read,
+            comp_len: cl,
+            raw_len: rl,
+            raw_crc32c: bh.raw_crc32c,
+            codec: c,
+            flags: bh.flags,
+        })
+        total_read += 40 + cl64
+        seq += 1
+    }
+    if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+        if !footer_seen {
+            fail .Truncated
+        }
+        let footer_buf = std.bytes.Bytes.with_capacity(1024)
+        footer_buf.push_bytes(fr.buf)
+        while !fr.eof {
+            let n = fr.src.read_more_max(mut footer_buf, 65_536)?
+            if n == 0 { fr.eof = true }
+        }
+        let footer = ontzip.container.decode_footer(footer_buf)?
+        total_read += footer_buf.len()
+        if footer.total_len != total_read {
+            fail .Invalid { reason: "footer total length mismatch" }
+        }
+        if footer.entries.len() != entries.len() {
+            fail .Invalid { reason: "footer block count mismatch" }
+        }
+        for i in 0..entries.len() {
+            let a = entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                fail .Invalid { reason: "footer entry mismatch" }
+            }
+        }
+    } else {
+        if footer_seen {
+            fail .Invalid { reason: "unexpected footer" }
+        }
+        if fr.buf.len() != 0 {
+            fail .Invalid { reason: "trailing bytes" }
+        }
+    }
+    let raw = std.bytes.Bytes.with_capacity(archive.len() * 2 + 1024)
+    ontzip.fastq.nn.decode_into(archive.view_of(), mut raw)?
+    sink.write_all(raw)?
+    DecodeStats { raw_bytes: raw.len(), comp_bytes: total_read, blocks: entries.len() }
+}
+
 priv fn decode_stream_cons_body(mut fr: FrameReader, fh: ontzip.container.FileHeader, sink: Sink, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let entries = Vec.new()
     let seq: u32 = 0
@@ -2223,6 +2424,9 @@ priv fn decode_stream_impl(move src: Source, move sink: Sink, move prefix: std.b
     }
     let fh = ontzip.container.FileHeader.decode(fr.buf.view_of()[0..16])?
     fr.buf.consume(16)
+    if fh.codec == ontzip.codec.CODEC_FASTQ_NN {
+        return decode_stream_nn_body(mut fr, fh, sink, threads)?
+    }
     let _ = fr.fill(44)?
     if fr.buf.len() >= 44 && std.bytes.eq(fr.buf.view_of()[40..44], b"FQZ5") {
         return decode_stream_cons_body(mut fr, fh, sink, threads)?
@@ -2650,6 +2854,37 @@ priv fn decode_container_parallel_impl(data: [u8], threads: u64, has_ref: bool, 
     } else if pos != data.len() {
         fail .Invalid { reason: "trailing bytes" }
     }
+    if fh.codec == ontzip.codec.CODEC_FASTQ_NN {
+        let t = if threads < 1 { 1 } else { threads }
+        let archive = std.bytes.Bytes.with_capacity(data.len())
+        let start: u64 = 0
+        while start < frames.len() {
+            let end = std.num.min(start + t, frames.len())
+            let batch = Vec.with_capacity(end - start)
+            for i in start..end {
+                batch.push(frames[i])
+            }
+            let results: Vec<Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>> = if t == 1 || batch.len() == 1 {
+                let res = Vec.with_capacity(batch.len())
+                for i in 0..batch.len() {
+                    let f = batch[i]
+                    let dec_res = try { ontzip.container.decode_block_slice(f.header, data[f.comp_off..f.comp_off + f.comp_len])? }
+                    res.push(move dec_res)
+                }
+                res
+            } else {
+                std.tasks.par_map(batch, { f => try { ontzip.container.decode_block_slice(f.header, data[f.comp_off..f.comp_off + f.comp_len])? } })
+            }
+            for dec_res in move results {
+                let dec = dec_res?
+                archive.push_bytes(dec.raw)
+            }
+            start = end
+        }
+        let out = std.bytes.Bytes.with_capacity(archive.len() * 2 + 1024)
+        ontzip.fastq.nn.decode_into(archive.view_of(), mut out)?
+        return out
+    }
     let is_cons = false
     if frames.len() > 0 {
         let f0 = frames[0]
@@ -2963,6 +3198,7 @@ pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
     }
     opts.threads = cfg.threads
     opts.ref = cfg.ref.clone()
+    opts.model = cfg.model.clone()
     opts.verify = cfg.verify
     opts.build_index = cfg.build_index
     let rep = ontzip.platform.api.encode_file(cfg.input, cfg.output, opts)?
@@ -3188,9 +3424,60 @@ pub fn cmd_bench(cfg: BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     cmd_bench_bytes(cfg, move raw)?
 }
 
-pub fn cmd_bench_bytes(cfg: BenchConfig, move raw_in: std.bytes.Bytes) -> u8 needs { std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+priv fn bench_nn(cfg: BenchConfig, raw: std.bytes.Bytes) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let model = ontzip.fastq.nn.load_model(cfg.model)?
+    let bs = if cfg.block_size == 0 { ontzip.container.DEFAULT_BLOCK_SIZE } else { cfg.block_size }
+    let archive1 = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65_536)
+    let t0 = std.perf.now_ns()
+    ontzip.fastq.nn.encode_into(raw.view_of(), model.view_of(), 1, mut archive1)?
+    let t1 = std.perf.now_ns()
+    let enc_single_ns = t1 - t0
+    let t2 = std.perf.now_ns()
+    let out1 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+    ontzip.fastq.nn.decode_into(archive1.view_of(), mut out1)?
+    let t3 = std.perf.now_ns()
+    let dec_single_ns = t3 - t2
+    let ok1 = out1.len() == raw.len() && std.bytes.eq(out1, raw)
+        && ontzip.checksum.crc32c(out1.view_of()) == ontzip.checksum.crc32c(raw.view_of())
+        && ontzip.checksum.xxh64_default(out1.view_of()) == ontzip.checksum.xxh64_default(raw.view_of())
+    let archive2 = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65_536)
+    let t4 = std.perf.now_ns()
+    ontzip.fastq.nn.encode_into(raw.view_of(), model.view_of(), cfg.threads, mut archive2)?
+    let t5 = std.perf.now_ns()
+    let enc_multi_ns = t5 - t4
+    let container = ontzip.fastq.nn.build_container(archive2.view_of(), bs)?
+    let t6 = std.perf.now_ns()
+    let out2 = ontzip.fastq.nn.decode_container(container.view_of())?
+    let t7 = std.perf.now_ns()
+    let dec_multi_ns = t7 - t6
+    let ok2 = out2.len() == raw.len() && std.bytes.eq(out2, raw)
+        && ontzip.checksum.crc32c(out2.view_of()) == ontzip.checksum.crc32c(raw.view_of())
+        && ontzip.checksum.xxh64_default(out2.view_of()) == ontzip.checksum.xxh64_default(raw.view_of())
+    let rt_str = if ok1 && ok2 { "OK" } else { "FAIL" }
+    let chunk = bs.to_u64()
+    let blocks: u64 = if archive2.len() == 0 { 0 } else { (archive2.len() + chunk - 1) / chunk }
+    let out = ""
+    out.push("bench: ${cfg.input}\n")
+    out.push("codec: fastq-nn (requested)\n")
+    out.push("signal_mode: ${ontzip.codec.signal_mode_name(cfg.signal_mode)}\n")
+    out.push("block_size: ${bs}\n")
+    out.push("blocks: $blocks\n")
+    out.push("raw_bytes: ${raw.len()}\n")
+    out.push("archive_bytes: ${archive2.len()}\n")
+    out.push("container_bytes: ${container.len()}\n")
+    out.push("ratio: ${fmt_ratio(raw.len(), container.len())}x\n")
+    out.push("codec_blocks: store=$blocks signal=0 fastq=0 delta=0\n")
+    out.push("single_thread: enc ${fmt_mbps(raw.len(), enc_single_ns)} MB/s, dec ${fmt_mbps(raw.len(), dec_single_ns)} MB/s\n")
+    out.push("multi_thread (${cfg.threads}): enc ${fmt_mbps(raw.len(), enc_multi_ns)} MB/s, dec ${fmt_mbps(raw.len(), dec_multi_ns)} MB/s\n")
+    out.push("peak_rss: ${fmt_mb(std.perf.peak_rss_bytes() ?? 0)} MB\n")
+    out.push("round_trip: $rt_str (CRC32C + XXH64 + memcmp)\n")
+    std.sys.Stdio.write_out(out)?
+    if ok1 && ok2 { 0 } else { 1 }
+}
+
+pub fn cmd_bench_bytes(cfg: BenchConfig, move raw_in: std.bytes.Bytes) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let raw: std.bytes.Bytes = if raw_in.len() >= 2 && raw_in.view_of()[0] == 0x1f && raw_in.view_of()[1] == 0x8b
-        && (cfg.codec == ontzip.codec.CODEC_AUTO || cfg.codec == ontzip.codec.CODEC_FASTQ || cfg.codec == ontzip.codec.CODEC_SIGNAL)
+        && (cfg.codec == ontzip.codec.CODEC_AUTO || cfg.codec == ontzip.codec.CODEC_FASTQ || cfg.codec == ontzip.codec.CODEC_SIGNAL || cfg.codec == ontzip.codec.CODEC_FASTQ_NN)
         && detect_format_full(raw_in) == ontzip.codec.FORMAT_GENERIC {
         gunzip_all(raw_in.view_of())?
     } else {
@@ -3198,12 +3485,15 @@ pub fn cmd_bench_bytes(cfg: BenchConfig, move raw_in: std.bytes.Bytes) -> u8 nee
     }
     let format: u8 = if cfg.codec == ontzip.codec.CODEC_SIGNAL {
         ontzip.codec.FORMAT_ONTR
-    } else if cfg.codec == ontzip.codec.CODEC_FASTQ {
+    } else if cfg.codec == ontzip.codec.CODEC_FASTQ || cfg.codec == ontzip.codec.CODEC_FASTQ_NN {
         ontzip.codec.FORMAT_FASTQ
     } else if cfg.codec == ontzip.codec.CODEC_AUTO {
         detect_format_full(raw)
     } else {
         ontzip.codec.FORMAT_GENERIC
+    }
+    if cfg.codec == ontzip.codec.CODEC_FASTQ_NN {
+        return bench_nn(cfg, raw)?
     }
     if cfg.codec == ontzip.codec.CODEC_POD5 || format == ontzip.codec.FORMAT_POD5 {
         return ontzip.pod5.container.bench(move raw, cfg.block_size, cfg.threads, cfg.signal_mode, cfg.breakdown)?
@@ -3638,9 +3928,10 @@ pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontz
     let parch = ontzip.platform.profiles.resolve(ontzip.platform.profiles.PROFILE_ARCHIVE, ontzip.codec.FORMAT_FASTQ, false, 4)
     selftest_check("profile archive fastq plan", parch.verify_after_encode && parch.build_record_index && parch.block_size == 67_108_864, mut st)
     let defs = ontzip.platform.registry.codec_defs()
-    selftest_check("registry codecs", defs.len() == 10 && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_CRAM, "CRAM"), mut st)
+    selftest_check("registry codecs", defs.len() == 11 && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_CRAM, "CRAM") && ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_FASTQ_NN, "FQZ6"), mut st)
     selftest_check("registry compat", ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 1) == "ok" && ontzip.platform.registry.compat(1, ontzip.codec.CODEC_CRAM, "CRAM", 3) == "ok" && ontzip.platform.registry.compat(2, 0, "", 1) == "unsupported" && ontzip.platform.registry.compat(1, 99, "", 1) == "unsupported", mut st)
     selftest_check("cram codec mapping", ontzip.codec.codec_from_name("cram") == .Some(ontzip.codec.CODEC_CRAM) && ontzip.codec.format_name(ontzip.codec.FORMAT_CRAM) == "cram" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_CRAM) == ontzip.codec.FORMAT_CRAM && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_CRAM) == ontzip.codec.CODEC_CRAM, mut st)
+    selftest_check("fastq-nn codec mapping", ontzip.codec.codec_from_name("fastq-nn") == .Some(ontzip.codec.CODEC_FASTQ_NN) && ontzip.codec.codec_name(ontzip.codec.CODEC_FASTQ_NN) == "fastq-nn" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_FASTQ_NN) == ontzip.codec.FORMAT_FASTQ && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_FASTQ) == ontzip.codec.CODEC_FASTQ, mut st)
     selftest_check("bamz v3 model", ontzip.bam.v2.Bamz2C.bamz2_model_len() == 564_912, mut st)
     let fq_raw = std.bytes.of_str("@r1\nACGT\n+\nIIII\n@r2\nTTTT\n+\nJJJJ\n@r3\nGGGG\n+\nKKKK\n")
     let fq_opts = ontzip.platform.api.EncodeOptions.default()
@@ -3662,6 +3953,38 @@ pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontz
         },
     }
     selftest_check("platform bytes round-trip", fq_dec.len() == fq_raw.len() && std.bytes.eq(fq_dec, fq_raw), mut st)
+    let nn_opts = ontzip.platform.api.EncodeOptions.default()
+    nn_opts.codec = ontzip.codec.CODEC_FASTQ_NN
+    nn_opts.block_size = 1024
+    let nn_raw = std.bytes.of_str("@00000000-0000-0000-0000-000000000001 runid=abc read=1 ch=1\nACGT\n+\nIIII\n@00000000-0000-0000-0000-000000000002 runid=abc read=2 ch=1\nTTTT\n+\nJJJJ\n@00000000-0000-0000-0000-000000000003 runid=abc read=3 ch=1\nGGGG\n+\nKKKK\n")
+    let nn_cont = try {
+        ontzip.platform.api.encode_bytes(nn_raw.view_of(), nn_opts)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: fastq-nn encode failed: $e")
+            std.bytes.Bytes.new()
+        },
+    }
+    let nn_dec = try {
+        ontzip.platform.api.decode_bytes(nn_cont.view_of(), ontzip.platform.api.DecodeOptions.default())?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: fastq-nn decode failed: $e")
+            std.bytes.Bytes.new()
+        },
+    }
+    selftest_check("fastq-nn round-trip", nn_cont.len() > 16 && nn_dec.len() == nn_raw.len() && std.bytes.eq(nn_dec, nn_raw), mut st)
+    let nn_bad_raw = std.bytes.of_str("@00000000-0000-0000-0000-000000000001 runid=abc read=1 ch=1\nACGT\n+\n!!!!\n")
+    let nn_bad_rejected = try {
+        let _ = ontzip.platform.api.encode_bytes(nn_bad_raw.view_of(), nn_opts)?
+        false
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("selftest: expected error: $e")
+            true
+        },
+    }
+    selftest_check("fastq-nn alphabet rejected", nn_bad_rejected, mut st)
     let td = std.test.TempDir.with_prefix("ontzip-selftest") catch { _ => {
         selftest_check("platform temp dir", false, mut st)
         std.sys.Stdio.eprintln("selftest: ${st.passed}/${st.total} passed")
@@ -3773,7 +4096,7 @@ fn peek_is_bed(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 
 pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: ontzip <command> [options]")
-    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|bam|bam2|cram|vcf|bed|pod5|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
+    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model.bin>] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  dec [--threads N] [--ref <ref.fa>] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  info [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>")
     std.sys.Stdio.eprintln("  verify [--json] [--ref <ref.fa>] <file>")
@@ -3787,7 +4110,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>]")
     std.sys.Stdio.eprintln("  recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]")
     std.sys.Stdio.eprintln("  bam2sam [in] [out] [--ref <ref.fa>]")
-    std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--block-size N] [--threads N] [--breakdown] [file]")
+    std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model.bin>] [--block-size N] [--threads N] [--breakdown] [file]")
     std.sys.Stdio.eprintln("  bench-random <container> [--samples N] [--seed N] [--range-len N] [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  bench-recovery <container> [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  table enc|dec [--mode auto|columnar|fastq] [in] [out]")
@@ -3796,7 +4119,8 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  in/out omitted or '-' means stdin/stdout")
     std.sys.Stdio.eprintln("notes:")
     std.sys.Stdio.eprintln("  - file outputs are written to a sibling temp file and renamed on success; failed enc/dec/table leaves no partial output")
-    std.sys.Stdio.eprintln("  - gzip FASTQ/ONTR inputs are auto-decompressed (not with --ref or fastq-cons; pipe gzip -dc for those)")
+    std.sys.Stdio.eprintln("  - gzip FASTQ/ONTR inputs are auto-decompressed (not with --ref, fastq-cons, or fastq-nn; pipe gzip -dc for those)")
+    std.sys.Stdio.eprintln("  - fastq-nn (FQZ6) encodes whole FASTQ files with the built-in gm model or --model <model.bin>; decode needs no model file; --threads 1..4")
     std.sys.Stdio.eprintln("  - --ref is valid for FASTQ, BAM/BAM2, and CRAM encode; CRAM decode requires --ref; incompatible --codec/--ref combinations are rejected")
     std.sys.Stdio.eprintln("  - CRAM encode requires a BAM file path and --ref; CRAM input is decode-only (dec --ref); CRAM decode supports methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); methods 4/6/7 and tok3 arith are not decoded")
     std.sys.Stdio.eprintln("  - Parquet (PAR1) and PQT0 inputs are reported as format=parquet/pqt0 and encoded as generic bytes; use `table enc` for PQT0")

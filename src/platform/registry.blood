@@ -168,6 +168,17 @@ pub fn codec_defs() -> Vec<CodecDef> {
         random_access: "sequential",
         description: "native CRAM v3.1 stream codec (BAM -> CRAM v3.1, SAM output); blocks store raw CRAM chunks; explicit --codec cram --ref required",
     })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_FASTQ_NN,
+        name: "fastq-nn",
+        container: "ontz-v1",
+        payload_magics: ["FQZ6"],
+        format_version: 1,
+        min_reader: 1,
+        status: "stable",
+        random_access: "sequential",
+        description: "neural-quality FASTQ codec (FQZ6 archive with embedded zstd-compressed int8 model); whole-file archive stored as CODEC_STORE chunks",
+    })
     v
 }
 
@@ -197,6 +208,7 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "VCFR", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "zstd raw fallback" })
     v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 1, status: "stable", random_access: "block", notes: "columnar BED interval codec" })
     v.push(MagicDef { magic: "CRAM", codec_id: 11, codec: "cram", version: 3, status: "experimental", random_access: "sequential", notes: "CRAM v3.1 stream; blocks store raw CRAM chunks; sequential decode" })
+    v.push(MagicDef { magic: "FQZ6", codec_id: 12, codec: "fastq-nn", version: 1, status: "stable", random_access: "sequential", notes: "neural-quality FASTQ archive; embedded zstd-compressed int8 model; whole-file" })
     v
 }
 
