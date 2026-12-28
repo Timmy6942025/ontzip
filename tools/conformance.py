@@ -2290,7 +2290,8 @@ class Adapter:
                  notes: str = "", label: str | None = None,
                  corpora: list[str] | None = None, ref_path: str | None = None,
                  timeout: float | None = None, file_input: bool = False,
-                 decode_output: str = "raw"):
+                 decode_output: str = "raw", expected_bytes: int | None = None,
+                 expected_magic: str | None = None):
         self.exp_dir = exp_dir
         self.kind = kind
         self.bench = bench
@@ -2305,6 +2306,8 @@ class Adapter:
         self.timeout = timeout
         self.file_input = file_input
         self.decode_output = decode_output
+        self.expected_bytes = expected_bytes
+        self.expected_magic = expected_magic
 
     def _subst(self, args: list[str], ref_path: str | None = None) -> list[str]:
         rp = ref_path if ref_path is not None else (self.ref_path or "")
@@ -2351,6 +2354,8 @@ class Adapter:
             "timeout": self.timeout,
             "file_input": self.file_input,
             "decode_output": self.decode_output,
+            "expected_bytes": self.expected_bytes,
+            "expected_magic": self.expected_magic,
         }
 
 
@@ -3126,6 +3131,24 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
                           "ref_records", "ref_sha256"):
                     if k in info:
                         corpus[k] = info[k]
+            if adapter.expected_magic or adapter.expected_bytes is not None:
+                checks = list(entry.get("extra_checks", []))
+                if adapter.expected_magic:
+                    got_magic = comp[56:60].decode("latin1") if len(comp) >= 60 else ""
+                    ok_magic = got_magic == adapter.expected_magic
+                    checks.append({
+                        "name": "payload_magic",
+                        "status": "pass" if ok_magic else "fail",
+                        "detail": f"payload magic {got_magic!r} (expected {adapter.expected_magic!r})",
+                    })
+                if adapter.expected_bytes is not None:
+                    ok_bytes = comp_bytes == adapter.expected_bytes
+                    checks.append({
+                        "name": "expected_bytes",
+                        "status": "pass" if ok_bytes else "fail",
+                        "detail": f"comp_bytes {comp_bytes:,} (expected {adapter.expected_bytes:,})",
+                    })
+                entry["extra_checks"] = checks
             entry["corpus"] = corpus
             if not roundtrip_ok:
                 if adapter.decode_output == "sam":
@@ -3394,7 +3417,7 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
     lines.append("- Round-trip = decoded bytes are byte-identical to the expected raw bytes and SHA-256 matches. For `bam`, raw = uncompressed BAM stream (`BAM\\1` + header + records); the original BGZF `.bam` is also encoded and its decoded output checked against the same raw stream (`BGZF` column/check). For `vcf`, raw = raw VCF text (`gzip -dc` of the BGZF `.vcf.gz`); the original BGZF `.vcf.gz` is also encoded and its decoded output checked against the same raw text. For `bed`, raw = plain BED; `.bed.gz`/BGZF input is also encoded and must decode to the same plain BED. For `cram`, the input is the BGZF `.bam` file + `--ref`; decoded SAM is compared to `samtools view -h --no-PG -T ref` after stripping regenerated MD/NM tags and sorting optional tags. Ratio for `bam`/`vcf`/`cram` is vs the original BGZF file size; for other corpora ratio is vs raw bytes.")
     lines.append("- For `ref`, the FASTQ bytes are the round-trip payload and the reference FASTA is passed via `--ref {ref}` to both encode and decode. Extra checks: decode without `--ref` and decode with a wrong reference must fail cleanly (or round-trip via raw fallback).")
     lines.append("- Per-adapter timeout: `fastq-cons` (FQZ5) uses 3600 s per process at 1 thread and 2400 s at 4 threads (consensus encoding on high-coverage corpora is slow); every other adapter uses the runner timeout (default 600 s).")
-    lines.append("- Edge cases: signal (9), FASTQ (18: adds identical/near-identical/high-coverage reads, homopolymer, quality extremes, zero-length seq), POD5 (15: valid tiny .pod5 files incl. 100k-read skeleton + empty/truncated/corrupt), BAM (17: header-only, unmapped, aux tags, multi-record, zero-seq, truncated/corrupt, BGZF-wrapped), VCF (19: header-only, SNV/indel/symbolic records, no-header, CRLF, no-final-newline, 64 KB/100 KB INFO, 70 KB ID/sample, lowercase, 2 samples, truncated, garbage, BGZF-wrapped/truncated/corrupt), table (11: zero rows/cols, mixed string/int64/double/bool/binary columns, 1000 rows, 100 KB string, bad magic, truncated, trailing garbage), ref (16: mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement, long read), BED (12: BED3/6/12/18, CRLF, no final newline, header-only, malformed, binary, gzip/BGZF), CRAM (17: empty/header-only/one/multi-record, unmapped, aux tags, 100k read, zero-seq, truncated/corrupt BAM, BGZF-wrapped/truncated/corrupt), FASTQ-NN (13: UUID FASTQ, quality alphabet bounds, non-UUID/uppercase UUID, plus text, CRLF, gzip, truncated, garbage), FAST5 (6: valid fixture, empty/truncated/bad magic/trailing/flip), SLOW5 (6: valid fixture, empty/truncated/bad magic/trailing/flip). `allow_reject` cases pass on byte-exact round-trip or a clean rejection (no signal/trap).")
+    lines.append("- Edge cases: signal (9), FASTQ (18: adds identical/near-identical/high-coverage reads, homopolymer, quality extremes, zero-length seq), POD5 (15: valid tiny .pod5 files incl. 100k-read skeleton + empty/truncated/corrupt), BAM (17: header-only, unmapped, aux tags, multi-record, zero-seq, truncated/corrupt, BGZF-wrapped), VCF (19: header-only, SNV/indel/symbolic records, no-header, CRLF, no-final-newline, 64 KB/100 KB INFO, 70 KB ID/sample, lowercase, 2 samples, truncated, garbage, BGZF-wrapped/truncated/corrupt), table (11: zero rows/cols, mixed string/int64/double/bool/binary columns, 1000 rows, 100 KB string, bad magic, truncated, trailing garbage), ref (16: mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement, long read), BED (12: BED3/6/12/18, CRLF, no final newline, header-only, malformed, binary, gzip/BGZF), CRAM (17: empty/header-only/one/multi-record, unmapped, aux tags, 100k read, zero-seq, truncated/corrupt BAM, BGZF-wrapped/truncated/corrupt), FASTQ-NN (13: FQZ9 UUID FASTQ, quality alphabet bounds, non-UUID/uppercase UUID, plus text, CRLF, gzip, truncated, garbage), FAST5 (6: valid fixture, empty/truncated/bad magic/trailing/flip), SLOW5 (6: valid fixture, empty/truncated/bad magic/trailing/flip). `allow_reject` cases pass on byte-exact round-trip or a clean rejection (no signal/trap).")
     lines.append("")
     for key in CORPUS_ORDER:
         if key not in corpora:
@@ -3750,11 +3773,13 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
         def add_cli(name: str, kind: str, enc_args: list[str], dec_args: list[str],
                     label: str, notes: str, corpora: list[str] | None = None,
                     record_probe_fail: bool = True, ad_timeout: float | None = None,
-                    file_input: bool = False, decode_output: str = "raw"):
+                    file_input: bool = False, decode_output: str = "raw",
+                    expected_bytes: int | None = None, expected_magic: str | None = None):
             ad = Adapter(project, kind, cli, enc_args, dec_args, "binary",
                          name=name, label=label, notes=notes,
                          corpora=corpora or corpora_for(kind), timeout=ad_timeout,
-                         file_input=file_input, decode_output=decode_output)
+                         file_input=file_input, decode_output=decode_output,
+                         expected_bytes=expected_bytes, expected_magic=expected_magic)
             ok, why = probe_protocol(ad, timeout=min(timeout, 60.0), work_dir=work_dir)
             if not ok:
                 if record_probe_fail:
@@ -3927,22 +3952,28 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     ["enc", "--codec", "fastq-nn", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli fastq-nn gm 4t",
-                    "build/ontzip container, --codec fastq-nn (FQZ6), built-in gm model",
-                    ["fastq"], ad_timeout=3600.0)
+                    "build/ontzip container, --codec fastq-nn (FQZ9), built-in gm model "
+                    "(gm_fast2_dim2n_h192_all)",
+                    ["fastq"], ad_timeout=3600.0,
+                    expected_bytes=77_103_847, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-zymo-4t", "fastq_nn",
-                    ["enc", "--codec", "fastq-nn", "--model", "models/zymo_h320.bin",
-                     "--threads", "4"],
+                    ["enc", "--codec", "fastq-nn", "--model",
+                     "models/zymo_fast2_dim2n_h192_all.bin", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli fastq-nn zymo 4t",
-                    "build/ontzip container, --codec fastq-nn, models/zymo_h320.bin",
-                    ["fastq_zymo"], ad_timeout=3600.0)
+                    "build/ontzip container, --codec fastq-nn (FQZ9), "
+                    "models/zymo_fast2_dim2n_h192_all.bin",
+                    ["fastq_zymo"], ad_timeout=3600.0,
+                    expected_bytes=155_630_021, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-16s-4t", "fastq_nn",
-                    ["enc", "--codec", "fastq-nn", "--model", "models/16s_h320.bin",
-                     "--threads", "4"],
+                    ["enc", "--codec", "fastq-nn", "--model",
+                     "models/16s_fast2x2_h192_all.bin", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli fastq-nn 16s 4t",
-                    "build/ontzip container, --codec fastq-nn, models/16s_h320.bin",
-                    ["fastq_16s"], ad_timeout=5400.0)
+                    "build/ontzip container, --codec fastq-nn (FQZ9), "
+                    "models/16s_fast2x2_h192_all.bin",
+                    ["fastq_16s"], ad_timeout=5400.0,
+                    expected_bytes=287_299_511, expected_magic="FQZ9")
         if "fast5" in kinds and cli_codec_supported(cli, "fast5"):
             add_cli("integrated-cli-fast5-4t", "fast5",
                     ["enc", "--codec", "fast5", "--threads", "4"],

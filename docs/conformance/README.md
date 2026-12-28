@@ -3,7 +3,7 @@
 Runner: `tools/conformance.sh` (wrapper) + `tools/conformance.py` (stdlib-only Python).
 Reference codec / bench template: `experiments/conformance/` (`src/codec.blood`, `src/bench.blood`).
 
-## Final status (Wave 1 + Wave 2 — see `leaderboard.md` for the generated timestamp and build sha256)
+## Final status (Wave 1 + Wave 2 + Wave 2H1b — see `leaderboard.md` for the generated timestamp and build sha256)
 
 `results.json` (schema 2) holds every tested codec on every corpus, with the exact build
 provenance (`build.sha256`, `build.mtime` at run start, plus per-entry `build_sha256` so a
@@ -13,16 +13,16 @@ renders the ranked tables per corpus with baselines, the edge-case matrix and re
 commands; if any entry was measured on a different build than the header build, the header
 lists those entries and their sha256.
 
-### Final results (Wave 2H1, build `caa7a77b…`, 2026-12-28T12:02:33Z; 122 entries / 62 experiments / 25 corpora, 0 failures)
+### Final results (Wave 2H1b, build `4014baef…`, 2026-12-28T14:07:27Z; 122 entries / 62 experiments / 25 corpora, 0 failures)
 
 Selected rows (full ranked tables, baselines and edge-case matrix in `leaderboard.md`):
 
 | Codec / mode | Corpus | Compressed B | Ratio | bits/unit | Enc MB/s | Dec MB/s | Peak RSS | Edges |
 |---|---|---:|---:|---:|---:|---:|---:|---|
 | `--codec signal-sf` 4t | signal | 55,681,095 | 2.48x | 6.447 b/s | 6.0 | 6.2 | 369.2 MB | 9/9 |
-| `--codec fastq-nn` 4t | fastq | 77,691,641 | 3.17x | 5.053 b/b | 0.6 | 0.7 | 1.30 GB | 13/13 |
-| `--codec fastq-nn` 4t | fastq_zymo | 158,086,592 | 4.50x | 3.981 b/b | 1.7 | 1.8 | 3.93 GB | 13/13 |
-| `--codec fastq-nn` 4t | fastq_16s | 290,276,587 | 3.58x | 4.530 b/b | 1.5 | 1.6 | 5.25 GB | 13/13 |
+| `--codec fastq-nn` (FQZ9) 4t | fastq | 77,103,847 | 3.20x | 5.014 b/b | 2.4 | 2.3 | 1.31 GB | 13/13 +2/2 |
+| `--codec fastq-nn` (FQZ9) 4t | fastq_zymo | 155,630,021 | 4.57x | 3.919 b/b | 3.2 | 3.2 | 3.33 GB | 13/13 +2/2 |
+| `--codec fastq-nn` (FQZ9) 4t | fastq_16s | 287,299,511 | 3.62x | 4.484 b/b | 2.5 | 2.4 | 5.40 GB | 13/13 +2/2 |
 | `--codec fastq-cons` (FQZ5) 4t | fastq | 81,856,090 | 3.01x | 5.323 b/b | 3.9 | 3.6 | 1.32 GB | 18/18 |
 | `--codec fastq-cons` (FQZ5) 4t | fastq_zymo | 168,120,059 | 4.23x | 4.233 b/b | 6.0 | 5.3 | 1.21 GB | 18/18 |
 | `--codec fastq-cons` (FQZ5) 4t | fastq_16s | 304,824,907 | 3.41x | 4.757 b/b | 4.6 | 4.2 | 1.33 GB | 18/18 |
@@ -55,16 +55,19 @@ Selected rows (full ranked tables, baselines and edge-case matrix in `leaderboar
 | `--codec fastq --ref` 4t | ref_gm | 87,195,811 | 2.83x | 5.671 b/b | 23.6 | 327.7 | 399.3 MB | 16/16 +2/2 |
 
 Notes: 122 entries across 62 experiments and 25 corpora, 0 failures. The
-leaderboard header lists per-entry build provenance: 14 entries were measured on
-the final build `caa7a77b…` (the 12 `ref` entries plus `fastq-nn` zymo/16s), 63
-on `92c47e20…`, and 45 on earlier Wave 1/Wave 2 builds (`03a1caf3…` 18,
-`23c5cdbe…` 3, `76d9c192…` 5, `a3fb584c…` 6, `db0f86ea…` 2, `e60ffde9…` 3,
-`eac2a34b…` 8). Heavy entries (`fastq-cons` 1t/4t, `bam2` 4t/ref 4t) and the
-Wave 1 experiments were not rerun on the final build; their sizes are
-deterministic and match the earlier builds. `--codec auto` on pod5 uses
-`SIGNAL_MODE_FAST` (525,714,496 B) rather than MAX/SCM3 (511,722,541 B).
+leaderboard header lists per-entry build provenance: 3 entries were measured on
+the final build `4014baef…` (the three `fastq-nn` FQZ9 entries, rerun in Wave
+2H1b), 12 on `caa7a77b…` (the 12 `ref` entries), 62 on `92c47e20…`, and 45 on
+earlier Wave 1/Wave 2 builds (`03a1caf3…` 18, `23c5cdbe…` 3, `76d9c192…` 5,
+`a3fb584c…` 6, `db0f86ea…` 2, `e60ffde9…` 3, `eac2a34b…` 8). Heavy entries
+(`fastq-cons` 1t/4t, `bam2` 4t/ref 4t) and the Wave 1 experiments were not rerun
+on the final build; their sizes are deterministic and match the earlier builds.
+`--codec auto` on pod5 uses `SIGNAL_MODE_FAST` (525,714,496 B) rather than
+MAX/SCM3 (511,722,541 B). The three `fastq-nn` entries now assert payload magic
+`FQZ9` and the exact FQZ9 container sizes (77,103,847 / 155,630,021 /
+287,299,511 B) as extra checks (`+2/2`).
 
-### Red team + fuzzers (Wave 2H1, final build `caa7a77b…`)
+### Red team + fuzzers (Wave 2H1b, final build `4014baef…`)
 
 `experiments/redteam-wave4/tools/run_wave4.py --bin build/ontzip --suites corrupt,fuzz,stream,cross_version,platform,audit`
 on the final build: **0 serious findings** across all six suites.
@@ -74,7 +77,7 @@ on the final build: **0 serious findings** across all six suites.
 | corrupt | 14 codecs | 0 | 26,266 cases: 26,248 `clean_fail`, 18 `accepted_invalid` (bam2), 0 trap/crash/timeout/silent_corruption |
 | fuzz | 19 targets | 0 | 1,648 cases (1,152 file + 496 payload), 0 serious |
 | stream | 20 | 0 | 20 ok (18 codecs + large single record + large stream) |
-| cross_version | 30 | 0 | 30/30 golden fixtures |
+| cross_version | 30 | 0 | 30/30 golden fixtures (FQZ9 `golden_fastq_nn.ontz`: 364,397 B, 335 blocks, magic `fastq:fqz9`) |
 | platform | 24 | 0 | 24/24 probes |
 | audit | 39 | 0 | 38 ok, 1 info, 0 defects |
 
@@ -154,9 +157,9 @@ over stdin/stdout.
   truncated record, huge block size, BGZF one-record/header-only/truncated/corrupt;
   decoded SAM compared to `samtools view -h --no-PG -T ref` after stripping
   regenerated MD/NM tags and sorting optional tags.
-- fastq_nn (13): empty, one/multi read, low/high quality, non-UUID header, uppercase
-  UUID, plus text, quality outside alphabet, CRLF, gzip input, truncated, binary
-  garbage.
+- fastq_nn (13, FQZ9): empty, one/multi read, low/high quality, non-UUID header,
+  uppercase UUID, plus text, quality outside alphabet, CRLF, gzip input, truncated,
+  binary garbage.
 - fast5 (6): base FAST5, empty, truncated half, bad magic, trailing garbage, first
   byte flipped.
 - slow5 (6): base SLOW5, empty, truncated half, bad magic, trailing garbage, first
@@ -173,7 +176,9 @@ over stdin/stdout.
   `vcf` 1t/4t, `table --mode auto|columnar` 4t, `ref` (`--codec fastq --ref`) 1t/4t,
   `ref-auto` 4t, `bam2` 4t and `bam2 --ref` 4t (BAMZ v2, codec id 7), `bed` 4t,
   `cram` 4t (BAM + `--ref`, SAM compared to samtools), `signal-sf` 4t (ss/plasmid/chrom
-  models), `fastq-nn` 4t (gm/zymo/16s models), `fast5`/`fast5-sf` 4t, `slow5` 4t,
+  models), `fastq-nn` 4t (FQZ9: built-in gm `gm_fast2_dim2n_h192_all`,
+  `models/zymo_fast2_dim2n_h192_all.bin`, `models/16s_fast2x2_h192_all.bin`; payload
+  magic `FQZ9` + expected-size checks), `fast5`/`fast5-sf` 4t, `slow5` 4t,
   `blow5`/`blow5-sf` 4t (paf/uhr models), and `auto` 4t for
   signal/fastq/pod5/bam/vcf/bed. `fastq-cons` (FQZ5) uses a longer per-adapter timeout
   (3600 s per process at 1 thread, 2400 s at 4 threads) because consensus encoding on

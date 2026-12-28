@@ -35,7 +35,7 @@
    "status": "ok",
    "detail": "bench --codec bam - (stdin) -> ok: ",
    "repro": "cat tiny.bam | build/ontzip bench --codec bam -",
-   "output": "bench: -\ncodec: bam (requested)\nref_hash: 0\nref_len: 0\nref_contigs: 0\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 362\nraw_bytes: 362\ncontainer_bytes: 33324\nratio: 0.011x\nsingle_thread: enc 0.6 MB/s, dec 1.0 MB/s\nmulti_thread (4): enc 0.8 MB/s, dec 0.1 MB/s\npeak_rss: 90.3 MB\nround_trip: OK (XXH64 + length)\n"
+   "output": "bench: -\ncodec: bam (requested)\nref_hash: 0\nref_len: 0\nref_contigs: 0\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 362\nraw_bytes: 362\ncontainer_bytes: 33324\nratio: 0.011x\nsingle_thread: enc 1.4 MB/s, dec 2.6 MB/s\nmulti_thread (4): enc 2.1 MB/s, dec 0.1 MB/s\npeak_rss: 89.6 MB\nround_trip: OK (XXH64 + length)\n"
   },
   {
    "name": "bench_stdin_vcf",
@@ -43,7 +43,7 @@
    "status": "ok",
    "detail": "bench --codec vcf - (stdin) -> ok: ",
    "repro": "cat tiny.vcf | build/ontzip bench --codec vcf -",
-   "output": "bench: -\ncodec: vcf (requested)\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 398\nraw_bytes: 398\ncontainer_bytes: 500\nratio: 0.796x\nsingle_thread: enc 1.0 MB/s, dec 1.4 MB/s\nmulti_thread (4): enc 1.4 MB/s, dec 0.1 MB/s\npeak_rss: 89.8 MB\nround_trip: OK (XXH64 + length)\n"
+   "output": "bench: -\ncodec: vcf (requested)\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 398\nraw_bytes: 398\ncontainer_bytes: 500\nratio: 0.796x\nsingle_thread: enc 1.8 MB/s, dec 3.6 MB/s\nmulti_thread (4): enc 3.4 MB/s, dec 0.1 MB/s\npeak_rss: 89.5 MB\nround_trip: OK (XXH64 + length)\n"
   },
   {
    "name": "bench_stdin_bam2",
@@ -51,7 +51,7 @@
    "status": "ok",
    "detail": "bench --codec bam2 - (stdin) -> ok: ",
    "repro": "cat tiny.bam | build/ontzip bench --codec bam2 -",
-   "output": "bench: -\ncodec: bam2 (requested)\nref_hash: 0\nref_len: 0\nref_contigs: 0\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 362\nraw_bytes: 362\ncontainer_bytes: 758\nratio: 0.478x\nsingle_thread: enc 0.1 MB/s, dec 0.3 MB/s\nmulti_thread (4): enc 0.1 MB/s, dec 0.1 MB/s\npeak_rss: 100.3 MB\nround_trip: OK (XXH64 + length)\n"
+   "output": "bench: -\ncodec: bam2 (requested)\nref_hash: 0\nref_len: 0\nref_contigs: 0\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 362\nraw_bytes: 362\ncontainer_bytes: 758\nratio: 0.478x\nsingle_thread: enc 0.3 MB/s, dec 0.3 MB/s\nmulti_thread (4): enc 0.3 MB/s, dec 0.1 MB/s\npeak_rss: 100.1 MB\nround_trip: OK (XXH64 + length)\n"
   },
   {
    "name": "bench_stdin_fastq-cons",
@@ -59,7 +59,7 @@
    "status": "ok",
    "detail": "bench --codec fastq-cons - (stdin) -> ok: ",
    "repro": "cat tiny.fastq | build/ontzip bench --codec fastq-cons -",
-   "output": "bench: -\ncodec: fastq (requested)\nsignal_mode: max\nblock_size: 67108864\nblocks: 1\ninput_bytes: 596\nraw_bytes: 596\ncontainer_bytes: 19444\nratio: 0.031x\ncodec_blocks: store=0 signal=0 fastq=1 delta=0\nsingle_thread: enc 0.8 MB/s, dec 1.0 MB/s\nmulti_thread (4): enc 0.1 MB/s, dec 1.2 MB/s\npeak_rss: 91.4 MB\nround_trip: OK (XXH64 + length)\n"
+   "output": "bench: -\ncodec: fastq (requested)\nsignal_mode: max\nblock_size: 67108864\nblocks: 1\ninput_bytes: 596\nraw_bytes: 596\ncontainer_bytes: 19444\nratio: 0.031x\ncodec_blocks: store=0 signal=0 fastq=1 delta=0\nsingle_thread: enc 1.8 MB/s, dec 1.1 MB/s\nmulti_thread (4): enc 0.2 MB/s, dec 1.2 MB/s\npeak_rss: 91.2 MB\nround_trip: OK (XXH64 + length)\n"
   },
   {
    "name": "bench_breakdown_store",
@@ -67,7 +67,7 @@
    "status": "ok",
    "detail": "bench --codec store --breakdown -> ok, breakdown_output=True: ",
    "repro": "build/ontzip bench --codec store --breakdown tiny.fastq",
-   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.fastq\ncodec: store (requested)\nsignal_mode: fast\nblock_size: 8388608\nblocks: 1\ninput_bytes: 596\nraw_bytes: 596\ncontainer_bytes: 708\nratio: 0.842x\ncodec_blocks: store=1 signal=0 fastq=0 delta=0\nsingle_thread: enc 2.1 MB/s, dec 2.7 MB/s\nmulti_thread (4): enc 3.6 MB/s, dec 0.1 MB/s\npeak_rss: 88.7 MB\nround_trip: OK (XXH64 + length)\nbreakdown (1 blocks, raw=596, comp=596, sink=14024247785837175192):\n  parse: 1101.7 MB/s (541 ns)\n  codec_decode: 1589.3 MB/s (375 ns)\n  comp_crc32c: 3568.9 MB/s (167 ns)\n  raw_crc32c: 7180."
+   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.fastq\ncodec: store (requested)\nsignal_mode: fast\nblock_size: 8388608\nblocks: 1\ninput_bytes: 596\nraw_bytes: 596\ncontainer_bytes: 708\nratio: 0.842x\ncodec_blocks: store=1 signal=0 fastq=0 delta=0\nsingle_thread: enc 3.6 MB/s, dec 8.7 MB/s\nmulti_thread (4): enc 6.4 MB/s, dec 0.2 MB/s\npeak_rss: 88.6 MB\nround_trip: OK (XXH64 + length)\nbreakdown (1 blocks, raw=596, comp=596, sink=14024247785837175192):\n  parse: 1301.3 MB/s (458 ns)\n  codec_decode: 1429.3 MB/s (417 ns)\n  comp_crc32c: 2384.0 MB/s (250 ns)\n  raw_crc32c: 0.0 M"
   },
   {
    "name": "bench_breakdown_bam",
@@ -75,7 +75,7 @@
    "status": "ok",
    "detail": "bench --codec bam --breakdown -> ok, breakdown_output=True: ",
    "repro": "build/ontzip bench --codec bam --breakdown tiny.bam",
-   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.bam\ncodec: bam (requested)\nref_hash: 0\nref_len: 0\nref_contigs: 0\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 362\nraw_bytes: 362\ncontainer_bytes: 33324\nratio: 0.011x\nsingle_thread: enc 0.6 MB/s, dec 1.1 MB/s\nmulti_thread (4): enc 0.8 MB/s, dec 0.1 MB/s\npeak_rss: 90.2 MB\nround_trip: OK (XXH64 + length)\nbreakdown (1 blocks, raw=362, comp=33212, sink=7613125476790522030):\n  parse: 217.2 MB/s (1667 ns)\n  codec_decode: 11.6 MB/s (31167 ns)\n  comp_crc32c: 13284.8 MB/s (2500 ns)\n  raw_crc32c: 8619.0 MB/s "
+   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.bam\ncodec: bam (requested)\nref_hash: 0\nref_len: 0\nref_contigs: 0\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 362\nraw_bytes: 362\ncontainer_bytes: 33324\nratio: 0.011x\nsingle_thread: enc 1.2 MB/s, dec 2.8 MB/s\nmulti_thread (4): enc 1.9 MB/s, dec 0.1 MB/s\npeak_rss: 89.5 MB\nround_trip: OK (XXH64 + length)\nbreakdown (1 blocks, raw=362, comp=33212, sink=7613125476790522030):\n  parse: 248.3 MB/s (1458 ns)\n  codec_decode: 13.0 MB/s (27833 ns)\n  comp_crc32c: 13984.0 MB/s (2375 ns)\n  raw_crc32c: 8619.0 MB/s "
   },
   {
    "name": "bench_breakdown_vcf",
@@ -83,7 +83,7 @@
    "status": "ok",
    "detail": "bench --codec vcf --breakdown -> ok, breakdown_output=True: ",
    "repro": "build/ontzip bench --codec vcf --breakdown tiny.vcf",
-   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.vcf\ncodec: vcf (requested)\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 398\nraw_bytes: 398\ncontainer_bytes: 500\nratio: 0.796x\nsingle_thread: enc 0.8 MB/s, dec 1.4 MB/s\nmulti_thread (4): enc 1.3 MB/s, dec 0.1 MB/s\npeak_rss: 89.7 MB\nround_trip: OK (XXH64 + length)\nbreakdown (1 blocks, raw=398, comp=388, sink=1372363369068237465):\n  parse: 734.3 MB/s (542 ns)\n  codec_decode: 20.3 MB/s (19625 ns)\n  comp_crc32c: 9238.1 MB/s (42 ns)\n  raw_crc32c: 4795.2 MB/s (83 ns)\n  raw_xxh64: 0.0 MB/s (0 ns)\n"
+   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.vcf\ncodec: vcf (requested)\nsignal_mode: fast\nblock_size: 33554432\nblocks: 1\ninput_bytes: 398\nraw_bytes: 398\ncontainer_bytes: 500\nratio: 0.796x\nsingle_thread: enc 1.7 MB/s, dec 4.1 MB/s\nmulti_thread (4): enc 3.0 MB/s, dec 0.1 MB/s\npeak_rss: 89.5 MB\nround_trip: OK (XXH64 + length)\nbreakdown (1 blocks, raw=398, comp=388, sink=1372363369068237465):\n  parse: 796.0 MB/s (500 ns)\n  codec_decode: 28.3 MB/s (14041 ns)\n  comp_crc32c: 4619.0 MB/s (84 ns)\n  raw_crc32c: 3184.0 MB/s (125 ns)\n  raw_xxh64: 9707.3 MB/s (41 ns)\n"
   },
   {
    "name": "bench_breakdown_pod5",
@@ -91,7 +91,7 @@
    "status": "ok",
    "detail": "bench --codec pod5 --breakdown -> ok, breakdown_output=True: ",
    "repro": "build/ontzip bench --codec pod5 --breakdown tiny.pod5",
-   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.pod5\ncodec: pod5 (requested)\nsignal_mode: max\nblock_size: 8388608\nblocks: 2\ninput_bytes: 14664\nraw_bytes: 14664\ncontainer_bytes: 15075\nratio: 0.973x\ncodec_blocks: store=0 signal=2\nsingle_thread: enc 5.6 MB/s, dec 19.2 MB/s\nmulti_thread (4): enc 7.2 MB/s, dec 46.0 MB/s\npeak_rss: 17.0 MB\nround_trip: OK (XXH64 + length)\nbreakdown (2 blocks, raw=14784, comp=14899, sink=7145837361814244076):\n  parse: 9587.5 MB/s (1542 ns)\n  codec_decode: 162.8 MB/s (90791 ns)\n  comp_crc32c: 12323.4 MB/s (1209 ns)\n  raw_crc32c: 12679.2 M"
+   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.pod5\ncodec: pod5 (requested)\nsignal_mode: max\nblock_size: 8388608\nblocks: 2\ninput_bytes: 14664\nraw_bytes: 14664\ncontainer_bytes: 15075\nratio: 0.973x\ncodec_blocks: store=0 signal=2\nsingle_thread: enc 11.2 MB/s, dec 37.5 MB/s\nmulti_thread (4): enc 14.5 MB/s, dec 99.0 MB/s\npeak_rss: 16.3 MB\nround_trip: OK (XXH64 + length)\nbreakdown (2 blocks, raw=14784, comp=14899, sink=10682096762513595296):\n  parse: 10433.3 MB/s (1417 ns)\n  codec_decode: 221.9 MB/s (66624 ns)\n  comp_crc32c: 12766.9 MB/s (1167 ns)\n  raw_crc32c: 13153"
   },
   {
    "name": "pod5_to_ontr_dispatch",
@@ -105,9 +105,9 @@
    "name": "pod5_to_ontr_samefile",
    "category": "cli_contract",
    "status": "ok",
-   "detail": "pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.pod5",
+   "detail": "pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.pod5",
    "repro": "build/ontzip pod5-to-ontr tiny.pod5 tiny.pod5",
-   "output": "ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.pod5\n"
+   "output": "ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.pod5\n"
   },
   {
    "name": "auto_vcf_tiny_vcf",
@@ -115,7 +115,7 @@
    "status": "ok",
    "detail": "enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF3'",
    "repro": "build/ontzip enc --codec auto tiny.vcf - | head -c 64",
-   "output": "ONTZ\u0001\u0006\u0001\u0000\u0000\u0000\u0000\u0002\ufffd\r]\ufffdOBLK\u0006\u0001(\u0000\u0000\u0000\u0000\u0000\ufffd\u0001\u0000\u0000\ufffd\u0001\u0000\u0000\ufffd\ufffdt+k\ufffd\ufffd\ufffdZ\u0005\ufffd$6\ufffd\u000b\u0013md\"\u0019VCF3\u0001\u0007\n\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.vcf -> -\nprofile: default format: vcf codec: auto signal_mode: fast block_size: 8388608 threads: 4\nbytes: 398 -> 500 (0.796x) blocks: 1\ntime: 0 ms (0.0 MB/s) verified: false\n\n"
+   "output": "ONTZ\u0001\u0006\u0001\u0000\u0000\u0000\u0000\u0002\ufffd\r]\ufffdOBLK\u0006\u0001(\u0000\u0000\u0000\u0000\u0000\ufffd\u0001\u0000\u0000\ufffd\u0001\u0000\u0000\ufffd\ufffdt+k\ufffd\ufffd\ufffdZ\u0005\ufffd$6\ufffd\u000b\u0013md\"\u0019VCF3\u0001\u0007\n\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.vcf -> -\nprofile: default format: vcf codec: auto signal_mode: fast block_size: 8388608 threads: 4\nbytes: 398 -> 500 (0.796x) blocks: 1\ntime: 0 ms (0.0 MB/s) verified: false\n\n"
   },
   {
    "name": "auto_vcf_tiny_vcf_gz",
@@ -123,7 +123,7 @@
    "status": "ok",
    "detail": "enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF3'",
    "repro": "build/ontzip enc --codec auto tiny.vcf.gz - | head -c 64",
-   "output": "ONTZ\u0001\u0006\u0001\u0000\u0000\u0000\u0000\u0002\ufffd\r]\ufffdOBLK\u0006\u0001(\u0000\u0000\u0000\u0000\u0000\ufffd\u0001\u0000\u0000\ufffd\u0001\u0000\u0000\ufffd\ufffdt+k\ufffd\ufffd\ufffdZ\u0005\ufffd$6\ufffd\u000b\u0013md\"\u0019VCF3\u0001\u0007\n\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.vcf.gz -> -\nprofile: default format: vcf codec: auto signal_mode: fast block_size: 8388608 threads: 4\nbytes: 398 -> 500 (0.796x) blocks: 1\ntime: 0 ms (0.0 MB/s) verified: false\n\n"
+   "output": "ONTZ\u0001\u0006\u0001\u0000\u0000\u0000\u0000\u0002\ufffd\r]\ufffdOBLK\u0006\u0001(\u0000\u0000\u0000\u0000\u0000\ufffd\u0001\u0000\u0000\ufffd\u0001\u0000\u0000\ufffd\ufffdt+k\ufffd\ufffd\ufffdZ\u0005\ufffd$6\ufffd\u000b\u0013md\"\u0019VCF3\u0001\u0007\n\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.vcf.gz -> -\nprofile: default format: vcf codec: auto signal_mode: fast block_size: 8388608 threads: 4\nbytes: 398 -> 500 (0.796x) blocks: 1\ntime: 0 ms (0.0 MB/s) verified: false\n\n"
   },
   {
    "name": "scm1_cli_signal-scm",
@@ -131,7 +131,7 @@
    "status": "ok",
    "detail": "enc --codec signal-scm --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3)",
    "repro": "build/ontzip enc --codec signal-scm --block-size 64M big.ontr - | head -c 64",
-   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\u0000\u0004\ufffdZ\u0019\ufffdOBLK\u0001\u0001(\u0000\u0000\u0000\u0000\u0000\ufffdM\r\u0003\ufffdu\ufffd\u0000\ufffd/\ufffdHLj\ufffd6\ufffd\ufffdu)\ufffd\u0015\b\ufffd\ufffdE5\ufffdSCM3\u0001\u0001\u0000\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/big.ontr -> -\nprofile: default format: ontr codec: signal signal_mode: max block_size: 67108864 threads: 1\nbytes: 51203472 -> 13596152 (3.766x) blocks: 1\ntime: 3152 ms (16.244756345177667 MB/s) verified: false\n\n"
+   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\u0000\u0004\ufffdZ\u0019\ufffdOBLK\u0001\u0001(\u0000\u0000\u0000\u0000\u0000\ufffdM\r\u0003\ufffdu\ufffd\u0000\ufffd/\ufffdHLj\ufffd6\ufffd\ufffdu)\ufffd\u0015\b\ufffd\ufffdE5\ufffdSCM3\u0001\u0001\u0000\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/big.ontr -> -\nprofile: default format: ontr codec: signal signal_mode: max block_size: 67108864 threads: 1\nbytes: 51203472 -> 13596152 (3.766x) blocks: 1\ntime: 2120 ms (24.152581132075472 MB/s) verified: false\n\n"
   },
   {
    "name": "scm1_cli_signal-scm2",
@@ -139,7 +139,7 @@
    "status": "ok",
    "detail": "enc --codec signal-scm2 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM2' (expected b'SCM2'; signal-scm maps to max mode SCM3)",
    "repro": "build/ontzip enc --codec signal-scm2 --block-size 64M big.ontr - | head -c 64",
-   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\u0000\u0004\ufffdZ\u0019\ufffdOBLK\u0001\u0001(\u0000\u0000\u0000\u0000\u0000\ufffdM\r\u0003Ly\ufffd\u0000\ufffd/\ufffdH\ufffd\ufffdhe\ufffd\ufffdu)\ufffd\u0015\b\ufffd\ufffd\ufffd\u06c4SCM2\u0001\u0001\u0000\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/big.ontr -> -\nprofile: default format: ontr codec: signal-scm2 signal_mode: scm2 block_size: 67108864 threads: 1\nbytes: 51203472 -> 13597116 (3.766x) blocks: 1\ntime: 2674 ms (19.148643231114434 MB/s) verified: false\n\n"
+   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\u0000\u0004\ufffdZ\u0019\ufffdOBLK\u0001\u0001(\u0000\u0000\u0000\u0000\u0000\ufffdM\r\u0003Ly\ufffd\u0000\ufffd/\ufffdH\ufffd\ufffdhe\ufffd\ufffdu)\ufffd\u0015\b\ufffd\ufffd\ufffd\u06c4SCM2\u0001\u0001\u0000\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/big.ontr -> -\nprofile: default format: ontr codec: signal-scm2 signal_mode: scm2 block_size: 67108864 threads: 1\nbytes: 51203472 -> 13597116 (3.766x) blocks: 1\ntime: 1823 ms (28.08747778387274 MB/s) verified: false\n\n"
   },
   {
    "name": "scm1_cli_signal-scm3",
@@ -147,7 +147,7 @@
    "status": "ok",
    "detail": "enc --codec signal-scm3 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3)",
    "repro": "build/ontzip enc --codec signal-scm3 --block-size 64M big.ontr - | head -c 64",
-   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\u0000\u0004\ufffdZ\u0019\ufffdOBLK\u0001\u0001(\u0000\u0000\u0000\u0000\u0000\ufffdM\r\u0003\ufffdu\ufffd\u0000\ufffd/\ufffdHLj\ufffd6\ufffd\ufffdu)\ufffd\u0015\b\ufffd\ufffdE5\ufffdSCM3\u0001\u0001\u0000\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/big.ontr -> -\nprofile: default format: ontr codec: signal-scm3 signal_mode: scm3 block_size: 67108864 threads: 1\nbytes: 51203472 -> 13596152 (3.766x) blocks: 1\ntime: 3120 ms (16.411369230769232 MB/s) verified: false\n\n"
+   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\u0000\u0004\ufffdZ\u0019\ufffdOBLK\u0001\u0001(\u0000\u0000\u0000\u0000\u0000\ufffdM\r\u0003\ufffdu\ufffd\u0000\ufffd/\ufffdHLj\ufffd6\ufffd\ufffdu)\ufffd\u0015\b\ufffd\ufffdE5\ufffdSCM3\u0001\u0001\u0000\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/big.ontr -> -\nprofile: default format: ontr codec: signal-scm3 signal_mode: scm3 block_size: 67108864 threads: 1\nbytes: 51203472 -> 13596152 (3.766x) blocks: 1\ntime: 2128 ms (24.061781954887216 MB/s) verified: false\n\n"
   },
   {
    "name": "scm1_cli_signal_scm_8m",
@@ -155,7 +155,7 @@
    "status": "ok",
    "detail": "enc --codec signal-scm --block-size 8M -> ok, magic=b'SEDG' (expected SEDG)",
    "repro": "build/ontzip enc --codec signal-scm --block-size 8M big.ontr - | head -c 64",
-   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\ufffd\u0000^7@\ufffdOBLK\u0001\u0001(\u0000\u0000\u0000\u0000\u0000bI\ufffd\u0000 \ufffd#\u0000\ufffd5\ufffd\ufffd\ufffd\ufffd4\ufffd\u0017tQ\fo\u074c\ufffdxD\ufffd\u001cSEDG\u0001\u0003\u0000\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/big.ontr -> -\nprofile: default format: ontr codec: signal signal_mode: max block_size: 8388608 threads: 1\nbytes: 51203472 -> 13606427 (3.763x) blocks: 6\ntime: 721 ms (71.01729819694869 MB/s) verified: false\n\n"
+   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\ufffd\u0000^7@\ufffdOBLK\u0001\u0001(\u0000\u0000\u0000\u0000\u0000bI\ufffd\u0000 \ufffd#\u0000\ufffd5\ufffd\ufffd\ufffd\ufffd4\ufffd\u0017tQ\fo\u074c\ufffdxD\ufffd\u001cSEDG\u0001\u0003\u0000\u0000enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/big.ontr -> -\nprofile: default format: ontr codec: signal signal_mode: max block_size: 8388608 threads: 1\nbytes: 51203472 -> 13606427 (3.763x) blocks: 6\ntime: 574 ms (89.20465505226481 MB/s) verified: false\n\n"
   },
   {
    "name": "gzip_fastq_codec_fastq",
@@ -187,7 +187,7 @@
    "status": "ok",
    "detail": "enc --codec auto tiny.pqt0 -> ok, container_magic=b'PQTZ', roundtrip=True",
    "repro": "build/ontzip enc --codec auto tiny.pqt0 - | head -c 64",
-   "output": "PQTZ\u0001\u0000\u0010\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0002\u0000\u0000\u0000\u0004\u0000name\u0000\u0005\u0000value\u0001\u0407t\ufffd\u0003\ufffd\u0000\u0000\u0000\u0000\u0000\u0000\u0000 \u0000\u0000\u0000\u0000\u0000\u0000\u0000\u001a\ufffdt\ufffd\ufffd\ufffdm\u0010\u0000\u0006enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.pqt0 -> -\nprofile: default format: pqt0 codec: table signal_mode: table block_size: 0 threads: 4\nbytes: 262 -> 130 (2.015x) blocks: 2\ntime: 0 ms (0.0 MB/s) verified: false\n\n"
+   "output": "PQTZ\u0001\u0000\u0010\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0002\u0000\u0000\u0000\u0004\u0000name\u0000\u0005\u0000value\u0001\u0407t\ufffd\u0003\ufffd\u0000\u0000\u0000\u0000\u0000\u0000\u0000 \u0000\u0000\u0000\u0000\u0000\u0000\u0000\u001a\ufffdt\ufffd\ufffd\ufffdm\u0010\u0000\u0006enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.pqt0 -> -\nprofile: default format: pqt0 codec: table signal_mode: table block_size: 0 threads: 4\nbytes: 262 -> 130 (2.015x) blocks: 2\ntime: 0 ms (0.0 MB/s) verified: false\n\n"
   },
   {
    "name": "failed_enc_partial_output",
@@ -203,7 +203,7 @@
    "status": "ok",
    "detail": "enc --codec pod5 container header codec byte=1 (documented intentional CODEC_SIGNAL=1; info reports pod5=True)",
    "repro": "build/ontzip enc --codec pod5 tiny.pod5 - | xxd -l 16; build/ontzip info tiny_pod5.ontz",
-   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\ufffd\u0000^7@\ufffdenc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.pod5 -> -\nprofile: default format: pod5 codec: pod5 signal_mode: max block_size: 8388608 threads: 4\nbytes: 14664 -> 15075 (0.973x) blocks: 2\ntime: 2 ms (7.332 MB/s) verified: false\n\n"
+   "output": "ONTZ\u0001\u0001\u0001\u0000\u0000\u0000\ufffd\u0000^7@\ufffdenc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/tiny.pod5 -> -\nprofile: default format: pod5 codec: pod5 signal_mode: max block_size: 8388608 threads: 4\nbytes: 14664 -> 15075 (0.973x) blocks: 2\ntime: 1 ms (14.664 MB/s) verified: false\n\n"
   },
   {
    "name": "oversized_bam_record",
@@ -227,13 +227,13 @@
    "status": "ok",
    "detail": "enc --codec pod5 single read 34M samples -> ok: ",
    "repro": "build/ontzip enc --codec pod5 big_read.pod5 out.ontz",
-   "output": "enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/big_read.pod5 -> /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/big.pod5.ontz\nprofile: default format: pod5 codec: pod5 signal_mode: max block_size: 8388608 threads: 4\nbytes: 4392320 -> 4429035 (0.992x) blocks: 3\ntime: 1810 ms (2.426696132596685 MB/s) verified: false\n"
+   "output": "enc: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/big_read.pod5 -> /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/big.pod5.ontz\nprofile: default format: pod5 codec: pod5 signal_mode: max block_size: 8388608 threads: 4\nbytes: 4392320 -> 4429035 (0.992x) blocks: 3\ntime: 1269 ms (3.461245074862096 MB/s) verified: false\n"
   },
   {
    "name": "bam_encode_batch_threads_rss",
    "category": "robustness",
    "status": "ok",
-   "detail": "16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 77.1), threads=64 -> ('ok', 77.3)",
+   "detail": "16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 71.5), threads=64 -> ('ok', 71.1)",
    "repro": "build/ontzip enc --codec bam --block-size 1M --threads 64 big16.bam out.ontz",
    "output": ""
   },
@@ -241,7 +241,7 @@
    "name": "vcf_encode_batch_threads_rss",
    "category": "robustness",
    "status": "ok",
-   "detail": "16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 29.8), threads=64 -> ('ok', 31.5)",
+   "detail": "16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 31.8), threads=64 -> ('ok', 28.3)",
    "repro": "build/ontzip enc --codec vcf --block-size 1M --threads 64 big16.vcf out.ontz",
    "output": ""
   },
@@ -249,9 +249,9 @@
    "name": "table_reads_whole_input",
    "category": "robustness",
    "status": "ok",
-   "detail": "table enc columnar: 2-col 20.9 MB RSS=134.4 MB; 20-col 32.0 MB RSS=51.8 MB (streams one column at a time; RSS bounded by largest column)",
+   "detail": "table enc columnar: 2-col 20.9 MB RSS=134.4 MB; 20-col 32.0 MB RSS=48.3 MB (streams one column at a time; RSS bounded by largest column)",
    "repro": "build/ontzip table enc --mode columnar big.pqt0 out.ontz",
-   "output": "table enc: 20888890 -> 206938 bytes (mode=0)\n        8.58 real         6.78 user         0.01 sys\n           134430720  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                8392  page reclaims\n                   2  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n  "
+   "output": "table enc: 20888890 -> 206938 bytes (mode=0)\n        5.69 real         5.67 user         0.01 sys\n           134365184  maximum resident set size\n                   0  average shared memory size\n                   0  average unshared data size\n                   0  average unshared stack size\n                8388  page reclaims\n                   2  page faults\n                   0  swaps\n                   0  block input operations\n                   0  block output operations\n                   0  messages sent\n                   0  messages received\n                   0  signals received\n  "
   },
   {
    "name": "bench_reads_whole_input",
@@ -259,7 +259,7 @@
    "status": "ok",
    "detail": "bench --codec store: 32 MB RSS=160.6 MB; 64 MB RSS=163.7 MB (bounded in-flight buffers, not linear in input)",
    "repro": "build/ontzip bench --codec store big32.bin",
-   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/big32.bin\ncodec: store (requested)\nsignal_mode: fast\nblock_size: 8388608\nblocks: 4\ninput_bytes: 32000000\nraw_bytes: 32000000\ncontainer_bytes: 32000304\nratio: 1.000x\ncodec_blocks: store=4 signal=0 fastq=0 delta=0\nsingle_thread: enc 2569.5 MB/s, dec 4307.0 MB/s\nmulti_thread (4): enc 2391.8 MB/s, dec 2690.6 MB/s\npeak_rss: 153.1 MB\nround_trip: OK (XXH64 + length)\n        0.06 real         0.03 user         0.02 sys\n           160579584  maximum resident set size\n                   0  average shared memory size\n             "
+   "output": "bench: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/big32.bin\ncodec: store (requested)\nsignal_mode: fast\nblock_size: 8388608\nblocks: 4\ninput_bytes: 32000000\nraw_bytes: 32000000\ncontainer_bytes: 32000304\nratio: 1.000x\ncodec_blocks: store=4 signal=0 fastq=0 delta=0\nsingle_thread: enc 3066.3 MB/s, dec 4596.9 MB/s\nmulti_thread (4): enc 2991.3 MB/s, dec 3669.5 MB/s\npeak_rss: 153.1 MB\nround_trip: OK (XXH64 + length)\n        0.04 real         0.02 user         0.02 sys\n           160595968  maximum resident set size\n                   0  average shared memory size\n             "
   },
   {
    "name": "signal_sf_stdin_pod5",
@@ -267,7 +267,7 @@
    "status": "ok",
    "detail": "dec - - on POD5 signal-sf container -> rc=0 bytes=14664 (expected 14664)",
    "repro": "cat sf_p5.ontz | build/ontzip dec - - > out.pod5",
-   "output": "dec: - -> -\nbytes: 40332 -> 14664 blocks: 3\ntime: 1 ms (14.664 MB/s)\n\n"
+   "output": "dec: - -> -\nbytes: 40333 -> 14664 blocks: 3\ntime: 0 ms (0.0 MB/s)\n\n"
   },
   {
    "name": "signal_sf_stdin_ontr",
@@ -275,7 +275,7 @@
    "status": "ok",
    "detail": "dec - - on ONTR signal-sf container -> rc=0 bytes=188 (expected 188)",
    "repro": "cat sf_ontr.ontz | build/ontzip dec - - > out.ontr",
-   "output": "dec: - -> -\nbytes: 38000 -> 188 blocks: 1\ntime: 1 ms (0.188 MB/s)\n\n"
+   "output": "dec: - -> -\nbytes: 38000 -> 188 blocks: 1\ntime: 0 ms (0.0 MB/s)\n\n"
   },
   {
    "name": "signal_sf_verify",
@@ -283,7 +283,7 @@
    "status": "ok",
    "detail": "verify ONTR SF rc=0 POD5 SF rc=0",
    "repro": "build/ontzip verify sf_ontr.ontz; build/ontzip verify sf_p5.ontz",
-   "output": "verify: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/sf_ontr.ontz\nblocks: 1 ok: 1 failed: 0 raw_bytes: 188\nok: true elapsed_ms: 0\nverify: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/sf_p5.ontz\nblocks: 3 ok: 3 failed: 0 raw_bytes: 52468\nok: true elapsed_ms: 0\n"
+   "output": "verify: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/sf_ontr.ontz\nblocks: 1 ok: 1 failed: 0 raw_bytes: 188\nok: true elapsed_ms: 0\nverify: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/sf_p5.ontz\nblocks: 3 ok: 3 failed: 0 raw_bytes: 52468\nok: true elapsed_ms: 0\n"
   },
   {
    "name": "signal_sf_recover_ontr",
@@ -291,7 +291,7 @@
    "status": "ok",
    "detail": "recover ONTR SF rc=0 roundtrip=True",
    "repro": "build/ontzip recover sf_ontr.ontz out.ontr",
-   "output": "input: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/sf_ontr.ontz (38000 bytes)\nheader_ok: true\ncontainer_codec: signal-sf (13)\nfooter: present=true valid=true\nblocks: seen=1 recovered=1 corrupt=0 truncated=0 resyncs=0\nraw_bytes_recovered: 188 / expected 188\nblock0_recovered: true\nrebuilt: false\nelapsed_ms: 0\n  seq=0 offset=16 status=recovered codec=13 magic=SF01 raw=188 comp=37888\n\n"
+   "output": "input: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/sf_ontr.ontz (38000 bytes)\nheader_ok: true\ncontainer_codec: signal-sf (13)\nfooter: present=true valid=true\nblocks: seen=1 recovered=1 corrupt=0 truncated=0 resyncs=0\nraw_bytes_recovered: 188 / expected 188\nblock0_recovered: true\nrebuilt: false\nelapsed_ms: 0\n  seq=0 offset=16 status=recovered codec=13 magic=SF01 raw=188 comp=37888\n\n"
   },
   {
    "name": "signal_sf_recover_pod5",
@@ -299,7 +299,7 @@
    "status": "ok",
    "detail": "recover POD5 SF rc=0 roundtrip=True",
    "repro": "build/ontzip recover sf_p5.ontz out.pod5",
-   "output": "input: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/sf_p5.ontz (40332 bytes)\nheader_ok: true\ncontainer_codec: signal-sf (13)\nfooter: present=true valid=true\nblocks: seen=3 recovered=3 corrupt=0 truncated=0 resyncs=0\nraw_bytes_recovered: 52468 / expected 52468\nblock0_recovered: true\nrebuilt: false\nelapsed_ms: 0\n  seq=0 offset=16 status=recovered codec=13 magic=P5MD raw=14698 comp=2352\n  seq=1 offset=2408 status=recovered codec=13 magic=SFMD raw=37684 comp=37684\n  seq=2 offset=40132 status=recovered codec=13 magic=P5SG raw=86 comp=56\n\n"
+   "output": "input: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/sf_p5.ontz (40333 bytes)\nheader_ok: true\ncontainer_codec: signal-sf (13)\nfooter: present=true valid=true\nblocks: seen=3 recovered=3 corrupt=0 truncated=0 resyncs=0\nraw_bytes_recovered: 52468 / expected 52468\nblock0_recovered: true\nrebuilt: false\nelapsed_ms: 0\n  seq=0 offset=16 status=recovered codec=13 magic=P5MD raw=14698 comp=2353\n  seq=1 offset=2409 status=recovered codec=13 magic=SFMD raw=37684 comp=37684\n  seq=2 offset=40133 status=recovered codec=13 magic=P5SG raw=86 comp=56\n\n"
   },
   {
    "name": "signal_sf_multiblock_stdin_recover",
@@ -307,7 +307,7 @@
    "status": "ok",
    "detail": "multi-block ONTR SF (160232 B): stdin dec rc=0 recover rc=0 roundtrip=True",
    "repro": "build/ontzip enc --codec signal-sf --model model --block-size 65536 sf_multi.ontr sf_multi.ontz; cat sf_multi.ontz | build/ontzip dec - -; build/ontzip recover sf_multi.ontz out",
-   "output": "dec: - -> -\nbytes: 87226 -> 160232 blocks: 4\ntime: 50 ms (3.20464 MB/s)\n\ninput: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/sf_multi.ontz (87226 bytes)\nheader_ok: true\ncontainer_codec: signal-sf (13)\nfooter: present=true valid=true\nblocks: seen=4 recovered=4 corrupt=0 truncated=0 resyncs=0\nraw_bytes_recovered: 160232 / expected 160232\nblock0_recovered: true\nrebuilt: false\nelapsed_ms: 42\n  seq=0 offset=16 status=recovered codec=13 magic=SF01 raw=40070 comp=49819\n  seq=1 offset=49875 status=recovered codec=13 magic=SF01 raw=40054 comp=12421\n  seq=2 offset=62336 status=rec"
+   "output": "dec: - -> -\nbytes: 87226 -> 160232 blocks: 4\ntime: 36 ms (4.450888888888889 MB/s)\n\ninput: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-xinfmg4k/sf_multi.ontz (87226 bytes)\nheader_ok: true\ncontainer_codec: signal-sf (13)\nfooter: present=true valid=true\nblocks: seen=4 recovered=4 corrupt=0 truncated=0 resyncs=0\nraw_bytes_recovered: 160232 / expected 160232\nblock0_recovered: true\nrebuilt: false\nelapsed_ms: 36\n  seq=0 offset=16 status=recovered codec=13 magic=SF01 raw=40070 comp=49819\n  seq=1 offset=49875 status=recovered codec=13 magic=SF01 raw=40054 comp=12421\n  seq=2 offset=62336 "
   },
   {
    "name": "auto_tiny_fastq",

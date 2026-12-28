@@ -120,7 +120,7 @@ pub fn codec_id_for_name(name: str) -> Option<u8> {
         .Some(10)
     } else if name == "cram" {
         .Some(11)
-    } else if name == "fastq-nn" || name == "fqz6" {
+    } else if name == "fastq-nn" || name == "fqz9" {
         .Some(12)
     } else if name == "signal-sf" || name == "sf" {
         .Some(13)
@@ -170,6 +170,8 @@ pub fn payload_magic_name(m: [u8; 4]) -> str {
         "fastq:fqz5"
     } else if eq4(m, b"FQZ6") {
         "fastq:fqz6"
+    } else if eq4(m, b"FQZ9") {
+        "fastq:fqz9"
     } else if eq4(m, b"FQZR") {
         "fastq:fqzr-ref"
     } else if eq4(m, b"P5MD") {
@@ -446,6 +448,7 @@ test "codec registry" {
     assert codec_id_for_name("bed") == .Some(10)
     assert codec_id_for_name("cram") == .Some(11)
     assert codec_id_for_name("fastq-nn") == .Some(12)
+    assert codec_id_for_name("fqz9") == .Some(12)
     assert codec_id_for_name("signal-sf") == .Some(13)
     assert codec_id_for_name("nope") == .None
 }
@@ -454,6 +457,7 @@ test "payload magic registry" {
     assert payload_magic_name(b"SCM3") == "signal:scm3"
     assert payload_magic_name(b"SCM4") == "signal:scm4"
     assert payload_magic_name(b"FQZ6") == "fastq:fqz6"
+    assert payload_magic_name(b"FQZ9") == "fastq:fqz9"
     assert payload_magic_name(b"VCF2") == "vcf:vcf2"
     assert payload_magic_name(b"VCF3") == "vcf:vcf3"
     assert payload_magic_name(b"BEDZ") == "bed:bedz"

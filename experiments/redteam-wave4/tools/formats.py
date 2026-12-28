@@ -84,7 +84,7 @@ def fastq_bytes(n_records: int = 4, seq_len: int = 64, seed: int = 1) -> bytes:
 
 def fastq_nn_bytes(n_records: int = 4, seq_len: int = 64, seed: int = 1) -> bytes:
     """4-line FASTQ with lowercase UUID headers, plus line exactly '+', and
-    quality bytes inside the FQZ6 gm model alphabet (35..74)."""
+    quality bytes inside the FQZ9 gm model alphabet (35..74)."""
     rng = random.Random(seed)
     out = bytearray()
     for i in range(n_records):

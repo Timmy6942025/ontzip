@@ -1,7 +1,7 @@
 # redteam-wave4 — Wave 4 reliability & correctness harness
 
 Extends the Wave 1–3 red-team/conformance harness to new formats and codecs
-(FAST5, SLOW5/BLOW5, CRAM, BED, VCF v2, FQZ6, SCM4, BAMZ v3, platform features)
+(FAST5, SLOW5/BLOW5, CRAM, BED, VCF v2, FQZ9, SCM4, BAMZ v3, platform features)
 and adds systematic corruption detection, deterministic fuzzing, large-file /
 streaming checks, and cross-version golden fixtures.
 

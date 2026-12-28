@@ -205,10 +205,10 @@
    "alias": "fastq-nn",
    "codec": "fastq-nn",
    "status": "pass",
-   "container_bytes": 426105,
+   "container_bytes": 364422,
    "raw_bytes": 720,
-   "blocks": 392,
-   "payload_magic": "fastq:fqz6",
+   "blocks": 335,
+   "payload_magic": "fastq:fqz9",
    "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {

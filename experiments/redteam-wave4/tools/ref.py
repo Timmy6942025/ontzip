@@ -204,7 +204,7 @@ PAYLOAD_MAGICS = {
     b"SKAL": "signal:kalman-legacy",
     b"FQZ1": "fastq:fqz1", b"FQZ2": "fastq:fqz2-legacy", b"FQZ3": "fastq:fqz3",
     b"FQZ4": "fastq:fqz4", b"FQZ5": "fastq:fqz5", b"FQZ6": "fastq:fqz6",
-    b"FQZR": "fastq:fqzr-ref",
+    b"FQZ9": "fastq:fqz9", b"FQZR": "fastq:fqzr-ref",
     b"P5MD": "pod5:meta", b"P5SG": "pod5:signal", b"P5FB": "pod5:fallback",
     b"BAMZ": "bam:bamz", b"BAM3": "bam:bamz3",
     b"VCF1": "vcf:vcf1", b"VCF2": "vcf:vcf2", b"VCFR": "vcf:vcfr-raw",
@@ -463,6 +463,7 @@ if __name__ == "__main__":
     assert sniff(b"chr1\t1\t2\n") == "bed"
     assert payload_magic_name(b"SCM4") == "signal:scm4"
     assert payload_magic_name(b"FQZ6") == "fastq:fqz6"
+    assert payload_magic_name(b"FQZ9") == "fastq:fqz9"
     assert payload_magic_name(b"VCF2") == "vcf:vcf2"
     assert payload_magic_name(b"VCF3") == "vcf:vcf3"
     assert payload_magic_name(b"BEDZ") == "bed:bedz"

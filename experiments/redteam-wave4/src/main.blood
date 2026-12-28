@@ -19,7 +19,7 @@ priv fn cmd_spec() needs { std.sys.Stdio } fails { std.sys.IoError } {
     }
     write_line("codec 255 auto")?
     let magics = ["SEDG", "SCM1", "SCM2", "SCM3", "SCM4", "SLVL", "SFSH", "SDW1", "SFST", "SKAL",
-                  "FQZ1", "FQZ2", "FQZ3", "FQZ4", "FQZ5", "FQZ6", "FQZR",
+                  "FQZ1", "FQZ2", "FQZ3", "FQZ4", "FQZ5", "FQZ6", "FQZ9", "FQZR",
                   "P5MD", "P5SG", "P5FB", "BAMZ", "BAM3", "VCF1", "VCF2", "VCF3", "VCFR",
                   "PQT1", "PQTZ", "F5Z1", "F5Z2", "F5Z3", "SLW5", "B5Z2", "B5Z3",
                   "BLW5", "CRM1", "CRAM", "BED1", "BEDZ", "SF01", "SFMD"]

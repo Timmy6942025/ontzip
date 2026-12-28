@@ -211,7 +211,7 @@ def test_codec(cli, alias, entry, args, cache):
     target = args.size_bytes
     if alias in ("bam2",):
         target = min(target, 1_000_000)
-    elif alias in ("fastq-cons", "fqz5", "fastq-nn", "fqz6"):
+    elif alias in ("fastq-cons", "fqz5", "fastq-nn", "fqz9"):
         target = min(target, 1_000_000)
     elif alias in ("signal-sf", "sf"):
         target = min(target, 4_000_000)
@@ -275,7 +275,7 @@ def test_codec(cli, alias, entry, args, cache):
     r4, err4, _ = enc("2M", 4)
     if err4:
         fail("enc_4t", "wrong_roundtrip", err4)
-    elif r4 != r1 and alias not in ("fastq-nn", "fqz6"):
+    elif r4 != r1 and alias not in ("fastq-nn", "fqz9"):
         fail("determinism", "determinism_mismatch", "encode 1T vs 4T differs")
     container = r1
     try:
@@ -283,7 +283,7 @@ def test_codec(cli, alias, entry, args, cache):
         res["blocks"] = len(parsed["blocks"])
         res["payload_magic"] = parsed["first_magic_name"]
         if len(parsed["blocks"]) < 2 and len(data) > 2_500_000 and alias not in (
-                "cram", "fastq-nn", "fqz6", "signal-sf", "sf", "fast5", "fast5-sf",
+                "cram", "fastq-nn", "fqz9", "signal-sf", "sf", "fast5", "fast5-sf",
                 "slow5", "slow5-sf", "blow5", "blow5-sf"):
             fail("multiblock", "spec_mismatch",
                  f"expected multi-block container for {len(data)} B at 2M blocks, got {len(parsed['blocks'])}")
@@ -321,7 +321,7 @@ def test_codec(cli, alias, entry, args, cache):
 
     # ---- block-size independence
     bs_results = {}
-    if alias in ("bam2", "fastq-cons", "fqz5", "fastq-nn", "fqz6"):
+    if alias in ("bam2", "fastq-cons", "fqz5", "fastq-nn", "fqz9"):
         bs_list = ("1M",)
     elif alias in ("signal-sf", "sf", "cram"):
         bs_list = ("65536", "1M")
@@ -357,7 +357,7 @@ def test_codec(cli, alias, entry, args, cache):
 
     # ---- streaming RSS (encode + decode) with 2M blocks
     rss_limit = args.rss_limit_mb
-    if alias in ("bam2", "fastq-cons", "fqz5", "fastq-nn", "fqz6", "signal-sf", "sf", "cram") \
+    if alias in ("bam2", "fastq-cons", "fqz5", "fastq-nn", "fqz9", "signal-sf", "sf", "cram") \
             or kind in ("fast5", "slow5", "blow5"):
         rss_limit = max(rss_limit, 1024)
     re_, erre, meta_e = enc("2M", 1, measure=True)

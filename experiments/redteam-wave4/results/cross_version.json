@@ -1,6 +1,6 @@
 {
  "bin": "build/ontzip",
- "manifest": "~/ontzip/experiments/redteam-wave4/golden/manifest.json",
+ "manifest": "/Users/Timothy/ontzip-wt/wave2l/experiments/redteam-wave4/golden/manifest.json",
  "summary": {
   "counts": {
    "ok": 30
@@ -158,10 +158,10 @@
    "status": "pass",
    "codec_alias": "fastq-nn",
    "codec_id": 12,
-   "payload_magic": "fastq:fqz6",
+   "payload_magic": "fastq:fqz9",
    "legacy": false,
    "stream_mode": false,
-   "blocks": 392,
+   "blocks": 335,
    "raw_bytes": 720,
    "serious": []
   },

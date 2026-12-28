@@ -1,17 +1,20 @@
 # ONTZ Wave 4 — reliability & correctness test plan
 
-Status: Wave 1 deliverable (2026-12-27); Wave 2H1 verification added 2026-12-28.
+Status: Wave 1 deliverable (2026-12-27); Wave 2H1 verification added 2026-12-28;
+Wave 2H1b FQZ9 codec 12 refresh added 2026-12-28.
 Wave 1 baseline verified on Blood v0.0.25, `build/ontzip` 3,271,315 B sha256
 `e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca`.
 Wave 2H1 verified on the integrated Wave 2 root, `build/ontzip` 8,405,591 B sha256
 `caa7a77bae80554eee2bc11f51a2d17fb0a096dd09353a051da9d9d7a9245cbc` (see §11).
+Wave 2H1b verified on the FQZ9 root, `build/ontzip` 8,488,147 B sha256
+`4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2` (see §12).
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 
 ## 1. Scope
 
 Extend red-team/fuzzing to the Wave 4 formats and codecs as they land — **FAST5,
-SLOW5/BLOW5, CRAM, BED, VCF v2, FQZ6, SCM4, BAMZ v3** — plus platform features
+SLOW5/BLOW5, CRAM, BED, VCF v2, FQZ9 (replaced FQZ6), SCM4, BAMZ v3** — plus platform features
 (`info --json`, profiles, index/selective access, recovery, verify, extract).
 The harness must test:
 
@@ -56,7 +59,7 @@ Python + Blood references, payload-level fuzzing with valid framing, repro files
 for findings.
 
 Gaps for Wave 4:
-- No cases/fuzzers for FAST5, SLOW5/BLOW5, CRAM, BED, VCF v2, FQZ6, SCM4, BAMZ v3.
+- No cases/fuzzers for FAST5, SLOW5/BLOW5, CRAM, BED, VCF v2, FQZ9 (FQZ6), SCM4, BAMZ v3.
 - No systematic (exhaustive) corruption matrix: random sampling only, no
   assertion that *every* bit flip/truncation is rejected.
 - No determinism checks (encode twice, 1T vs 4T, block-size independence).
@@ -215,7 +218,7 @@ regressions (`audit_probe.py`).
 | SIGNAL (SEDG/SCM1/SCM2/SCM3/SLVL/SFSH/SDW1/SFST/SKAL) | `signal`, `signal-*`, `auto` | 1 | `SEDG` `SCM1` `SCM2` `SCM3` `SLVL` `SFSH` `SDW1` `SFST` `SKAL` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SCM4 (planned) | `scm4`, `signal-scm4` | 1 | `SCM4` | auto | auto | auto | auto | auto | — | — |
 | FASTQ (FQZ1/FQZ3/FQZ4/FQZ5/FQZR/FQZ2 legacy) | `fastq`, `fastq-cons`, `fqz5` | 2 | `FQZ1` `FQZ2` `FQZ3` `FQZ4` `FQZ5` `FQZR` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| FQZ6 (planned) | `fqz6` | 2 | `FQZ6` | auto | auto | auto | auto | auto | — | — |
+| FQZ9 (fastq-nn) | `fastq-nn`, `fqz9` | 12 | `FQZ9` | ✓ | ✓ | ✓ | ✓ | ✓ | — | — |
 | POD5 native | `pod5` | 4* | `P5MD` `P5SG` `P5FB` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BAM (BAMZ v1) | `bam` | 5 | `BAMZ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BAMZ v2 | `bam2` | 7 | `BAMZ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -291,7 +294,8 @@ Index footer:          "OIDX" | n_blocks u64 | entries[24 B] | footer_crc32c u32
 | Codec | Magic | Version/notes |
 |---|---|---|
 | SIGNAL | `SEDG` `SCM1` `SCM2` `SCM3` `SLVL` `SFSH` `SDW1` `SFST` `SKAL` | `SKAL` decode-only legacy; `SCM4` planned |
-| FASTQ | `FQZ1` `FQZ2` `FQZ3` `FQZ4` `FQZ5` `FQZR` | `FQZ2` decode-only legacy; `FQZ4` version byte 1 (cm) / 2 (static rANS); `FQZ6` planned |
+| FASTQ | `FQZ1` `FQZ2` `FQZ3` `FQZ4` `FQZ5` `FQZR` | `FQZ2` decode-only legacy; `FQZ4` version byte 1 (cm) / 2 (static rANS) |
+| FQZ9 (codec 12) | `FQZ9` | neural-quality FASTQ archive (160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); registry format_version 2; `FQZ6` archives are not decodable (magic replaced by `FQZ9`) |
 | POD5 | `P5MD` `P5SG` `P5FB` | block 0 `P5MD` skeleton + blob table |
 | BAM/BAM2 | `BAMZ` | v1/v2 share magic; `BAM3` planned for v3 |
 | VCF | `VCF1` `VCFR` | `VCFR` zstd raw fallback; `VCF2` planned |
@@ -326,10 +330,12 @@ Index footer:          "OIDX" | n_blocks u64 | entries[24 B] | footer_crc32c u32
 - **VCF v2**: VCF text/BGZF (`##fileformat=VCFv4.x`), same edge cases as VCF1
   (empty, header-only, 65,535/100,000-byte INFO, 70,000-byte ID, symbolic ALT,
   CRLF, no final newline, truncated record, binary garbage, BGZF corrupt).
-- **FQZ6**: FASTQ 4-line input; same edge cases as FQZ1/FQZ4/FQZ5 (empty, one
-  record/base, N bases, lowercase, CRLF, missing trailing newline, plus line with
-  id, header description, identical/near-identical reads, homopolymer, quality
-  extremes, zero-length seq, 1M-base read).
+- **FQZ9** (codec 12, `fastq-nn`/`fqz9`; replaced FQZ6): FASTQ 4-line input with
+  lowercase UUID headers and quality bytes in the model alphabet; same edge cases
+  as FQZ1/FQZ4/FQZ5 (empty, one record/base, N bases, lowercase, CRLF, missing
+  trailing newline, plus line with id, header description, identical/near-identical
+  reads, homopolymer, quality extremes, zero-length seq, 1M-base read). FQZ6
+  archives are not decodable (magic replaced by `FQZ9`).
 - **SCM4**: ONTR v1 input; same edge cases as signal (empty, 0 reads, 0-sample
   record, 1 sample, int16 min/max, constant, alternating, noise, all step
   magnitudes, 1M-sample read, multi-record).
@@ -466,8 +472,8 @@ The 5 wave-1-only corpora (`pod5_wave1` ×2, `ref_gm` ×3) were run explicitly w
 
 ## 10. Risks, limitations, next steps
 
-- **New codecs not landed yet**: FAST5, SLOW5/BLOW5, CRAM, BED, VCF v2, FQZ6,
-  SCM4, BAMZ v3 are registered and auto-discovered; their builders are ready
+- **New codecs not landed yet**: FAST5, SLOW5/BLOW5, CRAM, BED, VCF v2, FQZ9
+  (replaced FQZ6), SCM4, BAMZ v3 are registered and auto-discovered; their builders are ready
   (`formats.py`), but no codec-specific fuzzing has run because the CLI aliases
   do not exist yet. When they land: run `gen_golden.py`, `run_all.sh`, and add
   conformance adapters + root tests.
@@ -578,9 +584,9 @@ header; ref and fastq-nn zymo/16s were rerun on the final `caa7a77b…` build):
 | `integrated-cli-signal-sf-ss-4t` | signal | 55,681,095 | 6.447 b/sample | 9/9 |
 | `integrated-cli-signal-sf-plasmid-4t` | pod5 | 502,598,132 | 6.147 b/sample | 15/15 |
 | `integrated-cli-signal-sf-chrom-4t` | pod5_wave1 | 226,801,532 | 6.417 b/sample | 15/15 |
-| `integrated-cli-fastq-nn-gm-4t` | fastq | 77,691,641 | 5.053 b/base | 13/13 |
-| `integrated-cli-fastq-nn-zymo-4t` | fastq_zymo | 158,086,592 | 3.981 b/base | 13/13 |
-| `integrated-cli-fastq-nn-16s-4t` | fastq_16s | 290,276,587 | 4.530 b/base | 13/13 |
+| `integrated-cli-fastq-nn-gm-4t` | fastq | 77,103,847 | 5.014 b/base | 13/13 +2/2 |
+| `integrated-cli-fastq-nn-zymo-4t` | fastq_zymo | 155,630,021 | 3.919 b/base | 13/13 +2/2 |
+| `integrated-cli-fastq-nn-16s-4t` | fastq_16s | 287,299,511 | 4.484 b/base | 13/13 +2/2 |
 | `integrated-cli-fast5-4t` | fast5_paf | 93,610,396 | 5.012 b/byte | 6/6 |
 | `integrated-cli-fast5-4t` | fast5_ssm1 | 55,685 | 1.679 b/byte | 6/6 |
 | `integrated-cli-fast5-sf-4t` | fast5_paf | 92,945,118 | 4.977 b/byte | 6/6 |
@@ -700,3 +706,122 @@ Fuzz repro inputs for the fixed CRAM/SLOW5 findings are kept in
   (`tests/*.blood`) for the new codecs/platform features.
 - ONTC archive verification is complete in this thread (16/16 members OK, see
   §11.2); the archive itself is scratch and not committed.
+
+## 12. Wave 2H1b verification — FQZ9 codec 12 refresh (2026-12-28)
+
+Build: `build/ontzip` 8,488,147 B sha256
+`4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2`
+(Blood v0.0.25, macOS arm64). Worktree branch `wave2l` based on `7bf9b08` (main,
+Wave 2G3 FQZ9 root). The machine was shared, so MB/s values are pessimistic.
+
+### 12.1 What changed for codec 12
+
+Main `7bf9b08` replaced FQZ6 with FQZ9 in root codec 12: `--codec fastq-nn`,
+alias `fqz9` (`--codec fqz6` is now `unknown codec`), payload magic `FQZ9`,
+registry `format_version` 2, archive version 1, FQZ6 archives are not decodable
+(magic replaced by `FQZ9`). Models: built-in gm
+`models/gm_fast2_dim2n_h192_all.bin` (embedded as `src/ffi/fqz9_model.h`),
+`models/zymo_fast2_dim2n_h192_all.bin`, `models/16s_fast2x2_h192_all.bin`.
+
+Harness refresh:
+
+- `experiments/redteam-wave4/spec/registry.json`: codec 12 `cli` is
+  `["fastq-nn", "fqz9"]`, `payload_magics` `["FQZ9"]`, `model`
+  `models/gm_fast2_dim2n_h192_all.bin`; codec 2 notes updated (FQZ6 archives not
+  decodable).
+- `src/spec.blood` + `src/main.blood` + `tools/ref.py`: FQZ9 payload magic
+  (`fastq:fqz9`) and `fqz9` alias added; FQZ6 remains recognized as a legacy
+  magic (`fastq:fqz6`) for sniffing only. Blood tests 12/12, `ref.py` self-test
+  ok.
+- `tools/formats.py` / `tools/stream_test.py`: FQZ9 docstring and `fqz9` alias
+  tuples (synthetic FASTQ quality bytes 35..74 stay inside the FQZ9 gm alphabet
+  34..121,123).
+- `tools/gen_golden.py`: reuses existing `golden/legacy_*.ontz` fixtures when the
+  scratch `experiments/redteam/build/` sources are absent in a fresh worktree, so
+  the 8 legacy fixtures stay in the manifest.
+- `golden/golden_fastq_nn.ontz` regenerated as FQZ9: 364,397 B, 335 blocks, raw
+  720 B, payload magic `fastq:fqz9` (was 426,088 B FQZ6). `golden_pod5.ontz` was
+  also regenerated (the POD5 writer embeds non-deterministic bytes; container
+  size unchanged at 15,075 B). There was no separate legacy FQZ6 fixture in
+  `golden/`; the FQZ6 golden was the old `golden_fastq_nn.ontz`, now replaced by
+  FQZ9. FQZ6 archives are documented as not decodable (version bump).
+- `tools/conformance.py`: fastq-nn adapters use the FQZ9 model paths
+  (`models/zymo_fast2_dim2n_h192_all.bin`,
+  `models/16s_fast2x2_h192_all.bin`; gm built-in
+  `gm_fast2_dim2n_h192_all`), assert payload magic `FQZ9` and exact container
+  sizes 77,103,847 / 155,630,021 / 287,299,511 B as extra checks, and keep the
+  13-case edge suite.
+
+### 12.2 Red-team suites (full, not quick)
+
+Command:
+```sh
+~/.local/ontzip-venv/bin/python experiments/redteam-wave4/tools/run_wave4.py \
+  --bin build/ontzip --out-dir experiments/redteam-wave4/results
+```
+
+| Suite | total | serious | counts |
+|---|---:|---:|---|
+| corrupt | 14 codecs | 0 | 26,266 cases: 26,248 `clean_fail`, 18 `accepted_invalid` (bam2), 0 trap/crash/timeout/silent_corruption |
+| fuzz | 19 targets | 0 | 1,648 cases (1,152 file + 496 payload), 0 serious |
+| stream | 20 | 0 | 20 ok (18 codecs + large single record + large stream) |
+| cross_version | 30 | 0 | 30/30 golden fixtures |
+| platform | 24 | 0 | 24/24 probes |
+| audit | 39 | 0 | 38 ok, 1 info, 0 defects |
+
+`serious_total=0`. Codec 12 detail:
+
+- corrupt fastq-nn: 1,179 `clean_fail` (container 364,422 B, 335 blocks, payload
+  magic `fastq:fqz9`, Blood oracle valid, 0 oracle mismatches).
+- fuzz fastq-nn: file 13 `accepted_invalid` + 51 `clean_fail`, payload 56
+  `clean_fail`, 0 serious.
+- stream fastq-nn: 1,000,035 B input, 1M block size ok (1 block), determinism ok
+  (1T-vs-4T skipped by design), payload magic `fastq:fqz9`, enc RSS 99.7 MB /
+  dec RSS 99.1 MB (limit 1024 MB), enc 1.22 s / dec 1.17 s.
+- cross_version `golden_fastq_nn`: pass, codec 12, magic `fastq:fqz9`, 335
+  blocks, raw 720 B, decoded at 1T and 4T to the recorded SHA-256.
+- `results/audit_probe.json` + `audit_probe.log` refreshed on the final build
+  (38 ok, 1 info, 0 defects).
+
+### 12.3 Conformance (fastq-nn group, final build)
+
+Command:
+```sh
+tools/conformance.sh --experiment integrated-cli-fastq-nn-gm-4t \
+  --experiment integrated-cli-fastq-nn-zymo-4t \
+  --experiment integrated-cli-fastq-nn-16s-4t --out-dir docs/conformance
+```
+
+3 codecs tested, all passed, 0 failures; `docs/conformance/results.json` and
+`leaderboard.md` updated (build `4014baef…`, 2026-12-28T14:07:27Z; 122 entries /
+62 experiments / 25 corpora, 0 failures):
+
+| Experiment | Corpus | Compressed B | Ratio | bits/base | Enc MB/s | Dec MB/s | Peak RSS | Edges |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| `integrated-cli-fastq-nn-gm-4t` | fastq | 77,103,847 | 3.20x | 5.014 | 2.4 | 2.3 | 1.31 GB | 13/13 +2/2 |
+| `integrated-cli-fastq-nn-zymo-4t` | fastq_zymo | 155,630,021 | 4.57x | 3.919 | 3.2 | 3.2 | 3.33 GB | 13/13 +2/2 |
+| `integrated-cli-fastq-nn-16s-4t` | fastq_16s | 287,299,511 | 3.62x | 4.484 | 2.5 | 2.4 | 5.40 GB | 13/13 +2/2 |
+
+The `+2/2` extra checks are payload magic `FQZ9` and the exact expected container
+size; all three round-trip byte-exactly to the corpus SHA-256 (`417e1b94…`,
+`4fb5bda6…`, `d8ea3349…`). The other 119 conformance entries were not rerun on
+the final build (provenance per entry is in `results.json` and the leaderboard
+header: 12 on `caa7a77b…`, 62 on `92c47e20…`, 45 on earlier builds).
+
+### 12.4 Gates
+
+- `experiments/redteam-wave4`: `blood check`, `blood lint` (0 findings),
+  `blood test` (12/12), `blood build -o build/redteam-wave4`,
+  `./build/redteam-wave4 selftest` (5/5), `python3 tools/ref.py` ok.
+- Root: `blood check` ok, `blood lint` 0 findings, `blood test` 257/257,
+  `blood build -o build/ontzip` (8,488,147 B sha256 `4014baef…`, identical to
+  the binary used for the conformance and red-team runs), `./build/ontzip
+  selftest` 33/33, `make linux` static x86-64 ELF `build/ontzip-linux`
+  8,427,592 B sha256
+  `b4ae1f3c7b9920ee41abac3ae10253afbe3ff4430433da6bdab8b77eec4812bd`.
+- Note: `blood` refuses the `corpora` symlink in the package root ("is a
+  symbolic link, and a load reads only a package's own regular files"), so root
+  gates were run with the symlink temporarily moved aside; `blood test` needs
+  `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam`, so a temporary real
+  `corpora/` directory with those two files (APFS clones) was used for the test
+  run and removed afterwards; the symlink was restored.

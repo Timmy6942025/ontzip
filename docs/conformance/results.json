@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "updated_at": "2026-12-28T12:02:33Z",
-  "project": "~/ontzip",
+  "updated_at": "2026-12-28T14:07:27Z",
+  "project": "/Users/Timothy/ontzip-wt/wave2l",
   "corpora": {
     "fastq": {
       "corpus": "fastq",
       "kind": "fastq",
       "desc": "FASTQ gzip baseline (3,886 reads, 123,012,560 bases)",
-      "path": "~/ontzip/corpora/gm24631_271.fastq.gz",
+      "path": "/Users/Timothy/ontzip-wt/wave2l/corpora/gm24631_271.fastq.gz",
       "source_bytes": 111565984,
       "n_records": 3886,
       "n_bases": 123012560,
@@ -35,7 +35,7 @@
       "corpus": "fastq_zymo",
       "kind": "fastq",
       "desc": "Zymo gut mock community (200,000 reads, 317,695,885 bases, 8 bacteria ~20x+)",
-      "path": "~/ontzip/corpora/wave2/zymo_gut_200k.fastq.gz",
+      "path": "/Users/Timothy/ontzip-wt/wave2l/corpora/wave2/zymo_gut_200k.fastq.gz",
       "source_bytes": 284634034,
       "n_records": 200000,
       "n_bases": 317695885,
@@ -48,7 +48,7 @@
       "corpus": "fastq_16s",
       "kind": "fastq",
       "desc": "16S amplicon barcode05 (334,571 reads, 512,598,331 bases, extreme coverage)",
-      "path": "~/ontzip/corpora/wave2/bact_16s_barcode05.fastq",
+      "path": "/Users/Timothy/ontzip-wt/wave2l/corpora/wave2/bact_16s_barcode05.fastq",
       "source_bytes": 1039248644,
       "n_records": 334571,
       "n_bases": 512598331,
@@ -30373,8 +30373,8 @@
           "adapter": {
             "type": "binary",
             "label": "ontzip-cli fastq-nn gm 4t",
-            "path": "~/ontzip",
-            "bench": "~/ontzip/build/ontzip",
+            "path": "/Users/Timothy/ontzip-wt/wave2l",
+            "bench": "/Users/Timothy/ontzip-wt/wave2l/build/ontzip",
             "encode_args": [
               "enc",
               "--codec",
@@ -30391,10 +30391,12 @@
               "fastq"
             ],
             "ref_path": null,
-            "notes": "build/ontzip container, --codec fastq-nn (FQZ6), built-in gm model",
+            "notes": "build/ontzip container, --codec fastq-nn (FQZ9), built-in gm model (gm_fast2_dim2n_h192_all)",
             "timeout": 3600.0,
             "file_input": false,
-            "decode_output": "raw"
+            "decode_output": "raw",
+            "expected_bytes": 77103847,
+            "expected_magic": "FQZ9"
           },
           "status": "pass",
           "error": null,
@@ -30402,14 +30404,14 @@
             "corpus": "fastq",
             "raw_bytes": 246637171,
             "source_bytes": 111565984,
-            "comp_bytes": 77691641,
-            "ratio": 3.174565086094655,
-            "ratio_vs_raw": 3.174565086094655,
-            "ratio_vs_source": 1.4360101365345082,
+            "comp_bytes": 77103847,
+            "ratio": 3.1987660875079293,
+            "ratio_vs_raw": 3.1987660875079293,
+            "ratio_vs_source": 1.446957426132058,
             "units": 123012560,
             "unit_name": "base",
-            "bits_per_unit": 5.052598921606054,
-            "bytes_per_unit": 0.6315748652007568,
+            "bits_per_unit": 5.014372321005269,
+            "bytes_per_unit": 0.6267965401256587,
             "sha256_raw": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
             "sha256_decoded": "417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74",
             "byte_exact": true,
@@ -30418,26 +30420,26 @@
             "runs": 1,
             "enc_timing": "wall",
             "dec_timing": "wall",
-            "enc_seconds": 412.708728,
-            "enc_mb_s": 0.597605900460877,
-            "enc_wall_seconds": 412.708728,
-            "enc_wall_mb_s": 0.597605900460877,
-            "enc_cpu_seconds": 765.606003,
-            "enc_cpu_mb_s": 0.3221463390223705,
-            "enc_rss_bytes": 1295515648,
-            "dec_seconds": 363.712594,
-            "dec_mb_s": 0.6781100662061029,
-            "dec_wall_seconds": 363.712594,
-            "dec_wall_mb_s": 0.6781100662061029,
-            "dec_cpu_seconds": 741.612706,
-            "dec_cpu_mb_s": 0.33256869657786037,
-            "dec_rss_bytes": 899547136,
-            "peak_rss_bytes": 1295515648,
+            "enc_seconds": 102.764201,
+            "enc_mb_s": 2.400030066890815,
+            "enc_wall_seconds": 102.764201,
+            "enc_wall_mb_s": 2.400030066890815,
+            "enc_cpu_seconds": 323.837537,
+            "enc_cpu_mb_s": 0.7616077286309153,
+            "enc_rss_bytes": 1312948224,
+            "dec_seconds": 109.436943,
+            "dec_mb_s": 2.253692079630644,
+            "dec_wall_seconds": 109.436943,
+            "dec_wall_mb_s": 2.253692079630644,
+            "dec_cpu_seconds": 341.539552,
+            "dec_cpu_mb_s": 0.7221335554132249,
+            "dec_rss_bytes": 836632576,
+            "peak_rss_bytes": 1312948224,
             "enc_runs_seconds": [
-              412.708728
+              102.764201
             ],
             "dec_runs_seconds": [
-              363.712594
+              109.436943
             ]
           },
           "edge_cases": [
@@ -30449,7 +30451,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.013737,
+              "enc_seconds": 0.012884,
               "dec_seconds": null
             },
             {
@@ -30459,9 +30461,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 400662,
-              "enc_seconds": 0.025807,
-              "dec_seconds": 0.01222
+              "comp_bytes": 342600,
+              "enc_seconds": 0.035551,
+              "dec_seconds": 0.009106
             },
             {
               "name": "multi_read",
@@ -30470,9 +30472,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 400705,
-              "enc_seconds": 0.02453,
-              "dec_seconds": 0.009858
+              "comp_bytes": 342646,
+              "enc_seconds": 0.034907,
+              "dec_seconds": 0.00906
             },
             {
               "name": "qual_low",
@@ -30481,9 +30483,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 400659,
-              "enc_seconds": 0.032709,
-              "dec_seconds": 0.011523
+              "comp_bytes": 342595,
+              "enc_seconds": 0.034679,
+              "dec_seconds": 0.009313
             },
             {
               "name": "qual_high",
@@ -30492,9 +30494,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 400675,
-              "enc_seconds": 0.025447,
-              "dec_seconds": 0.015089
+              "comp_bytes": 342619,
+              "enc_seconds": 0.03453,
+              "dec_seconds": 0.008908
             },
             {
               "name": "non_uuid_header",
@@ -30504,7 +30506,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn header }",
               "comp_bytes": null,
-              "enc_seconds": 0.008887,
+              "enc_seconds": 0.00657,
               "dec_seconds": null
             },
             {
@@ -30515,7 +30517,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn header }",
               "comp_bytes": null,
-              "enc_seconds": 0.014992,
+              "enc_seconds": 0.006619,
               "dec_seconds": null
             },
             {
@@ -30526,7 +30528,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn input }",
               "comp_bytes": null,
-              "enc_seconds": 0.010304,
+              "enc_seconds": 0.00684,
               "dec_seconds": null
             },
             {
@@ -30537,7 +30539,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: quality byte outside model alphabet }",
               "comp_bytes": null,
-              "enc_seconds": 0.015822,
+              "enc_seconds": 0.006681,
               "dec_seconds": null
             },
             {
@@ -30548,7 +30550,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn input }",
               "comp_bytes": null,
-              "enc_seconds": 0.01591,
+              "enc_seconds": 0.006423,
               "dec_seconds": null
             },
             {
@@ -30559,7 +30561,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: gzip input with fastq-nn is not supported; use: gzip -dc input.fastq.gz | ontzip enc --codec fastq-nn - out",
               "comp_bytes": null,
-              "enc_seconds": 0.010408,
+              "enc_seconds": 0.006483,
               "dec_seconds": null
             },
             {
@@ -30570,7 +30572,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.009893,
+              "enc_seconds": 0.006661,
               "dec_seconds": null
             },
             {
@@ -30581,13 +30583,24 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.008154,
+              "enc_seconds": 0.006287,
               "dec_seconds": null
             }
           ],
-          "extra_checks": [],
-          "tested_at": "2026-12-28T10:55:46Z",
-          "build_sha256": "92c47e203a343198eecb6def1f00a6cf306dc999d56c82d17f0cbd0c6a7b4a4e"
+          "extra_checks": [
+            {
+              "name": "payload_magic",
+              "status": "pass",
+              "detail": "payload magic 'FQZ9' (expected 'FQZ9')"
+            },
+            {
+              "name": "expected_bytes",
+              "status": "pass",
+              "detail": "comp_bytes 77,103,847 (expected 77,103,847)"
+            }
+          ],
+          "tested_at": "2026-12-28T13:42:03Z",
+          "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2"
         }
       ]
     },
@@ -30601,14 +30614,14 @@
           "adapter": {
             "type": "binary",
             "label": "ontzip-cli fastq-nn zymo 4t",
-            "path": "~/ontzip",
-            "bench": "~/ontzip/build/ontzip",
+            "path": "/Users/Timothy/ontzip-wt/wave2l",
+            "bench": "/Users/Timothy/ontzip-wt/wave2l/build/ontzip",
             "encode_args": [
               "enc",
               "--codec",
               "fastq-nn",
               "--model",
-              "models/zymo_h320.bin",
+              "models/zymo_fast2_dim2n_h192_all.bin",
               "--threads",
               "4"
             ],
@@ -30621,10 +30634,12 @@
               "fastq_zymo"
             ],
             "ref_path": null,
-            "notes": "build/ontzip container, --codec fastq-nn, models/zymo_h320.bin",
+            "notes": "build/ontzip container, --codec fastq-nn (FQZ9), models/zymo_fast2_dim2n_h192_all.bin",
             "timeout": 3600.0,
             "file_input": false,
-            "decode_output": "raw"
+            "decode_output": "raw",
+            "expected_bytes": 155630021,
+            "expected_magic": "FQZ9"
           },
           "status": "pass",
           "error": null,
@@ -30632,14 +30647,14 @@
             "corpus": "fastq_zymo",
             "raw_bytes": 711760223,
             "source_bytes": 284634034,
-            "comp_bytes": 158086592,
-            "ratio": 4.502344025481933,
-            "ratio_vs_raw": 4.502344025481933,
-            "ratio_vs_source": 1.8004944657166118,
+            "comp_bytes": 155630021,
+            "ratio": 4.573412111793007,
+            "ratio_vs_raw": 4.573412111793007,
+            "ratio_vs_source": 1.8289147053446713,
             "units": 317695885,
             "unit_name": "base",
-            "bits_per_unit": 3.9808281936040815,
-            "bytes_per_unit": 0.4976035242005102,
+            "bits_per_unit": 3.9189685066270217,
+            "bytes_per_unit": 0.4898710633283777,
             "sha256_raw": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
             "sha256_decoded": "4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2",
             "byte_exact": true,
@@ -30648,26 +30663,26 @@
             "runs": 1,
             "enc_timing": "wall",
             "dec_timing": "wall",
-            "enc_seconds": 427.836898,
-            "enc_mb_s": 1.6636251503572,
-            "enc_wall_seconds": 427.836898,
-            "enc_wall_mb_s": 1.6636251503572,
-            "enc_cpu_seconds": 1567.362692,
-            "enc_cpu_mb_s": 0.4541132863713717,
-            "enc_rss_bytes": 3926130688,
-            "dec_seconds": 398.590638,
-            "dec_mb_s": 1.7856922736569072,
-            "dec_wall_seconds": 398.590638,
-            "dec_wall_mb_s": 1.7856922736569072,
-            "dec_cpu_seconds": 1411.945366,
-            "dec_cpu_mb_s": 0.5040989829630561,
-            "dec_rss_bytes": 3050881024,
-            "peak_rss_bytes": 3926130688,
+            "enc_seconds": 220.815146,
+            "enc_mb_s": 3.223330620879917,
+            "enc_wall_seconds": 220.815146,
+            "enc_wall_mb_s": 3.223330620879917,
+            "enc_cpu_seconds": 766.260566,
+            "enc_cpu_mb_s": 0.9288749213802031,
+            "enc_rss_bytes": 3333947392,
+            "dec_seconds": 224.13483,
+            "dec_mb_s": 3.1755895428634444,
+            "dec_wall_seconds": 224.13483,
+            "dec_wall_mb_s": 3.1755895428634444,
+            "dec_cpu_seconds": 769.025926,
+            "dec_cpu_mb_s": 0.9255347562885675,
+            "dec_rss_bytes": 3048226816,
+            "peak_rss_bytes": 3333947392,
             "enc_runs_seconds": [
-              427.836898
+              220.815146
             ],
             "dec_runs_seconds": [
-              398.590638
+              224.13483
             ]
           },
           "edge_cases": [
@@ -30679,7 +30694,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.029736,
+              "enc_seconds": 0.02955,
               "dec_seconds": null
             },
             {
@@ -30689,9 +30704,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 393888,
-              "enc_seconds": 0.034098,
-              "dec_seconds": 0.026544
+              "comp_bytes": 327421,
+              "enc_seconds": 0.039865,
+              "dec_seconds": 0.01438
             },
             {
               "name": "multi_read",
@@ -30700,9 +30715,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 393934,
-              "enc_seconds": 0.032541,
-              "dec_seconds": 0.02097
+              "comp_bytes": 327468,
+              "enc_seconds": 0.038231,
+              "dec_seconds": 0.013941
             },
             {
               "name": "qual_low",
@@ -30711,9 +30726,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 393876,
-              "enc_seconds": 0.033954,
-              "dec_seconds": 0.028259
+              "comp_bytes": 327410,
+              "enc_seconds": 0.037642,
+              "dec_seconds": 0.014037
             },
             {
               "name": "qual_high",
@@ -30722,9 +30737,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 393901,
-              "enc_seconds": 0.03431,
-              "dec_seconds": 0.022679
+              "comp_bytes": 327438,
+              "enc_seconds": 0.03712,
+              "dec_seconds": 0.013914
             },
             {
               "name": "non_uuid_header",
@@ -30734,7 +30749,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn header }",
               "comp_bytes": null,
-              "enc_seconds": 0.021026,
+              "enc_seconds": 0.01075,
               "dec_seconds": null
             },
             {
@@ -30745,7 +30760,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn header }",
               "comp_bytes": null,
-              "enc_seconds": 0.019181,
+              "enc_seconds": 0.011264,
               "dec_seconds": null
             },
             {
@@ -30756,7 +30771,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn input }",
               "comp_bytes": null,
-              "enc_seconds": 0.018908,
+              "enc_seconds": 0.010542,
               "dec_seconds": null
             },
             {
@@ -30767,7 +30782,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: quality byte outside model alphabet }",
               "comp_bytes": null,
-              "enc_seconds": 0.018702,
+              "enc_seconds": 0.010946,
               "dec_seconds": null
             },
             {
@@ -30778,7 +30793,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn input }",
               "comp_bytes": null,
-              "enc_seconds": 0.018526,
+              "enc_seconds": 0.011395,
               "dec_seconds": null
             },
             {
@@ -30789,7 +30804,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: gzip input with fastq-nn is not supported; use: gzip -dc input.fastq.gz | ontzip enc --codec fastq-nn - out",
               "comp_bytes": null,
-              "enc_seconds": 0.018663,
+              "enc_seconds": 0.010619,
               "dec_seconds": null
             },
             {
@@ -30800,7 +30815,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.018369,
+              "enc_seconds": 0.010629,
               "dec_seconds": null
             },
             {
@@ -30811,13 +30826,24 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.018405,
+              "enc_seconds": 0.010952,
               "dec_seconds": null
             }
           ],
-          "extra_checks": [],
-          "tested_at": "2026-12-28T11:26:24Z",
-          "build_sha256": "caa7a77bae80554eee2bc11f51a2d17fb0a096dd09353a051da9d9d7a9245cbc"
+          "extra_checks": [
+            {
+              "name": "payload_magic",
+              "status": "pass",
+              "detail": "payload magic 'FQZ9' (expected 'FQZ9')"
+            },
+            {
+              "name": "expected_bytes",
+              "status": "pass",
+              "detail": "comp_bytes 155,630,021 (expected 155,630,021)"
+            }
+          ],
+          "tested_at": "2026-12-28T13:45:36Z",
+          "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2"
         }
       ]
     },
@@ -30831,14 +30857,14 @@
           "adapter": {
             "type": "binary",
             "label": "ontzip-cli fastq-nn 16s 4t",
-            "path": "~/ontzip",
-            "bench": "~/ontzip/build/ontzip",
+            "path": "/Users/Timothy/ontzip-wt/wave2l",
+            "bench": "/Users/Timothy/ontzip-wt/wave2l/build/ontzip",
             "encode_args": [
               "enc",
               "--codec",
               "fastq-nn",
               "--model",
-              "models/16s_h320.bin",
+              "models/16s_fast2x2_h192_all.bin",
               "--threads",
               "4"
             ],
@@ -30851,10 +30877,12 @@
               "fastq_16s"
             ],
             "ref_path": null,
-            "notes": "build/ontzip container, --codec fastq-nn, models/16s_h320.bin",
+            "notes": "build/ontzip container, --codec fastq-nn (FQZ9), models/16s_fast2x2_h192_all.bin",
             "timeout": 5400.0,
             "file_input": false,
-            "decode_output": "raw"
+            "decode_output": "raw",
+            "expected_bytes": 287299511,
+            "expected_magic": "FQZ9"
           },
           "status": "pass",
           "error": null,
@@ -30862,14 +30890,14 @@
             "corpus": "fastq_16s",
             "raw_bytes": 1039248644,
             "source_bytes": 1039248644,
-            "comp_bytes": 290276587,
-            "ratio": 3.58020140287787,
-            "ratio_vs_raw": 3.58020140287787,
-            "ratio_vs_source": 3.58020140287787,
+            "comp_bytes": 287299511,
+            "ratio": 3.6173004276363003,
+            "ratio_vs_raw": 3.6173004276363003,
+            "ratio_vs_source": 3.6173004276363003,
             "units": 512598331,
             "unit_name": "base",
-            "bits_per_unit": 4.53027752054854,
-            "bytes_per_unit": 0.5662846900685675,
+            "bits_per_unit": 4.48381500485221,
+            "bytes_per_unit": 0.5604768756065263,
             "sha256_raw": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
             "sha256_decoded": "d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd",
             "byte_exact": true,
@@ -30878,26 +30906,26 @@
             "runs": 1,
             "enc_timing": "wall",
             "dec_timing": "wall",
-            "enc_seconds": 677.546411,
-            "enc_mb_s": 1.5338412652576832,
-            "enc_wall_seconds": 677.546411,
-            "enc_wall_mb_s": 1.5338412652576832,
-            "enc_cpu_seconds": 2432.941173,
-            "enc_cpu_mb_s": 0.42715732527084826,
-            "enc_rss_bytes": 5246025728,
-            "dec_seconds": 649.084023,
-            "dec_mb_s": 1.601100330684148,
-            "dec_wall_seconds": 649.084023,
-            "dec_wall_mb_s": 1.601100330684148,
-            "dec_cpu_seconds": 2274.286011,
-            "dec_cpu_mb_s": 0.456956002443617,
-            "dec_rss_bytes": 3324706816,
-            "peak_rss_bytes": 5246025728,
+            "enc_seconds": 420.526333,
+            "enc_mb_s": 2.471304556980663,
+            "enc_wall_seconds": 420.526333,
+            "enc_wall_mb_s": 2.471304556980663,
+            "enc_cpu_seconds": 1396.439547,
+            "enc_cpu_mb_s": 0.7442131284756576,
+            "enc_rss_bytes": 5404147712,
+            "dec_seconds": 441.351554,
+            "dec_mb_s": 2.3546957825431343,
+            "dec_wall_seconds": 441.351554,
+            "dec_wall_mb_s": 2.3546957825431343,
+            "dec_cpu_seconds": 1434.641597,
+            "dec_cpu_mb_s": 0.7243960067609835,
+            "dec_rss_bytes": 3345580032,
+            "peak_rss_bytes": 5404147712,
             "enc_runs_seconds": [
-              677.546411
+              420.526333
             ],
             "dec_runs_seconds": [
-              649.084023
+              441.351554
             ]
           },
           "edge_cases": [
@@ -30909,7 +30937,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.033859,
+              "enc_seconds": 0.059852,
               "dec_seconds": null
             },
             {
@@ -30919,9 +30947,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 385534,
-              "enc_seconds": 0.028924,
-              "dec_seconds": 0.015394
+              "comp_bytes": 325694,
+              "enc_seconds": 0.10214,
+              "dec_seconds": 0.037056
             },
             {
               "name": "multi_read",
@@ -30930,9 +30958,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 385576,
-              "enc_seconds": 0.027829,
-              "dec_seconds": 0.015468
+              "comp_bytes": 325740,
+              "enc_seconds": 0.07111,
+              "dec_seconds": 0.066055
             },
             {
               "name": "qual_low",
@@ -30941,9 +30969,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 385528,
-              "enc_seconds": 0.026995,
-              "dec_seconds": 0.015096
+              "comp_bytes": 325686,
+              "enc_seconds": 0.077855,
+              "dec_seconds": 0.03266
             },
             {
               "name": "qual_high",
@@ -30952,9 +30980,9 @@
               "status": "pass",
               "mode": "roundtrip",
               "detail": "",
-              "comp_bytes": 385546,
-              "enc_seconds": 0.027079,
-              "dec_seconds": 0.016939
+              "comp_bytes": 325706,
+              "enc_seconds": 0.064376,
+              "dec_seconds": 0.036217
             },
             {
               "name": "non_uuid_header",
@@ -30964,7 +30992,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn header }",
               "comp_bytes": null,
-              "enc_seconds": 0.014697,
+              "enc_seconds": 0.031421,
               "dec_seconds": null
             },
             {
@@ -30975,7 +31003,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn header }",
               "comp_bytes": null,
-              "enc_seconds": 0.016402,
+              "enc_seconds": 0.033663,
               "dec_seconds": null
             },
             {
@@ -30986,7 +31014,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn input }",
               "comp_bytes": null,
-              "enc_seconds": 0.014977,
+              "enc_seconds": 0.036811,
               "dec_seconds": null
             },
             {
@@ -30997,7 +31025,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: quality byte outside model alphabet }",
               "comp_bytes": null,
-              "enc_seconds": 0.014667,
+              "enc_seconds": 0.030309,
               "dec_seconds": null
             },
             {
@@ -31008,7 +31036,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 1: ontzip: codec error: CodecError.Invalid { reason: fastq-nn input }",
               "comp_bytes": null,
-              "enc_seconds": 0.014431,
+              "enc_seconds": 0.033188,
               "dec_seconds": null
             },
             {
@@ -31019,7 +31047,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: gzip input with fastq-nn is not supported; use: gzip -dc input.fastq.gz | ontzip enc --codec fastq-nn - out",
               "comp_bytes": null,
-              "enc_seconds": 0.015289,
+              "enc_seconds": 0.032742,
               "dec_seconds": null
             },
             {
@@ -31030,7 +31058,7 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.013565,
+              "enc_seconds": 0.033747,
               "dec_seconds": null
             },
             {
@@ -31041,13 +31069,24 @@
               "mode": "clean-reject",
               "detail": "encode exit 2: ontzip: fastq-nn requires FASTQ input (detected format: generic)",
               "comp_bytes": null,
-              "enc_seconds": 0.01553,
+              "enc_seconds": 0.031829,
               "dec_seconds": null
             }
           ],
-          "extra_checks": [],
-          "tested_at": "2026-12-28T11:40:16Z",
-          "build_sha256": "caa7a77bae80554eee2bc11f51a2d17fb0a096dd09353a051da9d9d7a9245cbc"
+          "extra_checks": [
+            {
+              "name": "payload_magic",
+              "status": "pass",
+              "detail": "payload magic 'FQZ9' (expected 'FQZ9')"
+            },
+            {
+              "name": "expected_bytes",
+              "status": "pass",
+              "detail": "comp_bytes 287,299,511 (expected 287,299,511)"
+            }
+          ],
+          "tested_at": "2026-12-28T13:53:03Z",
+          "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2"
         }
       ]
     }
@@ -31071,8 +31110,8 @@
   "probe_failures": {},
   "build": {
     "path": "build/ontzip",
-    "sha256": "caa7a77bae80554eee2bc11f51a2d17fb0a096dd09353a051da9d9d7a9245cbc",
-    "size": 8405591,
-    "mtime": "2026-12-28T11:04:05Z"
+    "sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+    "size": 8488147,
+    "mtime": "2026-12-28T13:40:25Z"
   }
 }

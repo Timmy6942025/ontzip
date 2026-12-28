@@ -63,6 +63,13 @@ def main():
     os.makedirs(gdir, exist_ok=True)
     manifest_path = os.path.join(gdir, "manifest.json")
     build_sha = common.sha256(common.read_file(args.bin)) if os.path.exists(args.bin) else None
+    old_manifest = {}
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path) as f:
+                old_manifest = {fx["name"]: fx for fx in json.load(f).get("fixtures", [])}
+        except (OSError, json.JSONDecodeError, KeyError):
+            old_manifest = {}
     entries = []
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -153,7 +160,12 @@ def main():
     for name, rel, note in LEGACY_SOURCES:
         src = os.path.join(common.ROOT, rel)
         if not os.path.exists(src):
-            print(f"skip legacy {name}: missing {rel}")
+            existing = os.path.join(gdir, name + ".ontz")
+            if os.path.exists(existing) and name in old_manifest:
+                entries.append(old_manifest[name])
+                print(f"keep legacy {name}: source missing, reusing existing fixture")
+            else:
+                print(f"skip legacy {name}: missing {rel}")
             continue
         container = common.read_file(src)
         try:

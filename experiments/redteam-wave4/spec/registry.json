@@ -94,7 +94,7 @@
         "FQZR"
       ],
       "input_format": "fastq",
-      "notes": "FQZ2 is decode-only legacy; FQZ6 is codec 12"
+      "notes": "FQZ2 is decode-only legacy; FQZ9 is codec 12 (FQZ6 archives are not decodable)"
     },
     {
       "id": 3,
@@ -235,13 +235,14 @@
       "status": "stable",
       "cli": [
         "fastq-nn",
-        "fqz6"
+        "fqz9"
       ],
       "payload_magics": [
-        "FQZ6"
+        "FQZ9"
       ],
       "input_format": "fastq_nn",
-      "notes": "FQZ6 neural-quality FASTQ archive; requires 4-line FASTQ with lowercase UUID headers, plus line exactly +, quality bytes in model alphabet; sequential"
+      "model": "models/gm_fast2_dim2n_h192_all.bin",
+      "notes": "FQZ9 neural-quality FASTQ archive (160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); requires 4-line FASTQ with lowercase UUID headers, plus line exactly +, quality bytes in model alphabet; sequential; FQZ6 archives are not decodable"
     },
     {
       "id": 13,

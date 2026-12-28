@@ -1,14 +1,15 @@
 # ONTZ codec conformance leaderboard
 
-Generated: 2026-12-28T12:02:33Z  
+Generated: 2026-12-28T14:07:27Z  
 Host: macOS arm64 (Apple M4 Pro), Blood v0.0.25  
 Runner: `tools/conformance.sh` (`tools/conformance.py`) — stdio-v1 bench protocol  
-Build: `build/ontzip` sha256 `caa7a77bae80554e…` (8,405,591 B, mtime 2026-12-28T11:04:05Z)  
+Build: `build/ontzip` sha256 `4014baefe001cd48…` (8,488,147 B, mtime 2026-12-28T13:40:25Z)  
 Entries measured on another build (`03a1caf346a0b3d6…`, 18 entries): fq-* (6), sig-* (7), integrated-* (4), integrated-cli-fastq-cons-* (1)  
 Entries measured on another build (`23c5cdbe2de109de…`, 3 entries): integrated-cli-* (3)  
 Entries measured on another build (`76d9c1927a3fafd9…`, 5 entries): integrated-cli-fastq-cons-* (5)  
-Entries measured on another build (`92c47e203a343198…`, 63 entries): integrated-cli-signal-* (11), integrated-cli-fastq-* (19), integrated-cli-* (33)  
+Entries measured on another build (`92c47e203a343198…`, 62 entries): integrated-cli-signal-* (11), integrated-cli-fastq-* (18), integrated-cli-* (33)  
 Entries measured on another build (`a3fb584c0a5e37fc…`, 6 entries): integrated-cli-* (6)  
+Entries measured on another build (`caa7a77bae80554e…`, 12 entries): integrated-cli-* (12)  
 Entries measured on another build (`db0f86ea79f4c972…`, 2 entries): integrated-cli-* (2)  
 Entries measured on another build (`e60ffde9936d7d54…`, 3 entries): integrated-cli-* (3)  
 Entries measured on another build (`eac2a34bf6e68977…`, 8 entries): integrated-cli-* (7), integrated-cli-signal-* (1)  
@@ -20,7 +21,7 @@ Entries measured on another build (`eac2a34bf6e68977…`, 8 entries): integrated
 - Round-trip = decoded bytes are byte-identical to the expected raw bytes and SHA-256 matches. For `bam`, raw = uncompressed BAM stream (`BAM\1` + header + records); the original BGZF `.bam` is also encoded and its decoded output checked against the same raw stream (`BGZF` column/check). For `vcf`, raw = raw VCF text (`gzip -dc` of the BGZF `.vcf.gz`); the original BGZF `.vcf.gz` is also encoded and its decoded output checked against the same raw text. For `bed`, raw = plain BED; `.bed.gz`/BGZF input is also encoded and must decode to the same plain BED. For `cram`, the input is the BGZF `.bam` file + `--ref`; decoded SAM is compared to `samtools view -h --no-PG -T ref` after stripping regenerated MD/NM tags and sorting optional tags. Ratio for `bam`/`vcf`/`cram` is vs the original BGZF file size; for other corpora ratio is vs raw bytes.
 - For `ref`, the FASTQ bytes are the round-trip payload and the reference FASTA is passed via `--ref {ref}` to both encode and decode. Extra checks: decode without `--ref` and decode with a wrong reference must fail cleanly (or round-trip via raw fallback).
 - Per-adapter timeout: `fastq-cons` (FQZ5) uses 3600 s per process at 1 thread and 2400 s at 4 threads (consensus encoding on high-coverage corpora is slow); every other adapter uses the runner timeout (default 600 s).
-- Edge cases: signal (9), FASTQ (18: adds identical/near-identical/high-coverage reads, homopolymer, quality extremes, zero-length seq), POD5 (15: valid tiny .pod5 files incl. 100k-read skeleton + empty/truncated/corrupt), BAM (17: header-only, unmapped, aux tags, multi-record, zero-seq, truncated/corrupt, BGZF-wrapped), VCF (19: header-only, SNV/indel/symbolic records, no-header, CRLF, no-final-newline, 64 KB/100 KB INFO, 70 KB ID/sample, lowercase, 2 samples, truncated, garbage, BGZF-wrapped/truncated/corrupt), table (11: zero rows/cols, mixed string/int64/double/bool/binary columns, 1000 rows, 100 KB string, bad magic, truncated, trailing garbage), ref (16: mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement, long read), BED (12: BED3/6/12/18, CRLF, no final newline, header-only, malformed, binary, gzip/BGZF), CRAM (17: empty/header-only/one/multi-record, unmapped, aux tags, 100k read, zero-seq, truncated/corrupt BAM, BGZF-wrapped/truncated/corrupt), FASTQ-NN (13: UUID FASTQ, quality alphabet bounds, non-UUID/uppercase UUID, plus text, CRLF, gzip, truncated, garbage), FAST5 (6: valid fixture, empty/truncated/bad magic/trailing/flip), SLOW5 (6: valid fixture, empty/truncated/bad magic/trailing/flip). `allow_reject` cases pass on byte-exact round-trip or a clean rejection (no signal/trap).
+- Edge cases: signal (9), FASTQ (18: adds identical/near-identical/high-coverage reads, homopolymer, quality extremes, zero-length seq), POD5 (15: valid tiny .pod5 files incl. 100k-read skeleton + empty/truncated/corrupt), BAM (17: header-only, unmapped, aux tags, multi-record, zero-seq, truncated/corrupt, BGZF-wrapped), VCF (19: header-only, SNV/indel/symbolic records, no-header, CRLF, no-final-newline, 64 KB/100 KB INFO, 70 KB ID/sample, lowercase, 2 samples, truncated, garbage, BGZF-wrapped/truncated/corrupt), table (11: zero rows/cols, mixed string/int64/double/bool/binary columns, 1000 rows, 100 KB string, bad magic, truncated, trailing garbage), ref (16: mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement, long read), BED (12: BED3/6/12/18, CRLF, no final newline, header-only, malformed, binary, gzip/BGZF), CRAM (17: empty/header-only/one/multi-record, unmapped, aux tags, 100k read, zero-seq, truncated/corrupt BAM, BGZF-wrapped/truncated/corrupt), FASTQ-NN (13: FQZ9 UUID FASTQ, quality alphabet bounds, non-UUID/uppercase UUID, plus text, CRLF, gzip, truncated, garbage), FAST5 (6: valid fixture, empty/truncated/bad magic/trailing/flip), SLOW5 (6: valid fixture, empty/truncated/bad magic/trailing/flip). `allow_reject` cases pass on byte-exact round-trip or a clean rejection (no signal/trap).
 
 Signal corpus `signal`: 138,208,120 B, 242 reads, 69,097,518 samples, sha256 `b647f6ca126712cd…`  
 FASTQ corpus `fastq`: 246,637,171 B raw (111,565,984 B source), 3,886 records, 123,012,560 bases, sha256 `417e1b94156214b5…`  
@@ -84,7 +85,7 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | zstd -3 | 113,685,781 | 2.17x | 7.393 | — | — | — | — | — | baseline |
 | — | _baseline_ | zstd -19 | 98,851,859 | 2.50x | 6.429 | — | — | — | — | — | baseline |
 | — | _baseline_ | zstd --ultra -22 | 96,890,094 | 2.55x | 6.301 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-fastq-nn-gm-4t | ontzip-cli fastq-nn gm 4t | 77,691,641 | 3.17x | 5.053 | 0.6 | 0.7 | 1.30 GB | PASS | 13/13 | PASS |
+| 1 | integrated-cli-fastq-nn-gm-4t | ontzip-cli fastq-nn gm 4t | 77,103,847 | 3.20x | 5.014 | 2.4 | 2.3 | 1.31 GB | PASS | 13/13 +2/2 | PASS |
 | 2 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 81,856,090 | 3.01x | 5.323 | 3.5 | 3.4 | 1.34 GB | PASS | 18/18 | PASS |
 | 3 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 81,856,090 | 3.01x | 5.323 | 3.9 | 3.6 | 1.32 GB | PASS | 18/18 | PASS |
 | 4 | fq-cm | fq_cm | 81,940,054 | 3.01x | 5.329 | 3.2 | 2.9 | 1.30 GB | PASS | 18/18 | PASS |
@@ -112,7 +113,7 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | gzip -9 | 273,403,797 | 2.60x | 6.885 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF -l 9 | 282,121,447 | 2.52x | 7.104 | — | — | — | — | — | baseline |
 | — | _baseline_ | gzip (original .fastq.gz) | 284,634,034 | 2.50x | 7.167 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-fastq-nn-zymo-4t | ontzip-cli fastq-nn zymo 4t | 158,086,592 | 4.50x | 3.981 | 1.7 | 1.8 | 3.93 GB | PASS | 13/13 | PASS |
+| 1 | integrated-cli-fastq-nn-zymo-4t | ontzip-cli fastq-nn zymo 4t | 155,630,021 | 4.57x | 3.919 | 3.2 | 3.2 | 3.33 GB | PASS | 13/13 +2/2 | PASS |
 | 2 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 168,120,059 | 4.23x | 4.233 | 5.5 | 5.1 | 1.15 GB | PASS | 18/18 | PASS |
 | 3 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 168,120,059 | 4.23x | 4.233 | 6.0 | 5.3 | 1.21 GB | PASS | 18/18 | PASS |
 | 4 | integrated-fastq | src/fastq | 173,643,218 | 4.10x | 4.373 | 30.7* | 120.6* | 1.92 GB | PASS | 18/18 | PASS |
@@ -133,7 +134,7 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | BGZF -l 9 | 492,040,937 | 2.11x | 7.679 | — | — | — | — | — | baseline |
 | — | _baseline_ | gzip -9 | 503,139,806 | 2.07x | 7.852 | — | — | — | — | — | baseline |
 | — | _baseline_ | raw FASTQ (uncompressed) | 1,039,248,644 | 1.00x | 16.219 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-fastq-nn-16s-4t | ontzip-cli fastq-nn 16s 4t | 290,276,587 | 3.58x | 4.530 | 1.5 | 1.6 | 5.25 GB | PASS | 13/13 | PASS |
+| 1 | integrated-cli-fastq-nn-16s-4t | ontzip-cli fastq-nn 16s 4t | 287,299,511 | 3.62x | 4.484 | 2.5 | 2.4 | 5.40 GB | PASS | 13/13 +2/2 | PASS |
 | 2 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 304,824,907 | 3.41x | 4.757 | 4.5 | 4.2 | 1.31 GB | PASS | 18/18 | PASS |
 | 3 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 304,824,907 | 3.41x | 4.757 | 4.6 | 4.2 | 1.33 GB | PASS | 18/18 | PASS |
 | 4 | integrated-fastq | src/fastq | 337,237,778 | 3.08x | 5.263 | 50.1* | 49.4* | 5.24 GB | PASS | 18/18 | PASS |

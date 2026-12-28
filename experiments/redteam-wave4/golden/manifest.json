@@ -1,7 +1,7 @@
 {
  "schema": 1,
- "updated": "2026-12-28T09:20:18Z",
- "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
+ "updated": "2026-12-28T13:42:29Z",
+ "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
  "fixtures": [
   {
    "name": "golden_store",
@@ -20,8 +20,8 @@
    "note": "blocks=2 magic=unknown",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_signal",
@@ -40,8 +40,8 @@
    "note": "blocks=1 magic=signal:edge",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_fastq",
@@ -60,8 +60,8 @@
    "note": "blocks=1 magic=fastq:fqz1",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_delta",
@@ -80,8 +80,8 @@
    "note": "blocks=2 magic=unknown",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_pod5",
@@ -91,17 +91,17 @@
    "payload_magic": "pod5:meta",
    "input_kind": "pod5",
    "raw_bytes": 14664,
-   "raw_sha256": "0c53b6b9a4aea2aa6e98c04449ee449424e44c471986cfe44a5521b8133bf99b",
+   "raw_sha256": "5a585761e26d362f3f1eecef7961a72b0b6fd5df2a10a46a84a7d6d9f7cda55f",
    "container_bytes": 15075,
-   "container_sha256": "8170da7ea34db7487d81b96d5dfab4b15e12c320461170be62ae196c62e36d6f",
+   "container_sha256": "59a74eac1d456f53a9c4389691d78bddbe67395005de3dfc739dd121c250199a",
    "legacy": false,
    "stream_mode": false,
    "source": null,
    "note": "blocks=2 magic=pod5:meta",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_bam",
@@ -120,8 +120,8 @@
    "note": "blocks=1 magic=bam:bamz",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_vcf",
@@ -140,8 +140,8 @@
    "note": "blocks=1 magic=vcf:vcf3",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_bam2",
@@ -160,8 +160,8 @@
    "note": "blocks=1 magic=bam:bamz",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_fast5",
@@ -180,8 +180,8 @@
    "note": "blocks=1 magic=fast5:f5z2",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_slow5",
@@ -200,8 +200,8 @@
    "note": "blocks=1 magic=slow5:b5z2",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_bed",
@@ -220,8 +220,8 @@
    "note": "blocks=1 magic=bed:bedz",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_cram",
@@ -240,28 +240,28 @@
    "note": "blocks=2 magic=cram:cram",
    "ref_required": true,
    "decode_output": "sam",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_fastq_nn",
    "file": "golden_fastq_nn.ontz",
    "codec_alias": "fastq-nn",
    "codec_id": 12,
-   "payload_magic": "fastq:fqz6",
+   "payload_magic": "fastq:fqz9",
    "input_kind": "fastq_nn",
    "raw_bytes": 720,
    "raw_sha256": "145fc2819c6a560b3c6811ffb528eb24cccb6ad86874ef8cfc35569636430b5e",
-   "container_bytes": 426088,
-   "container_sha256": "fe08abf7499c5af4fec61d604fe8592ba398ebac97de2a32069b255f876b845c",
+   "container_bytes": 364397,
+   "container_sha256": "9292dea872bf4cb80ca1432a89c1ba258aca7c859bdf37b243adbb6d7ef06544",
    "legacy": false,
    "stream_mode": false,
    "source": null,
-   "note": "blocks=392 magic=fastq:fqz6",
+   "note": "blocks=335 magic=fastq:fqz9",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_signal_sf",
@@ -280,8 +280,8 @@
    "note": "blocks=1 magic=signal:sf01",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_fast5_sf",
@@ -300,8 +300,8 @@
    "note": "blocks=1 magic=fast5:f5z3",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_slow5_sf",
@@ -320,8 +320,8 @@
    "note": "blocks=1 magic=slow5:b5z3",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_blow5",
@@ -340,8 +340,8 @@
    "note": "blocks=1 magic=slow5:b5z2",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_blow5_sf",
@@ -360,8 +360,8 @@
    "note": "blocks=1 magic=slow5:b5z3",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_store_stream",
@@ -380,8 +380,8 @@
    "note": "flags=0 no-index stream-mode container",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_fastq_stream",
@@ -400,8 +400,8 @@
    "note": "flags=0 no-index stream-mode container",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_bam_stream",
@@ -420,8 +420,8 @@
    "note": "flags=0 no-index stream-mode container",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "golden_vcf_stream",
@@ -440,8 +440,8 @@
    "note": "flags=0 no-index stream-mode container",
    "ref_required": false,
    "decode_output": "",
-   "build_sha256": "586018d1725cceed26e01e94cb519d2808032b82f133f79d20445ff640da9c28",
-   "created": "2026-12-28T09:20:18Z"
+   "build_sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
+   "created": "2026-12-28T13:42:29Z"
   },
   {
    "name": "legacy_skal",
