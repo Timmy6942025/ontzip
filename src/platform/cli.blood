@@ -36,7 +36,7 @@ fn write_text_file(path: str, text: str) -> () needs { std.sys.Fs } fails { std.
     std.sys.Fs.write_all(fd, text)?
 }
 
-pub fn cmd_verify(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_verify(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let json = false
     let ref_path = ""
     let path = ""
@@ -136,7 +136,7 @@ pub fn cmd_codecs(args: [str]) -> u8 needs { std.sys.Stdio } fails { ontzip.io.U
     0
 }
 
-pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     if args.len() == 0 {
         fail ontzip.io.UsageError { msg: "index needs build|show" }
     }
@@ -255,7 +255,7 @@ pub struct IndexShowDoc {
     pub read_ids: u64
 }
 
-pub fn cmd_get_block(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_get_block(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let ref_path = ""
     let container = ""
     let out_path = "-"
@@ -297,7 +297,7 @@ pub fn cmd_get_block(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzi
     0
 }
 
-pub fn cmd_get_range(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_get_range(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let ref_path = ""
     let container = ""
     let off_s = ""
@@ -338,7 +338,7 @@ pub fn cmd_get_range(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzi
     0
 }
 
-pub fn cmd_get_record(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_get_record(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let ref_path = ""
     let index_path = ""
     let container = ""
@@ -387,7 +387,7 @@ pub fn cmd_get_record(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontz
     0
 }
 
-pub fn cmd_get_read(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_get_read(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let ref_path = ""
     let index_path = ""
     let container = ""
@@ -436,7 +436,7 @@ pub fn cmd_get_read(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip
     0
 }
 
-pub fn cmd_recover(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_recover(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let rebuild = false
     let json = false
     let ref_path = ""
@@ -498,7 +498,7 @@ pub fn cmd_recover(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.
     if rep.blocks_recovered > 0 || rep.blocks_seen == 0 { 0 } else { 1 }
 }
 
-pub fn cmd_bam2sam(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_bam2sam(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let ref_path = ""
     let input = "-"
     let output = "-"
@@ -597,7 +597,7 @@ pub struct RandomAccessReport {
     pub record_errors: u64
 }
 
-pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let samples: u64 = 32
     let seed: u64 = 42
     let range_len: u64 = 4096
@@ -781,7 +781,7 @@ pub struct RecoveryBenchReport {
     pub variants: Vec<RecoveryVariantResult>
 }
 
-fn try_rebuild_ok(data: [u8], refs: ontzip.platform.index.Refs, expected_blocks: u64) -> bool needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+fn try_rebuild_ok(data: [u8], refs: ontzip.platform.index.Refs, expected_blocks: u64) -> bool needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let res: Option<(std.bytes.Bytes, ontzip.platform.recovery.RecoveryReport)> = try {
         .Some(ontzip.platform.recovery.rebuild_mem(data, refs)?)
     } catch { ontzip.codec.CodecError.Unsupported { .. } => .None, ontzip.codec.CodecError.Invalid { .. } => .None, ontzip.codec.CodecError.Truncated => .None, ontzip.codec.CodecError.TooLarge => .None, ontzip.codec.CodecError.ChecksumMismatch => .None, ontzip.codec.CodecError.BadMagic => .None, ontzip.codec.CodecError.BadVersion { .. } => .None, ontzip.codec.CodecError.BadHeader { .. } => .None }
@@ -800,7 +800,7 @@ fn try_rebuild_ok(data: [u8], refs: ontzip.platform.index.Refs, expected_blocks:
     false
 }
 
-fn variant_result(name: str, data: [u8], refs: ontzip.platform.index.Refs, orig_offsets: Vec<u64>, orig_raw: Vec<std.bytes.Bytes>, try_rebuild: bool) -> RecoveryVariantResult needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+fn variant_result(name: str, data: [u8], refs: ontzip.platform.index.Refs, orig_offsets: Vec<u64>, orig_raw: Vec<std.bytes.Bytes>, try_rebuild: bool) -> RecoveryVariantResult needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let t0 = std.perf.now_ns()
     let (out, rep) = ontzip.platform.recovery.recover_mem(data, refs)
     let t1 = std.perf.now_ns()
@@ -843,7 +843,7 @@ fn variant_result(name: str, data: [u8], refs: ontzip.platform.index.Refs, orig_
     }
 }
 
-pub fn cmd_bench_recovery(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_bench_recovery(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let json = false
     let ref_path = ""
     let container = ""

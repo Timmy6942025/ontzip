@@ -393,7 +393,7 @@ pub fn load_index_bytes(data: [u8]) -> ContainerIndex fails { ontzip.codec.Codec
 
 /// Decode one block payload with the right codec decoder for its container
 /// codec ID. FQZ5 sequential replay is handled by Reader.decode_block.
-pub fn decode_payload_at(header: ontzip.container.BlockHeader, comp: [u8], refs: Refs) -> ontzip.container.DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.codec.CodecError } {
+pub fn decode_payload_at(header: ontzip.container.BlockHeader, comp: [u8], refs: Refs) -> ontzip.container.DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     let codec: u8 = header.codec
     if codec == ontzip.codec.CODEC_SIGNAL && comp.len() >= 4 && comp[0] == 'P' && comp[1] == '5' && ((comp[2] == 'M' && comp[3] == 'D') || (comp[2] == 'S' && comp[3] == 'G') || (comp[2] == 'F' && comp[3] == 'B')) {
         return ontzip.pod5.container.decode_pod5_block(header, comp)?
@@ -559,7 +559,7 @@ pub fn Reader.read_frame(r: Reader, seq: u64) -> (ontzip.container.BlockHeader, 
 
 /// Decode one block by sequence number. FQZ5 containers replay blocks 0..seq
 /// because SMix state crosses block boundaries; all other codecs are independent.
-pub fn Reader.decode_block(r: Reader, seq: u64) -> ontzip.container.DecodedBlock needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn Reader.decode_block(r: Reader, seq: u64) -> ontzip.container.DecodedBlock needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     if seq >= r.entries.len() {
         fail .Invalid { reason: "block out of range" }
     }
@@ -587,7 +587,7 @@ pub fn Reader.decode_block(r: Reader, seq: u64) -> ontzip.container.DecodedBlock
 
 /// Decode a raw byte range [offset, offset+length) of the container's raw
 /// stream, decoding only the blocks that overlap the range.
-pub fn Reader.read_range(r: Reader, offset: u64, length: u64) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn Reader.read_range(r: Reader, offset: u64, length: u64) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     if r.pod5 {
         fail .Invalid { reason: "range access not supported for pod5 containers; use block or record access" }
     }
@@ -810,7 +810,7 @@ fn count_vcf_records(raw: [u8]) -> u64 {
 
 /// Build a sidecar record index for a container. Supports ONTR, FASTQ, POD5
 /// (P5SG ONTR records), BAM (counts only), and VCF (counts only).
-pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let t0 = std.perf.now_ns()
     let r = Reader.open(container_path, ref_path)?
     defer r.close()
@@ -1075,7 +1075,7 @@ pub fn RecordIndex.find_read(ri: RecordIndex, id: [u8; 16]) -> Option<u64> {
 
 /// Decode one record by ordinal. Requires a full-directory sidecar index
 /// (ONTR, FASTQ, POD5).
-pub fn Reader.read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn Reader.read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     if ri.dir_mode != DIR_FULL {
         fail .Invalid { reason: "record directory not available (counts-only index)" }
     }
@@ -1110,7 +1110,7 @@ pub fn Reader.read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes
 }
 
 /// Decode one record by 16-byte read id (ONTR containers with read-id table).
-pub fn Reader.read_read(r: Reader, ri: RecordIndex, id: [u8; 16]) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn Reader.read_read(r: Reader, ri: RecordIndex, id: [u8; 16]) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let ord = ri.find_read(id) ?? { fail .Invalid { reason: "read id not found in index" } }
     r.read_record(ri, ord)?
 }

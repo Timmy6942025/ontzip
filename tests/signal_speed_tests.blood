@@ -64,7 +64,7 @@ priv fn is_reject(e: ontzip.codec.CodecError) -> bool {
     }
 }
 
-priv fn speed_roundtrip(raw: [u8], rice: bool) -> bool needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+priv fn speed_roundtrip(raw: [u8], rice: bool) -> bool needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     let comp = std.bytes.Bytes.new()
     if rice {
         ontzip.signal.codec.encode_speed_rice_into(raw, mut comp)?
@@ -81,7 +81,7 @@ priv fn speed_roundtrip(raw: [u8], rice: bool) -> bool needs { ontzip.bam.zstd.Z
 }
 
 test "speed full ontr roundtrip both modes" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(2)
     let a = synth(1000, 7)
     let b = synth(300, 11)
@@ -93,7 +93,7 @@ test "speed full ontr roundtrip both modes" {
 }
 
 test "speed headerless block roundtrip both modes" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = std.bytes.Bytes.with_capacity(1024)
     let a = synth(500, 3)
     let b = synth(77, 5)
@@ -105,7 +105,7 @@ test "speed headerless block roundtrip both modes" {
 }
 
 test "speed headerless block with ONTR read_id roundtrip" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = std.bytes.Bytes.with_capacity(1024)
     let a = synth(200, 13)
     ontr_push_readid_ontr(mut raw, a.view_of())
@@ -115,7 +115,7 @@ test "speed headerless block with ONTR read_id roundtrip" {
 }
 
 test "speed edge cases roundtrip both modes" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let empty = ontr_new(0)
     assert speed_roundtrip(empty.view_of(), false)?
     assert speed_roundtrip(empty.view_of(), true)?
@@ -158,7 +158,7 @@ test "speed edge cases roundtrip both modes" {
 }
 
 test "speed long read roundtrip both modes" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(1)
     let s = synth(100_000, 99)
     ontr_push(mut raw, s.view_of())
@@ -168,6 +168,7 @@ test "speed long read roundtrip both modes" {
 }
 
 test "speed rejects corrupt and empty input" {
+    provide { ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(1)
     let s = synth(100, 41)
     ontr_push(mut raw, s.view_of())
@@ -210,9 +211,12 @@ test "speed rejects corrupt and empty input" {
         e => is_reject(e)
     }
     assert r4
+
+    }
 }
 
 test "speed rejects corrupt freq table and n_records" {
+    provide { ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(1)
     let s = synth(200, 77)
     ontr_push(mut raw, s.view_of())
@@ -281,4 +285,6 @@ test "speed rejects corrupt freq table and n_records" {
         e => is_reject(e)
     }
     assert r5
+
+    }
 }

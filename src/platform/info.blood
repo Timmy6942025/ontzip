@@ -308,7 +308,7 @@ fn pod5_meta_stats(raw: [u8]) -> (u64, u64) {
 /// Inspect a container file. `deep` decodes every block and verifies payload
 /// checksums, computing format statistics. `index_path` may be "" to auto-detect
 /// `<path>.oidx`; `ref_path` is required for deep inspection of --ref containers.
-pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoDoc needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoDoc needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let r = ontzip.platform.index.Reader.open(path, ref_path)?
     defer r.close()
     let fmt = container_format(r)?
@@ -533,7 +533,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
     }
 }
 
-pub fn info_json(path: str, deep: bool, ref_path: str, index_path: str) -> str needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn info_json(path: str, deep: bool, ref_path: str, index_path: str) -> str needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let doc = info_file(path, deep, ref_path, index_path)?
     std.json.encode(doc)
 }

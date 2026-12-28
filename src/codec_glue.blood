@@ -55,7 +55,7 @@ pub fn signal_encode(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.C
     signal_encode_mode(0, raw, mut out)?
 }
 
-pub fn signal_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+pub fn signal_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     ontzip.signal.codec.decode_into(comp, raw_len, mut out)?
 }
 

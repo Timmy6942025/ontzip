@@ -1118,7 +1118,7 @@ priv fn encode_ref_block(seq: u32, raw: [u8], flags: u8, r: ontzip.fastq.refref.
     }
 }
 
-priv fn decode_ref_block_slice(header: ontzip.container.BlockHeader, comp: [u8], r: ontzip.fastq.refref.Reference) -> ontzip.container.DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+priv fn decode_ref_block_slice(header: ontzip.container.BlockHeader, comp: [u8], r: ontzip.fastq.refref.Reference) -> ontzip.container.DecodedBlock needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     let codec: u8 = header.codec
     let raw_len = header.raw_len.to_u64()
     if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
@@ -2038,7 +2038,7 @@ pub fn FrameReader.read_payload(mut r: FrameReader, mut out: std.bytes.Bytes, ne
 }
 
 /// Decode one block from a borrowed compressed payload into a reusable raw buffer.
-fn decode_block_slice_hw_into(header: ontzip.container.BlockHeader, comp: [u8], move raw_in: std.bytes.Bytes, has_ref: bool, r: ontzip.fastq.refref.Reference) -> ontzip.container.DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+fn decode_block_slice_hw_into(header: ontzip.container.BlockHeader, comp: [u8], move raw_in: std.bytes.Bytes, has_ref: bool, r: ontzip.fastq.refref.Reference) -> ontzip.container.DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     let raw = raw_in
     let codec: u8 = header.codec
     let rl: u32 = header.raw_len
@@ -2091,23 +2091,23 @@ fn decode_block_slice_hw_into(header: ontzip.container.BlockHeader, comp: [u8], 
     ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
 }
 
-pub fn decode_stream(move src: Source, move sink: Sink, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn decode_stream(move src: Source, move sink: Sink, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     decode_stream_prefixed(move src, move sink, std.bytes.Bytes.new(), threads)?
 }
 
-pub fn decode_stream_prefixed(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn decode_stream_prefixed(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     decode_stream_impl(move src, move sink, move prefix, threads, false, ontzip.fastq.refref.empty_reference())?
 }
 
-pub fn decode_stream_ref(move src: Source, move sink: Sink, threads: u64, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn decode_stream_ref(move src: Source, move sink: Sink, threads: u64, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     decode_stream_impl(move src, move sink, std.bytes.Bytes.new(), threads, true, r)?
 }
 
-pub fn decode_stream_ref_prefixed(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn decode_stream_ref_prefixed(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     decode_stream_impl(move src, move sink, move prefix, threads, true, r)?
 }
 
-priv fn decode_stream_cons_body(mut fr: FrameReader, fh: ontzip.container.FileHeader, sink: Sink, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+priv fn decode_stream_cons_body(mut fr: FrameReader, fh: ontzip.container.FileHeader, sink: Sink, threads: u64) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let entries = Vec.new()
     let seq: u32 = 0
     let total_read: u64 = 16
@@ -2212,7 +2212,7 @@ priv fn decode_stream_cons_body(mut fr: FrameReader, fh: ontzip.container.FileHe
     DecodeStats { raw_bytes: total_raw, comp_bytes: total_read, blocks: entries.len() }
 }
 
-priv fn decode_stream_impl(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64, has_ref: bool, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+priv fn decode_stream_impl(move src: Source, move sink: Sink, move prefix: std.bytes.Bytes, threads: u64, has_ref: bool, r: ontzip.fastq.refref.Reference) -> DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let init_buf = std.bytes.Bytes.with_capacity(if prefix.len() > 64 { prefix.len() } else { 64 })
     init_buf.push_bytes(prefix)
     let fr = FrameReader { src: src, buf: init_buf, eof: false }
@@ -2569,15 +2569,15 @@ pub fn split_ranges_cap(raw: [u8], format: u8, block_size: u64, max_raw: u64) ->
 }
 
 /// In-memory parallel decode of a complete container (used by bench).
-pub fn decode_container_parallel(data: [u8], threads: u64) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+pub fn decode_container_parallel(data: [u8], threads: u64) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     decode_container_parallel_impl(data, threads, false, ontzip.fastq.refref.empty_reference())?
 }
 
-pub fn decode_container_parallel_ref(data: [u8], threads: u64, r: ontzip.fastq.refref.Reference) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+pub fn decode_container_parallel_ref(data: [u8], threads: u64, r: ontzip.fastq.refref.Reference) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     decode_container_parallel_impl(data, threads, true, r)?
 }
 
-priv fn decode_container_parallel_impl(data: [u8], threads: u64, has_ref: bool, r: ontzip.fastq.refref.Reference) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+priv fn decode_container_parallel_impl(data: [u8], threads: u64, has_ref: bool, r: ontzip.fastq.refref.Reference) -> std.bytes.Bytes needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     if data.len() < 16 {
         fail .Truncated
     }
@@ -2830,7 +2830,7 @@ priv fn print_info(path: str, file_size: u64, fh: ontzip.container.FileHeader, e
     std.sys.Stdio.write_out(out)?
 }
 
-pub fn cmd_info(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_info(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     if path == "-" || path == "" {
         let data = std.bytes.Bytes.with_capacity(65_536)
         loop {
@@ -2923,7 +2923,7 @@ pub fn cmd_info(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.check
     0
 }
 
-pub fn cmd_info_cmd(cfg: InfoConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_info_cmd(cfg: InfoConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     if cfg.path == "-" || cfg.path == "" {
         if cfg.json || cfg.deep || cfg.ref != "" || cfg.index != "" {
             fail UsageError { msg: "info --json/--deep/--ref/--index need a seekable file" }
@@ -2940,7 +2940,7 @@ pub fn cmd_info_cmd(cfg: InfoConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, on
     0
 }
 
-pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let opts = ontzip.platform.api.EncodeOptions.default()
     opts.profile = cfg.profile
     opts.codec = cfg.codec
@@ -2991,7 +2991,7 @@ pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
     0
 }
 
-pub fn cmd_dec(cfg: DecConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_dec(cfg: DecConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let opts = ontzip.platform.api.DecodeOptions.default()
     opts.threads = cfg.threads
     opts.ref = cfg.ref.clone()
@@ -3059,7 +3059,7 @@ pub fn gunzip_all(comp: [u8]) -> std.bytes.Bytes fails { ontzip.codec.CodecError
     std.bytes.Bytes.from_vec(move out)
 }
 
-pub fn bench_decode_breakdown_ref(data: [u8], refs: ontzip.platform.index.Refs) -> str needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.codec.CodecError } {
+pub fn bench_decode_breakdown_ref(data: [u8], refs: ontzip.platform.index.Refs) -> str needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     let _fh = ontzip.container.FileHeader.decode(data[0..16])?
     let pos: u64 = 16
     let n_parse: u64 = 0
@@ -3115,7 +3115,7 @@ pub fn bench_decode_breakdown_ref(data: [u8], refs: ontzip.platform.index.Refs) 
     out
 }
 
-pub fn bench_decode_breakdown(data: [u8]) -> str needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+pub fn bench_decode_breakdown(data: [u8]) -> str needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     let _fh = ontzip.container.FileHeader.decode(data[0..16])?
     let pos: u64 = 16
     let n_parse: u64 = 0
@@ -3183,12 +3183,12 @@ pub fn bench_decode_breakdown(data: [u8]) -> str needs { ontzip.bam.zstd.ZstdC }
     out
 }
 
-pub fn cmd_bench(cfg: BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_bench(cfg: BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let raw = read_all_input(cfg.input)?
     cmd_bench_bytes(cfg, move raw)?
 }
 
-pub fn cmd_bench_bytes(cfg: BenchConfig, move raw_in: std.bytes.Bytes) -> u8 needs { std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_bench_bytes(cfg: BenchConfig, move raw_in: std.bytes.Bytes) -> u8 needs { std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let raw: std.bytes.Bytes = if raw_in.len() >= 2 && raw_in.view_of()[0] == 0x1f && raw_in.view_of()[1] == 0x8b
         && (cfg.codec == ontzip.codec.CODEC_AUTO || cfg.codec == ontzip.codec.CODEC_FASTQ || cfg.codec == ontzip.codec.CODEC_SIGNAL)
         && detect_format_full(raw_in) == ontzip.codec.FORMAT_GENERIC {
@@ -3346,12 +3346,12 @@ pub fn cmd_bench_bytes(cfg: BenchConfig, move raw_in: std.bytes.Bytes) -> u8 nee
 }
 
 
-pub fn cmd_bench_ref(cfg: BenchConfig, move r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_bench_ref(cfg: BenchConfig, move r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let raw = read_all_input(cfg.input)?
     cmd_bench_ref_bytes(cfg, move r, idx, move raw)?
 }
 
-pub fn cmd_bench_ref_bytes(cfg: BenchConfig, move r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex, move raw: std.bytes.Bytes) -> u8 needs { std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_bench_ref_bytes(cfg: BenchConfig, move r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex, move raw: std.bytes.Bytes) -> u8 needs { std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let format = ontzip.codec.FORMAT_FASTQ
     let ranges = split_ranges(raw, format, cfg.block_size.to_u64())?
     let flags: u8 = ontzip.container.BLOCK_FLAG_RECORD_ALIGNED
@@ -3488,7 +3488,7 @@ pub fn selftest_check(name: str, ok: bool, mut st: Selftest) needs { std.sys.Std
     }
 }
 
-pub fn selftest_roundtrip(codec: u8, data: [u8]) -> bool needs { std.sys.Stdio, ontzip.bam.zstd.ZstdC } {
+pub fn selftest_roundtrip(codec: u8, data: [u8]) -> bool needs { std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let eb = try {
         ontzip.container.encode_block(0, codec, ontzip.codec.FORMAT_GENERIC, data, 0)?
     } catch {
@@ -3526,7 +3526,7 @@ pub fn selftest_build_container(codec: u8, data: [u8], block_size: u32) -> std.b
     out
 }
 
-pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let st = Selftest { passed: 0, total: 0 }
     selftest_check("crc32c vector", ontzip.checksum.crc32c(b"123456789") == 0xE306_9283, mut st)
     selftest_check("xxh64 vector", ontzip.checksum.xxh64_default(b"") == 0xEF46_DB37_51D8_E999, mut st)
@@ -3804,7 +3804,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  - info/index/get-*/bench-* need a seekable file; enc/dec/table accept stdin/stdout")
 }
 
-pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     if args.len() == 0 {
         print_usage()
         return 2
@@ -3969,7 +3969,7 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     fail UsageError { msg: "unknown command: $cmd" }
 }
 
-pub fn run(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC } {
+pub fn run(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     try {
         dispatch(args)?
     } catch {

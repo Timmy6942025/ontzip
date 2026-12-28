@@ -37,7 +37,7 @@ priv fn bytes_equal(a: [u8], b: [u8]) -> bool {
     true
 }
 
-priv fn decode_status(data: [u8]) -> u8 needs { ontzip.bam.zstd.ZstdC } {
+priv fn decode_status(data: [u8]) -> u8 needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     try {
         let _ = ontzip.container.decode_container_bytes(data)?
         1u8
@@ -46,7 +46,7 @@ priv fn decode_status(data: [u8]) -> u8 needs { ontzip.bam.zstd.ZstdC } {
     }
 }
 
-priv fn decode_block_status(h: ontzip.container.BlockHeader, comp: [u8]) -> u8 needs { ontzip.bam.zstd.ZstdC } {
+priv fn decode_block_status(h: ontzip.container.BlockHeader, comp: [u8]) -> u8 needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     try {
         let _ = ontzip.container.decode_block(h, comp)?
         1u8
@@ -589,7 +589,7 @@ test "verify footer field validation with valid CRC" {
 // ---------------------------------------------------------------------------
 
 test "verify store and delta block round-trip" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     verify.property(name: "verify_block_codec", seed: 0x707u64, trials: 150u64) { mut t =>
         let max: u64 = t.uint_span(1u64, 600u64)
         let raw = t.bytes(max)
@@ -617,7 +617,7 @@ test "verify store and delta block round-trip" {
 }
 
 test "verify corrupted block payloads fail cleanly" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     verify.property(name: "verify_block_corrupt", seed: 0x808u64, trials: 150u64) { mut t =>
         let max: u64 = t.uint_span(1u64, 200u64)
         let raw = t.bytes(max)
@@ -701,7 +701,7 @@ priv fn build_container(raw: [u8], codec: u8, block_size: u32, indexed: bool) ->
 }
 
 test "verify container round-trip across codecs and block sizes" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     verify.property(name: "verify_container_roundtrip", seed: 0xb0bu64, trials: 120u64) { mut t =>
         let max: u64 = t.uint_span(0u64, 2500u64)
         let raw = t.bytes(max)
@@ -716,7 +716,7 @@ test "verify container round-trip across codecs and block sizes" {
 }
 
 test "verify container streaming mode without footer" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw: [u8; 300] = [0u8; 300]
     let i: u64 = 0u64
     while i < 300u64 {
@@ -735,7 +735,7 @@ test "verify container streaming mode without footer" {
 }
 
 test "verify container every single-byte mutation is rejected" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw: [u8; 1500] = [0u8; 1500]
     let i: u64 = 0u64
     while i < 1500u64 {
@@ -759,7 +759,7 @@ test "verify container every single-byte mutation is rejected" {
 }
 
 test "verify container every prefix truncation is rejected" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw: [u8; 1500] = [0u8; 1500]
     let i: u64 = 0u64
     while i < 1500u64 {
@@ -779,7 +779,7 @@ test "verify container every prefix truncation is rejected" {
 }
 
 test "verify container explicit seq, length and CRC faults" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw: [u8; 1500] = [0u8; 1500]
     let i: u64 = 0u64
     while i < 1500u64 {
@@ -866,7 +866,7 @@ test "verify container explicit seq, length and CRC faults" {
 }
 
 test "verify container random bytes never trap" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     verify.property(name: "verify_container_fuzz", seed: 0xc0cu64, trials: 300u64) { mut t =>
         let max: u64 = t.uint_span(0u64, 500u64)
         let data = t.bytes(max)
@@ -877,7 +877,7 @@ test "verify container random bytes never trap" {
 }
 
 test "verify container random corruptions fail cleanly" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     verify.property(name: "verify_container_corrupt", seed: 0xd0du64, trials: 150u64) { mut t =>
         let max: u64 = t.uint_span(0u64, 1200u64)
         let raw = t.bytes(max)
@@ -1706,7 +1706,7 @@ priv fn m_random_walk(mut t: std.Tape, steps: u64) -> MState {
 }
 
 test "verify abstract model and spine decoder agree on random walks" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     verify.property(name: "verify_container_refinement", seed: 0xe0eu64, trials: 200u64) { mut t =>
         let m: MModel = MModel { max_blocks: 4u8 }
         let steps: u64 = t.uint_span(0u64, 10u64)

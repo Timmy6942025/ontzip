@@ -1,6 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
-#include <zstd.h>
+#include "zstd160_api.h"
 
 size_t ontzip_zstd_bound(size_t n) { return ZSTD_compressBound(n); }
 

@@ -98,7 +98,7 @@ pub fn encode_file(input: str, move sink: ontzip.io.Sink, block_size: u32, threa
 }
 
 /// Decode an ONTZ CRAM container file to SAM, writing SAM directly to out_path.
-pub fn decode_container_file(input: str, out_path: str, ref_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn decode_container_file(input: str, out_path: str, ref_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let r = ontzip.platform.index.Reader.open(input, ref_path)?
     defer r.close()
     if r.header.codec != ontzip.codec.CODEC_CRAM {
@@ -125,7 +125,7 @@ pub fn decode_container_file(input: str, out_path: str, ref_path: str) -> ontzip
 }
 
 /// Decode an in-memory ONTZ CRAM container to SAM at out_path.
-pub fn decode_container_mem(data: [u8], out_path: str, ref_path: str) -> ontzip.io.DecodeStats needs { ontzip.bam.zstd.ZstdC, ontzip.cram.CramC } fails { ontzip.codec.CodecError } {
+pub fn decode_container_mem(data: [u8], out_path: str, ref_path: str) -> ontzip.io.DecodeStats needs { ontzip.bam.zstd.ZstdC, ontzip.cram.CramC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     let cram = ontzip.container.decode_container_bytes(data)?
     let rc = ontzip.cram.decode_mem_to_path(cram.view_of(), ref_path, out_path, true)
     if rc != 0 {
@@ -172,7 +172,7 @@ pub fn decode_external_mem(data: [u8], out_path: str, ref_path: str) -> ontzip.i
 }
 
 /// Benchmark CRAM encode/decode through the ONTZ container.
-pub fn bench(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn bench(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     if cfg.input == "-" || cfg.input == "" {
         fail .Invalid { reason: "cram bench requires a BAM file path" }
     }

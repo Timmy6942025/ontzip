@@ -17,6 +17,8 @@ Package {
             "vbz_compress",
             "vbz_decompress",
             "vbz_compress_le_into",
+            "vbz_compress_legacy_into",
+            "vbz_compress_legacy_le_into",
             "pod5_layout_open_path",
             "pod5_layout_open_mem",
             "pod5_layout_close",
@@ -37,6 +39,24 @@ Package {
             "bamz2_model_copy",
             "bamz2_block_encode",
             "bamz2_block_decode",
+            "scm_build_merged",
+            "scm_build_merged_b",
+            "scm_build_packed",
+            "scm3_decode_group4_c",
+            "scm3_decode_chunk_c",
+            "scm3_decode_group8_state_c",
+            "scm3_decode_group4_state_c",
+            "scm3_decode_group8_state_m_c",
+            "scm3_decode_group4_state_m_c",
+            "scm3_decode_group8_state_v_c",
+            "scm3_decode_group4_state_v_c",
+            "scm3_decode_group8_state_v2_c",
+            "scm3_decode_group4_state_v2_c",
+            "scm3_decode_group8_state_v3_c",
+            "scm3_decode_group4_state_v3_c",
+            "scm3_decode_group8_state_v3s_c",
+            "scm3_decode_group4_state_v3s_c",
+            "s3_read_tables_c",
             "cram_encode_file",
             "cram_encode_handle",
             "cram_handle_len",
@@ -59,9 +79,9 @@ Package {
             "ontzip_unlink",
         ]
         common: Link {
-            c_sources: ["src/ffi/pod5_reader.c", "src/checksum_hw.c", "src/ffi/zstd_ffi.c", "src/ffi/bamz2.c", "src/bed/gz_ffi.c", "src/platform/fmt.c", "src/cram/cram_native.c", "src/cram/cram_codecs.c", "src/cram/cram_tok3.c", "src/cram/cram_md5.c", "src/cram/cram_gzip.c"]
-            include_dirs: ["src/ffi", "src/cram"]
-            c_flags: ["-I/opt/homebrew/include"]
+            c_sources: ["src/ffi/pod5_reader.c", "src/ffi/zstd150_lib.c", "src/checksum_hw.c", "src/ffi/zstd_ffi.c", "src/ffi/bamz2.c", "src/ffi/scm_kernel.c", "src/bed/gz_ffi.c", "src/platform/fmt.c", "src/cram/cram_native.c", "src/cram/cram_codecs.c", "src/cram/cram_tok3.c", "src/cram/cram_md5.c", "src/cram/cram_gzip.c"]
+            include_dirs: ["src/ffi", "src/cram", "third_party/zstd-1.5.0/lib", "third_party/zstd-1.5.0/lib/common", "third_party/zstd-1.5.0/lib/compress"]
+            c_flags: ["-I/opt/homebrew/include", "-DZSTD_MULTITHREAD=0", "-DZSTD_LEGACY_SUPPORT=0", "-DZSTD_NO_TRACE", "-DXXH_NAMESPACE=ZSTD150"]
             libs: ["zstd", "z", "bz2", "lzma", "m", "pthread"]
             ld_flags: ["-L/opt/homebrew/lib"]
         }

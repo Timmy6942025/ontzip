@@ -297,7 +297,7 @@ fn err_tag(e: ontzip.codec.CodecError) -> str {
 /// Encode a file (or stdin/stdout with "-") using a profile. Dispatches to the
 /// right format codec (ONTR, FASTQ, POD5, BAM, BAM2, VCF, BED, generic) and
 /// optionally verifies the result and builds a sidecar record index.
-pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
     let t0 = std.perf.now_ns()
     let file_output = output != "" && output != "-" && output != "/dev/null"
     if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
@@ -483,7 +483,7 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     }
 }
 
-fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64, ref_path: str, out_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64, ref_path: str, out_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let pv = peek.view_of()
     if pv.len() >= 4 && std.bytes.eq(pv[0..4], b"CRAM") {
         if !src.is_stdin && src.path != "" {
@@ -545,7 +545,7 @@ fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move p
 
 /// Decode a container file (or stdin/stdout with "-") to the original bytes.
 /// File outputs are written to a sibling temp file and renamed on success.
-pub fn decode_file(input: str, output: str, opts: DecodeOptions) -> DecodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+pub fn decode_file(input: str, output: str, opts: DecodeOptions) -> DecodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
     let t0 = std.perf.now_ns()
     let file_output = output != "" && output != "-" && output != "/dev/null"
     if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
@@ -638,7 +638,7 @@ pub fn encode_bytes(data: [u8], opts: EncodeOptions) -> std.bytes.Bytes needs { 
 }
 
 /// In-memory decode for generic, ONTR, FASTQ, and VCF containers.
-pub fn decode_bytes(container: [u8], opts: DecodeOptions) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
+pub fn decode_bytes(container: [u8], opts: DecodeOptions) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     if container.len() < 16 {
         fail .Truncated
     }
@@ -656,7 +656,7 @@ pub fn decode_bytes(container: [u8], opts: DecodeOptions) -> std.bytes.Bytes nee
 
 /// Verify every block of a container (checksums + codec decode) without
 /// writing output. FQZ5 containers are replayed sequentially once.
-pub fn verify_file(path: str, ref_path: str) -> VerifyReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn verify_file(path: str, ref_path: str) -> VerifyReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let t0 = std.perf.now_ns()
     let r = ontzip.platform.index.Reader.open(path, ref_path)?
     defer r.close()

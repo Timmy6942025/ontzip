@@ -6,7 +6,9 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 14:30 UTC (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 3,661,264 B, sha256
 `494792f8…`); **Wave 3 results added 2026-12-27** (`build/ontzip` 3,304,275 B, sha256
 `a3fb584c…`; `blood test` 180/180, `selftest` 10/10); **Wave 2C results added 2026-12-28**
-(`build/ontzip` 4,152,835 B, sha256 `26aa1b99…`; `blood test` 215/215, `selftest` 26/26).
+(`build/ontzip` 4,152,835 B, sha256 `26aa1b99…`; `blood test` 215/215, `selftest` 26/26);
+**Wave 2D1 results added 2026-12-28** (`build/ontzip` 5,513,763 B, sha256 `ec496533…`;
+`build/ontzip-linux` 5,248,696 B, sha256 `df8cb277…`; `blood test` 220/220, `selftest` 26/26).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
 
@@ -657,7 +659,10 @@ range-coded containers above); the Wave 2 range-coded containers still decode.
 
 - SCM2 is 15,486 B smaller than SCM1 on `signal_subset` (-0.028%) and 6.31% below VBZ
   (59,830,803 B); decode is 3.6x faster than SCM1 (217.3 vs 60.9 MB/s 1T integrated). Integrated
-  for blocks >= 24 MiB; `--codec signal-scm2` defaults to 64M blocks.
+  for blocks >= 24 MiB; `--codec signal-scm2` defaults to 64M blocks. Wave 2D1 switches the SCM2
+  fast path to the v3 kernels: `signal_subset` 64M 1T 0.40 s user = 345 MB/s (4.757B instructions
+  vs 5.056B pre-v3, 1.063× fewer), 4T 0.43 s user; `bench --codec signal-scm2 --threads 4` 1T
+  211–302 MB/s, 4T 574–580 MB/s (load-dependent).
 
 **Track D1 — native `.pod5` end-to-end (`--codec pod5`, auto-detected by `--codec auto`)** —
 byte-identical SHA-256 round-trip, preserving POD5 skeleton, Arrow IPC tables, read UUIDs,
@@ -668,6 +673,28 @@ calibration/run metadata and footer; container blocks `P5MD` (skeleton + blob ta
 |---|---:|---:|---:|---:|---:|---|
 | `plasmid_556.pod5` | 556,222,416 | **514,970,977** | **6.298** | **-7.04%** (553,997,927) | **-6.98%** (553,602,435) | PASS (byte-identical SHA-256) |
 | `chrom_acc_576.pod5` | 245,311,232 | **230,234,889** | **6.514** | **-5.94%** (244,780,185) | **-5.08%** (242,558,776) | PASS (byte-identical SHA-256) |
+
+**Wave 2D1 — POD5 legacy zstd 1.5.0 byte-identity (`hg002_paw71238_10.pod5`)** — the file was
+written by pod5 0.2.7 (MinKNOW 24.02.10) with zstd 1.5.0 level 1; zstd 1.5.1 rewrote the fast
+compressor, so the current zstd 1.5.7/1.6.0 path cannot reproduce its VBZ frames. Root vendors
+the zstd 1.5.0 compression side (`third_party/zstd-1.5.0/`, symbols prefixed `zstd150_`) and
+stores the VBZ version in the POD5 blob-table `reserved` u16 (0 = current, 1 = legacy 1.5.0);
+decode recompresses with the matching version, and rows matching neither stay verbatim in
+`P5FB` (4 plasmid rows, 1,090,970 B). `tests/fixtures/pod5/tiny_legacy.pod5` (3 blobs: 2
+current + 1 legacy, 1,388 samples) round-trips byte-exactly and re-encodes to identical
+container bytes.
+
+| HG002 POD5 (479,362,680 B, 2,027 reads, 553,650,293 samples) | Bytes | Ratio | bits/sample | vs verbatim 480,002,959 | vs VBZ 478,084,019 | vs FLAC -8 474,217,583 | Round-trip |
+|---|---:|---:|---:|---:|---:|---:|---|
+| native POD5 8 MiB (140 blocks) | **449,754,503** | 93.82% | 6.4988 | **-6.30%** (-30,248,456) | **-5.93%** (-28,329,516) | **-5.16%** (-24,463,080) | PASS (`cf1ea546…`) |
+| native POD5 64 MiB (18 blocks) | **447,939,273** | 93.44% | 6.4725 | **-6.68%** (-32,063,686) | **-6.31%** (-30,144,746) | **-5.54%** (-26,278,310) | PASS (`cf1ea546…`) |
+
+- Root containers are 20,280 B (8M) / 25,160 B (64M) smaller than the prototype (root blob
+  entries are 20 B vs 24 B). Encode 4T: 8M 29.36 s real / 63.89 s user / RSS 605 MB; 64M 68.22 s
+  real / 63.90 s user / RSS 720 MB. Decode 4T: 8M 2.58 s real / 4.76 s user / RSS 81 MB; 64M
+  2.91 s real / 4.28 s user / RSS 347 MB. Decode 1T 64M: 9.21 s real / 6.30 s user / RSS 1.61 GB
+  with the 16-block window; the 256 MB raw batch cap bounds it to 1.15 GB and is ~15% faster on
+  this file (4.78–5.08 s user, 16.7–17.4B cycles vs 19.7–19.8B uncapped).
 
 **Track A2 — reference-guided FASTQ (`--codec fastq --ref <ref.fa>`, FQZR payload)** — 68-byte
 header + minimizer index (K=15, W=16) + diagonal-bucket mapper + Rice edit script + FQZ1 quality
@@ -785,8 +812,8 @@ header block size is large:
 | `plasmid_556` SCM3 ONTR FIFO 8M (same signal, no container) | 511,419,166 | 6.2546 | -0.15% vs SCM1 (512,171,048), -0.10% vs SCM2 8M (511,935,331), -3.44% vs SFSH (529,660,416), -2.67% vs SDW1 (525,466,591), -0.54% vs SCM2 64M (514,184,105) | — | — | — | PASS |
 | **`chrom_acc_576.pod5` native pod5 SCM3 8M (default)** | **230,175,242** | **6.5124** | **-5.97% vs VBZ** (244,780,185), -5.11% vs FLAC -8 (242,558,776), -0.03% vs SEDG 8M (230,234,889), -0.66% vs SCM2 8M (231,705,910) | 4T 12.10 s | 1T 4.98 s | 378 MB enc / 31 MB dec | PASS (byte-identical SHA-256) |
 | `chrom_acc_576.pod5` native pod5 SCM3 64M | 229,329,414 | 6.4885 | -6.31% vs VBZ, -5.45% vs FLAC -8, -0.39% vs SEDG 8M, -0.02% vs SCM2 64M (229,380,292) | 1T 32.13 s | 1T 5.22 s | 526 MB enc / 182 MB dec | PASS (byte-identical SHA-256) |
-| `signal_subset.ontr` SCM3 64M (2 blocks, mode 0) | 56,092,001 | 6.4942 | -0.32% vs SEDG 8M (56,273,581), -6.25% vs VBZ (59,830,803), -5.35% vs FLAC -8 (59,259,707); identical size to SCM2 64M | — | 1T 185 MB/s | — | PASS (SHA-256) |
-| `signal_subset.ontr` SCM3 8M (16 blocks, modes {1:6, 3:8, 2:2}) | 56,307,718 | 6.5192 | — | — | 1T 166 MB/s | — | PASS (SHA-256) |
+| `signal_subset.ontr` SCM3 64M (2 blocks, mode 0) | 56,092,001 | 6.4942 | -0.32% vs SEDG 8M (56,273,581), -6.25% vs VBZ (59,830,803), -5.35% vs FLAC -8 (59,259,707); identical size to SCM2 64M | — | 1T 185 MB/s pre-v3; 345 MB/s v3 | — | PASS (SHA-256) |
+| `signal_subset.ontr` SCM3 8M (16 blocks, modes {1:6, 3:8, 2:2}) | 56,307,718 | 6.5192 | — | — | 1T 166 MB/s pre-v3; 256 MB/s v3 | — | PASS (SHA-256) |
 
 - Plasmid pod5 breakdown (91 blocks: 5 store + 86 signal; modes {1:24, 4:41, 5:14, 3:5, 0:2}):
   streams 508,538,591 + tables 1,891,818 + meta/desc 24,983 + P5SG 688 + store 1,260,589
@@ -794,9 +821,11 @@ header block size is large:
   tables 1,895,175 + streams 509,490,999. Chrom 8M 73 blocks (modes {2:16, 3:48, 1:8});
   64M 10 blocks (modes {0:9}).
 - Targets: `< 55 MB` / `6.35 b/s` on `signal_subset` **not met** (56.09 MB, 1.09 MB above
-  target); `> 300 MB/s` 1T decode **not met** (185 MB/s 64M, 166 MB/s 8M). SCM3 8M decode loses
-  ~14% vs 64M because each block has ~7.6 chunks and the 4-lane grouping leaves ~20% scalar tail
-  chunks.
+  target); `> 300 MB/s` 1T decode **met by the Wave 2D1 v3 kernel** on `signal_subset` (345 MB/s
+  user at 64M, 0.40 s; 256 MB/s at 8M, 0.54 s) and near on plasmid POD5 (250–260 MB/s user at
+  load ~8–22; best 299.5 MB/s at load ~12.6). The pre-v3 kernel measured 185 MB/s 64M / 166 MB/s
+  8M. SCM3 8M decode loses ~14% vs 64M because each block has ~7.6 chunks and the 4-lane
+  grouping leaves ~20% scalar tail chunks.
 - MLX neural 256×256 MLP over 70 causal features (8 epochs, 8.78M train / 9.33M val): val CE
   5.3425 + eb 1.0758 = **6.4183 b/s** vs SCM2 static table 6.4791 (-0.94%, -0.061 b/s) — far
   from the 6.35 target and ~1000x too slow for >300 MB/s decode; not integrated. MDN K=8
@@ -812,6 +841,45 @@ header block size is large:
   better at 64M (56.09 MB vs 56.31 MB); chrom pod5 is better at `--block-size 64M` (229.33 MB
   vs 230.18 MB). `--codec auto` on pod5 uses FAST (525,714,496 B) rather than MAX/SCM3
   (511,722,541 B).
+
+**Wave 2D1 — signal speed v3 kernel + cross-block chunk pooling** — `src/ffi/scm_kernel.c`
+carries the v3.2 mixed-mode SCM3 kernels (per-lane mode constants, per-chunk
+`comp_end`/`ctx_off`, eliminated `thr`/`agb` state, precomputed `tlo`/`thi`, shared lvb
+thresholds, `load32` for `wb`/extra bits, `pv` via `vshrq_n_u32`, `clen2 = ce - 2`; 482
+instructions / 8 lanes, 51 spills) plus the C table parser `s3_read_tables_c`. `scm3.blood`
+wires the parser and v3 kernels; `scm2.blood` switches its fast path to the same v3 kernels
+with `ctx_mode=0`. The 1T POD5 decode path pools up to 16 consecutive P5SG/SCM3 blocks (or
+256 MB raw, whichever comes first) into one padded SCM3 buffer and calls `scm3.decode_batch`
+once per batch; `pooled_comp`/`pooled_out` are reused across batches. `pod5_reader.c` adds the
+16-sample NEON VBZ loop and thread-local `ZSTD_CCtx` reuse; a portable scalar fallback in
+`scm_kernel.c` implements the same v2/v3/v3s semantics for non-aarch64 targets (static x86-64
+Linux build compiles and links the legacy zstd + v3 kernel symbols).
+
+| Interleaved A/B/C (3 reps, load ~8–22; user s median, instructions/cycles median, peak RSS) | root (v3) | pre-v3 | v3 prototype | root vs pre-v3 |
+|---|---:|---:|---:|---:|
+| `plasmid_556.pod5` 1T (1.306 GB raw signal) | 5.22 s / 59.99B / 18.52B / 1.02 GB | 6.16 s / 70.96B / 21.43B / 248 MB | 5.36 s / 60.18B / 18.72B / 1.40 GB | **1.183× fewer insns, 1.157× fewer cycles, 1.180× faster user** |
+| `plasmid_556.pod5` 4T | 5.91 s / 68.16B / 20.90B / 316 MB | 6.04 s / 70.98B / 21.21B / 315 MB | 5.93 s / 68.15B / 20.82B / 329 MB | 1.041× fewer insns, 1.015× fewer cycles, 1.022× faster user |
+| `signal_subset.ontr` SCM3 64M 1T | 0.40 s / 4.755B / 1.549B / 208 MB | 0.41 s / 5.061B / 1.574B / 208 MB | 0.41 s / 4.752B / 1.564B / 208 MB | 1.064× fewer insns, 1.016× fewer cycles, 1.025× faster user |
+| `signal_subset.ontr` SCM3 64M 4T | 0.40 s / 4.756B / 1.546B / 208 MB | 0.42 s / 5.061B / 1.601B / 208 MB | 0.42 s / 4.751B / 1.606B / 208 MB | 1.064× fewer insns, 1.036× fewer cycles, 1.05× faster user |
+| `signal_subset.ontr` SCM2 64M 1T | 0.40 s / 4.757B / 1.576B / 208 MB | 0.39 s / 5.056B / 1.561B / 208 MB | 0.41 s / 4.751B / 1.578B / 208 MB | 1.063× fewer insns; cycles/user within noise |
+| `signal_subset.ontr` SCM2 64M 4T | 0.43 s / 4.770B / 1.558B / 208 MB | 0.44 s / 5.076B / 1.596B / 208 MB | 0.42 s / 4.765B / 1.549B / 208 MB | 1.064× fewer insns, 1.024× fewer cycles, 1.023× faster user |
+
+- Throughput (raw bytes / user s): `signal_subset` SCM3/SCM2 64M 1T **345 MB/s** (0.40 s;
+  best 0.39 s = 354 MB/s); SCM3 8M 1T 256 MB/s (0.54 s, 5.53B insns, 1.97B cycles, RSS 41 MB);
+  plasmid 1T **250 MB/s** median / 260 MB/s best (5.22 / 5.03 s; prototype best 299.5 MB/s at load
+  ~12.6, 4.36 s user); plasmid 4T 221 MB/s (5.91 s user). Root matches the v3 prototype within noise
+  (≤0.3% fewer instructions, ≤1.1% fewer cycles) and is 1.18× fewer instructions / 1.16× fewer
+  cycles / 1.18× faster user than pre-v3 on plasmid 1T. `bench --codec signal-scm3/signal-scm2/auto
+  --threads 4` on `signal_subset` (load-dependent): SCM3 1T 174–295 MB/s, 4T 678–987 MB/s;
+  SCM2 1T 211–302 MB/s, 4T 574–580 MB/s; auto 1T 264–392 MB/s, 4T 962–989 MB/s; round_trip OK
+  on all three.
+- **RSS caveat.** The 1T pooled POD5 path holds the batch's raw and compressed buffers plus
+  `decode_batch` tables; peak RSS is 1.02 GB on plasmid 1T (vs 1.40 GB v3 prototype, 248 MB pre-v3) and
+  1.15 GB on HG002 64M 1T (vs 2.23 GB uncapped). A 128 MB raw batch cap reduces plasmid 1T RSS
+  to 572 MB at +1.1% instructions / +1.6% cycles (measured; not enabled by default). The 256 MB
+  cap keeps full 16-block pooling for 8M blocks (plasmid batch 229 MB) while bounding 64M-block
+  batches to 4 blocks (HG002 64M 1T: 16.7–17.4B cycles vs 19.7–19.8B uncapped, RSS 1.15 GB vs
+  2.23 GB). 4T decode RSS is 316 MB (plasmid), 347 MB (HG002 64M), 81 MB (HG002 8M).
 
 **Track A1 — FQZ5 high-coverage overlap/consensus FASTQ codec** (`--codec fastq-cons`, alias
 `fqz5`, container `CODEC_FASTQ` + mode 200, payload magic `FQZ5`; `src/fastq/cons_{codec,hdr,seq,qual}.blood`):

@@ -1,7 +1,7 @@
 # ONTZ Usage
 
-Status: CLI reference for the Wave 2C ONTZ v1 implementation (2026-12-28; `build/ontzip`
-4,152,835 B, sha256 `26aa1b99…`; `make linux` 4,557,192 B, sha256 `0d150b59…`). `enc`, `dec`,
+Status: CLI reference for the Wave 2D1 ONTZ v1 implementation (2026-12-28; `build/ontzip`
+5,513,763 B, sha256 `ec496533…`; `make linux` 5,248,696 B, sha256 `df8cb277…`). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `recover`, `bam2sam`, `bench`, `bench-random`, `bench-recovery`,
 `selftest`, `pod5-to-ontr`, `table enc|dec`, and `--help` work; STORE, DELTA, SIGNAL (SEDG,
@@ -20,7 +20,7 @@ CLI encoder emits `SEDG`/`SCM1` for the max mode. FQZ4 (cm) is hardened: malform
 fail cleanly with `CodecError.Invalid { reason: "fastq cm" }` (4 trap classes fixed, 6
 regression tests in `tests/fastq_cm_tests.blood`); `--codec auto` validates an ONTR prefix and
 falls back to generic DELTA/STORE on a malformed ONTR header (`auto_fake_ontr.bin` 48 -> 142 B
-delta=1, byte-exact round-trip). Root tests 215/215, selftest 26/26. Streaming `dec` uses
+delta=1, byte-exact round-trip). Root tests 220/220, selftest 26/26. Streaming `dec` uses
 hardware CRC32C (`src/checksum_hw.c`, 14.1 GB/s) when available and the perf-patched channel
 pipeline + raw-buffer pool + pure-Blood `xxh64_u2`. The Wave 2B platform layer adds profiles,
 the codec registry, `ontzip.info.v1` JSON inspection, footer/record indexes with random access,
@@ -132,7 +132,7 @@ ontzip --help | -h | help
 |---|---|---|---|
 | `--profile` | `fast`, `balanced`, `max`, `archive` | none (legacy defaults) | Selects a codec/mode/block-size plan per detected input format (4×6 matrix; BED handled by `resolve`). `archive` = `max` + post-encode verification + sidecar record index. Without `--profile`, `enc` keeps legacy defaults: codec `auto`, signal mode `fast`, 8 MiB blocks. CRAM is explicit-only (`--codec cram --ref`); profiles never select it. See [PLATFORM.md](PLATFORM.md). |
 | `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `bam`, `bam2`, `cram`, `vcf`, `bed`, `pod5`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, POD5 → native pod5, BAM/BGZF → BAMZ, CRAM → decode-only error, VCF → VCF2, BED/BED.gz/BGZF → BEDZ, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM1` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = explicit `SCM1`, `signal-scm2` = `SCM2`, `signal-scm3` = `SCM3` (per-block context granularity). `signal-kalman`/`signal-max` are accepted aliases for the same max mode. `fastq-cons`/`fqz5` = FQZ5 high-coverage overlap/consensus codec. `bam` = BAMZ v1 (rANS fast path, optional `--ref`), `bam2` = BAMZ v3 (learned quality model, max compression, optional `--ref`; payload version 3, v2 blocks not decodable), `cram` = native CRAM v3.1 stream (BAM file path + `--ref` required; codec ID 11, format ID 9; blocks store raw CRAM chunks; sequential), `vcf` = VCF2 (`VCF1` magic + `VCFR` fallback), `bed` = BEDZ (BED3–BED18; plain or gzip/BGZF input; codec ID 10, format ID 8), `pod5` = native POD5 container (SCM3 signal). All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
-| `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, `scm3` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM1` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,206,151 B at 32 MiB, 56,113,986 B at 64 MiB (6.4968 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = `SCM1`, `scm2` = `SCM2` (56,092,001 B at 64M, dec 203 MB/s 1T), `scm3` = `SCM3` (56,092,001 B at 64M / 56,307,718 B at 8M, dec 185 / 166 MB/s 1T). Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
+| `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, `scm3` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM1` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,206,151 B at 32 MiB, 56,113,986 B at 64 MiB (6.4968 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = `SCM1`, `scm2` = `SCM2` (56,092,001 B at 64M; v3 kernel dec 345 MB/s 1T / 0.40 s user, 4T 0.43 s user; bench 1T 211–302 MB/s, 4T 574–580 MB/s, load-dependent), `scm3` = `SCM3` (56,092,001 B at 64M / 56,307,718 B at 8M; v3 kernel dec 345 MB/s 1T at 64M / 0.40 s user, 256 MB/s at 8M / 0.54 s user; 4T 0.40 s / 0.52 s user; bench 1T 174–295 MB/s, 4T 678–987 MB/s, load-dependent). Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
 | `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB); BED defaults to `33554432` (32 MiB) | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`; BED blocks split at line boundaries (block 0 carries leading header lines). `--codec bed` and `--codec vcf` map the 8 MiB default to 32 MiB via `effective_block_size`; `--block-size 64M` is allowed. CRAM blocks split the CRAM stream into raw chunks of `block_size` bytes (default 8 MiB). |
 | `--threads` | integer 1..64 | `4` | Worker threads for parallel block encode/decode. Output bytes are identical for any value (`bench` verifies single-thread and multi-thread containers are byte-identical). CRAM encode is single-threaded (the flag is accepted); `table` rejects `--threads` (exit 2). |
 | `--verify` | flag (`enc`) | off | Run post-encode verification (decode every block and verify checksums) before reporting success. |
@@ -205,7 +205,7 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-28; 4,152,835 B, sha256 `26aa1b99…`):
+Verified against `build/ontzip` (2026-12-28; 5,513,763 B, sha256 `ec496533…`):
 
 | Code | Meaning | Examples |
 |---:|---|---|
@@ -469,6 +469,7 @@ samtools view tumor.dec.bam | shasum -a 256   # == samtools view demo_tumor.bam 
 ./build/ontzip enc --codec signal-scm2 corpora/signal_subset.ontr sig_scm2.ontz
 ./build/ontzip bench --codec signal-scm2 --block-size 64M --threads 4 corpora/signal_subset.ontr
 # Results: 56,055,846 B = 6.490 b/s integrated; CLI 64M 56,092,001 B; dec 217.3 MB/s 1T integrated
+# (Wave 2D1 v3 kernel: 64M 1T 0.40 s user = 345 MB/s, 4.757B instructions; 4T 0.43 s user)
 
 # Native .pod5 end-to-end (byte-identical SHA-256 round-trip; auto-detected by --codec auto)
 ./build/ontzip enc --codec pod5 corpora/wave2/plasmid_556.pod5 plasmid.ontz
@@ -529,7 +530,8 @@ cd experiments/sig-neural && blood build -o sig_neural && ./sig_neural
 ./build/ontzip enc --codec signal-scm3 --block-size 64M --threads 4 corpora/signal_subset.ontr sig_scm3.ontz
 ./build/ontzip dec --threads 4 sig_scm3.ontz - | shasum -a 256   # b647f6ca… matches corpus
 ./build/ontzip bench --codec signal-scm3 --block-size 64M --threads 4 corpora/signal_subset.ontr
-# Results: SCM3 64M 56,092,001 B = 6.4942 b/s (dec 185 MB/s 1T); 8M 56,307,718 B = 6.5192 b/s (dec 166 MB/s 1T)
+# Results: SCM3 64M 56,092,001 B = 6.4942 b/s (v3 kernel dec 345 MB/s 1T / 0.40 s user, 4T 0.40 s user);
+# 8M 56,307,718 B = 6.5192 b/s (v3 kernel dec 256 MB/s 1T / 0.54 s user, 4T 0.52 s user)
 
 # Native .pod5 with SCM3 (--codec pod5 routes P5SG to SCM3; byte-identical SHA-256 round-trip)
 ./build/ontzip enc --codec pod5 --threads 4 corpora/wave2/plasmid_556.pod5 plasmid.ontz
@@ -538,6 +540,12 @@ shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid.dec.pod5
 ./build/ontzip enc --codec pod5 --block-size 64M --threads 1 corpora/chrom_acc_576.pod5 chrom64.ontz
 # Results: plasmid 511,722,541 B = 6.2583 b/s (-7.63% vs VBZ, -7.56% vs FLAC -8);
 # chrom 230,175,242 B = 6.5124 b/s at 8M / 229,329,414 B = 6.4885 b/s at 64M
+
+# Legacy zstd 1.5.0 POD5 (HG002 written by pod5 0.2.7; byte-exact round-trip)
+./build/ontzip enc --codec pod5 --block-size 64M --threads 4 corpora/wave4/corpus/hg002_paw71238_10.pod5 hg002.ontz
+./build/ontzip dec --threads 4 hg002.ontz - | shasum -a 256   # cf1ea546… matches input
+# Results: 447,939,273 B at 64M (6.4725 b/s, -6.31% vs VBZ, -5.54% vs FLAC -8);
+# 8M 449,754,503 B (6.4988 b/s, -5.93% vs VBZ, -5.16% vs FLAC -8)
 
 # FQZ5 high-coverage overlap/consensus FASTQ codec (--codec fastq-cons, alias fqz5; 64M blocks)
 ./build/ontzip enc --codec fastq-cons --block-size 64M --threads 4 corpora/wave2/zymo_gut_200k.fastq.gz zymo.fqz5.ontz
@@ -722,11 +730,18 @@ BLOOD_CPU=generic tools/build_linux.sh    # baseline x86-64 (portable, no AVX2)
 file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, statically linked
 ```
 
-`make linux` succeeds with the vendored zstd 1.5.7 amalgamation (`third_party/zstd/`):
-`build/ontzip-linux` is **4,557,192 B**, static x86-64 ELF stripped, sha256
-`0d150b5917b9caa174eeeaa038409e4a7abd4cdf896ff39eec3406bb6efb826a` (BLOOD_CPU=x86-64-v3 default;
-`BLOOD_CPU=generic` for baseline x86-64). See [CROSSCOMPILE.md](CROSSCOMPILE.md) for the
-recipe. Runtime execution on x86-64 Linux is still unverified locally (no `qemu-x86_64`/Docker).
+`make linux` succeeds with the vendored zstd 1.5.7 amalgamation (`third_party/zstd/`) and the
+vendored zstd 1.5.0 compression side (`third_party/zstd-1.5.0/`, symbol-prefixed `zstd150_`)
+for POD5 legacy VBZ: `build/ontzip-linux` is **5,248,696 B**, static x86-64 ELF stripped, sha256
+`df8cb2772a3f4f0f88f7d15b100855aea64194ad3603fd9fce87da13cdf1a2c9` (BLOOD_CPU=x86-64-v3 default;
+`BLOOD_CPU=generic` for baseline x86-64). `tools/build_linux.sh` drops host `-I/opt/homebrew/*`
+from native flags so the vendored headers win; the zstd 1.5.0 headers are renamed `zstd150.h` /
+`zstd150_errors.h` and `src/ffi/zstd_ffi.c` includes `zstd160_api.h` instead of `<zstd.h>`.
+The unstripped Linux binary contains `vbz_compress_legacy_le_into`, `vbz_zstd150_compress`,
+`scm3_decode_group8_state_v3_c`, and `scm3_decode_group8_state_v3s_c`; the portable scalar
+fallback in `scm_kernel.c` covers non-aarch64 targets. See [CROSSCOMPILE.md](CROSSCOMPILE.md)
+for the recipe. Runtime execution on x86-64 Linux is still unverified locally (no
+`qemu-x86_64`/Docker).
 
 ## Troubleshooting
 

@@ -679,6 +679,7 @@ priv fn s2_parse_ontr(raw: [u8], has_header: bool) -> S2Parsed fails { ontzip.co
     S2Parsed { has_header: has_header, n_reads: n_reads, meta_off: meta_off, samp_off: samp_off, nsamp: nsamp, total_samples: total }
 }
 
+@repr(C)
 @derive(Copy)
 priv struct S2Params {
     first: i16
@@ -687,6 +688,7 @@ priv struct S2Params {
     stdq: u16
 }
 
+@repr(C)
 @derive(Copy)
 priv struct S2Chunk {
     x0: i16
@@ -698,6 +700,30 @@ priv struct S2Chunk {
     out_off: u64
     n: u32
     read_idx: u32
+    mode: u32
+    ctx_off: u32
+    comp_end: u64
+}
+
+@repr(C)
+@derive(Copy)
+priv struct S2LaneStateC {
+    pbp: u64
+    at: u64
+    rem: u64
+    st: u32
+    age: u32
+    level: i32
+    prev: i32
+    prev_ri: i32
+    pad: i32
+}
+
+shareable extern service Scm2C {
+    fn decode_group8_state_v2(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S2Chunk], params: [S2Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S2LaneStateC]) -> i32 = "scm3_decode_group8_state_v2_c"
+    fn decode_group4_state_v2(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S2Chunk], params: [S2Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S2LaneStateC]) -> i32 = "scm3_decode_group4_state_v2_c"
+    fn decode_group8_state_v3(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S2Chunk], params: [S2Params], cfgs: [u8], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S2LaneStateC]) -> i32 = "scm3_decode_group8_state_v3_c"
+    fn decode_group4_state_v3(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S2Chunk], params: [S2Params], cfgs: [u8], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S2LaneStateC]) -> i32 = "scm3_decode_group4_state_v3_c"
 }
 
 @inline(always)
@@ -1902,7 +1928,123 @@ requires dst.len() >= dc.chunks[ci3].out_off + dc.chunks[ci3].n.to_u64() * 2 {
 }
 @inline(never)
 @overflow(wrap)
-pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+priv fn s2_decode_greedy(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S2Chunk], params: [S2Params], cfgs: [u8], mut dst: [u8]) needs { Scm2C } fails { ontzip.codec.CodecError } {
+    let n_chunks = chunks.len()
+    let states = Vec.with_capacity<S2LaneStateC>(n_chunks)
+    for ci in 0..n_chunks {
+        let ch = chunks[ci]
+        put_i16_le(mut dst, ch.out_off, ch.x0.to_i32())
+        let rem: u64 = if ch.n > 1 { ch.n.to_u64() - 1 } else { 0 }
+        states.push(S2LaneStateC { pbp: ((ch.extra_off * 8) << 32) | ch.rans_off, at: ch.out_off + 2, rem: rem, st: ch.state, age: 0, level: ch.x0.to_i32() << 8, prev: 0, prev_ri: 0, pad: 0 })
+    }
+    let act = Vec.with_capacity<u64>(n_chunks)
+    for ci in 0..n_chunks {
+        if states[ci].rem > 0 { act.push(ci) }
+    }
+    let na = act.len()
+    while na >= 8 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let rc = Scm2C.decode_group8_state_v3(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, act[0].to_u32(), act[1].to_u32(), act[2].to_u32(), act[3].to_u32(), act[4].to_u32(), act[5].to_u32(), act[6].to_u32(), act[7].to_u32(), 1080, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    while na >= 5 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let pad = act[na - 1]
+        let i0 = act[0]
+        let i1 = if na > 1 { act[1] } else { pad }
+        let i2 = if na > 2 { act[2] } else { pad }
+        let i3 = if na > 3 { act[3] } else { pad }
+        let i4 = if na > 4 { act[4] } else { pad }
+        let i5 = if na > 5 { act[5] } else { pad }
+        let i6 = if na > 6 { act[6] } else { pad }
+        let i7 = pad
+        let rc = Scm2C.decode_group8_state_v3(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, i0.to_u32(), i1.to_u32(), i2.to_u32(), i3.to_u32(), i4.to_u32(), i5.to_u32(), i6.to_u32(), i7.to_u32(), 1080, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    while na >= 2 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let pad = act[na - 1]
+        let i0 = act[0]
+        let i1 = if na > 1 { act[1] } else { pad }
+        let i2 = if na > 2 { act[2] } else { pad }
+        let i3 = pad
+        let rc = Scm2C.decode_group4_state_v3(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, i0.to_u32(), i1.to_u32(), i2.to_u32(), i3.to_u32(), 1080, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    if na == 1 {
+        let ci = act[0]
+        let rc = Scm2C.decode_group4_state_v3(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, ci.to_u32(), ci.to_u32(), ci.to_u32(), ci.to_u32(), 1080, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm2 bad stream" } }
+    }
+}
+
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { Scm2C } fails { ontzip.codec.CodecError } {
     if comp.len() < S2_HDR_LEN { fail ontzip.codec.CodecError.Truncated }
     if comp[0] != 'S' || comp[1] != 'C' || comp[2] != 'M' || comp[3] != '2' { fail ontzip.codec.CodecError.BadMagic }
     if comp[4] != 1 { fail ontzip.codec.CodecError.BadVersion { version: comp[4] } }
@@ -1988,7 +2130,7 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
             let slen = rd_u32(comp, dp + 6).to_u64()
             let elen = rd_u32(comp, dp + 10).to_u64()
             if stream_pos > comp.len() || slen + elen > comp.len() - stream_pos { fail ontzip.codec.CodecError.Truncated }
-            chunks.push(S2Chunk { x0: x0, state: state, stream_len: slen.to_u32(), extra_len: elen.to_u32(), rans_off: stream_pos, extra_off: stream_pos + slen, out_off: out_pos + cstart * 2, n: n.to_u32(), read_idx: r.to_u32() })
+            chunks.push(S2Chunk { x0: x0, state: state, stream_len: slen.to_u32(), extra_len: elen.to_u32(), rans_off: stream_pos, extra_off: stream_pos + slen, out_off: out_pos + cstart * 2, n: n.to_u32(), read_idx: r.to_u32(), mode: 0u32, ctx_off: 0u32, comp_end: comp.len() })
             stream_pos += slen + elen
             chunk_idx += 1
             cstart += n
@@ -2068,14 +2210,30 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
             si += 1
         }
     }
-    let dc = S2DecCtx { fc: fc, clut: clut, nxt: nxt, params: params, cfgs: cfgs, meta: meta, chunks: chunks }
-    let oi: u64 = 0
-    while oi + 4 <= n_chunks {
-        s2_decode_group4(comp, dc, order[oi], order[oi + 1], order[oi + 2], order[oi + 3], mut dst)?
-        oi += 4
+    let fast_ok = raw_len <= 0x7FFFFFFF
+    if fast_ok {
+        for r in 0..n_reads {
+            if params[r].stdq < 17 { fast_ok = false }
+        }
+        if fast_ok {
+            let lim = S2_NCTX * S2_NSYM
+            for i in 0..lim {
+                if (fc[i] & 65535) != 0 && ((fc[i] >> 32) & 63) >= 16 { fast_ok = false; break }
+            }
+        }
     }
-    while oi < n_chunks {
-        s2_decode_chunk(comp, dc, order[oi], mut dst)?
-        oi += 1
+    if fast_ok {
+        s2_decode_greedy(comp, fc.view_of(), clut.view_of(), nxt.view_of(), chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst)?
+    } else {
+        let dc = S2DecCtx { fc: fc, clut: clut, nxt: nxt, params: params, cfgs: cfgs, meta: meta, chunks: chunks }
+        let oi: u64 = 0
+        while oi + 4 <= n_chunks {
+            s2_decode_group4(comp, dc, order[oi], order[oi + 1], order[oi + 2], order[oi + 3], mut dst)?
+            oi += 4
+        }
+        while oi < n_chunks {
+            s2_decode_chunk(comp, dc, order[oi], mut dst)?
+            oi += 1
+        }
     }
 }

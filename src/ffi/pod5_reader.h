@@ -51,6 +51,12 @@ int64_t vbz_decompress(const uint8_t *comp, size_t comp_len, int16_t *out,
 int64_t vbz_compress_le_into(const uint8_t *samples_le, size_t samples_bytes,
                              uint8_t *out, size_t out_cap, uint8_t *scratch,
                              size_t scratch_cap);
+int64_t vbz_compress_legacy_into(const int16_t *samples, size_t n_samples,
+                                 uint8_t *out, size_t out_cap, uint8_t *scratch,
+                                 size_t scratch_cap);
+int64_t vbz_compress_legacy_le_into(const uint8_t *samples_le, size_t samples_bytes,
+                                    uint8_t *out, size_t out_cap, uint8_t *scratch,
+                                    size_t scratch_cap);
 
 typedef struct pod5_layout pod5_layout;
 

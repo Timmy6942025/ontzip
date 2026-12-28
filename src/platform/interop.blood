@@ -372,7 +372,7 @@ fn sam_write(sink_fd: Option<std.os.Fd>, data: [u8]) -> () needs { std.sys.Fs, s
 
 /// Convert a BAM file (raw/BGZF) or an ONTZ BAM/BAM2 container to SAM text.
 /// Streams block by block for file inputs; stdin is buffered in memory.
-pub fn bam_to_sam_file(input: str, output: str, ref_path: str) -> BamToSamStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, FmtC, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+pub fn bam_to_sam_file(input: str, output: str, ref_path: str) -> BamToSamStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, FmtC, FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
     let t0 = std.perf.now_ns()
     let file_output = output != "" && output != "-" && output != "/dev/null"
     if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {

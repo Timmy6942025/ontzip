@@ -1524,8 +1524,10 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   FLAC -8 59,259,707 (-5.35%), SCM1 56,071,332 (+0.04%), SEDG 8M 56,273,581 (-0.32% at 64M),
   SDW1 56,818,260 (-1.28%), SFSH 57,364,988 (-2.22%), zstd -22 71,042,005 (-21.0%).
 - Targets: `< 55 MB` / `6.35 b/s` on signal_subset **not met** (56.09 MB, 1.09 MB above target);
-  `> 300 MB/s` 1T decode **not met** (185 MB/s 64M, 166 MB/s 8M; SCM3 8M loses ~14% vs 64M
-  because each block has ~7.6 chunks and the 4-lane grouping leaves ~20% scalar tail chunks).
+  `> 300 MB/s` 1T decode **not met** by the pre-v3 kernel (185 MB/s 64M, 166 MB/s 8M; SCM3 8M
+  loses ~14% vs 64M because each block has ~7.6 chunks and the 4-lane grouping leaves ~20%
+  scalar tail chunks); **met by the Wave 2D1 v3 kernel** (345 MB/s 1T at 64M, 0.40 s user; see
+  12.5).
 - Rejected: MLX neural 256×256 MLP over 70 causal features (8 epochs, 8.78M train / 9.33M val):
   val CE 5.3425 + eb 1.0758 = **6.4183 b/s** vs SCM2 static table 6.4791 (-0.94%, -0.061 b/s) —
   far from 6.35 and ~1000x too slow for >300 MB/s decode; MDN K=8 diverged (val NLL 6.99–7.95);
@@ -1974,3 +1976,102 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   build/ontzip` ok; `./build/ontzip selftest` 26/26; `make linux` ok (static x86-64 ELF,
   4,557,192 B). `build/ontzip` 4,152,835 B sha256 `26aa1b99…`; `build/ontzip-linux` 4,557,192 B
   sha256 `0d150b59…`. Conformance/red-team/fuzz suites were not rerun for Wave 2C.
+
+### 12.5 Wave 2D1 — POD5 legacy zstd 1.5.0 + signal speed v3 kernel
+
+- **POD5 legacy zstd 1.5.0 (HG002 byte-identity).** `hg002_paw71238_10.pod5` (479,362,680 B,
+  2,027 reads, 553,650,293 samples) was written by pod5 0.2.7 (MinKNOW 24.02.10) with zstd
+  1.5.0 level 1. zstd 1.5.1 rewrote the fast compressor (`zstd_fast.c`), so the current zstd
+  1.5.7/1.6.0 path reproduces only 118/6,477 rows; zstd 1.5.0 reproduces 6,477/6,477 rows
+  byte-identically. Root vendors the zstd 1.5.0 compression side (`third_party/zstd-1.5.0/`,
+  1.3 MB) with all symbols prefixed `zstd150_` (`src/ffi/zstd150_prefix.h`, `zstd150_lib.c`,
+  `zstd150_common.c`); `src/ffi/zstd160_api.h` declares the current libzstd entry points so the
+  vendored headers do not shadow the system `zstd.h`. `vbz_compress_bound` is the max of both
+  bounds; `vbz_compress_into_ver` / `vbz_compress_le_into_ver` dispatch on version; new
+  `vbz_compress_legacy_into` / `vbz_compress_legacy_le_into` encode with 1.5.0. The POD5 blob
+  table entry `reserved` u16 stores the VBZ version (0 = current, 1 = legacy 1.5.0);
+  `parse_metadata` accepts `reserved <= 1`; old containers with `reserved == 0` remain valid.
+  Decode recompresses with the matching version; rows matching neither version stay verbatim
+  in `P5FB` (4 plasmid rows, 1,090,970 B). Fixture `tests/fixtures/pod5/tiny_legacy.pod5`
+  (3 blobs: 2 current + 1 legacy, 1,388 samples) round-trips byte-exactly and re-encodes to
+  identical container bytes.
+- **HG002 results (root CLI, 4T):** 8 MiB **449,754,503 B** (140 blocks, 93.82%, 6.4988 b/s;
+  -6.30% vs verbatim 480,002,959, -5.93% vs VBZ 478,084,019, -5.16% vs FLAC -8 474,217,583);
+  64 MiB **447,939,273 B** (18 blocks, 93.44%, 6.4725 b/s; -6.68% / -6.31% / -5.54%). Decoded
+  SHA-256 `cf1ea546411b14b5cc06e7e4ad1876c615a00c7921c8bdc84b43fa89492f8db1` matches the input
+  for both. Root containers are 20,280 B (8M) / 25,160 B (64M) smaller than the prototype
+  (root blob entries 20 B vs 24 B). Encode 4T: 8M 29.36 s real / 63.89 s user / RSS 605 MB;
+  64M 68.22 s real / 63.90 s user / RSS 720 MB. Decode 4T: 8M 2.58 s real / 4.76 s user / RSS
+  81 MB; 64M 2.91 s real / 4.28 s user / RSS 347 MB. Decode 1T 64M: 9.21 s real / 6.30 s user
+  / RSS 1.61 GB (16-block window) or 4.78–5.08 s user / 16.7–17.4B cycles / RSS 1.15 GB with
+  the 256 MB raw batch cap.
+- **Rejected: logical POD5 rewrite with pod5 0.3.49.** HG002 becomes 479,361,608 B (-1,072 B),
+  content_match True, but it is 29,586,825 B (6.17%) larger than the byte-exact VBZ path and
+  not byte-identical; chrom rewrites to 245,485,992 B (+174,760) and plasmid to 556,953,048 B
+  (+730,632). Rejected.
+- **Signal speed v3 kernel + cross-block chunk pooling.** `src/ffi/scm_kernel.c` carries the
+  v3.2 mixed-mode SCM3 kernels (per-lane mode constants, per-chunk `comp_end`/`ctx_off`,
+  eliminated `thr`/`agb` state, precomputed `tlo`/`thi`, shared lvb thresholds, `load32` for
+  `wb`/extra bits, `pv` via `vshrq_n_u32`, `clen2 = ce - 2`; 482 instructions / 8 lanes, 51
+  spills) plus the C table parser `s3_read_tables_c` (bit-exact port of the Blood parser).
+  `src/signal/scm3.blood` wires the parser and v3 kernels; `src/signal/scm2.blood` switches its
+  fast path to the same v3 kernels with `ctx_mode=0`. The 1T POD5 decode path
+  (`src/pod5/container.blood`) pools up to 16 consecutive P5SG/SCM3 blocks (or 256 MB raw,
+  whichever comes first) into one padded SCM3 buffer (2 zero bytes appended) and calls
+  `scm3.decode_batch` once per batch; `pooled_comp`/`pooled_out` are reused across batches.
+  `src/ffi/pod5_reader.c` adds the 16-sample NEON VBZ loop and thread-local `ZSTD_CCtx` reuse
+  for the current path. A portable scalar fallback in `scm_kernel.c` implements the same
+  v2/v3/v3s semantics for non-aarch64 targets, so the static x86-64 Linux build compiles and
+  links the legacy zstd + v3 kernel symbols (`vbz_compress_legacy_le_into`,
+  `vbz_zstd150_compress`, `scm3_decode_group8_state_v3_c`, `scm3_decode_group8_state_v3s_c`).
+- **Interleaved A/B/C (3 reps, load ~8–22; user s median, instructions/cycles median, peak
+  RSS):** `plasmid_556.pod5` 1T root 5.22 s / 59.99B / 18.52B / 1.02 GB vs pre-v3 6.16 s / 70.96B /
+  21.43B / 248 MB vs v3 prototype 5.36 s / 60.18B / 18.72B / 1.40 GB (root vs pre-v3: 1.183× fewer insns,
+  1.157× fewer cycles, 1.180× faster user; root vs v3 prototype: ≤0.3% fewer insns, ≤1.1% fewer cycles,
+  1.027× faster user, 26.5% lower RSS). `plasmid_556.pod5` 4T root 5.91 s / 68.16B / 20.90B /
+  316 MB vs pre-v3 6.04 s / 70.98B / 21.21B / 315 MB vs v3 prototype 5.93 s / 68.15B / 20.82B / 329 MB.
+  `signal_subset.ontr` SCM3 64M 1T root 0.40 s / 4.755B / 1.549B / 208 MB vs pre-v3 0.41 s /
+  5.061B / 1.574B / 208 MB vs v3 prototype 0.41 s / 4.752B / 1.564B / 208 MB; SCM3 64M 4T root 0.40 s /
+  4.756B / 1.546B vs pre-v3 0.42 s / 5.061B / 1.601B; SCM2 64M 1T root 0.40 s / 4.757B / 1.576B
+  vs pre-v3 0.39 s / 5.056B / 1.561B; SCM2 64M 4T root 0.43 s / 4.770B / 1.558B vs pre-v3 0.44 s /
+  5.076B / 1.596B. SCM3 8M 1T root 0.54 s / 5.53B / 1.97B / RSS 41 MB (256 MB/s); 4T 0.52 s /
+  5.53B / 1.97B / RSS 82 MB (266 MB/s).
+- **Throughput:** `signal_subset` SCM3/SCM2 64M 1T **345 MB/s** (0.40 s; best 0.39 s = 354
+  MB/s); plasmid 1T **250 MB/s** median / 260 MB/s best (5.22 / 5.03 s; prototype best 299.5
+  MB/s at load ~12.6, 4.36 s user); plasmid 4T 221 MB/s (5.91 s user). `bench --codec
+  signal-scm3/signal-scm2/auto --threads 4` on `signal_subset` (load-dependent): SCM3 1T
+  174–295 MB/s, 4T 678–987 MB/s; SCM2 1T 211–302 MB/s, 4T 574–580 MB/s; auto 1T 264–392 MB/s,
+  4T 962–989 MB/s; round_trip OK on all three.
+- **RSS caveat / batch cap decision.** The 1T pooled POD5 path holds the batch's raw and
+  compressed buffers plus `decode_batch` tables. Pooled buffer reuse across batches reduced
+  plasmid 1T RSS from 1.40 GB (v3 prototype) to 1.02 GB. A 128 MB raw batch cap reduces plasmid 1T RSS
+  to 572 MB at +1.1% instructions / +1.6% cycles (measured; not enabled by default). The 16-block
+  window on 64M-block HG002 batches 16 × 61.5 MB = 984 MB raw and measured 2.23 GB RSS /
+  19.7–19.8B cycles / 5.67–5.79 s user at 1T; a 256 MB raw batch cap (4 blocks) measured
+  1.15 GB RSS / 16.7–17.4B cycles / 4.78–5.08 s user (~15% faster). The 256 MB cap is enabled:
+  it keeps full 16-block pooling for 8M blocks (plasmid batch 229 MB) while bounding 64M-block
+  batches. 4T decode RSS is 316 MB (plasmid), 347 MB (HG002 64M), 81 MB (HG002 8M).
+- **Rejected/neutral:** g4-only variant (fewer instructions but more cycles, slower); mode
+  specialization (no hot-loop reduction); removing the `p < 1` clamp in `s3_model_p0_c`
+  (caused `scm3 bad table` on plasmid; restored); pre-sizing `pooled_comp` alone (did not
+  reduce RSS; pooled buffer reuse did); parser `#pragma clang loop unroll(disable)` (SHA-identical,
+  compact ~703-instruction parser); ZSTD context reuse (SHA-identical, neutral instructions).
+- **Linux cross-build.** `make linux` compiles the zstd 1.5.0 unity build and `scm_kernel.c`
+  for x86_64-linux-musl. Vendored zstd 1.5.0 headers were renamed `zstd150.h` /
+  `zstd150_errors.h` and parent includes rewritten to plain names so Blood's native include
+  scanner does not reject `../` and host `/opt/homebrew/include/zstd.h` cannot shadow them;
+  `tools/build_linux.sh` drops `-I/opt/homebrew/*` from native flags; `src/ffi/zstd_ffi.c`
+  includes `zstd160_api.h` instead of `<zstd.h>`. `build/ontzip-linux` is 5,248,696 B static
+  x86-64 ELF (sha256 `df8cb2772a3f4f0f88f7d15b100855aea64194ad3603fd9fce87da13cdf1a2c9`);
+  runtime execution on x86-64 Linux is unverified locally (no qemu/Docker).
+- **Tests/gates.** New tests: `pod5 legacy zstd 1.5.0 fixture roundtrip` (3 blobs, 2 current +
+  1 legacy, 1,388 samples, byte-exact round-trip + identical re-encode), `scm3 and scm2 kernel
+  roundtrip small ontr`, `scm3 decode_into matches decode_into_blood`, `scm3 batch pooling
+  roundtrip` (3 blocks), `scm3 and scm2 kernel roundtrip on pod5 tiny`. Final gates: `blood
+  check` -> `ok: check`; `blood lint` -> `ok: 0 lint findings`; `blood test` -> `ok listed=0
+  picked=220 executed=220 passed=220 failed=0 skipped=0 refused=0`; `blood build -o build/ontzip`
+  -> ok, `build/ontzip` 5,513,763 B sha256
+  `ec49653398b7fcbed4429c751310b2d801f863aaf3dcf3536dbebb77cd329100`; `./build/ontzip selftest`
+  -> `selftest: 26/26 passed`; `make linux` -> ok, `build/ontzip-linux` 5,248,696 B static
+  x86-64 ELF sha256 `df8cb2772a3f4f0f88f7d15b100855aea64194ad3603fd9fce87da13cdf1a2c9`.
+  Conformance/red-team/fuzz suites were not rerun for Wave 2D1.

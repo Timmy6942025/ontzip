@@ -828,12 +828,12 @@ pub fn decode_compare_mem(data: [u8], threads: u64, raw: [u8]) -> bool needs { s
     raw_pos == raw.len()
 }
 
-pub fn bench(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn bench(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let input_b = ontzip.io.read_all_input(cfg.input)?
     bench_bytes(cfg, move input_b)?
 }
 
-pub fn bench_bytes(cfg: ontzip.io.BenchConfig, move input_b: std.bytes.Bytes) -> u8 needs { std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn bench_bytes(cfg: ontzip.io.BenchConfig, move input_b: std.bytes.Bytes) -> u8 needs { std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let input_len = input_b.len()
     let raw: std.bytes.Bytes = if input_b.len() >= 2 && input_b.view_of()[0] == 0x1f && input_b.view_of()[1] == 0x8b {
         decompress_gzip_all(input_b.view_of())?

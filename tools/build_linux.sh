@@ -114,6 +114,7 @@ translate_native_flags() {
       -march=x86-64-v2) out="$out -mcpu=x86_64_v2" ;;
       -march=x86-64-v4) out="$out -mcpu=x86_64_v4" ;;
       --target=*) out="$out -target x86_64-linux-musl" ;;
+      -I/opt/homebrew/*) ;;
       *) out="$out $tok" ;;
     esac
   done

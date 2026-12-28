@@ -426,7 +426,7 @@ test "ref header zstd roundtrip and corruption" {
     }
 }
 
-priv fn auto_case(dir: str, name: str, data: [u8], r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> bool needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+priv fn auto_case(dir: str, name: str, data: [u8], r: ontzip.fastq.refref.Reference, idx: ontzip.fastq.refref.RefIndex) -> bool needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let in_path = std.path.join(dir, "in_${name}.fastq")
     let enc_path = std.path.join(dir, "out_${name}.ontz")
     let dec_path = std.path.join(dir, "out_${name}.fastq")
@@ -444,7 +444,7 @@ priv fn auto_case(dir: str, name: str, data: [u8], r: ontzip.fastq.refref.Refere
 }
 
 test "ref auto edge cases" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
         let a = std.bytes.Bytes.new()
         a.push_bytes(b"@r1\nACGT\n+\nIIII")
         assert ontzip.io.looks_like_fastq(a.view_of())
@@ -475,7 +475,7 @@ test "ref auto edge cases" {
 }
 
 test "ref stream cli roundtrip and errors" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
         let td = std.test.TempDir.with_prefix("ontzip_ref_cli") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let ref_path = std.path.join(td.path(), "ref.fa")
@@ -547,7 +547,7 @@ test "ref stream cli roundtrip and errors" {
 }
 
 test "ref container corruption no traps" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
         let td = std.test.TempDir.with_prefix("ontzip_ref_fuzz") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let ref_path = std.path.join(td.path(), "ref.fa")

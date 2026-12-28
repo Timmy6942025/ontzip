@@ -37,7 +37,7 @@ priv fn synth(n: u64, seed: u64) -> Vec<i16> {
     out
 }
 
-priv fn levels_roundtrip(raw: [u8]) -> bool needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+priv fn levels_roundtrip(raw: [u8]) -> bool needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
     let comp = std.bytes.Bytes.new()
     ontzip.signal.codec.encode_levels_into(raw, mut comp)?
     let dec = std.bytes.Bytes.new()
@@ -46,7 +46,7 @@ priv fn levels_roundtrip(raw: [u8]) -> bool needs { ontzip.bam.zstd.ZstdC } fail
 }
 
 test "levels full ontr roundtrip" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(2)
     let a = synth(1000, 7)
     let b = synth(300, 11)
@@ -57,7 +57,7 @@ test "levels full ontr roundtrip" {
 }
 
 test "levels headerless block roundtrip" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = std.bytes.Bytes.with_capacity(1024)
     let a = synth(500, 3)
     let b = synth(77, 5)
@@ -68,7 +68,7 @@ test "levels headerless block roundtrip" {
 }
 
 test "levels edge cases roundtrip" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let empty = ontr_new(0)
     assert levels_roundtrip(empty.view_of())?
     let zero = ontr_new(1)
@@ -91,7 +91,7 @@ test "levels edge cases roundtrip" {
 }
 
 test "levels corrupt rejects" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(1)
     let a = synth(200, 9)
     ontr_push(mut raw, a.view_of())
@@ -147,6 +147,7 @@ priv fn is_clean_reject(e: ontzip.codec.CodecError) -> bool {
 }
 
 test "levels freq sum corruption rejected" {
+    provide { ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(1)
     let a = synth(300, 13)
     ontr_push(mut raw, a.view_of())
@@ -168,9 +169,12 @@ test "levels freq sum corruption rejected" {
         false
     } catch { e => is_clean_reject(e) }
     assert ok
+
+    }
 }
 
 test "levels n_reads flip rejected" {
+    provide { ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(1)
     let a = synth(300, 17)
     ontr_push(mut raw, a.view_of())
@@ -184,9 +188,12 @@ test "levels n_reads flip rejected" {
         false
     } catch { e => is_clean_reject(e) }
     assert ok
+
+    }
 }
 
 test "levels metadata length mismatch rejected" {
+    provide { ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
     let raw = ontr_new(1)
     let a = synth(300, 19)
     ontr_push(mut raw, a.view_of())
@@ -205,4 +212,6 @@ test "levels metadata length mismatch rejected" {
         false
     } catch { e => is_clean_reject(e) }
     assert ok
+
+    }
 }

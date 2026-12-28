@@ -61,6 +61,8 @@ extern service Pod5C {
     fn vbz_compress(samples: [i16], mut out: [u8]) -> i64 = "vbz_compress"
     fn vbz_decompress(comp: [u8], mut out: [i16]) -> i64 = "vbz_decompress"
     fn vbz_compress_le_into(samples: [u8], mut out: [u8], mut scratch: [u8]) -> i64 = "vbz_compress_le_into"
+    fn vbz_compress_legacy_into(samples: [i16], mut out: [u8], mut scratch: [u8]) -> i64 = "vbz_compress_legacy_into"
+    fn vbz_compress_legacy_le_into(samples: [u8], mut out: [u8], mut scratch: [u8]) -> i64 = "vbz_compress_legacy_le_into"
     fn pod5_layout_open_path(path: std.ffi.CStr, mut err: [u8]) -> u64 = "pod5_layout_open_path"
     fn pod5_layout_open_mem(data: [u8], mut err: [u8]) -> u64 = "pod5_layout_open_mem"
     fn pod5_layout_close(handle: u64) = "pod5_layout_close"
@@ -163,6 +165,12 @@ pub fn vbz_decompress(comp: [u8], mut out: [i16]) -> Result<u64, str> needs { Po
 pub fn vbz_compress_le_into(samples: [u8], mut out: [u8], mut scratch: [u8]) -> Result<u64, str> needs { Pod5C } {
     let n = Pod5C.vbz_compress_le_into(samples, mut out, mut scratch)
     if n < 0 { .Err("vbz_compress_le_into failed") } else { .Ok(n.to_u64()) }
+}
+
+/// Compress little-endian int16 sample bytes into a VBZ blob using vendored zstd 1.5.0.
+pub fn vbz_compress_legacy_le_into(samples: [u8], mut out: [u8], mut scratch: [u8]) -> Result<u64, str> needs { Pod5C } {
+    let n = Pod5C.vbz_compress_legacy_le_into(samples, mut out, mut scratch)
+    if n < 0 { .Err("vbz_compress_legacy_le_into failed") } else { .Ok(n.to_u64()) }
 }
 
 /// Open a POD5 file and scan its signal table layout (mmap path).

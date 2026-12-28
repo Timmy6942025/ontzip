@@ -463,7 +463,7 @@ pub fn encode_into_mode_hdr(codec: u8, signal_mode: u8, has_header: bool, raw: [
 }
 
 /// Registry dispatch: decode `comp` with the given codec id into `out`.
-pub fn decode_into(codec: u8, comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
+pub fn decode_into(codec: u8, comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { CodecError } {
     if codec == CODEC_STORE {
         store_decode_into(comp, raw_len, mut out)?
     } else if codec == CODEC_DELTA {
@@ -481,7 +481,7 @@ pub fn decode_into(codec: u8, comp: [u8], raw_len: u64, mut out: std.bytes.Bytes
     }
 }
 
-pub fn decode_into_dict(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.cons.ConsDict, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
+pub fn decode_into_dict(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.cons.ConsDict, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { CodecError } {
     if codec == CODEC_FASTQ {
         ontzip.fastq.codec.decode_into_dict(comp, raw_len, dict, mut out)?
     } else {
@@ -489,7 +489,7 @@ pub fn decode_into_dict(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.
     }
 }
 
-pub fn decode_into_dict_state(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.cons.ConsDict, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
+pub fn decode_into_dict_state(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.cons.ConsDict, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { CodecError } {
     if codec == CODEC_FASTQ {
         ontzip.fastq.codec.decode_into_dict_state(comp, raw_len, dict, mut smix, mut out)?
     } else {

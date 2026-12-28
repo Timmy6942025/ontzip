@@ -2,6 +2,7 @@
 // + delta-coded adaptive tables + chunked 13-bit rANS with raw extra bits and 4-lane SIMD decode.
 namespace ontzip.signal.scm3
 
+
 const S3_NCTX: u64 = 1080
 const S3_NSYM: u64 = 144
 const S3_TOT: u32 = 8192
@@ -40,6 +41,27 @@ const S3_GLO: [i32; 64] = [35716, 27935, 25193, 24134, 23715, 23552, 23493, 2347
 const S3_NMODES: u64 = 6
 const S3_MODE_NCTX: [u64; 6] = [1080, 360, 240, 120, 540, 600]
 const S3_TBL_EST: [u64; 6] = [35000, 16000, 11000, 7400, 24000, 22000]
+
+shareable extern service ScmC {
+    fn build_merged(mut merged: [u64], fc: [u64], clut: [u8], nctx: u64) -> () = "scm_build_merged"
+    fn build_merged_b(mut merged: [u64], fc: [u64], clut: [u8], nctx: u64, bshift: u32) -> () = "scm_build_merged_b"
+    fn build_packed(mut packed: [u8], fc: [u64], clut: [u8], nctx: u64, bshift: u32) -> () = "scm_build_packed"
+    fn decode_group4(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], merged: [u64], packed: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, merged_shift: u32, packed_shift: u32) -> i32 = "scm3_decode_group4_c"
+    fn decode_chunk(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci: u32) -> i32 = "scm3_decode_chunk_c"
+    fn decode_group8_state(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group8_state_c"
+    fn decode_group4_state(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group4_state_c"
+    fn decode_group8_state_m(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], merged: [u64], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, bshift: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group8_state_m_c"
+    fn decode_group4_state_m(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], merged: [u64], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, bshift: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group4_state_m_c"
+    fn decode_group8_state_v(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group8_state_v_c"
+    fn decode_group4_state_v(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group4_state_v_c"
+    fn decode_group8_state_v2(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group8_state_v2_c"
+    fn decode_group4_state_v2(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group4_state_v2_c"
+    fn decode_group8_state_v3(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group8_state_v3_c"
+    fn decode_group4_state_v3(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group4_state_v3_c"
+    fn decode_group8_state_v3s(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group8_state_v3s_c"
+    fn decode_group4_state_v3s(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group4_state_v3s_c"
+    fn read_tables(comp: [u8], start: u64, end: u64, nctx: u64, mode: u64, ctx_off: u64, mut freq: [u16], mut fc: [u64], mut clut: [u8], mut nxt: [u8]) -> i32 = "s3_read_tables_c"
+}
 
 @inline(always)
 @overflow(wrap)
@@ -592,14 +614,14 @@ priv fn s3_write_tables(freq: Vec<u16>, nctx: u64, mode: u64, mut out: std.bytes
     out.push_bytes(tbl_out.view_of())
 }
 
-priv fn s3_read_tables(comp: [u8], start: u64, end: u64, nctx: u64, mode: u64, mut freq: Vec<u16>, mut fc: Vec<u64>, mut clut: Vec<u8>, mut nxt: Vec<u8>) -> u64 fails { ontzip.codec.CodecError } {
+priv fn s3_read_tables(comp: [u8], start: u64, end: u64, nctx: u64, mode: u64, ctx_off: u64, mut freq: Vec<u16>, mut fc: Vec<u64>, mut clut: Vec<u8>, mut nxt: Vec<u8>) -> u64 fails { ontzip.codec.CodecError } {
     let recip = s3_make_recip()
     let tdec = s3_bin_dec_new(comp, start, end)?
     let ctxm: u32 = 524288
     let symm = Vec.filled<u32>(S3_NSYM * 2, 524288)
     let fm = Vec.filled<u32>(8 * 5 * 16384, 524288)
     for c in 0..nctx {
-        let base = c * S3_NSYM
+        let base = (ctx_off + c) * S3_NSYM
         let present = s3_bin_dec_bit(mut tdec, comp, s3_model_p0(ctxm))?
         ctxm = s3_model_update(ctxm, present, recip, 255)
         if present == 0 {
@@ -612,7 +634,7 @@ priv fn s3_read_tables(comp: [u8], start: u64, end: u64, nctx: u64, mode: u64, m
         }
         let rc: i64 = s3_chain_ref(c, mode)
         for s in 0..S3_NSYM {
-            let rp: u64 = if rc >= 0 && freq[rc.to_u64() * S3_NSYM + s] != 0 { 1 } else { 0 }
+            let rp: u64 = if rc >= 0 && freq[(ctx_off + rc.to_u64()) * S3_NSYM + s] != 0 { 1 } else { 0 }
             let mi = s * 2 + rp
             let bit = s3_bin_dec_bit(mut tdec, comp, s3_model_p0(symm[mi]))?
             symm[mi] = s3_model_update(symm[mi], bit, recip, 255)
@@ -621,7 +643,7 @@ priv fn s3_read_tables(comp: [u8], start: u64, end: u64, nctx: u64, mode: u64, m
                 continue
             }
             let rf: i32 = if rc >= 0 {
-                let rfv: u16 = freq[rc.to_u64() * S3_NSYM + s]
+                let rfv: u16 = freq[(ctx_off + rc.to_u64()) * S3_NSYM + s]
                 if rfv != 0 { rfv.to_i32() } else { 1 }
             } else { 1 }
             let fvb: u64 = if rf < 2 { 0 } else if rf < 4 { 1 } else if rf < 8 { 2 } else if rf < 16 { 3 } else { 4 }
@@ -644,7 +666,7 @@ priv fn s3_read_tables(comp: [u8], start: u64, end: u64, nctx: u64, mode: u64, m
             freq[base + s] = fv.to_u16()
         }
         let acc: u32 = 0
-        let cb = c * S3_CLUT
+        let cb = (ctx_off + c) * S3_CLUT
         for s in 0..S3_NSYM {
             let fv: u16 = freq[base + s]
             let info: u32 = S3_SYMTAB[s]
@@ -778,6 +800,7 @@ priv fn s3_parse_ontr(raw: [u8], has_header: bool) -> S3Parsed fails { ontzip.co
     S3Parsed { has_header: has_header, n_reads: n_reads, meta_off: meta_off, samp_off: samp_off, nsamp: nsamp, total_samples: total }
 }
 
+@repr(C)
 @derive(Copy)
 priv struct S3Params {
     first: i16
@@ -786,6 +809,7 @@ priv struct S3Params {
     stdq: u16
 }
 
+@repr(C)
 @derive(Copy)
 priv struct S3Chunk {
     x0: i16
@@ -797,6 +821,31 @@ priv struct S3Chunk {
     out_off: u64
     n: u32
     read_idx: u32
+    mode: u32
+    ctx_off: u32
+    comp_end: u64
+}
+
+@repr(C)
+@derive(Copy)
+pub struct S3BatchBlock {
+    pub comp_off: u64
+    pub comp_len: u64
+    pub raw_len: u64
+}
+
+@repr(C)
+@derive(Copy)
+priv struct S3LaneStateC {
+    pbp: u64
+    at: u64
+    rem: u64
+    st: u32
+    age: u32
+    level: i32
+    prev: i32
+    prev_ri: i32
+    pad: i32
 }
 
 @inline(always)
@@ -1308,21 +1357,28 @@ priv fn s3_mode_cost(counts: Vec<u32>, freq: Vec<u16>, nctx: u64, log2_fix: Vec<
 
 /// Encode a signal block (ONTR stream or headerless record-aligned block) into out.
 pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    encode_into_mode(raw, mut out, -1)?
+}
+pub fn encode_into_mode(raw: [u8], mut out: std.bytes.Bytes, force_mode: i64) fails { ontzip.codec.CodecError } {
     let sniff = raw.len() >= 16 && raw[0] == 'O' && raw[1] == 'N' && raw[2] == 'T' && raw[3] == 'R' && rd_u32(raw, 4) == 1
     if sniff {
-        let r = try { encode_into_hdr(raw, true, mut out)? }
+        let r = try { encode_into_hdr_mode(raw, true, mut out, force_mode)? }
         match r {
             .Ok(_) => return,
             .Err(_) => (),
         }
         out.clear()
     }
-    encode_into_hdr(raw, false, mut out)?
+    encode_into_hdr_mode(raw, false, mut out, force_mode)?
 }
 
 @inline(never)
-@overflow(wrap)
 pub fn encode_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    encode_into_hdr_mode(raw, has_header, mut out, -1)?
+}
+@inline(never)
+@overflow(wrap)
+pub fn encode_into_hdr_mode(raw: [u8], has_header: bool, mut out: std.bytes.Bytes, force_mode: i64) fails { ontzip.codec.CodecError } {
     let p = s3_parse_ontr(raw, has_header)?
     let params = Vec.with_capacity<S3Params>(p.n_reads)
     for r in 0..p.n_reads {
@@ -1371,19 +1427,25 @@ pub fn encode_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fa
     // choose context mode by estimated stream + table bits
     let ctx_mode: u64 = 0
     let best_cost: u64 = 0xFFFFFFFFFFFFFFFF
+    if force_mode >= 0 {
+        ctx_mode = force_mode.to_u64()
+        best_cost = 0
+    }
     let counts_m = Vec.filled<u32>(S3_NCTX * S3_NSYM, 0)
     let freq_m = Vec.filled<u16>(S3_NCTX * S3_NSYM, 0)
     let cum_m = Vec.filled<u32>(S3_NCTX * S3_NSYM, 0)
-    for m in 0..S3_NMODES {
-        let nctx_m: u64 = S3_MODE_NCTX[m]
-        let lim_m: u64 = nctx_m * S3_NSYM
-        for i in 0..lim_m { counts_m[i] = 0 }
-        s3_agg_mode(counts, m, mut counts_m)
-        s3_normalize(counts_m, nctx_m, mut freq_m, mut cum_m)
-        let cost: u64 = s3_mode_cost(counts_m, freq_m, nctx_m, log2_fix) + S3_TBL_EST[m] * 8 * 256
-        if cost < best_cost {
-            best_cost = cost
-            ctx_mode = m
+    if force_mode < 0 {
+        for m in 0..S3_NMODES {
+            let nctx_m: u64 = S3_MODE_NCTX[m]
+            let lim_m: u64 = nctx_m * S3_NSYM
+            for i in 0..lim_m { counts_m[i] = 0 }
+            s3_agg_mode(counts, m, mut counts_m)
+            s3_normalize(counts_m, nctx_m, mut freq_m, mut cum_m)
+            let cost: u64 = s3_mode_cost(counts_m, freq_m, nctx_m, log2_fix) + S3_TBL_EST[m] * 8 * 256
+            if cost < best_cost {
+                best_cost = cost
+                ctx_mode = m
+            }
         }
     }
     let nctx: u64 = S3_MODE_NCTX[ctx_mode]
@@ -2265,8 +2327,204 @@ requires dc.fc.len() >= 295168 && dc.clut.len() >= 4194304 && dc.nxt.len() >= 29
     }
 }
 @inline(never)
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 0, 5)?
+}
+pub fn decode_into_v2(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 0, 3)?
+}
+pub fn decode_into_v3(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 0, 5)?
+}
+pub fn decode_into_g8v2(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 0, 4)?
+}
+pub fn decode_into_clut(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 0, 0)?
+}
+pub fn decode_into_g8(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 0, 1)?
+}
+pub fn decode_into_g8m8(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 3, 2)?
+}
+pub fn decode_into_g8m16(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 4, 2)?
+}
+pub fn decode_into_g8m4(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 2, 2)?
+}
+pub fn decode_into_g8v(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 0, 3)?
+}
+pub fn decode_into_m16(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 4, 0)?
+}
+pub fn decode_into_m32(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl(comp, raw_len, mut out, 5, 0)?
+}
+pub fn decode_into_p8(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl_p(comp, raw_len, mut out, 3)?
+}
+pub fn decode_into_p16(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    decode_impl_p(comp, raw_len, mut out, 4)?
+}
+
+priv fn s3_g8_call(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], merged: [u64], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, i0: u32, i1: u32, i2: u32, i3: u32, i4: u32, i5: u32, i6: u32, i7: u32, nctx: u32, bshift: u32, layout: u32, mut states: [S3LaneStateC]) -> i32 needs { ScmC } {
+    if layout == 2 {
+        ScmC.decode_group8_state_m(comp, fc, clut, nxt, merged, chunks, params, cfgs, mut dst, ctx_mode, i0, i1, i2, i3, i4, i5, i6, i7, nctx, bshift, mut states)
+    } else if layout == 4 {
+        ScmC.decode_group8_state_v2(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, ctx_mode, i0, i1, i2, i3, i4, i5, i6, i7, nctx, mut states)
+    } else if layout == 5 {
+        ScmC.decode_group8_state_v3(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, i0, i1, i2, i3, i4, i5, i6, i7, nctx, mut states)
+    } else if layout == 6 {
+        ScmC.decode_group8_state_v3s(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, i0, i1, i2, i3, i4, i5, i6, i7, nctx, mut states)
+    } else if layout == 3 {
+        ScmC.decode_group8_state_v(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, ctx_mode, i0, i1, i2, i3, i4, i5, i6, i7, nctx, mut states)
+    } else {
+        ScmC.decode_group8_state(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, ctx_mode, i0, i1, i2, i3, i4, i5, i6, i7, nctx, mut states)
+    }
+}
+
+priv fn s3_g4_call(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], merged: [u64], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u32, i0: u32, i1: u32, i2: u32, i3: u32, nctx: u32, bshift: u32, layout: u32, mut states: [S3LaneStateC]) -> i32 needs { ScmC } {
+    if layout == 2 {
+        ScmC.decode_group4_state_m(comp, fc, clut, nxt, merged, chunks, params, cfgs, mut dst, ctx_mode, i0, i1, i2, i3, nctx, bshift, mut states)
+    } else if layout == 4 {
+        ScmC.decode_group4_state_v2(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, ctx_mode, i0, i1, i2, i3, nctx, mut states)
+    } else if layout == 5 {
+        ScmC.decode_group4_state_v3(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, i0, i1, i2, i3, nctx, mut states)
+    } else if layout == 6 {
+        ScmC.decode_group4_state_v3s(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, i0, i1, i2, i3, nctx, mut states)
+    } else if layout == 3 {
+        ScmC.decode_group4_state_v(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, ctx_mode, i0, i1, i2, i3, nctx, mut states)
+    } else {
+        ScmC.decode_group4_state(comp, fc, clut, nxt, chunks, params, cfgs, mut dst, ctx_mode, i0, i1, i2, i3, nctx, mut states)
+    }
+}
+
+priv fn s3_decode_greedy(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], merged: [u64], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ctx_mode: u64, nctx: u64, bshift: u32, layout: u32, filter: u32) needs { ScmC } fails { ontzip.codec.CodecError } {
+    let n_chunks = chunks.len()
+    let states = Vec.with_capacity<S3LaneStateC>(n_chunks)
+    for ci in 0..n_chunks {
+        let ch = chunks[ci]
+        put_i16_le(mut dst, ch.out_off, ch.x0.to_i32())
+        let rem: u64 = if ch.n > 1 { ch.n.to_u64() - 1 } else { 0 }
+        states.push(S3LaneStateC { pbp: ((ch.extra_off * 8) << 32) | ch.rans_off, at: ch.out_off + 2, rem: rem, st: ch.state, age: 0, level: ch.x0.to_i32() << 8, prev: 0, prev_ri: 0, pad: 0 })
+    }
+    let act = Vec.with_capacity<u64>(n_chunks)
+    for ci in 0..n_chunks {
+        if states[ci].rem > 0 {
+            let md = chunks[ci].mode
+            let keep = if filter == 0 { true } else if filter == 1 { md < 8 } else { md >= 8 }
+            if keep { act.push(ci) }
+        }
+    }
+    let na = act.len()
+    while na >= 8 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let rc = s3_g8_call(comp, fc, clut, nxt, merged, chunks, params, cfgs, mut dst, ctx_mode.to_u32(), act[0].to_u32(), act[1].to_u32(), act[2].to_u32(), act[3].to_u32(), act[4].to_u32(), act[5].to_u32(), act[6].to_u32(), act[7].to_u32(), nctx.to_u32(), bshift, layout, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    while na >= 5 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let pad = act[na - 1]
+        let i0 = act[0]
+        let i1 = if na > 1 { act[1] } else { pad }
+        let i2 = if na > 2 { act[2] } else { pad }
+        let i3 = if na > 3 { act[3] } else { pad }
+        let i4 = if na > 4 { act[4] } else { pad }
+        let i5 = if na > 5 { act[5] } else { pad }
+        let i6 = if na > 6 { act[6] } else { pad }
+        let i7 = pad
+        let rc = s3_g8_call(comp, fc, clut, nxt, merged, chunks, params, cfgs, mut dst, ctx_mode.to_u32(), i0.to_u32(), i1.to_u32(), i2.to_u32(), i3.to_u32(), i4.to_u32(), i5.to_u32(), i6.to_u32(), i7.to_u32(), nctx.to_u32(), bshift, layout, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    while na >= 2 {
+        let si: u64 = 1
+        while si < na {
+            let key = act[si]
+            let kr = states[key].rem
+            let sj: u64 = si
+            while sj > 0 && states[act[sj - 1]].rem < kr {
+                act[sj] = act[sj - 1]
+                sj -= 1
+            }
+            act[sj] = key
+            si += 1
+        }
+        let pad = act[na - 1]
+        let i0 = act[0]
+        let i1 = if na > 1 { act[1] } else { pad }
+        let i2 = if na > 2 { act[2] } else { pad }
+        let i3 = pad
+        let rc = s3_g4_call(comp, fc, clut, nxt, merged, chunks, params, cfgs, mut dst, ctx_mode.to_u32(), i0.to_u32(), i1.to_u32(), i2.to_u32(), i3.to_u32(), nctx.to_u32(), bshift, layout, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad stream" } }
+        let w: u64 = 0
+        let j: u64 = 0
+        while j < na {
+            let ci = act[j]
+            if states[ci].rem > 0 {
+                act[w] = ci
+                w += 1
+            }
+            j += 1
+        }
+        na = w
+    }
+    if na == 1 {
+        let ci = act[0]
+        let rc = s3_g4_call(comp, fc, clut, nxt, merged, chunks, params, cfgs, mut dst, ctx_mode.to_u32(), ci.to_u32(), ci.to_u32(), ci.to_u32(), ci.to_u32(), nctx.to_u32(), bshift, layout, mut states.items.slice_mut(0, n_chunks))
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad stream" } }
+    }
+}
+
+@inline(never)
 @overflow(wrap)
-pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+fn decode_impl(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes, merged_shift: u32, layout: u32) needs { ScmC } fails { ontzip.codec.CodecError } {
     if comp.len() < S3_HDR_LEN { fail ontzip.codec.CodecError.Truncated }
     if comp[0] != 'S' || comp[1] != 'C' || comp[2] != 'M' || comp[3] != '3' { fail ontzip.codec.CodecError.BadMagic }
     if comp[4] != 1 { fail ontzip.codec.CodecError.BadVersion { version: comp[4] } }
@@ -2328,7 +2586,574 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
     let fc = Vec.filled<u64>(2048 * 144 + 256, 0)
     let clut = Vec.filled<u8>(2048 * 2048, 0)
     let nxt = Vec.filled<u8>(2048 * 144 + 256, 144)
-    let after_tbl = s3_read_tables(comp, pos, tbl_end, nctx, ctx_mode, mut freq, mut fc, mut clut, mut nxt)?
+    let after_tbl = s3_read_tables(comp, pos, tbl_end, nctx, ctx_mode, 0, mut freq, mut fc, mut clut, mut nxt)?
+    pos = after_tbl
+    let fast_ok = raw_len <= 0x7FFFFFFF
+    if fast_ok {
+        for r in 0..n_reads {
+            if params[r].stdq < 17 { fast_ok = false }
+        }
+    }
+    if fast_ok {
+        let lim = nctx * S3_NSYM
+        for i in 0..lim {
+            if (fc[i] & 65535) != 0 && ((fc[i] >> 32) & 63) >= 16 { fast_ok = false; break }
+        }
+    }
+    let chunk_mode: u32 = ctx_mode.to_u32() + (if fast_ok { 0 } else { 8 })
+    let empty_u8: [u8] = []
+    let nb: u64 = if merged_shift == 0 { 0 } else { 8192u64 >> merged_shift.to_u64() }
+    let merged = Vec.filled<u64>(nctx * nb, 0)
+    if merged_shift != 0 {
+        ScmC.build_merged_b(mut merged, fc.view_of(), clut.view_of(), nctx, merged_shift)
+    }
+    let desc_bytes = n_chunks * 14
+    if pos > comp.len() || desc_bytes > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let desc_start = pos
+    let streams_start = desc_start + desc_bytes
+    let chunks = Vec.with_capacity<S3Chunk>(n_chunks)
+    let out_pos: u64 = if has_header { 16 } else { 0 }
+    let chunk_idx: u64 = 0
+    let stream_pos: u64 = streams_start
+    let total_out_samples: u64 = 0
+    for r in 0..n_reads {
+        let mo = r * S3_READ_META
+        let ns = rd_u32(meta, mo + 50).to_u64()
+        total_out_samples += ns
+        out_pos += S3_READ_META
+        if ns == 0 { continue }
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n: u64 = if ns - cstart < S3_CHUNK_SIZE { ns - cstart } else { S3_CHUNK_SIZE }
+            if chunk_idx >= n_chunks { fail ontzip.codec.CodecError.Invalid { reason: "scm3 chunk mismatch" } }
+            let dp = desc_start + chunk_idx * 14
+            let x0 = rd_u16(comp, dp).to_i16()
+            let state = rd_u32(comp, dp + 2)
+            let slen = rd_u32(comp, dp + 6).to_u64()
+            let elen = rd_u32(comp, dp + 10).to_u64()
+            if stream_pos > comp.len() || slen + elen > comp.len() - stream_pos { fail ontzip.codec.CodecError.Truncated }
+            chunks.push(S3Chunk { x0: x0, state: state, stream_len: slen.to_u32(), extra_len: elen.to_u32(), rans_off: stream_pos, extra_off: stream_pos + slen, out_off: out_pos + cstart * 2, n: n.to_u32(), read_idx: r.to_u32(), mode: chunk_mode, ctx_off: 0, comp_end: comp.len() })
+            stream_pos += slen + elen
+            chunk_idx += 1
+            cstart += n
+        }
+        out_pos += ns * 2
+    }
+    if chunk_idx != n_chunks { fail ontzip.codec.CodecError.Invalid { reason: "scm3 chunk mismatch" } }
+    if out_pos != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+    if total_out_samples != total_samples { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let dst = out.slice_mut(base_out, base_out + raw_len)
+    if has_header {
+        for i in 0..16 {
+            dst[i] = comp[S3_HDR_LEN + i]
+        }
+    }
+    let mpos: u64 = if has_header { 16 } else { 0 }
+    for r in 0..n_reads {
+        let mo = r * S3_READ_META
+        let j: u64 = 0
+        while j < S3_READ_META {
+            dst[mpos + j] = meta[mo + j]
+            j += 1
+        }
+        let ns = rd_u32(meta, mo + 50).to_u64()
+        mpos += S3_READ_META + ns * 2
+    }
+    // bucket chunks by log2(n) descending so 4-lane groups have similar lengths
+    let counts: [u64; 21] = [0; 21]
+    for ci in 0..n_chunks {
+        let n = chunks[ci].n.to_u64()
+        let b: u64 = 0
+        let x: u64 = n
+        while x > 1 {
+            x >>= 1
+            b += 1
+        }
+        counts[b] += 1
+    }
+    let starts: [u64; 21] = [0; 21]
+    let accn: u64 = 0
+    let bi: i32 = 20
+    while bi >= 0 {
+        let bu: u64 = bi.to_u64()
+        starts[bu] = accn
+        accn += counts[bu]
+        bi -= 1
+    }
+    let order = Vec.filled<u64>(n_chunks, 0)
+    let curs: [u64; 21] = [0; 21]
+    for b in 0..21u64 {
+        curs[b] = starts[b]
+    }
+    for ci in 0..n_chunks {
+        let n = chunks[ci].n.to_u64()
+        let b: u64 = 0
+        let x: u64 = n
+        while x > 1 {
+            x >>= 1
+            b += 1
+        }
+        order[curs[b]] = ci
+        curs[b] += 1
+    }
+    if n_chunks <= 1024 {
+        let si: u64 = 1
+        while si < n_chunks {
+            let key = order[si]
+            let kn = chunks[key].n
+            let sj: u64 = si
+            while sj > 0 && chunks[order[sj - 1]].n < kn {
+                order[sj] = order[sj - 1]
+                sj -= 1
+            }
+            order[sj] = key
+            si += 1
+        }
+    }
+    if layout != 0 {
+        let use_layout = layout
+        if layout == 3 && fast_ok { use_layout = 4 }
+        if layout == 5 && !fast_ok { use_layout = 6 }
+        s3_decode_greedy(comp, fc.view_of(), clut.view_of(), nxt.view_of(), merged.view_of(), chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst, ctx_mode, nctx, merged_shift, use_layout, 0)?
+    } else {
+        let oi: u64 = 0
+        while oi + 4 <= n_chunks {
+            let rc = ScmC.decode_group4(comp, fc.view_of(), clut.view_of(), nxt.view_of(), merged.view_of(), empty_u8, chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst, ctx_mode.to_u32(), order[oi].to_u32(), order[oi + 1].to_u32(), order[oi + 2].to_u32(), order[oi + 3].to_u32(), nctx.to_u32(), merged_shift, 0)
+            if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad stream" } }
+            oi += 4
+        }
+        while oi < n_chunks {
+            let rc = ScmC.decode_chunk(comp, fc.view_of(), clut.view_of(), nxt.view_of(), chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst, ctx_mode.to_u32(), order[oi].to_u32())
+            if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad stream" } }
+            oi += 1
+        }
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+pub fn decode_batch(comp: [u8], blocks: [S3BatchBlock], mut out: std.bytes.Bytes) needs { ScmC } fails { ontzip.codec.CodecError } {
+    let n_blocks = blocks.len()
+    if n_blocks == 0 { return }
+    if comp.len() > 0x1FFFFFFF { fail ontzip.codec.CodecError.TooLarge }
+    let total_raw: u64 = 0
+    let total_nctx: u64 = 0
+    let total_chunks: u64 = 0
+    let total_reads: u64 = 0
+    for bi in 0..n_blocks {
+        let b = blocks[bi]
+        if b.comp_off > comp.len() || b.comp_len > comp.len() - b.comp_off { fail ontzip.codec.CodecError.Truncated }
+        if b.comp_len < S3_HDR_LEN { fail ontzip.codec.CodecError.Truncated }
+        let blk = comp[b.comp_off..b.comp_off + b.comp_len]
+        if blk[0] != 'S' || blk[1] != 'C' || blk[2] != 'M' || blk[3] != '3' { fail ontzip.codec.CodecError.BadMagic }
+        if blk[4] != 1 { fail ontzip.codec.CodecError.BadVersion { version: blk[4] } }
+        let flags = blk[5]
+        if (flags & 0xfe) != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad flags" } }
+        if rd_u64(blk, 8) != b.raw_len { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+        if blk[32] != S3_CHUNK_LOG2 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad chunk size" } }
+        let cm: u64 = blk[33].to_u64()
+        if cm >= S3_NMODES { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad ctx mode" } }
+        let nr = rd_u64(blk, 16)
+        if nr > b.raw_len / S3_READ_META { fail ontzip.codec.CodecError.Truncated }
+        total_raw += b.raw_len
+        total_nctx += S3_MODE_NCTX[cm]
+        total_chunks += rd_u32(blk, 36).to_u64()
+        total_reads += nr
+    }
+    if total_raw > 0x80000000 { fail ontzip.codec.CodecError.TooLarge }
+    let freq = Vec.filled<u16>(total_nctx * S3_NSYM, 0)
+    let fc = Vec.filled<u64>(total_nctx * S3_NSYM + 256, 0)
+    let clut = Vec.filled<u8>(total_nctx * S3_CLUT, 0)
+    let nxt = Vec.filled<u8>(total_nctx * S3_NSYM + 256, 144)
+    let params = Vec.with_capacity<S3Params>(total_reads)
+    let cfgs = Vec.with_capacity<u8>(total_reads)
+    let chunks = Vec.with_capacity<S3Chunk>(total_chunks)
+    let base_out = out.len()
+    out.resize(base_out + total_raw, 0)
+    let dst = out.slice_mut(base_out, base_out + total_raw)
+    let run_nctx: u64 = 0
+    let run_raw: u64 = 0
+    for bi in 0..n_blocks {
+        let b = blocks[bi]
+        let blk = comp[b.comp_off..b.comp_off + b.comp_len]
+        let flags = blk[5]
+        let has_header = (flags & 1) != 0
+        let n_reads = rd_u64(blk, 16)
+        let total_samples = rd_u64(blk, 24)
+        let ctx_mode: u64 = blk[33].to_u64()
+        let nctx: u64 = S3_MODE_NCTX[ctx_mode]
+        let n_chunks = rd_u32(blk, 36).to_u64()
+        let ctx_off: u64 = run_nctx
+        let read_base: u64 = params.len()
+        let dst_base: u64 = run_raw
+        let pos: u64 = S3_HDR_LEN + 16
+        if pos > blk.len() { fail ontzip.codec.CodecError.Truncated }
+        let meta = Vec.filled<u8>(n_reads * S3_READ_META, 0)
+        pos = s3_read_meta(blk, mut pos, blk.len(), n_reads, mut meta)?
+        let need_params = n_reads * 7
+        if pos > blk.len() || need_params > blk.len() - pos { fail ontzip.codec.CodecError.Truncated }
+        let firsts_off = pos
+        let sq_off = firsts_off + n_reads * 2
+        let mean_off = sq_off + n_reads
+        let stdq_off = mean_off + n_reads * 2
+        let fast_ok = b.raw_len <= 0x7FFFFFFF
+        for r in 0..n_reads {
+            let first = rd_u16(blk, firsts_off + r * 2).to_i16()
+            let sq = blk[sq_off + r]
+            let mean = rd_u16(blk, mean_off + r * 2).to_i16()
+            let stdq = rd_u16(blk, stdq_off + r * 2)
+            if stdq == 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad params" } }
+            if stdq < 17 { fast_ok = false }
+            params.push(S3Params { first: first, sq: sq, mean: mean, stdq: stdq })
+        }
+        pos = stdq_off + n_reads * 2
+        let cfg_bytes = (n_reads + 1) / 2
+        if pos > blk.len() || cfg_bytes > blk.len() - pos { fail ontzip.codec.CodecError.Truncated }
+        for r in 0..n_reads {
+            let bb = blk[pos + r / 2]
+            let c: u8 = if (r & 1) == 0 { bb & 15 } else { bb >> 4 }
+            if c.to_u64() >= S3_NCFG { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad cfg" } }
+            cfgs.push(c)
+        }
+        pos += cfg_bytes
+        if pos + 8 > blk.len() { fail ontzip.codec.CodecError.Truncated }
+        let tbl_len = rd_u64(blk, pos)
+        pos += 8
+        if pos > blk.len() || tbl_len > blk.len() - pos { fail ontzip.codec.CodecError.Truncated }
+        let tbl_end = pos + tbl_len
+        let rtc = ScmC.read_tables(blk, pos, tbl_end, nctx, ctx_mode, ctx_off, mut freq, mut fc, mut clut, mut nxt)
+        if rtc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad table" } }
+        pos = tbl_end
+        if fast_ok {
+            for c in 0..nctx {
+                if freq[(ctx_off + c) * S3_NSYM + 143] != 0 { fast_ok = false; break }
+            }
+        }
+        let chunk_mode: u32 = ctx_mode.to_u32() + (if fast_ok { 0u32 } else { 8u32 })
+        let desc_bytes = n_chunks * 14
+        if pos > blk.len() || desc_bytes > blk.len() - pos { fail ontzip.codec.CodecError.Truncated }
+        let desc_start = pos
+        let streams_start = desc_start + desc_bytes
+        let out_pos: u64 = if has_header { 16 } else { 0 }
+        let chunk_idx: u64 = 0
+        let stream_pos: u64 = streams_start
+        let total_out_samples: u64 = 0
+        for r in 0..n_reads {
+            let mo = r * S3_READ_META
+            let ns = rd_u32(meta, mo + 50).to_u64()
+            total_out_samples += ns
+            out_pos += S3_READ_META
+            if ns == 0 { continue }
+            let cstart: u64 = 0
+            while cstart < ns {
+                let n: u64 = if ns - cstart < S3_CHUNK_SIZE { ns - cstart } else { S3_CHUNK_SIZE }
+                if chunk_idx >= n_chunks { fail ontzip.codec.CodecError.Invalid { reason: "scm3 chunk mismatch" } }
+                let dp = desc_start + chunk_idx * 14
+                let x0 = rd_u16(blk, dp).to_i16()
+                let state = rd_u32(blk, dp + 2)
+                let slen = rd_u32(blk, dp + 6).to_u64()
+                let elen = rd_u32(blk, dp + 10).to_u64()
+                if stream_pos > blk.len() || slen + elen > blk.len() - stream_pos { fail ontzip.codec.CodecError.Truncated }
+                chunks.push(S3Chunk {
+                    x0: x0,
+                    state: state,
+                    stream_len: slen.to_u32(),
+                    extra_len: elen.to_u32(),
+                    rans_off: b.comp_off + stream_pos,
+                    extra_off: b.comp_off + stream_pos + slen,
+                    out_off: dst_base + out_pos + cstart * 2,
+                    n: n.to_u32(),
+                    read_idx: (read_base + r).to_u32(),
+                    mode: chunk_mode,
+                    ctx_off: ctx_off.to_u32(),
+                    comp_end: b.comp_off + b.comp_len,
+                })
+                stream_pos += slen + elen
+                chunk_idx += 1
+                cstart += n
+            }
+            out_pos += ns * 2
+        }
+        if chunk_idx != n_chunks { fail ontzip.codec.CodecError.Invalid { reason: "scm3 chunk mismatch" } }
+        if out_pos != b.raw_len { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+        if total_out_samples != total_samples { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+        if has_header {
+            for i in 0..16 {
+                dst[dst_base + i] = blk[S3_HDR_LEN + i]
+            }
+        }
+        let mpos: u64 = if has_header { 16 } else { 0 }
+        for r in 0..n_reads {
+            let mo = r * S3_READ_META
+            let j: u64 = 0
+            while j < S3_READ_META {
+                dst[dst_base + mpos + j] = meta[mo + j]
+                j += 1
+            }
+            let ns = rd_u32(meta, mo + 50).to_u64()
+            mpos += S3_READ_META + ns * 2
+        }
+        run_nctx += nctx
+        run_raw += b.raw_len
+    }
+    let empty_merged: [u64] = []
+    s3_decode_greedy(comp, fc.view_of(), clut.view_of(), nxt.view_of(), empty_merged, chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst, 0, total_nctx, 0, 5, 1)?
+    s3_decode_greedy(comp, fc.view_of(), clut.view_of(), nxt.view_of(), empty_merged, chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst, 0, total_nctx, 0, 6, 2)?
+}
+
+@inline(never)
+@overflow(wrap)
+fn decode_impl_p(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes, packed_shift: u32) needs { ScmC } fails { ontzip.codec.CodecError } {
+    if comp.len() < S3_HDR_LEN { fail ontzip.codec.CodecError.Truncated }
+    if comp[0] != 'S' || comp[1] != 'C' || comp[2] != 'M' || comp[3] != '3' { fail ontzip.codec.CodecError.BadMagic }
+    if comp[4] != 1 { fail ontzip.codec.CodecError.BadVersion { version: comp[4] } }
+    let flags = comp[5]
+    if (flags & 0xfe) != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad flags" } }
+    let has_header = (flags & 1) != 0
+    let hdr_raw_len = rd_u64(comp, 8)
+    if hdr_raw_len != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+    let n_reads = rd_u64(comp, 16)
+    let total_samples = rd_u64(comp, 24)
+    if comp[32] != S3_CHUNK_LOG2 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad chunk size" } }
+    let ctx_mode: u64 = comp[33].to_u64()
+    if ctx_mode >= S3_NMODES { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad ctx mode" } }
+    let nctx: u64 = S3_MODE_NCTX[ctx_mode]
+    let n_chunks = rd_u32(comp, 36).to_u64()
+    if n_reads > raw_len / S3_READ_META { fail ontzip.codec.CodecError.Truncated }
+    let pos: u64 = S3_HDR_LEN
+    if has_header {
+        if pos + 16 > comp.len() { fail ontzip.codec.CodecError.Truncated }
+        pos += 16
+    } else {
+        pos += 16
+    }
+    if pos > comp.len() { fail ontzip.codec.CodecError.Truncated }
+    let meta = Vec.filled<u8>(n_reads * S3_READ_META, 0)
+    pos = s3_read_meta(comp, mut pos, comp.len(), n_reads, mut meta)?
+    let need_params = n_reads * 7
+    if pos > comp.len() || need_params > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let firsts_off = pos
+    let sq_off = firsts_off + n_reads * 2
+    let mean_off = sq_off + n_reads
+    let stdq_off = mean_off + n_reads * 2
+    let params = Vec.with_capacity<S3Params>(n_reads)
+    for r in 0..n_reads {
+        let first = rd_u16(comp, firsts_off + r * 2).to_i16()
+        let sq = comp[sq_off + r]
+        let mean = rd_u16(comp, mean_off + r * 2).to_i16()
+        let stdq = rd_u16(comp, stdq_off + r * 2)
+        if stdq == 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad params" } }
+        params.push(S3Params { first: first, sq: sq, mean: mean, stdq: stdq })
+    }
+    pos = stdq_off + n_reads * 2
+    let cfg_bytes = (n_reads + 1) / 2
+    if pos > comp.len() || cfg_bytes > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let cfgs = Vec.with_capacity<u8>(n_reads)
+    for r in 0..n_reads {
+        let b = comp[pos + r / 2]
+        let c: u8 = if (r & 1) == 0 { b & 15 } else { b >> 4 }
+        if c.to_u64() >= S3_NCFG { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad cfg" } }
+        cfgs.push(c)
+    }
+    pos += cfg_bytes
+    if pos + 8 > comp.len() { fail ontzip.codec.CodecError.Truncated }
+    let tbl_len = rd_u64(comp, pos)
+    pos += 8
+    if pos > comp.len() || tbl_len > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let tbl_end = pos + tbl_len
+    let freq = Vec.filled<u16>(S3_NCTX * S3_NSYM, 0)
+    let fc = Vec.filled<u64>(2048 * 144 + 256, 0)
+    let clut = Vec.filled<u8>(2048 * 2048, 0)
+    let nxt = Vec.filled<u8>(2048 * 144 + 256, 144)
+    let after_tbl = s3_read_tables(comp, pos, tbl_end, nctx, ctx_mode, 0, mut freq, mut fc, mut clut, mut nxt)?
+    pos = after_tbl
+    let nb: u64 = 8192u64 >> packed_shift.to_u64()
+    let packed = Vec.filled<u8>(nctx * nb * 6 + 8, 0)
+    ScmC.build_packed(mut packed, fc.view_of(), clut.view_of(), nctx, packed_shift)
+    let merged = Vec.filled<u64>(0, 0)
+    let desc_bytes = n_chunks * 14
+    if pos > comp.len() || desc_bytes > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let desc_start = pos
+    let streams_start = desc_start + desc_bytes
+    let chunks = Vec.with_capacity<S3Chunk>(n_chunks)
+    let out_pos: u64 = if has_header { 16 } else { 0 }
+    let chunk_idx: u64 = 0
+    let stream_pos: u64 = streams_start
+    let total_out_samples: u64 = 0
+    for r in 0..n_reads {
+        let mo = r * S3_READ_META
+        let ns = rd_u32(meta, mo + 50).to_u64()
+        total_out_samples += ns
+        out_pos += S3_READ_META
+        if ns == 0 { continue }
+        let cstart: u64 = 0
+        while cstart < ns {
+            let n: u64 = if ns - cstart < S3_CHUNK_SIZE { ns - cstart } else { S3_CHUNK_SIZE }
+            if chunk_idx >= n_chunks { fail ontzip.codec.CodecError.Invalid { reason: "scm3 chunk mismatch" } }
+            let dp = desc_start + chunk_idx * 14
+            let x0 = rd_u16(comp, dp).to_i16()
+            let state = rd_u32(comp, dp + 2)
+            let slen = rd_u32(comp, dp + 6).to_u64()
+            let elen = rd_u32(comp, dp + 10).to_u64()
+            if stream_pos > comp.len() || slen + elen > comp.len() - stream_pos { fail ontzip.codec.CodecError.Truncated }
+            chunks.push(S3Chunk { x0: x0, state: state, stream_len: slen.to_u32(), extra_len: elen.to_u32(), rans_off: stream_pos, extra_off: stream_pos + slen, out_off: out_pos + cstart * 2, n: n.to_u32(), read_idx: r.to_u32(), mode: ctx_mode.to_u32(), ctx_off: 0, comp_end: comp.len() })
+            stream_pos += slen + elen
+            chunk_idx += 1
+            cstart += n
+        }
+        out_pos += ns * 2
+    }
+    if chunk_idx != n_chunks { fail ontzip.codec.CodecError.Invalid { reason: "scm3 chunk mismatch" } }
+    if out_pos != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+    if total_out_samples != total_samples { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+    let base_out = out.len()
+    out.resize(base_out + raw_len, 0)
+    let dst = out.slice_mut(base_out, base_out + raw_len)
+    if has_header {
+        for i in 0..16 {
+            dst[i] = comp[S3_HDR_LEN + i]
+        }
+    }
+    let mpos: u64 = if has_header { 16 } else { 0 }
+    for r in 0..n_reads {
+        let mo = r * S3_READ_META
+        let j: u64 = 0
+        while j < S3_READ_META {
+            dst[mpos + j] = meta[mo + j]
+            j += 1
+        }
+        let ns = rd_u32(meta, mo + 50).to_u64()
+        mpos += S3_READ_META + ns * 2
+    }
+    // bucket chunks by log2(n) descending so 4-lane groups have similar lengths
+    let counts: [u64; 21] = [0; 21]
+    for ci in 0..n_chunks {
+        let n = chunks[ci].n.to_u64()
+        let b: u64 = 0
+        let x: u64 = n
+        while x > 1 {
+            x >>= 1
+            b += 1
+        }
+        counts[b] += 1
+    }
+    let starts: [u64; 21] = [0; 21]
+    let accn: u64 = 0
+    let bi: i32 = 20
+    while bi >= 0 {
+        let bu: u64 = bi.to_u64()
+        starts[bu] = accn
+        accn += counts[bu]
+        bi -= 1
+    }
+    let order = Vec.filled<u64>(n_chunks, 0)
+    let curs: [u64; 21] = [0; 21]
+    for b in 0..21u64 {
+        curs[b] = starts[b]
+    }
+    for ci in 0..n_chunks {
+        let n = chunks[ci].n.to_u64()
+        let b: u64 = 0
+        let x: u64 = n
+        while x > 1 {
+            x >>= 1
+            b += 1
+        }
+        order[curs[b]] = ci
+        curs[b] += 1
+    }
+    if n_chunks <= 1024 {
+        let si: u64 = 1
+        while si < n_chunks {
+            let key = order[si]
+            let kn = chunks[key].n
+            let sj: u64 = si
+            while sj > 0 && chunks[order[sj - 1]].n < kn {
+                order[sj] = order[sj - 1]
+                sj -= 1
+            }
+            order[sj] = key
+            si += 1
+        }
+    }
+    let oi: u64 = 0
+    while oi + 4 <= n_chunks {
+        let rc = ScmC.decode_group4(comp, fc.view_of(), clut.view_of(), nxt.view_of(), merged.view_of(), packed.view_of(), chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst, ctx_mode.to_u32(), order[oi].to_u32(), order[oi + 1].to_u32(), order[oi + 2].to_u32(), order[oi + 3].to_u32(), nctx.to_u32(), 0, packed_shift)
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad stream" } }
+        oi += 4
+    }
+    while oi < n_chunks {
+        let rc = ScmC.decode_chunk(comp, fc.view_of(), clut.view_of(), nxt.view_of(), chunks.view_of(), params.view_of(), cfgs.view_of(), mut dst, ctx_mode.to_u32(), order[oi].to_u32())
+        if rc != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad stream" } }
+        oi += 1
+    }
+}
+
+pub fn decode_into_blood(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if comp.len() < S3_HDR_LEN { fail ontzip.codec.CodecError.Truncated }
+    if comp[0] != 'S' || comp[1] != 'C' || comp[2] != 'M' || comp[3] != '3' { fail ontzip.codec.CodecError.BadMagic }
+    if comp[4] != 1 { fail ontzip.codec.CodecError.BadVersion { version: comp[4] } }
+    let flags = comp[5]
+    if (flags & 0xfe) != 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad flags" } }
+    let has_header = (flags & 1) != 0
+    let hdr_raw_len = rd_u64(comp, 8)
+    if hdr_raw_len != raw_len { fail ontzip.codec.CodecError.Invalid { reason: "scm3 length mismatch" } }
+    let n_reads = rd_u64(comp, 16)
+    let total_samples = rd_u64(comp, 24)
+    if comp[32] != S3_CHUNK_LOG2 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad chunk size" } }
+    let ctx_mode: u64 = comp[33].to_u64()
+    if ctx_mode >= S3_NMODES { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad ctx mode" } }
+    let nctx: u64 = S3_MODE_NCTX[ctx_mode]
+    let n_chunks = rd_u32(comp, 36).to_u64()
+    if n_reads > raw_len / S3_READ_META { fail ontzip.codec.CodecError.Truncated }
+    let pos: u64 = S3_HDR_LEN
+    if has_header {
+        if pos + 16 > comp.len() { fail ontzip.codec.CodecError.Truncated }
+        pos += 16
+    } else {
+        pos += 16
+    }
+    if pos > comp.len() { fail ontzip.codec.CodecError.Truncated }
+    let meta = Vec.filled<u8>(n_reads * S3_READ_META, 0)
+    pos = s3_read_meta(comp, mut pos, comp.len(), n_reads, mut meta)?
+    let need_params = n_reads * 7
+    if pos > comp.len() || need_params > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let firsts_off = pos
+    let sq_off = firsts_off + n_reads * 2
+    let mean_off = sq_off + n_reads
+    let stdq_off = mean_off + n_reads * 2
+    let params = Vec.with_capacity<S3Params>(n_reads)
+    for r in 0..n_reads {
+        let first = rd_u16(comp, firsts_off + r * 2).to_i16()
+        let sq = comp[sq_off + r]
+        let mean = rd_u16(comp, mean_off + r * 2).to_i16()
+        let stdq = rd_u16(comp, stdq_off + r * 2)
+        if stdq == 0 { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad params" } }
+        params.push(S3Params { first: first, sq: sq, mean: mean, stdq: stdq })
+    }
+    pos = stdq_off + n_reads * 2
+    let cfg_bytes = (n_reads + 1) / 2
+    if pos > comp.len() || cfg_bytes > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let cfgs = Vec.with_capacity<u8>(n_reads)
+    for r in 0..n_reads {
+        let b = comp[pos + r / 2]
+        let c: u8 = if (r & 1) == 0 { b & 15 } else { b >> 4 }
+        if c.to_u64() >= S3_NCFG { fail ontzip.codec.CodecError.Invalid { reason: "scm3 bad cfg" } }
+        cfgs.push(c)
+    }
+    pos += cfg_bytes
+    if pos + 8 > comp.len() { fail ontzip.codec.CodecError.Truncated }
+    let tbl_len = rd_u64(comp, pos)
+    pos += 8
+    if pos > comp.len() || tbl_len > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
+    let tbl_end = pos + tbl_len
+    let freq = Vec.filled<u16>(S3_NCTX * S3_NSYM, 0)
+    let fc = Vec.filled<u64>(2048 * 144 + 256, 0)
+    let clut = Vec.filled<u8>(2048 * 2048, 0)
+    let nxt = Vec.filled<u8>(2048 * 144 + 256, 144)
+    let after_tbl = s3_read_tables(comp, pos, tbl_end, nctx, ctx_mode, 0, mut freq, mut fc, mut clut, mut nxt)?
     pos = after_tbl
     let desc_bytes = n_chunks * 14
     if pos > comp.len() || desc_bytes > comp.len() - pos { fail ontzip.codec.CodecError.Truncated }
@@ -2355,7 +3180,7 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
             let slen = rd_u32(comp, dp + 6).to_u64()
             let elen = rd_u32(comp, dp + 10).to_u64()
             if stream_pos > comp.len() || slen + elen > comp.len() - stream_pos { fail ontzip.codec.CodecError.Truncated }
-            chunks.push(S3Chunk { x0: x0, state: state, stream_len: slen.to_u32(), extra_len: elen.to_u32(), rans_off: stream_pos, extra_off: stream_pos + slen, out_off: out_pos + cstart * 2, n: n.to_u32(), read_idx: r.to_u32() })
+            chunks.push(S3Chunk { x0: x0, state: state, stream_len: slen.to_u32(), extra_len: elen.to_u32(), rans_off: stream_pos, extra_off: stream_pos + slen, out_off: out_pos + cstart * 2, n: n.to_u32(), read_idx: r.to_u32(), mode: ctx_mode.to_u32(), ctx_off: 0, comp_end: comp.len() })
             stream_pos += slen + elen
             chunk_idx += 1
             cstart += n
