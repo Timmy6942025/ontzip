@@ -1,0 +1,2228 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-28T20:39:11Z",
+  "project": ".",
+  "manifest": "tests/fixtures/legacy/manifest.json",
+  "build": {
+    "path": "build/ontzip",
+    "sha256": "0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab",
+    "size": 10143027
+  },
+  "summary": {
+    "total": 48,
+    "passed": 48,
+    "failed": 0,
+    "legacy": 13,
+    "current": 35
+  },
+  "entries": [
+    {
+      "name": "fqz1",
+      "file": "fqz1.ontz",
+      "codec_id": 2,
+      "container_codec_id": 2,
+      "codec": "fastq",
+      "payload_magic": "FQZ1",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "94769 B sha256 cd856d8cd81deacb\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "214720 B sha256 688b2d9abfa72966\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "214720 B sha256 688b2d9abfa72966\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "214720 B sha256 688b2d9abfa72966\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ1 ver=1 codec_id=2"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqz2",
+      "file": "fqz2.ontz",
+      "codec_id": 2,
+      "container_codec_id": 2,
+      "codec": "fastq",
+      "payload_magic": "FQZ2",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "3975 B sha256 a1207fa74be6a82d\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ2 ver=1 codec_id=2"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqz3",
+      "file": "fqz3.ontz",
+      "codec_id": 2,
+      "container_codec_id": 2,
+      "codec": "fastq",
+      "payload_magic": "FQZ3",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "5691 B sha256 b2e595df92dc0c95\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ3 ver=1 codec_id=2"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqz4v1",
+      "file": "fqz4v1.ontz",
+      "codec_id": 2,
+      "container_codec_id": 2,
+      "codec": "fastq",
+      "payload_magic": "FQZ4",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "af43b30",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "606 B sha256 4d1afaabf7fb8d2c\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ4 ver=1 codec_id=2"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqz4v2",
+      "file": "fqz4v2.ontz",
+      "codec_id": 2,
+      "container_codec_id": 2,
+      "codec": "fastq",
+      "payload_magic": "FQZ4",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "5688 B sha256 ed87269e27ee008f\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ4 ver=2 codec_id=2"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqz5",
+      "file": "fqz5.ontz",
+      "codec_id": 2,
+      "container_codec_id": 2,
+      "codec": "fastq",
+      "payload_magic": "FQZ5",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "75265 B sha256 bf036ace1b704671\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "214720 B sha256 688b2d9abfa72966\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "214720 B sha256 688b2d9abfa72966\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "214720 B sha256 688b2d9abfa72966\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ5 ver=1 codec_id=2"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqz6",
+      "file": "fqz6.ontz",
+      "codec_id": 12,
+      "container_codec_id": 12,
+      "codec": "fastq-nn",
+      "payload_magic": "FQZ6",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "f6dad5d",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "400723 B sha256 5f39e647db1eecf5\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ6 ver=1 codec_id=12"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqz9",
+      "file": "fqz9.ontz",
+      "codec_id": 12,
+      "container_codec_id": 12,
+      "codec": "fastq-nn",
+      "payload_magic": "FQZ9",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "342668 B sha256 4868a8d2e7745b76\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ9 ver=1 codec_id=12"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqzr",
+      "file": "fqzr.ontz",
+      "codec_id": 2,
+      "container_codec_id": 2,
+      "codec": "fastq",
+      "payload_magic": "FQZR",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": true,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "18311 B sha256 1d09f62d01c23fde\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "774 B sha256 97b4ba99727a996f\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZR ver=1 codec_id=2"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "vcf1",
+      "file": "vcf1.ontz",
+      "codec_id": 6,
+      "container_codec_id": 6,
+      "codec": "vcf",
+      "payload_magic": "VCF1",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1209 B sha256 2f7af300cd40f9a9\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=VCF1 ver=1 codec_id=6"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "vcf2",
+      "file": "vcf2.ontz",
+      "codec_id": 6,
+      "container_codec_id": 6,
+      "codec": "vcf",
+      "payload_magic": "VCF1",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "bdf6bf3",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1218 B sha256 a27432e255c4e481\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=VCF1 ver=1 codec_id=6"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "vcfr",
+      "file": "vcfr.ontz",
+      "codec_id": 6,
+      "container_codec_id": 6,
+      "codec": "vcf",
+      "payload_magic": "VCFR",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "319 B sha256 9de2576b8e280ea4\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "259 B sha256 23897e1bdbfeaed5\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "259 B sha256 23897e1bdbfeaed5\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "259 B sha256 23897e1bdbfeaed5\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=VCFR ver=1 codec_id=6"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "vcf3",
+      "file": "vcf3.ontz",
+      "codec_id": 6,
+      "container_codec_id": 6,
+      "codec": "vcf",
+      "payload_magic": "VCF3",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1428 B sha256 0c7a8667d04f1697\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=VCF3 ver=1 codec_id=6"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bedz1",
+      "file": "bedz1.ontz",
+      "codec_id": 10,
+      "container_codec_id": 10,
+      "codec": "bed",
+      "payload_magic": "BEDZ",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "bdf6bf3",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "763 B sha256 990a3a9a1f10f31d\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "3480 B sha256 3d852497cc38fdac\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "3480 B sha256 3d852497cc38fdac\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "3480 B sha256 3d852497cc38fdac\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BEDZ ver=1 codec_id=10"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bedz1_18",
+      "file": "bedz1_18.ontz",
+      "codec_id": 10,
+      "container_codec_id": 10,
+      "codec": "bed",
+      "payload_magic": "BEDZ",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "bdf6bf3",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "791 B sha256 32c13caee3a2a477\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "4193 B sha256 f76584720ef34eae\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "4193 B sha256 f76584720ef34eae\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "4193 B sha256 f76584720ef34eae\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BEDZ ver=1 codec_id=10"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bedz2",
+      "file": "bedz2.ontz",
+      "codec_id": 10,
+      "container_codec_id": 10,
+      "codec": "bed",
+      "payload_magic": "BEDZ",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "763 B sha256 4e1d1abf8bc63d5a\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "3480 B sha256 3d852497cc38fdac\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "3480 B sha256 3d852497cc38fdac\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "3480 B sha256 3d852497cc38fdac\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BEDZ ver=2 codec_id=10"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bam1",
+      "file": "bam1.ontz",
+      "codec_id": 5,
+      "container_codec_id": 5,
+      "codec": "bam",
+      "payload_magic": "BAMZ",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "33631 B sha256 442136185c663049\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BAMZ ver=1 codec_id=5"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bamz2",
+      "file": "bamz2.ontz",
+      "codec_id": 7,
+      "container_codec_id": 7,
+      "codec": "bam2",
+      "payload_magic": "BAMZ",
+      "payload_version": 2,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "537ab1e",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1332 B sha256 e4f3ce1141e9ac33\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BAMZ ver=2 codec_id=7"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bamz3",
+      "file": "bamz3.ontz",
+      "codec_id": 7,
+      "container_codec_id": 7,
+      "codec": "bam2",
+      "payload_magic": "BAMZ",
+      "payload_version": 3,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "799abfc",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1337 B sha256 bcd94ae3f1841ae8\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BAMZ ver=3 codec_id=7"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bamz2_ref",
+      "file": "bamz2_ref.ontz",
+      "codec_id": 7,
+      "container_codec_id": 7,
+      "codec": "bam2",
+      "payload_magic": "BAMZ",
+      "payload_version": 2,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": true,
+      "source_commit": "537ab1e",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1211 B sha256 9610a8d9dabb34a9\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BAMZ ver=2 codec_id=7"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bamz3_ref",
+      "file": "bamz3_ref.ontz",
+      "codec_id": 7,
+      "container_codec_id": 7,
+      "codec": "bam2",
+      "payload_magic": "BAMZ",
+      "payload_version": 3,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": true,
+      "source_commit": "799abfc",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1219 B sha256 43a18cd5fc80bc3d\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BAMZ ver=3 codec_id=7"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bamz4",
+      "file": "bamz4.ontz",
+      "codec_id": 7,
+      "container_codec_id": 7,
+      "codec": "bam2",
+      "payload_magic": "BAMZ",
+      "payload_version": 4,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1416 B sha256 072410c887ad09bb\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BAMZ ver=4 codec_id=7"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sedg",
+      "file": "sedg.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SEDG",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "5291 B sha256 1437dccea571eac6\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SEDG ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sdw1",
+      "file": "sdw1.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SDW1",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "7677 B sha256 e02440c67b5bf6a9\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SDW1 ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sfsh",
+      "file": "sfsh.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SFSH",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "6031 B sha256 cdb38973b41ec4fd\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SFSH ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sfsh_rice",
+      "file": "sfsh_rice.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SFSH",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "2283 B sha256 6ad07ee88b5c7123\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SFSH ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "slvl",
+      "file": "slvl.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SLVL",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "7853 B sha256 6280b698733be6c7\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SLVL ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sfst",
+      "file": "sfst.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SFST",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "2296 B sha256 d109bebf26c65587\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SFST ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "scm1",
+      "file": "scm1.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SCM1",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "3863 B sha256 095de03359f4059e\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SCM1 ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "scm2",
+      "file": "scm2.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SCM2",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "4027 B sha256 971736ba55f2a9c5\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SCM2 ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "scm3",
+      "file": "scm3.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SCM3",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "3004 B sha256 7c6edb2e1df10a74\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SCM3 ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "skal",
+      "file": "skal.ontz",
+      "codec_id": 1,
+      "container_codec_id": 1,
+      "codec": "signal",
+      "payload_magic": "SKAL",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "6611 B sha256 bc756ebf1854000c\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=SKAL ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "pod5_scm2",
+      "file": "pod5_scm2.ontz",
+      "codec_id": 4,
+      "container_codec_id": 1,
+      "codec": "pod5",
+      "payload_magic": "P5MD",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "15510 B sha256 62b93d0c915532fb\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=P5MD ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "pod5_scm3",
+      "file": "pod5_scm3.ontz",
+      "codec_id": 4,
+      "container_codec_id": 1,
+      "codec": "pod5",
+      "payload_magic": "P5MD",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "86ae430",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "15502 B sha256 f3384eca2b5aa902\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=P5MD ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "pod5_fb",
+      "file": "pod5_fb.ontz",
+      "codec_id": 4,
+      "container_codec_id": 1,
+      "codec": "pod5",
+      "payload_magic": "P5MD",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "14924 B sha256 af5886368904d764\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=P5MD ver=1 codec_id=1"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sf2",
+      "file": "sf2.ontz",
+      "codec_id": 13,
+      "container_codec_id": 13,
+      "codec": "signal-sf",
+      "payload_magic": "SF01",
+      "payload_version": 1,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "62564 B sha256 11de79d4e144bd4a\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "codec=signal-sf blocks=1 file_bytes=62564"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sf2_pod5",
+      "file": "sf2_pod5.ontz",
+      "codec_id": 13,
+      "container_codec_id": 13,
+      "codec": "signal-sf",
+      "payload_magic": "P5MD",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "40677 B sha256 62cc9958203eae34\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "codec=signal-sf blocks=3 file_bytes=40677"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sf2_pod5_v1",
+      "file": "sf2_pod5_v1.ontz",
+      "codec_id": 13,
+      "container_codec_id": 13,
+      "codec": "signal-sf",
+      "payload_magic": "P5MD",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "53204 B sha256 4ec28be1ca69e3fb\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "codec=signal-sf blocks=3 file_bytes=53204"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sf2_pod5_fb",
+      "file": "sf2_pod5_fb.ontz",
+      "codec_id": 13,
+      "container_codec_id": 13,
+      "codec": "signal-sf",
+      "payload_magic": "P5MD",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "40445 B sha256 e92be305aa98249d\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "codec=signal-sf blocks=4 file_bytes=40445"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "cram3",
+      "file": "cram3.ontz",
+      "codec_id": 11,
+      "container_codec_id": 11,
+      "codec": "cram",
+      "payload_magic": "CRAM",
+      "payload_version": 3,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": true,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1629 B sha256 33f148ee9e3b6773\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "1373 B sha256 67d064503a3c2717\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "1373 B sha256 67d064503a3c2717\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "1373 B sha256 67d064503a3c2717\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=CRAM ver=3 codec_id=11"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fast5",
+      "file": "fast5.ontz",
+      "codec_id": 8,
+      "container_codec_id": 8,
+      "codec": "fast5",
+      "payload_magic": "F5Z2",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "11025 B sha256 039e38531c544b1c\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "31379 B sha256 e8a62febc7c58f60\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "31379 B sha256 e8a62febc7c58f60\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "31379 B sha256 e8a62febc7c58f60\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=F5Z2 ver=2 codec_id=8"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "slow5",
+      "file": "slow5.ontz",
+      "codec_id": 9,
+      "container_codec_id": 9,
+      "codec": "slow5",
+      "payload_magic": "B5Z2",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "50576 B sha256 00d24b27bb6dc79c\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "240153 B sha256 a09476e1a5a39da2\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "240153 B sha256 a09476e1a5a39da2\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "240153 B sha256 a09476e1a5a39da2\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=B5Z2 ver=2 codec_id=9"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fast5_sf",
+      "file": "fast5_sf.ontz",
+      "codec_id": 8,
+      "container_codec_id": 8,
+      "codec": "fast5",
+      "payload_magic": "F5Z3",
+      "payload_version": 3,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "11025 B sha256 7d05ab2a963394ed\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "31379 B sha256 e8a62febc7c58f60\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "31379 B sha256 e8a62febc7c58f60\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "31379 B sha256 e8a62febc7c58f60\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=F5Z3 ver=3 codec_id=8"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "slow5_sf",
+      "file": "slow5_sf.ontz",
+      "codec_id": 9,
+      "container_codec_id": 9,
+      "codec": "slow5",
+      "payload_magic": "B5Z3",
+      "payload_version": 3,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "7bf9b08",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "50576 B sha256 bfbdf0126562a8de\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "240153 B sha256 a09476e1a5a39da2\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "240153 B sha256 a09476e1a5a39da2\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "240153 B sha256 a09476e1a5a39da2\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=B5Z3 ver=3 codec_id=9"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sf3",
+      "file": "sf3.ontz",
+      "codec_id": 13,
+      "container_codec_id": 13,
+      "codec": "signal-sf",
+      "payload_magic": "SF01",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "895401c",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "40529 B sha256 4989ddddeef6aeee\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "5578 B sha256 7ceff3e1ca4de913\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "codec=signal-sf blocks=1 file_bytes=40529"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sf3_pod5",
+      "file": "sf3_pod5.ontz",
+      "codec_id": 13,
+      "container_codec_id": 13,
+      "codec": "signal-sf",
+      "payload_magic": "P5MD",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "895401c",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "41299 B sha256 5c7a96281d029b2b\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "15008 B sha256 51fed1a07e6999d9\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "codec=signal-sf blocks=4 file_bytes=41299"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "sf3_pod5_fb",
+      "file": "sf3_pod5_fb.ontz",
+      "codec_id": 13,
+      "container_codec_id": 13,
+      "codec": "signal-sf",
+      "payload_magic": "P5MD",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "895401c",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "41093 B sha256 3fc548361e83961d\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "14672 B sha256 afa6b3b3a2f9cecd\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "codec=signal-sf blocks=5 file_bytes=41093"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=experimental compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "fqz9_v2",
+      "file": "fqz9_v2.ontz",
+      "codec_id": 12,
+      "container_codec_id": 12,
+      "codec": "fastq-nn",
+      "payload_magic": "FQZ9",
+      "payload_version": 2,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "954ced0",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "342721 B sha256 f00d8e7d289ab38c\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "305 B sha256 7da436ab27e3ed73\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=FQZ9 ver=2 codec_id=12"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=stable compat=ok codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    }
+  ]
+}

@@ -499,7 +499,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
     let ratio = if size > 0 { total_raw.to_f64() / size.to_f64() } else { 0.0 }
     let format = InfoFormat {
         name: format_label(fmt).clone(),
-        payload_magic: if codec == ontzip.codec.CODEC_FASTQ_NN { "FQZ9" } else if blocks.len() > 0 { blocks[0].payload_magic.clone() } else { "" },
+        payload_magic: if blocks.len() > 0 { blocks[0].payload_magic.clone() } else { "" },
         container_codec_id: codec,
         container_codec: ontzip.codec.codec_name(codec).clone(),
         records: if deep && fmt != ontzip.codec.FORMAT_CRAM && fmt != ontzip.codec.FORMAT_FAST5 && fmt != ontzip.codec.FORMAT_SLOW5 { .Some(deep_records) } else { .None },

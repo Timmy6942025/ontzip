@@ -1,5 +1,11 @@
 # ONTZ — detailed results, baselines, and verification
 
+> **Compatibility note (Wave 4A, 2026-12-28):** this page is a historical snapshot of the
+> build/commit noted above. Current compatibility status is in [COMPATIBILITY.md](COMPATIBILITY.md):
+> FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3, SF01 v1, and SFMD v2 payloads now decode (decode-only); the table archive
+> magic is `PQTZ` (older text below says `PQT1`).
+
+
 This page holds the detailed benchmark tables, baseline comparisons, verification
 details, and cross-compile notes that were previously on the README front page.
 The front page is now a concise overview; everything here is preserved verbatim

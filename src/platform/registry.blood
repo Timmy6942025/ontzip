@@ -3,22 +3,22 @@ namespace ontzip.platform.registry
 // Versioned codec definitions for ONTZ v1 containers.
 //
 // The registry is the single source of truth for:
-//   - container codec IDs (0..11) and their payload magics
+//   - container codec IDs (0..13) and their payload magics
 //   - payload format versions emitted by the current writer
 //   - minimum reader schema that can decode each payload
 //   - random-access class (block-independent, sequential-only, or none)
 //   - lifecycle status (stable, legacy-decode, experimental)
 //
-// Compatibility policy (see docs/PLATFORM.md):
+// Compatibility policy (see docs/COMPATIBILITY.md):
 //   1. Container version is 1. A reader rejects unknown versions with BadVersion.
 //   2. Codec IDs are append-only. Unknown IDs fail Unsupported.
 //   3. Payload magics are append-only within a codec ID. A decoder dispatches on
 //      the magic and rejects unknown magics with BadMagic.
-//   4. Payload version bytes are monotonic. Readers decode all versions <= current;
-//      writers emit the current version. A bump requires a new decoder branch and
-//      a registry entry here.
+//   4. Payload version bytes are monotonic. Writers emit only the current version;
+//      readers decode every version listed here (current and legacy-decode). A bump
+//      requires a new decoder branch, a registry entry, a golden fixture, and tests.
 //   5. Blocks are independent unless the registry marks the codec sequential-only
-//      (currently FQZ5, whose SMix state crosses blocks).
+//      (FQZ5, FQZ6/FQZ9, CRAM, FAST5, SLOW5/BLOW5, SF).
 
 pub const CONTAINER_VERSION: u8 = 1
 pub const REGISTRY_SCHEMA_VERSION: u32 = 1
@@ -89,7 +89,7 @@ pub fn codec_defs() -> Vec<CodecDef> {
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "4-line FASTQ; FQZ4 v1/v2 share magic with version byte; FQZ5 is sequential-only (shared SMix state)",
+        description: "4-line FASTQ; FQZ4 v1/v2 share magic with version byte; FQZ2 legacy decode-only; FQZ5 is sequential-only (shared SMix state)",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_DELTA,
@@ -128,23 +128,23 @@ pub fn codec_defs() -> Vec<CodecDef> {
         id: ontzip.codec.CODEC_VCF,
         name: "vcf",
         container: "ontz-v1",
-        payload_magics: ["VCF3", "VCFR"],
+        payload_magics: ["VCF3", "VCFR", "VCF1"],
         format_version: 3,
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "native VCF/VCF.gz codec: VCF3 columnar range coder with named side streams, VCFR zstd raw fallback",
+        description: "native VCF/VCF.gz codec: VCF3 columnar range coder with named side streams, VCFR zstd raw fallback; VCF1 magic (v1 payloads from VCF1/VCF2 codecs) legacy decode-only",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_BAM2,
         name: "bam2",
         container: "ontz-v1",
         payload_magics: ["BAMZ"],
-        format_version: 3,
+        format_version: 4,
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "native BAM max-compression codec (BAMZ v3, learned quality model + MISC dedup plan); payload magic BAMZ version 3",
+        description: "native BAM max-compression codec (BAMZ v4, learned quality model + B4 global AUX/dedupe); payload magic BAMZ version 4; v2/v3 legacy decode-only",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_BED,
@@ -155,7 +155,7 @@ pub fn codec_defs() -> Vec<CodecDef> {
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "native BED/BED.gz codec (BEDZ v2 columnar interval codec with rich models and derived rules); gzip/BGZF input stored decompressed",
+        description: "native BED/BED.gz codec (BEDZ v2 columnar interval codec with rich models and derived rules); gzip/BGZF input stored decompressed; BEDZ v1 legacy decode-only",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_CRAM,
@@ -172,12 +172,23 @@ pub fn codec_defs() -> Vec<CodecDef> {
         id: ontzip.codec.CODEC_FASTQ_NN,
         name: "fastq-nn",
         container: "ontz-v1",
-        payload_magics: ["FQZ9"],
+        payload_magics: ["FQZ9", "FQZ6"],
         format_version: 2,
         min_reader: 1,
         status: "stable",
         random_access: "record",
-        description: "neural-quality FASTQ codec (FQZ9 archive: 160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); v2 chunked archives support record/range access, v1 archives decode sequentially",
+        description: "neural-quality FASTQ codec (FQZ9 archive: 160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); v2 chunked archives support record/range access, v1 archives decode sequentially; FQZ6 legacy decode-only",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_SIGNAL_SF,
+        name: "signal-sf",
+        container: "ontz-v1",
+        payload_magics: ["SF01", "SFMD", "SFEB", "P5MD", "P5SG", "P5FB"],
+        format_version: 3,
+        min_reader: 1,
+        status: "experimental",
+        random_access: "sequential",
+        description: "SF neural signal codec (SF v3: ONTR SF01 v2; POD5 P5MD v1/v2 + SFMD v3 + SFEB v1 + P5SG v2/v1 + P5FB v1); SF v2 payloads (SF01 v1, SFMD v2) legacy decode-only; P5SG v1 remains a current fallback; model embedded in the bitstream; file paths only",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_FAST5,
@@ -216,7 +227,8 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "SFST", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "Golomb-Rice / rANS prefix (mode byte 5)" })
     v.push(MagicDef { magic: "SKAL", codec_id: 1, codec: "signal", version: 1, status: "legacy-decode", random_access: "block", notes: "legacy Kalman; decode-only" })
     v.push(MagicDef { magic: "FQZ1", codec_id: 2, codec: "fastq", version: 1, status: "stable", random_access: "block", notes: "columnar rANS FASTQ (< 16 MiB blocks)" })
-    v.push(MagicDef { magic: "FQZ4", codec_id: 2, codec: "fastq", version: 2, status: "stable", random_access: "block", notes: "cm v1 (version 1, decode kept) / static rANS v2 (version 2, emitted >= 16 MiB)" })
+    v.push(MagicDef { magic: "FQZ4", codec_id: 2, codec: "fastq", version: 2, status: "stable", random_access: "block", notes: "static rANS v2 (emitted >= 16 MiB)" })
+    v.push(MagicDef { magic: "FQZ4", codec_id: 2, codec: "fastq", version: 1, status: "legacy-decode", random_access: "block", notes: "cm v1 (decode-only; legacy fixture)" })
     v.push(MagicDef { magic: "FQZ3", codec_id: 2, codec: "fastq", version: 1, status: "stable", random_access: "block", notes: "hierarchical pruned order-7..10 fallback" })
     v.push(MagicDef { magic: "FQZ2", codec_id: 2, codec: "fastq", version: 1, status: "legacy-decode", random_access: "block", notes: "legacy fq-compete; decode-only" })
     v.push(MagicDef { magic: "FQZR", codec_id: 2, codec: "fastq", version: 1, status: "stable", random_access: "block", notes: "reference-guided FASTQ (--ref)" })
@@ -225,12 +237,28 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "P5SG", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 signal block (ONTR records per read)" })
     v.push(MagicDef { magic: "P5FB", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 fallback blob block" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 5, codec: "bam", version: 1, status: "stable", random_access: "block", notes: "BAMZ v1 columnar BAM" })
-    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 3, status: "stable", random_access: "block", notes: "BAMZ v3 learned quality model + MISC dedup plan" })
+    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 4, status: "stable", random_access: "block", notes: "BAMZ v4 learned quality model + B4 global AUX/dedupe" })
+    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 3, status: "legacy-decode", random_access: "block", notes: "BAMZ v3 learned quality model + MISC dedup plan (decode-only)" })
+    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 2, status: "legacy-decode", random_access: "block", notes: "BAMZ v2 learned quality model + specialized aux (decode-only)" })
     v.push(MagicDef { magic: "VCF3", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "columnar adaptive range coder + named zstd/raw side streams" })
+    v.push(MagicDef { magic: "VCF1", codec_id: 6, codec: "vcf", version: 1, status: "legacy-decode", random_access: "block", notes: "VCF1/VCF2 codec payloads share magic VCF1 version 1 (decode-only; VCF2 tried then VCF1)" })
     v.push(MagicDef { magic: "VCFR", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "zstd raw fallback" })
     v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 2, status: "stable", random_access: "block", notes: "columnar BED interval codec v2 (rich models, derived rules)" })
+    v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 1, status: "legacy-decode", random_access: "block", notes: "columnar BED interval codec v1 (decode-only)" })
     v.push(MagicDef { magic: "CRAM", codec_id: 11, codec: "cram", version: 3, status: "experimental", random_access: "sequential", notes: "CRAM v3.1 stream; blocks store raw CRAM chunks; sequential decode" })
     v.push(MagicDef { magic: "FQZ9", codec_id: 12, codec: "fastq-nn", version: 2, status: "stable", random_access: "record", notes: "neural-quality FASTQ archive (FQZ9: 160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archive for record/range access, v1 sequential" })
+    v.push(MagicDef { magic: "FQZ9", codec_id: 12, codec: "fastq-nn", version: 1, status: "stable", random_access: "sequential", notes: "neural-quality FASTQ archive (FQZ9 v1: 160 features, dim2n/6-bit embeddings, 64-bit range coder); embedded zstd-compressed int8 model; whole-file; default writer" })
+    v.push(MagicDef { magic: "FQZ6", codec_id: 12, codec: "fastq-nn", version: 1, status: "legacy-decode", random_access: "sequential", notes: "neural-quality FASTQ archive (FQZ6: 87 features, R3MQ model); embedded zstd-compressed int8 model; whole-file; decode-only" })
+    v.push(MagicDef { magic: "SF01", codec_id: 13, codec: "signal-sf", version: 2, status: "experimental", random_access: "sequential", notes: "SF neural signal ONTR block v2 (36-byte header + adapter fields; model + header in block 0)" })
+    v.push(MagicDef { magic: "SF01", codec_id: 13, codec: "signal-sf", version: 1, status: "legacy-decode", random_access: "sequential", notes: "SF neural signal ONTR block v1 (28-byte header; decode-only)" })
+    v.push(MagicDef { magic: "SFMD", codec_id: 13, codec: "signal-sf", version: 3, status: "experimental", random_access: "sequential", notes: "SF POD5 model block v3 (32-byte header with adapter fields)" })
+    v.push(MagicDef { magic: "SFMD", codec_id: 13, codec: "signal-sf", version: 2, status: "legacy-decode", random_access: "sequential", notes: "SF POD5 model block v2 (24-byte header; decode-only)" })
+    v.push(MagicDef { magic: "SFEB", codec_id: 13, codec: "signal-sf", version: 1, status: "experimental", random_access: "sequential", notes: "SF POD5 eb-table block (2304 bytes)" })
+    v.push(MagicDef { magic: "P5MD", codec_id: 13, codec: "signal-sf", version: 1, status: "experimental", random_access: "sequential", notes: "SF POD5 metadata block (raw)" })
+    v.push(MagicDef { magic: "P5MD", codec_id: 13, codec: "signal-sf", version: 2, status: "experimental", random_access: "sequential", notes: "SF POD5 metadata block (zstd wrapper)" })
+    v.push(MagicDef { magic: "P5SG", codec_id: 13, codec: "signal-sf", version: 2, status: "experimental", random_access: "sequential", notes: "SF POD5 signal block v2 (zstd-19 compressed SFB1 header + streams)" })
+    v.push(MagicDef { magic: "P5SG", codec_id: 13, codec: "signal-sf", version: 1, status: "experimental", random_access: "sequential", notes: "SF POD5 signal block v1 (fallback when v2 compression does not help)" })
+    v.push(MagicDef { magic: "P5FB", codec_id: 13, codec: "signal-sf", version: 1, status: "experimental", random_access: "sequential", notes: "SF POD5 fallback blob block" })
     v.push(MagicDef { magic: "F5Z2", codec_id: 8, codec: "fast5", version: 2, status: "experimental", random_access: "record", notes: "FAST5 skeleton + chunk table + ONTR signal blocks; no embedded model; .oidx read index" })
     v.push(MagicDef { magic: "F5Z3", codec_id: 8, codec: "fast5", version: 3, status: "experimental", random_access: "record", notes: "FAST5 with optional embedded SF model section; .oidx read index" })
     v.push(MagicDef { magic: "B5Z2", codec_id: 9, codec: "slow5", version: 2, status: "experimental", random_access: "record", notes: "SLOW5/BLOW5 header + metadata + ONTR signal blocks; no embedded model; .oidx read index" })
@@ -309,6 +337,18 @@ pub fn payload_version(codec: u8, comp: [u8]) -> u32 {
         }
         return 0
     }
+    if codec == ontzip.codec.CODEC_FASTQ {
+        if comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' {
+            let m = comp[3]
+            if m == '1' || m == '2' || m == '3' || m == '5' {
+                return 1
+            }
+            if m == '4' || m == 'R' {
+                return comp[4].to_u32()
+            }
+        }
+        return 0
+    }
     comp[4].to_u32()
 }
 
@@ -328,7 +368,7 @@ pub fn magic_registered(codec: u8, magic: str) -> bool {
 
 /// Random-access class for a payload: "block", "sequential", or "unknown".
 pub fn random_access_class(codec: u8, magic: str) -> str {
-    if codec == ontzip.codec.CODEC_CRAM {
+    if codec == ontzip.codec.CODEC_CRAM || codec == ontzip.codec.CODEC_SIGNAL_SF {
         return "sequential"
     }
     if magic == "" {
@@ -353,13 +393,17 @@ pub fn compat(container_version: u8, codec_id: u8, magic: str, payload_ver: u32)
         return "unsupported"
     }
     let defs = magic_defs()
+    let found = false
     for d in defs {
         if d.magic == magic && d.codec_id == codec_id {
-            if payload_ver == 0 || payload_ver <= d.version {
+            found = true
+            if payload_ver == 0 || payload_ver == d.version {
                 return if d.status == "legacy-decode" { "legacy" } else { "ok" }
             }
-            return "unsupported"
         }
+    }
+    if found {
+        return "unsupported"
     }
     if magic == "" && (codec_id == ontzip.codec.CODEC_STORE || codec_id == ontzip.codec.CODEC_DELTA) {
         return "ok"

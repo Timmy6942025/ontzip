@@ -1,0 +1,148 @@
+namespace ontzip.legacy_compat_tests
+
+// Golden ONTZ v1 payload compatibility fixtures: manifest SHA-256 verification,
+// byte-exact decode at 1T and 4T, info payload magic/version, and registry
+// compatibility verdicts. See docs/COMPATIBILITY.md.
+
+@derive(std.Json)
+struct LegacyFixture {
+    name: str
+    file: str
+    container_bytes: u64
+    container_sha256: str
+    codec_id: u8
+    codec: str
+    payload_magic: str
+    payload_version: u32
+    format: str
+    raw_file: str
+    raw_bytes: u64
+    raw_sha256: str
+    legacy: bool
+    decode_only: bool
+    expected_compat: str
+    ref_required: bool
+    ref_file: Option<str>
+    decode_output: str
+    source_commit: str
+    notes: str
+}
+
+@derive(std.Json)
+struct LegacyManifest {
+    schema: u32
+    updated: str
+    description: str
+    fixtures: Vec<LegacyFixture>
+}
+
+priv fn read_file(path: str) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let v = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return std.bytes.Bytes.new() }
+    std.bytes.Bytes.from_vec(move v)
+}
+
+test "legacy fixtures manifest decode info and registry" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-legacy") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let manifest_path = "tests/fixtures/legacy/manifest.json"
+        let txt = std.sys.Fs.read_text(manifest_path) catch { std.sys.IoError { .. } => { assert false; return }, std.Malformed { .. } => { assert false; return } }
+        let manifest = std.json.decode<LegacyManifest>(txt) catch { std.json.Bad { .. } => { assert false; return } }
+        assert manifest.schema == 1
+        assert manifest.fixtures.len() == 48
+        for f in manifest.fixtures {
+            assert f.legacy == f.decode_only
+            assert f.expected_compat == if f.legacy { "legacy" } else { "ok" }
+            assert ontzip.platform.registry.magic_registered(f.codec_id, f.payload_magic)
+            assert ontzip.platform.registry.compat(1, f.codec_id, f.payload_magic, f.payload_version) == f.expected_compat
+            let fx_path = std.path.join("tests/fixtures/legacy", f.file)
+            let raw_path = std.path.join("tests/fixtures/legacy", f.raw_file)
+            let fx = read_file(fx_path)
+            let raw = read_file(raw_path)
+            assert fx.len() == f.container_bytes
+            assert ontzip.corpus.util.sha256_hex(fx.view_of()) == f.container_sha256
+            assert raw.len() == f.raw_bytes
+            assert ontzip.corpus.util.sha256_hex(raw.view_of()) == f.raw_sha256
+            let ref_path = if f.ref_required {
+                let rf = f.ref_file ?? { "" }
+                std.path.join("tests/fixtures/legacy", rf)
+            } else {
+                ""
+            }
+            if f.codec_id == ontzip.codec.CODEC_SIGNAL_SF {
+                let inf = ontzip.signal.sf.info_file(fx_path) catch { _ => { assert false; return } }
+                assert inf.codec == "signal-sf" && inf.blocks > 0 && inf.file_bytes == f.container_bytes
+            } else {
+                let doc = ontzip.platform.info.info_file(fx_path, false, "", "") catch { _ => { assert false; return } }
+                assert doc.format.payload_magic == f.payload_magic
+                assert doc.blocks.len() > 0
+                assert doc.blocks[0].payload_version == f.payload_version
+            }
+            for th in [1u64, 4u64] {
+                let out_path = std.path.join(td.path(), "${f.name}.${th}.out")
+                let opts = ontzip.platform.api.DecodeOptions.default()
+                opts.threads = th
+                opts.ref = ref_path.clone()
+                let rep = ontzip.platform.api.decode_file(fx_path, out_path, opts) catch { _ => { assert false; return } }
+                assert rep.raw_bytes == f.raw_bytes
+                let dec = read_file(out_path)
+                assert dec.len() == f.raw_bytes
+                assert ontzip.corpus.util.sha256_hex(dec.view_of()) == f.raw_sha256
+            }
+        }
+    }
+}
+
+test "legacy registry payload version semantics" {
+    let p = std.bytes.Bytes.with_capacity(16)
+    p.push_bytes(b"FQZ1")
+    p.push_byte(1)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_FASTQ, p.view_of()) == 1
+    p.clear()
+    p.push_bytes(b"FQZ2")
+    p.push_byte(1)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_FASTQ, p.view_of()) == 1
+    p.clear()
+    p.push_bytes(b"FQZ3")
+    p.push_byte(1)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_FASTQ, p.view_of()) == 1
+    p.clear()
+    p.push_bytes(b"FQZ5")
+    p.push_byte(5)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_FASTQ, p.view_of()) == 1
+    p.clear()
+    p.push_bytes(b"FQZ4")
+    p.push_byte(1)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_FASTQ, p.view_of()) == 1
+    p.clear()
+    p.push_bytes(b"FQZ4")
+    p.push_byte(2)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_FASTQ, p.view_of()) == 2
+    p.clear()
+    p.push_bytes(b"BAMZ")
+    p.push_byte(2)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_BAM2, p.view_of()) == 2
+    p.clear()
+    p.push_bytes(b"BAMZ")
+    p.push_byte(4)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_BAM2, p.view_of()) == 4
+    p.clear()
+    p.push_bytes(b"VCF1")
+    p.push_byte(1)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_VCF, p.view_of()) == 1
+    p.clear()
+    p.push_bytes(b"BEDZ")
+    p.push_byte(1)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_BED, p.view_of()) == 1
+    p.clear()
+    p.push_bytes(b"FQZ6")
+    p.push_byte(1)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_FASTQ_NN, p.view_of()) == 1
+    p.clear()
+    p.push_bytes(b"SF01")
+    p.push_byte(1)
+    assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_SIGNAL_SF, p.view_of()) == 1
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BAM2, "BAMZ", 5) == "unsupported"
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 0) == "ok"
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FASTQ, "FQZ4", 3) == "unsupported"
+}

@@ -11,6 +11,12 @@ shareable extern service Bamz2C {
     fn bamz2_buf_len(h: i64) -> i64 = "bamz2_buf_len"
     fn bamz2_buf_copy(h: i64, mut dst: [u8]) -> i64 = "bamz2_buf_copy"
     fn bamz2_buf_free(h: i64) = "bamz2_buf_free"
+    fn bamz2_v2_model_len() -> i64 = "bamz2_v2_model_len"
+    fn bamz2_v2_model_copy(mut dst: [u8]) -> i64 = "bamz2_v2_model_copy"
+    fn bamz2_v2_block_decode(comp: [u8], ref_seq: [u8], ref_off: [u64], ref_len: [u64], ref_map: [u16], ref_hash: u64, model: [u8], mut out: [u8]) -> i64 = "bamz2_v2_block_decode"
+    fn bamz2_v3_model_len() -> i64 = "bamz2_v3_model_len"
+    fn bamz2_v3_model_copy(mut dst: [u8]) -> i64 = "bamz2_v3_model_copy"
+    fn bamz2_v3_block_decode(comp: [u8], ref_seq: [u8], ref_off: [u64], ref_len: [u64], ref_map: [u16], ref_hash: u64, model: [u8], mut out: [u8]) -> i64 = "bamz2_v3_block_decode"
 }
 
 fn load_model() -> std.bytes.Bytes needs { Bamz2C } {
@@ -26,6 +32,82 @@ fn load_model() -> std.bytes.Bytes needs { Bamz2C } {
     let out = std.bytes.Bytes.with_capacity(n.to_u64())
     out.push_bytes(buf.view_of()[0..n.to_u64()])
     out
+}
+
+fn load_model_v2() -> std.bytes.Bytes needs { Bamz2C } {
+    let n = Bamz2C.bamz2_v2_model_len()
+    if n <= 0 {
+        return std.bytes.Bytes.new()
+    }
+    let buf = Vec.filled<u8>(n.to_u64(), 0)
+    let r = Bamz2C.bamz2_v2_model_copy(mut buf)
+    if r != n {
+        return std.bytes.Bytes.new()
+    }
+    let out = std.bytes.Bytes.with_capacity(n.to_u64())
+    out.push_bytes(buf.view_of()[0..n.to_u64()])
+    out
+}
+
+fn load_model_v3() -> std.bytes.Bytes needs { Bamz2C } {
+    let n = Bamz2C.bamz2_v3_model_len()
+    if n <= 0 {
+        return std.bytes.Bytes.new()
+    }
+    let buf = Vec.filled<u8>(n.to_u64(), 0)
+    let r = Bamz2C.bamz2_v3_model_copy(mut buf)
+    if r != n {
+        return std.bytes.Bytes.new()
+    }
+    let out = std.bytes.Bytes.with_capacity(n.to_u64())
+    out.push_bytes(buf.view_of()[0..n.to_u64()])
+    out
+}
+
+fn decode_legacy_block(header: ontzip.container.BlockHeader, comp: [u8], r: ontzip.bam.ref.BamRef, version: u8) -> ontzip.container.DecodedBlock needs { Bamz2C } fails { ontzip.codec.CodecError } {
+    let codec: u8 = header.codec
+    if codec != ontzip.codec.CODEC_BAM2 {
+        fail .Unsupported { codec: codec }
+    }
+    let raw_len = header.raw_len.to_u64()
+    if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != header.comp_len.to_u64() {
+        fail .Invalid { reason: "comp length mismatch" }
+    }
+    if ontzip.checksum.crc32c(comp) != header.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    let model = if version == 2 {
+        load_model_v2()
+    } else if version == 3 {
+        load_model_v3()
+    } else {
+        fail .BadVersion { version: version }
+    }
+    if model.len() == 0 {
+        fail .Invalid { reason: "bam2 legacy model missing" }
+    }
+    let out = Vec.filled<u8>(raw_len, 0)
+    let empty_map = Vec.new<u16>()
+    let n = if version == 2 {
+        Bamz2C.bamz2_v2_block_decode(comp, r.seq.view_of(), r.seq_off.view_of(), r.seq_len.view_of(), empty_map.view_of(), r.hash, model.view_of(), mut out)
+    } else {
+        Bamz2C.bamz2_v3_block_decode(comp, r.seq.view_of(), r.seq_off.view_of(), r.seq_len.view_of(), empty_map.view_of(), r.hash, model.view_of(), mut out)
+    }
+    if n < 0 || n.to_u64() != raw_len {
+        fail .Invalid { reason: "bam2 legacy decode failed" }
+    }
+    let raw = std.bytes.Bytes.with_capacity(raw_len)
+    raw.push_bytes(out.view_of()[0..raw_len])
+    if ontzip.checksum.crc32c(raw.view_of()) != header.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    if ontzip.checksum.xxh64_default(raw.view_of()) != header.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
 }
 
 fn encode_block(seq: u32, raw: [u8], r: ontzip.bam.ref.BamRef, ref_map: Vec<u16>, model: [u8]) -> ontzip.container.EncodedBlock needs { Bamz2C } fails { ontzip.codec.CodecError } {
@@ -71,6 +153,12 @@ fn decode_block(header: ontzip.container.BlockHeader, comp: [u8], r: ontzip.bam.
     if codec != ontzip.codec.CODEC_BAM2 {
         fail .Unsupported { codec: codec }
     }
+    if comp.len() >= 5 && comp[4] == 2 {
+        return decode_legacy_block(header, comp, r, 2)?
+    }
+    if comp.len() >= 5 && comp[4] == 3 {
+        return decode_legacy_block(header, comp, r, 3)?
+    }
     let raw_len = header.raw_len.to_u64()
     if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
         fail .Invalid { reason: "raw length exceeds maximum" }
@@ -102,6 +190,9 @@ fn decode_block(header: ontzip.container.BlockHeader, comp: [u8], r: ontzip.bam.
 /// BAMZ v4 block 0 carries the global AUX section and can be decoded standalone;
 /// stripped blocks after block 0 require the container-level decoder.
 pub fn decode_block_public(header: ontzip.container.BlockHeader, comp: [u8], r: ontzip.bam.ref.BamRef) -> ontzip.container.DecodedBlock needs { Bamz2C } fails { ontzip.codec.CodecError } {
+    if comp.len() >= 5 && (comp[4] == 2 || comp[4] == 3) {
+        return decode_legacy_block(header, comp, r, comp[4])?
+    }
     let model = load_model()
     if model.len() == 0 {
         fail .Invalid { reason: "bam2 model missing" }
@@ -385,11 +476,8 @@ pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     if fh.codec != ontzip.codec.CODEC_BAM2 {
         fail .Invalid { reason: "not a bam2 container" }
     }
-    let model = load_model()
-    if model.len() == 0 {
-        fail .Invalid { reason: "bam2 model missing" }
-    }
     let entries = Vec.new()
+    let headers = Vec.new()
     let xxhs = Vec.new()
     let comps: Vec<std.bytes.Bytes> = Vec.new()
     let seq: u32 = 0
@@ -434,6 +522,7 @@ pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
             codec: bh.codec,
             flags: bh.flags,
         })
+        headers.push(bh)
         xxhs.push(bh.raw_xxh64)
         comps.push(comp)
         total_raw += bh.raw_len.to_u64()
@@ -479,6 +568,20 @@ pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     let nblocks = comps.len()
     if nblocks == 0 {
         fail .Invalid { reason: "bam2 container empty" }
+    }
+    let v0: u8 = if comps[0].len() >= 5 { comps[0].view_of()[4] } else { 0 }
+    if v0 == 2 || v0 == 3 {
+        let total_written: u64 = 0
+        for i in 0..nblocks {
+            let dec = decode_legacy_block(headers[i], comps[i].view_of(), r, v0)?
+            sink.write_all(dec.raw.view_of())?
+            total_written += dec.raw.len()
+        }
+        return ontzip.io.DecodeStats { raw_bytes: total_written, comp_bytes: total_read, blocks: nblocks }
+    }
+    let model = load_model()
+    if model.len() == 0 {
+        fail .Invalid { reason: "bam2 model missing" }
     }
     let total_comp: u64 = 0
     for i in 0..nblocks {

@@ -240,7 +240,7 @@ test "platform profiles and registry" {
         assert ontzip.platform.profiles.profile_from_name("balanced") == .Some(ontzip.platform.profiles.PROFILE_BALANCED)
         assert ontzip.platform.profiles.profile_from_name("bogus").is_none()
         let defs = ontzip.platform.registry.codec_defs()
-        assert defs.len() == 13
+        assert defs.len() == 14
         let bed = ontzip.platform.registry.codec_def(ontzip.codec.CODEC_BED) ?? { assert false; return }
         assert bed.id == 10 && bed.name == "bed" && bed.payload_magics.len() == 1 && bed.payload_magics[0] == "BEDZ" && bed.format_version == 2
         assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_BED, "BEDZ")
@@ -251,6 +251,33 @@ test "platform profiles and registry" {
         assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_VCF, "VCF3", 1) == "ok"
         assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_VCF, "VCF3")
         assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL, "SKAL", 1) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 1) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_VCF, "VCF1", 1) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BAM2, "BAMZ", 4) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BAM2, "BAMZ", 3) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BAM2, "BAMZ", 2) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BAM2, "BAMZ", 1) == "unsupported"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FASTQ_NN, "FQZ6", 1) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FASTQ_NN, "FQZ9", 1) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FASTQ, "FQZ4", 1) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FASTQ, "FQZ4", 2) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "SF01", 2) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "SF01", 1) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "SFMD", 3) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "SFMD", 2) == "legacy"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "SFEB", 1) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "P5MD", 1) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "P5MD", 2) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "P5SG", 2) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "P5SG", 1) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL_SF, "P5FB", 1) == "ok"
+        assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SIGNAL_SF, "SF01")
+        assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SIGNAL_SF, "SFMD")
+        assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SIGNAL_SF, "SFEB")
+        assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SIGNAL_SF, "P5SG")
+        assert ontzip.platform.registry.random_access_class(ontzip.codec.CODEC_SIGNAL_SF, "SF01") == "sequential"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FASTQ_NN, "FQZ9", 2) == "ok"
+        assert ontzip.platform.registry.random_access_class(ontzip.codec.CODEC_FASTQ_NN, "FQZ9") == "record"
         assert ontzip.platform.registry.compat(2, 0, "", 1) == "unsupported"
         assert ontzip.platform.registry.compat(1, 99, "", 1) == "unsupported"
         assert ontzip.platform.registry.random_access_class(ontzip.codec.CODEC_FASTQ, "FQZ5") == "sequential"

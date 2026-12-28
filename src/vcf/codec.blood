@@ -4168,6 +4168,28 @@ pub fn decode_block(comp: [u8], raw_len: u64) -> std.bytes.Bytes needs { ontzip.
             fail .Invalid { reason: "vcf raw method" }
         }
     }
+    if std.bytes.eq(comp[0..4], b"VCF1") {
+        let ver = comp[4]
+        if ver != 1 {
+            fail .BadVersion { version: ver }
+        }
+        let v2 = try {
+            ontzip.vcf.legacy_v2.decode_block(comp, raw_len)?
+        } catch {
+            ontzip.codec.CodecError.Unsupported { .. } => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.Invalid { .. } => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.Truncated => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.TooLarge => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.ChecksumMismatch => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.BadMagic => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.BadVersion { .. } => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.BadHeader { .. } => std.bytes.Bytes.new(),
+        }
+        if v2.len() > 0 {
+            return v2
+        }
+        return ontzip.vcf.legacy_v1.decode_block(comp, raw_len)?
+    }
     if !std.bytes.eq(comp[0..4], VCF_MAGIC) {
         fail .BadMagic
     }

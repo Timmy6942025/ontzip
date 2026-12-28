@@ -1,5 +1,10 @@
 # ONTZ Experiment Ledger
 
+> **Compatibility note (Wave 4A, 2026-12-28):** this page is a historical snapshot of the
+> build/commit noted above. Current compatibility status is in [COMPATIBILITY.md](COMPATIBILITY.md):
+> FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3, SF01 v1, and SFMD v2 payloads now decode (decode-only); the table archive
+> magic is `PQTZ` (older text below says `PQT1`).
+
 Status: final ledger (2026-12-26 14:30 UTC). Every hypothesis gets an ID, the exact command that
 measured it, exact bytes / bits per sample (or per base) / MB/s where available, and a verdict.
 Failed and rejected ideas are recorded with the same rigor as winners — a negative result that

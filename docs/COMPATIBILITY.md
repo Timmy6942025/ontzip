@@ -1,0 +1,192 @@
+# ONTZ format compatibility policy and payload audit
+
+Status: Wave 4A (2026-12-28), ONTZ container v1, Blood v0.0.25.
+
+This document is the long-term compatibility contract for ONTZ v1 payloads. It records every
+payload magic/version that has ever shipped in the root tree, which ones the current encoder
+writes, which ones are decode-only legacy paths, and how compatibility is verified. The
+machine-readable registry in `src/platform/registry.blood` (`./build/ontzip codecs --json`) is
+the runtime source of truth; this document and the golden fixtures are the durable contract.
+
+## Policy
+
+1. **ONTZ v1 container framing is frozen.** The 16-byte file header (`ONTZ`, version 1), 40-byte
+   `OBLK` block frames, and optional `OIDX` index footer do not change within container version 1.
+   Unknown container versions fail `BadVersion`. Codec IDs are append-only; unknown IDs fail
+   `Unsupported`.
+2. **Payload magics are append-only within a codec ID.** Decoders dispatch on the four-byte
+   payload magic and reject unknown magics with `BadMagic`. A magic/version pair is never reused
+   for different bytes. The one historical exception is documented below: VCF1 and VCF2 payloads
+   both used magic `VCF1` version 1 with incompatible layouts; the current decoder tries VCF2
+   then VCF1. New incompatible payload changes must use a new magic or a new version byte, never
+   an in-place layout change under an existing magic/version.
+3. **Writers emit current formats only.** The current encoder never emits a legacy payload and
+   there are no legacy encode aliases (`fqz6`, `vcf1`, `bedz1`, `bamz2`, `bamz3`). Legacy paths
+   are decode-only.
+4. **Shipped decoders are retained.** Every payload magic/version that shipped in the root tree
+   keeps a decode path. Removing a decoder requires a container major-version bump, an explicit
+   deprecation window, and a migration note in this file. Current decode-only legacy formats:
+   `FQZ2`, `FQZ4` v1, `FQZ6`, `VCF1` (VCF1 and VCF2 payloads), `BEDZ` v1, `BAMZ` v2, `BAMZ` v3,
+   `SKAL`, `SF01` v1, and `SFMD` v2.
+5. **Payload versions are monotonic per magic.** A compatible payload change increments the
+   version byte and keeps all older versions decodable. An incompatible change uses a new magic
+   or a new version with an explicit legacy decoder. `compat(container_version, codec_id, magic,
+   version)` returns `ok` for current formats, `legacy` for decode-only formats, and
+   `unsupported` otherwise.
+6. **Every shipped payload magic/version has a golden fixture.** `tests/fixtures/legacy/`
+   contains one or more fixtures per payload magic/version, with container and expected raw
+   SHA-256 values in `manifest.json`. `tools/legacy_conformance.py` and
+   `tests/legacy_compat_tests.blood` verify container/raw hashes, byte-exact decode at 1 and 4
+   threads, `info` magic/version, `verify`, and registry status. A new payload format or version
+   is not complete until its fixture, manifest entry, test coverage, and conformance entry land.
+7. **Embedded models and external references are part of the contract.** FQZ6, FQZ9, SF, and
+   FAST5/SLOW5 SF payloads embed their models; decode needs no external model file. BAMZ v2/v3
+   containers encoded with `--ref` require the same reference on decode. CRAM requires `--ref`
+   and decodes to SAM (not byte-identical CRAM/BAM). These requirements are recorded per fixture
+   (`ref_required`, `ref_file`, `decode_output`).
+8. **Registry lifecycle status is explicit.** `stable` formats are current; `legacy-decode`
+   formats are decode-only; `experimental` formats are current but may still change with a new
+   magic/version. `info` reports payload magic/version and random-access class from the registry.
+
+## Payload matrix
+
+`First shipped` is the first root commit that emitted the payload. `Writer` is what the current
+encoder emits; `Decoder` is what the current build accepts. Fixture names are in
+`tests/fixtures/legacy/`; `—` means no dedicated fixture (generic framing or current format
+covered by its codec test suite).
+
+| Codec (ID) | Payload magic | Ver | First shipped | Writer | Decoder | Fixture | Notes |
+|---|---|---:|---|---|---|---|---|
+| STORE (0) | — | — | `af43b30` 2026-12-26 | current | current | — | raw bytes, no payload header |
+| DELTA (3) | — | — | `af43b30` 2026-12-26 | current | current | — | generic delta with raw fallback |
+| SIGNAL (1) | `SEDG` | 1 | `af43b30` 2026-12-26 | current | current | `sedg` | edge-aware Kalman |
+| SIGNAL (1) | `SDW1` | 1 | `af43b30` 2026-12-26 | current | current | `sdw1` | dwell codec; auto default on ONTR |
+| SIGNAL (1) | `SFSH` | 1 | `af43b30` 2026-12-26 | current | current | `sfsh`, `sfsh_rice` | fast rANS/Rice; byte 4 is mode, version is 1 |
+| SIGNAL (1) | `SLVL` | 1 | `af43b30` 2026-12-26 | current | current | `slvl` | 540-context rANS levels |
+| SIGNAL (1) | `SFST` | 1 | `af43b30` 2026-12-26 | current | current | `sfst` | Golomb-Rice / rANS prefix; byte 4 is mode, version is 1 |
+| SIGNAL (1) | `SCM1` | 1 | `af43b30` 2026-12-26 | current | current | `scm1` | sigma-scaled Kalman + 1080-context range coder |
+| SIGNAL (1) | `SCM2` | 1 | `387ca2e` 2026-12-27 | current | current | `scm2` | read-clustered 1080-context rANS |
+| SIGNAL (1) | `SCM3` | 1 | `387ca2e` 2026-12-27 | current | current | `scm3` | SCM2 predictor + context granularity |
+| SIGNAL (1) | `SKAL` | 1 | `af43b30` 2026-12-26 | **legacy decode-only** | current | `skal` | legacy Kalman; never emitted by current encoder |
+| FASTQ (2) | `FQZ1` | 1 | `af43b30` 2026-12-26 | current | current | `fqz1` | columnar rANS FASTQ (< 16 MiB blocks) |
+| FASTQ (2) | `FQZ2` | 1 | `af43b30` 2026-12-26 | **legacy decode-only** | current | `fqz2` | legacy fq-compete |
+| FASTQ (2) | `FQZ3` | 1 | `af43b30` 2026-12-26 | current | current | `fqz3` | hierarchical pruned order-7..10 fallback |
+| FASTQ (2) | `FQZ4` | 1 | `af43b30` 2026-12-26 | **legacy decode-only** | current | `fqz4v1` | cm v1 |
+| FASTQ (2) | `FQZ4` | 2 | `387ca2e` 2026-12-27 | current | current | `fqz4v2` | static rANS v2 (emitted >= 16 MiB) |
+| FASTQ (2) | `FQZ5` | 1 | `387ca2e` 2026-12-27 | current | current | `fqz5` | high-coverage overlap/consensus; sequential |
+| FASTQ (2) | `FQZR` | 1 | `387ca2e` 2026-12-27 | current | current | `fqzr` | reference-guided FASTQ; requires `--ref` |
+| FASTQ_NN (12) | `FQZ6` | 1 | `f6dad5d` 2026-12-28 | **legacy decode-only** | current | `fqz6` | 87-feature R3MQ archive; embedded model; STORE chunks |
+| FASTQ_NN (12) | `FQZ9` | 1 | `6823e28` 2026-12-28 | current | current | `fqz9` | 160-feature dim2n archive; embedded zstd model; STORE chunks; default writer |
+| FASTQ_NN (12) | `FQZ9` | 2 | `954ced0` 2026-12-28 | current | current | `fqz9_v2` | chunked archive (`--random-access`/`--chunk-bases`/`--index`); record/range access; opt-in writer |
+| POD5 (4; container 1) | `P5MD` | 1 | `387ca2e` 2026-12-27 | current | current | `pod5_scm2`, `pod5_scm3`, `pod5_fb` | metadata block; native file header uses container codec 1 |
+| POD5 (4; container 1) | `P5SG` | 1 | `387ca2e` 2026-12-27 | current | current | `pod5_scm2`, `pod5_scm3` | signal block (SCM2/SCM3) |
+| POD5 (4; container 1) | `P5FB` | 1 | `387ca2e` 2026-12-27 | current | current | `pod5_fb` | fallback blob block |
+| BAM (5) | `BAMZ` | 1 | `387ca2e` 2026-12-27 | current | current | `bam1` | BAMZ v1 rANS |
+| BAM2 (7) | `BAMZ` | 2 | `387ca2e` 2026-12-27 | **legacy decode-only** | current | `bamz2`, `bamz2_ref` | BAMZ v2 learned quality model; `--ref` variant requires `--ref` |
+| BAM2 (7) | `BAMZ` | 3 | `a50160a` 2026-12-28 | **legacy decode-only** | current | `bamz3`, `bamz3_ref` | BAMZ v3 learned quality model + MISC dedup; `--ref` variant requires `--ref` |
+| BAM2 (7) | `BAMZ` | 4 | `30b814a` 2026-12-28 | current | current | `bamz4` | BAMZ v4 learned quality model + B4 global AUX/dedupe |
+| VCF (6) | `VCF1` | 1 | `387ca2e` 2026-12-27 | **legacy decode-only** | current | `vcf1` | VCF1 columnar adaptive range coder payload |
+| VCF (6) | `VCF1` | 1 | `69cc5cf` 2026-12-28 | **legacy decode-only** | current | `vcf2` | VCF2 payload; same magic/version as VCF1, incompatible layout; decoder tries VCF2 then VCF1 |
+| VCF (6) | `VCFR` | 1 | `387ca2e` 2026-12-27 | current | current | `vcfr` | zstd raw fallback |
+| VCF (6) | `VCF3` | 1 | `4c1dd42` 2026-12-28 | current | current | `vcf3` | columnar adaptive range coder + named zstd/raw side streams |
+| BED (10) | `BEDZ` | 1 | `69cc5cf` 2026-12-28 | **legacy decode-only** | current | `bedz1`, `bedz1_18` | BEDZ v1 columnar interval codec (BED6/BED18 fixtures) |
+| BED (10) | `BEDZ` | 2 | `4c1dd42` 2026-12-28 | current | current | `bedz2` | BEDZ v2 rich models + derived rules |
+| CRAM (11) | `CRAM` | 3 | `a50160a` 2026-12-28 | current | current | `cram3` | CRAM v3.1 stream; requires `--ref`; decodes to SAM; no CRAM v1/v2 payload ever shipped |
+| FAST5 (8) | `F5Z2` | 2 | `bdf6bf3` 2026-12-28 | current | current | `fast5` | whole-file archive; STORE chunks of inner stream |
+| FAST5 (8) | `F5Z3` | 3 | `bdf6bf3` 2026-12-28 | current | current | `fast5_sf` | SF variant with embedded model section; STORE chunks |
+| SLOW5 (9) | `B5Z2` | 2 | `bdf6bf3` 2026-12-28 | current | current | `slow5` | whole-file archive; STORE chunks of inner stream |
+| SLOW5 (9) | `B5Z3` | 3 | `bdf6bf3` 2026-12-28 | current | current | `slow5_sf` | SF variant with embedded model section; STORE chunks |
+| SIGNAL_SF (13) | `SF01` | 1 | `30b814a` 2026-12-28 | **legacy decode-only** | current | `sf2` | SF v2 ONTR block (28-byte header); model embedded |
+| SIGNAL_SF (13) | `SF01` | 2 | `895401c` 2026-12-28 | current | current | `sf3` | SF v3 ONTR block (36-byte header with adapter fields); model embedded |
+| SIGNAL_SF (13) | `SFMD` | 2 | `30b814a` 2026-12-28 | **legacy decode-only** | current | `sf2_pod5`, `sf2_pod5_fb` | SF v2 POD5 model block (24-byte header); contained in SF v2 POD5 fixtures |
+| SIGNAL_SF (13) | `SFMD` | 3 | `895401c` 2026-12-28 | current | current | `sf3_pod5`, `sf3_pod5_fb` | SF v3 POD5 model block (32-byte header with adapter fields) |
+| SIGNAL_SF (13) | `SFEB` | 1 | `895401c` 2026-12-28 | current | current | `sf3_pod5`, `sf3_pod5_fb` | SF v3 POD5 eb-table block (2304 B) |
+| SIGNAL_SF (13) | `P5MD` | 1 | `30b814a` 2026-12-28 | current | current | `sf2_pod5_v1` | SF POD5 metadata block (raw; encoder fallback when zstd wrapper is not smaller) |
+| SIGNAL_SF (13) | `P5MD` | 2 | `30b814a` 2026-12-28 | current | current | `sf2_pod5`, `sf2_pod5_fb`, `sf3_pod5`, `sf3_pod5_fb` | SF POD5 metadata block (zstd wrapper) |
+| SIGNAL_SF (13) | `P5SG` | 1 | `30b814a` 2026-12-28 | current | current | `sf2_pod5`, `sf3_pod5_fb` | SF POD5 signal block v1; current fallback when v2 compression does not help |
+| SIGNAL_SF (13) | `P5SG` | 2 | `895401c` 2026-12-28 | current | current | `sf3_pod5` | SF POD5 signal block v2 (zstd-19 compressed SFB1 header + streams) |
+| SIGNAL_SF (13) | `P5FB` | 1 | `30b814a` 2026-12-28 | current | current | `sf2_pod5_fb`, `sf3_pod5_fb` | SF POD5 fallback blob block |
+
+### Notes on specific formats
+
+- **FQZ6/FQZ9 (codec 12)** are whole-file archives wrapped as `CODEC_STORE` chunks of the ONTZ
+  container (mapping A). The archive magic is `FQZ6` (version 1) or `FQZ9` (version 1 or 2).
+  All embed their model; decode needs no external model file. FQZ6 is decode-only; the old
+  external FQZ6 model files (`models/gm_h320c.bin`, `models/zymo_h320.bin`,
+  `models/16s_h320.bin`) were removed in Wave 2G3 and are not needed to decode FQZ6 archives.
+  FQZ9 v1 is the default current writer; FQZ9 v2 is the opt-in chunked/random-access writer.
+- **VCF1/VCF2 (codec 6)** share magic `VCF1` version 1 but have incompatible payload layouts.
+  The current decoder tries the VCF2 decoder first and falls back to the VCF1 decoder. Both are
+  decode-only; VCF3 (`VCF3` v1) is the current writer and `VCFR` v1 is the fallback.
+- **BEDZ v1/v2 (codec 10)** share magic `BEDZ` and distinguish by version byte 1/2. BEDZ v1 is
+  decode-only; BEDZ v2 is current.
+- **BAMZ v2/v3/v4 (codec 7)** share magic `BAMZ` and distinguish by version byte 2/3/4. BAMZ v2
+  and v3 are decode-only; BAMZ v4 is current. BAMZ v2/v3 blocks are self-contained; containers
+  encoded with `--ref` require the same reference on decode. `B4` is internal BAMZ v4 framing,
+  not an ONTZ payload magic.
+- **POD5 native** files use container codec ID 1 (`SIGNAL`) with `P5MD`/`P5SG`/`P5FB` payloads;
+  codec ID 4 is the logical POD5 codec/CLI alias and is registered in the registry, but the
+  current writer emits container codec 1. `info` reports `format.name=pod5`,
+  `format.container_codec_id=1`, and the payload magic/version explicitly.
+- **CRAM (codec 11)** has only ever shipped payload magic `CRAM` version 3 (CRAM v3.1). The
+  Wave 2G1 "CRAM v2" codec is a codec implementation version, not a payload version; there was
+  never a CRAM v1 or v2 payload. Decode requires `--ref` and emits SAM.
+- **SF (codec 13)** v3 payloads are `SF01` v2 (ONTR), `SFMD` v3 + `SFEB` v1 + `P5MD` v1/v2 +
+  `P5SG` v2/v1 + `P5FB` v1 (POD5). The model is embedded in the bitstream. SF v2 payloads
+  (`SF01` v1, `SFMD` v2) are decode-only; `P5SG` v1 remains a current writer fallback. The
+  decoder also accepts the prototype SFMD v1 header, which never shipped in the root tree and
+  has no fixture. Any future SF version must keep the v2/v3 decode paths and fixtures.
+- **FAST5/SLOW5 (codecs 8/9)** are whole-file archives wrapped as `CODEC_STORE` chunks. `F5Z2`/
+  `B5Z2` are the default current formats; `F5Z3`/`B5Z3` are the SF variants with an embedded
+  model section. `F5Z1`, `SLW5`, and `BLW5` never shipped in the root tree.
+
+## Never-shipped / reserved magics
+
+The following strings appear only in `experiments/redteam-wave4/` (red-team spec/registry and
+reference helpers) as planned or reserved names; no root ONTZ payload ever emitted them and no
+decoder accepts them: `SCM4`, `BAM3`, `VCF2` (as a magic; VCF2 payload uses magic `VCF1`),
+`PQT1`, `F5Z1`, `SLW5`, `BLW5`, `CRM1`, `BED1`. `FQZ8` is an FQZ9 model file format (`FQ8M`),
+not an ONTZ payload magic. `FQZ7` was an internal feature-set name in the FQZ9 coder, never a
+payload magic.
+
+## Adjacent formats (not ONTZ payloads)
+
+- **ONTR v1** is the raw-read interchange input format (`ONTR` magic, version 1); it is not an
+  ONTZ payload magic.
+- **ONTC v1** is the corpus archive layer (`ONTC` magic, version 1), added in `48ab869`; it is
+  an archive format, not an ONTZ payload.
+- **PQT0 / PQTZ** are the Parquet-aware table interchange/archive formats (`PQT0` input, `PQTZ`
+  version 1 standalone table archive). `enc --codec auto` routes `PQT0` to the table codec
+  directly; `PQTZ` is not an ONTZ block payload magic.
+- **OBLK / OIDX / B4** are container framing/index/internal BAMZ v4 framing, not payload magics.
+
+## Verification
+
+Run the legacy conformance suite after building `build/ontzip`:
+
+```sh
+python3 tools/legacy_conformance.py
+blood test tests/legacy_compat_tests.blood
+```
+
+The manifest currently lists 48 fixtures (13 legacy decode-only, 35 current). The
+conformance runner reads `tests/fixtures/legacy/manifest.json`, checks every fixture's
+container and raw SHA-256, decodes at 1 and 4 threads (passing `--ref` when required), checks
+`info` payload magic/version (or SF metadata), runs `verify`, and checks the registry
+`codecs --json` status. It writes `docs/conformance/legacy_fixtures.json` and
+`docs/conformance/legacy_fixtures.md`. The Blood test performs the same checks through the
+platform API (`ontzip.platform.api.decode_file`) and registry `compat()`.
+
+## Adding a new payload format or version
+
+1. Allocate a new codec ID (append-only) or a new payload magic/version under an existing codec
+   ID; never reuse an existing magic/version for different bytes.
+2. Add the `CodecDef`/`MagicDef` entry to `src/platform/registry.blood` with lifecycle status,
+   random-access class, and notes.
+3. Keep decode paths for all older versions; add a legacy decoder module if the layout is
+   incompatible.
+4. Add a golden fixture under `tests/fixtures/legacy/` with container and raw SHA-256 values,
+   source commit, `legacy`/`decode_only` flags, and `expected_compat`; update
+   `tests/legacy_compat_tests.blood` and run `tools/legacy_conformance.py`.
+5. Update this matrix and the pointers in `README.md`, `docs/SPEC.md`, `docs/USAGE.md`,
+   `docs/PLATFORM.md`, `docs/ARCHITECTURE.md`, and `docs/BENCHMARKS.md`.

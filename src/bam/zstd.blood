@@ -11,6 +11,7 @@ shareable extern service ZstdC {
     fn fqz9_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz9_qual_decode_mt"
     fn fqz9_qual_encode_mt_off(raw: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz9_qual_encode_mt_off"
     fn fqz9_qual_decode_mt_off(mut buf: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64) -> i64 = "fqz9_qual_decode_mt_off"
+    fn fqz6_legacy_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz6_legacy_qual_decode_mt"
 }
 
 pub fn bound(n: u64) -> u64 needs { ZstdC } {
@@ -85,4 +86,8 @@ pub fn fqz9_qual_encode_mt_off(raw: [u8], seq_off: [u64], qual_off: [u64], lens:
 
 pub fn fqz9_qual_decode_mt_off(mut buf: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64) -> i64 needs { ZstdC } {
     ZstdC.fqz9_qual_decode_mt_off(mut buf, seq_off, qual_off, lens, chs, n, sec, model, nthreads)
+}
+
+pub fn fqz6_legacy_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 needs { ZstdC } {
+    ZstdC.fqz6_legacy_qual_decode_mt(seqs, lens, chs, n, sec, model, nthreads, mut out)
 }

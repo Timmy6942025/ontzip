@@ -259,16 +259,22 @@ pub fn encode_into_v2(raw: [u8], model: [u8], threads: u64, chunk_bases: u64, mu
     out.push_bytes(bodies.view_of())
 }
 
-/// Parse the FQZ9 archive header (v1 or v2) from a prefix of the archive.
+/// Parse the FQZ9 archive header (v1 or v2) or legacy FQZ6 (v1) from a prefix.
 pub fn parse_header(comp: [u8]) -> NnHeader fails { ontzip.codec.CodecError } {
     if comp.len() < 6 {
         fail .Truncated
     }
-    if comp[0] != NN_MAGIC[0] || comp[1] != NN_MAGIC[1] || comp[2] != NN_MAGIC[2] || comp[3] != NN_MAGIC[3] {
+    let is_fqz9 = comp[0] == NN_MAGIC[0] && comp[1] == NN_MAGIC[1] && comp[2] == NN_MAGIC[2] && comp[3] == NN_MAGIC[3]
+    let is_fqz6 = comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '6'
+    if !is_fqz9 && !is_fqz6 {
         fail .BadMagic
     }
     let ver = comp[4]
-    if ver != NN_VERSION && ver != NN_VERSION_V2 {
+    if is_fqz6 {
+        if ver != NN_VERSION {
+            fail .BadVersion { version: ver }
+        }
+    } else if ver != NN_VERSION && ver != NN_VERSION_V2 {
         fail .BadVersion { version: ver }
     }
     let pos: u64 = 5
@@ -522,15 +528,21 @@ fn encode_seq_section(raw: [u8], seq_off: [u64], lens: [u64], n: u64, total_base
     seq_sec
 }
 
-/// Raw FASTQ length recorded in an FQZ9 archive header (0 if malformed).
+/// Raw FASTQ length recorded in an FQZ9/FQZ6 archive header (0 if malformed).
 pub fn archive_raw_len(comp: [u8]) -> u64 {
     if comp.len() < 6 {
         return 0
     }
-    if comp[0] != NN_MAGIC[0] || comp[1] != NN_MAGIC[1] || comp[2] != NN_MAGIC[2] || comp[3] != NN_MAGIC[3] {
+    let is_fqz9 = comp[0] == NN_MAGIC[0] && comp[1] == NN_MAGIC[1] && comp[2] == NN_MAGIC[2] && comp[3] == NN_MAGIC[3]
+    let is_fqz6 = comp[0] == 'F' && comp[1] == 'Q' && comp[2] == 'Z' && comp[3] == '6'
+    if !is_fqz9 && !is_fqz6 {
         return 0
     }
-    if comp[4] != NN_VERSION && comp[4] != NN_VERSION_V2 {
+    if is_fqz6 {
+        if comp[4] != NN_VERSION {
+            return 0
+        }
+    } else if comp[4] != NN_VERSION && comp[4] != NN_VERSION_V2 {
         return 0
     }
     let pos: u64 = 5
@@ -681,6 +693,7 @@ pub fn decode_into(comp: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd
         }
         return
     }
+    let is_fqz6 = comp[3] == '6'
     let raw_len = h.raw_len
     let n = h.n_reads
     let total_bases = h.total_bases
@@ -751,6 +764,35 @@ pub fn decode_into(comp: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd
             dst[po + pl] = '\n'
             dst[qo + L] = '\n'
         }
+    }
+    if is_fqz6 {
+        let seq_buf = Vec.filled<u8>(total_bases, 0)
+        let qbuf = Vec.filled<u8>(total_bases, 0)
+        {
+            let dst = out.slice_mut(0, raw_len)
+            let ro: u64 = 0
+            for r in 0..n {
+                let L = hd.seq_lens[r]
+                let so = hd.seq_out_off[r]
+                for t in 0..L { seq_buf[ro + t] = dst[so + t] }
+                ro += L
+            }
+        }
+        let qn = ontzip.bam.zstd.fqz6_legacy_qual_decode_mt(seq_buf.view_of(), hd.seq_lens.view_of(), chs.view_of(), n, qual_sec, model_buf.view_of(), 1, mut qbuf)
+        if qn != total_bases.to_i64() {
+            fail .Invalid { reason: "fastq-nn quality decode" }
+        }
+        {
+            let dst = out.slice_mut(0, raw_len)
+            let ro: u64 = 0
+            for r in 0..n {
+                let L = hd.seq_lens[r]
+                let qo = hd.qual_out_off[r]
+                for t in 0..L { dst[qo + t] = qbuf[ro + t] }
+                ro += L
+            }
+        }
+        return
     }
     let qn = ontzip.bam.zstd.fqz9_qual_decode_mt_off(mut out, hd.seq_out_off.view_of(), hd.qual_out_off.view_of(), hd.seq_lens.view_of(), chs.view_of(), n, qual_sec, model_buf.view_of(), 1)
     if qn != total_bases.to_i64() {

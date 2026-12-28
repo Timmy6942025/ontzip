@@ -5,6 +5,18 @@ Reference codec / bench template: `experiments/conformance/` (`src/codec.blood`,
 
 ## Final status (Wave 1 + Wave 2 + Wave 2H1b — see `leaderboard.md` for the generated timestamp and build sha256)
 
+## Legacy payload compatibility suite (Wave 4A)
+
+`tools/legacy_conformance.py` verifies the golden ONTZ v1 payload fixtures in
+`tests/fixtures/legacy/` (48 fixtures: 13 legacy decode-only, 35 current) against
+`tests/fixtures/legacy/manifest.json`: container/raw SHA-256, byte-exact decode at 1T and 4T
+(with `--ref` where required), `info` payload magic/version (or SF metadata), `verify`, and
+registry status. It writes `legacy_fixtures.json` and `legacy_fixtures.md` in this directory.
+The Blood test `tests/legacy_compat_tests.blood` runs the same checks through
+`ontzip.platform.api.decode_file` and `registry.compat()`. The shared `results.json` and
+`leaderboard.md` are owned by the Wave 2H1b conformance track and are not modified by this
+suite. See [../COMPATIBILITY.md](../COMPATIBILITY.md) for the payload matrix and policy.
+
 `results.json` (schema 2) holds every tested codec on every corpus, with the exact build
 provenance (`build.sha256`, `build.mtime` at run start, plus per-entry `build_sha256` so a
 row measured on a different binary is visible), per-corpus bytes/ratio/bits-per-unit, wall

@@ -1851,6 +1851,9 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
     if !std.bytes.eq(comp[0..4], b"BEDZ") {
         fail .BadMagic
     }
+    if comp[4] == 1 {
+        return ontzip.bed.legacy_v1.decode_block(comp, mut cost)?
+    }
     if comp[4] != VERSION {
         fail .BadVersion { version: comp[4] }
     }
@@ -2340,6 +2343,9 @@ pub fn decode_container(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs
     }
     if !std.bytes.eq(comp[0..4], b"BEDZ") {
         fail .BadMagic
+    }
+    if comp[4] == 1 {
+        return ontzip.bed.legacy_v1.decode_container(comp, mut cost)?
     }
     if comp[4] != VERSION {
         fail .BadVersion { version: comp[4] }

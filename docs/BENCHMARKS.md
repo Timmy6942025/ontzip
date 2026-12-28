@@ -15,6 +15,8 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 `build/ontzip-linux` 8,427,592 B, sha256 `b4ae1f3c…`; `blood test` 257/257, `selftest` 33/33).
 **Wave 4C peak-RSS results added 2026-12-28** (rebased onto Wave 4B `954ced0`/`de938a2`; `build/ontzip` 8,705,283 B, sha256 `43009e5c…`;
 `build/ontzip-linux` 8,668,712 B, sha256 `ffa78b76…`; `blood test` 261/261, `selftest` 33/33).
+**Wave 4A compatibility results added 2026-12-28** (rebased onto Wave 4C `4291bb2`; `build/ontzip` 10,143,027 B, sha256 `0cbad2c8…`;
+`build/ontzip-linux` 10,252,136 B, sha256 `616a7034…`; `blood test` 263/263, `selftest` 34/34).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
 
@@ -772,20 +774,20 @@ VCFR zstd raw fallback)** on `corpora/wave2/giab_hg001_happy.vcf.gz` (102,304,63
   Long-field ≥ 65,536 B bug fixed (32-bit lengths; 11 long-field cases round-trip).
   **Superseded by VCF2 in Wave 2A (see below): 21,191,237 B at 32 MiB, -26.25% vs VCF1.**
 
-**Track R5 — Parquet mode** (`tools/parquet_ontz.py` + `src/table/` PQT1 + `ontzip table
+**Track R5 — Parquet mode** (`tools/parquet_ontz.py` + `src/table/` PQTZ + `ontzip table
 enc|dec`; pyarrow 22.0.0):
 
 - Generic lossless container on `.parquet` files: byte-identical STORE wrapper (+816…+1,264 B);
   `zstd -19` on the `.parquet` file is 0.02–0.34% smaller — not a generic compressor.
 - Table mode on FASTQ `gm24631_271` (3,886 rows, 123,012,560 bases): ONTZ table auto FQZ4
   single-block **84,034,202 B** (5.465 b/base; -11.3% vs Parquet L19 95,928,032 tuned /
-  94,730,381 default rg1; -22.6% vs tuned L3 108,640,898); PQT1 columnar 85,824,761 B (-9.4%);
+  94,730,381 default rg1; -22.6% vs tuned L3 108,640,898); PQTZ columnar 85,824,761 B (-9.4%);
   current tree FQZ4 v2 84,033,974 B; Wave 1 FQZ4 v1 81,940,062 B (-13.5% vs Parquet L19). Table
   equality + canonical hash match.
 - Table mode on SAM `demo_tumor.bam` (14,990 rows, 224,493,646 bases): ONTZ table auto BAMZ
   no-ref **114,758,573 B** (4.090 b/base; -11.8% vs Parquet L19 130,076,336; +4.5% vs CRAM v3.1
   L9 109,816,467); with `--ref chr20.fna` **107,039,243 B** (3.815 b/base; -17.7% vs Parquet L19;
-  -2.5% vs CRAM v3.1 L9); PQT1 columnar no-ref 114,114,912 B (4.067 b/base; -12.3% vs Parquet
+  -2.5% vs CRAM v3.1 L9); PQTZ columnar no-ref 114,114,912 B (4.067 b/base; -12.3% vs Parquet
   L19; best reference-free). Table equality + canonical hash match. E1 table conformance PASS on
   `happy_200k.pqt0` (46,308,825 B → 2,679,370 B, 17.28x, edges 11/11).
 
@@ -1244,7 +1246,7 @@ single-run and should be read as approximate.
   ~0.87–1.53 MB/s 4T decode on these runs (tumor decode 356 s, normal 188 s, demo 84 s).
   BAMZ v1 rANS remains the fast path.
 - Model: 564,912 B int8 MLP (`src/ffi/bamz2_model.h`, regenerated from `model.bamq`); payload
-  version 3; v2 blocks are not decodable by v3.
+  version 3 (legacy decode-only in the current build; v2 and v3 blocks decode).
 - Tests: `tests/bam_tests.blood` adds model size 564,912, block decode via
   `decode_block_public`, CLI round-trip, and payload version 3 checks.
 
@@ -1309,8 +1311,8 @@ timings are single-run under contention and should be read as approximate.
   above).
 - `decode_block_public` decodes block 0 (self-contained); blocks > 0 are stripped and cannot be
   decoded standalone. This is a documented limitation: `bam2sam`/random access on multi-block
-  BAM2 containers fail at block > 0 (platform tests use single-block BAMs). BAMZ v3 payloads
-  (version 3) are not decodable by v4 (format changed).
+  BAM2 containers fail at block > 0 (platform tests use single-block BAMs). Legacy BAMZ v2/v3
+  payloads decode (decode-only) alongside v4.
 - Tests: `tests/bam_tests.blood` "bamz v4 model size and cli roundtrip" (model length
   1,134,384, payload version 4, `decode_block_public`, CLI round-trip); full `bam_tests.blood`
   14/14.
@@ -1412,8 +1414,8 @@ numbers for current builds.
   7.35 s / dec 0.48 s; SUP enc 5.08 s / dec 1.30 s.
 - VCF3 adds named zstd-19/raw side streams, long REF/ALT (>64 B), INFO strategies (derived
   END/SVLEN, ANN split, RNAMES 122-bit UUID packing, ClusterIDs/ExactMatchIDs/REFWIDENED,
-  generic `i:<KEY>`), ID prefix/number/suffix coding, and 32 MiB-tuned contexts. VCF1 magic is
-  removed; VCF1 archives are not decodable.
+  generic `i:<KEY>`), ID prefix/number/suffix coding, and 32 MiB-tuned contexts. Legacy
+  VCF1/VCF2 payloads decode (decode-only); VCF3 is current.
 
 ### CRAM v2 (`--codec cram`, codec ID 11, payload `CRAM` version 3)
 
@@ -1456,8 +1458,8 @@ numbers for current builds.
 - Root `bench --codec bed` (4T): GIAB enc 193.0 / dec 259.4 MB/s, RSS 412.1 MB; pileup enc
   454.5 / dec 719.1 MB/s, RSS 1,051.3 MB. BEDZ v2 adds rich models (BED3 START context,
   end-derived DNA START, 186,624-ctx DNA, DNA_ALT paired alt column, order-2 DICT, derived
-  D_SUB2/D_SUB3/D_PCT, gap mode selection, `RICH_MIN_LINES = 100,000` per block). BEDZ v1
-  archives are not decodable by v2 (`BadVersion`).
+  D_SUB2/D_SUB3/D_PCT, gap mode selection, `RICH_MIN_LINES = 100,000` per block). Legacy
+  BEDZ v1 archives decode (decode-only); BEDZ v2 is current.
 
 ## Wave 2G3 — FQZ9 fastq-nn codec (2026-12-28)
 
@@ -1473,8 +1475,8 @@ in C (`src/ffi/fqz9_model.h`, 503,093 B raw); `--model` selects
 `models/zymo_fast2_dim2n_h192_all.bin` or `models/16s_fast2x2_h192_all.bin`; FQZ8 fast2 models
 (same FQ8M format) remain loadable. Container mapping A: file codec 12, blocks are
 `CODEC_STORE` chunks of the archive (default 8 MiB), footer index; decode concatenates chunks
-and decodes the FASTQ. Whole-file in memory; sequential-only; FQZ6 archives are not decodable
-(magic replaced by FQZ9).
+and decodes the FASTQ. Whole-file in memory; sequential-only; legacy FQZ6 archives decode
+(decode-only; embedded model, no external model file needed).
 
 | Corpus | Raw | FQZ5 | CoLoRd | SPRING | **FQZ9** | Blocks | Enc | Dec | Peak RSS (enc / dec) |
 |---|---:|---:|---:|---:|---:|---:|---|---|---|
@@ -1511,8 +1513,8 @@ Peak RSS in the table is the Wave 4C final-build remeasurement (bytes and SHA-25
 - Limits: 4-line FASTQ with UUID headers (`@<uuid36> key=value ...`), plus line exactly `+`,
   non-empty sequences, quality bytes inside the model alphabet (gm 34..121 plus 123; zymo/16s
   34..83); gzip input rejected (pipe `gzip -dc`); `--ref`/`--index` rejected; sequential-only
-  (`index build` rejects codec 12, `get-range` rejects codec 12). FQZ6 archives are not
-  decodable.
+  (`index build` rejects codec 12, `get-range` rejects codec 12). Legacy FQZ6 archives decode
+  (decode-only; embedded model).
 
 ## Wave 4C — bounded peak RSS (FQZ9, FAST5/SLOW5, BAMZ v4, ONTC) (2026-12-28)
 
@@ -1626,3 +1628,28 @@ higher under concurrent load).
   documented (4 signal ONTR edge, 10 FASTQ non-template/qual edge, 22 container info/raw_len
   edge). Wave 3 final build: `blood test` 180/180, `selftest` 10/10, `build/ontzip` 3,304,275 B
   sha256 `a3fb584c…`.
+
+## Wave 4A — compatibility policy and legacy decode (2026-12-28)
+
+No encoder or compression-ratio changes: current writers still emit FQZ9/VCF3/BEDZ v2/BAMZ v4
+and the existing current-format results above are unchanged. Wave 4A adds decode-only legacy
+paths for FQZ6, VCF1/VCF2, BEDZ v1, and BAMZ v2/v3, plus the compatibility audit/policy in
+`docs/COMPATIBILITY.md`.
+
+- **Golden fixtures**: `tests/fixtures/legacy/` has 48 fixtures (13 legacy decode-only, 35
+  current) with container/raw SHA-256 values in `manifest.json`. `tools/legacy_conformance.py`
+  passes **48/48** (byte-exact decode at 1T and 4T, `info` magic/version, `verify`, registry
+  status); `tests/legacy_compat_tests.blood` passes 2/2.
+- **Current round-trips**: CLI encode/decode SHA-256 matches for FQZ1, FQZ4 v2, FQZ5, FQZ9
+  v1/v2, FQZR, VCF3, BEDZ v2, BAMZ v4, native POD5, FAST5, SLOW5, SF v3 (ONTR SF01 v2 and
+  POD5 P5MD v2 + SFMD v3 + SFEB v1 + P5SG v2/v1), and CRAM v3 (SAM matches
+  `tests/fixtures/cram/sample.sam`). Full gm FQZ9 v1 re-verified on the final build:
+  container **77,103,847 B** (10 blocks), decoded raw SHA-256 `417e1b94…` matches; encode
+  105.8 s / 2.33 MB/s, decode 115.3 s / 2.14 MB/s.
+- **Gates**: `blood check` ok; `blood lint` 0 findings; `blood test` 263/263; `blood build -o
+  build/ontzip` ok; `./build/ontzip selftest` 34/34; `make linux` ok.
+- **Binary size**: `build/ontzip` 10,143,027 B sha256
+  `0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab` (Wave 4C baseline
+  8,705,283 B; +1,437,744 B = 1,129,824 B legacy BAMZ v2/v3 models + ~308 KB code/data);
+  `build/ontzip-linux` 10,252,136 B static x86-64 ELF sha256
+  `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`.
