@@ -923,7 +923,7 @@ test "encode_auto picks store for random and delta for smooth" {
 }
 
 test "same input and output path rejected" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let path = std.path.join(td.path(), "same.bin")
@@ -1040,7 +1040,7 @@ test "streaming corrupted multi-block containers fail cleanly" {
 }
 
 test "signal aliases parse and round-trip" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
         let d = ontzip.io.parse_enc_args([]) ?? { assert false; return }
         assert d.codec == ontzip.codec.CODEC_AUTO
         assert d.signal_mode == ontzip.codec.SIGNAL_MODE_FAST
@@ -1108,7 +1108,7 @@ test "signal aliases parse and round-trip" {
 }
 
 test "info rejects footer overflow cleanly" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let path = std.path.join(td.path(), "overflow.ontz")
@@ -1146,7 +1146,7 @@ test "info rejects footer overflow cleanly" {
 }
 
 test "info validates header and footer only" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let data = smooth_samples(3000, 61)
@@ -1223,7 +1223,7 @@ test "auto FASTQ uses fastq codec" {
 }
 
 test "auto falls back to generic on fake ONTR" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
         let fake = std.bytes.Bytes.with_capacity(48)
         fake.push_bytes(b"ONTR")
         fake.push_u32_le(1)
@@ -1259,7 +1259,7 @@ test "auto falls back to generic on fake ONTR" {
 }
 
 test "ultra-long ONTR record round-trips SCM1 and SCM2" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let data = make_ontr([3_500_000u32, 3_000_000])

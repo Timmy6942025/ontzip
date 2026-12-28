@@ -1,0 +1,667 @@
+namespace ontzip.platform.api
+
+// High-level ONTZ platform library API: encode/decode (bytes, file, stream),
+// profiles, info, recovery, verification, and random access.
+
+pub const SIGNAL_MODE_PROFILE: u8 = 255
+pub const FORMAT_PARQUET: u8 = 99
+pub const FORMAT_PQT0: u8 = 98
+
+extern service FsxC {
+    fn ontzip_rename(from: std.ffi.CStr, to: std.ffi.CStr) -> i32 = "ontzip_rename"
+    fn ontzip_unlink(path: std.ffi.CStr) -> i32 = "ontzip_unlink"
+}
+
+fn fs_rename(from: str, to: str) -> i32 needs { FsxC } {
+    provide { std.mem.Arena } {
+        let a = std.ffi.CStr.from_str(from) catch { std.Malformed { .. } => return -1 }
+        let b = std.ffi.CStr.from_str(to) catch { std.Malformed { .. } => return -1 }
+        FsxC.ontzip_rename(a, b)
+    }
+}
+
+fn fs_unlink(path: str) needs { FsxC } {
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return }
+        let _ = FsxC.ontzip_unlink(p)
+    }
+}
+
+/// Write a file via a sibling temp file and rename on success, so a failed
+/// write never leaves a partial output or clobbers an existing file.
+pub fn write_file_atomic(path: str, data: [u8]) -> () needs { std.sys.Fs, FsxC } fails { std.sys.IoError } {
+    let stamp = std.perf.now_ns()
+    let tmp = "${path}.tmp.${stamp}"
+    let committed = false
+    defer {
+        if !committed {
+            fs_unlink(tmp)
+        }
+    }
+    let fd = std.sys.Fs.open(tmp, std.sys.OpenHow.Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, data)?
+    let rc = fs_rename(tmp, path)
+    if rc != 0 {
+        fail std.sys.IoError { kind: .Other { code: rc }, path: path.clone() }
+    }
+    committed = true
+}
+
+pub struct EncodeOptions {
+    pub profile: u8
+    pub codec: u8
+    pub signal_mode: u8
+    pub block_size: u32
+    pub threads: u64
+    pub ref: str
+    pub verify: bool
+    pub build_index: bool
+}
+
+pub fn EncodeOptions.default() -> EncodeOptions {
+    EncodeOptions {
+        profile: ontzip.platform.profiles.PROFILE_NONE,
+        codec: ontzip.codec.CODEC_AUTO,
+        signal_mode: ontzip.codec.SIGNAL_MODE_FAST,
+        block_size: 0,
+        threads: 4,
+        ref: "",
+        verify: false,
+        build_index: false,
+    }
+}
+
+pub fn EncodeOptions.with_profile(p: u8) -> EncodeOptions {
+    let o = EncodeOptions.default()
+    o.profile = p
+    o.signal_mode = SIGNAL_MODE_PROFILE
+    o
+}
+
+pub struct DecodeOptions {
+    pub threads: u64
+    pub ref: str
+}
+
+pub fn DecodeOptions.default() -> DecodeOptions {
+    DecodeOptions { threads: 4, ref: "" }
+}
+
+@derive(std.Json)
+pub struct EncodeReport {
+    pub input: str
+    pub output: str
+    pub profile: str
+    pub format: str
+    pub codec: str
+    pub signal_mode: str
+    pub block_size: u32
+    pub threads: u64
+    pub raw_bytes: u64
+    pub comp_bytes: u64
+    pub blocks: u64
+    pub ratio: f64
+    pub encode_ms: u64
+    pub encode_mbps: f64
+    pub verified: bool
+    pub index_path: str
+    pub index_records: u64
+    pub index_bytes: u64
+}
+
+@derive(std.Json)
+pub struct DecodeReport {
+    pub input: str
+    pub output: str
+    pub comp_bytes: u64
+    pub raw_bytes: u64
+    pub blocks: u64
+    pub decode_ms: u64
+    pub decode_mbps: f64
+}
+
+@derive(std.Json)
+pub struct VerifyReport {
+    pub file: str
+    pub blocks: u64
+    pub blocks_ok: u64
+    pub blocks_failed: u64
+    pub raw_bytes: u64
+    pub ok: bool
+    pub first_error: str
+    pub elapsed_ms: u64
+}
+
+fn format_label(f: u8) -> str {
+    if f == ontzip.codec.FORMAT_ONTR {
+        "ontr"
+    } else if f == ontzip.codec.FORMAT_FASTQ {
+        "fastq"
+    } else if f == ontzip.codec.FORMAT_BAM {
+        "bam"
+    } else if f == ontzip.codec.FORMAT_VCF {
+        "vcf"
+    } else if f == ontzip.codec.FORMAT_POD5 {
+        "pod5"
+    } else if f == ontzip.codec.FORMAT_BED {
+        "bed"
+    } else if f == FORMAT_PARQUET {
+        "parquet"
+    } else if f == FORMAT_PQT0 {
+        "pqt0"
+    } else {
+        "generic"
+    }
+}
+
+fn count_blocks(data: [u8]) -> u64 {
+    let at: u64 = 16
+    let n: u64 = 0
+    while at + 40 <= data.len() {
+        if !std.bytes.eq(data[at..at + 4], ontzip.container.BLOCK_MAGIC) {
+            break
+        }
+        let cl = ontzip.container.read_u32_le(data, at + 16).to_u64()
+        if at + 40 + cl > data.len() {
+            break
+        }
+        at += 40 + cl
+        n += 1
+    }
+    n
+}
+
+pub fn validate_plan(fmt: u8, codec: u8, signal_mode: u8, ref: str) -> () fails { ontzip.io.UsageError } {
+    let explicit = codec != ontzip.codec.CODEC_AUTO
+    if ref != "" {
+        if fmt == ontzip.codec.FORMAT_FASTQ {
+            if explicit && codec != ontzip.codec.CODEC_FASTQ {
+                fail ontzip.io.UsageError { msg: "--ref with FASTQ requires a fastq codec (or auto)" }
+            }
+        } else if fmt == ontzip.codec.FORMAT_BAM {
+            if explicit && codec != ontzip.codec.CODEC_BAM && codec != ontzip.codec.CODEC_BAM2 {
+                fail ontzip.io.UsageError { msg: "--ref with BAM requires --codec bam or bam2 (or auto)" }
+            }
+        } else {
+            fail ontzip.io.UsageError { msg: "--ref is only supported for FASTQ and BAM inputs (detected format: ${format_label(fmt)})" }
+        }
+    }
+    if fmt == ontzip.codec.FORMAT_POD5 && explicit && codec != ontzip.codec.CODEC_POD5 {
+        fail ontzip.io.UsageError { msg: "POD5 input requires --codec pod5 (or auto)" }
+    }
+    if fmt == ontzip.codec.FORMAT_VCF && explicit && codec != ontzip.codec.CODEC_VCF && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "VCF input supports --codec vcf, store, delta, or auto" }
+    }
+    if fmt == ontzip.codec.FORMAT_BAM && explicit && codec != ontzip.codec.CODEC_BAM && codec != ontzip.codec.CODEC_BAM2 && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "BAM input supports --codec bam, bam2, store, delta, or auto" }
+    }
+    if fmt == ontzip.codec.FORMAT_FASTQ && explicit && codec != ontzip.codec.CODEC_FASTQ && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "FASTQ input supports --codec fastq, store, delta, or auto" }
+    }
+    if fmt == ontzip.codec.FORMAT_ONTR && explicit && codec != ontzip.codec.CODEC_SIGNAL && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "ONTR input supports --codec signal, store, delta, or auto" }
+    }
+    if fmt == ontzip.codec.FORMAT_BED && explicit && codec != ontzip.codec.CODEC_BED && codec != ontzip.codec.CODEC_STORE && codec != ontzip.codec.CODEC_DELTA {
+        fail ontzip.io.UsageError { msg: "BED input supports --codec bed, store, delta, or auto" }
+    }
+    if signal_mode == ontzip.codec.FASTQ_MODE_CONS && fmt != ontzip.codec.FORMAT_FASTQ {
+        fail ontzip.io.UsageError { msg: "fastq-cons mode requires FASTQ input" }
+    }
+}
+
+fn is_pod5_container_prefix(d: [u8]) -> bool {
+    d.len() >= 60 && std.bytes.eq(d[16..20], ontzip.container.BLOCK_MAGIC) && d[20] == ontzip.codec.CODEC_SIGNAL && std.bytes.eq(d[56..60], ontzip.pod5.container.P5MD_MAGIC)
+}
+
+/// Detect the logical input format from a peek buffer and path.
+pub fn detect_format(path: str, peek: [u8], eof: bool) -> u8 {
+    if ontzip.pod5.container.is_pod5_magic(peek) {
+        return ontzip.codec.FORMAT_POD5
+    }
+    if ontzip.bam.bgzf.looks_like_bam(peek) {
+        return ontzip.codec.FORMAT_BAM
+    }
+    if ontzip.vcf.stream.looks_like_vcf(peek) || ontzip.vcf.stream.path_is_vcf(path) {
+        return ontzip.codec.FORMAT_VCF
+    }
+    if ontzip.bed.stream.looks_like_bed(peek) || ontzip.bed.stream.path_is_bed(path) {
+        return ontzip.codec.FORMAT_BED
+    }
+    if peek.len() >= 4 && std.bytes.eq(peek[0..4], b"PAR1") {
+        return FORMAT_PARQUET
+    }
+    if peek.len() >= 4 && std.bytes.eq(peek[0..4], b"PQT0") {
+        return FORMAT_PQT0
+    }
+    let f = ontzip.io.detect_format(peek)
+    if f == ontzip.codec.FORMAT_ONTR && !ontzip.io.ontr_prefix_valid(peek, eof) {
+        return ontzip.codec.FORMAT_GENERIC
+    }
+    f
+}
+
+fn plan_codec_name(codec: u8, signal_mode: u8) -> str {
+    if codec == ontzip.codec.CODEC_SIGNAL {
+        if signal_mode == ontzip.codec.SIGNAL_MODE_SPEED {
+            "signal-speed"
+        } else if signal_mode == ontzip.codec.SIGNAL_MODE_SCM3 {
+            "signal-scm3"
+        } else if signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
+            "signal-scm2"
+        } else {
+            "signal"
+        }
+    } else if codec == ontzip.codec.CODEC_FASTQ {
+        if signal_mode == ontzip.codec.FASTQ_MODE_CONS {
+            "fastq-cons"
+        } else {
+            "fastq"
+        }
+    } else if codec == ontzip.codec.CODEC_AUTO {
+        "auto"
+    } else {
+        ontzip.codec.codec_name(codec)
+    }
+}
+
+fn err_tag(e: ontzip.codec.CodecError) -> str {
+    match e {
+        ontzip.codec.CodecError.Unsupported { .. } => "unsupported",
+        ontzip.codec.CodecError.Invalid { reason } => "invalid: $reason",
+        ontzip.codec.CodecError.Truncated => "truncated",
+        ontzip.codec.CodecError.TooLarge => "too_large",
+        ontzip.codec.CodecError.ChecksumMismatch => "checksum_mismatch",
+        ontzip.codec.CodecError.BadMagic => "bad_magic",
+        ontzip.codec.CodecError.BadVersion { .. } => "bad_version",
+        ontzip.codec.CodecError.BadHeader { reason } => "bad_header: $reason",
+    }
+}
+
+/// Encode a file (or stdin/stdout with "-") using a profile. Dispatches to the
+/// right format codec (ONTR, FASTQ, POD5, BAM, BAM2, VCF, BED, generic) and
+/// optionally verifies the result and builds a sidecar record index.
+pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+    let t0 = std.perf.now_ns()
+    let file_output = output != "" && output != "-" && output != "/dev/null"
+    if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
+        fail ontzip.io.UsageError { msg: "input and output are the same file: $input" }
+    }
+    let tmp_path = if file_output {
+        let stamp = std.perf.now_ns()
+        "${output}.tmp.${stamp}"
+    } else {
+        output.clone()
+    }
+    let tmp_index = "${tmp_path}.oidx"
+    let committed = false
+    let index_committed = false
+    defer {
+        if file_output && !committed {
+            fs_unlink(tmp_path)
+        }
+        if file_output && !index_committed {
+            fs_unlink(tmp_index)
+        }
+    }
+    let src = ontzip.io.Source.open(input)?
+    let peek = std.bytes.Bytes.with_capacity(ontzip.io.PEEK_BYTES)
+    let eof = false
+    while peek.len() < ontzip.io.PEEK_BYTES {
+        let n = try { src.read_more_max(mut peek, ontzip.io.PEEK_BYTES - peek.len())? } catch { e => { src.close(); fail e } }
+        if n == 0 {
+            eof = true
+            break
+        }
+    }
+    let fmt = detect_format(input, peek.view_of(), eof)
+    let gzip_magic = peek.len() >= 2 && peek.byte(0) == 0x1f && peek.byte(1) == 0x8b
+    let gzip_candidate = gzip_magic && fmt != ontzip.codec.FORMAT_BAM && fmt != ontzip.codec.FORMAT_VCF && fmt != ontzip.codec.FORMAT_POD5 && fmt != ontzip.codec.FORMAT_BED
+    let base = ontzip.platform.profiles.resolve(opts.profile, fmt, opts.ref != "", opts.threads)
+    let codec = if opts.codec != ontzip.codec.CODEC_AUTO { opts.codec } else { base.codec }
+    let signal_mode = if opts.signal_mode != SIGNAL_MODE_PROFILE { opts.signal_mode } else { base.signal_mode }
+    let block_size = if opts.block_size != 0 { opts.block_size } else { base.block_size }
+    let threads = if opts.threads == 0 { 4 } else { opts.threads }
+    let raw_bytes: u64 = 0
+    let comp_bytes: u64 = 0
+    let blocks: u64 = 0
+    let fmt_out = fmt
+    let codec_out = codec
+    let signal_mode_out = signal_mode
+    let block_size_out = block_size
+    if gzip_candidate {
+        let sink = ontzip.io.Sink.open(tmp_path) catch { e => { src.close(); fail e } }
+        let res = ontzip.io.encode_gzip_auto(move src, move sink, move peek, opts.profile, opts.codec, opts.signal_mode, opts.block_size, threads, opts.ref)?
+        let (st, gfmt, gcodec, gsm, gbs) = res
+        raw_bytes = st.raw_bytes
+        comp_bytes = st.comp_bytes
+        blocks = st.blocks
+        fmt_out = gfmt
+        codec_out = gcodec
+        signal_mode_out = gsm
+        block_size_out = gbs
+    } else {
+        validate_plan(fmt, opts.codec, opts.signal_mode, opts.ref) catch { e => { src.close(); fail e } }
+        let sink = ontzip.io.Sink.open(tmp_path) catch { e => { src.close(); fail e } }
+        if fmt == ontzip.codec.FORMAT_POD5 && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_POD5) {
+            let st = if !src.is_stdin && src.path != "" {
+                ontzip.pod5.container.encode_stream(move src, move sink, block_size, threads, signal_mode)?
+            } else {
+                loop {
+                    let n = try { src.read_more(mut peek)? } catch { e => { src.close(); sink.close(); fail e } }
+                    if n == 0 { break }
+                }
+                src.close()
+                let st2 = try { ontzip.pod5.container.encode_bytes(move peek, sink, block_size, threads, signal_mode)? } catch { e => { sink.close(); fail e } }
+                sink.close()
+                st2
+            }
+            raw_bytes = st.raw_bytes
+            comp_bytes = st.comp_bytes
+            blocks = st.blocks
+        } else if fmt == ontzip.codec.FORMAT_BAM && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2) {
+            let br = try {
+                if opts.ref != "" { ontzip.bam.ref.load_fasta(opts.ref)? } else { ontzip.bam.ref.empty() }
+            } catch { e => { src.close(); sink.close(); fail e } }
+            if codec == ontzip.codec.CODEC_BAM2 {
+                let st = ontzip.bam.v2.encode_prefixed(move src, move sink, move peek, block_size, threads, br)?
+                raw_bytes = st.raw_bytes
+                comp_bytes = st.comp_bytes
+                blocks = st.blocks
+            } else {
+                let st = ontzip.bam.stream.encode_prefixed(move src, move sink, move peek, block_size, threads, br)?
+                raw_bytes = st.raw_bytes
+                comp_bytes = st.comp_bytes
+                blocks = st.blocks
+            }
+        } else if fmt == ontzip.codec.FORMAT_VCF && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_VCF) {
+            let st = ontzip.vcf.stream.encode_prefixed(move src, move sink, move peek, block_size, threads)?
+            raw_bytes = st.raw_bytes
+            comp_bytes = st.comp_bytes
+            blocks = st.blocks
+        } else if fmt == ontzip.codec.FORMAT_BED && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_BED) {
+            let st = ontzip.bed.stream.encode_prefixed(move src, move sink, move peek, block_size, threads)?
+            raw_bytes = st.raw_bytes
+            comp_bytes = st.comp_bytes
+            blocks = st.blocks
+        } else if opts.ref != "" {
+            let r = try { ontzip.fastq.refref.load_fasta(opts.ref)? } catch { e => { src.close(); sink.close(); fail e } }
+            let idx = try { ontzip.fastq.refref.build_index(r)? } catch { e => { src.close(); sink.close(); fail e } }
+            let st = ontzip.io.encode_stream_ref_prefixed(move src, move sink, move peek, codec, block_size, threads, signal_mode, r, idx)?
+            raw_bytes = st.raw_bytes
+            comp_bytes = st.comp_bytes
+            blocks = st.blocks
+        } else {
+            let st = ontzip.io.encode_stream_mode_prefixed(move src, move sink, move peek, codec, block_size, threads, signal_mode)?
+            raw_bytes = st.raw_bytes
+            comp_bytes = st.comp_bytes
+            blocks = st.blocks
+        }
+    }
+    let t1 = std.perf.now_ns()
+    let verify = opts.verify || base.verify_after_encode
+    let mut_verified = false
+    let index_path = ""
+    let index_records: u64 = 0
+    let index_bytes: u64 = 0
+    if file_output {
+        if verify {
+            let vr = verify_file(tmp_path, opts.ref)?
+            if !vr.ok {
+                fail .Invalid { reason: "post-encode verification failed: ${vr.first_error}" }
+            }
+            mut_verified = true
+        }
+        if opts.build_index || base.build_record_index {
+            let br = ontzip.platform.index.build_record_index(tmp_path, tmp_index, opts.ref)?
+            index_path = "${output}.oidx"
+            index_records = br.n_records
+            index_bytes = br.sidecar_bytes
+        }
+        let rc = fs_rename(tmp_path, output)
+        if rc != 0 {
+            fail std.sys.IoError { kind: .Other { code: rc }, path: output.clone() }
+        }
+        committed = true
+        if index_path != "" {
+            let rc2 = fs_rename(tmp_index, index_path)
+            if rc2 != 0 {
+                fail std.sys.IoError { kind: .Other { code: rc2 }, path: index_path.clone() }
+            }
+            index_committed = true
+        }
+    }
+    let enc_ms = (t1 - t0) / 1_000_000
+    let mbps = if enc_ms > 0 { raw_bytes.to_f64() / (enc_ms.to_f64() * 1000.0) } else { 0.0 }
+    let ratio = if comp_bytes > 0 { raw_bytes.to_f64() / comp_bytes.to_f64() } else { 0.0 }
+    EncodeReport {
+        input: input.clone(),
+        output: output.clone(),
+        profile: ontzip.platform.profiles.profile_name(opts.profile).clone(),
+        format: format_label(fmt_out).clone(),
+        codec: plan_codec_name(codec_out, signal_mode_out).clone(),
+        signal_mode: ontzip.codec.signal_mode_name(signal_mode_out).clone(),
+        block_size: block_size_out,
+        threads: threads,
+        raw_bytes: raw_bytes,
+        comp_bytes: comp_bytes,
+        blocks: blocks,
+        ratio: ratio,
+        encode_ms: enc_ms,
+        encode_mbps: mbps,
+        verified: mut_verified,
+        index_path: index_path.clone(),
+        index_records: index_records,
+        index_bytes: index_bytes,
+    }
+}
+
+fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64, ref_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let pv = peek.view_of()
+    if is_pod5_container_prefix(pv) {
+        ontzip.pod5.container.decode_prefixed(move src, move sink, move peek, threads)?
+    } else if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_BAM {
+        let br = try {
+            if ref_path != "" { ontzip.bam.ref.load_fasta(ref_path)? } else { ontzip.bam.ref.empty() }
+        } catch { e => { src.close(); sink.close(); fail e } }
+        ontzip.bam.stream.decode_prefixed(move src, move sink, move peek, threads, br)?
+    } else if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_BAM2 {
+        let br = try {
+            if ref_path != "" { ontzip.bam.ref.load_fasta(ref_path)? } else { ontzip.bam.ref.empty() }
+        } catch { e => { src.close(); sink.close(); fail e } }
+        ontzip.bam.v2.decode_prefixed(move src, move sink, move peek, threads, br)?
+    } else if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_VCF {
+        ontzip.vcf.stream.decode_prefixed(move src, move sink, move peek, threads)?
+    } else if pv.len() >= 6 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_BED {
+        ontzip.bed.stream.decode_prefixed(move src, move sink, move peek, threads)?
+    } else if ref_path != "" {
+        let r = try { ontzip.fastq.refref.load_fasta(ref_path)? } catch { e => { src.close(); sink.close(); fail e } }
+        ontzip.io.decode_stream_ref_prefixed(move src, move sink, move peek, threads, r)?
+    } else {
+        ontzip.io.decode_stream_prefixed(move src, move sink, move peek, threads)?
+    }
+}
+
+/// Decode a container file (or stdin/stdout with "-") to the original bytes.
+/// File outputs are written to a sibling temp file and renamed on success.
+pub fn decode_file(input: str, output: str, opts: DecodeOptions) -> DecodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+    let t0 = std.perf.now_ns()
+    let file_output = output != "" && output != "-" && output != "/dev/null"
+    if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
+        fail ontzip.io.UsageError { msg: "input and output are the same file: $input" }
+    }
+    let tmp_path = if file_output {
+        let stamp = std.perf.now_ns()
+        "${output}.tmp.${stamp}"
+    } else {
+        output.clone()
+    }
+    let (src, sink) = ontzip.io.open_pair(input, tmp_path)?
+    let committed = false
+    defer {
+        if file_output && !committed {
+            fs_unlink(tmp_path)
+        }
+    }
+    let peek = std.bytes.Bytes.with_capacity(64)
+    while peek.len() < 60 {
+        let n = try { src.read_more_max(mut peek, 60 - peek.len())? } catch { e => { src.close(); sink.close(); fail e } }
+        if n == 0 { break }
+    }
+    let threads = if opts.threads == 0 { 4 } else { opts.threads }
+    let st = dispatch_decode(move src, move sink, move peek, threads, opts.ref)?
+    if file_output {
+        let rc = fs_rename(tmp_path, output)
+        if rc != 0 {
+            fail std.sys.IoError { kind: .Other { code: rc }, path: output.clone() }
+        }
+        committed = true
+    }
+    let t1 = std.perf.now_ns()
+    let ms = (t1 - t0) / 1_000_000
+    let mbps = if ms > 0 { st.raw_bytes.to_f64() / (ms.to_f64() * 1000.0) } else { 0.0 }
+    DecodeReport {
+        input: input.clone(),
+        output: output.clone(),
+        comp_bytes: st.comp_bytes,
+        raw_bytes: st.raw_bytes,
+        blocks: st.blocks,
+        decode_ms: ms,
+        decode_mbps: mbps,
+    }
+}
+
+/// In-memory encode for generic, ONTR, and FASTQ inputs. BAM/VCF/POD5 use
+/// encode_file (their encoders are streaming).
+pub fn encode_bytes(data: [u8], opts: EncodeOptions) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if opts.ref != "" {
+        fail .Invalid { reason: "encode_bytes does not support --ref; use encode_file" }
+    }
+    if opts.codec == ontzip.codec.CODEC_FASTQ && opts.signal_mode == ontzip.codec.FASTQ_MODE_CONS {
+        fail .Unsupported { codec: opts.codec }
+    }
+    let fmt = if ontzip.bed.stream.looks_like_bed(data) { ontzip.codec.FORMAT_BED } else { ontzip.io.detect_format_full(data) }
+    let base = ontzip.platform.profiles.resolve(opts.profile, fmt, false, opts.threads)
+    let codec = if opts.codec != ontzip.codec.CODEC_AUTO { opts.codec } else { base.codec }
+    let signal_mode = if opts.signal_mode != SIGNAL_MODE_PROFILE { opts.signal_mode } else { base.signal_mode }
+    let bs = if opts.block_size != 0 { opts.block_size } else { base.block_size }
+    if codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_VCF {
+        fail .Unsupported { codec: codec }
+    }
+    let out = std.bytes.Bytes.with_capacity(data.len() + 1024)
+    let fh = ontzip.container.FileHeader.make(codec, ontzip.container.FLAG_INDEX, bs)?
+    fh.encode(mut out)
+    let entries = Vec.new()
+    let ranges = if fmt == ontzip.codec.FORMAT_BED {
+        ontzip.bed.stream.split_bed_ranges(data, bs.to_u64())
+    } else {
+        ontzip.io.split_ranges(data, fmt, bs.to_u64())?
+    }
+    let flags: u8 = if fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_FASTQ {
+        ontzip.container.BLOCK_FLAG_RECORD_ALIGNED
+    } else {
+        0
+    }
+    for i in 0..ranges.len() {
+        let rg = ranges[i]
+        if rg.len > bs.to_u64() + ontzip.container.ONTR_EXTENSION_CAP {
+            fail .TooLarge
+        }
+        let eb = ontzip.container.encode_block_mode(rg.seq, codec, fmt, data[rg.off..rg.off + rg.len], flags, signal_mode)?
+        let entry = ontzip.container.append_block(mut out, eb)
+        entries.push(entry)
+    }
+    let total_len = out.len() + ontzip.container.footer_len(entries.len())
+    ontzip.container.encode_footer(entries, total_len, mut out)
+    out
+}
+
+/// In-memory decode for generic, ONTR, FASTQ, and VCF containers.
+pub fn decode_bytes(container: [u8], opts: DecodeOptions) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
+    if container.len() < 16 {
+        fail .Truncated
+    }
+    let fh = ontzip.container.FileHeader.decode(container[0..16])?
+    let codec: u8 = fh.codec
+    if codec == ontzip.codec.CODEC_VCF {
+        let threads = if opts.threads == 0 { 4 } else { opts.threads }
+        return ontzip.vcf.stream.decode_container_mem(container, threads)?
+    }
+    if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_POD5 {
+        fail .Unsupported { codec: codec }
+    }
+    ontzip.container.decode_container_bytes(container)?
+}
+
+/// Verify every block of a container (checksums + codec decode) without
+/// writing output. FQZ5 containers are replayed sequentially once.
+pub fn verify_file(path: str, ref_path: str) -> VerifyReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let t0 = std.perf.now_ns()
+    let r = ontzip.platform.index.Reader.open(path, ref_path)?
+    defer r.close()
+    let ok_count: u64 = 0
+    let fail_count: u64 = 0
+    let raw_bytes: u64 = 0
+    let first_error = ""
+    let n = r.entries.len()
+    if r.fqz5 {
+        let dict = ontzip.fastq.cons.ConsDict.empty()
+        let smix = ontzip.fastq.cons.SMix.new(0)
+        let i: u64 = 0
+        while i < n {
+            let (bh, comp) = r.read_frame(i)?
+            let cv = comp.view_of()
+            let dec = ontzip.container.decode_block_slice_hw_dict_state(bh, cv, dict, mut smix) catch { e => {
+                fail_count += 1
+                if first_error == "" { first_error = err_tag(e) }
+                ontzip.container.DecodedBlock { seq: bh.seq, codec: 0, flags: 0, raw: std.bytes.Bytes.new() }
+            } }
+            if dec.raw.len() == bh.raw_len.to_u64() {
+                ok_count += 1
+                raw_bytes += dec.raw.len()
+                if cv.len() >= 5 && (cv[4] & 1) != 0 {
+                    dict = ontzip.fastq.cons.extract_dict(cv)?
+                }
+            }
+            i += 1
+        }
+    } else {
+        let i: u64 = 0
+        while i < n {
+            let dec_opt: Option<ontzip.container.DecodedBlock> = try {
+                .Some(r.decode_block(i)?)
+            } catch {
+                std.sys.IoError { .. } => {
+                    fail_count += 1
+                    if first_error == "" { first_error = "io_error" }
+                    .None
+                },
+                e => {
+                    fail_count += 1
+                    if first_error == "" { first_error = err_tag(e) }
+                    .None
+                },
+            }
+            if dec_opt is .Some(dec) {
+                ok_count += 1
+                raw_bytes += dec.raw.len()
+            }
+            i += 1
+        }
+    }
+    let t1 = std.perf.now_ns()
+    VerifyReport {
+        file: path.clone(),
+        blocks: n,
+        blocks_ok: ok_count,
+        blocks_failed: fail_count,
+        raw_bytes: raw_bytes,
+        ok: fail_count == 0 && ok_count == n,
+        first_error: first_error.clone(),
+        elapsed_ms: (t1 - t0) / 1_000_000,
+    }
+}
+
+pub fn verify_json(vr: VerifyReport) -> str {
+    std.json.encode(vr)
+}

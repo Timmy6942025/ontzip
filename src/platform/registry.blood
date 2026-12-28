@@ -1,0 +1,303 @@
+namespace ontzip.platform.registry
+
+// Versioned codec definitions for ONTZ v1 containers.
+//
+// The registry is the single source of truth for:
+//   - container codec IDs (0..10) and their payload magics
+//   - payload format versions emitted by the current writer
+//   - minimum reader schema that can decode each payload
+//   - random-access class (block-independent, sequential-only, or none)
+//   - lifecycle status (stable, legacy-decode, experimental)
+//
+// Compatibility policy (see docs/PLATFORM.md):
+//   1. Container version is 1. A reader rejects unknown versions with BadVersion.
+//   2. Codec IDs are append-only. Unknown IDs fail Unsupported.
+//   3. Payload magics are append-only within a codec ID. A decoder dispatches on
+//      the magic and rejects unknown magics with BadMagic.
+//   4. Payload version bytes are monotonic. Readers decode all versions <= current;
+//      writers emit the current version. A bump requires a new decoder branch and
+//      a registry entry here.
+//   5. Blocks are independent unless the registry marks the codec sequential-only
+//      (currently FQZ5, whose SMix state crosses blocks).
+
+pub const CONTAINER_VERSION: u8 = 1
+pub const REGISTRY_SCHEMA_VERSION: u32 = 1
+
+@derive(std.Json)
+pub struct CodecDef {
+    pub id: u8
+    pub name: str
+    pub container: str
+    pub payload_magics: Vec<str>
+    pub format_version: u32
+    pub min_reader: u32
+    pub status: str
+    pub random_access: str
+    pub description: str
+}
+
+@derive(std.Json)
+pub struct MagicDef {
+    pub magic: str
+    pub codec_id: u8
+    pub codec: str
+    pub version: u32
+    pub status: str
+    pub random_access: str
+    pub notes: str
+}
+
+@derive(std.Json)
+pub struct RegistryDoc {
+    pub schema: str
+    pub schema_version: u32
+    pub container_version: u8
+    pub codecs: Vec<CodecDef>
+    pub magics: Vec<MagicDef>
+}
+
+pub fn codec_defs() -> Vec<CodecDef> {
+    let v = Vec.new()
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_STORE,
+        name: "store",
+        container: "ontz-v1",
+        payload_magics: [],
+        format_version: 1,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "raw bytes verbatim; no payload header",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_SIGNAL,
+        name: "signal",
+        container: "ontz-v1",
+        payload_magics: ["SFSH", "SCM1", "SCM2", "SCM3", "SEDG", "SLVL", "SDW1", "SFST", "SKAL", "P5MD", "P5SG", "P5FB"],
+        format_version: 1,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "ONTR v1 raw signal; payload magic selects the signal codec; POD5 container blocks reuse codec ID 1",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_FASTQ,
+        name: "fastq",
+        container: "ontz-v1",
+        payload_magics: ["FQZ1", "FQZ4", "FQZ3", "FQZ2", "FQZR", "FQZ5"],
+        format_version: 2,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "4-line FASTQ; FQZ4 v1/v2 share magic with version byte; FQZ5 is sequential-only (shared SMix state)",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_DELTA,
+        name: "delta",
+        container: "ontz-v1",
+        payload_magics: [],
+        format_version: 1,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "generic byte/word delta with raw fallback; payload starts with mode byte 0..2",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_POD5,
+        name: "pod5",
+        container: "ontz-v1",
+        payload_magics: ["P5MD", "P5SG", "P5FB"],
+        format_version: 1,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "native .pod5 container: P5MD metadata, P5SG signal (SCM3/SEDG), P5FB fallback blobs",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_BAM,
+        name: "bam",
+        container: "ontz-v1",
+        payload_magics: ["BAMZ"],
+        format_version: 1,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "native BAM/SAM codec (BAMZ v1, rANS fast path); optional --ref reference-guided",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_VCF,
+        name: "vcf",
+        container: "ontz-v1",
+        payload_magics: ["VCF1", "VCFR"],
+        format_version: 1,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "native VCF/VCF.gz codec: VCF1 columnar range coder, VCFR zstd raw fallback",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_BAM2,
+        name: "bam2",
+        container: "ontz-v1",
+        payload_magics: ["BAMZ"],
+        format_version: 2,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "native BAM max-compression codec (BAMZ v2, learned quality model); payload magic BAMZ version 2",
+    })
+    v.push(CodecDef {
+        id: ontzip.codec.CODEC_BED,
+        name: "bed",
+        container: "ontz-v1",
+        payload_magics: ["BEDZ"],
+        format_version: 1,
+        min_reader: 1,
+        status: "stable",
+        random_access: "block",
+        description: "native BED/BED.gz codec (BEDZ columnar interval codec); gzip/BGZF input stored decompressed",
+    })
+    v
+}
+
+pub fn magic_defs() -> Vec<MagicDef> {
+    let v = Vec.new()
+    v.push(MagicDef { magic: "SFSH", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "fast rANS/Rice signal (signal-speed, signal-speed-rice)" })
+    v.push(MagicDef { magic: "SCM1", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "sigma-scaled Kalman + 1080-context range coder" })
+    v.push(MagicDef { magic: "SCM2", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "read-clustered 1080-context rANS, 4-lane SIMD" })
+    v.push(MagicDef { magic: "SCM3", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "SCM2 predictor + selectable context granularity (header byte 33)" })
+    v.push(MagicDef { magic: "SEDG", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "edge-aware Kalman (signal-edge, max < 24 MiB)" })
+    v.push(MagicDef { magic: "SLVL", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "540-context rANS levels" })
+    v.push(MagicDef { magic: "SDW1", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "dwell codec (signal-fast, auto default on ONTR)" })
+    v.push(MagicDef { magic: "SFST", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "Golomb-Rice / rANS prefix (mode byte 5)" })
+    v.push(MagicDef { magic: "SKAL", codec_id: 1, codec: "signal", version: 1, status: "legacy-decode", random_access: "block", notes: "legacy Kalman; decode-only" })
+    v.push(MagicDef { magic: "FQZ1", codec_id: 2, codec: "fastq", version: 1, status: "stable", random_access: "block", notes: "columnar rANS FASTQ (< 16 MiB blocks)" })
+    v.push(MagicDef { magic: "FQZ4", codec_id: 2, codec: "fastq", version: 2, status: "stable", random_access: "block", notes: "cm v1 (version 1, decode kept) / static rANS v2 (version 2, emitted >= 16 MiB)" })
+    v.push(MagicDef { magic: "FQZ3", codec_id: 2, codec: "fastq", version: 1, status: "stable", random_access: "block", notes: "hierarchical pruned order-7..10 fallback" })
+    v.push(MagicDef { magic: "FQZ2", codec_id: 2, codec: "fastq", version: 1, status: "legacy-decode", random_access: "block", notes: "legacy fq-compete; decode-only" })
+    v.push(MagicDef { magic: "FQZR", codec_id: 2, codec: "fastq", version: 1, status: "stable", random_access: "block", notes: "reference-guided FASTQ (--ref)" })
+    v.push(MagicDef { magic: "FQZ5", codec_id: 2, codec: "fastq", version: 1, status: "stable", random_access: "sequential", notes: "high-coverage overlap/consensus; SMix state crosses blocks; block 0 embeds dictionary" })
+    v.push(MagicDef { magic: "P5MD", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 metadata block (skeleton + blob table)" })
+    v.push(MagicDef { magic: "P5SG", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 signal block (ONTR records per read)" })
+    v.push(MagicDef { magic: "P5FB", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 fallback blob block" })
+    v.push(MagicDef { magic: "BAMZ", codec_id: 5, codec: "bam", version: 1, status: "stable", random_access: "block", notes: "BAMZ v1 columnar BAM" })
+    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 2, status: "stable", random_access: "block", notes: "BAMZ v2 learned quality model" })
+    v.push(MagicDef { magic: "VCF1", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "columnar adaptive range coder" })
+    v.push(MagicDef { magic: "VCFR", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "zstd raw fallback" })
+    v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 1, status: "stable", random_access: "block", notes: "columnar BED interval codec" })
+    v
+}
+
+pub fn codec_def(id: u8) -> Option<CodecDef> {
+    let defs = codec_defs()
+    for d in defs {
+        if d.id == id {
+            return .Some(d.clone())
+        }
+    }
+    .None
+}
+
+pub fn registry_doc() -> RegistryDoc {
+    RegistryDoc {
+        schema: "ontzip.registry.v1",
+        schema_version: REGISTRY_SCHEMA_VERSION,
+        container_version: CONTAINER_VERSION,
+        codecs: codec_defs(),
+        magics: magic_defs(),
+    }
+}
+
+pub fn registry_json() -> str {
+    std.json.encode(registry_doc())
+}
+
+/// Four-character payload magic for a compressed block payload, or "" when the
+/// codec has no magic (STORE, DELTA).
+pub fn payload_magic(codec: u8, comp: [u8]) -> str {
+    if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA {
+        return ""
+    }
+    if comp.len() < 4 {
+        return ""
+    }
+    let a = comp[0]
+    let b = comp[1]
+    let c = comp[2]
+    let d = comp[3]
+    if a < 32 || a > 126 || b < 32 || b > 126 || c < 32 || c > 126 || d < 32 || d > 126 {
+        return ""
+    }
+    let s = ""
+    s.push_byte(a)
+    s.push_byte(b)
+    s.push_byte(c)
+    s.push_byte(d)
+    s
+}
+
+/// Payload format version byte where the payload carries one; 0 when unknown or
+/// versionless. BAMZ uses byte 4 (1 = BAMZ v1, 2 = BAMZ v2); FQZ4/FQZ5/FQZ1/
+/// FQZ3/FQZ2/FQZR, VCF1/VCFR, P5MD/P5SG/P5FB, SCM1/SCM2/SCM3/SFSH/SEDG/SLVL/
+/// SDW1/SFST/SKAL carry their version at byte 4.
+pub fn payload_version(codec: u8, comp: [u8]) -> u32 {
+    if comp.len() < 5 {
+        return 0
+    }
+    if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA {
+        return 0
+    }
+    comp[4].to_u32()
+}
+
+/// True when the payload magic is registered for the given container codec ID.
+pub fn magic_registered(codec: u8, magic: str) -> bool {
+    if magic == "" {
+        return codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA
+    }
+    let defs = magic_defs()
+    for d in defs {
+        if d.magic == magic && d.codec_id == codec {
+            return true
+        }
+    }
+    false
+}
+
+/// Random-access class for a payload: "block", "sequential", or "unknown".
+pub fn random_access_class(codec: u8, magic: str) -> str {
+    if magic == "" {
+        if codec == ontzip.codec.CODEC_STORE || codec == ontzip.codec.CODEC_DELTA {
+            return "block"
+        }
+        return "unknown"
+    }
+    let defs = magic_defs()
+    for d in defs {
+        if d.magic == magic && d.codec_id == codec {
+            return d.random_access.clone()
+        }
+    }
+    "unknown"
+}
+
+/// Compatibility verdict for a (container version, codec id, payload magic,
+/// payload version) tuple. Returns "ok", "legacy", or "unsupported".
+pub fn compat(container_version: u8, codec_id: u8, magic: str, payload_ver: u32) -> str {
+    if container_version != CONTAINER_VERSION {
+        return "unsupported"
+    }
+    let defs = magic_defs()
+    for d in defs {
+        if d.magic == magic && d.codec_id == codec_id {
+            if payload_ver == 0 || payload_ver <= d.version {
+                return if d.status == "legacy-decode" { "legacy" } else { "ok" }
+            }
+            return "unsupported"
+        }
+    }
+    if magic == "" && (codec_id == ontzip.codec.CODEC_STORE || codec_id == ontzip.codec.CODEC_DELTA) {
+        return "ok"
+    }
+    "unsupported"
+}

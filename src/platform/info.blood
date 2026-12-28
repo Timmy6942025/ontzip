@@ -1,0 +1,583 @@
+namespace ontzip.platform.info
+
+// File inspection and metadata reporting: stable JSON schema v1 plus text.
+
+pub const INFO_SCHEMA: str = "ontzip.info.v1"
+pub const INFO_SCHEMA_VERSION: u32 = 1
+
+@derive(std.Json)
+pub struct InfoHeader {
+    pub magic: str
+    pub version: u8
+    pub codec_id: u8
+    pub codec: str
+    pub flags: u16
+    pub index_flag: bool
+    pub block_size: u32
+    pub header_crc_ok: bool
+}
+
+@derive(Copy, std.Json)
+pub struct InfoFooter {
+    pub present: bool
+    pub valid: bool
+    pub entries: u64
+    pub total_len: u64
+    pub offset: u64
+}
+
+@derive(std.Json)
+pub struct InfoCodecCounts {
+    pub store: u64
+    pub signal: u64
+    pub fastq: u64
+    pub delta: u64
+    pub pod5: u64
+    pub bam: u64
+    pub vcf: u64
+    pub bam2: u64
+    pub bed: u64
+}
+
+@derive(std.Json)
+pub struct InfoMagicCount {
+    pub magic: str
+    pub count: u64
+}
+
+@derive(std.Json)
+pub struct InfoBlock {
+    pub seq: u32
+    pub offset: u64
+    pub comp_len: u32
+    pub raw_len: u32
+    pub raw_crc32c: str
+    pub codec_id: u8
+    pub codec: str
+    pub flags: u8
+    pub record_aligned: bool
+    pub payload_magic: str
+    pub payload_version: u32
+    pub random_access: str
+}
+
+@derive(std.Json)
+pub struct InfoFormat {
+    pub name: str
+    pub payload_magic: str
+    pub container_codec_id: u8
+    pub container_codec: str
+    @std.Json(omit_empty)
+    pub records: Option<u64>
+    @std.Json(omit_empty)
+    pub bases: Option<u64>
+    @std.Json(omit_empty)
+    pub samples: Option<u64>
+    @std.Json(omit_empty)
+    pub reads: Option<u64>
+}
+
+@derive(std.Json)
+pub struct InfoRecordIndex {
+    pub present: bool
+    @std.Json(omit_empty)
+    pub path: Option<str>
+    @std.Json(omit_empty)
+    pub format: Option<str>
+    @std.Json(omit_empty)
+    pub dir_mode: Option<str>
+    @std.Json(omit_empty)
+    pub records: Option<u64>
+    @std.Json(omit_empty)
+    pub read_ids: Option<u64>
+}
+
+@derive(Copy, std.Json)
+pub struct InfoIntegrity {
+    pub header_ok: bool
+    pub footer_ok: bool
+    pub block_headers_ok: bool
+    pub payloads_verified: bool
+    pub blocks_ok: u64
+    pub blocks_failed: u64
+}
+
+@derive(std.Json)
+pub struct InfoDoc {
+    pub schema: str
+    pub schema_version: u32
+    pub file: str
+    pub size_bytes: u64
+    pub container: InfoHeader
+    pub footer: InfoFooter
+    pub block_count: u64
+    pub raw_bytes: u64
+    pub payload_bytes: u64
+    pub ratio: f64
+    pub codec_counts: InfoCodecCounts
+    pub payload_magics: Vec<InfoMagicCount>
+    pub blocks: Vec<InfoBlock>
+    pub format: InfoFormat
+    pub record_index: InfoRecordIndex
+    pub integrity: InfoIntegrity
+    pub deep: bool
+}
+
+fn format_label(f: u8) -> str {
+    if f == ontzip.codec.FORMAT_ONTR {
+        "ontr"
+    } else if f == ontzip.codec.FORMAT_FASTQ {
+        "fastq"
+    } else if f == ontzip.codec.FORMAT_BAM {
+        "bam"
+    } else if f == ontzip.codec.FORMAT_VCF {
+        "vcf"
+    } else if f == ontzip.codec.FORMAT_POD5 {
+        "pod5"
+    } else if f == ontzip.codec.FORMAT_BED {
+        "bed"
+    } else {
+        "generic"
+    }
+}
+
+fn dir_mode_label(m: u8) -> str {
+    if m == ontzip.platform.index.DIR_FULL {
+        "full"
+    } else if m == ontzip.platform.index.DIR_COUNTS {
+        "counts"
+    } else {
+        "none"
+    }
+}
+
+/// Logical format of a container, from its header codec and block 0 payload.
+pub fn container_format(r: ontzip.platform.index.Reader) -> u8 needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let codec: u8 = r.header.codec
+    if codec == ontzip.codec.CODEC_SIGNAL {
+        let (_, c0) = r.read_frame(0)?
+        let m = ontzip.platform.registry.payload_magic(codec, c0.view_of())
+        if m == "P5MD" || m == "P5SG" || m == "P5FB" {
+            ontzip.codec.FORMAT_POD5
+        } else {
+            ontzip.codec.FORMAT_ONTR
+        }
+    } else if codec == ontzip.codec.CODEC_FASTQ {
+        ontzip.codec.FORMAT_FASTQ
+    } else if codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 {
+        ontzip.codec.FORMAT_BAM
+    } else if codec == ontzip.codec.CODEC_VCF {
+        ontzip.codec.FORMAT_VCF
+    } else if codec == ontzip.codec.CODEC_BED {
+        ontzip.codec.FORMAT_BED
+    } else if codec == ontzip.codec.CODEC_POD5 {
+        ontzip.codec.FORMAT_POD5
+    } else if codec == ontzip.codec.CODEC_AUTO && r.entries.len() > 0 {
+        let (bh0, c0) = r.read_frame(0)?
+        let m = ontzip.platform.registry.payload_magic(bh0.codec, c0.view_of())
+        if m.starts_with("FQZ") {
+            ontzip.codec.FORMAT_FASTQ
+        } else if m == "SFSH" || m == "SCM1" || m == "SCM2" || m == "SCM3" || m == "SEDG" || m == "SLVL" || m == "SDW1" || m == "SFST" || m == "SKAL" {
+            ontzip.codec.FORMAT_ONTR
+        } else if m == "P5MD" || m == "P5SG" || m == "P5FB" {
+            ontzip.codec.FORMAT_POD5
+        } else {
+            ontzip.codec.FORMAT_GENERIC
+        }
+    } else {
+        ontzip.codec.FORMAT_GENERIC
+    }
+}
+
+fn fastq_stats(raw: [u8]) -> (u64, u64) {
+    let n = raw.len()
+    let pos: u64 = 0
+    let records: u64 = 0
+    let bases: u64 = 0
+    while pos < n {
+        let l1 = ontzip.platform.index.next_line_end(raw, pos)
+        let l2 = ontzip.platform.index.next_line_end(raw, l1)
+        let l3 = ontzip.platform.index.next_line_end(raw, l2)
+        let l4 = ontzip.platform.index.next_line_end(raw, l3)
+        if l4 <= pos {
+            break
+        }
+        let seq_len = if l2 > l1 {
+            let e = if raw[l2 - 1] == '\n' { l2 - 1 } else { l2 }
+            if e > l1 { e - l1 } else { 0 }
+        } else {
+            0
+        }
+        bases += seq_len
+        records += 1
+        pos = l4
+    }
+    (records, bases)
+}
+
+fn ontr_stats(raw: [u8], start: u64) -> (u64, u64) {
+    let n = raw.len()
+    let pos: u64 = start
+    let reads: u64 = 0
+    let samples: u64 = 0
+    while pos + 54 <= n {
+        let ns = ontzip.container.read_u32_le(raw, pos + 50).to_u64()
+        let rec_len = 54 + ns * 2
+        if rec_len > n - pos {
+            break
+        }
+        samples += ns
+        reads += 1
+        pos += rec_len
+    }
+    (reads, samples)
+}
+
+fn bam_stats(raw: [u8], first: bool) -> (u64, u64) fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    let start: u64 = if first { ontzip.bam.codec.bam_header_len(raw)? } else { 0 }
+    let pos: u64 = start
+    let records: u64 = 0
+    let bases: u64 = 0
+    while pos < n {
+        if n - pos < 4 {
+            fail .Invalid { reason: "bam record size truncated" }
+        }
+        let bs = ontzip.container.read_u32_le(raw, pos).to_i32()
+        if bs < 0 {
+            fail .Invalid { reason: "bam record negative size" }
+        }
+        let rec_len = 4 + bs.to_u64()
+        if rec_len > n - pos {
+            fail .Invalid { reason: "bam record truncated" }
+        }
+        if bs >= 32 {
+            let l_seq = ontzip.container.read_u32_le(raw, pos + 20)
+            bases += l_seq.to_u64()
+        }
+        records += 1
+        pos += rec_len
+    }
+    (records, bases)
+}
+
+fn vcf_stats(raw: [u8]) -> u64 {
+    let n = raw.len()
+    let pos: u64 = 0
+    let count: u64 = 0
+    while pos < n {
+        let end = ontzip.platform.index.next_line_end(raw, pos)
+        if raw[pos] != '#' {
+            count += 1
+        }
+        pos = end
+    }
+    count
+}
+
+fn bed_stats(raw: [u8]) -> u64 {
+    let n = raw.len()
+    let pos: u64 = 0
+    let count: u64 = 0
+    while pos < n {
+        let end = ontzip.platform.index.next_line_end(raw, pos)
+        let le = if end > pos && raw[end - 1] == '\n' { end - 1 } else { end }
+        let l2 = if le > pos && raw[le - 1] == '\r' { le - 1 } else { le }
+        if l2 > pos && !ontzip.bed.codec.is_header_line(raw[pos..l2]) {
+            count += 1
+        }
+        pos = end
+    }
+    count
+}
+
+fn pod5_meta_stats(raw: [u8]) -> (u64, u64) {
+    if raw.len() < 32 {
+        return (0, 0)
+    }
+    let n_blobs = ontzip.container.read_u64_le(raw, 16)
+    let total_samples = ontzip.container.read_u64_le(raw, 24)
+    (n_blobs, total_samples)
+}
+
+/// Inspect a container file. `deep` decodes every block and verifies payload
+/// checksums, computing format statistics. `index_path` may be "" to auto-detect
+/// `<path>.oidx`; `ref_path` is required for deep inspection of --ref containers.
+pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoDoc needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let r = ontzip.platform.index.Reader.open(path, ref_path)?
+    defer r.close()
+    let fmt = container_format(r)?
+    let codec: u8 = r.header.codec
+    let blocks = Vec.with_capacity(r.entries.len())
+    let magic_counts: Vec<InfoMagicCount> = Vec.new()
+    let c0: u64 = 0
+    let c1: u64 = 0
+    let c2: u64 = 0
+    let c3: u64 = 0
+    let c4: u64 = 0
+    let c5: u64 = 0
+    let c6: u64 = 0
+    let c7: u64 = 0
+    let c10: u64 = 0
+    let total_raw: u64 = 0
+    let total_comp: u64 = 0
+    let blocks_ok: u64 = 0
+    let blocks_failed: u64 = 0
+    let block_headers_ok = true
+    let payloads_verified = deep
+    let deep_records: u64 = 0
+    let deep_bases: u64 = 0
+    let deep_samples: u64 = 0
+    let deep_reads: u64 = 0
+    let pod5_samples: u64 = 0
+    let seq: u64 = 0
+    while seq < r.entries.len() {
+        let e = r.entries[seq]
+        let mut_magic = ""
+        let mut_ver: u32 = 0
+        let mut_ok = true
+        let mut_comp: u32 = e.comp_len
+        let mut_raw: u32 = e.raw_len
+        match r.fd {
+            .Some(fd) => {
+                let hb = std.bytes.Bytes.with_capacity(40)
+                let hn = std.sys.Fs.read_at(fd, e.offset, 40, mut hb)?
+                if hn != 40 {
+                    mut_ok = false
+                } else {
+                    let bh = ontzip.container.BlockHeader.decode(hb.view_of()) catch { ontzip.codec.CodecError.Unsupported { .. } => { mut_ok = false; ontzip.container.BlockHeader { codec: ontzip.container.BlockCodec(0), flags: 0, hdr_len: ontzip.container.HdrLen(40), seq: 0, raw_len: ontzip.container.RawLen(1), comp_len: ontzip.container.CompLen(1), raw_crc32c: 0, comp_crc32c: 0, raw_xxh64: 0 } }, ontzip.codec.CodecError.Invalid { .. } => { mut_ok = false; ontzip.container.BlockHeader { codec: ontzip.container.BlockCodec(0), flags: 0, hdr_len: ontzip.container.HdrLen(40), seq: 0, raw_len: ontzip.container.RawLen(1), comp_len: ontzip.container.CompLen(1), raw_crc32c: 0, comp_crc32c: 0, raw_xxh64: 0 } }, ontzip.codec.CodecError.Truncated => { mut_ok = false; ontzip.container.BlockHeader { codec: ontzip.container.BlockCodec(0), flags: 0, hdr_len: ontzip.container.HdrLen(40), seq: 0, raw_len: ontzip.container.RawLen(1), comp_len: ontzip.container.CompLen(1), raw_crc32c: 0, comp_crc32c: 0, raw_xxh64: 0 } }, ontzip.codec.CodecError.TooLarge => { mut_ok = false; ontzip.container.BlockHeader { codec: ontzip.container.BlockCodec(0), flags: 0, hdr_len: ontzip.container.HdrLen(40), seq: 0, raw_len: ontzip.container.RawLen(1), comp_len: ontzip.container.CompLen(1), raw_crc32c: 0, comp_crc32c: 0, raw_xxh64: 0 } }, ontzip.codec.CodecError.ChecksumMismatch => { mut_ok = false; ontzip.container.BlockHeader { codec: ontzip.container.BlockCodec(0), flags: 0, hdr_len: ontzip.container.HdrLen(40), seq: 0, raw_len: ontzip.container.RawLen(1), comp_len: ontzip.container.CompLen(1), raw_crc32c: 0, comp_crc32c: 0, raw_xxh64: 0 } }, ontzip.codec.CodecError.BadMagic => { mut_ok = false; ontzip.container.BlockHeader { codec: ontzip.container.BlockCodec(0), flags: 0, hdr_len: ontzip.container.HdrLen(40), seq: 0, raw_len: ontzip.container.RawLen(1), comp_len: ontzip.container.CompLen(1), raw_crc32c: 0, comp_crc32c: 0, raw_xxh64: 0 } }, ontzip.codec.CodecError.BadVersion { .. } => { mut_ok = false; ontzip.container.BlockHeader { codec: ontzip.container.BlockCodec(0), flags: 0, hdr_len: ontzip.container.HdrLen(40), seq: 0, raw_len: ontzip.container.RawLen(1), comp_len: ontzip.container.CompLen(1), raw_crc32c: 0, comp_crc32c: 0, raw_xxh64: 0 } }, ontzip.codec.CodecError.BadHeader { .. } => { mut_ok = false; ontzip.container.BlockHeader { codec: ontzip.container.BlockCodec(0), flags: 0, hdr_len: ontzip.container.HdrLen(40), seq: 0, raw_len: ontzip.container.RawLen(1), comp_len: ontzip.container.CompLen(1), raw_crc32c: 0, comp_crc32c: 0, raw_xxh64: 0 } } }
+                    if mut_ok {
+                        if bh.seq != seq.to_u32() || bh.codec != e.codec || bh.raw_len != e.raw_len || bh.comp_len != e.comp_len || bh.raw_crc32c != e.raw_crc32c || bh.flags != e.flags {
+                            mut_ok = false
+                        }
+                    }
+                }
+                if mut_ok {
+                    let mb = std.bytes.Bytes.with_capacity(5)
+                    let mn = std.sys.Fs.read_at(fd, e.offset + 40, 5, mut mb)?
+                    if mn >= 4 {
+                        mut_magic = ontzip.platform.registry.payload_magic(e.codec, mb.view_of())
+                    }
+                    if mn >= 5 {
+                        mut_ver = ontzip.platform.registry.payload_version(e.codec, mb.view_of())
+                    }
+                }
+            },
+            .None => { mut_ok = false },
+        }
+        if !mut_ok {
+            block_headers_ok = false
+        }
+        let ra = ontzip.platform.registry.random_access_class(e.codec, mut_magic)
+        blocks.push(InfoBlock {
+            seq: seq.to_u32(),
+            offset: e.offset,
+            comp_len: mut_comp,
+            raw_len: mut_raw,
+            raw_crc32c: ontzip.io.fmt_hex32(e.raw_crc32c),
+            codec_id: e.codec,
+            codec: ontzip.codec.codec_name(e.codec).clone(),
+            flags: e.flags,
+            record_aligned: (e.flags & ontzip.container.BLOCK_FLAG_RECORD_ALIGNED) != 0,
+            payload_magic: mut_magic.clone(),
+            payload_version: mut_ver,
+            random_access: ra,
+        })
+        if mut_magic != "" {
+            let found = for i in 0..magic_counts.len() {
+                let mc = magic_counts[i]
+                if mc.magic == mut_magic {
+                    magic_counts[i] = InfoMagicCount { magic: mc.magic.clone(), count: mc.count + 1 }
+                    break true
+                }
+            } else {
+                false
+            }
+            if !found {
+                magic_counts.push(InfoMagicCount { magic: mut_magic.clone(), count: 1 })
+            }
+        }
+        if e.codec == 0 { c0 += 1 }
+        else if e.codec == 1 { c1 += 1 }
+        else if e.codec == 2 { c2 += 1 }
+        else if e.codec == 3 { c3 += 1 }
+        else if e.codec == 4 { c4 += 1 }
+        else if e.codec == 5 { c5 += 1 }
+        else if e.codec == 6 { c6 += 1 }
+        else if e.codec == 7 { c7 += 1 }
+        else if e.codec == ontzip.codec.CODEC_BED { c10 += 1 }
+        total_raw += e.raw_len.to_u64()
+        total_comp += e.comp_len.to_u64()
+        if deep {
+            let dec = r.decode_block(seq) catch { std.sys.IoError { .. } => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.Unsupported { .. } => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.Invalid { .. } => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.Truncated => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.TooLarge => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.ChecksumMismatch => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.BadMagic => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.BadVersion { .. } => { blocks_failed += 1; seq += 1; continue }, ontzip.codec.CodecError.BadHeader { .. } => { blocks_failed += 1; seq += 1; continue } }
+            blocks_ok += 1
+            let raw = dec.raw.view_of()
+            if fmt == ontzip.codec.FORMAT_ONTR {
+                let start: u64 = if seq == 0 { 16 } else { 0 }
+                let (reads, samples) = ontr_stats(raw, start)
+                deep_reads += reads
+                deep_samples += samples
+                deep_records += reads
+            } else if fmt == ontzip.codec.FORMAT_FASTQ {
+                let (recs, bases) = fastq_stats(raw)
+                deep_records += recs
+                deep_bases += bases
+            } else if fmt == ontzip.codec.FORMAT_POD5 {
+                if mut_magic == "P5SG" {
+                    let (reads, samples) = ontr_stats(raw, 16)
+                    deep_reads += reads
+                    deep_samples += samples
+                    deep_records += reads
+                } else if mut_magic == "P5MD" {
+                    let (_blobs, samples) = pod5_meta_stats(raw)
+                    pod5_samples = samples
+                }
+            } else if fmt == ontzip.codec.FORMAT_BAM {
+                let (recs, bases) = bam_stats(raw, seq == 0)?
+                deep_records += recs
+                deep_bases += bases
+            } else if fmt == ontzip.codec.FORMAT_VCF {
+                deep_records += vcf_stats(raw)
+            } else if fmt == ontzip.codec.FORMAT_BED {
+                deep_records += bed_stats(raw)
+            }
+        }
+        seq += 1
+    }
+    if deep && fmt == ontzip.codec.FORMAT_POD5 {
+        deep_samples = pod5_samples
+        deep_reads = deep_records
+    }
+    let size = r.file_size
+    let ratio = if size > 0 { total_raw.to_f64() / size.to_f64() } else { 0.0 }
+    let format = InfoFormat {
+        name: format_label(fmt).clone(),
+        payload_magic: if blocks.len() > 0 { blocks[0].payload_magic.clone() } else { "" },
+        container_codec_id: codec,
+        container_codec: ontzip.codec.codec_name(codec).clone(),
+        records: if deep { .Some(deep_records) } else { .None },
+        bases: if deep && (fmt == ontzip.codec.FORMAT_FASTQ || fmt == ontzip.codec.FORMAT_BAM) { .Some(deep_bases) } else { .None },
+        samples: if deep && (fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_POD5) { .Some(deep_samples) } else { .None },
+        reads: if deep && (fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_POD5) { .Some(deep_reads) } else { .None },
+    }
+    let sidecar = if index_path != "" {
+        index_path.clone()
+    } else {
+        let p = path.clone()
+        p.push(".oidx")
+        p
+    }
+    let ri_present = std.sys.Fs.exists(sidecar)?
+    let ri_doc = if ri_present {
+        let ri = ontzip.platform.index.load_record_index(sidecar) catch { std.sys.IoError { .. } => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() }, ontzip.codec.CodecError.Unsupported { .. } => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() }, ontzip.codec.CodecError.Invalid { .. } => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() }, ontzip.codec.CodecError.Truncated => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() }, ontzip.codec.CodecError.TooLarge => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() }, ontzip.codec.CodecError.ChecksumMismatch => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() }, ontzip.codec.CodecError.BadMagic => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() }, ontzip.codec.CodecError.BadVersion { .. } => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() }, ontzip.codec.CodecError.BadHeader { .. } => ontzip.platform.index.RecordIndex { path: sidecar.clone(), format: 0, dir_mode: 0, flags: 0, container_size: 0, n_blocks: 0, n_records: 0, block_size: 0, blocks: Vec.new(), dir: Vec.new(), read_ids: Vec.new() } }
+        InfoRecordIndex {
+            present: true,
+            path: .Some(sidecar.clone()),
+            format: .Some(format_label(ri.format).clone()),
+            dir_mode: .Some(dir_mode_label(ri.dir_mode).clone()),
+            records: .Some(ri.n_records),
+            read_ids: if (ri.flags & ontzip.platform.index.FLAG_READ_IDS) != 0 { .Some(ri.read_ids.len()) } else { .None },
+        }
+    } else {
+        InfoRecordIndex { present: false, path: .None, format: .None, dir_mode: .None, records: .None, read_ids: .None }
+    }
+    let header = InfoHeader {
+        magic: "ONTZ",
+        version: r.header.version,
+        codec_id: codec,
+        codec: ontzip.codec.codec_name(codec).clone(),
+        flags: r.header.flags,
+        index_flag: (r.header.flags & ontzip.container.FLAG_INDEX) != 0,
+        block_size: r.header.block_size,
+        header_crc_ok: true,
+    }
+    let footer = InfoFooter {
+        present: r.footer_ok,
+        valid: r.footer_ok,
+        entries: r.entries.len(),
+        total_len: r.file_size,
+        offset: if r.footer_ok { r.file_size - (32 + 24 * r.entries.len()) } else { 0 },
+    }
+    InfoDoc {
+        schema: INFO_SCHEMA.clone(),
+        schema_version: INFO_SCHEMA_VERSION,
+        file: path.clone(),
+        size_bytes: size,
+        container: header,
+        footer: footer,
+        block_count: r.entries.len(),
+        raw_bytes: total_raw,
+        payload_bytes: total_comp,
+        ratio: ratio,
+        codec_counts: InfoCodecCounts { store: c0, signal: c1, fastq: c2, delta: c3, pod5: c4, bam: c5, vcf: c6, bam2: c7, bed: c10 },
+        payload_magics: magic_counts,
+        blocks: blocks,
+        format: format,
+        record_index: ri_doc,
+        integrity: InfoIntegrity {
+            header_ok: true,
+            footer_ok: r.footer_ok,
+            block_headers_ok: block_headers_ok,
+            payloads_verified: payloads_verified,
+            blocks_ok: blocks_ok,
+            blocks_failed: blocks_failed,
+        },
+        deep: deep,
+    }
+}
+
+pub fn info_json(path: str, deep: bool, ref_path: str, index_path: str) -> str needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let doc = info_file(path, deep, ref_path, index_path)?
+    std.json.encode(doc)
+}
+
+/// Human-readable text rendering of an InfoDoc.
+pub fn info_text(doc: InfoDoc) -> str {
+    let out = ""
+    out.push("file: ${doc.file}\n")
+    out.push("size: ${doc.size_bytes} bytes\n")
+    out.push("schema: ${doc.schema} (v${doc.schema_version})\n")
+    out.push("format: ONTZ v${doc.container.version}\n")
+    out.push("codec: ${doc.container.codec} (${doc.container.codec_id})\n")
+    out.push("flags: ${doc.container.flags} (index: ${if doc.container.index_flag { "yes" } else { "no" }})\n")
+    out.push("block_size: ${doc.container.block_size}\n")
+    out.push("blocks: ${doc.block_count}\n")
+    out.push("raw_bytes: ${doc.raw_bytes}\n")
+    out.push("payload_bytes: ${doc.payload_bytes}\n")
+    out.push("ratio: ${ontzip.io.fmt_ratio(doc.raw_bytes, doc.size_bytes)}x (raw/container)\n")
+    out.push("codec_blocks: store=${doc.codec_counts.store} signal=${doc.codec_counts.signal} fastq=${doc.codec_counts.fastq} delta=${doc.codec_counts.delta} pod5=${doc.codec_counts.pod5} bam=${doc.codec_counts.bam} vcf=${doc.codec_counts.vcf} bam2=${doc.codec_counts.bam2} bed=${doc.codec_counts.bed}\n")
+    if doc.payload_magics.len() > 0 {
+        out.push("payload_magics:")
+        for mc in doc.payload_magics {
+            out.push(" ${mc.magic}=${mc.count}")
+        }
+        out.push("\n")
+    }
+    out.push("format: ${doc.format.name}")
+    if doc.format.payload_magic != "" {
+        out.push(" (payload ${doc.format.payload_magic}, container codec ${doc.format.container_codec} ${doc.format.container_codec_id})")
+    }
+    out.push("\n")
+    if doc.deep {
+        if doc.format.records is .Some(v) {
+            out.push("records: $v\n")
+        }
+        if doc.format.reads is .Some(v) {
+            out.push("reads: $v\n")
+        }
+        if doc.format.bases is .Some(v) {
+            out.push("bases: $v\n")
+        }
+        if doc.format.samples is .Some(v) {
+            out.push("samples: $v\n")
+        }
+    }
+    out.push("footer: ${if doc.footer.valid { "valid" } else { "absent" }}\n")
+    out.push("record_index: ${if doc.record_index.present { "present" } else { "absent" }}\n")
+    out.push("integrity: header_ok=${doc.integrity.header_ok} footer_ok=${doc.integrity.footer_ok} block_headers_ok=${doc.integrity.block_headers_ok} payloads_verified=${doc.integrity.payloads_verified} blocks_ok=${doc.integrity.blocks_ok} blocks_failed=${doc.integrity.blocks_failed}\n")
+    out.push("blocks:\n")
+    for b in doc.blocks {
+        out.push("  seq=${b.seq} offset=${b.offset} codec=${b.codec} flags=${b.flags} raw=${b.raw_len} comp=${b.comp_len} crc=${b.raw_crc32c} magic=${b.payload_magic} ver=${b.payload_version} access=${b.random_access}\n")
+    }
+    out
+}

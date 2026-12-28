@@ -634,6 +634,25 @@ speed them up.
   (1,176 clean_fail, 294 timeout at 5 s cap, 0 traps); 36 accepted_invalid documented (4 signal
   ONTR edge, 10 FASTQ non-template/qual edge, 22 container info/raw_len edge).
 
+- Wave 2B platform error handling:
+  - `enc`/`dec`/`table` write file outputs to a sibling temp file (`<out>.tmp.<ns>`) and rename
+    on success (`src/platform/fmt.c` `ontzip_rename`/`ontzip_unlink`); a failed run leaves no
+    partial output and preserves any existing output file.
+  - `table` rejects `--threads`, `--ref`, and unknown `--mode` values (including `sam`) with
+    `UsageError` (exit 2) instead of silently ignoring them.
+  - gzip FASTQ/ONTR inputs are stream-decompressed by `enc`/`bench`; gzip + `--ref` and gzip +
+    `fastq-cons` are rejected with `UsageError` (exit 2).
+  - Oversized BAM/VCF/BED/FASTQ records fail `enc` with `CodecError.TooLarge` (exit 1) when a
+    block would exceed `block_size + ONTR_EXTENSION_CAP` (4 MiB), leaving no output.
+  - `verify` decodes every block and checks comp CRC32C, raw CRC32C, raw XXH64; a corrupted
+    container exits 1 with `blocks_failed: 1` / `checksum_mismatch`.
+  - `info --json/--deep/--ref/--index` on stdin (`info -`) is rejected with `UsageError` (exit
+    2); stdin `info -` keeps the sequential text path.
+  - `bam2sam` on an ONTZ BAM/BAM2 container requires `--ref` (reference-compressed records);
+    missing/incompatible `--ref` fails cleanly.
+  - `--ref` is validated: only FASTQ and BAM/BAM2 inputs accept it, and incompatible explicit
+    `--codec` values are rejected with exit 2.
+
 ## 9. Implementation status and open items
 
 | Area | Owner | Status (2026-12-27 05:50 UTC) |
@@ -652,6 +671,7 @@ speed them up.
 | Wave 2 codecs (BAMZ, SCM2, native POD5, `--ref` FASTQ, FQZ4 v2, neural signal) | Wave 2 tracks | **landed** (2026-12-27 00:37–01:37 UTC): BAMZ `--ref` 107,038,839 / 47,425,190 / 38,859,980 B (-2.53% / -1.29% / -27.67% vs CRAM v3.1 L9); SCM2 56,055,846 B = 6.490 b/s; native POD5 514,970,977 / 230,234,889 B (byte-identical); `--ref` FASTQ 117,395,892 / 51,050,705 / 40,190,961 / 87,195,811 B; FQZ4 v2 84,033,924 B gm (-1.23% vs SPRING, dec 99.0 MB/s), 173,646,091 B zymo (-5.51% vs CoLoRd); neural 55,737,508 B = 6.4532 b/s (experiment); full suite 170/170, selftest 9/9 |
 | Wave 3 codecs (SCM3 + pod5 SCM3, FQZ5, BAMZ v2, W3-P1 rANS/SCM2 v6/FQZ4 v2, R3 experiment, E1 final) | Wave 3 tracks | **landed** (2026-12-27 03:16–05:49 UTC): plasmid pod5 SCM3 511,722,541 B = 6.2583 b/s (-7.63% vs VBZ); chrom pod5 SCM3 230,175,242 B 8M / 229,329,414 B 64M; signal_subset SCM3 64M 56,092,001 B = 6.4942 b/s (dec 185 MB/s 1T); FQZ5 16S 304,824,907 B (-1.88% vs CoLoRd) / zymo 168,120,059 B (-8.51% vs CoLoRd); R3 learned FASTQ 77,826,106 B (-5.021% vs FQZ4, experiment); BAMZ v1 rANS 109,754,801 / 48,523,856 / 38,859,980 B (dec 222 MB/s 1T / 570 MB/s 4T); BAMZ v2 96,243,396 / 43,297,186 / 35,435,672 B (-12.67% / -10.18% / -34.30% vs CRAM v3.1, ~0.4 MB/s 1T); E1 97 entries / 48 experiments / 15 corpora all PASS, red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps, fuzzers 21,885 mutations 0 findings; full suite 180/180, selftest 10/10, `build/ontzip` 3,304,275 B sha256 `a3fb584c…` |
 | Wave 2A codecs (VCF2, BEDZ) | Wave 2A | **landed** (2026-12-28): VCF2 giab 21,191,237 B (32M, 35 blocks, 28.946 bits/record, -79.3% vs BGZF, -26.25% vs VCF1) / 21,069,424 B (64M, 18 blocks, -26.67% vs VCF1), streaming 4T 335/416 MB/s; SV VCFs 148,698,125 / 26,641,900 B (larger than BGZF; small-variant caveat); BEDZ 7/7 files beat gzip -9/bgzip -l 9/zstd -19: GIAB BED 11,339,610 B (5 blocks, -64.2% vs zstd -19), pileup 10,527,968 B (13 blocks, -72.8% vs zstd -19, -81.2% vs BGZF); 64M 11,337,953 / 10,508,312 B; self-contained gzip/BGZF inflater (no zlib); full suite 200/200, selftest 11/11, `build/ontzip` 3,437,075 B sha256 `6492d961…`, `build/ontzip-linux` 3,799,144 B sha256 `bf7fc678…` |
+| Wave 2B platform layer (profiles, registry, info JSON, index/random access, recovery, verify, interop, atomic output, streaming gzip, bench stdin/breakdown, table flags) | Wave 2B | **landed** (2026-12-28): `src/platform/{profiles,registry,index,info,recovery,api,interop,cli}.blood` + `src/platform/fmt.c`; root `src/io.blood` dispatch + `FmtC`/`FsxC`/`Env`, `src/main.blood` provides, `src/bam/v2.blood` `decode_block_public`; `src/table/stream.blood` rejects `--threads`/`--ref`/unknown `--mode` and writes atomically; `GzBlockReader` streaming gzip; `bench` stdin + breakdown for all codecs; oversized records `CodecError.TooLarge`; 11 new tests in `tests/platform_tests.blood`; full suite 211/211, selftest 24/24, `build/ontzip` 4,001,635 B sha256 `77423ab3…`, `build/ontzip-linux` 4,336,456 B sha256 `6d6aaa31…` |
 
 Open items / notes:
 
@@ -682,6 +702,13 @@ Open items / notes:
 9. **BEDZ gzip/BGZF input is stored decompressed**: `dec` emits plain BED (logical lossless, not
    byte-identical `.bed.gz`); plain BED round-trips byte-identically. The gzip/BGZF inflater is
    self-contained (`src/bed/gz_ffi.c`, no zlib dependency).
+10. **Platform layer open items**: BAM/VCF `.oidx` is counts-only (no per-record offsets);
+    POD5 P5SG read_ids are zeroed (no read-id lookup); FQZ5 random access is sequential replay;
+    `recover`/`bench-recovery` read the whole container in memory; `bam2sam` streams file
+    inputs but buffers stdin; VCF→BCF is deferred until `bcftools` is available; root `enc`
+    stores PQT0/Parquet as generic bytes (use `table enc`); POD5 `max`/`archive` (64 MiB SCM3)
+    is larger than `balanced` (8 MiB SCM3) on plasmid; FASTQ streaming `max` (85.63 MB) is
+    +0.64% vs SPRING.
 
 ## 10. Wave 2 additions (2026-12-26 21:22Z+)
 
@@ -966,3 +993,64 @@ Open items / notes:
   `build/ontzip-linux` 3,799,144 B static x86-64 ELF sha256
   `bf7fc67834882b62df69dfd6f6b314cc517b8bf049a39fc9d41af6e292a7ff1f` (runtime on x86-64 Linux
   unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2A.
+
+### 10.5 Wave 2B platform layer additions (2026-12-28)
+
+- **Modules**: `src/platform/profiles.blood` (4 profiles × 6 formats = 24-row matrix; `resolve`
+  also handles BED; `archive` = `max` + verify + index), `registry.blood` (`ontzip.registry.v1`
+  codec IDs 0–7 and 10, payload magics, versions, status, random-access class, compatibility
+  policy), `index.blood` (footer block index, `.oidx` sidecar record index, `Reader` with
+  `pread` block/range/record/read access, FQZ5 sequential replay, POD5/BAM/BAM2/VCF dispatch),
+  `info.blood` (`ontzip.info.v1` JSON + text renderer, shallow/deep inspection, integrity,
+  sidecar auto-detection), `recovery.blood` (`ontzip.recovery.v1`, resync on `OBLK`, optional
+  rebuild), `api.blood` (encode/decode/verify file/bytes, gzip FASTQ auto-decompression,
+  `write_file_atomic`, plan validation), `interop.blood` (`bam2sam`, `pod5-to-ontr`),
+  `cli.blood` (verify/profiles/codecs/index/get-*/recover/bam2sam/bench-random/bench-recovery),
+  `fmt.c` (25-line atomic rename/unlink FFI).
+- **Root wiring**: `src/bam/v2.blood` exposes `decode_block_public`; `src/io.blood` dispatches
+  all platform commands and provides `FmtC`/`FsxC`/`Env`; `src/main.blood` provides them;
+  `package.blood` adds FFI symbols `ontzip_fmt_g`, `ontzip_fmt_g_f32`, `ontzip_rename`,
+  `ontzip_unlink` and `c_source src/platform/fmt.c`.
+- **Profiles measured (Wave 2B root build)**: signal fast 57,484,252 B (54 blocks SFSH) /
+  balanced 56,307,718 B (16 blocks SCM3) / max 56,092,001 B (2 blocks SCM2); FASTQ gzip
+  streaming fast 87,700,166 B (30 blocks FQZ1, 3,886 records, 123,012,560 bases) / archive
+  85,626,905 B (4 blocks FQZ4, verified=true, index 3,886 records/15,704 B); BAM `demo.bam
+  --ref demo.fasta` fast 39,582,837 B (4 blocks); VCF fast 21,191,237 B (35 blocks, 2.70 s /
+  429.8 MB/s encode, RSS 289.4 MB); POD5 `chrom_acc_576.pod5` fast 232,393,550 B (73 blocks);
+  BED tiny fast 211 B (format bed, BEDZ, records 3); table `happy_200k.pqt0` 2,679,418 B
+  (SHA-256 `e4960af6…`). Wave 1 prototype profile numbers for the remaining rows are in
+  `docs/PLATFORM.md` (VCF rows superseded by Wave 2A/2B VCF2 numbers).
+- **Info JSON**: `ontzip.info.v1` adds `schema`, `format` (`name`, `payload_magic`,
+  `container_codec_id`, `container_codec`, deep `records`/`bases`/`samples`/`reads`),
+  `record_index`, `integrity`, and per-block `payload_magic`/`payload_version`/`random_access`.
+  AUTO header format detection uses block 0 payload magic. POD5 disambiguation reports
+  `format.name=pod5`, `payload_magic=P5MD`, `container_codec_id=1`, `container_codec=signal`;
+  POD5 deep `records` = `reads` (P5SG ONTR records), `samples` from P5MD; BAM deep `bases`
+  sums `l_seq` at record offset +20 (fixed from the prototype's wrong offset). Text output
+  includes `schema`, `format`, `record_index`, `integrity`, and block `magic`/`ver`/`access`.
+- **Index/random access**: `index build/show`, `get-block`, `get-range`, `get-record`,
+  `get-read` verified on ONTR (UUID from record 1), FASTQ (record 2), POD5 (record 0 with
+  `--index`). `bench-random signal_fast.ontz --samples 20 --range-len 4096` → index_load 387
+  µs, block median 5,328 µs (502.1 MB/s), range median 4,658 µs, record median 4,308 µs, 0
+  errors.
+- **Recovery/verify**: truncate-footer recovery reproduces `signal_subset.ontr` raw bytes;
+  corrupt payload + `--rebuild` passes `verify` with 53/54 blocks; `bench-recovery` all 10
+  variants `verified=true`, `truncate_footer`/`corrupt_payload` `rebuilt_ok=true`; corrupt
+  container `verify` exits 1 with `blocks_failed: 1`, `checksum_mismatch`.
+- **Interop**: `bam2sam` streams file inputs block-by-block (stdin buffered), matches
+  `samtools view -h --no-PG` SHA-256 `7261aa72…` on raw `demo.bam` and ONTZ BAM container with
+  `--ref demo.fasta`; BAM2 container `small.bam` matches samtools; `pod5-to-ontr --stride 4` on
+  `chrom_acc_576.pod5` matches `signal_subset.ontr` SHA-256 `b647f6ca…`.
+- **Validation/atomic output**: failed enc/dec/table preserve existing sentinel output and
+  leave no output/tmp; `table --threads`/`--ref`/`--mode sam` exit 2; gzip + `--ref`/
+  `fastq-cons` exit 2; oversized BAM (4.5 MB record) and VCF (4.5 MB line) enc fail exit 1
+  `CodecError.TooLarge` with no output; Parquet/PQT0 generic enc reports format
+  parquet/pqt0 honestly; `enc`/`dec --json` works (stdout for file output, stderr when binary
+  output is stdout); `enc --verify --index` works.
+- **Tests/gates**: 11 new tests in `tests/platform_tests.blood`; `blood check` ok; `blood lint`
+  0 findings; `blood test` 211/211; `blood build -o build/ontzip` ok; `./build/ontzip selftest`
+  24/24; `make linux` ok; `build/ontzip` 4,001,635 B sha256
+  `77423ab37808e6973b5dca8d75d61c38487198fde3456f9bf3bd7711a819dec4`; `build/ontzip-linux`
+  4,336,456 B static x86-64 ELF sha256
+  `6d6aaa31036b79833bd0fba6b7256fa096cd196a7c1d7448410127b637a0bba6` (runtime on x86-64 Linux
+  unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2B.

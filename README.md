@@ -31,9 +31,13 @@ baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.
 
 **Container:** ONTZ v1 is a seekable, checksummed (CRC32C + XXH64) block container with
 independent blocks, parallel encode/decode, stdin/stdout streaming, and **< 64 MB constant RAM**
-on arbitrarily large streams (measured ≤ 64.1 MB / 61.1 MiB). **Portability:** native macOS
-arm64 build plus a local `make linux` cross-compile to a static `x86_64-unknown-linux-musl`
-binary via `zig cc` (no cloud CI, no Docker).
+on arbitrarily large streams (measured ≤ 64.1 MB / 61.1 MiB). **Platform layer:** profiles
+(`fast`/`balanced`/`max`/`archive`), versioned codec registry, `ontzip.info.v1` JSON inspection,
+footer block index + `.oidx` record index with block/range/record/read random access, `verify`,
+resynchronizing `recover`, `bam2sam`/`pod5-to-ontr` interop, atomic file output, streaming gzip
+FASTQ input, and `bench-random`/`bench-recovery` (see [docs/PLATFORM.md](docs/PLATFORM.md)).
+**Portability:** native macOS arm64 build plus a local `make linux` cross-compile to a static
+`x86_64-unknown-linux-musl` binary via `zig cc` (no cloud CI, no Docker).
 
 ## Quick start
 
@@ -47,8 +51,8 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 git clone https://github.com/Timmy6942025/ontzip.git && cd ontzip
 blood build                      # -> build/ontzip
 make check                       # blood check + blood lint (0 findings)
-make test                        # blood test: 200/200
-make selftest                    # ./build/ontzip selftest: 11/11
+make test                        # blood test: 211/211
+make selftest                    # ./build/ontzip selftest: 24/24
 make linux                       # -> build/ontzip-linux (static x86-64 ELF)
 ```
 
@@ -72,18 +76,40 @@ gzip -dc corpora/gm24631_271.fastq.gz \
 ./build/ontzip enc --codec bam2 --ref corpora/wave2/chr20.fna --threads 4 corpora/wave2/demo_tumor.bam /tmp/tumor.ontz
 ./build/ontzip enc --codec vcf --threads 4 corpora/wave2/giab_hg001_happy.vcf.gz /tmp/happy.ontz
 ./build/ontzip enc --codec bed --threads 4 corpora/wave4/bed/giab_hg001_happy.bed /tmp/happy.bed.ontz
-./build/ontzip table enc --mode auto --threads 4 input.pqt0 /tmp/table.ontz
+./build/ontzip table enc --mode auto input.pqt0 /tmp/table.ontz
+
+# Platform layer: profiles, JSON inspection, verification, random access, recovery, interop
+./build/ontzip profiles --json
+./build/ontzip info --json --deep /tmp/sig.ontz
+./build/ontzip verify /tmp/sig.ontz
+./build/ontzip index build /tmp/sig.ontz /tmp/sig.oidx
+./build/ontzip get-record /tmp/sig.ontz 0 /tmp/read0.ontr
+./build/ontzip recover /tmp/sig.ontz /tmp/recovered.ontr --rebuild
+./build/ontzip bam2sam --ref corpora/wave2/demo.fasta corpora/wave2/demo.bam - | shasum -a 256
 ```
 
 CLI summary (full reference in [docs/USAGE.md](docs/USAGE.md)):
 
 ```
-ontzip enc   [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|bam|bam2|vcf|bed|pod5|store|delta]
-             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [in] [out]
-ontzip dec   [--threads N] [--ref <ref.fa>] [in] [out]
-ontzip info  <file>
+ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|bam|bam2|vcf|bed|pod5|store|delta]
+             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]
+ontzip dec   [--threads N] [--ref <ref.fa>] [--json] [in] [out]
+ontzip info  [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>
+ontzip verify [--json] [--ref <ref.fa>] <file>
+ontzip profiles [--json]
+ontzip codecs [--json]
+ontzip index build <container> [sidecar] [--ref <ref.fa>] [--json]
+ontzip index show <sidecar> [--json]
+ontzip get-block <container> <seq> [out] [--ref <ref.fa>]
+ontzip get-range <container> <offset> <length> [out] [--ref <ref.fa>]
+ontzip get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>]
+ontzip get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>]
+ontzip recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]
+ontzip bam2sam [in] [out] [--ref <ref.fa>]
 ontzip bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--block-size N] [--threads N] [--breakdown] [file]
-ontzip table enc|dec [--mode auto|columnar|fastq] [--ref <ref.fa>] [--threads N] [in] [out]
+ontzip bench-random <container> [--samples N] [--seed N] [--range-len N] [--ref <ref.fa>] [--json]
+ontzip bench-recovery <container> [--ref <ref.fa>] [--json]
+ontzip table enc|dec [--mode auto|columnar|fastq] [in] [out]
 ontzip selftest
 ontzip pod5-to-ontr <in.pod5> <out.ontr> [--stride N] [--limit N]
 ontzip --help | -h | help
@@ -91,7 +117,12 @@ ontzip --help | -h | help
 
 `in`/`out` omitted or `-` means stdin/stdout. `--codec auto` detects ONTR, FASTQ, POD5, BAM/BGZF,
 VCF, BED/BED.gz/BGZF, and Parquet, and falls back to DELTA/STORE for anything else. For BED,
-gzip/BGZF input is stored decompressed and `dec` emits plain BED (logical lossless).
+gzip/BGZF input is stored decompressed and `dec` emits plain BED (logical lossless). `enc`
+without `--profile` keeps the legacy defaults (codec `auto`, signal mode `fast`, 8 MiB blocks);
+`--profile` selects the 4×6 plan in [docs/PLATFORM.md](docs/PLATFORM.md). `enc`/`dec`/`table`
+write file outputs to a sibling temp file and rename on success; gzip FASTQ/ONTR inputs are
+stream-decompressed automatically (not with `--ref` or `fastq-cons`); `table` rejects
+`--threads`, `--ref`, and unknown `--mode` values (including `sam`).
 
 ## Architecture
 
@@ -148,6 +179,8 @@ src/                  Blood sources: container, streaming pipeline, CLI, codecs
   bed/                BEDZ native BED/BED.gz codec + self-contained gzip/BGZF inflater
   table/              PQT1 Parquet table codec
   pod5/               POD5 reader + native POD5 container (P5MD/P5SG/P5FB)
+  platform/           profiles, registry, info JSON, index/random access, recovery, verify,
+                      interop (bam2sam, pod5-to-ontr), atomic output, CLI commands
   ffi/                thin C11 shims (POD5 reader, zstd, bamz2)
 tests/                unit, property, model, fuzz, container, codec edge cases
 tools/                bench harness, conformance runner, corpus tools, build_linux.sh
@@ -171,6 +204,8 @@ third_party/zstd/     vendored zstd 1.5.7 amalgamation (for static Linux builds)
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) — exhaustive hypothesis ledger, including rejected
   ideas and exact commands.
 - [docs/USAGE.md](docs/USAGE.md) — CLI reference, examples, troubleshooting.
+- [docs/PLATFORM.md](docs/PLATFORM.md) — platform layer: profiles, registry, info JSON,
+  random access/index, recovery, verify, interop, audit coverage.
 - [docs/CROSSCOMPILE.md](docs/CROSSCOMPILE.md) — static `x86_64-unknown-linux-musl` recipe.
 - [docs/benchmarks/](docs/benchmarks/) — leaderboards, Wave 2/3 baselines, specialized baselines.
 - [docs/conformance/](docs/conformance/) — conformance + red-team leaderboard and `results.json`.
@@ -192,12 +227,12 @@ Parquet+zstd) are documented with exact commands in
 
 ## Status and limitations
 
-- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 200/200,
-  `selftest` 11/11; Wave 3 conformance **97 entries / 48 experiments / 15 corpora all PASS**
-  (100% SHA-256 bit-exact; not rerun for Wave 2A); red team **1059 ok / 305 clean_fail /
+- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 211/211,
+  `selftest` 24/24; Wave 3 conformance **97 entries / 48 experiments / 15 corpora all PASS**
+  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B); red team **1059 ok / 305 clean_fail /
   69 accepted_invalid / 0 traps**; fuzzers **21,885 mutations, 0 findings**. Final build (Blood
-  v0.0.25): `build/ontzip` 3,437,075 B (sha256 `6492d961…`); `build/ontzip-linux` 3,799,144 B
-  static x86-64 ELF (sha256 `bf7fc678…`).
+  v0.0.25): `build/ontzip` 4,001,635 B (sha256 `77423ab3…`); `build/ontzip-linux` 4,336,456 B
+  static x86-64 ELF (sha256 `6d6aaa31…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
   on FASTQ) are not physically reachable on these corpora and were not met. Measured gains are
   **-6.3% vs VBZ / -5.4% vs FLAC -8** on signal and **-17.1% vs zstd -19 / -3.7% vs SPRING** on

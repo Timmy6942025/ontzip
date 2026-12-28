@@ -256,6 +256,9 @@ pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     defer sink.close()
     let first_opt = bin.next_block(bs.to_u64(), true)?
     let .Some(first) = first_opt else { fail .Invalid { reason: "bam empty" } }
+    if first.len() > bs.to_u64() + ontzip.container.ONTR_EXTENSION_CAP {
+        fail .TooLarge
+    }
     let hdr_len = ontzip.bam.codec.bam_header_len(first.view_of())?
     let ref_map: Vec<u16> = if r.hash != 0 {
         ontzip.bam.ref.build_map(first.view_of()[0..hdr_len], r)
@@ -280,6 +283,9 @@ pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
         while batch.len() < threads && !done {
             let nxt = bin.next_block(bs.to_u64(), false)?
             if nxt is .Some(blk) {
+                if blk.len() > bs.to_u64() + ontzip.container.ONTR_EXTENSION_CAP {
+                    fail .TooLarge
+                }
                 batch.push(ontzip.io.RawItem { seq: seq + batch.len().to_u32(), data: blk })
             } else {
                 done = true
@@ -519,6 +525,9 @@ pub fn split_bam_ranges(raw: [u8], block_size: u64) -> Vec<ontzip.io.Range> fail
         }
         cut += 4 + bs
         if cut - blk_start >= block_size || cut == n {
+            if cut - start > block_size + ontzip.container.ONTR_EXTENSION_CAP {
+                fail .TooLarge
+            }
             ranges.push(ontzip.io.Range { seq: seq, off: start, len: cut - start })
             seq += 1
             start = cut
@@ -621,10 +630,13 @@ pub fn decode_compare(data: [u8], threads: u64, r: ontzip.bam.ref.BamRef, raw: [
     ok && raw_pos == raw.len()
 }
 
-pub fn bench(cfg: ontzip.io.BenchConfig, r: ontzip.bam.ref.BamRef) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } fails { std.sys.IoError, ontzip.codec.CodecError } {
-    let input_v = std.sys.Fs.read(cfg.input)?
-    let input_len = input_v.len()
-    let input_b = std.bytes.Bytes.from_vec(move input_v)
+pub fn bench(cfg: ontzip.io.BenchConfig, move r: ontzip.bam.ref.BamRef) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let input_b = ontzip.io.read_all_input(cfg.input)?
+    bench_bytes(cfg, move r, move input_b)?
+}
+
+pub fn bench_bytes(cfg: ontzip.io.BenchConfig, move r: ontzip.bam.ref.BamRef, move input_b: std.bytes.Bytes) -> u8 needs { std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let input_len = input_b.len()
     let raw = ontzip.bam.bgzf.decompress_all(input_b.view_of())?
     let hdr_len = ontzip.bam.codec.bam_header_len(raw.view_of())?
     let ref_map: Vec<u16> = if r.hash != 0 {
@@ -724,6 +736,16 @@ pub fn bench(cfg: ontzip.io.BenchConfig, r: ontzip.bam.ref.BamRef) -> u8 needs {
     out.push("multi_thread (${cfg.threads}): enc ${ontzip.io.fmt_mbps(raw.len(), enc_multi_ns)} MB/s, dec ${ontzip.io.fmt_mbps(raw.len(), dec_multi_ns)} MB/s\n")
     out.push("peak_rss: ${ontzip.io.fmt_mb(std.perf.peak_rss_bytes() ?? 0)} MB\n")
     out.push("round_trip: $rt_str (memcmp)\n")
+    if cfg.breakdown {
+        let refs = ontzip.platform.index.Refs {
+            path: "",
+            bam_ref: r,
+            fastq_ref: ontzip.fastq.refref.empty_reference(),
+            has_bam_ref: true,
+            has_fastq_ref: false,
+        }
+        out.push(ontzip.io.bench_decode_breakdown_ref(c1.view_of(), refs)?)
+    }
     std.sys.Stdio.write_out(out)?
     if ok1 && ok2 && same_container { 0 } else { 1 }
 }

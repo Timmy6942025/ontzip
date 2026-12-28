@@ -1,0 +1,421 @@
+namespace ontzip.platform.recovery
+
+// Robust recovery: scan a possibly truncated or corrupted ONTZ v1 container,
+// resynchronize on block frames, decode every intact block, and report exactly
+// what was recovered, skipped, or truncated.
+
+pub const RECOVERY_SCHEMA: str = "ontzip.recovery.v1"
+pub const RECOVERY_SCHEMA_VERSION: u32 = 1
+
+@derive(std.Json)
+pub struct RecoveryBlock {
+    pub seq: u32
+    pub offset: u64
+    pub comp_len: u32
+    pub raw_len: u32
+    pub codec: u8
+    pub payload_magic: str
+    pub status: str
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct RecoveryReport {
+    pub schema: str
+    pub schema_version: u32
+    pub input: str
+    pub input_size: u64
+    pub header_ok: bool
+    pub header_error: str
+    pub container_codec: u8
+    pub container_codec_name: str
+    pub block_size: u32
+    pub footer_present: bool
+    pub footer_valid: bool
+    pub blocks_seen: u64
+    pub blocks_recovered: u64
+    pub blocks_corrupt: u64
+    pub blocks_truncated: u64
+    pub resyncs: u64
+    pub raw_bytes_recovered: u64
+    pub raw_bytes_expected: u64
+    pub block0_recovered: bool
+    pub output: str
+    pub rebuilt: bool
+    pub recovered: Vec<RecoveryBlock>
+    pub elapsed_ms: u64
+}
+
+fn err_tag(e: ontzip.codec.CodecError) -> str {
+    match e {
+        ontzip.codec.CodecError.Unsupported { .. } => "unsupported",
+        ontzip.codec.CodecError.Invalid { reason } => "invalid: $reason",
+        ontzip.codec.CodecError.Truncated => "truncated",
+        ontzip.codec.CodecError.TooLarge => "too_large",
+        ontzip.codec.CodecError.ChecksumMismatch => "checksum_mismatch",
+        ontzip.codec.CodecError.BadMagic => "bad_magic",
+        ontzip.codec.CodecError.BadVersion { .. } => "bad_version",
+        ontzip.codec.CodecError.BadHeader { reason } => "bad_header: $reason",
+    }
+}
+
+fn find_oblk(data: [u8], from: u64) -> u64 {
+    let n = data.len()
+    let pos: u64 = from
+    while pos + 4 <= n {
+        let o = std.bytes.find_byte(data, pos, n, 'O')
+        if o + 4 > n {
+            return n
+        }
+        if data[o + 1] == 'B' && data[o + 2] == 'L' && data[o + 3] == 'K' {
+            return o
+        }
+        pos = o + 1
+    }
+    n
+}
+
+fn find_oidx(data: [u8], from: u64) -> u64 {
+    let n = data.len()
+    let pos: u64 = from
+    while pos + 4 <= n {
+        let o = std.bytes.find_byte(data, pos, n, 'O')
+        if o + 4 > n {
+            return n
+        }
+        if data[o + 1] == 'I' && data[o + 2] == 'D' && data[o + 3] == 'X' {
+            return o
+        }
+        pos = o + 1
+    }
+    n
+}
+
+/// Core in-memory recovery. Returns (recovered raw bytes, report). The report's
+/// `output`/`rebuilt` fields are filled by the file-level wrapper.
+pub fn recover_mem(data: [u8], refs: ontzip.platform.index.Refs) -> (std.bytes.Bytes, RecoveryReport) needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } {
+    let t0 = std.perf.now_ns()
+    let n = data.len()
+    let out = std.bytes.Bytes.with_capacity(if n > 0 { n } else { 64 })
+    let rec: Vec<RecoveryBlock> = Vec.new()
+    let header_ok = false
+    let header_error = ""
+    let fh_codec: u8 = 255
+    let fh_block_size: u32 = 0
+    let scan_start: u64 = 0
+    if n >= 16 {
+        let hdr_opt: Option<ontzip.container.FileHeader> = try {
+            .Some(ontzip.container.FileHeader.decode(data[0..16])?)
+        } catch { e => {
+            header_error = err_tag(e)
+            .None
+        } }
+        if hdr_opt is .Some(hdr) {
+            header_ok = true
+            let hc: u8 = hdr.codec
+            let hbs: u32 = hdr.block_size
+            fh_codec = hc
+            fh_block_size = hbs
+            scan_start = 16
+        }
+    } else {
+        header_error = "truncated"
+    }
+    let pos: u64 = scan_start
+    let expected_seq: u32 = 0
+    let blocks_seen: u64 = 0
+    let blocks_recovered: u64 = 0
+    let blocks_corrupt: u64 = 0
+    let blocks_truncated: u64 = 0
+    let resyncs: u64 = 0
+    let raw_recovered: u64 = 0
+    let block0_recovered = false
+    let footer_present = false
+    let footer_valid = false
+    let raw_expected: u64 = 0
+    let stop = false
+    while pos < n && !stop {
+        if n - pos >= 4 && data[pos] == 'O' && data[pos + 1] == 'I' && data[pos + 2] == 'D' && data[pos + 3] == 'X' {
+            footer_present = true
+            let footer = ontzip.container.decode_footer(data[pos..n]) catch { ontzip.codec.CodecError.Unsupported { .. } => { footer_valid = false; ontzip.container.IndexFooter { entries: Vec.new(), total_len: 0 } }, ontzip.codec.CodecError.Invalid { .. } => { footer_valid = false; ontzip.container.IndexFooter { entries: Vec.new(), total_len: 0 } }, ontzip.codec.CodecError.Truncated => { footer_valid = false; ontzip.container.IndexFooter { entries: Vec.new(), total_len: 0 } }, ontzip.codec.CodecError.TooLarge => { footer_valid = false; ontzip.container.IndexFooter { entries: Vec.new(), total_len: 0 } }, ontzip.codec.CodecError.ChecksumMismatch => { footer_valid = false; ontzip.container.IndexFooter { entries: Vec.new(), total_len: 0 } }, ontzip.codec.CodecError.BadMagic => { footer_valid = false; ontzip.container.IndexFooter { entries: Vec.new(), total_len: 0 } }, ontzip.codec.CodecError.BadVersion { .. } => { footer_valid = false; ontzip.container.IndexFooter { entries: Vec.new(), total_len: 0 } }, ontzip.codec.CodecError.BadHeader { .. } => { footer_valid = false; ontzip.container.IndexFooter { entries: Vec.new(), total_len: 0 } } }
+            if footer.total_len == n && footer.entries.len() > 0 {
+                footer_valid = true
+                for fe in footer.entries {
+                    raw_expected += fe.raw_len.to_u64()
+                }
+            } else if footer.total_len == n {
+                footer_valid = true
+            }
+            break
+        }
+        if n - pos < 40 {
+            blocks_truncated += 1
+            rec.push(RecoveryBlock {
+                seq: expected_seq,
+                offset: pos,
+                comp_len: 0,
+                raw_len: 0,
+                codec: 0,
+                payload_magic: "",
+                status: "truncated",
+                error: "short block header",
+            })
+            break
+        }
+        let bh_opt: Option<ontzip.container.BlockHeader> = try { .Some(ontzip.container.BlockHeader.decode(data[pos..pos + 40])?) } catch { ontzip.codec.CodecError.Unsupported { .. } => .None, ontzip.codec.CodecError.Invalid { .. } => .None, ontzip.codec.CodecError.Truncated => .None, ontzip.codec.CodecError.TooLarge => .None, ontzip.codec.CodecError.ChecksumMismatch => .None, ontzip.codec.CodecError.BadMagic => .None, ontzip.codec.CodecError.BadVersion { .. } => .None, ontzip.codec.CodecError.BadHeader { .. } => .None }
+        if bh_opt is .None {
+            let next = find_oblk(data, pos + 1)
+            resyncs += 1
+            blocks_corrupt += 1
+            rec.push(RecoveryBlock {
+                seq: expected_seq,
+                offset: pos,
+                comp_len: 0,
+                raw_len: 0,
+                codec: 0,
+                payload_magic: "",
+                status: "corrupt",
+                error: "bad block header",
+            })
+            if next >= n {
+                break
+            }
+            pos = next
+            continue
+        }
+        let bh = bh_opt ?? { break }
+        let cl = bh.comp_len.to_u64()
+        let rl = bh.raw_len.to_u64()
+        let bc: u8 = bh.codec
+        if pos + 40 + cl > n {
+            blocks_truncated += 1
+            rec.push(RecoveryBlock {
+                seq: bh.seq,
+                offset: pos,
+                comp_len: bh.comp_len,
+                raw_len: bh.raw_len,
+                codec: bc,
+                payload_magic: "",
+                status: "truncated",
+                error: "payload truncated",
+            })
+            break
+        }
+        let comp = data[pos + 40..pos + 40 + cl]
+        let m = ontzip.platform.registry.payload_magic(bc, comp)
+        blocks_seen += 1
+        let dec = ontzip.platform.index.decode_payload_at(bh, comp, refs) catch { e => {
+            blocks_corrupt += 1
+            rec.push(RecoveryBlock {
+                seq: bh.seq,
+                offset: pos,
+                comp_len: bh.comp_len,
+                raw_len: bh.raw_len,
+                codec: bc,
+                payload_magic: m.clone(),
+                status: "corrupt",
+                error: err_tag(e),
+            })
+            ontzip.container.DecodedBlock { seq: bh.seq, codec: bc, flags: bh.flags, raw: std.bytes.Bytes.new() }
+        } }
+        if dec.raw.len() == rl {
+            out.push_bytes(dec.raw.view_of())
+            raw_recovered += rl
+            blocks_recovered += 1
+            if bh.seq == 0 {
+                block0_recovered = true
+            }
+            rec.push(RecoveryBlock {
+                seq: bh.seq,
+                offset: pos,
+                comp_len: bh.comp_len,
+                raw_len: bh.raw_len,
+                codec: bc,
+                payload_magic: m.clone(),
+                status: "recovered",
+                error: "",
+            })
+        }
+        pos += 40 + cl
+    }
+    let t1 = std.perf.now_ns()
+    let report = RecoveryReport {
+        schema: RECOVERY_SCHEMA,
+        schema_version: RECOVERY_SCHEMA_VERSION,
+        input: "",
+        input_size: n,
+        header_ok: header_ok,
+        header_error: header_error.clone(),
+        container_codec: fh_codec,
+        container_codec_name: if fh_codec == 255 { "unknown" } else { ontzip.codec.codec_name(fh_codec).clone() },
+        block_size: fh_block_size,
+        footer_present: footer_present,
+        footer_valid: footer_valid,
+        blocks_seen: blocks_seen,
+        blocks_recovered: blocks_recovered,
+        blocks_corrupt: blocks_corrupt,
+        blocks_truncated: blocks_truncated,
+        resyncs: resyncs,
+        raw_bytes_recovered: raw_recovered,
+        raw_bytes_expected: raw_expected,
+        block0_recovered: block0_recovered,
+        output: "",
+        rebuilt: false,
+        recovered: rec,
+        elapsed_ms: (t1 - t0) / 1_000_000,
+    }
+    (out, report)
+}
+
+/// Rebuild a valid ONTZ v1 container from the recovered blocks of a damaged
+/// container. Returns the new container bytes. Blocks are renumbered 0..k-1;
+/// payloads are copied verbatim (their checksums are already verified).
+pub fn rebuild_mem(data: [u8], refs: ontzip.platform.index.Refs) -> (std.bytes.Bytes, RecoveryReport) needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { ontzip.codec.CodecError } {
+    let (raw_out, report) = recover_mem(data, refs)
+    let _ = raw_out
+    let n = data.len()
+    let out = std.bytes.Bytes.with_capacity(if n > 0 { n } else { 64 })
+    let entries = Vec.new()
+    let max_raw: u64 = 0
+    let first_codec: u8 = 255
+    let pos: u64 = if report.header_ok { 16 } else { 0 }
+    let new_seq: u32 = 0
+    let total_written: u64 = 16
+    let stop = false
+    while pos < n && !stop {
+        if n - pos >= 4 && data[pos] == 'O' && data[pos + 1] == 'I' && data[pos + 2] == 'D' && data[pos + 3] == 'X' {
+            break
+        }
+        if n - pos < 40 {
+            break
+        }
+        let bh_opt: Option<ontzip.container.BlockHeader> = try { .Some(ontzip.container.BlockHeader.decode(data[pos..pos + 40])?) } catch { ontzip.codec.CodecError.Unsupported { .. } => .None, ontzip.codec.CodecError.Invalid { .. } => .None, ontzip.codec.CodecError.Truncated => .None, ontzip.codec.CodecError.TooLarge => .None, ontzip.codec.CodecError.ChecksumMismatch => .None, ontzip.codec.CodecError.BadMagic => .None, ontzip.codec.CodecError.BadVersion { .. } => .None, ontzip.codec.CodecError.BadHeader { .. } => .None }
+        if bh_opt is .None {
+            let next = find_oblk(data, pos + 1)
+            if next >= n {
+                break
+            }
+            pos = next
+            continue
+        }
+        let bh = bh_opt ?? { break }
+        let cl = bh.comp_len.to_u64()
+        if pos + 40 + cl > n {
+            break
+        }
+        let comp = data[pos + 40..pos + 40 + cl]
+        let dec = ontzip.platform.index.decode_payload_at(bh, comp, refs) catch { ontzip.codec.CodecError.Unsupported { .. } => { pos += 40 + cl; continue }, ontzip.codec.CodecError.Invalid { .. } => { pos += 40 + cl; continue }, ontzip.codec.CodecError.Truncated => { pos += 40 + cl; continue }, ontzip.codec.CodecError.TooLarge => { pos += 40 + cl; continue }, ontzip.codec.CodecError.ChecksumMismatch => { pos += 40 + cl; continue }, ontzip.codec.CodecError.BadMagic => { pos += 40 + cl; continue }, ontzip.codec.CodecError.BadVersion { .. } => { pos += 40 + cl; continue }, ontzip.codec.CodecError.BadHeader { .. } => { pos += 40 + cl; continue } }
+        if dec.raw.len() != bh.raw_len.to_u64() {
+            pos += 40 + cl
+            continue
+        }
+        if max_raw < bh.raw_len.to_u64() {
+            max_raw = bh.raw_len.to_u64()
+        }
+        if first_codec == 255 {
+            let fbc: u8 = bh.codec
+            first_codec = fbc
+        }
+        let nb = ontzip.container.BlockHeader {
+            codec: bh.codec,
+            flags: bh.flags,
+            hdr_len: bh.hdr_len,
+            seq: new_seq,
+            raw_len: bh.raw_len,
+            comp_len: bh.comp_len,
+            raw_crc32c: bh.raw_crc32c,
+            comp_crc32c: bh.comp_crc32c,
+            raw_xxh64: bh.raw_xxh64,
+        }
+        let hb = std.bytes.Bytes.with_capacity(40)
+        nb.encode(mut hb)
+        out.push_bytes(hb.view_of())
+        out.push_bytes(comp)
+        entries.push(ontzip.container.IndexEntry {
+            offset: total_written,
+            comp_len: bh.comp_len,
+            raw_len: bh.raw_len,
+            raw_crc32c: bh.raw_crc32c,
+            codec: bh.codec,
+            flags: bh.flags,
+        })
+        total_written += 40 + cl
+        new_seq += 1
+        pos += 40 + cl
+    }
+    let codec: u8 = if report.header_ok { report.container_codec } else if first_codec != 255 { first_codec } else { 0 }
+    let bs0: u64 = if report.header_ok { report.block_size.to_u64() } else { 1024 }
+    let bs = std.num.max(bs0, std.num.max(max_raw, 1024))
+    if bs > ontzip.container.MAX_BLOCK_SIZE.to_u64() {
+        fail .TooLarge
+    }
+    let fh = ontzip.container.FileHeader.make(codec, ontzip.container.FLAG_INDEX, bs.to_u32())?
+    let hb0 = std.bytes.Bytes.with_capacity(16)
+    fh.encode(mut hb0)
+    let final_out = std.bytes.Bytes.with_capacity(16 + out.len() + ontzip.container.footer_len(entries.len()))
+    final_out.push_bytes(hb0.view_of())
+    final_out.push_bytes(out.view_of())
+    let total_len = final_out.len() + ontzip.container.footer_len(entries.len())
+    let fb = std.bytes.Bytes.with_capacity(ontzip.container.footer_len(entries.len()))
+    ontzip.container.encode_footer(entries, total_len, mut fb)
+    final_out.push_bytes(fb.view_of())
+    let mut_report = report
+    mut_report.rebuilt = true
+    (final_out, mut_report)
+}
+
+/// Recover a damaged container file. Writes recovered raw bytes to `output`
+/// (or the rebuilt container when `rebuild` is true) and returns the report.
+pub fn recover_file(input: str, output: str, rebuild: bool, ref_path: str) -> RecoveryReport needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let data = std.sys.Fs.read(input)?
+    let d = data.view_of()
+    let codec_hint: u8 = if d.len() >= 16 && d[0] == 'O' && d[1] == 'N' && d[2] == 'T' && d[3] == 'Z' { d[5] } else { 0 }
+    let refs = ontzip.platform.index.load_refs(codec_hint, ref_path) catch { std.sys.IoError { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Unsupported { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Invalid { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Truncated => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.TooLarge => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.ChecksumMismatch => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadMagic => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadVersion { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadHeader { .. } => ontzip.platform.index.empty_refs() }
+    let (out, rep) = if rebuild {
+        rebuild_mem(d, refs)?
+    } else {
+        recover_mem(d, refs)
+    }
+    let mut_rep = rep
+    mut_rep.input = input.clone()
+    mut_rep.output = output.clone()
+    if output == "" || output == "-" {
+        std.sys.Stdio.write_out(out.view_of())?
+    } else {
+        std.sys.Fs.write_atomic(output, out.view_of())?
+    }
+    mut_rep
+}
+
+pub fn recovery_json(rep: RecoveryReport) -> str {
+    std.json.encode(rep)
+}
+
+pub fn recovery_text(rep: RecoveryReport) -> str {
+    let out = ""
+    out.push("input: ${rep.input} (${rep.input_size} bytes)\n")
+    out.push("header_ok: ${rep.header_ok}")
+    if rep.header_error != "" {
+        out.push(" (${rep.header_error})")
+    }
+    out.push("\n")
+    out.push("container_codec: ${rep.container_codec_name} (${rep.container_codec})\n")
+    out.push("footer: present=${rep.footer_present} valid=${rep.footer_valid}\n")
+    out.push("blocks: seen=${rep.blocks_seen} recovered=${rep.blocks_recovered} corrupt=${rep.blocks_corrupt} truncated=${rep.blocks_truncated} resyncs=${rep.resyncs}\n")
+    out.push("raw_bytes_recovered: ${rep.raw_bytes_recovered}")
+    if rep.raw_bytes_expected > 0 {
+        out.push(" / expected ${rep.raw_bytes_expected}")
+    }
+    out.push("\n")
+    out.push("block0_recovered: ${rep.block0_recovered}\n")
+    out.push("rebuilt: ${rep.rebuilt}\n")
+    out.push("elapsed_ms: ${rep.elapsed_ms}\n")
+    for b in rep.recovered {
+        out.push("  seq=${b.seq} offset=${b.offset} status=${b.status} codec=${b.codec} magic=${b.payload_magic} raw=${b.raw_len} comp=${b.comp_len}")
+        if b.error != "" {
+            out.push(" error=${b.error}")
+        }
+        out.push("\n")
+    }
+    out
+}

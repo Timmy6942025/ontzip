@@ -37,9 +37,13 @@ Package {
             "bamz2_model_copy",
             "bamz2_block_encode",
             "bamz2_block_decode",
+            "ontzip_fmt_g",
+            "ontzip_fmt_g_f32",
+            "ontzip_rename",
+            "ontzip_unlink",
         ]
         common: Link {
-            c_sources: ["src/ffi/pod5_reader.c", "src/checksum_hw.c", "src/ffi/zstd_ffi.c", "src/ffi/bamz2.c", "src/bed/gz_ffi.c"]
+            c_sources: ["src/ffi/pod5_reader.c", "src/checksum_hw.c", "src/ffi/zstd_ffi.c", "src/ffi/bamz2.c", "src/bed/gz_ffi.c", "src/platform/fmt.c"]
             include_dirs: ["src/ffi"]
             c_flags: ["-I/opt/homebrew/include"]
             libs: ["zstd", "z", "m", "pthread"]

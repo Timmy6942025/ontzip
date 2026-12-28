@@ -1,0 +1,501 @@
+namespace ontzip.platform.interop
+
+// Interoperability and conversion helpers:
+//   - pod5 -> ontr (wraps the native POD5 reader)
+//   - bam -> sam  (pure Blood streaming converter; accepts raw/BGZF BAM or an
+//                  ONTZ BAM/BAM2 container; output matches `samtools view`)
+//   - vcf -> vcf.gz is a pipe with bgzip (documented in docs/PLATFORM.md)
+
+extern service FmtC {
+    fn ontzip_fmt_g(v: f64, mut out: [u8], cap: i32) -> i32 = "ontzip_fmt_g"
+    fn ontzip_fmt_g_f32(bits: u32, mut out: [u8], cap: i32) -> i32 = "ontzip_fmt_g_f32"
+}
+
+extern service FsxC {
+    fn ontzip_rename(from: std.ffi.CStr, to: std.ffi.CStr) -> i32 = "ontzip_rename"
+    fn ontzip_unlink(path: std.ffi.CStr) -> i32 = "ontzip_unlink"
+}
+
+fn fs_rename(from: str, to: str) -> i32 needs { FsxC } {
+    provide { std.mem.Arena } {
+        let a = std.ffi.CStr.from_str(from) catch { std.Malformed { .. } => return -1 }
+        let b = std.ffi.CStr.from_str(to) catch { std.Malformed { .. } => return -1 }
+        FsxC.ontzip_rename(a, b)
+    }
+}
+
+fn fs_unlink(path: str) needs { FsxC } {
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return }
+        let _ = FsxC.ontzip_unlink(p)
+    }
+}
+
+@derive(std.Json)
+pub struct BamToSamStats {
+    pub input: str
+    pub output: str
+    pub records: u64
+    pub refs: u64
+    pub header_bytes: u64
+    pub bam_bytes: u64
+    pub sam_bytes: u64
+    pub elapsed_ms: u64
+}
+
+fn fmt_g_f32(bits: u32) -> str needs { FmtC } {
+    let buf: [u8; 64] = [0; 64]
+    let n = FmtC.ontzip_fmt_g_f32(bits, mut buf, 64)
+    if n <= 0 {
+        return "0"
+    }
+    let len: u64 = if n.to_u64() < 64 { n.to_u64() } else { 63 }
+    std.text.from_utf8_slice(buf[0..len]) catch { std.Malformed { .. } => "0" }
+}
+
+fn fmt_g(v: f64) -> str needs { FmtC } {
+    let buf: [u8; 64] = [0; 64]
+    let n = FmtC.ontzip_fmt_g(v, mut buf, 64)
+    if n <= 0 {
+        return "0"
+    }
+    let len: u64 = if n.to_u64() < 64 { n.to_u64() } else { 63 }
+    std.text.from_utf8_slice(buf[0..len]) catch { std.Malformed { .. } => "0" }
+}
+
+fn i8_val(b: u8) -> i64 {
+    let v = b.to_i64()
+    if v >= 128 { v - 256 } else { v }
+}
+
+fn i16_val(u: u16) -> i64 {
+    let v = u.to_i64()
+    if v >= 32768 { v - 65536 } else { v }
+}
+
+fn push_aux_value(bam: [u8], typ: u8, ap_in: u64, end: u64, mut out: std.bytes.Bytes) -> u64 needs { FmtC } fails { ontzip.codec.CodecError } {
+    let ap = ap_in
+    if typ == 'A' {
+        if ap + 1 > end { fail .Truncated }
+        out.push_byte(bam[ap])
+        ap += 1
+    } else if typ == 'c' {
+        if ap + 1 > end { fail .Truncated }
+        out.push_i64(i8_val(bam[ap]))
+        ap += 1
+    } else if typ == 'C' {
+        if ap + 1 > end { fail .Truncated }
+        out.push_u64(bam[ap].to_u64())
+        ap += 1
+    } else if typ == 's' {
+        if ap + 2 > end { fail .Truncated }
+        out.push_i64(i16_val(ontzip.container.read_u16_le(bam, ap)))
+        ap += 2
+    } else if typ == 'S' {
+        if ap + 2 > end { fail .Truncated }
+        out.push_u64(ontzip.container.read_u16_le(bam, ap).to_u64())
+        ap += 2
+    } else if typ == 'i' {
+        if ap + 4 > end { fail .Truncated }
+        out.push_i64(ontzip.container.read_u32_le(bam, ap).to_i32().to_i64())
+        ap += 4
+    } else if typ == 'I' {
+        if ap + 4 > end { fail .Truncated }
+        out.push_u64(ontzip.container.read_u32_le(bam, ap).to_u64())
+        ap += 4
+    } else if typ == 'f' {
+        if ap + 4 > end { fail .Truncated }
+        let bits = ontzip.container.read_u32_le(bam, ap)
+        out.push_str(fmt_g_f32(bits))
+        ap += 4
+    } else if typ == 'Z' || typ == 'H' {
+        let nul = std.bytes.find_byte(bam, ap, end, 0)
+        if nul >= end { fail .Invalid { reason: "bam aux string unterminated" } }
+        out.push_bytes(bam[ap..nul])
+        ap = nul + 1
+    } else if typ == 'B' {
+        if ap + 5 > end { fail .Truncated }
+        let sub = bam[ap]
+        let count = ontzip.container.read_u32_le(bam, ap + 1).to_i32()
+        if count < 0 { fail .Invalid { reason: "bam aux array negative count" } }
+        ap += 5
+        out.push_byte(sub)
+        let elem: u64 = if sub == 'c' || sub == 'C' { 1 } else if sub == 's' || sub == 'S' { 2 } else if sub == 'i' || sub == 'I' || sub == 'f' { 4 } else { fail .Invalid { reason: "bam aux array subtype" } }
+        let n = count.to_u64()
+        if n > (end - ap) / elem { fail .Truncated }
+        let k: u64 = 0
+        while k < n {
+            out.push_byte(',')
+            if sub == 'c' {
+                out.push_i64(i8_val(bam[ap]))
+            } else if sub == 'C' {
+                out.push_u64(bam[ap].to_u64())
+            } else if sub == 's' {
+                out.push_i64(i16_val(ontzip.container.read_u16_le(bam, ap)))
+            } else if sub == 'S' {
+                out.push_u64(ontzip.container.read_u16_le(bam, ap).to_u64())
+            } else if sub == 'i' {
+                out.push_i64(ontzip.container.read_u32_le(bam, ap).to_i32().to_i64())
+            } else if sub == 'I' {
+                out.push_u64(ontzip.container.read_u32_le(bam, ap).to_u64())
+            } else {
+                out.push_str(fmt_g_f32(ontzip.container.read_u32_le(bam, ap)))
+            }
+            ap += elem
+            k += 1
+        }
+    } else {
+        fail .Invalid { reason: "bam aux type" }
+    }
+    ap
+}
+
+/// Streaming SAM conversion state carried across BAM blocks.
+pub struct SamState {
+    pub refs: Vec<str>,
+    pub header_done: bool,
+    pub records: u64,
+    pub header_bytes: u64,
+}
+
+pub fn SamState.new() -> SamState {
+    SamState { refs: Vec.new(), header_done: false, records: 0, header_bytes: 0 }
+}
+
+/// Feed one raw BAM block (block 0 carries the BAM header) into SAM text.
+pub fn sam_feed(mut st: SamState, bam: [u8], first: bool, mut out: std.bytes.Bytes) -> () needs { FmtC } fails { ontzip.codec.CodecError } {
+    let n = bam.len()
+    let pos: u64 = 0
+    if first {
+        if n < 12 || !(bam[0] == 'B' && bam[1] == 'A' && bam[2] == 'M' && bam[3] == 1) {
+            fail .BadMagic
+        }
+        let l_text = ontzip.container.read_u32_le(bam, 4).to_i32()
+        if l_text < 0 || 8 + l_text.to_u64() + 4 > n {
+            fail .Truncated
+        }
+        let lt = l_text.to_u64()
+        let text = bam[8..8 + lt]
+        if lt > 0 {
+            out.push_bytes(text)
+            if text[lt - 1] != '\n' {
+                out.push_byte('\n')
+            }
+        }
+        pos = 8 + lt
+        let n_ref = ontzip.container.read_u32_le(bam, pos).to_i32()
+        if n_ref < 0 {
+            fail .Invalid { reason: "bam negative ref count" }
+        }
+        pos += 4
+        let ri: u64 = 0
+        while ri < n_ref.to_u64() {
+            if pos + 4 > n { fail .Truncated }
+            let l_name = ontzip.container.read_u32_le(bam, pos).to_i32()
+            pos += 4
+            if l_name <= 0 || pos + l_name.to_u64() + 4 > n {
+                fail .Truncated
+            }
+            let ln = l_name.to_u64()
+            let name = std.text.from_utf8_slice(bam[pos..pos + ln - 1]) catch { std.Malformed { .. } => "?" }
+            st.refs.push(name)
+            pos += ln
+            pos += 4
+            ri += 1
+        }
+        st.header_bytes = pos
+        st.header_done = true
+    } else if !st.header_done {
+        fail .Invalid { reason: "bam header missing" }
+    }
+    let ops = "MIDNSHP=XB"
+    let bases = "=ACMGRSVTWYHKDBN"
+    while pos < n {
+        if n - pos < 4 {
+            fail .Truncated
+        }
+        let bs = ontzip.container.read_u32_le(bam, pos).to_i32()
+        if bs < 0 {
+            fail .Invalid { reason: "bam record negative size" }
+        }
+        let rec_start = pos + 4
+        let rec_end = rec_start + bs.to_u64()
+        if rec_end > n {
+            fail .Truncated
+        }
+        if bs < 32 {
+            fail .Invalid { reason: "bam record too short" }
+        }
+        let ref_id = ontzip.container.read_u32_le(bam, rec_start).to_i32()
+        let rpos = ontzip.container.read_u32_le(bam, rec_start + 4).to_i32()
+        let l_read_name = bam[rec_start + 8]
+        let mapq = bam[rec_start + 9]
+        let n_cigar = ontzip.container.read_u16_le(bam, rec_start + 12)
+        let flag = ontzip.container.read_u16_le(bam, rec_start + 14)
+        let l_seq = ontzip.container.read_u32_le(bam, rec_start + 16).to_i32()
+        let next_ref = ontzip.container.read_u32_le(bam, rec_start + 20).to_i32()
+        let next_pos = ontzip.container.read_u32_le(bam, rec_start + 24).to_i32()
+        let tlen = ontzip.container.read_u32_le(bam, rec_start + 28).to_i32()
+        if l_seq < 0 {
+            fail .Invalid { reason: "bam negative seq length" }
+        }
+        let p: u64 = rec_start + 32
+        if l_read_name == 0 || p + l_read_name.to_u64() > rec_end {
+            fail .Truncated
+        }
+        let name_end = p + l_read_name.to_u64() - 1
+        out.push_bytes(bam[p..name_end])
+        p += l_read_name.to_u64()
+        out.push_byte('\t')
+        out.push_u64(flag.to_u64())
+        out.push_byte('\t')
+        if ref_id >= 0 && ref_id.to_u64() < st.refs.len() {
+            out.push_str(st.refs[ref_id.to_u64()])
+        } else {
+            out.push_byte('*')
+        }
+        out.push_byte('\t')
+        if rpos >= 0 {
+            out.push_i64(rpos.to_i64() + 1)
+        } else {
+            out.push_byte('0')
+        }
+        out.push_byte('\t')
+        out.push_u64(mapq.to_u64())
+        out.push_byte('\t')
+        let nc = n_cigar.to_u64()
+        if nc == 0 {
+            out.push_byte('*')
+        } else {
+            if p + nc * 4 > rec_end {
+                fail .Truncated
+            }
+            let ci: u64 = 0
+            while ci < nc {
+                let c = ontzip.container.read_u32_le(bam, p + ci * 4)
+                let op = (c & 15).to_u64()
+                if op >= 10 {
+                    fail .Invalid { reason: "bam cigar op" }
+                }
+                out.push_u64((c >> 4).to_u64())
+                out.push_str(ops[op..op + 1])
+                ci += 1
+            }
+            p += nc * 4
+        }
+        out.push_byte('\t')
+        if next_ref < 0 {
+            out.push_byte('*')
+        } else if next_ref == ref_id {
+            out.push_byte('=')
+        } else if next_ref.to_u64() < st.refs.len() {
+            out.push_str(st.refs[next_ref.to_u64()])
+        } else {
+            out.push_byte('*')
+        }
+        out.push_byte('\t')
+        if next_pos >= 0 {
+            out.push_i64(next_pos.to_i64() + 1)
+        } else {
+            out.push_byte('0')
+        }
+        out.push_byte('\t')
+        out.push_i64(tlen.to_i64())
+        out.push_byte('\t')
+        let ls = l_seq.to_u64()
+        let nb = (ls + 1) / 2
+        if p + nb > rec_end {
+            fail .Truncated
+        }
+        if ls == 0 {
+            out.push_byte('*')
+        } else {
+            let si: u64 = 0
+            while si < ls {
+                let byte = bam[p + si / 2]
+                let code: u64 = if (si & 1) == 0 { (byte >> 4).to_u64() } else { (byte & 15).to_u64() }
+                out.push_str(bases[code..code + 1])
+                si += 1
+            }
+        }
+        p += nb
+        if p + ls > rec_end {
+            fail .Truncated
+        }
+        out.push_byte('\t')
+        if ls == 0 || bam[p] == 0xFF {
+            out.push_byte('*')
+        } else {
+            let qi: u64 = 0
+            while qi < ls {
+                out.push_byte((bam[p + qi].to_u64() + 33).to_u8())
+                qi += 1
+            }
+        }
+        p += ls
+        while p < rec_end {
+            if rec_end - p < 3 {
+                fail .Invalid { reason: "bam aux truncated" }
+            }
+            let t0 = bam[p]
+            let t1 = bam[p + 1]
+            let typ = bam[p + 2]
+            p += 3
+            out.push_byte('\t')
+            out.push_byte(t0)
+            out.push_byte(t1)
+            out.push_byte(':')
+            let sam_typ: u8 = if typ == 'c' || typ == 'C' || typ == 's' || typ == 'S' || typ == 'i' || typ == 'I' { 'i' } else { typ }
+            out.push_byte(sam_typ)
+            out.push_byte(':')
+            p = push_aux_value(bam, typ, p, rec_end, mut out)?
+        }
+        out.push_byte('\n')
+        st.records += 1
+        pos = rec_end
+    }
+}
+
+/// Convert uncompressed BAM bytes to SAM text appended to `out`.
+pub fn bam_to_sam_bytes(bam: [u8], mut out: std.bytes.Bytes) -> (u64, u64, u64) needs { FmtC } fails { ontzip.codec.CodecError } {
+    let st = SamState.new()
+    sam_feed(mut st, bam, true, mut out)?
+    (st.records, st.header_bytes, st.refs.len())
+}
+
+fn sam_write(sink_fd: Option<std.os.Fd>, data: [u8]) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    match sink_fd {
+        .Some(fd) => std.sys.Fs.write_all(fd, data)?,
+        .None => std.sys.Stdio.write_out(data)?,
+    }
+}
+
+/// Convert a BAM file (raw/BGZF) or an ONTZ BAM/BAM2 container to SAM text.
+/// Streams block by block for file inputs; stdin is buffered in memory.
+pub fn bam_to_sam_file(input: str, output: str, ref_path: str) -> BamToSamStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, FmtC, FsxC } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+    let t0 = std.perf.now_ns()
+    let file_output = output != "" && output != "-" && output != "/dev/null"
+    if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
+        fail ontzip.io.UsageError { msg: "input and output are the same file: $input" }
+    }
+    let tmp_path = if file_output {
+        let stamp = std.perf.now_ns()
+        "${output}.tmp.${stamp}"
+    } else {
+        output.clone()
+    }
+    let committed = false
+    defer {
+        if file_output && !committed {
+            fs_unlink(tmp_path)
+        }
+    }
+    let sink_fd: Option<std.os.Fd> = if file_output {
+        .Some(std.sys.Fs.open(tmp_path, std.sys.OpenHow.Truncate)?)
+    } else {
+        .None
+    }
+    defer match sink_fd {
+        .Some(fd) => std.sys.Fs.close_quiet(move fd),
+        .None => (),
+    }
+    let st = SamState.new()
+    let out = std.bytes.Bytes.with_capacity(1_048_576)
+    let bam_bytes: u64 = 0
+    let sam_bytes: u64 = 0
+    if input == "-" || input == "" {
+        let data = std.bytes.Bytes.with_capacity(1_048_576)
+        loop {
+            let n = std.sys.Stdio.read_in(mut data)?
+            if n == 0 { break }
+        }
+        let dv = data.view_of()
+        if dv.len() >= 4 && dv[0] == 'O' && dv[1] == 'N' && dv[2] == 'T' && dv[3] == 'Z' {
+            let idx = ontzip.platform.index.load_index_bytes(dv)?
+            let refs = ontzip.platform.index.load_refs(idx.header.codec, ref_path)?
+            let i: u64 = 0
+            while i < idx.entries.len() {
+                let e = idx.entries[i]
+                let hb = dv[e.offset..e.offset + 40]
+                let bh = ontzip.container.BlockHeader.decode(hb)?
+                let comp = dv[e.offset + 40..e.offset + 40 + e.comp_len.to_u64()]
+                let dec = ontzip.platform.index.decode_payload_at(bh, comp, refs)?
+                bam_bytes += dec.raw.len()
+                out.clear()
+                sam_feed(mut st, dec.raw.view_of(), i == 0, mut out)?
+                sam_write(sink_fd, out.view_of())?
+                sam_bytes += out.len()
+                i += 1
+            }
+        } else {
+            let raw = ontzip.bam.bgzf.decompress_all(dv)?
+            bam_bytes += raw.len()
+            sam_feed(mut st, raw.view_of(), true, mut out)?
+            sam_write(sink_fd, out.view_of())?
+            sam_bytes += out.len()
+        }
+    } else {
+        let src = ontzip.io.Source.open(input)?
+        let peek = std.bytes.Bytes.with_capacity(64)
+        while peek.len() < 60 {
+            let n = try { src.read_more_max(mut peek, 60 - peek.len())? } catch { e => { src.close(); fail e } }
+            if n == 0 { break }
+        }
+        let pv = peek.view_of()
+        if pv.len() >= 4 && pv[0] == 'O' && pv[1] == 'N' && pv[2] == 'T' && pv[3] == 'Z' {
+            src.close()
+            let r = ontzip.platform.index.Reader.open(input, ref_path)?
+            defer r.close()
+            let i: u64 = 0
+            while i < r.entries.len() {
+                let dec = r.decode_block(i)?
+                bam_bytes += dec.raw.len()
+                out.clear()
+                sam_feed(mut st, dec.raw.view_of(), i == 0, mut out)?
+                sam_write(sink_fd, out.view_of())?
+                sam_bytes += out.len()
+                i += 1
+            }
+        } else {
+            let bin = ontzip.bam.stream.BamIn.new(move src)
+            bin.raw.push_bytes(peek.view_of())
+            defer bin.close()
+            let first = true
+            loop {
+                let .Some(blk) = bin.next_block(8_388_608, first)? else { break }
+                bam_bytes += blk.len()
+                out.clear()
+                sam_feed(mut st, blk.view_of(), first, mut out)?
+                sam_write(sink_fd, out.view_of())?
+                sam_bytes += out.len()
+                first = false
+            }
+        }
+    }
+    if file_output {
+        let rc = fs_rename(tmp_path, output)
+        if rc != 0 {
+            fail std.sys.IoError { kind: .Other { code: rc }, path: output.clone() }
+        }
+        committed = true
+    }
+    let t1 = std.perf.now_ns()
+    BamToSamStats {
+        input: input.clone(),
+        output: output.clone(),
+        records: st.records,
+        refs: st.refs.len(),
+        header_bytes: st.header_bytes,
+        bam_bytes: bam_bytes,
+        sam_bytes: sam_bytes,
+        elapsed_ms: (t1 - t0) / 1_000_000,
+    }
+}
+
+/// Convert a POD5 file to ONTR v1 (wraps the native POD5 reader).
+pub fn pod5_to_ontr(in_path: str, out_path: str, stride: u64, limit: u64) -> u64 needs { ontzip.pod5.Pod5C } fails { ontzip.codec.CodecError } {
+    match ontzip.pod5.to_ontr(in_path, out_path, stride, limit) {
+        .Ok(n) => n,
+        .Err(msg) => fail .Invalid { reason: msg },
+    }
+}

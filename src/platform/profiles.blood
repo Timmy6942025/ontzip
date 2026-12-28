@@ -1,0 +1,258 @@
+namespace ontzip.platform.profiles
+
+// Compression profiles: a small, stable, user-facing vocabulary that maps to
+// concrete codec + signal mode + block size choices per input format.
+//
+//   fast     - lowest latency / highest decode throughput, streaming friendly
+//   balanced - default: strong ratio with practical encode/decode speed
+//   max      - smallest output, speed secondary
+//   archive  - max compression + post-encode verification + record index
+
+pub const PROFILE_FAST: u8 = 0
+pub const PROFILE_BALANCED: u8 = 1
+pub const PROFILE_MAX: u8 = 2
+pub const PROFILE_ARCHIVE: u8 = 3
+pub const PROFILE_NONE: u8 = 255
+
+pub fn profile_from_name(name: str) -> Option<u8> {
+    if name == "fast" {
+        .Some(PROFILE_FAST)
+    } else if name == "balanced" || name == "default" {
+        .Some(PROFILE_BALANCED)
+    } else if name == "max" {
+        .Some(PROFILE_MAX)
+    } else if name == "archive" {
+        .Some(PROFILE_ARCHIVE)
+    } else {
+        .None
+    }
+}
+
+pub fn profile_name(p: u8) -> str {
+    if p == PROFILE_FAST {
+        "fast"
+    } else if p == PROFILE_BALANCED {
+        "balanced"
+    } else if p == PROFILE_MAX {
+        "max"
+    } else if p == PROFILE_ARCHIVE {
+        "archive"
+    } else if p == PROFILE_NONE {
+        "default"
+    } else {
+        "unknown"
+    }
+}
+
+pub fn profile_description(p: u8) -> str {
+    if p == PROFILE_FAST {
+        "lowest latency and highest decode throughput; streaming friendly"
+    } else if p == PROFILE_BALANCED {
+        "default: strong ratio with practical encode/decode speed"
+    } else if p == PROFILE_MAX {
+        "smallest output; speed secondary"
+    } else if p == PROFILE_ARCHIVE {
+        "max compression plus post-encode verification and record index"
+    } else if p == PROFILE_NONE {
+        "legacy defaults: auto codec, fast signal mode, 8 MiB blocks"
+    } else {
+        "unknown profile"
+    }
+}
+
+/// Concrete encoder plan for one (profile, format) pair.
+@derive(Copy, Eq)
+pub struct Plan {
+    pub profile: u8
+    pub format: u8
+    pub codec: u8
+    pub signal_mode: u8
+    pub block_size: u32
+    pub threads: u64
+    pub verify_after_encode: bool
+    pub build_record_index: bool
+}
+
+fn plan(profile: u8, format: u8, codec: u8, signal_mode: u8, block_size: u32, threads: u64) -> Plan {
+    Plan {
+        profile: profile,
+        format: format,
+        codec: codec,
+        signal_mode: signal_mode,
+        block_size: block_size,
+        threads: threads,
+        verify_after_encode: profile == PROFILE_ARCHIVE,
+        build_record_index: profile == PROFILE_ARCHIVE,
+    }
+}
+
+/// Resolve a profile to a concrete codec plan for the detected input format.
+/// `has_ref` selects reference-guided variants where they exist (BAM/BAM2/FASTQ).
+pub fn resolve(profile: u8, format: u8, has_ref: bool, threads_in: u64) -> Plan {
+    let threads = if threads_in == 0 { 4 } else { threads_in }
+    if profile == PROFILE_NONE {
+        // Legacy root defaults: auto codec, fast signal mode, 8 MiB blocks.
+        return plan(profile, format, ontzip.codec.CODEC_AUTO, ontzip.codec.SIGNAL_MODE_FAST, ontzip.container.DEFAULT_BLOCK_SIZE, threads)
+    }
+    if format == ontzip.codec.FORMAT_ONTR {
+        if profile == PROFILE_FAST {
+            // SFSH rANS: 57.36 MB on signal_subset, 602-704 MB/s 1T, 2.6-2.9 GB/s 8T, 2 MiB blocks.
+            plan(profile, format, ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_SPEED, 2_097_152, threads)
+        } else if profile == PROFILE_BALANCED {
+            // SCM3 8 MiB: 56.31 MB, 166 MB/s 1T decode, 17 blocks on signal_subset.
+            plan(profile, format, ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_SCM3, 8_388_608, threads)
+        } else {
+            // SCM2 64 MiB: 56.09 MB, 209 MB/s 1T decode (same bytes as SCM3 64M, faster decode).
+            plan(profile, format, ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_SCM2, 67_108_864, threads)
+        }
+    } else if format == ontzip.codec.FORMAT_FASTQ {
+        if profile == PROFILE_FAST {
+            // FQZ1 8 MiB: 87.70 MB, 424 MB/s 1T decode, 26.5 MB RSS.
+            plan(profile, format, ontzip.codec.CODEC_FASTQ, ontzip.codec.SIGNAL_MODE_FAST, 8_388_608, threads)
+        } else if profile == PROFILE_BALANCED {
+            // FQZ4 v2 32 MiB: 86.71 MB, ~102 MB/s decode.
+            plan(profile, format, ontzip.codec.CODEC_FASTQ, ontzip.codec.SIGNAL_MODE_FAST, 33_554_432, threads)
+        } else {
+            // FQZ4 v2 64 MiB: 84.3 MB container (84.03 MB single-block), ~99 MB/s decode.
+            plan(profile, format, ontzip.codec.CODEC_FASTQ, ontzip.codec.SIGNAL_MODE_FAST, 67_108_864, threads)
+        }
+    } else if format == ontzip.codec.FORMAT_BAM {
+        if profile == PROFILE_FAST {
+            // BAMZ v1 rANS 32 MiB: 109.75 MB tumor --ref, 222 MB/s 1T / 570 MB/s 4T decode.
+            plan(profile, format, ontzip.codec.CODEC_BAM, ontzip.codec.SIGNAL_MODE_MAX, 33_554_432, threads)
+        } else if profile == PROFILE_BALANCED {
+            // BAMZ v1 rANS 16 MiB: finer random-access granularity, ~2% larger.
+            plan(profile, format, ontzip.codec.CODEC_BAM, ontzip.codec.SIGNAL_MODE_MAX, 16_777_216, threads)
+        } else {
+            // BAMZ v2 32 MiB: 96.24 MB tumor --ref (-12.67% vs CRAM v3.1), slow (~0.4 MB/s 1T).
+            plan(profile, format, ontzip.codec.CODEC_BAM2, ontzip.codec.SIGNAL_MODE_MAX, 33_554_432, threads)
+        }
+    } else if format == ontzip.codec.FORMAT_VCF {
+        if profile == PROFILE_FAST {
+            plan(profile, format, ontzip.codec.CODEC_VCF, ontzip.codec.SIGNAL_MODE_MAX, 8_388_608, threads)
+        } else if profile == PROFILE_BALANCED {
+            plan(profile, format, ontzip.codec.CODEC_VCF, ontzip.codec.SIGNAL_MODE_MAX, 33_554_432, threads)
+        } else {
+            plan(profile, format, ontzip.codec.CODEC_VCF, ontzip.codec.SIGNAL_MODE_MAX, 67_108_864, threads)
+        }
+    } else if format == ontzip.codec.FORMAT_BED {
+        if profile == PROFILE_FAST {
+            plan(profile, format, ontzip.codec.CODEC_BED, ontzip.codec.SIGNAL_MODE_FAST, 8_388_608, threads)
+        } else if profile == PROFILE_BALANCED {
+            plan(profile, format, ontzip.codec.CODEC_BED, ontzip.codec.SIGNAL_MODE_FAST, 33_554_432, threads)
+        } else {
+            plan(profile, format, ontzip.codec.CODEC_BED, ontzip.codec.SIGNAL_MODE_FAST, 67_108_864, threads)
+        }
+    } else if format == ontzip.codec.FORMAT_POD5 {
+        if profile == PROFILE_FAST {
+            // Native POD5 with SDW1 dwell signal: 525.7 MB plasmid (auto default).
+            plan(profile, format, ontzip.codec.CODEC_POD5, ontzip.codec.SIGNAL_MODE_FAST, 8_388_608, threads)
+        } else if profile == PROFILE_BALANCED {
+            // Native POD5 with SCM3 8 MiB: 511.72 MB plasmid, 91 blocks.
+            plan(profile, format, ontzip.codec.CODEC_POD5, ontzip.codec.SIGNAL_MODE_MAX, 8_388_608, threads)
+        } else {
+            // Native POD5 with SCM3 64 MiB: smallest, 10 blocks on chrom_acc_576.
+            plan(profile, format, ontzip.codec.CODEC_POD5, ontzip.codec.SIGNAL_MODE_MAX, 67_108_864, threads)
+        }
+    } else {
+        // Generic bytes: DELTA with STORE fallback (auto).
+        if profile == PROFILE_FAST {
+            plan(profile, format, ontzip.codec.CODEC_AUTO, ontzip.codec.SIGNAL_MODE_FAST, 8_388_608, threads)
+        } else if profile == PROFILE_BALANCED {
+            plan(profile, format, ontzip.codec.CODEC_AUTO, ontzip.codec.SIGNAL_MODE_FAST, 16_777_216, threads)
+        } else {
+            plan(profile, format, ontzip.codec.CODEC_AUTO, ontzip.codec.SIGNAL_MODE_FAST, 33_554_432, threads)
+        }
+    }
+}
+
+@derive(std.Json)
+pub struct ProfileRow {
+    pub profile: str
+    pub description: str
+    pub format: str
+    pub codec: str
+    pub signal_mode: str
+    pub block_size: u32
+    pub verify_after_encode: bool
+    pub build_record_index: bool
+}
+
+fn format_label(f: u8) -> str {
+    if f == ontzip.codec.FORMAT_ONTR {
+        "ontr"
+    } else if f == ontzip.codec.FORMAT_FASTQ {
+        "fastq"
+    } else if f == ontzip.codec.FORMAT_BAM {
+        "bam"
+    } else if f == ontzip.codec.FORMAT_VCF {
+        "vcf"
+    } else if f == ontzip.codec.FORMAT_POD5 {
+        "pod5"
+    } else if f == ontzip.codec.FORMAT_BED {
+        "bed"
+    } else {
+        "generic"
+    }
+}
+
+fn plan_codec_name(p: Plan) -> str {
+    if p.codec == ontzip.codec.CODEC_SIGNAL {
+        if p.signal_mode == ontzip.codec.SIGNAL_MODE_SPEED {
+            "signal-speed"
+        } else if p.signal_mode == ontzip.codec.SIGNAL_MODE_SCM3 {
+            "signal-scm3"
+        } else if p.signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
+            "signal-scm2"
+        } else {
+            "signal"
+        }
+    } else if p.codec == ontzip.codec.CODEC_FASTQ {
+        "fastq"
+    } else if p.codec == ontzip.codec.CODEC_BAM {
+        "bam"
+    } else if p.codec == ontzip.codec.CODEC_BAM2 {
+        "bam2"
+    } else if p.codec == ontzip.codec.CODEC_VCF {
+        "vcf"
+    } else if p.codec == ontzip.codec.CODEC_POD5 {
+        "pod5"
+    } else if p.codec == ontzip.codec.CODEC_BED {
+        "bed"
+    } else if p.codec == ontzip.codec.CODEC_AUTO {
+        "auto"
+    } else {
+        ontzip.codec.codec_name(p.codec)
+    }
+}
+
+/// Full profile matrix as JSON-ready rows (4 profiles x 6 formats).
+pub fn matrix() -> Vec<ProfileRow> {
+    let rows = Vec.new()
+    let formats = [
+        ontzip.codec.FORMAT_ONTR,
+        ontzip.codec.FORMAT_FASTQ,
+        ontzip.codec.FORMAT_BAM,
+        ontzip.codec.FORMAT_VCF,
+        ontzip.codec.FORMAT_POD5,
+        ontzip.codec.FORMAT_GENERIC,
+    ]
+    for pi in 0..4u64 {
+        let prof = pi.to_u8()
+        for fi in 0..formats.len() {
+            let fmt = formats[fi]
+            let p = resolve(prof, fmt, false, 4)
+            rows.push(ProfileRow {
+                profile: profile_name(prof),
+                description: profile_description(prof),
+                format: format_label(fmt),
+                codec: plan_codec_name(p),
+                signal_mode: ontzip.codec.signal_mode_name(p.signal_mode),
+                block_size: p.block_size,
+                verify_after_encode: p.verify_after_encode,
+                build_record_index: p.build_record_index,
+            })
+        }
+    }
+    rows
+}
