@@ -1,0 +1,1065 @@
+=== 2026-12-27T21:01:12Z suite signal ===
+== suite signal ==
+flac-8                               signal_raw     59,259,707 B  enc   105.5 MB/s  dec   555.2 MB/s  PASS
+zstd-3                               signal_raw     81,450,369 B  enc   195.9 MB/s  dec   833.6 MB/s  PASS
+zstd-19                              signal_raw     72,118,275 B  enc     1.3 MB/s  dec   236.7 MB/s  PASS
+zstd-22                              signal_raw     71,042,005 B  enc     0.8 MB/s  dec   422.8 MB/s  PASS
+zstd-19-t4                           signal_raw     72,118,275 B  enc     3.8 MB/s  dec   415.0 MB/s  PASS
+gzip-9                               signal_raw     85,876,641 B  enc    26.6 MB/s  dec   562.5 MB/s  PASS
+bgzip-9                              signal_raw     84,730,503 B  enc    24.7 MB/s  dec   725.0 MB/s  PASS
+bgzip-9-t4                           signal_raw     84,730,503 B  enc    99.5 MB/s  dec   717.8 MB/s  PASS
+ontz-signal-8m-t1                    signal_ontr    56,273,581 B  enc    86.2 MB/s  dec    90.2 MB/s  PASS
+ontz-signal-8m-t4                    signal_ontr    56,273,581 B  enc    86.9 MB/s  dec    85.8 MB/s  PASS
+ontz-signal-64m-t1                   signal_ontr    56,092,001 B  enc    21.5 MB/s  dec   171.4 MB/s  PASS
+ontz-signal-64m-t4                   signal_ontr    56,092,001 B  enc    21.6 MB/s  dec   141.1 MB/s  PASS
+ontz-auto-8m-t1                      signal_ontr    56,818,260 B  enc   171.1 MB/s  dec   380.5 MB/s  PASS
+ontz-auto-8m-t4                      signal_ontr    56,818,260 B  enc   116.2 MB/s  dec   326.5 MB/s  PASS
+ontz-speed-2m-t1                     signal_ontr    57,484,252 B  enc   155.4 MB/s  dec   406.4 MB/s  PASS
+ontz-speed-2m-t4                     signal_ontr    57,484,252 B  enc   158.7 MB/s  dec   390.5 MB/s  PASS
+ontz-speed-2m-t8                     signal_ontr    57,484,252 B  enc   125.8 MB/s  dec   392.7 MB/s  PASS
+ontz-scm3-64m-t1                     signal_ontr    56,092,001 B  enc    12.1 MB/s  dec    92.5 MB/s  PASS
+ontz-scm3-64m-t4                     signal_ontr    56,092,001 B  enc    12.3 MB/s  dec   123.8 MB/s  PASS
+ontz-scm2-64m-t4                     signal_ontr    56,092,001 B  enc    22.2 MB/s  dec   121.9 MB/s  PASS
+=== 2026-12-27T21:08:00Z suite pod5 ===
+== suite pod5 ==
+Python(32880) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(32887) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(32890) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(33008) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(33015) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(33018) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(33133) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(33185) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(33187) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(34262) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(34315) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(34404) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(34761) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(34950) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(34990) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(35059) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(36513) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(36525) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(36530) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(37630) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(37882) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(37951) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(38333) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(38400) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(38501) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(39122) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(40722) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(42320) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(43658) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(43712) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(43840) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(43845) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+vbz-chrom                            pod5_chrom    244,780,185 B  enc   264.8 MB/s  dec    75.3 MB/s  PASS
+flac-8-chrom                         pod5_chrom    242,558,776 B  enc    50.2 MB/s  dec   387.3 MB/s  PASS
+gzip-9-chrom                         pod5_chrom    351,861,294 B  enc    13.2 MB/s  dec   350.5 MB/s  PASS
+bgzip-9-chrom                        pod5_chrom    347,327,439 B  enc    12.1 MB/s  dec   421.2 MB/s  PASS
+zstd-19-chrom                        pod5_chrom    295,059,107 B  enc     1.0 MB/s  dec   414.7 MB/s  PASS
+ontz-pod5-scm3-8m-t4-chrom           pod5_chrom    230,175,242 B  enc    36.8 MB/s  dec   205.2 MB/s  PASS
+ontz-pod5-scm3-64m-t4-chrom          pod5_chrom    229,329,414 B  enc    13.9 MB/s  dec   232.9 MB/s  PASS
+ontz-pod5-scm3-8m-t1-chrom           pod5_chrom    230,175,242 B  enc     9.1 MB/s  dec    71.8 MB/s  PASS
+vbz-plasmid                          pod5_plasmid  553,997,927 B  enc   228.6 MB/s  dec   205.1 MB/s  PASS
+flac-8-plasmid                       pod5_plasmid  553,602,435 B  enc    54.4 MB/s  dec   338.2 MB/s  PASS
+gzip-9-plasmid                       pod5_plasmid  712,240,864 B  enc    11.1 MB/s  dec   622.7 MB/s  PASS
+bgzip-9-plasmid                      pod5_plasmid  698,875,126 B  enc    17.7 MB/s  dec   573.4 MB/s  PASS
+ontz-pod5-scm3-8m-t4-plasmid         pod5_plasmid  511,722,541 B  enc    51.6 MB/s  dec   263.7 MB/s  PASS
+ontz-pod5-scm3-64m-t4-plasmid        pod5_plasmid  514,518,926 B  enc    23.7 MB/s  dec   197.2 MB/s  PASS
+ontz-pod5-scm3-8m-t1-plasmid         pod5_plasmid  511,722,541 B  enc    27.6 MB/s  dec   138.3 MB/s  PASS
+=== 2026-12-27T21:29:16Z suite fast5-slow5 ===
+== suite fast5-slow5 ==
+=== 2026-12-27T21:32:20Z suite fast5-slow5 ===
+== suite fast5-slow5 ==
+fast5-h5py-read-real                 fast5_real    149,411,680 B  enc       - MB/s  dec   155.3 MB/s  PASS
+slow5-f2s-zstd-svbzd-t4-real         fast5_real     97,491,274 B  enc   307.0 MB/s  dec    23.3 MB/s  PASS
+slow5-f2s-zstd-exzd-t4-real          fast5_real     97,463,774 B  enc   119.0 MB/s  dec    25.3 MB/s  PASS
+slow5-f2s-zlib-svbzd-t4-real         fast5_real    103,360,059 B  enc    45.9 MB/s  dec    24.9 MB/s  PASS
+slow5-f2s-zstd-svbzd-t1-real         fast5_real     97,491,274 B  enc    96.1 MB/s  dec    57.5 MB/s  PASS
+slow5-view-t1-real                   fast5_real     97,491,274 B  enc       - MB/s  dec    54.4 MB/s  PASS
+slow5-view-t4-real                   fast5_real     97,491,274 B  enc       - MB/s  dec    24.1 MB/s  PASS
+slow5-view-t8-real                   fast5_real     97,491,274 B  enc       - MB/s  dec    20.2 MB/s  PASS
+fast5-h5py-read-chrom                fast5_chrom   264,721,243 B  enc       - MB/s  dec   332.4 MB/s  PASS
+fast5-h5repack-gzip9-chrom           fast5_chrom   366,691,996 B  enc    21.7 MB/s  dec   188.0 MB/s  PASS
+fast5-h5repack-shuf-gzip9-chrom      fast5_chrom   306,769,640 B  enc     4.1 MB/s  dec   149.6 MB/s  PASS
+slow5-f2s-zstd-svbzd-t4-chrom        fast5_chrom   245,909,207 B  enc   214.5 MB/s  dec    25.2 MB/s  PASS
+slow5-f2s-zstd-exzd-t4-chrom         fast5_chrom   239,598,232 B  enc   295.2 MB/s  dec    26.7 MB/s  PASS
+slow5-f2s-zlib-svbzd-t4-chrom        fast5_chrom   248,059,279 B  enc    26.1 MB/s  dec    28.4 MB/s  PASS
+slow5-f2s-zstd-svbzd-t1-chrom        fast5_chrom   245,909,207 B  enc   215.7 MB/s  dec    27.5 MB/s  PASS
+slow5-view-t1-chrom                  fast5_chrom   245,909,207 B  enc       - MB/s  dec    30.3 MB/s  PASS
+slow5-view-t4-chrom                  fast5_chrom   245,909,207 B  enc       - MB/s  dec    29.4 MB/s  PASS
+slow5-view-t8-chrom                  fast5_chrom   245,909,207 B  enc       - MB/s  dec    27.1 MB/s  PASS
+=== 2026-12-27T21:41:15Z suite random-access ===
+[
+ {
+  "kind": "cram-vs-bam",
+  "corpus": "bam_tumor",
+  "region": "chr20:1000000-2000000",
+  "cram": {
+   "bytes": 109820201,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_tumor.cram",
+     "chr20:1000000-2000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.021363208000366285,
+    "cpu_s": 0.014521,
+    "maxrss_bytes": 15876096,
+    "stdout_bytes": 3,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_tumor.cram"
+    ],
+    "rc": 0,
+    "wall_s": 0.03597995800009812,
+    "cpu_s": 0.030821,
+    "maxrss_bytes": 102776832,
+    "stdout_bytes": 6,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 1.6842020168263692
+  },
+  "bam": {
+   "bytes": 207601904,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_tumor.bam",
+     "chr20:1000000-2000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.012150999999903433,
+    "cpu_s": 0.009656999999999999,
+    "maxrss_bytes": 6914048,
+    "stdout_bytes": 3,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_tumor.bam"
+    ],
+    "rc": 0,
+    "wall_s": 0.7507819580005162,
+    "cpu_s": 0.672381,
+    "maxrss_bytes": 6782976,
+    "stdout_bytes": 6,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 61.787668340587835
+  },
+  "reads": null,
+  "timestamp": "2026-12-27T21:41:19Z"
+ },
+ {
+  "kind": "cram-vs-bam",
+  "corpus": "bam_tumor",
+  "region": "chr20:10000000-11000000",
+  "cram": {
+   "bytes": 109820201,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_tumor.cram",
+     "chr20:10000000-11000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.018302500000572763,
+    "cpu_s": 0.013191999999999999,
+    "maxrss_bytes": 15908864,
+    "stdout_bytes": 3,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_tumor.cram"
+    ],
+    "rc": 0,
+    "wall_s": 0.03597995800009812,
+    "cpu_s": 0.030821,
+    "maxrss_bytes": 102776832,
+    "stdout_bytes": 6,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 1.96584936478471
+  },
+  "bam": {
+   "bytes": 207601904,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_tumor.bam",
+     "chr20:10000000-11000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.013219458000094164,
+    "cpu_s": 0.009311999999999999,
+    "maxrss_bytes": 6946816,
+    "stdout_bytes": 3,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_tumor.bam"
+    ],
+    "rc": 0,
+    "wall_s": 0.7507819580005162,
+    "cpu_s": 0.672381,
+    "maxrss_bytes": 6782976,
+    "stdout_bytes": 6,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 56.79370198045701
+  },
+  "reads": null,
+  "timestamp": "2026-12-27T21:41:19Z"
+ },
+ {
+  "kind": "cram-vs-bam",
+  "corpus": "bam_tumor",
+  "region": "chr20:30000000-31000000",
+  "cram": {
+   "bytes": 109820201,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_tumor.cram",
+     "chr20:30000000-31000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.0218408749997252,
+    "cpu_s": 0.018704,
+    "maxrss_bytes": 15777792,
+    "stdout_bytes": 3,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_tumor.cram"
+    ],
+    "rc": 0,
+    "wall_s": 0.03597995800009812,
+    "cpu_s": 0.030821,
+    "maxrss_bytes": 102776832,
+    "stdout_bytes": 6,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 1.6473679740647211
+  },
+  "bam": {
+   "bytes": 207601904,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_tumor.bam",
+     "chr20:30000000-31000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.009208624999700987,
+    "cpu_s": 0.005655,
+    "maxrss_bytes": 6930432,
+    "stdout_bytes": 3,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_tumor.bam"
+    ],
+    "rc": 0,
+    "wall_s": 0.7507819580005162,
+    "cpu_s": 0.672381,
+    "maxrss_bytes": 6782976,
+    "stdout_bytes": 6,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 81.53029991175607
+  },
+  "reads": null,
+  "timestamp": "2026-12-27T21:41:19Z"
+ },
+ {
+  "kind": "cram-vs-bam",
+  "corpus": "bam_normal",
+  "region": "chr20:1000000-2000000",
+  "cram": {
+   "bytes": 48047006,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_normal.cram",
+     "chr20:1000000-2000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.013412207999863313,
+    "cpu_s": 0.008975,
+    "maxrss_bytes": 10665984,
+    "stdout_bytes": 2,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_normal.cram"
+    ],
+    "rc": 0,
+    "wall_s": 0.025510625000606524,
+    "cpu_s": 0.021032000000000002,
+    "maxrss_bytes": 64192512,
+    "stdout_bytes": 5,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 1.9020451368534181
+  },
+  "bam": {
+   "bytes": 90012452,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_normal.bam",
+     "chr20:1000000-2000000"
+    ],
+    "rc": 1,
+    "wall_s": 0.021259584000290488,
+    "cpu_s": 0.01019,
+    "maxrss_bytes": 6586368,
+    "stdout_bytes": 0,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_normal.bam"
+    ],
+    "rc": 0,
+    "wall_s": 0.2901998329998605,
+    "cpu_s": 0.28607599999999994,
+    "maxrss_bytes": 6930432,
+    "stdout_bytes": 5,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 13.65030628049426
+  },
+  "reads": null,
+  "timestamp": "2026-12-27T21:41:21Z"
+ },
+ {
+  "kind": "cram-vs-bam",
+  "corpus": "bam_normal",
+  "region": "chr20:10000000-11000000",
+  "cram": {
+   "bytes": 48047006,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_normal.cram",
+     "chr20:10000000-11000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.015452999999979511,
+    "cpu_s": 0.011782,
+    "maxrss_bytes": 10747904,
+    "stdout_bytes": 2,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/chr20.fna",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_normal.cram"
+    ],
+    "rc": 0,
+    "wall_s": 0.025510625000606524,
+    "cpu_s": 0.021032000000000002,
+    "maxrss_bytes": 64192512,
+    "stdout_bytes": 5,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 1.6508525852999643
+  },
+  "bam": {
+   "bytes": 90012452,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_normal.bam",
+     "chr20:10000000-11000000"
+    ],
+    "rc": 1,
+    "wall_s": 0.012695915999756835,
+    "cpu_s": 0.008251999999999999,
+    "maxrss_bytes": 6569984,
+    "stdout_bytes": 0,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo_normal.bam"
+    ],
+    "rc": 0,
+    "wall_s": 0.2901998329998605,
+    "cpu_s": 0.28607599999999994,
+    "maxrss_bytes": 6930432,
+    "stdout_bytes": 5,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 22.85773102196161
+  },
+  "reads": null,
+  "timestamp": "2026-12-27T21:41:21Z"
+ },
+ {
+  "kind": "cram-vs-bam",
+  "corpus": "bam_demo",
+  "region": "chr20:1000000-2000000",
+  "cram": {
+   "bytes": 53694961,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/demo.fasta",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_demo.cram",
+     "chr20:1000000-2000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.01997833299992635,
+    "cpu_s": 0.015598,
+    "maxrss_bytes": 18120704,
+    "stdout_bytes": 2,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/demo.fasta",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_demo.cram"
+    ],
+    "rc": 0,
+    "wall_s": 0.024145625000528526,
+    "cpu_s": 0.020756999999999998,
+    "maxrss_bytes": 55050240,
+    "stdout_bytes": 5,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 1.2085905766320713
+  },
+  "bam": {
+   "bytes": 69977139,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo.bam",
+     "chr20:1000000-2000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.027906374999474792,
+    "cpu_s": 0.021349,
+    "maxrss_bytes": 7782400,
+    "stdout_bytes": 2,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo.bam"
+    ],
+    "rc": 0,
+    "wall_s": 0.22620350000033795,
+    "cpu_s": 0.22195,
+    "maxrss_bytes": 7258112,
+    "stdout_bytes": 5,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 8.1058001981481
+  },
+  "reads": null,
+  "timestamp": "2026-12-27T21:41:23Z"
+ },
+ {
+  "kind": "cram-vs-bam",
+  "corpus": "bam_demo",
+  "region": "chr6:1000000-2000000",
+  "cram": {
+   "bytes": 53694961,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/demo.fasta",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_demo.cram",
+     "chr6:1000000-2000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.02111312499982887,
+    "cpu_s": 0.015844,
+    "maxrss_bytes": 19316736,
+    "stdout_bytes": 2,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-T",
+     "<repo>/corpora/wave2/demo.fasta",
+     "-c",
+     "/tmp/ontzip-tools/bench-tmp/ra_demo.cram"
+    ],
+    "rc": 0,
+    "wall_s": 0.024145625000528526,
+    "cpu_s": 0.020756999999999998,
+    "maxrss_bytes": 55050240,
+    "stdout_bytes": 5,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 1.1436310352316028
+  },
+  "bam": {
+   "bytes": 69977139,
+   "query": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo.bam",
+     "chr6:1000000-2000000"
+    ],
+    "rc": 0,
+    "wall_s": 0.027382958999623952,
+    "cpu_s": 0.023511,
+    "maxrss_bytes": 7766016,
+    "stdout_bytes": 2,
+    "stdout_sha256": null
+   },
+   "full_scan": {
+    "argv": [
+     "samtools",
+     "view",
+     "-c",
+     "<repo>/corpora/wave2/demo.bam"
+    ],
+    "rc": 0,
+    "wall_s": 0.22620350000033795,
+    "cpu_s": 0.22195,
+    "maxrss_bytes": 7258112,
+    "stdout_bytes": 5,
+    "stdout_sha256": null
+   },
+   "speedup_vs_full": 8.260739827403036
+  },
+  "reads": null,
+  "timestamp": "2026-12-27T21:41:24Z"
+ },
+ {
+  "kind": "blow5-index-get",
+  "corpus": "fast5_chrom",
+  "file": "/tmp/ontzip-tools/bench-tmp/ra_chrom.blow5",
+  "file_bytes": 245909207,
+  "index_bytes": 52236,
+  "index_rc": 0,
+  "n_ids": 6,
+  "ids": [
+   "000b856a-3f3a-4344-8be9-3defa8d00ed0",
+   "1d329a34-41ef-4070-9ce1-f49b4264b9a0",
+   "3e498d7a-3075-492d-a1d0-a2c8c756a2c5",
+   "7f906b0a-43e2-40c4-8915-e05e76f7a197",
+   "c00d98f9-180e-4292-97d2-9548991a88d4",
+   "ffa779f0-f5a0-4eb2-ac7c-4003838620ed"
+  ],
+  "get_with_index": {
+   "argv": [
+    "~/.local/ontzip-tools/bin/slow5tools",
+    "get",
+    "/tmp/ontzip-tools/bench-tmp/ra_chrom.blow5",
+    "-l",
+    "/tmp/ontzip-tools/bench-tmp/ra_ids.txt",
+    "-o",
+    "/dev/null"
+   ],
+   "rc": 1,
+   "wall_s": 0.012229750000187778,
+   "cpu_s": 0.00901,
+   "maxrss_bytes": 2293760,
+   "stdout_bytes": 0,
+   "stdout_sha256": null
+  },
+  "get_without_index": {
+   "argv": [
+    "~/.local/ontzip-tools/bin/slow5tools",
+    "get",
+    "/tmp/ontzip-tools/bench-tmp/ra_chrom.blow5",
+    "-l",
+    "/tmp/ontzip-tools/bench-tmp/ra_ids.txt",
+    "-o",
+    "/dev/null"
+   ],
+   "rc": 1,
+   "wall_s": 0.00821929099947738,
+   "cpu_s": 0.005689,
+   "maxrss_bytes": 2293760,
+   "stdout_bytes": 0,
+   "stdout_sha256": null
+  },
+  "full_view": {
+   "argv": [
+    "~/.local/ontzip-tools/bin/slow5tools",
+    "view",
+    "/tmp/ontzip-tools/bench-tmp/ra_chrom.blow5",
+    "-t",
+    "1"
+   ],
+   "rc": 0,
+   "wall_s": 16.648023333999845,
+   "cpu_s": 11.893139999999999,
+   "maxrss_bytes": 1030602752,
+   "stdout_bytes": null,
+   "stdout_sha256": null
+  },
+  "speedup_vs_full": 1361.2725798764675,
+  "speedup_vs_noidx": 0.672073509217374,
+  "timestamp": "2026-12-27T21:41:43Z"
+ },
+ {
+  "kind": "bed-tabix",
+  "corpus": "bed_giab",
+  "region": "chr20:1000000-2000000",
+  "gz_bytes": 33064966,
+  "tbi_bytes": 1471670,
+  "query": {
+   "argv": [
+    "tabix",
+    "/tmp/ontzip-tools/bench-tmp/ra_giab.bed.gz",
+    "chr20:1000000-2000000"
+   ],
+   "rc": 0,
+   "wall_s": 0.022754250000616594,
+   "cpu_s": 0.01645,
+   "maxrss_bytes": 18464768,
+   "stdout_bytes": 65987,
+   "stdout_sha256": null
+  },
+  "full_scan": {
+   "argv": [
+    "bgzip",
+    "-dc",
+    "/tmp/ontzip-tools/bench-tmp/ra_giab.bed.gz"
+   ],
+   "rc": 0,
+   "wall_s": 0.15275370800009114,
+   "cpu_s": 0.130912,
+   "maxrss_bytes": 6193152,
+   "stdout_bytes": null,
+   "stdout_sha256": null
+  },
+  "speedup_vs_full": 6.713194589843735,
+  "timestamp": "2026-12-27T21:41:53Z"
+ },
+ {
+  "kind": "bed-tabix",
+  "corpus": "bed_giab",
+  "region": "chr1:1000000-2000000",
+  "gz_bytes": 33064966,
+  "tbi_bytes": 1471670,
+  "query": {
+   "argv": [
+    "tabix",
+    "/tmp/ontzip-tools/bench-tmp/ra_giab.bed.gz",
+    "chr1:1000000-2000000"
+   ],
+   "rc": 0,
+   "wall_s": 0.02377474999957485,
+   "cpu_s": 0.020143,
+   "maxrss_bytes": 18481152,
+   "stdout_bytes": 54043,
+   "stdout_sha256": null
+  },
+  "full_scan": {
+   "argv": [
+    "bgzip",
+    "-dc",
+    "/tmp/ontzip-tools/bench-tmp/ra_giab.bed.gz"
+   ],
+   "rc": 0,
+   "wall_s": 0.15275370800009114,
+   "cpu_s": 0.130912,
+   "maxrss_bytes": 6193152,
+   "stdout_bytes": null,
+   "stdout_sha256": null
+  },
+  "speedup_vs_full": 6.425039506317532,
+  "timestamp": "2026-12-27T21:41:53Z"
+ },
+ {
+  "kind": "bed-tabix",
+  "corpus": "bed_trf",
+  "region": "chr1:1000000-2000000",
+  "gz_bytes": 1872615,
+  "tbi_bytes": 816599,
+  "query": {
+   "argv": [
+    "tabix",
+    "/tmp/ontzip-tools/bench-tmp/ra_trf.bed.gz",
+    "chr1:1000000-2000000"
+   ],
+   "rc": 0,
+   "wall_s": 0.01715137499923003,
+   "cpu_s": 0.013839999999999998,
+   "maxrss_bytes": 15450112,
+   "stdout_bytes": 7623,
+   "stdout_sha256": null
+  },
+  "full_scan": {
+   "argv": [
+    "bgzip",
+    "-dc",
+    "/tmp/ontzip-tools/bench-tmp/ra_trf.bed.gz"
+   ],
+   "rc": 0,
+   "wall_s": 0.012979125000128988,
+   "cpu_s": 0.010186,
+   "maxrss_bytes": 6193152,
+   "stdout_bytes": null,
+   "stdout_sha256": null
+  },
+  "speedup_vs_full": 0.7567396200428045,
+  "timestamp": "2026-12-27T21:41:53Z"
+ },
+ {
+  "kind": "bed-tabix",
+  "corpus": "bed_trf",
+  "region": "chr20:1000000-2000000",
+  "gz_bytes": 1872615,
+  "tbi_bytes": 816599,
+  "query": {
+   "argv": [
+    "tabix",
+    "/tmp/ontzip-tools/bench-tmp/ra_trf.bed.gz",
+    "chr20:1000000-2000000"
+   ],
+   "rc": 0,
+   "wall_s": 0.021485666999979003,
+   "cpu_s": 0.018271,
+   "maxrss_bytes": 15843328,
+   "stdout_bytes": 1606,
+   "stdout_sha256": null
+  },
+  "full_scan": {
+   "argv": [
+    "bgzip",
+    "-dc",
+    "/tmp/ontzip-tools/bench-tmp/ra_trf.bed.gz"
+   ],
+   "rc": 0,
+   "wall_s": 0.012979125000128988,
+   "cpu_s": 0.010186,
+   "maxrss_bytes": 6193152,
+   "stdout_bytes": null,
+   "stdout_sha256": null
+  },
+  "speedup_vs_full": 0.6040829451625436,
+  "timestamp": "2026-12-27T21:41:53Z"
+ },
+ {
+  "kind": "vcf-tabix",
+  "corpus": "vcf_giab",
+  "region": "chr20:1000000-2000000",
+  "gz_bytes": 102304634,
+  "tbi_bytes": 1570881,
+  "query": {
+   "argv": [
+    "tabix",
+    "<repo>/corpora/wave2/giab_hg001_happy.vcf.gz",
+    "chr20:1000000-2000000"
+   ],
+   "rc": 0,
+   "wall_s": 0.02526333399964642,
+   "cpu_s": 0.021785,
+   "maxrss_bytes": 19202048,
+   "stdout_bytes": 510648,
+   "stdout_sha256": null
+  },
+  "full_scan": {
+   "argv": [
+    "bgzip",
+    "-dc",
+    "<repo>/corpora/wave2/giab_hg001_happy.vcf.gz"
+   ],
+   "rc": 0,
+   "wall_s": 0.39964629099995364,
+   "cpu_s": 0.395379,
+   "maxrss_bytes": 6193152,
+   "stdout_bytes": null,
+   "stdout_sha256": null
+  },
+  "speedup_vs_full": 15.819222079142325,
+  "timestamp": "2026-12-27T21:41:56Z"
+ },
+ {
+  "kind": "vcf-tabix",
+  "corpus": "vcf_giab",
+  "region": "chr1:1000000-2000000",
+  "gz_bytes": 102304634,
+  "tbi_bytes": 1570881,
+  "query": {
+   "argv": [
+    "tabix",
+    "<repo>/corpora/wave2/giab_hg001_happy.vcf.gz",
+    "chr1:1000000-2000000"
+   ],
+   "rc": 0,
+   "wall_s": 0.024929750000410422,
+   "cpu_s": 0.019076,
+   "maxrss_bytes": 18792448,
+   "stdout_bytes": 396543,
+   "stdout_sha256": null
+  },
+  "full_scan": {
+   "argv": [
+    "bgzip",
+    "-dc",
+    "<repo>/corpora/wave2/giab_hg001_happy.vcf.gz"
+   ],
+   "rc": 0,
+   "wall_s": 0.39964629099995364,
+   "cpu_s": 0.395379,
+   "maxrss_bytes": 6193152,
+   "stdout_bytes": null,
+   "stdout_sha256": null
+  },
+  "speedup_vs_full": 16.030898464419987,
+  "timestamp": "2026-12-27T21:41:56Z"
+ }
+]
+=== 2026-12-27T21:41:57Z suite vcf-bed ===
+== suite vcf-bed ==
+vcf-bgzf-distributed                 vcf_giab      102,304,634 B  enc       - MB/s  dec       - MB/s  PASS
+vcf-bgzip-9                          vcf_giab       90,302,885 B  enc     5.5 MB/s  dec  2623.9 MB/s  PASS
+vcf-gzip-9                           vcf_giab       92,187,037 B  enc    35.1 MB/s  dec  3022.1 MB/s  PASS
+vcf-zstd-19-t4                       vcf_giab       66,491,739 B  enc     4.7 MB/s  dec  1239.7 MB/s  PASS
+vcf-ontz-t1                          vcf_giab       28,733,103 B  enc    80.9 MB/s  dec    94.4 MB/s  PASS
+vcf-ontz-t4                          vcf_giab       28,733,103 B  enc   267.8 MB/s  dec   407.0 MB/s  PASS
+bed-gzip-9-giab                      bed_giab       41,036,094 B  enc     5.5 MB/s  dec   792.3 MB/s  PASS
+bed-zstd-19-giab                     bed_giab       31,688,298 B  enc     0.4 MB/s  dec  1177.8 MB/s  PASS
+bed-bgzip-9-giab                     bed_giab       33,064,966 B  enc    12.8 MB/s  dec  1422.5 MB/s  PASS
+bed-bgzip-9-t4-giab                  bed_giab       33,064,966 B  enc    44.4 MB/s  dec  1336.2 MB/s  PASS
+bed-zstd-19-t4-giab                  bed_giab       31,688,298 B  enc     0.8 MB/s  dec   785.7 MB/s  PASS
+bedtools-sort-giab                   bed_giab      166,794,900 B  enc    19.9 MB/s  dec       - MB/s  FAIL
+bedtools-merge-giab                  bed_giab      134,178,561 B  enc    27.9 MB/s  dec       - MB/s  PASS
+bed-gzip-9-trf                       bed_trf         2,518,795 B  enc     4.4 MB/s  dec   144.6 MB/s  PASS
+bed-zstd-19-trf                      bed_trf         1,668,973 B  enc     0.7 MB/s  dec   357.9 MB/s  PASS
+bed-zstd-22-trf                      bed_trf         1,668,686 B  enc     0.4 MB/s  dec   442.3 MB/s  PASS
+bed-bgzip-9-trf                      bed_trf         1,872,615 B  enc     9.1 MB/s  dec   446.6 MB/s  PASS
+bed-bgzip-9-t4-trf                   bed_trf         1,872,615 B  enc    56.9 MB/s  dec   375.5 MB/s  PASS
+bedtools-sort-trf                    bed_trf         7,594,623 B  enc    38.1 MB/s  dec       - MB/s  FAIL
+bedtools-merge-trf                   bed_trf         7,594,623 B  enc    67.9 MB/s  dec       - MB/s  PASS
+=== 2026-12-27T22:02:59Z suite bam ===
+== suite bam ==
+cram31-l9-t1-tumor                   bam_tumor     109,816,431 B  enc    26.2 MB/s  dec   207.2 MB/s  PASS
+cram31-default-t1-tumor              bam_tumor     110,211,139 B  enc    54.7 MB/s  dec   203.2 MB/s  PASS
+cram31-l1-t1-tumor                   bam_tumor     110,923,873 B  enc    84.3 MB/s  dec   194.0 MB/s  PASS
+cram30-l9-t1-tumor                   bam_tumor     109,343,579 B  enc    29.6 MB/s  dec   138.5 MB/s  PASS
+cram31-l9-noref-t1-tumor             bam_tumor     147,541,657 B  enc     5.0 MB/s  dec   214.6 MB/s  PASS
+cram31-l9-embedref-t1-tumor          bam_tumor     125,764,966 B  enc    21.1 MB/s  dec   192.7 MB/s  PASS
+cram31-l9-t2-tumor                   bam_tumor     109,816,428 B  enc    29.8 MB/s  dec   200.8 MB/s  PASS
+cram31-l9-t4-tumor                   bam_tumor     109,756,949 B  enc    72.1 MB/s  dec   680.7 MB/s  PASS
+cram31-l9-t8-tumor                   bam_tumor     109,754,475 B  enc   102.9 MB/s  dec  1626.2 MB/s  PASS
+bgzf-l9-t1-tumor                     bam_tumor     197,811,827 B  enc    10.2 MB/s  dec   241.3 MB/s  PASS
+bgzf-default-t1-tumor                bam_tumor     207,540,462 B  enc    49.5 MB/s  dec   357.8 MB/s  PASS
+ontz-bam-ref-t1-tumor                bam_tumor     109,754,801 B  enc    35.0 MB/s  dec   156.1 MB/s  PASS
+ontz-bam-ref-t4-tumor                bam_tumor     109,754,801 B  enc   105.8 MB/s  dec   425.9 MB/s  PASS
+ontz-bam-noref-t4-tumor              bam_tumor     117,063,263 B  enc    18.3 MB/s  dec   639.8 MB/s  PASS
+zstd-19-tumor                        bam_tumor     138,214,585 B  enc     0.9 MB/s  dec   387.7 MB/s  PASS
+gzip-9-tumor                         bam_tumor     209,312,589 B  enc     9.3 MB/s  dec   222.3 MB/s  PASS
+cram31-l9-t1-normal                  bam_normal     48,047,054 B  enc    29.6 MB/s  dec   239.9 MB/s  PASS
+cram31-default-t1-normal             bam_normal     48,205,614 B  enc    58.6 MB/s  dec   251.3 MB/s  PASS
+cram31-l1-t1-normal                  bam_normal     48,485,025 B  enc    88.9 MB/s  dec   262.8 MB/s  PASS
+cram30-l9-t1-normal                  bam_normal     47,831,714 B  enc    29.9 MB/s  dec   169.0 MB/s  PASS
+cram31-l9-noref-t1-normal            bam_normal     62,071,545 B  enc     4.7 MB/s  dec   201.2 MB/s  PASS
+cram31-l9-embedref-t1-normal         bam_normal     50,015,305 B  enc    23.5 MB/s  dec   255.2 MB/s  PASS
+cram31-l9-t2-normal                  bam_normal     48,047,053 B  enc    28.0 MB/s  dec   232.8 MB/s  PASS
+cram31-l9-t4-normal                  bam_normal     48,038,927 B  enc    59.8 MB/s  dec   782.9 MB/s  PASS
+cram31-l9-t8-normal                  bam_normal     48,011,785 B  enc    71.9 MB/s  dec  1140.6 MB/s  PASS
+bgzf-l9-t1-normal                    bam_normal     85,915,554 B  enc     7.3 MB/s  dec   204.0 MB/s  PASS
+bgzf-default-t1-normal               bam_normal     90,013,318 B  enc    32.0 MB/s  dec   211.3 MB/s  PASS
+ontz-bam-ref-t1-normal               bam_normal     48,523,856 B  enc    17.0 MB/s  dec    67.5 MB/s  PASS
+ontz-bam-ref-t4-normal               bam_normal     48,523,856 B  enc    41.3 MB/s  dec   129.4 MB/s  PASS
+ontz-bam-noref-t4-normal             bam_normal     52,358,745 B  enc     9.0 MB/s  dec   788.7 MB/s  PASS
+cram31-l9-t1-demo                    bam_demo       53,724,912 B  enc    29.1 MB/s  dec   259.2 MB/s  PASS
+cram31-default-t1-demo               bam_demo       53,936,675 B  enc    64.2 MB/s  dec   263.9 MB/s  PASS
+cram31-l1-t1-demo                    bam_demo       54,870,315 B  enc    76.8 MB/s  dec   264.2 MB/s  PASS
+cram30-l9-t1-demo                    bam_demo       54,231,714 B  enc    33.9 MB/s  dec   231.5 MB/s  PASS
+cram31-l9-noref-t1-demo              bam_demo       61,505,465 B  enc     7.4 MB/s  dec   377.8 MB/s  PASS
+cram31-l9-embedref-t1-demo           bam_demo       54,011,977 B  enc    32.3 MB/s  dec   426.6 MB/s  PASS
+cram31-l9-t2-demo                    bam_demo       53,724,910 B  enc    33.6 MB/s  dec   229.4 MB/s  PASS
+cram31-l9-t4-demo                    bam_demo       53,695,057 B  enc    64.5 MB/s  dec   466.2 MB/s  PASS
+cram31-l9-t8-demo                    bam_demo       52,044,882 B  enc    78.2 MB/s  dec   413.6 MB/s  PASS
+bgzf-l9-t1-demo                      bam_demo       66,487,506 B  enc    10.2 MB/s  dec   404.2 MB/s  PASS
+bgzf-default-t1-demo                 bam_demo       69,978,532 B  enc    43.1 MB/s  dec   350.9 MB/s  PASS
+ontz-bam-ref-t1-demo                 bam_demo       39,582,837 B  enc    18.6 MB/s  dec    42.8 MB/s  PASS
+ontz-bam-ref-t4-demo                 bam_demo       39,582,837 B  enc    44.5 MB/s  dec    75.2 MB/s  PASS
+ontz-bam-noref-t4-demo               bam_demo       39,967,311 B  enc    18.1 MB/s  dec   974.6 MB/s  PASS
+ontz-bam2-ref-t4-demo                bam_demo       35,435,672 B  enc     0.5 MB/s  dec     0.4 MB/s  PASS
+=== 2026-12-27T22:32:48Z suite fastq ===
+== suite fastq ==
+gzip-9-gm                            fastq_gm      111,431,629 B  enc     3.5 MB/s  dec   596.5 MB/s  PASS
+bgzip-9-gm                           fastq_gm      101,482,702 B  enc    10.0 MB/s  dec   655.3 MB/s  PASS
+bgzip-9-t4-gm                        fastq_gm      101,482,702 B  enc    20.8 MB/s  dec   632.8 MB/s  PASS
+zstd-19-gm                           fastq_gm       98,851,859 B  enc     1.0 MB/s  dec   708.6 MB/s  PASS
+zstd-22-gm                           fastq_gm       96,890,094 B  enc     0.8 MB/s  dec   595.3 MB/s  PASS
+zstd-19-t4-gm                        fastq_gm       98,851,859 B  enc     3.7 MB/s  dec   616.4 MB/s  PASS
+spring-1t-gm                         fastq_gm       85,078,528 B  enc    13.3 MB/s  dec    11.9 MB/s  PASS
+colord-4t-gm                         fastq_gm       90,024,180 B  enc     7.9 MB/s  dec    40.5 MB/s  PASS
+ontz-fqz1-8m-t1-gm                   fastq_gm       87,700,166 B  enc   155.6 MB/s  dec   427.3 MB/s  PASS
+ontz-fqz1-8m-t4-gm                   fastq_gm       87,700,166 B  enc   307.1 MB/s  dec   847.2 MB/s  PASS
+ontz-fqz4-64m-t4-gm                  fastq_gm       85,626,905 B  enc    28.5 MB/s  dec    98.5 MB/s  PASS
+gzip-9-zymo                          fastq_zymo    273,403,797 B  enc     9.3 MB/s  dec   483.7 MB/s  PASS
+bgzip-9-zymo                         fastq_zymo    282,121,447 B  enc     8.3 MB/s  dec   880.6 MB/s  PASS
+bgzip-9-t4-zymo                      fastq_zymo    282,121,447 B  enc    57.7 MB/s  dec   852.8 MB/s  PASS
+spring-1t-zymo                       fastq_zymo    207,489,536 B  enc    19.5 MB/s  dec    14.9 MB/s  FAIL
+colord-4t-zymo                       fastq_zymo    183,765,579 B  enc     9.0 MB/s  dec    34.2 MB/s  PASS
+ontz-fqz1-8m-t1-zymo                 fastq_zymo    291,056,612 B  enc   123.4 MB/s  dec   334.9 MB/s  PASS
+ontz-fqz1-8m-t4-zymo                 fastq_zymo    291,056,612 B  enc   221.1 MB/s  dec   628.9 MB/s  PASS
+ontz-fqz5-64m-t4-zymo                fastq_zymo    168,120,059 B  enc     3.8 MB/s  dec     3.4 MB/s  PASS
+gzip-9-16s                           fastq_16s     503,139,806 B  enc     5.5 MB/s  dec   530.0 MB/s  PASS
+bgzip-9-16s                          fastq_16s     492,040,937 B  enc    13.8 MB/s  dec   793.9 MB/s  PASS
+bgzip-9-t4-16s                       fastq_16s     492,040,937 B  enc    59.0 MB/s  dec   764.2 MB/s  PASS
+spring-1t-16s                        fastq_16s     348,765,696 B  enc    20.1 MB/s  dec    17.1 MB/s  PASS
+colord-4t-16s                        fastq_16s     310,677,624 B  enc    21.3 MB/s  dec    42.3 MB/s  PASS
+ontz-fqz1-8m-t1-16s                  fastq_16s     399,797,120 B  enc   172.7 MB/s  dec   489.9 MB/s  PASS
+ontz-fqz1-8m-t4-16s                  fastq_16s     399,797,120 B  enc   331.2 MB/s  dec   921.5 MB/s  PASS
+ontz-fqz5-64m-t4-16s                 fastq_16s     304,824,907 B  enc     4.8 MB/s  dec     4.5 MB/s  PASS
+=== 2026-12-27T23:25:49Z suite wave4 ===
+== suite wave4 ==
+vbz-hg002                            pod5_hg002    478,084,019 B  enc   604.2 MB/s  dec   527.8 MB/s  PASS
+flac-8-hg002                         pod5_hg002    474,217,583 B  enc   131.6 MB/s  dec   704.3 MB/s  PASS
+ontz-pod5-scm3-8m-t4-hg002           pod5_hg002    480,002,959 B  enc   512.1 MB/s  dec  6503.9 MB/s  PASS
+ontz-pod5-scm3-64m-t4-hg002          pod5_hg002    480,002,959 B  enc   513.5 MB/s  dec  6486.6 MB/s  PASS
+cram31-l9-t1-tb                      bam_tb         68,738,570 B  enc    61.9 MB/s  dec   465.1 MB/s  FAIL
+cram31-l9-t4-tb                      bam_tb         68,739,592 B  enc   157.9 MB/s  dec  1091.9 MB/s  FAIL
+cram31-default-t1-tb                 bam_tb         68,955,561 B  enc   179.6 MB/s  dec   467.7 MB/s  FAIL
+bgzf-l9-t1-tb                        bam_tb        113,257,992 B  enc    20.3 MB/s  dec   569.8 MB/s  PASS
+ontz-bam-ref-t1-tb                   bam_tb         72,148,027 B  enc    73.1 MB/s  dec   225.0 MB/s  PASS
+ontz-bam-ref-t4-tb                   bam_tb         72,148,027 B  enc   206.3 MB/s  dec   657.2 MB/s  PASS
+ontz-bam-noref-t4-tb                 bam_tb         78,225,045 B  enc    35.7 MB/s  dec  1001.7 MB/s  PASS
+zstd-19-tb                           bam_tb         94,190,461 B  enc     2.7 MB/s  dec   862.5 MB/s  PASS
+gzip-9-tb                            bam_tb        111,622,831 B  enc    33.4 MB/s  dec   635.4 MB/s  PASS
+cram-decode-v30                      cram_v30       37,771,468 B  enc       - MB/s  dec   376.7 MB/s  PASS
+cram-v30-to-v31-l9                   cram_v30       37,205,104 B  enc    42.3 MB/s  dec   110.2 MB/s  PASS
+cram-decode-v31tumor                 cram_v31_tumor  110,193,369 B  enc       - MB/s  dec   689.5 MB/s  PASS
+bed-gzip-9-pileup                    bed_pileup     53,898,405 B  enc    14.2 MB/s  dec  2336.6 MB/s  PASS
+bed-zstd-19-pileup                   bed_pileup     38,688,528 B  enc     2.8 MB/s  dec  1727.4 MB/s  PASS
+bed-bgzip-9-pileup                   bed_pileup     46,429,258 B  enc    18.7 MB/s  dec  2672.6 MB/s  PASS
+bed-bgzip-9-t4-pileup                bed_pileup     46,429,258 B  enc    70.9 MB/s  dec  2524.4 MB/s  PASS
+bedtools-sort-pileup                 bed_pileup    417,539,127 B  enc    64.4 MB/s  dec       - MB/s  FAIL
+bedtools-merge-pileup                bed_pileup     62,829,257 B  enc   163.9 MB/s  dec       - MB/s  PASS
+bed-gzip-9-hg002                     bed_hg002       3,807,991 B  enc    10.2 MB/s  dec   395.2 MB/s  PASS
+bed-zstd-19-hg002                    bed_hg002       2,396,140 B  enc     2.8 MB/s  dec   460.9 MB/s  PASS
+bed-bgzip-9-hg002                    bed_hg002       2,965,906 B  enc    23.0 MB/s  dec   449.6 MB/s  PASS
+bed-bgzip-9-t4-hg002                 bed_hg002       2,965,906 B  enc    77.6 MB/s  dec   356.4 MB/s  PASS
+bedtools-sort-hg002                  bed_hg002      11,494,021 B  enc    52.9 MB/s  dec       - MB/s  PASS
+bedtools-merge-hg002                 bed_hg002      11,494,021 B  enc    72.2 MB/s  dec       - MB/s  PASS
+slow5-uhr-view-t1                    blow5_uhr     719,411,836 B  enc       - MB/s  dec    57.1 MB/s  PASS
+slow5-uhr-view-t4                    blow5_uhr     719,411,836 B  enc       - MB/s  dec    26.1 MB/s  PASS
+slow5-uhr-view-t8                    blow5_uhr     719,411,836 B  enc       - MB/s  dec    20.0 MB/s  PASS
+slow5-uhr-s2f                        blow5_uhr     719,411,836 B  enc       - MB/s  dec    81.5 MB/s  FAIL
+slow5-uhr-recompress-zstd-exzd       blow5_uhr     697,617,910 B  enc  1299.2 MB/s  dec    25.8 MB/s  FAIL
+slow5-uhr-recompress-zstd-svbzd      blow5_uhr     714,740,307 B  enc  1307.7 MB/s  dec    25.6 MB/s  FAIL
+fast5-multi-to-single-real           fast5_real    161,980,214 B  enc   111.5 MB/s  dec       - MB/s  FAIL
+fast5-single-to-multi-real           fast5_real             64 B  enc   531.4 MB/s  dec       - MB/s  FAIL
+Traceback (most recent call last):
+  File "<repo>/experiments/bench-wave4/bench_wave4.py", line 1597, in <module>
+    return 0
+    
+  File "<repo>/experiments/bench-wave4/bench_wave4.py", line 1587, in main
+    return 0
+    
+  File "<repo>/experiments/bench-wave4/bench_wave4.py", line 1295, in suite_wave4
+    if outdir.exists():
+            ^^^^^^^^^^^
+  File "~/.homebrew/Cellar/python@3.14/3.14.4_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 1042, in unlink
+    os.unlink(self)
+    ~~~~~~~~~^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '/tmp/ontzip-tools/bench-tmp/f5_multi_rt.fast5'
+=== 2026-12-27T23:37:35Z done ===

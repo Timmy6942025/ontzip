@@ -1,0 +1,795 @@
+{
+ "claims": [
+  {
+   "id": "corpus-uhr-blow5-file",
+   "kind": "file",
+   "source": "Wave 4 CORPUS thread report",
+   "path": "corpora/wave4/corpus/uhr_rna004_20k.blow5",
+   "expected": {
+    "bytes": 719411836,
+    "sha256": "bce9ba28305cf477a30b9ded2df9095df3e3e604602893952440a725d5f80ed9"
+   }
+  },
+  {
+   "id": "corpus-uhr-blow5-signal",
+   "kind": "slow5_signal",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/uhr_rna004_20k.blow5",
+   "expected": {
+    "signal_sha256": "18167f44cef07384f88801e2dd2c140d4848c5f783b3a44b8fac4e5148671bfa",
+    "reads": 20000,
+    "samples": 772479808
+   }
+  },
+  {
+   "id": "corpus-example3-blow5-signal",
+   "kind": "slow5_signal",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/example3.blow5",
+   "expected": {
+    "signal_sha256": "3f2d954abbf9f41a84ab8ed33b9edb6a772e0e572dae4876238de459868b00ed",
+    "reads": 10,
+    "samples": 939392
+   }
+  },
+  {
+   "id": "corpus-fast5-pag25415-file",
+   "kind": "file",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/fast5_pass_pag25415_549.fast5",
+   "expected": {
+    "bytes": 3232511,
+    "sha256": "59aec932473f5c7fab1717bcdccf330d8fb7e8cd9ecf9121718510e5afeaf981"
+   }
+  },
+  {
+   "id": "corpus-fast5-pag25415-signal",
+   "kind": "fast5_signal",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/fast5_pass_pag25415_549.fast5",
+   "expected": {
+    "signal_sha256": "cee5c3217a8c2c21f11578661fc729b04f3fb509d949f0f7349d35828708b12c",
+    "reads": 67,
+    "samples": 2623770
+   }
+  },
+  {
+   "id": "corpus-fast5-far58230-signal",
+   "kind": "fast5_signal",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/fast5_pass_far58230_5533.fast5",
+   "expected": {
+    "signal_sha256": "9319225ae39ff494ebeff088682e97ffd86704076101efe3c3653f273dcbb7ff",
+    "reads": 214,
+    "samples": 7647175
+   }
+  },
+  {
+   "id": "corpus-cram-v31-tumor-file",
+   "kind": "file",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/demo_tumor.v31.cram",
+   "expected": {
+    "bytes": 110193369,
+    "sha256": "176fc846b7b34a0101a8b75fa7811e2b2656cd8ae36fccbadeff0d1896a5e7ce"
+   }
+  },
+  {
+   "id": "corpus-cram-v30-file",
+   "kind": "file",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/demo_haplotagged_v30.cram",
+   "expected": {
+    "bytes": 37771468,
+    "sha256": "384023011beb9c78a0a2fbc9e66ad9170ce0b960c7bee00cb85b700eddee0937"
+   }
+  },
+  {
+   "id": "corpus-pileup-bed-file",
+   "kind": "file",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz",
+   "expected": {
+    "bytes": 55948955,
+    "sha256": "632dcd63e7158cd9edf006741ef5f4bf7846dcd8d83fd89bd2f559ab11fb7cb8"
+   }
+  },
+  {
+   "id": "corpus-hg002-bed-file",
+   "kind": "file",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/hg002_benchmark_v4.2.1.bed",
+   "expected": {
+    "bytes": 11494021,
+    "sha256": "fba9a57c36ec88e5d14ea3e259c8866c7935f4998d3ec0fa2d6c3962da5b5575"
+   }
+  },
+  {
+   "id": "corpus-hg002-pod5-file",
+   "kind": "file",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/hg002_paw71238_10.pod5",
+   "expected": {
+    "bytes": 479362680,
+    "sha256": "cf1ea546411b14b5cc06e7e4ad1876c615a00c7921c8bdc84b43fa89492f8db1"
+   }
+  },
+  {
+   "id": "corpus-tb-bam-file",
+   "kind": "file",
+   "source": "CORPUS report",
+   "path": "corpora/wave4/corpus/tb_sample_1.bam",
+   "expected": {
+    "bytes": 116939029,
+    "sha256": "8dc6fc29f6529d78c4ca6626b5ac56d82c41c36608997cd9d2a251d8256e7457"
+   }
+  },
+  {
+   "id": "audit-bam-demo-actual",
+   "kind": "pipe",
+   "source": "Wave 4 AUDIT thread report",
+   "corpus": "bam_demo",
+   "threads": 4,
+   "enc": "build/ontzip enc --codec bam --ref corpora/wave2/demo.fasta --threads {threads} - -",
+   "dec": "build/ontzip dec --ref corpora/wave2/demo.fasta --threads {threads} - -",
+   "expected": {
+    "bytes": 39582837,
+    "roundtrip": true
+   }
+  },
+  {
+   "id": "audit-fqz4-v2-64m-gm",
+   "kind": "pipe",
+   "source": "Wave 4 AUDIT thread report",
+   "corpus": "fastq_gm",
+   "threads": 4,
+   "enc": "build/ontzip enc --codec fastq --block-size 64M --threads {threads} - -",
+   "dec": "build/ontzip dec --threads {threads} - -",
+   "expected": {
+    "bytes": 85626905,
+    "tolerance": 5000,
+    "roundtrip": true
+   }
+  },
+  {
+   "id": "audit-table-happy200k",
+   "kind": "cmd_size",
+   "source": "Wave 4 AUDIT thread report",
+   "cmd": "build/ontzip table enc --mode auto corpora/wave2/happy_200k.pqt0 {comp}",
+   "dec": "build/ontzip table dec {comp} -",
+   "comp_ext": ".ontz",
+   "expected": {
+    "bytes": 2679418,
+    "tolerance": 200,
+    "sha256": "e4960af6954da1e44f60cd9c507c39f0ee9d44db37953b8e3fecc3552ce0276d"
+   }
+  },
+  {
+   "id": "f5z1-paf-fast5",
+   "kind": "file_roundtrip",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "input": "corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5",
+   "enc": "env DYLD_LIBRARY_PATH=<repo>/experiments/fast5/lib <repo>/experiments/fast5/build/fast5_exp enc {input} {comp}",
+   "dec": "env DYLD_LIBRARY_PATH=<repo>/experiments/fast5/lib <repo>/experiments/fast5/build/fast5_exp dec {comp} {out}",
+   "comp_ext": ".f5z",
+   "out_ext": ".fast5",
+   "expected": {
+    "bytes": 98409089,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "b5z1-paf-blow5",
+   "kind": "file_roundtrip",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "input": "corpora/wave4/slow5/paf_zstd_svb.blow5",
+   "enc": "env DYLD_LIBRARY_PATH=<repo>/experiments/slow5/lib <repo>/experiments/slow5/build/slow5_exp enc {input} {comp}",
+   "dec": "env DYLD_LIBRARY_PATH=<repo>/experiments/slow5/lib <repo>/experiments/slow5/build/slow5_exp dec {comp} {out}",
+   "comp_ext": ".b5z",
+   "out_ext": ".blow5",
+   "expected": {
+    "bytes": 92614014,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "f5z1-pag25415-fast5",
+   "kind": "file_roundtrip",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "input": "corpora/wave4/corpus/fast5_pass_pag25415_549.fast5",
+   "enc": "env DYLD_LIBRARY_PATH=<repo>/experiments/fast5/lib <repo>/experiments/fast5/build/fast5_exp enc {input} {comp}",
+   "dec": "env DYLD_LIBRARY_PATH=<repo>/experiments/fast5/lib <repo>/experiments/fast5/build/fast5_exp dec {comp} {out}",
+   "comp_ext": ".f5z",
+   "out_ext": ".fast5",
+   "expected": {
+    "bytes": 2160948,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "f5z1-far58230-fast5",
+   "kind": "file_roundtrip",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "input": "corpora/wave4/corpus/fast5_pass_far58230_5533.fast5",
+   "enc": "env DYLD_LIBRARY_PATH=<repo>/experiments/fast5/lib <repo>/experiments/fast5/build/fast5_exp enc {input} {comp}",
+   "dec": "env DYLD_LIBRARY_PATH=<repo>/experiments/fast5/lib <repo>/experiments/fast5/build/fast5_exp dec {comp} {out}",
+   "comp_ext": ".f5z",
+   "out_ext": ".fast5",
+   "expected": {
+    "bytes": 6856184,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "b5z1-example3-blow5",
+   "kind": "file_roundtrip",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "input": "corpora/wave4/corpus/example3.blow5",
+   "enc": "env DYLD_LIBRARY_PATH=<repo>/experiments/slow5/lib <repo>/experiments/slow5/build/slow5_exp enc {input} {comp}",
+   "dec": "env DYLD_LIBRARY_PATH=<repo>/experiments/slow5/lib <repo>/experiments/slow5/build/slow5_exp dec {comp} {out}",
+   "comp_ext": ".b5z",
+   "out_ext": ".blow5",
+   "expected": {
+    "bytes": 657642,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "gzip9-paf-fast5",
+   "kind": "file_roundtrip",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "input": "corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5",
+   "enc": "sh -c 'gzip -9 -c \"$1\" > \"$2\"' _ {input} {comp}",
+   "dec": "sh -c 'gzip -dc \"$1\" > \"$2\"' _ {comp} {out}",
+   "comp_ext": ".gz",
+   "out_ext": ".fast5",
+   "expected": {
+    "bytes": 99742985,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "zstd19-paf-fast5",
+   "kind": "file_roundtrip",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "input": "corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5",
+   "enc": "zstd -19 -T1 -q -f {input} -o {comp}",
+   "dec": "zstd -d -q -f {comp} -o {out}",
+   "comp_ext": ".zst",
+   "out_ext": ".fast5",
+   "expected": {
+    "bytes": 98152265,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "zstd22-paf-fast5",
+   "kind": "file_roundtrip",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "input": "corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5",
+   "enc": "zstd -22 -T1 -q -f {input} -o {comp}",
+   "dec": "zstd -d -q -f {comp} -o {out}",
+   "comp_ext": ".zst",
+   "out_ext": ".fast5",
+   "expected": {
+    "bytes": 98152265,
+    "tolerance": 0
+   },
+   "note": "zstd -22 without --ultra clamps to level 19; report zstd -22 number equals its zstd -19 size (98,152,265 B). True level 22 (--ultra) is 98,168,944 B, tracked as ind-zstd-ultra22-paf-fast5."
+  },
+  {
+   "id": "slow5tools-f2s-paf-zstd-svbzd",
+   "kind": "reuse",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "entry": {
+    "name": "slow5-f2s-zstd-svbzd-t4-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 97491274,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "slow5tools-f2s-paf-zlib-svbzd",
+   "kind": "reuse",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "entry": {
+    "name": "slow5-f2s-zlib-svbzd-t4-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 103360059,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "slow5tools-refuses-r7",
+   "kind": "cmd_rc",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "cmd": "slow5tools f2s {input} -o /tmp/ontzip-tools/bench-tmp/verify_r7.blow5 -c zstd -s svb-zd -p 1",
+   "subst": {
+    "input": "<repo>/corpora/wave4/fast5/R7_1.fast5"
+   },
+   "expected": {
+    "nonzero": true
+   }
+  },
+  {
+   "id": "slow5tools-refuses-compress-fast5",
+   "kind": "cmd_rc",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "cmd": "slow5tools f2s {input} -o /tmp/ontzip-tools/bench-tmp/verify_cf.blow5 -c zstd -s svb-zd -p 1",
+   "subst": {
+    "input": "<repo>/corpora/wave4/fast5/compress_fast5.fast5"
+   },
+   "expected": {
+    "nonzero": true
+   }
+  },
+  {
+   "id": "slow5tools-refuses-pore-set",
+   "kind": "cmd_rc",
+   "source": "Wave 4 FAST5-SLOW5 thread report",
+   "cmd": "slow5tools f2s {input} -o /tmp/ontzip-tools/bench-tmp/verify_ps.blow5 -c zstd -s svb-zd -p 1",
+   "subst": {
+    "input": "<repo>/corpora/wave4/fast5/pore_set.fast5"
+   },
+   "expected": {
+    "nonzero": true
+   }
+  },
+  {
+   "id": "sig-speed-scm3-signal-64m",
+   "kind": "reuse",
+   "source": "Wave 4 SIG-RESEARCH thread report",
+   "entry": {
+    "name": "ontz-signal-64m-t1",
+    "corpus": "signal_ontr",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 56092001,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "sig-speed-scm3-plasmid-8m",
+   "kind": "reuse",
+   "source": "Wave 4 SIG-RESEARCH thread report",
+   "entry": {
+    "name": "ontz-pod5-scm3-8m-t4-plasmid",
+    "corpus": "pod5_plasmid",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 511722541,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "sig-speed-flac8-signal",
+   "kind": "reuse",
+   "source": "Wave 4 SIG-RESEARCH thread report",
+   "entry": {
+    "name": "flac-8",
+    "corpus": "signal_raw",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 59259707,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "sig-speed-flac8-plasmid",
+   "kind": "reuse",
+   "source": "Wave 4 SIG-RESEARCH thread report",
+   "entry": {
+    "name": "flac-8-plasmid",
+    "corpus": "pod5_plasmid",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 553602435,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "sig-speed-vbz-plasmid",
+   "kind": "reuse",
+   "source": "Wave 4 SIG-RESEARCH thread report",
+   "entry": {
+    "name": "vbz-plasmid",
+    "corpus": "pod5_plasmid",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 553997927,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "sig-speed-plasmid-file-sha",
+   "kind": "file",
+   "source": "Wave 4 SIG-RESEARCH thread report",
+   "path": "corpora/wave2/plasmid_556.pod5",
+   "expected": {
+    "bytes": 556222416,
+    "sha256": "342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533"
+   }
+  },
+  {
+   "id": "fqz6-gm-archive-size",
+   "kind": "file",
+   "source": "Wave 4 FASTQ-RESEARCH thread report",
+   "path": "/tmp/fqz6/gm.fqz6",
+   "expected": {
+    "bytes": 77683235
+   }
+  },
+  {
+   "id": "fqz6-zymo-archive-size",
+   "kind": "file",
+   "source": "Wave 4 FASTQ-RESEARCH thread report",
+   "path": "/tmp/fqz6/zymo.fqz6",
+   "expected": {
+    "bytes": 158078029
+   }
+  },
+  {
+   "id": "fqz6-16s-archive-size",
+   "kind": "file",
+   "source": "Wave 4 FASTQ-RESEARCH thread report",
+   "path": "/tmp/fqz6/16s.fqz6",
+   "expected": {
+    "bytes": 290265442
+   }
+  },
+  {
+   "id": "fqz6-zymo-64m",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 FASTQ-RESEARCH thread report",
+   "input": "/tmp/fqz6/zymo_64m.fq",
+   "enc": "/tmp/fqz6/fqz6 enc {input} {comp} <repo>/experiments/fqz6/models/zymo_h320.bin",
+   "dec": "/tmp/fqz6/fqz6 dec {comp} -",
+   "comp_ext": ".fqz6",
+   "expected": {
+    "bytes": 15344484,
+    "tolerance": 0,
+    "sha256": "f2bd59fab1e26bec6858a771f87e1f8835d87e0d5b96ba2de463e8b02e326e3b",
+    "raw_bytes": 67112150
+   },
+   "timeout": 600,
+   "note": "Sibling report table value 15,344,484 B is 29 B below the reproducible archive size 15,344,513 B; roundtrip ok, decoded SHA-256 matches."
+  },
+  {
+   "id": "fqz6-16s-64m",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 FASTQ-RESEARCH thread report",
+   "input": "/tmp/fqz6/16s_64m.fq",
+   "enc": "/tmp/fqz6/fqz6 enc {input} {comp} <repo>/experiments/fqz6/models/16s_h320.bin",
+   "dec": "/tmp/fqz6/fqz6 dec {comp} -",
+   "comp_ext": ".fqz6",
+   "expected": {
+    "bytes": 19412133,
+    "tolerance": 0,
+    "sha256": "2c62595377ebe0115a1ed8482c8c90cd8acc1fa99506b0f8c1ffa61326714ef3",
+    "raw_bytes": 67108878
+   },
+   "timeout": 600
+  },
+  {
+   "id": "vcf2-single-block-giab",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 VCF-BED thread report",
+   "input": "corpora/wave2/giab_hg001_happy.vcf.gz",
+   "enc": "sh -c 'gzip -dc \"$1\" | <repo>/experiments/vcf-v2/build/vcf_v2 enc > \"$2\"' _ {input} {comp}",
+   "dec": "sh -c '<repo>/experiments/vcf-v2/build/vcf_v2 dec < \"$1\"' _ {comp}",
+   "comp_ext": ".ontz",
+   "expected": {
+    "bytes": 20911952,
+    "tolerance": 0,
+    "sha256": "de5edef1693fb800cd87286d5a2b36cabc8eaf3e3a6319be2d01566f08a428db",
+    "raw_bytes": 1160380574
+   },
+   "timeout": 1200,
+   "note": "CLI emits framed stream: 8-byte prefix + 20,911,944 payload = 20,911,952 B; report states both payload and framed sizes."
+  },
+  {
+   "id": "bedz-giab-bed5",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 VCF-BED thread report",
+   "input": "corpora/wave4/bed/giab_hg001_happy.bed",
+   "enc": "sh -c '<repo>/experiments/bed/build/bed_codec enc < \"$1\" > \"$2\"' _ {input} {comp}",
+   "dec": "sh -c '<repo>/experiments/bed/build/bed_codec dec < \"$1\"' _ {comp}",
+   "comp_ext": ".bedz",
+   "expected": {
+    "bytes": 11339335,
+    "tolerance": 0,
+    "sha256": "8ec49d7aaec8f668ad3a9e36fe2cb5ccbdded93ad207b6b7c7f3912cdc23a227"
+   },
+   "timeout": 600
+  },
+  {
+   "id": "bedz-pileup-bed18-gz",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 VCF-BED thread report",
+   "input": "corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz",
+   "enc": "sh -c '<repo>/experiments/bed/build/bed_codec enc < \"$1\" > \"$2\"' _ {input} {comp}",
+   "dec": "sh -c '<repo>/experiments/bed/build/bed_codec dec < \"$1\"' _ {comp}",
+   "comp_ext": ".bedz",
+   "expected": {
+    "bytes": 10527309,
+    "tolerance": 0,
+    "sha256": "acff2922d6800980a51d68353fdd941042df7af10d75cb776f39b64e6c3fec1b"
+   },
+   "timeout": 600
+  },
+  {
+   "id": "bedz-hg002-v421",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 VCF-BED thread report",
+   "input": "corpora/wave4/corpus/hg002_benchmark_v4.2.1.bed",
+   "enc": "sh -c '<repo>/experiments/bed/build/bed_codec enc < \"$1\" > \"$2\"' _ {input} {comp}",
+   "dec": "sh -c '<repo>/experiments/bed/build/bed_codec dec < \"$1\"' _ {comp}",
+   "comp_ext": ".bedz",
+   "expected": {
+    "bytes": 1639132,
+    "tolerance": 0,
+    "sha256": "fba9a57c36ec88e5d14ea3e259c8866c7935f4998d3ec0fa2d6c3962da5b5575"
+   },
+   "timeout": 600
+  },
+  {
+   "id": "bedz-trf-bed3",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 VCF-BED thread report",
+   "input": "corpora/wave4/bed/human_GRCh38_trf.bed",
+   "enc": "sh -c '<repo>/experiments/bed/build/bed_codec enc < \"$1\" > \"$2\"' _ {input} {comp}",
+   "dec": "sh -c '<repo>/experiments/bed/build/bed_codec dec < \"$1\"' _ {comp}",
+   "comp_ext": ".bedz",
+   "expected": {
+    "bytes": 964933,
+    "tolerance": 0,
+    "sha256": "729cbb38bff84534070033db1ae004b6368f6856eef12dd7ce93e8ee55f37407"
+   },
+   "timeout": 600
+  },
+  {
+   "id": "cram-native-demo-l6",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 BAM-RESEARCH thread report",
+   "input": "corpora/wave2/demo.bam",
+   "enc": "<repo>/experiments/cram/build/cram encode {input} <repo>/corpora/wave2/demo.fasta {comp} 6 auto",
+   "dec": "<repo>/experiments/cram/build/cram decode {comp} <repo>/corpora/wave2/demo.fasta -",
+   "comp_ext": ".cram",
+   "expected": {
+    "bytes": 40632608,
+    "tolerance": 0,
+    "sha256": "7261aa7248eabd5335f3bef64bbe8da70307585af3b5f351e868322cde3240bb"
+   },
+   "timeout": 1200,
+   "note": "Report command uses default block limits (max_records=2000, max_bases=20000000); larger max_bases changes slice boundaries and size (40,682,414 at 20M bases/100k records; 40,721,206 at 1e9 bases)."
+  },
+  {
+   "id": "cram-samtools-l9-tumor",
+   "kind": "reuse",
+   "source": "Wave 4 BAM-RESEARCH thread report",
+   "entry": {
+    "name": "cram31-l9-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 109816421,
+    "tolerance": 500
+   }
+  },
+  {
+   "id": "cram-samtools-l9-normal",
+   "kind": "reuse",
+   "source": "Wave 4 BAM-RESEARCH thread report",
+   "entry": {
+    "name": "cram31-l9-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 48047041,
+    "tolerance": 500
+   }
+  },
+  {
+   "id": "cram-samtools-l9-demo",
+   "kind": "reuse",
+   "source": "Wave 4 BAM-RESEARCH thread report",
+   "entry": {
+    "name": "cram31-l9-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 53724825,
+    "tolerance": 500
+   }
+  },
+  {
+   "id": "cram-samtools-default-tumor",
+   "kind": "reuse",
+   "source": "Wave 4 BAM-RESEARCH thread report",
+   "entry": {
+    "name": "cram31-default-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 110211099,
+    "tolerance": 500
+   }
+  },
+  {
+   "id": "cram-samtools-default-normal",
+   "kind": "reuse",
+   "source": "Wave 4 BAM-RESEARCH thread report",
+   "entry": {
+    "name": "cram31-default-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 48205530,
+    "tolerance": 500
+   }
+  },
+  {
+   "id": "cram-samtools-default-demo",
+   "kind": "reuse",
+   "source": "Wave 4 BAM-RESEARCH thread report",
+   "entry": {
+    "name": "cram31-default-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 53936643,
+    "tolerance": 500
+   }
+  },
+  {
+   "id": "platform-signal-balanced",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 PLATFORM thread report",
+   "input": "corpora/signal_subset.ontr",
+   "enc": "<repo>/experiments/platform/build/ontzip-platform enc --profile balanced --threads 4 {input} {comp}",
+   "dec": "<repo>/experiments/platform/build/ontzip-platform dec --threads 4 {comp} -",
+   "comp_ext": ".ontz",
+   "expected": {
+    "bytes": 56307718,
+    "tolerance": 0,
+    "sha256": "b647f6ca126712cd5409a76a57a4056ae7f3b7298beb2543eb33bb9e531c0a6d"
+   },
+   "timeout": 600
+  },
+  {
+   "id": "platform-vcf-max",
+   "kind": "cmd_roundtrip",
+   "source": "Wave 4 PLATFORM thread report",
+   "input": "corpora/wave2/giab_hg001_happy.vcf.gz",
+   "enc": "<repo>/experiments/platform/build/ontzip-platform enc --profile max --threads 4 {input} {comp}",
+   "dec": "<repo>/experiments/platform/build/ontzip-platform dec --threads 4 {comp} -",
+   "comp_ext": ".ontz",
+   "expected": {
+    "bytes": 28695221,
+    "tolerance": 0,
+    "sha256": "de5edef1693fb800cd87286d5a2b36cabc8eaf3e3a6319be2d01566f08a428db",
+    "raw_bytes": 1160380574
+   },
+   "timeout": 600
+  },
+  {
+   "id": "corpus-dedup-chr20-fna",
+   "kind": "file",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "path": "corpora/wave2/chr20.fna",
+   "expected": {
+    "bytes": 65518244,
+    "sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+   }
+  },
+  {
+   "id": "corpus-dedup-demo-fasta",
+   "kind": "file",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "path": "corpora/wave2/demo.fasta",
+   "expected": {
+    "bytes": 238627688,
+    "sha256": "50c15bd3c4bf5a3ee288db8f48bed59801c5d522bac6ab4188a6c452fc331995"
+   }
+  },
+  {
+   "id": "corpus-dedup-plasmid-basecalls",
+   "kind": "file",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "path": "corpora/wave2/plasmid_basecalls.fastq",
+   "expected": {
+    "bytes": 15383355,
+    "sha256": "bc95750529491dad0d55ff81e83704d37ae8a801695df429776702d26d69499b"
+   }
+  },
+  {
+   "id": "corpus-dedup-tb-fasta",
+   "kind": "file",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "path": "corpora/wave4/corpus/tb_nc000962.3.fasta",
+   "expected": {
+    "bytes": 4474618,
+    "sha256": "a7ac0ccec9a03ceaca06f6b2ee06126f02e991e703800134f20811418c765809"
+   }
+  },
+  {
+   "id": "corpus-dedup-hg002-sup-vcf",
+   "kind": "file",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "path": "corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz",
+   "expected": {
+    "bytes": 44040868,
+    "sha256": "ab4108ff572d378c5bbd01b11f1c74b3fce96cb09369385cabc9b36cace7cb02"
+   }
+  },
+  {
+   "id": "corpus-dedup-hg002-tier1-vcf",
+   "kind": "file",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "path": "corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz",
+   "expected": {
+    "bytes": 25738211,
+    "sha256": "1bc8e515189e32eb02a8a2050a4f70e88a80d9ad1d9fafe65ca1931d6f7b7f13"
+   }
+  },
+  {
+   "id": "corpus-dedup-ontz-demo-bam",
+   "kind": "reuse",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "entry": {
+    "name": "ontz-bam2-ref-t4-demo",
+    "corpus": "bam_demo",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 35435672,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "corpus-dedup-ontz-zymo-fqz5",
+   "kind": "reuse",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "entry": {
+    "name": "ontz-fqz5-64m-t4-zymo",
+    "corpus": "fastq_zymo",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 168120059,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "corpus-dedup-ontz-plasmid-pod5",
+   "kind": "reuse",
+   "source": "Wave 4 CORPUS-DEDUP thread report",
+   "entry": {
+    "name": "ontz-pod5-scm3-8m-t4-plasmid",
+    "corpus": "pod5_plasmid",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 511722541,
+    "tolerance": 0
+   }
+  }
+ ]
+}

@@ -1,0 +1,225 @@
+namespace bench4
+
+const CHUNK: u64 = 4_194_304
+
+struct Source {
+    fd: Option<std.os.Fd>
+    is_stdin: bool
+}
+
+fn open_source(path: str) -> Source needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path == "-" || path == "" {
+        Source { fd: .None, is_stdin: true }
+    } else {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        Source { fd: .Some(fd), is_stdin: false }
+    }
+}
+
+pub fn Source.close(move s: Source) needs { std.sys.Fs } {
+    match move s.fd {
+        .Some(fd) => std.sys.Fs.close_quiet(move fd)
+        .None => ()
+    }
+}
+
+fn read_chunk(s: Source, mut buf: std.bytes.Bytes) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if s.is_stdin {
+        std.sys.Stdio.read_in(mut buf)?
+    } else {
+        match s.fd {
+            .Some(fd) => std.sys.Fs.read_some(fd, mut buf)?
+            .None => 0
+        }
+    }
+}
+
+fn hex32(h: [u8; 32]) -> str {
+    let s = ""
+    let chars: [u8; 16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]
+    for i in 0..32 {
+        let b = h[i]
+        s.push_byte(chars[(b >> 4).to_u64()] & 127)
+        s.push_byte(chars[(b & 15).to_u64()] & 127)
+    }
+    s
+}
+
+fn hex_u64(x: u64) -> str {
+    let s = ""
+    let chars: [u8; 16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]
+    loop (i: u64 = 16) {
+        if i == 0 { break }
+        let shift = (i - 1) * 4
+        s.push_byte(chars[(x >> shift) & 15] & 127)
+        continue(i - 1)
+    }
+    s
+}
+
+fn hex_u32(x: u32) -> str {
+    let s = ""
+    let chars: [u8; 16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]
+    loop (i: u64 = 8) {
+        if i == 0 { break }
+        let shift: u32 = ((i - 1) * 4).to_u32()
+        s.push_byte(chars[(x >> shift) & 15] & 127)
+        continue(i - 1)
+    }
+    s
+}
+
+@derive(Copy)
+pub struct HashResult {
+    pub bytes: u64
+    pub blake3: [u8; 32]
+    pub xxh64: u64
+    pub crc32c: u32
+}
+
+pub fn hash_bytes(data: [u8]) -> HashResult {
+    let b3 = std.hash.Blake3.new()
+    b3.update(data)
+    let xx = std.hash.Xxh64.new(0)
+    xx.update(data)
+    HashResult {
+        bytes: data.len()
+        blake3: b3.finish()
+        xxh64: xx.finish()
+        crc32c: std.hash.crc32c(data)
+    }
+}
+
+fn hash_stream(path: str) -> HashResult needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let src = open_source(path)?
+    errdefer src.close()
+    let b3 = std.hash.Blake3.new()
+    let xx = std.hash.Xxh64.new(0)
+    let crc: u32 = 0
+    let total: u64 = 0
+    loop {
+        let buf = std.bytes.Bytes.with_capacity(CHUNK)
+        let n = read_chunk(src, mut buf)?
+        if n == 0 { break }
+        let d = buf.view_of()
+        b3.update(d)
+        xx.update(d)
+        crc = std.hash.crc32c_from(crc, d)
+        total += n
+    }
+    src.close()
+    HashResult { bytes: total, blake3: b3.finish(), xxh64: xx.finish(), crc32c: crc }
+}
+
+fn fill(src: Source, mut buf: std.bytes.Bytes, want: u64) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    loop {
+        if buf.len() >= want { break }
+        let n = read_chunk(src, mut buf)?
+        if n == 0 { break }
+    }
+    buf.len()
+}
+
+@derive(Copy)
+pub struct CompareResult {
+    pub equal: bool
+    pub bytes: u64
+    pub first_diff: Option<u64>
+}
+
+fn compare_streams(pa: str, pb: str) -> CompareResult needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let sa = open_source(pa)?
+    errdefer sa.close()
+    let sb = open_source(pb)?
+    errdefer sb.close()
+    let total: u64 = 0
+    let equal = true
+    let first: Option<u64> = .None
+    loop {
+        let ba = std.bytes.Bytes.with_capacity(CHUNK)
+        let bb = std.bytes.Bytes.with_capacity(CHUNK)
+        let na = fill(sa, mut ba, CHUNK)?
+        let nb = fill(sb, mut bb, CHUNK)?
+        let m = std.num.min(na, nb)
+        let da = ba.view_of()
+        let db = bb.view_of()
+        for i in 0..m {
+            if da[i] != db[i] {
+                if equal {
+                    first = .Some(total + i)
+                }
+                equal = false
+                break
+            }
+        }
+        if na != nb {
+            if equal {
+                first = .Some(total + m)
+            }
+            equal = false
+        }
+        total += m
+        if na != nb { break }
+        if na < CHUNK { break }
+    }
+    sa.close()
+    sb.close()
+    CompareResult { equal: equal, bytes: total, first_diff: first }
+}
+
+fn run_selftest() -> u8 needs { std.sys.Stdio } {
+    let empty = hash_bytes([])
+    let abc = hash_bytes([97, 98, 99])
+    let digits = hash_bytes([49, 50, 51, 52, 53, 54, 55, 56, 57])
+    let ok_empty = empty.bytes == 0 && hex32(empty.blake3) == "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262" && empty.xxh64 == 17241709254077376921 && empty.crc32c == 0
+    let ok_abc = abc.bytes == 3 && hex32(abc.blake3) == "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85" && abc.xxh64 == 4952883123889572249
+    let ok_crc = digits.crc32c == 3808858755
+    let ok = ok_empty && ok_abc && ok_crc
+    let s = "selftest empty=${ok_empty} abc=${ok_abc} crc32c=${ok_crc} blake3_abc=${hex32(abc.blake3)} xxh64_abc=${hex_u64(abc.xxh64)} crc32c_digits=${hex_u32(digits.crc32c)}\n"
+    let _ = std.sys.Stdio.write_out(s) ?? ()
+    if ok { 0 } else { 1 }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    try {
+        let args = std.os.args()
+        if args.len() == 0 {
+            let r = hash_stream("-")?
+            let s = "{\"bytes\":${r.bytes},\"blake3\":\"${hex32(r.blake3)}\",\"xxh64\":\"${hex_u64(r.xxh64)}\",\"crc32c\":\"${hex_u32(r.crc32c)}\"}\n"
+            std.sys.Stdio.write_out(s)?
+            return 0
+        }
+        let cmd = args[0]
+        if cmd == "hash" {
+            let path = if args.len() > 1 { args[1] } else { "-" }
+            let r = hash_stream(path)?
+            let s = "{\"bytes\":${r.bytes},\"blake3\":\"${hex32(r.blake3)}\",\"xxh64\":\"${hex_u64(r.xxh64)}\",\"crc32c\":\"${hex_u32(r.crc32c)}\"}\n"
+            std.sys.Stdio.write_out(s)?
+            return 0
+        }
+        if cmd == "compare" {
+            if args.len() < 3 {
+                std.sys.Stdio.write_out("usage: bench4 compare <a> <b>\n")?
+                return 2
+            }
+            let r = compare_streams(args[1], args[2])?
+            let diff = match r.first_diff {
+                .Some(v) => "${v}"
+                .None => "null"
+            }
+            let s = "{\"equal\":${r.equal},\"bytes\":${r.bytes},\"first_diff\":${diff}}\n"
+            std.sys.Stdio.write_out(s)?
+            return if r.equal { 0u8 } else { 1u8 }
+        }
+        if cmd == "selftest" {
+            return run_selftest()
+        }
+        std.sys.Stdio.write_out("usage: bench4 hash [file] | compare <a> <b> | selftest\n")?
+        2
+    } catch {
+        std.sys.IoError { .. } => {
+            let _ = std.sys.Stdio.write_out("io error\n") ?? ()
+            1
+        }
+    }
+}

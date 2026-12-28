@@ -1,0 +1,44 @@
+namespace bench4
+
+test "hash known vectors" {
+    let empty = hash_bytes([])
+    assert empty.bytes == 0
+    assert hex32(empty.blake3) == "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+    assert empty.xxh64 == 17241709254077376921
+    assert empty.crc32c == 0
+    let abc = hash_bytes([97, 98, 99])
+    assert abc.bytes == 3
+    assert hex32(abc.blake3) == "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+    assert abc.xxh64 == 4952883123889572249
+    let digits = hash_bytes([49, 50, 51, 52, 53, 54, 55, 56, 57])
+    assert digits.crc32c == 3808858755
+}
+
+test "hex formatting" {
+    assert hex_u32(3808858755) == "e3069283"
+    assert hex_u64(17241709254077376921) == "ef46db3751d8e999"
+    assert hex_u64(0) == "0000000000000000"
+}
+
+test "streaming hash matches one-shot" {
+    let data = Vec.with_capacity(10000)
+    for i in 0..10000 {
+        data.push(((i * 37 + 11) & 255).to_u8())
+    }
+    let one = hash_bytes(data.view_of())
+    let b3 = std.hash.Blake3.new()
+    let xx = std.hash.Xxh64.new(0)
+    let crc: u32 = 0
+    let off: u64 = 0
+    while off < data.len() {
+        let end = std.num.min(off + 777, data.len())
+        let chunk = data.view_of()[off..end]
+        b3.update(chunk)
+        xx.update(chunk)
+        crc = std.hash.crc32c_from(crc, chunk)
+        off = end
+    }
+    assert b3.finish() == one.blake3
+    assert xx.finish() == one.xxh64
+    assert crc == one.crc32c
+}

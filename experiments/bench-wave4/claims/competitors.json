@@ -1,0 +1,2158 @@
+{
+ "claims": [
+  {
+   "id": "reuse-signal-flac-8",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (FLAC 1.5.0 -8)",
+   "entry": {
+    "name": "flac-8",
+    "corpus": "signal_raw",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 59259707,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-signal-zstd-3",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -3 -T1)",
+   "entry": {
+    "name": "zstd-3",
+    "corpus": "signal_raw",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 81450369,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-signal-gzip-9",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "gzip-9",
+    "corpus": "signal_raw",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 85876641,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-signal-bgzip-9",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bgzip-9",
+    "corpus": "signal_raw",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 84730503,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-vbz-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (POD5 VBZ (pod5-python 0.3.49))",
+   "entry": {
+    "name": "vbz-chrom",
+    "corpus": "pod5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 244780185,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-gzip-9-gm",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "gzip-9-gm",
+    "corpus": "fastq_gm",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 111431629,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t1-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 1T)",
+   "entry": {
+    "name": "cram31-l9-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 53724912,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-gzip-9-trf",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "bed-gzip-9-trf",
+    "corpus": "bed_trf",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 2518795,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-fast5-h5py-read-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (h5py 3.16.0 (HDF5 VBZ plugin))",
+   "entry": {
+    "name": "fast5-h5py-read-real",
+    "corpus": "fast5_real",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 149411680,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-f2s-zstd-svbzd-t4-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 f2s zstd+svb-zd 4p)",
+   "entry": {
+    "name": "slow5-f2s-zstd-svbzd-t4-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 97491274,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-signal-zstd-19",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "zstd-19",
+    "corpus": "signal_raw",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 72118275,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-signal-zstd-22",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 --ultra -22 -T1)",
+   "entry": {
+    "name": "zstd-22",
+    "corpus": "signal_raw",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 71042005,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-signal-zstd-19-t4",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T4)",
+   "entry": {
+    "name": "zstd-19-t4",
+    "corpus": "signal_raw",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 72118275,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-signal-bgzip-9-t4",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -@ 4 -l 9)",
+   "entry": {
+    "name": "bgzip-9-t4",
+    "corpus": "signal_raw",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 84730503,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-flac-8-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (FLAC 1.5.0 -8)",
+   "entry": {
+    "name": "flac-8-chrom",
+    "corpus": "pod5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 242558776,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-gzip-9-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "gzip-9-chrom",
+    "corpus": "pod5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 351861294,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-bgzip-9-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bgzip-9-chrom",
+    "corpus": "pod5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 347327439,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-zstd-19-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "zstd-19-chrom",
+    "corpus": "pod5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 295059107,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-vbz-plasmid",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (POD5 VBZ (pod5-python 0.3.49))",
+   "entry": {
+    "name": "vbz-plasmid",
+    "corpus": "pod5_plasmid",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 553997927,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-flac-8-plasmid",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (FLAC 1.5.0 -8)",
+   "entry": {
+    "name": "flac-8-plasmid",
+    "corpus": "pod5_plasmid",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 553602435,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-gzip-9-plasmid",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "gzip-9-plasmid",
+    "corpus": "pod5_plasmid",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 712240864,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-pod5-bgzip-9-plasmid",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bgzip-9-plasmid",
+    "corpus": "pod5_plasmid",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 698875126,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-f2s-zstd-exzd-t4-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 f2s zstd+ex-zd 4p)",
+   "entry": {
+    "name": "slow5-f2s-zstd-exzd-t4-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 97463774,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-f2s-zlib-svbzd-t4-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 f2s zlib+svb-zd 4p)",
+   "entry": {
+    "name": "slow5-f2s-zlib-svbzd-t4-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 103360059,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-f2s-zstd-svbzd-t1-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 f2s zstd+svb-zd 1p)",
+   "entry": {
+    "name": "slow5-f2s-zstd-svbzd-t1-real",
+    "corpus": "fast5_real",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 97491274,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-view-t1-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zstd+svb-zd 1T)",
+   "entry": {
+    "name": "slow5-view-t1-real",
+    "corpus": "fast5_real",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 97491274,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-view-t4-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zstd+svb-zd 4T)",
+   "entry": {
+    "name": "slow5-view-t4-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 97491274,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-view-t8-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zstd+svb-zd 8T)",
+   "entry": {
+    "name": "slow5-view-t8-real",
+    "corpus": "fast5_real",
+    "threads": 8
+   },
+   "expected": {
+    "bytes": 97491274,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-fast5-h5py-read-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (h5py 3.16.0 (HDF5 VBZ plugin))",
+   "entry": {
+    "name": "fast5-h5py-read-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 264721243,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-fast5-h5repack-gzip9-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (h5repack 2.3.1 GZIP=9)",
+   "entry": {
+    "name": "fast5-h5repack-gzip9-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 366691996,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-fast5-h5repack-shuf-gzip9-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (h5repack 2.3.1 SHUF+GZIP=9)",
+   "entry": {
+    "name": "fast5-h5repack-shuf-gzip9-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 306769640,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-f2s-zstd-svbzd-t4-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 f2s zstd+svb-zd 4p)",
+   "entry": {
+    "name": "slow5-f2s-zstd-svbzd-t4-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 245909207,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-f2s-zstd-exzd-t4-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 f2s zstd+ex-zd 4p)",
+   "entry": {
+    "name": "slow5-f2s-zstd-exzd-t4-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 239598232,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-f2s-zlib-svbzd-t4-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 f2s zlib+svb-zd 4p)",
+   "entry": {
+    "name": "slow5-f2s-zlib-svbzd-t4-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 248059279,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-f2s-zstd-svbzd-t1-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 f2s zstd+svb-zd 1p)",
+   "entry": {
+    "name": "slow5-f2s-zstd-svbzd-t1-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 245909207,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-view-t1-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zstd+svb-zd 1T)",
+   "entry": {
+    "name": "slow5-view-t1-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 245909207,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-view-t4-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zstd+svb-zd 4T)",
+   "entry": {
+    "name": "slow5-view-t4-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 245909207,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fast5-slow5-slow5-view-t8-chrom",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zstd+svb-zd 8T)",
+   "entry": {
+    "name": "slow5-view-t8-chrom",
+    "corpus": "fast5_chrom",
+    "threads": 8
+   },
+   "expected": {
+    "bytes": 245909207,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-vcf-bgzf-distributed",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (BGZF as distributed)",
+   "entry": {
+    "name": "vcf-bgzf-distributed",
+    "corpus": "vcf_giab",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 102304634,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-vcf-bgzip-9",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "vcf-bgzip-9",
+    "corpus": "vcf_giab",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 90302885,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-vcf-gzip-9",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "vcf-gzip-9",
+    "corpus": "vcf_giab",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 92187037,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-vcf-zstd-19-t4",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T4)",
+   "entry": {
+    "name": "vcf-zstd-19-t4",
+    "corpus": "vcf_giab",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 66491739,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-gzip-9-giab",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "bed-gzip-9-giab",
+    "corpus": "bed_giab",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 41036094,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-zstd-19-giab",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "bed-zstd-19-giab",
+    "corpus": "bed_giab",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 31688298,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-bgzip-9-giab",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bed-bgzip-9-giab",
+    "corpus": "bed_giab",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 33064966,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-bgzip-9-t4-giab",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -@ 4 -l 9)",
+   "entry": {
+    "name": "bed-bgzip-9-t4-giab",
+    "corpus": "bed_giab",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 33064966,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-zstd-19-t4-giab",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T4)",
+   "entry": {
+    "name": "bed-zstd-19-t4-giab",
+    "corpus": "bed_giab",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 31688298,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bedtools-sort-giab",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bedtools 2.31.1 sort)",
+   "entry": {
+    "name": "bedtools-sort-giab",
+    "corpus": "bed_giab",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 166794900,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bedtools-merge-giab",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bedtools 2.31.1 merge)",
+   "entry": {
+    "name": "bedtools-merge-giab",
+    "corpus": "bed_giab",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 134178561,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-zstd-19-trf",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "bed-zstd-19-trf",
+    "corpus": "bed_trf",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 1668973,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-zstd-22-trf",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 --ultra -22 -T1)",
+   "entry": {
+    "name": "bed-zstd-22-trf",
+    "corpus": "bed_trf",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 1668686,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-bgzip-9-trf",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bed-bgzip-9-trf",
+    "corpus": "bed_trf",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 1872615,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bed-bgzip-9-t4-trf",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -@ 4 -l 9)",
+   "entry": {
+    "name": "bed-bgzip-9-t4-trf",
+    "corpus": "bed_trf",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 1872615,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bedtools-sort-trf",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bedtools 2.31.1 sort)",
+   "entry": {
+    "name": "bedtools-sort-trf",
+    "corpus": "bed_trf",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 7594623,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-vcf-bed-bedtools-merge-trf",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bedtools 2.31.1 merge)",
+   "entry": {
+    "name": "bedtools-merge-trf",
+    "corpus": "bed_trf",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 7594623,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t1-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 1T)",
+   "entry": {
+    "name": "cram31-l9-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 109816431,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-default-t1-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 default 1T)",
+   "entry": {
+    "name": "cram31-default-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 110211139,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l1-t1-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 1 1T)",
+   "entry": {
+    "name": "cram31-l1-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 110923873,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram30-l9-t1-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.0 level 9 1T)",
+   "entry": {
+    "name": "cram30-l9-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 109343579,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-noref-t1-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 no_ref 1T)",
+   "entry": {
+    "name": "cram31-l9-noref-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 147541657,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-embedref-t1-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 embed_ref 1T)",
+   "entry": {
+    "name": "cram31-l9-embedref-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 125764966,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t2-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 2T)",
+   "entry": {
+    "name": "cram31-l9-t2-tumor",
+    "corpus": "bam_tumor",
+    "threads": 2
+   },
+   "expected": {
+    "bytes": 109816428,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t4-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 4T)",
+   "entry": {
+    "name": "cram31-l9-t4-tumor",
+    "corpus": "bam_tumor",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 109756949,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t8-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 8T)",
+   "entry": {
+    "name": "cram31-l9-t8-tumor",
+    "corpus": "bam_tumor",
+    "threads": 8
+   },
+   "expected": {
+    "bytes": 109754475,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-bgzf-l9-t1-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 BGZF level 9 1T)",
+   "entry": {
+    "name": "bgzf-l9-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 197811827,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-bgzf-default-t1-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 BGZF default 1T)",
+   "entry": {
+    "name": "bgzf-default-t1-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 207540462,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-zstd-19-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "zstd-19-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 138214585,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-gzip-9-tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "gzip-9-tumor",
+    "corpus": "bam_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 209312589,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t1-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 1T)",
+   "entry": {
+    "name": "cram31-l9-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 48047054,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-default-t1-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 default 1T)",
+   "entry": {
+    "name": "cram31-default-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 48205614,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l1-t1-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 1 1T)",
+   "entry": {
+    "name": "cram31-l1-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 48485025,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram30-l9-t1-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.0 level 9 1T)",
+   "entry": {
+    "name": "cram30-l9-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 47831714,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-noref-t1-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 no_ref 1T)",
+   "entry": {
+    "name": "cram31-l9-noref-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 62071545,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-embedref-t1-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 embed_ref 1T)",
+   "entry": {
+    "name": "cram31-l9-embedref-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 50015305,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t2-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 2T)",
+   "entry": {
+    "name": "cram31-l9-t2-normal",
+    "corpus": "bam_normal",
+    "threads": 2
+   },
+   "expected": {
+    "bytes": 48047053,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t4-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 4T)",
+   "entry": {
+    "name": "cram31-l9-t4-normal",
+    "corpus": "bam_normal",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 48038927,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t8-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 8T)",
+   "entry": {
+    "name": "cram31-l9-t8-normal",
+    "corpus": "bam_normal",
+    "threads": 8
+   },
+   "expected": {
+    "bytes": 48011785,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-bgzf-l9-t1-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 BGZF level 9 1T)",
+   "entry": {
+    "name": "bgzf-l9-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 85915554,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-bgzf-default-t1-normal",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 BGZF default 1T)",
+   "entry": {
+    "name": "bgzf-default-t1-normal",
+    "corpus": "bam_normal",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 90013318,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-default-t1-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 default 1T)",
+   "entry": {
+    "name": "cram31-default-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 53936675,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l1-t1-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 1 1T)",
+   "entry": {
+    "name": "cram31-l1-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 54870315,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram30-l9-t1-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.0 level 9 1T)",
+   "entry": {
+    "name": "cram30-l9-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 54231714,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-noref-t1-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 no_ref 1T)",
+   "entry": {
+    "name": "cram31-l9-noref-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 61505465,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-embedref-t1-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 embed_ref 1T)",
+   "entry": {
+    "name": "cram31-l9-embedref-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 54011977,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t2-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 2T)",
+   "entry": {
+    "name": "cram31-l9-t2-demo",
+    "corpus": "bam_demo",
+    "threads": 2
+   },
+   "expected": {
+    "bytes": 53724910,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t4-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 4T)",
+   "entry": {
+    "name": "cram31-l9-t4-demo",
+    "corpus": "bam_demo",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 53695057,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-cram31-l9-t8-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 8T)",
+   "entry": {
+    "name": "cram31-l9-t8-demo",
+    "corpus": "bam_demo",
+    "threads": 8
+   },
+   "expected": {
+    "bytes": 52044882,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-bgzf-l9-t1-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 BGZF level 9 1T)",
+   "entry": {
+    "name": "bgzf-l9-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 66487506,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-bam-bgzf-default-t1-demo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 BGZF default 1T)",
+   "entry": {
+    "name": "bgzf-default-t1-demo",
+    "corpus": "bam_demo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 69978532,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-bgzip-9-gm",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bgzip-9-gm",
+    "corpus": "fastq_gm",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 101482702,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-bgzip-9-t4-gm",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -@ 4 -l 9)",
+   "entry": {
+    "name": "bgzip-9-t4-gm",
+    "corpus": "fastq_gm",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 101482702,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-zstd-19-gm",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "zstd-19-gm",
+    "corpus": "fastq_gm",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 98851859,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-zstd-22-gm",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 --ultra -22 -T1)",
+   "entry": {
+    "name": "zstd-22-gm",
+    "corpus": "fastq_gm",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 96890094,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-zstd-19-t4-gm",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T4)",
+   "entry": {
+    "name": "zstd-19-t4-gm",
+    "corpus": "fastq_gm",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 98851859,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-spring-1t-gm",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (SPRING arm64 -c -l)",
+   "entry": {
+    "name": "spring-1t-gm",
+    "corpus": "fastq_gm",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 85078528,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-colord-4t-gm",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (CoLoRd 1.2.1 -q org -p memory)",
+   "entry": {
+    "name": "colord-4t-gm",
+    "corpus": "fastq_gm",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 90024180,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-gzip-9-zymo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "gzip-9-zymo",
+    "corpus": "fastq_zymo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 273403797,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-bgzip-9-zymo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bgzip-9-zymo",
+    "corpus": "fastq_zymo",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 282121447,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-bgzip-9-t4-zymo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -@ 4 -l 9)",
+   "entry": {
+    "name": "bgzip-9-t4-zymo",
+    "corpus": "fastq_zymo",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 282121447,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-colord-4t-zymo",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (CoLoRd 1.2.1 -q org -p memory)",
+   "entry": {
+    "name": "colord-4t-zymo",
+    "corpus": "fastq_zymo",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 183765579,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-gzip-9-16s",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "gzip-9-16s",
+    "corpus": "fastq_16s",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 503139806,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-bgzip-9-16s",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bgzip-9-16s",
+    "corpus": "fastq_16s",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 492040937,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-bgzip-9-t4-16s",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -@ 4 -l 9)",
+   "entry": {
+    "name": "bgzip-9-t4-16s",
+    "corpus": "fastq_16s",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 492040937,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-spring-1t-16s",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (SPRING arm64 -c -l)",
+   "entry": {
+    "name": "spring-1t-16s",
+    "corpus": "fastq_16s",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 348765696,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-fastq-colord-4t-16s",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (CoLoRd 1.2.1 -q org -p memory)",
+   "entry": {
+    "name": "colord-4t-16s",
+    "corpus": "fastq_16s",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 310677624,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-vbz-hg002",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (POD5 VBZ (pod5-python 0.3.49))",
+   "entry": {
+    "name": "vbz-hg002",
+    "corpus": "pod5_hg002",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 478084019,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-flac-8-hg002",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (FLAC 1.5.0 -8)",
+   "entry": {
+    "name": "flac-8-hg002",
+    "corpus": "pod5_hg002",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 474217583,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-cram31-l9-t1-tb",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 1T)",
+   "entry": {
+    "name": "cram31-l9-t1-tb",
+    "corpus": "bam_tb",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 68738570,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-cram31-l9-t4-tb",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 level 9 4T)",
+   "entry": {
+    "name": "cram31-l9-t4-tb",
+    "corpus": "bam_tb",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 68739936,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-cram31-default-t1-tb",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 CRAM v3.1 default 1T)",
+   "entry": {
+    "name": "cram31-default-t1-tb",
+    "corpus": "bam_tb",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 68955561,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bgzf-l9-t1-tb",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (samtools 1.25 BGZF level 9 1T)",
+   "entry": {
+    "name": "bgzf-l9-t1-tb",
+    "corpus": "bam_tb",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 113257992,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-zstd-19-tb",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "zstd-19-tb",
+    "corpus": "bam_tb",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 94190461,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-gzip-9-tb",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "gzip-9-tb",
+    "corpus": "bam_tb",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 111622831,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-cram-decode-v30",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (CRAM as-distributed (v30) decode 1T)",
+   "entry": {
+    "name": "cram-decode-v30",
+    "corpus": "cram_v30",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 37771468,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-cram-v30-to-v31-l9",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (CRAM v3.0 -> BAM -> CRAM v3.1 L9 1T)",
+   "entry": {
+    "name": "cram-v30-to-v31-l9",
+    "corpus": "cram_v30",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 37205104,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-cram-decode-v31tumor",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (CRAM as-distributed (v31tumor) decode 1T)",
+   "entry": {
+    "name": "cram-decode-v31tumor",
+    "corpus": "cram_v31_tumor",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 110193369,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bed-gzip-9-pileup",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "bed-gzip-9-pileup",
+    "corpus": "bed_pileup",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 53898405,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bed-zstd-19-pileup",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "bed-zstd-19-pileup",
+    "corpus": "bed_pileup",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 38688528,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bed-bgzip-9-pileup",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bed-bgzip-9-pileup",
+    "corpus": "bed_pileup",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 46429258,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bed-bgzip-9-t4-pileup",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -@ 4 -l 9)",
+   "entry": {
+    "name": "bed-bgzip-9-t4-pileup",
+    "corpus": "bed_pileup",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 46429258,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bedtools-sort-pileup",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bedtools 2.31.1 sort)",
+   "entry": {
+    "name": "bedtools-sort-pileup",
+    "corpus": "bed_pileup",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 417539127,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bedtools-merge-pileup",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bedtools 2.31.1 merge)",
+   "entry": {
+    "name": "bedtools-merge-pileup",
+    "corpus": "bed_pileup",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 62829257,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bed-gzip-9-hg002",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (gzip 487.40.2 -9)",
+   "entry": {
+    "name": "bed-gzip-9-hg002",
+    "corpus": "bed_hg002",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 3807991,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bed-zstd-19-hg002",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (zstd 1.6.0 -19 -T1)",
+   "entry": {
+    "name": "bed-zstd-19-hg002",
+    "corpus": "bed_hg002",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 2396140,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bed-bgzip-9-hg002",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -l 9)",
+   "entry": {
+    "name": "bed-bgzip-9-hg002",
+    "corpus": "bed_hg002",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 2965906,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bed-bgzip-9-t4-hg002",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bgzip 1.25 -@ 4 -l 9)",
+   "entry": {
+    "name": "bed-bgzip-9-t4-hg002",
+    "corpus": "bed_hg002",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 2965906,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bedtools-sort-hg002",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bedtools 2.31.1 sort)",
+   "entry": {
+    "name": "bedtools-sort-hg002",
+    "corpus": "bed_hg002",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 11494021,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-bedtools-merge-hg002",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (bedtools 2.31.1 merge)",
+   "entry": {
+    "name": "bedtools-merge-hg002",
+    "corpus": "bed_hg002",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 11494021,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-slow5-uhr-view-t1",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zlib+svb-zd 1T)",
+   "entry": {
+    "name": "slow5-uhr-view-t1",
+    "corpus": "blow5_uhr",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 719411836,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-slow5-uhr-view-t4",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zlib+svb-zd 4T)",
+   "entry": {
+    "name": "slow5-uhr-view-t4",
+    "corpus": "blow5_uhr",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 719411836,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-slow5-uhr-view-t8",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view zlib+svb-zd 8T)",
+   "entry": {
+    "name": "slow5-uhr-view-t8",
+    "corpus": "blow5_uhr",
+    "threads": 8
+   },
+   "expected": {
+    "bytes": 719411836,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-slow5-uhr-s2f",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 s2f BLOW5->FAST5 1T)",
+   "entry": {
+    "name": "slow5-uhr-s2f",
+    "corpus": "blow5_uhr",
+    "threads": 1
+   },
+   "expected": {
+    "bytes": 719411836,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-slow5-uhr-recompress-zstd-exzd",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view BLOW5->BLOW5 zstd+ex-zd 4T)",
+   "entry": {
+    "name": "slow5-uhr-recompress-zstd-exzd",
+    "corpus": "blow5_uhr",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 697617910,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-slow5-uhr-recompress-zstd-svbzd",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (slow5tools 1.5.0 view BLOW5->BLOW5 zstd+svb-zd 4T)",
+   "entry": {
+    "name": "slow5-uhr-recompress-zstd-svbzd",
+    "corpus": "blow5_uhr",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 714740307,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-fast5-multi-to-single-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (ont_fast5_api 4.1.3 multi_to_single_fast5 4T)",
+   "entry": {
+    "name": "fast5-multi-to-single-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 161980214,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-fast5-single-to-multi-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (ont_fast5_api 4.1.3 single_to_multi_fast5 4T)",
+   "entry": {
+    "name": "fast5-single-to-multi-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 132392014,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "reuse-wave4-fast5-subset-real",
+   "kind": "reuse",
+   "source": "experiments/bench-wave4/results/wave4_results.json (ont_fast5_api 4.1.3 fast5_subset 4T (6 reads))",
+   "entry": {
+    "name": "fast5-subset-real",
+    "corpus": "fast5_real",
+    "threads": 4
+   },
+   "expected": {
+    "bytes": 248838,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-slow5-f2s-real-zstd-svbzd",
+   "kind": "slow5_out_signal",
+   "source": "slow5tools 1.5.0 f2s on real FAST5",
+   "input": "corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5",
+   "cmd": "slow5tools f2s {input} -o {comp} -c zstd -s svb-zd -p 4",
+   "comp_ext": ".blow5",
+   "expected": {
+    "bytes": 97491274,
+    "tolerance": 0,
+    "signal_sha256": "663fb134f40f251ff3312034450361da3983d5d7727c87673f8d76af1448e43e",
+    "reads": 4000
+   },
+   "timeout": 600
+  },
+  {
+   "id": "ind-slow5-f2s-chrom-zstd-svbzd",
+   "kind": "slow5_out_signal",
+   "source": "slow5tools 1.5.0 f2s on derived chrom FAST5",
+   "input": "/tmp/ontzip-tools/fast5-chrom/chrom_vbz.fast5",
+   "cmd": "slow5tools f2s {input} -o {comp} -c zstd -s svb-zd -p 4",
+   "comp_ext": ".blow5",
+   "expected": {
+    "bytes": 245909207,
+    "tolerance": 0,
+    "signal_sha256": "e788da6413b17a5021596277ca6f95d813e7e983afee34820bbf2fb72e3795a7",
+    "reads": 966
+   },
+   "timeout": 600
+  },
+  {
+   "id": "ind-slow5-uhr-s2f",
+   "kind": "fast5_out_signal",
+   "source": "slow5tools 1.5.0 s2f on real BLOW5 uhr",
+   "input": "corpora/wave4/corpus/uhr_rna004_20k.blow5",
+   "cmd": "slow5tools s2f {input} -o {comp}",
+   "comp_ext": ".fast5",
+   "expected": {
+    "bytes": 1141239462,
+    "tolerance": 0,
+    "set_sha256": "999bc86f15f68e1052e238a7aeb545c7872cef9318931af149ebbc82c586ad64",
+    "reads": 20000
+   },
+   "timeout": 900
+  },
+  {
+   "id": "ind-h5repack-gzip9-chrom",
+   "kind": "fast5_out_signal",
+   "source": "h5repack 2.3.1 GZIP=9 on chrom_raw.fast5",
+   "input": "/tmp/ontzip-tools/fast5-chrom/chrom_raw.fast5",
+   "cmd": "~/.local/ontzip-tools/hdf5/hdf5/2.3.1/bin/h5repack -f GZIP=9 {input} {comp}",
+   "comp_ext": ".fast5",
+   "expected": {
+    "bytes": 366691996,
+    "tolerance": 0,
+    "signal_sha256": "e788da6413b17a5021596277ca6f95d813e7e983afee34820bbf2fb72e3795a7",
+    "reads": 966
+   },
+   "timeout": 900
+  },
+  {
+   "id": "ind-h5repack-shuf-gzip9-chrom",
+   "kind": "fast5_out_signal",
+   "source": "h5repack 2.3.1 SHUF+GZIP=9 on chrom_raw.fast5",
+   "input": "/tmp/ontzip-tools/fast5-chrom/chrom_raw.fast5",
+   "cmd": "~/.local/ontzip-tools/hdf5/hdf5/2.3.1/bin/h5repack -f SHUF -f GZIP=9 {input} {comp}",
+   "comp_ext": ".fast5",
+   "expected": {
+    "bytes": 306769640,
+    "tolerance": 0,
+    "signal_sha256": "e788da6413b17a5021596277ca6f95d813e7e983afee34820bbf2fb72e3795a7",
+    "reads": 966
+   },
+   "timeout": 900
+  },
+  {
+   "id": "ind-cram31-l9-tb",
+   "kind": "stream",
+   "source": "samtools 1.25 CRAM v3.1 L9 on TB BAM",
+   "corpus": "bam_tb",
+   "threads": 1,
+   "enc": "samtools view -C -T {ref} -O cram,version=3.1,level=9 -@ {samtools_threads} -o {comp} {input}",
+   "dec": "samtools view -T {ref} -@ {samtools_threads} {comp}",
+   "verify": "sam",
+   "comp_ext": ".cram",
+   "subst": {
+    "ref": "corpora/wave4/corpus/tb_nc000962.3.fasta"
+   },
+   "expected": {
+    "bytes": 68738570,
+    "tolerance": 500
+   }
+  },
+  {
+   "id": "ind-bgzf-l9-tb",
+   "kind": "stream",
+   "source": "samtools 1.25 BGZF level 9 on TB BAM",
+   "corpus": "bam_tb",
+   "threads": 1,
+   "enc": "samtools view -b -O bam,level=9 -@ {samtools_threads} -o {comp} {input}",
+   "dec": "samtools view -@ {samtools_threads} {comp}",
+   "verify": "sam",
+   "comp_ext": ".bam",
+   "expected": {
+    "bytes": 113257992,
+    "tolerance": 500
+   }
+  },
+  {
+   "id": "ind-ontz-bam-ref-t4-tb",
+   "kind": "pipe",
+   "source": "ONTZ bam (BAMZ v1 rANS) --ref 4T on TB BAM",
+   "corpus": "bam_tb",
+   "threads": 4,
+   "enc": "build/ontzip enc --codec bam --ref corpora/wave4/corpus/tb_nc000962.3.fasta --threads {threads} - -",
+   "dec": "build/ontzip dec --ref corpora/wave4/corpus/tb_nc000962.3.fasta --threads {threads} - -",
+   "expected": {
+    "bytes": 72148027,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-bed-gzip9-pileup",
+   "kind": "pipe",
+   "source": "gzip -9 on ONT pileup BED.gz raw",
+   "corpus": "bed_pileup",
+   "threads": 1,
+   "enc": "gzip -9 -c",
+   "dec": "gzip -d -c",
+   "expected": {
+    "bytes": 53898405,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-bed-zstd19-pileup",
+   "kind": "pipe",
+   "source": "zstd -19 on ONT pileup BED.gz raw",
+   "corpus": "bed_pileup",
+   "threads": 1,
+   "enc": "zstd -19 -T1 -c -",
+   "dec": "zstd -d -c -",
+   "expected": {
+    "bytes": 38688528,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-bed-bgzip9-pileup",
+   "kind": "pipe",
+   "source": "bgzip -l 9 on ONT pileup BED.gz raw",
+   "corpus": "bed_pileup",
+   "threads": 1,
+   "enc": "bgzip -l 9 -c",
+   "dec": "bgzip -d -c",
+   "expected": {
+    "bytes": 46429258,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-bed-gzip9-hg002",
+   "kind": "pipe",
+   "source": "gzip -9 on HG002 benchmark BED",
+   "corpus": "bed_hg002",
+   "threads": 1,
+   "enc": "gzip -9 -c",
+   "dec": "gzip -d -c",
+   "expected": {
+    "bytes": 3807991,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-bed-zstd19-hg002",
+   "kind": "pipe",
+   "source": "zstd -19 on HG002 benchmark BED",
+   "corpus": "bed_hg002",
+   "threads": 1,
+   "enc": "zstd -19 -T1 -c -",
+   "dec": "zstd -d -c -",
+   "expected": {
+    "bytes": 2396140,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-ontz-pod5-hg002",
+   "kind": "ontz_pod5",
+   "source": "ONTZ pod5 (SCM3) 8M 4T on HG002 POD5",
+   "corpus": "pod5_hg002",
+   "threads": 4,
+   "enc": "build/ontzip enc --codec pod5 --block-size 8M --threads {threads} {input} {comp}",
+   "dec": "build/ontzip dec --threads {threads} {comp} -",
+   "expected": {
+    "bytes": 480002959,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-flac8-hg002",
+   "kind": "pipe",
+   "source": "FLAC -8 on HG002 POD5 raw samples",
+   "corpus": "pod5_hg002",
+   "threads": 1,
+   "enc": "flac -8 --force-raw-format --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -",
+   "dec": "flac -d --force-raw-format --endian=little --sign=signed -c -",
+   "expected": {
+    "bytes": 474217583,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-vbz-hg002",
+   "kind": "vbz",
+   "source": "POD5 VBZ on HG002 POD5",
+   "corpus": "pod5_hg002",
+   "expected": {
+    "bytes": 478084019,
+    "tolerance": 0
+   }
+  },
+  {
+   "id": "ind-zstd-ultra22-paf-fast5",
+   "kind": "cmd_roundtrip",
+   "source": "zstd 1.6.0 --ultra -22 on PAF FAST5 (true level 22; report's zstd -22 was clamped to 19)",
+   "input": "corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5",
+   "enc": "zstd --ultra -22 -T1 -q -f {input} -o {comp}",
+   "dec": "zstd -d -c {comp}",
+   "comp_ext": ".zst",
+   "expected": {
+    "bytes": 98168944,
+    "tolerance": 0
+   },
+   "timeout": 600
+  }
+ ]
+}

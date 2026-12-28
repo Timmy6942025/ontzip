@@ -7,6 +7,8 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 `494792f8…`); **Wave 3 results added 2026-12-27** (`build/ontzip` 3,304,275 B, sha256
 `a3fb584c…`; `blood test` 180/180, `selftest` 10/10).
 
+**Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
+
 ## Corpus
 
 - Signal: `corpora/signal_subset.ontr` — 242 reads, 69,097,518 samples, 138,195,036 raw sample
@@ -113,8 +115,8 @@ Commands: `tools/bench.sh stream --corpus fastq --category specialized` with
   matching the independent verification thread's 1T measurement exactly.
 - Honest ONTZ comparison: default 8 MiB FQZ1 87,700,166 B is **+3.1% vs SPRING** (but 424 MB/s
   1T / 26.5 MB RSS vs SPRING 4.2 MB/s / 591 MiB); FQZ4 (cm) single-block 81,940,062 B is
-  **-3.7% vs SPRING** (64 MiB container 82,311,743 B is -3.3%); FQZ3 single-block 84,083,787 B
-  is -1.2% vs SPRING.
+  **-3.7% vs SPRING** (FQZ4 v1 (cm) 64 MiB container 82,311,743 B is -3.3%); FQZ3 single-block
+  84,083,787 B is -1.2% vs SPRING.
 - CoLoRd lossless quality requires `-q org` (default `-q 4-avg` is lossy and was not used);
   independent 1T default `-p balanced` measured 90,024,178 B (18 B smaller; same 5.8546
   bits/base). CoLoRd uses multiple threads internally even at `-t 1`.
@@ -125,9 +127,9 @@ Commands: `tools/bench.sh stream --corpus fastq --category specialized` with
 - Aligned reads (BAM/CRAM): measured in Wave 2 — CRAM v3.1 level 9 is the strongest aligned
   baseline (109,816,467 / 48,047,252 / 53,724,957 B on demo_tumor / demo_normal / demo; 47.1% /
   46.6% / 23.2% smaller than the distributed BAMs). ONTZ now has two native BAM codecs:
-  `--codec bam` (BAMZ v1, W3-P1 rANS fast path: 109,754,801 / 48,523,856 / 38,859,980 B with
-  `--ref`, dec 222 MB/s 1T / 570 MB/s 4T; old range-coded containers 107,038,839 / 47,425,190 /
-  38,859,980 B still decode) and `--codec bam2` (BAMZ v2 learned quality model, max-compression
+  `--codec bam` (BAMZ v1, W3-P1 rANS fast path: 109,754,801 / 48,523,856 / 39,582,837 B with
+  `--ref`, dec 222 MB/s 1T / 570 MB/s 4T; old Wave 2 range-coded containers 107,038,839 /
+  47,425,190 / 38,859,980 B still decode) and `--codec bam2` (BAMZ v2 learned quality model, max-compression
   tier: **96,243,396 / 43,297,186 / 35,435,672 B** with `--ref`, -12.67% / -10.18% / -34.30% vs
   CRAM v3.1, ~0.4 MB/s 1T). See "Wave 2 codec results" and "Wave 3 codec results" below.
 
@@ -216,9 +218,9 @@ tools/conformance.sh --experiment sig-speed
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | 1 | **fq-cm** (experiment binary) | **81,940,054** | **3.010x** | **5.3289** | **−17.11%** | **−26.47%** | 4.0 | 3.3 | 1.29 GB | PASS 12/12, rank 1 |
 | 2 | **FQZ4 (cm) single-block** (integrated-fastq) | **81,940,062** | **3.010x** | **5.3289** | **−17.11%** | **−26.47%** | 3.5* (3.3–4.0) | 3.4* (3.3) | 1.44 GB | PASS 12/12, rank 2 |
-| 3 | FQZ4 64M (4 blocks, `--codec fastq`) | 82,311,743 | 2.996x | 5.3531 | −16.73% | −26.13% | 3.31 | 2.86 | — | OK, SHA-256 matches |
-| 4 | FQZ4 32M (8 blocks, `--codec fastq`) | 82,764,716 | 2.980x | 5.383 | −16.27% | −25.73% | 2.6 | 2.1 | — | OK, SHA-256 matches |
-| 5 | FQZ4 16M (15 blocks, `--codec fastq`) | 83,059,897 | 2.969x | 5.402 | −15.98% | −25.46% | 1.4 / 5.1 (4T) | 2.4 / 4.0 (4T) | 3.03 GiB (bench) | OK, SHA-256 matches |
+| 3 | FQZ4 v1 (cm) 64M (4 blocks, `--codec fastq`) | 82,311,743 | 2.996x | 5.3531 | −16.73% | −26.13% | 3.31 | 2.86 | — | OK, SHA-256 matches |
+| 4 | FQZ4 v1 (cm) 32M (8 blocks, `--codec fastq`) | 82,764,716 | 2.980x | 5.383 | −16.27% | −25.73% | 2.6 | 2.1 | — | OK, SHA-256 matches |
+| 5 | FQZ4 v1 (cm) 16M (15 blocks, `--codec fastq`) | 83,059,897 | 2.969x | 5.402 | −15.98% | −25.46% | 1.4 / 5.1 (4T) | 2.4 / 4.0 (4T) | 3.03 GiB (bench) | OK, SHA-256 matches |
 | 6 | **FQZ3 single-block** (integrated-fastq, fallback) | **84,083,787** | **2.93x** | **5.468** | **−14.9%** | **−24.5%** | 44.5* (48–56) | 52.4* | 1.29 GB | PASS 12/12 |
 | 7 | FQZ3 64M (4 blocks, old build) | 85,036,759 | 2.900x | 5.530 | −14.0% | −23.7% | 38.9 / 73.5 | 54.9 / 146.7 | 2385.0 MB (bench) | OK |
 | 8 | FQZ3 32M (8 blocks, old build) | 85,690,004 | 2.878x | 5.573 | −13.3% | −23.1% | 37.3 / 73.0 | 60.2 / 144.3 | 1950.1 MB (bench) | OK |
@@ -231,6 +233,10 @@ tools/conformance.sh --experiment sig-speed
 | 15 | zstd -19 | 98,851,859 | 2.49x | 6.428 | — | −11.3% | — | — | 235.3 MB | — |
 | 16 | gzip -9 | 111,431,629 | 2.21x | 7.247 | +12.7% | — | 4.0 | 286.0 | 1.4 MiB | PASS (sha256) |
 | 17 | ONTZ DELTA fallback | 221,202,753 | 1.115x | 14.385 | +123.8% | +98.5% | 160.0 / 584.6 | 289.9 / 679.5 | 1400.9 MB (bench) | OK |
+
+Note: rows 3–5 are FQZ4 v1 (cm) containers from the locked 2026-12-26 Wave 2 leaderboard; the
+current `--codec fastq --block-size 64M` path uses FQZ4 v2 (static rANS) and produces
+85,626,905 B on gm24631 (5.5687 b/base, 2.880x, 4 blocks, 4T; see Wave 3 Track B and Wave 4).
 
 Commands:
 ```sh
@@ -256,8 +262,8 @@ tools/conformance.sh --experiment fq-columnar
   quality 55,972,279 (3.6401 b/qual) + 30 B framing = 81,940,054 B (experiment binary);
   integrated-fastq 81,940,062 B includes the 8 B raw_len prefix. 16M 83,059,897 B (15 blocks,
   bench 1T 1.4/2.4, 4T 5.1/4.0 MB/s, 3.03 GiB RSS at loadavg 46.6); 32M 82,764,716 B (8 blocks,
-  enc 96 s / dec 117 s 1T); 64M 82,311,743 B (4 blocks, enc 74.4 s = 3.31 MB/s, dec 86.1 s =
-  2.86 MB/s, SHA-256 exact). Speed 3.3–4.0 MB/s, RSS 1.29–1.44 GB.
+  enc 96 s / dec 117 s 1T); 64M 82,311,743 B (FQZ4 v1 (cm), 4 blocks, enc 74.4 s = 3.31 MB/s,
+  dec 86.1 s = 2.86 MB/s, SHA-256 exact). Speed 3.3–4.0 MB/s, RSS 1.29–1.44 GB.
 - FQZ3 single-block breakdown (fallback/decode): hdr 99,756 + len 10,422 + seq 27,363,137
   (1.7795 b/base) + qual 56,610,436 (3.6816 b/qual) + 48 B header = 84,083,787 B (experiment
   84,083,779 B). FQZ3 at 8 MiB loses 122,831 B vs FQZ1 (87,830,174 vs 87,707,343 codec bytes)
@@ -276,7 +282,7 @@ tools/conformance.sh --experiment fq-columnar
   (best 81.94 MB; causal floor ~82.0–82.14 MB). FQZ4 hardening (4 trap classes fixed in
   `cm_codec.blood` + `cm_smix.blood`; malformed input fails `CodecError.Invalid { reason:
   "fastq cm" }`; 6 regression tests in `tests/fastq_cm_tests.blood`) leaves bytes unchanged:
-  81,940,062 B integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm`
+  81,940,062 B integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B (FQZ4 v1 (cm)); conformance `fq-cm`
   + `integrated-fastq` PASS 12/12; FQZ4 payload fuzz 1,455/1,455 clean_fail, 0 traps.
 - fq-compete: 85,225,679 B = 5.543 bits/base = 13.8% below zstd -19; breakdown hdr 99,756 +
   len 10,422 + seq 28,097,662 (1.8273 b/base) + qual 57,017,811 (3.7080 b/qual); conformance
@@ -327,7 +333,7 @@ reached**; the measured floors on this corpus are above the targets.
 | Measured causal floor (brotli seq + mixed qual + hdr + len) | 5.3417 | 82,138,269 | 82.14 |
 | **Best codec: FQZ4 (cm) single-block** | **5.3289** | **81,940,062** | **81.94** |
 | fq-cm experiment binary | 5.3289 | 81,940,054 | 81.94 |
-| FQZ4 64M container | 5.3531 | 82,311,743 | 82.31 |
+| FQZ4 v1 (cm) 64M container | 5.3531 | 82,311,743 | 82.31 |
 | FQZ3 single-block (fallback) | 5.468 | 84,083,787 | 84.08 |
 | SPRING arm64 (specialized baseline) | 5.5330 | 85,078,528 | 85.08 |
 | fq-compete FQZ2 | 5.543 | 85,225,679 | 85.23 |
@@ -609,16 +615,20 @@ aux`; round-trip verified by reconstructing exact SAM bytes, SHA-256 `6dfe71de�
 **Track C — native BAM codec (`--codec bam`, BAMZ; optional `--ref <fasta>`)** — all rows PASS
 SAM SHA-256 round-trip; raw BAM byte-identical (`gzip -dc` SHA-256) in both modes:
 
-| Corpus | Uncompressed BAM | BGZF | BGZF -9 | CRAM v3.1 | CRAM v3.1 -9 | zstd -19 | zstd -22 | gzip -9 | **ONTZ BAMZ `--ref`** | ONTZ BAMZ no-ref |
+| Corpus | Uncompressed BAM | BGZF | BGZF -9 | CRAM v3.1 | CRAM v3.1 -9 | zstd -19 | zstd -22 | gzip -9 | **ONTZ BAMZ `--ref` (Wave 2 range-coded)** | ONTZ BAMZ no-ref (Wave 2 range-coded) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `demo_tumor.bam` | 382,070,490 | 207,601,904 | 197,811,852 | 110,211,169 | 109,816,467 | 138,378,693 | 135,545,861 | 209,580,210 | **107,038,839** (3.8144 b/b) | 114,758,168 (4.0895 b/b) |
 | `demo_normal.bam` | 163,501,549 | 90,012,452 | 85,915,615 | 48,205,626 | 48,047,252 | 62,153,475 | 61,229,060 | 90,261,392 | **47,425,190** (3.9079 b/b) | 51,427,738 (4.2378 b/b) |
 | `demo.bam` | 128,498,002 | 69,977,139 | 66,487,515 | 53,936,768 | 53,724,957 | 47,311,341 | 46,580,460 | 71,711,724 | **38,859,980** (4.3525 b/b) | 39,407,476 (4.4138 b/b) |
 
-- `--ref` beats CRAM v3.1 on all three corpora: -2.88% / -1.62% / -27.95% vs CRAM v3.1 default
-  and -2.53% / -1.29% / -27.67% vs CRAM v3.1 level 9; beats BGZF by 1.80–1.94x (1.71–1.85x vs
-  BGZF -9), zstd -19 by 1.22–1.31x, zstd -22 by 1.20–1.29x, gzip -9 by 1.82–1.96x. No-ref beats
-  BGZF 1.75–1.81x and beats CRAM on `demo.bam` (-26.94%).
+The current W3-P1 rANS fast path (`--codec bam --ref`) produces 109,754,801 / 48,523,856 /
+39,582,837 B on demo_tumor / demo_normal / demo (+2.54% / +2.32% / +1.86% vs the Wave 2
+range-coded containers above); the Wave 2 range-coded containers still decode.
+
+- Wave 2 range-coded `--ref` beats CRAM v3.1 on all three corpora: -2.88% / -1.62% / -27.95% vs
+  CRAM v3.1 default and -2.53% / -1.29% / -27.67% vs CRAM v3.1 level 9; beats BGZF by 1.80–1.94x
+  (1.71–1.85x vs BGZF -9), zstd -19 by 1.22–1.31x, zstd -22 by 1.20–1.29x, gzip -9 by 1.82–1.96x.
+  Wave 2 range-coded no-ref beats BGZF 1.75–1.81x and beats CRAM on `demo.bam` (-26.94%).
 - Speed/RSS (final binary, `/usr/bin/time -l`): `demo_tumor --ref` enc 4.70 s / 622 MB, dec
   3.79 s / 517 MB; no-ref enc 15.25 s / 929 MB, dec 2.22 s / 459 MB. `bench --codec bam` 1T/4T:
   tumor `--ref` 28.2/22.0 → 69.7/63.8 MB/s; normal `--ref` 35.9/36.6 → 88.8/92.3 MB/s; demo
@@ -683,7 +693,9 @@ coder; SHA-256 round-trip verified:
 | zymo CLI 32M 1T | 185,447,570 | 4.670 | 24.9 | 92.2 | 161.0 MB | +0.9% vs CoLoRd |
 
 - FQZ4 v2 trades 2.55% size vs v1 for 29x decode speed (99.0 MB/s) and 2.2x lower single-block
-  RSS; 32M streaming blocks meet the 128–256 MB RSS target (243 MB gm, 161 MB zymo). Blocks
+  RSS; 32M streaming blocks meet the 128–256 MB RSS target (243 MB gm, 161 MB zymo); the current
+  `--codec fastq --block-size 64M` CLI container is 85,626,905 B on gm24631 (4 blocks, 4T;
+  5.5687 b/base, 2.880x, enc 28.5 / dec 98.5 MB/s, RSS 307.8 / 224.6 MiB; Wave 4 table). Blocks
   < 16 MiB still dispatch to OVL/FQZ3 (`OVL_THRESHOLD = 16_777_216`).
 
 **Track R2 — learned/neural signal model (experiment, `experiments/sig-neural/`, not integrated)**:

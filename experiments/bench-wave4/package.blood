@@ -1,0 +1,5 @@
+Package {
+    name: "bench4"
+    version: "0.1.0"
+    entry: "bench4.main"
+}
