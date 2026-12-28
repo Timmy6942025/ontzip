@@ -11,8 +11,8 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 `build/ontzip-linux` 5,248,696 B, sha256 `df8cb277…`; `blood test` 220/220, `selftest` 26/26);
 **Wave 2D2 results added 2026-12-28** (`build/ontzip` 6,059,219 B, sha256 `e99414f3…`;
 `build/ontzip-linux` 5,783,864 B, sha256 `2af98176…`; `blood test` 227/227, `selftest` 29/29);
-**Wave 2G3 results added 2026-12-28** (`build/ontzip` 8,471,587 B, sha256 `00b40cf0…`;
-`build/ontzip-linux` 8,409,968 B, sha256 `0d4fc637…`; `blood test` 257/257, `selftest` 33/33).
+**Wave 2G3 results added 2026-12-28** (`build/ontzip` 8,488,147 B, sha256 `4014baef…`;
+`build/ontzip-linux` 8,427,592 B, sha256 `b4ae1f3c…`; `blood test` 257/257, `selftest` 33/33).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
 

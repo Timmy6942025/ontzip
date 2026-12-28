@@ -2474,8 +2474,8 @@ Wave 2G3 additions (FQZ9 fastq-nn codec):
 78. Tests/gates: `tests/fastq_nn_tests.blood` updated for `FQZ9` magic, new model filenames,
     and `fqz9` alias; `src/io.blood` selftest magic check updated to `FQZ9`. Full suite
     **257/257**, selftest **33/33**; `blood check` ok; `blood lint` 0 findings; `blood build -o
-    build/ontzip` ok; `make linux` ok. Final binaries: `build/ontzip` 8,471,587 B (sha256
-    `00b40cf0eec6189cca0aa34861d8d9ee08345e0f445b9a47fc2e66c8d389eaf6`); `build/ontzip-linux`
-    8,409,968 B static x86-64 ELF (sha256
-    `0d4fc6374257245f0635e350d0a4ec1e0dc471456e59b0f51930da67c91b675d`). Conformance/red-team/fuzz
+    build/ontzip` ok; `make linux` ok. Final binaries: `build/ontzip` 8,488,147 B (sha256
+    `4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2`); `build/ontzip-linux`
+    8,427,592 B static x86-64 ELF (sha256
+    `b4ae1f3c7b9920ee41abac3ae10253afbe3ff4430433da6bdab8b77eec4812bd`). Conformance/red-team/fuzz
     suites were not rerun for Wave 2G3.

@@ -980,6 +980,6 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
 - **Tests/gates**: `tests/fastq_nn_tests.blood` updated for FQZ9 magic, model filenames, and
   `fqz9` alias; selftest magic check updated to `FQZ9`; full suite 257/257, selftest 33/33;
   `blood check` ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux` ok.
-  Final binaries: `build/ontzip` 8,471,587 B sha256 `00b40cf0…`; `build/ontzip-linux`
-  8,409,968 B static x86-64 ELF sha256 `0d4fc637…`. Conformance/red-team/fuzz suites
+  Final binaries: `build/ontzip` 8,488,147 B sha256 `4014baef…`; `build/ontzip-linux`
+  8,427,592 B static x86-64 ELF sha256 `b4ae1f3c…`. Conformance/red-team/fuzz suites
   were not rerun for Wave 2G3.

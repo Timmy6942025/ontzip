@@ -1478,6 +1478,6 @@ historical (BAMZ v4 is current).
 - **Tests/gates**: `tests/fastq_nn_tests.blood` updated (FQZ9 magic, new model paths,
   `parse_codec_spec("fqz9")`); `src/io.blood` selftest magic check `FQZ9`. `blood check` ok;
   `blood lint` 0 findings; `blood test` 257/257; `blood build -o build/ontzip` ok; `./build/ontzip
-  selftest` 33/33; `make linux` ok. Final binaries: `build/ontzip` 8,471,587 B sha256
-  `00b40cf0…`; `build/ontzip-linux` 8,409,968 B static x86-64 ELF sha256
-  `0d4fc637…`. Conformance/red-team/fuzz suites were not rerun for Wave 2G3.
+  selftest` 33/33; `make linux` ok. Final binaries: `build/ontzip` 8,488,147 B sha256
+  `4014baef…`; `build/ontzip-linux` 8,427,592 B static x86-64 ELF sha256
+  `b4ae1f3c…`. Conformance/red-team/fuzz suites were not rerun for Wave 2G3.

@@ -2,8 +2,8 @@
 
 Status: CLI reference for the Wave 2G3 ONTZ v1 implementation (2026-12-28; includes Wave 2D2
 FQZ6 superseded by Wave 2G3 FQZ9, Wave 2F FAST5/SLOW5, Wave 2G1 VCF3/CRAM v2/BEDZ v2, and
-Wave 2G2 platform v2 + ONTC corpus layer; `build/ontzip` 8,471,587 B, sha256
-`00b40cf0…`; `make linux` 8,409,968 B, sha256 `0d4fc637…`). `enc`, `dec`,
+Wave 2G2 platform v2 + ONTC corpus layer; `build/ontzip` 8,488,147 B, sha256
+`4014baef…`; `make linux` 8,427,592 B, sha256 `b4ae1f3c…`). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
 `bench-recovery`, `corpus create|info|list|extract|range|ref|verify|selftest`, `selftest`,

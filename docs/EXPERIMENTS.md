@@ -2395,6 +2395,6 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
 - **Tests/gates.** `tests/fastq_nn_tests.blood` updated for `FQZ9` magic, new model filenames,
   and `fqz9` alias; `src/io.blood` selftest magic check updated to `FQZ9`. Full suite
   **257/257**, selftest **33/33**; `blood check` ok; `blood lint` 0 findings; `blood build -o
-  build/ontzip` ok; `make linux` ok. Final binaries: `build/ontzip` 8,471,587 B sha256
-  `00b40cf0…`; `build/ontzip-linux` 8,409,968 B static x86-64 ELF sha256
-  `0d4fc637…`. Conformance/red-team/fuzz suites were not rerun for Wave 2G3.
+  build/ontzip` ok; `make linux` ok. Final binaries: `build/ontzip` 8,488,147 B sha256
+  `4014baef…`; `build/ontzip-linux` 8,427,592 B static x86-64 ELF sha256
+  `b4ae1f3c…`. Conformance/red-team/fuzz suites were not rerun for Wave 2G3.

@@ -327,8 +327,8 @@ Parquet+zstd) are documented with exact commands in
   (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2/2G3); red team
   **1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps**; fuzzers **21,885 mutations,
   0 findings** (not rerun for Wave 2E/2F/2G1/2G2/2G3). Final build (Blood v0.0.25, Wave 2G3):
-  `build/ontzip` 8,471,587 B (sha256 `00b40cf0…`); `build/ontzip-linux` 8,409,968 B static
-  x86-64 ELF (sha256 `0d4fc637…`).
+  `build/ontzip` 8,488,147 B (sha256 `4014baef…`); `build/ontzip-linux` 8,427,592 B static
+  x86-64 ELF (sha256 `b4ae1f3c…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
   on FASTQ) are not physically reachable on these corpora and were not met. Measured gains are
   **-6.3% to -7.6% vs VBZ / -5.4% to -7.6% vs FLAC -8** on signal (HG002 POD5 -6.31% / -5.54%
