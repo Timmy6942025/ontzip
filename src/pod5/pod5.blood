@@ -74,6 +74,7 @@ extern service Pod5C {
     fn pod5_layout_blob_info(handle: u64, index: u64, mut info: BlobInfo, mut err: [u8]) -> i32 = "pod5_layout_blob_info"
     fn pod5_layout_blob_bytes(handle: u64, index: u64, mut out: [u8], mut err: [u8]) -> i64 = "pod5_layout_blob_bytes"
     fn pod5_layout_blob_samples_bytes(handle: u64, index: u64, mut out: [u8], mut err: [u8]) -> i64 = "pod5_layout_blob_samples_bytes"
+    fn pod5_metadata_read_ids(md: [u8], mut out_ids: [u8], mut err: [u8]) -> i64 = "pod5_metadata_read_ids"
 }
 
 priv fn err_text(buf: [u8; 256]) -> str {
@@ -278,4 +279,22 @@ pub fn parse_ontr_args(args: [str]) -> Result<OntrArgs, str> {
 pub fn run_pod5_to_ontr(args: [str]) -> Result<u64, str> needs { Pod5C } {
     let opts = parse_ontr_args(args)?
     to_ontr(opts.in_path, opts.out_path, opts.stride, opts.limit)
+}
+
+/// Extract per-blob 16-byte read ids from a P5MD metadata payload.
+pub fn metadata_read_ids(md: [u8], max_ids: u64) -> Result<std.bytes.Bytes, str> needs { Pod5C } {
+    if max_ids == 0 {
+        return .Ok(std.bytes.Bytes.new())
+    }
+    let out: Vec<u8> = Vec.filled(max_ids * 16, 0u8)
+    let err: [u8; 256] = [0; 256]
+    let rc = Pod5C.pod5_metadata_read_ids(md, mut out, mut err)
+    if rc < 0 {
+        .Err(err_text(err))
+    } else {
+        let n = rc.to_u64() * 16
+        let b = std.bytes.Bytes.with_capacity(n)
+        b.push_bytes(out.view_of()[0..n])
+        .Ok(b)
+    }
 }

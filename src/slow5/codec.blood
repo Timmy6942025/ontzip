@@ -41,7 +41,7 @@ pub fn looks_like_slow5(d: [u8]) -> bool {
         pos = nl + 1
         lines += 1
     }
-    saw_at_tab
+    false
 }
 
 fn parse_u64_field(d: [u8], start: u64, end: u64) -> u64 {

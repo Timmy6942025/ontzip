@@ -3,17 +3,12 @@ namespace ontzip.platform.index
 // Block index, random access, and sidecar record index for ONTZ v1 containers.
 
 pub const INDEX_MAGIC: [u8; 5] = b"ONTZI"
-pub const INDEX_VERSION: u8 = 1
 pub const INDEX_FOOTER_MAGIC: [u8; 8] = b"ONTZIEND"
-pub const INDEX_HEADER_LEN: u64 = 44
-pub const INDEX_BLOCK_ENTRY_LEN: u64 = 24
-pub const INDEX_FOOTER_LEN: u64 = 20
 
 pub const DIR_NONE: u8 = 0
 pub const DIR_FULL: u8 = 1
 pub const DIR_COUNTS: u8 = 2
 
-pub const FLAG_READ_IDS: u16 = 1
 
 @derive(Copy, Eq)
 pub struct BlockEntry {
@@ -477,6 +472,8 @@ pub struct Reader {
     pub refs: Refs
     pub fqz5: bool
     pub pod5: bool
+    pub ckpts: Vec<CkptEntry>
+    pub sidecar_path: str
 }
 
 pub fn Reader.open(path: str, ref_path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
@@ -506,7 +503,32 @@ pub fn Reader.open(path: str, ref_path: str) -> Reader needs { std.sys.Fs } fail
         refs: refs,
         fqz5: fqz5,
         pod5: pod5,
+        ckpts: Vec.new(),
+        sidecar_path: "",
     }
+}
+
+/// Open a reader and attach FQZ5 checkpoints from a v2 sidecar when present.
+pub fn Reader.open_with_index(path: str, ref_path: str, sidecar_path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let r = Reader.open(path, ref_path)?
+    if r.fqz5 && sidecar_path != "" {
+        let ck: Vec<CkptEntry> = load_checkpoint_table(sidecar_path) catch {
+            std.sys.IoError { .. } => Vec.new(),
+            ontzip.codec.CodecError.Unsupported { .. } => Vec.new(),
+            ontzip.codec.CodecError.Invalid { .. } => Vec.new(),
+            ontzip.codec.CodecError.Truncated => Vec.new(),
+            ontzip.codec.CodecError.TooLarge => Vec.new(),
+            ontzip.codec.CodecError.ChecksumMismatch => Vec.new(),
+            ontzip.codec.CodecError.BadMagic => Vec.new(),
+            ontzip.codec.CodecError.BadVersion { .. } => Vec.new(),
+            ontzip.codec.CodecError.BadHeader { .. } => Vec.new(),
+        }
+        if ck.len() > 0 {
+            r.ckpts = ck
+            r.sidecar_path = sidecar_path.clone()
+        }
+    }
+    r
 }
 
 pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
@@ -566,7 +588,35 @@ pub fn Reader.decode_block(r: Reader, seq: u64) -> ontzip.container.DecodedBlock
     if r.fqz5 {
         let dict = ontzip.fastq.cons.ConsDict.empty()
         let smix = ontzip.fastq.cons.SMix.new(0)
-        let i: u64 = 0
+        let start_seq: u64 = 0
+        let has_ck = false
+        let ck_blob_off: u64 = 0
+        let ck_comp_len: u32 = 0
+        let ck_raw_len: u32 = 0
+        for c in r.ckpts {
+            if c.block_seq <= seq && (!has_ck || c.block_seq > start_seq) {
+                start_seq = c.block_seq
+                ck_blob_off = c.blob_offset
+                ck_comp_len = c.comp_len
+                ck_raw_len = c.raw_len
+                has_ck = true
+            }
+        }
+        if has_ck {
+            let sfd = std.sys.Fs.open(r.sidecar_path, std.sys.OpenHow.Read)?
+            let comp = pread_exact(sfd, ck_blob_off, ck_comp_len.to_u64()) catch { e => { std.sys.Fs.close_quiet(move sfd); fail e } }
+            std.sys.Fs.close_quiet(move sfd)
+            let raw_snap = ontzip.bam.zstd.decompress_bytes(comp.view_of(), ck_raw_len.to_u64()) ?? { fail .Invalid { reason: "fqz5 checkpoint decompress" } }
+            smix = ontzip.fastq.cons.SMix.restore(raw_snap.view_of())?
+            if start_seq > 0 {
+                let (_, comp0) = r.read_frame(0)?
+                let cv0 = comp0.view_of()
+                if cv0.len() >= 5 && (cv0[4] & 1) != 0 {
+                    dict = ontzip.fastq.cons.extract_dict(cv0)?
+                }
+            }
+        }
+        let i: u64 = start_seq
         while i <= seq {
             let (bh, comp) = r.read_frame(i)?
             let cv = comp.view_of()
@@ -628,8 +678,51 @@ pub fn Reader.read_range(r: Reader, offset: u64, length: u64) -> std.bytes.Bytes
 }
 
 // ---------------------------------------------------------------------------
-// Sidecar record index (.oidx)
+// Sidecar record index (.oidx v2)
 // ---------------------------------------------------------------------------
+//
+// v2 layout (all integers little-endian):
+//   header 96 B: "ONTZI" ver=2 fmt dir_mode flags u16 reserved u16
+//                container_size u64 n_blocks u64 n_records u64 block_size u32
+//                n_checkpoints u32 n_chroms u32
+//                dir_raw_len u64 dir_comp_len u64
+//                region_raw_len u64 region_comp_len u64
+//                ckpt_table_off u64 reserved u64
+//   block table: n_blocks * 32 B (raw_len u32, n_records u32, first_record u64,
+//                dir_offset u64, region_offset u64)
+//   chrom table: n_chroms * (u16 len + name bytes)
+//   block region summaries: n_blocks * 20 B (min_ref, max_ref, min_pos,
+//                max_pos, max_end u32) when FLAG_REGION
+//   dir section: delta-varint record offsets per block (zstd if FLAG_DIR_ZSTD)
+//   region section: per record varint ref_code, zigzag pos delta, end_code
+//                (zstd if FLAG_REGION_ZSTD)
+//   read-id table: n_records * 24 B (16-byte id + u64 ordinal) when FLAG_READ_IDS
+//   checkpoint table: n_checkpoints * 24 B (block_seq u64, blob_offset u64,
+//                comp_len u32, raw_len u32) at ckpt_table_off
+//   checkpoint blobs: zstd-compressed SMix snapshots
+//   footer 20 B: crc32c u32, total_len u64, "ONTZIEND"
+//
+// v1 sidecars (44 B header, 24 B block entries, u32 offsets) remain readable.
+
+pub const INDEX_VERSION_V1: u8 = 1
+pub const INDEX_VERSION: u8 = 2
+pub const INDEX_HEADER_LEN_V1: u64 = 44
+pub const INDEX_HEADER_LEN: u64 = 96
+pub const INDEX_BLOCK_ENTRY_LEN_V1: u64 = 24
+pub const INDEX_BLOCK_ENTRY_LEN: u64 = 32
+pub const INDEX_FOOTER_LEN: u64 = 20
+
+pub const FLAG_READ_IDS: u16 = 1
+pub const FLAG_DIR_ZSTD: u16 = 2
+pub const FLAG_REGION: u16 = 4
+pub const FLAG_REGION_ZSTD: u16 = 8
+pub const FLAG_CKPTS: u16 = 16
+pub const FLAG_REGION_COARSE: u16 = 32
+
+pub const REGION_AUTO: u8 = 0
+pub const REGION_FULL: u8 = 1
+pub const REGION_COARSE: u8 = 2
+pub const REGION_NONE: u8 = 3
 
 @derive(Copy, Eq)
 pub struct RecBlock {
@@ -637,6 +730,7 @@ pub struct RecBlock {
     pub n_records: u32
     pub first_record: u64
     pub dir_offset: u64
+    pub region_offset: u64
 }
 
 @derive(Copy, Eq)
@@ -645,8 +739,33 @@ pub struct ReadIdEntry {
     pub ordinal: u64
 }
 
+@derive(Copy, Eq)
+pub struct BlockRegion {
+    pub min_ref: u32
+    pub max_ref: u32
+    pub min_pos: u32
+    pub max_pos: u32
+    pub max_end: u32
+}
+
+@derive(Copy, Eq)
+pub struct RegionEntry {
+    pub ref_code: u32
+    pub pos_code: u32
+    pub end_code: u32
+}
+
+@derive(Copy, Eq)
+pub struct CkptEntry {
+    pub block_seq: u64
+    pub blob_offset: u64
+    pub comp_len: u32
+    pub raw_len: u32
+}
+
 pub struct RecordIndex {
     pub path: str
+    pub version: u8
     pub format: u8
     pub dir_mode: u8
     pub flags: u16
@@ -656,18 +775,54 @@ pub struct RecordIndex {
     pub block_size: u32
     pub blocks: Vec<RecBlock>
     pub dir: Vec<u32>
+    pub dir_raw: std.bytes.Bytes
+    pub region_raw: std.bytes.Bytes
+    pub chroms: Vec<str>
+    pub block_regions: Vec<BlockRegion>
     pub read_ids: Vec<ReadIdEntry>
+    pub ckpts: Vec<CkptEntry>
+}
+
+pub fn empty_record_index(path: str) -> RecordIndex {
+    RecordIndex {
+        path: path.clone(),
+        version: 0,
+        format: 0,
+        dir_mode: 0,
+        flags: 0,
+        container_size: 0,
+        n_blocks: 0,
+        n_records: 0,
+        block_size: 0,
+        blocks: Vec.new(),
+        dir: Vec.new(),
+        dir_raw: std.bytes.Bytes.new(),
+        region_raw: std.bytes.Bytes.new(),
+        chroms: Vec.new(),
+        block_regions: Vec.new(),
+        read_ids: Vec.new(),
+        ckpts: Vec.new(),
+    }
 }
 
 @derive(std.Json)
 pub struct BuildReport {
     pub container: str
     pub sidecar: str
+    pub version: u8
     pub format: str
     pub dir_mode: str
+    pub flags: u16
     pub n_blocks: u64
     pub n_records: u64
     pub read_ids: u64
+    pub chroms: u64
+    pub region_records: u64
+    pub checkpoints: u64
+    pub dir_raw_bytes: u64
+    pub dir_comp_bytes: u64
+    pub region_raw_bytes: u64
+    pub region_comp_bytes: u64
     pub sidecar_bytes: u64
     pub build_ms: u64
     pub container_bytes: u64
@@ -707,28 +862,25 @@ fn dir_mode_label(m: u8) -> str {
     }
 }
 
-/// Parse ONTR records in a raw block. `start` is 16 for a block carrying the
-/// ONTR file header, 0 for headerless blocks. Appends record offsets (relative
-/// to block raw start) and, when `want_ids`, read ids.
-fn parse_ontr_block(raw: [u8], start: u64, want_ids: bool, mut offsets: Vec<u32>, mut ids: Vec<[u8; 16]>) fails { ontzip.codec.CodecError } {
-    let n = raw.len()
-    let pos: u64 = start
-    while pos < n {
-        if n - pos < 54 {
-            fail .Invalid { reason: "ontr record header truncated" }
-        }
-        let ns = ontzip.container.read_u32_le(raw, pos + 50).to_u64()
-        let rec_len = 54 + ns * 2
-        if rec_len > n - pos {
-            fail .Invalid { reason: "ontr record truncated" }
-        }
-        offsets.push(pos.to_u32())
-        if want_ids {
-            let id: [u8; 16] = [raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3], raw[pos + 4], raw[pos + 5], raw[pos + 6], raw[pos + 7], raw[pos + 8], raw[pos + 9], raw[pos + 10], raw[pos + 11], raw[pos + 12], raw[pos + 13], raw[pos + 14], raw[pos + 15]]
-            ids.push(id)
-        }
-        pos += rec_len
+fn str_eq_bytes(s: str, raw: [u8], off: u64, len: u64) -> bool {
+    if s.len() != len {
+        return false
     }
+    for i in 0..len {
+        if s.byte(i) != raw[off + i] {
+            return false
+        }
+    }
+    true
+}
+
+fn bytes_eq16(a: [u8], b: [u8], b_off: u64) -> bool {
+    for i in 0..16 {
+        if a[i] != b[b_off + i] {
+            return false
+        }
+    }
+    true
 }
 
 fn next_line_end(raw: [u8], from: u64) -> u64 {
@@ -741,10 +893,39 @@ fn next_line_end(raw: [u8], from: u64) -> u64 {
     }
 }
 
-/// Parse 4-line FASTQ records in a raw block; appends record start offsets.
-fn parse_fastq_block(raw: [u8], mut offsets: Vec<u32>) fails { ontzip.codec.CodecError } {
+// ---------------- record parsers (v2: delta-varint offsets) ----------------
+
+fn parse_ontr_block_v2(raw: [u8], start: u64, want_ids: bool, mut dir_stream: std.bytes.Bytes, mut read_ids: Vec<ReadIdEntry>, first_record: u64) -> u64 fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    let pos: u64 = start
+    let prev: u64 = 0
+    let count: u64 = 0
+    while pos < n {
+        if n - pos < 54 {
+            fail .Invalid { reason: "ontr record header truncated" }
+        }
+        let ns = ontzip.container.read_u32_le(raw, pos + 50).to_u64()
+        let rec_len = 54 + ns * 2
+        if rec_len > n - pos {
+            fail .Invalid { reason: "ontr record truncated" }
+        }
+        ontzip.fastq.ovl.put_varint(mut dir_stream, pos - prev)
+        prev = pos
+        if want_ids {
+            let id: [u8; 16] = [raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3], raw[pos + 4], raw[pos + 5], raw[pos + 6], raw[pos + 7], raw[pos + 8], raw[pos + 9], raw[pos + 10], raw[pos + 11], raw[pos + 12], raw[pos + 13], raw[pos + 14], raw[pos + 15]]
+            read_ids.push(ReadIdEntry { id: id, ordinal: first_record + count })
+        }
+        count += 1
+        pos += rec_len
+    }
+    count
+}
+
+fn parse_fastq_block_v2(raw: [u8], mut dir_stream: std.bytes.Bytes) -> u64 fails { ontzip.codec.CodecError } {
     let n = raw.len()
     let pos: u64 = 0
+    let prev: u64 = 0
+    let count: u64 = 0
     while pos < n {
         let l1 = next_line_end(raw, pos)
         if l1 == pos {
@@ -756,32 +937,97 @@ fn parse_fastq_block(raw: [u8], mut offsets: Vec<u32>) fails { ontzip.codec.Code
         if l4 <= pos {
             fail .Invalid { reason: "fastq record truncated" }
         }
-        offsets.push(pos.to_u32())
+        ontzip.fastq.ovl.put_varint(mut dir_stream, pos - prev)
+        prev = pos
+        count += 1
         pos = l4
     }
+    count
 }
 
-/// Parse BED data lines in a raw block; appends line start offsets.
-fn parse_bed_block(raw: [u8], mut offsets: Vec<u32>) {
+fn parse_bed_block_v2(raw: [u8], mut dir_stream: std.bytes.Bytes) -> u64 {
     let n = raw.len()
     let pos: u64 = 0
+    let prev: u64 = 0
+    let count: u64 = 0
     while pos < n {
         let end = next_line_end(raw, pos)
         let le = if end > pos && raw[end - 1] == '\n' { end - 1 } else { end }
         let l2 = if le > pos && raw[le - 1] == '\r' { le - 1 } else { le }
         if l2 > pos && !ontzip.bed.codec.is_header_line(raw[pos..l2]) {
-            offsets.push(pos.to_u32())
+            ontzip.fastq.ovl.put_varint(mut dir_stream, pos - prev)
+            prev = pos
+            count += 1
         }
         pos = end
     }
+    count
 }
 
-/// Count BAM records in a raw block (block 0 starts after the BAM header).
-fn count_bam_records(raw: [u8], first: bool) -> u64 fails { ontzip.codec.CodecError } {
+fn parse_bam_refs(raw: [u8], mut chroms: Vec<str>) -> () fails { ontzip.codec.CodecError } {
+    if raw.len() < 12 {
+        fail .Truncated
+    }
+    let l_text = ontzip.container.read_u32_le(raw, 4).to_u64()
+    let mut_pos = 8 + l_text
+    if mut_pos + 4 > raw.len() {
+        fail .Truncated
+    }
+    let n_ref = ontzip.container.read_u32_le(raw, mut_pos).to_u64()
+    mut_pos += 4
+    for _ in 0..n_ref {
+        if mut_pos + 4 > raw.len() {
+            fail .Truncated
+        }
+        let l_name = ontzip.container.read_u32_le(raw, mut_pos).to_u64()
+        mut_pos += 4
+        if l_name < 1 || mut_pos + l_name + 4 > raw.len() {
+            fail .Truncated
+        }
+        let name = std.text.from_utf8_slice(raw[mut_pos..mut_pos + l_name - 1]) catch { std.Malformed { .. } => "?" }
+        chroms.push(name)
+        mut_pos += l_name + 4
+    }
+}
+
+fn bam_ref_span(raw: [u8], rec_start: u64, rec_end: u64) -> u64 {
+    if rec_start + 32 > rec_end {
+        return 0
+    }
+    let n_cigar = ontzip.container.read_u16_le(raw, rec_start + 12).to_u64()
+    let l_read_name = raw[rec_start + 8].to_u64()
+    let cpos = rec_start + 32 + l_read_name
+    if n_cigar == 0 || cpos + n_cigar * 4 > rec_end {
+        return 0
+    }
+    let span: u64 = 0
+    for i in 0..n_cigar {
+        let c = ontzip.container.read_u32_le(raw, cpos + i * 4)
+        let op = (c & 15).to_u64()
+        let len = (c >> 4).to_u64()
+        if op == 0 || op == 2 || op == 3 || op == 7 || op == 8 {
+            span += len
+        }
+    }
+    span
+}
+
+priv fn parse_bam_block_v2(raw: [u8], first: bool, emit_region: bool, mut dir_stream: std.bytes.Bytes, mut region_stream: std.bytes.Bytes, mut chroms: Vec<str>) -> (u64, BlockRegion) fails { ontzip.codec.CodecError } {
+    if first {
+        parse_bam_refs(raw, mut chroms)?
+    }
     let n = raw.len()
     let start: u64 = if first { ontzip.bam.codec.bam_header_len(raw)? } else { 0 }
     let pos: u64 = start
+    let prev_off: u64 = 0
+    let prev_ref: u64 = 0
+    let prev_pos: u64 = 0
     let count: u64 = 0
+    let min_ref: u32 = 0xFFFF_FFFF
+    let max_ref: u32 = 0
+    let min_pos: u32 = 0xFFFF_FFFF
+    let max_pos: u32 = 0
+    let max_end: u32 = 0
     while pos < n {
         if n - pos < 4 {
             fail .Invalid { reason: "bam record size truncated" }
@@ -794,30 +1040,180 @@ fn count_bam_records(raw: [u8], first: bool) -> u64 fails { ontzip.codec.CodecEr
         if rec_len > n - pos {
             fail .Invalid { reason: "bam record truncated" }
         }
+        if bs < 32 {
+            fail .Invalid { reason: "bam record too short" }
+        }
+        let rec_start = pos + 4
+        let rec_end = pos + rec_len
+        let ref_id = ontzip.container.read_u32_le(raw, rec_start).to_i32()
+        let pos0 = ontzip.container.read_u32_le(raw, rec_start + 4).to_i32()
+        let ref_code: u64 = if ref_id >= 0 { ref_id.to_u64() + 1 } else { 0 }
+        let pos_code: u64 = if pos0 >= 0 { pos0.to_u64() + 1 } else { 0 }
+        let span = bam_ref_span(raw, rec_start, rec_end)
+        let end0: u64 = if pos0 >= 0 { pos0.to_u64() + std.num.max(span, 1) } else { 0 }
+        let end_code: u64 = if pos0 >= 0 { end0 + 1 } else { 0 }
+        ontzip.fastq.ovl.put_varint(mut dir_stream, pos - prev_off)
+        prev_off = pos
+        if emit_region {
+            ontzip.fastq.ovl.put_varint(mut region_stream, ref_code)
+            let delta: i64 = if ref_code == prev_ref { pos_code.to_i64() - prev_pos.to_i64() } else { pos_code.to_i64() }
+            ontzip.fastq.ovl.put_varint(mut region_stream, ontzip.fastq.ovl.zigzag_enc(delta))
+            ontzip.fastq.ovl.put_varint(mut region_stream, end_code)
+        }
+        prev_ref = ref_code
+        prev_pos = pos_code
+        let rc = ref_code.to_u32()
+        let pc = pos_code.to_u32()
+        let ec = end_code.to_u32()
+        if rc < min_ref { min_ref = rc }
+        if rc > max_ref { max_ref = rc }
+        if pc < min_pos { min_pos = pc }
+        if pc > max_pos { max_pos = pc }
+        if ec > max_end { max_end = ec }
         count += 1
-        pos += rec_len
+        pos = rec_end
     }
-    count
+    if count == 0 {
+        min_ref = 0
+        min_pos = 0
+    }
+    (count, BlockRegion { min_ref: min_ref, max_ref: max_ref, min_pos: min_pos, max_pos: max_pos, max_end: max_end })
 }
 
-/// Count VCF data records (non-header lines) in a raw block.
-fn count_vcf_records(raw: [u8]) -> u64 {
+fn parse_vcf_chrom_pos(raw: [u8], pos: u64, end: u64) -> (u64, u64, u64) fails { ontzip.codec.CodecError } {
+    let t1 = std.bytes.find_byte(raw, pos, end, '\t')
+    if t1 >= end {
+        fail .Invalid { reason: "vcf missing chrom tab" }
+    }
+    let t2 = std.bytes.find_byte(raw, t1 + 1, end, '\t')
+    if t2 >= end {
+        fail .Invalid { reason: "vcf missing pos tab" }
+    }
+    let mut_pos1: u64 = 0
+    let mut_i = t1 + 1
+    if mut_i >= t2 {
+        fail .Invalid { reason: "vcf empty pos" }
+    }
+    while mut_i < t2 {
+        let c = raw[mut_i]
+        if c < '0' || c > '9' {
+            fail .Invalid { reason: "vcf bad pos" }
+        }
+        mut_pos1 = mut_pos1 * 10 + (c - '0').to_u64()
+        mut_i += 1
+    }
+    (pos, t1 - pos, mut_pos1)
+}
+
+fn find_or_add_chrom(mut chroms: Vec<str>, raw: [u8], off: u64, len: u64, last_id: u64) -> (u64, u64) {
+    if chroms.len() > 0 && last_id < chroms.len() && str_eq_bytes(chroms[last_id], raw, off, len) {
+        return (last_id, last_id)
+    }
+    for i in 0..chroms.len() {
+        if str_eq_bytes(chroms[i], raw, off, len) {
+            return (i, i)
+        }
+    }
+    let name = std.text.from_utf8_slice(raw[off..off + len]) catch { std.Malformed { .. } => "?" }
+    chroms.push(name)
+    let id = chroms.len() - 1
+    (id, id)
+}
+
+fn parse_vcf_block_v2(raw: [u8], emit_region: bool, mut dir_stream: std.bytes.Bytes, mut region_stream: std.bytes.Bytes, mut chroms: Vec<str>, last_chrom_id: u64) -> (u64, BlockRegion, u64) fails { ontzip.codec.CodecError } {
     let n = raw.len()
     let pos: u64 = 0
+    let prev_off: u64 = 0
+    let prev_ref: u64 = 0
+    let prev_pos: u64 = 0
     let count: u64 = 0
+    let min_ref: u32 = 0xFFFF_FFFF
+    let max_ref: u32 = 0
+    let min_pos: u32 = 0xFFFF_FFFF
+    let max_pos: u32 = 0
+    let max_end: u32 = 0
+    let cur_last = last_chrom_id
     while pos < n {
         let end = next_line_end(raw, pos)
-        if raw[pos] != '#' {
+        let le = if end > pos && raw[end - 1] == '\n' { end - 1 } else { end }
+        if le > pos && raw[pos] != '#' {
+            let (coff, clen, pos1) = parse_vcf_chrom_pos(raw, pos, le)?
+            let (cid, new_last) = find_or_add_chrom(mut chroms, raw, coff, clen, cur_last)
+            cur_last = new_last
+            let ref_code = cid + 1
+            let pos_code = pos1
+            let end_code = pos1 + 1
+            ontzip.fastq.ovl.put_varint(mut dir_stream, pos - prev_off)
+            prev_off = pos
+            if emit_region {
+                ontzip.fastq.ovl.put_varint(mut region_stream, ref_code)
+                let delta: i64 = if ref_code == prev_ref { pos_code.to_i64() - prev_pos.to_i64() } else { pos_code.to_i64() }
+                ontzip.fastq.ovl.put_varint(mut region_stream, ontzip.fastq.ovl.zigzag_enc(delta))
+            }
+            prev_ref = ref_code
+            prev_pos = pos_code
+            let rc = ref_code.to_u32()
+            let pc = pos_code.to_u32()
+            let ec = end_code.to_u32()
+            if rc < min_ref { min_ref = rc }
+            if rc > max_ref { max_ref = rc }
+            if pc < min_pos { min_pos = pc }
+            if pc > max_pos { max_pos = pc }
+            if ec > max_end { max_end = ec }
             count += 1
         }
         pos = end
     }
-    count
+    if count == 0 {
+        min_ref = 0
+        min_pos = 0
+    }
+    (count, BlockRegion { min_ref: min_ref, max_ref: max_ref, min_pos: min_pos, max_pos: max_pos, max_end: max_end }, cur_last)
+}
+
+fn compress_section(raw: [u8], level: i32) -> (std.bytes.Bytes, bool) needs { ontzip.bam.zstd.ZstdC } {
+    if raw.len() == 0 {
+        return (std.bytes.Bytes.new(), false)
+    }
+    let c = ontzip.bam.zstd.compress_bytes(raw, level)
+    if c.len() > 0 && c.len() < raw.len() {
+        (c, true)
+    } else {
+        let copy = std.bytes.Bytes.with_capacity(raw.len())
+        copy.push_bytes(raw)
+        (copy, false)
+    }
+}
+
+fn parse_pod5_metadata(raw: [u8], mut fallback: Vec<u8>) -> (u64, u64) fails { ontzip.codec.CodecError } {
+    if raw.len() < 32 || !std.bytes.eq(raw[0..4], b"P5MD") {
+        fail .BadMagic
+    }
+    let skeleton_len = ontzip.container.read_u64_le(raw, 8)
+    let n_blobs = ontzip.container.read_u64_le(raw, 16)
+    if skeleton_len > raw.len() - 32 {
+        fail .Truncated
+    }
+    let table_off = 32 + skeleton_len
+    if n_blobs > (raw.len() - table_off) / 20 {
+        fail .Truncated
+    }
+    if table_off + n_blobs * 20 != raw.len() {
+        fail .Invalid { reason: "pod5 metadata length mismatch" }
+    }
+    for i in 0..n_blobs {
+        let at = table_off + i * 20
+        fallback.push(raw[at + 17])
+    }
+    (n_blobs, skeleton_len)
 }
 
 /// Build a sidecar record index for a container. Supports ONTR, FASTQ, POD5
-/// (P5SG ONTR records), BAM (counts only), and VCF (counts only).
-pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+/// (P5SG ONTR records + read-id table from P5MD skeleton), BED, BAM and VCF
+/// (per-record offsets + region index). FQZ5 containers can include SMix
+/// checkpoints every `ckpt_every` blocks (0 = none). `region_mode` selects
+/// full per-record region entries, coarse block summaries only, or none.
+pub fn build_record_index_opts2(container_path: str, sidecar_path: str, ref_path: str, ckpt_every: u64, region_mode: u8) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let t0 = std.perf.now_ns()
     let r = Reader.open(container_path, ref_path)?
     defer r.close()
@@ -860,58 +1256,138 @@ pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str)
     } else {
         ontzip.codec.FORMAT_GENERIC
     }
-    let full_dir = fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_FASTQ || fmt == ontzip.codec.FORMAT_POD5 || fmt == ontzip.codec.FORMAT_BED
-    let dir_mode: u8 = if full_dir { DIR_FULL } else if fmt == ontzip.codec.FORMAT_BAM || fmt == ontzip.codec.FORMAT_VCF { DIR_COUNTS } else { DIR_NONE }
+    let full_dir = fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_FASTQ || fmt == ontzip.codec.FORMAT_POD5 || fmt == ontzip.codec.FORMAT_BED || fmt == ontzip.codec.FORMAT_BAM || fmt == ontzip.codec.FORMAT_VCF
+    let dir_mode: u8 = if full_dir { DIR_FULL } else if fmt == ontzip.codec.FORMAT_CRAM { DIR_COUNTS } else { DIR_NONE }
+    let region_kind: u8 = if fmt == ontzip.codec.FORMAT_BAM || fmt == ontzip.codec.FORMAT_VCF {
+        if region_mode == REGION_AUTO {
+            if fmt == ontzip.codec.FORMAT_VCF { REGION_COARSE } else { REGION_FULL }
+        } else {
+            region_mode
+        }
+    } else {
+        REGION_NONE
+    }
+    let has_region = region_kind == REGION_FULL || region_kind == REGION_COARSE
+    let want_region_entries = region_kind == REGION_FULL
     let want_ids = fmt == ontzip.codec.FORMAT_ONTR
-    let blocks = Vec.with_capacity(r.entries.len())
-    let all_offsets = Vec.new()
-    let all_ids = Vec.new()
+    let fqz5 = r.fqz5
+    let blocks: Vec<RecBlock> = Vec.with_capacity(r.entries.len())
+    let block_regions: Vec<BlockRegion> = Vec.with_capacity(r.entries.len())
+    let chroms: Vec<str> = Vec.new()
+    let read_ids: Vec<ReadIdEntry> = Vec.new()
+    let dir_stream = std.bytes.Bytes.with_capacity(if full_dir { r.entries.len() * 64 } else { 1 })
+    let region_stream = std.bytes.Bytes.with_capacity(if want_region_entries { r.entries.len() * 256 } else { 1 })
+    let ckpt_blobs = std.bytes.Bytes.new()
+    let ckpt_entries: Vec<CkptEntry> = Vec.new()
+    let pod5_ids = std.bytes.Bytes.new()
+    let pod5_fallback: Vec<u8> = Vec.new()
+    let fqz5_dict = ontzip.fastq.cons.ConsDict.empty()
+    let fqz5_smix = ontzip.fastq.cons.SMix.new(0)
     let first_record: u64 = 0
+    let last_chrom_id: u64 = 0
     let seq: u64 = 0
     while seq < r.entries.len() {
         let e = r.entries[seq]
-        let dec = r.decode_block(seq)?
-        let raw = dec.raw.view_of()
-        let n_before = all_offsets.len()
+        let dir_off = dir_stream.len()
+        let region_off = region_stream.len()
         let n_rec: u64 = 0
-        if fmt == ontzip.codec.FORMAT_ONTR {
-            let start: u64 = if seq == 0 { 16 } else { 0 }
-            parse_ontr_block(raw, start, want_ids, mut all_offsets, mut all_ids)?
-            n_rec = all_offsets.len() - n_before
-        } else if fmt == ontzip.codec.FORMAT_FASTQ {
-            parse_fastq_block(raw, mut all_offsets)?
-            n_rec = all_offsets.len() - n_before
-        } else if fmt == ontzip.codec.FORMAT_POD5 {
-            let (_, comp0) = r.read_frame(seq)?
-            let m = ontzip.platform.registry.payload_magic(codec, comp0.view_of())
-            if m == "P5SG" {
-                parse_ontr_block(raw, 16, false, mut all_offsets, mut all_ids)?
-                n_rec = all_offsets.len() - n_before
+        let br = BlockRegion { min_ref: 0, max_ref: 0, min_pos: 0, max_pos: 0, max_end: 0 }
+        if fqz5 {
+            if ckpt_every > 0 && seq > 0 && (seq % ckpt_every) == 0 {
+                let snap = std.bytes.Bytes.with_capacity(1_048_576)
+                fqz5_smix.snapshot(mut snap)
+                let comp = ontzip.bam.zstd.compress_bytes(snap.view_of(), 3)
+                let rel_off = ckpt_blobs.len()
+                ckpt_blobs.push_bytes(comp.view_of())
+                ckpt_entries.push(CkptEntry { block_seq: seq, blob_offset: rel_off, comp_len: comp.len().to_u32(), raw_len: snap.len().to_u32() })
             }
-        } else if fmt == ontzip.codec.FORMAT_BED {
-            parse_bed_block(raw, mut all_offsets)
-            n_rec = all_offsets.len() - n_before
-        } else if fmt == ontzip.codec.FORMAT_BAM {
-            n_rec = count_bam_records(raw, seq == 0)?
-        } else if fmt == ontzip.codec.FORMAT_VCF {
-            n_rec = count_vcf_records(raw)
+            let (bh, comp) = r.read_frame(seq)?
+            let cv = comp.view_of()
+            let dec = ontzip.container.decode_block_slice_hw_dict_state(bh, cv, fqz5_dict, mut fqz5_smix)?
+            if cv.len() >= 5 && (cv[4] & 1) != 0 {
+                fqz5_dict = ontzip.fastq.cons.extract_dict(cv)?
+            }
+            let raw = dec.raw.view_of()
+            if fmt == ontzip.codec.FORMAT_FASTQ {
+                n_rec = parse_fastq_block_v2(raw, mut dir_stream)?
+            }
+        } else {
+            let dec = r.decode_block(seq)?
+            let raw = dec.raw.view_of()
+            if fmt == ontzip.codec.FORMAT_ONTR {
+                let start: u64 = if seq == 0 { 16 } else { 0 }
+                n_rec = parse_ontr_block_v2(raw, start, want_ids, mut dir_stream, mut read_ids, first_record)?
+            } else if fmt == ontzip.codec.FORMAT_FASTQ {
+                n_rec = parse_fastq_block_v2(raw, mut dir_stream)?
+            } else if fmt == ontzip.codec.FORMAT_POD5 {
+                let (_, comp0) = r.read_frame(seq)?
+                let m = ontzip.platform.registry.payload_magic(codec, comp0.view_of())
+                if m == "P5SG" {
+                    n_rec = parse_ontr_block_v2(raw, 16, false, mut dir_stream, mut read_ids, first_record)?
+                } else if m == "P5MD" {
+                    let (nb, _sl) = parse_pod5_metadata(raw, mut pod5_fallback)?
+                                        let ids = match ontzip.pod5.metadata_read_ids(raw, nb) {
+                        .Ok(v) => v,
+                        .Err(_) => std.bytes.Bytes.new(),
+                    }
+                    pod5_ids.clear()
+                    pod5_ids.push_bytes(ids.view_of())
+                }
+            } else if fmt == ontzip.codec.FORMAT_BED {
+                n_rec = parse_bed_block_v2(raw, mut dir_stream)
+            } else if fmt == ontzip.codec.FORMAT_BAM {
+                let (nr, b) = parse_bam_block_v2(raw, seq == 0, want_region_entries, mut dir_stream, mut region_stream, mut chroms)?
+                n_rec = nr
+                br = b
+            } else if fmt == ontzip.codec.FORMAT_VCF {
+                let (nr, b, nl) = parse_vcf_block_v2(raw, want_region_entries, mut dir_stream, mut region_stream, mut chroms, last_chrom_id)?
+                n_rec = nr
+                br = b
+                last_chrom_id = nl
+            }
         }
         blocks.push(RecBlock {
             raw_len: e.raw_len,
             n_records: n_rec.to_u32(),
             first_record: first_record,
-            dir_offset: 0,
+            dir_offset: dir_off,
+            region_offset: region_off,
         })
+        block_regions.push(br)
         first_record += n_rec
         seq += 1
     }
     let n_records = first_record
     let n_blocks = blocks.len()
-    let has_ids = want_ids && all_ids.len() > 0
-    let flags: u16 = if has_ids { FLAG_READ_IDS } else { 0 }
-    let dir_bytes: u64 = if dir_mode == DIR_FULL { n_records * 4 } else { 0 }
-    let ids_bytes: u64 = if has_ids { n_records * 24 } else { 0 }
-    let total_len = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks + dir_bytes + ids_bytes + INDEX_FOOTER_LEN
+    if fmt == ontzip.codec.FORMAT_POD5 && pod5_ids.len() > 0 && pod5_ids.len() % 16 == 0 {
+        let n_reads = pod5_ids.len() / 16
+        if n_reads == n_records {
+            let idv = pod5_ids.view_of()
+            for i in 0..n_reads {
+                let p = i * 16
+                let id: [u8; 16] = [idv[p], idv[p + 1], idv[p + 2], idv[p + 3], idv[p + 4], idv[p + 5], idv[p + 6], idv[p + 7], idv[p + 8], idv[p + 9], idv[p + 10], idv[p + 11], idv[p + 12], idv[p + 13], idv[p + 14], idv[p + 15]]
+                read_ids.push(ReadIdEntry { id: id, ordinal: i })
+            }
+        }
+    }
+    let has_ids = (want_ids || fmt == ontzip.codec.FORMAT_POD5) && read_ids.len() > 0
+    let (dir_comp, dir_zstd) = if dir_mode == DIR_FULL { compress_section(dir_stream.view_of(), 3) } else { (std.bytes.Bytes.new(), false) }
+    let (region_comp, region_zstd) = if want_region_entries { compress_section(region_stream.view_of(), 3) } else { (std.bytes.Bytes.new(), false) }
+    let n_ckpts = ckpt_entries.len()
+    let flags: u16 = (if has_ids { FLAG_READ_IDS } else { 0 })
+        | (if dir_zstd { FLAG_DIR_ZSTD } else { 0 })
+        | (if has_region { FLAG_REGION } else { 0 })
+        | (if region_zstd { FLAG_REGION_ZSTD } else { 0 })
+        | (if n_ckpts > 0 { FLAG_CKPTS } else { 0 })
+        | (if region_kind == REGION_COARSE { FLAG_REGION_COARSE } else { 0 })
+    let chrom_table_len: u64 = 0
+    for c in chroms {
+        chrom_table_len += 2 + c.len()
+    }
+    let summaries_len: u64 = if has_region { n_blocks * 20 } else { 0 }
+    let ids_len: u64 = if has_ids { n_records * 24 } else { 0 }
+    let ckpt_table_len: u64 = n_ckpts * 24
+    let total_len = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks + chrom_table_len + summaries_len + dir_comp.len() + region_comp.len() + ids_len + ckpt_table_len + ckpt_blobs.len() + INDEX_FOOTER_LEN
     let out = std.bytes.Bytes.with_capacity(total_len)
     out.push_bytes(INDEX_MAGIC)
     out.push_byte(INDEX_VERSION)
@@ -923,29 +1399,54 @@ pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str)
     out.push_u64_le(n_blocks)
     out.push_u64_le(n_records)
     out.push_u32_le(r.header.block_size)
-    out.push_u32_le(0)
-    let dir_base = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks
-    let mut_first: u64 = 0
+    out.push_u32_le(n_ckpts.to_u32())
+    out.push_u32_le(chroms.len().to_u32())
+    out.push_u64_le(dir_stream.len())
+    out.push_u64_le(dir_comp.len())
+    out.push_u64_le(region_stream.len())
+    out.push_u64_le(region_comp.len())
+    let ckpt_table_off: u64 = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks + chrom_table_len + summaries_len + dir_comp.len() + region_comp.len() + ids_len
+    out.push_u64_le(if n_ckpts > 0 { ckpt_table_off } else { 0 })
+    out.push_u64_le(0)
     for i in 0..n_blocks {
         let b = blocks[i]
-        let dir_off: u64 = if dir_mode == DIR_FULL { dir_base + mut_first * 4 } else { 0 }
         out.push_u32_le(b.raw_len)
         out.push_u32_le(b.n_records)
         out.push_u64_le(b.first_record)
-        out.push_u64_le(dir_off)
-        mut_first += b.n_records.to_u64()
+        out.push_u64_le(b.dir_offset)
+        out.push_u64_le(b.region_offset)
     }
-    if dir_mode == DIR_FULL {
-        for off in all_offsets {
-            out.push_u32_le(off)
+    for c in chroms {
+        out.push_u16_le(c.len().to_u16())
+        out.push_str(c)
+    }
+    if has_region {
+        for i in 0..n_blocks {
+            let br = block_regions[i]
+            out.push_u32_le(br.min_ref)
+            out.push_u32_le(br.max_ref)
+            out.push_u32_le(br.min_pos)
+            out.push_u32_le(br.max_pos)
+            out.push_u32_le(br.max_end)
         }
     }
+    out.push_bytes(dir_comp.view_of())
+    out.push_bytes(region_comp.view_of())
     if has_ids {
-        for i in 0..all_ids.len() {
-            let id = all_ids[i]
-            out.push_bytes(id)
-            out.push_u64_le(i)
+        for e in read_ids {
+            out.push_bytes(e.id)
+            out.push_u64_le(e.ordinal)
         }
+    }
+    if n_ckpts > 0 {
+        let blob_base = ckpt_table_off + ckpt_table_len
+        for c in ckpt_entries {
+            out.push_u64_le(c.block_seq)
+            out.push_u64_le(blob_base + c.blob_offset)
+            out.push_u32_le(c.comp_len)
+            out.push_u32_le(c.raw_len)
+        }
+        out.push_bytes(ckpt_blobs.view_of())
     }
     let crc = ontzip.checksum.crc32c(out.view_of())
     out.push_u32_le(crc)
@@ -956,29 +1457,47 @@ pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str)
     BuildReport {
         container: container_path.clone(),
         sidecar: sidecar_path.clone(),
+        version: INDEX_VERSION,
         format: format_label(fmt),
         dir_mode: dir_mode_label(dir_mode),
+        flags: flags,
         n_blocks: n_blocks,
         n_records: n_records,
-        read_ids: if has_ids { n_records } else { 0 },
+        read_ids: if has_ids { read_ids.len() } else { 0 },
+        chroms: chroms.len(),
+        region_records: if has_region { n_records } else { 0 },
+        checkpoints: n_ckpts,
+        dir_raw_bytes: dir_stream.len(),
+        dir_comp_bytes: dir_comp.len(),
+        region_raw_bytes: region_stream.len(),
+        region_comp_bytes: region_comp.len(),
         sidecar_bytes: total_len,
         build_ms: (t1 - t0) / 1_000_000,
         container_bytes: r.file_size,
     }
 }
 
-pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn build_record_index_opts(container_path: str, sidecar_path: str, ref_path: str, ckpt_every: u64) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    build_record_index_opts2(container_path, sidecar_path, ref_path, ckpt_every, REGION_AUTO)?
+}
+
+pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    build_record_index_opts(container_path, sidecar_path, ref_path, 0)?
+}
+
+pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let data = std.sys.Fs.read(path)?
     let d = data.view_of()
     let n = d.len()
-    if n < INDEX_HEADER_LEN + INDEX_FOOTER_LEN {
+    if n < INDEX_HEADER_LEN_V1 + INDEX_FOOTER_LEN {
         fail .Truncated
     }
     if !std.bytes.eq(d[0..5], INDEX_MAGIC) {
         fail .BadMagic
     }
-    if d[5] != INDEX_VERSION {
-        fail .BadVersion { version: d[5] }
+    let ver = d[5]
+    if ver != INDEX_VERSION_V1 && ver != INDEX_VERSION {
+        fail .BadVersion { version: ver }
     }
     if !std.bytes.eq(d[n - 8..n], INDEX_FOOTER_MAGIC) {
         fail .BadMagic
@@ -999,48 +1518,193 @@ pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs } fails { 
     let n_blocks = ontzip.container.read_u64_le(d, 20)
     let n_records = ontzip.container.read_u64_le(d, 28)
     let block_size = ontzip.container.read_u32_le(d, 36)
+    if ver == INDEX_VERSION_V1 {
+        if n_blocks > (n - INDEX_HEADER_LEN_V1 - INDEX_FOOTER_LEN) / INDEX_BLOCK_ENTRY_LEN_V1 {
+            fail .Invalid { reason: "sidecar block count overflow" }
+        }
+        let table_end = INDEX_HEADER_LEN_V1 + INDEX_BLOCK_ENTRY_LEN_V1 * n_blocks
+        if table_end > n - INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        let blocks: Vec<RecBlock> = Vec.with_capacity(n_blocks)
+        let at: u64 = INDEX_HEADER_LEN_V1
+        for _ in 0..n_blocks {
+            let raw_len = ontzip.container.read_u32_le(d, at)
+            let n_rec = ontzip.container.read_u32_le(d, at + 4)
+            let first = ontzip.container.read_u64_le(d, at + 8)
+            let dir_off = ontzip.container.read_u64_le(d, at + 16)
+            blocks.push(RecBlock { raw_len: raw_len, n_records: n_rec, first_record: first, dir_offset: dir_off, region_offset: 0 })
+            at += INDEX_BLOCK_ENTRY_LEN_V1
+        }
+        let dir: Vec<u32> = Vec.new()
+        if dir_mode == DIR_FULL {
+            let dir_bytes = n_records * 4
+            if table_end + dir_bytes > n - INDEX_FOOTER_LEN {
+                fail .Truncated
+            }
+            for i in 0..n_records {
+                dir.push(ontzip.container.read_u32_le(d, table_end + i * 4))
+            }
+        }
+        let ids: Vec<ReadIdEntry> = Vec.new()
+        if (flags & FLAG_READ_IDS) != 0 {
+            let ids_base = table_end + if dir_mode == DIR_FULL { n_records * 4 } else { 0 }
+            if ids_base + n_records * 24 > n - INDEX_FOOTER_LEN {
+                fail .Truncated
+            }
+            for i in 0..n_records {
+                let p = ids_base + i * 24
+                let id: [u8; 16] = [d[p], d[p + 1], d[p + 2], d[p + 3], d[p + 4], d[p + 5], d[p + 6], d[p + 7], d[p + 8], d[p + 9], d[p + 10], d[p + 11], d[p + 12], d[p + 13], d[p + 14], d[p + 15]]
+                let ord = ontzip.container.read_u64_le(d, p + 16)
+                ids.push(ReadIdEntry { id: id, ordinal: ord })
+            }
+        }
+        return RecordIndex {
+            path: path.clone(),
+            version: INDEX_VERSION_V1,
+            format: fmt,
+            dir_mode: dir_mode,
+            flags: flags,
+            container_size: container_size,
+            n_blocks: n_blocks,
+            n_records: n_records,
+            block_size: block_size,
+            blocks: blocks,
+            dir: dir,
+            dir_raw: std.bytes.Bytes.new(),
+            region_raw: std.bytes.Bytes.new(),
+            chroms: Vec.new(),
+            block_regions: Vec.new(),
+            read_ids: ids,
+            ckpts: Vec.new(),
+        }
+    }
+    if n < INDEX_HEADER_LEN + INDEX_FOOTER_LEN {
+        fail .Truncated
+    }
+    let n_ckpts = ontzip.container.read_u32_le(d, 40).to_u64()
+    let n_chroms = ontzip.container.read_u32_le(d, 44).to_u64()
+    let dir_raw_len = ontzip.container.read_u64_le(d, 48)
+    let dir_comp_len = ontzip.container.read_u64_le(d, 56)
+    let region_raw_len = ontzip.container.read_u64_le(d, 64)
+    let region_comp_len = ontzip.container.read_u64_le(d, 72)
+    let ckpt_table_off = ontzip.container.read_u64_le(d, 80)
     if n_blocks > (n - INDEX_HEADER_LEN - INDEX_FOOTER_LEN) / INDEX_BLOCK_ENTRY_LEN {
         fail .Invalid { reason: "sidecar block count overflow" }
     }
-    let table_end = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks
-    if table_end > n - INDEX_FOOTER_LEN {
-        fail .Truncated
-    }
-    let blocks = Vec.with_capacity(n_blocks)
-    let at: u64 = INDEX_HEADER_LEN
+    let mut_at: u64 = INDEX_HEADER_LEN
+    let blocks: Vec<RecBlock> = Vec.with_capacity(n_blocks)
     for _ in 0..n_blocks {
-        let raw_len = ontzip.container.read_u32_le(d, at)
-        let n_rec = ontzip.container.read_u32_le(d, at + 4)
-        let first = ontzip.container.read_u64_le(d, at + 8)
-        let dir_off = ontzip.container.read_u64_le(d, at + 16)
-        blocks.push(RecBlock { raw_len: raw_len, n_records: n_rec, first_record: first, dir_offset: dir_off })
-        at += INDEX_BLOCK_ENTRY_LEN
-    }
-    let dir = Vec.new()
-    if dir_mode == DIR_FULL {
-        let dir_bytes = n_records * 4
-        if table_end + dir_bytes > n - INDEX_FOOTER_LEN {
+        if mut_at + INDEX_BLOCK_ENTRY_LEN > n - INDEX_FOOTER_LEN {
             fail .Truncated
         }
-        for i in 0..n_records {
-            dir.push(ontzip.container.read_u32_le(d, table_end + i * 4))
+        let raw_len = ontzip.container.read_u32_le(d, mut_at)
+        let n_rec = ontzip.container.read_u32_le(d, mut_at + 4)
+        let first = ontzip.container.read_u64_le(d, mut_at + 8)
+        let dir_off = ontzip.container.read_u64_le(d, mut_at + 16)
+        let reg_off = ontzip.container.read_u64_le(d, mut_at + 24)
+        blocks.push(RecBlock { raw_len: raw_len, n_records: n_rec, first_record: first, dir_offset: dir_off, region_offset: reg_off })
+        mut_at += INDEX_BLOCK_ENTRY_LEN
+    }
+    let chroms: Vec<str> = Vec.with_capacity(n_chroms)
+    for _ in 0..n_chroms {
+        if mut_at + 2 > n - INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        let nl = ontzip.container.read_u16_le(d, mut_at).to_u64()
+        mut_at += 2
+        if mut_at + nl > n - INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        let name = std.text.from_utf8_slice(d[mut_at..mut_at + nl]) catch { std.Malformed { .. } => "?" }
+        chroms.push(name)
+        mut_at += nl
+    }
+    let block_regions: Vec<BlockRegion> = Vec.with_capacity(if (flags & FLAG_REGION) != 0 { n_blocks } else { 0 })
+    if (flags & FLAG_REGION) != 0 {
+        for _ in 0..n_blocks {
+            if mut_at + 20 > n - INDEX_FOOTER_LEN {
+                fail .Truncated
+            }
+            block_regions.push(BlockRegion {
+                min_ref: ontzip.container.read_u32_le(d, mut_at),
+                max_ref: ontzip.container.read_u32_le(d, mut_at + 4),
+                min_pos: ontzip.container.read_u32_le(d, mut_at + 8),
+                max_pos: ontzip.container.read_u32_le(d, mut_at + 12),
+                max_end: ontzip.container.read_u32_le(d, mut_at + 16),
+            })
+            mut_at += 20
         }
     }
-    let ids = Vec.new()
+    let dir_raw = std.bytes.Bytes.new()
+    if dir_comp_len > 0 {
+        if mut_at + dir_comp_len > n - INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        if (flags & FLAG_DIR_ZSTD) != 0 {
+            let dec = ontzip.bam.zstd.decompress_bytes(d[mut_at..mut_at + dir_comp_len], dir_raw_len) ?? { fail .Invalid { reason: "sidecar dir zstd" } }
+            if dec.len() != dir_raw_len {
+                fail .Invalid { reason: "sidecar dir length mismatch" }
+            }
+            dir_raw.push_bytes(dec.view_of())
+        } else {
+            if dir_comp_len != dir_raw_len {
+                fail .Invalid { reason: "sidecar dir length mismatch" }
+            }
+            dir_raw.push_bytes(d[mut_at..mut_at + dir_comp_len])
+        }
+        mut_at += dir_comp_len
+    }
+    let region_raw = std.bytes.Bytes.new()
+    if (flags & FLAG_REGION) != 0 && region_comp_len > 0 {
+        if mut_at + region_comp_len > n - INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        if (flags & FLAG_REGION_ZSTD) != 0 {
+            let dec = ontzip.bam.zstd.decompress_bytes(d[mut_at..mut_at + region_comp_len], region_raw_len) ?? { fail .Invalid { reason: "sidecar region zstd" } }
+            if dec.len() != region_raw_len {
+                fail .Invalid { reason: "sidecar region length mismatch" }
+            }
+            region_raw.push_bytes(dec.view_of())
+        } else {
+            if region_comp_len != region_raw_len {
+                fail .Invalid { reason: "sidecar region length mismatch" }
+            }
+            region_raw.push_bytes(d[mut_at..mut_at + region_comp_len])
+        }
+        mut_at += region_comp_len
+    }
+    let ids: Vec<ReadIdEntry> = Vec.new()
     if (flags & FLAG_READ_IDS) != 0 {
-        let ids_base = table_end + if dir_mode == DIR_FULL { n_records * 4 } else { 0 }
-        if ids_base + n_records * 24 > n - INDEX_FOOTER_LEN {
+        if mut_at + n_records * 24 > n - INDEX_FOOTER_LEN {
             fail .Truncated
         }
         for i in 0..n_records {
-            let p = ids_base + i * 24
+            let p = mut_at + i * 24
             let id: [u8; 16] = [d[p], d[p + 1], d[p + 2], d[p + 3], d[p + 4], d[p + 5], d[p + 6], d[p + 7], d[p + 8], d[p + 9], d[p + 10], d[p + 11], d[p + 12], d[p + 13], d[p + 14], d[p + 15]]
             let ord = ontzip.container.read_u64_le(d, p + 16)
             ids.push(ReadIdEntry { id: id, ordinal: ord })
         }
+        mut_at += n_records * 24
+    }
+    let ckpts: Vec<CkptEntry> = Vec.new()
+    if (flags & FLAG_CKPTS) != 0 && n_ckpts > 0 {
+        if ckpt_table_off < INDEX_HEADER_LEN || ckpt_table_off + n_ckpts * 24 > n - INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        for i in 0..n_ckpts {
+            let p = ckpt_table_off + i * 24
+            ckpts.push(CkptEntry {
+                block_seq: ontzip.container.read_u64_le(d, p),
+                blob_offset: ontzip.container.read_u64_le(d, p + 8),
+                comp_len: ontzip.container.read_u32_le(d, p + 16),
+                raw_len: ontzip.container.read_u32_le(d, p + 20),
+            })
+        }
     }
     RecordIndex {
         path: path.clone(),
+        version: INDEX_VERSION,
         format: fmt,
         dir_mode: dir_mode,
         flags: flags,
@@ -1049,9 +1713,55 @@ pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs } fails { 
         n_records: n_records,
         block_size: block_size,
         blocks: blocks,
-        dir: dir,
+        dir: Vec.new(),
+        dir_raw: dir_raw,
+        region_raw: region_raw,
+        chroms: chroms,
+        block_regions: block_regions,
         read_ids: ids,
+        ckpts: ckpts,
     }
+}
+
+/// Lightweight checkpoint-table loader: reads only the v2 header and the
+/// checkpoint table (not the directory, region, or checkpoint blobs).
+pub fn load_checkpoint_table(path: str) -> Vec<CkptEntry> needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    if size < INDEX_HEADER_LEN + INDEX_FOOTER_LEN {
+        fail .Truncated
+    }
+    let hb = pread_exact(fd, 0, INDEX_HEADER_LEN)?
+    let hv = hb.view_of()
+    if !std.bytes.eq(hv[0..5], INDEX_MAGIC) {
+        fail .BadMagic
+    }
+    if hv[5] != INDEX_VERSION {
+        fail .BadVersion { version: hv[5] }
+    }
+    let flags = ontzip.container.read_u16_le(hv, 8)
+    let n_ckpts = ontzip.container.read_u32_le(hv, 40).to_u64()
+    let ckpt_table_off = ontzip.container.read_u64_le(hv, 80)
+    let out: Vec<CkptEntry> = Vec.new()
+    if (flags & FLAG_CKPTS) == 0 || n_ckpts == 0 {
+        return out
+    }
+    if ckpt_table_off < INDEX_HEADER_LEN || ckpt_table_off + n_ckpts * 24 > size - INDEX_FOOTER_LEN {
+        fail .Truncated
+    }
+    let tb = pread_exact(fd, ckpt_table_off, n_ckpts * 24)?
+    let tv = tb.view_of()
+    for i in 0..n_ckpts {
+        let p = i * 24
+        out.push(CkptEntry {
+            block_seq: ontzip.container.read_u64_le(tv, p),
+            blob_offset: ontzip.container.read_u64_le(tv, p + 8),
+            comp_len: ontzip.container.read_u32_le(tv, p + 16),
+            raw_len: ontzip.container.read_u32_le(tv, p + 20),
+        })
+    }
+    out
 }
 
 /// Find the block containing a record ordinal (binary search over first_record).
@@ -1073,7 +1783,7 @@ pub fn RecordIndex.find_block(ri: RecordIndex, ordinal: u64) -> Option<u64> {
     .Some(lo)
 }
 
-/// Find a record ordinal by 16-byte read id (ONTR read-id table, linear scan).
+/// Find a record ordinal by 16-byte read id (ONTR/POD5 read-id table).
 pub fn RecordIndex.find_read(ri: RecordIndex, id: [u8; 16]) -> Option<u64> {
     for e in ri.read_ids {
         if std.bytes.eq(e.id, id) {
@@ -1083,8 +1793,108 @@ pub fn RecordIndex.find_read(ri: RecordIndex, id: [u8; 16]) -> Option<u64> {
     .None
 }
 
+pub fn RecordIndex.find_chrom(ri: RecordIndex, name: str) -> Option<u64> {
+    for i in 0..ri.chroms.len() {
+        if ri.chroms[i] == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn block_offsets(ri: RecordIndex, bi: u64) -> Vec<u32> fails { ontzip.codec.CodecError } {
+    let b = ri.blocks[bi]
+    let out: Vec<u32> = Vec.with_capacity(b.n_records.to_u64())
+    if ri.version == INDEX_VERSION_V1 {
+        for i in 0..b.n_records.to_u64() {
+            out.push(ri.dir[b.first_record + i])
+        }
+        return out
+    }
+    let d = ri.dir_raw.view_of()
+    let mut_pos = b.dir_offset
+    let acc: u64 = 0
+    for _ in 0..b.n_records {
+        let delta = ontzip.fastq.ovl.read_varint(d, mut mut_pos)?
+        acc += delta
+        out.push(acc.to_u32())
+    }
+    out
+}
+
+fn block_region_entries(ri: RecordIndex, bi: u64) -> Vec<RegionEntry> fails { ontzip.codec.CodecError } {
+    let b = ri.blocks[bi]
+    let out: Vec<RegionEntry> = Vec.with_capacity(b.n_records.to_u64())
+    if (ri.flags & FLAG_REGION) == 0 {
+        return out
+    }
+    let d = ri.region_raw.view_of()
+    let mut_pos = b.region_offset
+    let prev_ref: u64 = 0
+    let prev_pos: u64 = 0
+    for _ in 0..b.n_records {
+        let ref_code = ontzip.fastq.ovl.read_varint(d, mut mut_pos)?
+        let zz = ontzip.fastq.ovl.read_varint(d, mut mut_pos)?
+        let delta = ontzip.fastq.ovl.zigzag_dec(zz)
+        let pos_code: u64 = if ref_code == prev_ref { (prev_pos.to_i64() + delta).to_u64() } else { delta.to_u64() }
+        let end_code: u64 = if ri.format == ontzip.codec.FORMAT_VCF { pos_code + 1 } else { ontzip.fastq.ovl.read_varint(d, mut mut_pos)? }
+        out.push(RegionEntry { ref_code: ref_code.to_u32(), pos_code: pos_code.to_u32(), end_code: end_code.to_u32() })
+        prev_ref = ref_code
+        prev_pos = pos_code
+    }
+    out
+}
+
+pub fn RecordIndex.region_at(ri: RecordIndex, ordinal: u64) -> Option<RegionEntry> {
+    if (ri.flags & FLAG_REGION) == 0 || (ri.flags & FLAG_REGION_COARSE) != 0 || ordinal >= ri.n_records {
+        return .None
+    }
+    let bi = ri.find_block(ordinal) ?? { return .None }
+    let b = ri.blocks[bi]
+    let regs = block_region_entries(ri, bi) catch {
+        ontzip.codec.CodecError.Unsupported { .. } => return .None,
+        ontzip.codec.CodecError.Invalid { .. } => return .None,
+        ontzip.codec.CodecError.Truncated => return .None,
+        ontzip.codec.CodecError.TooLarge => return .None,
+        ontzip.codec.CodecError.ChecksumMismatch => return .None,
+        ontzip.codec.CodecError.BadMagic => return .None,
+        ontzip.codec.CodecError.BadVersion { .. } => return .None,
+        ontzip.codec.CodecError.BadHeader { .. } => return .None,
+    }
+    let local = ordinal - b.first_record
+    if local >= regs.len() {
+        return .None
+    }
+    .Some(regs[local])
+}
+
+fn record_end(fmt: u8, raw: [u8], off: u64) -> u64 fails { ontzip.codec.CodecError } {
+    let n = raw.len()
+    if fmt == ontzip.codec.FORMAT_ONTR || fmt == ontzip.codec.FORMAT_POD5 {
+        if n - off < 54 {
+            fail .Invalid { reason: "ontr record header truncated" }
+        }
+        let ns = ontzip.container.read_u32_le(raw, off + 50).to_u64()
+        off + 54 + ns * 2
+    } else if fmt == ontzip.codec.FORMAT_BAM {
+        if n - off < 4 {
+            fail .Invalid { reason: "bam record size truncated" }
+        }
+        let bs = ontzip.container.read_u32_le(raw, off).to_i32()
+        if bs < 0 {
+            fail .Invalid { reason: "bam record negative size" }
+        }
+        off + 4 + bs.to_u64()
+    } else if fmt == ontzip.codec.FORMAT_VCF || fmt == ontzip.codec.FORMAT_BED || fmt == ontzip.codec.FORMAT_FASTQ {
+        let nl = std.bytes.find_byte(raw, off, n, '\n')
+        if nl < n { nl + 1 } else { n }
+    } else {
+        n
+    }
+}
+
 /// Decode one record by ordinal. Requires a full-directory sidecar index
-/// (ONTR, FASTQ, POD5).
+/// (ONTR, FASTQ, POD5, BED, BAM, VCF).
 pub fn Reader.read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     if ri.dir_mode != DIR_FULL {
         fail .Invalid { reason: "record directory not available (counts-only index)" }
@@ -1096,20 +1906,19 @@ pub fn Reader.read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes
     let b = ri.blocks[bi]
     let dec = r.decode_block(bi)?
     let raw = dec.raw.view_of()
-    let off = ri.dir[ordinal].to_u64()
+    let offs = block_offsets(ri, bi)?
+    let local = ordinal - b.first_record
+    if local >= offs.len() {
+        fail .Invalid { reason: "record offset missing" }
+    }
+    let off = offs[local].to_u64()
     if off >= raw.len() {
         fail .Invalid { reason: "record offset out of range" }
     }
-    let end: u64 = if ordinal + 1 < ri.n_records && ordinal + 1 < b.first_record + b.n_records.to_u64() {
-        ri.dir[ordinal + 1].to_u64()
-    } else if ri.format == ontzip.codec.FORMAT_ONTR || ri.format == ontzip.codec.FORMAT_POD5 {
-        if raw.len() - off < 54 {
-            fail .Invalid { reason: "ontr record header truncated" }
-        }
-        let ns = ontzip.container.read_u32_le(raw, off + 50).to_u64()
-        off + 54 + ns * 2
+    let end: u64 = if local + 1 < offs.len() {
+        offs[local + 1].to_u64()
     } else {
-        raw.len()
+        record_end(ri.format, raw, off)?
     }
     if end > raw.len() || end < off {
         fail .Invalid { reason: "record end out of range" }
@@ -1119,10 +1928,88 @@ pub fn Reader.read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes
     out
 }
 
-/// Decode one record by 16-byte read id (ONTR containers with read-id table).
+/// Decode one record by 16-byte read id (ONTR/POD5 containers with read-id table).
 pub fn Reader.read_read(r: Reader, ri: RecordIndex, id: [u8; 16]) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let ord = ri.find_read(id) ?? { fail .Invalid { reason: "read id not found in index" } }
     r.read_record(ri, ord)?
+}
+
+/// Decode all records overlapping a 0-based half-open region [start, end) on
+/// `chrom`. BAM returns raw BAM records; VCF returns VCF data lines.
+pub fn Reader.read_region(r: Reader, ri: RecordIndex, chrom: str, start: u64, end: u64) -> (std.bytes.Bytes, u64) needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if ri.dir_mode != DIR_FULL {
+        fail .Invalid { reason: "record directory not available" }
+    }
+    if (ri.flags & FLAG_REGION) == 0 {
+        fail .Invalid { reason: "region index not available" }
+    }
+    let out = std.bytes.Bytes.new()
+    let cid = ri.find_chrom(chrom) ?? { return (out, 0) }
+    let ref_code = (cid + 1).to_u32()
+    let count: u64 = 0
+    let coarse = (ri.flags & FLAG_REGION_COARSE) != 0
+    let bi: u64 = 0
+    while bi < ri.blocks.len() {
+        let br = ri.block_regions[bi]
+        let skip = br.max_ref < ref_code || br.min_ref > ref_code || br.min_pos.to_u64() > end || br.max_end.to_u64() <= start + 1
+        if !skip {
+            let dec = r.decode_block(bi)?
+            let raw = dec.raw.view_of()
+            let offs = block_offsets(ri, bi)?
+            if coarse {
+                for i in 0..offs.len() {
+                    let off = offs[i].to_u64()
+                    let rec_end: u64 = if i + 1 < offs.len() { offs[i + 1].to_u64() } else { record_end(ri.format, raw, off)? }
+                    if rec_end > raw.len() || rec_end < off {
+                        fail .Invalid { reason: "region record bounds" }
+                    }
+                    let hit = if ri.format == ontzip.codec.FORMAT_BAM {
+                        let rs = off + 4
+                        if rs + 8 > rec_end {
+                            false
+                        } else {
+                            let ref_id = ontzip.container.read_u32_le(raw, rs).to_i32()
+                            let pos0 = ontzip.container.read_u32_le(raw, rs + 4).to_i32()
+                            let rc: u64 = if ref_id >= 0 { ref_id.to_u64() + 1 } else { 0 }
+                            let span = bam_ref_span(raw, rs, rec_end)
+                            let end0: u64 = if pos0 >= 0 { pos0.to_u64() + std.num.max(span, 1) } else { 0 }
+                            rc == ref_code.to_u64() && pos0 >= 0 && pos0.to_u64() < end && end0 > start
+                        }
+                    } else {
+                        let le = if rec_end > off && raw[rec_end - 1] == '\n' { rec_end - 1 } else { rec_end }
+                        let (coff, clen, pos1) = parse_vcf_chrom_pos(raw, off, le)?
+                        let pos0: u64 = if pos1 > 0 { pos1 - 1 } else { 0 }
+                        str_eq_bytes(chrom, raw, coff, clen) && pos0 < end && pos0 + 1 > start
+                    }
+                    if hit {
+                        out.push_bytes(raw[off..rec_end])
+                        count += 1
+                    }
+                }
+            } else {
+                let regs = block_region_entries(ri, bi)?
+                for i in 0..regs.len() {
+                    let re = regs[i]
+                    if re.ref_code != ref_code {
+                        continue
+                    }
+                    let pos0: u64 = if re.pos_code > 0 { re.pos_code.to_u64() - 1 } else { 0 }
+                    let end0: u64 = if re.end_code > 0 { re.end_code.to_u64() - 1 } else { pos0 + 1 }
+                    if pos0 < end && end0 > start {
+                        let off = offs[i].to_u64()
+                        let rec_end: u64 = if i + 1 < offs.len() { offs[i + 1].to_u64() } else { record_end(ri.format, raw, off)? }
+                        if rec_end > raw.len() || rec_end < off {
+                            fail .Invalid { reason: "region record bounds" }
+                        }
+                        out.push_bytes(raw[off..rec_end])
+                        count += 1
+                    }
+                }
+            }
+        }
+        bi += 1
+    }
+    (out, count)
 }
 
 /// Parse a 32-hex-character UUID string into 16 bytes.

@@ -1,0 +1,121 @@
+namespace ontzip.corpus.ffi
+
+shareable extern service CorpusC {
+    fn corpus_sha256_new() -> u64 = "corpus_sha256_new"
+    fn corpus_sha256_update(h: u64, data: [u8]) -> () = "corpus_sha256_update"
+    fn corpus_sha256_final(h: u64, mut out: [u8]) -> () = "corpus_sha256_final"
+    fn corpus_sha256_oneshot(data: [u8], mut out: [u8]) -> () = "corpus_sha256_oneshot"
+    fn corpus_inflate_raw(src: [u8], mut dst: [u8]) -> i64 = "corpus_inflate_raw"
+    fn corpus_deflate_raw_zlib(level: i32, src: [u8], mut dst: [u8]) -> i64 = "corpus_deflate_raw_zlib"
+    fn corpus_deflate_raw_ld(level: i32, src: [u8], mut dst: [u8]) -> i64 = "corpus_deflate_raw_ld"
+    fn corpus_crc32(crc: u32, data: [u8]) -> u32 = "corpus_crc32"
+    fn corpus_gz_inflate_open(src: [u8]) -> u64 = "corpus_gz_inflate_open"
+    fn corpus_gz_inflate_next(h: u64, mut out: [u8]) -> i64 = "corpus_gz_inflate_next"
+    fn corpus_gz_inflate_close(h: u64) -> () = "corpus_gz_inflate_close"
+    fn corpus_zdeflate_open(level: i32) -> u64 = "corpus_zdeflate_open"
+    fn corpus_zdeflate_write(h: u64, src: [u8], mut out: [u8]) -> i64 = "corpus_zdeflate_write"
+    fn corpus_zdeflate_finish(h: u64, mut out: [u8]) -> i64 = "corpus_zdeflate_finish"
+    fn corpus_zdeflate_close(h: u64) -> () = "corpus_zdeflate_close"
+    fn corpus_gzip_recompress_match(src: [u8], level: i32) -> i32 = "corpus_gzip_recompress_match"
+    fn corpus_system(cmd: [u8]) -> i32 = "corpus_system"
+    fn corpus_popen(cmd: [u8]) -> u64 = "corpus_popen"
+    fn corpus_pread(h: u64, mut buf: [u8]) -> i64 = "corpus_pread"
+    fn corpus_pclose(h: u64) -> i32 = "corpus_pclose"
+    fn corpus_pid() -> i32 = "corpus_pid"
+}
+
+pub fn sha256(data: [u8]) -> [u8; 32] needs { CorpusC } {
+    let out = Vec.filled<u8>(32, 0)
+    CorpusC.corpus_sha256_oneshot(data, mut out)
+    let res: [u8; 32] = [0; 32]
+    for i in 0..32 {
+        res[i] = out[i]
+    }
+    res
+}
+
+pub fn sha256_new() -> u64 needs { CorpusC } {
+    CorpusC.corpus_sha256_new()
+}
+
+pub fn sha256_update(h: u64, data: [u8]) needs { CorpusC } {
+    CorpusC.corpus_sha256_update(h, data)
+}
+
+pub fn sha256_final(h: u64) -> [u8; 32] needs { CorpusC } {
+    let out = Vec.filled<u8>(32, 0)
+    CorpusC.corpus_sha256_final(h, mut out)
+    let res: [u8; 32] = [0; 32]
+    for i in 0..32 {
+        res[i] = out[i]
+    }
+    res
+}
+
+pub fn inflate_raw(src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_inflate_raw(src, mut dst)
+}
+
+pub fn deflate_raw_zlib(level: i32, src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_deflate_raw_zlib(level, src, mut dst)
+}
+
+pub fn deflate_raw_ld(level: i32, src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_deflate_raw_ld(level, src, mut dst)
+}
+
+pub fn crc32(crc: u32, data: [u8]) -> u32 needs { CorpusC } {
+    CorpusC.corpus_crc32(crc, data)
+}
+
+pub fn gz_inflate_open(src: [u8]) -> u64 needs { CorpusC } {
+    CorpusC.corpus_gz_inflate_open(src)
+}
+
+pub fn gz_inflate_next(h: u64, mut out: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_gz_inflate_next(h, mut out)
+}
+
+pub fn gz_inflate_close(h: u64) needs { CorpusC } {
+    CorpusC.corpus_gz_inflate_close(h)
+}
+
+pub fn zdeflate_open(level: i32) -> u64 needs { CorpusC } {
+    CorpusC.corpus_zdeflate_open(level)
+}
+
+pub fn zdeflate_write(h: u64, src: [u8], mut out: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_zdeflate_write(h, src, mut out)
+}
+
+pub fn zdeflate_finish(h: u64, mut out: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_zdeflate_finish(h, mut out)
+}
+
+pub fn zdeflate_close(h: u64) needs { CorpusC } {
+    CorpusC.corpus_zdeflate_close(h)
+}
+
+pub fn gzip_recompress_match(src: [u8], level: i32) -> i32 needs { CorpusC } {
+    CorpusC.corpus_gzip_recompress_match(src, level)
+}
+
+pub fn system(cmd: [u8]) -> i32 needs { CorpusC } {
+    CorpusC.corpus_system(cmd)
+}
+
+pub fn popen(cmd: [u8]) -> u64 needs { CorpusC } {
+    CorpusC.corpus_popen(cmd)
+}
+
+pub fn pread(h: u64, mut buf: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_pread(h, mut buf)
+}
+
+pub fn pclose(h: u64) -> i32 needs { CorpusC } {
+    CorpusC.corpus_pclose(h)
+}
+
+pub fn pid() -> i32 needs { CorpusC } {
+    CorpusC.corpus_pid()
+}

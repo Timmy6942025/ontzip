@@ -518,3 +518,99 @@ pub fn decode_seq_smix_state(d: [u8], mut pos: u64, lens: [u64], prime_syms: [u8
     if dec.pos > slen { fail .Invalid { reason: "fastq" } }
     ontzip.fastq.ovl.SeqOut { syms: syms, exc_pos: exc_pos, exc_val: exc_val }
 }
+
+// ---------------- state snapshot (FQZ5 checkpoints) ----------------
+
+pub const SNAP_MAGIC: [u8; 4] = b"SMX1"
+
+/// Serialize the full adaptive SMix state (counts, weights, APM, history,
+/// match table, and match cursor) for FQZ5 random-access checkpoints.
+pub fn SMix.snapshot(m: SMix, mut out: std.bytes.Bytes) -> () {
+    out.clear()
+    out.push_bytes(SNAP_MAGIC)
+    out.push_u32_le(SM_TOTAL.to_u32())
+    for i in 0..SM_TOTAL {
+        out.push_u32_le(m.counts[i])
+    }
+    out.push_u32_le(m.w.len().to_u32())
+    for i in 0..m.w.len() {
+        out.push_u32_le((m.w[i] + 262144).to_u32())
+    }
+    out.push_u32_le(m.apm.len().to_u32())
+    for i in 0..m.apm.len() {
+        out.push_u16_le(m.apm[i])
+    }
+    out.push_u64_le(m.hist.len())
+    out.push_bytes(m.hist.view_of())
+    out.push_u32_le(m.table.len().to_u32())
+    for i in 0..m.table.len() {
+        out.push_u32_le(m.table[i])
+    }
+    out.push_u64_le(m.mpos)
+    out.push_u64_le(m.mlen)
+    out.push_u64_le(m.hctx)
+    out.push_u64_le(m.rlen)
+}
+
+/// Restore an SMix state previously produced by `SMix.snapshot`.
+pub fn SMix.restore(data: [u8]) -> SMix fails { ontzip.codec.CodecError } {
+    if data.len() < 4 || !std.bytes.eq(data[0..4], SNAP_MAGIC) {
+        fail .BadMagic
+    }
+    let pos: u64 = 4
+    let m = SMix.new(0)
+    if pos + 4 > data.len() { fail .Truncated }
+    let n_counts = ontzip.container.read_u32_le(data, pos).to_u64()
+    pos += 4
+    if n_counts != SM_TOTAL { fail .Invalid { reason: "smix snapshot counts" } }
+    if n_counts * 4 > data.len() - pos { fail .Truncated }
+    for i in 0..n_counts {
+        m.counts.items.set(i, ontzip.container.read_u32_le(data, pos + i * 4))
+    }
+    pos += n_counts * 4
+    if pos + 4 > data.len() { fail .Truncated }
+    let n_w = ontzip.container.read_u32_le(data, pos).to_u64()
+    pos += 4
+    if n_w != m.w.len() { fail .Invalid { reason: "smix snapshot w" } }
+    if n_w * 4 > data.len() - pos { fail .Truncated }
+    for i in 0..n_w {
+        let v = ontzip.container.read_u32_le(data, pos + i * 4).to_i64() - 262144
+        m.w.items.set(i, v.to_i32())
+    }
+    pos += n_w * 4
+    if pos + 4 > data.len() { fail .Truncated }
+    let n_apm = ontzip.container.read_u32_le(data, pos).to_u64()
+    pos += 4
+    if n_apm != m.apm.len() { fail .Invalid { reason: "smix snapshot apm" } }
+    if n_apm * 2 > data.len() - pos { fail .Truncated }
+    for i in 0..n_apm {
+        m.apm.items.set(i, ontzip.container.read_u16_le(data, pos + i * 2))
+    }
+    pos += n_apm * 2
+    if pos + 8 > data.len() { fail .Truncated }
+    let hist_len = ontzip.container.read_u64_le(data, pos)
+    pos += 8
+    if hist_len > data.len() - pos { fail .Truncated }
+    m.hist.clear()
+    if hist_len > 0 {
+        m.hist.push_bytes(data[pos..pos + hist_len])
+    }
+    pos += hist_len
+    if pos + 4 > data.len() { fail .Truncated }
+    let n_table = ontzip.container.read_u32_le(data, pos).to_u64()
+    pos += 4
+    if n_table != m.table.len() { fail .Invalid { reason: "smix snapshot table" } }
+    if n_table * 4 > data.len() - pos { fail .Truncated }
+    for i in 0..n_table {
+        m.table.items.set(i, ontzip.container.read_u32_le(data, pos + i * 4))
+    }
+    pos += n_table * 4
+    if pos + 32 > data.len() { fail .Truncated }
+    m.mpos = ontzip.container.read_u64_le(data, pos)
+    m.mlen = ontzip.container.read_u64_le(data, pos + 8)
+    m.hctx = ontzip.container.read_u64_le(data, pos +16)
+    m.rlen = ontzip.container.read_u64_le(data, pos + 24)
+    pos += 32
+    if pos != data.len() { fail .Invalid { reason: "smix snapshot trailing" } }
+    m
+}

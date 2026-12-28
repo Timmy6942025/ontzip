@@ -192,7 +192,7 @@ priv fn count_lines(d: [u8]) -> u64 {
 // ---------------------------------------------------------------------------
 
 test "store block round-trip" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let data = pattern_data(4096)
     let eb = ontzip.container.encode_block(7, ontzip.codec.CODEC_STORE, ontzip.codec.FORMAT_GENERIC, data, 0) ?? { assert false; return }
     let h = eb.header()
@@ -216,7 +216,7 @@ test "store block round-trip" {
 }
 
 test "delta block round-trip structured" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let constant = std.bytes.Bytes.with_capacity(2048)
     for _ in 0..2048u64 { constant.push_byte(42) }
     let ramp = std.bytes.Bytes.with_capacity(2048)
@@ -242,7 +242,7 @@ test "delta block round-trip structured" {
 }
 
 test "delta block round-trip random lengths" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     for n in [1u64, 2, 3, 15, 16, 17, 100, 1024, 4097] {
         let data = lcg_data(n, n * 17 + 5)
         let eb = ontzip.container.encode_block(0, ontzip.codec.CODEC_DELTA, ontzip.codec.FORMAT_GENERIC, data, 0) ?? { assert false; return }
@@ -254,7 +254,7 @@ test "delta block round-trip random lengths" {
 }
 
 test "delta property: random data round-trips" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     verify.property(seed: 501, trials: 150) { mut t =>
         let max = t.uint_span(1, 2048)
         let data = t.bytes(max)
@@ -273,7 +273,7 @@ test "delta property: random data round-trips" {
 }
 
 test "delta property: smooth 16-bit samples compress and round-trip" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     verify.property(seed: 502, trials: 80) { mut t =>
         let n = t.uint_span(64, 1024)
         let data = smooth_samples(n, t.draw<u64>())
@@ -288,7 +288,7 @@ test "delta property: smooth 16-bit samples compress and round-trip" {
 }
 
 test "block corruption detection" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let data = smooth_samples(512, 7)
     let eb = ontzip.container.encode_block(5, ontzip.codec.CODEC_DELTA, ontzip.codec.FORMAT_GENERIC, data, 0) ?? { assert false; return }
     let h = eb.header()
@@ -322,7 +322,7 @@ test "block corruption detection" {
 }
 
 test "empty block rejected" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
     let empty = std.bytes.Bytes.new()
     let status = try {
         let _ = ontzip.container.encode_block(0, ontzip.codec.CODEC_STORE, ontzip.codec.FORMAT_GENERIC, empty, 0)?
@@ -387,7 +387,7 @@ test "file header round-trip and mutation detection" {
 }
 
 test "container round-trip store delta and auto" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let sizes = [0u64, 1, 1023, 1024, 1025, 5000, 20000]
     for codec in [0u8, 3, 255] {
         for bs in [1024u32, 4096] {
@@ -411,7 +411,7 @@ test "container round-trip store delta and auto" {
 }
 
 test "container corruption detection" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let data = smooth_samples(3000, 11)
     let c = build_container(ontzip.codec.CODEC_DELTA, data, 1024, true) ?? { assert false; return }
     assert decode_status(c) == 0
@@ -431,7 +431,7 @@ test "container corruption detection" {
 }
 
 test "container truncation detection" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let data = smooth_samples(1500, 13)
     let c = build_container(ontzip.codec.CODEC_DELTA, data, 1024, true) ?? { assert false; return }
     let n = c.len()
@@ -446,7 +446,7 @@ test "container truncation detection" {
 }
 
 test "streaming container EOF is valid" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let data = smooth_samples(500, 17)
     let c = build_container(ontzip.codec.CODEC_DELTA, data, 1024, false) ?? { assert false; return }
     let dec = ontzip.container.decode_container_bytes(c) ?? { assert false; return }
@@ -463,7 +463,7 @@ test "streaming container EOF is valid" {
 }
 
 test "decode_container_parallel preserves order" {
-    provide { std.tasks.PoolTasks, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.tasks.PoolTasks, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let data = smooth_samples(8000, 23)
         let c = build_container(ontzip.codec.CODEC_DELTA, data, 1024, true) ?? { assert false; return }
         for threads in [1u64, 2, 4, 8] {
@@ -481,7 +481,7 @@ test "decode_container_parallel preserves order" {
 }
 
 test "container property: random round-trip" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     verify.property(seed: 503, trials: 80) { mut t =>
         let n = t.uint_span(0, 4096)
         let data = t.bytes(n)
@@ -588,7 +588,7 @@ test "split_ranges FASTQ record boundaries" {
 }
 
 test "container record-aligned blocks for ONTR and FASTQ" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let ontr = make_ontr([100u32, 200, 50, 300, 120])
     let c = build_container_fmt(ontzip.codec.CODEC_DELTA, ontzip.codec.FORMAT_ONTR, ontr, 1024) ?? { assert false; return }
     let dec = ontzip.container.decode_container_bytes(c) ?? { assert false; return }
@@ -642,7 +642,7 @@ test "container property: split_ranges covers input" {
 // ---------------------------------------------------------------------------
 
 test "streaming file round-trip" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let in_path = std.path.join(td.path(), "in.bin")
@@ -675,7 +675,7 @@ test "streaming file round-trip" {
 }
 
 test "streaming empty input round-trip" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let in_path = std.path.join(td.path(), "empty.bin")
@@ -700,7 +700,7 @@ test "streaming empty input round-trip" {
 }
 
 test "streaming auto aligns ONTR and FASTQ blocks" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let ontr = make_ontr([100u32, 200, 50, 300, 120])
@@ -742,7 +742,7 @@ test "streaming auto aligns ONTR and FASTQ blocks" {
 }
 
 test "stdin stdout pipe round-trip" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let data = smooth_samples(2000, 41)
         std.sys.Stdio.Capture.feed(data)
         let src = ontzip.io.Source.open("-") ?? { assert false; return }
@@ -906,7 +906,7 @@ test "format detection and names" {
 }
 
 test "encode_auto picks store for random and delta for smooth" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let random = lcg_data(2048, 77)
     let out = std.bytes.Bytes.with_capacity(4096)
     let used = ontzip.codec.encode_auto(ontzip.codec.FORMAT_GENERIC, random, mut out)
@@ -923,7 +923,7 @@ test "encode_auto picks store for random and delta for smooth" {
 }
 
 test "same input and output path rejected" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let path = std.path.join(td.path(), "same.bin")
@@ -962,7 +962,7 @@ test "same input and output path rejected" {
 }
 
 test "streaming corrupted multi-block containers fail cleanly" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let data = smooth_samples(3000, 51)
@@ -1040,7 +1040,7 @@ test "streaming corrupted multi-block containers fail cleanly" {
 }
 
 test "signal aliases parse and round-trip" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let d = ontzip.io.parse_enc_args([]) ?? { assert false; return }
         assert d.codec == ontzip.codec.CODEC_AUTO
         assert d.signal_mode == ontzip.codec.SIGNAL_MODE_FAST
@@ -1108,7 +1108,7 @@ test "signal aliases parse and round-trip" {
 }
 
 test "info rejects footer overflow cleanly" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let path = std.path.join(td.path(), "overflow.ontz")
@@ -1146,7 +1146,7 @@ test "info rejects footer overflow cleanly" {
 }
 
 test "info validates header and footer only" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let data = smooth_samples(3000, 61)
@@ -1164,7 +1164,7 @@ test "info validates header and footer only" {
 }
 
 test "format detection handles long FASTQ reads" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let fq = std.bytes.Bytes.with_capacity(400_300)
         fq.push_str("@1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=7000 ch=1600 start_time=2021-07-28T18:21:10Z\n")
         for _ in 0..200_000u64 {
@@ -1199,7 +1199,7 @@ test "format detection handles long FASTQ reads" {
 }
 
 test "auto FASTQ uses fastq codec" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let data = make_fastq(5000)
@@ -1223,7 +1223,7 @@ test "auto FASTQ uses fastq codec" {
 }
 
 test "auto falls back to generic on fake ONTR" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let fake = std.bytes.Bytes.with_capacity(48)
         fake.push_bytes(b"ONTR")
         fake.push_u32_le(1)
@@ -1259,7 +1259,7 @@ test "auto falls back to generic on fake ONTR" {
 }
 
 test "ultra-long ONTR record round-trips SCM1 and SCM2" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let data = make_ontr([3_500_000u32, 3_000_000])
@@ -1333,7 +1333,7 @@ test "raw_len validation bounds" {
 }
 
 test "raw_len DoS rejected before allocation" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let out = std.bytes.Bytes.with_capacity(128)
@@ -1379,7 +1379,7 @@ test "raw_len DoS rejected before allocation" {
 }
 
 test "signal speed aliases and registry modes" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let (c1, m1) = ontzip.io.parse_codec_spec("signal-speed") ?? { assert false; return }
     assert c1 == ontzip.codec.CODEC_SIGNAL
     match m1 {
@@ -1425,7 +1425,7 @@ test "signal speed aliases and registry modes" {
 }
 
 test "FASTQ zero-length seq without trailing newline" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let b1 = std.bytes.Bytes.with_capacity(16)

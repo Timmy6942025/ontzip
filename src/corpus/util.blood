@@ -1,0 +1,118 @@
+namespace ontzip.corpus.util
+
+@inline
+@overflow(wrap)
+pub fn rd_u16(d: [u8], at: u64) -> u16 {
+    d[at].to_u16() | (d[at + 1].to_u16() << 8)
+}
+
+@inline
+@overflow(wrap)
+pub fn rd_u32(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn rd_u64(d: [u8], at: u64) -> u64 {
+    rd_u32(d, at).to_u64() | (rd_u32(d, at + 4).to_u64() << 32)
+}
+
+@inline
+@overflow(wrap)
+pub fn wr_u16(mut d: [u8], at: u64, v: u16) {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = ((v >> 8) & 0xff).to_u8()
+}
+
+@inline
+@overflow(wrap)
+pub fn wr_u32(mut d: [u8], at: u64, v: u32) {
+    d[at] = (v & 0xff).to_u8()
+    d[at + 1] = ((v >> 8) & 0xff).to_u8()
+    d[at + 2] = ((v >> 16) & 0xff).to_u8()
+    d[at + 3] = ((v >> 24) & 0xff).to_u8()
+}
+
+@inline
+@overflow(wrap)
+pub fn wr_u64(mut d: [u8], at: u64, v: u64) {
+    wr_u32(mut d, at, v.to_u32())
+    wr_u32(mut d, at + 4, (v >> 32).to_u32())
+}
+
+pub fn hex32(h: [u8; 32]) -> str {
+    let s = std.bytes.Bytes.with_capacity(64)
+    let digits = "0123456789abcdef"
+    for i in 0..32 {
+        let b = h[i]
+        s.push_byte(digits.byte((b >> 4).to_u64()))
+        s.push_byte(digits.byte((b & 15).to_u64()))
+    }
+    s.to_str() ?? ""
+}
+
+pub fn hex16(h: [u8; 16]) -> str {
+    let s = std.bytes.Bytes.with_capacity(32)
+    let digits = "0123456789abcdef"
+    for i in 0..16 {
+        let b = h[i]
+        s.push_byte(digits.byte((b >> 4).to_u64()))
+        s.push_byte(digits.byte((b & 15).to_u64()))
+    }
+    s.to_str() ?? ""
+}
+
+pub fn eq32(a: [u8; 32], b: [u8; 32]) -> bool {
+    for i in 0..32 {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+pub fn key_from_hash(h: [u8; 32]) -> u64 {
+    h[0].to_u64() | (h[1].to_u64() << 8) | (h[2].to_u64() << 16) | (h[3].to_u64() << 24) |
+        (h[4].to_u64() << 32) | (h[5].to_u64() << 40) | (h[6].to_u64() << 48) | (h[7].to_u64() << 56)
+}
+
+pub fn sha256(data: [u8]) -> [u8; 32] needs { ontzip.corpus.ffi.CorpusC } {
+    ontzip.corpus.ffi.sha256(data)
+}
+
+pub fn sha256_hex(data: [u8]) -> str needs { ontzip.corpus.ffi.CorpusC } {
+    hex32(sha256(data))
+}
+
+pub fn hash_file(path: str) -> ([u8; 32], u64) needs { std.sys.Fs, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+    let data = std.sys.Fs.read(path)?
+    let h = ontzip.corpus.ffi.sha256(data.view_of())
+    (h, data.len())
+}
+
+pub fn file_size(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let st = std.sys.Fs.stat(path)?
+    st.len
+}
+
+pub fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read(path)?
+}
+
+pub fn read_exact_at(fd: std.os.Fd, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(len)
+    let got: u64 = 0
+    while got < len {
+        let n = std.sys.Fs.read_at(fd, at + got, len - got, mut out)?
+        if n == 0 {
+            break
+        }
+        got += n
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+pub fn write_str(mut b: std.bytes.Bytes, s: str) {
+    b.push_bytes(std.bytes.of_str(s).view_of())
+}

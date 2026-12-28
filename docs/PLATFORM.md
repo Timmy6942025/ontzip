@@ -3,12 +3,13 @@
 Status: integrated into root `src/platform/` (Wave 2B, 2026-12-28; Wave 2C BAMZ v3 + CRAM
 integrated 2026-12-28; Wave 2D2 FQZ6 `fastq-nn` integrated 2026-12-28; Wave 2E BAMZ v4 + SF
 neural signal integrated 2026-12-28; Wave 2F FAST5 + SLOW5/BLOW5 integrated 2026-12-28;
-Wave 2G1 VCF3 + CRAM v2 + BEDZ v2 integrated 2026-12-28). Toolchain: Blood 0.0.25, zig 0.17.1,
+Wave 2G1 VCF3 + CRAM v2 + BEDZ v2 integrated 2026-12-28; Wave 2G2 platform v2 + ONTC corpus
+layer integrated 2026-12-28). Toolchain: Blood 0.0.25, zig 0.17.1,
 macOS arm64. The Wave 1 prototype in `experiments/platform/` is superseded; root `src/` is the
 single source of truth and the platform modules compile directly against it (no `src/`
 snapshot, no `.Path` dependency). Root gates: `blood check` ok, `blood lint` 0 findings,
-`blood test` 242/242, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 33/33,
-`make linux` ok.
+`blood test` 257/257, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 33/33,
+`make linux` ok (static x86-64 ELF).
 
 ## 1. What this layer is
 
@@ -397,13 +398,30 @@ CRC32C):
 |---|---|---|---|
 | ONTR | full (u32 offsets) | `get-record` | `get-read <uuid>` |
 | FASTQ | full (u32 offsets) | `get-record` | — |
-| POD5 | full (u32 offsets, blobs) | `get-record` | deferred (P5SG ONTR read_ids are zeroed) |
-| BAM/BAM2 | counts-only | — | — |
+| POD5 | full (u32 offsets, blobs) | `get-record` | `get-read <uuid>` (P5MD skeleton read-id table when `n_reads == n_records`) |
+| BAM/BAM2 | full (u32 offsets) default; coarse optional | `get-record` | — |
 | CRAM | counts-only | — | — |
-| VCF | counts-only | — | — |
+| VCF | coarse (block summaries) default; full optional | `get-record` | — |
 | BED | full (u32 offsets) | `get-record` | — |
+| FQZ5 | sequential + opt-in checkpoints (`--checkpoints N`) | — | — |
 | FAST5/SLOW5 | none | — | — |
 | generic | none | — | — |
+
+`.oidx` v2 (header 96 B, block table 32 B/entry, footer 20 B) adds per-record offsets, a
+chromosome table, block region summaries (`min_ref/max_ref/min_pos/max_pos/max_end`), a
+delta-varint directory section (zstd optional), a region section (varint ref code + zigzag pos
+delta; BAM also stores end), a 24 B/record read-id table, and an optional checkpoint table with
+zstd SMix snapshots. Flags: `READ_IDS=1`, `DIR_ZSTD=2`, `REGION=4`, `REGION_ZSTD=8`,
+`CKPTS=16`, `REGION_COARSE=32`. v1 sidecars remain readable. `index build --index full|coarse|none`
+selects the region index; the default (`auto`) builds a full index for BAM and a coarse
+block-summary index for VCF, so VCF sidecars stay small instead of carrying per-record offsets
+for millions of records. `get-region` scans candidate blocks using the summaries and parses
+BAM/VCF records inside them; `get-record` uses the directory offsets. `Reader.open_with_index`
+restores the nearest FQZ5 checkpoint and replays; checkpoints are opt-in because the full SMix
+state is large (a 5.09 MB FQZ5 container produced a 48.6 MB sidecar with `--checkpoints 3`,
+9.5x the container, for ~6-7x late-block speedup). POD5 read-id lookup maps read `i` to ordinal
+`i` only when the P5MD read count equals the record count; otherwise the table is skipped
+honestly.
 
 FQZ5 is sequential-only: `Reader.decode_block(seq)` replays blocks 0..seq with shared SMix
 state; `verify_file` replays once. POD5 `read_range` is rejected (use block/record access).
@@ -609,8 +627,14 @@ for verification, plus `tabix` index generation.
 
 `table enc|dec [--mode auto|columnar|fastq] [in] [out]` wraps the PQT0/PQTZ table codec with
 validation and atomic output. `happy_200k.pqt0` → 2,679,418 B, round-trip SHA matches
-`e4960af6…`. Generic `enc` on Parquet (`PAR1`) or PQT0 reports the format honestly and stores
-bytes as-is; it does not pretend to be a columnar codec.
+`e4960af6…`. Root `enc --codec auto` on PQT0 now routes to the streaming table codec and emits
+PQTZ (`format=pqt0`, `codec=table`, `signal_mode=table`, `block_size=0`); `dec` detects PQTZ and
+streams back to PQT0. Explicit `--codec store` or `--codec delta` keeps generic ONTZ as an
+escape hatch. The tradeoff is honest: table routing is 17.3x smaller than generic delta on
+`happy_200k.pqt0` (2,679,418 B vs 46,309,263 B) but ~80x slower to encode (5.2 s vs 0.06 s) and
+uses more RSS (184.6 MB vs 54.6 MB); decode is 0.54 s / 68 MB. Parquet (`PAR1`) has no Blood
+reader and stays generic bytes (reported as `format=parquet`); it does not pretend to be a
+columnar codec.
 
 ## 10. Audit findings coverage
 
@@ -629,10 +653,12 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
 
 ## 11. Limitations and open items
 
-- **BAM/VCF/CRAM record index**: `.oidx` is counts-only for BAM/VCF/CRAM; add per-record
-  offsets (or a region index) for `get-record`/region queries. BAM random access currently
-  decodes a whole 16–32 MiB block; `samtools` + `.bai` is faster for small regions. CRAM
-  containers are sequential raw chunks (no record-level random access).
+- **BAM/VCF/CRAM record index**: `.oidx` v2 provides per-record offsets and region summaries
+  for BAM (full default) and VCF (coarse default, full optional); CRAM remains counts-only.
+  BAM/VCF region queries still decode whole candidate blocks; `samtools` + `.bai` can be faster
+  for small regions. VCF full sidecars are expensive (13.05 MB for a 21.19 MB container, 61.6%)
+  so coarse is the default; coarse `region_at` returns none and `get-region` scans candidate
+  blocks.
 - **CRAM caveats**: native CRAM v3.1 v2 is smaller than samtools default on all three corpora
   (-0.892% tumor, -0.805% normal, -26.856% demo); integrated gzip is self-contained
   dynamic-Huffman; MD/NM are regenerated on decode and matching `RG:Z` is omitted; level 6 is
@@ -642,10 +668,13 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
 - **BAMZ v3**: payload version 3 cannot decode v2 blocks; encode/decode are compute-bound on
   the 256×2 int8 MLP (~0.9–1.3 MB/s 4T encode, ~0.9–1.5 MB/s 4T decode); BAMZ v1 rANS remains
   the fast path.
-- **POD5 read-id lookup**: P5SG ONTR read_ids are zeroed; add a read-id table in the POD5
-  container or sidecar.
-- **FQZ5 random access**: sequential-only by design; `Reader` replays 0..seq. Consider periodic
-  checkpoints if random access on FQZ5 is required.
+- **POD5 read-id lookup**: the P5MD skeleton read-id table maps read `i` to ordinal `i` only
+  when `n_reads == n_records`; otherwise the table is skipped honestly (e.g., `tiny_vbz.pod5`
+  and `tiny_uncompressed.pod5` have 4 reads vs 3 records).
+- **FQZ5 random access**: sequential-only by design; `Reader` replays 0..seq. Opt-in
+  checkpoints (`--checkpoints N`) store zstd SMix snapshots and restore the nearest one; the
+  sidecar is 9.5x the container (48.6 MB for 5.09 MB) for ~6-7x late-block speedup, so the
+  default is 0.
 - **FAST5/SLOW5**: whole-file codecs (inner F5Z2/F5Z3 or B5Z2/B5Z3 stream encoded/decoded
   in memory); sequential-only (no record index, no range access); `--index` and `--ref` are
   rejected; SF variants require `--model` for encode/bench and embed the model in the
@@ -657,13 +686,20 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   exactly `+`, and quality bytes inside the model alphabet; `--threads` clamps to 1..4 and is
   stored in the archive; gzip input is rejected (pipe `gzip -dc`); `--ref` and `--index` are
   rejected. Streaming/checkpointed FQZ6 is future work.
-- **Recovery memory**: `recover`/`bench-recovery` read the whole container; stream for multi-GB
-  files. `corrupt_block_header` loses the corrupted block (resync finds the next block).
-- **Interop**: `bam2sam` streams file inputs but buffers stdin; VCF→BCF deferred until
-  `bcftools` is available. `pod5-to-ontr` verified byte-identical on `chrom_acc_576.pod5
+- **Recovery memory**: `recover`/`bench-recovery` stream in 8 MiB chunks; `corrupt_block_header`
+  loses the corrupted block (resync finds the next block). FQZ5 corrupt-block recovery loses
+  sequential state and marks subsequent blocks corrupt (`fqz5 state lost`); FQZ5
+  `bench-recovery` is slow (~79 s) and sidecar checkpoints are not used in recover.
+- **Interop**: `bam2sam` streams file and stdin inputs (raw/BGZF and ONTZ); VCF→BCF deferred
+  until `bcftools` is available. `pod5-to-ontr` verified byte-identical on `chrom_acc_576.pod5
   --stride 4`.
-- **Table**: `table enc` wraps PQT0/PQTZ; root `enc` still stores PQT0/Parquet as generic
-  bytes and reports the format honestly. Consider routing PQT0 to table mode in root `enc`.
+- **Table**: root `enc --codec auto` routes PQT0 to the streaming table codec (PQTZ); explicit
+  `--codec store`/`delta` keeps generic ONTZ. Parquet (`PAR1`) has no Blood reader and stays
+  generic. Table routing is 17.3x smaller but ~80x slower to encode and uses more RSS than
+  generic delta (184.6 MB vs 54.6 MB).
+- **Streaming bench**: BAM RSS remains ~1.12 GB (238 MB reference + decode buffers); BED and
+  CRAM bench still use the in-memory paths; PQT0 bench routes to table regardless of requested
+  codec; FQZ5 in a mixed parallel batch fails cleanly (`fqz5 block in parallel batch`).
 - **Profiles**: POD5 `max`/`archive` (64 MiB SCM3) is larger than `balanced` (8 MiB SCM3) on
   plasmid; consider per-format block-size tuning. FASTQ `max` streaming (85.63 MB) is +0.64%
   vs SPRING; single-block FQZ4 v2 (84.03 MB) is -1.23% but not produced by the 64 MiB streaming
@@ -829,3 +865,75 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   Full suite 242/242 (vcf_tests 14, bed_tests 20, cram_tests 4), selftest 33/33; `blood check`
   ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux` ok. Conformance/
   red-team/fuzz suites were not rerun for Wave 2G1.
+
+## 16. Wave 2G2 integration notes (platform v2 + ONTC corpus layer)
+
+- **`.oidx` v2**: 96 B header, 32 B block entries, chrom table, block region summaries,
+  delta-varint directory (zstd optional), region section (varint ref code + zigzag pos delta;
+  BAM also end), 24 B read-id entries, checkpoint table + zstd SMix snapshots, 20 B footer.
+  Flags `READ_IDS=1`, `DIR_ZSTD=2`, `REGION=4`, `REGION_ZSTD=8`, `CKPTS=16`,
+  `REGION_COARSE=32`; v1 sidecars remain readable. `index build --index full|coarse|none`
+  defaults to `auto` = full for BAM, coarse for VCF; `get-region` scans candidate blocks via
+  summaries and parses BAM/VCF records; `get-record` uses directory offsets; `get-read` uses the
+  POD5 read-id table from the P5MD skeleton Arrow reads table (mapping only when
+  `n_reads == n_records`); `get-block --index` restores the nearest FQZ5 checkpoint and
+  replays; `bench-random --index` samples regions. Measured sidecars: BAM 46,159 B for a
+  39,582,837 B container (flags 14, 6,632 records, 195 chroms, 1,743 ms); VCF full 13,049,538 B
+  for a 21,191,237 B container (flags 14, 5,856,769 records, 22 chroms, 12,101 ms; 61.6% of
+  container, so coarse is default); POD5 28,308 B for a 232,393,550 B container (flags 3, 966
+  read ids, 2,067 ms); FQZ5 `--checkpoints 3` 48,573,880 B for a 5,090,889 B container (flags
+  18, 2 checkpoints at block_seq 3 and 6, 6,894 ms, 9.54x container; `get-block 6` 6,866 ms
+  without sidecar vs 1,095 ms with sidecar; `bench-random --samples 8` 58.2 s -> 43.6 s).
+- **Streaming platform paths**: `recover`/`bench-recovery` stream in 8 MiB chunks (all 10
+  corruption/truncation variants verified; `truncate_footer`/`corrupt_payload` rebuilt_ok; FQZ5
+  corrupt-block recovery loses sequential state and marks later blocks corrupt; FQZ5
+  bench-recovery ~79 s); `bam2sam` streams file and stdin inputs (raw/BGZF and ONTZ; stdin
+  SHA-256 matches samtools; direct RSS 49 MB raw / 861 MB ONTZ with ref); `bench` streams
+  (`cmd_bench_stream`; RSS 4.1x lower on signal 174.5 MB vs 722 MB, 6.8x lower on FASTQ
+  201.5 MB vs 1,429 MB, ~9-11% slower; BAM 1.12 GB RSS due to ref + decode buffers; BED and
+  CRAM bench remain in-memory; PQT0 bench routes to table regardless of requested codec).
+- **PQT0 routing and streaming table**: root `enc --codec auto` routes PQT0 to streaming table
+  PQTZ (`format=pqt0`, `codec=table`, `signal_mode=table`, `block_size=0`); `dec` detects PQTZ;
+  explicit `--codec store`/`delta` keeps generic ONTZ. `happy_200k.pqt0`: 46,308,634 B ->
+  2,679,418 B (11 blocks, 17.283x, 5.20 s enc, 184.6 MB RSS; output SHA-256 `da11898d…`;
+  decode 0.54 s / 68 MB, SHA-256 `e4960af6…` matches original) vs generic delta 46,309,263 B
+  (0.06 s, 54.6 MB RSS): 17.3x smaller but ~80x slower encode and higher RSS. Parquet (`PAR1`)
+  stays generic (no Blood reader). Streaming table: 46,308,634 -> 2,679,418 B, 4.99 s,
+  188.7 MB RSS; decode 0.50 s, 67.2 MB RSS; stdin/stdout verified; temp spool cleaned.
+- **ONTC corpus layer**: `src/corpus/{ffi,util,recipe,archive,extract,cli}.blood` and
+  `src/ffi/corpus_ffi.c`; `package.blood` adds `corpus_*` symbols and c_source; `src/io.blood`
+  dispatches `corpus`; `src/main.blood` provides `ontzip.corpus.ffi.CorpusC`. Commands:
+  `corpus create <manifest.tsv|files...> <out.ontc> [--block-size N] [--level N]
+  [--min-chunk N] [--max-chunk N] [--mask-bits N] [--codec-block-size N] [--threads N]`,
+  `corpus info|list|verify <archive.ontc>`, `corpus extract <archive.ontc> <member> [out|-]
+  [--threads N]`, `corpus range <archive.ontc> <member> <offset> <len> <out>`, `corpus ref
+  <archive.ontc> <ref-name> <out> [--threads N]`, `corpus selftest`. Manifest columns:
+  `path`, `mode`, `ref_name`, `codec`, `member_name`; modes `best`, `auto`, `raw`, `ref`,
+  `recipe`, `ontz`, `ontz+recipe`, `ontz+auto`. In-process codecs via
+  `ontzip.platform.api.encode_file`/`decode_file`; no external commands. ONTC v1: 96 B header,
+  24 B block table entries, zstd-19 blocks with level-1 probe, 32 B chunk table entries
+  (16 B hash, raw_len, block_id, offset_in_block, crc32c), metadata with member/ref/chunk/
+  block tables and member `needed_contigs`. Recipes: gzip (level 6/9/1 recompress-match),
+  BGZF (vendored libdeflate 1.27 levels 6/7 + zlib 6/9; unmatched blocks stored as exceptions), FASTA (per-contig sequence-only
+  content + header/width/trailing recipe). Refs: FASTA members with contig name/length/hash/
+  offset/byte-length; BAM/BAM2/CRAM extraction materializes only `needed_contigs` parsed from
+  the BAM header that exist in the reference (header contigs absent from the reference are skipped); `corpus ref` extracts full ref. Extraction verifies SHA-256 of original and
+  logical content and sizes; temp files in `/tmp/ontc_<pid>_<idx>_*` are removed. `corpus
+  range` supports raw, BGZF-recipe, and FASTA-recipe members (chunk-level random access; FASTA
+  range accounts for per-contig sequence offsets) and rejects ONTZ and gzip-recipe members with
+  `Unsupported`. Tests: `tests/corpus_tests.blood` 9 tests; `tests/platform_v2_tests.blood`
+  5 tests; `tests/fast5_slow5_tests.blood` adds a regression test that FASTQ headers with
+  tabs are not misdetected as SLOW5; full suite 257/257. Two root bugs exposed by the
+  representative corpus were fixed: `looks_like_slow5` misdetected FASTQ headers containing
+  tabs as SLOW5 (`plasmid_basecalls.fastq`), and BAM header contigs absent from the reference
+  are now skipped during ref materialization (`demo.bam`/`demo_normal.bam` headers list 195
+  GRCh38 contigs while `demo.fasta` has 3 and `chr20.fna` has 1).
+- **Representative ONTC archive** (16 members, 3 refs; manifest modes/codecs as above): **1,774,225,934 B** vs raw **2,600,545,666 B** (-31.77%), tar+zstd -19 -T4 **2,342,583,675 B** (-24.26%; 372.65 s real / 636.98 s user, max RSS 777,158,656 B), per-file ONTZ content-level baseline **2,005,926,535 B** (-11.55%; saved 231,700,601 B), per-file byte-exact ONTZ baseline **2,436,673,752 B** (-27.19%; saved 662,447,818 B). The content-level baseline sums ONTZ member content sizes (demo.bam 31,230,633; demo_normal 42,465,081; demo_tumor 109,754,801; giab 21,033,368; pileup 7,134,583; zymo 168,120,059; plasmid_basecalls 3,658,610; plasmid_556 511,722,541; uhr BLOW5 655,761,223; fast5 6,459,859), DELTA refs (57,210,047 + 207,368,884 + 4,032,718), STORE SV VCFs (44,041,300 + 25,738,515), and STORE CRAM (110,194,313); the byte-exact baseline uses STORE for compressed files and ONTZ for uncompressed plasmid/POD5/BLOW5/FAST5. Encode: 1,416.14 s real / 2,405.92 s user / 8.08 s sys, max RSS 3,037,347,840 B (peak footprint 3,158,690,864 B). 229,049 chunks; unique 2,577,878,875 B; referenced 2,672,427,395 B; dedup_saved 94,548,520 B. Blocks: 307 (196 raw = 1,645,010,419 B; 111 zstd = 932,868,456 -> 122,867,417 B); metadata raw 8,919,209 B / comp 6,348,002 B (0.36% of archive). BGZF recipe blocks: demo.bam 2,561 (libdeflate 2,559, exceptions 2), demo_normal 3,194 (3,192, 2), demo_tumor 7,603 (7,601, 2), giab 17,805 (17,805, 0), sup 9,705 (9,705, 0), tier1 2,372 (zlib 2,372, 0), pileup 6,401 (zlib 6,401, 0); zymo gzip recipe 1 block; 3 FASTA recipes. Verification: `corpus verify` OK all 16 members (SHA-256 match; 1,443.25 s real / 2,126.22 s user, max RSS 3,482,058,752 B; peak footprint 3,446,967,368 B); original files' `shasum -a 256` matched archive metadata 16/16. Range extraction matched `dd` slices for chr20.fna, demo.fasta, sup VCF.gz, and CRAM; ONTZ range rejected. demo_tumor uses bam v1 (109,754,801 B) rather than bam2 v4 (93,540,363 B measured earlier) to keep encode time; bam2 would save ~16.2 MB but adds ~22 min encode. BAM header contigs absent from the reference are skipped during ref materialization (demo.bam/demo_normal headers list 195 GRCh38 contigs while demo.fasta has 3 and chr20.fna has 1).
+- **Honest losses**: VCF full sidecar 61.6% of container (coarse default); FQZ5 checkpoints
+  9.5x container (opt-in); PQT0 table routing ~80x slower encode and higher RSS; streaming
+  bench BAM RSS ~1.12 GB and BED/CRAM bench in-memory; Parquet no Blood reader; BGZF recipes use vendored libdeflate 1.27 + zlib (unmatched blocks stored as exceptions; with zlib only, demo.bam's recipe was 69,941,305 B, nearly all blocks exceptions); ONTZ and gzip-recipe members reject
+  `corpus range`; per-file ONTZ containers are opaque chunked content (no re-encoding inside a
+  container; BAMZ v4 model bytes remain inside compressed blocks and are not externalized);
+  CRAM members are raw chunks because root CRAM v2 decodes to SAM, not byte-exact BAM/CRAM;
+  `corpus create` reads each original file into memory for recipe detection (peak RSS scales
+  with the largest member); ONTC metadata can be large for millions of chunks.

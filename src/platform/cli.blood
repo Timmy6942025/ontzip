@@ -8,15 +8,16 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  verify [--json] [--ref ref.fa] <file>")
     std.sys.Stdio.eprintln("  profiles [--json]")
     std.sys.Stdio.eprintln("  codecs [--json]")
-    std.sys.Stdio.eprintln("  index build <container> [sidecar] [--ref ref.fa] [--json]")
+    std.sys.Stdio.eprintln("  index build <container> [sidecar] [--ref ref.fa] [--checkpoints N] [--index full|coarse|none] [--json]")
     std.sys.Stdio.eprintln("  index show <sidecar> [--json]")
-    std.sys.Stdio.eprintln("  get-block <container> <seq> [out] [--ref ref.fa]")
-    std.sys.Stdio.eprintln("  get-range <container> <offset> <length> [out] [--ref ref.fa]")
+    std.sys.Stdio.eprintln("  get-block <container> <seq> [out] [--index sidecar] [--ref ref.fa]")
+    std.sys.Stdio.eprintln("  get-range <container> <offset> <length> [out] [--index sidecar] [--ref ref.fa]")
     std.sys.Stdio.eprintln("  get-record <container> <ordinal> [out] [--index sidecar] [--ref ref.fa]")
     std.sys.Stdio.eprintln("  get-read <container> <uuid> [out] [--index sidecar] [--ref ref.fa]")
+    std.sys.Stdio.eprintln("  get-region <container> <chrom> <start> <end> [out] [--index sidecar] [--ref ref.fa]")
     std.sys.Stdio.eprintln("  recover <container> [out] [--rebuild] [--ref ref.fa] [--report path] [--json]")
     std.sys.Stdio.eprintln("  bam2sam [in] [out] [--ref ref.fa]")
-    std.sys.Stdio.eprintln("  bench-random <container> [--samples N] [--seed N] [--range-len N] [--ref ref.fa] [--json]")
+    std.sys.Stdio.eprintln("  bench-random <container> [--samples N] [--seed N] [--range-len N] [--index sidecar] [--ref ref.fa] [--json]")
     std.sys.Stdio.eprintln("  bench-recovery <container> [--ref ref.fa] [--json]")
 }
 
@@ -136,7 +137,20 @@ pub fn cmd_codecs(args: [str]) -> u8 needs { std.sys.Stdio } fails { ontzip.io.U
     0
 }
 
-pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+fn parse_region_mode(s: str) -> u8 fails { ontzip.io.UsageError } {
+    if s == "full" {
+        return ontzip.platform.index.REGION_FULL
+    }
+    if s == "coarse" {
+        return ontzip.platform.index.REGION_COARSE
+    }
+    if s == "none" {
+        return ontzip.platform.index.REGION_NONE
+    }
+    fail ontzip.io.UsageError { msg: "unknown --index mode: $s (expected full|coarse|none)" }
+}
+
+pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     if args.len() == 0 {
         fail ontzip.io.UsageError { msg: "index needs build|show" }
     }
@@ -146,6 +160,8 @@ pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.ch
         let json = false
         let container = ""
         let sidecar = ""
+        let ckpt_every: u64 = 0
+        let region_mode: u8 = ontzip.platform.index.REGION_AUTO
         let pos: u64 = 0
         let i: u64 = 1
         while i < args.len() {
@@ -156,6 +172,20 @@ pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.ch
                 i += 2
             } else if a.starts_with("--ref=") {
                 ref_path = a[6..].clone()
+                i += 1
+            } else if a == "--index" {
+                if i + 1 >= args.len() { fail ontzip.io.UsageError { msg: "--index needs a value" } }
+                region_mode = parse_region_mode(args[i + 1])?
+                i += 2
+            } else if a.starts_with("--index=") {
+                region_mode = parse_region_mode(a[8..])?
+                i += 1
+            } else if a == "--checkpoints" {
+                if i + 1 >= args.len() { fail ontzip.io.UsageError { msg: "--checkpoints needs a value" } }
+                ckpt_every = std.num.parse_u64(args[i + 1]) catch { _ => fail ontzip.io.UsageError { msg: "bad checkpoints value" } }
+                i += 2
+            } else if a.starts_with("--checkpoints=") {
+                ckpt_every = std.num.parse_u64(a[14..]) catch { _ => fail ontzip.io.UsageError { msg: "bad checkpoints value" } }
                 i += 1
             } else if a == "--json" {
                 json = true
@@ -178,13 +208,15 @@ pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.ch
             p.push(".oidx")
             p
         }
-        let rep = ontzip.platform.index.build_record_index(container, sc, ref_path)?
+        let rep = ontzip.platform.index.build_record_index_opts2(container, sc, ref_path, ckpt_every, region_mode)?
         if json {
             std.sys.Stdio.write_out(std.json.encode(rep))?
             std.sys.Stdio.write_out("\n")?
         } else {
             let s = "index build: ${rep.container} -> ${rep.sidecar}\n"
-            s.push("format: ${rep.format} dir_mode: ${rep.dir_mode} blocks: ${rep.n_blocks} records: ${rep.n_records} read_ids: ${rep.read_ids}\n")
+            s.push("version: ${rep.version} format: ${rep.format} dir_mode: ${rep.dir_mode} flags: ${rep.flags} blocks: ${rep.n_blocks} records: ${rep.n_records} read_ids: ${rep.read_ids}\n")
+            s.push("chroms: ${rep.chroms} region_records: ${rep.region_records} checkpoints: ${rep.checkpoints}\n")
+            s.push("dir: raw=${rep.dir_raw_bytes} comp=${rep.dir_comp_bytes} region: raw=${rep.region_raw_bytes} comp=${rep.region_comp_bytes}\n")
             s.push("sidecar_bytes: ${rep.sidecar_bytes} build_ms: ${rep.build_ms}\n")
             std.sys.Stdio.write_out(s)?
         }
@@ -215,6 +247,7 @@ pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.ch
         if json {
             let doc = IndexShowDoc {
                 path: ri.path.clone(),
+                version: ri.version,
                 format: ontzip.platform.info.format_label(ri.format).clone(),
                 dir_mode: ontzip.platform.info.dir_mode_label(ri.dir_mode).clone(),
                 flags: ri.flags,
@@ -223,17 +256,23 @@ pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.ch
                 n_records: ri.n_records,
                 block_size: ri.block_size,
                 read_ids: ri.read_ids.len(),
+                chroms: ri.chroms.len(),
+                region_records: if (ri.flags & ontzip.platform.index.FLAG_REGION) != 0 { ri.n_records } else { 0 },
+                checkpoints: ri.ckpts.len(),
+                dir_raw_bytes: ri.dir_raw.len(),
+                region_raw_bytes: ri.region_raw.len(),
             }
             std.sys.Stdio.write_out(std.json.encode(doc))?
             std.sys.Stdio.write_out("\n")?
         } else {
             let s = "sidecar: ${ri.path}\n"
-            s.push("format: ${ontzip.platform.info.format_label(ri.format)} dir_mode: ${ontzip.platform.info.dir_mode_label(ri.dir_mode)} flags: ${ri.flags}\n")
-            s.push("container_size: ${ri.container_size} blocks: ${ri.n_blocks} records: ${ri.n_records} block_size: ${ri.block_size} read_ids: ${ri.read_ids.len()}\n")
+            s.push("version: ${ri.version} format: ${ontzip.platform.info.format_label(ri.format)} dir_mode: ${ontzip.platform.info.dir_mode_label(ri.dir_mode)} flags: ${ri.flags}\n")
+            s.push("container_size: ${ri.container_size} blocks: ${ri.n_blocks} records: ${ri.n_records} block_size: ${ri.block_size} read_ids: ${ri.read_ids.len()} chroms: ${ri.chroms.len()} checkpoints: ${ri.ckpts.len()}\n")
+            s.push("dir_raw_bytes: ${ri.dir_raw.len()} region_raw_bytes: ${ri.region_raw.len()}\n")
             let lim = std.num.min(ri.blocks.len(), 32)
             for i in 0..lim {
                 let b = ri.blocks[i]
-                s.push("  block=${i} raw_len=${b.raw_len} records=${b.n_records} first_record=${b.first_record} dir_offset=${b.dir_offset}\n")
+                s.push("  block=${i} raw_len=${b.raw_len} records=${b.n_records} first_record=${b.first_record} dir_offset=${b.dir_offset} region_offset=${b.region_offset}\n")
             }
             std.sys.Stdio.write_out(s)?
         }
@@ -245,6 +284,7 @@ pub fn cmd_index(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.ch
 @derive(std.Json)
 pub struct IndexShowDoc {
     pub path: str
+    pub version: u8
     pub format: str
     pub dir_mode: str
     pub flags: u16
@@ -253,10 +293,16 @@ pub struct IndexShowDoc {
     pub n_records: u64
     pub block_size: u32
     pub read_ids: u64
+    pub chroms: u64
+    pub region_records: u64
+    pub checkpoints: u64
+    pub dir_raw_bytes: u64
+    pub region_raw_bytes: u64
 }
 
 pub fn cmd_get_block(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let ref_path = ""
+    let index_path = ""
     let container = ""
     let out_path = "-"
     let seq_s = ""
@@ -271,6 +317,13 @@ pub fn cmd_get_block(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzi
         } else if a.starts_with("--ref=") {
             ref_path = a[6..].clone()
             i += 1
+        } else if a == "--index" {
+            if i + 1 >= args.len() { fail ontzip.io.UsageError { msg: "--index needs a value" } }
+            index_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--index=") {
+            index_path = a[8..].clone()
+            i += 1
         } else if a.starts_with("-") && a != "-" {
             fail ontzip.io.UsageError { msg: "unknown option: $a" }
         } else {
@@ -283,7 +336,14 @@ pub fn cmd_get_block(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzi
         fail ontzip.io.UsageError { msg: "get-block needs <container> <seq> [out]" }
     }
     let seq = std.num.parse_u64(seq_s) catch { _ => fail ontzip.io.UsageError { msg: "bad block seq: $seq_s" } }
-    let r = ontzip.platform.index.Reader.open(container, ref_path)?
+    let sc = if index_path != "" {
+        index_path.clone()
+    } else {
+        let p = container.clone()
+        p.push(".oidx")
+        if std.sys.Fs.exists(p)? { p } else { "" }
+    }
+    let r = ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
     defer r.close()
     let t0 = std.perf.now_ns()
     let dec = r.decode_block(seq)?
@@ -299,6 +359,7 @@ pub fn cmd_get_block(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzi
 
 pub fn cmd_get_range(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let ref_path = ""
+    let index_path = ""
     let container = ""
     let off_s = ""
     let len_s = ""
@@ -314,6 +375,13 @@ pub fn cmd_get_range(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzi
         } else if a.starts_with("--ref=") {
             ref_path = a[6..].clone()
             i += 1
+        } else if a == "--index" {
+            if i + 1 >= args.len() { fail ontzip.io.UsageError { msg: "--index needs a value" } }
+            index_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--index=") {
+            index_path = a[8..].clone()
+            i += 1
         } else if a.starts_with("-") && a != "-" {
             fail ontzip.io.UsageError { msg: "unknown option: $a" }
         } else {
@@ -327,7 +395,14 @@ pub fn cmd_get_range(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzi
     }
     let offset = std.num.parse_u64(off_s) catch { _ => fail ontzip.io.UsageError { msg: "bad offset: $off_s" } }
     let length = std.num.parse_u64(len_s) catch { _ => fail ontzip.io.UsageError { msg: "bad length: $len_s" } }
-    let r = ontzip.platform.index.Reader.open(container, ref_path)?
+    let sc = if index_path != "" {
+        index_path.clone()
+    } else {
+        let p = container.clone()
+        p.push(".oidx")
+        if std.sys.Fs.exists(p)? { p } else { "" }
+    }
+    let r = ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
     defer r.close()
     let t0 = std.perf.now_ns()
     let data = r.read_range(offset, length)?
@@ -376,7 +451,7 @@ pub fn cmd_get_record(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontz
     let ordinal = std.num.parse_u64(ord_s) catch { _ => fail ontzip.io.UsageError { msg: "bad ordinal: $ord_s" } }
     let sc = if index_path != "" { index_path.clone() } else { let p = container.clone(); p.push(".oidx"); p }
     let ri = ontzip.platform.index.load_record_index(sc)?
-    let r = ontzip.platform.index.Reader.open(container, ref_path)?
+    let r = ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
     defer r.close()
     let t0 = std.perf.now_ns()
     let rec = r.read_record(ri, ordinal)?
@@ -425,7 +500,7 @@ pub fn cmd_get_read(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip
     let id = ontzip.platform.index.parse_uuid_hex(uuid_s) ?? { fail ontzip.io.UsageError { msg: "bad uuid: $uuid_s" } }
     let sc = if index_path != "" { index_path.clone() } else { let p = container.clone(); p.push(".oidx"); p }
     let ri = ontzip.platform.index.load_record_index(sc)?
-    let r = ontzip.platform.index.Reader.open(container, ref_path)?
+    let r = ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
     defer r.close()
     let t0 = std.perf.now_ns()
     let rec = r.read_read(ri, id)?
@@ -433,6 +508,58 @@ pub fn cmd_get_read(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip
     write_out_bytes(out_path, rec.view_of())?
     let ms = (t1 - t0) / 1_000_000
     std.sys.Stdio.eprintln("get-read: uuid=${ontzip.platform.index.format_uuid_hex(id)} bytes=${rec.len()} decode_ms=$ms")
+    0
+}
+
+pub fn cmd_get_region(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+    let ref_path = ""
+    let index_path = ""
+    let container = ""
+    let chrom = ""
+    let start_s = ""
+    let end_s = ""
+    let out_path = "-"
+    let pos: u64 = 0
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--ref" {
+            if i + 1 >= args.len() { fail ontzip.io.UsageError { msg: "--ref needs a value" } }
+            ref_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--ref=") {
+            ref_path = a[6..].clone()
+            i += 1
+        } else if a == "--index" {
+            if i + 1 >= args.len() { fail ontzip.io.UsageError { msg: "--index needs a value" } }
+            index_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--index=") {
+            index_path = a[8..].clone()
+            i += 1
+        } else if a.starts_with("-") && a != "-" {
+            fail ontzip.io.UsageError { msg: "unknown option: $a" }
+        } else {
+            if pos == 0 { container = a.clone() } else if pos == 1 { chrom = a.clone() } else if pos == 2 { start_s = a.clone() } else if pos == 3 { end_s = a.clone() } else if pos == 4 { out_path = a.clone() } else { fail ontzip.io.UsageError { msg: "too many positional arguments" } }
+            pos += 1
+            i += 1
+        }
+    }
+    if container == "" || chrom == "" || start_s == "" || end_s == "" {
+        fail ontzip.io.UsageError { msg: "get-region needs <container> <chrom> <start> <end> [out]" }
+    }
+    let start = std.num.parse_u64(start_s) catch { _ => fail ontzip.io.UsageError { msg: "bad start: $start_s" } }
+    let end = std.num.parse_u64(end_s) catch { _ => fail ontzip.io.UsageError { msg: "bad end: $end_s" } }
+    let sc = if index_path != "" { index_path.clone() } else { let p = container.clone(); p.push(".oidx"); p }
+    let ri = ontzip.platform.index.load_record_index(sc)?
+    let r = ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
+    defer r.close()
+    let t0 = std.perf.now_ns()
+    let (recs, count) = r.read_region(ri, chrom, start, end)?
+    let t1 = std.perf.now_ns()
+    write_out_bytes(out_path, recs.view_of())?
+    let ms = (t1 - t0) / 1_000_000
+    std.sys.Stdio.eprintln("get-region: chrom=$chrom start=$start end=$end records=$count bytes=${recs.len()} decode_ms=$ms")
     0
 }
 
@@ -595,6 +722,16 @@ pub struct RandomAccessReport {
     pub record_us_p95: u64
     pub record_bytes: u64
     pub record_errors: u64
+    pub region_samples: u64
+    pub region_us_min: u64
+    pub region_us_median: u64
+    pub region_us_p95: u64
+    pub region_records: u64
+    pub region_errors: u64
+}
+
+priv fn region_safe(r: ontzip.platform.index.Reader, ri: ontzip.platform.index.RecordIndex, chrom: str, start: u64, end: u64) -> (std.bytes.Bytes, u64) needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    r.read_region(ri, chrom, start, end) catch { std.sys.IoError { .. } => (std.bytes.Bytes.new(), 0), ontzip.codec.CodecError.Unsupported { .. } => (std.bytes.Bytes.new(), 0), ontzip.codec.CodecError.Invalid { .. } => (std.bytes.Bytes.new(), 0), ontzip.codec.CodecError.Truncated => (std.bytes.Bytes.new(), 0), ontzip.codec.CodecError.TooLarge => (std.bytes.Bytes.new(), 0), ontzip.codec.CodecError.ChecksumMismatch => (std.bytes.Bytes.new(), 0), ontzip.codec.CodecError.BadMagic => (std.bytes.Bytes.new(), 0), ontzip.codec.CodecError.BadVersion { .. } => (std.bytes.Bytes.new(), 0), ontzip.codec.CodecError.BadHeader { .. } => (std.bytes.Bytes.new(), 0) }
 }
 
 pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
@@ -602,6 +739,7 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
     let seed: u64 = 42
     let range_len: u64 = 4096
     let ref_path = ""
+    let index_path = ""
     let json = false
     let container = ""
     let i: u64 = 0
@@ -626,6 +764,13 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
         } else if a.starts_with("--ref=") {
             ref_path = a[6..].clone()
             i += 1
+        } else if a == "--index" {
+            if i + 1 >= args.len() { fail ontzip.io.UsageError { msg: "--index needs a value" } }
+            index_path = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--index=") {
+            index_path = a[8..].clone()
+            i += 1
         } else if a == "--json" {
             json = true
             i += 1
@@ -641,8 +786,20 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
     if container == "" {
         fail ontzip.io.UsageError { msg: "bench-random needs a container" }
     }
+    let sc = if index_path != "" {
+        index_path.clone()
+    } else {
+        let p = container.clone()
+        p.push(".oidx")
+        p
+    }
+    let has_index = std.sys.Fs.exists(sc)?
     let t_open0 = std.perf.now_ns()
-    let r = ontzip.platform.index.Reader.open(container, ref_path)?
+    let r = if has_index {
+        ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
+    } else {
+        ontzip.platform.index.Reader.open(container, ref_path)?
+    }
     defer r.close()
     let t_open1 = std.perf.now_ns()
     let n_blocks = r.entries.len()
@@ -650,11 +807,14 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
     let block_ns: Vec<u64> = Vec.with_capacity(samples)
     let range_ns: Vec<u64> = Vec.with_capacity(samples)
     let rec_ns: Vec<u64> = Vec.with_capacity(samples)
+    let region_ns: Vec<u64> = Vec.with_capacity(samples)
     let block_raw: u64 = 0
     let block_errors: u64 = 0
     let range_errors: u64 = 0
     let rec_errors: u64 = 0
     let rec_bytes: u64 = 0
+    let region_records: u64 = 0
+    let region_errors: u64 = 0
     let state = seed
     if n_blocks > 0 {
         let k: u64 = 0
@@ -688,9 +848,6 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
             k += 1
         }
     }
-    let sc = container.clone()
-    sc.push(".oidx")
-    let has_index = std.sys.Fs.exists(sc)?
     if has_index {
         let ri = ontzip.platform.index.load_record_index(sc)?
         if ri.dir_mode == ontzip.platform.index.DIR_FULL && ri.n_records > 0 {
@@ -707,6 +864,31 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
                     rec_errors += 1
                 }
                 k += 1
+            }
+        }
+        if (ri.flags & ontzip.platform.index.FLAG_REGION) != 0 && ri.chroms.len() > 0 && ri.n_records > 0 {
+            let k: u64 = 0
+            let attempts: u64 = 0
+            while k < samples && attempts < samples * 8 {
+                attempts += 1
+                state = lcg_next(state)
+                let ord = (state >> 33) % ri.n_records
+                let re_opt = ri.region_at(ord)
+                if re_opt is .Some(re) {
+                    if re.ref_code >= 1 && re.ref_code.to_u64() <= ri.chroms.len() {
+                        let chrom = ri.chroms[re.ref_code.to_u64() - 1]
+                        let pos0: u64 = if re.pos_code > 0 { re.pos_code.to_u64() - 1 } else { 0 }
+                        let t0 = std.perf.now_ns()
+                        let (recs, cnt) = region_safe(r, ri, chrom, pos0, pos0 + 10000)
+                        let t1 = std.perf.now_ns()
+                        region_ns.push(t1 - t0)
+                        region_records += cnt
+                        if cnt == 0 || recs.len() == 0 {
+                            region_errors += 1
+                        }
+                        k += 1
+                    }
+                }
             }
         }
     }
@@ -740,6 +922,12 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
         record_us_p95: p95_u64(mut rec_ns) / 1_000,
         record_bytes: rec_bytes,
         record_errors: rec_errors,
+        region_samples: region_ns.len(),
+        region_us_min: min_u64(region_ns) / 1_000,
+        region_us_median: median_u64(mut region_ns) / 1_000,
+        region_us_p95: p95_u64(mut region_ns) / 1_000,
+        region_records: region_records,
+        region_errors: region_errors,
     }
     if json {
         std.sys.Stdio.write_out(std.json.encode(rep))?
@@ -750,6 +938,7 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
         s.push("block decode us: min=${rep.block_decode_us_min} median=${rep.block_decode_us_median} p95=${rep.block_decode_us_p95} mean=${rep.block_decode_us_mean} throughput=${rep.block_mbps} MB/s errors=${rep.block_errors}\n")
         s.push("range(${rep.range_len}B) us: min=${rep.range_us_min} median=${rep.range_us_median} p95=${rep.range_us_p95} throughput=${rep.range_mbps} MB/s errors=${rep.range_errors}\n")
         s.push("record samples=${rep.record_samples} us: min=${rep.record_us_min} median=${rep.record_us_median} p95=${rep.record_us_p95} bytes=${rep.record_bytes} errors=${rep.record_errors}\n")
+        s.push("region samples=${rep.region_samples} us: min=${rep.region_us_min} median=${rep.region_us_median} p95=${rep.region_us_p95} records=${rep.region_records} errors=${rep.region_errors}\n")
         std.sys.Stdio.write_out(s)?
     }
     0
@@ -781,68 +970,6 @@ pub struct RecoveryBenchReport {
     pub variants: Vec<RecoveryVariantResult>
 }
 
-fn try_rebuild_ok(data: [u8], refs: ontzip.platform.index.Refs, expected_blocks: u64) -> bool needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
-    let res: Option<(std.bytes.Bytes, ontzip.platform.recovery.RecoveryReport)> = try {
-        .Some(ontzip.platform.recovery.rebuild_mem(data, refs)?)
-    } catch { ontzip.codec.CodecError.Unsupported { .. } => .None, ontzip.codec.CodecError.Invalid { .. } => .None, ontzip.codec.CodecError.Truncated => .None, ontzip.codec.CodecError.TooLarge => .None, ontzip.codec.CodecError.ChecksumMismatch => .None, ontzip.codec.CodecError.BadMagic => .None, ontzip.codec.CodecError.BadVersion { .. } => .None, ontzip.codec.CodecError.BadHeader { .. } => .None }
-    if res is .Some(v) {
-        let (rb, rrep) = v
-        if !rrep.rebuilt || rb.len() < 16 {
-            return false
-        }
-        let idx_opt: Option<ontzip.platform.index.ContainerIndex> = try {
-            .Some(ontzip.platform.index.load_index_bytes(rb.view_of())?)
-        } catch { ontzip.codec.CodecError.Unsupported { .. } => .None, ontzip.codec.CodecError.Invalid { .. } => .None, ontzip.codec.CodecError.Truncated => .None, ontzip.codec.CodecError.TooLarge => .None, ontzip.codec.CodecError.ChecksumMismatch => .None, ontzip.codec.CodecError.BadMagic => .None, ontzip.codec.CodecError.BadVersion { .. } => .None, ontzip.codec.CodecError.BadHeader { .. } => .None }
-        if idx_opt is .Some(idx) {
-            return idx.entries.len() == expected_blocks
-        }
-    }
-    false
-}
-
-fn variant_result(name: str, data: [u8], refs: ontzip.platform.index.Refs, orig_offsets: Vec<u64>, orig_raw: Vec<std.bytes.Bytes>, try_rebuild: bool) -> RecoveryVariantResult needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
-    let t0 = std.perf.now_ns()
-    let (out, rep) = ontzip.platform.recovery.recover_mem(data, refs)
-    let t1 = std.perf.now_ns()
-    let expected = std.bytes.Bytes.with_capacity(out.len() + 64)
-    for b in rep.recovered {
-        if b.status == "recovered" {
-            let found = for i in 0..orig_offsets.len() {
-                if orig_offsets[i] == b.offset {
-                    expected.push_bytes(orig_raw[i].view_of())
-                    break true
-                }
-            } else {
-                false
-            }
-            if !found {
-                expected.push_byte(0xFF)
-            }
-        }
-    }
-    let verified = expected.len() == out.len() && std.bytes.eq(expected.view_of(), out.view_of())
-    let rebuilt_ok = false
-    if try_rebuild {
-        rebuilt_ok = try_rebuild_ok(data, refs, rep.blocks_recovered)
-    }
-    RecoveryVariantResult {
-        name: name.clone(),
-        input_size: data.len(),
-        header_ok: rep.header_ok,
-        footer_present: rep.footer_present,
-        footer_valid: rep.footer_valid,
-        blocks_seen: rep.blocks_seen,
-        blocks_recovered: rep.blocks_recovered,
-        blocks_corrupt: rep.blocks_corrupt,
-        blocks_truncated: rep.blocks_truncated,
-        resyncs: rep.resyncs,
-        raw_bytes_recovered: rep.raw_bytes_recovered,
-        elapsed_ms: (t1 - t0) / 1_000_000,
-        verified: verified,
-        rebuilt_ok: rebuilt_ok,
-    }
-}
-
 pub fn cmd_bench_recovery(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.io.UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     let json = false
     let ref_path = ""
@@ -872,65 +999,74 @@ pub fn cmd_bench_recovery(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, 
     if container == "" {
         fail ontzip.io.UsageError { msg: "bench-recovery needs a container" }
     }
-    let data = std.sys.Fs.read(container)?
-    let d = data.view_of()
-    let codec_hint: u8 = if d.len() >= 16 && d[0] == 'O' && d[1] == 'N' && d[2] == 'T' && d[3] == 'Z' { d[5] } else { 0 }
+    let codec_hint = ontzip.platform.recovery.codec_hint_file(container)
     let refs = ontzip.platform.index.load_refs(codec_hint, ref_path) catch { std.sys.IoError { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Unsupported { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Invalid { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Truncated => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.TooLarge => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.ChecksumMismatch => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadMagic => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadVersion { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadHeader { .. } => ontzip.platform.index.empty_refs() }
     let r = ontzip.platform.index.Reader.open(container, ref_path)?
     defer r.close()
     let orig_offsets: Vec<u64> = Vec.with_capacity(r.entries.len())
-    let orig_raw: Vec<std.bytes.Bytes> = Vec.with_capacity(r.entries.len())
+    let orig_hashes: Vec<u64> = Vec.with_capacity(r.entries.len())
+    let orig_lens: Vec<u64> = Vec.with_capacity(r.entries.len())
     for i in 0..r.entries.len() {
-        orig_offsets.push(r.entries[i].offset)
         let dec = r.decode_block(i)?
-        orig_raw.push(dec.raw)
+        orig_offsets.push(r.entries[i].offset)
+        orig_hashes.push(ontzip.checksum.xxh64_default(dec.raw.view_of()))
+        orig_lens.push(dec.raw.len())
     }
-    let n = d.len()
-    let variants: Vec<RecoveryVariantResult> = Vec.new()
-    variants.push(variant_result("intact", d, refs, orig_offsets, orig_raw, false))
+    let verify = ontzip.platform.recovery.VerifyTable {
+        enabled: true,
+        offsets: orig_offsets,
+        hashes: orig_hashes,
+        lens: orig_lens,
+    }
+    let n = r.file_size
+    let specs: Vec<ontzip.platform.recovery.VariantSpec> = Vec.new()
+    specs.push(ontzip.platform.recovery.VariantSpec { name: "intact", v_size: n, flip_off: std.u64.MAX, flip_mask: 0, append_garbage: false, try_rebuild: false })
     let half = n / 2
-    variants.push(variant_result("truncate_50", d[0..half], refs, orig_offsets, orig_raw, false))
+    specs.push(ontzip.platform.recovery.VariantSpec { name: "truncate_50", v_size: half, flip_off: std.u64.MAX, flip_mask: 0, append_garbage: false, try_rebuild: false })
     let p90 = (n * 9) / 10
-    variants.push(variant_result("truncate_90", d[0..p90], refs, orig_offsets, orig_raw, false))
+    specs.push(ontzip.platform.recovery.VariantSpec { name: "truncate_90", v_size: p90, flip_off: std.u64.MAX, flip_mask: 0, append_garbage: false, try_rebuild: false })
     if n > 10 {
-        variants.push(variant_result("truncate_footer", d[0..n - 10], refs, orig_offsets, orig_raw, true))
+        specs.push(ontzip.platform.recovery.VariantSpec { name: "truncate_footer", v_size: n - 10, flip_off: std.u64.MAX, flip_mask: 0, append_garbage: false, try_rebuild: true })
     }
     if r.entries.len() > 0 {
         let last = r.entries[r.entries.len() - 1]
         let mid_cut = last.offset + 40 + last.comp_len.to_u64() / 2
         if mid_cut < n {
-            variants.push(variant_result("truncate_mid_block", d[0..mid_cut], refs, orig_offsets, orig_raw, false))
+            specs.push(ontzip.platform.recovery.VariantSpec { name: "truncate_mid_block", v_size: mid_cut, flip_off: std.u64.MAX, flip_mask: 0, append_garbage: false, try_rebuild: false })
         }
         let mid_idx = r.entries.len() / 2
         let me = r.entries[mid_idx]
-        let corrupt = std.bytes.Bytes.with_capacity(n)
-        corrupt.push_bytes(d)
         let flip_at = me.offset + 40 + me.comp_len.to_u64() / 2
         if flip_at < n {
-            let cv = corrupt.slice_mut(0, n)
-            cv[flip_at] = cv[flip_at] ^ 0xFF
-            variants.push(variant_result("corrupt_payload", corrupt.view_of(), refs, orig_offsets, orig_raw, true))
+            specs.push(ontzip.platform.recovery.VariantSpec { name: "corrupt_payload", v_size: n, flip_off: flip_at, flip_mask: 0xFF, append_garbage: false, try_rebuild: true })
         }
-        let hdr_corrupt = std.bytes.Bytes.with_capacity(n)
-        hdr_corrupt.push_bytes(d)
-        let hv = hdr_corrupt.slice_mut(0, n)
-        hv[me.offset + 36] = hv[me.offset + 36] ^ 0xFF
-        variants.push(variant_result("corrupt_block_header", hdr_corrupt.view_of(), refs, orig_offsets, orig_raw, false))
+        specs.push(ontzip.platform.recovery.VariantSpec { name: "corrupt_block_header", v_size: n, flip_off: me.offset + 36, flip_mask: 0xFF, append_garbage: false, try_rebuild: false })
     }
     if n >= 16 {
-        let fh_corrupt = std.bytes.Bytes.with_capacity(n)
-        fh_corrupt.push_bytes(d)
-        let fv = fh_corrupt.slice_mut(0, n)
-        fv[4] = fv[4] ^ 0xFF
-        variants.push(variant_result("corrupt_file_header", fh_corrupt.view_of(), refs, orig_offsets, orig_raw, false))
+        specs.push(ontzip.platform.recovery.VariantSpec { name: "corrupt_file_header", v_size: n, flip_off: 4, flip_mask: 0xFF, append_garbage: false, try_rebuild: false })
     }
-    variants.push(variant_result("empty", d[0..0], refs, orig_offsets, orig_raw, false))
-    let garbage = std.bytes.Bytes.with_capacity(n + 16)
-    garbage.push_bytes(d)
-    for _ in 0..16 {
-        garbage.push_byte(0xAA)
+    specs.push(ontzip.platform.recovery.VariantSpec { name: "empty", v_size: 0, flip_off: std.u64.MAX, flip_mask: 0, append_garbage: false, try_rebuild: false })
+    specs.push(ontzip.platform.recovery.VariantSpec { name: "append_garbage", v_size: n + 16, flip_off: std.u64.MAX, flip_mask: 0, append_garbage: true, try_rebuild: false })
+    let variants: Vec<RecoveryVariantResult> = Vec.new()
+    for spec in specs {
+        let (rep, verified, rebuilt_ok) = ontzip.platform.recovery.run_variant(container, spec, refs, verify)?
+        variants.push(RecoveryVariantResult {
+            name: spec.name.clone(),
+            input_size: rep.input_size,
+            header_ok: rep.header_ok,
+            footer_present: rep.footer_present,
+            footer_valid: rep.footer_valid,
+            blocks_seen: rep.blocks_seen,
+            blocks_recovered: rep.blocks_recovered,
+            blocks_corrupt: rep.blocks_corrupt,
+            blocks_truncated: rep.blocks_truncated,
+            resyncs: rep.resyncs,
+            raw_bytes_recovered: rep.raw_bytes_recovered,
+            elapsed_ms: rep.elapsed_ms,
+            verified: verified,
+            rebuilt_ok: rebuilt_ok,
+        })
     }
-    variants.push(variant_result("append_garbage", garbage.view_of(), refs, orig_offsets, orig_raw, false))
     let rep = RecoveryBenchReport {
         container: container.clone(),
         file_size: n,
@@ -949,4 +1085,3 @@ pub fn cmd_bench_recovery(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, 
     }
     0
 }
-

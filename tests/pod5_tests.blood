@@ -1,7 +1,7 @@
 namespace ontzip.pod5.tests
 
 test "vbz roundtrip small vector" {
-    provide { ontzip.pod5.Pod5C } {
+    provide { ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } {
         let sig: [i16] = [1014, 879, 882, 886, 896, 893, 893, 889, 889, 865]
         let cap = ontzip.pod5.vbz_compress_bound(10)
         assert cap >= 23
@@ -29,7 +29,7 @@ test "vbz roundtrip small vector" {
 }
 
 test "vbz roundtrip edge values" {
-    provide { ontzip.pod5.Pod5C } {
+    provide { ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } {
         let sig: [i16] = [0, 32767, -32768, 0, 1, -1, 255, 256, -256, -257]
         let cap = ontzip.pod5.vbz_compress_bound(10)
         let out: Vec<u8> = Vec.with_capacity(cap)
@@ -57,7 +57,7 @@ test "vbz roundtrip edge values" {
 }
 
 test "vbz empty signal" {
-    provide { ontzip.pod5.Pod5C } {
+    provide { ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } {
         let sig: [i16] = []
         let out: Vec<u8> = Vec.with_capacity(1)
         let c = match ontzip.pod5.vbz_compress(sig, mut out) {
@@ -69,7 +69,7 @@ test "vbz empty signal" {
 }
 
 test "pod5 corpus metadata and signal" {
-    provide { ontzip.pod5.Pod5C } {
+    provide { ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } {
         let r = match ontzip.pod5.open("corpora/chrom_acc_576.pod5") {
             .Ok(r) => r
             .Err(_) => { assert false; return }
@@ -132,7 +132,7 @@ test "pod5 corpus metadata and signal" {
 }
 
 test "pod5 to ontr limit 2" {
-    provide { std.sys.Host, ontzip.pod5.Pod5C } {
+    provide { std.sys.Host, ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } {
         let t = std.test.TempDir.with_prefix("pod5") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move t)
         let out_path = std.path.join(t.path(), "out.ontr")
@@ -177,7 +177,7 @@ test "parse ontr args" {
 }
 
 test "pod5 error paths" {
-    provide { ontzip.pod5.Pod5C } {
+    provide { ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } {
         let bad = ontzip.pod5.open("/nonexistent/file.pod5")
         assert match bad {
             .Ok(r) => { r.close(); false }
@@ -222,7 +222,7 @@ priv fn pod5_bh_crc(bh: ontzip.container.BlockHeader, comp_crc: u32) -> ontzip.c
 }
 
 test "pod5 layout api tiny vbz" {
-    provide { std.sys.Host, ontzip.pod5.Pod5C } {
+    provide { std.sys.Host, ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } {
         let path = "tests/fixtures/pod5/tiny_vbz.pod5"
         let l = match ontzip.pod5.layout_open_path(path) {
             .Ok(v) => v
@@ -314,7 +314,7 @@ test "pod5 layout api tiny vbz" {
 }
 
 test "pod5 container roundtrip tiny fixtures" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let names = ["tiny_vbz.pod5", "tiny_uncompressed.pod5", "tiny_fallback.pod5"]
@@ -371,7 +371,7 @@ test "pod5 container roundtrip tiny fixtures" {
 }
 
 test "pod5 container in-memory encode and prefixed decode" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let orig = std.sys.Fs.read("tests/fixtures/pod5/tiny_vbz.pod5") catch { _ => { assert false; return } }
@@ -406,7 +406,7 @@ test "pod5 container in-memory encode and prefixed decode" {
 }
 
 test "pod5 malformed input rejected cleanly" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let orig = std.sys.Fs.read("tests/fixtures/pod5/tiny_vbz.pod5") catch { _ => { assert false; return } }
@@ -447,7 +447,7 @@ test "pod5 malformed input rejected cleanly" {
 }
 
 test "pod5 container rejects malformed blocks" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let enc_path = std.path.join(td.path(), "tiny.ontz")
@@ -590,7 +590,7 @@ test "pod5 container rejects malformed blocks" {
 }
 
 test "pod5 legacy zstd 1.5.0 fixture roundtrip" {
-    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let path = "tests/fixtures/pod5/tiny_legacy.pod5"
         let lf = match ontzip.pod5.layout_open_path(path) {
             .Ok(v) => v

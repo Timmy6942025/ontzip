@@ -1,11 +1,13 @@
 # ONTZ Usage
 
-Status: CLI reference for the Wave 2G1 ONTZ v1 implementation (2026-12-28; includes Wave 2D2
-FQZ6, Wave 2F FAST5/SLOW5, and Wave 2G1 VCF3/CRAM v2/BEDZ v2; `build/ontzip` 7,940,083 B,
-sha256 `224c34ee…`; `make linux` 7,823,096 B, sha256 `6962d878…`). `enc`, `dec`,
+Status: CLI reference for the Wave 2G2 ONTZ v1 implementation (2026-12-28; includes Wave 2D2
+FQZ6, Wave 2F FAST5/SLOW5, Wave 2G1 VCF3/CRAM v2/BEDZ v2, and Wave 2G2 platform v2 + ONTC
+corpus layer; `build/ontzip` 8,389,027 B, sha256 `c0854b8f…`; `make linux` 8,324,464 B,
+sha256 `9ae4a9bf…`). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
-`get-record`, `get-read`, `recover`, `bam2sam`, `bench`, `bench-random`, `bench-recovery`,
-`selftest`, `pod5-to-ontr`, `table enc|dec`, and `--help` work; STORE, DELTA, SIGNAL (SEDG,
+`get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
+`bench-recovery`, `corpus create|info|list|extract|range|ref|verify|selftest`, `selftest`,
+`pod5-to-ontr`, `table enc|dec`, and `--help` work; STORE, DELTA, SIGNAL (SEDG,
 SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, legacy SKAL), FASTQ (FQZ1, FQZ4 v1/v2, FQZ3, FQZ5
 `fastq-cons`/`fqz5`, FQZ6 `fastq-nn`/`fqz6`, FQZR `--ref`, legacy FQZ2), BAM (BAMZ v1 `bam`, BAMZ v4 `bam2`), native
 CRAM v3.1 v2 (`cram`), VCF (VCF3, `VCF3` magic + `VCFR` fallback), BED (BEDZ v2, plain or
@@ -747,6 +749,109 @@ shasum -a 256 /tmp/chrom_stride4.ontr corpora/signal_subset.ontr   # b647f6ca…
 cat corpora/wave2/demo.bam | ./build/ontzip bench --codec auto --breakdown -
 gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip bench --codec fastq --breakdown -
 ```
+
+## Corpus archives (ONTC v1)
+
+`ontzip corpus` builds a single archive for many files across formats. It uses content-defined
+chunking (gear CDC, 2 KiB min / 64 KiB max / 8 KiB average by default), zstd-19 blocks (with a
+level-1 probe that stores incompressible blocks raw), byte-exact gzip/BGZF/FASTA recipes, a
+reference store, and in-process ONTZ codecs for BAM/BAM2, VCF, BED, FASTQ, POD5, FAST5, and
+SLOW5/BLOW5. No external encoder/decoder commands are invoked.
+
+```sh
+# Create from files (auto codec selection per file)
+ontzip corpus create in1.fastq.gz in2.pod5 out.ontc --threads 4
+
+# Create from a manifest (tab-separated: path, mode, ref_name, codec, member_name)
+ontzip corpus create manifest.tsv out.ontc --threads 4
+
+# Inspect, list, verify, extract
+ontzip corpus info out.ontc
+ontzip corpus list out.ontc
+ontzip corpus verify out.ontc --threads 4
+ontzip corpus extract out.ontc path/to/member out.bin --threads 4
+ontzip corpus extract out.ontc path/to/member - | sha256sum
+
+# Byte range extraction (raw, BGZF recipe, FASTA recipe members)
+ontzip corpus range out.ontc path/to/member 1000000 1000000 out.part
+
+# Materialize a stored reference
+ontzip corpus ref out.ontc chr20.fna ref.fa
+
+# Self-test (SHA-256, zlib raw deflate/inflate, zstd round-trip)
+ontzip corpus selftest
+```
+
+Manifest columns: `path`, `mode`, `ref_name`, `codec`, `member_name` (trailing columns may be
+omitted; `-` or empty means default). Modes:
+
+| Mode | Behavior |
+|---|---|
+| `best` | Auto-select codec/mode from content (used by `corpus create <files...>`) |
+| `auto` | Detect BGZF/gzip/FASTA recipe and store logical content as chunks; else raw chunks |
+| `raw` | Raw chunks (FASTA files use the FASTA recipe) |
+| `ref` | Reference member (FASTA recipe + contig table); `ref_name` required |
+| `recipe` | Require a reproducible gzip/BGZF/FASTA recipe; fail otherwise |
+| `ontz` | In-process ONTZ codec; decoded bytes must equal the original file |
+| `ontz+recipe` | In-process ONTZ codec + required gzip/BGZF outer recipe |
+| `ontz+auto` | In-process ONTZ codec + outer recipe if detected, else none |
+
+Codec names for ONTZ modes: `bam`, `bam2`, `vcf`, `bed`, `fastq`, `fastq-cons`, `pod5`, `fast5`,
+`slow5`/`blow5`, `signal-scm3`, `signal-scm2`, `store`, `delta`, etc. `corpus create` options:
+`--block-size N` (chunk-store block, default 8 MiB), `--level N` (zstd level, default 19),
+`--min-chunk N`, `--max-chunk N`, `--mask-bits N`, `--codec-block-size N` (inner ONTZ block
+size; default 8 MiB, 64 MiB for `fastq-cons`), `--threads N`.
+
+Extraction verifies SHA-256 of the original file and the logical content, and checks sizes.
+For BAM members with a reference, only the contigs named in the BAM header that exist in the
+reference are materialized to a temporary FASTA (not the whole reference); header contigs absent
+from the reference are skipped. ONTZ members reject `corpus range` with
+`Unsupported` (decode the member or use block-level access on the inner container); gzip-recipe
+members also reject range extraction. Range extraction works for raw, BGZF-recipe, and
+FASTA-recipe members and loads only the chunks covering the requested range.
+
+Honest limits: BGZF recipes use vendored libdeflate 1.27 (levels 6/7) + zlib (6/9); blocks
+matching neither are stored as exceptions (with zlib only, demo.bam's recipe was 69,941,305 B,
+nearly all blocks exceptions, so libdeflate is vendored); per-file ONTZ containers are stored as opaque chunked
+content (the corpus layer dedups identical container chunks, e.g. shared models, but does not
+re-encode inside a container); ONTC v1 metadata is zstd-compressed and can be large for
+millions of chunks; `corpus create` reads each original file into memory for recipe detection
+(peak RSS scales with the largest member).
+
+## Platform v2 options
+
+```sh
+# .oidx v2: per-record offsets + region summaries; default auto = full BAM, coarse VCF
+ontzip index build container.ontz --index full|coarse|none --json
+ontzip index build container.ontz --checkpoints 10 --json   # FQZ5 SMix snapshots (opt-in)
+ontzip index show container.ontz.oidx --json
+ontzip get-record container.ontz 0 out.bin
+ontzip get-read container.ontz <uuid> out.bin
+ontzip get-region container.ontz chr1 100000 110000 out.bin
+ontzip get-block container.ontz 10 out.bin --index container.ontz.oidx
+ontzip bench-random container.ontz --index container.ontz.oidx --samples 20 --json
+
+# PQT0 routing in root enc/dec (auto -> streaming table PQTZ)
+ontzip enc --codec auto happy_200k.pqt0 out.pqtz --json
+ontzip dec out.pqtz out.pqt0 --json
+ontzip enc --codec delta happy_200k.pqt0 out.ontz   # explicit generic escape hatch
+
+# Streaming recovery and bench
+ontzip recover container.ontz out.bin --json
+ontzip bench-recovery container.ontz --json
+ontzip bam2sam - - < in.bam
+ontzip bench --codec auto --threads 4 in.bam
+```
+
+`.oidx` v2 flags: `READ_IDS=1`, `DIR_ZSTD=2`, `REGION=4`, `REGION_ZSTD=8`, `CKPTS=16`,
+`REGION_COARSE=32`. VCF full region indexes are expensive (13.05 MB sidecar for a 21.19 MB
+container, 61.6%), so the default is coarse; BAM full sidecars are small (46 KB for a 39.6 MB
+container). FQZ5 checkpoints are opt-in because the sidecar is 9.5x the container (48.6 MB for
+5.09 MB) for ~6-7x late-block speedup. PQT0 table routing is 17.3x smaller than generic delta
+(2.68 MB vs 46.3 MB) but ~80x slower to encode and uses more RSS (184.6 MB vs 54.6 MB).
+Parquet has no Blood reader and stays generic. Streaming `bench` cuts RSS 4.1x on signal and
+6.8x on FASTQ with ~9-11% wall-time cost; BAM bench RSS remains ~1.12 GB due to the reference
+and decode buffers.
 
 ## Linux pipelines
 

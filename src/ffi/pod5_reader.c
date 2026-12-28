@@ -2348,9 +2348,10 @@ struct pod5_layout {
     size_t scratch_cap;
 };
 
-static int parse_pod5_footer_entries(const uint8_t *data, size_t size,
-                                     pod5_entry **out_entries, uint32_t *out_n,
-                                     char *err, size_t err_cap) {
+static int parse_pod5_footer_entries_ex(const uint8_t *data, size_t size,
+                                        uint64_t range_size,
+                                        pod5_entry **out_entries, uint32_t *out_n,
+                                        char *err, size_t err_cap) {
     if (size < 64) {
         set_err(err, err_cap, "file too small for POD5");
         return 0;
@@ -2422,8 +2423,8 @@ static int parse_pod5_footer_entries(const uint8_t *data, size_t size,
             free(ents);
             return 0;
         }
-        if (off < 24 || len <= 0 || (uint64_t)off > (uint64_t)size ||
-            (uint64_t)len > (uint64_t)size - (uint64_t)off) {
+        if (off < 24 || len <= 0 || (uint64_t)off > range_size ||
+            (uint64_t)len > range_size - (uint64_t)off) {
             set_err(err, err_cap, "POD5 embedded file out of range");
             free(ents);
             return 0;
@@ -2436,6 +2437,13 @@ static int parse_pod5_footer_entries(const uint8_t *data, size_t size,
     *out_entries = ents;
     *out_n = cn;
     return 1;
+}
+
+static int parse_pod5_footer_entries(const uint8_t *data, size_t size,
+                                     pod5_entry **out_entries, uint32_t *out_n,
+                                     char *err, size_t err_cap) {
+    return parse_pod5_footer_entries_ex(data, size, (uint64_t)size, out_entries, out_n,
+                                        err, err_cap);
 }
 
 static int layout_add_blob(pod5_layout *l, uint64_t orig_offset, uint32_t orig_len,
@@ -3003,4 +3011,130 @@ int64_t vbz_compress_legacy_le_into(const uint8_t *samples_le, size_t samples_by
                                     size_t scratch_cap) {
     return vbz_compress_le_into_ver(1, samples_le, samples_bytes, out, out_cap, scratch,
                                     scratch_cap);
+}
+
+/* Extract the 16-byte read_id for each signal blob row from a P5MD metadata
+ * payload (skeleton + blob table). Writes n_blobs * 16 bytes to out_ids. */
+int64_t pod5_metadata_read_ids(const uint8_t *md, size_t md_len,
+                               uint8_t *out_ids, size_t out_cap,
+                               char *err, size_t err_cap) {
+    if (!md || md_len < 32) {
+        set_err(err, err_cap, "P5MD too small");
+        return -1;
+    }
+    if (memcmp(md, "P5MD", 4) != 0) {
+        set_err(err, err_cap, "bad P5MD magic");
+        return -1;
+    }
+    if (md[4] != 1) {
+        set_err(err, err_cap, "bad P5MD version");
+        return -1;
+    }
+    uint64_t skeleton_len = rd_u64(md + 8);
+    uint64_t n_blobs = rd_u64(md + 16);
+    if (skeleton_len > (uint64_t)md_len - 32) {
+        set_err(err, err_cap, "P5MD skeleton length");
+        return -1;
+    }
+    size_t table_off = 32 + (size_t)skeleton_len;
+    if (n_blobs > ((uint64_t)md_len - (uint64_t)table_off) / 20) {
+        set_err(err, err_cap, "P5MD blob table overflow");
+        return -1;
+    }
+    if ((uint64_t)table_off + n_blobs * 20 != (uint64_t)md_len) {
+        set_err(err, err_cap, "P5MD length mismatch");
+        return -1;
+    }
+    const uint8_t *skel = md + 32;
+    uint64_t orig_size = skeleton_len;
+    for (uint64_t i = 0; i < n_blobs; i++) {
+        size_t e = table_off + (size_t)i * 20;
+        uint64_t bo = rd_u64(md + e);
+        uint32_t bl = rd_u32(md + e + 8);
+        if (bo > UINT64_MAX - bl) {
+            set_err(err, err_cap, "P5MD blob offset overflow");
+            return -1;
+        }
+        orig_size += (uint64_t)bl;
+    }
+    pod5_entry *entries = NULL;
+    uint32_t n_entries = 0;
+    if (!parse_pod5_footer_entries_ex(skel, (size_t)skeleton_len, orig_size,
+                                      &entries, &n_entries, err, err_cap)) {
+        return -1;
+    }
+    int64_t reads_off = -1;
+    int64_t reads_len = 0;
+    for (uint32_t i = 0; i < n_entries; i++) {
+        if (entries[i].content_type == POD5_CONTENT_READS) {
+            reads_off = entries[i].offset;
+            reads_len = entries[i].length;
+            break;
+        }
+    }
+    free(entries);
+    if (reads_off < 0 || reads_len <= 0) {
+        set_err(err, err_cap, "POD5 reads table missing");
+        return -1;
+    }
+    uint64_t r_start = (uint64_t)reads_off;
+    uint64_t r_end = r_start + (uint64_t)reads_len;
+    uint64_t removed = 0;
+    for (uint64_t i = 0; i < n_blobs; i++) {
+        size_t e = table_off + (size_t)i * 20;
+        uint64_t bo = rd_u64(md + e);
+        uint32_t bl = rd_u32(md + e + 8);
+        uint64_t bend = bo + (uint64_t)bl;
+        if (bo < r_end && bend > r_start) {
+            set_err(err, err_cap, "POD5 reads table overlaps blob");
+            return -1;
+        }
+        if (bend <= r_start) removed += (uint64_t)bl;
+    }
+    if (r_start < removed) {
+        set_err(err, err_cap, "POD5 reads table offset underflow");
+        return -1;
+    }
+    uint64_t sk_off = r_start - removed;
+    if (sk_off > skeleton_len || (uint64_t)reads_len > skeleton_len - sk_off) {
+        set_err(err, err_cap, "POD5 reads table out of skeleton");
+        return -1;
+    }
+    arrow_file af;
+    if (!arrow_parse(skel + sk_off, (size_t)reads_len, &af, err, err_cap)) {
+        return -1;
+    }
+    int col = find_field(&af, "read_id");
+    if (col < 0) {
+        arrow_free(&af);
+        set_err(err, err_cap, "POD5 reads table missing read_id");
+        return -1;
+    }
+    const arrow_field *fld = &af.fields[col];
+    if (fld->type_kind != ARROW_FIXED_SIZE_BINARY || fld->fixed_size != 16) {
+        arrow_free(&af);
+        set_err(err, err_cap, "POD5 reads read_id type");
+        return -1;
+    }
+    uint64_t row_out = 0;
+    for (int32_t bi = 0; bi < af.n_batches; bi++) {
+        const arrow_batch *b = &af.batches[bi];
+        for (int64_t row = 0; row < b->nrows; row++) {
+            const uint8_t *rid = NULL;
+            if (!read_fixed_binary(fld, b, row, &rid)) {
+                arrow_free(&af);
+                set_err(err, err_cap, "POD5 bad read_id row");
+                return -1;
+            }
+            if ((row_out + 1) * 16 > (uint64_t)out_cap) {
+                arrow_free(&af);
+                set_err(err, err_cap, "POD5 read id output too small");
+                return -1;
+            }
+            memcpy(out_ids + row_out * 16, rid, 16);
+            row_out++;
+        }
+    }
+    arrow_free(&af);
+    return (int64_t)row_out;
 }

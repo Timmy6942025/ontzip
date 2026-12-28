@@ -1,8 +1,9 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-28, Wave 2G1). Describes the landed ONTZ v1
-container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, streaming pipeline,
-memory behaviour, and error handling. Every number here was measured on the corpus in
+Status: final implementation reference (2026-12-28, Wave 2G2). Describes the landed ONTZ v1
+container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
+(`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, streaming pipeline, memory
+behaviour, and error handling. Every number here was measured on the corpus in
 [BENCHMARKS.md](BENCHMARKS.md); the hypothesis ledger is [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## 1. Overview
@@ -1346,3 +1347,72 @@ historical (BAMZ v4 is current).
   Full suite 242/242 (vcf_tests 14, bed_tests 20, cram_tests 4), selftest 33/33; `blood check`
   ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux` ok. Conformance/
   red-team/fuzz suites were not rerun for Wave 2G1.
+
+### 10.9 Wave 2G2 platform v2 and ONTC corpus layer (2026-12-28)
+
+- **`.oidx` v2** (`src/platform/index.blood`): 96 B header (`ONTZI`, version 2, format,
+  directory mode, flags, container size, block/record counts, block size, checkpoint/chrom
+  counts, directory/region raw+compressed lengths, checkpoint table offset), 32 B block entries
+  (`raw_len`, `n_records`, `first_record`, `dir_offset`, `region_offset`), chromosome table,
+  block region summaries (`min_ref`, `max_ref`, `min_pos`, `max_pos`, `max_end`), delta-varint
+  record offsets (zstd optional), region section (varint ref code + zigzag pos delta; BAM also
+  end), 24 B read-id entries, checkpoint table + zstd SMix snapshots, and 20 B footer. Flags:
+  `READ_IDS=1`, `DIR_ZSTD=2`, `REGION=4`, `REGION_ZSTD=8`, `CKPTS=16`, `REGION_COARSE=32`.
+  `build_record_index_opts2(container, sidecar, ref, ckpt_every, region_mode)` defaults to
+  `REGION_AUTO` = full for BAM, coarse for VCF; `Reader.open_with_index` restores the nearest
+  FQZ5 checkpoint and replays. `SMix.snapshot`/`restore` (SMX1) in `src/fastq/cons_smix.blood`.
+  POD5 read-id table comes from `pod5_metadata_read_ids` parsing the P5MD skeleton Arrow reads
+  table `read_id` column; mapping is applied only when `n_reads == n_records`.
+- **Streaming platform paths**: `src/platform/recovery.blood` streams `recover` and
+  `bench-recovery` in 8 MiB chunks (`VariantSpec`, `VerifyTable`, `VariantSource`, `scan_recover`,
+  `rebuild_stream`, `run_variant`); `src/platform/interop.blood` streams `bam2sam` stdin via
+  `Source.open("-")`, `FrameReader`, `decode_payload_at`, `BamIn`; `src/platform/bench_stream.blood`
+  implements streaming `bench` (`cmd_bench_stream`, `BenchRefs`, `encode_container`,
+  `decode_ontz_hash`, `decode_container_hash`, `stream_breakdown`); `src/pod5/container.blood`
+  adds `decode_stream_hash`; `src/checksum.blood` adds `HashAcc`. `src/platform/api.blood`
+  routes `FORMAT_PQT0` + `CODEC_AUTO` to `ontzip.table.stream.encode_source` (PQTZ) and
+  `dispatch_decode` detects PQTZ; `src/table/stream.blood` streams columnar PQT0/PQTZ
+  (`TableStreamStats`, `PqtCol`, `parse_pqt0_fd`, `pqtz_header`, `spool_source`,
+  `encode_file`/`decode_file`/`decode_file_hash`/`encode_source`/`decode_source`).
+- **ONTC v1 archive** (`src/corpus/{ffi,util,recipe,archive,extract,cli}.blood`,
+  `src/ffi/corpus_ffi.c`): little-endian container with a 96 B header (`ONTC`, version 1, flags
+  bit 0 = has refs, min/max chunk, block size, member/ref/chunk/block counts, metadata offset/
+  compressed/raw lengths, data offset, header CRC32C, metadata CRC32C). Data region
+  `[96, meta_off)` is concatenated blocks; block table entries are 24 B (`data_off u64`,
+  `comp_len u32`, `raw_len u32`, `codec u8` 0 raw / 1 zstd, `flags u8`, `reserved u16`,
+  `crc32c(raw) u32`). Blocks are 8 MiB of concatenated unique chunks by default; a level-1 zstd
+  probe decides raw vs zstd-19. Metadata is zstd-compressed at `meta_off` and contains member
+  records (path, kind, content codec, outer recipe, flags, raw/content/logical sizes, SHA-256 of
+  original/content/logical bytes, chunk ids, recipe bytes, codec name, ref name, needed contig
+  names), reference records (name, SHA-256, size, member index, per-contig name/length/hash/
+  offset/byte-length), the 32 B chunk table (`16 B hash`, `raw_len`, `block_id`,
+  `offset_in_block`, `crc32c`), and the 24 B block table.
+- **Chunking and recipes**: gear CDC with a 256-entry splitmix64 table, rolling
+  `h = (h << 1) + gear[b]`, cut at `min_chunk` with mask or `max_chunk` (defaults 2048/65536/
+  mask 13). Dedup map is open addressing keyed by the first 16 bytes of SHA-256. FASTA recipe
+  (`outer_recipe=3`) stores per-contig header/width/seq_len and trailing bytes; content is
+  sequence-only bytes chunked per contig, so identical contigs dedup across different line
+  widths. Gzip recipe (`outer_recipe=1`) stores level, original header, trailer, and verifies
+  zlib raw deflate at level 6/9/1 reproduces the original deflate payload exactly. BGZF recipe
+  (`outer_recipe=2`) stores a 16 B template, per-block raw/payload lengths, compressor id/level,
+  and exception payloads; root vendors libdeflate 1.27 (`third_party/libdeflate`, `deflate_compress.c` + `utils.c`)
+  and tries libdeflate 6/7 + zlib 6/9; unmatched blocks are stored as exceptions (with zlib
+  only, demo.bam's recipe was 69,941,305 B, nearly all blocks exceptions). FASTA recipe is used for content-chunk members; ONTZ members use
+  gzip/BGZF recipes only.
+- **Member kinds and extraction**: `content_codec=0` (chunks) covers raw, gzip recipe, BGZF
+  recipe, FASTA recipe; `content_codec=1` (ONTZ) stores the inner ONTZ container bytes in the
+  chunk store. Extraction writes the container to a `/tmp/ontc_<pid>_<idx>_cont` temp file,
+  materializes the reference (only `needed_contigs` for BAM/BAM2/CRAM when present, skipping
+  header contigs absent from the reference; otherwise the full ref member) to a temp FASTA, calls `ontzip.platform.api.decode_file` in-process, then
+  streams the decoded logical content through the outer gzip/BGZF recipe or directly to output.
+  SHA-256 and sizes are verified for both logical content and original bytes; temp files are
+  removed. `corpus range` supports raw, BGZF-recipe, and FASTA-recipe members (chunk-level
+  random access; FASTA range accounts for per-contig sequence offsets) and rejects ONTZ and
+  gzip-recipe members with `Unsupported`. `corpus ref` extracts a full reference member.
+- **CLI**: `src/io.blood` dispatches `corpus` to `ontzip.corpus.cli.cmd_corpus`; `src/main.blood`
+  provides `ontzip.corpus.ffi.CorpusC`; `package.blood` adds the `corpus_*` FFI symbols and
+  `src/ffi/corpus_ffi.c` (SHA-256, zlib raw deflate/inflate, streaming gzip inflate, streaming
+  raw deflate, gzip recompress-match, CRC32, popen/system/pid). `corpus create` accepts a
+  manifest (`.tsv`/`.manifest`/`.list` or `--manifest`) or a list of files with `best` auto
+  selection; `corpus info|list|verify|extract|range|ref|selftest` are available. Tests:
+  `tests/corpus_tests.blood` (9 tests) and `tests/platform_v2_tests.blood` (5 tests).

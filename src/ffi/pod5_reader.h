@@ -89,6 +89,10 @@ int64_t pod5_layout_blob_samples_bytes(const pod5_layout *l, uint64_t index,
                                        uint8_t *out, size_t out_cap, char *err,
                                        size_t err_cap);
 
+int64_t pod5_metadata_read_ids(const uint8_t *md, size_t md_len,
+                               uint8_t *out_ids, size_t out_cap,
+                               char *err, size_t err_cap);
+
 #ifdef __cplusplus
 }
 #endif

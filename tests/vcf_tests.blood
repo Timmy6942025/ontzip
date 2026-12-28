@@ -44,7 +44,7 @@ test "vcf rans bit and tree roundtrip" {
 }
 
 test "vcf codec roundtrip small" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let raw = std.bytes.of_str(sample_vcf())
         let out = enc_dec(raw.view_of())
         assert std.bytes.eq(out.view_of(), raw.view_of())
@@ -55,7 +55,7 @@ test "vcf codec roundtrip small" {
 }
 
 test "vcf codec roundtrip no trailing newline" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let s = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\t.\tA\tG\t.\t.\t.\nchr1\t20\t.\tC\tT\t.\t.\t."
         let raw = std.bytes.of_str(s)
         let out = enc_dec(raw.view_of())
@@ -64,7 +64,7 @@ test "vcf codec roundtrip no trailing newline" {
 }
 
 test "vcf codec roundtrip sites only and weird values" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let s = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\trs1\tA\tG\t50.5\tPASS\tDP=10;AF=0.5\nchr1\t20\t.\tN\t<DEL>\t.\t.\t.\nchr1\t30\t.\tACGT\tTGCA\t.\t.\tFLAG\n"
         let raw = std.bytes.of_str(s)
         let out = enc_dec(raw.view_of())
@@ -73,7 +73,7 @@ test "vcf codec roundtrip sites only and weird values" {
 }
 
 test "vcf codec fallback raw on irregular columns" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let s = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\t.\tA\tG\t.\t.\t.\nchr1\t20\t.\tC\tT\t.\t.\n"
         let raw = std.bytes.of_str(s)
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
@@ -84,7 +84,7 @@ test "vcf codec fallback raw on irregular columns" {
 }
 
 test "vcf codec corrupt payload fails" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let raw = std.bytes.of_str(sample_vcf())
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
         let bad = std.bytes.Bytes.with_capacity(comp.len())
@@ -109,7 +109,7 @@ test "vcf codec corrupt payload fails" {
 }
 
 test "vcf codec roundtrip long fields" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let raw = std.bytes.Bytes.with_capacity(400_000)
         raw.push_bytes(std.bytes.of_str("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n").view_of())
         raw.push_bytes(std.bytes.of_str("chr20\t100\t").view_of())
@@ -135,7 +135,7 @@ fn sample_vcf_v2() -> str {
 }
 
 test "vcf2 roundtrip indels multi-sample missing values" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let raw = std.bytes.of_str(sample_vcf_v2())
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
         assert std.bytes.eq(comp.view_of()[0..4], b"VCF3")
@@ -154,7 +154,7 @@ test "vcf2 roundtrip indels multi-sample missing values" {
 }
 
 test "vcf2 raw fallback on duplicate format keys" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let s = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\nchr1\t10\t.\tA\tG\t.\t.\t.\tGT:GT\t0/1:0/1\nchr1\t20\t.\tC\tT\t.\t.\t.\tGT\t0/1\n"
         let raw = std.bytes.of_str(s)
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
@@ -165,7 +165,7 @@ test "vcf2 raw fallback on duplicate format keys" {
 }
 
 test "vcf cli enc dec bench auto" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC , ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let raw = std.bytes.of_str(sample_vcf_v2())
@@ -223,7 +223,7 @@ fn vcf3_has_side(comp: [u8], name: [u8]) -> bool {
 }
 
 test "vcf3 sv long alleles and structured info roundtrip" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let long_ref = std.bytes.Bytes.with_capacity(128)
         vcf3_push_long(mut long_ref, "ACGT", 20)
         let long_alt = std.bytes.Bytes.with_capacity(128)
@@ -274,7 +274,7 @@ test "vcf3 sv long alleles and structured info roundtrip" {
 }
 
 test "vcf3 multi-block and stats roundtrip" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let h = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
         let r1 = "chr1\t10\t.\tA\tG\t.\t.\t.\n"
         let r2 = "chr1\t20\t.\tC\tT\t.\t.\t.\n"
@@ -306,7 +306,7 @@ test "vcf3 multi-block and stats roundtrip" {
 }
 
 test "vcf3 corruption detection" {
-    provide { ontzip.bam.zstd.ZstdC } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let raw = std.bytes.of_str("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\t.\tA\tG\t.\t.\t.\n")
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
         let short = ontzip.vcf.codec.decode_block(comp.view_of()[0..5], raw.len()) ?? { std.bytes.Bytes.new() }

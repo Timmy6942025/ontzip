@@ -371,7 +371,7 @@ fn sam_write(sink_fd: Option<std.os.Fd>, data: [u8]) -> () needs { std.sys.Fs, s
 }
 
 /// Convert a BAM file (raw/BGZF) or an ONTZ BAM/BAM2 container to SAM text.
-/// Streams block by block for file inputs; stdin is buffered in memory.
+/// Streams block by block for both file and stdin inputs.
 pub fn bam_to_sam_file(input: str, output: str, ref_path: str) -> BamToSamStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, FmtC, FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
     let t0 = std.perf.now_ns()
     let file_output = output != "" && output != "-" && output != "/dev/null"
@@ -404,35 +404,82 @@ pub fn bam_to_sam_file(input: str, output: str, ref_path: str) -> BamToSamStats 
     let bam_bytes: u64 = 0
     let sam_bytes: u64 = 0
     if input == "-" || input == "" {
-        let data = std.bytes.Bytes.with_capacity(1_048_576)
-        loop {
-            let n = std.sys.Stdio.read_in(mut data)?
+        let src = ontzip.io.Source.open("-")?
+        let peek = std.bytes.Bytes.with_capacity(64)
+        while peek.len() < 60 {
+            let n = try { src.read_more_max(mut peek, 60 - peek.len())? } catch { e => { src.close(); fail e } }
             if n == 0 { break }
         }
-        let dv = data.view_of()
-        if dv.len() >= 4 && dv[0] == 'O' && dv[1] == 'N' && dv[2] == 'T' && dv[3] == 'Z' {
-            let idx = ontzip.platform.index.load_index_bytes(dv)?
-            let refs = ontzip.platform.index.load_refs(idx.header.codec, ref_path)?
-            let i: u64 = 0
-            while i < idx.entries.len() {
-                let e = idx.entries[i]
-                let hb = dv[e.offset..e.offset + 40]
-                let bh = ontzip.container.BlockHeader.decode(hb)?
-                let comp = dv[e.offset + 40..e.offset + 40 + e.comp_len.to_u64()]
-                let dec = ontzip.platform.index.decode_payload_at(bh, comp, refs)?
+        let pv = peek.view_of()
+        if pv.len() >= 4 && pv[0] == 'O' && pv[1] == 'N' && pv[2] == 'T' && pv[3] == 'Z' {
+            let fr = ontzip.io.FrameReader { src: src, buf: peek, eof: false }
+            defer fr.close()
+            if !fr.fill(16)? {
+                fail .Truncated
+            }
+            let fh = ontzip.container.FileHeader.decode(fr.buf.view_of()[0..16])?
+            fr.buf.consume(16)
+            let refs = ontzip.platform.index.load_refs(fh.codec, ref_path)?
+            let seq: u32 = 0
+            loop {
+                if !fr.fill(4)? {
+                    if fr.buf.len() == 0 {
+                        break
+                    }
+                    fail .Truncated
+                }
+                if std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.INDEX_MAGIC) {
+                    let footer_buf = std.bytes.Bytes.with_capacity(1024)
+                    footer_buf.push_bytes(fr.buf.view_of())
+                    while !fr.eof {
+                        let n = fr.src.read_more_max(mut footer_buf, 65_536)?
+                        if n == 0 {
+                            fr.eof = true
+                        }
+                    }
+                    break
+                }
+                if !std.bytes.eq(fr.buf.view_of()[0..4], ontzip.container.BLOCK_MAGIC) {
+                    fail .BadMagic
+                }
+                if !fr.fill(40)? {
+                    fail .Truncated
+                }
+                let bh = ontzip.container.BlockHeader.decode(fr.buf.view_of()[0..40])?
+                fr.buf.consume(40)
+                if bh.seq != seq {
+                    fail .Invalid { reason: "block sequence mismatch" }
+                }
+                if !ontzip.container.block_raw_len_ok(fh, bh) {
+                    fail .Invalid { reason: "raw length exceeds block size" }
+                }
+                let cl = bh.comp_len.to_u64()
+                let comp = std.bytes.Bytes.with_capacity(if cl == 0 { 64 } else { cl })
+                if !fr.read_payload(mut comp, cl)? {
+                    fail .Truncated
+                }
+                let dec = ontzip.platform.index.decode_payload_at(bh, comp.view_of(), refs)?
                 bam_bytes += dec.raw.len()
                 out.clear()
-                sam_feed(mut st, dec.raw.view_of(), i == 0, mut out)?
+                sam_feed(mut st, dec.raw.view_of(), seq == 0, mut out)?
                 sam_write(sink_fd, out.view_of())?
                 sam_bytes += out.len()
-                i += 1
+                seq += 1
             }
         } else {
-            let raw = ontzip.bam.bgzf.decompress_all(dv)?
-            bam_bytes += raw.len()
-            sam_feed(mut st, raw.view_of(), true, mut out)?
-            sam_write(sink_fd, out.view_of())?
-            sam_bytes += out.len()
+            let bin = ontzip.bam.stream.BamIn.new(move src)
+            bin.raw.push_bytes(peek.view_of())
+            defer bin.close()
+            let first = true
+            loop {
+                let .Some(blk) = bin.next_block(8_388_608, first)? else { break }
+                bam_bytes += blk.len()
+                out.clear()
+                sam_feed(mut st, blk.view_of(), first, mut out)?
+                sam_write(sink_fd, out.view_of())?
+                sam_bytes += out.len()
+                first = false
+            }
         }
     } else {
         let src = ontzip.io.Source.open(input)?

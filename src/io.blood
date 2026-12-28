@@ -4176,7 +4176,7 @@ pub fn selftest_build_container(codec: u8, data: [u8], block_size: u32) -> std.b
     out
 }
 
-pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } {
     let st = Selftest { passed: 0, total: 0 }
     selftest_check("crc32c vector", ontzip.checksum.crc32c(b"123456789") == 0xE306_9283, mut st)
     selftest_check("xxh64 vector", ontzip.checksum.xxh64_default(b"") == 0xEF46_DB37_51D8_E999, mut st)
@@ -4496,18 +4496,25 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  verify [--json] [--ref <ref.fa>] <file>")
     std.sys.Stdio.eprintln("  profiles [--json]")
     std.sys.Stdio.eprintln("  codecs [--json]")
-    std.sys.Stdio.eprintln("  index build <container> [sidecar] [--ref <ref.fa>] [--json]")
+    std.sys.Stdio.eprintln("  index build <container> [sidecar] [--ref <ref.fa>] [--checkpoints N] [--index full|coarse|none] [--json]")
     std.sys.Stdio.eprintln("  index show <sidecar> [--json]")
-    std.sys.Stdio.eprintln("  get-block <container> <seq> [out] [--ref <ref.fa>]")
-    std.sys.Stdio.eprintln("  get-range <container> <offset> <length> [out] [--ref <ref.fa>]")
+    std.sys.Stdio.eprintln("  get-block <container> <seq> [out] [--index <sidecar>] [--ref <ref.fa>]")
+    std.sys.Stdio.eprintln("  get-range <container> <offset> <length> [out] [--index <sidecar>] [--ref <ref.fa>]")
     std.sys.Stdio.eprintln("  get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>]")
     std.sys.Stdio.eprintln("  get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>]")
+    std.sys.Stdio.eprintln("  get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>]")
     std.sys.Stdio.eprintln("  recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]")
     std.sys.Stdio.eprintln("  bam2sam [in] [out] [--ref <ref.fa>]")
     std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--breakdown] [file]")
-    std.sys.Stdio.eprintln("  bench-random <container> [--samples N] [--seed N] [--range-len N] [--ref <ref.fa>] [--json]")
+    std.sys.Stdio.eprintln("  bench-random <container> [--samples N] [--seed N] [--range-len N] [--index <sidecar>] [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  bench-recovery <container> [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  table enc|dec [--mode auto|columnar|fastq] [in] [out]")
+    std.sys.Stdio.eprintln("  corpus create <manifest.tsv|files...> <out.ontc> [--block-size N] [--level N] [--min-chunk N] [--max-chunk N] [--mask-bits N] [--codec-block-size N] [--threads N]")
+    std.sys.Stdio.eprintln("  corpus info|list|verify <archive.ontc>")
+    std.sys.Stdio.eprintln("  corpus extract <archive.ontc> <member> [out|-] [--threads N]")
+    std.sys.Stdio.eprintln("  corpus range <archive.ontc> <member> <offset> <len> <out>")
+    std.sys.Stdio.eprintln("  corpus ref <archive.ontc> <ref-name> <out> [--threads N]")
+    std.sys.Stdio.eprintln("  corpus selftest")
     std.sys.Stdio.eprintln("  selftest")
     std.sys.Stdio.eprintln("  pod5-to-ontr <in.pod5> <out.ontr> [--stride N] [--limit N]")
     std.sys.Stdio.eprintln("  in/out omitted or '-' means stdin/stdout")
@@ -4519,12 +4526,13 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  - CRAM encode requires a BAM file path and --ref; CRAM input is decode-only (dec --ref); CRAM decode supports methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); methods 4/6/7 and tok3 arith are not decoded")
     std.sys.Stdio.eprintln("  - signal-sf encode requires --model <model.sfm> and ONTR or POD5 file input; decode reads the embedded model and needs no --model; --sf-lr/--sf-decay are in 0..1 and --sf-bias-mode is 0..16")
     std.sys.Stdio.eprintln("  - fast5/slow5/blow5 encode whole files (F5Z2/B5Z2 default); fast5-sf/slow5-sf/blow5-sf require --model <model.sfm> and emit F5Z3/B5Z3 with the embedded model; decode auto-detects the embedded model; --index and --ref are not supported")
-    std.sys.Stdio.eprintln("  - Parquet (PAR1) and PQT0 inputs are reported as format=parquet/pqt0 and encoded as generic bytes; use `table enc` for PQT0")
+    std.sys.Stdio.eprintln("  - PQT0 inputs with --codec auto route to the streaming table codec (PQTZ, format=pqt0, codec=table); explicit --codec store/delta keeps generic ONTZ; Parquet (PAR1) has no Blood reader and stays generic (format=parquet)")
     std.sys.Stdio.eprintln("  - table rejects --threads/--ref and unknown --mode values instead of silently ignoring them")
     std.sys.Stdio.eprintln("  - info/index/get-*/bench-* need a seekable file; enc/dec/table accept stdin/stdout")
+    std.sys.Stdio.eprintln("  - corpus create builds an ONTC v1 archive (CDC chunk dedup + zstd blocks + gzip/BGZF/FASTA recipes + in-process ONTZ codecs); ONTZ members reject range extraction")
 }
 
-pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     if args.len() == 0 {
         print_usage()
         return 2
@@ -4544,6 +4552,9 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     }
     if cmd == "verify" {
         return ontzip.platform.cli.cmd_verify(args[1..args.len()])?
+    }
+    if cmd == "corpus" {
+        return ontzip.corpus.cli.cmd_corpus(args[1..args.len()])
     }
     if cmd == "profiles" {
         return ontzip.platform.cli.cmd_profiles(args[1..args.len()])?
@@ -4565,6 +4576,9 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     }
     if cmd == "get-read" {
         return ontzip.platform.cli.cmd_get_read(args[1..args.len()])?
+    }
+    if cmd == "get-region" {
+        return ontzip.platform.cli.cmd_get_region(args[1..args.len()])?
     }
     if cmd == "recover" {
         return ontzip.platform.cli.cmd_recover(args[1..args.len()])?
@@ -4599,6 +4613,9 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
         }
         if cfg.codec == ontzip.codec.CODEC_CRAM {
             return ontzip.cram.stream.bench(cfg)?
+        }
+        if cfg.codec != ontzip.codec.CODEC_FASTQ_NN {
+            return ontzip.platform.bench_stream.cmd_bench_stream(cfg)?
         }
         if cfg.input == "-" || cfg.input == "" {
             let data = read_all_input("-")?
@@ -4706,7 +4723,7 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     fail UsageError { msg: "unknown command: $cmd" }
 }
 
-pub fn run(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+pub fn run(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     try {
         dispatch(args)?
     } catch {

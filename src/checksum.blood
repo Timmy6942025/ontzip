@@ -47,6 +47,25 @@ pub fn Xxh64.finish(h: Xxh64) -> u64 {
     inner.finish()
 }
 
+/// Streaming length + XXH64 accumulator for hash-only sinks.
+pub struct HashAcc {
+    pub h: Xxh64,
+    pub len: u64,
+}
+
+pub fn HashAcc.new() -> HashAcc {
+    HashAcc { h: Xxh64.new(0), len: 0 }
+}
+
+pub fn HashAcc.update(mut a: HashAcc, data: [u8]) -> () {
+    Xxh64.update(mut a.h, data)
+    a.len += data.len()
+}
+
+pub fn HashAcc.finish(a: HashAcc) -> (u64, u64) {
+    (a.len, Xxh64.finish(a.h))
+}
+
 
 const XP1: u64 = 0x9E37_79B1_85EB_CA87
 const XP2: u64 = 0xC2B2_AE3D_27D4_EB4F

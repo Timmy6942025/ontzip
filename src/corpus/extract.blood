@@ -1,0 +1,1024 @@
+namespace ontzip.corpus.extract
+
+pub struct BlockCache {
+    pub block_id: u32
+    pub raw: Vec<u8>
+    pub valid: bool
+}
+
+pub fn BlockCache.new() -> BlockCache {
+    BlockCache {
+        block_id: 0,
+        raw: Vec.new<u8>(),
+        valid: false,
+    }
+}
+
+pub fn load_block(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, block_id: u32, mut cache: BlockCache) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if cache.valid && cache.block_id == block_id {
+        return
+    }
+    if block_id >= a.n_blocks {
+        fail .Invalid { reason: "block id out of range" }
+    }
+    let bt = a.block_table.view_of()
+    let off = block_id.to_u64() * ontzip.corpus.archive.BLOCK_ENTRY
+    let data_off = ontzip.corpus.util.rd_u64(bt, off)
+    let comp_len = ontzip.corpus.util.rd_u32(bt, off + 8).to_u64()
+    let raw_len = ontzip.corpus.util.rd_u32(bt, off + 12).to_u64()
+    let codec = bt[off + 16]
+    let crc = ontzip.corpus.util.rd_u32(bt, off + 20)
+    let comp = ontzip.corpus.util.read_exact_at(fd, data_off, comp_len)?
+    if comp.len() != comp_len {
+        fail .Invalid { reason: "short block" }
+    }
+    if codec == ontzip.corpus.archive.BLOCK_ZSTD {
+        let raw = Vec.filled<u8>(raw_len, 0)
+        let n = ontzip.bam.zstd.decompress_into(comp.view_of(), mut raw)
+        if n < 0 || n.to_u64() != raw_len {
+            fail .Invalid { reason: "block zstd failed" }
+        }
+        if ontzip.checksum.crc32c(raw.view_of()) != crc {
+            fail .Invalid { reason: "block crc mismatch" }
+        }
+        cache.raw = raw
+    } else {
+        if comp_len != raw_len {
+            fail .Invalid { reason: "raw block length mismatch" }
+        }
+        if ontzip.checksum.crc32c(comp.view_of()) != crc {
+            fail .Invalid { reason: "block crc mismatch" }
+        }
+        cache.raw = comp
+    }
+    cache.block_id = block_id
+    cache.valid = true
+}
+
+pub fn load_chunk(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, cid: u32, mut cache: BlockCache, mut out: std.bytes.Bytes) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if cid >= a.n_chunks {
+        fail .Invalid { reason: "chunk id out of range" }
+    }
+    let ct = a.chunk_table.view_of()
+    let off = cid.to_u64() * ontzip.corpus.archive.CHUNK_ENTRY
+    let raw_len = ontzip.corpus.util.rd_u32(ct, off + 16).to_u64()
+    let block_id = ontzip.corpus.util.rd_u32(ct, off + 20)
+    let in_block = ontzip.corpus.util.rd_u32(ct, off + 24).to_u64()
+    let crc = ontzip.corpus.util.rd_u32(ct, off + 28)
+    load_block(fd, a, block_id, mut cache)?
+    let raw = cache.raw.view_of()
+    if in_block + raw_len > raw.len() {
+        fail .Invalid { reason: "chunk out of block" }
+    }
+    let sl = raw[in_block..in_block + raw_len]
+    if ontzip.checksum.crc32c(sl) != crc {
+        fail .Invalid { reason: "chunk crc mismatch" }
+    }
+    out.push_bytes(sl)
+}
+
+fn emit(to_stdout: bool, out_fd: std.os.Fd, data: [u8]) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if data.len() == 0 {
+        return
+    }
+    if to_stdout {
+        std.sys.Stdio.write_out(data)?
+    } else {
+        std.sys.Fs.write_all(out_fd, data)?
+    }
+}
+
+// ---------- gzip recipe reconstructor (streaming) ----------
+
+pub struct GzipRecon {
+    pub level: u8
+    pub header: Vec<u8>
+    pub trailer: Vec<u8>
+    pub zh: u64
+    pub outbuf: Vec<u8>
+    pub content_sha: u64
+    pub orig_sha: u64
+    pub crc: u32
+    pub total: u64
+    pub content_size: u64
+    pub orig_size: u64
+    pub to_stdout: bool
+}
+
+pub fn GzipRecon.new(recipe: Vec<u8>, to_stdout: bool, out_fd: std.os.Fd) -> GzipRecon needs { std.sys.Fs, std.sys.Stdio, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let rv = recipe.view_of()
+    if rv.len() < 8 {
+        fail .Invalid { reason: "short gzip recipe" }
+    }
+    let level = rv[0]
+    let hl = ontzip.corpus.util.rd_u16(rv, 1).to_u64()
+    let header = Vec.with_capacity<u8>(hl)
+    for i in 0..hl {
+        header.push(rv[3 + i])
+    }
+    let tpos = 3 + hl
+    let tl = ontzip.corpus.util.rd_u32(rv, tpos).to_u64()
+    let trailer = Vec.with_capacity<u8>(tl)
+    for i in 0..tl {
+        trailer.push(rv[tpos + 4 + i])
+    }
+    let zh = ontzip.corpus.ffi.zdeflate_open(level.to_i32())
+    if zh == 0 {
+        fail .Invalid { reason: "zdeflate open failed" }
+    }
+    emit(to_stdout, out_fd, header.view_of())?
+    let osh = ontzip.corpus.ffi.sha256_new()
+    ontzip.corpus.ffi.sha256_update(osh, header.view_of())
+    GzipRecon {
+        level: level,
+        header: header,
+        trailer: trailer,
+        zh: zh,
+        outbuf: Vec.filled<u8>(1 << 20, 0),
+        content_sha: ontzip.corpus.ffi.sha256_new(),
+        orig_sha: osh,
+        crc: 0,
+        total: 0,
+        content_size: 0,
+        orig_size: header.len(),
+        to_stdout: to_stdout,
+    }
+}
+
+pub fn GzipRecon.feed(mut g: GzipRecon, data: [u8], out_fd: std.os.Fd) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if data.len() == 0 {
+        return
+    }
+    ontzip.corpus.ffi.sha256_update(g.content_sha, data)
+    g.content_size += data.len()
+    g.crc = ontzip.corpus.ffi.crc32(g.crc, data)
+    g.total += data.len()
+    let first = true
+    loop {
+        let inp = if first { data } else { b"" }
+        let n = ontzip.corpus.ffi.zdeflate_write(g.zh, inp, mut g.outbuf)
+        if n < 0 {
+            fail .Invalid { reason: "zdeflate write failed" }
+        }
+        let nn = n.to_u64()
+        if nn > 0 {
+            emit(g.to_stdout, out_fd, g.outbuf.view_of()[0..nn])?
+            ontzip.corpus.ffi.sha256_update(g.orig_sha, g.outbuf.view_of()[0..nn])
+            g.orig_size += nn
+        }
+        first = false
+        if nn < g.outbuf.len() {
+            break
+        }
+    }
+}
+
+pub fn GzipRecon.finish(mut g: GzipRecon, out_fd: std.os.Fd, m: ontzip.corpus.archive.Member) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    loop {
+        let n = ontzip.corpus.ffi.zdeflate_finish(g.zh, mut g.outbuf)
+        if n < 0 {
+            fail .Invalid { reason: "zdeflate finish failed" }
+        }
+        let nn = n.to_u64()
+        if nn > 0 {
+            emit(g.to_stdout, out_fd, g.outbuf.view_of()[0..nn])?
+            ontzip.corpus.ffi.sha256_update(g.orig_sha, g.outbuf.view_of()[0..nn])
+            g.orig_size += nn
+        }
+        if nn < g.outbuf.len() {
+            break
+        }
+    }
+    ontzip.corpus.ffi.zdeflate_close(g.zh)
+    emit(g.to_stdout, out_fd, g.trailer.view_of())?
+    ontzip.corpus.ffi.sha256_update(g.orig_sha, g.trailer.view_of())
+    g.orig_size += g.trailer.len()
+    let tv = g.trailer.view_of()
+    if tv.len() != 8 {
+        fail .Invalid { reason: "bad gzip trailer" }
+    }
+    let tcrc = ontzip.corpus.util.rd_u32(tv, 0)
+    let tsize = ontzip.corpus.util.rd_u32(tv, 4)
+    if tcrc != g.crc || tsize.to_u64() != (g.total & 0xffffffff) {
+        fail .Mismatch { reason: "gzip trailer mismatch" }
+    }
+    let csha = ontzip.corpus.ffi.sha256_final(g.content_sha)
+    let osha = ontzip.corpus.ffi.sha256_final(g.orig_sha)
+    if !ontzip.corpus.util.eq32(csha, m.logical_sha256) {
+        fail .Mismatch { reason: "content sha mismatch: ${m.path}" }
+    }
+    if !ontzip.corpus.util.eq32(osha, m.sha256) {
+        fail .Mismatch { reason: "member sha mismatch: ${m.path}" }
+    }
+    if g.content_size != m.logical_size || g.orig_size != m.raw_size {
+        fail .Mismatch { reason: "size mismatch: ${m.path}" }
+    }
+}
+
+// ---------- BGZF recipe reconstructor (streaming) ----------
+
+pub struct BgzfRecon {
+    pub template: Vec<u8>
+    pub recipe: Vec<u8>
+    pub pos: u64
+    pub n_blocks: u32
+    pub block_idx: u32
+    pub pending: std.bytes.Bytes
+    pub rawbuf: std.bytes.Bytes
+    pub cbuf: Vec<u8>
+    pub block_out: std.bytes.Bytes
+    pub content_sha: u64
+    pub orig_sha: u64
+    pub content_size: u64
+    pub orig_size: u64
+    pub to_stdout: bool
+}
+
+pub fn BgzfRecon.new(recipe: Vec<u8>, to_stdout: bool) -> BgzfRecon needs { ontzip.corpus.ffi.CorpusC } fails { ontzip.corpus.archive.CorpusError } {
+    let rv = recipe.view_of()
+    if rv.len() < 6 {
+        fail .Invalid { reason: "short bgzf recipe" }
+    }
+    let tlen = ontzip.corpus.util.rd_u16(rv, 0).to_u64()
+    if tlen != 16 || rv.len() < 2 + tlen + 4 {
+        fail .Invalid { reason: "bad bgzf template" }
+    }
+    let template = Vec.with_capacity<u8>(tlen)
+    for i in 0..tlen {
+        template.push(rv[2 + i])
+    }
+    let pos = 2 + tlen
+    let n_blocks = ontzip.corpus.util.rd_u32(rv, pos)
+    BgzfRecon {
+        template: template,
+        recipe: recipe.clone(),
+        pos: pos + 4,
+        n_blocks: n_blocks,
+        block_idx: 0,
+        pending: std.bytes.Bytes.with_capacity(131072),
+        rawbuf: std.bytes.Bytes.with_capacity(131072),
+        cbuf: Vec.filled<u8>(131072, 0),
+        block_out: std.bytes.Bytes.with_capacity(131072),
+        content_sha: ontzip.corpus.ffi.sha256_new(),
+        orig_sha: ontzip.corpus.ffi.sha256_new(),
+        content_size: 0,
+        orig_size: 0,
+        to_stdout: to_stdout,
+    }
+}
+
+fn bgzf_process_block(mut g: BgzfRecon, out_fd: std.os.Fd) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let rv = g.recipe.view_of()
+    if g.pos + 12 > rv.len() {
+        fail .Invalid { reason: "bgzf recipe truncated" }
+    }
+    let raw_len = ontzip.corpus.util.rd_u32(rv, g.pos).to_u64()
+    let comp_len = ontzip.corpus.util.rd_u32(rv, g.pos + 4).to_u64()
+    let comp_id = rv[g.pos + 8]
+    let level = rv[g.pos + 9]
+    g.pos += 12
+    let exc_off = g.pos
+    if comp_id == ontzip.corpus.recipe.COMP_EXC {
+        g.pos += comp_len
+        if g.pos > rv.len() {
+            fail .Invalid { reason: "bgzf exception truncated" }
+        }
+    }
+    if g.pending.len() < raw_len {
+        fail .Invalid { reason: "bgzf pending underflow" }
+    }
+    g.rawbuf.clear()
+    g.rawbuf.push_bytes(g.pending.view_of()[0..raw_len])
+    let raw = g.rawbuf.view_of()
+    ontzip.corpus.ffi.sha256_update(g.content_sha, raw)
+    g.content_size += raw_len
+    if comp_id == ontzip.corpus.recipe.COMP_EXC {
+        let payload = rv[exc_off..exc_off + comp_len]
+        ontzip.corpus.recipe.build_bgzf_block(g.template.view_of(), payload, raw, mut g.block_out)
+    } else {
+        let n = ontzip.corpus.recipe.compress_block(comp_id, level, raw, mut g.cbuf)
+        if n < 0 || n.to_u64() != comp_len {
+            fail .Invalid { reason: "bgzf recompress length mismatch" }
+        }
+        let payload = g.cbuf.view_of()[0..comp_len]
+        ontzip.corpus.recipe.build_bgzf_block(g.template.view_of(), payload, raw, mut g.block_out)
+    }
+    emit(g.to_stdout, out_fd, g.block_out.view_of())?
+    ontzip.corpus.ffi.sha256_update(g.orig_sha, g.block_out.view_of())
+    g.orig_size += g.block_out.len()
+    g.block_out.clear()
+    let rest_len = g.pending.len() - raw_len
+    let nb = std.bytes.Bytes.with_capacity(rest_len + 4096)
+    if rest_len > 0 {
+        nb.push_bytes(g.pending.view_of()[raw_len..g.pending.len()])
+    }
+    g.pending = nb
+    g.block_idx += 1
+}
+
+pub fn BgzfRecon.feed(mut g: BgzfRecon, data: [u8], out_fd: std.os.Fd) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if data.len() > 0 {
+        g.pending.push_bytes(data)
+    }
+    loop {
+        if g.block_idx >= g.n_blocks {
+            break
+        }
+        let rv = g.recipe.view_of()
+        if g.pos + 12 > rv.len() {
+            fail .Invalid { reason: "bgzf recipe truncated" }
+        }
+        let raw_len = ontzip.corpus.util.rd_u32(rv, g.pos).to_u64()
+        if g.pending.len() < raw_len {
+            break
+        }
+        bgzf_process_block(mut g, out_fd)?
+    }
+}
+
+pub fn BgzfRecon.finish(mut g: BgzfRecon, out_fd: std.os.Fd, m: ontzip.corpus.archive.Member) -> () needs { ontzip.corpus.ffi.CorpusC } fails { ontzip.corpus.archive.CorpusError } {
+    if g.block_idx != g.n_blocks || g.pending.len() != 0 {
+        fail .Invalid { reason: "bgzf content length mismatch" }
+    }
+    let csha = ontzip.corpus.ffi.sha256_final(g.content_sha)
+    let osha = ontzip.corpus.ffi.sha256_final(g.orig_sha)
+    if !ontzip.corpus.util.eq32(csha, m.logical_sha256) {
+        fail .Mismatch { reason: "content sha mismatch: ${m.path}" }
+    }
+    if !ontzip.corpus.util.eq32(osha, m.sha256) {
+        fail .Mismatch { reason: "member sha mismatch: ${m.path}" }
+    }
+    if g.content_size != m.logical_size || g.orig_size != m.raw_size {
+        fail .Mismatch { reason: "size mismatch: ${m.path}" }
+    }
+}
+
+// ---------- FASTA recipe reconstructor (streaming) ----------
+
+@derive(Copy)
+pub struct FastaContigRec {
+    pub header_off: u64
+    pub header_len: u64
+    pub width: u64
+    pub seq_len: u64
+}
+
+pub struct FastaRecon {
+    pub recipe: Vec<u8>
+    pub contigs: Vec<FastaContigRec>
+    pub n_contigs: u32
+    pub contig_idx: u32
+    pub trailing_off: u64
+    pub trailing_len: u64
+    pub seq_pos: u64
+    pub line_pos: u64
+    pub outbuf: std.bytes.Bytes
+    pub content_sha: u64
+    pub orig_sha: u64
+    pub content_size: u64
+    pub orig_size: u64
+    pub to_stdout: bool
+}
+
+pub fn FastaRecon.new(recipe: Vec<u8>, to_stdout: bool) -> FastaRecon needs { ontzip.corpus.ffi.CorpusC } fails { ontzip.corpus.archive.CorpusError } {
+    let rv = recipe.view_of()
+    if rv.len() < 4 {
+        fail .Invalid { reason: "short fasta recipe" }
+    }
+    let n_contigs = ontzip.corpus.util.rd_u32(rv, 0)
+    let contigs = Vec.new<FastaContigRec>()
+    let pos: u64 = 4
+    for _ in 0..n_contigs.to_u64() {
+        if pos + 2 > rv.len() {
+            fail .Invalid { reason: "fasta recipe truncated" }
+        }
+        let hl = ontzip.corpus.util.rd_u16(rv, pos).to_u64()
+        pos += 2
+        if pos + hl + 10 > rv.len() {
+            fail .Invalid { reason: "fasta recipe truncated" }
+        }
+        let hoff = pos
+        pos += hl
+        let width = ontzip.corpus.util.rd_u16(rv, pos).to_u64()
+        let seq_len = ontzip.corpus.util.rd_u64(rv, pos + 2)
+        pos += 10
+        if width == 0 || seq_len == 0 {
+            fail .Invalid { reason: "bad fasta contig" }
+        }
+        contigs.push(FastaContigRec { header_off: hoff, header_len: hl, width: width, seq_len: seq_len })
+    }
+    if pos + 4 > rv.len() {
+        fail .Invalid { reason: "fasta recipe trailing truncated" }
+    }
+    let tl = ontzip.corpus.util.rd_u32(rv, pos).to_u64()
+    pos += 4
+    if pos + tl > rv.len() {
+        fail .Invalid { reason: "fasta recipe trailing truncated" }
+    }
+    FastaRecon {
+        recipe: recipe.clone(),
+        contigs: contigs,
+        n_contigs: n_contigs,
+        contig_idx: 0,
+        trailing_off: pos,
+        trailing_len: tl,
+        seq_pos: 0,
+        line_pos: 0,
+        outbuf: std.bytes.Bytes.with_capacity(1 << 20),
+        content_sha: ontzip.corpus.ffi.sha256_new(),
+        orig_sha: ontzip.corpus.ffi.sha256_new(),
+        content_size: 0,
+        orig_size: 0,
+        to_stdout: to_stdout,
+    }
+}
+
+pub fn FastaRecon.feed(mut g: FastaRecon, data: [u8], out_fd: std.os.Fd) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if data.len() == 0 {
+        return
+    }
+    ontzip.corpus.ffi.sha256_update(g.content_sha, data)
+    g.content_size += data.len()
+    let rv = g.recipe.view_of()
+    for i in 0..data.len() {
+        if g.contig_idx >= g.n_contigs {
+            fail .Invalid { reason: "fasta content overflow" }
+        }
+        let c = g.contigs[g.contig_idx]
+        if g.seq_pos == 0 && g.line_pos == 0 {
+            g.outbuf.push_bytes(rv[c.header_off..c.header_off + c.header_len])
+        }
+        g.outbuf.push_byte(data[i])
+        g.line_pos += 1
+        g.seq_pos += 1
+        if g.line_pos == c.width {
+            g.outbuf.push_byte(10)
+            g.line_pos = 0
+        }
+        if g.seq_pos == c.seq_len {
+            if g.line_pos != 0 {
+                g.outbuf.push_byte(10)
+                g.line_pos = 0
+            }
+            g.contig_idx += 1
+            g.seq_pos = 0
+        }
+        if g.outbuf.len() >= (1 << 20) {
+            emit(g.to_stdout, out_fd, g.outbuf.view_of())?
+            ontzip.corpus.ffi.sha256_update(g.orig_sha, g.outbuf.view_of())
+            g.orig_size += g.outbuf.len()
+            g.outbuf.clear()
+        }
+    }
+}
+
+pub fn FastaRecon.finish(mut g: FastaRecon, out_fd: std.os.Fd, m: ontzip.corpus.archive.Member) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if g.contig_idx != g.n_contigs || g.seq_pos != 0 {
+        fail .Invalid { reason: "fasta content length mismatch" }
+    }
+    let rv = g.recipe.view_of()
+    if g.trailing_len > 0 {
+        g.outbuf.push_bytes(rv[g.trailing_off..g.trailing_off + g.trailing_len])
+    }
+    if g.outbuf.len() > 0 {
+        emit(g.to_stdout, out_fd, g.outbuf.view_of())?
+        ontzip.corpus.ffi.sha256_update(g.orig_sha, g.outbuf.view_of())
+        g.orig_size += g.outbuf.len()
+        g.outbuf.clear()
+    }
+    let csha = ontzip.corpus.ffi.sha256_final(g.content_sha)
+    let osha = ontzip.corpus.ffi.sha256_final(g.orig_sha)
+    if !ontzip.corpus.util.eq32(csha, m.logical_sha256) {
+        fail .Mismatch { reason: "content sha mismatch: ${m.path}" }
+    }
+    if !ontzip.corpus.util.eq32(osha, m.sha256) {
+        fail .Mismatch { reason: "member sha mismatch: ${m.path}" }
+    }
+    if g.content_size != m.logical_size || g.orig_size != m.raw_size {
+        fail .Mismatch { reason: "size mismatch: ${m.path}" }
+    }
+}
+
+// ---------- member extraction ----------
+
+fn extract_raw_full(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let sh = ontzip.corpus.ffi.sha256_new()
+    let total: u64 = 0
+    for cid in m.chunk_ids {
+        chunk_buf.clear()
+        load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+        let data = chunk_buf.view_of()
+        ontzip.corpus.ffi.sha256_update(sh, data)
+        total += data.len()
+        emit(to_stdout, out_fd, data)?
+    }
+    let sha = ontzip.corpus.ffi.sha256_final(sh)
+    if !ontzip.corpus.util.eq32(sha, m.sha256) || !ontzip.corpus.util.eq32(sha, m.logical_sha256) {
+        fail .Mismatch { reason: "member sha mismatch: ${m.path}" }
+    }
+    if total != m.raw_size || total != m.logical_size {
+        fail .Mismatch { reason: "size mismatch: ${m.path}" }
+    }
+}
+
+fn write_container_to_file(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, path: str) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let wfd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move wfd)
+    let sh = ontzip.corpus.ffi.sha256_new()
+    let total: u64 = 0
+    for cid in m.chunk_ids {
+        chunk_buf.clear()
+        load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+        let data = chunk_buf.view_of()
+        ontzip.corpus.ffi.sha256_update(sh, data)
+        total += data.len()
+        std.sys.Fs.write_all(wfd, data)?
+    }
+    let sha = ontzip.corpus.ffi.sha256_final(sh)
+    if !ontzip.corpus.util.eq32(sha, m.chunk_sha256) {
+        fail .Mismatch { reason: "container sha mismatch: ${m.path}" }
+    }
+    if total != m.content_size {
+        fail .Mismatch { reason: "container size mismatch: ${m.path}" }
+    }
+}
+
+fn materialize_ref(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, ref_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let ri = match ontzip.corpus.archive.find_ref(a, m.ref_name) {
+        .Some(v) => v
+        .None => fail .Invalid { reason: "missing reference ${m.ref_name}" },
+    }
+    let re = a.refs[ri]
+    if m.needed_contigs.len() == 0 {
+        extract_member(fd, a, re.member_index, ref_path, threads)?
+        return
+    }
+    let wfd = std.sys.Fs.open(ref_path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move wfd)
+    for cn in m.needed_contigs {
+        let mut_ci: u64 = 0xFFFF_FFFF_FFFF_FFFF
+        for j in 0..re.contig_names.len() {
+            if re.contig_names[j] == cn {
+                mut_ci = j
+                break
+            }
+        }
+        if mut_ci == 0xFFFF_FFFF_FFFF_FFFF {
+            continue
+        }
+        let ci = mut_ci
+        let hdr = ">${cn}\n"
+        std.sys.Fs.write_all(wfd, std.bytes.of_str(hdr).view_of())?
+        let tmp_r = ontzip.corpus.archive.tmp_path("refr", ci)
+        defer ontzip.corpus.archive.remove_quiet(tmp_r)
+        let off = re.contig_off[ci]
+        let len = re.contig_len[ci]
+        extract_range(fd, a, re.member_index, tmp_r, off, off + len)?
+        let data = std.sys.Fs.read(tmp_r)?
+        std.sys.Fs.write_all(wfd, data.view_of())?
+    }
+}
+
+fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let cont_path = ontzip.corpus.archive.tmp_path("cont", mi.to_u64())
+    let dec_path = ontzip.corpus.archive.tmp_path("dec", mi.to_u64())
+    let ref_path = ontzip.corpus.archive.tmp_path("ref", mi.to_u64())
+    defer ontzip.corpus.archive.remove_quiet(cont_path)
+    defer ontzip.corpus.archive.remove_quiet(dec_path)
+    defer ontzip.corpus.archive.remove_quiet(ref_path)
+    write_container_to_file(fd, a, m, mut cache, mut chunk_buf, cont_path)?
+    let mut_ref = ""
+    let need_ref = m.codec_name == "bam" || m.codec_name == "bam2" || m.codec_name == "cram"
+    if need_ref && m.ref_name.len() > 0 {
+        materialize_ref(fd, a, m, ref_path, threads)?
+        mut_ref = ref_path.clone()
+    }
+    let dopts = ontzip.platform.api.DecodeOptions {
+        threads: if threads == 0 { 4 } else { threads },
+        ref: mut_ref.clone(),
+    }
+    let dec_ok = try {
+        ontzip.platform.api.decode_file(cont_path, dec_path, dopts)?
+        true
+    } catch {
+        std.sys.IoError { .. } => fail .Invalid { reason: "decode I/O error for ${m.path}" },
+        ontzip.codec.CodecError.Unsupported { .. } => fail .Unsupported { reason: "decode unsupported for ${m.path}" },
+        ontzip.codec.CodecError.Invalid { reason } => fail .Invalid { reason: "decode failed for ${m.path}: ${reason}" },
+        ontzip.codec.CodecError.Truncated => fail .Invalid { reason: "decode truncated for ${m.path}" },
+        ontzip.codec.CodecError.TooLarge => fail .Invalid { reason: "decode too large for ${m.path}" },
+        ontzip.codec.CodecError.ChecksumMismatch => fail .Mismatch { reason: "decode checksum mismatch for ${m.path}" },
+        ontzip.codec.CodecError.BadMagic => fail .Invalid { reason: "decode bad magic for ${m.path}" },
+        ontzip.codec.CodecError.BadVersion { .. } => fail .Invalid { reason: "decode bad version for ${m.path}" },
+        ontzip.codec.CodecError.BadHeader { .. } => fail .Invalid { reason: "decode bad header for ${m.path}" },
+        ontzip.io.UsageError { msg } => fail .Invalid { reason: "decode rejected for ${m.path}: ${msg}" },
+    }
+    let _ = dec_ok
+    let dfd = std.sys.Fs.open(dec_path, .Read)?
+    defer std.sys.Fs.close_quiet(move dfd)
+    let buf = std.bytes.Bytes.with_capacity(1 << 20)
+    if m.outer_recipe == 0 {
+        let sh = ontzip.corpus.ffi.sha256_new()
+        let total: u64 = 0
+        loop {
+            buf.clear()
+            let n = std.sys.Fs.read_some(dfd, mut buf)?
+            if n == 0 {
+                break
+            }
+            let data = buf.view_of()
+            ontzip.corpus.ffi.sha256_update(sh, data)
+            total += n
+            emit(to_stdout, out_fd, data)?
+        }
+        let sha = ontzip.corpus.ffi.sha256_final(sh)
+        if !ontzip.corpus.util.eq32(sha, m.sha256) || !ontzip.corpus.util.eq32(sha, m.logical_sha256) {
+            fail .Mismatch { reason: "member sha mismatch: ${m.path}" }
+        }
+        if total != m.raw_size || total != m.logical_size {
+            fail .Mismatch { reason: "size mismatch: ${m.path}" }
+        }
+    } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_GZIP {
+        let recon = GzipRecon.new(m.recipe, to_stdout, out_fd)?
+        loop {
+            buf.clear()
+            let n = std.sys.Fs.read_some(dfd, mut buf)?
+            if n == 0 {
+                break
+            }
+            recon.feed(buf.view_of(), out_fd)?
+        }
+        recon.finish(out_fd, m)?
+    } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_BGZF {
+        let recon = BgzfRecon.new(m.recipe, to_stdout)?
+        loop {
+            buf.clear()
+            let n = std.sys.Fs.read_some(dfd, mut buf)?
+            if n == 0 {
+                break
+            }
+            recon.feed(buf.view_of(), out_fd)?
+        }
+        recon.finish(out_fd, m)?
+    } else {
+        fail .Unsupported { reason: "unsupported outer recipe for ONTZ member ${m.path}" }
+    }
+}
+
+pub fn extract_member(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if mi >= a.n_members {
+        fail .Invalid { reason: "member index out of range" }
+    }
+    let m = a.members[mi]
+    let to_stdout = out_path == "-"
+    let out_fd = if to_stdout {
+        std.sys.Fs.open("/dev/null", .Truncate)?
+    } else {
+        std.sys.Fs.open(out_path, .Truncate)?
+    }
+    defer std.sys.Fs.close_quiet(move out_fd)
+    let cache = BlockCache.new()
+    let chunk_buf = std.bytes.Bytes.with_capacity(131072)
+    if m.content_codec == ontzip.corpus.archive.CODEC_CHUNKS {
+        if m.outer_recipe == 0 {
+            extract_raw_full(fd, a, m, mut cache, mut chunk_buf, to_stdout, out_fd)?
+        } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_GZIP {
+            let recon = GzipRecon.new(m.recipe, to_stdout, out_fd)?
+            for cid in m.chunk_ids {
+                chunk_buf.clear()
+                load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+                recon.feed(chunk_buf.view_of(), out_fd)?
+            }
+            recon.finish(out_fd, m)?
+        } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_BGZF {
+            let recon = BgzfRecon.new(m.recipe, to_stdout)?
+            for cid in m.chunk_ids {
+                chunk_buf.clear()
+                load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+                recon.feed(chunk_buf.view_of(), out_fd)?
+            }
+            recon.finish(out_fd, m)?
+        } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_FASTA {
+            let recon = FastaRecon.new(m.recipe, to_stdout)?
+            for cid in m.chunk_ids {
+                chunk_buf.clear()
+                load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+                recon.feed(chunk_buf.view_of(), out_fd)?
+            }
+            recon.finish(out_fd, m)?
+        } else {
+            fail .Unsupported { reason: "unknown outer recipe" }
+        }
+    } else {
+        extract_ontz(fd, a, mi, m, mut cache, mut chunk_buf, to_stdout, out_fd, threads)?
+    }
+}
+
+// ---------- partial extraction ----------
+
+fn advance_cursor(a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, mut cidx: u64, mut coff: u64, skip_in: u64) -> (u64, u64) {
+    let skip = skip_in
+    while skip > 0 {
+        if cidx >= m.chunk_ids.len() {
+            return (cidx, coff)
+        }
+        let clen = ontzip.corpus.archive.chunk_raw_len(a, m.chunk_ids[cidx])
+        let avail = clen - coff
+        if skip < avail {
+            coff += skip
+            skip = 0
+        } else {
+            skip -= avail
+            cidx += 1
+            coff = 0
+        }
+    }
+    (cidx, coff)
+}
+
+fn fasta_contig_file_size(c: FastaContigRec) -> u64 {
+    let full = c.seq_len / c.width
+    let rem = c.seq_len % c.width
+    let lines = full * (c.width + 1) + if rem > 0 { rem + 1 } else { 0 }
+    c.header_len + lines
+}
+
+fn fasta_line_col(c: FastaContigRec, rel: u64) -> (u64, u64) {
+    let full = c.seq_len / c.width
+    let full_bytes = full * (c.width + 1)
+    if rel < full_bytes {
+        (rel / (c.width + 1), rel % (c.width + 1))
+    } else {
+        (full, rel - full_bytes)
+    }
+}
+
+fn fasta_seq_index(c: FastaContigRec, f: u64) -> u64 {
+    if f < c.header_len {
+        return 0
+    }
+    let rel = f - c.header_len
+    let (line, col) = fasta_line_col(c, rel)
+    let full = c.seq_len / c.width
+    let rem = c.seq_len % c.width
+    let lw = if line < full { c.width } else if rem > 0 { rem } else { c.width }
+    let idx = if col < lw { line * c.width + col } else { (line + 1) * c.width }
+    if idx > c.seq_len { c.seq_len } else { idx }
+}
+
+fn fasta_seq_end(c: FastaContigRec, f: u64) -> u64 {
+    if f < c.header_len {
+        return 0
+    }
+    let rel = f - c.header_len
+    let (line, col) = fasta_line_col(c, rel)
+    let full = c.seq_len / c.width
+    let rem = c.seq_len % c.width
+    let lw = if line < full { c.width } else if rem > 0 { rem } else { c.width }
+    let idx = if col < lw { line * c.width + col + 1 } else { (line + 1) * c.width }
+    if idx > c.seq_len { c.seq_len } else { idx }
+}
+
+pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, start: u64, end_in: u64) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if mi >= a.n_members {
+        fail .Invalid { reason: "member index out of range" }
+    }
+    let m = a.members[mi]
+    let end = if end_in > m.raw_size { m.raw_size } else { end_in }
+    if start > end {
+        fail .Invalid { reason: "bad range" }
+    }
+    let to_stdout = out_path == "-"
+    let out_fd = if to_stdout {
+        std.sys.Fs.open("/dev/null", .Truncate)?
+    } else {
+        std.sys.Fs.open(out_path, .Truncate)?
+    }
+    defer std.sys.Fs.close_quiet(move out_fd)
+    let cache = BlockCache.new()
+    let chunk_buf = std.bytes.Bytes.with_capacity(131072)
+    if m.content_codec != ontzip.corpus.archive.CODEC_CHUNKS {
+        fail .Unsupported { reason: "range extraction not supported for ONTZ members" }
+    }
+    if m.outer_recipe == 0 {
+        let coff: u64 = 0
+        for cid in m.chunk_ids {
+            let clen = ontzip.corpus.archive.chunk_raw_len(a, cid)
+            if coff + clen <= start {
+                coff += clen
+                continue
+            }
+            if coff >= end {
+                break
+            }
+            chunk_buf.clear()
+            load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+            let lo = if start > coff { start - coff } else { 0 }
+            let hi = if end < coff + clen { end - coff } else { clen }
+            emit(to_stdout, out_fd, chunk_buf.view_of()[lo..hi])?
+            coff += clen
+        }
+        return
+    }
+    if m.outer_recipe == ontzip.corpus.recipe.RECIPE_FASTA {
+        let recon = FastaRecon.new(m.recipe, to_stdout)?
+        let rv = recon.recipe.view_of()
+        let foff: u64 = 0
+        let seq_base: u64 = 0
+        let outbuf = std.bytes.Bytes.with_capacity(1 << 20)
+        for ci in 0..recon.n_contigs.to_u64() {
+            let c = recon.contigs[ci]
+            let csize = fasta_contig_file_size(c)
+            let cstart = foff
+            let cend = foff + csize
+            foff = cend
+            let cseq_base = seq_base
+            seq_base += c.seq_len
+            if cend <= start || cstart >= end {
+                continue
+            }
+            let lo = if start > cstart { start - cstart } else { 0 }
+            let hi = if end < cend { end - cstart } else { csize }
+            let seq_lo = fasta_seq_index(c, lo)
+            let seq_hi = fasta_seq_end(c, hi - 1)
+            let abs_lo = cseq_base + seq_lo
+            let abs_hi = cseq_base + seq_hi
+            let seqbuf = std.bytes.Bytes.with_capacity(seq_hi - seq_lo + 65536)
+            if seq_hi > seq_lo {
+                let coff: u64 = 0
+                for cid in m.chunk_ids {
+                    let clen = ontzip.corpus.archive.chunk_raw_len(a, cid)
+                    let ce = coff + clen
+                    if ce <= abs_lo {
+                        coff = ce
+                        continue
+                    }
+                    if coff >= abs_hi {
+                        break
+                    }
+                    chunk_buf.clear()
+                    load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+                    let from = if abs_lo > coff { abs_lo - coff } else { 0 }
+                    let to = if abs_hi < ce { abs_hi - coff } else { clen }
+                    seqbuf.push_bytes(chunk_buf.view_of()[from..to])
+                    coff = ce
+                }
+            }
+            for f in lo..hi {
+                let b: u8 = if f < c.header_len {
+                    rv[c.header_off + f]
+                } else {
+                    let rel = f - c.header_len
+                    let (line, col) = fasta_line_col(c, rel)
+                    let full = c.seq_len / c.width
+                    let rem = c.seq_len % c.width
+                    let lw = if line < full { c.width } else if rem > 0 { rem } else { c.width }
+                    if col == lw {
+                        10
+                    } else {
+                        let si = line * c.width + col
+                        seqbuf.view_of()[si - seq_lo]
+                    }
+                }
+                outbuf.push_byte(b)
+                if outbuf.len() >= (1 << 20) {
+                    emit(to_stdout, out_fd, outbuf.view_of())?
+                    outbuf.clear()
+                }
+            }
+        }
+        if recon.trailing_len > 0 {
+            let tstart = foff
+            let tend = foff + recon.trailing_len
+            if start < tend && end > tstart {
+                let lo = if start > tstart { start - tstart } else { 0 }
+                let hi = if end < tend { end - tstart } else { recon.trailing_len }
+                emit(to_stdout, out_fd, rv[recon.trailing_off + lo..recon.trailing_off + hi])?
+            }
+        }
+        if outbuf.len() > 0 {
+            emit(to_stdout, out_fd, outbuf.view_of())?
+            outbuf.clear()
+        }
+        return
+    }
+    if m.outer_recipe != ontzip.corpus.recipe.RECIPE_BGZF {
+        fail .Unsupported { reason: "range extraction not supported for this recipe" }
+    }
+    let rv = m.recipe.view_of()
+    if rv.len() < 6 {
+        fail .Invalid { reason: "short bgzf recipe" }
+    }
+    let tlen = ontzip.corpus.util.rd_u16(rv, 0).to_u64()
+    let template = Vec.with_capacity<u8>(tlen)
+    for i in 0..tlen {
+        template.push(rv[2 + i])
+    }
+    let pos: u64 = 2 + tlen
+    let n_blocks = ontzip.corpus.util.rd_u32(rv, pos)
+    pos += 4
+    let block_off: u64 = 0
+    let cidx: u64 = 0
+    let coff: u64 = 0
+    let rawbuf = std.bytes.Bytes.with_capacity(131072)
+    let cbuf = Vec.filled<u8>(131072, 0)
+    let block_out = std.bytes.Bytes.with_capacity(131072)
+    for _ in 0..n_blocks.to_u64() {
+        if pos + 12 > rv.len() {
+            fail .Invalid { reason: "bgzf recipe truncated" }
+        }
+        let raw_len = ontzip.corpus.util.rd_u32(rv, pos).to_u64()
+        let comp_len = ontzip.corpus.util.rd_u32(rv, pos + 4).to_u64()
+        let comp_id = rv[pos + 8]
+        let level = rv[pos + 9]
+        pos += 12
+        let exc_off = pos
+        if comp_id == ontzip.corpus.recipe.COMP_EXC {
+            pos += comp_len
+        }
+        let block_size = comp_len + 26
+        if block_off + block_size <= start {
+            let (nc, no) = advance_cursor(a, m, mut cidx, mut coff, raw_len)
+            cidx = nc
+            coff = no
+            block_off += block_size
+            continue
+        }
+        if block_off >= end {
+            break
+        }
+        rawbuf.clear()
+        let need = raw_len
+        while need > 0 {
+            if cidx >= m.chunk_ids.len() {
+                fail .Invalid { reason: "content underflow" }
+            }
+            let cid = m.chunk_ids[cidx]
+            let clen = ontzip.corpus.archive.chunk_raw_len(a, cid)
+            let avail = clen - coff
+            let take = if avail < need { avail } else { need }
+            chunk_buf.clear()
+            load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+            rawbuf.push_bytes(chunk_buf.view_of()[coff..coff + take])
+            coff += take
+            need -= take
+            if coff == clen {
+                cidx += 1
+                coff = 0
+            }
+        }
+        if comp_id == ontzip.corpus.recipe.COMP_EXC {
+            let payload = rv[exc_off..exc_off + comp_len]
+            ontzip.corpus.recipe.build_bgzf_block(template.view_of(), payload, rawbuf.view_of(), mut block_out)
+        } else {
+            let n = ontzip.corpus.recipe.compress_block(comp_id, level, rawbuf.view_of(), mut cbuf)
+            if n < 0 || n.to_u64() != comp_len {
+                fail .Invalid { reason: "bgzf recompress length mismatch" }
+            }
+            let payload = cbuf.view_of()[0..comp_len]
+            ontzip.corpus.recipe.build_bgzf_block(template.view_of(), payload, rawbuf.view_of(), mut block_out)
+        }
+        let bstart = block_off
+        let bend = block_off + block_size
+        let lo = if start > bstart { start - bstart } else { 0 }
+        let hi = if end < bend { end - bstart } else { block_size }
+        emit(to_stdout, out_fd, block_out.view_of()[lo..hi])?
+        block_out.clear()
+        block_off += block_size
+    }
+}
+
+// ---------- verify all ----------
+
+pub fn verify_all(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, threads: u64) -> u32 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+    let fails: u32 = 0
+    for i in 0..a.members.len() {
+        let m = a.members[i]
+        let ok = try {
+            extract_member(fd, a, i.to_u32(), "/dev/null", threads)?
+            true
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("FAIL ${m.path}: I/O error")
+                false
+            }
+            ontzip.corpus.archive.CorpusError.Invalid { reason } => {
+                std.sys.Stdio.eprintln("FAIL ${m.path}: ${reason}")
+                false
+            }
+            ontzip.corpus.archive.CorpusError.Mismatch { reason } => {
+                std.sys.Stdio.eprintln("FAIL ${m.path}: ${reason}")
+                false
+            }
+            ontzip.corpus.archive.CorpusError.Unsupported { reason } => {
+                std.sys.Stdio.eprintln("FAIL ${m.path}: ${reason}")
+                false
+            }
+        }
+        if ok {
+            std.sys.Stdio.write_out("OK ${m.path} sha256=${ontzip.corpus.util.hex32(m.sha256)}\n") ?? ()
+        } else {
+            fails += 1
+        }
+    }
+    fails
+}

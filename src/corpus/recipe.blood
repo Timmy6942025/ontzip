@@ -1,0 +1,339 @@
+namespace ontzip.corpus.recipe
+
+pub const RECIPE_NONE: u8 = 0
+pub const RECIPE_GZIP: u8 = 1
+pub const RECIPE_BGZF: u8 = 2
+pub const RECIPE_FASTA: u8 = 3
+
+pub const COMP_ZLIB: u8 = 0
+pub const COMP_LD: u8 = 1
+pub const COMP_EXC: u8 = 2
+
+@derive(Copy)
+pub struct BgzfBlock {
+    pub bsize: u64,
+    pub hlen: u64,
+    pub payload_off: u64,
+    pub payload_len: u64,
+    pub raw_len: u64,
+}
+
+pub fn is_gzip(d: [u8]) -> bool {
+    d.len() >= 18 && d[0] == 0x1f && d[1] == 0x8b && d[2] == 8
+}
+
+pub fn gzip_header_len(d: [u8]) -> Option<u64> {
+    if d.len() < 18 || d[0] != 0x1f || d[1] != 0x8b || d[2] != 8 {
+        return .None
+    }
+    let flg = d[3]
+    let pos: u64 = 10
+    if (flg & 4) != 0 {
+        if pos + 2 > d.len() {
+            return .None
+        }
+        let xlen = ontzip.corpus.util.rd_u16(d, pos).to_u64()
+        pos += 2 + xlen
+    }
+    if (flg & 8) != 0 {
+        while pos < d.len() && d[pos] != 0 {
+            pos += 1
+        }
+        pos += 1
+    }
+    if (flg & 16) != 0 {
+        while pos < d.len() && d[pos] != 0 {
+            pos += 1
+        }
+        pos += 1
+    }
+    if (flg & 2) != 0 {
+        pos += 2
+    }
+    if pos + 8 > d.len() {
+        return .None
+    }
+    .Some(pos)
+}
+
+pub fn bgzf_block_at(d: [u8], pos: u64) -> Option<BgzfBlock> {
+    if pos + 18 > d.len() {
+        return .None
+    }
+    if d[pos] != 0x1f || d[pos + 1] != 0x8b || d[pos + 2] != 8 {
+        return .None
+    }
+    let flg = d[pos + 3]
+    if (flg & 4) == 0 {
+        return .None
+    }
+    let xlen = ontzip.corpus.util.rd_u16(d, pos + 10).to_u64()
+    if pos + 12 + xlen > d.len() {
+        return .None
+    }
+    let ex_start = pos + 12
+    let ex_end = ex_start + xlen
+    let i = ex_start
+    let bsize: u64 = 0
+    let found = false
+    while i + 4 <= ex_end {
+        let si1 = d[i]
+        let si2 = d[i + 1]
+        let slen = ontzip.corpus.util.rd_u16(d, i + 2).to_u64()
+        if si1 == 'B' && si2 == 'C' && slen == 2 && i + 6 <= ex_end {
+            bsize = ontzip.corpus.util.rd_u16(d, i + 4).to_u64() + 1
+            found = true
+            break
+        }
+        i += 4 + slen
+    }
+    if !found {
+        return .None
+    }
+    let hlen = 12 + xlen
+    if bsize < hlen + 8 || pos + bsize > d.len() {
+        return .None
+    }
+    let raw_len = ontzip.corpus.util.rd_u32(d, pos + bsize - 4).to_u64()
+    .Some(BgzfBlock {
+        bsize: bsize,
+        hlen: hlen,
+        payload_off: pos + hlen,
+        payload_len: bsize - hlen - 8,
+        raw_len: raw_len,
+    })
+}
+
+pub fn is_bgzf(d: [u8]) -> bool {
+    if !is_gzip(d) {
+        return false
+    }
+    if bgzf_block_at(d, 0) is .Some(_) {
+        true
+    } else {
+        false
+    }
+}
+
+fn try_comp(comp_id: u8, level: u8, raw: [u8], orig: [u8], mut out: Vec<u8>) -> bool needs { ontzip.corpus.ffi.CorpusC } {
+    let n = if comp_id == COMP_LD {
+        ontzip.corpus.ffi.deflate_raw_ld(level.to_i32(), raw, mut out)
+    } else {
+        ontzip.corpus.ffi.deflate_raw_zlib(level.to_i32(), raw, mut out)
+    }
+    if n <= 0 {
+        return false
+    }
+    let nn = n.to_u64()
+    nn == orig.len() && std.bytes.eq(out.view_of()[0..nn], orig)
+}
+
+/// Try candidate compressors for a BGZF payload. preferred: 0=ld6, 1=ld7, 2=zlib6.
+/// Returns (comp_id, level, new_preferred) or (COMP_EXC, 0, preferred).
+pub fn choose_comp(raw: [u8], orig: [u8], preferred: u8) -> (u8, u8, u8) needs { ontzip.corpus.ffi.CorpusC } {
+    let cap = raw.len() + 1024
+    let out = Vec.filled<u8>(cap, 0)
+    let order = if preferred == 1 {
+        [1u8, 0u8, 2u8, 3u8]
+    } else if preferred == 2 {
+        [2u8, 3u8, 0u8, 1u8]
+    } else {
+        [0u8, 1u8, 2u8, 3u8]
+    }
+    for k in 0..4 {
+        let c = order[k]
+        let cid: u8 = if c == 0 || c == 1 { COMP_LD } else { COMP_ZLIB }
+        let lvl: u8 = if c == 0 || c == 2 { 6 } else if c == 1 { 7 } else { 9 }
+        if try_comp(cid, lvl, raw, orig, mut out) {
+            return (cid, lvl, c)
+        }
+    }
+    (COMP_EXC, 0, preferred)
+}
+
+pub fn compress_block(comp_id: u8, level: u8, raw: [u8], mut out: Vec<u8>) -> i64 needs { ontzip.corpus.ffi.CorpusC } {
+    if comp_id == COMP_LD {
+        ontzip.corpus.ffi.deflate_raw_ld(level.to_i32(), raw, mut out)
+    } else {
+        ontzip.corpus.ffi.deflate_raw_zlib(level.to_i32(), raw, mut out)
+    }
+}
+
+pub fn build_bgzf_block(template: [u8], payload: [u8], raw: [u8], mut out: std.bytes.Bytes) needs { ontzip.corpus.ffi.CorpusC } {
+    out.push_bytes(template[0..16])
+    let bsize = payload.len() + 25
+    out.push_u16_le(bsize.to_u16())
+    out.push_bytes(payload)
+    let crc = ontzip.corpus.ffi.crc32(0, raw)
+    out.push_u32_le(crc)
+    out.push_u32_le(raw.len().to_u32())
+}
+
+pub fn gzip_detect(data: [u8]) -> Option<(u8, u64)> needs { ontzip.corpus.ffi.CorpusC } {
+    if !is_gzip(data) {
+        return .None
+    }
+    if is_bgzf(data) {
+        return .None
+    }
+    let hl = match gzip_header_len(data) {
+        .Some(v) => v
+        .None => return .None,
+    }
+    let r6 = ontzip.corpus.ffi.gzip_recompress_match(data, 6)
+    if r6 == 1 {
+        return .Some((6, hl))
+    }
+    let r9 = ontzip.corpus.ffi.gzip_recompress_match(data, 9)
+    if r9 == 1 {
+        return .Some((9, hl))
+    }
+    let r1 = ontzip.corpus.ffi.gzip_recompress_match(data, 1)
+    if r1 == 1 {
+        return .Some((1, hl))
+    }
+    .None
+}
+
+// ---------- FASTA recipe (sequence-only content + line-wrap/header recipe) ----------
+
+@derive(Copy)
+pub struct FastaContig {
+    pub header_off: u64
+    pub header_len: u64
+    pub width: u64
+    pub seq_len: u64
+}
+
+pub struct FastaParsed {
+    pub recipe: Vec<u8>
+    pub contigs: Vec<FastaContig>
+    pub trailing_off: u64
+    pub trailing_len: u64
+    pub seq_total: u64
+}
+
+pub fn is_fasta(d: [u8]) -> bool {
+    d.len() >= 4 && d[0] == '>'
+}
+
+/// Parse a regular LF-terminated FASTA file into a recipe that reconstructs the
+/// exact original bytes from sequence-only content. Returns None for anything
+/// irregular (CRLF, blank lines between contigs, ragged line widths, binary).
+pub fn parse_fasta_recipe(data: [u8]) -> Option<FastaParsed> {
+    let n = data.len()
+    if n < 4 || data[0] != '>' || data[n - 1] != '\n' {
+        return .None
+    }
+    let contigs = Vec.new<FastaContig>()
+    let pos: u64 = 0
+    let cur_header_off: u64 = 0
+    let cur_header_len: u64 = 0
+    let cur_width: u64 = 0
+    let cur_seq_len: u64 = 0
+    let cur_lines: u64 = 0
+    let cur_last_len: u64 = 0
+    let in_contig = false
+    let trailing_off: u64 = n
+    let trailing_len: u64 = 0
+    while pos < n {
+        let nl = pos
+        while nl < n && data[nl] != '\n' {
+            nl += 1
+        }
+        if nl >= n {
+            return .None
+        }
+        let llen = nl - pos
+        if llen > 0 && data[pos] == '>' {
+            if in_contig {
+                if cur_seq_len == 0 || cur_last_len == 0 || cur_last_len > cur_width {
+                    return .None
+                }
+                contigs.push(FastaContig { header_off: cur_header_off, header_len: cur_header_len, width: cur_width, seq_len: cur_seq_len })
+            }
+            for i in 0..llen {
+                let b = data[pos + i]
+                if b < 0x20 || b > 0x7e {
+                    return .None
+                }
+            }
+            cur_header_off = pos
+            cur_header_len = llen + 1
+            cur_width = 0
+            cur_seq_len = 0
+            cur_lines = 0
+            cur_last_len = 0
+            in_contig = true
+        } else if llen == 0 {
+            if !in_contig || cur_seq_len == 0 {
+                return .None
+            }
+            let rest = pos
+            let ok = true
+            while rest < n {
+                if data[rest] != '\n' {
+                    ok = false
+                    break
+                }
+                rest += 1
+            }
+            if !ok {
+                return .None
+            }
+            trailing_off = pos
+            trailing_len = n - pos
+            break
+        } else {
+            if !in_contig {
+                return .None
+            }
+            for i in 0..llen {
+                let b = data[pos + i]
+                if b < 0x21 || b > 0x7e {
+                    return .None
+                }
+            }
+            if cur_lines == 0 {
+                cur_width = llen
+            } else {
+                if cur_last_len != cur_width || llen > cur_width {
+                    return .None
+                }
+            }
+            cur_seq_len += llen
+            cur_lines += 1
+            cur_last_len = llen
+        }
+        pos = nl + 1
+    }
+    if !in_contig || cur_seq_len == 0 || cur_last_len == 0 || cur_last_len > cur_width {
+        return .None
+    }
+    contigs.push(FastaContig { header_off: cur_header_off, header_len: cur_header_len, width: cur_width, seq_len: cur_seq_len })
+    let r = std.bytes.Bytes.with_capacity(1 << 16)
+    r.push_u32_le(contigs.len().to_u32())
+    let seq_total: u64 = 0
+    for i in 0..contigs.len() {
+        let c = contigs[i]
+        if c.header_len > 65535 || c.width > 65535 {
+            return .None
+        }
+        r.push_u16_le(c.header_len.to_u16())
+        r.push_bytes(data[c.header_off..c.header_off + c.header_len])
+        r.push_u16_le(c.width.to_u16())
+        r.push_u64_le(c.seq_len)
+        seq_total += c.seq_len
+    }
+    r.push_u32_le(trailing_len.to_u32())
+    if trailing_len > 0 {
+        r.push_bytes(data[trailing_off..trailing_off + trailing_len])
+    }
+    .Some(FastaParsed {
+        recipe: std.bytes.Bytes.into_vec(move r),
+        contigs: contigs,
+        trailing_off: trailing_off,
+        trailing_len: trailing_len,
+        seq_total: seq_total,
+    })
+}

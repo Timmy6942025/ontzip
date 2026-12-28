@@ -75,7 +75,7 @@ priv fn read_file(path: str) -> std.bytes.Bytes needs { std.sys.Fs } {
 }
 
 test "fastq-nn round-trip and container layout" {
-    provide { std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let raw = make_fastq(24, 12345, 35, 40)
         let opts = ontzip.platform.api.EncodeOptions.default()
         opts.codec = ontzip.codec.CODEC_FASTQ_NN
@@ -117,7 +117,7 @@ test "fastq-nn round-trip and container layout" {
 }
 
 test "fastq-nn model override" {
-    provide { std.sys.SystemFs, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.SystemFs, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let raw = make_fastq(12, 777, 35, 45)
         let model = ontzip.fastq.nn.load_model("models/zymo_h320.bin")?
         assert model.len() > 100_000
@@ -133,7 +133,7 @@ test "fastq-nn model override" {
 }
 
 test "fastq-nn alphabet mismatch rejected" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let raw = make_fastq(4, 99, 35, 40)
         let bad = raw.clone()
         bad.set(bad.len() - 2, 'z')
@@ -150,7 +150,7 @@ test "fastq-nn alphabet mismatch rejected" {
 }
 
 test "fastq-nn malformed fastq rejected" {
-    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let opts = ontzip.platform.api.EncodeOptions.default()
         opts.codec = ontzip.codec.CODEC_FASTQ_NN
         let cases = [
@@ -173,7 +173,7 @@ test "fastq-nn malformed fastq rejected" {
 }
 
 test "fastq-nn corruption and truncation detected" {
-    provide { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let raw = make_fastq(8, 4242, 35, 40)
         let opts = ontzip.platform.api.EncodeOptions.default()
         opts.codec = ontzip.codec.CODEC_FASTQ_NN
@@ -200,7 +200,7 @@ test "fastq-nn corruption and truncation detected" {
 }
 
 test "fastq-nn platform info verify and index rejection" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-fastq-nn") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let raw = make_fastq(6, 5150, 35, 40)

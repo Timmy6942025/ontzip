@@ -74,7 +74,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 git clone https://github.com/Timmy6942025/ontzip.git && cd ontzip
 blood build                      # -> build/ontzip
 make check                       # blood check + blood lint (0 findings)
-make test                        # blood test: 234/234
+make test                        # blood test: 257/257
 make selftest                    # ./build/ontzip selftest: 33/33
 make linux                       # -> build/ontzip-linux (static x86-64 ELF)
 ```
@@ -123,6 +123,20 @@ gzip -dc corpora/gm24631_271.fastq.gz \
 ./build/ontzip get-record /tmp/sig.ontz 0 /tmp/read0.ontr
 ./build/ontzip recover /tmp/sig.ontz /tmp/recovered.ontr --rebuild
 ./build/ontzip bam2sam --ref corpora/wave2/demo.fasta corpora/wave2/demo.bam - | shasum -a 256
+
+# Platform v2: .oidx v2 region/record/read access, PQT0 table routing, streaming bench
+./build/ontzip index build /tmp/sig.ontz --index full --json
+./build/ontzip get-region /tmp/bam.ontz chr20 100000 110000 /tmp/region.bin --ref corpora/wave2/chr20.fna
+./build/ontzip get-read /tmp/pod5.ontz <uuid> /tmp/read.bin
+./build/ontzip enc --codec auto corpora/wave2/happy_200k.pqt0 /tmp/happy.pqtz --json
+./build/ontzip dec /tmp/happy.pqtz /tmp/happy.pqt0 --json
+
+# ONTC corpus archive: many files, CDC dedup, recipes, in-process ONTZ codecs
+./build/ontzip corpus create manifest.tsv /tmp/corpus.ontc --threads 4
+./build/ontzip corpus info /tmp/corpus.ontc
+./build/ontzip corpus verify /tmp/corpus.ontc --threads 4
+./build/ontzip corpus extract /tmp/corpus.ontc path/to/member - | shasum -a 256
+./build/ontzip corpus range /tmp/corpus.ontc path/to/member 1000000 1000000 /tmp/part.bin
 ```
 
 CLI summary (full reference in [docs/USAGE.md](docs/USAGE.md)):
@@ -135,18 +149,25 @@ ontzip info  [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>
 ontzip verify [--json] [--ref <ref.fa>] <file>
 ontzip profiles [--json]
 ontzip codecs [--json]
-ontzip index build <container> [sidecar] [--ref <ref.fa>] [--json]
+ontzip index build <container> [sidecar] [--ref <ref.fa>] [--checkpoints N] [--index full|coarse|none] [--json]
 ontzip index show <sidecar> [--json]
-ontzip get-block <container> <seq> [out] [--ref <ref.fa>]
-ontzip get-range <container> <offset> <length> [out] [--ref <ref.fa>]
+ontzip get-block <container> <seq> [out] [--index <sidecar>] [--ref <ref.fa>]
+ontzip get-range <container> <offset> <length> [out] [--index <sidecar>] [--ref <ref.fa>]
 ontzip get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>]
 ontzip get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>]
+ontzip get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>]
 ontzip recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]
 ontzip bam2sam [in] [out] [--ref <ref.fa>]
 ontzip bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--breakdown] [file]
-ontzip bench-random <container> [--samples N] [--seed N] [--range-len N] [--ref <ref.fa>] [--json]
+ontzip bench-random <container> [--samples N] [--seed N] [--range-len N] [--index <sidecar>] [--ref <ref.fa>] [--json]
 ontzip bench-recovery <container> [--ref <ref.fa>] [--json]
 ontzip table enc|dec [--mode auto|columnar|fastq] [in] [out]
+ontzip corpus create <manifest.tsv|files...> <out.ontc> [--block-size N] [--level N] [--min-chunk N] [--max-chunk N] [--mask-bits N] [--codec-block-size N] [--threads N]
+ontzip corpus info|list|verify <archive.ontc>
+ontzip corpus extract <archive.ontc> <member> [out|-] [--threads N]
+ontzip corpus range <archive.ontc> <member> <offset> <len> <out>
+ontzip corpus ref <archive.ontc> <ref-name> <out> [--threads N]
+ontzip corpus selftest
 ontzip selftest
 ontzip pod5-to-ontr <in.pod5> <out.ontr> [--stride N] [--limit N]
 ontzip --help | -h | help
@@ -239,12 +260,15 @@ src/                  Blood sources: container, streaming pipeline, CLI, codecs
   slow5/              SLOW5/BLOW5 (B5Z2/B5Z3) codec, container/bench
   table/              PQT1 Parquet table codec
   pod5/               POD5 reader + native POD5 container (P5MD/P5SG/P5FB)
-  platform/           profiles, registry, info JSON, index/random access, recovery, verify,
-                      interop (bam2sam, pod5-to-ontr), atomic output, CLI commands
+  platform/           profiles, registry, info JSON, index/random access (.oidx v2), recovery,
+                      verify, interop (bam2sam, pod5-to-ontr), streaming bench, atomic output,
+                      CLI commands
+  corpus/             ONTC v1 corpus archive: CDC chunk store, zstd blocks, gzip/BGZF/FASTA
+                      recipes, reference store, in-process ONTZ member encode/decode, CLI
   ffi/                thin C11 shims (POD5 reader, zstd, zstd 1.5.0 legacy VBZ, scm_kernel v3,
                       bamz2, fqz6_qual.c + model/featstate/rc/fqz6_model.h, sf_codec/sf_api,
                       fast5_v2.c, slow5_v2.c, h5scan.c, h5scan_fast5_adapter.c, sf_block_impl.c,
-                      vbz_wrap145.c, vbz_wrap148.c, zstd145_lib.c, zstd148_lib.c)
+                      vbz_wrap145.c, vbz_wrap148.c, zstd145_lib.c, zstd148_lib.c, corpus_ffi.c)
                       + src/cram C sources
 models/               FQZ6 int8 model files (gm_h320c.bin default, zymo_h320.bin, 16s_h320.bin)
 tests/                unit, property, model, fuzz, container, codec edge cases
@@ -258,6 +282,7 @@ third_party/zstd-1.5.0/  vendored zstd 1.5.0 compression side (symbol-prefixed z
 third_party/zstd-1.4.5/  vendored zstd 1.4.5 (symbol-prefixed zstd145_) for FAST5/SLOW5
 third_party/zstd-1.4.8/  vendored zstd 1.4.8 (symbol-prefixed zstd148_) for FAST5/SLOW5
 third_party/zlib-1.2.12/ vendored zlib 1.2.12 (Z_PREFIX) for SLOW5 zlib frames
+third_party/libdeflate/ vendored libdeflate 1.27 (deflate_compress.c + utils.c) for BGZF recipes
 ```
 
 ## Documentation
@@ -297,13 +322,13 @@ Parquet+zstd) are documented with exact commands in
 
 ## Status and limitations
 
-- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 242/242,
+- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 257/257,
   `selftest` 33/33; Wave 3 conformance **97 entries / 48 experiments / 15 corpora all PASS**
-  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1); red team **1059 ok /
-  305 clean_fail / 69 accepted_invalid / 0 traps**; fuzzers **21,885 mutations, 0 findings** (not
-  rerun for Wave 2E/2F/2G1). Final build (Blood v0.0.25, Wave 2G1): `build/ontzip`
-  7,940,083 B (sha256 `224c34ee…`); `build/ontzip-linux` 7,823,096 B static x86-64 ELF
-  (sha256 `6962d878…`).
+  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2); red team
+  **1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps**; fuzzers **21,885 mutations,
+  0 findings** (not rerun for Wave 2E/2F/2G1/2G2). Final build (Blood v0.0.25, Wave 2G2):
+  `build/ontzip` 8,389,027 B (sha256 `c0854b8f…`); `build/ontzip-linux` 8,324,464 B static
+  x86-64 ELF (sha256 `9ae4a9bf…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
   on FASTQ) are not physically reachable on these corpora and were not met. Measured gains are
   **-6.3% to -7.6% vs VBZ / -5.4% to -7.6% vs FLAC -8** on signal (HG002 POD5 -6.31% / -5.54%
@@ -346,6 +371,30 @@ Parquet+zstd) are documented with exact commands in
   macOS only (Linux returns unsupported), and archive methods 4/6/7 and tok3 arith are rejected
   cleanly; CRAM encode requires a BAM file path and `--ref`, decode requires `--ref`, and CRAM
   containers are sequential (no record-level random access).
+- **Platform v2 (Wave 2G2):** `.oidx` v2 adds per-record offsets and region summaries
+  (`index build --index full|coarse|none`; default auto = full BAM, coarse VCF), POD5 read-id
+  lookup from the P5MD skeleton table (only when `n_reads == n_records`), and opt-in FQZ5
+  checkpoints (`--checkpoints N`). VCF full region sidecars are expensive (13.05 MB for a
+  21.19 MB container, 61.6%), so coarse is the default; FQZ5 checkpoints are 9.5x the container
+  (48.6 MB for 5.09 MB) for ~6-7x late-block speedup. Root `enc --codec auto` routes PQT0 to
+  the streaming table codec (PQTZ): 17.3x smaller than generic delta (2.68 MB vs 46.3 MB) but
+  ~80x slower to encode and higher RSS (184.6 MB vs 54.6 MB); explicit `--codec store`/`delta`
+  keeps generic ONTZ. Parquet has no Blood reader and stays generic. Streaming `recover`,
+  `bench-recovery`, `bam2sam` stdin, and `bench` cut memory (bench RSS 4.1x lower on signal,
+  6.8x lower on FASTQ, ~9-11% slower; BAM bench still ~1.12 GB due to the reference and decode
+  buffers; BED/CRAM bench remain in-memory).
+- **ONTC corpus archives (Wave 2G2):** `ontzip corpus create|info|list|extract|range|ref|verify|selftest`
+  build one archive for many files with gear CDC dedup, zstd-19 blocks, byte-exact
+  gzip/BGZF/FASTA recipes, a reference store, and in-process ONTZ codecs (BAM/BAM2, VCF, BED,
+  FASTQ, POD5, FAST5, SLOW5/BLOW5). Extraction verifies SHA-256 and sizes; BAM members
+  materialize only the contigs named in the BAM header that exist in the reference. ONTZ and gzip-recipe members reject
+  `corpus range` (`Unsupported`); raw, BGZF-recipe, and FASTA-recipe members support chunk-level
+  range extraction. BGZF recipes use vendored libdeflate 1.27 (levels 6/7) + zlib (6/9); blocks matching
+  neither are stored as exceptions (with zlib only, demo.bam's recipe was 69,941,305 B,
+  nearly all blocks exceptions, so libdeflate is vendored). Per-file ONTZ containers are stored as opaque chunked content (the
+  corpus layer dedups identical container chunks but does not re-encode inside a container);
+  BAMZ v4 model bytes remain inside compressed blocks (not externalized). CRAM members are
+  stored as raw chunks because root CRAM v2 decodes to SAM, not byte-exact BAM/CRAM.
 - **Platforms:** the static Linux binary builds locally via `zig cc`; runtime execution on
   x86-64 Linux is not verified in this repository's environment (no qemu/Docker). No cloud CI.
 - **License:** this repository currently has no `LICENSE` file. The benchmark datasets have

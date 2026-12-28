@@ -1,0 +1,326 @@
+namespace ontzip.corpus.cli
+
+fn usage() needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage:")
+    std.sys.Stdio.eprintln("  corpus create <manifest.tsv|files...> <out.ontc> [--block-size N] [--level N] [--min-chunk N] [--max-chunk N] [--mask-bits N] [--codec-block-size N] [--threads N]")
+    std.sys.Stdio.eprintln("  corpus info <archive.ontc>")
+    std.sys.Stdio.eprintln("  corpus list <archive.ontc>")
+    std.sys.Stdio.eprintln("  corpus extract <archive.ontc> <member> [out|-] [--threads N]")
+    std.sys.Stdio.eprintln("  corpus range <archive.ontc> <member> <offset> <len> <out>")
+    std.sys.Stdio.eprintln("  corpus ref <archive.ontc> <ref-name> <out> [--threads N]")
+    std.sys.Stdio.eprintln("  corpus verify <archive.ontc> [--threads N]")
+    std.sys.Stdio.eprintln("  corpus selftest")
+    std.sys.Stdio.eprintln("manifest columns (tab-separated): path, mode, ref_name, codec, member_name")
+    std.sys.Stdio.eprintln("modes: best, auto, raw, ref, recipe, ontz, ontz+recipe, ontz+auto")
+}
+
+fn parse_u64(s: str, def: u64) -> u64 {
+    std.num.parse_u64(s) ?? def
+}
+
+fn parse_u64_req(s: str, what: str) -> u64 fails { ontzip.io.UsageError } {
+    let v = std.num.parse_u64(s) catch { _ => fail ontzip.io.UsageError { msg: "bad ${what}: ${s}" } }
+    v
+}
+
+fn is_manifest_path(path: str) -> bool {
+    path.ends_with(".tsv") || path.ends_with(".manifest") || path.ends_with(".list") || path.ends_with(".ontc.tsv")
+}
+
+fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError, ontzip.io.UsageError } {
+    if args.len() == 0 {
+        usage()
+        return 2
+    }
+    let cmd = args[0]
+    if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        usage()
+        return 0
+    }
+    if cmd == "selftest" {
+        return selftest()
+    }
+    if cmd == "create" {
+        let pos = Vec.new<str>()
+        let opts = ontzip.corpus.archive.default_opts()
+        let manifest_opt = ""
+        let i: u64 = 1
+        while i < args.len() {
+            let a = args[i]
+            if a == "--block-size" && i + 1 < args.len() {
+                opts.block_size = parse_u64(args[i + 1], opts.block_size)
+                i += 2
+            } else if a == "--level" && i + 1 < args.len() {
+                opts.level = parse_u64(args[i + 1], 19).to_i32()
+                i += 2
+            } else if a == "--min-chunk" && i + 1 < args.len() {
+                opts.min_chunk = parse_u64(args[i + 1], opts.min_chunk)
+                i += 2
+            } else if a == "--max-chunk" && i + 1 < args.len() {
+                opts.max_chunk = parse_u64(args[i + 1], opts.max_chunk)
+                i += 2
+            } else if a == "--mask-bits" && i + 1 < args.len() {
+                opts.mask_bits = parse_u64(args[i + 1], 13).to_u32()
+                i += 2
+            } else if a == "--codec-block-size" && i + 1 < args.len() {
+                opts.codec_block_size = parse_u64(args[i + 1], 0).to_u32()
+                i += 2
+            } else if a == "--threads" && i + 1 < args.len() {
+                opts.threads = parse_u64(args[i + 1], 4)
+                i += 2
+            } else if a == "--manifest" && i + 1 < args.len() {
+                manifest_opt = args[i + 1].clone()
+                i += 2
+            } else if a.starts_with("-") && a != "-" {
+                fail ontzip.io.UsageError { msg: "unknown option: ${a}" }
+            } else {
+                pos.push(a.clone())
+                i += 1
+            }
+        }
+        if pos.len() < 2 {
+            usage()
+            return 2
+        }
+        let out_path = pos[pos.len() - 1]
+        let mut_spec: Vec<ontzip.corpus.archive.SpecEntry> = Vec.new()
+        let mut_manifest = manifest_opt.clone()
+        if mut_manifest.len() == 0 && pos.len() == 2 && is_manifest_path(pos[0]) {
+            mut_manifest = pos[0].clone()
+        }
+        if mut_manifest.len() > 0 {
+            mut_spec = ontzip.corpus.archive.parse_spec(mut_manifest)?
+        } else {
+            for j in 0..pos.len() - 1 {
+                let p = pos[j]
+                mut_spec.push(ontzip.corpus.archive.SpecEntry {
+                    path: p.clone(),
+                    mode: "best",
+                    ref_name: "-",
+                    codec: "",
+                    member_name: p.clone(),
+                })
+            }
+        }
+        let st = ontzip.corpus.archive.encode_spec(out_path, mut_spec, opts)?
+        std.sys.Stdio.write_out("corpus create: ${out_path} size=${st.file_size} members=${st.n_members} refs=${st.n_refs} chunks=${st.n_chunks} blocks=${st.n_blocks} unique=${st.unique_bytes} dup_saved=${st.dup_bytes} chunk_refs=${st.chunk_refs} blocks_raw=${st.blocks_raw} blocks_comp=${st.blocks_comp} meta_raw=${st.meta_raw} meta_comp=${st.meta_comp}\n")?
+        return 0
+    }
+    if cmd == "info" || cmd == "list" || cmd == "verify" {
+        let pos = Vec.new<str>()
+        let threads: u64 = 4
+        let mut_threads = threads
+        let i: u64 = 1
+        while i < args.len() {
+            let a = args[i]
+            if a == "--threads" && i + 1 < args.len() {
+                mut_threads = parse_u64(args[i + 1], 4)
+                i += 2
+            } else if a.starts_with("-") && a != "-" {
+                fail ontzip.io.UsageError { msg: "unknown option: ${a}" }
+            } else {
+                pos.push(a.clone())
+                i += 1
+            }
+        }
+        if pos.len() < 1 {
+            usage()
+            return 2
+        }
+        let path = pos[0]
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd)?
+        if cmd == "info" {
+            let sz = ontzip.corpus.util.file_size(path)?
+            ontzip.corpus.archive.info(a, sz)?
+            return 0
+        }
+        if cmd == "list" {
+            for i in 0..a.members.len() {
+                std.sys.Stdio.write_out("${a.members[i].path}\n")?
+            }
+            return 0
+        }
+        let fails = ontzip.corpus.extract.verify_all(fd, a, mut_threads)
+        if fails == 0 {
+            std.sys.Stdio.write_out("verify: OK (${a.n_members} members)\n")?
+            0
+        } else {
+            std.sys.Stdio.write_out("verify: FAIL (${fails} of ${a.n_members} members)\n")?
+            1
+        }
+    } else if cmd == "extract" {
+        let pos = Vec.new<str>()
+        let mut_threads: u64 = 4
+        let i: u64 = 1
+        while i < args.len() {
+            let a = args[i]
+            if a == "--threads" && i + 1 < args.len() {
+                mut_threads = parse_u64(args[i + 1], 4)
+                i += 2
+            } else if a.starts_with("-") && a != "-" {
+                fail ontzip.io.UsageError { msg: "unknown option: ${a}" }
+            } else {
+                pos.push(a.clone())
+                i += 1
+            }
+        }
+        if pos.len() < 2 {
+            usage()
+            return 2
+        }
+        let path = pos[0]
+        let member_path = pos[1]
+        let out_path = if pos.len() >= 3 { pos[2] } else { "-" }
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd)?
+        let mi = match ontzip.corpus.archive.find_member(a, member_path) {
+            .Some(v) => v
+            .None => {
+                std.sys.Stdio.eprintln("corpus: member not found: ${member_path}")
+                return 1
+            },
+        }
+        ontzip.corpus.extract.extract_member(fd, a, mi, out_path, mut_threads)?
+        0
+    } else if cmd == "range" {
+        if args.len() < 6 {
+            usage()
+            return 2
+        }
+        let path = args[1]
+        let member_path = args[2]
+        let start = parse_u64_req(args[3], "offset")?
+        let len = parse_u64_req(args[4], "length")?
+        let out_path = args[5]
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd)?
+        let mi = match ontzip.corpus.archive.find_member(a, member_path) {
+            .Some(v) => v
+            .None => {
+                std.sys.Stdio.eprintln("corpus: member not found: ${member_path}")
+                return 1
+            },
+        }
+        ontzip.corpus.extract.extract_range(fd, a, mi, out_path, start, start + len)?
+        0
+    } else if cmd == "ref" {
+        let pos = Vec.new<str>()
+        let mut_threads: u64 = 4
+        let i: u64 = 1
+        while i < args.len() {
+            let a = args[i]
+            if a == "--threads" && i + 1 < args.len() {
+                mut_threads = parse_u64(args[i + 1], 4)
+                i += 2
+            } else if a.starts_with("-") && a != "-" {
+                fail ontzip.io.UsageError { msg: "unknown option: ${a}" }
+            } else {
+                pos.push(a.clone())
+                i += 1
+            }
+        }
+        if pos.len() < 3 {
+            usage()
+            return 2
+        }
+        let path = pos[0]
+        let ref_name = pos[1]
+        let out_path = pos[2]
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd)?
+        let ri = match ontzip.corpus.archive.find_ref(a, ref_name) {
+            .Some(v) => v
+            .None => {
+                std.sys.Stdio.eprintln("corpus: reference not found: ${ref_name}")
+                return 1
+            },
+        }
+        let re = a.refs[ri]
+        ontzip.corpus.extract.extract_member(fd, a, re.member_index, out_path, mut_threads)?
+        0
+    } else {
+        std.sys.Stdio.eprintln("corpus: unknown command: ${cmd}")
+        usage()
+        2
+    }
+}
+
+pub fn cmd_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+    try {
+        run_corpus(args)?
+    } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("corpus: I/O error path=${path} kind=${kind}")
+            1
+        }
+        ontzip.corpus.archive.CorpusError.Invalid { reason } => {
+            std.sys.Stdio.eprintln("corpus: invalid: ${reason}")
+            1
+        }
+        ontzip.corpus.archive.CorpusError.Mismatch { reason } => {
+            std.sys.Stdio.eprintln("corpus: mismatch: ${reason}")
+            1
+        }
+        ontzip.corpus.archive.CorpusError.Unsupported { reason } => {
+            std.sys.Stdio.eprintln("corpus: unsupported: ${reason}")
+            1
+        }
+        ontzip.io.UsageError { msg } => {
+            std.sys.Stdio.eprintln("corpus: ${msg}")
+            2
+        }
+    }
+}
+
+fn selftest() -> u8 needs { std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let ok = true
+    let h0 = ontzip.corpus.util.hex32(ontzip.corpus.ffi.sha256(b""))
+    if h0 != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
+        std.sys.Stdio.eprintln("sha256 empty FAIL: ${h0}")
+        ok = false
+    }
+    let h1 = ontzip.corpus.util.hex32(ontzip.corpus.ffi.sha256(b"abc"))
+    if h1 != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+        std.sys.Stdio.eprintln("sha256 abc FAIL: ${h1}")
+        ok = false
+    }
+    let raw = b"hello hello hello hello hello hello hello hello"
+    let zbuf = Vec.filled<u8>(1024, 0)
+    let zn = ontzip.corpus.ffi.deflate_raw_zlib(6, raw, mut zbuf)
+    let back = Vec.filled<u8>(1024, 0)
+    let bn = ontzip.corpus.ffi.inflate_raw(zbuf.view_of()[0..zn.to_u64()], mut back)
+    if zn <= 0 || bn != raw.len().to_i64() || !std.bytes.eq(back.view_of()[0..raw.len()], raw) {
+        std.sys.Stdio.eprintln("deflate/inflate FAIL zn=${zn} bn=${bn}")
+        ok = false
+    }
+    let src = Vec.filled<u8>(100_000, 0)
+    for i in 0..100_000 {
+        src[i] = ((i * 37 + (i >> 8) * 11) & 255).to_u8()
+    }
+    let cap = ontzip.bam.zstd.bound(100_000) + 64
+    let comp = Vec.filled<u8>(cap, 0)
+    let n = ontzip.bam.zstd.compress_into(src.view_of(), mut comp, 19)
+    if n <= 0 {
+        std.sys.Stdio.eprintln("zstd compress FAIL")
+        ok = false
+    } else {
+        let dec = Vec.filled<u8>(100_000, 0)
+        let m = ontzip.bam.zstd.decompress_into(comp.view_of()[0..n.to_u64()], mut dec)
+        if m != 100_000 || !std.bytes.eq(dec.view_of(), src.view_of()) {
+            std.sys.Stdio.eprintln("zstd roundtrip FAIL: ${m}")
+            ok = false
+        }
+    }
+    if ok {
+        std.sys.Stdio.write_out("corpus selftest: OK\n") ?? ()
+        0
+    } else {
+        std.sys.Stdio.write_out("corpus selftest: FAIL\n") ?? ()
+        1
+    }
+}

@@ -873,7 +873,7 @@ fn zstd_cand(src: [u8]) -> Option<std.bytes.Bytes> needs { ontzip.bam.zstd.ZstdC
     .Some(c)
 }
 
-fn encode_column(typ: u8, name: [u8], pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> u8 needs { ontzip.bam.zstd.ZstdC } {
+pub fn encode_column(typ: u8, name: [u8], pay: [u8], n_rows: u64, mut out: std.bytes.Bytes) -> u8 needs { ontzip.bam.zstd.ZstdC } {
     let method: u8 = M_RAW
     out.push_bytes(pay)
     if typ == T_STRING {
@@ -1013,7 +1013,7 @@ fn encode_column(typ: u8, name: [u8], pay: [u8], n_rows: u64, mut out: std.bytes
     method
 }
 
-fn decode_column(m: u8, typ: u8, comp: [u8], raw_len: u64, n_rows: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+pub fn decode_column(m: u8, typ: u8, comp: [u8], raw_len: u64, n_rows: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     if raw_len > MAX_TABLE_RAW {
         fail .TooLarge
     }

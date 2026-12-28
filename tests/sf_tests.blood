@@ -60,7 +60,7 @@ test "sf codec mapping and model selftest" {
     assert ontzip.codec.codec_from_name("signal-sf") == .Some(ontzip.codec.CODEC_SIGNAL_SF)
     assert ontzip.codec.codec_name(ontzip.codec.CODEC_SIGNAL_SF) == "signal-sf"
     assert ontzip.codec.format_from_codec(ontzip.codec.CODEC_SIGNAL_SF) == ontzip.codec.FORMAT_GENERIC
-    provide { ontzip.signal.scm3.ScmC } {
+    provide { ontzip.signal.scm3.ScmC, ontzip.corpus.ffi.CorpusC } {
         assert ontzip.signal.sf.selftest(MODEL_FAST64)
         assert ontzip.signal.sf.selftest(MODEL_QAT384)
         assert !ontzip.signal.sf.selftest("src/signal/sf/models/does_not_exist.sfm")
@@ -68,7 +68,7 @@ test "sf codec mapping and model selftest" {
 }
 
 test "sf ontr cli roundtrip with model" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-sf") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let raw = make_ontr(4, 200)
@@ -151,7 +151,7 @@ test "sf ontr cli roundtrip with model" {
 }
 
 test "sf pod5 cli roundtrip all fixtures" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-sf-pod5") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let names = ["tiny_vbz.pod5", "tiny_fallback.pod5", "tiny_uncompressed.pod5", "tiny_legacy.pod5"]
@@ -194,7 +194,7 @@ test "sf pod5 cli roundtrip all fixtures" {
 }
 
 test "sf bench and model checks" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-sf-bench") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let raw = make_ontr(2, 200)

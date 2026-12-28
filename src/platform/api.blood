@@ -479,6 +479,8 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     let codec_out = codec
     let signal_mode_out = signal_mode
     let block_size_out = block_size
+    let codec_label = ""
+    let signal_label = ""
     if gzip_candidate {
         if opts.codec == ontzip.codec.CODEC_FASTQ_NN {
             src.close()
@@ -535,6 +537,15 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
             codec_out = actual_codec
             signal_mode_out = signal_mode
             block_size_out = block_size
+        } else if fmt == FORMAT_PQT0 && codec == ontzip.codec.CODEC_AUTO {
+            sink.close()
+            let st = ontzip.table.stream.encode_source(move src, move peek, tmp_path, ontzip.table.codec.MODE_AUTO)?
+            raw_bytes = st.raw_bytes
+            comp_bytes = st.comp_bytes
+            blocks = st.blocks
+            codec_label = "table"
+            signal_label = "table"
+            block_size_out = 0
         } else if fmt == ontzip.codec.FORMAT_POD5 && (codec == ontzip.codec.CODEC_AUTO || codec == ontzip.codec.CODEC_POD5) {
             let st = if !src.is_stdin && src.path != "" {
                 ontzip.pod5.container.encode_stream(move src, move sink, block_size, threads, signal_mode)?
@@ -609,13 +620,18 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     let index_bytes: u64 = 0
     if file_output {
         if verify {
-            let vr = verify_file(tmp_path, opts.ref)?
-            if !vr.ok {
-                fail .Invalid { reason: "post-encode verification failed: ${vr.first_error}" }
+            if codec_label == "table" {
+                let _ = ontzip.table.stream.decode_file(tmp_path, "/dev/null")?
+                mut_verified = true
+            } else {
+                let vr = verify_file(tmp_path, opts.ref)?
+                if !vr.ok {
+                    fail .Invalid { reason: "post-encode verification failed: ${vr.first_error}" }
+                }
+                mut_verified = true
             }
-            mut_verified = true
         }
-        if opts.build_index || base.build_record_index {
+        if (opts.build_index || base.build_record_index) && codec_label != "table" {
             let br = ontzip.platform.index.build_record_index(tmp_path, tmp_index, opts.ref)?
             index_path = "${output}.oidx"
             index_records = br.n_records
@@ -642,8 +658,8 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
         output: output.clone(),
         profile: ontzip.platform.profiles.profile_name(opts.profile).clone(),
         format: format_label(fmt_out).clone(),
-        codec: plan_codec_name(codec_out, signal_mode_out).clone(),
-        signal_mode: ontzip.codec.signal_mode_name(signal_mode_out).clone(),
+        codec: if codec_label != "" { codec_label.clone() } else { plan_codec_name(codec_out, signal_mode_out).clone() },
+        signal_mode: if signal_label != "" { signal_label.clone() } else { ontzip.codec.signal_mode_name(signal_mode_out).clone() },
         block_size: block_size_out,
         threads: threads,
         raw_bytes: raw_bytes,
@@ -661,6 +677,18 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
 
 fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64, ref_path: str, out_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let pv = peek.view_of()
+    if pv.len() >= 4 && std.bytes.eq(pv[0..4], b"PQTZ") {
+        if src.is_stdin {
+            sink.close()
+            let st = ontzip.table.stream.decode_source(move src, move peek, out_path)?
+            return ontzip.io.DecodeStats { raw_bytes: st.raw_bytes, comp_bytes: st.comp_bytes, blocks: st.blocks }
+        }
+        let p = src.path.clone()
+        src.close()
+        sink.close()
+        let st = ontzip.table.stream.decode_file(p, out_path)?
+        return ontzip.io.DecodeStats { raw_bytes: st.raw_bytes, comp_bytes: st.comp_bytes, blocks: st.blocks }
+    }
     if pv.len() >= 4 && std.bytes.eq(pv[0..4], b"CRAM") {
         if !src.is_stdin && src.path != "" {
             let p = src.path.clone()
