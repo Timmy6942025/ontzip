@@ -15,8 +15,9 @@
 #define CRAM_METHOD_TOK3    8
 
 /* Compress a block. mode: 0=auto (raw/gzip/rans), 1=gzip only, 2=rans only.
+   content_id selects a pruned rANS variant set for known CRAM data series.
    Appends compressed bytes to out (clears out first). Sets *method_out. */
-int cram_compress_block(const uint8_t *in, size_t n, int level, int mode,
+int cram_compress_block(const uint8_t *in, size_t n, int level, int mode, int content_id,
                         Buf *out, int *method_out);
 
 /* Decompress a CRAM block. Returns 0 on success, -1 on error. */

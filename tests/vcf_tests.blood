@@ -50,7 +50,7 @@ test "vcf codec roundtrip small" {
         assert std.bytes.eq(out.view_of(), raw.view_of())
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
         assert comp.len() > 0
-        assert std.bytes.eq(comp.view_of()[0..4], b"VCF1")
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF3")
     }
 }
 
@@ -138,15 +138,15 @@ test "vcf2 roundtrip indels multi-sample missing values" {
     provide { ontzip.bam.zstd.ZstdC } {
         let raw = std.bytes.of_str(sample_vcf_v2())
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
-        assert std.bytes.eq(comp.view_of()[0..4], b"VCF1")
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF3")
         let out = ontzip.vcf.codec.decode_block(comp.view_of(), raw.len())?
         assert std.bytes.eq(out.view_of(), raw.view_of())
-        let cost = Vec.filled<u64>(32, 0)
+        let cost = Vec.filled<u64>(48, 0)
         let comp2 = ontzip.vcf.codec.encode_block_stats(raw.view_of(), true, mut cost)?
         let out2 = ontzip.vcf.codec.decode_block(comp2.view_of(), raw.len())?
         assert std.bytes.eq(out2.view_of(), raw.view_of())
         let total: u64 = 0
-        for i in 0..29 {
+        for i in 0..39 {
             total += cost[i]
         }
         assert total > 0
@@ -198,4 +198,218 @@ test "vcf cli enc dec bench auto" {
         let rc6 = ontzip.io.run(["bench", "--codec", "auto", "--block-size", "1024", "--threads", "2", vcf_path.clone()])
         assert rc6 == 0
     }
+}
+
+fn vcf3_rt(raw: [u8]) -> bool needs { ontzip.bam.zstd.ZstdC } {
+    let comp = ontzip.vcf.codec.encode_block(raw, true) ?? { return false }
+    let out = ontzip.vcf.codec.decode_block(comp.view_of(), raw.len()) ?? { return false }
+    std.bytes.eq(out.view_of(), raw)
+}
+
+fn vcf3_push_long(mut b: std.bytes.Bytes, pat: str, n: u64) {
+    for _ in 0..n {
+        b.push_str(pat)
+    }
+}
+
+fn vcf3_has_side(comp: [u8], name: [u8]) -> bool {
+    let infos = ontzip.vcf.codec.block_side_infos(comp)
+    for i in 0..infos.len() {
+        if std.bytes.eq(infos[i].name.view_of(), name) {
+            return true
+        }
+    }
+    false
+}
+
+test "vcf3 sv long alleles and structured info roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let long_ref = std.bytes.Bytes.with_capacity(128)
+        vcf3_push_long(mut long_ref, "ACGT", 20)
+        let long_alt = std.bytes.Bytes.with_capacity(128)
+        vcf3_push_long(mut long_alt, "ACGT", 19)
+        long_alt.push_str("TGCA")
+        let long_ref2 = std.bytes.Bytes.with_capacity(128)
+        vcf3_push_long(mut long_ref2, "GATTACA", 12)
+        let long_ref3 = std.bytes.Bytes.with_capacity(128)
+        vcf3_push_long(mut long_ref3, "ACGTN", 15)
+
+        let ann = std.bytes.Bytes.with_capacity(512)
+        ann.push_bytes(long_alt.view_of())
+        ann.push_str("|missense_variant|MODERATE|GENE1|ENSG000001|transcript|ENST000001|protein_coding|1/10|c.1_80delins")
+        ann.push_bytes(long_alt.view_of())
+        ann.push_byte('_')
+        ann.push_bytes(long_ref.view_of())
+        ann.push_str("|p.Thr34Ala|100/1000|100/900|34/300||,A|synonymous_variant|LOW|GENE2|ENSG000002|transcript|ENST000002|protein_coding|1/5|c.30A>G|p.Thr10Thr|30/500|30/400|10/100||")
+
+        let v = std.bytes.Bytes.with_capacity(8192)
+        v.push_str("##fileformat=VCFv4.2\n##source=vcf3-test\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSAMPLE\n")
+        v.push_str("1\t10403\tSniffles2.INS.B01S0\t")
+        v.push_bytes(long_ref.view_of())
+        v.push_byte('\t')
+        v.push_bytes(long_alt.view_of())
+        v.push_str("\t10\tPASS\tEND=10482;SVLEN=0;REFWIDENED=1:10402-10482;ClusterIDs=Sniffles2.INS.B01S0:Sniffles2.INS.B01S1:Sniffles2.INS.B01S2;ExactMatchIDs=Sniffles2.INS.B01S0:Sniffles2.INS.B01S2;RNAMES=123e4567-e89b-42d3-a456-426614174000,123e4567-e89b-42d3-8456-426614174001,123e4567-e89b-42d3-a456-426614174000;ANN=")
+        v.push_bytes(ann.view_of())
+        v.push_str(";CUSTOM=hello;FLAG\tGT\t0/1\n")
+        v.push_str("1\t20000\tSniffles2.DEL.B12S3\t")
+        v.push_bytes(long_ref2.view_of())
+        v.push_str("\t<DEL>\t20\tPASS\tEND=20083;SVLEN=-84;REFWIDENED=1:19999-20083;ClusterIDs=HG2_Ill_svaba_2:HG2_Ill_svaba_3:HG2_Ill_svaba_5:Sniffles2.INS.B01S0;ExactMatchIDs=HG2_Ill_svaba_5:HG2_Ill_svaba_2;RNAMES=bad-uuid,123e4567-e89b-42d3-a456-426614174000;ANN=ALT|only|three;CUSTOM=world;FLAG\tGT\t1/1\n")
+        v.push_str("2\t500\t.\tAT\tA\t.\t.\tEND=999;SVLEN=-1;REFWIDENED=2:499-501;ClusterIDs=HG2_Ill_svaba_2;ExactMatchIDs=HG2_Ill_svaba_2:NOT_IN_CLUSTER;RNAMES=123e4567-e89b-42d3-a456-426614174000;ANN=A|synonymous_variant|LOW|GENE2|ENSG000002|transcript|ENST000002|protein_coding|1/5|c.30A>G|p.Thr10Thr|30/500|30/400|10/100||\tGT\t0/1\n")
+        v.push_str("2\t600\tHG2_Ill_svaba_007\tA\tT\t50\tPASS\tBS=600;Regions=CONF\tGT\t0/1\n")
+        v.push_str("2\t700\tSniffles2.INS.B01S0\t")
+        v.push_bytes(long_ref3.view_of())
+        v.push_str("\tA\t.\t.\t.\tGT\t0/1\n")
+
+        let comp = ontzip.vcf.codec.encode_block(v.view_of(), true)?
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF3")
+        assert vcf3_has_side(comp.view_of(), b"ref")
+        assert vcf3_has_side(comp.view_of(), b"alt")
+        assert vcf3_has_side(comp.view_of(), b"rnames_dict")
+        assert vcf3_has_side(comp.view_of(), b"cluster_ids")
+        assert vcf3_has_side(comp.view_of(), b"exact_ids")
+        assert vcf3_has_side(comp.view_of(), b"ann_f9")
+        assert vcf3_has_side(comp.view_of(), b"i:CUSTOM")
+        assert vcf3_rt(v.view_of())
+    }
+}
+
+test "vcf3 multi-block and stats roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let h = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        let r1 = "chr1\t10\t.\tA\tG\t.\t.\t.\n"
+        let r2 = "chr1\t20\t.\tC\tT\t.\t.\t.\n"
+        let r3 = "chr1\t30\t.\tG\tA\t.\t.\t.\n"
+        let r4 = "chr1\t40\t.\tT\tC\t.\t.\t.\n"
+        let b1 = std.bytes.Bytes.with_capacity(256)
+        b1.push_str(h)
+        b1.push_str(r1)
+        b1.push_str(r2)
+        let b2 = std.bytes.Bytes.with_capacity(256)
+        b2.push_str(r3)
+        b2.push_str(r4)
+        let c1 = ontzip.vcf.codec.encode_block(b1.view_of(), true)?
+        let c2 = ontzip.vcf.codec.encode_block(b2.view_of(), false)?
+        let o1 = ontzip.vcf.codec.decode_block(c1.view_of(), b1.len())?
+        let o2 = ontzip.vcf.codec.decode_block(c2.view_of(), b2.len())?
+        assert std.bytes.eq(o1.view_of(), b1.view_of())
+        assert std.bytes.eq(o2.view_of(), b2.view_of())
+        let cost = Vec.filled<u64>(48, 0)
+        let cs = ontzip.vcf.codec.encode_block_stats(b1.view_of(), true, mut cost)?
+        let os = ontzip.vcf.codec.decode_block(cs.view_of(), b1.len())?
+        assert std.bytes.eq(os.view_of(), b1.view_of())
+        let total: u64 = 0
+        for i in 0..39 {
+            total += cost[i]
+        }
+        assert total > 0
+    }
+}
+
+test "vcf3 corruption detection" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = std.bytes.of_str("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t10\t.\tA\tG\t.\t.\t.\n")
+        let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
+        let short = ontzip.vcf.codec.decode_block(comp.view_of()[0..5], raw.len()) ?? { std.bytes.Bytes.new() }
+        assert short.len() == 0
+        let bad_magic = std.bytes.Bytes.with_capacity(comp.len())
+        bad_magic.push_bytes(comp.view_of())
+        bad_magic.set(0, 'X')
+        let bm = ontzip.vcf.codec.decode_block(bad_magic.view_of(), raw.len()) ?? { std.bytes.Bytes.new() }
+        assert bm.len() == 0
+        let bad_ver = std.bytes.Bytes.with_capacity(comp.len())
+        bad_ver.push_bytes(comp.view_of())
+        bad_ver.set(4, 99)
+        let bv = ontzip.vcf.codec.decode_block(bad_ver.view_of(), raw.len()) ?? { std.bytes.Bytes.new() }
+        assert bv.len() == 0
+    }
+}
+
+test "vcf3 helper primitives" {
+    assert ontzip.vcf.codec.zigzag(0) == 0
+    assert ontzip.vcf.codec.zigzag(-1) == 1
+    assert ontzip.vcf.codec.zigzag(1) == 2
+    assert ontzip.vcf.codec.zigzag(-2) == 3
+    assert ontzip.vcf.codec.unzigzag(0) == 0
+    assert ontzip.vcf.codec.unzigzag(1) == -1
+    assert ontzip.vcf.codec.unzigzag(2) == 1
+    assert ontzip.vcf.codec.unzigzag(3) == -2
+    assert ontzip.vcf.codec.unzigzag(ontzip.vcf.codec.zigzag(123456789)) == 123456789
+    assert ontzip.vcf.codec.unzigzag(ontzip.vcf.codec.zigzag(-987654321)) == -987654321
+    assert ontzip.vcf.codec.bit_length(0) == 0
+    assert ontzip.vcf.codec.bit_length(1) == 1
+    assert ontzip.vcf.codec.bit_length(2) == 2
+    assert ontzip.vcf.codec.bit_length(3) == 2
+    assert ontzip.vcf.codec.bit_length(255) == 8
+    assert ontzip.vcf.codec.bit_length(256) == 9
+    assert ontzip.vcf.codec.parse_i64(b"0") == .Some(0)
+    assert ontzip.vcf.codec.parse_i64(b"-42") == .Some(-42)
+    assert ontzip.vcf.codec.parse_i64(b"1234567890") == .Some(1234567890)
+    assert ontzip.vcf.codec.parse_i64(b"007") == .Some(7)
+    assert ontzip.vcf.codec.parse_i64(b"") == .None
+    assert ontzip.vcf.codec.parse_i64(b"-") == .None
+    assert ontzip.vcf.codec.parse_i64(b"12x") == .None
+    assert ontzip.vcf.codec.parse_i64(b"99999999999999999999") == .None
+    assert ontzip.vcf.codec.base_code('A') == 0
+    assert ontzip.vcf.codec.base_code('C') == 1
+    assert ontzip.vcf.codec.base_code('G') == 2
+    assert ontzip.vcf.codec.base_code('T') == 3
+    assert ontzip.vcf.codec.base_code('N') == 4
+    assert ontzip.vcf.codec.base_char(0) == 'A'
+    assert ontzip.vcf.codec.base_char(1) == 'C'
+    assert ontzip.vcf.codec.base_char(2) == 'G'
+    assert ontzip.vcf.codec.base_char(3) == 'T'
+    assert ontzip.vcf.codec.parse_qq_canon(b"0") == .Some(0)
+    assert ontzip.vcf.codec.parse_qq_canon(b"15.57") == .Some(1557)
+    assert ontzip.vcf.codec.parse_qq_canon(b"15.5") == .Some(1550)
+    assert ontzip.vcf.codec.parse_qq_canon(b"163") == .Some(16300)
+    assert ontzip.vcf.codec.parse_qq_canon(b"15.50") == .None
+    assert ontzip.vcf.codec.parse_qq_canon(b"00.5") == .None
+    assert ontzip.vcf.codec.parse_qq_canon(b"164") == .None
+    assert ontzip.vcf.codec.parse_qq_canon(b"15.570") == .None
+    assert ontzip.vcf.codec.parse_qq_canon(b"15.") == .None
+    assert ontzip.vcf.codec.parse_qq_canon(b".") == .None
+    let q = std.bytes.Bytes.with_capacity(16)
+    ontzip.vcf.codec.append_cents(mut q, 0)
+    ontzip.vcf.codec.append_cents(mut q, 1557)
+    ontzip.vcf.codec.append_cents(mut q, 1550)
+    ontzip.vcf.codec.append_cents(mut q, 100)
+    ontzip.vcf.codec.append_cents(mut q, 5)
+    ontzip.vcf.codec.append_cents(mut q, 50)
+    assert std.bytes.eq(q.view_of(), b"015.5715.510.050.5")
+    let pref = std.bytes.Bytes.with_capacity(32)
+    let suf = std.bytes.Bytes.with_capacity(32)
+    assert ontzip.vcf.codec.parse_pref_num_suf(b"Sniffles2.INS.B01S0", mut pref, mut suf) == .Some(1)
+    assert std.bytes.eq(pref.view_of(), b"Sniffles2.INS.B0")
+    assert std.bytes.eq(suf.view_of(), b"S0")
+    assert ontzip.vcf.codec.parse_pref_num_suf(b"HG2_Ill_svaba_007", mut pref, mut suf) == .Some(7)
+    assert std.bytes.eq(pref.view_of(), b"HG2_Ill_svaba_00")
+    assert std.bytes.eq(suf.view_of(), b"")
+    assert ontzip.vcf.codec.parse_pref_num_suf(b"abc", mut pref, mut suf) == .None
+    assert ontzip.vcf.codec.parse_pref_num_suf(b"123", mut pref, mut suf) == .None
+    assert ontzip.vcf.codec.parse_pref_num_suf(b"", mut pref, mut suf) == .None
+    let u = std.bytes.Bytes.with_capacity(16)
+    assert ontzip.vcf.codec.parse_uuid16(b"123e4567-e89b-42d3-a456-426614174000", mut u)
+    assert u.len() == 16
+    let us = std.bytes.Bytes.with_capacity(36)
+    ontzip.vcf.codec.append_uuid_str(mut us, u.view_of())
+    assert std.bytes.eq(us.view_of(), b"123e4567-e89b-42d3-a456-426614174000")
+    assert !ontzip.vcf.codec.parse_uuid16(b"123e4567-e89b-32d3-a456-426614174000", mut u)
+    assert !ontzip.vcf.codec.parse_uuid16(b"123e4567-e89b-42d3-c456-426614174000", mut u)
+    assert !ontzip.vcf.codec.parse_uuid16(b"123e4567-e89b-42d3-A456-426614174000", mut u)
+    assert !ontzip.vcf.codec.parse_uuid16(b"123e4567e89b42d3a456426614174000", mut u)
+    assert ontzip.vcf.codec.bytes_cmp(b"abc", b"abc") == 0
+    assert ontzip.vcf.codec.bytes_cmp(b"abc", b"abd") < 0
+    assert ontzip.vcf.codec.bytes_cmp(b"abd", b"abc") > 0
+    assert ontzip.vcf.codec.bytes_cmp(b"ab", b"abc") < 0
+    assert ontzip.vcf.codec.bytes_cmp(b"abc", b"ab") > 0
+    assert ontzip.vcf.codec.info_strat_for(b"BS") == ontzip.vcf.codec.STRAT_BS
+    assert ontzip.vcf.codec.info_strat_for(b"Regions") == ontzip.vcf.codec.STRAT_REGIONS
+    assert ontzip.vcf.codec.info_strat_for(b"END") == ontzip.vcf.codec.STRAT_END
+    assert ontzip.vcf.codec.info_strat_for(b"SVLEN") == ontzip.vcf.codec.STRAT_SVLEN
+    assert ontzip.vcf.codec.info_strat_for(b"ANN") == ontzip.vcf.codec.STRAT_ANN
+    assert ontzip.vcf.codec.info_strat_for(b"RNAMES") == ontzip.vcf.codec.STRAT_RNAMES
+    assert ontzip.vcf.codec.info_strat_for(b"ClusterIDs") == ontzip.vcf.codec.STRAT_CLUSTER
+    assert ontzip.vcf.codec.info_strat_for(b"ExactMatchIDs") == ontzip.vcf.codec.STRAT_EXACT
+    assert ontzip.vcf.codec.info_strat_for(b"REFWIDENED") == ontzip.vcf.codec.STRAT_REFW
+    assert ontzip.vcf.codec.info_strat_for(b"CUSTOM") == ontzip.vcf.codec.STRAT_SIDE_RAW
 }

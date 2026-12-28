@@ -2227,3 +2227,116 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   **30/30**; `make linux` ok, `build/ontzip-linux` 6,524,456 B static x86-64 ELF sha256
   `c65e4af80af62c2635bc5ffbd490fe00240794148faa6434510d6d5c12313338` (runtime on x86-64 Linux
   unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2E.
+
+### 12.8 Wave 2G1 — VCF3, CRAM v2, BEDZ v2 integration
+
+- **VCF3 (`--codec vcf`, codec ID 6, payload `VCF3` version 1, `VCFR` fallback).** Replaced
+  `src/vcf/codec.blood` with the VCF3 codec adapted to root namespaces (`ontzip.vcf.codec`,
+  `ontzip.codec.CodecError`, `ontzip.vcf.rans`, `ontzip.bam.zstd`); removed the local `VcfError`
+  enum. `src/vcf/rans.blood` now has a 48-entry cost vector with `col`/`col_cost` fields and
+  per-column cost tracking. `src/vcf/stream.blood` `VcfIn.next_block` cuts at the first newline
+  at or after `block_size` (matching the block splitter used for the corpus measurements);
+  `last_newline` removed. VCF3 keeps the VCF2 rANS core and adds named zstd-19/raw side streams,
+  long REF/ALT (>64 B), INFO strategies (derived END/SVLEN, ANN split, RNAMES 122-bit UUID
+  packing, ClusterIDs/ExactMatchIDs/REFWIDENED, generic `i:<KEY>`), ID prefix/number/suffix
+  coding, and 32 MiB-tuned contexts. Root CLI results: GIAB 32 MiB **21,031,080 B payload /
+  21,033,368 B container** (35 blocks, 28.7272 bits/record; -79.440% vs BGZF, -0.745% vs VCF2,
+  -68.367% vs zstd -19); GIAB 64 MiB **20,899,323 / 20,900,523 B** (18 blocks, 131,757 B /
+  -0.626% payload vs 32 MiB); HG002 SV Tier 1 v0.6 **10,472,235 / 10,472,603 B** (5 blocks,
+  1131.95 bits/record; -59.311% vs BGZF, -60.691% vs VCF2, -34.669% vs zstd -19); HG002 SUP WF
+  SV **20,640,695 / 20,641,831 B** (17 blocks, 4611.54 bits/record; -53.130% vs BGZF, -86.118%
+  vs VCF2, -25.416% vs zstd -19); all SHA-256 verified. Bench GIAB 32 MiB: 1T enc 163.8 / dec
+  175.0 MB/s, 4T enc 443.7 / dec 559.5 MB/s, RSS 1,426.7 MB; streaming 4T GIAB enc 2.73 s
+  (424.6 MB/s) / dec 4.24 s (273.8 MB/s); Tier 1 enc 7.35 s / dec 0.48 s; SUP enc 5.08 s / dec
+  1.30 s. VCF1 magic is removed and VCF1 archives are not decodable. 14 tests in
+  `tests/vcf_tests.blood` (VCF3 magic, cost 48, SV/structured INFO, multi-block/stats,
+  corruption, helper primitives).
+  - **Rejected / not done (VCF3):** larger rANS contexts (POS 8192 with region&15/prev_bucket15,
+    QQ prevhi>>4 + region&7, CLS 64, indel order-6) improved single-block to 20,658,699 B but
+    32 MiB blocks were 21,159,219 B (worse than the tuned 21,031,080 B) because of per-block
+    model warmup; rejected for the 32 MiB metric. QQ prevhi variants (+prevhi_b4/b8/b16/b64,
+    prev2hi, (gt,bi,prevhi)), extra POS contexts (prev_snp/chrom/wavg), SNP prev_refbase
+    context, and QQ lo + gt/bi/region contexts were all worse or negligible; not applied.
+    REF/ALT xz -9 saved ~325 KB on Tier 1 REF+ALT (4,359,796 / 1,803,640 B vs zstd-19
+    4,627,066 / 1,861,639 B) but LZMA/brotli are not linked; custom greedy LZ, 2-bit DNA packing
+    + zstd, and order-4/6/8 adaptive base models were worse than zstd-19 on Tier 1 REF/ALT;
+    reference-aware REF/ALT delta coding needs full GRCh37/38 FASTA (not downloaded); Tier 1
+    INFO numeric models not implemented; zstd-22 on REF/ALT saved only ~28 KB / ~2 KB; tandem-
+    repeat transform found only 44 KB on Tier 1 REF.
+- **CRAM v2 (`--codec cram`, codec ID 11, payload `CRAM` version 3).** Ported
+  `cram_native.c`, `cram_codecs.c`, `cram_md5.c`, `cram_gzip.c`, and `cram_codecs.h` (signature
+  adds `content_id`) into `src/cram/`. Root `src/cram/stream.blood` uses level 6; `cram.blood`
+  exposes the level parameter; added a level-9 round-trip test via `encode_handle`. CRAM v2 adds
+  dynamic-Huffman DEFLATE (hash3 lazy LZ77, stored/fixed/dynamic block selection, level 6 chain
+  128 / level 9 chain 1024), MD/NM omission and regeneration for mapped reads with sequence
+  (verbatim fallback for unmapped, `l_seq==0`, N/N, off-end, non-ACGTN, deletion beyond
+  reference), `RG:Z` omission via `DS_RG`, feature-encoding fixes (single-base insertions `'i'`
+  + `DS_BA`, multi-base insertions `'I'` + `DS_IN` + NUL, soft clips `'S'` + `DS_SC` + NUL,
+  `l_seq==0` synthetic QS 255), rANS variant pruning keyed by content id (QS order-1 only plus
+  RLE when adjacent-equal run fraction >= 50%; FP order-0 only; SC/IN order-1 with RLE/pack;
+  FC/BS/DL/BA/RN/tags full search), rANS-only selection for QS/FP/FC/BS/DL/BA, and decode speed
+  work (padded input buffers, branchless rANS renorm, precomputed row pointers, fast 32-way
+  order-0/1 paths, cached block pointers, zero-copy span decode, direct QS copy, buffered
+  reference load 1 MB chunks, unrolled MD5, slicing-by-8 CRC32, fast SAM formatting). Root CLI
+  results (level 6, 8 MiB blocks): tumor **109,228,327 B stream / 109,229,271 B container** (14
+  blocks, 3.8924 b/base; -0.892% vs samtools default 110,211,085 B, -3.704% vs CRAM v3
+  113,430,267 B); normal **47,817,698 / 47,818,130 B** (6 blocks; -0.805% / -3.449%); demo
+  **39,451,337 / 39,451,705 B** (5 blocks; -26.856% / -4.747%). Writer->htslib record SHA-256:
+  tumor `6dfe71de…`, normal `7c707cf8…`, demo `557f9e54…`; `samtools quickcheck` ok all.
+  htslib->reader full SAM SHA-256 matches `samtools view --no-PG -h -T ref` on all three (tumor
+  `dc516cf2…`, normal `fb520c2a…`, demo `7261aa72…`). Root `bench --codec cram` on tumor
+  (single-threaded): enc 38.4 MB/s, dec 464.8 MB/s, RSS 906.8 MB. Level 9 optional via native
+  API (`encode_handle`/`cram_encode_handle`); codec-level tumor L9 109,136,964 B (3.8892
+  b/base). 4 tests in `tests/cram_tests.blood`; `tests/fixtures/cram/sample.sam` updated to the
+  v2 writer tag order (MD before NM).
+  - **Rejected / not done (CRAM v2):** aggressive rANS pruning for FC/BS/DL/BA/RN saved encode
+    time but increased demo by +1,937 B (FC +1,764, RN +122, BS +51); reverted. Forcing SC to
+    rANS-only increased demo by +76,482 B (2 gzip-winning blocks); reverted to auto. Chunk size
+    4000/40M gave tumor 109,325,489 B vs 109,228,327 B at default 2000/20M (+97 KB); default
+    retained. Level 9 as default was rejected (tumor -91,363 B but encode user time 10.05 s vs
+    6.31 s); kept optional. Dynamic gzip is slightly behind zlib6 on MMZ/MLB/MDZ/FP (e.g. MMZ
+    1,904,506 vs 1,888,757; MLB 3,868,615 vs 3,822,937; MDZ 572,435 vs 568,682) but zlib is not
+    available on the Linux static target. rANS stripe (flag 9) not added; AP block discrepancy
+    (~8.5 KB on tumor) unresolved.
+- **BEDZ v2 (`--codec bed`, codec ID 10, payload `BEDZ` version 2).** Replaced
+  `src/bed/codec.blood` with the BEDZ v2 codec adapted to root namespaces (`ontzip.bed.codec`,
+  `ontzip.codec.CodecError`, `ontzip.vcf.rans`, `ontzip.bam.zstd`); removed the local `BedError`
+  enum; appended `encode_into`/`decode_into` wrappers. BEDZ v2 adds rich models (BED3 START
+  context `(pb7,p2b7,plb7,changed)` 1024 ctx + extra mode 1; end-derived DNA START
+  `(pb7,ema4,plb7,currl7,changed)` 16,384 ctx + extra mode 2; v1-like `(pb7,avg4,changed)` 256
+  ctx below `RICH_MIN_LINES = 100,000` lines per block; DNA rich context `(prev,prev2,prev3,
+  prev4,first,idx,len7)` 186,624 ctx; DNA_ALT paired alt column with alt length bucket tree 256
+  ctx, SNP alt base 125 ctx `(ref_code,last_ref,last_alt)`, non-SNP prefix/suffix trees + mid
+  bases; order-2 DICT when rich and `1 < dict_size <= 64`; derived `D_SUB2`/`D_SUB3`/`D_PCT`;
+  gap mode selection for START). Root CLI results (32 MiB blocks; BEDZ container / root ONTZ
+  container): GIAB **10,745,551 / 10,745,826 B** (5 blocks; -66.090% vs zstd -19, -73.814% vs
+  gzip -9, -67.502% vs bgzip -l 9, -5.236% vs v1); pileup **7,133,924 / 7,134,583 B** (13
+  blocks; -81.561% vs zstd -19, -86.764% vs gzip -9, -84.635% vs bgzip -l 9, -87.249% vs
+  original BGZF, -32.234% vs v1); draft 1,213,935 / 1,214,018 B; trf 963,064 / 963,147 B; calls
+  962 / 1,045 B; v4.2.1 1,214,448 / 1,214,531 B; sv_tier1 119,525 / 119,608 B. All 7 files
+  SHA-256 match and beat gzip -9, bgzip -l 9, and zstd -19. Root ONTZ adds 83 B for 1 block,
+  275 B for 5 blocks, 659 B for 13 blocks (83 + 48*(nblocks-1)). Root `bench --codec bed` (4T):
+  GIAB enc 193.0 / dec 259.4 MB/s, RSS 412.1 MB; pileup enc 454.5 / dec 719.1 MB/s, RSS
+  1,051.3 MB. BEDZ v1 archives are not decodable by v2 (`BadVersion`). 20 tests in
+  `tests/bed_tests.blood` (added arithmetic derived rules, rich models/DNA alt/dict 100k-line
+  test, gap mode/container version).
+  - **Rejected / not done (BEDZ v2):** top-k extra tree schemes for START were ~6.214–6.231
+    bits/line vs v1 6.217 (no meaningful gain). `COUNT_LIMIT` sweep on GIAB gap mode: 256 ->
+    10,927,992 B; 512 -> 10,892,063; 1024 -> 10,882,221; 2048 -> 10,884,377; 4096 -> 10,892,626
+    (kept 1024). Rich END context `(prev_len,prev2_len,prev_delta,changed)` 1024 ctx was slightly
+    worse than v1 128-ctx END on BED3 (v4.2.1 +384 B, trf +23 B); reverted. Updating
+    `prev2_bucket` for rich BED3 START was +82 B trf, +25 B v4.2.1, +9 B draft; reverted.
+    prev5 ref base context saved -29.4 KB vs prev3 but only -5.8 KB vs prev4 for 2× model memory
+    (12 MB vs 6 MB); prev6 was worse (-28.3 KB) with 72 MB; kept prev4. Order-2 DICT on
+    near-constant pileup col17 costs 11,999 B vs ~5 KB with order-1 (~7 KB potential, not
+    fixed). Rich extra model for end-derived START gave no gain (mode 1) or only -571 B (mode 2);
+    kept mode 2. EMA8/mean16/mean32 START contexts were worse than EMA4+plb (-16.4 / -23.4 /
+    -16.3 KB vs -28.0 KB). Gap vs delta mode on GIAB: delta slightly better (9.3522 vs 9.3563
+    bits/line); on sv_tier1 gap is much better (START 77,237 -> 42,429 B).
+- **Registry, tests, gates.** `src/platform/registry.blood`: VCF payload magics `["VCF3","VCFR"]`,
+  format_version 3, MagicDef `VCF3` version 1 (replaces `VCF1`); BEDZ format_version 2,
+  MagicDef version 2; descriptions updated. `src/io.blood` selftest checks BEDZ compat 2 and
+  VCF3 magic/compat; `tests/platform_tests.blood` updated for BEDZ compat 2, VCF3 magic, and
+  format_version checks. Full suite **242/242** (vcf_tests 14, bed_tests 20, cram_tests 4),
+  selftest **33/33**; `blood check` ok; `blood lint` 0 findings; `blood build -o build/ontzip`
+  ok; `make linux` ok. Conformance/red-team/fuzz suites were not rerun for Wave 2G1.

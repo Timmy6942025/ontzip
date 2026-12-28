@@ -1362,6 +1362,82 @@ timings are single-run under contention and should be read as approximate.
   with model/multi-block/lr-decay-bias/block decode/model-missing/corruption, POD5 CLI
   round-trip on all four fixtures, bench/model/flag checks).
 
+## Wave 2G1 — VCF3, CRAM v2, BEDZ v2 (2026-12-28)
+
+Measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood 0.0.25, zig 0.17.1. Root
+CLI, 4 threads unless noted; host load varied, timings are single-run and approximate. All
+round-trips SHA-256 verified. This section supersedes the Wave 2A VCF2/BEDZ and Wave 2C CRAM
+numbers for current builds.
+
+### VCF3 (`--codec vcf`, codec ID 6, payload `VCF3` version 1, `VCFR` fallback)
+
+| Corpus | BGZF B | Raw B | Records | VCF3 payload B (blocks) | ONTZ container B | bits/record | vs BGZF | vs VCF2 | vs zstd -19 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| GIAB HG001 happy, 32 MiB | 102,304,634 | 1,160,380,574 | 5,856,769 | 21,031,080 (35) | **21,033,368** | 28.7272 | **-79.440%** | **-0.745%** | **-68.367%** |
+| GIAB HG001 happy, 64 MiB | 102,304,634 | 1,160,380,574 | 5,856,769 | 20,899,323 (18) | **20,900,523** | 28.5472 | -79.570% | -1.372% | -68.567% |
+| HG002 SV Tier 1 v0.6, 32 MiB | 25,738,211 | 154,770,760 | 74,012 | 10,472,235 (5) | **10,472,603** | 1131.95 | **-59.311%** | **-60.691%** | **-34.669%** |
+| HG002 SUP WF SV, 32 MiB | 44,040,868 | 546,000,094 | 35,807 | 20,640,695 (17) | **20,641,831** | 4611.54 | **-53.130%** | **-86.118%** | **-25.416%** |
+
+- VCF2 comparison uses the Wave 2A 32 MiB container sizes: GIAB 21,191,237 B, Tier 1
+  26,641,900 B, SUP 148,698,125 B. zstd -19 whole-file: GIAB 66,491,739 B, Tier 1 16,030,030 B,
+  SUP 27,675,858 B.
+- ONTZ framing: payload sum + 2,288 B (35 blocks), + 368 B (5 blocks), + 1,136 B (17 blocks),
+  + 1,200 B (18 blocks). GIAB 64 MiB payload is 131,757 B (-0.626%) smaller than 32 MiB.
+- SHA-256: GIAB `de5edef1693fb800cd87286d5a2b36cabc8eaf3e3a6319be2d01566f08a428db`, Tier 1
+  `acb72e39b603bfdb70cf0263a47edc25a339c8855c4b056fa7b0a30716a54184`, SUP
+  `787c06c909a44a52b01441bb8fa5783a7a439413f2f14fb93f52d2eff307d37b`.
+- Speed: GIAB bench 32 MiB 1T enc 163.8 / dec 175.0 MB/s, 4T enc 443.7 / dec 559.5 MB/s, RSS
+  1,426.7 MB; streaming 4T GIAB enc 2.73 s (424.6 MB/s) / dec 4.24 s (273.8 MB/s); Tier 1 enc
+  7.35 s / dec 0.48 s; SUP enc 5.08 s / dec 1.30 s.
+- VCF3 adds named zstd-19/raw side streams, long REF/ALT (>64 B), INFO strategies (derived
+  END/SVLEN, ANN split, RNAMES 122-bit UUID packing, ClusterIDs/ExactMatchIDs/REFWIDENED,
+  generic `i:<KEY>`), ID prefix/number/suffix coding, and 32 MiB-tuned contexts. VCF1 magic is
+  removed; VCF1 archives are not decodable.
+
+### CRAM v2 (`--codec cram`, codec ID 11, payload `CRAM` version 3)
+
+| Corpus | BAM BGZF B | Bases | CRAM v2 stream B | ONTZ container B | bits/base | vs samtools default | vs CRAM v3 | Writer→htslib SHA-256 | htslib→reader SAM SHA-256 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| `demo_tumor.bam` + `chr20.fna` | 207,601,904 | 224,492,945 | 109,228,327 | **109,229,271** | 3.8924 | **-0.892%** | **-3.704%** | `6dfe71de…` | `dc516cf2…` |
+| `demo_normal.bam` + `chr20.fna` | 90,012,452 | 97,084,611 | 47,817,698 | **47,818,130** | 3.9403 | **-0.805%** | **-3.449%** | `7c707cf8…` | `fb520c2a…` |
+| `demo.bam` + `demo.fasta` | 69,977,139 | 71,426,197 | 39,451,337 | **39,451,705** | 4.4187 | **-26.856%** | **-4.747%** | `557f9e54…` | `7261aa72…` |
+| `demo_tumor.bam` L9 (codec-level) | 207,601,904 | 224,492,945 | 109,136,964 | — | 3.8892 | -0.975% | -3.785% | — | — |
+
+- Baselines: Wave 2C root CRAM v3 stream 113,430,267 / 49,525,742 / 41,417,516 B; samtools
+  default 110,211,085 / 48,205,515 / 53,936,592 B. Container overhead 944 / 432 / 368 B for
+  14 / 6 / 5 blocks.
+- `samtools quickcheck` ok on all three; writer→htslib record SHA-256 matches `samtools view`
+  on the input BAM; htslib→reader full SAM SHA-256 matches `samtools view --no-PG -h -T ref`.
+- Root `bench --codec cram` on tumor (single-threaded): enc 38.4 MB/s, dec 464.8 MB/s, RSS
+  906.8 MB. Level 6 is the CLI default; level 9 is optional via the native API
+  (`encode_handle`/`cram_encode_handle`), with fixture round-trip coverage in `cram_tests`.
+- CRAM v2 adds dynamic-Huffman DEFLATE, MD/NM/RG omission and regeneration, feature-encoding
+  fixes, rANS variant pruning, branchless decode, buffered reference load, unrolled MD5,
+  slicing-by-8 CRC32, and fast SAM formatting.
+
+### BEDZ v2 (`--codec bed`, codec ID 10, payload `BEDZ` version 2)
+
+| File | Raw B | BEDZ v1 B | BEDZ v2 B | ONTZ container B | v1→v2 | vs zstd -19 | vs gzip -9 | vs bgzip -l 9 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `giab_hg001_happy.bed` (BED5) | 166,794,900 | 11,339,335 | **10,745,551** | 10,745,826 | -5.236% | -66.090% | -73.814% | -67.502% |
+| `human_GRCh38_trf.bed` (BED3) | 7,594,623 | 964,933 | **963,064** | 963,147 | -0.194% | -42.296% | -61.765% | -48.571% |
+| `hg001_calls.bed` (BED6 + track) | 228,074 | 981 | **962** | 1,045 | -1.937% | -95.451% | -97.169% | -96.788% |
+| `hg002_benchmark_v4.2.1.bed` (BED3) | 11,494,021 | 1,639,132 | **1,214,448** | 1,214,531 | -25.909% | -49.316% | -68.108% | -59.053% |
+| `hg002_sv_tier1_v0.6.bed` (BED3) | 725,960 | 154,327 | **119,525** | 119,608 | -22.551% | -44.344% | -60.403% | -50.947% |
+| `chrom_acc_pba15156_pileup_A0.bed.gz` (BED18) | 417,539,127 | 10,527,309 | **7,133,924** | 7,134,583 | -32.234% | -81.561% | -86.764% | -84.635% |
+| `hg002_benchmark_v4.1_draft.bed.gz` (BED3) | 11,495,169 | 1,639,033 | **1,213,935** | 1,214,018 | -25.936% | -49.414% | -68.121% | -59.074% |
+
+- BEDZ v2 container sizes match the codec package exactly; root ONTZ adds 83 B for 1 block,
+  275 B for 5 blocks, 659 B for 13 blocks (83 + 48*(nblocks-1)). All 7 files round-trip SHA-256
+  (`giab_hg001_happy.bed` `8ec49d7a…`; pileup raw `acff2922…`; draft raw `87a06d48…`).
+- Original BGZF sizes: pileup 55,948,955 B (v2 container 7.842x smaller, -87.249%), draft
+  3,836,289 B (3.160x smaller, -68.357%).
+- Root `bench --codec bed` (4T): GIAB enc 193.0 / dec 259.4 MB/s, RSS 412.1 MB; pileup enc
+  454.5 / dec 719.1 MB/s, RSS 1,051.3 MB. BEDZ v2 adds rich models (BED3 START context,
+  end-derived DNA START, 186,624-ctx DNA, DNA_ALT paired alt column, order-2 DICT, derived
+  D_SUB2/D_SUB3/D_PCT, gap mode selection, `RICH_MIN_LINES = 100,000` per block). BEDZ v1
+  archives are not decodable by v2 (`BadVersion`).
+
 ## Notes
 
 - MB/s = raw input bytes / wall seconds (decimal MB); single thread unless noted (1T/4T/8T).

@@ -128,12 +128,12 @@ pub fn codec_defs() -> Vec<CodecDef> {
         id: ontzip.codec.CODEC_VCF,
         name: "vcf",
         container: "ontz-v1",
-        payload_magics: ["VCF1", "VCFR"],
-        format_version: 1,
+        payload_magics: ["VCF3", "VCFR"],
+        format_version: 3,
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "native VCF/VCF.gz codec: VCF1 columnar range coder, VCFR zstd raw fallback",
+        description: "native VCF/VCF.gz codec: VCF3 columnar range coder with named side streams, VCFR zstd raw fallback",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_BAM2,
@@ -151,11 +151,11 @@ pub fn codec_defs() -> Vec<CodecDef> {
         name: "bed",
         container: "ontz-v1",
         payload_magics: ["BEDZ"],
-        format_version: 1,
+        format_version: 2,
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "native BED/BED.gz codec (BEDZ columnar interval codec); gzip/BGZF input stored decompressed",
+        description: "native BED/BED.gz codec (BEDZ v2 columnar interval codec with rich models and derived rules); gzip/BGZF input stored decompressed",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_CRAM,
@@ -226,9 +226,9 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "P5FB", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 fallback blob block" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 5, codec: "bam", version: 1, status: "stable", random_access: "block", notes: "BAMZ v1 columnar BAM" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 3, status: "stable", random_access: "block", notes: "BAMZ v3 learned quality model + MISC dedup plan" })
-    v.push(MagicDef { magic: "VCF1", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "columnar adaptive range coder" })
+    v.push(MagicDef { magic: "VCF3", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "columnar adaptive range coder + named zstd/raw side streams" })
     v.push(MagicDef { magic: "VCFR", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "zstd raw fallback" })
-    v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 1, status: "stable", random_access: "block", notes: "columnar BED interval codec" })
+    v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 2, status: "stable", random_access: "block", notes: "columnar BED interval codec v2 (rich models, derived rules)" })
     v.push(MagicDef { magic: "CRAM", codec_id: 11, codec: "cram", version: 3, status: "experimental", random_access: "sequential", notes: "CRAM v3.1 stream; blocks store raw CRAM chunks; sequential decode" })
     v.push(MagicDef { magic: "FQZ6", codec_id: 12, codec: "fastq-nn", version: 1, status: "stable", random_access: "sequential", notes: "neural-quality FASTQ archive; embedded zstd-compressed int8 model; whole-file" })
     v.push(MagicDef { magic: "F5Z2", codec_id: 8, codec: "fast5", version: 2, status: "experimental", random_access: "sequential", notes: "FAST5 skeleton + chunk table + ONTR signal blocks; no embedded model" })
@@ -294,7 +294,7 @@ pub fn payload_magic(codec: u8, comp: [u8]) -> str {
 
 /// Payload format version byte where the payload carries one; 0 when unknown or
 /// versionless. BAMZ uses byte 4 (1 = BAMZ v1, 2 = BAMZ v2); FQZ4/FQZ5/FQZ1/
-/// FQZ3/FQZ2/FQZR, VCF1/VCFR, P5MD/P5SG/P5FB, SCM1/SCM2/SCM3/SFSH/SEDG/SLVL/
+/// FQZ3/FQZ2/FQZR, VCF3/VCFR, P5MD/P5SG/P5FB, SCM1/SCM2/SCM3/SFSH/SEDG/SLVL/
 /// SDW1/SFST/SKAL carry their version at byte 4.
 pub fn payload_version(codec: u8, comp: [u8]) -> u32 {
     if comp.len() < 5 {

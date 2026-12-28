@@ -156,3 +156,34 @@ test "cram external decode default bzip2 lzma and archive rejection" {
         assert !(std.sys.Fs.exists(arch_out) ?? true)
     }
 }
+
+test "cram level 9 optional roundtrip" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, ontzip.cram.CramC } {
+        let td = std.test.TempDir.with_prefix("ontzip-cram-l9") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let bam_path = "tests/fixtures/cram/sample.bam"
+        let ref_path = "tests/fixtures/cram/ref.fa"
+        let expected_sam = read_file("tests/fixtures/cram/sample.sam")
+        let h6 = ontzip.cram.encode_handle(bam_path, ref_path, 6, 0, 0, 0)
+        assert h6 != 0
+        let n6 = ontzip.cram.handle_len(h6)
+        let buf6 = Vec.filled<u8>(n6, 0)
+        assert ontzip.cram.handle_copy(h6, 0, mut buf6) == n6
+        ontzip.cram.handle_free(h6)
+        let h9 = ontzip.cram.encode_handle(bam_path, ref_path, 9, 0, 0, 0)
+        assert h9 != 0
+        let n9 = ontzip.cram.handle_len(h9)
+        let buf9 = Vec.filled<u8>(n9, 0)
+        assert ontzip.cram.handle_copy(h9, 0, mut buf9) == n9
+        ontzip.cram.handle_free(h9)
+        assert n6 > 0 && n9 > 0
+        let out6 = std.path.join(td.path(), "l6.sam")
+        let out9 = std.path.join(td.path(), "l9.sam")
+        assert ontzip.cram.decode_mem_to_path(buf6.view_of()[0..n6], ref_path, out6, true) == 0
+        assert ontzip.cram.decode_mem_to_path(buf9.view_of()[0..n9], ref_path, out9, true) == 0
+        let d6 = read_file(out6)
+        let d9 = read_file(out9)
+        assert std.bytes.eq(d6.view_of(), expected_sam.view_of())
+        assert std.bytes.eq(d9.view_of(), expected_sam.view_of())
+    }
+}

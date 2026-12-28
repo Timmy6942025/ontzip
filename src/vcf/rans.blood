@@ -141,6 +141,8 @@ pub struct RangeEnc {
     pub out: std.bytes.Bytes,
     pub cost: Vec<u64>,
     pub cat: u64,
+    pub col: u64,
+    pub col_cost: Vec<u64>,
 }
 
 @derive(Copy)
@@ -154,7 +156,7 @@ pub struct RangeDec {
 }
 
 pub fn RangeEnc.new() -> RangeEnc {
-    RangeEnc { low: 0, range: 0xFFFF_FFFF, cache: 0, cache_size: 1, out: std.bytes.Bytes.with_capacity(1 << 16), cost: Vec.filled<u64>(32, 0), cat: 0 }
+    RangeEnc { low: 0, range: 0xFFFF_FFFF, cache: 0, cache_size: 1, out: std.bytes.Bytes.with_capacity(1 << 16), cost: Vec.filled<u64>(48, 0), cat: 0, col: 63, col_cost: Vec.filled<u64>(64, 0) }
 }
 
 @overflow(wrap)
@@ -181,6 +183,7 @@ pub fn RangeEnc.shift_low(mut e: RangeEnc) {
 pub fn RangeEnc.encode_bit(mut e: RangeEnc, prob: u32, bit: u8) {
     let pr = if bit == 0 { prob } else { 4096 - prob }
     e.cost[e.cat] += COST_TAB[pr].to_u64()
+    e.col_cost[e.col] += COST_TAB[pr].to_u64()
     let bound = (e.range >> 12) * prob
     if bit == 0 {
         e.range = bound

@@ -1,11 +1,13 @@
 namespace ontzip.bed.codec
 
+
 pub const MAGIC: [u8; 4] = b"BEDZ"
-pub const VERSION: u8 = 1
+pub const VERSION: u8 = 2
 pub const COUNT_LIMIT: u32 = 1024
 pub const NO_ID: u32 = 0xFFFF_FFFF
 pub const MAX_COLS: u64 = 64
 pub const MAX_RAW_LEN: u64 = 1_073_741_824
+pub const RICH_MIN_LINES: u64 = 100_000
 
 pub const FLAG_HAS_HEADER: u8 = 1
 pub const FLAG_CRLF: u8 = 2
@@ -23,6 +25,7 @@ pub const K_DICT: u8 = 7
 pub const K_DERIVED: u8 = 8
 pub const K_STRING: u8 = 9
 pub const K_DNA: u8 = 10
+pub const K_DNA_ALT: u8 = 11
 
 pub const D_START: u8 = 0
 pub const D_END: u8 = 1
@@ -34,7 +37,13 @@ pub const D_START_P1: u8 = 6
 pub const D_END_M1: u8 = 7
 pub const D_COPY_COL: u8 = 8
 pub const D_END_LEN_COL: u8 = 9
+pub const D_SUB2: u8 = 10
+pub const D_SUB3: u8 = 11
+pub const D_PCT: u8 = 12
 pub const D_NONE: u8 = 255
+
+pub const S_DELTA: u8 = 0
+pub const S_GAP: u8 = 1
 
 pub const CAT_CHROM: u64 = 0
 pub const CAT_START: u64 = 1
@@ -244,6 +253,27 @@ pub fn append_float_fixed(mut out: std.bytes.Bytes, v: i64, d: u32) {
     }
 }
 
+/// Format round_half_even(100 * a / b) with `d` fractional digits (a >= 0, b > 0).
+pub fn append_pct(mut out: std.bytes.Bytes, a: i64, b: i64, d: u32) {
+    let scale = pow10(d + 2)
+    let num = a.to_u64() * scale
+    let den = b.to_u64()
+    let q0 = num / den
+    let r = num % den
+    let q = if 2 * r > den || (2 * r == den && (q0 & 1) == 1) { q0 + 1 } else { q0 }
+    let fscale = pow10(d)
+    append_i64(mut out, (q / fscale).to_i64())
+    out.push_byte('.')
+    let frac = q % fscale
+    let buf: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for j in 0..d.to_u64() {
+        buf[j] = (48u64 + (frac / pow10(d - 1 - j.to_u32())) % 10).to_u8()
+    }
+    for j in 0..d.to_u64() {
+        out.push_byte(buf[j])
+    }
+}
+
 // ---------- byte-string dictionary ----------
 
 pub struct Dict {
@@ -390,6 +420,8 @@ pub struct ColState {
     pub kind: u8,
     pub rule: u8,
     pub src_col: u8,
+    pub src2: u8,
+    pub src3: u8,
     pub dec_digits: u8,
     pub nbits: u32,
     pub dict: Dict,
@@ -399,6 +431,8 @@ pub struct ColState {
     pub extra: ontzip.vcf.rans.BitModel,
     pub str_model: StrModel,
     pub base_tree: ontzip.vcf.rans.TreeModel,
+    pub p_tree: ontzip.vcf.rans.TreeModel,
+    pub s_tree: ontzip.vcf.rans.TreeModel,
     pub prev: u32,
     pub prev2: u32,
     pub prev_bucket: u32,
@@ -411,7 +445,10 @@ pub struct ColState {
     pub hist2: u32,
     pub hist3: u32,
     pub hist_n: u32,
+    pub ema: u32,
     pub prev_pos: i64,
+    pub last_ref: u8,
+    pub last_alt: u8,
 }
 
 pub fn ColState.empty() -> ColState {
@@ -419,6 +456,8 @@ pub fn ColState.empty() -> ColState {
         kind: K_STRING,
         rule: D_NONE,
         src_col: 0,
+        src2: 0,
+        src3: 0,
         dec_digits: 0,
         nbits: 0,
         dict: Dict.new(),
@@ -428,6 +467,8 @@ pub fn ColState.empty() -> ColState {
         extra: ontzip.vcf.rans.BitModel.empty(),
         str_model: StrModel.new(),
         base_tree: ontzip.vcf.rans.TreeModel.empty(),
+        p_tree: ontzip.vcf.rans.TreeModel.empty(),
+        s_tree: ontzip.vcf.rans.TreeModel.empty(),
         prev: 0,
         prev2: 0,
         prev_bucket: 0,
@@ -440,24 +481,28 @@ pub fn ColState.empty() -> ColState {
         hist2: 0,
         hist3: 0,
         hist_n: 0,
+        ema: 0,
         prev_pos: 0,
+        last_ref: 0,
+        last_alt: 0,
     }
 }
 
 /// Initialize models for a column kind. Does not touch `dict`.
-pub fn ColState.init(mut c: ColState, kind: u8, nbits: u32, dec_digits: u8) {
+pub fn ColState.init(mut c: ColState, kind: u8, nbits: u32, dec_digits: u8, rich: bool, dict_size: u64) {
     c.kind = kind
     c.nbits = nbits
     c.dec_digits = dec_digits
+    let extra_ctx: u64 = 1024
     if kind == K_CHROM {
         c.same_bit.init(1, COUNT_LIMIT)
         c.tree.init(64, nbits, COUNT_LIMIT)
     } else if kind == K_START {
-        c.bucket_tree.init(256, 6, COUNT_LIMIT)
-        c.extra.init(1024, COUNT_LIMIT)
+        c.bucket_tree.init(if rich { 16384 } else { 256 }, 6, COUNT_LIMIT)
+        c.extra.init(if rich { 65536 } else { 1024 }, COUNT_LIMIT)
     } else if kind == K_END {
         c.bucket_tree.init(128, 6, COUNT_LIMIT)
-        c.extra.init(1024, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
     } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
         c.bucket_tree.init(64, 6, COUNT_LIMIT)
         c.extra.init(1024, COUNT_LIMIT)
@@ -466,11 +511,22 @@ pub fn ColState.init(mut c: ColState, kind: u8, nbits: u32, dec_digits: u8) {
     } else if kind == K_INT_SMALL8 {
         c.tree.init(16, 8, COUNT_LIMIT)
     } else if kind == K_DICT {
-        c.tree.init(64, nbits, COUNT_LIMIT)
+        if c.rule == 1 {
+            let nctx: u64 = if dict_size <= 64 { dict_size * dict_size } else { 4096 }
+            c.tree.init(nctx, nbits, COUNT_LIMIT)
+        } else {
+            c.tree.init(64, nbits, COUNT_LIMIT)
+        }
     } else if kind == K_DNA {
         c.bucket_tree.init(64, 6, COUNT_LIMIT)
-        c.extra.init(1024, COUNT_LIMIT)
-        c.base_tree.init(36, 3, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
+        c.base_tree.init(if rich { 186624 } else { 31104 }, 3, COUNT_LIMIT)
+    } else if kind == K_DNA_ALT {
+        c.bucket_tree.init(256, 6, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
+        c.base_tree.init(256, 3, COUNT_LIMIT)
+        c.p_tree.init(24, 5, COUNT_LIMIT)
+        c.s_tree.init(24, 5, COUNT_LIMIT)
     }
 }
 
@@ -689,7 +745,250 @@ priv fn lowest_bit(mask: u32) -> u8 {
 
 // ---------- block encode ----------
 
+@inline
+pub fn extra_ctx(bucket: u32, i: u32, pref: u64, mode: u32, state: u64) -> u64 {
+    if mode == 1 {
+        let pctx = if i <= 4 { pref } else { pref & 15 }
+        (((std.num.min(bucket, 31).to_u64() * 32 + std.num.min(i, 31).to_u64()) * 16 + pctx) * 4 + state)
+    } else if mode == 2 {
+        (std.num.min(bucket, 31).to_u64() * 32 + std.num.min(i, 31).to_u64()) * 8 + state
+    } else {
+        std.num.min(bucket, 31).to_u64() * 32 + std.num.min(i, 31).to_u64()
+    }
+}
+
+pub fn enc_extra(mut m: ontzip.vcf.rans.BitModel, mut e: ontzip.vcf.rans.RangeEnc, recip: [u32], bucket: u32, u: u64, mode: u32, state: u64) {
+    if bucket >= 2 {
+        let extra = u - (1u64 << (bucket - 1))
+        let eb = bucket - 1
+        let pref: u64 = 0
+        for i in 0..eb {
+            let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+            let ctx = extra_ctx(bucket, i, pref, mode, state)
+            m.enc(mut e, recip, ctx, bit)
+            pref = (pref << 1) | bit.to_u64()
+        }
+    }
+}
+
+pub fn dec_extra(mut m: ontzip.vcf.rans.BitModel, mut d: ontzip.vcf.rans.RangeDec, recip: [u32], bucket: u32, mode: u32, state: u64) -> u64 {
+    if bucket == 0 {
+        return 0
+    }
+    if bucket == 1 {
+        return 1
+    }
+    let eb = bucket - 1
+    let extra: u64 = 0
+    let pref: u64 = 0
+    for i in 0..eb {
+        let ctx = extra_ctx(bucket, i, pref, mode, state)
+        let bit = m.dec(mut d, recip, ctx)
+        extra = (extra << 1) | bit.to_u64()
+        pref = (pref << 1) | bit.to_u64()
+    }
+    (1u64 << (bucket - 1)) + extra
+}
+
+pub fn common_prefix(a: [u8], b: [u8]) -> u64 {
+    let n = std.num.min(a.len(), b.len())
+    let i: u64 = 0
+    while i < n && a[i] == b[i] {
+        i += 1
+    }
+    i
+}
+
+pub fn common_suffix(a: [u8], b: [u8], p: u64) -> u64 {
+    let na = a.len() - p
+    let nb = b.len() - p
+    let n = std.num.min(na, nb)
+    let i: u64 = 0
+    while i < n && a[a.len() - 1 - i] == b[b.len() - 1 - i] {
+        i += 1
+    }
+    i
+}
+
+@overflow(wrap)
+pub fn wsub(a: i64, b: i64) -> i64 {
+    a - b
+}
+
+pub fn bit_cost(c0: u64, c1: u64) -> u64 {
+    let t = c0 + c1
+    if t == 0 {
+        return 0
+    }
+    let p0 = ((c0 * 4096) / t).to_u32()
+    let pp = if p0 < 1 { 1 } else if p0 > 4095 { 4095 } else { p0 }
+    ontzip.vcf.rans.COST_TAB[pp].to_u64() * c0 + ontzip.vcf.rans.COST_TAB[4096 - pp].to_u64() * c1
+}
+
+pub fn tree_cost_hist(hist: Vec<u64>, nbits: u32) -> u64 {
+    let cost: u64 = 0
+    let d: u32 = 0
+    while d < nbits {
+        let npref: u64 = 1u64 << d
+        let half: u64 = 1u64 << (nbits - 1 - d)
+        for p in 0..npref {
+            let base0 = (p << 1) * half
+            let base1 = base0 + half
+            let c0: u64 = 0
+            let c1: u64 = 0
+            for k in 0..half {
+                c0 += hist[base0 + k]
+                c1 += hist[base1 + k]
+            }
+            cost += bit_cost(c0, c1)
+        }
+        d += 1
+    }
+    cost
+}
+
+pub fn est_start_cost(bkt: Vec<u64>, b0: Vec<u64>, b1: Vec<u64>) -> u64 {
+    let cost = tree_cost_hist(bkt, 6)
+    for i in 0..1024 {
+        cost += bit_cost(b0[i], b1[i])
+    }
+    cost
+}
+
+priv fn start_ctx(c0: ColState, c1: ColState, rich: bool, end_derived: bool, changed: u32, currl: u64) -> u64 {
+    if rich {
+        if end_derived {
+            let pb = std.num.min(c1.prev_bucket, 7).to_u64()
+            if currl < 8 {
+                let em = std.num.min(c1.ema, 15).to_u64()
+                let plb = std.num.min(c1.prev_len_bucket, 7).to_u64()
+                (((pb * 16 + em) * 8 + plb) * 8 + currl) * 2 + changed.to_u64()
+            } else {
+                let hsum = c1.hist0 + c1.hist1 + c1.hist2 + c1.hist3
+                let hdiv = if c1.hist_n == 0 { 1 } else { c1.hist_n }
+                let avg = std.num.min(hsum / hdiv, 15).to_u64()
+                (pb * 16 + avg) * 2 + changed.to_u64()
+            }
+        } else {
+            let pb = std.num.min(c1.prev_bucket, 7).to_u64()
+            let p2b = std.num.min(c1.prev2_bucket, 7).to_u64()
+            let plb = std.num.min(c1.prev_len_bucket, 7).to_u64()
+            ((pb * 8 + p2b) * 8 + plb) * 2 + changed.to_u64()
+        }
+    } else {
+        let hsum = c1.hist0 + c1.hist1 + c1.hist2 + c1.hist3
+        let hdiv = if c1.hist_n == 0 { 1 } else { c1.hist_n }
+        let avg = std.num.min(hsum / hdiv, 15)
+        ((std.num.min(c1.prev_bucket, 7) * 16 + avg) * 2 + changed).to_u64()
+    }
+}
+
+priv fn arith_match(code: u32, vj: i64, vbytes: [u8], vals: Vec<i64>, ok: Vec<u8>, mut tmp: std.bytes.Bytes) -> bool {
+    let rule = (code >> 24).to_u8()
+    let a = ((code >> 16) & 0xFF).to_u64()
+    let b = ((code >> 8) & 0xFF).to_u64()
+    let c = (code & 0xFF).to_u64()
+    if ok[a] == 0 || ok[b] == 0 {
+        return false
+    }
+    if rule == D_SUB2 {
+        return vj == wsub(vals[a], vals[b])
+    }
+    if rule == D_SUB3 {
+        if ok[c] == 0 {
+            return false
+        }
+        return vj == wsub(wsub(vals[a], vals[b]), vals[c])
+    }
+    if rule == D_PCT {
+        if vals[a] < 0 || vals[b] <= 0 || vals[a] > 1_000_000_000_000 {
+            return false
+        }
+        tmp.clear()
+        append_pct(mut tmp, vals[a], vals[b], 2)
+        return std.bytes.eq(tmp.view_of(), vbytes)
+    }
+    false
+}
+
+pub fn build_order(cols: Vec<ColState>, n_cols: u64) -> Vec<u64> {
+    let deps = Vec.filled<u64>(n_cols, 0)
+    for j in 0..n_cols {
+        let c = cols[j]
+        let d: u64 = 0
+        if j == 1 && c.kind == K_START && n_cols > 3 && cols[2].kind == K_DERIVED && cols[3].kind == K_DNA {
+            d |= 1u64 << 3
+        }
+        if j == 2 {
+            if c.kind == K_DERIVED {
+                if c.rule == D_START_P1 {
+                    d |= 1u64 << 1
+                } else if c.rule == D_END_LEN_COL {
+                    d |= 1u64 << c.src_col.to_u64()
+                }
+            }
+        } else if j >= 3 {
+            if c.kind == K_DERIVED {
+                if c.rule == D_START || c.rule == D_START_P1 {
+                    d |= 1u64 << 1
+                } else if c.rule == D_END || c.rule == D_END_M1 {
+                    d |= 1u64 << 2
+                } else if c.rule == D_CHROM {
+                    d |= 1u64 << 0
+                } else if c.rule == D_NAME_P1 || c.rule == D_NAME || c.rule == D_NAME_US {
+                    d |= (1u64 << 0) | (1u64 << 1) | (1u64 << 2)
+                } else if c.rule == D_COPY_COL {
+                    d |= 1u64 << c.src_col.to_u64()
+                } else if c.rule == D_END_LEN_COL {
+                    d |= (1u64 << 1) | (1u64 << c.src_col.to_u64())
+                } else if c.rule == D_SUB2 || c.rule == D_PCT {
+                    d |= (1u64 << c.src_col.to_u64()) | (1u64 << c.src2.to_u64())
+                } else if c.rule == D_SUB3 {
+                    d |= (1u64 << c.src_col.to_u64()) | (1u64 << c.src2.to_u64()) | (1u64 << c.src3.to_u64())
+                }
+            } else if c.kind == K_DNA_ALT {
+                d |= 1u64 << c.src_col.to_u64()
+            }
+        }
+        deps[j] = d
+    }
+    let order = Vec.new()
+    let emitted: u64 = 0
+    let count: u64 = 0
+    while count < n_cols {
+        let found: i64 = -1
+        for j in 0..n_cols {
+            if (emitted & (1u64 << j)) == 0 && (deps[j] & emitted) == deps[j] {
+                found = j.to_i64()
+                break
+            }
+        }
+        if found < 0 {
+            for j in 0..n_cols {
+                if (emitted & (1u64 << j)) == 0 {
+                    order.push(j)
+                    emitted |= 1u64 << j
+                    count += 1
+                }
+            }
+            break
+        }
+        let fj = found.to_u64()
+        order.push(fj)
+        emitted |= 1u64 << fj
+        count += 1
+    }
+    order
+}
+
+// ---------- block encode ----------
+
 pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let dummy = Vec.filled<u64>(64, 0)
+    encode_block_stats(raw, mut cost, mut dummy)?
+}
+
+pub fn encode_block_stats(raw: [u8], mut cost: Vec<u64>, mut col_cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let out = std.bytes.Bytes.with_capacity(raw.len() / 4 + 4096)
     out.push_bytes(b"BEDZ")
     out.push_byte(VERSION)
@@ -763,6 +1062,7 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
     if n_cols < 3 || n_cols > MAX_COLS {
         return encode_raw_block(raw, n_header, header_raw, header_comp, fl, raw_len)
     }
+    let rich = n_data >= RICH_MIN_LINES
     let cols = Vec.new()
     for _ in 0..n_cols {
         cols.push(ColState.empty())
@@ -787,12 +1087,27 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
     let end_src_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
     let end_locked = Vec.filled<u8>(n_cols, 0)
     let end_dead = Vec.filled<u8>(n_cols, 0)
+    let vals = Vec.filled<i64>(n_cols, 0)
+    let ok = Vec.filled<u8>(n_cols, 0)
+    let arith_cands: Vec<Vec<u32>> = Vec.new()
+    for _ in 0..n_cols {
+        arith_cands.push(Vec.new())
+    }
     let tmp = std.bytes.Bytes.with_capacity(128)
+    let prev_chrom_buf = std.bytes.Bytes.with_capacity(64)
     let n_regular: u64 = 0
     let n_seen: u64 = 0
     let bad_start = false
     let bad_end = false
     let bad_crlf = false
+    let prev_start_f: i64 = 0
+    let prev_end_f: i64 = 0
+    let d_bkt = Vec.filled<u64>(64, 0)
+    let g_bkt = Vec.filled<u64>(64, 0)
+    let d_b0 = Vec.filled<u64>(1024, 0)
+    let d_b1 = Vec.filled<u64>(1024, 0)
+    let g_b0 = Vec.filled<u64>(1024, 0)
+    let g_b1 = Vec.filled<u64>(1024, 0)
     let pos2 = header_end
     while pos2 < raw_len {
         let nl = std.bytes.find_byte(raw, pos2, raw_len, '\n')
@@ -821,11 +1136,60 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
                 }
             },
         }
-        let start = parse_i64(line[off[1].to_u64()..off[1].to_u64() + len[1].to_u64()]) ?? { bad_start = true; 0 }
-        let end = parse_i64(line[off[2].to_u64()..off[2].to_u64() + len[2].to_u64()]) ?? { bad_end = true; 0 }
+        let sbytes = line[off[1].to_u64()..off[1].to_u64() + len[1].to_u64()]
+        let ebytes = line[off[2].to_u64()..off[2].to_u64() + len[2].to_u64()]
+        let start = parse_i64(sbytes) ?? { bad_start = true; 0 }
+        let end = parse_i64(ebytes) ?? { bad_end = true; 0 }
         if bad_start || bad_end {
             break
         }
+        vals[1] = start
+        ok[1] = if parse_i64_canon(sbytes) != .None { 1 } else { 0 }
+        vals[2] = end
+        ok[2] = if parse_i64_canon(ebytes) != .None { 1 } else { 0 }
+        let changed_f: u32 = if n_seen == 0 { 1 } else if std.bytes.eq(chrom, prev_chrom_buf.view_of()) { 0 } else { 1 }
+        let delta_f = if changed_f == 1 { start } else { start - prev_start_f }
+        let gap_f = if changed_f == 1 { start } else { start - prev_end_f }
+        let du = zigzag(delta_f)
+        let db = bit_length(du)
+        if db < 64 {
+            d_bkt[db] += 1
+        }
+        if db >= 2 {
+            let ex = du - (1u64 << (db - 1))
+            let eb = db - 1
+            for i in 0..eb {
+                let bit = ((ex >> (eb - 1 - i)) & 1).to_u8()
+                let idx = (std.num.min(db, 31) * 32 + std.num.min(i, 31)).to_u64()
+                if bit == 0 {
+                    d_b0[idx] += 1
+                } else {
+                    d_b1[idx] += 1
+                }
+            }
+        }
+        let gu = zigzag(gap_f)
+        let gb = bit_length(gu)
+        if gb < 64 {
+            g_bkt[gb] += 1
+        }
+        if gb >= 2 {
+            let ex = gu - (1u64 << (gb - 1))
+            let eb = gb - 1
+            for i in 0..eb {
+                let bit = ((ex >> (eb - 1 - i)) & 1).to_u8()
+                let idx = (std.num.min(gb, 31) * 32 + std.num.min(i, 31)).to_u64()
+                if bit == 0 {
+                    g_b0[idx] += 1
+                } else {
+                    g_b1[idx] += 1
+                }
+            }
+        }
+        prev_chrom_buf.clear()
+        prev_chrom_buf.push_bytes(chrom)
+        prev_start_f = start
+        prev_end_f = end
         if end_locked[2] == 0 {
             let m: u32 = 0
             if end == start + 1 {
@@ -902,6 +1266,8 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
             if is_int[j] == 1 {
                 match parse_i64_canon(v) {
                     .Some(x) => {
+                        vals[j] = x
+                        ok[j] = 1
                         if n_regular == 1 {
                             min_v[j] = x
                             max_v[j] = x
@@ -916,8 +1282,11 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
                     },
                     .None => {
                         is_int[j] = 0
+                        ok[j] = 0
                     },
                 }
+            } else {
+                ok[j] = 0
             }
             if is_int[j] == 0 && is_float[j] == 0 && float_d[j] == 0 {
                 let dot = std.bytes.find_byte(v, 0, v.len(), '.')
@@ -957,6 +1326,56 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
                 }
             }
         }
+        if n_seen == 0 {
+            for j in 3..n_cols {
+                let vj = if ok[j] == 1 { vals[j] } else { 0 }
+                let vbytes = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                for a in 1..n_cols {
+                    if a != j && ok[a] == 1 {
+                        for b in 1..n_cols {
+                            if b != j && b != a && ok[b] == 1 {
+                                if ok[j] == 1 && vj == wsub(vals[a], vals[b]) {
+                                    arith_cands[j].push((D_SUB2.to_u32() << 24) | (a.to_u32() << 16) | (b.to_u32() << 8))
+                                }
+                                if vals[a] >= 0 && vals[b] > 0 && vals[a] <= 1_000_000_000_000 {
+                                    tmp.clear()
+                                    append_pct(mut tmp, vals[a], vals[b], 2)
+                                    if std.bytes.eq(tmp.view_of(), vbytes) {
+                                        arith_cands[j].push((D_PCT.to_u32() << 24) | (a.to_u32() << 16) | (b.to_u32() << 8))
+                                    }
+                                }
+                                if ok[j] == 1 && n_cols <= 24 {
+                                    for c in 1..n_cols {
+                                        if c != j && c != a && c != b && ok[c] == 1 {
+                                            if vj == wsub(wsub(vals[a], vals[b]), vals[c]) {
+                                                arith_cands[j].push((D_SUB3.to_u32() << 24) | (a.to_u32() << 16) | (b.to_u32() << 8) | c.to_u32())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            for j in 3..n_cols {
+                if arith_cands[j].len() > 0 {
+                    let vbytes = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                    let vj = if ok[j] == 1 { vals[j] } else { 0 }
+                    let keep = Vec.new()
+                    for ci in 0..arith_cands[j].len() {
+                        let code = arith_cands[j][ci]
+                        let rule_c = (code >> 24).to_u8()
+                        let target_ok = if rule_c == D_PCT { true } else { ok[j] == 1 }
+                        if target_ok && arith_match(code, vj, vbytes, vals, ok, mut tmp) {
+                            keep.push(code)
+                        }
+                    }
+                    arith_cands[j] = keep
+                }
+            }
+        }
         n_seen += 1
     }
     if bad_start || bad_end || bad_crlf {
@@ -987,52 +1406,131 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
             }
         }
     }
-    // finalize kinds
+    let arith_rule = Vec.filled<u8>(n_cols, D_NONE)
+    let arith_a = Vec.filled<u8>(n_cols, 0)
+    let arith_b = Vec.filled<u8>(n_cols, 0)
+    let arith_c = Vec.filled<u8>(n_cols, 0)
+    for j in 3..n_cols {
+        if arith_cands[j].len() > 0 {
+            let code = arith_cands[j][0]
+            arith_rule[j] = (code >> 24).to_u8()
+            arith_a[j] = ((code >> 16) & 0xFF).to_u8()
+            arith_b[j] = ((code >> 8) & 0xFF).to_u8()
+            arith_c[j] = (code & 0xFF).to_u8()
+        }
+    }
+    let col_weight = Vec.filled<u64>(n_cols, 0)
+    for j in 3..n_cols {
+        if dict_ok[j] == 1 && cols[j].dict.len() > 0 && cols[j].dict.len() <= 1024 && cols[j].dict.len() * 4 <= n_regular {
+            col_weight[j] = n_regular * bit_length(cols[j].dict.len() - 1).to_u64() + 1
+        } else if is_int[j] == 1 {
+            col_weight[j] = n_regular * 8
+        } else {
+            col_weight[j] = n_regular * 16
+        }
+    }
+    let changed_arith = true
+    while changed_arith {
+        changed_arith = false
+        for j in 3..n_cols {
+            if arith_rule[j] != D_NONE {
+                let a = arith_a[j].to_u64()
+                let b = arith_b[j].to_u64()
+                let c = arith_c[j].to_u64()
+                if cand_rule[a] != D_NONE || cand_rule[b] != D_NONE || cand_rule[c] != D_NONE {
+                    arith_rule[j] = D_NONE
+                    changed_arith = true
+                } else {
+                    if arith_rule[a] != D_NONE {
+                        if col_weight[j] <= col_weight[a] {
+                            arith_rule[j] = D_NONE
+                            changed_arith = true
+                        } else {
+                            arith_rule[a] = D_NONE
+                            changed_arith = true
+                        }
+                    }
+                    if arith_rule[b] != D_NONE {
+                        if col_weight[j] <= col_weight[b] {
+                            arith_rule[j] = D_NONE
+                            changed_arith = true
+                        } else {
+                            arith_rule[b] = D_NONE
+                            changed_arith = true
+                        }
+                    }
+                    if arith_rule[c] != D_NONE {
+                        if col_weight[j] <= col_weight[c] {
+                            arith_rule[j] = D_NONE
+                            changed_arith = true
+                        } else {
+                            arith_rule[c] = D_NONE
+                            changed_arith = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let est_delta = est_start_cost(d_bkt, d_b0, d_b1)
+    let est_gap = est_start_cost(g_bkt, g_b0, g_b1)
+    let start_mode: u8 = if est_gap < est_delta { S_GAP } else { S_DELTA }
     let chrom_nbits = bit_length(if cols[0].dict.len() > 0 { cols[0].dict.len() - 1 } else { 0 })
     if cols[0].dict.len() <= 4096 {
-        cols[0].init(K_CHROM, chrom_nbits, 0)
+        cols[0].kind = K_CHROM
+        cols[0].nbits = chrom_nbits
     } else {
-        cols[0].init(K_STRING, 0, 0)
+        cols[0].kind = K_STRING
     }
-    cols[1].init(K_START, 0, 0)
+    cols[1].kind = K_START
+    cols[1].rule = start_mode
     if end_rule[2] != D_NONE {
-        cols[2].init(K_DERIVED, 0, 0)
+        cols[2].kind = K_DERIVED
         cols[2].rule = end_rule[2]
         cols[2].src_col = end_src[2]
     } else {
-        cols[2].init(K_END, 0, 0)
+        cols[2].kind = K_END
+        cols[2].rule = 0
     }
     for j in 3..n_cols {
         if cand_rule[j] != D_NONE {
-            cols[j].init(K_DERIVED, 0, 0)
+            cols[j].kind = K_DERIVED
             cols[j].rule = cand_rule[j]
             cols[j].src_col = cand_src[j]
+        } else if arith_rule[j] != D_NONE {
+            cols[j].kind = K_DERIVED
+            cols[j].rule = arith_rule[j]
+            cols[j].src_col = arith_a[j]
+            cols[j].src2 = arith_b[j]
+            cols[j].src3 = arith_c[j]
+            if arith_rule[j] == D_PCT {
+                cols[j].dec_digits = 2
+            }
         } else if dict_ok[j] == 1 && cols[j].dict.len() > 0 && cols[j].dict.len() <= 1024 && cols[j].dict.len() * 4 <= n_regular {
-            let nb = bit_length(cols[j].dict.len() - 1)
-            cols[j].init(K_DICT, nb, 0)
+            cols[j].kind = K_DICT
+            cols[j].nbits = bit_length(cols[j].dict.len() - 1)
+            cols[j].rule = if rich && cols[j].dict.len() > 1 && cols[j].dict.len() <= 64 { 1 } else { 0 }
         } else if is_int[j] == 1 {
             if min_v[j] >= 0 && max_v[j] <= 63 {
-                cols[j].init(K_INT_SMALL, 0, 0)
+                cols[j].kind = K_INT_SMALL
             } else if min_v[j] >= 0 && max_v[j] <= 255 {
-                cols[j].init(K_INT_SMALL8, 0, 0)
+                cols[j].kind = K_INT_SMALL8
             } else {
-                cols[j].init(K_INT_DELTA, 0, 0)
+                cols[j].kind = K_INT_DELTA
             }
         } else if is_float[j] == 1 {
-            cols[j].init(K_FLOAT_FIXED, 0, float_d[j])
+            cols[j].kind = K_FLOAT_FIXED
+            cols[j].dec_digits = float_d[j]
         } else if is_dna[j] == 1 {
-            cols[j].init(K_DNA, 0, 0)
+            cols[j].kind = K_DNA
         } else {
-            cols[j].init(K_STRING, 0, 0)
+            cols[j].kind = K_STRING
         }
     }
-    let last_dna: u8 = 0
-    for j in 3..n_cols {
-        if cols[j].kind == K_DNA {
-            if last_dna != 0 {
-                cols[j].src_col = last_dna
-            }
-            last_dna = j.to_u8()
+    for j in 3..n_cols - 1 {
+        if cols[j].kind == K_DNA && cols[j + 1].kind == K_DNA {
+            cols[j + 1].kind = K_DNA_ALT
+            cols[j + 1].src_col = j.to_u8()
         }
     }
     if cols[2].kind == K_DERIVED && cols[2].rule == D_END_LEN_COL {
@@ -1040,32 +1538,22 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
         if cols[k].kind == K_DERIVED {
             let r = cols[k].rule
             if r == D_END || r == D_END_M1 || r == D_NAME_P1 || r == D_NAME || r == D_NAME_US {
-                cols[2].init(K_END, 0, 0)
-                cols[2].rule = D_NONE
+                cols[2].kind = K_END
+                cols[2].rule = 0
             } else if r == D_COPY_COL && cols[k].src_col.to_u64() >= 3 && cols[k].src_col.to_u64() < k {
-                cols[2].init(K_END, 0, 0)
-                cols[2].rule = D_NONE
+                cols[2].kind = K_END
+                cols[2].rule = 0
             }
         }
     }
-    let order = Vec.new()
-    order.push(0)
-    order.push(1)
-    if cols[2].kind == K_DERIVED && cols[2].rule == D_END_LEN_COL {
-        let k = cols[2].src_col.to_u64()
-        order.push(k)
-        order.push(2)
-        for j in 3..n_cols {
-            if j != k {
-                order.push(j)
-            }
-        }
-    } else {
-        order.push(2)
-        for j in 3..n_cols {
-            order.push(j)
-        }
+    for j in 0..n_cols {
+        let k = cols[j].kind
+        let nb = cols[j].nbits
+        let dd = cols[j].dec_digits
+        let dsz = cols[j].dict.len()
+        cols[j].init(k, nb, dd, rich, dsz)
     }
+    let order = build_order(cols, n_cols)
     out.push_u32_le(n_cols.to_u32())
     for j in 0..n_cols {
         out.push_byte(cols[j].kind)
@@ -1081,13 +1569,21 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
                 out.push_bytes(s)
             }
         }
+        if cols[j].kind == K_DERIVED && (cols[j].rule == D_SUB2 || cols[j].rule == D_SUB3 || cols[j].rule == D_PCT) {
+            out.push_byte(cols[j].src2)
+            if cols[j].rule == D_SUB3 {
+                out.push_byte(cols[j].src3)
+            }
+        }
     }
     let e = ontzip.vcf.rans.RangeEnc.new()
     let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
     let raw_model = StrModel.new()
     let line_reg = ontzip.vcf.rans.BitModel.new(1, COUNT_LIMIT)
+    let end_derived = cols[2].kind == K_DERIVED
     let pos3 = header_end
     let cur_start: i64 = 0
+    let prev_end: i64 = 0
     cols[0].prev = NO_ID
     while pos3 < raw_len {
         let nl = std.bytes.find_byte(raw, pos3, raw_len, '\n')
@@ -1100,6 +1596,7 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
         pos3 = if nl < raw_len { nl + 1 } else { raw_len }
         let nc = split_cols(line, mut off, mut len)
         e.cat = CAT_LINE_REG
+        e.col = 63
         if nc != n_cols {
             line_reg.enc(mut e, recip, 0, 0)
             e.cat = CAT_RAW_LINE
@@ -1113,6 +1610,7 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
         for oi in 0..order.len() {
             let j = order[oi]
             let kind = cols[j].kind
+            e.col = j
             if kind == K_CHROM {
                 e.cat = CAT_CHROM
                 let same = cid == cols[j].prev
@@ -1124,28 +1622,22 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
             } else if kind == K_START {
                 e.cat = CAT_START
                 let v = parse_i64(line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]) ?? { fail .Invalid { reason: "bed start" } }
-                cur_start = v
-                let delta = if changed == 1 { v } else { v - cols[j].prev_pos }
-                cols[j].prev_pos = v
-                let u = zigzag(delta)
+                let mode = cols[j].rule
+                let raw_v = if changed == 1 { v } else if mode == S_GAP { v - prev_end } else { v - cols[j].prev_pos }
+                let u = zigzag(raw_v)
                 let bucket = bit_length(u)
                 if bucket > 63 {
                     fail .Invalid { reason: "bed start bucket" }
                 }
-                let hsum = cols[j].hist0 + cols[j].hist1 + cols[j].hist2 + cols[j].hist3
-                let hdiv = if cols[j].hist_n == 0 { 1 } else { cols[j].hist_n }
-                let avg = std.num.min(hsum / hdiv, 15)
-                let ctx = ((std.num.min(cols[j].prev_bucket, 7) * 16 + avg) * 2 + changed).to_u64()
+                let has_dna = n_cols > 3 && cols[3].kind == K_DNA
+                let currl: u64 = if has_dna { std.num.min(cols[3].prev_len_bucket, 7).to_u64() } else { 8 }
+                let ctx = start_ctx(cols[0], cols[j], rich, end_derived, changed, currl)
                 cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
-                if bucket >= 2 {
-                    let extra = u - (1u64 << (bucket - 1))
-                    let eb = bucket - 1
-                    for i in 0..eb {
-                        let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
-                        cols[j].extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
-                    }
-                }
+                let emode: u32 = if rich && !end_derived { 1 } else if rich && end_derived && has_dna { 2 } else { 0 }
+                let state = if emode == 2 { std.num.min(cols[j].prev_len_bucket, 7).to_u64() } else { std.num.min(cols[j].prev_bucket, 3).to_u64() }
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, emode, state)
                 cols[j].prev_bucket = bucket
+                cols[j].ema = (cols[j].ema * 3 + bucket) / 4
                 cols[j].hist0 = cols[j].hist1
                 cols[j].hist1 = cols[j].hist2
                 cols[j].hist2 = cols[j].hist3
@@ -1153,6 +1645,10 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
                 if cols[j].hist_n < 4 {
                     cols[j].hist_n += 1
                 }
+                cols[j].prev_pos = v
+                cur_start = v
+                cols[2].prev2_bucket = cols[2].prev_bucket
+                cols[2].prev_bucket = bucket
             } else if kind == K_END {
                 e.cat = CAT_END
                 let v = parse_i64(line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]) ?? { fail .Invalid { reason: "bed end" } }
@@ -1162,16 +1658,10 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
                 if bucket > 63 {
                     fail .Invalid { reason: "bed end bucket" }
                 }
-                let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed).to_u64()
-                cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
-                if bucket >= 2 {
-                    let extra = u - (1u64 << (bucket - 1))
-                    let eb = bucket - 1
-                    for i in 0..eb {
-                        let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
-                        cols[j].extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
-                    }
-                }
+                let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed
+                cols[j].bucket_tree.enc(mut e, recip, ctx.to_u64(), bucket)
+                let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, 0, state)
                 cols[j].prev2_len_bucket = cols[j].prev_len_bucket
                 cols[j].prev_len_bucket = bucket
             } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
@@ -1191,14 +1681,7 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
                 }
                 let ctx = (std.num.min(cols[j].prev_bucket, 7) * 8 + std.num.min(cols[j].prev2_bucket, 7)).to_u64()
                 cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
-                if bucket >= 2 {
-                    let extra = u - (1u64 << (bucket - 1))
-                    let eb = bucket - 1
-                    for i in 0..eb {
-                        let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
-                        cols[j].extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
-                    }
-                }
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, 0, 0)
                 cols[j].prev2_bucket = cols[j].prev_bucket
                 cols[j].prev_bucket = bucket
             } else if kind == K_INT_SMALL || kind == K_INT_SMALL8 {
@@ -1210,48 +1693,121 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
                 e.cat = CAT_DICT
                 let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
                 let id = cols[j].dict.find(s) ?? { fail .Invalid { reason: "bed dict" } }
-                cols[j].tree.enc(mut e, recip, std.num.min(cols[j].prev, 63).to_u64(), id)
+                let ctx = if cols[j].rule == 1 {
+                    let dsz = cols[j].dict.len()
+                    if dsz <= 64 {
+                        (cols[j].prev * dsz.to_u32() + cols[j].prev2).to_u64()
+                    } else {
+                        (std.num.min(cols[j].prev, 63) * 64 + std.num.min(cols[j].prev2, 63)).to_u64()
+                    }
+                } else {
+                    std.num.min(cols[j].prev, 63).to_u64()
+                }
+                cols[j].tree.enc(mut e, recip, ctx, id)
                 cols[j].prev2 = cols[j].prev
                 cols[j].prev = id
             } else if kind == K_DERIVED {
             } else if kind == K_DNA {
                 e.cat = CAT_DNA
                 let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
-                let u = zigzag(s.len().to_i64())
+                let n = s.len()
+                let u = zigzag(n.to_i64())
                 let bucket = bit_length(u)
                 let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)).to_u64()
                 cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
-                if bucket >= 2 {
-                    let extra = u - (1u64 << (bucket - 1))
-                    let eb = bucket - 1
-                    for i in 0..eb {
-                        let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
-                        cols[j].extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
-                    }
-                }
+                let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, 0, state)
                 cols[j].prev2_len_bucket = cols[j].prev_len_bucket
                 cols[j].prev_len_bucket = bucket
                 let prevb: u8 = 5
-                let rc = cols[j].src_col.to_u64()
-                let rv: [u8] = if rc != 0 {
-                    let ro = off[rc].to_u64()
-                    let rl = len[rc].to_u64()
-                    line[ro..ro + rl]
-                } else {
-                    b""
-                }
-                for i in 0..s.len() {
+                let prev2b: u8 = 5
+                let prev3b: u8 = 5
+                let prev4b: u8 = 5
+                let firstb: u8 = 5
+                let lb: u64 = std.num.min(n, 7)
+                for i in 0..n {
                     let code = dna_code(s[i])
-                    let refb: u8 = if i < rv.len() { dna_code(rv[i]) } else { 5 }
-                    cols[j].base_tree.enc(mut e, recip, (prevb * 6 + refb).to_u64(), code.to_u32())
+                    let idxc: u64 = if i == 0 { 0 } else if i == 1 { 1 } else { 2 }
+                    let fb: u8 = if i > 0 { firstb } else { 5 }
+                    let ctxb = if rich {
+                        ((((((prevb.to_u64() * 6 + prev2b.to_u64()) * 6 + prev3b.to_u64()) * 6 + prev4b.to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)
+                    } else {
+                        (((((prevb.to_u64() * 6 + prev2b.to_u64()) * 6 + prev3b.to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)
+                    }
+                    cols[j].base_tree.enc(mut e, recip, ctxb, code.to_u32())
+                    if i == 0 {
+                        firstb = code
+                    }
+                    prev4b = prev3b
+                    prev3b = prev2b
+                    prev2b = prevb
                     prevb = code
                 }
+            } else if kind == K_DNA_ALT {
+                e.cat = CAT_DNA
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                let al = s.len()
+                let rc = cols[j].src_col.to_u64()
+                let rv = line[off[rc].to_u64()..off[rc].to_u64() + len[rc].to_u64()]
+                let rl = rv.len()
+                let u = zigzag(al.to_i64())
+                let bucket = bit_length(u)
+                let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed) * 2 + (if rl == 1 { 1 } else { 0 })
+                cols[j].bucket_tree.enc(mut e, recip, ctx.to_u64(), bucket)
+                let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, 0, state)
+                cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                cols[j].prev_len_bucket = bucket
+                if rl == 1 && al == 1 {
+                    let ref_code = dna_code(rv[0])
+                    let alt_code = dna_code(s[0])
+                    let ctxb = ref_code.to_u64() * 25 + cols[j].last_ref.to_u64() * 5 + cols[j].last_alt.to_u64()
+                    cols[j].base_tree.enc(mut e, recip, ctxb, alt_code.to_u32())
+                } else {
+                    let p = common_prefix(rv, s)
+                    let sl = common_suffix(rv, s, p)
+                    let typ: u64 = if rl > 1 && al == 1 { 0 } else if rl == 1 && al > 1 { 1 } else { 2 }
+                    let pctx = typ * 8 + std.num.min(cols[j].prev_val.to_u64(), 7)
+                    if p < 31 {
+                        cols[j].p_tree.enc(mut e, recip, pctx, p.to_u32())
+                    } else {
+                        cols[j].p_tree.enc(mut e, recip, pctx, 31)
+                        e.encode_raw_bits(p, 32)
+                    }
+                    let sctx = typ * 8 + std.num.min(cols[j].prev2.to_u64(), 7)
+                    if sl < 31 {
+                        cols[j].s_tree.enc(mut e, recip, sctx, sl.to_u32())
+                    } else {
+                        cols[j].s_tree.enc(mut e, recip, sctx, 31)
+                        e.encode_raw_bits(sl, 32)
+                    }
+                    cols[j].prev_val = p.to_i64()
+                    cols[j].prev2 = sl.to_u32()
+                    let mid = s[p..al - sl]
+                    let anchor: u8 = if p > 0 { dna_code(rv[p - 1]) } else { 5 }
+                    let prevb: u8 = anchor
+                    for i in 0..mid.len() {
+                        let code = dna_code(mid[i])
+                        let isf: u64 = if i == 0 { 1 } else { 0 }
+                        let ctxb = 125 + ((prevb.to_u64() * 6 + anchor.to_u64()) * 2 + isf)
+                        cols[j].base_tree.enc(mut e, recip, ctxb, code.to_u32())
+                        prevb = code
+                    }
+                }
+                cols[j].last_ref = dna_code(rv[rl - 1])
+                cols[j].last_alt = dna_code(s[al - 1])
             } else {
                 e.cat = CAT_STRING
                 let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
                 cols[j].str_model.enc(mut e, recip, s)
             }
         }
+        let end_v = parse_i64(line[off[2].to_u64()..off[2].to_u64() + len[2].to_u64()]) ?? { fail .Invalid { reason: "bed end2" } }
+        let len_v = end_v - cur_start
+        let lb = bit_length(zigzag(len_v))
+        cols[1].prev2_len_bucket = cols[1].prev_len_bucket
+        cols[1].prev_len_bucket = lb
+        prev_end = end_v
     }
     let rans = e.finish()
     out.push_u32_le(rans.len().to_u32())
@@ -1261,9 +1817,13 @@ pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
     for i in 0..12 {
         cost[i] = e.cost[i]
     }
+    for i in 0..64 {
+        col_cost[i] = e.col_cost[i]
+    }
     cost[CAT_HEADER] = header_comp.len() * 8
     out
 }
+
 
 priv fn encode_raw_block(raw: [u8], n_header: u64, header_raw: [u8], header_comp: std.bytes.Bytes, fl: u8, raw_len: u64) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } {
     let comp = ontzip.bam.zstd.compress_bytes(raw, 19)
@@ -1337,6 +1897,7 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
     }
     let crlf = (flags & FLAG_CRLF) != 0
     let trailing_nl = (flags & FLAG_TRAILING_NL) != 0
+    let rich = n_data >= RICH_MIN_LINES
     let cols = Vec.new()
     for _ in 0..n_cols {
         if at + 4 > comp.len() {
@@ -1348,6 +1909,9 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
         let dec_digits = comp[at + 3]
         at += 4
         let c = ColState.empty()
+        c.rule = rule
+        c.src_col = src_col
+        c.dec_digits = dec_digits
         if kind == K_CHROM || kind == K_DICT {
             if at + 4 > comp.len() {
                 fail .Invalid { reason: "trunc6" }
@@ -1367,14 +1931,27 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
                 at += sl
             }
         }
+        if kind == K_DERIVED && (rule == D_SUB2 || rule == D_SUB3 || rule == D_PCT) {
+            if at + 1 > comp.len() {
+                fail .Invalid { reason: "trunc8b" }
+            }
+            c.src2 = comp[at]
+            at += 1
+            if rule == D_SUB3 {
+                if at + 1 > comp.len() {
+                    fail .Invalid { reason: "trunc8c" }
+                }
+                c.src3 = comp[at]
+                at += 1
+            }
+        }
         let nb = if kind == K_CHROM || kind == K_DICT {
             bit_length(if c.dict.len() > 0 { c.dict.len() - 1 } else { 0 })
         } else {
             0
         }
-        c.init(kind, nb, dec_digits)
-        c.rule = rule
-        c.src_col = src_col
+        let dsz = c.dict.len()
+        c.init(kind, nb, dec_digits, rich, dsz)
         cols.push(c)
     }
     if at + 4 > comp.len() {
@@ -1386,24 +1963,7 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
         fail .Invalid { reason: "trunc9" }
     }
     let rans = comp[at..at + rans_len]
-    let order = Vec.new()
-    order.push(0)
-    order.push(1)
-    if cols[2].kind == K_DERIVED && cols[2].rule == D_END_LEN_COL {
-        let k = cols[2].src_col.to_u64()
-        order.push(k)
-        order.push(2)
-        for j in 3..n_cols {
-            if j != k {
-                order.push(j)
-            }
-        }
-    } else {
-        order.push(2)
-        for j in 3..n_cols {
-            order.push(j)
-        }
-    }
+    let order = build_order(cols, n_cols)
     let d = ontzip.vcf.rans.RangeDec.init(rans)
     d.budget = raw_len * 4 + 1024
     let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
@@ -1415,8 +1975,11 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
     let line_buf = std.bytes.Bytes.with_capacity(4096)
     let tmp = std.bytes.Bytes.with_capacity(128)
     let chrom_buf = std.bytes.Bytes.with_capacity(64)
+    let ref_buf = std.bytes.Bytes.with_capacity(4096)
     let cur_start: i64 = 0
     let cur_end: i64 = 0
+    let prev_end: i64 = 0
+    let end_derived = cols[2].kind == K_DERIVED
     cols[0].prev = NO_ID
     for li in 0..n_data {
         col_buf.clear()
@@ -1443,31 +2006,21 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
                     chrom_buf.push_bytes(cols[j].dict.get(id))
                     col_buf.push_bytes(cols[j].dict.get(id))
                 } else if kind == K_START {
-                    let hsum = cols[j].hist0 + cols[j].hist1 + cols[j].hist2 + cols[j].hist3
-                    let hdiv = if cols[j].hist_n == 0 { 1 } else { cols[j].hist_n }
-                    let avg = std.num.min(hsum / hdiv, 15)
-                    let ctx = ((std.num.min(cols[j].prev_bucket, 7) * 16 + avg) * 2 + changed).to_u64()
+                    let has_dna = n_cols > 3 && cols[3].kind == K_DNA
+                    let currl: u64 = if has_dna { std.num.min(cols[3].prev_len_bucket, 7).to_u64() } else { 8 }
+                    let ctx = start_ctx(cols[0], cols[j], rich, end_derived, changed, currl)
                     let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
-                    let u: u64 = 0
-                    if bucket == 0 {
-                        u = 0
-                    } else if bucket == 1 {
-                        u = 1
-                    } else {
-                        let eb = bucket - 1
-                        let extra: u64 = 0
-                        for i in 0..eb {
-                            let bit = cols[j].extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64())
-                            extra = (extra << 1) | bit.to_u64()
-                        }
-                        u = (1u64 << (bucket - 1)) + extra
-                    }
-                    let delta = unzigzag(u)
-                    let v = if changed == 1 { delta } else { cols[j].prev_pos + delta }
+                    let emode: u32 = if rich && !end_derived { 1 } else if rich && end_derived && has_dna { 2 } else { 0 }
+                    let state = if emode == 2 { std.num.min(cols[j].prev_len_bucket, 7).to_u64() } else { std.num.min(cols[j].prev_bucket, 3).to_u64() }
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, emode, state)
+                    let raw = unzigzag(u)
+                    let mode = cols[j].rule
+                    let v = if changed == 1 { raw } else if mode == S_GAP { prev_end + raw } else { cols[j].prev_pos + raw }
                     cols[j].prev_pos = v
                     cur_start = v
                     append_i64(mut col_buf, v)
                     cols[j].prev_bucket = bucket
+                    cols[j].ema = (cols[j].ema * 3 + bucket) / 4
                     cols[j].hist0 = cols[j].hist1
                     cols[j].hist1 = cols[j].hist2
                     cols[j].hist2 = cols[j].hist3
@@ -1475,23 +2028,13 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
                     if cols[j].hist_n < 4 {
                         cols[j].hist_n += 1
                     }
+                    cols[2].prev2_bucket = cols[2].prev_bucket
+                    cols[2].prev_bucket = bucket
                 } else if kind == K_END {
-                    let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed).to_u64()
-                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
-                    let u: u64 = 0
-                    if bucket == 0 {
-                        u = 0
-                    } else if bucket == 1 {
-                        u = 1
-                    } else {
-                        let eb = bucket - 1
-                        let extra: u64 = 0
-                        for i in 0..eb {
-                            let bit = cols[j].extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64())
-                            extra = (extra << 1) | bit.to_u64()
-                        }
-                        u = (1u64 << (bucket - 1)) + extra
-                    }
+                    let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx.to_u64())
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
                     let length = unzigzag(u)
                     let v = cur_start + length
                     cur_end = v
@@ -1501,20 +2044,7 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
                 } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
                     let ctx = (std.num.min(cols[j].prev_bucket, 7) * 8 + std.num.min(cols[j].prev2_bucket, 7)).to_u64()
                     let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
-                    let u: u64 = 0
-                    if bucket == 0 {
-                        u = 0
-                    } else if bucket == 1 {
-                        u = 1
-                    } else {
-                        let eb = bucket - 1
-                        let extra: u64 = 0
-                        for i in 0..eb {
-                            let bit = cols[j].extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64())
-                            extra = (extra << 1) | bit.to_u64()
-                        }
-                        u = (1u64 << (bucket - 1)) + extra
-                    }
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, 0)
                     let delta = unzigzag(u)
                     let v = cols[j].prev_val + delta
                     cols[j].prev_val = v
@@ -1530,7 +2060,17 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
                     cols[j].prev_val = v
                     append_i64(mut col_buf, v)
                 } else if kind == K_DICT {
-                    let id = cols[j].tree.dec(mut d, recip, std.num.min(cols[j].prev, 63).to_u64())
+                    let ctx = if cols[j].rule == 1 {
+                        let dsz = cols[j].dict.len()
+                        if dsz <= 64 {
+                            (cols[j].prev * dsz.to_u32() + cols[j].prev2).to_u64()
+                        } else {
+                            (std.num.min(cols[j].prev, 63) * 64 + std.num.min(cols[j].prev2, 63)).to_u64()
+                        }
+                    } else {
+                        std.num.min(cols[j].prev, 63).to_u64()
+                    }
+                    let id = cols[j].tree.dec(mut d, recip, ctx)
                     cols[j].prev2 = cols[j].prev
                     cols[j].prev = id
                     col_buf.push_bytes(cols[j].dict.get(id))
@@ -1577,6 +2117,26 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
                         let v = cur_start + sl.to_i64()
                         cur_end = v
                         append_i64(mut col_buf, v)
+                    } else if rule == D_SUB2 || rule == D_SUB3 || rule == D_PCT {
+                        let ao = col_off[cols[j].src_col.to_u64()].to_u64()
+                        let al = col_len[cols[j].src_col.to_u64()].to_u64()
+                        let av = parse_i64_canon(col_buf.view_of()[ao..ao + al]) ?? { fail .Invalid { reason: "bed derived src" } }
+                        let bo = col_off[cols[j].src2.to_u64()].to_u64()
+                        let bl = col_len[cols[j].src2.to_u64()].to_u64()
+                        let bv = parse_i64_canon(col_buf.view_of()[bo..bo + bl]) ?? { fail .Invalid { reason: "bed derived src2" } }
+                        if rule == D_PCT {
+                            if av < 0 || bv <= 0 {
+                                fail .Invalid { reason: "bed derived pct" }
+                            }
+                            append_pct(mut col_buf, av, bv, cols[j].dec_digits.to_u32())
+                        } else if rule == D_SUB2 {
+                            append_i64(mut col_buf, wsub(av, bv))
+                        } else {
+                            let co = col_off[cols[j].src3.to_u64()].to_u64()
+                            let cl = col_len[cols[j].src3.to_u64()].to_u64()
+                            let cv = parse_i64_canon(col_buf.view_of()[co..co + cl]) ?? { fail .Invalid { reason: "bed derived src3" } }
+                            append_i64(mut col_buf, wsub(wsub(av, bv), cv))
+                        }
                     }
                     if j == 2 {
                         let o2 = col_off[2].to_u64()
@@ -1588,33 +2148,93 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
                 } else if kind == K_DNA {
                     let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)).to_u64()
                     let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
-                    let u: u64 = 0
-                    if bucket == 0 {
-                        u = 0
-                    } else if bucket == 1 {
-                        u = 1
-                    } else {
-                        let eb = bucket - 1
-                        let extra: u64 = 0
-                        for i in 0..eb {
-                            let bit = cols[j].extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64())
-                            extra = (extra << 1) | bit.to_u64()
-                        }
-                        u = (1u64 << (bucket - 1)) + extra
-                    }
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
                     let n = unzigzag(u)
+                    if n < 0 || n.to_u64() > d.budget {
+                        fail .Invalid { reason: "bed dna len" }
+                    }
+                    d.budget -= n.to_u64()
                     cols[j].prev2_len_bucket = cols[j].prev_len_bucket
                     cols[j].prev_len_bucket = bucket
                     let prevb: u8 = 5
-                    let rc = cols[j].src_col.to_u64()
-                    let ro = if rc != 0 { col_off[rc].to_u64() } else { 0 }
-                    let rl = if rc != 0 { col_len[rc].to_u64() } else { 0 }
+                    let prev2b: u8 = 5
+                    let prev3b: u8 = 5
+                    let prev4b: u8 = 5
+                    let firstb: u8 = 5
+                    let lb: u64 = std.num.min(n.to_u64(), 7)
                     for i in 0..n.to_u64() {
-                        let refb: u8 = if i < rl { dna_code(col_buf.view_of()[ro + i]) } else { 5 }
-                        let code = cols[j].base_tree.dec(mut d, recip, (prevb * 6 + refb).to_u64()).to_u8()
+                        let idxc: u64 = if i == 0 { 0 } else if i == 1 { 1 } else { 2 }
+                        let fb: u8 = if i > 0 { firstb } else { 5 }
+                        let ctxb = if rich {
+                            ((((((prevb.to_u64() * 6 + prev2b.to_u64()) * 6 + prev3b.to_u64()) * 6 + prev4b.to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)
+                        } else {
+                            (((((prevb.to_u64() * 6 + prev2b.to_u64()) * 6 + prev3b.to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)
+                        }
+                        let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
                         col_buf.push_byte(dna_char(code))
+                        if i == 0 {
+                            firstb = code
+                        }
+                        prev4b = prev3b
+                        prev3b = prev2b
+                        prev2b = prevb
                         prevb = code
                     }
+                } else if kind == K_DNA_ALT {
+                    let rc = cols[j].src_col.to_u64()
+                    let ro = col_off[rc].to_u64()
+                    let rl = col_len[rc].to_u64()
+                    ref_buf.clear()
+                    ref_buf.push_bytes(col_buf.view_of()[ro..ro + rl])
+                    let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed) * 2 + (if rl == 1 { 1 } else { 0 })
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx.to_u64())
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
+                    let al = unzigzag(u)
+                    if al < 0 || al.to_u64() > d.budget {
+                        fail .Invalid { reason: "bed dna alt len" }
+                    }
+                    d.budget -= al.to_u64()
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                    if rl == 1 && al == 1 {
+                        let ref_code = dna_code(ref_buf.view_of()[0])
+                        let ctxb = ref_code.to_u64() * 25 + cols[j].last_ref.to_u64() * 5 + cols[j].last_alt.to_u64()
+                        let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
+                        col_buf.push_byte(dna_char(code))
+                    } else {
+                        let typ: u64 = if rl > 1 && al == 1 { 0 } else if rl == 1 && al > 1 { 1 } else { 2 }
+                        let pctx = typ * 8 + std.num.min(cols[j].prev_val.to_u64(), 7)
+                        let p0 = cols[j].p_tree.dec(mut d, recip, pctx)
+                        let p: u64 = if p0 == 31 { d.decode_raw_bits(32) } else { p0.to_u64() }
+                        let sctx = typ * 8 + std.num.min(cols[j].prev2.to_u64(), 7)
+                        let s0 = cols[j].s_tree.dec(mut d, recip, sctx)
+                        let sl: u64 = if s0 == 31 { d.decode_raw_bits(32) } else { s0.to_u64() }
+                        cols[j].prev_val = p.to_i64()
+                        cols[j].prev2 = sl.to_u32()
+                        if p > rl || sl > rl - p || p + sl > al.to_u64() {
+                            fail .Invalid { reason: "bed dna trim" }
+                        }
+                        for i in 0..p {
+                            col_buf.push_byte(ref_buf.view_of()[i])
+                        }
+                        let mid_len = al.to_u64() - p - sl
+                        let anchor: u8 = if p > 0 { dna_code(ref_buf.view_of()[p - 1]) } else { 5 }
+                        let prevb: u8 = anchor
+                        for i in 0..mid_len {
+                            let isf: u64 = if i == 0 { 1 } else { 0 }
+                            let ctxb = 125 + ((prevb.to_u64() * 6 + anchor.to_u64()) * 2 + isf)
+                            let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
+                            col_buf.push_byte(dna_char(code))
+                            prevb = code
+                        }
+                        for i in 0..sl {
+                            col_buf.push_byte(ref_buf.view_of()[rl - sl + i])
+                        }
+                    }
+                    cols[j].last_ref = dna_code(ref_buf.view_of()[rl - 1])
+                    cols[j].last_alt = dna_code(col_buf.view_of()[col_buf.len() - 1])
                 } else {
                     cols[j].str_model.dec_into(mut d, recip, mut col_buf)?
                 }
@@ -1628,6 +2248,11 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
                 let l = col_len[j].to_u64()
                 line_buf.push_bytes(col_buf.view_of()[o..o + l])
             }
+            let len_v = cur_end - cur_start
+            let lb = bit_length(zigzag(len_v))
+            cols[1].prev2_len_bucket = cols[1].prev_len_bucket
+            cols[1].prev_len_bucket = lb
+            prev_end = cur_end
         }
         out.push_bytes(line_buf.view_of())
         if li + 1 < n_data || trailing_nl {
@@ -1645,6 +2270,7 @@ pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { o
     }
     out
 }
+
 
 // ---------- container ----------
 

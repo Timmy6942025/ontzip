@@ -6,7 +6,7 @@
 /* CRC-32                                                             */
 /* ------------------------------------------------------------------ */
 
-static uint32_t crc_table[256];
+static uint32_t crc_table[8][256];
 static int crc_ready = 0;
 
 static void crc_init(void) {
@@ -16,7 +16,13 @@ static void crc_init(void) {
         for (int k = 0; k < 8; k++) {
             c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
         }
-        crc_table[i] = c;
+        crc_table[0][i] = c;
+    }
+    for (int t = 1; t < 8; t++) {
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = crc_table[t - 1][i];
+            crc_table[t][i] = crc_table[0][c & 0xFFu] ^ (c >> 8);
+        }
     }
     crc_ready = 1;
 }
@@ -24,9 +30,24 @@ static void crc_init(void) {
 uint32_t cram_crc32(uint32_t crc, const uint8_t *data, size_t len) {
     crc_init();
     uint32_t c = crc ^ 0xFFFFFFFFu;
-    for (size_t i = 0; i < len; i++) {
-        c = crc_table[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
+    while (len >= 8) {
+        uint32_t lo = (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
+                      ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+        uint32_t hi = (uint32_t)data[4] | ((uint32_t)data[5] << 8) |
+                      ((uint32_t)data[6] << 16) | ((uint32_t)data[7] << 24);
+        lo ^= c;
+        c = crc_table[7][lo & 0xFFu] ^
+            crc_table[6][(lo >> 8) & 0xFFu] ^
+            crc_table[5][(lo >> 16) & 0xFFu] ^
+            crc_table[4][(lo >> 24) & 0xFFu] ^
+            crc_table[3][hi & 0xFFu] ^
+            crc_table[2][(hi >> 8) & 0xFFu] ^
+            crc_table[1][(hi >> 16) & 0xFFu] ^
+            crc_table[0][(hi >> 24) & 0xFFu];
+        data += 8;
+        len -= 8;
     }
+    while (len--) c = crc_table[0][(c ^ *data++) & 0xFFu] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;
 }
 
@@ -190,7 +211,7 @@ static void out_byte(Out *o, uint8_t b) {
     o->member_out++;
     o->window[o->wpos & 32767u] = b;
     o->wpos++;
-    o->crc = crc_table[(o->crc ^ b) & 0xFFu] ^ (o->crc >> 8);
+    o->crc = crc_table[0][(o->crc ^ b) & 0xFFu] ^ (o->crc >> 8);
 }
 
 static int out_copy(Out *o, uint32_t dist, uint32_t len) {
@@ -365,7 +386,7 @@ static int parse_gzip_header(const uint8_t *src, size_t n, size_t *pos) {
         if (p + 2 > n) return 0;
         uint32_t crc = 0xFFFFFFFFu;
         for (size_t i = start; i < p; i++) {
-            crc = crc_table[(crc ^ src[i]) & 0xFFu] ^ (crc >> 8);
+            crc = crc_table[0][(crc ^ src[i]) & 0xFFu] ^ (crc >> 8);
         }
         crc ^= 0xFFFFFFFFu;
         uint32_t stored = (uint32_t)src[p] | ((uint32_t)src[p + 1] << 8);
@@ -498,80 +519,432 @@ static void emit_match(BitOut *b, int len, int dist) {
     if (DIST_EXTRA[dc]) bo_put(b, (uint32_t)(dist - DIST_BASE[dc]), DIST_EXTRA[dc]);
 }
 
+/* ------------------------------------------------------------------ */
+/* Dynamic-Huffman DEFLATE encoder with lazy LZ77                     */
+/* ------------------------------------------------------------------ */
+
 #define GZ_HASH_BITS 15
 #define GZ_HASH_SIZE (1 << GZ_HASH_BITS)
-#define GZ_MAX_CHAIN 64
+#define GZ_WIN 32768
+#define GZ_MAX_MATCH 258
+#define GZ_CHUNK_BYTES (4u << 20)
+#define GZ_CHUNK_TOKS (1u << 20)
+
+typedef struct {
+    uint16_t len;   /* literal byte when dist == 0, else match length */
+    uint16_t dist;  /* 0 = literal, 1..32768 = match distance */
+} GzTok;
+
+typedef struct {
+    GzTok *toks;
+    size_t ntoks, cap;
+    size_t chunk_start, chunk_end;
+} GzChunk;
+
+static int gz_tok_push(GzChunk *c, uint16_t len, uint16_t dist) {
+    if (c->ntoks == c->cap) {
+        size_t nc = c->cap ? c->cap * 2 : 4096;
+        GzTok *p = (GzTok *)realloc(c->toks, nc * sizeof(GzTok));
+        if (!p) return -1;
+        c->toks = p;
+        c->cap = nc;
+    }
+    c->toks[c->ntoks].len = len;
+    c->toks[c->ntoks].dist = dist;
+    c->ntoks++;
+    return 0;
+}
+
+static int gz_len_code(int len) {
+    int lc = 28;
+    while (lc > 0 && len < (int)LEN_BASE[lc]) lc--;
+    return lc;
+}
+
+static int gz_dist_code(int dist) {
+    int dc = 29;
+    while (dc > 0 && dist < (int)DIST_BASE[dc]) dc--;
+    return dc;
+}
+
+static int gz_fixed_lit_len(int sym) {
+    if (sym <= 143) return 8;
+    if (sym <= 255) return 9;
+    if (sym <= 279) return 7;
+    return 8;
+}
+
+static void gz_build_lengths(const uint32_t *freq, int n, int max_bits, uint8_t *lens) {
+    memset(lens, 0, (size_t)n);
+    int nz = 0;
+    for (int i = 0; i < n; i++) if (freq[i]) nz++;
+    if (nz == 0) return;
+    if (nz == 1) {
+        for (int i = 0; i < n; i++) if (freq[i]) { lens[i] = 1; break; }
+        return;
+    }
+    uint32_t f[286];
+    for (int i = 0; i < n; i++) f[i] = freq[i];
+    for (;;) {
+        int sym[572];
+        uint64_t weight[572];
+        int parent[572];
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            if (f[i]) { sym[m] = i; weight[m] = f[i]; parent[m] = -1; m++; }
+        }
+        int nodes = m;
+        int active = m;
+        while (active > 1) {
+            int a = -1, b = -1;
+            for (int k = 0; k < nodes; k++) {
+                if (parent[k] != -1) continue;
+                if (a < 0 || weight[k] < weight[a]) { b = a; a = k; }
+                else if (b < 0 || weight[k] < weight[b]) { b = k; }
+            }
+            sym[nodes] = -1;
+            weight[nodes] = weight[a] + weight[b];
+            parent[nodes] = -1;
+            parent[a] = nodes;
+            parent[b] = nodes;
+            nodes++;
+            active--;
+        }
+        int maxd = 0;
+        for (int k = 0; k < m; k++) {
+            int d = 0;
+            int p = k;
+            while (parent[p] != -1) { p = parent[p]; d++; }
+            lens[sym[k]] = (uint8_t)d;
+            if (d > maxd) maxd = d;
+        }
+        if (maxd <= max_bits) break;
+        for (int i = 0; i < n; i++) if (f[i]) f[i] = (f[i] + 1) >> 1;
+    }
+}
+
+static void gz_build_codes(const uint8_t *lens, int n, uint16_t *codes) {
+    uint16_t bl_count[16];
+    memset(bl_count, 0, sizeof(bl_count));
+    for (int i = 0; i < n; i++) if (lens[i]) bl_count[lens[i]]++;
+    uint16_t next_code[16];
+    uint16_t code = 0;
+    for (int bits = 1; bits <= 15; bits++) {
+        code = (uint16_t)((code + bl_count[bits - 1]) << 1);
+        next_code[bits] = code;
+    }
+    for (int i = 0; i < n; i++) {
+        if (lens[i]) codes[i] = (uint16_t)reverse_bits(next_code[lens[i]]++, lens[i]);
+        else codes[i] = 0;
+    }
+}
+
+static const uint8_t GZ_CL_ORDER[19] = {
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
+};
+
+typedef struct {
+    uint8_t sym;
+    uint8_t ebits;
+    uint8_t eval;
+} ClTok;
+
+static int gz_rle_lengths(const uint8_t *all, int total, ClTok *out, int max_out, uint32_t *cl_freq) {
+    int n = 0;
+    int i = 0;
+    while (i < total) {
+        int len = all[i];
+        int run = 1;
+        while (i + run < total && all[i + run] == len) run++;
+        if (len == 0) {
+            while (run >= 11) {
+                int r = run > 138 ? 138 : run;
+                if (n >= max_out) return -1;
+                out[n].sym = 18; out[n].ebits = 7; out[n].eval = (uint8_t)(r - 11);
+                cl_freq[18]++; n++;
+                i += r; run -= r;
+            }
+            if (run >= 3) {
+                if (n >= max_out) return -1;
+                out[n].sym = 17; out[n].ebits = 3; out[n].eval = (uint8_t)(run - 3);
+                cl_freq[17]++; n++;
+                i += run; run = 0;
+            }
+            while (run-- > 0) {
+                if (n >= max_out) return -1;
+                out[n].sym = 0; out[n].ebits = 0; out[n].eval = 0;
+                cl_freq[0]++; n++;
+                i++;
+            }
+        } else {
+            if (n >= max_out) return -1;
+            out[n].sym = (uint8_t)len; out[n].ebits = 0; out[n].eval = 0;
+            cl_freq[len]++; n++;
+            i++; run--;
+            while (run >= 3) {
+                int r = run > 6 ? 6 : run;
+                if (n >= max_out) return -1;
+                out[n].sym = 16; out[n].ebits = 2; out[n].eval = (uint8_t)(r - 3);
+                cl_freq[16]++; n++;
+                i += r; run -= r;
+            }
+            while (run-- > 0) {
+                if (n >= max_out) return -1;
+                out[n].sym = (uint8_t)len; out[n].ebits = 0; out[n].eval = 0;
+                cl_freq[len]++; n++;
+                i++;
+            }
+        }
+    }
+    return n;
+}
+
+static void gz_emit_dynamic(BitOut *bo, const GzChunk *c,
+                            const uint8_t *ll_lens, const uint8_t *d_lens,
+                            int hlit, int hdist,
+                            const ClTok *clt, int nclt,
+                            const uint8_t *cl_lens, int nclen) {
+    bo_put(bo, 0, 1); /* BFINAL = 0 */
+    bo_put(bo, 2, 2); /* BTYPE = 10 dynamic */
+    bo_put(bo, (uint32_t)(hlit - 257), 5);
+    bo_put(bo, (uint32_t)(hdist - 1), 5);
+    bo_put(bo, (uint32_t)(nclen - 4), 4);
+    for (int i = 0; i < nclen; i++) bo_put(bo, cl_lens[GZ_CL_ORDER[i]], 3);
+    uint16_t cl_codes[19];
+    gz_build_codes(cl_lens, 19, cl_codes);
+    for (int i = 0; i < nclt; i++) {
+        int s = clt[i].sym;
+        bo_put(bo, cl_codes[s], cl_lens[s]);
+        if (clt[i].ebits) bo_put(bo, clt[i].eval, clt[i].ebits);
+    }
+    uint16_t ll_codes[286], d_codes[30];
+    gz_build_codes(ll_lens, 286, ll_codes);
+    gz_build_codes(d_lens, 30, d_codes);
+    for (size_t i = 0; i < c->ntoks; i++) {
+        int len = c->toks[i].len;
+        int dist = c->toks[i].dist;
+        if (dist == 0) {
+            bo_put(bo, ll_codes[len], ll_lens[len]);
+        } else {
+            int lc = gz_len_code(len);
+            int ls = 257 + lc;
+            bo_put(bo, ll_codes[ls], ll_lens[ls]);
+            if (LEN_EXTRA[lc]) bo_put(bo, (uint32_t)(len - LEN_BASE[lc]), LEN_EXTRA[lc]);
+            int dc = gz_dist_code(dist);
+            bo_put(bo, d_codes[dc], d_lens[dc]);
+            if (DIST_EXTRA[dc]) bo_put(bo, (uint32_t)(dist - DIST_BASE[dc]), DIST_EXTRA[dc]);
+        }
+    }
+    bo_put(bo, ll_codes[256], ll_lens[256]);
+}
+
+static void gz_emit_fixed(BitOut *bo, const GzChunk *c) {
+    bo_put(bo, 0, 1); /* BFINAL = 0 */
+    bo_put(bo, 1, 2); /* BTYPE = 01 fixed */
+    for (size_t i = 0; i < c->ntoks; i++) {
+        int len = c->toks[i].len;
+        int dist = c->toks[i].dist;
+        if (dist == 0) {
+            emit_fixed_lit(bo, len);
+        } else {
+            int lc = gz_len_code(len);
+            emit_fixed_lit(bo, 257 + lc);
+            if (LEN_EXTRA[lc]) bo_put(bo, (uint32_t)(len - LEN_BASE[lc]), LEN_EXTRA[lc]);
+            int dc = gz_dist_code(dist);
+            emit_fixed_dist(bo, dc);
+            if (DIST_EXTRA[dc]) bo_put(bo, (uint32_t)(dist - DIST_BASE[dc]), DIST_EXTRA[dc]);
+        }
+    }
+    emit_fixed_lit(bo, 256);
+}
+
+static void gz_emit_stored(BitOut *bo, const uint8_t *in, size_t start, size_t end) {
+    bo_put(bo, 0, 1); /* BFINAL = 0 */
+    bo_put(bo, 0, 2); /* BTYPE = 00 stored */
+    if (bo->bitcnt > 0) {
+        bo_put(bo, 0, 8 - bo->bitcnt);
+    }
+    size_t len = end - start;
+    bo_put(bo, (uint32_t)(len & 0xFFFFu), 16);
+    bo_put(bo, (uint32_t)((~len) & 0xFFFFu), 16);
+    for (size_t i = start; i < end; i++) bo_put(bo, in[i], 8);
+}
+
+static int gz_flush_chunk(BitOut *bo, const uint8_t *in, GzChunk *c) {
+    if (c->ntoks == 0) return 0;
+    uint32_t ll_freq[286], d_freq[30];
+    memset(ll_freq, 0, sizeof(ll_freq));
+    memset(d_freq, 0, sizeof(d_freq));
+    uint64_t extra_bits = 0;
+    for (size_t i = 0; i < c->ntoks; i++) {
+        int len = c->toks[i].len;
+        int dist = c->toks[i].dist;
+        if (dist == 0) {
+            ll_freq[len]++;
+        } else {
+            int lc = gz_len_code(len);
+            int dc = gz_dist_code(dist);
+            ll_freq[257 + lc]++;
+            d_freq[dc]++;
+            extra_bits += LEN_EXTRA[lc] + DIST_EXTRA[dc];
+        }
+    }
+    ll_freq[256]++;
+    uint8_t ll_lens[286], d_lens[30];
+    gz_build_lengths(ll_freq, 286, 15, ll_lens);
+    gz_build_lengths(d_freq, 30, 15, d_lens);
+    int hlit = 286;
+    while (hlit > 257 && ll_lens[hlit - 1] == 0) hlit--;
+    int hdist = 30;
+    while (hdist > 1 && d_lens[hdist - 1] == 0) hdist--;
+    uint8_t all[286 + 30];
+    memcpy(all, ll_lens, (size_t)hlit);
+    memcpy(all + hlit, d_lens, (size_t)hdist);
+    int total = hlit + hdist;
+    ClTok clt[640];
+    uint32_t cl_freq[19];
+    memset(cl_freq, 0, sizeof(cl_freq));
+    int nclt = gz_rle_lengths(all, total, clt, 640, cl_freq);
+    if (nclt < 0) return -1;
+    uint8_t cl_lens[19];
+    gz_build_lengths(cl_freq, 19, 7, cl_lens);
+    int nclen = 19;
+    while (nclen > 4 && cl_lens[GZ_CL_ORDER[nclen - 1]] == 0) nclen--;
+    uint64_t dyn_bits = 3 + 5 + 5 + 4 + 3 * (uint64_t)nclen;
+    for (int i = 0; i < nclt; i++) dyn_bits += cl_lens[clt[i].sym] + clt[i].ebits;
+    for (int i = 0; i < 286; i++) if (ll_freq[i]) dyn_bits += (uint64_t)ll_freq[i] * ll_lens[i];
+    for (int i = 0; i < 30; i++) if (d_freq[i]) dyn_bits += (uint64_t)d_freq[i] * d_lens[i];
+    dyn_bits += extra_bits;
+    uint64_t fix_bits = 3 + 7 + extra_bits;
+    for (int i = 0; i < 286; i++) if (ll_freq[i]) fix_bits += (uint64_t)ll_freq[i] * gz_fixed_lit_len(i);
+    for (int i = 0; i < 30; i++) if (d_freq[i]) fix_bits += (uint64_t)d_freq[i] * 5;
+    size_t raw_len = c->chunk_end - c->chunk_start;
+    uint64_t stored_bits = 3 + ((8 - ((bo->bitcnt + 3) & 7)) & 7) + 32 + (uint64_t)raw_len * 8;
+    if (stored_bits <= dyn_bits && stored_bits <= fix_bits) {
+        gz_emit_stored(bo, in, c->chunk_start, c->chunk_end);
+    } else if (fix_bits <= dyn_bits) {
+        gz_emit_fixed(bo, c);
+    } else {
+        gz_emit_dynamic(bo, c, ll_lens, d_lens, hlit, hdist, clt, nclt, cl_lens, nclen);
+    }
+    c->ntoks = 0;
+    c->chunk_start = c->chunk_end;
+    return 0;
+}
 
 static inline uint32_t gz_hash3(const uint8_t *p) {
     return (((uint32_t)p[0] << 10) ^ ((uint32_t)p[1] << 5) ^ (uint32_t)p[2]) & (GZ_HASH_SIZE - 1);
 }
 
+static inline int gz_find_match(const uint8_t *in, size_t n, size_t pos,
+                                const int32_t *head, const int32_t *prev,
+                                int max_chain, int nice_len, int *out_len, int *out_dist) {
+    if (pos + 2 >= n) return 0;
+    size_t max_len = n - pos;
+    if (max_len > GZ_MAX_MATCH) max_len = GZ_MAX_MATCH;
+    uint32_t h = gz_hash3(in + pos);
+    int32_t cur = head[h];
+    int best_len = 2;
+    int best_dist = 0;
+    int chain = 0;
+    while (cur >= 0 && chain < max_chain) {
+        if ((size_t)cur >= pos) break;
+        size_t dist = pos - (size_t)cur;
+        if (dist > GZ_WIN) break;
+        if (in[(size_t)cur + (size_t)best_len] == in[pos + (size_t)best_len] &&
+            in[(size_t)cur] == in[pos] && in[(size_t)cur + 1] == in[pos + 1]) {
+            size_t len = 2;
+            while (len < max_len && in[(size_t)cur + len] == in[pos + len]) len++;
+            if ((int)len > best_len) {
+                best_len = (int)len;
+                best_dist = (int)dist;
+                if (best_len >= nice_len) break;
+            }
+        }
+        cur = prev[(size_t)cur & (GZ_WIN - 1)];
+        chain++;
+    }
+    if (best_len >= 3) {
+        *out_len = best_len;
+        *out_dist = best_dist;
+        return 1;
+    }
+    return 0;
+}
+
+static inline void gz_insert(const uint8_t *in, size_t n, size_t pos,
+                             int32_t *head, int32_t *prev) {
+    if (pos + 2 >= n) return;
+    uint32_t h = gz_hash3(in + pos);
+    prev[pos & (GZ_WIN - 1)] = head[h];
+    head[h] = (int32_t)pos;
+}
+
 int cram_gzip_compress(const uint8_t *in, size_t n, int level, uint8_t **out, size_t *out_len) {
-    (void)level;
     if (!out || !out_len) return -1;
     *out = NULL;
     *out_len = 0;
     crc_init();
+    int max_chain = 128, nice_len = 128;
+    if (level <= 3) { max_chain = 32; nice_len = 32; }
+    else if (level <= 5) { max_chain = 64; nice_len = 64; }
+    else if (level >= 9) { max_chain = 1024; nice_len = 258; }
+    else if (level >= 7) { max_chain = 512; nice_len = 258; }
+
     BitOut bo;
     memset(&bo, 0, sizeof(bo));
     if (bo_reserve(&bo, n / 2 + 1024) < 0) return -1;
-    bo_put(&bo, 1, 1); /* BFINAL */
-    bo_put(&bo, 1, 2); /* BTYPE = 01 fixed Huffman */
 
     int32_t *head = (int32_t *)malloc(sizeof(int32_t) * GZ_HASH_SIZE);
-    int32_t *prev = (int32_t *)malloc(sizeof(int32_t) * 32768);
+    int32_t *prev = (int32_t *)malloc(sizeof(int32_t) * GZ_WIN);
     if (!head || !prev) { free(head); free(prev); free(bo.buf); return -1; }
     for (int i = 0; i < GZ_HASH_SIZE; i++) head[i] = -1;
-    for (int i = 0; i < 32768; i++) prev[i] = -1;
+    for (int i = 0; i < GZ_WIN; i++) prev[i] = -1;
 
+    GzChunk c;
+    memset(&c, 0, sizeof(c));
     size_t i = 0;
     while (i < n) {
-        int best_len = 0;
-        int best_dist = 0;
-        if (i + 2 < n) {
-            uint32_t h = gz_hash3(in + i);
-            int32_t cur = head[h];
-            int chain = 0;
-            size_t max_len = n - i;
-            if (max_len > 258) max_len = 258;
-            while (cur >= 0 && chain < GZ_MAX_CHAIN) {
-                if ((size_t)cur >= i) break;
-                size_t dist = i - (size_t)cur;
-                if (dist > 32768) break;
-                if (in[(size_t)cur + (size_t)best_len] == in[i + (size_t)best_len]) {
-                    size_t len = 0;
-                    while (len < max_len && in[(size_t)cur + len] == in[i + len]) len++;
-                    if ((int)len > best_len) {
-                        best_len = (int)len;
-                        best_dist = (int)dist;
-                        if (len == max_len) break;
-                    }
-                }
-                cur = prev[(size_t)cur & 32767u];
-                chain++;
+        int len1 = 0, dist1 = 0;
+        int has1 = gz_find_match(in, n, i, head, prev, max_chain, nice_len, &len1, &dist1);
+        gz_insert(in, n, i, head, prev);
+        if (has1) {
+            int take_next = 0;
+            int len2 = 0, dist2 = 0;
+            if (len1 < nice_len && i + 1 < n) {
+                int has2 = gz_find_match(in, n, i + 1, head, prev, max_chain, nice_len, &len2, &dist2);
+                if (has2 && len2 > len1) take_next = 1;
             }
-            prev[i & 32767u] = head[h];
-            head[h] = (int32_t)i;
-        }
-        if (best_len >= 3) {
-            emit_match(&bo, best_len, best_dist);
-            for (int k = 1; k < best_len; k++) {
-                size_t j = i + (size_t)k;
-                if (j + 2 < n) {
-                    uint32_t h2 = gz_hash3(in + j);
-                    prev[j & 32767u] = head[h2];
-                    head[h2] = (int32_t)j;
-                }
+            if (take_next) {
+                if (gz_tok_push(&c, in[i], 0) < 0) goto fail;
+                gz_insert(in, n, i + 1, head, prev);
+                if (gz_tok_push(&c, (uint16_t)len2, (uint16_t)dist2) < 0) goto fail;
+                for (int k = 1; k < len2; k++) gz_insert(in, n, i + 1 + (size_t)k, head, prev);
+                i += 1 + (size_t)len2;
+            } else {
+                if (gz_tok_push(&c, (uint16_t)len1, (uint16_t)dist1) < 0) goto fail;
+                for (int k = 1; k < len1; k++) gz_insert(in, n, i + (size_t)k, head, prev);
+                i += (size_t)len1;
             }
-            i += (size_t)best_len;
         } else {
-            emit_fixed_lit(&bo, in[i]);
+            if (gz_tok_push(&c, in[i], 0) < 0) goto fail;
             i++;
         }
-        if (bo.err) break;
+        c.chunk_end = i;
+        if (c.chunk_end - c.chunk_start >= GZ_CHUNK_BYTES || c.ntoks >= GZ_CHUNK_TOKS) {
+            if (gz_flush_chunk(&bo, in, &c) < 0) goto fail;
+        }
+        if (bo.err) goto fail;
     }
+    if (c.ntoks > 0) {
+        if (gz_flush_chunk(&bo, in, &c) < 0) goto fail;
+    }
+    /* Final empty fixed block with BFINAL=1. */
+    bo_put(&bo, 1, 1);
+    bo_put(&bo, 1, 2);
     emit_fixed_lit(&bo, 256);
     bo_flush(&bo);
+    free(c.toks);
     free(head);
     free(prev);
     if (bo.err) { free(bo.buf); return -1; }
@@ -598,4 +971,11 @@ int cram_gzip_compress(const uint8_t *in, size_t n, int level, uint8_t **out, si
     *out = res;
     *out_len = total;
     return 0;
+
+fail:
+    free(c.toks);
+    free(head);
+    free(prev);
+    free(bo.buf);
+    return -1;
 }

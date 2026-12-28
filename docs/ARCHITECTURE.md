@@ -1,8 +1,8 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-28, Wave 2F). Describes the landed ONTZ v1
-container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5 codecs, streaming pipeline, memory
-behaviour, and error handling. Every number here was measured on the corpus in
+Status: final implementation reference (2026-12-28, Wave 2G1). Describes the landed ONTZ v1
+container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, streaming pipeline,
+memory behaviour, and error handling. Every number here was measured on the corpus in
 [BENCHMARKS.md](BENCHMARKS.md); the hypothesis ledger is [EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## 1. Overview
@@ -13,7 +13,7 @@ ONTZ is a block-oriented lossless compressor for Oxford Nanopore data:
   FAST5 (F5Z2/F5Z3), and native SLOW5/BLOW5 (B5Z2/B5Z3).
 - **FASTQ** — 4-line basecalled reads.
 - **Aligned reads** — BAM (BAMZ v1 rANS fast path, BAMZ v4 learned quality model + global
-  AUX/dedupe) and native CRAM v3.1 (`--codec cram`, SAM output).
+  AUX/dedupe) and native CRAM v3.1 v2 (`--codec cram`, SAM output).
 - **Container (ONTZ v1)** — independent blocks, per-block CRC32C + XXH64, optional index footer,
   stdin/stdout streaming with bounded in-flight memory, parallel block encode/decode.
 
@@ -122,12 +122,12 @@ and `src/fastq/codec.blood` dispatch on payload magic so `dec` needs no codec fl
 | 3 | DELTA | none | generic byte/word delta fallback |
 | 4 | POD5 | `P5MD`, `P5SG`, `P5FB` | native `.pod5` container |
 | 5 | BAM | `BAMZ` | native BAM/SAM codec (v1 rANS fast path) |
-| 6 | VCF | `VCF1`, `VCFR` | VCF2 columnar range coder (`VCF1` magic kept) + zstd raw fallback |
+| 6 | VCF | `VCF3`, `VCFR` | VCF3 columnar range coder + named zstd/raw side streams; `VCFR` zstd raw fallback; VCF1 magic removed |
 | 7 | BAM2 | `BAMZ` | BAMZ v4 learned quality model + B4 global AUX/dedupe (payload version 4; v2/v3 blocks not decodable) |
 | 8 | FAST5 | `F5Z2`, `F5Z3` | native FAST5 whole-file codec; format ID `FORMAT_FAST5 = 10`; blocks are STORE chunks of the inner F5Z2/F5Z3 stream (mapping A); sequential |
 | 9 | SLOW5 | `B5Z2`, `B5Z3` | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); sequential |
-| 10 | BED | `BEDZ` | BEDZ native BED/BED.gz codec; format ID `FORMAT_BED = 8` |
-| 11 | CRAM | `CRAM` | native CRAM v3.1 stream (BAM -> CRAM, SAM output); format ID `FORMAT_CRAM = 9` |
+| 10 | BED | `BEDZ` | BEDZ v2 native BED/BED.gz codec (rich models, derived rules); format ID `FORMAT_BED = 8` |
+| 11 | CRAM | `CRAM` | native CRAM v3.1 v2 stream (BAM -> CRAM, SAM output); format ID `FORMAT_CRAM = 9` |
 | 12 | FASTQ_NN | `FQZ6` | FQZ6 neural-quality FASTQ archive; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A); sequential |
 | 13 | SIGNAL_SF | `SF01`, `P5MD`, `SFMD`, `P5SG`, `P5FB` | SF neural signal codec (ONTR + POD5); format ID `FORMAT_GENERIC = 0` |
 
@@ -170,13 +170,17 @@ when FQZ4 cannot be used.
 
 ### 3.4 BED dispatch
 
-`--codec bed` writes container/block codec ID `BED = 10` and payload magic `BEDZ`; `--codec auto`
-detects plain BED, `.bed.gz` and BGZF via `peek_is_bed` and selects `CODEC_BED` (format ID
-`FORMAT_BED = 8`, `auto_preferred(FORMAT_BED) = CODEC_BED`). `--codec bed` defaults to 32 MiB
-blocks (`effective_block_size` maps the 8 MiB default to 33,554,432); blocks split at line
-boundaries and block 0 carries leading header lines. gzip/BGZF input is decompressed in-process
-by the self-contained RFC 1951/1952 inflater in `src/bed/gz_ffi.c` (no zlib headers/libz) and
-stored decompressed; `dec` emits plain BED (logical lossless, not byte-identical `.bed.gz`).
+`--codec bed` writes container/block codec ID `BED = 10` and payload magic `BEDZ` version 2;
+`--codec auto` detects plain BED, `.bed.gz` and BGZF via `peek_is_bed` and selects `CODEC_BED`
+(format ID `FORMAT_BED = 8`, `auto_preferred(FORMAT_BED) = CODEC_BED`). `--codec bed` defaults
+to 32 MiB blocks (`effective_block_size` maps the 8 MiB default to 33,554,432); blocks split at
+line boundaries and block 0 carries leading header lines. BEDZ v2 adds rich models (BED3 START
+context, end-derived DNA START, 186,624-context DNA, DNA_ALT paired alt column, order-2 DICT,
+derived `D_SUB2`/`D_SUB3`/`D_PCT`, gap mode selection, `RICH_MIN_LINES = 100,000` per block).
+gzip/BGZF input is decompressed in-process by the self-contained RFC 1951/1952 inflater in
+`src/bed/gz_ffi.c` (no zlib headers/libz) and stored decompressed; `dec` emits plain BED
+(logical lossless, not byte-identical `.bed.gz`). BEDZ v1 archives are not decodable by v2
+(`BadVersion`).
 
 ### 3.5 BAMZ v4 dispatch
 
@@ -248,18 +252,32 @@ fixture round-trip + model selftest pass; prototype 500,577,583 B).
 
 `--codec cram` writes container/block codec ID `CRAM = 11`, format ID `FORMAT_CRAM = 9`, payload
 magic `CRAM` version 3, sequential. `src/cram/{cram.blood,stream.blood,cram_native.c,
-cram_codecs.c,cram_tok3.c,cram_md5.c,cram_gzip.c}` implement BAM -> CRAM v3.1 in C (no htslib)
-and CRAM -> SAM. Blocks store raw CRAM chunks (default 8 MiB, `raw_len == comp_len`, flags 0);
-`dec --ref` concatenates chunks and decodes CRAM -> SAM directly to the output path (atomic temp
-+ rename). External CRAM is auto-detected by `CRAM` magic; CRAM input is decode-only; encode
-requires a BAM file path and `--ref`; decode requires `--ref`. `info` shows `codec: cram (11)`
-and `cram=` in `codec_blocks`; `verify`, `index build/show`, `bench --codec cram` work. CRAM
-decode supports block methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); archive methods 4/6/7 and
-tok3 arith fail cleanly with `unsupported block method=N` and leave no output. Integrated gzip
-is self-contained fixed-Huffman deflate/inflate (`src/cram/cram_gzip.c`), +1.05% / +0.72% /
-+1.93% vs the zlib prototype. CRAM encode is single-threaded. Results: tumor 113,431,211 B
-(+2.92% vs samtools CRAM v3.1 default), normal 49,526,174 B (+2.74%), demo 41,417,884 B
-(-23.21%); SAM SHA-256 matches `samtools view -h --no-PG -T ref` on all three.
+cram_codecs.c,cram_codecs.h,cram_tok3.c,cram_md5.c,cram_gzip.c}` implement BAM -> CRAM v3.1 in C
+(no htslib) and CRAM -> SAM. Blocks store raw CRAM chunks (default 8 MiB, `raw_len == comp_len`,
+flags 0); `dec --ref` concatenates chunks and decodes CRAM -> SAM directly to the output path
+(atomic temp + rename). External CRAM is auto-detected by `CRAM` magic; CRAM input is
+decode-only; encode requires a BAM file path and `--ref`; decode requires `--ref`. `info` shows
+`codec: cram (11)` and `cram=` in `codec_blocks`; `verify`, `index build/show`, `bench --codec
+cram` work. CRAM decode supports block methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); archive
+methods 4/6/7 and tok3 arith fail cleanly with `unsupported block method=N` and leave no output.
+CRAM v2 (Wave 2G1) adds dynamic-Huffman DEFLATE (`src/cram/cram_gzip.c`; hash3 lazy LZ77,
+stored/fixed/dynamic block selection, level 6 chain 128 / level 9 chain 1024), MD/NM omission
+and regeneration for mapped reads with sequence, `RG:Z` omission via `DS_RG`, feature-encoding
+fixes, rANS variant pruning keyed by content id (`cram_codecs.h` adds `content_id`), rANS-only
+selection for QS/FP/FC/BS/DL/BA, and decode speed work (padded input buffers, branchless rANS
+renorm, precomputed row pointers, fast 32-way order-0/1 paths, cached block pointers, zero-copy
+span decode, direct QS copy, buffered reference load, unrolled MD5, slicing-by-8 CRC32, fast SAM
+formatting). Level 6 is the CLI default; level 9 is available through the native API
+(`encode_handle`/`cram_encode_handle`) and covered by a fixture round-trip test. CRAM encode is
+single-threaded. Results (8 MiB blocks, level 6; stream / container): tumor 109,228,327 /
+109,229,271 B (14 blocks, 3.8924 b/base; -0.892% vs samtools CRAM v3.1 default 110,211,085 B,
+-3.704% vs CRAM v3 113,430,267 B), normal 47,817,698 / 47,818,130 B (6 blocks; -0.805% /
+-3.449%), demo 39,451,337 / 39,451,705 B (5 blocks; -26.856% / -4.747%). Writer -> htslib record
+SHA-256: tumor `6dfe71de…`, normal `7c707cf8…`, demo `557f9e54…`; `samtools quickcheck` ok all.
+htslib -> reader full SAM SHA-256 matches `samtools view --no-PG -h -T ref` on all three (tumor
+`dc516cf2…`, normal `fb520c2a…`, demo `7261aa72…`). Root `bench --codec cram` on tumor
+(single-threaded): enc 38.4 MB/s, dec 464.8 MB/s, RSS 906.8 MB. Codec-level level-9 tumor
+measurement: 109,136,964 B (3.8892 b/base).
 
 ### 3.9 FAST5 and SLOW5/BLOW5 dispatch
 
@@ -689,11 +707,14 @@ Measured streaming peak RSS (`/usr/bin/time -l`, 8 MiB blocks unless noted, fina
 | `bench` in-memory (SIGNAL SEDG) | 4 | 685.2 MB | holds raw + container + decoded |
 | `bench` in-memory (FASTQ FQZ1) | 4 | 1230.5 MB | holds raw + container + decoded |
 | `bench` in-memory (FASTQ FQZ3 64M) | 4 | 2385.0 MB | holds raw + container + decoded |
-| VCF2 enc / dec | 4 | 292 / 225 MB | 32 MiB, 35 blocks (streaming) |
-| BEDZ enc / dec (GIAB BED) | 4 | 459 / 148 MB | 32 MiB, 5 blocks (streaming) |
-| BEDZ enc / dec (pileup BED.gz) | 4 | 973 / 161 MB | 32 MiB, 13 blocks, gzip input (streaming) |
-| `bench` in-memory (VCF2) | 4 | 760–1468 MB | holds raw + container + decoded; host load varies |
-| `bench` in-memory (BEDZ GIAB) | 4 | 314.5 MB | holds raw + container + decoded |
+| VCF2 enc / dec (Wave 2A) | 4 | 292 / 225 MB | 32 MiB, 35 blocks (streaming) |
+| BEDZ v1 enc / dec (GIAB BED, Wave 2A) | 4 | 459 / 148 MB | 32 MiB, 5 blocks (streaming) |
+| BEDZ v1 enc / dec (pileup BED.gz, Wave 2A) | 4 | 973 / 161 MB | 32 MiB, 13 blocks, gzip input (streaming) |
+| `bench` in-memory (VCF2, Wave 2A) | 4 | 760–1468 MB | holds raw + container + decoded; host load varies |
+| `bench` in-memory (BEDZ v1 GIAB, Wave 2A) | 4 | 314.5 MB | holds raw + container + decoded |
+| `bench` in-memory (VCF3, Wave 2G1) | 4 | 1,426.7 MB | 32 MiB, 35 blocks; holds raw + container + decoded |
+| `bench` in-memory (BEDZ v2 GIAB, Wave 2G1) | 4 | 412.1 MB | 32 MiB, 5 blocks; holds raw + container + decoded |
+| `bench` in-memory (BEDZ v2 pileup, Wave 2G1) | 4 | 1,051.3 MB | 32 MiB, 13 blocks, gzip input; holds raw + container + decoded |
 
 History: the 21:55 build exceeded 64 MB at 4T/8 MiB (88.7 MiB enc) and 2+T/16 MiB (73–87 MiB);
 the 52 MiB in-flight budget fixed DELTA, and codec-aware in-flight (2 slots for heavy
@@ -820,12 +841,14 @@ Open items / notes:
    ONTR false positive; regression tests added (129/129). Case suite 627 checks 0 traps;
    payload fuzz all codecs 0 traps; container fuzz quick 1,470 cases 0 traps (294 timeout at
    5 s cap).
-8. **VCF2 is tuned for small-variant VCFs**: on SV VCFs with long REF/ALT/INFO sequences it is
-   larger than BGZF (`hg002_sup_wf_sv.vcf.gz` 148,698,125 B vs 44,040,868 BGZF; tier1 26,641,900
-   B vs 25,738,211 BGZF). Keep BGZF/gzip for SV VCFs or add a long-sequence-aware coder.
-9. **BEDZ gzip/BGZF input is stored decompressed**: `dec` emits plain BED (logical lossless, not
-   byte-identical `.bed.gz`); plain BED round-trips byte-identically. The gzip/BGZF inflater is
-   self-contained (`src/bed/gz_ffi.c`, no zlib dependency).
+8. **VCF3 covers small and SV VCFs**: VCF3 beats BGZF on GIAB (21,033,368 B container vs
+   102,304,634 B BGZF), HG002 SV Tier 1 (10,472,603 B vs 25,738,211 B) and HG002 SUP WF SV
+   (20,641,831 B vs 44,040,868 B). VCF1 magic is removed and VCF1 archives are not decodable;
+   VCF3 uses no reference FASTA (long REF/ALT are zstd-19 side streams).
+9. **BEDZ v2 gzip/BGZF input is stored decompressed**: `dec` emits plain BED (logical lossless,
+   not byte-identical `.bed.gz`); plain BED round-trips byte-identically. The gzip/BGZF inflater
+   is self-contained (`src/bed/gz_ffi.c`, no zlib dependency). BEDZ v1 archives are not decodable
+   by v2 (`BadVersion`).
 10. **Platform layer open items**: BAM/VCF/CRAM `.oidx` is counts-only (no per-record offsets);
     POD5 P5SG read_ids are zeroed (no read-id lookup); FQZ5 random access is sequential replay;
     `recover`/`bench-recovery` read the whole container in memory; `bam2sam` streams file
@@ -1061,6 +1084,8 @@ Open items / notes:
 
 ### 10.4 Wave 2A codec additions (2026-12-28)
 
+Superseded for current builds by Wave 2G1 (§10.8): VCF3 replaces VCF2, BEDZ v2 replaces BEDZ v1.
+
 - **VCF2** (`src/vcf/codec.blood`, `src/vcf/rans.blood`; codec ID 6, `VCF1` magic + `VCFR`
   fallback; Wave 2A): VCF2 keeps the VCF1 container contract and adds cross-sample same-bit
   (QQ/GT/BD/BK/generic), semantic GT classes, QQ hi 8-bit tree context `(gt,bi,region)` + lo
@@ -1144,7 +1169,7 @@ Open items / notes:
   429.8 MB/s encode, RSS 289.4 MB); POD5 `chrom_acc_576.pod5` fast 232,393,550 B (73 blocks);
   BED tiny fast 211 B (format bed, BEDZ, records 3); table `happy_200k.pqt0` 2,679,418 B
   (SHA-256 `e4960af6…`). Wave 1 prototype profile numbers for the remaining rows are in
-  `docs/PLATFORM.md` (VCF rows superseded by Wave 2A/2B VCF2 numbers).
+  `docs/PLATFORM.md` (VCF rows superseded by Wave 2G1 VCF3 numbers).
 - **Info JSON**: `ontzip.info.v1` adds `schema`, `format` (`name`, `payload_magic`,
   `container_codec_id`, `container_codec`, deep `records`/`bases`/`samples`/`reads`),
   `record_index`, `integrity`, and per-block `payload_magic`/`payload_version`/`random_access`.
@@ -1181,6 +1206,9 @@ Open items / notes:
   unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2B.
 
 ### 10.6 Wave 2C codec additions (2026-12-28)
+
+CRAM numbers in this section are superseded by CRAM v2 in Wave 2G1 (§10.8); BAMZ v3 remains
+historical (BAMZ v4 is current).
 
 - **BAMZ v3**: `src/ffi/bamz2.c`, `src/ffi/bamz2_common.h`, `src/ffi/bamz2_feat.h`,
   `src/ffi/bamz2_model.h` regenerated from `model.bamq` (564,912 B); `src/bam/v2.blood` API
@@ -1264,3 +1292,57 @@ Open items / notes:
   7,712,376 B static x86-64 ELF sha256
   `3da33594dee2524d4fb1cb1db98afa943b5dfe9a1a0cb9c71494974b68f435ff` (runtime on x86-64 Linux
   unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2F.
+
+### 10.8 Wave 2G1 codec additions (2026-12-28)
+
+- **VCF3**: `src/vcf/codec.blood` replaced with the VCF3 codec adapted to root namespaces
+  (`ontzip.vcf.codec`, `ontzip.codec.CodecError`, `ontzip.vcf.rans`, `ontzip.bam.zstd`); local
+  `VcfError` removed. `src/vcf/rans.blood` cost vector 48 with `col`/`col_cost` fields and
+  per-column cost tracking; `src/vcf/stream.blood` `VcfIn.next_block` cuts at the first newline
+  at or after `block_size` (`last_newline` removed). Payload magic `VCF3` version 1, `VCFR`
+  fallback; registry format_version 3, MagicDef `VCF3` v1 replaces `VCF1`. VCF3 keeps the VCF2
+  rANS core and adds named zstd-19/raw side streams, long REF/ALT (>64 B), INFO strategies
+  (derived END/SVLEN, ANN split, RNAMES 122-bit UUID packing, ClusterIDs/ExactMatchIDs/
+  REFWIDENED, generic `i:<KEY>`), ID prefix/number/suffix coding, and 32 MiB-tuned contexts.
+  Results: GIAB 32M 21,031,080 B payload / 21,033,368 B container (35 blocks, 28.7272
+  bits/record; -79.440% vs BGZF, -0.745% vs VCF2, -68.367% vs zstd -19); GIAB 64M 20,899,323 /
+  20,900,523 B (18 blocks); Tier1 10,472,235 / 10,472,603 B (5 blocks; -59.311% vs BGZF,
+  -60.691% vs VCF2); SUP 20,640,695 / 20,641,831 B (17 blocks; -53.130% vs BGZF, -86.118% vs
+  VCF2); all SHA-256 match. Bench GIAB 32M: 1T enc 163.8 / dec 175.0 MB/s, 4T enc 443.7 / dec
+  559.5 MB/s, RSS 1,426.7 MB; streaming 4T GIAB enc 2.73 s / dec 4.24 s, Tier1 enc 7.35 s / dec
+  0.48 s, SUP enc 5.08 s / dec 1.30 s. VCF1 archives are not decodable. 14 tests in
+  `tests/vcf_tests.blood`.
+- **CRAM v2**: ported `cram_native.c`, `cram_codecs.c`, `cram_md5.c`, `cram_gzip.c`, and
+  `cram_codecs.h` (adds `content_id`) into `src/cram/`; `src/cram/stream.blood` uses level 6,
+  `cram.blood` exposes the level parameter; level-9 fixture round-trip test added. Results
+  (level 6, 8 MiB blocks): tumor 109,228,327 B stream / 109,229,271 B container (14 blocks,
+  3.8924 b/base; -0.892% vs samtools default 110,211,085 B, -3.704% vs CRAM v3 113,430,267 B);
+  normal 47,817,698 / 47,818,130 B (6 blocks; -0.805% / -3.449%); demo 39,451,337 / 39,451,705
+  B (5 blocks; -26.856% / -4.747%). Writer->htslib SHAs `6dfe71de…` / `7c707cf8…` / `557f9e54…`;
+  htslib->reader SAM SHAs `dc516cf2…` / `fb520c2a…` / `7261aa72…`; quickcheck ok all. Root
+  `bench --codec cram` tumor: enc 38.4 / dec 464.8 MB/s, RSS 906.8 MB. Level 9 optional via
+  native API; codec-level tumor L9 109,136,964 B (3.8892 b/base). 4 tests in
+  `tests/cram_tests.blood`; `tests/fixtures/cram/sample.sam` updated to v2 writer tag order (MD
+  before NM).
+- **BEDZ v2**: `src/bed/codec.blood` replaced with BEDZ v2 adapted to root namespaces
+  (`ontzip.bed.codec`, `ontzip.codec.CodecError`, `ontzip.vcf.rans`, `ontzip.bam.zstd`); local
+  `BedError` removed; `encode_into`/`decode_into` wrappers appended. Payload `BEDZ` version 2;
+  registry format_version 2, MagicDef version 2. Adds rich models (BED3 START context,
+  end-derived DNA START, 186,624-context DNA, DNA_ALT paired alt column, order-2 DICT, derived
+  `D_SUB2`/`D_SUB3`/`D_PCT`, gap mode selection, `RICH_MIN_LINES = 100,000` per block). Results
+  (32 MiB blocks; BEDZ container / root ONTZ container): GIAB 10,745,551 / 10,745,826 B (5
+  blocks; -66.090% vs zstd -19, -73.814% vs gzip -9, -5.236% vs v1); pileup 7,133,924 /
+  7,134,583 B (13 blocks; -81.561% vs zstd -19, -86.764% vs gzip -9, -32.234% vs v1); draft
+  1,213,935 / 1,214,018 B; trf 963,064 / 963,147 B; calls 962 / 1,045 B; v4.2.1 1,214,448 /
+  1,214,531 B; sv_tier1 119,525 / 119,608 B. All 7 files SHA-256 match and beat gzip -9, bgzip
+  -l 9, and zstd -19. Root ONTZ adds 83 B for 1 block, 275 B for 5 blocks, 659 B for 13 blocks
+  (83 + 48*(nblocks-1)). Root `bench --codec bed` (4T): GIAB enc 193.0 / dec 259.4 MB/s, RSS
+  412.1 MB; pileup enc 454.5 / dec 719.1 MB/s, RSS 1,051.3 MB. BEDZ v1 archives are not
+  decodable (`BadVersion`). 20 tests in `tests/bed_tests.blood`.
+- **Registry/tests/gates**: `src/platform/registry.blood` VCF magics `["VCF3","VCFR"]`,
+  format_version 3, MagicDef `VCF3` v1 (replaces `VCF1`); BEDZ format_version 2, MagicDef
+  version 2. `src/io.blood` selftest checks BEDZ compat 2 and VCF3 magic/compat;
+  `tests/platform_tests.blood` updated for BEDZ compat 2, VCF3 magic, format_version checks.
+  Full suite 242/242 (vcf_tests 14, bed_tests 20, cram_tests 4), selftest 33/33; `blood check`
+  ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux` ok. Conformance/
+  red-team/fuzz suites were not rerun for Wave 2G1.

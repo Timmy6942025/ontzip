@@ -165,6 +165,26 @@ static inline int RansDecRenorm(RansState *r, const uint8_t **pptr, const uint8_
     return 0;
 }
 
+/* Branchless renorm; requires at least 2 readable padding bytes after the
+   logical end of the compressed stream. */
+static inline void RansDecRenormFast(RansState *r, const uint8_t **pptr) {
+    uint32_t x = *r;
+    const uint8_t *p = *pptr;
+    uint32_t mask = (uint32_t)(-(int32_t)(x < RANS_BYTE_L));
+    uint32_t y = (uint32_t)p[0] | ((uint32_t)p[1] << 8);
+    x = (x << (16 & mask)) | (y & mask);
+    *pptr = p + (2 & mask);
+    *r = x;
+}
+
+#define RANS_RENORM_FAST(r, cp) do { \
+    uint32_t _x = (r); \
+    uint32_t _mask = (uint32_t)(-(int32_t)(_x < RANS_BYTE_L)); \
+    uint32_t _y = (uint32_t)(cp)[0] | ((uint32_t)(cp)[1] << 8); \
+    (r) = (_x << (16 & _mask)) | (_y & _mask); \
+    (cp) += (2 & _mask); \
+} while (0)
+
 /* Alphabet RLE coding used by rANS frequency tables */
 static int encode_alphabet(Buf *b, const uint32_t *F) {
     int rle = 0;
@@ -384,23 +404,50 @@ static int rans_dec_o0_4x16(const uint8_t *in, size_t n, uint8_t *out, size_t ou
     if (x != TOTFREQ) return -1;
     RansState R[4];
     for (int i = 0; i < 4; i++) if (RansDecInit(&R[i], &cp, end) < 0) return -1;
+    uint32_t r0 = R[0], r1 = R[1], r2 = R[2], r3 = R[3];
     size_t i = 0;
     for (; i + 8 <= out_sz; i += 8) {
-        for (int j = 0; j < 8; j++) {
-            int st = j & 3;
-            uint32_t m = R[st] & (TOTFREQ - 1);
-            out[i + j] = ssym[m];
-            R[st] = (uint32_t)sfreq[m] * (R[st] >> TF_SHIFT) + sbase[m];
-            if (RansDecRenorm(&R[st], &cp, end) < 0) return -1;
-        }
+        uint32_t m0 = r0 & (TOTFREQ - 1);
+        out[i + 0] = ssym[m0];
+        r0 = (uint32_t)sfreq[m0] * (r0 >> TF_SHIFT) + sbase[m0];
+        RANS_RENORM_FAST(r0, cp);
+        uint32_t m1 = r1 & (TOTFREQ - 1);
+        out[i + 1] = ssym[m1];
+        r1 = (uint32_t)sfreq[m1] * (r1 >> TF_SHIFT) + sbase[m1];
+        RANS_RENORM_FAST(r1, cp);
+        uint32_t m2 = r2 & (TOTFREQ - 1);
+        out[i + 2] = ssym[m2];
+        r2 = (uint32_t)sfreq[m2] * (r2 >> TF_SHIFT) + sbase[m2];
+        RANS_RENORM_FAST(r2, cp);
+        uint32_t m3 = r3 & (TOTFREQ - 1);
+        out[i + 3] = ssym[m3];
+        r3 = (uint32_t)sfreq[m3] * (r3 >> TF_SHIFT) + sbase[m3];
+        RANS_RENORM_FAST(r3, cp);
+        uint32_t m4 = r0 & (TOTFREQ - 1);
+        out[i + 4] = ssym[m4];
+        r0 = (uint32_t)sfreq[m4] * (r0 >> TF_SHIFT) + sbase[m4];
+        RANS_RENORM_FAST(r0, cp);
+        uint32_t m5 = r1 & (TOTFREQ - 1);
+        out[i + 5] = ssym[m5];
+        r1 = (uint32_t)sfreq[m5] * (r1 >> TF_SHIFT) + sbase[m5];
+        RANS_RENORM_FAST(r1, cp);
+        uint32_t m6 = r2 & (TOTFREQ - 1);
+        out[i + 6] = ssym[m6];
+        r2 = (uint32_t)sfreq[m6] * (r2 >> TF_SHIFT) + sbase[m6];
+        RANS_RENORM_FAST(r2, cp);
+        uint32_t m7 = r3 & (TOTFREQ - 1);
+        out[i + 7] = ssym[m7];
+        r3 = (uint32_t)sfreq[m7] * (r3 >> TF_SHIFT) + sbase[m7];
+        RANS_RENORM_FAST(r3, cp);
     }
     for (; i < out_sz; i++) {
-        int st = (int)(i & 3);
-        uint32_t m = R[st] & (TOTFREQ - 1);
+        uint32_t m = r0 & (TOTFREQ - 1);
         out[i] = ssym[m];
-        R[st] = (uint32_t)sfreq[m] * (R[st] >> TF_SHIFT) + sbase[m];
-        if (RansDecRenorm(&R[st], &cp, end) < 0) return -1;
+        r0 = (uint32_t)sfreq[m] * (r0 >> TF_SHIFT) + sbase[m];
+        RANS_RENORM_FAST(r0, cp);
+        uint32_t t = r0; r0 = r1; r1 = r2; r2 = r3; r3 = t;
     }
+    if (cp > end) return -1;
     return 0;
 }
 
@@ -547,29 +594,66 @@ static int rans_dec_o1(const uint8_t *in, size_t n, uint8_t *out, size_t out_sz,
         if (RansDecInit(&R[z], &cp, end) < 0) { free(sfb); free(fb); return -1; }
     }
     size_t isz4 = out_sz / (size_t)nx;
-    size_t i4[32];
-    uint8_t l[32];
-    for (int z = 0; z < nx; z++) { i4[z] = (size_t)z * isz4; l[z] = 0; }
     uint32_t mask = (uint32_t)(stride - 1);
-    for (size_t ii = 0; ii < isz4; ii++) {
-        for (int z = 0; z < nx; z++) {
+    if (nx == 4) {
+        size_t i0 = 0, i1 = isz4, i2 = 2 * isz4, i3 = 3 * isz4;
+        const uint8_t *s0 = sfb, *s1 = sfb, *s2 = sfb, *s3 = sfb;
+        const fb_t *f0 = fb, *f1 = fb, *f2 = fb, *f3 = fb;
+        uint32_t r0 = R[0], r1 = R[1], r2 = R[2], r3 = R[3];
+        for (size_t ii = 0; ii < isz4; ii++) {
+            uint32_t m0 = r0 & mask; uint8_t c0 = s0[m0]; fb_t e0 = f0[c0];
+            r0 = (uint32_t)e0.f * (r0 >> shift) + m0 - e0.b;
+            out[i0++] = c0; s0 = sfb + (size_t)c0 * stride; f0 = fb + (size_t)c0 * 256;
+            RANS_RENORM_FAST(r0, cp);
+            uint32_t m1 = r1 & mask; uint8_t c1 = s1[m1]; fb_t e1 = f1[c1];
+            r1 = (uint32_t)e1.f * (r1 >> shift) + m1 - e1.b;
+            out[i1++] = c1; s1 = sfb + (size_t)c1 * stride; f1 = fb + (size_t)c1 * 256;
+            RANS_RENORM_FAST(r1, cp);
+            uint32_t m2 = r2 & mask; uint8_t c2 = s2[m2]; fb_t e2 = f2[c2];
+            r2 = (uint32_t)e2.f * (r2 >> shift) + m2 - e2.b;
+            out[i2++] = c2; s2 = sfb + (size_t)c2 * stride; f2 = fb + (size_t)c2 * 256;
+            RANS_RENORM_FAST(r2, cp);
+            uint32_t m3 = r3 & mask; uint8_t c3 = s3[m3]; fb_t e3 = f3[c3];
+            r3 = (uint32_t)e3.f * (r3 >> shift) + m3 - e3.b;
+            out[i3++] = c3; s3 = sfb + (size_t)c3 * stride; f3 = fb + (size_t)c3 * 256;
+            RANS_RENORM_FAST(r3, cp);
+        }
+        for (size_t pos = 4 * isz4; pos < out_sz; pos++) {
+            uint32_t m = r3 & mask; uint8_t c = s3[m]; fb_t e = f3[c];
+            r3 = (uint32_t)e.f * (r3 >> shift) + m - e.b;
+            out[pos] = c; s3 = sfb + (size_t)c * stride; f3 = fb + (size_t)c * 256;
+            RANS_RENORM_FAST(r3, cp);
+        }
+    } else {
+        size_t i4[32];
+        const uint8_t *srow[32];
+        const fb_t *frow[32];
+        for (int z = 0; z < nx; z++) { i4[z] = (size_t)z * isz4; srow[z] = sfb; frow[z] = fb; }
+        for (size_t ii = 0; ii < isz4; ii++) {
+            for (int z = 0; z < nx; z++) {
+                uint32_t m = R[z] & mask;
+                uint8_t c = srow[z][m];
+                fb_t e = frow[z][c];
+                R[z] = (uint32_t)e.f * (R[z] >> shift) + m - e.b;
+                out[i4[z]++] = c;
+                srow[z] = sfb + (size_t)c * stride;
+                frow[z] = fb + (size_t)c * 256;
+                RANS_RENORM_FAST(R[z], cp);
+            }
+        }
+        int z = nx - 1;
+        for (size_t pos = (size_t)nx * isz4; pos < out_sz; pos++) {
             uint32_t m = R[z] & mask;
-            uint8_t c = sfb[(size_t)l[z] * stride + m];
-            fb_t e = fb[(size_t)l[z] * 256 + c];
+            uint8_t c = srow[z][m];
+            fb_t e = frow[z][c];
             R[z] = (uint32_t)e.f * (R[z] >> shift) + m - e.b;
-            out[i4[z]++] = l[z] = c;
-            if (RansDecRenorm(&R[z], &cp, end) < 0) { free(sfb); free(fb); return -1; }
+            out[pos] = c;
+            srow[z] = sfb + (size_t)c * stride;
+            frow[z] = fb + (size_t)c * 256;
+            RANS_RENORM_FAST(R[z], cp);
         }
     }
-    for (size_t pos = (size_t)nx * isz4; pos < out_sz; pos++) {
-        int z = nx - 1;
-        uint32_t m = R[z] & mask;
-        uint8_t c = sfb[(size_t)l[z] * stride + m];
-        fb_t e = fb[(size_t)l[z] * 256 + c];
-        R[z] = (uint32_t)e.f * (R[z] >> shift) + m - e.b;
-        out[pos] = l[z] = c;
-        if (RansDecRenorm(&R[z], &cp, end) < 0) { free(sfb); free(fb); return -1; }
-    }
+    if (cp > end) { free(sfb); free(fb); return -1; }
     free(sfb);
     free(fb);
     return 0;
@@ -603,7 +687,7 @@ static int rans_dec_o0_32x16(const uint8_t *in, size_t n, uint8_t *out, size_t o
             uint32_t m = R[z] & (TOTFREQ - 1);
             out[i + z] = ssym[m];
             R[z] = (uint32_t)sfreq[m] * (R[z] >> TF_SHIFT) + sbase[m];
-            if (RansDecRenorm(&R[z], &cp, end) < 0) return -1;
+            RANS_RENORM_FAST(R[z], cp);
         }
     }
     size_t rem = out_sz & 31;
@@ -611,6 +695,7 @@ static int rans_dec_o0_32x16(const uint8_t *in, size_t n, uint8_t *out, size_t o
         uint32_t m = R[z] & (TOTFREQ - 1);
         out[out_end + z] = ssym[m];
     }
+    if (cp > end) return -1;
     return 0;
 }
 
@@ -1076,7 +1161,8 @@ static int lzma_decompress(const uint8_t *in, size_t n, size_t usize, Buf *out) 
 /* Public dispatch                                                    */
 /* ------------------------------------------------------------------ */
 
-int cram_compress_block(const uint8_t *in, size_t n, int level, int mode, Buf *out, int *method_out) {
+int cram_compress_block(const uint8_t *in, size_t n, int level, int mode, int content_id,
+                        Buf *out, int *method_out) {
     out->len = 0;
     if (n == 0) {
         *method_out = CRAM_METHOD_RAW;
@@ -1098,19 +1184,37 @@ int cram_compress_block(const uint8_t *in, size_t n, int level, int mode, Buf *o
         }
     }
     if (mode != 1) {
-        /* Try rANS Nx16 variants. */
+        /* Try rANS Nx16 variants, pruned per CRAM data series. */
         int has_pack = 0;
+        size_t runs = 0;
         {
             uint8_t seen[256] = {0};
             int ns = 0;
-            for (size_t i = 0; i < n; i++) if (!seen[in[i]]) { seen[in[i]] = 1; ns++; }
+            for (size_t i = 0; i < n; i++) {
+                if (!seen[in[i]]) { seen[in[i]] = 1; ns++; }
+                if (i && in[i] == in[i - 1]) runs++;
+            }
             has_pack = ns <= 16;
         }
-        int orders[2] = {0, 1};
-        for (int oi = 0; oi < 2; oi++) {
-            int order = orders[oi];
-            for (int rle = 0; rle <= 1; rle++) {
-                for (int pack = 0; pack <= (has_pack ? 1 : 0); pack++) {
+        int try_order[2] = {0, 1};
+        int try_rle[2] = {0, 1};
+        int try_pack[2] = {0, has_pack ? 1 : 0};
+        int no = 2, nr = 2, np = has_pack ? 2 : 1;
+        if (n >= 4096) {
+            switch (content_id) {
+            case 22: /* QS */ no = 1; try_order[0] = 1; nr = (runs * 2 >= n) ? 2 : 1; np = 1; break;
+            case 13: /* FP */ no = 1; try_order[0] = 0; nr = 2; np = 1; break;
+            case 24: /* SC */ no = 1; try_order[0] = 1; nr = 2; np = has_pack ? 2 : 1; break;
+            case 15: /* IN */ no = 1; try_order[0] = 1; nr = 2; np = has_pack ? 2 : 1; break;
+            default: break;
+            }
+        }
+        for (int oi = 0; oi < no; oi++) {
+            int order = try_order[oi];
+            for (int ri = 0; ri < nr; ri++) {
+                int rle = try_rle[ri];
+                for (int pi = 0; pi < np; pi++) {
+                    int pack = try_pack[pi];
                     if (pack && n < 2) continue;
                     Buf cand; buf_init(&cand);
                     if (rans_nx16_compress_variant(in, n, order, rle, pack, &cand) == 0 &&

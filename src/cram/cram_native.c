@@ -171,11 +171,16 @@ static int refdb_load(RefDB *db, int idx) {
     uint8_t *seq = (uint8_t *)malloc((size_t)c->len + 1);
     if (!seq) { fclose(f); return -1; }
     size_t got = 0;
-    int ch;
-    while (got < (size_t)c->len && (ch = fgetc(f)) != EOF) {
-        if (ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t') continue;
-        if (ch >= 'a' && ch <= 'z') ch -= 32;
-        seq[got++] = (uint8_t)ch;
+    uint8_t buf[1 << 20];
+    while (got < (size_t)c->len) {
+        size_t n = fread(buf, 1, sizeof(buf), f);
+        if (n == 0) break;
+        for (size_t i = 0; i < n && got < (size_t)c->len; i++) {
+            uint8_t ch = buf[i];
+            if (ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t') continue;
+            if (ch >= 'a' && ch <= 'z') ch -= 32;
+            seq[got++] = ch;
+        }
     }
     fclose(f);
     if (got != (size_t)c->len) { free(seq); return -1; }
@@ -819,7 +824,17 @@ static int outblock_prepare(OutBlock *b, int content_id, int content_type, int l
     buf_init(&b->comp);
     b->method = 0;
     if (content_type == 4) {
-        if (cram_compress_block(b->data.data, b->data.len, level, mode, &b->comp, &b->method) < 0)
+        int emode = mode;
+        if (mode == 0) {
+            switch (content_id) {
+            case 22: case 13: case 12: case 14: case 16: case 17:
+                emode = 2;
+                break;
+            default:
+                break;
+            }
+        }
+        if (cram_compress_block(b->data.data, b->data.len, level, emode, content_id, &b->comp, &b->method) < 0)
             return -1;
     } else {
         b->method = CRAM_METHOD_RAW;
@@ -930,8 +945,89 @@ static void add_feature(SliceData *sd, int32_t *prev_pos, int pos1, char code) {
     }
 }
 
+static void md_append_uint(Buf *b, uint32_t v);
+
+static int bam_aux_int_val(const uint8_t *p, uint8_t type, int32_t *out) {
+    switch (type) {
+    case 'c': *out = (int8_t)p[0]; return 0;
+    case 'C': *out = p[0]; return 0;
+    case 'A': *out = p[0]; return 0;
+    case 's': *out = (int16_t)(uint16_t)(p[0] | (p[1] << 8)); return 0;
+    case 'S': *out = (uint16_t)(p[0] | (p[1] << 8)); return 0;
+    case 'i': *out = (int32_t)rd_u32le(p); return 0;
+    case 'I': *out = (int32_t)rd_u32le(p); return 0;
+    default: return -1;
+    }
+}
+
+static void compute_md_nm(const BamRec *r, const uint8_t *ref, size_t ref_len,
+                          Buf *md, uint32_t *nm_out, int *verbatim_out) {
+    int verbatim = 0;
+    uint32_t nm = 0;
+    int32_t md_dist = 0;
+    int32_t spos = 0;
+    int64_t rpos0 = r->pos;
+    for (int ci = 0; ci < r->n_cigar; ci++) {
+        int op = (int)(r->cigar[ci] & 0xf);
+        int len = (int)(r->cigar[ci] >> 4);
+        if (op == 0 || op == 7 || op == 8) {
+            for (int k = 0; k < len; k++) {
+                int64_t rp = rpos0 + k;
+                if (rp < 0 || (size_t)rp >= ref_len) { verbatim = 1; continue; }
+                char rb = (char)r->seq[spos + k];
+                char fb = (char)ref[rp];
+                if (rb == fb) {
+                    if (fb == 'N') verbatim = 1;
+                    else md_dist++;
+                } else {
+                    if (!is_acgtn(rb) || !is_acgtn(fb)) {
+                        if (!((rb == 'N' && is_acgtn(fb)) || (is_acgtn(rb) && fb == 'N')))
+                            verbatim = 1;
+                    }
+                    md_append_uint(md, (uint32_t)md_dist);
+                    buf_putc(md, (uint8_t)fb);
+                    md_dist = 0;
+                    nm++;
+                }
+            }
+            spos += len;
+            rpos0 += len;
+        } else if (op == 1) {
+            nm += (uint32_t)len;
+            spos += len;
+        } else if (op == 2) {
+            if (rpos0 < 0 || (size_t)(rpos0 + len) > ref_len) {
+                verbatim = 1;
+            } else {
+                md_append_uint(md, (uint32_t)md_dist);
+                buf_putc(md, '^');
+                buf_put(md, ref + rpos0, (size_t)len);
+                md_dist = 0;
+            }
+            nm += (uint32_t)len;
+            rpos0 += len;
+        } else if (op == 3) {
+            md_dist += len;
+            rpos0 += len;
+        } else if (op == 4) {
+            spos += len;
+        }
+    }
+    md_append_uint(md, (uint32_t)md_dist);
+    *nm_out = nm;
+    *verbatim_out = verbatim;
+}
+
+static int rg_find_id(const char *s, int len, char **rg_ids, int n_rg) {
+    for (int i = 0; i < n_rg; i++) {
+        if ((int)strlen(rg_ids[i]) == len && memcmp(rg_ids[i], s, (size_t)len) == 0) return i;
+    }
+    return -1;
+}
+
 static int encode_slice_records(SliceData *sd, BamRec *recs, int nrec, int ref_id,
-                                const uint8_t *ref, size_t ref_len, int32_t slice_start) {
+                                const uint8_t *ref, size_t ref_len, int32_t slice_start,
+                                char **rg_ids, int n_rg) {
     int32_t last_apos = slice_start;
     for (int ri = 0; ri < nrec; ri++) {
         BamRec *r = &recs[ri];
@@ -951,7 +1047,6 @@ static int encode_slice_records(SliceData *sd, BamRec *recs, int nrec, int ref_i
         int32_t apos1 = mapped ? (r->pos + 1) : 0;
         int_series_add(&sd->is[DS_AP], apos1 - last_apos);
         last_apos = apos1;
-        int_series_add(&sd->is[DS_RG], -1);
         int_series_add(&sd->is[DS_MF], 0);
         int_series_add(&sd->is[DS_NS], -1);
         int_series_add(&sd->is[DS_NP], 0);
@@ -961,7 +1056,17 @@ static int encode_slice_records(SliceData *sd, BamRec *recs, int nrec, int ref_i
         buf_put(&sd->bs[DS_RN], r->qname, (size_t)r->qname_len);
         buf_putc(&sd->bs[DS_RN], 0);
 
+        /* Compute MD/NM for mapped reads with sequence, to omit matching tags. */
+        Buf md; buf_init(&md);
+        uint32_t nm = 0;
+        int verbatim = 1;
+        if (mapped && r->l_seq > 0) {
+            verbatim = 0;
+            compute_md_nm(r, ref, ref_len, &md, &nm, &verbatim);
+        }
+
         /* Tags */
+        int rg_idx = -1;
         Buf taglist; buf_init(&taglist);
         const uint8_t *aux = r->aux;
         int aux_left = r->aux_len;
@@ -979,25 +1084,45 @@ static int encode_slice_records(SliceData *sd, BamRec *recs, int nrec, int ref_i
                 const uint8_t *p = aux + 3;
                 const uint8_t *end = aux + aux_left;
                 while (p < end && *p) p++;
-                if (p >= end) { buf_free(&taglist); return -1; }
+                if (p >= end) { buf_free(&taglist); buf_free(&md); return -1; }
                 vlen = (int)(p - (aux + 3)) + 1; /* include NUL */
             } else if (type == 'B') {
                 is_b = 1;
-                if (aux_left < 8) { buf_free(&taglist); return -1; }
+                if (aux_left < 8) { buf_free(&taglist); buf_free(&md); return -1; }
                 uint8_t sub = aux[3];
                 uint32_t count = rd_u32le(aux + 4);
                 int es = aux_elem_size(sub);
-                if (es == 0) { buf_free(&taglist); return -1; }
+                if (es == 0) { buf_free(&taglist); buf_free(&md); return -1; }
                 uint64_t dl = (uint64_t)count * (uint64_t)es;
-                if (dl > (uint64_t)(aux_left - 8)) { buf_free(&taglist); return -1; }
+                if (dl > (uint64_t)(aux_left - 8)) { buf_free(&taglist); buf_free(&md); return -1; }
                 vlen = 5 + (int)dl;
             } else {
-                buf_free(&taglist); return -1;
+                buf_free(&taglist); buf_free(&md); return -1;
             }
-            if (3 + vlen > aux_left) { buf_free(&taglist); return -1; }
+            if (3 + vlen > aux_left) { buf_free(&taglist); buf_free(&md); return -1; }
+
+            int skip_tag = 0;
+            if (key[0] == 'M' && key[1] == 'D' && key[2] == 'Z' && mapped && r->l_seq > 0 && !verbatim) {
+                int slen = vlen - 1;
+                if ((size_t)slen == md.len && (slen == 0 || memcmp(md.data, aux + 3, (size_t)slen) == 0))
+                    skip_tag = 1;
+            } else if (key[0] == 'N' && key[1] == 'M' && mapped && r->l_seq > 0 && !verbatim) {
+                int32_t nv = 0;
+                if (bam_aux_int_val(aux + 3, type, &nv) == 0 && nv == (int32_t)nm)
+                    skip_tag = 1;
+            } else if (key[0] == 'R' && key[1] == 'G' && key[2] == 'Z') {
+                int ridx = rg_find_id((const char *)(aux + 3), vlen - 1, rg_ids, n_rg);
+                if (ridx >= 0) { rg_idx = ridx; skip_tag = 1; }
+            }
+            if (skip_tag) {
+                aux += 3 + vlen;
+                aux_left -= 3 + vlen;
+                continue;
+            }
+
             buf_put(&taglist, key, 3);
             TagBlock *tb = tagblock_find_or_add(&sd->tags, &sd->ntags, key);
-            if (!tb) { buf_free(&taglist); return -1; }
+            if (!tb) { buf_free(&taglist); buf_free(&md); return -1; }
             if (is_z) {
                 buf_put(&tb->data, aux + 3, (size_t)vlen);
                 buf_putc(&tb->data, 0x09);
@@ -1012,6 +1137,8 @@ static int encode_slice_records(SliceData *sd, BamRec *recs, int nrec, int ref_i
             aux += 3 + vlen;
             aux_left -= 3 + vlen;
         }
+        buf_free(&md);
+        int_series_add(&sd->is[DS_RG], rg_idx);
         buf_putc(&taglist, 0);
         int tl = tagdict_find_or_add(&sd->td, taglist.data, (int)taglist.len);
         buf_free(&taglist);
@@ -1036,51 +1163,61 @@ static int encode_slice_records(SliceData *sd, BamRec *recs, int nrec, int ref_i
             int op = (int)(r->cigar[ci] & 0xf);
             int len = (int)(r->cigar[ci] >> 4);
             if (op == 0 || op == 7 || op == 8) { /* M, =, X */
-                int k = 0;
-                while (k < len) {
-                    int32_t rpos = spos + k;
-                    char rb = (r->l_seq > 0) ? (char)r->seq[rpos] : 'N';
-                    char fb = (rpos0 + k >= 0 && (size_t)(rpos0 + k) < ref_len) ? (char)ref[rpos0 + k] : 'N';
-                    if (rb == fb) { k++; continue; }
-                    int code = (is_acgtn(rb) && is_acgtn(fb)) ? sub_code(fb, rb) : -1;
-                    if (code >= 0) {
-                        add_feature(sd, &prev_pos, rpos + 1, 'X');
-                        buf_putc(&sd->bs[DS_BS], (uint8_t)code);
-                        fn++;
-                        k++;
-                    } else {
-                        /* Coalesce consecutive bases needing verbatim BB. */
-                        int start = k;
-                        while (k < len) {
-                            int32_t rp = spos + k;
-                            char rb2 = (r->l_seq > 0) ? (char)r->seq[rp] : 'N';
-                            char fb2 = (rpos0 + k >= 0 && (size_t)(rpos0 + k) < ref_len) ? (char)ref[rpos0 + k] : 'N';
-                            if (rb2 == fb2) break;
-                            int c2 = (is_acgtn(rb2) && is_acgtn(fb2)) ? sub_code(fb2, rb2) : -1;
-                            if (c2 >= 0) break;
+                if (r->l_seq > 0) {
+                    int k = 0;
+                    while (k < len) {
+                        int32_t rpos = spos + k;
+                        char rb = (char)r->seq[rpos];
+                        char fb = (rpos0 + k >= 0 && (size_t)(rpos0 + k) < ref_len) ? (char)ref[rpos0 + k] : 'N';
+                        if (rb == fb) { k++; continue; }
+                        int code = (is_acgtn(rb) && is_acgtn(fb)) ? sub_code(fb, rb) : -1;
+                        if (code >= 0) {
+                            add_feature(sd, &prev_pos, rpos + 1, 'X');
+                            buf_putc(&sd->bs[DS_BS], (uint8_t)code);
+                            fn++;
                             k++;
+                        } else {
+                            /* Coalesce consecutive bases needing verbatim BB. */
+                            int start = k;
+                            while (k < len) {
+                                int32_t rp = spos + k;
+                                char rb2 = (char)r->seq[rp];
+                                char fb2 = (rpos0 + k >= 0 && (size_t)(rpos0 + k) < ref_len) ? (char)ref[rpos0 + k] : 'N';
+                                if (rb2 == fb2) break;
+                                int c2 = (is_acgtn(rb2) && is_acgtn(fb2)) ? sub_code(fb2, rb2) : -1;
+                                if (c2 >= 0) break;
+                                k++;
+                            }
+                            int blen = k - start;
+                            add_feature(sd, &prev_pos, spos + start + 1, 'b');
+                            itf8_put(&sd->bs[DS_BB_LEN], blen);
+                            for (int j = 0; j < blen; j++) {
+                                char rb2 = (char)r->seq[spos + start + j];
+                                buf_putc(&sd->bs[DS_BB_VAL], (uint8_t)rb2);
+                            }
+                            fn++;
                         }
-                        int blen = k - start;
-                        add_feature(sd, &prev_pos, spos + start + 1, 'b');
-                        itf8_put(&sd->bs[DS_BB_LEN], blen);
-                        for (int j = 0; j < blen; j++) {
-                            char rb2 = (r->l_seq > 0) ? (char)r->seq[spos + start + j] : 'N';
-                            buf_putc(&sd->bs[DS_BB_VAL], (uint8_t)rb2);
-                        }
-                        fn++;
                     }
                 }
                 spos += len;
                 rpos0 += len;
             } else if (op == 1) { /* I */
-                add_feature(sd, &prev_pos, spos + 1, 'I');
-                for (int j = 0; j < len; j++) {
-                    char rb = (r->l_seq > 0) ? (char)r->seq[spos + j] : 'N';
-                    buf_putc(&sd->bs[DS_IN], (uint8_t)rb);
+                if (len == 1) {
+                    add_feature(sd, &prev_pos, spos + 1, 'i');
+                    char rb = (r->l_seq > 0) ? (char)r->seq[spos] : 'N';
+                    buf_putc(&sd->bs[DS_BA], (uint8_t)rb);
+                    fn++;
+                    spos += 1;
+                } else {
+                    add_feature(sd, &prev_pos, spos + 1, 'I');
+                    for (int j = 0; j < len; j++) {
+                        char rb = (r->l_seq > 0) ? (char)r->seq[spos + j] : 'N';
+                        buf_putc(&sd->bs[DS_IN], (uint8_t)rb);
+                    }
+                    buf_putc(&sd->bs[DS_IN], 0);
+                    fn++;
+                    spos += len;
                 }
-                buf_putc(&sd->bs[DS_IN], 0);
-                fn++;
-                spos += len;
             } else if (op == 4) { /* S */
                 add_feature(sd, &prev_pos, spos + 1, 'S');
                 for (int j = 0; j < len; j++) {
@@ -1127,10 +1264,11 @@ static int encode_slice_records(SliceData *sd, BamRec *recs, int nrec, int ref_i
 static int write_slice_container(FILE *out, BamRec *recs, int nrec, int ref_id,
                                  const uint8_t *ref, size_t ref_len, int32_t slice_start,
                                  int32_t slice_span, int64_t record_counter, int64_t bases,
-                                 int level, int mode, int64_t *blocks_out) {
+                                 int level, int mode, int64_t *blocks_out,
+                                 char **rg_ids, int n_rg) {
     SliceData sd;
     slice_data_init(&sd);
-    if (encode_slice_records(&sd, recs, nrec, ref_id, ref, ref_len, slice_start) < 0) {
+    if (encode_slice_records(&sd, recs, nrec, ref_id, ref, ref_len, slice_start, rg_ids, n_rg) < 0) {
         slice_data_free(&sd);
         return -1;
     }
@@ -1352,7 +1490,7 @@ static int write_header_container(FILE *out, const char *text, size_t text_len, 
     memset(&b, 0, sizeof(b));
     b.content_id = 0; b.content_type = 0; b.data = data;
     /* Header block is gzip compressed (method 1). */
-    if (cram_compress_block(b.data.data, b.data.len, level, 1, &b.comp, &b.method) < 0) {
+    if (cram_compress_block(b.data.data, b.data.len, level, 1, 0, &b.comp, &b.method) < 0) {
         buf_free(&data); return -1;
     }
     size_t total = block_total_size(&b);
@@ -1362,6 +1500,41 @@ static int write_header_container(FILE *out, const char *text, size_t text_len, 
     }
     if (write_block(out, &b) < 0) { outblock_free(&b); return -1; }
     outblock_free(&b);
+    return 0;
+}
+
+static int parse_rg_ids(const char *text, size_t len, char ***ids_out, int *n_out) {
+    char **ids = NULL;
+    int n = 0;
+    const char *p = text, *end = text + len;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        const char *line_end = nl ? nl : end;
+        if (line_end - p >= 4 && memcmp(p, "@RG\t", 4) == 0) {
+            char name[1024] = {0};
+            const char *q = p + 4;
+            while (q < line_end) {
+                const char *tab = memchr(q, '\t', (size_t)(line_end - q));
+                const char *fend = tab ? tab : line_end;
+                if (fend - q >= 3 && memcmp(q, "ID:", 3) == 0) {
+                    size_t nlen = (size_t)(fend - (q + 3));
+                    if (nlen >= sizeof(name)) nlen = sizeof(name) - 1;
+                    memcpy(name, q + 3, nlen);
+                    name[nlen] = 0;
+                }
+                q = tab ? tab + 1 : line_end;
+            }
+            char **ni = (char **)realloc(ids, (size_t)(n + 1) * sizeof(char *));
+            if (!ni) { for (int i = 0; i < n; i++) free(ids[i]); free(ids); return -1; }
+            ids = ni;
+            ids[n] = strdup(name);
+            if (!ids[n]) { for (int i = 0; i < n; i++) free(ids[i]); free(ids); return -1; }
+            n++;
+        }
+        p = nl ? nl + 1 : end;
+    }
+    *ids_out = ids;
+    *n_out = n;
     return 0;
 }
 
@@ -1375,8 +1548,11 @@ static int cram_encode_stream(FILE *out, const char *out_name, const char *bam_p
 
     BamReader br;
     if (bam_open(&br, bam_path) < 0) { fprintf(stderr, "cram_encode: cannot open BAM %s\n", bam_path); return -1; }
+    char **rg_ids = NULL;
+    int n_rg = 0;
+    if (parse_rg_ids(br.text, br.text_len, &rg_ids, &n_rg) < 0) { bam_close(&br); return -1; }
     RefDB refdb;
-    if (refdb_open(&refdb, ref_path) < 0) { fprintf(stderr, "cram_encode: cannot open reference %s\n", ref_path); bam_close(&br); return -1; }
+    if (refdb_open(&refdb, ref_path) < 0) { fprintf(stderr, "cram_encode: cannot open reference %s\n", ref_path); bam_close(&br); for (int i = 0; i < n_rg; i++) free(rg_ids[i]); free(rg_ids); return -1; }
 
     /* File definition */
     uint8_t def[26];
@@ -1439,7 +1615,8 @@ static int cram_encode_stream(FILE *out, const char *out_name, const char *bam_p
                 if (span < 0) span = 0;
             }
             if (write_slice_container(out, recs, nrec, cur_ref, ref, ref_len, start, span,
-                                      record_counter, slice_bases, level, mode, &total_blocks) < 0) {
+                                      record_counter, slice_bases, level, mode, &total_blocks,
+                                      rg_ids, n_rg) < 0) {
                 fprintf(stderr, "cram_encode: slice encode failed\n");
                 bamrec_free(&r); goto fail_recs;
             }
@@ -1485,7 +1662,8 @@ static int cram_encode_stream(FILE *out, const char *out_name, const char *bam_p
             if (span < 0) span = 0;
         }
         if (write_slice_container(out, recs, nrec, cur_ref, ref, ref_len, start, span,
-                                  record_counter, slice_bases, level, mode, &total_blocks) < 0) {
+                                  record_counter, slice_bases, level, mode, &total_blocks,
+                                  rg_ids, n_rg) < 0) {
             fprintf(stderr, "cram_encode: final slice encode failed\n");
             goto fail_recs;
         }
@@ -1509,6 +1687,8 @@ static int cram_encode_stream(FILE *out, const char *out_name, const char *bam_p
     g_last_ms = now_ms() - t0;
     refdb_free(&refdb);
     bam_close(&br);
+    for (int i = 0; i < n_rg; i++) free(rg_ids[i]);
+    free(rg_ids);
     return 0;
 
 fail_recs:
@@ -1517,6 +1697,8 @@ fail_recs:
 fail:
     refdb_free(&refdb);
     bam_close(&br);
+    for (int i = 0; i < n_rg; i++) free(rg_ids[i]);
+    free(rg_ids);
     return -1;
 }
 
@@ -1744,6 +1926,8 @@ typedef struct {
 struct Codec {
     int type;
     int option;
+    CBlock *ext_block;
+    CBlock *bas_block;
     union {
         struct { int content_id; } ext;
         struct {
@@ -1843,6 +2027,21 @@ static CBlock *find_ext_block(CBlock **ext, int n_ext, int content_id) {
     return NULL;
 }
 
+static void resolve_codec_blocks(Codec *c, CBlock **ext, int n_ext) {
+    if (!c) return;
+    if (c->type == 1) c->ext_block = find_ext_block(ext, n_ext, c->u.ext.content_id);
+    else if (c->type == 5) c->bas_block = find_ext_block(ext, n_ext, c->u.bas.content_id);
+    else if (c->type == 4) {
+        resolve_codec_blocks(c->u.bal.len_codec, ext, n_ext);
+        resolve_codec_blocks(c->u.bal.val_codec, ext, n_ext);
+    }
+}
+
+static void resolve_comp_blocks(CompHdr *h, CBlock **ext, int n_ext) {
+    for (int i = 0; i < DS_MAX; i++) resolve_codec_blocks(h->codecs[i], ext, n_ext);
+    for (int i = 0; i < h->n_tag_codecs; i++) resolve_codec_blocks(h->tag_codecs[i].codec, ext, n_ext);
+}
+
 static int decode_int(Codec *c, CBlock *core, CBlock **ext, int n_ext, int32_t *out);
 static int decode_byte(Codec *c, CBlock *core, CBlock **ext, int n_ext, uint8_t *out);
 static int decode_bytes(Codec *c, CBlock *core, CBlock **ext, int n_ext, Buf *out, int *out_len);
@@ -1878,7 +2077,7 @@ static int decode_int(Codec *c, CBlock *core, CBlock **ext, int n_ext, int32_t *
     if (!c) return -1;
     switch (c->type) {
     case 1: { /* EXTERNAL */
-        CBlock *b = find_ext_block(ext, n_ext, c->u.ext.content_id);
+        CBlock *b = c->ext_block ? c->ext_block : find_ext_block(ext, n_ext, c->u.ext.content_id);
         if (!b) return -1;
         const uint8_t *p = b->data + b->idx;
         const uint8_t *end = b->data + b->data_len;
@@ -1938,7 +2137,7 @@ static int decode_byte(Codec *c, CBlock *core, CBlock **ext, int n_ext, uint8_t 
     if (!c) return -1;
     switch (c->type) {
     case 1: { /* EXTERNAL */
-        CBlock *b = find_ext_block(ext, n_ext, c->u.ext.content_id);
+        CBlock *b = c->ext_block ? c->ext_block : find_ext_block(ext, n_ext, c->u.ext.content_id);
         if (!b) return -1;
         if (b->idx >= b->data_len) return -1;
         *out = b->data[b->idx++];
@@ -1967,7 +2166,7 @@ static int decode_bytes(Codec *c, CBlock *core, CBlock **ext, int n_ext, Buf *ou
     if (!c) return -1;
     switch (c->type) {
     case 1: { /* EXTERNAL */
-        CBlock *b = find_ext_block(ext, n_ext, c->u.ext.content_id);
+        CBlock *b = c->ext_block ? c->ext_block : find_ext_block(ext, n_ext, c->u.ext.content_id);
         if (!b) return -1;
         int n = *out_len;
         if (n < 0) return -1;
@@ -1978,16 +2177,15 @@ static int decode_bytes(Codec *c, CBlock *core, CBlock **ext, int n_ext, Buf *ou
         return 0;
     }
     case 5: { /* BYTE_ARRAY_STOP */
-        CBlock *b = find_ext_block(ext, n_ext, c->u.bas.content_id);
+        CBlock *b = c->bas_block ? c->bas_block : find_ext_block(ext, n_ext, c->u.bas.content_id);
         if (!b) return -1;
         if (b->idx >= b->data_len) return -1;
         size_t start = b->idx;
-        size_t p = start;
-        while (p < b->data_len && b->data[p] != c->u.bas.stop) p++;
-        if (p >= b->data_len) return -1;
-        int n = (int)(p - start);
+        const uint8_t *stop = (const uint8_t *)memchr(b->data + start, c->u.bas.stop, b->data_len - start);
+        if (!stop) return -1;
+        int n = (int)(stop - (b->data + start));
         if (n > 0 && buf_put(out, b->data + start, (size_t)n) < 0) return -1;
-        b->idx = p + 1;
+        b->idx = (size_t)(stop - b->data) + 1;
         *out_len = n;
         return 0;
     }
@@ -2020,6 +2218,170 @@ static int decode_bytes(Codec *c, CBlock *core, CBlock **ext, int n_ext, Buf *ou
                 if (get_bits_msb(core, c->u.beta.nbits, &v) < 0) return -1;
             }
             if (buf_putc(out, (uint8_t)(v - (uint32_t)c->u.beta.offset)) < 0) return -1;
+        }
+        *out_len = n;
+        return 0;
+    }
+    default:
+        return -1;
+    }
+}
+
+/* Zero-copy span for EXTERNAL / BYTE_ARRAY_STOP codecs. Returns 0 with *out
+   pointing into the block, 1 if the codec needs decoding, -1 on error. */
+static int decode_bytes_span(Codec *c, CBlock *core, CBlock **ext, int n_ext,
+                             int *n, const uint8_t **out) {
+    (void)core;
+    if (!c) return -1;
+    if (c->type == 1) {
+        CBlock *b = c->ext_block ? c->ext_block : find_ext_block(ext, n_ext, c->u.ext.content_id);
+        if (!b) return -1;
+        int want = *n;
+        if (want < 0 || b->idx + (size_t)want > b->data_len) return -1;
+        *out = b->data + b->idx;
+        b->idx += (size_t)want;
+        *n = want;
+        return 0;
+    }
+    if (c->type == 5) {
+        CBlock *b = c->bas_block ? c->bas_block : find_ext_block(ext, n_ext, c->u.bas.content_id);
+        if (!b || b->idx >= b->data_len) return -1;
+        const uint8_t *start = b->data + b->idx;
+        const uint8_t *stop = (const uint8_t *)memchr(start, c->u.bas.stop, b->data_len - b->idx);
+        if (!stop) return -1;
+        *out = start;
+        *n = (int)(stop - start);
+        b->idx = (size_t)(stop - b->data) + 1;
+        return 0;
+    }
+    return 1;
+}
+
+/* Append decoded bytes directly to out without a temporary buffer. */
+static int decode_bytes_append(Codec *c, CBlock *core, CBlock **ext, int n_ext,
+                               Buf *out, int *out_len) {
+    if (!c) return -1;
+    switch (c->type) {
+    case 1: {
+        CBlock *b = c->ext_block ? c->ext_block : find_ext_block(ext, n_ext, c->u.ext.content_id);
+        if (!b) return -1;
+        int n = *out_len;
+        if (n < 0 || b->idx + (size_t)n > b->data_len) return -1;
+        if (n > 0 && buf_put(out, b->data + b->idx, (size_t)n) < 0) return -1;
+        b->idx += (size_t)n;
+        *out_len = n;
+        return 0;
+    }
+    case 5: {
+        CBlock *b = c->bas_block ? c->bas_block : find_ext_block(ext, n_ext, c->u.bas.content_id);
+        if (!b || b->idx >= b->data_len) return -1;
+        const uint8_t *start = b->data + b->idx;
+        const uint8_t *stop = (const uint8_t *)memchr(start, c->u.bas.stop, b->data_len - b->idx);
+        if (!stop) return -1;
+        int n = (int)(stop - start);
+        if (n > 0 && buf_put(out, start, (size_t)n) < 0) return -1;
+        b->idx = (size_t)(stop - b->data) + 1;
+        *out_len = n;
+        return 0;
+    }
+    case 4: {
+        int32_t len = 0;
+        if (decode_int(c->u.bal.len_codec, core, ext, n_ext, &len) < 0 || len < 0) return -1;
+        int n = len;
+        if (decode_bytes_append(c->u.bal.val_codec, core, ext, n_ext, out, &n) < 0) return -1;
+        *out_len = n;
+        return 0;
+    }
+    case 3: {
+        int n = *out_len;
+        if (n < 0) return -1;
+        if (buf_reserve(out, (size_t)n) < 0) return -1;
+        uint8_t *dst = out->data + out->len;
+        for (int i = 0; i < n; i++) {
+            int32_t sym = 0;
+            if (huffman_decode_one(c, core, &sym) < 0) return -1;
+            dst[i] = (uint8_t)sym;
+        }
+        out->len += (size_t)n;
+        *out_len = n;
+        return 0;
+    }
+    case 6: {
+        int n = *out_len;
+        if (n < 0) return -1;
+        if (buf_reserve(out, (size_t)n) < 0) return -1;
+        uint8_t *dst = out->data + out->len;
+        for (int i = 0; i < n; i++) {
+            uint32_t v = 0;
+            if (c->u.beta.nbits) {
+                if (get_bits_msb(core, c->u.beta.nbits, &v) < 0) return -1;
+            }
+            dst[i] = (uint8_t)(v - (uint32_t)c->u.beta.offset);
+        }
+        out->len += (size_t)n;
+        *out_len = n;
+        return 0;
+    }
+    default:
+        return -1;
+    }
+}
+
+/* Decode bytes into a caller-provided fixed buffer (no allocation). */
+static int decode_bytes_into(Codec *c, CBlock *core, CBlock **ext, int n_ext,
+                             uint8_t *dst, int *out_len) {
+    if (!c) return -1;
+    switch (c->type) {
+    case 1: {
+        CBlock *b = c->ext_block ? c->ext_block : find_ext_block(ext, n_ext, c->u.ext.content_id);
+        if (!b) return -1;
+        int n = *out_len;
+        if (n < 0 || b->idx + (size_t)n > b->data_len) return -1;
+        if (n > 0) memcpy(dst, b->data + b->idx, (size_t)n);
+        b->idx += (size_t)n;
+        *out_len = n;
+        return 0;
+    }
+    case 5: {
+        CBlock *b = c->bas_block ? c->bas_block : find_ext_block(ext, n_ext, c->u.bas.content_id);
+        if (!b || b->idx >= b->data_len) return -1;
+        const uint8_t *start = b->data + b->idx;
+        const uint8_t *stop = (const uint8_t *)memchr(start, c->u.bas.stop, b->data_len - b->idx);
+        if (!stop) return -1;
+        int n = (int)(stop - start);
+        if (n > 0) memcpy(dst, start, (size_t)n);
+        b->idx = (size_t)(stop - b->data) + 1;
+        *out_len = n;
+        return 0;
+    }
+    case 4: {
+        int32_t len = 0;
+        if (decode_int(c->u.bal.len_codec, core, ext, n_ext, &len) < 0 || len < 0) return -1;
+        int n = len;
+        if (decode_bytes_into(c->u.bal.val_codec, core, ext, n_ext, dst, &n) < 0) return -1;
+        *out_len = n;
+        return 0;
+    }
+    case 3: {
+        int n = *out_len;
+        if (n < 0) return -1;
+        for (int i = 0; i < n; i++) {
+            int32_t sym = 0;
+            if (huffman_decode_one(c, core, &sym) < 0) return -1;
+            dst[i] = (uint8_t)sym;
+        }
+        *out_len = n;
+        return 0;
+    }
+    case 6: {
+        int n = *out_len;
+        if (n < 0) return -1;
+        for (int i = 0; i < n; i++) {
+            uint32_t v = 0;
+            if (c->u.beta.nbits) {
+                if (get_bits_msb(core, c->u.beta.nbits, &v) < 0) return -1;
+            }
+            dst[i] = (uint8_t)(v - (uint32_t)c->u.beta.offset);
         }
         *out_len = n;
         return 0;
@@ -2548,9 +2910,13 @@ static int base_index(uint8_t c) {
 }
 
 static void md_append_uint(Buf *b, uint32_t v) {
+    if (buf_reserve(b, 16) < 0) return;
     char tmp[16];
-    int n = snprintf(tmp, sizeof(tmp), "%u", v);
-    buf_put(b, tmp, (size_t)n);
+    char *p = tmp + sizeof(tmp);
+    do { *--p = (char)('0' + (v % 10)); v /= 10; } while (v);
+    size_t n = (size_t)(tmp + sizeof(tmp) - p);
+    memcpy(b->data + b->len, p, n);
+    b->len += n;
 }
 
 static void md_add_char(Buf *b, int decode_md, char c, int32_t *md_dist) {
@@ -2566,7 +2932,7 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
                              CRec *cr, const uint8_t *ref, int64_t ref_len,
                              int64_t slice_ref_start, int64_t slice_ref_end,
                              int has_ref, int decode_md, int decode_nm,
-                             Buf *md, uint32_t *nm_out) {
+                             Buf *md, uint32_t *nm_out, Buf *scratch) {
     int prev_pos = 0;
     int seq_pos = 1;
     int cig_len = 0;
@@ -2611,27 +2977,24 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
             if (has_ref && ref && cr->ref_id >= 0) {
                 if (ref_pos + frag_len > ref_len) {
                     int64_t rlen = ref_len - ref_pos;
+                    int64_t avail = len > 0 ? (int64_t)len - (seq_pos - 1) : 0;
                     if (rlen > 0) {
-                        for (int i = 0; i < (int)rlen; i++) {
-                            if (len > 0 && seq_pos - 1 + i < len) cr->seq[seq_pos - 1 + i] = ref[ref_pos + i];
+                        int64_t cp = rlen < avail ? rlen : avail;
+                        if (cp > 0) memcpy(cr->seq + seq_pos - 1, ref + ref_pos, (size_t)cp);
+                        int64_t rem = frag_len - rlen;
+                        if (rem > 0 && avail > rlen) {
+                            int64_t np = rem < avail - rlen ? rem : avail - rlen;
+                            if (np > 0) memset(cr->seq + seq_pos - 1 + rlen, 'N', (size_t)np);
                         }
-                        if (frag_len - (int)rlen > 0 && len > 0) {
-                            for (int i = (int)rlen; i < frag_len; i++) {
-                                if (seq_pos - 1 + i < len) cr->seq[seq_pos - 1 + i] = 'N';
-                            }
-                        }
-                    } else if (len > 0) {
-                        for (int i = 0; i < frag_len; i++) {
-                            if (seq_pos - 1 + i < len) cr->seq[seq_pos - 1 + i] = 'N';
-                        }
+                    } else if (avail > 0) {
+                        int64_t np = frag_len < avail ? frag_len : avail;
+                        if (np > 0) memset(cr->seq + seq_pos - 1, 'N', (size_t)np);
                     }
                     if (md_dist >= 0) md_dist += frag_len;
                 } else {
                     if (decode_md || decode_nm) {
                         const uint8_t *refp = ref + ref_pos;
-                        int has_n = 0;
-                        for (int i = 0; i < frag_len; i++) if (refp[i] == 'N') { has_n = 1; break; }
-                        if (!has_n) {
+                        if (!memchr(refp, 'N', (size_t)frag_len)) {
                             md_dist += frag_len;
                         } else {
                             for (int i = 0; i < frag_len; i++) {
@@ -2644,8 +3007,10 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
                             }
                         }
                     }
-                    for (int i = 0; i < frag_len; i++) {
-                        if (len > 0 && seq_pos - 1 + i < len) cr->seq[seq_pos - 1 + i] = ref[ref_pos + i];
+                    if (len > 0) {
+                        int avail = len - (seq_pos - 1);
+                        int cp = frag_len < avail ? frag_len : avail;
+                        if (cp > 0) memcpy(cr->seq + seq_pos - 1, ref + ref_pos, (size_t)cp);
                     }
                 }
             }
@@ -2666,12 +3031,18 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
                 if (crec_add_cigar(cr, &cigar_cap, ((uint32_t)cig_len << 4) | (uint32_t)cig_op) < 0) return -1;
                 cig_len = 0;
             }
-            Buf tmp; buf_init(&tmp);
             int n = len ? len - (pos - 1) : 1;
             if (n < 0) n = 0;
-            if (decode_bytes(h->codecs[DS_SC], core, ext, n_ext, &tmp, &n) < 0) { buf_free(&tmp); return -1; }
-            if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, tmp.data, (size_t)n);
-            buf_free(&tmp);
+            const uint8_t *sp = NULL;
+            int sr = decode_bytes_span(h->codecs[DS_SC], core, ext, n_ext, &n, &sp);
+            if (sr < 0) return -1;
+            if (sr == 0) {
+                if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, sp, (size_t)n);
+            } else {
+                scratch->len = 0;
+                if (decode_bytes(h->codecs[DS_SC], core, ext, n_ext, scratch, &n) < 0) return -1;
+                if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, scratch->data, (size_t)n);
+            }
             if (crec_add_cigar(cr, &cigar_cap, ((uint32_t)n << 4) | 4u) < 0) return -1;
             cig_op = 4;
             seq_pos += n;
@@ -2742,12 +3113,18 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
                 if (crec_add_cigar(cr, &cigar_cap, ((uint32_t)cig_len << 4) | (uint32_t)cig_op) < 0) return -1;
                 cig_len = 0;
             }
-            Buf tmp; buf_init(&tmp);
             int n = len ? len - (pos - 1) : 1;
             if (n < 0) n = 0;
-            if (decode_bytes(h->codecs[DS_IN], core, ext, n_ext, &tmp, &n) < 0) { buf_free(&tmp); return -1; }
-            if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, tmp.data, (size_t)n);
-            buf_free(&tmp);
+            const uint8_t *sp = NULL;
+            int sr = decode_bytes_span(h->codecs[DS_IN], core, ext, n_ext, &n, &sp);
+            if (sr < 0) return -1;
+            if (sr == 0) {
+                if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, sp, (size_t)n);
+            } else {
+                scratch->len = 0;
+                if (decode_bytes(h->codecs[DS_IN], core, ext, n_ext, scratch, &n) < 0) return -1;
+                if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, scratch->data, (size_t)n);
+            }
             cig_op = 1;
             cig_len += n;
             seq_pos += n;
@@ -2773,12 +3150,18 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
                 if (crec_add_cigar(cr, &cigar_cap, ((uint32_t)cig_len << 4) | (uint32_t)cig_op) < 0) return -1;
                 cig_len = 0;
             }
-            Buf tmp; buf_init(&tmp);
             int n = len ? len - (pos - 1) : 1;
             if (n < 0) n = 0;
-            if (decode_bytes(h->codecs[DS_BB], core, ext, n_ext, &tmp, &n) < 0) { buf_free(&tmp); return -1; }
-            if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, tmp.data, (size_t)n);
-            buf_free(&tmp);
+            const uint8_t *sp = NULL;
+            int sr = decode_bytes_span(h->codecs[DS_BB], core, ext, n_ext, &n, &sp);
+            if (sr < 0) return -1;
+            if (sr == 0) {
+                if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, sp, (size_t)n);
+            } else {
+                scratch->len = 0;
+                if (decode_bytes(h->codecs[DS_BB], core, ext, n_ext, scratch, &n) < 0) return -1;
+                if (len > 0 && pos - 1 + n <= len) memcpy(cr->seq + pos - 1, scratch->data, (size_t)n);
+            }
             if (decode_md || decode_nm) {
                 if (md_dist >= 0 && decode_md) md_append_uint(md, (uint32_t)md_dist);
                 int x = 0;
@@ -2802,12 +3185,18 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
                 cig_len = 0;
             }
             if (has_qs && !preserve && len > 0 && cr->qual[0] == 255) memset(cr->qual, 30, (size_t)len);
-            Buf tmp; buf_init(&tmp);
             int n = len ? len - (pos - 1) : 1;
             if (n < 0) n = 0;
-            if (decode_bytes(h->codecs[DS_QQ], core, ext, n_ext, &tmp, &n) < 0) { buf_free(&tmp); return -1; }
-            if (len > 0 && pos - 1 + n <= len) memcpy(cr->qual + pos - 1, tmp.data, (size_t)n);
-            buf_free(&tmp);
+            const uint8_t *sp = NULL;
+            int sr = decode_bytes_span(h->codecs[DS_QQ], core, ext, n_ext, &n, &sp);
+            if (sr < 0) return -1;
+            if (sr == 0) {
+                if (len > 0 && pos - 1 + n <= len) memcpy(cr->qual + pos - 1, sp, (size_t)n);
+            } else {
+                scratch->len = 0;
+                if (decode_bytes(h->codecs[DS_QQ], core, ext, n_ext, scratch, &n) < 0) return -1;
+                if (len > 0 && pos - 1 + n <= len) memcpy(cr->qual + pos - 1, scratch->data, (size_t)n);
+            }
             cig_op = 0;
             break;
         }
@@ -2895,27 +3284,24 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
         if (has_ref && ref && cr->ref_id >= 0) {
             if (ref_pos + rem > ref_len) {
                 int64_t rlen = ref_len - ref_pos;
+                int64_t avail = (int64_t)len - (seq_pos - 1);
                 if (rlen > 0) {
-                    for (int i = 0; i < (int)rlen; i++) {
-                        if (seq_pos - 1 + i < len) cr->seq[seq_pos - 1 + i] = ref[ref_pos + i];
+                    int64_t cp = rlen < avail ? rlen : avail;
+                    if (cp > 0) memcpy(cr->seq + seq_pos - 1, ref + ref_pos, (size_t)cp);
+                    int64_t rest = rem - rlen;
+                    if (rest > 0 && avail > rlen) {
+                        int64_t np = rest < avail - rlen ? rest : avail - rlen;
+                        if (np > 0) memset(cr->seq + seq_pos - 1 + rlen, 'N', (size_t)np);
                     }
-                    if (rem - (int)rlen > 0) {
-                        for (int i = (int)rlen; i < rem; i++) {
-                            if (seq_pos - 1 + i < len) cr->seq[seq_pos - 1 + i] = 'N';
-                        }
-                    }
-                } else {
-                    for (int i = 0; i < rem; i++) {
-                        if (seq_pos - 1 + i < len) cr->seq[seq_pos - 1 + i] = 'N';
-                    }
+                } else if (avail > 0) {
+                    int64_t np = rem < avail ? rem : avail;
+                    if (np > 0) memset(cr->seq + seq_pos - 1, 'N', (size_t)np);
                 }
                 if (md_dist >= 0) md_dist += rem;
             } else {
                 if (decode_md || decode_nm) {
                     const uint8_t *refp = ref + ref_pos;
-                    int has_n = 0;
-                    for (int i = 0; i < rem; i++) if (refp[i] == 'N') { has_n = 1; break; }
-                    if (!has_n) {
+                    if (!memchr(refp, 'N', (size_t)rem)) {
                         md_dist += rem;
                     } else {
                         for (int i = 0; i < rem; i++) {
@@ -2928,9 +3314,9 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
                         }
                     }
                 }
-                for (int i = 0; i < rem; i++) {
-                    if (seq_pos - 1 + i < len) cr->seq[seq_pos - 1 + i] = ref[ref_pos + i];
-                }
+                int avail = len - (seq_pos - 1);
+                int cp = rem < avail ? rem : avail;
+                if (cp > 0) memcpy(cr->seq + seq_pos - 1, ref + ref_pos, (size_t)cp);
             }
             ref_pos += rem;
         } else if (cr->ref_id >= 0) {
@@ -2955,13 +3341,30 @@ skip_cigar:
         cr->mqual = 40;
     }
     if (has_qs && preserve) {
-        Buf tmp; buf_init(&tmp);
         int n = len;
         if (n < 0) n = 0;
-        if (decode_bytes(h->codecs[DS_QS], core, ext, n_ext, &tmp, &n) < 0) { buf_free(&tmp); return -1; }
-        if (len > 0 && n >= len) memcpy(cr->qual, tmp.data, (size_t)len);
-        else if (len > 0 && n > 0) memcpy(cr->qual, tmp.data, (size_t)n);
-        buf_free(&tmp);
+        const uint8_t *sp = NULL;
+        int sr = decode_bytes_span(h->codecs[DS_QS], core, ext, n_ext, &n, &sp);
+        if (sr < 0) return -1;
+        if (sr == 0) {
+            if (len > 0) {
+                if (n >= len) memcpy(cr->qual, sp, (size_t)len);
+                else {
+                    if (n > 0) memcpy(cr->qual, sp, (size_t)n);
+                    memset(cr->qual + n, 255, (size_t)(len - n));
+                }
+            }
+        } else {
+            scratch->len = 0;
+            if (decode_bytes(h->codecs[DS_QS], core, ext, n_ext, scratch, &n) < 0) return -1;
+            if (len > 0) {
+                if (n >= len) memcpy(cr->qual, scratch->data, (size_t)len);
+                else {
+                    if (n > 0) memcpy(cr->qual, scratch->data, (size_t)n);
+                    memset(cr->qual + n, 255, (size_t)(len - n));
+                }
+            }
+        }
     }
     if (cf & 0x8) cr->len = 0;
     cr->seq_len = cr->len;
@@ -2975,6 +3378,10 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
                                 RefDB *refdb, SamHdrInfo *hdr,
                                 CRec *recs) {
     (void)blocks; (void)nblocks;
+    Buf ab; buf_init(&ab);
+    Buf nb; buf_init(&nb);
+    Buf md; buf_init(&md);
+    Buf scratch; buf_init(&scratch);
     int32_t last_apos = sh->ref_seq_start;
     int unknown_rg = -1;
     if (hdr->n_rg > 0 && hdr->rg_name[hdr->n_rg - 1] &&
@@ -3106,15 +3513,25 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
         /* Read name */
         if (h->read_names_included) {
             if (h->codecs[DS_RN]) {
-                Buf nb; buf_init(&nb);
                 int n = 0;
-                if (decode_bytes(h->codecs[DS_RN], core, ext, n_ext, &nb, &n) < 0) { buf_free(&nb); return -1; }
-                cr->name = (char *)malloc((size_t)n + 1);
-                if (!cr->name) { buf_free(&nb); return -1; }
-                if (n > 0) memcpy(cr->name, nb.data, (size_t)n);
-                cr->name[n] = 0;
-                cr->name_len = n;
-                buf_free(&nb);
+                const uint8_t *sp = NULL;
+                int sr = decode_bytes_span(h->codecs[DS_RN], core, ext, n_ext, &n, &sp);
+                if (sr < 0) return -1;
+                if (sr == 0) {
+                    cr->name = (char *)malloc((size_t)n + 1);
+                    if (!cr->name) return -1;
+                    if (n > 0) memcpy(cr->name, sp, (size_t)n);
+                    cr->name[n] = 0;
+                    cr->name_len = n;
+                } else {
+                    nb.len = 0;
+                    if (decode_bytes(h->codecs[DS_RN], core, ext, n_ext, &nb, &n) < 0) return -1;
+                    cr->name = (char *)malloc((size_t)n + 1);
+                    if (!cr->name) return -1;
+                    if (n > 0) memcpy(cr->name, nb.data, (size_t)n);
+                    cr->name[n] = 0;
+                    cr->name_len = n;
+                }
             }
         }
         /* Mate fields */
@@ -3125,15 +3542,25 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
                 cr->mate_flags = 0;
             }
             if (!h->read_names_included && h->codecs[DS_RN]) {
-                Buf nb; buf_init(&nb);
                 int n = 0;
-                if (decode_bytes(h->codecs[DS_RN], core, ext, n_ext, &nb, &n) < 0) { buf_free(&nb); return -1; }
-                cr->name = (char *)malloc((size_t)n + 1);
-                if (!cr->name) { buf_free(&nb); return -1; }
-                if (n > 0) memcpy(cr->name, nb.data, (size_t)n);
-                cr->name[n] = 0;
-                cr->name_len = n;
-                buf_free(&nb);
+                const uint8_t *sp = NULL;
+                int sr = decode_bytes_span(h->codecs[DS_RN], core, ext, n_ext, &n, &sp);
+                if (sr < 0) return -1;
+                if (sr == 0) {
+                    cr->name = (char *)malloc((size_t)n + 1);
+                    if (!cr->name) return -1;
+                    if (n > 0) memcpy(cr->name, sp, (size_t)n);
+                    cr->name[n] = 0;
+                    cr->name_len = n;
+                } else {
+                    nb.len = 0;
+                    if (decode_bytes(h->codecs[DS_RN], core, ext, n_ext, &nb, &n) < 0) return -1;
+                    cr->name = (char *)malloc((size_t)n + 1);
+                    if (!cr->name) return -1;
+                    if (n > 0) memcpy(cr->name, nb.data, (size_t)n);
+                    cr->name[n] = 0;
+                    cr->name_len = n;
+                }
             }
             if (h->codecs[DS_NS]) {
                 if (decode_int(h->codecs[DS_NS], core, ext, n_ext, &cr->mate_ref_id) < 0) return -1;
@@ -3183,7 +3610,7 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
             if (tl < 0 || tl >= h->ntd) return -1;
             const char *tn = h->td[tl];
             int ntags = (int)strlen(tn) / 3;
-            Buf ab; buf_init(&ab);
+            ab.len = 0;
             for (int ti = 0; ti < ntags; ti++) {
                 const char *tag = tn + ti * 3;
                 if (tag[0] == 'M' && tag[1] == 'D') has_MD = (tag[2] == '*') ? 0 : 1;
@@ -3192,24 +3619,28 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
                                ((uint32_t)(uint8_t)tag[1] << 8) |
                                (uint32_t)(uint8_t)tag[2];
                 Codec *tc = find_tag_codec(h, key);
-                if (!tc) { fprintf(stderr, "cram_decode: no tag codec for %c%c%c\n", tag[0], tag[1], tag[2]); buf_free(&ab); return -1; }
-                Buf vb; buf_init(&vb);
-                int n = 1;
-                if (decode_bytes(tc, core, ext, n_ext, &vb, &n) < 0) { buf_free(&vb); buf_free(&ab); return -1; }
-                if (tag[0] == 'c' && tag[1] == 'F' && tag[2] == 'C' && n == 1) {
-                    cf_tag_val = vb.data[0];
-                    buf_free(&vb);
+                if (!tc) { fprintf(stderr, "cram_decode: no tag codec for %c%c%c\n", tag[0], tag[1], tag[2]); return -1; }
+                if (tag[0] == 'c' && tag[1] == 'F' && tag[2] == 'C') {
+                    uint8_t cfv = 0;
+                    int n = 1;
+                    if (decode_bytes_into(tc, core, ext, n_ext, &cfv, &n) < 0 || n != 1) return -1;
+                    cf_tag_val = cfv;
                     continue;
                 }
-                if (buf_put(&ab, tag, 3) < 0 || buf_put(&ab, vb.data, (size_t)n) < 0) { buf_free(&vb); buf_free(&ab); return -1; }
-                buf_free(&vb);
+                if (buf_put(&ab, tag, 3) < 0) return -1;
+                int n = 1;
+                if (decode_bytes_append(tc, core, ext, n_ext, &ab, &n) < 0) return -1;
             }
             if (cf_tag_val >= 0) {
                 if (cf_tag_val & 1) has_MD = 1;
                 if (cf_tag_val & 2) has_NM = 1;
             }
-            cr->aux = ab.data;
-            cr->aux_len = (int)ab.len;
+            if (ab.len > 0) {
+                cr->aux = (uint8_t *)malloc(ab.len);
+                if (!cr->aux) return -1;
+                memcpy(cr->aux, ab.data, ab.len);
+                cr->aux_len = (int)ab.len;
+            }
         }
         /* Sequence/quality allocation */
         if (cr->len > 0) {
@@ -3217,7 +3648,7 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
             cr->qual = (uint8_t *)malloc((size_t)cr->len);
             if (!cr->seq || !cr->qual) return -1;
             if (!cur_has_ref) memset(cr->seq, '=', (size_t)cr->len);
-            memset(cr->qual, 255, (size_t)cr->len);
+            if (!((cf & 0x1) && h->codecs[DS_QS])) memset(cr->qual, 255, (size_t)cr->len);
         }
         if (!(cr->flags & 0x4)) {
             if (cr->apos <= 0) { fprintf(stderr, "cram_decode: mapped read with apos=%d\n", cr->apos); return -1; }
@@ -3226,12 +3657,11 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
                 decode_md = !has_MD;
                 decode_nm = !has_NM;
             }
-            Buf md; buf_init(&md);
+            md.len = 0;
             uint32_t nm = 0;
             if (decode_seq_record(h, core, ext, n_ext, cr, cur_ref, cur_ref_len,
                                   cur_ref_start, cur_ref_end, cur_has_ref,
-                                  decode_md, decode_nm, &md, &nm) < 0) {
-                buf_free(&md);
+                                  decode_md, decode_nm, &md, &nm, &scratch) < 0) {
                 return -1;
             }
             if (decode_md || decode_nm) {
@@ -3239,7 +3669,7 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
                 if (decode_md) extra += 3 + md.len + 1;
                 if (decode_nm) extra += 3 + (nm <= 255 ? 1 : (nm <= 65535 ? 2 : 4));
                 uint8_t *na = (uint8_t *)realloc(cr->aux, (size_t)cr->aux_len + extra);
-                if (!na) { buf_free(&md); return -1; }
+                if (!na) return -1;
                 cr->aux = na;
                 uint8_t *p = na + cr->aux_len;
                 if (decode_md) {
@@ -3262,25 +3692,40 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
                 }
                 cr->aux_len += (int)extra;
             }
-            buf_free(&md);
         } else {
             cr->aend = cr->apos;
             cr->mqual = 0;
             if (h->codecs[DS_BA] && cr->len > 0) {
-                Buf sb; buf_init(&sb);
                 int n = cr->len;
-                if (decode_bytes(h->codecs[DS_BA], core, ext, n_ext, &sb, &n) < 0) { buf_free(&sb); return -1; }
-                if (n > cr->len) n = cr->len;
-                memcpy(cr->seq, sb.data, (size_t)n);
-                buf_free(&sb);
+                const uint8_t *sp = NULL;
+                int sr = decode_bytes_span(h->codecs[DS_BA], core, ext, n_ext, &n, &sp);
+                if (sr < 0) return -1;
+                if (sr == 0) {
+                    if (n > cr->len) n = cr->len;
+                    memcpy(cr->seq, sp, (size_t)n);
+                } else {
+                    scratch.len = 0;
+                    if (decode_bytes(h->codecs[DS_BA], core, ext, n_ext, &scratch, &n) < 0) return -1;
+                    if (n > cr->len) n = cr->len;
+                    memcpy(cr->seq, scratch.data, (size_t)n);
+                }
             }
             if ((cf & 0x1) && h->codecs[DS_QS] && cr->len > 0) {
-                Buf qb; buf_init(&qb);
                 int n = cr->len;
-                if (decode_bytes(h->codecs[DS_QS], core, ext, n_ext, &qb, &n) < 0) { buf_free(&qb); return -1; }
-                if (n > cr->len) n = cr->len;
-                memcpy(cr->qual, qb.data, (size_t)n);
-                buf_free(&qb);
+                const uint8_t *sp = NULL;
+                int sr = decode_bytes_span(h->codecs[DS_QS], core, ext, n_ext, &n, &sp);
+                if (sr < 0) return -1;
+                if (sr == 0) {
+                    int cp = n > cr->len ? cr->len : n;
+                    if (cp > 0) memcpy(cr->qual, sp, (size_t)cp);
+                    if (cp < cr->len) memset(cr->qual + cp, 255, (size_t)(cr->len - cp));
+                } else {
+                    scratch.len = 0;
+                    if (decode_bytes(h->codecs[DS_QS], core, ext, n_ext, &scratch, &n) < 0) return -1;
+                    int cp = n > cr->len ? cr->len : n;
+                    if (cp > 0) memcpy(cr->qual, scratch.data, (size_t)cp);
+                    if (cp < cr->len) memset(cr->qual + cp, 255, (size_t)(cr->len - cp));
+                }
             } else if (cr->len > 0) {
                 memset(cr->qual, 255, (size_t)cr->len);
             }
@@ -3327,6 +3772,10 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
         }
         if (cr->explicit_tlen != INT64_MIN) cr->tlen = cr->explicit_tlen;
     }
+    buf_free(&ab);
+    buf_free(&nb);
+    buf_free(&md);
+    buf_free(&scratch);
     return 0;
 }
 
@@ -3393,48 +3842,69 @@ static void kputd_buf(double d, Buf *out) {
     buf_put(out, cp, (size_t)(ep - cp));
 }
 
+static inline void buf_put_uint(Buf *b, uint64_t v) {
+    if (buf_reserve(b, 24) < 0) return;
+    char tmp[24];
+    char *p = tmp + sizeof(tmp);
+    do { *--p = (char)('0' + (v % 10)); v /= 10; } while (v);
+    size_t n = (size_t)(tmp + sizeof(tmp) - p);
+    memcpy(b->data + b->len, p, n);
+    b->len += n;
+}
+
+static inline void buf_put_int(Buf *b, int64_t v) {
+    if (v < 0) {
+        buf_putc(b, '-');
+        buf_put_uint(b, (uint64_t)(-(v + 1)) + 1);
+    } else {
+        buf_put_uint(b, (uint64_t)v);
+    }
+}
+
 static void sam_put_aux(Buf *out, const uint8_t *aux, int aux_len) {
     const uint8_t *p = aux;
     const uint8_t *end = aux + aux_len;
     while (end - p >= 3) {
         uint8_t tag0 = p[0], tag1 = p[1], type = p[2];
         p += 3;
-        buf_putc(out, '\t');
-        buf_putc(out, tag0);
-        buf_putc(out, tag1);
-        buf_putc(out, ':');
+        if (buf_reserve(out, 4) < 0) return;
+        uint8_t *q = out->data + out->len;
+        q[0] = '\t'; q[1] = tag0; q[2] = tag1; q[3] = ':';
+        out->len += 4;
         if (type == 'C') {
             if (p >= end) return;
-            char tmp[32]; int n = snprintf(tmp, sizeof(tmp), "i:%u", (unsigned)*p++);
-            buf_put(out, tmp, (size_t)n);
+            buf_put(out, "i:", 2);
+            buf_put_uint(out, *p++);
         } else if (type == 'c') {
             if (p >= end) return;
-            char tmp[32]; int n = snprintf(tmp, sizeof(tmp), "i:%d", (int)(int8_t)*p++);
-            buf_put(out, tmp, (size_t)n);
+            buf_put(out, "i:", 2);
+            buf_put_int(out, (int8_t)*p++);
         } else if (type == 'S') {
             if (end - p < 2) return;
             uint16_t v = (uint16_t)(p[0] | (p[1] << 8)); p += 2;
-            char tmp[32]; int n = snprintf(tmp, sizeof(tmp), "i:%u", (unsigned)v);
-            buf_put(out, tmp, (size_t)n);
+            buf_put(out, "i:", 2);
+            buf_put_uint(out, v);
         } else if (type == 's') {
             if (end - p < 2) return;
             int16_t v = (int16_t)(uint16_t)(p[0] | (p[1] << 8)); p += 2;
-            char tmp[32]; int n = snprintf(tmp, sizeof(tmp), "i:%d", (int)v);
-            buf_put(out, tmp, (size_t)n);
+            buf_put(out, "i:", 2);
+            buf_put_int(out, v);
         } else if (type == 'I') {
             if (end - p < 4) return;
             uint32_t v = rd_u32le(p); p += 4;
-            char tmp[32]; int n = snprintf(tmp, sizeof(tmp), "i:%u", (unsigned)v);
-            buf_put(out, tmp, (size_t)n);
+            buf_put(out, "i:", 2);
+            buf_put_uint(out, v);
         } else if (type == 'i') {
             if (end - p < 4) return;
             int32_t v = (int32_t)rd_u32le(p); p += 4;
-            char tmp[32]; int n = snprintf(tmp, sizeof(tmp), "i:%d", (int)v);
-            buf_put(out, tmp, (size_t)n);
+            buf_put(out, "i:", 2);
+            buf_put_int(out, v);
         } else if (type == 'A') {
             if (p >= end) return;
-            buf_put(out, "A:", 2);
-            buf_putc(out, *p++);
+            if (buf_reserve(out, 3) < 0) return;
+            uint8_t *a = out->data + out->len;
+            a[0] = 'A'; a[1] = ':'; a[2] = *p++;
+            out->len += 3;
         } else if (type == 'f') {
             if (end - p < 4) return;
             uint32_t u = rd_u32le(p); p += 4;
@@ -3448,9 +3918,14 @@ static void sam_put_aux(Buf *out, const uint8_t *aux, int aux_len) {
             char tmp[64]; int n = snprintf(tmp, sizeof(tmp), "d:%g", dv);
             buf_put(out, tmp, (size_t)n);
         } else if (type == 'Z' || type == 'H') {
-            buf_putc(out, type);
-            buf_putc(out, ':');
-            while (p < end && *p) { buf_putc(out, *p++); }
+            if (buf_reserve(out, 2) < 0) return;
+            uint8_t *z = out->data + out->len;
+            z[0] = type; z[1] = ':';
+            out->len += 2;
+            const uint8_t *nul = (const uint8_t *)memchr(p, 0, (size_t)(end - p));
+            size_t sl = nul ? (size_t)(nul - p) : (size_t)(end - p);
+            if (sl > 0) buf_put(out, p, sl);
+            p += sl;
             if (p < end) p++;
         } else if (type == 'B') {
             if (p >= end) return;
@@ -3467,14 +3942,13 @@ static void sam_put_aux(Buf *out, const uint8_t *aux, int aux_len) {
             buf_putc(out, sub);
             for (uint32_t i = 0; i < count; i++) {
                 buf_putc(out, ',');
-                char tmp[64];
-                if (sub == 'c') { int n = snprintf(tmp, sizeof(tmp), "%d", (int)(int8_t)*p); buf_put(out, tmp, (size_t)n); p += 1; }
-                else if (sub == 'C') { int n = snprintf(tmp, sizeof(tmp), "%u", (unsigned)*p); buf_put(out, tmp, (size_t)n); p += 1; }
+                if (sub == 'c') { buf_put_int(out, (int8_t)*p); p += 1; }
+                else if (sub == 'C') { buf_put_uint(out, *p); p += 1; }
                 else if (sub == 'A') { buf_putc(out, *p); p += 1; }
-                else if (sub == 's') { int16_t v = (int16_t)(uint16_t)(p[0] | (p[1] << 8)); int n = snprintf(tmp, sizeof(tmp), "%d", (int)v); buf_put(out, tmp, (size_t)n); p += 2; }
-                else if (sub == 'S') { uint16_t v = (uint16_t)(p[0] | (p[1] << 8)); int n = snprintf(tmp, sizeof(tmp), "%u", (unsigned)v); buf_put(out, tmp, (size_t)n); p += 2; }
-                else if (sub == 'i') { int32_t v = (int32_t)rd_u32le(p); int n = snprintf(tmp, sizeof(tmp), "%d", (int)v); buf_put(out, tmp, (size_t)n); p += 4; }
-                else if (sub == 'I') { uint32_t v = rd_u32le(p); int n = snprintf(tmp, sizeof(tmp), "%u", (unsigned)v); buf_put(out, tmp, (size_t)n); p += 4; }
+                else if (sub == 's') { int16_t v = (int16_t)(uint16_t)(p[0] | (p[1] << 8)); buf_put_int(out, v); p += 2; }
+                else if (sub == 'S') { uint16_t v = (uint16_t)(p[0] | (p[1] << 8)); buf_put_uint(out, v); p += 2; }
+                else if (sub == 'i') { int32_t v = (int32_t)rd_u32le(p); buf_put_int(out, v); p += 4; }
+                else if (sub == 'I') { uint32_t v = rd_u32le(p); buf_put_uint(out, v); p += 4; }
                 else if (sub == 'f') { uint32_t u = rd_u32le(p); float fv; memcpy(&fv, &u, 4); kputd_buf((double)fv, out); p += 4; }
             }
         } else {
@@ -3483,64 +3957,73 @@ static void sam_put_aux(Buf *out, const uint8_t *aux, int aux_len) {
     }
 }
 
-static void sam_write_record(FILE *out, SamHdrInfo *hdr, CRec *cr, int64_t record_counter, int rec_index, const char *prefix) {
-    Buf line; buf_init(&line);
+static void sam_write_record(FILE *out, SamHdrInfo *hdr, CRec *cr, int64_t record_counter, int rec_index, const char *prefix, Buf *line) {
+    line->len = 0;
     char tmp[128];
     if (cr->name_len > 0 && cr->name) {
-        buf_put(&line, cr->name, (size_t)cr->name_len);
+        buf_put(line, cr->name, (size_t)cr->name_len);
     } else {
         const char *pfx = prefix ? prefix : "cram";
         int n = snprintf(tmp, sizeof(tmp), "%s:%lld", pfx,
                          (long long)(record_counter + (cr->mate_line >= 0 && cr->mate_line < rec_index ? cr->mate_line + 1 : rec_index + 1)));
-        buf_put(&line, tmp, (size_t)n);
+        buf_put(line, tmp, (size_t)n);
     }
-    buf_putc(&line, '\t');
-    int n = snprintf(tmp, sizeof(tmp), "%d", cr->flags); buf_put(&line, tmp, (size_t)n);
-    buf_putc(&line, '\t');
-    if (cr->ref_id >= 0 && cr->ref_id < hdr->n_sq) buf_put(&line, hdr->sq_name[cr->ref_id], strlen(hdr->sq_name[cr->ref_id]));
-    else buf_putc(&line, '*');
-    buf_putc(&line, '\t');
-    n = snprintf(tmp, sizeof(tmp), "%d", cr->apos); buf_put(&line, tmp, (size_t)n);
-    buf_putc(&line, '\t');
-    n = snprintf(tmp, sizeof(tmp), "%d", cr->mqual); buf_put(&line, tmp, (size_t)n);
-    buf_putc(&line, '\t');
+    buf_putc(line, '\t');
+    buf_put_int(line, cr->flags);
+    buf_putc(line, '\t');
+    if (cr->ref_id >= 0 && cr->ref_id < hdr->n_sq) buf_put(line, hdr->sq_name[cr->ref_id], strlen(hdr->sq_name[cr->ref_id]));
+    else buf_putc(line, '*');
+    buf_putc(line, '\t');
+    buf_put_int(line, cr->apos);
+    buf_putc(line, '\t');
+    buf_put_int(line, cr->mqual);
+    buf_putc(line, '\t');
     if (cr->ncigar > 0) {
         static const char opch[] = "MIDNSHP=X";
+        if (buf_reserve(line, (size_t)cr->ncigar * 12 + 1) < 0) return;
+        uint8_t *dst = line->data + line->len;
         for (int i = 0; i < cr->ncigar; i++) {
             uint32_t op = cr->cigar[i] & 0xf;
             uint32_t len = cr->cigar[i] >> 4;
-            n = snprintf(tmp, sizeof(tmp), "%u%c", (unsigned)len, op < 9 ? opch[op] : '?');
-            buf_put(&line, tmp, (size_t)n);
+            char digits[12];
+            int k = 0;
+            do { digits[k++] = (char)('0' + (len % 10)); len /= 10; } while (len);
+            while (k) *dst++ = (uint8_t)digits[--k];
+            *dst++ = (uint8_t)(op < 9 ? opch[op] : '?');
         }
+        line->len = (size_t)(dst - line->data);
     } else {
-        buf_putc(&line, '*');
+        buf_putc(line, '*');
     }
-    buf_putc(&line, '\t');
-    if (cr->mate_ref_id < 0) buf_putc(&line, '*');
-    else if (cr->mate_ref_id == cr->ref_id) buf_putc(&line, '=');
-    else if (cr->mate_ref_id < hdr->n_sq) buf_put(&line, hdr->sq_name[cr->mate_ref_id], strlen(hdr->sq_name[cr->mate_ref_id]));
-    else buf_putc(&line, '*');
-    buf_putc(&line, '\t');
-    n = snprintf(tmp, sizeof(tmp), "%d", cr->mate_pos); buf_put(&line, tmp, (size_t)n);
-    buf_putc(&line, '\t');
-    n = snprintf(tmp, sizeof(tmp), "%lld", (long long)cr->tlen); buf_put(&line, tmp, (size_t)n);
-    buf_putc(&line, '\t');
+    buf_putc(line, '\t');
+    if (cr->mate_ref_id < 0) buf_putc(line, '*');
+    else if (cr->mate_ref_id == cr->ref_id) buf_putc(line, '=');
+    else if (cr->mate_ref_id < hdr->n_sq) buf_put(line, hdr->sq_name[cr->mate_ref_id], strlen(hdr->sq_name[cr->mate_ref_id]));
+    else buf_putc(line, '*');
+    buf_putc(line, '\t');
+    buf_put_int(line, cr->mate_pos);
+    buf_putc(line, '\t');
+    buf_put_int(line, cr->tlen);
+    buf_putc(line, '\t');
     if (cr->seq_len > 0 && cr->seq) {
-        buf_put(&line, cr->seq, (size_t)cr->seq_len);
-        buf_putc(&line, '\t');
+        buf_put(line, cr->seq, (size_t)cr->seq_len);
+        buf_putc(line, '\t');
         if (cr->qual && cr->qual[0] != 0xff) {
-            for (int i = 0; i < cr->seq_len; i++) buf_putc(&line, (uint8_t)(cr->qual[i] + 33));
+            if (buf_reserve(line, (size_t)cr->seq_len + 1) < 0) return;
+            uint8_t *dst = line->data + line->len;
+            const uint8_t *q = cr->qual;
+            for (int i = 0; i < cr->seq_len; i++) dst[i] = (uint8_t)(q[i] + 33);
+            line->len += (size_t)cr->seq_len;
         } else {
-            buf_putc(&line, '*');
+            buf_putc(line, '*');
         }
     } else {
-        buf_put(&line, "*\t*", 3);
+        buf_put(line, "*\t*", 3);
     }
-    if (cr->aux && cr->aux_len > 0) sam_put_aux(&line, cr->aux, cr->aux_len);
-    buf_putc(&line, '\n');
-    fwrite(line.data, 1, line.len, out);
-    g_last_out_bytes += (int64_t)line.len;
-    buf_free(&line);
+    if (cr->aux && cr->aux_len > 0) sam_put_aux(line, cr->aux, cr->aux_len);
+    buf_putc(line, '\n');
+    fwrite(line->data, 1, line->len, out);
+    g_last_out_bytes += (int64_t)line->len;
 }
 
 static int cram_decode_buf(const uint8_t *filebuf, size_t flen, const char *ref_path, const char *out_path,
@@ -3548,6 +4031,7 @@ static int cram_decode_buf(const uint8_t *filebuf, size_t flen, const char *ref_
     int64_t t0 = now_ms();
     g_last_records = g_last_bases = g_last_bytes = g_last_containers = g_last_blocks = 0;
     g_last_out_bytes = 0;
+    Buf line; buf_init(&line);
     if (out_bam) {
         fprintf(stderr, "cram_decode: BAM output not implemented; use SAM\n");
         return -1;
@@ -3672,6 +4156,7 @@ static int cram_decode_buf(const uint8_t *filebuf, size_t flen, const char *ref_
                 if (sblocks[i].content_type == 5) core = &sblocks[i];
                 else if (sblocks[i].content_type == 4) ext[n_ext++] = &sblocks[i];
             }
+            resolve_comp_blocks(&ch, ext, n_ext);
             if (!core) {
                 fprintf(stderr, "cram_decode: slice has no CORE block\n");
                 free(ext); for (int i = 0; i < sh.num_blocks; i++) cblock_free(&sblocks[i]); free(sblocks); slicehdr_free(&sh); comphdr_free(&ch); ccontainer_free(&cont); samhdr_free(&hdr); goto fail;
@@ -3690,7 +4175,7 @@ static int cram_decode_buf(const uint8_t *filebuf, size_t flen, const char *ref_
                 free(recs); free(ext); for (int i = 0; i < sh.num_blocks; i++) cblock_free(&sblocks[i]); free(sblocks); slicehdr_free(&sh); comphdr_free(&ch); ccontainer_free(&cont); samhdr_free(&hdr); goto fail;
             }
             for (int i = 0; i < sh.num_records; i++) {
-                sam_write_record(out, &hdr, &recs[i], sh.record_counter, i, prefix);
+                sam_write_record(out, &hdr, &recs[i], sh.record_counter, i, prefix, &line);
                 total_records++;
                 total_bases += recs[i].seq_len;
                 crec_free(&recs[i]);
@@ -3719,9 +4204,11 @@ static int cram_decode_buf(const uint8_t *filebuf, size_t flen, const char *ref_
     g_last_containers = total_containers;
     g_last_blocks = total_blocks;
     g_last_ms = now_ms() - t0;
+    buf_free(&line);
     return 0;
 
 fail:
+    buf_free(&line);
     if (out && out != stdout) fclose(out);
     if (have_refdb) refdb_free(&refdb);
     return -1;
@@ -3735,10 +4222,11 @@ int cram_decode_file_ex(const char *cram_path, const char *ref_path, const char 
     off_t fsz = ftello(in);
     if (fsz < 26) { fclose(in); return -1; }
     rewind(in);
-    uint8_t *filebuf = (uint8_t *)malloc((size_t)fsz);
+    uint8_t *filebuf = (uint8_t *)malloc((size_t)fsz + 4);
     if (!filebuf) { fclose(in); return -1; }
     if (fread(filebuf, 1, (size_t)fsz, in) != (size_t)fsz) { free(filebuf); fclose(in); return -1; }
     fclose(in);
+    memset(filebuf + fsz, 0, 4);
     int rc = cram_decode_buf(filebuf, (size_t)fsz, ref_path, out_path, out_bam, include_header);
     free(filebuf);
     return rc;
@@ -3749,7 +4237,13 @@ int cram_decode_file(const char *cram_path, const char *ref_path, const char *ou
 }
 
 int cram_decode_mem_to_path(const uint8_t *data, size_t len, const char *ref_path, const char *out_path, int include_header) {
-    return cram_decode_buf(data, len, ref_path, out_path, 0, include_header);
+    uint8_t *copy = (uint8_t *)malloc(len + 4);
+    if (!copy) return -1;
+    if (len) memcpy(copy, data, len);
+    memset(copy + len, 0, 4);
+    int rc = cram_decode_buf(copy, len, ref_path, out_path, 0, include_header);
+    free(copy);
+    return rc;
 }
 
 int cram_decode_file_to_path(const char *cram_path, const char *ref_path, const char *out_path, int include_header) {

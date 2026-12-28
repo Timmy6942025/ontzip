@@ -291,31 +291,32 @@ pub fn VcfIn.fill_raw(mut r: VcfIn, need: u64) -> bool needs { std.sys.Fs, std.s
 }
 
 /// Return the next record-aligned block (ends at '\n' unless EOF without newline).
+/// Blocks are cut at the first newline at or after `block_size`, matching
+/// `split_vcf_ranges` and the in-memory bench path.
 pub fn VcfIn.next_block(mut r: VcfIn, block_size: u64) -> Option<std.bytes.Bytes> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let bs = if block_size < 1 { 1 } else { block_size }
     if r.raw.len() == 0 && !r.done {
-        let _ = r.fill_raw(block_size)?
+        let _ = r.fill_raw(bs + 1)?
     }
     if r.raw.len() == 0 {
         return .None
     }
-    if !r.done && r.raw.len() < block_size {
-        let _ = r.fill_raw(block_size)?
+    if !r.done && r.raw.len() <= bs {
+        let _ = r.fill_raw(bs + 1)?
     }
-    if r.done && r.raw.len() <= block_size {
+    if r.done && r.raw.len() <= bs {
         let blk = std.mem.take(mut r.raw)
         return .Some(blk)
     }
-    // find last newline in raw
     let n = r.raw.len()
-    let nl = last_newline(r.raw.view_of(), n)
+    let nl = std.bytes.find_byte(r.raw.view_of(), bs, n, '\n')
     if nl == n {
-        // no newline yet: extend until one appears or EOF
-        while !r.done && last_newline(r.raw.view_of(), r.raw.len()) == r.raw.len() {
+        while !r.done && std.bytes.find_byte(r.raw.view_of(), bs, r.raw.len(), '\n') == r.raw.len() {
             let cur = r.raw.len()
             let _ = r.fill_raw(cur + 1_048_576)?
         }
         let n2 = r.raw.len()
-        let nl2 = last_newline(r.raw.view_of(), n2)
+        let nl2 = std.bytes.find_byte(r.raw.view_of(), bs, n2, '\n')
         if nl2 == n2 {
             let blk = std.mem.take(mut r.raw)
             return .Some(blk)
@@ -331,17 +332,6 @@ pub fn VcfIn.next_block(mut r: VcfIn, block_size: u64) -> Option<std.bytes.Bytes
     blk.push_bytes(r.raw.view_of()[0..cut])
     r.raw.consume(cut)
     .Some(blk)
-}
-
-priv fn last_newline(d: [u8], n: u64) -> u64 {
-    let i = n
-    while i > 0 {
-        i -= 1
-        if d[i] == '\n' {
-            return i
-        }
-    }
-    n
 }
 
 pub fn count_records(raw: [u8], first: bool) -> u64 {

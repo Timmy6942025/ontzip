@@ -311,3 +311,57 @@ test "bed cli multi-block roundtrip" {
         assert !info_s.contains("blocks: 1\n")
     }
 }
+
+test "arithmetic derived rules" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\t16\t1\t6.25\t15\t0\nchr1\t20\t30\t32\t1\t3.12\t31\t0\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(raw, mut cost)?
+        assert comp.view_of()[4] == 2
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "bedz v2 rich models dna alt and dict" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = std.bytes.Bytes.with_capacity(4_000_000)
+        let refs = ["A", "C", "G", "T", "AC", "GT", "ACG", "TT"]
+        let alts = ["G", "T", "A", "C", "A", "CA", "TT", "G"]
+        let dict = ["0", "1", "2", "3"]
+        let pos: u64 = 0
+        for i in 0..100_000u64 {
+            let r = refs[i % 8]
+            let a = alts[i % 8]
+            let d = dict[i % 4]
+            let s = "chr1\t${pos}\t${pos + r.len()}\t${r}\t${a}\t${d}\t${d}\t${d}\n"
+            raw.push_str(s)
+            pos += 7 + (i % 5)
+        }
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(raw.view_of(), mut cost)?
+        assert comp.view_of()[4] == 2
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+        let col_cost = Vec.filled<u64>(64, 0)
+        let comp2 = ontzip.bed.codec.encode_block_stats(raw.view_of(), mut cost, mut col_cost)?
+        let out2 = ontzip.bed.codec.decode_block(comp2.view_of(), mut cost)?
+        assert std.bytes.eq(out2.view_of(), raw.view_of())
+        let total: u64 = 0
+        for i in 0..64 {
+            total += col_cost[i]
+        }
+        assert total > 0
+    }
+}
+
+test "bedz v2 gap mode start and container version" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t100\t200\nchr1\t1000\t1100\nchr1\t10000\t10100\nchr1\t100000\t100100\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_container(raw, 1024, mut cost)?
+        assert comp.view_of()[4] == 2
+        let out = ontzip.bed.codec.decode_container(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
