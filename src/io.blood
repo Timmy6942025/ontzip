@@ -28,6 +28,8 @@ pub struct EncConfig {
     pub sf_lr_x: i32,
     pub sf_decay_x: i32,
     pub sf_bias_mode: i32,
+    pub sf_ad_lr_w_x1e9: i32,
+    pub sf_ad_group_mode: i32,
 }
 
 @derive(Eq)
@@ -64,6 +66,8 @@ pub struct BenchConfig {
     pub sf_lr_x: i32,
     pub sf_decay_x: i32,
     pub sf_bias_mode: i32,
+    pub sf_ad_lr_w_x1e9: i32,
+    pub sf_ad_group_mode: i32,
 }
 
 @derive(Copy, Eq)
@@ -347,8 +351,32 @@ pub fn parse_sf_bias_mode(s: str) -> i32 fails { UsageError } {
     } catch {
         _ => { fail UsageError { msg: "invalid --sf-bias-mode: $s" } },
     }
-    if v < 0 || v > 16 {
-        fail UsageError { msg: "--sf-bias-mode out of range (0..16): $s" }
+    if v < 0 || v > 23 {
+        fail UsageError { msg: "--sf-bias-mode out of range (0..23): $s" }
+    }
+    v
+}
+
+pub fn parse_sf_ad_lr_w(s: str) -> i32 fails { UsageError } {
+    let v = try {
+        std.num.parse_f64(s)?
+    } catch {
+        _ => { fail UsageError { msg: "invalid --sf-ad-lr-w: $s" } },
+    }
+    if v < 0.0 || v > 1.0 {
+        fail UsageError { msg: "--sf-ad-lr-w out of range (0..1): $s" }
+    }
+    std.f64.to_i32(std.f64.round(v * 1000000000.0))
+}
+
+pub fn parse_sf_ad_group_mode(s: str) -> i32 fails { UsageError } {
+    let v = try {
+        std.num.parse_i32(s)?
+    } catch {
+        _ => { fail UsageError { msg: "invalid --sf-ad-group-mode: $s" } },
+    }
+    if v < -1 || v > 23 {
+        fail UsageError { msg: "--sf-ad-group-mode out of range (-1..23): $s" }
     }
     v
 }
@@ -371,6 +399,8 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
     let sf_lr_x: i32 = 0
     let sf_decay_x: i32 = 0
     let sf_bias_mode: i32 = 0
+    let sf_ad_lr_w_x1e9: i32 = 0
+    let sf_ad_group_mode: i32 = -1
     let pos: u64 = 0
     let i: u64 = 0
     while i < args.len() {
@@ -409,6 +439,20 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
             i += 2
         } else if a.starts_with("--sf-bias-mode=") {
             sf_bias_mode = parse_sf_bias_mode(a[15..])?
+            i += 1
+        } else if a == "--sf-ad-lr-w" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-ad-lr-w needs a value" } }
+            sf_ad_lr_w_x1e9 = parse_sf_ad_lr_w(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--sf-ad-lr-w=") {
+            sf_ad_lr_w_x1e9 = parse_sf_ad_lr_w(a[13..])?
+            i += 1
+        } else if a == "--sf-ad-group-mode" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-ad-group-mode needs a value" } }
+            sf_ad_group_mode = parse_sf_ad_group_mode(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--sf-ad-group-mode=") {
+            sf_ad_group_mode = parse_sf_ad_group_mode(a[19..])?
             i += 1
         } else if a == "--profile" {
             if i + 1 >= args.len() { fail UsageError { msg: "--profile needs a value" } }
@@ -529,6 +573,8 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
         sf_lr_x: sf_lr_x,
         sf_decay_x: sf_decay_x,
         sf_bias_mode: sf_bias_mode,
+        sf_ad_lr_w_x1e9: sf_ad_lr_w_x1e9,
+        sf_ad_group_mode: sf_ad_group_mode,
     }
 }
 
@@ -597,6 +643,8 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
     let sf_lr_x: i32 = 0
     let sf_decay_x: i32 = 0
     let sf_bias_mode: i32 = 0
+    let sf_ad_lr_w_x1e9: i32 = 0
+    let sf_ad_group_mode: i32 = -1
     let pos: u64 = 0
     let i: u64 = 0
     while i < args.len() {
@@ -635,6 +683,20 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
             i += 2
         } else if a.starts_with("--sf-bias-mode=") {
             sf_bias_mode = parse_sf_bias_mode(a[15..])?
+            i += 1
+        } else if a == "--sf-ad-lr-w" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-ad-lr-w needs a value" } }
+            sf_ad_lr_w_x1e9 = parse_sf_ad_lr_w(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--sf-ad-lr-w=") {
+            sf_ad_lr_w_x1e9 = parse_sf_ad_lr_w(a[13..])?
+            i += 1
+        } else if a == "--sf-ad-group-mode" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-ad-group-mode needs a value" } }
+            sf_ad_group_mode = parse_sf_ad_group_mode(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--sf-ad-group-mode=") {
+            sf_ad_group_mode = parse_sf_ad_group_mode(a[19..])?
             i += 1
         } else if a == "--codec" {
             if i + 1 >= args.len() { fail UsageError { msg: "--codec needs a value" } }
@@ -714,7 +776,7 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
     if is_sf_slow5 && model == "" {
         fail UsageError { msg: "--codec slow5-sf requires --model <path>" }
     }
-    BenchConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, block_size_set: block_size_set, threads: threads, input: input, breakdown: breakdown, ref: ref_path, model: model, sf_lr_x: sf_lr_x, sf_decay_x: sf_decay_x, sf_bias_mode: sf_bias_mode }
+    BenchConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, block_size_set: block_size_set, threads: threads, input: input, breakdown: breakdown, ref: ref_path, model: model, sf_lr_x: sf_lr_x, sf_decay_x: sf_decay_x, sf_bias_mode: sf_bias_mode, sf_ad_lr_w_x1e9: sf_ad_lr_w_x1e9, sf_ad_group_mode: sf_ad_group_mode }
 }
 
 pub fn parse_info_args(args: [str]) -> str fails { UsageError } {
@@ -3306,7 +3368,7 @@ pub fn cmd_info_cmd(cfg: InfoConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, on
             s.push("format: ${info.format} codec: ${info.codec} (13)\n")
             s.push("blocks: ${info.blocks} block_size: ${info.block_size}\n")
             s.push("bytes: ${info.raw_bytes} -> ${info.comp_bytes} (${fmt_ratio(info.raw_bytes, info.comp_bytes)}x)\n")
-            s.push("model: ${info.model_bytes} bytes lr_x: ${info.lr_x} decay_x: ${info.decay_x} bias_mode: ${info.bias_mode}\n")
+            s.push("model: ${info.model_bytes} bytes lr_x: ${info.lr_x} decay_x: ${info.decay_x} bias_mode: ${info.bias_mode} ad_lr_w_x1e9: ${info.ad_lr_w_x1e9} ad_group_mode: ${info.ad_group_mode}\n")
             std.sys.Stdio.write_out(s)?
         }
         return 0
@@ -3346,7 +3408,7 @@ pub fn cmd_enc_sf(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzi
     }
     let bs: u32 = if cfg.block_size_set { cfg.block_size } else { 0 }
     let raw_bytes = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(cfg.input))?.len
-    let comp_bytes = ontzip.signal.sf.encode_file(cfg.input, cfg.model, cfg.output, cfg.threads, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs)
+    let comp_bytes = ontzip.signal.sf.encode_file(cfg.input, cfg.model, cfg.output, cfg.threads, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs, cfg.sf_ad_lr_w_x1e9, cfg.sf_ad_group_mode)
     if comp_bytes < 0 {
         fail ontzip.codec.CodecError.Invalid { reason: "signal-sf encode failed" }
     }
@@ -3471,12 +3533,12 @@ pub fn cmd_bench_sf(cfg: BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
     let p2 = std.path.join(td.path(), "t2.ontz")
     let d1 = std.path.join(td.path(), "d1.raw")
     let d2 = std.path.join(td.path(), "d2.raw")
-    let c1 = ontzip.signal.sf.encode_file(cfg.input, cfg.model, p1, 1, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs)
+    let c1 = ontzip.signal.sf.encode_file(cfg.input, cfg.model, p1, 1, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs, cfg.sf_ad_lr_w_x1e9, cfg.sf_ad_group_mode)
     if c1 < 0 {
         fail ontzip.codec.CodecError.Invalid { reason: "signal-sf bench encode failed" }
     }
     let enc1_ms = ontzip.signal.sf.last_enc_ms()
-    let c2 = ontzip.signal.sf.encode_file(cfg.input, cfg.model, p2, cfg.threads, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs)
+    let c2 = ontzip.signal.sf.encode_file(cfg.input, cfg.model, p2, cfg.threads, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs, cfg.sf_ad_lr_w_x1e9, cfg.sf_ad_group_mode)
     if c2 < 0 {
         fail ontzip.codec.CodecError.Invalid { reason: "signal-sf bench encode failed" }
     }
@@ -3541,6 +3603,8 @@ pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
     opts.sf_lr_x = cfg.sf_lr_x
     opts.sf_decay_x = cfg.sf_decay_x
     opts.sf_bias_mode = cfg.sf_bias_mode
+    opts.sf_ad_lr_w_x1e9 = cfg.sf_ad_lr_w_x1e9
+    opts.sf_ad_group_mode = cfg.sf_ad_group_mode
     let rep = ontzip.platform.api.encode_file(cfg.input, cfg.output, opts)?
     let report_to_stderr = cfg.output == "-" || cfg.output == ""
     if cfg.json {
@@ -4490,7 +4554,7 @@ fn peek_is_slow5(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 
 pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: ontzip <command> [options]")
-    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
+    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  dec [--threads N] [--ref <ref.fa>] [--model <model>] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  info [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>")
     std.sys.Stdio.eprintln("  verify [--json] [--ref <ref.fa>] <file>")
@@ -4505,7 +4569,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>]")
     std.sys.Stdio.eprintln("  recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]")
     std.sys.Stdio.eprintln("  bam2sam [in] [out] [--ref <ref.fa>]")
-    std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--breakdown] [file]")
+    std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N] [--block-size N] [--threads N] [--breakdown] [file]")
     std.sys.Stdio.eprintln("  bench-random <container> [--samples N] [--seed N] [--range-len N] [--index <sidecar>] [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  bench-recovery <container> [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  table enc|dec [--mode auto|columnar|fastq] [in] [out]")
@@ -4524,7 +4588,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  - fastq-nn (FQZ9) encodes whole FASTQ files with the built-in gm model or --model <model.bin>; decode needs no model file; --threads 1..4")
     std.sys.Stdio.eprintln("  - --ref is valid for FASTQ, BAM/BAM2, and CRAM encode; CRAM decode requires --ref; incompatible --codec/--ref combinations are rejected")
     std.sys.Stdio.eprintln("  - CRAM encode requires a BAM file path and --ref; CRAM input is decode-only (dec --ref); CRAM decode supports methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); methods 4/6/7 and tok3 arith are not decoded")
-    std.sys.Stdio.eprintln("  - signal-sf encode requires --model <model.sfm> and ONTR or POD5 file input; decode reads the embedded model and needs no --model; --sf-lr/--sf-decay are in 0..1 and --sf-bias-mode is 0..16")
+    std.sys.Stdio.eprintln("  - signal-sf encode requires --model <model.sfm> and ONTR or POD5 file input; decode reads the embedded model and needs no --model; --sf-lr/--sf-decay/--sf-ad-lr-w are in 0..1 and --sf-bias-mode is 0..23, --sf-ad-group-mode is -1..23")
     std.sys.Stdio.eprintln("  - fast5/slow5/blow5 encode whole files (F5Z2/B5Z2 default); fast5-sf/slow5-sf/blow5-sf require --model <model.sfm> and emit F5Z3/B5Z3 with the embedded model; decode auto-detects the embedded model; --index and --ref are not supported")
     std.sys.Stdio.eprintln("  - PQT0 inputs with --codec auto route to the streaming table codec (PQTZ, format=pqt0, codec=table); explicit --codec store/delta keeps generic ONTZ; Parquet (PAR1) has no Blood reader and stays generic (format=parquet)")
     std.sys.Stdio.eprintln("  - table rejects --threads/--ref and unknown --mode values instead of silently ignoring them")

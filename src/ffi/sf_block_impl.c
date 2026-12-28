@@ -96,6 +96,9 @@ int64_t sfb_encode_block(int64_t h, const uint8_t *ontr, size_t ontr_len, uint32
                          uint8_t *out, size_t out_cap) {
     Model *m = (Model *)(intptr_t)h;
     if (!m || !ontr || !out || ontr_len < 16) return -1;
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
     if (memcmp(ontr, "ONTR", 4) != 0) return -1;
     uint32_t ver = 0;
     memcpy(&ver, ontr + 4, 4);
@@ -215,6 +218,9 @@ int64_t sfb_decode_block(int64_t h, const uint8_t *payload, size_t payload_len,
                          int lr_x100000, int decay_x100000, int bias_mode) {
     Model *m = (Model *)(intptr_t)h;
     if (!m || !payload || !out || payload_len < 8) return -1;
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
     if (memcmp(payload, "SFB1", 4) != 0) return -1;
     uint32_t n_recs = 0;
     memcpy(&n_recs, payload + 4, 4);

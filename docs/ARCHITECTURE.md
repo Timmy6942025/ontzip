@@ -233,26 +233,37 @@ zymo 155,630,021 B (3.9190 b/b), 16S 287,299,511 B (4.4838 b/b).
 
 `--codec signal-sf` (alias `sf`) writes container/block codec ID `SIGNAL_SF = 13` and format ID
 `FORMAT_GENERIC = 0` (`src/signal/sf/{sf,codec,container}.blood`, C codec in
-`src/ffi/sf_{common,s2_consts,pred,feat,codec,api}.{c,h}`, models in `src/signal/sf/models/`).
-ONTR containers use `SF01` blocks (28-byte header + optional model pack + optional 16-byte ONTR
-header + 54-byte meta × n + 8-byte params × n + rc/eb/x0 length tables + streams); block 0
-carries the model and ONTR header, later blocks carry neither; default block size 64 MiB. POD5
-containers use `P5MD` block 0 (v1 raw or v2 zstd wrapper), `SFMD` model block (version 2,
-24-byte header with model_len, lr_x, decay_x, bias_mode, model pack), `P5SG` signal blocks, and
-`P5FB` fallback blocks; the P5MD blob table `reserved` u16 stores the VBZ version (0 current,
-1 legacy 1.5.0); default block size 8 MiB (raised to the P5MD metadata length when larger).
-The model is embedded in the bitstream (`dec` needs no `--model`); `enc`/`bench` require
-`--model` and accept `--sf-lr`, `--sf-decay` (0..1, stored ×100000), `--sf-bias-mode` (0..16).
+`src/ffi/sf_{common,s2_consts,pred,feat,codec,api,api_impl,block_impl,lzma}.{c,h}`, vendored
+LZMA SDK in `third_party/lzma-sdk/`, models in `src/signal/sf/models/`). ONTR containers use
+`SF01` blocks (version 2: 36-byte header with flags, model_len, lr_x, decay_x, bias_mode,
+ad_lr_w_x1e9, ad_group_mode + optional model pack + optional 2304-byte eb table + optional
+16-byte ONTR header + 54-byte meta × n + 8-byte params × n + rc/eb/x0 length tables +
+streams); block 0 carries the model, eb table, and ONTR header, later blocks carry none;
+default block size 64 MiB. POD5 containers use `P5MD` block 0 (v1 raw or v2 zstd wrapper),
+`SFMD` model block (version 3: 32-byte header with model_len, lr_x, decay_x, bias_mode,
+ad_lr_w_x1e9, ad_group_mode, model pack), `SFEB` eb-table block (version 1, 2304 bytes),
+`P5SG` signal blocks (version 2: 16-byte header + zstd-19 compressed SFB1 header + streams,
+falling back to version 1 when compression does not help), and `P5FB` fallback blocks; the
+P5MD blob table `reserved` u16 stores the VBZ version (0 current, 1 legacy 1.5.0); default
+block size 8 MiB (raised to the P5MD metadata length when larger). Model packs use codec 0
+(raw), 1 (zstd-19), or 2 (vendored LZMA_Alone, 5-byte props + 8-byte LE size + stream; picked
+when smallest). The model is embedded in the bitstream (`dec` needs no `--model`); `enc`/`bench`
+require `--model` and accept `--sf-lr`, `--sf-decay`, `--sf-ad-lr-w` (0..1, stored ×100000 or
+×1e9), `--sf-bias-mode` (0..23), and `--sf-ad-group-mode` (-1..23). Decoders accept SF01
+version 1/2, SFMD version 1/2/3, model codecs 0/1/2, and P5SG version 1/2.
 `info` prints SF metadata and `--json`; `info --deep` is rejected (exit 2). `bench --codec
 signal-sf` encodes 1T and NT, checks container byte-identity, decodes both, verifies round-trip.
 SF encode/decode require file paths (stdin rejected) and write atomically. Block-level
 `decode_into` decodes only SF01 block 0; later SF01 blocks and POD5 blocks are not
 standalone-decodable; `verify`/random access are not supported for multi-block SF containers.
-Results (4T, load 25–35): `signal_subset.ontr` ss_128 **55,681,095 B** (6.4467 b/s, -6.94% vs
-VBZ, -0.73% vs SCM3); `plasmid_556.pod5` fast64 **502,598,132 B** (6.1468 b/s, -9.28% vs VBZ,
--1.78% vs SCM3); `chrom_acc_576.pod5` chrom_128 **226,801,532 B** (6.4169 b/s, -7.34% vs VBZ,
--1.10% vs SCM3 64M); all SHA-256 verified. QAT 384×3 full-corpus plasmid not completed (tiny
-fixture round-trip + model selftest pass; prototype 500,577,583 B).
+Results (v3 codec; 4T for the three smaller runs, 8T for plasmid v3; load 8–15; all SHA-256
+verified): `signal_subset.ontr` ss_128 **55,669,815 B** (6.4454 b/s, -6.95% vs VBZ, -0.75% vs
+SCM3); `plasmid_556.pod5` fast64 **502,486,508 B** (6.1454 b/s, -9.30% vs VBZ, -1.80% vs SCM3);
+`chrom_acc_576.pod5` chrom_128 **226,750,552 B** (6.4155 b/s, -7.37% vs VBZ, -1.12% vs SCM3
+64M); `plasmid_556.pod5` v3 384×3 (`model_plasmid_v3.sfm`, ad_lr_w 1e-6, ad_group_mode 1)
+**498,773,529 B** (6.09998 b/s, -9.97% vs VBZ, -2.53% vs SCM3, -0.76% vs v2 fast64; 93 blocks;
+50.4 min encode / 78.0 min decode at 8T). QAT 384×3 full-corpus plasmid not rerun (tiny fixture
+round-trip + model selftest pass; prototype 500,577,583 B).
 
 ### 3.8 CRAM dispatch
 
@@ -460,9 +471,10 @@ Experiment: `experiments/sig-speed/`.
 | Signal D Rice experiment | 58,415,428 | 6.7632 | −2.37% | 155.2 | 279.3 | 461.7 MB |
 | FLAC 1.5.0 `-8` (specialized baseline) | 59,259,707 | 6.8610 | −0.95% | 31.4 | 185.4 | 2.7 MiB |
 | VBZ baseline | 59,830,803 | 6.927 | — | 1,023.2 | 1,119.5 | 511.3 MiB |
-| SF neural ss_128 (Wave 2E, 64M) | 55,681,095 | 6.4467 | −6.94% | 4.7 (4T) | 4.6 (4T) | — |
-| SF neural fast64 plasmid (Wave 2E, 8M) | 502,598,132 | 6.1468 | −9.28% vs VBZ | 3.1 (4T) | 2.9 (4T) | — |
-| SF neural chrom_128 chrom POD5 (Wave 2E, 8M) | 226,801,532 | 6.4169 | −7.34% vs VBZ | 2.9 (4T) | 2.5 (4T) | — |
+| SF neural ss_128 (v3, 64M) | 55,669,815 | 6.4454 | −6.95% | 5.8 (4T) | 7.4 (4T) | — |
+| SF neural fast64 plasmid (v3, 8M) | 502,486,508 | 6.1454 | −9.30% vs VBZ | 5.0 (4T) | 5.1 (4T) | — |
+| SF neural chrom_128 chrom POD5 (v3, 8M) | 226,750,552 | 6.4155 | −7.37% vs VBZ | 3.6 (4T) | 3.5 (4T) | — |
+| SF neural v3 384×3 plasmid (v3, 8M) | 498,773,529 | 6.09998 | −9.97% vs VBZ | 0.2 (8T) | 0.1 (8T) | — |
 
 ### 4.9 Signal floor analysis and Phase 2/3 verdict
 

@@ -8,8 +8,11 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { o
     if comp[0] != 'S' || comp[1] != 'F' || comp[2] != '0' || comp[3] != '1' {
         fail .BadMagic
     }
-    if comp[4] != 1 {
+    if comp[4] != 1 && comp[4] != 2 {
         fail .BadVersion { version: comp[4] }
+    }
+    if comp[4] == 2 && comp.len() < 36 {
+        fail .Truncated
     }
     if !decode_ontr_block(comp, raw_len, mut out) {
         fail .Invalid { reason: "signal-sf block decode failed" }

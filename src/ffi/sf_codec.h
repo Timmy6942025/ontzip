@@ -17,4 +17,6 @@ int sf_decode_pod5(const char *in_path, const char *out_path, int threads, SfSta
 int sf_decode_ontr_block(const uint8_t *comp, size_t comp_len, uint32_t raw_len, uint8_t *out, size_t out_cap);
 int sf_selftest(const char *model_path);
 void sf_set_bias_mode(int mode);
+void sf_set_adapter_lr_w(double lr_w);
+void sf_set_adapter_group_mode(int mode);
 #endif

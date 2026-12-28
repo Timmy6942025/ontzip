@@ -12,6 +12,8 @@ pub struct SfInfo {
     pub lr_x: i32
     pub decay_x: i32
     pub bias_mode: u8
+    pub ad_lr_w_x1e9: i32
+    pub ad_group_mode: i32
     pub block_size: u32
     pub file_bytes: u64
 }
@@ -143,6 +145,8 @@ pub fn info_file(path: str) -> SfInfo needs { std.sys.Fs } fails { std.sys.IoErr
     let lr_x: i32 = 0
     let decay_x: i32 = 0
     let bias_mode: u8 = 0
+    let ad_lr_w_x1e9: i32 = 0
+    let ad_group_mode: i32 = -1
     let first = true
     loop {
         if pos + 4 > file_bytes {
@@ -172,18 +176,28 @@ pub fn info_file(path: str) -> SfInfo needs { std.sys.Fs } fails { std.sys.IoErr
                 lr_x = ontzip.container.read_u32_le(hv, 16).to_i32()
                 decay_x = ontzip.container.read_u32_le(hv, 20).to_i32()
                 bias_mode = hv[24]
+                if hv.len() >= 36 && hv[4] == 2 {
+                    ad_lr_w_x1e9 = ontzip.container.read_u32_le(hv, 28).to_i32()
+                    ad_group_mode = if hv[32] >= 128 { hv[32].to_i32() - 256 } else { hv[32].to_i32() }
+                }
             } else if hv.len() >= 8 && hv[0] == 'P' && hv[1] == '5' && hv[2] == 'M' && hv[3] == 'D' {
                 format = ontzip.codec.FORMAT_POD5
             }
         } else if format == ontzip.codec.FORMAT_POD5 && model_bytes == 0 {
-            let want = if cl < 24 { cl } else { 24 }
+            let want = if cl < 32 { cl } else { 32 }
             let head = pread_exact(fd, pos + 40, want)?
             let hv = head.view_of()
-            if hv.len() >= 24 && hv[0] == 'S' && hv[1] == 'F' && hv[2] == 'M' && hv[3] == 'D' {
+            if hv.len() >= 12 && hv[0] == 'S' && hv[1] == 'F' && hv[2] == 'M' && hv[3] == 'D' {
                 model_bytes = ontzip.container.read_u32_le(hv, 8).to_u64()
-                lr_x = ontzip.container.read_u32_le(hv, 12).to_i32()
-                decay_x = ontzip.container.read_u32_le(hv, 16).to_i32()
-                bias_mode = hv[20]
+                if hv[4] >= 2 && hv.len() >= 24 {
+                    lr_x = ontzip.container.read_u32_le(hv, 12).to_i32()
+                    decay_x = ontzip.container.read_u32_le(hv, 16).to_i32()
+                    bias_mode = hv[20]
+                }
+                if hv[4] == 3 && hv.len() >= 32 {
+                    ad_lr_w_x1e9 = ontzip.container.read_u32_le(hv, 24).to_i32()
+                    ad_group_mode = if hv[28] >= 128 { hv[28].to_i32() - 256 } else { hv[28].to_i32() }
+                }
             }
         }
         raw_bytes += bh.raw_len.to_u64()
@@ -203,12 +217,14 @@ pub fn info_file(path: str) -> SfInfo needs { std.sys.Fs } fails { std.sys.IoErr
         lr_x: lr_x,
         decay_x: decay_x,
         bias_mode: bias_mode,
+        ad_lr_w_x1e9: ad_lr_w_x1e9,
+        ad_group_mode: ad_group_mode,
         block_size: fh.block_size,
         file_bytes: file_bytes,
     }
 }
 
-pub fn encode_file(input: str, model: str, output: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32, block_size: u32) -> i64 needs { std.sys.Fs, ontzip.signal.scm3.ScmC, ontzip.platform.api.FsxC } {
+pub fn encode_file(input: str, model: str, output: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32, block_size: u32, ad_lr_w_x1e9: i32, ad_group_mode: i32) -> i64 needs { std.sys.Fs, ontzip.signal.scm3.ScmC, ontzip.platform.api.FsxC } {
     let fmt = detect_input_format(input)
     if fmt != ontzip.codec.FORMAT_ONTR && fmt != ontzip.codec.FORMAT_POD5 {
         return -1
@@ -216,9 +232,9 @@ pub fn encode_file(input: str, model: str, output: str, threads: u64, lr_x: i32,
     let file_out = output != "-" && output != ""
     let tmp = if file_out { "${output}.tmp.${std.perf.now_ns()}" } else { output.clone() }
     let rc = if fmt == ontzip.codec.FORMAT_ONTR {
-        encode_ontr(input, model, tmp, threads, lr_x, decay_x, bias_mode, block_size)
+        encode_ontr(input, model, tmp, threads, lr_x, decay_x, bias_mode, block_size, ad_lr_w_x1e9, ad_group_mode)
     } else {
-        encode_pod5(input, model, tmp, threads, lr_x, decay_x, bias_mode, block_size)
+        encode_pod5(input, model, tmp, threads, lr_x, decay_x, bias_mode, block_size, ad_lr_w_x1e9, ad_group_mode)
     }
     if rc < 0 {
         if file_out {

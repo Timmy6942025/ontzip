@@ -1,5 +1,6 @@
 // Public API implementation: ONTR (SF01) and pod5 (ONTZ + SFMD/P5SG) containers.
 #include "sf_codec.h"
+#include "sf_lzma.h"
 #include "pod5_reader.h"
 #include <zstd.h>
 #include <sys/resource.h>
@@ -10,18 +11,25 @@ extern uint32_t ontzip_crc32c_hw(uint32_t crc, const uint8_t *buf, size_t len);
 static inline uint32_t mp_rd_u32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 static inline uint64_t mp_rd_u64(const uint8_t *p) { return (uint64_t)mp_rd_u32(p) | ((uint64_t)mp_rd_u32(p + 4) << 32); }
 static inline void mp_wr_u32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
-// Model storage: u8 codec (0=raw, 1=zstd) | u32 raw_len | u32 stored_len | bytes
+// Model storage: u8 codec (0=raw, 1=zstd, 2=LZMA_Alone) | u32 raw_len | u32 stored_len | bytes
 static int model_pack(const uint8_t *raw, size_t raw_len, uint8_t **out, size_t *out_len) {
-    size_t bound = ZSTD_compressBound(raw_len);
+    size_t zbound = ZSTD_compressBound(raw_len);
+    size_t lbound = raw_len + raw_len / 3 + 256;
+    size_t bound = zbound > lbound ? zbound : lbound;
     uint8_t *buf = malloc(9 + bound);
     if (!buf) return -1;
-    size_t c = ZSTD_compress(buf + 9, bound, raw, raw_len, 19);
-    if (ZSTD_isError(c) || c >= raw_len) {
-        buf[0] = 0; mp_wr_u32(buf + 1, (uint32_t)raw_len); mp_wr_u32(buf + 5, (uint32_t)raw_len);
-        memcpy(buf + 9, raw, raw_len);
-        *out = buf; *out_len = 9 + raw_len; return 0;
+    size_t c = ZSTD_compress(buf + 9, zbound, raw, raw_len, 19);
+    uint8_t codec = 1;
+    if (ZSTD_isError(c) || c >= raw_len) { c = raw_len; codec = 0; memcpy(buf + 9, raw, raw_len); }
+    uint8_t *xbuf = malloc(lbound);
+    if (xbuf) {
+        size_t xlen = 0;
+        if (sf_lzma_alone_compress(raw, raw_len, xbuf, lbound, &xlen) == 0 && xlen < c) {
+            memcpy(buf + 9, xbuf, xlen); c = xlen; codec = 2;
+        }
+        free(xbuf);
     }
-    buf[0] = 1; mp_wr_u32(buf + 1, (uint32_t)raw_len); mp_wr_u32(buf + 5, (uint32_t)c);
+    buf[0] = codec; mp_wr_u32(buf + 1, (uint32_t)raw_len); mp_wr_u32(buf + 5, (uint32_t)c);
     *out = buf; *out_len = 9 + c; return 0;
 }
 static int model_unpack(const uint8_t *stored, size_t stored_len, uint8_t **raw, size_t *raw_len) {
@@ -34,11 +42,17 @@ static int model_unpack(const uint8_t *stored, size_t stored_len, uint8_t **raw,
         uint8_t *b = malloc(rl); if (!b) return -1;
         memcpy(b, stored + 9, rl); *raw = b; *raw_len = rl; return 0;
     }
-    if (codec != 1) return -1;
     uint8_t *b = malloc(rl); if (!b) return -1;
-    size_t got = ZSTD_decompress(b, rl, stored + 9, sl);
-    if (ZSTD_isError(got) || got != rl) { free(b); return -1; }
-    *raw = b; *raw_len = rl; return 0;
+    if (codec == 1) {
+        size_t got = ZSTD_decompress(b, rl, stored + 9, sl);
+        if (ZSTD_isError(got) || got != rl) { free(b); return -1; }
+        *raw = b; *raw_len = rl; return 0;
+    }
+    if (codec == 2) {
+        if (sf_lzma_alone_decompress(stored + 9, sl, b, rl) != 0) { free(b); return -1; }
+        *raw = b; *raw_len = rl; return 0;
+    }
+    free(b); return -1;
 }
 
 static double now_sec(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec * 1e-9; }
@@ -260,8 +274,8 @@ static void free_corpus(Corpus *c) {
 }
 
 static int build_sf01_block(const Corpus *c, uint32_t start, uint32_t n_recs, const ReadSigma *rs, const uint8_t *cfgs, const ReadOut *outs,
-                            int has_model, const uint8_t *mpack, size_t mplen, int has_header, const uint8_t *ontr_hdr,
-                            int32_t lr_x, int32_t decay_x, uint8_t bias_mode,
+                            int has_model, const uint8_t *mpack, size_t mplen, const uint16_t *ebtab, int has_header, const uint8_t *ontr_hdr,
+                            int32_t lr_x, int32_t decay_x, uint8_t bias_mode, int32_t ad_lr_w_x1e9, int32_t ad_group_mode,
                             uint8_t **out_pay, size_t *out_pay_len, uint8_t **out_raw, size_t *out_raw_len) {
     size_t raw_len = has_header ? 16 : 0;
     for (uint32_t j = 0; j < n_recs; j++) raw_len += 54 + (size_t)c->lens[start + j] * 2;
@@ -275,7 +289,7 @@ static int build_sf01_block(const Corpus *c, uint32_t start, uint32_t n_recs, co
         memcpy(raw + rp + 54, c->sigs[r], (size_t)c->lens[r] * 2);
         rp += 54 + (size_t)c->lens[r] * 2;
     }
-    size_t pay_len = 28 + (has_model ? mplen : 0) + (has_header ? 16 : 0) + 54 * (size_t)n_recs + 8 * (size_t)n_recs + 12 * (size_t)n_recs;
+    size_t pay_len = 36 + (has_model ? mplen : 0) + (ebtab ? 144 * 8 * 2 : 0) + (has_header ? 16 : 0) + 54 * (size_t)n_recs + 8 * (size_t)n_recs + 12 * (size_t)n_recs;
     for (uint32_t j = 0; j < n_recs; j++) {
         uint64_t r = start + j;
         pay_len += outs[r].rc_len + outs[r].eb_len + outs[r].x0_len;
@@ -284,15 +298,18 @@ static int build_sf01_block(const Corpus *c, uint32_t start, uint32_t n_recs, co
     if (!pay) { free(raw); return -1; }
     size_t p = 0;
     memcpy(pay + p, "SF01", 4); p += 4;
-    pay[p++] = 1;
-    pay[p++] = (uint8_t)((has_model ? 1 : 0) | (has_header ? 2 : 0));
+    pay[p++] = 2;
+    pay[p++] = (uint8_t)((has_model ? 1 : 0) | (has_header ? 2 : 0) | (ebtab ? 4 : 0));
     pay[p++] = 0; pay[p++] = 0;
     mp_wr_u32(pay + p, n_recs); p += 4;
     mp_wr_u32(pay + p, (uint32_t)(has_model ? mplen : 0)); p += 4;
     mp_wr_u32(pay + p, (uint32_t)lr_x); p += 4;
     mp_wr_u32(pay + p, (uint32_t)decay_x); p += 4;
     pay[p++] = bias_mode; pay[p++] = 0; pay[p++] = 0; pay[p++] = 0;
+    mp_wr_u32(pay + p, (uint32_t)ad_lr_w_x1e9); p += 4;
+    pay[p++] = (uint8_t)(int8_t)ad_group_mode; pay[p++] = 0; pay[p++] = 0; pay[p++] = 0;
     if (has_model) { memcpy(pay + p, mpack, mplen); p += mplen; }
+    if (ebtab) { memcpy(pay + p, ebtab, 144 * 8 * 2); p += 144 * 8 * 2; }
     if (has_header) { memcpy(pay + p, ontr_hdr, 16); p += 16; }
     for (uint32_t j = 0; j < n_recs; j++) { uint64_t r = start + j; memcpy(pay + p, (const uint8_t *)c->sigs[r] - 54, 54); p += 54; }
     for (uint32_t j = 0; j < n_recs; j++) {
@@ -315,8 +332,10 @@ typedef struct {
     uint32_t n_reads, model_len;
     int32_t lr_x, decay_x;
     uint8_t bias_mode;
-    int has_model, has_header;
+    int32_t ad_lr_w_x1e9, ad_group_mode;
+    int has_model, has_header, has_eb_table;
     const uint8_t *model_pack;
+    const uint8_t *eb_table;
     const uint8_t *ontr_hdr;
     const uint8_t *meta;
     const uint8_t *params;
@@ -328,9 +347,11 @@ typedef struct {
 static int parse_sf01(const uint8_t *pay, size_t pay_len, Sf01View *v) {
     memset(v, 0, sizeof(*v));
     if (pay_len < 28 || memcmp(pay, "SF01", 4) != 0) return -1;
-    if (pay[4] != 1) return -1;
+    uint8_t ver = pay[4];
+    if (ver != 1 && ver != 2) return -1;
     uint8_t flags = pay[5];
-    if (flags & ~3) return -1;
+    if (flags & ~7) return -1;
+    if (ver == 1 && (flags & 4)) return -1;
     if (pay[6] != 0 || pay[7] != 0) return -1;
     v->n_reads = mp_rd_u32(pay + 8);
     v->model_len = mp_rd_u32(pay + 12);
@@ -338,12 +359,27 @@ static int parse_sf01(const uint8_t *pay, size_t pay_len, Sf01View *v) {
     v->decay_x = (int32_t)mp_rd_u32(pay + 20);
     v->bias_mode = pay[24];
     if (pay[25] || pay[26] || pay[27]) return -1;
-    v->has_model = flags & 1; v->has_header = (flags >> 1) & 1;
     size_t pos = 28;
+    if (ver == 2) {
+        if (pay_len < 36) return -1;
+        v->ad_lr_w_x1e9 = (int32_t)mp_rd_u32(pay + 28);
+        v->ad_group_mode = (int32_t)(int8_t)pay[32];
+        if (pay[33] || pay[34] || pay[35]) return -1;
+        if (v->ad_lr_w_x1e9 < 0 || v->ad_group_mode < -1 || v->ad_group_mode > 23) return -1;
+        pos = 36;
+    } else {
+        v->ad_lr_w_x1e9 = 0;
+        v->ad_group_mode = -1;
+    }
+    v->has_model = flags & 1; v->has_header = (flags >> 1) & 1; v->has_eb_table = (flags >> 2) & 1;
     if (v->has_model) {
         if (v->model_len > pay_len - pos) return -1;
         v->model_pack = pay + pos; pos += v->model_len;
     } else if (v->model_len != 0) return -1;
+    if (v->has_eb_table) {
+        if (pay_len - pos < 144 * 8 * 2) return -1;
+        v->eb_table = pay + pos; pos += 144 * 8 * 2;
+    }
     if (v->has_header) {
         if (pay_len - pos < 16) return -1;
         v->ontr_hdr = pay + pos; pos += 16;
@@ -434,6 +470,7 @@ done:
 
 int sf_encode_ontr(const char *in_path, const char *model_path, const char *out_path, int threads, double lr, double decay, uint32_t block_size, SfStats *st) {
     g_lr = (float)lr; g_decay = (float)decay;
+    sf_eb_table_clear();
     Model m; if (model_load(&m, model_path) != 0) return -1;
     Corpus c; if (load_ontr_safe(in_path, &c) != 0) { model_free(&m); return -1; }
     size_t nalloc = c.n_reads ? (size_t)c.n_reads : 1;
@@ -443,9 +480,13 @@ int sf_encode_ontr(const char *in_path, const char *model_path, const char *out_
     if (!rs || !cfgs || !outs) { free(rs); free(cfgs); free(outs); free_corpus(&c); model_free(&m); return -1; }
     for (uint64_t r = 0; r < c.n_reads; r++) rs[r] = read_sigma(c.sigs[r], c.lens[r]);
     select_cfgs(&c, rs, cfgs, threads);
+    uint16_t ebtab[144 * 8];
+    sf_eb_train(&c, rs, cfgs, ebtab);
+    sf_eb_table_set(ebtab);
     double t0 = now_sec();
     run_encode_mt(&c, &m, rs, cfgs, outs, threads);
     double t1 = now_sec();
+    sf_eb_table_clear();
     uint8_t *mpack = NULL; size_t mplen = 0;
     if (model_pack(m.raw, m.raw_len, &mpack, &mplen) != 0) { free(rs); free(cfgs); free(outs); free_corpus(&c); model_free(&m); return -1; }
     uint32_t bs = block_size ? block_size : 67108864u;
@@ -473,13 +514,15 @@ int sf_encode_ontr(const char *in_path, const char *model_path, const char *out_
     o.total = 16;
     int32_t lr_x = (int32_t)llround(lr * 100000.0);
     int32_t decay_x = (int32_t)llround(decay * 100000.0);
+    int32_t ad_lr_w_x1e9 = (int32_t)llround((double)g_ad_lr_w * 1000000000.0);
+    int32_t ad_group_mode = g_ad_group_mode;
     uint8_t bias_mode = (uint8_t)g_bias_mode;
     uint64_t total_rc = 0, total_eb = 0, total_x0 = 0;
     int err = 0;
     for (uint32_t b = 0; b < nblocks && !err; b++) {
         uint32_t start = blk_start[b], nrecs = blk_n[b];
         uint8_t *pay = NULL, *raw = NULL; size_t pay_len = 0, raw_len = 0;
-        if (build_sf01_block(&c, start, nrecs, rs, cfgs, outs, b == 0, mpack, mplen, b == 0, c.buf, lr_x, decay_x, bias_mode, &pay, &pay_len, &raw, &raw_len) != 0) { err = 1; break; }
+        if (build_sf01_block(&c, start, nrecs, rs, cfgs, outs, b == 0, mpack, mplen, b == 0 ? ebtab : NULL, b == 0, c.buf, lr_x, decay_x, bias_mode, ad_lr_w_x1e9, ad_group_mode, &pay, &pay_len, &raw, &raw_len) != 0) { err = 1; break; }
         if (emit_block(&o, b, 13, 1, raw, (uint32_t)raw_len, pay, (uint32_t)pay_len) != 0) err = 1;
         for (uint32_t j = 0; j < nrecs; j++) { uint64_t r = start + j; total_rc += outs[r].rc_len; total_eb += outs[r].eb_len; total_x0 += outs[r].x0_len; }
         free(pay); free(raw);
@@ -504,6 +547,9 @@ int sf_encode_ontr(const char *in_path, const char *model_path, const char *out_
 typedef struct { const uint8_t *comp; uint32_t comp_len, raw_len, raw_crc; uint64_t raw_xxh; uint64_t offset; } OntrBlk;
 
 int sf_decode_ontr(const char *in_path, const char *out_path, int threads, SfStats *st) {
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
     uint8_t *buf = NULL; size_t flen = 0;
     if (read_all_file(in_path, &buf, &flen) != 0) return -1;
     if (flen < 16 || memcmp(buf, "ONTZ", 4) != 0 || buf[4] != 1 || buf[5] != 13) { free(buf); return -1; }
@@ -548,6 +594,9 @@ int sf_decode_ontr(const char *in_path, const char *out_path, int threads, SfSta
     free(mraw);
     g_lr = (float)v0.lr_x / 100000.0f; g_decay = (float)v0.decay_x / 100000.0f;
     sf_set_bias_mode(v0.bias_mode);
+    sf_set_adapter_lr_w((double)v0.ad_lr_w_x1e9 / 1000000000.0);
+    sf_set_adapter_group_mode(v0.ad_group_mode);
+    if (v0.has_eb_table) sf_eb_table_set((const uint16_t *)v0.eb_table); else sf_eb_table_clear();
     FILE *of = (strcmp(out_path, "-") == 0) ? stdout : fopen(out_path, "wb");
     if (!of) { model_free(&m); free(blocks); free(buf); return -1; }
     double t0 = now_sec();
@@ -560,7 +609,7 @@ int sf_decode_ontr(const char *in_path, const char *out_path, int threads, SfSta
         if (b == 0) {
             if (!v.has_model || !v.has_header) { err = 1; break; }
         } else {
-            if (v.has_model || v.has_header || v.model_len != 0 || v.lr_x != v0.lr_x || v.decay_x != v0.decay_x || v.bias_mode != v0.bias_mode) { err = 1; break; }
+            if (v.has_model || v.has_header || v.has_eb_table || v.model_len != 0 || v.lr_x != v0.lr_x || v.decay_x != v0.decay_x || v.bias_mode != v0.bias_mode || v.ad_lr_w_x1e9 != v0.ad_lr_w_x1e9 || v.ad_group_mode != v0.ad_group_mode) { err = 1; break; }
         }
         uint64_t expect_raw = v.has_header ? 16 : 0;
         for (uint32_t j = 0; j < v.n_reads; j++) {
@@ -585,11 +634,17 @@ int sf_decode_ontr(const char *in_path, const char *out_path, int threads, SfSta
         st->rc = total_rc; st->eb = total_eb; st->x0 = total_x0;
         st->dec_s = t1 - t0; st->rss_mb = rss_mb(); st->ok = 1;
     }
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
     model_free(&m); free(blocks); free(buf);
     return err ? -1 : 0;
 }
 
 int sf_decode_ontr_block(const uint8_t *comp, size_t comp_len, uint32_t expected_raw_len, uint8_t *out, size_t out_cap) {
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
     Sf01View v;
     if (parse_sf01(comp, comp_len, &v) != 0 || !v.has_model || !v.has_header) return -1;
     uint8_t *mraw = NULL; size_t mraw_len = 0;
@@ -599,8 +654,14 @@ int sf_decode_ontr_block(const uint8_t *comp, size_t comp_len, uint32_t expected
     free(mraw);
     g_lr = (float)v.lr_x / 100000.0f; g_decay = (float)v.decay_x / 100000.0f;
     sf_set_bias_mode(v.bias_mode);
+    sf_set_adapter_lr_w((double)v.ad_lr_w_x1e9 / 1000000000.0);
+    sf_set_adapter_group_mode(v.ad_group_mode);
+    if (v.has_eb_table) sf_eb_table_set((const uint16_t *)v.eb_table); else sf_eb_table_clear();
     uint8_t *raw = NULL; size_t raw_len = 0; uint64_t rc = 0, eb = 0, x0 = 0, samples = 0;
     int r = decode_sf01_block(comp, comp_len, &m, 1, 0, &raw, &raw_len, &rc, &eb, &x0, &samples);
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
     model_free(&m);
     if (r != 0) return -1;
     if (raw_len != expected_raw_len || raw_len > out_cap) { free(raw); return -1; }
@@ -654,10 +715,27 @@ static void encode_block_work(const BlockDesc *bd, const RecRef *recs, const Mod
     for (uint32_t j = 0; j < n_recs; j++) { memcpy(sfb + mp, outs[j].rc, outs[j].rc_len); mp += outs[j].rc_len; }
     for (uint32_t j = 0; j < n_recs; j++) { memcpy(sfb + mp, outs[j].eb, outs[j].eb_len); mp += outs[j].eb_len; }
     for (uint32_t j = 0; j < n_recs; j++) { memcpy(sfb + mp, outs[j].x0, outs[j].x0_len); mp += outs[j].x0_len; }
-    uint32_t comp_len = (uint32_t)(8 + sfb_len);
-    uint8_t *comp = malloc(comp_len);
-    memcpy(comp, "P5SG", 4); comp[4] = 1; comp[5] = 0; comp[6] = 0; comp[7] = 0;
-    memcpy(comp + 8, sfb, sfb_len);
+    size_t hdr_len = 8 + 28 * (size_t)n_recs;
+    size_t streams_len = sfb_len - hdr_len;
+    size_t hbound = ZSTD_compressBound(hdr_len);
+    uint8_t *hc = malloc(hbound);
+    size_t hc_len = ZSTD_compress(hc, hbound, sfb, hdr_len, 19);
+    uint32_t comp_len;
+    uint8_t *comp;
+    if (ZSTD_isError(hc_len) || hc_len >= hdr_len) {
+        comp_len = (uint32_t)(8 + sfb_len);
+        comp = malloc(comp_len);
+        memcpy(comp, "P5SG", 4); comp[4] = 1; comp[5] = 0; comp[6] = 0; comp[7] = 0;
+        memcpy(comp + 8, sfb, sfb_len);
+    } else {
+        comp_len = (uint32_t)(16 + hc_len + streams_len);
+        comp = malloc(comp_len);
+        memcpy(comp, "P5SG", 4); comp[4] = 2; comp[5] = 0; comp[6] = 0; comp[7] = 0;
+        wr_u32(comp + 8, (uint32_t)hdr_len); wr_u32(comp + 12, (uint32_t)hc_len);
+        memcpy(comp + 16, hc, hc_len);
+        memcpy(comp + 16 + hc_len, sfb + hdr_len, streams_len);
+    }
+    free(hc);
     res->raw = raw; res->raw_len = (uint32_t)raw_len; res->comp = comp; res->comp_len = comp_len;
     res->rc = 0; res->eb = 0; res->x0 = 0;
     for (uint32_t j = 0; j < n_recs; j++) {
@@ -680,6 +758,7 @@ static void *pod5_enc_worker(void *arg) {
 
 int sf_encode_pod5(const char *in_path, const char *model_path, const char *out_path, int threads, double lr, double decay, uint32_t block_size_arg, SfStats *st) {
     g_lr = (float)lr; g_decay = (float)decay;
+    sf_eb_table_clear();
     Model m; if (model_load(&m, model_path) != 0) return -1;
     char err[256] = {0};
     pod5_layout *l = pod5_layout_open_path(in_path, err, sizeof(err));
@@ -747,6 +826,9 @@ int sf_encode_pod5(const char *in_path, const char *model_path, const char *out_
     uint8_t *cfgs = calloc(n_recs, 1);
     for (uint64_t i = 0; i < n_recs; i++) rs[i] = read_sigma(c.sigs[i], c.lens[i]);
     select_cfgs(&c, rs, cfgs, threads);
+    uint16_t ebtab[144 * 8];
+    sf_eb_train(&c, rs, cfgs, ebtab);
+    sf_eb_table_set(ebtab);
     // build P5MD payload
     size_t md_len = 32 + skeleton_len + n_blobs * 20;
     uint8_t *md = malloc(md_len);
@@ -816,17 +898,30 @@ int sf_encode_pod5(const char *in_path, const char *model_path, const char *out_
         uint8_t *mpack = NULL; size_t mplen = 0;
         if (model_pack(m.raw, m.raw_len, &mpack, &mplen) != 0) return -1;
         model_stored = mplen;
-        size_t plen = 24 + mplen;
+        size_t plen = 32 + mplen;
         uint8_t *pl = malloc(plen);
         if (!pl) { free(mpack); return -1; }
-        memcpy(pl, "SFMD", 4); pl[4] = 2; pl[5] = 0; wr_u16(pl + 6, 0); wr_u32(pl + 8, (uint32_t)mplen);
+        memcpy(pl, "SFMD", 4); pl[4] = 3; pl[5] = 0; wr_u16(pl + 6, 0); wr_u32(pl + 8, (uint32_t)mplen);
         int32_t lr_x = (int32_t)llround(lr * 100000.0);
         int32_t decay_x = (int32_t)llround(decay * 100000.0);
         wr_u32(pl + 12, (uint32_t)lr_x); wr_u32(pl + 16, (uint32_t)decay_x);
         pl[20] = (uint8_t)g_bias_mode; pl[21] = 0; pl[22] = 0; pl[23] = 0;
-        memcpy(pl + 24, mpack, mplen);
+        int32_t ad_lr_w_x1e9 = (int32_t)llround((double)g_ad_lr_w * 1000000000.0);
+        wr_u32(pl + 24, (uint32_t)ad_lr_w_x1e9);
+        pl[28] = (uint8_t)(int8_t)g_ad_group_mode; pl[29] = 0; pl[30] = 0; pl[31] = 0;
+        memcpy(pl + 32, mpack, mplen);
         if (emit_block(&o, seq++, 13, 1, pl, (uint32_t)plen, pl, (uint32_t)plen) != 0) { free(pl); free(mpack); return -1; }
         free(pl); free(mpack);
+    }
+    // eb table block
+    {
+        size_t plen = 12 + sizeof(ebtab);
+        uint8_t *pl = malloc(plen);
+        if (!pl) return -1;
+        memcpy(pl, "SFEB", 4); pl[4] = 1; pl[5] = 0; wr_u16(pl + 6, 0); wr_u32(pl + 8, (uint32_t)sizeof(ebtab));
+        memcpy(pl + 12, ebtab, sizeof(ebtab));
+        if (emit_block(&o, seq++, 13, 1, pl, (uint32_t)plen, pl, (uint32_t)plen) != 0) { free(pl); return -1; }
+        free(pl);
     }
     // signal blocks: pack records like container.blood, encode blocks in parallel
     uint64_t total_rc = 0, total_eb = 0, total_x0 = 0;
@@ -853,6 +948,7 @@ int sf_encode_pod5(const char *in_path, const char *model_path, const char *out_
     int nt = threads <= 1 ? 1 : (threads > MAX_THREADS ? MAX_THREADS : threads);
     if (nt <= 1) { for (uint32_t b = 0; b < n_blocks; b++) encode_block_work(&blocks[b], recs, &m, rs, cfgs, &results[b]); }
     else { pthread_t th[MAX_THREADS]; for (int t = 0; t < nt; t++) pthread_create(&th[t], NULL, pod5_enc_worker, &ec); for (int t = 0; t < nt; t++) pthread_join(th[t], NULL); }
+    sf_eb_table_clear();
     for (uint32_t b = 0; b < n_blocks; b++) {
         if (emit_block(&o, seq++, 13, 1, results[b].raw, results[b].raw_len, results[b].comp, results[b].comp_len) != 0) return -1;
         total_rc += results[b].rc; total_eb += results[b].eb; total_x0 += results[b].x0;
@@ -948,11 +1044,32 @@ static int process_ontr_block(Pod5DecState *st, const uint8_t *raw, size_t raw_l
 typedef struct { const uint8_t *comp; uint32_t comp_len, raw_len, raw_crc; uint64_t raw_xxh; uint8_t *raw; uint8_t *owned; uint64_t rc, eb, x0; int kind; } DecBlock;
 
 static int decode_signal_block(const uint8_t *comp, uint32_t comp_len, uint32_t raw_len, uint32_t raw_crc, uint64_t raw_xxh, const Model *m, uint8_t **out_raw, uint64_t *out_rc, uint64_t *out_eb, uint64_t *out_x0) {
-    if (comp_len < 8 || memcmp(comp, "P5SG", 4) != 0 || comp[4] != 1) return -1;
-    const uint8_t *sfb = comp + 8; size_t sfb_len = comp_len - 8;
-    if (sfb_len < 8 || memcmp(sfb, "SFB1", 4) != 0) return -1;
+    if (comp_len < 8 || memcmp(comp, "P5SG", 4) != 0 || (comp[4] != 1 && comp[4] != 2)) return -1;
+    uint8_t *hdrbuf = NULL;
+    const uint8_t *sfb; size_t sfb_len; const uint8_t *streams; size_t streams_len;
+    if (comp[4] == 1) {
+        sfb = comp + 8; sfb_len = comp_len - 8;
+        if (sfb_len < 8 || memcmp(sfb, "SFB1", 4) != 0) return -1;
+        uint32_t nr = rd_u32(sfb + 4);
+        if (8 + 28 * (size_t)nr > sfb_len) return -1;
+        streams = sfb + 8 + 28 * (size_t)nr;
+        streams_len = sfb_len - (8 + 28 * (size_t)nr);
+    } else {
+        if (comp_len < 16) return -1;
+        uint32_t hdr_len = rd_u32(comp + 8), hc_len = rd_u32(comp + 12);
+        if (16 + (size_t)hc_len > comp_len) return -1;
+        hdrbuf = malloc(hdr_len ? hdr_len : 1);
+        if (!hdrbuf) return -1;
+        size_t got = ZSTD_decompress(hdrbuf, hdr_len, comp + 16, hc_len);
+        if (ZSTD_isError(got) || got != hdr_len) { free(hdrbuf); return -1; }
+        sfb = hdrbuf; sfb_len = hdr_len;
+        if (hdr_len < 8 || memcmp(sfb, "SFB1", 4) != 0) { free(hdrbuf); return -1; }
+        uint32_t nr = rd_u32(sfb + 4);
+        if (8 + 28 * (size_t)nr != hdr_len) { free(hdrbuf); return -1; }
+        streams = comp + 16 + hc_len;
+        streams_len = comp_len - 16 - hc_len;
+    }
     uint32_t n_recs = rd_u32(sfb + 4);
-    if (8 + 28 * (size_t)n_recs > sfb_len) return -1;
     const uint8_t *mp = sfb + 8;
     uint32_t *ns = malloc(4 * n_recs), *rid = malloc(4 * n_recs), *rc_lens = malloc(4 * n_recs), *eb_lens = malloc(4 * n_recs), *x0_lens = malloc(4 * n_recs);
     uint8_t *meta = calloc(54 * (size_t)n_recs, 1), *params = calloc(8 * (size_t)n_recs, 1);
@@ -966,8 +1083,7 @@ static int decode_signal_block(const uint8_t *comp, uint32_t comp_len, uint32_t 
         sum_rc += rc_lens[j]; sum_eb += eb_lens[j]; sum_x0 += x0_lens[j];
         mp += 28;
     }
-    const uint8_t *streams = sfb + 8 + 28 * (size_t)n_recs;
-    if ((size_t)(streams - sfb) + sum_rc + sum_eb + sum_x0 != sfb_len) return -1;
+    if (sum_rc + sum_eb + sum_x0 != streams_len) { free(hdrbuf); return -1; }
     uint64_t *rc_offs = malloc(8 * n_recs), *eb_offs = malloc(8 * n_recs), *x0_offs = malloc(8 * n_recs);
     uint64_t off = 0;
     for (uint32_t j = 0; j < n_recs; j++) { rc_offs[j] = off; off += rc_lens[j]; }
@@ -992,7 +1108,7 @@ static int decode_signal_block(const uint8_t *comp, uint32_t comp_len, uint32_t 
     }
     if (ontzip_crc32c_hw(0, raw, raw_len) != raw_crc || sf_xxh64(raw, raw_len) != raw_xxh) return -1;
     for (uint32_t j = 0; j < n_recs; j++) free(outs[j]);
-    free(outs); free(lens); free(meta); free(params); free(ns); free(rid); free(rc_lens); free(eb_lens); free(x0_lens); free(rc_offs); free(eb_offs); free(x0_offs);
+    free(outs); free(lens); free(meta); free(params); free(ns); free(rid); free(rc_lens); free(eb_lens); free(x0_lens); free(rc_offs); free(eb_offs); free(x0_offs); free(hdrbuf);
     *out_raw = raw; *out_rc = sum_rc; *out_eb = sum_eb; *out_x0 = sum_x0;
     return 0;
 }
@@ -1010,6 +1126,9 @@ static void *pod5_dec_worker(void *arg) {
 }
 
 int sf_decode_pod5(const char *in_path, const char *out_path, int threads, SfStats *st) {
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
     uint8_t *buf = NULL; size_t flen = 0;
     if (read_all_file(in_path, &buf, &flen) != 0) return -1;
     if (flen < 16 || memcmp(buf, "ONTZ", 4) != 0 || buf[4] != 1 || buf[5] != 13) { free(buf); return -1; }
@@ -1088,27 +1207,40 @@ int sf_decode_pod5(const char *in_path, const char *out_path, int threads, SfSta
     for (uint32_t b = 1; b < n_blocks; b++) {
         const uint8_t *comp = blocks[b].comp; uint32_t comp_len = blocks[b].comp_len;
         if (comp_len >= 4 && memcmp(comp, "SFMD", 4) == 0) {
-            if (comp_len < 12 || (comp[4] != 1 && comp[4] != 2)) return -1;
+            if (comp_len < 12 || (comp[4] != 1 && comp[4] != 2 && comp[4] != 3)) return -1;
             uint32_t mlen = rd_u32(comp + 8);
             if (comp[4] == 1) {
                 if (12 + (size_t)mlen != comp_len) return -1;
                 if (model_load_mem(&m, comp + 12, mlen) != 0) return -1;
                 model_stored = mlen;
             } else {
-                if (comp_len < 24) return -1;
+                size_t hdr = comp[4] == 3 ? 32 : 24;
+                if (comp_len < hdr) return -1;
                 int32_t lr_x = (int32_t)rd_u32(comp + 12), decay_x = (int32_t)rd_u32(comp + 16);
                 uint8_t bm = comp[20];
                 if (comp[21] || comp[22] || comp[23]) return -1;
-                if (24 + (size_t)mlen != comp_len) return -1;
+                int32_t ad_lr_w_x1e9 = 0, ad_group_mode = -1;
+                if (comp[4] == 3) {
+                    ad_lr_w_x1e9 = (int32_t)rd_u32(comp + 24);
+                    ad_group_mode = (int32_t)(int8_t)comp[28];
+                    if (comp[29] || comp[30] || comp[31]) return -1;
+                    if (ad_lr_w_x1e9 < 0 || ad_group_mode < -1 || ad_group_mode > 23) return -1;
+                }
+                if (hdr + (size_t)mlen != comp_len) return -1;
                 uint8_t *mraw = NULL; size_t mraw_len = 0;
-                if (model_unpack(comp + 24, mlen, &mraw, &mraw_len) != 0) return -1;
+                if (model_unpack(comp + hdr, mlen, &mraw, &mraw_len) != 0) return -1;
                 if (model_load_mem(&m, mraw, mraw_len) != 0) { free(mraw); return -1; }
                 free(mraw);
                 g_lr = (float)lr_x / 100000.0f; g_decay = (float)decay_x / 100000.0f;
                 sf_set_bias_mode(bm);
+                sf_set_adapter_lr_w((double)ad_lr_w_x1e9 / 1000000000.0);
+                sf_set_adapter_group_mode(ad_group_mode);
                 model_stored = mlen;
             }
             have_model = 1;
+        } else if (comp_len >= 12 && memcmp(comp, "SFEB", 4) == 0) {
+            if (comp[4] != 1 || rd_u32(comp + 8) != 144 * 8 * 2 || comp_len != 12 + 144 * 8 * 2) return -1;
+            sf_eb_table_set((const uint16_t *)(comp + 12));
         } else if (comp_len >= 4 && memcmp(comp, "P5FB", 4) == 0) {
             if (comp_len < 24 || comp[4] != 1) return -1;
             uint32_t row = rd_u32(comp + 8), total_len = rd_u32(comp + 12), chunk_off = rd_u32(comp + 16), chunk_len = rd_u32(comp + 20);
@@ -1130,6 +1262,9 @@ int sf_decode_pod5(const char *in_path, const char *out_path, int threads, SfSta
     int nt = threads <= 1 ? 1 : (threads > MAX_THREADS ? MAX_THREADS : threads);
     if (nt <= 1) { for (uint32_t i = 0; i < n_sig; i++) { DecBlock *db = &sig_blocks[i]; if (decode_signal_block(db->comp, db->comp_len, db->raw_len, db->raw_crc, db->raw_xxh, &m, &db->raw, &db->rc, &db->eb, &db->x0) != 0) return -1; } }
     else { pthread_t th[MAX_THREADS]; for (int t = 0; t < nt; t++) pthread_create(&th[t], NULL, pod5_dec_worker, &dc); for (int t = 0; t < nt; t++) pthread_join(th[t], NULL); if (dc.err) return -1; }
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
     // pass 4: write output in order
     for (uint32_t i = 0; i < n_sig; i++) {
         DecBlock *db = &sig_blocks[i];
@@ -1169,6 +1304,10 @@ int sf_decode_pod5(const char *in_path, const char *out_path, int threads, SfSta
 
 // ---------------- selftest ----------------
 int sf_selftest(const char *model_path) {
+    sf_eb_table_clear();
+    sf_set_adapter_lr_w(0.0);
+    sf_set_adapter_group_mode(-1);
+    sf_set_bias_mode(0);
     Model m; if (model_load(&m, model_path) != 0) return -1;
     const int n = 4096, nr = 2;
     size_t raw_len = 16 + (size_t)nr * 54 + (size_t)nr * n * 2;

@@ -2,12 +2,17 @@
 #define FRONTIER_FEAT_H
 #include "sf_pred.h"
 
-#define NF 104
+#ifndef NF
+#define NF 128
+#endif
 static inline float clipf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 typedef struct {
     int32_t r1h,r2h,r3h,r4h,r5h,r6h,r7h,r8h;
+    int32_t r9h,r10h,r11h,r12h;
     int32_t x1h,x2h,x3h,x4h,x5h,x6h,x7h,x8h;
+    int32_t x9h,x10h,x11h,x12h;
+    int32_t last_age, prev_age, since100, big48_64;
     int32_t vq,vf,vs;
     int32_t since, runlen, lastsign;
     int64_t ema_fast, ema_slow;
@@ -26,6 +31,8 @@ typedef struct {
 static inline void fstate_init(FState *st, int32_t x0) {
     memset(st, 0, sizeof(*st));
     st->x1h = st->x2h = st->x3h = st->x4h = st->x5h = st->x6h = st->x7h = st->x8h = x0;
+    st->x9h = st->x10h = st->x11h = st->x12h = x0;
+    st->since100 = 1000;
     st->since = 1000;
     st->ema_fast = (int64_t)x0 << 8;
     st->ema_slow = (int64_t)x0 << 8;
@@ -33,7 +40,7 @@ static inline void fstate_init(FState *st, int32_t x0) {
     st->x16h = x0;
 }
 
-static inline void feat_compute(const FState *st, const Pred *p, int cfg, ReadSigma rsv, uint32_t i, float *f) {
+static inline void feat_compute(FState *st, const Pred *p, int cfg, ReadSigma rsv, uint32_t i, uint32_t pos, uint32_t n, float *f) {
     int k = 0;
     double lvl = (double)(p->level >> 8);
     double dn = ((lvl - p->mean) * 16.0 * p->inv_std) / 1048576.0;
@@ -151,6 +158,39 @@ static inline void feat_compute(const FState *st, const Pred *p, int cfg, ReadSi
     f[k++] = (i & 7) == 6 ? 1.0f : 0.0f;
     f[k++] = (i & 7) == 7 ? 1.0f : 0.0f;
     f[k++] = clipf((float)(st->vq - st->vf) / 64.0f, -8, 8);
+#if NF > 104
+    // ---- v3 features (104..127) ----
+    int32_t pr = pred_round(p);
+    f[k++] = clipf(st->r9h / 64.0f, -8, 8);
+    f[k++] = clipf(st->r10h / 64.0f, -8, 8);
+    f[k++] = clipf(st->r11h / 64.0f, -8, 8);
+    f[k++] = clipf(st->r12h / 64.0f, -8, 8);
+    f[k++] = clipf((st->x9h - pr) / 64.0f, -8, 8);
+    f[k++] = clipf((st->x10h - pr) / 64.0f, -8, 8);
+    f[k++] = clipf((st->x11h - pr) / 64.0f, -8, 8);
+    f[k++] = clipf((st->x12h - pr) / 64.0f, -8, 8);
+    float sd = (float)(rsv.stdq ? rsv.stdq : 1);
+    f[k++] = clipf(st->r1h / sd, -8, 8);
+    f[k++] = clipf(st->r2h / sd, -8, 8);
+    f[k++] = clipf(st->r3h / sd, -8, 8);
+    f[k++] = clipf(st->r4h / sd, -8, 8);
+    f[k++] = (float)pos / (float)(n ? n : 1);
+    f[k++] = (float)(log2((double)pos + 1.0) / 24.0);
+    if (p->age == 0) { if (st->last_age > 0) st->prev_age = st->last_age; st->last_age = 0; }
+    else st->last_age = (int32_t)p->age;
+    f[k++] = clipf(st->prev_age / 64.0f, 0, 8);
+    f[k++] = (float)(log2(st->since100 + 1.0) / 6.0);
+    int32_t mn = st->xring[0], mxv = st->xring[0];
+    for (int j = 1; j < 16; j++) { int32_t v = st->xring[j]; if (v < mn) mn = v; if (v > mxv) mxv = v; }
+    f[k++] = clipf((float)((p->level >> 8) - mn) / 64.0f, 0, 8);
+    f[k++] = clipf((float)(mxv - (p->level >> 8)) / 64.0f, 0, 8);
+    f[k++] = clipf((float)(mxv - mn) / 64.0f, 0, 8);
+    f[k++] = clipf((st->r1h - 2 * st->r2h + st->r3h) / 64.0f, -8, 8);
+    f[k++] = clipf((st->r1h - st->r3h) / 64.0f, -8, 8);
+    f[k++] = clipf(st->sumabs64 / sd, 0, 8);
+    f[k++] = clipf((float)(sqrt(ms16 / 16.0) / sd), 0, 4);
+    f[k++] = st->big48_64 / 64.0f;
+#endif
     (void)k;
 }
 
@@ -160,9 +200,12 @@ static inline void fstate_update(FState *st, int32_t x, int32_t ri, int e, uint3
     st->vf = (st->vf * 3 + a + 2) / 4;
     st->vs = (st->vs * 31 + a + 16) / 32;
     if (a > 48) st->since = 0; else if (st->since < 1000) st->since++;
+    if (a > 100) st->since100 = 0; else if (st->since100 < 1000) st->since100++;
     int32_t sg = ri < 0 ? -1 : 1;
     if (sg == st->lastsign) st->runlen++; else { st->runlen = 1; st->lastsign = sg; }
+    st->r12h=st->r11h; st->r11h=st->r10h; st->r10h=st->r9h; st->r9h=st->r8h;
     st->r8h=st->r7h; st->r7h=st->r6h; st->r6h=st->r5h; st->r5h=st->r4h; st->r4h=st->r3h; st->r3h=st->r2h; st->r2h=st->r1h; st->r1h=ri;
+    st->x12h=st->x11h; st->x11h=st->x10h; st->x10h=st->x9h; st->x9h=st->x8h;
     st->x8h=st->x7h; st->x7h=st->x6h; st->x6h=st->x5h; st->x5h=st->x4h; st->x4h=st->x3h; st->x3h=st->x2h; st->x2h=st->x1h; st->x1h=x;
     st->ema_fast += (((int64_t)x<<8) - st->ema_fast) >> 2;
     st->ema_slow += (((int64_t)x<<8) - st->ema_slow) >> 6;
@@ -181,6 +224,7 @@ static inline void fstate_update(FState *st, int32_t x, int32_t ri, int e, uint3
     int32_t old64 = st->absbuf64[st->abi64];
     st->sumabs64 += a - old64;
     st->big64 += (a > 24 ? 1 : 0) - (old64 > 24 ? 1 : 0);
+    st->big48_64 += (a > 48 ? 1 : 0) - (old64 > 48 ? 1 : 0);
     st->absbuf64[st->abi64] = a; st->abi64 = (st->abi64 + 1) & 63;
     int32_t oldr64 = st->rbuf64[st->rbi64];
     st->rsum64 += ri - oldr64;

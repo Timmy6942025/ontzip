@@ -41,9 +41,11 @@ int64_t sf_selftest_run(const char *model_path) {
     return sf_selftest(model_path) == 0 ? 0 : -1;
 }
 
-int64_t sf_encode_ontr_file(const char *in_path, const char *model_path, const char *out_path, int threads, int lr_x100000, int decay_x100000, int bias_mode, int block_size) {
+int64_t sf_encode_ontr_file(const char *in_path, const char *model_path, const char *out_path, int threads, int lr_x100000, int decay_x100000, int bias_mode, int block_size, int ad_lr_w_x1e9, int ad_group_mode) {
     double lr = lr_x100000 / 100000.0, decay = decay_x100000 / 100000.0;
     sf_set_bias_mode(bias_mode);
+    sf_set_adapter_lr_w(ad_lr_w_x1e9 / 1000000000.0);
+    sf_set_adapter_group_mode(ad_group_mode);
     SfStats st; memset(&st, 0, sizeof(st));
     if (sf_encode_ontr(in_path, model_path, out_path, threads, lr, decay, (uint32_t)(block_size > 0 ? block_size : 0), &st) != 0) return -1;
     record_stats(&st);
@@ -57,9 +59,11 @@ int64_t sf_decode_ontr_file(const char *in_path, const char *out_path, int threa
     return (int64_t)st.bytes;
 }
 
-int64_t sf_encode_pod5_file(const char *in_path, const char *model_path, const char *out_path, int threads, int lr_x100000, int decay_x100000, int bias_mode, int block_size) {
+int64_t sf_encode_pod5_file(const char *in_path, const char *model_path, const char *out_path, int threads, int lr_x100000, int decay_x100000, int bias_mode, int block_size, int ad_lr_w_x1e9, int ad_group_mode) {
     double lr = lr_x100000 / 100000.0, decay = decay_x100000 / 100000.0;
     sf_set_bias_mode(bias_mode);
+    sf_set_adapter_lr_w(ad_lr_w_x1e9 / 1000000000.0);
+    sf_set_adapter_group_mode(ad_group_mode);
     SfStats st; memset(&st, 0, sizeof(st));
     if (sf_encode_pod5(in_path, model_path, out_path, threads, lr, decay, (uint32_t)(block_size > 0 ? block_size : 0), &st) != 0) return -1;
     record_stats(&st);

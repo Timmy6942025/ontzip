@@ -5,6 +5,7 @@ namespace ontzip.sf_tests
 
 const MODEL_FAST64: str = "src/signal/sf/models/model_fast64.sfm"
 const MODEL_QAT384: str = "src/signal/sf/models/model_plasmid_qat384.sfm"
+const MODEL_PLASMID_V3: str = "src/signal/sf/models/model_plasmid_v3.sfm"
 
 @overflow(wrap)
 priv fn make_ontr(n_reads: u64, n_samples: u64) -> std.bytes.Bytes {
@@ -85,11 +86,13 @@ test "sf ontr cli roundtrip with model" {
         let cl = bh.comp_len.to_u64()
         let comp = enc.view_of()[56..56 + cl]
         assert comp.len() >= 28 && comp[0] == 'S' && comp[1] == 'F' && comp[2] == '0' && comp[3] == '1'
-        assert comp[4] == 1 && comp[5] == 3
-        assert ontzip.container.read_u32_le(comp, 12) == 37660
+        assert comp[4] == 2 && comp[5] == 7
+        assert ontzip.container.read_u32_le(comp, 12) == 35915
         assert ontzip.container.read_u32_le(comp, 16) == 0
         assert ontzip.container.read_u32_le(comp, 20) == 0
         assert comp[24] == 0
+        assert ontzip.container.read_u32_le(comp, 28) == 0
+        assert comp[32] == 255
         // block-level decode of block 0 (self-contained SF01)
         let dec_block = try {
             let out = std.bytes.Bytes.with_capacity(bh.raw_len.to_u64())
@@ -105,11 +108,11 @@ test "sf ontr cli roundtrip with model" {
         let info_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
         assert info_s.contains("format: ontr codec: signal-sf (13)")
         assert info_s.contains("blocks: 1")
-        assert info_s.contains("model: 37660 bytes lr_x: 0 decay_x: 0 bias_mode: 0")
+        assert info_s.contains("model: 35915 bytes lr_x: 0 decay_x: 0 bias_mode: 0 ad_lr_w_x1e9: 0 ad_group_mode: -1")
         std.sys.Stdio.Capture.clear_stdout()
         assert ontzip.io.run(["info", "--json", enc_path.clone()]) == 0
         let info_j = std.sys.Stdio.Capture.stdout_text() ?? { "" }
-        assert info_j.contains("\"codec\":\"signal-sf\"") && info_j.contains("\"format\":\"ontr\"") && info_j.contains("\"model_bytes\":37660")
+        assert info_j.contains("\"codec\":\"signal-sf\"") && info_j.contains("\"format\":\"ontr\"") && info_j.contains("\"model_bytes\":35915")
         // decode without --model
         let dec_path = std.path.join(td.path(), "tiny.dec.ontr")
         assert ontzip.io.run(["dec", "--threads", "2", enc_path.clone(), dec_path.clone()]) == 0
@@ -131,6 +134,17 @@ test "sf ontr cli roundtrip with model" {
         let lr_dec = std.path.join(td.path(), "lr.dec.ontr")
         assert ontzip.io.run(["dec", "--threads", "2", lr_path.clone(), lr_dec.clone()]) == 0
         assert std.bytes.eq(read_file(lr_dec), raw)
+        // v3 model with fullW adapter settings roundtrip
+        let v3_path = std.path.join(td.path(), "v3.ontz")
+        assert ontzip.io.run(["enc", "--codec", "signal-sf", "--model", MODEL_PLASMID_V3, "--sf-ad-lr-w", "0.000001", "--sf-ad-group-mode", "1", "--threads", "2", raw_path.clone(), v3_path.clone()]) == 0
+        let v3_info = ontzip.signal.sf.info_file(v3_path) ?? { assert false; return }
+        assert v3_info.model_bytes == 270750 && v3_info.ad_lr_w_x1e9 == 1000 && v3_info.ad_group_mode == 1
+        let v3_dec = std.path.join(td.path(), "v3.dec.ontr")
+        assert ontzip.io.run(["dec", "--threads", "2", v3_path.clone(), v3_dec.clone()]) == 0
+        assert std.bytes.eq(read_file(v3_dec), raw)
+        // adapter flag range validation
+        assert ontzip.io.run(["enc", "--codec", "signal-sf", "--model", MODEL_PLASMID_V3, "--sf-ad-lr-w", "2.0", raw_path.clone(), std.path.join(td.path(), "badad.ontz")]) == 2
+        assert ontzip.io.run(["enc", "--codec", "signal-sf", "--model", MODEL_PLASMID_V3, "--sf-ad-group-mode", "99", raw_path.clone(), std.path.join(td.path(), "badadg.ontz")]) == 2
         // model missing -> usage error (2); missing model file -> 1
         let bad_out = std.path.join(td.path(), "nomodel.ontz")
         assert ontzip.io.run(["enc", "--codec", "signal-sf", raw_path.clone(), bad_out.clone()]) == 2
@@ -162,7 +176,7 @@ test "sf pod5 cli roundtrip all fixtures" {
             let enc_path = std.path.join(td.path(), "out_${i}.ontz")
             assert ontzip.io.run(["enc", "--codec", "signal-sf", "--model", MODEL_FAST64, "--threads", "2", in_path.clone(), enc_path.clone()]) == 0
             let inf = ontzip.signal.sf.info_file(enc_path) ?? { assert false; return }
-            assert inf.format == "pod5" && inf.blocks >= 2 && inf.model_bytes == 37660
+            assert inf.format == "pod5" && inf.blocks >= 2 && inf.model_bytes == 35915
             let dec_path = std.path.join(td.path(), "out_${i}.pod5")
             assert ontzip.io.run(["dec", "--threads", "2", enc_path.clone(), dec_path.clone()]) == 0
             assert std.bytes.eq(read_file(dec_path), orig)
@@ -180,16 +194,63 @@ test "sf pod5 cli roundtrip all fixtures" {
         let qat_path = std.path.join(td.path(), "qat.pod5.ontz")
         assert ontzip.io.run(["enc", "--codec", "signal-sf", "--model", MODEL_QAT384, "--sf-lr", "0.010", "--sf-bias-mode", "15", "--threads", "2", in_vbz.clone(), qat_path.clone()]) == 0
         let qat_inf = ontzip.signal.sf.info_file(qat_path) ?? { assert false; return }
-        assert qat_inf.model_bytes == 219001 && qat_inf.lr_x == 1000 && qat_inf.bias_mode == 15
+        assert qat_inf.model_bytes == 192661 && qat_inf.lr_x == 1000 && qat_inf.bias_mode == 15
         let qat_dec = std.path.join(td.path(), "qat.pod5")
         assert ontzip.io.run(["dec", "--threads", "2", qat_path.clone(), qat_dec.clone()]) == 0
         assert std.bytes.eq(read_file(qat_dec), read_file(in_vbz))
+        // v3 model + fullW adapter on POD5
+        let v3_path = std.path.join(td.path(), "v3.pod5.ontz")
+        assert ontzip.io.run(["enc", "--codec", "signal-sf", "--model", MODEL_PLASMID_V3, "--sf-ad-lr-w", "0.000001", "--sf-ad-group-mode", "1", "--threads", "2", in_vbz.clone(), v3_path.clone()]) == 0
+        let v3_inf = ontzip.signal.sf.info_file(v3_path) ?? { assert false; return }
+        assert v3_inf.model_bytes == 270750 && v3_inf.ad_lr_w_x1e9 == 1000 && v3_inf.ad_group_mode == 1
+        let v3_dec = std.path.join(td.path(), "v3.pod5")
+        assert ontzip.io.run(["dec", "--threads", "2", v3_path.clone(), v3_dec.clone()]) == 0
+        assert std.bytes.eq(read_file(v3_dec), read_file(in_vbz))
         // info on POD5 SF container
         std.sys.Stdio.Capture.clear_stdout()
         assert ontzip.io.run(["info", lr_path.clone()]) == 0
         let info_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
         assert info_s.contains("format: pod5 codec: signal-sf (13)")
         assert info_s.contains("lr_x: 1000 decay_x: 100 bias_mode: 15")
+    }
+}
+
+test "sf model codecs 0 1 2" {
+    provide { std.sys.SystemFs, ontzip.signal.scm3.ScmC, ontzip.bam.zstd.ZstdC } {
+        let raw = read_file(MODEL_FAST64)
+        let raw_len = raw.len()
+        assert raw_len == 45904
+        // codec 0: raw model
+        let p0 = std.bytes.Bytes.with_capacity(9 + raw_len)
+        p0.push_byte(0)
+        p0.push_u32_le(raw_len.to_u32())
+        p0.push_u32_le(raw_len.to_u32())
+        p0.push_bytes(raw.view_of())
+        let h0 = ontzip.signal.scm3.ScmC.sfb_model_load_packed(p0.view_of())
+        assert h0 != 0
+        ontzip.signal.scm3.ScmC.sfb_model_free(h0)
+        // codec 1: zstd-19
+        let comp = ontzip.bam.zstd.compress_bytes(raw.view_of(), 19)
+        assert comp.len() > 0 && comp.len() < raw_len
+        let p1 = std.bytes.Bytes.with_capacity(9 + comp.len())
+        p1.push_byte(1)
+        p1.push_u32_le(raw_len.to_u32())
+        p1.push_u32_le(comp.len().to_u32())
+        p1.push_bytes(comp.view_of())
+        let h1 = ontzip.signal.scm3.ScmC.sfb_model_load_packed(p1.view_of())
+        assert h1 != 0
+        ontzip.signal.scm3.ScmC.sfb_model_free(h1)
+        // codec 2: vendored LZMA_Alone (smallest)
+        let pack_cap = raw_len + 16
+        let pack_tmp: Vec<u8> = Vec.filled(pack_cap, 0u8)
+        let pack_sl = pack_tmp.items.slice_mut(0, pack_cap)
+        let plen = ontzip.signal.scm3.ScmC.sfb_model_pack(raw.view_of(), mut pack_sl)
+        assert plen == 35915
+        assert pack_sl[0] == 2
+        assert ontzip.container.read_u32_le(pack_sl, 1) == 45904
+        let h2 = ontzip.signal.scm3.ScmC.sfb_model_load_packed(pack_sl[0..plen.to_u64()])
+        assert h2 != 0
+        ontzip.signal.scm3.ScmC.sfb_model_free(h2)
     }
 }
 

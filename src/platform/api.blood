@@ -62,6 +62,8 @@ pub struct EncodeOptions {
     pub sf_lr_x: i32
     pub sf_decay_x: i32
     pub sf_bias_mode: i32
+    pub sf_ad_lr_w_x1e9: i32
+    pub sf_ad_group_mode: i32
 }
 
 pub fn EncodeOptions.default() -> EncodeOptions {
@@ -78,6 +80,8 @@ pub fn EncodeOptions.default() -> EncodeOptions {
         sf_lr_x: 0,
         sf_decay_x: 0,
         sf_bias_mode: 0,
+        sf_ad_lr_w_x1e9: 0,
+        sf_ad_group_mode: -1,
     }
 }
 
