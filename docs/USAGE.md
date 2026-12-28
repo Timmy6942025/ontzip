@@ -1,11 +1,12 @@
 # ONTZ Usage
 
-Status: CLI reference for the Wave 3 ONTZ v1 implementation (2026-12-27 04:51 UTC; `build/ontzip`
-3,304,275 B, sha256 `a3fb584c…`; `make linux` 3,661,264 B, sha256 `494792f8…`). `enc`, `dec`,
+Status: CLI reference for the Wave 2A ONTZ v1 implementation (2026-12-28; `build/ontzip`
+3,437,075 B, sha256 `6492d961…`; `make linux` 3,799,144 B, sha256 `bf7fc678…`). `enc`, `dec`,
 `info`, `bench`, `selftest`, `pod5-to-ontr`, `table enc|dec`, and `--help` work; STORE, DELTA,
 SIGNAL (SEDG, SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, legacy SKAL), FASTQ (FQZ1, FQZ4 v1/v2,
 FQZ3, FQZ5 `fastq-cons`/`fqz5`, FQZR `--ref`, legacy FQZ2), BAM (BAMZ v1 `bam`, BAMZ v2 `bam2`),
-VCF (VCF1/VCFR), native POD5 (P5MD/P5SG/P5FB), and Parquet table (PQT1) codecs work end-to-end.
+VCF (VCF2, `VCF1` magic + `VCFR` fallback), BED (BEDZ, plain or gzip/BGZF input), native POD5
+(P5MD/P5SG/P5FB), and Parquet table (PQT1) codecs work end-to-end.
 `--codec auto` on ONTR emits SIGNAL blocks (default signal mode `fast` = dwell `SDW1`;
 `--codec signal` = max compression: `SEDG` for blocks < 24 MiB, `SCM1` for blocks >= 24 MiB),
 and `--codec auto` on FASTQ emits FASTQ blocks (`FQZ1` for blocks < 16 MiB, `FQZ4` (cm) for
@@ -17,14 +18,14 @@ CLI encoder emits `SEDG`/`SCM1` for the max mode. FQZ4 (cm) is hardened: malform
 fail cleanly with `CodecError.Invalid { reason: "fastq cm" }` (4 trap classes fixed, 6
 regression tests in `tests/fastq_cm_tests.blood`); `--codec auto` validates an ONTR prefix and
 falls back to generic DELTA/STORE on a malformed ONTR header (`auto_fake_ontr.bin` 48 -> 142 B
-delta=1, byte-exact round-trip). Root tests 180/180, selftest 10/10. Streaming `dec` uses
+delta=1, byte-exact round-trip). Root tests 200/200, selftest 11/11. Streaming `dec` uses
 hardware CRC32C (`src/checksum_hw.c`, 14.1 GB/s) when available and the perf-patched channel
 pipeline + raw-buffer pool + pure-Blood `xxh64_u2`.
 
 ## Synopsis
 
 ```
-ontzip enc   [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|bam|bam2|vcf|pod5|store|delta]
+ontzip enc   [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|bam|bam2|vcf|bed|pod5|store|delta]
              [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [in] [out]
 ontzip dec   [--threads N] [--ref <ref.fa>] [in] [out]
 ontzip info  <file>
@@ -36,9 +37,10 @@ ontzip --help | -h | help
 ```
 
 - `in` and `out` are file paths. Omitted or `-` means stdin / stdout.
-- `enc` reads raw input (ONTR v1 for `signal`, 4-line FASTQ for `fastq`, arbitrary bytes for
-  `store`/`delta`) and writes an ONTZ v1 stream. It prints a one-line stats summary to stderr:
-  `enc: <raw> -> <comp> bytes, <blocks> blocks (store=… signal=… fastq=… delta=…)`.
+- `enc` reads raw input (ONTR v1 for `signal`, 4-line FASTQ for `fastq`, VCF/VCF.gz for `vcf`,
+  BED/BED.gz/BGZF for `bed`, arbitrary bytes for `store`/`delta`) and writes an ONTZ v1 stream.
+  It prints a one-line stats summary to stderr: `enc: <raw> -> <comp> bytes, <blocks> blocks
+  (store=… signal=… fastq=… delta=…)` (BED prints `(bed gzip_input=true|false)`).
 - `dec` reads an ONTZ v1 stream and writes the exact original bytes; stderr summary:
   `dec: <comp> -> <raw> bytes, <blocks> blocks`.
 - `info` prints container metadata and the block table (stdout). It validates the file header
@@ -51,9 +53,9 @@ ontzip --help | -h | help
   (`parse`, `codec_decode`, `comp_crc32c`, `raw_crc32c`, `raw_xxh64`) in ns and MB/s; the
   in-memory bench uses `std.hash` CRC32C, while streaming `dec` uses the hardware CRC32C
   (`CrcHw`) when available.
-- `selftest` runs 9 built-in checks (CRC32C/XXH64 vectors, STORE/DELTA round-trip, empty block
-  rejection, container round-trip, corruption/truncation detection, empty container round-trip)
-  and exits non-zero on any failure.
+- `selftest` runs 11 built-in checks (CRC32C/XXH64 vectors, STORE/DELTA round-trip, empty block
+  rejection, container round-trip, corruption/truncation detection, empty container round-trip,
+  BED codec round-trip) and exits non-zero on any failure.
 - `pod5-to-ontr` converts a POD5 file to ONTR v1 (lossless raw-read interchange) so it can be
   encoded with `--codec signal`. `--stride N` keeps every Nth read (e.g. `--stride 4` reproduces
   `corpora/signal_subset.ontr` byte-exactly from `chrom_acc_576.pod5`); `--limit N` caps the
@@ -64,9 +66,9 @@ ontzip --help | -h | help
 
 | Option | Values | Default | Meaning |
 |---|---|---|---|
-| `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `bam`, `bam2`, `vcf`, `pod5`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, POD5 → native pod5, BAM/BGZF → BAMZ, VCF → VCF1, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM1` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = explicit `SCM1`, `signal-scm2` = `SCM2`, `signal-scm3` = `SCM3` (per-block context granularity). `signal-kalman`/`signal-max` are accepted aliases for the same max mode. `fastq-cons`/`fqz5` = FQZ5 high-coverage overlap/consensus codec. `bam` = BAMZ v1 (rANS fast path, optional `--ref`), `bam2` = BAMZ v2 (learned quality model, max compression, optional `--ref`), `vcf` = VCF1/VCFR, `pod5` = native POD5 container (SCM3 signal). All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
+| `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `bam`, `bam2`, `vcf`, `bed`, `pod5`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, POD5 → native pod5, BAM/BGZF → BAMZ, VCF → VCF2, BED/BED.gz/BGZF → BEDZ, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM1` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = explicit `SCM1`, `signal-scm2` = `SCM2`, `signal-scm3` = `SCM3` (per-block context granularity). `signal-kalman`/`signal-max` are accepted aliases for the same max mode. `fastq-cons`/`fqz5` = FQZ5 high-coverage overlap/consensus codec. `bam` = BAMZ v1 (rANS fast path, optional `--ref`), `bam2` = BAMZ v2 (learned quality model, max compression, optional `--ref`), `vcf` = VCF2 (`VCF1` magic + `VCFR` fallback), `bed` = BEDZ (BED3–BED18; plain or gzip/BGZF input; codec ID 10, format ID 8), `pod5` = native POD5 container (SCM3 signal). All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
 | `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, `scm3` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM1` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,206,151 B at 32 MiB, 56,113,986 B at 64 MiB (6.4968 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = `SCM1`, `scm2` = `SCM2` (56,092,001 B at 64M, dec 203 MB/s 1T), `scm3` = `SCM3` (56,092,001 B at 64M / 56,307,718 B at 8M, dec 185 / 166 MB/s 1T). Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
-| `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB) | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`. |
+| `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB); BED defaults to `33554432` (32 MiB) | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`; BED blocks split at line boundaries (block 0 carries leading header lines). `--codec bed` maps the 8 MiB default to 32 MiB via `effective_block_size`; `--block-size 64M` is allowed. |
 | `--threads` | integer 1..64 | `4` | Worker threads for parallel block encode/decode. Output bytes are identical for any value (`bench` verifies single-thread and multi-thread containers are byte-identical). |
 
 Notes:
@@ -89,6 +91,11 @@ Notes:
 - `--codec auto` validates an ONTR magic/version prefix as a complete ONTR stream; a generic
   file that merely starts with `ONTR\x01\x00\x00\x00` falls back to generic (DELTA/STORE)
   instead of failing. Explicit `--codec signal` still rejects malformed ONTR.
+- `--codec bed`: plain BED round-trips byte-identically; gzip/BGZF BED input is stored
+  decompressed and `dec` emits plain BED (logical lossless, not byte-identical `.bed.gz`).
+  `--codec auto` detects plain BED, `.bed.gz` and BGZF (including stdin). BEDZ's gzip/BGZF
+  inflater is self-contained (no zlib dependency). VCF2 is tuned for small-variant VCFs; SV VCFs
+  with long REF/ALT/INFO can be larger than BGZF (see BENCHMARKS).
 - `--codec auto` on FASTQ uses `FQZ1` for blocks < 16 MiB (default 8 MiB streaming path:
   87,700,166 B; 1T dec 424 MB/s clean harness / 308 MB/s locked streaming, 4T 785 MB/s clean
   harness / 578 MB/s locked streaming, RSS 26.5–58.9 MB) and `FQZ4` (cm) for blocks >= 16 MiB
@@ -104,7 +111,7 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-27 04:51 UTC; 3,304,275 B, sha256 `a3fb584c…`):
+Verified against `build/ontzip` (2026-12-28; 3,437,075 B, sha256 `6492d961…`):
 
 | Code | Meaning | Examples |
 |---:|---|---|
@@ -132,7 +139,7 @@ blocks: 1
 raw_bytes: 38
 payload_bytes: 38
 ratio: 0.253x (raw/container)
-codec_blocks: store=1 signal=0 fastq=0 delta=0
+codec_blocks: store=1 signal=0 fastq=0 delta=0 bed=0
 footer: valid
 blocks:
   seq=0 offset=16 codec=store flags=0 raw=38 comp=38 crc=dbe83275
@@ -152,7 +159,7 @@ blocks: 16
 raw_bytes: 138208120
 payload_bytes: 56272509
 ratio: 2.456x (raw/container)
-codec_blocks: store=0 signal=16 fastq=0 delta=0
+codec_blocks: store=0 signal=16 fastq=0 delta=0 bed=0
 footer: valid
 blocks:
   seq=0 offset=16 codec=signal flags=1 raw=8870376 comp=3629421 crc=505f1555
@@ -163,6 +170,27 @@ With `--block-size 64M` the same command emits 2 `SCM1` blocks: `size: 56113986 
 `payload_bytes: 56113810`, `ratio: 2.463x`, `blocks: 2`, first block `seq=0 offset=16
 raw=67960506 comp=27499660 crc=550c8b1b`.
 
+Verified output on a BEDZ container (`enc --codec bed --threads 4
+corpora/wave4/bed/giab_hg001_happy.bed /tmp/happy.bed.ontz`, 2026-12-28):
+
+```
+file: /tmp/happy.bed.ontz
+size: 11339610 bytes
+format: ONTZ v1
+codec: bed (10)
+flags: 1 (index: yes)
+block_size: 33554432
+blocks: 5
+raw_bytes: 166794900
+payload_bytes: 11339242
+ratio: 14.709x (raw/container)
+codec_blocks: store=0 signal=0 fastq=0 delta=0 bed=5
+footer: valid
+blocks:
+  seq=0 offset=16 codec=bed flags=1 raw=33554434 comp=2199850 crc=5412a68b
+  ...
+```
+
 `info` validates the file header CRC, block header CRCs/sequence/offsets, and footer CRC/entries.
 It does not read block payloads: a container with a corrupted payload reports metadata (exit 0),
 while `dec` verifies each block's comp CRC32C, raw CRC32C, and raw XXH64 and fails with
@@ -170,11 +198,12 @@ while `dec` verifies each block's comp CRC32C, raw CRC32C, and raw XXH64 and fai
 
 Fields:
 
-- `codec`: file header codec (`auto (255)`, `store (0)`, `signal (1)`, `fastq (2)`, `delta (3)`).
+- `codec`: file header codec (`auto (255)`, `store (0)`, `signal (1)`, `fastq (2)`, `delta (3)`,
+  `pod5 (4)`, `bam (5)`, `vcf (6)`, `bam2 (7)`, `bed (10)`).
 - `flags`: file header flags; `index: yes` when `FLAG_INDEX` (bit 0) is set.
 - `raw_bytes` / `payload_bytes`: sum of block `raw_len` / `comp_len`.
 - `ratio`: `raw_bytes / file size` (includes headers/footer).
-- `codec_blocks`: count of blocks per codec ID.
+- `codec_blocks`: count of blocks per codec ID (`store`, `signal`, `fastq`, `delta`, `bed`).
 - `footer`: `valid` (index present and CRC/entries checked) or `absent` (stream mode).
 - Per-block line: `seq`, file `offset` of the 40-byte frame header, `codec`, `flags`, `raw`,
   `comp`, `crc` (raw CRC32C hex).
@@ -395,11 +424,25 @@ shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid.dec.pod5
 cd experiments/sig-neural && blood build -o sig_neural && ./sig_neural
 # Results: signal_subset 55,737,508 B = 6.4532 b/s (-0.595% vs SCM1, -6.84% vs VBZ)
 
-# Native VCF codec (VCF1; auto-detects .vcf/.vcf.gz; lossy variant summary vs raw reads)
+# Native VCF codec (VCF2; auto-detects .vcf/.vcf.gz; lossy variant summary vs raw reads)
 ./build/ontzip enc --codec vcf --threads 4 corpora/wave2/giab_hg001_happy.vcf.gz happy.ontz
-./build/ontzip dec happy.ontz happy.dec.vcf
-shasum -a 256 happy.dec.vcf   # == gzip -dc giab_hg001_happy.vcf.gz | shasum -a 256
-# Results: 28,733,704 B (39.248 bits/variant, 3.560x BGZF, -71.9% vs BGZF); 4T enc 520.3 / dec 580.2 MB/s
+./build/ontzip dec --threads 4 happy.ontz - | shasum -a 256   # de5edef1… matches raw
+./build/ontzip enc --codec vcf --block-size 64M --threads 4 corpora/wave2/giab_hg001_happy.vcf.gz happy64.ontz
+# Results: 21,191,237 B at 32M (28.946 bits/variant, 54.758x raw, -79.3% vs BGZF, -26.25% vs VCF1);
+# 64M 21,069,424 B (-26.67% vs VCF1); streaming 4T enc 335 / dec 416 MB/s; --codec auto same size.
+# SV VCFs with long REF/ALT/INFO are larger than BGZF (see BENCHMARKS).
+
+# Native BED codec (BEDZ; plain BED or gzip/BGZF input; codec ID 10, format ID 8)
+./build/ontzip enc --codec bed --threads 4 corpora/wave4/bed/giab_hg001_happy.bed happy.bed.ontz
+./build/ontzip dec --threads 4 happy.bed.ontz - | shasum -a 256   # 8ec49d7a… matches raw
+./build/ontzip enc --codec bed --threads 4 corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz pileup.ontz
+./build/ontzip dec --threads 4 pileup.ontz - | shasum -a 256      # acff2922… matches gzip -dc
+./build/ontzip enc --codec auto corpora/wave4/corpus/hg001_calls.bed calls.ontz   # auto-detected BED
+./build/ontzip bench --codec bed --threads 4 corpora/wave4/bed/giab_hg001_happy.bed
+# Results: GIAB BED 166,794,900 -> 11,339,610 B (5 blocks, 14.709x raw, -64.2% vs zstd -19,
+# -72.4% vs gzip -9); BED18 pileup 417,539,127 raw / 55,948,955 BGZF -> 10,527,968 B (13 blocks,
+# 39.660x raw, -72.8% vs zstd -19, -81.2% vs original BGZF); 64M 11,337,953 / 10,508,312 B.
+# gzip/BGZF BED input is stored decompressed; dec emits plain BED (logical lossless).
 
 # Parquet table mode (tools/parquet_ontz.py + ontzip table enc|dec; PQT1/FQZ4/BAMZ routing)
 ~/.local/ontzip-venv/bin/python tools/parquet_ontz.py table-enc --in gm.parquet --out gm.pqt.ontz

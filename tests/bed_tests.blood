@@ -1,0 +1,313 @@
+namespace ontzip.bed_tests
+
+// BEDZ codec unit tests (ported from the Wave 1 prototype) plus root CLI integration tests.
+
+test "parse and format integers" {
+    assert ontzip.bed.codec.parse_i64(b"0") == .Some(0)
+    assert ontzip.bed.codec.parse_i64(b"-42") == .Some(-42)
+    assert ontzip.bed.codec.parse_i64(b"1234567890") == .Some(1234567890)
+    assert ontzip.bed.codec.parse_i64(b"") == .None
+    assert ontzip.bed.codec.parse_i64(b"12x") == .None
+    assert ontzip.bed.codec.parse_i64_canon(b"007") == .None
+    assert ontzip.bed.codec.parse_i64_canon(b"-0") == .None
+    assert ontzip.bed.codec.parse_i64_canon(b"0") == .Some(0)
+    let b = std.bytes.Bytes.with_capacity(32)
+    ontzip.bed.codec.append_i64(mut b, 0)
+    ontzip.bed.codec.append_i64(mut b, -12345)
+    ontzip.bed.codec.append_i64(mut b, 987654321)
+    assert std.bytes.eq(b.view_of(), b"0-12345987654321")
+}
+
+test "parse and format fixed floats" {
+    assert ontzip.bed.codec.parse_float_fixed(b"0.00", 2) == .Some(0)
+    assert ontzip.bed.codec.parse_float_fixed(b"7.69", 2) == .Some(769)
+    assert ontzip.bed.codec.parse_float_fixed(b"-0.50", 2) == .Some(-50)
+    assert ontzip.bed.codec.parse_float_fixed(b"0.5", 2) == .None
+    assert ontzip.bed.codec.parse_float_fixed(b"00.50", 2) == .None
+    assert ontzip.bed.codec.parse_float_fixed(b"-0.00", 2) == .None
+    let b = std.bytes.Bytes.with_capacity(32)
+    ontzip.bed.codec.append_float_fixed(mut b, 0, 2)
+    ontzip.bed.codec.append_float_fixed(mut b, 769, 2)
+    ontzip.bed.codec.append_float_fixed(mut b, -50, 2)
+    ontzip.bed.codec.append_float_fixed(mut b, 12345, 3)
+    assert std.bytes.eq(b.view_of(), b"0.007.69-0.5012.345")
+}
+
+test "zigzag roundtrip" {
+    assert ontzip.bed.codec.unzigzag(ontzip.bed.codec.zigzag(0)) == 0
+    assert ontzip.bed.codec.unzigzag(ontzip.bed.codec.zigzag(1)) == 1
+    assert ontzip.bed.codec.unzigzag(ontzip.bed.codec.zigzag(-1)) == -1
+    assert ontzip.bed.codec.unzigzag(ontzip.bed.codec.zigzag(123456789)) == 123456789
+    assert ontzip.bed.codec.unzigzag(ontzip.bed.codec.zigzag(-987654321)) == -987654321
+}
+
+test "bed3 roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\nchr1\t30\t45\nchr2\t5\t100\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(raw, mut cost)?
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "bed5 derived end from ref length" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t100\t101\tA\tG\nchr1\t200\t202\tCT\tCA\nchr1\t300\t303\tATG\tA\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(raw, mut cost)?
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "bed6 header and derived name" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"track name=\"x\" description=\"y\"\n1\t1000000\t1500000\t1:1000001-1500000\t0\t+\n1\t1500000\t2000000\t1:1500001-2000000\t0\t-\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(raw, mut cost)?
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "bed18 derived copy and float" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t957246\t957247\ta\t15\t-\t957246\t957247\t255,0,0\t15\t0.00\t0\t15\t0\t0\t4\t0\t0\nchr1\t957249\t957250\ta\t16\t+\t957249\t957250\t255,0,0\t16\t7.69\t1\t16\t0\t0\t2\t1\t0\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(raw, mut cost)?
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "crlf and no trailing newline" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\r\nchr1\t30\t45\r\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(raw, mut cost)?
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+        let raw2 = b"chr1\t10\t20\nchr1\t30\t45"
+        let comp2 = ontzip.bed.codec.encode_block(raw2, mut cost)?
+        let out2 = ontzip.bed.codec.decode_block(comp2.view_of(), mut cost)?
+        assert std.bytes.eq(out2.view_of(), raw2)
+    }
+}
+
+test "empty and header-only" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(b"", mut cost)?
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert out.len() == 0
+        let raw = b"#comment\ntrack name=\"a\"\n"
+        let comp2 = ontzip.bed.codec.encode_block(raw, mut cost)?
+        let out2 = ontzip.bed.codec.decode_block(comp2.view_of(), mut cost)?
+        assert std.bytes.eq(out2.view_of(), raw)
+    }
+}
+
+test "irregular lines and raw fallback" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\nchr1\t30\nchr1\t40\t50\textra\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_block(raw, mut cost)?
+        let out = ontzip.bed.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+        let raw2 = b"chr1\tnotanint\t20\nchr1\t30\t45\n"
+        let comp2 = ontzip.bed.codec.encode_block(raw2, mut cost)?
+        let out2 = ontzip.bed.codec.decode_block(comp2.view_of(), mut cost)?
+        assert std.bytes.eq(out2.view_of(), raw2)
+    }
+}
+
+test "container multi-block" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\nchr1\t30\t45\nchr1\t50\t70\nchr1\t80\t90\nchr1\t100\t120\nchr1\t130\t150\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = ontzip.bed.codec.encode_container(raw, 24, mut cost)?
+        let out = ontzip.bed.codec.decode_container(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+        let comp2 = ontzip.bed.codec.encode_container(b"", 24, mut cost)?
+        let out2 = ontzip.bed.codec.decode_container(comp2.view_of(), mut cost)?
+        assert out2.len() == 0
+    }
+}
+
+test "gzip and concatenated members" {
+    provide { ontzip.bed.gz.GzC } {
+        let gz: [u8; 39] = [31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 206, 40, 50, 228, 52, 52, 224, 52, 50, 224, 74, 6, 49, 141, 13, 56, 77, 76, 185, 0, 206, 46, 85, 34, 22, 0, 0, 0]
+        let out = ontzip.bed.gz.decompress_bytes(gz) ?? { std.bytes.Bytes.with_capacity(0) }
+        assert std.bytes.eq(out.view_of(), b"chr1\t10\t20\nchr1\t30\t45\n")
+        let gz2: [u8; 62] = [31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 206, 40, 50, 228, 52, 52, 224, 52, 50, 224, 2, 0, 37, 53, 88, 105, 11, 0, 0, 0, 31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 206, 40, 50, 228, 52, 54, 224, 52, 49, 229, 2, 0, 217, 28, 106, 93, 11, 0, 0, 0]
+        let out2 = ontzip.bed.gz.decompress_bytes(gz2) ?? { std.bytes.Bytes.with_capacity(0) }
+        assert std.bytes.eq(out2.view_of(), b"chr1\t10\t20\nchr1\t30\t45\n")
+    }
+}
+
+test "bed codec registry and format mapping" {
+    assert (ontzip.codec.codec_from_name("bed") ?? 99u8) == ontzip.codec.CODEC_BED
+    assert ontzip.codec.CODEC_BED == 10
+    assert ontzip.codec.FORMAT_BED == 8
+    assert ontzip.codec.codec_name(ontzip.codec.CODEC_BED) == "bed"
+    assert ontzip.codec.format_name(ontzip.codec.FORMAT_BED) == "bed"
+    assert ontzip.codec.format_from_codec(ontzip.codec.CODEC_BED) == ontzip.codec.FORMAT_BED
+    assert ontzip.codec.codec_for_format(ontzip.codec.FORMAT_BED) == ontzip.codec.CODEC_BED
+    assert ontzip.codec.format_from_codec(ontzip.codec.CODEC_VCF) == ontzip.codec.FORMAT_VCF
+    assert ontzip.codec.codec_for_format(ontzip.codec.FORMAT_VCF) == ontzip.codec.CODEC_VCF
+    let fh = ontzip.container.FileHeader.make(ontzip.codec.CODEC_BED, ontzip.container.FLAG_INDEX, 1024) ?? { assert false; return }
+    assert fh.codec == ontzip.codec.CODEC_BED
+    let bh = ontzip.container.BlockHeader {
+        codec: ontzip.container.BlockCodec(ontzip.codec.CODEC_BED),
+        flags: 1,
+        hdr_len: ontzip.container.HdrLen(40),
+        seq: 0,
+        raw_len: ontzip.container.RawLen(10),
+        comp_len: ontzip.container.CompLen(10),
+        raw_crc32c: 0,
+        comp_crc32c: 0,
+        raw_xxh64: 0,
+    }
+    let enc = std.bytes.Bytes.with_capacity(40)
+    bh.encode(mut enc)
+    let dec = ontzip.container.BlockHeader.decode(enc.view_of()) ?? { assert false; return }
+    assert dec.codec == ontzip.codec.CODEC_BED
+}
+
+test "bed codec dispatch encode_into decode_into" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\tA\tG\nchr1\t30\t45\tC\tT\nchr2\t5\t100\tG\tA\n"
+        let comp = std.bytes.Bytes.with_capacity(256)
+        ontzip.codec.encode_into(ontzip.codec.CODEC_BED, raw, mut comp)?
+        assert comp.len() > 4
+        assert std.bytes.eq(comp.view_of()[0..4], b"BEDZ")
+        let dec = std.bytes.Bytes.with_capacity(raw.len())
+        ontzip.codec.decode_into(ontzip.codec.CODEC_BED, comp.view_of(), raw.len(), mut dec)?
+        assert std.bytes.eq(dec.view_of(), raw)
+    }
+}
+
+test "bed detection and range splitting" {
+    assert ontzip.bed.stream.looks_like_bed(b"chr1\t10\t20\nchr1\t30\t45\n")
+    assert ontzip.bed.stream.looks_like_bed(b"track name=\"x\"\nchr1\t10\t20\n")
+    assert !ontzip.bed.stream.looks_like_bed(b"@read1\nACGT\n+\nIIII\n")
+    assert !ontzip.bed.stream.looks_like_bed(b"hello world\n")
+    let gz: [u8; 39] = [31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 206, 40, 50, 228, 52, 52, 224, 52, 50, 224, 74, 6, 49, 141, 13, 56, 77, 76, 185, 0, 206, 46, 85, 34, 22, 0, 0, 0]
+    assert ontzip.bed.stream.looks_like_bed(gz)
+    assert ontzip.bed.stream.path_is_bed("x.bed")
+    assert ontzip.bed.stream.path_is_bed("x.bed.gz")
+    assert !ontzip.bed.stream.path_is_bed("x.vcf")
+    let raw = b"track name=\"x\"\nchr1\t10\t20\nchr1\t30\t45\nchr1\t50\t70\nchr1\t80\t90\n"
+    let ranges = ontzip.bed.stream.split_bed_ranges(raw, 10)
+    assert ranges.len() > 1
+    assert ranges[0].off == 0
+    assert ranges[0].len == 15
+    let joined = std.bytes.Bytes.with_capacity(raw.len())
+    for rg in ranges {
+        joined.push_bytes(raw[rg.off..rg.off + rg.len])
+    }
+    assert std.bytes.eq(joined.view_of(), raw)
+}
+
+test "bed cli enc dec auto bench info plain and gzip" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = std.bytes.of_str("track name=\"t\"\nchr1\t10\t20\tA\tG\nchr1\t30\t45\tC\tT\nchr2\t5\t100\tG\tA\nchr2\t200\t250\tT\tC\n")
+        let bed_path = std.path.join(td.path(), "test.bed")
+        std.sys.Fs.write_atomic(bed_path, raw) catch { _ => { assert false; return } }
+        let enc_path = std.path.join(td.path(), "test.ontz")
+        let dec_path = std.path.join(td.path(), "test.dec.bed")
+        let rc = ontzip.io.run(["enc", "--codec", "bed", "--block-size", "1024", "--threads", "2", bed_path.clone(), enc_path.clone()])
+        assert rc == 0
+        let enc = std.sys.Fs.read(enc_path) catch { _ => { assert false; return } }
+        let fh = ontzip.container.FileHeader.decode(enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh.codec == ontzip.codec.CODEC_BED
+        let bh = ontzip.container.BlockHeader.decode(enc.view_of()[16..56]) ?? { assert false; return }
+        assert bh.codec == ontzip.codec.CODEC_BED
+        let rc2 = ontzip.io.run(["dec", "--threads", "2", enc_path.clone(), dec_path.clone()])
+        assert rc2 == 0
+        let dec = std.sys.Fs.read(dec_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(dec, raw)
+        let auto_path = std.path.join(td.path(), "auto.ontz")
+        let rc3 = ontzip.io.run(["enc", "--codec", "auto", "--block-size", "1024", "--threads", "2", bed_path.clone(), auto_path.clone()])
+        assert rc3 == 0
+        let auto_enc = std.sys.Fs.read(auto_path) catch { _ => { assert false; return } }
+        let fh2 = ontzip.container.FileHeader.decode(auto_enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh2.codec == ontzip.codec.CODEC_BED
+        let auto_dec_path = std.path.join(td.path(), "auto.dec.bed")
+        let rc4 = ontzip.io.run(["dec", "--threads", "2", auto_path.clone(), auto_dec_path.clone()])
+        assert rc4 == 0
+        let auto_dec = std.sys.Fs.read(auto_dec_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(auto_dec, raw)
+        let rc5 = ontzip.io.run(["bench", "--codec", "bed", "--block-size", "1024", "--threads", "2", bed_path.clone()])
+        assert rc5 == 0
+        let rc6 = ontzip.io.run(["bench", "--codec", "auto", "--block-size", "1024", "--threads", "2", bed_path.clone()])
+        assert rc6 == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        let rc7 = ontzip.io.run(["info", enc_path.clone()])
+        assert rc7 == 0
+        let info_s = std.bytes.to_str(std.sys.Stdio.Capture.stdout_bytes().view_of()) ?? { "" }
+        assert info_s.contains("codec: bed (10)")
+        assert info_s.contains("bed=")
+        // gzip BED input: stored decompressed, decode emits plain BED
+        let gz: [u8; 39] = [31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 206, 40, 50, 228, 52, 52, 224, 52, 50, 224, 74, 6, 49, 141, 13, 56, 77, 76, 185, 0, 206, 46, 85, 34, 22, 0, 0, 0]
+        let gz_raw = std.bytes.of_str("chr1\t10\t20\nchr1\t30\t45\n")
+        let gz_path = std.path.join(td.path(), "test.bed.gz")
+        std.sys.Fs.write_atomic(gz_path, gz) catch { _ => { assert false; return } }
+        let gz_enc = std.path.join(td.path(), "gz.ontz")
+        let gz_dec = std.path.join(td.path(), "gz.dec.bed")
+        let rc8 = ontzip.io.run(["enc", "--codec", "bed", gz_path.clone(), gz_enc.clone()])
+        assert rc8 == 0
+        let rc9 = ontzip.io.run(["dec", gz_enc.clone(), gz_dec.clone()])
+        assert rc9 == 0
+        let gz_out = std.sys.Fs.read(gz_dec) catch { _ => { assert false; return } }
+        assert std.bytes.eq(gz_out, gz_raw)
+        let gz_auto = std.path.join(td.path(), "gz_auto.ontz")
+        let gz_auto_dec = std.path.join(td.path(), "gz_auto.dec.bed")
+        let rc10 = ontzip.io.run(["enc", "--codec", "auto", gz_path.clone(), gz_auto.clone()])
+        assert rc10 == 0
+        let rc11 = ontzip.io.run(["dec", gz_auto.clone(), gz_auto_dec.clone()])
+        assert rc11 == 0
+        let gz_auto_out = std.sys.Fs.read(gz_auto_dec) catch { _ => { assert false; return } }
+        assert std.bytes.eq(gz_auto_out, gz_raw)
+        let rc12 = ontzip.io.run(["bench", "--codec", "bed", gz_path.clone()])
+        assert rc12 == 0
+    }
+}
+
+test "bed cli multi-block roundtrip" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = std.bytes.Bytes.with_capacity(16_384)
+        for i in 0..300u64 {
+            let s = "chr1\t${i * 100}\t${i * 100 + 50}\tA\tG\n"
+            raw.push_str(s)
+        }
+        let bed_path = std.path.join(td.path(), "multi.bed")
+        std.sys.Fs.write_atomic(bed_path, raw) catch { _ => { assert false; return } }
+        let enc_path = std.path.join(td.path(), "multi.ontz")
+        let dec_path = std.path.join(td.path(), "multi.dec.bed")
+        let rc = ontzip.io.run(["enc", "--codec", "bed", "--block-size", "1024", "--threads", "2", bed_path.clone(), enc_path.clone()])
+        assert rc == 0
+        let enc = std.sys.Fs.read(enc_path) catch { _ => { assert false; return } }
+        let fh = ontzip.container.FileHeader.decode(enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh.codec == ontzip.codec.CODEC_BED
+        assert fh.block_size == 1024
+        let ranges = ontzip.bed.stream.split_bed_ranges(raw.view_of(), 1024)
+        assert ranges.len() > 1
+        let rc2 = ontzip.io.run(["dec", "--threads", "2", enc_path.clone(), dec_path.clone()])
+        assert rc2 == 0
+        let dec = std.sys.Fs.read(dec_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(dec, raw)
+        std.sys.Stdio.Capture.clear_stdout()
+        let rc3 = ontzip.io.run(["info", enc_path.clone()])
+        assert rc3 == 0
+        let info_s = std.bytes.to_str(std.sys.Stdio.Capture.stdout_bytes().view_of()) ?? { "" }
+        assert info_s.contains("codec: bed (10)")
+        assert info_s.contains("bed=")
+        assert !info_s.contains("blocks: 1\n")
+    }
+}

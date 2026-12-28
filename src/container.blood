@@ -25,8 +25,8 @@ pub const MAX_DECODE_RAW: u32 = MAX_BLOCK_SIZE + 4_194_304
 /// Refinement types for ONTZ v1 header invariants.
 pub type Version = u8 where self == 1
 pub type BlockSize = u32 where self >= 1024 && self <= 67_108_864
-pub type FileCodec = u8 where self <= 7 || self == 255
-pub type BlockCodec = u8 where self <= 7
+pub type FileCodec = u8 where self <= 10 || self == 255
+pub type BlockCodec = u8 where self <= 10
 pub type HdrLen = u16 where self == 40
 pub type RawLen = u32 where self >= 1 && self <= 268_435_456
 pub type CompLen = u32 where self >= 1 && self <= 536_870_912
@@ -244,7 +244,7 @@ pub fn IndexEntry.decode(data: [u8], at: u64) -> IndexEntry fails { ontzip.codec
     if reserved != 0 {
         fail .BadHeader { reason: "index entry reserved not zero" }
     }
-    if codec > 7 {
+    if codec > 10 {
         fail .BadHeader { reason: "index entry codec" }
     }
     if (flags & ~BLOCK_FLAG_RECORD_ALIGNED) != 0 {
@@ -349,12 +349,12 @@ pub fn EncodedBlock.header(eb: EncodedBlock) -> BlockHeader {
 }
 
 /// Encode one raw block. `codec` may be CODEC_AUTO (format-guided fallback).
-pub fn encode_block(seq: u32, codec: u8, format: u8, raw: [u8], flags: u8) -> EncodedBlock fails { ontzip.codec.CodecError } {
+pub fn encode_block(seq: u32, codec: u8, format: u8, raw: [u8], flags: u8) -> EncodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     encode_block_mode(seq, codec, format, raw, flags, ontzip.codec.SIGNAL_MODE_MAX)?
 }
 
 /// Encode one raw block with an explicit signal encoder mode.
-pub fn encode_block_mode(seq: u32, codec: u8, format: u8, raw: [u8], flags: u8, signal_mode: u8) -> EncodedBlock fails { ontzip.codec.CodecError } {
+pub fn encode_block_mode(seq: u32, codec: u8, format: u8, raw: [u8], flags: u8, signal_mode: u8) -> EncodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let n = raw.len()
     if n == 0 {
         fail .Invalid { reason: "empty block" }
@@ -500,7 +500,7 @@ pub struct DecodedBlock {
 
 /// Decode one block from an owned compressed payload, verifying comp CRC,
 /// raw length, raw CRC32C and raw XXH64. STORE reuses `comp` without copying.
-pub fn decode_block_owned(header: BlockHeader, move comp: std.bytes.Bytes) -> DecodedBlock fails { ontzip.codec.CodecError } {
+pub fn decode_block_owned(header: BlockHeader, move comp: std.bytes.Bytes) -> DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let codec: u8 = header.codec
     let rl: u32 = header.raw_len
     let cl: u32 = header.comp_len
@@ -545,7 +545,7 @@ pub fn decode_block_owned(header: BlockHeader, move comp: std.bytes.Bytes) -> De
 }
 
 /// Decode one block from a borrowed compressed payload.
-pub fn decode_block_slice(header: BlockHeader, comp: [u8]) -> DecodedBlock fails { ontzip.codec.CodecError } {
+pub fn decode_block_slice(header: BlockHeader, comp: [u8]) -> DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let codec: u8 = header.codec
     let rl: u32 = header.raw_len
     let cl: u32 = header.comp_len
@@ -591,7 +591,7 @@ pub fn decode_block_slice(header: BlockHeader, comp: [u8]) -> DecodedBlock fails
 }
 
 /// Decode one block from a borrowed compressed payload using hardware CRC32C.
-pub fn decode_block_slice_hw(header: BlockHeader, comp: [u8]) -> DecodedBlock needs { ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
+pub fn decode_block_slice_hw(header: BlockHeader, comp: [u8]) -> DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let codec: u8 = header.codec
     let rl: u32 = header.raw_len
     let cl: u32 = header.comp_len
@@ -637,12 +637,12 @@ pub fn decode_block_slice_hw(header: BlockHeader, comp: [u8]) -> DecodedBlock ne
 }
 
 /// Decode one block from a borrowed compressed payload with an external FQZ5 dictionary.
-pub fn decode_block_slice_dict(header: BlockHeader, comp: [u8], dict: ontzip.fastq.cons.ConsDict) -> DecodedBlock fails { ontzip.codec.CodecError } {
+pub fn decode_block_slice_dict(header: BlockHeader, comp: [u8], dict: ontzip.fastq.cons.ConsDict) -> DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let smix = ontzip.fastq.cons.SMix.new(0)
     decode_block_slice_dict_state(header, comp, dict, mut smix)?
 }
 
-pub fn decode_block_slice_dict_state(header: BlockHeader, comp: [u8], dict: ontzip.fastq.cons.ConsDict, mut smix: ontzip.fastq.cons.SMix) -> DecodedBlock fails { ontzip.codec.CodecError } {
+pub fn decode_block_slice_dict_state(header: BlockHeader, comp: [u8], dict: ontzip.fastq.cons.ConsDict, mut smix: ontzip.fastq.cons.SMix) -> DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let codec: u8 = header.codec
     let rl: u32 = header.raw_len
     let cl: u32 = header.comp_len
@@ -688,12 +688,12 @@ pub fn decode_block_slice_dict_state(header: BlockHeader, comp: [u8], dict: ontz
 }
 
 /// Decode one block from a borrowed compressed payload with an external FQZ5 dictionary and hardware CRC32C.
-pub fn decode_block_slice_hw_dict(header: BlockHeader, comp: [u8], dict: ontzip.fastq.cons.ConsDict) -> DecodedBlock needs { ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
+pub fn decode_block_slice_hw_dict(header: BlockHeader, comp: [u8], dict: ontzip.fastq.cons.ConsDict) -> DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let smix = ontzip.fastq.cons.SMix.new(0)
     decode_block_slice_hw_dict_state(header, comp, dict, mut smix)?
 }
 
-pub fn decode_block_slice_hw_dict_state(header: BlockHeader, comp: [u8], dict: ontzip.fastq.cons.ConsDict, mut smix: ontzip.fastq.cons.SMix) -> DecodedBlock needs { ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
+pub fn decode_block_slice_hw_dict_state(header: BlockHeader, comp: [u8], dict: ontzip.fastq.cons.ConsDict, mut smix: ontzip.fastq.cons.SMix) -> DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let codec: u8 = header.codec
     let rl: u32 = header.raw_len
     let cl: u32 = header.comp_len
@@ -739,7 +739,7 @@ pub fn decode_block_slice_hw_dict_state(header: BlockHeader, comp: [u8], dict: o
 }
 
 /// Decode one block from a borrowed compressed payload.
-pub fn decode_block(header: BlockHeader, comp: [u8]) -> DecodedBlock fails { ontzip.codec.CodecError } {
+pub fn decode_block(header: BlockHeader, comp: [u8]) -> DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     decode_block_slice(header, comp)?
 }
 
@@ -764,7 +764,7 @@ pub fn append_block(mut out: std.bytes.Bytes, eb: EncodedBlock) -> IndexEntry {
 
 /// In-memory decode of a complete ONTZ v1 container, verifying every block,
 /// sequence number, and (when present) the index footer.
-pub fn decode_container_bytes(data: [u8]) -> std.bytes.Bytes fails { ontzip.codec.CodecError } {
+pub fn decode_container_bytes(data: [u8]) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     if data.len() < FILE_HEADER_LEN {
         fail .Truncated
     }

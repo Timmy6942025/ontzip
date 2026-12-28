@@ -129,3 +129,73 @@ test "vcf codec roundtrip long fields" {
         assert std.bytes.eq(out.view_of(), raw.view_of())
     }
 }
+
+fn sample_vcf_v2() -> str {
+    "##fileformat=VCFv4.2\n##source=ontzip-test\n##contig=<ID=chr1,length=100000>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\tS2\nchr1\t100\t.\tA\tG\t50\tPASS\tDP=20;AF=0.5\tGT:QQ:BD:BK:BI:BVT:BLT\t0/1:12.34:TP:gm:ti:SNP:het\t0/1:12.34:TP:gm:ti:SNP:het\nchr1\t150\t.\tAC\tA\t.\t.\tDP=10\tGT:QQ:BD:BK:BI:BVT:BLT\t1/1:5.00:TP:gm:d1_5:INDEL:homalt\t.:.:UNK:.:.:NOCALL:nocall\nchr1\t200\t.\tG\tA,C\t.\t.\tDP=30\tGT:QQ:BD:BK:BI:BVT:BLT\t1/2:0:TP:gm:ti,tv:SNP:hetalt\t2/1:0:TP:gm:ti,tv:SNP:hetalt\nchr2\t500\t.\tAT\tA\t.\t.\tDP=5\tGT:QQ:BD:BK:BI:BVT:BLT\t0/1:0:TP:gm:d1_5:INDEL:het\t0/1:0:TP:gm:d1_5:INDEL:het\nchr2\t900\t.\tC\tG\t.\t.\tDP=8\tGT:QQ:BD:BK:BI:BVT:BLT\t0/1:12.90:FP:lm:tv:SNP:het\t0/1:12.90:FP:lm:tv:SNP:het\n"
+}
+
+test "vcf2 roundtrip indels multi-sample missing values" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = std.bytes.of_str(sample_vcf_v2())
+        let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF1")
+        let out = ontzip.vcf.codec.decode_block(comp.view_of(), raw.len())?
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+        let cost = Vec.filled<u64>(32, 0)
+        let comp2 = ontzip.vcf.codec.encode_block_stats(raw.view_of(), true, mut cost)?
+        let out2 = ontzip.vcf.codec.decode_block(comp2.view_of(), raw.len())?
+        assert std.bytes.eq(out2.view_of(), raw.view_of())
+        let total: u64 = 0
+        for i in 0..29 {
+            total += cost[i]
+        }
+        assert total > 0
+    }
+}
+
+test "vcf2 raw fallback on duplicate format keys" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let s = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\nchr1\t10\t.\tA\tG\t.\t.\t.\tGT:GT\t0/1:0/1\nchr1\t20\t.\tC\tT\t.\t.\t.\tGT\t0/1\n"
+        let raw = std.bytes.of_str(s)
+        let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCFR")
+        let out = ontzip.vcf.codec.decode_block(comp.view_of(), raw.len())?
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+    }
+}
+
+test "vcf cli enc dec bench auto" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC } {
+        let td = std.test.TempDir.with_prefix("ontzip") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = std.bytes.of_str(sample_vcf_v2())
+        let vcf_path = std.path.join(td.path(), "test.vcf")
+        std.sys.Fs.write_atomic(vcf_path, raw) catch { _ => { assert false; return } }
+        let enc_path = std.path.join(td.path(), "test.ontz")
+        let dec_path = std.path.join(td.path(), "test.dec.vcf")
+        let rc = ontzip.io.run(["enc", "--codec", "vcf", "--block-size", "1024", "--threads", "2", vcf_path.clone(), enc_path.clone()])
+        assert rc == 0
+        let enc = std.sys.Fs.read(enc_path) catch { _ => { assert false; return } }
+        let fh = ontzip.container.FileHeader.decode(enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh.codec == ontzip.codec.CODEC_VCF
+        let rc2 = ontzip.io.run(["dec", "--threads", "2", enc_path.clone(), dec_path.clone()])
+        assert rc2 == 0
+        let dec = std.sys.Fs.read(dec_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(dec, raw)
+        let rc3 = ontzip.io.run(["bench", "--codec", "vcf", "--block-size", "1024", "--threads", "2", vcf_path.clone()])
+        assert rc3 == 0
+        let auto_path = std.path.join(td.path(), "auto.ontz")
+        let rc4 = ontzip.io.run(["enc", "--codec", "auto", "--block-size", "1024", "--threads", "2", vcf_path.clone(), auto_path.clone()])
+        assert rc4 == 0
+        let auto_enc = std.sys.Fs.read(auto_path) catch { _ => { assert false; return } }
+        let fh2 = ontzip.container.FileHeader.decode(auto_enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh2.codec == ontzip.codec.CODEC_VCF
+        let auto_dec_path = std.path.join(td.path(), "auto.dec.vcf")
+        let rc5 = ontzip.io.run(["dec", "--threads", "2", auto_path.clone(), auto_dec_path.clone()])
+        assert rc5 == 0
+        let auto_dec = std.sys.Fs.read(auto_dec_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(auto_dec, raw)
+        let rc6 = ontzip.io.run(["bench", "--codec", "auto", "--block-size", "1024", "--threads", "2", vcf_path.clone()])
+        assert rc6 == 0
+    }
+}

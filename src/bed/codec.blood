@@ -1,0 +1,1759 @@
+namespace ontzip.bed.codec
+
+pub const MAGIC: [u8; 4] = b"BEDZ"
+pub const VERSION: u8 = 1
+pub const COUNT_LIMIT: u32 = 1024
+pub const NO_ID: u32 = 0xFFFF_FFFF
+pub const MAX_COLS: u64 = 64
+pub const MAX_RAW_LEN: u64 = 1_073_741_824
+
+pub const FLAG_HAS_HEADER: u8 = 1
+pub const FLAG_CRLF: u8 = 2
+pub const FLAG_TRAILING_NL: u8 = 4
+pub const FLAG_RAW_BLOCK: u8 = 8
+
+pub const K_CHROM: u8 = 0
+pub const K_START: u8 = 1
+pub const K_END: u8 = 2
+pub const K_INT_DELTA: u8 = 3
+pub const K_INT_SMALL: u8 = 4
+pub const K_INT_SMALL8: u8 = 5
+pub const K_FLOAT_FIXED: u8 = 6
+pub const K_DICT: u8 = 7
+pub const K_DERIVED: u8 = 8
+pub const K_STRING: u8 = 9
+pub const K_DNA: u8 = 10
+
+pub const D_START: u8 = 0
+pub const D_END: u8 = 1
+pub const D_CHROM: u8 = 2
+pub const D_NAME_P1: u8 = 3
+pub const D_NAME: u8 = 4
+pub const D_NAME_US: u8 = 5
+pub const D_START_P1: u8 = 6
+pub const D_END_M1: u8 = 7
+pub const D_COPY_COL: u8 = 8
+pub const D_END_LEN_COL: u8 = 9
+pub const D_NONE: u8 = 255
+
+pub const CAT_CHROM: u64 = 0
+pub const CAT_START: u64 = 1
+pub const CAT_END: u64 = 2
+pub const CAT_INT: u64 = 3
+pub const CAT_FLOAT: u64 = 4
+pub const CAT_DICT: u64 = 5
+pub const CAT_STRING: u64 = 6
+pub const CAT_HEADER: u64 = 7
+pub const CAT_RAW_LINE: u64 = 8
+pub const CAT_LINE_REG: u64 = 9
+pub const CAT_MISC: u64 = 10
+pub const CAT_DNA: u64 = 11
+
+@inline
+@overflow(wrap)
+pub fn read_u16_le(d: [u8], at: u64) -> u16 {
+    (d[at].to_u16()) | (d[at + 1].to_u16() << 8)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u32_le(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u64_le(d: [u8], at: u64) -> u64 {
+    read_u32_le(d, at).to_u64() | (read_u32_le(d, at + 4).to_u64() << 32)
+}
+
+@overflow(wrap)
+pub fn xxh64_default(data: [u8]) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for i in 0..data.len() {
+        h = (h ^ data[i].to_u64()) * 0x100000001b3
+    }
+    h ^ (h >> 33)
+}
+
+pub fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+@inline
+@overflow(wrap)
+pub fn unzigzag(u: u64) -> i64 {
+    (u >> 1).to_i64() ^ (-((u & 1).to_i64()))
+}
+
+pub fn bit_length(u: u64) -> u32 {
+    let b: u32 = 0
+    let x = u
+    while x > 0 {
+        b += 1
+        x >>= 1
+    }
+    b
+}
+
+pub fn parse_i64(s: [u8]) -> Option<i64> {
+    let n = s.len()
+    if n == 0 {
+        return .None
+    }
+    let neg = s[0] == '-'
+    let start: u64 = if neg { 1 } else { 0 }
+    if start >= n {
+        return .None
+    }
+    let v: u64 = 0
+    for i in start..n {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        if v > 922_337_203_685_477_580 {
+            return .None
+        }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    if neg {
+        .Some(-(v.to_i64()))
+    } else {
+        .Some(v.to_i64())
+    }
+}
+
+/// Parse canonical decimal integer: no leading '+', no leading zeros (except "0"), no "-0".
+pub fn parse_i64_canon(s: [u8]) -> Option<i64> {
+    let n = s.len()
+    if n == 0 {
+        return .None
+    }
+    if n > 1 && s[0] == '0' {
+        return .None
+    }
+    if n > 1 && s[0] == '-' && (s[1] == '0' || s[1] < '0' || s[1] > '9') {
+        return .None
+    }
+    parse_i64(s)
+}
+
+pub fn append_i64(mut out: std.bytes.Bytes, v: i64) {
+    if v < 0 {
+        out.push_byte('-')
+    }
+    let x: u64 = if v < 0 { (-v).to_u64() } else { v.to_u64() }
+    let buf: [u8; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let n: u64 = 0
+    if x == 0 {
+        buf[0] = '0'
+        n = 1
+    } else {
+        let y = x
+        while y > 0 {
+            buf[n] = (48u64 + (y % 10)).to_u8()
+            n += 1
+            y /= 10
+        }
+    }
+    let i = n
+    while i > 0 {
+        i -= 1
+        out.push_byte(buf[i])
+    }
+}
+
+fn pow10(n: u32) -> u64 {
+    let r: u64 = 1
+    for _ in 0..n {
+        r *= 10
+    }
+    r
+}
+
+/// Parse fixed-decimal float with exactly `d` fractional digits, canonical form.
+pub fn parse_float_fixed(s: [u8], d: u32) -> Option<i64> {
+    let n = s.len()
+    if n < 3 {
+        return .None
+    }
+    let neg = s[0] == '-'
+    let start: u64 = if neg { 1 } else { 0 }
+    let dot = std.bytes.find_byte(s, start, n, '.')
+    if dot >= n {
+        return .None
+    }
+    let ilen = dot - start
+    if ilen == 0 {
+        return .None
+    }
+    if ilen > 1 && s[start] == '0' {
+        return .None
+    }
+    let flen = n - dot - 1
+    if flen != d.to_u64() {
+        return .None
+    }
+    let ip: u64 = 0
+    for i in start..dot {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        if ip > 92_233_720_368_547_758 {
+            return .None
+        }
+        ip = ip * 10 + (c - '0').to_u64()
+    }
+    let fp: u64 = 0
+    for i in dot + 1..n {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        fp = fp * 10 + (c - '0').to_u64()
+    }
+    let scale = pow10(d)
+    let mag = ip * scale + fp
+    if neg {
+        if mag == 0 {
+            return .None
+        }
+        .Some(-(mag.to_i64()))
+    } else {
+        .Some(mag.to_i64())
+    }
+}
+
+pub fn append_float_fixed(mut out: std.bytes.Bytes, v: i64, d: u32) {
+    if v < 0 {
+        out.push_byte('-')
+    }
+    let mag: u64 = if v < 0 { (-v).to_u64() } else { v.to_u64() }
+    let scale = pow10(d)
+    append_i64(mut out, (mag / scale).to_i64())
+    out.push_byte('.')
+    let frac = mag % scale
+    let buf: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for j in 0..d.to_u64() {
+        buf[j] = (48u64 + (frac / pow10(d - 1 - j.to_u32())) % 10).to_u8()
+    }
+    for j in 0..d.to_u64() {
+        out.push_byte(buf[j])
+    }
+}
+
+// ---------- byte-string dictionary ----------
+
+pub struct Dict {
+    pub blob: std.bytes.Bytes,
+    pub off: Vec<u32>,
+    pub len: Vec<u32>,
+    pub hash: Vec<u64>,
+    pub table: Vec<u32>,
+    pub cap: u64,
+}
+
+pub fn Dict.new() -> Dict {
+    let cap: u64 = 64
+    Dict {
+        blob: std.bytes.Bytes.with_capacity(256),
+        off: Vec.new(),
+        len: Vec.new(),
+        hash: Vec.new(),
+        table: Vec.filled<u32>(cap, NO_ID),
+        cap: cap,
+    }
+}
+
+pub fn Dict.len(d: Dict) -> u64 {
+    d.off.len()
+}
+
+pub fn Dict.get(d: Dict, id: u32) -> [u8] {
+    let o = d.off[id].to_u64()
+    d.blob.view_of()[o..o + d.len[id].to_u64()]
+}
+
+pub fn Dict.find(d: Dict, s: [u8]) -> Option<u32> {
+    let h = ontzip.bed.codec.xxh64_default(s)
+    let mask = d.cap - 1
+    let slot = h & mask
+    let probe = slot
+    loop {
+        let e = d.table[probe]
+        if e == NO_ID {
+            return .None
+        }
+        if d.hash[e] == h && d.len[e].to_u64() == s.len() {
+            let o = d.off[e].to_u64()
+            if std.bytes.eq(d.blob.view_of()[o..o + s.len()], s) {
+                return .Some(e)
+            }
+        }
+        probe = (probe + 1) & mask
+    }
+}
+
+priv fn dict_rehash(mut d: Dict) {
+    let new_cap = d.cap * 2
+    let mask = new_cap - 1
+    let nt = Vec.filled<u32>(new_cap, NO_ID)
+    for i in 0..d.off.len() {
+        let h = d.hash[i]
+        let slot = h & mask
+        let probe = slot
+        loop {
+            if nt[probe] == NO_ID {
+                nt[probe] = i.to_u32()
+                break
+            }
+            probe = (probe + 1) & mask
+        }
+    }
+    d.table = nt
+    d.cap = new_cap
+}
+
+pub fn Dict.add(mut d: Dict, s: [u8]) -> u32 {
+    let id = d.off.len().to_u32()
+    let h = ontzip.bed.codec.xxh64_default(s)
+    d.off.push(d.blob.len().to_u32())
+    d.len.push(s.len().to_u32())
+    d.hash.push(h)
+    d.blob.push_bytes(s)
+    if d.off.len() * 2 >= d.cap {
+        dict_rehash(mut d)
+    } else {
+        let mask = d.cap - 1
+        let slot = h & mask
+        let probe = slot
+        loop {
+            if d.table[probe] == NO_ID {
+                d.table[probe] = id
+                break
+            }
+            probe = (probe + 1) & mask
+        }
+    }
+    id
+}
+
+// ---------- raw string model (length + order-1 byte tree) ----------
+
+pub struct StrModel {
+    pub len_tree: ontzip.vcf.rans.TreeModel,
+    pub byte_tree: ontzip.vcf.rans.TreeModel,
+}
+
+pub fn StrModel.new() -> StrModel {
+    StrModel {
+        len_tree: ontzip.vcf.rans.TreeModel.new(1, 8, COUNT_LIMIT),
+        byte_tree: ontzip.vcf.rans.TreeModel.new(64, 8, COUNT_LIMIT),
+    }
+}
+
+pub fn StrModel.enc(mut sm: StrModel, mut e: ontzip.vcf.rans.RangeEnc, recip: [u32], v: [u8]) {
+    if v.len() < 255 {
+        sm.len_tree.enc(mut e, recip, 0, v.len().to_u32())
+    } else {
+        sm.len_tree.enc(mut e, recip, 0, 255)
+        e.encode_raw_bits(v.len(), 32)
+    }
+    let prev: u8 = 0
+    for i in 0..v.len() {
+        let b = v[i]
+        sm.byte_tree.enc(mut e, recip, (prev & 63).to_u64(), b.to_u32())
+        prev = b
+    }
+}
+
+pub fn StrModel.dec_into(mut sm: StrModel, mut d: ontzip.vcf.rans.RangeDec, recip: [u32], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    let l = sm.len_tree.dec(mut d, recip, 0)
+    let n: u64 = if l == 255 { d.decode_raw_bits(32) } else { l.to_u64() }
+    if n > d.budget {
+        fail .Invalid { reason: "bed string length" }
+    }
+    d.budget -= n
+    let prev: u8 = 0
+    for _ in 0..n {
+        let b = sm.byte_tree.dec(mut d, recip, (prev & 63).to_u64()).to_u8()
+        out.push_byte(b)
+        prev = b
+    }
+}
+
+// ---------- column state ----------
+
+pub struct ColState {
+    pub kind: u8,
+    pub rule: u8,
+    pub src_col: u8,
+    pub dec_digits: u8,
+    pub nbits: u32,
+    pub dict: Dict,
+    pub same_bit: ontzip.vcf.rans.BitModel,
+    pub tree: ontzip.vcf.rans.TreeModel,
+    pub bucket_tree: ontzip.vcf.rans.TreeModel,
+    pub extra: ontzip.vcf.rans.BitModel,
+    pub str_model: StrModel,
+    pub base_tree: ontzip.vcf.rans.TreeModel,
+    pub prev: u32,
+    pub prev2: u32,
+    pub prev_bucket: u32,
+    pub prev2_bucket: u32,
+    pub prev_val: i64,
+    pub prev_len_bucket: u32,
+    pub prev2_len_bucket: u32,
+    pub hist0: u32,
+    pub hist1: u32,
+    pub hist2: u32,
+    pub hist3: u32,
+    pub hist_n: u32,
+    pub prev_pos: i64,
+}
+
+pub fn ColState.empty() -> ColState {
+    ColState {
+        kind: K_STRING,
+        rule: D_NONE,
+        src_col: 0,
+        dec_digits: 0,
+        nbits: 0,
+        dict: Dict.new(),
+        same_bit: ontzip.vcf.rans.BitModel.empty(),
+        tree: ontzip.vcf.rans.TreeModel.empty(),
+        bucket_tree: ontzip.vcf.rans.TreeModel.empty(),
+        extra: ontzip.vcf.rans.BitModel.empty(),
+        str_model: StrModel.new(),
+        base_tree: ontzip.vcf.rans.TreeModel.empty(),
+        prev: 0,
+        prev2: 0,
+        prev_bucket: 0,
+        prev2_bucket: 0,
+        prev_val: 0,
+        prev_len_bucket: 0,
+        prev2_len_bucket: 0,
+        hist0: 0,
+        hist1: 0,
+        hist2: 0,
+        hist3: 0,
+        hist_n: 0,
+        prev_pos: 0,
+    }
+}
+
+/// Initialize models for a column kind. Does not touch `dict`.
+pub fn ColState.init(mut c: ColState, kind: u8, nbits: u32, dec_digits: u8) {
+    c.kind = kind
+    c.nbits = nbits
+    c.dec_digits = dec_digits
+    if kind == K_CHROM {
+        c.same_bit.init(1, COUNT_LIMIT)
+        c.tree.init(64, nbits, COUNT_LIMIT)
+    } else if kind == K_START {
+        c.bucket_tree.init(256, 6, COUNT_LIMIT)
+        c.extra.init(1024, COUNT_LIMIT)
+    } else if kind == K_END {
+        c.bucket_tree.init(128, 6, COUNT_LIMIT)
+        c.extra.init(1024, COUNT_LIMIT)
+    } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
+        c.bucket_tree.init(64, 6, COUNT_LIMIT)
+        c.extra.init(1024, COUNT_LIMIT)
+    } else if kind == K_INT_SMALL {
+        c.tree.init(16, 6, COUNT_LIMIT)
+    } else if kind == K_INT_SMALL8 {
+        c.tree.init(16, 8, COUNT_LIMIT)
+    } else if kind == K_DICT {
+        c.tree.init(64, nbits, COUNT_LIMIT)
+    } else if kind == K_DNA {
+        c.bucket_tree.init(64, 6, COUNT_LIMIT)
+        c.extra.init(1024, COUNT_LIMIT)
+        c.base_tree.init(36, 3, COUNT_LIMIT)
+    }
+}
+
+pub fn dna_code(b: u8) -> u8 {
+    if b == 'A' {
+        0
+    } else if b == 'C' {
+        1
+    } else if b == 'G' {
+        2
+    } else if b == 'T' {
+        3
+    } else {
+        4
+    }
+}
+
+pub fn dna_char(c: u8) -> u8 {
+    if c == 0 {
+        'A'
+    } else if c == 1 {
+        'C'
+    } else if c == 2 {
+        'G'
+    } else if c == 3 {
+        'T'
+    } else {
+        'N'
+    }
+}
+
+pub fn is_dna_bytes(v: [u8]) -> bool {
+    if v.len() == 0 {
+        return false
+    }
+    for i in 0..v.len() {
+        let b = v[i]
+        if b != 'A' && b != 'C' && b != 'G' && b != 'T' && b != 'N' {
+            return false
+        }
+    }
+    true
+}
+
+// ---------- line splitting ----------
+
+pub fn is_header_line(line: [u8]) -> bool {
+    if line.len() == 0 {
+        return false
+    }
+    if line[0] == '#' {
+        return true
+    }
+    if line.len() >= 5 && std.bytes.eq(line[0..5], b"track") {
+        if line.len() == 5 || line[5] == ' ' || line[5] == '\t' {
+            return true
+        }
+    }
+    if line.len() >= 7 && std.bytes.eq(line[0..7], b"browser") {
+        if line.len() == 7 || line[7] == ' ' || line[7] == '\t' {
+            return true
+        }
+    }
+    false
+}
+
+/// Split a line on tabs into off/len vectors. Returns column count.
+pub fn split_cols(line: [u8], mut off: Vec<u32>, mut len: Vec<u32>) -> u64 {
+    off.clear()
+    len.clear()
+    let n = line.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= n {
+        if i == n || line[i] == '\t' {
+            off.push(start.to_u32())
+            len.push((i - start).to_u32())
+            start = i + 1
+        }
+        i += 1
+    }
+    off.len()
+}
+
+// ---------- derived rule matching ----------
+
+priv fn match_name_rule(rule: u8, chrom: [u8], start: i64, end: i64, mut tmp: std.bytes.Bytes, v: [u8]) -> bool {
+    tmp.clear()
+    tmp.push_bytes(chrom)
+    if rule == D_NAME_P1 {
+        tmp.push_byte(':')
+        append_i64(mut tmp, start + 1)
+        tmp.push_byte('-')
+        append_i64(mut tmp, end)
+    } else if rule == D_NAME {
+        tmp.push_byte(':')
+        append_i64(mut tmp, start)
+        tmp.push_byte('-')
+        append_i64(mut tmp, end)
+    } else {
+        tmp.push_byte('_')
+        append_i64(mut tmp, start)
+        tmp.push_byte('_')
+        append_i64(mut tmp, end)
+    }
+    std.bytes.eq(tmp.view_of(), v)
+}
+
+priv fn rule_matches(rule: u8, src: u8, j: u64, line: [u8], off: Vec<u32>, len: Vec<u32>, chrom: [u8], start: i64, end: i64, mut tmp: std.bytes.Bytes) -> bool {
+    let o = off[j].to_u64()
+    let l = len[j].to_u64()
+    let v = line[o..o + l]
+    if rule == D_START {
+        match parse_i64_canon(v) {
+            .Some(x) => x == start,
+            .None => false,
+        }
+    } else if rule == D_END {
+        match parse_i64_canon(v) {
+            .Some(x) => x == end,
+            .None => false,
+        }
+    } else if rule == D_CHROM {
+        std.bytes.eq(v, chrom)
+    } else if rule == D_NAME_P1 || rule == D_NAME || rule == D_NAME_US {
+        match_name_rule(rule, chrom, start, end, mut tmp, v)
+    } else if rule == D_START_P1 {
+        match parse_i64_canon(v) {
+            .Some(x) => x == start + 1,
+            .None => false,
+        }
+    } else if rule == D_END_M1 {
+        match parse_i64_canon(v) {
+            .Some(x) => x == end - 1,
+            .None => false,
+        }
+    } else if rule == D_COPY_COL {
+        let so = off[src.to_u64()].to_u64()
+        let sl = len[src.to_u64()].to_u64()
+        std.bytes.eq(v, line[so..so + sl])
+    } else if rule == D_END_LEN_COL {
+        let sl = len[src.to_u64()].to_u64()
+        end == start + sl.to_i64()
+    } else {
+        false
+    }
+}
+
+priv fn rule_mask(j: u64, line: [u8], off: Vec<u32>, len: Vec<u32>, chrom: [u8], start: i64, end: i64, mut tmp: std.bytes.Bytes) -> u32 {
+    let m: u32 = 0
+    if rule_matches(D_START, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_START.to_u32()
+    }
+    if rule_matches(D_END, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_END.to_u32()
+    }
+    if rule_matches(D_CHROM, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_CHROM.to_u32()
+    }
+    if rule_matches(D_NAME_P1, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_NAME_P1.to_u32()
+    }
+    if rule_matches(D_NAME, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_NAME.to_u32()
+    }
+    if rule_matches(D_NAME_US, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_NAME_US.to_u32()
+    }
+    if rule_matches(D_START_P1, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_START_P1.to_u32()
+    }
+    if rule_matches(D_END_M1, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_END_M1.to_u32()
+    }
+    m
+}
+
+priv fn pick_rule(mask: u32) -> u8 {
+    if (mask & (1u32 << D_START.to_u32())) != 0 {
+        return D_START
+    }
+    if (mask & (1u32 << D_END.to_u32())) != 0 {
+        return D_END
+    }
+    if (mask & (1u32 << D_CHROM.to_u32())) != 0 {
+        return D_CHROM
+    }
+    if (mask & (1u32 << D_NAME_P1.to_u32())) != 0 {
+        return D_NAME_P1
+    }
+    if (mask & (1u32 << D_NAME.to_u32())) != 0 {
+        return D_NAME
+    }
+    if (mask & (1u32 << D_NAME_US.to_u32())) != 0 {
+        return D_NAME_US
+    }
+    if (mask & (1u32 << D_START_P1.to_u32())) != 0 {
+        return D_START_P1
+    }
+    if (mask & (1u32 << D_END_M1.to_u32())) != 0 {
+        return D_END_M1
+    }
+    D_NONE
+}
+
+priv fn lowest_bit(mask: u32) -> u8 {
+    let i: u32 = 0
+    while i < 32 {
+        if (mask & (1u32 << i)) != 0 {
+            return i.to_u8()
+        }
+        i += 1
+    }
+    0
+}
+
+// ---------- block encode ----------
+
+pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let out = std.bytes.Bytes.with_capacity(raw.len() / 4 + 4096)
+    out.push_bytes(b"BEDZ")
+    out.push_byte(VERSION)
+    let flags_pos = out.len()
+    out.push_byte(0)
+    let raw_len = raw.len()
+    if raw_len > MAX_RAW_LEN {
+        fail .TooLarge
+    }
+    let trailing_nl = raw_len > 0 && raw[raw_len - 1] == '\n'
+    let first_nl = std.bytes.find_byte(raw, 0, raw_len, '\n')
+    let crlf = first_nl < raw_len && first_nl > 0 && raw[first_nl - 1] == '\r'
+    let n_lines: u64 = 0
+    let n_header: u64 = 0
+    let header_end: u64 = 0
+    let pos: u64 = 0
+    let in_header = true
+    while pos < raw_len {
+        let nl = std.bytes.find_byte(raw, pos, raw_len, '\n')
+        let line_end = if nl < raw_len { nl } else { raw_len }
+        let le = line_end
+        if crlf && le > pos && raw[le - 1] == '\r' {
+            le -= 1
+        }
+        let line = raw[pos..le]
+        if in_header && is_header_line(line) {
+            n_header += 1
+            header_end = if nl < raw_len { nl + 1 } else { raw_len }
+        } else {
+            in_header = false
+        }
+        n_lines += 1
+        pos = if nl < raw_len { nl + 1 } else { raw_len }
+    }
+    let n_data = n_lines - n_header
+    let header_raw = raw[0..header_end]
+    let header_comp = if header_raw.len() == 0 { std.bytes.Bytes.with_capacity(0) } else { ontzip.bam.zstd.compress_bytes(header_raw, 19) }
+    out.push_u32_le(n_header.to_u32())
+    out.push_u32_le(header_raw.len().to_u32())
+    out.push_u32_le(header_comp.len().to_u32())
+    out.push_bytes(header_comp.view_of())
+    out.push_u64_le(n_data)
+    out.push_u64_le(raw_len)
+    let fl: u8 = 0
+    if n_header > 0 {
+        fl |= FLAG_HAS_HEADER
+    }
+    if crlf {
+        fl |= FLAG_CRLF
+    }
+    if trailing_nl {
+        fl |= FLAG_TRAILING_NL
+    }
+    if n_data == 0 {
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        let fb = out.slice_mut(flags_pos, flags_pos + 1)
+        fb[0] = fl
+        return out
+    }
+    let dpos = header_end
+    let dnl = std.bytes.find_byte(raw, dpos, raw_len, '\n')
+    let dend = if dnl < raw_len { dnl } else { raw_len }
+    let dle = dend
+    if crlf && dle > dpos && raw[dle - 1] == '\r' {
+        dle -= 1
+    }
+    let off = Vec.new()
+    let len = Vec.new()
+    let n_cols = split_cols(raw[dpos..dle], mut off, mut len)
+    if n_cols < 3 || n_cols > MAX_COLS {
+        return encode_raw_block(raw, n_header, header_raw, header_comp, fl, raw_len)
+    }
+    let cols = Vec.new()
+    for _ in 0..n_cols {
+        cols.push(ColState.empty())
+    }
+    let is_int = Vec.filled<u8>(n_cols, 1)
+    let is_float = Vec.filled<u8>(n_cols, 0)
+    let float_d = Vec.filled<u8>(n_cols, 0)
+    let dict_ok = Vec.filled<u8>(n_cols, 1)
+    let is_dna = Vec.filled<u8>(n_cols, 0)
+    let dna_seen = Vec.filled<u8>(n_cols, 0)
+    let min_v = Vec.filled<i64>(n_cols, 0)
+    let max_v = Vec.filled<i64>(n_cols, 0)
+    let cand_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
+    let cand_rule = Vec.filled<u8>(n_cols, D_NONE)
+    let cand_src = Vec.filled<u8>(n_cols, 0)
+    let cand_locked = Vec.filled<u8>(n_cols, 0)
+    let cand_dead = Vec.filled<u8>(n_cols, 0)
+    let copy_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
+    let end_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
+    let end_rule = Vec.filled<u8>(n_cols, D_NONE)
+    let end_src = Vec.filled<u8>(n_cols, 0)
+    let end_src_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
+    let end_locked = Vec.filled<u8>(n_cols, 0)
+    let end_dead = Vec.filled<u8>(n_cols, 0)
+    let tmp = std.bytes.Bytes.with_capacity(128)
+    let n_regular: u64 = 0
+    let n_seen: u64 = 0
+    let bad_start = false
+    let bad_end = false
+    let bad_crlf = false
+    let pos2 = header_end
+    while pos2 < raw_len {
+        let nl = std.bytes.find_byte(raw, pos2, raw_len, '\n')
+        let line_end = if nl < raw_len { nl } else { raw_len }
+        let le = line_end
+        if crlf {
+            if le > pos2 && raw[le - 1] == '\r' {
+                le -= 1
+            } else {
+                bad_crlf = true
+            }
+        }
+        let line = raw[pos2..le]
+        pos2 = if nl < raw_len { nl + 1 } else { raw_len }
+        let nc = split_cols(line, mut off, mut len)
+        if nc != n_cols {
+            continue
+        }
+        n_regular += 1
+        let chrom = line[off[0].to_u64()..off[0].to_u64() + len[0].to_u64()]
+        match cols[0].dict.find(chrom) {
+            .Some(_) => {},
+            .None => {
+                if cols[0].dict.len() < 4096 {
+                    cols[0].dict.add(chrom)
+                }
+            },
+        }
+        let start = parse_i64(line[off[1].to_u64()..off[1].to_u64() + len[1].to_u64()]) ?? { bad_start = true; 0 }
+        let end = parse_i64(line[off[2].to_u64()..off[2].to_u64() + len[2].to_u64()]) ?? { bad_end = true; 0 }
+        if bad_start || bad_end {
+            break
+        }
+        if end_locked[2] == 0 {
+            let m: u32 = 0
+            if end == start + 1 {
+                m |= 1u32 << D_START_P1.to_u32()
+            }
+            let em: u32 = 0
+            for k in 3..n_cols {
+                if end == start + len[k].to_u64().to_i64() {
+                    em |= 1u32 << k.to_u32()
+                }
+            }
+            end_src_mask[2] &= em
+            if (em != 0) {
+                m |= 1u32 << D_END_LEN_COL.to_u32()
+            }
+            end_mask[2] &= m
+            if n_seen == 63 {
+                if (end_mask[2] & (1u32 << D_START_P1.to_u32())) != 0 {
+                    end_rule[2] = D_START_P1
+                } else if (end_mask[2] & (1u32 << D_END_LEN_COL.to_u32())) != 0 {
+                    end_rule[2] = D_END_LEN_COL
+                    end_src[2] = lowest_bit(end_src_mask[2])
+                } else {
+                    end_rule[2] = D_NONE
+                }
+                end_locked[2] = 1
+            }
+        } else if end_dead[2] == 0 && end_rule[2] != D_NONE {
+            if end_rule[2] == D_START_P1 {
+                if end != start + 1 {
+                    end_dead[2] = 1
+                    end_rule[2] = D_NONE
+                }
+            } else if end_rule[2] == D_END_LEN_COL {
+                let k = end_src[2].to_u64()
+                if end != start + len[k].to_u64().to_i64() {
+                    end_dead[2] = 1
+                    end_rule[2] = D_NONE
+                }
+            }
+        }
+        for j in 3..n_cols {
+            let o = off[j].to_u64()
+            let l = len[j].to_u64()
+            let v = line[o..o + l]
+            if cand_locked[j] == 0 {
+                let m = rule_mask(j, line, off, len, chrom, start, end, mut tmp)
+                cand_mask[j] &= m
+                let cm: u32 = 0
+                for k in 3..j {
+                    let so = off[k].to_u64()
+                    let sl = len[k].to_u64()
+                    if std.bytes.eq(v, line[so..so + sl]) {
+                        cm |= 1u32 << k.to_u32()
+                    }
+                }
+                copy_mask[j] &= cm
+                if n_seen == 63 {
+                    let r = pick_rule(cand_mask[j])
+                    if r == D_NONE && copy_mask[j] != 0 {
+                        cand_rule[j] = D_COPY_COL
+                        cand_src[j] = lowest_bit(copy_mask[j])
+                    } else {
+                        cand_rule[j] = r
+                    }
+                    cand_locked[j] = 1
+                }
+            } else if cand_dead[j] == 0 && cand_rule[j] != D_NONE {
+                if !rule_matches(cand_rule[j], cand_src[j], j, line, off, len, chrom, start, end, mut tmp) {
+                    cand_dead[j] = 1
+                    cand_rule[j] = D_NONE
+                }
+            }
+            if is_int[j] == 1 {
+                match parse_i64_canon(v) {
+                    .Some(x) => {
+                        if n_regular == 1 {
+                            min_v[j] = x
+                            max_v[j] = x
+                        } else {
+                            if x < min_v[j] {
+                                min_v[j] = x
+                            }
+                            if x > max_v[j] {
+                                max_v[j] = x
+                            }
+                        }
+                    },
+                    .None => {
+                        is_int[j] = 0
+                    },
+                }
+            }
+            if is_int[j] == 0 && is_float[j] == 0 && float_d[j] == 0 {
+                let dot = std.bytes.find_byte(v, 0, v.len(), '.')
+                if dot < v.len() && v.len() - dot - 1 >= 1 && v.len() - dot - 1 <= 6 {
+                    let d = (v.len() - dot - 1).to_u32()
+                    if parse_float_fixed(v, d) != .None {
+                        is_float[j] = 1
+                        float_d[j] = d.to_u8()
+                    }
+                }
+            } else if is_float[j] == 1 {
+                if parse_float_fixed(v, float_d[j].to_u32()) == .None {
+                    is_float[j] = 0
+                    float_d[j] = 0
+                }
+            }
+            if dict_ok[j] == 1 {
+                match cols[j].dict.find(v) {
+                    .Some(_) => {},
+                    .None => {
+                        if cols[j].dict.len() < 1024 {
+                            cols[j].dict.add(v)
+                        } else {
+                            dict_ok[j] = 0
+                        }
+                    },
+                }
+            }
+            if dna_seen[j] == 0 {
+                dna_seen[j] = 1
+                if is_dna_bytes(v) {
+                    is_dna[j] = 1
+                }
+            } else if is_dna[j] == 1 {
+                if !is_dna_bytes(v) {
+                    is_dna[j] = 0
+                }
+            }
+        }
+        n_seen += 1
+    }
+    if bad_start || bad_end || bad_crlf {
+        return encode_raw_block(raw, n_header, header_raw, header_comp, fl, raw_len)
+    }
+    if n_seen < 64 {
+        if end_locked[2] == 0 {
+            if (end_mask[2] & (1u32 << D_START_P1.to_u32())) != 0 {
+                end_rule[2] = D_START_P1
+            } else if (end_mask[2] & (1u32 << D_END_LEN_COL.to_u32())) != 0 {
+                end_rule[2] = D_END_LEN_COL
+                end_src[2] = lowest_bit(end_src_mask[2])
+            } else {
+                end_rule[2] = D_NONE
+            }
+            end_locked[2] = 1
+        }
+        for j in 3..n_cols {
+            if cand_locked[j] == 0 {
+                let r = pick_rule(cand_mask[j])
+                if r == D_NONE && copy_mask[j] != 0 {
+                    cand_rule[j] = D_COPY_COL
+                    cand_src[j] = lowest_bit(copy_mask[j])
+                } else {
+                    cand_rule[j] = r
+                }
+                cand_locked[j] = 1
+            }
+        }
+    }
+    // finalize kinds
+    let chrom_nbits = bit_length(if cols[0].dict.len() > 0 { cols[0].dict.len() - 1 } else { 0 })
+    if cols[0].dict.len() <= 4096 {
+        cols[0].init(K_CHROM, chrom_nbits, 0)
+    } else {
+        cols[0].init(K_STRING, 0, 0)
+    }
+    cols[1].init(K_START, 0, 0)
+    if end_rule[2] != D_NONE {
+        cols[2].init(K_DERIVED, 0, 0)
+        cols[2].rule = end_rule[2]
+        cols[2].src_col = end_src[2]
+    } else {
+        cols[2].init(K_END, 0, 0)
+    }
+    for j in 3..n_cols {
+        if cand_rule[j] != D_NONE {
+            cols[j].init(K_DERIVED, 0, 0)
+            cols[j].rule = cand_rule[j]
+            cols[j].src_col = cand_src[j]
+        } else if dict_ok[j] == 1 && cols[j].dict.len() > 0 && cols[j].dict.len() <= 1024 && cols[j].dict.len() * 4 <= n_regular {
+            let nb = bit_length(cols[j].dict.len() - 1)
+            cols[j].init(K_DICT, nb, 0)
+        } else if is_int[j] == 1 {
+            if min_v[j] >= 0 && max_v[j] <= 63 {
+                cols[j].init(K_INT_SMALL, 0, 0)
+            } else if min_v[j] >= 0 && max_v[j] <= 255 {
+                cols[j].init(K_INT_SMALL8, 0, 0)
+            } else {
+                cols[j].init(K_INT_DELTA, 0, 0)
+            }
+        } else if is_float[j] == 1 {
+            cols[j].init(K_FLOAT_FIXED, 0, float_d[j])
+        } else if is_dna[j] == 1 {
+            cols[j].init(K_DNA, 0, 0)
+        } else {
+            cols[j].init(K_STRING, 0, 0)
+        }
+    }
+    let last_dna: u8 = 0
+    for j in 3..n_cols {
+        if cols[j].kind == K_DNA {
+            if last_dna != 0 {
+                cols[j].src_col = last_dna
+            }
+            last_dna = j.to_u8()
+        }
+    }
+    if cols[2].kind == K_DERIVED && cols[2].rule == D_END_LEN_COL {
+        let k = cols[2].src_col.to_u64()
+        if cols[k].kind == K_DERIVED {
+            let r = cols[k].rule
+            if r == D_END || r == D_END_M1 || r == D_NAME_P1 || r == D_NAME || r == D_NAME_US {
+                cols[2].init(K_END, 0, 0)
+                cols[2].rule = D_NONE
+            } else if r == D_COPY_COL && cols[k].src_col.to_u64() >= 3 && cols[k].src_col.to_u64() < k {
+                cols[2].init(K_END, 0, 0)
+                cols[2].rule = D_NONE
+            }
+        }
+    }
+    let order = Vec.new()
+    order.push(0)
+    order.push(1)
+    if cols[2].kind == K_DERIVED && cols[2].rule == D_END_LEN_COL {
+        let k = cols[2].src_col.to_u64()
+        order.push(k)
+        order.push(2)
+        for j in 3..n_cols {
+            if j != k {
+                order.push(j)
+            }
+        }
+    } else {
+        order.push(2)
+        for j in 3..n_cols {
+            order.push(j)
+        }
+    }
+    out.push_u32_le(n_cols.to_u32())
+    for j in 0..n_cols {
+        out.push_byte(cols[j].kind)
+        out.push_byte(cols[j].rule)
+        out.push_byte(cols[j].src_col)
+        out.push_byte(cols[j].dec_digits)
+        if cols[j].kind == K_CHROM || cols[j].kind == K_DICT {
+            let dl = cols[j].dict.len()
+            out.push_u32_le(dl.to_u32())
+            for i in 0..dl {
+                let s = cols[j].dict.get(i.to_u32())
+                out.push_u16_le(s.len().to_u16())
+                out.push_bytes(s)
+            }
+        }
+    }
+    let e = ontzip.vcf.rans.RangeEnc.new()
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let raw_model = StrModel.new()
+    let line_reg = ontzip.vcf.rans.BitModel.new(1, COUNT_LIMIT)
+    let pos3 = header_end
+    let cur_start: i64 = 0
+    cols[0].prev = NO_ID
+    while pos3 < raw_len {
+        let nl = std.bytes.find_byte(raw, pos3, raw_len, '\n')
+        let line_end = if nl < raw_len { nl } else { raw_len }
+        let le = line_end
+        if crlf && le > pos3 && raw[le - 1] == '\r' {
+            le -= 1
+        }
+        let line = raw[pos3..le]
+        pos3 = if nl < raw_len { nl + 1 } else { raw_len }
+        let nc = split_cols(line, mut off, mut len)
+        e.cat = CAT_LINE_REG
+        if nc != n_cols {
+            line_reg.enc(mut e, recip, 0, 0)
+            e.cat = CAT_RAW_LINE
+            raw_model.enc(mut e, recip, line)
+            continue
+        }
+        line_reg.enc(mut e, recip, 0, 1)
+        let chrom = line[off[0].to_u64()..off[0].to_u64() + len[0].to_u64()]
+        let cid = cols[0].dict.find(chrom) ?? { fail .Invalid { reason: "bed chrom dict" } }
+        let changed: u32 = if cols[0].prev != NO_ID && cid == cols[0].prev { 0 } else { 1 }
+        for oi in 0..order.len() {
+            let j = order[oi]
+            let kind = cols[j].kind
+            if kind == K_CHROM {
+                e.cat = CAT_CHROM
+                let same = cid == cols[j].prev
+                cols[j].same_bit.enc(mut e, recip, 0, if same { 1 } else { 0 })
+                if !same {
+                    cols[j].tree.enc(mut e, recip, std.num.min(cols[j].prev, 63).to_u64(), cid)
+                }
+                cols[j].prev = cid
+            } else if kind == K_START {
+                e.cat = CAT_START
+                let v = parse_i64(line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]) ?? { fail .Invalid { reason: "bed start" } }
+                cur_start = v
+                let delta = if changed == 1 { v } else { v - cols[j].prev_pos }
+                cols[j].prev_pos = v
+                let u = zigzag(delta)
+                let bucket = bit_length(u)
+                if bucket > 63 {
+                    fail .Invalid { reason: "bed start bucket" }
+                }
+                let hsum = cols[j].hist0 + cols[j].hist1 + cols[j].hist2 + cols[j].hist3
+                let hdiv = if cols[j].hist_n == 0 { 1 } else { cols[j].hist_n }
+                let avg = std.num.min(hsum / hdiv, 15)
+                let ctx = ((std.num.min(cols[j].prev_bucket, 7) * 16 + avg) * 2 + changed).to_u64()
+                cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
+                if bucket >= 2 {
+                    let extra = u - (1u64 << (bucket - 1))
+                    let eb = bucket - 1
+                    for i in 0..eb {
+                        let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+                        cols[j].extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
+                    }
+                }
+                cols[j].prev_bucket = bucket
+                cols[j].hist0 = cols[j].hist1
+                cols[j].hist1 = cols[j].hist2
+                cols[j].hist2 = cols[j].hist3
+                cols[j].hist3 = bucket
+                if cols[j].hist_n < 4 {
+                    cols[j].hist_n += 1
+                }
+            } else if kind == K_END {
+                e.cat = CAT_END
+                let v = parse_i64(line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]) ?? { fail .Invalid { reason: "bed end" } }
+                let length = v - cur_start
+                let u = zigzag(length)
+                let bucket = bit_length(u)
+                if bucket > 63 {
+                    fail .Invalid { reason: "bed end bucket" }
+                }
+                let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed).to_u64()
+                cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
+                if bucket >= 2 {
+                    let extra = u - (1u64 << (bucket - 1))
+                    let eb = bucket - 1
+                    for i in 0..eb {
+                        let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+                        cols[j].extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
+                    }
+                }
+                cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                cols[j].prev_len_bucket = bucket
+            } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
+                e.cat = if kind == K_FLOAT_FIXED { CAT_FLOAT } else { CAT_INT }
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                let v = if kind == K_FLOAT_FIXED {
+                    parse_float_fixed(s, cols[j].dec_digits.to_u32()) ?? { fail .Invalid { reason: "bed float" } }
+                } else {
+                    parse_i64(s) ?? { fail .Invalid { reason: "bed int" } }
+                }
+                let delta = v - cols[j].prev_val
+                cols[j].prev_val = v
+                let u = zigzag(delta)
+                let bucket = bit_length(u)
+                if bucket > 63 {
+                    fail .Invalid { reason: "bed int bucket" }
+                }
+                let ctx = (std.num.min(cols[j].prev_bucket, 7) * 8 + std.num.min(cols[j].prev2_bucket, 7)).to_u64()
+                cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
+                if bucket >= 2 {
+                    let extra = u - (1u64 << (bucket - 1))
+                    let eb = bucket - 1
+                    for i in 0..eb {
+                        let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+                        cols[j].extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
+                    }
+                }
+                cols[j].prev2_bucket = cols[j].prev_bucket
+                cols[j].prev_bucket = bucket
+            } else if kind == K_INT_SMALL || kind == K_INT_SMALL8 {
+                e.cat = CAT_INT
+                let v = parse_i64(line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]) ?? { fail .Invalid { reason: "bed small int" } }
+                cols[j].tree.enc(mut e, recip, (cols[j].prev_val & 15).to_u64(), v.to_u32())
+                cols[j].prev_val = v
+            } else if kind == K_DICT {
+                e.cat = CAT_DICT
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                let id = cols[j].dict.find(s) ?? { fail .Invalid { reason: "bed dict" } }
+                cols[j].tree.enc(mut e, recip, std.num.min(cols[j].prev, 63).to_u64(), id)
+                cols[j].prev2 = cols[j].prev
+                cols[j].prev = id
+            } else if kind == K_DERIVED {
+            } else if kind == K_DNA {
+                e.cat = CAT_DNA
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                let u = zigzag(s.len().to_i64())
+                let bucket = bit_length(u)
+                let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)).to_u64()
+                cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
+                if bucket >= 2 {
+                    let extra = u - (1u64 << (bucket - 1))
+                    let eb = bucket - 1
+                    for i in 0..eb {
+                        let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+                        cols[j].extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
+                    }
+                }
+                cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                cols[j].prev_len_bucket = bucket
+                let prevb: u8 = 5
+                let rc = cols[j].src_col.to_u64()
+                let rv: [u8] = if rc != 0 {
+                    let ro = off[rc].to_u64()
+                    let rl = len[rc].to_u64()
+                    line[ro..ro + rl]
+                } else {
+                    b""
+                }
+                for i in 0..s.len() {
+                    let code = dna_code(s[i])
+                    let refb: u8 = if i < rv.len() { dna_code(rv[i]) } else { 5 }
+                    cols[j].base_tree.enc(mut e, recip, (prevb * 6 + refb).to_u64(), code.to_u32())
+                    prevb = code
+                }
+            } else {
+                e.cat = CAT_STRING
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                cols[j].str_model.enc(mut e, recip, s)
+            }
+        }
+    }
+    let rans = e.finish()
+    out.push_u32_le(rans.len().to_u32())
+    out.push_bytes(rans.view_of())
+    let fb = out.slice_mut(flags_pos, flags_pos + 1)
+    fb[0] = fl
+    for i in 0..12 {
+        cost[i] = e.cost[i]
+    }
+    cost[CAT_HEADER] = header_comp.len() * 8
+    out
+}
+
+priv fn encode_raw_block(raw: [u8], n_header: u64, header_raw: [u8], header_comp: std.bytes.Bytes, fl: u8, raw_len: u64) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } {
+    let comp = ontzip.bam.zstd.compress_bytes(raw, 19)
+    let out = std.bytes.Bytes.with_capacity(comp.len() + 64)
+    out.push_bytes(b"BEDZ")
+    out.push_byte(VERSION)
+    out.push_byte(fl | FLAG_RAW_BLOCK)
+    out.push_u32_le(n_header.to_u32())
+    out.push_u32_le(header_raw.len().to_u32())
+    out.push_u32_le(header_comp.len().to_u32())
+    out.push_bytes(header_comp.view_of())
+    out.push_u64_le(0)
+    out.push_u64_le(raw_len)
+    out.push_u32_le(comp.len().to_u32())
+    out.push_bytes(comp.view_of())
+    out
+}
+
+// ---------- block decode ----------
+
+pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 18 {
+        fail .Invalid { reason: "trunc1" }
+    }
+    if !std.bytes.eq(comp[0..4], b"BEDZ") {
+        fail .BadMagic
+    }
+    if comp[4] != VERSION {
+        fail .BadVersion { version: comp[4] }
+    }
+    let flags = comp[5]
+    let _n_header = read_u32_le(comp, 6).to_u64()
+    let header_raw_len = read_u32_le(comp, 10).to_u64()
+    let header_comp_len = read_u32_le(comp, 14).to_u64()
+    let at: u64 = 18
+    if at + header_comp_len > comp.len() {
+        fail .Invalid { reason: "trunc2" }
+    }
+    let header_comp = comp[at..at + header_comp_len]
+    at += header_comp_len
+    let header_raw = if header_raw_len == 0 { std.bytes.Bytes.with_capacity(0) } else { ontzip.bam.zstd.decompress_bytes(header_comp, header_raw_len) ?? { fail .Invalid { reason: "bed header zstd" } } }
+    let n_data = read_u64_le(comp, at)
+    at += 8
+    let raw_len = read_u64_le(comp, at)
+    at += 8
+    let out = std.bytes.Bytes.with_capacity(raw_len)
+    out.push_bytes(header_raw.view_of())
+    if (flags & FLAG_RAW_BLOCK) != 0 {
+        let comp_len = read_u32_le(comp, at).to_u64()
+        at += 4
+        if at + comp_len > comp.len() {
+            fail .Invalid { reason: "trunc3" }
+        }
+        let raw = ontzip.bam.zstd.decompress_bytes(comp[at..at + comp_len], raw_len) ?? { fail .Invalid { reason: "bed raw block zstd" } }
+        out.clear()
+        out.push_bytes(raw.view_of())
+        return out
+    }
+    let n_cols = read_u32_le(comp, at).to_u64()
+    at += 4
+    if n_data == 0 {
+        if at + 4 > comp.len() {
+            fail .Invalid { reason: "trunc4" }
+        }
+        let rans_len = read_u32_le(comp, at).to_u64()
+        at += 4
+        if at + rans_len > comp.len() {
+            fail .Invalid { reason: "trunc4b" }
+        }
+        return out
+    }
+    let crlf = (flags & FLAG_CRLF) != 0
+    let trailing_nl = (flags & FLAG_TRAILING_NL) != 0
+    let cols = Vec.new()
+    for _ in 0..n_cols {
+        if at + 4 > comp.len() {
+            fail .Invalid { reason: "trunc5" }
+        }
+        let kind = comp[at]
+        let rule = comp[at + 1]
+        let src_col = comp[at + 2]
+        let dec_digits = comp[at + 3]
+        at += 4
+        let c = ColState.empty()
+        if kind == K_CHROM || kind == K_DICT {
+            if at + 4 > comp.len() {
+                fail .Invalid { reason: "trunc6" }
+            }
+            let dl = read_u32_le(comp, at).to_u64()
+            at += 4
+            for _ in 0..dl {
+                if at + 2 > comp.len() {
+                    fail .Invalid { reason: "trunc7" }
+                }
+                let sl = read_u16_le(comp, at).to_u64()
+                at += 2
+                if at + sl > comp.len() {
+                    fail .Invalid { reason: "trunc8" }
+                }
+                c.dict.add(comp[at..at + sl])
+                at += sl
+            }
+        }
+        let nb = if kind == K_CHROM || kind == K_DICT {
+            bit_length(if c.dict.len() > 0 { c.dict.len() - 1 } else { 0 })
+        } else {
+            0
+        }
+        c.init(kind, nb, dec_digits)
+        c.rule = rule
+        c.src_col = src_col
+        cols.push(c)
+    }
+    if at + 4 > comp.len() {
+        fail .Invalid { reason: "trunc9a" }
+    }
+    let rans_len = read_u32_le(comp, at).to_u64()
+    at += 4
+    if at + rans_len > comp.len() {
+        fail .Invalid { reason: "trunc9" }
+    }
+    let rans = comp[at..at + rans_len]
+    let order = Vec.new()
+    order.push(0)
+    order.push(1)
+    if cols[2].kind == K_DERIVED && cols[2].rule == D_END_LEN_COL {
+        let k = cols[2].src_col.to_u64()
+        order.push(k)
+        order.push(2)
+        for j in 3..n_cols {
+            if j != k {
+                order.push(j)
+            }
+        }
+    } else {
+        order.push(2)
+        for j in 3..n_cols {
+            order.push(j)
+        }
+    }
+    let d = ontzip.vcf.rans.RangeDec.init(rans)
+    d.budget = raw_len * 4 + 1024
+    let recip = ontzip.vcf.rans.recip_table(COUNT_LIMIT)
+    let raw_model = StrModel.new()
+    let line_reg = ontzip.vcf.rans.BitModel.new(1, COUNT_LIMIT)
+    let col_buf = std.bytes.Bytes.with_capacity(4096)
+    let col_off = Vec.filled<u32>(n_cols, 0)
+    let col_len = Vec.filled<u32>(n_cols, 0)
+    let line_buf = std.bytes.Bytes.with_capacity(4096)
+    let tmp = std.bytes.Bytes.with_capacity(128)
+    let chrom_buf = std.bytes.Bytes.with_capacity(64)
+    let cur_start: i64 = 0
+    let cur_end: i64 = 0
+    cols[0].prev = NO_ID
+    for li in 0..n_data {
+        col_buf.clear()
+        line_buf.clear()
+        let regular = line_reg.dec(mut d, recip, 0)
+        if regular == 0 {
+            raw_model.dec_into(mut d, recip, mut line_buf)?
+        } else {
+            let changed: u32 = 0
+            for oi in 0..order.len() {
+                let j = order[oi]
+                let kind = cols[j].kind
+                col_off[j] = col_buf.len().to_u32()
+                if kind == K_CHROM {
+                    let same = cols[j].same_bit.dec(mut d, recip, 0)
+                    let id: u32 = if same == 1 { cols[j].prev } else { cols[j].tree.dec(mut d, recip, std.num.min(cols[j].prev, 63).to_u64()) }
+                    if same == 1 {
+                        changed = 0
+                    } else {
+                        changed = 1
+                    }
+                    cols[j].prev = id
+                    chrom_buf.clear()
+                    chrom_buf.push_bytes(cols[j].dict.get(id))
+                    col_buf.push_bytes(cols[j].dict.get(id))
+                } else if kind == K_START {
+                    let hsum = cols[j].hist0 + cols[j].hist1 + cols[j].hist2 + cols[j].hist3
+                    let hdiv = if cols[j].hist_n == 0 { 1 } else { cols[j].hist_n }
+                    let avg = std.num.min(hsum / hdiv, 15)
+                    let ctx = ((std.num.min(cols[j].prev_bucket, 7) * 16 + avg) * 2 + changed).to_u64()
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    let u: u64 = 0
+                    if bucket == 0 {
+                        u = 0
+                    } else if bucket == 1 {
+                        u = 1
+                    } else {
+                        let eb = bucket - 1
+                        let extra: u64 = 0
+                        for i in 0..eb {
+                            let bit = cols[j].extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64())
+                            extra = (extra << 1) | bit.to_u64()
+                        }
+                        u = (1u64 << (bucket - 1)) + extra
+                    }
+                    let delta = unzigzag(u)
+                    let v = if changed == 1 { delta } else { cols[j].prev_pos + delta }
+                    cols[j].prev_pos = v
+                    cur_start = v
+                    append_i64(mut col_buf, v)
+                    cols[j].prev_bucket = bucket
+                    cols[j].hist0 = cols[j].hist1
+                    cols[j].hist1 = cols[j].hist2
+                    cols[j].hist2 = cols[j].hist3
+                    cols[j].hist3 = bucket
+                    if cols[j].hist_n < 4 {
+                        cols[j].hist_n += 1
+                    }
+                } else if kind == K_END {
+                    let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed).to_u64()
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    let u: u64 = 0
+                    if bucket == 0 {
+                        u = 0
+                    } else if bucket == 1 {
+                        u = 1
+                    } else {
+                        let eb = bucket - 1
+                        let extra: u64 = 0
+                        for i in 0..eb {
+                            let bit = cols[j].extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64())
+                            extra = (extra << 1) | bit.to_u64()
+                        }
+                        u = (1u64 << (bucket - 1)) + extra
+                    }
+                    let length = unzigzag(u)
+                    let v = cur_start + length
+                    cur_end = v
+                    append_i64(mut col_buf, v)
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
+                    let ctx = (std.num.min(cols[j].prev_bucket, 7) * 8 + std.num.min(cols[j].prev2_bucket, 7)).to_u64()
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    let u: u64 = 0
+                    if bucket == 0 {
+                        u = 0
+                    } else if bucket == 1 {
+                        u = 1
+                    } else {
+                        let eb = bucket - 1
+                        let extra: u64 = 0
+                        for i in 0..eb {
+                            let bit = cols[j].extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64())
+                            extra = (extra << 1) | bit.to_u64()
+                        }
+                        u = (1u64 << (bucket - 1)) + extra
+                    }
+                    let delta = unzigzag(u)
+                    let v = cols[j].prev_val + delta
+                    cols[j].prev_val = v
+                    if kind == K_FLOAT_FIXED {
+                        append_float_fixed(mut col_buf, v, cols[j].dec_digits.to_u32())
+                    } else {
+                        append_i64(mut col_buf, v)
+                    }
+                    cols[j].prev2_bucket = cols[j].prev_bucket
+                    cols[j].prev_bucket = bucket
+                } else if kind == K_INT_SMALL || kind == K_INT_SMALL8 {
+                    let v = cols[j].tree.dec(mut d, recip, (cols[j].prev_val & 15).to_u64()).to_i64()
+                    cols[j].prev_val = v
+                    append_i64(mut col_buf, v)
+                } else if kind == K_DICT {
+                    let id = cols[j].tree.dec(mut d, recip, std.num.min(cols[j].prev, 63).to_u64())
+                    cols[j].prev2 = cols[j].prev
+                    cols[j].prev = id
+                    col_buf.push_bytes(cols[j].dict.get(id))
+                } else if kind == K_DERIVED {
+                    let rule = cols[j].rule
+                    if rule == D_START {
+                        append_i64(mut col_buf, cur_start)
+                    } else if rule == D_END {
+                        append_i64(mut col_buf, cur_end)
+                    } else if rule == D_CHROM {
+                        col_buf.push_bytes(chrom_buf.view_of())
+                    } else if rule == D_NAME_P1 || rule == D_NAME || rule == D_NAME_US {
+                        tmp.clear()
+                        tmp.push_bytes(chrom_buf.view_of())
+                        if rule == D_NAME_P1 {
+                            tmp.push_byte(':')
+                            append_i64(mut tmp, cur_start + 1)
+                            tmp.push_byte('-')
+                            append_i64(mut tmp, cur_end)
+                        } else if rule == D_NAME {
+                            tmp.push_byte(':')
+                            append_i64(mut tmp, cur_start)
+                            tmp.push_byte('-')
+                            append_i64(mut tmp, cur_end)
+                        } else {
+                            tmp.push_byte('_')
+                            append_i64(mut tmp, cur_start)
+                            tmp.push_byte('_')
+                            append_i64(mut tmp, cur_end)
+                        }
+                        col_buf.push_bytes(tmp.view_of())
+                    } else if rule == D_START_P1 {
+                        append_i64(mut col_buf, cur_start + 1)
+                    } else if rule == D_END_M1 {
+                        append_i64(mut col_buf, cur_end - 1)
+                    } else if rule == D_COPY_COL {
+                        let so = col_off[cols[j].src_col.to_u64()].to_u64()
+                        let sl = col_len[cols[j].src_col.to_u64()].to_u64()
+                        tmp.clear()
+                        tmp.push_bytes(col_buf.view_of()[so..so + sl])
+                        col_buf.push_bytes(tmp.view_of())
+                    } else if rule == D_END_LEN_COL {
+                        let sl = col_len[cols[j].src_col.to_u64()].to_u64()
+                        let v = cur_start + sl.to_i64()
+                        cur_end = v
+                        append_i64(mut col_buf, v)
+                    }
+                    if j == 2 {
+                        let o2 = col_off[2].to_u64()
+                        match parse_i64(col_buf.view_of()[o2..col_buf.len()]) {
+                            .Some(x) => { cur_end = x },
+                            .None => {},
+                        }
+                    }
+                } else if kind == K_DNA {
+                    let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)).to_u64()
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    let u: u64 = 0
+                    if bucket == 0 {
+                        u = 0
+                    } else if bucket == 1 {
+                        u = 1
+                    } else {
+                        let eb = bucket - 1
+                        let extra: u64 = 0
+                        for i in 0..eb {
+                            let bit = cols[j].extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64())
+                            extra = (extra << 1) | bit.to_u64()
+                        }
+                        u = (1u64 << (bucket - 1)) + extra
+                    }
+                    let n = unzigzag(u)
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                    let prevb: u8 = 5
+                    let rc = cols[j].src_col.to_u64()
+                    let ro = if rc != 0 { col_off[rc].to_u64() } else { 0 }
+                    let rl = if rc != 0 { col_len[rc].to_u64() } else { 0 }
+                    for i in 0..n.to_u64() {
+                        let refb: u8 = if i < rl { dna_code(col_buf.view_of()[ro + i]) } else { 5 }
+                        let code = cols[j].base_tree.dec(mut d, recip, (prevb * 6 + refb).to_u64()).to_u8()
+                        col_buf.push_byte(dna_char(code))
+                        prevb = code
+                    }
+                } else {
+                    cols[j].str_model.dec_into(mut d, recip, mut col_buf)?
+                }
+                col_len[j] = (col_buf.len() - col_off[j].to_u64()).to_u32()
+            }
+            for j in 0..n_cols {
+                if j > 0 {
+                    line_buf.push_byte('\t')
+                }
+                let o = col_off[j].to_u64()
+                let l = col_len[j].to_u64()
+                line_buf.push_bytes(col_buf.view_of()[o..o + l])
+            }
+        }
+        out.push_bytes(line_buf.view_of())
+        if li + 1 < n_data || trailing_nl {
+            if crlf {
+                out.push_byte('\r')
+            }
+            out.push_byte('\n')
+        }
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "bed rans overrun" }
+    }
+    if out.len() != raw_len {
+        fail .Invalid { reason: "bed raw length mismatch" }
+    }
+    out
+}
+
+// ---------- container ----------
+
+pub fn encode_container(raw: [u8], block_size: u64, mut cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let out = std.bytes.Bytes.with_capacity(raw.len() / 4 + 4096)
+    out.push_bytes(b"BEDZ")
+    out.push_byte(VERSION)
+    let raw_len = raw.len()
+    let header_end: u64 = 0
+    let pos: u64 = 0
+    while pos < raw_len {
+        let nl = std.bytes.find_byte(raw, pos, raw_len, '\n')
+        let le = if nl < raw_len { nl } else { raw_len }
+        let l2 = le
+        if l2 > pos && raw[l2 - 1] == '\r' {
+            l2 -= 1
+        }
+        if is_header_line(raw[pos..l2]) {
+            header_end = if nl < raw_len { nl + 1 } else { raw_len }
+            pos = header_end
+        } else {
+            break
+        }
+    }
+    let blocks = Vec.new()
+    let bstart: u64 = 0
+    if raw_len == 0 {
+        // no blocks
+    } else if header_end >= block_size {
+        blocks.push(0)
+        blocks.push(header_end)
+        bstart = header_end
+    }
+    while bstart < raw_len {
+        let bend = bstart + block_size
+        if bend >= raw_len {
+            bend = raw_len
+        } else {
+            let nl = std.bytes.find_byte(raw, bend, raw_len, '\n')
+            if nl < raw_len {
+                bend = nl + 1
+            } else {
+                bend = raw_len
+            }
+        }
+        blocks.push(bstart)
+        blocks.push(bend)
+        bstart = bend
+    }
+    let nblocks = blocks.len() / 2
+    out.push_u64_le(nblocks)
+    for bi in 0..nblocks {
+        let s = blocks[bi * 2]
+        let e = blocks[bi * 2 + 1]
+        let blk = raw[s..e]
+        let comp = encode_block(blk, mut cost)?
+        out.push_u64_le(comp.len())
+        out.push_u64_le(blk.len())
+        out.push_bytes(comp.view_of())
+    }
+    out
+}
+
+pub fn decode_container(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 13 {
+        fail .Invalid { reason: "trunc10" }
+    }
+    if !std.bytes.eq(comp[0..4], b"BEDZ") {
+        fail .BadMagic
+    }
+    if comp[4] != VERSION {
+        fail .BadVersion { version: comp[4] }
+    }
+    let nblocks = read_u64_le(comp, 5)
+    let at: u64 = 13
+    let out = std.bytes.Bytes.with_capacity(1 << 20)
+    for _ in 0..nblocks {
+        if at + 16 > comp.len() {
+            fail .Invalid { reason: "trunc11" }
+        }
+        let clen = read_u64_le(comp, at)
+        let rlen = read_u64_le(comp, at + 8)
+        at += 16
+        if at + clen > comp.len() {
+            fail .Invalid { reason: "trunc12" }
+        }
+        let blk = decode_block(comp[at..at + clen], mut cost)?
+        if blk.len() != rlen {
+            fail .Invalid { reason: "bed block length" }
+        }
+        out.push_bytes(blk.view_of())
+        at += clen
+    }
+    out
+}
+
+/// Registry dispatch entry: encode one BEDZ block into `out`.
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let cost = Vec.filled<u64>(16, 0)
+    let comp = encode_block(raw, mut cost)?
+    out.push_bytes(comp.view_of())
+}
+
+/// Registry dispatch entry: decode one BEDZ block into `out`.
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let cost = Vec.filled<u64>(16, 0)
+    let raw = decode_block(comp, mut cost)?
+    if raw.len() != raw_len {
+        fail .Invalid { reason: "bed raw length mismatch" }
+    }
+    out.push_bytes(raw.view_of())
+}

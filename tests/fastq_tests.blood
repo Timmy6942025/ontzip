@@ -234,6 +234,7 @@ test "fastq corrupted section headers fail cleanly" {
 }
 
 test "fastq container integration roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC } {
     let raw = make_template_block(6)
     let comp = std.bytes.Bytes.new()
     ontzip.codec.encode_into(ontzip.codec.CODEC_FASTQ, raw.view_of(), mut comp)?
@@ -241,4 +242,5 @@ test "fastq container integration roundtrip" {
     ontzip.codec.decode_into(ontzip.codec.CODEC_FASTQ, comp.view_of(), raw.len(), mut dec)?
     assert dec.len() == raw.len()
     assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
+    }
 }

@@ -8,6 +8,7 @@ pub const CODEC_POD5: u8 = 4
 pub const CODEC_BAM: u8 = 5
 pub const CODEC_VCF: u8 = 6
 pub const CODEC_BAM2: u8 = 7
+pub const CODEC_BED: u8 = 10
 pub const CODEC_AUTO: u8 = 255
 
 pub const SIGNAL_MODE_MAX: u8 = 0
@@ -27,6 +28,7 @@ pub const FORMAT_FASTQ: u8 = 2
 pub const FORMAT_POD5: u8 = 3
 pub const FORMAT_BAM: u8 = 4
 pub const FORMAT_VCF: u8 = 5
+pub const FORMAT_BED: u8 = 8
 
 /// Failure type shared by every block codec.
 @derive(Eq, Show)
@@ -60,6 +62,8 @@ pub fn codec_from_name(name: str) -> Option<u8> {
         .Some(CODEC_VCF)
     } else if name == "bam2" {
         .Some(CODEC_BAM2)
+    } else if name == "bed" {
+        .Some(CODEC_BED)
     } else {
         .None
     }
@@ -130,6 +134,8 @@ pub fn codec_name(id: u8) -> str {
         "vcf"
     } else if id == CODEC_BAM2 {
         "bam2"
+    } else if id == CODEC_BED {
+        "bed"
     } else if id == CODEC_AUTO {
         "auto"
     } else {
@@ -159,8 +165,46 @@ pub fn format_name(format: u8) -> str {
         "bam"
     } else if format == FORMAT_VCF {
         "vcf"
+    } else if format == FORMAT_BED {
+        "bed"
     } else {
         "generic"
+    }
+}
+
+pub fn format_from_codec(codec: u8) -> u8 {
+    if codec == CODEC_SIGNAL {
+        FORMAT_ONTR
+    } else if codec == CODEC_FASTQ {
+        FORMAT_FASTQ
+    } else if codec == CODEC_POD5 {
+        FORMAT_POD5
+    } else if codec == CODEC_BAM || codec == CODEC_BAM2 {
+        FORMAT_BAM
+    } else if codec == CODEC_VCF {
+        FORMAT_VCF
+    } else if codec == CODEC_BED {
+        FORMAT_BED
+    } else {
+        FORMAT_GENERIC
+    }
+}
+
+pub fn codec_for_format(format: u8) -> u8 {
+    if format == FORMAT_ONTR {
+        CODEC_SIGNAL
+    } else if format == FORMAT_FASTQ {
+        CODEC_FASTQ
+    } else if format == FORMAT_POD5 {
+        CODEC_POD5
+    } else if format == FORMAT_BAM {
+        CODEC_BAM
+    } else if format == FORMAT_VCF {
+        CODEC_VCF
+    } else if format == FORMAT_BED {
+        CODEC_BED
+    } else {
+        CODEC_DELTA
     }
 }
 
@@ -356,12 +400,12 @@ pub fn delta_decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fai
 }
 
 /// Registry dispatch: encode `raw` with the given codec id into `out`.
-pub fn encode_into(codec: u8, raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+pub fn encode_into(codec: u8, raw: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
     encode_into_mode(codec, SIGNAL_MODE_MAX, raw, mut out)?
 }
 
 /// Registry dispatch with an explicit signal encoder mode (max=kalman, fast=dwell, rice=rice).
-pub fn encode_into_mode(codec: u8, signal_mode: u8, raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+pub fn encode_into_mode(codec: u8, signal_mode: u8, raw: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
     if codec == CODEC_STORE {
         store_encode_into(raw, mut out)
     } else if codec == CODEC_DELTA {
@@ -374,13 +418,15 @@ pub fn encode_into_mode(codec: u8, signal_mode: u8, raw: [u8], mut out: std.byte
         } else {
             ontzip.codec_glue.fastq_encode(raw, mut out)?
         }
+    } else if codec == CODEC_BED {
+        ontzip.bed.codec.encode_into(raw, mut out)?
     } else {
         fail .Unsupported { codec: codec }
     }
 }
 
 /// Registry dispatch with an explicit signal encoder mode and ONTR header flag.
-pub fn encode_into_mode_hdr(codec: u8, signal_mode: u8, has_header: bool, raw: [u8], mut out: std.bytes.Bytes) fails { CodecError } {
+pub fn encode_into_mode_hdr(codec: u8, signal_mode: u8, has_header: bool, raw: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
     if codec == CODEC_STORE {
         store_encode_into(raw, mut out)
     } else if codec == CODEC_DELTA {
@@ -393,13 +439,15 @@ pub fn encode_into_mode_hdr(codec: u8, signal_mode: u8, has_header: bool, raw: [
         } else {
             ontzip.codec_glue.fastq_encode(raw, mut out)?
         }
+    } else if codec == CODEC_BED {
+        ontzip.bed.codec.encode_into(raw, mut out)?
     } else {
         fail .Unsupported { codec: codec }
     }
 }
 
 /// Registry dispatch: decode `comp` with the given codec id into `out`.
-pub fn decode_into(codec: u8, comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { CodecError } {
+pub fn decode_into(codec: u8, comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
     if codec == CODEC_STORE {
         store_decode_into(comp, raw_len, mut out)?
     } else if codec == CODEC_DELTA {
@@ -408,12 +456,14 @@ pub fn decode_into(codec: u8, comp: [u8], raw_len: u64, mut out: std.bytes.Bytes
         ontzip.codec_glue.signal_decode(comp, raw_len, mut out)?
     } else if codec == CODEC_FASTQ {
         ontzip.codec_glue.fastq_decode(comp, raw_len, mut out)?
+    } else if codec == CODEC_BED {
+        ontzip.bed.codec.decode_into(comp, raw_len, mut out)?
     } else {
         fail .Unsupported { codec: codec }
     }
 }
 
-pub fn decode_into_dict(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.cons.ConsDict, mut out: std.bytes.Bytes) fails { CodecError } {
+pub fn decode_into_dict(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.cons.ConsDict, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
     if codec == CODEC_FASTQ {
         ontzip.fastq.codec.decode_into_dict(comp, raw_len, dict, mut out)?
     } else {
@@ -421,7 +471,7 @@ pub fn decode_into_dict(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.
     }
 }
 
-pub fn decode_into_dict_state(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.cons.ConsDict, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) fails { CodecError } {
+pub fn decode_into_dict_state(codec: u8, comp: [u8], raw_len: u64, dict: ontzip.fastq.cons.ConsDict, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { CodecError } {
     if codec == CODEC_FASTQ {
         ontzip.fastq.codec.decode_into_dict_state(comp, raw_len, dict, mut smix, mut out)?
     } else {
@@ -435,29 +485,31 @@ pub fn auto_preferred(format: u8) -> u8 {
         CODEC_SIGNAL
     } else if format == FORMAT_FASTQ && ontzip.codec_glue.HAS_FASTQ {
         CODEC_FASTQ
+    } else if format == FORMAT_BED {
+        CODEC_BED
     } else {
         CODEC_DELTA
     }
 }
 
 /// Auto mode: try the preferred codec, then DELTA, then STORE. Returns the codec used.
-pub fn encode_auto(format: u8, raw: [u8], mut out: std.bytes.Bytes) -> u8 {
+pub fn encode_auto(format: u8, raw: [u8], mut out: std.bytes.Bytes) -> u8 needs { ontzip.bam.zstd.ZstdC } {
     encode_auto_mode(format, SIGNAL_MODE_MAX, raw, mut out)
 }
 
 /// Auto mode with an explicit signal encoder mode.
-pub fn encode_auto_mode(format: u8, signal_mode: u8, raw: [u8], mut out: std.bytes.Bytes) -> u8 {
+pub fn encode_auto_mode(format: u8, signal_mode: u8, raw: [u8], mut out: std.bytes.Bytes) -> u8 needs { ontzip.bam.zstd.ZstdC } {
     encode_auto_impl(format, signal_mode, false, false, raw, mut out)
 }
 
 /// Auto mode with an explicit signal encoder mode and ONTR header flag.
-pub fn encode_auto_mode_hdr(format: u8, signal_mode: u8, has_header: bool, raw: [u8], mut out: std.bytes.Bytes) -> u8 {
+pub fn encode_auto_mode_hdr(format: u8, signal_mode: u8, has_header: bool, raw: [u8], mut out: std.bytes.Bytes) -> u8 needs { ontzip.bam.zstd.ZstdC } {
     encode_auto_impl(format, signal_mode, true, has_header, raw, mut out)
 }
 
-priv fn encode_auto_impl(format: u8, signal_mode: u8, use_hdr: bool, has_header: bool, raw: [u8], mut out: std.bytes.Bytes) -> u8 {
+priv fn encode_auto_impl(format: u8, signal_mode: u8, use_hdr: bool, has_header: bool, raw: [u8], mut out: std.bytes.Bytes) -> u8 needs { ontzip.bam.zstd.ZstdC } {
     let preferred = auto_preferred(format)
-    if preferred == CODEC_SIGNAL || preferred == CODEC_FASTQ {
+    if preferred == CODEC_SIGNAL || preferred == CODEC_FASTQ || preferred == CODEC_BED {
         out.clear()
         let ok = try {
             if use_hdr {

@@ -2,9 +2,10 @@
 
 Status: final engineering ledger (2026-12-26 14:30 UTC); Wave 2 baselines added 2026-12-26 23:58 UTC;
 Wave 2 codec results (BAMZ, SCM2, native POD5, `--ref` FASTQ, FQZ4 v2, neural signal, R4
-VCF/Parquet, R5 native VCF + Parquet table mode, R1 joint archive) folded in 2026-12-27 02:05 UTC
-(§4 Wave 2 baselines/codec results, §5 BAMZ/VCF1, §7 W2 rows, §8 Wave 2 verification, §9
-corrections 16–31). Every claim here is reproducible with a command in this repo. Final
+VCF/Parquet, R5 native VCF + Parquet table mode, R1 joint archive) folded in 2026-12-27 02:05 UTC;
+Wave 3 results folded in 2026-12-27 05:55 UTC; Wave 2A VCF2 + BEDZ integration folded in
+2026-12-28 00:30 UTC (§4 Wave 2A results, §5 VCF2/BEDZ, §7 W2A rows, §8 Wave 2A verification,
+§9 corrections 38–44). Every claim here is reproducible with a command in this repo. Final
 leaderboard: [BENCHMARKS.md](BENCHMARKS.md); full experiment record:
 [EXPERIMENTS.md](EXPERIMENTS.md); implementation reference: [ARCHITECTURE.md](ARCHITECTURE.md);
 CLI reference: [USAGE.md](USAGE.md).
@@ -53,10 +54,14 @@ Hardware CRC32C 14.1 GB/s.
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- Final build (Wave 3): `build/ontzip` 3,304,275 B, sha256 `a3fb584c0a5e37fc8bb905a7e2943a4945bd525b10589be2842a47e826cd19ac`
-  (rebuilt 2026-12-27 04:51 UTC by W3-B1; A1's final binary was 3,304,275 B sha256
-  `79dc1abdad7cf0f0555a27ed449df4ad8a5e7362326c2843cb42bfe6c038ef13`); `build/ontzip-linux`
-  3,661,264 B static x86-64 ELF, sha256
+- Final build (Wave 2A): `build/ontzip` 3,437,075 B, sha256
+  `6492d961f3985b7a7b93f11cb10ff0fda98ca5885a9913b6b109e5a1fe9ff304`; `build/ontzip-linux`
+  3,799,144 B static x86-64 ELF, sha256
+  `bf7fc67834882b62df69dfd6f6b314cc517b8bf049a39fc9d41af6e292a7ff1f`. Previous Wave 3 build:
+  `build/ontzip` 3,304,275 B sha256
+  `a3fb584c0a5e37fc8bb905a7e2943a4945bd525b10589be2842a47e826cd19ac` (W3-B1; A1's final binary
+  was 3,287,779 B sha256 `79dc1abdad7cf0f0555a27ed449df4ad8a5e7362326c2843cb42bfe6c038ef13`);
+  `build/ontzip-linux` 3,661,264 B sha256
   `494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3).
 
 ## 3. Corpus (gitignored, hard budget < 5 GB on disk)
@@ -79,11 +84,21 @@ Hardware CRC32C 14.1 GB/s.
 | `corpora/wave2/happy_200k.pqt0` | 46,308,825 | Parquet table fixture (200,000 rows, 11 cols) for table-mode conformance |
 | `corpora/wave2/plasmid_basecalls.fastq` | 15,383,355 | Matched basecalls for plasmid_556.pod5 (203 records, 7,672,494 bases; 5 pod5 UUIDs missing) |
 | `corpora/wave2/plasmid_subset.ontr` | 292,207,140 | ONTR subset of plasmid_556.pod5 (52 reads, 146,102,158 samples) |
+| `corpora/wave4/bed/giab_hg001_happy.bed` | 166,794,900 | Wave 4 BED5 from GIAB HG001 happy VCF: 5,856,769 lines, raw SHA-256 `8ec49d7a…` |
+| `corpora/wave4/bed/human_GRCh38_trf.bed` | 7,594,623 | Wave 4 BED3 GRCh38 tandem repeats: 318,457 lines, raw SHA-256 `729cbb38…` |
+| `corpora/wave4/corpus/hg001_calls.bed` | 228,074 | Wave 4 BED6 + track header: 4,978 lines, raw SHA-256 `85907129…` |
+| `corpora/wave4/corpus/hg002_benchmark_v4.2.1.bed` | 11,494,021 | Wave 4 BED3 GIAB HG002 v4.2.1 benchmark regions: 481,622 lines, raw SHA-256 `fba9a57c…` |
+| `corpora/wave4/corpus/hg002_sv_tier1_v0.6.bed` | 725,960 | Wave 4 BED3 GIAB HG002 SV Tier 1 v0.6 truth: 34,830 lines, raw SHA-256 `a9bf43a2…` |
+| `corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz` | 55,948,955 | Wave 4 BED18 ONT pileup BGZF: 417,539,127 raw B, 5,237,433 lines, raw SHA-256 `acff2922…` |
+| `corpora/wave4/corpus/hg002_benchmark_v4.1_draft.bed.gz` | 3,836,289 | Wave 4 BED3 GIAB HG002 v4.1 draft BGZF: 11,495,169 raw B, 481,695 lines, raw SHA-256 `87a06d48…` |
+| `corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz` | 44,040,868 | Wave 4 Sniffles2 SV VCF BGZF: 546,000,094 raw B, 35,807 records, raw SHA-256 `787c06c9…` |
+| `corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz` | 25,738,211 | Wave 4 GIAB HG002 SV Tier 1 v0.6 VCF BGZF: 154,770,760 raw B, 74,012 records, raw SHA-256 `acb72e39…` |
 
-Rules: additional corpora may be downloaded within the 5 GB budget; never write decompressed multi-hundred-MB files to disk; verify
-decompression in memory (24 GB RAM is plentiful). Wave 1 workspace 516 MB; Wave 2 corpora
-~2.9 GB (total workspace 3.4 GB at 02:05 UTC, `du -sh ~/ontzip` = 3.4 GB < 4.8 GB
-cap; corpus budget 5 GB).
+Rules: additional corpora are documented in `docs/DATASETS.md` (provenance, licenses, SHA-256);
+never write decompressed multi-hundred-MB files to disk; verify decompression in memory (24 GB
+RAM is plentiful). Wave 1 workspace 516 MB; Wave 2 corpora ~2.9 GB (total workspace 3.4 GB at
+2026-12-27 02:05 UTC); Wave 4 adds BED/VCF corpora under `corpora/wave4/` (see
+`docs/DATASETS.md`).
 
 ### ONTR v1 (raw reads interchange, little-endian)
 
@@ -350,12 +365,15 @@ FLAC -8; MLP 52→48→48→72 int8 + range coder, 20.95/18.53 MB/s 8T, RSS 319 
 b/s). Honest finding: the 5.1693 b/s free-side-info floor is non-causal; the causal entropy rate
 is ~6.4 b/s and the learned model captures only ~0.039 b/s beyond SCM1; < 5.8 b/s not reached.
 
-**Native VCF codec (`--codec vcf`, VCF1; Track R5)** on `corpora/wave2/giab_hg001_happy.vcf.gz`
-(102,304,634 B BGZF; 1,160,380,574 raw; 5,856,769 records; lossy variant summary vs raw reads):
+**Native VCF codec (`--codec vcf`, VCF2; Track R5 + Wave 2A)** on
+`corpora/wave2/giab_hg001_happy.vcf.gz` (102,304,634 B BGZF; 1,160,380,574 raw; 5,856,769
+records; lossy variant summary vs raw reads):
 
 | Codec | Bytes | bits/record | vs BGZF | Enc / Dec |
 |---|---:|---:|---:|---|
-| **ONTZ `--codec vcf` (VCF1)** | **28,733,704** | **39.248** | **-71.9%** | 4T 520.3 / 580.2 MB/s (2.23 / 2.00 s, RSS 222.4 / 153.1 MB); 1T 164.6 / 199.7 MB/s |
+| **ONTZ `--codec vcf` (VCF2, 32 MiB blocks, 35 blocks)** | **21,191,237** | **28.946** | **-79.3%** | streaming 4T 335 / 416 MB/s (3.46 / 2.79 s, RSS 292 / 225 MB); bench 1T 83.8–155.4 / 77.2–191.3 MB/s, 4T 122.0–546.9 / 86.5–595.7 MB/s (host load varies), RSS 760–1468 MB |
+| ONTZ `--codec vcf` (VCF2, 64 MiB blocks, 18 blocks) | 21,069,424 | 28.780 | -79.4% | — |
+| ONTZ `--codec vcf` (VCF1, 32 MiB blocks, 35 blocks; superseded) | 28,733,704 | 39.248 | -71.9% | 4T 520.3 / 580.2 MB/s (2.23 / 2.00 s, RSS 222.4 / 153.1 MB); 1T 164.6 / 199.7 MB/s |
 | zstd `--ultra -22` | 64,257,056 | 87.77 | -37.2% | 1252.09 s, 2.24 GiB RSS |
 | zstd -19 | 66,491,739 | 90.82 | -35.0% | 495.11 s, 205.8 MB RSS |
 | Parquet zstd L19 tuned | 66,491,104 | 90.82 | -35.0% | 243.3 s |
@@ -364,10 +382,80 @@ is ~6.4 b/s and the learned model captures only ~0.039 b/s beyond SCM1; < 5.8 b/
 | Parquet zstd L3 tuned | 99,167,680 | 135.46 | -3.1% | 9.97 s |
 | BGZF as distributed | 102,304,634 | 139.74 | — | — |
 
-- ONTZ VCF codec beats every baseline by 55–72% (-71.9% vs BGZF, -68.2% vs bgzip -l 9, -68.8% vs
-  gzip -9, -56.8% vs zstd -19, -55.3% vs zstd -22, -71.0% vs Parquet L3, -56.8% vs Parquet L19);
-  decode SHA-256 matches raw; E1 conformance PASS 19/19 edges (28,733,103 B), payload fuzz
-  1,269/1,269 clean_fail.
+- VCF2 is **26.25% smaller than VCF1** at 32 MiB (-7,542,467 B) and **26.67%** at 64 MiB
+  (-7,664,280 B); 28.946 bits/record, 54.758x raw, 4.828x BGZF. It beats every baseline:
+  -79.3% vs BGZF, -76.5% vs bgzip -l 9, -77.0% vs gzip -9, -68.1% vs zstd -19, -67.0% vs zstd
+  -22, -78.6% vs Parquet L3, -68.1% vs Parquet L19. Decode SHA-256 matches raw
+  `de5edef1…`; `--codec auto` produces the same 21,191,237 B.
+- VCF2 changes vs VCF1: cross-sample same-bit (QQ/GT/BD/BK/generic), semantic GT classes, QQ
+  hi 8-bit tree context `(gt,bi,region)` + lo 6-bit tree context `hi`, POS delta bucket context
+  `(prev_bucket,avg4,prev_conf)`, REGIONS/FORMAT/BS/BD/BK contexts, derived BI/BVT/BLT with
+  exception dicts, trimmed indel REF/ALT with order-1 base tree + `(ref_len,alt_len)` pair dict,
+  SNP ref/alt base tree conditioned on refbase, CLS/NALT; header zstd-19; `VCFR` zstd raw
+  fallback for irregular input. The payload magic stays `VCF1` for container compatibility.
+- Root streaming block splitting cuts at the last newline in the filled buffer, so container
+  sizes are slightly smaller than the prototype payload sums (21,191,688 B at 32 MiB / 21,070,641
+  B at 64 MiB); root containers include ONTZ framing (payload 21,188,949 / 21,068,224 B).
+- **SV VCF caveat (honest):** VCF2 is tuned for small-variant VCFs. On SV VCFs with very long
+  REF/ALT (up to ~5 MB) and INFO (up to ~120 KB) sequences it is larger than BGZF:
+  `hg002_sup_wf_sv.vcf.gz` 546,000,094 raw / 44,040,868 BGZF → **148,698,125 B** (17 blocks;
+  33,222 bits/record; 3.672x raw; +237.6% vs BGZF); `hg002_sv_tier1_v0.6.vcf.gz` 154,770,760
+  raw / 25,738,211 BGZF → **26,641,900 B** (5 blocks; 2,879.7 bits/record; 5.809x raw; +3.5% vs
+  BGZF). Both decode SHA-256 match raw (`787c06c9…`, `acb72e39…`). Cause: per-base order-1 and
+  generic string coders cost ~2–3 bits/byte where gzip's LZ77 wins on long sequences; keep
+  BGZF/gzip for SV VCFs or use a long-sequence-aware coder.
+- Tests: 10 tests in `tests/vcf_tests.blood` (7 existing + 3 new: VCF2 indels/multi-sample/
+  missing values + `encode_block_stats`, VCFR fallback on duplicate FORMAT keys, CLI
+  enc/dec/bench/auto). E1 conformance 19/19 edges and payload fuzz 1,269/1,269 clean_fail were
+  measured on the VCF1 build and were not rerun for VCF2.
+
+**Native BED codec (`--codec bed`, BEDZ; Wave 2A)** on 7 real BED/BED.gz files (plain BED
+round-trips byte-identically; `.bed.gz` input is stored decompressed and `dec` emits plain BED,
+SHA-256 matching `gzip -dc` — logical lossless, not byte-identical `.bed.gz`):
+
+| File (type, lines) | Raw B | ONTZ BEDZ (32 MiB default) | Blocks | gzip -9 | bgzip -l 9 | zstd -19 | vs zstd -19 | vs gzip -9 | vs bgzip -l 9 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `giab_hg001_happy.bed` (BED5, 5,856,769) | 166,794,900 | **11,339,610** | 5 | 41,036,094 | 33,064,966 | 31,688,298 | **-64.2%** | **-72.4%** | **-65.7%** |
+| `human_GRCh38_trf.bed` (BED3, 318,457) | 7,594,623 | **965,016** | 1 | 2,518,795 | 1,872,615 | 1,668,973 | **-42.2%** | **-61.7%** | **-48.5%** |
+| `hg001_calls.bed` (BED6+track, 4,978) | 228,074 | **1,064** | 1 | 33,983 | 29,952 | 21,149 | **-95.0%** | **-96.9%** | **-96.4%** |
+| `hg002_benchmark_v4.2.1.bed` (BED3, 481,622) | 11,494,021 | **1,639,215** | 1 | 3,807,991 | 2,965,906 | 2,396,140 | **-31.6%** | **-57.0%** | **-44.7%** |
+| `hg002_sv_tier1_v0.6.bed` (BED3, 34,830) | 725,960 | **154,410** | 1 | 301,853 | 243,665 | 214,757 | **-28.1%** | **-48.8%** | **-36.6%** |
+| `chrom_acc_pba15156_pileup_A0.bed.gz` (BED18, 5,237,433; 55,948,955 BGZF) | 417,539,127 | **10,527,968** | 13 | 53,898,405 | 46,429,258 | 38,688,528 | **-72.8%** | **-80.5%** | **-77.3%** |
+| `hg002_benchmark_v4.1_draft.bed.gz` (BED3, 481,695; 3,836,289 BGZF) | 11,495,169 | **1,639,116** | 1 | 3,807,905 | 2,966,143 | 2,399,755 | **-31.7%** | **-57.0%** | **-44.7%** |
+
+- BEDZ beats gzip -9, bgzip -l 9 and zstd -19 on all 7 files: 14.709x raw on GIAB BED, 39.660x
+  raw on the BED18 pileup (5.315x vs its original BGZF, -81.2% vs BGZF), 214.4x raw on
+  `hg001_calls.bed`. `--block-size 64M` gives 11,337,953 B (3 blocks) on GIAB BED and 10,508,312
+  B (7 blocks) on pileup; 32 MiB default is within 0.02% / 0.18% of 64 MiB.
+- Implementation: `src/bed/codec.blood` (BEDZ columnar rANS; reuses `ontzip.vcf.rans` and
+  `ontzip.bam.zstd`; `encode_into`/`decode_into` wrappers plus prototype `encode_container`/
+  `decode_container`), `src/bed/stream.blood` (32 MiB default via `effective_block_size` mapping
+  the 8 MiB default to 33,554,432; line-aligned blocks; block 0 carries leading header lines;
+  parallel encode/decode via `std.tasks.par_map`; `decode_prefixed`, `decode_container_mem`,
+  `decode_compare_mem`, `bench`, `looks_like_bed`, `looks_like_bed_text`, `path_is_bed`,
+  `split_bed_ranges`), `src/bed/gz.blood` (`GzC` service), `src/bed/gz_ffi.c` (self-contained
+  RFC 1951/1952 gzip/BGZF inflater, no zlib headers/libz; concatenated members, CRC32/ISIZE
+  verification, probe/fill two-pass; verified against `gzip -dc` SHA-256 on both BED.gz files).
+- Codec IDs: `CODEC_BED = 10`, `FORMAT_BED = 8`; `codec_from_name("bed")`, `codec_name(10) =
+  "bed"`, `format_name(8) = "bed"`, `format_from_codec`, `codec_for_format`,
+  `auto_preferred(FORMAT_BED) = CODEC_BED`; BED dispatch in `encode_into_mode`/
+  `encode_into_mode_hdr`/`decode_into` and `encode_auto_impl`. `FileCodec`/`BlockCodec` bounds
+  widened to `<= 10` (`FileCodec` also `255`), `IndexEntry.decode` codec bound `> 10`; existing
+  invalid-codec tests updated from 8 to 11. `ZstdC` needs propagated through `src/codec.blood`,
+  `src/container.blood`, `src/io.blood`; `src/main.blood` provides `ontzip.bed.gz.GzC`.
+- CLI: `enc --codec bed` and `--codec auto` detect plain BED, `.bed.gz` and BGZF (including
+  stdin); `dec` dispatches ONTZ codec 10; `bench --codec bed`/`auto`; `info` shows `codec: bed
+  (10)`, `block_size: 33554432`, `codec_blocks: ... bed=5`, footer valid; `--help` includes
+  `bed` and the note "bed: gzip/BGZF BED input is stored decompressed; dec emits plain BED
+  (logical lossless)". Auto-detect produced 1,064 B on `hg001_calls.bed` and 1,639,116 B on the
+  draft `.bed.gz`.
+- Speed/RSS (streaming 4T): GIAB BED enc 1.18 s (141 MB/s) / dec 0.90 s (185 MB/s), RSS 459 /
+  148 MB; pileup enc 3.74 s (112 MB/s) / dec 0.90 s (464 MB/s), RSS 973 / 161 MB. `bench
+  --codec bed` GIAB: 1T enc 38.0 / dec 45.1 MB/s, 4T 110.5 / 124.4 MB/s, RSS 314.5 MB; draft:
+  1T 69.2 / 42.9, 4T 40.3 / 42.0, RSS 39.5 MB.
+- Tests: 17 tests in `tests/bed_tests.blood` (12 ported + 5 new: registry/format mapping, codec
+  dispatch, detection/range splitting, CLI plain+gzip enc/dec/auto/bench/info, CLI multi-block);
+  selftest adds "bed codec round-trip" (11/11).
 
 **Parquet table mode (`ontzip table enc|dec`, `tools/parquet_ontz.py`, PQT1; Track R5)**:
 generic lossless container on `.parquet` is a byte-identical STORE wrapper (+816…+1,264 B; zstd
@@ -612,7 +700,7 @@ src/
   main.blood          CLI: enc / dec / info / bench / selftest / pod5-to-ontr
   container.blood     ONTZ v1 header, block frames, index footer, CRC32C, XXH64
   io.blood            streaming stdin/stdout/file I/O, bounded parallel pipeline, CLI parsing
-  codec.blood         codec registry + block dispatch (store/signal/fastq/bam/pod5/delta)
+  codec.blood         codec registry + block dispatch (store/signal/fastq/bam/pod5/vcf/bed/delta)
   codec_glue.blood    generated codec glue (make sync-codecs)
   checksum.blood      CRC32C (Castagnoli) + XXH64; CrcHw service
   checksum_hw.c       hardware CRC32C (4-way PMULL/PCLMUL, scalar fallback)
@@ -622,7 +710,9 @@ src/
                       ovl_* (FQZ3), ref_* (FQZR --ref), cons_* (FQZ5), legacy b_* (FQZ2)
   bam/                BAMZ v1 native BAM codec (bgzf, rans, ref, stream, codec, zstd) +
                       v2 (BAMZ v2 learned quality model, codec id 7)
-  vcf/                VCF1 native VCF codec (rans, codec, stream) + VCFR zstd fallback
+  vcf/                VCF2 native VCF codec (rans, codec, stream; VCF1 magic) + VCFR zstd fallback
+  bed/                BEDZ native BED/BED.gz codec (codec, stream, gz) + self-contained gzip/BGZF
+                      inflater (gz_ffi.c, no zlib dependency)
   table/              PQT1 Parquet table columnar codec (ontzip table enc|dec)
   pod5/               POD5 reader + native POD5 container (P5MD/P5SG/P5FB)
   ffi/                thin C11 shims (POD5 Arrow IPC reader, libzstd for VBZ baseline)
@@ -651,7 +741,10 @@ total_len u64 | magic "ONTZEND1"`.
 
 Codec IDs: 0 = STORE, 1 = SIGNAL (ONT raw reads), 2 = FASTQ (4-line text), 3 = DELTA (generic
 fallback), 4 = POD5 (native `.pod5`), 5 = BAM (native BAM/SAM), 6 = VCF (native VCF/VCF.gz),
-255 = auto.
+7 = BAM2 (BAMZ v2 learned quality model), 10 = BED (native BED/BED.gz; `FORMAT_BED = 8`),
+255 = auto. IDs 8 and 9 are reserved. `FileCodec = u8 where self <= 10 || self == 255`,
+`BlockCodec = u8 where self <= 10`, and `IndexEntry.decode` accepts codec `<= 10`; existing
+invalid-codec tests use 11.
 
 Signal payload magics: `SEDG` (edge-aware Kalman, max < 24 MiB), `SCM1` (sigma-scaled Kalman +
 1080-context range coder, max ≥ 24 MiB), `SCM2` (read-clustered 1080-context rANS + 4-lane SIMD,
@@ -663,15 +756,17 @@ magic version byte 2, ≥ 16 MiB for template-header inputs), `FQZ3` (hierarchic
 order-7..10 + homopolymer quality, fallback/decode), `FQZR` (reference-guided `--ref` payload,
 codec ID stays 2), legacy `FQZ2` (decode-only). POD5 containers are identified by block 0 payload
 magic `P5MD` (skeleton + blob table) with `P5SG` signal blocks and `P5FB` fallback blocks; BAM
-payload magic is `BAMZ`; VCF payload magics are `VCF1` (columnar adaptive range coder) and `VCFR`
-(zstd raw fallback); Parquet table payload magic is `PQT1`. FQZ4 decode is hardened: `decode_fast` bounds-checks
+payload magic is `BAMZ`; VCF payload magics are `VCF1` (VCF2 columnar adaptive range coder;
+magic kept for compatibility) and `VCFR` (zstd raw fallback); BED payload magic is `BEDZ`;
+Parquet table payload magic is `PQT1`. FQZ4 decode is hardened: `decode_fast` bounds-checks
 `hdr_len`/`seq_len`/`qual_len` before `read_u32_le`; `SMix.new` caps capacity and `decode_fast`
 validates `total <= raw_len` and `n <= raw_len/4 + 1` before allocating; `read_varint`
 bounds-checks `pos < src.len()` and guards `shift >= 64`; malformed input fails
 `CodecError.Invalid { reason: "fastq cm" }`. `--codec auto` validates an ONTR magic/version
 prefix as a complete ONTR stream; a generic file that merely starts with `ONTR\x01\x00\x00\x00`
 falls back to generic DELTA/STORE (explicit `--codec signal` still rejects malformed ONTR).
-`--codec auto` also detects POD5 (`P5MD`/POD5 magic), BAM (BGZF/raw BAM), and FASTQ.
+`--codec auto` also detects POD5 (`P5MD`/POD5 magic), BAM (BGZF/raw BAM), FASTQ, VCF, and BED
+(plain BED, `.bed.gz`, BGZF; `peek_is_bed`).
 
 ### BAMZ (native BAM codec, `--codec bam`, optional `--ref <fasta>`) and BAMZ v2 (`--codec bam2`)
 
@@ -695,23 +790,28 @@ escapes: `--ref` **96,243,396 / 43,297,186 / 35,435,672 B** (3.4297 / 3.5678 / 3
 MB/s 1T, ~1.0–1.4 MB/s 4T). Tests: 13 new `tests/bam_tests.blood`; full suite 180/180; selftest
 10/10; red-team bam group 0 traps.
 
-### VCF1 (native VCF codec, `--codec vcf`) and Parquet table mode (`ontzip table enc|dec`)
+### VCF2 (native VCF codec, `--codec vcf`) and Parquet table mode (`ontzip table enc|dec`)
 
-Implemented in `src/vcf/{rans,codec,stream}.blood` (Track R5; codec ID 6, payload magics `VCF1`
-columnar adaptive range coder + `VCFR` zstd raw fallback). Accepts raw `.vcf`, plain-gzip and BGZF
-`.vcf.gz` (file or stdin/stdout), auto-detected by `--codec auto` (`.vcf`/`.vcf.gz`), supported by
-`enc`/`dec`/`bench`/`info`. VCF1: CHROM same-bit/dict, POS delta bucket+extra bits, ID/QUAL/FILTER
-dicts, REF/ALT SNP class + pair dict + prefix/suffix + base tree with escape, INFO pattern dict +
-BS position-delta + Regions dict + generic dict, FORMAT pattern dict, per-sample GT dict
-(prev/prev2 context), BK/BD/QQ canonical cents hi/lo tree, BI/BVT/BLT derived from REF/ALT/GT with
-exception dicts, generic dict; header zstd-19; trailing-newline flag; 32-bit length fields for
-long fields (≥ 65,536 B); VCFR fallback for irregular input. Results on
-`corpora/wave2/giab_hg001_happy.vcf.gz` (102,304,634 B BGZF; 1,160,380,574 raw; 5,856,769
-records): **28,733,704 B** (35 blocks, 39.248 bits/variant, 40.388x raw, 3.560x BGZF; -71.9% vs
-BGZF, -68.2% vs bgzip -l 9, -68.8% vs gzip -9, -56.8% vs zstd -19, -55.3% vs zstd -22, -71.0% vs
-Parquet L3, -56.8% vs Parquet L19); 4T enc 520.3 / dec 580.2 MB/s (2.23 / 2.00 s, RSS 222.4 /
-153.1 MB), 1T 164.6 / 199.7 MB/s; decode SHA-256 matches raw; E1 conformance PASS 19/19 edges
-(28,733,103 B), payload fuzz 1,269/1,269 clean_fail; 7 tests in `tests/vcf_tests.blood`.
+Implemented in `src/vcf/{rans,codec,stream}.blood` (Track R5 + Wave 2A; codec ID 6, payload
+magics `VCF1` columnar adaptive range coder + `VCFR` zstd raw fallback). Accepts raw `.vcf`,
+plain-gzip and BGZF `.vcf.gz` (file or stdin/stdout), auto-detected by `--codec auto`
+(`.vcf`/`.vcf.gz`), supported by `enc`/`dec`/`bench`/`info`. VCF2 keeps the VCF1 container
+contract (`VCF1` magic, `VCFR` fallback, 32-bit length fields for long fields ≥ 65,536 B,
+trailing-newline flag, header zstd-19) and adds: cross-sample same-bit (QQ/GT/BD/BK/generic),
+semantic GT classes, QQ hi 8-bit tree context `(gt,bi,region)` + lo 6-bit tree context `hi`,
+POS delta bucket context `(prev_bucket,avg4,prev_conf)`, REGIONS/FORMAT/BS/BD/BK contexts,
+derived BI/BVT/BLT with exception dicts, trimmed indel REF/ALT with order-1 base tree +
+`(ref_len,alt_len)` pair dict, SNP ref/alt base tree conditioned on refbase, CLS/NALT. Results
+on `corpora/wave2/giab_hg001_happy.vcf.gz` (102,304,634 B BGZF; 1,160,380,574 raw; 5,856,769
+records): **21,191,237 B** at 32 MiB blocks (35 blocks, 28.946 bits/variant, 54.758x raw, 4.828x
+BGZF; -79.3% vs BGZF, -76.5% vs bgzip -l 9, -77.0% vs gzip -9, -68.1% vs zstd -19, -67.0% vs
+zstd -22, -78.6% vs Parquet L3, -68.1% vs Parquet L19; -26.25% vs VCF1 28,733,704 B); 64 MiB
+blocks **21,069,424 B** (18 blocks, 28.780 bits/variant, -26.67% vs VCF1); streaming 4T enc 3.46
+s (335 MB/s) / dec 2.79 s (416 MB/s), RSS 292 / 225 MB; decode SHA-256 matches raw `de5edef1…`.
+SV VCFs with long REF/ALT/INFO sequences are larger than BGZF (see §4 Wave 2A caveat); VCF2 is
+a small-variant codec. Tests: 10 in `tests/vcf_tests.blood` (7 existing + 3 new). E1 conformance
+19/19 edges and payload fuzz 1,269/1,269 clean_fail were measured on the VCF1 build and were not
+rerun for VCF2.
 Parquet mode: generic lossless container on `.parquet` is a byte-identical STORE wrapper
 (+816…+1,264 B); table mode (`tools/parquet_ontz.py` + `src/table/` PQT1 + `ontzip table
 enc|dec`) routes FASTQ-shaped tables to FQZ4 (84,034,202 B on gm24631, -11.3% vs Parquet L19),
@@ -719,6 +819,37 @@ SAM-shaped tables to BAMZ (114,758,573 B no-ref / 107,039,243 B `--ref chr20.fna
 -11.8% / -17.7% vs Parquet L19) or PQT1 columnar (85,824,761 B FASTQ, 114,114,912 B SAM no-ref);
 table equality + canonical hash match; E1 table conformance PASS on `happy_200k.pqt0`
 (46,308,825 B → 2,679,370 B, 17.28x, edges 11/11).
+
+### BEDZ (native BED codec, `--codec bed`)
+
+Implemented in `src/bed/{codec,stream,gz}.blood` + `src/bed/gz_ffi.c` (Wave 2A; codec ID 10,
+format ID `FORMAT_BED = 8`, payload magic `BEDZ`). Accepts plain BED, plain-gzip `.bed.gz` and
+BGZF `.bed.gz` (file or stdin/stdout), auto-detected by `--codec auto` (`peek_is_bed`), supported
+by `enc`/`dec`/`bench`/`info`. BEDZ blocks are self-contained columnar rANS payloads: CHROM dict +
+same-as-prev, START delta bucket+extra with `(prev_bucket,avg4,chrom_changed)` context, END
+length bucket+extra, INT_DELTA, INT_SMALL/INT_SMALL8, FLOAT_FIXED, DICT, DERIVED (0-bit rules
+including `end = start + len(ref)` and `chrom:start+1-end`), DNA (length + 3-bit base tree with
+prev-base × ref-base context), STRING (length + order-1 byte tree), per-line regular bit with
+raw-line fallback, whole-block raw zstd-19 fallback, header zstd-19, CRLF/no-trailing-newline
+flags. `src/bed/codec.blood` exposes `encode_into`/`decode_into` (and prototype
+`encode_container`/`decode_container` for tests) and reuses `ontzip.vcf.rans` and
+`ontzip.bam.zstd`. `src/bed/stream.blood` splits at line boundaries (block 0 carries leading
+header lines), defaults to 32 MiB blocks via `effective_block_size` (maps the 8 MiB default to
+33,554,432), parallelizes encode/decode with `std.tasks.par_map`, and provides `decode_prefixed`,
+`decode_container_mem`, `decode_compare_mem`, `bench`, `looks_like_bed`, `looks_like_bed_text`,
+`path_is_bed`, `split_bed_ranges`. `src/bed/gz.blood` provides the `GzC` service;
+`src/bed/gz_ffi.c` is a self-contained RFC 1951/1952 gzip/BGZF inflater (no zlib headers/libz;
+concatenated members, CRC32/ISIZE verification, probe/fill two-pass), verified against `gzip -dc`
+SHA-256 on both BED.gz corpus files. gzip/BGZF BED input is stored decompressed and `dec` emits
+plain BED (logical lossless, not byte-identical `.bed.gz`); plain BED round-trips byte-identically.
+Results on 7 real files (32 MiB default): GIAB BED 166,794,900 → **11,339,610 B** (5 blocks;
+14.709x raw; -64.2% vs zstd -19, -72.4% vs gzip -9, -65.7% vs bgzip -l 9); BED18 pileup
+417,539,127 raw / 55,948,955 BGZF → **10,527,968 B** (13 blocks; 39.660x raw; -72.8% vs zstd -19,
+-80.5% vs gzip -9, -77.3% vs bgzip -9, -81.2% vs original BGZF); 64 MiB blocks 11,337,953 B
+(GIAB, 3 blocks) / 10,508,312 B (pileup, 7 blocks). Full 7-file table in §4. Streaming 4T GIAB
+enc 1.18 s (141 MB/s) / dec 0.90 s (185 MB/s), RSS 459 / 148 MB; pileup enc 3.74 s (112 MB/s) /
+dec 0.90 s (464 MB/s), RSS 973 / 161 MB. Tests: 17 in `tests/bed_tests.blood` (12 ported + 5
+new); selftest 11/11 (adds "bed codec round-trip").
 
 Codec interface (each codec module):
 
@@ -739,11 +870,11 @@ requested block size, the encoder raises the file header `block_size` to cover t
 ### CLI
 
 ```
-ontzip enc   [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|bam|bam2|vcf|pod5|store|delta]
+ontzip enc   [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|bam|bam2|vcf|bed|pod5|store|delta]
              [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [in] [out]
 ontzip dec   [--ref <ref.fa>] [--threads N] [in] [out]
 ontzip info  <file>
-ontzip bench [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|bam|bam2|vcf|pod5|store|delta]
+ontzip bench [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|bam|bam2|vcf|bed|pod5|store|delta]
              [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--block-size N] [--threads N] [--breakdown] [file]
 ontzip table enc|dec [--mode auto|columnar|fastq] [--ref <ref.fa>] [--threads N] <in> <out>
 ontzip selftest
@@ -753,7 +884,9 @@ ontzip --help | -h | help
 
 `in`/`out` omitted or `-` means stdin/stdout. `bench` runs in memory and prints bytes, ratio,
 encode/decode MB/s, peak RSS, SHA-256/CRC round-trip status; `--breakdown` adds per-stage decode
-timings. (Earlier SPEC had the typo `ontzib info`; corrected to `ontzip info`.)
+timings. `--codec bed` defaults to 32 MiB blocks; gzip/BGZF BED input is stored decompressed and
+`dec` emits plain BED (logical lossless). (Earlier SPEC had the typo `ontzib info`; corrected to
+`ontzip info`.)
 
 ## 6. Final results
 
@@ -886,6 +1019,9 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
 | W3-P1 | perf | performance/SIMD push (BAMZ v1 rANS, SCM2 v6, FQZ4 v2 seq) | BAMZ `--codec bam` rANS dec 1T 222 MB/s real / 227 user, 4T 570 MB/s; enc 52/150 MB/s; demo_tumor `--ref` 109,754,801 B (+2.54% vs old range-coded 107,038,839), normal 48,523,856 (+2.32%), no-ref 52,358,745 (+1.81%); SCM2 v6 dec 1T 209/203 MB/s 64M, 4T 384 MB/s 8M, bitstream unchanged 56,092,001 B; FQZ4 v2 seq dec 1T 110.6/109.6 MB/s gm32 (86,705,711 B), 133.8/132.8 MB/s zymo32 (185,447,162 B); targets: BAMZ met, SCM2/FQZ4 not met | complete |
 | W3-B1 | bam | BAMZ v2 (`--codec bam2`, codec id 7) learned quality model + aux/MM/ML specialization | demo_tumor `--ref` **96,243,396 B** (3.4297 b/b, -12.67% vs CRAM v3.1 110,211,169, -10.09% vs v1 range 107,038,839, 2.157x vs BGZF); normal **43,297,186 B** (3.5678 b/b, -10.18% vs CRAM, -8.70% vs v1); demo **35,435,672 B** (3.9687 b/b, -34.30% vs CRAM, -8.82% vs v1); QUAL 3.0575/3.1941/3.4418 b/q; model embedded 565 KB; slow max-compression tier (~1.4 MB/s 4T, ~0.4 MB/s 1T); v1 rANS stays fast path; blood test 180/180, selftest 10/10 | complete |
 | W3-E1 | conformance | E1 conformance + red-team fuzzing for Wave 2 (final) | 97 entries / 48 experiments / 15 corpora ALL PASS, 0 failures, 100% SHA-256; red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps; fuzzers 21,885 mutations 0 findings; bam2 rows on a3fb584c | complete |
+| W2A-VCF2 | vcf | Wave 2A VCF2 integration (`src/vcf/codec.blood`, `src/vcf/rans.blood`) | giab_hg001_happy.vcf.gz (102,304,634 BGZF; 1,160,380,574 raw; 5,856,769 records): **21,191,237 B** (35 blocks, 28.946 bits/record, 54.758x raw, 4.828x BGZF; -79.3% vs BGZF, -68.1% vs zstd -19, -26.25% vs VCF1 28,733,704); 64M 21,069,424 B (18 blocks, -26.67% vs VCF1); streaming 4T enc 335 / dec 416 MB/s; SHA-256 `de5edef1…`; SV VCFs 148,698,125 B (546,000,094 raw / 44,040,868 BGZF, +237.6% vs BGZF) and 26,641,900 B (154,770,760 raw / 25,738,211 BGZF, +3.5% vs BGZF) — caveat; 10 tests in vcf_tests | complete |
+| W2A-BEDZ | bed | Wave 2A BEDZ integration (`src/bed/{codec,stream,gz}.blood`, `src/bed/gz_ffi.c`, `CODEC_BED=10`, `FORMAT_BED=8`) | 7 files all beat gzip -9/bgzip -l 9/zstd -19: GIAB BED 166,794,900 → 11,339,610 B (5 blocks, 14.709x raw, -64.2% vs zstd -19); pileup 417,539,127 raw / 55,948,955 BGZF → 10,527,968 B (13 blocks, 39.660x raw, -72.8% vs zstd -19, -81.2% vs BGZF); 64M 11,337,953 / 10,508,312 B; plain BED byte-identical, `.bed.gz` decoded plain BED SHA-256 matches `gzip -dc` (logical lossless); self-contained gzip/BGZF inflater (no zlib); 17 tests in bed_tests | complete |
+| W2A-GATES | gates | Wave 2A root gates | `blood check` ok; `blood lint` 0 findings; `blood test` 200/200; `blood build -o build/ontzip` ok (3,437,075 B sha256 `6492d961…`); `./build/ontzip selftest` 11/11; `make linux` ok (3,799,144 B static x86-64 ELF sha256 `bf7fc678…`, runtime unverified) | complete |
 
 ## 8. Verification plan (final gates)
 
@@ -981,6 +1117,20 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
   Bench harness: `tools/bench.sh verify` PASS (all Wave 1 + 31 Wave 2 reference baseline bytes
   match); `tools/bench.sh selftest` PASS (14 checks); `du -sh ~/ontzip` = 3.4 GB
   (≤ 4.8 GB cap).
+- Wave 2A gates (final tree, 2026-12-28): `blood check` ok; `blood lint` 0 findings; `blood test`
+  **200/200**; `blood build -o build/ontzip` ok; `./build/ontzip selftest` **11/11**;
+  `build/ontzip` 3,437,075 B sha256
+  `6492d961f3985b7a7b93f11cb10ff0fda98ca5885a9913b6b109e5a1fe9ff304`; `make linux` ok;
+  `build/ontzip-linux` 3,799,144 B static x86-64 ELF sha256
+  `bf7fc67834882b62df69dfd6f6b314cc517b8bf049a39fc9d41af6e292a7ff1f` (runtime on x86-64 Linux
+  unverified locally). VCF2: giab 21,191,237 B (32M) / 21,069,424 B (64M), SHA-256 `de5edef1…`;
+  SV VCFs 148,698,125 B (`787c06c9…`) / 26,641,900 B (`acb72e39…`), both SHA-256 match raw;
+  `--codec auto` same 21,191,237 B; 10 tests in `tests/vcf_tests.blood`. BEDZ: 7/7 files
+  SHA-256 match (plain BED byte-identical; `.bed.gz` decoded plain BED matches `gzip -dc`:
+  `acff2922…`, `87a06d48…`); `--codec auto` plain/gz/stdin detected; `bench --codec bed`/`auto`
+  round_trip OK; `info` shows `codec: bed (10)`, `block_size: 33554432`, `bed=5`, footer valid;
+  17 tests in `tests/bed_tests.blood`. Conformance/red-team/fuzz suites were not rerun for
+  Wave 2A (Wave 3 results remain the last full run).
 
 ## 9. Corrections applied to this SPEC
 
@@ -1131,3 +1281,38 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
     failures, 100% SHA-256; red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps;
     fuzzers 21,885 mutations 0 findings; run spans builds `03a1caf3…` (45 entries),
     `76d9c192…` (46 entries) and `a3fb584c…` (6 bam2 rows).
+38. Wave 2A VCF2 integration (`src/vcf/codec.blood`, `src/vcf/rans.blood`; keeps `VCF1` magic and
+    `VCFR` fallback): giab_hg001_happy.vcf.gz **21,191,237 B** at 32 MiB (35 blocks, 28.946
+    bits/record, -26.25% vs VCF1 28,733,704 B) and **21,069,424 B** at 64 MiB (18 blocks, -26.67%
+    vs VCF1); streaming 4T enc 335 / dec 416 MB/s. Root streaming block splitting cuts at the
+    last newline in the filled buffer, so containers are slightly smaller than prototype payload
+    sums (21,191,688 B at 32M / 21,070,641 B at 64M). SV VCFs with long REF/ALT/INFO are larger
+    than BGZF: `hg002_sup_wf_sv.vcf.gz` 148,698,125 B vs 44,040,868 BGZF (+237.6%);
+    `hg002_sv_tier1_v0.6.vcf.gz` 26,641,900 B vs 25,738,211 BGZF (+3.5%); VCF2 is tuned for
+    small-variant VCFs.
+39. Wave 2A BEDZ integration (`CODEC_BED = 10`, `FORMAT_BED = 8`; `src/bed/{codec,stream,gz}.blood`,
+    `src/bed/gz_ffi.c`): 7/7 real BED/BED.gz files beat gzip -9, bgzip -l 9 and zstd -19; GIAB
+    BED 166,794,900 → **11,339,610 B** (5 blocks, 14.709x raw, -64.2% vs zstd -19); BED18 pileup
+    417,539,127 raw / 55,948,955 BGZF → **10,527,968 B** (13 blocks, 39.660x raw, -72.8% vs zstd
+    -19, -81.2% vs original BGZF); 64M 11,337,953 / 10,508,312 B. Default 32 MiB blocks via
+    `effective_block_size`; line-aligned blocks; block 0 carries leading header lines; parallel
+    encode/decode via `std.tasks.par_map`. gzip/BGZF input is stored decompressed and `dec` emits
+    plain BED (logical lossless, not byte-identical `.bed.gz`); plain BED round-trips byte-identically.
+40. BEDZ gzip/BGZF inflater is **self-contained** (`src/bed/gz_ffi.c`, RFC 1951/1952, concatenated
+    members, CRC32/ISIZE verification, probe/fill two-pass; no zlib headers/libz) instead of the
+    prototype's zlib FFI, because the static x86_64-musl cross-build has no zlib headers/libz.
+    Same `ontzip_gz_decompress` API; verified against `gzip -dc` SHA-256 on both BED.gz files.
+41. Codec bounds widened for BED: `FileCodec = u8 where self <= 10 || self == 255`,
+    `BlockCodec = u8 where self <= 10`, `IndexEntry.decode` codec `<= 10`; existing invalid-codec
+    tests updated from 8 to 11. `ZstdC` needs propagated through `src/codec.blood`,
+    `src/container.blood`, `src/io.blood`; `src/main.blood` provides `ontzip.bed.gz.GzC`; existing
+    tests updated with the required `provide`/`needs`.
+42. BEDZ root container sizes differ slightly from prototype BEDZ containers because root ONTZ
+    framing replaces BEDZ outer framing and block boundaries differ: GIAB 11,339,610 B vs
+    prototype 11,339,335 B (payload 11,339,242 B); pileup 10,527,968 B vs 10,527,309 B (payload
+    10,527,088 B); 64M 11,337,953 / 10,508,312 B vs prototype 11,337,774 / 10,507,941 B.
+43. VCF2 bench timings vary with host load: 1T 83.8–155.4 / 77.2–191.3 MB/s, 4T 122.0–546.9 /
+    86.5–595.7 MB/s, RSS 760–1468 MB; streaming 4T is 335 / 416 MB/s at RSS 292 / 225 MB. `bench`
+    holds raw + encoded + decoded in memory; use streaming numbers for throughput.
+44. `info` `codec_blocks` now includes `bed=$c4`; `--help` includes `bed` and the note "bed:
+    gzip/BGZF BED input is stored decompressed; dec emits plain BED (logical lossless)".

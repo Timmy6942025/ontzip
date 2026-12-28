@@ -37,7 +37,7 @@ priv fn synth(n: u64, seed: u64) -> Vec<i16> {
     out
 }
 
-priv fn levels_roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
+priv fn levels_roundtrip(raw: [u8]) -> bool needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let comp = std.bytes.Bytes.new()
     ontzip.signal.codec.encode_levels_into(raw, mut comp)?
     let dec = std.bytes.Bytes.new()
@@ -46,24 +46,29 @@ priv fn levels_roundtrip(raw: [u8]) -> bool fails { ontzip.codec.CodecError } {
 }
 
 test "levels full ontr roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC } {
     let raw = ontr_new(2)
     let a = synth(1000, 7)
     let b = synth(300, 11)
     ontr_push(mut raw, a.view_of())
     ontr_push(mut raw, b.view_of())
     assert levels_roundtrip(raw.view_of())?
+    }
 }
 
 test "levels headerless block roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC } {
     let raw = std.bytes.Bytes.with_capacity(1024)
     let a = synth(500, 3)
     let b = synth(77, 5)
     ontr_push(mut raw, a.view_of())
     ontr_push(mut raw, b.view_of())
     assert levels_roundtrip(raw.view_of())?
+    }
 }
 
 test "levels edge cases roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC } {
     let empty = ontr_new(0)
     assert levels_roundtrip(empty.view_of())?
     let zero = ontr_new(1)
@@ -82,9 +87,11 @@ test "levels edge cases roundtrip" {
     let az: [i16; 64] = [0; 64]
     ontr_push(mut allz, az)
     assert levels_roundtrip(allz.view_of())?
+    }
 }
 
 test "levels corrupt rejects" {
+    provide { ontzip.bam.zstd.ZstdC } {
     let raw = ontr_new(1)
     let a = synth(200, 9)
     ontr_push(mut raw, a.view_of())
@@ -118,6 +125,7 @@ test "levels corrupt rejects" {
         }
     }
     assert ok2
+    }
 }
 
 priv fn levels_encode(raw: [u8]) -> Vec<u8> fails { ontzip.codec.CodecError } {
