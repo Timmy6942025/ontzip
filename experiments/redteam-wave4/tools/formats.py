@@ -82,6 +82,19 @@ def fastq_bytes(n_records: int = 4, seq_len: int = 64, seed: int = 1) -> bytes:
     return bytes(out)
 
 
+def fastq_nn_bytes(n_records: int = 4, seq_len: int = 64, seed: int = 1) -> bytes:
+    """4-line FASTQ with lowercase UUID headers, plus line exactly '+', and
+    quality bytes inside the FQZ6 gm model alphabet (35..74)."""
+    rng = random.Random(seed)
+    out = bytearray()
+    for i in range(n_records):
+        seq = bytes(rng.choice(b"ACGT") for _ in range(seq_len))
+        qual = bytes(rng.randint(35, 74) for _ in range(seq_len))
+        uid = ("00000000-0000-0000-0000-%012x" % (i + 1)).encode()
+        out += b"@" + uid + b" runid=rt4\n" + seq + b"\n+\n" + qual + b"\n"
+    return bytes(out)
+
+
 # ---------------------------------------------------------------- BAM
 _BAM_BASE = b"=ACMGRSVTWYHKDBN"
 
@@ -383,6 +396,7 @@ def bgzf_bytes(data: bytes, block_size: int = 65280) -> bytes:
 GENERATORS = {
     "ontr": lambda: ontr_bytes(),
     "fastq": lambda: fastq_bytes(),
+    "fastq_nn": lambda: fastq_nn_bytes(),
     "bam": lambda: bam_bytes(),
     "vcf": lambda: vcf_bytes(),
     "bed": lambda: bed_bytes(),

@@ -27,7 +27,7 @@ fn is_manifest_path(path: str) -> bool {
     path.ends_with(".tsv") || path.ends_with(".manifest") || path.ends_with(".list") || path.ends_with(".ontc.tsv")
 }
 
-fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError, ontzip.io.UsageError } {
+fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError, ontzip.io.UsageError } {
     if args.len() == 0 {
         usage()
         return 2
@@ -250,7 +250,7 @@ fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Ta
     }
 }
 
-pub fn cmd_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+pub fn cmd_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     try {
         run_corpus(args)?
     } catch {

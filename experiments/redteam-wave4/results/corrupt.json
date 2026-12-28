@@ -1,11 +1,11 @@
 {
- "bin": "<repo>/build/ontzip",
+ "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 8
+   "ok": 14
   },
   "serious": 0,
-  "total": 8
+  "total": 14
  },
  "results": [
   {
@@ -108,14 +108,14 @@
    "alias": "vcf",
    "codec": "vcf",
    "status": "pass",
-   "container_bytes": 376,
+   "container_bytes": 499,
    "raw_bytes": 398,
    "blocks": 1,
-   "payload_magic": "vcf:vcf1",
+   "payload_magic": "vcf:vcf3",
    "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
-    "clean_fail": 3388
+    "clean_fail": 4495
    },
    "serious": [],
    "serious_total": 0
@@ -124,14 +124,111 @@
    "alias": "bam2",
    "codec": "bam2",
    "status": "pass",
-   "container_bytes": 695,
+   "container_bytes": 759,
    "raw_bytes": 362,
    "blocks": 1,
    "payload_magic": "bam:bamz",
    "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
+    "clean_fail": 1160,
+    "accepted_invalid": 18
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fast5",
+   "codec": "fast5",
+   "status": "pass",
+   "container_bytes": 1079,
+   "raw_bytes": 12816,
+   "blocks": 1,
+   "payload_magic": "fast5:f5z2",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 1179
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "slow5",
+   "codec": "slow5",
+   "status": "pass",
+   "container_bytes": 579,
+   "raw_bytes": 577,
+   "blocks": 1,
+   "payload_magic": "slow5:b5z2",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
     "clean_fail": 1178
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "bed",
+   "codec": "bed",
+   "status": "pass",
+   "container_bytes": 243,
+   "raw_bytes": 132,
+   "blocks": 1,
+   "payload_magic": "bed:bedz",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 2191
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "cram",
+   "codec": "cram",
+   "status": "pass",
+   "container_bytes": 1392,
+   "raw_bytes": 362,
+   "blocks": 2,
+   "payload_magic": "cram:cram",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 1179
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fastq-nn",
+   "codec": "fastq-nn",
+   "status": "pass",
+   "container_bytes": 426105,
+   "raw_bytes": 720,
+   "blocks": 392,
+   "payload_magic": "fastq:fqz6",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 1179
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "signal-sf",
+   "codec": "signal-sf",
+   "status": "pass",
+   "container_bytes": 37998,
+   "raw_bytes": 188,
+   "blocks": 1,
+   "payload_magic": "signal:sf01",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 1179
    },
    "serious": [],
    "serious_total": 0

@@ -194,7 +194,8 @@ CODEC_AUTO = 255
 MAX_CODEC_ID = 15
 
 CODEC_NAMES = {0: "store", 1: "signal", 2: "fastq", 3: "delta", 4: "pod5",
-               5: "bam", 6: "vcf", 7: "bam2", 255: "auto"}
+               5: "bam", 6: "vcf", 7: "bam2", 8: "fast5", 9: "slow5",
+               10: "bed", 11: "cram", 12: "fastq-nn", 13: "signal-sf", 255: "auto"}
 
 PAYLOAD_MAGICS = {
     b"SEDG": "signal:edge", b"SCM1": "signal:scm1", b"SCM2": "signal:scm2",
@@ -210,6 +211,10 @@ PAYLOAD_MAGICS = {
     b"PQT1": "table:pqt1", b"PQTZ": "table:pqtz",
     b"F5Z1": "fast5:f5z1", b"SLW5": "slow5:slw5", b"BLW5": "blow5:blw5",
     b"CRM1": "cram:crm1", b"BED1": "bed:bed1",
+    b"VCF3": "vcf:vcf3", b"BEDZ": "bed:bedz",
+    b"F5Z2": "fast5:f5z2", b"F5Z3": "fast5:f5z3",
+    b"B5Z2": "slow5:b5z2", b"B5Z3": "slow5:b5z3",
+    b"SF01": "signal:sf01", b"SFMD": "signal:sfmd", b"CRAM": "cram:cram",
 }
 
 def payload_magic_name(m: bytes) -> str:
@@ -459,4 +464,8 @@ if __name__ == "__main__":
     assert payload_magic_name(b"SCM4") == "signal:scm4"
     assert payload_magic_name(b"FQZ6") == "fastq:fqz6"
     assert payload_magic_name(b"VCF2") == "vcf:vcf2"
+    assert payload_magic_name(b"VCF3") == "vcf:vcf3"
+    assert payload_magic_name(b"BEDZ") == "bed:bedz"
+    assert payload_magic_name(b"SF01") == "signal:sf01"
+    assert payload_magic_name(b"CRAM") == "cram:cram"
     print("ref self-test ok")

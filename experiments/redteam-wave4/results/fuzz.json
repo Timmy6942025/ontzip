@@ -1,13 +1,13 @@
 {
- "bin": "<repo>/build/ontzip",
+ "bin": "build/ontzip",
  "seed": 20261227,
  "random": 64,
  "summary": {
   "counts": {
-   "ok": 9
+   "ok": 19
   },
   "serious": 0,
-  "total": 9
+  "total": 19
  },
  "results": [
   {
@@ -111,7 +111,8 @@
    "input_kind": "vcf",
    "input_bytes": 398,
    "file_counts": {
-    "accepted_invalid": 64
+    "accepted_invalid": 62,
+    "clean_fail": 2
    },
    "payload_counts": {
     "clean_fail": 24
@@ -128,6 +129,165 @@
    "file_counts": {
     "accepted_invalid": 27,
     "clean_fail": 37
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fast5",
+   "codec": "fast5",
+   "status": "pass",
+   "input_kind": "fast5",
+   "input_bytes": 12816,
+   "file_counts": {
+    "accepted_invalid": 47,
+    "clean_fail": 17
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "slow5",
+   "codec": "slow5",
+   "status": "pass",
+   "input_kind": "slow5",
+   "input_bytes": 577,
+   "file_counts": {
+    "accepted_invalid": 62,
+    "clean_fail": 2
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "bed",
+   "codec": "bed",
+   "status": "pass",
+   "input_kind": "bed",
+   "input_bytes": 132,
+   "file_counts": {
+    "accepted_invalid": 64
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "cram",
+   "codec": "cram",
+   "status": "pass",
+   "input_kind": "bam",
+   "input_bytes": 362,
+   "file_counts": {
+    "accepted_invalid": 21,
+    "clean_fail": 43
+   },
+   "payload_counts": {
+    "clean_fail": 40
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fastq-nn",
+   "codec": "fastq-nn",
+   "status": "pass",
+   "input_kind": "fastq_nn",
+   "input_bytes": 720,
+   "file_counts": {
+    "accepted_invalid": 13,
+    "clean_fail": 51
+   },
+   "payload_counts": {
+    "clean_fail": 56
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "signal-sf",
+   "codec": "signal-sf",
+   "status": "pass",
+   "input_kind": "ontr",
+   "input_bytes": 188,
+   "file_counts": {
+    "accepted_invalid": 29,
+    "clean_fail": 35
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fast5-sf",
+   "codec": "fast5-sf",
+   "status": "pass",
+   "input_kind": "fast5",
+   "input_bytes": 12816,
+   "file_counts": {
+    "accepted_invalid": 47,
+    "clean_fail": 17
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "slow5-sf",
+   "codec": "slow5-sf",
+   "status": "pass",
+   "input_kind": "slow5",
+   "input_bytes": 577,
+   "file_counts": {
+    "accepted_invalid": 62,
+    "clean_fail": 2
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "blow5",
+   "codec": "blow5",
+   "status": "pass",
+   "input_kind": "blow5",
+   "input_bytes": 492,
+   "file_counts": {
+    "accepted_invalid": 34,
+    "clean_fail": 30
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "blow5-sf",
+   "codec": "blow5-sf",
+   "status": "pass",
+   "input_kind": "blow5",
+   "input_bytes": 492,
+   "file_counts": {
+    "accepted_invalid": 34,
+    "clean_fail": 30
    },
    "payload_counts": {
     "clean_fail": 24

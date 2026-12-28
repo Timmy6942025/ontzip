@@ -1,12 +1,12 @@
 {
- "bin": "<repo>/build/ontzip",
- "manifest": "<repo>/experiments/redteam-wave4/golden/manifest.json",
+ "bin": "build/ontzip",
+ "manifest": "~/ontzip/experiments/redteam-wave4/golden/manifest.json",
  "summary": {
   "counts": {
-   "ok": 20
+   "ok": 30
   },
   "serious": 0,
-  "total": 20
+  "total": 30
  },
  "results": [
   {
@@ -86,7 +86,7 @@
    "status": "pass",
    "codec_alias": "vcf",
    "codec_id": 6,
-   "payload_magic": "vcf:vcf1",
+   "payload_magic": "vcf:vcf3",
    "legacy": false,
    "stream_mode": false,
    "blocks": 1,
@@ -103,6 +103,126 @@
    "stream_mode": false,
    "blocks": 1,
    "raw_bytes": 362,
+   "serious": []
+  },
+  {
+   "name": "golden_fast5",
+   "status": "pass",
+   "codec_alias": "fast5",
+   "codec_id": 8,
+   "payload_magic": "fast5:f5z2",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 12816,
+   "serious": []
+  },
+  {
+   "name": "golden_slow5",
+   "status": "pass",
+   "codec_alias": "slow5",
+   "codec_id": 9,
+   "payload_magic": "slow5:b5z2",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 577,
+   "serious": []
+  },
+  {
+   "name": "golden_bed",
+   "status": "pass",
+   "codec_alias": "bed",
+   "codec_id": 10,
+   "payload_magic": "bed:bedz",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 132,
+   "serious": []
+  },
+  {
+   "name": "golden_cram",
+   "status": "pass",
+   "codec_alias": "cram",
+   "codec_id": 11,
+   "payload_magic": "cram:cram",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 2,
+   "raw_bytes": 449,
+   "serious": []
+  },
+  {
+   "name": "golden_fastq_nn",
+   "status": "pass",
+   "codec_alias": "fastq-nn",
+   "codec_id": 12,
+   "payload_magic": "fastq:fqz6",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 392,
+   "raw_bytes": 720,
+   "serious": []
+  },
+  {
+   "name": "golden_signal_sf",
+   "status": "pass",
+   "codec_alias": "signal-sf",
+   "codec_id": 13,
+   "payload_magic": "signal:sf01",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 188,
+   "serious": []
+  },
+  {
+   "name": "golden_fast5_sf",
+   "status": "pass",
+   "codec_alias": "fast5-sf",
+   "codec_id": 8,
+   "payload_magic": "fast5:f5z3",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 12816,
+   "serious": []
+  },
+  {
+   "name": "golden_slow5_sf",
+   "status": "pass",
+   "codec_alias": "slow5-sf",
+   "codec_id": 9,
+   "payload_magic": "slow5:b5z3",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 577,
+   "serious": []
+  },
+  {
+   "name": "golden_blow5",
+   "status": "pass",
+   "codec_alias": "blow5",
+   "codec_id": 9,
+   "payload_magic": "slow5:b5z2",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 492,
+   "serious": []
+  },
+  {
+   "name": "golden_blow5_sf",
+   "status": "pass",
+   "codec_alias": "blow5-sf",
+   "codec_id": 9,
+   "payload_magic": "slow5:b5z3",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 492,
    "serious": []
   },
   {
@@ -146,7 +266,7 @@
    "status": "pass",
    "codec_alias": "vcf",
    "codec_id": 6,
-   "payload_magic": "vcf:vcf1",
+   "payload_magic": "vcf:vcf3",
    "legacy": false,
    "stream_mode": true,
    "blocks": 1,

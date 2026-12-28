@@ -6,6 +6,7 @@ namespace ontzip.platform.api
 pub const SIGNAL_MODE_PROFILE: u8 = 255
 pub const FORMAT_PARQUET: u8 = 99
 pub const FORMAT_PQT0: u8 = 98
+pub const FASTQ_PEEK_MAX: u64 = 4_194_304
 
 extern service FsxC {
     fn ontzip_rename(from: std.ffi.CStr, to: std.ffi.CStr) -> i32 = "ontzip_rename"
@@ -429,7 +430,19 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
             break
         }
     }
-    let fmt = detect_format(input, peek.view_of(), eof)
+    let mut_fmt = detect_format(input, peek.view_of(), eof)
+    if mut_fmt == ontzip.codec.FORMAT_GENERIC && peek.len() > 0 && peek.byte(0) == '@' {
+        while mut_fmt == ontzip.codec.FORMAT_GENERIC && peek.len() < FASTQ_PEEK_MAX && !eof {
+            let want = std.num.min(65_536, FASTQ_PEEK_MAX - peek.len())
+            let n = try { src.read_more_max(mut peek, want)? } catch { e => { src.close(); fail e } }
+            if n == 0 {
+                eof = true
+                break
+            }
+            mut_fmt = detect_format(input, peek.view_of(), eof)
+        }
+    }
+    let fmt = mut_fmt
     let gzip_magic = peek.len() >= 2 && peek.byte(0) == 0x1f && peek.byte(1) == 0x8b
     let gzip_candidate = gzip_magic && fmt != ontzip.codec.FORMAT_BAM && fmt != ontzip.codec.FORMAT_VCF && fmt != ontzip.codec.FORMAT_POD5 && fmt != ontzip.codec.FORMAT_BED && fmt != ontzip.codec.FORMAT_FAST5 && fmt != ontzip.codec.FORMAT_SLOW5
     let base = ontzip.platform.profiles.resolve(opts.profile, fmt, opts.ref != "", opts.threads)
@@ -675,8 +688,28 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
     }
 }
 
-fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64, ref_path: str, out_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move peek: std.bytes.Bytes, threads: u64, ref_path: str, out_path: str) -> ontzip.io.DecodeStats needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let pv = peek.view_of()
+    if pv.len() >= 60 && std.bytes.eq(pv[0..4], b"ONTZ") && pv[5] == ontzip.codec.CODEC_SIGNAL_SF && (std.bytes.eq(pv[56..60], b"P5MD") || std.bytes.eq(pv[56..60], b"SF01")) {
+        let td = std.test.TempDir.with_prefix("ontzip-sf-stdin") catch { e => { src.close(); sink.close(); fail e } }
+        defer std.test.TempDir.close_quiet(move td)
+        let tmp = std.path.join(td.path(), "in.ontz")
+        let data = std.bytes.Bytes.with_capacity(peek.len() + 1_048_576)
+        data.push_bytes(peek.view_of())
+        loop {
+            let n = try { src.read_more(mut data)? } catch { e => { src.close(); sink.close(); fail e } }
+            if n == 0 { break }
+        }
+        src.close()
+        sink.close()
+        try { std.sys.Fs.write_atomic(tmp, data.view_of())? } catch { e => { fail e } }
+        let rc = ontzip.signal.sf.decode_file(tmp, out_path, threads)
+        if rc < 0 {
+            fail .Invalid { reason: "signal-sf decode failed" }
+        }
+        let inf = ontzip.signal.sf.info_file(tmp)?
+        return ontzip.io.DecodeStats { raw_bytes: ontzip.signal.sf.last_out_bytes(), comp_bytes: inf.file_bytes, blocks: inf.blocks }
+    }
     if pv.len() >= 4 && std.bytes.eq(pv[0..4], b"PQTZ") {
         if src.is_stdin {
             sink.close()
@@ -753,7 +786,7 @@ fn dispatch_decode(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move p
 
 /// Decode a container file (or stdin/stdout with "-") to the original bytes.
 /// File outputs are written to a sibling temp file and renamed on success.
-pub fn decode_file(input: str, output: str, opts: DecodeOptions) -> DecodeReport needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+pub fn decode_file(input: str, output: str, opts: DecodeOptions) -> DecodeReport needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
     let t0 = std.perf.now_ns()
     let file_output = output != "" && output != "-" && output != "/dev/null"
     if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
@@ -905,6 +938,29 @@ pub fn verify_file(path: str, ref_path: str) -> VerifyReport needs { std.sys.Fs,
     let raw_bytes: u64 = 0
     let first_error = ""
     let n = r.entries.len()
+    if r.header.codec == ontzip.codec.CODEC_SIGNAL_SF {
+        let inf = ontzip.signal.sf.info_file(path)?
+        let fmt = ontzip.signal.sf.container_format(path)
+        let rc = if fmt == ontzip.codec.FORMAT_ONTR {
+            ontzip.signal.sf.decode_ontr(path, "/dev/null", 1)
+        } else if fmt == ontzip.codec.FORMAT_POD5 {
+            ontzip.signal.sf.decode_pod5(path, "/dev/null", 1)
+        } else {
+            -1
+        }
+        let ok = rc >= 0
+        let t1 = std.perf.now_ns()
+        return VerifyReport {
+            file: path.clone(),
+            blocks: inf.blocks,
+            blocks_ok: if ok { inf.blocks } else { 0 },
+            blocks_failed: if ok { 0 } else { inf.blocks },
+            raw_bytes: if ok { inf.raw_bytes } else { 0 },
+            ok: ok,
+            first_error: if ok { "" } else { "signal-sf decode failed" },
+            elapsed_ms: (t1 - t0) / 1_000_000,
+        }
+    }
     if r.header.codec == ontzip.codec.CODEC_FASTQ_NN {
         let archive = std.bytes.Bytes.with_capacity(r.file_size)
         let i: u64 = 0

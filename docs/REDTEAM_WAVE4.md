@@ -1,7 +1,10 @@
 # ONTZ Wave 4 — reliability & correctness test plan
 
-Status: Wave 1 deliverable (2026-12-27). Baseline verified on Blood v0.0.25,
-`build/ontzip` 3,271,315 B sha256 `e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca`.
+Status: Wave 1 deliverable (2026-12-27); Wave 2H1 verification added 2026-12-28.
+Wave 1 baseline verified on Blood v0.0.25, `build/ontzip` 3,271,315 B sha256
+`e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca`.
+Wave 2H1 verified on the integrated Wave 2 root, `build/ontzip` 8,405,591 B sha256
+`caa7a77bae80554eee2bc11f51a2d17fb0a096dd09353a051da9d9d7a9245cbc` (see §11).
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 
@@ -141,7 +144,14 @@ The Stage A audit (Wave 1 handoff artifacts: `findings.md`, `opportunities.md`) 
 missing root tests and robustness gaps to this thread. `tools/audit_probe.py`
 exercises every item against the current build and records a repro command.
 Run: `~/.local/ontzip-venv/bin/python experiments/redteam-wave4/tools/audit_probe.py`
-→ `results/audit_probe.json` (**22 defects, 10 ok, 1 info**).
+→ `results/audit_probe.json` (**22 defects, 10 ok, 1 info** on the Wave 1 baseline).
+
+Wave 2H1 re-run on the integrated Wave 2 root: **38 ok, 1 info, 0 defects**
+(§11.1). The 22 baseline defects are resolved: table flag rejection, bench
+stdin/breakdown, SCM3 max-mode routing, gzip FASTQ rejection, VCF3 auto routing,
+PQT0 table routing, atomic output, POD5 header codec ID 1 (documented), oversized
+BAM/VCF rejection, POD5 34M-sample single read, BAM/VCF encode RSS thread cap,
+and table/bench streaming RSS probes.
 
 ### 4.1 Confirmed defects (with repro)
 
@@ -479,3 +489,214 @@ The 5 wave-1-only corpora (`pod5_wave1` ×2, `ref_gm` ×3) were run explicitly w
   the pre-v0.0.25 ref; a fresh Blood harness build fails until `blood pkg update`
   is run there. The baseline conformance run used a cached harness built from a
   scratch copy with an updated lock (no repo edit).
+
+## 11. Wave 2H1 verification (2026-12-28)
+
+Build: `build/ontzip` 8,405,591 B sha256
+`caa7a77bae80554eee2bc11f51a2d17fb0a096dd09353a051da9d9d7a9245cbc`
+(Blood v0.0.25, macOS arm64). Worktree branch `wave2i` based on `48ab869`.
+Red-team numbers below are from the final build after the fixes in §11.3;
+conformance entries were measured across Wave 2H1 builds (provenance in §11.2
+and the leaderboard header). The machine was shared (load average 15–45), so
+MB/s values are pessimistic.
+
+### 11.1 Red-team suites (full, not quick)
+
+Command:
+```sh
+~/.local/ontzip-venv/bin/python experiments/redteam-wave4/tools/run_wave4.py \
+  --bin build/ontzip --out-dir experiments/redteam-wave4/results
+```
+
+| Suite | total | serious | counts |
+|---|---:|---:|---|
+| corrupt | 14 codecs | 0 | 26,266 corruption cases: 26,248 `clean_fail`, 18 `accepted_invalid` (bam2), 0 trap/crash/timeout/silent_corruption |
+| fuzz | 19 targets | 0 | 1,648 file+payload cases (1,152 file + 496 payload), 0 serious |
+| stream | 20 | 0 | 20 ok (18 codecs + large single record + large stream) |
+| cross_version | 30 | 0 | 30/30 golden fixtures pass |
+| platform | 24 | 0 | 24/24 platform probes pass |
+| audit | 39 | 0 | 38 ok, 1 info, 0 defects |
+
+Corruption matrix detail (exhaustive for containers ≤ 512 B; header + block
+header + footer + sampled payload otherwise): store 3,892; signal 1,178; fastq
+1,179; delta 3,901; pod5 1,179; bam 1,179; vcf 4,495; bam2 1,178 (1,160 clean +
+18 accepted_invalid); fast5 1,179; slow5 1,178; bed 2,191; cram 1,179; fastq-nn
+1,179; signal-sf 1,179. Every case was rejected cleanly or accepted without
+trap/crash/timeout/silent corruption; the Blood oracle agreed on valid and
+sampled mutated containers.
+
+Fuzz detail (64 file-level mutations + 24 payload mutations per codec; pod5/cram/
+fastq-nn payload counts differ; raw_len boundary values 0, 1, 2, 1024, 1025,
+64 MiB, 64 MiB+4 MiB, 0xFFFFFFFF): store 64/24, signal 32/32 + 24 payload,
+fastq 42/22 + 24, delta 64/24, pod5 34/30 + 40, bam 25/39 + 24, vcf 62/2 + 24,
+bam2 27/37 + 24, fast5 47/17 + 24, slow5 62/2 + 24, bed 64/24, cram 21/43 + 40,
+fastq-nn 13/51 + 56, signal-sf 29/35 + 24, fast5-sf 47/17 + 24, slow5-sf 62/2 + 24,
+blow5 34/30 + 24, blow5-sf 34/30 + 24. Python and Blood mutation schedules agreed.
+
+Stream detail: 20/20 pass, 0 serious. 18 codec/format targets (store, signal, fastq, delta, pod5, bam, vcf, bam2, fast5, slow5, bed, cram, fastq-nn, signal-sf, fast5-sf, slow5-sf, blow5, blow5-sf) each passed 1T twice + 1T-vs-4T determinism (fastq-nn is thread-count-dependent by design and skipped for 1T-vs-4T), block-size independence (1024/4096/65536/1M for block codecs; 65536/1M for POD5/FAST5/SLOW5/CRAM/SF; 1M for bam2/fastq-nn), streaming encode+decode RSS, truncated/concatenated containers and broken pipe. RSS limits: 128 MB for store/signal/fastq/delta/pod5/bam/vcf/bed; 1024 MB for whole-file codecs. Peak measured RSS: fast5 191.2 MB enc / 74.5 MB dec; fast5-sf 208.7 / 74.5; blow5 219.1 / 90.2; blow5-sf 225.7 / 90.2; slow5 92.3 / 29.6; slow5-sf 100.4 / 29.6; bam2 25.7 / 12.1 (1 MB input); fastq-nn 100.2 / 99.4 (1 MB); signal-sf 16.9 / 12.9 (4 MB); cram 25.5 / 23.3 (8 MB). `large_single_record` (8 MB ONTR read with 1M blocks; signal-fast/store/delta) and `large_stream` (64 MB ONTR store/delta/signal-fast + 32 MB FASTQ; 31/31/16/16 blocks; enc RSS 5.8/8.0/13.8/11.7 MB) pass. The first stream run failed `bam2` stream decode at the 180 s timeout because the test cache reused the 16 MB BAM input for the 1 MB bam2 target; fixed the cache key to `(kind, target)` and reran clean.
+
+Cross-version: 30 fixtures in `golden/manifest.json` (14 codecs + 4 formats + 4
+stream + 8 legacy) decode at 1T and 4T to the recorded raw SHA-256; container
+SHA-256 unchanged; codec IDs 0..13 parse under the reference parser.
+
+Platform: 24/24 probes pass — `info --json` schema, profiles, `.oidx` v2 index,
+`get-record`/`get-region`/`get-read`/`get-block`, `bam2sam`, `pqt0` routing,
+streaming table, `bench-stream`, streaming recover, `verify`, `extract`, ONTC
+corpus create/info/list/verify/extract, signal-sf verify/recover/stdin.
+
+Audit: 38 ok + 1 info, 0 defects. New Wave 2H1 probes: `signal_sf_stdin_ontr`,
+`signal_sf_multiblock_stdin_recover` (multi-block ONTR SF stdin decode + recover),
+in addition to the existing POD5 SF stdin/verify/recover probes.
+
+### 11.2 Conformance additions
+
+`tools/conformance.py` now covers 12 kinds and 25 corpora (added `vcf_tier1`,
+`vcf_sup`, `bed_giab`, `bed_pileup`, `cram`, `fast5_paf`, `fast5_ssm1`,
+`slow5_test1`, `blow5_uhr`, `blow5_paf`). New edge-case suites: BED (12), CRAM
+(17, SAM compared to `samtools view -h --no-PG -T ref` after stripping
+regenerated MD/NM tags and sorting optional tags), FASTQ-NN (13), FAST5 (6),
+SLOW5 (6). New CLI adapters: `integrated-cli-bed-4t`,
+`integrated-cli-cram-4t`, `integrated-cli-signal-sf-ss-4t`,
+`integrated-cli-signal-sf-plasmid-4t`, `integrated-cli-signal-sf-chrom-4t`,
+`integrated-cli-fastq-nn-gm-4t`, `integrated-cli-fastq-nn-zymo-4t`,
+`integrated-cli-fastq-nn-16s-4t`, `integrated-cli-fast5-4t`,
+`integrated-cli-fast5-sf-4t`, `integrated-cli-slow5-4t`,
+`integrated-cli-blow5-4t`, `integrated-cli-blow5-sf-uhr-4t`,
+`integrated-cli-blow5-sf-paf-4t`; `integrated-cli-auto-4t` also covers BED;
+`integrated-cli-vcf-*` covers `vcf_tier1`/`vcf_sup`; `integrated-cli-pod5-*`
+keeps `pod5_wave1`; `integrated-cli-ref-*` keeps `ref_gm`.
+
+New-entry results (exact sizes match the handoffs; entries were measured across
+Wave 2H1 builds — per-entry provenance is in `results.json` and the leaderboard
+header; ref and fastq-nn zymo/16s were rerun on the final `caa7a77b…` build):
+
+| Experiment | Corpus | Compressed B | bits/unit | Edges |
+|---|---|---:|---:|---:|
+| `integrated-cli-bed-4t` | bed_giab | 10,745,826 | 14.678 b/line | 12/12 |
+| `integrated-cli-bed-4t` | bed_pileup | 7,134,583 | 10.898 b/line | 12/12 |
+| `integrated-cli-cram-4t` | cram | 109,229,271 | 3.892 b/base | 17/17 +2/2 |
+| `integrated-cli-signal-sf-ss-4t` | signal | 55,681,095 | 6.447 b/sample | 9/9 |
+| `integrated-cli-signal-sf-plasmid-4t` | pod5 | 502,598,132 | 6.147 b/sample | 15/15 |
+| `integrated-cli-signal-sf-chrom-4t` | pod5_wave1 | 226,801,532 | 6.417 b/sample | 15/15 |
+| `integrated-cli-fastq-nn-gm-4t` | fastq | 77,691,641 | 5.053 b/base | 13/13 |
+| `integrated-cli-fastq-nn-zymo-4t` | fastq_zymo | 158,086,592 | 3.981 b/base | 13/13 |
+| `integrated-cli-fastq-nn-16s-4t` | fastq_16s | 290,276,587 | 4.530 b/base | 13/13 |
+| `integrated-cli-fast5-4t` | fast5_paf | 93,610,396 | 5.012 b/byte | 6/6 |
+| `integrated-cli-fast5-4t` | fast5_ssm1 | 55,685 | 1.679 b/byte | 6/6 |
+| `integrated-cli-fast5-sf-4t` | fast5_paf | 92,945,118 | 4.977 b/byte | 6/6 |
+| `integrated-cli-slow5-4t` | slow5_test1 | 4,048,238 | 1.597 b/byte | 6/6 |
+| `integrated-cli-blow5-4t` | blow5_uhr | 655,761,223 | 7.292 b/byte | 6/6 |
+| `integrated-cli-blow5-4t` | blow5_paf | 92,604,020 | 7.599 b/byte | 6/6 |
+| `integrated-cli-blow5-sf-uhr-4t` | blow5_uhr | 644,904,128 | 7.171 b/byte | 6/6 |
+| `integrated-cli-blow5-sf-paf-4t` | blow5_paf | 91,909,804 | 7.542 b/byte | 6/6 |
+
+Existing entries re-run on Wave 2H1 builds (fast set): VCF3 GIAB 21,033,368 B
+(was 28,733,103 B VCF2), VCF Tier1/SUP (10,472,603 B / 1,131.990 b/record and
+20,641,831 B / 4,611.798 b/record, 19/19), BAM/BAM-ref, auto (including VCF3 and
+BED), signal modes, FASTQ/FQZ4, POD5, table, ref. Heavy entries (`fastq-cons`
+1t/4t, `bam2` 4t/ref 4t) were re-run separately; see
+`docs/conformance/results.json` and `leaderboard.md` for the final entry set and
+build provenance. Entries measured on earlier builds are listed in the
+leaderboard header; the final build sha is `caa7a77b…`.
+
+ONTC 16-member archive (16 members, 3 refs; SV VCFs `auto` BGZF recipe, demo.bam
+bam2, demo_tumor bam v1, demo_normal bam2, giab vcf, pileup bed,
+zymo/plasmid_basecalls fastq-cons, plasmid_556 pod5, uhr blow5, fast5 fast5,
+CRAM raw): **1,774,404,688 B**,
+sha256 `2e0e5fa7981ce0600fa78452fc80727391c8cda26e4cb5c4dedbcd1fe6880189`.
+Encode: 1,639.68 s real / 2,706.13 s user, max RSS 3,213,377,536 B (peak
+footprint 3,155,168,256 B); 229,049 chunks, 307 blocks, unique 2,577,878,875 B,
+dup_saved 94,548,520 B, chunk_refs 243,685, blocks_raw 2,577,878,875 B,
+blocks_comp 1,768,036,089 B, meta_raw 8,919,218 B, meta_comp 6,368,503 B.
+`corpus verify` OK all 16 members (SHA-256 match; 834.75 s real / 1,983.14 s
+user, max RSS 3,191,848,960 B, peak footprint 3,146,206,184 B). Member content
+sizes match PLATFORM §16 exactly. The archive is +178,754 B (+0.010%) vs
+PLATFORM §16's 1,774,225,934 B with the same 16 members, 3 refs, 229,049 chunks,
+307 blocks, unique bytes and dedup: the difference is compressed block bytes
+(+158,253 B), compressed metadata (+20,501 B) and raw metadata (+9 B), i.e.
+zstd/metadata encoding differences between builds, not a content difference.
+
+### 11.3 Bugs found and fixed in Wave 2H1
+
+All fixes are in the worktree root (branch `wave2i`), with full root gates
+re-run after the final edit (`blood check`, `blood lint` 0, `blood test`
+257/257, `blood build -o build/ontzip`, `./build/ontzip selftest` 33/33,
+`make linux` static x86-64 build).
+
+1. **Codec 13 (signal-sf) platform support** — `src/platform/index.blood`
+   `entries_contiguous` accepted codecs only ≤ 12 and `decode_payload_at` had no
+   codec 13 branch; `verify`/`recover`/`get-block` failed on SF containers.
+   Added codec 13 handling (`ontzip.signal.sf.decode_into` for SF01 block 0) and
+   `verify_file` whole-file SF decode for ONTR/POD5.
+2. **signal-sf multi-block ONTR stdin decode** — `dec - -` on a multi-block ONTR
+   SF container failed with `signal-sf block decode failed` because streaming
+   decode called block-level `decode_into` on block 1 (which has no model/header).
+   `dispatch_decode` now spools ONTR SF (`SF01` payload magic) stdin to a temp
+   file and calls whole-file `decode_file`, matching the existing POD5 SF path.
+3. **signal-sf multi-block ONTR recover** — `recover` reported block 1 corrupt
+   and recovered only block 0; generalized `recover_sf_pod5` to `recover_sf`
+   for both ONTR and POD5 SF.
+4. **POD5 single read > 33.5M samples** — `src/pod5/container.blood` rejected a
+   34M-sample read with `TooLarge`; `encode_layout` now computes the needed
+   block size and caps the effective block size at `MAX_BLOCK_SIZE` with the
+   ONTR extension allowance.
+5. **BAM/VCF encode RSS scaling with `--threads`** — `src/bam/stream.blood` and
+   `src/vcf/stream.blood` used `batch = threads`; capped at `min(threads, 4)`
+   (audit probe, 16 MB BAM 1M blocks: 77.1 MB @4T vs 77.3 MB @64T; VCF 29.8 vs
+   31.5 MB).
+6. **CRAM empty/NUL read names** — `src/cram/cram_native.c` synthesized
+   `ontzip.cram:N` for empty read names and accepted embedded NULs; the encoder
+   now rejects empty or NUL-containing BAM read names cleanly, and the decoder
+   preserves an empty read name from CRAM instead of synthesizing one.
+7. **CRAM all-match records** — a read matching the reference with zero features
+   decoded with `*` CIGAR and NUL/empty sequence because the decoder skipped
+   match reconstruction when FC/FP blocks were absent; fixed `decode_seq_record`
+   to reconstruct the full match when no features exist.
+8. **CRAM empty header** — an empty BAM header decoded to a single newline;
+   fixed to emit nothing for a zero-length header.
+9. **CRAM mate fields** — `RNEXT`/`PNEXT`/`TLEN` were dropped (hardcoded MF=0,
+   NS=-1, NP=0, TS=0); now preserves `next_refID`/`next_pos`/`tlen`, including
+   `PNEXT` when `next_refID == -1` (BAM next_pos can be set on unmapped reads),
+   and no longer clears `mate_ref_id` for unpaired records.
+10. **CRAM malformed header** — BAM header text containing NUL bytes is now
+    rejected cleanly instead of being parsed with `strlen`/`strchr`.
+11. **SLOW5 numeric overflow trap** — `parse_u64_field` in
+    `src/slow5/codec.blood` trapped (`integer_overflow`) on mutated SLOW5 input;
+    now saturates and rejects a record whose declared sample count exceeds its
+    signal text length.
+12. **Audit probe expectations** — updated for intended Wave 2 behavior: VCF3
+    auto routing, SCM3 max-mode routing, gzip FASTQ rejection, PQT0 table
+    routing, POD5 header codec ID 1 (documented), table/bench streaming RSS
+    probes, and new signal-sf stdin/recover probes.
+13. **Headerless VCF detection** — `looks_like_vcf` only recognized
+    `##fileformat=V`/`#CHROM` headers, so headerless VCF records on stdin were
+    detected as generic and `enc --codec vcf` failed with
+    `CodecError.Unsupported { codec: 6 }` (the `no_header` conformance edge
+    case). Added a strict record-line heuristic (>=8 tab columns, numeric POS,
+    base REF, allele ALT, numeric/dot QUAL) for raw and BGZF first members;
+    BED lines are rejected by the REF/ALT/QUAL checks.
+14. **Long-read FASTQ stdin detection** — Wave 2G2's `encode_file` peeked only
+    `PEEK_BYTES` (262,144 B) before `detect_format`; a 262,144-base FASTQ read
+    (524,296 B with header/quality) on stdin was detected as generic and
+    `enc --codec fastq --ref` failed with `--ref is only supported for FASTQ
+    and BAM inputs` (the `long_read_256k` ref edge case, which passed on the
+    Wave 2+3 build). Restored the 4 MiB `FASTQ_PEEK_MAX` extension when the
+    peek starts with `@` and is still generic; ref entries were rerun on the
+    final build.
+
+Fuzz repro inputs for the fixed CRAM/SLOW5 findings are kept in
+`experiments/redteam-wave4/findings/` (`fuzz_cram_*`, `fuzz_slow5*`).
+
+### 11.4 What is left for H2
+
+- Re-run the two heavy conformance groups (`integrated-cli-fastq-cons-1t/4t`,
+  `integrated-cli-bam2-4t`, `integrated-cli-bam2-ref-4t`) on the final build if
+  a single-build leaderboard is required; current results may include entries
+  measured on earlier builds (visible in the leaderboard header).
+- Update stale docs: `docs/USAGE.md` still describes `signal-scm` as SCM1 (now
+  SCM3 max mode) and `docs/PLATFORM.md` registry table lacks the codec 13 row;
+  signal-sf verify/recover docs need the ONTR multi-block behavior.
+- Final Wave 2 benchmarks/report (H2) and any remaining root test additions
+  (`tests/*.blood`) for the new codecs/platform features.
+- ONTC archive verification is complete in this thread (16/16 members OK, see
+  §11.2); the archive itself is scratch and not committed.

@@ -124,7 +124,7 @@ def check_blood_determinism(cli, base_path, seed, count):
     return True
 
 
-def fuzz_file_level(cli, alias, data, args, tmpdir):
+def fuzz_file_level(cli, alias, entry, data, args, tmpdir):
     """Mutate a valid input file and run enc (+ dec if enc succeeds)."""
     counts = {}
     serious = []
@@ -133,18 +133,19 @@ def fuzz_file_level(cli, alias, data, args, tmpdir):
     muts = plan(len(data), args.seed, args.random)
     for i, m in enumerate(muts):
         mutated = apply_mutation(data, m)
-        r = cli.run(["enc", "--codec", alias, "-", "-"], stdin_data=mutated, timeout=args.timeout)
-        v, d = common.classify(r)
-        if v in ("trap", "crash", "timeout"):
-            counts[v] = counts.get(v, 0) + 1
-            serious.append(dict(step="enc", mutation=describe(m), verdict=v, detail=d))
-            _save_repro(alias, i, m, mutated)
-            continue
-        if v == "clean_fail":
-            counts["clean_fail"] = counts.get("clean_fail", 0) + 1
+        container, err, meta = common.encode_entry(cli, alias, entry, mutated, tmpdir,
+                                                   block_size="1024", timeout=args.timeout)
+        if err:
+            if err.startswith("enc clean_fail"):
+                counts["clean_fail"] = counts.get("clean_fail", 0) + 1
+            else:
+                counts["trap"] = counts.get("trap", 0) + 1
+                serious.append(dict(step="enc", mutation=describe(m), verdict="trap", detail=err))
+                _save_repro(alias, i, m, mutated)
             continue
         # enc accepted: decode and compare
-        r2 = cli.run(["dec", "-", "-"], stdin_data=r["stdout"], timeout=args.timeout)
+        r2 = common.decode_entry(cli, entry, container, tmpdir, ref_path=meta.get("ref_path"),
+                                 timeout=args.timeout)
         v2, d2 = common.classify(r2)
         if v2 in ("trap", "crash", "timeout"):
             counts[v2] = counts.get(v2, 0) + 1
@@ -152,13 +153,19 @@ def fuzz_file_level(cli, alias, data, args, tmpdir):
             _save_repro(alias, i, m, mutated)
         elif v2 == "clean_fail":
             counts["accepted_invalid"] = counts.get("accepted_invalid", 0) + 1
-        elif r2["stdout"] == mutated:
-            counts["accepted_invalid"] = counts.get("accepted_invalid", 0) + 1
         else:
-            counts["silent_corruption"] = counts.get("silent_corruption", 0) + 1
-            serious.append(dict(step="roundtrip", mutation=describe(m), verdict="silent_corruption",
-                                detail=f"decoded {len(r2['stdout'])} != {len(mutated)}"))
-            _save_repro(alias, i, m, mutated)
+            out = r2["stdout"]
+            expected = mutated
+            if entry.get("decode_output") == "sam":
+                out = common.normalize_sam(out)
+                expected = common.expected_sam_for_bam(meta["input_path"], meta["ref_path"])
+            if expected is None or out == expected:
+                counts["accepted_invalid"] = counts.get("accepted_invalid", 0) + 1
+            else:
+                counts["silent_corruption"] = counts.get("silent_corruption", 0) + 1
+                serious.append(dict(step="roundtrip", mutation=describe(m), verdict="silent_corruption",
+                                    detail=f"decoded {len(out)} != {len(expected)}"))
+                _save_repro(alias, i, m, mutated)
     return counts, serious
 
 
@@ -180,7 +187,7 @@ def wrap_payload(payload, codec_id, raw_len, raw=b"", raw_crc=None, raw_xxh=None
                               block_size=block_size, with_index=False)
 
 
-def fuzz_payload_level(cli, alias, codec_id, container, args, tmpdir):
+def fuzz_payload_level(cli, alias, entry, codec_id, container, args, tmpdir):
     """Mutate block payloads with valid container framing; run dec + info."""
     counts = {}
     serious = []
@@ -202,7 +209,7 @@ def fuzz_payload_level(cli, alias, codec_id, container, args, tmpdir):
                                    with_index=False)
             # fix raw_len to the original block raw_len (exercises decoder bounds)
             c = _patch_raw_len(c, raw_len)
-            r = cli.run(["dec", "-", "-"], stdin_data=c, timeout=args.timeout)
+            r = common.decode_entry(cli, entry, c, tmpdir, timeout=args.timeout)
             v, d = common.classify(r)
             if v in ("trap", "crash", "timeout"):
                 counts[v] = counts.get(v, 0) + 1
@@ -226,7 +233,7 @@ def fuzz_payload_level(cli, alias, codec_id, container, args, tmpdir):
                                codec=parsed["codec"], block_size=parsed["block_size"],
                                with_index=False)
         c = _patch_raw_len(c, rl)
-        r = cli.run(["dec", "-", "-"], stdin_data=c, timeout=args.timeout)
+        r = common.decode_entry(cli, entry, c, tmpdir, timeout=args.timeout)
         v, d = common.classify(r)
         if v in ("trap", "crash", "timeout"):
             counts[v] = counts.get(v, 0) + 1
@@ -299,7 +306,7 @@ def main():
                 break
 
         for alias, entry in targets:
-            kind = entry.get("input_format") or entry.get("kind") or "raw"
+            kind = common.entry_kind(entry)
             if kind == "raw":
                 data = b"wave4 fuzz payload " * 16
             else:
@@ -309,19 +316,18 @@ def main():
                     results.append(dict(alias=alias, status="skip", reason=err))
                     continue
             # file-level fuzz
-            counts, serious = fuzz_file_level(cli, alias, data, args, tmpdir)
+            counts, serious = fuzz_file_level(cli, alias, entry, data, args, tmpdir)
             # payload-level fuzz on a valid container
-            enc = cli.run(["enc", "--codec", alias, "--block-size", "1024", "-", "-"],
-                          stdin_data=data, timeout=60)
-            v, d = common.classify(enc)
+            container, err, meta = common.encode_entry(cli, alias, entry, data, tmpdir,
+                                                       block_size="1024", timeout=60)
             pcounts, pserious = {}, []
-            if v == "ok":
-                codec_id = enc["stdout"][5] if len(enc["stdout"]) > 5 else 0
-                pcounts, pserious = fuzz_payload_level(cli, alias, codec_id, enc["stdout"],
+            if err is None:
+                codec_id = container[5] if len(container) > 5 else 0
+                pcounts, pserious = fuzz_payload_level(cli, alias, entry, codec_id, container,
                                                        args, tmpdir)
             else:
                 serious.append(dict(step="enc_valid", verdict="wrong_roundtrip",
-                                    detail=f"valid synthetic input rejected: {d}"))
+                                    detail=f"valid synthetic input rejected: {err}"))
             all_counts = dict(counts)
             for k, val in pcounts.items():
                 all_counts[k] = all_counts.get(k, 0) + val

@@ -58,7 +58,7 @@ def probe_info_json(cli, raw, good_path, bad_path, sink):
     except Exception as e:
         serious.append(("parse", "wrong_roundtrip", f"invalid JSON: {e}"))
         j = {}
-    for key in ("schema_version", "header", "footer"):
+    for key in ("schema_version", "container", "footer"):
         if key not in j:
             serious.append(("schema", "spec_mismatch", f"missing key {key}"))
     # corrupted container: must not trap; either JSON with valid=false or clean fail
@@ -115,7 +115,8 @@ def probe_profile(cli, raw, sink):
 
 
 def probe_subcommand(cli, name, raw, good_path, bad_path, tmpdir, sink):
-    r = cli.run([name, "--help"], timeout=10)
+    sub = {"extract": "get-block", "corpus_ontc": "corpus"}.get(name, name)
+    r = cli.run([sub, "--help"], timeout=10)
     err = r["stderr"].decode("utf-8", "replace")
     if "unknown command" in err:
         sink.add("platform", name, "probe", "skipped",
@@ -172,10 +173,41 @@ def probe_subcommand(cli, name, raw, good_path, bad_path, tmpdir, sink):
             serious.append(("corrupt", vi2, di2))
     elif name == "extract":
         out_p = os.path.join(tmpdir, "extract.bin")
-        re_ = cli.run(["extract", good_path, out_p], timeout=20)
+        re_ = cli.run(["get-block", good_path, "0", out_p], timeout=20)
         ve, de = common.classify(re_)
         if ve in ("trap", "crash", "timeout"):
             serious.append(("valid", ve, de))
+        elif ve != "ok" or not os.path.exists(out_p) or os.path.getsize(out_p) == 0:
+            serious.append(("valid", "wrong_roundtrip", de or "get-block produced no output"))
+    elif name == "corpus_ontc":
+        rs = cli.run(["corpus", "selftest"], timeout=30)
+        vs, ds = common.classify(rs)
+        if vs != "ok" or b"corpus selftest: OK" not in rs["stdout"]:
+            serious.append(("selftest", "wrong_roundtrip", ds or rs["stdout"][-120:].decode()))
+        a_p = os.path.join(tmpdir, "corpus_a.txt")
+        b_p = os.path.join(tmpdir, "corpus_b.bin")
+        common.write_file(a_p, b"hello corpus\n")
+        common.write_file(b_p, bytes((i * 37 + 11) % 256 for i in range(1000)))
+        arc = os.path.join(tmpdir, "tiny.ontc")
+        rc = cli.run(["corpus", "create", a_p, b_p, arc, "--threads", "2"], timeout=60)
+        vc, dc = common.classify(rc)
+        if vc != "ok" or not os.path.exists(arc):
+            serious.append(("create", "wrong_roundtrip", dc))
+        else:
+            for subcmd in ("info", "list"):
+                rq = cli.run(["corpus", subcmd, arc], timeout=20)
+                vq, dq = common.classify(rq)
+                if vq != "ok":
+                    serious.append((subcmd, "wrong_roundtrip", dq))
+            rv = cli.run(["corpus", "verify", arc, "--threads", "2"], timeout=60)
+            vv, dv = common.classify(rv)
+            if vv != "ok" or b"verify: OK" not in rv["stdout"]:
+                serious.append(("verify", "wrong_roundtrip", dv or rv["stdout"][-120:].decode()))
+            out_a = os.path.join(tmpdir, "corpus_a.out")
+            rx = cli.run(["corpus", "extract", arc, a_p, out_a, "--threads", "2"], timeout=30)
+            vx, dx = common.classify(rx)
+            if vx != "ok" or not os.path.exists(out_a) or common.read_file(out_a) != b"hello corpus\n":
+                serious.append(("extract", "silent_corruption", dx or "extract mismatch"))
     for step, verdict, detail in serious:
         sink.add("platform", name, step, verdict, detail)
     sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip",
@@ -262,6 +294,170 @@ def probe_existing(cli, raw, good_path, bad_path, tmpdir, sink):
     return results
 
 
+
+def probe_platform_v2(cli, raw, good_path, tmpdir, sink):
+    """Platform v2 probes: .oidx v2, get-region/get-record/get-read, streaming
+    recover/bam2sam/bench, PQT0 routing, streaming table, SF verify/stdin."""
+    results = []
+
+    def record(feature, ok, detail):
+        sink.add("platform", feature, "suite", "ok" if ok else "wrong_roundtrip", detail)
+        results.append(dict(feature=feature, status="pass" if ok else "fail", detail=detail))
+
+    # ---- .oidx v2 + get-record/get-region/bam2sam on a BAM container
+    bam = formats.bam_bytes(4, seed=3)
+    bam_in = os.path.join(tmpdir, "v2.bam")
+    common.write_file(bam_in, bam)
+    bam_c = os.path.join(tmpdir, "v2_bam.ontz")
+    r = cli.run(["enc", "--codec", "bam", "--block-size", "1024", bam_in, bam_c], timeout=30)
+    v, d = common.classify(r)
+    if v != "ok":
+        record("oidx_v2", False, f"bam enc failed: {d}")
+    else:
+        idx = bam_c + ".oidx"
+        ri = cli.run(["index", "build", bam_c, idx, "--index", "full"], timeout=30)
+        vi, di = common.classify(ri)
+        ok = vi == "ok" and os.path.exists(idx)
+        detail = f"index build {vi}"
+        if ok:
+            rs = cli.run(["index", "show", idx, "--json"], timeout=20)
+            try:
+                j = json.loads(rs["stdout"].decode())
+                ok = j.get("version") == 2 and j.get("format") == "bam" and j.get("n_records") == 4
+                detail = f"version={j.get('version')} format={j.get('format')} records={j.get('n_records')} chroms={j.get('chroms')}"
+            except Exception as e:
+                ok = False
+                detail = f"index show json: {e}"
+        record("oidx_v2", ok, detail)
+
+        rec_p = os.path.join(tmpdir, "v2_rec.bin")
+        rr = cli.run(["get-record", bam_c, "0", rec_p], timeout=20)
+        vr, dr = common.classify(rr)
+        record("get_record", vr == "ok" and os.path.exists(rec_p) and os.path.getsize(rec_p) > 0,
+               f"get-record rc={rr['rc']} bytes={os.path.getsize(rec_p) if os.path.exists(rec_p) else 0}")
+
+        reg_p = os.path.join(tmpdir, "v2_reg.bin")
+        rg = cli.run(["get-region", bam_c, "chr1", "0", "1000", reg_p], timeout=20)
+        vg, dg = common.classify(rg)
+        record("get_region", vg == "ok" and os.path.exists(reg_p) and os.path.getsize(reg_p) > 0,
+               f"get-region rc={rg['rc']} bytes={os.path.getsize(reg_p) if os.path.exists(reg_p) else 0}")
+
+        rb = cli.run(["bam2sam", bam_c, "-"], timeout=20)
+        vb, db = common.classify(rb)
+        ok = vb == "ok" and rb["stdout"].startswith(b"@HD")
+        detail = f"bam2sam rc={rb['rc']} bytes={len(rb['stdout'])}"
+        if ok:
+            ref_p = os.path.join(tmpdir, "v2_ref.fa")
+            common.write_file(ref_p, formats.bam_ref_fasta(1000))
+            exp = common.expected_sam_for_bam(bam_in, ref_p)
+            if exp is not None:
+                ok = common.normalize_sam(rb["stdout"]) == exp
+                detail += f" sam_match={ok}"
+        record("bam2sam", ok, detail)
+
+    # ---- POD5 get-read
+    pod5 = formats.pod5_bytes()
+    p5_in = os.path.join(tmpdir, "v2.pod5")
+    common.write_file(p5_in, pod5)
+    p5_c = os.path.join(tmpdir, "v2_p5.ontz")
+    r = cli.run(["enc", "--codec", "pod5", p5_in, p5_c], timeout=30)
+    v, d = common.classify(r)
+    if v != "ok":
+        record("get_read", False, f"pod5 enc failed: {d}")
+    else:
+        ri = cli.run(["index", "build", p5_c, p5_c + ".oidx"], timeout=30)
+        vi, di = common.classify(ri)
+        read_p = os.path.join(tmpdir, "v2_read.bin")
+        rr = cli.run(["get-read", p5_c, "00000000-0000-0000-0000-000000004000", read_p], timeout=20)
+        vr, dr = common.classify(rr)
+        record("get_read", vi == "ok" and vr == "ok" and os.path.exists(read_p) and os.path.getsize(read_p) > 0,
+               f"index={vi} get-read rc={rr['rc']} bytes={os.path.getsize(read_p) if os.path.exists(read_p) else 0}")
+
+    # ---- PQT0 routing + streaming table
+    pqt = formats.pqt0_bytes(16)
+    pqt_in = os.path.join(tmpdir, "v2.pqt0")
+    common.write_file(pqt_in, pqt)
+    ra = cli.run(["enc", "--codec", "auto", pqt_in, "-"], timeout=30)
+    va, da = common.classify(ra)
+    ok = va == "ok" and ra["stdout"][:4] == b"PQTZ"
+    detail = f"auto magic={ra['stdout'][:4]!r}"
+    if ok:
+        rd = cli.run(["dec", "-", "-"], stdin_data=ra["stdout"], timeout=30)
+        ok = rd["rc"] == 0 and rd["stdout"] == pqt
+        detail += f" roundtrip={ok}"
+    record("pqt0_routing", ok, detail)
+
+    pqt_out = os.path.join(tmpdir, "v2.pqtz")
+    pqt_dec = os.path.join(tmpdir, "v2.dec.pqt0")
+    rt = cli.run(["table", "enc", "--mode", "columnar", pqt_in, pqt_out], timeout=30)
+    vt, dt = common.classify(rt)
+    ok = vt == "ok" and os.path.exists(pqt_out)
+    if ok:
+        rtd = cli.run(["table", "dec", pqt_out, pqt_dec], timeout=30)
+        ok = rtd["rc"] == 0 and os.path.exists(pqt_dec) and common.read_file(pqt_dec) == pqt
+    record("table_stream", ok, f"table enc={vt} file roundtrip={ok}")
+
+    # ---- streaming bench + breakdown
+    rb = cli.run(["bench", "--codec", "store", "--breakdown", good_path], timeout=30)
+    vb, db = common.classify(rb)
+    has_bd = b"breakdown" in rb["stdout"].lower() or b"stage" in rb["stdout"].lower()
+    record("bench_stream", vb == "ok" and has_bd, f"bench --breakdown rc={rb['rc']} breakdown={has_bd}")
+
+    # ---- streaming recover (valid + corrupt) + rebuild
+    rec_g = os.path.join(tmpdir, "v2_rec_good.bin")
+    rg = cli.run(["recover", good_path, rec_g], timeout=20)
+    vg, dg = common.classify(rg)
+    ok = vg == "ok" and os.path.exists(rec_g) and common.read_file(rec_g) == raw
+    bad = bytearray(common.read_file(good_path))
+    bad[len(bad) // 2] ^= 0x01
+    bad_p = os.path.join(tmpdir, "v2_bad.ontz")
+    common.write_file(bad_p, bytes(bad))
+    rj = cli.run(["recover", "--json", bad_p, os.path.join(tmpdir, "v2_rec_bad.bin")], timeout=20)
+    try:
+        j = json.loads(rj["stdout"].decode())
+        ok = ok and j.get("schema") == "ontzip.recovery.v1"
+        detail = f"valid={vg} corrupt_json_schema={j.get('schema')} recovered={j.get('blocks_recovered')}"
+    except Exception as e:
+        ok = False
+        detail = f"valid={vg} corrupt json: {e}"
+    record("streaming_recover", ok, detail)
+
+    # ---- SF verify / stdin decode / ONTR recover
+    ontr = formats.ontr_bytes(2, 16, seed=3)
+    ontr_in = os.path.join(tmpdir, "v2.ontr")
+    common.write_file(ontr_in, ontr)
+    model = os.path.join(common.ROOT, "src", "signal", "sf", "models", "model_fast64.sfm")
+    sf_c = os.path.join(tmpdir, "v2_sf.ontz")
+    r = cli.run(["enc", "--codec", "signal-sf", "--model", model, ontr_in, sf_c], timeout=60)
+    v, d = common.classify(r)
+    ok = v == "ok"
+    detail = f"sf enc={v}"
+    if ok:
+        rv = cli.run(["verify", sf_c], timeout=30)
+        ok = rv["rc"] == 0 and b"ok: true" in rv["stdout"]
+        rd = cli.run(["dec", "-", "-"], stdin_data=common.read_file(sf_c), timeout=30)
+        ok = ok and rd["rc"] == 0 and rd["stdout"] == ontr
+        rec_sf = os.path.join(tmpdir, "v2_sf_rec.bin")
+        rr = cli.run(["recover", sf_c, rec_sf], timeout=30)
+        ok = ok and rr["rc"] == 0 and os.path.exists(rec_sf) and common.read_file(rec_sf) == ontr
+        detail += f" verify={rv['rc']} stdin_dec={rd['rc']} recover={rr['rc']}"
+    record("signal_sf_verify", ok, detail)
+
+    # ---- POD5 SF verify + stdin decode
+    sf_p5 = os.path.join(tmpdir, "v2_sf_p5.ontz")
+    r = cli.run(["enc", "--codec", "signal-sf", "--model", model, p5_in, sf_p5], timeout=60)
+    v, d = common.classify(r)
+    ok = v == "ok"
+    detail = f"pod5 sf enc={v}"
+    if ok:
+        rv = cli.run(["verify", sf_p5], timeout=30)
+        rd = cli.run(["dec", "-", "-"], stdin_data=common.read_file(sf_p5), timeout=30)
+        ok = rv["rc"] == 0 and rd["rc"] == 0 and rd["stdout"] == pod5
+        detail += f" verify={rv['rc']} stdin_dec={rd['rc']}"
+    record("signal_sf_pod5_stdin", ok, detail)
+
+    return results
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -280,11 +476,15 @@ def main():
             return 1
         results.append(probe_info_json(cli, raw, good_path, bad_path, sink))
         results.append(probe_profile(cli, raw, sink))
+        v2_names = {"oidx_v2", "get_region", "get_record", "get_read", "streaming_recover",
+                    "bam2sam", "bench_stream", "pqt0_routing", "table_stream",
+                    "signal_sf_verify", "signal_sf_pod5_stdin"}
         for feat in reg.get("platform_features", []):
             name = feat["name"]
-            if name in ("info_json", "profile"):
+            if name in ("info_json", "profile") or name in v2_names:
                 continue
             results.append(probe_subcommand(cli, name, raw, good_path, bad_path, tmpdir, sink))
+        results += probe_platform_v2(cli, raw, good_path, tmpdir, sink)
         results += probe_existing(cli, raw, good_path, bad_path, tmpdir, sink)
     finally:
         common.cleanup(tmpdir)

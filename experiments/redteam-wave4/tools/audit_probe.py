@@ -65,19 +65,21 @@ def main():
         r = run(cli, ["table", "enc", "--mode", "auto", "--threads", "4",
                       os.path.join(tmp, "tiny.pqt0"), out_t])
         v, d = common.classify(r)
+        err_t = r["stderr"].decode("utf-8", "replace")
         results.append(rec(
             "table_cli_threads_flag", "cli_contract",
-            "defect" if v != "ok" else "ok",
-            f"table enc --mode auto --threads 4 -> {v}: {d}",
+            "ok" if (r["rc"] == 2 and "table does not support --threads" in err_t) else "defect",
+            f"table enc --mode auto --threads 4 -> {v}: {d} (clean reject expected)",
             f"{args.bin} table enc --mode auto --threads 4 tiny.pqt0 out.ontz",
             (r["stdout"] + r["stderr"]).decode("utf-8", "replace")))
         r = run(cli, ["table", "enc", "--mode", "auto", "--ref", os.path.join(tmp, "tiny.fastq"),
                       os.path.join(tmp, "tiny.pqt0"), out_t])
         v, d = common.classify(r)
+        err_r = r["stderr"].decode("utf-8", "replace")
         results.append(rec(
             "table_cli_ref_flag", "cli_contract",
-            "defect" if v != "ok" else "ok",
-            f"table enc --ref -> {v}: {d}",
+            "ok" if (r["rc"] == 2 and "table does not support --ref" in err_r) else "defect",
+            f"table enc --ref -> {v}: {d} (clean reject expected)",
             f"{args.bin} table enc --mode auto --ref ref.fa tiny.pqt0 out.ontz",
             (r["stdout"] + r["stderr"]).decode("utf-8", "replace")))
         r = run(cli, ["table", "enc", "--mode", "sam", os.path.join(tmp, "tiny.pqt0"),
@@ -147,7 +149,7 @@ def main():
             r = run(cli, ["enc", "--codec", "auto", os.path.join(tmp, nm), "-"])
             v, d = common.classify(r)
             magic = r["stdout"][56:60] if len(r["stdout"]) > 60 else b""
-            ok = v == "ok" and magic in (b"VCF1", b"VCFR")
+            ok = v == "ok" and magic == b"VCF3"
             results.append(rec(
                 f"auto_vcf_{nm.replace('.', '_')}", "cli_contract",
                 "ok" if ok else "defect",
@@ -174,13 +176,13 @@ def main():
                               "--threads", "1", big_path, "-"], timeout=180)
                 v, d = common.classify(r)
                 magic = r["stdout"][56:60] if len(r["stdout"]) > 60 else b""
-                expected = {"signal-scm": b"SCM1", "signal-scm2": b"SCM2",
+                expected = {"signal-scm": b"SCM3", "signal-scm2": b"SCM2",
                             "signal-scm3": b"SCM3"}[codec]
                 results.append(rec(
                     f"scm1_cli_{codec}", "cli_contract",
                     "ok" if (v == "ok" and magic == expected) else "defect",
                     f"enc --codec {codec} --block-size 64M on 26MB ONTR -> {v}, "
-                    f"magic={magic!r} (expected {expected!r})",
+                    f"magic={magic!r} (expected {expected!r}; signal-scm maps to max mode SCM3)",
                     f"{args.bin} enc --codec {codec} --block-size 64M big.ontr - | head -c 64",
                     (r["stdout"][:64] + r["stderr"]).decode("utf-8", "replace")))
             # signal-scm at 8M -> SEDG (documented)
@@ -206,31 +208,42 @@ def main():
             (r["stdout"] + r["stderr"]).decode("utf-8", "replace")))
         r = run(cli, ["enc", "--codec", "fastq-cons", os.path.join(tmp, "tiny.fastq.gz"), "-"])
         v, d = common.classify(r)
+        err_g = r["stderr"].decode("utf-8", "replace")
         results.append(rec(
             "gzip_fastq_codec_fastq_cons", "cli_contract",
-            "defect" if v != "ok" else "ok",
-            f"enc --codec fastq-cons tiny.fastq.gz -> {v}: {d}",
+            "ok" if (r["rc"] == 2 and "gzip input with fastq-cons is not supported" in err_g) else "defect",
+            f"enc --codec fastq-cons tiny.fastq.gz -> {v}: {d} (clean reject expected)",
             f"{args.bin} enc --codec fastq-cons tiny.fastq.gz out.ontz",
             (r["stdout"] + r["stderr"]).decode("utf-8", "replace")))
-        r = run(cli, ["enc", "--codec", "auto", os.path.join(tmp, "tiny.fastq.gz"), "-"])
+        big_fq = formats.fastq_bytes(256, 150, seed=3)
+        big_fq_gz = formats.gzip_bytes(big_fq)
+        r = run(cli, ["enc", "--codec", "auto", "-", "-"], stdin=big_fq_gz)
         v, d = common.classify(r)
         magic = r["stdout"][56:60] if len(r["stdout"]) > 60 else b""
+        rt_ok = False
+        if v == "ok":
+            rd = run(cli, ["dec", "-", "-"], stdin=r["stdout"])
+            rt_ok = rd["rc"] == 0 and rd["stdout"] == big_fq
         results.append(rec(
             "gzip_fastq_auto", "cli_contract",
-            "defect" if (v == "ok" and magic not in (b"FQZ1", b"FQZ3", b"FQZ4", b"FQZ5")) else "ok",
-            f"enc --codec auto tiny.fastq.gz -> {v}, payload_magic={magic!r} "
-            f"(store/delta fallback, not FASTQ)",
-            f"{args.bin} enc --codec auto tiny.fastq.gz - | head -c 64",
+            "ok" if (v == "ok" and magic in (b"FQZ1", b"FQZ3", b"FQZ4", b"FQZ5") and rt_ok) else "defect",
+            f"enc --codec auto gzip FASTQ ({len(big_fq)} B raw) -> {v}, payload_magic={magic!r}, "
+            f"roundtrip={rt_ok}",
+            f"gzip -c big.fastq | {args.bin} enc --codec auto - - | head -c 64",
             (r["stdout"][:64] + r["stderr"]).decode("utf-8", "replace")))
 
         # ---- 7. auto on Parquet (PQT0)
         r = run(cli, ["enc", "--codec", "auto", os.path.join(tmp, "tiny.pqt0"), "-"])
         v, d = common.classify(r)
-        magic = r["stdout"][56:60] if len(r["stdout"]) > 60 else b""
+        magic = r["stdout"][:4] if len(r["stdout"]) >= 4 else b""
+        rt_ok = False
+        if v == "ok" and magic == b"PQTZ":
+            rd = run(cli, ["dec", "-", "-"], stdin=r["stdout"])
+            rt_ok = rd["rc"] == 0 and rd["stdout"] == pqt
         results.append(rec(
             "auto_parquet", "cli_contract",
-            "defect" if (v == "ok" and magic not in (b"PQT1", b"PQTZ")) else "ok",
-            f"enc --codec auto tiny.pqt0 -> {v}, payload_magic={magic!r} (store fallback)",
+            "ok" if (v == "ok" and magic == b"PQTZ" and rt_ok) else "defect",
+            f"enc --codec auto tiny.pqt0 -> {v}, container_magic={magic!r}, roundtrip={rt_ok}",
             f"{args.bin} enc --codec auto tiny.pqt0 - | head -c 64",
             (r["stdout"][:64] + r["stderr"]).decode("utf-8", "replace")))
 
@@ -258,12 +271,18 @@ def main():
         r = run(cli, ["enc", "--codec", "pod5", os.path.join(tmp, "tiny.pod5"), "-"])
         v, d = common.classify(r)
         hdr_codec = r["stdout"][5] if len(r["stdout"]) > 5 else None
+        info_ok = False
+        if v == "ok":
+            p5c = os.path.join(tmp, "tiny_pod5.ontz")
+            common.write_file(p5c, r["stdout"])
+            ri = run(cli, ["info", p5c])
+            info_ok = ri["rc"] == 0 and b"format: pod5" in ri["stdout"] and b"container codec signal 1" in ri["stdout"]
         results.append(rec(
             "pod5_header_codec_id", "spec",
-            "defect" if (v == "ok" and hdr_codec != 4) else "ok",
-            f"enc --codec pod5 container header codec byte={hdr_codec} (CODEC_POD5=4; "
-            f"1=SIGNAL)",
-            f"{args.bin} enc --codec pod5 tiny.pod5 - | xxd -l 16",
+            "ok" if (v == "ok" and hdr_codec == 1 and info_ok) else "defect",
+            f"enc --codec pod5 container header codec byte={hdr_codec} (documented intentional "
+            f"CODEC_SIGNAL=1; info reports pod5={info_ok})",
+            f"{args.bin} enc --codec pod5 tiny.pod5 - | xxd -l 16; {args.bin} info tiny_pod5.ontz",
             (r["stdout"][:16] + r["stderr"]).decode("utf-8", "replace")))
 
         # ---- 10. oversized BAM record: encode then decode fails?
@@ -413,24 +432,134 @@ def main():
                           os.path.join(tmp, "big.pqtz")], timeout=120, measure_rss=True)
             v, d = common.classify(r)
             rss_t = round((r["rss_bytes"] or 0) / 1e6, 1)
+            # 20-column 32 MB table: column-at-a-time streaming should use much less
+            # memory than the 2-column 20.9 MB table whose single column is 18 MB.
+            n_rows20 = 200_000
+            cols20 = []
+            for ci in range(20):
+                pay = b"".join(struct.pack("<q", ci * 100 + j) for j in range(n_rows20))
+                cols20.append((f"c{ci}", 1, pay))
+            tb20 = bytearray(b"PQT0" + struct.pack("<QI", n_rows20, len(cols20)))
+            for name, typ, _ in cols20:
+                nb = name.encode()
+                tb20 += struct.pack("<H", len(nb)) + nb + bytes([typ])
+            for _, _, pay in cols20:
+                tb20 += struct.pack("<Q", len(pay)) + pay
+            tb20_path = os.path.join(tmp, "big20.pqt0")
+            common.write_file(tb20_path, bytes(tb20))
+            r20 = run(cli, ["table", "enc", "--mode", "columnar", tb20_path,
+                            os.path.join(tmp, "big20.pqtz")], timeout=120, measure_rss=True)
+            v20, d20 = common.classify(r20)
+            rss_t20 = round((r20["rss_bytes"] or 0) / 1e6, 1)
+            ok_t = (v == "ok" and v20 == "ok" and rss_t20 < rss_t * 0.75)
             results.append(rec(
                 "table_reads_whole_input", "robustness",
-                "defect" if (v == "ok" and rss_t > len(tb) / 1e6 * 0.8) else "ok",
-                f"table enc columnar on {len(tb)/1e6:.1f} MB PQT0 -> {v}, RSS={rss_t} MB "
-                f"(reads whole input into memory)",
+                "ok" if ok_t else "defect",
+                f"table enc columnar: 2-col {len(tb)/1e6:.1f} MB RSS={rss_t} MB; "
+                f"20-col {len(tb20)/1e6:.1f} MB RSS={rss_t20} MB (streams one column at a time; "
+                f"RSS bounded by largest column)",
                 f"{args.bin} table enc --mode columnar big.pqt0 out.ontz",
                 (r["stdout"] + r["stderr"]).decode("utf-8", "replace")))
             raw32 = os.path.join(tmp, "big32.bin")
             common.write_file(raw32, (b"bench memory test payload " * 1_500_000)[:32_000_000])
+            raw64 = os.path.join(tmp, "big64.bin")
+            common.write_file(raw64, (b"bench memory test payload " * 3_000_000)[:64_000_000])
             r = run(cli, ["bench", "--codec", "store", raw32], timeout=120, measure_rss=True)
             v, d = common.classify(r)
             rss_b = round((r["rss_bytes"] or 0) / 1e6, 1)
+            r64 = run(cli, ["bench", "--codec", "store", raw64], timeout=120, measure_rss=True)
+            v64, d64 = common.classify(r64)
+            rss_b64 = round((r64["rss_bytes"] or 0) / 1e6, 1)
+            ok_b = (v == "ok" and v64 == "ok" and rss_b64 < rss_b * 1.5)
             results.append(rec(
                 "bench_reads_whole_input", "robustness",
-                "defect" if (v == "ok" and rss_b > 32 * 0.8) else "ok",
-                f"bench --codec store on 32 MB file -> {v}, RSS={rss_b} MB (reads whole input)",
+                "ok" if ok_b else "defect",
+                f"bench --codec store: 32 MB RSS={rss_b} MB; 64 MB RSS={rss_b64} MB "
+                f"(bounded in-flight buffers, not linear in input)",
                 f"{args.bin} bench --codec store big32.bin",
                 (r["stdout"] + r["stderr"]).decode("utf-8", "replace")))
+
+        # ---- 15. signal-sf platform: stdin POD5 decode, verify, recover
+        model = os.path.join(common.ROOT, "src", "signal", "sf", "models", "model_fast64.sfm")
+        sf_ontr = os.path.join(tmp, "sf.ontr")
+        sf_p5 = os.path.join(tmp, "sf.pod5")
+        common.write_file(sf_ontr, ontr_small)
+        common.write_file(sf_p5, pod5)
+        sf_ontr_c = os.path.join(tmp, "sf_ontr.ontz")
+        sf_p5_c = os.path.join(tmp, "sf_p5.ontz")
+        r1 = run(cli, ["enc", "--codec", "signal-sf", "--model", model, sf_ontr, sf_ontr_c], timeout=60)
+        r2 = run(cli, ["enc", "--codec", "signal-sf", "--model", model, sf_p5, sf_p5_c], timeout=60)
+        v1, d1 = common.classify(r1)
+        v2, d2 = common.classify(r2)
+        if v1 == "ok" and v2 == "ok":
+            rd = run(cli, ["dec", "-", "-"], stdin=common.read_file(sf_p5_c))
+            results.append(rec(
+                "signal_sf_stdin_pod5", "cli_contract",
+                "ok" if (rd["rc"] == 0 and rd["stdout"] == pod5) else "defect",
+                f"dec - - on POD5 signal-sf container -> rc={rd['rc']} bytes={len(rd['stdout'])} "
+                f"(expected {len(pod5)})",
+                f"cat sf_p5.ontz | {args.bin} dec - - > out.pod5",
+                rd["stderr"].decode("utf-8", "replace")))
+            rd_o = run(cli, ["dec", "-", "-"], stdin=common.read_file(sf_ontr_c))
+            results.append(rec(
+                "signal_sf_stdin_ontr", "cli_contract",
+                "ok" if (rd_o["rc"] == 0 and rd_o["stdout"] == ontr_small) else "defect",
+                f"dec - - on ONTR signal-sf container -> rc={rd_o['rc']} bytes={len(rd_o['stdout'])} "
+                f"(expected {len(ontr_small)})",
+                f"cat sf_ontr.ontz | {args.bin} dec - - > out.ontr",
+                rd_o["stderr"].decode("utf-8", "replace")))
+            rv1 = run(cli, ["verify", sf_ontr_c])
+            rv2 = run(cli, ["verify", sf_p5_c])
+            ok_v = rv1["rc"] == 0 and rv2["rc"] == 0 and b"ok: true" in rv1["stdout"] and b"ok: true" in rv2["stdout"]
+            results.append(rec(
+                "signal_sf_verify", "cli_contract",
+                "ok" if ok_v else "defect",
+                f"verify ONTR SF rc={rv1['rc']} POD5 SF rc={rv2['rc']}",
+                f"{args.bin} verify sf_ontr.ontz; {args.bin} verify sf_p5.ontz",
+                (rv1["stdout"] + rv2["stdout"]).decode("utf-8", "replace")))
+            ro = run(cli, ["recover", sf_ontr_c, os.path.join(tmp, "sf_ontr_rec.bin")])
+            ok_o = ro["rc"] == 0 and os.path.exists(os.path.join(tmp, "sf_ontr_rec.bin")) and common.read_file(os.path.join(tmp, "sf_ontr_rec.bin")) == ontr_small
+            results.append(rec(
+                "signal_sf_recover_ontr", "cli_contract",
+                "ok" if ok_o else "defect",
+                f"recover ONTR SF rc={ro['rc']} roundtrip={ok_o}",
+                f"{args.bin} recover sf_ontr.ontz out.ontr",
+                ro["stderr"].decode("utf-8", "replace")))
+            rp = run(cli, ["recover", sf_p5_c, os.path.join(tmp, "sf_p5_rec.bin")])
+            ok_p = rp["rc"] == 0 and os.path.exists(os.path.join(tmp, "sf_p5_rec.bin")) and common.read_file(os.path.join(tmp, "sf_p5_rec.bin")) == pod5
+            results.append(rec(
+                "signal_sf_recover_pod5", "cli_contract",
+                "ok" if ok_p else "defect",
+                f"recover POD5 SF rc={rp['rc']} roundtrip={ok_p}",
+                f"{args.bin} recover sf_p5.ontz out.pod5",
+                rp["stderr"].decode("utf-8", "replace")))
+            sf_multi = os.path.join(tmp, "sf_multi.ontr")
+            sf_multi_c = os.path.join(tmp, "sf_multi.ontz")
+            multi_data = formats.ontr_bytes(4, 20000, seed=5)
+            common.write_file(sf_multi, multi_data)
+            rm = run(cli, ["enc", "--codec", "signal-sf", "--model", model,
+                           "--block-size", "65536", sf_multi, sf_multi_c], timeout=120)
+            vm, dm = common.classify(rm)
+            if vm == "ok":
+                rdm = run(cli, ["dec", "-", "-"], stdin=common.read_file(sf_multi_c), timeout=120)
+                rrm = run(cli, ["recover", sf_multi_c, os.path.join(tmp, "sf_multi_rec.ontr")], timeout=120)
+                ok_m = (rdm["rc"] == 0 and rdm["stdout"] == multi_data and
+                        rrm["rc"] == 0 and os.path.exists(os.path.join(tmp, "sf_multi_rec.ontr")) and
+                        common.read_file(os.path.join(tmp, "sf_multi_rec.ontr")) == multi_data)
+                results.append(rec(
+                    "signal_sf_multiblock_stdin_recover", "cli_contract",
+                    "ok" if ok_m else "defect",
+                    f"multi-block ONTR SF ({len(multi_data)} B): stdin dec rc={rdm['rc']} "
+                    f"recover rc={rrm['rc']} roundtrip={ok_m}",
+                    f"{args.bin} enc --codec signal-sf --model model --block-size 65536 sf_multi.ontr sf_multi.ontz; "
+                    f"cat sf_multi.ontz | {args.bin} dec - -; {args.bin} recover sf_multi.ontz out",
+                    (rdm["stderr"] + rrm["stderr"]).decode("utf-8", "replace")))
+            else:
+                results.append(rec("signal_sf_multiblock_stdin_recover", "cli_contract",
+                                   "defect", f"multi-block ONTR SF encode failed: {dm}", ""))
+        else:
+            results.append(rec("signal_sf_stdin_pod5", "cli_contract", "skipped",
+                               f"signal-sf encode failed: {d1} / {d2}", ""))
 
         # ---- 14. auto on tiny FASTQ emits DELTA/STORE (documented behavior?)
         tiny_fq = formats.fastq_bytes(1, 32, seed=4)

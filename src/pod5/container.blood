@@ -202,10 +202,11 @@ pub fn encode_layout(l: ontzip.pod5.Layout, sink: ontzip.io.Sink, block_size: u3
         ri_i = rj
     }
     let max_rec_raw = 54 + max_read_samples * 2
-    let eff_bs = std.num.max(block_size.to_u64(), std.num.max(md.len(), std.num.max(16 + max_rec_raw, FALLBACK_CHUNK_MAX + P5FB_HDR_LEN)))
-    if eff_bs > ontzip.container.MAX_BLOCK_SIZE.to_u64() {
+    let need_bs = std.num.max(block_size.to_u64(), std.num.max(md.len(), std.num.max(16 + max_rec_raw, FALLBACK_CHUNK_MAX + P5FB_HDR_LEN)))
+    if need_bs > ontzip.container.MAX_BLOCK_SIZE.to_u64() + ontzip.container.ONTR_EXTENSION_CAP {
         fail .TooLarge
     }
+    let eff_bs = std.num.min(need_bs, ontzip.container.MAX_BLOCK_SIZE.to_u64())
     let fh = ontzip.container.FileHeader.make(ontzip.codec.CODEC_SIGNAL, ontzip.container.FLAG_INDEX, eff_bs.to_u32())?
     let hdr_buf = std.bytes.Bytes.with_capacity(16)
     fh.encode(mut hdr_buf)

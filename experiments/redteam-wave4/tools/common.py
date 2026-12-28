@@ -19,6 +19,8 @@ BLOOD_BIN = os.path.join(PKG, "build", "redteam-wave4")
 REGISTRY_PATH = os.path.join(PKG, "spec", "registry.json")
 GOLDEN_DIR = os.path.join(PKG, "golden")
 
+import formats
+
 TRAP_MARKERS = [
     "blood trap", "blood failure: trap", "Segmentation fault", "Bus error",
     "Illegal instruction", "Trace/BPT trap", "Abort trap", "panic:",
@@ -198,6 +200,90 @@ def write_json(path, obj):
 def read_file(path):
     with open(path, "rb") as f:
         return f.read()
+
+
+def normalize_sam(sam: bytes) -> bytes:
+    """Strip MD/NM/RG optional tags so CRAM regenerated tags compare equal."""
+    out = []
+    for line in sam.splitlines():
+        if line.startswith(b"@"):
+            out.append(line)
+            continue
+        fields = line.split(b"\t")
+        kept = [f for f in fields if not (len(f) >= 3 and f[:2] in (b"MD", b"NM", b"RG") and f[2:3] == b":")]
+        out.append(b"\t".join(kept))
+    return b"\n".join(out) + (b"\n" if out else b"")
+
+
+def entry_kind(entry: dict) -> str:
+    return entry.get("input_format") or entry.get("kind") or "raw"
+
+
+def entry_model(entry: dict):
+    m = entry.get("model")
+    if m and not os.path.isabs(m):
+        m = os.path.join(ROOT, m)
+    return m
+
+
+def encode_entry(cli, alias, entry, data, tmpdir, block_size="1024", threads=None,
+                 timeout=120, extra_args=None, measure_rss=False):
+    """Encode data with codec alias honoring file_input/model/ref metadata.
+    Returns (container_bytes, err, meta)."""
+    extra = list(extra_args or [])
+    if threads is not None:
+        extra += ["--threads", str(threads)]
+    model = entry_model(entry)
+    if model:
+        extra += ["--model", model]
+    ref_path = None
+    if entry.get("ref") == "fasta":
+        ref_path = os.path.join(tmpdir, "ref.fa")
+        if not os.path.exists(ref_path):
+            write_file(ref_path, formats.bam_ref_fasta(1000))
+        extra += ["--ref", ref_path]
+    if entry.get("file_input") or entry.get("ref"):
+        inp = os.path.join(tmpdir, "in_" + alias.replace("-", "_") + ".bin")
+        out = os.path.join(tmpdir, "out_" + alias.replace("-", "_") + ".ontz")
+        write_file(inp, data)
+        r = cli.run(["enc", "--codec", alias, "--block-size", str(block_size)] + extra + [inp, out],
+                    timeout=timeout, measure_rss=measure_rss)
+        v, d = classify(r)
+        if v != "ok":
+            return None, f"enc {v}: {d}", dict(ref_path=ref_path, input_path=inp, result=r)
+        return read_file(out), None, dict(ref_path=ref_path, input_path=inp, result=r)
+    r = cli.run(["enc", "--codec", alias, "--block-size", str(block_size)] + extra + ["-", "-"],
+                stdin_data=data, timeout=timeout, measure_rss=measure_rss)
+    v, d = classify(r)
+    if v != "ok":
+        return None, f"enc {v}: {d}", dict(ref_path=ref_path, result=r)
+    return r["stdout"], None, dict(ref_path=ref_path, result=r)
+
+
+def decode_entry(cli, entry, container, tmpdir, ref_path=None, timeout=20, threads=None,
+                 measure_rss=False):
+    args = ["dec"]
+    if threads is not None:
+        args += ["--threads", str(threads)]
+    if entry.get("ref") == "fasta":
+        if ref_path is None:
+            ref_path = os.path.join(tmpdir, "ref.fa")
+            if not os.path.exists(ref_path):
+                write_file(ref_path, formats.bam_ref_fasta(1000))
+        args += ["--ref", ref_path]
+    args += ["-", "-"]
+    return cli.run(args, stdin_data=container, timeout=timeout, measure_rss=measure_rss)
+
+
+def expected_sam_for_bam(bam_path, ref_path, timeout=60):
+    tool = formats.find_tool("samtools")
+    if not tool:
+        return None
+    p = subprocess.run([tool, "view", "-h", "--no-PG", "-T", ref_path, bam_path],
+                       capture_output=True, timeout=timeout)
+    if p.returncode != 0:
+        return None
+    return normalize_sam(p.stdout)
 
 
 def write_file(path, data):

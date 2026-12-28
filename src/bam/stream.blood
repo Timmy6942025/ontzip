@@ -277,10 +277,17 @@ pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     let flags: u8 = ontzip.container.BLOCK_FLAG_RECORD_ALIGNED
     let seq: u32 = 0
     let done = false
-    let batch: Vec<ontzip.io.RawItem> = Vec.with_capacity(threads)
+    let batch_cap: u64 = if threads < 1 {
+        1
+    } else if threads > 4 {
+        4
+    } else {
+        threads
+    }
+    let batch: Vec<ontzip.io.RawItem> = Vec.with_capacity(batch_cap)
     batch.push(ontzip.io.RawItem { seq: 0, data: first })
     loop {
-        while batch.len() < threads && !done {
+        while batch.len() < batch_cap && !done {
             let nxt = bin.next_block(bs.to_u64(), false)?
             if nxt is .Some(blk) {
                 if blk.len() > bs.to_u64() + ontzip.container.ONTR_EXTENSION_CAP {

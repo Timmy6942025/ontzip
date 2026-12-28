@@ -145,12 +145,89 @@ pub fn path_is_vcf(path: str) -> bool {
     path.ends_with(".vcf") || path.ends_with(".vcf.gz") || path.ends_with(".vcf.bgz") || path.ends_with(".vcf.GZ")
 }
 
-/// True when `d` starts with a VCF header (raw text or gzip/BGZF member).
+priv fn vcf_all_digits(f: [u8]) -> bool {
+    if f.len() == 0 { return false }
+    for i in 0..f.len() {
+        let c = f[i]
+        if c < '0' || c > '9' { return false }
+    }
+    true
+}
+
+priv fn vcf_ref_ok(f: [u8]) -> bool {
+    if f.len() == 0 { return false }
+    for i in 0..f.len() {
+        let c = f[i]
+        if c != 'A' && c != 'C' && c != 'G' && c != 'T' && c != 'N' && c != 'a' && c != 'c' && c != 'g' && c != 't' && c != 'n' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn vcf_alt_ok(f: [u8]) -> bool {
+    if f.len() == 0 { return false }
+    if vcf_all_digits(f) { return false }
+    for i in 0..f.len() {
+        let c = f[i]
+        let ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '*' || c == '.' || c == ',' || c == '<' || c == '>' || c == '[' || c == ']' || c == ':'
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn vcf_qual_ok(f: [u8]) -> bool {
+    if f.len() == 0 { return false }
+    if f.len() == 1 && f[0] == '.' { return true }
+    let c0 = f[0]
+    if !((c0 >= '0' && c0 <= '9') || c0 == '.') { return false }
+    for i in 0..f.len() {
+        let c = f[i]
+        let ok = (c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// True when the first line looks like a VCF data record (>=8 tab columns,
+/// numeric POS, base REF, allele ALT, numeric/dot QUAL). Used for headerless
+/// VCF streams and to avoid misclassifying BED lines.
+priv fn looks_like_vcf_record(d: [u8]) -> bool {
+    let n = d.len()
+    if n < 16 { return false }
+    let nl = std.bytes.find_byte(d, 0, n, '\n')
+    let re = if nl < n { nl } else { n }
+    let mut_cols: u64 = 0
+    let mut_start: u64 = 0
+    let mut_pos_ok = false
+    let mut_ref_ok = false
+    let mut_alt_ok = false
+    let mut_qual_ok = false
+    let mut_i: u64 = 0
+    while mut_i <= re {
+        if mut_i == re || d[mut_i] == '\t' {
+            let f = d[mut_start..mut_i]
+            if mut_cols == 1 { mut_pos_ok = vcf_all_digits(f) }
+            else if mut_cols == 3 { mut_ref_ok = vcf_ref_ok(f) }
+            else if mut_cols == 4 { mut_alt_ok = vcf_alt_ok(f) }
+            else if mut_cols == 5 { mut_qual_ok = vcf_qual_ok(f) }
+            mut_cols += 1
+            mut_start = mut_i + 1
+        }
+        mut_i += 1
+    }
+    mut_cols >= 8 && mut_pos_ok && mut_ref_ok && mut_alt_ok && mut_qual_ok
+}
+
+/// True when `d` starts with a VCF header or record (raw text or gzip/BGZF member).
 pub fn looks_like_vcf(d: [u8]) -> bool {
     if d.len() >= 14 && std.bytes.eq(d[0..14], b"##fileformat=V") {
         return true
     }
     if d.len() >= 7 && std.bytes.eq(d[0..7], b"#CHROM\t") {
+        return true
+    }
+    if looks_like_vcf_record(d) {
         return true
     }
     if d.len() >= 2 && d[0] == 0x1f && d[1] == 0x8b {
@@ -164,6 +241,9 @@ pub fn looks_like_vcf(d: [u8]) -> bool {
                         return true
                     }
                     if v.len() >= 7 && std.bytes.eq(v[0..7], b"#CHROM\t") {
+                        return true
+                    }
+                    if looks_like_vcf_record(v) {
                         return true
                     }
                 }
@@ -390,9 +470,16 @@ pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     let flags: u8 = ontzip.container.BLOCK_FLAG_RECORD_ALIGNED
     let seq: u32 = 0
     let done = false
-    let batch: Vec<ontzip.io.RawItem> = Vec.with_capacity(threads)
+    let batch_cap: u64 = if threads < 1 {
+        1
+    } else if threads > 4 {
+        4
+    } else {
+        threads
+    }
+    let batch: Vec<ontzip.io.RawItem> = Vec.with_capacity(batch_cap)
     loop {
-        while batch.len() < threads && !done {
+        while batch.len() < batch_cap && !done {
             let nxt = vin.next_block(bs.to_u64())?
             if nxt is .Some(blk) {
                 if blk.len() > bs.to_u64() + ontzip.container.ONTR_EXTENSION_CAP {

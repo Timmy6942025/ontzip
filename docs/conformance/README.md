@@ -13,67 +13,86 @@ renders the ranked tables per corpus with baselines, the edge-case matrix and re
 commands; if any entry was measured on a different build than the header build, the header
 lists those entries and their sha256.
 
-### Final results (build `a3fb584c…`, 2026-12-27T07:27:49Z; 97 entries / 48 experiments / 15 corpora, 0 failures)
+### Final results (Wave 2H1, build `caa7a77b…`, 2026-12-28T12:02:33Z; 122 entries / 62 experiments / 25 corpora, 0 failures)
+
+Selected rows (full ranked tables, baselines and edge-case matrix in `leaderboard.md`):
 
 | Codec / mode | Corpus | Compressed B | Ratio | bits/unit | Enc MB/s | Dec MB/s | Peak RSS | Edges |
 |---|---|---:|---:|---:|---:|---:|---:|---|
-| `--codec pod5` 4t | pod5 (plasmid_556) | 511,722,541 | 1.09x vs .pod5 | 6.258 b/s | 30.3 | 123.8 | 1.91 GB | 15/15 |
-| `--codec pod5` 4t | pod5_wave1 (chrom_acc_576) | 230,175,242 | 1.07x | 6.512 b/s | 29.8 | 146.9 | 631.6 MB | 15/15 |
-| `--codec bam` 4t | bam (demo_tumor) | 117,063,263 | 1.77x vs BGZF | 4.172 b/b | 40.6 | 955.7 | 1.12 GB | 17/17 |
-| `--codec bam` 4t | bam_normal | 52,358,745 | 1.72x | 4.314 b/b | 29.6 | 680.3 | 983.2 MB | 17/17 |
-| `--codec bam` 4t | bam_demo | 39,967,311 | 1.75x | 4.476 b/b | 39.8 | 820.7 | 921.4 MB | 17/17 |
-| `--codec bam --ref` 4t | bam (demo_tumor) | 109,754,801 | 1.89x | 3.911 b/b | 181.5 | 472.9 | 806.8 MB | 17/17 +2/2 |
-| `--codec bam --ref` 4t | bam_normal | 48,523,856 | 1.86x | 3.998 b/b | 123.0 | 282.4 | 711.8 MB | 17/17 +2/2 |
-| `--codec bam --ref` 4t | bam_demo | 39,582,837 | 1.77x | 4.433 b/b | 83.3 | 111.1 | 1.26 GB | 17/17 +2/2 |
-| `--codec bam2` 4t | bam (demo_tumor) | 103,968,744 | 2.00x vs BGZF | 3.705 b/b | 1.4 | 1.4 | 787.8 MB | 17/17 |
-| `--codec bam2` 4t | bam_normal | 47,270,872 | 1.90x | 3.895 b/b | 1.0 | 1.0 | 601.5 MB | 17/17 |
-| `--codec bam2` 4t | bam_demo | 37,072,262 | 1.89x | 4.152 b/b | 1.3 | 1.4 | 595.5 MB | 17/17 |
-| `--codec bam2 --ref` 4t | bam (demo_tumor) | 96,243,396 | 2.16x | 3.430 b/b | 1.4 | 1.4 | 588.8 MB | 17/17 +2/2 |
-| `--codec bam2 --ref` 4t | bam_normal | 43,297,186 | 2.08x | 3.568 b/b | 1.0 | 1.0 | 569.0 MB | 17/17 +2/2 |
-| `--codec bam2 --ref` 4t | bam_demo | 35,435,672 | 1.97x | 3.969 b/b | 1.4 | 1.4 | 1.03 GB | 17/17 +2/2 |
+| `--codec signal-sf` 4t | signal | 55,681,095 | 2.48x | 6.447 b/s | 6.0 | 6.2 | 369.2 MB | 9/9 |
+| `--codec fastq-nn` 4t | fastq | 77,691,641 | 3.17x | 5.053 b/b | 0.6 | 0.7 | 1.30 GB | 13/13 |
+| `--codec fastq-nn` 4t | fastq_zymo | 158,086,592 | 4.50x | 3.981 b/b | 1.7 | 1.8 | 3.93 GB | 13/13 |
+| `--codec fastq-nn` 4t | fastq_16s | 290,276,587 | 3.58x | 4.530 b/b | 1.5 | 1.6 | 5.25 GB | 13/13 |
 | `--codec fastq-cons` (FQZ5) 4t | fastq | 81,856,090 | 3.01x | 5.323 b/b | 3.9 | 3.6 | 1.32 GB | 18/18 |
 | `--codec fastq-cons` (FQZ5) 4t | fastq_zymo | 168,120,059 | 4.23x | 4.233 b/b | 6.0 | 5.3 | 1.21 GB | 18/18 |
 | `--codec fastq-cons` (FQZ5) 4t | fastq_16s | 304,824,907 | 3.41x | 4.757 b/b | 4.6 | 4.2 | 1.33 GB | 18/18 |
-| `--codec fastq` (FQZ4 v2, 64M) 4t | fastq_zymo | 180,514,770 | 3.94x | 4.546 b/b | 34.6 | 125.5 | 264.7 MB | 18/18 |
-| `--codec fastq` (FQZ4 v2, 64M) 4t | fastq_16s | 351,038,892 | 2.96x | 5.479 b/b | 47.4 | 59.4 | 1.04 GB | 18/18 |
-| `integrated-fastq` (FQZ4 v2 harness) | fastq_zymo | 173,643,218 | 4.10x | 4.373 b/b | 30.7* | 120.6* | 1.92 GB | 18/18 |
-| `integrated-fastq` (FQZ4 v2 harness) | fastq_16s | 337,237,778 | 3.08x | 5.263 b/b | 50.1* | 49.4* | 5.24 GB | 18/18 |
-| `--codec fastq` (FQZ3, 8M default) 4t | fastq_16s | 399,797,120 | 2.60x | 6.240 b/b | 251.9 | 519.9 | 74.5 MB | 18/18 |
-| `--codec signal-scm2` 4t | signal | 56,092,001 | 2.46x | 6.494 b/s | 24.9 | 169.8 | 208.3 MB | 9/9 |
-| `--codec vcf` 4t | vcf (giab_hg001_happy) | 28,733,103 | 3.56x vs BGZF | 39.248 b/rec | 643.6 | 649.0 | 252.6 MB | 19/19 |
-| `table --mode auto` 4t | table (happy_200k.pqt0) | 2,679,418 | 17.28x vs PQT0 | 107.177 b/row | 10.7 | 85.6 | 243.1 MB | 11/11 |
-| `--codec fastq --ref` 4t | ref (demo_tumor FASTQ) | 117,395,892 | 4.09x vs raw | 4.241 b/b | 63.5 | 538.8 | 426.8 MB | 16/16 +2/2 |
-| `--codec fastq --ref` 4t | ref_normal | 51,050,705 | 4.02x | 4.311 b/b | 54.5 | 436.4 | 428.3 MB | 16/16 +2/2 |
-| `--codec fastq --ref` 4t | ref_demo | 40,190,961 | 3.31x | 5.309 b/b | 44.0 | 371.7 | 423.2 MB | 16/16 +2/2 |
-| `--codec fastq --ref` 4t | ref_gm | 87,195,811 | 2.83x | 5.671 b/b | 41.5 | 470.4 | 406.0 MB | 16/16 +2/2 |
-| `--codec auto` 4t | signal / fastq / zymo / 16s | 56,818,260 / 87,700,166 / 291,056,612 / 399,797,120 | 2.43x / 2.81x / 2.45x / 2.60x | 6.578 / 5.703 / 7.329 / 6.240 | 182 / 298 / 315 / 295 | 428 / 664 / 764 / 722 | 30–69 MB | 9/9, 18/18 |
-| `--codec auto` 4t | pod5 / bam / bam_normal / bam_demo / vcf | 525,714,496 / 117,063,263 / 52,358,745 / 39,967,311 / 28,733,103 | 1.06x / 1.77x / 1.72x / 1.75x / 3.56x | 6.429 b/s / 4.172 / 4.314 / 4.476 / 39.248 | 96 / 40 / 29 / 39 / 631 | 242 / 928 / 640 / 774 / 627 | 0.25–2.0 GB | 15/15, 17/17, 19/19 |
+| `--codec signal-sf` 4t | pod5 (plasmid_556) | 502,598,132 | 1.11x vs .pod5 | 6.147 b/s | 2.8 | 3.2 | 3.99 GB | 15/15 |
+| `--codec signal-sf` 4t | pod5_wave1 (chrom_acc_576) | 226,801,532 | 1.08x | 6.417 b/s | 1.6 | 1.7 | 1.78 GB | 15/15 |
+| `--codec pod5` 4t | pod5 (plasmid_556) | 511,722,541 | 1.09x vs .pod5 | 6.258 b/s | 16.2 | 83.7 | 1.83 GB | 15/15 |
+| `--codec pod5` 4t | pod5_wave1 (chrom_acc_576) | 230,175,242 | 1.07x | 6.512 b/s | 13.5 | 90.1 | 617.7 MB | 15/15 |
+| `--codec bam2 --ref` 4t | bam (demo_tumor) | 96,243,396 | 2.16x vs BGZF | 3.430 b/b | 1.4 | 1.4 | 588.8 MB | 17/17 +2/2 |
+| `--codec bam2` 4t | bam (demo_tumor) | 103,968,744 | 2.00x | 3.705 b/b | 1.4 | 1.4 | 804.2 MB | 17/17 |
+| `--codec bam --ref` 4t | bam (demo_tumor) | 109,754,801 | 1.89x | 3.911 b/b | 85.6 | 363.1 | 818.2 MB | 17/17 +2/2 |
+| `--codec bam` 4t | bam (demo_tumor) | 117,063,263 | 1.77x | 4.172 b/b | 21.5 | 629.7 | 1.16 GB | 17/17 |
+| `--codec vcf` 4t | vcf (giab_hg001_happy) | 21,033,368 | 4.86x vs BGZF | 28.730 b/rec | 199.4 | 233.3 | 248.8 MB | 19/19 |
+| `--codec vcf` 4t | vcf_tier1 | 10,472,603 | 2.46x | 1,131.990 b/rec | 13.2 | 563.4 | 642.7 MB | 19/19 |
+| `--codec vcf` 4t | vcf_sup | 20,641,831 | 2.13x | 4,611.798 b/rec | 36.4 | 594.1 | 841.9 MB | 19/19 |
+| `table --mode auto` 4t | table (happy_200k.pqt0) | 2,679,418 | 17.28x vs PQT0 | 107.177 b/row | 4.7 | 51.2 | 192.9 MB | 11/11 |
+| `--codec bed` 4t | bed_giab | 10,745,826 | 15.52x | 14.678 b/line | 191.2 | 258.2 | 482.6 MB | 12/12 |
+| `--codec bed` 4t | bed_pileup | 7,134,583 | 58.52x | 10.898 b/line | 414.4 | 665.6 | 990.9 MB | 12/12 |
+| `--codec cram` 4t | cram | 109,229,271 | 1.90x vs BGZF | 3.892 b/b | 28.1 | 121.2 | 708.3 MB | 17/17 +2/2 |
+| `--codec fast5-sf` 4t | fast5_paf | 92,945,118 | 1.61x | 4.977 b/byte | 1.2 | 4.7 | 925.7 MB | 6/6 |
+| `--codec fast5` 4t | fast5_paf | 93,610,396 | 1.60x | 5.012 b/byte | 2.3 | 56.3 | 941.9 MB | 6/6 |
+| `--codec fast5` 4t | fast5_ssm1 | 55,685 | 4.76x | 1.679 b/byte | 6.1 | 4.9 | 14.1 MB | 6/6 |
+| `--codec slow5` 4t | slow5_test1 | 4,048,238 | 5.01x | 1.597 b/byte | 11.4 | 78.2 | 125.0 MB | 6/6 |
+| `--codec blow5-sf` 4t | blow5_uhr | 644,904,128 | 1.12x | 7.171 b/byte | 0.9 | 2.7 | 2.57 GB | 6/6 |
+| `--codec blow5` 4t | blow5_uhr | 655,761,223 | 1.10x | 7.292 b/byte | 2.0 | 15.5 | 3.18 GB | 6/6 |
+| `--codec blow5-sf` 4t | blow5_paf | 91,909,804 | 1.06x | 7.542 b/byte | 1.0 | 3.3 | 851.5 MB | 6/6 |
+| `--codec blow5` 4t | blow5_paf | 92,604,020 | 1.05x | 7.599 b/byte | 1.5 | 37.1 | 898.1 MB | 6/6 |
+| `--codec fastq --ref` 4t | ref (demo_tumor FASTQ) | 117,395,892 | 4.09x vs raw | 4.241 b/b | 35.1 | 411.9 | 425.3 MB | 16/16 +2/2 |
+| `--codec fastq --ref` 4t | ref_normal | 51,050,705 | 4.02x | 4.311 b/b | 31.4 | 352.3 | 429.1 MB | 16/16 +2/2 |
+| `--codec fastq --ref` 4t | ref_demo | 40,190,961 | 3.31x | 5.309 b/b | 27.9 | 323.0 | 428.1 MB | 16/16 +2/2 |
+| `--codec fastq --ref` 4t | ref_gm | 87,195,811 | 2.83x | 5.671 b/b | 23.6 | 327.7 | 399.3 MB | 16/16 +2/2 |
 
-Notes: the run started on build `03a1caf3…` (45 entries: `fq-*`, `sig-*`, `integrated-*`,
-`integrated-cli-signal-*`, `integrated-cli-fastq-*`, `fastq-cons-1t/fastq`), W3-B1 rebuilt
-`build/ontzip` to `76d9c192…` at 04:51:14 mid-run (46 entries: `fastq-cons` on zymo/16s,
-`pod5`, `bam`, `bam --ref`, `vcf`, `table`, `ref`, `auto`, `pod5_wave1`, `ref_gm`), and the
-`bam2` rows (BAMZ v2, codec id 7) were measured on the final build `a3fb584c…` (06:07:02Z,
-3,304,275 B; 6 entries, 4t, `--ref` and no-ref on all three BAM corpora) — 97 entries total;
-the leaderboard header lists all three shas. On `76d9c192` the `--codec bam` rows are
-W3-B1's BAMZ v2 in-progress build (117,063,263 B / 4.172 b/b, decode 955.7 MB/s vs
-114,758,168 B / 4.090 b/b, decode 179.4 MB/s on the 02:05 build). `--codec auto` on pod5
-uses `SIGNAL_MODE_FAST` (525,714,496 B) rather than MAX/SCM3 (511,722,541 B).
+Notes: 122 entries across 62 experiments and 25 corpora, 0 failures. The
+leaderboard header lists per-entry build provenance: 14 entries were measured on
+the final build `caa7a77b…` (the 12 `ref` entries plus `fastq-nn` zymo/16s), 63
+on `92c47e20…`, and 45 on earlier Wave 1/Wave 2 builds (`03a1caf3…` 18,
+`23c5cdbe…` 3, `76d9c192…` 5, `a3fb584c…` 6, `db0f86ea…` 2, `e60ffde9…` 3,
+`eac2a34b…` 8). Heavy entries (`fastq-cons` 1t/4t, `bam2` 4t/ref 4t) and the
+Wave 1 experiments were not rerun on the final build; their sizes are
+deterministic and match the earlier builds. `--codec auto` on pod5 uses
+`SIGNAL_MODE_FAST` (525,714,496 B) rather than MAX/SCM3 (511,722,541 B).
 
-### Red team + fuzzers (final build `a3fb584c…`)
+### Red team + fuzzers (Wave 2H1, final build `caa7a77b…`)
 
-- `run_redteam.py --group all` (with bam2 cases added): **1059 ok, 305 clean_fail, 69
-  accepted_invalid, 0 trap, 0 crash, 0 timeout, 0 silent_corruption, 0 wrong_roundtrip**.
-  Per group: signal 224/30/8 (incl. `signal-scm2`); fastq 249/14/20 (incl. `fastq-cons`);
-  pod5 52/13/3; bam 164/59/9 (bam v1 97/32/2 + bam2 67/27/7); vcf 104/2/4; ref 97/28/3;
-  container 16/134/22; raw 147 ok; cli 6 ok / 25 clean_fail.
-- Fuzzers: **21,885 mutations, 0 serious findings** — `fuzz_pod5.py --quick` 1,221 file +
-  1,057 payload; `fuzz_bam.py --quick` 2,075 file + 553 payload; `fuzz_bam.py --codec bam2
-  --quick` 2,075 file + 509 payload; `fuzz_ref.py --quick` 2,147 pair + 527 payload;
-  `fuzz_table.py --quick` 1,664; `fuzz_codec_payloads.py` pod5 2,853, bam 1,454, bam2 1,343,
-  fastq-cons 1,454, signal-scm2 1,453, vcf 1,500.
+`experiments/redteam-wave4/tools/run_wave4.py --bin build/ontzip --suites corrupt,fuzz,stream,cross_version,platform,audit`
+on the final build: **0 serious findings** across all six suites.
 
-### Corpora (15)
+| Suite | total | serious | counts |
+|---|---:|---:|---|
+| corrupt | 14 codecs | 0 | 26,266 cases: 26,248 `clean_fail`, 18 `accepted_invalid` (bam2), 0 trap/crash/timeout/silent_corruption |
+| fuzz | 19 targets | 0 | 1,648 cases (1,152 file + 496 payload), 0 serious |
+| stream | 20 | 0 | 20 ok (18 codecs + large single record + large stream) |
+| cross_version | 30 | 0 | 30/30 golden fixtures |
+| platform | 24 | 0 | 24/24 probes |
+| audit | 39 | 0 | 38 ok, 1 info, 0 defects |
+
+Corruption matrix detail (exhaustive for containers ≤ 512 B; header + block header +
+footer + sampled payload otherwise): store 3,892; signal 1,178; fastq 1,179; delta
+3,901; pod5 1,179; bam 1,179; vcf 4,495; bam2 1,178 (1,160 clean + 18 accepted_invalid);
+fast5 1,179; slow5 1,178; bed 2,191; cram 1,179; fastq-nn 1,179; signal-sf 1,179.
+Fuzz detail (64 file-level mutations + 24 payload mutations per codec; pod5/cram/
+fastq-nn payload counts differ): store 64/24, signal 32/32 + 24 payload, fastq 42/22 + 24,
+delta 64/24, pod5 34/30 + 40, bam 25/39 + 24, vcf 62/2 + 24, bam2 27/37 + 24, fast5
+47/17 + 24, slow5 62/2 + 24, bed 64/24, cram 21/43 + 40, fastq-nn 13/51 + 56, signal-sf
+29/35 + 24, fast5-sf 47/17 + 24, slow5-sf 62/2 + 24, blow5 34/30 + 24, blow5-sf 34/30 + 24.
+
+Wave 1 legacy red-team baseline (not rerun in Wave 2H1): `run_redteam.py --group all`
+1,059 ok, 305 clean_fail, 69 accepted_invalid, 0 trap/crash/timeout/silent_corruption/
+wrong_roundtrip; legacy fuzzers 21,885 mutations, 0 serious.
+
+### Corpora (25)
 
 | Key | Kind | Source | Raw payload | Notes |
 |---|---|---|---|---|
@@ -88,6 +107,16 @@ uses `SIGNAL_MODE_FAST` (525,714,496 B) rather than MAX/SCM3 (511,722,541 B).
 | `bam_demo` | bam | `corpora/wave2/demo.bam` | 128,498,002 B raw (69,977,139 B BGZF), 6,632 records, 71,426,197 bases | ref `demo.fasta` |
 | `vcf` | vcf | `corpora/wave2/giab_hg001_happy.vcf.gz` | 1,160,380,574 B raw VCF (102,304,634 B BGZF), 5,856,769 records, 212 header lines, 2 samples | Wave 2 GIAB happy VCF |
 | `table` | table | `corpora/wave2/happy_200k.pqt0` | 46,308,825 B PQT0, 200,000 rows, 11 columns | Parquet-shaped table (happy VCF first 200k records) |
+| `vcf_tier1` | vcf | `corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz` | 154,770,760 B raw VCF (25,738,211 B BGZF), 74,012 records, 1 sample | Wave 4 SV tier1 VCF |
+| `vcf_sup` | vcf | `corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz` | 546,000,094 B raw VCF (44,040,868 B BGZF), 35,807 records, 1 sample | Wave 4 SV SUP VCF |
+| `bed_giab` | bed | `corpora/wave4/bed/giab_hg001_happy.bed` | 166,794,900 B, 5,856,769 lines | GIAB HG001 happy BED5 |
+| `bed_pileup` | bed | `corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz` | 417,539,127 B raw (55,948,955 B BGZF), 5,237,433 lines | Pileup BED18 gzip |
+| `cram` | cram | `corpora/wave2/demo_tumor.bam` + `chr20.fna` | 207,601,904 B BGZF BAM, 14,990 records, 224,492,945 bases | CRAM v3.1 v2 encode; decoded SAM compared to samtools |
+| `fast5_paf` | fast5 | `corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5` | 149,411,680 B | Native FAST5 PAF27096 |
+| `fast5_ssm1` | fast5 | `corpora/wave4/fast5/ssm1.fast5` | 265,252 B | Native FAST5 ssm1 fixture |
+| `slow5_test1` | slow5 | `corpora/wave4/slow5/test1.slow5` | 20,281,193 B | SLOW5 ASCII test1 |
+| `blow5_uhr` | slow5 | `corpora/wave4/corpus/uhr_rna004_20k.blow5` | 719,411,836 B | BLOW5 UHR RNA004 20k |
+| `blow5_paf` | slow5 | `corpora/wave4/slow5/paf_zstd_svb.blow5` | 97,491,274 B | BLOW5 PAF zstd svb |
 | `ref` | ref | `samtools fastq -T '*' demo_tumor.bam` + `chr20.fna` | 480,143,295 B FASTQ, 13,525 reads, 221,451,311 bases | `--ref` mode |
 | `ref_normal` | ref | `samtools fastq -T '*' demo_normal.bam` + `chr20.fna` | 205,247,791 B FASTQ, 7,154 reads, 94,737,381 bases | `--ref` mode |
 | `ref_demo` | ref | `samtools fastq -T '*' demo.bam` + `chr20.fna` | 132,838,968 B FASTQ, 3,781 reads, 60,558,067 bases | `--ref` mode |
@@ -118,6 +147,20 @@ over stdin/stdout.
   truncated, trailing garbage.
 - ref (16): mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement,
   long 256k read, IUPAC reads, NUL ref, binary ref, truncated/bad FASTQ, qual mismatch.
+- bed (12): empty, header-only, BED3/6/12/18, CRLF, no final newline, malformed
+  fields, binary garbage, gzip/BGZF-wrapped.
+- cram (17): empty, minimal empty header, header-only, one record, unmapped read,
+  aux tags, multi-record, 100k-base read, zero-seq read, truncated BAM, bad magic,
+  truncated record, huge block size, BGZF one-record/header-only/truncated/corrupt;
+  decoded SAM compared to `samtools view -h --no-PG -T ref` after stripping
+  regenerated MD/NM tags and sorting optional tags.
+- fastq_nn (13): empty, one/multi read, low/high quality, non-UUID header, uppercase
+  UUID, plus text, quality outside alphabet, CRLF, gzip input, truncated, binary
+  garbage.
+- fast5 (6): base FAST5, empty, truncated half, bad magic, trailing garbage, first
+  byte flipped.
+- slow5 (6): base SLOW5, empty, truncated half, bad magic, trailing garbage, first
+  byte flipped.
 
 ### Adapters
 
@@ -128,8 +171,11 @@ over stdin/stdout.
   `signal-edge/fast/levels/rice/speed/speed-rice` 4t, `fastq` 1t/4t + block sizes
   32M/16M/64M, `fastq-cons` (FQZ5) 1t/4t, `pod5` 1t/4t, `bam` 1t/4t, `bam --ref` 1t/4t,
   `vcf` 1t/4t, `table --mode auto|columnar` 4t, `ref` (`--codec fastq --ref`) 1t/4t,
-  `ref-auto` 4t, `bam2` 4t and `bam2 --ref` 4t (BAMZ v2, codec id 7), and `auto` 4t for
-  signal/fastq/pod5/bam/vcf. `fastq-cons` (FQZ5) uses a longer per-adapter timeout
+  `ref-auto` 4t, `bam2` 4t and `bam2 --ref` 4t (BAMZ v2, codec id 7), `bed` 4t,
+  `cram` 4t (BAM + `--ref`, SAM compared to samtools), `signal-sf` 4t (ss/plasmid/chrom
+  models), `fastq-nn` 4t (gm/zymo/16s models), `fast5`/`fast5-sf` 4t, `slow5` 4t,
+  `blow5`/`blow5-sf` 4t (paf/uhr models), and `auto` 4t for
+  signal/fastq/pod5/bam/vcf/bed. `fastq-cons` (FQZ5) uses a longer per-adapter timeout
   (3600 s per process at 1 thread, 2400 s at 4 threads) because consensus encoding on
   high-coverage corpora is slow; `bam2` uses 2400 s (1t) / 1200 s (4t) because the
   max-compression tier runs at ~1.0–1.4 MB/s; every other adapter uses the runner
@@ -143,11 +189,11 @@ over stdin/stdout.
 
 ```sh
 tools/conformance.sh --all                 # Wave 1 experiments + integrated
-tools/conformance.sh --all --wave2         # + Wave 2 corpora (fastq_zymo, fastq_16s, pod5, pod5_wave1, bam*, vcf, table, ref*)
+tools/conformance.sh --all --wave2         # + Wave 2/4 corpora (fastq_zymo, fastq_16s, pod5, pod5_wave1, bam*, vcf*, bed*, cram, fast5*, slow5*, blow5*, table, ref*)
 tools/conformance.sh --experiment NAME [--corpus KEY[,KEY]] [--timeout N]
 tools/conformance.sh --experiment NAME --no-corpus     # edge cases only
 tools/conformance.sh --list                # show discovered adapters and skip reasons
-tools/conformance.sh --selftest            # validate the runner itself (15 corpora, 7 kinds, identity benches)
+tools/conformance.sh --selftest            # validate the runner itself (15 corpora, 12 kinds, identity benches)
 tools/conformance.sh --all --no-integrated # experiments only
 tools/conformance.sh --all --no-bgzf-check # skip the BGZF-source re-encode check for bam/vcf
 ```

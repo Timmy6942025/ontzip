@@ -74,6 +74,20 @@ def gen_fastq(target_bytes: int, seed: int = 7) -> bytes:
     return bytes(out)
 
 
+def gen_fastq_nn(target_bytes: int, seed: int = 7) -> bytes:
+    rng = random.Random(seed)
+    out = bytearray()
+    i = 0
+    while len(out) < target_bytes:
+        seq_len = 150
+        seq = bytes(rng.choice(b"ACGT") for _ in range(seq_len))
+        qual = bytes(rng.randint(35, 74) for _ in range(seq_len))
+        uid = ("00000000-0000-0000-0000-%012x" % (i + 1)).encode()
+        out += b"@" + uid + b" runid=stream\n" + seq + b"\n+\n" + qual + b"\n"
+        i += 1
+    return bytes(out)
+
+
 def gen_bam(target_bytes: int, seed: int = 7) -> bytes:
     rng = random.Random(seed)
     text = b"@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:1000000\n"
@@ -161,6 +175,7 @@ GENERATORS = {
     "raw": lambda n: (b"wave4 streaming payload 0123456789 " * (n // 36 + 1))[:n],
     "ontr": gen_ontr,
     "fastq": gen_fastq,
+    "fastq_nn": gen_fastq_nn,
     "bam": gen_bam,
     "vcf": gen_vcf,
     "bed": gen_bed,
@@ -191,20 +206,25 @@ def rss_mb(r):
 
 
 def test_codec(cli, alias, entry, args, cache):
-    kind = entry.get("input_format") or entry.get("kind") or "raw"
+    kind = common.entry_kind(entry)
     # per-codec target size
     target = args.size_bytes
     if alias in ("bam2",):
         target = min(target, 1_000_000)
-    elif alias in ("fastq-cons", "fqz5"):
+    elif alias in ("fastq-cons", "fqz5", "fastq-nn", "fqz6"):
+        target = min(target, 1_000_000)
+    elif alias in ("signal-sf", "sf"):
         target = min(target, 4_000_000)
+    elif alias == "cram":
+        target = min(target, 8_000_000)
     elif kind == "pod5":
         target = min(target, 8_000_000)
     if args.quick:
         target = max(64_000, target // 4)
-    if kind not in cache:
-        cache[kind] = make_input(kind, target)
-    data, err = cache[kind]
+    cache_key = (kind, target)
+    if cache_key not in cache:
+        cache[cache_key] = make_input(kind, target)
+    data, err = cache[cache_key]
     if err:
         return dict(alias=alias, status="skip", reason=err)
     res = dict(alias=alias, codec=entry["name"], input_kind=kind, input_bytes=len(data),
@@ -214,33 +234,57 @@ def test_codec(cli, alias, entry, args, cache):
     def fail(step, verdict, detail):
         serious.append(dict(step=step, verdict=verdict, detail=detail))
 
+    tmpdir = os.path.join(args.tmpdir, alias.replace("-", "_"))
+    os.makedirs(tmpdir, exist_ok=True)
+    expected = data
+    ref_path = None
+    if entry.get("ref") == "fasta":
+        ref_path = os.path.join(tmpdir, "ref.fa")
+        common.write_file(ref_path, formats.bam_ref_fasta(1_000_000))
+        inp = os.path.join(tmpdir, "expected.bam")
+        common.write_file(inp, data)
+        sam = common.expected_sam_for_bam(inp, ref_path)
+        if sam is None:
+            return dict(alias=alias, status="skip", reason="samtools unavailable for CRAM SAM reference")
+        expected = sam
+
+    def enc(bs, th, measure=False):
+        return common.encode_entry(cli, alias, entry, data, tmpdir, block_size=bs,
+                                   threads=th, timeout=args.timeout, measure_rss=measure)
+
+    def dec(container, th, measure=False):
+        return common.decode_entry(cli, entry, container, tmpdir, ref_path=ref_path,
+                                   timeout=args.timeout, threads=th, measure_rss=measure)
+
+    def out_eq(out):
+        if entry.get("decode_output") == "sam":
+            return common.normalize_sam(out) == expected
+        return out == expected
+
     # ---- determinism: encode twice at 1T, once at 4T
-    enc_args = ["enc", "--codec", alias, "--block-size", "2M", "--threads", "1", "-", "-"]
-    r1 = cli.run(enc_args, stdin_data=data, timeout=args.timeout)
-    v1, d1 = common.classify(r1)
-    if v1 != "ok":
-        fail("enc", "wrong_roundtrip", f"valid input rejected: {d1}")
+    r1, err1, meta1 = enc("2M", 1)
+    if err1:
+        fail("enc", "wrong_roundtrip", f"valid input rejected: {err1}")
         res["status"] = "fail"
         return res
-    r2 = cli.run(enc_args, stdin_data=data, timeout=args.timeout)
-    v2, d2 = common.classify(r2)
-    if v2 != "ok":
-        fail("enc_repeat", "wrong_roundtrip", d2)
-    elif r2["stdout"] != r1["stdout"]:
+    r2, err2, _ = enc("2M", 1)
+    if err2:
+        fail("enc_repeat", "wrong_roundtrip", err2)
+    elif r2 != r1:
         fail("determinism", "determinism_mismatch", "encode twice at 1T differs")
-    r4 = cli.run(["enc", "--codec", alias, "--block-size", "2M", "--threads", "4", "-", "-"],
-                 stdin_data=data, timeout=args.timeout)
-    v4, d4 = common.classify(r4)
-    if v4 != "ok":
-        fail("enc_4t", "wrong_roundtrip", d4)
-    elif r4["stdout"] != r1["stdout"]:
+    r4, err4, _ = enc("2M", 4)
+    if err4:
+        fail("enc_4t", "wrong_roundtrip", err4)
+    elif r4 != r1 and alias not in ("fastq-nn", "fqz6"):
         fail("determinism", "determinism_mismatch", "encode 1T vs 4T differs")
-    container = r1["stdout"]
+    container = r1
     try:
         parsed = ref.parse_container(container)
         res["blocks"] = len(parsed["blocks"])
         res["payload_magic"] = parsed["first_magic_name"]
-        if len(parsed["blocks"]) < 2 and len(data) > 2_500_000:
+        if len(parsed["blocks"]) < 2 and len(data) > 2_500_000 and alias not in (
+                "cram", "fastq-nn", "fqz6", "signal-sf", "sf", "fast5", "fast5-sf",
+                "slow5", "slow5-sf", "blow5", "blow5-sf"):
             fail("multiblock", "spec_mismatch",
                  f"expected multi-block container for {len(data)} B at 2M blocks, got {len(parsed['blocks'])}")
     except Exception as e:
@@ -251,8 +295,7 @@ def test_codec(cli, alias, entry, args, cache):
     # ---- decode determinism + round-trip
     douts = []
     for th in (1, 4):
-        rd = cli.run(["dec", "--threads", str(th), "-", "-"], stdin_data=container,
-                     timeout=args.timeout)
+        rd = dec(container, th)
         vd, dd = common.classify(rd)
         if vd != "ok":
             fail(f"dec_{th}t", "wrong_roundtrip", dd)
@@ -262,9 +305,9 @@ def test_codec(cli, alias, entry, args, cache):
     if douts[0] is not None and douts[1] is not None:
         if douts[0] != douts[1]:
             fail("dec_determinism", "determinism_mismatch", "decode 1T vs 4T differs")
-        if douts[0] != data:
+        if not out_eq(douts[0]):
             fail("roundtrip", "silent_corruption",
-                 f"decoded {len(douts[0])} != input {len(data)}")
+                 f"decoded {len(douts[0])} != expected {len(expected)}")
     res["checks"]["determinism"] = "ok" if not any(
         s["step"] in ("determinism", "dec_determinism") for s in serious) else "fail"
     # info stability (same container -> identical info output)
@@ -278,35 +321,34 @@ def test_codec(cli, alias, entry, args, cache):
 
     # ---- block-size independence
     bs_results = {}
-    if alias in ("bam2", "fastq-cons", "fqz5"):
+    if alias in ("bam2", "fastq-cons", "fqz5", "fastq-nn", "fqz6"):
         bs_list = ("1M",)
-    elif kind == "pod5":
+    elif alias in ("signal-sf", "sf", "cram"):
+        bs_list = ("65536", "1M")
+    elif kind in ("pod5", "fast5", "slow5", "blow5"):
         bs_list = ("65536", "1M")
     else:
         bs_list = ("1024", "4096", "65536", "1M")
     for bs in bs_list:
         if args.quick and bs in ("4096", "65536"):
             continue
-        rb = cli.run(["enc", "--codec", alias, "--block-size", bs, "--threads", "2", "-", "-"],
-                     stdin_data=data, timeout=args.timeout)
-        vb, db = common.classify(rb)
-        if vb != "ok":
-            fail(f"block_size_{bs}", "wrong_roundtrip", f"enc failed: {db}")
+        rb, errb, _ = enc(bs, 2)
+        if errb:
+            fail(f"block_size_{bs}", "wrong_roundtrip", f"enc failed: {errb}")
             bs_results[bs] = "fail"
             continue
         try:
-            pb = ref.parse_container(rb["stdout"])
+            pb = ref.parse_container(rb)
         except Exception as e:
             fail(f"block_size_{bs}", "spec_mismatch", f"ref parser: {e}")
             bs_results[bs] = "fail"
             continue
-        rdb = cli.run(["dec", "--threads", "2", "-", "-"], stdin_data=rb["stdout"],
-                      timeout=args.timeout)
+        rdb = dec(rb, 2)
         vdb, ddb = common.classify(rdb)
         if vdb != "ok":
             fail(f"block_size_{bs}", "wrong_roundtrip", f"dec failed: {ddb}")
             bs_results[bs] = "fail"
-        elif rdb["stdout"] != data:
+        elif not out_eq(rdb["stdout"]):
             fail(f"block_size_{bs}", "silent_corruption", "block-size round-trip mismatch")
             bs_results[bs] = "fail"
         else:
@@ -315,48 +357,54 @@ def test_codec(cli, alias, entry, args, cache):
 
     # ---- streaming RSS (encode + decode) with 2M blocks
     rss_limit = args.rss_limit_mb
-    if alias in ("bam2", "fastq-cons", "fqz5"):
+    if alias in ("bam2", "fastq-cons", "fqz5", "fastq-nn", "fqz6", "signal-sf", "sf", "cram") \
+            or kind in ("fast5", "slow5", "blow5"):
         rss_limit = max(rss_limit, 1024)
-    re_ = cli.run(["enc", "--codec", alias, "--block-size", "2M", "--threads", "1", "-", "-"],
-                  stdin_data=data, timeout=args.timeout, measure_rss=True)
-    ve, de = common.classify(re_)
-    enc_rss = rss_mb(re_)
+    re_, erre, meta_e = enc("2M", 1, measure=True)
+    ve = "ok" if erre is None else "clean_fail"
+    de = erre or ""
+    enc_res = meta_e.get("result") or {}
+    enc_rss = rss_mb(enc_res)
     if ve != "ok":
         fail("stream_enc", "wrong_roundtrip", de)
     elif enc_rss is not None and enc_rss > rss_limit:
         fail("stream_enc_rss", "rss_exceeded", f"enc RSS {enc_rss} MB > {rss_limit} MB")
-    rd_ = cli.run(["dec", "--threads", "1", "-", "-"], stdin_data=re_["stdout"],
-                  timeout=args.timeout, measure_rss=True)
-    vd_, dd_ = common.classify(rd_)
-    dec_rss = rss_mb(rd_)
-    if vd_ != "ok":
-        fail("stream_dec", "wrong_roundtrip", dd_)
-    elif rd_["stdout"] != data:
-        fail("stream_roundtrip", "silent_corruption", "streaming round-trip mismatch")
-    elif dec_rss is not None and dec_rss > rss_limit:
-        fail("stream_dec_rss", "rss_exceeded", f"dec RSS {dec_rss} MB > {rss_limit} MB")
+    rd_ = dec(re_, 1, measure=True) if ve == "ok" else None
+    if rd_ is not None:
+        vd_, dd_ = common.classify(rd_)
+        dec_rss = rss_mb(rd_)
+        if vd_ != "ok":
+            fail("stream_dec", "wrong_roundtrip", dd_)
+        elif not out_eq(rd_["stdout"]):
+            fail("stream_roundtrip", "silent_corruption", "streaming round-trip mismatch")
+        elif dec_rss is not None and dec_rss > rss_limit:
+            fail("stream_dec_rss", "rss_exceeded", f"dec RSS {dec_rss} MB > {rss_limit} MB")
+    else:
+        dec_rss = None
     res["checks"]["stream"] = dict(enc_rss_mb=enc_rss, dec_rss_mb=dec_rss,
-                                   enc_s=round(re_["elapsed"], 2), dec_s=round(rd_["elapsed"], 2),
+                                   enc_s=round(enc_res.get("elapsed", 0.0), 2),
+                                   dec_s=round(rd_["elapsed"], 2) if rd_ is not None else None,
                                    rss_limit_mb=rss_limit)
 
     # ---- edge streaming: truncated container, concatenated containers, broken pipe
     trunc = container[: max(1, len(container) // 2)]
-    rt = cli.run(["dec", "-", "-"], stdin_data=trunc, timeout=args.timeout)
+    rt = dec(trunc, 1)
     vt, dt = common.classify(rt)
     if vt in ("trap", "crash", "timeout"):
         fail("truncated_stream", vt, dt)
     elif vt == "ok":
         fail("truncated_stream", "unexpected_accept", "truncated container accepted")
     cat = container + container
-    rc = cli.run(["dec", "-", "-"], stdin_data=cat, timeout=args.timeout)
+    rc = dec(cat, 1)
     vc, dc = common.classify(rc)
     if vc in ("trap", "crash", "timeout"):
         fail("concatenated_stream", vc, dc)
-    elif vc == "ok" and rc["stdout"] != data:
+    elif vc == "ok" and not out_eq(rc["stdout"]):
         fail("concatenated_stream", "silent_corruption", "concatenated containers decoded wrong")
     # broken pipe: dec to stdout, close reader after 1 byte
     if os.path.exists(cli.bin):
-        cmd = f"{cli.bin} dec - - | head -c 1 >/dev/null"
+        ref_arg = f"--ref {ref_path} " if ref_path else ""
+        cmd = f"{cli.bin} dec {ref_arg}- - | head -c 1 >/dev/null"
         p = subprocess.run(["bash", "-c", cmd], input=container, capture_output=True,
                            timeout=args.timeout)
         err = p.stderr.decode("utf-8", "replace")

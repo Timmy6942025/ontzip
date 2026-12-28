@@ -543,7 +543,7 @@ fn write_container_to_file(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: o
     }
 }
 
-fn materialize_ref(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, ref_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+fn materialize_ref(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, ref_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let ri = match ontzip.corpus.archive.find_ref(a, m.ref_name) {
         .Some(v) => v
         .None => fail .Invalid { reason: "missing reference ${m.ref_name}" },
@@ -579,7 +579,7 @@ fn materialize_ref(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.co
     }
 }
 
-fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let cont_path = ontzip.corpus.archive.tmp_path("cont", mi.to_u64())
     let dec_path = ontzip.corpus.archive.tmp_path("dec", mi.to_u64())
     let ref_path = ontzip.corpus.archive.tmp_path("ref", mi.to_u64())
@@ -664,7 +664,7 @@ fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ont
     }
 }
 
-pub fn extract_member(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+pub fn extract_member(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     if mi >= a.n_members {
         fail .Invalid { reason: "member index out of range" }
     }
@@ -989,7 +989,7 @@ pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, o
 
 // ---------- verify all ----------
 
-pub fn verify_all(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, threads: u64) -> u32 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+pub fn verify_all(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, threads: u64) -> u32 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let fails: u32 = 0
     for i in 0..a.members.len() {
         let m = a.members[i]

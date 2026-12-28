@@ -28,17 +28,12 @@ import ref
 BLOOD = common.BLOOD_BIN
 
 
-def encode_container(cli, alias, data, block_size="1024"):
-    r = cli.run(["enc", "--codec", alias, "--block-size", block_size, "-", "-"],
-                stdin_data=data, timeout=120)
-    v, d = common.classify(r)
-    if v != "ok":
-        return None, f"enc {v}: {d}"
-    return r["stdout"], None
+def encode_container(cli, alias, entry, data, tmpdir, block_size="1024"):
+    return common.encode_entry(cli, alias, entry, data, tmpdir, block_size=block_size, timeout=120)
 
 
-def decode_stdin(cli, container, timeout=20):
-    return cli.run(["dec", "-", "-"], stdin_data=container, timeout=timeout)
+def decode_stdin(cli, entry, container, tmpdir, ref_path=None, timeout=20):
+    return common.decode_entry(cli, entry, container, tmpdir, ref_path=ref_path, timeout=timeout)
 
 
 def flip_positions(container_len, exhaustive_limit, quick=False):
@@ -73,34 +68,52 @@ def trunc_positions(container_len, exhaustive_limit, quick=False):
     return sorted(pts)
 
 
-def run_case(cli, container, raw, mutated, kind, off, bit=None):
-    r = decode_stdin(cli, mutated)
+def run_case(cli, entry, container, raw, mutated, kind, off, bit=None, tmpdir=None, ref_path=None):
+    r = decode_stdin(cli, entry, mutated, tmpdir, ref_path=ref_path)
     v, d = common.classify(r)
     if v == "ok":
-        if r["stdout"] == raw:
+        out = r["stdout"]
+        if entry.get("decode_output") == "sam":
+            out = common.normalize_sam(out)
+        if out == raw:
             return "accepted_invalid", f"{kind}@{off} accepted and round-tripped"
-        return "silent_corruption", f"{kind}@{off} accepted with wrong output ({len(r['stdout'])} vs {len(raw)})"
+        return "silent_corruption", f"{kind}@{off} accepted with wrong output ({len(out)} vs {len(raw)})"
     if v == "clean_fail":
         return "clean_fail", d
     return v, d
 
 
 def test_codec(cli, alias, entry, args):
-    kind = entry.get("input_format", "raw")
+    kind = common.entry_kind(entry)
     if kind == "raw":
         data = b"redteam-wave4 corruption matrix payload " * 8
     else:
         data, err = formats.generate(kind)
         if err:
             return dict(alias=alias, codec=entry["name"], status="skip", reason=err)
-    container, err = encode_container(cli, alias, data)
-    if err:
-        return dict(alias=alias, codec=entry["name"], status="fail", reason=err)
+    tmpdir = common.tmpdir("rt4-corrupt-")
     try:
-        parsed = ref.parse_container(container)
-    except Exception as e:
-        return dict(alias=alias, codec=entry["name"], status="fail",
-                    reason=f"reference parser rejects encoder output: {e}")
+        container, err, meta = encode_container(cli, alias, entry, data, tmpdir)
+        if err:
+            return dict(alias=alias, codec=entry["name"], status="fail", reason=err)
+        expected = data
+        if entry.get("decode_output") == "sam":
+            sam = common.expected_sam_for_bam(meta["input_path"], meta["ref_path"])
+            if sam is None:
+                return dict(alias=alias, codec=entry["name"], status="skip",
+                            reason="samtools unavailable for CRAM SAM reference")
+            expected = sam
+        try:
+            parsed = ref.parse_container(container)
+        except Exception as e:
+            return dict(alias=alias, codec=entry["name"], status="fail",
+                        reason=f"reference parser rejects encoder output: {e}")
+        return _test_codec_body(cli, alias, entry, args, data, expected, container, parsed, tmpdir, meta)
+    finally:
+        common.cleanup(tmpdir)
+
+
+def _test_codec_body(cli, alias, entry, args, data, expected, container, parsed, tmpdir, meta):
     # Blood oracle on the valid container
     oracle_ok = None
     if os.path.exists(BLOOD):
@@ -132,7 +145,8 @@ def test_codec(cli, alias, entry, args):
 
     def work(job):
         kind_, off, bit, mutated = job
-        v, d = run_case(cli, container, data, mutated, kind_, off, bit)
+        v, d = run_case(cli, entry, container, expected, mutated, kind_, off, bit,
+                        tmpdir=tmpdir, ref_path=meta.get("ref_path"))
         return job, v, d
 
     workers = max(1, args.jobs)

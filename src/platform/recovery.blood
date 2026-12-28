@@ -371,7 +371,95 @@ fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
 
 /// Recover a damaged container file. Streams recovered raw bytes to `output`
 /// (or a rebuilt container when `rebuild` is true) and returns the report.
+fn recover_sf(input: str, output: str, fmt: u8) -> RecoveryReport needs { std.sys.Fs, ontzip.signal.scm3.ScmC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let t0 = std.perf.now_ns()
+    let inf = ontzip.signal.sf.info_file(input)?
+    let r = ontzip.platform.index.Reader.open(input, "")?
+    defer r.close()
+    let n = r.entries.len()
+    let is_stdout = output == "" || output == "-"
+    let tmp = if is_stdout { "-" } else { let p = output.clone(); p.push(".ontzip-tmp"); p }
+    let rc = if fmt == ontzip.codec.FORMAT_ONTR {
+        ontzip.signal.sf.decode_ontr(input, tmp, 1)
+    } else {
+        ontzip.signal.sf.decode_pod5(input, tmp, 1)
+    }
+    let ok = rc >= 0
+    if !ok && !is_stdout {
+        let _ = remove_quiet(tmp)
+    }
+    if ok && !is_stdout {
+        std.sys.Fs.rename_os(std.path.OsPath.from_str(tmp), std.path.OsPath.from_str(output))?
+    }
+    let rec: Vec<RecoveryBlock> = Vec.with_capacity(n)
+    let fd = std.sys.Fs.open(input, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let i: u64 = 0
+    while i < n {
+        let e = r.entries[i]
+        let mb = std.bytes.Bytes.with_capacity(4)
+        let _ = std.sys.Fs.read_at(fd, e.offset + 40, 4, mut mb) catch { std.sys.IoError { .. } => 0 }
+        let mv = mb.view_of()
+        let magic = if mv.len() >= 4 {
+            let mb2 = std.bytes.Bytes.with_capacity(4)
+            mb2.push_byte(mv[0])
+            mb2.push_byte(mv[1])
+            mb2.push_byte(mv[2])
+            mb2.push_byte(mv[3])
+            mb2.to_str() ?? ""
+        } else {
+            ""
+        }
+        rec.push(RecoveryBlock {
+            seq: i.to_u32(),
+            offset: e.offset,
+            comp_len: e.comp_len,
+            raw_len: e.raw_len,
+            codec: e.codec,
+            payload_magic: magic,
+            status: if ok { "recovered" } else { "corrupt" },
+            error: if ok { "" } else { "signal-sf decode failed" },
+        })
+        i += 1
+    }
+    let t1 = std.perf.now_ns()
+    RecoveryReport {
+        schema: RECOVERY_SCHEMA,
+        schema_version: RECOVERY_SCHEMA_VERSION,
+        input: input.clone(),
+        input_size: inf.file_bytes,
+        header_ok: true,
+        header_error: "",
+        container_codec: ontzip.codec.CODEC_SIGNAL_SF,
+        container_codec_name: "signal-sf",
+        block_size: r.header.block_size,
+        footer_present: true,
+        footer_valid: r.footer_ok,
+        blocks_seen: n,
+        blocks_recovered: if ok { n } else { 0 },
+        blocks_corrupt: if ok { 0 } else { n },
+        blocks_truncated: 0,
+        resyncs: 0,
+        raw_bytes_recovered: if ok { inf.raw_bytes } else { 0 },
+        raw_bytes_expected: inf.raw_bytes,
+        block0_recovered: ok && n > 0,
+        output: if ok { output.clone() } else { "" },
+        rebuilt: false,
+        recovered: rec,
+        elapsed_ms: (t1 - t0) / 1_000_000,
+    }
+}
+
 pub fn recover_file(input: str, output: str, rebuild: bool, ref_path: str) -> RecoveryReport needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if ontzip.signal.sf.file_is_sf(input) {
+        let fmt = ontzip.signal.sf.container_format(input)
+        if fmt == ontzip.codec.FORMAT_POD5 || fmt == ontzip.codec.FORMAT_ONTR {
+            if rebuild {
+                fail .Unsupported { codec: ontzip.codec.CODEC_SIGNAL_SF }
+            }
+            return recover_sf(input, output, fmt)?
+        }
+    }
     let src = VariantSource.open(input)?
     defer src.close()
     vs_fill(mut src, 16)?

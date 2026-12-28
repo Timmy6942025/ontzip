@@ -1,37 +1,102 @@
 {
- "bin": "<repo>/build/ontzip",
+ "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 6,
-   "skipped": 6
+   "ok": 24
   },
   "serious": 0,
-  "total": 12
+  "total": 24
  },
  "results": [
   {
    "feature": "info_json",
-   "status": "skipped"
+   "status": "pass",
+   "serious": []
   },
   {
    "feature": "profile",
-   "status": "skipped"
+   "status": "pass",
+   "serious": []
   },
   {
    "feature": "index",
-   "status": "skipped"
+   "status": "pass",
+   "serious": []
   },
   {
    "feature": "recover",
-   "status": "skipped"
+   "status": "pass",
+   "serious": []
   },
   {
    "feature": "verify",
-   "status": "skipped"
+   "status": "pass",
+   "serious": []
   },
   {
    "feature": "extract",
-   "status": "skipped"
+   "status": "pass",
+   "serious": []
+  },
+  {
+   "feature": "corpus_ontc",
+   "status": "pass",
+   "serious": []
+  },
+  {
+   "feature": "oidx_v2",
+   "status": "pass",
+   "detail": "version=2 format=bam records=4 chroms=1"
+  },
+  {
+   "feature": "get_record",
+   "status": "pass",
+   "detail": "get-record rc=0 bytes=101"
+  },
+  {
+   "feature": "get_region",
+   "status": "pass",
+   "detail": "get-region rc=0 bytes=202"
+  },
+  {
+   "feature": "bam2sam",
+   "status": "pass",
+   "detail": "bam2sam rc=0 bytes=425 sam_match=True"
+  },
+  {
+   "feature": "get_read",
+   "status": "pass",
+   "detail": "index=ok get-read rc=0 bytes=70"
+  },
+  {
+   "feature": "pqt0_routing",
+   "status": "pass",
+   "detail": "auto magic=b'PQTZ' roundtrip=True"
+  },
+  {
+   "feature": "table_stream",
+   "status": "pass",
+   "detail": "table enc=ok file roundtrip=True"
+  },
+  {
+   "feature": "bench_stream",
+   "status": "pass",
+   "detail": "bench --breakdown rc=0 breakdown=True"
+  },
+  {
+   "feature": "streaming_recover",
+   "status": "pass",
+   "detail": "valid=ok corrupt_json_schema=ontzip.recovery.v1 recovered=2"
+  },
+  {
+   "feature": "signal_sf_verify",
+   "status": "pass",
+   "detail": "sf enc=ok verify=0 stdin_dec=0 recover=0"
+  },
+  {
+   "feature": "signal_sf_pod5_stdin",
+   "status": "pass",
+   "detail": "pod5 sf enc=ok verify=0 stdin_dec=0"
   },
   {
    "feature": "info_text",

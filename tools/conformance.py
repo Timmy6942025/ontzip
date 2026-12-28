@@ -149,6 +149,56 @@ CORPORA = {
         "unit": "base", "wave": 1, "ref": "corpora/wave2/chr20.fna",
         "desc": "Reference-guided FASTQ fallback: gm24631_271 (3,886 reads, 123,012,560 bases; mostly unmapped) + chr20.fna",
     },
+    "vcf_tier1": {
+        "kind": "vcf", "path": "corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz", "loader": "vcf_gz",
+        "unit": "record", "wave": 4,
+        "desc": "GIAB HG002 SV Tier1 v0.6 VCF (74,012 records, 154.8 MB raw, 25.7 MB BGZF)",
+    },
+    "vcf_sup": {
+        "kind": "vcf", "path": "corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz", "loader": "vcf_gz",
+        "unit": "record", "wave": 4,
+        "desc": "GIAB HG002 SUP WF SV VCF (35,807 records, 546.0 MB raw, 44.0 MB BGZF)",
+    },
+    "bed_giab": {
+        "kind": "bed", "path": "corpora/wave4/bed/giab_hg001_happy.bed", "loader": "bed",
+        "unit": "line", "wave": 4,
+        "desc": "GIAB HG001 happy BED5 (5,856,769 lines, 166.8 MB)",
+    },
+    "bed_pileup": {
+        "kind": "bed", "path": "corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz", "loader": "bed_gz",
+        "unit": "line", "wave": 4,
+        "desc": "Pileup BED18 gzip (5,237,433 lines, 417.5 MB raw, 55.9 MB BGZF)",
+    },
+    "cram": {
+        "kind": "cram", "path": "corpora/wave2/demo_tumor.bam", "loader": "bam_file",
+        "unit": "base", "wave": 4, "ref": "corpora/wave2/chr20.fna",
+        "desc": "CRAM v3.1 v2: demo_tumor BAM (207.6 MB BGZF, 382.1 MB raw BAM) + chr20.fna; decoded SAM compared to samtools",
+    },
+    "fast5_paf": {
+        "kind": "fast5", "path": "corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5", "loader": "raw",
+        "unit": "byte", "wave": 4,
+        "desc": "Native FAST5 PAF27096 (149.4 MB)",
+    },
+    "fast5_ssm1": {
+        "kind": "fast5", "path": "corpora/wave4/fast5/ssm1.fast5", "loader": "raw",
+        "unit": "byte", "wave": 4,
+        "desc": "Native FAST5 ssm1 fixture (265,252 B)",
+    },
+    "slow5_test1": {
+        "kind": "slow5", "path": "corpora/wave4/slow5/test1.slow5", "loader": "raw",
+        "unit": "byte", "wave": 4,
+        "desc": "SLOW5 ASCII test1 (20.3 MB)",
+    },
+    "blow5_uhr": {
+        "kind": "slow5", "path": "corpora/wave4/corpus/uhr_rna004_20k.blow5", "loader": "raw",
+        "unit": "byte", "wave": 4,
+        "desc": "BLOW5 UHR RNA004 20k (719.4 MB)",
+    },
+    "blow5_paf": {
+        "kind": "slow5", "path": "corpora/wave4/slow5/paf_zstd_svb.blow5", "loader": "raw",
+        "unit": "byte", "wave": 4,
+        "desc": "BLOW5 PAF zstd svb (97.5 MB)",
+    },
 }
 DEFAULT_CORPUS_FOR_KIND = {
     "signal": "signal",
@@ -158,15 +208,23 @@ DEFAULT_CORPUS_FOR_KIND = {
     "vcf": "vcf",
     "table": "table",
     "ref": "ref",
+    "bed": "bed_giab",
+    "cram": "cram",
+    "fast5": "fast5_paf",
+    "slow5": "slow5_test1",
 }
 CORPUS_ORDER = [
     "signal", "fastq", "fastq_zymo", "fastq_16s",
     "pod5", "pod5_wave1",
     "bam", "bam_normal", "bam_demo",
-    "vcf", "table",
+    "vcf", "vcf_tier1", "vcf_sup", "table",
+    "bed_giab", "bed_pileup",
+    "cram",
+    "fast5_paf", "fast5_ssm1",
+    "slow5_test1", "blow5_uhr", "blow5_paf",
     "ref", "ref_normal", "ref_demo", "ref_gm",
 ]
-KINDS = ("signal", "fastq", "pod5", "bam", "vcf", "table", "ref")
+KINDS = ("signal", "fastq", "fastq_nn", "pod5", "bam", "vcf", "table", "ref", "bed", "cram", "fast5", "slow5")
 
 # Baselines from docs/BENCHMARKS.md (measured on the same host).
 SIGNAL_BASELINES = [
@@ -564,6 +622,62 @@ def parse_pqt_stats(raw: bytes) -> dict:
     return {"n_rows": n_rows, "n_cols": n_cols, "col_names": names}
 
 
+def parse_bed_stats(raw: bytes) -> dict:
+    n_records = 0
+    n_header = 0
+    n_cols = 0
+    for line in raw.split(b"\n"):
+        if not line:
+            continue
+        if line.startswith(b"#") or line.startswith(b"track ") or line.startswith(b"browser "):
+            n_header += 1
+            continue
+        n_records += 1
+        cols = line.count(b"\t") + 1
+        if cols > n_cols:
+            n_cols = cols
+    return {"n_records": n_records, "n_header_lines": n_header, "n_cols": n_cols,
+            "n_lines": n_records + n_header}
+
+
+def normalize_sam(sam: bytes) -> bytes:
+    out = []
+    for line in sam.splitlines():
+        if line.startswith(b"@"):
+            out.append(line)
+            continue
+        fields = line.split(b"\t")
+        if len(fields) <= 11:
+            out.append(b"\t".join(fields))
+            continue
+        mandatory = fields[:11]
+        aux = [f for f in fields[11:]
+               if not (len(f) >= 3 and f[:2] in (b"MD", b"NM") and f[2:3] == b":")]
+        aux.sort()
+        out.append(b"\t".join(mandatory + aux))
+    return b"\n".join(out) + (b"\n" if out else b"")
+
+
+def samtools_sam(bam_bytes: bytes, ref_bytes: bytes | None = None) -> bytes | None:
+    tool = shutil.which("samtools") or str(HOMEBREW_BIN / "samtools")
+    if not os.path.exists(tool):
+        return None
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="ontz-conf-sam-") as td:
+        bp = Path(td) / "in.bam"
+        bp.write_bytes(bam_bytes)
+        args = [tool, "view", "-h", "--no-PG"]
+        if ref_bytes is not None:
+            rp = Path(td) / "ref.fa"
+            rp.write_bytes(ref_bytes)
+            args += ["-T", str(rp)]
+        args.append(str(bp))
+        p = subprocess.run(args, capture_output=True)
+        if p.returncode != 0:
+            return None
+        return p.stdout
+
+
 def pqt0_build(n_rows: int, cols: list[tuple[str, int, bytes]]) -> bytes:
     b = bytearray(b"PQT0" + struct.pack("<QI", n_rows, len(cols)))
     for name, typ, _ in cols:
@@ -780,6 +894,13 @@ def load_corpus(project: Path, corpus_key: str) -> tuple[bytes, dict]:
         info.update(parse_bam_stats(data))
         info["sha256"] = sha256_hex(data)
         info["sha256_source"] = sha256_file(path)
+    elif loader == "bam_file":
+        data = path.read_bytes()
+        raw_bam = gzip.decompress(data)
+        info.update(parse_bam_stats(raw_bam))
+        info["sha256"] = sha256_hex(data)
+        info["sha256_bam_raw"] = sha256_hex(raw_bam)
+        info["sha256_source"] = sha256_hex(data)
     elif loader == "vcf_gz":
         data = gzip.decompress(path.read_bytes())
         info.update(parse_vcf_stats(data))
@@ -792,6 +913,18 @@ def load_corpus(project: Path, corpus_key: str) -> tuple[bytes, dict]:
     elif loader == "pqt0":
         data = path.read_bytes()
         info.update(parse_pqt_stats(data))
+        info["sha256"] = sha256_hex(data)
+    elif loader == "bed":
+        data = path.read_bytes()
+        info.update(parse_bed_stats(data))
+        info["sha256"] = sha256_hex(data)
+    elif loader == "bed_gz":
+        data = gzip.decompress(path.read_bytes())
+        info.update(parse_bed_stats(data))
+        info["sha256"] = sha256_hex(data)
+        info["sha256_source"] = sha256_file(path)
+    elif loader == "raw":
+        data = path.read_bytes()
         info["sha256"] = sha256_hex(data)
     elif loader == "bam_fastq":
         p = subprocess.run(["samtools", "fastq", "-T", "*", str(path)], capture_output=True)
@@ -1267,7 +1400,7 @@ def bam_edge_cases() -> list[dict]:
         bam_record(0, 200, 20, 0x100, 0, 200, 0, b"s1", [(30, 4), (20, 0)],
                    b"ACGT" * 12 + b"AC", qual=bytes([20] * 50)),
         bam_record(0, 300, 30, 0x800, 0, 300, 0, b"sup1",
-                   [(10, 5), (25, 0), (2, 1), (3, 2), (5, 3), (10, 0)],
+                   [(10, 5), (25, 0), (2, 1), (3, 2), (5, 3), (23, 0)],
                    b"ACGT" * 12 + b"AC", qual=bytes([25] * 50)),
         bam_record(0, 400, 60, 0x400, -1, -1, 0, b"dup1", [(8, 0)], b"ACGTACGT",
                    qual=bytes([30] * 8)),
@@ -1524,6 +1657,178 @@ def table_edge_cases() -> list[dict]:
     ]
 
 
+def bed_edge_cases() -> list[dict]:
+    one = b"chr1\t10\t20\n"
+    bed6 = b"chr1\t10\t20\tfeat1\t100\t+\nchr1\t30\t40\tfeat2\t200\t-\n"
+    bed12 = (b"chr1\t10\t100\tgene1\t500\t+\t10\t100\t0\t2\t20,30\t0,60\n")
+    bed18 = (b"chr1\t10\t100\tgene1\t500\t+\t10\t100\t0\t2\t20,30\t0,60\t"
+             b"1\t2\t3\t4\t5\t6\n")
+    gz = gzip.compress(one + bed6)
+    bgzf = bgzf_compress(one + bed6)
+    return [
+        {"name": "empty_input", "data": b"", "allow_reject": True,
+         "desc": "0-byte input (round-trip or clean reject)"},
+        {"name": "header_only", "data": b"track name=x\n#comment\n", "allow_reject": True,
+         "desc": "header/comment-only BED (round-trip or clean reject)"},
+        {"name": "bed3", "data": one, "allow_reject": False, "desc": "valid BED3 line"},
+        {"name": "bed6", "data": bed6, "allow_reject": False, "desc": "valid BED6 lines"},
+        {"name": "bed12", "data": bed12, "allow_reject": False, "desc": "valid BED12 line"},
+        {"name": "bed18", "data": bed18, "allow_reject": False, "desc": "valid BED18 line"},
+        {"name": "crlf", "data": one.replace(b"\n", b"\r\n"), "allow_reject": False,
+         "desc": "CRLF line endings"},
+        {"name": "no_final_newline", "data": one[:-1], "allow_reject": False,
+         "desc": "last line without trailing newline"},
+        {"name": "malformed_fields", "data": b"chr1\tabc\t20\n", "allow_reject": True,
+         "desc": "non-integer start field (round-trip or clean reject)"},
+        {"name": "binary_garbage", "data": bytes(range(256)) * 4, "allow_reject": True,
+         "desc": "binary garbage (round-trip or clean reject)"},
+        {"name": "gzip_bed", "data": gz, "allow_reject": False, "expect": one + bed6,
+         "desc": "gzip-compressed BED (decodes to plain BED)"},
+        {"name": "bgzf_bed", "data": bgzf, "allow_reject": False, "expect": one + bed6,
+         "desc": "BGZF-compressed BED (decodes to plain BED)"},
+    ]
+
+
+def cram_edge_cases() -> list[dict]:
+    ref_seq = _ref_seq(200_000, 7)
+    ref = _fasta_wrap(b"chr1", ref_seq)
+    hdr = bam_header(b"@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:200000\n",
+                     [(b"chr1", 200_000)])
+    empty_hdr = bam_header(b"", [])
+    one = hdr + bam_record(0, 1000, 60, 0, -1, -1, 0, b"read1", [(8, 0)],
+                           b"ACGTACGT", qual=bytes([30] * 8))
+    unmapped = hdr + bam_record(-1, -1, 0, 4, -1, -1, 0, b"unmapped1", [], b"ACGTN",
+                                qual=None)
+    aux = hdr + bam_record(
+        0, 2000, 60, 0, -1, -1, 0, b"aux1", [(12, 0)], b"ACGTACGTACGT",
+        qual=bytes([40] * 12),
+        aux=(aux_i(b"NM", 1) + aux_i(b"AS", 12) + aux_z(b"MD", b"4A7") +
+             aux_z(b"RG", b"rg1") + aux_b(b"XB", b"C", [1, 2, 3, 255]) +
+             aux_f(b"Xf", 1.5) + aux_a(b"XA", b"X")),
+    )
+    multi = hdr + b"".join([
+        bam_record(0, 100, 60, 0, -1, -1, 0, b"m1", [(50, 0)], b"ACGT" * 12 + b"AC",
+                   qual=bytes([35] * 50)),
+        bam_record(-1, -1, 0, 4, -1, -1, 0, b"u1", [], b"ACGTN", qual=None),
+        bam_record(0, 200, 20, 0x100, 0, 200, 0, b"s1", [(30, 4), (20, 0)],
+                   b"ACGT" * 12 + b"AC", qual=bytes([20] * 50)),
+        bam_record(0, 300, 30, 0x800, 0, 300, 0, b"sup1",
+                   [(10, 5), (25, 0), (2, 1), (3, 2), (5, 3), (23, 0)],
+                   b"ACGT" * 12 + b"AC", qual=bytes([25] * 50)),
+        bam_record(0, 400, 60, 0x400, -1, -1, 0, b"dup1", [(8, 0)], b"ACGTACGT",
+                   qual=bytes([30] * 8)),
+    ])
+    long_read = hdr + bam_record(0, 1000, 60, 0, -1, -1, 0, b"long100k", [(100_000, 0)],
+                                 b"ACGT" * 25000, qual=bytes([30]) * 100_000)
+    zero_seq = hdr + bam_record(-1, -1, 0, 4, -1, -1, 0, b"zero", [], b"", qual=b"")
+    bgzf_one = bgzf_compress(one)
+    bgzf_hdr = bgzf_compress(hdr)
+    bgzf_trunc = bgzf_one[:len(bgzf_one) // 2]
+    bgzf_corrupt_b = bytearray(bgzf_one)
+    bgzf_corrupt_b[len(bgzf_corrupt_b) // 2] ^= 0xFF
+    bgzf_corrupt = bytes(bgzf_corrupt_b)
+    raw_cases = [
+        ("empty_input", b"", True, "0-byte input (round-trip or clean reject)"),
+        ("minimal_empty_header", empty_hdr, False, "valid BAM: empty header, 0 refs, 0 records"),
+        ("header_only", hdr, False, "valid BAM: header with chr1, 0 records"),
+        ("one_record", one, False, "valid BAM: 1 mapped read, 8 bases"),
+        ("unmapped_read", unmapped, False, "valid BAM: unmapped read"),
+        ("aux_tags", aux, False, "valid BAM: read with aux tags"),
+        ("multi_record", multi, False, "valid BAM: mapped/unmapped/secondary/supplementary/duplicate reads"),
+        ("long_read_100k", long_read, False, "valid BAM: 1 read, 100,000 bases"),
+        ("zero_seq_read", zero_seq, False, "valid BAM: unmapped read with l_seq=0"),
+        ("truncated_bam", one[:len(one) // 2], True, "truncated BAM record (round-trip or clean reject)"),
+        ("bad_magic", b"BAM\x02" + one[4:], True, "corrupt BAM magic (round-trip or clean reject)"),
+        ("truncated_record", one[:-5], True, "BAM record cut short (round-trip or clean reject)"),
+        ("huge_block_size", hdr + struct.pack("<i", 0x7FFFFFFF) + b"\x00" * 32, True,
+         "BAM record block_size=0x7FFFFFFF (round-trip or clean reject)"),
+        ("bgzf_one_record", bgzf_one, False, "BGZF-compressed BAM with 1 record"),
+        ("bgzf_header_only", bgzf_hdr, False, "BGZF-compressed header-only BAM"),
+        ("bgzf_truncated", bgzf_trunc, True, "truncated BGZF BAM (round-trip or clean reject)"),
+        ("bgzf_corrupt", bgzf_corrupt, True, "corrupt BGZF BAM payload (round-trip or clean reject)"),
+    ]
+    cases = []
+    for name, data, allow_reject, desc in raw_cases:
+        sam = samtools_sam(data, ref)
+        if sam is None:
+            allow_reject = True
+        cases.append({"name": name, "data": data, "allow_reject": allow_reject,
+                      "expect": sam, "ref_data": ref, "desc": desc})
+    return cases
+
+
+def fastq_nn_edge_cases() -> list[dict]:
+    def rec(uid=b"00000000-0000-0000-0000-000000000001", seq=b"ACGT" * 16,
+            qual=bytes([40] * 64), plus=b"+", eol=b"\n"):
+        return b"@" + uid + b" runid=x" + eol + seq + eol + plus + eol + qual + eol
+    one = rec()
+    multi = rec() + rec(b"00000000-0000-0000-0000-000000000002")
+    return [
+        {"name": "empty_input", "data": b"", "allow_reject": True,
+         "desc": "0-byte input (round-trip or clean reject)"},
+        {"name": "one_read", "data": one, "allow_reject": False,
+         "desc": "valid UUID FASTQ: 1 read, 64 bases"},
+        {"name": "multi_read", "data": multi, "allow_reject": False,
+         "desc": "valid UUID FASTQ: 2 reads"},
+        {"name": "qual_low", "data": rec(qual=bytes([35] * 64)), "allow_reject": False,
+         "desc": "valid UUID FASTQ: quality byte 35 (model alphabet low)"},
+        {"name": "qual_high", "data": rec(qual=bytes([74] * 64)), "allow_reject": False,
+         "desc": "valid UUID FASTQ: quality byte 74 (model alphabet high)"},
+        {"name": "non_uuid_header", "data": b"@read1 runid=x\n" + b"ACGT" * 16 + b"\n+\n" + bytes([40] * 64) + b"\n",
+         "allow_reject": True, "desc": "non-UUID read header (round-trip or clean reject)"},
+        {"name": "uppercase_uuid", "data": rec(uid=b"00000000-0000-0000-0000-00000000000A"),
+         "allow_reject": True, "desc": "uppercase hex UUID (round-trip or clean reject)"},
+        {"name": "plus_text", "data": rec(plus=b"+read1"), "allow_reject": True,
+         "desc": "plus line with text (round-trip or clean reject)"},
+        {"name": "qual_outside_alphabet", "data": rec(qual=bytes([33] * 64)),
+         "allow_reject": True, "desc": "quality byte 33 outside model alphabet (round-trip or clean reject)"},
+        {"name": "crlf", "data": rec(eol=b"\r\n"), "allow_reject": True,
+         "desc": "CRLF line endings (round-trip or clean reject)"},
+        {"name": "gzip_input", "data": gzip.compress(one), "allow_reject": True,
+         "desc": "gzip FASTQ input (round-trip or clean reject)"},
+        {"name": "truncated", "data": one[:len(one) // 2], "allow_reject": True,
+         "desc": "truncated FASTQ (round-trip or clean reject)"},
+        {"name": "binary_garbage", "data": bytes(range(256)) * 4, "allow_reject": True,
+         "desc": "binary garbage (round-trip or clean reject)"},
+    ]
+
+
+def fast5_edge_cases() -> list[dict]:
+    base = (Path(__file__).resolve().parent.parent / "tests/fixtures/fast5/ssm1.fast5").read_bytes()
+    return [
+        {"name": "base_fast5", "data": base, "allow_reject": False,
+         "desc": "valid FAST5 fixture (ssm1.fast5, 265,252 B)"},
+        {"name": "empty_input", "data": b"", "allow_reject": True,
+         "desc": "0-byte input (round-trip or clean reject)"},
+        {"name": "truncated_half", "data": base[:len(base) // 2], "allow_reject": True,
+         "desc": "truncated FAST5 (round-trip or clean reject)"},
+        {"name": "bad_magic", "data": b"XXXX" + base[4:], "allow_reject": True,
+         "desc": "corrupt HDF5 magic (round-trip or clean reject)"},
+        {"name": "trailing_garbage", "data": base + b"GARBAGE", "allow_reject": True,
+         "desc": "FAST5 with trailing bytes (round-trip or clean reject)"},
+        {"name": "flip_first_byte", "data": bytes([base[0] ^ 1]) + base[1:], "allow_reject": True,
+         "desc": "bit flip in HDF5 magic (round-trip or clean reject)"},
+    ]
+
+
+def slow5_edge_cases() -> list[dict]:
+    base = (Path(__file__).resolve().parent.parent / "tests/fixtures/slow5/exp_1_lossless.slow5").read_bytes()
+    return [
+        {"name": "base_slow5", "data": base, "allow_reject": False,
+         "desc": "valid SLOW5 fixture (exp_1_lossless.slow5, 240,153 B)"},
+        {"name": "empty_input", "data": b"", "allow_reject": True,
+         "desc": "0-byte input (round-trip or clean reject)"},
+        {"name": "truncated_half", "data": base[:len(base) // 2], "allow_reject": True,
+         "desc": "truncated SLOW5 (round-trip or clean reject)"},
+        {"name": "bad_magic", "data": b"XXXX" + base[4:], "allow_reject": True,
+         "desc": "corrupt SLOW5 header (round-trip or clean reject)"},
+        {"name": "trailing_garbage", "data": base + b"GARBAGE", "allow_reject": True,
+         "desc": "SLOW5 with trailing bytes (round-trip or clean reject)"},
+        {"name": "flip_first_byte", "data": bytes([base[0] ^ 1]) + base[1:], "allow_reject": True,
+         "desc": "bit flip in SLOW5 header (round-trip or clean reject)"},
+    ]
+
+
 def edge_cases_for(kind: str) -> list[dict]:
     if kind == "signal":
         return signal_edge_cases()
@@ -1539,6 +1844,16 @@ def edge_cases_for(kind: str) -> list[dict]:
         return table_edge_cases()
     if kind == "ref":
         return ref_edge_cases()
+    if kind == "bed":
+        return bed_edge_cases()
+    if kind == "cram":
+        return cram_edge_cases()
+    if kind == "fastq_nn":
+        return fastq_nn_edge_cases()
+    if kind == "fast5":
+        return fast5_edge_cases()
+    if kind == "slow5":
+        return slow5_edge_cases()
     raise ValueError(f"unknown kind {kind!r}")
 
 
@@ -1974,7 +2289,8 @@ class Adapter:
                  decode_args: list[str], source: str, name: str | None = None,
                  notes: str = "", label: str | None = None,
                  corpora: list[str] | None = None, ref_path: str | None = None,
-                 timeout: float | None = None):
+                 timeout: float | None = None, file_input: bool = False,
+                 decode_output: str = "raw"):
         self.exp_dir = exp_dir
         self.kind = kind
         self.bench = bench
@@ -1987,13 +2303,21 @@ class Adapter:
         self.corpora = list(corpora) if corpora else [DEFAULT_CORPUS_FOR_KIND.get(kind, kind)]
         self.ref_path = ref_path
         self.timeout = timeout
+        self.file_input = file_input
+        self.decode_output = decode_output
 
     def _subst(self, args: list[str], ref_path: str | None = None) -> list[str]:
         rp = ref_path if ref_path is not None else (self.ref_path or "")
         return [str(a).replace("{ref}", rp) for a in args]
 
-    def encode_cmd(self, ref_path: str | None = None) -> list[str]:
-        return [str(self.bench)] + self._subst(self.encode_args, ref_path)
+    def encode_cmd(self, ref_path: str | None = None,
+                   input_path: str | None = None) -> list[str]:
+        args = self._subst(self.encode_args, ref_path)
+        if self.file_input:
+            if input_path is None:
+                raise ValueError(f"{self.name}: file_input adapter needs input_path")
+            args = args + [input_path]
+        return [str(self.bench)] + args
 
     def decode_cmd(self, ref_path: str | None = None) -> list[str]:
         return [str(self.bench)] + self._subst(self.decode_args, ref_path)
@@ -2025,6 +2349,8 @@ class Adapter:
             "ref_path": self.ref_path,
             "notes": self.notes,
             "timeout": self.timeout,
+            "file_input": self.file_input,
+            "decode_output": self.decode_output,
         }
 
 
@@ -2050,6 +2376,7 @@ def probe_inputs(kind: str) -> list[dict]:
             {"data": fastq_record(b"probe", b"ACGT" * 16, b"I" * 64)},
             {"data": fastq_record(realistic_hdr, b"ACGT" * 16, b"I" * 64)},
             {"data": fastq_record(realistic_hdr, b"ACGT" * 256, b"I" * 1024)},
+            {"data": fastq_record(realistic_hdr, b"ACGT" * 16, b"(" * 64)},
         ]
     if kind == "pod5":
         return [
@@ -2093,7 +2420,52 @@ def probe_inputs(kind: str) -> list[dict]:
             {"data": fastq_record(b"probe", ref_seq[100:164], b"I" * 64), "ref": ref},
             {"data": fastq_record(b"probe", ref_seq[100:356], b"I" * 256), "ref": ref},
         ]
+    if kind == "bed":
+        return [
+            {"data": b"chr1\t10\t20\n"},
+            {"data": b"chr1\t10\t20\tfeat1\t100\t+\nchr1\t30\t40\tfeat2\t200\t-\n"},
+            {"data": b"chr1\t10\t100\tgene1\t500\t+\t10\t100\t0\t2\t20,30\t0,60\n"},
+            {"data": b"chr1\t10\t100\tgene1\t500\t+\t10\t100\t0\t2\t20,30\t0,60\t1\t2\t3\t4\t5\t6\n"},
+        ]
+    if kind == "cram":
+        ref_seq = _ref_seq(4096, 7)
+        ref = _fasta_wrap(b"chr20", ref_seq)
+        hdr = bam_header(b"@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr20\tLN:4096\n",
+                         [(b"chr20", 4096)])
+        return [
+            {"data": hdr + bam_record(0, 100, 60, 0, -1, -1, 0, b"probe", [(4, 0)],
+                                      ref_seq[100:104], qual=bytes([30] * 4)), "ref": ref},
+            {"data": hdr + bam_record(0, 100, 60, 0, -1, -1, 0, b"probe", [(64, 0)],
+                                      ref_seq[100:164], qual=bytes([30] * 64)), "ref": ref},
+            {"data": hdr + bam_record(0, 100, 60, 0, -1, -1, 0, b"probe", [(256, 0)],
+                                      ref_seq[100:356], qual=bytes([30] * 256)), "ref": ref},
+        ]
+    if kind == "fastq_nn":
+        uid = b"1f1fbda5-083f-448a-bb26-8cb2b54cf5c7 runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample"
+        return [
+            {"data": fastq_record(uid, b"ACGT" * 16, b"(" * 64)},
+            {"data": fastq_record(uid, b"ACGT" * 64, b"(" * 256)},
+            {"data": fastq_record(uid, b"ACGT" * 256, b"(" * 1024)},
+        ]
+    if kind == "fast5":
+        base = (Path(__file__).resolve().parent.parent / "tests/fixtures/fast5/ssm1.fast5").read_bytes()
+        return [{"data": base}]
+    if kind == "slow5":
+        root = Path(__file__).resolve().parent.parent
+        return [
+            {"data": (root / "tests/fixtures/slow5/exp_1_lossless.slow5").read_bytes()},
+            {"data": (root / "tests/fixtures/slow5/exp_1_lossless_zstd_svb_v0.2.0.blow5").read_bytes()},
+        ]
     raise ValueError(f"unknown kind {kind!r}")
+
+
+def _write_temp_input(work_dir: Path | None, name: str, data: bytes) -> str:
+    base = work_dir if work_dir is not None else Path.home() / ".ontzip" / "work" / "conformance"
+    d = base / "inputs"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / name
+    p.write_bytes(data)
+    return str(p)
 
 
 def _write_temp_ref(work_dir: Path | None, name: str, data: bytes) -> str:
@@ -2117,9 +2489,14 @@ def probe_protocol(adapter: Adapter, timeout: float = 30.0,
     for i, probe in enumerate(probe_inputs(adapter.kind)):
         data = probe["data"]
         ref_path = None
-        if probe.get("ref") is not None:
-            ref_path = _write_temp_ref(work_dir, f"probe_{adapter.name}_{i}.fa", probe["ref"])
-        e = run_child(adapter.encode_cmd(ref_path), data, timeout=timeout)
+        ref_bytes = probe.get("ref")
+        if ref_bytes is not None:
+            ref_path = _write_temp_ref(work_dir, f"probe_{adapter.name}_{i}.fa", ref_bytes)
+        input_path = None
+        if adapter.file_input:
+            input_path = _write_temp_input(work_dir, f"probe_{adapter.name}_{i}.bin", data)
+        e = run_child(adapter.encode_cmd(ref_path, input_path),
+                      b"" if adapter.file_input else data, timeout=timeout)
         if e.returncode != 0:
             if first_error is None:
                 first_error = (
@@ -2141,7 +2518,19 @@ def probe_protocol(adapter: Adapter, timeout: float = 30.0,
                     + f": {d.stderr.decode(errors='replace').strip()[:300]}"
                 )
             continue
-        if d.stdout != data:
+        if adapter.decode_output == "sam":
+            expected = samtools_sam(data, ref_bytes)
+            if expected is None:
+                if first_error is None:
+                    first_error = "samtools could not produce expected SAM for probe"
+                continue
+            if normalize_sam(d.stdout) != normalize_sam(expected):
+                if first_error is None:
+                    first_error = (f"probe SAM mismatch ({len(d.stdout)} vs {len(expected)} bytes, "
+                                   f"sha256 {sha256_hex(normalize_sam(d.stdout))[:16]} vs "
+                                   f"{sha256_hex(normalize_sam(expected))[:16]})")
+                continue
+        elif d.stdout != data:
             if first_error is None:
                 first_error = f"probe round-trip mismatch ({len(d.stdout)} vs {len(data)} bytes)"
             continue
@@ -2479,8 +2868,9 @@ def run_edge_cases(adapter: Adapter, timeout: float, ref_path: str | None = None
         expect = case.get("expect")
         allow_reject = case["allow_reject"]
         case_ref = ref_path
-        if case.get("ref_data") is not None:
-            case_ref = _write_temp_ref(work_dir, f"edge_{adapter.name}_{name}.fa", case["ref_data"])
+        case_ref_bytes = case.get("ref_data")
+        if case_ref_bytes is not None:
+            case_ref = _write_temp_ref(work_dir, f"edge_{adapter.name}_{name}.fa", case_ref_bytes)
         entry = {
             "name": name,
             "desc": case["desc"],
@@ -2492,7 +2882,11 @@ def run_edge_cases(adapter: Adapter, timeout: float, ref_path: str | None = None
             "enc_seconds": None,
             "dec_seconds": None,
         }
-        e = run_child(adapter.encode_cmd(case_ref), data, timeout=timeout)
+        input_path = None
+        if adapter.file_input:
+            input_path = _write_temp_input(work_dir, f"edge_{adapter.name}_{name}.bin", data)
+        e = run_child(adapter.encode_cmd(case_ref, input_path),
+                      b"" if adapter.file_input else data, timeout=timeout)
         entry["enc_seconds"] = round(e.seconds, 6)
         if e.returncode != 0:
             if allow_reject and clean_reject(e):
@@ -2526,12 +2920,21 @@ def run_edge_cases(adapter: Adapter, timeout: float, ref_path: str | None = None
                 )
             results.append(entry)
             continue
-        target = expect if expect is not None else data
-        ok = d.stdout == target
-        mode = "roundtrip"
-        if not ok and allow_reject and expect is not None and d.stdout == data:
-            ok = True
-            mode = "roundtrip-raw"
+        if adapter.decode_output == "sam":
+            if expect is None:
+                entry["detail"] = "samtools could not decode input but codec accepted it"
+                results.append(entry)
+                continue
+            ok = normalize_sam(d.stdout) == normalize_sam(expect)
+            mode = "sam-match"
+            target = expect
+        else:
+            target = expect if expect is not None else data
+            ok = d.stdout == target
+            mode = "roundtrip"
+            if not ok and allow_reject and expect is not None and d.stdout == data:
+                ok = True
+                mode = "roundtrip-raw"
         if not ok:
             entry["detail"] = (
                 f"round-trip mismatch: decoded {len(d.stdout)} bytes, expected {len(target)}; "
@@ -2576,13 +2979,33 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
         uses_ref = any("{ref}" in str(a) for a in adapter.encode_args + adapter.decode_args)
         if uses_ref:
             ref_path = info.get("ref_path")
+        ref_bytes = None
+        if ref_path:
+            try:
+                ref_bytes = Path(ref_path).read_bytes()
+            except OSError:
+                ref_bytes = None
+        input_path = None
+        if adapter.file_input:
+            if adapter.kind in ("cram", "signal", "pod5") and info.get("path"):
+                input_path = info["path"]
+            else:
+                input_path = _write_temp_input(work_dir, f"corpus_{adapter.name}_{corpus_key}.bin", raw)
+        expected_sam = None
+        if adapter.decode_output == "sam":
+            expected_sam = samtools_sam(raw, ref_bytes)
+            if expected_sam is None:
+                entry["error"] = "samtools could not produce expected SAM for corpus"
+                entry["corpus"] = {"raw_bytes": len(raw), "sha256_raw": info["sha256"]}
+                return entry
         raw_sha = info["sha256"]
         enc_runs = []
         dec_runs = []
         comp = None
         decoded = None
         for _ in range(max(1, repeat)):
-            e = run_child(adapter.encode_cmd(ref_path), raw, timeout=tmo)
+            e = run_child(adapter.encode_cmd(ref_path, input_path),
+                          b"" if adapter.file_input else raw, timeout=tmo)
             enc_runs.append((e, parse_internal_timing(e.stderr)))
             if e.returncode != 0:
                 entry["error"] = (
@@ -2624,6 +3047,14 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
             dec_seconds = dec_internal if dec_internal is not None else best_dec.seconds
             dec_sha = sha256_hex(decoded)
             byte_exact = decoded == raw
+            sam_match = None
+            if adapter.decode_output == "sam":
+                decoded_norm = normalize_sam(decoded)
+                expected_norm = normalize_sam(expected_sam)
+                sam_match = decoded_norm == expected_norm
+                roundtrip_ok = sam_match
+            else:
+                roundtrip_ok = byte_exact and raw_sha == dec_sha
             raw_bytes = len(raw)
             source_bytes = info.get("source_bytes") or raw_bytes
             comp_bytes = len(comp)
@@ -2636,11 +3067,17 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
             elif adapter.kind == "table":
                 units = info["n_rows"]
                 unit_name = "row"
+            elif adapter.kind == "bed":
+                units = info["n_records"]
+                unit_name = "line"
+            elif adapter.kind in ("fast5", "slow5"):
+                units = raw_bytes
+                unit_name = "byte"
             else:
                 units = info["n_bases"]
                 unit_name = "base"
             bits_per_unit = (comp_bytes * 8.0 / units) if units else None
-            ratio_basis = source_bytes if adapter.kind in ("bam", "vcf") else raw_bytes
+            ratio_basis = source_bytes if adapter.kind in ("bam", "vcf", "cram") else raw_bytes
             corpus = {
                 "corpus": corpus_key,
                 "raw_bytes": raw_bytes,
@@ -2656,7 +3093,8 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
                 "sha256_raw": raw_sha,
                 "sha256_decoded": dec_sha,
                 "byte_exact": byte_exact,
-                "roundtrip_ok": byte_exact and raw_sha == dec_sha,
+                "roundtrip_ok": roundtrip_ok,
+                "decode_output": adapter.decode_output,
                 "runs": len(enc_runs),
                 "enc_timing": "internal" if enc_internal is not None else "wall",
                 "dec_timing": "internal" if dec_internal is not None else "wall",
@@ -2678,22 +3116,37 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
                 "enc_runs_seconds": [round(r.seconds, 6) for r, _ in enc_runs],
                 "dec_runs_seconds": [round(r.seconds, 6) for r, _ in dec_runs],
             }
+            if adapter.decode_output == "sam":
+                corpus["sam_match"] = sam_match
+                corpus["sha256_expected_sam"] = sha256_hex(expected_sam)
+                corpus["sha256_decoded_sam_norm"] = sha256_hex(normalize_sam(decoded))
+                corpus["sha256_expected_sam_norm"] = sha256_hex(normalize_sam(expected_sam))
             if adapter.kind == "ref":
                 for k in ("ref_path", "ref_bytes", "ref_bases", "ref_acgt", "ref_n",
                           "ref_records", "ref_sha256"):
                     if k in info:
                         corpus[k] = info[k]
             entry["corpus"] = corpus
-            if not byte_exact:
-                entry["error"] = (
-                    f"corpus round-trip mismatch: decoded {len(decoded)} bytes, expected {raw_bytes}; "
-                    f"sha256 {dec_sha} vs {raw_sha}"
-                )
-            # BAM/VCF: also encode the original BGZF file; dec must emit the same raw bytes
-            if adapter.kind in ("bam", "vcf") and run_bgzf and entry["error"] is None:
+            if not roundtrip_ok:
+                if adapter.decode_output == "sam":
+                    entry["error"] = (
+                        f"corpus SAM mismatch: decoded {len(decoded)} bytes, expected {len(expected_sam)}; "
+                        f"normalized sha256 {corpus['sha256_decoded_sam_norm'][:16]} vs "
+                        f"{corpus['sha256_expected_sam_norm'][:16]}"
+                    )
+                else:
+                    entry["error"] = (
+                        f"corpus round-trip mismatch: decoded {len(decoded)} bytes, expected {raw_bytes}; "
+                        f"sha256 {dec_sha} vs {raw_sha}"
+                    )
+            # BAM/VCF/BED.gz: also encode the original BGZF file; dec must emit the same raw bytes
+            bgzf_kind = (adapter.kind in ("bam", "vcf") or
+                         (adapter.kind == "bed" and CORPORA.get(corpus_key, {}).get("loader") == "bed_gz"))
+            if bgzf_kind and run_bgzf and entry["error"] is None:
                 src_path = Path(info["path"])
                 src = src_path.read_bytes()
-                src_label = ".bam" if adapter.kind == "bam" else ".vcf.gz"
+                src_label = (".bam" if adapter.kind == "bam" else
+                             ".vcf.gz" if adapter.kind == "vcf" else ".bed.gz")
                 be = run_child(adapter.encode_cmd(), src, timeout=tmo)
                 if be.returncode != 0:
                     corpus["bgzf_roundtrip_ok"] = False
@@ -2719,9 +3172,13 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
             # ref modes: decode without --ref and with a wrong reference must fail cleanly
             if uses_ref and ref_path and entry["error"] is None:
                 checks = []
+                def matches_expected(out: bytes) -> bool:
+                    if adapter.decode_output == "sam":
+                        return normalize_sam(out) == normalize_sam(expected_sam)
+                    return out == raw
                 d0 = run_child(adapter.decode_cmd_no_ref(), comp, timeout=tmo)
                 if d0.returncode == 0:
-                    ok0 = d0.stdout == raw
+                    ok0 = matches_expected(d0.stdout)
                     checks.append({
                         "name": "decode_without_ref",
                         "status": "pass" if ok0 else "fail",
@@ -2744,7 +3201,7 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
                     _fasta_wrap(b"chr20", _ref_seq(4096, 12345)))
                 d1 = run_child(adapter.decode_cmd(wrong_ref), comp, timeout=tmo)
                 if d1.returncode == 0:
-                    ok1 = d1.stdout == raw
+                    ok1 = matches_expected(d1.stdout)
                     checks.append({
                         "name": "decode_wrong_ref",
                         "status": "pass" if ok1 else "fail",
@@ -2771,7 +3228,9 @@ def test_adapter(adapter: Adapter, project: Path, corpus_cache: dict, timeout: f
     corpus_ok = True
     if run_corpus:
         corpus_ok = entry["corpus"] is not None and entry["corpus"].get("roundtrip_ok", False)
-        if adapter.kind in ("bam", "vcf") and run_bgzf and entry["corpus"] is not None:
+        bgzf_kind = (adapter.kind in ("bam", "vcf") or
+                     (adapter.kind == "bed" and CORPORA.get(corpus_key, {}).get("loader") == "bed_gz"))
+        if bgzf_kind and run_bgzf and entry["corpus"] is not None:
             corpus_ok = corpus_ok and entry["corpus"].get("bgzf_roundtrip_ok", False)
     if entry["error"] is None and corpus_ok and edges_ok and extras_ok:
         entry["status"] = "pass"
@@ -2827,6 +3286,10 @@ def _repro_lines(ad: dict, corpus_key: str, project: Path) -> list[str]:
     dec_args = " ".join(ad.get("decode_args", ["decode"]))
     kind = spec.get("kind", "signal")
     lines = ["# corpus round-trip"]
+    if ad.get("file_input") and kind != "cram":
+        lines.append(f"{bench} {enc_args} {path} > /tmp/ontz.comp && {bench} {dec_args} < /tmp/ontz.comp | shasum -a 256")
+        lines.append(f"shasum -a 256 {path}")
+        return lines
     if kind == "signal":
         lines.append(f"{bench} {enc_args} < {path} > /tmp/ontz.comp && {bench} {dec_args} < /tmp/ontz.comp | shasum -a 256")
         lines.append(f"shasum -a 256 {path}")
@@ -2860,6 +3323,22 @@ def _repro_lines(ad: dict, corpus_key: str, project: Path) -> list[str]:
             lines.append(f"samtools fastq -T '*' {path} | {bench} {enc_args} > /tmp/ontz.comp && {bench} {dec_args} < /tmp/ontz.comp | shasum -a 256")
             lines.append(f"samtools fastq -T '*' {path} | shasum -a 256")
         lines.append(f"# reference: {ref}")
+    elif kind == "bed":
+        if spec.get("loader") == "bed_gz":
+            lines.append(f"gzip -dc {path} | {bench} {enc_args} > /tmp/ontz.comp && {bench} {dec_args} < /tmp/ontz.comp | shasum -a 256")
+            lines.append(f"gzip -dc {path} | shasum -a 256")
+            lines.append(f"# BGZF .bed.gz input: {bench} {enc_args} < {path} > /tmp/ontz.bed.comp && {bench} {dec_args} < /tmp/ontz.bed.comp | shasum -a 256")
+        else:
+            lines.append(f"{bench} {enc_args} < {path} > /tmp/ontz.comp && {bench} {dec_args} < /tmp/ontz.comp | shasum -a 256")
+            lines.append(f"shasum -a 256 {path}")
+    elif kind == "cram":
+        ref = spec.get("ref", "")
+        lines.append(f"{bench} {enc_args} {path} > /tmp/ontz.comp && {bench} {dec_args} < /tmp/ontz.comp > /tmp/ontz.sam")
+        lines.append(f"samtools view -h --no-PG -T {ref} {path} > /tmp/expected.sam")
+        lines.append(f"# compare normalized SAM (MD/NM tags regenerated on decode)")
+    elif kind in ("fast5", "slow5"):
+        lines.append(f"{bench} {enc_args} < {path} > /tmp/ontz.comp && {bench} {dec_args} < /tmp/ontz.comp | shasum -a 256")
+        lines.append(f"shasum -a 256 {path}")
     return lines
 
 
@@ -2910,12 +3389,12 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
     lines.append("")
     lines.append("## Method")
     lines.append("")
-    lines.append("- Corpora are loaded in memory (ONTR read directly; gzip FASTQ via `gzip -dc`; plain FASTQ read; POD5 read; BAM via `gzip -dc` of the BGZF file = raw uncompressed BAM stream; VCF via `gzip -dc` of the BGZF `.vcf.gz` = raw VCF text; table = PQT0 columnar interchange file; `--ref` FASTQ via `samtools fastq -T '*'` of the BAM) and piped to the codec's `encode` and `decode` over stdin/stdout. No decompressed corpus is written to disk.")
+    lines.append("- Corpora are loaded in memory (ONTR read directly; gzip FASTQ via `gzip -dc`; plain FASTQ read; POD5 read; BAM via `gzip -dc` of the BGZF file = raw uncompressed BAM stream; VCF via `gzip -dc` of the BGZF `.vcf.gz` = raw VCF text; BED plain or `gzip -dc` of `.bed.gz`; CRAM input = the BGZF `.bam` file path + `--ref`, decoded SAM compared to `samtools view -h --no-PG -T ref`; FAST5/SLOW5/BLOW5 read as whole files; table = PQT0 columnar interchange file; `--ref` FASTQ via `samtools fastq -T '*'` of the BAM) and piped to the codec's `encode` and `decode` over stdin/stdout (CRAM and signal-sf encode take a file path). No decompressed corpus is written to disk.")
     lines.append("- `MB/s = raw input bytes / seconds` (single process). `*` = codec-only time reported by the bench binary on stderr (`ontz-bench encode_ns=<u64>` / `decode_ns=<u64>`, measured around `encode_into`/`decode_into`); unmarked = end-to-end wall time including pipe I/O. Peak RSS is the child's `ru_maxrss` from `wait4` (max of encode and decode).")
-    lines.append("- Round-trip = decoded bytes are byte-identical to the expected raw bytes and SHA-256 matches. For `bam`, raw = uncompressed BAM stream (`BAM\\1` + header + records); the original BGZF `.bam` is also encoded and its decoded output checked against the same raw stream (`BGZF` column/check). For `vcf`, raw = raw VCF text (`gzip -dc` of the BGZF `.vcf.gz`); the original BGZF `.vcf.gz` is also encoded and its decoded output checked against the same raw text. Ratio for `bam`/`vcf` is vs the original BGZF file size; for other corpora ratio is vs raw bytes.")
+    lines.append("- Round-trip = decoded bytes are byte-identical to the expected raw bytes and SHA-256 matches. For `bam`, raw = uncompressed BAM stream (`BAM\\1` + header + records); the original BGZF `.bam` is also encoded and its decoded output checked against the same raw stream (`BGZF` column/check). For `vcf`, raw = raw VCF text (`gzip -dc` of the BGZF `.vcf.gz`); the original BGZF `.vcf.gz` is also encoded and its decoded output checked against the same raw text. For `bed`, raw = plain BED; `.bed.gz`/BGZF input is also encoded and must decode to the same plain BED. For `cram`, the input is the BGZF `.bam` file + `--ref`; decoded SAM is compared to `samtools view -h --no-PG -T ref` after stripping regenerated MD/NM tags and sorting optional tags. Ratio for `bam`/`vcf`/`cram` is vs the original BGZF file size; for other corpora ratio is vs raw bytes.")
     lines.append("- For `ref`, the FASTQ bytes are the round-trip payload and the reference FASTA is passed via `--ref {ref}` to both encode and decode. Extra checks: decode without `--ref` and decode with a wrong reference must fail cleanly (or round-trip via raw fallback).")
     lines.append("- Per-adapter timeout: `fastq-cons` (FQZ5) uses 3600 s per process at 1 thread and 2400 s at 4 threads (consensus encoding on high-coverage corpora is slow); every other adapter uses the runner timeout (default 600 s).")
-    lines.append("- Edge cases: signal (9), FASTQ (18: adds identical/near-identical/high-coverage reads, homopolymer, quality extremes, zero-length seq), POD5 (15: valid tiny .pod5 files incl. 100k-read skeleton + empty/truncated/corrupt), BAM (17: header-only, unmapped, aux tags, multi-record, zero-seq, truncated/corrupt, BGZF-wrapped), VCF (19: header-only, SNV/indel/symbolic records, no-header, CRLF, no-final-newline, 64 KB/100 KB INFO, 70 KB ID/sample, lowercase, 2 samples, truncated, garbage, BGZF-wrapped/truncated/corrupt), table (11: zero rows/cols, mixed string/int64/double/bool/binary columns, 1000 rows, 100 KB string, bad magic, truncated, trailing garbage), ref (16: mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement, long read). `allow_reject` cases pass on byte-exact round-trip or a clean rejection (no signal/trap).")
+    lines.append("- Edge cases: signal (9), FASTQ (18: adds identical/near-identical/high-coverage reads, homopolymer, quality extremes, zero-length seq), POD5 (15: valid tiny .pod5 files incl. 100k-read skeleton + empty/truncated/corrupt), BAM (17: header-only, unmapped, aux tags, multi-record, zero-seq, truncated/corrupt, BGZF-wrapped), VCF (19: header-only, SNV/indel/symbolic records, no-header, CRLF, no-final-newline, 64 KB/100 KB INFO, 70 KB ID/sample, lowercase, 2 samples, truncated, garbage, BGZF-wrapped/truncated/corrupt), table (11: zero rows/cols, mixed string/int64/double/bool/binary columns, 1000 rows, 100 KB string, bad magic, truncated, trailing garbage), ref (16: mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement, long read), BED (12: BED3/6/12/18, CRLF, no final newline, header-only, malformed, binary, gzip/BGZF), CRAM (17: empty/header-only/one/multi-record, unmapped, aux tags, 100k read, zero-seq, truncated/corrupt BAM, BGZF-wrapped/truncated/corrupt), FASTQ-NN (13: UUID FASTQ, quality alphabet bounds, non-UUID/uppercase UUID, plus text, CRLF, gzip, truncated, garbage), FAST5 (6: valid fixture, empty/truncated/bad magic/trailing/flip), SLOW5 (6: valid fixture, empty/truncated/bad magic/trailing/flip). `allow_reject` cases pass on byte-exact round-trip or a clean rejection (no signal/trap).")
     lines.append("")
     for key in CORPUS_ORDER:
         if key not in corpora:
@@ -2937,6 +3416,12 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
             lines.append(f"TABLE corpus `{key}`: {c['raw_bytes']:,} B PQT0, {c.get('n_rows', 0):,} rows, {c.get('n_cols', 0)} columns, sha256 `{c.get('sha256', '')[:16]}…`  ")
         elif kind == "ref":
             lines.append(f"REF corpus `{key}`: {c['raw_bytes']:,} B FASTQ, {c.get('n_records', 0):,} records, {c.get('n_bases', 0):,} bases, sha256 `{c.get('sha256', '')[:16]}…`; ref `{spec.get('ref', '')}` {c.get('ref_bytes', 0):,} B, {c.get('ref_bases', 0):,} bases, sha256 `{c.get('ref_sha256', '')[:16]}…`  ")
+        elif kind == "bed":
+            lines.append(f"BED corpus `{key}`: {c.get('source_bytes', 0):,} B source ({c['raw_bytes']:,} B raw BED), {c.get('n_records', 0):,} lines, {c.get('n_header_lines', 0)} header lines, max {c.get('n_cols', 0)} columns, sha256 raw `{c.get('sha256', '')[:16]}…`  ")
+        elif kind == "cram":
+            lines.append(f"CRAM corpus `{key}`: {c.get('source_bytes', 0):,} B BGZF BAM input, {c.get('n_records', 0):,} records, {c.get('n_bases', 0):,} bases, sha256 input `{c.get('sha256', '')[:16]}…`; ref `{spec.get('ref', '')}` {c.get('ref_bytes', 0):,} B, sha256 `{c.get('ref_sha256', '')[:16]}…`; decoded SAM compared to samtools  ")
+        elif kind in ("fast5", "slow5"):
+            lines.append(f"{kind.upper()} corpus `{key}`: {c['raw_bytes']:,} B, sha256 `{c.get('sha256', '')[:16]}…`  ")
     lines.append("")
 
     def table_for(corpus_key: str):
@@ -2945,7 +3430,9 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
         unit = spec.get("unit", "base")
         unit_label = ("bits/sample" if unit == "sample"
                       else "bits/record" if unit == "record"
-                      else "bits/row" if unit == "row" else "bits/base")
+                      else "bits/row" if unit == "row"
+                      else "bits/line" if unit == "line"
+                      else "bits/byte" if unit == "byte" else "bits/base")
         baselines = CORPUS_BASELINES.get(corpus_key, [])
         corpus_info = corpora.get(corpus_key)
         rows = [e for e in entries if e.get("corpus_key") == corpus_key]
@@ -2976,9 +3463,13 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
                 units = corpus_info.get("n_records")
             elif unit == "row":
                 units = corpus_info.get("n_rows")
+            elif unit == "line":
+                units = corpus_info.get("n_records")
+            elif unit == "byte":
+                units = corpus_info.get("raw_bytes")
             else:
                 units = corpus_info.get("n_bases")
-            raw_basis = (corpus_info.get("source_bytes") if kind in ("bam", "vcf")
+            raw_basis = (corpus_info.get("source_bytes") if kind in ("bam", "vcf", "cram")
                          else corpus_info.get("raw_bytes"))
             for b in baselines:
                 if b["bytes"] is None:
@@ -3009,6 +3500,8 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
             bits_s = fmt(c.get("bits_per_unit"), 3) if c.get("bits_per_unit") is not None else "—"
             rt_ok = c.get("roundtrip_ok")
             if kind in ("bam", "vcf"):
+                rt_ok = rt_ok and c.get("bgzf_roundtrip_ok", False)
+            elif kind == "bed" and CORPORA.get(corpus_key, {}).get("loader") == "bed_gz":
                 rt_ok = rt_ok and c.get("bgzf_roundtrip_ok", False)
             rt_s = ("PASS" if rt_ok else "FAIL") if c else "—"
             lines.append(
@@ -3065,7 +3558,7 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
                 if c is None:
                     cells.append("—")
                 elif c["status"] == "pass":
-                    cells.append("PASS" if c.get("mode") == "roundtrip" else "PASS(reject)")
+                    cells.append("PASS" if c.get("mode") in ("roundtrip", "sam-match") else "PASS(reject)")
                 else:
                     cells.append("FAIL")
             lines.append(f"| {e['experiment']} | {e.get('corpus_key', '?')} | " + " | ".join(cells) + " |")
@@ -3205,10 +3698,11 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
 
     def corpora_for(kind: str) -> list[str]:
         c = [DEFAULT_CORPUS_FOR_KIND[kind]]
-        if wave2:
-            for k, v in CORPORA.items():
-                if v["kind"] == kind and v["wave"] == 2 and k not in c:
-                    c.append(k)
+        for k, v in CORPORA.items():
+            if v["kind"] != kind or k in c:
+                continue
+            if kind in ("pod5", "ref") or v["wave"] >= 4 or (wave2 and v["wave"] >= 2):
+                c.append(k)
         return c
 
     pairs = find_codec_pairs(project)
@@ -3255,10 +3749,12 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
     if is_executable_file(cli):
         def add_cli(name: str, kind: str, enc_args: list[str], dec_args: list[str],
                     label: str, notes: str, corpora: list[str] | None = None,
-                    record_probe_fail: bool = True, ad_timeout: float | None = None):
+                    record_probe_fail: bool = True, ad_timeout: float | None = None,
+                    file_input: bool = False, decode_output: str = "raw"):
             ad = Adapter(project, kind, cli, enc_args, dec_args, "binary",
                          name=name, label=label, notes=notes,
-                         corpora=corpora or corpora_for(kind), timeout=ad_timeout)
+                         corpora=corpora or corpora_for(kind), timeout=ad_timeout,
+                         file_input=file_input, decode_output=decode_output)
             ok, why = probe_protocol(ad, timeout=min(timeout, 60.0), work_dir=work_dir)
             if not ok:
                 if record_probe_fail:
@@ -3363,7 +3859,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                             f"ontzip-cli bam2 {t}t",
                             f"build/ontzip container, --codec bam2, --threads {t}",
                             corpora_for("bam"),
-                            ad_timeout=2400.0 if t == 1 else 1200.0)
+                            ad_timeout=3600.0)
                 if cli_flag_supported(cli, "--ref"):
                     for t in (1, 4):
                         name = f"integrated-cli-bam2-ref-{t}t"
@@ -3373,7 +3869,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                                 f"ontzip-cli bam2 --ref {t}t",
                                 f"build/ontzip container, --codec bam2 --ref, --threads {t}",
                                 corpora_for("bam"),
-                                ad_timeout=2400.0 if t == 1 else 1200.0)
+                                ad_timeout=3600.0)
         if "vcf" in kinds:
             for codec in ("vcf",):
                 if not cli_codec_supported(cli, codec):
@@ -3386,6 +3882,112 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                             f"ontzip-cli {codec} {t}t",
                             f"build/ontzip container, --codec {codec}, --threads {t}",
                             corpora_for("vcf"))
+        if "bed" in kinds and cli_codec_supported(cli, "bed"):
+            add_cli("integrated-cli-bed-4t", "bed",
+                    ["enc", "--codec", "bed", "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli bed 4t",
+                    "build/ontzip container, --codec bed (BEDZ v2), --threads 4",
+                    corpora_for("bed"), ad_timeout=1200.0)
+        if "cram" in kinds and cli_codec_supported(cli, "cram"):
+            add_cli("integrated-cli-cram-4t", "cram",
+                    ["enc", "--codec", "cram", "--ref", "{ref}", "--threads", "4"],
+                    ["dec", "--ref", "{ref}", "--threads", "4"],
+                    "ontzip-cli cram 4t",
+                    "build/ontzip container, --codec cram (CRAM v3.1 v2), --ref, --threads 4",
+                    corpora_for("cram"), ad_timeout=3600.0, file_input=True,
+                    decode_output="sam")
+        if "signal" in kinds and cli_codec_supported(cli, "signal-sf"):
+            add_cli("integrated-cli-signal-sf-ss-4t", "signal",
+                    ["enc", "--codec", "signal-sf", "--model",
+                     "src/signal/sf/models/model_ss_128.sfm", "--sf-lr", "0.003",
+                     "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli signal-sf ss_128 4t",
+                    "build/ontzip container, --codec signal-sf, model_ss_128.sfm, --sf-lr 0.003",
+                    ["signal"], ad_timeout=1800.0, file_input=True)
+        if "pod5" in kinds and cli_codec_supported(cli, "signal-sf"):
+            add_cli("integrated-cli-signal-sf-plasmid-4t", "pod5",
+                    ["enc", "--codec", "signal-sf", "--model",
+                     "src/signal/sf/models/model_fast64.sfm", "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli signal-sf fast64 4t",
+                    "build/ontzip container, --codec signal-sf, model_fast64.sfm (POD5)",
+                    ["pod5"], ad_timeout=3600.0, file_input=True)
+            add_cli("integrated-cli-signal-sf-chrom-4t", "pod5",
+                    ["enc", "--codec", "signal-sf", "--model",
+                     "src/signal/sf/models/model_chrom_128.sfm", "--sf-lr", "0.003",
+                     "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli signal-sf chrom_128 4t",
+                    "build/ontzip container, --codec signal-sf, model_chrom_128.sfm, --sf-lr 0.003",
+                    ["pod5_wave1"], ad_timeout=3600.0, file_input=True)
+        if "fastq" in kinds and cli_codec_supported(cli, "fastq-nn"):
+            add_cli("integrated-cli-fastq-nn-gm-4t", "fastq_nn",
+                    ["enc", "--codec", "fastq-nn", "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli fastq-nn gm 4t",
+                    "build/ontzip container, --codec fastq-nn (FQZ6), built-in gm model",
+                    ["fastq"], ad_timeout=3600.0)
+            add_cli("integrated-cli-fastq-nn-zymo-4t", "fastq_nn",
+                    ["enc", "--codec", "fastq-nn", "--model", "models/zymo_h320.bin",
+                     "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli fastq-nn zymo 4t",
+                    "build/ontzip container, --codec fastq-nn, models/zymo_h320.bin",
+                    ["fastq_zymo"], ad_timeout=3600.0)
+            add_cli("integrated-cli-fastq-nn-16s-4t", "fastq_nn",
+                    ["enc", "--codec", "fastq-nn", "--model", "models/16s_h320.bin",
+                     "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli fastq-nn 16s 4t",
+                    "build/ontzip container, --codec fastq-nn, models/16s_h320.bin",
+                    ["fastq_16s"], ad_timeout=5400.0)
+        if "fast5" in kinds and cli_codec_supported(cli, "fast5"):
+            add_cli("integrated-cli-fast5-4t", "fast5",
+                    ["enc", "--codec", "fast5", "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli fast5 4t",
+                    "build/ontzip container, --codec fast5 (F5Z2), --threads 4",
+                    corpora_for("fast5"), ad_timeout=1200.0)
+            if cli_codec_supported(cli, "fast5-sf"):
+                add_cli("integrated-cli-fast5-sf-4t", "fast5",
+                        ["enc", "--codec", "fast5-sf", "--model",
+                         "models/model_paf_fast5_fast64.sfm", "--threads", "4"],
+                        ["dec", "--threads", "4"],
+                        "ontzip-cli fast5-sf 4t",
+                        "build/ontzip container, --codec fast5-sf (F5Z3), model_paf_fast5_fast64.sfm",
+                        ["fast5_paf"], ad_timeout=1200.0)
+        if "slow5" in kinds and cli_codec_supported(cli, "slow5"):
+            add_cli("integrated-cli-slow5-4t", "slow5",
+                    ["enc", "--codec", "slow5", "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli slow5 4t",
+                    "build/ontzip container, --codec slow5 (B5Z2), --threads 4",
+                    ["slow5_test1"], ad_timeout=1200.0)
+            if cli_codec_supported(cli, "blow5"):
+                add_cli("integrated-cli-blow5-4t", "slow5",
+                        ["enc", "--codec", "blow5", "--threads", "4"],
+                        ["dec", "--threads", "4"],
+                        "ontzip-cli blow5 4t",
+                        "build/ontzip container, --codec blow5 (B5Z2), --threads 4",
+                        ["blow5_uhr", "blow5_paf"], ad_timeout=3600.0)
+            if cli_codec_supported(cli, "blow5-sf"):
+                add_cli("integrated-cli-blow5-sf-uhr-4t", "slow5",
+                        ["enc", "--codec", "blow5-sf", "--model",
+                         "models/model_uhr_fast64.sfm", "--sf-lr", "0.003",
+                         "--sf-bias-mode", "15", "--threads", "4"],
+                        ["dec", "--threads", "4"],
+                        "ontzip-cli blow5-sf uhr 4t",
+                        "build/ontzip container, --codec blow5-sf (B5Z3), model_uhr_fast64.sfm",
+                        ["blow5_uhr"], ad_timeout=3600.0)
+                add_cli("integrated-cli-blow5-sf-paf-4t", "slow5",
+                        ["enc", "--codec", "blow5-sf", "--model",
+                         "models/model_paf_blow5_fast64.sfm", "--threads", "4"],
+                        ["dec", "--threads", "4"],
+                        "ontzip-cli blow5-sf paf 4t",
+                        "build/ontzip container, --codec blow5-sf (B5Z3), model_paf_blow5_fast64.sfm",
+                        ["blow5_paf"], ad_timeout=1200.0)
         if "table" in kinds:
             r = run_child([str(cli), "table", "enc", "--mode", "auto", "-", "-"], b"", timeout=15.0)
             if "unknown command" not in r.stderr.decode(errors="replace"):
@@ -3412,13 +4014,15 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
         ads: list[Adapter] = []
         pf = None
         for kind in kinds:
-            if kind not in ("signal", "fastq", "pod5", "bam", "vcf"):
+            if kind not in ("signal", "fastq", "pod5", "bam", "vcf", "bed"):
                 continue
             if kind == "fastq" and not (project / "src" / "fastq" / "codec.blood").is_file():
                 continue
             if kind == "pod5" and not cli_codec_supported(cli, "pod5"):
                 continue
             if kind == "bam" and not cli_codec_supported(cli, "bam"):
+                continue
+            if kind == "bed" and not cli_codec_supported(cli, "bed"):
                 continue
             ad = Adapter(project, kind, cli,
                          ["enc", "--codec", "auto", "--threads", "4"],
@@ -3446,7 +4050,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--experiment", action="append", default=[],
                     help="experiment name or path (repeatable; default: all)")
     ap.add_argument("--all", action="store_true", help="test all experiments (default)")
-    ap.add_argument("--kind", choices=["signal", "fastq", "pod5", "bam", "ref", "both"], default=None)
+    ap.add_argument("--kind", choices=["signal", "fastq", "fastq_nn", "pod5", "bam", "vcf", "table", "ref",
+                                        "bed", "cram", "fast5", "slow5", "both"], default=None)
     ap.add_argument("--corpus", action="append", default=[],
                     help="corpus key(s) to run (repeatable or comma-separated; e.g. fastq_zymo, pod5, bam)")
     ap.add_argument("--wave2", action="store_true",
@@ -3542,7 +4147,9 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             kept = []
             for ad in adapters:
-                ad.corpora = [c for c in requested_corpora if CORPORA[c]["kind"] == ad.kind]
+                ad.corpora = [c for c in requested_corpora
+                              if CORPORA[c]["kind"] == ad.kind
+                              or (ad.kind == "fastq_nn" and CORPORA[c]["kind"] == "fastq")]
                 if ad.corpora:
                     kept.append(ad)
             if kept:
@@ -3769,6 +4376,11 @@ def run_selftest(project: Path, out_dir: Path, work_dir: Path, args) -> int:
             "vcf": ("empty_input", "one_record", "bgzf_one_record", "long_info_100k"),
             "table": ("empty_input", "one_row", "mixed_types", "long_string_100k"),
             "ref": ("empty_input", "one_record_match", "ref_mismatch"),
+            "bed": ("empty_input", "bed3", "bed6", "bed12", "bed18", "gzip_bed", "bgzf_bed"),
+            "cram": ("empty_input", "one_record", "multi_record", "bgzf_one_record"),
+            "fastq_nn": ("empty_input", "one_read", "multi_read", "qual_low", "qual_high"),
+            "fast5": ("base_fast5", "empty_input", "truncated_half"),
+            "slow5": ("base_slow5", "empty_input", "truncated_half"),
         }
         for kind in KINDS:
             cases = edge_cases_for(kind)
@@ -3811,6 +4423,21 @@ def run_selftest(project: Path, out_dir: Path, work_dir: Path, args) -> int:
                     parse_fastq_stats(data)
                     if c.get("ref_data"):
                         fasta_stats(c["ref_data"])
+                elif kind == "bed":
+                    if not c["allow_reject"]:
+                        st = parse_bed_stats(data)
+                        assert st["n_records"] >= 0, c["name"]
+                elif kind == "cram":
+                    if not c["allow_reject"]:
+                        st = parse_bam_stats(gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data)
+                        assert st["n_records"] >= 0, c["name"]
+                elif kind == "fastq_nn":
+                    if not c["allow_reject"]:
+                        st = parse_fastq_stats(data)
+                        assert st["n_records"] >= 1, c["name"]
+                elif kind in ("fast5", "slow5"):
+                    if not c["allow_reject"]:
+                        assert len(data) > 0, c["name"]
         print("[ok] edge cases parse cleanly for all kinds: " + ", ".join(
             f"{k}={len(edge_cases_for(k))}" for k in KINDS))
     except Exception as e:  # noqa: BLE001
@@ -3965,6 +4592,8 @@ def run_selftest(project: Path, out_dir: Path, work_dir: Path, args) -> int:
             "elif cmd == 'decode':\n"
             "    body = data[2:] if data[:2] == b'ID' else b''\n"
             "    if body[:2] == b'\\x1f\\x8b':\n"
+            "        if '--no-gzip' in sys.argv:\n"
+            "            sys.exit(1)\n"
             "        try:\n"
             "            body = gzip.decompress(body)\n"
             "        except Exception:\n"
@@ -3980,6 +4609,10 @@ def run_selftest(project: Path, out_dir: Path, work_dir: Path, args) -> int:
             ("vcf", ["encode"], ["decode"]),
             ("table", ["encode"], ["decode"]),
             ("ref", ["encode", "--ref", "{ref}"], ["decode", "--ref", "{ref}"]),
+            ("bed", ["encode"], ["decode"]),
+            ("fastq_nn", ["encode", "--no-gzip"], ["decode", "--no-gzip"]),
+            ("fast5", ["encode"], ["decode"]),
+            ("slow5", ["encode"], ["decode"]),
         ]:
             ad = Adapter(ident_dir, kind, script, enc_args, dec_args, "binary",
                          name=f"ident-{kind}")

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "notes": "Wave 4 format/codec registry. Mirrors src/spec.blood + tools/ref.py. The runner auto-discovers CLI support for every entry; planned entries are probed and skipped cleanly until their codec lands.",
   "container": {
     "magic": "ONTZ",
@@ -19,7 +19,13 @@
       "4": "pod5",
       "5": "bam",
       "6": "vcf",
-      "7": "bam2"
+      "7": "bam2",
+      "8": "fast5",
+      "9": "slow5",
+      "10": "bed",
+      "11": "cram",
+      "12": "fastq-nn",
+      "13": "signal-sf"
     }
   },
   "codecs": [
@@ -28,7 +34,9 @@
       "name": "store",
       "kind": "generic",
       "status": "stable",
-      "cli": ["store"],
+      "cli": [
+        "store"
+      ],
       "payload_magics": [],
       "input_format": "raw",
       "notes": "identity blocks; every single-bit flip in a valid container must be rejected"
@@ -38,29 +46,64 @@
       "name": "signal",
       "kind": "signal",
       "status": "stable",
-      "cli": ["signal", "signal-fast", "signal-rice", "signal-levels", "signal-speed", "signal-speed-rice", "signal-edge", "signal-scm", "signal-scm2", "signal-scm3"],
-      "payload_magics": ["SEDG", "SCM1", "SCM2", "SCM3", "SLVL", "SFSH", "SDW1", "SFST", "SKAL"],
-      "planned_payload_magics": ["SCM4"],
+      "cli": [
+        "signal",
+        "signal-fast",
+        "signal-rice",
+        "signal-levels",
+        "signal-speed",
+        "signal-speed-rice",
+        "signal-edge",
+        "signal-scm",
+        "signal-scm2",
+        "signal-scm3"
+      ],
+      "payload_magics": [
+        "SEDG",
+        "SCM1",
+        "SCM2",
+        "SCM3",
+        "SLVL",
+        "SFSH",
+        "SDW1",
+        "SFST",
+        "SKAL"
+      ],
+      "planned_payload_magics": [
+        "SCM4"
+      ],
       "input_format": "ontr",
-      "notes": "SKAL is decode-only legacy; SCM4 is the planned Wave 4 signal codec"
+      "notes": "SKAL is decode-only legacy; signal-scm maps to max mode (SCM3 for blocks >= 24 MiB, SEDG below); SCM1 is decode-only legacy"
     },
     {
       "id": 2,
       "name": "fastq",
       "kind": "fastq",
       "status": "stable",
-      "cli": ["fastq", "fastq-cons", "fqz5"],
-      "payload_magics": ["FQZ1", "FQZ2", "FQZ3", "FQZ4", "FQZ5", "FQZR"],
-      "planned_payload_magics": ["FQZ6"],
+      "cli": [
+        "fastq",
+        "fastq-cons",
+        "fqz5"
+      ],
+      "payload_magics": [
+        "FQZ1",
+        "FQZ2",
+        "FQZ3",
+        "FQZ4",
+        "FQZ5",
+        "FQZR"
+      ],
       "input_format": "fastq",
-      "notes": "FQZ2 is decode-only legacy; FQZ6 is the planned Wave 4 FASTQ codec"
+      "notes": "FQZ2 is decode-only legacy; FQZ6 is codec 12"
     },
     {
       "id": 3,
       "name": "delta",
       "kind": "generic",
       "status": "stable",
-      "cli": ["delta"],
+      "cli": [
+        "delta"
+      ],
       "payload_magics": [],
       "input_format": "raw",
       "notes": "generic byte/word delta fallback"
@@ -70,171 +113,407 @@
       "name": "pod5",
       "kind": "pod5",
       "status": "stable",
-      "cli": ["pod5"],
-      "payload_magics": ["P5MD", "P5SG", "P5FB"],
+      "cli": [
+        "pod5"
+      ],
+      "payload_magics": [
+        "P5MD",
+        "P5SG",
+        "P5FB"
+      ],
       "input_format": "pod5",
-      "notes": "native POD5 container"
+      "notes": "native POD5 container; header codec byte is 1 (SIGNAL), documented intentional"
     },
     {
       "id": 5,
       "name": "bam",
       "kind": "bam",
       "status": "stable",
-      "cli": ["bam"],
-      "payload_magics": ["BAMZ"],
+      "cli": [
+        "bam"
+      ],
+      "payload_magics": [
+        "BAMZ"
+      ],
       "input_format": "bam",
-      "notes": "BAMZ v1; accepts raw BAM and BGZF .bam"
+      "notes": "BAMZ v1 rANS; accepts raw BAM and BGZF .bam"
     },
     {
       "id": 6,
       "name": "vcf",
       "kind": "vcf",
       "status": "stable",
-      "cli": ["vcf"],
-      "payload_magics": ["VCF1", "VCFR"],
-      "planned_payload_magics": ["VCF2"],
+      "cli": [
+        "vcf"
+      ],
+      "payload_magics": [
+        "VCF3",
+        "VCFR"
+      ],
       "input_format": "vcf",
-      "notes": "VCF1 columnar + VCFR zstd fallback; VCF2 is the planned Wave 4 VCF codec"
+      "notes": "VCF3 columnar range coder + VCFR fallback; VCF1 archives are not decodable"
     },
     {
       "id": 7,
       "name": "bam2",
       "kind": "bam",
       "status": "stable",
-      "cli": ["bam2"],
-      "payload_magics": ["BAMZ"],
+      "cli": [
+        "bam2"
+      ],
+      "payload_magics": [
+        "BAMZ"
+      ],
       "input_format": "bam",
-      "notes": "BAMZ v2 learned quality model"
+      "notes": "BAMZ v4 learned quality model + B4 global AUX/dedupe container"
+    },
+    {
+      "id": 8,
+      "name": "fast5",
+      "kind": "fast5",
+      "status": "stable",
+      "cli": [
+        "fast5"
+      ],
+      "payload_magics": [
+        "F5Z2",
+        "F5Z3"
+      ],
+      "input_format": "fast5",
+      "notes": "native FAST5 whole-file codec; blocks are STORE chunks of inner F5Z2/F5Z3 stream; sequential"
+    },
+    {
+      "id": 9,
+      "name": "slow5",
+      "kind": "slow5",
+      "status": "stable",
+      "cli": [
+        "slow5"
+      ],
+      "payload_magics": [
+        "B5Z2",
+        "B5Z3"
+      ],
+      "input_format": "slow5",
+      "notes": "native SLOW5/BLOW5 whole-file codec; blocks are STORE chunks of inner B5Z2/B5Z3 stream; sequential"
+    },
+    {
+      "id": 10,
+      "name": "bed",
+      "kind": "bed",
+      "status": "stable",
+      "cli": [
+        "bed"
+      ],
+      "payload_magics": [
+        "BEDZ"
+      ],
+      "input_format": "bed",
+      "notes": "BEDZ v2 (BED3-BED18; plain or gzip/BGZF input)"
+    },
+    {
+      "id": 11,
+      "name": "cram",
+      "kind": "cram",
+      "status": "stable",
+      "cli": [
+        "cram"
+      ],
+      "payload_magics": [
+        "CRAM"
+      ],
+      "input_format": "bam",
+      "ref": "fasta",
+      "file_input": true,
+      "decode_output": "sam",
+      "notes": "native CRAM v3.1 v2 stream; encode requires BAM file path + --ref; decode requires --ref and outputs SAM; sequential"
+    },
+    {
+      "id": 12,
+      "name": "fastq-nn",
+      "kind": "fastq",
+      "status": "stable",
+      "cli": [
+        "fastq-nn",
+        "fqz6"
+      ],
+      "payload_magics": [
+        "FQZ6"
+      ],
+      "input_format": "fastq_nn",
+      "notes": "FQZ6 neural-quality FASTQ archive; requires 4-line FASTQ with lowercase UUID headers, plus line exactly +, quality bytes in model alphabet; sequential"
+    },
+    {
+      "id": 13,
+      "name": "signal-sf",
+      "kind": "signal",
+      "status": "stable",
+      "cli": [
+        "signal-sf",
+        "sf"
+      ],
+      "payload_magics": [
+        "SF01",
+        "SFMD",
+        "P5MD",
+        "P5SG",
+        "P5FB"
+      ],
+      "input_format": "ontr",
+      "file_input": true,
+      "model": "src/signal/sf/models/model_fast64.sfm",
+      "notes": "SF neural signal codec; encode requires ONTR or POD5 file path + --model; decode reads embedded model; sequential"
     }
   ],
   "formats": [
     {
-      "name": "fast5",
+      "name": "fast5-sf",
       "kind": "fast5",
-      "status": "planned",
+      "status": "stable",
       "magic_hex": "894844460d0a1a0a",
-      "cli": ["fast5"],
-      "payload_magics": ["F5Z1"],
+      "cli": [
+        "fast5-sf"
+      ],
+      "input_format": "fast5",
+      "model": "models/model_paf_fast5_fast64.sfm",
+      "payload_magics": [
+        "F5Z3"
+      ],
       "generator": "fast5",
-      "notes": "HDF5 container; minimal FAST5 built with h5py, slow5tools f2s is the reference converter"
+      "notes": "FAST5 with SF neural model (F5Z3)"
     },
     {
-      "name": "slow5",
+      "name": "slow5-sf",
       "kind": "slow5",
-      "status": "planned",
+      "status": "stable",
       "magic_hex": "23736c6f77355f76657273696f6e",
-      "cli": ["slow5"],
-      "payload_magics": ["SLW5"],
+      "cli": [
+        "slow5-sf"
+      ],
+      "input_format": "slow5",
+      "model": "models/model_paf_blow5_fast64.sfm",
+      "payload_magics": [
+        "B5Z3"
+      ],
       "generator": "slow5",
-      "notes": "SLOW5 ASCII; header starts #slow5_version"
+      "notes": "SLOW5 ASCII with SF neural model (B5Z3)"
     },
     {
       "name": "blow5",
-      "kind": "blow5",
-      "status": "planned",
+      "kind": "slow5",
+      "status": "stable",
       "magic_hex": "424c4f573501",
-      "cli": ["blow5"],
-      "payload_magics": ["BLW5"],
+      "cli": [
+        "blow5"
+      ],
+      "input_format": "blow5",
+      "payload_magics": [
+        "B5Z2",
+        "B5Z3"
+      ],
       "generator": "blow5",
       "notes": "SLOW5 binary magic BLOW5\\x01, EOF marker 5WOLB"
     },
     {
-      "name": "cram",
-      "kind": "cram",
-      "status": "planned",
-      "magic_hex": "4352414d",
-      "cli": ["cram"],
-      "payload_magics": ["CRM1"],
-      "generator": "cram",
-      "notes": "CRAM 3.x magic CRAM + major/minor; generated with samtools view -C"
-    },
-    {
-      "name": "bed",
-      "kind": "bed",
-      "status": "planned",
-      "magic_hex": "74657874",
-      "cli": ["bed"],
-      "payload_magics": ["BED1"],
-      "generator": "bed",
-      "notes": "BED text (tab-separated, chrom/start/end); optional gzip/BGZF"
-    },
-    {
-      "name": "vcf2",
-      "kind": "vcf",
-      "status": "planned",
-      "magic_hex": "232366696c65666f726d61743d564346",
-      "cli": ["vcf2"],
-      "payload_magics": ["VCF2"],
-      "generator": "vcf",
-      "notes": "VCF v2 codec over VCF text/BGZF"
-    },
-    {
-      "name": "fqz6",
-      "kind": "fastq",
-      "status": "planned",
-      "magic_hex": "40",
-      "cli": ["fqz6"],
-      "payload_magics": ["FQZ6"],
-      "generator": "fastq",
-      "notes": "FQZ6 FASTQ codec"
+      "name": "blow5-sf",
+      "kind": "slow5",
+      "status": "stable",
+      "magic_hex": "424c4f573501",
+      "cli": [
+        "blow5-sf"
+      ],
+      "input_format": "blow5",
+      "model": "models/model_paf_blow5_fast64.sfm",
+      "payload_magics": [
+        "B5Z3"
+      ],
+      "generator": "blow5",
+      "notes": "BLOW5 with SF neural model (B5Z3)"
     },
     {
       "name": "scm4",
       "kind": "signal",
       "status": "planned",
       "magic_hex": "4f4e5452",
-      "cli": ["scm4", "signal-scm4"],
-      "payload_magics": ["SCM4"],
+      "cli": [
+        "scm4",
+        "signal-scm4"
+      ],
+      "input_format": "ontr",
+      "payload_magics": [
+        "SCM4"
+      ],
       "generator": "ontr",
-      "notes": "SCM4 signal codec over ONTR v1"
+      "notes": "SCM4 signal codec over ONTR v1 (planned)"
     },
     {
       "name": "bamz3",
       "kind": "bam",
       "status": "planned",
       "magic_hex": "42414d01",
-      "cli": ["bam3", "bamz3"],
-      "payload_magics": ["BAM3", "BAMZ"],
+      "cli": [
+        "bam3",
+        "bamz3"
+      ],
+      "input_format": "bam",
+      "payload_magics": [
+        "BAM3",
+        "BAMZ"
+      ],
       "generator": "bam",
-      "notes": "BAMZ v3 codec over BAM"
+      "notes": "BAMZ v3 codec over BAM (planned)"
+    },
+    {
+      "name": "vcf2",
+      "kind": "vcf",
+      "status": "planned",
+      "magic_hex": "232366696c65666f726d61743d564346",
+      "cli": [
+        "vcf2"
+      ],
+      "input_format": "vcf",
+      "payload_magics": [
+        "VCF2"
+      ],
+      "generator": "vcf",
+      "notes": "VCF v2 codec over VCF text/BGZF (planned)"
     }
   ],
   "platform_features": [
     {
       "name": "info_json",
-      "status": "planned",
-      "probe": ["info", "--json"],
+      "status": "stable",
+      "probe": [
+        "info",
+        "--json"
+      ],
       "notes": "stable JSON schema ontzip.info.v1"
     },
     {
       "name": "profile",
-      "status": "planned",
-      "probe": ["enc", "--profile", "balanced"],
+      "status": "stable",
+      "probe": [
+        "enc",
+        "--profile",
+        "balanced"
+      ],
       "notes": "fast/balanced/max/archive profiles"
     },
     {
       "name": "index",
-      "status": "planned",
-      "probe": ["index"],
-      "notes": "sidecar ONTZI index / random access"
+      "status": "stable",
+      "probe": [
+        "index"
+      ],
+      "notes": "sidecar ONTZI index / random access (.oidx v1/v2)"
     },
     {
       "name": "recover",
-      "status": "planned",
-      "probe": ["recover"],
+      "status": "stable",
+      "probe": [
+        "recover"
+      ],
       "notes": "salvage valid blocks from a damaged container"
     },
     {
       "name": "verify",
-      "status": "planned",
-      "probe": ["verify"],
+      "status": "stable",
+      "probe": [
+        "verify"
+      ],
       "notes": "deep checksum verification"
     },
     {
       "name": "extract",
-      "status": "planned",
-      "probe": ["extract"],
-      "notes": "selective access by block/record range"
+      "status": "stable",
+      "probe": [
+        "get-block"
+      ],
+      "notes": "selective access by block/range/record/read/region"
+    },
+    {
+      "name": "oidx_v2",
+      "status": "stable",
+      "probe": [
+        "index",
+        "build"
+      ],
+      "notes": ".oidx v2 full/coarse/none with region summaries and read-id table"
+    },
+    {
+      "name": "get_region",
+      "status": "stable",
+      "probe": [
+        "get-region"
+      ],
+      "notes": "region query via block summaries"
+    },
+    {
+      "name": "get_record",
+      "status": "stable",
+      "probe": [
+        "get-record"
+      ],
+      "notes": "record ordinal lookup"
+    },
+    {
+      "name": "get_read",
+      "status": "stable",
+      "probe": [
+        "get-read"
+      ],
+      "notes": "read-id lookup"
+    },
+    {
+      "name": "streaming_recover",
+      "status": "stable",
+      "probe": [
+        "recover"
+      ],
+      "notes": "streaming recovery with 8 MiB chunks"
+    },
+    {
+      "name": "bam2sam",
+      "status": "stable",
+      "probe": [
+        "bam2sam"
+      ],
+      "notes": "streaming BAM to SAM interop"
+    },
+    {
+      "name": "bench_stream",
+      "status": "stable",
+      "probe": [
+        "bench"
+      ],
+      "notes": "streaming bench with bounded in-flight buffers"
+    },
+    {
+      "name": "pqt0_routing",
+      "status": "stable",
+      "probe": [
+        "enc",
+        "--codec",
+        "auto"
+      ],
+      "notes": "PQT0 auto routes to PQTZ table container"
+    },
+    {
+      "name": "table_stream",
+      "status": "stable",
+      "probe": [
+        "table",
+        "enc"
+      ],
+      "notes": "column-at-a-time streaming table encode/decode"
+    },
+    {
+      "name": "corpus_ontc",
+      "status": "stable",
+      "probe": [
+        "corpus"
+      ],
+      "notes": "ONTC v1 corpus archive create/info/list/verify/extract/range/ref"
     }
   ]
 }

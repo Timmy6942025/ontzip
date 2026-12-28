@@ -20,6 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import common
+import formats
 import ref
 
 
@@ -58,20 +59,30 @@ def main():
             serious.append(("ref_parse", "spec_mismatch", f"ref parser rejects: {e}"))
             blocks = None
         # decode at 1T and 4T
-        for th in (1, 4):
-            r = cli.run(["dec", "--threads", str(th), "-", "-"], stdin_data=container, timeout=60)
-            v, d = common.classify(r)
-            if v != "ok":
-                serious.append((f"dec_{th}t", "wrong_roundtrip", d))
-            elif common.sha256(r["stdout"]) != fx["raw_sha256"]:
-                serious.append((f"dec_{th}t", "silent_corruption",
-                                f"decoded sha {common.sha256(r['stdout'])[:12]} != {fx['raw_sha256'][:12]}"))
+        entry = {"ref": "fasta"} if fx.get("ref_required") else {}
+        tmpdir = common.tmpdir("rt4-xver-")
+        try:
+            ref_path = None
+            if fx.get("ref_required"):
+                ref_path = os.path.join(tmpdir, "ref.fa")
+                common.write_file(ref_path, formats.bam_ref_fasta(1000))
+            for th in (1, 4):
+                r = common.decode_entry(cli, entry, container, tmpdir, ref_path=ref_path,
+                                        timeout=60, threads=th)
+                v, d = common.classify(r)
+                if v != "ok":
+                    serious.append((f"dec_{th}t", "wrong_roundtrip", d))
+                elif common.sha256(r["stdout"]) != fx["raw_sha256"]:
+                    serious.append((f"dec_{th}t", "silent_corruption",
+                                    f"decoded sha {common.sha256(r['stdout'])[:12]} != {fx['raw_sha256'][:12]}"))
+        finally:
+            common.cleanup(tmpdir)
         # info
         ri = cli.run(["info", path], timeout=30)
         vi, di = common.classify(ri)
         if vi != "ok":
             serious.append(("info", "wrong_roundtrip", di))
-        elif not fx.get("stream_mode") and b"footer: valid" not in ri["stdout"] and blocks:
+        elif not fx.get("stream_mode") and fx["codec_id"] != 13 and b"footer: valid" not in ri["stdout"] and blocks:
             serious.append(("info_footer", "spec_mismatch", "footer not reported valid"))
         for step, verdict, detail in serious:
             sink.add("cross_version", name, step, verdict, detail)

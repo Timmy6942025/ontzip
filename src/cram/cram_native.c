@@ -491,6 +491,7 @@ static int bam_open(BamReader *br, const char *path) {
     br->text = (char *)malloc((size_t)l_text + 1);
     if (!br->text) return -1;
     if (l_text && bam_gz_read_exact(&br->gz, br->text, (size_t)l_text) < 0) return -1;
+    if (l_text && memchr(br->text, 0, (size_t)l_text) != NULL) return -1;
     br->text[l_text] = 0;
     br->text_len = (size_t)l_text;
     if (bam_gz_read_exact(&br->gz, b4, 4) < 0) return -1;
@@ -579,6 +580,7 @@ static int bam_read_record(BamReader *br, BamRec *r) {
     if (l_read_name == 0 || p + l_read_name > raw + block_size) { free(raw); return -1; }
     int ql = l_read_name;
     while (ql > 0 && p[ql - 1] == 0) ql--;
+    if (ql == 0 || memchr(p, 0, (size_t)ql) != NULL) { free(raw); return -1; }
     r->qname = (char *)malloc((size_t)ql + 1);
     if (!r->qname) { free(raw); return -1; }
     memcpy(r->qname, p, (size_t)ql);
@@ -1048,9 +1050,9 @@ static int encode_slice_records(SliceData *sd, BamRec *recs, int nrec, int ref_i
         int_series_add(&sd->is[DS_AP], apos1 - last_apos);
         last_apos = apos1;
         int_series_add(&sd->is[DS_MF], 0);
-        int_series_add(&sd->is[DS_NS], -1);
-        int_series_add(&sd->is[DS_NP], 0);
-        int_series_add(&sd->is[DS_TS], 0);
+        int_series_add(&sd->is[DS_NS], r->next_refID);
+        int_series_add(&sd->is[DS_NP], (r->next_pos >= 0) ? (r->next_pos + 1) : 0);
+        int_series_add(&sd->is[DS_TS], r->tlen);
 
         /* Read name: name bytes + stop(0), matching htslib's RN block. */
         buf_put(&sd->bs[DS_RN], r->qname, (size_t)r->qname_len);
@@ -2957,7 +2959,7 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
     } else {
         fn = 0;
     }
-    if (!(has_fc || has_fp)) goto skip_cigar;
+    if (!(has_fc || has_fp)) goto no_features;
     for (int f = 0; f < fn; f++) {
         uint8_t op = 0;
         int32_t pos = 0;
@@ -3024,7 +3026,7 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
             seq_pos = pos;
         }
         prev_pos = pos;
-        if (!has_fc) goto skip_cigar;
+        if (!has_fc) goto no_features;
         switch (op) {
         case 'S': {
             if (cig_len) {
@@ -3278,8 +3280,9 @@ static int decode_seq_record(CompHdr *h, CBlock *core, CBlock **ext, int n_ext,
             return -1;
         }
     }
-    if (!has_fc) goto skip_cigar;
-    if (has_fn && len >= seq_pos) {
+    if (!has_fc) goto no_features;
+no_features:
+    if (len >= seq_pos) {
         int rem = len - seq_pos + 1;
         if (has_ref && ref && cr->ref_id >= 0) {
             if (ref_pos + rem > ref_len) {
@@ -3767,7 +3770,6 @@ static int decode_slice_records(CompHdr *h, SliceHdr *sh, CContainer *cont,
         } else {
             if (cr->mate_flags & 1) cr->flags |= 0x1 | 0x20;
             if (cr->mate_flags & 2) cr->flags |= 0x8;
-            if (!(cr->flags & 0x1)) cr->mate_ref_id = -1;
             if (cr->tlen == INT64_MIN) cr->tlen = 0;
         }
         if (cr->explicit_tlen != INT64_MIN) cr->tlen = cr->explicit_tlen;
@@ -3962,6 +3964,8 @@ static void sam_write_record(FILE *out, SamHdrInfo *hdr, CRec *cr, int64_t recor
     char tmp[128];
     if (cr->name_len > 0 && cr->name) {
         buf_put(line, cr->name, (size_t)cr->name_len);
+    } else if (cr->name != NULL) {
+        /* read_names_included with an empty read name: preserve it */
     } else {
         const char *pfx = prefix ? prefix : "cram";
         int n = snprintf(tmp, sizeof(tmp), "%s:%lld", pfx,
@@ -4086,7 +4090,7 @@ static int cram_decode_buf(const uint8_t *filebuf, size_t flen, const char *ref_
     if (include_header) {
         fwrite(header_text, 1, hlen, out);
         g_last_out_bytes += (int64_t)hlen;
-        if (hlen == 0 || header_text[hlen - 1] != '\n') { fputc('\n', out); g_last_out_bytes += 1; }
+        if (hlen > 0 && header_text[hlen - 1] != '\n') { fputc('\n', out); g_last_out_bytes += 1; }
     }
     free(header_text);
 

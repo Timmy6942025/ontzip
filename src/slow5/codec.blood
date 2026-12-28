@@ -49,7 +49,11 @@ fn parse_u64_field(d: [u8], start: u64, end: u64) -> u64 {
     let i = start
     while i < end {
         let c = d[i]
-        if c >= '0' && c <= '9' { v = v * 10 + (c - '0').to_u64() }
+        if c >= '0' && c <= '9' {
+            let digit = (c - '0').to_u64()
+            if v > (std.u64.MAX - digit) / 10 { return std.u64.MAX }
+            v = v * 10 + digit
+        }
         i += 1
     }
     v
@@ -368,6 +372,7 @@ fn encode_slow5_text(orig: [u8], sf: bool, sf_enc: ontzip.fast5.block.SfEncCfg, 
             }
             let expected = parse_u64_field(line, len_start, len_end)
             let sig_text = line[sig_start..sig_end]
+            if expected > sig_text.len() { return .Err("slow5 record length exceeds signal text") }
             let raw_cap = if expected == 0 { 1 } else { expected * 2 }
             let raw_tmp: Vec<u8> = Vec.filled(raw_cap, 0u8)
             let raw_sl = raw_tmp.items.slice_mut(0, raw_cap)

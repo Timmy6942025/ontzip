@@ -111,7 +111,7 @@ fn entries_contiguous(entries: [BlockEntry], footer_offset: u64) -> bool {
         if e.raw_len == 0 || e.raw_len > ontzip.container.MAX_RAW_LEN {
             return false
         }
-        if e.codec > 12 {
+        if e.codec > 13 {
             return false
         }
         if (e.flags & ~ontzip.container.BLOCK_FLAG_RECORD_ALIGNED) != 0 {
@@ -446,6 +446,31 @@ pub fn decode_payload_at(header: ontzip.container.BlockHeader, comp: [u8], refs:
             fail .ChecksumMismatch
         }
         let raw = ontzip.vcf.codec.decode_block(comp, raw_len)?
+        if raw.len() != raw_len {
+            fail .Invalid { reason: "decoded raw length mismatch" }
+        }
+        if ontzip.checksum.CrcHw.crc32c_hw(0, raw.view_of()) != header.raw_crc32c {
+            fail .ChecksumMismatch
+        }
+        if ontzip.checksum.xxh64_default(raw.view_of()) != header.raw_xxh64 {
+            fail .ChecksumMismatch
+        }
+        return ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+    }
+    if codec == ontzip.codec.CODEC_SIGNAL_SF {
+        let raw_len = header.raw_len.to_u64()
+        if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+            fail .Invalid { reason: "raw length exceeds maximum" }
+        }
+        if comp.len() != header.comp_len.to_u64() {
+            fail .Invalid { reason: "compressed length mismatch" }
+        }
+        let comp_crc = ontzip.checksum.CrcHw.crc32c_hw(0, comp)
+        if comp_crc != header.comp_crc32c {
+            fail .ChecksumMismatch
+        }
+        let raw = std.bytes.Bytes.with_capacity(ontzip.codec.round_cap(raw_len))
+        ontzip.signal.sf.decode_into(comp, raw_len, mut raw)?
         if raw.len() != raw_len {
             fail .Invalid { reason: "decoded raw length mismatch" }
         }

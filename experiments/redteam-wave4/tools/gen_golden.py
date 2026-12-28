@@ -67,7 +67,8 @@ def main():
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def add_fixture(name, container, alias, codec_id, input_kind, raw, legacy=False,
-                    stream_mode=False, source=None, note=""):
+                    stream_mode=False, source=None, note="", ref_required=False,
+                    decode_output=""):
         path = os.path.join(gdir, name + ".ontz")
         common.write_file(path, container)
         entries.append(dict(
@@ -76,6 +77,7 @@ def main():
             input_kind=input_kind, raw_bytes=len(raw), raw_sha256=common.sha256(raw),
             container_bytes=len(container), container_sha256=common.sha256(container),
             legacy=legacy, stream_mode=stream_mode, source=source, note=note,
+            ref_required=ref_required, decode_output=decode_output,
             build_sha256=build_sha, created=now,
         ))
 
@@ -92,34 +94,45 @@ def main():
             if cli.codec_supported(alias):
                 targets.append((alias, entry))
                 break
-    for alias, entry in targets:
-        kind = entry.get("input_format") or entry.get("kind") or "raw"
-        if kind == "raw":
-            raw = (b"golden wave4 fixture payload " * 80)[:2048]
-        else:
-            raw, err = formats.generate(kind)
+    tmpdir = common.tmpdir("rt4-golden-")
+    try:
+        for alias, entry in targets:
+            kind = common.entry_kind(entry)
+            if kind == "raw":
+                raw = (b"golden wave4 fixture payload " * 80)[:2048]
+            else:
+                raw, err = formats.generate(kind)
+                if err:
+                    print(f"skip {alias}: {err}")
+                    continue
+            container, err, meta = common.encode_entry(cli, alias, entry, raw, tmpdir,
+                                                       block_size="1024", threads=2, timeout=60)
             if err:
                 print(f"skip {alias}: {err}")
                 continue
-        r = cli.run(["enc", "--codec", alias, "--block-size", "1024", "--threads", "2", "-", "-"],
-                    stdin_data=raw, timeout=60)
-        v, d = common.classify(r)
-        if v != "ok":
-            print(f"skip {alias}: enc {v}: {d}")
-            continue
-        container = r["stdout"]
-        try:
-            p = ref.parse_container(container)
-        except Exception as e:
-            print(f"skip {alias}: ref parser rejects: {e}")
-            continue
-        name = "golden_" + alias.replace("-", "_")
-        if name in seen:
-            continue
-        seen.add(name)
-        add_fixture(name, container, alias, container[5], kind, raw,
-                    note=f"blocks={len(p['blocks'])} magic={p['first_magic_name']}")
-        print(f"golden {alias}: {len(container)} B blocks={len(p['blocks'])} magic={p['first_magic_name']}")
+            try:
+                p = ref.parse_container(container)
+            except Exception as e:
+                print(f"skip {alias}: ref parser rejects: {e}")
+                continue
+            rd = common.decode_entry(cli, entry, container, tmpdir,
+                                     ref_path=meta.get("ref_path"), timeout=60)
+            vd, dd = common.classify(rd)
+            if vd != "ok":
+                print(f"skip {alias}: dec {vd}: {dd}")
+                continue
+            decoded = rd["stdout"]
+            name = "golden_" + alias.replace("-", "_")
+            if name in seen:
+                continue
+            seen.add(name)
+            add_fixture(name, container, alias, container[5], kind, decoded,
+                        note=f"blocks={len(p['blocks'])} magic={p['first_magic_name']}",
+                        ref_required=(entry.get("ref") == "fasta"),
+                        decode_output=entry.get("decode_output", ""))
+            print(f"golden {alias}: {len(container)} B blocks={len(p['blocks'])} magic={p['first_magic_name']} raw={len(decoded)}")
+    finally:
+        common.cleanup(tmpdir)
 
     # 2. stream-mode variants
     for alias in STREAM_VARIANTS:

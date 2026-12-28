@@ -1,93 +1,85 @@
-
-=== suite corrupt: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/corrupt.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results/corrupt.json
 corrupt store: pass {'clean_fail': 3892}
 corrupt signal: pass {'clean_fail': 1178}
 corrupt fastq: pass {'clean_fail': 1179}
 corrupt delta: pass {'clean_fail': 3901}
 corrupt pod5: pass {'clean_fail': 1179}
 corrupt bam: pass {'clean_fail': 1179}
-corrupt vcf: pass {'clean_fail': 3388}
-corrupt bam2: pass {'clean_fail': 1178}
-summary: {"counts": {"ok": 8}, "serious": 0, "total": 8}
-wrote experiments/redteam-wave4/results/corrupt.json
-
-=== suite fuzz: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/fuzz_wave4.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results/fuzz.json
+corrupt vcf: pass {'clean_fail': 4495}
+corrupt bam2: pass {'clean_fail': 1160, 'accepted_invalid': 18}
+corrupt fast5: pass {'clean_fail': 1179}
+corrupt slow5: pass {'clean_fail': 1178}
+corrupt bed: pass {'clean_fail': 2191}
+corrupt cram: pass {'clean_fail': 1179}
+corrupt fastq-nn: pass {'clean_fail': 1179}
+corrupt signal-sf: pass {'clean_fail': 1179}
+summary: {"counts": {"ok": 14}, "serious": 0, "total": 14}
+wrote /tmp/rt-final/corrupt.json
 fuzz store: pass file={'accepted_invalid': 64} payload={'clean_fail': 24} serious=0
 fuzz signal: pass file={'accepted_invalid': 32, 'clean_fail': 32} payload={'clean_fail': 24} serious=0
 fuzz fastq: pass file={'accepted_invalid': 42, 'clean_fail': 22} payload={'clean_fail': 24} serious=0
 fuzz delta: pass file={'accepted_invalid': 64} payload={'clean_fail': 24} serious=0
 fuzz pod5: pass file={'accepted_invalid': 34, 'clean_fail': 30} payload={'clean_fail': 40} serious=0
 fuzz bam: pass file={'accepted_invalid': 25, 'clean_fail': 39} payload={'clean_fail': 24} serious=0
-fuzz vcf: pass file={'accepted_invalid': 64} payload={'clean_fail': 24} serious=0
+fuzz vcf: pass file={'accepted_invalid': 62, 'clean_fail': 2} payload={'clean_fail': 24} serious=0
 fuzz bam2: pass file={'accepted_invalid': 27, 'clean_fail': 37} payload={'clean_fail': 24} serious=0
-summary: {"counts": {"ok": 9}, "serious": 0, "total": 9}
-wrote experiments/redteam-wave4/results/fuzz.json
-
-=== suite stream: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/stream_test.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results/stream.json
-Python(31901) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32058) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32284) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32285) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32286) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32338) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32358) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32450) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32607) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32608) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32707) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32734) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32735) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32736) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32737) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32738) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32739) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32740) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32741) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32742) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32743) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32744) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32745) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32765) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32766) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32767) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32768) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32769) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32827) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32857) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32878) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32888) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32891) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32901) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32903) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-Python(32909) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
-stream store: pass {'enc_rss_mb': 4.9, 'dec_rss_mb': 8.3, 'enc_s': 0.13, 'dec_s': 0.15, 'rss_limit_mb': 128.0}
-stream signal: pass {'enc_rss_mb': 10.7, 'dec_rss_mb': 9.5, 'enc_s': 0.56, 'dec_s': 0.41, 'rss_limit_mb': 128.0}
-stream fastq: pass {'enc_rss_mb': 13.5, 'dec_rss_mb': 13.4, 'enc_s': 0.38, 'dec_s': 0.2, 'rss_limit_mb': 128.0}
-stream delta: pass {'enc_rss_mb': 8.0, 'dec_rss_mb': 8.3, 'enc_s': 0.2, 'dec_s': 0.14, 'rss_limit_mb': 128.0}
-stream pod5: pass {'enc_rss_mb': 19.7, 'dec_rss_mb': 9.7, 'enc_s': 0.71, 'dec_s': 0.09, 'rss_limit_mb': 128.0}
-stream bam: pass {'enc_rss_mb': 40.0, 'dec_rss_mb': 17.5, 'enc_s': 1.62, 'dec_s': 0.26, 'rss_limit_mb': 128.0}
-stream vcf: pass {'enc_rss_mb': 10.5, 'dec_rss_mb': 10.0, 'enc_s': 0.35, 'dec_s': 0.3, 'rss_limit_mb': 128.0}
-stream bam2: pass {'enc_rss_mb': 48.9, 'dec_rss_mb': 23.4, 'enc_s': 54.9, 'dec_s': 43.14, 'rss_limit_mb': 1024}
-large_stream store: in=64001744B out=64003776B blocks=31 enc_rss=4.9MB dec_rss=8.5MB
-large_stream delta: in=64001744B out=32003298B blocks=31 enc_rss=7.6MB dec_rss=7.5MB
-large_stream signal-fast: in=64001744B out=16990995B blocks=16 enc_rss=13.3MB dec_rss=10.8MB
-large_stream fastq: in=32000050B out=13359809B blocks=16 enc_rss=13.4MB dec_rss=12.2MB
-summary: {"counts": {"ok": 10}, "serious": 0, "total": 10}
-wrote experiments/redteam-wave4/results/stream.json
-
-=== suite cross_version: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/cross_version.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results/cross_version.json
+fuzz fast5: pass file={'accepted_invalid': 47, 'clean_fail': 17} payload={'clean_fail': 24} serious=0
+fuzz slow5: pass file={'accepted_invalid': 62, 'clean_fail': 2} payload={'clean_fail': 24} serious=0
+fuzz bed: pass file={'accepted_invalid': 64} payload={'clean_fail': 24} serious=0
+fuzz cram: pass file={'accepted_invalid': 21, 'clean_fail': 43} payload={'clean_fail': 40} serious=0
+fuzz fastq-nn: pass file={'accepted_invalid': 13, 'clean_fail': 51} payload={'clean_fail': 56} serious=0
+fuzz signal-sf: pass file={'accepted_invalid': 29, 'clean_fail': 35} payload={'clean_fail': 24} serious=0
+fuzz fast5-sf: pass file={'accepted_invalid': 47, 'clean_fail': 17} payload={'clean_fail': 24} serious=0
+fuzz slow5-sf: pass file={'accepted_invalid': 62, 'clean_fail': 2} payload={'clean_fail': 24} serious=0
+fuzz blow5: pass file={'accepted_invalid': 34, 'clean_fail': 30} payload={'clean_fail': 24} serious=0
+fuzz blow5-sf: pass file={'accepted_invalid': 34, 'clean_fail': 30} payload={'clean_fail': 24} serious=0
+summary: {"counts": {"ok": 19}, "serious": 0, "total": 19}
+wrote /tmp/rt-final/fuzz.json
+stream store: pass {'enc_rss_mb': 5.9, 'dec_rss_mb': 8.5, 'enc_s': 0.08, 'dec_s': 0.08, 'rss_limit_mb': 128.0}
+stream signal: pass {'enc_rss_mb': 10.0, 'dec_rss_mb': 10.2, 'enc_s': 0.25, 'dec_s': 0.16, 'rss_limit_mb': 128.0}
+stream fastq: pass {'enc_rss_mb': 11.8, 'dec_rss_mb': 10.6, 'enc_s': 0.21, 'dec_s': 0.24, 'rss_limit_mb': 128.0}
+stream delta: pass {'enc_rss_mb': 8.4, 'dec_rss_mb': 8.6, 'enc_s': 0.12, 'dec_s': 0.12, 'rss_limit_mb': 128.0}
+stream pod5: pass {'enc_rss_mb': 19.2, 'dec_rss_mb': 21.2, 'enc_s': 0.42, 'dec_s': 0.04, 'rss_limit_mb': 128.0}
+stream bam: pass {'enc_rss_mb': 44.1, 'dec_rss_mb': 13.5, 'enc_s': 0.9, 'dec_s': 0.23, 'rss_limit_mb': 128.0}
+stream vcf: pass {'enc_rss_mb': 22.9, 'dec_rss_mb': 7.7, 'enc_s': 0.92, 'dec_s': 0.25, 'rss_limit_mb': 128.0}
+stream bam2: pass {'enc_rss_mb': 25.6, 'dec_rss_mb': 13.2, 'enc_s': 13.16, 'dec_s': 12.55, 'rss_limit_mb': 1024}
+stream fast5: pass {'enc_rss_mb': 191.4, 'dec_rss_mb': 74.6, 'enc_s': 2.31, 'dec_s': 0.31, 'rss_limit_mb': 1024}
+stream slow5: pass {'enc_rss_mb': 91.7, 'dec_rss_mb': 29.6, 'enc_s': 0.63, 'dec_s': 0.18, 'rss_limit_mb': 1024}
+stream bed: pass {'enc_rss_mb': 38.8, 'dec_rss_mb': 8.4, 'enc_s': 0.56, 'dec_s': 0.39, 'rss_limit_mb': 128.0}
+stream cram: pass {'enc_rss_mb': 25.7, 'dec_rss_mb': 23.4, 'enc_s': 0.21, 'dec_s': 0.32, 'rss_limit_mb': 1024}
+stream fastq-nn: pass {'enc_rss_mb': 101.1, 'dec_rss_mb': 99.5, 'enc_s': 3.56, 'dec_s': 3.55, 'rss_limit_mb': 1024}
+stream signal-sf: pass {'enc_rss_mb': 17.0, 'dec_rss_mb': 12.4, 'enc_s': 2.53, 'dec_s': 1.83, 'rss_limit_mb': 1024}
+stream fast5-sf: pass {'enc_rss_mb': 209.5, 'dec_rss_mb': 74.6, 'enc_s': 12.39, 'dec_s': 0.33, 'rss_limit_mb': 1024}
+stream slow5-sf: pass {'enc_rss_mb': 100.6, 'dec_rss_mb': 29.6, 'enc_s': 2.97, 'dec_s': 0.18, 'rss_limit_mb': 1024}
+stream blow5: pass {'enc_rss_mb': 220.8, 'dec_rss_mb': 90.2, 'enc_s': 3.41, 'dec_s': 1.43, 'rss_limit_mb': 1024}
+stream blow5-sf: pass {'enc_rss_mb': 225.4, 'dec_rss_mb': 89.9, 'enc_s': 9.09, 'dec_s': 1.06, 'rss_limit_mb': 1024}
+large_stream store: in=64001744B out=64003776B blocks=31 enc_rss=5.9MB dec_rss=8.8MB
+large_stream delta: in=64001744B out=32003298B blocks=31 enc_rss=8.0MB dec_rss=7.7MB
+large_stream signal-fast: in=64001744B out=16990995B blocks=16 enc_rss=13.6MB dec_rss=11.1MB
+large_stream fastq: in=32000050B out=13359809B blocks=16 enc_rss=12.8MB dec_rss=10.4MB
+summary: {"counts": {"ok": 20}, "serious": 0, "total": 20}
+wrote /tmp/rt-final/stream.json
 cross_version golden_store: pass (store magic=unknown blocks=2)
 cross_version golden_signal: pass (signal magic=signal:edge blocks=1)
 cross_version golden_fastq: pass (fastq magic=fastq:fqz1 blocks=1)
 cross_version golden_delta: pass (delta magic=unknown blocks=2)
 cross_version golden_pod5: pass (pod5 magic=pod5:meta blocks=2)
 cross_version golden_bam: pass (bam magic=bam:bamz blocks=1)
-cross_version golden_vcf: pass (vcf magic=vcf:vcf1 blocks=1)
+cross_version golden_vcf: pass (vcf magic=vcf:vcf3 blocks=1)
 cross_version golden_bam2: pass (bam2 magic=bam:bamz blocks=1)
+cross_version golden_fast5: pass (fast5 magic=fast5:f5z2 blocks=1)
+cross_version golden_slow5: pass (slow5 magic=slow5:b5z2 blocks=1)
+cross_version golden_bed: pass (bed magic=bed:bedz blocks=1)
+cross_version golden_cram: pass (cram magic=cram:cram blocks=2)
+cross_version golden_fastq_nn: pass (fastq-nn magic=fastq:fqz6 blocks=392)
+cross_version golden_signal_sf: pass (signal-sf magic=signal:sf01 blocks=1)
+cross_version golden_fast5_sf: pass (fast5-sf magic=fast5:f5z3 blocks=1)
+cross_version golden_slow5_sf: pass (slow5-sf magic=slow5:b5z3 blocks=1)
+cross_version golden_blow5: pass (blow5 magic=slow5:b5z2 blocks=1)
+cross_version golden_blow5_sf: pass (blow5-sf magic=slow5:b5z3 blocks=1)
 cross_version golden_store_stream: pass (store magic=unknown blocks=2)
 cross_version golden_fastq_stream: pass (fastq magic=fastq:fqz1 blocks=1)
 cross_version golden_bam_stream: pass (bam magic=bam:bamz blocks=1)
-cross_version golden_vcf_stream: pass (vcf magic=vcf:vcf1 blocks=1)
+cross_version golden_vcf_stream: pass (vcf magic=vcf:vcf3 blocks=1)
 cross_version legacy_skal: pass (legacy magic=signal:kalman-legacy blocks=13)
 cross_version legacy_sedg: pass (legacy magic=signal:edge blocks=13)
 cross_version legacy_sdw1: pass (legacy magic=signal:dwell blocks=13)
@@ -96,57 +88,71 @@ cross_version legacy_sfsh: pass (legacy magic=signal:speed blocks=13)
 cross_version legacy_sfsh_rice: pass (legacy magic=signal:speed blocks=13)
 cross_version legacy_fqz1: pass (legacy magic=fastq:fqz1 blocks=3)
 cross_version legacy_store_3blocks: pass (legacy magic=unknown blocks=3)
-summary: {"counts": {"ok": 20}, "serious": 0, "total": 20}
-wrote experiments/redteam-wave4/results/cross_version.json
-
-=== suite platform: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/platform_test.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results/platform.json
-summary: {"counts": {"ok": 6, "skipped": 6}, "serious": 0, "total": 12}
-wrote experiments/redteam-wave4/results/platform.json
-
-=== suite audit: ~/.local/ontzip-venv/bin/python <repo>/experiments/redteam-wave4/tools/audit_probe.py --bin <repo>/build/ontzip --out experiments/redteam-wave4/results/audit.json
-[defect] table_cli_threads_flag: table enc --mode auto --threads 4 -> clean_fail: rc=1 stderr=ontzip: I/O error
-[defect] table_cli_ref_flag: table enc --ref -> clean_fail: rc=1 stderr=ontzip: I/O error
-[defect] table_cli_unknown_mode: table enc --mode sam -> ok (unknown mode silently accepted as auto?)
-[defect] bench_stdin_bam: bench --codec bam - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
-[defect] bench_stdin_vcf: bench --codec vcf - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
-[defect] bench_stdin_bam2: bench --codec bam2 - (stdin) -> clean_fail: rc=1 stderr=ontzip: I/O error
+summary: {"counts": {"ok": 30}, "serious": 0, "total": 30}
+wrote /tmp/rt-final/cross_version.json
+summary: {"counts": {"ok": 24}, "serious": 0, "total": 24}
+wrote /tmp/rt-final/platform.json
+[ok] table_cli_threads_flag: table enc --mode auto --threads 4 -> clean_fail: rc=2 stderr=ontzip: table does not support --threads (clean reject expected)
+[ok] table_cli_ref_flag: table enc --ref -> clean_fail: rc=2 stderr=ontzip: table does not support --ref (clean reject expected)
+[ok] table_cli_unknown_mode: table enc --mode sam -> clean_fail (unknown mode silently accepted as auto?)
+[ok] bench_stdin_bam: bench --codec bam - (stdin) -> ok: 
+[ok] bench_stdin_vcf: bench --codec vcf - (stdin) -> ok: 
+[ok] bench_stdin_bam2: bench --codec bam2 - (stdin) -> ok: 
 [ok] bench_stdin_fastq-cons: bench --codec fastq-cons - (stdin) -> ok: 
 [ok] bench_breakdown_store: bench --codec store --breakdown -> ok, breakdown_output=True: 
-[defect] bench_breakdown_bam: bench --codec bam --breakdown -> ok, breakdown_output=False: 
-[defect] bench_breakdown_vcf: bench --codec vcf --breakdown -> ok, breakdown_output=False: 
-[defect] bench_breakdown_pod5: bench --codec pod5 --breakdown -> ok, breakdown_output=False: 
+[ok] bench_breakdown_bam: bench --codec bam --breakdown -> ok, breakdown_output=True: 
+[ok] bench_breakdown_vcf: bench --codec vcf --breakdown -> ok, breakdown_output=True: 
+[ok] bench_breakdown_pod5: bench --codec pod5 --breakdown -> ok, breakdown_output=True: 
 [ok] pod5_to_ontr_dispatch: pod5-to-ontr --stride 2 --limit 1 -> ok, valid_ontr=True: 
-[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-f8ugzvdj/tiny.pod5
-[ok] auto_vcf_tiny_vcf: enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF1'
-[ok] auto_vcf_tiny_vcf_gz: enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF1'
-[defect] scm1_cli_signal-scm: enc --codec signal-scm --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM1')
-[ok] scm1_cli_signal-scm2: enc --codec signal-scm2 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM2' (expected b'SCM2')
-[ok] scm1_cli_signal-scm3: enc --codec signal-scm3 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3')
+[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-64_57an1/tiny.pod5
+[ok] auto_vcf_tiny_vcf: enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF3'
+[ok] auto_vcf_tiny_vcf_gz: enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF3'
+[ok] scm1_cli_signal-scm: enc --codec signal-scm --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3)
+[ok] scm1_cli_signal-scm2: enc --codec signal-scm2 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM2' (expected b'SCM2'; signal-scm maps to max mode SCM3)
+[ok] scm1_cli_signal-scm3: enc --codec signal-scm3 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3)
 [ok] scm1_cli_signal_scm_8m: enc --codec signal-scm --block-size 8M -> ok, magic=b'SEDG' (expected SEDG)
-[defect] gzip_fastq_codec_fastq: enc --codec fastq tiny.fastq.gz -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: truncated FASTQ record }
-[defect] gzip_fastq_codec_fastq_cons: enc --codec fastq-cons tiny.fastq.gz -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: truncated FASTQ record }
-[defect] gzip_fastq_auto: enc --codec auto tiny.fastq.gz -> ok, payload_magic=b'\x1f\x8b\x08\x00' (store/delta fallback, not FASTQ)
-[defect] auto_parquet: enc --codec auto tiny.pqt0 -> ok, payload_magic=b'PQT0' (store fallback)
-[defect] failed_enc_partial_output: failed enc (truncated ONTR 410316 B) -> clean_fail; output file exists=True size=13622 B
-[defect] pod5_header_codec_id: enc --codec pod5 container header codec byte=1 (CODEC_POD5=4; 1=SIGNAL)
-[defect] oversized_bam_record: enc oversized BAM (5MB aux) -> ok; dec -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: raw length exceeds block size }
-[defect] oversized_vcf_record: enc oversized VCF line (5MB INFO) -> ok; dec -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.Invalid { reason: raw length exceeds block size }
-[defect] pod5_single_read_34m: enc --codec pod5 single read 34M samples -> clean_fail: rc=1 stderr=ontzip: codec error: CodecError.TooLarge
-[defect] bam_encode_batch_threads_rss: 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 74.4), threads=64 -> ('ok', 175.9)
-[ok] vcf_encode_batch_threads_rss: 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 19.4), threads=64 -> ('ok', 23.3)
-[defect] table_reads_whole_input: table enc columnar on 20.9 MB PQT0 -> ok, RSS=142.4 MB (reads whole input into memory)
-[defect] bench_reads_whole_input: bench --codec store on 32 MB file -> ok, RSS=165.0 MB (reads whole input)
+[ok] gzip_fastq_codec_fastq: enc --codec fastq tiny.fastq.gz -> ok: 
+[ok] gzip_fastq_codec_fastq_cons: enc --codec fastq-cons tiny.fastq.gz -> clean_fail: rc=2 stderr=ontzip: gzip input with fastq-cons is not supported; use: gzip -dc input.fastq.gz | ontzip enc --codec fastq-cons - 
+[ok] gzip_fastq_auto: enc --codec auto gzip FASTQ (82578 B raw) -> ok, payload_magic=b'FQZ1', roundtrip=True
+[ok] auto_parquet: enc --codec auto tiny.pqt0 -> ok, container_magic=b'PQTZ', roundtrip=True
+[ok] failed_enc_partial_output: failed enc (truncated ONTR 410316 B) -> clean_fail; output file exists=False size=0 B
+[ok] pod5_header_codec_id: enc --codec pod5 container header codec byte=1 (documented intentional CODEC_SIGNAL=1; info reports pod5=True)
+[ok] oversized_bam_record: enc oversized BAM (5MB aux) -> clean_fail; dec -> not_run: 
+[ok] oversized_vcf_record: enc oversized VCF line (5MB INFO) -> clean_fail; dec -> not_run: 
+[ok] pod5_single_read_34m: enc --codec pod5 single read 34M samples -> ok: 
+[ok] bam_encode_batch_threads_rss: 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 77.1), threads=64 -> ('ok', 77.3)
+[ok] vcf_encode_batch_threads_rss: 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 29.8), threads=64 -> ('ok', 31.5)
+[ok] table_reads_whole_input: table enc columnar: 2-col 20.9 MB RSS=134.4 MB; 20-col 32.0 MB RSS=51.8 MB (streams one column at a time; RSS bounded by largest column)
+[ok] bench_reads_whole_input: bench --codec store: 32 MB RSS=160.6 MB; 64 MB RSS=163.7 MB (bounded in-flight buffers, not linear in input)
+[ok] signal_sf_stdin_pod5: dec - - on POD5 signal-sf container -> rc=0 bytes=14664 (expected 14664)
+[ok] signal_sf_stdin_ontr: dec - - on ONTR signal-sf container -> rc=0 bytes=188 (expected 188)
+[ok] signal_sf_verify: verify ONTR SF rc=0 POD5 SF rc=0
+[ok] signal_sf_recover_ontr: recover ONTR SF rc=0 roundtrip=True
+[ok] signal_sf_recover_pod5: recover POD5 SF rc=0 roundtrip=True
+[ok] signal_sf_multiblock_stdin_recover: multi-block ONTR SF (160232 B): stdin dec rc=0 recover rc=0 roundtrip=True
 [info] auto_tiny_fastq: enc --codec auto tiny FASTQ (85 B) -> ok, magic=b'@rea'
-counts: {"defect": 22, "info": 1, "ok": 10}
-wrote experiments/redteam-wave4/results/audit.json
+counts: {"info": 1, "ok": 38}
+wrote /tmp/rt-final/audit.json
+
+=== suite corrupt: ~/.local/ontzip-venv/bin/python ~/ontzip/experiments/redteam-wave4/tools/corrupt.py --bin build/ontzip --out /tmp/rt-final/corrupt.json
+
+=== suite fuzz: ~/.local/ontzip-venv/bin/python ~/ontzip/experiments/redteam-wave4/tools/fuzz_wave4.py --bin build/ontzip --out /tmp/rt-final/fuzz.json
+
+=== suite stream: ~/.local/ontzip-venv/bin/python ~/ontzip/experiments/redteam-wave4/tools/stream_test.py --bin build/ontzip --out /tmp/rt-final/stream.json
+
+=== suite cross_version: ~/.local/ontzip-venv/bin/python ~/ontzip/experiments/redteam-wave4/tools/cross_version.py --bin build/ontzip --out /tmp/rt-final/cross_version.json
+
+=== suite platform: ~/.local/ontzip-venv/bin/python ~/ontzip/experiments/redteam-wave4/tools/platform_test.py --bin build/ontzip --out /tmp/rt-final/platform.json
+
+=== suite audit: ~/.local/ontzip-venv/bin/python ~/ontzip/experiments/redteam-wave4/tools/audit_probe.py --bin build/ontzip --out /tmp/rt-final/audit.json
 
 === Wave 4 summary ===
-  corrupt: rc=0 total=8 serious=0 counts={'ok': 8}
-  fuzz: rc=0 total=9 serious=0 counts={'ok': 9}
-  stream: rc=0 total=10 serious=0 counts={'ok': 10}
-  cross_version: rc=0 total=20 serious=0 counts={'ok': 20}
-  platform: rc=0 total=12 serious=0 counts={'ok': 6, 'skipped': 6}
-  audit: rc=1 total=33 serious=22 counts={'defect': 22, 'ok': 10, 'info': 1}
-  serious_total=22
-wrote experiments/redteam-wave4/results/wave4_summary.json
-wrote experiments/redteam-wave4/results/wave4_report.md
+  corrupt: rc=0 total=14 serious=0 counts={'ok': 14}
+  fuzz: rc=0 total=19 serious=0 counts={'ok': 19}
+  stream: rc=0 total=20 serious=0 counts={'ok': 20}
+  cross_version: rc=0 total=30 serious=0 counts={'ok': 30}
+  platform: rc=0 total=24 serious=0 counts={'ok': 24}
+  audit: rc=0 total=39 serious=0 counts={'ok': 38, 'info': 1}
+  serious_total=0
+wrote /tmp/rt-final/wave4_summary.json
+wrote /tmp/rt-final/wave4_report.md
