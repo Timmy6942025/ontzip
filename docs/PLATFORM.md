@@ -9,7 +9,7 @@ access for FQZ9/FAST5/SLOW5/BLOW5 integrated 2026-12-28). Toolchain: Blood 0.0.2
 macOS arm64. The Wave 1 prototype in `experiments/platform/` is superseded; root `src/` is the
 single source of truth and the platform modules compile directly against it (no `src/`
 snapshot, no `.Path` dependency). Root gates: `blood check` ok, `blood lint` 0 findings,
-`blood test` 259/259, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 33/33,
+`blood test` 260/260, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 33/33,
 `make linux` ok (static x86-64 ELF).
 
 ## 1. What this layer is
@@ -1111,12 +1111,12 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   `--index` implies v2 + sidecar) and option validation; `tests/fast5_slow5_tests.blood`
   updates access/random_access_class and adds FAST5/SLOW5 `--index`/`get-record`/`get-read`
   checks vs `chunk_raw`/first data line and a BLOW5 random-access test on
-  `exp_1_lossless_zstd_svb_v0.2.0.blow5`. Full suite **259/259**, selftest **33/33**;
+  `exp_1_lossless_zstd_svb_v0.2.0.blow5`. Full suite **260/260**, selftest **33/33**;
   `blood check` ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux` ok.
-  Final binaries: `build/ontzip` 8,571,395 B sha256
-  `80f9fced0d1db467e365b816eeeac292026e238ab14aeb1910088ceade49ea3d`; `build/ontzip-linux`
-  8,517,160 B static x86-64 ELF sha256
-  `a93cfc13c16257bb92687e1f4c6129a5a461003db9f026bd8372ce386839837d`. Conformance/red-team/fuzz
+  Final binaries: `build/ontzip` 8,638,483 B sha256
+  `79c0de87633d1fba0fd434b477156ed739523959c149fecbad76b4b3f7f1814c`; `build/ontzip-linux`
+  8,593,320 B static x86-64 ELF sha256
+  `b756228921d603604030831dfd3fe975002757aa62002f69f32e96560a20d7cc`. Conformance/red-team/fuzz
   suites were not rerun for Wave 4B.
 - **Honest caveats**: FQZ9 v2 full gm costs +1.455% vs v1 at 1M-base chunks (subset +0.80%);
   v1 archives fall back to full decode; PAF FAST5 raw Signal bytes are not independently

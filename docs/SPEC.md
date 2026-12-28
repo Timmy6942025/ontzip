@@ -1136,12 +1136,12 @@ block tables.
   implies v2 + sidecar) and option validation; `tests/fast5_slow5_tests.blood` updates
   access/random_access_class and adds FAST5/SLOW5 `--index`/`get-record`/`get-read` checks vs
   `chunk_raw`/first data line and a BLOW5 random-access test on
-  `exp_1_lossless_zstd_svb_v0.2.0.blow5`. Full suite **259/259**, selftest **33/33**;
+  `exp_1_lossless_zstd_svb_v0.2.0.blow5`. Full suite **260/260**, selftest **33/33**;
   `blood check` ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux` ok.
-  Final binaries: `build/ontzip` 8,571,395 B sha256
-  `80f9fced0d1db467e365b816eeeac292026e238ab14aeb1910088ceade49ea3d`; `build/ontzip-linux`
-  8,517,160 B static x86-64 ELF sha256
-  `a93cfc13c16257bb92687e1f4c6129a5a461003db9f026bd8372ce386839837d`. Conformance/red-team/fuzz
+  Final binaries: `build/ontzip` 8,638,483 B sha256
+  `79c0de87633d1fba0fd434b477156ed739523959c149fecbad76b4b3f7f1814c`; `build/ontzip-linux`
+  8,593,320 B static x86-64 ELF sha256
+  `b756228921d603604030831dfd3fe975002757aa62002f69f32e96560a20d7cc`. Conformance/red-team/fuzz
   suites were not rerun for Wave 4B.
 - Honest caveats: FQZ9 v2 full gm costs +1.455% vs v1 at 1M-base chunks (subset +0.80%); v1
   archives fall back to full decode; PAF FAST5 raw Signal bytes are not independently byte-exact
@@ -1850,7 +1850,7 @@ integrated / 81,940,054 B experiment; 64M CLI 82,311,743 B; conformance `fq-cm` 
 | W2G1-BEDZ2 | bed | Wave 2G1 BEDZ v2 integration (`src/bed/codec.blood`, payload `BEDZ` v2) | 7/7 files beat gzip -9/bgzip -l 9/zstd -19: GIAB **10,745,551 B** BEDZ / 10,745,826 B ONTZ (5 blocks, -66.090% vs zstd -19, -5.236% vs v1); pileup **7,133,924 B** BEDZ / 7,134,583 B ONTZ (13 blocks, -81.561% vs zstd -19, -32.234% vs v1); draft 1,213,935 B; trf 963,064 B; calls 962 B; v4.2.1 1,214,448 B; sv_tier1 119,525 B; all SHA-256 match; 20 tests in bed_tests | complete |
 | W2G1-GATES | gates | Wave 2G1 root gates | `blood check` ok; `blood lint` 0 findings; `blood test` 242/242; `blood build -o build/ontzip` ok; `./build/ontzip selftest` 33/33; `make linux` ok (static x86-64 ELF); final binary hashes in §8/§9 | complete |
 | W2G3-FQZ9 | fastq | Wave 2G3 FQZ9 fastq-nn swap (`src/fastq/nn_codec.blood`, `src/ffi/fqz9_qual.c` + `model.h`/`featstate.h`/`rc.h`/`fqz9_model.h`, payload magic `FQZ9`, registry format_version 2) | gm **77,103,847 B** container (archive 77,103,159 B, 10 blocks, 5.0144 b/b; -5.81% vs FQZ5, -9.37% vs SPRING, -22.00% vs zstd -19; -587,794 B vs FQZ6 container); zymo **155,630,021 B** (archive 155,628,757 B, 19 blocks, 3.9190 b/b; -7.43% vs FQZ5, -15.31% vs CoLoRd; -2,456,571 B vs FQZ6); 16S **287,299,511 B** (archive 287,297,223 B, 35 blocks, 4.4838 b/b; -5.75% vs FQZ5, -7.52% vs CoLoRd; -2,977,076 B vs FQZ6); SHA-256 `417e1b94…` / `4fb5bda6…` / `d8ea3349…`; zstd model container (+3,877 / +2,379 / +5,049 B vs handoff xz); FQZ6 archives not decodable; tests 257/257, selftest 33/33 | complete |
-| W4B-RA | platform/fastq/fast5/slow5 | Wave 4B random access for FQZ9, FAST5, SLOW5/BLOW5 (`src/fastq/nn_codec.blood`, `src/platform/{api,index,info,registry,cli}.blood`, `src/ffi/{fast5_v2.h,h5scan_fast5_adapter.c}`, `src/fast5/fast5_v2.blood`, `src/signal/scm3.blood`) | FQZ9 v2 opt-in (`--random-access`/`--chunk-bases`/`--index`, default 1,048,576 bases/chunk, 48 B chunk table, shared model); full gm v2 **78,225,912 B** (archive 78,225,224 B, 10 blocks, 120 chunks, 5.0873 b/b, +1,122,065 B / +1.455% vs v1 77,103,847 B), enc 169.1 s / 1.459 MB/s, dec 174.8 s / 1.411 MB/s RSS 552,206,336 B, SHA-256 `417e1b94…` match, verify 10/10, sidecar 106,084 B (3,886 records, 21 ms), get-record 0/1000/2000/3885 908/914/906/540 ms, get-read 871 ms, get-range 954 ms, all byte-exact; subset chunk tradeoff 1M +0.80%, 2M +0.50%, 4M +0.22%, 8M +0.001%; FAST5 `.oidx` get-record/get-read raw Signal bytes (ssm1 127,844 B×3, multi 100 reads/301 chunks, PAF 4,000 reads/5 inner blocks, 93,610,396 B, sidecar 123,955 B, get-record 0/1/1234/3999 345/105/324/101 ms); SLOW5/BLOW5 `.oidx` get-record/get-read original record bytes (ssm1 255,782 B×3, test1 100 records, PAF 4,000 records/5 inner blocks, 92,604,020 B, sidecar 117,729 B, get-record 0/1/1234/3999 321/320/323/102 ms); get-range on FAST5/SLOW5 full-decodes; get-region fails cleanly; tests 259/259, selftest 33/33; `build/ontzip` 8,571,395 B sha256 `80f9fced…`, `build/ontzip-linux` 8,517,160 B sha256 `a93cfc13…` | complete |
+| W4B-RA | platform/fastq/fast5/slow5 | Wave 4B random access for FQZ9, FAST5, SLOW5/BLOW5 (`src/fastq/nn_codec.blood`, `src/platform/{api,index,info,registry,cli}.blood`, `src/ffi/{fast5_v2.h,h5scan_fast5_adapter.c}`, `src/fast5/fast5_v2.blood`, `src/signal/scm3.blood`) | FQZ9 v2 opt-in (`--random-access`/`--chunk-bases`/`--index`, default 1,048,576 bases/chunk, 48 B chunk table, shared model); full gm v2 **78,225,912 B** (archive 78,225,224 B, 10 blocks, 120 chunks, 5.0873 b/b, +1,122,065 B / +1.455% vs v1 77,103,847 B), enc 169.1 s / 1.459 MB/s, dec 174.8 s / 1.411 MB/s RSS 552,206,336 B, SHA-256 `417e1b94…` match, verify 10/10, sidecar 106,084 B (3,886 records, 21 ms), get-record 0/1000/2000/3885 908/914/906/540 ms, get-read 871 ms, get-range 954 ms, all byte-exact; subset chunk tradeoff 1M +0.80%, 2M +0.50%, 4M +0.22%, 8M +0.001%; FAST5 `.oidx` get-record/get-read raw Signal bytes (ssm1 127,844 B×3, multi 100 reads/301 chunks, PAF 4,000 reads/5 inner blocks, 93,610,396 B, sidecar 123,955 B, get-record 0/1/1234/3999 345/105/324/101 ms); SLOW5/BLOW5 `.oidx` get-record/get-read original record bytes (ssm1 255,782 B×3, test1 100 records, PAF 4,000 records/5 inner blocks, 92,604,020 B, sidecar 117,729 B, get-record 0/1/1234/3999 321/320/323/102 ms); get-range on FAST5/SLOW5 full-decodes; get-region fails cleanly; tests 260/260, selftest 33/33; `build/ontzip` 8,638,483 B sha256 `79c0de87…`, `build/ontzip-linux` 8,593,320 B sha256 `b7562289…` | complete |
 
 ## 8. Verification plan (final gates)
 
@@ -2670,12 +2670,12 @@ Wave 4B additions (random access for FQZ9, FAST5, SLOW5/BLOW5):
     v2 + sidecar) and option validation; `tests/fast5_slow5_tests.blood` updates
     access/random_access_class and adds FAST5/SLOW5 `--index`/get-record/get-read checks vs
     `chunk_raw`/first data line and a BLOW5 random-access test on
-    `exp_1_lossless_zstd_svb_v0.2.0.blow5`. Full suite **259/259**, selftest **33/33**;
+    `exp_1_lossless_zstd_svb_v0.2.0.blow5`. Full suite **260/260**, selftest **33/33**;
     `blood check` ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux`
-    ok. Final binaries: `build/ontzip` 8,571,395 B sha256
-    `80f9fced0d1db467e365b816eeeac292026e238ab14aeb1910088ceade49ea3d`; `build/ontzip-linux`
-    8,517,160 B static x86-64 ELF sha256
-    `a93cfc13c16257bb92687e1f4c6129a5a461003db9f026bd8372ce386839837d`. Conformance/red-team/fuzz
+    ok. Final binaries: `build/ontzip` 8,638,483 B sha256
+    `79c0de87633d1fba0fd434b477156ed739523959c149fecbad76b4b3f7f1814c`; `build/ontzip-linux`
+    8,593,320 B static x86-64 ELF sha256
+    `b756228921d603604030831dfd3fe975002757aa62002f69f32e96560a20d7cc`. Conformance/red-team/fuzz
     suites were not rerun for Wave 4B. Caveats: FQZ9 v2 full gm +1.455% vs v1 at 1M-base
     chunks; SF-selected random-access path (F5Z3/B5Z3 with model) unverified on a real
     SF-selected container (`ssm1`/`multi` SF did not select SF, `model_len=0`; PAF SF not

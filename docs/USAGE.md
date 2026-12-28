@@ -3,8 +3,8 @@
 Status: CLI reference for the Wave 4B ONTZ v1 implementation (2026-12-28; includes Wave 2D2
 FQZ6 superseded by Wave 2G3 FQZ9, Wave 2F FAST5/SLOW5, Wave 2G1 VCF3/CRAM v2/BEDZ v2,
 Wave 2G2 platform v2 + ONTC corpus layer, and Wave 4B random access for FQZ9/FAST5/SLOW5;
-`build/ontzip` 8,571,395 B, sha256 `80f9fced…`; `make linux` 8,517,160 B, sha256
-`a93cfc13…`). `enc`, `dec`,
+`build/ontzip` 8,638,483 B, sha256 `79c0de87…`; `make linux` 8,593,320 B, sha256
+`b7562289…`). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
 `bench-recovery`, `corpus create|info|list|extract|range|ref|verify|selftest`, `selftest`,
