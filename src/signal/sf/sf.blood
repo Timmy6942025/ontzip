@@ -1,0 +1,125 @@
+namespace ontzip.signal.sf
+
+// SF neural signal codec (codec 13): SCM3 predictor + int8 MLP + range coder.
+// FFI entry points live on the shared ScmC service so existing provide lists
+// stay unchanged.
+
+pub const SF_MODEL_FAST64: str = "src/signal/sf/models/model_fast64.sfm"
+pub const SF_MODEL_QAT384: str = "src/signal/sf/models/model_plasmid_qat384.sfm"
+pub const SF_MODEL_SS128: str = "src/signal/sf/models/model_ss_128.sfm"
+pub const SF_MODEL_CHROM128: str = "src/signal/sf/models/model_chrom_128.sfm"
+
+pub fn set_bias_mode(mode: i32) -> () needs { ontzip.signal.scm3.ScmC } {
+    let _ = ontzip.signal.scm3.ScmC.sf_set_bias_mode(mode)
+}
+
+pub fn selftest(model_path: str) -> bool needs { ontzip.signal.scm3.ScmC } {
+    provide { std.mem.Arena } {
+        let cm = std.ffi.CStr.from_str(model_path) catch { std.Malformed { .. } => return false }
+        ontzip.signal.scm3.ScmC.sf_selftest(cm) == 0
+    }
+}
+
+pub fn encode_ontr(in_path: str, model_path: str, out_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32, block_size: u32) -> i64 needs { ontzip.signal.scm3.ScmC } {
+    provide { std.mem.Arena } {
+        let ci = std.ffi.CStr.from_str(in_path) catch { std.Malformed { .. } => return -1 }
+        let cm = std.ffi.CStr.from_str(model_path) catch { std.Malformed { .. } => return -1 }
+        let co = std.ffi.CStr.from_str(out_path) catch { std.Malformed { .. } => return -1 }
+        ontzip.signal.scm3.ScmC.sf_encode_ontr(ci, cm, co, threads.to_i32(), lr_x, decay_x, bias_mode, block_size)
+    }
+}
+
+pub fn decode_ontr(in_path: str, out_path: str, threads: u64) -> i64 needs { ontzip.signal.scm3.ScmC } {
+    provide { std.mem.Arena } {
+        let ci = std.ffi.CStr.from_str(in_path) catch { std.Malformed { .. } => return -1 }
+        let co = std.ffi.CStr.from_str(out_path) catch { std.Malformed { .. } => return -1 }
+        ontzip.signal.scm3.ScmC.sf_decode_ontr(ci, co, threads.to_i32())
+    }
+}
+
+pub fn encode_pod5(in_path: str, model_path: str, out_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32, block_size: u32) -> i64 needs { ontzip.signal.scm3.ScmC } {
+    provide { std.mem.Arena } {
+        let ci = std.ffi.CStr.from_str(in_path) catch { std.Malformed { .. } => return -1 }
+        let cm = std.ffi.CStr.from_str(model_path) catch { std.Malformed { .. } => return -1 }
+        let co = std.ffi.CStr.from_str(out_path) catch { std.Malformed { .. } => return -1 }
+        ontzip.signal.scm3.ScmC.sf_encode_pod5(ci, cm, co, threads.to_i32(), lr_x, decay_x, bias_mode, block_size)
+    }
+}
+
+pub fn decode_pod5(in_path: str, out_path: str, threads: u64) -> i64 needs { ontzip.signal.scm3.ScmC } {
+    provide { std.mem.Arena } {
+        let ci = std.ffi.CStr.from_str(in_path) catch { std.Malformed { .. } => return -1 }
+        let co = std.ffi.CStr.from_str(out_path) catch { std.Malformed { .. } => return -1 }
+        ontzip.signal.scm3.ScmC.sf_decode_pod5(ci, co, threads.to_i32())
+    }
+}
+
+pub fn decode_ontr_block(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> bool needs { ontzip.signal.scm3.ScmC } {
+    if raw_len > 0xFFFF_FFFFu64 {
+        return false
+    }
+    let base = out.len()
+    out.resize(base + raw_len, 0)
+    let dst = out.slice_mut(base, base + raw_len)
+    let r = ontzip.signal.scm3.ScmC.sf_decode_ontr_block(comp, raw_len.to_u32(), mut dst)
+    if r < 0 {
+        out.resize(base, 0)
+        return false
+    }
+    true
+}
+
+pub fn last_bytes() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_bytes()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_out_bytes() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_out_bytes()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_samples() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_samples()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_rc() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_rc()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_eb() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_eb()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_model() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_model()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_meta() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_meta()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_x0() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_x0()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_enc_ms() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_enc_ms()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_dec_ms() -> u64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_dec_ms()
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn last_rss_mb() -> f64 needs { ontzip.signal.scm3.ScmC } {
+    let v = ontzip.signal.scm3.ScmC.sf_last_rss_x10()
+    if v < 0 { 0.0 } else { v.to_f64() / 10.0 }
+}

@@ -1,0 +1,294 @@
+namespace ontzip.signal.sf
+
+@derive(std.Json)
+pub struct SfInfo {
+    pub format: str
+    pub codec: str
+    pub blocks: u64
+    pub raw_bytes: u64
+    pub comp_bytes: u64
+    pub ratio: f64
+    pub model_bytes: u64
+    pub lr_x: i32
+    pub decay_x: i32
+    pub bias_mode: u8
+    pub block_size: u32
+    pub file_bytes: u64
+}
+
+@derive(std.Json)
+pub struct SfEncodeReport {
+    pub input: str
+    pub output: str
+    pub format: str
+    pub codec: str
+    pub block_size: u32
+    pub threads: u64
+    pub raw_bytes: u64
+    pub comp_bytes: u64
+    pub blocks: u64
+    pub ratio: f64
+    pub encode_ms: u64
+    pub encode_mbps: f64
+    pub model_bytes: u64
+    pub rc_bytes: u64
+    pub eb_bytes: u64
+    pub x0_bytes: u64
+}
+
+@derive(std.Json)
+pub struct SfDecodeReport {
+    pub input: str
+    pub output: str
+    pub comp_bytes: u64
+    pub raw_bytes: u64
+    pub blocks: u64
+    pub decode_ms: u64
+    pub decode_mbps: f64
+}
+
+fn unlink_path(path: str) needs { ontzip.platform.api.FsxC } {
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return }
+        let _ = ontzip.platform.api.FsxC.ontzip_unlink(p)
+    }
+}
+
+fn rename_path(from: str, to: str) -> i32 needs { ontzip.platform.api.FsxC } {
+    provide { std.mem.Arena } {
+        let a = std.ffi.CStr.from_str(from) catch { std.Malformed { .. } => return -1 }
+        let b = std.ffi.CStr.from_str(to) catch { std.Malformed { .. } => return -1 }
+        ontzip.platform.api.FsxC.ontzip_rename(a, b)
+    }
+}
+
+fn pread_exact(fd: std.os.Fd, at: u64, len: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let buf = std.bytes.Bytes.with_capacity(if len == 0 { 1 } else { len })
+    let n = std.sys.Fs.read_at(fd, at, len, mut buf)?
+    if n != len {
+        fail .Truncated
+    }
+    buf
+}
+
+pub fn detect_input_format(path: str) -> u8 needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => return ontzip.codec.FORMAT_GENERIC }
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.with_capacity(16)
+    let n = std.sys.Fs.read_at(fd, 0, 16, mut buf) catch { std.sys.IoError { .. } => return ontzip.codec.FORMAT_GENERIC }
+    if n >= 4 && buf.byte(0) == 'O' && buf.byte(1) == 'N' && buf.byte(2) == 'T' && buf.byte(3) == 'R' {
+        ontzip.codec.FORMAT_ONTR
+    } else if n >= 8 && ontzip.pod5.container.is_pod5_magic(buf.view_of()) {
+        ontzip.codec.FORMAT_POD5
+    } else {
+        ontzip.codec.FORMAT_GENERIC
+    }
+}
+
+pub fn file_is_sf(path: str) -> bool needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => return false }
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.with_capacity(16)
+    let n = std.sys.Fs.read_at(fd, 0, 16, mut buf) catch { std.sys.IoError { .. } => return false }
+    n == 16 && buf.byte(0) == 'O' && buf.byte(1) == 'N' && buf.byte(2) == 'T' && buf.byte(3) == 'Z'
+        && buf.byte(4) == 1 && buf.byte(5) == ontzip.codec.CODEC_SIGNAL_SF
+}
+
+pub fn container_format(path: str) -> u8 needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => return ontzip.codec.FORMAT_GENERIC }
+    defer std.sys.Fs.close_quiet(move fd)
+    let hb = std.bytes.Bytes.with_capacity(16)
+    let n = std.sys.Fs.read_at(fd, 0, 16, mut hb) catch { std.sys.IoError { .. } => return ontzip.codec.FORMAT_GENERIC }
+    if n != 16 {
+        return ontzip.codec.FORMAT_GENERIC
+    }
+    let hv = hb.view_of()
+    if hv[0] != 'O' || hv[1] != 'N' || hv[2] != 'T' || hv[3] != 'Z' || hv[4] != 1 || hv[5] != ontzip.codec.CODEC_SIGNAL_SF {
+        return ontzip.codec.FORMAT_GENERIC
+    }
+    let bh = std.bytes.Bytes.with_capacity(44)
+    let n2 = std.sys.Fs.read_at(fd, 16, 44, mut bh) catch { std.sys.IoError { .. } => return ontzip.codec.FORMAT_GENERIC }
+    if n2 < 44 {
+        return ontzip.codec.FORMAT_GENERIC
+    }
+    let bv = bh.view_of()
+    if bv[0] != 'O' || bv[1] != 'B' || bv[2] != 'L' || bv[3] != 'K' {
+        return ontzip.codec.FORMAT_GENERIC
+    }
+    if bv[40] == 'S' && bv[41] == 'F' && bv[42] == '0' && bv[43] == '1' {
+        return ontzip.codec.FORMAT_ONTR
+    }
+    if bv[40] == 'P' && bv[41] == '5' && bv[42] == 'M' && bv[43] == 'D' {
+        return ontzip.codec.FORMAT_POD5
+    }
+    ontzip.codec.FORMAT_GENERIC
+}
+
+pub fn info_file(path: str) -> SfInfo needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+    let file_bytes = st.len
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let hb = pread_exact(fd, 0, 16)?
+    let fh = ontzip.container.FileHeader.decode(hb.view_of())?
+    if fh.codec != ontzip.codec.CODEC_SIGNAL_SF {
+        fail .Invalid { reason: "not a signal-sf container" }
+    }
+    let pos: u64 = 16
+    let blocks: u64 = 0
+    let raw_bytes: u64 = 0
+    let comp_bytes: u64 = 0
+    let format: u8 = ontzip.codec.FORMAT_GENERIC
+    let model_bytes: u64 = 0
+    let lr_x: i32 = 0
+    let decay_x: i32 = 0
+    let bias_mode: u8 = 0
+    let first = true
+    loop {
+        if pos + 4 > file_bytes {
+            fail .Truncated
+        }
+        let magic = pread_exact(fd, pos, 4)?
+        if std.bytes.eq(magic.view_of(), ontzip.container.INDEX_MAGIC) {
+            break
+        }
+        let bh_b = pread_exact(fd, pos, 40)?
+        let bh = ontzip.container.BlockHeader.decode(bh_b.view_of())?
+        if bh.codec != ontzip.codec.CODEC_SIGNAL_SF {
+            fail .Invalid { reason: "signal-sf block codec" }
+        }
+        let cl = bh.comp_len.to_u64()
+        if pos + 40 + cl > file_bytes {
+            fail .Truncated
+        }
+        if first {
+            first = false
+            let want = if cl < 64 { cl } else { 64 }
+            let head = pread_exact(fd, pos + 40, want)?
+            let hv = head.view_of()
+            if hv.len() >= 28 && hv[0] == 'S' && hv[1] == 'F' && hv[2] == '0' && hv[3] == '1' {
+                format = ontzip.codec.FORMAT_ONTR
+                model_bytes = ontzip.container.read_u32_le(hv, 12).to_u64()
+                lr_x = ontzip.container.read_u32_le(hv, 16).to_i32()
+                decay_x = ontzip.container.read_u32_le(hv, 20).to_i32()
+                bias_mode = hv[24]
+            } else if hv.len() >= 8 && hv[0] == 'P' && hv[1] == '5' && hv[2] == 'M' && hv[3] == 'D' {
+                format = ontzip.codec.FORMAT_POD5
+            }
+        } else if format == ontzip.codec.FORMAT_POD5 && model_bytes == 0 {
+            let want = if cl < 24 { cl } else { 24 }
+            let head = pread_exact(fd, pos + 40, want)?
+            let hv = head.view_of()
+            if hv.len() >= 24 && hv[0] == 'S' && hv[1] == 'F' && hv[2] == 'M' && hv[3] == 'D' {
+                model_bytes = ontzip.container.read_u32_le(hv, 8).to_u64()
+                lr_x = ontzip.container.read_u32_le(hv, 12).to_i32()
+                decay_x = ontzip.container.read_u32_le(hv, 16).to_i32()
+                bias_mode = hv[20]
+            }
+        }
+        raw_bytes += bh.raw_len.to_u64()
+        comp_bytes += cl
+        blocks += 1
+        pos += 40 + cl
+    }
+    let ratio = if comp_bytes > 0 { raw_bytes.to_f64() / comp_bytes.to_f64() } else { 0.0 }
+    SfInfo {
+        format: ontzip.codec.format_name(format).clone(),
+        codec: "signal-sf",
+        blocks: blocks,
+        raw_bytes: raw_bytes,
+        comp_bytes: comp_bytes,
+        ratio: ratio,
+        model_bytes: model_bytes,
+        lr_x: lr_x,
+        decay_x: decay_x,
+        bias_mode: bias_mode,
+        block_size: fh.block_size,
+        file_bytes: file_bytes,
+    }
+}
+
+pub fn encode_file(input: str, model: str, output: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32, block_size: u32) -> i64 needs { std.sys.Fs, ontzip.signal.scm3.ScmC, ontzip.platform.api.FsxC } {
+    let fmt = detect_input_format(input)
+    if fmt != ontzip.codec.FORMAT_ONTR && fmt != ontzip.codec.FORMAT_POD5 {
+        return -1
+    }
+    let file_out = output != "-" && output != ""
+    let tmp = if file_out { "${output}.tmp.${std.perf.now_ns()}" } else { output.clone() }
+    let rc = if fmt == ontzip.codec.FORMAT_ONTR {
+        encode_ontr(input, model, tmp, threads, lr_x, decay_x, bias_mode, block_size)
+    } else {
+        encode_pod5(input, model, tmp, threads, lr_x, decay_x, bias_mode, block_size)
+    }
+    if rc < 0 {
+        if file_out {
+            unlink_path(tmp)
+        }
+        return -1
+    }
+    if file_out {
+        let r = rename_path(tmp, output)
+        if r != 0 {
+            unlink_path(tmp)
+            return -1
+        }
+    }
+    rc
+}
+
+pub fn decode_file(input: str, output: str, threads: u64) -> i64 needs { std.sys.Fs, ontzip.signal.scm3.ScmC, ontzip.platform.api.FsxC } {
+    let fmt = container_format(input)
+    if fmt != ontzip.codec.FORMAT_ONTR && fmt != ontzip.codec.FORMAT_POD5 {
+        return -1
+    }
+    let file_out = output != "-" && output != ""
+    let tmp = if file_out { "${output}.tmp.${std.perf.now_ns()}" } else { output.clone() }
+    let rc = if fmt == ontzip.codec.FORMAT_ONTR {
+        decode_ontr(input, tmp, threads)
+    } else {
+        decode_pod5(input, tmp, threads)
+    }
+    if rc < 0 {
+        if file_out {
+            unlink_path(tmp)
+        }
+        return -1
+    }
+    if file_out {
+        let r = rename_path(tmp, output)
+        if r != 0 {
+            unlink_path(tmp)
+            return -1
+        }
+    }
+    rc
+}
+
+pub fn files_equal(a: str, b: str) -> bool needs { std.sys.Fs } {
+    let sa = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(a)) catch { std.sys.IoError { .. } => return false }
+    let sb = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(b)) catch { std.sys.IoError { .. } => return false }
+    if sa.len != sb.len {
+        return false
+    }
+    let fa = std.sys.Fs.open(a, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => return false }
+    defer std.sys.Fs.close_quiet(move fa)
+    let fb = std.sys.Fs.open(b, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => return false }
+    defer std.sys.Fs.close_quiet(move fb)
+    let off: u64 = 0
+    let chunk: u64 = 1_048_576
+    while off < sa.len {
+        let want = if sa.len - off < chunk { sa.len - off } else { chunk }
+        let ba = std.bytes.Bytes.with_capacity(want)
+        let na = std.sys.Fs.read_at(fa, off, want, mut ba) catch { std.sys.IoError { .. } => return false }
+        let bb = std.bytes.Bytes.with_capacity(want)
+        let nb = std.sys.Fs.read_at(fb, off, want, mut bb) catch { std.sys.IoError { .. } => return false }
+        if na != want || nb != want {
+            return false
+        }
+        if !std.bytes.eq(ba.view_of(), bb.view_of()) {
+            return false
+        }
+        off += want
+    }
+    true
+}

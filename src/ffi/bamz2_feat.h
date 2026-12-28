@@ -327,10 +327,10 @@ static inline void qstate_update(QState *st, uint8_t q) {
     int base = s[t];
     int k5 = (sp2<4&&sp1<4&&sn1<4&&sn2<4) ? ((((sp2*4+sp1)*4+base)*4+sn1)*4+sn2) : 1024;
     int sp3 = t>=3?s[t-3]:4, sn3 = t+3<L?s[t+3]:4;
-    int k7 = 16384;
+    int k7 = 4096;
     if (sp3<4&&sp2<4&&sp1<4&&sn1<4&&sn2<4&&sn3<4) {
         uint64_t code = sp3; code = code*4+sp2; code = code*4+sp1; code = code*4+base; code = code*4+sn1; code = code*4+sn2; code = code*4+sn3;
-        k7 = (int)code;
+        k7 = (int)(((code * 2654435761ULL) >> 16) & 4095);
     }
     int k3 = (sp1<4&&sn1<4) ? ((sp1*4+base)*4+sn1) : 64;
     st->as5[k5] += q; st->ac5[k5]++; st->as7[k7] += q; st->ac7[k7]++;

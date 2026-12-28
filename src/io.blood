@@ -25,6 +25,9 @@ pub struct EncConfig {
     pub verify: bool,
     pub build_index: bool,
     pub json: bool,
+    pub sf_lr_x: i32,
+    pub sf_decay_x: i32,
+    pub sf_bias_mode: i32,
 }
 
 @derive(Eq)
@@ -34,6 +37,7 @@ pub struct DecConfig {
     pub output: str,
     pub ref: str,
     pub json: bool,
+    pub model: str,
 }
 
 @derive(Eq)
@@ -43,6 +47,7 @@ pub struct InfoConfig {
     pub ref: str,
     pub index: str,
     pub path: str,
+    pub model: str,
 }
 
 @derive(Eq)
@@ -50,11 +55,15 @@ pub struct BenchConfig {
     pub codec: u8,
     pub signal_mode: u8,
     pub block_size: u32,
+    pub block_size_set: bool,
     pub threads: u64,
     pub input: str,
     pub breakdown: bool,
     pub ref: str,
     pub model: str,
+    pub sf_lr_x: i32,
+    pub sf_decay_x: i32,
+    pub sf_bias_mode: i32,
 }
 
 @derive(Copy, Eq)
@@ -312,6 +321,30 @@ pub fn parse_signal_mode(s: str) -> u8 fails { UsageError } {
     m
 }
 
+pub fn parse_sf_rate(s: str, what: str) -> i32 fails { UsageError } {
+    let v = try {
+        std.num.parse_f64(s)?
+    } catch {
+        _ => { fail UsageError { msg: "invalid $what: $s" } },
+    }
+    if v < 0.0 || v > 1.0 {
+        fail UsageError { msg: "$what out of range (0..1): $s" }
+    }
+    std.f64.to_i32(std.f64.round(v * 100000.0))
+}
+
+pub fn parse_sf_bias_mode(s: str) -> i32 fails { UsageError } {
+    let v = try {
+        std.num.parse_i32(s)?
+    } catch {
+        _ => { fail UsageError { msg: "invalid --sf-bias-mode: $s" } },
+    }
+    if v < 0 || v > 16 {
+        fail UsageError { msg: "--sf-bias-mode out of range (0..16): $s" }
+    }
+    v
+}
+
 pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
     let codec: u8 = ontzip.codec.CODEC_AUTO
     let signal_mode: u8 = ontzip.codec.SIGNAL_MODE_FAST
@@ -322,11 +355,14 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
     let input: str = "-"
     let output: str = "-"
     let ref_path: str = ""
-    let model_path: str = ""
     let profile: u8 = ontzip.platform.profiles.PROFILE_NONE
     let verify = false
     let build_index = false
     let json = false
+    let model: str = ""
+    let sf_lr_x: i32 = 0
+    let sf_decay_x: i32 = 0
+    let sf_bias_mode: i32 = 0
     let pos: u64 = 0
     let i: u64 = 0
     while i < args.len() {
@@ -340,10 +376,31 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
             i += 1
         } else if a == "--model" {
             if i + 1 >= args.len() { fail UsageError { msg: "--model needs a value" } }
-            model_path = args[i + 1].clone()
+            model = args[i + 1].clone()
             i += 2
         } else if a.starts_with("--model=") {
-            model_path = a[8..].clone()
+            model = a[8..].clone()
+            i += 1
+        } else if a == "--sf-lr" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-lr needs a value" } }
+            sf_lr_x = parse_sf_rate(args[i + 1], "--sf-lr")?
+            i += 2
+        } else if a.starts_with("--sf-lr=") {
+            sf_lr_x = parse_sf_rate(a[8..], "--sf-lr")?
+            i += 1
+        } else if a == "--sf-decay" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-decay needs a value" } }
+            sf_decay_x = parse_sf_rate(args[i + 1], "--sf-decay")?
+            i += 2
+        } else if a.starts_with("--sf-decay=") {
+            sf_decay_x = parse_sf_rate(a[11..], "--sf-decay")?
+            i += 1
+        } else if a == "--sf-bias-mode" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-bias-mode needs a value" } }
+            sf_bias_mode = parse_sf_bias_mode(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--sf-bias-mode=") {
+            sf_bias_mode = parse_sf_bias_mode(a[15..])?
             i += 1
         } else if a == "--profile" {
             if i + 1 >= args.len() { fail UsageError { msg: "--profile needs a value" } }
@@ -432,8 +489,8 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
     if !block_size_set && codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
         block_size = 67_108_864
     }
-    if model_path != "" && codec != ontzip.codec.CODEC_FASTQ_NN {
-        fail UsageError { msg: "--model requires --codec fastq-nn" }
+    if model != "" && codec != ontzip.codec.CODEC_FASTQ_NN && codec != ontzip.codec.CODEC_SIGNAL_SF {
+        fail UsageError { msg: "--model requires --codec fastq-nn or signal-sf" }
     }
     EncConfig {
         codec: codec,
@@ -443,13 +500,16 @@ pub fn parse_enc_args(args: [str]) -> EncConfig fails { UsageError } {
         input: input,
         output: output,
         ref: ref_path,
-        model: model_path,
         profile: profile,
         signal_mode_set: signal_mode_set,
         block_size_set: block_size_set,
         verify: verify,
         build_index: build_index,
         json: json,
+        model: model,
+        sf_lr_x: sf_lr_x,
+        sf_decay_x: sf_decay_x,
+        sf_bias_mode: sf_bias_mode,
     }
 }
 
@@ -459,6 +519,7 @@ pub fn parse_dec_args(args: [str]) -> DecConfig fails { UsageError } {
     let output: str = "-"
     let ref_path: str = ""
     let json = false
+    let model: str = ""
     let pos: u64 = 0
     let i: u64 = 0
     while i < args.len() {
@@ -469,6 +530,13 @@ pub fn parse_dec_args(args: [str]) -> DecConfig fails { UsageError } {
             i += 2
         } else if a.starts_with("--ref=") {
             ref_path = a[6..].clone()
+            i += 1
+        } else if a == "--model" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--model needs a value" } }
+            model = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--model=") {
+            model = a[8..].clone()
             i += 1
         } else if a == "--threads" {
             if i + 1 >= args.len() { fail UsageError { msg: "--threads needs a value" } }
@@ -494,7 +562,7 @@ pub fn parse_dec_args(args: [str]) -> DecConfig fails { UsageError } {
             i += 1
         }
     }
-    DecConfig { threads: threads, input: input, output: output, ref: ref_path, json: json }
+    DecConfig { threads: threads, input: input, output: output, ref: ref_path, json: json, model: model }
 }
 
 pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
@@ -506,7 +574,10 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
     let input: str = "-"
     let breakdown = false
     let ref_path: str = ""
-    let model_path: str = ""
+    let model: str = ""
+    let sf_lr_x: i32 = 0
+    let sf_decay_x: i32 = 0
+    let sf_bias_mode: i32 = 0
     let pos: u64 = 0
     let i: u64 = 0
     while i < args.len() {
@@ -520,10 +591,31 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
             i += 1
         } else if a == "--model" {
             if i + 1 >= args.len() { fail UsageError { msg: "--model needs a value" } }
-            model_path = args[i + 1].clone()
+            model = args[i + 1].clone()
             i += 2
         } else if a.starts_with("--model=") {
-            model_path = a[8..].clone()
+            model = a[8..].clone()
+            i += 1
+        } else if a == "--sf-lr" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-lr needs a value" } }
+            sf_lr_x = parse_sf_rate(args[i + 1], "--sf-lr")?
+            i += 2
+        } else if a.starts_with("--sf-lr=") {
+            sf_lr_x = parse_sf_rate(a[8..], "--sf-lr")?
+            i += 1
+        } else if a == "--sf-decay" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-decay needs a value" } }
+            sf_decay_x = parse_sf_rate(args[i + 1], "--sf-decay")?
+            i += 2
+        } else if a.starts_with("--sf-decay=") {
+            sf_decay_x = parse_sf_rate(a[11..], "--sf-decay")?
+            i += 1
+        } else if a == "--sf-bias-mode" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--sf-bias-mode needs a value" } }
+            sf_bias_mode = parse_sf_bias_mode(args[i + 1])?
+            i += 2
+        } else if a.starts_with("--sf-bias-mode=") {
+            sf_bias_mode = parse_sf_bias_mode(a[15..])?
             i += 1
         } else if a == "--codec" {
             if i + 1 >= args.len() { fail UsageError { msg: "--codec needs a value" } }
@@ -589,10 +681,10 @@ pub fn parse_bench_args(args: [str]) -> BenchConfig fails { UsageError } {
     if !block_size_set && codec == ontzip.codec.CODEC_FASTQ && signal_mode == ontzip.codec.FASTQ_MODE_CONS {
         block_size = 67_108_864
     }
-    if model_path != "" && codec != ontzip.codec.CODEC_FASTQ_NN {
-        fail UsageError { msg: "--model requires --codec fastq-nn" }
+    if model != "" && codec != ontzip.codec.CODEC_FASTQ_NN && codec != ontzip.codec.CODEC_SIGNAL_SF {
+        fail UsageError { msg: "--model requires --codec fastq-nn or signal-sf" }
     }
-    BenchConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, threads: threads, input: input, breakdown: breakdown, ref: ref_path, model: model_path }
+    BenchConfig { codec: codec, signal_mode: signal_mode, block_size: block_size, block_size_set: block_size_set, threads: threads, input: input, breakdown: breakdown, ref: ref_path, model: model, sf_lr_x: sf_lr_x, sf_decay_x: sf_decay_x, sf_bias_mode: sf_bias_mode }
 }
 
 pub fn parse_info_args(args: [str]) -> str fails { UsageError } {
@@ -611,6 +703,7 @@ pub fn parse_info_cmd_args(args: [str]) -> InfoConfig fails { UsageError } {
     let ref_path = ""
     let index_path = ""
     let path = ""
+    let model: str = ""
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
@@ -619,6 +712,13 @@ pub fn parse_info_cmd_args(args: [str]) -> InfoConfig fails { UsageError } {
             i += 1
         } else if a == "--deep" {
             deep = true
+            i += 1
+        } else if a == "--model" {
+            if i + 1 >= args.len() { fail UsageError { msg: "--model needs a value" } }
+            model = args[i + 1].clone()
+            i += 2
+        } else if a.starts_with("--model=") {
+            model = a[8..].clone()
             i += 1
         } else if a == "--ref" {
             if i + 1 >= args.len() { fail UsageError { msg: "--ref needs a value" } }
@@ -646,7 +746,7 @@ pub fn parse_info_cmd_args(args: [str]) -> InfoConfig fails { UsageError } {
     if path == "" {
         fail UsageError { msg: "info needs a file" }
     }
-    InfoConfig { json: json, deep: deep, ref: ref_path, index: index_path, path: path }
+    InfoConfig { json: json, deep: deep, ref: ref_path, index: index_path, path: path, model: model }
 }
 
 pub fn looks_like_fastq(d: [u8]) -> bool {
@@ -3159,6 +3259,24 @@ pub fn cmd_info(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.check
 }
 
 pub fn cmd_info_cmd(cfg: InfoConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+    if cfg.path != "-" && cfg.path != "" && ontzip.signal.sf.file_is_sf(cfg.path) {
+        if cfg.deep {
+            fail UsageError { msg: "info --deep is not supported for signal-sf containers" }
+        }
+        let info = ontzip.signal.sf.info_file(cfg.path)?
+        if cfg.json {
+            std.sys.Stdio.write_out(std.json.encode(info))?
+            std.sys.Stdio.write_out("\n")?
+        } else {
+            let s = "file: ${cfg.path}\n"
+            s.push("format: ${info.format} codec: ${info.codec} (13)\n")
+            s.push("blocks: ${info.blocks} block_size: ${info.block_size}\n")
+            s.push("bytes: ${info.raw_bytes} -> ${info.comp_bytes} (${fmt_ratio(info.raw_bytes, info.comp_bytes)}x)\n")
+            s.push("model: ${info.model_bytes} bytes lr_x: ${info.lr_x} decay_x: ${info.decay_x} bias_mode: ${info.bias_mode}\n")
+            std.sys.Stdio.write_out(s)?
+        }
+        return 0
+    }
     if cfg.path == "-" || cfg.path == "" {
         if cfg.json || cfg.deep || cfg.ref != "" || cfg.index != "" {
             fail UsageError { msg: "info --json/--deep/--ref/--index need a seekable file" }
@@ -3175,7 +3293,192 @@ pub fn cmd_info_cmd(cfg: InfoConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, on
     0
 }
 
+pub fn cmd_enc_sf(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC, ontzip.platform.api.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+    if cfg.profile != ontzip.platform.profiles.PROFILE_NONE {
+        fail UsageError { msg: "--profile is not supported with --codec signal-sf" }
+    }
+    if cfg.verify || cfg.build_index {
+        fail UsageError { msg: "--verify/--index are not supported with --codec signal-sf" }
+    }
+    if cfg.model == "" {
+        fail UsageError { msg: "--codec signal-sf requires --model <path>" }
+    }
+    if cfg.input == "-" || cfg.input == "" {
+        fail UsageError { msg: "--codec signal-sf requires an input file path" }
+    }
+    let fmt = ontzip.signal.sf.detect_input_format(cfg.input)
+    if fmt != ontzip.codec.FORMAT_ONTR && fmt != ontzip.codec.FORMAT_POD5 {
+        fail UsageError { msg: "--codec signal-sf requires ONTR or POD5 input" }
+    }
+    let bs: u32 = if cfg.block_size_set { cfg.block_size } else { 0 }
+    let raw_bytes = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(cfg.input))?.len
+    let comp_bytes = ontzip.signal.sf.encode_file(cfg.input, cfg.model, cfg.output, cfg.threads, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs)
+    if comp_bytes < 0 {
+        fail ontzip.codec.CodecError.Invalid { reason: "signal-sf encode failed" }
+    }
+    let enc_ms = ontzip.signal.sf.last_enc_ms()
+    let enc_mbps = if enc_ms > 0 { raw_bytes.to_f64() / (enc_ms.to_f64() * 1000.0) } else { 0.0 }
+    let comp_u = comp_bytes.to_u64()
+    let ratio = if comp_u > 0 { raw_bytes.to_f64() / comp_u.to_f64() } else { 0.0 }
+    let model_bytes = ontzip.signal.sf.last_model()
+    let rc_bytes = ontzip.signal.sf.last_rc()
+    let eb_bytes = ontzip.signal.sf.last_eb()
+    let x0_bytes = ontzip.signal.sf.last_x0()
+    let blocks: u64 = 0
+    let actual_bs: u32 = bs
+    if cfg.output != "-" && cfg.output != "" {
+        let inf = ontzip.signal.sf.info_file(cfg.output)?
+        blocks = inf.blocks
+        actual_bs = inf.block_size
+    }
+    let rep = ontzip.signal.sf.SfEncodeReport {
+        input: cfg.input.clone(),
+        output: cfg.output.clone(),
+        format: ontzip.codec.format_name(fmt).clone(),
+        codec: "signal-sf",
+        block_size: actual_bs,
+        threads: cfg.threads,
+        raw_bytes: raw_bytes,
+        comp_bytes: comp_u,
+        blocks: blocks,
+        ratio: ratio,
+        encode_ms: enc_ms,
+        encode_mbps: enc_mbps,
+        model_bytes: model_bytes,
+        rc_bytes: rc_bytes,
+        eb_bytes: eb_bytes,
+        x0_bytes: x0_bytes,
+    }
+    let report_to_stderr = cfg.output == "-" || cfg.output == ""
+    if cfg.json {
+        let js = "${std.json.encode(rep)}\n"
+        if report_to_stderr {
+            std.sys.Stdio.eprintln(js)
+        } else {
+            std.sys.Stdio.write_out(js)?
+        }
+    } else {
+        let s = "enc: ${rep.input} -> ${rep.output}\n"
+        s.push("profile: none format: ${rep.format} codec: ${rep.codec} signal_mode: sf block_size: ${rep.block_size} threads: ${rep.threads}\n")
+        s.push("bytes: ${rep.raw_bytes} -> ${rep.comp_bytes} (${fmt_ratio(rep.raw_bytes, rep.comp_bytes)}x) blocks: ${rep.blocks}\n")
+        s.push("model: ${rep.model_bytes} rc: ${rep.rc_bytes} eb: ${rep.eb_bytes} x0: ${rep.x0_bytes}\n")
+        s.push("time: ${rep.encode_ms} ms (${fmt_mbps(rep.raw_bytes, rep.encode_ms * 1_000_000)} MB/s)\n")
+        if report_to_stderr {
+            std.sys.Stdio.eprintln(s)
+        } else {
+            std.sys.Stdio.write_out(s)?
+        }
+    }
+    0
+}
+
+pub fn cmd_dec_sf(cfg: DecConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC, ontzip.platform.api.FsxC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let inf = ontzip.signal.sf.info_file(cfg.input)?
+    let comp_bytes = inf.file_bytes
+    let blocks = inf.blocks
+    let rc = ontzip.signal.sf.decode_file(cfg.input, cfg.output, cfg.threads)
+    if rc < 0 {
+        fail ontzip.codec.CodecError.Invalid { reason: "signal-sf decode failed" }
+    }
+    let raw_bytes = ontzip.signal.sf.last_out_bytes()
+    let dec_ms = ontzip.signal.sf.last_dec_ms()
+    let dec_mbps = if dec_ms > 0 { raw_bytes.to_f64() / (dec_ms.to_f64() * 1000.0) } else { 0.0 }
+    let rep = ontzip.signal.sf.SfDecodeReport {
+        input: cfg.input.clone(),
+        output: cfg.output.clone(),
+        comp_bytes: comp_bytes,
+        raw_bytes: raw_bytes,
+        blocks: blocks,
+        decode_ms: dec_ms,
+        decode_mbps: dec_mbps,
+    }
+    let report_to_stderr = cfg.output == "-" || cfg.output == ""
+    if cfg.json {
+        let js = "${std.json.encode(rep)}\n"
+        if report_to_stderr {
+            std.sys.Stdio.eprintln(js)
+        } else {
+            std.sys.Stdio.write_out(js)?
+        }
+    } else {
+        let s = "dec: ${rep.input} -> ${rep.output}\n"
+        s.push("bytes: ${rep.comp_bytes} -> ${rep.raw_bytes} blocks: ${rep.blocks}\n")
+        s.push("time: ${rep.decode_ms} ms (${fmt_mbps(rep.raw_bytes, rep.decode_ms * 1_000_000)} MB/s)\n")
+        if report_to_stderr {
+            std.sys.Stdio.eprintln(s)
+        } else {
+            std.sys.Stdio.write_out(s)?
+        }
+    }
+    0
+}
+
+pub fn cmd_bench_sf(cfg: BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, ontzip.signal.scm3.ScmC, ontzip.platform.api.FsxC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+    if cfg.model == "" {
+        fail UsageError { msg: "--codec signal-sf requires --model <path>" }
+    }
+    if cfg.ref != "" {
+        fail UsageError { msg: "--ref is not supported with --codec signal-sf" }
+    }
+    if cfg.input == "-" || cfg.input == "" {
+        fail UsageError { msg: "--codec signal-sf bench requires an input file path" }
+    }
+    let fmt = ontzip.signal.sf.detect_input_format(cfg.input)
+    if fmt != ontzip.codec.FORMAT_ONTR && fmt != ontzip.codec.FORMAT_POD5 {
+        fail UsageError { msg: "--codec signal-sf requires ONTR or POD5 input" }
+    }
+    let bs: u32 = if cfg.block_size_set { cfg.block_size } else { 0 }
+    let td = std.test.TempDir.with_prefix("ontzip-sf-bench") catch { _ => {
+        std.sys.Stdio.eprintln("bench: temp dir failed")
+        return 1
+    } }
+    defer std.test.TempDir.close_quiet(move td)
+    let p1 = std.path.join(td.path(), "t1.ontz")
+    let p2 = std.path.join(td.path(), "t2.ontz")
+    let d1 = std.path.join(td.path(), "d1.raw")
+    let d2 = std.path.join(td.path(), "d2.raw")
+    let c1 = ontzip.signal.sf.encode_file(cfg.input, cfg.model, p1, 1, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs)
+    if c1 < 0 {
+        fail ontzip.codec.CodecError.Invalid { reason: "signal-sf bench encode failed" }
+    }
+    let enc1_ms = ontzip.signal.sf.last_enc_ms()
+    let c2 = ontzip.signal.sf.encode_file(cfg.input, cfg.model, p2, cfg.threads, cfg.sf_lr_x, cfg.sf_decay_x, cfg.sf_bias_mode, bs)
+    if c2 < 0 {
+        fail ontzip.codec.CodecError.Invalid { reason: "signal-sf bench encode failed" }
+    }
+    let enc2_ms = ontzip.signal.sf.last_enc_ms()
+    let same_container = ontzip.signal.sf.files_equal(p1, p2)
+    let r1 = ontzip.signal.sf.decode_file(p1, d1, 1)
+    let dec1_ms = ontzip.signal.sf.last_dec_ms()
+    let r2 = ontzip.signal.sf.decode_file(p2, d2, cfg.threads)
+    let dec2_ms = ontzip.signal.sf.last_dec_ms()
+    let ok1 = r1 >= 0 && ontzip.signal.sf.files_equal(d1, cfg.input)
+    let ok2 = r2 >= 0 && ontzip.signal.sf.files_equal(d2, cfg.input)
+    let inf = ontzip.signal.sf.info_file(p1)?
+    let raw_bytes = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(cfg.input))?.len
+    let comp_bytes = inf.file_bytes
+    let rt_str = if ok1 && ok2 && same_container { "OK" } else { "FAIL" }
+    let out = ""
+    out.push("bench: ${cfg.input}\n")
+    out.push("codec: signal-sf (requested)\n")
+    out.push("format: ${inf.format}\n")
+    out.push("block_size: ${inf.block_size}\n")
+    out.push("blocks: ${inf.blocks}\n")
+    out.push("raw_bytes: $raw_bytes\n")
+    out.push("container_bytes: $comp_bytes\n")
+    out.push("ratio: ${fmt_ratio(raw_bytes, comp_bytes)}x\n")
+    out.push("single_thread: enc ${fmt_mbps(raw_bytes, enc1_ms * 1_000_000)} MB/s, dec ${fmt_mbps(raw_bytes, dec1_ms * 1_000_000)} MB/s\n")
+    out.push("multi_thread (${cfg.threads}): enc ${fmt_mbps(raw_bytes, enc2_ms * 1_000_000)} MB/s, dec ${fmt_mbps(raw_bytes, dec2_ms * 1_000_000)} MB/s\n")
+    out.push("peak_rss: ${fmt_mb(std.perf.peak_rss_bytes() ?? 0)} MB\n")
+    out.push("round_trip: $rt_str (memcmp + container bytes)\n")
+    std.sys.Stdio.write_out(out)?
+    if ok1 && ok2 && same_container { 0 } else { 1 }
+}
+
 pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+    if cfg.codec == ontzip.codec.CODEC_SIGNAL_SF {
+        return cmd_enc_sf(cfg)?
+    }
     let opts = ontzip.platform.api.EncodeOptions.default()
     opts.profile = cfg.profile
     opts.codec = cfg.codec
@@ -3228,6 +3531,9 @@ pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
 }
 
 pub fn cmd_dec(cfg: DecConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+    if cfg.input != "-" && cfg.input != "" && ontzip.signal.sf.file_is_sf(cfg.input) {
+        return cmd_dec_sf(cfg)?
+    }
     let opts = ontzip.platform.api.DecodeOptions.default()
     opts.threads = cfg.threads
     opts.ref = cfg.ref.clone()
@@ -3932,7 +4238,8 @@ pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontz
     selftest_check("registry compat", ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 1) == "ok" && ontzip.platform.registry.compat(1, ontzip.codec.CODEC_CRAM, "CRAM", 3) == "ok" && ontzip.platform.registry.compat(2, 0, "", 1) == "unsupported" && ontzip.platform.registry.compat(1, 99, "", 1) == "unsupported", mut st)
     selftest_check("cram codec mapping", ontzip.codec.codec_from_name("cram") == .Some(ontzip.codec.CODEC_CRAM) && ontzip.codec.format_name(ontzip.codec.FORMAT_CRAM) == "cram" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_CRAM) == ontzip.codec.FORMAT_CRAM && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_CRAM) == ontzip.codec.CODEC_CRAM, mut st)
     selftest_check("fastq-nn codec mapping", ontzip.codec.codec_from_name("fastq-nn") == .Some(ontzip.codec.CODEC_FASTQ_NN) && ontzip.codec.codec_name(ontzip.codec.CODEC_FASTQ_NN) == "fastq-nn" && ontzip.codec.format_from_codec(ontzip.codec.CODEC_FASTQ_NN) == ontzip.codec.FORMAT_FASTQ && ontzip.codec.codec_for_format(ontzip.codec.FORMAT_FASTQ) == ontzip.codec.CODEC_FASTQ, mut st)
-    selftest_check("bamz v3 model", ontzip.bam.v2.Bamz2C.bamz2_model_len() == 564_912, mut st)
+    selftest_check("bamz v4 model", ontzip.bam.v2.Bamz2C.bamz2_model_len() == 1_134_384, mut st)
+    selftest_check("signal-sf codec mapping", ontzip.codec.codec_from_name("signal-sf") == .Some(ontzip.codec.CODEC_SIGNAL_SF) && ontzip.codec.codec_name(ontzip.codec.CODEC_SIGNAL_SF) == "signal-sf", mut st)
     let fq_raw = std.bytes.of_str("@r1\nACGT\n+\nIIII\n@r2\nTTTT\n+\nJJJJ\n@r3\nGGGG\n+\nKKKK\n")
     let fq_opts = ontzip.platform.api.EncodeOptions.default()
     fq_opts.codec = ontzip.codec.CODEC_FASTQ
@@ -4096,8 +4403,8 @@ fn peek_is_bed(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 
 pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: ontzip <command> [options]")
-    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model.bin>] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
-    std.sys.Stdio.eprintln("  dec [--threads N] [--ref <ref.fa>] [--json] [in] [out]")
+    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]")
+    std.sys.Stdio.eprintln("  dec [--threads N] [--ref <ref.fa>] [--model <model>] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  info [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>")
     std.sys.Stdio.eprintln("  verify [--json] [--ref <ref.fa>] <file>")
     std.sys.Stdio.eprintln("  profiles [--json]")
@@ -4110,7 +4417,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>]")
     std.sys.Stdio.eprintln("  recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]")
     std.sys.Stdio.eprintln("  bam2sam [in] [out] [--ref <ref.fa>]")
-    std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model.bin>] [--block-size N] [--threads N] [--breakdown] [file]")
+    std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--breakdown] [file]")
     std.sys.Stdio.eprintln("  bench-random <container> [--samples N] [--seed N] [--range-len N] [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  bench-recovery <container> [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  table enc|dec [--mode auto|columnar|fastq] [in] [out]")
@@ -4123,6 +4430,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  - fastq-nn (FQZ6) encodes whole FASTQ files with the built-in gm model or --model <model.bin>; decode needs no model file; --threads 1..4")
     std.sys.Stdio.eprintln("  - --ref is valid for FASTQ, BAM/BAM2, and CRAM encode; CRAM decode requires --ref; incompatible --codec/--ref combinations are rejected")
     std.sys.Stdio.eprintln("  - CRAM encode requires a BAM file path and --ref; CRAM input is decode-only (dec --ref); CRAM decode supports methods 0/1/2/3/5/8 (bzip2/lzma on macOS only); methods 4/6/7 and tok3 arith are not decoded")
+    std.sys.Stdio.eprintln("  - signal-sf encode requires --model <model.sfm> and ONTR or POD5 file input; decode reads the embedded model and needs no --model; --sf-lr/--sf-decay are in 0..1 and --sf-bias-mode is 0..16")
     std.sys.Stdio.eprintln("  - Parquet (PAR1) and PQT0 inputs are reported as format=parquet/pqt0 and encoded as generic bytes; use `table enc` for PQT0")
     std.sys.Stdio.eprintln("  - table rejects --threads/--ref and unknown --mode values instead of silently ignoring them")
     std.sys.Stdio.eprintln("  - info/index/get-*/bench-* need a seekable file; enc/dec/table accept stdin/stdout")
@@ -4184,6 +4492,9 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     }
     if cmd == "bench" {
         let cfg = parse_bench_args(args[1..args.len()])?
+        if cfg.codec == ontzip.codec.CODEC_SIGNAL_SF {
+            return cmd_bench_sf(cfg)?
+        }
         if cfg.codec == ontzip.codec.CODEC_CRAM {
             return ontzip.cram.stream.bench(cfg)?
         }

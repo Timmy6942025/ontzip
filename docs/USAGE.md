@@ -1,18 +1,22 @@
 # ONTZ Usage
 
-Status: CLI reference for the Wave 2D2 ONTZ v1 implementation (2026-12-28; `build/ontzip`
-6,059,219 B, sha256 `e99414f3…`; `make linux` 5,783,864 B, sha256 `2af98176…`). `enc`, `dec`,
+Status: CLI reference for the Wave 2E ONTZ v1 implementation (2026-12-28; includes Wave 2D2
+FQZ6; `build/ontzip` 6,787,459 B, sha256 `de8666ff…`; `make linux` 6,524,456 B, sha256
+`c65e4af8…`). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `recover`, `bam2sam`, `bench`, `bench-random`, `bench-recovery`,
 `selftest`, `pod5-to-ontr`, `table enc|dec`, and `--help` work; STORE, DELTA, SIGNAL (SEDG,
 SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, legacy SKAL), FASTQ (FQZ1, FQZ4 v1/v2, FQZ3, FQZ5
-`fastq-cons`/`fqz5`, FQZ6 `fastq-nn`/`fqz6`, FQZR `--ref`, legacy FQZ2), BAM (BAMZ v1 `bam`, BAMZ v3 `bam2`), native
+`fastq-cons`/`fqz5`, FQZ6 `fastq-nn`/`fqz6`, FQZR `--ref`, legacy FQZ2), BAM (BAMZ v1 `bam`, BAMZ v4 `bam2`), native
 CRAM v3.1 (`cram`), VCF (VCF2, `VCF1` magic + `VCFR` fallback), BED (BEDZ, plain or gzip/BGZF
 input), native POD5 (P5MD/P5SG/P5FB), and Parquet table (PQT1) codecs work end-to-end.
 `--codec auto` on ONTR emits SIGNAL blocks (default signal mode `fast` = dwell `SDW1`;
 `--codec signal` = max compression: `SEDG` for blocks < 24 MiB, `SCM1` for blocks >= 24 MiB),
 and `--codec auto` on FASTQ emits FASTQ blocks (`FQZ1` for blocks < 16 MiB, `FQZ4` (cm) for
-blocks >= 16 MiB on template-header inputs, `FQZ3` fallback). All signal modes share container
+blocks >= 16 MiB on template-header inputs, `FQZ3` fallback). `--codec signal-sf` (codec ID
+13) is the SF neural signal codec for ONTR/POD5 inputs (`SF01` / `P5MD`+`SFMD`+`P5SG`+`P5FB`
+payloads; model embedded in the bitstream; `enc`/`bench` require `--model <model.sfm>`).
+All signal modes share container
 codec ID `SIGNAL=1`; the block payload magic (`SKAL`, `SDW1`, `SFST`, `SLVL`, `SFSH`, `SEDG`,
 `SCM1`, `SCM2`, `SCM3`) selects the decoder. FASTQ payload magics are `FQZ1`, `FQZ4`, `FQZ3`,
 `FQZ5`, `FQZ6`, `FQZR`, and legacy `FQZ2` (decode-only). `SKAL` containers still decode; the current
@@ -20,7 +24,7 @@ CLI encoder emits `SEDG`/`SCM1` for the max mode. FQZ4 (cm) is hardened: malform
 fail cleanly with `CodecError.Invalid { reason: "fastq cm" }` (4 trap classes fixed, 6
 regression tests in `tests/fastq_cm_tests.blood`); `--codec auto` validates an ONTR prefix and
 falls back to generic DELTA/STORE on a malformed ONTR header (`auto_fake_ontr.bin` 48 -> 142 B
-delta=1, byte-exact round-trip). Root tests 227/227, selftest 29/29. Streaming `dec` uses
+delta=1, byte-exact round-trip). Root tests 231/231, selftest 30/30. Streaming `dec` uses
 hardware CRC32C (`src/checksum_hw.c`, 14.1 GB/s) when available and the perf-patched channel
 pipeline + raw-buffer pool + pure-Blood `xxh64_u2`. The Wave 2B platform layer adds profiles,
 the codec registry, `ontzip.info.v1` JSON inspection, footer/record indexes with random access,
@@ -31,9 +35,9 @@ validation (see [PLATFORM.md](PLATFORM.md)).
 ## Synopsis
 
 ```
-ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|fastq|fastq-cons|fqz5|fastq-nn|fqz6|bam|bam2|cram|vcf|bed|pod5|store|delta]
-             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model.bin>] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]
-ontzip dec   [--threads N] [--ref <ref.fa>] [--json] [in] [out]
+ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fqz5|fastq-nn|fqz6|bam|bam2|cram|vcf|bed|pod5|store|delta]
+             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]
+ontzip dec   [--threads N] [--ref <ref.fa>] [--model <model>] [--json] [in] [out]
 ontzip info  [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>
 ontzip verify [--json] [--ref <ref.fa>] <file>
 ontzip profiles [--json]
@@ -46,7 +50,7 @@ ontzip get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa
 ontzip get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>]
 ontzip recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]
 ontzip bam2sam [in] [out] [--ref <ref.fa>]
-ontzip bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model.bin>] [--block-size N] [--threads N] [--breakdown] [file]
+ontzip bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--breakdown] [file]
 ontzip bench-random <container> [--samples N] [--seed N] [--range-len N] [--ref <ref.fa>] [--json]
 ontzip bench-recovery <container> [--ref <ref.fa>] [--json]
 ontzip table enc|dec [--mode auto|columnar|fastq] [in] [out]
@@ -115,11 +119,11 @@ ontzip --help | -h | help
 - `table enc|dec [--mode auto|columnar|fastq] [in] [out]` wraps the PQT0/PQTZ table codec with
   validation and atomic output. `table` rejects `--threads`, `--ref`, and unknown `--mode`
   values (including `--mode sam`) with exit 2.
-- `selftest` runs 26 built-in checks (CRC32C/XXH64 vectors, STORE/DELTA round-trip, empty block
+- `selftest` runs 27 built-in checks (CRC32C/XXH64 vectors, STORE/DELTA round-trip, empty block
   rejection, container round-trip, corruption/truncation detection, empty container round-trip,
   BED codec round-trip, platform profiles/registry, info JSON, index/random access, recovery,
   verify, gzip streaming, table flags, bench stdin/breakdown, bam2sam, interop, oversized
-  records, CRAM codec mapping) and exits non-zero on any failure.
+  records, CRAM codec mapping, signal-sf codec mapping) and exits non-zero on any failure.
 - `pod5-to-ontr` converts a POD5 file to ONTR v1 (lossless raw-read interchange) so it can be
   encoded with `--codec signal`. `--stride N` keeps every Nth read (e.g. `--stride 4` reproduces
   `corpora/signal_subset.ontr` byte-exactly from `chrom_acc_576.pod5`); `--limit N` caps the
@@ -131,10 +135,13 @@ ontzip --help | -h | help
 | Option | Values | Default | Meaning |
 |---|---|---|---|
 | `--profile` | `fast`, `balanced`, `max`, `archive` | none (legacy defaults) | Selects a codec/mode/block-size plan per detected input format (4×6 matrix; BED handled by `resolve`). `archive` = `max` + post-encode verification + sidecar record index. Without `--profile`, `enc` keeps legacy defaults: codec `auto`, signal mode `fast`, 8 MiB blocks. CRAM is explicit-only (`--codec cram --ref`); profiles never select it. See [PLATFORM.md](PLATFORM.md). |
-| `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `fastq-nn`/`fqz6`, `bam`, `bam2`, `cram`, `vcf`, `bed`, `pod5`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, POD5 → native pod5, BAM/BGZF → BAMZ, CRAM → decode-only error, VCF → VCF2, BED/BED.gz/BGZF → BEDZ, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM1` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = explicit `SCM1`, `signal-scm2` = `SCM2`, `signal-scm3` = `SCM3` (per-block context granularity). `signal-kalman`/`signal-max` are accepted aliases for the same max mode. `fastq-cons`/`fqz5` = FQZ5 high-coverage overlap/consensus codec. `fastq-nn`/`fqz6` = FQZ6 neural-quality FASTQ codec (container codec ID 12, format ID 2, payload magic `FQZ6`; whole-file archive wrapped in STORE chunks; sequential; default built-in gm model or `--model <model.bin>`; `--threads` 1..4; decode needs no model file). `bam` = BAMZ v1 (rANS fast path, optional `--ref`), `bam2` = BAMZ v3 (learned quality model, max compression, optional `--ref`; payload version 3, v2 blocks not decodable), `cram` = native CRAM v3.1 stream (BAM file path + `--ref` required; codec ID 11, format ID 9; blocks store raw CRAM chunks; sequential), `vcf` = VCF2 (`VCF1` magic + `VCFR` fallback), `bed` = BEDZ (BED3–BED18; plain or gzip/BGZF input; codec ID 10, format ID 8), `pod5` = native POD5 container (SCM3 signal). All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
-| `--model` | path (`enc`, `bench`) | built-in gm model | FQZ6 int8 model file for `--codec fastq-nn` (`models/gm_h320c.bin`, `models/zymo_h320.bin`, `models/16s_h320.bin`). Rejected with exit 2 for other codecs. The model is embedded (zstd -19) in the archive, so `dec` needs no model file. |
+| `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-sf`/`sf`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `fastq-nn`/`fqz6`, `bam`, `bam2`, `cram`, `vcf`, `bed`, `pod5`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, POD5 → native pod5, BAM/BGZF → BAMZ, CRAM → decode-only error, VCF → VCF2, BED/BED.gz/BGZF → BEDZ, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM1` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = explicit `SCM1`, `signal-scm2` = `SCM2`, `signal-scm3` = `SCM3` (per-block context granularity), `signal-sf` = SF neural signal codec (codec ID 13; ONTR or POD5 file input; requires `--model` for encode/bench; model embedded in the bitstream so decode needs no `--model`). `signal-kalman`/`signal-max` are accepted aliases for the same max mode. `fastq-cons`/`fqz5` = FQZ5 high-coverage overlap/consensus codec. `fastq-nn`/`fqz6` = FQZ6 neural-quality FASTQ codec (container codec ID 12, format ID 2, payload magic `FQZ6`; whole-file archive wrapped in STORE chunks; sequential; default built-in gm model or `--model <model.bin>`; `--threads` 1..4; decode needs no model file). `bam` = BAMZ v1 (rANS fast path, optional `--ref`), `bam2` = BAMZ v4 (640×2 learned quality model + B4 global AUX/dedupe container, max compression, optional `--ref`; payload version 4, v3/v2 blocks not decodable), `cram` = native CRAM v3.1 stream (BAM file path + `--ref` required; codec ID 11, format ID 9; blocks store raw CRAM chunks; sequential), `vcf` = VCF2 (`VCF1` magic + `VCFR` fallback), `bed` = BEDZ (BED3–BED18; plain or gzip/BGZF input; codec ID 10, format ID 8), `pod5` = native POD5 container (SCM3 signal). All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
+| `--model` | path (`enc`, `bench`, `dec`, `info`) | built-in gm model for `fastq-nn`; none for `signal-sf` | For `--codec fastq-nn`: FQZ6 int8 model file (`models/gm_h320c.bin`, `models/zymo_h320.bin`, `models/16s_h320.bin`); rejected with exit 2 for other codecs except `signal-sf`. For `--codec signal-sf`: SF neural model file (`.sfm`) required for encode/bench, ignored by decode (the model is embedded in the bitstream) and accepted for symmetry on `dec`/`info`; bundled models `src/signal/sf/models/{model_fast64,model_plasmid_qat384,model_ss_128,model_chrom_128}.sfm`. |
+| `--sf-lr` | float 0..1 (`enc`, `bench`) | `0` | SF adaptive bias learning rate, stored in the bitstream as `lr_x100000` (e.g. `0.01` → 1000). |
+| `--sf-decay` | float 0..1 (`enc`, `bench`) | `0` | SF adaptive bias learning-rate decay, stored as `decay_x100000`. |
+| `--sf-bias-mode` | integer 0..16 (`enc`, `bench`) | `0` | SF adaptive bias grouping mode (0 = single global bias; 15 = 48 groups used with the QAT 384×3 model). |
 | `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, `scm3` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM1` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,206,151 B at 32 MiB, 56,113,986 B at 64 MiB (6.4968 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = `SCM1`, `scm2` = `SCM2` (56,092,001 B at 64M; v3 kernel dec 345 MB/s 1T / 0.40 s user, 4T 0.43 s user; bench 1T 211–302 MB/s, 4T 574–580 MB/s, load-dependent), `scm3` = `SCM3` (56,092,001 B at 64M / 56,307,718 B at 8M; v3 kernel dec 345 MB/s 1T at 64M / 0.40 s user, 256 MB/s at 8M / 0.54 s user; 4T 0.40 s / 0.52 s user; bench 1T 174–295 MB/s, 4T 678–987 MB/s, load-dependent). Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
-| `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB); BED defaults to `33554432` (32 MiB) | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`; BED blocks split at line boundaries (block 0 carries leading header lines). `--codec bed` and `--codec vcf` map the 8 MiB default to 32 MiB via `effective_block_size`; `--block-size 64M` is allowed. CRAM blocks split the CRAM stream into raw chunks of `block_size` bytes (default 8 MiB). `fastq-nn` uses `block_size` as the STORE chunk size of the FQZ6 archive (default 8 MiB). |
+| `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB); BED defaults to `33554432` (32 MiB); SF defaults to 64 MiB for ONTR and 8 MiB for POD5 | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`; BED blocks split at line boundaries (block 0 carries leading header lines). `--codec bed` and `--codec vcf` map the 8 MiB default to 32 MiB via `effective_block_size`; `--block-size 64M` is allowed. CRAM blocks split the CRAM stream into raw chunks of `block_size` bytes (default 8 MiB). `fastq-nn` uses `block_size` as the STORE chunk size of the FQZ6 archive (default 8 MiB). `--codec signal-sf` passes 0 when `--block-size` is omitted so the C encoder uses its per-format default (64 MiB ONTR, 8 MiB POD5). |
 | `--threads` | integer 1..64 | `4` | Worker threads for parallel block encode/decode. Output bytes are identical for any value except `fastq-nn` (`bench` verifies single-thread and multi-thread containers are byte-identical for the block codecs). CRAM encode is single-threaded (the flag is accepted); `table` rejects `--threads` (exit 2). `fastq-nn` clamps the quality encoder to 1..4 threads; the thread count is stored in the archive and used by decode, so different `--threads` values produce different (equally decodable) archives. |
 | `--verify` | flag (`enc`) | off | Run post-encode verification (decode every block and verify checksums) before reporting success. |
 | `--index` | flag (`enc`) or `<sidecar>` (`info`, `get-record`, `get-read`) | off / auto-detect `<file>.oidx` | `enc --index` builds the sidecar record index; on `info`/`get-*` selects an explicit sidecar path. |
@@ -201,6 +208,14 @@ Notes:
   on macOS only); archive methods 4/6/7 and tok3 arith fail cleanly with
   `unsupported block method=N` and leave no output. CRAM containers are sequential (raw CRAM
   chunks; no record-level random access).
+- `--codec signal-sf`: encode/bench require `--model <model.sfm>` and an ONTR or POD5 file
+  input (stdin is rejected with exit 2); decode reads the embedded model and needs no
+  `--model`. `--sf-lr`/`--sf-decay` are in 0..1 and `--sf-bias-mode` is 0..16 (out-of-range
+  values exit 2). `--profile`, `--verify`, `--index`, and `--ref` are rejected with
+  `--codec signal-sf` (exit 2). `info` on an SF container prints format/codec/blocks/bytes/
+  model/params (and `--json`); `info --deep` is rejected for SF containers (exit 2). SF
+  containers are ONTZ codec 13 with `SF01` (ONTR) or `P5MD`/`SFMD`/`P5SG`/`P5FB` (POD5)
+  payloads; block-level `decode_into` decodes only SF01 block 0 (model + header present).
 - `PAR1` (Parquet) and `PQT0` inputs are detected and reported as `format: parquet` / `format:
   pqt0`; generic `enc` stores their bytes as-is. Use `table enc` for PQT0 columnar compression.
 - Oversized BAM/VCF/BED/FASTQ records fail `enc` cleanly with `CodecError.TooLarge` (exit 1)
@@ -211,13 +226,13 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-28; 6,059,219 B, sha256 `e99414f3…`):
+Verified against `build/ontzip` (2026-12-28; 6,787,459 B, sha256 `de8666ff…`):
 
 | Code | Meaning | Examples |
 |---:|---|---|
 | 0 | Success | Encode/decode/bench/info/verify/profiles/codecs/index/get-*/recover/bam2sam/bench-random/bench-recovery/selftest/help completed; checksums verified |
-| 1 | Runtime, I/O, container, or codec error | Missing file (`ontzip: I/O error`), bad magic (`CodecError.BadMagic`), truncated container (`CodecError.Truncated`), checksum mismatch, malformed payload, `--codec signal` on non-ONTR input (`CodecError.Invalid { reason: bad ONTR magic }`), `info` on a footer-overflow container (`CodecError.Invalid { reason: footer length mismatch }`), `raw_len` DoS (`CodecError.Invalid { reason: raw length exceeds block size }`), corrupted SFSH rANS table (`CodecError.Invalid { reason: bad rANS freq table }`), corrupted SLVL table/metadata (`CodecError.Invalid { reason: levels length mismatch }`), corrupted SDW1 payload (`CodecError.Truncated`), corrupted FQZ4 (cm) payload (`CodecError.Invalid { reason: fastq cm }`), oversized BAM/VCF/BED/FASTQ record (`CodecError.TooLarge`), `verify` on a corrupted container (exit 1, `blocks_failed: 1`, `checksum_mismatch`) |
-| 2 | Usage error | No args, unknown command (`ontzip: unknown command: frobnicate`), unknown codec (`ontzip: unknown codec: nope`), unknown signal mode (`ontzip: unknown signal mode: bogus (expected max\|fast\|rice\|levels\|speed\|speed-rice\|edge\|scm\|scm2\|scm3)`), bad block size (`ontzip: block size out of range (1024..67108864): 100`), missing operand, unknown option, same input/output file (`ontzip: input and output are the same file: <path>`; input preserved), `table --threads`/`--ref`/`--mode sam`, gzip + `--ref`/`fastq-cons`/`fastq-nn`, `info --json/--deep/--ref/--index -`, `--ref` with incompatible codec, `--ref` with `fastq-nn`, `--model` without `fastq-nn`, `fastq-nn --index`, CRAM input passed to `enc` (`CRAM input is decode-only`), `--codec cram` without `--ref`, CRAM encode from stdin (`CRAM encode requires a BAM file path (stdin not supported)`) |
+| 1 | Runtime, I/O, container, or codec error | Missing file (`ontzip: I/O error`), bad magic (`CodecError.BadMagic`), truncated container (`CodecError.Truncated`), checksum mismatch, malformed payload, `--codec signal` on non-ONTR input (`CodecError.Invalid { reason: bad ONTR magic }`), `--codec signal-sf` with a missing/invalid model file or corrupt SF container (`CodecError.Invalid { reason: signal-sf encode/decode failed }`), `info` on a footer-overflow container (`CodecError.Invalid { reason: footer length mismatch }`), `raw_len` DoS (`CodecError.Invalid { reason: raw length exceeds block size }`), corrupted SFSH rANS table (`CodecError.Invalid { reason: bad rANS freq table }`), corrupted SLVL table/metadata (`CodecError.Invalid { reason: levels length mismatch }`), corrupted SDW1 payload (`CodecError.Truncated`), corrupted FQZ4 (cm) payload (`CodecError.Invalid { reason: fastq cm }`), oversized BAM/VCF/BED/FASTQ record (`CodecError.TooLarge`), `verify` on a corrupted container (exit 1, `blocks_failed: 1`, `checksum_mismatch`) |
+| 2 | Usage error | No args, unknown command (`ontzip: unknown command: frobnicate`), unknown codec (`ontzip: unknown codec: nope`), unknown signal mode (`ontzip: unknown signal mode: bogus (expected max\|fast\|rice\|levels\|speed\|speed-rice\|edge\|scm\|scm2\|scm3)`), bad block size (`ontzip: block size out of range (1024..67108864): 100`), missing operand, unknown option, same input/output file (`ontzip: input and output are the same file: <path>`; input preserved), `table --threads`/`--ref`/`--mode sam`, gzip + `--ref`/`fastq-cons`/`fastq-nn`, `info --json/--deep/--ref/--index -`, `--ref` with incompatible codec, `--ref` with `fastq-nn`, `--model` without `fastq-nn` or `signal-sf`, `fastq-nn --index`, CRAM input passed to `enc` (`CRAM input is decode-only`), `--codec cram` without `--ref`, CRAM encode from stdin (`CRAM encode requires a BAM file path (stdin not supported)`), `--codec signal-sf` without `--model` (`--codec signal-sf requires --model <path>`), `info --deep` on an SF container, `--profile`/`--verify`/`--index`/`--ref` with `--codec signal-sf`, SF `--sf-lr`/`--sf-decay` out of 0..1 or `--sf-bias-mode` out of 0..16 |
 | 101 | Internal trap (bug) | Bounds/overflow/assertion failure in Blood; must never occur on malformed input (fuzz-tested) |
 
 On any non-zero exit, a diagnostic is written to stderr and no unverified decoded bytes are
@@ -263,7 +278,8 @@ Fields:
 
 - `schema`: `ontzip.info.v1 (v1)`.
 - `codec`: file header codec (`auto (255)`, `store (0)`, `signal (1)`, `fastq (2)`, `delta (3)`,
-  `pod5 (4)`, `bam (5)`, `vcf (6)`, `bam2 (7)`, `bed (10)`, `cram (11)`, `fastq-nn (12)`).
+  `pod5 (4)`, `bam (5)`, `vcf (6)`, `bam2 (7)`, `bed (10)`, `cram (11)`, `fastq-nn (12)`,
+  `signal-sf (13)`).
 - `flags`: file header flags; `index: yes` when `FLAG_INDEX` (bit 0) is set.
 - `raw_bytes` / `payload_bytes`: sum of block `raw_len` / `comp_len`.
 - `ratio`: `raw_bytes / file size` (includes headers/footer).
@@ -580,13 +596,32 @@ gzip -dc corpora/wave2/zymo_gut_200k.fastq.gz | ./build/ontzip enc --codec fastq
 # Results: --ref 109,754,801 / 48,523,856 / 38,859,980 B (+2.54% / +2.32% / 0% vs old range-coded
 # 107,038,839 / 47,425,190 / 38,859,980 B, which still decode); no-ref normal 52,358,745 B
 
-# BAMZ v3 max-compression codec (--codec bam2, codec id 7; learned quality model, slow)
+# BAMZ v4 max-compression codec (--codec bam2, codec id 7; 640x2 learned quality model + B4
+# global AUX/dedupe container, slow)
 ./build/ontzip enc --codec bam2 --ref corpora/wave2/chr20.fna --threads 4 corpora/wave2/demo_tumor.bam tumor.b2.ontz
 ./build/ontzip dec --ref corpora/wave2/chr20.fna --threads 4 tumor.b2.ontz tumor.b2.dec.bam
 samtools view tumor.b2.dec.bam | shasum -a 256   # == samtools view demo_tumor.bam | shasum -a 256
-# Results (8 MiB blocks, 4T): --ref 95,011,691 / 42,775,170 / 31,324,387 B (3.3858 / 3.5248 /
-# 3.5084 b/base; -13.79% / -11.27% / -41.92% vs CRAM v3.1; ~0.9–1.3 MB/s 4T enc, ~0.9–1.5 MB/s
-# 4T dec). Payload version 3; v2 blocks (96,243,396 / 43,297,186 / 35,435,672 B) are not decodable.
+# Results (8 MiB blocks, 4T, host load 25-35): tumor 93,540,363 B (12 blocks, 3.3334 b/base,
+# -15.13% vs CRAM v3.1, -1.55% vs BAMZ v3; 1,335 s enc / 1,023 s dec under load; decoded
+# uncompressed BAM SHA-256 a1258890… matches, samtools view matches original); normal/demo
+# not rerun (handoff reference sizes 42,464,759 / 31,230,367 B).
+# Payload version 4; v2/v3 blocks are not decodable. decode_block_public decodes block 0 only
+# (blocks > 0 are stripped; bam2sam/random access on multi-block BAM2 containers fail at block > 0).
+
+# SF neural signal codec (--codec signal-sf, codec id 13; model embedded in bitstream)
+./build/ontzip enc --codec signal-sf --model src/signal/sf/models/model_ss_128.sfm --sf-lr 0.003 --threads 4 corpora/signal_subset.ontr sig_sf.ontz
+./build/ontzip dec --threads 4 sig_sf.ontz - | shasum -a 256   # b647f6ca… matches corpus
+./build/ontzip enc --codec signal-sf --model src/signal/sf/models/model_fast64.sfm --threads 4 corpora/wave2/plasmid_556.pod5 plasmid_sf.ontz
+./build/ontzip dec --threads 4 plasmid_sf.ontz plasmid_sf.pod5
+shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid_sf.pod5   # 342d303b… matches
+./build/ontzip info plasmid_sf.ontz
+./build/ontzip bench --codec signal-sf --model src/signal/sf/models/model_fast64.sfm --threads 4 tests/fixtures/pod5/tiny_vbz.pod5
+# Results (4T, host load 25-35): signal_subset 55,681,095 B = 6.4467 b/s (-6.94% vs VBZ, -0.73%
+# vs SCM3; ss_128, lr 0.003); plasmid fast64 502,598,132 B = 6.1468 b/s (-9.28% vs VBZ, -1.78%
+# vs SCM3; 92 blocks); chrom chrom_128 226,801,532 B = 6.4169 b/s (-7.34% vs VBZ, -1.10% vs
+# SCM3 64M; 74 blocks); plasmid QAT 384x3 (lr 0.010, bias 15) full-corpus run not completed
+# (tiny_vbz fixture round-trips byte-exactly; prototype 500,577,583 B). Model is embedded in the
+# bitstream: dec needs no --model; info --deep is rejected for SF containers (exit 2).
 
 # Native CRAM v3.1 (--codec cram, codec id 11, format id 9; BAM file path + --ref required)
 ./build/ontzip enc --codec cram --ref corpora/wave2/chr20.fna --threads 4 corpora/wave2/demo_tumor.bam tumor.cram.ontz
@@ -768,7 +803,7 @@ for the recipe. Runtime execution on x86-64 Linux is still unverified locally (n
 | Symptom | Cause / fix |
 |---|---|
 | `usage: ontzip <command> ...` and exit 2 | No args, unknown command/flag, or missing operand; check `ontzip --help` |
-| `ontzip: unknown codec: X` (exit 2) | `--codec` must be `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `fastq-nn`/`fqz6`, `bam`, `bam2`, `cram`, `vcf`, `bed`, `pod5`, `store`, or `delta` |
+| `ontzip: unknown codec: X` (exit 2) | `--codec` must be `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-sf`/`sf`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `fastq-nn`/`fqz6`, `bam`, `bam2`, `cram`, `vcf`, `bed`, `pod5`, `store`, or `delta` |
 | `ontzip: unknown signal mode: X (expected max\|fast\|rice\|levels\|speed\|speed-rice\|edge\|scm\|scm2\|scm3)` (exit 2) | `--signal-mode` must be `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, or `scm3` (aliases `kalman`, `dwell`) |
 | `ontzip: block size out of range (1024..67108864): X` (exit 2) | Use bytes or `K`/`M`/`G` suffix within 1024..67,108,864 |
 | `ontzip: threads out of range (1..64): X` (exit 2) | `--threads` must be 1..64 |
@@ -794,7 +829,7 @@ for the recipe. Runtime execution on x86-64 Linux is still unverified locally (n
 | `ontzip: gzip input is not supported with --ref` / `fastq-cons` / `fastq-nn` (exit 2) | Auto-decompression streams gzip FASTQ/ONTR for `fastq`/`auto`/`signal`; pipe `gzip -dc` for `--ref`, `fastq-cons`, or `fastq-nn` |
 | `ontzip: codec error: CodecError.Invalid { reason: quality byte outside model alphabet }` | `fastq-nn` quality byte is outside the selected model alphabet (gm: 34..121 plus 123; zymo/16s: 34..83); pick a matching `--model` or check the FASTQ encoding |
 | `ontzip: codec error: CodecError.Invalid { reason: fastq-nn input }` / `fastq-nn header` | `fastq-nn` requires 4-line FASTQ with UUID headers (`@<uuid36> key=value ...`), a plus line exactly `+`, non-empty sequences, and a trailing newline |
-| `ontzip: fastq-nn does not support --index` / `--ref is not supported with fastq-nn` / `--model requires --codec fastq-nn` (exit 2) | `fastq-nn` is a whole-file sequential codec: omit `--index`/`--ref`, and pass `--model` only with `--codec fastq-nn` |
+| `ontzip: fastq-nn does not support --index` / `--ref is not supported with fastq-nn` / `--model requires --codec fastq-nn or signal-sf` (exit 2) | `fastq-nn` is a whole-file sequential codec: omit `--index`/`--ref`, and pass `--model` only with `--codec fastq-nn` or `--codec signal-sf` |
 | `ontzip: codec error: CodecError.Unsupported { codec: 12 }` from `index build` | `fastq-nn` containers are sequential-only; decode the whole file instead of building a record index |
 | `ontzip: codec error: CodecError.Invalid { reason: range access not supported for fastq-nn containers; decode the whole file }` | `get-range` cannot slice a `fastq-nn` container; use `dec` |
 | `ontzip: codec error: CodecError.TooLarge` (exit 1) | A BAM/VCF/BED/FASTQ record exceeds `block_size + ONTR_EXTENSION_CAP` (4 MiB); raise `--block-size` (up to 64 MiB) or split the input. No output is left behind |

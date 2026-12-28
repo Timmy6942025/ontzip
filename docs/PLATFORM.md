@@ -1,11 +1,12 @@
 # ONTZ Platform & Ecosystem Layer (Wave 2B/2C, integrated)
 
 Status: integrated into root `src/platform/` (Wave 2B, 2026-12-28; Wave 2C BAMZ v3 + CRAM
-integrated 2026-12-28; Wave 2D2 FQZ6 `fastq-nn` integrated 2026-12-28). Toolchain: Blood 0.0.25,
+integrated 2026-12-28; Wave 2D2 FQZ6 `fastq-nn` integrated 2026-12-28; Wave 2E BAMZ v4 + SF
+neural signal integrated 2026-12-28). Toolchain: Blood 0.0.25,
 zig 0.17.1, macOS arm64. The Wave 1 prototype in `experiments/platform/` is superseded; root
 `src/` is the single source of truth and the platform modules compile directly against it (no
 `src/` snapshot, no `.Path` dependency). Root gates: `blood check` ok, `blood lint` 0 findings,
-`blood test` 227/227, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 29/29,
+`blood test` 231/231, `blood build -o build/ontzip` ok, `./build/ontzip selftest` 30/30,
 `make linux` ok.
 
 ## 1. What this layer is

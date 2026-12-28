@@ -1,6 +1,6 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-28, Wave 2C). Describes the landed ONTZ v1
+Status: final implementation reference (2026-12-28, Wave 2E). Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM codecs, streaming pipeline, memory behaviour,
 and error handling. Every number here was measured on the corpus in
 [BENCHMARKS.md](BENCHMARKS.md); the hypothesis ledger is [EXPERIMENTS.md](EXPERIMENTS.md).
@@ -11,8 +11,8 @@ ONTZ is a block-oriented lossless compressor for Oxford Nanopore data:
 
 - **Signal** — ONTR v1 raw int16 current traces (from POD5 via `pod5-to-ontr`).
 - **FASTQ** — 4-line basecalled reads.
-- **Aligned reads** — BAM (BAMZ v1 rANS fast path, BAMZ v3 learned quality model) and native
-  CRAM v3.1 (`--codec cram`, SAM output).
+- **Aligned reads** — BAM (BAMZ v1 rANS fast path, BAMZ v4 learned quality model + global
+  AUX/dedupe) and native CRAM v3.1 (`--codec cram`, SAM output).
 - **Container (ONTZ v1)** — independent blocks, per-block CRC32C + XXH64, optional index footer,
   stdin/stdout streaming with bounded in-flight memory, parallel block encode/decode.
 
@@ -38,7 +38,7 @@ corrections below supersede earlier SPEC prose.
 |---:|---:|---|---|
 | 0 | 4 | magic | `"ONTZ"` |
 | 4 | 1 | version | `1` |
-| 5 | 1 | codec | `0` STORE, `1` SIGNAL, `2` FASTQ, `3` DELTA, `4` POD5, `5` BAM, `6` VCF, `7` BAM2, `10` BED, `11` CRAM, `255` auto |
+| 5 | 1 | codec | `0` STORE, `1` SIGNAL, `2` FASTQ, `3` DELTA, `4` POD5, `5` BAM, `6` VCF, `7` BAM2, `10` BED, `11` CRAM, `13` SIGNAL_SF, `255` auto |
 | 6 | 2 | flags | bit 0 = `FLAG_INDEX` (index footer present); `enc` always writes `flags = 1` |
 | 8 | 4 | block_size | nominal raw bytes per block, `1024..67108864` (64 MiB) |
 | 12 | 4 | header_crc32c | **CRC32C of the first 12 bytes** (offsets 0..11) |
@@ -48,7 +48,7 @@ corrections below supersede earlier SPEC prose.
 | Offset | Size | Field | Notes |
 |---:|---:|---|---|
 | 0 | 4 | magic | `"OBLK"` |
-| 4 | 1 | codec | `0` STORE, `1` SIGNAL, `2` FASTQ, `3` DELTA, `4` POD5, `5` BAM, `6` VCF, `7` BAM2, `10` BED, `11` CRAM |
+| 4 | 1 | codec | `0` STORE, `1` SIGNAL, `2` FASTQ, `3` DELTA, `4` POD5, `5` BAM, `6` VCF, `7` BAM2, `10` BED, `11` CRAM, `13` SIGNAL_SF |
 | 5 | 1 | flags | bit 0 = `BLOCK_FLAG_RECORD_ALIGNED` (block ends on a record boundary) |
 | 6 | 2 | hdr_len | `40` |
 | 8 | 4 | seq | block sequence number, starting at 0 |
@@ -122,14 +122,15 @@ and `src/fastq/codec.blood` dispatch on payload magic so `dec` needs no codec fl
 | 4 | POD5 | `P5MD`, `P5SG`, `P5FB` | native `.pod5` container |
 | 5 | BAM | `BAMZ` | native BAM/SAM codec (v1 rANS fast path) |
 | 6 | VCF | `VCF1`, `VCFR` | VCF2 columnar range coder (`VCF1` magic kept) + zstd raw fallback |
-| 7 | BAM2 | `BAMZ` | BAMZ v3 learned quality model (payload version 3; v2 blocks not decodable) |
+| 7 | BAM2 | `BAMZ` | BAMZ v4 learned quality model + B4 global AUX/dedupe (payload version 4; v2/v3 blocks not decodable) |
 | 10 | BED | `BEDZ` | BEDZ native BED/BED.gz codec; format ID `FORMAT_BED = 8` |
 | 11 | CRAM | `CRAM` | native CRAM v3.1 stream (BAM -> CRAM, SAM output); format ID `FORMAT_CRAM = 9` |
 | 12 | FASTQ_NN | `FQZ6` | FQZ6 neural-quality FASTQ archive; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A); sequential |
+| 13 | SIGNAL_SF | `SF01`, `P5MD`, `SFMD`, `P5SG`, `P5FB` | SF neural signal codec (ONTR + POD5); format ID `FORMAT_GENERIC = 0` |
 
 IDs 8 and 9 are reserved codec IDs (9 is the `FORMAT_CRAM` format ID). `FileCodec = u8 where
-self <= 12 || self == 255`, `BlockCodec = u8 where self <= 12`, and `IndexEntry.decode` accepts
-codec `<= 12`; existing invalid-codec tests use 13.
+self <= 13 || self == 255`, `BlockCodec = u8 where self <= 13`, and `IndexEntry.decode` accepts
+codec `<= 13`; existing invalid-codec tests use 14.
 
 ### 3.2 Signal modes and CLI aliases
 
@@ -175,17 +176,26 @@ boundaries and block 0 carries leading header lines. gzip/BGZF input is decompre
 by the self-contained RFC 1951/1952 inflater in `src/bed/gz_ffi.c` (no zlib headers/libz) and
 stored decompressed; `dec` emits plain BED (logical lossless, not byte-identical `.bed.gz`).
 
-### 3.5 BAMZ v3 dispatch
+### 3.5 BAMZ v4 dispatch
 
-`--codec bam2` writes container/block codec ID `BAM2 = 7` and payload magic `BAMZ` version 3
-(`src/ffi/bamz2.c`, `src/ffi/bamz2_common.h`, `src/ffi/bamz2_feat.h`, `src/ffi/bamz2_model.h`
-regenerated from `model.bamq`, 564,912 B; `src/bam/v2.blood` API unchanged). Changes vs v2:
-supplementary/secondary SEQ+QUAL dedupe (MISC plan), 16-bit QUAL frequency precision,
-fixed-reference retrained model, faster `model_forward`/`qstate`, MM/ML duplicate-tag dedupe.
-Payload version bumped 2 -> 3; v2 blocks are not decodable by v3. Registry `MagicDef` BAMZ codec
-7 version 3. Root CLI 8 MiB blocks (4T): tumor 95,011,691 B (3.3858 b/base, -13.79% vs CRAM
-v3.1), normal 42,775,170 B (3.5248 b/b, -11.27%), demo 31,324,387 B (3.5084 b/b, -41.92%);
-decoded BAM SHA-256 matches raw BAM on all three.
+`--codec bam2` writes container/block codec ID `BAM2 = 7` and payload magic `BAMZ` version 4
+(`src/ffi/bamz2.c`, `src/ffi/bamz2_common.h`, `src/ffi/bamz2_bam.h`, `src/ffi/bamz2_feat.h`,
+`src/ffi/bamz2_model.h` 1,134,384 B; `src/bam/v2.blood`). BAMZ v4 adds a 640×2 int8 MLP quality
+model (111 v2fix features) and the `B4` container: `B4` + `nblocks` u32 + per block `[raw_len
+u32, comp_len u32, payload]`; block 0 payload embeds the global section after header/ref
+(`PFLAG_GLOBAL = 8`, `nblocks` in header reserved u16 at offset 6, `u32 glen` + global
+section); global section = `u32 5` + five AUX streams `[total, clen, method, bytes,
+lens[nblocks]]` + dedupe plan `[n_plan, raw_len, clen, method, bytes]` (`AUX_GLOBAL_METHOD =
+5`). Global AUX streams (MM/MD/ML/REST/STRUCT) and the cross-block SEQ/QUAL dedupe plan are
+compressed once across all blocks; the decoder post-pass reconstructs SEQ/QUAL across blocks.
+Payload version bumped 3 -> 4; v2/v3 blocks are not decodable by v4. `decode_block_public`
+decodes block 0 only; blocks > 0 are stripped and cannot be decoded standalone (`bam2sam`/
+random access on multi-block BAM2 containers fail at block > 0; platform tests use single-block
+BAMs). Root CLI 8 MiB blocks (4T, host load 25–35): tumor **93,540,363 B** (12 blocks, 3.3334
+b/base, -15.13% vs CRAM v3.1, -1.55% vs BAMZ v3; enc 1,335 s / dec 1,023 s; decoded uncompressed
+BAM SHA-256 `a1258890…` matches handoff target, `samtools view` matches original BGZF input).
+Handoff 32 MB-block reference sizes: 93,539,649 / 42,464,759 / 31,230,367 B (tumor / normal /
+demo); normal/demo not rerun on root.
 
 ### 3.6 FQZ6 dispatch
 
@@ -207,7 +217,32 @@ decoded FASTQ length); `info --deep` decodes the archive for FASTQ `records`/`ba
 `fastq_nn=0`). Results: gm 77,691,641 B (5.0526 b/b), zymo 158,086,592 B (3.9808 b/b), 16S
 290,276,587 B (4.5303 b/b).
 
-### 3.7 CRAM dispatch
+### 3.7 SF neural signal dispatch
+
+`--codec signal-sf` (alias `sf`) writes container/block codec ID `SIGNAL_SF = 13` and format ID
+`FORMAT_GENERIC = 0` (`src/signal/sf/{sf,codec,container}.blood`, C codec in
+`src/ffi/sf_{common,s2_consts,pred,feat,codec,api}.{c,h}`, models in `src/signal/sf/models/`).
+ONTR containers use `SF01` blocks (28-byte header + optional model pack + optional 16-byte ONTR
+header + 54-byte meta × n + 8-byte params × n + rc/eb/x0 length tables + streams); block 0
+carries the model and ONTR header, later blocks carry neither; default block size 64 MiB. POD5
+containers use `P5MD` block 0 (v1 raw or v2 zstd wrapper), `SFMD` model block (version 2,
+24-byte header with model_len, lr_x, decay_x, bias_mode, model pack), `P5SG` signal blocks, and
+`P5FB` fallback blocks; the P5MD blob table `reserved` u16 stores the VBZ version (0 current,
+1 legacy 1.5.0); default block size 8 MiB (raised to the P5MD metadata length when larger).
+The model is embedded in the bitstream (`dec` needs no `--model`); `enc`/`bench` require
+`--model` and accept `--sf-lr`, `--sf-decay` (0..1, stored ×100000), `--sf-bias-mode` (0..16).
+`info` prints SF metadata and `--json`; `info --deep` is rejected (exit 2). `bench --codec
+signal-sf` encodes 1T and NT, checks container byte-identity, decodes both, verifies round-trip.
+SF encode/decode require file paths (stdin rejected) and write atomically. Block-level
+`decode_into` decodes only SF01 block 0; later SF01 blocks and POD5 blocks are not
+standalone-decodable; `verify`/random access are not supported for multi-block SF containers.
+Results (4T, load 25–35): `signal_subset.ontr` ss_128 **55,681,095 B** (6.4467 b/s, -6.94% vs
+VBZ, -0.73% vs SCM3); `plasmid_556.pod5` fast64 **502,598,132 B** (6.1468 b/s, -9.28% vs VBZ,
+-1.78% vs SCM3); `chrom_acc_576.pod5` chrom_128 **226,801,532 B** (6.4169 b/s, -7.34% vs VBZ,
+-1.10% vs SCM3 64M); all SHA-256 verified. QAT 384×3 full-corpus plasmid not completed (tiny
+fixture round-trip + model selftest pass; prototype 500,577,583 B).
+
+### 3.8 CRAM dispatch
 
 `--codec cram` writes container/block codec ID `CRAM = 11`, format ID `FORMAT_CRAM = 9`, payload
 magic `CRAM` version 3, sequential. `src/cram/{cram.blood,stream.blood,cram_native.c,
@@ -376,6 +411,9 @@ Experiment: `experiments/sig-speed/`.
 | Signal D Rice experiment | 58,415,428 | 6.7632 | −2.37% | 155.2 | 279.3 | 461.7 MB |
 | FLAC 1.5.0 `-8` (specialized baseline) | 59,259,707 | 6.8610 | −0.95% | 31.4 | 185.4 | 2.7 MiB |
 | VBZ baseline | 59,830,803 | 6.927 | — | 1,023.2 | 1,119.5 | 511.3 MiB |
+| SF neural ss_128 (Wave 2E, 64M) | 55,681,095 | 6.4467 | −6.94% | 4.7 (4T) | 4.6 (4T) | — |
+| SF neural fast64 plasmid (Wave 2E, 8M) | 502,598,132 | 6.1468 | −9.28% vs VBZ | 3.1 (4T) | 2.9 (4T) | — |
+| SF neural chrom_128 chrom POD5 (Wave 2E, 8M) | 226,801,532 | 6.4169 | −7.34% vs VBZ | 2.9 (4T) | 2.5 (4T) | — |
 
 ### 4.9 Signal floor analysis and Phase 2/3 verdict
 

@@ -737,9 +737,9 @@ test "bam cli rejects truncated input" {
 
 // ---------- BAMZ v3 ----------
 
-test "bamz v3 model size and cli roundtrip" {
+test "bamz v4 model size and cli roundtrip" {
     provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
-        assert ontzip.bam.v2.Bamz2C.bamz2_model_len() == 564_912
+        assert ontzip.bam.v2.Bamz2C.bamz2_model_len() == 1_134_384
         let td = std.test.TempDir.with_prefix("ontzip-bamz3") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
         let raw = sample_bam()
@@ -757,7 +757,7 @@ test "bamz v3 model size and cli roundtrip" {
         assert bh.codec == ontzip.codec.CODEC_BAM2
         let cl = bh.comp_len.to_u64()
         let comp = enc.view_of()[56..56 + cl]
-        assert comp.len() >= 5 && comp[0] == 'B' && comp[1] == 'A' && comp[2] == 'M' && comp[3] == 'Z' && comp[4] == 3
+        assert comp.len() >= 5 && comp[0] == 'B' && comp[1] == 'A' && comp[2] == 'M' && comp[3] == 'Z' && comp[4] == 4
         let dec = ontzip.bam.v2.decode_block_public(bh, comp, ref_bam()) ?? { assert false; return }
         assert dec.raw.len() > 0 && dec.raw.len() <= raw.len()
         assert std.bytes.eq(dec.raw.view_of(), raw.view_of()[0..dec.raw.len()])
@@ -771,6 +771,6 @@ test "bamz v3 model size and cli roundtrip" {
         assert rc3 == 0
         let info_s = std.bytes.to_str(std.sys.Stdio.Capture.stdout_bytes().view_of()) ?? { "" }
         assert info_s.contains("codec: bam2 (7)")
-        assert info_s.contains("ver=3")
+        assert info_s.contains("ver=4")
     }
 }

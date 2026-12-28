@@ -1269,6 +1269,99 @@ single-run and should be read as approximate.
 - Tests: `tests/cram_tests.blood` (3 tests) + `tests/fixtures/cram/` (ref.fa, sample.bam/sam,
   default/bzip2/lzma/archive CRAM).
 
+## Wave 2E — BAMZ v4 and SF neural signal codec (2026-12-28)
+
+Measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood 0.0.25, zig 0.17.1. Root
+CLI, 4 threads, 8 MiB default blocks unless noted; host load was high (load average 25–35), so
+timings are single-run under contention and should be read as approximate.
+
+### BAMZ v4 (`--codec bam2`, codec ID 7, payload `BAMZ` version 4, `B4` container)
+
+| Corpus | Raw BAM | Bases | **ONTZ bam2 v4 (8 MiB)** | bits/base | vs CRAM v3.1 | vs BAMZ v3 | Enc s | Dec s | Decoded SHA-256 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `demo_tumor.bam` (chr20.fna) | 382,070,490 | 224,492,945 | **93,540,363** (12 blocks) | 3.3334 | **-15.13%** | **-1.55%** | 1335 | 1023 | `a1258890…` ✓ |
+| `demo_normal.bam` (chr20.fna) | 163,501,549 | 97,084,611 | not run (handoff 42,464,759) | — | — | — | — | — | `656f95f8…` |
+| `demo.bam` (demo.fasta) | 128,498,002 | 71,426,197 | not run (handoff 31,230,367) | — | — | — | — | — | `cdb6ed56…` |
+
+- BAMZ v4 adds a 640×2 int8 MLP quality model (111 v2fix features, 1,134,384 B BAMQ embedded
+  in `src/ffi/bamz2_model.h`) and the `B4` container: global AUX streams (MM/MD/ML/REST/STRUCT
+  stripped from blocks, concatenated across all blocks, compressed once with zstd -19) plus a
+  global cross-block SEQ/QUAL dedupe plan (supplementary/secondary records whose SEQ is a
+  hard-clipped substring of their primary are skipped; decoder post-pass reconstructs SEQ/QUAL
+  across blocks). `B4` = `B4` + `nblocks` u32 + per block `[raw_len u32, comp_len u32,
+  payload]`; block 0 payload embeds the global section after header/ref (`PFLAG_GLOBAL = 8`,
+  `nblocks` in header reserved u16 at offset 6, `u32 glen` + global section); global section =
+  `u32 5` + five streams `[total, clen, method, bytes, lens[nblocks]]` + plan `[n_plan, raw_len,
+  clen, method, bytes]` (`AUX_GLOBAL_METHOD = 5`). ONTZ outer container keeps codec ID 7,
+  40-byte block headers, and the `OIDX` footer (816 B overhead for 12 blocks).
+- The 32 MB-block handoff reference sizes are 93,539,649 / 42,464,759 / 31,230,367 B on
+  tumor / normal / demo; the root 8 MiB tumor container is 102 B smaller (12 vs 4 blocks; the
+  non-AUX per-block streams compress slightly differently, while the global AUX section is
+  identical). The handoff C selftest on `sample.bam` matches exactly (51,475 raw -> 11,837 B,
+  1 block); multi-block 4096/1024 block-size round-trips match. Root tumor decode: 1,023.1 s
+  (0.3734 MB/s, 4T under load) -> 382,070,490 B uncompressed BAM, SHA-256 `a1258890…` matches
+  the handoff target; `samtools view` SHA-256 `6dfe71de…` matches the original BGZF input
+  (207,601,904 B). Normal and demo were not rerun on root (handoff reference sizes and SHAs
+  above).
+- `decode_block_public` decodes block 0 (self-contained); blocks > 0 are stripped and cannot be
+  decoded standalone. This is a documented limitation: `bam2sam`/random access on multi-block
+  BAM2 containers fail at block > 0 (platform tests use single-block BAMs). BAMZ v3 payloads
+  (version 3) are not decodable by v4 (format changed).
+- Tests: `tests/bam_tests.blood` "bamz v4 model size and cli roundtrip" (model length
+  1,134,384, payload version 4, `decode_block_public`, CLI round-trip); full `bam_tests.blood`
+  14/14.
+
+### SF neural signal codec (`--codec signal-sf`, codec ID 13)
+
+| Corpus | Input B | Model | Params | **ONTZ SF B** | bits/sample | vs strongest baseline | Enc / Dec (4T, load 25–35) | Decoded SHA-256 |
+|---|---:|---|---|---:|---:|---|---|---|
+| `signal_subset.ontr` (69,097,518 samples) | 138,208,120 | `model_ss_128.sfm` (78,424 B raw / 60,249 B stored) | lr 0.003, decay 0, bias 0 | **55,681,095** (3 blocks, 64 MiB) | **6.4467** | **-6.94%** vs VBZ 59,830,803; **-6.04%** vs FLAC -8 59,259,707; **-0.73%** vs SCM3 56,092,001 | 29.7 s (4.7 MB/s) / 30.2 s (4.6 MB/s) | `b647f6ca…` ✓ |
+| `plasmid_556.pod5` (654,130,945 samples) | 556,222,416 | `model_fast64.sfm` (45,904 B raw / 37,660 B stored) | lr 0, decay 0, bias 0 | **502,598,132** (92 blocks) | **6.1468** | **-9.28%** vs VBZ 553,997,927; **-9.21%** vs FLAC -8 553,602,435; **-1.78%** vs SCM3 511,722,541 | 179.0 s (3.1 MB/s) / 192.4 s (2.9 MB/s) | `342d303b…` ✓ |
+| `chrom_acc_576.pod5` (282,753,070 samples) | 245,311,232 | `model_chrom_128.sfm` (84,216 B raw / 64,355 B stored) | lr 0.003, decay 0, bias 0 | **226,801,532** (74 blocks) | **6.4169** | **-7.34%** vs VBZ 244,780,185; **-6.50%** vs FLAC -8 242,558,776; **-1.47%** vs SCM3 8M 230,175,242; **-1.10%** vs SCM3 64M 229,329,414 | 83.3 s (2.9 MB/s) / 97.0 s (2.5 MB/s) | `98e2130d…` ✓ |
+| `plasmid_556.pod5` QAT 384×3 | 556,222,416 | `model_plasmid_qat384.sfm` (442,704 B raw / 219,001 B stored) | lr 0.010, decay 0, bias 15 | not run (tiny fixture ✓) | — | — | — | `342d303b…` (prototype) |
+
+- SF neural codec = SCM3 predictor/config selection + int8 MLP (NEON SDOT on arm64, scalar
+  fallback elsewhere) + range coder with adaptive bias. ONTR containers use ONTZ codec 13 with
+  `SF01` blocks (28-byte header + optional model pack + optional 16-byte ONTR header + 54-byte
+  meta × n + 8-byte params × n + rc/eb/x0 length tables + streams); block 0 carries the model
+  and ONTR header, later blocks carry neither; default block size 64 MiB. POD5 containers use
+  ONTZ codec 13 with `P5MD` block 0 (v1 raw or v2 zstd wrapper: `P5MD`, version 2, reserved u8,
+  reserved u16, raw_len u32, comp_len u32, zstd bytes), `SFMD` model block (version 2, 24-byte
+  header with model_len, lr_x, decay_x, bias_mode, model pack), `P5SG` signal blocks, and
+  `P5FB` fallback blocks; the P5MD blob table `reserved` u16 stores the VBZ version (0 current,
+  1 legacy 1.5.0); default block size 8 MiB (raised to the P5MD metadata length when larger,
+  e.g. 51,782,148 B on plasmid).
+- QAT 384×3 full-corpus plasmid: the root 4T encode under host load 25–35 was cancelled after
+  ~9.5 min wall / 33 CPU min (prototype 710.8 s at 8T; estimated ~38 min encode + ~35 min
+  decode at 4T under load). `tiny_vbz.pod5` with `model_plasmid_qat384.sfm`, lr 0.010, bias 15
+  round-trips byte-exactly (222,019 B container, model 219,001 B, lr_x 1000, bias_mode 15) and
+  the model selftest passes; prototype full-corpus reference: 500,577,583 B (6.12204 b/s,
+  -9.64% vs VBZ 553,997,927, -9.58% vs FLAC -8 553,602,435, -2.18% vs SCM3 511,722,541).
+- Exact size deltas vs the prototype experiment: plasmid fast64 502,598,104 -> 502,598,132 B
+  (+28 B = SFMD version-2 params +12 B and P5MD v2 wrapper +16 B); chrom 226,801,509 ->
+  226,801,532 B (+23 B); signal_subset 55,680,777 -> 55,681,095 B (+318 B = ONTZ framing for
+  3 blocks + SF01 header/model params/ONTR header). The QAT 384×3 prototype size was
+  500,577,583 B (expected root ~500,577,611 B with the same +28 B).
+- Model is embedded in the bitstream: `dec` needs no `--model`; `enc`/`bench` require
+  `--model <path>` and accept `--sf-lr F`, `--sf-decay F` (0..1, stored ×100000), and
+  `--sf-bias-mode N` (0..16). `info` prints format/codec/blocks/bytes/model/params and
+  `--json`; `info --deep` is rejected for SF containers (exit 2). `bench --codec signal-sf`
+  encodes with 1 and N threads, checks container byte-identity, decodes both, and verifies
+  round-trip. SF encode/decode require file paths (stdin rejected) and write file outputs
+  atomically (temp sibling + rename).
+- POD5 SF fixes over the prototype: zero-row reads no longer consume a blob, uncompressed
+  (`kind=1`) blobs are neural-coded and emitted raw, legacy VBZ blobs recompress with the
+  legacy 1.5.0 path, and `read_sigma` handles zero-sample reads. All four POD5 fixtures
+  (`tiny_vbz`, `tiny_fallback`, `tiny_uncompressed`, `tiny_legacy`) round-trip byte-exactly.
+- Limitations: block-level `codec.decode_into` decodes only SF01 block 0 (model + header
+  present); later SF01 blocks and POD5 blocks are not standalone-decodable; `verify`/random
+  access are not supported for multi-block SF containers; `info` `raw_bytes` for POD5 SF
+  containers is the sum of block raw lengths (P5MD + P5FB + SFMD + P5SG), not the original
+  POD5 file size.
+- Tests: `tests/sf_tests.blood` (4 tests: codec mapping + model selftest, ONTR CLI round-trip
+  with model/multi-block/lr-decay-bias/block decode/model-missing/corruption, POD5 CLI
+  round-trip on all four fixtures, bench/model/flag checks).
+
 ## Notes
 
 - MB/s = raw input bytes / wall seconds (decimal MB); single thread unless noted (1T/4T/8T).

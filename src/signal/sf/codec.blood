@@ -1,0 +1,17 @@
+namespace ontzip.signal.sf
+
+/// Block-level decode for codec 13 (SF01 block 0, which carries model + header).
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.signal.scm3.ScmC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 28 {
+        fail .Truncated
+    }
+    if comp[0] != 'S' || comp[1] != 'F' || comp[2] != '0' || comp[3] != '1' {
+        fail .BadMagic
+    }
+    if comp[4] != 1 {
+        fail .BadVersion { version: comp[4] }
+    }
+    if !decode_ontr_block(comp, raw_len, mut out) {
+        fail .Invalid { reason: "signal-sf block decode failed" }
+    }
+}

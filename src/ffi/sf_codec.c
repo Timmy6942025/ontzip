@@ -1,0 +1,775 @@
+#pragma STDC FP_CONTRACT OFF
+// Signal frontier neural codec prototype: SCM3 predictor + int8 MLP (NEON SDOT) + range coder.
+#include "sf_feat.h"
+#include <pthread.h>
+#include <time.h>
+#include <sys/resource.h>
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
+
+#define TOT 16384
+#define MAX_THREADS 16
+static float g_lr = 0.0f;
+static float g_decay = 0.0f;
+static float g_inv_temp = 1.0f;
+static int g_bias_mode = 0;
+static int g_ngroups = 1;
+static inline int bias_group_of(int mode, uint32_t ctx, uint32_t psym) {
+    uint32_t s2 = ctx & 1, pv = (ctx >> 1) & 1, pab = (ctx >> 2) % 5;
+    uint32_t lvb = ((ctx >> 2) / 5) % 6, agb = ctx / 60;
+    switch (mode) {
+        case 0: return 0;
+        case 1: return (int)lvb;
+        case 2: return (int)agb;
+        case 3: return (int)(agb * 6 + lvb);
+        case 4: return (int)psym;
+        case 5: return (int)(lvb * 144 + psym);
+        case 6: return (int)((pab * 2 + pv) * 2 + s2);
+        case 7: return (int)((agb * 6 + lvb) * 144 + psym);
+        case 8: return (int)(lvb * 2 + pv);
+        case 9: return (int)(lvb * 2 + s2);
+        case 10: return (int)(lvb * 5 + pab);
+        case 11: return (int)((lvb * 2 + pv) * 2 + s2);
+        case 12: return (int)(lvb * 3 + (agb < 4 ? 0 : (agb < 6 ? 1 : 2)));
+        case 13: return (int)(lvb * 5 + pab) * 2 + pv;
+        case 14: return (int)(lvb * 4 + (agb < 2 ? 0 : (agb < 4 ? 1 : (agb < 6 ? 2 : 3))));
+        case 15: return (int)((lvb * 4 + (agb < 2 ? 0 : (agb < 4 ? 1 : (agb < 6 ? 2 : 3)))) * 2 + pv);
+        case 16: return (int)(lvb * 6 + (agb < 1 ? 0 : (agb < 2 ? 1 : (agb < 4 ? 2 : (agb < 6 ? 3 : (agb < 8 ? 4 : 5))))));
+        default: return 0;
+    }
+}
+void sf_set_bias_mode(int mode) {
+    g_bias_mode = mode;
+    switch (mode) { case 0: g_ngroups = 1; break; case 1: g_ngroups = 6; break; case 2: g_ngroups = 9; break; case 3: g_ngroups = 54; break; case 4: g_ngroups = 144; break; case 5: g_ngroups = 864; break; case 6: g_ngroups = 20; break; case 7: g_ngroups = 7776; break; case 8: g_ngroups = 12; break; case 9: g_ngroups = 12; break; case 10: g_ngroups = 30; break; case 11: g_ngroups = 24; break; case 12: g_ngroups = 18; break; case 13: g_ngroups = 60; break; case 14: g_ngroups = 24; break; case 15: g_ngroups = 48; break; case 16: g_ngroups = 36; break; default: g_ngroups = 1; }
+}
+
+// ---------------- range coder (LZMA-style) ----------------
+typedef struct { uint64_t low; uint32_t range; uint8_t cache; uint64_t cache_size; uint8_t *out; size_t len, cap; } RCEnc;
+static void rc_put(RCEnc *rc, uint8_t b) {
+    if (rc->len >= rc->cap) { rc->cap = rc->cap ? rc->cap * 2 : (1 << 20); rc->out = realloc(rc->out, rc->cap); }
+    rc->out[rc->len++] = b;
+}
+static void rc_shift_low(RCEnc *rc) {
+    if ((uint32_t)(rc->low >> 32) != 0 || (uint32_t)rc->low < 0xFF000000U) {
+        uint8_t temp = rc->cache;
+        do { rc_put(rc, (uint8_t)(temp + (uint8_t)(rc->low >> 32))); temp = 0xFF; } while (--rc->cache_size != 0);
+        rc->cache = (uint8_t)((uint32_t)rc->low >> 24);
+    }
+    rc->cache_size++;
+    rc->low = (uint32_t)rc->low << 8;
+}
+static void rc_enc_init(RCEnc *rc) { rc->low = 0; rc->range = 0xFFFFFFFFU; rc->cache = 0; rc->cache_size = 1; rc->out = NULL; rc->len = 0; rc->cap = 0; }
+static inline void rc_enc_sym(RCEnc *rc, uint32_t cum, uint32_t freq) {
+    rc->range /= TOT;
+    rc->low += (uint64_t)cum * rc->range;
+    rc->range *= freq;
+    while (rc->range < (1U << 24)) { rc->range <<= 8; rc_shift_low(rc); }
+}
+static void rc_enc_flush(RCEnc *rc) { for (int i = 0; i < 5; i++) rc_shift_low(rc); }
+
+typedef struct { const uint8_t *in; size_t len, pos; uint32_t range, code; } RCDec;
+static inline uint8_t rc_get(RCDec *rc) { return rc->pos < rc->len ? rc->in[rc->pos++] : 0; }
+static void rc_dec_init(RCDec *rc, const uint8_t *in, size_t len) {
+    rc->in = in; rc->len = len; rc->pos = 0; rc->range = 0xFFFFFFFFU; rc->code = 0;
+    for (int i = 0; i < 5; i++) rc->code = (rc->code << 8) | rc_get(rc);
+}
+static inline uint32_t rc_dec_getfreq(RCDec *rc) { rc->range /= TOT; return rc->code / rc->range; }
+static inline void rc_dec_update(RCDec *rc, uint32_t cum, uint32_t freq) {
+    rc->code -= cum * rc->range;
+    rc->range *= freq;
+    while (rc->range < (1U << 24)) { rc->code = (rc->code << 8) | rc_get(rc); rc->range <<= 8; }
+}
+static inline void rc_enc_bit(RCEnc *rc, uint32_t p0, uint32_t bit) {
+    uint32_t bound = (rc->range >> 12) * p0;
+    if (bit == 0) rc->range = bound;
+    else { rc->low += bound; rc->range -= bound; }
+    while (rc->range < (1U << 24)) { rc->range <<= 8; rc_shift_low(rc); }
+}
+static inline uint32_t rc_dec_bit(RCDec *rc, uint32_t p0) {
+    uint32_t bound = (rc->range >> 12) * p0;
+    uint32_t bit;
+    if (rc->code < bound) { rc->range = bound; bit = 0; }
+    else { rc->code -= bound; rc->range -= bound; bit = 1; }
+    while (rc->range < (1U << 24)) { rc->code = (rc->code << 8) | rc_get(rc); rc->range <<= 8; }
+    return bit;
+}
+
+// ---------------- bit writer/reader for extra bits ----------------
+typedef struct { uint64_t acc; int n; uint8_t *out; size_t len, cap; } BitW;
+static void bw_put(BitW *w, uint32_t val, int bits) {
+    w->acc |= ((uint64_t)val & ((1ULL << bits) - 1)) << w->n;
+    w->n += bits;
+    while (w->n >= 8) {
+        if (w->len >= w->cap) { w->cap = w->cap ? w->cap * 2 : (1 << 20); w->out = realloc(w->out, w->cap); }
+        w->out[w->len++] = (uint8_t)(w->acc & 255);
+        w->acc >>= 8; w->n -= 8;
+    }
+}
+static void bw_flush(BitW *w) { if (w->n > 0) { if (w->len >= w->cap) { w->cap = w->cap ? w->cap * 2 : (1 << 20); w->out = realloc(w->out, w->cap); } w->out[w->len++] = (uint8_t)(w->acc & 255); w->acc = 0; w->n = 0; } }
+typedef struct { const uint8_t *in; size_t len, pos; uint64_t acc; int n; } BitR;
+static inline uint32_t br_get(BitR *r, int bits) {
+    while (r->n < bits) { r->acc |= (uint64_t)(r->pos < r->len ? r->in[r->pos++] : 0) << r->n; r->n += 8; }
+    uint32_t v = (uint32_t)(r->acc & ((1ULL << bits) - 1));
+    r->acc >>= bits; r->n -= bits;
+    return v;
+}
+
+// ---------------- model ----------------
+typedef struct {
+    uint32_t nf, edim, pdim, rdim, h1, h2, h3, nsym, nctx, nrid, rank, nin, nin_pad, h1_pad, h2_pad, h3_pad, hlast_pad;
+    int8_t *W1q; int64_t *mult1, *bias1; float *sw1, *sb1;
+    int8_t *W2q; int64_t *mult2, *bias2; float *sw2, *sb2;
+    int8_t *W3q; int64_t *mult3, *bias3; float *sw3, *sb3;
+    int8_t *Woutq; float *sw_out, *b_out;
+    int8_t *Eq, *Pq, *Rq;
+    float *s_in;
+    int8_t *Vq, *Uq, *cq;
+    float *s_ad, *sc;
+    uint8_t *raw; size_t raw_len;
+} Model;
+
+static int model_load_mem(Model *m, const uint8_t *data, size_t n) {
+    memset(m, 0, sizeof(*m));
+    m->raw = malloc(n); m->raw_len = n;
+    memcpy(m->raw, data, n);
+    uint8_t *p = m->raw;
+    if (n < 40) return -1;
+    int ver = 0;
+    if (memcmp(p, "SFM3", 4) == 0) ver = 3;
+    else if (memcmp(p, "SFM2", 4) == 0) ver = 2;
+    else if (memcmp(p, "SFM1", 4) == 0) ver = 1;
+    else return -1;
+    p += 4;
+    uint32_t hdr[11];
+    if (ver == 3) { memcpy(hdr, p, 44); p += 44; }
+    else if (ver == 2) { memcpy(hdr, p, 40); p += 40; }
+    else { memcpy(hdr, p, 36); p += 36; }
+    if (ver >= 2) {
+        m->nf = hdr[0]; m->edim = hdr[1]; m->pdim = hdr[2]; m->rdim = hdr[3];
+        m->h1 = hdr[4]; m->h2 = hdr[5]; m->h3 = hdr[6];
+        m->nsym = hdr[7]; m->nctx = hdr[8]; m->nrid = hdr[9];
+        m->rank = ver == 3 ? hdr[10] : 0;
+    } else {
+        m->nf = hdr[0]; m->edim = hdr[1]; m->pdim = hdr[2]; m->rdim = hdr[3];
+        m->h1 = hdr[4]; m->h2 = hdr[5]; m->h3 = 0;
+        m->nsym = hdr[6]; m->nctx = hdr[7]; m->nrid = hdr[8];
+        m->rank = 0;
+    }
+    m->nin = m->nf + m->edim + m->pdim + m->rdim;
+    m->nin_pad = (m->nin + 15) & ~15u;
+    m->h1_pad = (m->h1 + 15) & ~15u;
+    m->h2_pad = (m->h2 + 15) & ~15u;
+    m->h3_pad = (m->h3 + 15) & ~15u;
+    m->hlast_pad = m->h3 > 0 ? m->h3_pad : m->h2_pad;
+    int8_t *W1r = (int8_t *)p; p += (size_t)m->h1 * m->nin;
+    int64_t *mult1r = (int64_t *)p; p += 8 * m->h1;
+    int64_t *bias1r = (int64_t *)p; p += 8 * m->h1;
+    int8_t *W2r = (int8_t *)p; p += (size_t)m->h2 * m->h1;
+    int64_t *mult2r = (int64_t *)p; p += 8 * m->h2;
+    int64_t *bias2r = (int64_t *)p; p += 8 * m->h2;
+    int8_t *W3r = NULL; int64_t *mult3r = NULL, *bias3r = NULL;
+    if (m->h3 > 0) {
+        W3r = (int8_t *)p; p += (size_t)m->h3 * m->h2;
+        mult3r = (int64_t *)p; p += 8 * m->h3;
+        bias3r = (int64_t *)p; p += 8 * m->h3;
+    }
+    uint32_t hlast = m->h3 > 0 ? m->h3 : m->h2;
+    int8_t *Woutr = (int8_t *)p; p += (size_t)m->nsym * hlast;
+    float *swr = (float *)p; p += 4 * m->nsym;
+    float *br = (float *)p; p += 4 * m->nsym;
+    int8_t *Er = (int8_t *)p; p += (size_t)m->nctx * m->edim;
+    int8_t *Pr = (int8_t *)p; p += (size_t)m->nsym * m->pdim;
+    int8_t *Rr = (int8_t *)p; p += (size_t)m->nrid * m->rdim;
+    float *sinr = (float *)p; p += 4 * m->nin;
+    m->W1q = calloc((size_t)m->h1 * m->nin_pad, 1);
+    for (uint32_t r = 0; r < m->h1; r++) memcpy(m->W1q + (size_t)r * m->nin_pad, W1r + (size_t)r * m->nin, m->nin);
+    m->W2q = calloc((size_t)m->h2 * m->h1_pad, 1);
+    for (uint32_t r = 0; r < m->h2; r++) memcpy(m->W2q + (size_t)r * m->h1_pad, W2r + (size_t)r * m->h1, m->h1);
+    if (m->h3 > 0) {
+        m->W3q = calloc((size_t)m->h3 * m->h2_pad, 1);
+        for (uint32_t r = 0; r < m->h3; r++) memcpy(m->W3q + (size_t)r * m->h2_pad, W3r + (size_t)r * m->h2, m->h2);
+        m->mult3 = malloc(8 * m->h3); memcpy(m->mult3, mult3r, 8 * m->h3);
+        m->bias3 = malloc(8 * m->h3); memcpy(m->bias3, bias3r, 8 * m->h3);
+    }
+    m->Woutq = calloc((size_t)m->nsym * (hlast + 15 & ~15u), 1);
+    uint32_t hlast_pad = (hlast + 15) & ~15u;
+    for (uint32_t r = 0; r < m->nsym; r++) memcpy(m->Woutq + (size_t)r * hlast_pad, Woutr + (size_t)r * hlast, hlast);
+    m->mult1 = malloc(8 * m->h1); memcpy(m->mult1, mult1r, 8 * m->h1);
+    m->bias1 = malloc(8 * m->h1); memcpy(m->bias1, bias1r, 8 * m->h1);
+    m->mult2 = malloc(8 * m->h2); memcpy(m->mult2, mult2r, 8 * m->h2);
+    m->bias2 = malloc(8 * m->h2); memcpy(m->bias2, bias2r, 8 * m->h2);
+    m->sw1 = malloc(4 * m->h1); m->sb1 = malloc(4 * m->h1);
+    for (uint32_t r = 0; r < m->h1; r++) { m->sw1[r] = (float)m->mult1[r] / 65536.0f; m->sb1[r] = (float)m->bias1[r] / 65536.0f; }
+    m->sw2 = malloc(4 * m->h2); m->sb2 = malloc(4 * m->h2);
+    for (uint32_t r = 0; r < m->h2; r++) { m->sw2[r] = (float)m->mult2[r] / 65536.0f; m->sb2[r] = (float)m->bias2[r] / 65536.0f; }
+    if (m->h3 > 0) {
+        m->sw3 = malloc(4 * m->h3); m->sb3 = malloc(4 * m->h3);
+        for (uint32_t r = 0; r < m->h3; r++) { m->sw3[r] = (float)m->mult3[r] / 65536.0f; m->sb3[r] = (float)m->bias3[r] / 65536.0f; }
+    }
+    m->sw_out = malloc(4 * m->nsym); memcpy(m->sw_out, swr, 4 * m->nsym);
+    m->b_out = malloc(4 * m->nsym); memcpy(m->b_out, br, 4 * m->nsym);
+    m->Eq = malloc((size_t)m->nctx * m->edim); memcpy(m->Eq, Er, (size_t)m->nctx * m->edim);
+    m->Pq = malloc((size_t)m->nsym * m->pdim); memcpy(m->Pq, Pr, (size_t)m->nsym * m->pdim);
+    m->Rq = malloc((size_t)m->nrid * m->rdim); memcpy(m->Rq, Rr, (size_t)m->nrid * m->rdim);
+    m->s_in = malloc(4 * m->nin); memcpy(m->s_in, sinr, 4 * m->nin);
+    if (m->rank > 0) {
+        uint32_t rk = m->rank, hl = m->hlast_pad;
+        int8_t *Vr = (int8_t *)p; p += (size_t)m->nrid * rk * hl;
+        int8_t *Ur = (int8_t *)p; p += (size_t)m->nrid * rk * m->nsym;
+        int8_t *cr = (int8_t *)p; p += (size_t)m->nrid * m->nsym;
+        float *sadr = (float *)p; p += 4 * (size_t)m->nrid * rk;
+        float *scr = (float *)p; p += 4 * (size_t)m->nrid;
+        m->Vq = malloc((size_t)m->nrid * rk * hl); memcpy(m->Vq, Vr, (size_t)m->nrid * rk * hl);
+        m->Uq = malloc((size_t)m->nrid * rk * m->nsym); memcpy(m->Uq, Ur, (size_t)m->nrid * rk * m->nsym);
+        m->cq = malloc((size_t)m->nrid * m->nsym); memcpy(m->cq, cr, (size_t)m->nrid * m->nsym);
+        m->s_ad = malloc(4 * (size_t)m->nrid * rk); memcpy(m->s_ad, sadr, 4 * (size_t)m->nrid * rk);
+        m->sc = malloc(4 * (size_t)m->nrid); memcpy(m->sc, scr, 4 * (size_t)m->nrid);
+    }
+    return 0;
+}
+static int model_load(Model *m, const char *path) {
+    FILE *f = fopen(path, "rb"); if (!f) return -1;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    if (n <= 0) { fclose(f); return -1; }
+    uint8_t *buf = malloc((size_t)n);
+    if (fread(buf, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(buf); return -1; }
+    fclose(f);
+    int rc = model_load_mem(m, buf, (size_t)n);
+    free(buf);
+    return rc;
+}
+static void model_free(Model *m) {
+    free(m->W1q); free(m->mult1); free(m->bias1); free(m->sw1); free(m->sb1);
+    free(m->W2q); free(m->mult2); free(m->bias2); free(m->sw2); free(m->sb2);
+    free(m->W3q); free(m->mult3); free(m->bias3); free(m->sw3); free(m->sb3);
+    free(m->Woutq); free(m->sw_out); free(m->b_out);
+    free(m->Eq); free(m->Pq); free(m->Rq); free(m->s_in);
+    free(m->Vq); free(m->Uq); free(m->cq); free(m->s_ad); free(m->sc);
+    free(m->raw);
+    memset(m, 0, sizeof(*m));
+}
+
+static inline int32_t dot_i8(const int8_t *a, const int8_t *b, int n) {
+#ifdef __ARM_NEON
+    int32x4_t a0 = vdupq_n_s32(0), a1 = vdupq_n_s32(0), a2 = vdupq_n_s32(0), a3 = vdupq_n_s32(0);
+    int j = 0;
+    for (; j + 64 <= n; j += 64) {
+        a0 = vdotq_s32(a0, vld1q_s8(a + j), vld1q_s8(b + j));
+        a1 = vdotq_s32(a1, vld1q_s8(a + j + 16), vld1q_s8(b + j + 16));
+        a2 = vdotq_s32(a2, vld1q_s8(a + j + 32), vld1q_s8(b + j + 32));
+        a3 = vdotq_s32(a3, vld1q_s8(a + j + 48), vld1q_s8(b + j + 48));
+    }
+    for (; j < n; j += 16) a0 = vdotq_s32(a0, vld1q_s8(a + j), vld1q_s8(b + j));
+    a0 = vaddq_s32(vaddq_s32(a0, a1), vaddq_s32(a2, a3));
+    return vaddvq_s32(a0);
+#else
+    int32_t acc = 0;
+    for (int j = 0; j < n; j++) acc += (int32_t)a[j] * (int32_t)b[j];
+    return acc;
+#endif
+}
+
+static inline void dot4_i8(const int8_t *a, const int8_t *b0, const int8_t *b1, const int8_t *b2, const int8_t *b3, int n, int32_t *out) {
+#ifdef __ARM_NEON
+    int32x4_t s0 = vdupq_n_s32(0), s1 = vdupq_n_s32(0), s2 = vdupq_n_s32(0), s3 = vdupq_n_s32(0);
+    int j = 0;
+    for (; j + 16 <= n; j += 16) {
+        int8x16_t va = vld1q_s8(a + j);
+        s0 = vdotq_s32(s0, va, vld1q_s8(b0 + j));
+        s1 = vdotq_s32(s1, va, vld1q_s8(b1 + j));
+        s2 = vdotq_s32(s2, va, vld1q_s8(b2 + j));
+        s3 = vdotq_s32(s3, va, vld1q_s8(b3 + j));
+    }
+    out[0] = vaddvq_s32(s0); out[1] = vaddvq_s32(s1); out[2] = vaddvq_s32(s2); out[3] = vaddvq_s32(s3);
+#else
+    out[0] = dot_i8(a, b0, n); out[1] = dot_i8(a, b1, n); out[2] = dot_i8(a, b2, n); out[3] = dot_i8(a, b3, n);
+#endif
+}
+
+static inline void dot8_i8(const int8_t *a, const int8_t *b0, const int8_t *b1, const int8_t *b2, const int8_t *b3,
+                           const int8_t *b4, const int8_t *b5, const int8_t *b6, const int8_t *b7, int n, int32_t *out) {
+#ifdef __ARM_NEON
+    int32x4_t s0 = vdupq_n_s32(0), s1 = vdupq_n_s32(0), s2 = vdupq_n_s32(0), s3 = vdupq_n_s32(0);
+    int32x4_t s4 = vdupq_n_s32(0), s5 = vdupq_n_s32(0), s6 = vdupq_n_s32(0), s7 = vdupq_n_s32(0);
+    int j = 0;
+    for (; j + 16 <= n; j += 16) {
+        int8x16_t va = vld1q_s8(a + j);
+        s0 = vdotq_s32(s0, va, vld1q_s8(b0 + j));
+        s1 = vdotq_s32(s1, va, vld1q_s8(b1 + j));
+        s2 = vdotq_s32(s2, va, vld1q_s8(b2 + j));
+        s3 = vdotq_s32(s3, va, vld1q_s8(b3 + j));
+        s4 = vdotq_s32(s4, va, vld1q_s8(b4 + j));
+        s5 = vdotq_s32(s5, va, vld1q_s8(b5 + j));
+        s6 = vdotq_s32(s6, va, vld1q_s8(b6 + j));
+        s7 = vdotq_s32(s7, va, vld1q_s8(b7 + j));
+    }
+    out[0] = vaddvq_s32(s0); out[1] = vaddvq_s32(s1); out[2] = vaddvq_s32(s2); out[3] = vaddvq_s32(s3);
+    out[4] = vaddvq_s32(s4); out[5] = vaddvq_s32(s5); out[6] = vaddvq_s32(s6); out[7] = vaddvq_s32(s7);
+#else
+    out[0] = dot_i8(a, b0, n); out[1] = dot_i8(a, b1, n); out[2] = dot_i8(a, b2, n); out[3] = dot_i8(a, b3, n);
+    out[4] = dot_i8(a, b4, n); out[5] = dot_i8(a, b5, n); out[6] = dot_i8(a, b6, n); out[7] = dot_i8(a, b7, n);
+#endif
+}
+
+static inline float fast_exp_neg(float x) {
+    if (x > 16.0f) return 0.0f;
+    float y = x * 1.4426950408889634f;
+    int i = (int)y;
+    float f = y - (float)i;
+    static float tab[65]; static int init = 0;
+    if (!init) { for (int k = 0; k <= 64; k++) tab[k] = exp2f(-(float)k / 64.0f); init = 1; }
+    float fi = f * 64.0f; int j = (int)fi; float fr = fi - (float)j;
+    float p = tab[j] + fr * (tab[j + 1] - tab[j]);
+    uint32_t bits = (uint32_t)(127 - i) << 23;
+    float scale; memcpy(&scale, &bits, 4);
+    return p * scale;
+}
+
+static inline void mlp_probs(const Model *m, const float *f, uint32_t ctx, uint32_t psym, uint32_t rid, uint32_t *pref, const float *bias) {
+    int8_t xq[256];
+    uint32_t j = 0;
+#ifdef __ARM_NEON
+    {
+        const float32x4_t v16 = vdupq_n_f32(16.0f);
+        const int32x4_t vlo = vdupq_n_s32(-127), vhi = vdupq_n_s32(127);
+        for (; j + 4 <= m->nf; j += 4) {
+            int32x4_t vi = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(f + j), v16));
+            vi = vmaxq_s32(vlo, vminq_s32(vhi, vi));
+            int16x4_t v16s = vmovn_s32(vi);
+            int8x8_t v8 = vmovn_s16(vcombine_s16(v16s, v16s));
+            vst1_lane_s32((int32_t *)(xq + j), vreinterpret_s32_s8(v8), 0);
+        }
+    }
+#endif
+    for (; j < m->nf; j++) {
+        int v = (int)lrintf(f[j] * 16.0f);
+        if (v < -127) v = -127; if (v > 127) v = 127;
+        xq[j] = (int8_t)v;
+    }
+    const int8_t *eq = m->Eq + (size_t)ctx * m->edim;
+    for (uint32_t d = 0; d < m->edim; d++) xq[m->nf + d] = eq[d];
+    const int8_t *pq = m->Pq + (size_t)psym * m->pdim;
+    for (uint32_t d = 0; d < m->pdim; d++) xq[m->nf + m->edim + d] = pq[d];
+    const int8_t *rq = m->Rq + (size_t)rid * m->rdim;
+    for (uint32_t d = 0; d < m->rdim; d++) xq[m->nf + m->edim + m->pdim + d] = rq[d];
+    for (uint32_t j2 = m->nin; j2 < m->nin_pad; j2++) xq[j2] = 0;
+    int8_t h1q[512], h2q[512], h3q[512];
+    float logits[256];
+#ifdef __ARM_NEON
+    {
+        const float32x4_t vzero = vdupq_n_f32(0.0f), v127 = vdupq_n_f32(127.0f);
+        uint32_t r = 0;
+        for (; r + 8 <= m->h1; r += 8) {
+            int32_t a[8];
+            dot8_i8(xq, m->W1q + (size_t)(r + 0) * m->nin_pad, m->W1q + (size_t)(r + 1) * m->nin_pad,
+                    m->W1q + (size_t)(r + 2) * m->nin_pad, m->W1q + (size_t)(r + 3) * m->nin_pad,
+                    m->W1q + (size_t)(r + 4) * m->nin_pad, m->W1q + (size_t)(r + 5) * m->nin_pad,
+                    m->W1q + (size_t)(r + 6) * m->nin_pad, m->W1q + (size_t)(r + 7) * m->nin_pad, (int)m->nin_pad, a);
+            for (int h = 0; h < 8; h += 4) {
+                float32x4_t vv = vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(a + h)), vld1q_f32(m->sw1 + r + h)), vld1q_f32(m->sb1 + r + h));
+                vv = vmaxq_f32(vzero, vv);
+                int32x4_t vi = vminq_s32(vdupq_n_s32(127), vcvtnq_s32_f32(vv));
+                int16x4_t v16 = vmovn_s32(vi);
+                int8x8_t v8 = vmovn_s16(vcombine_s16(v16, v16));
+                vst1_lane_s32((int32_t *)(h1q + r + h), vreinterpret_s32_s8(v8), 0);
+            }
+        }
+        for (; r + 4 <= m->h1; r += 4) {
+            int32_t a[4];
+            dot4_i8(xq, m->W1q + (size_t)(r + 0) * m->nin_pad, m->W1q + (size_t)(r + 1) * m->nin_pad,
+                    m->W1q + (size_t)(r + 2) * m->nin_pad, m->W1q + (size_t)(r + 3) * m->nin_pad, (int)m->nin_pad, a);
+            float32x4_t vv = vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(a)), vld1q_f32(m->sw1 + r)), vld1q_f32(m->sb1 + r));
+            vv = vmaxq_f32(vzero, vv);
+            int32x4_t vi = vminq_s32(vdupq_n_s32(127), vcvtnq_s32_f32(vv));
+            int16x4_t v16 = vmovn_s32(vi);
+            int8x8_t v8 = vmovn_s16(vcombine_s16(v16, v16));
+            vst1_lane_s32((int32_t *)(h1q + r), vreinterpret_s32_s8(v8), 0);
+        }
+        for (; r < m->h1; r++) {
+            int32_t acc = dot_i8(xq, m->W1q + (size_t)r * m->nin_pad, (int)m->nin_pad);
+            float v = (float)acc * m->sw1[r] + m->sb1[r];
+            int iv = (int)lrintf(v); if (iv < 0) iv = 0; if (iv > 127) iv = 127;
+            h1q[r] = (int8_t)iv;
+        }
+        for (uint32_t j2 = m->h1; j2 < m->h1_pad; j2++) h1q[j2] = 0;
+        r = 0;
+        for (; r + 8 <= m->h2; r += 8) {
+            int32_t a[8];
+            dot8_i8(h1q, m->W2q + (size_t)(r + 0) * m->h1_pad, m->W2q + (size_t)(r + 1) * m->h1_pad,
+                    m->W2q + (size_t)(r + 2) * m->h1_pad, m->W2q + (size_t)(r + 3) * m->h1_pad,
+                    m->W2q + (size_t)(r + 4) * m->h1_pad, m->W2q + (size_t)(r + 5) * m->h1_pad,
+                    m->W2q + (size_t)(r + 6) * m->h1_pad, m->W2q + (size_t)(r + 7) * m->h1_pad, (int)m->h1_pad, a);
+            for (int h = 0; h < 8; h += 4) {
+                float32x4_t vv = vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(a + h)), vld1q_f32(m->sw2 + r + h)), vld1q_f32(m->sb2 + r + h));
+                vv = vmaxq_f32(vzero, vv);
+                int32x4_t vi = vminq_s32(vdupq_n_s32(127), vcvtnq_s32_f32(vv));
+                int16x4_t v16 = vmovn_s32(vi);
+                int8x8_t v8 = vmovn_s16(vcombine_s16(v16, v16));
+                vst1_lane_s32((int32_t *)(h2q + r + h), vreinterpret_s32_s8(v8), 0);
+            }
+        }
+        for (; r + 4 <= m->h2; r += 4) {
+            int32_t a[4];
+            dot4_i8(h1q, m->W2q + (size_t)(r + 0) * m->h1_pad, m->W2q + (size_t)(r + 1) * m->h1_pad,
+                    m->W2q + (size_t)(r + 2) * m->h1_pad, m->W2q + (size_t)(r + 3) * m->h1_pad, (int)m->h1_pad, a);
+            float32x4_t vv = vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(a)), vld1q_f32(m->sw2 + r)), vld1q_f32(m->sb2 + r));
+            vv = vmaxq_f32(vzero, vv);
+            int32x4_t vi = vminq_s32(vdupq_n_s32(127), vcvtnq_s32_f32(vv));
+            int16x4_t v16 = vmovn_s32(vi);
+            int8x8_t v8 = vmovn_s16(vcombine_s16(v16, v16));
+            vst1_lane_s32((int32_t *)(h2q + r), vreinterpret_s32_s8(v8), 0);
+        }
+        for (; r < m->h2; r++) {
+            int32_t acc = dot_i8(h1q, m->W2q + (size_t)r * m->h1_pad, (int)m->h1_pad);
+            float v = (float)acc * m->sw2[r] + m->sb2[r];
+            int iv = (int)lrintf(v); if (iv < 0) iv = 0; if (iv > 127) iv = 127;
+            h2q[r] = (int8_t)iv;
+        }
+        for (uint32_t j2 = m->h2; j2 < m->h2_pad; j2++) h2q[j2] = 0;
+        const int8_t *hlast = h2q; uint32_t hlast_pad = m->h2_pad;
+        if (m->h3 > 0) {
+            r = 0;
+            for (; r + 4 <= m->h3; r += 4) {
+                int32_t a[4];
+                dot4_i8(h2q, m->W3q + (size_t)(r + 0) * m->h2_pad, m->W3q + (size_t)(r + 1) * m->h2_pad,
+                        m->W3q + (size_t)(r + 2) * m->h2_pad, m->W3q + (size_t)(r + 3) * m->h2_pad, (int)m->h2_pad, a);
+                float32x4_t vv = vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(a)), vld1q_f32(m->sw3 + r)), vld1q_f32(m->sb3 + r));
+                vv = vmaxq_f32(vzero, vv);
+                int32x4_t vi = vminq_s32(vdupq_n_s32(127), vcvtnq_s32_f32(vv));
+                int16x4_t v16 = vmovn_s32(vi);
+                int8x8_t v8 = vmovn_s16(vcombine_s16(v16, v16));
+                vst1_lane_s32((int32_t *)(h3q + r), vreinterpret_s32_s8(v8), 0);
+            }
+            for (; r < m->h3; r++) {
+                int32_t acc = dot_i8(h2q, m->W3q + (size_t)r * m->h2_pad, (int)m->h2_pad);
+                float v = (float)acc * m->sw3[r] + m->sb3[r];
+                int iv = (int)lrintf(v); if (iv < 0) iv = 0; if (iv > 127) iv = 127;
+                h3q[r] = (int8_t)iv;
+            }
+            for (uint32_t j2 = m->h3; j2 < m->h3_pad; j2++) h3q[j2] = 0;
+            hlast = h3q; hlast_pad = m->h3_pad;
+        }
+        const float32x4_t vtemp = vdupq_n_f32(g_inv_temp);
+        r = 0;
+        for (; r + 8 <= m->nsym; r += 8) {
+            int32_t a[8];
+            dot8_i8(hlast, m->Woutq + (size_t)(r + 0) * hlast_pad, m->Woutq + (size_t)(r + 1) * hlast_pad,
+                    m->Woutq + (size_t)(r + 2) * hlast_pad, m->Woutq + (size_t)(r + 3) * hlast_pad,
+                    m->Woutq + (size_t)(r + 4) * hlast_pad, m->Woutq + (size_t)(r + 5) * hlast_pad,
+                    m->Woutq + (size_t)(r + 6) * hlast_pad, m->Woutq + (size_t)(r + 7) * hlast_pad, (int)hlast_pad, a);
+            for (int h = 0; h < 8; h += 4) {
+                float32x4_t vl = vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(a + h)), vld1q_f32(m->sw_out + r + h)), vld1q_f32(m->b_out + r + h));
+                vst1q_f32(logits + r + h, vmulq_f32(vl, vtemp));
+            }
+        }
+        for (; r + 4 <= m->nsym; r += 4) {
+            int32_t a[4];
+            dot4_i8(hlast, m->Woutq + (size_t)(r + 0) * hlast_pad, m->Woutq + (size_t)(r + 1) * hlast_pad,
+                    m->Woutq + (size_t)(r + 2) * hlast_pad, m->Woutq + (size_t)(r + 3) * hlast_pad, (int)hlast_pad, a);
+            float32x4_t vl = vaddq_f32(vmulq_f32(vcvtq_f32_s32(vld1q_s32(a)), vld1q_f32(m->sw_out + r)), vld1q_f32(m->b_out + r));
+            vst1q_f32(logits + r, vmulq_f32(vl, vtemp));
+        }
+        for (; r < m->nsym; r++) {
+            int32_t acc = dot_i8(hlast, m->Woutq + (size_t)r * hlast_pad, (int)hlast_pad);
+            logits[r] = ((float)acc * m->sw_out[r] + m->b_out[r]) * g_inv_temp;
+        }
+        goto after_logits;
+    }
+#endif
+    for (uint32_t r = 0; r < m->h1; r++) {
+        int32_t acc = dot_i8(xq, m->W1q + (size_t)r * m->nin_pad, (int)m->nin_pad);
+        int64_t v = ((int64_t)acc * m->mult1[r] + m->bias1[r] + 32768) >> 16;
+        if (v < 0) v = 0; if (v > 127) v = 127;
+        h1q[r] = (int8_t)v;
+    }
+    for (uint32_t j2 = m->h1; j2 < m->h1_pad; j2++) h1q[j2] = 0;
+    for (uint32_t r = 0; r < m->h2; r++) {
+        int32_t acc = dot_i8(h1q, m->W2q + (size_t)r * m->h1_pad, (int)m->h1_pad);
+        int64_t v = ((int64_t)acc * m->mult2[r] + m->bias2[r] + 32768) >> 16;
+        if (v < 0) v = 0; if (v > 127) v = 127;
+        h2q[r] = (int8_t)v;
+    }
+    for (uint32_t j2 = m->h2; j2 < m->h2_pad; j2++) h2q[j2] = 0;
+    const int8_t *hlast = h2q; uint32_t hlast_pad = m->h2_pad;
+    if (m->h3 > 0) {
+        for (uint32_t r = 0; r < m->h3; r++) {
+            int32_t acc = dot_i8(h2q, m->W3q + (size_t)r * m->h2_pad, (int)m->h2_pad);
+            int64_t v = ((int64_t)acc * m->mult3[r] + m->bias3[r] + 32768) >> 16;
+            if (v < 0) v = 0; if (v > 127) v = 127;
+            h3q[r] = (int8_t)v;
+        }
+        for (uint32_t j2 = m->h3; j2 < m->h3_pad; j2++) h3q[j2] = 0;
+        hlast = h3q; hlast_pad = m->h3_pad;
+    }
+    for (uint32_t r = 0; r < m->nsym; r++) {
+        int32_t acc = dot_i8(hlast, m->Woutq + (size_t)r * hlast_pad, (int)hlast_pad);
+        logits[r] = ((float)acc * m->sw_out[r] + m->b_out[r]) * g_inv_temp;
+    }
+after_logits:;
+    if (m->rank > 0) {
+        int32_t zq[16];
+        const int8_t *Vr = m->Vq + (size_t)rid * m->rank * m->hlast_pad;
+        for (uint32_t k = 0; k < m->rank; k++) zq[k] = dot_i8(hlast, Vr + (size_t)k * m->hlast_pad, (int)m->hlast_pad);
+        float zf[16];
+        for (uint32_t k = 0; k < m->rank; k++) zf[k] = (float)zq[k] * m->s_ad[(size_t)rid * m->rank + k];
+        const int8_t *Ur = m->Uq + (size_t)rid * m->rank * m->nsym;
+        const int8_t *cr = m->cq + (size_t)rid * m->nsym;
+        float cs = m->sc[rid];
+        for (uint32_t r = 0; r < m->nsym; r++) {
+            float d = (float)cr[r] * cs;
+            for (uint32_t k = 0; k < m->rank; k++) d += zf[k] * (float)Ur[(size_t)k * m->nsym + r];
+            logits[r] += d;
+        }
+    }
+    float e[256];
+    float mx = -1e30f;
+    uint32_t r = 0;
+#ifdef __ARM_NEON
+    {
+        float32x4_t vmx = vdupq_n_f32(-1e30f);
+        if (bias) {
+            for (; r + 4 <= m->nsym; r += 4) {
+                float32x4_t vl = vaddq_f32(vld1q_f32(logits + r), vld1q_f32(bias + r));
+                vst1q_f32(logits + r, vl);
+                vmx = vmaxq_f32(vmx, vl);
+            }
+        } else {
+            for (; r + 4 <= m->nsym; r += 4) vmx = vmaxq_f32(vmx, vld1q_f32(logits + r));
+        }
+        mx = vmaxvq_f32(vmx);
+    }
+#endif
+    if (bias) { for (; r < m->nsym; r++) { logits[r] += bias[r]; if (logits[r] > mx) mx = logits[r]; } }
+    else { for (; r < m->nsym; r++) if (logits[r] > mx) mx = logits[r]; }
+    float sum = 0;
+#ifdef __ARM_NEON
+    {
+        const float32x4_t vmxv = vdupq_n_f32(mx);
+        const float32x4_t vlog2e = vdupq_n_f32(1.4426950408889634f);
+        const float32x4_t vzero = vdupq_n_f32(0.0f), v16f = vdupq_n_f32(16.0f);
+        const float32x4_t c0 = vdupq_n_f32(1.0f), c1 = vdupq_n_f32(-0.6931471805599453f);
+        const float32x4_t c2 = vdupq_n_f32(0.2402265069591007f), c3 = vdupq_n_f32(-0.05550410866482158f);
+        const float32x4_t c4 = vdupq_n_f32(0.009618129107628477f);
+        const int32x4_t v127 = vdupq_n_s32(127);
+        float32x4_t vsum = vdupq_n_f32(0.0f);
+        r = 0;
+        for (; r + 4 <= m->nsym; r += 4) {
+            float32x4_t vx = vmulq_f32(vsubq_f32(vmxv, vld1q_f32(logits + r)), vlog2e);
+            vx = vmaxq_f32(vzero, vminq_f32(v16f, vx));
+            int32x4_t vi = vcvtq_s32_f32(vx);
+            float32x4_t vf = vsubq_f32(vx, vcvtq_f32_s32(vi));
+            float32x4_t vp = vaddq_f32(c3, vmulq_f32(vf, c4));
+            vp = vaddq_f32(c2, vmulq_f32(vf, vp));
+            vp = vaddq_f32(c1, vmulq_f32(vf, vp));
+            vp = vaddq_f32(c0, vmulq_f32(vf, vp));
+            float32x4_t vsc = vreinterpretq_f32_s32(vshlq_n_s32(vsubq_s32(v127, vi), 23));
+            float32x4_t ve = vmulq_f32(vp, vsc);
+            vst1q_f32(e + r, ve);
+            vsum = vaddq_f32(vsum, ve);
+        }
+        sum = vaddvq_f32(vsum);
+    }
+#endif
+    for (; r < m->nsym; r++) {
+        float x = (mx - logits[r]) * 1.4426950408889634f;
+        if (x < 0) x = 0; if (x > 16) x = 16;
+        int i = (int)x; float fr = x - (float)i;
+        float p = 1.0f + fr * (-0.6931471805599453f + fr * (0.2402265069591007f + fr * (-0.05550410866482158f + fr * 0.009618129107628477f)));
+        uint32_t bits = (uint32_t)(127 - i) << 23;
+        float sc; memcpy(&sc, &bits, 4);
+        float ev = p * sc;
+        e[r] = ev; sum += ev;
+    }
+    float scale = 1048576.0f / sum;
+    uint32_t acc = 0;
+    pref[0] = 0;
+    uint32_t q[256];
+    r = 0;
+#ifdef __ARM_NEON
+    {
+        const float32x4_t vscale = vdupq_n_f32(scale), vhalf = vdupq_n_f32(0.5f);
+        const uint32x4_t vone = vdupq_n_u32(1);
+        for (; r + 4 <= m->nsym; r += 4) {
+            uint32x4_t vq = vcvtq_u32_f32(vaddq_f32(vmulq_f32(vld1q_f32(e + r), vscale), vhalf));
+            vq = vmaxq_u32(vq, vone);
+            vst1q_u32(q + r, vq);
+        }
+    }
+#endif
+    for (; r < m->nsym; r++) { uint32_t v = (uint32_t)(e[r] * scale + 0.5f); if (v < 1) v = 1; q[r] = v; }
+    for (uint32_t s = 0; s < m->nsym; s++) { acc += q[s]; pref[s + 1] = acc; }
+}
+
+static inline void tree_encode(RCEnc *rc, const uint32_t *pref, uint32_t sym, uint32_t nsym) {
+    uint32_t lo = 0, hi = nsym;
+    while (hi - lo > 1) {
+        uint32_t mid = (lo + hi) >> 1;
+        uint32_t total = pref[hi] - pref[lo];
+        uint32_t right = pref[hi] - pref[mid];
+        uint32_t p1 = (uint32_t)(((uint64_t)right << 12) / total);
+        if (p1 < 1) p1 = 1; if (p1 > 4095) p1 = 4095;
+        uint32_t bit = (sym >= mid) ? 1 : 0;
+        rc_enc_bit(rc, 4096 - p1, bit);
+        if (bit) lo = mid; else hi = mid;
+    }
+}
+static inline uint32_t tree_decode(RCDec *rc, const uint32_t *pref, uint32_t nsym) {
+    uint32_t lo = 0, hi = nsym;
+    while (hi - lo > 1) {
+        uint32_t mid = (lo + hi) >> 1;
+        uint32_t total = pref[hi] - pref[lo];
+        uint32_t right = pref[hi] - pref[mid];
+        uint32_t p1 = (uint32_t)(((uint64_t)right << 12) / total);
+        if (p1 < 1) p1 = 1; if (p1 > 4095) p1 = 4095;
+        uint32_t bit = rc_dec_bit(rc, 4096 - p1);
+        if (bit) lo = mid; else hi = mid;
+    }
+    return lo;
+}
+
+// ---------------- encode / decode ----------------
+typedef struct { uint8_t *rc; size_t rc_len; uint8_t *eb; size_t eb_len; uint8_t *x0; size_t x0_len; } ReadOut;
+typedef struct {
+    const Corpus *c; const Model *m; const ReadSigma *rs; const uint8_t *cfgs;
+    ReadOut *outs; int next; pthread_mutex_t mu;
+} EncCtx;
+typedef struct {
+    const Model *m; const uint8_t *stream; size_t stream_len;
+    const uint8_t *meta; const uint8_t *params; // per read: cfg(1), sq(1), mean(4), stdq(2)
+    const uint32_t *rc_lens; const uint32_t *eb_lens; const uint64_t *rc_offs; const uint64_t *eb_offs; const uint8_t *x0; const uint64_t *x0_offs;
+    uint8_t **outs; uint32_t *lens; int nreads; int next; pthread_mutex_t mu; uint32_t rid_base;
+} DecCtx;
+
+__attribute__((noinline)) static void bias_update(float *b, const uint32_t *pref, uint32_t nsym, uint32_t sym, float lr) {
+    float inv = 1.0f / (float)pref[nsym];
+    for (uint32_t s = 0; s < nsym; s++) {
+        float ps = (float)(pref[s + 1] - pref[s]) * inv;
+        b[s] -= lr * (ps - (s == sym ? 1.0f : 0.0f));
+    }
+}
+
+static void encode_read(const Corpus *c, const Model *m, const ReadSigma *rs, uint8_t cfg, uint64_t r, uint32_t rid, ReadOut *out) {
+    const int16_t *s = c->sigs[r]; uint32_t n = c->lens[r];
+    RCEnc rc; rc_enc_init(&rc);
+    BitW bw; memset(&bw, 0, sizeof(bw));
+    size_t nchunks = (n + CHUNK - 1) / CHUNK;
+    uint8_t *x0buf = malloc(nchunks * 2 + 2); size_t x0pos = 0;
+    uint32_t pref[257];
+    float *bias = calloc((size_t)g_ngroups * m->nsym, sizeof(float));
+    uint32_t bcount = 0;
+    uint32_t cstart = 0;
+    while (cstart < n) {
+        uint32_t cn = (n - cstart < CHUNK) ? (n - cstart) : CHUNK;
+        int16_t x0 = s[cstart];
+        x0buf[x0pos++] = (uint8_t)(x0 & 255); x0buf[x0pos++] = (uint8_t)((uint16_t)x0 >> 8);
+        Pred p = pred_init(x0, rs->sq, rs->mean, rs->stdq, cfg);
+        FState st; fstate_init(&st, x0);
+        for (uint32_t i = 1; i < cn; i++) {
+            int32_t x = s[cstart + i];
+            int32_t ri = x - pred_round(&p);
+            int32_t ri_sym = p.ar1 ? ri - ((p.prev_ri * p.ar1) >> 8) : ri;
+            int e; uint32_t sym = sym_of(ri_sym, &e);
+            float f[NF];
+            feat_compute(&st, &p, cfg, *rs, i, f);
+            uint32_t ctx = ctx_of(&p);
+            float *b = bias + (size_t)bias_group_of(g_bias_mode, ctx, st.prev_sym) * m->nsym;
+            mlp_probs(m, f, ctx, st.prev_sym, rid, pref, g_lr != 0.0f ? b : NULL);
+            tree_encode(&rc, pref, sym, m->nsym);
+            if (g_lr != 0.0f) {
+                float lr = g_lr / (1.0f + g_decay * (float)bcount);
+                bcount++;
+                bias_update(b, pref, m->nsym, sym, lr);
+            }
+            if (e > 0) {
+                uint32_t ev;
+                if (sym == 143) ev = (uint32_t)ri_sym;
+                else { int32_t a = ri_sym < 0 ? -ri_sym : ri_sym; ev = (uint32_t)(a - S2_BASE[sym]); }
+                bw_put(&bw, ev, e);
+            }
+            pred_update(&p, x, ri);
+            fstate_update(&st, x, ri, e, sym);
+        }
+        cstart += cn;
+    }
+    rc_enc_flush(&rc);
+    bw_flush(&bw);
+    out->rc = rc.out; out->rc_len = rc.len;
+    out->eb = bw.out; out->eb_len = bw.len;
+    out->x0 = x0buf; out->x0_len = x0pos;
+    free(bias);
+}
+
+static void decode_read(const DecCtx *dc, uint64_t r, uint32_t rid) {
+    const Model *m = dc->m;
+    const uint8_t *params = dc->params + r * 8;
+    uint8_t cfg = params[0]; uint8_t sq = params[1]; int32_t mean; uint16_t stdq;
+    memcpy(&mean, params + 2, 4); memcpy(&stdq, params + 6, 2);
+    ReadSigma rs = { sq, mean, stdq };
+    uint32_t n; memcpy(&n, dc->meta + r * 54 + 50, 4);
+    int16_t *out = malloc((size_t)n * 2 + 2);
+    const uint8_t *rcbuf = dc->stream + dc->rc_offs[r];
+    const uint8_t *ebbuf = dc->stream + dc->eb_offs[r];
+    RCDec rc; rc_dec_init(&rc, rcbuf, dc->rc_lens[r]);
+    BitR br; memset(&br, 0, sizeof(br)); br.in = ebbuf; br.len = dc->eb_lens[r];
+    uint32_t pref[257];
+    float *bias = calloc((size_t)g_ngroups * m->nsym, sizeof(float));
+    uint32_t bcount = 0;
+    uint32_t cstart = 0; size_t chunk_idx = 0;
+    while (cstart < n) {
+        uint32_t cn = (n - cstart < CHUNK) ? (n - cstart) : CHUNK;
+        const uint8_t *xp = dc->x0 + dc->x0_offs[r] + chunk_idx * 2;
+        int16_t x0 = (int16_t)(xp[0] | (xp[1] << 8)); chunk_idx++;
+        out[cstart] = x0;
+        Pred p = pred_init(x0, rs.sq, rs.mean, rs.stdq, cfg);
+        FState st; fstate_init(&st, x0);
+        for (uint32_t i = 1; i < cn; i++) {
+            float f[NF];
+            feat_compute(&st, &p, cfg, rs, i, f);
+            uint32_t ctx = ctx_of(&p);
+            float *b = bias + (size_t)bias_group_of(g_bias_mode, ctx, st.prev_sym) * m->nsym;
+            mlp_probs(m, f, ctx, st.prev_sym, rid, pref, g_lr != 0.0f ? b : NULL);
+            uint32_t sym = tree_decode(&rc, pref, m->nsym);
+            if (g_lr != 0.0f) {
+                float lr = g_lr / (1.0f + g_decay * (float)bcount);
+                bcount++;
+                bias_update(b, pref, m->nsym, sym, lr);
+            }
+            int e = S2_EB[sym];
+            uint32_t ev = 0;
+            if (e > 0) ev = br_get(&br, e);
+            int32_t ri_sym;
+            if (sym == 143) ri_sym = (int32_t)ev;
+            else { ri_sym = S2_BASE[sym] + (int32_t)ev; if (S2_NEG[sym]) ri_sym = -ri_sym; }
+            int32_t ri = p.ar1 ? ri_sym + ((p.prev_ri * p.ar1) >> 8) : ri_sym;
+            int32_t x = pred_round(&p) + ri;
+            out[cstart + i] = (int16_t)x;
+            pred_update(&p, x, ri);
+            fstate_update(&st, x, ri, e, sym);
+        }
+        cstart += cn;
+    }
+    dc->outs[r] = (uint8_t *)out; dc->lens[r] = n;
+    free(bias);
+}
+
+static void *enc_worker(void *arg) {
+    EncCtx *ec = (EncCtx *)arg;
+    for (;;) {
+        pthread_mutex_lock(&ec->mu); int r = ec->next; if (r < (int)ec->c->n_reads) ec->next++; pthread_mutex_unlock(&ec->mu);
+        if (r >= (int)ec->c->n_reads) break;
+        encode_read(ec->c, ec->m, &ec->rs[r], ec->cfgs[r], (uint64_t)r, (uint32_t)r, &ec->outs[r]);
+    }
+    return NULL;
+}
+static void *dec_worker(void *arg) {
+    DecCtx *dc = (DecCtx *)arg;
+    for (;;) {
+        pthread_mutex_lock(&dc->mu); int r = dc->next; if (r < (int)dc->nreads) dc->next++; pthread_mutex_unlock(&dc->mu);
+        if (r >= (int)dc->nreads) break;
+        decode_read(dc, (uint64_t)r, dc->rid_base + (uint32_t)r);
+    }
+    return NULL;
+}
+
+#include "sf_api_impl.c"

@@ -371,7 +371,7 @@ test "file header round-trip and mutation detection" {
     }
     assert bad_flags == 8
     let bad_codec = try {
-        let _ = ontzip.container.FileHeader.make(13, 0, 1024)?
+        let _ = ontzip.container.FileHeader.make(14, 0, 1024)?
         0u8
     } catch {
         e => err_tag(e)

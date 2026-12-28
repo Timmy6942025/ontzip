@@ -2136,3 +2136,94 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
   `build/ontzip` 6,059,219 B sha256
   `e99414f396182cca67670ec522fd453493cc162b4f3cdc90129ddad74b4f7086`; `build/ontzip-linux`
   5,783,864 B sha256 `2af981764aab4236e958738d1b37c92a3b4d751d2851b9350c29e22f31f15357`.
+### 12.7 Wave 2E — BAMZ v4 and SF neural signal codec integration
+
+- **BAMZ v4 (`--codec bam2`, codec ID 7, payload `BAMZ` version 4, `B4` container).** Ported the
+  handoff C codec (`src/ffi/bamz2.c`, `bamz2_common.h`, `bamz2_bam.h`, `bamz2_feat.h`,
+  `bamz2_model.h` 1,134,384 B) and rewrote `src/bam/v2.blood` for the B4 container: `B4` +
+  `nblocks` u32 + per block `[raw_len u32, comp_len u32, payload]`; block 0 payload embeds the
+  global section after header/ref (`PFLAG_GLOBAL = 8`, `nblocks` in header reserved u16 at
+  offset 6, `u32 glen` + global section); global section = `u32 5` + five AUX streams
+  `[total, clen, method, bytes, lens[nblocks]]` + dedupe plan `[n_plan, raw_len, clen, method,
+  bytes]` (`AUX_GLOBAL_METHOD = 5`). ONTZ outer container keeps codec 7, 40-byte block headers,
+  and the `OIDX` footer. Fixed a global-section table offset bug (`hdr_end` instead of
+  `st_off`). C selftest on the handoff `sample.bam` matches exactly: raw 51,475 -> comp 11,837
+  B, 1 block; multi-block 4096/1024 block-size round-trips match. Root CLI (8 MiB blocks, 4T,
+  host load 25–35) tumor encode: **93,540,363 B** (12 blocks, 3.3334 b/base, -15.13% vs CRAM
+  v3.1, -1.55% vs BAMZ v3; 1,335 s enc, 0.286 MB/s); decode 1,023.1 s (0.3734 MB/s) ->
+  382,070,490 B uncompressed BAM, SHA-256 `a1258890…` matches the handoff target and
+  `samtools view` SHA-256 `6dfe71de…` matches the original BGZF input (207,601,904 B). Handoff
+  32 MB-block reference sizes: 93,539,649 / 42,464,759 / 31,230,367 B on tumor / normal / demo;
+  root 8 MiB tumor is 102 B smaller (12 vs 4 blocks; per-block non-AUX streams differ slightly,
+  global AUX section identical). `decode_block_public` decodes block 0 only; blocks > 0 are
+  stripped and cannot be decoded standalone (documented limitation; `bam2sam`/random access on
+  multi-block BAM2 containers fail at block > 0; platform tests use single-block BAMs). BAMZ v3
+  payloads are not decodable by v4. Guarded the unused handoff CLI/selftest block in
+  `src/ffi/bamz2.c` behind `#if defined(BAMZ2_CLI) && !defined(BAMZ2_LIB)` (and `<zlib.h>`
+  behind `#ifdef BAMZ2_CLI`) so the static Linux build no longer needs zlib headers.
+- **SF neural signal codec (`--codec signal-sf`, codec ID 13).** Ported `src/ffi/sf_{common,
+  s2_consts,pred,feat,codec,api}.{c,h}` from the handoff prototype and added ONTR (`SF01`) and
+  POD5 (`P5MD` v1/v2 + `SFMD` v2 + `P5SG` + `P5FB`) containers with ONTZ codec 13 framing,
+  header/block/footer CRC32C + raw XXH64 verification, and embedded model (decode needs no
+  `--model`). Models copied to `src/signal/sf/models/`: `model_fast64.sfm` (45,904 B raw /
+  37,660 B stored), `model_plasmid_qat384.sfm` (442,704 / 219,001), `model_ss_128.sfm` (78,424
+  / 60,249), `model_chrom_128.sfm` (84,216 / 64,355). Blood wrappers: `src/signal/sf/sf.blood`
+  (FFI calls on the existing `ScmC` service to avoid rippling `provide` lists through
+  `main.blood` and tests), `src/signal/sf/codec.blood` (`decode_into` for SF01 block 0),
+  `src/signal/sf/container.blood` (encode/decode with atomic temp+rename, format detection,
+  `info_file`, streaming `files_equal`). CLI: `--model`, `--sf-lr`, `--sf-decay`,
+  `--sf-bias-mode` on `enc`/`bench` (and accepted on `dec`/`info`); `signal-sf`/`sf` codec
+  alias; `info` prints SF metadata and `--json`, `info --deep` rejected (exit 2); `bench`
+  encodes 1T and NT, checks container byte-identity, decodes both, verifies round-trip.
+  `FileCodec`/`BlockCodec`/`IndexEntry` bounds widened to `<= 13`; invalid-codec tests updated
+  from 12 to 14.
+- **SF C fixes over the prototype.** (1) POD5 decode failed on `tiny_vbz.pod5` because a
+  zero-row read emitted an `ns=0` record and `process_ontr_block` consumed a blob for it; fixed
+  by skipping `ns==0` records without consuming blobs. (2) `tiny_uncompressed.pod5` (`kind=1`
+  raw blobs) failed because the encoder skipped `kind!=0` samples while the decoder expected
+  them in the stream; fixed by including `kind=1` non-fallback blobs in the neural stream
+  (decoder emits them raw). (3) `tiny_legacy.pod5` failed because the P5MD blob table
+  `reserved` u16 (VBZ version) was zeroed; fixed by storing `bi.reserved` and using
+  `vbz_compress_legacy_le_into` when `reserved==1`. (4) `-O2` SIGBUS on `tiny_vbz.pod5` was
+  caused by `read_sigma` dividing by zero for a zero-sample read; fixed with an `n==0` guard
+  (`{1,0,1}`). (5) Added `SfStats.out_bytes` / `sf_last_out_bytes` so CLI decode reports raw
+  output bytes. All four POD5 fixtures (`tiny_vbz`, `tiny_fallback`, `tiny_uncompressed`,
+  `tiny_legacy`) and tiny ONTR round-trip byte-exactly at `-O2` and under ASan/UBSan (only the
+  fixed div-by-zero was reported before the fix).
+- **SF corpus results (root CLI, 4T, host load 25–35).** `signal_subset.ontr` (ss_128, lr
+  0.003, bias 0): **55,681,095 B** (3 blocks, 64 MiB, 6.4467 b/s, -6.94% vs VBZ 59,830,803,
+  -6.04% vs FLAC -8 59,259,707, -0.73% vs SCM3 56,092,001); enc 29.7 s (4.7 MB/s) / dec 30.2 s
+  (4.6 MB/s); SHA-256 `b647f6ca…` matches. `plasmid_556.pod5` (fast64, lr 0, bias 0):
+  **502,598,132 B** (92 blocks, 6.1468 b/s, -9.28% vs VBZ 553,997,927, -9.21% vs FLAC -8
+  553,602,435, -1.78% vs SCM3 511,722,541); enc 179.0 s (3.1 MB/s) / dec 192.4 s (2.9 MB/s);
+  SHA-256 `342d303b…` matches. `chrom_acc_576.pod5` (chrom_128, lr 0.003, bias 0):
+  **226,801,532 B** (74 blocks, 6.4169 b/s, -7.34% vs VBZ 244,780,185, -6.50% vs FLAC -8
+  242,558,776, -1.47% vs SCM3 8M 230,175,242, -1.10% vs SCM3 64M 229,329,414); enc 83.3 s
+  (2.9 MB/s) / dec 97.0 s (2.5 MB/s); SHA-256 `98e2130d…` matches. `plasmid_556.pod5` QAT 384×3
+  (lr 0.010, bias 15): full-corpus run cancelled after ~9.5 min wall / 33 CPU min at 4T under
+  load (prototype 710.8 s at 8T, 500,577,583 B; expected root ~500,577,611 B with +28 B SFMD
+  params/P5MD v2 wrapper); `tiny_vbz.pod5` with QAT 384×3 lr 0.010 bias 15 round-trips
+  byte-exactly (222,019 B container, model 219,001 B, lr_x 1000, bias_mode 15) and the model
+  selftest passes. Exact deltas vs prototype: plasmid fast64 +28 B (SFMD
+  version-2 params +12 B, P5MD v2 wrapper +16 B); chrom +23 B; signal_subset +318 B (ONTZ
+  framing for 3 blocks + SF01 header/model params/ONTR header).
+- **SF limitations.** Block-level `decode_into` decodes only SF01 block 0 (model + header
+  present); later SF01 blocks and POD5 blocks are not standalone-decodable; `verify`/random
+  access are not supported for multi-block SF containers; POD5 SF `info` `raw_bytes` is the sum
+  of block raw lengths (P5MD + P5FB + SFMD + P5SG), not the original POD5 file size; SF
+  encode/decode require file paths (stdin rejected); `--profile`/`--verify`/`--index`/`--ref`
+  are rejected with `--codec signal-sf`.
+- **Tests.** New `tests/sf_tests.blood` (4 tests: codec mapping + model selftest; ONTR CLI
+  round-trip with model, block-level decode, info plain/JSON, multi-block, lr/decay/bias,
+  model-missing exit 2, bad model exit 1, info --deep exit 2, corruption exit 1 + no partial
+  output; POD5 CLI round-trip on all four fixtures + lr/decay/bias + info; bench/model/flag
+  checks). `tests/bam_tests.blood` updated for BAMZ v4 (model 1,134,384, payload version 4,
+  CLI round-trip); `tests/verify_container_tests.blood` and `tests/container_tests.blood`
+  invalid-codec cases updated from 12 to 14; `src/io.blood` selftest adds "signal-sf codec
+  mapping". Rebased onto Wave 2D2 (FQZ6, codec 12) with both codecs coexisting; final root
+  gates: `blood check` ok; `blood lint` 0 findings; `blood test` **231/231**; `blood build -o
+  build/ontzip` ok, `build/ontzip` 6,787,459 B sha256
+  `de8666ffa698f80bf6f1520561e5ec126c7546d21c5e3fee5ad1027cd0dd36ae`; `./build/ontzip selftest`
+  **30/30**; `make linux` ok, `build/ontzip-linux` 6,524,456 B static x86-64 ELF sha256
+  `c65e4af80af62c2635bc5ffbd490fe00240794148faa6434510d6d5c12313338` (runtime on x86-64 Linux
+  unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2E.
