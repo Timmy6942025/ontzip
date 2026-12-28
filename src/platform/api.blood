@@ -64,6 +64,8 @@ pub struct EncodeOptions {
     pub sf_bias_mode: i32
     pub sf_ad_lr_w_x1e9: i32
     pub sf_ad_group_mode: i32
+    pub random_access: bool
+    pub chunk_bases: u64
 }
 
 pub fn EncodeOptions.default() -> EncodeOptions {
@@ -82,6 +84,8 @@ pub fn EncodeOptions.default() -> EncodeOptions {
         sf_bias_mode: 0,
         sf_ad_lr_w_x1e9: 0,
         sf_ad_group_mode: -1,
+        random_access: false,
+        chunk_bases: 0,
     }
 }
 
@@ -481,14 +485,6 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
         src.close()
         fail ontzip.io.UsageError { msg: "--codec slow5-sf requires --model <model.sfm>" }
     }
-    if codec == ontzip.codec.CODEC_FASTQ_NN && (opts.build_index || base.build_record_index) {
-        src.close()
-        fail ontzip.io.UsageError { msg: "fastq-nn does not support --index (whole-file codec)" }
-    }
-    if (codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5) && (opts.build_index || base.build_record_index) {
-        src.close()
-        fail ontzip.io.UsageError { msg: "fast5/slow5 do not support --index (whole-file codec)" }
-    }
     let raw_bytes: u64 = 0
     let comp_bytes: u64 = 0
     let blocks: u64 = 0
@@ -517,7 +513,8 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
         validate_plan(fmt, codec, signal_mode, opts.ref) catch { e => { src.close(); fail e } }
         let sink = ontzip.io.Sink.open(tmp_path) catch { e => { src.close(); fail e } }
         if codec == ontzip.codec.CODEC_FASTQ_NN {
-            let st = ontzip.io.encode_nn_stream(move src, move sink, move peek, opts.model, threads, block_size)?
+            let nn_ra = opts.random_access || opts.chunk_bases > 0 || opts.build_index || base.build_record_index
+            let st = ontzip.io.encode_nn_stream(move src, move sink, move peek, opts.model, threads, block_size, nn_ra, opts.chunk_bases)?
             raw_bytes = st.raw_bytes
             comp_bytes = st.comp_bytes
             blocks = st.blocks
@@ -863,7 +860,11 @@ pub fn encode_bytes(data: [u8], opts: EncodeOptions) -> std.bytes.Bytes needs { 
             fail .Invalid { reason: "fastq-nn model" }
         }
         let archive = std.bytes.Bytes.with_capacity(data.len() / 2 + 65536)
-        ontzip.fastq.nn.encode_into(data, model.view_of(), opts.threads, mut archive)?
+        if opts.random_access || opts.chunk_bases > 0 {
+            ontzip.fastq.nn.encode_into_v2(data, model.view_of(), opts.threads, opts.chunk_bases, mut archive)?
+        } else {
+            ontzip.fastq.nn.encode_into(data, model.view_of(), opts.threads, mut archive)?
+        }
         return ontzip.fastq.nn.build_container(archive.view_of(), bs)?
     }
     if codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_VCF || codec == ontzip.codec.CODEC_CRAM || codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 || fmt == ontzip.codec.FORMAT_FAST5 || fmt == ontzip.codec.FORMAT_SLOW5 {

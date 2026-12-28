@@ -953,6 +953,8 @@ fn encode_ontz_container(job: OntzJob) -> () needs { std.sys.Fs, std.sys.Stdio, 
         sf_bias_mode: 0,
         sf_ad_lr_w_x1e9: 0,
         sf_ad_group_mode: -1,
+        random_access: false,
+        chunk_bases: 0,
     }
     let res = try {
         ontzip.platform.api.encode_file(mut_input, cont_path, opts)?

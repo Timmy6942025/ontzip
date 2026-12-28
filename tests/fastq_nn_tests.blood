@@ -60,6 +60,27 @@ priv fn codec_err_tag(e: ontzip.codec.CodecError) -> str {
     }
 }
 
+
+priv fn fastq_record(raw: [u8], ordinal: u64) -> std.bytes.Bytes {
+    let n = raw.len()
+    let pos: u64 = 0
+    let idx: u64 = 0
+    while pos < n {
+        let l1 = ontzip.platform.index.next_line_end(raw, pos)
+        let l2 = ontzip.platform.index.next_line_end(raw, l1)
+        let l3 = ontzip.platform.index.next_line_end(raw, l2)
+        let l4 = ontzip.platform.index.next_line_end(raw, l3)
+        if idx == ordinal {
+            let out = std.bytes.Bytes.with_capacity(l4 - pos)
+            out.push_bytes(raw[pos..l4])
+            return out
+        }
+        pos = l4
+        idx += 1
+    }
+    std.bytes.Bytes.new()
+}
+
 priv fn write_file(path: str, data: [u8]) -> bool needs { std.sys.Fs } {
     try {
         std.sys.Fs.write_atomic(path, data)?
@@ -199,7 +220,7 @@ test "fastq-nn corruption and truncation detected" {
     }
 }
 
-test "fastq-nn platform info verify and index rejection" {
+test "fastq-nn platform info verify and random access" {
     provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-fastq-nn") catch { _ => { assert false; return } }
         defer std.test.TempDir.close_quiet(move td)
@@ -207,7 +228,7 @@ test "fastq-nn platform info verify and index rejection" {
         let in_path = std.path.join(td.path(), "in.fastq")
         assert write_file(in_path, raw.view_of())
         let out_path = std.path.join(td.path(), "out.ontz")
-        assert ontzip.io.run(["enc", "--codec", "fastq-nn", "--block-size", "1024", in_path.clone(), out_path.clone()]) == 0
+        assert ontzip.io.run(["enc", "--codec", "fastq-nn", "--random-access", "--block-size", "1024", in_path.clone(), out_path.clone()]) == 0
         let doc = ontzip.platform.info.info_file(out_path, true, "", "")?
         assert doc.container.codec_id == ontzip.codec.CODEC_FASTQ_NN
         assert doc.container.codec == "fastq-nn"
@@ -220,24 +241,12 @@ test "fastq-nn platform info verify and index rejection" {
         let vr = ontzip.platform.api.verify_file(out_path, "")?
         assert vr.ok && vr.blocks == doc.block_count && vr.raw_bytes == raw.len()
         let idx_path = std.path.join(td.path(), "out.oidx")
-        let idx_rejected = try {
-            let _ = ontzip.platform.index.build_record_index(out_path, idx_path, "")?
-            false
-        } catch {
-            std.sys.IoError { .. } => false,
-            e => codec_err_tag(e) == "unsupported",
-        }
-        assert idx_rejected
+        let br = ontzip.platform.index.build_record_index(out_path, idx_path, "")?
+        assert br.n_records == 6 && br.read_ids == 6
         let r = ontzip.platform.index.Reader.open(out_path, "")?
         defer r.close()
-        let range_rejected = try {
-            let _ = r.read_range(0, 10)?
-            false
-        } catch {
-            std.sys.IoError { .. } => false,
-            e => codec_err_tag(e).starts_with("invalid: range access"),
-        }
-        assert range_rejected
+        let rg = r.read_range(0, 10)?
+        assert rg.len() == 10 && std.bytes.eq(rg.view_of(), raw.view_of()[0..10])
         let dec_path = std.path.join(td.path(), "out.fastq")
         assert ontzip.io.run(["dec", out_path.clone(), dec_path.clone()]) == 0
         let dec = read_file(dec_path)
@@ -259,4 +268,74 @@ test "fastq-nn cli option validation" {
     assert cfg.codec == ontzip.codec.CODEC_FASTQ_NN && cfg.model == "models/zymo_fast2_dim2n_h192_all.bin" && cfg.threads == 2
     let bcfg = ontzip.io.parse_bench_args(["--codec", "fastq-nn", "--model", "models/16s_fast2x2_h192_all.bin"])?
     assert bcfg.codec == ontzip.codec.CODEC_FASTQ_NN && bcfg.model == "models/16s_fast2x2_h192_all.bin"
+    let racfg = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--random-access", "--chunk-bases", "1048576"])?
+    assert racfg.random_access && racfg.chunk_bases == 1048576
+    let bad_cb = try {
+        let _ = ontzip.io.parse_enc_args(["--codec", "fastq", "--chunk-bases", "1024"])?
+        false
+    } catch {
+        ontzip.io.UsageError { .. } => true,
+    }
+    assert bad_cb
+    let bad_cb2 = try {
+        let _ = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--chunk-bases", "100"])?
+        false
+    } catch {
+        ontzip.io.UsageError { .. } => true,
+    }
+    assert bad_cb2
+}
+
+test "fastq-nn v2 random access" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-fastq-nn-ra") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = make_fastq(80, 1234, 35, 40)
+        let in_path = std.path.join(td.path(), "in.fastq")
+        assert write_file(in_path, raw.view_of())
+        let out_path = std.path.join(td.path(), "out.ontz")
+        assert ontzip.io.run(["enc", "--codec", "fastq-nn", "--random-access", "--chunk-bases", "1024", "--block-size", "1024", in_path.clone(), out_path.clone()]) == 0
+        let r0 = ontzip.platform.index.Reader.open(out_path, "")?
+        defer r0.close()
+        let dec0 = r0.decode_block(0)?
+        assert dec0.raw.len() > 5 && dec0.raw.view_of()[0] == 'F' && dec0.raw.view_of()[1] == 'Q' && dec0.raw.view_of()[2] == 'Z' && dec0.raw.view_of()[3] == '9' && dec0.raw.view_of()[4] == 2
+        assert ontzip.io.run(["index", "build", out_path.clone()]) == 0
+        let sc = out_path.clone()
+        sc.push(".oidx")
+        let ri = ontzip.platform.index.load_record_index(sc)?
+        assert ri.n_records == 80 && ri.read_ids.len() == 80 && ri.blocks.len() > 1
+        let rec_path = std.path.join(td.path(), "rec.bin")
+        assert ontzip.io.run(["get-record", out_path.clone(), "37", rec_path.clone()]) == 0
+        let rec = read_file(rec_path)
+        let exp = fastq_record(raw.view_of(), 37)
+        assert rec.len() == exp.len() && std.bytes.eq(rec.view_of(), exp.view_of())
+        let uuid = ontzip.platform.index.format_uuid_hex(ri.read_ids[37].id)
+        let read_path = std.path.join(td.path(), "read.bin")
+        assert ontzip.io.run(["get-read", out_path.clone(), uuid.clone(), read_path.clone()]) == 0
+        let rd = read_file(read_path)
+        assert rd.len() == rec.len() && std.bytes.eq(rd.view_of(), rec.view_of())
+        let range_path = std.path.join(td.path(), "range.bin")
+        assert ontzip.io.run(["get-range", out_path.clone(), "1000", "500", range_path.clone()]) == 0
+        let rg = read_file(range_path)
+        assert rg.len() == 500 && std.bytes.eq(rg.view_of(), raw.view_of()[1000..1500])
+        assert ontzip.io.run(["verify", out_path.clone()]) == 0
+        // v1 archives remain decodable and get-record falls back to full decode
+        let v1_path = std.path.join(td.path(), "v1.ontz")
+        assert ontzip.io.run(["enc", "--codec", "fastq-nn", "--block-size", "1024", in_path.clone(), v1_path.clone()]) == 0
+        assert ontzip.io.run(["index", "build", v1_path.clone()]) == 0
+        let v1_rec_path = std.path.join(td.path(), "v1rec.bin")
+        assert ontzip.io.run(["get-record", v1_path.clone(), "37", v1_rec_path.clone()]) == 0
+        let v1_rec = read_file(v1_rec_path)
+        assert v1_rec.len() == exp.len() && std.bytes.eq(v1_rec.view_of(), exp.view_of())
+        // --index implies a v2 chunked archive and builds the sidecar
+        let idx_enc = std.path.join(td.path(), "idx.ontz")
+        assert ontzip.io.run(["enc", "--codec", "fastq-nn", "--index", "--chunk-bases", "1024", "--block-size", "1024", in_path.clone(), idx_enc.clone()]) == 0
+        let idx_sc = idx_enc.clone()
+        idx_sc.push(".oidx")
+        assert (std.sys.Fs.exists(idx_sc) ?? false)
+        let r1 = ontzip.platform.index.Reader.open(idx_enc, "")?
+        defer r1.close()
+        let d1 = r1.decode_block(0)?
+        assert d1.raw.len() > 5 && d1.raw.view_of()[4] == 2
+    }
 }

@@ -143,7 +143,7 @@ CLI summary (full reference in [docs/USAGE.md](docs/USAGE.md)):
 
 ```
 ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fqz5|fastq-nn|fqz9|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta]
-             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]
+             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N] [--block-size N] [--threads N] [--verify] [--index] [--random-access] [--chunk-bases N] [--json] [in] [out]
 ontzip dec   [--threads N] [--ref <ref.fa>] [--model <model>] [--json] [in] [out]
 ontzip info  [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>
 ontzip verify [--json] [--ref <ref.fa>] <file>
@@ -177,8 +177,9 @@ ontzip --help | -h | help
 VCF, BED/BED.gz/BGZF, CRAM (decode-only), FAST5, SLOW5/BLOW5, and Parquet, and falls back to
 DELTA/STORE for anything else. `--codec fast5`/`slow5`/`blow5` encode whole files to F5Z2/B5Z2;
 `fast5-sf`/`slow5-sf`/`blow5-sf` require `--model <model.sfm>` and emit F5Z3/B5Z3 with the
-embedded model (decode needs no `--model`); `--index` and `--ref` are rejected and the
-containers are sequential-only. For BED, gzip/BGZF input is stored decompressed and `dec` emits plain BED
+embedded model (decode needs no `--model`); `--ref` is rejected; `--index` builds a `.oidx`
+read index for `get-record`/`get-read` (FAST5 raw Signal bytes; SLOW5/BLOW5 original record
+bytes). For BED, gzip/BGZF input is stored decompressed and `dec` emits plain BED
 (logical lossless). `--codec cram` requires a BAM file path and `--ref`; CRAM decode requires
 `--ref` and writes SAM directly to the output path; external CRAM is auto-detected by its
 `CRAM` magic. `--codec signal-sf` requires `--model <model.sfm>` for encode/bench and ONTR or
@@ -190,7 +191,8 @@ POD5 file input; decode reads the embedded model and needs no `--model`; `--sf-l
 file and rename on success; gzip FASTQ/ONTR inputs are stream-decompressed automatically (not
 with `--ref`, `fastq-cons`, or `fastq-nn`); `fastq-nn` (FQZ9) encodes whole FASTQ files with
 the built-in gm model or `--model <model.bin>` (decode needs no model file; `--threads` 1..4;
-`--ref`/`--index` rejected); `table` rejects `--threads`, `--ref`, and unknown `--mode` values
+`--ref` rejected; `--random-access`/`--chunk-bases`/`--index` emit a v2 chunked archive for
+record/range access); `table` rejects `--threads`, `--ref`, and unknown `--mode` values
 (including `sam`).
 
 ## Architecture
@@ -323,13 +325,13 @@ Parquet+zstd) are documented with exact commands in
 
 ## Status and limitations
 
-- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 257/257,
+- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 259/259,
   `selftest` 33/33; Wave 3 conformance **97 entries / 48 experiments / 15 corpora all PASS**
-  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2/2G3); red team
+  (100% SHA-256 bit-exact; not rerun for Wave 2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2/2G3/4B); red team
   **1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps**; fuzzers **21,885 mutations,
-  0 findings** (not rerun for Wave 2E/2F/2G1/2G2/2G3). Final build (Blood v0.0.25, Wave 2G3):
-  `build/ontzip` 8,488,147 B (sha256 `4014baef…`); `build/ontzip-linux` 8,427,592 B static
-  x86-64 ELF (sha256 `b4ae1f3c…`).
+  0 findings** (not rerun for Wave 2E/2F/2G1/2G2/2G3/4B). Final build (Blood v0.0.25, Wave 4B):
+  `build/ontzip` 8,571,395 B (sha256 `80f9fced…`); `build/ontzip-linux` 8,517,160 B static
+  x86-64 ELF (sha256 `a93cfc13…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
   on FASTQ) are not physically reachable on these corpora and were not met. Measured gains are
   **-6.3% to -7.6% vs VBZ / -5.4% to -7.6% vs FLAC -8** on signal (HG002 POD5 -6.31% / -5.54%
@@ -338,7 +340,8 @@ Parquet+zstd) are documented with exact commands in
   bits/sample.
 - **Speed trade-offs:** FQZ4 (cm) runs at 3.3–4.0 MB/s; FQZ5 at 3.9–5.4 MB/s; FQZ9
   (`fastq-nn`) at 0.961/1.071 MB/s 4T on gm, 1.305/1.407 on
-  zymo, 0.990/1.112 on 16S (whole-file memory; peak RSS 1.29 GB (1,292,320,768 B) /
+  zymo, 0.990/1.112 on 16S (v1; v2 chunked gm measured 1.459/1.411 MB/s at 78,225,912 B,
+  +1.46% vs v1; whole-file memory; peak RSS 1.29 GB (1,292,320,768 B) /
   0.91 GB (914,046,976 B) on gm, 3.93 GB (3,925,458,944 B) / 2.34 GB (2,339,258,368 B) on zymo, 4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B) on
   16S; measured under host load 34–38); BAMZ v4 at
   ~0.29 MB/s 4T encode / 0.37 MB/s 4T decode on tumor under host load 25–35 (1,335 s enc /
@@ -365,16 +368,18 @@ Parquet+zstd) are documented with exact commands in
   multi-block SF containers; POD5 SF `info` `raw_bytes` is the sum of block raw lengths, not
   the original POD5 size. FQZ9 (`fastq-nn`, codec 12) replaces FQZ6: FQZ6 archives are not decodable (magic `FQZ9`,
   registry format_version 2); it requires 4-line FASTQ with UUID headers, rejects gzip input
-  (pipe `gzip -dc`), `--ref`, and `--index`, is sequential-only, and quality bytes must lie in
+  (pipe `gzip -dc`), and `--ref`; v1 archives are sequential-only while v2 chunked archives
+  (`--random-access`/`--chunk-bases`/`--index`) support record/range access; quality bytes must lie in
   the model alphabet (mismatched model fails cleanly with `CodecError.Invalid` and no output
   file; root CLI exit 1). The default model is embedded (`models/gm_fast2_dim2n_h192_all.bin`);
   `--model` selects `zymo_fast2_dim2n_h192_all.bin` or `16s_fast2x2_h192_all.bin` (FQZ8 fast2
   models also load). The model container is zstd -19 (no liblzma), +3,877 / +2,379 / +5,049 B
-  vs the handoff's xz -9e archives. FAST5/SLOW5/BLOW5 codecs are whole-file and sequential-only: ONTZ
-  blocks are STORE chunks of the inner F5Z2/F5Z3 or B5Z2/B5Z3 stream (mapping A), `--index` and
-  `--ref` are rejected, and `info` `raw_bytes` reports the inner stream size rather than the
-  original file size; SF variants require `--model` for encode/bench and embed the model in the
-  bitstream for decode. Native CRAM v3.1 (v2 codec) is smaller than samtools default on all
+  vs the handoff's xz -9e archives. FAST5/SLOW5/BLOW5 codecs are whole-file with `.oidx` read
+  indexes: ONTZ blocks are STORE chunks of the inner F5Z2/F5Z3 or B5Z2/B5Z3 stream (mapping A),
+  `get-record`/`get-read` decode only the needed inner block(s), `get-range` full-decodes and
+  slices the original file, `get-region` fails cleanly (no region index), `--ref` is rejected,
+  and `info` `raw_bytes` reports the inner stream size rather than the original file size; SF
+  variants require `--model` for encode/bench and embed the model in the bitstream for decode. Native CRAM v3.1 (v2 codec) is smaller than samtools default on all
   three corpora (-0.89% tumor, -0.80% normal, -26.86% demo) and uses self-contained
   dynamic-Huffman gzip; MD/NM are regenerated on decode and matching `RG:Z` is omitted; level 6
   is the CLI default and level 9 is available through the native API; bzip2/lzma decode works on
@@ -393,6 +398,23 @@ Parquet+zstd) are documented with exact commands in
   -2,977,076 B vs FQZ6); all SHA-256 verified, `verify` 10/10, 19/19, 35/35. FQZ8 fast2 model
   sanity passed; mismatched model rejected cleanly. FQZ6 archives are not decodable; old FQZ6
   models removed. `tests/fastq_nn_tests.blood` and `src/io.blood` selftest updated.
+- **Random access (Wave 4B):** FQZ9 v2 (`--random-access`/`--chunk-bases`/`--index`) splits
+  reads into independent chunks (default 1,048,576 bases, 48 B chunk table, shared model
+  section) so `index build` parses chunk headers only and `get-record`/`get-read`/`get-range`
+  decode only overlapping chunks. Full gm v2: **78,225,912 B** container (archive 78,225,224 B,
+  10 blocks, 120 chunks, 5.0873 b/b) vs v1 77,103,847 B (+1,122,065 B, +1.46%); encode
+  169.1 s / 1.459 MB/s, decode 174.8 s / 1.411 MB/s, SHA-256 `417e1b94…` match; sidecar
+  106,084 B (3,886 records); `get-record` 0/3885 83,768/2,961 B, `get-read` 740 B,
+  `get-range` 4,096 B byte-exact. Subset chunk tradeoff: 1M +0.80%, 2M +0.50%, 4M +0.22%,
+  8M +0.001%. FAST5/SLOW5 keep inner formats and add `.oidx` read indexes: FAST5
+  `get-record`/`get-read` return raw Signal bytes (`ssm1` 127,844 B ×3, `multi` 100 reads/301
+  chunks, PAF 4,000 reads/5 inner blocks, 93,610,396 B container); SLOW5/BLOW5 return original
+  record bytes (`ssm1` 255,782 B ×3, `test1` 100 records, PAF 4,000 records/5 inner blocks,
+  92,604,020 B container); `get-range` full-decodes and slices, `get-region` fails cleanly.
+  Caveats: v1 FQZ9 archives fall back to full decode; PAF FAST5 raw Signal bytes are not
+  independently byte-exact verified vs h5py (VBZ plugin missing; lengths match and full decode
+  SHA-256 matches); SF-selected random-access path unverified on a real SF container;
+  `uhr_rna004_20k.blow5` random access not tested.
 - **Platform v2 (Wave 2G2):** `.oidx` v2 adds per-record offsets and region summaries
   (`index build --index full|coarse|none`; default auto = full BAM, coarse VCF), POD5 read-id
   lookup from the P5MD skeleton table (only when `n_reads == n_records`), and opt-in FQZ5

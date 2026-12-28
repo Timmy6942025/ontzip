@@ -804,6 +804,7 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
     let t_open1 = std.perf.now_ns()
     let n_blocks = r.entries.len()
     let total_raw = r.total_raw()
+    let range_total = r.decoded_len()?
     let block_ns: Vec<u64> = Vec.with_capacity(samples)
     let range_ns: Vec<u64> = Vec.with_capacity(samples)
     let rec_ns: Vec<u64> = Vec.with_capacity(samples)
@@ -832,12 +833,12 @@ pub fn cmd_bench_random(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, on
             k += 1
         }
     }
-    if total_raw > 0 && !r.pod5 {
-        let rl = if range_len > total_raw { total_raw } else { range_len }
+    if range_total > 0 && !r.pod5 {
+        let rl = if range_len > range_total { range_total } else { range_len }
         let k: u64 = 0
         while k < samples {
             state = lcg_next(state)
-            let off = (state >> 33) % (total_raw - rl + 1)
+            let off = (state >> 33) % (range_total - rl + 1)
             let t0 = std.perf.now_ns()
             let data = r.read_range(off, rl) catch { std.sys.IoError { .. } => { range_errors += 1; std.bytes.Bytes.new() }, ontzip.codec.CodecError.Unsupported { .. } => { range_errors += 1; std.bytes.Bytes.new() }, ontzip.codec.CodecError.Invalid { .. } => { range_errors += 1; std.bytes.Bytes.new() }, ontzip.codec.CodecError.Truncated => { range_errors += 1; std.bytes.Bytes.new() }, ontzip.codec.CodecError.TooLarge => { range_errors += 1; std.bytes.Bytes.new() }, ontzip.codec.CodecError.ChecksumMismatch => { range_errors += 1; std.bytes.Bytes.new() }, ontzip.codec.CodecError.BadMagic => { range_errors += 1; std.bytes.Bytes.new() }, ontzip.codec.CodecError.BadVersion { .. } => { range_errors += 1; std.bytes.Bytes.new() }, ontzip.codec.CodecError.BadHeader { .. } => { range_errors += 1; std.bytes.Bytes.new() } }
             let t1 = std.perf.now_ns()

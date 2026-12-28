@@ -59,6 +59,16 @@ pub struct ChunkInfo {
     pub reserved: u32
 }
 
+@repr(C) @derive(Copy)
+pub struct ReadInfo {
+    pub uuid_lo: u64
+    pub uuid_hi: u64
+    pub uuid_valid: u32
+    pub reserved: u32
+    pub signal_bytes: u64
+    pub n_chunks: u64
+}
+
 shareable extern service ScmC {
     fn build_merged(mut merged: [u64], fc: [u64], clut: [u8], nctx: u64) -> () = "scm_build_merged"
     fn build_merged_b(mut merged: [u64], fc: [u64], clut: [u8], nctx: u64, bshift: u32) -> () = "scm_build_merged_b"
@@ -101,6 +111,9 @@ shareable extern service ScmC {
     fn f5_file_size(handle: u64) -> u64 = "f5_file_size"
     fn f5_num_chunks(handle: u64) -> u64 = "f5_num_chunks"
     fn f5_chunk_info_at(handle: u64, index: u64, mut info: ChunkInfo, mut err: [u8]) -> i32 = "f5_chunk_info_at"
+    fn f5_num_reads(handle: u64) -> u64 = "f5_num_reads"
+    fn f5_read_info_at(handle: u64, read_index: u64, mut info: ReadInfo, mut err: [u8]) -> i32 = "f5_read_info_at"
+    fn f5_read_chunk_at(handle: u64, read_index: u64, chunk_pos: u64, mut err: [u8]) -> i64 = "f5_read_chunk_at"
     fn f5_chunk_raw(stored: [u8], filter_id: u32, filter_mask: u32, cd0: u32, cd1: u32, cd2: u32, cd3: u32, cd_n: u32, raw_len: u32, mut out: [u8], mut err: [u8]) -> i64 = "f5_chunk_raw"
     fn f5_chunk_encode_variant(raw: [u8], filter_id: u32, filter_mask: u32, cd0: u32, cd1: u32, cd2: u32, cd3: u32, cd_n: u32, variant: u32, vbz_ver: u32, mut out: [u8], mut err: [u8]) -> i64 = "f5_chunk_encode_variant"
     fn f5_zstd_bound(n: u64) -> u64 = "f5_zstd_bound"

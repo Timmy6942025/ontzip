@@ -176,8 +176,8 @@ pub fn codec_defs() -> Vec<CodecDef> {
         format_version: 2,
         min_reader: 1,
         status: "stable",
-        random_access: "sequential",
-        description: "neural-quality FASTQ codec (FQZ9 archive: 160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); whole-file archive stored as CODEC_STORE chunks",
+        random_access: "record",
+        description: "neural-quality FASTQ codec (FQZ9 archive: 160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); v2 chunked archives support record/range access, v1 archives decode sequentially",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_FAST5,
@@ -187,8 +187,8 @@ pub fn codec_defs() -> Vec<CodecDef> {
         format_version: 3,
         min_reader: 1,
         status: "experimental",
-        random_access: "sequential",
-        description: "native FAST5 codec: F5Z2 default (skeleton + chunk table + ONTR signal blocks) or F5Z3 with embedded SF model; whole-file archive stored as CODEC_STORE chunks",
+        random_access: "record",
+        description: "native FAST5 codec: F5Z2 default (skeleton + chunk table + ONTR signal blocks) or F5Z3 with embedded SF model; whole-file archive stored as CODEC_STORE chunks; .oidx read index enables get-record/get-read",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_SLOW5,
@@ -198,8 +198,8 @@ pub fn codec_defs() -> Vec<CodecDef> {
         format_version: 3,
         min_reader: 1,
         status: "experimental",
-        random_access: "sequential",
-        description: "native SLOW5/BLOW5 codec: B5Z2 default or B5Z3 with embedded SF model; whole-file archive stored as CODEC_STORE chunks",
+        random_access: "record",
+        description: "native SLOW5/BLOW5 codec: B5Z2 default or B5Z3 with embedded SF model; whole-file archive stored as CODEC_STORE chunks; .oidx read index enables get-record/get-read",
     })
     v
 }
@@ -230,11 +230,11 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "VCFR", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "zstd raw fallback" })
     v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 2, status: "stable", random_access: "block", notes: "columnar BED interval codec v2 (rich models, derived rules)" })
     v.push(MagicDef { magic: "CRAM", codec_id: 11, codec: "cram", version: 3, status: "experimental", random_access: "sequential", notes: "CRAM v3.1 stream; blocks store raw CRAM chunks; sequential decode" })
-    v.push(MagicDef { magic: "FQZ9", codec_id: 12, codec: "fastq-nn", version: 1, status: "stable", random_access: "sequential", notes: "neural-quality FASTQ archive (FQZ9: 160 features, dim2n/6-bit embeddings, 64-bit range coder); embedded zstd-compressed int8 model; whole-file" })
-    v.push(MagicDef { magic: "F5Z2", codec_id: 8, codec: "fast5", version: 2, status: "experimental", random_access: "sequential", notes: "FAST5 skeleton + chunk table + ONTR signal blocks; no embedded model" })
-    v.push(MagicDef { magic: "F5Z3", codec_id: 8, codec: "fast5", version: 3, status: "experimental", random_access: "sequential", notes: "FAST5 with optional embedded SF model section" })
-    v.push(MagicDef { magic: "B5Z2", codec_id: 9, codec: "slow5", version: 2, status: "experimental", random_access: "sequential", notes: "SLOW5/BLOW5 header + metadata + ONTR signal blocks; no embedded model" })
-    v.push(MagicDef { magic: "B5Z3", codec_id: 9, codec: "slow5", version: 3, status: "experimental", random_access: "sequential", notes: "SLOW5/BLOW5 with optional embedded SF model section" })
+    v.push(MagicDef { magic: "FQZ9", codec_id: 12, codec: "fastq-nn", version: 2, status: "stable", random_access: "record", notes: "neural-quality FASTQ archive (FQZ9: 160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archive for record/range access, v1 sequential" })
+    v.push(MagicDef { magic: "F5Z2", codec_id: 8, codec: "fast5", version: 2, status: "experimental", random_access: "record", notes: "FAST5 skeleton + chunk table + ONTR signal blocks; no embedded model; .oidx read index" })
+    v.push(MagicDef { magic: "F5Z3", codec_id: 8, codec: "fast5", version: 3, status: "experimental", random_access: "record", notes: "FAST5 with optional embedded SF model section; .oidx read index" })
+    v.push(MagicDef { magic: "B5Z2", codec_id: 9, codec: "slow5", version: 2, status: "experimental", random_access: "record", notes: "SLOW5/BLOW5 header + metadata + ONTR signal blocks; no embedded model; .oidx read index" })
+    v.push(MagicDef { magic: "B5Z3", codec_id: 9, codec: "slow5", version: 3, status: "experimental", random_access: "record", notes: "SLOW5/BLOW5 with optional embedded SF model section; .oidx read index" })
     v
 }
 
@@ -328,7 +328,7 @@ pub fn magic_registered(codec: u8, magic: str) -> bool {
 
 /// Random-access class for a payload: "block", "sequential", or "unknown".
 pub fn random_access_class(codec: u8, magic: str) -> str {
-    if codec == ontzip.codec.CODEC_CRAM || codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 {
+    if codec == ontzip.codec.CODEC_CRAM {
         return "sequential"
     }
     if magic == "" {

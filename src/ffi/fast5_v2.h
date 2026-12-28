@@ -21,6 +21,15 @@ typedef struct f5_chunk_info {
     uint32_t reserved;
 } f5_chunk_info;
 
+typedef struct f5_read_info {
+    uint64_t uuid_lo;
+    uint64_t uuid_hi;
+    uint32_t uuid_valid;
+    uint32_t reserved;
+    uint64_t signal_bytes;
+    uint64_t n_chunks;
+} f5_read_info;
+
 typedef struct f5_scan f5_scan;
 
 f5_scan *f5_open(const char *path, char *err, size_t err_cap);
@@ -29,6 +38,11 @@ uint64_t f5_file_size(const f5_scan *s);
 uint64_t f5_num_chunks(const f5_scan *s);
 int f5_chunk_info_at(const f5_scan *s, uint64_t index, f5_chunk_info *out,
                      char *err, size_t err_cap);
+uint64_t f5_num_reads(const f5_scan *s);
+int f5_read_info_at(const f5_scan *s, uint64_t read_index, f5_read_info *out,
+                    char *err, size_t err_cap);
+int64_t f5_read_chunk_at(const f5_scan *s, uint64_t read_index, uint64_t chunk_pos,
+                         char *err, size_t err_cap);
 
 int64_t f5_chunk_raw(const uint8_t *stored, size_t stored_len, uint32_t filter_id,
                      uint32_t filter_mask, uint32_t cd0, uint32_t cd1, uint32_t cd2,

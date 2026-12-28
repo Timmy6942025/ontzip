@@ -372,7 +372,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
                 if mut_ok {
                     let mb = std.bytes.Bytes.with_capacity(5)
                     let mn = std.sys.Fs.read_at(fd, e.offset + 40, 5, mut mb)?
-                    let magic_codec: u8 = if codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 { codec } else { e.codec }
+                    let magic_codec: u8 = if codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 || codec == ontzip.codec.CODEC_FASTQ_NN { codec } else { e.codec }
                     if mn >= 4 {
                         mut_magic = ontzip.platform.registry.payload_magic(magic_codec, mb.view_of())
                     }
@@ -386,7 +386,11 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         if !mut_ok {
             block_headers_ok = false
         }
-        let ra = if codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 { "sequential" } else { ontzip.platform.registry.random_access_class(e.codec, mut_magic) }
+        let ra = if codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 || codec == ontzip.codec.CODEC_FASTQ_NN {
+            ontzip.platform.registry.random_access_class(codec, mut_magic)
+        } else {
+            ontzip.platform.registry.random_access_class(e.codec, mut_magic)
+        }
         blocks.push(InfoBlock {
             seq: seq.to_u32(),
             offset: e.offset,

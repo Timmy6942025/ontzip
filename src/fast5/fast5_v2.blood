@@ -32,6 +32,47 @@ pub fn Scan.num_chunks(s: Scan) -> u64 needs { ontzip.signal.scm3.ScmC } {
     ontzip.signal.scm3.ScmC.f5_num_chunks(s.handle)
 }
 
+@derive(Copy)
+pub struct ReadInfo {
+    pub uuid: [u8; 16]
+    pub uuid_valid: bool
+    pub signal_bytes: u64
+    pub n_chunks: u64
+}
+
+pub fn Scan.num_reads(s: Scan) -> u64 needs { ontzip.signal.scm3.ScmC } {
+    ontzip.signal.scm3.ScmC.f5_num_reads(s.handle)
+}
+
+pub fn Scan.read_info(s: Scan, read_index: u64) -> Result<ReadInfo, str> needs { ontzip.signal.scm3.ScmC } {
+    let info = ontzip.signal.scm3.ReadInfo { uuid_lo: 0, uuid_hi: 0, uuid_valid: 0, reserved: 0, signal_bytes: 0, n_chunks: 0 }
+    let err: [u8; 256] = [0; 256]
+    let rc = ontzip.signal.scm3.ScmC.f5_read_info_at(s.handle, read_index, mut info, mut err)
+    if rc != 0 {
+        .Err(err_text(err))
+    } else {
+        let uuid: [u8; 16] = [0; 16]
+        let lo = info.uuid_lo
+        let hi = info.uuid_hi
+        for i in 0..8 {
+            uuid[i] = ((lo >> (i * 8)) & 255).to_u8()
+            uuid[i + 8] = ((hi >> (i * 8)) & 255).to_u8()
+        }
+        .Ok(ReadInfo { uuid: uuid, uuid_valid: info.uuid_valid != 0, signal_bytes: info.signal_bytes, n_chunks: info.n_chunks })
+    }
+}
+
+pub fn Scan.read_chunk(s: Scan, read_index: u64, chunk_pos: u64) -> Result<(u64, bool), str> needs { ontzip.signal.scm3.ScmC } {
+    let err: [u8; 256] = [0; 256]
+    let v = ontzip.signal.scm3.ScmC.f5_read_chunk_at(s.handle, read_index, chunk_pos, mut err)
+    if v < 0 {
+        .Err(err_text(err))
+    } else {
+        let u = v.to_u64()
+        .Ok((u >> 1, (u & 1) != 0))
+    }
+}
+
 pub fn Scan.chunk_info(s: Scan, index: u64) -> Result<ontzip.signal.scm3.ChunkInfo, str> needs { ontzip.signal.scm3.ScmC } {
     let info = ontzip.signal.scm3.ChunkInfo {
         file_offset: 0, stored_len: 0, raw_len: 0, samples: 0,
