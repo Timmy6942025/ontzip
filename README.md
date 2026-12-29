@@ -357,13 +357,14 @@ Parquet+zstd) are documented with exact commands in
 
 - **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 263/263,
   `selftest` 34/34; legacy payload conformance **48/48 fixtures** (13 legacy decode-only, 35
-  current; byte-exact 1T/4T decode, `info`, `verify`, registry status); Wave 3 conformance **97
-  entries / 48 experiments / 15 corpora all PASS** (100% SHA-256 bit-exact); Wave 2H1
-  conformance **62 experiments / 122 entries / 25 corpora, 0 failures** on build `4014baef…`;
-  red-team/fuzz **0 serious findings** (corrupt 14/14 codecs, 26,266 cases; fuzz 19/19 targets,
-  1,648 cases; stream 20/20; cross-version 30/30; platform 24/24; audit 39 probes, 0 defects)
-  on build `caa7a77b…`; the Wave 2H2a final-build refresh on `0cbad2c8…` is tracked
-  separately. Final build (Blood v0.0.25, Wave 5G on `b2feaf3`, 2026-12-29):
+  current; byte-exact 1T/4T decode, `info`, `verify`, registry status); Wave 2H2a conformance
+  **64 experiments / 125 entries / 25 corpora, 0 failures** on build `0cbad2c8…` (`2112a80`;
+  every entry on that build, 100% SHA-256 bit-exact); red-team/fuzz **0 serious findings**
+  (corrupt 15/15 codecs, 27,445 cases; fuzz 20/20 targets, 1,768 cases; stream 21/21;
+  cross-version 47/47; platform 31/31; audit 39 probes, 0 defects) on build `0cbad2c8…`, and
+  the red-team suites + legacy conformance were re-run on the final build `2ed84946…`
+  (`ca1e896` + Wave 2H2a docs, codec outputs identical) with the same 0-serious / 48/48
+  results. Final build (Blood v0.0.25, Wave 5G on `b2feaf3`, 2026-12-29):
   `build/ontzip` 10,143,027 B (sha256 `2ed84946…`); `build/ontzip-linux` 10,252,136 B static
   x86-64 ELF (sha256 `4232ddd2…`). Pre-5G build `2112a80`: `build/ontzip` 10,143,027 B
   (sha256 `0cbad2c8…`); `build/ontzip-linux` 10,252,136 B (sha256 `616a7034…`); codec outputs

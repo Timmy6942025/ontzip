@@ -2214,11 +2214,14 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
   numbers; correction 95); timings were measured on a shared machine with concurrent Wave 2H2a
   conformance/red-team load and are therefore pessimistic (not directly comparable to the
   isolated Wave 2G3/2G4/4C numbers).
-- **Conformance/red-team:** Wave 2H1 conformance (build `4014baef…`) recorded 62 experiments /
-  122 entries / 25 corpora / 0 failures in `docs/conformance/leaderboard.md` and
-  `docs/conformance/results.json`; Wave 2H1 red-team/fuzz (build `caa7a77b…`) recorded 0
-  serious findings in `docs/REDTEAM_WAVE4.md`. The final-build Wave 2H2a refresh on the same
-  binary `0cbad2c8…` is tracked by the Wave 2H2a thread and updates those files when it lands.
+- **Conformance/red-team:** Wave 2H2a conformance (build `0cbad2c8…`, commit `2112a80`)
+  recorded 64 experiments / 125 entries / 25 corpora / 0 failures in
+  `docs/conformance/leaderboard.md` and `docs/conformance/results.json` (every entry on that
+  build); Wave 2H2a red-team/fuzz recorded 0 serious findings (corrupt 15/15 codecs, 27,445
+  cases; fuzz 20/20 targets, 1,768 cases; stream 21/21; cross-version 47/47; platform 31/31;
+  audit 39 probes, 0 defects) in `docs/REDTEAM_WAVE4.md` §13, re-run on the final build
+  `2ed84946…` (`ca1e896`, Wave 5G POD5 `get-read` UUID patch; codec outputs identical) with
+  the same 0-serious result.
 
 ### Wave 5G verification (2026-12-29, on `b2feaf3`)
 

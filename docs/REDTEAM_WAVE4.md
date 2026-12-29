@@ -11,7 +11,10 @@ Wave 2H1b verified on the FQZ9 root, `build/ontzip` 8,488,147 B sha256
 `4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2` (see §12).
 Wave 2H2a verified on the final integrated Wave 4 root (`2112a80`), `build/ontzip`
 10,143,027 B sha256
-`0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab` (see §13).
+`0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab` (see §13);
+re-run on the final main build (`ca1e896` + Wave 2H2a docs, Wave 5G POD5
+`get-read` UUID patch), `build/ontzip` 10,143,027 B sha256
+`2ed8494625a3c7559968b8ff71aba5d3a20a78e41a8f8605fb4dbae03b6e2e04` (see §13.5).
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 
@@ -837,7 +840,8 @@ Build: `build/ontzip` 10,143,027 B sha256
 (Blood v0.0.25, macOS arm64). Worktree branch `wave2p` based on `2112a80` (main,
 Wave 4A legacy decode root). The machine was shared with concurrent heavy
 benchmarks, so MB/s values are pessimistic; sizes, hashes and verdicts are
-deterministic.
+deterministic. The suites were re-run on the final main build `2ed84946…`
+(`ca1e896` + Wave 2H2a docs; see §13.5) with identical results.
 
 ### 13.1 What changed in the harness
 
@@ -943,3 +947,34 @@ experiments/redteam-wave4/tools/run_all.sh
   (Blood refuses symlinks in the package root) and a temporary real `corpora/`
   directory with hardlinks to `chrom_acc_576.pod5` and `wave2/demo.bam` for
   `blood test`; the symlink was restored afterwards.
+
+### 13.5 Final main build re-run (`2ed84946…`, 2026-12-29)
+
+Main advanced after the Wave 2H2a runs: `b2feaf3` (Wave 2H2b docs) and
+`ca1e896` (Wave 5G: docs + POD5 `get-read` ONTR header UUID patch in
+`src/platform/index.blood` + test). `wave2p` was rebased onto `ca1e896`; the
+final build is `build/ontzip` 10,143,027 B sha256
+`2ed8494625a3c7559968b8ff71aba5d3a20a78e41a8f8605fb4dbae03b6e2e04`
+(`build/ontzip-linux` 10,252,136 B sha256
+`4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`). Codec
+encode/decode paths are unchanged from `0cbad2c8…` (only `Reader.read_read`
+patches the POD5 ONTR header UUID), so the conformance sizes/SHAs in §13.3 and
+`docs/conformance/results.json` (measured on `0cbad2c8…`) are identical.
+
+Re-run on `2ed84946…`:
+
+- Root gates: `blood check` ok, `blood lint` 0 findings, `blood test` 263/263,
+  `blood build -o build/ontzip` (hash above), `./build/ontzip selftest` 34/34,
+  `make linux` (hash above).
+- `experiments/redteam-wave4/tools/run_all.sh`: Blood gates ok (12/12, 5/5);
+  corrupt 15/15 codecs (27,445 cases), fuzz 20/20 targets (1,768 cases), stream
+  21/21, cross_version 47/47, platform 31/31, audit 39 (38 ok, 1 info, 0
+  defects); `serious_total=0`. `results/wave4_summary.json` records build
+  `2ed84946…`; `results/audit_probe.json` + `audit_probe.log` refreshed (38 ok,
+  1 info).
+- `tools/legacy_conformance.py`: 48 passed, 0 failed (13 legacy, 35 current);
+  `docs/conformance/legacy_fixtures.{json,md}` regenerated on `2ed84946…`.
+- `tools/conformance.py --wave2 --experiment integrated-signal --experiment
+  integrated-fastq` (D7 harness check on the final tree): 4/4 passed —
+  integrated-signal 56,055,846 B (9/9), integrated-fastq 84,033,923 /
+  173,643,218 / 337,237,778 B (18/18), all on `2ed84946…`.

@@ -88,6 +88,15 @@ average up to ~190), so MB/s and RSS are pessimistic; sizes, ratios, round-trips
 and edge cases are deterministic. The 14 skipped experiments are listed in
 `leaderboard.md` (no bench binary / no `encode_into` pair / unknown kind).
 
+Final main build note: main advanced after the conformance run to `ca1e896`
+(Wave 5G: docs + POD5 `get-read` ONTR header UUID patch in
+`src/platform/index.blood`; codec encode/decode paths unchanged). The final
+build is `build/ontzip` 10,143,027 B sha256 `2ed84946…` (`build/ontzip-linux`
+10,252,136 B sha256 `4232ddd2…`). The red-team suites (0 serious), legacy
+conformance (48/48) and the integrated harness check (`integrated-signal` +
+`integrated-fastq`, 4/4) were re-run on `2ed84946…` with identical results;
+the 125 conformance entries above remain the `0cbad2c8…` (`2112a80`) run.
+
 ### Red team + fuzzers (Wave 2H2a, final build `0cbad2c8…`)
 
 `experiments/redteam-wave4/tools/run_all.sh` on the final build: **0 serious
