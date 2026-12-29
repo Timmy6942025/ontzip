@@ -1,5 +1,5 @@
 {
- "bin": "/Users/Timothy/ontzip-wt/wave2p/build/ontzip",
+ "bin": "build/ontzip",
  "summary": {
   "counts": {
    "ok": 15
@@ -131,8 +131,8 @@
    "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
-    "clean_fail": 1160,
-    "accepted_invalid": 18
+    "clean_fail": 1144,
+    "accepted_invalid": 34
    },
    "serious": [],
    "serious_total": 0

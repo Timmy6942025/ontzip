@@ -1,5 +1,5 @@
 {
- "bin": "/Users/Timothy/ontzip-wt/wave2p/build/ontzip",
+ "bin": "build/ontzip",
  "summary": {
   "counts": {
    "ok": 31

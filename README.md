@@ -10,12 +10,12 @@ Every result below is lossless (SHA-256 verified) and measured on public ONT Ope
 on the same host (Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64). Full tables, commands,
 baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
 [docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). Final-build
-provenance (Wave 5B build on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a: `build/ontzip`
-10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`; BAMZ v4
-SME/batch speed byte-identical; SF v3 speed byte-identical; codec outputs identical to the pre-5C
-build `2ed84946…` / `2112a80` `0cbad2c8…` except the POD5 `get-read` ONTR header UUID fix;
-`blood test` 268/268, `selftest` 34/34, legacy conformance 48/48 from Wave 5G, not re-run for
-Wave 5B) and the re-run table are in
+provenance (final integrated Wave 5 main `718cb91`, 2026-12-29: `build/ontzip` 10,209,715 B
+sha256 `dedfa4da…`, `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`; BAMZ v4 SME/batch
+speed byte-identical; SF v3 speed byte-identical; codec outputs identical to the pre-5C build
+`2ed84946…` / `2112a80` `0cbad2c8…` except the POD5 `get-read` ONTR header UUID fix;
+`blood test` 268/268, `selftest` 34/34, legacy conformance 48/48, conformance 125/125 entries
+fresh on `dedfa4da…`, red-team 0 serious — all re-run in Wave 5 H2c) and the re-run table are in
 [docs/BENCHMARKS.md#final-build-provenance](docs/BENCHMARKS.md#final-build-provenance).
 
 ## Strongest results
@@ -359,16 +359,16 @@ Parquet+zstd) are documented with exact commands in
 
 - **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 268/268,
   `selftest` 34/34; legacy payload conformance **48/48 fixtures** (13 legacy decode-only, 35
-  current; byte-exact 1T/4T decode, `info`, `verify`, registry status); Wave 2H2a conformance
-  **64 experiments / 125 entries / 25 corpora, 0 failures** on build `0cbad2c8…` (`2112a80`;
-  every entry on that build, 100% SHA-256 bit-exact); red-team/fuzz **0 serious findings**
-  (corrupt 15/15 codecs, 27,445 cases; fuzz 20/20 targets, 1,768 cases; stream 21/21;
-  cross-version 47/47; platform 31/31; audit 39 probes, 0 defects) on build `0cbad2c8…`, and
-  the red-team suites + legacy conformance were re-run on the final build `2ed84946…`
-  (`ca1e896` + Wave 2H2a docs, codec outputs identical) with the same 0-serious / 48/48
-  results. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
+  current; byte-exact 1T/4T decode, `info`, `verify`, registry status); conformance
+  **64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped** on
+  the final build `dedfa4da…` (`718cb91`; every entry on that build, 100% SHA-256 bit-exact;
+  re-run fresh in Wave 5 H2c, superseding the Wave 2H2a `0cbad2c8…` run); red-team/fuzz
+  **0 serious findings** (corrupt 15/15 codecs, 27,445 cases; fuzz 20/20 targets, 1,768
+  cases; stream 21/21; cross-version 47/47; platform 31/31; audit 39 probes, 38 ok / 1 info,
+  0 defects) re-run on the final build `dedfa4da…` (Wave 5 H2c; bam2 corrupt accepted_invalid
+  34, non-serious); legacy conformance re-run 48/48 on `dedfa4da…`. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
   SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Final build
-  (Blood v0.0.25, Wave 5B on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a, 2026-12-29):
+  (Blood v0.0.25, integrated Wave 5 main `718cb91`, 2026-12-29):
   `build/ontzip` 10,209,715 B (sha256 `dedfa4da…`); `build/ontzip-linux` 10,284,304 B static
   x86-64 ELF (sha256 `d7f5c97c…`).
   Pre-5F build `2112a80`: `build/ontzip` 10,143,027 B (sha256 `0cbad2c8…`);

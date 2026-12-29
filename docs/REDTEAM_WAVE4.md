@@ -15,6 +15,9 @@ Wave 2H2a verified on the final integrated Wave 4 root (`2112a80`), `build/ontzi
 re-run on the final main build (`ca1e896` + Wave 2H2a docs, Wave 5G POD5
 `get-read` UUID patch), `build/ontzip` 10,143,027 B sha256
 `2ed8494625a3c7559968b8ff71aba5d3a20a78e41a8f8605fb4dbae03b6e2e04` (see §13.5).
+Wave 5 H2c final verification on integrated Wave 5 main (`718cb91`), `build/ontzip`
+10,209,715 B sha256
+`dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457` (see §13.6).
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 
@@ -978,3 +981,39 @@ Re-run on `2ed84946…`:
   integrated-fastq` (D7 harness check on the final tree): 4/4 passed —
   integrated-signal 56,055,846 B (9/9), integrated-fastq 84,033,923 /
   173,643,218 / 337,237,778 B (18/18), all on `2ed84946…`.
+
+### 13.6 Wave 5 H2c final verification (`718cb91`, `dedfa4da…`, 2026-12-29)
+
+Final integrated Wave 5 main `718cb91` (Wave 5F/5G/H2a/5C/5D/5B; `main == origin/main`).
+Build: `build/ontzip` 10,209,715 B sha256
+`dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457`;
+`build/ontzip-linux` 10,284,304 B static x86-64 ELF sha256
+`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`.
+Root gates on `718cb91`: `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120`
+268/268 (with the `corpora` hardlink workaround), `blood build -o build/ontzip` (hash
+above), `./build/ontzip selftest` 34/34, `make linux` (hash above).
+
+Re-run on `dedfa4da…` (2026-12-29T10:13Z–10:37Z):
+
+- `experiments/redteam-wave4`: `blood check` ok, `blood lint` 0 findings, `blood test`
+  12/12, `blood build -o build/redteam-wave4`, `selftest` 5/5.
+- `python3 experiments/redteam-wave4/tools/run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` and `tools/audit_probe.py --bin build/ontzip --out
+  experiments/redteam-wave4/results/audit_probe.json`: `serious_total=0`.
+  corrupt 15 codecs / 27,445 cases (27,411 `clean_fail`, 34 `accepted_invalid` bam2,
+  0 trap/crash/timeout/silent_corruption); fuzz 20 targets / 1,768 cases (1,216 file:
+  776 `accepted_invalid` + 440 `clean_fail`; 552 payload `clean_fail`); stream 21/21;
+  cross_version 47/47 (21 legacy); platform 31/31; audit 39 probes (38 ok, 1 info,
+  0 defects). `results/wave4_summary.json` records build `dedfa4da…`; all
+  `results/*.json`, `run.log`, `wave4_report.md`, `audit_probe.json` and
+  `audit_probe.log` refreshed.
+- Note: bam2 corrupt `accepted_invalid` is 34 (vs 18 on pre-Wave-5B builds; BAMZ v4
+  changes, non-serious/allowed); total corrupt cases are unchanged at 27,445.
+- `python3 tools/legacy_conformance.py`: 48/48 passed (13 legacy, 35 current);
+  `docs/conformance/legacy_fixtures.{json,md}` regenerated on `dedfa4da…`.
+- `python3 tools/conformance.py --wave2` (chunked with `--experiment` / `--out-dir`):
+  64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped;
+  every entry `build_sha256=dedfa4da…` (no old-build rows);
+  `docs/conformance/{results.json,leaderboard.md,README.md}` refreshed.
+- Machine load during the run was ~5–180 (concurrent Wave 6 jobs); sizes, SHA-256
+  round-trips and edge cases are deterministic, timings are pessimistic.

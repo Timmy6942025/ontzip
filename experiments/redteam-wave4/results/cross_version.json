@@ -1,6 +1,6 @@
 {
- "bin": "/Users/Timothy/ontzip-wt/wave2p/build/ontzip",
- "manifest": "/Users/Timothy/ontzip-wt/wave2p/experiments/redteam-wave4/golden/manifest.json",
+ "bin": "build/ontzip",
+ "manifest": "~/ontzip/experiments/redteam-wave4/golden/manifest.json",
  "summary": {
   "counts": {
    "ok": 47

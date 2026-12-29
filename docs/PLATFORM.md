@@ -12,13 +12,14 @@ v3 speedup 2026-12-29; Wave 5B BAMZ v4 SME/batch speedup 2026-12-29).
 Toolchain: Blood 0.0.25, zig 0.17.1, macOS arm64. The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
 platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
-Root gates (Wave 5B on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a, 2026-12-29): `blood check`
-ok, `blood lint` 0 findings, `blood test` 268/268 (with `corpora/chrom_acc_576.pod5` and
-`corpora/wave2/demo.bam` hardlinked; 3 POD5 tests need the gitignored
-`corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok (`build/ontzip` 10,209,715 B,
-sha256 `dedfa4da…`), `./build/ontzip selftest` 34/34, `make linux` ok (`build/ontzip-linux`
-10,284,304 B static x86-64 ELF, sha256 `d7f5c97c…`), legacy conformance 48/48 fixtures
-(from Wave 5G; not re-run for Wave 5B). Codec outputs are identical to the pre-5G
+Root gates (final integrated Wave 5 main `718cb91`, 2026-12-29; Wave 5 H2c): `blood check`
+ok, `blood lint` 0 findings, `blood test --timeout 120` 268/268 (with
+`corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam` hardlinked; 3 POD5 tests need the
+gitignored `corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok (`build/ontzip`
+10,209,715 B, sha256 `dedfa4da…`), `./build/ontzip selftest` 34/34, `make linux` ok
+(`build/ontzip-linux` 10,284,304 B static x86-64 ELF, sha256 `d7f5c97c…`), legacy conformance
+48/48 fixtures (re-run on `dedfa4da…`), conformance 125/125 entries fresh on `dedfa4da…`,
+red-team 0 serious. Codec outputs are identical to the pre-5G
 build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` ONTR header UUID fix
 and the Wave 5F fixes (BAM2 multi-block, FQZ5 deep info, FQZ9 stdin, SF/recovery errors).
 Final-build benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G)

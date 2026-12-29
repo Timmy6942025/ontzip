@@ -11,7 +11,9 @@ adaptive gate), Wave 5D SF v3 speed (byte-identical; plasmid v3 2.39 / 2.45 MB/s
 signal at 8T-equivalent), and Wave 5B BAMZ v4 SME/batch speed (byte-identical; tumor 4T
 2.18 MB/s enc / 0.88 MB/s dec at load ~19, 2.76 / 1.08 MB/s on the quiet rebased build);
 `build/ontzip` 10,209,715 B, sha256 `dedfa4da…`; `make linux`
-10,284,304 B, sha256 `d7f5c97c…`; codec outputs identical to the pre-5F build `2112a80`
+10,284,304 B, sha256 `d7f5c97c…` (final integrated Wave 5 main `718cb91`, 2026-12-29; Wave 5 H2c
+re-ran the full conformance matrix 125/125 entries, red-team 0 serious, legacy 48/48);
+codec outputs identical to the pre-5F build `2112a80`
 `0cbad2c8…` / `616a7034…` except the POD5 `get-read` UUID fix and the Wave 5F fixes). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
@@ -292,7 +294,7 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-29 Wave 5B build on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a; 10,209,715 B, sha256 `dedfa4da…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…` except the POD5 `get-read` UUID fix):
+Verified against `build/ontzip` (2026-12-29 final integrated Wave 5 main `718cb91`; 10,209,715 B, sha256 `dedfa4da…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…` except the POD5 `get-read` UUID fix):
 
 | Code | Meaning | Examples |
 |---:|---|---|
@@ -1030,8 +1032,8 @@ vendored zstd 1.5.0/1.4.5/1.4.8 compression sides (`third_party/zstd-1.5.0/`,
 `third_party/zstd-1.4.5/`, `third_party/zstd-1.4.8/`, symbol-prefixed `zstd150_`/`zstd145_`/
 `zstd148_`) for POD5 legacy VBZ, plus vendored zlib 1.2.12 and libdeflate: `build/ontzip-linux`
 is **10,284,304 B**, static x86-64 ELF stripped, sha256
-`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc` (Wave 5B build `6a2cf23`,
-rebased onto Wave 5C/5D/5F/5G/H2a; Wave 5D was 10,269,584 B `0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005`;
+`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc` (final integrated Wave 5
+main `718cb91`, same binary as Wave 5B build `6a2cf23`; Wave 5D was 10,269,584 B `0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005`;
 Wave 5C was 10,269,600 B `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`;
 Wave 5F was 10,268,128 B `7d2f4fec6d71a7d2e6b13e2ff8afce86c38381ee822dc29710bf60cdd67d0f41`;
 Wave 5G build `6c56212` was `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`;

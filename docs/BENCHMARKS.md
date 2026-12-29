@@ -1826,17 +1826,17 @@ host puts tumor decode above the 1.0 MB/s target (1.078 MB/s).
   `integrated-signal` 56,071,340 B, 9/9 PASS; FASTQ rank 1 `fq-cm` 81,940,054 B, rank 2
   `integrated-fastq` 81,940,062 B, rank 3 `fq-overlap` 84,083,779 B) is historical. The
   current conformance results (25 corpora, 12 kinds, 64 experiments / 125 entries in Wave
-  2H2a, build `0cbad2c8…`, 0 failures, every entry on that build) are in
-  `docs/conformance/leaderboard.md` and `docs/conformance/results.json`, with per-entry build
-  provenance in the leaderboard header; the final main build `2ed84946…` (`ca1e896`, Wave 5G
-  POD5 `get-read` UUID patch) has identical codec outputs.
+  5 H2c, final build `dedfa4da…` on `718cb91`, 0 failures, 0 probe failures, 14 skipped,
+  every entry on that build) are in `docs/conformance/leaderboard.md` and
+  `docs/conformance/results.json`, with per-entry build provenance in the leaderboard header.
   Wave 2/3 final (E1): 97 entries / 48 experiments / 15 corpora all PASS, 0 failures, 100%
   SHA-256; red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps; fuzzers 21,885
   mutations 0 findings; run spans builds `03a1caf3…` (45 entries), `76d9c192…` (46 entries) and
   `a3fb584c…` (6 bam2 rows). Wave 2H2a red-team/fuzz on build `0cbad2c8…` (and re-run on the
-  final build `2ed84946…`): 0 serious findings (corrupt 15/15 codecs, 27,445 cases; fuzz 20/20
-  targets, 1,768 cases; stream 21/21; cross-version 47/47; platform 31/31; audit 39 probes,
-  0 defects); see `docs/REDTEAM_WAVE4.md` §13.
+  final builds `2ed84946…` and `dedfa4da…`): 0 serious findings (corrupt 15/15 codecs, 27,445
+  cases; fuzz 20/20 targets, 1,768 cases; stream 21/21; cross-version 47/47; platform 31/31;
+  audit 39 probes, 38 ok / 1 info, 0 defects; on `dedfa4da…` bam2 corrupt accepted_invalid is
+  34, non-serious); see `docs/REDTEAM_WAVE4.md` §13 and §13.6.
 - Specialized baselines (FLAC -8, zstd -19/-22 raw int16, BGZF, gzip -9, SPRING, CoLoRd) are in
   the section above and in `docs/benchmarks/specialized_baselines.md`; all PASS SHA-256 and were
   independently re-verified (`docs/benchmarks/specialized_results.json`).

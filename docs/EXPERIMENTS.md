@@ -1,10 +1,11 @@
 # ONTZ Experiment Ledger
 
 > **Historical snapshot note (Wave 5G, 2026-12-29):** this ledger preserves the Wave 1–4
-> experiments and build notes below. Current final build is Wave 5B on `6a2cf23` (rebased onto
-> Wave 5C/5D/5F/5G/H2a): `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux`
+> experiments and build notes below. Current final build is integrated Wave 5 main `718cb91`
+> (Wave 5F/5G/H2a/5C/5D/5B): `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux`
 > 10,284,304 B sha256 `d7f5c97c…`, `blood test` 268/268, `selftest` 34/34, legacy conformance
-> 48/48 (from Wave 5G; not re-run for Wave 5B); codec outputs are identical
+> 48/48, conformance 125/125 entries fresh on `dedfa4da…`, red-team 0 serious (all re-run in
+> Wave 5 H2c); codec outputs are identical
 > to the pre-5C build `2ed84946…` / `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5
 > `get-read` ONTR header UUID fix (Wave 5C FQZ9 output is byte-identical). Current numbers: signal max SCM3 64M 56,092,001 B / 32M 56,143,543 B / 8M
 > 56,307,718 B (SCM1 historical/decode-only); FASTQ best FQZ9 77,103,847 B, FQZ4 v2 64M

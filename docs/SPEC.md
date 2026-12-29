@@ -70,12 +70,13 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Final build (Wave 5B on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a, 2026-12-29):**
+- **Final build (integrated Wave 5 main `718cb91`, 2026-12-29):**
   `build/ontzip` **10,209,715 B**, sha256
   `dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457`; `build/ontzip-linux`
   **10,284,304 B** static x86-64 ELF, sha256
   `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`. `blood test` 268/268,
-  `selftest` 34/34, legacy conformance 48/48 (Wave 5G; not re-run for Wave 5B). Codec outputs are identical to the pre-5C build
+  `selftest` 34/34, legacy conformance 48/48, conformance 125/125 entries fresh on `dedfa4da…`,
+  red-team 0 serious (all re-run in Wave 5 H2c). Codec outputs are identical to the pre-5C build
   `2ed84946…` / `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`; `build/ontzip-linux`
   10,252,136 B sha256 `616a7034…`) except the POD5 `get-read` ONTR header UUID fix (correction 96).
   Previous Wave 4C build: `build/ontzip` 8,705,283 B
@@ -109,7 +110,7 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 
 ## 3. Corpus (gitignored; 24 GB workspace budget, keep ≤ 23 GB on disk)
 
-Current workspace `du -sh /Users/Timothy/ontzip` = **6.0 GB** (Wave 5A audit, 2026-12-29); the
+Current workspace `du -sh ~/ontzip` = **6.0 GB** (Wave 5A audit, 2026-12-29); the
 crew budget is 24 GB and the workspace must stay ≤ 23 GB. Earlier Wave 1–3 notes below mention
 a 4.8 GB cap; that was a historical Wave 2/3 limit.
 
@@ -1778,9 +1779,10 @@ emit an FQZ9 v2 chunked archive for record/range access); `table` rejects `--thr
 
 ### Final-build headline results (codec outputs verified on `2112a80`; unchanged on Wave 5G)
 
-Final build Wave 5B on `6a2cf23` (rebased onto Wave 5C/5D/5F/5G/H2a; `build/ontzip` 10,209,715 B
-sha256 `dedfa4da…`; `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48 from
-Wave 5G, not re-run for Wave 5B); codec outputs are identical to the pre-5C
+Final build integrated Wave 5 main `718cb91` (Wave 5F/5G/H2a/5C/5D/5B; `build/ontzip`
+10,209,715 B sha256 `dedfa4da…`; `blood test` 268/268, `selftest` 34/34, legacy conformance
+48/48, conformance 125/125 entries fresh on `dedfa4da…`, red-team 0 serious — Wave 5 H2c);
+codec outputs are identical to the pre-5C
 build `2ed84946…` / `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`), which is the build
 recorded in the provenance table. Exact container bytes/SHA-256, decoded SHA-256, timings and RSS for every
 re-run are in `docs/BENCHMARKS.md#final-build-provenance`; the tables below retain the
@@ -3044,3 +3046,12 @@ Final-build / Wave 2H2b corrections (2026-12-28):
     (-0.74%, -1.49%, -26.3%), SCM1/FQZ4 v1 historical labeling, SPEC §3 budget 24 GB / keep
     ≤ 23 GB (actual 6.0 GB), and historical build labels. New binaries: `build/ontzip`
     10,143,027 B sha256 `2ed84946…`; `build/ontzip-linux` 10,252,136 B sha256 `4232ddd2…`.
+97. **Wave 5 H2c final verification (2026-12-29, main `718cb91`):** all gates and result suites
+    were re-run on the final build `dedfa4da…` (`build/ontzip` 10,209,715 B; `build/ontzip-linux`
+    10,284,304 B `d7f5c97c…`): `blood check` ok, `blood lint` 0 findings, `blood test` 268/268,
+    `selftest` 34/34; conformance 64 experiments / 125 entries / 25 corpora, 0 failures,
+    0 probe failures, 14 skipped, every entry on `dedfa4da…` (no old-build rows); red-team/fuzz
+    0 serious (corrupt 15 codecs / 27,445 cases with 34 non-serious bam2 accepted_invalid; fuzz
+    20 targets / 1,768 cases; stream 21/21; cross_version 47/47; platform 31/31; audit 39
+    probes, 38 ok / 1 info / 0 defects); legacy conformance 48/48 (13 legacy, 35 current);
+    Wave 5A audit items D2–D25 verified fixed on `718cb91` / `dedfa4da…`.

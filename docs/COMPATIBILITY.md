@@ -177,10 +177,11 @@ container and raw SHA-256, decodes at 1 and 4 threads (passing `--ref` when requ
 `docs/conformance/legacy_fixtures.md`. The Blood test performs the same checks through the
 platform API (`ontzip.platform.api.decode_file`) and registry `compat()`.
 
-Final-build verification (2026-12-28, pre-5G build `2112a80`, `build/ontzip` 10,143,027 B
-sha256 `0cbad2c8…`; unchanged on Wave 5G build `2ed84946…`): `python3 tools/legacy_conformance.py`
-passes **48/48** (13 legacy, 35 current); `blood test tests/legacy_compat_tests.blood` passes
-2/2. The final-build benchmark provenance table is in
+Final-build verification (2026-12-29, final integrated Wave 5 main `718cb91`, `build/ontzip`
+10,209,715 B sha256 `dedfa4da…`; re-run in Wave 5 H2c; also verified on pre-5G build `2112a80`
+`0cbad2c8…` and Wave 5G build `2ed84946…`): `python3 tools/legacy_conformance.py` passes
+**48/48** (13 legacy, 35 current); `blood test tests/legacy_compat_tests.blood` passes 2/2.
+The final-build benchmark provenance table is in
 [BENCHMARKS.md](BENCHMARKS.md#final-build-provenance).
 
 ## Adding a new payload format or version
