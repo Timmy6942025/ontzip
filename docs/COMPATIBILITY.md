@@ -90,7 +90,7 @@ covered by its codec test suite).
 | VCF (6) | `VCF1` | 1 | `69cc5cf` 2026-12-28 | **legacy decode-only** | current | `vcf2` | VCF2 payload; same magic/version as VCF1, incompatible layout; decoder tries VCF2 then VCF1 |
 | VCF (6) | `VCFR` | 1 | `387ca2e` 2026-12-27 | current | current | `vcfr` | zstd raw fallback |
 | VCF (6) | `VCF3` | 1 | `4c1dd42` 2026-12-28 | **legacy decode-only** | current | `vcf3` | columnar adaptive range coder + named zstd/raw side streams (Wave 6C decode-only) |
-| VCF (6) | `VCF4` | 1 | `wave6c` 2026-12-29 | current | current | `vcf4` | columnar adaptive range coder, 8 persistent stream models, sparse-block reset, logistic QQ/POS mixers |
+| VCF (6) | `VCF4` | 1 | `3dacd26` 2026-12-29 | current | current | `vcf4` | columnar adaptive range coder, 8 persistent stream models, sparse-block reset, logistic QQ/POS mixers |
 | BED (10) | `BEDZ` | 1 | `69cc5cf` 2026-12-28 | **legacy decode-only** | current | `bedz1`, `bedz1_18` | BEDZ v1 columnar interval codec (BED6/BED18 fixtures) |
 | BED (10) | `BEDZ` | 2 | `4c1dd42` 2026-12-28 | current | current | `bedz2` | BEDZ v2 rich models + derived rules |
 | CRAM (11) | `CRAM` | 3 | `a50160a` 2026-12-28 | current | current | `cram3` | CRAM v3.1 stream; requires `--ref`; decodes to SAM; no CRAM v1/v2 payload ever shipped |

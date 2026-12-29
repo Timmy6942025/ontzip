@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-29T11:45:44Z",
+  "updated_at": "2026-12-29T12:13:43Z",
   "project": ".",
   "manifest": "tests/fixtures/legacy/manifest.json",
   "build": {
@@ -626,7 +626,7 @@
       "decode_only": false,
       "expected_compat": "ok",
       "ref_required": false,
-      "source_commit": "wave6c",
+      "source_commit": "3dacd26",
       "checks": {
         "container_sha256": {
           "status": "pass",
