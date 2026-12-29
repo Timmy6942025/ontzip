@@ -2,9 +2,10 @@
 
 Status: working recipe verified 2026-12-25 on macOS arm64 (Apple M4 Pro) with
 Blood v0.0.25 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`).
-No Docker, no cloud CI, no external musl sysroot. Final tree (2026-12-29, Wave 5D on
-`1a8fdfd`, rebased onto `3ee22d5`): `make linux` → `build/ontzip-linux` **10,269,584 B**,
-sha256 `0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005` (BLOOD_CPU=x86-64-v3;
+No Docker, no cloud CI, no external musl sysroot. Final tree (2026-12-29, Wave 5B on
+`6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a): `make linux` → `build/ontzip-linux`
+**10,284,304 B**, sha256
+`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc` (BLOOD_CPU=x86-64-v3;
 stripped static ELF, no `INTERP`/`NEEDED`). The current build compiles 170 LLVM IR shards, 42
 native C sources, and the vendored zstd 1.5.7 amalgamation (`third_party/zstd/zstd.c`).
 
@@ -133,9 +134,9 @@ Runtime execution was not possible on this machine: there is no
 reachable for this user. Run the binary on any x86-64 Linux host, or with
 `qemu-x86_64 build/ontzip-linux ...` where qemu-user is installed.
 
-Final-tree checks (2026-12-29, Wave 5D on `1a8fdfd`, rebased onto `3ee22d5`):
-`build/ontzip-linux` 10,269,584 B, sha256
-`0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005`, static x86-64 ELF stripped,
+Final-tree checks (2026-12-29, Wave 5B on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a):
+`build/ontzip-linux` 10,284,304 B, sha256
+`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`, static x86-64 ELF stripped,
 no `INTERP`/`NEEDED`, built with BLOOD_CPU=x86-64-v3. Runtime execution on x86-64
 Linux remains unverified locally (no `qemu-x86_64`/Docker).
 
@@ -161,10 +162,11 @@ Linux remains unverified locally (no `qemu-x86_64`/Docker).
 All outputs: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically
 linked, stripped` (except the symbols build: `with debug_info, not stripped`).
 
-Final tree (2026-12-29, Wave 5D on `1a8fdfd`, rebased onto `3ee22d5`; includes Wave 5F
-lab-readiness fixes, the Wave 5C FQZ9 split-pipeline speedup and the Wave 5D SF v3 speedup):
-`make linux` → `build/ontzip-linux` **10,269,584 B**, sha256
-`0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005`, BLOOD_CPU=x86-64-v3,
+Final tree (2026-12-29, Wave 5B on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a; includes
+Wave 5F lab-readiness fixes, the Wave 5C FQZ9 split-pipeline speedup, the Wave 5D SF v3 speedup
+and the Wave 5B BAMZ v4 SME/batch speedup):
+`make linux` → `build/ontzip-linux` **10,284,304 B**, sha256
+`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`, BLOOD_CPU=x86-64-v3,
 170 LLVM IR shards + 42 native C sources + vendored zstd 1.5.7 amalgamation.
 The earlier root rows above are from the 2026-12-25/26 builds and are kept as history.
 

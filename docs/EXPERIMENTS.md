@@ -1,10 +1,10 @@
 # ONTZ Experiment Ledger
 
 > **Historical snapshot note (Wave 5G, 2026-12-29):** this ledger preserves the Wave 1–4
-> experiments and build notes below. Current final build is Wave 5D on `1a8fdfd` (rebased onto
-> `3ee22d5`): `build/ontzip` 10,193,075 B sha256 `28c8f950…`, `build/ontzip-linux` 10,269,584 B
-> sha256 `0f5b6b06…`, `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48 (from
-> Wave 5G; not re-run for Wave 5D); codec outputs are identical
+> experiments and build notes below. Current final build is Wave 5B on `6a2cf23` (rebased onto
+> Wave 5C/5D/5F/5G/H2a): `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux`
+> 10,284,304 B sha256 `d7f5c97c…`, `blood test` 268/268, `selftest` 34/34, legacy conformance
+> 48/48 (from Wave 5G; not re-run for Wave 5B); codec outputs are identical
 > to the pre-5C build `2ed84946…` / `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5
 > `get-read` ONTR header UUID fix (Wave 5C FQZ9 output is byte-identical). Current numbers: signal max SCM3 64M 56,092,001 B / 32M 56,143,543 B / 8M
 > 56,307,718 B (SCM1 historical/decode-only); FASTQ best FQZ9 77,103,847 B, FQZ4 v2 64M
@@ -3094,3 +3094,42 @@ the same machine where noted):
   selftest` **34/34**; `make linux` ok, `build/ontzip-linux` 10,269,584 B static x86-64 ELF
   sha256 `0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005` (runtime on
   x86-64 Linux unverified locally).
+
+### Wave 5B: BAMZ v4 SME SMOPA and batched quality-model speed (byte-identical)
+
+Full tables, baselines, rejected experiments and concurrent-workload results are in
+`docs/BENCHMARKS.md` §Wave 5B. Implementation: runtime-detected SME SMOPA (`svmopa_za32_s8_m`,
+16×16×4 int8→int32, repacked weights, NEON SDOT fallback), 16-position encode batching, and
+cross-block decode batching (`C` = blocks per thread, up to 16; tumor 12 blocks/4T → C=3) with
+direct QUAL output and in-place global AUX slices. Output bytes are identical on tumor
+(93,540,363 B sha256 `73a2eb8a…`), normal (42,465,081 B `3f11e1f6…`), demo (31,230,633 B
+`b766a885…`), sample, and the 11-block subset.
+
+- Isolated tumor 4T (`/usr/bin/time -l`): encode 1,059.22 s (0.361 MB/s, load ~65) → 175.58 s
+  (2.176 MB/s, load ~19), user CPU 2,878.74 → 473.09 s (6.08×), instructions 40.308 → 3.591 T
+  (11.22×), cycles 9.337 → 1.445 T (6.46×), RSS 878,460,928 → 1,010,647,040 B (+15.0% max RSS;
+  peak footprint 1,002,784,064 → 994,772,360 B, -0.8%). Decode 1,023.1 s (0.373 MB/s, Wave 2E
+  load 25–35) → 433.63 s (0.881 MB/s, load ~19), user 1,273.34 s, instructions 6.355 T, cycles
+  4.084 T, RSS 838,762,496 → 804,372,480 B (-4.1%; peak footprint 766,919,808 B).
+- Concurrent (11-block 102 MB tumor subset decode 4T + signal-sf `plasmid_556.pod5` encode 4T):
+  baseline makespan 189.93–352.62 s, combined 1.87–3.47 MB/s, BAMZ RSS 342.4–343.6 MB; Wave 5B
+  makespan 134.46–148.32 s, combined 4.44–4.90 MB/s, BAMZ RSS 290.4–295.7 MB (-13.9% to
+  -15.5%); total user CPU 1,081–1,313 → 806–811 s. Background signal-sf wall varied widely in
+  both configs (122.40–231.48 s baseline vs 134.46–148.32 s new; identical 8.42 T instructions).
+- Rebased onto main `6a2cf23` (includes Wave 5C FQZ9, 5D SF v3, 5F lab readiness, 5G/H2a docs)
+  as commit `a213972`; no code or docs conflicts (main's `bamz2_block_primaries`/
+  `bamz2_block_decode_global` and `src/bam/v2.blood` multi-block paths are additive).
+- Rebased-build gates: `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120`
+  **268/268**; `blood build -o build/ontzip` ok, `build/ontzip` 10,209,715 B sha256
+  `dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457`; `./build/ontzip selftest`
+  **34/34**; `make linux` ok, `build/ontzip-linux` 10,284,304 B static x86-64 ELF sha256
+  `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc` (runtime on x86-64 Linux
+  unverified locally; legacy conformance 48/48 from Wave 5G not re-run).
+- Rebased-build quiet-host re-verification (load ~2–5): tumor encode 138.34 s (2.762 MB/s),
+  508.12 s user, 3.581 T instructions, 1.545 T cycles, RSS 1,018,052,608 B (peak footprint
+  1,000,310,080 B), container 93,540,363 B sha256 `73a2eb8a…`; tumor decode 354.32 s
+  (1.078 MB/s), 1,385.99 s user, 6.330 T instructions, 4.338 T cycles, RSS 826,687,488 B
+  (peak footprint 820,528,256 B), SHA `a1258890…`; normal/demo encode 83.64 s (1.955 MB/s) /
+  54.54 s (2.356 MB/s) with containers `3f11e1f6…` / `b766a885…`; normal/demo decode (concurrent)
+  469.20 s / 405.18 s with SHAs `656f95f8…` / `cdb6ed56…`; sample 51,475 → 11,935 B, SHA
+  `59f4e001…`.

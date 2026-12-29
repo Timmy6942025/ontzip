@@ -1,9 +1,10 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-29, Wave 5D on `1a8fdfd`, rebased onto
-`3ee22d5`; codec outputs identical to the pre-5C build `2ed84946…` / `2112a80` `0cbad2c8…`
-except the POD5 `get-read` ONTR header UUID fix; Wave 5D binaries `build/ontzip` 10,193,075 B
-sha256 `28c8f950…`, `build/ontzip-linux` 10,269,584 B sha256 `0f5b6b06…`). Describes the landed ONTZ v1
+Status: final implementation reference (2026-12-29, Wave 5B on `6a2cf23`, rebased onto
+Wave 5C/5D/5F/5G/H2a; codec outputs identical to the pre-5C build `2ed84946…` / `2112a80`
+`0cbad2c8…` except the POD5 `get-read` ONTR header UUID fix; Wave 5B binaries `build/ontzip`
+10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`).
+Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
 (`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, FQZ9 fastq-nn codec (codec 12,
 payload magic `FQZ9` v1/v2, registry format_version 2), SF v3 signal codec, decode-only legacy
@@ -203,13 +204,15 @@ lens[nblocks]]` + dedupe plan `[n_plan, raw_len, clen, method, bytes]` (`AUX_GLO
 5`). Global AUX streams (MM/MD/ML/REST/STRUCT) and the cross-block SEQ/QUAL dedupe plan are
 compressed once across all blocks; the decoder post-pass reconstructs SEQ/QUAL across blocks.
 Payload version bumped 3 -> 4; legacy v2/v3 blocks decode (decode-only) alongside v4.
-`decode_block_public` decodes block 0 only; blocks > 0 are stripped and cannot be decoded
-standalone (`bam2sam`/random access on multi-block BAM2 containers fail at block > 0; platform
-tests use single-block BAMs). Default BAM block size is 32 MiB (`DEFAULT_BAM_BLOCK =
+`decode_block_public` decodes block 0 only; multi-block containers decode via
+`decode_block_with_global`/`decode_container_raw` (block 0 global AUX + cross-block dedup; blocks
+> 0 decode standalone by reading block 0 plus any primary blocks they reference). Default BAM
+block size is 32 MiB (`DEFAULT_BAM_BLOCK =
 33_554_432`, mapped from the generic 8 MiB default by `effective_block_size`). Root CLI 32 MiB
 blocks (4T): tumor **93,540,363 B** (12 blocks, 3.3334 b/base, -15.13% vs CRAM v3.1, -1.55% vs
 BAMZ v3; Wave 2E enc 1,335 s / dec 1,023 s under load 25–35; Wave 5B enc 175.6 s / 2.176 MB/s
-(190.4 s / 2.007 MB/s under load 46–65), dec 433.6 s / 0.881 MB/s under load ~19; decoded
+(190.4 s / 2.007 MB/s under load 46–65), dec 433.6 s / 0.881 MB/s under load ~19; quiet rebase
+build `6a2cf23` load ~2–5: enc 138.3 s / 2.762 MB/s, dec 354.3 s / 1.078 MB/s; decoded
 uncompressed BAM SHA-256 `a1258890…` matches
 handoff target, `samtools view` matches original BGZF input). Handoff 32 MiB-block reference
 sizes: 93,539,649 / 42,464,759 / 31,230,367 B (tumor / normal / demo; root containers +714 /

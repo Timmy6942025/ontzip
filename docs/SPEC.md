@@ -70,12 +70,12 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Final build (Wave 5D on `1a8fdfd`, rebased onto `3ee22d5`, 2026-12-29):** `build/ontzip`
-  **10,193,075 B**, sha256
-  `28c8f9502a2a796f9873ed1e603fe6ac71cbf051cc54bff517459e34f4e16bd9`; `build/ontzip-linux`
-  **10,269,584 B** static x86-64 ELF, sha256
-  `0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005`. `blood test` 268/268,
-  `selftest` 34/34, legacy conformance 48/48 (Wave 5G; not re-run for Wave 5D). Codec outputs are identical to the pre-5C build
+- **Final build (Wave 5B on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a, 2026-12-29):**
+  `build/ontzip` **10,209,715 B**, sha256
+  `dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457`; `build/ontzip-linux`
+  **10,284,304 B** static x86-64 ELF, sha256
+  `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`. `blood test` 268/268,
+  `selftest` 34/34, legacy conformance 48/48 (Wave 5G; not re-run for Wave 5B). Codec outputs are identical to the pre-5C build
   `2ed84946…` / `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`; `build/ontzip-linux`
   10,252,136 B sha256 `616a7034…`) except the POD5 `get-read` ONTR header UUID fix (correction 96).
   Previous Wave 4C build: `build/ontzip` 8,705,283 B
@@ -916,9 +916,10 @@ selftest on handoff `sample.bam` matches exactly (51,475 raw -> 11,837 B, 1 bloc
   (93,539,649 B; 12 vs 4 blocks; global AUX section identical; the earlier "102 B smaller"
   claim was an arithmetic error, corrected in Wave 2E/Wave 2H2b). Normal/demo were not rerun on
   root; handoff 32 MB-block reference sizes/SHAs are listed above.
-- Limitation: `decode_block_public` decodes block 0 only; blocks > 0 are stripped and cannot be
-  decoded standalone (`bam2sam`/random access on multi-block BAM2 containers fail at block > 0;
-  platform tests use single-block BAMs). Legacy BAMZ v2/v3 payloads decode (decode-only)
+- `decode_block_public` decodes block 0 only; multi-block containers decode via
+  `decode_block_with_global`/`decode_container_raw` (block 0 global AUX + cross-block dedup;
+  blocks > 0 decode standalone by reading block 0 plus any primary blocks they reference; Wave
+  5F). Legacy BAMZ v2/v3 payloads decode (decode-only)
 alongside v4. Guarded the
   unused handoff CLI/selftest block in `src/ffi/bamz2.c` behind `#if defined(BAMZ2_CLI) &&
   !defined(BAMZ2_LIB)` (and `<zlib.h>` behind `#ifdef BAMZ2_CLI`) so the static Linux build
@@ -1397,7 +1398,8 @@ and the `OIDX` footer. Default BAM block size is 32 MiB (`DEFAULT_BAM_BLOCK = 33
 mapped from the generic 8 MiB default by `effective_block_size`). Root CLI (32 MiB blocks, 4
 threads) tumor encode produced **93,540,363 B** (12 blocks, 3.3334 b/base; Wave 5B: 175.6 s /
 2.176 MB/s encode under load ~19, 190.4 s / 2.007 MB/s under load 46–65; 433.6 s / 0.881 MB/s
-decode under load ~19, 1,273.3 s user CPU, 6.355 T instructions, 4.084 T cycles; decoded raw
+decode under load ~19, 1,273.3 s user CPU, 6.355 T instructions, 4.084 T cycles; quiet rebase
+build `6a2cf23` load ~2–5: 138.3 s / 2.762 MB/s encode, 354.3 s / 1.078 MB/s decode; decoded raw
 BAM SHA-256 `a1258890…` verified); the
 32 MiB-block handoff reference sizes are 93,539,649 / 42,464,759 / 31,230,367 B on tumor /
 normal / demo (root containers are +714 / +322 / +266 B due to root integration differences).
@@ -1405,9 +1407,10 @@ Wave 5B adds runtime-detected SME SMOPA quality-model GEMMs (16×16×4 int8→in
 weights, NEON SDOT fallback on non-SME), 16-position encode batching, and cross-block decode
 batching (C = blocks per thread, up to 16; tumor 12 blocks/4T → C=3) writing directly into the
 caller output with in-place global AUX slices; output bytes are unchanged. `decode_block_public`
-decodes block 0 (self-contained); blocks > 0 are stripped and cannot be decoded standalone
-(documented limitation; platform tests use single-block BAMs). Legacy BAMZ v2/v3 payloads
-decode (decode-only) alongside v4.
+decodes block 0 (self-contained); multi-block containers decode via
+`decode_block_with_global`/`decode_container_raw` (block 0 global AUX + cross-block dedup; blocks
+> 0 decode standalone by reading block 0 plus any primary blocks they reference). Legacy BAMZ
+v2/v3 payloads decode (decode-only) alongside v4.
 
 SF neural signal codec (`--codec signal-sf`, codec ID 13;
 `src/ffi/sf_{common,s2_consts,pred,feat,codec,api,api_impl,block_impl,lzma}.{c,h}`,
@@ -1775,9 +1778,9 @@ emit an FQZ9 v2 chunked archive for record/range access); `table` rejects `--thr
 
 ### Final-build headline results (codec outputs verified on `2112a80`; unchanged on Wave 5G)
 
-Final build Wave 5D on `1a8fdfd` (rebased onto `3ee22d5`; `build/ontzip` 10,193,075 B sha256
-`28c8f950…`; `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48 from Wave 5G,
-not re-run for Wave 5D); codec outputs are identical to the pre-5C
+Final build Wave 5B on `6a2cf23` (rebased onto Wave 5C/5D/5F/5G/H2a; `build/ontzip` 10,209,715 B
+sha256 `dedfa4da…`; `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48 from
+Wave 5G, not re-run for Wave 5B); codec outputs are identical to the pre-5C
 build `2ed84946…` / `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`), which is the build
 recorded in the provenance table. Exact container bytes/SHA-256, decoded SHA-256, timings and RSS for every
 re-run are in `docs/BENCHMARKS.md#final-build-provenance`; the tables below retain the
@@ -3021,7 +3024,10 @@ Final-build / Wave 2H2b corrections (2026-12-28):
     binaries are `build/ontzip` 10,193,027 B sha256 `e5fe311d…` and `build/ontzip-linux`
     10,269,600 B sha256 `77c358b8…`. Wave 5D (on `1a8fdfd`, rebased onto `3ee22d5`) keeps
     identical codec outputs and speeds up SF v3; its binaries are `build/ontzip` 10,193,075 B
-    sha256 `28c8f950…` and `build/ontzip-linux` 10,269,584 B sha256 `0f5b6b06…`.
+    sha256 `28c8f950…` and `build/ontzip-linux` 10,269,584 B sha256 `0f5b6b06…`. Wave 5B (on
+    `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a) keeps identical codec outputs and speeds up
+    BAMZ v4; its binaries are `build/ontzip` 10,209,715 B sha256 `dedfa4da…` and
+    `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`.
 95. **F5Z3/B5Z3 SF-selected FAST5/SLOW5 sizes:** the Wave 2F/2H1 numbers (PAF FAST5 F5Z3
     92,945,118 B, PAF BLOW5 B5Z3 91,909,804 B, uhr BLOW5 B5Z3 644,904,128 B) were measured
     before Wave 2G4 SF v3. On build `2112a80` (unchanged on Wave 5G), PAF FAST5 F5Z3 is 92,943,292 B

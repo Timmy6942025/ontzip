@@ -7,9 +7,11 @@ bounded peak RSS, Wave 4A compatibility policy + legacy decode paths, Wave 5G au
 reconciliation, Wave 5F lab-readiness fixes (BAM2 multi-block support, linear FQZ5
 `info --deep`, FQZ9 stdin without temp files, clear SF errors, recovery temp cleanup, clear
 missing-sidecar errors), Wave 5C FQZ9 split-pipeline speedup (byte-identical FQZ9 output;
-adaptive gate), and Wave 5D SF v3 speed (byte-identical; plasmid v3 2.39 / 2.45 MB/s raw
-signal at 8T-equivalent); `build/ontzip` 10,193,075 B, sha256 `28c8f950…`; `make linux`
-10,269,584 B, sha256 `0f5b6b06…`; codec outputs identical to the pre-5F build `2112a80`
+adaptive gate), Wave 5D SF v3 speed (byte-identical; plasmid v3 2.39 / 2.45 MB/s raw
+signal at 8T-equivalent), and Wave 5B BAMZ v4 SME/batch speed (byte-identical; tumor 4T
+2.18 MB/s enc / 0.88 MB/s dec at load ~19, 2.76 / 1.08 MB/s on the quiet rebased build);
+`build/ontzip` 10,209,715 B, sha256 `dedfa4da…`; `make linux`
+10,284,304 B, sha256 `d7f5c97c…`; codec outputs identical to the pre-5F build `2112a80`
 `0cbad2c8…` / `616a7034…` except the POD5 `get-read` UUID fix and the Wave 5F fixes). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
@@ -171,7 +173,7 @@ ontzip --help | -h | help
 | `--sf-ad-lr-w` | float 0..1 (`enc`, `bench`) | `0` | SF fullW output-layer online adapter learning rate, stored in the bitstream as `ad_lr_w_x1e9` (e.g. `0.000001` → 1000). |
 | `--sf-ad-group-mode` | integer -1..23 (`enc`, `bench`) | `-1` | SF fullW adapter grouping mode (`-1` = follow `--sf-bias-mode`; `1` = 6 groups used with `model_plasmid_v3.sfm`). |
 | `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, `scm3` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM3` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,143,543 B at 32 MiB, 56,092,001 B at 64 MiB (6.4942 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = alias for `max` (`SEDG`/`SCM3`; `SCM1` decodable only), `scm2` = `SCM2` (56,092,001 B at 64M; v3 kernel dec 345 MB/s 1T / 0.40 s user, 4T 0.43 s user; bench 1T 211–302 MB/s, 4T 574–580 MB/s, load-dependent), `scm3` = `SCM3` (56,092,001 B at 64M / 56,307,718 B at 8M; v3 kernel dec 345 MB/s 1T at 64M / 0.40 s user, 256 MB/s at 8M / 0.54 s user; 4T 0.40 s / 0.52 s user; bench 1T 174–295 MB/s, 4T 678–987 MB/s, load-dependent). Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
-| `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB); BED defaults to `33554432` (32 MiB); SF defaults to 64 MiB for ONTR and 8 MiB for POD5 | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`; BED blocks split at line boundaries (block 0 carries leading header lines). `--codec bed` and `--codec vcf` map the 8 MiB default to 32 MiB via `effective_block_size`; `--block-size 64M` is allowed. CRAM blocks split the CRAM stream into raw chunks of `block_size` bytes (default 8 MiB). `fastq-nn` uses `block_size` as the STORE chunk size of the FQZ9 archive (default 8 MiB). `fast5`/`slow5`/`blow5` use `block_size` as the STORE chunk size of the inner F5Z2/F5Z3 or B5Z2/B5Z3 stream (default 8 MiB). `--codec signal-sf` passes 0 when `--block-size` is omitted so the C encoder uses its per-format default (64 MiB ONTR, 8 MiB POD5). |
+| `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB); BED defaults to `33554432` (32 MiB); SF defaults to 64 MiB for ONTR and 8 MiB for POD5 | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`; BED blocks split at line boundaries (block 0 carries leading header lines). `--codec bed`, `--codec vcf`, and `--codec bam2` map the 8 MiB default to 32 MiB via `effective_block_size`; `--block-size 64M` is allowed. CRAM blocks split the CRAM stream into raw chunks of `block_size` bytes (default 8 MiB). `fastq-nn` uses `block_size` as the STORE chunk size of the FQZ9 archive (default 8 MiB). `fast5`/`slow5`/`blow5` use `block_size` as the STORE chunk size of the inner F5Z2/F5Z3 or B5Z2/B5Z3 stream (default 8 MiB). `--codec signal-sf` passes 0 when `--block-size` is omitted so the C encoder uses its per-format default (64 MiB ONTR, 8 MiB POD5). |
 | `--threads` | integer 1..64 | `4` | Worker threads for parallel block encode/decode. Output bytes are identical for any value except `fastq-nn` (`bench` verifies single-thread and multi-thread containers are byte-identical for the block codecs). CRAM encode is single-threaded (the flag is accepted); `table` rejects `--threads` (exit 2). `fastq-nn` clamps the quality encoder to 1..4 threads; the thread count is stored in the archive and used by decode, so different `--threads` values produce different (equally decodable) archives. |
 | `--verify` | flag (`enc`) | off | Run post-encode verification (decode every block and verify checksums) before reporting success. |
 | `--index` | flag (`enc`) or `<sidecar>` (`info`, `get-record`, `get-read`) | off / auto-detect `<file>.oidx` | `enc --index` builds the sidecar record index (supported for all indexed formats, including `fastq-nn`, `fast5`, `slow5`/`blow5`; for `fastq-nn` it implies a v2 chunked archive); on `info`/`get-*` selects an explicit sidecar path. |
@@ -290,7 +292,7 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-29 Wave 5D build on `1a8fdfd`, rebased onto `3ee22d5`; 10,193,075 B, sha256 `28c8f950…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…` except the POD5 `get-read` UUID fix):
+Verified against `build/ontzip` (2026-12-29 Wave 5B build on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a; 10,209,715 B, sha256 `dedfa4da…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…` except the POD5 `get-read` UUID fix):
 
 | Code | Meaning | Examples |
 |---:|---|---|
@@ -682,10 +684,13 @@ gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip enc --codec fastq-nn --ra
 ./build/ontzip enc --codec bam2 --ref corpora/wave2/chr20.fna --threads 4 corpora/wave2/demo_tumor.bam tumor.b2.ontz
 ./build/ontzip dec --ref corpora/wave2/chr20.fna --threads 4 tumor.b2.ontz tumor.b2.dec.bam
 samtools view tumor.b2.dec.bam | shasum -a 256   # == samtools view demo_tumor.bam | shasum -a 256
-# Results (8 MiB blocks, 4T, host load 25-35): tumor 93,540,363 B (12 blocks, 3.3334 b/base,
-# -15.13% vs CRAM v3.1, -1.55% vs BAMZ v3; 1,335 s enc / 1,023 s dec under load; decoded
-# uncompressed BAM SHA-256 a1258890… matches, samtools view matches original); normal/demo
-# not rerun (handoff reference sizes 42,464,759 / 31,230,367 B).
+# Results (32 MiB blocks, 4T): tumor 93,540,363 B (12 blocks, 3.3334 b/base,
+# -15.13% vs CRAM v3.1, -1.55% vs BAMZ v3); Wave 2E 1,335 s enc / 1,023 s dec under load
+# 25-35; Wave 5B 175.6 s (2.176 MB/s) enc / 433.6 s (0.881 MB/s) dec under load ~19, and
+# 138.3 s (2.762 MB/s) / 354.3 s (1.078 MB/s) on the quiet rebased build; decoded
+# uncompressed BAM SHA-256 a1258890… matches, samtools view matches original); Wave 5B
+# normal 42,465,081 B / demo 31,230,633 B, decoded SHAs 656f95f8… / cdb6ed56… match handoff
+# (handoff reference sizes 42,464,759 / 31,230,367 B; root +322 / +266 B).
 # Payload version 4 current; legacy v2/v3 blocks decode (decode-only). Multi-block BAM2
 # containers are supported end-to-end: block 0 carries the global AUX + cross-block dedup
 # plan, and blocks > 0 decode standalone by reading block 0 plus any primary blocks they
@@ -1024,9 +1029,10 @@ file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, s
 vendored zstd 1.5.0/1.4.5/1.4.8 compression sides (`third_party/zstd-1.5.0/`,
 `third_party/zstd-1.4.5/`, `third_party/zstd-1.4.8/`, symbol-prefixed `zstd150_`/`zstd145_`/
 `zstd148_`) for POD5 legacy VBZ, plus vendored zlib 1.2.12 and libdeflate: `build/ontzip-linux`
-is **10,269,584 B**, static x86-64 ELF stripped, sha256
-`0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005` (Wave 5D build `1a8fdfd`,
-rebased onto `3ee22d5`; Wave 5C was 10,269,600 B `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`;
+is **10,284,304 B**, static x86-64 ELF stripped, sha256
+`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc` (Wave 5B build `6a2cf23`,
+rebased onto Wave 5C/5D/5F/5G/H2a; Wave 5D was 10,269,584 B `0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005`;
+Wave 5C was 10,269,600 B `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`;
 Wave 5F was 10,268,128 B `7d2f4fec6d71a7d2e6b13e2ff8afce86c38381ee822dc29710bf60cdd67d0f41`;
 Wave 5G build `6c56212` was `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`;
 pre-5G build `2112a80` was `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`;

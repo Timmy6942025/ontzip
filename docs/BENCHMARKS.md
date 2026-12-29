@@ -1665,7 +1665,7 @@ on tumor / normal / demo. Host load was high and variable during these runs (loa
 decode); wall times are single-run under contention, while user CPU, instructions, and cycles
 are load-independent.
 Baseline numbers were recorded before the optimisation on the same machine
-(`/tmp/wave5a_baseline_ontzip`, sha256 `0cbad2c8…`).
+(pre-5F build `2112a80`, `build/ontzip` sha256 `0cbad2c8…`).
 
 ### Implementation
 
@@ -1782,6 +1782,26 @@ started together, `/usr/bin/time -l` per process. Isolated runs: signal-sf 122.0
   CPU for the two jobs: baseline 1,081–1,313 s vs Wave 5B 806–811 s (-25% to -38%).
 - Conclusion: the optimisation improves whole-platform throughput and reduces BAMZ RSS under
   concurrent load; it does not make the complete platform slower or less memory-efficient.
+
+### Rebased-build verification (main `6a2cf23`, quiet host)
+
+Rebased onto main `6a2cf23` (includes Wave 5C FQZ9, Wave 5D SF v3, Wave 5F lab readiness,
+Wave 5G/H2a docs) as commit `a213972`; git rebase applied cleanly (main's new
+`bamz2_block_primaries`/`bamz2_block_decode_global` and `src/bam/v2.blood` multi-block paths are
+additive). Rebased build: `build/ontzip` 10,209,715 B sha256 `dedfa4da…`;
+`build/ontzip-linux` 10,284,304 B static x86-64 ELF sha256 `d7f5c97c…`. Gates: `blood check`
+ok, `blood lint` 0 findings, `blood test --timeout 120` 268/268, `selftest` 34/34, `make linux`
+ok (legacy conformance 48/48 from Wave 5G not re-run).
+
+Quiet-host re-verification (load ~2–5, `/usr/bin/time -l`, 4T): tumor encode 138.34 s
+(2.762 MB/s), 508.12 s user, 3.581 T instructions, 1.545 T cycles, RSS 1,018,052,608 B (peak
+footprint 1,000,310,080 B), container 93,540,363 B sha256 `73a2eb8a…`; tumor decode 354.32 s
+(1.078 MB/s), 1,385.99 s user, 6.330 T instructions, 4.338 T cycles, RSS 826,687,488 B (peak
+footprint 820,528,256 B), SHA `a1258890…`. Normal/demo encode (concurrent) 83.64 s (1.955 MB/s)
+/ 54.54 s (2.356 MB/s), containers `3f11e1f6…` / `b766a885…`; normal/demo decode (concurrent)
+469.20 s / 405.18 s, SHAs `656f95f8…` / `cdb6ed56…`; sample 51,475 -> 11,935 B, SHA
+`59f4e001…`. Instructions retired are within 0.4% of the load ~19 runs; wall time on the quiet
+host puts tumor decode above the 1.0 MB/s target (1.078 MB/s).
 
 ### Rejected experiments
 
