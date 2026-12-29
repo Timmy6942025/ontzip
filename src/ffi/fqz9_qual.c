@@ -9,31 +9,42 @@
 #include <string.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
+#include <sched.h>
+#include <unistd.h>
 #include "rc.h"
 #include "model.h"
 #include "featstate.h"
+#include "featstate_split.h"
+#include "fast_split.h"
 #include "fqz9_model.h"
 
 #define QTOT (1u << 20)
+#define SPLIT_MIN_BASES 4096
 
 static inline uint32_t base_code(uint8_t c) { return c == 'A' ? 0 : c == 'C' ? 1 : c == 'G' ? 2 : 3; }
 
-static void build_exp_table(uint32_t *t) {
-    for (int d = 0; d < 4096; d++) {
+// exp(-d/256)*65536+0.5 is 0 for all d >= 3017, so the table only needs 3017
+// entries; storing w-1 in uint16 keeps w=65536 for d=0 and w=1 for d>=3017.
+#define EXP_TABLE_N 3017
+static void build_exp_table(uint16_t *t) {
+    for (int d = 0; d < EXP_TABLE_N; d++) {
         double v = exp(-(double)d / 256.0) * 65536.0;
-        t[d] = (uint32_t)(v + 0.5);
+        uint32_t w = (uint32_t)(v + 0.5);
+        if (w < 1) w = 1;
+        t[d] = (uint16_t)(w - 1);
     }
 }
 
-static void logits_to_freq(const float *logits, int n, const uint32_t *exp_table, uint32_t *freq, uint32_t *cum) {
+static void logits_to_freq(const float *logits, int n, const uint16_t *exp_table, uint32_t *freq, uint32_t *cum) {
     float mx = logits[0];
     for (int k = 1; k < n; k++) if (logits[k] > mx) mx = logits[k];
     uint64_t W = 0;
     uint32_t w[256];
     for (int k = 0; k < n; k++) {
         float d = (mx - logits[k]) * 256.0f;
-        int di = (int)d; if (di < 0) di = 0; if (di > 4095) di = 4095;
-        w[k] = exp_table[di]; if (w[k] == 0) w[k] = 1;
+        int di = (int)d; if (di < 0) di = 0; if (di > EXP_TABLE_N - 1) di = EXP_TABLE_N - 1;
+        w[k] = (uint32_t)exp_table[di] + 1;
         W += w[k];
     }
     uint64_t invW = (1ULL << 52) / W;
@@ -41,28 +52,33 @@ static void logits_to_freq(const float *logits, int n, const uint32_t *exp_table
     for (int k = 0; k < n; k++) {
         uint32_t f = (uint32_t)(((uint64_t)w[k] * invW) >> 32);
         if (f < 1) f = 1;
-        freq[k] = f; sum += f;
+        freq[k] = f; cum[k] = sum; sum += f;
         if (f > fmax) { fmax = f; kmax = k; }
     }
-    if (sum < QTOT) freq[kmax] += QTOT - sum;
-    else if (sum > QTOT) {
+    if (sum < QTOT) {
+        uint32_t delta = QTOT - sum;
+        freq[kmax] += delta;
+        for (int k = kmax + 1; k < n; k++) cum[k] += delta;
+    } else if (sum > QTOT) {
         uint32_t excess = sum - QTOT;
-        if (freq[kmax] > excess + 1) freq[kmax] -= excess;
-        else {
+        if (freq[kmax] > excess + 1) {
+            freq[kmax] -= excess;
+            for (int k = kmax + 1; k < n; k++) cum[k] -= excess;
+        } else {
             for (int k = 0; k < n && excess > 0; k++) {
                 if (k != kmax && freq[k] > 1) {
                     uint32_t d = freq[k] - 1; if (d > excess) d = excess;
                     freq[k] -= d; excess -= d;
                 }
             }
+            uint32_t c = 0;
+            for (int k = 0; k < n; k++) { cum[k] = c; c += freq[k]; }
         }
     }
-    uint32_t c = 0;
-    for (int k = 0; k < n; k++) { cum[k] = c; c += freq[k]; }
 }
 
 typedef struct {
-    uint32_t exp_table[4096];
+    uint16_t exp_table[EXP_TABLE_N];
     int8_t *scratch;
     float logits[256];
     uint32_t freq[256], cum[256];
@@ -133,7 +149,7 @@ static int encode_range(const uint8_t *seqs, const uint8_t *quals, const uint8_t
             model_forward(model, fv, qc.logits, qc.scratch);
             logits_to_freq(qc.logits, model->nout, qc.exp_table, qc.freq, qc.cum);
             int y = qmap[qual[t]];
-            rc_encode_freq(&e, qc.cum[y], qc.freq[y], QTOT);
+            rc_encode_freq_20(&e, qc.cum[y], qc.freq[y]);
             fs_update(&st, (uint8_t)y);
         }
         if (st.last88 >= 0) global_last88 = base_off + st.last88;
@@ -173,7 +189,7 @@ static int decode_range(const uint8_t *seqs, const uint8_t *raw,
             fs_compute(&st, fv);
             model_forward(model, fv, qc.logits, qc.scratch);
             logits_to_freq(qc.logits, model->nout, qc.exp_table, qc.freq, qc.cum);
-            uint32_t y = rc_decode_freq(&d, QTOT, qc.cum, qc.freq, model->nout);
+            uint32_t y = rc_decode_freq_20(&d, qc.cum, qc.freq, model->nout);
             dst[t] = alphabet[y];
             fs_update(&st, (uint8_t)y);
         }
@@ -185,6 +201,308 @@ static int decode_range(const uint8_t *seqs, const uint8_t *raw,
     if (d.over != 0) return -6;
     return 0;
 }
+
+#if FAST_SPLIT_AVAILABLE
+// Split pipeline: a helper thread computes sequence-only features and the
+// W0_seq half of layer 0 into a ring; the main thread computes quality
+// features, the W0_qual half, layers 1/2, logits_to_freq and the range coder.
+// Each stream uses one helper, so T streams use up to 2T worker threads.
+#define SPLIT_RING_SIZE 1024
+#define SPLIT_TAIL_BATCH 256
+
+// Enable the two-thread pipeline only when the host has idle cores for it
+// (load average + 2T <= online CPUs); otherwise keep the original path so a
+// concurrent workload is not starved. ONTZIP_SPLIT=1/0 forces the choice.
+static int split_should_use(int T) {
+    const char *env = getenv("ONTZIP_SPLIT");
+    if (env) {
+        if (env[0] == '1') return 1;
+        if (env[0] == '0') return 0;
+    }
+    long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+    if (ncpu < 1) ncpu = 1;
+    double load = 0.0;
+    if (getloadavg(&load, 1) != 1) load = 0.0;
+    return (load + 2.0 * (double)T <= (double)ncpu) ? 1 : 0;
+}
+
+typedef struct {
+    int32_t acc[192];
+    int32_t match_prev_t;
+    int32_t pad[15];
+} SplitEntry;
+
+typedef struct {
+    SplitEntry entries[SPLIT_RING_SIZE];
+    _Alignas(64) _Atomic uint32_t head;
+    _Alignas(64) _Atomic uint32_t tail;
+    _Alignas(64) _Atomic int helper_waiting;
+    _Alignas(64) _Atomic int main_waiting;
+    pthread_mutex_t mu;
+    pthread_cond_t cond_space;
+    pthread_cond_t cond_data;
+    const Model *model;
+    const FastModel *fm;
+    const uint8_t *seqs, *raw;
+    const uint64_t *seq_off;
+    int use_off;
+    const uint64_t *lens;
+    const uint32_t *chs;
+    size_t r0, r1;
+    uint64_t base_off;
+    int K;
+    uint8_t *hsbuf;
+    int8_t *hxseq;
+} SplitRing;
+
+static inline void split_cpu_relax(void) {
+#if defined(__aarch64__)
+    __asm__ volatile("yield" ::: "memory");
+#elif defined(__x86_64__)
+    __builtin_ia32_pause();
+#else
+    __asm__ volatile("" ::: "memory");
+#endif
+}
+
+// Short spin first (low latency when the peer is running), then sleep on a
+// condition variable so a descheduled peer does not cause spin storms.
+static void split_helper_wait(SplitRing *rg, uint32_t head, uint32_t *tail_cached) {
+    for (int i = 0; i < 256; i++) {
+        uint32_t t = atomic_load_explicit(&rg->tail, memory_order_acquire);
+        if (head - t < SPLIT_RING_SIZE) { *tail_cached = t; return; }
+        split_cpu_relax();
+    }
+    pthread_mutex_lock(&rg->mu);
+    atomic_store_explicit(&rg->helper_waiting, 1, memory_order_seq_cst);
+    for (;;) {
+        uint32_t t = atomic_load_explicit(&rg->tail, memory_order_acquire);
+        if (head - t < SPLIT_RING_SIZE) { *tail_cached = t; break; }
+        pthread_cond_wait(&rg->cond_space, &rg->mu);
+    }
+    atomic_store_explicit(&rg->helper_waiting, 0, memory_order_seq_cst);
+    pthread_mutex_unlock(&rg->mu);
+}
+
+static void split_main_wait(SplitRing *rg, uint32_t tail, uint32_t *head_cached) {
+    for (int i = 0; i < 256; i++) {
+        uint32_t h = atomic_load_explicit(&rg->head, memory_order_acquire);
+        if (h != tail) { *head_cached = h; return; }
+        split_cpu_relax();
+    }
+    pthread_mutex_lock(&rg->mu);
+    atomic_store_explicit(&rg->main_waiting, 1, memory_order_seq_cst);
+    for (;;) {
+        uint32_t h = atomic_load_explicit(&rg->head, memory_order_acquire);
+        if (h != tail) { *head_cached = h; break; }
+        pthread_cond_wait(&rg->cond_data, &rg->mu);
+    }
+    atomic_store_explicit(&rg->main_waiting, 0, memory_order_seq_cst);
+    pthread_mutex_unlock(&rg->mu);
+}
+
+static void *split_helper(void *arg) {
+    SplitRing *rg = (SplitRing *)arg;
+    const Model *m = rg->model;
+    const FastModel *fm = rg->fm;
+    int K = rg->K;
+    uint8_t *sbuf = rg->hsbuf;
+    int8_t *xseq = rg->hxseq;
+    uint16_t fvs[FS_NFEAT];
+    uint32_t head = 0, tail_cached = 0;
+    uint64_t boff = rg->base_off;
+    for (size_t r = rg->r0; r < rg->r1; r++) {
+        int L = (int)rg->lens[r];
+        const uint8_t *seq = rg->use_off ? rg->raw + rg->seq_off[r] : rg->seqs + boff;
+        memset(sbuf, 4, 16); memset(sbuf + 16 + L, 4, 16);
+        for (int i = 0; i < L; i++) sbuf[16 + i] = (uint8_t)base_code(seq[i]);
+        const uint8_t *sp = sbuf + 16;
+        SeqState ss;
+        seq_init(&ss, sp, L, (int)rg->chs[r], m->gmean5, m->gmean7, K);
+        for (int t = 0; t < L; t++) {
+            if (head - tail_cached >= SPLIT_RING_SIZE) split_helper_wait(rg, head, &tail_cached);
+            SplitEntry *e = &rg->entries[head & (SPLIT_RING_SIZE - 1)];
+            int mpt = -1;
+            seq_compute(&ss, fvs, &mpt);
+            build_x_seq(m, fm, fvs, xseq);
+            l0_seq_dispatch(fm, xseq, e->acc);
+            e->match_prev_t = mpt;
+            head++;
+            atomic_store_explicit(&rg->head, head, memory_order_seq_cst);
+            if (atomic_load_explicit(&rg->main_waiting, memory_order_seq_cst)) {
+                pthread_mutex_lock(&rg->mu);
+                pthread_cond_signal(&rg->cond_data);
+                pthread_mutex_unlock(&rg->mu);
+            }
+            seq_update(&ss);
+        }
+        boff += L;
+    }
+    return NULL;
+}
+
+static int encode_range_split(const uint8_t *seqs, const uint8_t *quals, const uint8_t *raw,
+                              const uint64_t *seq_off, const uint64_t *qual_off, int use_off,
+                              const uint64_t *lens, const uint32_t *chs,
+                              size_t r0, size_t r1, uint64_t base_off, const Model *model,
+                              const FastModel *fm, const uint8_t *qmap,
+                              uint8_t **out_ptr, size_t *out_len) {
+    QCtx qc;
+    if (!qctx_init(&qc, model)) return -4;
+    int maxL = 0;
+    for (size_t r = r0; r < r1; r++) if ((int)lens[r] > maxL) maxL = (int)lens[r];
+    uint8_t *hsbuf = (uint8_t*)malloc((size_t)maxL + 32);
+    uint8_t *sbuf = (uint8_t*)malloc((size_t)maxL + 32);
+    int8_t *hxseq = (int8_t*)calloc((size_t)fm->D_seq_pad, 1);
+    int8_t *xqual = (int8_t*)calloc((size_t)fm->D_qual_pad, 1);
+    SplitRing *rg = (SplitRing*)calloc(1, sizeof(SplitRing));
+    if (!hsbuf || !sbuf || !hxseq || !xqual || !rg) {
+        free(hsbuf); free(sbuf); free(hxseq); free(xqual); free(rg); qctx_free(&qc); return -4;
+    }
+    pthread_mutex_init(&rg->mu, NULL);
+    pthread_cond_init(&rg->cond_space, NULL);
+    pthread_cond_init(&rg->cond_data, NULL);
+    rg->model = model; rg->fm = fm; rg->seqs = seqs; rg->raw = raw; rg->seq_off = seq_off;
+    rg->use_off = use_off; rg->lens = lens; rg->chs = chs; rg->r0 = r0; rg->r1 = r1;
+    rg->base_off = base_off; rg->K = model->nout; rg->hsbuf = hsbuf; rg->hxseq = hxseq;
+    pthread_t th;
+    if (pthread_create(&th, NULL, split_helper, rg) != 0) {
+        pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_space); pthread_cond_destroy(&rg->cond_data);
+        free(hsbuf); free(sbuf); free(hxseq); free(xqual); free(rg); qctx_free(&qc); return -4;
+    }
+    RangeEnc e; rc_enc_init(&e, 1 << 20);
+    QualState qs;
+    int64_t global_last88 = -1000000;
+    uint16_t fvq[FS_NFEAT];
+    int8_t *h0 = qc.scratch + model->Dpad;
+    int8_t *h1 = h0 + model->Hpad[0];
+    int K = model->nout;
+    uint32_t tail = 0, head_cached = 0;
+    uint64_t boff = base_off;
+    for (size_t r = r0; r < r1; r++) {
+        int L = (int)lens[r];
+        const uint8_t *seq = use_off ? raw + seq_off[r] : seqs + boff;
+        const uint8_t *qual = use_off ? raw + qual_off[r] : quals + boff;
+        memset(sbuf, 4, 16); memset(sbuf + 16 + L, 4, 16);
+        for (int i = 0; i < L; i++) sbuf[16 + i] = (uint8_t)base_code(seq[i]);
+        const uint8_t *sp = sbuf + 16;
+        int l88 = (global_last88 < 0) ? 1000000 : (int)(boff - global_last88);
+        qual_init(&qs, sp, L, K, -l88, model->gmean5, model->gmean7);
+        for (int t = 0; t < L; t++) {
+            if (tail == head_cached) split_main_wait(rg, tail, &head_cached);
+            SplitEntry *en = &rg->entries[tail & (SPLIT_RING_SIZE - 1)];
+            qual_compute(&qs, fvq, en->match_prev_t);
+            build_x_qual(model, fm, fvq, xqual);
+            l0_qual_dispatch(fm, xqual, en->acc, model->sW[0], model->b[0], model->inv_h[0], h0);
+            tail++;
+            if ((tail & (SPLIT_TAIL_BATCH - 1)) == 0 || t == L - 1) {
+                atomic_store_explicit(&rg->tail, tail, memory_order_seq_cst);
+                if (atomic_load_explicit(&rg->helper_waiting, memory_order_seq_cst)) {
+                    pthread_mutex_lock(&rg->mu);
+                    pthread_cond_signal(&rg->cond_space);
+                    pthread_mutex_unlock(&rg->mu);
+                }
+            }
+            l0_192(model->W[1], h0, 192, model->sW[1], model->b[1], model->inv_h[1], h1);
+            out_rows8_192(model->Wout, h1, model->nout, model->s_Wout, model->bout, qc.logits);
+            logits_to_freq(qc.logits, model->nout, qc.exp_table, qc.freq, qc.cum);
+            int y = qmap[qual[t]];
+            rc_encode_freq_20(&e, qc.cum[y], qc.freq[y]);
+            qual_update(&qs, (uint8_t)y);
+        }
+        if (qs.last88 >= 0) global_last88 = boff + qs.last88;
+        boff += L;
+    }
+    rc_enc_finish(&e);
+    pthread_join(th, NULL);
+    pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_space); pthread_cond_destroy(&rg->cond_data);
+    free(sbuf); free(hsbuf); free(hxseq); free(xqual); free(rg);
+    qctx_free(&qc);
+    *out_ptr = e.out;
+    *out_len = e.len;
+    return 0;
+}
+
+static int decode_range_split(const uint8_t *seqs, const uint8_t *raw,
+                              const uint64_t *seq_off, const uint64_t *qual_off, int use_off,
+                              const uint64_t *lens, const uint32_t *chs,
+                              size_t r0, size_t r1, uint64_t base_off, const Model *model,
+                              const FastModel *fm, const uint8_t *alphabet,
+                              const uint8_t *stream, size_t stream_len, uint8_t *out) {
+    QCtx qc;
+    if (!qctx_init(&qc, model)) return -5;
+    int maxL = 0;
+    for (size_t r = r0; r < r1; r++) if ((int)lens[r] > maxL) maxL = (int)lens[r];
+    uint8_t *hsbuf = (uint8_t*)malloc((size_t)maxL + 32);
+    uint8_t *sbuf = (uint8_t*)malloc((size_t)maxL + 32);
+    int8_t *hxseq = (int8_t*)calloc((size_t)fm->D_seq_pad, 1);
+    int8_t *xqual = (int8_t*)calloc((size_t)fm->D_qual_pad, 1);
+    SplitRing *rg = (SplitRing*)calloc(1, sizeof(SplitRing));
+    if (!hsbuf || !sbuf || !hxseq || !xqual || !rg) {
+        free(hsbuf); free(sbuf); free(hxseq); free(xqual); free(rg); qctx_free(&qc); return -5;
+    }
+    pthread_mutex_init(&rg->mu, NULL);
+    pthread_cond_init(&rg->cond_space, NULL);
+    pthread_cond_init(&rg->cond_data, NULL);
+    rg->model = model; rg->fm = fm; rg->seqs = seqs; rg->raw = raw; rg->seq_off = seq_off;
+    rg->use_off = use_off; rg->lens = lens; rg->chs = chs; rg->r0 = r0; rg->r1 = r1;
+    rg->base_off = base_off; rg->K = model->nout; rg->hsbuf = hsbuf; rg->hxseq = hxseq;
+    pthread_t th;
+    if (pthread_create(&th, NULL, split_helper, rg) != 0) {
+        pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_space); pthread_cond_destroy(&rg->cond_data);
+        free(hsbuf); free(sbuf); free(hxseq); free(xqual); free(rg); qctx_free(&qc); return -5;
+    }
+    RangeDec d; rc_dec_init(&d, stream, stream_len);
+    QualState qs;
+    int64_t global_last88 = -1000000;
+    uint16_t fvq[FS_NFEAT];
+    int8_t *h0 = qc.scratch + model->Dpad;
+    int8_t *h1 = h0 + model->Hpad[0];
+    int K = model->nout;
+    uint32_t tail = 0, head_cached = 0;
+    uint64_t boff = base_off;
+    for (size_t r = r0; r < r1; r++) {
+        int L = (int)lens[r];
+        const uint8_t *seq = use_off ? raw + seq_off[r] : seqs + boff;
+        uint8_t *dst = use_off ? out + qual_off[r] : out + boff;
+        memset(sbuf, 4, 16); memset(sbuf + 16 + L, 4, 16);
+        for (int i = 0; i < L; i++) sbuf[16 + i] = (uint8_t)base_code(seq[i]);
+        const uint8_t *sp = sbuf + 16;
+        int l88 = (global_last88 < 0) ? 1000000 : (int)(boff - global_last88);
+        qual_init(&qs, sp, L, K, -l88, model->gmean5, model->gmean7);
+        for (int t = 0; t < L; t++) {
+            if (tail == head_cached) split_main_wait(rg, tail, &head_cached);
+            SplitEntry *en = &rg->entries[tail & (SPLIT_RING_SIZE - 1)];
+            qual_compute(&qs, fvq, en->match_prev_t);
+            build_x_qual(model, fm, fvq, xqual);
+            l0_qual_dispatch(fm, xqual, en->acc, model->sW[0], model->b[0], model->inv_h[0], h0);
+            tail++;
+            if ((tail & (SPLIT_TAIL_BATCH - 1)) == 0 || t == L - 1) {
+                atomic_store_explicit(&rg->tail, tail, memory_order_seq_cst);
+                if (atomic_load_explicit(&rg->helper_waiting, memory_order_seq_cst)) {
+                    pthread_mutex_lock(&rg->mu);
+                    pthread_cond_signal(&rg->cond_space);
+                    pthread_mutex_unlock(&rg->mu);
+                }
+            }
+            l0_192(model->W[1], h0, 192, model->sW[1], model->b[1], model->inv_h[1], h1);
+            out_rows8_192(model->Wout, h1, model->nout, model->s_Wout, model->bout, qc.logits);
+            logits_to_freq(qc.logits, model->nout, qc.exp_table, qc.freq, qc.cum);
+            uint32_t y = rc_decode_freq_20(&d, qc.cum, qc.freq, model->nout);
+            dst[t] = alphabet[y];
+            qual_update(&qs, (uint8_t)y);
+        }
+        if (qs.last88 >= 0) global_last88 = boff + qs.last88;
+        boff += L;
+    }
+    pthread_join(th, NULL);
+    pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_space); pthread_cond_destroy(&rg->cond_data);
+    free(sbuf); free(hsbuf); free(hxseq); free(xqual); free(rg);
+    qctx_free(&qc);
+    if (d.over != 0) return -6;
+    return 0;
+}
+#endif
 
 // Deterministic balanced split of reads into T groups (same on encode and decode).
 static void split_reads(const uint64_t *lens, size_t n, int T, size_t *bounds) {
@@ -218,12 +536,22 @@ typedef struct {
     size_t alloc_len;
     const uint8_t *stream;
     size_t stream_len;
+    const FastModel *fm;
+    int use_split;
     int64_t result;
 } Job;
 
 static void *enc_thread(void *arg) {
     Job *j = (Job *)arg;
     j->alloc_out = NULL; j->alloc_len = 0;
+#if FAST_SPLIT_AVAILABLE
+    if (j->use_split) {
+        j->result = encode_range_split(j->seqs, j->quals, j->raw, j->seq_off, j->qual_off, j->use_off,
+                                       j->lens, j->chs, j->r0, j->r1, j->base_off, j->model, j->fm, j->qmap,
+                                       &j->alloc_out, &j->alloc_len);
+        return NULL;
+    }
+#endif
     j->result = encode_range(j->seqs, j->quals, j->raw, j->seq_off, j->qual_off, j->use_off,
                              j->lens, j->chs, j->r0, j->r1, j->base_off, j->model, j->qmap,
                              &j->alloc_out, &j->alloc_len);
@@ -231,6 +559,14 @@ static void *enc_thread(void *arg) {
 }
 static void *dec_thread(void *arg) {
     Job *j = (Job *)arg;
+#if FAST_SPLIT_AVAILABLE
+    if (j->use_split) {
+        j->result = decode_range_split(j->seqs, j->raw, j->seq_off, j->qual_off, j->use_off,
+                                       j->lens, j->chs, j->r0, j->r1, j->base_off, j->model, j->fm, j->alphabet,
+                                       j->stream, j->stream_len, j->out);
+        return NULL;
+    }
+#endif
     j->result = decode_range(j->seqs, j->raw, j->seq_off, j->qual_off, j->use_off,
                              j->lens, j->chs, j->r0, j->r1, j->base_off, j->model, j->alphabet,
                              j->stream, j->stream_len, j->out);
@@ -266,6 +602,13 @@ static int64_t fqz9_qual_encode_common(const uint8_t *seqs, const uint8_t *quals
     split_reads(lens, (size_t)n, T, bounds);
     size_t hdr = (size_t)(1 + K + 1 + 4 * T);
     if (out_cap < hdr) { model_free(&model); return -3; }
+    FastModel fm;
+#if FAST_SPLIT_AVAILABLE
+    int split_ok = split_should_use(T);
+#else
+    int split_ok = 0;
+#endif
+    int fm_ok = (total >= SPLIT_MIN_BASES && split_ok) ? fast_model_init(&fm, &model) : 0;
     out[0] = (uint8_t)K;
     memcpy(out + 1, alphabet, (size_t)K);
     out[1 + K] = (uint8_t)T;
@@ -274,6 +617,8 @@ static int64_t fqz9_qual_encode_common(const uint8_t *seqs, const uint8_t *quals
     for (int t = 0; t < T; t++) {
         uint64_t boff = 0;
         for (size_t r = 0; r < bounds[t]; r++) boff += lens[r];
+        uint64_t sbases = 0;
+        for (size_t r = bounds[t]; r < bounds[t + 1]; r++) sbases += lens[r];
         jobs[t].seqs = seqs; jobs[t].quals = quals; jobs[t].raw = raw;
         jobs[t].seq_off = seq_off; jobs[t].qual_off = qual_off; jobs[t].use_off = use_off;
         jobs[t].lens = lens; jobs[t].chs = chs;
@@ -282,6 +627,8 @@ static int64_t fqz9_qual_encode_common(const uint8_t *seqs, const uint8_t *quals
         jobs[t].out = out; jobs[t].out_cap = out_cap;
         jobs[t].alloc_out = NULL; jobs[t].alloc_len = 0;
         jobs[t].stream = NULL; jobs[t].stream_len = 0; jobs[t].result = -99;
+        jobs[t].fm = fm_ok ? &fm : NULL;
+        jobs[t].use_split = (fm_ok && fm.split && sbases >= SPLIT_MIN_BASES);
     }
     if (T == 1) {
         enc_thread(&jobs[0]);
@@ -306,6 +653,7 @@ static int64_t fqz9_qual_encode_common(const uint8_t *seqs, const uint8_t *quals
         }
     }
     for (int t = 0; t < T; t++) free(jobs[t].alloc_out);
+    if (fm_ok) fast_model_free(&fm);
     model_free(&model);
     if (err == 1) return -9;
     if (err == 2) return -5;
@@ -335,15 +683,24 @@ static int64_t fqz9_qual_decode_common(const uint8_t *seqs, uint8_t *raw,
     if (total > out_cap) { model_free(&model); return -4; }
     size_t bounds[17];
     split_reads(lens, (size_t)n, T, bounds);
+    FastModel fm;
+#if FAST_SPLIT_AVAILABLE
+    int split_ok = split_should_use(T);
+#else
+    int split_ok = 0;
+#endif
+    int fm_ok = (total >= SPLIT_MIN_BASES && split_ok) ? fast_model_init(&fm, &model) : 0;
     Job jobs[16];
     pthread_t th[16];
     size_t pos = hdr;
     for (int t = 0; t < T; t++) {
         uint32_t l = 0;
         memcpy(&l, sec + 1 + K + 1 + 4 * t, 4);
-        if (pos + l > sec_len) { model_free(&model); return -2; }
+        if (pos + l > sec_len) { if (fm_ok) fast_model_free(&fm); model_free(&model); return -2; }
         uint64_t boff = 0;
         for (size_t r = 0; r < bounds[t]; r++) boff += lens[r];
+        uint64_t sbases = 0;
+        for (size_t r = bounds[t]; r < bounds[t + 1]; r++) sbases += lens[r];
         jobs[t].seqs = seqs; jobs[t].quals = NULL; jobs[t].raw = raw;
         jobs[t].seq_off = seq_off; jobs[t].qual_off = qual_off; jobs[t].use_off = use_off;
         jobs[t].lens = lens; jobs[t].chs = chs;
@@ -352,15 +709,18 @@ static int64_t fqz9_qual_decode_common(const uint8_t *seqs, uint8_t *raw,
         jobs[t].stream = sec + pos; jobs[t].stream_len = l;
         jobs[t].out = out; jobs[t].out_cap = out_cap;
         jobs[t].alloc_out = NULL; jobs[t].alloc_len = 0; jobs[t].result = -99;
+        jobs[t].fm = fm_ok ? &fm : NULL;
+        jobs[t].use_split = (fm_ok && fm.split && sbases >= SPLIT_MIN_BASES);
         pos += l;
     }
-    if (pos != sec_len) { model_free(&model); return -2; }
+    if (pos != sec_len) { if (fm_ok) fast_model_free(&fm); model_free(&model); return -2; }
     if (T == 1) {
         dec_thread(&jobs[0]);
     } else {
         for (int t = 0; t < T; t++) pthread_create(&th[t], NULL, dec_thread, &jobs[t]);
         for (int t = 0; t < T; t++) pthread_join(th[t], NULL);
     }
+    if (fm_ok) fast_model_free(&fm);
     model_free(&model);
     for (int t = 0; t < T; t++) if (jobs[t].result != 0) return -6;
     return (int64_t)total;

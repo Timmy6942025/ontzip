@@ -54,6 +54,13 @@ static inline void rc_encode_freq(RangeEnc *e, uint32_t cum, uint32_t freq, uint
 static inline void rc_enc_finish(RangeEnc *e) {
     for (int i = 0; i < 9; i++) rc_shift_low(e);
 }
+// QTOT = 1<<20 specialization: shift instead of divide; bit-identical output.
+static inline void rc_encode_freq_20(RangeEnc *e, uint32_t cum, uint32_t freq) {
+    uint64_t r = e->range >> 20;
+    e->low += (unsigned __int128)r * cum;
+    e->range = r * freq;
+    while (e->range < RC_TOP) { e->range <<= 8; rc_shift_low(e); }
+}
 
 typedef struct {
     uint64_t code, range;
@@ -88,6 +95,21 @@ static inline uint32_t rc_decode_freq(RangeDec *d, uint32_t total, const uint32_
     while (lo < hi) {
         int mid = (lo + hi + 1) >> 1;
         if (cum[mid] <= v) lo = mid; else hi = mid - 1;
+    }
+    int s = lo;
+    d->code -= r * cum[s];
+    d->range = r * freq[s];
+    while (d->range < RC_TOP) { d->range <<= 8; d->code = (d->code << 8) | rc_next_byte(d); }
+    return (uint32_t)s;
+}
+// QTOT = 1<<20 specialization: shift instead of divide, and compare
+// r*cum[mid] <= code directly instead of computing code/r; bit-identical.
+static inline uint32_t rc_decode_freq_20(RangeDec *d, const uint32_t *cum, const uint32_t *freq, int n) {
+    uint64_t r = d->range >> 20;
+    int lo = 0, hi = n - 1;
+    while (lo < hi) {
+        int mid = (lo + hi + 1) >> 1;
+        if ((unsigned __int128)r * cum[mid] <= d->code) lo = mid; else hi = mid - 1;
     }
     int s = lo;
     d->code -= r * cum[s];

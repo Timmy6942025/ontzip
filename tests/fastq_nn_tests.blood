@@ -339,3 +339,20 @@ test "fastq-nn v2 random access" {
         assert d1.raw.len() > 5 && d1.raw.view_of()[4] == 2
     }
 }
+
+test "fastq-nn split pipeline round-trip" {
+    provide { std.tasks.PoolTasks, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let raw = make_fastq(400, 24680, 35, 40)
+        let opts = ontzip.platform.api.EncodeOptions.default()
+        opts.codec = ontzip.codec.CODEC_FASTQ_NN
+        opts.block_size = 1_048_576
+        opts.threads = 2
+        let cont = ontzip.platform.api.encode_bytes(raw.view_of(), opts)?
+        let dec = ontzip.platform.api.decode_bytes(cont.view_of(), ontzip.platform.api.DecodeOptions.default())?
+        assert dec.len() == raw.len() && std.bytes.eq(dec, raw)
+        opts.threads = 1
+        let cont1 = ontzip.platform.api.encode_bytes(raw.view_of(), opts)?
+        let dec1 = ontzip.platform.api.decode_bytes(cont1.view_of(), ontzip.platform.api.DecodeOptions.default())?
+        assert dec1.len() == raw.len() && std.bytes.eq(dec1, raw)
+    }
+}

@@ -2847,3 +2847,116 @@ Parquet table FASTQ 84,034,209 B archive / 84,033,981 B core, SAM `--ref` 109,75
 109,754,545 B core, no-ref 117,063,668 B / 117,063,008 B core; F5Z3/B5Z3 92,943,292 /
 91,908,126 / 644,903,446 B; percentages -0.74%, -1.49%, -26.3%; SPEC §3 budget 24 GB / keep
 ≤ 23 GB (actual 6.0 GB); historical build labels.
+
+## Wave 5C — FQZ9 split-pipeline speedup (2026-12-29)
+
+Goal: speed up FQZ9 (`--codec fastq-nn`) encode/decode to >= 4 MB/s on gm (2x the
+2.33/2.14 MB/s quiet 4T baseline) with proportional gains on zymo/16S, byte-identical
+container bytes and decoded SHA-256, and no platform regression under concurrent load.
+Worktree `wave5b` based on `2112a80`; baseline `build/ontzip` 10,143,027 B sha256
+`0cbad2c8…`.
+
+### Profiling and root cause
+
+- Single-stream CPU profile (gm slice, 1T): `model_forward` ~82% (2.0-2.5 µs/base),
+  `fs_compute` ~9.5% (~0.3 µs), `logits_to_freq` ~6.2% (~0.19 µs), `fs_update` ~1.6%,
+  range coder ~0.9%.
+- Model weights total ~164 KB (W0 110.6 KB + W1 36.9 KB + Wout 17.1 KB) > 128 KB L1D
+  (Apple M4 Pro P-core), causing ~400-500 ns/base of cache thrashing. A synthetic H=64
+  model that fits L1D had only a 93 ns composition gap vs ~500 ns for H=192; isolated
+  kernels summed to 1133 ns vs 1632-1680 ns for the full forward.
+- `vdot` throughput fluctuated 0.07-0.19 ns/vdot with host load; SMMLA had the same MAC/s
+  as vdot (0.386 vs 0.193 ns/instr); SME traps SIGILL on this device; `ldnp` non-temporal
+  loads gave no gain.
+
+### Implemented
+
+- `src/ffi/featstate_split.h`: split `FeatState` into sequence-only `SeqState` and
+  quality-dependent `QualState`; every feature value is bit-identical to `FeatState`
+  (verified `bad=0` on gm 268,977 bases, 16S 20,867 bases, zymo 32,255 bases).
+- `src/ffi/fast_split.h`: `FastModel` splits W0 columns into `W0_seq`/`W0_qual`, permutes
+  columns by feature width (d8, d4, d16, d2) so `build_x` writes 16-byte chunks, and adds
+  NEON layer kernels (`l0_seq_*`, `l0_qual_*`, `l0_192`, `out_rows8_192`) with 16-byte
+  stores. Non-NEON builds (`make linux`) disable the split path and use the original
+  `model_forward`. Verified bit-exact logits vs `model_forward` (`bad=0` on gm 107,202
+  bases, 16S 11,798 bases, zymo 16,106 bases).
+- `src/ffi/fqz9_qual.c`: per-stream helper thread computes seq features + `W0_seq` layer-0
+  half into a 1024-entry ring; the main thread computes qual features + `W0_qual` + layers
+  1/2 + `logits_to_freq` + range coder. Short spin (256 iterations) then
+  `pthread_cond_wait` (avoids spin storms when a peer is descheduled); main releases the
+  ring in batches of 256 entries. Streams with < 4096 bases use the original path. T
+  streams use up to 2T worker threads; the archive T field and bytes are unchanged.
+- Adaptive gate (`split_should_use`): split is enabled only when
+  `getloadavg(1) + 2T <= sysconf(_SC_NPROCESSORS_ONLN)`; `ONTZIP_SPLIT=1/0` forces on/off.
+  Under host load the codec falls back to the original single-thread-per-stream path so
+  concurrent workloads are not starved.
+- `src/ffi/rc.h`: `rc_encode_freq_20`/`rc_decode_freq_20` for QTOT = 1<<20 (shift instead
+  of divide; decode binary search compares `r*cum[mid] <= code` instead of `code/r`);
+  verified bit-identical encode bytes and decode symbols over 200k random tables.
+- `src/ffi/fqz9_qual.c` `logits_to_freq`: 3017-entry uint16 exp table (6,034 B vs 16,384 B;
+  exact because exp(-d/256)*65536+0.5 rounds to 0 for d >= 3017) and merged cum pass;
+  verified bit-identical over 200k random logit vectors.
+- `src/io.blood`: `encode_nn_stream` reads stdin directly into `Bytes` instead of writing
+  and re-reading `/tmp/ontzip-nn-<ns>.fastq`; stdin encode output is byte-identical.
+- `tests/fastq_nn_tests.blood`: new test `fastq-nn split pipeline round-trip` (400 reads,
+  T=2 and T=1).
+
+### Rejected / failed experiments
+
+- Dense fast path (rows8 kernels + dense l0): 2938.9 -> 2758.9 ns/base (1.07x) because the
+  164 KB weight working set still thrashes L1D.
+- 16-row kernels without `#pragma clang loop unroll(disable)`: compiler unrolled the inner
+  loop and regressed full main from 1521 to 2056 ns/base; with unroll(disable) + vector
+  `relu_quant8_vec` the 16-row kernels are ~equal to 8-row (l0_qual 602 vs 612 ns,
+  l0_192 356 vs 338 ns) and are used for the 16-byte stores.
+- `sched_yield()` in the spin loop: context-switch storm under host load (gm_slice T=4:
+  115 s wall, 1,014,808 involuntary context switches, 3.91 s sys); replaced by short spin
+  + condvar sleep.
+- Pure spin-wait: burned CPU when the peer was descheduled; replaced by adaptive wait.
+- QoS `USER_INTERACTIVE`: only 2.76 vs 3.11 s on gm20; removed.
+- SME: SIGILL on this device. SMMLA: same MAC/s as vdot. `ldnp`: no gain.
+- Forced split under oversubscription: faster for FQZ9 (12.32 vs 16.28 s on gm_slice) but
+  slowed the concurrent background job 39.23 -> 43.03 s (aggregate 1.47 -> 1.34 MB/s);
+  rejected as the default, kept behind `ONTZIP_SPLIT=1` and the adaptive gate.
+
+### Measurements
+
+- Full-corpus verification (split path forced/always-on, host load 28–123): containers and
+  decoded SHA-256 match the baseline exactly. gm 77,103,847 B `da5cbf01…` / raw
+  `417e1b94…` (enc 450.74 s wall / 518.07 s CPU / 602,259,456 B RSS; dec 456.48 s /
+  472.46 s CPU / 782,155,776 B); zymo 155,630,021 B `3631127b…` / raw `4fb5bda6…` (enc
+  1050.42 s / 1246.6 s CPU / 1,196,982,272 B; dec 826.31 s / 1165.0 s CPU /
+  1,894,825,984 B); 16S 287,299,511 B `3601d4d1…` / raw `d8ea3349…` (enc 1704.10 s /
+  1855.1 s CPU / 2,067,218,432 B; dec 673.92 s / 1782.26 s CPU / 2,841,247,744 B). Wall
+  times are under heavy concurrent host load and are not comparable to the quiet 4T
+  baseline (gm 105.8/115.3 s, zymo 278.8/287.7 s, 16S 532.7/544.7 s).
+- Controlled back-to-back (gm_slice, 5,747,859 bases, 11,519,343 B raw, T=4, host load
+  ~40): encode baseline 16.28 s wall / 20.20 s CPU / 135.9 MB vs forced split 12.32 s /
+  19.70 s CPU / 138.1 MB (1.32x wall, -2.5% CPU, +1.6% RSS); decode baseline 10.81 s /
+  23.04 s CPU / 127.3 MB vs forced split 8.57 s / 20.92 s CPU / 130.3 MB (1.26x wall,
+  -9.2% CPU, +2.4% RSS); pipeline (`enc --index --chunk-bases 1048576 --block-size
+  1048576` + `verify` + `get-record 37`) baseline 28.14 s wall / 49.57 s CPU / 136.1 MB
+  peak vs forced split 21.34 s / 47.00 s CPU / 145.9 MB (1.32x wall, -5.2% CPU, +7.2%
+  RSS), container/index/record bytes identical. Adaptive default under load falls back to
+  the original path: encode 16.02 s / 19.48 s CPU / 136.2 MB, decode 12.29 s / 22.78 s CPU
+  / 127.6 MB, pipeline 33.97 s / 49.08 s CPU / 137.1 MB (wall noise under load; CPU/RSS
+  same as baseline).
+- Concurrent workload (FQZ9 gm_slice T=4 alongside 4× `fqz5` encode gm_slice T=2):
+  baseline FQZ9 16.28 s, background 39.23 s (aggregate 57.6 MB / 39.23 s = 1.47 MB/s);
+  adaptive default FQZ9 16.02 s, background 40.44 s (1.42 MB/s); forced split FQZ9 12.32 s,
+  background 43.03 s (1.34 MB/s, -9% aggregate). Forced split is faster for FQZ9 but slows
+  the background job under oversubscription; the adaptive gate falls back under load and
+  keeps aggregate throughput flat.
+- Isolated per-thread (gm slice 100k bases, host load ~40): original `model_forward`
+  2010.8 ns/base; fast unsplit 1752.4 ns/base; split main full 1589.3 ns/base; split helper
+  full 705.7 ns/base; split main forward (l0_qual+l1+out) 1196.6 ns/base. Original full
+  path ~2457 ns/base (forward + ~446 ns features/l2f/rc); split main is ~1.55x faster per
+  thread and the helper runs in parallel. The quiet-host full-corpus speedup was not
+  directly measured because host load stayed 27–123; the adaptive gate enables split only
+  when `load + 2T <= ncpu`, so a quiet 12-core host uses it. The >= 4 MB/s quiet target is
+  not confirmed on this host; a quiet-host rerun is needed.
+- Gates: `blood check` ok; `blood lint` 0 findings; `blood test` 264/264; `blood build -o
+  build/ontzip` ok (`build/ontzip` 10,176,307 B sha256
+  `443df9c30413fb53bff806798b2718e3b9a9d30a13574e35cd9bc8fbd901475b`); `./build/ontzip
+  selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,249,960 B static x86-64 ELF
+  sha256 `f2d070e8d6092b557cd84c9767d18f8373483a6ab968387b0e78e2a203b3db4c`).

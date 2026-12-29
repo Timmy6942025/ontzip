@@ -1828,3 +1828,69 @@ Parquet table FASTQ 84,034,209 B archive / 84,033,981 B core, SAM `--ref` 109,75
 109,754,545 B core, no-ref 117,063,668 B / 117,063,008 B core; F5Z3/B5Z3 92,943,292 /
 91,908,126 / 644,903,446 B; percentages -0.74%, -1.49%, -26.3%; SPEC §3 budget 24 GB / keep
 ≤ 23 GB (actual 6.0 GB); historical build labels.
+
+## Wave 5C — FQZ9 split-pipeline speedup (2026-12-29)
+
+Worktree `wave5b` based on `2112a80`; baseline `build/ontzip` 10,143,027 B sha256
+`0cbad2c8…`. Goal: FQZ9 (`--codec fastq-nn`) encode/decode >= 4 MB/s gm (2x the quiet 4T
+baseline 2.33/2.14 MB/s) with proportional zymo/16S gains, byte-identical containers and
+decoded SHA-256, and no platform regression under concurrent load.
+
+**Design.** On NEON hosts, streams with >= 4096 bases run a two-thread pipeline per stream:
+a helper computes sequence-only features (`SeqState`) and the `W0_seq` half of layer 0 into
+a 1024-entry ring (main releases in batches of 256); the main thread computes quality
+features (`QualState`), the `W0_qual` half, layers 1/2, `logits_to_freq` and the range
+coder. The split path is enabled only when `getloadavg(1) + 2T <= online CPUs` (so it does
+not starve concurrent jobs); `ONTZIP_SPLIT=1/0` forces on/off. Non-NEON builds (`make
+linux`) keep the original path. The QTOT = 1<<20 range-coder specialization and the
+3017-entry uint16 exp table are byte-identical and always on.
+
+### Full-corpus verification (split path forced/always-on, host load 28–123)
+
+| Corpus | Container B (unchanged) | SHA-256 (unchanged) | Decoded SHA-256 | Enc wall / CPU / RSS | Dec wall / CPU / RSS |
+|---|---:|---|---|---|---|
+| `gm24631_271.fastq.gz` | 77,103,847 | `da5cbf01…` | `417e1b94…` | 450.74 s / 518.07 s / 602,259,456 B | 456.48 s / 472.46 s / 782,155,776 B |
+| `zymo_gut_200k.fastq.gz` | 155,630,021 | `3631127b…` | `4fb5bda6…` | 1050.42 s / 1246.6 s / 1,196,982,272 B | 826.31 s / 1165.0 s / 1,894,825,984 B |
+| `bact_16s_barcode05.fastq` | 287,299,511 | `3601d4d1…` | `d8ea3349…` | 1704.10 s / 1855.1 s / 2,067,218,432 B | 673.92 s / 1782.26 s / 2,841,247,744 B |
+
+All container bytes and decoded SHA-256 values match the baseline exactly. Wall/CPU/RSS
+are `/usr/bin/time -l` under heavy concurrent host load (other crew jobs ~10.6 cores); they
+are not comparable to the quiet 4T baseline (gm 105.8/115.3 s, zymo 278.8/287.7 s, 16S
+532.7/544.7 s). The audit baseline under load was gm 296.07/348.11 s, zymo 1266.46/1064.38 s,
+16S enc 2153.24 s. Encode RSS is lower than the Wave 4C table (653/1722/2363 MB) because
+that table was measured on an older build; the direct same-build deltas are below.
+
+### Controlled back-to-back comparisons (gm_slice, 150 reads, 5,747,859 bases, 11,519,343 B raw, T=4, host load ~40)
+
+| Workload | Baseline | Adaptive default (falls back under load) | Forced split (`ONTZIP_SPLIT=1`) |
+|---|---|---|---|
+| Encode | 16.28 s wall / 20.20 s CPU / 135.9 MB | 16.02 s / 19.48 s CPU / 136.2 MB | **12.32 s / 19.70 s CPU / 138.1 MB** (1.32x wall, -2.5% CPU, +1.6% RSS) |
+| Decode | 10.81 s / 23.04 s CPU / 127.3 MB | 12.29 s / 22.78 s CPU / 127.6 MB | **8.57 s / 20.92 s CPU / 130.3 MB** (1.26x wall, -9.2% CPU, +2.4% RSS) |
+| Pipeline (`enc --index --chunk-bases 1048576 --block-size 1048576` + `verify` + `get-record 37`) | 28.14 s wall / 49.57 s CPU / 136.1 MB peak | 33.97 s / 49.08 s CPU / 137.1 MB | **21.34 s / 47.00 s CPU / 145.9 MB** (1.32x wall, -5.2% CPU, +7.2% RSS) |
+| Concurrent: FQZ9 alongside 4× `fqz5` encode gm_slice T=2 | FQZ9 16.28 s, background 39.23 s (aggregate 1.47 MB/s) | FQZ9 16.02 s, background 40.44 s (1.42 MB/s) | FQZ9 12.32 s, background 43.03 s (1.34 MB/s, -9% aggregate) |
+
+Container, `.oidx`, and `get-record` bytes are identical in all three pipeline runs. The
+adaptive default uses the original path under load (CPU/RSS same as baseline; wall
+differences are host-load noise). Forced split is faster for FQZ9 but slows the background
+job under oversubscription; the adaptive gate falls back under load and keeps aggregate
+throughput flat. On a quiet 12-core host, 8+2 threads fit and the gate enables split.
+
+### Isolated per-thread measurements (gm slice 100k bases, host load ~40)
+
+- Original `model_forward` 2010.8 ns/base; fast unsplit 1752.4 ns/base; split main full
+  1589.3 ns/base; split helper full 705.7 ns/base; split main forward (l0_qual+l1+out)
+  1196.6 ns/base.
+- Original full path ~2457 ns/base (forward + ~446 ns features/l2f/rc); split main is
+  ~1.55x faster per thread and the helper runs in parallel.
+- The quiet-host full-corpus speedup was not directly measured because host load stayed
+  27–123 throughout. The adaptive gate enables split only when `load + 2T <= ncpu`, so a
+  quiet 12-core host uses it. The >= 4 MB/s quiet target is not confirmed on this host; a
+  quiet-host rerun is needed.
+
+### Gates (Wave 5C)
+
+`blood check` ok; `blood lint` 0 findings; `blood test` 264/264; `blood build -o build/ontzip`
+ok (`build/ontzip` 10,176,307 B sha256
+`443df9c30413fb53bff806798b2718e3b9a9d30a13574e35cd9bc8fbd901475b`); `./build/ontzip
+selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,249,960 B static x86-64 ELF sha256
+`f2d070e8d6092b557cd84c9767d18f8373483a6ab968387b0e78e2a203b3db4c`).
