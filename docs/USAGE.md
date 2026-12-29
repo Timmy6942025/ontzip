@@ -6,8 +6,8 @@ Wave 2G2 platform v2 + ONTC corpus layer, Wave 4B random access for FQZ9/FAST5/S
 bounded peak RSS, Wave 4A compatibility policy + legacy decode paths, Wave 5G audit
 reconciliation, and Wave 5F lab-readiness fixes: BAM2 multi-block support, linear FQZ5
 `info --deep`, FQZ9 stdin without temp files, clear SF errors, recovery temp cleanup, clear
-missing-sidecar errors; `build/ontzip` 10,159,715 B, sha256 `1150c759…`; `make linux`
-10,268,192 B, sha256 `89774e96…`; codec outputs identical to the pre-5F build `2112a80`
+missing-sidecar errors; `build/ontzip` 10,159,715 B, sha256 `fa86502a…`; `make linux`
+10,268,128 B, sha256 `7d2f4fec…`; codec outputs identical to the pre-5F build `2112a80`
 `0cbad2c8…` / `616a7034…` except the POD5 `get-read` UUID fix and the Wave 5F fixes). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
@@ -1015,8 +1015,8 @@ file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, s
 vendored zstd 1.5.0/1.4.5/1.4.8 compression sides (`third_party/zstd-1.5.0/`,
 `third_party/zstd-1.4.5/`, `third_party/zstd-1.4.8/`, symbol-prefixed `zstd150_`/`zstd145_`/
 `zstd148_`) for POD5 legacy VBZ, plus vendored zlib 1.2.12 and libdeflate: `build/ontzip-linux`
-is **10,268,192 B**, static x86-64 ELF stripped, sha256
-`89774e967f899bf876cbb65e907b629a73e83cb4a13534affde9f9de3f7ccbf9` (Wave 5F; Wave 5G build
+is **10,268,128 B**, static x86-64 ELF stripped, sha256
+`7d2f4fec6d71a7d2e6b13e2ff8afce86c38381ee822dc29710bf60cdd67d0f41` (Wave 5F; Wave 5G build
 `6c56212` was `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`; pre-5G build
 `2112a80` was `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`;
 BLOOD_CPU=x86-64-v3 default; `BLOOD_CPU=generic` for baseline x86-64). The build compiles 170

@@ -3,8 +3,8 @@
 Status: working recipe verified 2026-12-25 on macOS arm64 (Apple M4 Pro) with
 Blood v0.0.25 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`).
 No Docker, no cloud CI, no external musl sysroot. Final tree (2026-12-29, Wave 5F):
-`make linux` → `build/ontzip-linux` **10,268,192 B**, sha256
-`89774e967f899bf876cbb65e907b629a73e83cb4a13534affde9f9de3f7ccbf9` (BLOOD_CPU=x86-64-v3;
+`make linux` → `build/ontzip-linux` **10,268,128 B**, sha256
+`7d2f4fec6d71a7d2e6b13e2ff8afce86c38381ee822dc29710bf60cdd67d0f41` (BLOOD_CPU=x86-64-v3;
 stripped static ELF, no `INTERP`/`NEEDED`). The current build compiles 170 LLVM IR shards, 42
 native C sources, and the vendored zstd 1.5.7 amalgamation (`third_party/zstd/zstd.c`).
 
@@ -133,8 +133,8 @@ Runtime execution was not possible on this machine: there is no
 reachable for this user. Run the binary on any x86-64 Linux host, or with
 `qemu-x86_64 build/ontzip-linux ...` where qemu-user is installed.
 
-Final-tree checks (2026-12-29, Wave 5F): `build/ontzip-linux` 10,268,192 B, sha256
-`89774e967f899bf876cbb65e907b629a73e83cb4a13534affde9f9de3f7ccbf9`, static x86-64 ELF stripped,
+Final-tree checks (2026-12-29, Wave 5F): `build/ontzip-linux` 10,268,128 B, sha256
+`7d2f4fec6d71a7d2e6b13e2ff8afce86c38381ee822dc29710bf60cdd67d0f41`, static x86-64 ELF stripped,
 no `INTERP`/`NEEDED`, built with BLOOD_CPU=x86-64-v3. Runtime execution on x86-64
 Linux remains unverified locally (no `qemu-x86_64`/Docker).
 
@@ -162,8 +162,8 @@ linked, stripped` (except the symbols build: `with debug_info, not stripped`).
 
 Final tree (2026-12-29, Wave 5F; includes BAM2 multi-block support, linear FQZ5 `info --deep`,
 FQZ9 stdin without temp files, SF clear errors, recovery temp cleanup, and the Wave 4/5 codecs):
-`make linux` → `build/ontzip-linux` **10,268,192 B**, sha256
-`89774e967f899bf876cbb65e907b629a73e83cb4a13534affde9f9de3f7ccbf9`, BLOOD_CPU=x86-64-v3,
+`make linux` → `build/ontzip-linux` **10,268,128 B**, sha256
+`7d2f4fec6d71a7d2e6b13e2ff8afce86c38381ee822dc29710bf60cdd67d0f41`, BLOOD_CPU=x86-64-v3,
 170 LLVM IR shards + 42 native C sources + vendored zstd 1.5.7 amalgamation.
 The earlier root rows above are from the 2026-12-25/26 builds and are kept as history.
 

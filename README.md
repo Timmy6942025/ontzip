@@ -367,7 +367,7 @@ Parquet+zstd) are documented with exact commands in
   results. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
   SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Final build
   (Blood v0.0.25, Wave 5F on `6c56212`, 2026-12-29): `build/ontzip` 10,159,715 B (sha256
-  `1150c759…`); `build/ontzip-linux` 10,268,192 B static x86-64 ELF (sha256 `89774e96…`).
+  `fa86502a…`); `build/ontzip-linux` 10,268,128 B static x86-64 ELF (sha256 `7d2f4fec…`).
   Pre-5F build `2112a80`: `build/ontzip` 10,143,027 B (sha256 `0cbad2c8…`);
   `build/ontzip-linux` 10,252,136 B (sha256 `616a7034…`); codec outputs are identical except
   the POD5 `get-read` ONTR header UUID fix.
