@@ -1,7 +1,8 @@
 # Specialized domain SOTA baselines — ONTZ benchmark harness
 
 > **Historical snapshot (2026-12-26, Blood v0.0.23).** Retained for provenance. Current
-> final-build (`2112a80`) results and the provenance table are in
+> final-build codec outputs (verified on `2112a80`, unchanged on Wave 5G build `2ed84946…`) and
+> the provenance table are in
 > [../BENCHMARKS.md#final-build-provenance](../BENCHMARKS.md#final-build-provenance); the
 > specialized baselines themselves (FLAC -8, zstd -19/-22, BGZF, gzip -9, SPRING, CoLoRd) are
 > unchanged and remain the comparison points.
@@ -67,9 +68,10 @@ Notes:
   zstd-19 `c069c3d9e78f07bb5985a659cb14cb3b8b9997aaabe70cfcdd29bec903351aea`;
   zstd-22 `b963f8847b7bec3a7d2e7147c2af9b6f67b443f0b28927fc4bf3227ada94a586`.
 - Comparison: VBZ baseline 59,830,803 B (0.8659 B/sample, 6.927 bits/sample). FLAC -8 is 571,096 B (0.95%) smaller
-  than VBZ. ONTZ signal max 64M is 56,113,986 B (3,145,721 B / 5.3% smaller than FLAC -8); signal-speed 8M is
+  than VBZ. ONTZ signal max 64M (SCM3) is 56,092,001 B (3,167,706 B / 5.35% smaller than FLAC -8); SF v3 is
+  9.90% below FLAC -8 on plasmid (498,773,529 B) and 6.06% below on ONTR (55,669,815 B); signal-speed 8M is
   57,364,988 B (3.2% smaller); auto 8M is 56,818,260 B (4.1% smaller); signal-rice 8M is 58,399,679 B (1.45% smaller).
-  zstd -22 raw int16 is 19.9% larger than FLAC -8; BGZF/gzip are ~43% larger.
+  Historical SCM1 64M was 56,113,986 B (5.3% smaller). zstd -22 raw int16 is 19.9% larger than FLAC -8; BGZF/gzip are ~43% larger.
 
 ## FASTQ — `corpora/gm24631_271.fastq.gz` (246,637,171 raw B, 123,012,560 bases)
 
@@ -113,9 +115,10 @@ Notes:
   worse than zstd -22 (96,890,094 B) and gzip -9 (111,431,629 B is larger; BGZF is smaller than gzip -9).
 - **Context**: existing FASTQ baselines are zstd -22 96,890,094 B, zstd -19 98,851,859 B, gzip -9 111,431,629 B,
   columnar-zstd-19 94,117,881 B. ONTZ default 8M FQZ1 is 87,700,166 B (+3.1% vs SPRING, but 424 MB/s / 26.5 MiB RSS);
-  FQZ4 (cm) is 81,940,062 B CLI (fq-cm experiment 81,940,054 B; -3.7% vs SPRING); FQZ3 single-block is 84,083,787 B
+  FQZ9 is 77,103,847 B (-9.37% vs SPRING, current best); FQZ4 v2 64M is 85,626,905 B (+0.64% vs SPRING); FQZ4 (cm)
+  is 81,940,062 B CLI (fq-cm experiment 81,940,054 B; -3.7% vs SPRING; historical/decode-only); FQZ3 single-block is 84,083,787 B
   CLI (fq-overlap experiment 84,083,779 B; -1.2% vs SPRING); FQZ3 64M is 85,036,759 B; fq-compete is 85,225,679 B.
-  SPRING 85,078,528 B is the strongest specialized baseline; fq-cm beats it by 3,138,474 B (3.7%). CoLoRd 90,024,196 B
+  SPRING 85,078,528 B is the strongest specialized baseline; FQZ9 beats it by 7,974,681 B (9.37%); historical fq-cm beat it by 3,138,474 B (3.7%). CoLoRd 90,024,196 B
   is 5.8% larger than SPRING.
 - **Aligned reads (BAM/CRAM)**: measured in Wave 2 (2026-12-27) on `corpora/wave2/demo_tumor.bam`,
   `demo_normal.bam` and `demo.bam` with `samtools 1.25` — CRAM v3.1 level 9 is the strongest aligned

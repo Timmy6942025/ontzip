@@ -1,6 +1,9 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-28, Wave 4C+4B+4A). Describes the landed ONTZ v1
+Status: final implementation reference (2026-12-29, Wave 5G on `b2feaf3`; codec outputs
+identical to the pre-5G build `2112a80` `0cbad2c8…` except the POD5 `get-read` ONTR header UUID
+fix; Wave 5G binaries `build/ontzip` 10,143,027 B sha256 `2ed84946…`, `build/ontzip-linux`
+10,252,136 B sha256 `4232ddd2…`). Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
 (`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, FQZ9 fastq-nn codec (codec 12,
 payload magic `FQZ9` v1/v2, registry format_version 2), SF v3 signal codec, decode-only legacy
@@ -141,14 +144,14 @@ and `src/fastq/codec.blood` dispatch on payload magic so `dec` needs no codec fl
 
 | Mode | CLI `--codec` / `--signal-mode` | Payload magic | Dispatch |
 |---:|---|---|---|
-| 0 | `signal` / `max` (default for `--codec signal`), `signal-kalman`/`signal-max` | `SEDG` (< 24 MiB), `SCM1` (≥ 24 MiB) | `SCM_MIN_BLOCK = 25,165,824` |
+| 0 | `signal` / `max` (default for `--codec signal`), `signal-kalman`/`signal-max` | `SEDG` (< 24 MiB), `SCM3` (≥ 24 MiB) | `SCM_MIN_BLOCK = 25,165,824` |
 | 1 | `auto` default, `signal-fast` / `fast` | `SDW1` | dwell |
 | 2 | `signal-rice` / `rice` | `SFST` | Golomb-Rice |
 | 3 | `signal-levels` / `levels` | `SLVL` | 540-context rANS |
 | 4 | `signal-speed` / `speed` | `SFSH` (rANS compact) | fast decode |
 | 5 | `signal-speed-rice` / `speed-rice` | `SFSH` (Rice) | fastest decode |
 | 6 | `signal-edge` / `edge` | `SEDG` | explicit edge-aware Kalman |
-| 0 | `signal-scm` / `scm` | `SCM1` | explicit SCM1 |
+| 0 | `signal-scm` / `scm` | `SCM3` (alias for max mode; `SCM1` decodable only) | `SEDG` < 24 MiB / `SCM3` ≥ 24 MiB |
 
 `--codec auto` on ONTR selects mode 1 (`SDW1` dwell). All signal aliases write container codec ID
 `SIGNAL = 1`; the block payload magic selects the decoder. `SKAL` containers still decode but the
@@ -160,16 +163,18 @@ dwell).
 | Block size | Codec | Payload magic |
 |---|---|---|
 | < 16 MiB (default 8 MiB) | FQZ1 (FASTQ A columnar rANS) | `FQZ1` |
-| ≥ 16 MiB (`OVL_THRESHOLD = 16_777_216`), template-header inputs | FQZ4 (cm: logistic-mixed adaptive range coder) | `FQZ4` |
+| ≥ 16 MiB (`OVL_THRESHOLD = 16_777_216`), template-header inputs | FQZ4 v2 (static rANS; v1 cm decode-only) | `FQZ4` |
 | ≥ 16 MiB, non-template/non-conforming fallback | FQZ3 (FASTQ E hierarchical pruned) | `FQZ3` |
 | legacy decode | FQZ2 (fq-compete) | `FQZ2` |
 
-FQZ4 wins at 16 MiB (83,059,897 B), 32 MiB (82,764,716 B), and 64 MiB (82,311,743 B) vs FQZ1
-(87,277,203 / 86,969,362 / 86,091,467 B) and FQZ3 (86,521,250 / 85,690,004 / 85,036,759 B), but
-runs at 3.3–4.0 MB/s with 1.29–1.44 GB RSS. The default 8 MiB streaming path keeps FQZ1
-(87,700,166 B, 424 MB/s 1T / 26.5 MB RSS). FQZ3 loses 122,831 B vs FQZ1 at 8 MiB and is slower
-(54/61 vs 154/343 MB/s) with higher RSS; it remains the fallback/decode path for blocks ≥ 16 MiB
-when FQZ4 cannot be used.
+FQZ4 v1 (cm) won at 16 MiB (83,059,897 B), 32 MiB (82,764,716 B), and 64 MiB (82,311,743 B) vs
+FQZ1 (87,277,203 / 86,969,362 / 86,091,467 B) and FQZ3 (86,521,250 / 85,690,004 / 85,036,759 B),
+but runs at 3.3–4.0 MB/s with 1.29–1.44 GB RSS; it is historical/decode-only. Current
+`--codec fastq --block-size 64M` emits FQZ4 v2 (85,626,905 B), and FQZ9 (`--codec fastq-nn`) is
+the current best FASTQ codec (77,103,847 B = 5.0144 b/base). The default 8 MiB streaming path
+keeps FQZ1 (87,700,166 B, 424 MB/s 1T / 26.5 MB RSS). FQZ3 loses 122,831 B vs FQZ1 at 8 MiB and
+is slower (54/61 vs 154/343 MB/s) with higher RSS; it remains the fallback/decode path for blocks
+≥ 16 MiB when FQZ4 cannot be used.
 
 ### 3.4 BED dispatch
 
@@ -263,7 +268,7 @@ verified): `signal_subset.ontr` ss_128 **55,669,815 B** (6.4454 b/s, -6.95% vs V
 SCM3); `plasmid_556.pod5` fast64 **502,486,508 B** (6.1454 b/s, -9.30% vs VBZ, -1.80% vs SCM3);
 `chrom_acc_576.pod5` chrom_128 **226,750,552 B** (6.4155 b/s, -7.37% vs VBZ, -1.12% vs SCM3
 64M); `plasmid_556.pod5` v3 384×3 (`model_plasmid_v3.sfm`, ad_lr_w 1e-6, ad_group_mode 1)
-**498,773,529 B** (6.09998 b/s, -9.97% vs VBZ, -2.53% vs SCM3, -0.76% vs v2 fast64; 93 blocks;
+**498,773,529 B** (6.09998 b/s, -9.97% vs VBZ, -2.53% vs SCM3, -0.74% vs v2 fast64; 93 blocks;
 48.2 min encode / 47.9 min decode at 8T). QAT 384×3 full-corpus plasmid not rerun (tiny fixture
 round-trip + model selftest pass; prototype 500,577,583 B).
 
@@ -317,9 +322,11 @@ decodes the inner stream; `info` reports `codec: fast5 (8)`/`slow5 (9)`, `payloa
 single-thread/multi-thread container byte-identity and round-trip. SF variants require
 `--model <model.sfm>` for encode/bench and embed the model in the bitstream (decode needs no
 `--model`). Results: `PAF27096_pass_d9de0dac_0.fast5` 149,411,680 -> F5Z2 93,610,396 B (inner
-93,609,580 B, 12 blocks) / F5Z3 92,945,118 B (inner 92,944,302 B); `uhr_rna004_20k.blow5`
-719,411,836 -> B5Z2 655,761,223 B (inner 655,756,119 B, 79 blocks) / B5Z3 644,904,128 B (inner
-644,899,152 B, 77 blocks); ONTZ framing adds 112 B for a 1-block file.
+93,609,580 B, 12 blocks) / F5Z3 92,943,292 B on build `2112a80` (unchanged on Wave 5G;
+92,945,118 B pre-2G4 SF, inner 92,944,302 B); `uhr_rna004_20k.blow5`
+719,411,836 -> B5Z2 655,761,223 B (inner 655,756,119 B, 79 blocks) / B5Z3 644,903,446 B on build
+`2112a80` (unchanged on Wave 5G; 644,904,128 B pre-2G4 SF, inner 644,899,152 B, 77 blocks);
+ONTZ framing adds 112 B for a 1-block file.
 
 ## 4. Signal codecs
 
@@ -353,7 +360,7 @@ dec 100.0 MB/s, RSS 410.7 MB, 9/9 PASS. Integrated 8 MiB container (16 blocks): 
 dec 258.4 MB/s (report 323.3/326.5), peak RSS 685.2 MB; streaming 1T enc 37.5 / dec 28.2 MB, 4T
 enc 51.9 / dec 58.6 MB. 64 MiB blocks: 56,217,043 B (2.458x).
 
-### 4.2 SCM1 — sigma-scaled Kalman + 1080-context range coder (max mode, blocks ≥ 24 MiB)
+### 4.2 SCM1 — sigma-scaled Kalman + 1080-context range coder (historical/decode-only; SCM3 is current max mode)
 
 `src/signal/scm.blood`, magic `SCM1`. Experiment: `experiments/sig-cm/`.
 
@@ -374,11 +381,14 @@ enc 51.9 / dec 58.6 MB. 64 MiB blocks: 56,217,043 B (2.458x).
 Results: single-block **56,071,332 B** = 0.8115 B/sample = **6.4918 bits/sample** = 2.4649x =
 **6.28% below VBZ**; experiment enc 64.5–65.3 / dec 56.0–65.7 MB/s, RSS 533.0 MB; conformance
 `integrated-signal` 56,071,340 B (8 B prefix), enc 62.7* / dec 61.3*, RSS 418.2 MB, 9/9 PASS,
-rank 1. CLI: 32 MiB (4 blocks) **56,206,151 B** = 6.5075 bits/sample; 64 MiB (2 blocks)
-**56,113,986 B** = 6.4968 bits/sample, 2.463x; bench 1T enc 60.6 / dec 51.1, 4T 108.9/111.6,
-peak RSS 737.7 MB. Dispatch rationale: SCM1 tables cost ~57 KB/block vs SEDG ~9 KB/block; at
-8 MiB (16 blocks) SCM1 would be 56,628,619 B vs SEDG 56,273,581 B (+355 KB), so SCM1 is used only
-for blocks ≥ 24 MiB.
+rank 1. Historical CLI: 32 MiB (4 blocks) **56,206,151 B** = 6.5075 bits/sample; 64 MiB (2
+blocks) **56,113,986 B** = 6.4968 bits/sample, 2.463x; bench 1T enc 60.6 / dec 51.1, 4T
+108.9/111.6, peak RSS 737.7 MB. Dispatch rationale: SCM1 tables cost ~57 KB/block vs SEDG ~9
+KB/block; at 8 MiB (16 blocks) SCM1 would be 56,628,619 B vs SEDG 56,273,581 B (+355 KB), so
+SCM1 was used only for blocks ≥ 24 MiB. Current max mode (`--codec signal` / `--signal-mode
+max` / `signal-scm` / `scm`) dispatches SEDG (< 24 MiB) / SCM3 (>= 24 MiB): SCM3 64M 56,092,001 B
+= 6.4942 b/s, 32M 56,143,543 B, 8M 56,307,718 B; SCM1 remains decodable but is never emitted by
+the CLI.
 
 ### 4.3 SLVL — 540-context rANS levels (`--codec signal-levels`)
 
@@ -450,15 +460,22 @@ Experiment: `experiments/sig-speed/`.
   alphabet, compact sparse tables) + per-read sigma/std metadata.
 - Results: experiment 56,266,923 B = 6.514 bits/sample, enc 94.5 / dec 108.0 MB/s, RSS 411.6 MB,
   9/9 PASS. Earlier integrated CLI 56,376,557 B = 6.527 bits/sample (1T enc 81.5 / dec 95.4, 4T
-  300.2/342.4). `SKAL` containers still decode; the current encoder emits `SEDG`/`SCM1`.
+  300.2/342.4). `SKAL` containers still decode; the current encoder emits `SEDG`/`SCM3`.
 
 ### 4.8 Signal results summary
 
+Historical Wave 1/2/2G4 rows (SCM1/SEDG/SLVL/SDW1/SFST/SFSH/SF v3); current max-mode dispatch
+is SEDG (< 24 MiB) / SCM3 (>= 24 MiB): SCM3 64M 56,092,001 B = 6.4942 b/s, 32M 56,143,543 B,
+8M 56,307,718 B; SCM1 is historical/decode-only (never emitted by the CLI).
+
 | Codec | Bytes | bits/sample | vs VBZ | Enc MB/s | Dec MB/s | Peak RSS |
 |---|---:|---:|---:|---:|---:|---:|
-| SCM1 single-block | 56,071,332 | 6.4918 | −6.28% | 64.5–65.3 | 56.0–65.7 | 418–533 MB |
-| SCM1 64M (2 blocks) | 56,113,986 | 6.4968 | −6.21% | 60.6 / 108.9 | 51.1 / 111.6 | 737.7 MB |
-| SCM1 32M (4 blocks) | 56,206,151 | 6.5075 | −6.06% | 60.4 / 175.3 | 51.8 / 199.0 | 810.4 MB |
+| **SCM3 64M (2 blocks, current max mode)** | **56,092,001** | **6.4942** | **−6.25%** | — | 185 (pre-v3) / 345 MB/s 1T v3 | — |
+| SCM3 32M (4 blocks) | 56,143,543 | 6.5002 | −6.16% | — | — | — |
+| SCM3 8M (16 blocks) | 56,307,718 | 6.5192 | −5.89% | — | 166 (pre-v3) / 256 MB/s 1T v3 | — |
+| SCM1 single-block (historical/decode-only) | 56,071,332 | 6.4918 | −6.28% | 64.5–65.3 | 56.0–65.7 | 418–533 MB |
+| SCM1 64M (2 blocks; historical/decode-only) | 56,113,986 | 6.4968 | −6.21% | 60.6 / 108.9 | 51.1 / 111.6 | 737.7 MB |
+| SCM1 32M (4 blocks; historical/decode-only) | 56,206,151 | 6.5075 | −6.06% | 60.4 / 175.3 | 51.8 / 199.0 | 810.4 MB |
 | SEDG 8M (16 blocks) | 56,273,581 | 6.5152 | −5.95% | 86.0 / 289.7 | 90.1 / 258.4 | 685.2 MB |
 | SEDG single-block | 56,221,896 | 6.5093 | −5.95% | 92.8 | 100.0 | 410.7 MB |
 | SLVL single-block | 56,229,696 | 6.5102 | −6.02% | 84.2 | 72.6 | 499.4 MB |
@@ -488,9 +505,11 @@ Experiment: `experiments/sig-speed/`.
   the bound to **5.4547 bits/sample = 47,113,278 B (47.11 MB)** — already above 45 MB.
 - **Paying for dwell structure**: lengths 0.4545 bits/sample + steps 0.9209 bits/sample gives
   explicit dwell decomposition ~6.73–6.83 bits/sample (58.1–59.0 MB).
-- **Best causal codec**: SCM1 6.4918 bits/sample (56,071,332 B), ~1.29 bits/sample (~11.2 MB)
-  above the 5.2 target and within ~0.04 bits/sample of the best causal floor measured across
-  Signals A/B/D/E/F. The gap is the dwell/step structure cost, not the noise.
+- **Best causal codec**: SF v3 6.09998 bits/sample on plasmid (498,773,529 B) and SF ss_128
+  6.4454 on ONTR (55,669,815 B); SCM1 6.4918 bits/sample (56,071,332 B) was the best non-neural
+  causal codec, ~1.29 bits/sample (~11.2 MB) above the 5.2 target and within ~0.04 bits/sample
+  of the best causal floor measured across Signals A/B/D/E/F. The gap is the dwell/step
+  structure cost, not the noise.
 - **Phase 3 speed**: `signal-speed` (SFSH rANS) meets ≥ 500 MB/s 1T decode (602–704 MB/s) and
   ≥ 2.5 GB/s parallel decode (2.64–2.92 GB/s at 8T at 2 MiB blocks; 3.46 GB/s devnull observed
   under lower load; streaming RSS 51.1–61.1 MB at 8T 2 MiB, 1 MiB 56.8–64.1 MB devnull /
@@ -532,7 +551,7 @@ reconstruct the exact input bytes. Blocks are record-aligned.
   auto-4t 646.3, 12/12 PASS. Per-block overhead vs single-block: +1.52 MB (30 blocks' tables
   ~1.12 MB + ~0.40 MB model estimation).
 
-### 5.2 FQZ4 — cm: logistic-mixed adaptive range coder (≥ 16 MiB, template-header inputs)
+### 5.2 FQZ4 — cm: logistic-mixed adaptive range coder (historical/decode-only; current writer emits FQZ4 v2)
 
 `src/fastq/{cm_codec,cm_qmix,cm_smix}.blood`, magic `FQZ4`. Experiment: `experiments/fq-cm/`.
 Dispatch hook in `src/fastq/codec.blood`: FQZ4 for template-header inputs ≥ 16,777,216 B with
@@ -551,7 +570,7 @@ ovl/columnar fallback for non-template/non-conforming inputs; decode FQZ4.
   start_time=<ISO8601>`, UUID 16 B raw, varint read/ch/time-delta/length, raw-header/plus
   fallback; integrated version falls back to ovl/columnar for non-template/non-conforming inputs.
 - **Range coder**: LZMA-style 32-bit binary range coder (12-bit probabilities, 5-byte flush).
-- **Hardening (final build)**: `decode_fast` bounds-checks `hdr_len`/`seq_len`/`qual_len`
+- **Hardening (Wave 1 build `2da1d505…`)**: `decode_fast` bounds-checks `hdr_len`/`seq_len`/`qual_len`
   before `read_u32_le`; `SMix.new` caps capacity and `decode_fast` validates `total <= raw_len`
   and `n <= raw_len/4 + 1` before allocating; `read_varint` bounds-checks `pos < src.len()`
   and guards `shift >= 64`; malformed input fails `CodecError.Invalid { reason: "fastq cm" }`.
@@ -561,11 +580,12 @@ ovl/columnar fallback for non-template/non-conforming inputs; decode FQZ4.
   timeout at 5 s cap, 0 traps); conformance `fq-cm` + `integrated-fastq` PASS 12/12; corpus
   round-trip 81,940,054 B (fq-cm) / 81,940,062 B (integrated) SHA-256 `417e1b94…`; 64M CLI
   82,311,743 B.
-- Results: single-block **81,940,062 B** (experiment binary 81,940,054 B) = 3.010x = 5.3289
+- Results (FQZ4 v1 historical/decode-only; current FQZ4 v2 64M is 85,626,905 B and FQZ9 is
+  77,103,847 B): single-block **81,940,062 B** (experiment binary 81,940,054 B) = 3.010x = 5.3289
   bits/base = 17.11% below zstd -19 = 15.43% below zstd -22 = 26.47% below gzip -9 = 3.7% below
   SPRING; breakdown headers 95,263 + sequence 25,872,482 (1.6826 b/base) + quality 55,972,279
   (3.6401 b/qual) + 30 B framing; conformance enc 3.5* / dec 3.4* MB/s (experiment 4.0/3.3),
-  RSS 1.44 GB (experiment 1.29 GB), 12/12 PASS, rank 2 (fq-cm rank 1). Integrated CLI: 16 MiB
+  RSS 1.44 GB (experiment 1.29 GB), 12/12 PASS, rank 2 (fq-cm rank 1). Historical CLI: 16 MiB
   (15 blocks) **83,059,897 B** = 5.402 bits/base, bench 1T 1.4/2.4, 4T 5.1/4.0 MB/s, RSS 3.03
   GiB (loadavg 46.6); 32 MiB (8 blocks) **82,764,716 B** = 5.383 bits/base, enc 96 s / dec 117 s
   1T; 64 MiB (4 blocks) **82,311,743 B** = 5.3531 bits/base, 2.996x, enc 74.4 s = 3.31 MB/s,
@@ -614,13 +634,18 @@ ovl/columnar fallback for non-template/non-conforming inputs; decode FQZ4.
 
 ### 5.5 FASTQ results summary
 
+Historical Wave 1/2 rows (fq-cm/FQZ4 v1/FQZ3 old build); current FQZ9 (`--codec fastq-nn`)
+77,103,847 B = 5.0144 b/base, FQZ4 v2 64M 85,626,905 B, FQZ1 8M 87,700,166 B.
+
 | Codec | Bytes | bits/base | vs zstd -19 | vs gzip -9 | Enc MB/s | Dec MB/s | Peak RSS |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| fq-cm (experiment binary) | 81,940,054 | 5.3289 | −17.11% | −26.47% | 4.0 | 3.3 | 1.29 GB |
+| **FQZ9 (current best, `--codec fastq-nn`)** | **77,103,847** | **5.0144** | **−22.00%** | **−30.81%** | 0.96 (4T) | 1.07 (4T) | 0.65 / 0.78 GB |
+| FQZ4 v2 64M (current `--codec fastq --block-size 64M`) | 85,626,905 | 5.5687 | −13.38% | −23.16% | 11.74 (4T) | 3.50 (4T) | 270 / 197 MB |
+| fq-cm (experiment binary, historical) | 81,940,054 | 5.3289 | −17.11% | −26.47% | 4.0 | 3.3 | 1.29 GB |
 | FQZ4 (cm) single-block | 81,940,062 | 5.3289 | −17.11% | −26.47% | 3.5* (3.3–4.0) | 3.4* (3.3) | 1.44 GB |
-| FQZ4 64M | 82,311,743 | 5.3531 | −16.73% | −26.13% | 3.31 | 2.86 | — |
-| FQZ4 32M | 82,764,716 | 5.383 | −16.27% | −25.73% | 2.6 | 2.1 | — |
-| FQZ4 16M | 83,059,897 | 5.402 | −15.98% | −25.46% | 1.4 / 5.1 (4T) | 2.4 / 4.0 (4T) | 3.03 GiB (bench) |
+| FQZ4 v1 64M (historical/decode-only) | 82,311,743 | 5.3531 | −16.73% | −26.13% | 3.31 | 2.86 | — |
+| FQZ4 v1 32M (historical/decode-only) | 82,764,716 | 5.383 | −16.27% | −25.73% | 2.6 | 2.1 | — |
+| FQZ4 v1 16M (historical/decode-only) | 83,059,897 | 5.402 | −15.98% | −25.46% | 1.4 / 5.1 (4T) | 2.4 / 4.0 (4T) | 3.03 GiB (bench) |
 | FQZ3 single-block (fallback) | 84,083,787 | 5.468 | −14.9% | −24.5% | 44.5* (48–56) | 52.4* | 1.29 GB |
 | FQZ3 64M (old build) | 85,036,759 | 5.530 | −14.0% | −23.7% | 38.9 / 73.5 | 54.9 / 146.7 | 2385.0 MB |
 | FQZ3 32M (old build) | 85,690,004 | 5.573 | −13.3% | −23.1% | 37.3 / 73.0 | 60.2 / 144.3 | 1950.1 MB |
@@ -639,11 +664,11 @@ ovl/columnar fallback for non-template/non-conforming inputs; decode FQZ4.
   bits/base) + validated context-mixed quality 3.6418 bits/qual (55,998,623 B) + header floor
   78,575 B + lengths 8,352 B = **82,138,269 B = 82.14 MB**, 2.14 MB above the 80 MB target.
   Static-model floor ~85.0–85.2 MB.
-- **Best codec**: FQZ4 (cm) 81,940,062 B = 5.3289 bits/base = 17.11% below zstd -19 = 15.43%
-  below zstd -22 = 26.47% below gzip -9 = 3.7% below SPRING, 3.3–4.0 MB/s, RSS 1.29–1.44 GB;
-  conformance 81,940,062 B (integrated-fastq) / 81,940,054 B (fq-cm), 12/12 PASS, rank 2 /
-  rank 1. Integrated for blocks ≥ 16 MiB on template-header inputs; FQZ1 remains the fast
-  default (87,700,166 B at 8 MiB, 424 MB/s 1T, 26.5 MB RSS).
+- **Best codec**: FQZ9 (`--codec fastq-nn`) **77,103,847 B = 5.0144 bits/base** = 22.00% below
+  zstd -19 = 9.37% below SPRING, meeting the Phase 2 < 80 MB target on gm24631. FQZ4 v1 (cm)
+  81,940,062 B = 5.3289 bits/base (17.11% below zstd -19, 3.7% below SPRING, 3.3–4.0 MB/s, RSS
+  1.29–1.44 GB) is historical/decode-only; current FQZ4 v2 64M is 85,626,905 B. FQZ1 remains
+  the fast default (87,700,166 B at 8 MiB, 424 MB/s 1T, 26.5 MB RSS).
 - **Why < 80 MB is not reached**: reaching 80 MB with the brotli sequence would require quality
   ≤ 3.5028 bits/qual (best causal 3.6401; bidirectional bound 3.1415 is not causally achievable
   by tested schemes); with the mixed quality it would require sequence ≤ 1.5593 bits/base (best
@@ -702,7 +727,7 @@ ovl/columnar fallback for non-template/non-conforming inputs; decode FQZ4.
 
 ## 7. Memory matrix
 
-Measured streaming peak RSS (`/usr/bin/time -l`, 8 MiB blocks unless noted, final build):
+Measured streaming peak RSS (`/usr/bin/time -l`, 8 MiB blocks unless noted, build `2112a80`, unchanged on Wave 5G):
 
 | Configuration | Threads | Peak RSS | Notes |
 |---|---:|---:|---|
@@ -774,7 +799,7 @@ speed them up.
 - Zero-length FASTQ sequence without trailing newline: 7 B → 167 B → 7 B round-trip; malformed
   `@r1\n\n+` still rejected.
 - Same-path guard: exit 2, input sha256 unchanged (same path, symlink, hardlink, `pod5-to-ontr`).
-- Red-team status (final build): all previously reported traps fixed and verified — 3 signal
+- Red-team status (Wave 1 build `2da1d505…`): all previously reported traps fixed and verified — 3 signal
   codecs (SFSH rANS frequency table validation in `src/signal/speed.blood`, each freq ≤
   `RANS_T` and each context sum 0 or exactly `RANS_T`, else `CodecError.Invalid { reason: "bad
   rANS freq table" }`; SLVL frequency sum + metadata validation in `src/signal/levels.blood`,
@@ -787,7 +812,7 @@ speed them up.
   (`src/codec_glue.blood`). Regression tests added (`tests/signal_speed_tests.blood`,
   `tests/levels_tests.blood`, `tests/signal_tests.blood`, `tests/fastq_cm_tests.blood` 6
   tests, `tests/container_tests.blood`); root tests 129/129. Case suite 627 checks: 410 ok, 181
-  clean_fail, 36 accepted_invalid, 0 traps, 0 wrong_roundtrip; payload fuzz on final build: all
+  clean_fail, 36 accepted_invalid, 0 traps, 0 wrong_roundtrip; payload fuzz on that build: all
   signal codecs (SEDG/edge, SCM1, SFSH rANS, SFSH rice, SLVL, SDW1, SFST rice, SKAL) 0 traps;
   FQZ1/FQZ3 0 traps; FQZ4 1,455/1,455 clean_fail 0 traps; container fuzz quick 1,470 cases
   (1,176 clean_fail, 294 timeout at 5 s cap, 0 traps); 36 accepted_invalid documented (4 signal
@@ -818,6 +843,11 @@ speed them up.
 
 ## 9. Implementation status and open items
 
+Historical Wave 1 status snapshot (2026-12-27 05:50 UTC). Current final build Wave 5G on
+`b2feaf3`: `build/ontzip` 10,143,027 B sha256 `2ed84946…`, `build/ontzip-linux` 10,252,136 B
+sha256 `4232ddd2…`, `blood test` 263/263, `selftest` 34/34; codec outputs identical to pre-5G
+build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` UUID fix.
+
 | Area | Owner | Status (2026-12-27 05:50 UTC) |
 |---|---|---|
 | ONTZ v1 container, CLI, streaming pipeline | spine | **landed**: `src/{main,container,io,codec,codec_glue,checksum}.blood`, `src/checksum_hw.c`; STORE/DELTA/SIGNAL/FASTQ work; `pod5-to-ontr` wired; same-path guard; streaming EOF + split_ranges seq + BlockReader cut bugs fixed; hardware CRC32C; perf patch (channel pipeline + raw-buffer pool + xxh64_u2); auto ONTR fallback (validates ONTR prefix, generic DELTA/STORE on malformed ONTR); 129/129 tests; selftest 9/9; `build/ontzip` 1,282,819 B sha256 `2da1d505…` |
@@ -843,12 +873,14 @@ Open items / notes:
 1. **Runtime on x86-64 Linux unverified**: `build/ontzip-linux` is a valid static ELF x86-64
    (3,661,264 B, sha256 `494792f8…`, BLOOD_CPU=x86-64-v3) but no `qemu-x86_64`/Docker
    locally to execute it.
-2. **FQZ4 for blocks ≥ 16 MiB, FQZ1 default at 8 MiB**: FQZ4 (cm) wins at 16/32/64 MiB
-   (83,059,897 / 82,764,716 / 82,311,743 B) but runs at 3.3–4.0 MB/s with 1.29–1.44 GB RSS;
-   FQZ1 at 8 MiB is 87,700,166 B at 424 MB/s 1T / 26.5 MB RSS. FQZ3 remains the fallback/decode
-   path for blocks ≥ 16 MiB when FQZ4 cannot be used (non-template headers).
-3. **FQZ4 speed/RSS tradeoff**: 81,940,062 B single-block = 5.3289 bits/base = 17.11% below
-   zstd -19 = 3.7% below SPRING, but far outside the 300 MB/s decode target; use 8 MiB FQZ1 for
+2. **FQZ4 for blocks ≥ 16 MiB, FQZ1 default at 8 MiB**: FQZ4 v1 (cm) won at 16/32/64 MiB
+   (83,059,897 / 82,764,716 / 82,311,743 B) but runs at 3.3–4.0 MB/s with 1.29–1.44 GB RSS and
+   is historical/decode-only; current FQZ4 v2 64M is 85,626,905 B and FQZ9 is 77,103,847 B
+   (current best). FQZ1 at 8 MiB is 87,700,166 B at 424 MB/s 1T / 26.5 MB RSS. FQZ3 remains the
+   fallback/decode path for blocks ≥ 16 MiB when FQZ4 cannot be used (non-template headers).
+3. **FQZ4 speed/RSS tradeoff**: FQZ4 v1 81,940,062 B single-block = 5.3289 bits/base = 17.11%
+   below zstd -19 = 3.7% below SPRING (historical/decode-only), but far outside the 300 MB/s
+   decode target; current FQZ9 is 77,103,847 B at 0.96/1.07 MB/s 4T. Use 8 MiB FQZ1 for
    streaming, 32–64 MiB blocks (or 4 threads) when ratio matters.
 4. **`enc` to stdout always writes footer flags=1** (index included); stream-mode containers
    (`flags=0`) are decoded/scanned but not emitted by the current CLI.
@@ -856,7 +888,7 @@ Open items / notes:
    record-aligned blocks may extend by up to 4 MiB (`ONTR_EXTENSION_CAP`).
 6. **Phase 2 targets not reached**: signal < 45 MB / < 5.2 bits/sample and FASTQ < 80 MB are below
    the measured floors on this corpus; see §4.9 and §5.6.
-7. **Red-team status: all previously reported traps fixed and verified on the final build** —
+7. **Red-team status: all previously reported traps fixed and verified on the Wave 1 build `2da1d505…`** —
    3 signal codecs (SFSH rANS, SLVL, SDW1), 4 FQZ4 (cm) trap classes, and the `--codec auto`
    ONTR false positive; regression tests added (129/129). Case suite 627 checks 0 traps;
    payload fuzz all codecs 0 traps; container fuzz quick 1,470 cases 0 traps (294 timeout at
@@ -923,10 +955,11 @@ Open items / notes:
   (553,602,435 B plasmid, 242,558,776 B chrom; VBZ 553,997,927 / 244,780,185 B; zstd -22 raw
   int16 288,690,528 B chrom).
 - **Parquet+zstd and VCF add-on** (`experiments/vcf-parquet/scripts/parquet_vcf.py`, pyarrow 22.0.0): Parquet
-  zstd L19 on `gm24631_271.fastq.gz` `name/seq/qual` is 94,730,482 B (6.1607 b/base; 13.5% larger
-  than FQZ4 81,940,062 B, 7.4% larger than FQZ1 8M 87,700,166 B); on `demo_tumor.bam` SAM columns
-  it is 130,075,867 B (4.6354 b/base; 18.4% larger than CRAM v3.1 L9 109,816,467 B, 37.3% smaller
-  than the original BAM); default zstd L3 is 114,635,137 B / 176,376,081 B. Both round-trip
+  zstd L19 on `gm24631_271.fastq.gz` `name/seq/qual` is 94,730,482 B (6.1607 b/base; 18.6% larger
+  than FQZ9 77,103,847 B, 9.6% larger than FQZ4 v2 64M 85,626,905 B, 7.4% larger than FQZ1 8M
+  87,700,166 B); on `demo_tumor.bam` SAM columns it is 130,075,867 B (4.6354 b/base; 18.4% larger
+  than CRAM v3.1 L9 109,816,467 B, 37.3% smaller than the original BAM); default zstd L3 is
+  114,635,137 B / 176,376,081 B. Both round-trip
   SHA-256 match. VCF from `demo_tumor.bam` + `chr20.fna` (3,491 SNPs on 3,055,824 pileup
   positions) is 26,344 B BGZF (60.37 bits/variant) / 28,879 B gzip -9 (66.18 bits/variant) — a
   lossy variant summary, compared only at its own level. Track C's native BAM codec was still in
@@ -1008,11 +1041,12 @@ Open items / notes:
   1,269/1,269 clean_fail; 7 tests in `tests/vcf_tests.blood`. **Superseded by VCF2 in §10.4.**
 - **Parquet table mode** (`tools/parquet_ontz.py` + `src/table/` PQTZ + `ontzip table enc|dec`;
   Track R5): generic lossless container on `.parquet` is a byte-identical STORE wrapper
-  (+816…+1,264 B); table mode routes FASTQ-shaped tables to FQZ4 (gm24631 84,034,202 B, -11.3%
-  vs Parquet L19), SAM-shaped tables to BAMZ (demo_tumor 114,758,573 B no-ref / 107,039,243 B
-  `--ref chr20.fna`, -11.8% / -17.7% vs Parquet L19) or PQTZ columnar (85,824,761 B FASTQ,
-  114,114,912 B SAM no-ref); table equality + canonical hash match; E1 table conformance 11/11
-  PASS on `happy_200k.pqt0`.
+  (+816…+1,264 B); table mode routes FASTQ-shaped tables to FQZ4 (gm24631 84,034,209 B archive /
+  84,033,981 B core, -11.3% vs Parquet L19), SAM-shaped tables to BAMZ (demo_tumor 117,063,668 B
+  archive / 117,063,008 B core no-ref; 109,755,205 B archive / 109,754,545 B core `--ref
+  chr20.fna`; -10.0% / -15.6% vs Parquet L19, -0.06% vs CRAM v3.1 L9) or PQTZ columnar
+  (85,824,761 B FASTQ, 114,114,912 B SAM no-ref); table equality + canonical hash match; E1
+  table conformance 11/11 PASS on `happy_200k.pqt0`.
 - **Joint run-level archive** (`experiments/joint-archive/`, experiment, rejected; Track R1):
   plasmid_556.pod5 + matched basecalls `plasmid_basecalls.fastq` (203 records, 15,383,355 B,
   7,672,494 bases; 5 UUIDs missing; basecalls do not align to signal at base level). Best
@@ -1290,8 +1324,9 @@ historical (BAMZ v4 is current).
   `--ref`, and `--signal-mode` are rejected; `--verify` verifies STORE chunks then decodes
   the inner stream. Results: `ssm1.fast5` 265,252 -> 55,685 B (inner 55,573 B);
   `single_fast5_v0.6.fast5` 31,379 -> 11,025 B; `PAF27096_pass_d9de0dac_0.fast5` 149,411,680
-  -> F5Z2 93,610,396 B (inner 93,609,580 B, 12 blocks) / F5Z3 92,945,118 B (inner 92,944,302 B,
-  12 blocks). ONTZ framing adds 112 B for 1 block, 816 B for 12 blocks.
+  -> F5Z2 93,610,396 B (inner 93,609,580 B, 12 blocks) / F5Z3 92,943,292 B on build `2112a80`
+  (unchanged on Wave 5G; 92,945,118 B pre-2G4 SF, inner 92,944,302 B, 12 blocks). ONTZ framing
+  adds 112 B for 1 block, 816 B for 12 blocks.
 - **SLOW5/BLOW5**: `src/slow5/{slow5_v2,codec,stream}.blood` + `src/ffi/{slow5_v2.c,
   sf_block_impl.c,vbz_wrap145.c,vbz_wrap148.c,zstd145_lib.c,zstd148_lib.c}` + vendored zlib
   1.2.12 (`Z_PREFIX`); `CODEC_SLOW5 = 9`, `FORMAT_SLOW5 = 11`, payload magics `B5Z2` (v2) /
@@ -1299,9 +1334,11 @@ historical (BAMZ v4 is current).
   --model <model.sfm>` emit B5Z3. Results: `test1.slow5` 20,281,193 -> 4,048,238 B (inner
   4,048,126 B); `test1.blow5` 6,202,664 -> 4,048,872 B (inner 4,048,760 B); `example3.blow5`
   706,116 -> 657,742 B (inner 657,630 B); `paf_zstd_svb.blow5` 97,491,274 -> B5Z2 92,604,020 B
-  (inner 92,603,204 B, 12 blocks) / B5Z3 91,909,804 B (inner 91,909,052 B, 11 blocks);
+  (inner 92,603,204 B, 12 blocks) / B5Z3 91,908,126 B on build `2112a80` (unchanged on Wave 5G;
+  91,909,804 B pre-2G4 SF, inner 91,909,052 B, 11 blocks);
   `uhr_rna004_20k.blow5` 719,411,836 -> B5Z2 655,761,223 B (inner 655,756,119 B, 79 blocks) /
-  B5Z3 644,904,128 B (inner 644,899,152 B, 77 blocks). ONTZ framing adds 112 B for 1 block,
+  B5Z3 644,903,446 B on build `2112a80` (unchanged on Wave 5G; 644,904,128 B pre-2G4 SF, inner
+  644,899,152 B, 77 blocks). ONTZ framing adds 112 B for 1 block,
   752 B for 11 blocks, 5,104 B for 79 blocks, 4,976 B for 77 blocks.
 - **Tests/gates**: `tests/fast5_slow5_tests.blood` (3 tests) + `tests/fixtures/fast5/` and
   `tests/fixtures/slow5/`; registry codec count updated 11 -> 13 in
@@ -1584,11 +1621,14 @@ historical (BAMZ v4 is current).
   status and writes `docs/conformance/legacy_fixtures.{json,md}`; `tests/legacy_compat_tests.blood`
   runs the same checks through the platform API. Shared `docs/conformance/results.json` and
   `leaderboard.md` were not modified (Wave 2H1b owns them).
-- **Gates (Wave 4A)**: `blood check` ok; `blood lint` 0 findings; `blood test` 263/263;
-  `blood build -o build/ontzip` ok (`build/ontzip` 10,143,027 B sha256
+- **Gates (Wave 4A, pre-5G build `2112a80`)**: `blood check` ok; `blood lint` 0 findings;
+  `blood test` 263/263; `blood build -o build/ontzip` ok (`build/ontzip` 10,143,027 B sha256
   `0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab`); `./build/ontzip selftest`
   34/34; `make linux` ok (`build/ontzip-linux` 10,252,136 B static x86-64 ELF sha256
   `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`); legacy conformance
   48/48. Binary growth vs Wave 4C (8,705,283 B) is +1,437,744 B (1,129,824 B legacy BAMZ
-  v2/v3 models + ~308 KB code/data).
+  v2/v3 models + ~308 KB code/data). Wave 5G on `b2feaf3`: `build/ontzip` 10,143,027 B sha256
+  `2ed8494625a3c7559968b8ff71aba5d3a20a78e41a8f8605fb4dbae03b6e2e04`; `build/ontzip-linux`
+  10,252,136 B sha256 `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`;
+  `blood test` 263/263, `selftest` 34/34, legacy conformance 48/48.
 

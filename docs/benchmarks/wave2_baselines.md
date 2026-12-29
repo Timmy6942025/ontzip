@@ -1,7 +1,8 @@
 # Wave 2 baselines — ONTZ benchmark harness
 
 > **Historical snapshot (2026-12-26/27, Blood v0.0.23).** Retained for provenance. Current
-> final-build (`2112a80`) results and the provenance table are in
+> final-build codec outputs (verified on `2112a80`, unchanged on Wave 5G build `2ed84946…`) and
+> the provenance table are in
 > [../BENCHMARKS.md#final-build-provenance](../BENCHMARKS.md#final-build-provenance). Wave 2
 > baselines (CoLoRd, SPRING, zstd, gzip, BGZF, CRAM v3.1, VBZ, FLAC) are unchanged; SPRING on
 > `zymo_gut_200k.fastq.gz` remains a documented FAIL (header corruption).
@@ -380,7 +381,7 @@ Full reports: `docs/reports/track-c-bam.md` (BAMZ), `experiment.md`
   B = 6.4532 b/s (-0.595% vs SCM1, -6.84% vs VBZ, -5.94% vs FLAC -8); plasmid trained 520,958,279
   B = 6.3713 b/s (+0.468% vs SCM1 518,532,129 B = 6.3407 b/s). 5.1693 b/s floor is non-causal;
   causal rate ~6.4 b/s; < 5.8 b/s not reached.
-- **Track R5 native VCF codec (`--codec vcf`, VCF1/VCFR, CODEC_VCF=6)**: on
+- **Track R5 native VCF codec (`--codec vcf`, VCF1/VCFR, CODEC_VCF=6; historical, superseded by VCF2 21,191,237 B and VCF3 21,033,368 B)**: on
   `corpora/wave2/giab_hg001_happy.vcf.gz` (102,304,634 B BGZF; 1,160,380,574 raw; 5,856,769
   records; raw SHA-256 `de5edef1…`): **28,733,704 B** (35 blocks, 39.248 bits/variant, 40.388x
   raw, 3.560x BGZF; -71.9% vs BGZF, -68.2% vs bgzip -l 9 90,302,885, -68.8% vs gzip -9
@@ -391,14 +392,15 @@ Full reports: `docs/reports/track-c-bam.md` (BAMZ), `experiment.md`
   conformance PASS 19/19 edges (28,733,103 B), payload fuzz 1,269/1,269 clean_fail.
 - **Track R5 Parquet mode**: generic `.parquet` container = byte-identical STORE wrapper
   (+816…+1,264 B; zstd -19 on the `.parquet` file 0.02–0.34% smaller). Table mode (`ontzip
-  table enc|dec`, `tools/parquet_ontz.py`, PQT1): FASTQ gm24631 table → FQZ4 single-block
-  84,034,202 B (5.465 b/base; -11.3% vs Parquet L19 95,928,032 tuned / 94,730,381 default rg1;
-  -22.6% vs tuned L3 108,640,898), PQT1 85,824,761 B (-9.4%); SAM demo_tumor table → BAMZ
-  no-ref 114,758,573 B (4.090 b/base; -11.8% vs Parquet L19 130,076,336; +4.5% vs CRAM v3.1 L9),
-  BAMZ `--ref chr20.fna` 107,039,243 B (3.815 b/base; -17.7% vs Parquet L19; -2.5% vs CRAM v3.1
-  L9), PQT1 no-ref 114,114,912 B (4.067 b/base; -12.3% vs Parquet L19; best reference-free);
-  table equality + canonical hash match; E1 table conformance PASS on `happy_200k.pqt0`
-  (46,308,825 B → 2,679,370 B, 17.28x, edges 11/11).
+  table enc|dec`, `tools/parquet_ontz.py`, PQTZ): FASTQ gm24631 table → FQZ4 single-block
+  84,034,209 B archive / 84,033,981 B core (5.465 b/base; -11.3% vs Parquet L19 95,928,032
+  tuned / 94,730,381 default rg1; -22.6% vs tuned L3 108,640,898), PQTZ 85,824,761 B (-9.4%);
+  SAM demo_tumor table → BAMZ no-ref 117,063,668 B archive / 117,063,008 B core (4.090 b/base;
+  -10.0% vs Parquet L19 130,076,336), BAMZ `--ref chr20.fna` 109,755,205 B archive /
+  109,754,545 B core (3.815 b/base; -15.6% vs Parquet L19; -0.06% vs CRAM v3.1 L9), PQTZ
+  no-ref 114,114,912 B (4.067 b/base; -12.3% vs Parquet L19; best reference-free); table
+  equality + canonical hash match; E1 table conformance PASS on `happy_200k.pqt0` (46,308,825 B
+  → 2,679,370 B, 17.28x, edges 11/11).
 - **Track R1 joint run-level archive (experiment, rejected)**: plasmid_556.pod5 + matched
   basecalls `plasmid_basecalls.fastq` (203 records, 15,383,355 B, 7,672,494 bases; 5 UUIDs
   missing; basecalls far shorter than pod5 reads and do not align at base level). Best separate

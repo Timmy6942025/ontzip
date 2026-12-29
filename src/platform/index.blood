@@ -3274,7 +3274,13 @@ pub fn Reader.read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes
 /// Decode one record by 16-byte read id (ONTR/POD5 containers with read-id table).
 pub fn Reader.read_read(r: Reader, ri: RecordIndex, id: [u8; 16]) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let ord = ri.find_read(id) ?? { fail .Invalid { reason: "read id not found in index" } }
-    r.read_record(ri, ord)?
+    let rec = r.read_record(ri, ord)?
+    if ri.format == ontzip.codec.FORMAT_POD5 && rec.len() >= 16 {
+        for i in 0..16 {
+            rec.set(i, id[i])
+        }
+    }
+    rec
 }
 
 /// Decode all records overlapping a 0-based half-open region [start, end) on

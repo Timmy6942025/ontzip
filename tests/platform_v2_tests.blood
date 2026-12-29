@@ -224,7 +224,13 @@ test "platform v2 index bam vcf region and pod5 read ids" {
         assert ontzip.io.run(["get-record", pod5_ontz.clone(), "0", pg.clone()]) == 0
         let prb = read_file(pr)
         let pgb = read_file(pg)
-        assert prb.len() > 0 && std.bytes.eq(prb.view_of(), pgb.view_of())
+        assert prb.len() == pgb.len() && prb.len() >= 54
+        let rid = ri.read_ids[0].id
+        for i in 0..16 {
+            assert prb.byte(i) == rid[i]
+            assert pgb.byte(i) == 0
+        }
+        assert std.bytes.eq(prb.view_of()[16..prb.len()], pgb.view_of()[16..pgb.len()])
     }
 }
 

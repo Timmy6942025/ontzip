@@ -1,10 +1,12 @@
 # ONTZ Usage
 
-Status: CLI reference for the Wave 4C+4B+4A+2H2b ONTZ v1 implementation (2026-12-28; includes Wave
+Status: CLI reference for the Wave 5G ONTZ v1 implementation (2026-12-29; includes Wave
 2D2 FQZ6 superseded by Wave 2G3 FQZ9, Wave 2F FAST5/SLOW5, Wave 2G1 VCF3/CRAM v2/BEDZ v2,
 Wave 2G2 platform v2 + ONTC corpus layer, Wave 4B random access for FQZ9/FAST5/SLOW5, Wave 4C
-bounded peak RSS, and Wave 4A compatibility policy + legacy decode paths; `build/ontzip`
-10,143,027 B, sha256 `0cbad2c8…`; `make linux` 10,252,136 B, sha256 `616a7034…`). `enc`, `dec`,
+bounded peak RSS, Wave 4A compatibility policy + legacy decode paths, and Wave 5G audit
+reconciliation; `build/ontzip` 10,143,027 B, sha256 `2ed84946…`; `make linux` 10,252,136 B,
+sha256 `4232ddd2…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…` /
+`616a7034…` except the POD5 `get-read` UUID fix). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
 `bench-recovery`, `corpus create|info|list|extract|range|ref|verify|selftest`, `selftest`,
@@ -13,8 +15,9 @@ SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, legacy SKAL), FASTQ (FQZ1, FQZ4 v1/v2,
 `fastq-cons`/`fqz5`, FQZ9 `fastq-nn`/`fqz9`, FQZR `--ref`, legacy FQZ2/FQZ6 decode-only), BAM (BAMZ v1 `bam`, BAMZ v4 `bam2`; legacy v2/v3 decode-only), native
 CRAM v3.1 v2 (`cram`), VCF (VCF3, `VCF3` magic + `VCFR` fallback; legacy VCF1/VCF2 decode-only), BED (BEDZ v2, plain or
 gzip/BGZF input; legacy v1 decode-only), native POD5 (P5MD/P5SG/P5FB), FAST5 (F5Z2/F5Z3), SLOW5/BLOW5 (B5Z2/B5Z3), and Parquet
-table (PQTZ) codecs work end-to-end. Final-build (`2112a80`) benchmark provenance and the
-re-run table are in [BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
+table (PQTZ) codecs work end-to-end. Final-build benchmark provenance (codec outputs verified
+on `2112a80`, unchanged on Wave 5G) and the re-run table are in
+[BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
 `--codec auto` on ONTR emits SIGNAL blocks (default signal mode `fast` = dwell `SDW1`;
 `--codec signal` = max compression: `SEDG` for blocks < 24 MiB, `SCM3` for blocks >= 24 MiB),
 and `--codec auto` on FASTQ emits FASTQ blocks (`FQZ1` for blocks < 16 MiB, `FQZ4` v2 (static
@@ -104,8 +107,10 @@ ontzip --help | -h | help
   <offset> <length> [out] [--ref]` decodes a byte range; `get-record <container> <ordinal>
   [out] [--index] [--ref]` extracts one record (ONTR read, FASTQ record, POD5 blob, BED line,
   FAST5 raw Signal bytes, SLOW5/BLOW5 original record bytes); `get-read <container> <uuid>
-  [out] [--index] [--ref]` extracts a read by UUID (ONTR/FAST5/SLOW5/BLOW5). Output defaults
-  to stdout.
+  [out] [--index] [--ref]` extracts a read by UUID (ONTR/FAST5/SLOW5/BLOW5). For POD5-backed
+  ONTZ containers, `get-read` patches the requested 16-byte read_id UUID into the returned
+  ONTR record header (the stored ONTR payload carries a zero UUID; `get-record` returns the
+  stored record unchanged). Output defaults to stdout.
 - `recover <container> [out] [--rebuild] [--ref] [--report path] [--json]` resynchronizes on
   block headers, recovers intact blocks, reports corrupt/truncated blocks, and optionally
   rebuilds a new container (`--rebuild`). `--report` writes the JSON report to a file.
@@ -154,7 +159,7 @@ ontzip --help | -h | help
 | `--sf-bias-mode` | integer 0..23 (`enc`, `bench`) | `0` | SF adaptive bias grouping mode (0 = single global bias; 15 = 48 groups used with the QAT 384×3 model; 17..23 = v3 grouping modes). |
 | `--sf-ad-lr-w` | float 0..1 (`enc`, `bench`) | `0` | SF fullW output-layer online adapter learning rate, stored in the bitstream as `ad_lr_w_x1e9` (e.g. `0.000001` → 1000). |
 | `--sf-ad-group-mode` | integer -1..23 (`enc`, `bench`) | `-1` | SF fullW adapter grouping mode (`-1` = follow `--sf-bias-mode`; `1` = 6 groups used with `model_plasmid_v3.sfm`). |
-| `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, `scm3` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM3` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,206,151 B at 32 MiB, 56,092,001 B at 64 MiB (6.4942 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = alias for `max` (`SEDG`/`SCM3`; `SCM1` decodable only), `scm2` = `SCM2` (56,092,001 B at 64M; v3 kernel dec 345 MB/s 1T / 0.40 s user, 4T 0.43 s user; bench 1T 211–302 MB/s, 4T 574–580 MB/s, load-dependent), `scm3` = `SCM3` (56,092,001 B at 64M / 56,307,718 B at 8M; v3 kernel dec 345 MB/s 1T at 64M / 0.40 s user, 256 MB/s at 8M / 0.54 s user; 4T 0.40 s / 0.52 s user; bench 1T 174–295 MB/s, 4T 678–987 MB/s, load-dependent). Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
+| `--signal-mode` | `max`, `fast`, `rice`, `levels`, `speed`, `speed-rice`, `edge`, `scm`, `scm2`, `scm3` (aliases `kalman`, `dwell`) | `fast` for `auto`; `max` for `--codec signal` | Overrides the signal encoder mode. `max` = `SEDG` (< 24 MiB) / `SCM3` (>= 24 MiB): 56,273,581 B at 8 MiB blocks (6.5152 bits/sample, 5.95% below VBZ; ~90–100 MB/s 1T / ~326–357 MB/s 4T bench decode), 56,143,543 B at 32 MiB, 56,092,001 B at 64 MiB (6.4942 bits/sample); `fast` = dwell (56,818,260 B, 6.5783 bits/sample, ~364–485 MB/s 1T / ~1003–1682 MB/s 4T bench decode, ~642 MB/s 1T streaming), `rice` = Golomb-Rice (58,399,679 B, 6.7614 bits/sample, ~179–262 MB/s 1T / ~826–963 MB/s 4T), `levels` = 540-context rANS (`SLVL`, 56,655,076 B at 8 MiB / 56,250,698 B at 64 MiB, ~69–73 MB/s 1T / ~138–287 MB/s 4T), `speed` = SFSH rANS compact (57,364,988 B, 6.6420 bits/sample, 2.409x, 602–704 MB/s 1T / 2.64–2.92 GB/s 8T at 2 MiB blocks; 3.46 GB/s devnull observed under lower load), `speed-rice` = SFSH Rice (58,911,689 B, 6.8207 bits/sample, 2.346x, ~704 MB/s 1T / ~2384 MB/s 4T), `edge` = `SEDG`, `scm` = alias for `max` (`SEDG`/`SCM3`; `SCM1` decodable only), `scm2` = `SCM2` (56,092,001 B at 64M; v3 kernel dec 345 MB/s 1T / 0.40 s user, 4T 0.43 s user; bench 1T 211–302 MB/s, 4T 574–580 MB/s, load-dependent), `scm3` = `SCM3` (56,092,001 B at 64M / 56,307,718 B at 8M; v3 kernel dec 345 MB/s 1T at 64M / 0.40 s user, 256 MB/s at 8M / 0.54 s user; 4T 0.40 s / 0.52 s user; bench 1T 174–295 MB/s, 4T 678–987 MB/s, load-dependent). Last flag wins (`--codec signal --signal-mode fast` = dwell; `--signal-mode max --codec signal-fast` = dwell). |
 | `--block-size` | bytes, or integer with `K`/`M`/`G` suffix (e.g. `8M`, `16777216`) | `8388608` (8 MiB); BED defaults to `33554432` (32 MiB); SF defaults to 64 MiB for ONTR and 8 MiB for POD5 | Nominal raw bytes per independent block. Validated `1024..67108864`. ONTR/FASTQ blocks extend to the next record boundary and are marked `BLOCK_FLAG_RECORD_ALIGNED`; BED blocks split at line boundaries (block 0 carries leading header lines). `--codec bed` and `--codec vcf` map the 8 MiB default to 32 MiB via `effective_block_size`; `--block-size 64M` is allowed. CRAM blocks split the CRAM stream into raw chunks of `block_size` bytes (default 8 MiB). `fastq-nn` uses `block_size` as the STORE chunk size of the FQZ9 archive (default 8 MiB). `fast5`/`slow5`/`blow5` use `block_size` as the STORE chunk size of the inner F5Z2/F5Z3 or B5Z2/B5Z3 stream (default 8 MiB). `--codec signal-sf` passes 0 when `--block-size` is omitted so the C encoder uses its per-format default (64 MiB ONTR, 8 MiB POD5). |
 | `--threads` | integer 1..64 | `4` | Worker threads for parallel block encode/decode. Output bytes are identical for any value except `fastq-nn` (`bench` verifies single-thread and multi-thread containers are byte-identical for the block codecs). CRAM encode is single-threaded (the flag is accepted); `table` rejects `--threads` (exit 2). `fastq-nn` clamps the quality encoder to 1..4 threads; the thread count is stored in the archive and used by decode, so different `--threads` values produce different (equally decodable) archives. |
 | `--verify` | flag (`enc`) | off | Run post-encode verification (decode every block and verify checksums) before reporting success. |
@@ -199,9 +204,11 @@ Notes:
   full payload matrix and policy.
 - `--codec auto` on FASTQ uses `FQZ1` for blocks < 16 MiB (default 8 MiB streaming path:
   87,700,166 B; 1T dec 424 MB/s clean harness / 308 MB/s locked streaming, 4T 785 MB/s clean
-  harness / 578 MB/s locked streaming, RSS 26.5–58.9 MB) and `FQZ4` (cm) for blocks >= 16 MiB
-  on template-header inputs (16 MiB: 83,059,897 B; 32 MiB: 82,764,716 B; 64 MiB: 82,311,743 B;
-  3.3–4.0 MB/s, RSS 1.29–1.44 GB). FQZ3 remains the fallback/decode path (single-block
+  harness / 578 MB/s locked streaming, RSS 26.5–58.9 MB) and `FQZ4` v2 (static rANS) for blocks
+  >= 16 MiB on template-header inputs (64 MiB: 85,626,905 B; 3.3–4.0 MB/s, RSS 1.29–1.44 GB for
+  the v1 cm path). FQZ4 v1 (cm) sizes (16 MiB: 83,059,897 B; 32 MiB: 82,764,716 B; 64 MiB:
+  82,311,743 B) are historical/decode-only. FQZ9 (`--codec fastq-nn`) is the current best FASTQ
+  codec (gm24631 77,103,847 B). FQZ3 remains the fallback/decode path (single-block
   84,083,787 B; 16M/32M/64M 86,521,250 / 85,690,004 / 85,036,759 B from the pre-FQZ4 build).
   FQZ4 is far slower and higher RSS than FQZ1; keep 8 MiB for streaming and use 32–64 MiB blocks
   when ratio matters.
@@ -267,7 +274,7 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-28 final build `2112a80`; 10,143,027 B, sha256 `0cbad2c8…`):
+Verified against `build/ontzip` (2026-12-29 Wave 5G build on `b2feaf3`; 10,143,027 B, sha256 `2ed84946…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…`):
 
 | Code | Meaning | Examples |
 |---:|---|---|
@@ -589,8 +596,9 @@ cd experiments/sig-neural && blood build -o sig_neural && ./sig_neural
 ./build/ontzip table enc --mode auto happy_200k.pqt0 happy.pqtz
 ./build/ontzip table dec happy.pqtz happy.dec.pqt0
 # Results: happy_200k.pqt0 46,308,825 -> 2,679,418 B (PQTZ, SHA-256 e4960af6… matches);
-# FASTQ table FQZ4 84,034,202 B (-11.3% vs Parquet L19), PQTZ 85,824,761 B;
-# SAM table BAMZ no-ref 114,758,573 B (-11.8%), --ref 107,039,243 B (-17.7%; -2.5% vs CRAM L9)
+# FASTQ table FQZ4 84,034,209 B archive / 84,033,981 B core (-11.3% vs Parquet L19), PQTZ 85,824,761 B;
+# SAM table BAMZ no-ref 117,063,668 B archive / 117,063,008 B core (-10.0% vs Parquet L19),
+# --ref 109,755,205 B archive / 109,754,545 B core (-15.6% vs Parquet L19; -0.06% vs CRAM v3.1 L9)
 # table rejects --threads, --ref, and unknown --mode values (including sam) with exit 2.
 ```
 
@@ -680,7 +688,7 @@ shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid_sf.pod5   # 342d303b… mat
 # fast64 502,486,508 B = 6.1454 b/s (-9.30% vs VBZ, -1.80% vs SCM3; 93 blocks; 80.3 s / 85.8 s);
 # chrom chrom_128 226,750,552 B = 6.4155 b/s (-7.37% vs VBZ, -1.12% vs SCM3 64M; 75 blocks;
 # 52.9 s / 53.2 s); plasmid v3 384x3 (ad_lr_w 1e-6, ad_group_mode 1, 8T) 498,773,529 B =
-# 6.09998 b/s (-9.97% vs VBZ, -2.53% vs SCM3, -0.76% vs v2 fast64; 93 blocks; 48.2 min encode /
+# 6.09998 b/s (-9.97% vs VBZ, -2.53% vs SCM3, -0.74% vs v2 fast64; 93 blocks; 48.2 min encode /
 # 47.9 min decode at 8T; SHA 342d303b… matches). Model is embedded in the bitstream: dec needs
 # no --model;
 # info --deep is rejected for SF containers (exit 2).
@@ -704,9 +712,9 @@ shasum -a 256 tests/fixtures/slow5/exp_1_lossless_zstd_svb_v0.2.0.blow5 exp.b5.d
 ./build/ontzip get-record exp.idx.ontz 0 rec0.slow5
 ./build/ontzip get-read exp.idx.ontz a649a4ae-c43d-492a-b6a1-a5b8b8076be4 rec0b.slow5
 # Results: PAF27096_pass_d9de0dac_0.fast5 149,411,680 -> F5Z2 93,610,396 B (inner 93,609,580 B,
-# 12 blocks) / F5Z3 92,943,292 B on final build 2112a80 (92,945,118 B pre-2G4 SF);
+# 12 blocks) / F5Z3 92,943,292 B on build 2112a80 (unchanged on Wave 5G; 92,945,118 B pre-2G4 SF);
 # uhr_rna004_20k.blow5 719,411,836 -> B5Z2 655,761,223 B (inner 655,756,119 B, 79 blocks) /
-# B5Z3 644,903,446 B on final build 2112a80 (644,904,128 B pre-2G4 SF; inner 644,899,152 B,
+# B5Z3 644,903,446 B on build 2112a80 (unchanged on Wave 5G; 644,904,128 B pre-2G4 SF; inner 644,899,152 B,
 # 77 blocks); ONTZ framing adds 112 B for a 1-block file.
 # Random access (Wave 4B): PAF FAST5 sidecar 123,955 B (4,000 reads/5 inner blocks, index
 # 648 ms, get-record 0/1/1234/3999 345/105/324/101 ms); PAF BLOW5 sidecar 117,729 B (4,000
@@ -986,7 +994,8 @@ file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, s
 `make linux` succeeds with the vendored zstd 1.5.7 amalgamation (`third_party/zstd/`) and the
 vendored zstd 1.5.0 compression side (`third_party/zstd-1.5.0/`, symbol-prefixed `zstd150_`)
 for POD5 legacy VBZ: `build/ontzip-linux` is **10,252,136 B**, static x86-64 ELF stripped, sha256
-`616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d` (BLOOD_CPU=x86-64-v3 default;
+`4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561` (Wave 5G; pre-5G build `2112a80`
+was `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`; BLOOD_CPU=x86-64-v3 default;
 `BLOOD_CPU=generic` for baseline x86-64). `tools/build_linux.sh` drops host `-I/opt/homebrew/*`
 from native flags so the vendored headers win; the zstd 1.5.0 headers are renamed `zstd150.h` /
 `zstd150_errors.h` and `src/ffi/zstd_ffi.c` includes `zstd160_api.h` instead of `<zstd.h>`.

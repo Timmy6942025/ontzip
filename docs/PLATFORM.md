@@ -6,15 +6,20 @@ neural signal integrated 2026-12-28; Wave 2F FAST5 + SLOW5/BLOW5 integrated 2026
 Wave 2G1 VCF3 + CRAM v2 + BEDZ v2 integrated 2026-12-28; Wave 2G2 platform v2 + ONTC corpus
 layer integrated 2026-12-28; Wave 2G3 FQZ9 `fastq-nn` integrated 2026-12-28; Wave 4B random
 access for FQZ9/FAST5/SLOW5/BLOW5 integrated 2026-12-28; Wave 4C bounded peak RSS integrated
-2026-12-28; Wave 4A compatibility policy + legacy decode paths integrated 2026-12-28).
+2026-12-28; Wave 4A compatibility policy + legacy decode paths integrated 2026-12-28; Wave 5G
+audit reconciliation 2026-12-29).
 Toolchain: Blood 0.0.25, zig 0.17.1, macOS arm64. The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
 platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
-Root gates: `blood check` ok, `blood lint` 0 findings, `blood test` 263/263, `blood build -o
-build/ontzip` ok (`build/ontzip` 10,143,027 B, sha256 `0cbad2c8…`), `./build/ontzip selftest`
-34/34, `make linux` ok (`build/ontzip-linux` 10,252,136 B static x86-64 ELF, sha256
-`616a7034…`), legacy conformance 48/48 fixtures. Final-build (`2112a80`) benchmark provenance
-and the re-run table are in [BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
+Root gates (Wave 5G on `b2feaf3`): `blood check` ok, `blood lint` 0 findings, `blood test`
+263/263 (with `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam` hardlinked; 3 POD5
+tests need the gitignored `corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok
+(`build/ontzip` 10,143,027 B, sha256 `2ed84946…`), `./build/ontzip selftest` 34/34,
+`make linux` ok (`build/ontzip-linux` 10,252,136 B static x86-64 ELF, sha256 `4232ddd2…`),
+legacy conformance 48/48 fixtures. Codec outputs are identical to the pre-5G build `2112a80`
+(`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` ONTR header UUID fix. Final-build
+benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G) and the
+re-run table are in [BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
 
 ## 1. What this layer is
 
@@ -191,8 +196,9 @@ ontzip.platform.api.write_file_atomic("out.bin", data)?
 - Platform modules total 5,651 lines including `tests/platform_tests.blood` (672 lines); the
   library modules are `api` 728, `cli` 952, `index` 1,164, `info` 590, `interop` 501,
   `profiles` 268, `recovery` 421, `registry` 330 lines plus `fmt.c` 25 lines.
-- Warm `blood check`: ~0.02 s; warm `blood build`: ~0.7 s; final binary `build/ontzip`:
-  4,152,835 B (Blood 0.0.25, macOS arm64, sha256 `26aa1b99…`).
+- Warm `blood check`: ~0.02 s; warm `blood build`: ~0.7 s; historical Wave 2C binary
+  `build/ontzip`: 4,152,835 B (Blood 0.0.25, macOS arm64, sha256 `26aa1b99…`); current Wave 5G
+  binary: 10,143,027 B sha256 `2ed84946…`.
 - CLI process overhead vs in-process API: `get-block` on `signal_fast.ontz` took 0.00–0.01 s
   wall (3 runs) while the in-process block decode median is 4,007 µs (Wave 1 prototype);
   `get-record` on `fastq_fast.ontz` took 0.02–0.03 s wall vs 76,389 µs in-process record median;
@@ -264,7 +270,8 @@ Strongest specialized competitor on the exact same file: **SPRING arm64 `-c -l -
 85,078,528 B** (measured: `spring-arm64 -c -i gm24631_271.fastq.gz -o archive.spring -g -l
 -t 1 -w ...` → 85,078,528 B). ONTZ max/archive is +0.64% vs SPRING (not smaller), balanced
 +1.9%, fast +3.1%. Docs baselines: zstd -19 98,851,859 B, gzip -9 111,565,984 B, FQZ4 v2
-single-block 84,033,924 B (-1.23% vs SPRING; not produced by the streaming 64 MiB max profile).
+single-block 84,033,924 B (-1.23% vs SPRING; not produced by the streaming 64 MiB max profile);
+FQZ9 (`--codec fastq-nn`) 77,103,847 B is -9.37% vs SPRING (current best FASTQ codec).
 
 #### BAM — `corpora/wave2/demo.bam` (69,977,139 BGZF; 128,498,002 raw B; 6,632 records)
 
@@ -437,7 +444,7 @@ CRC32C):
 | FASTQ | full (u32 offsets) | `get-record` | — |
 | FQZ9 v2 | full (delta-varint offsets per archive chunk) | `get-record` | `get-read <uuid>` |
 | FQZ9 v1 | full (single-block fallback) | `get-record` (full decode) | `get-read <uuid>` (full decode) |
-| POD5 | full (u32 offsets, blobs) | `get-record` | `get-read <uuid>` (P5MD skeleton read-id table when `n_reads == n_records`) |
+| POD5 | full (u32 offsets, blobs) | `get-record` | `get-read <uuid>` (P5MD skeleton read-id table when `n_reads == n_records`; returned ONTR header carries the requested 16-byte read_id UUID, stored payload UUID is zero) |
 | BAM/BAM2 | full (u32 offsets) default; coarse optional | `get-record` | — |
 | CRAM | counts-only | — | — |
 | VCF | coarse (block summaries) default; full optional | `get-record` | — |
@@ -486,7 +493,10 @@ not applicable (no region index; fails cleanly with `region index not available`
 
 Wave 2B verified on the root build: `index build/show`, `get-block`, `get-range`, `get-record`,
 and `get-read` work on ONTR (UUID from record 1), FASTQ (record 2), and POD5 (record 0 with
-`--index`). `bench-random /tmp/signal_fast.ontz --samples 20 --range-len 4096 --json`:
+`--index`). POD5 `get-read <uuid>` returns the 54 B ONTR record with the requested 16-byte
+read_id UUID patched into the header (the stored ONTR payload carries a zero UUID; `get-record`
+returns the stored record unchanged); payload bytes match `get-record` (Wave 5G D20 fix).
+`bench-random /tmp/signal_fast.ontz --samples 20 --range-len 4096 --json`:
 `index_load_us=387`, block decode median 5,328 µs (502.1 MB/s), range median 4,658 µs, record
 median 4,308 µs, 0 errors (load-dependent; the Wave 1 prototype measured 4,007 µs block /
 4,364 µs record on the same container).
@@ -742,7 +752,7 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   is not applicable; `--ref` is rejected; SF variants require `--model` for encode/bench and
   embed the model in the bitstream; `info` `raw_bytes` is the inner stream size, not the
   original file size; FAST5 stdin input is staged to a temporary file for the HDF5 scan.
-- **FQZ9 (`fastq-nn`)**: whole-file codec (archive encoded/decoded in memory; final-build
+- **FQZ9 (`fastq-nn`)**: whole-file codec (archive encoded/decoded in memory; build `2112a80`, unchanged on Wave 5G,
   peak RSS, Wave 4C: gm 653,377,536 B enc / 778,518,528 B dec, zymo 1,722,040,320 B /
   1,697,054,720 B, 16S 2,362,998,784 B / 2,837,446,656 B; pre-4C baseline gm 1.29 GB /
   0.91 GB, zymo 3.93 GB / 2.34 GB, 16S 4.42 GB / 3.13 GB); v1 archives are sequential;
@@ -863,16 +873,17 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   - `ssm1.fast5` 265,252 -> 55,685 B (inner F5Z2 55,573 B, 1 block).
   - `single_fast5_v0.6.fast5` 31,379 -> 11,025 B.
   - `PAF27096_pass_d9de0dac_0.fast5` 149,411,680 -> F5Z2 93,610,396 B (inner 93,609,580 B,
-    12 blocks); F5Z3 with `model_paf_fast5_fast64.sfm` 92,945,118 B (inner 92,944,302 B,
-    12 blocks).
+    12 blocks); F5Z3 with `model_paf_fast5_fast64.sfm` 92,943,292 B on build `2112a80`
+    (unchanged on Wave 5G; 92,945,118 B pre-2G4 SF, inner 92,944,302 B, 12 blocks).
   - `test1.slow5` 20,281,193 -> 4,048,238 B (inner B5Z2 4,048,126 B); `test1.blow5`
     6,202,664 -> 4,048,872 B (inner 4,048,760 B); `example3.blow5` 706,116 -> 657,742 B
     (inner 657,630 B).
   - `paf_zstd_svb.blow5` 97,491,274 -> B5Z2 92,604,020 B (inner 92,603,204 B, 12 blocks);
-    B5Z3 with `model_paf_blow5_fast64.sfm` 91,909,804 B (inner 91,909,052 B, 11 blocks).
+    B5Z3 with `model_paf_blow5_fast64.sfm` 91,908,126 B on build `2112a80` (unchanged on Wave
+    5G; 91,909,804 B pre-2G4 SF, inner 91,909,052 B, 11 blocks).
   - `uhr_rna004_20k.blow5` 719,411,836 -> B5Z2 655,761,223 B (inner 655,756,119 B, 79 blocks);
-    B5Z3 with `model_uhr_fast64.sfm --sf-lr 0.003 --sf-bias-mode 15` 644,904,128 B (inner
-    644,899,152 B, 77 blocks).
+    B5Z3 with `model_uhr_fast64.sfm --sf-lr 0.003 --sf-bias-mode 15` 644,903,446 B on build
+    `2112a80` (unchanged on Wave 5G; 644,904,128 B pre-2G4 SF, inner 644,899,152 B, 77 blocks).
   - Small SF fixtures (`ssm1.fast5`, `example3.blow5`, `test1.slow5`) round-trip byte-exact
     and emit F5Z3/B5Z3 magic with `model_len=0` when SF is not selected by the encoder.
 - **Tests/gates**: `tests/fast5_slow5_tests.blood` (3 tests) + `tests/fixtures/fast5/` and
@@ -885,8 +896,8 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   7,712,376 B static x86-64 ELF sha256
   `3da33594dee2524d4fb1cb1db98afa943b5dfe9a1a0cb9c71494974b68f435ff` (runtime on x86-64 Linux
   unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2F.
-  Final-build (`2112a80`) SF v3 values: F5Z3 92,943,292 B, B5Z3 PAF 91,908,126 B, B5Z3 uhr
-  644,903,446 B (decoded SHAs unchanged; see SPEC correction 95).
+  Build `2112a80` (unchanged on Wave 5G) SF v3 values: F5Z3 92,943,292 B, B5Z3 PAF 91,908,126 B,
+  B5Z3 uhr 644,903,446 B (decoded SHAs unchanged; see SPEC correction 95).
 
 ## 15. Wave 2G1 integration notes (VCF3 + CRAM v2 + BEDZ v2)
 
@@ -1005,7 +1016,7 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
 - **Build variance:** the same 16-member archive has identical members, chunks, blocks, unique
   bytes and dedup across builds, but compressed block/metadata bytes differ: this section's
   original 1,774,225,934 B; Wave 4C 1,774,307,106 B `c1a6a390…`; Wave 2H1 1,774,404,688 B
-  `2e0e5fa7…`; final build `2112a80` 1,774,225,934 B `c9351e11…` (same size as the original,
+  `2e0e5fa7…`; build `2112a80` (unchanged on Wave 5G) 1,774,225,934 B `c9351e11…` (same size as the original,
   different SHA; 229,049 chunks, 307 blocks, unique 2,577,878,875, dedup 94,548,520; create
   1712.45 s real / 2671.97 s user, RSS 3,109,175,296 B; verify 1700.84 s real / 2437.31 s
   user, RSS 1,169,358,848 B, OK 16/16). The differences are zstd/metadata
@@ -1045,7 +1056,7 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   48 + 64 × blocks bytes (10 / 19 / 35 blocks) = 77,103,847 / 155,630,021 / 287,299,511 B.
 - **Results (root CLI, 4T, 8 MiB chunks)**: gm **77,103,847 B** container (5.0144 b/b, 3.199x;
   -5.81% vs FQZ5 81,856,090, -9.37% vs SPRING 85,078,528, -22.00% vs zstd -19, -30.81% vs
-  gzip -9; enc 256.6 s / 0.961 MB/s, RSS 1.29 GB (1,292,320,768 B; Wave 4C final build
+  gzip -9; enc 256.6 s / 0.961 MB/s, RSS 1.29 GB (1,292,320,768 B; Wave 4C build
   653,377,536 B); dec 230.3 s / 1.071 MB/s, RSS 0.91 GB (914,046,976 B; Wave 4C
   778,518,528 B); SHA-256 `417e1b94…` match; verify 10/10, info --deep
   3,886 records / 123,012,560 bases); zymo **155,630,021 B** (3.9190 b/b, 4.573x; -7.43% vs
@@ -1058,7 +1069,7 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   vs zstd -19, -42.90% vs gzip -9; enc 1049.3 s / 0.990 MB/s, RSS
   4.42 GB (4,420,730,880 B; Wave 4C 2,362,998,784 B); dec 934.2 s / 1.112 MB/s, RSS 3.13 GB
   (3,130,064,896 B; Wave 4C 2,837,446,656 B); SHA-256
-  `d8ea3349…` match; verify 35/35). Final-build (`2112a80`) re-run peak RSS: gm 748,945,408
+  `d8ea3349…` match; verify 35/35). Build `2112a80` (unchanged on Wave 5G) re-run peak RSS: gm 748,945,408
   enc / 636,846,080 dec; zymo 1,723,285,504 enc / 1,548,009,472 dec; 16S 2,041,036,800 enc /
   2,838,331,392 dec (BENCHMARKS.md#final-build-provenance).
 - **Tests/gates**: `tests/fastq_nn_tests.blood` updated for FQZ9 magic, model filenames, and
@@ -1214,3 +1225,24 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   (Wave 2H1b owns them); legacy conformance entries live in
   `docs/conformance/legacy_fixtures.{json,md}`.
 
+## 20. Wave 5G audit reconciliation (2026-12-29)
+
+No codec output changes vs the pre-5G build `2112a80` (`0cbad2c8…` / `616a7034…`). The only
+code change is the POD5 `get-read` ONTR header read_id UUID fix (D20): `Reader.read_read` in
+`src/platform/index.blood` patches the requested 16-byte UUID into the returned ONTR record
+header when `ri.format == ontzip.codec.FORMAT_POD5 && rec.len() >= 16`; `get-record` still
+returns the stored record (zero UUID), and the payload is byte-identical. Wave 5G binaries on
+`b2feaf3`: `build/ontzip` **10,143,027 B** sha256
+`2ed8494625a3c7559968b8ff71aba5d3a20a78e41a8f8605fb4dbae03b6e2e04`; `build/ontzip-linux`
+**10,252,136 B** static x86-64 ELF sha256
+`4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`. Gates: `blood check` ok;
+`blood lint` 0 findings; `blood test` 263/263 (with `corpora/chrom_acc_576.pod5` and
+`corpora/wave2/demo.bam` hardlinked; 3 POD5 tests need the gitignored
+`corpora/chrom_acc_576.pod5`); `blood build -o build/ontzip` ok; `./build/ontzip selftest`
+34/34; `make linux` ok; legacy conformance 48/48. Documentation fixes: current FASTQ headline
+FQZ9 77,103,847 B / FQZ4 v2 64M 85,626,905 B (FQZ4 v1 81,940,062 B historical/decode-only);
+current signal max SCM3 64M 56,092,001 B / 32M 56,143,543 B / 8M 56,307,718 B (SCM1 historical);
+Parquet table FASTQ 84,034,209 B archive / 84,033,981 B core, SAM `--ref` 109,755,205 B /
+109,754,545 B core, no-ref 117,063,668 B / 117,063,008 B core; F5Z3/B5Z3 92,943,292 /
+91,908,126 / 644,903,446 B; percentages -0.74%, -1.49%, -26.3%; SPEC §3 budget 24 GB / keep
+≤ 23 GB (actual 6.0 GB); historical build labels.

@@ -121,6 +121,10 @@ bytes + round-trip integrity. Final state (`results/verification.json`, 2026-12-
 
 - **245 claims, 242 PASS, 3 FAIL** — 29 baselines (27 PASS), 62 sibling claims (61 PASS),
   154 competitor claims (154 PASS).
+- **D17 update (Wave 5G, 2026-12-29):** `ontz-vcf-t4` expected bytes changed from the historical
+  VCF1 value 28,733,704 ±2000 to the current VCF3 value **21,033,368 ±2000** (source note
+  updated). The recorded PASS (28,733,103 B) was produced with the stale main `build/ontzip`
+  (VCF1), not the final build; on the final build `enc --codec vcf` emits VCF3 21,033,368 B.
 - The 3 FAILs are documented findings, not codec regressions:
   - `ontz-bam-ref-demo`: `docs/BENCHMARKS.md` claims 38,859,980 B; reproducible size is
     39,582,837 B (round-trip ok; AUDIT report's corrected value passes).
@@ -145,10 +149,11 @@ bytes + round-trip integrity. Final state (`results/verification.json`, 2026-12-
 
 - **Signal**: ONTZ SCM3 64M 56,092,001 B beats FLAC -8 59,259,707 B (-5.3%) on raw int16 samples.
 - **POD5**: ONTZ 64M beats VBZ and FLAC on chrom (229,329,414 vs 244,780,185 / 242,558,776 B) and
-  plasmid (511,722,541 vs 553,997,927 / 553,602,435 B). On HG002 POD5 ONTZ falls back to verbatim
-  storage (480,002,959 B, `store=6360 signal=1`) because VBZ re-encode is not byte-identical to
-  pod5 0.3.48; FLAC 474,217,583 B < VBZ 478,084,019 B < ONTZ 480,002,959 B.
-- **FASTQ**: gm SPRING 85,078,528 < FQZ4 85,626,905 < FQZ1 87,700,166 < CoLoRd 90,024,180 B;
+  plasmid (511,722,541 vs 553,997,927 / 553,602,435 B). On HG002 POD5 the earlier verbatim
+  fallback (480,002,959 B) is superseded by legacy zstd 1.5.0 VBZ recompression: ONTZ SCM3
+  449,754,503 B at 8M / 447,939,273 B at 64M (byte-exact; FLAC 474,217,583 B < VBZ 478,084,019 B).
+- **FASTQ**: gm FQZ9 77,103,847 < SPRING 85,078,528 < FQZ4 v2 64M 85,626,905 < FQZ1 87,700,166 <
+  CoLoRd 90,024,180 B (historical FQZ4 v1 81,940,062 B is decode-only);
   zymo FQZ5 168,120,059 < CoLoRd 183,765,579 < SPRING 207,489,536 B (SPRING FAIL: header `@`
   corruption, genuine lossless violation); 16S FQZ5 304,824,907 < CoLoRd 310,677,624 < SPRING
   348,765,696 B.
@@ -156,7 +161,8 @@ bytes + round-trip integrity. Final state (`results/verification.json`, 2026-12-
   109,343,579 < CRAM L9 8T 109,754,475 < ONTZ bam 109,754,801 < CRAM L9 1T 109,816,431 B;
   normal CRAM v3.0 47,831,714 < CRAM L9 1T 48,047,054 < ONTZ bam 48,523,856 B; TB CRAM L9
   68,738,570 < ONTZ bam 72,148,027 B. CRAM L9 scales 3.9x enc / 7.8x dec at 8T on tumor.
-- **VCF/BED**: VCF ONTZ 28,733,103 vs zstd-19 66,491,739 vs bgzip 90,302,885 B; BED giab zstd-19
+- **VCF/BED**: VCF3 ONTZ 21,033,368 B (VCF1 historical 28,733,103/28,733,704 B) vs zstd-19
+  66,491,739 vs bgzip 90,302,885 B; BED giab zstd-19
   31,688,298 B; trf zstd-22 1,668,686 B; pileup zstd-19 38,688,528 B; hg002 zstd-19 2,396,140 B.
 - **FAST5/SLOW5/BLOW5**: PAF slow5tools f2s zstd+svb-zd 97,463,774 < svb-zd 97,491,274 <
   zlib+svb-zd 103,360,059 B; chrom f2s ex-zd 239,598,232 < svb-zd 245,909,207 < zlib 248,059,279 <
