@@ -23,7 +23,7 @@ main `718cb91`: `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-
 table are in
 [docs/BENCHMARKS.md#final-build-provenance](docs/BENCHMARKS.md#final-build-provenance).
 
-**Integrated landing (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):** `build/ontzip` **11,547,859 B** sha256 `712ef227…`; `build/ontzip-linux` **11,660,592 B** static x86-64 ELF sha256 `0ef2c2fe…`; `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4) and VCF4 GIAB 20,601,834 B (-2.052% vs VCF3) both verified.
+**Integrated landing (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 on `2cb9563`, 2026-12-29):** `build/ontzip` **11,581,427 B** sha256 `7cd19a29…`; `build/ontzip-linux` **11,639,248 B** static x86-64 ELF sha256 `d6219ce9…`; `blood check` ok, `blood lint` 0 findings, `blood test` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4), VCF4 GIAB 20,601,834 B (-2.052% vs VCF3), FQZ10 gm 76,417,107 B, and ONTC v2 archive 1,724,511,114 B on base `718cb91` (BAMZ v4/VCF3/FQZ9; re-creation on main's BAMZ v5/VCF4/FQZ10 will be smaller) all verified.
 
 ## Strongest results
 
@@ -366,7 +366,7 @@ Parquet+zstd) are documented with exact commands in
 
 ## Status and limitations
 
-- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 268/268,
+- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 272/272,
   `selftest` 34/34; legacy payload conformance **48/48 fixtures** (13 legacy decode-only, 35
   current; byte-exact 1T/4T decode, `info`, `verify`, registry status); conformance
   **64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped** on
@@ -547,7 +547,7 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   FASTQ -> SF/FQZ9 when a model is set, CRAM->raw, generic gzip/BGZF->auto); ONTC stays v1
   and old archives remain readable. The representative 16-member archive is **1,724,511,114 B**
   (`678a5f92…`), -2.802% vs the 1,774,225,934 B baseline and 14,230,301 B under the -2.0%
-  target. Extraction verifies SHA-256 and sizes; BAM members
+  target. (Measurement was on base `718cb91` with BAMZ v4/VCF3/FQZ9; main's BAMZ v5/VCF4/FQZ10 will further reduce containers when re-created.) Extraction verifies SHA-256 and sizes; BAM members
   materialize only the contigs named in the BAM header that exist in the reference. ONTZ and gzip-recipe members reject
   `corpus range` (`Unsupported`); raw, BGZF-recipe, and FASTA-recipe members support chunk-level
   range extraction. BGZF recipes use vendored libdeflate 1.27 (levels 6/7) + zlib (6/9); blocks matching

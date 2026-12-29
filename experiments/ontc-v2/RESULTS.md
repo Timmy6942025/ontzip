@@ -321,5 +321,16 @@ byte-identical to the 09:48 build (`8f0cdb1a…`).
 - `docs/PLATFORM.md`, `docs/SPEC.md`, `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`,
   `README.md`, `experiments/ontc-v2/RESULTS.md` (documentation)
 
+**Landing rebase note:** ONTC v2 was rebased onto main `2cb9563` (Wave 6A FQZ10 + Wave 6B
+BAMZ v5 + Wave 6C VCF4) and gated there: `blood check` ok, `blood lint` 0 findings, `blood
+test --timeout 120` **272/272**, corpus tests 10/10, `selftest` 34/34, `make linux` ok;
+rebased binaries `build/ontzip` 11,581,427 B sha256
+`7cd19a29fc32be102804cde286bf01904a0dbbfaf546f29873ac4d911f0823f7`, `build/ontzip-linux`
+11,639,248 B static x86-64 ELF sha256
+`d6219ce9039ad14efcf0d1364df7ae6aef80c940585b5b34d4f72770ff7ad97f`. The archive
+measurement above (1,724,511,114 B `678a5f92…`) was made on base `718cb91` (BAMZ v4 / VCF3 /
+FQZ9 containers); main's BAMZ v5 / VCF4 / FQZ10 writers will produce a smaller archive when
+the manifest is re-created on main (not re-measured in this landing).
+
 Final archive evidence lived at `/tmp/w6e/ontc_v2.ontc` (sha256 `678a5f92…`); temp archives
 and scratch were cleaned after verification. The `corpora` symlink is not committed.

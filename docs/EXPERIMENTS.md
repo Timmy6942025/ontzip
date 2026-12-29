@@ -3457,10 +3457,22 @@ the same 16 members, `--threads 12`, default blocks/level:
   Per-member extraction 16/16 matched originals in 1121.7 s wall (4 workers x 4T, load ~50).
   Full details: `experiments/ontc-v2/RESULTS.md`.
 
-**Tests and gates.** `tests/corpus_tests.blood` 10/10; `blood check` ok; `blood lint` 0
-findings; `blood test --timeout 120` **269/269**; `blood build -o build/ontzip` ok
-(`build/ontzip` 10,226,259 B sha256 `8f0cdb1a617d1045958ec8e821df653678ce865bc2a59a518237746e440d7421`); `./build/ontzip selftest` **34/34**; `make linux` ok
-(`build/ontzip-linux` 10,297,872 B static x86-64 ELF sha256 `e66515652efb1d8b261cbe8ce5bba3e74fc909e915d6baf6f8a3984fd64ef80c`; runtime on x86-64 Linux unverified locally).
-Docs updated: `docs/USAGE.md`, `docs/PLATFORM.md` §22, `docs/SPEC.md` item 97 + summary row,
+**Tests and gates.** `tests/corpus_tests.blood` 10/10. Standalone Wave 6E build (base
+`718cb91`): `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120` **269/269**;
+`blood build -o build/ontzip` ok (`build/ontzip` 10,226,259 B sha256
+`8f0cdb1a617d1045958ec8e821df653678ce865bc2a59a518237746e440d7421`); `./build/ontzip selftest`
+**34/34**; `make linux` ok (`build/ontzip-linux` 10,297,872 B static x86-64 ELF sha256
+`e66515652efb1d8b261cbe8ce5bba3e74fc909e915d6baf6f8a3984fd64ef80c`; runtime on x86-64 Linux
+unverified locally). Rebased onto main `2cb9563` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4) for landing:
+gates on the rebased build: `blood check` ok, `blood lint` 0 findings, `blood test --timeout
+120` **272/272**, `blood build -o build/ontzip` ok, `./build/ontzip selftest` **34/34**,
+`make linux` ok; final binaries `build/ontzip` **11,581,427 B** sha256
+`7cd19a29fc32be102804cde286bf01904a0dbbfaf546f29873ac4d911f0823f7` and `build/ontzip-linux`
+**11,639,248 B** static x86-64 ELF sha256
+`d6219ce9039ad14efcf0d1364df7ae6aef80c940585b5b34d4f72770ff7ad97f`. The 1,724,511,114 B
+archive measurement above was made on base `718cb91` (BAMZ v4 / VCF3 / FQZ9 containers);
+main's current BAMZ v5 / VCF4 / FQZ10 writers further reduce those containers when the
+manifest is re-created on main (not re-measured in this landing).
+Docs updated: `docs/USAGE.md`, `docs/PLATFORM.md` §22, `docs/SPEC.md` item 98 + summary row,
 `docs/BENCHMARKS.md` Wave 6E + provenance row, `docs/EXPERIMENTS.md`, `README.md`,
 `experiments/ontc-v2/RESULTS.md`.

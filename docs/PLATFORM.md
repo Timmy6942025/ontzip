@@ -1490,6 +1490,18 @@ header/state. BAM2 multi-block bench-recovery on a 733-block container: 10/10 ve
   recipe detection and peaks at 4.55 GB RSS with SF fast64; the SF v3 plasmid container is
   not in the representative archive; timings were measured under concurrent crew load and
   are pessimistic.
-- **Tests and gates:** `tests/corpus_tests.blood` 10 tests; full `blood test` 269/269;
-  `blood check` ok, `blood lint` 0 findings; `build/ontzip` 10,226,259 B sha256 `8f0cdb1a617d1045958ec8e821df653678ce865bc2a59a518237746e440d7421`;
-  `build/ontzip-linux` 10,297,872 B static x86-64 ELF sha256 `e66515652efb1d8b261cbe8ce5bba3e74fc909e915d6baf6f8a3984fd64ef80c`; selftest 34/34; make linux ok.
+- **Tests and gates:** `tests/corpus_tests.blood` 10 tests; standalone Wave 6E build (base
+  `718cb91`): full `blood test` 269/269; `build/ontzip` 10,226,259 B sha256
+  `8f0cdb1a617d1045958ec8e821df653678ce865bc2a59a518237746e440d7421`; `build/ontzip-linux`
+  10,297,872 B static x86-64 ELF sha256
+  `e66515652efb1d8b261cbe8ce5bba3e74fc909e915d6baf6f8a3984fd64ef80c`; selftest 34/34; make
+  linux ok. Rebased onto main `2cb9563` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4) for landing:
+gates on the rebased build: `blood check` ok, `blood lint` 0 findings, `blood test --timeout
+120` **272/272**, `blood build -o build/ontzip` ok, `./build/ontzip selftest` **34/34**,
+`make linux` ok; final binaries `build/ontzip` **11,581,427 B** sha256
+`7cd19a29fc32be102804cde286bf01904a0dbbfaf546f29873ac4d911f0823f7` and `build/ontzip-linux`
+**11,639,248 B** static x86-64 ELF sha256
+`d6219ce9039ad14efcf0d1364df7ae6aef80c940585b5b34d4f72770ff7ad97f`. The 1,724,511,114 B
+archive measurement above was made on base `718cb91` (BAMZ v4 / VCF3 / FQZ9 containers);
+main's current BAMZ v5 / VCF4 / FQZ10 writers further reduce those containers when the
+manifest is re-created on main (not re-measured in this landing).
