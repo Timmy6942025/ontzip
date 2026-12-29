@@ -10,11 +10,23 @@
 #ifdef __ARM_NEON
 #include <arm_neon.h>
 #endif
+#if defined(__aarch64__)
+#include <arm_sme.h>
+#endif
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#elif defined(__linux__)
+#include <sys/auxv.h>
+#ifndef HWCAP2_SME
+#define HWCAP2_SME (1UL << 23)
+#endif
+#endif
 
-typedef struct { uint8_t *p; size_t len, cap; } Buf;
-static inline void buf_init(Buf *b, size_t cap) { size_t c = cap ? cap : 16; b->p = (uint8_t*)malloc(c); if (!b->p) c = 0; b->len = 0; b->cap = c; }
-static inline void buf_free(Buf *b) { free(b->p); b->p = NULL; b->len = b->cap = 0; }
+typedef struct { uint8_t *p; size_t len, cap; int fixed; } Buf;
+static inline void buf_init(Buf *b, size_t cap) { size_t c = cap ? cap : 16; b->p = (uint8_t*)malloc(c); if (!b->p) c = 0; b->len = 0; b->cap = c; b->fixed = 0; }
+static inline void buf_free(Buf *b) { free(b->p); b->p = NULL; b->len = b->cap = 0; b->fixed = 0; }
 static inline void buf_reserve(Buf *b, size_t need) {
+    if (b->fixed) { if (b->len > b->cap || need > b->cap - b->len) b->len = b->cap + 1; return; }
     if (need > b->cap - b->len) {
         size_t want = b->len + need;
         size_t nc = b->cap ? b->cap * 2 : 16;
@@ -24,8 +36,8 @@ static inline void buf_reserve(Buf *b, size_t need) {
         b->p = np; b->cap = nc;
     }
 }
-static inline void buf_put(Buf *b, uint8_t v) { buf_reserve(b, 1); b->p[b->len++] = v; }
-static inline void buf_putn(Buf *b, const void *src, size_t n) { if (!n) return; buf_reserve(b, n); memcpy(b->p + b->len, src, n); b->len += n; }
+static inline void buf_put(Buf *b, uint8_t v) { buf_reserve(b, 1); if (b->len >= b->cap) { b->len = b->cap + 1; return; } b->p[b->len++] = v; }
+static inline void buf_putn(Buf *b, const void *src, size_t n) { if (!n) return; buf_reserve(b, n); if (b->len > b->cap || n > b->cap - b->len) { b->len = b->cap + 1; return; } memcpy(b->p + b->len, src, n); b->len += n; }
 static inline void buf_put_u16(Buf *b, uint16_t v) { buf_put(b, v & 255); buf_put(b, v >> 8); }
 static inline void buf_put_u32(Buf *b, uint32_t v) { buf_put(b, v & 255); buf_put(b, (v >> 8) & 255); buf_put(b, (v >> 16) & 255); buf_put(b, (v >> 24) & 255); }
 static inline void buf_put_u64(Buf *b, uint64_t v) { buf_put_u32(b, (uint32_t)v); buf_put_u32(b, (uint32_t)(v >> 32)); }
@@ -186,7 +198,41 @@ typedef struct {
     float *gmean5, *gmean7, *gm3, *gmbh;
     int g5len, g7len, gm3len, gmbhlen;
     uint32_t exp_table[4096];
+    int8_t *W0_sme, *W1_sme, *Wout_sme;
+    int sme_ok;
 } Model;
+
+static int bamz2_has_sme(void) {
+    static int cached = -1;
+    if (cached >= 0) return cached;
+    int v = 0;
+#if defined(__aarch64__) && defined(__APPLE__)
+    int val = 0; size_t len = sizeof(val);
+    if (sysctlbyname("hw.optional.arm.FEAT_SME", &val, &len, NULL, 0) == 0 && val != 0) v = 1;
+#elif defined(__aarch64__) && defined(__linux__)
+    unsigned long hw = getauxval(AT_HWCAP2);
+#ifdef HWCAP2_SME
+    if (hw & HWCAP2_SME) v = 1;
+#endif
+#endif
+    cached = v;
+    return v;
+}
+
+static void repack_sme(const int8_t *W, int H, int K, int8_t *out) {
+    int R = (H + 15) / 16;
+    int KB = K / 4;
+    for (int rb = 0; rb < R; rb++) {
+        for (int kb = 0; kb < KB; kb++) {
+            int8_t *dst = out + ((size_t)rb * KB + kb) * 64;
+            for (int i = 0; i < 16; i++) {
+                int row = rb * 16 + i;
+                if (row < H) memcpy(dst + i * 4, W + (size_t)row * K + kb * 4, 4);
+                else memset(dst + i * 4, 0, 4);
+            }
+        }
+    }
+}
 
 static inline int mr_read(const uint8_t **p, size_t *left, void *dst, size_t n) {
     if (*left < n) return 0; memcpy(dst, *p, n); *p += n; *left -= n; return 1;
@@ -215,19 +261,19 @@ static int model_load(Model *m, const uint8_t *buf, size_t len) {
     uint32_t lh[2];
     if (!mr_read(&p, &left, lh, 8) || (int)lh[0] != m->H1 || (int)lh[1] != m->Dpad) return 0;
     m->W0 = (int8_t*)malloc((size_t)m->H1 * m->Dpad);
-    m->s_W0 = (float*)malloc(4 * m->H1); m->b0 = (float*)malloc(4 * m->H1);
+    m->s_W0 = (float*)calloc((size_t)m->H1pad + 16, 4); m->b0 = (float*)calloc((size_t)m->H1pad + 16, 4);
     if (!mr_read(&p, &left, m->W0, (size_t)m->H1 * m->Dpad) || !mr_read(&p, &left, m->s_W0, 4 * m->H1) || !mr_read(&p, &left, m->b0, 4 * m->H1)) return 0;
     if (m->H2 > 0) {
         if (!mr_read(&p, &left, lh, 8) || (int)lh[0] != m->H2 || (int)lh[1] != m->H1pad) return 0;
         m->W1 = (int8_t*)malloc((size_t)m->H2 * m->H1pad);
-        m->s_W1 = (float*)malloc(4 * m->H2); m->b1 = (float*)malloc(4 * m->H2);
+        m->s_W1 = (float*)calloc((size_t)m->H2pad + 16, 4); m->b1 = (float*)calloc((size_t)m->H2pad + 16, 4);
         if (!mr_read(&p, &left, m->W1, (size_t)m->H2 * m->H1pad) || !mr_read(&p, &left, m->s_W1, 4 * m->H2) || !mr_read(&p, &left, m->b1, 4 * m->H2)) return 0;
     }
     if (!mr_read(&p, &left, lh, 8)) return 0;
     int hlastpad = m->H2 > 0 ? m->H2pad : m->H1pad;
     if ((int)lh[0] != m->nout || (int)lh[1] != hlastpad) return 0;
     m->Wout = (int8_t*)malloc((size_t)m->nout * hlastpad);
-    m->s_Wout = (float*)malloc(4 * m->nout); m->bout = (float*)malloc(4 * m->nout);
+    m->s_Wout = (float*)calloc((size_t)m->nout + 16, 4); m->bout = (float*)calloc((size_t)m->nout + 16, 4);
     if (!mr_read(&p, &left, m->Wout, (size_t)m->nout * hlastpad) || !mr_read(&p, &left, m->s_Wout, 4 * m->nout) || !mr_read(&p, &left, m->bout, 4 * m->nout)) return 0;
     uint32_t gl;
     if (!mr_read(&p, &left, &gl, 4)) return 0; m->g5len = gl; m->gmean5 = (float*)malloc(4 * gl); if (!mr_read(&p, &left, m->gmean5, 4 * gl)) return 0;
@@ -235,12 +281,29 @@ static int model_load(Model *m, const uint8_t *buf, size_t len) {
     if (!mr_read(&p, &left, &gl, 4)) return 0; m->gm3len = gl; m->gm3 = (float*)malloc(4 * gl); if (!mr_read(&p, &left, m->gm3, 4 * gl)) return 0;
     if (!mr_read(&p, &left, &gl, 4)) return 0; m->gmbhlen = gl; m->gmbh = (float*)malloc(4 * gl); if (!mr_read(&p, &left, m->gmbh, 4 * gl)) return 0;
     for (int d = 0; d < 4096; d++) { double v = exp(-(double)d / 256.0) * 65536.0; m->exp_table[d] = (uint32_t)(v + 0.5); }
+    m->W0_sme = NULL; m->W1_sme = NULL; m->Wout_sme = NULL; m->sme_ok = 0;
+    if (bamz2_has_sme()) {
+        int wout_rows = (m->nout + 15) & ~15;
+        m->W0_sme = (int8_t*)malloc((size_t)m->H1pad * m->Dpad);
+        m->W1_sme = (int8_t*)malloc((size_t)m->H2pad * m->H1pad);
+        m->Wout_sme = (int8_t*)malloc((size_t)wout_rows * hlastpad);
+        if (m->W0_sme && m->W1_sme && m->Wout_sme) {
+            repack_sme(m->W0, m->H1, m->Dpad, m->W0_sme);
+            repack_sme(m->W1, m->H2, m->H1pad, m->W1_sme);
+            repack_sme(m->Wout, m->nout, hlastpad, m->Wout_sme);
+            m->sme_ok = 1;
+        } else {
+            free(m->W0_sme); free(m->W1_sme); free(m->Wout_sme);
+            m->W0_sme = NULL; m->W1_sme = NULL; m->Wout_sme = NULL;
+        }
+    }
     return 1;
 }
 static void model_free(Model *m) {
     free(m->E_scale); free(m->E_buf); free(m->W0); free(m->s_W0); free(m->b0);
     free(m->W1); free(m->s_W1); free(m->b1); free(m->Wout); free(m->s_Wout); free(m->bout);
     free(m->gmean5); free(m->gmean7); free(m->gm3); free(m->gmbh);
+    free(m->W0_sme); free(m->W1_sme); free(m->Wout_sme);
 }
 
 static inline int32_t dot_i8(const int8_t *a, const int8_t *b, int n) {
@@ -408,5 +471,237 @@ static inline void logits_to_freq(const Model *m, const float *logits, uint32_t 
         }
     }
     uint32_t c = 0; for (int k = 0; k < n; k++) { cum[k] = c; c += freq[k]; }
+}
+
+#if defined(__aarch64__)
+__attribute__((target("sme"))) __arm_new("za") __attribute__((noinline))
+static void sme_gemm_relu_stream(const int8_t *Wp, const int8_t *B, int H, int K, int C,
+                                 const float *sW, const float *b, float inv_h, int8_t *out, int out_stride) __arm_streaming {
+    svbool_t pg8 = svptrue_b8();
+    svbool_t pg32 = svptrue_b32();
+    svbool_t pg16 = svptrue_pat_b8(SV_VL16);
+    int R = (H + 15) / 16, KB = K / 4;
+    svfloat32_t zero = svdup_f32(0.0f), half = svdup_f32(0.5f), invv = svdup_f32(inv_h);
+    svint32_t v127 = svdup_s32(127);
+    for (int rb4 = 0; rb4 < R; rb4 += 4) {
+        svzero_za();
+        int nrb = (R - rb4 < 4) ? (R - rb4) : 4;
+        if (nrb == 4) {
+            const int8_t *p0 = Wp + (size_t)(rb4 + 0) * KB * 64;
+            const int8_t *p1 = Wp + (size_t)(rb4 + 1) * KB * 64;
+            const int8_t *p2 = Wp + (size_t)(rb4 + 2) * KB * 64;
+            const int8_t *p3 = Wp + (size_t)(rb4 + 3) * KB * 64;
+            const int8_t *pb = B;
+            for (int kb = 0; kb < KB; kb++) {
+                svint8_t bv = svld1_s8(pg8, pb); pb += 64;
+                svint8_t a0 = svld1_s8(pg8, p0); p0 += 64;
+                svint8_t a1 = svld1_s8(pg8, p1); p1 += 64;
+                svint8_t a2 = svld1_s8(pg8, p2); p2 += 64;
+                svint8_t a3 = svld1_s8(pg8, p3); p3 += 64;
+                svmopa_za32_s8_m(0, pg8, pg8, a0, bv);
+                svmopa_za32_s8_m(1, pg8, pg8, a1, bv);
+                svmopa_za32_s8_m(2, pg8, pg8, a2, bv);
+                svmopa_za32_s8_m(3, pg8, pg8, a3, bv);
+            }
+        } else {
+            for (int kb = 0; kb < KB; kb++) {
+                svint8_t bv = svld1_s8(pg8, B + (size_t)kb * 64);
+                for (int t = 0; t < nrb; t++) {
+                    svint8_t av = svld1_s8(pg8, Wp + ((size_t)(rb4 + t) * KB + kb) * 64);
+                    switch (t) {
+                        case 0: svmopa_za32_s8_m(0, pg8, pg8, av, bv); break;
+                        case 1: svmopa_za32_s8_m(1, pg8, pg8, av, bv); break;
+                        case 2: svmopa_za32_s8_m(2, pg8, pg8, av, bv); break;
+                        default: svmopa_za32_s8_m(3, pg8, pg8, av, bv); break;
+                    }
+                }
+            }
+        }
+        for (int t = 0; t < nrb; t++) {
+            int row0 = (rb4 + t) * 16;
+            svfloat32_t sw = svld1_f32(pg32, sW + row0);
+            svfloat32_t bb = svld1_f32(pg32, b + row0);
+            for (int c = 0; c < C; c++) {
+                svint32_t acc;
+                switch (t) {
+                    case 0: acc = svread_ver_za32_s32_m(svdup_s32(0), pg32, 0, c); break;
+                    case 1: acc = svread_ver_za32_s32_m(svdup_s32(0), pg32, 1, c); break;
+                    case 2: acc = svread_ver_za32_s32_m(svdup_s32(0), pg32, 2, c); break;
+                    default: acc = svread_ver_za32_s32_m(svdup_s32(0), pg32, 3, c); break;
+                }
+                svfloat32_t f = svcvt_f32_s32_x(pg32, acc);
+                svfloat32_t z = svmla_f32_x(pg32, bb, f, sw);
+                z = svmax_f32_x(pg32, z, zero);
+                svfloat32_t q = svadd_f32_x(pg32, svmul_f32_x(pg32, z, invv), half);
+                svint32_t qi = svcvt_s32_f32_x(pg32, q);
+                qi = svmin_s32_x(pg32, qi, v127);
+                svint16_t h16 = svqxtnb_s32(qi);
+                svint8_t h8 = svqxtnb_s16(h16);
+                h8 = svuzp1_s8(h8, h8);
+                h8 = svuzp1_s8(h8, h8);
+                svst1_s8(pg16, out + (size_t)c * out_stride + row0, h8);
+            }
+        }
+    }
+}
+
+__attribute__((target("sme"))) __arm_new("za") __attribute__((noinline))
+static void sme_gemm_out_stream(const int8_t *Wp, const int8_t *B, int H, int K, int C,
+                                const float *sW, const float *b, float *out, int out_stride) __arm_streaming {
+    svbool_t pg8 = svptrue_b8();
+    svbool_t pg32 = svptrue_b32();
+    int R = (H + 15) / 16, KB = K / 4;
+    for (int rb4 = 0; rb4 < R; rb4 += 4) {
+        svzero_za();
+        int nrb = (R - rb4 < 4) ? (R - rb4) : 4;
+        if (nrb == 4) {
+            const int8_t *p0 = Wp + (size_t)(rb4 + 0) * KB * 64;
+            const int8_t *p1 = Wp + (size_t)(rb4 + 1) * KB * 64;
+            const int8_t *p2 = Wp + (size_t)(rb4 + 2) * KB * 64;
+            const int8_t *p3 = Wp + (size_t)(rb4 + 3) * KB * 64;
+            const int8_t *pb = B;
+            for (int kb = 0; kb < KB; kb++) {
+                svint8_t bv = svld1_s8(pg8, pb); pb += 64;
+                svint8_t a0 = svld1_s8(pg8, p0); p0 += 64;
+                svint8_t a1 = svld1_s8(pg8, p1); p1 += 64;
+                svint8_t a2 = svld1_s8(pg8, p2); p2 += 64;
+                svint8_t a3 = svld1_s8(pg8, p3); p3 += 64;
+                svmopa_za32_s8_m(0, pg8, pg8, a0, bv);
+                svmopa_za32_s8_m(1, pg8, pg8, a1, bv);
+                svmopa_za32_s8_m(2, pg8, pg8, a2, bv);
+                svmopa_za32_s8_m(3, pg8, pg8, a3, bv);
+            }
+        } else {
+            for (int kb = 0; kb < KB; kb++) {
+                svint8_t bv = svld1_s8(pg8, B + (size_t)kb * 64);
+                for (int t = 0; t < nrb; t++) {
+                    svint8_t av = svld1_s8(pg8, Wp + ((size_t)(rb4 + t) * KB + kb) * 64);
+                    switch (t) {
+                        case 0: svmopa_za32_s8_m(0, pg8, pg8, av, bv); break;
+                        case 1: svmopa_za32_s8_m(1, pg8, pg8, av, bv); break;
+                        case 2: svmopa_za32_s8_m(2, pg8, pg8, av, bv); break;
+                        default: svmopa_za32_s8_m(3, pg8, pg8, av, bv); break;
+                    }
+                }
+            }
+        }
+        for (int t = 0; t < nrb; t++) {
+            int row0 = (rb4 + t) * 16;
+            if (row0 >= H) break;
+            svfloat32_t sw = svld1_f32(pg32, sW + row0);
+            svfloat32_t bb = svld1_f32(pg32, b + row0);
+            for (int c = 0; c < C; c++) {
+                svint32_t acc;
+                switch (t) {
+                    case 0: acc = svread_ver_za32_s32_m(svdup_s32(0), pg32, 0, c); break;
+                    case 1: acc = svread_ver_za32_s32_m(svdup_s32(0), pg32, 1, c); break;
+                    case 2: acc = svread_ver_za32_s32_m(svdup_s32(0), pg32, 2, c); break;
+                    default: acc = svread_ver_za32_s32_m(svdup_s32(0), pg32, 3, c); break;
+                }
+                svfloat32_t f = svcvt_f32_s32_x(pg32, acc);
+                svfloat32_t z = svmla_f32_x(pg32, bb, f, sw);
+                svst1_f32(pg32, out + (size_t)c * out_stride + row0, z);
+            }
+        }
+    }
+}
+
+__attribute__((target("sme"))) __attribute__((noinline))
+static void sme_gemm_relu(const int8_t *Wp, const int8_t *B, int H, int K, int C,
+                          const float *sW, const float *b, float inv_h, int8_t *out, int out_stride) {
+    sme_gemm_relu_stream(Wp, B, H, K, C, sW, b, inv_h, out, out_stride);
+}
+__attribute__((target("sme"))) __attribute__((noinline))
+static void sme_gemm_out(const int8_t *Wp, const int8_t *B, int H, int K, int C,
+                         const float *sW, const float *b, float *out, int out_stride) {
+    sme_gemm_out_stream(Wp, B, H, K, C, sW, b, out, out_stride);
+}
+#endif
+
+typedef struct {
+    int8_t *B;
+    int8_t *xbuf;
+    int8_t *h1;
+    int8_t *h2;
+    float *logits;
+    int maxC;
+    int maxK;
+} SmeWork;
+
+static void sme_work_free(SmeWork *w) {
+    free(w->B); free(w->xbuf); free(w->h1); free(w->h2); free(w->logits);
+    memset(w, 0, sizeof(*w));
+}
+static int sme_work_init(SmeWork *w, const Model *m, int maxC) {
+    memset(w, 0, sizeof(*w));
+    w->maxC = maxC;
+    int maxK = m->H1pad > m->Dpad ? m->H1pad : m->Dpad;
+    w->maxK = maxK;
+    size_t bsz = (size_t)(maxK / 4) * 64;
+    size_t h1sz = ((size_t)maxC * m->H1pad + 64 + 63) & ~(size_t)63;
+    size_t h2sz = ((size_t)maxC * m->H2pad + 64 + 63) & ~(size_t)63;
+    size_t lsz = ((size_t)maxC * 96 * sizeof(float) + 64 + 63) & ~(size_t)63;
+    w->B = (int8_t*)aligned_alloc(64, bsz ? bsz : 64);
+    w->xbuf = (int8_t*)malloc((size_t)m->Dpad + 16);
+    w->h1 = (int8_t*)aligned_alloc(64, h1sz);
+    w->h2 = (int8_t*)aligned_alloc(64, h2sz);
+    w->logits = (float*)aligned_alloc(64, lsz);
+    if (!w->B || !w->xbuf || !w->h1 || !w->h2 || !w->logits) { sme_work_free(w); return 0; }
+    memset(w->B, 0, bsz);
+    return 1;
+}
+
+static inline void sme_pack_b(int8_t *B, const int8_t *src, int K, int C, int src_stride) {
+    int KB = K / 4;
+    if (C == 1) {
+        const uint32_t *s0 = (const uint32_t*)src;
+        for (int kb = 0; kb < KB; kb++) *(uint32_t*)(B + (size_t)kb * 64) = s0[kb];
+    } else if (C == 2) {
+        const uint32_t *s0 = (const uint32_t*)src, *s1 = (const uint32_t*)(src + src_stride);
+        for (int kb = 0; kb < KB; kb++) *(uint64_t*)(B + (size_t)kb * 64) = (uint64_t)s0[kb] | ((uint64_t)s1[kb] << 32);
+    } else if (C == 3) {
+        const uint32_t *s0 = (const uint32_t*)src, *s1 = (const uint32_t*)(src + src_stride), *s2 = (const uint32_t*)(src + 2 * src_stride);
+        for (int kb = 0; kb < KB; kb++) { uint32_t *d = (uint32_t*)(B + (size_t)kb * 64); d[0] = s0[kb]; d[1] = s1[kb]; d[2] = s2[kb]; }
+    } else if (C == 4) {
+        const uint32_t *s0 = (const uint32_t*)src, *s1 = (const uint32_t*)(src + src_stride), *s2 = (const uint32_t*)(src + 2 * src_stride), *s3 = (const uint32_t*)(src + 3 * src_stride);
+        for (int kb = 0; kb < KB; kb++) { uint64_t *d = (uint64_t*)(B + (size_t)kb * 64); d[0] = (uint64_t)s0[kb] | ((uint64_t)s1[kb] << 32); d[1] = (uint64_t)s2[kb] | ((uint64_t)s3[kb] << 32); }
+    } else {
+        for (int kb = 0; kb < KB; kb++) {
+            int8_t *d = B + (size_t)kb * 64;
+            for (int c = 0; c < C; c++) memcpy(d + c * 4, src + (size_t)c * src_stride + kb * 4, 4);
+        }
+    }
+}
+static inline void sme_pf_b(int8_t *B, int K) {
+    for (int kb = 0; kb < K / 4; kb++) __builtin_prefetch(B + (size_t)kb * 64, 1, 0);
+}
+static void sme_model_forward_batch(const Model *m, const uint16_t *fv, int C, float *logits, int logits_stride, SmeWork *w) {
+#if defined(__aarch64__)
+    if (!m->sme_ok) return;
+    int hlastpad = m->H2 > 0 ? m->H2pad : m->H1pad;
+    for (int c = 0; c < C; c++) {
+        const uint16_t *f = fv + (size_t)c * BAMQ_NFEAT_MAX;
+        int8_t *x = w->xbuf;
+        for (int i = 0; i < m->nfeat; i++) {
+            const int8_t *src = m->E_buf + m->E_off[i] + (size_t)f[i] * m->dim[i];
+            uint64_t v; memcpy(&v, src, 8); memcpy(x, &v, 8);
+            x += m->dim[i];
+        }
+        int off = (int)(x - w->xbuf);
+        for (int i = off; i < m->Dpad; i++) w->xbuf[i] = 0;
+        for (int kb = 0; kb < m->Dpad / 4; kb++) {
+            memcpy(w->B + (size_t)kb * 64 + c * 4, w->xbuf + kb * 4, 4);
+        }
+    }
+    sme_gemm_relu(m->W0_sme, w->B, m->H1, m->Dpad, C, m->s_W0, m->b0, 1.0f / m->s_h1, w->h1, m->H1pad);
+    sme_pf_b(w->B, m->H1pad);
+    sme_pack_b(w->B, w->h1, m->H1pad, C, m->H1pad);
+    sme_gemm_relu(m->W1_sme, w->B, m->H2, m->H1pad, C, m->s_W1, m->b1, 1.0f / m->s_h2, w->h2, m->H2pad);
+    sme_pf_b(w->B, hlastpad);
+    sme_pack_b(w->B, w->h2, hlastpad, C, m->H2pad);
+    sme_gemm_out(m->Wout_sme, w->B, m->nout, hlastpad, C, m->s_Wout, m->bout, logits, logits_stride);
+#else
+    (void)m; (void)fv; (void)C; (void)logits; (void)logits_stride; (void)w;
+#endif
 }
 #endif

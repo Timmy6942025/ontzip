@@ -295,7 +295,7 @@ static int unpack_stream(const uint8_t *sec, size_t sec_len, size_t *pos, Buf *d
     if (*pos + comp > sec_len) return -1;
     if (method == 1) {
         buf_reserve(dst, raw); if (!dst->p) return -1; dst->len = raw;
-        if (ZSTD_decompress(dst->p, dst->cap, sec + *pos, comp) != raw) return -1;
+        if (ZSTD_decompress(dst->p, raw, sec + *pos, comp) != raw) return -1;
     } else if (method == 0) {
         if (comp != raw) return -1;
         dst->len = 0; buf_putn(dst, sec + *pos, raw);
@@ -1220,6 +1220,13 @@ static int qual_encode(const Model *m, const uint8_t *raw, const Rec *recs, int 
     uint8_t *s = NULL; uint8_t *refb = NULL, *aligned = NULL, *indel = NULL, *clip = NULL, *refhpv = NULL, *match = NULL;
     uint32_t capL = 0;
     uint16_t fv[BAMQ_NFEAT_MAX];
+    uint16_t *fvb = NULL; float *slogits = NULL; SmeWork sw; int sme_ready = 0;
+    if (m->sme_ok) {
+        fvb = (uint16_t*)calloc((size_t)16 * BAMQ_NFEAT_MAX, sizeof(uint16_t));
+        slogits = (float*)aligned_alloc(64, ((size_t)16 * 96 * sizeof(float) + 64 + 63) & ~(size_t)63);
+        if (fvb && slogits && sme_work_init(&sw, m, 16)) sme_ready = 1;
+        else { free(fvb); free(slogits); fvb = NULL; slogits = NULL; }
+    }
     for (int i = 0; i < n_recs; i++) {
         const Rec *r = &recs[i]; uint32_t L = r->l_seq; if (L == 0) continue;
         if (skip_qual[i]) continue;
@@ -1245,18 +1252,40 @@ static int qual_encode(const Model *m, const uint8_t *raw, const Rec *recs, int 
         int mapqb = r->mapq >> 4; if (mapqb > 3) mapqb = 3;
         QState st; qstate_init(&st, (int)L, s, m, flagb, mapqb, rmean_b, rstd_b);
         st.refb = refb; st.aligned = aligned; st.indel = indel; st.clip = clip; st.refhpv = refhpv; st.match = match;
-        for (uint32_t t = 0; t < L; t++) {
-            qstate_compute(&st, fv);
-            model_forward(m, fv, w.logits, &w);
-            logits_to_freq(m, w.logits, w.freq, w.cum);
-            uint8_t q = qb[t];
-            if (has_esc) {
-                uint8_t esc = q > 90 ? 1 : 0;
-                uint32_t ep = model_prob(esc_counts, 0, recip); benc_bit(&be, ep, esc); model_update(esc_counts, 0, esc, COUNT_LIMIT);
-                if (esc) { buf_put(out_esc, q); qstate_update(&st, q); continue; }
+        if (sme_ready) {
+            for (uint32_t t = 0; t < L; ) {
+                int n = (int)((L - t) < 16 ? (L - t) : 16);
+                for (int k = 0; k < n; k++) {
+                    qstate_compute(&st, fvb + (size_t)k * BAMQ_NFEAT_MAX);
+                    qstate_update(&st, qb[t + k]);
+                }
+                sme_model_forward_batch(m, fvb, n, slogits, 96, &sw);
+                for (int k = 0; k < n; k++) {
+                    logits_to_freq(m, slogits + (size_t)k * 96, w.freq, w.cum);
+                    uint8_t q = qb[t + k];
+                    if (has_esc) {
+                        uint8_t esc = q > 90 ? 1 : 0;
+                        uint32_t ep = model_prob(esc_counts, 0, recip); benc_bit(&be, ep, esc); model_update(esc_counts, 0, esc, COUNT_LIMIT);
+                        if (esc) { buf_put(out_esc, q); continue; }
+                    }
+                    fenc_freq(&fe, w.cum[q], w.freq[q], 65536);
+                }
+                t += (uint32_t)n;
             }
-            fenc_freq(&fe, w.cum[q], w.freq[q], 65536);
-            qstate_update(&st, q);
+        } else {
+            for (uint32_t t = 0; t < L; t++) {
+                qstate_compute(&st, fv);
+                model_forward(m, fv, w.logits, &w);
+                logits_to_freq(m, w.logits, w.freq, w.cum);
+                uint8_t q = qb[t];
+                if (has_esc) {
+                    uint8_t esc = q > 90 ? 1 : 0;
+                    uint32_t ep = model_prob(esc_counts, 0, recip); benc_bit(&be, ep, esc); model_update(esc_counts, 0, esc, COUNT_LIMIT);
+                    if (esc) { buf_put(out_esc, q); qstate_update(&st, q); continue; }
+                }
+                fenc_freq(&fe, w.cum[q], w.freq[q], 65536);
+                qstate_update(&st, q);
+            }
         }
     }
     fenc_finish(&fe);
@@ -1265,60 +1294,179 @@ static int qual_encode(const Model *m, const uint8_t *raw, const Rec *recs, int 
     *has_esc_out = has_esc;
     free(s); free(refb); free(aligned); free(indel); free(clip); free(refhpv); free(match);
     free(hq_counts); free(esc_counts); free(recip);
+    if (sme_ready) sme_work_free(&sw);
+    free(fvb); free(slogits);
     qwork_free(&w);
     return 0;
 }
 
-static int qual_decode(const Model *m, const uint8_t *freq_src, size_t freq_len, const uint8_t *bin_src, size_t bin_len,
-                       const uint8_t *esc_src, size_t esc_len, const uint8_t *stats_src, size_t stats_len, int has_esc,
-                       const Rec *recs, int n_recs, const uint32_t *cigs, const RefData *ref,
-                       const uint8_t *seq_nib, uint64_t seq_nib_len, const uint8_t *skip_qual, uint8_t *qual_out, uint64_t qual_total) {
-    QWork w; qwork_init(&w, m);
-    FDec fd; fdec_init(&fd, freq_src, freq_len);
-    BDec bd; bdec_init(&bd, bin_src, bin_len);
-    uint32_t *hq_counts = (uint32_t*)calloc(1, 4);
-    uint32_t *esc_counts = (uint32_t*)calloc(1, 4);
-    uint32_t *recip = b2_recip_table(COUNT_LIMIT);
-    uint8_t *s = NULL; uint8_t *refb = NULL, *aligned = NULL, *indel = NULL, *clip = NULL, *refhpv = NULL, *match = NULL;
-    uint32_t capL = 0; uint16_t fv[BAMQ_NFEAT_MAX];
-    uint64_t qpos = 0, spos = 0, epos = 0;
-    for (int i = 0; i < n_recs; i++) {
-        const Rec *r = &recs[i]; uint32_t L = r->l_seq; if (L == 0) continue;
-        if (skip_qual[i]) { qpos += L; continue; }
-        uint32_t hp = model_prob(hq_counts, 0, recip); uint8_t hb = bdec_bit(&bd, hp); model_update(hq_counts, 0, hb, COUNT_LIMIT);
-        if (!hb) { for (uint32_t t = 0; t < L; t++) qual_out[qpos++] = 0xFF; continue; }
-        if (spos + 2 > stats_len) return -1;
-        int rmean_b = stats_src[spos++], rstd_b = stats_src[spos++];
-        if (L > capL) {
-            capL = L + 1024;
-            s = (uint8_t*)realloc(s, capL); refb = (uint8_t*)realloc(refb, capL); aligned = (uint8_t*)realloc(aligned, capL);
-            indel = (uint8_t*)realloc(indel, capL); clip = (uint8_t*)realloc(clip, capL); refhpv = (uint8_t*)realloc(refhpv, capL); match = (uint8_t*)realloc(match, capL);
-        }
-        for (uint32_t t = 0; t < L; t++) { uint8_t nb = (t & 1) ? (seq_nib[r->seq_off + (t>>1)] & 15) : (seq_nib[r->seq_off + (t>>1)] >> 4); s[t] = b2_nib_code(nb); }
-        b2_align_read((int)L, s, cigs + r->cig_off, r->n_cig, r->ref_id, r->pos, ref, refb, aligned, indel, clip, refhpv, match);
-        int fb0 = (r->flag == 0 || r->flag == 16) ? 0 : ((r->flag == 256 || r->flag == 272) ? 1 : ((r->flag == 2048 || r->flag == 2064) ? 2 : 3));
-        int flagb = fb0 * 2 + ((r->flag & 16) ? 1 : 0);
-        int mapqb = r->mapq >> 4; if (mapqb > 3) mapqb = 3;
-        QState st; qstate_init(&st, (int)L, s, m, flagb, mapqb, rmean_b, rstd_b);
-        st.refb = refb; st.aligned = aligned; st.indel = indel; st.clip = clip; st.refhpv = refhpv; st.match = match;
-        for (uint32_t t = 0; t < L; t++) {
-            qstate_compute(&st, fv);
-            model_forward(m, fv, w.logits, &w);
-            logits_to_freq(m, w.logits, w.freq, w.cum);
-            uint8_t q;
-            if (has_esc) {
-                uint32_t ep = model_prob(esc_counts, 0, recip); uint8_t esc = bdec_bit(&bd, ep); model_update(esc_counts, 0, esc, COUNT_LIMIT);
-                if (esc) { if (epos >= esc_len) return -1; q = esc_src[epos++]; qual_out[qpos++] = q; qstate_update(&st, q); continue; }
+typedef struct {
+    const Model *m;
+    const uint8_t *freq_src; size_t freq_len;
+    const uint8_t *bin_src; size_t bin_len;
+    const uint8_t *esc_src; size_t esc_len;
+    const uint8_t *stats_src; size_t stats_len;
+    int has_esc;
+    const Rec *recs; int n_recs;
+    const uint32_t *cigs;
+    const RefData *ref;
+    const uint8_t *seq_nib; uint64_t seq_nib_len;
+    const uint8_t *skip_qual;
+    uint8_t *qual_out; uint64_t qual_total;
+    FDec fd; BDec bd;
+    uint32_t *hq_counts, *esc_counts, *recip;
+    uint8_t *s, *refb, *aligned, *indel, *clip, *refhpv, *match;
+    uint32_t capL;
+    uint64_t qpos, spos, epos;
+    int rec_i;
+    uint32_t t, L;
+    int active;
+    QState st;
+} QualJob;
+
+static int qual_job_init(QualJob *j, const Model *m, const uint8_t *freq_src, size_t freq_len, const uint8_t *bin_src, size_t bin_len,
+                         const uint8_t *esc_src, size_t esc_len, const uint8_t *stats_src, size_t stats_len, int has_esc,
+                         const Rec *recs, int n_recs, const uint32_t *cigs, const RefData *ref,
+                         const uint8_t *seq_nib, uint64_t seq_nib_len, const uint8_t *skip_qual, uint8_t *qual_out, uint64_t qual_total) {
+    memset(j, 0, sizeof(*j));
+    j->m = m; j->freq_src = freq_src; j->freq_len = freq_len; j->bin_src = bin_src; j->bin_len = bin_len;
+    j->esc_src = esc_src; j->esc_len = esc_len; j->stats_src = stats_src; j->stats_len = stats_len; j->has_esc = has_esc;
+    j->recs = recs; j->n_recs = n_recs; j->cigs = cigs; j->ref = ref;
+    j->seq_nib = seq_nib; j->seq_nib_len = seq_nib_len; j->skip_qual = skip_qual;
+    j->qual_out = qual_out; j->qual_total = qual_total;
+    fdec_init(&j->fd, freq_src, freq_len);
+    bdec_init(&j->bd, bin_src, bin_len);
+    j->hq_counts = (uint32_t*)calloc(1, 4);
+    j->esc_counts = (uint32_t*)calloc(1, 4);
+    j->recip = b2_recip_table(COUNT_LIMIT);
+    j->active = 1;
+    if (!j->hq_counts || !j->esc_counts || !j->recip) return -1;
+    return 0;
+}
+static void qual_job_free(QualJob *j) {
+    free(j->hq_counts); free(j->esc_counts); free(j->recip);
+    free(j->s); free(j->refb); free(j->aligned); free(j->indel); free(j->clip); free(j->refhpv); free(j->match);
+    memset(j, 0, sizeof(*j));
+}
+static int qual_job_prepare(QualJob *j, uint16_t *fv) {
+    for (;;) {
+        if (j->t >= j->L) {
+            if (j->L > 0) { j->rec_i++; j->L = 0; j->t = 0; }
+            if (j->rec_i >= j->n_recs) { j->active = 0; return 0; }
+            const Rec *r = &j->recs[j->rec_i];
+            j->qpos = r->qual_off;
+            uint32_t L = r->l_seq;
+            if (L == 0) { j->rec_i++; j->t = 0; j->L = 0; continue; }
+            if (j->skip_qual[j->rec_i]) { j->rec_i++; j->t = 0; j->L = 0; continue; }
+            uint32_t hp = model_prob(j->hq_counts, 0, j->recip);
+            uint8_t hb = bdec_bit(&j->bd, hp);
+            model_update(j->hq_counts, 0, hb, COUNT_LIMIT);
+            if (!hb) {
+                if (j->qpos + L > j->qual_total) return -1;
+                for (uint32_t t = 0; t < L; t++) j->qual_out[j->qpos++] = 0xFF;
+                j->rec_i++; j->t = 0; j->L = 0; continue;
             }
-            uint32_t sym = fdec_freq(&fd, 65536, w.cum, w.freq, m->nout);
-            if (sym >= 91) return -1;
-            q = (uint8_t)sym; qual_out[qpos++] = q; qstate_update(&st, q);
+            if (j->spos + 2 > j->stats_len) return -1;
+            int rmean_b = j->stats_src[j->spos++], rstd_b = j->stats_src[j->spos++];
+            if (L > j->capL) {
+                j->capL = L + 1024;
+                j->s = (uint8_t*)realloc(j->s, j->capL);
+                j->refb = (uint8_t*)realloc(j->refb, j->capL);
+                j->aligned = (uint8_t*)realloc(j->aligned, j->capL);
+                j->indel = (uint8_t*)realloc(j->indel, j->capL);
+                j->clip = (uint8_t*)realloc(j->clip, j->capL);
+                j->refhpv = (uint8_t*)realloc(j->refhpv, j->capL);
+                j->match = (uint8_t*)realloc(j->match, j->capL);
+                if (!j->s || !j->refb || !j->aligned || !j->indel || !j->clip || !j->refhpv || !j->match) return -1;
+            }
+            for (uint32_t t = 0; t < L; t++) {
+                uint8_t nb = (t & 1) ? (j->seq_nib[r->seq_off + (t >> 1)] & 15) : (j->seq_nib[r->seq_off + (t >> 1)] >> 4);
+                j->s[t] = b2_nib_code(nb);
+            }
+            b2_align_read((int)L, j->s, j->cigs + r->cig_off, r->n_cig, r->ref_id, r->pos, j->ref, j->refb, j->aligned, j->indel, j->clip, j->refhpv, j->match);
+            int fb0 = (r->flag == 0 || r->flag == 16) ? 0 : ((r->flag == 256 || r->flag == 272) ? 1 : ((r->flag == 2048 || r->flag == 2064) ? 2 : 3));
+            int flagb = fb0 * 2 + ((r->flag & 16) ? 1 : 0);
+            int mapqb = r->mapq >> 4; if (mapqb > 3) mapqb = 3;
+            qstate_init(&j->st, (int)L, j->s, j->m, flagb, mapqb, rmean_b, rstd_b);
+            j->st.refb = j->refb; j->st.aligned = j->aligned; j->st.indel = j->indel; j->st.clip = j->clip; j->st.refhpv = j->refhpv; j->st.match = j->match;
+            j->L = L; j->t = 0;
+        }
+        qstate_compute(&j->st, fv);
+        return 1;
+    }
+}
+static int qual_job_finish(QualJob *j, const uint32_t *freq, const uint32_t *cum) {
+    uint8_t q;
+    if (j->has_esc) {
+        uint32_t ep = model_prob(j->esc_counts, 0, j->recip);
+        uint8_t esc = bdec_bit(&j->bd, ep);
+        model_update(j->esc_counts, 0, esc, COUNT_LIMIT);
+        if (esc) {
+            if (j->epos >= j->esc_len) return -1;
+            q = j->esc_src[j->epos++];
+            if (j->qpos >= j->qual_total) return -1;
+            j->qual_out[j->qpos++] = q;
+            qstate_update(&j->st, q);
+            j->t++;
+            return 0;
         }
     }
-    if (fd.over || bd.over || epos != esc_len) return -1;
-    free(s); free(refb); free(aligned); free(indel); free(clip); free(refhpv); free(match);
-    free(hq_counts); free(esc_counts); free(recip); qwork_free(&w);
+    uint32_t sym = fdec_freq(&j->fd, 65536, cum, freq, j->m->nout);
+    if (sym >= 91) return -1;
+    q = (uint8_t)sym;
+    if (j->qpos >= j->qual_total) return -1;
+    j->qual_out[j->qpos++] = q;
+    qstate_update(&j->st, q);
+    j->t++;
     return 0;
+}
+static int qual_decode_one(QualJob *j, const Model *m) {
+    QWork w; qwork_init(&w, m);
+    uint16_t fv[BAMQ_NFEAT_MAX];
+    int rc = 0;
+    for (;;) {
+        int r = qual_job_prepare(j, fv);
+        if (r < 0) { rc = -1; break; }
+        if (r == 0) break;
+        model_forward(m, fv, w.logits, &w);
+        logits_to_freq(m, w.logits, w.freq, w.cum);
+        if (qual_job_finish(j, w.freq, w.cum) < 0) { rc = -1; break; }
+    }
+    if (rc == 0 && (j->fd.over || j->bd.over || j->epos != j->esc_len)) rc = -1;
+    qwork_free(&w);
+    return rc;
+}
+static int qual_decode_batch(const Model *m, QualJob **jobs, int C, SmeWork *sw) {
+    uint16_t *fv = (uint16_t*)calloc((size_t)C * BAMQ_NFEAT_MAX, sizeof(uint16_t));
+    float *logits = (float*)aligned_alloc(64, ((size_t)C * 96 * sizeof(float) + 64 + 63) & ~(size_t)63);
+    if (!fv || !logits) { free(fv); free(logits); return -1; }
+    uint32_t freq[BAMQ_NOUT], cum[BAMQ_NOUT];
+    int rc = 0;
+    for (;;) {
+        int active = 0;
+        for (int c = 0; c < C; c++) {
+            if (jobs[c]->active) {
+                int r = qual_job_prepare(jobs[c], fv + (size_t)c * BAMQ_NFEAT_MAX);
+                if (r < 0) { rc = -1; goto done; }
+                if (r == 0) jobs[c]->active = 0;
+                else active++;
+            }
+        }
+        if (!active) break;
+        sme_model_forward_batch(m, fv, C, logits, 96, sw);
+        for (int c = 0; c < C; c++) {
+            if (jobs[c]->active) {
+                logits_to_freq(m, logits + (size_t)c * 96, freq, cum);
+                if (qual_job_finish(jobs[c], freq, cum) < 0) { rc = -1; goto done; }
+            }
+        }
+    }
+    for (int c = 0; c < C; c++) {
+        if (jobs[c]->fd.over || jobs[c]->bd.over || jobs[c]->epos != jobs[c]->esc_len) { rc = -1; break; }
+    }
+done:
+    free(fv); free(logits);
+    return rc;
 }
 
 uint32_t g_sec_comp[N_SECTIONS]; uint32_t g_sec_raw[N_SECTIONS]; uint32_t g_sec_total[N_SECTIONS];
@@ -1667,19 +1815,82 @@ static int bamz2_encode_block_ex(const Model *m, const uint8_t *raw, size_t raw_
     return 0;
 }
 
+#define AUX_GLOBAL_METHOD 5
+static const int g_aux_secs[5] = { SEC_AUX_MM, SEC_AUX_MD, SEC_AUX_ML, SEC_AUX_REST, SEC_AUX_STRUCT };
+
+typedef struct {
+    uint32_t nblocks;
+    uint8_t *aux_blob[5]; size_t aux_total[5];
+    const uint8_t **aux_ptr[5]; uint32_t *aux_len[5];
+    DedupEnt *dedup_plan; int n_dedup;
+} BamzGlobal;
+
+static void free_global(BamzGlobal *g) {
+    for (int k = 0; k < 5; k++) { free(g->aux_blob[k]); free(g->aux_ptr[k]); free(g->aux_len[k]); }
+    free(g->dedup_plan);
+    memset(g, 0, sizeof(*g));
+}
+
 // ---------- decode block ----------
 static int bamz2_decode_block_global_payload(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base);
-static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base) {
-    if (comp_len >= 20 && memcmp(comp, "BAMZ", 4) == 0 && comp[4] == BAMZ2_VERSION && (comp[5] & PFLAG_GLOBAL)) return bamz2_decode_block_global_payload(m, comp, comp_len, ref, out, rec_base);
+typedef struct {
+    const Model *m;
+    const uint8_t *comp; size_t comp_len;
+    const RefData *ref;
+    Buf *out;
+    int rec_base;
+    Buf full;
+    uint8_t pflags;
+    int has_header, has_ref, has_esc;
+    const uint8_t *hdr_src; size_t hdr_clen, hdr_raw_len; uint8_t hdr_method;
+    uint16_t *ref_map; uint32_t n_map; uint64_t ref_hash;
+    RefData rview;
+    const RefData *rp;
+    uint8_t sec_method[N_SECTIONS]; uint32_t sec_raw[N_SECTIONS], sec_comp[N_SECTIONS]; size_t sec_off[N_SECTIONS]; const uint8_t *sec_ptr[N_SECTIONS];
+    Buf misc, meta, names_sec, seq_buf, qual_buf, aux_out;
+    Rec *recs; uint32_t *cigs;
+    uint32_t *aux_off_arr, *aux_len_arr;
+    uint8_t *names_blob; uint32_t *name_off; uint16_t *name_len;
+    uint8_t *seq_nib; uint8_t *qual; uint8_t *clip_buf; size_t clip_len;
+    uint32_t *bin_idx; uint16_t *bin_val; int n_bin;
+    uint32_t *pad_idx; uint8_t *pad_val; int n_pad;
+    const uint8_t *qual_esc; size_t n_esc;
+    const uint8_t *qual_stats; size_t n_qstats;
+    uint32_t *dedup_rec, *dedup_prim, *dedup_off; uint8_t *dedup_flags; int n_dedup;
+    uint8_t *is_dedup, *skip_qual;
+    uint64_t n_recs, raw_len, total_seq, total_seq_bytes;
+    uint32_t *recip;
+    QualJob qjob;
+} BlockDec;
+
+static void block_dec_free(BlockDec *bd) {
+    free(bd->recip); free(bd->ref_map); free(bd->recs); free(bd->cigs);
+    free(bd->aux_off_arr); free(bd->aux_len_arr); free(bd->clip_buf);
+    free(bd->dedup_rec); free(bd->dedup_prim); free(bd->dedup_off); free(bd->dedup_flags);
+    free(bd->is_dedup); free(bd->skip_qual);
+    free(bd->names_blob); free(bd->name_off); free(bd->name_len); free(bd->seq_nib); free(bd->qual);
+    free(bd->bin_idx); free(bd->bin_val); free(bd->pad_idx); free(bd->pad_val);
+    buf_free(&bd->misc); buf_free(&bd->meta); buf_free(&bd->names_sec); buf_free(&bd->seq_buf); buf_free(&bd->qual_buf); buf_free(&bd->aux_out);
+    buf_free(&bd->full);
+    qual_job_free(&bd->qjob);
+    memset(bd, 0, sizeof(*bd));
+}
+
+static int bamz2_decode_block_prepare(BlockDec *bd, const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base, const BamzGlobal *g, int bi) {
+    bd->m = m; bd->comp = comp; bd->comp_len = comp_len; bd->ref = ref; bd->out = out; bd->rec_base = rec_base;
     uint32_t *recip = b2_recip_table(COUNT_LIMIT);
+    bd->recip = recip;
+    if (!recip) return -1;
     if (comp_len < 20 || memcmp(comp, "BAMZ", 4) != 0 || comp[4] != BAMZ2_VERSION) return -1;
     uint8_t pflags = comp[5];
-    if (pflags & ~7) return -1;
-    if (rd_u16(comp, 6) != 0) return -1;
+    if (pflags & ~15) return -1;
+    if (!(pflags & 8) && rd_u16(comp, 6) != 0) return -1;
     uint64_t n_recs = rd_u32(comp, 8), raw_len = rd_u32(comp, 12);
     if (n_recs > raw_len / 32) return -1;
     if (rd_u16(comp, 16) != N_SECTIONS || rd_u16(comp, 18) != 0) return -1;
     int has_header = (pflags & 1) != 0, has_ref = (pflags & 2) != 0, has_esc = (pflags & 4) != 0;
+    bd->pflags = pflags; bd->has_header = has_header; bd->has_ref = has_ref; bd->has_esc = has_esc;
+    bd->n_recs = n_recs; bd->raw_len = raw_len;
     size_t pos = 20;
     const uint8_t *hdr_src = NULL; size_t hdr_clen = 0, hdr_raw_len = 0; uint8_t hdr_method = 0;
     if (has_header) {
@@ -1688,33 +1899,54 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
         if (pos + hdr_clen > comp_len) return -1;
         hdr_src = comp + pos; pos += hdr_clen;
     }
+    bd->hdr_src = hdr_src; bd->hdr_clen = hdr_clen; bd->hdr_raw_len = hdr_raw_len; bd->hdr_method = hdr_method;
     uint16_t *ref_map = NULL; uint32_t n_map = 0; uint64_t ref_hash = 0;
     if (has_ref) {
         if (pos + 12 > comp_len) return -1;
         ref_hash = rd_u64(comp, pos); n_map = rd_u32(comp, pos + 8); pos += 12;
         if (n_map > 1000000 || pos + (uint64_t)n_map * 2 > comp_len) return -1;
         ref_map = (uint16_t*)malloc(2 * (n_map + 1));
-        for (uint32_t i = 0; i < n_map; i++) { ref_map[i] = (uint16_t)rd_u16(comp, pos + i * 2); if (ref_map[i] != 0xFFFF && (!ref || ref_map[i] >= ref->n_ref)) { free(ref_map); return -1; } }
+        if (!ref_map) return -1;
+        bd->ref_map = ref_map;
+        for (uint32_t i = 0; i < n_map; i++) { ref_map[i] = (uint16_t)rd_u16(comp, pos + i * 2); if (ref_map[i] != 0xFFFF && (!ref || ref_map[i] >= ref->n_ref)) return -1; }
         pos += (uint64_t)n_map * 2;
-        if (!ref || ref->hash == 0 || ref->hash != ref_hash) { free(ref_map); return -1; }
+        if (!ref || ref->hash == 0 || ref->hash != ref_hash) return -1;
+    }
+    bd->n_map = n_map; bd->ref_hash = ref_hash;
+    if (pflags & 8) {
+        if (pos + 4 > comp_len) return -1;
+        uint32_t gl = rd_u32(comp, pos); pos += 4;
+        if (pos + gl > comp_len) return -1;
+        pos += gl;
     }
     if (pos + N_SECTIONS * 12 > comp_len) return -1;
-    uint8_t sec_method[N_SECTIONS]; uint32_t sec_raw[N_SECTIONS], sec_comp[N_SECTIONS]; size_t sec_off[N_SECTIONS];
+    uint8_t *sec_method = bd->sec_method; uint32_t *sec_raw = bd->sec_raw, *sec_comp = bd->sec_comp; size_t *sec_off = bd->sec_off;
     for (int j = 0; j < N_SECTIONS; j++) {
-        if (comp[pos] != j || rd_u16(comp, pos + 10) != 0) { free(ref_map); return -1; }
+        if (comp[pos] != j || rd_u16(comp, pos + 10) != 0) return -1;
         sec_method[j] = comp[pos + 1]; sec_raw[j] = rd_u32(comp, pos + 2); sec_comp[j] = rd_u32(comp, pos + 6); pos += 12;
     }
-    for (int j = 0; j < N_SECTIONS; j++) { if (pos + sec_comp[j] > comp_len) { free(ref_map); return -1; } sec_off[j] = pos; pos += sec_comp[j]; }
-    if (pos != comp_len) { free(ref_map); return -1; }
-    // build RefData view with decoded ref_map
-    RefData rview; memset(&rview, 0, sizeof(rview));
-    if (ref) { rview.seq = ref->seq; rview.seq_len = ref->seq_len; rview.seq_off = ref->seq_off; rview.seq_len_arr = ref->seq_len_arr; rview.n_ref = ref->n_ref; }
-    rview.ref_map = ref_map; rview.n_map = n_map; rview.hash = ref_hash;
-    const RefData *rp = has_ref ? &rview : NULL;
-    int rc = -1;
-    Buf misc, meta, names_sec, seq_buf, qual_buf, aux_out;
-    buf_init(&misc, 1024); buf_init(&meta, 4096); buf_init(&names_sec, 1024); buf_init(&seq_buf, 4096); buf_init(&qual_buf, 4096); buf_init(&aux_out, 4096);
-    Rec *recs = NULL; uint32_t *cigs = NULL; uint32_t *aux_off_arr = NULL, *aux_len_arr = NULL;
+    for (int j = 0; j < N_SECTIONS; j++) { if (pos + sec_comp[j] > comp_len) return -1; sec_off[j] = pos; pos += sec_comp[j]; }
+    if (pos != comp_len) return -1;
+    for (int j = 0; j < N_SECTIONS; j++) bd->sec_ptr[j] = comp + sec_off[j];
+    if (g) {
+        for (int k = 0; k < 5; k++) {
+            int j = g_aux_secs[k];
+            if (sec_method[j] == AUX_GLOBAL_METHOD) {
+                if (bi < 0 || (uint32_t)bi >= g->nblocks) return -1;
+                uint32_t l = g->aux_len[k][bi];
+                sec_method[j] = METHOD_AUX; sec_raw[j] = l; sec_comp[j] = l; bd->sec_ptr[j] = g->aux_ptr[k][bi];
+            }
+        }
+    }
+    RefData *rview = &bd->rview;
+    memset(rview, 0, sizeof(*rview));
+    if (ref) { rview->seq = ref->seq; rview->seq_len = ref->seq_len; rview->seq_off = ref->seq_off; rview->seq_len_arr = ref->seq_len_arr; rview->n_ref = ref->n_ref; }
+    rview->ref_map = ref_map; rview->n_map = n_map; rview->hash = ref_hash;
+    const RefData *rp = has_ref ? rview : NULL;
+    bd->rp = rp;
+    Buf *misc = &bd->misc, *meta = &bd->meta, *names_sec = &bd->names_sec, *seq_buf = &bd->seq_buf, *qual_buf = &bd->qual_buf, *aux_out = &bd->aux_out;
+    buf_init(misc, 1024); buf_init(meta, 4096); buf_init(names_sec, 1024); buf_init(seq_buf, 4096); buf_init(qual_buf, 4096); buf_init(aux_out, 4096);
+    Rec *recs = NULL; uint32_t *cigs = NULL;
     uint8_t *names_blob = NULL; uint32_t *name_off = NULL; uint16_t *name_len = NULL;
     uint8_t *seq_nib = NULL; uint8_t *qual = NULL; uint8_t *clip_buf = NULL; size_t clip_len = 0, clip_pos = 0;
     uint32_t *bin_idx = NULL; uint16_t *bin_val = NULL; int n_bin = 0;
@@ -1723,86 +1955,94 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
     const uint8_t *qual_stats = NULL; size_t n_qstats = 0;
     uint32_t *dedup_rec = NULL, *dedup_prim = NULL, *dedup_off = NULL; uint8_t *dedup_flags = NULL; int n_dedup = 0;
     uint8_t *is_dedup = NULL, *skip_qual = NULL;
+    uint32_t *aux_off_arr = NULL, *aux_len_arr = NULL;
     #define DECOMP(id, dst) do { \
         if (sec_method[id] == METHOD_ZSTD) { \
-            unsigned long long fcs = ZSTD_getFrameContentSize(comp + sec_off[id], sec_comp[id]); \
-            if (fcs == ZSTD_CONTENTSIZE_ERROR || fcs == ZSTD_CONTENTSIZE_UNKNOWN || fcs > (1ULL<<31)) goto done; \
+            unsigned long long fcs = ZSTD_getFrameContentSize(bd->sec_ptr[id], sec_comp[id]); \
+            if (fcs == ZSTD_CONTENTSIZE_ERROR || fcs == ZSTD_CONTENTSIZE_UNKNOWN || fcs > (1ULL<<31)) goto fail; \
             buf_reserve(&(dst), (size_t)fcs); (dst).len = (size_t)fcs; \
-            if (ZSTD_decompress((dst).p, (dst).cap, comp + sec_off[id], sec_comp[id]) != (size_t)fcs) goto done; \
+            if (ZSTD_decompress((dst).p, (size_t)fcs, bd->sec_ptr[id], sec_comp[id]) != (size_t)fcs) goto fail; \
         } else if (sec_method[id] == METHOD_RAW) { \
-            (dst).len = 0; buf_putn(&(dst), comp + sec_off[id], sec_comp[id]); \
-        } else goto done; \
+            (dst).len = 0; buf_putn(&(dst), bd->sec_ptr[id], sec_comp[id]); \
+        } else goto fail; \
     } while(0)
     // MISC
-    DECOMP(SEC_MISC, misc);
+    DECOMP(SEC_MISC, *misc);
     {
-        Rd r = { misc.p, misc.len, 0, 0 };
-        uint64_t nb = rd_varint(&r); if (nb > n_recs) goto done; n_bin = (int)nb;
+        Rd r = { misc->p, misc->len, 0, 0 };
+        uint64_t nb = rd_varint(&r); if (nb > n_recs) goto fail; n_bin = (int)nb;
         bin_idx = (uint32_t*)malloc(4 * (n_bin + 1)); bin_val = (uint16_t*)malloc(2 * (n_bin + 1));
-        for (int j = 0; j < n_bin; j++) { uint64_t ri = rd_varint(&r); if (ri >= n_recs || r.pos + 2 > r.len) goto done; bin_idx[j] = (uint32_t)ri; bin_val[j] = (uint16_t)rd_u16(r.d, r.pos); r.pos += 2; }
-        uint64_t ne = rd_varint(&r); if (ne > r.len - r.pos) goto done; n_esc = ne; qual_esc = r.d + r.pos; r.pos += ne;
-        uint64_t np = rd_varint(&r); if (np > n_recs) goto done; n_pad = (int)np;
+        bd->bin_idx = bin_idx; bd->bin_val = bin_val; bd->n_bin = n_bin;
+        for (int j = 0; j < n_bin; j++) { uint64_t ri = rd_varint(&r); if (ri >= n_recs || r.pos + 2 > r.len) goto fail; bin_idx[j] = (uint32_t)ri; bin_val[j] = (uint16_t)rd_u16(r.d, r.pos); r.pos += 2; }
+        uint64_t ne = rd_varint(&r); if (ne > r.len - r.pos) goto fail; n_esc = ne; qual_esc = r.d + r.pos; r.pos += ne;
+        uint64_t np = rd_varint(&r); if (np > n_recs) goto fail; n_pad = (int)np;
         pad_idx = (uint32_t*)malloc(4 * (n_pad + 1)); pad_val = (uint8_t*)malloc(n_pad + 1);
-        for (int j = 0; j < n_pad; j++) { uint64_t ri = rd_varint(&r); if (ri >= n_recs || r.pos + 1 > r.len) goto done; pad_idx[j] = (uint32_t)ri; pad_val[j] = r.d[r.pos++]; }
-        uint64_t ns = rd_varint(&r); if (ns > r.len - r.pos) goto done; n_qstats = ns; qual_stats = r.d + r.pos; r.pos += ns;
-        uint64_t nd = rd_varint(&r); if (nd > n_recs) goto done; n_dedup = (int)nd;
+        bd->pad_idx = pad_idx; bd->pad_val = pad_val; bd->n_pad = n_pad;
+        for (int j = 0; j < n_pad; j++) { uint64_t ri = rd_varint(&r); if (ri >= n_recs || r.pos + 1 > r.len) goto fail; pad_idx[j] = (uint32_t)ri; pad_val[j] = r.d[r.pos++]; }
+        uint64_t ns = rd_varint(&r); if (ns > r.len - r.pos) goto fail; n_qstats = ns; qual_stats = r.d + r.pos; r.pos += ns;
+        uint64_t nd = rd_varint(&r); if (nd > n_recs) goto fail; n_dedup = (int)nd;
+        bd->qual_esc = qual_esc; bd->n_esc = n_esc; bd->qual_stats = qual_stats; bd->n_qstats = n_qstats; bd->n_dedup = n_dedup;
         if (n_dedup) {
             dedup_rec = (uint32_t*)malloc(4 * n_dedup); dedup_prim = (uint32_t*)malloc(4 * n_dedup);
             dedup_off = (uint32_t*)malloc(4 * n_dedup); dedup_flags = (uint8_t*)malloc(n_dedup);
-            if (!dedup_rec || !dedup_prim || !dedup_off || !dedup_flags) goto done;
+            bd->dedup_rec = dedup_rec; bd->dedup_prim = dedup_prim; bd->dedup_off = dedup_off; bd->dedup_flags = dedup_flags;
+            if (!dedup_rec || !dedup_prim || !dedup_off || !dedup_flags) goto fail;
             for (int j = 0; j < n_dedup; j++) {
                 uint64_t ri = rd_varint(&r), pi = rd_varint(&r), of = rd_varint(&r);
-                if (ri >= n_recs || pi >= n_recs || r.pos >= r.len) goto done;
+                if (ri >= n_recs || pi >= n_recs || r.pos >= r.len) goto fail;
                 dedup_rec[j] = (uint32_t)ri; dedup_prim[j] = (uint32_t)pi; dedup_off[j] = (uint32_t)of; dedup_flags[j] = r.d[r.pos++];
-                if (dedup_flags[j] & ~3) goto done;
+                if (dedup_flags[j] & ~3) goto fail;
             }
         }
-        if (r.pos != r.len) goto done;
+        if (r.pos != r.len) goto fail;
     }
     // META
-    DECOMP(SEC_META, meta);
+    DECOMP(SEC_META, *meta);
     recs = (Rec*)calloc(n_recs + 1, sizeof(Rec));
-    if (!recs) goto done;
+    bd->recs = recs;
+    if (!recs) goto fail;
+    uint64_t total_seq = 0, total_seq_bytes = 0, total_cig = 0;
     {
-        Rd r = { meta.p, meta.len, 0, 0 };
+        Rd r = { meta->p, meta->len, 0, 0 };
         int32_t prev_ref = 0, prev_pos = 0;
-        uint64_t total_seq = 0, total_seq_bytes = 0, total_cig = 0;
         for (uint64_t i = 0; i < n_recs; i++) {
             int64_t ref_id64 = (int64_t)prev_ref + unzigzag64(rd_varint(&r));
-            if (ref_id64 < -1 || ref_id64 > 2147483647LL) goto done;
+            if (ref_id64 < -1 || ref_id64 > 2147483647LL) goto fail;
             int32_t ref_id = (int32_t)ref_id64;
             int64_t dpos = unzigzag64(rd_varint(&r));
             int64_t pos64 = (ref_id == prev_ref) ? (int64_t)prev_pos + dpos : dpos;
-            if (pos64 < -1 || pos64 > 2147483647LL) goto done;
-            if (r.pos + 1 > r.len) goto done;
+            if (pos64 < -1 || pos64 > 2147483647LL) goto fail;
+            if (r.pos + 1 > r.len) goto fail;
             uint8_t mapq = r.d[r.pos++];
-            uint64_t flag = rd_varint(&r); if (flag > 65535) goto done;
-            uint64_t l_seq = rd_varint(&r); if (l_seq > raw_len) goto done;
-            uint64_t n_cig = rd_varint(&r); if (n_cig > 65535) goto done;
-            int64_t nref = unzigzag64(rd_varint(&r)); if (nref < -1 || nref > 2147483647LL) goto done;
-            int64_t npos = unzigzag64(rd_varint(&r)); if (npos < -1 || npos > 2147483647LL) goto done;
-            int64_t tlen = unzigzag64(rd_varint(&r)); if (tlen < -2147483648LL || tlen > 2147483647LL) goto done;
+            uint64_t flag = rd_varint(&r); if (flag > 65535) goto fail;
+            uint64_t l_seq = rd_varint(&r); if (l_seq > raw_len) goto fail;
+            uint64_t n_cig = rd_varint(&r); if (n_cig > 65535) goto fail;
+            int64_t nref = unzigzag64(rd_varint(&r)); if (nref < -1 || nref > 2147483647LL) goto fail;
+            int64_t npos = unzigzag64(rd_varint(&r)); if (npos < -1 || npos > 2147483647LL) goto fail;
+            int64_t tlen = unzigzag64(rd_varint(&r)); if (tlen < -2147483648LL || tlen > 2147483647LL) goto fail;
             uint64_t ni = rd_varint(&r);
-            total_seq += l_seq; if (total_seq > raw_len) goto done;
-            total_seq_bytes += (l_seq + 1) / 2; if (total_seq_bytes > raw_len) goto done;
-            total_cig += n_cig; if (total_cig > raw_len / 4 + 1) goto done;
+            total_seq += l_seq; if (total_seq > raw_len) goto fail;
+            total_seq_bytes += (l_seq + 1) / 2; if (total_seq_bytes > raw_len) goto fail;
+            total_cig += n_cig; if (total_cig > raw_len / 4 + 1) goto fail;
             Rec *rc = &recs[i];
             rc->ref_id = ref_id; rc->pos = (int32_t)pos64; rc->mapq = mapq; rc->flag = (uint16_t)flag; rc->l_seq = (uint32_t)l_seq;
             rc->n_cig = (uint16_t)n_cig; rc->nref = (int32_t)nref; rc->npos = (int32_t)npos; rc->tlen = (int32_t)tlen;
             rc->name_off = ni; // temporarily store name_idx
             prev_ref = ref_id; prev_pos = (int32_t)pos64;
         }
-        if (r.pos != r.len) goto done;
+        if (r.pos != r.len) goto fail;
+        bd->total_seq = total_seq; bd->total_seq_bytes = total_seq_bytes;
         is_dedup = (uint8_t*)calloc(n_recs + 1, 1); skip_qual = (uint8_t*)calloc(n_recs + 1, 1);
-        if (!is_dedup || !skip_qual) goto done;
+        bd->is_dedup = is_dedup; bd->skip_qual = skip_qual;
+        if (!is_dedup || !skip_qual) goto fail;
         for (int j = 0; j < n_dedup; j++) {
-            if (dedup_rec[j] == dedup_prim[j]) goto done;
+            if (dedup_rec[j] == dedup_prim[j]) goto fail;
             is_dedup[dedup_rec[j]] = 1;
         }
         for (int j = 0; j < n_dedup; j++) {
             uint32_t ri = dedup_rec[j], pi = dedup_prim[j];
-            if (is_dedup[pi]) goto done;
-            if (recs[ri].l_seq == 0 || (uint64_t)dedup_off[j] + recs[ri].l_seq > recs[pi].l_seq) goto done;
+            if (is_dedup[pi]) goto fail;
+            if (recs[ri].l_seq == 0 || (uint64_t)dedup_off[j] + recs[ri].l_seq > recs[pi].l_seq) goto fail;
             if (dedup_flags[j] & 2) skip_qual[ri] = 1;
         }
         if (g_gdedup) {
@@ -1816,34 +2056,37 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
             }
         }
         // NAMES
-        DECOMP(SEC_NAMES, names_sec);
-        Rd nr = { names_sec.p, names_sec.len, 0, 0 };
-        uint64_t n_names = rd_varint(&nr); if (n_names > n_recs) goto done;
+        DECOMP(SEC_NAMES, *names_sec);
+        Rd nr = { names_sec->p, names_sec->len, 0, 0 };
+        uint64_t n_names = rd_varint(&nr); if (n_names > n_recs) goto fail;
         Buf nb; buf_init(&nb, (size_t)n_names * 40);
-        if (!nb.p) goto done;
+        if (!nb.p) goto fail;
         name_off = (uint32_t*)malloc(4 * (n_names + 1)); name_len = (uint16_t*)malloc(2 * (n_names + 1));
+        bd->name_off = name_off; bd->name_len = name_len;
         for (uint64_t j = 0; j < n_names; j++) {
-            if (nr.pos >= nr.len) { buf_free(&nb); goto done; }
+            if (nr.pos >= nr.len) { buf_free(&nb); goto fail; }
             uint8_t kind = nr.d[nr.pos++];
             name_off[j] = (uint32_t)nb.len;
             if (kind == 0) {
-                if (nr.pos + 16 > nr.len) { buf_free(&nb); goto done; }
+                if (nr.pos + 16 > nr.len) { buf_free(&nb); goto fail; }
                 name_len[j] = 36; push_uuid_str(&nb, nr.d + nr.pos); nr.pos += 16;
             } else if (kind == 1) {
-                uint64_t ln = rd_varint(&nr); if (ln > 254 || nr.pos + ln > nr.len) { buf_free(&nb); goto done; }
+                uint64_t ln = rd_varint(&nr); if (ln > 254 || nr.pos + ln > nr.len) { buf_free(&nb); goto fail; }
                 name_len[j] = (uint16_t)ln; buf_putn(&nb, nr.d + nr.pos, ln); nr.pos += ln;
-            } else { buf_free(&nb); goto done; }
-            if (nb.len > raw_len) { buf_free(&nb); goto done; }
+            } else { buf_free(&nb); goto fail; }
+            if (nb.len > raw_len) { buf_free(&nb); goto fail; }
         }
-        if (nr.pos != nr.len) { buf_free(&nb); goto done; }
+        if (nr.pos != nr.len) { buf_free(&nb); goto fail; }
         names_blob = nb.p;
-        for (uint64_t i = 0; i < n_recs; i++) if (recs[i].name_off >= n_names) goto done;
+        bd->names_blob = names_blob;
+        for (uint64_t i = 0; i < n_recs; i++) if (recs[i].name_off >= n_names) goto fail;
         // CIGAR
-        if (sec_method[SEC_CIGAR] != METHOD_RANGE) goto done;
+        if (sec_method[SEC_CIGAR] != METHOD_RANGE) goto fail;
         cigs = (uint32_t*)malloc(4 * (total_cig + 1));
-        if (!cigs) goto done;
+        bd->cigs = cigs;
+        if (!cigs) goto fail;
         {
-            BDec cd; bdec_init(&cd, comp + sec_off[SEC_CIGAR], sec_comp[SEC_CIGAR]);
+            BDec cd; bdec_init(&cd, bd->sec_ptr[SEC_CIGAR], sec_comp[SEC_CIGAR]);
             uint32_t *op_counts = (uint32_t*)calloc(256, 4);
             uint32_t *len_counts = (uint32_t*)calloc(1536, 4);
             uint32_t *esc_counts = (uint32_t*)calloc(6 * 32, 4);
@@ -1857,44 +2100,46 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
                     uint64_t len;
                     if (sym == 255) {
                         uint32_t bl = bdec_tree(&cd, esc_counts, oc * 32, 5, recip, COUNT_LIMIT);
-                        if (bl > 31) { free(op_counts); free(len_counts); free(esc_counts); goto done; }
+                        if (bl > 31) { free(op_counts); free(len_counts); free(esc_counts); goto fail; }
                         if (bl == 0) len = 0;
                         else { uint64_t mant = bl > 1 ? bdec_raw_bits(&cd, (int)(bl - 1)) : 0; len = (1ULL << (bl - 1)) | mant; }
                     } else len = (uint64_t)sym + 1;
-                    if (len > 0x0FFFFFFFULL) { free(op_counts); free(len_counts); free(esc_counts); goto done; }
+                    if (len > 0x0FFFFFFFULL) { free(op_counts); free(len_counts); free(esc_counts); goto fail; }
                     cigs[cpos++] = ((uint32_t)len << 4) | op;
                     prev_op = op;
                 }
             }
             free(op_counts); free(len_counts); free(esc_counts);
-            if (cd.over) goto done;
+            if (cd.over) goto fail;
         }
         // SEQ
         seq_nib = (uint8_t*)calloc(total_seq_bytes + 1, 1);
-        if (!seq_nib) goto done;
+        bd->seq_nib = seq_nib;
+        if (!seq_nib) goto fail;
         uint64_t seq_pos = 0;
         if (has_ref) {
-            if (sec_method[SEC_SEQ] != METHOD_RANGE) goto done;
+            if (sec_method[SEC_SEQ] != METHOD_RANGE) goto fail;
             BDec sd;
             {
-                const uint8_t *ss = comp + sec_off[SEC_SEQ]; size_t sl = sec_comp[SEC_SEQ];
-                if (sl < 4) goto done;
+                const uint8_t *ss = bd->sec_ptr[SEC_SEQ]; size_t sl = sec_comp[SEC_SEQ];
+                if (sl < 4) goto fail;
                 uint32_t range_len = rd_u32(ss, 0);
-                if (4 + (uint64_t)range_len + 9 > sl) goto done;
+                if (4 + (uint64_t)range_len + 9 > sl) goto fail;
                 bdec_init(&sd, ss + 4, range_len);
                 uint32_t packed_len = rd_u32(ss, 4 + range_len);
                 uint32_t clip_clen = rd_u32(ss, 4 + range_len + 4);
                 uint8_t clip_method = ss[4 + range_len + 8];
-                if (4 + (uint64_t)range_len + 9 + clip_clen != sl) goto done;
+                if (4 + (uint64_t)range_len + 9 + clip_clen != sl) goto fail;
                 if (packed_len > 0) {
                     clip_buf = (uint8_t*)malloc(packed_len);
-                    if (!clip_buf) goto done;
+                    bd->clip_buf = clip_buf; bd->clip_len = packed_len;
+                    if (!clip_buf) goto fail;
                     if (clip_method == 1) {
-                        if (ZSTD_decompress(clip_buf, packed_len, ss + 4 + range_len + 9, clip_clen) != packed_len) goto done;
+                        if (ZSTD_decompress(clip_buf, packed_len, ss + 4 + range_len + 9, clip_clen) != packed_len) goto fail;
                     } else if (clip_method == 0) {
-                        if (clip_clen != packed_len) goto done;
+                        if (clip_clen != packed_len) goto fail;
                         memcpy(clip_buf, ss + 4 + range_len + 9, packed_len);
-                    } else goto done;
+                    } else goto fail;
                     clip_len = packed_len;
                 }
             }
@@ -1914,7 +2159,7 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
                     uint32_t c = cigs[r->cig_off + j]; uint32_t op = c & 15, len = c >> 4;
                     if (op == 0 || op == 7 || op == 8) {
                         for (uint32_t k = 0; k < len; k++) {
-                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
                             int use_r = valid_ref && (uint64_t)rpos < rlen;
                             uint32_t rcode = use_r ? b2_ref_code(rp->seq[roff + rpos]) : 4;
                             uint8_t nib;
@@ -1927,14 +2172,14 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
                                 else {
                                     prev_mm = 1;
                                     uint32_t bcode = bdec_tree(&sd, mm_counts, rcode * 8, 3, recip, COUNT_LIMIT);
-                                    if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                                    if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
                                     nib = bcode == 4 ? (uint8_t)bdec_raw_bits(&sd, 4) : b2_code_nib((uint8_t)bcode);
                                     prev2 = prev1; prev1 = bcode;
                                 }
                             } else {
                                 uint32_t lctx = prev2 * 5 + prev1;
                                 uint32_t bcode = bdec_tree(&sd, lit_counts, lctx * 8, 3, recip, COUNT_LIMIT);
-                                if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                                if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
                                 nib = bcode == 4 ? (uint8_t)bdec_raw_bits(&sd, 4) : b2_code_nib((uint8_t)bcode);
                                 prev2 = prev1; prev1 = bcode; prev_mm = 0;
                             }
@@ -1942,18 +2187,18 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
                         }
                     } else if (op == 1) {
                         for (uint32_t k = 0; k < len; k++) {
-                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
                             uint32_t lctx = prev2 * 5 + prev1;
                             uint32_t bcode = bdec_tree(&sd, lit_counts, lctx * 8, 3, recip, COUNT_LIMIT);
-                            if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
                             uint8_t nib = bcode == 4 ? (uint8_t)bdec_raw_bits(&sd, 4) : b2_code_nib((uint8_t)bcode);
                             SET_NIB(seq_pos, sp, nib); prev2 = prev1; prev1 = bcode; sp++;
                         }
                         prev_indel = 1;
                     } else if (op == 4) {
                         for (uint32_t k = 0; k < len; k++) {
-                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
-                            if ((clip_pos >> 1) >= clip_len) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                            if (sp >= L) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
+                            if ((clip_pos >> 1) >= clip_len) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
                             uint8_t byte = clip_buf[clip_pos >> 1];
                             uint8_t nib = (clip_pos & 1) ? (byte & 15) : (byte >> 4);
                             clip_pos++;
@@ -1964,23 +2209,23 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
                 while (sp < L) {
                     uint32_t lctx = prev2 * 5 + prev1;
                     uint32_t bcode = bdec_tree(&sd, lit_counts, lctx * 8, 3, recip, COUNT_LIMIT);
-                    if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+                    if (bcode > 4) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
                     uint8_t nib = bcode == 4 ? (uint8_t)bdec_raw_bits(&sd, 4) : b2_code_nib((uint8_t)bcode);
                     SET_NIB(seq_pos, sp, nib); prev2 = prev1; prev1 = bcode; sp++;
                 }
                 #undef SET_NIB
                 seq_pos += nb;
             }
-            if ((clip_pos + 1) / 2 != clip_len) { free(match_counts); free(mm_counts); free(lit_counts); goto done; }
+            if ((clip_pos + 1) / 2 != clip_len) { free(match_counts); free(mm_counts); free(lit_counts); goto fail; }
             free(match_counts); free(mm_counts); free(lit_counts);
-            if (sd.over) goto done;
+            if (sd.over) goto fail;
         } else {
             if (sec_method[SEC_SEQ] == METHOD_ZSTD) {
-                if (ZSTD_decompress(seq_nib, total_seq_bytes ? total_seq_bytes : 1, comp + sec_off[SEC_SEQ], sec_comp[SEC_SEQ]) != total_seq_bytes) goto done;
+                if (ZSTD_decompress(seq_nib, total_seq_bytes ? total_seq_bytes : 1, bd->sec_ptr[SEC_SEQ], sec_comp[SEC_SEQ]) != total_seq_bytes) goto fail;
             } else if (sec_method[SEC_SEQ] == METHOD_RAW) {
-                if (sec_comp[SEC_SEQ] != total_seq_bytes) goto done;
-                memcpy(seq_nib, comp + sec_off[SEC_SEQ], total_seq_bytes);
-            } else goto done;
+                if (sec_comp[SEC_SEQ] != total_seq_bytes) goto fail;
+                memcpy(seq_nib, bd->sec_ptr[SEC_SEQ], total_seq_bytes);
+            } else goto fail;
             for (uint64_t i = 0; i < n_recs; i++) { recs[i].seq_off = seq_pos; seq_pos += ((uint64_t)recs[i].l_seq + 1) / 2; }
         }
         // dedupe fill-in (SEQ)
@@ -2005,7 +2250,7 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
                     uint32_t ri = gr - (uint32_t)rec_base, pi = gp - (uint32_t)rec_base;
                     Rec *r = &recs[ri]; Rec *pr = &recs[pi];
                     uint32_t Ls = r->l_seq, off = g_gdedup[j].off; int rcr = g_gdedup[j].flags & 1;
-                    if (Ls == 0 || (uint64_t)off + Ls > pr->l_seq) goto done;
+                    if (Ls == 0 || (uint64_t)off + Ls > pr->l_seq) goto fail;
                     for (uint32_t t = 0; t < Ls; t++) {
                         uint32_t pt = rcr ? (off + Ls - 1 - t) : (off + t);
                         uint8_t nib = (pt & 1) ? (seq_nib[pr->seq_off + (pt >> 1)] & 15) : (seq_nib[pr->seq_off + (pt >> 1)] >> 4);
@@ -2019,91 +2264,130 @@ static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t com
         }
         // pad exceptions
         for (int j = 0; j < n_pad; j++) {
-            uint32_t ri = pad_idx[j]; if (ri >= n_recs) goto done;
-            Rec *r = &recs[ri]; if (r->l_seq == 0 || (r->l_seq & 1) == 0) goto done;
+            uint32_t ri = pad_idx[j]; if (ri >= n_recs) goto fail;
+            Rec *r = &recs[ri]; if (r->l_seq == 0 || (r->l_seq & 1) == 0) goto fail;
             seq_nib[r->seq_off + (r->l_seq - 1) / 2] = (uint8_t)((seq_nib[r->seq_off + (r->l_seq - 1) / 2] & 0xF0) | (pad_val[j] & 15));
         }
-        // QUAL
-        if (sec_method[SEC_QUAL] != METHOD_QUAL || sec_comp[SEC_QUAL] < 9) goto done;
-        {
-            const uint8_t *qs = comp + sec_off[SEC_QUAL];
-            uint8_t qflags = qs[0]; if (qflags & ~1) goto done;
-            uint32_t qbin_len = rd_u32(qs, 1), qfreq_len = rd_u32(qs, 5);
-            if (9 + (uint64_t)qbin_len + qfreq_len != sec_comp[SEC_QUAL]) goto done;
-            if ((qflags & 1) != has_esc) goto done;
-            qual = (uint8_t*)malloc(total_seq + 1);
-            if (!qual) goto done;
-            uint64_t qoff = 0;
-            for (uint64_t i = 0; i < n_recs; i++) { recs[i].qual_off = qoff; qoff += recs[i].l_seq; }
-            if (qual_decode(m, qs + 9 + qbin_len, qfreq_len, qs + 9, qbin_len, qual_esc, n_esc, qual_stats, n_qstats, has_esc,
-                            recs, (int)n_recs, cigs, rp, seq_nib, total_seq_bytes, skip_qual, qual, total_seq) != 0) goto done;
-            for (int j = 0; j < n_dedup; j++) {
-                if (!(dedup_flags[j] & 2)) continue;
-                uint32_t ri = dedup_rec[j], pi = dedup_prim[j];
-                Rec *r = &recs[ri]; Rec *pr = &recs[pi];
-                uint32_t Ls = r->l_seq, off = dedup_off[j]; int rcr = dedup_flags[j] & 1;
-                for (uint32_t t = 0; t < Ls; t++) {
-                    uint32_t pt = rcr ? (off + Ls - 1 - t) : (off + t);
-                    qual[r->qual_off + t] = qual[pr->qual_off + pt];
-                }
-            }
-        }
-        // AUX
+        // AUX (decoded before quality so the output layout/QUAL offsets are known)
         if (sec_method[SEC_AUX_MM] != METHOD_AUX || sec_method[SEC_AUX_MD] != METHOD_AUX || sec_method[SEC_AUX_ML] != METHOD_AUX ||
-            sec_method[SEC_AUX_REST] != METHOD_AUX || sec_method[SEC_AUX_STRUCT] != METHOD_AUX) goto done;
+            sec_method[SEC_AUX_REST] != METHOD_AUX || sec_method[SEC_AUX_STRUCT] != METHOD_AUX) goto fail;
         aux_off_arr = (uint32_t*)calloc(n_recs + 1, 4); aux_len_arr = (uint32_t*)calloc(n_recs + 1, 4);
+        bd->aux_off_arr = aux_off_arr; bd->aux_len_arr = aux_len_arr;
+        if (!aux_off_arr || !aux_len_arr) goto fail;
         {
             uint32_t *rec_name_idx = (uint32_t*)malloc(4 * (n_recs + 1));
+            if (!rec_name_idx) goto fail;
             for (uint64_t i = 0; i < n_recs; i++) rec_name_idx[i] = (uint32_t)recs[i].name_off;
-            int ar = aux_decode_block(comp + sec_off[SEC_AUX_MM], sec_comp[SEC_AUX_MM], comp + sec_off[SEC_AUX_MD], sec_comp[SEC_AUX_MD],
-                                      comp + sec_off[SEC_AUX_ML], sec_comp[SEC_AUX_ML], comp + sec_off[SEC_AUX_REST], sec_comp[SEC_AUX_REST],
-                                      comp + sec_off[SEC_AUX_STRUCT], sec_comp[SEC_AUX_STRUCT],
+            int ar = aux_decode_block(bd->sec_ptr[SEC_AUX_MM], sec_comp[SEC_AUX_MM], bd->sec_ptr[SEC_AUX_MD], sec_comp[SEC_AUX_MD],
+                                      bd->sec_ptr[SEC_AUX_ML], sec_comp[SEC_AUX_ML], bd->sec_ptr[SEC_AUX_REST], sec_comp[SEC_AUX_REST],
+                                      bd->sec_ptr[SEC_AUX_STRUCT], sec_comp[SEC_AUX_STRUCT],
                                       (int)n_recs, recs, cigs, rp, seq_nib, total_seq_bytes, names_blob, name_off, name_len, rec_name_idx,
-                                      &aux_out, aux_off_arr, aux_len_arr);
+                                      aux_out, aux_off_arr, aux_len_arr);
             free(rec_name_idx);
-            if (ar != 0) goto done;
+            if (ar != 0) goto fail;
         }
-        // assemble raw BAM block
-        out->len = 0;
-        if (has_header) {
-            if (hdr_method == METHOD_ZSTD) {
-                buf_reserve(out, hdr_raw_len); out->len = hdr_raw_len;
-                if (ZSTD_decompress(out->p, out->cap, hdr_src, hdr_clen) != hdr_raw_len) goto done;
-            } else if (hdr_method == METHOD_RAW) {
-                if (hdr_clen != hdr_raw_len) goto done;
-                buf_putn(out, hdr_src, hdr_clen);
-            } else goto done;
+        // output layout: absolute QUAL offsets (qualities are written directly into out)
+        buf_reserve(out, raw_len); if (out->len > out->cap) goto fail;
+        {
+            uint64_t cur = has_header ? hdr_raw_len : 0;
+            for (uint64_t i = 0; i < n_recs; i++) {
+                Rec *r = &recs[i];
+                uint32_t ni = (uint32_t)r->name_off;
+                uint32_t nml = name_len[ni];
+                uint32_t seqb = (r->l_seq + 1) / 2;
+                uint64_t bs = 32 + (uint64_t)(nml + 1) + (uint64_t)r->n_cig * 4 + seqb + r->l_seq + aux_len_arr[i];
+                r->qual_off = cur + 4 + 32 + (nml + 1) + (uint64_t)r->n_cig * 4 + seqb;
+                cur += 4 + bs;
+            }
+            if (cur != raw_len) goto fail;
         }
-        // bin exception lookup: build map rec_idx -> bin
-        for (uint64_t i = 0; i < n_recs; i++) {
-            Rec *r = &recs[i];
-            uint32_t ni = (uint32_t)r->name_off; // name_idx stored in name_off
-            uint32_t nml = name_len[ni];
-            uint64_t rlen = b2_ref_span(cigs + r->cig_off, r->n_cig);
-            uint16_t bin = b2_reg2bin(r->pos, (int64_t)r->pos + (int64_t)rlen);
-            for (int j = 0; j < n_bin; j++) if (bin_idx[j] == i) { bin = bin_val[j]; break; }
-            uint32_t seqb = (r->l_seq + 1) / 2;
-            uint32_t bs = 32 + (nml + 1) + r->n_cig * 4 + seqb + r->l_seq + aux_len_arr[i];
-            buf_put_u32(out, bs);
-            buf_put_u32(out, (uint32_t)r->ref_id); buf_put_u32(out, (uint32_t)r->pos);
-            buf_put(out, (uint8_t)(nml + 1)); buf_put(out, r->mapq); buf_put_u16(out, bin);
-            buf_put_u16(out, r->n_cig); buf_put_u16(out, r->flag); buf_put_u32(out, r->l_seq);
-            buf_put_u32(out, (uint32_t)r->nref); buf_put_u32(out, (uint32_t)r->npos); buf_put_u32(out, (uint32_t)r->tlen);
-            buf_putn(out, names_blob + name_off[ni], nml); buf_put(out, 0);
-            for (uint32_t j = 0; j < r->n_cig; j++) buf_put_u32(out, cigs[r->cig_off + j]);
-            if (seqb) buf_putn(out, seq_nib + r->seq_off, seqb);
-            if (r->l_seq) buf_putn(out, qual + r->qual_off, r->l_seq);
-            if (aux_len_arr[i]) buf_putn(out, aux_out.p + aux_off_arr[i], aux_len_arr[i]);
+        // QUAL
+        if (sec_method[SEC_QUAL] != METHOD_QUAL || sec_comp[SEC_QUAL] < 9) goto fail;
+        {
+            const uint8_t *qs = bd->sec_ptr[SEC_QUAL];
+            uint8_t qflags = qs[0]; if (qflags & ~1) goto fail;
+            uint32_t qbin_len = rd_u32(qs, 1), qfreq_len = rd_u32(qs, 5);
+            if (9 + (uint64_t)qbin_len + qfreq_len != sec_comp[SEC_QUAL]) goto fail;
+            if ((qflags & 1) != has_esc) goto fail;
+            if (qual_job_init(&bd->qjob, m, qs + 9 + qbin_len, qfreq_len, qs + 9, qbin_len, qual_esc, n_esc, qual_stats, n_qstats, has_esc,
+                              recs, (int)n_recs, cigs, rp, seq_nib, total_seq_bytes, skip_qual, out->p, raw_len) != 0) goto fail;
         }
-        if (out->len != raw_len) goto done;
-        rc = 0;
     }
-done:
-    free(recip); free(ref_map); free(recs); free(cigs); free(aux_off_arr); free(aux_len_arr); free(clip_buf);
-    free(dedup_rec); free(dedup_prim); free(dedup_off); free(dedup_flags); free(is_dedup); free(skip_qual);
-    free(names_blob); free(name_off); free(name_len); free(seq_nib); free(qual);
-    free(bin_idx); free(bin_val); free(pad_idx); free(pad_val);
-    buf_free(&misc); buf_free(&meta); buf_free(&names_sec); buf_free(&seq_buf); buf_free(&qual_buf); buf_free(&aux_out);
+    return 0;
+fail:
+    return -1;
+}
+
+static int bamz2_decode_block_finish(BlockDec *bd) {
+    Buf *out = bd->out;
+    Rec *recs = bd->recs; uint32_t *cigs = bd->cigs;
+    uint8_t *seq_nib = bd->seq_nib;
+    uint8_t *names_blob = bd->names_blob; uint32_t *name_off = bd->name_off; uint16_t *name_len = bd->name_len;
+    uint32_t *dedup_rec = bd->dedup_rec, *dedup_prim = bd->dedup_prim, *dedup_off = bd->dedup_off; uint8_t *dedup_flags = bd->dedup_flags;
+    int n_dedup = bd->n_dedup;
+    uint64_t n_recs = bd->n_recs, raw_len = bd->raw_len;
+    uint32_t *aux_off_arr = bd->aux_off_arr, *aux_len_arr = bd->aux_len_arr;
+    Buf *aux_out = &bd->aux_out;
+    uint32_t *bin_idx = bd->bin_idx; uint16_t *bin_val = bd->bin_val; int n_bin = bd->n_bin;
+    int has_header = bd->has_header;
+    const uint8_t *hdr_src = bd->hdr_src; size_t hdr_clen = bd->hdr_clen, hdr_raw_len = bd->hdr_raw_len; uint8_t hdr_method = bd->hdr_method;
+    if (!aux_off_arr || !aux_len_arr) return -1;
+    // QUAL dedup fill-in (qualities are already in the output buffer)
+    for (int j = 0; j < n_dedup; j++) {
+        if (!(dedup_flags[j] & 2)) continue;
+        uint32_t ri = dedup_rec[j], pi = dedup_prim[j];
+        Rec *r = &recs[ri]; Rec *pr = &recs[pi];
+        uint32_t Ls = r->l_seq, off = dedup_off[j]; int rcr = dedup_flags[j] & 1;
+        for (uint32_t t = 0; t < Ls; t++) {
+            uint32_t pt = rcr ? (off + Ls - 1 - t) : (off + t);
+            out->p[r->qual_off + t] = out->p[pr->qual_off + pt];
+        }
+    }
+    // assemble raw BAM block
+    out->len = 0;
+    if (has_header) {
+        if (hdr_method == METHOD_ZSTD) {
+            buf_reserve(out, hdr_raw_len); if (out->len > out->cap) return -1; out->len = hdr_raw_len;
+            if (ZSTD_decompress(out->p, hdr_raw_len, hdr_src, hdr_clen) != hdr_raw_len) return -1;
+        } else if (hdr_method == METHOD_RAW) {
+            if (hdr_clen != hdr_raw_len) return -1;
+            buf_putn(out, hdr_src, hdr_clen);
+        } else return -1;
+    }
+    for (uint64_t i = 0; i < n_recs; i++) {
+        Rec *r = &recs[i];
+        uint32_t ni = (uint32_t)r->name_off;
+        uint32_t nml = name_len[ni];
+        uint64_t rlen = b2_ref_span(cigs + r->cig_off, r->n_cig);
+        uint16_t bin = b2_reg2bin(r->pos, (int64_t)r->pos + (int64_t)rlen);
+        for (int j = 0; j < n_bin; j++) if (bin_idx[j] == i) { bin = bin_val[j]; break; }
+        uint32_t seqb = (r->l_seq + 1) / 2;
+        uint32_t bs = 32 + (nml + 1) + r->n_cig * 4 + seqb + r->l_seq + aux_len_arr[i];
+        buf_put_u32(out, bs);
+        buf_put_u32(out, (uint32_t)r->ref_id); buf_put_u32(out, (uint32_t)r->pos);
+        buf_put(out, (uint8_t)(nml + 1)); buf_put(out, r->mapq); buf_put_u16(out, bin);
+        buf_put_u16(out, r->n_cig); buf_put_u16(out, r->flag); buf_put_u32(out, r->l_seq);
+        buf_put_u32(out, (uint32_t)r->nref); buf_put_u32(out, (uint32_t)r->npos); buf_put_u32(out, (uint32_t)r->tlen);
+        buf_putn(out, names_blob + name_off[ni], nml); buf_put(out, 0);
+        for (uint32_t j = 0; j < r->n_cig; j++) buf_put_u32(out, cigs[r->cig_off + j]);
+        if (seqb) buf_putn(out, seq_nib + r->seq_off, seqb);
+        if (r->l_seq) { buf_reserve(out, r->l_seq); if (out->len > out->cap || r->l_seq > out->cap - out->len) return -1; out->len += r->l_seq; }
+        if (aux_len_arr[i]) buf_putn(out, aux_out->p + aux_off_arr[i], aux_len_arr[i]);
+    }
+    if (out->len != raw_len) return -1;
+    return 0;
+}
+
+static int bamz2_decode_block_ex(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base) {
+    if (comp_len >= 20 && memcmp(comp, "BAMZ", 4) == 0 && comp[4] == BAMZ2_VERSION && (comp[5] & PFLAG_GLOBAL)) return bamz2_decode_block_global_payload(m, comp, comp_len, ref, out, rec_base);
+    BlockDec *bd = (BlockDec*)calloc(1, sizeof(BlockDec));
+    if (!bd) return -1;
+    int rc = -1;
+    if (bamz2_decode_block_prepare(bd, m, comp, comp_len, ref, out, rec_base, NULL, 0) == 0) {
+        if (qual_decode_one(&bd->qjob, m) == 0) rc = bamz2_decode_block_finish(bd);
+    }
+    block_dec_free(bd);
+    free(bd);
     return rc;
 }
 
@@ -2112,23 +2396,7 @@ static int bamz2_encode_block(const Model *m, const uint8_t *raw, size_t raw_len
 static int bamz2_decode_block(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out) { return bamz2_decode_block_ex(m, comp, comp_len, ref, out, 0); }
 
 // ---------- container v4: global AUX streams + global dedupe ----------
-#define AUX_GLOBAL_METHOD 5
-static const int g_aux_secs[5] = { SEC_AUX_MM, SEC_AUX_MD, SEC_AUX_ML, SEC_AUX_REST, SEC_AUX_STRUCT };
-
 static inline void b2_wr_u32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
-
-typedef struct {
-    uint32_t nblocks;
-    uint8_t *aux_blob[5]; size_t aux_total[5];
-    const uint8_t **aux_ptr[5]; uint32_t *aux_len[5];
-    DedupEnt *dedup_plan; int n_dedup;
-} BamzGlobal;
-
-static void free_global(BamzGlobal *g) {
-    for (int k = 0; k < 5; k++) { free(g->aux_blob[k]); free(g->aux_ptr[k]); free(g->aux_len[k]); }
-    free(g->dedup_plan);
-    memset(g, 0, sizeof(*g));
-}
 
 static int block_parse_layout_ex(const uint8_t *pay, size_t pay_len, size_t *hdr_end_out, size_t *st_off_out, size_t *data_off_out, size_t sec_off[N_SECTIONS], uint32_t sec_comp[N_SECTIONS]) {
     if (pay_len < 20 || memcmp(pay, "BAMZ", 4) != 0) return -1;
@@ -2472,6 +2740,49 @@ static void *b2_dec_worker(void *arg) {
     return NULL;
 }
 
+typedef struct {
+    const Model *m; const uint8_t *const *pays; const uint32_t *lens; const uint32_t *raw_lens; const int *rec_bases;
+    int nblocks; const RefData *ref; const BamzGlobal *g; int have_g; uint8_t *out; const uint64_t *boff;
+    int nt; volatile int fail;
+} B2BatchJob;
+typedef struct { B2BatchJob *job; int tid; } B2BatchArg;
+static void *b2_dec_batch_worker(void *arg) {
+    B2BatchArg *a = (B2BatchArg*)arg;
+    B2BatchJob *j = a->job;
+    int tid = a->tid;
+    SmeWork sw;
+    if (!sme_work_init(&sw, j->m, 16)) { j->fail = 1; return NULL; }
+    BlockDec *bds[16]; Buf outs[16];
+    for (int k = 0; k < 16; k++) { bds[k] = NULL; memset(&outs[k], 0, sizeof(Buf)); }
+    for (int base = tid; base < j->nblocks; base += j->nt * 16) {
+        int C = 0;
+        for (int k = 0; k < 16; k++) {
+            int bi = base + k * j->nt;
+            if (bi >= j->nblocks) break;
+            bds[k] = (BlockDec*)calloc(1, sizeof(BlockDec));
+            if (!bds[k]) { j->fail = 1; goto cleanup; }
+            outs[k].p = j->out + j->boff[bi]; outs[k].len = 0; outs[k].cap = j->raw_lens[bi]; outs[k].fixed = 1;
+            C++;
+        }
+        for (int k = 0; k < C; k++) {
+            int bi = base + k * j->nt;
+            if (bamz2_decode_block_prepare(bds[k], j->m, j->pays[bi], j->lens[bi], j->ref, &outs[k], j->rec_bases[bi], j->have_g ? j->g : NULL, bi) != 0) { j->fail = 1; goto cleanup; }
+        }
+        QualJob *qjs[16];
+        for (int k = 0; k < C; k++) qjs[k] = &bds[k]->qjob;
+        if (qual_decode_batch(j->m, qjs, C, &sw) != 0) { j->fail = 1; goto cleanup; }
+        for (int k = 0; k < C; k++) {
+            int bi = base + k * j->nt;
+            if (bamz2_decode_block_finish(bds[k]) != 0 || outs[k].len != j->raw_lens[bi]) { j->fail = 1; goto cleanup; }
+        }
+        for (int k = 0; k < C; k++) { block_dec_free(bds[k]); free(bds[k]); bds[k] = NULL; }
+    }
+cleanup:
+    for (int k = 0; k < 16; k++) { if (bds[k]) { block_dec_free(bds[k]); free(bds[k]); } }
+    sme_work_free(&sw);
+    return NULL;
+}
+
 static int bamz2_container_encode_buf(const uint8_t *raw, size_t raw_len,
                                       const uint8_t *ref_seq, size_t ref_seq_len,
                                       const uint64_t *ref_off, size_t n_ref,
@@ -2645,7 +2956,14 @@ int64_t bamz2_container_decode(const uint8_t *in, size_t in_len,
     int fail = 0;
     int nt = nthreads < 1 ? 1 : (nthreads > 16 ? 16 : nthreads);
     if (nt > (int)nblocks) nt = (int)nblocks;
-    if (nt <= 1) {
+    if (m.sme_ok) {
+        B2BatchJob job = { &m, pays, lens, raw_lens, rec_bases, (int)nblocks, &ref, have_g ? &g : NULL, have_g, out, boff, nt, 0 };
+        B2BatchArg args[16];
+        pthread_t th[16];
+        for (int t = 0; t < nt; t++) { args[t].job = &job; args[t].tid = t; pthread_create(&th[t], NULL, b2_dec_batch_worker, &args[t]); }
+        for (int t = 0; t < nt; t++) pthread_join(th[t], NULL);
+        fail = job.fail;
+    } else if (nt <= 1) {
         Buf local; buf_init(&local, 1 << 16);
         for (uint32_t bi = 0; bi < nblocks; bi++) {
             local.len = 0;

@@ -1381,25 +1381,33 @@ load varies). Payload magic `BAMZ` version 3 (legacy decode-only; v2 and v3 bloc
 the current build).
 
 BAMZ v4 (`--codec bam2`, codec ID 7; `src/bam/v2.blood`, `src/ffi/bamz2.c` + embedded model;
-Wave 2E) supersedes v3 with a wider 640×2 int8 MLP quality model (111 v2fix features,
-1,134,384 B BAMQ embedded in `src/ffi/bamz2_model.h`) and the `B4` container: the five AUX
-sections (MM, MD, ML, REST, STRUCT) are stripped from each block payload, concatenated across
-all blocks, and compressed once with zstd -19 (global AUX streams), and supplementary/secondary
-records whose SEQ is a hard-clipped substring (forward or RC) of their primary's SEQ are skipped
-globally with a cross-block dedupe plan (decoder post-pass reconstructs SEQ/QUAL across blocks).
-`B4` layout: magic `B4` + `nblocks` u32 + per block `[raw_len u32, comp_len u32, payload]`;
-block 0 payload embeds the global section after its header/ref (block flag `PFLAG_GLOBAL = 8`,
-`nblocks` in the header reserved u16 at offset 6, `u32 glen` + global section); the global
-section is `u32 5` + five streams `[total, clen, method, bytes, lens[nblocks]]` + plan
-`[n_plan, raw_len, clen, method, bytes]` (`AUX_GLOBAL_METHOD = 5`). The ONTZ outer container
-keeps codec ID 7, 40-byte block headers, and the `OIDX` footer. Root CLI (8 MiB blocks, 4
-threads) tumor encode produced **93,540,363 B** (12 blocks, 3.3334 b/base, 1,335 s under host
-load; decoded raw BAM SHA-256 `a1258890…` verified); the 32 MB-block handoff reference sizes are
-93,539,649 / 42,464,759 / 31,230,367 B on tumor / normal / demo (root 8 MiB tumor is 102 B
-smaller because per-block non-AUX streams compress slightly differently at 12 vs 4 blocks).
-`decode_block_public` decodes block 0 (self-contained); blocks > 0 are stripped and cannot be
-decoded standalone (documented limitation; platform tests use single-block BAMs). Legacy
-BAMZ v2/v3 payloads decode (decode-only) alongside v4.
+Wave 2E, Wave 5B speedups) supersedes v3 with a wider 640×2 int8 MLP quality model (111 v2fix
+features, 1,134,384 B BAMQ embedded in `src/ffi/bamz2_model.h`) and the `B4` container: the five
+AUX sections (MM, MD, ML, REST, STRUCT) are stripped from each block payload, concatenated
+across all blocks, and compressed once with zstd -19 (global AUX streams), and
+supplementary/secondary records whose SEQ is a hard-clipped substring (forward or RC) of their
+primary's SEQ are skipped globally with a cross-block dedupe plan (decoder post-pass
+reconstructs SEQ/QUAL across blocks). `B4` layout: magic `B4` + `nblocks` u32 + per block
+`[raw_len u32, comp_len u32, payload]`; block 0 payload embeds the global section after its
+header/ref (block flag `PFLAG_GLOBAL = 8`, `nblocks` in the header reserved u16 at offset 6,
+`u32 glen` + global section); the global section is `u32 5` + five streams `[total, clen,
+method, bytes, lens[nblocks]]` + plan `[n_plan, raw_len, clen, method, bytes]`
+(`AUX_GLOBAL_METHOD = 5`). The ONTZ outer container keeps codec ID 7, 40-byte block headers,
+and the `OIDX` footer. Default BAM block size is 32 MiB (`DEFAULT_BAM_BLOCK = 33_554_432`,
+mapped from the generic 8 MiB default by `effective_block_size`). Root CLI (32 MiB blocks, 4
+threads) tumor encode produced **93,540,363 B** (12 blocks, 3.3334 b/base; Wave 5B: 175.6 s /
+2.176 MB/s encode under load ~19, 190.4 s / 2.007 MB/s under load 46–65; 433.6 s / 0.881 MB/s
+decode under load ~19, 1,273.3 s user CPU, 6.355 T instructions, 4.084 T cycles; decoded raw
+BAM SHA-256 `a1258890…` verified); the
+32 MiB-block handoff reference sizes are 93,539,649 / 42,464,759 / 31,230,367 B on tumor /
+normal / demo (root containers are +714 / +322 / +266 B due to root integration differences).
+Wave 5B adds runtime-detected SME SMOPA quality-model GEMMs (16×16×4 int8→int32, repacked
+weights, NEON SDOT fallback on non-SME), 16-position encode batching, and cross-block decode
+batching (C = blocks per thread, up to 16; tumor 12 blocks/4T → C=3) writing directly into the
+caller output with in-place global AUX slices; output bytes are unchanged. `decode_block_public`
+decodes block 0 (self-contained); blocks > 0 are stripped and cannot be decoded standalone
+(documented limitation; platform tests use single-block BAMs). Legacy BAMZ v2/v3 payloads
+decode (decode-only) alongside v4.
 
 SF neural signal codec (`--codec signal-sf`, codec ID 13;
 `src/ffi/sf_{common,s2_consts,pred,feat,codec,api,api_impl,block_impl,lzma}.{c,h}`,

@@ -203,14 +203,20 @@ lens[nblocks]]` + dedupe plan `[n_plan, raw_len, clen, method, bytes]` (`AUX_GLO
 5`). Global AUX streams (MM/MD/ML/REST/STRUCT) and the cross-block SEQ/QUAL dedupe plan are
 compressed once across all blocks; the decoder post-pass reconstructs SEQ/QUAL across blocks.
 Payload version bumped 3 -> 4; legacy v2/v3 blocks decode (decode-only) alongside v4.
-`decode_block_public`
-decodes block 0 only; blocks > 0 are stripped and cannot be decoded standalone (`bam2sam`/
-random access on multi-block BAM2 containers fail at block > 0; platform tests use single-block
-BAMs). Root CLI 8 MiB blocks (4T, host load 25–35): tumor **93,540,363 B** (12 blocks, 3.3334
-b/base, -15.13% vs CRAM v3.1, -1.55% vs BAMZ v3; enc 1,335 s / dec 1,023 s; decoded uncompressed
-BAM SHA-256 `a1258890…` matches handoff target, `samtools view` matches original BGZF input).
-Handoff 32 MB-block reference sizes: 93,539,649 / 42,464,759 / 31,230,367 B (tumor / normal /
-demo); normal/demo not rerun on root.
+`decode_block_public` decodes block 0 only; blocks > 0 are stripped and cannot be decoded
+standalone (`bam2sam`/random access on multi-block BAM2 containers fail at block > 0; platform
+tests use single-block BAMs). Default BAM block size is 32 MiB (`DEFAULT_BAM_BLOCK =
+33_554_432`, mapped from the generic 8 MiB default by `effective_block_size`). Root CLI 32 MiB
+blocks (4T): tumor **93,540,363 B** (12 blocks, 3.3334 b/base, -15.13% vs CRAM v3.1, -1.55% vs
+BAMZ v3; Wave 2E enc 1,335 s / dec 1,023 s under load 25–35; Wave 5B enc 175.6 s / 2.176 MB/s
+(190.4 s / 2.007 MB/s under load 46–65), dec 433.6 s / 0.881 MB/s under load ~19; decoded
+uncompressed BAM SHA-256 `a1258890…` matches
+handoff target, `samtools view` matches original BGZF input). Handoff 32 MiB-block reference
+sizes: 93,539,649 / 42,464,759 / 31,230,367 B (tumor / normal / demo; root containers +714 /
++322 / +266 B). Wave 5B adds runtime-detected SME SMOPA quality-model GEMMs (16×16×4
+int8→int32, repacked weights, NEON SDOT fallback on non-SME), 16-position encode batching, and
+cross-block decode batching (C = blocks per thread, up to 16; tumor 12 blocks/4T → C=3) writing
+directly into the caller output with in-place global AUX slices; output bytes are unchanged.
 
 ### 3.6 FQZ9 dispatch
 

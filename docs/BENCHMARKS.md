@@ -1655,6 +1655,145 @@ BAMZ v4 tumor 914,391,040 / 921,255,936 B. These are in the same bounded range a
 isolated pre-rebase numbers above (load/allocator variance; zymo decode and BAMZ decode were
 higher under concurrent load).
 
+## Wave 5B — BAMZ v4 SME SMOPA and batched quality-model speedups (2026-12-29)
+
+Measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64, FEAT_SME), Blood 0.0.25, zig
+0.17.1. Root CLI, 4 threads, default BAM block size 32 MiB (`DEFAULT_BAM_BLOCK = 33_554_432`;
+the CLI prints the generic 8 MiB default, mapped by `effective_block_size`), 12 / 5 / 4 blocks
+on tumor / normal / demo. Host load was high and variable during these runs (load average
+46–65 for the early tumor runs, ~19 for the final tumor encode/decode, 20–30 for normal/demo
+decode); wall times are single-run under contention, while user CPU, instructions, and cycles
+are load-independent.
+Baseline numbers were recorded before the optimisation on the same machine
+(`/tmp/wave5a_baseline_ontzip`, sha256 `0cbad2c8…`).
+
+### Implementation
+
+- Runtime SME detection (`bamz2_has_sme`: `hw.optional.arm.FEAT_SME` on macOS,
+  `AT_HWCAP2 & HWCAP2_SME` on Linux arm64) with fallback to the existing NEON SDOT path on
+  non-SME machines. Weights are repacked once at model load (`W0_sme/W1_sme/Wout_sme`) into
+  16-row × 4-K blocks; padded scale/bias arrays are zero-filled.
+- Quality-model GEMMs use `svmopa_za32_s8_m` (16×16×4 int8→int32 outer products) with four
+  interleaved ZA tiles, pointer-increment inner loops, and streaming `target("sme")` wrappers.
+  Integer accumulation is exact; float readout uses the same FMA/rounding sequence as the
+  NEON path, so decoded/encoded bytes are identical.
+- Encode batches 16 quality positions per record (`sme_model_forward_batch`): features and
+  `qstate_update` are computed in order for up to 16 positions, one batched forward pass
+  produces all logits, then `logits_to_freq`/escape/`fenc_freq` run in order.
+- Decode batches independent blocks per thread (`C` = blocks assigned to the thread, up to
+  16; tumor 12 blocks/4T → C=3; normal 5 blocks/4T → C=2,1,1,1; demo 4 blocks/4T → C=1).
+  Each block keeps its own range decoder/feature state; `qual_decode_batch` advances all C
+  blocks one position per call and runs one batched forward pass. Blocks are decoded directly
+  into the caller's output buffer (no per-block output copy) and global AUX slices are
+  referenced in place (no per-block reconstructed payload copy), keeping peak RSS at or below
+  the Wave 4C baseline.
+- The existing single-block `decode_block_public`/`bamz2_block_decode` path is unchanged; the
+  batched container path is used only when `m.sme_ok` is set. Requested thread count is kept
+  (no auto-thread heuristic).
+
+### Tumor (`demo_tumor.bam`, 382,070,490 B raw, 224,492,945 bases, 12 blocks)
+
+| Metric | Baseline (Wave 2E/4C) | Wave 5B | Change |
+|---|---:|---:|---:|
+| Encode wall | 1,059.22 s (0.3607 MB/s) | **175.58 s (2.176 MB/s)** | **6.03×** |
+| Encode user CPU | 2,878.74 s | **473.09 s** | **6.08×** |
+| Encode instructions | 40.308 T | **3.591 T** | **11.22×** |
+| Encode cycles | 9.337 T | **1.445 T** | **6.46×** |
+| Encode RSS (peak) | 878,460,928 B (1,002,784,064 B) | 1,010,647,040 B (994,772,360 B) | +15.0% RSS / -0.8% footprint |
+| Container | 93,540,363 B sha256 `73a2eb8a…` | 93,540,363 B sha256 `73a2eb8a…` | identical |
+| Decode wall | 1,023.1 s (0.3734 MB/s) | **433.63 s (0.8811 MB/s)** | **2.36×** |
+| Decode user CPU | not recorded (1T subset 9.11 s / 680,958 bases) | **1,273.34 s** | — |
+| Decode instructions | not recorded | **6.355 T** | — |
+| Decode cycles | not recorded | **4.084 T** | — |
+| Decode RSS (peak) | 838,762,496 B (Wave 4C) | 804,372,480 B (766,919,808 B) | **-4.1%** |
+| Decoded BAM | 382,070,490 B SHA `a1258890…` | 382,070,490 B SHA `a1258890…` | identical |
+
+- Baseline encode was measured under host load ~65 (1,059.22 s, 0.3607 MB/s); the Wave 2E
+  brief baseline was 1,335 s (0.286 MB/s) under load 25–35. Wave 5B encode ran at 175.58 s
+  (2.176 MB/s) under load ~19 (an earlier run under load 46–65 was 190.38 s / 2.007 MB/s,
+  475.45 s user, 4.128 T instructions, 1.516 T cycles, RSS 981,073,920 B / peak 1,018,725,744
+  B); the 6.08× user-CPU, 11.22× instruction, and 6.46× cycle reductions are load-independent.
+  Peak memory footprint is slightly below baseline (-0.8%) while max RSS is +15.0% (allocator
+  variance; the earlier run was +11.7% RSS).
+- Baseline decode was 1,023.1 s (0.3734 MB/s) under load 25–35 (Wave 2E); Wave 5B decode ran
+  at 433.63 s (0.8811 MB/s) under load ~19 (1,273.34 s user, 6.355 T instructions, 4.084 T
+  cycles). On the 11-block 102 MB tumor subset, baseline vs Wave 5B decode: wall 349.55 s vs
+  130.77 s (2.67×), user CPU 783.23 s vs 356.93 s (2.19×), instructions 10.966 T vs 1.753 T
+  (6.25×), cycles 2.566 T vs 1.154 T (2.22×), RSS 318,226,432 B vs 294,469,632 B (-7.5%).
+- Decode writes qualities directly into the caller output buffer (the output layout and
+  absolute QUAL offsets are computed in `prepare` after AUX decode), so no per-block `qual`
+  buffer is allocated; global AUX slices are referenced in place. This keeps decode RSS below
+  the Wave 4C baseline despite C=3 blocks in flight per thread (the pre-direct-QUAL version
+  used 910,557,184 B RSS and 1,188.27 s user; the direct-QUAL version uses 804,372,480 B RSS
+  and 1,273.34 s user, trading ~7% CPU for -11.7% RSS). All `ZSTD_decompress` calls pass the
+  exact expected decompressed size as `dstCapacity` (zstd 1.5.7 can write beyond the frame
+  content size when given a larger capacity; the old code wrote QUAL after the header
+  decompress and masked this, the new direct-QUAL path requires exact capacity).
+- Correction to earlier BAMZ v4 wording: the default BAM block size is 32 MiB
+  (`DEFAULT_BAM_BLOCK`), not 8 MiB; the CLI prints the generic 8 MiB default. Root and handoff
+  both use 32 MiB blocks (12 / 5 / 4 blocks); root containers are +714 / +322 / +266 B vs the
+  handoff reference sizes 93,539,649 / 42,464,759 / 31,230,367 B.
+
+### Normal and demo
+
+| Corpus | Raw BAM | Container | Container SHA-256 | Enc s (MB/s) | Dec s (MB/s) | Decoded SHA-256 |
+|---|---:|---:|---|---:|---:|---|
+| `demo_normal.bam` (chr20.fna) | 163,501,549 | 42,465,081 (5 blocks) | `3f11e1f6…` | 193.56 (0.845) | 592.77 (0.276) | `656f95f8…` ✓ |
+| `demo.bam` (demo.fasta) | 128,498,002 | 31,230,633 (4 blocks) | `b766a885…` | 125.72 (1.022) | 534.76 (0.240) | `cdb6ed56…` ✓ |
+
+- Normal/demo decode ran concurrently (both 4T) under load ~20–30; normal has 5 blocks
+  (C=2,1,1,1) and demo has 4 blocks (C=1 per thread). The 16-column SMOPA tile is only 1/16
+  useful at C=1, so per-base cost is much higher than tumor's C=3; on a single-block 1T subset
+  the SME path is still 12% faster in user CPU than the NEON SDOT baseline (7.99 s vs 9.11 s
+  for 680,958 bases; 44.1 G vs 130.0 G instructions; 25.9 G vs 30.5 G cycles). Normal/demo v4
+  decode was not measured on root before Wave 5B (handoff C CLI: normal 739 s, demo 476 s under
+  load 20–70, not directly comparable). Final normal/demo decode RSS: 350,928,896 B /
+  836,386,816 B (demo's 238 MB reference dominates); decoded SHAs match the handoff targets.
+- Normal/demo encode containers are +322 / +266 B vs handoff reference sizes (root integration
+  differences); decoded SHAs match the handoff targets.
+
+### Concurrent workload (BAMZ v4 alongside another ONTZ job)
+
+Setup: 11-block 102,454,965 B tumor subset decode (4T) run concurrently with a signal-sf
+`plasmid_556.pod5` encode (`model_fast64.sfm`, 4T, 556,222,416 B input, ~502 MB output); both
+started together, `/usr/bin/time -l` per process. Isolated runs: signal-sf 122.06 s wall /
+398.38 s user / 3,997,745,152 B RSS (peak 3,441,757,976 B); baseline BAMZ decode 349.55 s /
+783.23 s user / 318,226,432 B RSS; Wave 5B BAMZ decode 130.77 s / 356.93 s user /
+294,469,632 B RSS.
+
+| Run | BAMZ wall (MB/s) | signal-sf wall | Makespan | Combined MB/s | BAMZ RSS | signal-sf RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline concurrent #1 | 189.93 s (0.539) | 122.40 s | 189.93 s | 3.47 | 343,605,248 B | 3,984,654,336 B |
+| Baseline concurrent #2 | 352.62 s (0.291) | 231.48 s | 352.62 s | 1.87 | 342,425,600 B | 3,994,779,648 B |
+| Wave 5B concurrent #1 | 103.93 s (0.986) | 134.46 s | 134.46 s | 4.90 | 295,698,432 B | 3,995,238,400 B |
+| Wave 5B concurrent #2 | 110.24 s (0.929) | 148.32 s | 148.32 s | 4.44 | 290,422,784 B | 2,643,591,168 B |
+
+- Whole-platform makespan: baseline 189.93–352.62 s vs Wave 5B 134.46–148.32 s (1.28–2.62×
+  faster); combined input throughput 1.87–3.47 MB/s vs 4.44–4.90 MB/s. The slowest Wave 5B
+  BAMZ run (110.24 s) is faster than the fastest baseline BAMZ run (189.93 s).
+- BAMZ RSS under concurrency: baseline 342.4–343.6 MB vs Wave 5B 290.4–295.7 MB (-13.9% to
+  -15.5%). The signal-sf job dominates platform memory (3.4 GB peak footprint; max RSS
+  2.64–4.00 GB, varying run to run); the BAMZ RSS reduction is a small but consistent
+  improvement in the platform total.
+- The background signal-sf job's wall time varied widely in both configurations (baseline
+  122.40–231.48 s, Wave 5B 134.46–148.32 s) with identical instruction counts (8.42 T) but
+  varying user CPU/cycles (401–462 s / 1.31–1.47 T), i.e. host/machine variability dominates
+  the background job's latency; the Wave 5B runs fall within the baseline range. Total user
+  CPU for the two jobs: baseline 1,081–1,313 s vs Wave 5B 806–811 s (-25% to -38%).
+- Conclusion: the optimisation improves whole-platform throughput and reduces BAMZ RSS under
+  concurrent load; it does not make the complete platform slower or less memory-efficient.
+
+### Rejected experiments
+
+- SMMLA (int8 matrix-multiply-accumulate) instead of SMOPA: no gain.
+- Cooperative row-split of the quality model across 4 threads: no gain (19.3 µs/step vs
+  14.7 µs for 1T C=12); mutex barrier +106 µs/step, spin barrier worse under load.
+- C=3 readout unroll (~0.5%), separate B buffers (no gain), weight prefetch (no gain),
+  prefetch stride 128 (no clear gain).
+- Auto-thread heuristics (using fewer threads when blocks < threads): rejected to keep the
+  requested thread count and match the brief's 4T comparison; fewer threads can reduce total
+  CPU at C=1 but increase per-thread wall time at low load.
+
 ## Notes
 
 - MB/s = raw input bytes / wall seconds (decimal MB); single thread unless noted (1T/4T/8T).
