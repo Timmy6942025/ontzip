@@ -1,0 +1,155 @@
+namespace bed_codec
+
+test "parse and format integers" {
+    assert bed_codec.codec.parse_i64(b"0") == .Some(0)
+    assert bed_codec.codec.parse_i64(b"-42") == .Some(-42)
+    assert bed_codec.codec.parse_i64(b"1234567890") == .Some(1234567890)
+    assert bed_codec.codec.parse_i64(b"") == .None
+    assert bed_codec.codec.parse_i64(b"12x") == .None
+    assert bed_codec.codec.parse_i64_canon(b"007") == .None
+    assert bed_codec.codec.parse_i64_canon(b"-0") == .None
+    assert bed_codec.codec.parse_i64_canon(b"0") == .Some(0)
+    let b = std.bytes.Bytes.with_capacity(32)
+    bed_codec.codec.append_i64(mut b, 0)
+    bed_codec.codec.append_i64(mut b, -12345)
+    bed_codec.codec.append_i64(mut b, 987654321)
+    assert std.bytes.eq(b.view_of(), b"0-12345987654321")
+}
+
+test "parse and format fixed floats" {
+    assert bed_codec.codec.parse_float_fixed(b"0.00", 2) == .Some(0)
+    assert bed_codec.codec.parse_float_fixed(b"7.69", 2) == .Some(769)
+    assert bed_codec.codec.parse_float_fixed(b"-0.50", 2) == .Some(-50)
+    assert bed_codec.codec.parse_float_fixed(b"0.5", 2) == .None
+    assert bed_codec.codec.parse_float_fixed(b"00.50", 2) == .None
+    assert bed_codec.codec.parse_float_fixed(b"-0.00", 2) == .None
+    let b = std.bytes.Bytes.with_capacity(32)
+    bed_codec.codec.append_float_fixed(mut b, 0, 2)
+    bed_codec.codec.append_float_fixed(mut b, 769, 2)
+    bed_codec.codec.append_float_fixed(mut b, -50, 2)
+    bed_codec.codec.append_float_fixed(mut b, 12345, 3)
+    assert std.bytes.eq(b.view_of(), b"0.007.69-0.5012.345")
+}
+
+test "zigzag roundtrip" {
+    assert bed_codec.codec.unzigzag(bed_codec.codec.zigzag(0)) == 0
+    assert bed_codec.codec.unzigzag(bed_codec.codec.zigzag(1)) == 1
+    assert bed_codec.codec.unzigzag(bed_codec.codec.zigzag(-1)) == -1
+    assert bed_codec.codec.unzigzag(bed_codec.codec.zigzag(123456789)) == 123456789
+    assert bed_codec.codec.unzigzag(bed_codec.codec.zigzag(-987654321)) == -987654321
+}
+
+test "bed3 roundtrip" {
+    provide { bed_codec.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\nchr1\t30\t45\nchr2\t5\t100\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(raw, mut cost)?
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "bed5 derived end from ref length" {
+    provide { bed_codec.zstd.ZstdC } {
+        let raw = b"chr1\t100\t101\tA\tG\nchr1\t200\t202\tCT\tCA\nchr1\t300\t303\tATG\tA\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(raw, mut cost)?
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "bed6 header and derived name" {
+    provide { bed_codec.zstd.ZstdC } {
+        let raw = b"track name=\"x\" description=\"y\"\n1\t1000000\t1500000\t1:1000001-1500000\t0\t+\n1\t1500000\t2000000\t1:1500001-2000000\t0\t-\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(raw, mut cost)?
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "bed18 derived copy and float" {
+    provide { bed_codec.zstd.ZstdC } {
+        let raw = b"chr1\t957246\t957247\ta\t15\t-\t957246\t957247\t255,0,0\t15\t0.00\t0\t15\t0\t0\t4\t0\t0\nchr1\t957249\t957250\ta\t16\t+\t957249\t957250\t255,0,0\t16\t7.69\t1\t16\t0\t0\t2\t1\t0\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(raw, mut cost)?
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}
+
+test "crlf and no trailing newline" {
+    provide { bed_codec.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\r\nchr1\t30\t45\r\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(raw, mut cost)?
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+        let raw2 = b"chr1\t10\t20\nchr1\t30\t45"
+        let comp2 = bed_codec.codec.encode_block(raw2, mut cost)?
+        let out2 = bed_codec.codec.decode_block(comp2.view_of(), mut cost)?
+        assert std.bytes.eq(out2.view_of(), raw2)
+    }
+}
+
+test "empty and header-only" {
+    provide { bed_codec.zstd.ZstdC } {
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(b"", mut cost)?
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost)?
+        assert out.len() == 0
+        let raw = b"#comment\ntrack name=\"a\"\n"
+        let comp2 = bed_codec.codec.encode_block(raw, mut cost)?
+        let out2 = bed_codec.codec.decode_block(comp2.view_of(), mut cost)?
+        assert std.bytes.eq(out2.view_of(), raw)
+    }
+}
+
+test "irregular lines and raw fallback" {
+    provide { bed_codec.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\nchr1\t30\nchr1\t40\t50\textra\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(raw, mut cost)?
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+        let raw2 = b"chr1\tnotanint\t20\nchr1\t30\t45\n"
+        let comp2 = bed_codec.codec.encode_block(raw2, mut cost)?
+        let out2 = bed_codec.codec.decode_block(comp2.view_of(), mut cost)?
+        assert std.bytes.eq(out2.view_of(), raw2)
+    }
+}
+
+test "container multi-block" {
+    provide { bed_codec.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\nchr1\t30\t45\nchr1\t50\t70\nchr1\t80\t90\nchr1\t100\t120\nchr1\t130\t150\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_container(raw, 24, mut cost)?
+        let out = bed_codec.codec.decode_container(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+        let comp2 = bed_codec.codec.encode_container(b"", 24, mut cost)?
+        let out2 = bed_codec.codec.decode_container(comp2.view_of(), mut cost)?
+        assert out2.len() == 0
+    }
+}
+
+test "gzip and concatenated members" {
+    provide { bed_codec.gz.GzC } {
+        let gz: [u8; 39] = [31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 206, 40, 50, 228, 52, 52, 224, 52, 50, 224, 74, 6, 49, 141, 13, 56, 77, 76, 185, 0, 206, 46, 85, 34, 22, 0, 0, 0]
+        let out = bed_codec.gz.decompress_bytes(gz) ?? { std.bytes.Bytes.with_capacity(0) }
+        assert std.bytes.eq(out.view_of(), b"chr1\t10\t20\nchr1\t30\t45\n")
+        let gz2: [u8; 62] = [31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 206, 40, 50, 228, 52, 52, 224, 52, 50, 224, 2, 0, 37, 53, 88, 105, 11, 0, 0, 0, 31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 206, 40, 50, 228, 52, 54, 224, 52, 49, 229, 2, 0, 217, 28, 106, 93, 11, 0, 0, 0]
+        let out2 = bed_codec.gz.decompress_bytes(gz2) ?? { std.bytes.Bytes.with_capacity(0) }
+        assert std.bytes.eq(out2.view_of(), b"chr1\t10\t20\nchr1\t30\t45\n")
+    }
+}
+
+test "arithmetic derived rules" {
+    provide { bed_codec.zstd.ZstdC } {
+        let raw = b"chr1\t10\t20\t16\t1\t6.25\t15\t0\nchr1\t20\t30\t32\t1\t3.12\t31\t0\n"
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(raw, mut cost)?
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost)?
+        assert std.bytes.eq(out.view_of(), raw)
+    }
+}

@@ -1,0 +1,28 @@
+namespace bed_codec.gz
+
+shareable extern service GzC {
+    fn ontzip_gz_decompress(src: [u8], dst: [u8], cap: u64) -> i64 = "ontzip_gz_decompress"
+}
+
+/// Decompress gzip/BGZF bytes into a new Bytes buffer. Returns None on failure.
+pub fn decompress_bytes(src: [u8]) -> Option<std.bytes.Bytes> needs { GzC } {
+    let need = GzC.ontzip_gz_decompress(src, b"", 0)
+    if need == 0 {
+        return .Some(std.bytes.Bytes.new())
+    }
+    if need < 0 {
+        let total = (-need).to_u64()
+        if total > 1_073_741_824 {
+            return .None
+        }
+        let buf = Vec.filled<u8>(total, 0)
+        let r = GzC.ontzip_gz_decompress(src, buf.view_of(), total)
+        if r < 0 || r.to_u64() != total {
+            return .None
+        }
+        let out = std.bytes.Bytes.with_capacity(total)
+        out.push_bytes(buf.view_of()[0..total])
+        return .Some(out)
+    }
+    .None
+}

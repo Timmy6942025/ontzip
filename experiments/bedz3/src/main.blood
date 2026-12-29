@@ -1,0 +1,97 @@
+namespace bed_codec
+
+const CAT_NAMES: [str; 12] = ["CHROM", "START", "END", "INT", "FLOAT", "DICT", "STRING", "HEADER", "RAW_LINE", "LINE_REG", "MISC", "DNA"]
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    provide { bed_codec.zstd.ZstdC, bed_codec.gz.GzC } {
+        run()?
+    }
+}
+
+priv fn run() -> u8 needs { std.sys.Stdio, std.sys.Env, bed_codec.zstd.ZstdC, bed_codec.gz.GzC } fails { std.sys.IoError } {
+    let mode = std.sys.Env.arg(0) ?? "bench"
+    let buf = std.bytes.Bytes.with_capacity(1 << 20)
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    let input = buf.view_of()
+    let is_gz = input.len() >= 2 && input[0] == 0x1f && input[1] == 0x8b
+    let raw_buf = std.bytes.Bytes.with_capacity(if is_gz { input.len() * 4 } else { input.len() })
+    if is_gz && mode != "dec" {
+        let dec = bed_codec.gz.decompress_bytes(input) ?? { std.sys.Stdio.eprintln("gz decompress failed"); return 1 }
+        raw_buf.push_bytes(dec.view_of())
+    } else {
+        raw_buf.push_bytes(input)
+    }
+    let raw = raw_buf.view_of()
+    if mode == "gzdec" {
+        std.sys.Stdio.write_out(raw)?
+        std.sys.Stdio.eprintln("gzdec: ${input.len()} -> ${raw.len()} bytes")
+        return 0
+    }
+    if mode == "enc" {
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_container(raw, 33_554_432, mut cost) ?? { std.sys.Stdio.eprintln("enc failed"); return 1 }
+        std.sys.Stdio.write_out(comp.view_of())?
+        std.sys.Stdio.eprintln("enc: ${raw.len()} -> ${comp.len()} bytes")
+        return 0
+    }
+    if mode == "dec" {
+        let cost = Vec.filled<u64>(16, 0)
+        let out = try { bed_codec.codec.decode_container(input, mut cost)? } catch { e => { std.sys.Stdio.eprintln("dec failed: $e"); return 1 } }
+        std.sys.Stdio.write_out(out.view_of())?
+        std.sys.Stdio.eprintln("dec: ${input.len()} -> ${out.len()} bytes")
+        return 0
+    }
+    if mode == "cols" {
+        let cost = Vec.filled<u64>(16, 0)
+        let col_cost = Vec.filled<u64>(64, 0)
+        let comp = bed_codec.codec.encode_block_stats(raw, mut cost, mut col_cost) ?? { std.sys.Stdio.eprintln("enc failed"); return 1 }
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost) ?? { std.sys.Stdio.eprintln("dec failed"); return 1 }
+        let ok = std.bytes.eq(out.view_of(), raw)
+        std.sys.Stdio.eprintln("single-block: ${raw.len()} -> ${comp.len()} bytes, roundtrip=${ok}")
+        let total: u64 = 0
+        for i in 0..64 {
+            total += col_cost[i]
+        }
+        for i in 0..20 {
+            if col_cost[i] > 0 {
+                let bits = col_cost[i].to_f64() / 256.0
+                std.sys.Stdio.eprintln("  col${i}: ${bits} bits = ${(bits / 8.0).to_u64()} bytes (${(col_cost[i] * 1000 / total)} permille)")
+            }
+        }
+        if !ok {
+            return 1
+        }
+        return 0
+    }
+    if mode == "stats" {
+        let cost = Vec.filled<u64>(16, 0)
+        let comp = bed_codec.codec.encode_block(raw, mut cost) ?? { std.sys.Stdio.eprintln("enc failed"); return 1 }
+        let out = bed_codec.codec.decode_block(comp.view_of(), mut cost) ?? { std.sys.Stdio.eprintln("dec failed"); return 1 }
+        let ok = std.bytes.eq(out.view_of(), raw)
+        std.sys.Stdio.eprintln("single-block: ${raw.len()} -> ${comp.len()} bytes, roundtrip=${ok}")
+        let total: u64 = 0
+        for i in 0..12 {
+            total += cost[i]
+        }
+        for i in 0..12 {
+            let bits = cost[i].to_f64() / 256.0
+            std.sys.Stdio.eprintln("  ${CAT_NAMES[i]}: ${bits} bits = ${(bits / 8.0).to_u64()} bytes (${(cost[i] * 1000 / total)} permille)")
+        }
+        if !ok {
+            return 1
+        }
+        return 0
+    }
+    let bs_arg = std.sys.Env.arg(1) ?? "33554432"
+    let bs = std.num.parse_u64(bs_arg) ?? 33_554_432
+    let cost = Vec.filled<u64>(16, 0)
+    let comp = bed_codec.codec.encode_container(raw, bs, mut cost) ?? { std.sys.Stdio.eprintln("enc failed"); return 1 }
+    let out = try { bed_codec.codec.decode_container(comp.view_of(), mut cost)? } catch { e => { std.sys.Stdio.eprintln("dec failed: $e"); return 1 } }
+    let ok = std.bytes.eq(out.view_of(), raw)
+    let nblocks = bed_codec.codec.read_u64_le(comp.view_of(), 5)
+    std.sys.Stdio.eprintln("container: ${raw.len()} -> ${comp.len()} bytes, blocks=${nblocks}, block_size=${bs}, roundtrip=${ok}")
+    if !ok {
+        return 1
+    }
+    0
+}

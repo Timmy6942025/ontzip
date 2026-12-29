@@ -1,0 +1,3569 @@
+namespace bed_codec.codec
+
+@derive(std.Show)
+pub enum BedError {
+    Invalid { reason: str }
+    Truncated
+    BadMagic
+    BadVersion { version: u8 }
+    TooLarge
+}
+
+pub const MAGIC: [u8; 4] = b"BEDZ"
+pub const VERSION: u8 = 3
+const V3_START_ON: bool = true
+const V3_DNA_ON: bool = true
+const V3_ALT_ON: bool = true
+pub const COUNT_LIMIT: u32 = 1024
+pub const NO_ID: u32 = 0xFFFF_FFFF
+pub const MAX_COLS: u64 = 64
+pub const MAX_RAW_LEN: u64 = 1_073_741_824
+pub const RICH_MIN_LINES: u64 = 100_000
+
+pub const FLAG_HAS_HEADER: u8 = 1
+pub const FLAG_CRLF: u8 = 2
+pub const FLAG_TRAILING_NL: u8 = 4
+pub const FLAG_RAW_BLOCK: u8 = 8
+
+pub const K_CHROM: u8 = 0
+pub const K_START: u8 = 1
+pub const K_END: u8 = 2
+pub const K_INT_DELTA: u8 = 3
+pub const K_INT_SMALL: u8 = 4
+pub const K_INT_SMALL8: u8 = 5
+pub const K_FLOAT_FIXED: u8 = 6
+pub const K_DICT: u8 = 7
+pub const K_DERIVED: u8 = 8
+pub const K_STRING: u8 = 9
+pub const K_DNA: u8 = 10
+pub const K_DNA_ALT: u8 = 11
+
+pub const D_START: u8 = 0
+pub const D_END: u8 = 1
+pub const D_CHROM: u8 = 2
+pub const D_NAME_P1: u8 = 3
+pub const D_NAME: u8 = 4
+pub const D_NAME_US: u8 = 5
+pub const D_START_P1: u8 = 6
+pub const D_END_M1: u8 = 7
+pub const D_COPY_COL: u8 = 8
+pub const D_END_LEN_COL: u8 = 9
+pub const D_SUB2: u8 = 10
+pub const D_SUB3: u8 = 11
+pub const D_PCT: u8 = 12
+pub const D_NONE: u8 = 255
+
+pub const S_DELTA: u8 = 0
+pub const S_GAP: u8 = 1
+
+pub const CAT_CHROM: u64 = 0
+pub const CAT_START: u64 = 1
+pub const CAT_END: u64 = 2
+pub const CAT_INT: u64 = 3
+pub const CAT_FLOAT: u64 = 4
+pub const CAT_DICT: u64 = 5
+pub const CAT_STRING: u64 = 6
+pub const CAT_HEADER: u64 = 7
+pub const CAT_RAW_LINE: u64 = 8
+pub const CAT_LINE_REG: u64 = 9
+pub const CAT_MISC: u64 = 10
+pub const CAT_DNA: u64 = 11
+
+@inline
+@overflow(wrap)
+pub fn read_u16_le(d: [u8], at: u64) -> u16 {
+    (d[at].to_u16()) | (d[at + 1].to_u16() << 8)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u32_le(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u64_le(d: [u8], at: u64) -> u64 {
+    read_u32_le(d, at).to_u64() | (read_u32_le(d, at + 4).to_u64() << 32)
+}
+
+// ---------- v3 context mixing ----------
+
+const MX_MATCH_N: u64 = 262144
+
+const SMX_C0: u64 = 16384
+const SMX_C1: u64 = 16384
+const SMX_C2: u64 = 16384
+const SMX_C3: u64 = 4096
+const SMX_C4: u64 = 1
+const SMX_C5: u64 = 16384
+const SMX_O0: u64 = 0
+const SMX_O1: u64 = SMX_O0 + SMX_C0 * 64
+const SMX_O2: u64 = SMX_O1 + SMX_C1 * 64
+const SMX_O3: u64 = SMX_O2 + SMX_C2 * 64
+const SMX_O4: u64 = SMX_O3 + SMX_C3 * 64
+const SMX_O5: u64 = SMX_O4 + SMX_C4 * 64
+const SMX_TOTAL: u64 = SMX_O5 + SMX_C5 * 64
+const SMX_OFFS: [u64; 9] = [SMX_O0, SMX_O1, SMX_O2, SMX_O3, SMX_O4, SMX_O5, 0, 0, 0]
+
+const RMX_C0: u64 = 186624
+const RMX_C1: u64 = 65536
+const RMX_C2: u64 = 192
+const RMX_C3: u64 = 65536
+const RMX_O0: u64 = 0
+const RMX_O1: u64 = RMX_O0 + RMX_C0 * 8
+const RMX_O2: u64 = RMX_O1 + RMX_C1 * 8
+const RMX_O3: u64 = RMX_O2 + RMX_C2 * 8
+const RMX_TOTAL: u64 = RMX_O3 + RMX_C3 * 8
+const RMX_OFFS: [u64; 9] = [RMX_O0, RMX_O1, RMX_O2, RMX_O3, 0, 0, 0, 0, 0]
+
+const MMX_C0: u64 = 65536
+const MMX_C1: u64 = 2304
+const MMX_C2: u64 = 65536
+const MMX_C3: u64 = 65536
+const MMX_C4: u64 = 432
+const MMX_O0: u64 = 0
+const MMX_O1: u64 = MMX_O0 + MMX_C0 * 8
+const MMX_O2: u64 = MMX_O1 + MMX_C1 * 8
+const MMX_O3: u64 = MMX_O2 + MMX_C2 * 8
+const MMX_O4: u64 = MMX_O3 + MMX_C3 * 8
+const MMX_TOTAL: u64 = MMX_O4 + MMX_C4 * 8
+const MMX_OFFS: [u64; 9] = [MMX_O0, MMX_O1, MMX_O2, MMX_O3, MMX_O4, 0, 0, 0, 0]
+
+@inline
+@overflow(wrap)
+pub fn hash32(x: u32) -> u32 {
+    let h = x
+    h ^= h >> 16
+    h *= 0x7feb352d
+    h ^= h >> 15
+    h *= 0x846ca68b
+    h ^= h >> 16
+    h
+}
+
+@inline
+@overflow(wrap)
+priv fn match_hash8(prevs: [u8]) -> u64 {
+    let h: u64 = 0
+    for k in 0..8 {
+        h = h * 6 + prevs[k].to_u64()
+    }
+    let x = (h ^ (h >> 32)).to_u32()
+    (hash32(x) & 262143).to_u64()
+}
+
+priv fn make_stretch() -> Vec<i32> {
+    let t = Vec.with_capacity(4096)
+    for p in 0..4096u64 {
+        let pf = if p == 0 { 0.5 } else if p == 4095 { 4095.5 } else { p.to_f64() }
+        let v = ((pf / (4096.0 - pf)).ln() * 256.0).to_i32()
+        t.push(std.num.clamp(v, -2047, 2047))
+    }
+    t
+}
+
+priv fn make_squash() -> Vec<u32> {
+    let t = Vec.with_capacity(4096)
+    for x in 0..4096u64 {
+        let xf = (x.to_i32() - 2048).to_f64() / 256.0
+        let p = (4096.0 / (1.0 + (-xf).exp())).to_u32()
+        t.push(std.num.clamp(p, 1, 4095))
+    }
+    t
+}
+
+pub struct MixTabs {
+    pub recip: Vec<u32>,
+    pub stretch: Vec<i32>,
+    pub squash: Vec<u32>,
+}
+
+pub fn MixTabs.new() -> MixTabs {
+    MixTabs { recip: bed_codec.rans.recip_table(COUNT_LIMIT), stretch: make_stretch(), squash: make_squash() }
+}
+
+pub struct MixTree {
+    pub counts: Vec<u32>,
+    pub w: Vec<i32>,
+    pub nm: u32,
+}
+
+pub fn MixTree.empty() -> MixTree {
+    MixTree { counts: Vec.new(), w: Vec.new(), nm: 0 }
+}
+
+pub fn MixTree.new(total: u64, nm: u32, nodes: u64) -> MixTree {
+    MixTree { counts: Vec.filled<u32>(total, 0), w: Vec.filled<i32>(nodes * nm.to_u64(), (65536 / nm.to_u64()).to_i32()), nm: nm }
+}
+
+pub fn MixTree.enc_single(mut m: MixTree, mut e: bed_codec.rans.RangeEnc, recip: [u32], off: u64, nbits: u32, ctx: u64, sym: u32) {
+    let per: u64 = 1u64 << nbits
+    let base = off + ctx * per
+    let node: u64 = 1
+    let i: u32 = nbits
+    while i > 0 {
+        i -= 1
+        let bit = ((sym >> i) & 1).to_u8()
+        let idx = base + node
+        let p = bed_codec.rans.model_prob(m.counts, idx, recip)
+        e.encode_bit(p, bit)
+        bed_codec.rans.model_update(mut m.counts, idx, bit, COUNT_LIMIT)
+        node = (node << 1) | bit.to_u64()
+    }
+}
+
+pub fn MixTree.dec_single(mut m: MixTree, mut d: bed_codec.rans.RangeDec, recip: [u32], off: u64, nbits: u32, ctx: u64) -> u32 {
+    let per: u64 = 1u64 << nbits
+    let base = off + ctx * per
+    let node: u64 = 1
+    let sym: u32 = 0
+    let i: u32 = nbits
+    while i > 0 {
+        i -= 1
+        let idx = base + node
+        let p = bed_codec.rans.model_prob(m.counts, idx, recip)
+        let bit = d.decode_bit(p)
+        bed_codec.rans.model_update(mut m.counts, idx, bit, COUNT_LIMIT)
+        sym = (sym << 1) | bit.to_u32()
+        node = (node << 1) | bit.to_u64()
+    }
+    sym
+}
+
+pub fn MixTree.enc(mut m: MixTree, mut e: bed_codec.rans.RangeEnc, tabs: MixTabs, stride_bits: u32, code_bits: u32, start_node: u64, offs: [u64], ctxs: [u64], sym: u32, lrnum: i32) {
+    let nm = m.nm.to_u64()
+    let per: u64 = 1u64 << stride_bits
+    let node: u64 = start_node
+    let i: u32 = code_bits
+    let idxs: [u64; 9] = [0; 9]
+    let sts: [i32; 9] = [0; 9]
+    while i > 0 {
+        i -= 1
+        let bit = ((sym >> i) & 1).to_u8()
+        let wb = node * nm
+        let dot: i64 = 0
+        for k in 0..nm {
+            let idx = offs[k] + ctxs[k] * per + node
+            idxs[k] = idx
+            let pk = bed_codec.rans.model_prob(m.counts, idx, tabs.recip)
+            let st = tabs.stretch[pk.to_u64()]
+            sts[k] = st
+            dot += m.w[wb + k].to_i64() * st.to_i64()
+        }
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pmix = tabs.squash[(logit + 2048).to_u64()]
+        e.encode_bit(pmix, bit)
+        let target: i32 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pmix.to_i32()
+        for k in 0..nm {
+            let inc = ((err * sts[k]) * lrnum) >> 14
+            m.w.items.set(wb + k, m.w[wb + k] + inc)
+            bed_codec.rans.model_update(mut m.counts, idxs[k], bit, COUNT_LIMIT)
+        }
+        node = (node << 1) | bit.to_u64()
+    }
+}
+
+pub fn MixTree.dec(mut m: MixTree, mut d: bed_codec.rans.RangeDec, tabs: MixTabs, stride_bits: u32, code_bits: u32, start_node: u64, offs: [u64], ctxs: [u64], lrnum: i32) -> u32 {
+    let nm = m.nm.to_u64()
+    let per: u64 = 1u64 << stride_bits
+    let node: u64 = start_node
+    let sym: u32 = 0
+    let i: u32 = code_bits
+    let idxs: [u64; 9] = [0; 9]
+    let sts: [i32; 9] = [0; 9]
+    while i > 0 {
+        i -= 1
+        let wb = node * nm
+        let dot: i64 = 0
+        for k in 0..nm {
+            let idx = offs[k] + ctxs[k] * per + node
+            idxs[k] = idx
+            let pk = bed_codec.rans.model_prob(m.counts, idx, tabs.recip)
+            let st = tabs.stretch[pk.to_u64()]
+            sts[k] = st
+            dot += m.w[wb + k].to_i64() * st.to_i64()
+        }
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pmix = tabs.squash[(logit + 2048).to_u64()]
+        let bit = d.decode_bit(pmix)
+        sym = (sym << 1) | bit.to_u32()
+        let target: i32 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pmix.to_i32()
+        for k in 0..nm {
+            let inc = ((err * sts[k]) * lrnum) >> 14
+            m.w.items.set(wb + k, m.w[wb + k] + inc)
+            bed_codec.rans.model_update(mut m.counts, idxs[k], bit, COUNT_LIMIT)
+        }
+        node = (node << 1) | bit.to_u64()
+    }
+    sym
+}
+
+priv fn start_ctxs(p1: u32, p2: u32, p3: u32, p4: u32, p5: u32, p6: u32, em: u32, plb: u32, currl: u32, ch: u32, m4: u32, m8: u32, typ: u32) -> [u64; 9] {
+    let p1c = std.num.min(p1, 31).to_u64()
+    let p2c = std.num.min(p2, 31).to_u64()
+    let p3c = std.num.min(p3, 31).to_u64()
+    let p4c = std.num.min(p4, 31).to_u64()
+    let p5c = std.num.min(p5, 31).to_u64()
+    let p6c = std.num.min(p6, 31).to_u64()
+    let p1s = std.num.min(p1, 7).to_u64()
+    let p3s = std.num.min(p3, 7).to_u64()
+    let emu = em.to_u64()
+    let plbu = plb.to_u64()
+    let cu = currl.to_u64()
+    let chu = ch.to_u64()
+    let ctxs: [u64; 9] = [0; 9]
+    ctxs[0] = (((p1s * 16 + emu) * 8 + plbu) * 8 + cu) * 2 + chu
+    ctxs[1] = (hash32(((((((p1c * 32 + p2c) * 8 + p3s) * 16 + emu) * 8 + plbu) * 8 + cu) * 2 + chu).to_u32()) & 16383).to_u64()
+    ctxs[2] = (hash32((((((p1c * 32 + p2c) * 32 + p3c) * 32 + p4c) * 32 + p5c) * 32 + p6c).to_u32()) & 16383).to_u64()
+    ctxs[3] = (hash32((((p1c * 32 + p2c) * 32 + p3c) * 32 + p4c).to_u32()) & 4095).to_u64()
+    ctxs[4] = 0
+    ctxs[5] = ((p1c * 16 + emu) * 8 + plbu) * 4 + typ.to_u64()
+    ctxs
+}
+
+priv fn ref_ctxs(prevs: [u8], fb: u8, idxc: u64, lb: u64, mpred: u32, mconf: u32) -> [u64; 9] {
+    let p0 = prevs[0].to_u64()
+    let p1 = prevs[1].to_u64()
+    let p2 = prevs[2].to_u64()
+    let p3 = prevs[3].to_u64()
+    let p4 = prevs[4].to_u64()
+    let p5 = prevs[5].to_u64()
+    let p6 = prevs[6].to_u64()
+    let p7 = prevs[7].to_u64()
+    let h4 = (((p0 * 6 + p1) * 6 + p2) * 6 + p3)
+    let h5 = h4 * 6 + p4
+    let h6 = h5 * 6 + p5
+    let h8 = (h6 * 6 + p6) * 6 + p7
+    let ctxs: [u64; 9] = [0; 9]
+    ctxs[0] = (((((h4 * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)))
+    ctxs[1] = (hash32((((h5 * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb).to_u32()) & 65535).to_u64()
+    ctxs[2] = ((mpred.to_u64() * 8 + std.num.min(mconf, 7).to_u64()) * 2 + std.num.min(idxc, 1)) * 2 + (if lb > 1 { 1 } else { 0 })
+    ctxs[3] = (hash32((((h8 * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb).to_u32()) & 65535).to_u64()
+    ctxs
+}
+
+priv fn mid_ctxs(prevs: [u8], anchor: u8, isf: u64, ml7: u64, typ: u64, mpred: u32, mconf: u32) -> [u64; 9] {
+    let p0 = prevs[0].to_u64()
+    let p1 = prevs[1].to_u64()
+    let p2 = prevs[2].to_u64()
+    let p3 = prevs[3].to_u64()
+    let p4 = prevs[4].to_u64()
+    let p5 = prevs[5].to_u64()
+    let p6 = prevs[6].to_u64()
+    let p7 = prevs[7].to_u64()
+    let a = anchor.to_u64()
+    let h2 = (p0 * 6 + p1) * 6 + a
+    let h4 = (((p0 * 6 + p1) * 6 + p2) * 6 + p3) * 6 + a
+    let h5 = h4 * 6 + p4
+    let h6 = h5 * 6 + p5
+    let h8 = (h6 * 6 + p6) * 6 + p7
+    let ctxs: [u64; 9] = [0; 9]
+    ctxs[0] = (hash32(((h5 * 2 + isf) * 8 + ml7).to_u32()) & 65535).to_u64()
+    ctxs[1] = (((mpred.to_u64() * 8 + std.num.min(mconf, 7).to_u64()) * 2 + isf) * 3 + typ) * 8 + ml7
+    ctxs[2] = (hash32(((h6 * 2 + isf) * 8 + ml7).to_u32()) & 65535).to_u64()
+    ctxs[3] = (hash32((((h8 * 2 + isf) * 8 + ml7) * 3 + typ).to_u32()) & 65535).to_u64()
+    ctxs[4] = (h2 * 2 + isf)
+    ctxs
+}
+
+@overflow(wrap)
+pub fn xxh64_default(data: [u8]) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for i in 0..data.len() {
+        h = (h ^ data[i].to_u64()) * 0x100000001b3
+    }
+    h ^ (h >> 33)
+}
+
+pub fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+@inline
+@overflow(wrap)
+pub fn unzigzag(u: u64) -> i64 {
+    (u >> 1).to_i64() ^ (-((u & 1).to_i64()))
+}
+
+pub fn bit_length(u: u64) -> u32 {
+    let b: u32 = 0
+    let x = u
+    while x > 0 {
+        b += 1
+        x >>= 1
+    }
+    b
+}
+
+pub fn parse_i64(s: [u8]) -> Option<i64> {
+    let n = s.len()
+    if n == 0 {
+        return .None
+    }
+    let neg = s[0] == '-'
+    let start: u64 = if neg { 1 } else { 0 }
+    if start >= n {
+        return .None
+    }
+    let v: u64 = 0
+    for i in start..n {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        if v > 922_337_203_685_477_580 {
+            return .None
+        }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    if neg {
+        .Some(-(v.to_i64()))
+    } else {
+        .Some(v.to_i64())
+    }
+}
+
+/// Parse canonical decimal integer: no leading '+', no leading zeros (except "0"), no "-0".
+pub fn parse_i64_canon(s: [u8]) -> Option<i64> {
+    let n = s.len()
+    if n == 0 {
+        return .None
+    }
+    if n > 1 && s[0] == '0' {
+        return .None
+    }
+    if n > 1 && s[0] == '-' && (s[1] == '0' || s[1] < '0' || s[1] > '9') {
+        return .None
+    }
+    parse_i64(s)
+}
+
+pub fn append_i64(mut out: std.bytes.Bytes, v: i64) {
+    if v < 0 {
+        out.push_byte('-')
+    }
+    let x: u64 = if v < 0 { (-v).to_u64() } else { v.to_u64() }
+    let buf: [u8; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let n: u64 = 0
+    if x == 0 {
+        buf[0] = '0'
+        n = 1
+    } else {
+        let y = x
+        while y > 0 {
+            buf[n] = (48u64 + (y % 10)).to_u8()
+            n += 1
+            y /= 10
+        }
+    }
+    let i = n
+    while i > 0 {
+        i -= 1
+        out.push_byte(buf[i])
+    }
+}
+
+fn pow10(n: u32) -> u64 {
+    let r: u64 = 1
+    for _ in 0..n {
+        r *= 10
+    }
+    r
+}
+
+/// Parse fixed-decimal float with exactly `d` fractional digits, canonical form.
+pub fn parse_float_fixed(s: [u8], d: u32) -> Option<i64> {
+    let n = s.len()
+    if n < 3 {
+        return .None
+    }
+    let neg = s[0] == '-'
+    let start: u64 = if neg { 1 } else { 0 }
+    let dot = std.bytes.find_byte(s, start, n, '.')
+    if dot >= n {
+        return .None
+    }
+    let ilen = dot - start
+    if ilen == 0 {
+        return .None
+    }
+    if ilen > 1 && s[start] == '0' {
+        return .None
+    }
+    let flen = n - dot - 1
+    if flen != d.to_u64() {
+        return .None
+    }
+    let ip: u64 = 0
+    for i in start..dot {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        if ip > 92_233_720_368_547_758 {
+            return .None
+        }
+        ip = ip * 10 + (c - '0').to_u64()
+    }
+    let fp: u64 = 0
+    for i in dot + 1..n {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        fp = fp * 10 + (c - '0').to_u64()
+    }
+    let scale = pow10(d)
+    let mag = ip * scale + fp
+    if neg {
+        if mag == 0 {
+            return .None
+        }
+        .Some(-(mag.to_i64()))
+    } else {
+        .Some(mag.to_i64())
+    }
+}
+
+pub fn append_float_fixed(mut out: std.bytes.Bytes, v: i64, d: u32) {
+    if v < 0 {
+        out.push_byte('-')
+    }
+    let mag: u64 = if v < 0 { (-v).to_u64() } else { v.to_u64() }
+    let scale = pow10(d)
+    append_i64(mut out, (mag / scale).to_i64())
+    out.push_byte('.')
+    let frac = mag % scale
+    let buf: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for j in 0..d.to_u64() {
+        buf[j] = (48u64 + (frac / pow10(d - 1 - j.to_u32())) % 10).to_u8()
+    }
+    for j in 0..d.to_u64() {
+        out.push_byte(buf[j])
+    }
+}
+
+/// Format round_half_even(100 * a / b) with `d` fractional digits (a >= 0, b > 0).
+pub fn append_pct(mut out: std.bytes.Bytes, a: i64, b: i64, d: u32) {
+    let scale = pow10(d + 2)
+    let num = a.to_u64() * scale
+    let den = b.to_u64()
+    let q0 = num / den
+    let r = num % den
+    let q = if 2 * r > den || (2 * r == den && (q0 & 1) == 1) { q0 + 1 } else { q0 }
+    let fscale = pow10(d)
+    append_i64(mut out, (q / fscale).to_i64())
+    out.push_byte('.')
+    let frac = q % fscale
+    let buf: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for j in 0..d.to_u64() {
+        buf[j] = (48u64 + (frac / pow10(d - 1 - j.to_u32())) % 10).to_u8()
+    }
+    for j in 0..d.to_u64() {
+        out.push_byte(buf[j])
+    }
+}
+
+// ---------- byte-string dictionary ----------
+
+pub struct Dict {
+    pub blob: std.bytes.Bytes,
+    pub off: Vec<u32>,
+    pub len: Vec<u32>,
+    pub hash: Vec<u64>,
+    pub table: Vec<u32>,
+    pub cap: u64,
+}
+
+pub fn Dict.new() -> Dict {
+    let cap: u64 = 64
+    Dict {
+        blob: std.bytes.Bytes.with_capacity(256),
+        off: Vec.new(),
+        len: Vec.new(),
+        hash: Vec.new(),
+        table: Vec.filled<u32>(cap, NO_ID),
+        cap: cap,
+    }
+}
+
+pub fn Dict.len(d: Dict) -> u64 {
+    d.off.len()
+}
+
+pub fn Dict.get(d: Dict, id: u32) -> [u8] {
+    let o = d.off[id].to_u64()
+    d.blob.view_of()[o..o + d.len[id].to_u64()]
+}
+
+pub fn Dict.find(d: Dict, s: [u8]) -> Option<u32> {
+    let h = bed_codec.codec.xxh64_default(s)
+    let mask = d.cap - 1
+    let slot = h & mask
+    let probe = slot
+    loop {
+        let e = d.table[probe]
+        if e == NO_ID {
+            return .None
+        }
+        if d.hash[e] == h && d.len[e].to_u64() == s.len() {
+            let o = d.off[e].to_u64()
+            if std.bytes.eq(d.blob.view_of()[o..o + s.len()], s) {
+                return .Some(e)
+            }
+        }
+        probe = (probe + 1) & mask
+    }
+}
+
+priv fn dict_rehash(mut d: Dict) {
+    let new_cap = d.cap * 2
+    let mask = new_cap - 1
+    let nt = Vec.filled<u32>(new_cap, NO_ID)
+    for i in 0..d.off.len() {
+        let h = d.hash[i]
+        let slot = h & mask
+        let probe = slot
+        loop {
+            if nt[probe] == NO_ID {
+                nt[probe] = i.to_u32()
+                break
+            }
+            probe = (probe + 1) & mask
+        }
+    }
+    d.table = nt
+    d.cap = new_cap
+}
+
+pub fn Dict.add(mut d: Dict, s: [u8]) -> u32 {
+    let id = d.off.len().to_u32()
+    let h = bed_codec.codec.xxh64_default(s)
+    d.off.push(d.blob.len().to_u32())
+    d.len.push(s.len().to_u32())
+    d.hash.push(h)
+    d.blob.push_bytes(s)
+    if d.off.len() * 2 >= d.cap {
+        dict_rehash(mut d)
+    } else {
+        let mask = d.cap - 1
+        let slot = h & mask
+        let probe = slot
+        loop {
+            if d.table[probe] == NO_ID {
+                d.table[probe] = id
+                break
+            }
+            probe = (probe + 1) & mask
+        }
+    }
+    id
+}
+
+// ---------- raw string model (length + order-1 byte tree) ----------
+
+pub struct StrModel {
+    pub len_tree: bed_codec.rans.TreeModel,
+    pub byte_tree: bed_codec.rans.TreeModel,
+}
+
+pub fn StrModel.new() -> StrModel {
+    StrModel {
+        len_tree: bed_codec.rans.TreeModel.new(1, 8, COUNT_LIMIT),
+        byte_tree: bed_codec.rans.TreeModel.new(64, 8, COUNT_LIMIT),
+    }
+}
+
+pub fn StrModel.enc(mut sm: StrModel, mut e: bed_codec.rans.RangeEnc, recip: [u32], v: [u8]) {
+    if v.len() < 255 {
+        sm.len_tree.enc(mut e, recip, 0, v.len().to_u32())
+    } else {
+        sm.len_tree.enc(mut e, recip, 0, 255)
+        e.encode_raw_bits(v.len(), 32)
+    }
+    let prev: u8 = 0
+    for i in 0..v.len() {
+        let b = v[i]
+        sm.byte_tree.enc(mut e, recip, (prev & 63).to_u64(), b.to_u32())
+        prev = b
+    }
+}
+
+pub fn StrModel.dec_into(mut sm: StrModel, mut d: bed_codec.rans.RangeDec, recip: [u32], mut out: std.bytes.Bytes) fails { bed_codec.codec.BedError } {
+    let l = sm.len_tree.dec(mut d, recip, 0)
+    let n: u64 = if l == 255 { d.decode_raw_bits(32) } else { l.to_u64() }
+    if n > d.budget {
+        fail .Invalid { reason: "bed string length" }
+    }
+    d.budget -= n
+    let prev: u8 = 0
+    for _ in 0..n {
+        let b = sm.byte_tree.dec(mut d, recip, (prev & 63).to_u64()).to_u8()
+        out.push_byte(b)
+        prev = b
+    }
+}
+
+// ---------- column state ----------
+
+pub struct ColState {
+    pub kind: u8,
+    pub rule: u8,
+    pub src_col: u8,
+    pub src2: u8,
+    pub src3: u8,
+    pub dec_digits: u8,
+    pub nbits: u32,
+    pub dict: Dict,
+    pub same_bit: bed_codec.rans.BitModel,
+    pub tree: bed_codec.rans.TreeModel,
+    pub bucket_tree: bed_codec.rans.TreeModel,
+    pub extra: bed_codec.rans.BitModel,
+    pub str_model: StrModel,
+    pub base_tree: bed_codec.rans.TreeModel,
+    pub p_tree: bed_codec.rans.TreeModel,
+    pub s_tree: bed_codec.rans.TreeModel,
+    pub prev: u32,
+    pub prev2: u32,
+    pub prev_bucket: u32,
+    pub prev2_bucket: u32,
+    pub prev_val: i64,
+    pub prev_len_bucket: u32,
+    pub prev2_len_bucket: u32,
+    pub hist0: u32,
+    pub hist1: u32,
+    pub hist2: u32,
+    pub hist3: u32,
+    pub hist_n: u32,
+    pub ema: u32,
+    pub prev_pos: i64,
+    pub last_ref: u8,
+    pub last_alt: u8,
+    pub mx_tree: MixTree,
+    pub mx_match: Vec<u16>,
+    pub hist4: u32,
+    pub hist5: u32,
+    pub hist6: u32,
+    pub hist7: u32,
+    pub hist_n8: u32,
+    pub flags2: u8,
+}
+
+pub fn ColState.empty() -> ColState {
+    ColState {
+        kind: K_STRING,
+        rule: D_NONE,
+        src_col: 0,
+        src2: 0,
+        src3: 0,
+        dec_digits: 0,
+        nbits: 0,
+        dict: Dict.new(),
+        same_bit: bed_codec.rans.BitModel.empty(),
+        tree: bed_codec.rans.TreeModel.empty(),
+        bucket_tree: bed_codec.rans.TreeModel.empty(),
+        extra: bed_codec.rans.BitModel.empty(),
+        str_model: StrModel.new(),
+        base_tree: bed_codec.rans.TreeModel.empty(),
+        p_tree: bed_codec.rans.TreeModel.empty(),
+        s_tree: bed_codec.rans.TreeModel.empty(),
+        prev: 0,
+        prev2: 0,
+        prev_bucket: 0,
+        prev2_bucket: 0,
+        prev_val: 0,
+        prev_len_bucket: 0,
+        prev2_len_bucket: 0,
+        hist0: 0,
+        hist1: 0,
+        hist2: 0,
+        hist3: 0,
+        hist_n: 0,
+        ema: 0,
+        prev_pos: 0,
+        last_ref: 0,
+        last_alt: 0,
+        mx_tree: MixTree.empty(),
+        mx_match: Vec.new(),
+        hist4: 0,
+        hist5: 0,
+        hist6: 0,
+        hist7: 0,
+        hist_n8: 0,
+        flags2: 0,
+    }
+}
+
+/// Initialize models for a column kind. Does not touch `dict`.
+pub fn ColState.init(mut c: ColState, kind: u8, nbits: u32, dec_digits: u8, rich: bool, dict_size: u64) {
+    c.kind = kind
+    c.nbits = nbits
+    c.dec_digits = dec_digits
+    let extra_ctx: u64 = 1024
+    if kind == K_CHROM {
+        c.same_bit.init(1, COUNT_LIMIT)
+        c.tree.init(64, nbits, COUNT_LIMIT)
+    } else if kind == K_START {
+        c.bucket_tree.init(if rich { 16384 } else { 256 }, 6, COUNT_LIMIT)
+        c.extra.init(if rich { 65536 } else { 1024 }, COUNT_LIMIT)
+    } else if kind == K_END {
+        c.bucket_tree.init(128, 6, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
+    } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
+        c.bucket_tree.init(64, 6, COUNT_LIMIT)
+        c.extra.init(1024, COUNT_LIMIT)
+    } else if kind == K_INT_SMALL {
+        c.tree.init(16, 6, COUNT_LIMIT)
+    } else if kind == K_INT_SMALL8 {
+        c.tree.init(16, 8, COUNT_LIMIT)
+    } else if kind == K_DICT {
+        if c.rule == 1 {
+            let nctx: u64 = if dict_size <= 64 { dict_size * dict_size } else { 4096 }
+            c.tree.init(nctx, nbits, COUNT_LIMIT)
+        } else {
+            c.tree.init(64, nbits, COUNT_LIMIT)
+        }
+    } else if kind == K_DNA {
+        c.bucket_tree.init(64, 6, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
+        c.base_tree.init(if rich { 186624 } else { 31104 }, 3, COUNT_LIMIT)
+    } else if kind == K_DNA_ALT {
+        c.bucket_tree.init(256, 6, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
+        c.base_tree.init(256, 3, COUNT_LIMIT)
+        c.p_tree.init(24, 5, COUNT_LIMIT)
+        c.s_tree.init(24, 5, COUNT_LIMIT)
+    }
+}
+
+pub fn ColState.init_v3(mut c: ColState, kind: u8, nbits: u32, dec_digits: u8, rich: bool, dict_size: u64) {
+    c.kind = kind
+    c.nbits = nbits
+    c.dec_digits = dec_digits
+    let extra_ctx: u64 = 1024
+    if kind == K_CHROM {
+        c.same_bit.init(1, COUNT_LIMIT)
+        c.tree.init(64, nbits, COUNT_LIMIT)
+    } else if kind == K_START {
+        c.bucket_tree.init(if rich { 16384 } else { 256 }, 6, COUNT_LIMIT)
+        c.extra.init(if rich { 65536 } else { 1024 }, COUNT_LIMIT)
+    } else if kind == K_END {
+        c.bucket_tree.init(128, 6, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
+    } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
+        c.bucket_tree.init(64, 6, COUNT_LIMIT)
+        c.extra.init(1024, COUNT_LIMIT)
+    } else if kind == K_INT_SMALL {
+        c.tree.init(16, 6, COUNT_LIMIT)
+    } else if kind == K_INT_SMALL8 {
+        c.tree.init(16, 8, COUNT_LIMIT)
+    } else if kind == K_DICT {
+        if c.rule == 1 {
+            let nctx: u64 = if dict_size <= 64 { dict_size * dict_size } else { 4096 }
+            c.tree.init(nctx, nbits, COUNT_LIMIT)
+        } else {
+            c.tree.init(64, nbits, COUNT_LIMIT)
+        }
+    } else if kind == K_DNA {
+        c.bucket_tree.init(64, if rich && V3_DNA_ON { 4 } else { 6 }, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
+        if rich && V3_DNA_ON {
+            c.mx_tree = MixTree.new(RMX_TOTAL, 4, 8)
+            c.mx_match = Vec.filled<u16>(MX_MATCH_N, 0)
+        } else {
+            c.base_tree.init(if rich { 186624 } else { 31104 }, 3, COUNT_LIMIT)
+        }
+    } else if kind == K_DNA_ALT {
+        c.bucket_tree.init(256, if rich && V3_ALT_ON { 4 } else { 6 }, COUNT_LIMIT)
+        c.extra.init(extra_ctx, COUNT_LIMIT)
+        c.base_tree.init(256, if rich && V3_ALT_ON && (c.flags2 & 1) == 0 { 2 } else { 3 }, COUNT_LIMIT)
+        c.p_tree.init(24, 5, COUNT_LIMIT)
+        c.s_tree.init(24, 5, COUNT_LIMIT)
+        if rich && V3_ALT_ON {
+            c.mx_tree = MixTree.new(MMX_TOTAL, 5, 8)
+            c.mx_match = Vec.filled<u16>(MX_MATCH_N, 0)
+        }
+    }
+}
+
+pub fn dna_code(b: u8) -> u8 {
+    if b == 'A' {
+        0
+    } else if b == 'C' {
+        1
+    } else if b == 'G' {
+        2
+    } else if b == 'T' {
+        3
+    } else {
+        4
+    }
+}
+
+pub fn dna_char(c: u8) -> u8 {
+    if c == 0 {
+        'A'
+    } else if c == 1 {
+        'C'
+    } else if c == 2 {
+        'G'
+    } else if c == 3 {
+        'T'
+    } else {
+        'N'
+    }
+}
+
+pub fn is_dna_bytes(v: [u8]) -> bool {
+    if v.len() == 0 {
+        return false
+    }
+    for i in 0..v.len() {
+        let b = v[i]
+        if b != 'A' && b != 'C' && b != 'G' && b != 'T' && b != 'N' {
+            return false
+        }
+    }
+    true
+}
+
+// ---------- line splitting ----------
+
+pub fn is_header_line(line: [u8]) -> bool {
+    if line.len() == 0 {
+        return false
+    }
+    if line[0] == '#' {
+        return true
+    }
+    if line.len() >= 5 && std.bytes.eq(line[0..5], b"track") {
+        if line.len() == 5 || line[5] == ' ' || line[5] == '\t' {
+            return true
+        }
+    }
+    if line.len() >= 7 && std.bytes.eq(line[0..7], b"browser") {
+        if line.len() == 7 || line[7] == ' ' || line[7] == '\t' {
+            return true
+        }
+    }
+    false
+}
+
+/// Split a line on tabs into off/len vectors. Returns column count.
+pub fn split_cols(line: [u8], mut off: Vec<u32>, mut len: Vec<u32>) -> u64 {
+    off.clear()
+    len.clear()
+    let n = line.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= n {
+        if i == n || line[i] == '\t' {
+            off.push(start.to_u32())
+            len.push((i - start).to_u32())
+            start = i + 1
+        }
+        i += 1
+    }
+    off.len()
+}
+
+// ---------- derived rule matching ----------
+
+priv fn match_name_rule(rule: u8, chrom: [u8], start: i64, end: i64, mut tmp: std.bytes.Bytes, v: [u8]) -> bool {
+    tmp.clear()
+    tmp.push_bytes(chrom)
+    if rule == D_NAME_P1 {
+        tmp.push_byte(':')
+        append_i64(mut tmp, start + 1)
+        tmp.push_byte('-')
+        append_i64(mut tmp, end)
+    } else if rule == D_NAME {
+        tmp.push_byte(':')
+        append_i64(mut tmp, start)
+        tmp.push_byte('-')
+        append_i64(mut tmp, end)
+    } else {
+        tmp.push_byte('_')
+        append_i64(mut tmp, start)
+        tmp.push_byte('_')
+        append_i64(mut tmp, end)
+    }
+    std.bytes.eq(tmp.view_of(), v)
+}
+
+priv fn rule_matches(rule: u8, src: u8, j: u64, line: [u8], off: Vec<u32>, len: Vec<u32>, chrom: [u8], start: i64, end: i64, mut tmp: std.bytes.Bytes) -> bool {
+    let o = off[j].to_u64()
+    let l = len[j].to_u64()
+    let v = line[o..o + l]
+    if rule == D_START {
+        match parse_i64_canon(v) {
+            .Some(x) => x == start,
+            .None => false,
+        }
+    } else if rule == D_END {
+        match parse_i64_canon(v) {
+            .Some(x) => x == end,
+            .None => false,
+        }
+    } else if rule == D_CHROM {
+        std.bytes.eq(v, chrom)
+    } else if rule == D_NAME_P1 || rule == D_NAME || rule == D_NAME_US {
+        match_name_rule(rule, chrom, start, end, mut tmp, v)
+    } else if rule == D_START_P1 {
+        match parse_i64_canon(v) {
+            .Some(x) => x == start + 1,
+            .None => false,
+        }
+    } else if rule == D_END_M1 {
+        match parse_i64_canon(v) {
+            .Some(x) => x == end - 1,
+            .None => false,
+        }
+    } else if rule == D_COPY_COL {
+        let so = off[src.to_u64()].to_u64()
+        let sl = len[src.to_u64()].to_u64()
+        std.bytes.eq(v, line[so..so + sl])
+    } else if rule == D_END_LEN_COL {
+        let sl = len[src.to_u64()].to_u64()
+        end == start + sl.to_i64()
+    } else {
+        false
+    }
+}
+
+priv fn rule_mask(j: u64, line: [u8], off: Vec<u32>, len: Vec<u32>, chrom: [u8], start: i64, end: i64, mut tmp: std.bytes.Bytes) -> u32 {
+    let m: u32 = 0
+    if rule_matches(D_START, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_START.to_u32()
+    }
+    if rule_matches(D_END, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_END.to_u32()
+    }
+    if rule_matches(D_CHROM, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_CHROM.to_u32()
+    }
+    if rule_matches(D_NAME_P1, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_NAME_P1.to_u32()
+    }
+    if rule_matches(D_NAME, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_NAME.to_u32()
+    }
+    if rule_matches(D_NAME_US, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_NAME_US.to_u32()
+    }
+    if rule_matches(D_START_P1, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_START_P1.to_u32()
+    }
+    if rule_matches(D_END_M1, 0, j, line, off, len, chrom, start, end, mut tmp) {
+        m |= 1u32 << D_END_M1.to_u32()
+    }
+    m
+}
+
+priv fn pick_rule(mask: u32) -> u8 {
+    if (mask & (1u32 << D_START.to_u32())) != 0 {
+        return D_START
+    }
+    if (mask & (1u32 << D_END.to_u32())) != 0 {
+        return D_END
+    }
+    if (mask & (1u32 << D_CHROM.to_u32())) != 0 {
+        return D_CHROM
+    }
+    if (mask & (1u32 << D_NAME_P1.to_u32())) != 0 {
+        return D_NAME_P1
+    }
+    if (mask & (1u32 << D_NAME.to_u32())) != 0 {
+        return D_NAME
+    }
+    if (mask & (1u32 << D_NAME_US.to_u32())) != 0 {
+        return D_NAME_US
+    }
+    if (mask & (1u32 << D_START_P1.to_u32())) != 0 {
+        return D_START_P1
+    }
+    if (mask & (1u32 << D_END_M1.to_u32())) != 0 {
+        return D_END_M1
+    }
+    D_NONE
+}
+
+priv fn lowest_bit(mask: u32) -> u8 {
+    let i: u32 = 0
+    while i < 32 {
+        if (mask & (1u32 << i)) != 0 {
+            return i.to_u8()
+        }
+        i += 1
+    }
+    0
+}
+
+pub fn build_order_v3(cols: Vec<ColState>, n_cols: u64) -> Vec<u64> {
+    let deps = Vec.filled<u64>(n_cols, 0)
+    for j in 0..n_cols {
+        let c = cols[j]
+        let d: u64 = 0
+        if j == 1 && c.kind == K_START && n_cols > 3 && cols[2].kind == K_DERIVED && cols[3].kind == K_DNA {
+            d |= 1u64 << 3
+            if n_cols > 4 && cols[4].kind == K_DNA_ALT {
+                d |= 1u64 << 4
+            }
+        }
+        if j == 2 {
+            if c.kind == K_DERIVED {
+                if c.rule == D_START_P1 {
+                    d |= 1u64 << 1
+                } else if c.rule == D_END_LEN_COL {
+                    d |= (1u64 << 1) | (1u64 << c.src_col.to_u64())
+                }
+            }
+        } else if j >= 3 {
+            if c.kind == K_DERIVED {
+                if c.rule == D_START || c.rule == D_START_P1 {
+                    d |= 1u64 << 1
+                } else if c.rule == D_END || c.rule == D_END_M1 {
+                    d |= 1u64 << 2
+                } else if c.rule == D_CHROM {
+                    d |= 1u64 << 0
+                } else if c.rule == D_NAME_P1 || c.rule == D_NAME || c.rule == D_NAME_US {
+                    d |= (1u64 << 0) | (1u64 << 1) | (1u64 << 2)
+                } else if c.rule == D_COPY_COL {
+                    d |= 1u64 << c.src_col.to_u64()
+                } else if c.rule == D_END_LEN_COL {
+                    d |= (1u64 << 1) | (1u64 << c.src_col.to_u64())
+                } else if c.rule == D_SUB2 || c.rule == D_PCT {
+                    d |= (1u64 << c.src_col.to_u64()) | (1u64 << c.src2.to_u64())
+                } else if c.rule == D_SUB3 {
+                    d |= (1u64 << c.src_col.to_u64()) | (1u64 << c.src2.to_u64()) | (1u64 << c.src3.to_u64())
+                }
+            } else if c.kind == K_DNA_ALT {
+                d |= 1u64 << c.src_col.to_u64()
+            }
+        }
+        deps[j] = d
+    }
+    let order = Vec.new()
+    let emitted: u64 = 0
+    let count: u64 = 0
+    while count < n_cols {
+        let found: i64 = -1
+        for j in 0..n_cols {
+            if (emitted & (1u64 << j)) == 0 && (deps[j] & emitted) == deps[j] {
+                found = j.to_i64()
+                break
+            }
+        }
+        if found < 0 {
+            for j in 0..n_cols {
+                if (emitted & (1u64 << j)) == 0 {
+                    order.push(j)
+                    emitted |= 1u64 << j
+                    count += 1
+                }
+            }
+            break
+        }
+        let fj = found.to_u64()
+        order.push(fj)
+        emitted |= 1u64 << fj
+        count += 1
+    }
+    order
+}
+
+// ---------- block encode ----------
+
+@inline
+pub fn extra_ctx(bucket: u32, i: u32, pref: u64, mode: u32, state: u64) -> u64 {
+    if mode == 1 {
+        let pctx = if i <= 4 { pref } else { pref & 15 }
+        (((std.num.min(bucket, 31).to_u64() * 32 + std.num.min(i, 31).to_u64()) * 16 + pctx) * 4 + state)
+    } else if mode == 2 {
+        (std.num.min(bucket, 31).to_u64() * 32 + std.num.min(i, 31).to_u64()) * 8 + state
+    } else {
+        std.num.min(bucket, 31).to_u64() * 32 + std.num.min(i, 31).to_u64()
+    }
+}
+
+pub fn enc_extra(mut m: bed_codec.rans.BitModel, mut e: bed_codec.rans.RangeEnc, recip: [u32], bucket: u32, u: u64, mode: u32, state: u64) {
+    if bucket >= 2 {
+        let extra = u - (1u64 << (bucket - 1))
+        let eb = bucket - 1
+        let pref: u64 = 0
+        for i in 0..eb {
+            let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+            let ctx = extra_ctx(bucket, i, pref, mode, state)
+            m.enc(mut e, recip, ctx, bit)
+            pref = (pref << 1) | bit.to_u64()
+        }
+    }
+}
+
+pub fn dec_extra(mut m: bed_codec.rans.BitModel, mut d: bed_codec.rans.RangeDec, recip: [u32], bucket: u32, mode: u32, state: u64) -> u64 {
+    if bucket == 0 {
+        return 0
+    }
+    if bucket == 1 {
+        return 1
+    }
+    let eb = bucket - 1
+    let extra: u64 = 0
+    let pref: u64 = 0
+    for i in 0..eb {
+        let ctx = extra_ctx(bucket, i, pref, mode, state)
+        let bit = m.dec(mut d, recip, ctx)
+        extra = (extra << 1) | bit.to_u64()
+        pref = (pref << 1) | bit.to_u64()
+    }
+    (1u64 << (bucket - 1)) + extra
+}
+
+pub fn common_prefix(a: [u8], b: [u8]) -> u64 {
+    let n = std.num.min(a.len(), b.len())
+    let i: u64 = 0
+    while i < n && a[i] == b[i] {
+        i += 1
+    }
+    i
+}
+
+pub fn common_suffix(a: [u8], b: [u8], p: u64) -> u64 {
+    let na = a.len() - p
+    let nb = b.len() - p
+    let n = std.num.min(na, nb)
+    let i: u64 = 0
+    while i < n && a[a.len() - 1 - i] == b[b.len() - 1 - i] {
+        i += 1
+    }
+    i
+}
+
+@overflow(wrap)
+pub fn wsub(a: i64, b: i64) -> i64 {
+    a - b
+}
+
+pub fn bit_cost(c0: u64, c1: u64) -> u64 {
+    let t = c0 + c1
+    if t == 0 {
+        return 0
+    }
+    let p0 = ((c0 * 4096) / t).to_u32()
+    let pp = if p0 < 1 { 1 } else if p0 > 4095 { 4095 } else { p0 }
+    bed_codec.rans.COST_TAB[pp].to_u64() * c0 + bed_codec.rans.COST_TAB[4096 - pp].to_u64() * c1
+}
+
+pub fn tree_cost_hist(hist: Vec<u64>, nbits: u32) -> u64 {
+    let cost: u64 = 0
+    let d: u32 = 0
+    while d < nbits {
+        let npref: u64 = 1u64 << d
+        let half: u64 = 1u64 << (nbits - 1 - d)
+        for p in 0..npref {
+            let base0 = (p << 1) * half
+            let base1 = base0 + half
+            let c0: u64 = 0
+            let c1: u64 = 0
+            for k in 0..half {
+                c0 += hist[base0 + k]
+                c1 += hist[base1 + k]
+            }
+            cost += bit_cost(c0, c1)
+        }
+        d += 1
+    }
+    cost
+}
+
+pub fn est_start_cost(bkt: Vec<u64>, b0: Vec<u64>, b1: Vec<u64>) -> u64 {
+    let cost = tree_cost_hist(bkt, 6)
+    for i in 0..1024 {
+        cost += bit_cost(b0[i], b1[i])
+    }
+    cost
+}
+
+priv fn start_ctx(c0: ColState, c1: ColState, rich: bool, end_derived: bool, changed: u32, currl: u64) -> u64 {
+    if rich {
+        if end_derived {
+            let pb = std.num.min(c1.prev_bucket, 7).to_u64()
+            if currl < 8 {
+                let em = std.num.min(c1.ema, 15).to_u64()
+                let plb = std.num.min(c1.prev_len_bucket, 7).to_u64()
+                (((pb * 16 + em) * 8 + plb) * 8 + currl) * 2 + changed.to_u64()
+            } else {
+                let hsum = c1.hist0 + c1.hist1 + c1.hist2 + c1.hist3
+                let hdiv = if c1.hist_n == 0 { 1 } else { c1.hist_n }
+                let avg = std.num.min(hsum / hdiv, 15).to_u64()
+                (pb * 16 + avg) * 2 + changed.to_u64()
+            }
+        } else {
+            let pb = std.num.min(c1.prev_bucket, 7).to_u64()
+            let p2b = std.num.min(c1.prev2_bucket, 7).to_u64()
+            let plb = std.num.min(c1.prev_len_bucket, 7).to_u64()
+            ((pb * 8 + p2b) * 8 + plb) * 2 + changed.to_u64()
+        }
+    } else {
+        let hsum = c1.hist0 + c1.hist1 + c1.hist2 + c1.hist3
+        let hdiv = if c1.hist_n == 0 { 1 } else { c1.hist_n }
+        let avg = std.num.min(hsum / hdiv, 15)
+        ((std.num.min(c1.prev_bucket, 7) * 16 + avg) * 2 + changed).to_u64()
+    }
+}
+
+priv fn arith_match(code: u32, vj: i64, vbytes: [u8], vals: Vec<i64>, ok: Vec<u8>, mut tmp: std.bytes.Bytes) -> bool {
+    let rule = (code >> 24).to_u8()
+    let a = ((code >> 16) & 0xFF).to_u64()
+    let b = ((code >> 8) & 0xFF).to_u64()
+    let c = (code & 0xFF).to_u64()
+    if ok[a] == 0 || ok[b] == 0 {
+        return false
+    }
+    if rule == D_SUB2 {
+        return vj == wsub(vals[a], vals[b])
+    }
+    if rule == D_SUB3 {
+        if ok[c] == 0 {
+            return false
+        }
+        return vj == wsub(wsub(vals[a], vals[b]), vals[c])
+    }
+    if rule == D_PCT {
+        if vals[a] < 0 || vals[b] <= 0 || vals[a] > 1_000_000_000_000 {
+            return false
+        }
+        tmp.clear()
+        append_pct(mut tmp, vals[a], vals[b], 2)
+        return std.bytes.eq(tmp.view_of(), vbytes)
+    }
+    false
+}
+
+pub fn build_order(cols: Vec<ColState>, n_cols: u64) -> Vec<u64> {
+    let deps = Vec.filled<u64>(n_cols, 0)
+    for j in 0..n_cols {
+        let c = cols[j]
+        let d: u64 = 0
+        if j == 1 && c.kind == K_START && n_cols > 3 && cols[2].kind == K_DERIVED && cols[3].kind == K_DNA {
+            d |= 1u64 << 3
+        }
+        if j == 2 {
+            if c.kind == K_DERIVED {
+                if c.rule == D_START_P1 {
+                    d |= 1u64 << 1
+                } else if c.rule == D_END_LEN_COL {
+                    d |= 1u64 << c.src_col.to_u64()
+                }
+            }
+        } else if j >= 3 {
+            if c.kind == K_DERIVED {
+                if c.rule == D_START || c.rule == D_START_P1 {
+                    d |= 1u64 << 1
+                } else if c.rule == D_END || c.rule == D_END_M1 {
+                    d |= 1u64 << 2
+                } else if c.rule == D_CHROM {
+                    d |= 1u64 << 0
+                } else if c.rule == D_NAME_P1 || c.rule == D_NAME || c.rule == D_NAME_US {
+                    d |= (1u64 << 0) | (1u64 << 1) | (1u64 << 2)
+                } else if c.rule == D_COPY_COL {
+                    d |= 1u64 << c.src_col.to_u64()
+                } else if c.rule == D_END_LEN_COL {
+                    d |= (1u64 << 1) | (1u64 << c.src_col.to_u64())
+                } else if c.rule == D_SUB2 || c.rule == D_PCT {
+                    d |= (1u64 << c.src_col.to_u64()) | (1u64 << c.src2.to_u64())
+                } else if c.rule == D_SUB3 {
+                    d |= (1u64 << c.src_col.to_u64()) | (1u64 << c.src2.to_u64()) | (1u64 << c.src3.to_u64())
+                }
+            } else if c.kind == K_DNA_ALT {
+                d |= 1u64 << c.src_col.to_u64()
+            }
+        }
+        deps[j] = d
+    }
+    let order = Vec.new()
+    let emitted: u64 = 0
+    let count: u64 = 0
+    while count < n_cols {
+        let found: i64 = -1
+        for j in 0..n_cols {
+            if (emitted & (1u64 << j)) == 0 && (deps[j] & emitted) == deps[j] {
+                found = j.to_i64()
+                break
+            }
+        }
+        if found < 0 {
+            for j in 0..n_cols {
+                if (emitted & (1u64 << j)) == 0 {
+                    order.push(j)
+                    emitted |= 1u64 << j
+                    count += 1
+                }
+            }
+            break
+        }
+        let fj = found.to_u64()
+        order.push(fj)
+        emitted |= 1u64 << fj
+        count += 1
+    }
+    order
+}
+
+// ---------- block encode ----------
+
+pub fn encode_block(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { bed_codec.zstd.ZstdC } fails { bed_codec.codec.BedError } {
+    let dummy = Vec.filled<u64>(64, 0)
+    encode_block_stats(raw, mut cost, mut dummy)?
+}
+
+pub fn encode_block_stats(raw: [u8], mut cost: Vec<u64>, mut col_cost: Vec<u64>) -> std.bytes.Bytes needs { bed_codec.zstd.ZstdC } fails { bed_codec.codec.BedError } {
+    let out = std.bytes.Bytes.with_capacity(raw.len() / 4 + 4096)
+    out.push_bytes(b"BEDZ")
+    out.push_byte(VERSION)
+    let flags_pos = out.len()
+    out.push_byte(0)
+    let raw_len = raw.len()
+    if raw_len > MAX_RAW_LEN {
+        fail .TooLarge
+    }
+    let trailing_nl = raw_len > 0 && raw[raw_len - 1] == '\n'
+    let first_nl = std.bytes.find_byte(raw, 0, raw_len, '\n')
+    let crlf = first_nl < raw_len && first_nl > 0 && raw[first_nl - 1] == '\r'
+    let n_lines: u64 = 0
+    let n_header: u64 = 0
+    let header_end: u64 = 0
+    let pos: u64 = 0
+    let in_header = true
+    while pos < raw_len {
+        let nl = std.bytes.find_byte(raw, pos, raw_len, '\n')
+        let line_end = if nl < raw_len { nl } else { raw_len }
+        let le = line_end
+        if crlf && le > pos && raw[le - 1] == '\r' {
+            le -= 1
+        }
+        let line = raw[pos..le]
+        if in_header && is_header_line(line) {
+            n_header += 1
+            header_end = if nl < raw_len { nl + 1 } else { raw_len }
+        } else {
+            in_header = false
+        }
+        n_lines += 1
+        pos = if nl < raw_len { nl + 1 } else { raw_len }
+    }
+    let n_data = n_lines - n_header
+    let header_raw = raw[0..header_end]
+    let header_comp = if header_raw.len() == 0 { std.bytes.Bytes.with_capacity(0) } else { bed_codec.zstd.compress_bytes(header_raw, 19) }
+    out.push_u32_le(n_header.to_u32())
+    out.push_u32_le(header_raw.len().to_u32())
+    out.push_u32_le(header_comp.len().to_u32())
+    out.push_bytes(header_comp.view_of())
+    out.push_u64_le(n_data)
+    out.push_u64_le(raw_len)
+    let fl: u8 = 0
+    if n_header > 0 {
+        fl |= FLAG_HAS_HEADER
+    }
+    if crlf {
+        fl |= FLAG_CRLF
+    }
+    if trailing_nl {
+        fl |= FLAG_TRAILING_NL
+    }
+    if n_data == 0 {
+        out.push_u32_le(0)
+        out.push_u32_le(0)
+        let fb = out.slice_mut(flags_pos, flags_pos + 1)
+        fb[0] = fl
+        return out
+    }
+    let dpos = header_end
+    let dnl = std.bytes.find_byte(raw, dpos, raw_len, '\n')
+    let dend = if dnl < raw_len { dnl } else { raw_len }
+    let dle = dend
+    if crlf && dle > dpos && raw[dle - 1] == '\r' {
+        dle -= 1
+    }
+    let off = Vec.new()
+    let len = Vec.new()
+    let n_cols = split_cols(raw[dpos..dle], mut off, mut len)
+    if n_cols < 3 || n_cols > MAX_COLS {
+        return encode_raw_block(raw, n_header, header_raw, header_comp, fl, raw_len)
+    }
+    let rich = n_data >= RICH_MIN_LINES
+    let cols = Vec.new()
+    for _ in 0..n_cols {
+        cols.push(ColState.empty())
+    }
+    let is_int = Vec.filled<u8>(n_cols, 1)
+    let is_float = Vec.filled<u8>(n_cols, 0)
+    let float_d = Vec.filled<u8>(n_cols, 0)
+    let dict_ok = Vec.filled<u8>(n_cols, 1)
+    let is_dna = Vec.filled<u8>(n_cols, 0)
+    let dna_seen = Vec.filled<u8>(n_cols, 0)
+    let col_has_n = Vec.filled<u8>(n_cols, 0)
+    let col_single_n = Vec.filled<u8>(n_cols, 0)
+    let min_v = Vec.filled<i64>(n_cols, 0)
+    let max_v = Vec.filled<i64>(n_cols, 0)
+    let cand_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
+    let cand_rule = Vec.filled<u8>(n_cols, D_NONE)
+    let cand_src = Vec.filled<u8>(n_cols, 0)
+    let cand_locked = Vec.filled<u8>(n_cols, 0)
+    let cand_dead = Vec.filled<u8>(n_cols, 0)
+    let copy_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
+    let end_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
+    let end_rule = Vec.filled<u8>(n_cols, D_NONE)
+    let end_src = Vec.filled<u8>(n_cols, 0)
+    let end_src_mask = Vec.filled<u32>(n_cols, 0xFFFF_FFFF)
+    let end_locked = Vec.filled<u8>(n_cols, 0)
+    let end_dead = Vec.filled<u8>(n_cols, 0)
+    let vals = Vec.filled<i64>(n_cols, 0)
+    let ok = Vec.filled<u8>(n_cols, 0)
+    let arith_cands: Vec<Vec<u32>> = Vec.new()
+    for _ in 0..n_cols {
+        arith_cands.push(Vec.new())
+    }
+    let tmp = std.bytes.Bytes.with_capacity(128)
+    let prev_chrom_buf = std.bytes.Bytes.with_capacity(64)
+    let n_regular: u64 = 0
+    let n_seen: u64 = 0
+    let bad_start = false
+    let bad_end = false
+    let bad_crlf = false
+    let prev_start_f: i64 = 0
+    let prev_end_f: i64 = 0
+    let d_bkt = Vec.filled<u64>(64, 0)
+    let g_bkt = Vec.filled<u64>(64, 0)
+    let d_b0 = Vec.filled<u64>(1024, 0)
+    let d_b1 = Vec.filled<u64>(1024, 0)
+    let g_b0 = Vec.filled<u64>(1024, 0)
+    let g_b1 = Vec.filled<u64>(1024, 0)
+    let pos2 = header_end
+    while pos2 < raw_len {
+        let nl = std.bytes.find_byte(raw, pos2, raw_len, '\n')
+        let line_end = if nl < raw_len { nl } else { raw_len }
+        let le = line_end
+        if crlf {
+            if le > pos2 && raw[le - 1] == '\r' {
+                le -= 1
+            } else {
+                bad_crlf = true
+            }
+        }
+        let line = raw[pos2..le]
+        pos2 = if nl < raw_len { nl + 1 } else { raw_len }
+        let nc = split_cols(line, mut off, mut len)
+        if nc != n_cols {
+            continue
+        }
+        n_regular += 1
+        let chrom = line[off[0].to_u64()..off[0].to_u64() + len[0].to_u64()]
+        match cols[0].dict.find(chrom) {
+            .Some(_) => {},
+            .None => {
+                if cols[0].dict.len() < 4096 {
+                    cols[0].dict.add(chrom)
+                }
+            },
+        }
+        let sbytes = line[off[1].to_u64()..off[1].to_u64() + len[1].to_u64()]
+        let ebytes = line[off[2].to_u64()..off[2].to_u64() + len[2].to_u64()]
+        let start = parse_i64(sbytes) ?? { bad_start = true; 0 }
+        let end = parse_i64(ebytes) ?? { bad_end = true; 0 }
+        if bad_start || bad_end {
+            break
+        }
+        vals[1] = start
+        ok[1] = if parse_i64_canon(sbytes) != .None { 1 } else { 0 }
+        vals[2] = end
+        ok[2] = if parse_i64_canon(ebytes) != .None { 1 } else { 0 }
+        let changed_f: u32 = if n_seen == 0 { 1 } else if std.bytes.eq(chrom, prev_chrom_buf.view_of()) { 0 } else { 1 }
+        let delta_f = if changed_f == 1 { start } else { start - prev_start_f }
+        let gap_f = if changed_f == 1 { start } else { start - prev_end_f }
+        let du = zigzag(delta_f)
+        let db = bit_length(du)
+        if db < 64 {
+            d_bkt[db] += 1
+        }
+        if db >= 2 {
+            let ex = du - (1u64 << (db - 1))
+            let eb = db - 1
+            for i in 0..eb {
+                let bit = ((ex >> (eb - 1 - i)) & 1).to_u8()
+                let idx = (std.num.min(db, 31) * 32 + std.num.min(i, 31)).to_u64()
+                if bit == 0 {
+                    d_b0[idx] += 1
+                } else {
+                    d_b1[idx] += 1
+                }
+            }
+        }
+        let gu = zigzag(gap_f)
+        let gb = bit_length(gu)
+        if gb < 64 {
+            g_bkt[gb] += 1
+        }
+        if gb >= 2 {
+            let ex = gu - (1u64 << (gb - 1))
+            let eb = gb - 1
+            for i in 0..eb {
+                let bit = ((ex >> (eb - 1 - i)) & 1).to_u8()
+                let idx = (std.num.min(gb, 31) * 32 + std.num.min(i, 31)).to_u64()
+                if bit == 0 {
+                    g_b0[idx] += 1
+                } else {
+                    g_b1[idx] += 1
+                }
+            }
+        }
+        prev_chrom_buf.clear()
+        prev_chrom_buf.push_bytes(chrom)
+        prev_start_f = start
+        prev_end_f = end
+        if end_locked[2] == 0 {
+            let m: u32 = 0
+            if end == start + 1 {
+                m |= 1u32 << D_START_P1.to_u32()
+            }
+            let em: u32 = 0
+            for k in 3..n_cols {
+                if end == start + len[k].to_u64().to_i64() {
+                    em |= 1u32 << k.to_u32()
+                }
+            }
+            end_src_mask[2] &= em
+            if (em != 0) {
+                m |= 1u32 << D_END_LEN_COL.to_u32()
+            }
+            end_mask[2] &= m
+            if n_seen == 63 {
+                if (end_mask[2] & (1u32 << D_START_P1.to_u32())) != 0 {
+                    end_rule[2] = D_START_P1
+                } else if (end_mask[2] & (1u32 << D_END_LEN_COL.to_u32())) != 0 {
+                    end_rule[2] = D_END_LEN_COL
+                    end_src[2] = lowest_bit(end_src_mask[2])
+                } else {
+                    end_rule[2] = D_NONE
+                }
+                end_locked[2] = 1
+            }
+        } else if end_dead[2] == 0 && end_rule[2] != D_NONE {
+            if end_rule[2] == D_START_P1 {
+                if end != start + 1 {
+                    end_dead[2] = 1
+                    end_rule[2] = D_NONE
+                }
+            } else if end_rule[2] == D_END_LEN_COL {
+                let k = end_src[2].to_u64()
+                if end != start + len[k].to_u64().to_i64() {
+                    end_dead[2] = 1
+                    end_rule[2] = D_NONE
+                }
+            }
+        }
+        for j in 3..n_cols {
+            let o = off[j].to_u64()
+            let l = len[j].to_u64()
+            let v = line[o..o + l]
+            if cand_locked[j] == 0 {
+                let m = rule_mask(j, line, off, len, chrom, start, end, mut tmp)
+                cand_mask[j] &= m
+                let cm: u32 = 0
+                for k in 3..j {
+                    let so = off[k].to_u64()
+                    let sl = len[k].to_u64()
+                    if std.bytes.eq(v, line[so..so + sl]) {
+                        cm |= 1u32 << k.to_u32()
+                    }
+                }
+                copy_mask[j] &= cm
+                if n_seen == 63 {
+                    let r = pick_rule(cand_mask[j])
+                    if r == D_NONE && copy_mask[j] != 0 {
+                        cand_rule[j] = D_COPY_COL
+                        cand_src[j] = lowest_bit(copy_mask[j])
+                    } else {
+                        cand_rule[j] = r
+                    }
+                    cand_locked[j] = 1
+                }
+            } else if cand_dead[j] == 0 && cand_rule[j] != D_NONE {
+                if !rule_matches(cand_rule[j], cand_src[j], j, line, off, len, chrom, start, end, mut tmp) {
+                    cand_dead[j] = 1
+                    cand_rule[j] = D_NONE
+                }
+            }
+            if is_int[j] == 1 {
+                match parse_i64_canon(v) {
+                    .Some(x) => {
+                        vals[j] = x
+                        ok[j] = 1
+                        if n_regular == 1 {
+                            min_v[j] = x
+                            max_v[j] = x
+                        } else {
+                            if x < min_v[j] {
+                                min_v[j] = x
+                            }
+                            if x > max_v[j] {
+                                max_v[j] = x
+                            }
+                        }
+                    },
+                    .None => {
+                        is_int[j] = 0
+                        ok[j] = 0
+                    },
+                }
+            } else {
+                ok[j] = 0
+            }
+            if is_int[j] == 0 && is_float[j] == 0 && float_d[j] == 0 {
+                let dot = std.bytes.find_byte(v, 0, v.len(), '.')
+                if dot < v.len() && v.len() - dot - 1 >= 1 && v.len() - dot - 1 <= 6 {
+                    let d = (v.len() - dot - 1).to_u32()
+                    if parse_float_fixed(v, d) != .None {
+                        is_float[j] = 1
+                        float_d[j] = d.to_u8()
+                    }
+                }
+            } else if is_float[j] == 1 {
+                if parse_float_fixed(v, float_d[j].to_u32()) == .None {
+                    is_float[j] = 0
+                    float_d[j] = 0
+                }
+            }
+            if dict_ok[j] == 1 {
+                match cols[j].dict.find(v) {
+                    .Some(_) => {},
+                    .None => {
+                        if cols[j].dict.len() < 1024 {
+                            cols[j].dict.add(v)
+                        } else {
+                            dict_ok[j] = 0
+                        }
+                    },
+                }
+            }
+            if dna_seen[j] == 0 {
+                dna_seen[j] = 1
+                if is_dna_bytes(v) {
+                    is_dna[j] = 1
+                }
+            } else if is_dna[j] == 1 {
+                if !is_dna_bytes(v) {
+                    is_dna[j] = 0
+                }
+            }
+            if is_dna[j] == 1 {
+                if std.bytes.find_byte(v, 0, v.len(), 'N') < v.len() {
+                    col_has_n[j] = 1
+                    if v.len() == 1 {
+                        col_single_n[j] = 1
+                    }
+                }
+            }
+        }
+        if n_seen == 0 {
+            for j in 3..n_cols {
+                let vj = if ok[j] == 1 { vals[j] } else { 0 }
+                let vbytes = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                for a in 1..n_cols {
+                    if a != j && ok[a] == 1 {
+                        for b in 1..n_cols {
+                            if b != j && b != a && ok[b] == 1 {
+                                if ok[j] == 1 && vj == wsub(vals[a], vals[b]) {
+                                    arith_cands[j].push((D_SUB2.to_u32() << 24) | (a.to_u32() << 16) | (b.to_u32() << 8))
+                                }
+                                if vals[a] >= 0 && vals[b] > 0 && vals[a] <= 1_000_000_000_000 {
+                                    tmp.clear()
+                                    append_pct(mut tmp, vals[a], vals[b], 2)
+                                    if std.bytes.eq(tmp.view_of(), vbytes) {
+                                        arith_cands[j].push((D_PCT.to_u32() << 24) | (a.to_u32() << 16) | (b.to_u32() << 8))
+                                    }
+                                }
+                                if ok[j] == 1 && n_cols <= 24 {
+                                    for c in 1..n_cols {
+                                        if c != j && c != a && c != b && ok[c] == 1 {
+                                            if vj == wsub(wsub(vals[a], vals[b]), vals[c]) {
+                                                arith_cands[j].push((D_SUB3.to_u32() << 24) | (a.to_u32() << 16) | (b.to_u32() << 8) | c.to_u32())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            for j in 3..n_cols {
+                if arith_cands[j].len() > 0 {
+                    let vbytes = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                    let vj = if ok[j] == 1 { vals[j] } else { 0 }
+                    let keep = Vec.new()
+                    for ci in 0..arith_cands[j].len() {
+                        let code = arith_cands[j][ci]
+                        let rule_c = (code >> 24).to_u8()
+                        let target_ok = if rule_c == D_PCT { true } else { ok[j] == 1 }
+                        if target_ok && arith_match(code, vj, vbytes, vals, ok, mut tmp) {
+                            keep.push(code)
+                        }
+                    }
+                    arith_cands[j] = keep
+                }
+            }
+        }
+        n_seen += 1
+    }
+    if bad_start || bad_end || bad_crlf {
+        return encode_raw_block(raw, n_header, header_raw, header_comp, fl, raw_len)
+    }
+    if n_seen < 64 {
+        if end_locked[2] == 0 {
+            if (end_mask[2] & (1u32 << D_START_P1.to_u32())) != 0 {
+                end_rule[2] = D_START_P1
+            } else if (end_mask[2] & (1u32 << D_END_LEN_COL.to_u32())) != 0 {
+                end_rule[2] = D_END_LEN_COL
+                end_src[2] = lowest_bit(end_src_mask[2])
+            } else {
+                end_rule[2] = D_NONE
+            }
+            end_locked[2] = 1
+        }
+        for j in 3..n_cols {
+            if cand_locked[j] == 0 {
+                let r = pick_rule(cand_mask[j])
+                if r == D_NONE && copy_mask[j] != 0 {
+                    cand_rule[j] = D_COPY_COL
+                    cand_src[j] = lowest_bit(copy_mask[j])
+                } else {
+                    cand_rule[j] = r
+                }
+                cand_locked[j] = 1
+            }
+        }
+    }
+    let arith_rule = Vec.filled<u8>(n_cols, D_NONE)
+    let arith_a = Vec.filled<u8>(n_cols, 0)
+    let arith_b = Vec.filled<u8>(n_cols, 0)
+    let arith_c = Vec.filled<u8>(n_cols, 0)
+    for j in 3..n_cols {
+        if arith_cands[j].len() > 0 {
+            let code = arith_cands[j][0]
+            arith_rule[j] = (code >> 24).to_u8()
+            arith_a[j] = ((code >> 16) & 0xFF).to_u8()
+            arith_b[j] = ((code >> 8) & 0xFF).to_u8()
+            arith_c[j] = (code & 0xFF).to_u8()
+        }
+    }
+    let col_weight = Vec.filled<u64>(n_cols, 0)
+    for j in 3..n_cols {
+        if dict_ok[j] == 1 && cols[j].dict.len() > 0 && cols[j].dict.len() <= 1024 && cols[j].dict.len() * 4 <= n_regular {
+            col_weight[j] = n_regular * bit_length(cols[j].dict.len() - 1).to_u64() + 1
+        } else if is_int[j] == 1 {
+            col_weight[j] = n_regular * 8
+        } else {
+            col_weight[j] = n_regular * 16
+        }
+    }
+    let changed_arith = true
+    while changed_arith {
+        changed_arith = false
+        for j in 3..n_cols {
+            if arith_rule[j] != D_NONE {
+                let a = arith_a[j].to_u64()
+                let b = arith_b[j].to_u64()
+                let c = arith_c[j].to_u64()
+                if cand_rule[a] != D_NONE || cand_rule[b] != D_NONE || cand_rule[c] != D_NONE {
+                    arith_rule[j] = D_NONE
+                    changed_arith = true
+                } else {
+                    if arith_rule[a] != D_NONE {
+                        if col_weight[j] <= col_weight[a] {
+                            arith_rule[j] = D_NONE
+                            changed_arith = true
+                        } else {
+                            arith_rule[a] = D_NONE
+                            changed_arith = true
+                        }
+                    }
+                    if arith_rule[b] != D_NONE {
+                        if col_weight[j] <= col_weight[b] {
+                            arith_rule[j] = D_NONE
+                            changed_arith = true
+                        } else {
+                            arith_rule[b] = D_NONE
+                            changed_arith = true
+                        }
+                    }
+                    if arith_rule[c] != D_NONE {
+                        if col_weight[j] <= col_weight[c] {
+                            arith_rule[j] = D_NONE
+                            changed_arith = true
+                        } else {
+                            arith_rule[c] = D_NONE
+                            changed_arith = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let est_delta = est_start_cost(d_bkt, d_b0, d_b1)
+    let est_gap = est_start_cost(g_bkt, g_b0, g_b1)
+    let start_mode: u8 = if est_gap < est_delta { S_GAP } else { S_DELTA }
+    let chrom_nbits = bit_length(if cols[0].dict.len() > 0 { cols[0].dict.len() - 1 } else { 0 })
+    if cols[0].dict.len() <= 4096 {
+        cols[0].kind = K_CHROM
+        cols[0].nbits = chrom_nbits
+    } else {
+        cols[0].kind = K_STRING
+    }
+    cols[1].kind = K_START
+    cols[1].rule = start_mode
+    if end_rule[2] != D_NONE {
+        cols[2].kind = K_DERIVED
+        cols[2].rule = end_rule[2]
+        cols[2].src_col = end_src[2]
+    } else {
+        cols[2].kind = K_END
+        cols[2].rule = 0
+    }
+    for j in 3..n_cols {
+        if cand_rule[j] != D_NONE {
+            cols[j].kind = K_DERIVED
+            cols[j].rule = cand_rule[j]
+            cols[j].src_col = cand_src[j]
+        } else if arith_rule[j] != D_NONE {
+            cols[j].kind = K_DERIVED
+            cols[j].rule = arith_rule[j]
+            cols[j].src_col = arith_a[j]
+            cols[j].src2 = arith_b[j]
+            cols[j].src3 = arith_c[j]
+            if arith_rule[j] == D_PCT {
+                cols[j].dec_digits = 2
+            }
+        } else if dict_ok[j] == 1 && cols[j].dict.len() > 0 && cols[j].dict.len() <= 1024 && cols[j].dict.len() * 4 <= n_regular {
+            cols[j].kind = K_DICT
+            cols[j].nbits = bit_length(cols[j].dict.len() - 1)
+            cols[j].rule = if rich && cols[j].dict.len() > 1 && cols[j].dict.len() <= 64 { 1 } else { 0 }
+        } else if is_int[j] == 1 {
+            if min_v[j] >= 0 && max_v[j] <= 63 {
+                cols[j].kind = K_INT_SMALL
+            } else if min_v[j] >= 0 && max_v[j] <= 255 {
+                cols[j].kind = K_INT_SMALL8
+            } else {
+                cols[j].kind = K_INT_DELTA
+            }
+        } else if is_float[j] == 1 {
+            cols[j].kind = K_FLOAT_FIXED
+            cols[j].dec_digits = float_d[j]
+        } else if is_dna[j] == 1 {
+            cols[j].kind = K_DNA
+        } else {
+            cols[j].kind = K_STRING
+        }
+    }
+    for j in 3..n_cols - 1 {
+        if cols[j].kind == K_DNA && cols[j + 1].kind == K_DNA {
+            cols[j + 1].kind = K_DNA_ALT
+            cols[j + 1].src_col = j.to_u8()
+        }
+    }
+    if cols[2].kind == K_DERIVED && cols[2].rule == D_END_LEN_COL {
+        let k = cols[2].src_col.to_u64()
+        if cols[k].kind == K_DERIVED {
+            let r = cols[k].rule
+            if r == D_END || r == D_END_M1 || r == D_NAME_P1 || r == D_NAME || r == D_NAME_US {
+                cols[2].kind = K_END
+                cols[2].rule = 0
+            } else if r == D_COPY_COL && cols[k].src_col.to_u64() >= 3 && cols[k].src_col.to_u64() < k {
+                cols[2].kind = K_END
+                cols[2].rule = 0
+            }
+        }
+    }
+    for j in 0..n_cols {
+        if cols[j].kind == K_DNA || cols[j].kind == K_DNA_ALT {
+            let f: u8 = (if col_has_n[j] != 0 { 1 } else { 0 }) | (if col_single_n[j] != 0 { 2 } else { 0 })
+            cols[j].flags2 = f
+        }
+    }
+    for j in 0..n_cols {
+        let k = cols[j].kind
+        let nb = cols[j].nbits
+        let dd = cols[j].dec_digits
+        let dsz = cols[j].dict.len()
+        cols[j].init_v3(k, nb, dd, rich, dsz)
+    }
+    let v3_end_derived = cols[2].kind == K_DERIVED
+    let v3_has_dna = n_cols > 3 && cols[3].kind == K_DNA
+    let v3_start = V3_START_ON && rich && v3_end_derived && v3_has_dna && n_cols > 4 && cols[4].kind == K_DNA_ALT
+    if v3_start {
+        cols[1].mx_tree = MixTree.new(SMX_TOTAL, 6, 64)
+    }
+    let order = build_order_v3(cols, n_cols)
+    let tabs = MixTabs.new()
+    out.push_u32_le(n_cols.to_u32())
+    for j in 0..n_cols {
+        out.push_byte(cols[j].kind)
+        out.push_byte(cols[j].rule)
+        out.push_byte(cols[j].src_col)
+        out.push_byte(cols[j].dec_digits)
+        if cols[j].kind == K_CHROM || cols[j].kind == K_DICT {
+            let dl = cols[j].dict.len()
+            out.push_u32_le(dl.to_u32())
+            for i in 0..dl {
+                let s = cols[j].dict.get(i.to_u32())
+                out.push_u16_le(s.len().to_u16())
+                out.push_bytes(s)
+            }
+        }
+        if cols[j].kind == K_DERIVED && (cols[j].rule == D_SUB2 || cols[j].rule == D_SUB3 || cols[j].rule == D_PCT) {
+            out.push_byte(cols[j].src2)
+            if cols[j].rule == D_SUB3 {
+                out.push_byte(cols[j].src3)
+            }
+        }
+        out.push_byte(cols[j].flags2)
+    }
+    let e = bed_codec.rans.RangeEnc.new()
+    let recip = bed_codec.rans.recip_table(COUNT_LIMIT)
+    let raw_model = StrModel.new()
+    let line_reg = bed_codec.rans.BitModel.new(1, COUNT_LIMIT)
+    let end_derived = cols[2].kind == K_DERIVED
+    let pos3 = header_end
+    let cur_start: i64 = 0
+    let prev_end: i64 = 0
+    cols[0].prev = NO_ID
+    while pos3 < raw_len {
+        let nl = std.bytes.find_byte(raw, pos3, raw_len, '\n')
+        let line_end = if nl < raw_len { nl } else { raw_len }
+        let le = line_end
+        if crlf && le > pos3 && raw[le - 1] == '\r' {
+            le -= 1
+        }
+        let line = raw[pos3..le]
+        pos3 = if nl < raw_len { nl + 1 } else { raw_len }
+        let nc = split_cols(line, mut off, mut len)
+        e.cat = CAT_LINE_REG
+        e.col = 63
+        if nc != n_cols {
+            line_reg.enc(mut e, recip, 0, 0)
+            e.cat = CAT_RAW_LINE
+            raw_model.enc(mut e, recip, line)
+            continue
+        }
+        line_reg.enc(mut e, recip, 0, 1)
+        let chrom = line[off[0].to_u64()..off[0].to_u64() + len[0].to_u64()]
+        let cid = cols[0].dict.find(chrom) ?? { fail .Invalid { reason: "bed chrom dict" } }
+        let changed: u32 = if cols[0].prev != NO_ID && cid == cols[0].prev { 0 } else { 1 }
+        for oi in 0..order.len() {
+            let j = order[oi]
+            let kind = cols[j].kind
+            e.col = j
+            if kind == K_CHROM {
+                e.cat = CAT_CHROM
+                let same = cid == cols[j].prev
+                cols[j].same_bit.enc(mut e, recip, 0, if same { 1 } else { 0 })
+                if !same {
+                    cols[j].tree.enc(mut e, recip, std.num.min(cols[j].prev, 63).to_u64(), cid)
+                }
+                cols[j].prev = cid
+            } else if kind == K_START {
+                e.cat = CAT_START
+                let v = parse_i64(line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]) ?? { fail .Invalid { reason: "bed start" } }
+                let mode = cols[j].rule
+                let raw_v = if changed == 1 { v } else if mode == S_GAP { v - prev_end } else { v - cols[j].prev_pos }
+                let u = zigzag(raw_v)
+                let bucket = bit_length(u)
+                if bucket > 63 {
+                    fail .Invalid { reason: "bed start bucket" }
+                }
+                let has_dna = n_cols > 3 && cols[3].kind == K_DNA
+                let currl: u64 = if has_dna { std.num.min(cols[3].prev_len_bucket, 7).to_u64() } else { 8 }
+                if v3_start {
+                    let p1 = cols[j].hist3
+                    let p2 = cols[j].hist2
+                    let p3 = cols[j].hist1
+                    let p4 = cols[j].hist0
+                    let p5 = cols[j].hist4
+                    let p6 = cols[j].hist5
+                    let em = std.num.min(cols[j].ema, 15)
+                    let plb = std.num.min(cols[j].prev_len_bucket, 7)
+                    let n4 = std.num.min(cols[j].hist_n, 4).to_u64()
+                    let m4: u32 = if n4 == 0 { 0 } else { ((p1.to_u64() + p2.to_u64() + p3.to_u64() + p4.to_u64() + n4 / 2) / n4).to_u32() }
+                    let n8 = std.num.min(cols[j].hist_n8, 8).to_u64()
+                    let m8: u32 = if n8 == 0 { 0 } else { ((p1.to_u64() + p2.to_u64() + p3.to_u64() + p4.to_u64() + p5.to_u64() + p6.to_u64() + cols[j].hist6.to_u64() + cols[j].hist7.to_u64() + n8 / 2) / n8).to_u32() }
+                    let rl = len[3].to_u64()
+                    let al = len[4].to_u64()
+                    let typ: u32 = if rl > 1 && al == 1 { 0 } else if rl == 1 && al > 1 { 1 } else if rl == 1 && al == 1 { 2 } else { 3 }
+                    let ctxs = start_ctxs(p1, p2, p3, p4, p5, p6, em, plb, currl.to_u32(), changed, m4, m8, typ)
+                    let b5 = if bucket < 31 { bucket } else { 31 }
+                    let bit4 = ((b5 >> 4) & 1).to_u8()
+                    let idx0 = SMX_O0 + ctxs[0] * 32 + 1
+                    let p0 = bed_codec.rans.model_prob(cols[j].mx_tree.counts, idx0, tabs.recip)
+                    e.encode_bit(p0, bit4)
+                    bed_codec.rans.model_update(mut cols[j].mx_tree.counts, idx0, bit4, COUNT_LIMIT)
+                    cols[j].mx_tree.enc(mut e, tabs, 5, 4, 2 + bit4.to_u64(), SMX_OFFS, ctxs, b5 & 15, 3)
+                    if bucket >= 31 {
+                        e.encode_raw_bits(bucket.to_u64(), 6)
+                    }
+                } else {
+                    let ctx = start_ctx(cols[0], cols[j], rich, end_derived, changed, currl)
+                    cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
+                }
+                let emode: u32 = if rich && !end_derived { 1 } else if rich && end_derived && has_dna { 2 } else { 0 }
+                let state = if emode == 2 { std.num.min(cols[j].prev_len_bucket, 7).to_u64() } else { std.num.min(cols[j].prev_bucket, 3).to_u64() }
+                if v3_start {
+                    if bucket >= 2 {
+                        let extra = u - (1u64 << (bucket - 1))
+                        let eb = bucket - 1
+                        for i in 0..eb {
+                            let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+                            let ectx = ((std.num.min(bucket, 31).to_u64() * 32 + std.num.min(i, 31).to_u64()) * 16 + std.num.min(cols[j].ema, 15).to_u64())
+                            cols[j].extra.enc(mut e, recip, ectx, bit)
+                        }
+                    }
+                } else {
+                    enc_extra(mut cols[j].extra, mut e, recip, bucket, u, emode, state)
+                }
+                cols[j].prev_bucket = bucket
+                cols[j].ema = (cols[j].ema * 3 + bucket) / 4
+                cols[j].hist0 = cols[j].hist1
+                cols[j].hist1 = cols[j].hist2
+                cols[j].hist2 = cols[j].hist3
+                cols[j].hist3 = bucket
+                if cols[j].hist_n < 4 {
+                    cols[j].hist_n += 1
+                }
+                cols[j].hist7 = cols[j].hist6
+                cols[j].hist6 = cols[j].hist5
+                cols[j].hist5 = cols[j].hist4
+                cols[j].hist4 = cols[j].hist0
+                if cols[j].hist_n8 < 8 {
+                    cols[j].hist_n8 += 1
+                }
+                cols[j].prev_pos = v
+                cur_start = v
+                cols[2].prev2_bucket = cols[2].prev_bucket
+                cols[2].prev_bucket = bucket
+            } else if kind == K_END {
+                e.cat = CAT_END
+                let v = parse_i64(line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]) ?? { fail .Invalid { reason: "bed end" } }
+                let length = v - cur_start
+                let u = zigzag(length)
+                let bucket = bit_length(u)
+                if bucket > 63 {
+                    fail .Invalid { reason: "bed end bucket" }
+                }
+                let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed
+                cols[j].bucket_tree.enc(mut e, recip, ctx.to_u64(), bucket)
+                let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, 0, state)
+                cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                cols[j].prev_len_bucket = bucket
+            } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
+                e.cat = if kind == K_FLOAT_FIXED { CAT_FLOAT } else { CAT_INT }
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                let v = if kind == K_FLOAT_FIXED {
+                    parse_float_fixed(s, cols[j].dec_digits.to_u32()) ?? { fail .Invalid { reason: "bed float" } }
+                } else {
+                    parse_i64(s) ?? { fail .Invalid { reason: "bed int" } }
+                }
+                let delta = v - cols[j].prev_val
+                cols[j].prev_val = v
+                let u = zigzag(delta)
+                let bucket = bit_length(u)
+                if bucket > 63 {
+                    fail .Invalid { reason: "bed int bucket" }
+                }
+                let ctx = (std.num.min(cols[j].prev_bucket, 7) * 8 + std.num.min(cols[j].prev2_bucket, 7)).to_u64()
+                cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, 0, 0)
+                cols[j].prev2_bucket = cols[j].prev_bucket
+                cols[j].prev_bucket = bucket
+            } else if kind == K_INT_SMALL || kind == K_INT_SMALL8 {
+                e.cat = CAT_INT
+                let v = parse_i64(line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]) ?? { fail .Invalid { reason: "bed small int" } }
+                cols[j].tree.enc(mut e, recip, (cols[j].prev_val & 15).to_u64(), v.to_u32())
+                cols[j].prev_val = v
+            } else if kind == K_DICT {
+                e.cat = CAT_DICT
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                let id = cols[j].dict.find(s) ?? { fail .Invalid { reason: "bed dict" } }
+                let ctx = if cols[j].rule == 1 {
+                    let dsz = cols[j].dict.len()
+                    if dsz <= 64 {
+                        (cols[j].prev * dsz.to_u32() + cols[j].prev2).to_u64()
+                    } else {
+                        (std.num.min(cols[j].prev, 63) * 64 + std.num.min(cols[j].prev2, 63)).to_u64()
+                    }
+                } else {
+                    std.num.min(cols[j].prev, 63).to_u64()
+                }
+                cols[j].tree.enc(mut e, recip, ctx, id)
+                cols[j].prev2 = cols[j].prev
+                cols[j].prev = id
+            } else if kind == K_DERIVED {
+            } else if kind == K_DNA {
+                e.cat = CAT_DNA
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                let n = s.len()
+                let u = zigzag(n.to_i64())
+                let bucket = bit_length(u)
+                let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)).to_u64()
+                if rich && V3_DNA_ON {
+                    let sym = if bucket < 15 { bucket } else { 15 }
+                    cols[j].bucket_tree.enc(mut e, recip, ctx, sym)
+                    if bucket >= 15 {
+                        e.encode_raw_bits(bucket.to_u64(), 6)
+                    }
+                } else {
+                    cols[j].bucket_tree.enc(mut e, recip, ctx, bucket)
+                }
+                let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, 0, state)
+                cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                cols[j].prev_len_bucket = bucket
+                let lb: u64 = std.num.min(n, 7)
+                if rich && V3_DNA_ON {
+                    let prevs: [u8; 8] = [5; 8]
+                    let mconf: u32 = 0
+                    let firstb: u8 = 5
+                    for i in 0..n {
+                        let code = dna_code(s[i])
+                        let idxc: u64 = if i == 0 { 0 } else if i == 1 { 1 } else { 2 }
+                        let fb: u8 = if i > 0 { firstb } else { 5 }
+                        if n == 1 {
+                            if (cols[j].flags2 & 2) == 0 {
+                                e.encode_raw_bits(code.to_u64(), 2)
+                            } else {
+                                let ctxb = (((((prevs[0].to_u64() * 6 + prevs[1].to_u64()) * 6 + prevs[2].to_u64()) * 6 + prevs[3].to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb
+                                cols[j].mx_tree.enc_single(mut e, tabs.recip, RMX_O0, 3, ctxb, code.to_u32())
+                            }
+                        } else {
+                            let mh = match_hash8(prevs)
+                            let mv = cols[j].mx_match[mh]
+                            let mpred: u32 = if mv == 0 { 5 } else { (mv - 1).to_u32() }
+                            let mconf_cur: u32 = if mpred < 5 && mconf > 0 { mconf } else { 0 }
+                            let ctxs = ref_ctxs(prevs, fb, idxc, lb, mpred, mconf_cur)
+                            cols[j].mx_tree.enc(mut e, tabs, 3, 3, 1, RMX_OFFS, ctxs, code.to_u32(), 1)
+                            if mpred == code.to_u32() {
+                                mconf += 1
+                            } else {
+                                mconf = 0
+                            }
+                            cols[j].mx_match[mh] = (code + 1).to_u16()
+                        }
+                        if i == 0 {
+                            firstb = code
+                        }
+                        prevs[7] = prevs[6]
+                        prevs[6] = prevs[5]
+                        prevs[5] = prevs[4]
+                        prevs[4] = prevs[3]
+                        prevs[3] = prevs[2]
+                        prevs[2] = prevs[1]
+                        prevs[1] = prevs[0]
+                        prevs[0] = code
+                    }
+                } else {
+                    let prevb: u8 = 5
+                    let prev2b: u8 = 5
+                    let prev3b: u8 = 5
+                    let firstb: u8 = 5
+                    for i in 0..n {
+                        let code = dna_code(s[i])
+                        let idxc: u64 = if i == 0 { 0 } else if i == 1 { 1 } else { 2 }
+                        let fb: u8 = if i > 0 { firstb } else { 5 }
+                        let ctxb = (((((prevb.to_u64() * 6 + prev2b.to_u64()) * 6 + prev3b.to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)
+                        cols[j].base_tree.enc(mut e, recip, ctxb, code.to_u32())
+                        if i == 0 {
+                            firstb = code
+                        }
+                        prev3b = prev2b
+                        prev2b = prevb
+                        prevb = code
+                    }
+                }
+            } else if kind == K_DNA_ALT {
+                e.cat = CAT_DNA
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                let al = s.len()
+                let rc = cols[j].src_col.to_u64()
+                let rv = line[off[rc].to_u64()..off[rc].to_u64() + len[rc].to_u64()]
+                let rl = rv.len()
+                let u = zigzag(al.to_i64())
+                let bucket = bit_length(u)
+                let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed) * 2 + (if rl == 1 { 1 } else { 0 })
+                if rich && V3_ALT_ON {
+                    let sym = if bucket < 15 { bucket } else { 15 }
+                    cols[j].bucket_tree.enc(mut e, recip, ctx.to_u64(), sym)
+                    if bucket >= 15 {
+                        e.encode_raw_bits(bucket.to_u64(), 6)
+                    }
+                } else {
+                    cols[j].bucket_tree.enc(mut e, recip, ctx.to_u64(), bucket)
+                }
+                let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                enc_extra(mut cols[j].extra, mut e, recip, bucket, u, 0, state)
+                cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                cols[j].prev_len_bucket = bucket
+                if rl == 1 && al == 1 {
+                    let ref_code = dna_code(rv[0])
+                    let alt_code = dna_code(s[0])
+                    let ctxb = if rich && V3_ALT_ON {
+                        ref_code.to_u64()
+                    } else {
+                        ref_code.to_u64() * 25 + cols[j].last_ref.to_u64() * 5 + cols[j].last_alt.to_u64()
+                    }
+                    cols[j].base_tree.enc(mut e, recip, ctxb, alt_code.to_u32())
+                } else {
+                    let p = common_prefix(rv, s)
+                    let sl = common_suffix(rv, s, p)
+                    let typ: u64 = if rl > 1 && al == 1 { 0 } else if rl == 1 && al > 1 { 1 } else { 2 }
+                    let pctx = typ * 8 + std.num.min(cols[j].prev_val.to_u64(), 7)
+                    if p < 31 {
+                        cols[j].p_tree.enc(mut e, recip, pctx, p.to_u32())
+                    } else {
+                        cols[j].p_tree.enc(mut e, recip, pctx, 31)
+                        e.encode_raw_bits(p, 32)
+                    }
+                    let sctx = typ * 8 + std.num.min(cols[j].prev2.to_u64(), 7)
+                    if sl < 31 {
+                        cols[j].s_tree.enc(mut e, recip, sctx, sl.to_u32())
+                    } else {
+                        cols[j].s_tree.enc(mut e, recip, sctx, 31)
+                        e.encode_raw_bits(sl, 32)
+                    }
+                    cols[j].prev_val = p.to_i64()
+                    cols[j].prev2 = sl.to_u32()
+                    let mid = s[p..al - sl]
+                    let anchor: u8 = if p > 0 { dna_code(rv[p - 1]) } else { 5 }
+                    if rich && V3_ALT_ON {
+                        let prevs: [u8; 8] = [5; 8]
+                        prevs[0] = anchor
+                        let mconf: u32 = 0
+                        let ml7: u64 = std.num.min(mid.len(), 7)
+                        for i in 0..mid.len() {
+                            let code = dna_code(mid[i])
+                            let isf: u64 = if i == 0 { 1 } else { 0 }
+                            let mh = match_hash8(prevs)
+                            let mv = cols[j].mx_match[mh]
+                            let mpred: u32 = if mv == 0 { 5 } else { (mv - 1).to_u32() }
+                            let mconf_cur: u32 = if mpred < 5 && mconf > 0 { mconf } else { 0 }
+                            let ctxs = mid_ctxs(prevs, anchor, isf, ml7, typ, mpred, mconf_cur)
+                            let cbits: u32 = if (cols[j].flags2 & 1) == 0 { 2 } else { 3 }
+                            cols[j].mx_tree.enc(mut e, tabs, 3, cbits, 1, MMX_OFFS, ctxs, code.to_u32(), 1)
+                            if mpred == code.to_u32() {
+                                mconf += 1
+                            } else {
+                                mconf = 0
+                            }
+                            cols[j].mx_match[mh] = (code + 1).to_u16()
+                            prevs[7] = prevs[6]
+                            prevs[6] = prevs[5]
+                            prevs[5] = prevs[4]
+                            prevs[4] = prevs[3]
+                            prevs[3] = prevs[2]
+                            prevs[2] = prevs[1]
+                            prevs[1] = prevs[0]
+                            prevs[0] = code
+                        }
+                    } else {
+                        let prevb: u8 = anchor
+                        for i in 0..mid.len() {
+                            let code = dna_code(mid[i])
+                            let isf: u64 = if i == 0 { 1 } else { 0 }
+                            let ctxb = 125 + ((prevb.to_u64() * 6 + anchor.to_u64()) * 2 + isf)
+                            cols[j].base_tree.enc(mut e, recip, ctxb, code.to_u32())
+                            prevb = code
+                        }
+                    }
+                }
+                cols[j].last_ref = dna_code(rv[rl - 1])
+                cols[j].last_alt = dna_code(s[al - 1])
+            } else {
+                e.cat = CAT_STRING
+                let s = line[off[j].to_u64()..off[j].to_u64() + len[j].to_u64()]
+                cols[j].str_model.enc(mut e, recip, s)
+            }
+        }
+        let end_v = parse_i64(line[off[2].to_u64()..off[2].to_u64() + len[2].to_u64()]) ?? { fail .Invalid { reason: "bed end2" } }
+        let len_v = end_v - cur_start
+        let lb = bit_length(zigzag(len_v))
+        cols[1].prev2_len_bucket = cols[1].prev_len_bucket
+        cols[1].prev_len_bucket = lb
+        prev_end = end_v
+    }
+    let rans = e.finish()
+    out.push_u32_le(rans.len().to_u32())
+    out.push_bytes(rans.view_of())
+    let fb = out.slice_mut(flags_pos, flags_pos + 1)
+    fb[0] = fl
+    for i in 0..12 {
+        cost[i] = e.cost[i]
+    }
+    for i in 0..64 {
+        col_cost[i] = e.col_cost[i]
+    }
+    cost[CAT_HEADER] = header_comp.len() * 8
+    out
+}
+
+
+priv fn encode_raw_block(raw: [u8], n_header: u64, header_raw: [u8], header_comp: std.bytes.Bytes, fl: u8, raw_len: u64) -> std.bytes.Bytes needs { bed_codec.zstd.ZstdC } {
+    let comp = bed_codec.zstd.compress_bytes(raw, 19)
+    let out = std.bytes.Bytes.with_capacity(comp.len() + 64)
+    out.push_bytes(b"BEDZ")
+    out.push_byte(VERSION)
+    out.push_byte(fl | FLAG_RAW_BLOCK)
+    out.push_u32_le(n_header.to_u32())
+    out.push_u32_le(header_raw.len().to_u32())
+    out.push_u32_le(header_comp.len().to_u32())
+    out.push_bytes(header_comp.view_of())
+    out.push_u64_le(0)
+    out.push_u64_le(raw_len)
+    out.push_u32_le(comp.len().to_u32())
+    out.push_bytes(comp.view_of())
+    out
+}
+
+// ---------- block decode ----------
+
+pub fn decode_block(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { bed_codec.zstd.ZstdC } fails { bed_codec.codec.BedError } {
+    if comp.len() < 18 {
+        fail .Invalid { reason: "trunc1" }
+    }
+    if !std.bytes.eq(comp[0..4], b"BEDZ") {
+        fail .BadMagic
+    }
+    if comp[4] == 2 {
+        return decode_block_v2(comp, mut cost)?
+    }
+    if comp[4] == 3 {
+        return decode_block_v3(comp, mut cost)?
+    }
+    fail .BadVersion { version: comp[4] }
+}
+
+pub fn decode_block_v2(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { bed_codec.zstd.ZstdC } fails { bed_codec.codec.BedError } {
+    if comp.len() < 18 {
+        fail .Invalid { reason: "trunc1" }
+    }
+    if !std.bytes.eq(comp[0..4], b"BEDZ") {
+        fail .BadMagic
+    }
+    if comp[4] != 2 {
+        fail .BadVersion { version: comp[4] }
+    }
+    let flags = comp[5]
+    let _n_header = read_u32_le(comp, 6).to_u64()
+    let header_raw_len = read_u32_le(comp, 10).to_u64()
+    let header_comp_len = read_u32_le(comp, 14).to_u64()
+    let at: u64 = 18
+    if at + header_comp_len > comp.len() {
+        fail .Invalid { reason: "trunc2" }
+    }
+    let header_comp = comp[at..at + header_comp_len]
+    at += header_comp_len
+    let header_raw = if header_raw_len == 0 { std.bytes.Bytes.with_capacity(0) } else { bed_codec.zstd.decompress_bytes(header_comp, header_raw_len) ?? { fail .Invalid { reason: "bed header zstd" } } }
+    let n_data = read_u64_le(comp, at)
+    at += 8
+    let raw_len = read_u64_le(comp, at)
+    at += 8
+    let out = std.bytes.Bytes.with_capacity(raw_len)
+    out.push_bytes(header_raw.view_of())
+    if (flags & FLAG_RAW_BLOCK) != 0 {
+        let comp_len = read_u32_le(comp, at).to_u64()
+        at += 4
+        if at + comp_len > comp.len() {
+            fail .Invalid { reason: "trunc3" }
+        }
+        let raw = bed_codec.zstd.decompress_bytes(comp[at..at + comp_len], raw_len) ?? { fail .Invalid { reason: "bed raw block zstd" } }
+        out.clear()
+        out.push_bytes(raw.view_of())
+        return out
+    }
+    let n_cols = read_u32_le(comp, at).to_u64()
+    at += 4
+    if n_data == 0 {
+        if at + 4 > comp.len() {
+            fail .Invalid { reason: "trunc4" }
+        }
+        let rans_len = read_u32_le(comp, at).to_u64()
+        at += 4
+        if at + rans_len > comp.len() {
+            fail .Invalid { reason: "trunc4b" }
+        }
+        return out
+    }
+    let crlf = (flags & FLAG_CRLF) != 0
+    let trailing_nl = (flags & FLAG_TRAILING_NL) != 0
+    let rich = n_data >= RICH_MIN_LINES
+    let cols = Vec.new()
+    for _ in 0..n_cols {
+        if at + 4 > comp.len() {
+            fail .Invalid { reason: "trunc5" }
+        }
+        let kind = comp[at]
+        let rule = comp[at + 1]
+        let src_col = comp[at + 2]
+        let dec_digits = comp[at + 3]
+        at += 4
+        let c = ColState.empty()
+        c.rule = rule
+        c.src_col = src_col
+        c.dec_digits = dec_digits
+        if kind == K_CHROM || kind == K_DICT {
+            if at + 4 > comp.len() {
+                fail .Invalid { reason: "trunc6" }
+            }
+            let dl = read_u32_le(comp, at).to_u64()
+            at += 4
+            for _ in 0..dl {
+                if at + 2 > comp.len() {
+                    fail .Invalid { reason: "trunc7" }
+                }
+                let sl = read_u16_le(comp, at).to_u64()
+                at += 2
+                if at + sl > comp.len() {
+                    fail .Invalid { reason: "trunc8" }
+                }
+                c.dict.add(comp[at..at + sl])
+                at += sl
+            }
+        }
+        if kind == K_DERIVED && (rule == D_SUB2 || rule == D_SUB3 || rule == D_PCT) {
+            if at + 1 > comp.len() {
+                fail .Invalid { reason: "trunc8b" }
+            }
+            c.src2 = comp[at]
+            at += 1
+            if rule == D_SUB3 {
+                if at + 1 > comp.len() {
+                    fail .Invalid { reason: "trunc8c" }
+                }
+                c.src3 = comp[at]
+                at += 1
+            }
+        }
+        let nb = if kind == K_CHROM || kind == K_DICT {
+            bit_length(if c.dict.len() > 0 { c.dict.len() - 1 } else { 0 })
+        } else {
+            0
+        }
+        let dsz = c.dict.len()
+        c.init(kind, nb, dec_digits, rich, dsz)
+        cols.push(c)
+    }
+    if at + 4 > comp.len() {
+        fail .Invalid { reason: "trunc9a" }
+    }
+    let rans_len = read_u32_le(comp, at).to_u64()
+    at += 4
+    if at + rans_len > comp.len() {
+        fail .Invalid { reason: "trunc9" }
+    }
+    let rans = comp[at..at + rans_len]
+    let order = build_order(cols, n_cols)
+    let d = bed_codec.rans.RangeDec.init(rans)
+    d.budget = raw_len * 4 + 1024
+    let recip = bed_codec.rans.recip_table(COUNT_LIMIT)
+    let raw_model = StrModel.new()
+    let line_reg = bed_codec.rans.BitModel.new(1, COUNT_LIMIT)
+    let col_buf = std.bytes.Bytes.with_capacity(4096)
+    let col_off = Vec.filled<u32>(n_cols, 0)
+    let col_len = Vec.filled<u32>(n_cols, 0)
+    let line_buf = std.bytes.Bytes.with_capacity(4096)
+    let tmp = std.bytes.Bytes.with_capacity(128)
+    let chrom_buf = std.bytes.Bytes.with_capacity(64)
+    let ref_buf = std.bytes.Bytes.with_capacity(4096)
+    let cur_start: i64 = 0
+    let cur_end: i64 = 0
+    let prev_end: i64 = 0
+    let end_derived = cols[2].kind == K_DERIVED
+    cols[0].prev = NO_ID
+    for li in 0..n_data {
+        col_buf.clear()
+        line_buf.clear()
+        let regular = line_reg.dec(mut d, recip, 0)
+        if regular == 0 {
+            raw_model.dec_into(mut d, recip, mut line_buf)?
+        } else {
+            let changed: u32 = 0
+            for oi in 0..order.len() {
+                let j = order[oi]
+                let kind = cols[j].kind
+                col_off[j] = col_buf.len().to_u32()
+                if kind == K_CHROM {
+                    let same = cols[j].same_bit.dec(mut d, recip, 0)
+                    let id: u32 = if same == 1 { cols[j].prev } else { cols[j].tree.dec(mut d, recip, std.num.min(cols[j].prev, 63).to_u64()) }
+                    if same == 1 {
+                        changed = 0
+                    } else {
+                        changed = 1
+                    }
+                    cols[j].prev = id
+                    chrom_buf.clear()
+                    chrom_buf.push_bytes(cols[j].dict.get(id))
+                    col_buf.push_bytes(cols[j].dict.get(id))
+                } else if kind == K_START {
+                    let has_dna = n_cols > 3 && cols[3].kind == K_DNA
+                    let currl: u64 = if has_dna { std.num.min(cols[3].prev_len_bucket, 7).to_u64() } else { 8 }
+                    let ctx = start_ctx(cols[0], cols[j], rich, end_derived, changed, currl)
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    let emode: u32 = if rich && !end_derived { 1 } else if rich && end_derived && has_dna { 2 } else { 0 }
+                    let state = if emode == 2 { std.num.min(cols[j].prev_len_bucket, 7).to_u64() } else { std.num.min(cols[j].prev_bucket, 3).to_u64() }
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, emode, state)
+                    let raw = unzigzag(u)
+                    let mode = cols[j].rule
+                    let v = if changed == 1 { raw } else if mode == S_GAP { prev_end + raw } else { cols[j].prev_pos + raw }
+                    cols[j].prev_pos = v
+                    cur_start = v
+                    append_i64(mut col_buf, v)
+                    cols[j].prev_bucket = bucket
+                    cols[j].ema = (cols[j].ema * 3 + bucket) / 4
+                    cols[j].hist0 = cols[j].hist1
+                    cols[j].hist1 = cols[j].hist2
+                    cols[j].hist2 = cols[j].hist3
+                    cols[j].hist3 = bucket
+                    if cols[j].hist_n < 4 {
+                        cols[j].hist_n += 1
+                    }
+                    cols[2].prev2_bucket = cols[2].prev_bucket
+                    cols[2].prev_bucket = bucket
+                } else if kind == K_END {
+                    let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx.to_u64())
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
+                    let length = unzigzag(u)
+                    let v = cur_start + length
+                    cur_end = v
+                    append_i64(mut col_buf, v)
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
+                    let ctx = (std.num.min(cols[j].prev_bucket, 7) * 8 + std.num.min(cols[j].prev2_bucket, 7)).to_u64()
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, 0)
+                    let delta = unzigzag(u)
+                    let v = cols[j].prev_val + delta
+                    cols[j].prev_val = v
+                    if kind == K_FLOAT_FIXED {
+                        append_float_fixed(mut col_buf, v, cols[j].dec_digits.to_u32())
+                    } else {
+                        append_i64(mut col_buf, v)
+                    }
+                    cols[j].prev2_bucket = cols[j].prev_bucket
+                    cols[j].prev_bucket = bucket
+                } else if kind == K_INT_SMALL || kind == K_INT_SMALL8 {
+                    let v = cols[j].tree.dec(mut d, recip, (cols[j].prev_val & 15).to_u64()).to_i64()
+                    cols[j].prev_val = v
+                    append_i64(mut col_buf, v)
+                } else if kind == K_DICT {
+                    let ctx = if cols[j].rule == 1 {
+                        let dsz = cols[j].dict.len()
+                        if dsz <= 64 {
+                            (cols[j].prev * dsz.to_u32() + cols[j].prev2).to_u64()
+                        } else {
+                            (std.num.min(cols[j].prev, 63) * 64 + std.num.min(cols[j].prev2, 63)).to_u64()
+                        }
+                    } else {
+                        std.num.min(cols[j].prev, 63).to_u64()
+                    }
+                    let id = cols[j].tree.dec(mut d, recip, ctx)
+                    cols[j].prev2 = cols[j].prev
+                    cols[j].prev = id
+                    col_buf.push_bytes(cols[j].dict.get(id))
+                } else if kind == K_DERIVED {
+                    let rule = cols[j].rule
+                    if rule == D_START {
+                        append_i64(mut col_buf, cur_start)
+                    } else if rule == D_END {
+                        append_i64(mut col_buf, cur_end)
+                    } else if rule == D_CHROM {
+                        col_buf.push_bytes(chrom_buf.view_of())
+                    } else if rule == D_NAME_P1 || rule == D_NAME || rule == D_NAME_US {
+                        tmp.clear()
+                        tmp.push_bytes(chrom_buf.view_of())
+                        if rule == D_NAME_P1 {
+                            tmp.push_byte(':')
+                            append_i64(mut tmp, cur_start + 1)
+                            tmp.push_byte('-')
+                            append_i64(mut tmp, cur_end)
+                        } else if rule == D_NAME {
+                            tmp.push_byte(':')
+                            append_i64(mut tmp, cur_start)
+                            tmp.push_byte('-')
+                            append_i64(mut tmp, cur_end)
+                        } else {
+                            tmp.push_byte('_')
+                            append_i64(mut tmp, cur_start)
+                            tmp.push_byte('_')
+                            append_i64(mut tmp, cur_end)
+                        }
+                        col_buf.push_bytes(tmp.view_of())
+                    } else if rule == D_START_P1 {
+                        append_i64(mut col_buf, cur_start + 1)
+                    } else if rule == D_END_M1 {
+                        append_i64(mut col_buf, cur_end - 1)
+                    } else if rule == D_COPY_COL {
+                        let so = col_off[cols[j].src_col.to_u64()].to_u64()
+                        let sl = col_len[cols[j].src_col.to_u64()].to_u64()
+                        tmp.clear()
+                        tmp.push_bytes(col_buf.view_of()[so..so + sl])
+                        col_buf.push_bytes(tmp.view_of())
+                    } else if rule == D_END_LEN_COL {
+                        let sl = col_len[cols[j].src_col.to_u64()].to_u64()
+                        let v = cur_start + sl.to_i64()
+                        cur_end = v
+                        append_i64(mut col_buf, v)
+                    } else if rule == D_SUB2 || rule == D_SUB3 || rule == D_PCT {
+                        let ao = col_off[cols[j].src_col.to_u64()].to_u64()
+                        let al = col_len[cols[j].src_col.to_u64()].to_u64()
+                        let av = parse_i64_canon(col_buf.view_of()[ao..ao + al]) ?? { fail .Invalid { reason: "bed derived src" } }
+                        let bo = col_off[cols[j].src2.to_u64()].to_u64()
+                        let bl = col_len[cols[j].src2.to_u64()].to_u64()
+                        let bv = parse_i64_canon(col_buf.view_of()[bo..bo + bl]) ?? { fail .Invalid { reason: "bed derived src2" } }
+                        if rule == D_PCT {
+                            if av < 0 || bv <= 0 {
+                                fail .Invalid { reason: "bed derived pct" }
+                            }
+                            append_pct(mut col_buf, av, bv, cols[j].dec_digits.to_u32())
+                        } else if rule == D_SUB2 {
+                            append_i64(mut col_buf, wsub(av, bv))
+                        } else {
+                            let co = col_off[cols[j].src3.to_u64()].to_u64()
+                            let cl = col_len[cols[j].src3.to_u64()].to_u64()
+                            let cv = parse_i64_canon(col_buf.view_of()[co..co + cl]) ?? { fail .Invalid { reason: "bed derived src3" } }
+                            append_i64(mut col_buf, wsub(wsub(av, bv), cv))
+                        }
+                    }
+                    if j == 2 {
+                        let o2 = col_off[2].to_u64()
+                        match parse_i64(col_buf.view_of()[o2..col_buf.len()]) {
+                            .Some(x) => { cur_end = x },
+                            .None => {},
+                        }
+                    }
+                } else if kind == K_DNA {
+                    let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)).to_u64()
+                    let bucket: u32 = if rich && V3_DNA_ON {
+                        let sym = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                        if sym == 15 {
+                            d.decode_raw_bits(6).to_u32()
+                        } else {
+                            sym
+                        }
+                    } else {
+                        cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    }
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
+                    let n = unzigzag(u)
+                    if n < 0 || n.to_u64() > d.budget {
+                        fail .Invalid { reason: "bed dna len" }
+                    }
+                    d.budget -= n.to_u64()
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                    let prevb: u8 = 5
+                    let prev2b: u8 = 5
+                    let prev3b: u8 = 5
+                    let prev4b: u8 = 5
+                    let firstb: u8 = 5
+                    let lb: u64 = std.num.min(n.to_u64(), 7)
+                    for i in 0..n.to_u64() {
+                        let idxc: u64 = if i == 0 { 0 } else if i == 1 { 1 } else { 2 }
+                        let fb: u8 = if i > 0 { firstb } else { 5 }
+                        let ctxb = if rich {
+                            ((((((prevb.to_u64() * 6 + prev2b.to_u64()) * 6 + prev3b.to_u64()) * 6 + prev4b.to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)
+                        } else {
+                            (((((prevb.to_u64() * 6 + prev2b.to_u64()) * 6 + prev3b.to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)
+                        }
+                        let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
+                        col_buf.push_byte(dna_char(code))
+                        if i == 0 {
+                            firstb = code
+                        }
+                        prev4b = prev3b
+                        prev3b = prev2b
+                        prev2b = prevb
+                        prevb = code
+                    }
+                } else if kind == K_DNA_ALT {
+                    let rc = cols[j].src_col.to_u64()
+                    let ro = col_off[rc].to_u64()
+                    let rl = col_len[rc].to_u64()
+                    ref_buf.clear()
+                    ref_buf.push_bytes(col_buf.view_of()[ro..ro + rl])
+                    let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed) * 2 + (if rl == 1 { 1 } else { 0 })
+                    let bucket: u32 = if rich && V3_ALT_ON {
+                        let sym = cols[j].bucket_tree.dec(mut d, recip, ctx.to_u64())
+                        if sym == 15 {
+                            d.decode_raw_bits(6).to_u32()
+                        } else {
+                            sym
+                        }
+                    } else {
+                        cols[j].bucket_tree.dec(mut d, recip, ctx.to_u64())
+                    }
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
+                    let al = unzigzag(u)
+                    if al < 0 || al.to_u64() > d.budget {
+                        fail .Invalid { reason: "bed dna alt len" }
+                    }
+                    d.budget -= al.to_u64()
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                    if rl == 1 && al == 1 {
+                        let ref_code = dna_code(ref_buf.view_of()[0])
+                        let ctxb = ref_code.to_u64() * 25 + cols[j].last_ref.to_u64() * 5 + cols[j].last_alt.to_u64()
+                        let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
+                        col_buf.push_byte(dna_char(code))
+                    } else {
+                        let typ: u64 = if rl > 1 && al == 1 { 0 } else if rl == 1 && al > 1 { 1 } else { 2 }
+                        let pctx = typ * 8 + std.num.min(cols[j].prev_val.to_u64(), 7)
+                        let p0 = cols[j].p_tree.dec(mut d, recip, pctx)
+                        let p: u64 = if p0 == 31 { d.decode_raw_bits(32) } else { p0.to_u64() }
+                        let sctx = typ * 8 + std.num.min(cols[j].prev2.to_u64(), 7)
+                        let s0 = cols[j].s_tree.dec(mut d, recip, sctx)
+                        let sl: u64 = if s0 == 31 { d.decode_raw_bits(32) } else { s0.to_u64() }
+                        cols[j].prev_val = p.to_i64()
+                        cols[j].prev2 = sl.to_u32()
+                        if p > rl || sl > rl - p || p + sl > al.to_u64() {
+                            fail .Invalid { reason: "bed dna trim" }
+                        }
+                        for i in 0..p {
+                            col_buf.push_byte(ref_buf.view_of()[i])
+                        }
+                        let mid_len = al.to_u64() - p - sl
+                        let anchor: u8 = if p > 0 { dna_code(ref_buf.view_of()[p - 1]) } else { 5 }
+                        let prevb: u8 = anchor
+                        for i in 0..mid_len {
+                            let isf: u64 = if i == 0 { 1 } else { 0 }
+                            let ctxb = 125 + ((prevb.to_u64() * 6 + anchor.to_u64()) * 2 + isf)
+                            let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
+                            col_buf.push_byte(dna_char(code))
+                            prevb = code
+                        }
+                        for i in 0..sl {
+                            col_buf.push_byte(ref_buf.view_of()[rl - sl + i])
+                        }
+                    }
+                    cols[j].last_ref = dna_code(ref_buf.view_of()[rl - 1])
+                    cols[j].last_alt = dna_code(col_buf.view_of()[col_buf.len() - 1])
+                } else {
+                    cols[j].str_model.dec_into(mut d, recip, mut col_buf)?
+                }
+                col_len[j] = (col_buf.len() - col_off[j].to_u64()).to_u32()
+            }
+            for j in 0..n_cols {
+                if j > 0 {
+                    line_buf.push_byte('\t')
+                }
+                let o = col_off[j].to_u64()
+                let l = col_len[j].to_u64()
+                line_buf.push_bytes(col_buf.view_of()[o..o + l])
+            }
+            let len_v = cur_end - cur_start
+            let lb = bit_length(zigzag(len_v))
+            cols[1].prev2_len_bucket = cols[1].prev_len_bucket
+            cols[1].prev_len_bucket = lb
+            prev_end = cur_end
+        }
+        out.push_bytes(line_buf.view_of())
+        if li + 1 < n_data || trailing_nl {
+            if crlf {
+                out.push_byte('\r')
+            }
+            out.push_byte('\n')
+        }
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "bed rans overrun" }
+    }
+    if out.len() != raw_len {
+        fail .Invalid { reason: "bed raw length mismatch" }
+    }
+    out
+}
+
+
+
+pub fn decode_block_v3(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { bed_codec.zstd.ZstdC } fails { bed_codec.codec.BedError } {
+    if comp.len() < 18 {
+        fail .Invalid { reason: "trunc1" }
+    }
+    if !std.bytes.eq(comp[0..4], b"BEDZ") {
+        fail .BadMagic
+    }
+    if comp[4] != 3 {
+        fail .BadVersion { version: comp[4] }
+    }
+    let flags = comp[5]
+    let _n_header = read_u32_le(comp, 6).to_u64()
+    let header_raw_len = read_u32_le(comp, 10).to_u64()
+    let header_comp_len = read_u32_le(comp, 14).to_u64()
+    let at: u64 = 18
+    if at + header_comp_len > comp.len() {
+        fail .Invalid { reason: "trunc2" }
+    }
+    let header_comp = comp[at..at + header_comp_len]
+    at += header_comp_len
+    let header_raw = if header_raw_len == 0 { std.bytes.Bytes.with_capacity(0) } else { bed_codec.zstd.decompress_bytes(header_comp, header_raw_len) ?? { fail .Invalid { reason: "bed header zstd" } } }
+    let n_data = read_u64_le(comp, at)
+    at += 8
+    let raw_len = read_u64_le(comp, at)
+    at += 8
+    let out = std.bytes.Bytes.with_capacity(raw_len)
+    out.push_bytes(header_raw.view_of())
+    if (flags & FLAG_RAW_BLOCK) != 0 {
+        let comp_len = read_u32_le(comp, at).to_u64()
+        at += 4
+        if at + comp_len > comp.len() {
+            fail .Invalid { reason: "trunc3" }
+        }
+        let raw = bed_codec.zstd.decompress_bytes(comp[at..at + comp_len], raw_len) ?? { fail .Invalid { reason: "bed raw block zstd" } }
+        out.clear()
+        out.push_bytes(raw.view_of())
+        return out
+    }
+    let n_cols = read_u32_le(comp, at).to_u64()
+    at += 4
+    if n_data == 0 {
+        if at + 4 > comp.len() {
+            fail .Invalid { reason: "trunc4" }
+        }
+        let rans_len = read_u32_le(comp, at).to_u64()
+        at += 4
+        if at + rans_len > comp.len() {
+            fail .Invalid { reason: "trunc4b" }
+        }
+        return out
+    }
+    let crlf = (flags & FLAG_CRLF) != 0
+    let trailing_nl = (flags & FLAG_TRAILING_NL) != 0
+    let rich = n_data >= RICH_MIN_LINES
+    let cols = Vec.new()
+    for _ in 0..n_cols {
+        if at + 4 > comp.len() {
+            fail .Invalid { reason: "trunc5" }
+        }
+        let kind = comp[at]
+        let rule = comp[at + 1]
+        let src_col = comp[at + 2]
+        let dec_digits = comp[at + 3]
+        at += 4
+        let c = ColState.empty()
+        c.rule = rule
+        c.src_col = src_col
+        c.dec_digits = dec_digits
+        if kind == K_CHROM || kind == K_DICT {
+            if at + 4 > comp.len() {
+                fail .Invalid { reason: "trunc6" }
+            }
+            let dl = read_u32_le(comp, at).to_u64()
+            at += 4
+            for _ in 0..dl {
+                if at + 2 > comp.len() {
+                    fail .Invalid { reason: "trunc7" }
+                }
+                let sl = read_u16_le(comp, at).to_u64()
+                at += 2
+                if at + sl > comp.len() {
+                    fail .Invalid { reason: "trunc8" }
+                }
+                c.dict.add(comp[at..at + sl])
+                at += sl
+            }
+        }
+        if kind == K_DERIVED && (rule == D_SUB2 || rule == D_SUB3 || rule == D_PCT) {
+            if at + 1 > comp.len() {
+                fail .Invalid { reason: "trunc8b" }
+            }
+            c.src2 = comp[at]
+            at += 1
+            if rule == D_SUB3 {
+                if at + 1 > comp.len() {
+                    fail .Invalid { reason: "trunc8c" }
+                }
+                c.src3 = comp[at]
+                at += 1
+            }
+        }
+        if at + 1 > comp.len() {
+            fail .Invalid { reason: "trunc8d" }
+        }
+        c.flags2 = comp[at]
+        at += 1
+        let nb = if kind == K_CHROM || kind == K_DICT {
+            bit_length(if c.dict.len() > 0 { c.dict.len() - 1 } else { 0 })
+        } else {
+            0
+        }
+        let dsz = c.dict.len()
+        c.init_v3(kind, nb, dec_digits, rich, dsz)
+        cols.push(c)
+    }
+    if at + 4 > comp.len() {
+        fail .Invalid { reason: "trunc9a" }
+    }
+    let rans_len = read_u32_le(comp, at).to_u64()
+    at += 4
+    if at + rans_len > comp.len() {
+        fail .Invalid { reason: "trunc9" }
+    }
+    let rans = comp[at..at + rans_len]
+    let v3_end_derived = cols[2].kind == K_DERIVED
+    let v3_has_dna = n_cols > 3 && cols[3].kind == K_DNA
+    let v3_start = V3_START_ON && rich && v3_end_derived && v3_has_dna && n_cols > 4 && cols[4].kind == K_DNA_ALT
+    if v3_start {
+        cols[1].mx_tree = MixTree.new(SMX_TOTAL, 6, 64)
+    }
+    let order = build_order_v3(cols, n_cols)
+    let tabs = MixTabs.new()
+    let d = bed_codec.rans.RangeDec.init(rans)
+    d.budget = raw_len * 4 + 1024
+    let recip = bed_codec.rans.recip_table(COUNT_LIMIT)
+    let raw_model = StrModel.new()
+    let line_reg = bed_codec.rans.BitModel.new(1, COUNT_LIMIT)
+    let col_buf = std.bytes.Bytes.with_capacity(4096)
+    let col_off = Vec.filled<u32>(n_cols, 0)
+    let col_len = Vec.filled<u32>(n_cols, 0)
+    let line_buf = std.bytes.Bytes.with_capacity(4096)
+    let tmp = std.bytes.Bytes.with_capacity(128)
+    let chrom_buf = std.bytes.Bytes.with_capacity(64)
+    let ref_buf = std.bytes.Bytes.with_capacity(4096)
+    let cur_start: i64 = 0
+    let cur_end: i64 = 0
+    let prev_end: i64 = 0
+    let end_derived = cols[2].kind == K_DERIVED
+    cols[0].prev = NO_ID
+    for li in 0..n_data {
+        col_buf.clear()
+        line_buf.clear()
+        let regular = line_reg.dec(mut d, recip, 0)
+        if regular == 0 {
+            raw_model.dec_into(mut d, recip, mut line_buf)?
+        } else {
+            let changed: u32 = 0
+            for oi in 0..order.len() {
+                let j = order[oi]
+                let kind = cols[j].kind
+                col_off[j] = col_buf.len().to_u32()
+                if kind == K_CHROM {
+                    let same = cols[j].same_bit.dec(mut d, recip, 0)
+                    let id: u32 = if same == 1 { cols[j].prev } else { cols[j].tree.dec(mut d, recip, std.num.min(cols[j].prev, 63).to_u64()) }
+                    if same == 1 {
+                        changed = 0
+                    } else {
+                        changed = 1
+                    }
+                    cols[j].prev = id
+                    chrom_buf.clear()
+                    chrom_buf.push_bytes(cols[j].dict.get(id))
+                    col_buf.push_bytes(cols[j].dict.get(id))
+                } else if kind == K_START {
+                    let has_dna = n_cols > 3 && cols[3].kind == K_DNA
+                    let currl: u64 = if has_dna { std.num.min(cols[3].prev_len_bucket, 7).to_u64() } else { 8 }
+                    let bucket: u32 = 0
+                    if v3_start {
+                        let p1 = cols[j].hist3
+                        let p2 = cols[j].hist2
+                        let p3 = cols[j].hist1
+                        let p4 = cols[j].hist0
+                        let p5 = cols[j].hist4
+                        let p6 = cols[j].hist5
+                        let em = std.num.min(cols[j].ema, 15)
+                        let plb = std.num.min(cols[j].prev_len_bucket, 7)
+                        let n4 = std.num.min(cols[j].hist_n, 4).to_u64()
+                        let m4: u32 = if n4 == 0 { 0 } else { ((p1.to_u64() + p2.to_u64() + p3.to_u64() + p4.to_u64() + n4 / 2) / n4).to_u32() }
+                        let n8 = std.num.min(cols[j].hist_n8, 8).to_u64()
+                        let m8: u32 = if n8 == 0 { 0 } else { ((p1.to_u64() + p2.to_u64() + p3.to_u64() + p4.to_u64() + p5.to_u64() + p6.to_u64() + cols[j].hist6.to_u64() + cols[j].hist7.to_u64() + n8 / 2) / n8).to_u32() }
+                        let rl = col_len[3].to_u64()
+                        let al = col_len[4].to_u64()
+                        let typ: u32 = if rl > 1 && al == 1 { 0 } else if rl == 1 && al > 1 { 1 } else if rl == 1 && al == 1 { 2 } else { 3 }
+                        let ctxs = start_ctxs(p1, p2, p3, p4, p5, p6, em, plb, currl.to_u32(), changed, m4, m8, typ)
+                        let idx0 = SMX_O0 + ctxs[0] * 32 + 1
+                        let p0 = bed_codec.rans.model_prob(cols[j].mx_tree.counts, idx0, tabs.recip)
+                        let bit4 = d.decode_bit(p0)
+                        bed_codec.rans.model_update(mut cols[j].mx_tree.counts, idx0, bit4, COUNT_LIMIT)
+                        let low4 = cols[j].mx_tree.dec(mut d, tabs, 5, 4, 2 + bit4.to_u64(), SMX_OFFS, ctxs, 3)
+                        let b5 = (bit4.to_u32() << 4) | low4
+                        if b5 == 31 {
+                            let rawb = d.decode_raw_bits(6).to_u32()
+                            if rawb < 31 {
+                                fail .Invalid { reason: "bed start bucket" }
+                            }
+                            bucket = rawb
+                        } else {
+                            bucket = b5
+                        }
+                    } else {
+                        let ctx = start_ctx(cols[0], cols[j], rich, end_derived, changed, currl)
+                        bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    }
+                    let emode: u32 = if rich && !end_derived { 1 } else if rich && end_derived && has_dna { 2 } else { 0 }
+                    let state = if emode == 2 { std.num.min(cols[j].prev_len_bucket, 7).to_u64() } else { std.num.min(cols[j].prev_bucket, 3).to_u64() }
+                    let u: u64 = if v3_start {
+                        if bucket == 0 {
+                            0
+                        } else if bucket == 1 {
+                            1
+                        } else {
+                            let eb = bucket - 1
+                            let extra: u64 = 0
+                            for i in 0..eb {
+                                let ectx = ((std.num.min(bucket, 31).to_u64() * 32 + std.num.min(i, 31).to_u64()) * 16 + std.num.min(cols[j].ema, 15).to_u64())
+                                let bit = cols[j].extra.dec(mut d, recip, ectx)
+                                extra = (extra << 1) | bit.to_u64()
+                            }
+                            (1u64 << (bucket - 1)) + extra
+                        }
+                    } else {
+                        dec_extra(mut cols[j].extra, mut d, recip, bucket, emode, state)
+                    }
+                    let raw = unzigzag(u)
+                    let mode = cols[j].rule
+                    let v = if changed == 1 { raw } else if mode == S_GAP { prev_end + raw } else { cols[j].prev_pos + raw }
+                    cols[j].prev_pos = v
+                    cur_start = v
+                    append_i64(mut col_buf, v)
+                    cols[j].prev_bucket = bucket
+                    cols[j].ema = (cols[j].ema * 3 + bucket) / 4
+                    cols[j].hist0 = cols[j].hist1
+                    cols[j].hist1 = cols[j].hist2
+                    cols[j].hist2 = cols[j].hist3
+                    cols[j].hist3 = bucket
+                    if cols[j].hist_n < 4 {
+                        cols[j].hist_n += 1
+                    }
+                    cols[j].hist7 = cols[j].hist6
+                    cols[j].hist6 = cols[j].hist5
+                    cols[j].hist5 = cols[j].hist4
+                    cols[j].hist4 = cols[j].hist0
+                    if cols[j].hist_n8 < 8 {
+                        cols[j].hist_n8 += 1
+                    }
+                    cols[2].prev2_bucket = cols[2].prev_bucket
+                    cols[2].prev_bucket = bucket
+                } else if kind == K_END {
+                    let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx.to_u64())
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
+                    let length = unzigzag(u)
+                    let v = cur_start + length
+                    cur_end = v
+                    append_i64(mut col_buf, v)
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                } else if kind == K_INT_DELTA || kind == K_FLOAT_FIXED {
+                    let ctx = (std.num.min(cols[j].prev_bucket, 7) * 8 + std.num.min(cols[j].prev2_bucket, 7)).to_u64()
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, 0)
+                    let delta = unzigzag(u)
+                    let v = cols[j].prev_val + delta
+                    cols[j].prev_val = v
+                    if kind == K_FLOAT_FIXED {
+                        append_float_fixed(mut col_buf, v, cols[j].dec_digits.to_u32())
+                    } else {
+                        append_i64(mut col_buf, v)
+                    }
+                    cols[j].prev2_bucket = cols[j].prev_bucket
+                    cols[j].prev_bucket = bucket
+                } else if kind == K_INT_SMALL || kind == K_INT_SMALL8 {
+                    let v = cols[j].tree.dec(mut d, recip, (cols[j].prev_val & 15).to_u64()).to_i64()
+                    cols[j].prev_val = v
+                    append_i64(mut col_buf, v)
+                } else if kind == K_DICT {
+                    let ctx = if cols[j].rule == 1 {
+                        let dsz = cols[j].dict.len()
+                        if dsz <= 64 {
+                            (cols[j].prev * dsz.to_u32() + cols[j].prev2).to_u64()
+                        } else {
+                            (std.num.min(cols[j].prev, 63) * 64 + std.num.min(cols[j].prev2, 63)).to_u64()
+                        }
+                    } else {
+                        std.num.min(cols[j].prev, 63).to_u64()
+                    }
+                    let id = cols[j].tree.dec(mut d, recip, ctx)
+                    cols[j].prev2 = cols[j].prev
+                    cols[j].prev = id
+                    col_buf.push_bytes(cols[j].dict.get(id))
+                } else if kind == K_DERIVED {
+                    let rule = cols[j].rule
+                    if rule == D_START {
+                        append_i64(mut col_buf, cur_start)
+                    } else if rule == D_END {
+                        append_i64(mut col_buf, cur_end)
+                    } else if rule == D_CHROM {
+                        col_buf.push_bytes(chrom_buf.view_of())
+                    } else if rule == D_NAME_P1 || rule == D_NAME || rule == D_NAME_US {
+                        tmp.clear()
+                        tmp.push_bytes(chrom_buf.view_of())
+                        if rule == D_NAME_P1 {
+                            tmp.push_byte(':')
+                            append_i64(mut tmp, cur_start + 1)
+                            tmp.push_byte('-')
+                            append_i64(mut tmp, cur_end)
+                        } else if rule == D_NAME {
+                            tmp.push_byte(':')
+                            append_i64(mut tmp, cur_start)
+                            tmp.push_byte('-')
+                            append_i64(mut tmp, cur_end)
+                        } else {
+                            tmp.push_byte('_')
+                            append_i64(mut tmp, cur_start)
+                            tmp.push_byte('_')
+                            append_i64(mut tmp, cur_end)
+                        }
+                        col_buf.push_bytes(tmp.view_of())
+                    } else if rule == D_START_P1 {
+                        append_i64(mut col_buf, cur_start + 1)
+                    } else if rule == D_END_M1 {
+                        append_i64(mut col_buf, cur_end - 1)
+                    } else if rule == D_COPY_COL {
+                        let so = col_off[cols[j].src_col.to_u64()].to_u64()
+                        let sl = col_len[cols[j].src_col.to_u64()].to_u64()
+                        tmp.clear()
+                        tmp.push_bytes(col_buf.view_of()[so..so + sl])
+                        col_buf.push_bytes(tmp.view_of())
+                    } else if rule == D_END_LEN_COL {
+                        let sl = col_len[cols[j].src_col.to_u64()].to_u64()
+                        let v = cur_start + sl.to_i64()
+                        cur_end = v
+                        append_i64(mut col_buf, v)
+                    } else if rule == D_SUB2 || rule == D_SUB3 || rule == D_PCT {
+                        let ao = col_off[cols[j].src_col.to_u64()].to_u64()
+                        let al = col_len[cols[j].src_col.to_u64()].to_u64()
+                        let av = parse_i64_canon(col_buf.view_of()[ao..ao + al]) ?? { fail .Invalid { reason: "bed derived src" } }
+                        let bo = col_off[cols[j].src2.to_u64()].to_u64()
+                        let bl = col_len[cols[j].src2.to_u64()].to_u64()
+                        let bv = parse_i64_canon(col_buf.view_of()[bo..bo + bl]) ?? { fail .Invalid { reason: "bed derived src2" } }
+                        if rule == D_PCT {
+                            if av < 0 || bv <= 0 {
+                                fail .Invalid { reason: "bed derived pct" }
+                            }
+                            append_pct(mut col_buf, av, bv, cols[j].dec_digits.to_u32())
+                        } else if rule == D_SUB2 {
+                            append_i64(mut col_buf, wsub(av, bv))
+                        } else {
+                            let co = col_off[cols[j].src3.to_u64()].to_u64()
+                            let cl = col_len[cols[j].src3.to_u64()].to_u64()
+                            let cv = parse_i64_canon(col_buf.view_of()[co..co + cl]) ?? { fail .Invalid { reason: "bed derived src3" } }
+                            append_i64(mut col_buf, wsub(wsub(av, bv), cv))
+                        }
+                    }
+                    if j == 2 {
+                        let o2 = col_off[2].to_u64()
+                        match parse_i64(col_buf.view_of()[o2..col_buf.len()]) {
+                            .Some(x) => { cur_end = x },
+                            .None => {},
+                        }
+                    }
+                } else if kind == K_DNA {
+                    let ctx = (std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)).to_u64()
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx)
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
+                    let n = unzigzag(u)
+                    if n < 0 || n.to_u64() > d.budget {
+                        fail .Invalid { reason: "bed dna len" }
+                    }
+                    d.budget -= n.to_u64()
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                    let lb: u64 = std.num.min(n.to_u64(), 7)
+                    if rich && V3_DNA_ON {
+                        let prevs: [u8; 8] = [5; 8]
+                        let mconf: u32 = 0
+                        let firstb: u8 = 5
+                        for i in 0..n.to_u64() {
+                            let idxc: u64 = if i == 0 { 0 } else if i == 1 { 1 } else { 2 }
+                            let fb: u8 = if i > 0 { firstb } else { 5 }
+                            let code: u8 = 0
+                            if n.to_u64() == 1 {
+                                if (cols[j].flags2 & 2) == 0 {
+                                    code = d.decode_raw_bits(2).to_u8()
+                                } else {
+                                    let ctxb = (((((prevs[0].to_u64() * 6 + prevs[1].to_u64()) * 6 + prevs[2].to_u64()) * 6 + prevs[3].to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb
+                                    code = cols[j].mx_tree.dec_single(mut d, tabs.recip, RMX_O0, 3, ctxb).to_u8()
+                                }
+                            } else {
+                                let mh = match_hash8(prevs)
+                                let mv = cols[j].mx_match[mh]
+                                let mpred: u32 = if mv == 0 { 5 } else { (mv - 1).to_u32() }
+                                let mconf_cur: u32 = if mpred < 5 && mconf > 0 { mconf } else { 0 }
+                                let ctxs = ref_ctxs(prevs, fb, idxc, lb, mpred, mconf_cur)
+                                code = cols[j].mx_tree.dec(mut d, tabs, 3, 3, 1, RMX_OFFS, ctxs, 1).to_u8()
+                                if mpred == code.to_u32() {
+                                    mconf += 1
+                                } else {
+                                    mconf = 0
+                                }
+                                cols[j].mx_match[mh] = (code + 1).to_u16()
+                            }
+                            col_buf.push_byte(dna_char(code))
+                            if i == 0 {
+                                firstb = code
+                            }
+                            prevs[7] = prevs[6]
+                            prevs[6] = prevs[5]
+                            prevs[5] = prevs[4]
+                            prevs[4] = prevs[3]
+                            prevs[3] = prevs[2]
+                            prevs[2] = prevs[1]
+                            prevs[1] = prevs[0]
+                            prevs[0] = code
+                        }
+                    } else {
+                        let prevb: u8 = 5
+                        let prev2b: u8 = 5
+                        let prev3b: u8 = 5
+                        let firstb: u8 = 5
+                        for i in 0..n.to_u64() {
+                            let idxc: u64 = if i == 0 { 0 } else if i == 1 { 1 } else { 2 }
+                            let fb: u8 = if i > 0 { firstb } else { 5 }
+                            let ctxb = (((((prevb.to_u64() * 6 + prev2b.to_u64()) * 6 + prev3b.to_u64()) * 6 + fb.to_u64()) * 3 + idxc) * 8 + lb)
+                            let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
+                            col_buf.push_byte(dna_char(code))
+                            if i == 0 {
+                                firstb = code
+                            }
+                            prev3b = prev2b
+                            prev2b = prevb
+                            prevb = code
+                        }
+                    }
+                } else if kind == K_DNA_ALT {
+                    let rc = cols[j].src_col.to_u64()
+                    let ro = col_off[rc].to_u64()
+                    let rl = col_len[rc].to_u64()
+                    ref_buf.clear()
+                    ref_buf.push_bytes(col_buf.view_of()[ro..ro + rl])
+                    let ctx = ((std.num.min(cols[j].prev_len_bucket, 7) * 8 + std.num.min(cols[j].prev2_len_bucket, 7)) * 2 + changed) * 2 + (if rl == 1 { 1 } else { 0 })
+                    let bucket = cols[j].bucket_tree.dec(mut d, recip, ctx.to_u64())
+                    let state = std.num.min(cols[j].prev_len_bucket, 3).to_u64()
+                    let u = dec_extra(mut cols[j].extra, mut d, recip, bucket, 0, state)
+                    let al = unzigzag(u)
+                    if al < 0 || al.to_u64() > d.budget {
+                        fail .Invalid { reason: "bed dna alt len" }
+                    }
+                    d.budget -= al.to_u64()
+                    cols[j].prev2_len_bucket = cols[j].prev_len_bucket
+                    cols[j].prev_len_bucket = bucket
+                    if rl == 1 && al == 1 {
+                        let ref_code = dna_code(ref_buf.view_of()[0])
+                        let ctxb = if rich {
+                            ref_code.to_u64()
+                        } else {
+                            ref_code.to_u64() * 25 + cols[j].last_ref.to_u64() * 5 + cols[j].last_alt.to_u64()
+                        }
+                        let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
+                        col_buf.push_byte(dna_char(code))
+                    } else {
+                        let typ: u64 = if rl > 1 && al == 1 { 0 } else if rl == 1 && al > 1 { 1 } else { 2 }
+                        let pctx = typ * 8 + std.num.min(cols[j].prev_val.to_u64(), 7)
+                        let p0 = cols[j].p_tree.dec(mut d, recip, pctx)
+                        let p: u64 = if p0 == 31 { d.decode_raw_bits(32) } else { p0.to_u64() }
+                        let sctx = typ * 8 + std.num.min(cols[j].prev2.to_u64(), 7)
+                        let s0 = cols[j].s_tree.dec(mut d, recip, sctx)
+                        let sl: u64 = if s0 == 31 { d.decode_raw_bits(32) } else { s0.to_u64() }
+                        cols[j].prev_val = p.to_i64()
+                        cols[j].prev2 = sl.to_u32()
+                        if p > rl || sl > rl - p || p + sl > al.to_u64() {
+                            fail .Invalid { reason: "bed dna trim" }
+                        }
+                        for i in 0..p {
+                            col_buf.push_byte(ref_buf.view_of()[i])
+                        }
+                        let mid_len = al.to_u64() - p - sl
+                        let anchor: u8 = if p > 0 { dna_code(ref_buf.view_of()[p - 1]) } else { 5 }
+                        if rich && V3_ALT_ON {
+                            let prevs: [u8; 8] = [5; 8]
+                            prevs[0] = anchor
+                            let mconf: u32 = 0
+                            let ml7: u64 = std.num.min(mid_len, 7)
+                            for i in 0..mid_len {
+                                let isf: u64 = if i == 0 { 1 } else { 0 }
+                                let mh = match_hash8(prevs)
+                                let mv = cols[j].mx_match[mh]
+                                let mpred: u32 = if mv == 0 { 5 } else { (mv - 1).to_u32() }
+                                let mconf_cur: u32 = if mpred < 5 && mconf > 0 { mconf } else { 0 }
+                                let ctxs = mid_ctxs(prevs, anchor, isf, ml7, typ, mpred, mconf_cur)
+                                let cbits: u32 = if (cols[j].flags2 & 1) == 0 { 2 } else { 3 }
+                                let code = cols[j].mx_tree.dec(mut d, tabs, 3, cbits, 1, MMX_OFFS, ctxs, 1).to_u8()
+                                col_buf.push_byte(dna_char(code))
+                                if mpred == code.to_u32() {
+                                    mconf += 1
+                                } else {
+                                    mconf = 0
+                                }
+                                cols[j].mx_match[mh] = (code + 1).to_u16()
+                                prevs[7] = prevs[6]
+                                prevs[6] = prevs[5]
+                                prevs[5] = prevs[4]
+                                prevs[4] = prevs[3]
+                                prevs[3] = prevs[2]
+                                prevs[2] = prevs[1]
+                                prevs[1] = prevs[0]
+                                prevs[0] = code
+                            }
+                        } else {
+                            let prevb: u8 = anchor
+                            for i in 0..mid_len {
+                                let isf: u64 = if i == 0 { 1 } else { 0 }
+                                let ctxb = 125 + ((prevb.to_u64() * 6 + anchor.to_u64()) * 2 + isf)
+                                let code = cols[j].base_tree.dec(mut d, recip, ctxb).to_u8()
+                                col_buf.push_byte(dna_char(code))
+                                prevb = code
+                            }
+                        }
+                        for i in 0..sl {
+                            col_buf.push_byte(ref_buf.view_of()[rl - sl + i])
+                        }
+                    }
+                    cols[j].last_ref = dna_code(ref_buf.view_of()[rl - 1])
+                    cols[j].last_alt = dna_code(col_buf.view_of()[col_buf.len() - 1])
+                } else {
+                    cols[j].str_model.dec_into(mut d, recip, mut col_buf)?
+                }
+                col_len[j] = (col_buf.len() - col_off[j].to_u64()).to_u32()
+            }
+            for j in 0..n_cols {
+                if j > 0 {
+                    line_buf.push_byte('\t')
+                }
+                let o = col_off[j].to_u64()
+                let l = col_len[j].to_u64()
+                line_buf.push_bytes(col_buf.view_of()[o..o + l])
+            }
+            let len_v = cur_end - cur_start
+            let lb = bit_length(zigzag(len_v))
+            cols[1].prev2_len_bucket = cols[1].prev_len_bucket
+            cols[1].prev_len_bucket = lb
+            prev_end = cur_end
+        }
+        out.push_bytes(line_buf.view_of())
+        if li + 1 < n_data || trailing_nl {
+            if crlf {
+                out.push_byte('\r')
+            }
+            out.push_byte('\n')
+        }
+    }
+    if !d.ok() {
+        fail .Invalid { reason: "bed rans overrun" }
+    }
+    if out.len() != raw_len {
+        fail .Invalid { reason: "bed raw length mismatch" }
+    }
+    out
+}
+
+
+// ---------- container ----------
+
+pub fn encode_container(raw: [u8], block_size: u64, mut cost: Vec<u64>) -> std.bytes.Bytes needs { bed_codec.zstd.ZstdC } fails { bed_codec.codec.BedError } {
+    let out = std.bytes.Bytes.with_capacity(raw.len() / 4 + 4096)
+    out.push_bytes(b"BEDZ")
+    out.push_byte(VERSION)
+    let raw_len = raw.len()
+    let header_end: u64 = 0
+    let pos: u64 = 0
+    while pos < raw_len {
+        let nl = std.bytes.find_byte(raw, pos, raw_len, '\n')
+        let le = if nl < raw_len { nl } else { raw_len }
+        let l2 = le
+        if l2 > pos && raw[l2 - 1] == '\r' {
+            l2 -= 1
+        }
+        if is_header_line(raw[pos..l2]) {
+            header_end = if nl < raw_len { nl + 1 } else { raw_len }
+            pos = header_end
+        } else {
+            break
+        }
+    }
+    let blocks = Vec.new()
+    let bstart: u64 = 0
+    if raw_len == 0 {
+        // no blocks
+    } else if header_end >= block_size {
+        blocks.push(0)
+        blocks.push(header_end)
+        bstart = header_end
+    }
+    while bstart < raw_len {
+        let bend = bstart + block_size
+        if bend >= raw_len {
+            bend = raw_len
+        } else {
+            let nl = std.bytes.find_byte(raw, bend, raw_len, '\n')
+            if nl < raw_len {
+                bend = nl + 1
+            } else {
+                bend = raw_len
+            }
+        }
+        blocks.push(bstart)
+        blocks.push(bend)
+        bstart = bend
+    }
+    let nblocks = blocks.len() / 2
+    out.push_u64_le(nblocks)
+    for bi in 0..nblocks {
+        let s = blocks[bi * 2]
+        let e = blocks[bi * 2 + 1]
+        let blk = raw[s..e]
+        let comp = encode_block(blk, mut cost)?
+        out.push_u64_le(comp.len())
+        out.push_u64_le(blk.len())
+        out.push_bytes(comp.view_of())
+    }
+    out
+}
+
+pub fn decode_container(comp: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { bed_codec.zstd.ZstdC } fails { bed_codec.codec.BedError } {
+    if comp.len() < 13 {
+        fail .Invalid { reason: "trunc10" }
+    }
+    if !std.bytes.eq(comp[0..4], b"BEDZ") {
+        fail .BadMagic
+    }
+    if comp[4] != 2 && comp[4] != 3 {
+        fail .BadVersion { version: comp[4] }
+    }
+    let nblocks = read_u64_le(comp, 5)
+    let at: u64 = 13
+    let out = std.bytes.Bytes.with_capacity(1 << 20)
+    for _ in 0..nblocks {
+        if at + 16 > comp.len() {
+            fail .Invalid { reason: "trunc11" }
+        }
+        let clen = read_u64_le(comp, at)
+        let rlen = read_u64_le(comp, at + 8)
+        at += 16
+        if at + clen > comp.len() {
+            fail .Invalid { reason: "trunc12" }
+        }
+        let blk = decode_block(comp[at..at + clen], mut cost)?
+        if blk.len() != rlen {
+            fail .Invalid { reason: "bed block length" }
+        }
+        out.push_bytes(blk.view_of())
+        at += clen
+    }
+    out
+}

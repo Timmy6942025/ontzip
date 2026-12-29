@@ -3477,3 +3477,77 @@ manifest is re-created on main (not re-measured in this landing).
 Docs updated: `docs/USAGE.md`, `docs/PLATFORM.md` §22, `docs/SPEC.md` item 98 + summary row,
 `docs/BENCHMARKS.md` Wave 6E + provenance row, `docs/EXPERIMENTS.md`, `README.md`,
 `experiments/ontc-v2/RESULTS.md`.
+
+### Wave 6D: BEDZ v3 ratio frontier (negative/partial result — no root change)
+
+Full analysis, prototype source, C/Python floor and mixing experiments, and reproduction
+commands are in `experiments/bedz3/` (`RESULTS.md`, `src/codec.blood`, `scripts/`). The
+prototype was kept out of the root codec: it reaches only **1.43%** same-block-size gain on
+GIAB (below the 3.0% target and below the ~1.86% theoretical ceiling for this model
+direction) while decoding **1.8–1.9x slower** than BEDZ v2 (limit <= 1.5x), and it adds
+3–126 B of `flags2` header overhead to the other six BED files.
+
+- Target: GIAB `corpora/wave4/bed/giab_hg001_happy.bed` <= 10,423,451 B (-3.0% vs BEDZ v2
+  root 10,745,826 B at default 32 MiB / 5 blocks). Baseline v2 64 MiB BEDZ container:
+  10,736,083 B (root 64 MiB 10,736,262 B, root overhead 179 B; root 32 MiB vs experiment
+  32 MiB overhead 275 B).
+- Prototype v3 (format version 3, v2 decoder retained, `flags2` per column): GIAB 64 MiB
+  BEDZ container **10,582,699 B** (root-equivalent estimate 10,582,878 B), **-153,384 B
+  (-1.429%)** vs v2 64 MiB and **-162,948 B (-1.516%)** vs root default 32 MiB; still
+  159,427 B above the 10,423,451 B target. GIAB compression ratio 15.54x → 15.76x.
+- Other 6 BED files (v3 vs v2 BEDZ 64 MiB): trf 963,067 vs 963,064 (+3 B); calls 968 vs
+  962 (+6 B); v4.2.1 1,214,451 vs 1,214,448 (+3 B); sv_tier1 119,528 vs 119,525 (+3 B);
+  draft 1,213,938 vs 1,213,935 (+3 B); pileup 7,104,086 vs 7,103,960 (+126 B). All extra
+  bytes are one `flags2` byte per column per block (18 x 7 = 126 on pileup); a port would
+  emit it only for DNA columns.
+- Round-trip byte-identical on all 7 BED files (v3 enc/dec, 64 MiB blocks; decoded raw
+  SHA-256 matches original): GIAB `8ec49d7a…`, trf `729cbb38…`, calls `85907129…`, v4.2.1
+  `fba9a57c…`, sv_tier1 `a9bf43a2…`, draft `87a06d48…`, pileup `acff2922…`. Legacy v2
+  decode verified with the v3 binary: GIAB v2 64 MiB container (`/tmp/full_v2.bedz`) and a
+  v2 2M subset container both decode to matching SHA-256. Experiment package `blood check`
+  ok, `blood test --timeout 120` 13/13; no root codec changes, so root gates were not run.
+- Theoretical floor (v2 single-block columns: chrom 2,899 B; ref len 490,090 B; ref base
+  1,789,995 B; start bucket 2,243,459 B; start extra 4,595,677 B; alt len 423,347 B; alt SNP
+  799,734 B; alt ps 6,161 B; alt mid 366,030 B): start total 6,839,136 B = 9.342 bits/line
+  with bucket floor ~3.016 + extra ~6.273 bits/line -> ~39 KB max gain; DNA + lengths
+  3,875,357 B -> ~140 KB max gain; 32 → 64 MiB block resets save 9,468 B on GIAB (~4,922 B
+  per reset) and ~30 KB on pileup; 128 MiB is disallowed by `MAX_BLOCK_SIZE = 67_108_864`
+  and tests. Realistic total ~200 KB (~1.86%), so 3.0% (322 KB) is unreachable without new
+  information (reference genome/context prediction or cross-block reuse).
+- Prototype design: reorder GIAB columns to `[chrom, ref DNA, alt DNA, start, end]`;
+  5-bit start bucket tree (0..30 + escape 31 + 6 raw bits), top bit single model and lower
+  4 bits 6-model logistic mixer `{11,7,12,4,0,28}` (model 28 = `p1c` context, 16,384);
+  start extra `(bucket,i,ema16)`; ref SNP raw 2 bits when no single-base N, multi-base
+  4-model mixer (v2 exact 186,624 + h5m64 65,536 + order-8 match 2^18 u16 conf cap 7 +
+  o8h64 65,536); alt SNP ref-only context `ref_code` 0..4; alt mid 5-model mixer
+  `{h5m64, match61, h6m64, h8m64, p2}`; ref/alt length 4-bit trees with escape for long
+  ref alleles; fixed-point logistic `MixTree` with 4,096-entry stretch/squash tables.
+- Rejected experiments (GIAB, single-block-equivalent bytes saved vs v2): start bucket
+  single-context tweaks all worse (best `ema6+al15` +5,011 B at 262k contexts; `ema6`
+  +1,736 B; `al7` +3,164 B); start logistic mixing 9 models +37,365 B full tables / +36,220
+  half / +35,402 quarter; 8 models +36,988 B; 8 with model 28 +37,481 B; 7 +34,365 B; 6
+  `{11,7,12,4,0,23}` +33,006 B; 6 with model 28 +34,086 B; 5 +30,797 B; 4 +28,040 B;
+  15 models +35,314 B; per-bit skip losses -4,682 / -8,541 / -9,753 / -7,995 B. Start
+  extra: static H(extra|bucket) 6.2795 vs v2 effective 6.2774 bits/line; mixing only
+  ~3.8–4.0 KB; Blood `ema16` only ~60 B full. Lengths: mixing 5–7 models only 1.7–1.9 KB;
+  single contexts worse (ref -26 B, alt -19 B). Ref base: match60 +13,313 B all / +13,115 B
+  multi-only; +h5m64 +17,704/+17,496 B; +o8h64 +21,643/+21,445 B; +period +21,774/+21,593 B.
+  Alt SNP: ref-only 5 contexts +5,492 B, count limit 1,024 best. Alt mid: single h5m64
+  +77,690 B, match61 +42,785 B, h5m64+match61 +86,444 B, 3-model +90,211 B, 4-model
+  +92,957 B, 5-model ~93.1–93.5 KB. ps 6,161 B and chrom 2,899 B not optimized.
+- Speed/RSS (host load average 113.31 earlier from sibling Wave 6 jobs; final full-file runs
+  re-run at load ~28, still contended; `/usr/bin/time -l`, no instruction/cycle counters):
+  full GIAB 64 MiB encode v2 4.85 s wall / 3.40 s user / RSS 613,761,024 B vs v3r 7.20 s
+  wall / 4.70 s user / RSS 621,199,360 B (1.48x wall / 1.38x user / +1.2% RSS); decode v2
+  4.04 s wall / 2.33 s user / RSS 374,751,232 B vs v3r 7.29 s wall / 4.35 s user / RSS
+  393,297,920 B (1.80x wall / 1.87x user / +4.9% RSS). Earlier load-113 runs gave decode
+  ~2.0x user (v2 2.65/3.24 s vs v3r 5.52/5.74 s) and encode 1.41–1.92x. Concurrent pair on
+  1M subset (28,703,241 B raw, load ~28): encode v2 0.73 s wall / 0.52 s user / 92,717,056 B
+  RSS vs v3r 1.05 s / 0.81 s / 103,514,112 B (1.44x wall / 1.56x user); decode v2 0.52 s
+  wall / 0.38 s user / 66,600,960 B vs v3r 0.97 s / 0.72 s / 82,362,368 B (1.87x wall /
+  1.89x user); 1M container 1,721,141 B vs 1,746,800 B (-25,659 B, -1.469%). Decode fails
+  the <= 1.5x speed constraint in isolated and concurrent runs; encode is borderline.
+- Decision: no root changes. Root `src/` and codec docs untouched; prototype remains in
+  `experiments/bedz3/` as evidence. Next step for 3% would need a new information source
+  (reference genome/context prediction) or cross-block/whole-file model reuse, not further
+  tuning of these models.
