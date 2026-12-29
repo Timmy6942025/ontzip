@@ -79,7 +79,7 @@ Experiment tooling and raw outputs: `src/codec.blood`, `src/main.blood`, `src/ra
   build 66.6 s -> 18.4 s under load).
 - Registry: `VCF4` v1 stable/current; `VCF3` v1 legacy decode-only; `VCF1` v1 covers legacy
   VCF1/VCF2 decode; `VCFR` fallback unchanged. Golden fixture `tests/fixtures/legacy/vcf4.ontz`
-  added; legacy conformance **49/49** (14 legacy, 35 current).
+  added; legacy conformance **49/49** (15 legacy, 34 current; `bamz4` and `vcf3` legacy decode-only after Wave 6B + Wave 6C).
 
 ## SUP sparse-block finding and fix
 
@@ -197,12 +197,18 @@ rather than claiming bench multi-dec parity.
 - `blood lint`: 0 findings; `blood check`: ok; `blood test --timeout 120`: **271/271**;
   `blood build -o build/ontzip`: ok; `./build/ontzip selftest`: **34/34**;
   `make linux`: ok (`build/ontzip-linux` 10,427,408 B static x86-64 ELF).
-- `python3 tools/legacy_conformance.py --bin build/ontzip`: **49/49** (14 legacy, 35 current).
+- `python3 tools/legacy_conformance.py --bin build/ontzip`: **49/49** (15 legacy, 34 current).
 - GIAB/Tier1/SUP 32 MiB and GIAB/SUP 64 MiB VCF4 round-trips SHA-256 verified; baseline
   VCF3 GIAB archive decodes byte-identically with the new binary; mixed sparse/dense
   synthetic container (26 blocks) 1T/4T round-trip, verify, index build, get-record,
   get-region verified; GIAB 35-block random access (get-record, get-region chr21 91,002
   records) verified.
+- Integrated landing on Wave 6B `a88e33e` (2026-12-29): `build/ontzip` 11,547,859 B sha256
+  `712ef227ea625824089718c93f244a44752da324b9fc550a8a7806b7c1946afe`, `build/ontzip-linux`
+  11,660,592 B sha256 `0ef2c2fefa0718ef6f07e2a03a3b930215eca0387eb3c3dfd45f632501cd44c5`;
+  `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 271/271, `selftest`
+  34/34, `make linux` ok, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3`
+  decode-only); conformance outputs regenerated in `docs/conformance/legacy_fixtures.{json,md}`.
 - `tests/vcf_tests.blood`: 17 tests, including VCF3 legacy decode, stream dependency and
   sparse reset, 8191/8192 boundary, multi-block persistent CLI 1T/4T round-trip, verify,
   index, get-record; `tests/legacy_compat_tests.blood`: 2 tests; full suite 271/271.

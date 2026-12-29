@@ -390,7 +390,7 @@
       "ref_required": false,
       "ref_file": null,
       "decode_output": "",
-      "source_commit": "3dacd26",
+      "source_commit": "3c459e0",
       "notes": "VCF4 current columnar range coder with persistent stream models and sparse-block reset"
     },
     {

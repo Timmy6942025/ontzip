@@ -26,6 +26,7 @@ pre-5G build `2112a80` `0cbad2c8…` / `616a7034…` except the POD5 `get-read` 
 `build/ontzip-linux` 11,465,488 B, sha256 `3e4672f4…`; `blood check` ok, `blood lint` 0 findings, `blood test` 268/268,
 `selftest` 34/34, legacy conformance 48/48 including `bamz4.ontz` decode-only; BAM2 now emits BAMZ v5: tumor
 92,389,944 B / normal 41,968,121 B / demo 30,354,204 B, decoded SHAs verified).
+**Integrated landing (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):** `build/ontzip` **11,547,859 B** sha256 `712ef227…`; `build/ontzip-linux` **11,660,592 B** static x86-64 ELF sha256 `0ef2c2fe…`; `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4) and VCF4 GIAB 20,601,834 B (-2.052% vs VCF3) both verified.
 The final-build provenance table and re-run results are in [Wave 2H2b — final-build provenance and benchmark re-run](#wave-2h2b--final-build-provenance-and-benchmark-re-run-2026-12-28).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
@@ -2319,5 +2320,7 @@ VCF1/VCF2 remain decode-only legacy paths.
   streams), threshold 4,096 (not robust for 64 MiB SUP blocks; raised to 8,192), all-persistent
   SUP (regression), and VCF3-era context/transform rejects. Full record:
   `experiments/vcf4/RESULTS.md`.
-- Gates: `blood lint` 0; `blood check` ok; `blood test` 271/271; `selftest` 34/34; `make linux`
-  ok; legacy conformance 49/49 (14 legacy, 35 current; new `vcf4` fixture).
+- Gates (integrated landing on Wave 6B `a88e33e`): `blood lint` 0; `blood check` ok; `blood test`
+  271/271; `selftest` 34/34; `make linux` ok (`build/ontzip` 11,547,859 B sha256 `712ef227…`;
+  `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`); legacy conformance 49/49 (15 legacy, 34
+  current; new `vcf4` fixture; `bamz4` and `vcf3` legacy decode-only).

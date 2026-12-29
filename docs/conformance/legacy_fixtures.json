@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-29T12:15:08Z",
+  "updated_at": "2026-12-29T17:27:13Z",
   "project": ".",
   "manifest": "tests/fixtures/legacy/manifest.json",
   "build": {
     "path": "build/ontzip",
-    "sha256": "332989068e021b95397d72b2dae58d99f42e55e76f71441f6b64039c9d6ddd1c",
-    "size": 10375427
+    "sha256": "712ef227ea625824089718c93f244a44752da324b9fc550a8a7806b7c1946afe",
+    "size": 11547859
   },
   "summary": {
     "total": 49,
     "passed": 49,
     "failed": 0,
-    "legacy": 14,
-    "current": 35
+    "legacy": 15,
+    "current": 34
   },
   "entries": [
     {
@@ -626,7 +626,7 @@
       "decode_only": false,
       "expected_compat": "ok",
       "ref_required": false,
-      "source_commit": "3dacd26",
+      "source_commit": "3c459e0",
       "checks": {
         "container_sha256": {
           "status": "pass",
@@ -1036,9 +1036,9 @@
       "codec": "bam2",
       "payload_magic": "BAMZ",
       "payload_version": 4,
-      "legacy": false,
-      "decode_only": false,
-      "expected_compat": "ok",
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
       "ref_required": false,
       "source_commit": "7bf9b08",
       "checks": {
@@ -1068,7 +1068,7 @@
         },
         "registry": {
           "status": "pass",
-          "detail": "status=stable compat=ok codec_present=True"
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
         }
       },
       "status": "pass",

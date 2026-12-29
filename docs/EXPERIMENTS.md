@@ -19,9 +19,10 @@
 > `PQT1`).
 > **Wave 6C VCF4 (2026-12-29):** GIAB VCF4 container **20,601,834 B** (-2.052% vs VCF3
 > 21,033,368 B; target <= 20,612,700 B), Tier 1 10,469,194 B, SUP 20,639,970 B, GIAB 64 MiB
-> 20,593,624 B; VCF3 archives decode; legacy conformance 49/49 (14 legacy, 35 current);
+> 20,593,624 B; VCF3 archives decode; legacy conformance 49/49 (15 legacy, 34 current);
 > `blood test` 271/271, `selftest` 34/34. Details and rejected experiments:
 > `experiments/vcf4/RESULTS.md` and the Wave 6C section at the end of this file.
+> **Integrated landing (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):** `build/ontzip` **11,547,859 B** sha256 `712ef227…`; `build/ontzip-linux` **11,660,592 B** static x86-64 ELF sha256 `0ef2c2fe…`; `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4) and VCF4 GIAB 20,601,834 B (-2.052% vs VCF3) both verified.
 
 Status: final ledger (2026-12-26 14:30 UTC). Every hypothesis gets an ID, the exact command that
 measured it, exact bytes / bits per sample (or per base) / MB/s where available, and a verdict.
@@ -3282,8 +3283,10 @@ analyses in `scripts/analyze_feat.py`, `indel_analyze.py`, `profile_giab.py`.
   (1.13x). Full per-run table: `experiments/vcf4/RESULTS.md`.
 - Gates: `blood lint` 0 findings; `blood check` ok; `blood test --timeout 120` **271/271**;
   `blood build -o build/ontzip` ok; `./build/ontzip selftest` **34/34**; `make linux` ok
-  (`build/ontzip-linux` 10,427,408 B static x86-64 ELF); `python3 tools/legacy_conformance.py
-  --bin build/ontzip` **49/49** (14 legacy, 35 current). Tests: 17 in `tests/vcf_tests.blood`
+  (isolated Wave 6C branch build: `build/ontzip` 10,375,427 B, `build/ontzip-linux` 10,427,408 B;
+  integrated landing on Wave 6B `a88e33e`: `build/ontzip` 11,547,859 B sha256 `712ef227…`,
+  `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`); `python3 tools/legacy_conformance.py
+  --bin build/ontzip` **49/49** (15 legacy, 34 current). Tests: 17 in `tests/vcf_tests.blood`
   (VCF3 legacy decode, stream dependency/sparse reset, 8191/8192 boundary, multi-block
   persistent CLI 1T/4T round-trip, verify, index, get-record); mixed sparse/dense synthetic
   container (26 blocks) and GIAB 35-block random access verified.

@@ -71,7 +71,14 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Final build (Wave 6B on `718cb91` + BAMZ v5, 2026-12-29):**
+- **Integrated final build (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):**
+  `build/ontzip` **11,547,859 B**, sha256
+  `712ef227ea625824089718c93f244a44752da324b9fc550a8a7806b7c1946afe`; `build/ontzip-linux`
+  **11,660,592 B** static x86-64 ELF, sha256
+  `0ef2c2fefa0718ef6f07e2a03a3b930215eca0387eb3c3dfd45f632501cd44c5`. `blood check` ok,
+  `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49
+  (15 legacy, 34 current; `bamz4` and `vcf3` decode-only).
+- **Wave 6B build (on `718cb91` + BAMZ v5, 2026-12-29):**
   `build/ontzip` **11,382,147 B**, sha256
   `8aea0691767344f23e8409b5a56709d613d75065e2d05e8ef182d2cc42922cfa`; `build/ontzip-linux`
   **11,465,488 B** static x86-64 ELF, sha256
@@ -1139,7 +1146,7 @@ include all named side streams; ONTZ framing adds 2,288 B (35 blocks), 1,200 B (
   negative results.
 - Tests: 17 in `tests/vcf_tests.blood` (VCF3 legacy decode, stream dependency/sparse reset,
   8191/8192 threshold boundary, multi-block persistent CLI 1T/4T round-trip, verify, index,
-  get-record); legacy conformance **49/49** (14 legacy, 35 current) with new `vcf4` fixture.
+  get-record); legacy conformance **49/49** (15 legacy, 34 current) with new `vcf4` fixture.
 - Rejected: S=4 streams (40,184 B smaller on GIAB batch 3 but caps decode at 4 streams);
   threshold 4,096 (not robust for 64 MiB SUP blocks); all-persistent SUP blocks (regression);
   VCF3-era context/transform rejects remain rejected (see `docs/EXPERIMENTS.md`).
@@ -1678,7 +1685,7 @@ dominated by the current bench harness's sequential memcmp, not CLI decode (195 
 1.13x). Tests: 17 in
 `tests/vcf_tests.blood` (VCF3 legacy decode, stream dependency/sparse reset, 8191/8192 boundary,
 multi-block persistent CLI 1T/4T round-trip, verify, index, get-record, VCF3 magic, cost 48,
-SV/structured INFO, corruption, helper primitives); legacy conformance 49/49 (14 legacy, 35
+SV/structured INFO, corruption, helper primitives); legacy conformance 49/49 (15 legacy, 34
 current; new `vcf4` fixture). Full experiment record: `experiments/vcf4/RESULTS.md`.
 Parquet mode: generic lossless container on `.parquet` is a byte-identical STORE wrapper
 (+816…+1,264 B); table mode (`tools/parquet_ontz.py` + `src/table/` PQTZ + `ontzip table
@@ -2390,8 +2397,10 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
 
 - **Gates:** `blood lint` 0 findings; `blood check` ok; `blood test --timeout 120`
   **271/271**; `blood build -o build/ontzip` ok; `./build/ontzip selftest` **34/34**;
-  `make linux` ok (`build/ontzip-linux` 10,427,408 B static x86-64 ELF); legacy conformance
-  **49/49** (14 legacy, 35 current; new `vcf4` fixture).
+  `make linux` ok (isolated Wave 6C branch build: `build/ontzip` 10,375,427 B, `build/ontzip-linux`
+  10,427,408 B; integrated landing on Wave 6B `a88e33e`: `build/ontzip` 11,547,859 B sha256
+  `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`); legacy conformance
+  **49/49** (15 legacy, 34 current; new `vcf4` fixture; `bamz4` and `vcf3` decode-only).
 - **Containers:** GIAB 32 MiB VCF4 **20,601,834 B** (payload 20,599,546 B, 35 blocks, target
   <= 20,612,700 B); GIAB 64 MiB 20,593,624 B; Tier 1 32 MiB 10,469,194 B; SUP 32 MiB
   20,639,970 B; SUP 64 MiB 20,531,671 B; decoded SHA-256 `de5edef1…` / `acb72e39…` /

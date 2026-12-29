@@ -1,6 +1,9 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-29, Wave 6B on `718cb91` + BAMZ v5; codec
+Status: final implementation reference (2026-12-29, Wave 6B + Wave 6C integrated on `a88e33e`;
+`build/ontzip` 11,547,859 B sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256
+`0ef2c2fe…`; `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34
+current). Wave 6B isolated build on `718cb91` + BAMZ v5; codec
 outputs unchanged except BAM2 now emits BAMZ v5 and v4 payloads are legacy decode-only; Wave 6B
 binaries `build/ontzip` 11,382,147 B sha256 `8aea0691…`, `build/ontzip-linux` 11,465,488 B
 sha256 `3e4672f4…`; `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48).
@@ -1831,9 +1834,12 @@ manifest and decodes byte-exact at 1T/4T; v5 model length remains 1,134,384 B.
   -> 254.8 MB (+3.6%), dec 163.8 -> 180.4 MB (+10.1%); Tier 1 dec +5.6%, SUP dec +0.8%;
   concurrent GIAB dec +12.8%. Full table: `experiments/vcf4/RESULTS.md`.
 - **Registry/tests/docs**: registry VCF4 stable/current, VCF3 legacy-decode; golden fixture
-  `tests/fixtures/legacy/vcf4.ontz` (legacy conformance 49/49: 14 legacy, 35 current);
+  `tests/fixtures/legacy/vcf4.ontz` (legacy conformance 49/49: 15 legacy, 34 current);
   `tests/vcf_tests.blood` 17 tests (VCF3 legacy decode, stream dependency/sparse reset,
   8191/8192 boundary, multi-block persistent CLI 1T/4T round-trip, verify, index, get-record);
-  full suite 271/271; selftest 34/34; `make linux` ok (`build/ontzip-linux` 10,427,408 B).
+  full suite 271/271; selftest 34/34; `make linux` ok (isolated Wave 6C branch: `build/ontzip`
+  10,375,427 B, `build/ontzip-linux` 10,427,408 B; integrated landing on Wave 6B `a88e33e`:
+  `build/ontzip` 11,547,859 B sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256
+  `0ef2c2fe…`).
   Experiment record: `experiments/vcf4/RESULTS.md`; docs updated: SPEC, BENCHMARKS,
   EXPERIMENTS, ARCHITECTURE, USAGE, COMPATIBILITY, README.

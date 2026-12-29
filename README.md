@@ -23,6 +23,8 @@ main `718cb91`: `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-
 table are in
 [docs/BENCHMARKS.md#final-build-provenance](docs/BENCHMARKS.md#final-build-provenance).
 
+**Integrated landing (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):** `build/ontzip` **11,547,859 B** sha256 `712ef227…`; `build/ontzip-linux` **11,660,592 B** static x86-64 ELF sha256 `0ef2c2fe…`; `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4) and VCF4 GIAB 20,601,834 B (-2.052% vs VCF3) both verified.
+
 ## Strongest results
 
 | Data | Corpus | ONTZ | Strongest baseline | Gain |
@@ -373,11 +375,15 @@ Parquet+zstd) are documented with exact commands in
   cases; stream 21/21; cross-version 47/47; platform 31/31; audit 39 probes, 38 ok / 1 info,
   0 defects) re-run on the final build `dedfa4da…` (Wave 5 H2c; bam2 corrupt accepted_invalid
   34, non-serious); legacy conformance re-run 48/48 on `dedfa4da…`. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
-  SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Final build
-  (Blood v0.0.25, Wave 6B on `718cb91` + BAMZ v5, 2026-12-29):
-  `build/ontzip` 11,382,147 B (sha256 `8aea0691…`); `build/ontzip-linux` 11,465,488 B static
-  x86-64 ELF (sha256 `3e4672f4…`); `blood check` ok, `blood lint` 0 findings, `blood test`
-  268/268, `selftest` 34/34, legacy conformance 48/48. Wave 5 H2c verification on the
+  SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Integrated final build
+  (Blood v0.0.25, Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):
+  `build/ontzip` 11,547,859 B (sha256 `712ef227…`); `build/ontzip-linux` 11,660,592 B static
+  x86-64 ELF (sha256 `0ef2c2fe…`); `blood check` ok, `blood lint` 0 findings, `blood test`
+  271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). Wave 6B
+  isolated build (on `718cb91` + BAMZ v5, 2026-12-29): `build/ontzip` 11,382,147 B (sha256
+  `8aea0691…`); `build/ontzip-linux` 11,465,488 B static x86-64 ELF (sha256 `3e4672f4…`);
+  `blood check` ok, `blood lint` 0 findings, `blood test` 268/268, `selftest` 34/34, legacy
+  conformance 48/48. Wave 5 H2c verification on the
   integrated Wave 5 main `718cb91` recorded `build/ontzip` 10,209,715 B (sha256 `dedfa4da…`),
   `build/ontzip-linux` 10,284,304 B (sha256 `d7f5c97c…`), conformance 125/125 entries fresh
   on `dedfa4da…`, red-team 0 serious, `blood test` 268/268, `selftest` 34/34, legacy
@@ -548,7 +554,7 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   decode-only legacy paths (current encoder writes current formats only: FQZ9 v1/v2, VCF4,
   BEDZ v2, BAMZ v5, SF v3, and the other current codecs; no legacy encode aliases); `FQZ2`,
   `FQZ4` v1, and `SKAL` remain decode-only as before. Golden fixtures
-  live in `tests/fixtures/legacy/` (49 fixtures, SHA-256 manifest; 14 legacy, 35 current) and are checked by
+  live in `tests/fixtures/legacy/` (49 fixtures, SHA-256 manifest; 15 legacy, 34 current) and are checked by
   `tools/legacy_conformance.py` and `tests/legacy_compat_tests.blood`. FQZ6 archives embed
   their model; the old external FQZ6 model files were not restored and are not needed.
 - **Platforms:** the static Linux binary builds locally via `zig cc`; runtime execution on

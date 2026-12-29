@@ -20,7 +20,10 @@ gitignored `corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok (`bui
 10,209,715 B, sha256 `dedfa4da…`), `./build/ontzip selftest` 34/34, `make linux` ok
 (`build/ontzip-linux` 10,284,304 B static x86-64 ELF, sha256 `d7f5c97c…`), legacy conformance
 48/48 fixtures (re-run on `dedfa4da…`), conformance 125/125 entries fresh on `dedfa4da…`,
-red-team 0 serious. Codec outputs are identical to the pre-5G
+red-team 0 serious. Integrated Wave 6B BAMZ v5 + Wave 6C VCF4 landing on `a88e33e`
+(2026-12-29): `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34,
+`build/ontzip` 11,547,859 B sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256
+`0ef2c2fe…`, legacy conformance 49/49 (15 legacy, 34 current). Codec outputs are identical to the pre-5G
 build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` ONTR header UUID fix
 and the Wave 5F fixes (BAM2 multi-block, FQZ5 deep info, FQZ9 stdin, SF/recovery errors).
 Final-build benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G)

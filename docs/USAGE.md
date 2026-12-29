@@ -14,7 +14,10 @@ signal at 8T-equivalent), and Wave 5B BAMZ v4 SME/batch speed (byte-identical; t
 10,284,304 B, sha256 `d7f5c97c…` (final integrated Wave 5 main `718cb91`, 2026-12-29; Wave 5 H2c
 re-ran the full conformance matrix 125/125 entries, red-team 0 serious, legacy 48/48);
 codec outputs identical to the pre-5F build `2112a80`
-`0cbad2c8…` / `616a7034…` except the POD5 `get-read` UUID fix and the Wave 5F fixes). `enc`, `dec`,
+`0cbad2c8…` / `616a7034…` except the POD5 `get-read` UUID fix and the Wave 5F fixes). Integrated
+Wave 6B BAMZ v5 + Wave 6C VCF4 landing on `a88e33e` (2026-12-29): `build/ontzip` 11,547,859 B
+sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, `blood test` 271/271,
+`selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
 `bench-recovery`, `corpus create|info|list|extract|range|ref|verify|selftest`, `selftest`,
@@ -40,8 +43,8 @@ CLI encoder emits `SEDG`/`SCM3` for the max mode (`SCM1` remains decodable; the 
 fail cleanly with `CodecError.Invalid { reason: "fastq cm" }` (4 trap classes fixed, 6
 regression tests in `tests/fastq_cm_tests.blood`); `--codec auto` validates an ONTR prefix and
 falls back to generic DELTA/STORE on a malformed ONTR header (`auto_fake_ontr.bin` 48 -> 142 B
-delta=1, byte-exact round-trip). Root tests 268/268, selftest 34/34; legacy payload
-conformance 48/48 fixtures (see [COMPATIBILITY.md](COMPATIBILITY.md)). Streaming `dec` uses
+delta=1, byte-exact round-trip). Root tests 271/271, selftest 34/34; legacy payload
+conformance 49/49 fixtures (15 legacy decode-only, 34 current; see [COMPATIBILITY.md](COMPATIBILITY.md)). Streaming `dec` uses
 hardware CRC32C (`src/checksum_hw.c`, 14.1 GB/s) when available and the perf-patched channel
 pipeline + raw-buffer pool + pure-Blood `xxh64_u2`. The Wave 2B platform layer adds profiles,
 the codec registry, `ontzip.info.v1` JSON inspection, footer/record indexes with random access,
