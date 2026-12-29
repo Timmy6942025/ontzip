@@ -119,8 +119,11 @@ Full-gm C runs used the same sequence bytes and read lengths as Blood.
   successfully with the new binary.
 - New v1 and v2 archives: v2 random access round-trip covered by `blood test`; `--random-access`
   chunk bodies use SMix2 and LZMA model section.
-- Gates: `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120` 268/268;
-  `blood build -o build/ontzip` + `./build/ontzip selftest` 34/34 (build/ontzip 10,226,755 B sha256 `a14b18ac…`); `make linux` ok (build/ontzip-linux 10,301,904 B sha256 `90122ea3…`, static x86-64; non-Apple path uses vendored LZMA SDK wrappers in src/ffi/sf_lzma.c because static musl builds have no liblzma).
+- Gates (rebased onto origin/main `604a766` with Wave 6B BAMZ v5 + Wave 6C VCF4): `blood check`
+  ok; `blood lint` 0 findings; `blood test --timeout 120` 271/271; `blood build -o build/ontzip`
+  ok (11,564,883 B sha256 `0ffd15be…`); `./build/ontzip selftest` 34/34; `make linux` ok
+  (build/ontzip-linux 11,625,616 B sha256 `47a44e3a…`, static x86-64; non-Apple path uses
+  vendored LZMA SDK wrappers in src/ffi/sf_lzma.c because static musl builds have no liblzma).
 - Note: the FQZ9 v1/v2 archive magic/version stays `FQZ9`/1–2; new archives are identified by
   sequence-section flag `SMIX2` (4) and model-section high bit, so no version bump was needed.
   Old FQZ9 binaries will reject the new SMIX2 flag (decode compatibility is one-way: new binary

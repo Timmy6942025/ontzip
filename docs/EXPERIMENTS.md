@@ -3329,8 +3329,9 @@ Full log, rejected alternatives and commands: `experiments/fqz10/RESULTS.md`; be
   MB/s, RSS 145,571,840 B) / dec 6.478 s (2.324 MB/s, RSS 137,150,464 B) vs FQZ10 enc 7.807 s
   (1.929 MB/s, 1.175x, RSS 1,007,534,080 B) / dec 7.127 s (2.113 MB/s, 1.100x, RSS
   982,188,032 B); container 5,060,682 → 5,033,608 B (-0.536%).
-- **Gates (final tree):** `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120`
-  **268/268**; `blood build -o build/ontzip` ok (10,226,755 B sha256 `a14b18ac…`);
-  `./build/ontzip selftest` **34/34**; `make linux` ok (10,301,904 B static x86-64 sha256
-  `90122ea3…`); legacy fixtures `fqz9.ontz` (v1) and `fqz9_v2.ontz` (v2) decode. Non-Apple
-  builds use vendored LZMA SDK wrappers (no liblzma in static musl link).
+- **Gates (rebased onto origin/main `604a766` with Wave 6B BAMZ v5 + Wave 6C VCF4):**
+  `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120` **271/271**; `blood
+  build -o build/ontzip` ok (11,564,883 B sha256 `0ffd15be…`); `./build/ontzip selftest`
+  **34/34**; `make linux` ok (11,625,616 B static x86-64 sha256 `47a44e3a…`); legacy fixtures
+  `fqz9.ontz` (v1) and `fqz9_v2.ontz` (v2) decode. Non-Apple builds use vendored LZMA SDK
+  wrappers (no liblzma in static musl link).

@@ -2387,6 +2387,8 @@ round-trip SHA-256 matches; the gain is real but below the requested gm frontier
   match length variants, per-read quality adaptation (~10 KB oracle bound), classical context
   mixing, 5-bit embeddings (net +14 KB), all-position quality retraining not attempted
   (<=~39 KB theoretical).
-- Gates: `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120` **268/268**;
-  `blood build -o build/ontzip` ok, `./build/ontzip selftest` **34/34** (build/ontzip 10,226,755 B sha256 `a14b18ac…`); `make linux`
-  ok (build/ontzip-linux 10,301,904 B sha256 `90122ea3…`). Legacy fixtures `tests/fixtures/legacy/fqz9.ontz` and `fqz9_v2.ontz` decode.
+- Gates (rebased onto origin/main `604a766` with Wave 6B BAMZ v5 + Wave 6C VCF4): `blood check`
+  ok; `blood lint` 0 findings; `blood test --timeout 120` **271/271**; `blood build -o
+  build/ontzip` ok, `./build/ontzip selftest` **34/34** (build/ontzip 11,564,883 B sha256
+  `0ffd15be…`); `make linux` ok (build/ontzip-linux 11,625,616 B sha256 `47a44e3a…`). Legacy
+  fixtures `tests/fixtures/legacy/fqz9.ontz` and `fqz9_v2.ontz` decode.
