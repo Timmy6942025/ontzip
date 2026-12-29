@@ -64,7 +64,7 @@ covered by its codec test suite).
 | SIGNAL (1) | `SFSH` | 1 | `af43b30` 2026-12-26 | current | current | `sfsh`, `sfsh_rice` | fast rANS/Rice; byte 4 is mode, version is 1 |
 | SIGNAL (1) | `SLVL` | 1 | `af43b30` 2026-12-26 | current | current | `slvl` | 540-context rANS levels |
 | SIGNAL (1) | `SFST` | 1 | `af43b30` 2026-12-26 | current | current | `sfst` | Golomb-Rice / rANS prefix; byte 4 is mode, version is 1 |
-| SIGNAL (1) | `SCM1` | 1 | `af43b30` 2026-12-26 | current | current | `scm1` | sigma-scaled Kalman + 1080-context range coder |
+| SIGNAL (1) | `SCM1` | 1 | `af43b30` 2026-12-26 | current (library only) | current | `scm1` | sigma-scaled Kalman + 1080-context range coder; decodable and emitted by library `encode_scm_into` (tests), but the current CLI never emits it — max mode emits `SCM3` (>= 24 MiB) / `SEDG` (< 24 MiB) |
 | SIGNAL (1) | `SCM2` | 1 | `387ca2e` 2026-12-27 | current | current | `scm2` | read-clustered 1080-context rANS |
 | SIGNAL (1) | `SCM3` | 1 | `387ca2e` 2026-12-27 | current | current | `scm3` | SCM2 predictor + context granularity |
 | SIGNAL (1) | `SKAL` | 1 | `af43b30` 2026-12-26 | **legacy decode-only** | current | `skal` | legacy Kalman; never emitted by current encoder |
@@ -176,6 +176,11 @@ container and raw SHA-256, decodes at 1 and 4 threads (passing `--ref` when requ
 `codecs --json` status. It writes `docs/conformance/legacy_fixtures.json` and
 `docs/conformance/legacy_fixtures.md`. The Blood test performs the same checks through the
 platform API (`ontzip.platform.api.decode_file`) and registry `compat()`.
+
+Final-build verification (2026-12-28, `2112a80`, `build/ontzip` 10,143,027 B sha256
+`0cbad2c8…`): `python3 tools/legacy_conformance.py` passes **48/48** (13 legacy, 35 current);
+`blood test tests/legacy_compat_tests.blood` passes 2/2. The final-build benchmark provenance
+table is in [BENCHMARKS.md](BENCHMARKS.md#final-build-provenance).
 
 ## Adding a new payload format or version
 

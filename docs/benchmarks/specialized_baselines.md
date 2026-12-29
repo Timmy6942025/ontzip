@@ -1,5 +1,11 @@
 # Specialized domain SOTA baselines — ONTZ benchmark harness
 
+> **Historical snapshot (2026-12-26, Blood v0.0.23).** Retained for provenance. Current
+> final-build (`2112a80`) results and the provenance table are in
+> [../BENCHMARKS.md#final-build-provenance](../BENCHMARKS.md#final-build-provenance); the
+> specialized baselines themselves (FLAC -8, zstd -19/-22, BGZF, gzip -9, SPRING, CoLoRd) are
+> unchanged and remain the comparison points.
+
 Generated: 2026-12-26 (UTC) by the bench thread.
 Machine: macOS arm64 (Apple M4 Pro), 12 cores, 24 GiB RAM, shared with concurrent benchmark runs.
 Raw data: `experiments/bench/results.json` (entries with `category: "specialized"`); rendered in `leaderboard.md`.

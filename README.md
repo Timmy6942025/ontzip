@@ -9,28 +9,34 @@ streaming container.
 Every result below is lossless (SHA-256 verified) and measured on public ONT Open Data corpora
 on the same host (Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64). Full tables, commands,
 baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
-[docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
+[docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). Final-build
+provenance (`2112a80`, `build/ontzip` 10,143,027 B sha256 `0cbad2c8…`, `blood test` 263/263,
+`selftest` 34/34, legacy conformance 48/48) and the re-run table are in
+[docs/BENCHMARKS.md#final-build-provenance](docs/BENCHMARKS.md#final-build-provenance).
 
 ## Strongest results
 
 | Data | Corpus | ONTZ | Strongest baseline | Gain |
 |---|---|---|---|---|
-| **Raw signal** (native POD5) | `plasmid_556.pod5` (556,222,416 B) | **511,722,541 B** = 6.2583 bits/sample | VBZ 553,997,927 B; FLAC `-8` 553,602,435 B | **-7.63%** vs VBZ, **-7.56%** vs FLAC `-8` |
-| **Raw signal** (native POD5) | `chrom_acc_576.pod5` (245,311,232 B) | **230,175,242 B** (8M) / **229,329,414 B** (64M) = 6.5124 / 6.4885 b/s | VBZ 244,780,185 B; FLAC `-8` 242,558,776 B | **-5.97% / -6.31%** vs VBZ, **-5.11% / -5.45%** vs FLAC `-8` |
-| **Raw signal** (native POD5, legacy zstd 1.5.0) | `hg002_paw71238_10.pod5` (479,362,680 B) | **449,754,503 B** (8M) / **447,939,273 B** (64M) = 6.4988 / 6.4725 b/s | verbatim 480,002,959 B; VBZ 478,084,019 B; FLAC `-8` 474,217,583 B | **-6.30% / -6.68%** vs verbatim, **-5.93% / -6.31%** vs VBZ, **-5.16% / -5.54%** vs FLAC `-8` |
-| **Raw signal** (ONTR) | `signal_subset.ontr` (138,208,120 B) | **56,092,001 B** = 6.4942 b/s | VBZ 59,830,803 B; FLAC `-8` 59,259,707 B | **-6.25%** vs VBZ, **-5.35%** vs FLAC `-8` |
-| **Raw signal** (SF neural, ONTR) | `signal_subset.ontr` | **55,669,815 B** = 6.4454 b/s (128×128 model, lr 0.003) | VBZ 59,830,803 B; FLAC `-8` 59,259,707 B; SCM3 56,092,001 B | **-6.95%** vs VBZ, **-6.06%** vs FLAC `-8`, **-0.75%** vs SCM3 |
 | **Raw signal** (SF neural, native POD5) | `plasmid_556.pod5` (556,222,416 B) | **498,773,529 B** = 6.09998 b/s (v3 384×3 model, ad_lr_w 1e-6, ad_group_mode 1) | VBZ 553,997,927 B; FLAC `-8` 553,602,435 B; SCM3 511,722,541 B | **-9.97%** vs VBZ, **-9.90%** vs FLAC `-8`, **-2.53%** vs SCM3, **-0.76%** vs v2 fast64 |
-| **FASTQ** | `gm24631_271.fastq.gz` (246,637,171 raw B) | **81,940,062 B** = 5.3289 bits/base (FQZ4) | SPRING 85,078,528 B; zstd `-19` 98,851,859 B | **-3.7%** vs SPRING, **-17.11%** vs zstd `-19` |
-| **FASTQ** (high-coverage) | `zymo_gut_200k.fastq.gz` (711,760,223 raw B) | **168,120,059 B** = 4.234 bits/base (FQZ5) | CoLoRd 183,765,606 B; SPRING 207,489,536 B | **-8.51%** vs CoLoRd, **-18.97%** vs SPRING |
-| **FASTQ** (16S amplicon) | `bact_16s_barcode05.fastq` (1,039,248,644 B) | **304,824,907 B** = 4.757 bits/base (FQZ5) | CoLoRd 310,677,652 B; SPRING 348,765,696 B | **-1.88%** vs CoLoRd, **-12.60%** vs SPRING |
-| **FASTQ** (neural quality) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **77,103,847 B** = 5.0144 bits/base (FQZ9) | FQZ5 81,856,090 B; SPRING 85,078,528 B | **-5.81%** vs FQZ5, **-9.37%** vs SPRING |
-| **FASTQ** (neural quality, high-coverage) | `zymo_gut_200k.fastq.gz` (711,760,223 raw B) | **155,630,021 B** = 3.9190 bits/base (FQZ9) | CoLoRd 183,765,606 B; FQZ5 168,120,059 B | **-15.31%** vs CoLoRd, **-7.43%** vs FQZ5 |
-| **FASTQ** (neural quality, 16S amplicon) | `bact_16s_barcode05.fastq` (1,039,248,644 B) | **287,299,511 B** = 4.4838 bits/base (FQZ9) | CoLoRd 310,677,652 B; FQZ5 304,824,907 B | **-7.52%** vs CoLoRd, **-5.75%** vs FQZ5 |
+| **Raw signal** (SF neural, native POD5) | `chrom_acc_576.pod5` (245,311,232 B) | **226,750,552 B** = 6.4155 b/s (chrom_128 model, lr 0.003) | VBZ 244,780,185 B; FLAC `-8` 242,558,776 B; SCM3 230,175,242 B (8M) / 229,329,414 B (64M) | **-7.37%** vs VBZ, **-6.52%** vs FLAC `-8`, **-1.47% / -1.12%** vs SCM3 |
+| **Raw signal** (SF neural, ONTR) | `signal_subset.ontr` (138,208,120 B) | **55,669,815 B** = 6.4454 b/s (ss_128 model, lr 0.003) | VBZ 59,830,803 B; FLAC `-8` 59,259,707 B; SCM3 56,092,001 B | **-6.95%** vs VBZ, **-6.06%** vs FLAC `-8`, **-0.75%** vs SCM3 |
+| **Raw signal** (SCM3, fast) | `plasmid_556.pod5` (556,222,416 B) | **511,722,541 B** = 6.2583 bits/sample | VBZ 553,997,927 B; FLAC `-8` 553,602,435 B | **-7.63%** vs VBZ, **-7.56%** vs FLAC `-8` |
+| **Raw signal** (SCM3, fast) | `chrom_acc_576.pod5` (245,311,232 B) | **230,175,242 B** (8M) / **229,329,414 B** (64M) = 6.5124 / 6.4885 b/s | VBZ 244,780,185 B; FLAC `-8` 242,558,776 B | **-5.97% / -6.31%** vs VBZ, **-5.11% / -5.45%** vs FLAC `-8` |
+| **Raw signal** (SCM3, native POD5, legacy zstd 1.5.0) | `hg002_paw71238_10.pod5` (479,362,680 B) | **449,754,503 B** (8M) / **447,939,273 B** (64M) = 6.4988 / 6.4725 b/s | verbatim 480,002,959 B; VBZ 478,084,019 B; FLAC `-8` 474,217,583 B | **-6.30% / -6.68%** vs verbatim, **-5.93% / -6.31%** vs VBZ, **-5.16% / -5.54%** vs FLAC `-8` |
+| **Raw signal** (SCM3, ONTR) | `signal_subset.ontr` (138,208,120 B) | **56,092,001 B** = 6.4942 b/s | VBZ 59,830,803 B; FLAC `-8` 59,259,707 B | **-6.25%** vs VBZ, **-5.35%** vs FLAC `-8` |
+| **FASTQ** (neural quality, FQZ9) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **77,103,847 B** = 5.0144 bits/base | FQZ5 81,856,090 B; SPRING 85,078,528 B; zstd `-19` 98,851,859 B | **-5.81%** vs FQZ5, **-9.37%** vs SPRING, **-22.00%** vs zstd `-19` |
+| **FASTQ** (neural quality, FQZ9, high-coverage) | `zymo_gut_200k.fastq.gz` (711,760,223 raw B) | **155,630,021 B** = 3.9190 bits/base | CoLoRd 183,765,606 B; SPRING 207,489,536 B; FQZ5 168,120,059 B | **-15.31%** vs CoLoRd, **-24.99%** vs SPRING, **-7.43%** vs FQZ5 |
+| **FASTQ** (neural quality, FQZ9, 16S amplicon) | `bact_16s_barcode05.fastq` (1,039,248,644 B) | **287,299,511 B** = 4.4838 bits/base | CoLoRd 310,677,652 B; SPRING 348,765,696 B; FQZ5 304,824,907 B | **-7.52%** vs CoLoRd, **-17.62%** vs SPRING, **-5.75%** vs FQZ5 |
+| **FASTQ** (FQZ5, high-coverage) | `zymo_gut_200k.fastq.gz` (711,760,223 raw B) | **168,120,059 B** = 4.234 bits/base | CoLoRd 183,765,606 B; SPRING 207,489,536 B | **-8.51%** vs CoLoRd, **-18.97%** vs SPRING |
+| **FASTQ** (FQZ5, 16S amplicon) | `bact_16s_barcode05.fastq` (1,039,248,644 B) | **304,824,907 B** = 4.757 bits/base | CoLoRd 310,677,652 B; SPRING 348,765,696 B | **-1.88%** vs CoLoRd, **-12.60%** vs SPRING |
+| **FASTQ** (FQZ1 8M default) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **87,700,166 B** = 5.703 bits/base | SPRING 85,078,528 B; zstd `-19` 98,851,859 B | +3.1% vs SPRING, **-11.3%** vs zstd `-19` |
+| **FASTQ** (FQZ4 v2 64M) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **85,626,905 B** = 5.5687 bits/base (current `--codec fastq --block-size 64M`) | SPRING 85,078,528 B; zstd `-19` 98,851,859 B | +0.64% vs SPRING, **-13.38%** vs zstd `-19` |
+| **FASTQ** (FQZ4 v1 (cm) single-block, historical) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **81,940,062 B** = 5.3289 bits/base (decode-only; not emitted by current CLI) | SPRING 85,078,528 B; zstd `-19` 98,851,859 B | **-3.7%** vs SPRING, **-17.11%** vs zstd `-19` |
 | **FASTQ** (`--ref`) | `demo_tumor` FASTQ (480,143,295 B) | **117,395,892 B** = 4.2408 bits/base | gzip `-9` 206,484,804 B | **-43.1%** vs gzip `-9`; 4.09x vs raw |
-| **BAM** (max compression) | `demo_tumor.bam` (207,601,904 B BGZF) | **93,540,363 B** = 3.3334 bits/base (BAMZ v4 `--ref`, 8 MiB blocks) | CRAM v3.1 110,211,169 B; CRAM v3.1 L9 109,816,467 B; BAMZ v3 95,011,691 B | **-15.13%** vs CRAM v3.1, **-1.55%** vs BAMZ v3 |
+| **BAM** (max compression) | `demo_tumor.bam` (207,601,904 B BGZF) | **93,540,363 B** = 3.3334 bits/base (BAMZ v4 `--ref`, 8 MiB blocks; normal 42,465,081 B, demo 31,230,633 B) | CRAM v3.1 110,211,169 B; CRAM v3.1 L9 109,816,467 B; BAMZ v3 95,011,691 B | **-15.13%** vs CRAM v3.1, **-1.55%** vs BAMZ v3 |
 | **BAM** (fast path) | `demo_tumor.bam` | **109,754,801 B** = 3.9112 bits/base (BAMZ v1 rANS `--ref`) | CRAM v3.1 L9 109,816,467 B | -0.06% vs CRAM v3.1 L9; decode **222 MB/s 1T / 570 MB/s 4T** |
-| **BAM** (native CRAM v3.1) | `demo.bam` (69,977,139 B BGZF) | **39,451,705 B** = 4.4187 bits/base (`--codec cram --ref`, container; stream 39,451,337 B) | samtools CRAM v3.1 53,936,592 B; CRAM v3.1 L9 53,724,957 B; CRAM v3 41,417,516 B | **-26.86%** vs CRAM v3.1, **-4.75%** vs CRAM v3 (tumor 109,229,271 B -0.89% vs samtools; normal 47,818,130 B -0.80%) |
+| **BAM** (native CRAM v2) | `demo.bam` (69,977,139 B BGZF) | **39,451,705 B** = 4.4187 bits/base (`--codec cram --ref`, container; stream 39,451,337 B) | samtools CRAM v3.1 53,936,592 B; CRAM v3.1 L9 53,724,957 B; CRAM v3 41,417,516 B | **-26.86%** vs CRAM v3.1, **-4.75%** vs CRAM v3 (tumor 109,229,271 B -0.89% vs samtools; normal 47,818,130 B -0.80%) |
 | **VCF** | `giab_hg001_happy.vcf.gz` (102,304,634 B BGZF) | **21,033,368 B** container (payload 21,031,080 B) = 28.7272 bits/variant (VCF3) | BGZF 102,304,634 B; zstd `-19` 66,491,739 B; VCF2 21,191,237 B | **-79.44%** vs BGZF, **-68.37%** vs zstd `-19`, **-0.745%** vs VCF2 |
 | **VCF** (SV Tier 1) | `hg002_sv_tier1_v0.6.vcf.gz` (25,738,211 B BGZF) | **10,472,603 B** container (payload 10,472,235 B) = 1131.95 bits/record (VCF3) | BGZF 25,738,211 B; VCF2 26,641,900 B; zstd `-19` 16,030,030 B | **-59.31%** vs BGZF, **-60.69%** vs VCF2, **-34.67%** vs zstd `-19` |
 | **VCF** (SUP SV) | `hg002_sup_wf_sv.vcf.gz` (44,040,868 B BGZF) | **20,641,831 B** container (payload 20,640,695 B) = 4611.54 bits/record (VCF3) | BGZF 44,040,868 B; VCF2 148,698,125 B; zstd `-19` 27,675,858 B | **-53.13%** vs BGZF, **-86.12%** vs VCF2, **-25.42%** vs zstd `-19` |
@@ -39,22 +45,29 @@ baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.
 | **Parquet table** | FASTQ `gm24631` table | **84,034,202 B** | Parquet zstd L19 94,730,381 B | **-11.3%** vs Parquet L19 |
 | **Parquet table** | SAM `demo_tumor` table | **107,039,243 B** (`--ref`) | Parquet zstd L19 130,076,336 B; CRAM v3.1 L9 109,816,467 B | **-17.7%** vs Parquet L19, -2.5% vs CRAM L9 |
 
+Rows listed in the final-build provenance table were re-run on `2112a80`; rows not listed
+there (Parquet table, `--ref` FASTQ, FQZ4 v1 historical) retain their wave-build values noted
+in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
 **FAST5 and SLOW5/BLOW5:** whole-file native codecs wrap the inner F5Z2/F5Z3 (FAST5) or
 B5Z2/B5Z3 (SLOW5/BLOW5) stream in ONTZ STORE chunks (mapping A). On
 `PAF27096_pass_d9de0dac_0.fast5` (149,411,680 B), `--codec fast5` produces 93,610,396 B
 (inner F5Z2 93,609,580 B, 12 blocks) and `--codec fast5-sf --model model_paf_fast5_fast64.sfm`
-produces 92,945,118 B (inner F5Z3 92,944,302 B). On `uhr_rna004_20k.blow5` (719,411,836 B),
-`--codec blow5` produces 655,761,223 B (inner B5Z2 655,756,119 B, 79 blocks) and
-`--codec blow5-sf --model model_uhr_fast64.sfm --sf-lr 0.003 --sf-bias-mode 15` produces
-644,904,128 B (inner B5Z3 644,899,152 B, 77 blocks). ONTZ framing adds 112 B for a 1-block
-container (16 B header + 40 B block header + 56 B footer). All round-trips are byte-exact
-(SHA-256).
+produces 92,943,292 B on final build `2112a80` (inner F5Z3; 92,945,118 B was the pre-Wave-2G4
+SF number). On `uhr_rna004_20k.blow5` (719,411,836 B), `--codec blow5` produces 655,761,223 B
+(inner B5Z2 655,756,119 B, 79 blocks) and `--codec blow5-sf --model model_uhr_fast64.sfm
+--sf-lr 0.003 --sf-bias-mode 15` produces 644,903,446 B on final build `2112a80` (inner B5Z3;
+644,904,128 B was the pre-Wave-2G4 SF number). ONTZ framing adds 112 B
+for a 1-block container (16 B header + 40 B block header + 56 B footer). All round-trips are
+byte-exact (SHA-256).
 
 **Container:** ONTZ v1 is a seekable, checksummed (CRC32C + XXH64) block container with
 independent blocks, parallel encode/decode, stdin/stdout streaming, and **< 64 MB constant RAM**
-on arbitrarily large streams (measured ≤ 64.1 MB / 61.1 MiB). The 1T pooled POD5 decode path is
-the exception: peak RSS 1.02 GB on plasmid 1T / 1.15 GB on HG002 64M 1T (4T: 316–347 MB; 8M 4T:
-81 MB); see [docs/BENCHMARKS.md](docs/BENCHMARKS.md). **Platform layer:** profiles
+on arbitrarily large streams for the streaming container path (STORE/delta/signal fast; measured
+≤ 64.1 MB / 61.1 MiB). Codec-specific peak RSS is higher: the 1T pooled POD5 decode path is
+1.02 GB on plasmid 1T / 1.15 GB on HG002 64M 1T (4T: 316–347 MB; 8M 4T: 81 MB); FQZ9 gm
+0.65/0.78 GB, zymo 1.72/1.55 GB, 16S 2.36/2.84 GB; SF v3 fast64 plasmid 4.00/2.08 GB; BAMZ v4
+tumor 0.93 GB enc; ONTC create 3.2 GB; see [docs/BENCHMARKS.md](docs/BENCHMARKS.md). **Platform layer:** profiles
 (`fast`/`balanced`/`max`/`archive`), versioned codec registry, `ontzip.info.v1` JSON inspection,
 footer block index + `.oidx` record index with block/range/record/read random access, `verify`,
 resynchronizing `recover`, `bam2sam`/`pod5-to-ontr` interop, atomic file output, streaming gzip
@@ -74,7 +87,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 git clone https://github.com/Timmy6942025/ontzip.git && cd ontzip
 blood build                      # -> build/ontzip
 make check                       # blood check + blood lint (0 findings)
-make test                        # blood test: 257/257
+make test                        # blood test: 263/263
 make selftest                    # ./build/ontzip selftest: 34/34
 make linux                       # -> build/ontzip-linux (static x86-64 ELF)
 ```
@@ -241,12 +254,12 @@ flowchart LR
 |---|---|---|---|
 | Raw signal (ONTR/POD5) | `--codec signal`, `signal-scm3`, `signal-scm2`, `signal-scm`, `signal-speed`, `signal-rice`, `signal-levels`, `signal-edge`, `--codec pod5` | SCM3 / SCM2 / SCM1 / SEDG / SFSH / SFST / SLVL / SDW1 | POD5 plasmid **511,722,541 B** (6.2583 b/s, -7.63% vs VBZ); HG002 POD5 **447,939,273 B** at 64M (6.4725 b/s, -6.31% vs VBZ, byte-exact via legacy zstd 1.5.0); ONTR **56,092,001 B** (6.4942 b/s); SCM3/SCM2 v3 kernel decode **345 MB/s 1T** on signal_subset, **250–260 MB/s 1T** on plasmid POD5 (best 299.5 MB/s at load ~12.6); fast path `signal-speed` 602–704 MB/s 1T, 2.64–2.92 GB/s 8T |
 | Raw signal (SF neural) | `--codec signal-sf --model <model.sfm> [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N]` | SF01 (ONTR) / P5MD+SFMD+SFEB+P5SG+P5FB (POD5), codec ID 13 | plasmid POD5 v3 **498,773,529 B** (6.09998 b/s, -9.97% vs VBZ, -2.53% vs SCM3, -0.76% vs v2 fast64; model_plasmid_v3, ad_lr_w 1e-6, ad_group_mode 1); plasmid fast64 **502,486,508 B** (6.1454 b/s); ONTR signal_subset **55,669,815 B** (6.4454 b/s, -6.95% vs VBZ, -0.75% vs SCM3, ss_128); chrom **226,750,552 B** (6.4155 b/s); model embedded in bitstream; slow (~3–7 MB/s 4T under load; v3 384×3 ~48 min encode / ~48 min decode at 8T) |
-| FASTQ | `--codec fastq`, `fastq-cons` (`fqz5`), `fastq-nn` (`fqz9`), `--ref` | FQZ4 v1/v2, FQZ5, FQZ9, FQZ3, FQZ1, FQZR | gm24631 **81,940,062 B** (5.3289 b/b, -3.7% vs SPRING; FQZ9 **77,103,847 B** = 5.0144 b/b, -5.81% vs FQZ5, -9.37% vs SPRING); zymo **168,120,059 B** (-8.51% vs CoLoRd; FQZ9 **155,630,021 B** = 3.9190 b/b, -15.31% vs CoLoRd); 16S **304,824,907 B** (-1.88% vs CoLoRd; FQZ9 **287,299,511 B** = 4.4838 b/b, -7.52% vs CoLoRd, -5.75% vs FQZ5); FQZ1 8M 87,700,166 B at 424 MB/s 1T |
-| Aligned reads | `--codec bam`, `--codec bam2`, `--codec cram`, `--ref` | BAMZ v1 rANS (fast), BAMZ v4 learned quality + B4 global AUX/dedupe (max), native CRAM v3.1 (v2 codec) | tumor **93,540,363 B** (-15.13% vs CRAM v3.1, -1.55% vs BAMZ v3; 8 MiB blocks); v1 rANS 109,754,801 B at 222 MB/s 1T / 570 MB/s 4T; CRAM tumor 109,229,271 B container (-0.89% vs samtools), normal 47,818,130 B (-0.80%), demo 39,451,705 B (-26.86%); level 6 default, level 9 optional via native API |
+| FASTQ | `--codec fastq`, `fastq-cons` (`fqz5`), `fastq-nn` (`fqz9`), `--ref` | FQZ9, FQZ5, FQZ4 v2, FQZ1, FQZ3, FQZ4 v1 (decode-only), FQZR | gm24631 **77,103,847 B** (FQZ9, 5.0144 b/b, -5.81% vs FQZ5, -9.37% vs SPRING, -22.00% vs zstd -19); zymo **155,630,021 B** (FQZ9, 3.9190 b/b, -15.31% vs CoLoRd, -7.43% vs FQZ5); 16S **287,299,511 B** (FQZ9, 4.4838 b/b, -7.52% vs CoLoRd, -5.75% vs FQZ5); FQZ5 168,120,059 / 304,824,907 B; FQZ1 8M 87,700,166 B at 424 MB/s 1T; FQZ4 v2 64M 85,626,905 B; FQZ4 v1 (cm) single-block 81,940,062 B is historical/decode-only (current CLI emits FQZ4 v2 for blocks ≥ 16 MiB) |
+| Aligned reads | `--codec bam`, `--codec bam2`, `--codec cram`, `--ref` | BAMZ v1 rANS (fast), BAMZ v4 learned quality + B4 global AUX/dedupe (max), native CRAM v2 (CRAM v3.1 stream) | tumor **93,540,363 B** (-15.13% vs CRAM v3.1, -1.55% vs BAMZ v3; 8 MiB blocks); v1 rANS 109,754,801 B at 222 MB/s 1T / 570 MB/s 4T; CRAM tumor 109,229,271 B container (-0.89% vs samtools), normal 47,818,130 B (-0.80%), demo 39,451,705 B (-26.86%); level 6 default, level 9 optional via native API |
 | Variants | `--codec vcf` | VCF3 columnar range coder (`VCF3` magic, `VCFR` fallback) | GIAB happy **21,033,368 B** container (payload 21,031,080 B; 28.7272 bits/variant, -79.44% vs BGZF, -68.37% vs zstd -19, -0.745% vs VCF2); 64M 20,900,523 B container; SV Tier 1 **10,472,603 B** (-59.31% vs BGZF, -60.69% vs VCF2); SUP **20,641,831 B** (-53.13% vs BGZF, -86.12% vs VCF2); streaming 4T GIAB enc 424.6 / dec 273.8 MB/s. Legacy VCF1/VCF2 payloads decode (decode-only) |
 | BED | `--codec bed` | BEDZ v2 columnar rANS (BED3–BED18; plain or gzip/BGZF input) | GIAB BED **10,745,826 B** root ONTZ (BEDZ container 10,745,551 B; -66.09% vs zstd -19, -73.81% vs gzip -9, -5.24% vs v1); BED18 pileup **7,134,583 B** root ONTZ (container 7,133,924 B; -81.56% vs zstd -19, -87.25% vs original BGZF, -32.23% vs v1); 32 MiB default blocks, `--block-size 64M` option; legacy BEDZ v1 decodes (decode-only) |
-| FAST5 | `--codec fast5`, `fast5-sf --model <model.sfm>` | F5Z2 (default) / F5Z3 (SF), codec ID 8 | `PAF27096_pass_d9de0dac_0.fast5` 149,411,680 B → **93,610,396 B** (F5Z2, inner 93,609,580 B) / **92,945,118 B** (F5Z3, inner 92,944,302 B); `ssm1.fast5` 265,252 B → **55,685 B** (inner 55,573 B); byte-exact SHA-256 |
-| SLOW5/BLOW5 | `--codec slow5`, `blow5`, `slow5-sf`, `blow5-sf` | B5Z2 (default) / B5Z3 (SF), codec ID 9 | `uhr_rna004_20k.blow5` 719,411,836 B → **655,761,223 B** (B5Z2, inner 655,756,119 B, 79 blocks) / **644,904,128 B** (B5Z3, inner 644,899,152 B, 77 blocks); `test1.slow5` 20,281,193 B → **4,048,238 B** (inner 4,048,126 B); byte-exact SHA-256 |
+| FAST5 | `--codec fast5`, `fast5-sf --model <model.sfm>` | F5Z2 (default) / F5Z3 (SF), codec ID 8 | `PAF27096_pass_d9de0dac_0.fast5` 149,411,680 B → **93,610,396 B** (F5Z2, inner 93,609,580 B) / **92,943,292 B** (F5Z3 on final build `2112a80`; 92,945,118 B pre-2G4 SF); `ssm1.fast5` 265,252 B → **55,685 B** (inner 55,573 B); byte-exact SHA-256 |
+| SLOW5/BLOW5 | `--codec slow5`, `blow5`, `slow5-sf`, `blow5-sf` | B5Z2 (default) / B5Z3 (SF), codec ID 9 | `uhr_rna004_20k.blow5` 719,411,836 B → **655,761,223 B** (B5Z2, inner 655,756,119 B, 79 blocks) / **644,903,446 B** (B5Z3 on final build `2112a80`; 644,904,128 B pre-2G4 SF); `test1.slow5` 20,281,193 B → **4,048,238 B** (inner 4,048,126 B); byte-exact SHA-256 |
 | Tables | `ontzip table enc\|dec` | PQTZ columnar / FQZ4 / BAMZ routing | FASTQ table **84,034,202 B** (-11.3% vs Parquet L19); SAM table **107,039,243 B** (-17.7% vs Parquet L19) |
 | Generic | `--codec auto`, `store`, `delta` | STORE / DELTA fallback | lossless container for any byte stream |
 
@@ -335,10 +348,12 @@ Parquet+zstd) are documented with exact commands in
 - **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 263/263,
   `selftest` 34/34; legacy payload conformance **48/48 fixtures** (13 legacy decode-only, 35
   current; byte-exact 1T/4T decode, `info`, `verify`, registry status); Wave 3 conformance **97
-  entries / 48 experiments / 15 corpora all PASS** (100% SHA-256 bit-exact; not rerun for Wave
-  2A/2B/2C/2D1/2D2/2E/2F/2G1/2G2/2G3/4A/4B/4C); red team **1059 ok / 305 clean_fail / 69
-  accepted_invalid / 0 traps**; fuzzers **21,885 mutations, 0 findings** (not rerun for Wave
-  2E/2F/2G1/2G2/2G3/4A/4B/4C). Final build (Blood v0.0.25, Wave 4C+4B+4A):
+  entries / 48 experiments / 15 corpora all PASS** (100% SHA-256 bit-exact); Wave 2H1
+  conformance **62 experiments / 122 entries / 25 corpora, 0 failures** on build `4014baef…`;
+  red-team/fuzz **0 serious findings** (corrupt 14/14 codecs, 26,266 cases; fuzz 19/19 targets,
+  1,648 cases; stream 20/20; cross-version 30/30; platform 24/24; audit 39 probes, 0 defects)
+  on build `caa7a77b…`; the Wave 2H2a final-build refresh on `0cbad2c8…` is tracked
+  separately. Final build (Blood v0.0.25, Wave 4C+4B+4A):
   `build/ontzip` 10,143,027 B (sha256 `0cbad2c8…`); `build/ontzip-linux` 10,252,136 B static
   x86-64 ELF (sha256 `616a7034…`).
 - **Honest targets:** the original goals (≥ 20–40% below VBZ on signal, ≥ 30–50% below zstd -19
@@ -347,7 +362,7 @@ Parquet+zstd) are documented with exact commands in
   at 64M; plasmid -7.63% / -7.56%) and **-17.1% vs zstd -19 / -3.7% vs SPRING** on FASTQ. The
   free-side-info signal noise floor is 5.11–5.17 bits/sample; the best causal codec is 6.4918
   bits/sample.
-- **Speed trade-offs:** FQZ4 (cm) runs at 3.3–4.0 MB/s; FQZ5 at 3.9–5.4 MB/s; FQZ9
+- **Speed trade-offs:** FQZ4 v1 (cm) runs at 3.3–4.0 MB/s (decode-only); FQZ4 v2 decodes at ~99 MB/s; FQZ5 at 3.9–5.4 MB/s; FQZ9
   (`fastq-nn`) at 0.75/0.96 MB/s 4T on gm, 1.07/1.06 on zymo, 0.99/1.12 on 16S (v1; v2
   chunked gm measured 1.459/1.411 MB/s at 78,225,912 B, +1.46% vs v1; whole-file memory;
   Wave 4C peak RSS 0.65 GB (653,377,536 B) / 0.78 GB (778,518,528 B) on gm, 1.72 GB

@@ -17,6 +17,9 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 `build/ontzip-linux` 8,668,712 B, sha256 `ffa78b76…`; `blood test` 261/261, `selftest` 33/33).
 **Wave 4A compatibility results added 2026-12-28** (rebased onto Wave 4C `4291bb2`; `build/ontzip` 10,143,027 B, sha256 `0cbad2c8…`;
 `build/ontzip-linux` 10,252,136 B, sha256 `616a7034…`; `blood test` 263/263, `selftest` 34/34).
+**Wave 2H2b final-build results added 2026-12-28** (final build `2112a80`; `build/ontzip` 10,143,027 B, sha256 `0cbad2c8…`;
+`build/ontzip-linux` 10,252,136 B, sha256 `616a7034…`; `blood test` 263/263, `selftest` 34/34; legacy conformance 48/48).
+The final-build provenance table and re-run results are in [Wave 2H2b — final-build provenance and benchmark re-run](#wave-2h2b--final-build-provenance-and-benchmark-re-run-2026-12-28).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
 
@@ -126,7 +129,8 @@ Commands: `tools/bench.sh stream --corpus fastq --category specialized` with
   matching the independent verification thread's 1T measurement exactly.
 - Honest ONTZ comparison: default 8 MiB FQZ1 87,700,166 B is **+3.1% vs SPRING** (but 424 MB/s
   1T / 26.5 MB RSS vs SPRING 4.2 MB/s / 591 MiB); FQZ4 (cm) single-block 81,940,062 B is
-  **-3.7% vs SPRING** (FQZ4 v1 (cm) 64 MiB container 82,311,743 B is -3.3%); FQZ3 single-block
+  **-3.7% vs SPRING** (historical FQZ4 v1 (cm); current FQZ4 v2 64M 85,626,905 B and FQZ9
+  77,103,847 B supersede it); FQZ3 single-block
   84,083,787 B is -1.2% vs SPRING.
 - CoLoRd lossless quality requires `-q org` (default `-q 4-avg` is lossy and was not used);
   independent 1T default `-p balanced` measured 90,024,178 B (18 B smaller; same 5.8546
@@ -268,10 +272,11 @@ tools/conformance.sh --experiment fq-compete
 tools/conformance.sh --experiment fq-columnar
 ```
 - Dispatch: `--codec fastq` / `auto` uses **FQZ1** for blocks < 16 MiB (default 8 MiB streaming
-  path) and **FQZ4** (cm) for blocks ≥ 16 MiB (`OVL_THRESHOLD = 16_777_216`) on template-header
-  inputs, with FQZ3/columnar fallback for non-template/non-conforming inputs. Payload magic
-  verified: 8M container starts `FQZ1`, 16M container starts `FQZ4`; FQZ3 remains decodable and
-  is the fallback path. FQZ2 (`fq-compete`) remains decodable but is no longer emitted.
+  path) and **FQZ4 v2** (static rANS, same `FQZ4` magic version 2) for blocks ≥ 16 MiB
+  (`OVL_THRESHOLD = 16_777_216`) on template-header inputs, with FQZ3/columnar fallback for
+  non-template/non-conforming inputs. Payload magic verified: 8M container starts `FQZ1`, 16M
+  container starts `FQZ4` version 2; FQZ4 v1 (cm) and FQZ3 remain decodable; FQZ3 is the
+  fallback path. FQZ2 (`fq-compete`) remains decodable but is no longer emitted.
 - FQZ4 (cm) single-block breakdown: headers 95,263 + sequence 25,872,482 (1.6826 b/base) +
   quality 55,972,279 (3.6401 b/qual) + 30 B framing = 81,940,054 B (experiment binary);
   integrated-fastq 81,940,062 B includes the 8 B raw_len prefix. 16M 83,059,897 B (15 blocks,
@@ -1301,9 +1306,10 @@ timings are single-run under contention and should be read as approximate.
   clen, method, bytes]` (`AUX_GLOBAL_METHOD = 5`). ONTZ outer container keeps codec ID 7,
   40-byte block headers, and the `OIDX` footer (816 B overhead for 12 blocks).
 - The 32 MB-block handoff reference sizes are 93,539,649 / 42,464,759 / 31,230,367 B on
-  tumor / normal / demo; the root 8 MiB tumor container is 102 B smaller (12 vs 4 blocks; the
-  non-AUX per-block streams compress slightly differently, while the global AUX section is
-  identical). The handoff C selftest on `sample.bam` matches exactly (51,475 raw -> 11,837 B,
+  tumor / normal / demo; the root 8 MiB tumor container is **+714 B larger** than the 32 MB
+  handoff reference (93,540,363 vs 93,539,649 B; 12 vs 4 blocks; the non-AUX per-block streams
+  compress slightly differently, while the global AUX section is identical). The earlier
+  "102 B smaller" claim in the Wave 2E report was an arithmetic error and is corrected here. The handoff C selftest on `sample.bam` matches exactly (51,475 raw -> 11,837 B,
   1 block); multi-block 4096/1024 block-size round-trips match. Root tumor decode: 1,023.1 s
   (0.3734 MB/s, 4T under load) -> 382,070,490 B uncompressed BAM, SHA-256 `a1258890…` matches
   the handoff target; `samtools view` SHA-256 `6dfe71de…` matches the original BGZF input
@@ -1516,6 +1522,26 @@ Peak RSS in the table is the Wave 4C final-build remeasurement (bytes and SHA-25
   (`index build` rejects codec 12, `get-range` rejects codec 12). Legacy FQZ6 archives decode
   (decode-only; embedded model).
 
+## Wave 4B — random access for FQZ9, FAST5, SLOW5/BLOW5 (2026-12-28)
+
+Final-build (`2112a80`) re-run of the Wave 4B random-access paths; exact container bytes/SHA-256
+and timings are in the Wave 2H2b provenance table below. Original Wave 4B implementation results
+(build `79c0de87…`) are in `docs/SPEC.md` §4 Wave 4B and `docs/EXPERIMENTS.md`.
+
+- **FQZ9 v2 (`--codec fastq-nn --random-access --index`):** full gm container **78,225,912 B**
+  (sha256 `78fc70eb…`, 10 blocks, 120 chunks, 5.0873 b/b; +1,122,065 B / +1.455% vs v1
+  77,103,847 B) + sidecar **106,084 B** (3,886 records); decoded SHA-256 `417e1b94…` matches;
+  enc 182.43 s / dec 91.47 s, RSS 625,541,120 / 381,976,576 B. `get-record` 0/1000/2000/3885:
+  1,299 / 1,294 / 1,369 / 721 ms; `get-read` UUID `60cb321e-8438-4025-ab92-db192f794e82`:
+  1,319 ms (output sha256 `e6f6e673…`); `get-range 100000000 4096`: 1,420 ms; record 0 and
+  range slices byte-exact vs `gzip -dc` stream (`cmp` rc=0). v1 archives remain decodable and
+  fall back to full-archive decode for index/get-record/get-range.
+- **FAST5/SLOW5/BLOW5 `.oidx`:** PAF FAST5 `--codec fast5 --index` and PAF BLOW5 `--codec
+  blow5 --index` produce the same containers as without `--index` plus `.oidx` sidecars;
+  `get-record` 0/1/1234/3999 latencies and byte lengths are recorded in the Wave 2H2b
+  provenance table. `get-range` full-decodes and slices; `get-region` fails cleanly with
+  `region index not available` for codecs 8/9/12.
+
 ## Wave 4C — bounded peak RSS (FQZ9, FAST5/SLOW5, BAMZ v4, ONTC) (2026-12-28)
 
 Final build (rebased onto Wave 4B `954ced0`/`de938a2`) `build/ontzip` 8,705,283 B sha256
@@ -1600,13 +1626,20 @@ higher under concurrent load).
 - Round-trip = SHA-256(raw) == SHA-256(decoded) and byte-exact comparison.
 - Machine load was high during measurements (load average 5–18 on 12 cores); timings are
   best-of-3/5 or single-run and vary ~10–20% run to run.
-- Conformance leaderboard (`docs/conformance/leaderboard.md`,
-  2026-12-26T00:17Z): signal rank 1 `integrated-signal` 56,071,340 B (6.492 b/s, 9/9 PASS);
-  FASTQ rank 1 `fq-cm` 81,940,054 B (5.329 b/base, 12/12 PASS), rank 2 `integrated-fastq`
-  81,940,062 B (FQZ4, 5.329 b/base, 12/12 PASS), rank 3 `fq-overlap` 84,083,779 B. Wave 2/3
-  final (E1): 97 entries / 48 experiments / 15 corpora all PASS, 0 failures, 100% SHA-256; red
-  team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps; fuzzers 21,885 mutations 0
-  findings; run spans builds `03a1caf3…` (45 entries), `76d9c192…` (46 entries) and `a3fb584c…` (6 bam2 rows).
+- Conformance leaderboard: the locked 2026-12-26T00:17Z snapshot (signal rank 1
+  `integrated-signal` 56,071,340 B, 9/9 PASS; FASTQ rank 1 `fq-cm` 81,940,054 B, rank 2
+  `integrated-fastq` 81,940,062 B, rank 3 `fq-overlap` 84,083,779 B) is historical. The
+  current conformance results (25 corpora, 12 kinds, 62 experiments / 122 entries in Wave 2H1,
+  build `4014baef…`) are in `docs/conformance/leaderboard.md` and
+  `docs/conformance/results.json`, with per-entry build provenance in the leaderboard header;
+  the Wave 2H2a final-build refresh on `0cbad2c8…` is tracked by the Wave 2H2a thread and
+  updates those files when it lands.
+  Wave 2/3 final (E1): 97 entries / 48 experiments / 15 corpora all PASS, 0 failures, 100%
+  SHA-256; red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps; fuzzers 21,885
+  mutations 0 findings; run spans builds `03a1caf3…` (45 entries), `76d9c192…` (46 entries) and
+  `a3fb584c…` (6 bam2 rows). Wave 2H1 red-team/fuzz on build `caa7a77b…`: 0 serious findings
+  (corrupt 14/14 codecs, 26,266 cases; fuzz 19/19 targets, 1,648 cases; stream 20/20;
+  cross-version 30/30; platform 24/24; audit 39 probes, 0 defects); see `docs/REDTEAM_WAVE4.md`.
 - Specialized baselines (FLAC -8, zstd -19/-22 raw int16, BGZF, gzip -9, SPRING, CoLoRd) are in
   the section above and in `docs/benchmarks/specialized_baselines.md`; all PASS SHA-256 and were
   independently re-verified (`docs/benchmarks/specialized_results.json`).
@@ -1645,7 +1678,8 @@ paths for FQZ6, VCF1/VCF2, BEDZ v1, and BAMZ v2/v3, plus the compatibility audit
   POD5 P5MD v2 + SFMD v3 + SFEB v1 + P5SG v2/v1), and CRAM v3 (SAM matches
   `tests/fixtures/cram/sample.sam`). Full gm FQZ9 v1 re-verified on the final build:
   container **77,103,847 B** (10 blocks), decoded raw SHA-256 `417e1b94…` matches; encode
-  105.8 s / 2.33 MB/s, decode 115.3 s / 2.14 MB/s.
+  105.8 s / 2.33 MB/s, decode 115.3 s / 2.14 MB/s (Wave 4A, lower load; Wave 2H2b re-run under
+  concurrent load measured 301.10 s enc / 235.26 s dec, same bytes/SHA).
 - **Gates**: `blood check` ok; `blood lint` 0 findings; `blood test` 263/263; `blood build -o
   build/ontzip` ok; `./build/ontzip selftest` 34/34; `make linux` ok.
 - **Binary size**: `build/ontzip` 10,143,027 B sha256
@@ -1653,3 +1687,94 @@ paths for FQZ6, VCF1/VCF2, BEDZ v1, and BAMZ v2/v3, plus the compatibility audit
   8,705,283 B; +1,437,744 B = 1,129,824 B legacy BAMZ v2/v3 models + ~308 KB code/data);
   `build/ontzip-linux` 10,252,136 B static x86-64 ELF sha256
   `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`.
+
+## Wave 2H2b — final-build provenance and benchmark re-run (2026-12-28)
+
+Final build: **`2112a80`** (Wave 4A compatibility policy + legacy decode). Binaries:
+`build/ontzip` **10,143,027 B** sha256
+`0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab`; `build/ontzip-linux`
+**10,252,136 B** static x86-64 ELF sha256
+`616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`. Gates: `blood check` ok;
+`blood lint` 0 findings; `blood test` 263/263; `./build/ontzip selftest` 34/34; `make linux`
+ok; legacy conformance 48/48. All runs below are `/usr/bin/time -l` on Apple M4 Pro (12 cores,
+24 GB RAM, macOS arm64), Blood v0.0.25, 4T unless noted, 8 MiB blocks unless noted. The host
+was shared with the concurrent Wave 2H2a conformance/red-team run (load average 20–35), so
+timings are pessimistic and not directly comparable to the isolated Wave 2G3/2G4/4C numbers;
+container bytes and decoded SHA-256 values are the provenance anchors.
+
+### Provenance table
+
+| Workload | Codec / command | Container B | Container SHA-256 | Decoded SHA-256 | Enc s (user) / RSS B | Dec s (user) / RSS B | Status |
+|---|---|---:|---|---|---|---|---|
+| POD5 plasmid | `enc --codec pod5` (SCM3) | 511,722,541 | `b93dc8f4…` | `342d303b…` | 28.54 (50.40) / 906,084,352 | 7.93 (6.89) / 316,063,744 | verified on 2112a80 |
+| POD5 chrom 8M | `enc --codec pod5` (SCM3) | 230,175,242 | `7955860b…` | `98e2130d…` | 13.79 (32.16) / 362,561,536 | 2.54 (2.85) / 74,711,040 | verified on 2112a80 |
+| POD5 chrom 64M | `enc --codec pod5 --block-size 64M` (SCM3) | 229,329,414 | `88f35c74…` | `98e2130d…` | 40.51 (33.95) / 525,254,656 | 2.53 (2.43) / 390,873,088 | verified on 2112a80 |
+| POD5 HG002 8M | `enc --codec pod5` (SCM3, legacy zstd 1.5.0) | 449,754,503 | `9268e456…` | `cf1ea546…` | 32.68 (64.57) / 606,683,136 | 6.15 (5.70) / 82,870,272 | verified on 2112a80 |
+| POD5 HG002 64M | `enc --codec pod5 --block-size 64M` (SCM3) | 447,939,273 | `cfb61aa2…` | `cf1ea546…` | 105.03 (66.92) / 721,010,688 | 4.68 (4.77) / 346,849,280 | verified on 2112a80 |
+| ONTR max dispatch | `enc --codec signal --block-size 64M` (SCM3) | 56,092,001 | `f41372f4…` | `b647f6ca…` | 10.89 (7.99) / 147,947,520 | — | verified on 2112a80; `signal-scm`/`signal-scm3` identical (SCM3=2) |
+| SF v3 ss_128 | `enc --codec signal-sf --model model_ss_128.sfm --sf-lr 0.003` | 55,669,815 | `3b5c1310…` | `b647f6ca…` | 33.85 (73.55) / 369,147,904 | 28.70 (70.04) / 214,597,632 | verified on 2112a80 |
+| SF v3 fast64 plasmid | `enc --codec signal-sf --model model_fast64.sfm` | 502,486,508 | `82efc046…` | `342d303b…` | 194.42 (431.96) / 3,995,811,840 | 206.36 (414.93) / 2,079,571,968 | verified on 2112a80 |
+| SF v3 chrom_128 | `enc --codec signal-sf --model model_chrom_128.sfm --sf-lr 0.003` | 226,750,552 | `82308e1b…` | `98e2130d…` | 145.71 (283.35) / 1,528,758,272 | 119.73 (268.58) / 830,504,960 | verified on 2112a80 |
+| SF v3 384×3 plasmid | `enc --codec signal-sf --model model_plasmid_v3.sfm --sf-ad-lr-w 1e-6 --sf-ad-group-mode 1 --threads 8` | 498,773,529 | `8146a4c7…` (Wave 2G4; not re-hashed) | `342d303b…` | 4169.50 (23071.24 CPU) / 2,063,777,792 | 4117.17 (23235.11 CPU) / 1,569,275,904 | verified on 2112a80 (Wave 2H2a conformance, same binary `0cbad2c8…`; 15/15 edge cases pass) |
+| VCF3 GIAB | `enc --codec vcf --threads 4` | 21,033,368 | `e76edfeb…` | `de5edef1…` | 6.78 (8.76) / 246,611,968 | 5.23 (6.96) / 167,870,464 | verified on 2112a80 |
+| VCF3 Tier 1 | `enc --codec vcf --threads 4` | 10,472,603 | `6f4504c1…` | `acb72e39…` | 8.40 (18.73) / 639,434,752 | 0.96 (0.44) / 222,461,952 | verified on 2112a80 |
+| VCF3 SUP | `enc --codec vcf --threads 4` | 20,641,831 | `0e383119…` | `787c06c9…` | 7.85 (19.37) / 843,104,256 | 3.28 (0.79) / 370,098,176 | verified on 2112a80 |
+| CRAM v2 tumor | `enc --codec cram --ref chr20.fna` | 109,229,271 | `31349c66…` | SAM `dc516cf2…` | 8.77 (6.85) / 692,142,080 | 3.74 (1.42) / 563,642,368 | verified on 2112a80 |
+| CRAM v2 normal | `enc --codec cram --ref chr20.fna` | 47,818,130 | `66fe01dc…` | SAM `fb520c2a…` | 3.28 (2.62) / 372,473,856 | 1.68 (0.67) / 430,505,984 | verified on 2112a80 |
+| CRAM v2 demo | `enc --codec cram --ref demo.fasta` | 39,451,705 | `2b12cce0…` | SAM `7261aa72…` | 4.93 (4.06) / 602,439,680 | 2.06 (1.15) / 1,101,004,800 | verified on 2112a80 |
+| BEDZ v2 GIAB | `enc --codec bed --threads 4` | 10,745,826 | `0e892b1d…` | `8ec49d7a…` | 1.72 (3.04) / 479,789,056 | 1.64 (1.90) / 171,573,248 | verified on 2112a80 |
+| BEDZ v2 pileup | `enc --codec bed --threads 4` | 7,134,583 | `7aae3b57…` | `acff2922…` | 4.55 (6.55) / 983,793,664 | 2.73 (2.37) / 180,322,304 | verified on 2112a80 |
+| BEDZ v2 draft | `enc --codec bed --threads 4` | 1,214,018 | `592d2f86…` | `87a06d48…` | 0.28 (0.27) / 35,045,376 | 0.21 (0.15) / 16,449,536 | verified on 2112a80 |
+| BAMZ v1 tumor | `enc --codec bam --ref chr20.fna` | 109,754,801 | `7503acf8…` | `a1258890…` | 4.24 (9.60) / 782,712,832 | 2.59 (1.78) / 858,931,200 | verified on 2112a80 |
+| BAMZ v1 normal | `enc --codec bam --ref chr20.fna` | 48,523,856 | `e55b99a8…` | `656f95f8…` | 2.44 (4.22) / 699,777,024 | 1.29 (0.83) / 700,268,544 | verified on 2112a80 |
+| BAMZ v1 demo | `enc --codec bam --ref demo.fasta` | 39,582,837 | `cc1961fa…` | `cdb6ed56…` | 2.35 (4.22) / 1,259,061,248 | 1.42 (1.05) / 1,183,088,640 | verified on 2112a80 |
+| BAMZ v4 tumor | `enc --codec bam2 --ref chr20.fna` | 93,540,363 | `73a2eb8a…` | `a1258890…` | 836.22 (2315.45) / 928,579,584 | 1874.67 (2900.78) / 518,930,432 | verified on 2112a80 |
+| BAMZ v4 normal | `enc --codec bam2 --ref chr20.fna` | 42,465,081 | `3f11e1f6…` | `656f95f8…` | 524.72 (1154.61) / 499,073,024 | 480.34 (1108.36) / 619,806,720 | verified on 2112a80; +322 B vs 32 MB handoff 42,464,759 B |
+| BAMZ v4 demo | `enc --codec bam2 --ref demo.fasta` | 31,230,633 | `b766a885…` | `cdb6ed56…` | 360.46 (735.82) / 956,727,296 | 367.91 (771.15) / 817,201,152 | verified on 2112a80; +266 B vs 32 MB handoff 31,230,367 B |
+| FQZ9 gm v1 | `enc --codec fastq-nn --threads 4` | 77,103,847 | `da5cbf01…` | `417e1b94…` | 301.10 (426.70) / 748,945,408 | 235.26 (430.64) / 636,846,080 | verified on 2112a80 |
+| FQZ9 v2 gm | `enc --codec fastq-nn --random-access --index` | 78,225,912 (+106,084 sidecar) | `78fc70eb…` | `417e1b94…` | 182.43 (417.01) / 625,541,120 | 91.47 (405.73) / 381,976,576 | verified on 2112a80; get-record 0/1000/2000/3885 1299/1294/1369/721 ms, get-read 1319 ms, get-range 1420 ms, byte-exact |
+| FQZ1 8M gm | `enc --codec fastq --block-size 8M` | 87,700,166 | `8a86587e…` | `417e1b94…` | 1.65 (1.70) / 61,554,688 | 1.41 (0.70) / 59,899,904 | verified on 2112a80 |
+| FQZ4 v2 64M gm | `enc --codec fastq --block-size 64M` | 85,626,905 | `7bab3690…` | `417e1b94…` | 13.90 (11.74) / 269,549,568 | 5.13 (3.50) / 197,263,360 | verified on 2112a80 |
+| FQZ5 gm | `enc --codec fastq-cons --block-size 64M` | 81,856,090 | `d6a99220…` | `417e1b94…` | 127.91 (102.20) / 708,427,776 | 142.06 (102.78) / 820,854,784 | verified on 2112a80 |
+| FAST5 PAF F5Z2 | `enc --codec fast5 --index` | 93,610,396 (+123,955 sidecar) | `01f92b28…` | `06bc10ba…` | 86.69 (65.13) / 447,053,824 | 3.25 (2.52) / 223,428,608 | verified on 2112a80; get-record 0/1/1234/3999 460/152/438/151 ms (131,834/65,934/130,010/104,658 B) |
+| FAST5 PAF F5Z3 | `enc --codec fast5-sf --model model_paf_fast5_fast64.sfm` | 92,943,292 | `4b7e5d64…` | `06bc10ba…` | 125.13 (188.35) / 556,335,104 | 34.64 (86.25) / 355,483,648 | verified on 2112a80; -1,826 B vs pre-2G4 SF (92,945,118 B), decoded SHA unchanged |
+| BLOW5 PAF B5Z2 | `enc --codec blow5 --index` | 92,604,020 (+117,729 sidecar) | `517d0f12…` | `10e12464…` | 72.38 (54.60) / 383,139,840 | 3.35 (2.22) / 140,754,944 | verified on 2112a80; get-record 0/1/1234/3999 410/457/496/125 ms (45,524/22,536/43,580/35,350 B) |
+| BLOW5 PAF B5Z3 | `enc --codec blow5-sf --model model_paf_blow5_fast64.sfm` | 91,908,126 | `8d9ee0ce…` | `10e12464…` | 128.45 (180.19) / 470,319,104 | 34.41 (87.96) / 260,341,760 | verified on 2112a80; -1,678 B vs pre-2G4 SF (91,909,804 B), decoded SHA unchanged |
+| SLOW5 test1 | `enc --codec slow5` | 4,048,238 | `4688041d…` | `f41de08b…` | 2.00 (1.68) / 115,900,416 | 0.41 (0.33) / 29,310,976 | verified on 2112a80 |
+| FAST5 ssm1 | `enc --codec fast5` | 55,685 | `b9b4c13e…` | `89fac398…` | 0.04 (0.03) / 13,107,200 | 0.02 (0.01) / 4,554,752 | verified on 2112a80 |
+| FQZ9 zymo | `enc --codec fastq-nn --model zymo_fast2_dim2n_h192_all.bin` | 155,630,021 | `3631127b…` | `4fb5bda6…` | 1438.26 (981.10) / 1,723,285,504 | 427.50 (989.39) / 1,548,009,472 | verified on 2112a80; encode paused/resumed under shared load (enc.out wall 1438.26 s; `/usr/bin/time` real 34.92 s excludes stopped time) |
+| FQZ9 16S | `enc --codec fastq-nn --model 16s_fast2x2_h192_all.bin` | 287,299,511 | `3601d4d1…` | `d8ea3349…` | 750.04 (1851.21) / 2,041,036,800 | 559.03 (1668.92) / 2,838,331,392 | verified on 2112a80 |
+| FQZ5 zymo | `enc --codec fastq-cons --block-size 64M` | 168,120,059 | `a00f37f1…` | `4fb5bda6…` | 126.83 (125.55) / 1,060,503,552 | 137.83 (136.06) / 1,059,192,832 | verified on 2112a80 |
+| FQZ5 16S | `enc --codec fastq-cons --block-size 64M` | 304,824,907 | `3bb13631…` | `d8ea3349…` | 291.56 (278.22) / 1,105,969,152 | 367.35 (323.09) / 1,065,844,736 | verified on 2112a80 |
+| BLOW5 uhr B5Z2 | `enc --codec blow5` | 655,761,223 | `7c58537a…` | `bce9ba28…` | 301.85 (276.71) / 1,296,760,832 | 41.11 (35.95) / 217,399,296 | verified on 2112a80 |
+| BLOW5 uhr B5Z3 | `enc --codec blow5-sf --model model_uhr_fast64.sfm --sf-lr 0.003 --sf-bias-mode 15` | 644,903,446 | `9b350fc2…` | `bce9ba28…` | 470.00 (929.81) / 1,475,379,200 | 178.24 (503.03) / 395,919,360 | verified on 2112a80; -682 B vs pre-2G4 SF (644,904,128 B), decoded SHA unchanged |
+| ONTC 16-member | `corpus create` + `corpus verify` | 1,774,225,934 | `c9351e11…` | 16/16 members | 1712.45 (2671.97) / 3,109,175,296 | 1700.84 (2437.31) / 1,169,358,848 | verified on 2112a80 (229,049 chunks, 307 blocks, unique 2,577,878,875, dedup 94,548,520; verify OK 16/16) |
+
+- **Platform v2 checks on 2112a80:** `selftest` 34/34; `profiles --json` 24 rows (max BAM
+  codec `bam2` 32 MiB, i.e. BAMZ v4); `codecs --json` 14 codecs; `corpus selftest` OK;
+  `table enc --mode auto happy_200k.pqt0` 2,679,418 B, `table dec` SHA-256 `e4960af6…`;
+  `bam2sam demo.bam` SHA-256 `7261aa72…`; `pod5-to-ontr --stride 4 chrom_acc_576.pod5` SHA-256
+  `b647f6ca…`; `verify ss_sf.ontz` blocks 3/3 ok, raw_bytes 138,208,120, elapsed 66,049 ms;
+  `recover ss_sf.ontz --rebuild` rejected `CodecError.Unsupported { codec: 13 }` (documented);
+  `bench-random ss_max64.ontz --samples 5 --range-len 4096`: index_load 848 µs, block median
+  238,151 µs (277.4 MB/s), range median 216,662 µs, 0 errors; `bench-recovery
+  golden_signal.ontz`: 10/10 variants verified=true, truncate_footer/corrupt_payload
+  rebuilt_ok=true; `index build tumor_bam1.ontz` 14,990 records, sidecar 112,877 B, 2,011 ms;
+  `get-region tumor_bam1.ontz chr20 1000000 1001000` records=0, decode_ms=158.
+- **Discrepancies documented on final build:** (1) `--codec signal-scm` / `--signal-mode scm`
+  are aliases for max mode (`SEDG` < 24 MiB / `SCM3` >= 24 MiB), not explicit SCM1; SCM1 is
+  decodable and only emitted by library `encode_scm_into` (tests), never by the CLI. (2) BAMZ v4
+  root 8 MiB tumor 93,540,363 B is +714 B larger than the 32 MB handoff reference 93,539,649 B
+  (not 102 B smaller; corrected in Wave 2E). (3) FQZ4 v1 (cm) 81,940,062 B is historical and
+  decode-only; current CLI emits FQZ4 v2 64M 85,626,905 B; FQZ9 77,103,847 B is current best
+  and meets the Phase 2 < 80 MB FASTQ target on gm24631. (4) ONTC 16-member archive sizes vary
+  across builds with identical content/chunks/blocks/unique/dedup (PLATFORM §16 1,774,225,934 B;
+  Wave 4C 1,774,307,106 B `c1a6a390…`; Wave 2H1 1,774,404,688 B `2e0e5fa7…`; final build
+  2112a80 1,774,225,934 B `c9351e11…`, same size as the original PLATFORM §16 archive). (5) Profile `max`/`archive` BAM selects codec 7 (`bam2`)
+  at 32 MiB, which now emits BAMZ v4 (not v3); profile `max` ONTR uses explicit SCM2 64 MiB
+  (same bytes as SCM3 64M, faster decode), while `--codec signal`/`--signal-mode max`
+  dispatches SEDG/SCM3. (6) F5Z3/B5Z3 (SF-selected FAST5/SLOW5) are slightly smaller on the
+  final build than the Wave 2F/2H1 numbers recorded before Wave 2G4 SF v3: PAF FAST5 F5Z3
+  92,943,292 B vs 92,945,118 B (-1,826 B), PAF BLOW5 B5Z3 91,908,126 B vs 91,909,804 B
+  (-1,678 B), uhr BLOW5 B5Z3 644,903,446 B vs 644,904,128 B (-682 B); decoded SHA-256 values
+  are unchanged (`06bc10ba…` / `10e12464…` / `bce9ba28…`).

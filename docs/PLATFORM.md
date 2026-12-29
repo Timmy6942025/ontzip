@@ -13,7 +13,8 @@ platform modules compile directly against it (no `src/` snapshot, no `.Path` dep
 Root gates: `blood check` ok, `blood lint` 0 findings, `blood test` 263/263, `blood build -o
 build/ontzip` ok (`build/ontzip` 10,143,027 B, sha256 `0cbad2c8…`), `./build/ontzip selftest`
 34/34, `make linux` ok (`build/ontzip-linux` 10,252,136 B static x86-64 ELF, sha256
-`616a7034…`), legacy conformance 48/48 fixtures.
+`616a7034…`), legacy conformance 48/48 fixtures. Final-build (`2112a80`) benchmark provenance
+and the re-run table are in [BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
 
 ## 1. What this layer is
 
@@ -209,8 +210,8 @@ plans. `archive` = `max` codec + post-encode verification + sidecar record index
 |---|---|---|---|---|---|---|
 | `fast` | SIGNAL SFSH speed, 2 MiB | FQZ1 8 MiB | BAMZ v1 32 MiB | VCF3 8 MiB (effective 32 MiB) | POD5 SDW1 8 MiB | AUTO 8 MiB |
 | `balanced` | SIGNAL SCM3 8 MiB | FQZ4 v2 32 MiB | BAMZ v1 16 MiB | VCF3 32 MiB | POD5 SCM3 8 MiB | AUTO 16 MiB |
-| `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v3 32 MiB | VCF3 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
-| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v3 32 MiB + verify + index | VCF3 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
+| `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v4 32 MiB | VCF3 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
+| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v4 32 MiB + verify + index | VCF3 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
 
 BED is handled by `resolve` (fast 8 MiB → effective 32 MiB, balanced 32 MiB, max/archive
 64 MiB) but is not one of the 24 matrix rows. CRAM is explicit-only (`--codec cram --ref`);
@@ -234,7 +235,8 @@ the old VCF1 codec and are superseded by the Wave 2G1 VCF3 numbers below).
 | archive | 56,092,001 | 2 | 8,634 (16.0) + verify/index (11.77 s wall) | 1,678 (82.4) | 141.8 / 198.0 | 242 recs, 6,888 B |
 
 Wave 2B verified sizes on the root build: fast 57,484,252 B (54 blocks, SFSH), balanced
-56,307,718 B (16 blocks, SCM3), max 56,092,001 B (2 blocks, SCM2) — identical to the Wave 1
+56,307,718 B (16 blocks, SCM3), max 56,092,001 B (2 blocks, SCM2 at the time; current max
+mode emits SCM3 with the same 56,092,001 B at 64 MiB) — identical sizes to the Wave 1
 prototype. Strongest specialized competitor on the exact same file: **FLAC 1.5.0 `-8` =
 59,259,707 B** (measured: `ontr_raw.py signal_subset.ontr | flac -8 --force-raw-format
 --endian=little --sign=signed --channels=1 --bps=16 --sample-rate=5000 -c -` → 59,259,707 B).
@@ -289,8 +291,9 @@ Competitor on the exact same `demo_tumor.bam`: **CRAM v3.1 level 9 = 109,813,798
 `samtools view -C -T demo.fasta -@ 4 -O cram,level=9 -o tumor.cram demo_tumor.bam`; encode
 3.23 s wall / 7.50 s user, decode 0.37 s wall / 0.98 s user, SAM SHA matches `samtools view`).
 ONTZ fast is 0.05% smaller than CRAM L9; balanced is +0.30%. Docs baselines: BGZF 207,601,904 B,
-CRAM v3.1 default 110,211,169 B. Wave 2C BAMZ v3 root CLI (8 MiB blocks, 4T) gives 95,011,691 B
-on tumor (-13.79% vs CRAM v3.1), 42,775,170 B normal, 31,324,387 B demo; native CRAM v3.1 v2
+CRAM v3.1 default 110,211,169 B. Wave 2C BAMZ v3 root CLI (8 MiB blocks, 4T) gave 95,011,691 B
+on tumor (-13.79% vs CRAM v3.1), 42,775,170 B normal, 31,324,387 B demo (historical; BAMZ v4
+is current: tumor 93,540,363 B, -15.13% vs CRAM v3.1); native CRAM v3.1 v2
 (`--codec cram --ref`) gives 109,229,271 / 47,818,130 / 39,451,705 B containers (-0.892% /
 -0.805% / -26.856% vs samtools CRAM v3.1 default).
 
@@ -317,7 +320,8 @@ Competitors: BGZF original 102,304,634 B; docs baselines zstd -19 66,491,739 B. 
 
 #### POD5 — `corpora/chrom_acc_576.pod5` (245,311,232 B; 966 reads; 282,753,070 samples)
 
-Wave 2B verified on the root build: `enc --profile fast` → 232,393,550 B (73 blocks);
+Wave 2B verified on the root build: `enc --profile fast` → 232,393,550 B (73 blocks, SEDG;
+current SCM3 gives 230,175,242 B at 8 MiB / 229,329,414 B at 64 MiB);
 `info --json --deep` reports `format.name=pod5`, `payload_magic=P5MD`,
 `container_codec_id=1`, `container_codec=signal`, `codec_counts.signal=73`, payload magics
 `P5MD`/`P5SG`, `records=966`, `reads=966`, `samples=282,753,070`.
@@ -376,6 +380,12 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 11 | cram | CRAM | 3 | sequential | native CRAM v3.1 v2 stream; format ID `FORMAT_CRAM = 9`; blocks store raw CRAM chunks |
 | 12 | fastq-nn | FQZ9, FQZ6 | 2 | record (v2) / sequential (v1, FQZ6) | FQZ9 current neural-quality FASTQ archive (160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archives (`--random-access`/`--chunk-bases`/`--index`) support record/range access, v1 archives decode sequentially; FQZ6 legacy decode-only (87 features, R3MQ); format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
 | 13 | signal-sf | SF01, SFMD, SFEB, P5MD, P5SG, P5FB | 3 | sequential | SF v3 neural signal codec (ONTR SF01 v2; POD5 P5MD v1/v2 + SFMD v3 + SFEB v1 + P5SG v2/v1 + P5FB v1); SF v2 payloads (SF01 v1, SFMD v2) legacy decode-only; model embedded in bitstream |
+
+Codec 13 (`signal-sf`) is whole-file sequential: `verify` decodes the SF stream (ONTR `SF01`
+or POD5 `P5MD`/`SFMD`/`SFEB`/`P5SG`/`P5FB`) to `/dev/null` and reports all blocks ok/failed
+as a unit; `recover` decodes the whole SF container to the output (or stdout) and reports all
+blocks recovered/corrupt together (`recover --rebuild` is rejected with `Unsupported` for SF);
+per-block resync is not available because SF blocks are not standalone-decodable.
 
 Compatibility policy (full matrix and rationale in [COMPATIBILITY.md](COMPATIBILITY.md)):
 
@@ -604,9 +614,18 @@ Representative Wave 1 prototype results (`signal_fast`, 54 blocks, 138,208,120 r
 All 10 variants verified true on `signal_fast`, `fastq_fast`, `generic_fast`, `vcf_fast`,
 `bam_fast`, and `pod5_fast` in the Wave 1 prototype. `corrupt_block_header` loses the corrupted
 block itself (resync finds the next block); `corrupt_file_header` recovers all blocks via
-resync; `truncate_footer` and `corrupt_payload` rebuild successfully. Recovery is in-memory
-(reads the whole file); streaming for multi-GB files remains future work. FQZ5 recovery is
-sequential and requires replaying from block 0; BAM/FQZR recovery needs `--ref`.
+resync; `truncate_footer` and `corrupt_payload` rebuild successfully. Wave 2G2 made
+`recover`/`bench-recovery` stream in 8 MiB chunks for block codecs (all 10 variants verified;
+`truncate_footer`/`corrupt_payload` rebuilt_ok). FQZ5 recovery is sequential and requires
+replaying from block 0; BAM/FQZR recovery needs `--ref`.
+
+**signal-sf recovery/verify (Wave 2H1)**: SF containers are whole-file sequential, so
+`recover` uses `recover_sf`: it decodes the whole SF container (multi-block ONTR `SF01` or
+POD5 `P5MD`/`SFMD`/`SFEB`/`P5SG`/`P5FB`) to the output (or stdout), reports every block as
+`recovered` when the decode succeeds or `corrupt` when it fails, and rejects `--rebuild` with
+`Unsupported`. There is no per-block resync for SF. `verify` on an SF container runs the same
+whole-file SF decode to `/dev/null` and reports `blocks_ok`/`blocks_failed` and `raw_bytes`
+from the SF info schema (it does not independently verify per-block CRC32C/XXH64).
 
 ## 9. Interoperability
 
@@ -706,9 +725,10 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   the CLI default and level 9 is available through the native API; bzip2/lzma decode is
   macOS-only; archive methods 4/6/7 and tok3 arith fail cleanly; encode is single-threaded and
   requires a BAM file path + `--ref`; decode requires `--ref`.
-- **BAMZ v3**: payload version 3 is legacy decode-only; v2/v3 blocks decode in the current
-  build alongside v4. Encode/decode are compute-bound on the 256×2 int8 MLP (~0.9–1.3 MB/s 4T
-  encode, ~0.9–1.5 MB/s 4T decode); BAMZ v1 rANS remains the fast path.
+- **BAMZ v2/v3/v4**: payload version 4 (640×2 int8 MLP + B4 global AUX/dedupe) is current;
+  v2/v3 are legacy decode-only and decode in the current build alongside v4. Encode/decode
+  are compute-bound on the int8 MLP (~0.37 MB/s 4T decode on tumor under load; Wave 4C peak
+  RSS 889,356,288 B enc / 838,762,496 B dec); BAMZ v1 rANS remains the fast path.
 - **POD5 read-id lookup**: the P5MD skeleton read-id table maps read `i` to ordinal `i` only
   when `n_reads == n_records`; otherwise the table is skipped honestly (e.g., `tiny_vbz.pod5`
   and `tiny_uncompressed.pod5` have 4 reads vs 3 records).
@@ -722,9 +742,10 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   is not applicable; `--ref` is rejected; SF variants require `--model` for encode/bench and
   embed the model in the bitstream; `info` `raw_bytes` is the inner stream size, not the
   original file size; FAST5 stdin input is staged to a temporary file for the HDF5 scan.
-- **FQZ9 (`fastq-nn`)**: whole-file codec (archive encoded/decoded in memory; peak RSS
-  1.29 GB (1,292,320,768 B) enc / 0.91 GB (914,046,976 B) dec on gm, 3.93 GB (3,925,458,944 B) / 2.34 GB (2,339,258,368 B) on zymo,
-  4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B) on 16S); v1 archives are sequential;
+- **FQZ9 (`fastq-nn`)**: whole-file codec (archive encoded/decoded in memory; final-build
+  peak RSS, Wave 4C: gm 653,377,536 B enc / 778,518,528 B dec, zymo 1,722,040,320 B /
+  1,697,054,720 B, 16S 2,362,998,784 B / 2,837,446,656 B; pre-4C baseline gm 1.29 GB /
+  0.91 GB, zymo 3.93 GB / 2.34 GB, 16S 4.42 GB / 3.13 GB); v1 archives are sequential;
   v2 chunked archives (`--random-access`/`--chunk-bases`/`--index`) support record/range
   access by decoding only overlapping chunks (Wave 4B); requires 4-line FASTQ with UUID
   headers, plus line exactly `+`, and quality bytes inside the model alphabet; `--threads`
@@ -732,9 +753,11 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   `--ref` is rejected. Streaming/checkpointed FQZ9 is future work. Legacy FQZ6 archives decode
   (decode-only; embedded model, no external model file needed).
 - **Recovery memory**: `recover`/`bench-recovery` stream in 8 MiB chunks; `corrupt_block_header`
-  loses the corrupted block (resync finds the next block). FQZ5 corrupt-block recovery loses
-  sequential state and marks subsequent blocks corrupt (`fqz5 state lost`); FQZ5
-  `bench-recovery` is slow (~79 s) and sidecar checkpoints are not used in recover.
+  loses the corrupted block (resync finds the next block). signal-sf containers use whole-file
+  `recover_sf` (no per-block resync; `--rebuild` rejected); `verify` on SF runs a whole-file
+  decode. FQZ5 corrupt-block recovery loses sequential state and marks subsequent blocks
+  corrupt (`fqz5 state lost`); FQZ5 `bench-recovery` is slow (~79 s) and sidecar checkpoints
+  are not used in recover.
 - **Interop**: `bam2sam` streams file and stdin inputs (raw/BGZF and ONTZ); VCF→BCF deferred
   until `bcftools` is available. `pod5-to-ontr` verified byte-identical on `chrom_acc_576.pod5
   --stride 4`.
@@ -862,6 +885,8 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   7,712,376 B static x86-64 ELF sha256
   `3da33594dee2524d4fb1cb1db98afa943b5dfe9a1a0cb9c71494974b68f435ff` (runtime on x86-64 Linux
   unverified locally). Conformance/red-team/fuzz suites were not rerun for Wave 2F.
+  Final-build (`2112a80`) SF v3 values: F5Z3 92,943,292 B, B5Z3 PAF 91,908,126 B, B5Z3 uhr
+  644,903,446 B (decoded SHAs unchanged; see SPEC correction 95).
 
 ## 15. Wave 2G1 integration notes (VCF3 + CRAM v2 + BEDZ v2)
 
@@ -977,6 +1002,15 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   are now skipped during ref materialization (`demo.bam`/`demo_normal.bam` headers list 195
   GRCh38 contigs while `demo.fasta` has 3 and `chr20.fna` has 1).
 - **Representative ONTC archive** (16 members, 3 refs; manifest modes/codecs as above): **1,774,225,934 B** vs raw **2,600,545,666 B** (-31.77%), tar+zstd -19 -T4 **2,342,583,675 B** (-24.26%; 372.65 s real / 636.98 s user, max RSS 777,158,656 B), per-file ONTZ content-level baseline **2,005,926,535 B** (-11.55%; saved 231,700,601 B), per-file byte-exact ONTZ baseline **2,436,673,752 B** (-27.19%; saved 662,447,818 B). The content-level baseline sums ONTZ member content sizes (demo.bam 31,230,633; demo_normal 42,465,081; demo_tumor 109,754,801; giab 21,033,368; pileup 7,134,583; zymo 168,120,059; plasmid_basecalls 3,658,610; plasmid_556 511,722,541; uhr BLOW5 655,761,223; fast5 6,459,859), DELTA refs (57,210,047 + 207,368,884 + 4,032,718), STORE SV VCFs (44,041,300 + 25,738,515), and STORE CRAM (110,194,313); the byte-exact baseline uses STORE for compressed files and ONTZ for uncompressed plasmid/POD5/BLOW5/FAST5. Encode: 1,416.14 s real / 2,405.92 s user / 8.08 s sys, max RSS 3,037,347,840 B (peak footprint 3,158,690,864 B). 229,049 chunks; unique 2,577,878,875 B; referenced 2,672,427,395 B; dedup_saved 94,548,520 B. Blocks: 307 (196 raw = 1,645,010,419 B; 111 zstd = 932,868,456 -> 122,867,417 B); metadata raw 8,919,209 B / comp 6,348,002 B (0.36% of archive). BGZF recipe blocks: demo.bam 2,561 (libdeflate 2,559, exceptions 2), demo_normal 3,194 (3,192, 2), demo_tumor 7,603 (7,601, 2), giab 17,805 (17,805, 0), sup 9,705 (9,705, 0), tier1 2,372 (zlib 2,372, 0), pileup 6,401 (zlib 6,401, 0); zymo gzip recipe 1 block; 3 FASTA recipes. Verification: `corpus verify` OK all 16 members (SHA-256 match; 1,443.25 s real / 2,126.22 s user, max RSS 3,482,058,752 B; peak footprint 3,446,967,368 B); original files' `shasum -a 256` matched archive metadata 16/16. Range extraction matched `dd` slices for chr20.fna, demo.fasta, sup VCF.gz, and CRAM; ONTZ range rejected. demo_tumor uses bam v1 (109,754,801 B) rather than bam2 v4 (93,540,363 B measured earlier) to keep encode time; bam2 would save ~16.2 MB but adds ~22 min encode. BAM header contigs absent from the reference are skipped during ref materialization (demo.bam/demo_normal headers list 195 GRCh38 contigs while demo.fasta has 3 and chr20.fna has 1).
+- **Build variance:** the same 16-member archive has identical members, chunks, blocks, unique
+  bytes and dedup across builds, but compressed block/metadata bytes differ: this section's
+  original 1,774,225,934 B; Wave 4C 1,774,307,106 B `c1a6a390…`; Wave 2H1 1,774,404,688 B
+  `2e0e5fa7…`; final build `2112a80` 1,774,225,934 B `c9351e11…` (same size as the original,
+  different SHA; 229,049 chunks, 307 blocks, unique 2,577,878,875, dedup 94,548,520; create
+  1712.45 s real / 2671.97 s user, RSS 3,109,175,296 B; verify 1700.84 s real / 2437.31 s
+  user, RSS 1,169,358,848 B, OK 16/16). The differences are zstd/metadata
+  encoding/build differences, not content differences. See
+  [BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
 - **Honest losses**: VCF full sidecar 61.6% of container (coarse default); FQZ5 checkpoints
   9.5x container (opt-in); PQT0 table routing ~80x slower encode and higher RSS; streaming
   bench BAM RSS ~1.12 GB and BED/CRAM bench in-memory; Parquet no Blood reader; BGZF recipes use vendored libdeflate 1.27 + zlib (unmatched blocks stored as exceptions; with zlib only, demo.bam's recipe was 69,941,305 B, nearly all blocks exceptions); ONTZ and gzip-recipe members reject
@@ -1011,17 +1045,22 @@ CRAM numbers in this section are superseded by CRAM v2 in §15; BAMZ v3 remains 
   48 + 64 × blocks bytes (10 / 19 / 35 blocks) = 77,103,847 / 155,630,021 / 287,299,511 B.
 - **Results (root CLI, 4T, 8 MiB chunks)**: gm **77,103,847 B** container (5.0144 b/b, 3.199x;
   -5.81% vs FQZ5 81,856,090, -9.37% vs SPRING 85,078,528, -22.00% vs zstd -19, -30.81% vs
-  gzip -9; enc 256.6 s / 0.961 MB/s, RSS 1.29 GB (1,292,320,768 B); dec 230.3 s /
-  1.071 MB/s, RSS 0.91 GB (914,046,976 B); SHA-256 `417e1b94…` match; verify 10/10, info --deep
+  gzip -9; enc 256.6 s / 0.961 MB/s, RSS 1.29 GB (1,292,320,768 B; Wave 4C final build
+  653,377,536 B); dec 230.3 s / 1.071 MB/s, RSS 0.91 GB (914,046,976 B; Wave 4C
+  778,518,528 B); SHA-256 `417e1b94…` match; verify 10/10, info --deep
   3,886 records / 123,012,560 bases); zymo **155,630,021 B** (3.9190 b/b, 4.573x; -7.43% vs
   FQZ5 168,120,059, -15.31% vs CoLoRd 183,765,606, -24.99% vs SPRING 207,489,536, -27.55% vs
   zstd -19, -43.08% vs gzip -9; enc 545.6 s / 1.305 MB/s, RSS
-  3.93 GB (3,925,458,944 B); dec 505.8 s / 1.407 MB/s, RSS 2.34 GB (2,339,258,368 B);
+  3.93 GB (3,925,458,944 B; Wave 4C 1,722,040,320 B); dec 505.8 s / 1.407 MB/s, RSS 2.34 GB
+  (2,339,258,368 B; Wave 4C 1,697,054,720 B);
   SHA-256 `4fb5bda6…` match; verify 19/19); 16S **287,299,511 B** (4.4838 b/b, 3.617x; -5.75%
   vs FQZ5 304,824,907, -7.52% vs CoLoRd 310,677,652, -17.62% vs SPRING 348,765,696, -28.41%
   vs zstd -19, -42.90% vs gzip -9; enc 1049.3 s / 0.990 MB/s, RSS
-  4.42 GB (4,420,730,880 B); dec 934.2 s / 1.112 MB/s, RSS 3.13 GB (3,130,064,896 B); SHA-256
-  `d8ea3349…` match; verify 35/35).
+  4.42 GB (4,420,730,880 B; Wave 4C 2,362,998,784 B); dec 934.2 s / 1.112 MB/s, RSS 3.13 GB
+  (3,130,064,896 B; Wave 4C 2,837,446,656 B); SHA-256
+  `d8ea3349…` match; verify 35/35). Final-build (`2112a80`) re-run peak RSS: gm 748,945,408
+  enc / 636,846,080 dec; zymo 1,723,285,504 enc / 1,548,009,472 dec; 16S 2,041,036,800 enc /
+  2,838,331,392 dec (BENCHMARKS.md#final-build-provenance).
 - **Tests/gates**: `tests/fastq_nn_tests.blood` updated for FQZ9 magic, model filenames, and
   `fqz9` alias; selftest magic check updated to `FQZ9`; full suite 257/257, selftest 33/33;
   `blood check` ok; `blood lint` 0 findings; `blood build -o build/ontzip` ok; `make linux` ok.

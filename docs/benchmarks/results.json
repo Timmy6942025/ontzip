@@ -8414,5 +8414,11 @@
     ],
     "python": "3.14.4",
     "timestamp": "2026-12-27T05:53:15Z"
+  },
+  "provenance": {
+    "status": "historical snapshot",
+    "note": "Generated on an earlier build (Blood v0.0.23, 2026-12-26/27). Current final-build (2112a80) results and provenance table are in docs/BENCHMARKS.md#final-build-provenance.",
+    "final_build": "2112a80",
+    "final_binary_sha256": "0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab"
   }
 }

@@ -1,5 +1,11 @@
 # Wave 2 baselines — ONTZ benchmark harness
 
+> **Historical snapshot (2026-12-26/27, Blood v0.0.23).** Retained for provenance. Current
+> final-build (`2112a80`) results and the provenance table are in
+> [../BENCHMARKS.md#final-build-provenance](../BENCHMARKS.md#final-build-provenance). Wave 2
+> baselines (CoLoRd, SPRING, zstd, gzip, BGZF, CRAM v3.1, VBZ, FLAC) are unchanged; SPRING on
+> `zymo_gut_200k.fastq.gz` remains a documented FAIL (header corruption).
+
 Generated: 2026-12-26 (UTC) by Track E2.
 Machine: macOS arm64 (Apple M4 Pro), 12 cores, 24 GiB RAM, shared with concurrent benchmark runs.
 Raw data: `experiments/bench/results.json` (entries with corpora `fastq_zymo`, `fastq_16s`,

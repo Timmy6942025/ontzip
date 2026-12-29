@@ -1,5 +1,15 @@
 # Wave 4 — competitors, real-world corpora, and independent verification
 
+> **Historical snapshot (2026-12-27).** This competitor/verification report is retained for
+> provenance. Final-build (`2112a80`) results supersede several rows: HG002 POD5 now compresses
+> with legacy zstd 1.5.0 to 449,754,503 B (8M) / 447,939,273 B (64M) with SCM3; BAMZ v4 tumor
+> 93,540,363 B; FQZ9 gm/zymo/16S 77,103,847 / 155,630,021 / 287,299,511 B; VCF3 GIAB
+> 21,033,368 B; CRAM v2 tumor/normal/demo 109,229,271 / 47,818,130 / 39,451,705 B; BEDZ v2 GIAB
+> 10,745,826 B / pileup 7,134,583 B. The three documented FAILs below are stale documentation
+> claims (bam demo 38,859,980 vs 39,582,837 B; FQZ4 64M 82,311,743 vs 85,626,905 B; FQZ6 zymo
+> 15,344,484 vs 15,344,513 B), not codec regressions; the SPRING zymo lossless violation is
+> documented in `wave2_baselines.md`. See [../BENCHMARKS.md#final-build-provenance](../BENCHMARKS.md#final-build-provenance).
+
 Generated: 2026-12-27 (UTC) by the BENCH-COMPETE thread.
 Machine: macOS arm64 (Apple M4 Pro, 12 cores, 24 GiB RAM), shared with concurrent crew benchmark runs
 (loadavg 11–70 during these runs; each entry records `loadavg_start`/`loadavg_end`).
