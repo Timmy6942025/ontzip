@@ -1,9 +1,9 @@
 {
- "generated_at": "2026-12-28T13:50:12Z",
- "bin": "build/ontzip",
+ "generated_at": "2026-12-28T21:22:00Z",
+ "bin": "/Users/Timothy/ontzip-wt/wave2p/build/ontzip",
  "build": {
-  "sha256": "4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2",
-  "size": 8488147
+  "sha256": "0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab",
+  "size": 10143027
  },
  "quick": false,
  "suites": [
@@ -11,22 +11,13 @@
    "suite": "corrupt",
    "rc": 0,
    "counts": {
-    "ok": 14
+    "ok": 15
    },
    "serious": 0,
-   "total": 14
+   "total": 15
   },
   {
    "suite": "fuzz",
-   "rc": 0,
-   "counts": {
-    "ok": 19
-   },
-   "serious": 0,
-   "total": 19
-  },
-  {
-   "suite": "stream",
    "rc": 0,
    "counts": {
     "ok": 20
@@ -35,22 +26,31 @@
    "total": 20
   },
   {
+   "suite": "stream",
+   "rc": 0,
+   "counts": {
+    "ok": 21
+   },
+   "serious": 0,
+   "total": 21
+  },
+  {
    "suite": "cross_version",
    "rc": 0,
    "counts": {
-    "ok": 30
+    "ok": 47
    },
    "serious": 0,
-   "total": 30
+   "total": 47
   },
   {
    "suite": "platform",
    "rc": 0,
    "counts": {
-    "ok": 24
+    "ok": 31
    },
    "serious": 0,
-   "total": 24
+   "total": 31
   },
   {
    "suite": "audit",

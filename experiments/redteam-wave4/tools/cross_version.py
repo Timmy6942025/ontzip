@@ -64,8 +64,11 @@ def main():
         try:
             ref_path = None
             if fx.get("ref_required"):
-                ref_path = os.path.join(tmpdir, "ref.fa")
-                common.write_file(ref_path, formats.bam_ref_fasta(1000))
+                if fx.get("ref_file"):
+                    ref_path = os.path.join(gdir, fx["ref_file"])
+                else:
+                    ref_path = os.path.join(tmpdir, "ref.fa")
+                    common.write_file(ref_path, formats.bam_ref_fasta(1000))
             for th in (1, 4):
                 r = common.decode_entry(cli, entry, container, tmpdir, ref_path=ref_path,
                                         timeout=60, threads=th)

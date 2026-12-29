@@ -73,7 +73,7 @@
         "SCM4"
       ],
       "input_format": "ontr",
-      "notes": "SKAL is decode-only legacy; signal-scm maps to max mode (SCM3 for blocks >= 24 MiB, SEDG below); SCM1 is decode-only legacy"
+      "notes": "SKAL and SCM1 are decode-only legacy; signal-scm maps to max mode (SCM3 for blocks >= 24 MiB, SEDG below); SCM4 planned"
     },
     {
       "id": 2,
@@ -94,7 +94,7 @@
         "FQZR"
       ],
       "input_format": "fastq",
-      "notes": "FQZ2 is decode-only legacy; FQZ9 is codec 12 (FQZ6 archives are not decodable)"
+      "notes": "FQZ2 and FQZ4 v1 are decode-only legacy; FQZ9 is codec 12 (FQZ6 archives are decode-only legacy in codec 12)"
     },
     {
       "id": 3,
@@ -151,7 +151,7 @@
         "VCFR"
       ],
       "input_format": "vcf",
-      "notes": "VCF3 columnar range coder + VCFR fallback; VCF1 archives are not decodable"
+      "notes": "VCF3 columnar range coder + VCFR fallback; legacy VCF1/VCF2 payloads (magic VCF1 v1) are decode-only"
     },
     {
       "id": 7,
@@ -165,7 +165,7 @@
         "BAMZ"
       ],
       "input_format": "bam",
-      "notes": "BAMZ v4 learned quality model + B4 global AUX/dedupe container"
+      "notes": "BAMZ v4 learned quality model + B4 global AUX/dedupe container; BAMZ v2/v3 are decode-only legacy (--ref variants require --ref)"
     },
     {
       "id": 8,
@@ -180,7 +180,7 @@
         "F5Z3"
       ],
       "input_format": "fast5",
-      "notes": "native FAST5 whole-file codec; blocks are STORE chunks of inner F5Z2/F5Z3 stream; sequential"
+      "notes": "native FAST5 whole-file codec; blocks are STORE chunks of inner F5Z2/F5Z3 stream; sequential; --index builds .oidx read index for get-record/get-read"
     },
     {
       "id": 9,
@@ -195,7 +195,7 @@
         "B5Z3"
       ],
       "input_format": "slow5",
-      "notes": "native SLOW5/BLOW5 whole-file codec; blocks are STORE chunks of inner B5Z2/B5Z3 stream; sequential"
+      "notes": "native SLOW5/BLOW5 whole-file codec; blocks are STORE chunks of inner B5Z2/B5Z3 stream; sequential; --index builds .oidx read index for get-record/get-read"
     },
     {
       "id": 10,
@@ -209,7 +209,7 @@
         "BEDZ"
       ],
       "input_format": "bed",
-      "notes": "BEDZ v2 (BED3-BED18; plain or gzip/BGZF input)"
+      "notes": "BEDZ v2 (BED3-BED18; plain or gzip/BGZF input); BEDZ v1 is decode-only legacy"
     },
     {
       "id": 11,
@@ -242,7 +242,17 @@
       ],
       "input_format": "fastq_nn",
       "model": "models/gm_fast2_dim2n_h192_all.bin",
-      "notes": "FQZ9 neural-quality FASTQ archive (160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); requires 4-line FASTQ with lowercase UUID headers, plus line exactly +, quality bytes in model alphabet; sequential; FQZ6 archives are not decodable"
+      "notes": "FQZ9 neural-quality FASTQ archive (160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); v1 sequential default writer; v2 chunked/random-access opt-in writer (--random-access/--chunk-bases/--index) with record/range access; FQZ6 archives are decode-only legacy; requires 4-line FASTQ with lowercase UUID headers, plus line exactly +, quality bytes in model alphabet",
+      "variants": [
+        {
+          "name": "fastq-nn-v2",
+          "alias": "fastq-nn",
+          "extra_args": [
+            "--random-access"
+          ],
+          "notes": "FQZ9 v2 chunked/random-access archive (opt-in writer)"
+        }
+      ]
     },
     {
       "id": 13,
@@ -256,6 +266,7 @@
       "payload_magics": [
         "SF01",
         "SFMD",
+        "SFEB",
         "P5MD",
         "P5SG",
         "P5FB"
@@ -263,7 +274,7 @@
       "input_format": "ontr",
       "file_input": true,
       "model": "src/signal/sf/models/model_fast64.sfm",
-      "notes": "SF neural signal codec; encode requires ONTR or POD5 file path + --model; decode reads embedded model; sequential"
+      "notes": "SF v3 neural signal codec: ONTR SF01 v2 (36-byte header), POD5 P5MD v1/v2 + SFMD v3 + SFEB v1 + P5SG v2/v1 + P5FB v1; SF v2 (SF01 v1, SFMD v2) is decode-only legacy; encode requires ONTR or POD5 file path + --model; decode reads embedded model; sequential"
     }
   ],
   "formats": [

@@ -124,8 +124,9 @@ def check_blood_determinism(cli, base_path, seed, count):
     return True
 
 
-def fuzz_file_level(cli, alias, entry, data, args, tmpdir):
+def fuzz_file_level(cli, alias, entry, data, args, tmpdir, extra_args=None, name=None):
     """Mutate a valid input file and run enc (+ dec if enc succeeds)."""
+    display = name or alias
     counts = {}
     serious = []
     base_path = os.path.join(tmpdir, "base.bin")
@@ -134,14 +135,15 @@ def fuzz_file_level(cli, alias, entry, data, args, tmpdir):
     for i, m in enumerate(muts):
         mutated = apply_mutation(data, m)
         container, err, meta = common.encode_entry(cli, alias, entry, mutated, tmpdir,
-                                                   block_size="1024", timeout=args.timeout)
+                                                   block_size="1024", timeout=args.timeout,
+                                                   extra_args=extra_args)
         if err:
             if err.startswith("enc clean_fail"):
                 counts["clean_fail"] = counts.get("clean_fail", 0) + 1
             else:
                 counts["trap"] = counts.get("trap", 0) + 1
                 serious.append(dict(step="enc", mutation=describe(m), verdict="trap", detail=err))
-                _save_repro(alias, i, m, mutated)
+                _save_repro(display, i, m, mutated)
             continue
         # enc accepted: decode and compare
         r2 = common.decode_entry(cli, entry, container, tmpdir, ref_path=meta.get("ref_path"),
@@ -150,7 +152,7 @@ def fuzz_file_level(cli, alias, entry, data, args, tmpdir):
         if v2 in ("trap", "crash", "timeout"):
             counts[v2] = counts.get(v2, 0) + 1
             serious.append(dict(step="dec", mutation=describe(m), verdict=v2, detail=d2))
-            _save_repro(alias, i, m, mutated)
+            _save_repro(display, i, m, mutated)
         elif v2 == "clean_fail":
             counts["accepted_invalid"] = counts.get("accepted_invalid", 0) + 1
         else:
@@ -165,7 +167,7 @@ def fuzz_file_level(cli, alias, entry, data, args, tmpdir):
                 counts["silent_corruption"] = counts.get("silent_corruption", 0) + 1
                 serious.append(dict(step="roundtrip", mutation=describe(m), verdict="silent_corruption",
                                     detail=f"decoded {len(out)} != {len(expected)}"))
-                _save_repro(alias, i, m, mutated)
+                _save_repro(display, i, m, mutated)
     return counts, serious
 
 
@@ -294,36 +296,46 @@ def main():
                     continue
                 if wanted_codecs and alias not in wanted_codecs:
                     continue
-                targets.append((alias, entry))
+                targets.append(dict(name=alias, alias=alias, entry=entry, extra_args=[]))
                 break
+            for v in common.entry_variants(entry):
+                if not cli.codec_supported(v["alias"]):
+                    continue
+                if wanted_codecs and v["name"] not in wanted_codecs and v["alias"] not in wanted_codecs:
+                    continue
+                targets.append(dict(name=v["name"], alias=v["alias"], entry=entry,
+                                    extra_args=v.get("extra_args") or []))
         for entry in reg["formats"]:
             for alias in entry["cli"]:
                 if not cli.codec_supported(alias):
                     continue
-                if wanted_formats and entry["kind"] not in wanted_formats and alias not in wanted_codecs:
+                if (wanted_codecs or wanted_formats) and alias not in wanted_codecs and entry["kind"] not in wanted_formats:
                     continue
-                targets.append((alias, entry))
+                targets.append(dict(name=alias, alias=alias, entry=entry, extra_args=[]))
                 break
 
-        for alias, entry in targets:
+        for t in targets:
+            name, alias, entry, extra_args = t["name"], t["alias"], t["entry"], t["extra_args"]
             kind = common.entry_kind(entry)
             if kind == "raw":
                 data = b"wave4 fuzz payload " * 16
             else:
                 data, err = formats.generate(kind)
                 if err:
-                    sink.add("fuzz", alias, "generate", "skipped", err)
-                    results.append(dict(alias=alias, status="skip", reason=err))
+                    sink.add("fuzz", name, "generate", "skipped", err)
+                    results.append(dict(alias=name, status="skip", reason=err))
                     continue
             # file-level fuzz
-            counts, serious = fuzz_file_level(cli, alias, entry, data, args, tmpdir)
+            counts, serious = fuzz_file_level(cli, alias, entry, data, args, tmpdir,
+                                              extra_args=extra_args, name=name)
             # payload-level fuzz on a valid container
             container, err, meta = common.encode_entry(cli, alias, entry, data, tmpdir,
-                                                       block_size="1024", timeout=60)
+                                                       block_size="1024", timeout=60,
+                                                       extra_args=extra_args)
             pcounts, pserious = {}, []
             if err is None:
                 codec_id = container[5] if len(container) > 5 else 0
-                pcounts, pserious = fuzz_payload_level(cli, alias, entry, codec_id, container,
+                pcounts, pserious = fuzz_payload_level(cli, name, entry, codec_id, container,
                                                        args, tmpdir)
             else:
                 serious.append(dict(step="enc_valid", verdict="wrong_roundtrip",
@@ -333,11 +345,11 @@ def main():
                 all_counts[k] = all_counts.get(k, 0) + val
             serious += pserious
             for s in serious:
-                sink.add("fuzz", alias, s["step"], s["verdict"], s.get("detail", ""))
+                sink.add("fuzz", name, s["step"], s["verdict"], s.get("detail", ""))
             status = "pass" if not serious else "fail"
-            sink.add("fuzz", alias, "file+payload", "ok" if status == "pass" else "wrong_roundtrip",
+            sink.add("fuzz", name, "file+payload", "ok" if status == "pass" else "wrong_roundtrip",
                      f"file={counts} payload={pcounts} serious={len(serious)}")
-            results.append(dict(alias=alias, codec=entry["name"], status=status,
+            results.append(dict(alias=name, codec=entry["name"], status=status,
                                 input_kind=kind, input_bytes=len(data),
                                 file_counts=counts, payload_counts=pcounts,
                                 serious=serious[:20], serious_total=len(serious)))

@@ -3,7 +3,7 @@
 Runner: `tools/conformance.sh` (wrapper) + `tools/conformance.py` (stdlib-only Python).
 Reference codec / bench template: `experiments/conformance/` (`src/codec.blood`, `src/bench.blood`).
 
-## Final status (Wave 1 + Wave 2 + Wave 2H1b — see `leaderboard.md` for the generated timestamp and build sha256)
+## Final status (Wave 2H2a final build — see `leaderboard.md` for the generated timestamp and build sha256)
 
 ## Legacy payload compatibility suite (Wave 4A)
 
@@ -14,7 +14,7 @@ Reference codec / bench template: `experiments/conformance/` (`src/codec.blood`,
 registry status. It writes `legacy_fixtures.json` and `legacy_fixtures.md` in this directory.
 The Blood test `tests/legacy_compat_tests.blood` runs the same checks through
 `ontzip.platform.api.decode_file` and `registry.compat()`. The shared `results.json` and
-`leaderboard.md` are owned by the Wave 2H1b conformance track and are not modified by this
+`leaderboard.md` are owned by the Wave 2H2a conformance track and are not modified by this
 suite. See [../COMPATIBILITY.md](../COMPATIBILITY.md) for the payload matrix and policy.
 
 `results.json` (schema 2) holds every tested codec on every corpus, with the exact build
@@ -25,85 +25,95 @@ renders the ranked tables per corpus with baselines, the edge-case matrix and re
 commands; if any entry was measured on a different build than the header build, the header
 lists those entries and their sha256.
 
-### Final results (Wave 2H1b, build `4014baef…`, 2026-12-28T14:07:27Z; 122 entries / 62 experiments / 25 corpora, 0 failures)
+### Final results (Wave 2H2a, build `0cbad2c8…`, 2026-12-29T04:47:39Z; 125 entries / 64 experiments / 25 corpora, 0 failures)
 
 Selected rows (full ranked tables, baselines and edge-case matrix in `leaderboard.md`):
 
 | Codec / mode | Corpus | Compressed B | Ratio | bits/unit | Enc MB/s | Dec MB/s | Peak RSS | Edges |
 |---|---|---:|---:|---:|---:|---:|---:|---|
-| `--codec signal-sf` 4t | signal | 55,681,095 | 2.48x | 6.447 b/s | 6.0 | 6.2 | 369.2 MB | 9/9 |
-| `--codec fastq-nn` (FQZ9) 4t | fastq | 77,103,847 | 3.20x | 5.014 b/b | 2.4 | 2.3 | 1.31 GB | 13/13 +2/2 |
-| `--codec fastq-nn` (FQZ9) 4t | fastq_zymo | 155,630,021 | 4.57x | 3.919 b/b | 3.2 | 3.2 | 3.33 GB | 13/13 +2/2 |
-| `--codec fastq-nn` (FQZ9) 4t | fastq_16s | 287,299,511 | 3.62x | 4.484 b/b | 2.5 | 2.4 | 5.40 GB | 13/13 +2/2 |
-| `--codec fastq-cons` (FQZ5) 4t | fastq | 81,856,090 | 3.01x | 5.323 b/b | 3.9 | 3.6 | 1.32 GB | 18/18 |
-| `--codec fastq-cons` (FQZ5) 4t | fastq_zymo | 168,120,059 | 4.23x | 4.233 b/b | 6.0 | 5.3 | 1.21 GB | 18/18 |
-| `--codec fastq-cons` (FQZ5) 4t | fastq_16s | 304,824,907 | 3.41x | 4.757 b/b | 4.6 | 4.2 | 1.33 GB | 18/18 |
-| `--codec signal-sf` 4t | pod5 (plasmid_556) | 502,598,132 | 1.11x vs .pod5 | 6.147 b/s | 2.8 | 3.2 | 3.99 GB | 15/15 |
-| `--codec signal-sf` 4t | pod5_wave1 (chrom_acc_576) | 226,801,532 | 1.08x | 6.417 b/s | 1.6 | 1.7 | 1.78 GB | 15/15 |
-| `--codec pod5` 4t | pod5 (plasmid_556) | 511,722,541 | 1.09x vs .pod5 | 6.258 b/s | 16.2 | 83.7 | 1.83 GB | 15/15 |
-| `--codec pod5` 4t | pod5_wave1 (chrom_acc_576) | 230,175,242 | 1.07x | 6.512 b/s | 13.5 | 90.1 | 617.7 MB | 15/15 |
-| `--codec bam2 --ref` 4t | bam (demo_tumor) | 96,243,396 | 2.16x vs BGZF | 3.430 b/b | 1.4 | 1.4 | 588.8 MB | 17/17 +2/2 |
-| `--codec bam2` 4t | bam (demo_tumor) | 103,968,744 | 2.00x | 3.705 b/b | 1.4 | 1.4 | 804.2 MB | 17/17 |
-| `--codec bam --ref` 4t | bam (demo_tumor) | 109,754,801 | 1.89x | 3.911 b/b | 85.6 | 363.1 | 818.2 MB | 17/17 +2/2 |
-| `--codec bam` 4t | bam (demo_tumor) | 117,063,263 | 1.77x | 4.172 b/b | 21.5 | 629.7 | 1.16 GB | 17/17 |
-| `--codec vcf` 4t | vcf (giab_hg001_happy) | 21,033,368 | 4.86x vs BGZF | 28.730 b/rec | 199.4 | 233.3 | 248.8 MB | 19/19 |
-| `--codec vcf` 4t | vcf_tier1 | 10,472,603 | 2.46x | 1,131.990 b/rec | 13.2 | 563.4 | 642.7 MB | 19/19 |
-| `--codec vcf` 4t | vcf_sup | 20,641,831 | 2.13x | 4,611.798 b/rec | 36.4 | 594.1 | 841.9 MB | 19/19 |
-| `table --mode auto` 4t | table (happy_200k.pqt0) | 2,679,418 | 17.28x vs PQT0 | 107.177 b/row | 4.7 | 51.2 | 192.9 MB | 11/11 |
-| `--codec bed` 4t | bed_giab | 10,745,826 | 15.52x | 14.678 b/line | 191.2 | 258.2 | 482.6 MB | 12/12 |
-| `--codec bed` 4t | bed_pileup | 7,134,583 | 58.52x | 10.898 b/line | 414.4 | 665.6 | 990.9 MB | 12/12 |
-| `--codec cram` 4t | cram | 109,229,271 | 1.90x vs BGZF | 3.892 b/b | 28.1 | 121.2 | 708.3 MB | 17/17 +2/2 |
-| `--codec fast5-sf` 4t | fast5_paf | 92,945,118 | 1.61x | 4.977 b/byte | 1.2 | 4.7 | 925.7 MB | 6/6 |
-| `--codec fast5` 4t | fast5_paf | 93,610,396 | 1.60x | 5.012 b/byte | 2.3 | 56.3 | 941.9 MB | 6/6 |
-| `--codec fast5` 4t | fast5_ssm1 | 55,685 | 4.76x | 1.679 b/byte | 6.1 | 4.9 | 14.1 MB | 6/6 |
-| `--codec slow5` 4t | slow5_test1 | 4,048,238 | 5.01x | 1.597 b/byte | 11.4 | 78.2 | 125.0 MB | 6/6 |
-| `--codec blow5-sf` 4t | blow5_uhr | 644,904,128 | 1.12x | 7.171 b/byte | 0.9 | 2.7 | 2.57 GB | 6/6 |
-| `--codec blow5` 4t | blow5_uhr | 655,761,223 | 1.10x | 7.292 b/byte | 2.0 | 15.5 | 3.18 GB | 6/6 |
-| `--codec blow5-sf` 4t | blow5_paf | 91,909,804 | 1.06x | 7.542 b/byte | 1.0 | 3.3 | 851.5 MB | 6/6 |
-| `--codec blow5` 4t | blow5_paf | 92,604,020 | 1.05x | 7.599 b/byte | 1.5 | 37.1 | 898.1 MB | 6/6 |
-| `--codec fastq --ref` 4t | ref (demo_tumor FASTQ) | 117,395,892 | 4.09x vs raw | 4.241 b/b | 35.1 | 411.9 | 425.3 MB | 16/16 +2/2 |
-| `--codec fastq --ref` 4t | ref_normal | 51,050,705 | 4.02x | 4.311 b/b | 31.4 | 352.3 | 429.1 MB | 16/16 +2/2 |
-| `--codec fastq --ref` 4t | ref_demo | 40,190,961 | 3.31x | 5.309 b/b | 27.9 | 323.0 | 428.1 MB | 16/16 +2/2 |
-| `--codec fastq --ref` 4t | ref_gm | 87,195,811 | 2.83x | 5.671 b/b | 23.6 | 327.7 | 399.3 MB | 16/16 +2/2 |
+| `--codec signal-sf` ss_128 4t | signal | 55,669,815 | 2.48x | 6.445 b/s | 5.3 | 5.5 | 370.3 MB | 9/9 +2/2 |
+| `--codec signal-sf` plasmid_v3 8t | pod5 (plasmid_556) | 498,773,529 | 1.12x vs .pod5 | 6.100 b/s | 0.1 | 0.1 | 2.06 GB | 15/15 +2/2 |
+| `--codec signal-sf` fast64 4t | pod5 (plasmid_556) | 502,486,508 | 1.11x vs .pod5 | 6.145 b/s | 3.1 | 3.9 | 3.99 GB | 15/15 +2/2 |
+| `--codec signal-sf` chrom_128 4t | pod5_wave1 (chrom_acc_576) | 226,750,552 | 1.08x | 6.416 b/s | 2.4 | 2.2 | 1.79 GB | 15/15 +2/2 |
+| `--codec fastq-nn` (FQZ9) 4t | fastq | 77,103,847 | 3.20x | 5.014 b/b | 1.3 | 1.3 | 778.2 MB | 13/13 +2/2 |
+| `--codec fastq-nn` (FQZ9) 4t | fastq_zymo | 155,630,021 | 4.57x | 3.919 b/b | 2.1 | 2.6 | 2.04 GB | 13/13 +2/2 |
+| `--codec fastq-nn` (FQZ9) 4t | fastq_16s | 287,299,511 | 3.62x | 4.484 b/b | 2.2 | 1.7 | 2.84 GB | 13/13 +2/2 |
+| `--codec fastq-nn --random-access` (FQZ9 v2) 4t | fastq | 78,225,912 | 3.15x | 5.087 b/b | 1.8 | 1.8 | 697.4 MB | 13/13 +2/2 |
+| `--codec fastq-cons` (FQZ5) 4t | fastq | 81,856,090 | 3.01x | 5.323 b/b | 2.5 | 3.4 | 1.37 GB | 18/18 |
+| `--codec fastq-cons` (FQZ5) 4t | fastq_zymo | 168,120,059 | 4.23x | 4.233 b/b | 5.9 | 2.6 | 1.06 GB | 18/18 |
+| `--codec fastq-cons` (FQZ5) 4t | fastq_16s | 304,824,907 | 3.41x | 4.757 b/b | 2.6 | 1.7 | 1.08 GB | 18/18 |
+| `--codec pod5` 4t | pod5 (plasmid_556) | 511,722,541 | 1.09x vs .pod5 | 6.258 b/s | 24.8 | 135.3 | 1.91 GB | 15/15 |
+| `--codec pod5` 4t | pod5_wave1 (chrom_acc_576) | 230,175,242 | 1.07x | 6.512 b/s | 22.4 | 155.7 | 617.6 MB | 15/15 |
+| `--codec bam2 --ref` 4t | bam (demo_tumor) | 93,540,363 | 2.22x vs BGZF | 3.333 b/b | 0.6 | 0.6 | 1.03 GB | 17/17 +2/2 |
+| `--codec bam2` 4t | bam (demo_tumor) | 101,054,659 | 2.05x | 3.601 b/b | 0.1 | 0.2 | 1.23 GB | 17/17 |
+| `--codec bam --ref` 4t | bam (demo_tumor) | 109,754,801 | 1.89x | 3.911 b/b | 110.7 | 354.0 | 771.8 MB | 17/17 +2/2 |
+| `--codec bam` 4t | bam (demo_tumor) | 117,063,263 | 1.77x | 4.172 b/b | 26.2 | 569.4 | 1.03 GB | 17/17 |
+| `--codec vcf` 4t | vcf (giab_hg001_happy) | 21,033,368 | 4.86x vs BGZF | 28.730 b/rec | 281.7 | 313.4 | 236.3 MB | 19/19 |
+| `--codec vcf` 4t | vcf_tier1 | 10,472,603 | 2.46x | 1,131.990 b/rec | 13.3 | 476.2 | 560.7 MB | 19/19 |
+| `--codec vcf` 4t | vcf_sup | 20,641,831 | 2.13x | 4,611.798 b/rec | 66.5 | 709.8 | 831.5 MB | 19/19 |
+| `table --mode auto` 4t | table (happy_200k.pqt0) | 2,679,418 | 17.28x vs PQT0 | 107.177 b/row | 4.9 | 58.8 | 156.8 MB | 11/11 |
+| `--codec bed` 4t | bed_giab | 10,745,826 | 15.52x | 14.678 b/line | 95.9 | 137.3 | 481.8 MB | 12/12 |
+| `--codec bed` 4t | bed_pileup | 7,134,583 | 58.52x | 10.898 b/line | 225.7 | 349.4 | 986.1 MB | 12/12 |
+| `--codec cram` 4t | cram | 109,229,271 | 1.90x vs BGZF | 3.892 b/b | 25.8 | 106.7 | 594.4 MB | 17/17 +2/2 |
+| `--codec fast5-sf` 4t | fast5_paf | 92,943,292 | 1.61x | 4.976 b/byte | 1.1 | 4.1 | 605.8 MB | 6/6 |
+| `--codec fast5` 4t | fast5_paf | 93,610,396 | 1.60x | 5.012 b/byte | 1.6 | 44.7 | 504.5 MB | 6/6 |
+| `--codec fast5` 4t | fast5_ssm1 | 55,685 | 4.76x | 1.679 b/byte | 3.8 | 6.5 | 13.8 MB | 6/6 |
+| `--codec slow5` 4t | slow5_test1 | 4,048,238 | 5.01x | 1.597 b/byte | 9.2 | 53.6 | 116.2 MB | 6/6 |
+| `--codec blow5-sf` 4t | blow5_uhr | 644,903,446 | 1.12x | 7.171 b/byte | 1.3 | 4.2 | 1.49 GB | 6/6 |
+| `--codec blow5` 4t | blow5_uhr | 655,761,223 | 1.10x | 7.292 b/byte | 2.5 | 19.3 | 1.30 GB | 6/6 |
+| `--codec blow5-sf` 4t | blow5_paf | 91,908,126 | 1.06x | 7.542 b/byte | 0.9 | 2.9 | 573.0 MB | 6/6 |
+| `--codec blow5` 4t | blow5_paf | 92,604,020 | 1.05x | 7.599 b/byte | 1.7 | 40.8 | 395.4 MB | 6/6 |
+| `--codec fastq --ref` 4t | ref (demo_tumor FASTQ) | 117,395,892 | 4.09x vs raw | 4.241 b/b | 52.1 | 331.6 | 405.7 MB | 16/16 +2/2 |
+| `--codec fastq --ref` 4t | ref_normal | 51,050,705 | 4.02x | 4.311 b/b | 43.1 | 319.1 | 393.6 MB | 16/16 +2/2 |
+| `--codec fastq --ref` 4t | ref_demo | 40,190,961 | 3.31x | 5.309 b/b | 35.0 | 257.3 | 422.4 MB | 16/16 +2/2 |
+| `--codec fastq --ref` 4t | ref_gm | 87,195,811 | 2.83x | 5.671 b/b | 33.6 | 322.4 | 393.7 MB | 16/16 +2/2 |
+| `--codec auto` 4t | pod5_wave1 | 232,393,550 | 1.06x | 6.575 b/s | 70.3 | 161.2 | 585.7 MB | 15/15 |
 
-Notes: 122 entries across 62 experiments and 25 corpora, 0 failures. The
-leaderboard header lists per-entry build provenance: 3 entries were measured on
-the final build `4014baef…` (the three `fastq-nn` FQZ9 entries, rerun in Wave
-2H1b), 12 on `caa7a77b…` (the 12 `ref` entries), 62 on `92c47e20…`, and 45 on
-earlier Wave 1/Wave 2 builds (`03a1caf3…` 18, `23c5cdbe…` 3, `76d9c192…` 5,
-`a3fb584c…` 6, `db0f86ea…` 2, `e60ffde9…` 3, `eac2a34b…` 8). Heavy entries
-(`fastq-cons` 1t/4t, `bam2` 4t/ref 4t) and the Wave 1 experiments were not rerun
-on the final build; their sizes are deterministic and match the earlier builds.
-`--codec auto` on pod5 uses `SIGNAL_MODE_FAST` (525,714,496 B) rather than
-MAX/SCM3 (511,722,541 B). The three `fastq-nn` entries now assert payload magic
-`FQZ9` and the exact FQZ9 container sizes (77,103,847 / 155,630,021 /
-287,299,511 B) as extra checks (`+2/2`).
+Notes: 125 entries across 64 experiments and 25 corpora, 0 failures; every entry
+was measured on the final build `0cbad2c8…` (10,143,027 B, commit `2112a80`), so
+the leaderboard header lists no other-build rows. New in Wave 2H2a:
+`integrated-cli-signal-sf-plasmid-v3-8t` (SF v3 384×3, 498,773,529 B, 6.100 b/s,
+15/15 +2/2), `integrated-cli-fastq-nn-v2-gm-4t` (FQZ9 v2 `--random-access`,
+78,225,912 B, 13/13 +2/2), and the `integrated-cli-auto-4t` `pod5_wave1` entry
+(232,393,550 B). SF v3 adapters assert payload magic `SF01`/`P5MD` and exact
+container sizes (ss 55,669,815 B; plasmid fast64 502,486,508 B; chrom
+226,750,552 B; plasmid v3 498,773,529 B); FQZ9 adapters assert magic `FQZ9` and
+exact sizes (77,103,847 / 155,630,021 / 287,299,511 / 78,225,912 B). `bam2` is
+BAMZ v4 on this build: 101,054,659 B (no ref) / 93,540,363 B (`--ref`, matches
+the documented 8 MiB-block BAMZ v4 result); `bam2` 4t/ref 4t and `fastq-cons`
+1t/4t were rerun on the final build. `--codec auto` on pod5 uses
+`SIGNAL_MODE_FAST` (525,714,496 B) rather than MAX/SCM3 (511,722,541 B).
+Timings were measured on a shared machine with concurrent benchmark load (load
+average up to ~190), so MB/s and RSS are pessimistic; sizes, ratios, round-trips
+and edge cases are deterministic. The 14 skipped experiments are listed in
+`leaderboard.md` (no bench binary / no `encode_into` pair / unknown kind).
 
-### Red team + fuzzers (Wave 2H1b, final build `4014baef…`)
+### Red team + fuzzers (Wave 2H2a, final build `0cbad2c8…`)
 
-`experiments/redteam-wave4/tools/run_wave4.py --bin build/ontzip --suites corrupt,fuzz,stream,cross_version,platform,audit`
-on the final build: **0 serious findings** across all six suites.
+`experiments/redteam-wave4/tools/run_all.sh` on the final build: **0 serious
+findings** across all six suites.
 
 | Suite | total | serious | counts |
 |---|---:|---:|---|
-| corrupt | 14 codecs | 0 | 26,266 cases: 26,248 `clean_fail`, 18 `accepted_invalid` (bam2), 0 trap/crash/timeout/silent_corruption |
-| fuzz | 19 targets | 0 | 1,648 cases (1,152 file + 496 payload), 0 serious |
-| stream | 20 | 0 | 20 ok (18 codecs + large single record + large stream) |
-| cross_version | 30 | 0 | 30/30 golden fixtures (FQZ9 `golden_fastq_nn.ontz`: 364,397 B, 335 blocks, magic `fastq:fqz9`) |
-| platform | 24 | 0 | 24/24 probes |
+| corrupt | 15 codecs | 0 | 27,445 cases: 27,427 `clean_fail`, 18 `accepted_invalid` (bam2), 0 trap/crash/timeout/silent_corruption |
+| fuzz | 20 targets | 0 | 1,768 cases (1,216 file + 552 payload), 0 serious |
+| stream | 21 | 0 | 21 ok (19 codecs + large single record + large stream) |
+| cross_version | 47 | 0 | 47/47 golden fixtures (21 legacy) |
+| platform | 31 | 0 | 31/31 probes |
 | audit | 39 | 0 | 38 ok, 1 info, 0 defects |
 
-Corruption matrix detail (exhaustive for containers ≤ 512 B; header + block header +
-footer + sampled payload otherwise): store 3,892; signal 1,178; fastq 1,179; delta
-3,901; pod5 1,179; bam 1,179; vcf 4,495; bam2 1,178 (1,160 clean + 18 accepted_invalid);
-fast5 1,179; slow5 1,178; bed 2,191; cram 1,179; fastq-nn 1,179; signal-sf 1,179.
-Fuzz detail (64 file-level mutations + 24 payload mutations per codec; pod5/cram/
-fastq-nn payload counts differ): store 64/24, signal 32/32 + 24 payload, fastq 42/22 + 24,
-delta 64/24, pod5 34/30 + 40, bam 25/39 + 24, vcf 62/2 + 24, bam2 27/37 + 24, fast5
-47/17 + 24, slow5 62/2 + 24, bed 64/24, cram 21/43 + 40, fastq-nn 13/51 + 56, signal-sf
-29/35 + 24, fast5-sf 47/17 + 24, slow5-sf 62/2 + 24, blow5 34/30 + 24, blow5-sf 34/30 + 24.
+New in Wave 2H2a: `fastq-nn-v2` variant (corrupt 1,179 `clean_fail`; fuzz 13/51
+file + 56 payload; stream determinism/info/1M block ok, enc RSS 109.9 MB / dec
+RSS 99.6 MB), SF v3 golden fixtures (`golden_signal_sf3` 38,572 B SF01 v2,
+`golden_signal_sf3_pod5` 45,776 B P5MD v2 + SFMD v3 + SFEB v1 + P5SG v2,
+`golden_fastq_nn_v2` 367,483 B FQZ9 v2 2 chunks; `golden_signal_sf` kept as SF
+v2 legacy), 14 Wave 4A legacy fixtures (manifest 47 fixtures, 21 legacy), and
+platform probes `fqz9_v2_random_access`, `fast5_random_access`,
+`slow5_random_access`, `blow5_random_access`, `signal_sf_v3_ontr`,
+`signal_sf_v3_pod5`, `legacy_decode_paths` (16 legacy fixtures). See
+[../REDTEAM_WAVE4.md](../REDTEAM_WAVE4.md) §13.
 
-Wave 1 legacy red-team baseline (not rerun in Wave 2H1): `run_redteam.py --group all`
+Wave 1 legacy red-team baseline (not rerun in Wave 2H2a): `run_redteam.py --group all`
 1,059 ok, 305 clean_fail, 69 accepted_invalid, 0 trap/crash/timeout/silent_corruption/
 wrong_roundtrip; legacy fuzzers 21,885 mutations, 0 serious.
 
@@ -180,23 +190,27 @@ over stdin/stdout.
 ### Adapters
 
 - `integrated-<kind>` — generated Blood harness calling `ontzip.<kind>.codec.encode_into/decode_into`
-  (built from a scratch copy of the root package in `~/.ontzip/work/conformance/integrated/`).
+  (built from a scratch copy of the root package in `~/.ontzip/work/conformance/integrated/`,
+  including `third_party/`; `needs { ... }` signatures are wrapped in `provide { ... } { ... }`).
   The harness supports both failing and non-failing `encode_into`/`decode_into` signatures.
 - `integrated-cli-*` — `build/ontzip` CLI adapters: `signal-scm` 1t/4t, `signal-scm2` 4t,
   `signal-edge/fast/levels/rice/speed/speed-rice` 4t, `fastq` 1t/4t + block sizes
   32M/16M/64M, `fastq-cons` (FQZ5) 1t/4t, `pod5` 1t/4t, `bam` 1t/4t, `bam --ref` 1t/4t,
   `vcf` 1t/4t, `table --mode auto|columnar` 4t, `ref` (`--codec fastq --ref`) 1t/4t,
-  `ref-auto` 4t, `bam2` 4t and `bam2 --ref` 4t (BAMZ v2, codec id 7), `bed` 4t,
+  `ref-auto` 4t, `bam2` 4t and `bam2 --ref` 4t (BAMZ v4, codec id 7), `bed` 4t,
   `cram` 4t (BAM + `--ref`, SAM compared to samtools), `signal-sf` 4t (ss/plasmid/chrom
-  models), `fastq-nn` 4t (FQZ9: built-in gm `gm_fast2_dim2n_h192_all`,
-  `models/zymo_fast2_dim2n_h192_all.bin`, `models/16s_fast2x2_h192_all.bin`; payload
-  magic `FQZ9` + expected-size checks), `fast5`/`fast5-sf` 4t, `slow5` 4t,
+  models) and `signal-sf` plasmid_v3 8t (`model_plasmid_v3.sfm`,
+  `--sf-ad-lr-w 0.000001 --sf-ad-group-mode 1`), `fastq-nn` 4t (FQZ9: built-in gm
+  `gm_fast2_dim2n_h192_all`, `models/zymo_fast2_dim2n_h192_all.bin`,
+  `models/16s_fast2x2_h192_all.bin`) and `fastq-nn --random-access` 4t (FQZ9 v2 gm;
+  payload magic `FQZ9` + expected-size checks), `fast5`/`fast5-sf` 4t, `slow5` 4t,
   `blow5`/`blow5-sf` 4t (paf/uhr models), and `auto` 4t for
-  signal/fastq/pod5/bam/vcf/bed. `fastq-cons` (FQZ5) uses a longer per-adapter timeout
-  (3600 s per process at 1 thread, 2400 s at 4 threads) because consensus encoding on
-  high-coverage corpora is slow; `bam2` uses 2400 s (1t) / 1200 s (4t) because the
-  max-compression tier runs at ~1.0–1.4 MB/s; every other adapter uses the runner
-  `--timeout` (default 600 s).
+  signal/fastq/pod5/bam/vcf/bed. Per-adapter timeouts (raised for shared-machine
+  contention): `fastq-cons` 7200 s (1t) / 5400 s (4t); `bam2` 7200 s; `fastq-nn`
+  5400 s (7200 s for 16S); `signal-sf` 3600–21600 s (plasmid_v3 8t 21600 s;
+  plasmid/chrom 5400 s); `cram` 5400 s; `blow5` 5400 s; `blow5-sf` 2400–7200 s;
+  `fast5`/`fast5-sf`/`slow5` 1800 s; `bed` 1200 s; every other adapter uses the
+  runner `--timeout` (default 600 s).
 - `experiments/*` — bench binaries (stdio-v1), `bench.json`/`conformance.json` manifests,
   or Blood-package harness fallback (`encode_into`/`decode_into`). A binary that ignores
   stdin (e.g. a standalone self-bench program) is skipped with a clear reason instead of

@@ -1,13 +1,17 @@
 # ONTZ Wave 4 — reliability & correctness test plan
 
 Status: Wave 1 deliverable (2026-12-27); Wave 2H1 verification added 2026-12-28;
-Wave 2H1b FQZ9 codec 12 refresh added 2026-12-28.
+Wave 2H1b FQZ9 codec 12 refresh added 2026-12-28; Wave 2H2a final integrated
+verification added 2026-12-28.
 Wave 1 baseline verified on Blood v0.0.25, `build/ontzip` 3,271,315 B sha256
 `e61bf6089e748ae6a92ab0f089e9b2e8fd1f5efa332f4e426919b4890813a1ca`.
 Wave 2H1 verified on the integrated Wave 2 root, `build/ontzip` 8,405,591 B sha256
 `caa7a77bae80554eee2bc11f51a2d17fb0a096dd09353a051da9d9d7a9245cbc` (see §11).
 Wave 2H1b verified on the FQZ9 root, `build/ontzip` 8,488,147 B sha256
 `4014baefe001cd482ebdb832e030818fcf2dd0884c85017a17c9015d73602bd2` (see §12).
+Wave 2H2a verified on the final integrated Wave 4 root (`2112a80`), `build/ontzip`
+10,143,027 B sha256
+`0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab` (see §13).
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 
@@ -825,3 +829,117 @@ header: 12 on `caa7a77b…`, 62 on `92c47e20…`, 45 on earlier builds).
   `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam`, so a temporary real
   `corpora/` directory with those two files (APFS clones) was used for the test
   run and removed afterwards; the symlink was restored.
+
+## 13. Wave 2H2a verification — final integrated build (2026-12-28)
+
+Build: `build/ontzip` 10,143,027 B sha256
+`0cbad2c8451dec32a0b24aaf1b1baa7daa7b72c86b462f60bb5174495915ceab`
+(Blood v0.0.25, macOS arm64). Worktree branch `wave2p` based on `2112a80` (main,
+Wave 4A legacy decode root). The machine was shared with concurrent heavy
+benchmarks, so MB/s values are pessimistic; sizes, hashes and verdicts are
+deterministic.
+
+### 13.1 What changed in the harness
+
+- **SF v3 (codec 13)**: `spec/registry.json` notes describe SF01 v2 (36-byte
+  header), P5MD v1/v2 + SFMD v3 + SFEB v1 + P5SG v2/v1 + P5FB v1, and SF v2
+  (SF01 v1, SFMD v2) as decode-only legacy; `SFEB` added to codec 13
+  `payload_magics`. `src/spec.blood`, `src/main.blood` and `tools/ref.py` add
+  the `signal:sfeb` payload magic (Blood tests 12/12, `ref.py` self-test ok).
+- **FQZ9 v2 (codec 12)**: registry codec 12 gains a `variants` entry
+  `fastq-nn-v2` (alias `fastq-nn`, `extra_args: ["--random-access"]`).
+  `tools/common.py` (`entry_variants`), `corrupt.py`, `fuzz_wave4.py` and
+  `stream_test.py` run the variant as its own target; `fuzz_wave4.py` also fixes
+  the `--codecs`/`--formats` filter.
+- **Golden fixtures (`tools/gen_golden.py`)**: existing fixtures are preserved
+  unless `--force`; `golden_signal_sf` stays as the SF v2 legacy fixture
+  (`legacy=True`, `payload_version=1`). New fixtures captured on the final
+  build: `golden_signal_sf3.ontz` (38,572 B, SF01 v2, raw 188 B),
+  `golden_signal_sf3_pod5.ontz` (45,776 B, P5MD v2 + SFMD v3 + SFEB v1 +
+  P5SG v2, raw 16,456 B), `golden_fastq_nn_v2.ontz` (367,483 B, FQZ9 v2
+  `--random-access --chunk-bases 1024`, 2 chunks, raw 4,512 B). The 14 Wave 4A
+  legacy fixtures (`fqz2`, `fqz4v1`, `fqz6`, `vcf1`, `vcf2`, `bedz1`,
+  `bedz1_18`, `bamz2`, `bamz3`, `bamz2_ref`, `bamz3_ref`, `sf2`, `sf2_pod5`,
+  `sf2_pod5_fb`) plus `legacy_ref.fa` were copied from `tests/fixtures/legacy/`;
+  `cross_version.py` supports `ref_file`. Manifest: 47 fixtures (21 legacy).
+- **Platform probes (`tools/platform_test.py`)**: `probe_random_access`
+  (`fqz9_v2_random_access`, `fast5_random_access`, `slow5_random_access`,
+  `blow5_random_access`), `probe_sf_v3` (`signal_sf_v3_ontr`,
+  `signal_sf_v3_pod5`), `probe_legacy_decode` (`legacy_decode_paths`, 16 legacy
+  fixtures) — 24 → 31 probes.
+
+### 13.2 Red-team suites (full, not quick)
+
+Command:
+```sh
+experiments/redteam-wave4/tools/run_all.sh
+```
+(Blood oracle gates: `blood check` ok, `blood lint` 0 findings, `blood test`
+12/12, `blood build -o build/redteam-wave4`, `selftest` 5/5; then
+`run_wave4.py --bin build/ontzip`.)
+
+| Suite | total | serious | counts |
+|---|---:|---:|---|
+| corrupt | 15 codecs | 0 | 27,445 cases: 27,427 `clean_fail`, 18 `accepted_invalid` (bam2), 0 trap/crash/timeout/silent_corruption |
+| fuzz | 20 targets | 0 | 1,768 cases (1,216 file + 552 payload), 0 serious |
+| stream | 21 | 0 | 21 ok (19 codecs + large single record + large stream) |
+| cross_version | 47 | 0 | 47/47 golden fixtures (21 legacy) |
+| platform | 31 | 0 | 31/31 probes |
+| audit | 39 | 0 | 38 ok, 1 info, 0 defects |
+
+`serious_total=0`. New-target detail:
+
+- corrupt fastq-nn-v2: 1,179 `clean_fail` (FQZ9 v2 container, 0 oracle
+  mismatches).
+- fuzz fastq-nn-v2: file 13 `accepted_invalid` + 51 `clean_fail`, payload 56
+  `clean_fail`, 0 serious.
+- stream fastq-nn-v2: determinism ok, info ok, 1M block size ok (1 block),
+  enc RSS 109.9 MB / dec RSS 99.6 MB (limit 1024 MB), enc 1.79 s / dec 1.65 s.
+- cross_version new fixtures: `golden_signal_sf3` (SF01 v2, 1 block, raw
+  188 B), `golden_signal_sf3_pod5` (P5MD v2 + SFMD v3 + SFEB v1 + P5SG v2,
+  4 blocks, raw 16,456 B), `golden_fastq_nn_v2` (FQZ9 v2, 338 blocks, raw
+  4,512 B), `golden_signal_sf` (SF v2 legacy, SF01 v1, raw 188 B); all decode
+  at 1T and 4T to the recorded raw SHA-256. The 14 legacy fixtures decode
+  byte-exactly (with `--ref` for the `_ref` variants).
+- platform: `fqz9_v2_random_access` (sidecar `.oidx` version 2, 4 records,
+  `get-record`/`get-read` 180 B, full decode), `fast5_random_access` (2
+  records), `slow5_random_access` (2 records), `blow5_random_access` (sidecar
+  version 2, 2 records, `get-record` 83 B), `signal_sf_v3_ontr` (SF01 v2),
+  `signal_sf_v3_pod5` (blocks P5MD 2, SFMD 3, SFEB 1, P5SG 2; verify ok),
+  `legacy_decode_paths` (16 legacy fixtures, 0 bad).
+- `results/audit_probe.json` + `audit_probe.log` refreshed on the final build
+  (38 ok, 1 info, 0 defects).
+
+### 13.3 Conformance + legacy (final build)
+
+- `tools/conformance.py`: harness copy now includes `third_party/` (needed by
+  the integrated-signal/integrated-fastq harnesses); `build_blood_harness`
+  parses `needs { ... }` and wraps calls in `provide { ... } { ... }`; SF v3
+  adapters assert payload magic `SF01`/`P5MD` and exact sizes (ss 55,669,815 B;
+  plasmid fast64 502,486,508 B; chrom 226,750,552 B; plasmid v3 498,773,529 B);
+  new `integrated-cli-signal-sf-plasmid-v3-8t` (model_plasmid_v3.sfm,
+  `--sf-ad-lr-w 0.000001 --sf-ad-group-mode 1 --threads 8`) and
+  `integrated-cli-fastq-nn-v2-gm-4t` (`--codec fastq-nn --random-access
+  --threads 4`, expected 78,225,912 B, magic `FQZ9`); heavy timeouts raised for
+  shared-machine contention.
+- `docs/conformance/results.json` + `leaderboard.md` refreshed on the final
+  build (see `docs/conformance/README.md`).
+- `tools/legacy_conformance.py`: 48 passed, 0 failed (13 legacy, 35 current);
+  `docs/conformance/legacy_fixtures.{json,md}` refreshed with the final build
+  sha256.
+
+### 13.4 Gates
+
+- Root: `blood check` ok, `blood lint` 0 findings, `blood test` 263/263,
+  `blood build -o build/ontzip` (10,143,027 B sha256 `0cbad2c8…`, identical to
+  the binary used for the conformance and red-team runs), `./build/ontzip
+  selftest` 34/34, `make linux` static x86-64 ELF `build/ontzip-linux`
+  10,252,136 B sha256
+  `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`.
+- `experiments/redteam-wave4`: `blood check`, `blood lint` (0 findings),
+  `blood test` (12/12), `blood build -o build/redteam-wave4`, `selftest` (5/5),
+  `python3 tools/ref.py` ok.
+- Note: root gates were run with the `corpora` symlink temporarily moved aside
+  (Blood refuses symlinks in the package root) and a temporary real `corpora/`
+  directory with hardlinks to `chrom_acc_576.pod5` and `wave2/demo.bam` for
+  `blood test`; the symlink was restored afterwards.

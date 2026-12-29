@@ -28,8 +28,9 @@ import ref
 BLOOD = common.BLOOD_BIN
 
 
-def encode_container(cli, alias, entry, data, tmpdir, block_size="1024"):
-    return common.encode_entry(cli, alias, entry, data, tmpdir, block_size=block_size, timeout=120)
+def encode_container(cli, alias, entry, data, tmpdir, block_size="1024", extra_args=None):
+    return common.encode_entry(cli, alias, entry, data, tmpdir, block_size=block_size,
+                               timeout=120, extra_args=extra_args)
 
 
 def decode_stdin(cli, entry, container, tmpdir, ref_path=None, timeout=20):
@@ -83,32 +84,35 @@ def run_case(cli, entry, container, raw, mutated, kind, off, bit=None, tmpdir=No
     return v, d
 
 
-def test_codec(cli, alias, entry, args):
+def test_codec(cli, alias, entry, args, extra_args=None, name=None):
+    display = name or alias
     kind = common.entry_kind(entry)
     if kind == "raw":
         data = b"redteam-wave4 corruption matrix payload " * 8
     else:
         data, err = formats.generate(kind)
         if err:
-            return dict(alias=alias, codec=entry["name"], status="skip", reason=err)
+            return dict(alias=display, codec=entry["name"], status="skip", reason=err)
     tmpdir = common.tmpdir("rt4-corrupt-")
     try:
-        container, err, meta = encode_container(cli, alias, entry, data, tmpdir)
+        container, err, meta = encode_container(cli, alias, entry, data, tmpdir,
+                                                extra_args=extra_args)
         if err:
-            return dict(alias=alias, codec=entry["name"], status="fail", reason=err)
+            return dict(alias=display, codec=entry["name"], status="fail", reason=err)
         expected = data
         if entry.get("decode_output") == "sam":
             sam = common.expected_sam_for_bam(meta["input_path"], meta["ref_path"])
             if sam is None:
-                return dict(alias=alias, codec=entry["name"], status="skip",
+                return dict(alias=display, codec=entry["name"], status="skip",
                             reason="samtools unavailable for CRAM SAM reference")
             expected = sam
         try:
             parsed = ref.parse_container(container)
         except Exception as e:
-            return dict(alias=alias, codec=entry["name"], status="fail",
+            return dict(alias=display, codec=entry["name"], status="fail",
                         reason=f"reference parser rejects encoder output: {e}")
-        return _test_codec_body(cli, alias, entry, args, data, expected, container, parsed, tmpdir, meta)
+        return _test_codec_body(cli, display, entry, args, data, expected, container, parsed,
+                                tmpdir, meta)
     finally:
         common.cleanup(tmpdir)
 
@@ -199,15 +203,8 @@ def main():
     sink = common.Sink(verbose=args.verbose)
     wanted = [x.strip() for x in args.codecs.split(",") if x.strip()]
     results = []
-    for entry in reg["codecs"]:
-        aliases = [a for a in entry["cli"] if cli.codec_supported(a)]
-        if wanted:
-            aliases = [a for a in aliases if a in wanted]
-        if not aliases:
-            continue
-        # test the primary alias (first supported) to keep the matrix bounded
-        alias = aliases[0]
-        res = test_codec(cli, alias, entry, args)
+
+    def report(res, alias):
         results.append(res)
         if res["status"] == "skip":
             sink.add("corrupt", alias, "encode", "skipped", res["reason"])
@@ -222,6 +219,24 @@ def main():
                      f"oracle_valid={res['oracle_valid']} oracle_mismatch={res['oracle_mismatch']}",
                      counts=res["counts"])
         print(f"corrupt {alias}: {res['status']} {res.get('counts', res.get('reason', ''))}")
+
+    for entry in reg["codecs"]:
+        aliases = [a for a in entry["cli"] if cli.codec_supported(a)]
+        variants = common.entry_variants(entry)
+        if wanted:
+            aliases = [a for a in aliases if a in wanted]
+            variants = [v for v in variants if v["name"] in wanted or v["alias"] in wanted]
+        if not aliases and not variants:
+            continue
+        # test the primary alias (first supported) to keep the matrix bounded
+        if aliases:
+            alias = aliases[0]
+            report(test_codec(cli, alias, entry, args), alias)
+        for v in variants:
+            if not cli.codec_supported(v["alias"]):
+                continue
+            report(test_codec(cli, v["alias"], entry, args,
+                              extra_args=v.get("extra_args"), name=v["name"]), v["name"])
 
     out = dict(bin=args.bin, summary=sink.summary(), results=results)
     common.write_json(args.out, out)

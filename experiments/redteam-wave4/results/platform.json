@@ -1,11 +1,11 @@
 {
- "bin": "build/ontzip",
+ "bin": "/Users/Timothy/ontzip-wt/wave2p/build/ontzip",
  "summary": {
   "counts": {
-   "ok": 24
+   "ok": 31
   },
   "serious": 0,
-  "total": 24
+  "total": 31
  },
  "results": [
   {
@@ -97,6 +97,41 @@
    "feature": "signal_sf_pod5_stdin",
    "status": "pass",
    "detail": "pod5 sf enc=ok verify=0 stdin_dec=0"
+  },
+  {
+   "feature": "fqz9_v2_random_access",
+   "status": "pass",
+   "detail": "enc=ok sidecar=True version=2 records=4 get-record=0/180B get-read=0/180B full_dec=0"
+  },
+  {
+   "feature": "fast5_random_access",
+   "status": "pass",
+   "detail": "enc=ok sidecar=True records=2 full_dec=0"
+  },
+  {
+   "feature": "slow5_random_access",
+   "status": "pass",
+   "detail": "enc=ok sidecar=True records=2 full_dec=0"
+  },
+  {
+   "feature": "blow5_random_access",
+   "status": "pass",
+   "detail": "enc=ok sidecar=True version=2 records=2 get-record=0/83B full_dec=0"
+  },
+  {
+   "feature": "signal_sf_v3_ontr",
+   "status": "pass",
+   "detail": "ontr enc=ok SF01 v2 dec=0"
+  },
+  {
+   "feature": "signal_sf_v3_pod5",
+   "status": "pass",
+   "detail": "pod5 enc=ok blocks=[('P5MD', 2), ('SFMD', 3), ('SFEB', 1), ('P5SG', 2)] dec=0 verify=0"
+  },
+  {
+   "feature": "legacy_decode_paths",
+   "status": "pass",
+   "detail": "16 legacy fixtures, bad=[]"
   },
   {
    "feature": "info_text",

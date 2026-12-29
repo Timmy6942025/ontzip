@@ -1,11 +1,11 @@
 {
- "bin": "build/ontzip",
+ "bin": "/Users/Timothy/ontzip-wt/wave2p/build/ontzip",
  "summary": {
   "counts": {
-   "ok": 14
+   "ok": 15
   },
   "serious": 0,
-  "total": 14
+  "total": 15
  },
  "results": [
   {
@@ -218,10 +218,26 @@
    "serious_total": 0
   },
   {
+   "alias": "fastq-nn-v2",
+   "codec": "fastq-nn",
+   "status": "pass",
+   "container_bytes": 364476,
+   "raw_bytes": 720,
+   "blocks": 335,
+   "payload_magic": "fastq:fqz9",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 1179
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
    "alias": "signal-sf",
    "codec": "signal-sf",
    "status": "pass",
-   "container_bytes": 37998,
+   "container_bytes": 38572,
    "raw_bytes": 188,
    "blocks": 1,
    "payload_magic": "signal:sf01",

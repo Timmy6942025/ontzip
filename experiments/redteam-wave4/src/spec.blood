@@ -220,6 +220,8 @@ pub fn payload_magic_name(m: [u8; 4]) -> str {
         "signal:sf01"
     } else if eq4(m, b"SFMD") {
         "signal:sfmd"
+    } else if eq4(m, b"SFEB") {
+        "signal:sfeb"
     } else if eq4(m, b"CRAM") {
         "cram:cram"
     } else {
@@ -467,6 +469,7 @@ test "payload magic registry" {
     assert payload_magic_name(b"B5Z3") == "slow5:b5z3"
     assert payload_magic_name(b"SF01") == "signal:sf01"
     assert payload_magic_name(b"SFMD") == "signal:sfmd"
+    assert payload_magic_name(b"SFEB") == "signal:sfeb"
     assert payload_magic_name(b"CRAM") == "cram:cram"
     assert payload_magic_name(b"BAMZ") == "bam:bamz"
     assert payload_magic_name(b"ZZZZ") == "unknown"

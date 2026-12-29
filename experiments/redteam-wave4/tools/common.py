@@ -219,6 +219,10 @@ def entry_kind(entry: dict) -> str:
     return entry.get("input_format") or entry.get("kind") or "raw"
 
 
+def entry_variants(entry: dict) -> list[dict]:
+    return list(entry.get("variants") or [])
+
+
 def entry_model(entry: dict):
     m = entry.get("model")
     if m and not os.path.isabs(m):

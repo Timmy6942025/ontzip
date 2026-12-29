@@ -205,7 +205,8 @@ def rss_mb(r):
     return round((r["rss_bytes"] or 0) / 1e6, 1) if r.get("rss_bytes") else None
 
 
-def test_codec(cli, alias, entry, args, cache):
+def test_codec(cli, alias, entry, args, cache, extra_args=None, name=None):
+    display = name or alias
     kind = common.entry_kind(entry)
     # per-codec target size
     target = args.size_bytes
@@ -226,15 +227,15 @@ def test_codec(cli, alias, entry, args, cache):
         cache[cache_key] = make_input(kind, target)
     data, err = cache[cache_key]
     if err:
-        return dict(alias=alias, status="skip", reason=err)
-    res = dict(alias=alias, codec=entry["name"], input_kind=kind, input_bytes=len(data),
+        return dict(alias=display, status="skip", reason=err)
+    res = dict(alias=display, codec=entry["name"], input_kind=kind, input_bytes=len(data),
                checks={}, serious=[])
     serious = res["serious"]
 
     def fail(step, verdict, detail):
         serious.append(dict(step=step, verdict=verdict, detail=detail))
 
-    tmpdir = os.path.join(args.tmpdir, alias.replace("-", "_"))
+    tmpdir = os.path.join(args.tmpdir, display.replace("-", "_"))
     os.makedirs(tmpdir, exist_ok=True)
     expected = data
     ref_path = None
@@ -250,7 +251,8 @@ def test_codec(cli, alias, entry, args, cache):
 
     def enc(bs, th, measure=False):
         return common.encode_entry(cli, alias, entry, data, tmpdir, block_size=bs,
-                                   threads=th, timeout=args.timeout, measure_rss=measure)
+                                   threads=th, timeout=args.timeout, measure_rss=measure,
+                                   extra_args=extra_args)
 
     def dec(container, th, measure=False):
         return common.decode_entry(cli, entry, container, tmpdir, ref_path=ref_path,
@@ -311,7 +313,7 @@ def test_codec(cli, alias, entry, args, cache):
     res["checks"]["determinism"] = "ok" if not any(
         s["step"] in ("determinism", "dec_determinism") for s in serious) else "fail"
     # info stability (same container -> identical info output)
-    cpath = os.path.join(args.tmpdir, alias.replace("-", "_") + ".ontz")
+    cpath = os.path.join(args.tmpdir, display.replace("-", "_") + ".ontz")
     common.write_file(cpath, container)
     i1 = cli.run(["info", cpath], timeout=args.timeout)
     i2 = cli.run(["info", cpath], timeout=args.timeout)
@@ -520,14 +522,7 @@ def main():
     cache = {}
     results = []
     args.tmpdir = common.tmpdir("rt4-stream-")
-    for entry in reg["codecs"]:
-        aliases = [a for a in entry["cli"] if cli.codec_supported(a)]
-        if wanted:
-            aliases = [a for a in aliases if a in wanted]
-        if not aliases:
-            continue
-        alias = aliases[0]
-        res = test_codec(cli, alias, entry, args, cache)
+    def report(res, alias):
         results.append(res)
         if res["status"] == "skip":
             sink.add("stream", alias, "input", "skipped", res["reason"])
@@ -541,6 +536,21 @@ def main():
                      f"bs={res.get('checks', {}).get('block_sizes')}")
         print(f"stream {alias}: {res['status']} {res.get('checks', {}).get('stream', res.get('reason', ''))}")
 
+    for entry in reg["codecs"]:
+        aliases = [a for a in entry["cli"] if cli.codec_supported(a)]
+        variants = common.entry_variants(entry)
+        if wanted:
+            aliases = [a for a in aliases if a in wanted]
+            variants = [v for v in variants if v["name"] in wanted or v["alias"] in wanted]
+        if aliases:
+            alias = aliases[0]
+            report(test_codec(cli, alias, entry, args, cache), alias)
+        for v in variants:
+            if not cli.codec_supported(v["alias"]):
+                continue
+            report(test_codec(cli, v["alias"], entry, args, cache,
+                              extra_args=v.get("extra_args"), name=v["name"]), v["name"])
+
     # planned format codecs (when they land)
     for entry in reg["formats"]:
         aliases = [a for a in entry["cli"] if cli.codec_supported(a)]
@@ -549,18 +559,7 @@ def main():
         if not aliases:
             continue
         alias = aliases[0]
-        res = test_codec(cli, alias, entry, args, cache)
-        results.append(res)
-        if res["status"] == "skip":
-            sink.add("stream", alias, "input", "skipped", res["reason"])
-        else:
-            for s in res.get("serious", []):
-                sink.add("stream", alias, s["step"], s["verdict"], s.get("detail", ""))
-            sink.add("stream", alias, "suite",
-                     "ok" if res["status"] == "pass" else "wrong_roundtrip",
-                     f"in={res.get('input_bytes')}B blocks={res.get('blocks')} "
-                     f"stream={res.get('checks', {}).get('stream')}")
-        print(f"stream {alias}: {res['status']} {res.get('checks', {}).get('stream', res.get('reason', ''))}")
+        report(test_codec(cli, alias, entry, args, cache), alias)
 
     large = test_large_single_record(cli, args)
     for s in large.get("serious", []):

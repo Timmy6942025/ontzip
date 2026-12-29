@@ -214,7 +214,8 @@ PAYLOAD_MAGICS = {
     b"VCF3": "vcf:vcf3", b"BEDZ": "bed:bedz",
     b"F5Z2": "fast5:f5z2", b"F5Z3": "fast5:f5z3",
     b"B5Z2": "slow5:b5z2", b"B5Z3": "slow5:b5z3",
-    b"SF01": "signal:sf01", b"SFMD": "signal:sfmd", b"CRAM": "cram:cram",
+    b"SF01": "signal:sf01", b"SFMD": "signal:sfmd", b"SFEB": "signal:sfeb",
+    b"CRAM": "cram:cram",
 }
 
 def payload_magic_name(m: bytes) -> str:
@@ -468,5 +469,7 @@ if __name__ == "__main__":
     assert payload_magic_name(b"VCF3") == "vcf:vcf3"
     assert payload_magic_name(b"BEDZ") == "bed:bedz"
     assert payload_magic_name(b"SF01") == "signal:sf01"
+    assert payload_magic_name(b"SFMD") == "signal:sfmd"
+    assert payload_magic_name(b"SFEB") == "signal:sfeb"
     assert payload_magic_name(b"CRAM") == "cram:cram"
     print("ref self-test ok")

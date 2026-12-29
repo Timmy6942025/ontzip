@@ -1,13 +1,13 @@
 {
- "bin": "build/ontzip",
+ "bin": "/Users/Timothy/ontzip-wt/wave2p/build/ontzip",
  "seed": 20261227,
  "random": 64,
  "summary": {
   "counts": {
-   "ok": 19
+   "ok": 20
   },
   "serious": 0,
-  "total": 19
+  "total": 20
  },
  "results": [
   {
@@ -201,6 +201,22 @@
   },
   {
    "alias": "fastq-nn",
+   "codec": "fastq-nn",
+   "status": "pass",
+   "input_kind": "fastq_nn",
+   "input_bytes": 720,
+   "file_counts": {
+    "accepted_invalid": 13,
+    "clean_fail": 51
+   },
+   "payload_counts": {
+    "clean_fail": 56
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "fastq-nn-v2",
    "codec": "fastq-nn",
    "status": "pass",
    "input_kind": "fastq_nn",

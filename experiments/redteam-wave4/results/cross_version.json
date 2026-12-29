@@ -1,12 +1,12 @@
 {
- "bin": "build/ontzip",
- "manifest": "/Users/Timothy/ontzip-wt/wave2l/experiments/redteam-wave4/golden/manifest.json",
+ "bin": "/Users/Timothy/ontzip-wt/wave2p/build/ontzip",
+ "manifest": "/Users/Timothy/ontzip-wt/wave2p/experiments/redteam-wave4/golden/manifest.json",
  "summary": {
   "counts": {
-   "ok": 30
+   "ok": 47
   },
   "serious": 0,
-  "total": 30
+  "total": 47
  },
  "results": [
   {
@@ -166,18 +166,6 @@
    "serious": []
   },
   {
-   "name": "golden_signal_sf",
-   "status": "pass",
-   "codec_alias": "signal-sf",
-   "codec_id": 13,
-   "payload_magic": "signal:sf01",
-   "legacy": false,
-   "stream_mode": false,
-   "blocks": 1,
-   "raw_bytes": 188,
-   "serious": []
-  },
-  {
    "name": "golden_fast5_sf",
    "status": "pass",
    "codec_alias": "fast5-sf",
@@ -223,6 +211,222 @@
    "stream_mode": false,
    "blocks": 1,
    "raw_bytes": 492,
+   "serious": []
+  },
+  {
+   "name": "golden_signal_sf",
+   "status": "pass",
+   "codec_alias": "signal-sf",
+   "codec_id": 13,
+   "payload_magic": "signal:sf01",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 188,
+   "serious": []
+  },
+  {
+   "name": "golden_signal_sf3",
+   "status": "pass",
+   "codec_alias": "signal-sf",
+   "codec_id": 13,
+   "payload_magic": "signal:sf01",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 188,
+   "serious": []
+  },
+  {
+   "name": "golden_signal_sf3_pod5",
+   "status": "pass",
+   "codec_alias": "signal-sf",
+   "codec_id": 13,
+   "payload_magic": "pod5:meta",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 4,
+   "raw_bytes": 16456,
+   "serious": []
+  },
+  {
+   "name": "golden_fastq_nn_v2",
+   "status": "pass",
+   "codec_alias": "fastq-nn",
+   "codec_id": 12,
+   "payload_magic": "fastq:fqz9",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 338,
+   "raw_bytes": 4512,
+   "serious": []
+  },
+  {
+   "name": "legacy_fqz2",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 2,
+   "payload_magic": "fastq:fqz2-legacy",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 774,
+   "serious": []
+  },
+  {
+   "name": "legacy_fqz4v1",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 2,
+   "payload_magic": "fastq:fqz4",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 774,
+   "serious": []
+  },
+  {
+   "name": "legacy_fqz6",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 12,
+   "payload_magic": "fastq:fqz6",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 305,
+   "serious": []
+  },
+  {
+   "name": "legacy_vcf1",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 6,
+   "payload_magic": "vcf:vcf1",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 4012,
+   "serious": []
+  },
+  {
+   "name": "legacy_vcf2",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 6,
+   "payload_magic": "vcf:vcf1",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 4012,
+   "serious": []
+  },
+  {
+   "name": "legacy_bedz1",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 10,
+   "payload_magic": "bed:bedz",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 3480,
+   "serious": []
+  },
+  {
+   "name": "legacy_bedz1_18",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 10,
+   "payload_magic": "bed:bedz",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 4193,
+   "serious": []
+  },
+  {
+   "name": "legacy_bamz2",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 7,
+   "payload_magic": "bam:bamz",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 1339,
+   "serious": []
+  },
+  {
+   "name": "legacy_bamz3",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 7,
+   "payload_magic": "bam:bamz",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 1339,
+   "serious": []
+  },
+  {
+   "name": "legacy_bamz2_ref",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 7,
+   "payload_magic": "bam:bamz",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 1339,
+   "serious": []
+  },
+  {
+   "name": "legacy_bamz3_ref",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 7,
+   "payload_magic": "bam:bamz",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 1339,
+   "serious": []
+  },
+  {
+   "name": "legacy_sf2",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 13,
+   "payload_magic": "signal:sf01",
+   "legacy": true,
+   "stream_mode": false,
+   "blocks": 1,
+   "raw_bytes": 5578,
+   "serious": []
+  },
+  {
+   "name": "legacy_sf2_pod5",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 13,
+   "payload_magic": "pod5:meta",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 3,
+   "raw_bytes": 15008,
+   "serious": []
+  },
+  {
+   "name": "legacy_sf2_pod5_fb",
+   "status": "pass",
+   "codec_alias": "legacy",
+   "codec_id": 13,
+   "payload_magic": "pod5:meta",
+   "legacy": false,
+   "stream_mode": false,
+   "blocks": 4,
+   "raw_bytes": 14672,
    "serious": []
   },
   {

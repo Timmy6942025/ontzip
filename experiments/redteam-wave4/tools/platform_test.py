@@ -458,6 +458,228 @@ def probe_platform_v2(cli, raw, good_path, tmpdir, sink):
 
     return results
 
+def probe_random_access(cli, tmpdir, sink):
+    """Wave 4B random access: FQZ9 v2, FAST5, SLOW5, BLOW5 get-record/get-read."""
+    results = []
+
+    def record(feature, ok, detail):
+        sink.add("platform", feature, "suite", "ok" if ok else "wrong_roundtrip", detail)
+        results.append(dict(feature=feature, status="pass" if ok else "fail", detail=detail))
+
+    # ---- FQZ9 v2 chunked archive + sidecar + get-record/get-read
+    fq = formats.fastq_nn_bytes(4, 64, seed=1)
+    fq_lines = fq.split(b"\n")
+    fq_recs = [b"\n".join(fq_lines[i * 4:(i + 1) * 4]) + b"\n" for i in range(4)]
+    fq_in = os.path.join(tmpdir, "ra.fastq")
+    fq_c = os.path.join(tmpdir, "ra_fq.ontz")
+    common.write_file(fq_in, fq)
+    r = cli.run(["enc", "--codec", "fastq-nn", "--random-access", "--index",
+                 "--threads", "2", fq_in, fq_c], timeout=60)
+    v, d = common.classify(r)
+    ok = v == "ok" and os.path.exists(fq_c + ".oidx")
+    detail = f"enc={v} sidecar={os.path.exists(fq_c + '.oidx')}"
+    if ok:
+        rs = cli.run(["index", "show", fq_c + ".oidx", "--json"], timeout=20)
+        try:
+            j = json.loads(rs["stdout"].decode())
+            ok = j.get("version") == 2 and j.get("format") == "fastq" and j.get("n_records") == 4
+            detail += f" version={j.get('version')} records={j.get('n_records')}"
+        except Exception as e:
+            ok = False
+            detail += f" index json: {e}"
+        rr = cli.run(["get-record", fq_c, "1", "-"], timeout=20)
+        ok = ok and rr["rc"] == 0 and rr["stdout"] == fq_recs[1]
+        detail += f" get-record={rr['rc']}/{len(rr['stdout'])}B"
+        rd = cli.run(["get-read", fq_c, "00000000-0000-0000-0000-000000000002", "-"], timeout=20)
+        ok = ok and rd["rc"] == 0 and rd["stdout"] == fq_recs[1]
+        detail += f" get-read={rd['rc']}/{len(rd['stdout'])}B"
+        rf = cli.run(["dec", "--threads", "2", fq_c, "-"], timeout=30)
+        ok = ok and rf["rc"] == 0 and rf["stdout"] == fq
+        detail += f" full_dec={rf['rc']}"
+    record("fqz9_v2_random_access", ok, detail)
+
+    # ---- FAST5 --index + get-record/get-read (raw Signal bytes)
+    f5 = formats.fast5_bytes(n_reads=2, n_samples=16, seed=1)
+    f5_in = os.path.join(tmpdir, "ra.fast5")
+    f5_c = os.path.join(tmpdir, "ra_f5.ontz")
+    common.write_file(f5_in, f5)
+    r = cli.run(["enc", "--codec", "fast5", "--index", f5_in, f5_c], timeout=60)
+    v, d = common.classify(r)
+    ok = v == "ok" and os.path.exists(f5_c + ".oidx")
+    detail = f"enc={v} sidecar={os.path.exists(f5_c + '.oidx')}"
+    if ok:
+        try:
+            import h5py
+            with h5py.File(f5_in, "r") as hf:
+                keys = sorted(k for k in hf.keys() if k.startswith("read_"))
+                sigs = [hf[k]["Raw/Signal"][:].tobytes() for k in keys]
+            for i, (k, sig) in enumerate(zip(keys, sigs)):
+                rr = cli.run(["get-record", f5_c, str(i), "-"], timeout=20)
+                rd = cli.run(["get-read", f5_c, k[5:], "-"], timeout=20)
+                ok = ok and rr["rc"] == 0 and rr["stdout"] == sig
+                ok = ok and rd["rc"] == 0 and rd["stdout"] == sig
+            detail += f" records={len(sigs)}"
+        except Exception as e:
+            ok = False
+            detail += f" h5py: {e}"
+        rf = cli.run(["dec", f5_c, "-"], timeout=30)
+        ok = ok and rf["rc"] == 0 and rf["stdout"] == f5
+        detail += f" full_dec={rf['rc']}"
+    record("fast5_random_access", ok, detail)
+
+    # ---- SLOW5 --index + get-record/get-read (original record bytes)
+    s5 = formats.slow5_bytes(n_reads=2, n_samples=16, seed=1)
+    s5_in = os.path.join(tmpdir, "ra.slow5")
+    s5_c = os.path.join(tmpdir, "ra_s5.ontz")
+    common.write_file(s5_in, s5)
+    r = cli.run(["enc", "--codec", "slow5", "--index", s5_in, s5_c], timeout=60)
+    v, d = common.classify(r)
+    ok = v == "ok" and os.path.exists(s5_c + ".oidx")
+    detail = f"enc={v} sidecar={os.path.exists(s5_c + '.oidx')}"
+    if ok:
+        recs = [ln for ln in s5.split(b"\n")
+                if ln and not ln.startswith(b"#") and not ln.startswith(b"@")]
+        for i, ln in enumerate(recs):
+            rid = ln.split(b"\t")[0].decode()
+            rr = cli.run(["get-record", s5_c, str(i), "-"], timeout=20)
+            rd = cli.run(["get-read", s5_c, rid, "-"], timeout=20)
+            ok = ok and rr["rc"] == 0 and rr["stdout"] == ln + b"\n"
+            ok = ok and rd["rc"] == 0 and rd["stdout"] == ln + b"\n"
+        detail += f" records={len(recs)}"
+        rf = cli.run(["dec", s5_c, "-"], timeout=30)
+        ok = ok and rf["rc"] == 0 and rf["stdout"] == s5
+        detail += f" full_dec={rf['rc']}"
+    record("slow5_random_access", ok, detail)
+
+    # ---- BLOW5 --index + get-record/get-read
+    b5 = formats.blow5_bytes(n_reads=2, n_samples=16, seed=1)
+    if b5 is None:
+        record("blow5_random_access", True, "skipped: slow5tools unavailable")
+    else:
+        b5_in = os.path.join(tmpdir, "ra.blow5")
+        b5_c = os.path.join(tmpdir, "ra_b5.ontz")
+        common.write_file(b5_in, b5)
+        r = cli.run(["enc", "--codec", "blow5", "--index", b5_in, b5_c], timeout=60)
+        v, d = common.classify(r)
+        ok = v == "ok" and os.path.exists(b5_c + ".oidx")
+        detail = f"enc={v} sidecar={os.path.exists(b5_c + '.oidx')}"
+        if ok:
+            rs = cli.run(["index", "show", b5_c + ".oidx", "--json"], timeout=20)
+            try:
+                j = json.loads(rs["stdout"].decode())
+                ok = j.get("version") == 2 and j.get("format") == "slow5" and j.get("n_records") == 2
+                detail += f" version={j.get('version')} records={j.get('n_records')}"
+            except Exception as e:
+                ok = False
+                detail += f" index json: {e}"
+            rr = cli.run(["get-record", b5_c, "0", "-"], timeout=20)
+            ok = ok and rr["rc"] == 0 and len(rr["stdout"]) > 0
+            detail += f" get-record={rr['rc']}/{len(rr['stdout'])}B"
+            rf = cli.run(["dec", b5_c, "-"], timeout=30)
+            ok = ok and rf["rc"] == 0 and rf["stdout"] == b5
+            detail += f" full_dec={rf['rc']}"
+        record("blow5_random_access", ok, detail)
+    return results
+
+
+def probe_sf_v3(cli, tmpdir, sink):
+    """SF v3 payload blocks: SF01 v2 (ONTR), P5MD v2 + SFMD v3 + SFEB v1 + P5SG v2 (POD5)."""
+    results = []
+    model = os.path.join(common.ROOT, "src", "signal", "sf", "models", "model_fast64.sfm")
+
+    def record(feature, ok, detail):
+        sink.add("platform", feature, "suite", "ok" if ok else "wrong_roundtrip", detail)
+        results.append(dict(feature=feature, status="pass" if ok else "fail", detail=detail))
+
+    ontr = formats.ontr_bytes(2, 16, seed=3)
+    ontr_in = os.path.join(tmpdir, "v3.ontr")
+    ontr_c = os.path.join(tmpdir, "v3_sf.ontz")
+    common.write_file(ontr_in, ontr)
+    r = cli.run(["enc", "--codec", "signal-sf", "--model", model, "--block-size", "1024",
+                 ontr_in, ontr_c], timeout=60)
+    v, d = common.classify(r)
+    ok = v == "ok"
+    detail = f"ontr enc={v}"
+    if ok:
+        p = ref.parse_container(common.read_file(ontr_c))
+        blk = p["blocks"][0]["comp"]
+        ok = blk[:4] == b"SF01" and blk[4] == 2
+        detail += f" SF01 v{blk[4]}"
+        rd = cli.run(["dec", "-", "-"], stdin_data=common.read_file(ontr_c), timeout=30)
+        ok = ok and rd["rc"] == 0 and rd["stdout"] == ontr
+        detail += f" dec={rd['rc']}"
+    record("signal_sf_v3_ontr", ok, detail)
+
+    p5 = formats.pod5_bytes(
+        [[((i * 7 + r * 13) % 400) - 200 for i in range(1024)] for r in range(8)])
+    p5_in = os.path.join(tmpdir, "v3.pod5")
+    p5_c = os.path.join(tmpdir, "v3_sf_p5.ontz")
+    common.write_file(p5_in, p5)
+    r = cli.run(["enc", "--codec", "signal-sf", "--model", model, "--block-size", "8M",
+                 p5_in, p5_c], timeout=60)
+    v, d = common.classify(r)
+    ok = v == "ok"
+    detail = f"pod5 enc={v}"
+    if ok:
+        p = ref.parse_container(common.read_file(p5_c))
+        got = [(blk["comp"][:4].decode("latin1"), blk["comp"][4]) for blk in p["blocks"]]
+        for want in (("P5MD", 2), ("SFMD", 3), ("SFEB", 1), ("P5SG", 2)):
+            ok = ok and want in got
+        detail += f" blocks={got[:4]}"
+        rd = cli.run(["dec", "-", "-"], stdin_data=common.read_file(p5_c), timeout=30)
+        ok = ok and rd["rc"] == 0 and rd["stdout"] == p5
+        rv = cli.run(["verify", p5_c], timeout=30)
+        ok = ok and rv["rc"] == 0
+        detail += f" dec={rd['rc']} verify={rv['rc']}"
+    record("signal_sf_v3_pod5", ok, detail)
+    return results
+
+
+def probe_legacy_decode(cli, sink):
+    """Wave 4A legacy decode-only payload paths from tests/fixtures/legacy."""
+    results = []
+    lm_path = os.path.join(common.ROOT, "tests", "fixtures", "legacy", "manifest.json")
+    if not os.path.exists(lm_path):
+        sink.add("platform", "legacy_decode_paths", "suite", "skipped", "legacy manifest missing")
+        return [dict(feature="legacy_decode_paths", status="skipped")]
+    lm = json.load(open(lm_path))
+    base = os.path.dirname(lm_path)
+    names = [f["name"] for f in lm["fixtures"] if f["legacy"]]
+    names += [n for n in ("sf2_pod5", "sf2_pod5_fb", "sf2_pod5_v1") if n not in names]
+    by_name = {f["name"]: f for f in lm["fixtures"]}
+    bad = []
+    for name in names:
+        fx = by_name.get(name)
+        if not fx:
+            continue
+        path = os.path.join(base, fx["file"])
+        container = common.read_file(path)
+        ref_path = None
+        if fx.get("ref_required") and fx.get("ref_file"):
+            ref_path = os.path.join(base, fx["ref_file"])
+        for th in (1, 4):
+            args = ["dec", "--threads", str(th)]
+            if ref_path:
+                args += ["--ref", ref_path]
+            args += ["-", "-"]
+            r = cli.run(args, stdin_data=container, timeout=60)
+            if r["rc"] != 0 or common.sha256(r["stdout"]) != fx["raw_sha256"]:
+                bad.append(f"{name}@{th}t")
+        vargs = ["verify"]
+        if ref_path:
+            vargs += ["--ref", ref_path]
+        vargs += [path]
+        rv = cli.run(vargs, timeout=30)
+        if rv["rc"] != 0:
+            bad.append(f"{name}:verify")
+    ok = not bad
+    detail = f"{len(names)} legacy fixtures, bad={bad[:5]}"
+    sink.add("platform", "legacy_decode_paths", "suite", "ok" if ok else "wrong_roundtrip", detail)
+    results.append(dict(feature="legacy_decode_paths", status="pass" if ok else "fail",
+                        detail=detail))
+    return results
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -485,6 +707,9 @@ def main():
                 continue
             results.append(probe_subcommand(cli, name, raw, good_path, bad_path, tmpdir, sink))
         results += probe_platform_v2(cli, raw, good_path, tmpdir, sink)
+        results += probe_random_access(cli, tmpdir, sink)
+        results += probe_sf_v3(cli, tmpdir, sink)
+        results += probe_legacy_decode(cli, sink)
         results += probe_existing(cli, raw, good_path, bad_path, tmpdir, sink)
     finally:
         common.cleanup(tmpdir)

@@ -2028,6 +2028,14 @@ def _fn_signature(lines: list[str], start: int) -> str:
     return " ".join(parts)
 
 
+def _fn_needs(sig: str) -> list[str]:
+    """Extract the service names from a `needs { A, B }` clause."""
+    m = re.search(r"\bneeds\s*\{([^}]*)\}", sig)
+    if not m:
+        return []
+    return [x.strip() for x in m.group(1).split(",") if x.strip()]
+
+
 def find_codec_pairs(exp_dir: Path) -> list[dict]:
     """Find free functions encode_into(raw, out) / decode_into(comp, raw_len, out)."""
     encs: list[dict] = []
@@ -2051,12 +2059,14 @@ def find_codec_pairs(exp_dir: Path) -> list[dict]:
             if m and ns and _fn_arity(line) == 2:
                 sig = _fn_signature(lines, i)
                 encs.append({"ns": ns, "file": str(p), "rel": str(rel),
-                             "fails": bool(re.search(r"\bfails\b", sig))})
+                             "fails": bool(re.search(r"\bfails\b", sig)),
+                             "needs": _fn_needs(sig)})
             m = re.match(r"^\s*pub\s+fn\s+decode_into\s*\(", line)
             if m and ns and _fn_arity(line) == 3:
                 sig = _fn_signature(lines, i)
                 decs.append({"ns": ns, "file": str(p), "rel": str(rel),
-                             "fails": bool(re.search(r"\bfails\b", sig))})
+                             "fails": bool(re.search(r"\bfails\b", sig)),
+                             "needs": _fn_needs(sig)})
     pairs: list[dict] = []
     seen: set[str] = set()
     for e in encs:
@@ -2110,10 +2120,10 @@ def _copy_package_for_harness(exp_dir: Path, dest: Path) -> None:
         shutil.rmtree(dest)
     dest.mkdir(parents=True, exist_ok=True)
     for item in exp_dir.iterdir():
-        if item.name in EXCLUDED_DIRS:
+        if item.name in EXCLUDED_DIRS and item.name != "third_party":
             continue
         if item.is_dir():
-            if item.name in ("src", "ffi", "c", "include", "lib"):
+            if item.name in ("src", "ffi", "c", "include", "lib", "third_party"):
                 shutil.copytree(item, dest / item.name)
             else:
                 # copy small source dirs only (skip caches / artifacts)
@@ -2260,6 +2270,14 @@ def build_blood_harness(exp_dir: Path, work_dir: Path, timeout: float = 300.0,
                         "        }")
         else:
             dec_call = f"{dec_ns}.decode_into(payload, raw_len, mut out)"
+        if fns["decode"].get("needs"):
+            dec_call = ("provide { " + ", ".join(fns["decode"]["needs"]) + " } {\n"
+                        "            " + dec_call + "\n"
+                        "        }")
+        if fns["encode"].get("needs"):
+            enc_call = ("provide { " + ", ".join(fns["encode"]["needs"]) + " } {\n"
+                        "            " + enc_call + "\n"
+                        "        }")
         code = HARNESS_TEMPLATE.format(
             ENC_NS=enc_ns, DEC_NS=dec_ns, ENC_CALL=enc_call, DEC_CALL=dec_call,
         )
@@ -3416,7 +3434,8 @@ def render_leaderboard(results: dict, out_dir: Path) -> str:
     lines.append("- `MB/s = raw input bytes / seconds` (single process). `*` = codec-only time reported by the bench binary on stderr (`ontz-bench encode_ns=<u64>` / `decode_ns=<u64>`, measured around `encode_into`/`decode_into`); unmarked = end-to-end wall time including pipe I/O. Peak RSS is the child's `ru_maxrss` from `wait4` (max of encode and decode).")
     lines.append("- Round-trip = decoded bytes are byte-identical to the expected raw bytes and SHA-256 matches. For `bam`, raw = uncompressed BAM stream (`BAM\\1` + header + records); the original BGZF `.bam` is also encoded and its decoded output checked against the same raw stream (`BGZF` column/check). For `vcf`, raw = raw VCF text (`gzip -dc` of the BGZF `.vcf.gz`); the original BGZF `.vcf.gz` is also encoded and its decoded output checked against the same raw text. For `bed`, raw = plain BED; `.bed.gz`/BGZF input is also encoded and must decode to the same plain BED. For `cram`, the input is the BGZF `.bam` file + `--ref`; decoded SAM is compared to `samtools view -h --no-PG -T ref` after stripping regenerated MD/NM tags and sorting optional tags. Ratio for `bam`/`vcf`/`cram` is vs the original BGZF file size; for other corpora ratio is vs raw bytes.")
     lines.append("- For `ref`, the FASTQ bytes are the round-trip payload and the reference FASTA is passed via `--ref {ref}` to both encode and decode. Extra checks: decode without `--ref` and decode with a wrong reference must fail cleanly (or round-trip via raw fallback).")
-    lines.append("- Per-adapter timeout: `fastq-cons` (FQZ5) uses 3600 s per process at 1 thread and 2400 s at 4 threads (consensus encoding on high-coverage corpora is slow); every other adapter uses the runner timeout (default 600 s).")
+    lines.append("- Per-adapter timeout: `fastq-cons` (FQZ5) uses 7200 s per process at 1 thread and 5400 s at 4 threads (consensus encoding on high-coverage corpora is slow); `bam2` 7200 s; `fastq-nn` (FQZ9) 5400 s (7200 s for 16S); `signal-sf` 3600–21600 s (`plasmid_v3` 8t 21600 s; `plasmid`/`chrom` 5400 s); `cram` 5400 s; `blow5` 5400 s; `blow5-sf` 2400–7200 s; `fast5`/`fast5-sf`/`slow5` 1800 s; `bed` 1200 s; every other adapter uses the runner timeout (default 600 s).")
+    lines.append("- Timings were measured on a shared machine with concurrent benchmark load; compressed sizes, ratios, round-trip checks and edge cases are deterministic and unaffected, while MB/s and RSS numbers are pessimistic.")
     lines.append("- Edge cases: signal (9), FASTQ (18: adds identical/near-identical/high-coverage reads, homopolymer, quality extremes, zero-length seq), POD5 (15: valid tiny .pod5 files incl. 100k-read skeleton + empty/truncated/corrupt), BAM (17: header-only, unmapped, aux tags, multi-record, zero-seq, truncated/corrupt, BGZF-wrapped), VCF (19: header-only, SNV/indel/symbolic records, no-header, CRLF, no-final-newline, 64 KB/100 KB INFO, 70 KB ID/sample, lowercase, 2 samples, truncated, garbage, BGZF-wrapped/truncated/corrupt), table (11: zero rows/cols, mixed string/int64/double/bool/binary columns, 1000 rows, 100 KB string, bad magic, truncated, trailing garbage), ref (16: mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement, long read), BED (12: BED3/6/12/18, CRLF, no final newline, header-only, malformed, binary, gzip/BGZF), CRAM (17: empty/header-only/one/multi-record, unmapped, aux tags, 100k read, zero-seq, truncated/corrupt BAM, BGZF-wrapped/truncated/corrupt), FASTQ-NN (13: FQZ9 UUID FASTQ, quality alphabet bounds, non-UUID/uppercase UUID, plus text, CRLF, gzip, truncated, garbage), FAST5 (6: valid fixture, empty/truncated/bad magic/trailing/flip), SLOW5 (6: valid fixture, empty/truncated/bad magic/trailing/flip). `allow_reject` cases pass on byte-exact round-trip or a clean rejection (no signal/trap).")
     lines.append("")
     for key in CORPUS_ORDER:
@@ -3838,7 +3857,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                             f"ontzip-cli {codec} {t}t",
                             f"build/ontzip container, --codec {codec}, --threads {t}",
                             corpora_for("fastq"),
-                            ad_timeout=3600.0 if t == 1 else 2400.0)
+                            ad_timeout=7200.0 if t == 1 else 5400.0)
                 break
         if "pod5" in kinds:
             for codec in ("pod5", "pod5-native"):
@@ -3884,7 +3903,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                             f"ontzip-cli bam2 {t}t",
                             f"build/ontzip container, --codec bam2, --threads {t}",
                             corpora_for("bam"),
-                            ad_timeout=3600.0)
+                            ad_timeout=7200.0)
                 if cli_flag_supported(cli, "--ref"):
                     for t in (1, 4):
                         name = f"integrated-cli-bam2-ref-{t}t"
@@ -3894,7 +3913,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                                 f"ontzip-cli bam2 --ref {t}t",
                                 f"build/ontzip container, --codec bam2 --ref, --threads {t}",
                                 corpora_for("bam"),
-                                ad_timeout=3600.0)
+                                ad_timeout=7200.0)
         if "vcf" in kinds:
             for codec in ("vcf",):
                 if not cli_codec_supported(cli, codec):
@@ -3920,7 +3939,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     ["dec", "--ref", "{ref}", "--threads", "4"],
                     "ontzip-cli cram 4t",
                     "build/ontzip container, --codec cram (CRAM v3.1 v2), --ref, --threads 4",
-                    corpora_for("cram"), ad_timeout=3600.0, file_input=True,
+                    corpora_for("cram"), ad_timeout=5400.0, file_input=True,
                     decode_output="sam")
         if "signal" in kinds and cli_codec_supported(cli, "signal-sf"):
             add_cli("integrated-cli-signal-sf-ss-4t", "signal",
@@ -3929,24 +3948,38 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                      "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli signal-sf ss_128 4t",
-                    "build/ontzip container, --codec signal-sf, model_ss_128.sfm, --sf-lr 0.003",
-                    ["signal"], ad_timeout=1800.0, file_input=True)
+                    "build/ontzip container, --codec signal-sf (SF v3), model_ss_128.sfm, --sf-lr 0.003",
+                    ["signal"], ad_timeout=3600.0, file_input=True,
+                    expected_bytes=55_669_815, expected_magic="SF01")
         if "pod5" in kinds and cli_codec_supported(cli, "signal-sf"):
             add_cli("integrated-cli-signal-sf-plasmid-4t", "pod5",
                     ["enc", "--codec", "signal-sf", "--model",
                      "src/signal/sf/models/model_fast64.sfm", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli signal-sf fast64 4t",
-                    "build/ontzip container, --codec signal-sf, model_fast64.sfm (POD5)",
-                    ["pod5"], ad_timeout=3600.0, file_input=True)
+                    "build/ontzip container, --codec signal-sf (SF v3), model_fast64.sfm (POD5)",
+                    ["pod5"], ad_timeout=5400.0, file_input=True,
+                    expected_bytes=502_486_508, expected_magic="P5MD")
+            add_cli("integrated-cli-signal-sf-plasmid-v3-8t", "pod5",
+                    ["enc", "--codec", "signal-sf", "--model",
+                     "src/signal/sf/models/model_plasmid_v3.sfm",
+                     "--sf-ad-lr-w", "0.000001", "--sf-ad-group-mode", "1",
+                     "--threads", "8"],
+                    ["dec", "--threads", "8"],
+                    "ontzip-cli signal-sf plasmid_v3 8t",
+                    "build/ontzip container, --codec signal-sf (SF v3), model_plasmid_v3.sfm, "
+                    "--sf-ad-lr-w 1e-6 --sf-ad-group-mode 1 (POD5)",
+                    ["pod5"], ad_timeout=21600.0, file_input=True,
+                    expected_bytes=498_773_529, expected_magic="P5MD")
             add_cli("integrated-cli-signal-sf-chrom-4t", "pod5",
                     ["enc", "--codec", "signal-sf", "--model",
                      "src/signal/sf/models/model_chrom_128.sfm", "--sf-lr", "0.003",
                      "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli signal-sf chrom_128 4t",
-                    "build/ontzip container, --codec signal-sf, model_chrom_128.sfm, --sf-lr 0.003",
-                    ["pod5_wave1"], ad_timeout=3600.0, file_input=True)
+                    "build/ontzip container, --codec signal-sf (SF v3), model_chrom_128.sfm, --sf-lr 0.003",
+                    ["pod5_wave1"], ad_timeout=5400.0, file_input=True,
+                    expected_bytes=226_750_552, expected_magic="P5MD")
         if "fastq" in kinds and cli_codec_supported(cli, "fastq-nn"):
             add_cli("integrated-cli-fastq-nn-gm-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--threads", "4"],
@@ -3954,7 +3987,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     "ontzip-cli fastq-nn gm 4t",
                     "build/ontzip container, --codec fastq-nn (FQZ9), built-in gm model "
                     "(gm_fast2_dim2n_h192_all)",
-                    ["fastq"], ad_timeout=3600.0,
+                    ["fastq"], ad_timeout=5400.0,
                     expected_bytes=77_103_847, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-zymo-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--model",
@@ -3963,7 +3996,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     "ontzip-cli fastq-nn zymo 4t",
                     "build/ontzip container, --codec fastq-nn (FQZ9), "
                     "models/zymo_fast2_dim2n_h192_all.bin",
-                    ["fastq_zymo"], ad_timeout=3600.0,
+                    ["fastq_zymo"], ad_timeout=5400.0,
                     expected_bytes=155_630_021, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-16s-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--model",
@@ -3972,15 +4005,23 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     "ontzip-cli fastq-nn 16s 4t",
                     "build/ontzip container, --codec fastq-nn (FQZ9), "
                     "models/16s_fast2x2_h192_all.bin",
-                    ["fastq_16s"], ad_timeout=5400.0,
+                    ["fastq_16s"], ad_timeout=7200.0,
                     expected_bytes=287_299_511, expected_magic="FQZ9")
+            add_cli("integrated-cli-fastq-nn-v2-gm-4t", "fastq_nn",
+                    ["enc", "--codec", "fastq-nn", "--random-access", "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli fastq-nn v2 gm 4t",
+                    "build/ontzip container, --codec fastq-nn --random-access (FQZ9 v2), "
+                    "built-in gm model (gm_fast2_dim2n_h192_all)",
+                    ["fastq"], ad_timeout=5400.0,
+                    expected_bytes=78_225_912, expected_magic="FQZ9")
         if "fast5" in kinds and cli_codec_supported(cli, "fast5"):
             add_cli("integrated-cli-fast5-4t", "fast5",
                     ["enc", "--codec", "fast5", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli fast5 4t",
                     "build/ontzip container, --codec fast5 (F5Z2), --threads 4",
-                    corpora_for("fast5"), ad_timeout=1200.0)
+                    corpora_for("fast5"), ad_timeout=1800.0)
             if cli_codec_supported(cli, "fast5-sf"):
                 add_cli("integrated-cli-fast5-sf-4t", "fast5",
                         ["enc", "--codec", "fast5-sf", "--model",
@@ -3988,21 +4029,21 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                         ["dec", "--threads", "4"],
                         "ontzip-cli fast5-sf 4t",
                         "build/ontzip container, --codec fast5-sf (F5Z3), model_paf_fast5_fast64.sfm",
-                        ["fast5_paf"], ad_timeout=1200.0)
+                        ["fast5_paf"], ad_timeout=1800.0)
         if "slow5" in kinds and cli_codec_supported(cli, "slow5"):
             add_cli("integrated-cli-slow5-4t", "slow5",
                     ["enc", "--codec", "slow5", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli slow5 4t",
                     "build/ontzip container, --codec slow5 (B5Z2), --threads 4",
-                    ["slow5_test1"], ad_timeout=1200.0)
+                    ["slow5_test1"], ad_timeout=1800.0)
             if cli_codec_supported(cli, "blow5"):
                 add_cli("integrated-cli-blow5-4t", "slow5",
                         ["enc", "--codec", "blow5", "--threads", "4"],
                         ["dec", "--threads", "4"],
                         "ontzip-cli blow5 4t",
                         "build/ontzip container, --codec blow5 (B5Z2), --threads 4",
-                        ["blow5_uhr", "blow5_paf"], ad_timeout=3600.0)
+                        ["blow5_uhr", "blow5_paf"], ad_timeout=5400.0)
             if cli_codec_supported(cli, "blow5-sf"):
                 add_cli("integrated-cli-blow5-sf-uhr-4t", "slow5",
                         ["enc", "--codec", "blow5-sf", "--model",
@@ -4011,14 +4052,14 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                         ["dec", "--threads", "4"],
                         "ontzip-cli blow5-sf uhr 4t",
                         "build/ontzip container, --codec blow5-sf (B5Z3), model_uhr_fast64.sfm",
-                        ["blow5_uhr"], ad_timeout=3600.0)
+                        ["blow5_uhr"], ad_timeout=7200.0)
                 add_cli("integrated-cli-blow5-sf-paf-4t", "slow5",
                         ["enc", "--codec", "blow5-sf", "--model",
                          "models/model_paf_blow5_fast64.sfm", "--threads", "4"],
                         ["dec", "--threads", "4"],
                         "ontzip-cli blow5-sf paf 4t",
                         "build/ontzip container, --codec blow5-sf (B5Z3), model_paf_blow5_fast64.sfm",
-                        ["blow5_paf"], ad_timeout=1200.0)
+                        ["blow5_paf"], ad_timeout=2400.0)
         if "table" in kinds:
             r = run_child([str(cli), "table", "enc", "--mode", "auto", "-", "-"], b"", timeout=15.0)
             if "unknown command" not in r.stderr.decode(errors="replace"):
