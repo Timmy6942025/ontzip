@@ -10,7 +10,8 @@ sha256 `3e4672f4…`; `blood test` 268/268, `selftest` 34/34, legacy conformance
 Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
 (`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, FQZ9 fastq-nn codec (codec 12,
-payload magic `FQZ9` v1/v2, registry format_version 2), SF v3 signal codec, decode-only legacy
+payload magic `FQZ9` v1/v2, registry format_version 2; Wave 6A FQZ10 SMix2 sequence coder +
+LZMA model section, same FQZ9 magic/version), SF v3 signal codec, decode-only legacy
 paths (FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3, SF01 v1, SFMD v2), streaming pipeline, memory behaviour, and error handling. The full
 payload compatibility matrix and policy are in [COMPATIBILITY.md](COMPATIBILITY.md). Every number here was measured on the corpus in
 [BENCHMARKS.md](BENCHMARKS.md); the hypothesis ledger is [EXPERIMENTS.md](EXPERIMENTS.md).
@@ -143,7 +144,7 @@ and `src/fastq/codec.blood` dispatch on payload magic so `dec` needs no codec fl
 | 9 | SLOW5 | `B5Z2`, `B5Z3` | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); sequential |
 | 10 | BED | `BEDZ` | BEDZ v2 current (rich models, derived rules); v1 legacy decode-only; format ID `FORMAT_BED = 8` |
 | 11 | CRAM | `CRAM` | native CRAM v3.1 v2 stream (BAM -> CRAM, SAM output); format ID `FORMAT_CRAM = 9` |
-| 12 | FASTQ_NN | `FQZ9`, `FQZ6` | FQZ9 current neural-quality FASTQ archive; FQZ6 legacy decode-only; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A); sequential |
+| 12 | FASTQ_NN | `FQZ9`, `FQZ6` | FQZ9/FQZ10 current neural-quality FASTQ archive (SMix2 sequence flag + LZMA model section; archive magic FQZ9 v1/v2; old SMix/zstd sections decode); FQZ6 legacy decode-only; format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A); sequential |
 | 13 | SIGNAL_SF | `SF01`, `P5MD`, `SFMD`, `P5SG`, `P5FB` | SF neural signal codec (ONTR + POD5); format ID `FORMAT_GENERIC = 0` |
 
 `FileCodec = u8 where self <= 13 || self == 255`, `BlockCodec = u8 where self <= 13`, and

@@ -3290,3 +3290,47 @@ analyses in `scripts/analyze_feat.py`, `indel_analyze.py`, `profile_giab.py`.
   (VCF3 legacy decode, stream dependency/sparse reset, 8191/8192 boundary, multi-block
   persistent CLI 1T/4T round-trip, verify, index, get-record); mixed sparse/dense synthetic
   container (26 blocks) and GIAB 35-block random access verified.
+
+### Wave 6A: FQZ10 FASTQ ratio frontier (SMix2 sequence coder + LZMA model section)
+
+Full log, rejected alternatives and commands: `experiments/fqz10/RESULTS.md`; benchmark table:
+`docs/BENCHMARKS.md` §Wave 6A. Branch `wave6a` (base `718cb91`).
+
+- **Result:** gm container 77,103,847 → **76,417,107 B** (-686,740 B, -0.891%; target
+  76,332,808 B missed by 84,299 B); zymo 155,630,021 → **155,009,073 B** (-0.399%); 16S
+  287,299,511 → **270,169,721 B** (-5.962%). Decoded SHA-256 match (`417e1b94…`, `4fb5bda6…`,
+  `d8ea3349…`). Sequence section: gm 25,718,840 → 25,036,097 B (-682,743), zymo 12,005,530 →
+  11,387,122 B (-618,408), 16S 48,119,048 → 30,994,521 B (-17,124,527); quality and header
+  bytes unchanged; model section zstd -19 → LZMA_Alone saves 3,997 / 2,540 / 5,135 B.
+- **Implementation:** 19-context SMix2 sequence coder (exact c4,c6,c8,c9,c10,c12,c5,c7,c11,
+  c3,c2,c1; hashed c14,c16,c13h; match 16-base 2^26, match2 12-base 2^24, match3 6-base 2^22;
+  position-in-read; Laplace-1 prior; limit 28; mixer shift 12; APM shift 6, blend 3:1),
+  selected by sequence-section flag `DICT_FLAG_SMIX2 = 4` (new sections flags 5; old FQZ9
+  flags 1/2 still decode through the old 9-context SMix). Model section uses high bit of the
+  raw-length u32 to select LZMA_Alone; legacy zstd sections still decode. FQZ9 archive
+  magic/version stays `FQZ9` v1/v2; old binaries do not decode new archives.
+- **C prototype / slice:** gm200 7,513,040 bases old SMix stream 1,594,512 B → first SMix2
+  1,574,890 B (-1.23%) → final SMix2 1,571,448 B (-1.45% total); C stream bit-exact with Blood
+  (`cmp`). Full gm C stream 25,035,870 B (1.62818 b/base).
+- **Rejected (details in RESULTS.md):** match table 2^27 (-8,863 B full gm for +256 MB),
+  match2 2^26 (-119 B for +192 MB), 25-bit hashed tables (-600 B gm200 for +~400 MB), mixer
+  context expansions, APM/context-APM variants, order18/20, match length 12/14/18/20, per-read
+  quality adaptation (oracle <=~10 KB gm), classical context mixing with quality model, 5-bit
+  embeddings (saved 38,700 B model, cost ~52.6 KB gm quality), all-position quality retraining
+  not attempted (<=~39 KB gm theoretical).
+- **Resources:** concurrent 4T encodes (three jobs, host load 17–36): gm 204.99 s wall /
+  424.34 s user / 1.371 GB RSS; zymo 375.24 s / 957.63 s / 2.043 GB; 16S 839.18 s / 1,739.46 s
+  / 2.634 GB. Concurrent decodes (host load 36–45): gm 368.22 s / 470.12 s / 1.355 GB; zymo
+  593.42 s / 1,013.04 s / 1.928 GB; 16S 817.41 s / 1,652.26 s / 2.430 GB. FQZ9 references: gm quiet
+  101.26 s enc / 103.91 s dec (2.44/2.37 MB/s), RSS 0.65–0.71 GB enc / 0.78 GB dec; quiet-host
+  speed verdict vs 1.5x target still needs a quiet rerun because all Wave 6A runs were under
+  concurrent sibling load. RSS is higher than FQZ9 (SMix2 tables).
+- **Same-condition gm200 slice (quiet host load ~4.5):** FQZ9 baseline enc 6.645 s (2.266
+  MB/s, RSS 145,571,840 B) / dec 6.478 s (2.324 MB/s, RSS 137,150,464 B) vs FQZ10 enc 7.807 s
+  (1.929 MB/s, 1.175x, RSS 1,007,534,080 B) / dec 7.127 s (2.113 MB/s, 1.100x, RSS
+  982,188,032 B); container 5,060,682 → 5,033,608 B (-0.536%).
+- **Gates (final tree):** `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120`
+  **268/268**; `blood build -o build/ontzip` ok (10,226,755 B sha256 `a14b18ac…`);
+  `./build/ontzip selftest` **34/34**; `make linux` ok (10,301,904 B static x86-64 sha256
+  `90122ea3…`); legacy fixtures `fqz9.ontz` (v1) and `fqz9_v2.ontz` (v2) decode. Non-Apple
+  builds use vendored LZMA SDK wrappers (no liblzma in static musl link).

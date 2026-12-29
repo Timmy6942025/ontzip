@@ -49,12 +49,13 @@ SF `ss_128` reaches **55,669,815 B = 6.4454 b/s = 6.95% below VBZ** (59,830,803 
 `signal_subset.ontr`. The fast SCM3 path gives **511,722,541 B = 6.2583 b/s** (plasmid,
 -7.63% vs VBZ), **230,175,242 B** (chrom 8M) / **229,329,414 B** (chrom 64M), **449,754,503 B**
 (HG002 8M) / **447,939,273 B** (HG002 64M), and **56,092,001 B = 6.4942 b/s** (ONTR 64M).
-FASTQ's best codec **FQZ9** (`--codec fastq-nn`, neural quality) reaches **77,103,847 B =
-5.0144 bits/base = 22.00% below zstd -19 = 30.81% below gzip -9 = 9.37% below SPRING =
-5.81% below FQZ5** on `gm24631_271.fastq.gz`, **155,630,021 B = 3.9190 b/b** on zymo
-(-15.31% vs CoLoRd, -24.99% vs SPRING, -7.43% vs FQZ5), and **287,299,511 B = 4.4838 b/b** on
-16S (-7.52% vs CoLoRd, -17.62% vs SPRING, -5.75% vs FQZ5). The **Phase 2 FASTQ < 80 MB target
-is met** on `gm24631` by FQZ9 (77.10 MB < 80 MB; FQZ4 v1 (cm) 81,940,062 B was 1.94 MB above,
+FASTQ's best codec **FQZ10** (the FQZ9 `--codec fastq-nn` archive with SMix2 sequence coding
+and LZMA model compression; Wave 6A) reaches **76,417,107 B = 4.9697 bits/base = 22.70% below
+zstd -19 = 10.18% below SPRING = 6.64% below FQZ5** on `gm24631_271.fastq.gz`,
+**155,009,073 B = 3.9033 b/b** on zymo (-15.65% vs CoLoRd, -25.29% vs SPRING, -7.80% vs
+FQZ5), and **270,169,721 B = 4.2164 b/b** on 16S (-13.04% vs CoLoRd, -22.53% vs SPRING,
+-11.37% vs FQZ5). The **Phase 2 FASTQ < 80 MB target
+is met** on `gm24631` by FQZ10 (76.42 MB < 80 MB; FQZ9 77.10 MB; FQZ4 v1 (cm) 81,940,062 B was 1.94 MB above,
 and the current CLI emits FQZ4 v2 64M 85,626,905 B; FQZ1 8M default 87,700,166 B). The
 **Phase 2 signal target** (< 45 MB / < 5.2 bits/sample) is **not reached**: the free-side-info
 noise floor is 5.11–5.17 bits/sample (44.2–44.6 MB), paying for the per-dwell sigma bucket
@@ -317,7 +318,7 @@ by reconstructing exact FASTQ/SAM bytes, SHA-256 match; **pyarrow's default zstd
 
 | Data | Parquet zstd default (L1) | Parquet zstd explicit L3 | Parquet zstd L19 | ONTZ / strongest lossless on same rows |
 |---|---:|---:|---:|---|
-| `gm24631_271.fastq.gz` `name/seq/qual` (123,012,560 bases) | 114,635,137 B (7.4552 b/base) | 108,567,322 B (7.0606 b/base) | 94,730,482 B (6.1607 b/base) | **FQZ9 77,103,847 B (5.0144 b/base)**; FQZ4 v2 64M 85,626,905 B; FQZ1 8M 87,700,166 B; FQZ3 84,083,787 B; FQZ4 v1 81,940,062 B historical/decode-only |
+| `gm24631_271.fastq.gz` `name/seq/qual` (123,012,560 bases) | 114,635,137 B (7.4552 b/base) | 108,567,322 B (7.0606 b/base) | 94,730,482 B (6.1607 b/base) | **FQZ10 76,417,107 B (4.9697 b/base)**; FQZ9 77,103,847 B (5.0144 b/base); FQZ4 v2 64M 85,626,905 B; FQZ1 8M 87,700,166 B; FQZ3 84,083,787 B; FQZ4 v1 81,940,062 B historical/decode-only |
 | `demo_tumor.bam` SAM columns (224,493,646 bases) | 176,376,081 B (6.2853 b/base) | 156,880,220 B (5.5905 b/base; R4 tuned 156,851,031) | 130,075,867 B (4.6354 b/base; R4 130,076,336) | **ONTZ BAMZ `--ref` 107,038,839 B (3.8144 b/base)**; CRAM v3.1 L9 109,816,467 B; BGZF L9 197,811,852 B; BAM 207,601,904 B |
 
 - Parquet zstd L19 is 18.6% larger than ONTZ FQZ9 on FASTQ (9.6% larger than FQZ4 v2 64M,
@@ -754,6 +755,20 @@ decode (decode-only). See `docs/COMPATIBILITY.md` for the full matrix and policy
   were 77,099,282 / 155,626,378 / 287,292,174 B; the zstd model container adds 3,877 / 2,379 /
   5,049 B. The FQZ9 FFI ops extend the existing `ontzip.bam.zstd.ZstdC` service rather than
   adding a new service to every `needs`/`provide` list.
+
+**Wave 6A FQZ10 update (2026-12-29; `experiments/fqz10/RESULTS.md`, `docs/BENCHMARKS.md`
+§Wave 6A):** the FQZ9 archive magic/version stays `FQZ9` v1/v2. New sequence sections write
+`flags = 5` (`DICT_FLAG_SMIX2 = 4`, empty dict) and use the 19-context SMix2 coder (exact
+c4,c6,c8,c9,c10,c12,c5,c7,c11,c3,c2,c1; hashed c14,c16,c13h; match 16-base 2^26, match2
+12-base 2^24, match3 6-base 2^22, position-in-read; Laplace-1 prior, count limit 28, mixer
+shift 12, APM shift 6, blend 3:1). Old FQZ9 sections (`flags` 1/2) decode through the old
+9-context SMix path. The model section is `[u32 raw_len|0x80000000][LZMA_Alone preset 6]`
+(`src/ffi/fqz10_lzma.c`; legacy zstd -19 sections decode when bit 31 is clear). Current
+containers: gm 76,417,107 B (archive 76,416,419: hdr 105,838 + seq 25,036,097 + qual
+50,936,159 + model 338,296 + 29; -0.891% vs FQZ9, 84,299 B above the -1.0% target),
+zymo 155,009,073 B (-0.399%; seq 11,387,122 + model 324,611), 16S 270,169,721 B (-5.962%;
+seq 30,994,521 + model 320,290). Peak RSS rises to gm 1.37 GB enc, zymo 2.04 GB, 16S
+2.63 GB (SMix2 tables); old FQZ9 binaries do not decode new SMIX2 archives.
 
 **Learned FASTQ quality model (R3; experiment `experiments/r3-learned/`, not integrated)** on
 `gm24631_271.fastq.gz` (3,886 reads, 123,012,560 bases, 246,637,171 raw B; SHA-256

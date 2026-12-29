@@ -2324,3 +2324,69 @@ VCF1/VCF2 remain decode-only legacy paths.
   271/271; `selftest` 34/34; `make linux` ok (`build/ontzip` 11,547,859 B sha256 `712ef227…`;
   `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`); legacy conformance 49/49 (15 legacy, 34
   current; new `vcf4` fixture; `bamz4` and `vcf3` legacy decode-only).
+
+## Wave 6A — FQZ10 FASTQ ratio frontier (2026-12-29)
+
+Branch `wave6a` (base `718cb91`). Goal: gm24631 container <= 76,332,808 B (-1.0% vs FQZ9
+77,103,847 B) with zymo/16S no regression, byte-identical round-trips, FQZ9 v1/v2 archives
+still decoding, and speed within 1.5x of FQZ9. Full experiment log and rejected alternatives:
+`experiments/fqz10/RESULTS.md`.
+
+**Result: gm 76,417,107 B (-686,740 B, -0.891%), missing the -1.0% target by 84,299 B; zymo
+155,009,073 B (-0.399%); 16S 270,169,721 B (-5.962%).** All three corpora improved and
+round-trip SHA-256 matches; the gain is real but below the requested gm frontier.
+
+### Implementation
+
+- `src/fastq/cons_smix.blood`: SMix2 19-context logistic mixer (exact c4,c6,c8,c9,c10,c12,
+  c5,c7,c11,c3,c2,c1; hashed c14,c16,c13h; match 16-base 2^26; match2 12-base 2^24; match3
+  6-base 2^22; position-in-read; Laplace-1 prior; count limit 28; mixer shift 12; APM update
+  shift 6; APM blend `(3*pmix+papm)>>2`). Counters stored as packed `u16` in Blood, bit-exact
+  with the C prototype.
+- `src/fastq/cons_seq.blood`: `DICT_FLAG_SMIX2 = 4` (new sequence sections write flags `5`,
+  empty dict + SMIX2; old flags 1/2 decode through the old 9-context SMix path).
+- `src/fastq/nn_codec.blood`: v1 and v2 writers use SMix2; model section now
+  `[u32 raw_len|0x80000000][LZMA_Alone]` via new FFI `src/ffi/fqz10_lzma.c` (existing
+  `ontzip.bam.zstd.ZstdC` service; legacy zstd -19 model sections decode when bit 31 is clear).
+- Archive magic/version stays `FQZ9` v1/v2 (no version bump); new archives are identified by
+  SMIX2 flag + model high bit. Old FQZ9 binaries do not decode new archives; the new binary
+  decodes old FQZ9 v1/v2 archives.
+
+### Full-corpus comparison (FQZ9 vs FQZ10, identical files)
+
+| Corpus | FQZ9 container B | FQZ10 container B | Delta | bits/base FQZ9 → FQZ10 | Enc FQZ9 → FQZ10 | Dec FQZ9 → FQZ10 | Enc RSS | Dec RSS |
+|---|---:|---:|---:|---:|---|---|---|---|
+| gm24631 | 77,103,847 | **76,417,107** | -686,740 (-0.891%) | 5.0144 → 4.9697 | 101.26 s quiet / 256.6–328.4 s load → 204.99 s concurrent load | 103.91 s quiet / 230.3–255.7 s load → 368.22 s concurrent load | 653–705 MB → 1.372 GB | 779–782 MB → 1.355 GB |
+| zymo | 155,630,021 | **155,009,073** | -620,948 (-0.399%) | 3.9190 → 3.9033 | 278.8 s quiet / 545.6–662.6 s load → 375.24 s concurrent load | 287.7 s quiet / 505.8–671.8 s load → 593.42 s concurrent load | 1.72 GB → 2.043 GB | 1.70 GB → 1.928 GB |
+| 16S | 287,299,511 | **270,169,721** | -17,129,790 (-5.962%) | 4.4838 → 4.2164 | 532.7 s quiet / 1049.3 s load → 839.18 s concurrent load | 544.7 s quiet / 934.2 s load → 817.41 s concurrent load | 2.36 GB → 2.634 GB | 2.84 GB → 2.430 GB |
+
+- FQZ9 references are the documented quiet 4T / Wave 4C / Wave 5C numbers; FQZ10 timings were
+  measured with all three 4T encodes (or decodes) running concurrently plus sibling jobs
+  (host load 17–45), so wall times are not directly comparable to quiet FQZ9. User CPU and
+  retired instructions are recorded in `experiments/fqz10/RESULTS.md`; the +0.7 GB gm RSS
+  comes from the SMix2 tables (581 MB u16 counters + 256 MB match + 64 MB match2 + 16 MB
+  match3). A quiet-host FQZ10 vs FQZ9 speed rerun is still required to settle the 1.5x target.
+- Concurrent workload: three 4T encodes (gm + zymo + 16S, 1,997,646,038 raw B total) finished
+  in 839.18 s makespan (2.38 MB/s aggregate); three 4T decodes finished in 817.41 s
+  makespan (2.44 MB/s aggregate). Decoded SHA-256: gm `417e1b94…`, zymo `4fb5bda6…`,
+  16S `d8ea3349…` all match raw.
+- Archive breakdown (bytes): gm hdr 105,838 + seq 25,036,097 + qual 50,936,159 + model 338,296
+  + 29 = 76,416,419 archive (+688 ONTZ = 76,417,107); zymo 5,286,385 + 11,387,122 +
+  138,009,658 + 324,611 + 33 = 155,007,809 (+1,264); 16S 5,813,187 + 30,994,521 +
+  233,039,530 + 320,290 + 33 = 270,167,561 (+2,160). Sequence section deltas: gm -682,743 B
+  (2.65% of seq), zymo -618,408 B (5.15%), 16S -17,124,527 B (35.59%); model LZMA saves
+  3,997 / 2,540 / 5,135 B; quality and header bytes unchanged.
+- Same-condition gm200 slice (quiet host load ~4.5, 15,057,575 B raw, 4T): FQZ9 baseline enc
+  6.645 s (2.266 MB/s, RSS 145,571,840 B) / dec 6.478 s (2.324 MB/s, RSS 137,150,464 B) vs
+  FQZ10 enc 7.807 s (1.929 MB/s, 1.175x, RSS 1,007,534,080 B) / dec 7.127 s (2.113 MB/s,
+  1.100x, RSS 982,188,032 B); container 5,060,682 → 5,033,608 B (-0.536%). SMix2 overhead is
+  ~1.1–1.2x on quiet host; full-corpus quiet rerun still recommended for the 1.5x gate.
+- Rejected experiments (details in `experiments/fqz10/RESULTS.md`): match table 2^27
+  (-8,863 B full gm for +256 MB), match2 2^26 (-119 B for +192 MB), 25-bit hashed tables
+  (-600 B gm200 for +~400 MB), mixer context expansions, APM variants, order18/20, extra
+  match length variants, per-read quality adaptation (~10 KB oracle bound), classical context
+  mixing, 5-bit embeddings (net +14 KB), all-position quality retraining not attempted
+  (<=~39 KB theoretical).
+- Gates: `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120` **268/268**;
+  `blood build -o build/ontzip` ok, `./build/ontzip selftest` **34/34** (build/ontzip 10,226,755 B sha256 `a14b18ac…`); `make linux`
+  ok (build/ontzip-linux 10,301,904 B sha256 `90122ea3…`). Legacy fixtures `tests/fixtures/legacy/fqz9.ontz` and `fqz9_v2.ontz` decode.

@@ -35,6 +35,8 @@ Package {
             "ontzip_zstd_bound",
             "ontzip_zstd_compress",
             "ontzip_zstd_decompress",
+            "fqz10_lzma_compress",
+            "fqz10_lzma_decompress",
             "ontzip_gz_decompress",
             "bamz2_model_len",
             "bamz2_model_copy",
@@ -178,7 +180,7 @@ Package {
             "corpus_pid",
         ]
         common: Link {
-            c_sources: ["src/ffi/corpus_ffi.c", "third_party/libdeflate/lib/deflate_compress.c", "third_party/libdeflate/lib/utils.c", "src/ffi/pod5_reader.c", "src/ffi/zstd150_lib.c", "src/checksum_hw.c", "src/ffi/zstd_ffi.c", "src/ffi/bamz2.c", "src/ffi/bamz2_legacy_v2/bamz2.c", "src/ffi/bamz2_legacy_v3/bamz2.c", "src/ffi/scm_kernel.c", "src/ffi/fqz9_qual.c", "src/ffi/fqz6_legacy/fqz6_qual.c", "src/bed/gz_ffi.c", "src/platform/fmt.c", "src/cram/cram_native.c", "src/cram/cram_codecs.c", "src/cram/cram_tok3.c", "src/cram/cram_md5.c", "src/cram/cram_gzip.c", "src/ffi/sf_codec.c", "src/ffi/sf_api.c", "src/ffi/sf_lzma.c", "src/ffi/h5scan.c", "src/ffi/h5scan_fast5_adapter.c", "src/ffi/fast5_v2.c", "src/ffi/slow5_v2.c", "src/ffi/zstd145_lib.c", "src/ffi/zstd148_lib.c", "src/ffi/vbz_wrap145.c", "src/ffi/vbz_wrap148.c", "third_party/zlib-1.2.12/adler32.c", "third_party/zlib-1.2.12/compress.c", "third_party/zlib-1.2.12/crc32.c", "third_party/zlib-1.2.12/deflate.c", "third_party/zlib-1.2.12/infback.c", "third_party/zlib-1.2.12/inffast.c", "third_party/zlib-1.2.12/inflate.c", "third_party/zlib-1.2.12/inftrees.c", "third_party/zlib-1.2.12/trees.c", "third_party/zlib-1.2.12/uncompr.c", "third_party/zlib-1.2.12/zutil.c"]
+            c_sources: ["src/ffi/corpus_ffi.c", "third_party/libdeflate/lib/deflate_compress.c", "third_party/libdeflate/lib/utils.c", "src/ffi/pod5_reader.c", "src/ffi/zstd150_lib.c", "src/checksum_hw.c", "src/ffi/zstd_ffi.c", "src/ffi/fqz10_lzma.c", "src/ffi/bamz2.c", "src/ffi/bamz2_legacy_v2/bamz2.c", "src/ffi/bamz2_legacy_v3/bamz2.c", "src/ffi/scm_kernel.c", "src/ffi/fqz9_qual.c", "src/ffi/fqz6_legacy/fqz6_qual.c", "src/bed/gz_ffi.c", "src/platform/fmt.c", "src/cram/cram_native.c", "src/cram/cram_codecs.c", "src/cram/cram_tok3.c", "src/cram/cram_md5.c", "src/cram/cram_gzip.c", "src/ffi/sf_codec.c", "src/ffi/sf_api.c", "src/ffi/sf_lzma.c", "src/ffi/h5scan.c", "src/ffi/h5scan_fast5_adapter.c", "src/ffi/fast5_v2.c", "src/ffi/slow5_v2.c", "src/ffi/zstd145_lib.c", "src/ffi/zstd148_lib.c", "src/ffi/vbz_wrap145.c", "src/ffi/vbz_wrap148.c", "third_party/zlib-1.2.12/adler32.c", "third_party/zlib-1.2.12/compress.c", "third_party/zlib-1.2.12/crc32.c", "third_party/zlib-1.2.12/deflate.c", "third_party/zlib-1.2.12/infback.c", "third_party/zlib-1.2.12/inffast.c", "third_party/zlib-1.2.12/inflate.c", "third_party/zlib-1.2.12/inftrees.c", "third_party/zlib-1.2.12/trees.c", "third_party/zlib-1.2.12/uncompr.c", "third_party/zlib-1.2.12/zutil.c"]
             include_dirs: ["src/ffi", "src/cram", "third_party", "third_party/zstd", "third_party/zlib-1.2.12", "third_party/zstd-1.5.0/lib", "third_party/zstd-1.5.0/lib/common", "third_party/zstd-1.5.0/lib/compress", "third_party/libdeflate", "third_party/libdeflate/lib"]
             c_flags: ["-I/opt/homebrew/include", "-DZ_PREFIX", "-DZSTD_MULTITHREAD=0", "-DZSTD_LEGACY_SUPPORT=0", "-DZSTD_NO_TRACE", "-DXXH_NAMESPACE=ZSTD150"]
             libs: ["zstd", "z", "bz2", "lzma", "m", "pthread"]
