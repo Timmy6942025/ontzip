@@ -272,14 +272,21 @@ signal-sf` encodes 1T and NT, checks container byte-identity, decodes both, veri
 SF encode/decode require file paths (stdin rejected) and write atomically. Block-level
 `decode_into` decodes only SF01 block 0; later SF01 blocks and POD5 blocks are not
 standalone-decodable; `verify`/random access are not supported for multi-block SF containers.
-Results (v3 codec; 4T for the three smaller runs, 8T for plasmid v3; load 8–15; all SHA-256
-verified): `signal_subset.ontr` ss_128 **55,669,815 B** (6.4454 b/s, -6.95% vs VBZ, -0.75% vs
-SCM3); `plasmid_556.pod5` fast64 **502,486,508 B** (6.1454 b/s, -9.30% vs VBZ, -1.80% vs SCM3);
-`chrom_acc_576.pod5` chrom_128 **226,750,552 B** (6.4155 b/s, -7.37% vs VBZ, -1.12% vs SCM3
-64M); `plasmid_556.pod5` v3 384×3 (`model_plasmid_v3.sfm`, ad_lr_w 1e-6, ad_group_mode 1)
+Results (v3 codec; Wave 5D 2026-12-29, 4T for the three smaller runs, 8T for plasmid v3;
+host load 23–96; all SHA-256 verified; pre-Wave 5D baseline in parentheses):
+`signal_subset.ontr` ss_128 **55,669,815 B** (6.4454 b/s, -6.95% vs VBZ, -0.75% vs SCM3;
+container SHA `3b5c1310…` identical to baseline; 33.5 s enc / 113.5 s dec wall, 61.0 / 58.8 s
+user; baseline 12.7 / 13.6 s at load 5–7); `plasmid_556.pod5` fast64 **502,486,508 B**
+(6.1454 b/s, -9.30% vs VBZ, -1.80% vs SCM3; container SHA `82efc046…` identical; 435 s /
+194 s wall, 322.5 / 303.1 s user; baseline 80.3 / 85.8 s at load 5–7); `chrom_acc_576.pod5`
+chrom_128 **226,750,552 B** (6.4155 b/s, -7.37% vs VBZ, -1.12% vs SCM3 64M; container SHA
+`82308e1b…` identical; 343 s / 158 s wall, 244.4 / 228.4 s user; baseline 52.9 / 53.2 s at
+load 5–7); `plasmid_556.pod5` v3 384×3 (`model_plasmid_v3.sfm`, ad_lr_w 1e-6, ad_group_mode 1)
 **498,773,529 B** (6.09998 b/s, -9.97% vs VBZ, -2.53% vs SCM3, -0.74% vs v2 fast64; 93 blocks;
-48.2 min encode / 47.9 min decode at 8T). QAT 384×3 full-corpus plasmid not rerun (tiny fixture
-round-trip + model selftest pass; prototype 500,577,583 B).
+container SHA `8146a4c7…` identical; 1209 s enc / 1072 s dec wall under load 32–90,
+4379 / 4264 s user = 2.39 / 2.45 MB/s raw signal at 8T-equivalent; baseline 2889.1 / 2873.7 s
+= 0.454 MB/s at load 5–7). QAT 384×3 full-corpus plasmid not rerun (tiny fixture round-trip +
+model selftest pass; prototype 500,577,583 B).
 
 ### 3.8 CRAM dispatch
 
@@ -503,6 +510,13 @@ is SEDG (< 24 MiB) / SCM3 (>= 24 MiB): SCM3 64M 56,092,001 B = 6.4942 b/s, 32M 5
 | SF neural fast64 plasmid (v3, 8M) | 502,486,508 | 6.1454 | −9.30% vs VBZ | 6.9 (4T) | 6.5 (4T) | — |
 | SF neural chrom_128 chrom POD5 (v3, 8M) | 226,750,552 | 6.4155 | −7.37% vs VBZ | 4.6 (4T) | 4.6 (4T) | — |
 | SF neural v3 384×3 plasmid (v3, 8M) | 498,773,529 | 6.09998 | −9.97% vs VBZ | 0.2 (8T) | 0.2 (8T) | — |
+
+
+Wave 5D (2026-12-29) SF rows above are pre-Wave 5D (load 5–7). Wave 5D keeps the same
+container bytes and decoded SHA-256 while raising plasmid v3 to 2.39 MB/s raw signal
+encode / 2.45 MB/s decode at 8T-equivalent (1.08 / 1.22 MB/s wall under host load 32–90;
+baseline 0.454 MB/s), and reducing fast64/ss_128/chrom instructions by 1.7x; see
+`docs/EXPERIMENTS.md` §Wave 5D.
 
 ### 4.9 Signal floor analysis and Phase 2/3 verdict
 

@@ -2968,3 +2968,105 @@ Worktree `wave5b` (rebased onto `ab54e3c` for landing; baseline `2112a80`); base
   `e5fe311d286656dd857e27061d9aa6dabe7b097993c1de115e203d7a77758019`); `./build/ontzip
   selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,269,600 B static x86-64 ELF
   sha256 `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`).
+
+### Wave 5D: SF v3 signal codec speed (byte-identical)
+
+Goal: speed up SF v3 (codec 13) on plasmid v3 (`model_plasmid_v3.sfm`, 384x3,
+`--sf-ad-lr-w 0.000001 --sf-ad-group-mode 1`, 8T) from 0.454 MB/s raw signal (2889.1 s
+encode) to >= 0.9 MB/s while keeping container bytes and decoded SHA-256 identical; also
+verify fast64, ss_128 and chrom_128. All changes are in `src/ffi/sf_pred.h`,
+`src/ffi/sf_feat.h`, `src/ffi/sf_codec.c` and `src/ffi/sf_api_impl.c`; no format, model or
+bitstream changes.
+
+Optimizations (all byte-identical):
+- Precomputed lookup tables (`g_log2_age[65536]`, `g_log2_since[1001]`, `g_sym_tab[4092]`,
+  `g_gains_lo[64]`, `g_ag_tab[64]`, `g_pab_tab[48]`) and a single `ctx_info` pass returning
+  all context components; `sym_of` table lookup; `bias_group_pre`; dead `fstate_update`
+  removed; `g_decay == 0` shortcut.
+- Exact int64 feature sums with broken dependency chains; NEON `max16` in `fstate_update`;
+  incremental fstate sums.
+- 16-row blocked int8 weights `[row/16][jb][16 rows][16 bytes]`; `dot16_blocked` with 16
+  accumulators; NEON `act16_relu` / `act16_h3`; `dot8_blocked_dual` for the h3 K=2 output
+  layer; removed the unused `vtemp` multiply.
+- Sparse fullW adapter: transposed `W[group][k][nsym_pad]`, `hf`/`nz` list of nonzero
+  `hlast` entries, vectorized adapter dot and update, 16-symbol padding; exact `lr_w * gr`.
+- Softmax/prefix: 2x-unrolled exp loop preserving the exact serial `vsum` order; fused
+  quantize+prefix; parallel 4-vector prefix scan with a scalar offset chain (exact integer
+  prefix sums); reused the `logits` buffer for `exp` so `mlp_probs`'s stack frame stays
+  below 4 KiB (no `___chkstk_darwin` stack probe per sample); replaced zero-padding loops
+  with 16-byte tail stores before the writes (no `bzero` calls per sample).
+- Tree decoder unrolled 7 levels + conditional 8th for `nsym == 144` with branchless
+  `csel` updates; preallocated rc/ebrc output buffers; outlined `rc_grow` with a cold-path
+  hint; `sf_tables_init` in `select_cfgs`.
+
+Rejected experiments (kept out): FMA in the softmax polynomial changed container bytes;
+tree path table slower (isolated 38.67 vs 33.97 ns random symbols); volatile scalar prefix
+stores slower; vectorized tree division (`vdivq_f64`) slower; integer division in the tree
+neutral/slightly worse; heap-allocated MLP scratch buffers slower due to pointer aliasing;
+8-weight grouping only ~2% in a microbenchmark; SMMLA gives only 16 useful MACs/instr for
+matrix-vector; AMX not pursued (undocumented/risky).
+
+Slice measurements (sfprof harness, user CPU / instructions retired / cycles elapsed):
+- fast64 sub4 encode: baseline 5.07 s / 98.09e9 / 16.48e9 -> 3.73 s / 57.68e9 / 12.16e9
+  (1.36x user, 1.70x instructions, 1.36x cycles); container SHA 9828b1b0... identical.
+- fast64 sub4 decode: baseline 5.83 s / 93.79e9 / 19.38e9 -> 4.21 s / 56.19e9 / 13.83e9
+  (1.38x user, 1.67x instructions, 1.40x cycles); decoded SHA 96ae18ee... identical.
+- ss_128 ss40 encode: baseline 7.00 s / 132.72e9 / 22.90e9 -> 5.66 s / 77.94e9 / 17.68e9
+  (1.24x user, 1.70x instructions, 1.30x cycles); container SHA d7e3f346... identical.
+- plasmid v3 sub1 encode: baseline 43.74 s / 361.30e9 / 134.36e9 -> 7.45 s / 76.16e9 /
+  24.07e9 (5.87x user, 4.74x instructions, 5.58x cycles); container SHA 06a3350b... identical.
+
+Full-corpus verification (Wave 5D binary, 2026-12-29; host load 23-96 from other agents;
+user CPU and cycles are the load-independent comparison; baseline full runs were re-run on
+the same machine where noted):
+- plasmid v3 (8T, load 32-90): container 498,773,529 B, SHA-256
+  `8146a4c7409c208513c10704179094e258b42d2ecda5cfd25096a9a924b22c09` (matches baseline
+  `8146a4c7...`), rc 412,434,740, eb 84,915,757, model 270,750, x0 1,454; decoded SHA-256
+  `342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533` ✓. Encode 1209.30 s
+  wall / 4379.15 s user / 47.7135e12 instructions / 14.3999e12 cycles / RSS 4.01 GB (peak
+  footprint 3.46 GB); raw signal 1,308,261,890 B -> 1.08 MB/s wall, 2.39 MB/s 8T-equivalent
+  (user/8). Decode 1072.03 s wall / 4263.73 s user / 47.3836e12 instructions / 14.1351e12
+  cycles / RSS 2.15 GB; 1.22 MB/s wall, 2.45 MB/s 8T-equivalent. Pre-Wave 5D baseline
+  (load 5-7): 2889.1 s enc / 2873.7 s dec at 8T = 0.454 MB/s raw signal; wall speedup
+  2.39x enc / 2.68x dec despite much higher load; 8T-equivalent speedup 5.28x / 5.39x.
+- fast64 (4T, load 40-90): container 502,486,508 B, SHA-256
+  `82efc046b4d947f84c0ca043760d46ff250d5ba67fa41cbc52bb7ba7e647915e` (exact baseline match),
+  rc 416,382,530, eb 84,915,757, model 35,915; decoded SHA-256 `342d303b...` ✓. Encode
+  435.18 s wall / 322.54 s user / 4.9654e12 instructions / 1.0567e12 cycles / RSS 3.95 GB;
+  decode 194.22 s wall / 303.12 s user / 4.6468e12 instructions / 1.0124e12 cycles / RSS
+  2.10 GB. Baseline full fast64 on the same machine (load 23-34): encode 181.90 s wall /
+  427.36 s user / 8.4188e12 instructions / 1.4076e12 cycles / RSS 3.99 GB (container SHA
+  identical); decode (load ~16) 125.70 s wall / 369.99 s user / 8.035e12 instructions /
+  decoded SHA `342d303b...` ✓. Speedup: encode 1.33x user/cycles, 1.70x instructions;
+  decode 1.22x user, 1.73x instructions; RSS slightly lower (3.95 vs 3.99 GB enc, 2.10 vs
+  2.10 GB dec). Fast64 is dominated by per-sample non-dot work and preprocessing; it does
+  not reach 2x, while plasmid v3 does.
+- ss_128 (4T, load 32-96): container 55,669,815 B, SHA-256
+  `3b5c1310fee67dc3663a7a48e507513290f1568563ee7beb2c3a225a7d4f6af2` (identical to baseline
+  full run), rc 46,255,659, eb 9,336,060, model 57,030; decoded SHA-256 `b647f6ca...` ✓.
+  Isolated baseline encode 53.75 s wall / 79.81 s user / 1.4914e12 instructions / 254.96e9
+  cycles / RSS 370.1 MB; new 33.51 s wall / 60.98 s user / 865.47e9 instructions / 194.28e9
+  cycles / RSS 365.8 MB (1.60x wall, 1.31x user, 1.72x instructions, 1.31x cycles, -4.3 MB
+  RSS). New decode 113.51 s wall / 58.75 s user / 814.75e9 instructions / 191.63e9 cycles /
+  RSS 216.0 MB.
+- chrom (4T, load 23-48): container 226,750,552 B, SHA-256
+  `82308e1b0a56040e578f5e2d81f67ba321960abb7849ff1504f19b2069e71afd` (identical to baseline
+  full run), rc 188,542,185, eb 38,033,461, model 61,148; decoded SHA-256 `98e2130d...` ✓.
+  Baseline full encode (load 22-32): 106.61 s wall / 301.87 s user / 6.1189e12 instructions
+  / 996.39e9 cycles / RSS 1.79 GB; new 342.59 s wall / 244.37 s user / 3.5620e12
+  instructions / 796.54e9 cycles / RSS 1.77 GB (1.24x user, 1.25x cycles, 1.72x
+  instructions, -23 MB RSS). New decode 158.23 s wall / 228.38 s user / 3.3369e12
+  instructions / 759.48e9 cycles / RSS 866 MB.
+- Concurrent workload (ss_128 encode + decode of the 55,669,815 B container, 4T each,
+  same machine, load 29-96): baseline pair total wall 45.51 s, total RSS 592.6 MB (enc
+  369.4 MB + dec 223.2 MB), whole-platform throughput 276.416 MB / 45.51 s = 6.07 MB/s;
+  new pair total wall 32.78 s, total RSS 582.3 MB (enc 365.9 MB + dec 216.4 MB),
+  throughput 8.43 MB/s (1.39x wall; enc 1.72x fewer instructions / 1.30x fewer cycles, dec
+  1.76x fewer instructions / 1.25x fewer cycles; container SHA identical `3b5c1310...`).
+  The new codec is slightly more memory-efficient in both isolated and concurrent runs.
+- Tests and gates: `blood check` ok; `blood lint` 0 findings; `blood test` **263/263**;
+  `blood build -o build/ontzip` ok, `build/ontzip` 10,143,091 B sha256
+  `67cf362e821f70ec256d161a6352562aa4968fcce3304b956cfe2771bdc11266`; `./build/ontzip
+  selftest` **34/34**; `make linux` ok, `build/ontzip-linux` 10,252,184 B static x86-64 ELF
+  sha256 `fda248a7160257dce3c821fe5619963ce77f74f402b2bfca8ccf663d148821ef` (runtime on
+  x86-64 Linux unverified locally).

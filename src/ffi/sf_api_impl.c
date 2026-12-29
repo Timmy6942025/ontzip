@@ -76,6 +76,7 @@ static void *col_worker(void *arg) {
     return NULL;
 }
 static void select_cfgs(const Corpus *c, ReadSigma *rs, uint8_t *cfgs, int threads) {
+    sf_tables_init();
     int nt = threads <= 1 ? 1 : (threads > MAX_THREADS ? MAX_THREADS : threads);
     if ((uint64_t)nt > c->n_reads) nt = (int)c->n_reads;
     if (nt < 1) nt = 1;

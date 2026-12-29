@@ -2,11 +2,42 @@
 #define FRONTIER_PRED_H
 #include "sf_common.h"
 #include "sf_s2_consts.h"
+#include <pthread.h>
 #define NCTX 1080
 #define NSYM 144
 #define NCFG 16
 #define SUB 32768
 #define CHUNK 1048576
+
+static float g_log2_age[65536];
+static float g_log2_since[1001];
+static uint16_t g_sym_tab[4092];
+static int32_t g_gains_lo[64];
+static uint8_t g_ag_tab[64];
+static uint8_t g_pab_tab[48];
+static pthread_once_t g_tables_once = PTHREAD_ONCE_INIT;
+
+static inline uint32_t sym_base_pos(int32_t a) {
+    if (a <= 3) { if (a == 0) return 0; return 1 + (uint32_t)(a - 1) * 2; }
+    if (a < 28) return 7 + (uint32_t)(a - 4) / 2 * 2;
+    if (a < 60) return 31 + (uint32_t)(a - 28) / 4 * 2;
+    if (a < 124) return 47 + (uint32_t)(a - 60) / 8 * 2;
+    if (a < 252) return 63 + (uint32_t)(a - 124) / 16 * 2;
+    if (a < 508) return 79 + (uint32_t)(a - 252) / 32 * 2;
+    if (a < 1020) return 95 + (uint32_t)(a - 508) / 64 * 2;
+    if (a < 2044) return 111 + (uint32_t)(a - 1020) / 128 * 2;
+    if (a < 4092) return 127 + (uint32_t)(a - 2044) / 256 * 2;
+    return 143;
+}
+static void sf_tables_init_fn(void) {
+    for (int a = 0; a < 65536; a++) g_log2_age[a] = (float)(log2((double)a + 1.0) / 6.0);
+    for (int s = 0; s <= 1000; s++) g_log2_since[s] = (float)(log2((double)s + 1.0) / 6.0);
+    for (int a = 0; a < 64; a++) g_gains_lo[a] = (int32_t)(S2_GAINS[a] & 4294967295ULL);
+    for (int a = 0; a < 64; a++) g_ag_tab[a] = (uint8_t)(a < 1 ? 0 : a < 2 ? 1 : a < 3 ? 2 : a < 4 ? 3 : a < 8 ? 4 : a < 16 ? 5 : a < 32 ? 6 : 7);
+    for (int a = 0; a < 48; a++) g_pab_tab[a] = (uint8_t)(a < 6 ? 0 : a < 12 ? 1 : a < 24 ? 2 : 3);
+    for (int a = 0; a < 4092; a++) g_sym_tab[a] = (uint16_t)sym_base_pos(a);
+}
+static inline void sf_tables_init(void) { pthread_once(&g_tables_once, sf_tables_init_fn); }
 
 static uint64_t isqrt64(uint64_t v) { if (!v) return 0; uint64_t x=v,y=(x+1)/2; while(y<x){x=y;y=(x+v/x)/2;} return x; }
 typedef struct { uint8_t sq; int32_t mean; uint16_t stdq; } ReadSigma;
@@ -36,7 +67,8 @@ static Pred pred_init(int32_t first,int32_t sq,int32_t mean,int32_t stdq,int cfg
 }
 static inline int32_t pred_round(const Pred *p){int32_t q=p->level>>8,f=p->level&255;return q+(f>128?1:0);}
 static inline int32_t k0b_of(uint32_t age,int32_t km,int32_t k0m){
-    uint64_t ag=age<63?age:63; uint64_t g=S2_GAINS[ag]; int32_t k0a=(int32_t)(g&4294967295ULL);
+    uint32_t ag=age<63?age:63;
+    int32_t k0a=g_gains_lo[ag];
     int32_t k0=(int32_t)(((int64_t)k0a*km)>>8); return (int32_t)(((int64_t)k0*k0m)>>8);
 }
 static inline void pred_update(Pred *p,int32_t x,int32_t ri){
@@ -47,26 +79,24 @@ static inline void pred_update(Pred *p,int32_t x,int32_t ri){
     int32_t level=lvl_u+(int32_t)(((int64_t)w*(((int64_t)x<<8)-lvl_u)>>8));
     int reset=w>p->rst; p->level=level; p->prev=ri; p->prev_ri=ri; p->age=reset?0:p->age+1;
 }
-static inline uint32_t ctx_of(const Pred *p){
+typedef struct { uint32_t ctx, lvb, agb, pab, pv, s2; } CtxInfo;
+static inline CtxInfo ctx_info(const Pred *p){
     int64_t d=(int64_t)(p->level>>8)-p->mean; int64_t dn=(d*16*p->inv_std)>>20;
     int64_t dc=dn<-32?-32:dn>31?31:dn; uint32_t lvb=S2_LV_TAB[(dc+32)&63];
-    uint32_t agb=p->age<1?0:p->age<2?1:p->age<3?2:p->age<4?3:p->age<8?4:p->age<16?5:p->age<32?6:p->age<64?7:8;
-    int32_t a=p->prev<0?-p->prev:p->prev; uint32_t pab=a<6?0:a<12?1:a<24?2:a<48?3:4;
+    uint32_t agb=p->age<64?g_ag_tab[p->age]:8;
+    int32_t a=p->prev<0?-p->prev:p->prev; uint32_t pab=a<48?g_pab_tab[a]:4;
     uint32_t pv=p->prev<0?1:0; uint32_t s2=p->sq<54?0:1;
-    return ((((agb*6+lvb)*5+pab)*2+pv)*2+s2);
+    CtxInfo ci; ci.lvb=lvb; ci.agb=agb; ci.pab=pab; ci.pv=pv; ci.s2=s2;
+    ci.ctx=((((agb*6+lvb)*5+pab)*2+pv)*2+s2);
+    return ci;
 }
+static inline uint32_t ctx_of(const Pred *p){ return ctx_info(p).ctx; }
 static inline uint32_t sym_of(int32_t ri,int *eb_o){
-    int32_t a=ri<0?-ri:ri; uint32_t neg=ri<0?1:0;
-    if(a<=3){*eb_o=0;if(a==0)return 0;return 1+(uint32_t)(a-1)*2+neg;}
-    if(a<28){*eb_o=1;return 7+(uint32_t)(a-4)/2*2+neg;}
-    if(a<60){*eb_o=2;return 31+(uint32_t)(a-28)/4*2+neg;}
-    if(a<124){*eb_o=3;return 47+(uint32_t)(a-60)/8*2+neg;}
-    if(a<252){*eb_o=4;return 63+(uint32_t)(a-124)/16*2+neg;}
-    if(a<508){*eb_o=5;return 79+(uint32_t)(a-252)/32*2+neg;}
-    if(a<1020){*eb_o=6;return 95+(uint32_t)(a-508)/64*2+neg;}
-    if(a<2044){*eb_o=7;return 111+(uint32_t)(a-1020)/128*2+neg;}
-    if(a<4092){*eb_o=8;return 127+(uint32_t)(a-2044)/256*2+neg;}
-    *eb_o=32;return 143;
+    uint32_t neg=ri<0?1:0;
+    int32_t a=ri<0?-ri:ri;
+    uint32_t sym=a<4092?(uint32_t)g_sym_tab[a]+neg:143u;
+    *eb_o=S2_EB[sym];
+    return sym;
 }
 static inline uint16_t log2_fix(uint32_t f){
     if(f<=1)return 0; uint32_t b=0,v=f; while((1u<<(b+1))<=v)b++;

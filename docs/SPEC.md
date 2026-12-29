@@ -950,13 +950,23 @@ alias; `info` prints SF metadata (including `ad_lr_w_x1e9`/`ad_group_mode`) and 
 decodes both, verifies round-trip. `FileCodec`/`BlockCodec`/`IndexEntry` bounds widened to
 `<= 13`; invalid-codec tests updated from 12 to 14.
 
-| Corpus | Input B | Model | Params | **ONTZ SF B** | bits/sample | vs strongest baseline | Enc / Dec (4T, load 25–35) | Decoded SHA-256 |
+| Corpus | Input B | Model | Params | **ONTZ SF B** | bits/sample | vs strongest baseline | Enc / Dec (Wave 5D; load noted) | Decoded SHA-256 |
 |---|---:|---|---|---:|---:|---|---|---|
-| `signal_subset.ontr` (69,097,518 samples) | 138,208,120 | `model_ss_128.sfm` | lr 0.003, decay 0, bias 0 | **55,669,815** (3 blocks, 64 MiB) | **6.4454** | **-6.95%** vs VBZ 59,830,803; **-6.06%** vs FLAC -8 59,259,707; **-0.75%** vs SCM3 56,092,001 | 12.7 s (10.9 MB/s) / 13.6 s (10.2 MB/s) | `b647f6ca…` ✓ |
-| `plasmid_556.pod5` (654,130,945 samples) | 556,222,416 | `model_fast64.sfm` | lr 0, decay 0, bias 0 | **502,486,508** (93 blocks) | **6.1454** | **-9.30%** vs VBZ 553,997,927; **-9.23%** vs FLAC -8 553,602,435; **-1.80%** vs SCM3 511,722,541 | 80.3 s (6.9 MB/s) / 85.8 s (6.5 MB/s) | `342d303b…` ✓ |
-| `chrom_acc_576.pod5` (282,753,070 samples) | 245,311,232 | `model_chrom_128.sfm` | lr 0.003, decay 0, bias 0 | **226,750,552** (75 blocks) | **6.4155** | **-7.37%** vs VBZ 244,780,185; **-6.52%** vs FLAC -8 242,558,776; **-1.49%** vs SCM3 8M 230,175,242; **-1.12%** vs SCM3 64M 229,329,414 | 52.9 s (4.6 MB/s) / 53.2 s (4.6 MB/s) | `98e2130d…` ✓ |
-| `plasmid_556.pod5` v3 384×3 | 556,222,416 | `model_plasmid_v3.sfm` | lr 0, decay 0, bias 0, ad_lr_w 1e-6, ad_group_mode 1 | **498,773,529** (93 blocks) | **6.09998** | **-9.97%** vs VBZ 553,997,927; **-9.90%** vs FLAC -8 553,602,435; **-2.53%** vs SCM3 511,722,541; **-0.74%** vs v2 fast64 | 2889.1 s (48.2 min, 8T) / 2873.7 s (47.9 min, 8T) | `342d303b…` ✓ |
+| `signal_subset.ontr` (69,097,518 samples) | 138,208,120 | `model_ss_128.sfm` | lr 0.003, decay 0, bias 0 | **55,669,815** (3 blocks, 64 MiB) | **6.4454** | **-6.95%** vs VBZ 59,830,803; **-6.06%** vs FLAC -8 59,259,707; **-0.75%** vs SCM3 56,092,001 | 33.5 s (4T, load 96; 61.0 s user) / 113.5 s (4T, load 40–90; 58.8 s user) | `b647f6ca…` ✓ |
+| `plasmid_556.pod5` (654,130,945 samples) | 556,222,416 | `model_fast64.sfm` | lr 0, decay 0, bias 0 | **502,486,508** (93 blocks) | **6.1454** | **-9.30%** vs VBZ 553,997,927; **-9.23%** vs FLAC -8 553,602,435; **-1.80%** vs SCM3 511,722,541 | 435 s (4T, load 40–90; 322.5 s user) / 194 s (4T, load 40–90; 303.1 s user) | `342d303b…` ✓ |
+| `chrom_acc_576.pod5` (282,753,070 samples) | 245,311,232 | `model_chrom_128.sfm` | lr 0.003, decay 0, bias 0 | **226,750,552** (75 blocks) | **6.4155** | **-7.37%** vs VBZ 244,780,185; **-6.52%** vs FLAC -8 242,558,776; **-1.49%** vs SCM3 8M 230,175,242; **-1.12%** vs SCM3 64M 229,329,414 | 343 s (4T, load 23–48; 244.4 s user) / 158 s (4T, load 23–48; 228.4 s user) | `98e2130d…` ✓ |
+| `plasmid_556.pod5` v3 384×3 | 556,222,416 | `model_plasmid_v3.sfm` | lr 0, decay 0, bias 0, ad_lr_w 1e-6, ad_group_mode 1 | **498,773,529** (93 blocks) | **6.09998** | **-9.97%** vs VBZ 553,997,927; **-9.90%** vs FLAC -8 553,602,435; **-2.53%** vs SCM3 511,722,541; **-0.74%** vs v2 fast64 | 1209 s (8T, load 32–90; 4379 s user; 1.08 MB/s raw signal wall, 2.39 MB/s 8T-equiv) / 1072 s (8T, load 32–48; 4264 s user; 1.22 MB/s wall, 2.45 MB/s 8T-equiv) | `342d303b…` ✓ |
 | `plasmid_556.pod5` QAT 384×3 | 556,222,416 | `model_plasmid_qat384.sfm` | lr 0.010, decay 0, bias 15 | not run (tiny fixture ✓) | — | — | — | `342d303b…` (prototype) |
+
+
+Wave 5D (2026-12-29) sped up the SF v3 codec without changing container bytes or decoded
+SHA-256: plasmid v3 8T-equivalent 2.39 MB/s encode / 2.45 MB/s decode raw signal (wall
+1.08 / 1.22 MB/s under host load 32–90; pre-Wave 5D baseline 0.454 MB/s at load 5–7);
+fast64 1.33x user/cycles and 1.70x fewer instructions; ss_128 1.31x user/cycles and 1.72x
+fewer instructions; chrom verified byte-identical. Container SHA-256 matches baseline for
+plasmid v3 (`8146a4c7…`), fast64 (`82efc046…`), ss_128 (`3b5c1310…`) and chrom
+(`82308e1b…`); decoded SHA-256 matches all corpora. See `docs/EXPERIMENTS.md` §Wave 5D for
+slice, full-corpus and concurrent-workload numbers.
 
 - Exact deltas vs v3 prototype binary: plasmid v3 498,772,344 -> 498,773,529 B (+1,185 B =
   model pack +1,149 B [270,750 vs 269,601] + SFMD v3 header +20 B + P5MD v2 wrapper +16 B; rc
@@ -1818,6 +1828,13 @@ is SEDG (< 24 MiB) / SCM3 (>= 24 MiB): SCM3 64M 56,092,001 B = 6.4942 b/s, 32M 5
 | SF neural fast64 plasmid (v3, 8M) | 502,486,508 | 6.1454 | −9.30% vs VBZ | 6.9 (4T) | 6.5 (4T) | — |
 | SF neural chrom_128 chrom POD5 (v3, 8M) | 226,750,552 | 6.4155 | −7.37% vs VBZ | 4.6 (4T) | 4.6 (4T) | — |
 | SF neural v3 384×3 plasmid (v3, 8M) | 498,773,529 | 6.09998 | −9.97% vs VBZ | 0.2 (8T) | 0.2 (8T) | — |
+
+
+Wave 5D (2026-12-29) SF rows above are pre-Wave 5D (load 5–7). Wave 5D keeps the same
+container bytes and decoded SHA-256 while raising plasmid v3 to 2.39 MB/s raw signal
+encode / 2.45 MB/s decode at 8T-equivalent (1.08 / 1.22 MB/s wall under host load 32–90;
+baseline 0.454 MB/s), and reducing fast64/ss_128/chrom instructions by 1.7x; see
+`docs/EXPERIMENTS.md` §Wave 5D.
 
 `--codec signal` / `--signal-mode max` dispatches to SEDG for blocks < 24 MiB and SCM3 for blocks
 ≥ 24 MiB (`SCM_MIN_BLOCK = 25,165,824`); `--codec signal-scm` / `--signal-mode scm` are aliases

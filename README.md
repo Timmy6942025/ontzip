@@ -397,9 +397,11 @@ Parquet+zstd) are documented with exact commands in
   gm 653,492,224 B enc / 699,760,640 B dec, zymo 1,401,061,376 B enc / 2,041,413,632 B dec,
   16S 1,824,358,400 B enc); BAMZ v4 at ~0.28 MB/s 4T encode / 0.34 MB/s 4T decode on tumor
   (1,370 s enc / 1,122 s dec for 382 MB raw BAM; Wave 4C RSS 889 MB enc / 839 MB dec; Wave
-  2H2b 928,579,584 B enc / 518,930,432 B dec; Wave 5A 886,259,712 B enc); SF neural signal at
-  2.5–4.7 MB/s 4T under load (fast64 plasmid 3.1 / 2.9 MB/s, ss_128 signal_subset 4.7 / 4.6
-  MB/s, chrom_128 2.9 / 2.5 MB/s); SCM3/SCM2 decode is **345 MB/s 1T** on `signal_subset`
+  2H2b 928,579,584 B enc / 518,930,432 B dec; Wave 5A 886,259,712 B enc); SF neural signal (Wave 5D, byte-identical): plasmid v3 2.39 / 2.45 MB/s raw signal at
+  8T-equivalent (1.08 / 1.22 MB/s wall under host load 32–90; baseline 0.454 MB/s); fast64
+  1.33x fewer cycles / 1.70x fewer instructions; ss_128 1.31x fewer cycles / 1.72x fewer
+  instructions; chrom_128 verified byte-identical; SCM3/SCM2 decode is **345 MB/s 1T** on
+  `signal_subset`
   (0.40 s user; Wave 5A 0.44 s user = 314 MB/s under load) and **250–260 MB/s 1T** on plasmid
   POD5 (v3 kernel + cross-block pooling; best 299.5 MB/s at load ~12.6; Wave 5A 208.6 MB/s
   user under load); 4T plasmid 221 MB/s (5.91 s user), 4T signal_subset 345 MB/s (0.40 s user).

@@ -704,15 +704,20 @@ shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid_sf.pod5   # 342d303b… mat
 ./build/ontzip enc --codec signal-sf --model src/signal/sf/models/model_plasmid_v3.sfm --sf-ad-lr-w 0.000001 --sf-ad-group-mode 1 --threads 8 corpora/wave2/plasmid_556.pod5 plasmid_v3.ontz
 ./build/ontzip dec --threads 8 plasmid_v3.ontz plasmid_v3.pod5
 ./build/ontzip bench --codec signal-sf --model src/signal/sf/models/model_fast64.sfm --threads 4 tests/fixtures/pod5/tiny_vbz.pod5
-# Results (v3 codec, post-rebase rerun, 4T, host load 5-7): signal_subset 55,669,815 B =
-# 6.4454 b/s (-6.95% vs VBZ, -0.75% vs SCM3; ss_128, lr 0.003; 12.7 s enc / 13.6 s dec); plasmid
-# fast64 502,486,508 B = 6.1454 b/s (-9.30% vs VBZ, -1.80% vs SCM3; 93 blocks; 80.3 s / 85.8 s);
-# chrom chrom_128 226,750,552 B = 6.4155 b/s (-7.37% vs VBZ, -1.12% vs SCM3 64M; 75 blocks;
-# 52.9 s / 53.2 s); plasmid v3 384x3 (ad_lr_w 1e-6, ad_group_mode 1, 8T) 498,773,529 B =
-# 6.09998 b/s (-9.97% vs VBZ, -2.53% vs SCM3, -0.74% vs v2 fast64; 93 blocks; 48.2 min encode /
-# 47.9 min decode at 8T; SHA 342d303b… matches). Model is embedded in the bitstream: dec needs
-# no --model;
-# info --deep is rejected for SF containers (exit 2).
+# Results (v3 codec; Wave 5D 2026-12-29, 4T for the three smaller runs, 8T for plasmid v3;
+# host load 23-96; pre-Wave 5D baseline in parentheses): signal_subset 55,669,815 B =
+# 6.4454 b/s (-6.95% vs VBZ, -0.75% vs SCM3; ss_128, lr 0.003; container SHA 3b5c1310…
+# identical; 33.5 s enc / 113.5 s dec wall, 61.0 / 58.8 s user; baseline 12.7 / 13.6 s);
+# plasmid fast64 502,486,508 B = 6.1454 b/s (-9.30% vs VBZ, -1.80% vs SCM3; 93 blocks;
+# container SHA 82efc046… identical; 435 s / 194 s wall, 322.5 / 303.1 s user; baseline
+# 80.3 / 85.8 s); chrom chrom_128 226,750,552 B = 6.4155 b/s (-7.37% vs VBZ, -1.12% vs
+# SCM3 64M; 75 blocks; container SHA 82308e1b… identical; 343 s / 158 s wall, 244.4 / 228.4 s
+# user; baseline 52.9 / 53.2 s); plasmid v3 384x3 (ad_lr_w 1e-6, ad_group_mode 1, 8T)
+# 498,773,529 B = 6.09998 b/s (-9.97% vs VBZ, -2.53% vs SCM3, -0.74% vs v2 fast64; 93 blocks;
+# container SHA 8146a4c7… identical; 1209 s enc / 1072 s dec wall under load 32-90,
+# 4379 / 4264 s user = 2.39 / 2.45 MB/s raw signal at 8T-equivalent; baseline 2889.1 / 2873.7 s
+# = 0.454 MB/s at load 5-7; decoded SHA 342d303b… matches). Model is embedded in the
+# bitstream: dec needs no --model; info --deep is rejected for SF containers (exit 2).
 
 # FAST5 (F5Z2/F5Z3) and SLOW5/BLOW5 (B5Z2/B5Z3) whole-file codecs
 ./build/ontzip enc --codec fast5 --threads 4 tests/fixtures/fast5/ssm1.fast5 ssm1.ontz
