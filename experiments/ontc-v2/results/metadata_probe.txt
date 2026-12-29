@@ -1,0 +1,6 @@
+metadata raw=8761857 zstd19=6278760 lzma9e=5959476
+  header+members+refs=1564817 chunk_table=7189792 block_table=7248
+  chunk fields raw/zstd19: hashes=3594896/3594989 lens=898724/466762 block_ids=898724/1181 offsets=898724/751279 crcs=898724/898754
+  sim compact12(no crc, no block/off): chunk_table=3594896 total_raw=5166961 zstd19=3740470 (vs current 6278760)
+  sim compact12+keepcrc: chunk_table=6291068 zstd19=5373877
+  sim compact12+varint len: chunk_table=3187876 zstd19=3525559

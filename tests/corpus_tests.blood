@@ -55,6 +55,31 @@ priv fn make_fastq(records: u64) -> std.bytes.Bytes {
     out
 }
 
+priv fn make_fastq_nn(records: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(4096)
+    let bases = b"ACGT"
+    let hex = "0123456789abcdef"
+    for r in 0..records {
+        out.push_str("@00000000-0000-4000-8000-0000000000")
+        out.push_byte(hex.byte((r >> 4) & 15))
+        out.push_byte(hex.byte(r & 15))
+        out.push_str(" runid=abc read=")
+        out.push_u64(1000 + r)
+        out.push_str(" ch=1\n")
+        let seq_len = 20 + (r % 7) * 5
+        for i in 0..seq_len {
+            out.push_byte(bases[(i + r) % 4])
+        }
+        out.push_byte('\n')
+        out.push_str("+\n")
+        for i in 0..seq_len {
+            out.push_byte(('"' + ((i * 3 + r) % 40)).to_u8())
+        }
+        out.push_byte('\n')
+    }
+    out
+}
+
 test "corpus sha256 vectors" {
     provide { std.sys.Host, ontzip.corpus.ffi.CorpusC } {
         let h0 = ontzip.corpus.util.hex32(ontzip.corpus.ffi.sha256(b""))
@@ -436,5 +461,76 @@ test "corpus ontz bam with ref and bgzf recipe" {
         ontzip.corpus.extract.extract_member(fd, a, 0, out_ref, 1) catch { _ => { assert false; return } }
         let got_ref = read_file(out_ref)
         assert std.bytes.eq(got_ref.view_of(), ref.view_of())
+    }
+}
+
+test "corpus best routing and model columns" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let (m1, c1) = ontzip.corpus.archive.detect_best_mode("tests/fixtures/cram/sample.bam", "") catch { _ => { assert false; return } }
+        assert m1 == "ontz+recipe" && c1 == "bam2"
+        let (m2, c2) = ontzip.corpus.archive.detect_best_mode("tests/fixtures/pod5/tiny_uncompressed.pod5", "src/signal/sf/models/model_plasmid_v3.sfm") catch { _ => { assert false; return } }
+        assert m2 == "ontz" && c2 == "signal-sf"
+        let (m3, c3) = ontzip.corpus.archive.detect_best_mode("tests/fixtures/pod5/tiny_uncompressed.pod5", "") catch { _ => { assert false; return } }
+        assert m3 == "ontz" && c3 == "pod5"
+        let (m4, c4) = ontzip.corpus.archive.detect_best_mode("tests/fixtures/legacy/raw/ref.fa", "") catch { _ => { assert false; return } }
+        assert m4 == "auto" && c4 == ""
+        let spec_path = std.path.join(t.path(), "spec.tsv")
+        let spec = "/tmp/x.pod5\tbest\t-\t-\t-\tmodels/model_uhr_fast64.sfm\t0.003\t0\t15\t0.000001\t1\n"
+        let spec_b = std.bytes.of_str(spec)
+        assert write_file(spec_path, spec_b.view_of())
+        let sp = ontzip.corpus.archive.parse_spec(spec_path) catch { _ => { assert false; return } }
+        assert sp.len() == 1
+        assert sp[0].model == "models/model_uhr_fast64.sfm"
+        assert sp[0].sf_lr_x == 300
+        assert sp[0].sf_bias_mode == 15
+        assert sp[0].sf_ad_lr_w_x1e9 == 1000
+        assert sp[0].sf_ad_group_mode == 1
+        let fq = make_fastq_nn(20)
+        let fq_path = std.path.join(t.path(), "in.fastq")
+        assert write_file(fq_path, fq.view_of())
+        let spec2 = "${fq_path}\tbest\t-\t-\t-\tmodels/gm_fast2_dim2n_h192_all.bin\n"
+        let spec2_path = std.path.join(t.path(), "spec2.tsv")
+        assert write_file(spec2_path, std.bytes.of_str(spec2).view_of())
+        let arc_path = std.path.join(t.path(), "fq.ontc")
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 1024,
+            threads: 1,
+        }
+        let st = ontzip.corpus.archive.encode(arc_path, spec2_path, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 1
+        let fd = std.sys.Fs.open(arc_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd) catch { _ => { assert false; return } }
+        assert a.members[0].content_codec == ontzip.corpus.archive.CODEC_ONTZ
+        assert a.members[0].codec_name == "fastq-nn"
+        let out_path = std.path.join(t.path(), "out.fastq")
+        ontzip.corpus.extract.extract_member(fd, a, 0, out_path, 1) catch { _ => { assert false; return } }
+        let got = read_file(out_path)
+        assert std.bytes.eq(got.view_of(), fq.view_of())
+        let pod5 = read_file("tests/fixtures/pod5/tiny_uncompressed.pod5")
+        assert pod5.len() > 0
+        let pod5_path = std.path.join(t.path(), "in.pod5")
+        assert write_file(pod5_path, pod5.view_of())
+        let spec3 = "${pod5_path}\tbest\t-\t-\t-\tsrc/signal/sf/models/model_plasmid_v3.sfm\n"
+        let spec3_path = std.path.join(t.path(), "spec3.tsv")
+        assert write_file(spec3_path, std.bytes.of_str(spec3).view_of())
+        let arc3 = std.path.join(t.path(), "p.ontc")
+        let st3 = ontzip.corpus.archive.encode(arc3, spec3_path, opts) catch { _ => { assert false; return } }
+        assert st3.n_members == 1
+        let fd3 = std.sys.Fs.open(arc3, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd3)
+        let a3 = ontzip.corpus.archive.open_archive(fd3) catch { _ => { assert false; return } }
+        assert a3.members[0].codec_name == "signal-sf"
+        let out3 = std.path.join(t.path(), "out.pod5")
+        ontzip.corpus.extract.extract_member(fd3, a3, 0, out3, 1) catch { _ => { assert false; return } }
+        let got3 = read_file(out3)
+        assert std.bytes.eq(got3.view_of(), pod5.view_of())
     }
 }

@@ -1,0 +1,16 @@
+corpora/wave2/chr20.fna	ref	chr20.fna		
+corpora/wave2/demo.fasta	ref	demo.fasta		
+corpora/wave4/corpus/tb_nc000962.3.fasta	ref	tb_nc000962.3.fasta		
+corpora/wave2/demo.bam	ontz+recipe	demo.fasta	bam2	
+corpora/wave2/demo_normal.bam	ontz+recipe	chr20.fna	bam2	
+corpora/wave2/demo_tumor.bam	ontz+recipe	chr20.fna	bam	
+corpora/wave2/giab_hg001_happy.vcf.gz	ontz+recipe		vcf	
+corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz	auto			
+corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz	auto			
+corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz	ontz+recipe		bed	
+corpora/wave2/zymo_gut_200k.fastq.gz	ontz+recipe		fastq-cons	
+corpora/wave2/plasmid_basecalls.fastq	ontz		fastq-cons	
+corpora/wave2/plasmid_556.pod5	ontz		pod5	
+corpora/wave4/corpus/uhr_rna004_20k.blow5	ontz		slow5	
+corpora/wave4/corpus/fast5_pass_far58230_5533.fast5	ontz		fast5	
+corpora/wave4/corpus/demo_tumor.v31.cram	raw	chr20.fna		

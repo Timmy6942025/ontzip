@@ -1,0 +1,1 @@
+corpus selftest: OK

@@ -858,14 +858,16 @@ gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip bench --codec fastq --bre
 `ontzip corpus` builds a single archive for many files across formats. It uses content-defined
 chunking (gear CDC, 2 KiB min / 64 KiB max / 8 KiB average by default), zstd-19 blocks (with a
 level-1 probe that stores incompressible blocks raw), byte-exact gzip/BGZF/FASTA recipes, a
-reference store, and in-process ONTZ codecs for BAM/BAM2, VCF, BED, FASTQ, POD5, FAST5, and
-SLOW5/BLOW5. No external encoder/decoder commands are invoked.
+reference store, and in-process ONTZ codecs for BAM/BAM2, VCF, BED, FASTQ (FQZ5/FQZ9), POD5,
+signal-sf, FAST5, and SLOW5/BLOW5 (including SF variants). No external encoder/decoder commands
+are invoked.
 
 ```sh
 # Create from files (auto codec selection per file)
 ontzip corpus create in1.fastq.gz in2.pod5 out.ontc --threads 4
 
-# Create from a manifest (tab-separated: path, mode, ref_name, codec, member_name)
+# Create from a manifest (tab-separated: path, mode, ref_name, codec, member_name
+# [, model, sf_lr, sf_decay, sf_bias_mode, sf_ad_lr_w, sf_ad_group_mode])
 ontzip corpus create manifest.tsv out.ontc --threads 4
 
 # Inspect, list, verify, extract
@@ -885,12 +887,16 @@ ontzip corpus ref out.ontc chr20.fna ref.fa
 ontzip corpus selftest
 ```
 
-Manifest columns: `path`, `mode`, `ref_name`, `codec`, `member_name` (trailing columns may be
-omitted; `-` or empty means default). Modes:
+Manifest columns: `path`, `mode`, `ref_name`, `codec`, `member_name`, and optional
+`model`, `sf_lr`, `sf_decay`, `sf_bias_mode`, `sf_ad_lr_w`, `sf_ad_group_mode` (trailing
+columns may be omitted; `-` or empty means default). `model` is the FQZ9 model for
+`fastq-nn` or the `.sfm` model for `signal-sf`/`fast5-sf`/`slow5-sf`/`blow5-sf`; the SF tuning
+columns map to the CLI flags of the same names (`sf_lr`/`sf_decay` use x1e5 fixed point,
+`sf_ad_lr_w` uses x1e9; e.g. `0.003`, `0.000001`). Modes:
 
 | Mode | Behavior |
 |---|---|
-| `best` | Auto-select codec/mode from content (used by `corpus create <files...>`) |
+| `best` | Auto-select codec/mode from content: BAM -> `bam2` (+BGZF recipe), VCF -> `vcf` (+recipe), BED -> `bed` (+recipe), FASTA -> `auto` (FASTA recipe), POD5 -> `signal-sf` if a model column is set else `pod5`, SLOW5/BLOW5 -> `blow5-sf` if a model is set else `slow5`, FAST5 -> `fast5-sf` if a model is set else `fast5`, FASTQ (including `.fastq.gz`/`.fq.gz`) -> `fastq-nn` if a model is set else `fastq-cons`, ONTR -> `signal-scm3`, CRAM -> `raw`, generic gzip/BGZF -> `auto`, else `raw` (used by `corpus create <files...>`; an explicit `codec` column overrides the selected codec while keeping the detected mode) |
 | `auto` | Detect BGZF/gzip/FASTA recipe and store logical content as chunks; else raw chunks |
 | `raw` | Raw chunks (FASTA files use the FASTA recipe) |
 | `ref` | Reference member (FASTA recipe + contig table); `ref_name` required |
@@ -899,8 +905,11 @@ omitted; `-` or empty means default). Modes:
 | `ontz+recipe` | In-process ONTZ codec + required gzip/BGZF outer recipe |
 | `ontz+auto` | In-process ONTZ codec + outer recipe if detected, else none |
 
-Codec names for ONTZ modes: `bam`, `bam2`, `vcf`, `bed`, `fastq`, `fastq-cons`, `pod5`, `fast5`,
-`slow5`/`blow5`, `signal-scm3`, `signal-scm2`, `store`, `delta`, etc. `corpus create` options:
+Codec names for ONTZ modes: `bam`, `bam2`, `vcf`, `bed`, `fastq`, `fastq-cons`, `fastq-nn`/`fqz9`,
+`pod5`, `signal-sf`/`sf` (needs `model`), `fast5`, `fast5-sf`, `slow5`/`blow5`, `slow5-sf`/`blow5-sf`
+(need `model`), `signal-scm3`, `signal-scm2`, `store`, `delta`, etc. `fastq-nn` accepts plain or
+gzip FASTQ in corpus mode (gzip is inflated in memory; the outer gzip recipe reconstructs the
+original `.gz`). `corpus create` options:
 `--block-size N` (chunk-store block, default 8 MiB), `--level N` (zstd level, default 19),
 `--min-chunk N`, `--max-chunk N`, `--mask-bits N`, `--codec-block-size N` (inner ONTZ block
 size; default 8 MiB, 64 MiB for `fastq-cons`), `--threads N`.
@@ -911,7 +920,10 @@ reference are materialized to a temporary FASTA (not the whole reference); heade
 from the reference are skipped. ONTZ members reject `corpus range` with
 `Unsupported` (decode the member or use block-level access on the inner container); gzip-recipe
 members also reject range extraction. Range extraction works for raw, BGZF-recipe, and
-FASTA-recipe members and loads only the chunks covering the requested range.
+FASTA-recipe members and loads only the chunks covering the requested range. A BGZF `.vcf.gz`
+member can be stored as `auto` (BGZF recipe + zstd blocks, range-capable) or `ontz+recipe` with
+`codec=vcf` (VCF3 container, smaller but an ONTZ member, so `corpus range` rejects it); the
+representative corpus manifest keeps the two HG002 SV VCFs as `auto` to preserve range access.
 
 Honest limits: BGZF recipes use vendored libdeflate 1.27 (levels 6/7) + zlib (6/9); blocks
 matching neither are stored as exceptions (with zlib only, demo.bam's recipe was 69,941,305 B,

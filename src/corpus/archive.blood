@@ -65,6 +65,12 @@ pub struct SpecEntry {
     pub ref_name: str
     pub codec: str
     pub member_name: str
+    pub model: str
+    pub sf_lr_x: i32
+    pub sf_decay_x: i32
+    pub sf_bias_mode: i32
+    pub sf_ad_lr_w_x1e9: i32
+    pub sf_ad_group_mode: i32
 }
 
 @derive(Copy)
@@ -318,6 +324,62 @@ pub fn feed_bytes(mut s: ChunkStore, out_fd: std.os.Fd, data: [u8], mut ids: Vec
     finish_member(mut s, out_fd, mut ids)?
 }
 
+fn spec_col(parts: Vec<str>, idx: u64) -> str {
+    if idx >= parts.len() {
+        return ""
+    }
+    let t = parts[idx].trim()
+    if t.len() == 0 || t == "-" {
+        return ""
+    }
+    t.clone()
+}
+
+fn parse_sf_rate_col(s: str, what: str) -> i32 fails { CorpusError } {
+    if s.len() == 0 {
+        return 0
+    }
+    let v = try {
+        std.num.parse_f64(s)?
+    } catch {
+        _ => { fail .Invalid { reason: "invalid ${what}: ${s}" } },
+    }
+    if v < 0.0 || v > 1.0 {
+        fail .Invalid { reason: "${what} out of range (0..1): ${s}" }
+    }
+    std.f64.to_i32(std.f64.round(v * 100000.0))
+}
+
+fn parse_sf_ad_lr_col(s: str, what: str) -> i32 fails { CorpusError } {
+    if s.len() == 0 {
+        return 0
+    }
+    let v = try {
+        std.num.parse_f64(s)?
+    } catch {
+        _ => { fail .Invalid { reason: "invalid ${what}: ${s}" } },
+    }
+    if v < 0.0 || v > 1.0 {
+        fail .Invalid { reason: "${what} out of range (0..1): ${s}" }
+    }
+    std.f64.to_i32(std.f64.round(v * 1000000000.0))
+}
+
+fn parse_sf_int_col(s: str, what: str, def: i32) -> i32 fails { CorpusError } {
+    if s.len() == 0 {
+        return def
+    }
+    let v = try {
+        std.num.parse_i64(s)?
+    } catch {
+        _ => { fail .Invalid { reason: "invalid ${what}: ${s}" } },
+    }
+    if v < -1 || v > 23 {
+        fail .Invalid { reason: "${what} out of range (-1..23): ${s}" }
+    }
+    v.to_i32()
+}
+
 pub fn parse_spec(spec_path: str) -> Vec<SpecEntry> needs { std.sys.Fs } fails { std.sys.IoError, CorpusError } {
     let raw = std.sys.Fs.read(spec_path)?
     let text = std.text.from_utf8(raw) ?? ""
@@ -340,12 +402,24 @@ pub fn parse_spec(spec_path: str) -> Vec<SpecEntry> needs { std.sys.Fs } fails {
         let codec = if parts.len() >= 4 { parts[3].trim() } else { "" }
         let mn_raw = if parts.len() >= 5 { parts[4].trim() } else { "" }
         let member_name = if mn_raw.len() > 0 && mn_raw != "-" { mn_raw } else { path.clone() }
+        let model = spec_col(parts, 5)
+        let sf_lr_x = parse_sf_rate_col(spec_col(parts, 6), "sf_lr")?
+        let sf_decay_x = parse_sf_rate_col(spec_col(parts, 7), "sf_decay")?
+        let sf_bias_mode = parse_sf_int_col(spec_col(parts, 8), "sf_bias_mode", 0)?
+        let sf_ad_lr_w_x1e9 = parse_sf_ad_lr_col(spec_col(parts, 9), "sf_ad_lr_w")?
+        let sf_ad_group_mode = parse_sf_int_col(spec_col(parts, 10), "sf_ad_group_mode", -1)?
         out.push(SpecEntry {
             path: path,
             mode: mode,
             ref_name: ref_name,
             codec: codec,
             member_name: member_name,
+            model: model,
+            sf_lr_x: sf_lr_x,
+            sf_decay_x: sf_decay_x,
+            sf_bias_mode: sf_bias_mode,
+            sf_ad_lr_w_x1e9: sf_ad_lr_w_x1e9,
+            sf_ad_group_mode: sf_ad_group_mode,
         })
     }
     out
@@ -530,8 +604,14 @@ pub fn resolve_codec(name: str) -> (u8, u8) fails { CorpusError } {
         (ontzip.codec.CODEC_POD5, ontzip.codec.SIGNAL_MODE_MAX)
     } else if name == "fast5" {
         (ontzip.codec.CODEC_FAST5, ontzip.codec.SIGNAL_MODE_MAX)
+    } else if name == "fast5-sf" {
+        (ontzip.codec.CODEC_FAST5, ontzip.codec.FAST5_MODE_SF)
     } else if name == "slow5" || name == "blow5" {
         (ontzip.codec.CODEC_SLOW5, ontzip.codec.SIGNAL_MODE_MAX)
+    } else if name == "slow5-sf" || name == "blow5-sf" {
+        (ontzip.codec.CODEC_SLOW5, ontzip.codec.SLOW5_MODE_SF)
+    } else if name == "signal-sf" || name == "sf" {
+        (ontzip.codec.CODEC_SIGNAL_SF, ontzip.codec.SIGNAL_MODE_FAST)
     } else if name == "signal" || name == "signal-max" || name == "signal-scm" || name == "signal-kalman" {
         (ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_MAX)
     } else if name == "signal-scm2" {
@@ -567,35 +647,45 @@ fn read_prefix(path: str, max: u64) -> std.bytes.Bytes needs { std.sys.Fs } fail
 }
 
 /// Choose a codec/mode for `corpus create <files...>` (mode "best").
-pub fn detect_best_mode(path: str) -> (str, str) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn detect_best_mode(path: str, model: str) -> (str, str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let prefix = read_prefix(path, 262_144)?
     let pv = prefix.view_of()
     let sz = ontzip.corpus.util.file_size(path)?
     let eof = sz <= pv.len()
-    let fmt = ontzip.platform.api.detect_format(path, pv, eof)
+    let mut_fmt = ontzip.platform.api.detect_format(path, pv, eof)
     let gz = pv.len() >= 2 && pv[0] == 0x1f && pv[1] == 0x8b
     let bgzf = ontzip.corpus.recipe.is_bgzf(pv)
     let has_recipe = gz || bgzf
+    let has_model = model.len() > 0
+    let fmt = if mut_fmt == ontzip.codec.FORMAT_GENERIC && gz && !bgzf && (path.ends_with(".fastq.gz") || path.ends_with(".fq.gz")) {
+        ontzip.codec.FORMAT_FASTQ
+    } else {
+        mut_fmt
+    }
     if fmt == ontzip.codec.FORMAT_POD5 {
-        ("ontz", "pod5")
+        if has_model { ("ontz", "signal-sf") } else { ("ontz", "pod5") }
     } else if fmt == ontzip.codec.FORMAT_FAST5 {
-        ("ontz", "fast5")
+        if has_model { ("ontz", "fast5-sf") } else { ("ontz", "fast5") }
     } else if fmt == ontzip.codec.FORMAT_SLOW5 {
-        ("ontz", "slow5")
+        if has_model { ("ontz", "blow5-sf") } else { ("ontz", "slow5") }
     } else if fmt == ontzip.codec.FORMAT_BAM {
-        ("ontz+recipe", "bam")
+        if has_recipe { ("ontz+recipe", "bam2") } else { ("ontz", "bam2") }
     } else if fmt == ontzip.codec.FORMAT_VCF {
         if has_recipe { ("ontz+recipe", "vcf") } else { ("ontz", "vcf") }
     } else if fmt == ontzip.codec.FORMAT_BED {
         if has_recipe { ("ontz+recipe", "bed") } else { ("ontz", "bed") }
     } else if fmt == ontzip.codec.FORMAT_FASTQ {
-        if has_recipe { ("ontz+recipe", "fastq-cons") } else { ("ontz", "fastq-cons") }
+        if has_model {
+            if has_recipe { ("ontz+recipe", "fastq-nn") } else { ("ontz", "fastq-nn") }
+        } else {
+            if has_recipe { ("ontz+recipe", "fastq-cons") } else { ("ontz", "fastq-cons") }
+        }
     } else if fmt == ontzip.codec.FORMAT_ONTR {
         ("ontz", "signal-scm3")
     } else if fmt == ontzip.codec.FORMAT_CRAM {
         ("raw", "")
     } else if pv.len() >= 1 && pv[0] == '>' {
-        ("raw", "")
+        ("auto", "")
     } else if has_recipe {
         ("auto", "")
     } else {
@@ -900,6 +990,29 @@ fn decompress_gzip_to_file(data: [u8], out_path: str) -> () needs { std.sys.Fs, 
     ontzip.corpus.ffi.gz_inflate_close(h)
 }
 
+fn inflate_gzip_to_mem(data: [u8]) -> std.bytes.Bytes needs { ontzip.corpus.ffi.CorpusC } fails { CorpusError } {
+    let h = ontzip.corpus.ffi.gz_inflate_open(data)
+    if h == 0 {
+        fail .Invalid { reason: "gz inflate open failed" }
+    }
+    let est = if data.len() >= 18 { ontzip.corpus.util.rd_u32(data, data.len() - 4).to_u64() } else { 0 }
+    let out = std.bytes.Bytes.with_capacity(if est > 0 { est } else { 1 << 20 })
+    let buf = Vec.filled<u8>(1 << 20, 0)
+    loop {
+        let n = ontzip.corpus.ffi.gz_inflate_next(h, mut buf)
+        if n < 0 {
+            ontzip.corpus.ffi.gz_inflate_close(h)
+            fail .Invalid { reason: "gz inflate failed" }
+        }
+        if n == 0 {
+            break
+        }
+        out.push_bytes(buf.view_of()[0..n.to_u64()])
+    }
+    ontzip.corpus.ffi.gz_inflate_close(h)
+    out
+}
+
 pub struct OntzJob {
     pub input_path: str
     pub cont_path: str
@@ -908,6 +1021,12 @@ pub struct OntzJob {
     pub codec_block_size: u32
     pub threads: u64
     pub idx: u64
+    pub model: str
+    pub sf_lr_x: i32
+    pub sf_decay_x: i32
+    pub sf_bias_mode: i32
+    pub sf_ad_lr_w_x1e9: i32
+    pub sf_ad_group_mode: i32
 }
 
 fn encode_ontz_container(job: OntzJob) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, CorpusError } {
@@ -938,6 +1057,65 @@ fn encode_ontz_container(job: OntzJob) -> () needs { std.sys.Fs, std.sys.Stdio, 
     } else {
         8_388_608
     }
+    if codec == ontzip.codec.CODEC_FASTQ_NN {
+        let data = std.sys.Fs.read(input_path)?
+        let raw = if ontzip.corpus.recipe.is_gzip(data.view_of()) {
+            inflate_gzip_to_mem(data.view_of())?
+        } else {
+            std.bytes.Bytes.from_vec(move data)
+        }
+        let model = ontzip.fastq.nn.load_model(job.model)?
+        let archive = std.bytes.Bytes.new()
+        let res = try {
+            ontzip.fastq.nn.encode_into(raw.view_of(), model.view_of(), threads, mut archive)?
+            let cont = ontzip.fastq.nn.build_container(archive.view_of(), bs)?
+            let cfd = std.sys.Fs.open(cont_path, .Truncate)?
+            defer std.sys.Fs.close_quiet(move cfd)
+            std.sys.Fs.write_all(cfd, cont.view_of())?
+            true
+        } catch {
+            std.sys.IoError { .. } => {
+                fail .Invalid { reason: "fastq-nn I/O error for ${input_path}" }
+            }
+            ontzip.codec.CodecError.Unsupported { .. } => {
+                fail .Unsupported { reason: "codec fastq-nn unsupported for ${input_path}" }
+            }
+            ontzip.codec.CodecError.Invalid { reason } => {
+                fail .Invalid { reason: "codec fastq-nn failed for ${input_path}: ${reason}" }
+            }
+            ontzip.codec.CodecError.Truncated => {
+                fail .Invalid { reason: "codec fastq-nn truncated input ${input_path}" }
+            }
+            ontzip.codec.CodecError.TooLarge => {
+                fail .Invalid { reason: "codec fastq-nn input too large ${input_path}" }
+            }
+            ontzip.codec.CodecError.ChecksumMismatch => {
+                fail .Invalid { reason: "codec fastq-nn checksum mismatch ${input_path}" }
+            }
+            ontzip.codec.CodecError.BadMagic => {
+                fail .Invalid { reason: "codec fastq-nn bad magic ${input_path}" }
+            }
+            ontzip.codec.CodecError.BadVersion { .. } => {
+                fail .Invalid { reason: "codec fastq-nn bad version ${input_path}" }
+            }
+            ontzip.codec.CodecError.BadHeader { .. } => {
+                fail .Invalid { reason: "codec fastq-nn bad header ${input_path}" }
+            }
+        }
+        let _ = res
+        return
+    }
+    if codec == ontzip.codec.CODEC_SIGNAL_SF {
+        if job.model.len() == 0 {
+            fail .Invalid { reason: "signal-sf needs a model path (manifest column 6) for ${input_path}" }
+        }
+        let sbs: u32 = if codec_block_size != 0 { codec_block_size } else { 0 }
+        let rc = ontzip.signal.sf.encode_file(input_path, job.model, cont_path, threads, job.sf_lr_x, job.sf_decay_x, job.sf_bias_mode, sbs, job.sf_ad_lr_w_x1e9, job.sf_ad_group_mode)
+        if rc < 0 {
+            fail .Invalid { reason: "signal-sf encode failed for ${input_path}" }
+        }
+        return
+    }
     let opts = ontzip.platform.api.EncodeOptions {
         profile: ontzip.platform.profiles.PROFILE_NONE,
         codec: codec,
@@ -945,14 +1123,14 @@ fn encode_ontz_container(job: OntzJob) -> () needs { std.sys.Fs, std.sys.Stdio, 
         block_size: bs,
         threads: threads,
         ref: ref_path.clone(),
-        model: "",
+        model: job.model.clone(),
         verify: false,
         build_index: false,
-        sf_lr_x: 0,
-        sf_decay_x: 0,
-        sf_bias_mode: 0,
-        sf_ad_lr_w_x1e9: 0,
-        sf_ad_group_mode: -1,
+        sf_lr_x: job.sf_lr_x,
+        sf_decay_x: job.sf_decay_x,
+        sf_bias_mode: job.sf_bias_mode,
+        sf_ad_lr_w_x1e9: job.sf_ad_lr_w_x1e9,
+        sf_ad_group_mode: job.sf_ad_group_mode,
         random_access: false,
         chunk_bases: 0,
     }
@@ -1040,9 +1218,11 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
         let mut_mode = e.mode.clone()
         let mut_codec = e.codec.clone()
         if mut_mode == "best" {
-            let (bm, bc) = detect_best_mode(e.path)?
+            let (bm, bc) = detect_best_mode(e.path, e.model)?
             mut_mode = bm
-            mut_codec = bc
+            if mut_codec.len() == 0 || mut_codec == "-" {
+                mut_codec = bc
+            }
         }
         if mut_mode == "raw" || mut_mode == "ref" {
             let data = std.sys.Fs.read(e.path)?
@@ -1180,6 +1360,12 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
                 codec_block_size: opts.codec_block_size,
                 threads: opts.threads,
                 idx: idx,
+                model: e.model.clone(),
+                sf_lr_x: e.sf_lr_x,
+                sf_decay_x: e.sf_decay_x,
+                sf_bias_mode: e.sf_bias_mode,
+                sf_ad_lr_w_x1e9: e.sf_ad_lr_w_x1e9,
+                sf_ad_group_mode: e.sf_ad_group_mode,
             })?
             let (orig_sha, orig_size) = ontzip.corpus.util.hash_file(e.path)?
             m.sha256 = orig_sha

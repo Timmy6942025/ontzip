@@ -1421,3 +1421,75 @@ header/state. BAM2 multi-block bench-recovery on a 733-block container: 10/10 ve
   - `enc --codec auto` on PQT0 emits PQTZ directly (not an ONTZ container), so `info`/`verify`
     do not apply; use `table enc`/`table dec`.
   - Linux static binary runtime remains unverified locally (no `qemu-x86_64`/Docker).
+
+## 22. Wave 6E integration notes (ONTC v2 corpus compression frontier, 2026-12-29)
+
+- **Manifest columns 6–11:** `SpecEntry` gains optional `model`, `sf_lr` (x1e5 fixed point),
+  `sf_decay` (x1e5), `sf_bias_mode` (int), `sf_ad_lr_w` (x1e9), `sf_ad_group_mode` (int);
+  `-`/empty defaults (`model=""`, 0/0/0/0/-1). Existing 5-column manifests parse unchanged.
+  New codec names: `fast5-sf`, `slow5-sf`/`blow5-sf`, `signal-sf`/`sf`.
+- **`best` routing:** `detect_best_mode(path, model)` selects from content/extension:
+  POD5 -> `signal-sf` if model else `pod5`; FAST5 -> `fast5-sf` if model else `fast5`;
+  SLOW5/BLOW5 -> `blow5-sf` if model else `slow5`; BAM -> `ontz` + `bam2` + BGZF recipe;
+  VCF -> `ontz` + `vcf` + recipe; BED -> `ontz` + `bed` + recipe; FASTQ (including
+  `.fastq.gz`/`.fq.gz`) -> `fastq-nn` if model else `fastq-cons`; ONTR -> `signal-scm3`;
+  CRAM -> `raw`; FASTA `>` -> `auto` (FASTA recipe); generic gzip/BGZF -> `auto`; else
+  `raw`. An explicit non-`-` codec column overrides the selected codec while keeping the
+  detected mode. `encode_ontz_container` has an in-memory `fastq-nn` path (inflate gzip in
+  memory, load FQZ9 model, `encode_into`, `build_container(bs=8 MiB)`) and a `signal-sf`
+  path (`ontzip.signal.sf.encode_file(input, model, cont, threads, lr, decay, bias,
+  bs=0 unless override, ad_lr_w, group_mode)`); generic `encode_file` receives the model and
+  SF parameters. No external commands; ONTC format remains v1 and old archives remain
+  readable.
+- **Representative 16-member archive (Wave 6E manifest):** **1,724,511,114 B**
+  (`678a5f92d1c112c92dbf413b6c1e4b93854e781f1072e4703391f79f445951fb`), **-49,714,820 B
+  (-2.802%)** vs the 1,774,225,934 B baseline (`c9351e11…`), **14,230,301 B under the
+  1,738,741,415 B (-2.0%) target**; vs raw 2,600,545,666 B -33.687%, vs tar+zstd -19
+  2,342,583,675 B -26.384%, vs per-file content baseline 2,005,926,535 B -14.029%, vs
+  per-file byte-exact baseline 2,436,673,752 B -29.227%. 16 members, 3 refs, 224,681 chunks,
+  302 blocks (190 raw = 1,595,397,463 B; 112 zstd = 933,683,126 -> 122,834,795 B), unique
+  2,529,080,589 B, referenced 2,623,629,109 B, dedup_saved 94,548,520 B; metadata raw
+  8,761,857 B / comp 6,278,760 B (0.364% of the archive). Create: 2473.34 s real / 4146.23 s
+  user / 20.91 s sys, max RSS 4,546,494,464 B (peak memory footprint 4,753,806,376 B), 12
+  threads on a shared host (load 71.84/93.34/86.57 at start, 34.87/38.99/42.13 at end).
+  Member containers: refs 64,444,167 / 235,266,715 / 4,411,532; bam2 31,230,633 / 42,465,081
+  / 93,540,363; vcf3 21,033,368; auto BGZF content 546,000,094 / 154,770,760; bedz 7,134,583;
+  FQZ9 155,630,021; FQZ5 3,658,610; SF fast64 502,486,508; B5Z3 644,903,446; fast5 6,459,859;
+  CRAM raw 110,193,369. Wins vs baseline: BAMZ v4 tumor -16,214,438 B (demo/normal already bam2; demo 31,230,633, normal 42,465,081, tumor 93,540,363), FQZ9 zymo
+  -12,490,038 B, B5Z3 uhr -10,857,777 B, SF fast64 plasmid -9,236,033 B.
+- **Verification:** `corpus verify --threads 12`: OK 16/16 SHA-256 (2835.17 s real / 10693.68 s user / 49.29 s sys, max RSS 2,144,059,392 B, peak memory footprint 2,237,843,952 B; host load 62.93/47.82/44.96 -> 21.15/32.13/59.95).
+  Per-member `corpus extract ... - | sha256` matched the original files **16/16** (`experiments/ontc-v2/results/extract_sha256.tsv`); `corpus ref` SHA-256 matched originals 3/3; `corpus range` matched `dd` slices for
+  chr20.fna, demo.fasta, both HG002 SV VCFs (BGZF recipe, original-file offsets), and CRAM;
+  ONTZ range still rejected; `corpus extract - | shasum` matched for plasmid_basecalls.fastq,
+  sup VCF.gz, and CRAM. Old ONTC archive created by the Wave 5C binary (`e5fe311d…`):
+  `corpus verify` OK 3/3 and extract SHA-256 matched originals 3/3.
+- **Previous-vs-new:** old base `718cb91` binary + old manifest 1,774,226,261 B
+  `0991bec8…` (documented 1,774,225,934 B `c9351e11…`, +327 B metadata variance); old binary
+  + new manifest verbatim 1,841,008,597 B `faf9442e…`; old binary + routing-only manifest
+  (BAMZ v4 tumor) 1,758,065,884 B `ff368f95…` (-16,160,377 B routing gain); new binary + new
+  manifest 1,724,511,114 B `678a5f92…` (-33,554,770 B code-change gain). Old verify OK 16/16
+  (1115.84 s real / 3230.14 s user / RSS 1,484,488,704 B); new verify first run 2835.17 s
+  real / 10693.68 s user / RSS 2,144,059,392 B under load 63->21. New create repeat at load
+  3.7->6.1: 1348.88 s real / 3732.28 s user / RSS 4,041,867,264 B, byte-identical
+  `678a5f92…` (first run under load 72->35: 2473.34 s / 4146.23 s / 4,546,494,464 B).
+- **Evaluated and rejected:** VCF3 `ontz+recipe` on the two HG002 SV VCFs (20,641,831 B sup +
+  10,472,603 B tier1 containers vs 46,219,767 B `auto` stored; rejected to preserve
+  `corpus range`, which ONTZ members reject); cross-member delta probe between the SV VCFs
+  (0 shared variant keys/positions/identical lines); CRAM v2 on CRAM input (decode-only to
+  SAM, cannot byte-exact round-trip; root CRAM v2 on demo_tumor.bam 109,229,271 B vs BAMZ v4
+  93,540,363 B; CRAM QS stream 96,917,725 B dominates); standalone zstd -19/xz -9e/bzip2 -9
+  on DNA refs (FASTA recipe + dedup refs stored estimate 58,003,843 B vs standalone zstd sum
+  76,546,925 B); SF v3 384x3 plasmid 498,773,529 B (`8146a4c7…`) vs fast64 502,486,508 B
+  (`82efc046…`) — only 3,712,979 B smaller but ~10x user CPU (Wave 5D 8T 3511.56 s + 3540.50 s
+  user vs fast64 4T 257.97 s + 243.28 s user), so fast64 is used and the archive still beats
+  target by 14.23 MB; ONTC v2 compact metadata simulation (zstd -19 3,740,470 B compact12 /
+  3,525,559 B compact12+varint vs current 6,278,760 B, saving 2.54–2.75 MB) not integrated
+  to keep ONTC v1 compatibility.
+- **Honest losses / limits:** metadata compacting and LZMA DNA blocks remain unimplemented;
+  VCF3 SV members remain range-incompatible; `corpus create` still reads originals for
+  recipe detection and peaks at 4.55 GB RSS with SF fast64; the SF v3 plasmid container is
+  not in the representative archive; timings were measured under concurrent crew load and
+  are pessimistic.
+- **Tests and gates:** `tests/corpus_tests.blood` 10 tests; full `blood test` 269/269;
+  `blood check` ok, `blood lint` 0 findings; `build/ontzip` 10,226,259 B sha256 `8f0cdb1a617d1045958ec8e821df653678ce865bc2a59a518237746e440d7421`;
+  `build/ontzip-linux` 10,297,872 B static x86-64 ELF sha256 `e66515652efb1d8b261cbe8ce5bba3e74fc909e915d6baf6f8a3984fd64ef80c`; selftest 34/34; make linux ok.

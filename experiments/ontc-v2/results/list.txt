@@ -1,0 +1,16 @@
+corpora/wave2/chr20.fna
+corpora/wave2/demo.fasta
+corpora/wave4/corpus/tb_nc000962.3.fasta
+corpora/wave2/demo.bam
+corpora/wave2/demo_normal.bam
+corpora/wave2/demo_tumor.bam
+corpora/wave2/giab_hg001_happy.vcf.gz
+corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz
+corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz
+corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz
+corpora/wave2/zymo_gut_200k.fastq.gz
+corpora/wave2/plasmid_basecalls.fastq
+corpora/wave2/plasmid_556.pod5
+corpora/wave4/corpus/uhr_rna004_20k.blow5
+corpora/wave4/corpus/fast5_pass_far58230_5533.fast5
+corpora/wave4/corpus/demo_tumor.v31.cram

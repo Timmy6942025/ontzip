@@ -10,7 +10,7 @@ fn usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  corpus ref <archive.ontc> <ref-name> <out> [--threads N]")
     std.sys.Stdio.eprintln("  corpus verify <archive.ontc> [--threads N]")
     std.sys.Stdio.eprintln("  corpus selftest")
-    std.sys.Stdio.eprintln("manifest columns (tab-separated): path, mode, ref_name, codec, member_name")
+    std.sys.Stdio.eprintln("manifest columns (tab-separated): path, mode, ref_name, codec, member_name [, model, sf_lr, sf_decay, sf_bias_mode, sf_ad_lr_w, sf_ad_group_mode]")
     std.sys.Stdio.eprintln("modes: best, auto, raw, ref, recipe, ontz, ontz+recipe, ontz+auto")
 }
 
@@ -99,6 +99,12 @@ fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs,
                     ref_name: "-",
                     codec: "",
                     member_name: p.clone(),
+                    model: "",
+                    sf_lr_x: 0,
+                    sf_decay_x: 0,
+                    sf_bias_mode: 0,
+                    sf_ad_lr_w_x1e9: 0,
+                    sf_ad_group_mode: -1,
                 })
             }
         }

@@ -1,0 +1,36 @@
+archive ontc_v2.ontc size=1724511114 members=16 refs=3 chunks=224681 blocks=302
+metadata raw=8761857 comp=6278760 (3.64 permille)
+blocks: raw_codec=190 zstd_codec=112 raw_bytes={'raw': 1595397463, 'zstd': 933683126} comp_bytes={'raw': 1595397463, 'zstd': 122834795}
+chunks: referenced=2623629109 unique=2529080589 dedup_saved=94548520
+members:
+  corpora/wave2/chr20.fna: kind=ref codec=- recipe=3 raw=65518244 content=64444167 chunks=8295 ref=64444167 uniq=64429191 shared=14976 own_dup=14976 recipe_bytes=27 archive_est=14979348 (zstd_raw=64429191 raw_raw=0)
+  corpora/wave2/demo.fasta: kind=ref codec=- recipe=3 raw=238627688 content=235266715 chunks=29567 ref=235266715 uniq=170517252 shared=64749463 own_dup=320272 recipe_bytes=63 archive_est=40350392 (zstd_raw=170517252 raw_raw=0)
+  corpora/wave4/corpus/tb_nc000962.3.fasta: kind=ref codec=- recipe=3 raw=4474618 content=4411532 chunks=721 ref=4411532 uniq=4411532 shared=0 own_dup=0 recipe_bytes=84 archive_est=2674103 (zstd_raw=4411532 raw_raw=0)
+  corpora/wave2/demo.bam: kind=ontz codec=bam2 recipe=2 raw=69977139 content=31230633 chunks=2922 ref=31230633 uniq=31230633 shared=0 own_dup=0 recipe_bytes=30939 archive_est=29644105 (zstd_raw=4125534 raw_raw=27105099)
+  corpora/wave2/demo_normal.bam: kind=ontz codec=bam2 recipe=2 raw=90012452 content=42465081 chunks=3968 ref=42465081 uniq=42465081 shared=0 own_dup=0 recipe_bytes=38711 archive_est=42465081 (zstd_raw=0 raw_raw=42465081)
+  corpora/wave2/demo_tumor.bam: kind=ontz codec=bam2 recipe=2 raw=207601904 content=93540363 chunks=8881 ref=93540363 uniq=93540363 shared=0 own_dup=0 recipe_bytes=91753 archive_est=93540363 (zstd_raw=0 raw_raw=93540363)
+  corpora/wave2/giab_hg001_happy.vcf.gz: kind=ontz codec=vcf recipe=2 raw=102304634 content=21033368 chunks=1982 ref=21033368 uniq=21033368 shared=0 own_dup=0 recipe_bytes=213682 archive_est=20500767 (zstd_raw=7795590 raw_raw=13237778)
+  corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz: kind=bgzf codec=- recipe=2 raw=44040868 content=546000094 chunks=40163 ref=546000094 uniq=519753306 shared=26246788 own_dup=26224219 recipe_bytes=116482 archive_est=28552663 (zstd_raw=519753306 raw_raw=0)
+  corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz: kind=bgzf codec=- recipe=2 raw=25738211 content=154770760 chunks=8571 ref=154770760 uniq=151233467 shared=3537293 own_dup=2323770 recipe_bytes=28486 archive_est=17667104 (zstd_raw=151233467 raw_raw=0)
+  corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz: kind=ontz codec=bed recipe=2 raw=55948955 content=7134583 chunks=692 ref=7134583 uniq=7134583 shared=0 own_dup=0 recipe_bytes=76834 archive_est=5571015 (zstd_raw=2423833 raw_raw=4710750)
+  corpora/wave2/zymo_gut_200k.fastq.gz: kind=ontz codec=fastq-nn recipe=1 raw=284634034 content=155630021 chunks=14711 ref=155630021 uniq=155630021 shared=0 own_dup=0 recipe_bytes=25 archive_est=154605893 (zstd_raw=8397464 raw_raw=147232557)
+  corpora/wave2/plasmid_basecalls.fastq: kind=ontz codec=fastq-cons recipe=0 raw=15383355 content=3658610 chunks=318 ref=3658610 uniq=3658610 shared=0 own_dup=0 recipe_bytes=0 archive_est=3658610 (zstd_raw=0 raw_raw=3658610)
+  corpora/wave2/plasmid_556.pod5: kind=ontz codec=signal-sf recipe=0 raw=556222416 content=502486508 chunks=47307 ref=502486508 uniq=502486508 shared=0 own_dup=0 recipe_bytes=0 archive_est=502486508 (zstd_raw=0 raw_raw=502486508)
+  corpora/wave4/corpus/uhr_rna004_20k.blow5: kind=ontz codec=blow5-sf recipe=0 raw=719411836 content=644903446 chunks=60343 ref=644903446 uniq=644903446 shared=0 own_dup=0 recipe_bytes=0 archive_est=644903446 (zstd_raw=0 raw_raw=644903446)
+  corpora/wave4/corpus/fast5_pass_far58230_5533.fast5: kind=ontz codec=fast5 recipe=0 raw=10455943 content=6459859 chunks=558 ref=6459859 uniq=6459859 shared=0 own_dup=0 recipe_bytes=0 archive_est=6459859 (zstd_raw=0 raw_raw=6459859)
+  corpora/wave4/corpus/demo_tumor.v31.cram: kind=raw codec=- recipe=0 raw=110193369 content=110193369 chunks=10318 ref=110193369 uniq=110193369 shared=0 own_dup=0 recipe_bytes=0 archive_est=110173001 (zstd_raw=595957 raw_raw=109597412)
+top shared pairs:
+  corpora/wave2/chr20.fna <-> corpora/wave2/demo.fasta: 64429191 bytes (8291 chunks)
+  corpora/wave2/demo.fasta <-> corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz: 763904 bytes (110 chunks)
+  corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz <-> corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz: 467145 bytes (85 chunks)
+  corpora/wave2/chr20.fna <-> corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz: 82317 bytes (16 chunks)
+  corpora/wave2/demo.fasta <-> corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz: 22569 bytes (7 chunks)
+  corpora/wave2/chr20.fna <-> corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz: 5043 bytes (1 chunks)
+bgzf recipes:
+  corpora/wave2/demo.bam: blocks=2561 exceptions=2 recipe_bytes=30939
+  corpora/wave2/demo_normal.bam: blocks=3194 exceptions=2 recipe_bytes=38711
+  corpora/wave2/demo_tumor.bam: blocks=7603 exceptions=2 recipe_bytes=91753
+  corpora/wave2/giab_hg001_happy.vcf.gz: blocks=17805 exceptions=0 recipe_bytes=213682
+  corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz: blocks=9705 exceptions=0 recipe_bytes=116482
+  corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz: blocks=2372 exceptions=0 recipe_bytes=28486
+  corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz: blocks=6401 exceptions=0 recipe_bytes=76834

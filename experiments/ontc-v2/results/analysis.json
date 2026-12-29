@@ -1,0 +1,491 @@
+{
+ "path": "ontc_v2.ontc",
+ "file_size": 1724511114,
+ "min_chunk": 2048,
+ "max_chunk": 65536,
+ "block_size": 8388608,
+ "meta_raw_len": 8761857,
+ "meta_comp_len": 6278760,
+ "n_members": 16,
+ "n_refs": 3,
+ "n_chunks": 224681,
+ "n_blocks": 302,
+ "total_ref_bytes": 2623629109,
+ "total_unique_bytes": 2529080589,
+ "dedup_saved_bytes": 94548520,
+ "blocks": {
+  "count": {
+   "raw": 190,
+   "zstd": 112
+  },
+  "raw_bytes": {
+   "raw": 1595397463,
+   "zstd": 933683126
+  },
+  "comp_bytes": {
+   "raw": 1595397463,
+   "zstd": 122834795
+  }
+ },
+ "members": [
+  {
+   "path": "corpora/wave2/chr20.fna",
+   "kind": "ref",
+   "codec_name": "",
+   "content_codec": 0,
+   "outer_recipe": 3,
+   "raw_size": 65518244,
+   "content_size": 64444167,
+   "logical_size": 64444167,
+   "n_chunks": 8295,
+   "ref_bytes": 64444167,
+   "unique_bytes": 64429191,
+   "shared_bytes": 14976,
+   "within_member_dup": 14976,
+   "recipe_bytes": 27,
+   "ref_name": "chr20.fna",
+   "sha256": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7",
+   "archive_bytes_est": 14979348.086632056,
+   "zstd_block_raw": 64429191,
+   "raw_block_raw": 0
+  },
+  {
+   "path": "corpora/wave2/demo.fasta",
+   "kind": "ref",
+   "codec_name": "",
+   "content_codec": 0,
+   "outer_recipe": 3,
+   "raw_size": 238627688,
+   "content_size": 235266715,
+   "logical_size": 235266715,
+   "n_chunks": 29567,
+   "ref_bytes": 235266715,
+   "unique_bytes": 170517252,
+   "shared_bytes": 64749463,
+   "within_member_dup": 320272,
+   "recipe_bytes": 63,
+   "ref_name": "demo.fasta",
+   "sha256": "50c15bd3c4bf5a3ee288db8f48bed59801c5d522bac6ab4188a6c452fc331995",
+   "archive_bytes_est": 40350391.85377255,
+   "zstd_block_raw": 170517252,
+   "raw_block_raw": 0
+  },
+  {
+   "path": "corpora/wave4/corpus/tb_nc000962.3.fasta",
+   "kind": "ref",
+   "codec_name": "",
+   "content_codec": 0,
+   "outer_recipe": 3,
+   "raw_size": 4474618,
+   "content_size": 4411532,
+   "logical_size": 4411532,
+   "n_chunks": 721,
+   "ref_bytes": 4411532,
+   "unique_bytes": 4411532,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 84,
+   "ref_name": "tb_nc000962.3.fasta",
+   "sha256": "a7ac0ccec9a03ceaca06f6b2ee06126f02e991e703800134f20811418c765809",
+   "archive_bytes_est": 2674102.8335227137,
+   "zstd_block_raw": 4411532,
+   "raw_block_raw": 0
+  },
+  {
+   "path": "corpora/wave2/demo.bam",
+   "kind": "ontz",
+   "codec_name": "bam2",
+   "content_codec": 1,
+   "outer_recipe": 2,
+   "raw_size": 69977139,
+   "content_size": 31230633,
+   "logical_size": 128498002,
+   "n_chunks": 2922,
+   "ref_bytes": 31230633,
+   "unique_bytes": 31230633,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 30939,
+   "ref_name": "demo.fasta",
+   "sha256": "c48afe5d794c781582dc9e0be11d4e68e4373903f1c5f15ce8beca11643b303c",
+   "archive_bytes_est": 29644105.226072676,
+   "zstd_block_raw": 4125534,
+   "raw_block_raw": 27105099
+  },
+  {
+   "path": "corpora/wave2/demo_normal.bam",
+   "kind": "ontz",
+   "codec_name": "bam2",
+   "content_codec": 1,
+   "outer_recipe": 2,
+   "raw_size": 90012452,
+   "content_size": 42465081,
+   "logical_size": 163501549,
+   "n_chunks": 3968,
+   "ref_bytes": 42465081,
+   "unique_bytes": 42465081,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 38711,
+   "ref_name": "chr20.fna",
+   "sha256": "c3d7f3c5e82732e0ade5c1524c17a03561397915f8ed410da2372443f162869e",
+   "archive_bytes_est": 42465081.0,
+   "zstd_block_raw": 0,
+   "raw_block_raw": 42465081
+  },
+  {
+   "path": "corpora/wave2/demo_tumor.bam",
+   "kind": "ontz",
+   "codec_name": "bam2",
+   "content_codec": 1,
+   "outer_recipe": 2,
+   "raw_size": 207601904,
+   "content_size": 93540363,
+   "logical_size": 382070490,
+   "n_chunks": 8881,
+   "ref_bytes": 93540363,
+   "unique_bytes": 93540363,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 91753,
+   "ref_name": "chr20.fna",
+   "sha256": "3d11695b9c7b6110fafeec787c983dc30e62bc02eabfebc86b8280167c3cc485",
+   "archive_bytes_est": 93540363.0,
+   "zstd_block_raw": 0,
+   "raw_block_raw": 93540363
+  },
+  {
+   "path": "corpora/wave2/giab_hg001_happy.vcf.gz",
+   "kind": "ontz",
+   "codec_name": "vcf",
+   "content_codec": 1,
+   "outer_recipe": 2,
+   "raw_size": 102304634,
+   "content_size": 21033368,
+   "logical_size": 1160380574,
+   "n_chunks": 1982,
+   "ref_bytes": 21033368,
+   "unique_bytes": 21033368,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 213682,
+   "ref_name": "",
+   "sha256": "78a37b2b63c30181fdd2d473fc7ab9ea77fdae0c5a8f5bde63df4ad6f590e161",
+   "archive_bytes_est": 20500766.94779636,
+   "zstd_block_raw": 7795590,
+   "raw_block_raw": 13237778
+  },
+  {
+   "path": "corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz",
+   "kind": "bgzf",
+   "codec_name": "",
+   "content_codec": 0,
+   "outer_recipe": 2,
+   "raw_size": 44040868,
+   "content_size": 546000094,
+   "logical_size": 546000094,
+   "n_chunks": 40163,
+   "ref_bytes": 546000094,
+   "unique_bytes": 519753306,
+   "shared_bytes": 26246788,
+   "within_member_dup": 26224219,
+   "recipe_bytes": 116482,
+   "ref_name": "",
+   "sha256": "ab4108ff572d378c5bbd01b11f1c74b3fce96cb09369385cabc9b36cace7cb02",
+   "archive_bytes_est": 28552663.020863224,
+   "zstd_block_raw": 519753306,
+   "raw_block_raw": 0
+  },
+  {
+   "path": "corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz",
+   "kind": "bgzf",
+   "codec_name": "",
+   "content_codec": 0,
+   "outer_recipe": 2,
+   "raw_size": 25738211,
+   "content_size": 154770760,
+   "logical_size": 154770760,
+   "n_chunks": 8571,
+   "ref_bytes": 154770760,
+   "unique_bytes": 151233467,
+   "shared_bytes": 3537293,
+   "within_member_dup": 2323770,
+   "recipe_bytes": 28486,
+   "ref_name": "",
+   "sha256": "1bc8e515189e32eb02a8a2050a4f70e88a80d9ad1d9fafe65ca1931d6f7b7f13",
+   "archive_bytes_est": 17667103.55021552,
+   "zstd_block_raw": 151233467,
+   "raw_block_raw": 0
+  },
+  {
+   "path": "corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz",
+   "kind": "ontz",
+   "codec_name": "bed",
+   "content_codec": 1,
+   "outer_recipe": 2,
+   "raw_size": 55948955,
+   "content_size": 7134583,
+   "logical_size": 417539127,
+   "n_chunks": 692,
+   "ref_bytes": 7134583,
+   "unique_bytes": 7134583,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 76834,
+   "ref_name": "",
+   "sha256": "632dcd63e7158cd9edf006741ef5f4bf7846dcd8d83fd89bd2f559ab11fb7cb8",
+   "archive_bytes_est": 5571015.481124896,
+   "zstd_block_raw": 2423833,
+   "raw_block_raw": 4710750
+  },
+  {
+   "path": "corpora/wave2/zymo_gut_200k.fastq.gz",
+   "kind": "ontz",
+   "codec_name": "fastq-nn",
+   "content_codec": 1,
+   "outer_recipe": 1,
+   "raw_size": 284634034,
+   "content_size": 155630021,
+   "logical_size": 711760223,
+   "n_chunks": 14711,
+   "ref_bytes": 155630021,
+   "unique_bytes": 155630021,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 25,
+   "ref_name": "",
+   "sha256": "4dd14919744a6efbf4dc7243edce9cf39c19730ebb89a7263c52a1ceced9124d",
+   "archive_bytes_est": 154605893.0,
+   "zstd_block_raw": 8397464,
+   "raw_block_raw": 147232557
+  },
+  {
+   "path": "corpora/wave2/plasmid_basecalls.fastq",
+   "kind": "ontz",
+   "codec_name": "fastq-cons",
+   "content_codec": 1,
+   "outer_recipe": 0,
+   "raw_size": 15383355,
+   "content_size": 3658610,
+   "logical_size": 15383355,
+   "n_chunks": 318,
+   "ref_bytes": 3658610,
+   "unique_bytes": 3658610,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 0,
+   "ref_name": "",
+   "sha256": "bc95750529491dad0d55ff81e83704d37ae8a801695df429776702d26d69499b",
+   "archive_bytes_est": 3658610.0,
+   "zstd_block_raw": 0,
+   "raw_block_raw": 3658610
+  },
+  {
+   "path": "corpora/wave2/plasmid_556.pod5",
+   "kind": "ontz",
+   "codec_name": "signal-sf",
+   "content_codec": 1,
+   "outer_recipe": 0,
+   "raw_size": 556222416,
+   "content_size": 502486508,
+   "logical_size": 556222416,
+   "n_chunks": 47307,
+   "ref_bytes": 502486508,
+   "unique_bytes": 502486508,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 0,
+   "ref_name": "",
+   "sha256": "342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533",
+   "archive_bytes_est": 502486508.0,
+   "zstd_block_raw": 0,
+   "raw_block_raw": 502486508
+  },
+  {
+   "path": "corpora/wave4/corpus/uhr_rna004_20k.blow5",
+   "kind": "ontz",
+   "codec_name": "blow5-sf",
+   "content_codec": 1,
+   "outer_recipe": 0,
+   "raw_size": 719411836,
+   "content_size": 644903446,
+   "logical_size": 719411836,
+   "n_chunks": 60343,
+   "ref_bytes": 644903446,
+   "unique_bytes": 644903446,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 0,
+   "ref_name": "",
+   "sha256": "bce9ba28305cf477a30b9ded2df9095df3e3e604602893952440a725d5f80ed9",
+   "archive_bytes_est": 644903446.0,
+   "zstd_block_raw": 0,
+   "raw_block_raw": 644903446
+  },
+  {
+   "path": "corpora/wave4/corpus/fast5_pass_far58230_5533.fast5",
+   "kind": "ontz",
+   "codec_name": "fast5",
+   "content_codec": 1,
+   "outer_recipe": 0,
+   "raw_size": 10455943,
+   "content_size": 6459859,
+   "logical_size": 10455943,
+   "n_chunks": 558,
+   "ref_bytes": 6459859,
+   "unique_bytes": 6459859,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 0,
+   "ref_name": "",
+   "sha256": "ff0d2a7464498a525248c57b67983fdc0283753d23d5504d693fdc363796c6bb",
+   "archive_bytes_est": 6459859.0,
+   "zstd_block_raw": 0,
+   "raw_block_raw": 6459859
+  },
+  {
+   "path": "corpora/wave4/corpus/demo_tumor.v31.cram",
+   "kind": "raw",
+   "codec_name": "",
+   "content_codec": 0,
+   "outer_recipe": 0,
+   "raw_size": 110193369,
+   "content_size": 110193369,
+   "logical_size": 110193369,
+   "n_chunks": 10318,
+   "ref_bytes": 110193369,
+   "unique_bytes": 110193369,
+   "shared_bytes": 0,
+   "within_member_dup": 0,
+   "recipe_bytes": 0,
+   "ref_name": "chr20.fna",
+   "sha256": "176fc846b7b34a0101a8b75fa7811e2b2656cd8ae36fccbadeff0d1896a5e7ce",
+   "archive_bytes_est": 110173001.0,
+   "zstd_block_raw": 595957,
+   "raw_block_raw": 109597412
+  }
+ ],
+ "shared_pairs": [
+  {
+   "a": "corpora/wave2/chr20.fna",
+   "b": "corpora/wave2/demo.fasta",
+   "shared_bytes": 64429191,
+   "shared_chunks": 8291
+  },
+  {
+   "a": "corpora/wave2/demo.fasta",
+   "b": "corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz",
+   "shared_bytes": 763904,
+   "shared_chunks": 110
+  },
+  {
+   "a": "corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz",
+   "b": "corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz",
+   "shared_bytes": 467145,
+   "shared_chunks": 85
+  },
+  {
+   "a": "corpora/wave2/chr20.fna",
+   "b": "corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz",
+   "shared_bytes": 82317,
+   "shared_chunks": 16
+  },
+  {
+   "a": "corpora/wave2/demo.fasta",
+   "b": "corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz",
+   "shared_bytes": 22569,
+   "shared_chunks": 7
+  },
+  {
+   "a": "corpora/wave2/chr20.fna",
+   "b": "corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz",
+   "shared_bytes": 5043,
+   "shared_chunks": 1
+  }
+ ],
+ "recipe_stats": {
+  "corpora/wave2/demo.bam": {
+   "blocks": 2561,
+   "exceptions": 2,
+   "recipe_bytes": 30939
+  },
+  "corpora/wave2/demo_normal.bam": {
+   "blocks": 3194,
+   "exceptions": 2,
+   "recipe_bytes": 38711
+  },
+  "corpora/wave2/demo_tumor.bam": {
+   "blocks": 7603,
+   "exceptions": 2,
+   "recipe_bytes": 91753
+  },
+  "corpora/wave2/giab_hg001_happy.vcf.gz": {
+   "blocks": 17805,
+   "exceptions": 0,
+   "recipe_bytes": 213682
+  },
+  "corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz": {
+   "blocks": 9705,
+   "exceptions": 0,
+   "recipe_bytes": 116482
+  },
+  "corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz": {
+   "blocks": 2372,
+   "exceptions": 0,
+   "recipe_bytes": 28486
+  },
+  "corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz": {
+   "blocks": 6401,
+   "exceptions": 0,
+   "recipe_bytes": 76834
+  }
+ },
+ "refs": [
+  {
+   "name": "chr20.fna",
+   "size": 65518244,
+   "member_index": 0,
+   "contigs": [
+    {
+     "name": "chr20",
+     "len": 64444167,
+     "sha256": "2442701218d3b2f7e2d7cacd78774e1628fd48a7a13b58bee53ab8b7cb3d1af4"
+    }
+   ]
+  },
+  {
+   "name": "demo.fasta",
+   "size": 238627688,
+   "member_index": 1,
+   "contigs": [
+    {
+     "name": "chr6",
+     "len": 170805979,
+     "sha256": "9893618330289268c7a104789a596f24661e661e6d878f51e72ee7643f0187b4"
+    },
+    {
+     "name": "chr20",
+     "len": 64444167,
+     "sha256": "2442701218d3b2f7e2d7cacd78774e1628fd48a7a13b58bee53ab8b7cb3d1af4"
+    },
+    {
+     "name": "chrM",
+     "len": 16569,
+     "sha256": "f156ff3f65bbcc80c7ebb9936dceb96b1477b4f8f535c4e1dbe7baea225cbc66"
+    }
+   ]
+  },
+  {
+   "name": "tb_nc000962.3.fasta",
+   "size": 4474618,
+   "member_index": 2,
+   "contigs": [
+    {
+     "name": "NC_000962.3",
+     "len": 4411532,
+     "sha256": "72cab373ca5626cda25fae724432fd4da863ebeac9462f18b151c7a889be8284"
+    }
+   ]
+  }
+ ]
+}

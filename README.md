@@ -55,6 +55,7 @@ table are in
 | **BED** (BED18 pileup) | `chrom_acc_pba15156_pileup_A0.bed.gz` (417,539,127 raw / 55,948,955 BGZF) | **7,134,583 B** root ONTZ (BEDZ container 7,133,924 B) = 58.529x raw (BEDZ v2) | zstd `-19` 38,688,528 B; original BGZF 55,948,955 B; BEDZ v1 10,527,309 B | **-81.56%** vs zstd `-19`, **-87.25%** vs BGZF, **-32.23%** vs BEDZ v1 |
 | **Parquet table** | FASTQ `gm24631` table | **84,034,209 B** (core 84,033,981 B) | Parquet zstd L19 94,730,381 B | **-11.3%** vs Parquet L19 |
 | **Parquet table** | SAM `demo_tumor` table | **109,755,205 B** (`--ref`; core 109,754,545 B; no-ref 117,063,668 B) | Parquet zstd L19 130,076,336 B; CRAM v3.1 L9 109,816,467 B | **-15.6%** vs Parquet L19 (`--ref`), **-10.0%** no-ref; **-0.06%** vs CRAM L9 |
+| **ONTC corpus archive** (16 members) | representative corpus (2,600,545,666 B raw) | **1,724,511,114 B** (`678a5f92…`; Wave 6E manifest, BAMZ v4 + FQZ9 + SF fast64 + B5Z3 + recipes/dedup) | previous archive 1,774,225,934 B (`c9351e11…`); tar+zstd -19 2,342,583,675 B | **-2.80%** vs previous archive (**14,230,301 B under the 1,738,741,415 B target**), **-33.69%** vs raw, **-26.38%** vs tar+zstd |
 
 Rows listed in the final-build provenance table were re-run on `2112a80` (codec outputs are
 identical on the Wave 5G build `2ed84946…`); the Parquet table rows were re-measured on
@@ -81,7 +82,7 @@ on arbitrarily large streams for the streaming container path (STORE/delta/signa
 ≤ 64.1 MB / 61.1 MiB). Codec-specific peak RSS is higher: the 1T pooled POD5 decode path is
 1.02 GB on plasmid 1T / 1.15 GB on HG002 64M 1T (4T: 316–347 MB; 8M 4T: 81 MB); FQZ9 gm
 0.65/0.78 GB, zymo 1.72/1.55 GB, 16S 2.36/2.84 GB; SF v3 fast64 plasmid 4.00/2.08 GB; BAMZ v4
-tumor 0.93 GB enc; ONTC create 3.2 GB; see [docs/BENCHMARKS.md](docs/BENCHMARKS.md). **Platform layer:** profiles
+tumor 0.93 GB enc; ONTC create 4.55 GB (peak footprint 4.75 GB with SF fast64); see [docs/BENCHMARKS.md](docs/BENCHMARKS.md). **Platform layer:** profiles
 (`fast`/`balanced`/`max`/`archive`), versioned codec registry, `ontzip.info.v1` JSON inspection,
 footer block index + `.oidx` record index with block/range/record/read random access, `verify`,
 resynchronizing `recover`, `bam2sam`/`pod5-to-ontr` interop, atomic file output, streaming gzip
@@ -537,10 +538,16 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   `bench-recovery`, `bam2sam` stdin, and `bench` cut memory (bench RSS 4.1x lower on signal,
   6.8x lower on FASTQ, ~9-11% slower; BAM bench still ~1.12 GB due to the reference and decode
   buffers; BED/CRAM bench remain in-memory).
-- **ONTC corpus archives (Wave 2G2):** `ontzip corpus create|info|list|extract|range|ref|verify|selftest`
+- **ONTC corpus archives (Wave 2G2, Wave 6E):** `ontzip corpus create|info|list|extract|range|ref|verify|selftest`
   build one archive for many files with gear CDC dedup, zstd-19 blocks, byte-exact
   gzip/BGZF/FASTA recipes, a reference store, and in-process ONTZ codecs (BAM/BAM2, VCF, BED,
-  FASTQ, POD5, FAST5, SLOW5/BLOW5). Extraction verifies SHA-256 and sizes; BAM members
+  FASTQ, POD5, FAST5, SLOW5/BLOW5). Wave 6E adds optional manifest columns 6–11 (`model`,
+  `sf_lr`, `sf_decay`, `sf_bias_mode`, `sf_ad_lr_w`, `sf_ad_group_mode`) and `best` routing
+  (BAM->bam2+recipe, VCF->vcf+recipe, BED->bed+recipe, FASTA->auto recipe, POD5/SLOW5/FAST5/
+  FASTQ -> SF/FQZ9 when a model is set, CRAM->raw, generic gzip/BGZF->auto); ONTC stays v1
+  and old archives remain readable. The representative 16-member archive is **1,724,511,114 B**
+  (`678a5f92…`), -2.802% vs the 1,774,225,934 B baseline and 14,230,301 B under the -2.0%
+  target. Extraction verifies SHA-256 and sizes; BAM members
   materialize only the contigs named in the BAM header that exist in the reference. ONTZ and gzip-recipe members reject
   `corpus range` (`Unsupported`); raw, BGZF-recipe, and FASTA-recipe members support chunk-level
   range extraction. BGZF recipes use vendored libdeflate 1.27 (levels 6/7) + zlib (6/9); blocks matching
