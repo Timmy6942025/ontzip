@@ -21,6 +21,7 @@ typedef struct {
     uint8_t *names_blob; uint32_t *name_off; uint16_t *name_len; uint32_t n_names;
     uint16_t *ref_map; uint32_t n_map;
     uint64_t hash;
+    void *clip_index;
 } RefData;
 
 static inline uint8_t b2_base_code(uint8_t c) {

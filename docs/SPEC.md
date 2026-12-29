@@ -70,15 +70,23 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Final build (integrated Wave 5 main `718cb91`, 2026-12-29):**
-  `build/ontzip` **10,209,715 B**, sha256
-  `dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457`; `build/ontzip-linux`
-  **10,284,304 B** static x86-64 ELF, sha256
-  `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`. `blood test` 268/268,
-  `selftest` 34/34, legacy conformance 48/48, conformance 125/125 entries fresh on `dedfa4da…`,
-  red-team 0 serious (all re-run in Wave 5 H2c). Codec outputs are identical to the pre-5C build
+- **Final build (Wave 6B on `718cb91` + BAMZ v5, 2026-12-29):**
+  `build/ontzip` **11,382,147 B**, sha256
+  `8aea0691767344f23e8409b5a56709d613d75065e2d05e8ef182d2cc42922cfa`; `build/ontzip-linux`
+  **11,465,488 B** static x86-64 ELF, sha256
+  `3e4672f4b1740b924e9afd08f17de4396421bf7c7a0708087330cdbd495e6b73`. `blood check` ok,
+  `blood lint` 0 findings, `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48
+  (including `bamz4.ontz` decode-only). Wave 5 H2c verification on the integrated Wave 5 main
+  `718cb91` recorded `build/ontzip` **10,209,715 B** sha256
+  `dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457`,
+  `build/ontzip-linux` **10,284,304 B** sha256
+  `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`, conformance 125/125
+  entries fresh on `dedfa4da…`, red-team 0 serious, `blood test` 268/268, `selftest` 34/34,
+  legacy conformance 48/48. Codec outputs are identical to the pre-5C build
   `2ed84946…` / `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`; `build/ontzip-linux`
-  10,252,136 B sha256 `616a7034…`) except the POD5 `get-read` ONTR header UUID fix (correction 96).
+  10,252,136 B sha256 `616a7034…`) except BAM2 now emits BAMZ v5 (v4 payloads decode-only;
+  tumor 92,389,944 B / normal 41,968,121 B / demo 30,354,204 B) and the POD5 `get-read` ONTR
+  header UUID fix (correction 96).
   Previous Wave 4C build: `build/ontzip` 8,705,283 B
   sha256 `43009e5c…`; `build/ontzip-linux` 8,668,712 B sha256 `ffa78b76…`. Previous Wave 2G3
   build: `build/ontzip` 8,488,147 B sha256 `4014baef…`; `build/ontzip-linux` 8,427,592 B sha256
@@ -1267,8 +1275,9 @@ src/
                       ovl_* (FQZ3), ref_* (FQZR --ref), cons_* (FQZ5), nn_codec (FQZ9/FQZ6
                       neural-quality archive + container mapping), legacy b_* (FQZ2)
   bam/                BAMZ v1 native BAM codec (bgzf, rans, ref, stream, codec, zstd) +
-                      v4 (BAMZ v4 640x2 learned quality model + B4 global AUX/dedupe
-                      container, codec id 7, payload version 4); legacy BAMZ v2/v3 decode
+                      v5 (BAMZ v5 quality model v5 + LZMA global AUX + aligned clips +
+                      v5 columnar sections, B4 container, codec id 7, payload version 5);
+                      legacy BAMZ v2/v3/v4 decode
   cram/               native CRAM v3.1 stream codec (BAM -> CRAM, SAM output; codec id 11)
   vcf/                VCF3 native VCF codec (VCF3 magic, VCFR fallback) + legacy VCF1/VCF2
                       decode paths
@@ -1382,8 +1391,9 @@ uncompressed BAM SHA-256 matches the raw BAM (`gzip -dc`): tumor `a1258890…`, 
 load varies). Payload magic `BAMZ` version 3 (legacy decode-only; v2 and v3 blocks decode in
 the current build).
 
-BAMZ v4 (`--codec bam2`, codec ID 7; `src/bam/v2.blood`, `src/ffi/bamz2.c` + embedded model;
-Wave 2E, Wave 5B speedups) supersedes v3 with a wider 640×2 int8 MLP quality model (111 v2fix
+BAMZ v4 (`--codec bam2`, codec ID 7; payload version 4, legacy decode-only after Wave 6B;
+`src/bam/v2.blood`, `src/ffi/bamz2.c` + embedded model; Wave 2E, Wave 5B speedups)
+supersedes v3 with a wider 640×2 int8 MLP quality model (111 v2fix
 features, 1,134,384 B BAMQ embedded in `src/ffi/bamz2_model.h`) and the `B4` container: the five
 AUX sections (MM, MD, ML, REST, STRUCT) are stripped from each block payload, concatenated
 across all blocks, and compressed once with zstd -19 (global AUX streams), and
@@ -1411,7 +1421,27 @@ caller output with in-place global AUX slices; output bytes are unchanged. `deco
 decodes block 0 (self-contained); multi-block containers decode via
 `decode_block_with_global`/`decode_container_raw` (block 0 global AUX + cross-block dedup; blocks
 > 0 decode standalone by reading block 0 plus any primary blocks they reference). Legacy BAMZ
-v2/v3 payloads decode (decode-only) alongside v4.
+v2/v3/v4 payloads decode (decode-only) alongside v5.
+
+BAMZ v5 (`--codec bam2`, codec ID 7; payload version 5, `B4` container unchanged; Wave 6B)
+keeps the v4 640×2 int8 MLP architecture but embeds a 50k-step retrained model
+(`src/ffi/bamz2_model_v5.h`, 1,134,384 B; `src/ffi/bamz2_model.h` remains v4 for legacy
+decode) and adds: global AUX method 2 LZMA (dict 16 MiB, lc=3 lp=0 pb=2 fb=273 btMode=1
+numHashBytes=4 mc=0; chosen per stream when smaller than zstd-19/raw), v5 columnar META,
+bit-packed NAMES, op-first CIGAR with per-record skip of the last query-consuming length for
+`l_seq > 0` records, SEQ contexts with mismatch history and ref 3-mer conditioning, and
+reference-aligned soft-clip method 2 (k=13 count-sort reference k-mer index built once per
+container encode and shared read-only across block threads; banded edit-distance alignment
+with band 24; Kadane segment selection at >=70% identity, min segment 16 bp, emitted segments
+>=64 bp; range-coded M/I/D + match/mismatch + mismatch/literal bases; zstd-19 metadata and
+packed literal nibble streams; decoder reconstructs the clip nibble buffer from the payload
+with no reference index). Method 1 (zstd packed clip nibbles) remains for no-ref mode and
+fallback. Payload version 4 blocks select the embedded v4 model in block/global/container
+decode (including the batched SME path). Tumor `demo_tumor.bam` 32 MiB 4T container is
+**92,389,944 B** (12 blocks, 3.2924 b/base; -1.23% vs v4 93,540,363 B, -16.17% vs CRAM v3.1,
+-2.76% vs BAMZ v3; target <= 92,604,959 B met by 215,015 B); normal **41,968,121 B** (-1.17%
+vs v4 42,465,081 B); demo **30,354,204 B** (-2.81% vs v4 31,230,633 B). Decoded SHAs match raw BAM (tumor `a1258890…`, normal
+`656f95f8…`, demo `cdb6ed56…`). Legacy v2/v3/v4 payloads decode (decode-only).
 
 SF neural signal codec (`--codec signal-sf`, codec ID 13;
 `src/ffi/sf_{common,s2_consts,pred,feat,codec,api,api_impl,block_impl,lzma}.{c,h}`,
@@ -1777,16 +1807,21 @@ emit an FQZ9 v2 chunked archive for record/range access); `table` rejects `--thr
 
 ## 6. Final results
 
-### Final-build headline results (codec outputs verified on `2112a80`; unchanged on Wave 5G)
+### Final-build headline results (codec outputs verified on `2112a80`; BAM2 updated to BAMZ v5 in Wave 6B)
 
-Final build integrated Wave 5 main `718cb91` (Wave 5F/5G/H2a/5C/5D/5B; `build/ontzip`
-10,209,715 B sha256 `dedfa4da…`; `blood test` 268/268, `selftest` 34/34, legacy conformance
-48/48, conformance 125/125 entries fresh on `dedfa4da…`, red-team 0 serious — Wave 5 H2c);
-codec outputs are identical to the pre-5C
-build `2ed84946…` / `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`), which is the build
-recorded in the provenance table. Exact container bytes/SHA-256, decoded SHA-256, timings and RSS for every
-re-run are in `docs/BENCHMARKS.md#final-build-provenance`; the tables below retain the
-Wave 2F/2G4 history.
+Final build Wave 6B on `718cb91` + BAMZ v5 (`build/ontzip` 11,382,147 B sha256 `8aea0691…`;
+`build/ontzip-linux` 11,465,488 B sha256 `3e4672f4…`; `blood check` ok, `blood lint` 0
+findings, `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48 including
+`bamz4.ontz` decode-only); codec outputs are identical to the pre-5C build `2ed84946…` /
+`2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`) except BAM2 now emits BAMZ v5
+(tumor 92,389,944 B / normal 41,968,121 B / demo 30,354,204 B, decoded SHAs verified) and the
+POD5 `get-read` ONTR header UUID fix. Wave 5 H2c verification on the integrated Wave 5 main
+`718cb91` recorded `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux`
+10,284,304 B sha256 `d7f5c97c…`, `blood test` 268/268, `selftest` 34/34, legacy conformance
+48/48, conformance 125/125 entries fresh on `dedfa4da…`, red-team 0 serious. Exact container
+bytes/SHA-256, decoded SHA-256, timings and RSS for every re-run are in
+`docs/BENCHMARKS.md` Wave 6B and `docs/BENCHMARKS.md#final-build-provenance`; the tables below
+retain the Wave 2F/2G4 history.
 
 | Data | Corpus | Best current codec | Bytes | bits/unit | vs strongest baseline |
 |---|---|---|---:|---:|---|
@@ -1803,7 +1838,7 @@ Wave 2F/2G4 history.
 | FASTQ (FQZ5) | zymo / 16S | `fastq-cons` 64M | **168,120,059** / **304,824,907** | 4.234 / 4.757 b/b | -8.51% / -1.88% vs CoLoRd |
 | FASTQ (FQZ1 default) | `gm24631_271.fastq.gz` | `fastq` 8M | **87,700,166** | 5.703 b/b | +3.1% vs SPRING; -11.3% vs zstd -19 |
 | FASTQ (FQZ4 v2) | `gm24631_271.fastq.gz` | `fastq` 64M | **85,626,905** | 5.5687 b/b | +0.64% vs SPRING; -13.38% vs zstd -19 |
-| BAM (BAMZ v4) | tumor / normal / demo | `bam2 --ref` | **93,540,363** / **42,465,081** / **31,230,633** | 3.3334 / 3.850 / 4.114 b/b | -15.13% vs CRAM v3.1 (tumor); +322 B / +266 B vs 32 MB handoff (normal/demo) |
+| BAM (BAMZ v5) | tumor / normal / demo | `bam2 --ref` | **92,389,944** / **41,968,121** / **30,354,204** | 3.2924 / 3.4583 / 3.3998 b/b | -16.17% vs CRAM v3.1 (tumor); -1.23% / -1.17% / -2.81% vs BAMZ v4; target <= 92,604,959 B met |
 | BAM (BAMZ v1) | tumor / normal / demo | `bam --ref` | **109,754,801** / **48,523,856** / **39,582,837** | 3.9112 / 3.929 / 4.434 b/b | -0.06% / +0.66% / -26.3% vs CRAM v3.1 L9 |
 | BAM (CRAM v2) | tumor / normal / demo | `cram --ref` | **109,229,271** / **47,818,130** / **39,451,705** | 3.8924 / 3.9403 / 4.4187 b/b | -0.892% / -0.805% / -26.856% vs samtools CRAM v3.1 |
 | VCF (VCF3) | GIAB / Tier1 / SUP | `vcf` | **21,033,368** / **10,472,603** / **20,641,831** | 28.7272 / 1131.95 / 4611.54 b/rec | -79.44% / -59.31% / -53.13% vs BGZF |
@@ -3013,7 +3048,7 @@ Final-build / Wave 2H2b corrections (2026-12-28):
     the original PLATFORM §16 archive).
     The differences are zstd/metadata encoding/build differences, not content differences.
 93. **Profile `max`/`archive` BAM codec:** `profiles.resolve` selects codec 7 (`bam2`) at 32 MiB
-    for BAM max/archive; the current writer emits BAMZ v4 (payload version 4), not BAMZ v3 as
+    for BAM max/archive; the current writer emits BAMZ v5 (payload version 5), not BAMZ v3/v4 as
     the Wave 2B profile table stated. Profile `max` ONTR uses explicit SCM2 64 MiB (same bytes
     as SCM3 64M, faster decode); `--codec signal` / `--signal-mode max` dispatches SEDG/SCM3.
 94. **Final-build provenance:** the Wave 2H2b provenance table in `docs/BENCHMARKS.md` lists
@@ -3055,3 +3090,26 @@ Final-build / Wave 2H2b corrections (2026-12-28):
     20 targets / 1,768 cases; stream 21/21; cross_version 47/47; platform 31/31; audit 39
     probes, 38 ok / 1 info / 0 defects); legacy conformance 48/48 (13 legacy, 35 current);
     Wave 5A audit items D2–D25 verified fixed on `718cb91` / `dedfa4da…`.
+
+## Wave 6B — BAMZ v5 (2026-12-29)
+
+BAMZ v5 (`--codec bam2`, payload `BAMZ` version 5, `B4` container unchanged) targets the BAM
+ratio frontier with a 1.0% tumor reduction while keeping byte-identical round-trips and v4
+legacy decode. Final 32 MiB 4T measurements:
+
+| Corpus | Baseline v4 | BAMZ v5 | Delta | Decoded SHA-256 |
+|---|---:|---:|---:|---|
+| `demo_tumor.bam` | 93,540,363 | **92,389,944** | -1,150,419 (-1.230%) | `a1258890…` ✓ |
+| `demo_normal.bam` | 42,465,081 | **41,968,121** | -496,960 (-1.170%) | `656f95f8…` ✓ |
+| `demo.bam` | 31,230,633 | **30,354,204** | -876,429 (-2.806%) | `cdb6ed56…` ✓ |
+
+Tumor section breakdown (v5 vs baseline): META 102,920 (-26,520); NAMES 212,739 (-19,500);
+CIGAR 1,862,997 (-18,608); QUAL 83,212,472 (-345,678); SEQ 2,362,899 (-557,656); AUX MM
+902,745 (-82,149), MD 175,216 (-6,670), ML 2,871,409 (-17,109), REST 629,735 (-72,810),
+STRUCT 36,996 (-3,005), AUX total 4,616,101 (-181,743); MISC 12,138. Model v5 test bits/q
+3.1002 float / 3.10091 quantized vs v4 3.1084. Negative model experiments (1024×2 width,
+interaction features, read-stat features) are recorded in `experiments/bamz5/RESULTS.md`.
+Tumor clip method 2 aligned 3,249,303 of 5,567,880 clip bases (58.4%; 18,444 segments) with
+per-block payloads; total tumor SEQ 2,362,899 B vs 2,920,555 B baseline. Encode/decode timings
+under concurrent host load and full gate results are in `docs/BENCHMARKS.md` and
+`docs/EXPERIMENTS.md`.

@@ -61,3 +61,33 @@ int sf_lzma_alone_decompress(const uint8_t *src, size_t src_len, uint8_t *dst, s
     if (status != LZMA_STATUS_MAYBE_FINISHED_WITHOUT_MARK && status != LZMA_STATUS_FINISHED_WITH_MARK) return -1;
     return 0;
 }
+
+int sf_lzma_alone_compress_ex(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_cap, size_t *out_len,
+                              uint32_t dict_size, int lc, int lp, int pb, int fb, int bt_mode, int mc) {
+    if (!src || !dst || !out_len || dst_cap < 13) return -1;
+    CLzmaEncProps props;
+    LzmaEncProps_Init(&props);
+    props.level = 9;
+    props.dictSize = dict_size;
+    props.lc = lc;
+    props.lp = lp;
+    props.pb = pb;
+    props.algo = 1;
+    props.fb = fb;
+    props.btMode = bt_mode;
+    props.numHashBytes = 4;
+    props.mc = mc;
+    props.writeEndMark = 0;
+    props.numThreads = 1;
+    LzmaEncProps_Normalize(&props);
+    uint8_t props_enc[LZMA_PROPS_SIZE];
+    SizeT props_size = LZMA_PROPS_SIZE;
+    SizeT dest_len = dst_cap - 13;
+    SRes res = LzmaEncode(dst + 13, &dest_len, src, src_len, &props, props_enc, &props_size, 0, NULL, &g_sf_lzma_alloc, &g_sf_lzma_alloc);
+    if (res != SZ_OK || props_size != LZMA_PROPS_SIZE) return -1;
+    memcpy(dst, props_enc, 5);
+    uint64_t n = (uint64_t)src_len;
+    for (int i = 0; i < 8; i++) dst[5 + i] = (uint8_t)(n >> (8 * i));
+    *out_len = 13 + (size_t)dest_len;
+    return 0;
+}

@@ -3134,3 +3134,65 @@ direct QUAL output and in-place global AUX slices. Output bytes are identical on
   54.54 s (2.356 MB/s) with containers `3f11e1f6…` / `b766a885…`; normal/demo decode (concurrent)
   469.20 s / 405.18 s with SHAs `656f95f8…` / `cdb6ed56…`; sample 51,475 → 11,935 B, SHA
   `59f4e001…`.
+
+## Wave 6B — BAMZ v5 experiments (2026-12-29)
+
+Objective: `demo_tumor.bam` <= 92,604,959 B (-1.0% vs v4 93,540,363 B), normal/demo no
+regression, byte-identical round-trip, v4 legacy decode, decode speed within 1.5x v4.
+Outcome: tumor **92,389,944 B** (-1.230%, target met by 215,015 B), normal **41,968,121 B**
+(-1.170%), demo **30,354,204 B** (-2.806%). Full numbers and section breakdown are in
+`docs/BENCHMARKS.md` Wave 6B and `experiments/bamz5/RESULTS.md`.
+
+Kept:
+- Global AUX LZMA method 2 (`sf_lzma_alone_compress_ex`, 16 MiB dict, lc=3 lp=0 pb=2 fb=273
+  btMode=1 numHashBytes=4 mc=0): tumor AUX 4,616,101 B vs 4,797,844 B (-181,743 B).
+- v5 columnar META (-26,520 B), bit-packed NAMES (-19,500 B), op-first CIGAR with per-record
+  skip for `l_seq > 0` (-18,608 B), v5 SEQ contexts (-101,564 B before clip changes).
+- Reference-aligned soft-clip method 2: tumor clip stream saving ~456 KB, normal/demo also
+  improved; decoder reconstructs the nibble buffer without an index.
+- 640×2 50k-step model v5 (test bits/q 3.1002 float / 3.10091 quantized vs v4 3.1084):
+  tumor QUAL -345,678 B; same 1,134,384 B BAMQ format; v4 model kept embedded for legacy.
+
+Rejected / negative:
+- 1024×2 hidden width, 30k steps: test_bits 3.1118 vs 640×2 3.1084 (worse by 0.0034 bits/q).
+- 640×2 + 8 interaction features (`q1_base,q1_hpl,q1_match,q1_relb,base_hpl,q1_rmean16,
+  rmean_prev,rstd_prev`), 20k: 3.1205 vs 20k baseline 3.1143 (worse by 0.0062 bits/q).
+- 640×2 + 8 non-causal read-stat features (`rmean,rstd_all,rfrac_low,rfrac_high,rfrac_90,
+  rmed,rmean_first,rmean_last`), 10k: 3.1378 vs baseline 3.1331 (worse; run killed).
+- Global CIGAR skip gate `qsum == l_seq` for all records disabled skipping entirely because
+  701 tumor / 43 normal / 1,910 demo records have `l_seq == 0` with CIGAR ops; fixed by
+  applying skip only to `l_seq > 0` records (decoder derives from META l_seq).
+- Aligner prototype traceback column buffer `n + 2*BAND + 16` truncated the first 222 seq
+  columns on long strand-1 alignments (mis-shifted clip offsets); fixed to `2*n + 2*BAND + 32`
+  with growth, after which simulator/aligner totals matched exactly at minlen 16
+  (3,224,724 M columns, 89,015 mm, 24,579 ins, 47,099 del).
+
+Timings/RSS (32 MiB blocks, 4T, experimental C driver; host load ~40–60 during full-corpus
+runs): tumor encode 404.73 s / 688.46 s user / 1,556,250,624 B RSS / 4.046 T instructions /
+2.282 T cycles; normal encode 178.19 s / 284.24 s / 987,824,128 B / 1.768 T / 0.911 T; demo
+encode 178.08 s / 265.18 s / 2,039,234,560 B / 1.848 T / 0.845 T. Tumor decode 1,253.42 s /
+2,304.92 s / 528,547,840 B / 6.366 T / 7.953 T cycles; normal decode 892.39 s / 1,969.87 s /
+385,908,736 B / 4.642 T / 6.659 T; demo decode 1,031.62 s / 1,672.77 s / 617,414,656 B /
+3.520 T / 5.809 T. Quiet v4 baseline tumor: encode 138.34 s / 508.12 s user / 1.018 GB RSS /
+3.581 T instructions; decode 354.32 s / 1,385.99 s user / 6.330 T instructions / 4.338 T
+cycles. Full-corpus loaded wall times are pessimistic (sibling load pushed processes onto
+slower cores); instruction counts are the controlled speed evidence: tumor decode +0.57%,
+encode +13.0% vs quiet v4.
+
+Controlled v4-vs-v5 4 MB slices (same host state, load 17–23, C=1, 32 MiB block): decode
+instructions +0.07%/+0.17%/+0.23% (tumor/normal/demo), decode wall/user 0.91–1.16x, RSS
+within 0.25%; encode excluding one-time reference index build instructions 0.987x/0.976x/
+0.936x and wall 1.07x/0.96x/0.52x; index build 1.08 s chr20 (661,618,688 B RSS) and 4.62 s
+demo.fasta (1,695,334,400 B RSS) explains the 4 MB slice encode overhead and most of full
+demo encode RSS. Container deltas on slices -1.156%/-1.267%/-4.262%. Concurrent workload
+(4 MB tumor slice decode + root CLI signal-sf 8M encode on `signal_subset.ontr`, host load
+~34): v4 makespan 19.55 s / combined 7.28 MB/s / total RSS 459,014,144 B; v5 makespan
+19.44 s / 7.33 MB/s / 458,506,240 B; BAMZ concurrent wall/user/instructions 0.994x/1.000x/
+1.0023x, RSS 1.002x; signal-sf wall 1.010x (noise). Details in `docs/BENCHMARKS.md` Wave 6B
+and `experiments/bamz5/RESULTS.md`.
+
+Gates (Wave 6B): `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120`
+268/268 passed; `selftest` 34/34; `make linux` ok (`build/ontzip-linux` 11,465,488 B sha256
+`3e4672f4…`); `build/ontzip` 11,382,147 B sha256 `8aea0691…`; legacy conformance 48/48
+(including `bamz4.ontz` decode-only byte-exact at 1T/4T); root CLI sample v5 round-trip SHA
+`59f4e001…` matches.

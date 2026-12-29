@@ -27,7 +27,7 @@ the runtime source of truth; this document and the golden fixtures are the durab
    keeps a decode path. Removing a decoder requires a container major-version bump, an explicit
    deprecation window, and a migration note in this file. Current decode-only legacy formats:
    `FQZ2`, `FQZ4` v1, `FQZ6`, `VCF1` (VCF1 and VCF2 payloads), `BEDZ` v1, `BAMZ` v2, `BAMZ` v3,
-   `SKAL`, `SF01` v1, and `SFMD` v2.
+   `BAMZ` v4, `SKAL`, `SF01` v1, and `SFMD` v2.
 5. **Payload versions are monotonic per magic.** A compatible payload change increments the
    version byte and keeps all older versions decodable. An incompatible change uses a new magic
    or a new version with an explicit legacy decoder. `compat(container_version, codec_id, magic,
@@ -40,7 +40,7 @@ the runtime source of truth; this document and the golden fixtures are the durab
    threads, `info` magic/version, `verify`, and registry status. A new payload format or version
    is not complete until its fixture, manifest entry, test coverage, and conformance entry land.
 7. **Embedded models and external references are part of the contract.** FQZ6, FQZ9, SF, and
-   FAST5/SLOW5 SF payloads embed their models; decode needs no external model file. BAMZ v2/v3
+   FAST5/SLOW5 SF payloads embed their models; decode needs no external model file. BAMZ v2/v3/v4
    containers encoded with `--ref` require the same reference on decode. CRAM requires `--ref`
    and decodes to SAM (not byte-identical CRAM/BAM). These requirements are recorded per fixture
    (`ref_required`, `ref_file`, `decode_output`).
@@ -84,7 +84,8 @@ covered by its codec test suite).
 | BAM (5) | `BAMZ` | 1 | `387ca2e` 2026-12-27 | current | current | `bam1` | BAMZ v1 rANS |
 | BAM2 (7) | `BAMZ` | 2 | `387ca2e` 2026-12-27 | **legacy decode-only** | current | `bamz2`, `bamz2_ref` | BAMZ v2 learned quality model; `--ref` variant requires `--ref` |
 | BAM2 (7) | `BAMZ` | 3 | `a50160a` 2026-12-28 | **legacy decode-only** | current | `bamz3`, `bamz3_ref` | BAMZ v3 learned quality model + MISC dedup; `--ref` variant requires `--ref` |
-| BAM2 (7) | `BAMZ` | 4 | `30b814a` 2026-12-28 | current | current | `bamz4` | BAMZ v4 learned quality model + B4 global AUX/dedupe |
+| BAM2 (7) | `BAMZ` | 4 | `30b814a` 2026-12-28 | **legacy decode-only** | current | `bamz4` | BAMZ v4 learned quality model + B4 global AUX/dedupe |
+| BAM2 (7) | `BAMZ` | 5 | Wave 6B 2026-12-29 | current | current | `bamz v5 model size and cli roundtrip` | BAMZ v5 quality model v5 + LZMA global AUX + reference-aligned soft clips + v5 columnar META/NAMES/CIGAR/SEQ |
 | VCF (6) | `VCF1` | 1 | `387ca2e` 2026-12-27 | **legacy decode-only** | current | `vcf1` | VCF1 columnar adaptive range coder payload |
 | VCF (6) | `VCF1` | 1 | `69cc5cf` 2026-12-28 | **legacy decode-only** | current | `vcf2` | VCF2 payload; same magic/version as VCF1, incompatible layout; decoder tries VCF2 then VCF1 |
 | VCF (6) | `VCFR` | 1 | `387ca2e` 2026-12-27 | current | current | `vcfr` | zstd raw fallback |
@@ -120,10 +121,10 @@ covered by its codec test suite).
   decode-only; VCF3 (`VCF3` v1) is the current writer and `VCFR` v1 is the fallback.
 - **BEDZ v1/v2 (codec 10)** share magic `BEDZ` and distinguish by version byte 1/2. BEDZ v1 is
   decode-only; BEDZ v2 is current.
-- **BAMZ v2/v3/v4 (codec 7)** share magic `BAMZ` and distinguish by version byte 2/3/4. BAMZ v2
-  and v3 are decode-only; BAMZ v4 is current. BAMZ v2/v3 blocks are self-contained; containers
-  encoded with `--ref` require the same reference on decode. `B4` is internal BAMZ v4 framing,
-  not an ONTZ payload magic.
+- **BAMZ v2/v3/v4/v5 (codec 7)** share magic `BAMZ` and distinguish by version byte 2/3/4/5.
+  BAMZ v2/v3/v4 are decode-only; BAMZ v5 is current. BAMZ v2/v3 blocks are self-contained;
+  containers encoded with `--ref` require the same reference on decode. `B4` is internal BAMZ
+  v4/v5 framing, not an ONTZ payload magic.
 - **POD5 native** files use container codec ID 1 (`SIGNAL`) with `P5MD`/`P5SG`/`P5FB` payloads;
   codec ID 4 is the logical POD5 codec/CLI alias and is registered in the registry, but the
   current writer emits container codec 1. `info` reports `format.name=pod5`,
@@ -158,7 +159,7 @@ payload magic.
 - **PQT0 / PQTZ** are the Parquet-aware table interchange/archive formats (`PQT0` input, `PQTZ`
   version 1 standalone table archive). `enc --codec auto` routes `PQT0` to the table codec
   directly; `PQTZ` is not an ONTZ block payload magic.
-- **OBLK / OIDX / B4** are container framing/index/internal BAMZ v4 framing, not payload magics.
+- **OBLK / OIDX / B4** are container framing/index/internal BAMZ v4/v5 framing, not payload magics.
 
 ## Verification
 

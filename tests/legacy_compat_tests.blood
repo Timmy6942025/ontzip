@@ -142,7 +142,8 @@ test "legacy registry payload version semantics" {
     p.push_bytes(b"SF01")
     p.push_byte(1)
     assert ontzip.platform.registry.payload_version(ontzip.codec.CODEC_SIGNAL_SF, p.view_of()) == 1
-    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BAM2, "BAMZ", 5) == "unsupported"
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BAM2, "BAMZ", 5) == "ok"
+    assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BAM2, "BAMZ", 6) == "unsupported"
     assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 0) == "ok"
     assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_FASTQ, "FQZ4", 3) == "unsupported"
 }

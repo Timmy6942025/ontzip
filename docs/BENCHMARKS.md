@@ -22,6 +22,10 @@ files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 20
 **Wave 5G audit reconciliation added 2026-12-29** (on `b2feaf3`; `build/ontzip` 10,143,027 B, sha256 `2ed84946…`;
 `build/ontzip-linux` 10,252,136 B, sha256 `4232ddd2…`; `blood test` 263/263, `selftest` 34/34; codec outputs identical to the
 pre-5G build `2112a80` `0cbad2c8…` / `616a7034…` except the POD5 `get-read` ONTR header UUID fix).
+**Wave 6B results added 2026-12-29** (on `718cb91` + BAMZ v5; `build/ontzip` 11,382,147 B, sha256 `8aea0691…`;
+`build/ontzip-linux` 11,465,488 B, sha256 `3e4672f4…`; `blood check` ok, `blood lint` 0 findings, `blood test` 268/268,
+`selftest` 34/34, legacy conformance 48/48 including `bamz4.ontz` decode-only; BAM2 now emits BAMZ v5: tumor
+92,389,944 B / normal 41,968,121 B / demo 30,354,204 B, decoded SHAs verified).
 The final-build provenance table and re-run results are in [Wave 2H2b — final-build provenance and benchmark re-run](#wave-2h2b--final-build-provenance-and-benchmark-re-run-2026-12-28).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
@@ -2094,3 +2098,164 @@ ok (`build/ontzip` 10,193,027 B sha256
 `e5fe311d286656dd857e27061d9aa6dabe7b097993c1de115e203d7a77758019`); `./build/ontzip
 selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,269,600 B static x86-64 ELF sha256
 `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`).
+
+## Wave 6B — BAMZ v5 (2026-12-29)
+
+BAMZ v5 (`--codec bam2`, payload `BAMZ` version 5, `B4` container unchanged) targets a 1.0%
+tumor reduction over BAMZ v4 while keeping byte-identical round-trips, no normal/demo
+regression, v4 legacy decode, and speed within 1.5x of v4. Measurements below use the
+experimental C driver linked from `src/ffi/bamz2.c` with the embedded v5 model and 32 MiB
+blocks, 4 threads; host load was high (other crew jobs, load average ~40–60), so wall times
+are pessimistic and load-dependent. Encoded container bytes and decoded SHAs are
+load-independent.
+
+| Corpus | Raw BAM | Bases | **BAMZ v5** | v4 baseline | Delta | bits/base | Decoded SHA-256 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `demo_tumor.bam` (chr20.fna) | 382,070,490 | 224,492,945 | **92,389,944** (12 blocks) | 93,540,363 | **-1,150,419 (-1.230%)** | 3.2924 | `a1258890…` ✓ |
+| `demo_normal.bam` (chr20.fna) | 163,501,549 | 97,084,611 | **41,968,121** (5 blocks) | 42,465,081 | **-496,960 (-1.170%)** | 3.4583 | `656f95f8…` ✓ |
+| `demo.bam` (demo.fasta) | 128,498,002 | 71,426,197 | **30,354,204** (4 blocks) | 31,230,633 | **-876,429 (-2.806%)** | 3.3998 | `cdb6ed56…` ✓ |
+
+Tumor target: <= 92,604,959 B (-1.0% vs v4) met with **215,015 B margin**; vs CRAM v3.1
+110,211,169 B = -16.17%, vs CRAM v3.1 L9 109,816,467 B = -15.87%, vs BAMZ v3 95,011,691 B =
+-2.76%. Demo vs CRAM v3.1 53,936,592 B = -43.72%.
+
+### Tumor section breakdown (32 MiB blocks)
+
+| Section | BAMZ v4 | BAMZ v5 | Delta |
+|---|---:|---:|---:|
+| META | 129,440 | 102,920 | -26,520 |
+| NAMES | 232,239 | 212,739 | -19,500 |
+| CIGAR | 1,881,605 | 1,862,997 | -18,608 |
+| QUAL | 83,558,150 | 83,212,472 | -345,678 |
+| SEQ | 2,920,555 | 2,362,899 | -557,656 |
+| AUX_MM | 984,894 | 902,745 | -82,149 |
+| AUX_MD | 181,886 | 175,216 | -6,670 |
+| AUX_ML | 2,888,518 | 2,871,409 | -17,109 |
+| AUX_REST | 702,545 | 629,735 | -72,810 |
+| AUX_STRUCT | 40,001 | 36,996 | -3,005 |
+| MISC | 12,138 | 12,138 | 0 |
+| Section sum | 93,531,971 | 92,382,266 | -1,149,705 |
+| Container | 93,540,363 | 92,389,944 | -1,150,419 |
+
+Model v5 (640×2, 111 v2fix features, 1,134,384 B) 50k-step training test bits/q 3.1002 float
+/ 3.10091 quantized vs v4 3.1084; QUAL saving -345,678 B on tumor. Rejected: 1024×2 width
+(3.1118), 8 interaction features (3.1205 vs 3.1143 at 20k), 8 non-causal read-stat features
+(3.1378 vs 3.1331 at 10k). Details in `experiments/bamz5/RESULTS.md`.
+
+### Soft-clip method 2 (reference-aligned clips)
+
+Per-block clip method 2 totals in the final containers (segments emitted at >= 64 bp):
+
+| Corpus | Clip bases | Segments | Aligned seq bases | Literal bases | lit_z | meta_z | clip range | Main SEQ range |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| tumor | 5,567,880 | 2,867 | 2,912,447 | 2,655,433 | 587,050 | 24,050 | 137,411 | 1,613,896 |
+| normal | 2,681,083 | 1,622 | 1,292,037 | 1,389,046 | 305,044 | 13,236 | 62,537 | 681,902 |
+| demo | 10,782,690 | 5,469 | 9,487,975 | 1,294,715 | 230,771 | 40,104 | 253,617 | 436,105 |
+
+Global tumor aligner totals (minlen 16 recursion, before the 64 bp emission filter): 25,669
+runs, 5,567,880 clip bases, 3,249,303 aligned (58.4%), 3,135,709 matches, 89,015 mismatches,
+24,579 insertions, 47,099 deletions, 18,444 segments. Global simulator at minlen 64 gave
+736,779 B (lit_z 579,480 + meta_z 22,989 + range 134,310); per-block container streams are
+748,511 B (+11,732 B adaptation/header loss across 12 blocks). Demo has 10.78M clip bases and
+88% aligned by method 2, explaining its larger-than-v4 improvement. Encoder index: k=13
+count-sort, 2^26 buckets (268,435,456 B kstart + 4 bytes per reference position; chr20 256 MiB
+kpos; demo.fasta 936 MiB kpos), built once per container and shared read-only across block
+threads; decoder needs no index.
+
+### Timings and RSS (4T, 32 MiB blocks, concurrent host load ~40–60)
+
+| Corpus | Encode wall / user / RSS | Decode wall / user / RSS | Notes |
+|---|---|---|---|
+| tumor | 404.73 s / 688.46 s / 1,556,250,624 B | 1,253.42 s / 2,304.92 s / 528,547,840 B | encode 4.046 T instructions / 2.282 T cycles; decode 6.366 T instructions / 7.953 T cycles; v4 quiet baseline 138.34 s / 508.12 s user / 1.018 GB RSS; v4 quiet decode 354.32 s / 1,385.99 s user / 6.330 T instructions / 4.338 T cycles |
+| normal | 178.19 s / 284.24 s / 987,824,128 B | 892.39 s / 1,969.87 s / 385,908,736 B | decode 4.642 T instructions / 6.659 T cycles; SHA `656f95f8…` match |
+| demo | 178.08 s / 265.18 s / 2,039,234,560 B | 1,031.62 s / 1,672.77 s / 617,414,656 B | decode 3.520 T instructions / 5.809 T cycles; demo.fasta index dominates encode RSS; SHA `cdb6ed56…` match |
+
+Encode CPU increased ~13% instructions vs quiet v4 tumor (4.046 T vs 3.581 T; +aligner and
+LZMA AUX); decode uses the same v5 MLP shape and adds only clip reconstruction (no reference
+index). Wall times are noisy under concurrent crew load; quiet-host decode threshold is
+>= ~0.72 MB/s (<= ~531 s tumor 4T).
+
+### Controlled v4 vs v5 benchmark (4 MB slices, same host state)
+
+To compare v4 and v5 under identical host conditions (the full-corpus runs above were taken
+while sibling crew jobs held host load ~40–60), 4 MB raw-BAM slices were cut from the first
+records of each corpus with the original header: tumor 4,204,070 B / 322 records, normal
+4,424,017 B / 187 records, demo 4,462,485 B / 1,511 records. Each slice is one block (C=1),
+32 MiB block, 4 threads requested (single block uses one worker). The v4 driver was compiled
+from `718cb91` sources; the v5 driver from the final source. Runs were interleaved v4/v5 on
+the same host state; the table is the low-load rerun (load average 17–23, processes ~100% CPU;
+a prior rerun at load ~135–145 gave identical decode instruction ratios within 0.3% but
+1.2–1.8x higher wall/user/cycles, confirming cycles/wall depend on host load and core
+placement while instruction counts do not). Decoded slice SHA-256 matches the input slice
+byte-exact for both versions: tumor `ab49bc6d…`, normal `e47d51ab…`, demo `cfa590db…`.
+
+Encode (total, including one-time reference index build; bytes/instructions/cycles):
+
+| Corpus | Ver | Container B | Real s | User s | RSS B | Instructions | Cycles |
+|---|---|---:|---:|---:|---:|---:|---:|
+| tumor | v4 | 979,520 | 3.41 | 3.39 | 150,126,592 | 31.316 B | 10.596 B |
+| tumor | v5 | **968,196** (-1.156%) | 4.73 | 4.64 | 676,167,680 | 36.615 B | 15.103 B |
+| normal | v4 | 1,119,161 | 5.32 | 5.20 | 152,961,024 | 43.484 B | 15.778 B |
+| normal | v5 | **1,104,976** (-1.267%) | 6.18 | 6.09 | 675,741,696 | 48.179 B | 20.107 B |
+| demo | v4 | 932,494 | 1.83 | 1.74 | 509,542,400 | 18.906 B | 6.251 B |
+| demo | v5 | **892,752** (-4.262%) | 5.58 | 5.38 | 1,715,339,264 | 38.540 B | 20.825 B |
+
+One-record slice index-build overhead: chr20 (tumor/normal) 1.08 s real / 1.03 s user /
+661,618,688 B RSS / 5.718 B instructions / 4.202 B cycles; demo.fasta 4.62 s / 4.46 s /
+1,695,334,400 B / 20.848 B instructions / 14.132 B cycles. Subtracting the index build,
+v5 vs v4 encode is: tumor 3.65 s vs 3.41 s (1.07x wall, 1.06x user, 0.987x instructions,
+1.029x cycles); normal 5.10 s vs 5.32 s (0.96x, 0.97x, 0.976x, 1.008x); demo 0.96 s vs
+1.83 s (0.52x, 0.53x, 0.936x, 1.071x). Total ratios including index build: tumor wall 1.39x
+/ user 1.37x / instructions 1.169x / cycles 1.425x / RSS 4.50x; normal 1.16x / 1.17x /
+1.108x / 1.274x / 4.42x; demo 3.05x / 3.09x / 2.039x / 3.332x / 3.37x (the index build
+dominates these 4 MB slices; on the full demo container it is 4.6 s of the 175.8 s encode,
+1.7% of user CPU and 1.1% of instructions, and its 1.70 GB index explains most of the
+2.04 GB full demo encode RSS).
+
+Decode (no reference index; C=1):
+
+| Corpus | Ver | Real s | User s | RSS B | Instructions | Cycles | Ratios wall/user/ins/cyc/RSS (v5/v4) |
+|---|---|---:|---:|---:|---:|---:|---|
+| tumor | v4 | 19.16 | 18.93 | 148,471,808 | 101.551 B | 57.555 B | |
+| tumor | v5 | 22.23 | 21.51 | 148,832,256 | 101.721 B | 63.822 B | 1.16x / 1.14x / 1.0017x / 1.109x / 1.002x |
+| normal | v4 | 29.99 | 29.19 | 145,440,768 | 143.445 B | 88.755 B | |
+| normal | v5 | 27.40 | 27.27 | 145,506,304 | 143.547 B | 84.456 B | 0.914x / 0.934x / 1.0007x / 0.952x / 1.0005x |
+| demo | v4 | 5.97 | 5.93 | 499,482,624 | 36.755 B | 18.773 B | |
+| demo | v5 | 5.99 | 5.94 | 500,613,120 | 36.862 B | 18.781 B | 1.003x / 1.002x / 1.0023x / 1.003x / 1.0004x |
+
+Decode instruction counts are +0.07% to +0.23% on slices, matching the full-tumor
++0.57% (6.366 T vs 6.330 T quiet v4); decode wall/user are 0.91–1.16x on the same host state
+(well within the 1.5x requirement) and RSS is within 0.25%. Full-corpus loaded decode wall
+(1,253 s vs 354 s quiet) is not a valid speed ratio because sibling load pushed processes
+onto slower cores (cycles 7.953 T vs 4.338 T); instruction counts and the same-state slice
+runs are the controlled speed evidence.
+
+### Concurrent workload (BAMZ decode + signal-sf encode)
+
+Setup: 4 MB tumor slice decode (4T) run alongside root CLI `enc --codec signal-sf --model
+src/signal/sf/models/model_ss_128.sfm --sf-lr 0.003 --block-size 8M --threads 4` on
+`signal_subset.ontr` (138,208,120 B → 55,671,315 B, 18 blocks), both started together with
+`/usr/bin/time -l`; host load ~34, processes ~100% CPU. Isolated signal-sf: 14.24 s wall /
+49.90 s user / 308,379,648 B RSS / 864.29 B instructions / 174.61 B cycles. Isolated BAMZ
+slice decode (quiet run above): v4 19.16 s / 18.93 s user / 148,471,808 B RSS; v5 22.23 s /
+21.51 s user / 148,832,256 B RSS.
+
+| Run | BAMZ wall (raw MB/s) | signal-sf wall | Makespan | Combined input MB/s | BAMZ RSS | signal-sf RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| v4 concurrent | 19.55 s (0.215) | 15.35 s | 19.55 s | 7.28 | 149,929,984 B | 309,084,160 B |
+| v5 concurrent | 19.44 s (0.216) | 15.51 s | 19.44 s | 7.33 | 150,274,048 B | 308,232,192 B |
+
+Combined input = 4,204,070 B BAMZ + 138,208,120 B signal = 142,412,190 B. v5 vs v4 under
+concurrency: BAMZ wall 0.994x, user 1.000x, instructions 1.0023x, cycles 0.996x, RSS 1.002x;
+signal-sf wall 1.010x (within run-to-run noise; its instructions 0.997x), RSS 0.997x;
+whole-platform makespan 19.44 s vs 19.55 s (-0.6%), combined throughput +0.6%, total RSS
+458,506,240 B vs 459,014,144 B (-0.11%). Both concurrent BAMZ outputs match slice SHA
+`ab49bc6d…`. The signal job adds ~8% wall/CPU to itself when sharing the machine; v5 does
+not add measurable platform overhead vs v4, and BAMZ decode RSS (~150 MB) remains small
+next to the signal job (~308 MB).
+
+Gates (Wave 6B): `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120`
+268/268 passed; `selftest` 34/34; `make linux` ok (`build/ontzip-linux` 11,465,488 B sha256
+`3e4672f4…`); `build/ontzip` 11,382,147 B sha256 `8aea0691…`; legacy conformance 48/48
+(including `bamz4.ontz` decode-only byte-exact at 1T/4T); root CLI sample v5 round-trip SHA
+`59f4e001…` matches.

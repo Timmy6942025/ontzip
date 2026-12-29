@@ -560,14 +560,14 @@
       "raw_file": "raw/sample.raw.bam",
       "raw_bytes": 1339,
       "raw_sha256": "606ca21c6fd0d019d3b9510dd730c87c71f56bda198300130b97ef063cb88ade",
-      "legacy": false,
-      "decode_only": false,
-      "expected_compat": "ok",
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
       "ref_required": false,
       "ref_file": null,
       "decode_output": "",
       "source_commit": "7bf9b08",
-      "notes": "BAMZ v4 current learned quality model + B4 global AUX/dedupe"
+      "notes": "BAMZ v4 learned quality model + B4 global AUX/dedupe (decode-only)"
     },
     {
       "name": "sedg",
