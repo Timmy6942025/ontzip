@@ -1,9 +1,9 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-29, Wave 5G on `b2feaf3`; codec outputs
-identical to the pre-5G build `2112a80` `0cbad2c8…` except the POD5 `get-read` ONTR header UUID
-fix; Wave 5G binaries `build/ontzip` 10,143,027 B sha256 `2ed84946…`, `build/ontzip-linux`
-10,252,136 B sha256 `4232ddd2…`). Describes the landed ONTZ v1
+Status: final implementation reference (2026-12-29, Wave 5C on `ab54e3c`; codec outputs
+identical to the pre-5C build `2ed84946…` / `2112a80` `0cbad2c8…` except the POD5 `get-read`
+ONTR header UUID fix; Wave 5C binaries `build/ontzip` 10,193,027 B sha256 `e5fe311d…`,
+`build/ontzip-linux` 10,269,600 B sha256 `77c358b8…`). Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
 (`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, FQZ9 fastq-nn codec (codec 12,
 payload magic `FQZ9` v1/v2, registry format_version 2), SF v3 signal codec, decode-only legacy
@@ -1708,16 +1708,24 @@ historical (BAMZ v4 is current).
   background 43.03 s (1.34 MB/s, -9% aggregate). Forced split is faster for FQZ9 but slows
   the background job under oversubscription; the adaptive gate falls back under load and
   keeps aggregate throughput flat.
+- **Quiet-host verification** (2026-12-29 06:20–06:38Z, host load 1.3–5.7, adaptive gate
+  enabled split): gm baseline 101.26 s enc / 103.91 s dec (2.436/2.374 MB/s) vs adaptive
+  66.87 s / 70.07 s (3.689/3.520 MB/s; 1.51x/1.48x; container `da5cbf01…` / decoded
+  `417e1b94…` match); zymo adaptive 217.35 s enc / 137.02 s dec (3.275/5.195 MB/s; 1.28x/
+  2.10x vs 278.8/287.7 s reference; `3631127b…`/`4fb5bda6…` match); 16S adaptive 261.29 s /
+  259.48 s (3.978/4.005 MB/s; 2.04x/2.10x vs 532.7/544.7 s reference; `3601d4d1…`/
+  `d8ea3349…` match). Quiet gm_slice T=4: encode 4.77→2.89 s (1.65x), decode 4.85→3.24 s
+  (1.50x); quiet pipeline 11.09→6.83 s (1.62x, -26.7% CPU, +7.1% RSS); quiet concurrent
+  FQZ9 4.86→3.00 s with background 11.55→11.47 s (aggregate 4.99→5.02 MB/s, total CPU
+  -13.7%). The >= 4 MB/s gm target was not met (3.689/3.520 MB/s); 16S reached 3.978/4.005
+  MB/s and zymo decode 5.195 MB/s, while zymo encode was 3.275 MB/s.
 - **Isolated per-thread measurements** (gm slice 100k bases, host load ~40): original
   `model_forward` 2010.8 ns/base; fast unsplit 1752.4 ns/base; split main full 1589.3
   ns/base; split helper full 705.7 ns/base; split main forward (l0_qual+l1+out) 1196.6
   ns/base. Original full path ~2457 ns/base (forward + ~446 ns features/l2f/rc); split main
-  is ~1.55x faster per thread and the helper runs in parallel. The quiet-host full-corpus
-  speedup was not directly measured because host load stayed 27–123; the adaptive gate
-  enables split only when `load + 2T <= ncpu`, so a quiet 12-core host uses it. The >= 4
-  MB/s quiet target is not confirmed on this host; a quiet-host rerun is needed.
-- **Gates (Wave 5C)**: `blood check` ok; `blood lint` 0 findings; `blood test` 264/264;
-  `blood build -o build/ontzip` ok (`build/ontzip` 10,176,307 B sha256
-  `443df9c30413fb53bff806798b2718e3b9a9d30a13574e35cd9bc8fbd901475b`); `./build/ontzip
-  selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,249,960 B static x86-64 ELF
-  sha256 `f2d070e8d6092b557cd84c9767d18f8373483a6ab968387b0e78e2a203b3db4c`).
+  is ~1.55x faster per thread and the helper runs in parallel.
+- **Gates (Wave 5C)**: `blood check` ok; `blood lint` 0 findings; `blood test` 268/268;
+  `blood build -o build/ontzip` ok (`build/ontzip` 10,193,027 B sha256
+  `e5fe311d286656dd857e27061d9aa6dabe7b097993c1de115e203d7a77758019`); `./build/ontzip
+  selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,269,600 B static x86-64 ELF
+  sha256 `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`).

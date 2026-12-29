@@ -1831,7 +1831,7 @@ Parquet table FASTQ 84,034,209 B archive / 84,033,981 B core, SAM `--ref` 109,75
 
 ## Wave 5C — FQZ9 split-pipeline speedup (2026-12-29)
 
-Worktree `wave5b` based on `2112a80`; baseline `build/ontzip` 10,143,027 B sha256
+Worktree `wave5b` (rebased onto `ab54e3c` for landing; baseline `2112a80`); baseline `build/ontzip` 10,143,027 B sha256
 `0cbad2c8…`. Goal: FQZ9 (`--codec fastq-nn`) encode/decode >= 4 MB/s gm (2x the quiet 4T
 baseline 2.33/2.14 MB/s) with proportional zymo/16S gains, byte-identical containers and
 decoded SHA-256, and no platform regression under concurrent load.
@@ -1860,6 +1860,37 @@ are not comparable to the quiet 4T baseline (gm 105.8/115.3 s, zymo 278.8/287.7 
 16S enc 2153.24 s. Encode RSS is lower than the Wave 4C table (653/1722/2363 MB) because
 that table was measured on an older build; the direct same-build deltas are below.
 
+### Quiet-host verification (2026-12-29 06:20–06:38Z, host load 1.3–5.7, adaptive gate enabled split)
+
+| Corpus | Baseline enc / dec | Adaptive split enc / dec | Speedup enc / dec | Throughput enc / dec | Container / decoded SHA |
+|---|---|---|---|---|---|
+| `gm24631_271.fastq.gz` | 101.26 s (2.436 MB/s) / 103.91 s (2.374 MB/s) | 66.87 s (3.689 MB/s) / 70.07 s (3.520 MB/s) | 1.51x / 1.48x | 3.689 / 3.520 MB/s | `da5cbf01…` / `417e1b94…` match |
+| `zymo_gut_200k.fastq.gz` | 278.8 s / 287.7 s (reference quiet baseline) | 217.35 s (3.275 MB/s) / 137.02 s (5.195 MB/s) | 1.28x / 2.10x | 3.275 / 5.195 MB/s | `3631127b…` / `4fb5bda6…` match |
+| `bact_16s_barcode05.fastq` | 532.7 s / 544.7 s (reference quiet baseline) | 261.29 s (3.978 MB/s) / 259.48 s (4.005 MB/s) | 2.04x / 2.10x | 3.978 / 4.005 MB/s | `3601d4d1…` / `d8ea3349…` match |
+
+- gm baseline measured in the same quiet window; zymo/16S baselines are the reference quiet
+  4T numbers (278.8/287.7 s, 532.7/544.7 s). The Captain's gm baseline was 105.8/115.3 s
+  (2.33/2.14 MB/s); vs that, the gm speedup is 1.58x/1.65x.
+- Quiet full-corpus RSS: gm enc 705,167,360 B / dec 782,139,392 B; zymo enc 1,876,197,376 B
+  / dec 2,043,985,920 B; 16S enc 2,423,947,264 B / dec 2,842,968,064 B.
+- Quiet gm_slice T=4: encode baseline 4.77 s / 15.23 s CPU / 134.0 MB vs adaptive 2.89 s /
+  11.16 s CPU / 137.4 MB (1.65x wall, -26.7% CPU, +2.6% RSS); decode baseline 4.85 s /
+  15.38 s CPU / 127.1 MB vs adaptive 3.24 s / 12.00 s CPU / 130.3 MB (1.50x wall, -22.0%
+  CPU, +2.5% RSS).
+- Quiet pipeline (gm_slice, 1 MiB chunks, index): baseline 11.09 s wall / 33.51 s CPU /
+  137.8 MB peak vs adaptive 6.83 s / 24.56 s CPU / 147.6 MB (1.62x wall, -26.7% CPU, +7.1%
+  RSS); container/index/record bytes identical.
+- Quiet concurrent (FQZ9 gm_slice T=4 alongside 4× `fqz5` encode gm_slice T=2): baseline
+  FQZ9 4.86 s, background 11.55 s (aggregate 4.99 MB/s); adaptive FQZ9 3.00 s, background
+  11.47 s (aggregate 5.02 MB/s). FQZ9 1.62x faster, background unchanged, aggregate flat
+  (background-bound), total CPU 29.53 → 25.49 s (-13.7%), FQZ9 RSS 134.0 → 139.7 MB (+4.3%).
+- **Target verdict:** the >= 4 MB/s gm target was not met: gm encode 3.689 MB/s (1.51x vs
+  same-window baseline; 1.58x vs 105.8 s reference) and decode 3.520 MB/s (1.48x; 1.65x vs
+  115.3 s reference). 16S reached 3.978/4.005 MB/s (2.04x/2.10x); zymo decode reached 5.195
+  MB/s (2.10x) but encode 3.275 MB/s (1.28x). The main thread's causal chain (qual features
+  → `W0_qual` → layers 1/2 → `logits_to_freq` → range coder) is the bottleneck; the helper
+  (seq features + `W0_seq`) runs in parallel and is faster than the main.
+
 ### Controlled back-to-back comparisons (gm_slice, 150 reads, 5,747,859 bases, 11,519,343 B raw, T=4, host load ~40)
 
 | Workload | Baseline | Adaptive default (falls back under load) | Forced split (`ONTZIP_SPLIT=1`) |
@@ -1881,16 +1912,13 @@ throughput flat. On a quiet 12-core host, 8+2 threads fit and the gate enables s
   1589.3 ns/base; split helper full 705.7 ns/base; split main forward (l0_qual+l1+out)
   1196.6 ns/base.
 - Original full path ~2457 ns/base (forward + ~446 ns features/l2f/rc); split main is
-  ~1.55x faster per thread and the helper runs in parallel.
-- The quiet-host full-corpus speedup was not directly measured because host load stayed
-  27–123 throughout. The adaptive gate enables split only when `load + 2T <= ncpu`, so a
-  quiet 12-core host uses it. The >= 4 MB/s quiet target is not confirmed on this host; a
-  quiet-host rerun is needed.
+  ~1.55x faster per thread and the helper runs in parallel. The quiet-host target verdict
+  is in the quiet-host verification subsection above.
 
 ### Gates (Wave 5C)
 
-`blood check` ok; `blood lint` 0 findings; `blood test` 264/264; `blood build -o build/ontzip`
-ok (`build/ontzip` 10,176,307 B sha256
-`443df9c30413fb53bff806798b2718e3b9a9d30a13574e35cd9bc8fbd901475b`); `./build/ontzip
-selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,249,960 B static x86-64 ELF sha256
-`f2d070e8d6092b557cd84c9767d18f8373483a6ab968387b0e78e2a203b3db4c`).
+`blood check` ok; `blood lint` 0 findings; `blood test` 268/268; `blood build -o build/ontzip`
+ok (`build/ontzip` 10,193,027 B sha256
+`e5fe311d286656dd857e27061d9aa6dabe7b097993c1de115e203d7a77758019`); `./build/ontzip
+selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,269,600 B static x86-64 ELF sha256
+`77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`).

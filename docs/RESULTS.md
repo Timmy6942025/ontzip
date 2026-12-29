@@ -2,10 +2,11 @@
 
 > **Historical snapshot note (Wave 5G, 2026-12-29):** this page preserves the Wave 1–3 results
 > and build/commit notes below (Wave 3 build `a3fb584c…`, 3,304,275 B). Current final build is
-> Wave 5G on `b2feaf3`: `build/ontzip` 10,143,027 B sha256 `2ed84946…`, `build/ontzip-linux`
-> 10,252,136 B sha256 `4232ddd2…`, `blood test` 263/263, `selftest` 34/34, legacy conformance
-> 48/48; codec outputs are identical to the pre-5G build `2112a80` (`0cbad2c8…` / `616a7034…`)
-> except the POD5 `get-read` ONTR header UUID fix. Current numbers: signal max SCM3 64M
+> Wave 5C on `ab54e3c`: `build/ontzip` 10,193,027 B sha256 `e5fe311d…`, `build/ontzip-linux`
+> 10,269,600 B sha256 `77c358b8…`, `blood test` 268/268, `selftest` 34/34, legacy conformance
+> 48/48; codec outputs are identical to the pre-5C build `2ed84946…` / `2112a80` (`0cbad2c8…` /
+> `616a7034…`) except the POD5 `get-read` ONTR header UUID fix (Wave 5C FQZ9 output is
+> byte-identical). Current numbers: signal max SCM3 64M
 > 56,092,001 B / 32M 56,143,543 B / 8M 56,307,718 B (SCM1 historical/decode-only); FASTQ best
 > FQZ9 77,103,847 B, FQZ4 v2 64M 85,626,905 B (FQZ4 v1 81,940,062 B historical/decode-only);
 > VCF3 21,033,368 B (VCF1 28,733,704 B historical); Parquet table FASTQ 84,034,209 B archive /

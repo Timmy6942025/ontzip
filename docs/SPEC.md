@@ -70,13 +70,13 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Final build (Wave 5G on `b2feaf3`, 2026-12-29):** `build/ontzip` **10,143,027 B**, sha256
-  `2ed8494625a3c7559968b8ff71aba5d3a20a78e41a8f8605fb4dbae03b6e2e04`; `build/ontzip-linux`
-  **10,252,136 B** static x86-64 ELF, sha256
-  `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`. `blood test` 263/263,
-  `selftest` 34/34, legacy conformance 48/48. Codec outputs are identical to the pre-5G build
-  `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`; `build/ontzip-linux` 10,252,136 B
-  sha256 `616a7034…`) except the POD5 `get-read` ONTR header UUID fix (correction 96).
+- **Final build (Wave 5C on `ab54e3c`, 2026-12-29):** `build/ontzip` **10,193,027 B**, sha256
+  `e5fe311d286656dd857e27061d9aa6dabe7b097993c1de115e203d7a77758019`; `build/ontzip-linux`
+  **10,269,600 B** static x86-64 ELF, sha256
+  `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`. `blood test` 268/268,
+  `selftest` 34/34, legacy conformance 48/48. Codec outputs are identical to the pre-5C build
+  `2ed84946…` / `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`; `build/ontzip-linux`
+  10,252,136 B sha256 `616a7034…`) except the POD5 `get-read` ONTR header UUID fix (correction 96).
   Previous Wave 4C build: `build/ontzip` 8,705,283 B
   sha256 `43009e5c…`; `build/ontzip-linux` 8,668,712 B sha256 `ffa78b76…`. Previous Wave 2G3
   build: `build/ontzip` 8,488,147 B sha256 `4014baef…`; `build/ontzip-linux` 8,427,592 B sha256
@@ -1753,10 +1753,10 @@ emit an FQZ9 v2 chunked archive for record/range access); `table` rejects `--thr
 
 ### Final-build headline results (codec outputs verified on `2112a80`; unchanged on Wave 5G)
 
-Final build Wave 5G on `b2feaf3` (`build/ontzip` 10,143,027 B sha256 `2ed84946…`; `blood test`
-263/263, `selftest` 34/34, legacy conformance 48/48); codec outputs are identical to the pre-5G
-build `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`), which is the build recorded in
-the provenance table. Exact container bytes/SHA-256, decoded SHA-256, timings and RSS for every
+Final build Wave 5C on `ab54e3c` (`build/ontzip` 10,193,027 B sha256 `e5fe311d…`; `blood test`
+268/268, `selftest` 34/34, legacy conformance 48/48); codec outputs are identical to the pre-5C
+build `2ed84946…` / `2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`), which is the build
+recorded in the provenance table. Exact container bytes/SHA-256, decoded SHA-256, timings and RSS for every
 re-run are in `docs/BENCHMARKS.md#final-build-provenance`; the tables below retain the
 Wave 2F/2G4 history.
 
@@ -2987,7 +2987,9 @@ Final-build / Wave 2H2b corrections (2026-12-28):
     sections and are labeled with their build hashes. Timings measured under concurrent Wave
     2H2a load are pessimistic. Wave 5G (on `b2feaf3`) keeps identical codec outputs; its
     binaries are `build/ontzip` 10,143,027 B sha256 `2ed84946…` and `build/ontzip-linux`
-    10,252,136 B sha256 `4232ddd2…`.
+    10,252,136 B sha256 `4232ddd2…`. Wave 5C (on `ab54e3c`) keeps identical codec outputs; its
+    binaries are `build/ontzip` 10,193,027 B sha256 `e5fe311d…` and `build/ontzip-linux`
+    10,269,600 B sha256 `77c358b8…`.
 95. **F5Z3/B5Z3 SF-selected FAST5/SLOW5 sizes:** the Wave 2F/2H1 numbers (PAF FAST5 F5Z3
     92,945,118 B, PAF BLOW5 B5Z3 91,909,804 B, uhr BLOW5 B5Z3 644,904,128 B) were measured
     before Wave 2G4 SF v3. On build `2112a80` (unchanged on Wave 5G), PAF FAST5 F5Z3 is 92,943,292 B

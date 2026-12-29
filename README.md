@@ -10,10 +10,10 @@ Every result below is lossless (SHA-256 verified) and measured on public ONT Ope
 on the same host (Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64). Full tables, commands,
 baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
 [docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). Final-build
-provenance (Wave 5G build on `b2feaf3`: `build/ontzip` 10,143,027 B sha256 `2ed84946…`,
-`build/ontzip-linux` 10,252,136 B sha256 `4232ddd2…`; codec outputs identical to the pre-5G
-build `2112a80` `0cbad2c8…` except the POD5 `get-read` ONTR header UUID fix; `blood test`
-263/263, `selftest` 34/34, legacy conformance 48/48) and the re-run table are in
+provenance (Wave 5C build on `ab54e3c`: `build/ontzip` 10,193,027 B sha256 `e5fe311d…`,
+`build/ontzip-linux` 10,269,600 B sha256 `77c358b8…`; codec outputs identical to the pre-5C
+build `2ed84946…` / `2112a80` `0cbad2c8…` except the POD5 `get-read` ONTR header UUID fix;
+`blood test` 268/268, `selftest` 34/34, legacy conformance 48/48) and the re-run table are in
 [docs/BENCHMARKS.md#final-build-provenance](docs/BENCHMARKS.md#final-build-provenance).
 
 ## Strongest results
@@ -92,7 +92,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 git clone https://github.com/Timmy6942025/ontzip.git && cd ontzip
 blood build                      # -> build/ontzip
 make check                       # blood check + blood lint (0 findings)
-make test                        # blood test: 267/267 with corpora/ (3 pod5 tests need corpora/chrom_acc_576.pod5)
+make test                        # blood test: 268/268 with corpora/ (3 pod5 tests need corpora/chrom_acc_576.pod5)
 make selftest                    # ./build/ontzip selftest: 34/34
 make linux                       # -> build/ontzip-linux (static x86-64 ELF)
 ```
@@ -355,7 +355,7 @@ Parquet+zstd) are documented with exact commands in
 
 ## Status and limitations
 
-- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 267/267,
+- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 268/268,
   `selftest` 34/34; legacy payload conformance **48/48 fixtures** (13 legacy decode-only, 35
   current; byte-exact 1T/4T decode, `info`, `verify`, registry status); Wave 2H2a conformance
   **64 experiments / 125 entries / 25 corpora, 0 failures** on build `0cbad2c8…` (`2112a80`;
@@ -366,8 +366,8 @@ Parquet+zstd) are documented with exact commands in
   (`ca1e896` + Wave 2H2a docs, codec outputs identical) with the same 0-serious / 48/48
   results. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
   SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Final build
-  (Blood v0.0.25, Wave 5F on `6c56212`, 2026-12-29): `build/ontzip` 10,159,715 B (sha256
-  `fa86502a…`); `build/ontzip-linux` 10,268,128 B static x86-64 ELF (sha256 `7d2f4fec…`).
+  (Blood v0.0.25, Wave 5C on `ab54e3c`, 2026-12-29): `build/ontzip` 10,193,027 B (sha256
+  `e5fe311d…`); `build/ontzip-linux` 10,269,600 B static x86-64 ELF (sha256 `77c358b8…`).
   Pre-5F build `2112a80`: `build/ontzip` 10,143,027 B (sha256 `0cbad2c8…`);
   `build/ontzip-linux` 10,252,136 B (sha256 `616a7034…`); codec outputs are identical except
   the POD5 `get-read` ONTR header UUID fix.
