@@ -435,7 +435,7 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   user under load); 4T plasmid 221 MB/s (5.91 s user), 4T signal_subset 345 MB/s (0.40 s user).
   Fast paths: FQZ1 424 MB/s 1T (Wave 5A 274 MB/s user under load), `signal-speed` 602–704 MB/s
   1T / 2.64–2.92 GB/s 8T, BAMZ v1 rANS 222 MB/s 1T / 570 MB/s 4T (Wave 5A 202 MB/s user 1T /
-  371 MB/s real 4T), VCF4 streaming 4T GIAB enc 223 / dec 293 MB/s under shared load (same-run VCF4/VCF3 CLI decode ratio 1.20x), BEDZ v2 bench 4T enc
+  371 MB/s real 4T), VCF4 streaming 4T GIAB enc 223 / dec 293 MB/s under shared load (same-run VCF4/VCF3 CLI decode median 1.19x real / 1.10x user; interleaved 1.18x / 1.15x; concurrent 1.25x / 1.20x; peak RSS GIAB enc 245.9->254.8 MB, dec 163.8->180.4 MB), BEDZ v2 bench 4T enc
   193–455 / dec 259–719 MB/s. CRAM encode is single-threaded (root bench tumor enc 38.4 / dec
   464.8 MB/s, RSS 906.8 MB) and decode writes SAM directly.
 - **Wave 4C peak RSS:** FQZ9 offset-based raw access/direct decode, FAST5/SLOW5 streaming

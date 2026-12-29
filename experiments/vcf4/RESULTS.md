@@ -105,33 +105,75 @@ Result after fix: GIAB 20,601,834 B, Tier 1 10,469,194 B, SUP 20,639,970 B, SUP 
 
 ## Speed and memory (same-run baseline/VCF3 vs VCF4)
 
-Shared host load was high (load average 30-70), so wall/user pairs are reported together.
-CLI `dec` VCF3 numbers use the current binary on the VCF3 archive (same harness) and the
-baseline binary where noted. Ratios are VCF4/VCF3; gate is <= 1.5x.
+The host was shared with sibling Wave 6 jobs throughout (load average 10-26 ambient,
+occasionally 30-70; a controlled concurrent run reached ~130). No truly isolated host was
+available, so critical measurements were repeated and interleaved, and user CPU, retired
+instructions, and peak RSS are reported alongside wall time. `dec` VCF3 numbers use the
+baseline binary on the VCF3 archive and the current binary for VCF4; ratios are VCF4/VCF3
+(gate <= 1.5x). `maxrss` is `/usr/bin/time -l` maximum resident set size.
+
+### First paired run (ambient load ~24, single pair)
+
+| Corpus / mode | VCF3 real / user / maxrss | VCF4 real / user / maxrss | Ratio real / user |
+|---|---|---|---:|
+| GIAB enc 4T | 4.68 s / 9.88 s / 235.4 MB | 5.12 s / 11.20 s / 249.7 MB | 1.09x / 1.13x |
+| GIAB dec 4T | 3.37 s / 8.19 s / 165.9 MB | 4.08 s / 9.67 s / 180.5 MB | 1.21x / 1.18x |
+| Tier 1 enc 4T | 13.98 s / 25.09 s / 632.0 MB | 16.78 s / 27.75 s / 624.4 MB | 1.20x / 1.11x |
+| Tier 1 dec 4T | 0.20 s / 0.50 s / 233.4 MB | 0.22 s / 0.57 s / 229.8 MB | 1.10x / 1.14x |
+| SUP enc 4T | 10.61 s / 24.08 s / 846.6 MB | 9.68 s / 23.22 s / 859.8 MB | 0.91x / 0.96x |
+| SUP dec 4T | 0.31 s / 0.88 s / 370.0 MB | 0.32 s / 0.93 s / 374.2 MB | 1.03x / 1.06x |
+
+### Repeated ambient runs (load 10-16; GIAB enc 6 runs, dec 8 runs, Tier 1/SUP dec 5 runs)
+
+| Corpus / mode | VCF3 median | VCF4 median | Ratio real / user / insn |
+|---|---|---|---:|
+| GIAB enc 4T | 3.10 s / 8.45 s user / 245.9 MB | 3.71 s / 9.72 s user / 254.8 MB | 1.20x / 1.15x / 1.11x |
+| GIAB dec 4T | 1.83 s / 6.72 s user / 163.8 MB | 2.18 s / 7.35 s user / 180.4 MB | 1.19x / 1.10x / 1.14x |
+| Tier 1 dec 4T | 0.18 s / 0.47 s user / 224.2 MB | 0.19 s / 0.53 s user / 236.8 MB | 1.06x / 1.13x / 1.13x |
+| SUP dec 4T | 0.24 s / 0.75 s user / 370.0 MB | 0.24 s / 0.77 s user / 373.1 MB | 1.00x / 1.03x / 1.02x |
+
+Interleaved paired runs (alternating order to cancel host drift) gave GIAB dec 4T median
+real 1.18x / user 1.15x (5 pairs; real range 1.01-1.30x) and GIAB enc 4T median real 1.30x /
+user 1.18x (3 pairs; one VCF4 run hit a sibling load spike, real range 1.10-2.22x; instructions
+1.11x). Peak RSS medians: GIAB enc 245.9 -> 254.8 MB (+3.6%; run range VCF4 252.5-258.3 MB),
+GIAB dec 163.8 -> 180.4 MB (+10.1%; VCF4 178.6-184.4 MB), Tier 1 dec 224.2 -> 236.8 MB
+(+5.6%), SUP dec 370.0 -> 373.1 MB (+0.8%); first-pair Tier 1 enc -1.2%, SUP enc +1.6%.
+The RSS variation across runs is allocator/load dependent; all values are well below the
+container's 1.43 GB in-memory bench footprint.
+
+### Controlled concurrent workload (4 CPU-bound workers + ambient load ~130)
+
+| Corpus / mode | VCF3 real / user / maxrss | VCF4 real / user / maxrss | Ratio real / user / insn |
+|---|---|---|---:|
+| GIAB enc 4T | 9.46 s / 10.41 s / 235.8 MB | 10.20 s / 12.00 s / 236.5 MB | 1.08x / 1.15x / 1.11x |
+| GIAB dec 4T | 6.09 s / 8.68 s / 162.2 MB | 7.63 s / 10.38 s / 183.0 MB | 1.25x / 1.20x / 1.14x |
+| Tier 1 enc 4T | 26.83 s / 24.77 s / 611.9 MB | 25.41 s / 24.95 s / 622.3 MB | 0.95x / 1.01x / 1.01x |
+| Tier 1 dec 4T | 0.34 s / 0.49 s / 217.8 MB | 0.54 s / 0.63 s / 230.6 MB | 1.59x* / 1.29x / 1.13x |
+| SUP enc 4T | 16.83 s / 22.53 s / 823.4 MB | 17.91 s / 22.75 s / 779.0 MB | 1.06x / 1.01x / 1.00x |
+| SUP dec 4T | 0.51 s / 0.83 s / 374.5 MB | 0.50 s / 0.83 s / 375.7 MB | 0.98x / 1.00x / 1.02x |
+
+*Tier 1 dec is a 0.2 s wall job; the 0.20 s difference is scheduling noise under load. Its
+user ratio is 1.29x and retired instructions 1.13x, within the 1.5x gate; wall time for
+sub-second jobs is not reliable under load ~130.
+
+### Earlier single-pair measurements at other thread counts
 
 | Corpus / mode | VCF3 time | VCF4 time | Ratio (real / user) |
 |---|---|---:|---:|
-| GIAB enc 4T baseline vs VCF4 | 4.83 s / 9.72 s user | 5.19 s / 11.11 s user | 1.07x / 1.14x |
 | GIAB enc 1T baseline vs VCF4 | 23.92 s / 11.62 s user | 26.31 s / 14.24 s user | 1.10x / 1.23x |
-| GIAB dec 4T current VCF3 vs VCF4 | 3.31 s / 8.12 s user | 3.96 s / 9.28 s user | 1.20x / 1.14x |
-| GIAB dec 4T baseline VCF3 vs VCF4 | 3.68 s / 8.38 s user | 3.96 s / 9.28 s user | 1.08x / 1.11x |
 | GIAB dec 1T current VCF3 vs VCF4 | 13.20 s / 9.74 s user | 15.33 s / 11.24 s user | 1.16x / 1.15x |
 | GIAB dec 8T current VCF3 vs VCF4 | 4.03 s / 8.53 s user | 4.34 s / 9.95 s user | 1.07x / 1.17x |
 | Tier 1 enc 4T baseline vs VCF4 | 11.97 s / 22.42 s user | 11.28 s / 22.18 s user | 0.94x / 0.99x |
-| Tier 1 dec 4T baseline vs VCF4 | 0.172 s / 0.483 s user | 0.195 s / 0.538 s user | 1.13x / 1.11x |
 | Tier 1 dec 1T baseline vs VCF4 | 0.535 s / 0.485 s user | 0.647 s / 0.559 s user | 1.21x / 1.15x |
-| SUP enc 4T baseline vs VCF4 | 9.24 s / 21.16 s user | 8.83 s / 21.25 s user | 0.96x / 1.00x |
-| SUP dec 4T baseline vs VCF4 | 0.261 s / 0.847 s user | 0.257 s / 0.842 s user | 0.99x / 0.99x |
 | SUP dec 1T baseline vs VCF4 | 0.990 s / 0.826 s user | 0.963 s / 0.803 s user | 0.97x / 0.97x |
 
-Peak RSS from earlier GIAB CLI runs: enc ~244 MB VCF4 vs ~234 MB VCF3, dec ~183 MB vs
-~177 MB; bench Tier 1 RSS 646.9 MB VCF4 vs 621.8 MB baseline. `bench --codec vcf --threads 4`
-on Tier 1 reported VCF4 single enc 6.0 / dec 171.4 MB/s and multi enc 12.7 / dec 199.7 MB/s
-vs baseline binary VCF3 single enc 5.6 / dec 230.7 MB/s and multi enc 13.1 / dec 498.7 MB/s;
-the multi-dec gap is dominated by the current bench harness's sequential `std.bytes.eq`
-memcmp over 155 MB raw (baseline binary's older bench used XXH64 + length), not by the
-streaming decoder: CLI 4T decode is 195 ms vs baseline 172 ms (1.13x). This harness
-difference is recorded honestly rather than claiming bench multi-dec parity.
+`bench --codec vcf --threads 4` on Tier 1 reported VCF4 single enc 6.0 / dec 171.4 MB/s and
+multi enc 12.7 / dec 199.7 MB/s vs baseline binary VCF3 single enc 5.6 / dec 230.7 MB/s and
+multi enc 13.1 / dec 498.7 MB/s (peak RSS 646.9 MB vs 621.8 MB). The multi-dec gap is
+dominated by the current bench harness's sequential `std.bytes.eq` memcmp over 155 MB raw
+(baseline binary's older bench used XXH64 + length), not by the streaming decoder: CLI 4T
+decode is 195 ms vs baseline 172 ms (1.13x). This harness difference is recorded honestly
+rather than claiming bench multi-dec parity.
 
 ## Rejected / negative results
 

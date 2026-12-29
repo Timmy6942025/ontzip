@@ -1121,14 +1121,22 @@ include all named side streams; ONTZ framing adds 2,288 B (35 blocks), 1,200 B (
   seeding, INFO pattern/REGIONS before REF/ALT, and 32-context pair models. Sparse blocks
   (< 8,192 records) use fresh models and reset stream state; SUP's earlier all-persistent
   regression (+18,654 B, 20,660,485 B) was eliminated by this threshold.
-- Speed (same-run baseline/current VCF3 vs VCF4; ratio VCF4/VCF3, gate <= 1.5x): GIAB enc 4T
-  1.07x real / 1.14x user, 1T 1.10x / 1.23x; GIAB dec 4T 1.20x / 1.14x (vs baseline binary
-  1.08x / 1.11x), 1T 1.16x / 1.15x, 8T 1.07x / 1.17x; Tier 1 enc 4T 0.94x / 0.99x, dec 4T
-  1.13x / 1.11x, dec 1T 1.21x / 1.15x; SUP enc 4T 0.96x / 1.00x, dec 4T 0.99x / 0.99x, dec
-  1T 0.97x / 0.97x. Peak RSS ~244 MB enc / ~183 MB dec on GIAB (VCF3 ~234 / ~177 MB).
-  `bench` multi-dec output is dominated by the bench harness's sequential memcmp (199.7 MB/s
-  vs baseline binary 498.7 MB/s on Tier 1); CLI 4T decode is 1.13x baseline. See
-  `experiments/vcf4/RESULTS.md` for the full table and negative results.
+- Speed (same-run baseline/current VCF3 vs VCF4; ratio VCF4/VCF3, gate <= 1.5x; host load
+  10-26 ambient, repeated/interleaved, plus controlled concurrent run at load ~130): GIAB enc
+  4T median 1.20x real / 1.15x user / 1.11x instructions, 1T 1.10x / 1.23x; GIAB dec 4T median
+  1.19x real / 1.10x user / 1.14x instructions (interleaved paired median 1.18x real / 1.15x
+  user, real range 1.01-1.30x), 1T 1.16x / 1.15x, 8T 1.07x / 1.17x; Tier 1 enc 4T 0.94x /
+  0.99x, dec 4T 1.06x / 1.13x / 1.13x, dec 1T 1.21x / 1.15x; SUP enc 4T 0.96x / 1.00x, dec 4T
+  1.00x / 1.03x / 1.02x, dec 1T 0.97x / 0.97x. Controlled concurrent (4 CPU-bound workers):
+  GIAB enc 1.08x real / 1.15x user, GIAB dec 1.25x / 1.20x, Tier 1 enc 0.95x / 1.01x, Tier 1
+  dec user 1.29x / instructions 1.13x (0.2 s wall job; real 1.59x is scheduling noise), SUP
+  enc 1.06x / 1.01x, SUP dec 0.98x / 1.00x. Peak RSS medians (VCF3 -> VCF4): GIAB enc
+  245.9 -> 254.8 MB (+3.6%), GIAB dec 163.8 -> 180.4 MB (+10.1%), Tier 1 dec 224.2 -> 236.8 MB
+  (+5.6%), SUP dec 370.0 -> 373.1 MB (+0.8%); concurrent GIAB enc +0.3%, dec +12.8%, Tier 1
+  enc +1.7%, dec +5.9%, SUP enc -5.4%, dec +0.3%. `bench` multi-dec output is dominated by the
+  bench harness's sequential memcmp (199.7 MB/s vs baseline binary 498.7 MB/s on Tier 1); CLI
+  4T decode is 1.13x baseline. See `experiments/vcf4/RESULTS.md` for the full tables and
+  negative results.
 - Tests: 17 in `tests/vcf_tests.blood` (VCF3 legacy decode, stream dependency/sparse reset,
   8191/8192 threshold boundary, multi-block persistent CLI 1T/4T round-trip, verify, index,
   get-record); legacy conformance **49/49** (14 legacy, 35 current) with new `vcf4` fixture.
@@ -1654,12 +1662,20 @@ container** (17 blocks, 4611.38 bits/record; -53.135% vs BGZF, -25.422% vs zstd 
 VCF3 20,641,831 B); SUP 64 MiB **20,531,671 B** container (9 blocks; -0.007% vs VCF3
 20,533,197 B). Decode SHA-256 matches raw on all corpora (`de5edef1…`, `acb72e39…`,
 `787c06c9…`); VCF3 archives decode byte-identically. Speed (same-run baseline/current VCF3 vs
-VCF4; ratio VCF4/VCF3 <= 1.5x): GIAB enc 4T 1.07x real / 1.14x user, 1T 1.10x / 1.23x; GIAB
-dec 4T 1.20x / 1.14x (vs baseline binary 1.08x / 1.11x), 1T 1.16x / 1.15x, 8T 1.07x / 1.17x;
-Tier 1 enc 4T 0.94x / 0.99x, dec 4T 1.13x / 1.11x, dec 1T 1.21x / 1.15x; SUP enc 4T 0.96x /
-1.00x, dec 4T 0.99x / 0.99x, dec 1T 0.97x / 0.97x; GIAB RSS ~244 MB enc / ~183 MB dec. Bench
-Tier 1 multi-dec output (199.7 MB/s vs baseline binary 498.7 MB/s) is dominated by the current
-bench harness's sequential memcmp, not CLI decode (195 ms vs 172 ms, 1.13x). Tests: 17 in
+VCF4; ratio VCF4/VCF3 <= 1.5x; ambient load 10-26 plus controlled concurrent run at load
+~130): GIAB enc 4T median 1.20x real / 1.15x user / 1.11x instructions, 1T 1.10x / 1.23x;
+GIAB dec 4T median 1.19x real / 1.10x user / 1.14x instructions (interleaved paired median
+1.18x real / 1.15x user, range 1.01-1.30x), 1T 1.16x / 1.15x, 8T 1.07x / 1.17x; Tier 1 enc
+4T 0.94x / 0.99x, dec 4T 1.06x / 1.13x / 1.13x, dec 1T 1.21x / 1.15x; SUP enc 4T 0.96x /
+1.00x, dec 4T 1.00x / 1.03x / 1.02x, dec 1T 0.97x / 0.97x. Controlled concurrent (4 CPU-bound
+workers): GIAB enc 1.08x real / 1.15x user, GIAB dec 1.25x / 1.20x, Tier 1 enc 0.95x / 1.01x,
+Tier 1 dec user 1.29x / insn 1.13x (real 1.59x is 0.2 s scheduling noise), SUP enc 1.06x /
+1.01x, SUP dec 0.98x / 1.00x. Peak RSS medians: GIAB enc 245.9 -> 254.8 MB (+3.6%), GIAB dec
+163.8 -> 180.4 MB (+10.1%), Tier 1 dec 224.2 -> 236.8 MB (+5.6%), SUP dec 370.0 -> 373.1 MB
+(+0.8%); concurrent GIAB enc +0.3%, dec +12.8%, Tier 1 enc +1.7%, dec +5.9%, SUP enc -5.4%,
+dec +0.3%. Bench Tier 1 multi-dec output (199.7 MB/s vs baseline binary 498.7 MB/s) is
+dominated by the current bench harness's sequential memcmp, not CLI decode (195 ms vs 172 ms,
+1.13x). Tests: 17 in
 `tests/vcf_tests.blood` (VCF3 legacy decode, stream dependency/sparse reset, 8191/8192 boundary,
 multi-block persistent CLI 1T/4T round-trip, verify, index, get-record, VCF3 magic, cost 48,
 SV/structured INFO, corruption, helper primitives); legacy conformance 49/49 (14 legacy, 35
@@ -2123,7 +2139,7 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
 | W2A-BEDZ | bed | Wave 2A BEDZ integration (`src/bed/{codec,stream,gz}.blood`, `src/bed/gz_ffi.c`, `CODEC_BED=10`, `FORMAT_BED=8`) | 7 files all beat gzip -9/bgzip -l 9/zstd -19: GIAB BED 166,794,900 → 11,339,610 B (5 blocks, 14.709x raw, -64.2% vs zstd -19); pileup 417,539,127 raw / 55,948,955 BGZF → 10,527,968 B (13 blocks, 39.660x raw, -72.8% vs zstd -19, -81.2% vs BGZF); 64M 11,337,953 / 10,508,312 B; plain BED byte-identical, `.bed.gz` decoded plain BED SHA-256 matches `gzip -dc` (logical lossless); self-contained gzip/BGZF inflater (no zlib); 17 tests in bed_tests | complete |
 | W2A-GATES | gates | Wave 2A root gates | `blood check` ok; `blood lint` 0 findings; `blood test` 200/200; `blood build -o build/ontzip` ok (3,437,075 B sha256 `6492d961…`); `./build/ontzip selftest` 11/11; `make linux` ok (3,799,144 B static x86-64 ELF sha256 `bf7fc678…`, runtime unverified) | complete |
 | W2G1-VCF3 | vcf | Wave 2G1 VCF3 integration (`src/vcf/{codec,rans,stream}.blood`, magic `VCF3` v1, `VCFR` fallback) | GIAB 32M **21,033,368 B** container (payload 21,031,080 B, 35 blocks, 28.7272 bits/record; -79.440% vs BGZF, -0.745% vs VCF2, -68.367% vs zstd -19); 64M 20,900,523 B container (payload 20,899,323 B, 18 blocks); Tier1 10,472,603 B container (payload 10,472,235 B, 5 blocks; -59.311% vs BGZF, -60.691% vs VCF2); SUP 20,641,831 B container (payload 20,640,695 B, 17 blocks; -53.130% vs BGZF, -86.118% vs VCF2); SHA-256 `de5edef1…` / `acb72e39…` / `787c06c9…`; 14 tests in vcf_tests | complete |
-| W6C-VCF4 | vcf | Wave 6C VCF4 integration (`src/vcf/{codec,stream}.blood`, `legacy_v3.blood`, magic `VCF4` v1, persistent stream models + sparse reset, `VCFR` fallback) | GIAB 32M **20,601,834 B** container (payload 20,599,546 B, 35 blocks, 28.1409 bits/record; -2.052% vs VCF3, -79.862% vs BGZF, -69.016% vs zstd -19; target <= 20,612,700 B, margin 10,866 B); GIAB 64M 20,593,624 B; Tier1 10,469,194 B (-0.033% vs VCF3); SUP 20,639,970 B (-0.009% vs VCF3); SUP 64M 20,531,671 B; SHA-256 `de5edef1…` / `acb72e39…` / `787c06c9…`; VCF3 archives decode; speed <=1.23x VCF3; 17 tests in vcf_tests; legacy conformance 49/49 | complete |
+| W6C-VCF4 | vcf | Wave 6C VCF4 integration (`src/vcf/{codec,stream}.blood`, `legacy_v3.blood`, magic `VCF4` v1, persistent stream models + sparse reset, `VCFR` fallback) | GIAB 32M **20,601,834 B** container (payload 20,599,546 B, 35 blocks, 28.1409 bits/record; -2.052% vs VCF3, -79.862% vs BGZF, -69.016% vs zstd -19; target <= 20,612,700 B, margin 10,866 B); GIAB 64M 20,593,624 B; Tier1 10,469,194 B (-0.033% vs VCF3); SUP 20,639,970 B (-0.009% vs VCF3); SUP 64M 20,531,671 B; SHA-256 `de5edef1…` / `acb72e39…` / `787c06c9…`; VCF3 archives decode; speed user/insn <=1.23x VCF3 (ambient median 1.20x enc / 1.19x dec; concurrent 1.25x max), RSS GIAB enc 245.9->254.8 MB / dec 163.8->180.4 MB; 17 tests in vcf_tests; legacy conformance 49/49 | complete |
 | W2G1-CRAM2 | cram | Wave 2G1 CRAM v2 integration (`src/cram/{cram_native,cram_codecs,cram_md5,cram_gzip}.c`, `cram_codecs.h`) | tumor **109,229,271 B** container (stream 109,228,327 B, 14 blocks, 3.8924 b/base; -0.892% vs samtools default 110,211,085, -3.704% vs CRAM v3); normal **47,818,130 B** container (stream 47,817,698 B, 6 blocks; -0.805% / -3.449%); demo **39,451,705 B** container (stream 39,451,337 B, 5 blocks; -26.856% / -4.747%); writer->htslib SHAs `6dfe71de…` / `7c707cf8…` / `557f9e54…`; htslib->reader SAM SHAs `dc516cf2…` / `fb520c2a…` / `7261aa72…`; quickcheck ok all; level 6 default, level 9 optional via native API; 4 tests in cram_tests | complete |
 | W2G1-BEDZ2 | bed | Wave 2G1 BEDZ v2 integration (`src/bed/codec.blood`, payload `BEDZ` v2) | 7/7 files beat gzip -9/bgzip -l 9/zstd -19: GIAB **10,745,551 B** BEDZ / 10,745,826 B ONTZ (5 blocks, -66.090% vs zstd -19, -5.236% vs v1); pileup **7,133,924 B** BEDZ / 7,134,583 B ONTZ (13 blocks, -81.561% vs zstd -19, -32.234% vs v1); draft 1,213,935 B; trf 963,064 B; calls 962 B; v4.2.1 1,214,448 B; sv_tier1 119,525 B; all SHA-256 match; 20 tests in bed_tests | complete |
 | W2G1-GATES | gates | Wave 2G1 root gates | `blood check` ok; `blood lint` 0 findings; `blood test` 242/242; `blood build -o build/ontzip` ok; `./build/ontzip selftest` 33/33; `make linux` ok (static x86-64 ELF); final binary hashes in §8/§9 | complete |
