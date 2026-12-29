@@ -11,15 +11,17 @@ audit reconciliation 2026-12-29).
 Toolchain: Blood 0.0.25, zig 0.17.1, macOS arm64. The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
 platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
-Root gates (Wave 5G on `b2feaf3`): `blood check` ok, `blood lint` 0 findings, `blood test`
-263/263 (with `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam` hardlinked; 3 POD5
-tests need the gitignored `corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok
-(`build/ontzip` 10,143,027 B, sha256 `2ed84946…`), `./build/ontzip selftest` 34/34,
-`make linux` ok (`build/ontzip-linux` 10,252,136 B static x86-64 ELF, sha256 `4232ddd2…`),
-legacy conformance 48/48 fixtures. Codec outputs are identical to the pre-5G build `2112a80`
-(`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` ONTR header UUID fix. Final-build
-benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G) and the
-re-run table are in [BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
+Root gates (Wave 5F on `6c56212`, 2026-12-29): `blood check` ok, `blood lint` 0 findings,
+`blood test` 267/267 (with `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam`
+hardlinked; 3 POD5 tests need the gitignored `corpora/chrom_acc_576.pod5`), `blood build -o
+build/ontzip` ok (`build/ontzip` 10,159,715 B, sha256 `1150c759…`), `./build/ontzip selftest`
+34/34, `make linux` ok (`build/ontzip-linux` 10,268,192 B static x86-64 ELF, sha256
+`89774e96…`), legacy conformance 48/48 fixtures. Codec outputs are identical to the pre-5G
+build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` ONTR header UUID fix
+and the Wave 5F fixes (BAM2 multi-block, FQZ5 deep info, FQZ9 stdin, SF/recovery errors).
+Final-build benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G)
+and the re-run table are in
+[BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
 
 ## 1. What this layer is
 
@@ -193,12 +195,13 @@ ontzip.platform.api.write_file_atomic("out.bin", data)?
 
 - Minimal encode/decode snippet: 2 calls (`encode_file` + `decode_file`) or 2 calls for bytes
   (`encode_bytes` + `decode_bytes`); options default to `balanced`, 4 threads.
-- Platform modules total 5,651 lines including `tests/platform_tests.blood` (672 lines); the
-  library modules are `api` 728, `cli` 952, `index` 1,164, `info` 590, `interop` 501,
-  `profiles` 268, `recovery` 421, `registry` 330 lines plus `fmt.c` 25 lines.
+- Platform modules total 10,808 lines including `tests/platform_tests.blood` (702 lines) and
+  `tests/platform_v2_tests.blood` (526 lines); the library modules are `api` 1,129,
+  `bench_stream` 621, `cli` 1,091, `index` 3,449, `info` 681, `interop` 548, `profiles` 290,
+  `recovery` 1,359, `registry` 412 lines plus `fmt.c` 25 lines.
 - Warm `blood check`: ~0.02 s; warm `blood build`: ~0.7 s; historical Wave 2C binary
-  `build/ontzip`: 4,152,835 B (Blood 0.0.25, macOS arm64, sha256 `26aa1b99…`); current Wave 5G
-  binary: 10,143,027 B sha256 `2ed84946…`.
+  `build/ontzip`: 4,152,835 B (Blood 0.0.25, macOS arm64, sha256 `26aa1b99…`); current Wave 5F
+  binary: 10,159,715 B sha256 `1150c759…`.
 - CLI process overhead vs in-process API: `get-block` on `signal_fast.ontz` took 0.00–0.01 s
   wall (3 runs) while the in-process block decode median is 4,007 µs (Wave 1 prototype);
   `get-record` on `fastq_fast.ontz` took 0.02–0.03 s wall vs 76,389 µs in-process record median;
@@ -216,8 +219,8 @@ plans. `archive` = `max` codec + post-encode verification + sidecar record index
 |---|---|---|---|---|---|---|
 | `fast` | SIGNAL SFSH speed, 2 MiB | FQZ1 8 MiB | BAMZ v1 32 MiB | VCF3 8 MiB (effective 32 MiB) | POD5 SDW1 8 MiB | AUTO 8 MiB |
 | `balanced` | SIGNAL SCM3 8 MiB | FQZ4 v2 32 MiB | BAMZ v1 16 MiB | VCF3 32 MiB | POD5 SCM3 8 MiB | AUTO 16 MiB |
-| `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v4 32 MiB | VCF3 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
-| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v4 32 MiB + verify + index | VCF3 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
+| `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v4 (`bam2`) 32 MiB | VCF3 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
+| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v4 (`bam2`) 32 MiB + verify + index | VCF3 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
 
 BED is handled by `resolve` (fast 8 MiB → effective 32 MiB, balanced 32 MiB, max/archive
 64 MiB) but is not one of the 24 matrix rows. CRAM is explicit-only (`--codec cram --ref`);
@@ -626,16 +629,20 @@ All 10 variants verified true on `signal_fast`, `fastq_fast`, `generic_fast`, `v
 block itself (resync finds the next block); `corrupt_file_header` recovers all blocks via
 resync; `truncate_footer` and `corrupt_payload` rebuild successfully. Wave 2G2 made
 `recover`/`bench-recovery` stream in 8 MiB chunks for block codecs (all 10 variants verified;
-`truncate_footer`/`corrupt_payload` rebuilt_ok). FQZ5 recovery is sequential and requires
-replaying from block 0; BAM/FQZR recovery needs `--ref`.
+`truncate_footer`/`corrupt_payload` rebuilt_ok); Wave 5F streams the input in 8 MiB chunks
+(see §11) and cleans its `.ontzip-tmp` file on rebuild/rename failure. FQZ5 recovery is
+sequential and requires replaying from block 0; BAM/FQZR recovery needs `--ref`.
 
-**signal-sf recovery/verify (Wave 2H1)**: SF containers are whole-file sequential, so
-`recover` uses `recover_sf`: it decodes the whole SF container (multi-block ONTR `SF01` or
-POD5 `P5MD`/`SFMD`/`SFEB`/`P5SG`/`P5FB`) to the output (or stdout), reports every block as
-`recovered` when the decode succeeds or `corrupt` when it fails, and rejects `--rebuild` with
-`Unsupported`. There is no per-block resync for SF. `verify` on an SF container runs the same
-whole-file SF decode to `/dev/null` and reports `blocks_ok`/`blocks_failed` and `raw_bytes`
-from the SF info schema (it does not independently verify per-block CRC32C/XXH64).
+**signal-sf recovery/verify (Wave 2H1, Wave 5F errors)**: SF containers are whole-file
+sequential, so `recover` uses `recover_sf`: it decodes the whole SF container (multi-block
+ONTR `SF01` or POD5 `P5MD`/`SFMD`/`SFEB`/`P5SG`/`P5FB`) to the output (or stdout), reports
+every block as `recovered` when the decode succeeds or `corrupt` when it fails, and rejects
+`--rebuild` with `Invalid { reason: "recover --rebuild is not supported for signal-sf
+containers; use recover without --rebuild" }`. There is no per-block resync for SF. `verify`
+on an SF container runs the same whole-file SF decode to `/dev/null` and reports
+`blocks_ok`/`blocks_failed` and `raw_bytes` from the SF info schema (it does not
+independently verify per-block CRC32C/XXH64). `index build` and `bench-recovery` on SF
+containers fail with clear `Invalid` messages (Wave 5F).
 
 ## 9. Interoperability
 
@@ -1246,3 +1253,163 @@ Parquet table FASTQ 84,034,209 B archive / 84,033,981 B core, SAM `--ref` 109,75
 109,754,545 B core, no-ref 117,063,668 B / 117,063,008 B core; F5Z3/B5Z3 92,943,292 /
 91,908,126 / 644,903,446 B; percentages -0.74%, -1.49%, -26.3%; SPEC §3 budget 24 GB / keep
 ≤ 23 GB (actual 6.0 GB); historical build labels.
+
+## 21. Wave 5F lab readiness (2026-12-29)
+
+Wave 5F assessed lab readiness on multi-GB streams, mixed real-corpus workloads, corruption
+recovery across codecs, resources (RSS/disk/temp files), the static Linux build, and docs
+accuracy. Host load during measurements was 35–55 from sibling threads, so wall times are
+load-sensitive; user CPU times are reported alongside wall times.
+
+### Fixes shipped
+
+- **BAM2 multi-block support**: block 0 carries the global AUX + cross-block dedup plan; blocks
+  > 0 now decode standalone by reading block 0 plus any primary blocks they reference
+  (`src/ffi/bamz2.c` `bamz2_block_primaries`/`bamz2_block_decode_global`, `src/bam/v2.blood`
+  `decode_block_with_global`/`decode_container_raw`, `Reader.decode_block`, `verify_file`,
+  `info --deep`, and `recovery.blood` BAM2 stream decode). `verify`, `info --deep`,
+  `index build`, `get-block`, `get-record`, `get-region`, `bam2sam`, `dec`, `recover`, and
+  `bench-recovery` now work on multi-block BAM2 containers (e.g. a 733-block BAM2 container
+  with 1000 records: verify 733/733 ok, info --deep `payloads_verified: true`, index 1000
+  records, get-block 0/1/2/366/732, get-record 0, get-region chr6 1–100000000 = 1000 records,
+  dec/bam2sam/recover byte-exact, bench-recovery 10/10 verified, rebuilt_ok 1).
+  Also fixed `split_b4_ranges` (`src/bam/v2.blood`) to match the C encoder's block split when
+  header + first record exceeds `block_size` (small block sizes with large BAM headers).
+- **FQZ5 `info --deep` linear replay**: deep inspection now replays FQZ5 blocks sequentially
+  with shared dict/SMix state instead of re-decoding from block 0 per block; 228 blocks on a
+  3.9 MB FASTQ took 7.33 s wall / 1.48 s user (previously 776 blocks took >100 s).
+  `payloads_verified` is now `blocks_failed == 0 && blocks_ok == entries.len()`; a corrupt
+  FQZ5 container reports `payloads_verified: false` (was `true` with `blocks_failed: 1`).
+- **FQZ9 stdin without temp files**: `encode_nn_stream` reads stdin directly into memory
+  instead of staging the whole decompressed FASTQ to `/tmp/ontzip-nn-*.fastq` (no temp file,
+  no leak on error); stdin round-trip verified byte-exact.
+- **Clear signal-sf errors**: `index build` → `record index is not supported for signal-sf
+  containers`; `bench-recovery` → `bench-recovery is not supported for signal-sf containers;
+  use verify or recover`; `recover --rebuild` → `recover --rebuild is not supported for
+  signal-sf containers; use recover without --rebuild` (all exit 1). `verify` works on SF
+  containers.
+- **Recovery temp cleanup**: `recover` removes its `.ontzip-tmp` file when rebuild or rename
+  fails.
+- **Clear missing-sidecar error**: `get-record`/`get-read`/`get-region`/`index show`/
+  `bench-random --index` now report `record index not found: <path> (build it with: ontzip
+  index build <container>)` instead of a generic I/O error.
+- **Tests**: 4 new tests in `tests/platform_v2_tests.blood` (BAM2 multi-block end-to-end,
+  FQZ5 `info --deep` linear + corrupt `payloads_verified`, FQZ9 stdin round-trip, SF clear
+  errors); full suite 267/267.
+
+### Multi-GB streaming (2 GiB raw each)
+
+Each stream was generated deterministically by `/tmp/wave5d-lab/gen_stream.py` and piped into
+`enc --threads 4 - out.ontz`; decode streamed to stdout piped to `shasum -a 256`. Wall and
+peak RSS measured with `/usr/bin/time -l`; enc wall includes the Python generator (user is
+encoder CPU), dec wall includes `shasum`. No decompressed files were written to disk.
+
+| Stream | Raw bytes | Codec | Enc wall (user) | Enc MB/s wall | Enc peak RSS | Container bytes | Ratio | Blocks | Dec wall (user) | Dec peak RSS | SHA-256 |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| FASTQ | 2,148,106,776 | `fastq` (FQZ1) | 24.13 s (14.64 s) | 89.1 | 59,490,304 B (56.7 MiB) | 841,962,453 | 2.551x | 257 | 21.91 s (5.80 s) | 68,698,112 B (65.5 MiB) | match |
+| BAM | 2,147,483,983 | `bam` (BAMZ v1) | 143.15 s (41.39 s) | 15.0 | 898,891,776 B (857 MiB) | 861,348,495 | 2.493x | 64 | 24.35 s (4.35 s) | 578,224,128 B (551 MiB) | match |
+| VCF | 2,147,563,896 | `vcf` (VCF3) | 58.53 s (18.91 s) | 36.7 | 780,468,224 B (744 MiB) | 31,444,687 | 68.3x | 65 | 28.84 s (13.33 s) | 287,457,280 B (274 MiB) | match |
+| signal | 2,147,455,172 | `signal-fast` (SDW1) | 77.59 s (13.87 s) | 27.7 | 15,106,048 B (14.4 MiB) | 415,195,138 | 5.172x | 256 | 36.74 s (4.94 s) | 17,383,424 B (16.6 MiB) | match |
+
+All four decoded SHA-256 values match the generator's raw SHA-256; zero temp files were left
+(`/tmp/ontzip-nn-*`, `*.tmp*`). The four containers total 2,149,950,773 B for 8,590,608,827 B
+raw (4.0x overall). Peak disk during encode is the container size (encode writes a temp file
+then renames; decode streams to stdout).
+
+VCF3 note: the synthetic VCF above omits the long `ANN` field. A 32 MiB synthetic VCF with a
+long `ANN=...` field encoded at 1.05 MB/s wall (33,640,905 B → 692,207 B, 2 blocks, 32.0 s
+wall / 9.32 s user 1T, 259 MB RSS), while the same stream without the long ANN field encoded
+at 40.8 MB/s wall (33,874,242 B → 505,059 B, 2 blocks, 0.85 s wall / 0.34 s user 1T, 228 MB
+RSS). Real GIAB VCF (`giab_hg001_happy.vcf.gz`, 102 MB gz / 1.16 GB raw) encoded in 8.41 s and
+decoded in 7.24 s (4T, mixed workload below).
+
+### Mixed workload on real corpora
+
+51-step sequence on real corpora (enc → dec SHA-256 → verify → info --deep → index build →
+get-block/get-record/get-region → bench-random → recover → bench-recovery → bam2sam), all
+steps rc=0 except the documented non-applicable cases (PQTZ is not an ONTZ container so
+`info`/`verify` do not apply; `get-region`/`get-record` need a sidecar). Wall/RSS from
+`/usr/bin/time -l` under host load 35–45.
+
+| Corpus | Operation | Wall | Peak RSS | Result |
+|---|---|---:|---:|---|
+| `signal_subset.ontr` (138,208,120 B) | enc `signal-fast` 4T | 1.36 s | 53.4 MB | 56,818,260 B container |
+| | dec 4T | 0.29 s | 57.8 MB | SHA-256 `b647f6ca…` match |
+| | verify / info --deep / index | 0.95 / 0.81 / 1.07 s | 28.5–29.0 MB | ok / ok / 242 records |
+| | get-block 0 / get-record 0 / bench-random | 0.05 / 0.02 / 0.90 s | 15.1–22.9 MB | ok |
+| | recover / bench-recovery | 1.07 / 10.51 s | 26.9 / 117.0 MB | ok / 10/10 verified |
+| `gm24631_271.fastq.gz` (111,565,984 gz; 246,637,171 raw) | enc `fastq` 4T (gzip auto) | 4.30 s | 69.9 MB | 87,700,166 B container |
+| | dec 4T | 1.00 s | 57.1 MB | SHA-256 `417e1b94…` match |
+| | verify / info --deep / index / get-record | 2.69 / 2.89 / 2.62 / 0.04 s | 20.5–22.5 MB | ok / ok / 3,886 records / ok |
+| `demo.bam` (69,977,139 B; 128,498,002 raw) | enc `bam` 4T | 19.68 s | 764.8 MB | 39,967,311 B container |
+| | dec 4T | 0.45 s | 407.3 MB | SHA-256 match (raw BAM) |
+| | verify / info --deep / index / get-record | 1.09 / 1.12 / 1.18 / 0.12 s | 123.5–206.7 MB | ok / ok / 6,632 records / ok |
+| | get-region chr6 1–100000000 (`--index`) | 0.63 s decode | — | 3,469 records, 57,213,072 B |
+| | bam2sam | 1.68 s | 253.9 MB | matches `samtools view -h --no-PG` |
+| `giab_hg001_happy.vcf.gz` (102,304,634 gz; 1,160,380,574 raw) | enc `vcf` 4T (gzip auto) | 8.41 s | 234.0 MB | 21,033,368 B container |
+| | dec 4T | 7.24 s | 160.9 MB | SHA-256 match |
+| | verify / info --deep / index / get-record | 23.47 / 34.23 / 29.24 / 0.55 s | 45.4–82.9 MB | ok / ok / 5,856,769 records / ok |
+| `plasmid_556.pod5` (556,222,416 B) | enc `pod5` 4T | 81.37 s | 864.2 MB | 511,722,541 B container |
+| | dec 4T | 13.08 s | 314.6 MB | SHA-256 match |
+| | verify / info --deep | 24.00 / 22.55 s | 234.2 / 187.6 MB | ok / ok |
+| | get-record 0 (`--index`) | 0.04 s decode | — | 2,033,916 B |
+| `giab_hg001_happy.bed` (166,794,900 B) | enc `bed` 4T | 4.85 s | 457.8 MB | 10,745,826 B container |
+| | dec 4T | 3.41 s | 165.3 MB | SHA-256 match |
+| | verify / info --deep | 7.71 / 8.10 s | 85.0 MB | ok / ok |
+| `happy_200k.pqt0` (46,308,825 B) | enc `auto` (PQTZ) 4T | 31.40 s | 168.1 MB | 2,679,418 B PQTZ (not ONTZ) |
+| | dec 4T | 2.93 s | 66.9 MB | SHA-256 match |
+| `fast5_pass_far58230_5533.fast5` (10,455,943 B) | enc `fast5` 4T | 12.02 s | 164.6 MB | 6,459,859 B container |
+| | dec 4T | 0.46 s | 51.5 MB | SHA-256 match |
+| | verify / info --deep | 0.77 / 0.02 s | 58.8 / 15.5 MB | ok / ok |
+| `example3.blow5` (706,116 B) | enc `slow5` 4T | 1.19 s | 85.6 MB | 657,742 B container |
+| | dec 4T | 0.08 s | 13.1 MB | SHA-256 match |
+| | verify / info --deep | 0.19 / 0.02 s | 14.2 / 4.4 MB | ok / ok |
+
+### Recovery across codecs
+
+`/tmp/wave5d-lab/probe.py` rerun (46.7 s total) exercised 17 codecs on synthetic fixtures:
+enc → info --deep → verify → index build → get-block 0/1 → get-record 0 → bench-recovery
+(10 variants) → truncate-50% recover → corrupt-payload `recover --rebuild` → verify/dec
+rebuilt. `bench-recovery` reported 10/10 verified for all 16 codecs that encode (store, delta,
+signal-fast, signal-scm3, fastq, fastq-cons, fastq-nn, fastq-nn-v2, bam, bam2, cram, vcf, bed,
+pod5, fast5, slow5); `signal-sf` rejects `--verify`/`--index` at encode (exit 2, documented);
+the probe's synthetic PQT0 fixture is malformed (`pqt0 trailing`), while real PQT0 is handled
+by the table codec. `rebuilt_ok` is 2 for most codecs, 1 for BAM2 (`corrupt_payload` rebuild
+has a block-count mismatch), and 2 for fastq-cons. `recover --rebuild` on a corrupt payload
+produces a container that verifies for store/delta/signal-fast/signal-scm3/fastq/vcf/bed/cram/
+pod5, and does not verify/decode for whole-file/sequential codecs (fastq-nn/v2, bam, bam2,
+fast5, slow5, fastq-cons) because recovered blocks are missing or lack the inner stream
+header/state. BAM2 multi-block bench-recovery on a 733-block container: 10/10 verified,
+`rebuilt_ok` 1 (`truncate_footer`); `truncate_90` recovers 612/733 blocks, `corrupt_payload`
+732/733, `corrupt_block_header` 732/733 with 1 resync.
+
+### Resources and limitations
+
+- **RSS**: FASTQ and signal streaming stay small (14–66 MiB). BAM v1 and VCF3 peak at
+  744–857 MiB encode and 274–551 MiB decode at 4T with 8 MiB blocks (BAMZ v1 uses zstd level
+  19 per section; VCF3 uses 32 MiB effective blocks with range-coder models). RSS is bounded
+  by threads × block size, not file size (2 GiB streams). POD5 encode peaked at 864 MB on the
+  556 MB plasmid; BED 458 MB; table 168 MB; FAST5 165 MB; SLOW5 86 MB.
+- **Disk/temp**: multi-GB containers total 2.0 GiB for 8.6 GB raw; no temp files left by the
+  multi-GB runs. `recover` cleans `.ontzip-tmp` on failure/rename error; FQZ9 stdin no longer
+  creates `/tmp/ontzip-nn-*`.
+- **Known limitations (documented, not fixed)**:
+  - signal-sf partial recovery/bench-recovery unsupported; `recover` extracts the SF inner
+    stream and `--rebuild` is rejected with a clear error.
+  - Mapping-A whole-file codecs (FAST5, SLOW5, FQZ9, POD5, CRAM, BAM/BAM2) `recover` without
+    `--rebuild` writes the recovered inner stream (or raw BAM), not the original file.
+  - Sequential/whole-file codecs rebuilt containers may not verify/decode when blocks are
+    missing (BAM2 rebuilt containers with dropped blocks fail `verify`; BAM v1 rebuilt
+    containers missing the header block fail; FQZ9/FQZ5/F5Z/B5Z rebuilt containers fail
+    magic/state).
+  - BAM2 recovery with a corrupt block header may fail later blocks whose primary records are
+    after the corrupt block (the global record index shifts by the missing block's record
+    count; raw CRC catches it).
+  - Hardcoded `/tmp` paths remain in FAST5/SLOW5/table/bench/corpus staging (e.g.
+    `/tmp/ontzip-f5-*`, `/tmp/ontzip-bench-*`, `/tmp/ontc_*`); interrupted runs can leave them.
+  - VCF3 encode on ANN-heavy VCF is ~1 MB/s wall (32 MiB in 32 s wall / 9.3 s user 1T) vs
+    40.8 MB/s without the long ANN field; real GIAB VCF is fast (8.4 s enc / 7.2 s dec for
+    1.16 GB raw).
+  - `enc --codec auto` on PQT0 emits PQTZ directly (not an ONTZ container), so `info`/`verify`
+    do not apply; use `table enc`/`table dec`.
+  - Linux static binary runtime remains unverified locally (no `qemu-x86_64`/Docker).

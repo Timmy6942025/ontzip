@@ -773,7 +773,49 @@ pub fn Reader.decode_block(r: Reader, seq: u64) -> ontzip.container.DecodedBlock
         fail .Invalid { reason: "block out of range" }
     }
     let (bh, comp) = r.read_frame(seq)?
+    if r.header.codec == ontzip.codec.CODEC_BAM2 && comp.view_of().len() >= 5 && comp.view_of()[4] != 2 && comp.view_of()[4] != 3 && r.entries.len() > 1 {
+        return decode_bam2_block(r, bh, comp.view_of())?
+    }
     decode_payload_at(bh, comp.view_of(), r.refs)?
+}
+
+/// Decode one BAMZ v4 block of a multi-block container standalone: reads the
+/// block-0 global section and any primary blocks needed for cross-block dedup.
+fn decode_bam2_block(r: Reader, bh: ontzip.container.BlockHeader, comp: [u8]) -> ontzip.container.DecodedBlock needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    match r.fd {
+        .Some(fd) => {
+            let nblocks = r.entries.len().to_u32()
+            let (_, comp0) = r.read_frame(0)?
+            let rec_bases = Vec.with_capacity(nblocks.to_u64() + 1)
+            let acc: u32 = 0
+            rec_bases.push(0)
+            for i in 0..nblocks.to_u64() {
+                let e = r.entries[i]
+                let hb = std.bytes.Bytes.with_capacity(12)
+                let n = std.sys.Fs.read_at(fd, e.offset + 40, 12, mut hb)?
+                let nr: u32 = if n >= 12 { ontzip.bam.v2.block_n_recs(hb.view_of()) } else { 0 }
+                acc += nr
+                rec_bases.push(acc)
+            }
+            let prim = ontzip.bam.v2.primaries_needed(comp0.view_of(), bh.seq, nblocks, rec_bases.view_of())?
+            let prim_buf = std.bytes.Bytes.new()
+            let prim_off = Vec.with_capacity(prim.len())
+            let prim_len = Vec.with_capacity(prim.len())
+            for pb in prim {
+                let e = r.entries[pb.to_u64()]
+                let pay = std.bytes.Bytes.with_capacity(e.comp_len.to_u64())
+                let n = std.sys.Fs.read_at(fd, e.offset + 40, e.comp_len.to_u64(), mut pay)?
+                if n != e.comp_len.to_u64() {
+                    fail .Truncated
+                }
+                prim_off.push(prim_buf.len())
+                prim_len.push(n)
+                prim_buf.push_bytes(pay.view_of())
+            }
+            ontzip.bam.v2.decode_block_with_global(bh, comp, comp0.view_of(), nblocks, rec_bases.view_of(), prim.view_of(), prim_buf.view_of(), prim_off.view_of(), prim_len.view_of(), r.refs.bam_ref)?
+        },
+        .None => fail .Invalid { reason: "bam2 decode needs a seekable file" },
+    }
 }
 
 /// Decode a raw byte range [offset, offset+length) of the container's raw
@@ -2472,6 +2514,9 @@ pub fn build_record_index_opts2(container_path: str, sidecar_path: str, ref_path
     let r = Reader.open(container_path, ref_path)?
     defer r.close()
     let codec: u8 = r.header.codec
+    if codec == ontzip.codec.CODEC_SIGNAL_SF {
+        fail .Invalid { reason: "record index is not supported for signal-sf containers" }
+    }
     let fmt: u8 = if codec == ontzip.codec.CODEC_SIGNAL {
         let (_, c0) = r.read_frame(0)?
         let m = ontzip.platform.registry.payload_magic(codec, c0.view_of())
@@ -2759,8 +2804,8 @@ pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str)
     build_record_index_opts(container_path, sidecar_path, ref_path, 0)?
 }
 
-pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
-    let data = std.sys.Fs.read(path)?
+pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let data = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail .Invalid { reason: "record index not found: $path (build it with: ontzip index build <container>)" } }
     let d = data.view_of()
     let n = d.len()
     if n < INDEX_HEADER_LEN_V1 + INDEX_FOOTER_LEN {

@@ -5,6 +5,8 @@ shareable extern service Bamz2C {
     fn bamz2_model_copy(mut dst: [u8]) -> i64 = "bamz2_model_copy"
     fn bamz2_block_encode(raw: [u8], ref_seq: [u8], ref_off: [u64], ref_len: [u64], ref_map: [u16], ref_hash: u64, model: [u8], mut out: [u8]) -> i64 = "bamz2_block_encode"
     fn bamz2_block_decode(comp: [u8], ref_seq: [u8], ref_off: [u64], ref_len: [u64], ref_map: [u16], ref_hash: u64, model: [u8], mut out: [u8]) -> i64 = "bamz2_block_decode"
+    fn bamz2_block_primaries(comp0: [u8], target_bi: u32, nblocks: u32, rec_bases: [u32], mut out_blocks: [u32]) -> i64 = "bamz2_block_primaries"
+    fn bamz2_block_decode_global(comp0: [u8], comp_target: [u8], target_bi: u32, nblocks: u32, rec_bases: [u32], prim_bi: [u32], prim_off: [u64], prim_len: [u64], prim_buf: [u8], n_prim: i32, ref_seq: [u8], ref_off: [u64], ref_len: [u64], ref_map: [u16], ref_hash: u64, model: [u8], mut out: [u8]) -> i64 = "bamz2_block_decode_global"
     fn bamz2_container_encode(raw: [u8], ref_seq: [u8], ref_off: [u64], ref_len: [u64], ref_map: [u16], ref_hash: u64, model: [u8], block_size: u32, threads: i32, mut out: [u8]) -> i64 = "bamz2_container_encode"
     fn bamz2_container_decode(comp: [u8], ref_seq: [u8], ref_off: [u64], ref_len: [u64], ref_map: [u16], ref_hash: u64, model: [u8], threads: i32, mut out: [u8]) -> i64 = "bamz2_container_decode"
     fn bamz2_container_encode_alloc(raw: [u8], ref_seq: [u8], ref_off: [u64], ref_len: [u64], ref_map: [u16], ref_hash: u64, model: [u8], block_size: u32, threads: i32) -> i64 = "bamz2_container_encode_alloc"
@@ -200,6 +202,78 @@ pub fn decode_block_public(header: ontzip.container.BlockHeader, comp: [u8], r: 
     decode_block(header, comp, r, model.view_of())?
 }
 
+/// Number of records encoded in a BAMZ v4 block payload (u32 at offset 8).
+pub fn block_n_recs(comp: [u8]) -> u32 {
+    if comp.len() >= 12 && comp[0] == 'B' && comp[1] == 'A' && comp[2] == 'M' && comp[3] == 'Z' {
+        return ontzip.container.read_u32_le(comp, 8)
+    }
+    0
+}
+
+/// Number of blocks recorded in a BAMZ v4 block-0 global section (u16 at offset 6).
+pub fn block_nblocks(comp0: [u8]) -> u32 {
+    if comp0.len() >= 8 && comp0[0] == 'B' && comp0[1] == 'A' && comp0[2] == 'M' && comp0[3] == 'Z' {
+        return comp0[6].to_u32() | (comp0[7].to_u32() << 8)
+    }
+    0
+}
+
+/// Primary block indices needed to decode `target_bi` standalone (cross-block
+/// dedup references), given the prefix-sum record bases of all blocks.
+pub fn primaries_needed(comp0: [u8], target_bi: u32, nblocks: u32, rec_bases: [u32]) -> Vec<u32> needs { Bamz2C } fails { ontzip.codec.CodecError } {
+    if nblocks == 0 || target_bi >= nblocks {
+        fail .Invalid { reason: "bam2 block out of range" }
+    }
+    let out = Vec.filled<u32>(nblocks.to_u64(), 0)
+    let n = Bamz2C.bamz2_block_primaries(comp0, target_bi, nblocks, rec_bases, mut out)
+    if n < 0 {
+        fail .Invalid { reason: "bam2 global parse failed" }
+    }
+    let res = Vec.with_capacity(n.to_u64())
+    for i in 0..n.to_u64() {
+        res.push(out[i])
+    }
+    res
+}
+
+/// Decode one BAMZ v4 block standalone using the global section from block 0
+/// and any primary blocks needed for cross-block dedup.
+pub fn decode_block_with_global(header: ontzip.container.BlockHeader, comp: [u8], comp0: [u8], nblocks: u32, rec_bases: [u32], prim_bi: [u32], prim_buf: [u8], prim_off: [u64], prim_len: [u64], r: ontzip.bam.ref.BamRef) -> ontzip.container.DecodedBlock needs { Bamz2C } fails { ontzip.codec.CodecError } {
+    let codec: u8 = header.codec
+    if codec != ontzip.codec.CODEC_BAM2 {
+        fail .Unsupported { codec: codec }
+    }
+    let raw_len = header.raw_len.to_u64()
+    if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != header.comp_len.to_u64() {
+        fail .Invalid { reason: "comp length mismatch" }
+    }
+    if ontzip.checksum.crc32c(comp) != header.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    let model = load_model()
+    if model.len() == 0 {
+        fail .Invalid { reason: "bam2 model missing" }
+    }
+    let out = Vec.filled<u8>(raw_len, 0)
+    let empty_map = Vec.new<u16>()
+    let n = Bamz2C.bamz2_block_decode_global(comp0, comp, header.seq, nblocks, rec_bases, prim_bi, prim_off, prim_len, prim_buf, prim_bi.len().to_i32(), r.seq.view_of(), r.seq_off.view_of(), r.seq_len.view_of(), empty_map.view_of(), r.hash, model.view_of(), mut out)
+    if n < 0 || n.to_u64() != raw_len {
+        fail .Invalid { reason: "bam2 decode failed" }
+    }
+    let raw = std.bytes.Bytes.with_capacity(raw_len)
+    raw.push_bytes(out.view_of()[0..raw_len])
+    if ontzip.checksum.crc32c(raw.view_of()) != header.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    if ontzip.checksum.xxh64_default(raw.view_of()) != header.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
+}
+
 /// Split raw BAM bytes at record boundaries using the same block boundaries as
 /// the BAMZ v4 container encoder (a block is closed before a record that would
 /// push it past `bs`).
@@ -230,7 +304,7 @@ fn split_b4_ranges(raw: [u8], bs: u64) -> Vec<ontzip.io.Range> fails { ontzip.co
         if p + rsz > n {
             fail .Truncated
         }
-        if cur + rsz > bs && p > start {
+        if cur + rsz > bs && p > start && p > hdr {
             ranges.push(ontzip.io.Range { seq: seq, off: start, len: p - start })
             seq += 1
             start = p
@@ -621,7 +695,12 @@ pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     ontzip.io.DecodeStats { raw_bytes: total_raw, comp_bytes: total_read, blocks: nblocks }
 }
 
-pub fn decode_compare(data: [u8], threads: u64, r: ontzip.bam.ref.BamRef, raw: [u8]) -> bool needs { Bamz2C } fails { ontzip.codec.CodecError } {
+/// Decode a whole BAM2 container (v4 B4 or legacy v2/v3) into raw BAM bytes,
+/// verifying every block's compressed CRC, raw CRC32C and raw XXH64.
+pub fn decode_container_raw(data: [u8], threads: u64, r: ontzip.bam.ref.BamRef) -> std.bytes.Bytes needs { Bamz2C } fails { ontzip.codec.CodecError } {
+    if data.len() < 16 {
+        fail .Truncated
+    }
     let fh = ontzip.container.FileHeader.decode(data[0..16])?
     if fh.codec != ontzip.codec.CODEC_BAM2 {
         fail .Invalid { reason: "not a bam2 container" }
@@ -662,6 +741,20 @@ pub fn decode_compare(data: [u8], threads: u64, r: ontzip.bam.ref.BamRef, raw: [
     }
     if nblocks == 0 {
         fail .Invalid { reason: "bam2 container empty" }
+    }
+    let pv: u8 = if 16 + 40 + 5 <= data.len() { data[16 + 40 + 4] } else { 0 }
+    if pv == 2 || pv == 3 {
+        let out = std.bytes.Bytes.with_capacity(total_raw)
+        let p2: u64 = 16
+        for bi in 0..nblocks {
+            let bh = ontzip.container.BlockHeader.decode(data[p2..p2 + 40])?
+            let cl = bh.comp_len.to_u64()
+            let comp = data[p2 + 40..p2 + 40 + cl]
+            let dec = decode_legacy_block(bh, comp, r, pv)?
+            out.push_bytes(dec.raw.view_of())
+            p2 += 40 + cl
+        }
+        return out
     }
     let b4 = std.bytes.Bytes.with_capacity(6 + nblocks * 8 + total_comp)
     b4.push_bytes(b"B4")
@@ -709,12 +802,16 @@ pub fn decode_compare(data: [u8], threads: u64, r: ontzip.bam.ref.BamRef, raw: [
         if ontzip.checksum.xxh64_default(chunk) != xxhs[i] {
             fail .ChecksumMismatch
         }
-        if off + rl > raw.len() || !std.bytes.eq(chunk, raw[off..off + rl]) {
-            return false
-        }
         off += rl
     }
-    off == raw.len()
+    let res = std.bytes.Bytes.with_capacity(total_raw)
+    res.push_bytes(out.view_of()[0..total_raw])
+    res
+}
+
+pub fn decode_compare(data: [u8], threads: u64, r: ontzip.bam.ref.BamRef, raw: [u8]) -> bool needs { Bamz2C } fails { ontzip.codec.CodecError } {
+    let out = decode_container_raw(data, threads, r)?
+    std.bytes.eq(out.view_of(), raw)
 }
 
 pub fn bench(cfg: ontzip.io.BenchConfig, move r: ontzip.bam.ref.BamRef) -> u8 needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {

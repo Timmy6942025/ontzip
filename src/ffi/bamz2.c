@@ -2764,6 +2764,152 @@ int64_t bamz2_block_decode(const uint8_t *comp, size_t comp_len,
     int64_t n = (int64_t)o.len; buf_free(&o); return n;
 }
 
+// ---------- single-block decode with global AUX + cross-block dedup ----------
+static int b2_find_primary_block(const uint32_t *rec_bases, uint32_t nblocks, uint32_t prim, uint32_t *out_bi) {
+    for (uint32_t bi = 0; bi < nblocks; bi++) {
+        if (prim >= rec_bases[bi] && prim < rec_bases[bi + 1]) { *out_bi = bi; return 0; }
+    }
+    return -1;
+}
+
+int64_t bamz2_block_primaries(const uint8_t *comp0, size_t comp0_len,
+                              uint32_t target_bi, uint32_t nblocks,
+                              const uint32_t *rec_bases, size_t rec_bases_len,
+                              uint32_t *out_blocks, size_t out_cap) {
+    if (!comp0 || !rec_bases || rec_bases_len < (size_t)nblocks + 1 || target_bi >= nblocks) return -1;
+    const uint8_t *gs; size_t gs_len;
+    if (extract_global(comp0, comp0_len, &gs, &gs_len) != 0) return -1;
+    BamzGlobal g;
+    if (parse_global(gs, gs_len, nblocks, &g) != 0) { free_global(&g); return -1; }
+    int count = 0;
+    uint32_t rb = rec_bases[target_bi], re = rec_bases[target_bi + 1];
+    for (int j = 0; j < g.n_dedup; j++) {
+        uint32_t gr = g.dedup_plan[j].rec, gp = g.dedup_plan[j].prim;
+        if (gr < rb || gr >= re) continue;
+        if (gp >= rb && gp < re) continue;
+        uint32_t pb = 0;
+        if (b2_find_primary_block(rec_bases, nblocks, gp, &pb) != 0) { free_global(&g); return -1; }
+        if (pb == target_bi) continue;
+        int seen = 0;
+        for (int k = 0; k < count; k++) if (out_blocks[k] == pb) { seen = 1; break; }
+        if (!seen) {
+            if ((size_t)count >= out_cap) { free_global(&g); return -2; }
+            out_blocks[count++] = pb;
+        }
+    }
+    free_global(&g);
+    return count;
+}
+
+int64_t bamz2_block_decode_global(const uint8_t *comp0, size_t comp0_len,
+                                  const uint8_t *comp_target, size_t comp_target_len,
+                                  uint32_t target_bi, uint32_t nblocks,
+                                  const uint32_t *rec_bases, size_t rec_bases_len,
+                                  const uint32_t *prim_bi, size_t prim_bi_len,
+                                  const uint64_t *prim_off, size_t prim_off_len,
+                                  const uint64_t *prim_len, size_t prim_len_len,
+                                  const uint8_t *prim_buf, size_t prim_buf_len,
+                                  int32_t n_prim,
+                                  const uint8_t *ref_seq, size_t ref_seq_len,
+                                  const uint64_t *ref_off, size_t n_ref,
+                                  const uint64_t *ref_len, size_t ref_len_len,
+                                  const uint16_t *ref_map, size_t n_map,
+                                  uint64_t ref_hash,
+                                  const uint8_t *model_buf, size_t model_len,
+                                  uint8_t *out, size_t out_cap) {
+    (void)prim_bi_len; (void)prim_off_len; (void)prim_len_len; (void)prim_buf_len; (void)ref_len_len;
+    if (!comp0 || !comp_target || !rec_bases || rec_bases_len < (size_t)nblocks + 1 || target_bi >= nblocks) return -1;
+    if (n_prim < 0 || (n_prim > 0 && (!prim_bi || !prim_off || !prim_len || !prim_buf))) return -1;
+    Model m; if (!model_load(&m, model_buf, model_len)) return -1;
+    RefData ref; memset(&ref, 0, sizeof(ref));
+    ref.seq = (uint8_t*)ref_seq; ref.seq_len = ref_seq_len; ref.seq_off = (uint64_t*)ref_off; ref.seq_len_arr = (uint64_t*)ref_len;
+    ref.n_ref = (uint32_t)n_ref; ref.ref_map = (uint16_t*)ref_map; ref.n_map = (uint32_t)n_map; ref.hash = ref_hash;
+    const uint8_t *gs; size_t gs_len;
+    BamzGlobal g; memset(&g, 0, sizeof(g));
+    if (extract_global(comp0, comp0_len, &gs, &gs_len) != 0 || parse_global(gs, gs_len, nblocks, &g) != 0) { free_global(&g); model_free(&m); return -1; }
+    Buf target; buf_init(&target, 1 << 16);
+    const DedupEnt *saved = g_gdedup; int saved_n = g_gdedup_n;
+    g_gdedup = g.dedup_plan; g_gdedup_n = g.n_dedup;
+    int r = bamz2_decode_block_global(&m, comp_target, comp_target_len, &ref, &target, (int)rec_bases[target_bi], &g, (int)target_bi);
+    g_gdedup = saved; g_gdedup_n = saved_n;
+    if (r != 0) { buf_free(&target); free_global(&g); model_free(&m); return -1; }
+    uint64_t hdr_len = b2_bam_header_len(target.p, target.len);
+    Rec *trecs = NULL; uint32_t *tcigs = NULL; uint32_t tncig = 0;
+    int tnr = b2_parse_records(target.p, target.len, hdr_len, &trecs, &tcigs, &tncig);
+    if (tnr < 0) { free(trecs); free(tcigs); buf_free(&target); free_global(&g); model_free(&m); return -1; }
+    int np = n_prim > 0 ? (int)n_prim : 1;
+    Buf *pouts = (Buf*)calloc((size_t)np, sizeof(Buf));
+    Rec **precs = (Rec**)calloc((size_t)np, sizeof(Rec*));
+    uint32_t **pcigs = (uint32_t**)calloc((size_t)np, sizeof(uint32_t*));
+    int *pdone = (int*)calloc((size_t)np, sizeof(int));
+    int fail = (!pouts || !precs || !pcigs || !pdone);
+    uint32_t rb = rec_bases[target_bi], re = rec_bases[target_bi + 1];
+    for (int j = 0; !fail && j < g.n_dedup; j++) {
+        uint32_t gr = g.dedup_plan[j].rec, gp = g.dedup_plan[j].prim, off = g.dedup_plan[j].off; uint8_t fl = g.dedup_plan[j].flags;
+        if (gr < rb || gr >= re) continue;
+        if (gr - rb >= (uint32_t)tnr) { fail = 1; break; }
+        Rec *rr = &trecs[gr - rb];
+        Rec *pr = NULL; uint8_t *praw = NULL;
+        if (gp >= rb && gp < re) {
+            if (gp - rb >= (uint32_t)tnr) { fail = 1; break; }
+            pr = &trecs[gp - rb]; praw = target.p;
+        } else {
+            int pi = -1;
+            for (int k = 0; k < n_prim; k++) {
+                uint32_t pb = prim_bi[k];
+                if (pb >= nblocks) continue;
+                if (gp >= rec_bases[pb] && gp < rec_bases[pb + 1]) { pi = k; break; }
+            }
+            if (pi < 0) { fail = 1; break; }
+            if (!pdone[pi]) {
+                buf_init(&pouts[pi], 1 << 16);
+                const DedupEnt *sv = g_gdedup; int svn = g_gdedup_n;
+                g_gdedup = NULL; g_gdedup_n = 0;
+                int dr = bamz2_decode_block_global(&m, prim_buf + prim_off[pi], (size_t)prim_len[pi], &ref, &pouts[pi], (int)rec_bases[prim_bi[pi]], &g, (int)prim_bi[pi]);
+                g_gdedup = sv; g_gdedup_n = svn;
+                if (dr != 0) { fail = 1; break; }
+                uint64_t phdr = b2_bam_header_len(pouts[pi].p, pouts[pi].len);
+                uint32_t pncig = 0;
+                int pnr = b2_parse_records(pouts[pi].p, pouts[pi].len, phdr, &precs[pi], &pcigs[pi], &pncig);
+                if (pnr < 0) { fail = 1; break; }
+                pdone[pi] = 1;
+            }
+            uint32_t pb = prim_bi[pi];
+            uint32_t li = gp - rec_bases[pb];
+            pr = &precs[pi][li];
+            praw = pouts[pi].p;
+        }
+        uint32_t Ls = rr->l_seq; int rcr = fl & 1;
+        if (Ls == 0 || (uint64_t)off + Ls > pr->l_seq) { fail = 1; break; }
+        for (uint32_t t = 0; t < Ls; t++) {
+            uint32_t pt = rcr ? (off + Ls - 1 - t) : (off + t);
+            uint8_t np = (pt & 1) ? (praw[pr->seq_off + (pt >> 1)] & 15) : (praw[pr->seq_off + (pt >> 1)] >> 4);
+            if (rcr) np = b2_comp_nib(np);
+            uint8_t *dst = target.p + rr->seq_off + (t >> 1);
+            if (t & 1) *dst = (uint8_t)((*dst & 0xF0) | np);
+            else *dst = (uint8_t)((*dst & 0x0F) | (np << 4));
+        }
+        if (fl & 2) {
+            for (uint32_t t = 0; t < Ls; t++) {
+                uint32_t pt = rcr ? (off + Ls - 1 - t) : (off + t);
+                target.p[rr->qual_off + t] = praw[pr->qual_off + pt];
+            }
+        }
+    }
+    int64_t rc = -1;
+    if (!fail) {
+        if (target.len > out_cap) rc = -2;
+        else { memcpy(out, target.p, target.len); rc = (int64_t)target.len; }
+    }
+    for (int k = 0; k < np; k++) { if (pdone && pdone[k]) { free(precs[k]); free(pcigs[k]); buf_free(&pouts[k]); } }
+    free(pouts); free(precs); free(pcigs); free(pdone);
+    free(trecs); free(tcigs);
+    buf_free(&target);
+    free_global(&g);
+    model_free(&m);
+    return rc;
+}
+
 
 #if defined(BAMZ2_CLI) && !defined(BAMZ2_LIB)
 // ---------- CLI ----------

@@ -1004,6 +1004,9 @@ pub fn cmd_bench_recovery(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, 
     let refs = ontzip.platform.index.load_refs(codec_hint, ref_path) catch { std.sys.IoError { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Unsupported { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Invalid { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.Truncated => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.TooLarge => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.ChecksumMismatch => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadMagic => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadVersion { .. } => ontzip.platform.index.empty_refs(), ontzip.codec.CodecError.BadHeader { .. } => ontzip.platform.index.empty_refs() }
     let r = ontzip.platform.index.Reader.open(container, ref_path)?
     defer r.close()
+    if r.header.codec == ontzip.codec.CODEC_SIGNAL_SF {
+        fail .Invalid { reason: "bench-recovery is not supported for signal-sf containers; use verify or recover" }
+    }
     let orig_offsets: Vec<u64> = Vec.with_capacity(r.entries.len())
     let orig_hashes: Vec<u64> = Vec.with_capacity(r.entries.len())
     let orig_lens: Vec<u64> = Vec.with_capacity(r.entries.len())

@@ -1763,32 +1763,14 @@ pub fn encode_nn_stream(move src: Source, move sink: Sink, move prefix: std.byte
     defer src.close()
     defer sink.close()
     let raw = if src.is_stdin {
-        let tmp = "/tmp/ontzip-nn-${std.perf.now_ns()}.fastq"
-        let fd = std.sys.Fs.open(tmp, std.sys.OpenHow.Truncate)?
-        {
-            defer std.sys.Fs.close_quiet(move fd)
-            if prefix.len() > 0 {
-                std.sys.Fs.write_all(fd, prefix.view_of())?
-            }
-            let buf = std.bytes.Bytes.with_capacity(1_048_576)
-            loop {
-                buf.clear()
-                let n = src.read_more_max(mut buf, 1_048_576)?
-                if n == 0 { break }
-                std.sys.Fs.write_all(fd, buf.view_of())?
-            }
+        let raw = std.bytes.Bytes.with_capacity(1_048_576)
+        if prefix.len() > 0 {
+            raw.push_bytes(prefix.view_of())
         }
-        let st = std.sys.Fs.stat(tmp)?
-        let raw = std.bytes.Bytes.with_capacity(st.len)
-        let rfd = std.sys.Fs.open(tmp, std.sys.OpenHow.Read)?
-        {
-            defer std.sys.Fs.close_quiet(move rfd)
-            loop {
-                let n = std.sys.Fs.read_some(rfd, mut raw)?
-                if n == 0 { break }
-            }
+        loop {
+            let n = src.read_more(mut raw)?
+            if n == 0 { break }
         }
-        std.sys.Fs.remove_tree(tmp) ?? ()
         raw
     } else {
         let st_res = try { std.sys.Fs.stat(src.path)? }

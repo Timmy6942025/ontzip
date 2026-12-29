@@ -1,12 +1,14 @@
 # ONTZ Usage
 
-Status: CLI reference for the Wave 5G ONTZ v1 implementation (2026-12-29; includes Wave
+Status: CLI reference for the Wave 5G+5F ONTZ v1 implementation (2026-12-29; includes Wave
 2D2 FQZ6 superseded by Wave 2G3 FQZ9, Wave 2F FAST5/SLOW5, Wave 2G1 VCF3/CRAM v2/BEDZ v2,
 Wave 2G2 platform v2 + ONTC corpus layer, Wave 4B random access for FQZ9/FAST5/SLOW5, Wave 4C
-bounded peak RSS, Wave 4A compatibility policy + legacy decode paths, and Wave 5G audit
-reconciliation; `build/ontzip` 10,143,027 B, sha256 `2ed84946…`; `make linux` 10,252,136 B,
-sha256 `4232ddd2…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…` /
-`616a7034…` except the POD5 `get-read` UUID fix). `enc`, `dec`,
+bounded peak RSS, Wave 4A compatibility policy + legacy decode paths, Wave 5G audit
+reconciliation, and Wave 5F lab-readiness fixes: BAM2 multi-block support, linear FQZ5
+`info --deep`, FQZ9 stdin without temp files, clear SF errors, recovery temp cleanup, clear
+missing-sidecar errors; `build/ontzip` 10,159,715 B, sha256 `1150c759…`; `make linux`
+10,268,192 B, sha256 `89774e96…`; codec outputs identical to the pre-5F build `2112a80`
+`0cbad2c8…` / `616a7034…` except the POD5 `get-read` UUID fix and the Wave 5F fixes). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
 `bench-recovery`, `corpus create|info|list|extract|range|ref|verify|selftest`, `selftest`,
@@ -32,7 +34,7 @@ CLI encoder emits `SEDG`/`SCM3` for the max mode (`SCM1` remains decodable; the 
 fail cleanly with `CodecError.Invalid { reason: "fastq cm" }` (4 trap classes fixed, 6
 regression tests in `tests/fastq_cm_tests.blood`); `--codec auto` validates an ONTR prefix and
 falls back to generic DELTA/STORE on a malformed ONTR header (`auto_fake_ontr.bin` 48 -> 142 B
-delta=1, byte-exact round-trip). Root tests 263/263, selftest 34/34; legacy payload
+delta=1, byte-exact round-trip). Root tests 267/267, selftest 34/34; legacy payload
 conformance 48/48 fixtures (see [COMPATIBILITY.md](COMPATIBILITY.md)). Streaming `dec` uses
 hardware CRC32C (`src/checksum_hw.c`, 14.1 GB/s) when available and the perf-patched channel
 pipeline + raw-buffer pool + pure-Blood `xxh64_u2`. The Wave 2B platform layer adds profiles,
@@ -114,6 +116,13 @@ ontzip --help | -h | help
 - `recover <container> [out] [--rebuild] [--ref] [--report path] [--json]` resynchronizes on
   block headers, recovers intact blocks, reports corrupt/truncated blocks, and optionally
   rebuilds a new container (`--rebuild`). `--report` writes the JSON report to a file.
+  Recovery streams the input in 8 MiB chunks. For whole-file/mapping-A codecs (FAST5, SLOW5,
+  FQZ9, POD5, CRAM, BAM/BAM2) `recover` without `--rebuild` writes the recovered inner stream
+  (or raw BAM), not the original container file; `--rebuild` re-frames recovered blocks with
+  new sequence numbers, so for sequential/whole-file codecs a rebuilt container with missing
+  blocks may not decode (BAM2 rebuilt containers with dropped blocks fail `verify`; SF
+  `--rebuild` is rejected with a clear error). `recover` removes its `.ontzip-tmp` file on
+  failure and rename errors.
 - `bam2sam [in] [out] [--ref <ref.fa>]` converts raw/BGZF BAM or an ONTZ BAM/BAM2 container to
   SAM (header included); output matches `samtools view -h --no-PG`. File inputs stream
   block-by-block; stdin is buffered in memory. ONTZ BAM containers need `--ref`.
@@ -261,9 +270,14 @@ Notes:
   `--sf-ad-group-mode` is -1..23 (out-of-range values exit 2). `--profile`, `--verify`,
   `--index`, and `--ref` are rejected with `--codec signal-sf` (exit 2). `info` on an SF
   container prints format/codec/blocks/bytes/model/params (and `--json`); `info --deep` is
-  rejected for SF containers (exit 2). SF containers are ONTZ codec 13 with `SF01` (ONTR) or
-  `P5MD`/`SFMD`/`SFEB`/`P5SG`/`P5FB` (POD5) payloads; block-level `decode_into` decodes only
-  SF01 block 0 (model + header present).
+  rejected for SF containers (exit 2). `verify` works on SF containers (decodes each block and
+  checks CRCs); `index build` fails with `record index is not supported for signal-sf
+  containers`, `bench-recovery` fails with `bench-recovery is not supported for signal-sf
+  containers; use verify or recover`, and `recover --rebuild` fails with `recover --rebuild is
+  not supported for signal-sf containers; use recover without --rebuild` (all exit 1).
+  `recover` without `--rebuild` extracts the SF inner stream. SF containers are ONTZ codec 13
+  with `SF01` (ONTR) or `P5MD`/`SFMD`/`SFEB`/`P5SG`/`P5FB` (POD5) payloads; block-level
+  `decode_into` decodes only SF01 block 0 (model + header present).
 - `PAR1` (Parquet) and `PQT0` inputs are detected and reported as `format: parquet` / `format:
   pqt0`; generic `enc` stores their bytes as-is. Use `table enc` for PQT0 columnar compression.
 - Oversized BAM/VCF/BED/FASTQ records fail `enc` cleanly with `CodecError.TooLarge` (exit 1)
@@ -670,8 +684,14 @@ samtools view tumor.b2.dec.bam | shasum -a 256   # == samtools view demo_tumor.b
 # -15.13% vs CRAM v3.1, -1.55% vs BAMZ v3; 1,335 s enc / 1,023 s dec under load; decoded
 # uncompressed BAM SHA-256 a1258890… matches, samtools view matches original); normal/demo
 # not rerun (handoff reference sizes 42,464,759 / 31,230,367 B).
-# Payload version 4 current; legacy v2/v3 blocks decode (decode-only). decode_block_public decodes block 0 only
-# (blocks > 0 are stripped; bam2sam/random access on multi-block BAM2 containers fail at block > 0).
+# Payload version 4 current; legacy v2/v3 blocks decode (decode-only). Multi-block BAM2
+# containers are supported end-to-end: block 0 carries the global AUX + cross-block dedup
+# plan, and blocks > 0 decode standalone by reading block 0 plus any primary blocks they
+# reference (verify, info --deep, index build, get-block/get-record/get-region, bam2sam,
+# dec, recover, and bench-recovery all work on multi-block containers). `recover --rebuild`
+# on a BAM2 container with dropped blocks writes a container whose block-0 global block
+# count no longer matches the recovered block count, so `verify` reports it as invalid
+# (bench-recovery marks `rebuilt_ok: false` for those variants).
 
 # SF neural signal codec (--codec signal-sf, codec id 13; model embedded in bitstream)
 ./build/ontzip enc --codec signal-sf --model src/signal/sf/models/model_ss_128.sfm --sf-lr 0.003 --threads 4 corpora/signal_subset.ontr sig_sf.ontz
@@ -992,18 +1012,22 @@ file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, s
 ```
 
 `make linux` succeeds with the vendored zstd 1.5.7 amalgamation (`third_party/zstd/`) and the
-vendored zstd 1.5.0 compression side (`third_party/zstd-1.5.0/`, symbol-prefixed `zstd150_`)
-for POD5 legacy VBZ: `build/ontzip-linux` is **10,252,136 B**, static x86-64 ELF stripped, sha256
-`4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561` (Wave 5G; pre-5G build `2112a80`
-was `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`; BLOOD_CPU=x86-64-v3 default;
-`BLOOD_CPU=generic` for baseline x86-64). `tools/build_linux.sh` drops host `-I/opt/homebrew/*`
-from native flags so the vendored headers win; the zstd 1.5.0 headers are renamed `zstd150.h` /
-`zstd150_errors.h` and `src/ffi/zstd_ffi.c` includes `zstd160_api.h` instead of `<zstd.h>`.
-The unstripped Linux binary contains `vbz_compress_legacy_le_into`, `vbz_zstd150_compress`,
-`scm3_decode_group8_state_v3_c`, and `scm3_decode_group8_state_v3s_c`; the portable scalar
-fallback in `scm_kernel.c` covers non-aarch64 targets. See [CROSSCOMPILE.md](CROSSCOMPILE.md)
-for the recipe. Runtime execution on x86-64 Linux is still unverified locally (no
-`qemu-x86_64`/Docker).
+vendored zstd 1.5.0/1.4.5/1.4.8 compression sides (`third_party/zstd-1.5.0/`,
+`third_party/zstd-1.4.5/`, `third_party/zstd-1.4.8/`, symbol-prefixed `zstd150_`/`zstd145_`/
+`zstd148_`) for POD5 legacy VBZ, plus vendored zlib 1.2.12 and libdeflate: `build/ontzip-linux`
+is **10,268,192 B**, static x86-64 ELF stripped, sha256
+`89774e967f899bf876cbb65e907b629a73e83cb4a13534affde9f9de3f7ccbf9` (Wave 5F; Wave 5G build
+`6c56212` was `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`; pre-5G build
+`2112a80` was `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`;
+BLOOD_CPU=x86-64-v3 default; `BLOOD_CPU=generic` for baseline x86-64). The build compiles 170
+LLVM IR shards, 42 native C sources, and the vendored zstd amalgamation. `tools/build_linux.sh`
+drops host `-I/opt/homebrew/*` from native flags so the vendored headers win; the zstd 1.5.0
+headers are renamed `zstd150.h` / `zstd150_errors.h` and `src/ffi/zstd_ffi.c` includes
+`zstd160_api.h` instead of `<zstd.h>`. The unstripped Linux binary contains
+`vbz_compress_legacy_le_into`, `vbz_zstd150_compress`, `scm3_decode_group8_state_v3_c`, and
+`scm3_decode_group8_state_v3s_c`; the portable scalar fallback in `scm_kernel.c` covers
+non-aarch64 targets. See [CROSSCOMPILE.md](CROSSCOMPILE.md) for the recipe. Runtime execution
+on x86-64 Linux is still unverified locally (no `qemu-x86_64`/Docker).
 
 ## Troubleshooting
 
@@ -1033,16 +1057,16 @@ for the recipe. Runtime execution on x86-64 Linux is still unverified locally (n
 | `ontzip: codec error: CodecError.Invalid { reason: bad ONTR magic }` from `--codec auto` on a file starting with `ONTR\x01\x00\x00\x00` | Not expected: `--codec auto` validates the ONTR prefix and falls back to generic DELTA/STORE (byte-exact round-trip); only explicit `--codec signal`/`signal-*` rejects it |
 | `info` says `footer: absent` | Archive is a footer-less stream container (`flags=0`); sequential decode works, random access does not. The current `enc` always writes the footer, so this only appears for containers produced by other tools/tests |
 | `ontzip: table: --threads is not supported` / `--ref is not supported` / `unknown --mode` (exit 2) | `table` rejects `--threads`, `--ref`, and unknown `--mode` values (including `sam`) instead of silently ignoring them; remove the flag or use `enc --ref` for BAM/FASTQ |
-| `ontzip: gzip input is not supported with --ref` / `fastq-cons` / `fastq-nn` (exit 2) | Auto-decompression streams gzip FASTQ/ONTR for `fastq`/`auto`/`signal`; pipe `gzip -dc` for `--ref`, `fastq-cons`, or `fastq-nn` |
+| `ontzip: gzip input is not supported with --ref` / `fastq-cons` / `gzip input with fastq-nn is not supported; use: gzip -dc input.fastq.gz \| ontzip enc --codec fastq-nn - out` (exit 2) | Auto-decompression streams gzip FASTQ/ONTR for `fastq`/`auto`/`signal`; pipe `gzip -dc` for `--ref`, `fastq-cons`, or `fastq-nn` |
 | `ontzip: codec error: CodecError.Invalid { reason: quality byte outside model alphabet }` | `fastq-nn` quality byte is outside the selected model alphabet (gm: 34..121 plus 123; zymo/16s: 34..83); pick a matching `--model` or check the FASTQ encoding (root CLI exits 1 for codec errors; the standalone FQZ9 experiment CLI exits 3) |
 | `ontzip: codec error: CodecError.Invalid { reason: fastq-nn input }` / `fastq-nn header` | `fastq-nn` requires 4-line FASTQ with UUID headers (`@<uuid36> key=value ...`), a plus line exactly `+`, non-empty sequences, and a trailing newline |
-| `--ref is not supported with fastq-nn` / `--model is only valid with --codec fastq-nn, fast5-sf, or slow5-sf` (exit 2) | `fastq-nn` rejects `--ref`; pass `--model` only with `--codec fastq-nn`, `fast5-sf`, `slow5-sf`, or `blow5-sf`. `--index` is supported (implies FQZ9 v2) |
-| `--chunk-bases is only valid with --codec fastq-nn` / `--random-access is only valid with --codec fastq-nn, fast5, or slow5` (exit 2) | `--chunk-bases` tunes FQZ9 v2 chunk size; `--random-access` enables FQZ9 v2 (no-op for fast5/slow5) |
+| `--ref is not supported with fastq-nn` / `--model requires --codec fastq-nn, signal-sf, fast5-sf, or slow5-sf` (CLI) / `--model is only valid with --codec fastq-nn, fast5-sf, or slow5-sf` (API) (exit 2) | `fastq-nn` rejects `--ref`; pass `--model` only with `--codec fastq-nn`, `signal-sf`, `fast5-sf`, or `slow5-sf`/`blow5-sf`. `--index` is supported (implies FQZ9 v2) |
+| `--chunk-bases is only valid with --codec fastq-nn` / `--chunk-bases out of range (1024..1073741824)` / `--random-access is only valid with --codec fastq-nn, fast5, or slow5` (exit 2) | `--chunk-bases` tunes FQZ9 v2 chunk size (1024..1 GiB); `--random-access` enables FQZ9 v2 (no-op for fast5/slow5) |
 | `ontzip: codec error: CodecError.Invalid { reason: fast5 signal chunk is verbatim }` | A FAST5 Signal chunk was stored verbatim (unsupported filter); `get-record`/`get-read` cannot decode raw Signal bytes for it; use `dec` |
 | `ontzip: codec error: CodecError.Invalid { reason: region index not available }` from `get-region` | FAST5/SLOW5/FQZ9 sidecars have no region index; use `get-record`/`get-read`/`get-range` |
 | `ontzip: codec error: CodecError.TooLarge` (exit 1) | A BAM/VCF/BED/FASTQ record exceeds `block_size + ONTR_EXTENSION_CAP` (4 MiB); raise `--block-size` (up to 64 MiB) or split the input. No output is left behind |
 | `verify` exits 1 with `blocks_failed: 1` / `checksum_mismatch` | Container payload is corrupted; `verify` decodes every block and checks comp CRC32C, raw CRC32C, and raw XXH64. Use `recover` to salvage intact blocks |
 | `info --json/--deep/--ref/--index -` exits 2 | Deep/JSON inspection needs a seekable file; `info -` keeps the sequential stdin text path |
-| `get-record`/`get-read` says record index missing | Build the sidecar first with `index build <container> [sidecar]`; `get-record`/`get-read` auto-detect `<container>.oidx` or accept `--index <sidecar>` |
+| `ontzip: codec error: CodecError.Invalid { reason: record index not found: <path> (build it with: ontzip index build <container>) }` | `get-record`/`get-read`/`get-region`/`index show` need a sidecar; build it first with `index build <container> [sidecar]`. They auto-detect `<container>.oidx` or accept `--index <sidecar>` |
 | `bam2sam` on an ONTZ BAM container fails without `--ref` | BAM/BAM2 containers store reference-compressed records; pass `--ref <ref.fa>` (same reference used at encode time) |
 | `pod5-to-ontr` prints usage and exits 1 | Missing `<in.pod5>` or `<out.ontr>`; usage: `pod5-to-ontr <in.pod5> <out.ontr> [--stride N] [--limit N]` |
