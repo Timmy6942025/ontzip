@@ -8,7 +8,8 @@ layer integrated 2026-12-28; Wave 2G3 FQZ9 `fastq-nn` integrated 2026-12-28; Wav
 access for FQZ9/FAST5/SLOW5/BLOW5 integrated 2026-12-28; Wave 4C bounded peak RSS integrated
 2026-12-28; Wave 4A compatibility policy + legacy decode paths integrated 2026-12-28; Wave 5G
 audit reconciliation 2026-12-29; Wave 5C FQZ9 split-pipeline speedup 2026-12-29; Wave 5D SF
-v3 speedup 2026-12-29; Wave 5B BAMZ v4 SME/batch speedup 2026-12-29).
+v3 speedup 2026-12-29; Wave 5B BAMZ v4 SME/batch speedup 2026-12-29; Wave 6C VCF4
+2026-12-29).
 Toolchain: Blood 0.0.25, zig 0.17.1, macOS arm64. The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
 platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
@@ -220,10 +221,10 @@ plans. `archive` = `max` codec + post-encode verification + sidecar record index
 
 | Profile | ONTR | FASTQ | BAM | VCF | POD5 | Generic/Parquet/PQT0 |
 |---|---|---|---|---|---|---|
-| `fast` | SIGNAL SFSH speed, 2 MiB | FQZ1 8 MiB | BAMZ v1 32 MiB | VCF3 8 MiB (effective 32 MiB) | POD5 SDW1 8 MiB | AUTO 8 MiB |
-| `balanced` | SIGNAL SCM3 8 MiB | FQZ4 v2 32 MiB | BAMZ v1 16 MiB | VCF3 32 MiB | POD5 SCM3 8 MiB | AUTO 16 MiB |
-| `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v4 (`bam2`) 32 MiB | VCF3 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
-| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v4 (`bam2`) 32 MiB + verify + index | VCF3 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
+| `fast` | SIGNAL SFSH speed, 2 MiB | FQZ1 8 MiB | BAMZ v1 32 MiB | VCF4 8 MiB (effective 32 MiB) | POD5 SDW1 8 MiB | AUTO 8 MiB |
+| `balanced` | SIGNAL SCM3 8 MiB | FQZ4 v2 32 MiB | BAMZ v1 16 MiB | VCF4 32 MiB | POD5 SCM3 8 MiB | AUTO 16 MiB |
+| `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v4 (`bam2`) 32 MiB | VCF4 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
+| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v4 (`bam2`) 32 MiB + verify + index | VCF4 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
 
 BED is handled by `resolve` (fast 8 MiB → effective 32 MiB, balanced 32 MiB, max/archive
 64 MiB) but is not one of the 24 matrix rows. CRAM is explicit-only (`--codec cram --ref`);
@@ -235,7 +236,7 @@ profiles never select it (`resolve` returns a CRAM plan for API completeness onl
 All round-trips verified by SHA-256 against the original raw bytes (or raw BAM `gzip -dc` for
 BAM). Wave 2B numbers were measured on the integrated root build; rows marked "Wave 1
 prototype" were measured in `experiments/platform/` with the same codecs (VCF rows there used
-the old VCF1 codec and are superseded by the Wave 2G1 VCF3 numbers below).
+the old VCF1 codec and are superseded by the Wave 2G1 VCF3 and Wave 6C VCF4 numbers).
 
 #### Signal — `corpora/signal_subset.ontr` (138,208,120 B, 242 reads, 69,097,518 samples)
 
@@ -314,8 +315,9 @@ is current: tumor 93,540,363 B, -15.13% vs CRAM v3.1); native CRAM v3.1 v2
 
 Decoded to stdout and piped to `shasum -a 256` (no 1.16 GB file written); all profiles match
 raw SHA-256 `de5edef1…`. The table below is the Wave 2A VCF2 profile measurement (historical);
-current VCF3 results are in §15 (fast/balanced 21,033,368 B container, max/archive 20,900,523 B
-container).
+current Wave 6C VCF4 results: fast/balanced (32 MiB) **20,601,834 B** container, max/archive
+(64 MiB) **20,593,624 B** container (VCF3 legacy 21,033,368 / 20,900,523 B; see §15 and
+`experiments/vcf4/RESULTS.md`).
 
 | Profile | Bytes | Blocks | Enc ms (MB/s) | Dec ms (MB/s, 4T) | RSS enc/dec MB | Index |
 |---|---:|---:|---:|---:|---:|---|
@@ -385,7 +387,7 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 3 | delta | — | 1 | block | generic delta with raw fallback |
 | 4 | pod5 | P5MD, P5SG, P5FB | 1 | block | legacy/alternate POD5 ID; current writer uses ID 1 |
 | 5 | bam | BAMZ | 1 | block | BAMZ v1 rANS |
-| 6 | vcf | VCF3, VCFR, VCF1 | 3 | block | VCF3 current + VCFR fallback; VCF1 magic covers legacy VCF1/VCF2 payloads (decode-only) |
+| 6 | vcf | VCF4, VCF3, VCFR, VCF1 | 3 | block | VCF4 current (persistent stream models + sparse reset) + VCFR fallback; VCF3 v1 and VCF1 magic (legacy VCF1/VCF2) decode-only |
 | 7 | bam2 | BAMZ | 4 | block | BAMZ v4 current; v2/v3 legacy decode-only |
 | 8 | fast5 | F5Z2, F5Z3 | 2 | record | native FAST5 whole-file codec; format ID `FORMAT_FAST5 = 10`; blocks are STORE chunks of the inner F5Z2/F5Z3 stream (mapping A); `.oidx` read index enables `get-record`/`get-read` (raw Signal bytes) |
 | 9 | slow5 | B5Z2, B5Z3 | 2 | record | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); `.oidx` read index enables `get-record`/`get-read` (original record bytes) |
@@ -792,10 +794,10 @@ All audit findings from the Wave 1 audit are addressed in the integrated root bu
   plasmid; consider per-format block-size tuning. FASTQ `max` streaming (85.63 MB) is +0.64%
   vs SPRING; single-block FQZ4 v2 (84.03 MB) is -1.23% but not produced by the 64 MiB streaming
   profile.
-- **VCF3/BEDZ compatibility**: VCF3 beats BGZF on both small and SV VCFs (GIAB 21,033,368 B,
-  Tier 1 10,472,603 B, SUP 20,641,831 B containers) and uses no reference FASTA; legacy
-  VCF1/VCF2 payloads decode (decode-only). BEDZ v2 is current and legacy BEDZ v1 archives
-  decode (decode-only).
+- **VCF4/BEDZ compatibility**: VCF4 beats BGZF on both small and SV VCFs (GIAB 20,601,834 B,
+  Tier 1 10,469,194 B, SUP 20,639,970 B containers; VCF3 legacy 21,033,368 / 10,472,603 /
+  20,641,831 B) and uses no reference FASTA; VCF3/VCF2/VCF1 payloads decode (decode-only).
+  BEDZ v2 is current and legacy BEDZ v1 archives decode (decode-only).
 
 ## 12. Reproduce
 

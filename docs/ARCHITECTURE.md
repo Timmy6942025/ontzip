@@ -103,9 +103,13 @@ and reports `footer: absent`; the current `enc` always writes the footer, even t
   BED blocks split at line boundaries (block 0 carries leading header lines). CRAM blocks split
   the CRAM stream into raw chunks of `block_size` bytes (default 8 MiB; `raw_len == comp_len`,
   flags 0) and are sequential.
-- Blocks are independent: predictor state, probability tables, and checksums never cross blocks.
-  Block 0 of a SIGNAL/FASTQ stream carries the file-level header (ONTR 16-byte header or FASTQ
-  record structure); later blocks are headerless slices.
+- Blocks are independent: predictor state, probability tables, and checksums never cross blocks,
+  with one explicit exception: VCF4 persistent stream models share adaptive model state across
+  blocks on the same stream (`seq % 8`, `FLAG_STREAM_MODEL`). Sparse VCF4 blocks (< 8,192
+  records) use fresh models, set `FLAG_STREAM_SPARSE`, and reset stream state; random access to a
+  dependent VCF4 block replays its same-stream predecessors. Block 0 of a SIGNAL/FASTQ stream
+  carries the file-level header (ONTR 16-byte header or FASTQ record structure); later blocks are
+  headerless slices.
 
 ## 3. Codec interface and registry
 
@@ -130,7 +134,7 @@ and `src/fastq/codec.blood` dispatch on payload magic so `dec` needs no codec fl
 | 3 | DELTA | none | generic byte/word delta fallback |
 | 4 | POD5 | `P5MD`, `P5SG`, `P5FB` | native `.pod5` container; file header uses container codec 1 |
 | 5 | BAM | `BAMZ` | native BAM/SAM codec (v1 rANS fast path) |
-| 6 | VCF | `VCF3`, `VCFR`, `VCF1` | VCF3 current + `VCFR` fallback; `VCF1` magic covers legacy VCF1/VCF2 payloads (decode-only) |
+| 6 | VCF | `VCF4`, `VCF3`, `VCFR`, `VCF1` | VCF4 current (8 persistent stream models, sparse-block reset) + `VCFR` fallback; `VCF3` v1 and `VCF1` magic (legacy VCF1/VCF2) are decode-only |
 | 7 | BAM2 | `BAMZ` | BAMZ v5 current (payload version 5); v2/v3/v4 legacy decode-only |
 | 8 | FAST5 | `F5Z2`, `F5Z3` | native FAST5 whole-file codec; format ID `FORMAT_FAST5 = 10`; blocks are STORE chunks of the inner F5Z2/F5Z3 stream (mapping A); sequential |
 | 9 | SLOW5 | `B5Z2`, `B5Z3` | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); sequential |
@@ -940,10 +944,10 @@ Open items / notes:
    ONTR false positive; regression tests added (129/129). Case suite 627 checks 0 traps;
    payload fuzz all codecs 0 traps; container fuzz quick 1,470 cases 0 traps (294 timeout at
    5 s cap).
-8. **VCF3 covers small and SV VCFs**: VCF3 beats BGZF on GIAB (21,033,368 B container vs
-   102,304,634 B BGZF), HG002 SV Tier 1 (10,472,603 B vs 25,738,211 B) and HG002 SUP WF SV
-   (20,641,831 B vs 44,040,868 B). Legacy VCF1/VCF2 payloads decode (decode-only); VCF3 uses
-   no reference FASTA (long REF/ALT are zstd-19 side streams).
+8. **VCF4 covers small and SV VCFs**: VCF4 beats BGZF on GIAB (20,601,834 B container vs
+   102,304,634 B BGZF; -2.052% vs VCF3), HG002 SV Tier 1 (10,469,194 B vs 25,738,211 B) and
+   HG002 SUP WF SV (20,639,970 B vs 44,040,868 B). Legacy VCF3/VCF1/VCF2 payloads decode
+   (decode-only); VCF4 uses no reference FASTA (long REF/ALT are zstd-19 side streams).
 9. **BEDZ v2 gzip/BGZF input is stored decompressed**: `dec` emits plain BED (logical lossless,
    not byte-identical `.bed.gz`); plain BED round-trips byte-identically. The gzip/BGZF inflater
    is self-contained (`src/bed/gz_ffi.c`, no zlib dependency). Legacy BEDZ v1 archives decode
@@ -1072,7 +1076,7 @@ Open items / notes:
   `--ref`); columnar VCF prototype v2 14,152,349 B on Sniffles2 SV VCF (-51.5% vs BGZF) and
   42,178,484 B on happy small-variant VCF (-60.1% vs BGZF). VCF is lossy vs raw reads; compare
   only at VCF level.
-- **Native VCF codec** (`src/vcf/{rans,codec,stream}.blood`; codec ID 6, payload magics `VCF1` +
+- **Native VCF codec** (historical VCF1/VCF2 section; current VCF4 in §10.14; `src/vcf/{rans,codec,stream}.blood`; codec ID 6, payload magics `VCF1` +
   `VCFR` zstd fallback; Track R5): VCF1 columnar adaptive range coder (CHROM same-bit/dict, POS
   delta bucket+extra bits, ID/QUAL/FILTER dicts, REF/ALT SNP class + pair dict + prefix/suffix +
   base tree with escape, INFO pattern dict + BS position-delta + Regions dict + generic dict,
@@ -1185,7 +1189,7 @@ Open items / notes:
 
 ### 10.4 Wave 2A codec additions (2026-12-28)
 
-Superseded for current builds by Wave 2G1 (§10.8): VCF3 replaces VCF2, BEDZ v2 replaces BEDZ v1.
+Superseded for current builds by Wave 2G1 (§10.8) and Wave 6C (§10.14): VCF4 replaces VCF3, BEDZ v2 replaces BEDZ v1.
 
 - **VCF2** (`src/vcf/codec.blood`, `src/vcf/rans.blood`; codec ID 6, `VCF1` magic + `VCFR`
   fallback; Wave 2A): VCF2 keeps the VCF1 container contract and adds cross-sample same-bit
@@ -1270,7 +1274,7 @@ Superseded for current builds by Wave 2G1 (§10.8): VCF3 replaces VCF2, BEDZ v2 
   429.8 MB/s encode, RSS 289.4 MB); POD5 `chrom_acc_576.pod5` fast 232,393,550 B (73 blocks);
   BED tiny fast 211 B (format bed, BEDZ, records 3); table `happy_200k.pqt0` 2,679,418 B
   (SHA-256 `e4960af6…`). Wave 1 prototype profile numbers for the remaining rows are in
-  `docs/PLATFORM.md` (VCF rows superseded by Wave 2G1 VCF3 numbers).
+  `docs/PLATFORM.md` (VCF rows superseded by Wave 6C VCF4 numbers).
 - **Info JSON**: `ontzip.info.v1` adds `schema`, `format` (`name`, `payload_magic`,
   `container_codec_id`, `container_codec`, deep `records`/`bases`/`samples`/`reads`),
   `record_index`, `integrity`, and per-block `payload_magic`/`payload_version`/`random_access`.
@@ -1650,7 +1654,8 @@ historical (BAMZ v4 is current).
   is embedded in each FQZ6 archive; the old external FQZ6 model files were not restored.
 - **VCF1/VCF2 decode**: `src/vcf/legacy_v1.blood` and `src/vcf/legacy_v2.blood` are decode-only
   ports of the VCF1 and VCF2 payload codecs; `src/vcf/codec.blood` dispatches magic `VCF1` to
-  VCF2 first, then VCF1. VCF3/VCFR remain current.
+  VCF2 first, then VCF1. Wave 6C moved VCF3 to `src/vcf/legacy_v3.blood` (decode-only); VCF4 and
+  VCFR are current.
 - **BEDZ v1 decode**: `src/bed/legacy_v1.blood` is the decode-only BEDZ v1 port;
   `src/bed/codec.blood` dispatches `BEDZ` version 1 to it and version 2 to the current codec.
 - **BAMZ v2/v3 decode**: `src/ffi/bamz2_legacy_v2/` and `src/ffi/bamz2_legacy_v3/` contain the
@@ -1768,7 +1773,6 @@ historical (BAMZ v4 is current).
   selftest` 34/34; `make linux` ok (`build/ontzip-linux` 10,269,600 B static x86-64 ELF
   sha256 `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`).
 
-
 ## Wave 6B — BAMZ v5 (2026-12-29)
 
 BAMZ v5 targets the BAM ratio frontier: payload version 5, `B4` container unchanged, v4
@@ -1795,3 +1799,41 @@ normal encode peak 988 MB; demo encode peak 2,039,234,560 B) and no decoder inde
 clip payloads at minlen 64 total 2,867 segments globally; literal nibble zstd streams dominate.
 Legacy v4 fixture `tests/fixtures/legacy/bamz4.ontz` moved to legacy/decode-only in the
 manifest and decodes byte-exact at 1T/4T; v5 model length remains 1,134,384 B.
+
+### 10.14 Wave 6C VCF4 integration (2026-12-29)
+
+- **Codec**: `src/vcf/codec.blood` now emits `VCF4` v1 (codec 6) with 8 persistent stream models
+  (`VCF_STREAMS = 8`, block `seq % 8`), `FLAG_STREAM_MODEL = 8`, `FLAG_STREAM_SPARSE = 16`, and
+  `STREAM_MIN_RECORDS = 8192`. VCF4 adds 2048-context REGIONS/FMT models, length escape, INDEL
+  base prefix seeding, INFO pattern/REGIONS encoded before REF/ALT, 32-context pair models,
+  logistic QQ and POS mixers, and `Models.blocks_done` stream dependency tracking.
+  `encode_block_with` / `decode_block_with` / `encode_block_stats_with` take a shared `Models`.
+- **Sparse-block reset**: blocks with < 8,192 records use fresh models, set `FLAG_STREAM_SPARSE`,
+  and reset their stream's state. This fixed the initial all-persistent SUP regression
+  (20,660,485 B, +18,654 B vs VCF3) to 20,639,970 B; dense GIAB/Tier 1 blocks keep persistent
+  sharing. VCF3 archives decode through `src/vcf/legacy_v3.blood` (`ontzip.vcf.legacy_v3`);
+  `codec.decode_block` dispatches VCFR/VCF1/VCF3/VCF4.
+- **Streaming/platform**: `src/vcf/stream.blood` and `src/io.blood` use per-stream
+  `Shared<Mutex<Models>>` pools (4 parallel encode batches, 8 parallel decode batches).
+  `src/platform/index.blood` adds `decode_vcf_frame_mut`; `Reader.decode_block` replays
+  same-stream predecessors only for dependent VCF4 blocks (`is_vcf4_dependent`), and decodes
+  independent blocks directly. `verify` and `index build` decode VCF sequentially with a
+  per-stream model pool (GIAB verify 49.2 s -> 21.7 s, index build 66.6 s -> 18.4 s under load).
+- **Results**: GIAB 32 MiB **20,601,834 B** container (payload 20,599,546 B, 35 blocks,
+  28.1409 bits/record; -2.052% vs VCF3 21,033,368 B; target <= 20,612,700 B, margin 10,866 B);
+  GIAB 64 MiB 20,593,624 B; Tier 1 10,469,194 B (-0.033% vs VCF3); SUP 20,639,970 B (-0.009%);
+  SUP 64 MiB 20,531,671 B; decoded SHA-256 `de5edef1…` / `acb72e39…` / `787c06c9…` match raw.
+  Speed VCF4/VCF3 (gate <= 1.5x; ambient load 10-26, repeated/interleaved, plus controlled
+  concurrent load ~130): GIAB enc 4T median 1.20x real / 1.15x user / 1.11x insn, dec 4T
+  1.19x / 1.10x / 1.14x (interleaved 1.18x real / 1.15x user); controlled concurrent GIAB enc
+  1.08x real / 1.15x user, dec 1.25x / 1.20x; other corpora 0.94-1.06x ambient (Tier 1 dec
+  user 1.29x / insn 1.13x concurrent on a 0.2 s wall job). Peak RSS medians: GIAB enc 245.9
+  -> 254.8 MB (+3.6%), dec 163.8 -> 180.4 MB (+10.1%); Tier 1 dec +5.6%, SUP dec +0.8%;
+  concurrent GIAB dec +12.8%. Full table: `experiments/vcf4/RESULTS.md`.
+- **Registry/tests/docs**: registry VCF4 stable/current, VCF3 legacy-decode; golden fixture
+  `tests/fixtures/legacy/vcf4.ontz` (legacy conformance 49/49: 14 legacy, 35 current);
+  `tests/vcf_tests.blood` 17 tests (VCF3 legacy decode, stream dependency/sparse reset,
+  8191/8192 boundary, multi-block persistent CLI 1T/4T round-trip, verify, index, get-record);
+  full suite 271/271; selftest 34/34; `make linux` ok (`build/ontzip-linux` 10,427,408 B).
+  Experiment record: `experiments/vcf4/RESULTS.md`; docs updated: SPEC, BENCHMARKS,
+  EXPERIMENTS, ARCHITECTURE, USAGE, COMPATIBILITY, README.

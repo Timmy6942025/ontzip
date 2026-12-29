@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-29T10:13:00Z",
+  "updated_at": "2026-12-29T11:45:44Z",
   "project": ".",
   "manifest": "tests/fixtures/legacy/manifest.json",
   "build": {
     "path": "build/ontzip",
-    "sha256": "dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457",
-    "size": 10209715
+    "sha256": "332989068e021b95397d72b2dae58d99f42e55e76f71441f6b64039c9d6ddd1c",
+    "size": 10375427
   },
   "summary": {
-    "total": 48,
-    "passed": 48,
+    "total": 49,
+    "passed": 49,
     "failed": 0,
-    "legacy": 13,
+    "legacy": 14,
     "current": 35
   },
   "entries": [
@@ -576,9 +576,9 @@
       "codec": "vcf",
       "payload_magic": "VCF3",
       "payload_version": 1,
-      "legacy": false,
-      "decode_only": false,
-      "expected_compat": "ok",
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
       "ref_required": false,
       "source_commit": "7bf9b08",
       "checks": {
@@ -601,6 +601,52 @@
         "info": {
           "status": "pass",
           "detail": "magic=VCF3 ver=1 codec_id=6"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "vcf4",
+      "file": "vcf4.ontz",
+      "codec_id": 6,
+      "container_codec_id": 6,
+      "codec": "vcf",
+      "payload_magic": "VCF4",
+      "payload_version": 1,
+      "legacy": false,
+      "decode_only": false,
+      "expected_compat": "ok",
+      "ref_required": false,
+      "source_commit": "wave6c",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1425 B sha256 6b0c26c13f9d686d\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "4012 B sha256 a5ca0f8624b2d3ca\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=VCF4 ver=1 codec_id=6"
         },
         "verify": {
           "status": "pass",

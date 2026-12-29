@@ -1,0 +1,4686 @@
+namespace vcf_v4.codec
+
+pub enum VcfError {
+    Unsupported { codec: u8 }
+    Invalid { reason: str }
+    Truncated
+    TooLarge
+    ChecksumMismatch
+    BadMagic
+    BadVersion { version: u8 }
+    BadHeader { reason: str }
+}
+
+pub const MAX_RAW_LEN: u64 = 4_294_967_296
+
+
+@inline
+@overflow(wrap)
+pub fn read_u16_le(d: [u8], at: u64) -> u16 {
+    (d[at].to_u16()) | (d[at + 1].to_u16() << 8)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u32_le(d: [u8], at: u64) -> u32 {
+    d[at].to_u32() | (d[at + 1].to_u32() << 8) | (d[at + 2].to_u32() << 16) | (d[at + 3].to_u32() << 24)
+}
+
+@inline
+@overflow(wrap)
+pub fn read_u64_le(d: [u8], at: u64) -> u64 {
+    read_u32_le(d, at).to_u64() | (read_u32_le(d, at + 4).to_u64() << 32)
+}
+
+@overflow(wrap)
+pub fn xxh64_default(data: [u8]) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for i in 0..data.len() {
+        h = (h ^ data[i].to_u64()) * 0x100000001b3
+    }
+    h ^ (h >> 33)
+}
+
+pub const VCF_MAGIC: [u8; 4] = b"VCF3"
+pub const VCF_RAW_MAGIC: [u8; 4] = b"VCFR"
+pub const VCF_VERSION: u8 = 1
+pub const FLAG_HAS_HEADER: u8 = 1
+pub const FLAG_HEADER_ZSTD: u8 = 2
+pub const FLAG_TRAILING_NL: u8 = 4
+pub const COUNT_LIMIT: u32 = 1024
+pub const NO_ID: u32 = 0xFFFF_FFFF
+
+pub const KIND_GT: u8 = 0
+pub const KIND_QQ: u8 = 1
+pub const KIND_BD: u8 = 2
+pub const KIND_BK: u8 = 3
+pub const KIND_BI: u8 = 4
+pub const KIND_BVT: u8 = 5
+pub const KIND_BLT: u8 = 6
+pub const KIND_GENERIC: u8 = 7
+pub const KIND_BS: u8 = 8
+pub const KIND_REGIONS: u8 = 9
+pub const KIND_DICT: u8 = 10
+
+// ---------- byte-string dictionary with open-addressing hash table ----------
+
+pub struct Dict {
+    pub blob: std.bytes.Bytes,
+    pub off: Vec<u32>,
+    pub len: Vec<u32>,
+    pub hash: Vec<u64>,
+    pub table: Vec<u32>,
+    pub cap: u64,
+}
+
+pub fn Dict.new() -> Dict {
+    let cap: u64 = 64
+    Dict {
+        blob: std.bytes.Bytes.with_capacity(256),
+        off: Vec.new(),
+        len: Vec.new(),
+        hash: Vec.new(),
+        table: Vec.filled<u32>(cap, NO_ID),
+        cap: cap,
+    }
+}
+
+pub fn Dict.len(d: Dict) -> u64 {
+    d.off.len()
+}
+
+pub fn Dict.get(d: Dict, id: u32) -> [u8] {
+    let o = d.off[id].to_u64()
+    d.blob.view_of()[o..o + d.len[id].to_u64()]
+}
+
+pub fn Dict.find(d: Dict, s: [u8]) -> Option<u32> {
+    let h = vcf_v4.codec.xxh64_default(s)
+    let mask = d.cap - 1
+    let slot = h & mask
+    let probe = slot
+    loop {
+        let e = d.table[probe]
+        if e == NO_ID {
+            return .None
+        }
+        if d.hash[e] == h && d.len[e].to_u64() == s.len() {
+            let o = d.off[e].to_u64()
+            if std.bytes.eq(d.blob.view_of()[o..o + s.len()], s) {
+                return .Some(e)
+            }
+        }
+        probe = (probe + 1) & mask
+    }
+}
+
+priv fn dict_rehash(mut d: Dict) {
+    let new_cap = d.cap * 2
+    let mask = new_cap - 1
+    let nt = Vec.filled<u32>(new_cap, NO_ID)
+    for i in 0..d.off.len() {
+        let h = d.hash[i]
+        let slot = h & mask
+        let probe = slot
+        loop {
+            if nt[probe] == NO_ID {
+                nt[probe] = i.to_u32()
+                break
+            }
+            probe = (probe + 1) & mask
+        }
+    }
+    d.table = nt
+    d.cap = new_cap
+}
+
+pub fn Dict.add(mut d: Dict, s: [u8]) -> u32 {
+    let id = d.off.len().to_u32()
+    let h = vcf_v4.codec.xxh64_default(s)
+    d.off.push(d.blob.len().to_u32())
+    d.len.push(s.len().to_u32())
+    d.hash.push(h)
+    d.blob.push_bytes(s)
+    if d.off.len() * 2 >= d.cap {
+        dict_rehash(mut d)
+    } else {
+        let mask = d.cap - 1
+        let slot = h & mask
+        let probe = slot
+        loop {
+            if d.table[probe] == NO_ID {
+                d.table[probe] = id
+                break
+            }
+            probe = (probe + 1) & mask
+        }
+    }
+    id
+}
+
+// ---------- raw string model (length + order-1 byte tree) ----------
+
+pub struct StrModel {
+    pub len_tree: vcf_v4.rans.TreeModel,
+    pub byte_tree: vcf_v4.rans.TreeModel,
+}
+
+pub fn StrModel.new() -> StrModel {
+    StrModel {
+        len_tree: vcf_v4.rans.TreeModel.new(1, 8, COUNT_LIMIT),
+        byte_tree: vcf_v4.rans.TreeModel.new(64, 8, COUNT_LIMIT),
+    }
+}
+
+pub fn StrModel.enc(mut sm: StrModel, mut e: vcf_v4.rans.RangeEnc, recip: [u32], v: [u8]) {
+    if v.len() < 255 {
+        sm.len_tree.enc(mut e, recip, 0, v.len().to_u32())
+    } else {
+        sm.len_tree.enc(mut e, recip, 0, 255)
+        e.encode_raw_bits(v.len(), 32)
+    }
+    let prev: u8 = 0
+    for i in 0..v.len() {
+        let b = v[i]
+        sm.byte_tree.enc(mut e, recip, (prev & 63).to_u64(), b.to_u32())
+        prev = b
+    }
+}
+
+pub fn StrModel.dec_into(mut sm: StrModel, mut d: vcf_v4.rans.RangeDec, recip: [u32], mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    let l = sm.len_tree.dec(mut d, recip, 0)
+    let n: u64 = if l == 255 { d.decode_raw_bits(32) } else { l.to_u64() }
+    if n > d.budget {
+        fail .Invalid { reason: "vcf string length" }
+    }
+    d.budget -= n
+    let prev: u8 = 0
+    for _ in 0..n {
+        let b = sm.byte_tree.dec(mut d, recip, (prev & 63).to_u64()).to_u8()
+        out.push_byte(b)
+        prev = b
+    }
+}
+
+// ---------- unified column state ----------
+
+pub struct Col {
+    pub kind: u8,
+    pub dict: Dict,
+    pub new_bit: vcf_v4.rans.BitModel,
+    pub tree: vcf_v4.rans.TreeModel,
+    pub max_id: u32,
+    pub prev: u32,
+    pub prev2: u32,
+    pub exc_bit: vcf_v4.rans.BitModel,
+    pub dot: vcf_v4.rans.BitModel,
+    pub hi: vcf_v4.rans.TreeModel,
+    pub hi2: vcf_v4.rans.TreeModel,
+    pub hi3: vcf_v4.rans.TreeModel,
+    pub lo: vcf_v4.rans.TreeModel,
+    pub mix_w: Vec<i32>,
+    pub stretch: Vec<i32>,
+    pub squash: Vec<u32>,
+    pub canon: vcf_v4.rans.BitModel,
+    pub multi: vcf_v4.rans.BitModel,
+    pub delta: vcf_v4.rans.TreeModel,
+    pub count: vcf_v4.rans.TreeModel,
+    pub aux: u32,
+    pub prev_delta: i64,
+}
+
+priv fn col_empty(kind: u8) -> Col {
+    Col {
+        kind: kind,
+        dict: Dict.new(),
+        new_bit: vcf_v4.rans.BitModel.empty(),
+        tree: vcf_v4.rans.TreeModel.empty(),
+        max_id: 0,
+        prev: 0,
+        prev2: 0,
+        exc_bit: vcf_v4.rans.BitModel.empty(),
+        dot: vcf_v4.rans.BitModel.empty(),
+        hi: vcf_v4.rans.TreeModel.empty(),
+        hi2: vcf_v4.rans.TreeModel.empty(),
+        hi3: vcf_v4.rans.TreeModel.empty(),
+        lo: vcf_v4.rans.TreeModel.empty(),
+        mix_w: Vec.new(),
+        stretch: Vec.new(),
+        squash: Vec.new(),
+        canon: vcf_v4.rans.BitModel.empty(),
+        multi: vcf_v4.rans.BitModel.empty(),
+        delta: vcf_v4.rans.TreeModel.empty(),
+        count: vcf_v4.rans.TreeModel.empty(),
+        aux: 0,
+        prev_delta: 0,
+    }
+}
+
+pub fn Col.new_dict(nctx: u64, nbits: u32) -> Col {
+    let c = col_empty(KIND_DICT)
+    c.new_bit.init(1, COUNT_LIMIT)
+    c.tree.init(nctx, nbits, COUNT_LIMIT)
+    c.max_id = (1u32 << nbits) - 1
+    c
+}
+
+fn make_stretch() -> Vec<i32> {
+    let t = Vec.with_capacity(4096)
+    for p in 0..4096u64 {
+        let pf = if p == 0 { 0.5 } else if p == 4095 { 4095.5 } else { p.to_f64() }
+        let v = ((pf / (4096.0 - pf)).ln() * 256.0).to_i32()
+        t.push(std.num.clamp(v, -2047, 2047))
+    }
+    t
+}
+
+fn make_squash() -> Vec<u32> {
+    let t = Vec.with_capacity(4096)
+    for x in 0..4096u64 {
+        let xf = (x.to_i32() - 2048).to_f64() / 256.0
+        let p = (4096.0 / (1.0 + (-xf).exp())).to_u32()
+        t.push(std.num.clamp(p, 1, 4095))
+    }
+    t
+}
+
+pub fn Col.new(kind: u8) -> Col {
+    if kind == KIND_GT {
+        let c = col_empty(kind)
+        c.new_bit.init(1, COUNT_LIMIT)
+        c.tree.init(1280, 5, COUNT_LIMIT)
+        c.max_id = 31
+        c
+    } else if kind == KIND_QQ {
+        let c = col_empty(kind)
+        c.dot.init(12, COUNT_LIMIT)
+        c.hi.init(1120, 8, COUNT_LIMIT)
+        c.hi2.init(70, 8, COUNT_LIMIT)
+        c.hi3.init(560, 8, COUNT_LIMIT)
+        c.lo.init(256, 6, COUNT_LIMIT)
+        c.mix_w = Vec.filled<i32>(32, 0)
+        for b in 0..8u64 {
+            c.mix_w[b * 4] = 21845
+            c.mix_w[b * 4 + 1] = 21845
+            c.mix_w[b * 4 + 2] = 21845
+        }
+        c.stretch = make_stretch()
+        c.squash = make_squash()
+        c.canon.init(1, COUNT_LIMIT)
+        c
+    } else if kind == KIND_BD {
+        let c = col_empty(kind)
+        c.new_bit.init(1, COUNT_LIMIT)
+        c.tree.init(384, 3, COUNT_LIMIT)
+        c.max_id = 7
+        c
+    } else if kind == KIND_BK {
+        let c = col_empty(kind)
+        c.new_bit.init(1, COUNT_LIMIT)
+        c.tree.init(40, 3, COUNT_LIMIT)
+        c.max_id = 7
+        c
+    } else if kind == KIND_BI {
+        let c = col_empty(kind)
+        c.exc_bit.init(1, COUNT_LIMIT)
+        c.new_bit.init(1, COUNT_LIMIT)
+        c.tree.init(1, 4, COUNT_LIMIT)
+        c.max_id = 15
+        c
+    } else if kind == KIND_BVT {
+        let c = col_empty(kind)
+        c.exc_bit.init(1, COUNT_LIMIT)
+        c.new_bit.init(1, COUNT_LIMIT)
+        c.tree.init(1, 2, COUNT_LIMIT)
+        c.max_id = 3
+        c
+    } else if kind == KIND_BLT {
+        let c = col_empty(kind)
+        c.exc_bit.init(1, COUNT_LIMIT)
+        c.new_bit.init(1, COUNT_LIMIT)
+        c.tree.init(1, 3, COUNT_LIMIT)
+        c.max_id = 7
+        c
+    } else if kind == KIND_BS {
+        let c = col_empty(kind)
+        c.multi.init(1, COUNT_LIMIT)
+        c.delta.init(16, 6, COUNT_LIMIT)
+        c.count.init(1, 4, COUNT_LIMIT)
+        c
+    } else if kind == KIND_REGIONS {
+        let c = col_empty(kind)
+        c.new_bit.init(1, COUNT_LIMIT)
+        c.tree.init(2048, 8, COUNT_LIMIT)
+        c.max_id = 255
+        c
+    } else {
+        let c = col_empty(KIND_GENERIC)
+        c.new_bit.init(1, COUNT_LIMIT)
+        c.tree.init(8, 8, COUNT_LIMIT)
+        c.max_id = 255
+        c
+    }
+}
+
+pub fn col_dict_enc(mut c: Col, mut e: vcf_v4.rans.RangeEnc, mut sm: StrModel, recip: [u32], ctx: u64, v: [u8]) -> u32 {
+    match c.dict.find(v) {
+        .Some(id) => {
+            c.new_bit.enc(mut e, recip, 0, 0)
+            c.tree.enc(mut e, recip, ctx, id)
+            c.prev = id
+            id
+        },
+        .None => {
+            c.new_bit.enc(mut e, recip, 0, 1)
+            sm.enc(mut e, recip, v)
+            if c.dict.len() < c.max_id.to_u64() {
+                let id = c.dict.add(v)
+                c.prev = id
+                id
+            } else {
+                c.prev = c.max_id
+                c.max_id
+            }
+        },
+    }
+}
+
+pub fn col_dict_dec_into(mut c: Col, mut sm: StrModel, mut d: vcf_v4.rans.RangeDec, recip: [u32], ctx: u64, mut out: std.bytes.Bytes) -> u32 fails { vcf_v4.codec.VcfError } {
+    let is_new = c.new_bit.dec(mut d, recip, 0)
+    if is_new == 0 {
+        let id = c.tree.dec(mut d, recip, ctx)
+        if id.to_u64() >= c.dict.len() {
+            fail .Invalid { reason: "vcf dict id" }
+        }
+        out.push_bytes(c.dict.get(id))
+        c.prev = id
+        id
+    } else {
+        let tmp = std.bytes.Bytes.with_capacity(32)
+        sm.dec_into(mut d, recip, mut tmp)?
+        if c.dict.len() < c.max_id.to_u64() {
+            let id = c.dict.add(tmp.view_of())
+            out.push_bytes(tmp.view_of())
+            c.prev = id
+            id
+        } else {
+            out.push_bytes(tmp.view_of())
+            c.prev = c.max_id
+            c.max_id
+        }
+    }
+}
+
+// ---------- small helpers ----------
+
+@inline
+@overflow(wrap)
+pub fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+@inline
+@overflow(wrap)
+pub fn unzigzag(u: u64) -> i64 {
+    (u >> 1).to_i64() ^ (-((u & 1).to_i64()))
+}
+
+pub fn bit_length(u: u64) -> u32 {
+    let b: u32 = 0
+    let x = u
+    while x > 0 {
+        b += 1
+        x >>= 1
+    }
+    b
+}
+
+pub fn parse_i64(s: [u8]) -> Option<i64> {
+    let n = s.len()
+    if n == 0 {
+        return .None
+    }
+    let neg = s[0] == '-'
+    let start: u64 = if neg { 1 } else { 0 }
+    if start >= n {
+        return .None
+    }
+    let v: u64 = 0
+    for i in start..n {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        if v > 922_337_203_685_477_580 {
+            return .None
+        }
+        v = v * 10 + (c - '0').to_u64()
+    }
+    if neg {
+        .Some(-(v.to_i64()))
+    } else {
+        .Some(v.to_i64())
+    }
+}
+
+pub fn base_code(b: u8) -> u8 {
+    if b == 'A' {
+        0
+    } else if b == 'C' {
+        1
+    } else if b == 'G' {
+        2
+    } else if b == 'T' {
+        3
+    } else {
+        4
+    }
+}
+
+pub fn base_char(c: u8) -> u8 {
+    if c == 0 {
+        'A'
+    } else if c == 1 {
+        'C'
+    } else if c == 2 {
+        'G'
+    } else {
+        'T'
+    }
+}
+
+pub fn is_ti(a: u8, b: u8) -> bool {
+    (a == 'A' && b == 'G') || (a == 'G' && b == 'A') || (a == 'C' && b == 'T') || (a == 'T' && b == 'C')
+}
+
+pub fn gt_class(gt: [u8]) -> u32 {
+    if gt.len() == 1 && gt[0] == '.' {
+        return 0
+    }
+    let slash = std.bytes.find_byte(gt, 0, gt.len(), '/')
+    let bar = std.bytes.find_byte(gt, 0, gt.len(), '|')
+    let sep = if slash < gt.len() { slash } else { bar }
+    if sep >= gt.len() {
+        return 6
+    }
+    let x = gt[0..sep]
+    let y = gt[sep + 1..gt.len()]
+    let xd = x.len() == 1 && x[0] == '.'
+    let yd = y.len() == 1 && y[0] == '.'
+    if xd && yd {
+        return 0
+    }
+    if xd || yd {
+        return 1
+    }
+    if std.bytes.eq(x, y) {
+        if x.len() == 1 && x[0] == '0' {
+            return 5
+        }
+        return 2
+    }
+    let x0 = x.len() == 1 && x[0] == '0'
+    let y0 = y.len() == 1 && y[0] == '0'
+    if x0 || y0 {
+        return 3
+    }
+    4
+}
+
+pub fn bk_class(v: [u8]) -> u32 {
+    if v.len() == 1 && v[0] == '.' {
+        0
+    } else if std.bytes.eq(v, b"gm") {
+        1
+    } else if std.bytes.eq(v, b"lm") {
+        2
+    } else if std.bytes.eq(v, b"am") {
+        3
+    } else {
+        4
+    }
+}
+
+pub fn bd_class(v: [u8]) -> u32 {
+    if v.len() == 1 && v[0] == '.' {
+        0
+    } else if std.bytes.eq(v, b"TP") {
+        1
+    } else if std.bytes.eq(v, b"UNK") {
+        2
+    } else if std.bytes.eq(v, b"FP") {
+        3
+    } else if std.bytes.eq(v, b"FN") {
+        4
+    } else {
+        5
+    }
+}
+
+pub fn bi_class(v: [u8]) -> u32 {
+    if v.len() == 1 && v[0] == '.' {
+        0
+    } else if std.bytes.eq(v, b"ti") {
+        1
+    } else if std.bytes.eq(v, b"tv") {
+        2
+    } else if std.bytes.eq(v, b"d1_5") {
+        3
+    } else if std.bytes.eq(v, b"i1_5") {
+        4
+    } else if std.bytes.eq(v, b"d6_15") {
+        5
+    } else if std.bytes.eq(v, b"i6_15") {
+        6
+    } else if std.bytes.eq(v, b"d16_plus") {
+        7
+    } else if std.bytes.eq(v, b"i16_plus") {
+        8
+    } else {
+        9
+    }
+}
+
+pub fn contains_bytes(hay: [u8], needle: [u8]) -> bool {
+    let n = hay.len()
+    let m = needle.len()
+    if m == 0 {
+        return true
+    }
+    if m > n {
+        return false
+    }
+    let i: u64 = 0
+    while i + m <= n {
+        if std.bytes.eq(hay[i..i + m], needle) {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn alt_class(ref: [u8], alt_blob: [u8], alt_off: [u32], alt_len: [u32], n_alts: u64) -> u32 {
+    if n_alts != 1 {
+        return 9
+    }
+    let al = alt_len[0].to_u64()
+    let alt = alt_blob[alt_off[0].to_u64()..alt_off[0].to_u64() + al]
+    if ref.len() == 1 && al == 1 {
+        if is_ti(ref[0], alt[0]) {
+            return 1
+        }
+        return 2
+    }
+    let rl = ref.len().to_i64()
+    let all = al.to_i64()
+    let d = rl - all
+    if d > 0 {
+        if d <= 5 {
+            3
+        } else if d <= 15 {
+            5
+        } else {
+            7
+        }
+    } else if d < 0 {
+        let dd = -d
+        if dd <= 5 {
+            4
+        } else if dd <= 15 {
+            6
+        } else {
+            8
+        }
+    } else {
+        9
+    }
+}
+
+pub fn is_missing_val(kind: u8, v: [u8]) -> bool {
+    if kind == KIND_BVT {
+        std.bytes.eq(v, b"NOCALL")
+    } else if kind == KIND_BLT {
+        std.bytes.eq(v, b"nocall")
+    } else {
+        v.len() == 1 && v[0] == '.'
+    }
+}
+
+priv fn split_byte(d: [u8], sep: u8, mut off: Vec<u32>, mut len: Vec<u32>) {
+    off.clear()
+    len.clear()
+    let n = d.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if d[i] == sep {
+            off.push(start.to_u32())
+            len.push((i - start).to_u32())
+            start = i + 1
+        }
+        i += 1
+    }
+    off.push(start.to_u32())
+    len.push((n - start).to_u32())
+}
+
+priv fn split_cols(line: [u8], mut off: Vec<u32>, mut len: Vec<u32>) {
+    split_byte(line, '\t', mut off, mut len)
+}
+
+// ---------- derived sample fields ----------
+
+pub fn derive_blt(gt: [u8]) -> u8 {
+    if gt.len() == 1 && gt[0] == '.' {
+        return 0
+    }
+    let slash = std.bytes.find_byte(gt, 0, gt.len(), '/')
+    if slash >= gt.len() {
+        return 255
+    }
+    let x = gt[0..slash]
+    let y = gt[slash + 1..gt.len()]
+    let xd = x.len() == 1 && x[0] == '.'
+    let yd = y.len() == 1 && y[0] == '.'
+    if xd && yd {
+        return 0
+    }
+    if xd || yd {
+        return 1
+    }
+    if std.bytes.eq(x, y) {
+        if x.len() == 1 && x[0] == '0' {
+            return 5
+        }
+        return 2
+    }
+    let x0 = x.len() == 1 && x[0] == '0'
+    let y0 = y.len() == 1 && y[0] == '0'
+    if x0 || y0 {
+        return 3
+    }
+    4
+}
+
+pub fn blt_matches(gt: [u8], actual: [u8]) -> bool {
+    let c = derive_blt(gt)
+    if c == 0 {
+        std.bytes.eq(actual, b"nocall")
+    } else if c == 1 {
+        std.bytes.eq(actual, b"halfcall")
+    } else if c == 2 {
+        std.bytes.eq(actual, b"homalt")
+    } else if c == 3 {
+        std.bytes.eq(actual, b"het")
+    } else if c == 4 {
+        std.bytes.eq(actual, b"hetalt")
+    } else if c == 5 {
+        std.bytes.eq(actual, b"homref")
+    } else {
+        false
+    }
+}
+
+pub fn append_blt(mut out: std.bytes.Bytes, gt: [u8]) {
+    let c = derive_blt(gt)
+    if c == 0 {
+        out.push_bytes(b"nocall")
+    } else if c == 1 {
+        out.push_bytes(b"halfcall")
+    } else if c == 2 {
+        out.push_bytes(b"homalt")
+    } else if c == 3 {
+        out.push_bytes(b"het")
+    } else if c == 4 {
+        out.push_bytes(b"hetalt")
+    } else {
+        out.push_bytes(b"homref")
+    }
+}
+
+pub fn derive_bvt(ref: [u8], alt_blob: [u8], alt_len: [u32], n_alts: u64, gt: [u8]) -> u8 {
+    if gt.len() == 1 && gt[0] == '.' {
+        return 0
+    }
+    let all1 = ref.len() == 1
+    let ok = all1
+    if ok {
+        for i in 0..n_alts {
+            if alt_len[i] != 1 {
+                return 2
+            }
+        }
+        1
+    } else {
+        2
+    }
+}
+
+pub fn bvt_matches(ref: [u8], alt_blob: [u8], alt_len: [u32], n_alts: u64, gt: [u8], actual: [u8]) -> bool {
+    let c = derive_bvt(ref, alt_blob, alt_len, n_alts, gt)
+    if c == 0 {
+        std.bytes.eq(actual, b"NOCALL")
+    } else if c == 1 {
+        std.bytes.eq(actual, b"SNP")
+    } else {
+        std.bytes.eq(actual, b"INDEL")
+    }
+}
+
+pub fn append_bvt(mut out: std.bytes.Bytes, ref: [u8], alt_blob: [u8], alt_len: [u32], n_alts: u64, gt: [u8]) {
+    let c = derive_bvt(ref, alt_blob, alt_len, n_alts, gt)
+    if c == 0 {
+        out.push_bytes(b"NOCALL")
+    } else if c == 1 {
+        out.push_bytes(b"SNP")
+    } else {
+        out.push_bytes(b"INDEL")
+    }
+}
+
+priv fn bi_part_code(ref: [u8], alt: [u8]) -> u32 {
+    let n = std.num.min(ref.len(), alt.len())
+    let p: u64 = 0
+    while p < n && ref[p] == alt[p] {
+        p += 1
+    }
+    let s: u64 = 0
+    while s < ref.len() - p && s < alt.len() - p && ref[ref.len() - 1 - s] == alt[alt.len() - 1 - s] {
+        s += 1
+    }
+    let rl = ref.len() - p - s
+    let al = alt.len() - p - s
+    if rl == 1 && al == 1 {
+        if is_ti(ref[p], alt[p]) {
+            10
+        } else {
+            11
+        }
+    } else if rl > al {
+        let d = rl - al
+        if d <= 5 {
+            5
+        } else if d <= 15 {
+            6
+        } else {
+            4
+        }
+    } else if al > rl {
+        let d = al - rl
+        if d <= 5 {
+            8
+        } else if d <= 15 {
+            9
+        } else {
+            7
+        }
+    } else if rl == 0 {
+        0
+    } else if rl <= 5 {
+        2
+    } else if rl <= 15 {
+        3
+    } else {
+        1
+    }
+}
+
+priv fn append_bi_code(mut out: std.bytes.Bytes, code: u32) {
+    if code == 0 {
+        out.push_byte('?')
+    } else if code == 1 {
+        out.push_bytes(b"c16_plus")
+    } else if code == 2 {
+        out.push_bytes(b"c1_5")
+    } else if code == 3 {
+        out.push_bytes(b"c6_15")
+    } else if code == 4 {
+        out.push_bytes(b"d16_plus")
+    } else if code == 5 {
+        out.push_bytes(b"d1_5")
+    } else if code == 6 {
+        out.push_bytes(b"d6_15")
+    } else if code == 7 {
+        out.push_bytes(b"i16_plus")
+    } else if code == 8 {
+        out.push_bytes(b"i1_5")
+    } else if code == 9 {
+        out.push_bytes(b"i6_15")
+    } else if code == 10 {
+        out.push_bytes(b"ti")
+    } else {
+        out.push_bytes(b"tv")
+    }
+}
+
+pub fn derive_bi(ref: [u8], alt_blob: [u8], alt_off: [u32], alt_len: [u32], n_alts: u64, gt: [u8], mut out: std.bytes.Bytes, mut part: std.bytes.Bytes) {
+    out.clear()
+    if gt.len() == 1 && gt[0] == '.' {
+        out.push_byte('.')
+        return
+    }
+    let slash = std.bytes.find_byte(gt, 0, gt.len(), '/')
+    let bar = std.bytes.find_byte(gt, 0, gt.len(), '|')
+    let sep = if slash < gt.len() { slash } else { bar }
+    if sep >= gt.len() {
+        out.push_byte('?')
+        return
+    }
+    let codes: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let n: u64 = 0
+    let start: u64 = 0
+    let i: u64 = 0
+    let ok = true
+    while i <= gt.len() {
+        if i == gt.len() || gt[i] == '/' || gt[i] == '|' {
+            let tok = gt[start..i]
+            if !(tok.len() == 1 && (tok[0] == '.' || tok[0] == '0')) {
+                match parse_i64(tok) {
+                    .Some(v) => {
+                        if v >= 1 && v.to_u64() <= n_alts {
+                            let ai = (v - 1).to_u64()
+                            let o = alt_off[ai].to_u64()
+                            let l = alt_len[ai].to_u64()
+                            let code = bi_part_code(ref, alt_blob[o..o + l])
+                            let dup = false
+                            for j in 0..n {
+                                if codes[j] == code {
+                                    dup = true
+                                }
+                            }
+                            if !dup && n < 8 {
+                                codes[n] = code
+                                n += 1
+                            }
+                        } else {
+                            ok = false
+                        }
+                    },
+                    .None => {
+                        ok = false
+                    },
+                }
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if !ok {
+        out.push_byte('?')
+        return
+    }
+    if n == 0 {
+        out.push_byte('.')
+        return
+    }
+    for a in 1..n {
+        let key = codes[a]
+        let b = a
+        while b > 0 && codes[b - 1] > key {
+            codes[b] = codes[b - 1]
+            b -= 1
+        }
+        codes[b] = key
+    }
+    for j in 0..n {
+        if j > 0 {
+            out.push_byte(',')
+        }
+        append_bi_code(mut out, codes[j])
+    }
+}
+
+// ---------- QQ canonical decimal ----------
+
+pub fn parse_qq_canon(v: [u8]) -> Option<u32> {
+    let n = v.len()
+    if n == 0 {
+        return .None
+    }
+    let dot = std.bytes.find_byte(v, 0, n, '.')
+    if dot >= n {
+        // integer form: no leading zeros unless "0"
+        if n > 1 && v[0] == '0' {
+            return .None
+        }
+        let iv: u64 = 0
+        for i in 0..n {
+            let c = v[i]
+            if c < '0' || c > '9' {
+                return .None
+            }
+            iv = iv * 10 + (c - '0').to_u64()
+            if iv > 163 {
+                return .None
+            }
+        }
+        .Some((iv * 100).to_u32())
+    } else {
+        if dot == 0 || dot > 3 {
+            return .None
+        }
+        if dot > 1 && v[0] == '0' {
+            return .None
+        }
+        let iv: u64 = 0
+        for i in 0..dot {
+            let c = v[i]
+            if c < '0' || c > '9' {
+                return .None
+            }
+            iv = iv * 10 + (c - '0').to_u64()
+            if iv > 163 {
+                return .None
+            }
+        }
+        let fl = n - dot - 1
+        if fl < 1 || fl > 2 {
+            return .None
+        }
+        let fv: u64 = 0
+        for i in dot + 1..n {
+            let c = v[i]
+            if c < '0' || c > '9' {
+                return .None
+            }
+            fv = fv * 10 + (c - '0').to_u64()
+        }
+        // canonical: last fractional digit must be non-zero
+        if fv % 10 == 0 {
+            return .None
+        }
+        let cents = iv * 100 + if fl == 1 { fv * 10 } else { fv }
+        if cents > 16383 {
+            return .None
+        }
+        .Some(cents.to_u32())
+    }
+}
+
+pub fn append_cents(mut out: std.bytes.Bytes, cents: u32) {
+    let ip = cents / 100
+    let fr = cents % 100
+    out.push_u64(ip.to_u64())
+    if fr != 0 {
+        out.push_byte('.')
+        out.push_byte(('0' + (fr / 10)).to_u8())
+        if fr % 10 != 0 {
+            out.push_byte(('0' + (fr % 10)).to_u8())
+        }
+    }
+}
+
+// ---------- VCF3 side streams, varints, UUIDs, tokens ----------
+
+pub const STRAT_GENERIC: u8 = 0
+pub const STRAT_BS: u8 = 1
+pub const STRAT_REGIONS: u8 = 2
+pub const STRAT_END: u8 = 3
+pub const STRAT_SVLEN: u8 = 4
+pub const STRAT_ANN: u8 = 5
+pub const STRAT_RNAMES: u8 = 6
+pub const STRAT_CLUSTER: u8 = 7
+pub const STRAT_EXACT: u8 = 8
+pub const STRAT_REFW: u8 = 9
+pub const STRAT_SIDE_RAW: u8 = 10
+
+pub const LONG_ALLELE: u64 = 64
+pub const HEX_DIGITS: [u8; 16] = b"0123456789abcdef"
+
+pub struct SideStream {
+    pub name: std.bytes.Bytes,
+    pub raw: std.bytes.Bytes,
+    pub comp: std.bytes.Bytes,
+    pub method: u8,
+}
+
+pub struct SideSet {
+    pub streams: Vec<SideStream>,
+    pub names: Dict,
+}
+
+pub fn SideSet.new() -> SideSet {
+    SideSet { streams: Vec.new(), names: Dict.new() }
+}
+
+pub fn SideSet.get_or_add(mut s: SideSet, name: [u8]) -> u32 {
+    match s.names.find(name) {
+        .Some(id) => id,
+        .None => {
+            let id = s.names.add(name)
+            let nm = std.bytes.Bytes.with_capacity(name.len())
+            nm.push_bytes(name)
+            s.streams.push(SideStream {
+                name: nm,
+                raw: std.bytes.Bytes.with_capacity(64),
+                comp: std.bytes.Bytes.new(),
+                method: 0,
+            })
+            id
+        },
+    }
+}
+
+pub fn SideSet.append(mut s: SideSet, id: u32, data: [u8]) {
+    s.streams[id.to_u64()].raw.push_bytes(data)
+}
+
+pub fn SideSet.append_byte(mut s: SideSet, id: u32, b: u8) {
+    s.streams[id.to_u64()].raw.push_byte(b)
+}
+
+pub fn SideSet.append_varint(mut s: SideSet, id: u32, v: u64) {
+    let x = v
+    while x >= 0x80 {
+        s.streams[id.to_u64()].raw.push_byte(((x & 0x7F) | 0x80).to_u8())
+        x >>= 7
+    }
+    s.streams[id.to_u64()].raw.push_byte(x.to_u8())
+}
+
+pub fn SideSet.append_zigzag(mut s: SideSet, id: u32, v: i64) {
+    s.append_varint(id, zigzag(v))
+}
+
+pub fn SideSet.finish(mut s: SideSet) needs { vcf_v4.zstd.ZstdC } {
+    for i in 0..s.streams.len() {
+        let n = s.streams[i].raw.len()
+        if n == 0 {
+            s.streams[i].method = 0
+        } else {
+            let z = vcf_v4.zstd.compress_bytes(s.streams[i].raw.view_of(), 19)
+            if z.len() > 0 && z.len() < n {
+                s.streams[i].method = 1
+                s.streams[i].comp = z
+            } else {
+                s.streams[i].method = 0
+                let tmp = std.bytes.Bytes.with_capacity(n)
+                tmp.push_bytes(s.streams[i].raw.view_of())
+                s.streams[i].comp = tmp
+            }
+        }
+    }
+}
+
+pub fn SideSet.reset(mut s: SideSet) {
+    for i in 0..s.streams.len() {
+        s.streams[i].raw.clear()
+        s.streams[i].comp = std.bytes.Bytes.new()
+        s.streams[i].method = 0
+    }
+}
+
+pub struct SideDec {
+    pub data: Vec<std.bytes.Bytes>,
+    pub pos: Vec<u64>,
+    pub names: Dict,
+}
+
+pub fn SideDec.new() -> SideDec {
+    SideDec { data: Vec.new(), pos: Vec.new(), names: Dict.new() }
+}
+
+pub fn SideDec.add(mut sd: SideDec, name: [u8], move data: std.bytes.Bytes) -> bool {
+    match sd.names.find(name) {
+        .Some(_) => false,
+        .None => {
+            sd.names.add(name)
+            sd.data.push(move data)
+            sd.pos.push(0)
+            true
+        },
+    }
+}
+
+pub fn SideDec.find(sd: SideDec, name: [u8]) -> Option<u32> {
+    sd.names.find(name)
+}
+
+pub fn SideDec.read_u8(mut sd: SideDec, id: u32) -> Option<u8> {
+    let p = sd.pos[id.to_u64()]
+    let n = sd.data[id.to_u64()].len()
+    if p >= n {
+        return .None
+    }
+    let b = sd.data[id.to_u64()].view_of()[p]
+    sd.pos[id.to_u64()] = p + 1
+    .Some(b)
+}
+
+pub fn SideDec.read_bytes_into(mut sd: SideDec, id: u32, n: u64, mut out: std.bytes.Bytes) -> bool {
+    let p = sd.pos[id.to_u64()]
+    let total = sd.data[id.to_u64()].len()
+    if p > total || n > total - p {
+        return false
+    }
+    out.push_bytes(sd.data[id.to_u64()].view_of()[p..p + n])
+    sd.pos[id.to_u64()] = p + n
+    true
+}
+
+pub fn SideDec.read_varint(mut sd: SideDec, id: u32) -> Option<u64> {
+    let v: u64 = 0
+    let shift: u32 = 0
+    loop {
+        match sd.read_u8(id) {
+            .Some(b) => {
+                v |= (b & 0x7F).to_u64() << shift
+                if (b & 0x80) == 0 {
+                    return .Some(v)
+                }
+                shift += 7
+                if shift >= 64 {
+                    return .None
+                }
+            },
+            .None => return .None,
+        }
+    }
+}
+
+pub fn SideDec.read_zigzag(mut sd: SideDec, id: u32) -> Option<i64> {
+    match sd.read_varint(id) {
+        .Some(u) => .Some(unzigzag(u)),
+        .None => .None,
+    }
+}
+
+pub fn SideDec.read_line_into(mut sd: SideDec, id: u32, mut out: std.bytes.Bytes) -> bool {
+    let p = sd.pos[id.to_u64()]
+    let total = sd.data[id.to_u64()].len()
+    if p >= total {
+        return false
+    }
+    let nl = std.bytes.find_byte(sd.data[id.to_u64()].view_of(), p, total, '\n')
+    if nl >= total {
+        return false
+    }
+    out.push_bytes(sd.data[id.to_u64()].view_of()[p..nl])
+    sd.pos[id.to_u64()] = nl + 1
+    true
+}
+
+pub fn parse_pref_num_suf(s: [u8], mut pref: std.bytes.Bytes, mut suf: std.bytes.Bytes) -> Option<u64> {
+    let n = s.len()
+    if n == 0 {
+        return .None
+    }
+    let start = n
+    while start > 0 {
+        let c = s[start - 1]
+        let alnum = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+        if !alnum {
+            break
+        }
+        start -= 1
+    }
+    if start >= n {
+        return .None
+    }
+    let ds = start
+    while ds < n && !(s[ds] >= '0' && s[ds] <= '9') {
+        ds += 1
+    }
+    if ds >= n || ds == 0 {
+        return .None
+    }
+    let de = ds
+    while de < n && s[de] >= '0' && s[de] <= '9' {
+        de += 1
+    }
+    let pds = ds
+    while pds + 1 < de && s[pds] == '0' {
+        pds += 1
+    }
+    let num: u64 = 0
+    for i in pds..de {
+        if num > 1_844_674_407_370_955_161 {
+            return .None
+        }
+        num = num * 10 + (s[i] - '0').to_u64()
+    }
+    pref.clear()
+    pref.push_bytes(s[0..pds])
+    suf.clear()
+    suf.push_bytes(s[de..n])
+    .Some(num)
+}
+
+pub fn parse_uuid16(s: [u8], mut out: std.bytes.Bytes) -> bool {
+    if s.len() != 36 {
+        return false
+    }
+    if s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
+        return false
+    }
+    if s[14] != '4' {
+        return false
+    }
+    let v = s[19]
+    if !(v == '8' || v == '9' || v == 'a' || v == 'b') {
+        return false
+    }
+    out.clear()
+    let acc: u32 = 0
+    let cnt: u32 = 0
+    for i in 0..36 {
+        let c = s[i]
+        if c == '-' {
+            continue
+        }
+        let d: u32 = if c >= '0' && c <= '9' {
+            (c - '0').to_u32()
+        } else if c >= 'a' && c <= 'f' {
+            (c - 'a').to_u32() + 10
+        } else {
+            return false
+        }
+        acc = (acc << 4) | d
+        cnt += 1
+        if cnt % 2 == 0 {
+            out.push_byte((acc & 0xFF).to_u8())
+            acc = 0
+        }
+    }
+    out.len() == 16
+}
+
+pub fn append_uuid_str(mut out: std.bytes.Bytes, b: [u8]) {
+    if b.len() != 16 {
+        return
+    }
+    for i in 0..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            out.push_byte('-')
+        }
+        let x = b[i]
+        out.push_byte(HEX_DIGITS[(x >> 4).to_u64()])
+        out.push_byte(HEX_DIGITS[(x & 15).to_u64()])
+    }
+}
+
+pub fn bytes_cmp(a: [u8], b: [u8]) -> i32 {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        if a[i] < b[i] {
+            return -1
+        }
+        if a[i] > b[i] {
+            return 1
+        }
+    }
+    if a.len() < b.len() {
+        -1
+    } else if a.len() > b.len() {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn info_strat_for(key: [u8]) -> u8 {
+    if std.bytes.eq(key, b"BS") {
+        STRAT_BS
+    } else if std.bytes.eq(key, b"Regions") {
+        STRAT_REGIONS
+    } else if std.bytes.eq(key, b"END") {
+        STRAT_END
+    } else if std.bytes.eq(key, b"SVLEN") {
+        STRAT_SVLEN
+    } else if std.bytes.eq(key, b"ANN") {
+        STRAT_ANN
+    } else if std.bytes.eq(key, b"RNAMES") {
+        STRAT_RNAMES
+    } else if std.bytes.eq(key, b"ClusterIDs") {
+        STRAT_CLUSTER
+    } else if std.bytes.eq(key, b"ExactMatchIDs") {
+        STRAT_EXACT
+    } else if std.bytes.eq(key, b"REFWIDENED") {
+        STRAT_REFW
+    } else {
+        STRAT_SIDE_RAW
+    }
+}
+
+// ---------- models ----------
+
+pub struct Models {
+    pub recip: Vec<u32>,
+    pub sm: StrModel,
+    pub chrom_col: Col,
+    pub chrom_same: vcf_v4.rans.BitModel,
+    pub prev_chrom: u32,
+    pub prev_pos: i64,
+    pub prev_bucket: u32,
+    pub prev2_bucket: u32,
+    pub prev_conf: u32,
+    pub hist0: u32,
+    pub hist1: u32,
+    pub hist2: u32,
+    pub hist3: u32,
+    pub hist_n: u32,
+    pub pos_bucket: vcf_v4.rans.TreeModel,
+    pub pos_bucket2: vcf_v4.rans.TreeModel,
+    pub pos_w: Vec<i32>,
+    pub pos_extra: vcf_v4.rans.BitModel,
+    pub stretch: Vec<i32>,
+    pub squash: Vec<u32>,
+    pub prev_reg: u32,
+    pub id_col: Col,
+    pub qual_col: Col,
+    pub filt_col: Col,
+    pub cls: vcf_v4.rans.TreeModel,
+    pub prev_cls: u32,
+    pub prev2_cls: u32,
+    pub prev_refbase: u32,
+    pub pair_col: Col,
+    pub nalt: vcf_v4.rans.TreeModel,
+    pub rlen: vcf_v4.rans.TreeModel,
+    pub alen: vcf_v4.rans.TreeModel,
+    pub plen: vcf_v4.rans.TreeModel,
+    pub slen: vcf_v4.rans.TreeModel,
+    pub esc_len_bucket: vcf_v4.rans.TreeModel,
+    pub esc_len_extra: vcf_v4.rans.BitModel,
+    pub refbase: vcf_v4.rans.TreeModel,
+    pub altbase: vcf_v4.rans.TreeModel,
+    pub indel_base: vcf_v4.rans.TreeModel,
+    pub info_pat: Col,
+    pub prev_pat: u32,
+    pub info_keys: Dict,
+    pub info_cols: Vec<Col>,
+    pub fmt_col: Col,
+    pub prev_fmt: u32,
+    pub prev_fmt2: u32,
+    pub cur_conf: u32,
+    pub cur_reg: u32,
+    pub key_dict: Dict,
+    pub gt_key: u32,
+    pub bk_key: u32,
+    pub bd_key: u32,
+    pub qq_key: u32,
+    pub bi_key: u32,
+    pub bvt_key: u32,
+    pub blt_key: u32,
+    pub sample_cols: Vec<Vec<Col>>,
+    pub n_samples: u64,
+    pub sample_regular: vcf_v4.rans.BitModel,
+    pub sample_nvals: vcf_v4.rans.TreeModel,
+    pub col_off: Vec<u32>,
+    pub col_len: Vec<u32>,
+    pub item_off: Vec<u32>,
+    pub item_len: Vec<u32>,
+    pub key_off: Vec<u32>,
+    pub key_len: Vec<u32>,
+    pub val_off: Vec<u32>,
+    pub val_len: Vec<u32>,
+    pub rec_keys: Vec<u32>,
+    pub pos_of_key: Vec<u32>,
+    pub ref_buf: std.bytes.Bytes,
+    pub alt_blob: std.bytes.Bytes,
+    pub alt_off: Vec<u32>,
+    pub alt_len: Vec<u32>,
+    pub alt_mid: std.bytes.Bytes,
+    pub pat_buf: std.bytes.Bytes,
+    pub fmt_buf: std.bytes.Bytes,
+    pub bi_buf: std.bytes.Bytes,
+    pub part_buf: std.bytes.Bytes,
+    pub tmp_buf: std.bytes.Bytes,
+    pub gt_buf: std.bytes.Bytes,
+    pub sample_buf: std.bytes.Bytes,
+    pub sample_off: Vec<u32>,
+    pub sample_len: Vec<u32>,
+    pub s0_buf: std.bytes.Bytes,
+    pub field_buf: std.bytes.Bytes,
+    pub s0_off: Vec<u32>,
+    pub s0_len: Vec<u32>,
+    pub s0_present: Vec<u8>,
+    pub cross_same: Vec<Vec<vcf_v4.rans.BitModel>>,
+    pub sides: SideSet,
+    pub side_dec: SideDec,
+    pub info_strat: Vec<u8>,
+    pub info_side: Vec<u32>,
+    pub long_allele: vcf_v4.rans.BitModel,
+    pub len_bucket: vcf_v4.rans.TreeModel,
+    pub len_extra: vcf_v4.rans.BitModel,
+    pub prev_len_bucket: u32,
+    pub end_delta: vcf_v4.rans.TreeModel,
+    pub svlen_delta: vcf_v4.rans.TreeModel,
+    pub int_ok: vcf_v4.rans.BitModel,
+    pub ann_ok: vcf_v4.rans.BitModel,
+    pub rnames_ok: vcf_v4.rans.BitModel,
+    pub rnames_new: vcf_v4.rans.BitModel,
+    pub rnames_id_bucket: vcf_v4.rans.TreeModel,
+    pub uuid_dict: Dict,
+    pub ann_f0_id: u32,
+    pub ann_f9_id: u32,
+    pub ann_rest_id: u32,
+    pub ann_meta_id: u32,
+    pub ann_raw_id: u32,
+    pub rnames_dict_id: u32,
+    pub rnames_meta_id: u32,
+    pub rnames_raw_id: u32,
+    pub cluster_ids_id: u32,
+    pub cluster_prefixes_id: u32,
+    pub cluster_prefix_dict: Dict,
+    pub cluster_last_num: Vec<i64>,
+    pub cluster_cur_buf: std.bytes.Bytes,
+    pub cluster_cur_off: Vec<u32>,
+    pub cluster_cur_len: Vec<u32>,
+    pub exact_ids_id: u32,
+    pub refw_id: u32,
+    pub id_tokens_id: u32,
+    pub id_prefixes_id: u32,
+    pub id_suffixes_id: u32,
+    pub id_prefix_dict: Dict,
+    pub id_suffix_dict: Dict,
+    pub id_last_num: Vec<i64>,
+    pub tmp_pref: std.bytes.Bytes,
+    pub tmp_suf: std.bytes.Bytes,
+    pub tmp_tok: std.bytes.Bytes,
+    pub tmp_tok2: std.bytes.Bytes,
+    pub tmp_line: std.bytes.Bytes,
+    pub tmp_side: std.bytes.Bytes,
+    pub tmp_off: Vec<u32>,
+    pub tmp_len: Vec<u32>,
+    pub early_buf: std.bytes.Bytes,
+    pub early_off: Vec<u32>,
+    pub early_len: Vec<u32>,
+    pub tmp_off2: Vec<u32>,
+    pub tmp_len2: Vec<u32>,
+    pub tmp_idx: Vec<u32>,
+    pub cur_chrom_buf: std.bytes.Bytes,
+    pub cur_alt_buf: std.bytes.Bytes,
+    pub cur_ref_len: u64,
+    pub cur_alt_len: u64,
+    pub ref_side_id: u32,
+    pub alt_side_id: u32,
+    pub uuid_w_acc: u64,
+    pub uuid_w_n: u32,
+    pub uuid_r_acc: u64,
+    pub uuid_r_n: u32,
+}
+
+fn make_pos_w() -> Vec<i32> {
+    let w = Vec.with_capacity(21)
+    for _ in 0..7u64 {
+        w.push(32768)
+        w.push(32768)
+        w.push(0)
+    }
+    w
+}
+
+pub fn Models.new(n_samples: u64) -> Models {
+    let nsc: u64 = if n_samples == 0 {
+        0
+    } else if n_samples <= 64 {
+        n_samples
+    } else {
+        1
+    }
+    let sc: Vec<Vec<Col>> = Vec.new()
+    let csame: Vec<Vec<vcf_v4.rans.BitModel>> = Vec.new()
+    for _ in 0..nsc {
+        sc.push(Vec.new())
+        csame.push(Vec.new())
+    }
+    Models {
+        recip: vcf_v4.rans.recip_table(COUNT_LIMIT),
+        sm: StrModel.new(),
+        chrom_col: Col.new_dict(1, 8),
+        chrom_same: vcf_v4.rans.BitModel.new(1, COUNT_LIMIT),
+        prev_chrom: NO_ID,
+        prev_pos: 0,
+        prev_bucket: 0,
+        prev2_bucket: 0,
+        prev_conf: 0,
+        hist0: 0,
+        hist1: 0,
+        hist2: 0,
+        hist3: 0,
+        hist_n: 0,
+        pos_bucket: vcf_v4.rans.TreeModel.new(256, 7, COUNT_LIMIT),
+        pos_bucket2: vcf_v4.rans.TreeModel.new(264, 7, COUNT_LIMIT),
+        pos_w: make_pos_w(),
+        pos_extra: vcf_v4.rans.BitModel.new(32 * 32, COUNT_LIMIT),
+        stretch: make_stretch(),
+        squash: make_squash(),
+        prev_reg: 0,
+        id_col: Col.new_dict(1, 8),
+        qual_col: Col.new_dict(1, 8),
+        filt_col: Col.new_dict(1, 8),
+        cls: vcf_v4.rans.TreeModel.new(32, 2, COUNT_LIMIT),
+        prev_cls: 0,
+        prev2_cls: 0,
+        prev_refbase: 0,
+        pair_col: Col.new_dict(32, 8),
+        nalt: vcf_v4.rans.TreeModel.new(1, 4, COUNT_LIMIT),
+        rlen: vcf_v4.rans.TreeModel.new(1, 5, COUNT_LIMIT),
+        alen: vcf_v4.rans.TreeModel.new(1, 5, COUNT_LIMIT),
+        plen: vcf_v4.rans.TreeModel.new(1, 5, COUNT_LIMIT),
+        slen: vcf_v4.rans.TreeModel.new(1, 5, COUNT_LIMIT),
+        esc_len_bucket: vcf_v4.rans.TreeModel.new(1, 7, COUNT_LIMIT),
+        esc_len_extra: vcf_v4.rans.BitModel.new(64 * 64, COUNT_LIMIT),
+        refbase: vcf_v4.rans.TreeModel.new(1, 2, COUNT_LIMIT),
+        altbase: vcf_v4.rans.TreeModel.new(4, 2, COUNT_LIMIT),
+        indel_base: vcf_v4.rans.TreeModel.new(512, 3, COUNT_LIMIT),
+        info_pat: Col.new_dict(4, 4),
+        prev_pat: 0,
+        info_keys: Dict.new(),
+        info_cols: Vec.new(),
+        fmt_col: Col.new_dict(2048, 4),
+        prev_fmt: 0,
+        prev_fmt2: 0,
+        cur_conf: 0,
+        cur_reg: 0,
+        key_dict: Dict.new(),
+        gt_key: NO_ID,
+        bk_key: NO_ID,
+        bd_key: NO_ID,
+        qq_key: NO_ID,
+        bi_key: NO_ID,
+        bvt_key: NO_ID,
+        blt_key: NO_ID,
+        sample_cols: sc,
+        n_samples: n_samples,
+        sample_regular: vcf_v4.rans.BitModel.new(1, COUNT_LIMIT),
+        sample_nvals: vcf_v4.rans.TreeModel.new(1, 8, COUNT_LIMIT),
+        col_off: Vec.new(),
+        col_len: Vec.new(),
+        item_off: Vec.new(),
+        item_len: Vec.new(),
+        key_off: Vec.new(),
+        key_len: Vec.new(),
+        val_off: Vec.new(),
+        val_len: Vec.new(),
+        rec_keys: Vec.new(),
+        pos_of_key: Vec.new(),
+        ref_buf: std.bytes.Bytes.with_capacity(64),
+        alt_blob: std.bytes.Bytes.with_capacity(64),
+        alt_off: Vec.new(),
+        alt_len: Vec.new(),
+        alt_mid: std.bytes.Bytes.with_capacity(64),
+        pat_buf: std.bytes.Bytes.with_capacity(128),
+        fmt_buf: std.bytes.Bytes.with_capacity(64),
+        bi_buf: std.bytes.Bytes.with_capacity(32),
+        part_buf: std.bytes.Bytes.with_capacity(16),
+        tmp_buf: std.bytes.Bytes.with_capacity(16),
+        gt_buf: std.bytes.Bytes.with_capacity(16),
+        sample_buf: std.bytes.Bytes.with_capacity(128),
+        sample_off: Vec.new(),
+        sample_len: Vec.new(),
+        s0_buf: std.bytes.Bytes.with_capacity(128),
+        field_buf: std.bytes.Bytes.with_capacity(64),
+        s0_off: Vec.new(),
+        s0_len: Vec.new(),
+        s0_present: Vec.new(),
+        cross_same: csame,
+        sides: SideSet.new(),
+        side_dec: SideDec.new(),
+        info_strat: Vec.new(),
+        info_side: Vec.new(),
+        long_allele: vcf_v4.rans.BitModel.new(1, COUNT_LIMIT),
+        len_bucket: vcf_v4.rans.TreeModel.new(8, 7, COUNT_LIMIT),
+        len_extra: vcf_v4.rans.BitModel.new(64 * 64, COUNT_LIMIT),
+        prev_len_bucket: 0,
+        end_delta: vcf_v4.rans.TreeModel.new(1, 5, COUNT_LIMIT),
+        svlen_delta: vcf_v4.rans.TreeModel.new(1, 5, COUNT_LIMIT),
+        int_ok: vcf_v4.rans.BitModel.new(2, COUNT_LIMIT),
+        ann_ok: vcf_v4.rans.BitModel.new(1, COUNT_LIMIT),
+        rnames_ok: vcf_v4.rans.BitModel.new(1, COUNT_LIMIT),
+        rnames_new: vcf_v4.rans.BitModel.new(1, COUNT_LIMIT),
+        rnames_id_bucket: vcf_v4.rans.TreeModel.new(1, 6, COUNT_LIMIT),
+        uuid_dict: Dict.new(),
+        ann_f0_id: NO_ID,
+        ann_f9_id: NO_ID,
+        ann_rest_id: NO_ID,
+        ann_meta_id: NO_ID,
+        ann_raw_id: NO_ID,
+        rnames_dict_id: NO_ID,
+        rnames_meta_id: NO_ID,
+        rnames_raw_id: NO_ID,
+        cluster_ids_id: NO_ID,
+        cluster_prefixes_id: NO_ID,
+        cluster_prefix_dict: Dict.new(),
+        cluster_last_num: Vec.new(),
+        cluster_cur_buf: std.bytes.Bytes.with_capacity(256),
+        cluster_cur_off: Vec.new(),
+        cluster_cur_len: Vec.new(),
+        exact_ids_id: NO_ID,
+        refw_id: NO_ID,
+        id_tokens_id: NO_ID,
+        id_prefixes_id: NO_ID,
+        id_suffixes_id: NO_ID,
+        id_prefix_dict: Dict.new(),
+        id_suffix_dict: Dict.new(),
+        id_last_num: Vec.new(),
+        tmp_pref: std.bytes.Bytes.with_capacity(64),
+        tmp_suf: std.bytes.Bytes.with_capacity(32),
+        tmp_tok: std.bytes.Bytes.with_capacity(64),
+        tmp_tok2: std.bytes.Bytes.with_capacity(64),
+        tmp_line: std.bytes.Bytes.with_capacity(256),
+        tmp_side: std.bytes.Bytes.with_capacity(64),
+        tmp_off: Vec.new(),
+        tmp_len: Vec.new(),
+        early_buf: std.bytes.Bytes.with_capacity(64),
+        early_off: Vec.new(),
+        early_len: Vec.new(),
+        tmp_off2: Vec.new(),
+        tmp_len2: Vec.new(),
+        tmp_idx: Vec.new(),
+        cur_chrom_buf: std.bytes.Bytes.with_capacity(32),
+        cur_alt_buf: std.bytes.Bytes.with_capacity(64),
+        cur_ref_len: 0,
+        cur_alt_len: 0,
+        ref_side_id: NO_ID,
+        alt_side_id: NO_ID,
+        uuid_w_acc: 0,
+        uuid_w_n: 0,
+        uuid_r_acc: 0,
+        uuid_r_n: 0,
+    }
+}
+
+priv fn col_sample(s: u64, n_samples: u64) -> u64 {
+    if n_samples <= 64 {
+        s
+    } else {
+        0
+    }
+}
+
+priv fn info_kind(key: [u8]) -> u8 {
+    if std.bytes.eq(key, b"BS") {
+        KIND_BS
+    } else if std.bytes.eq(key, b"Regions") {
+        KIND_REGIONS
+    } else {
+        KIND_GENERIC
+    }
+}
+
+priv fn sample_kind(key: [u8]) -> u8 {
+    if std.bytes.eq(key, b"GT") {
+        KIND_GT
+    } else if std.bytes.eq(key, b"QQ") {
+        KIND_QQ
+    } else if std.bytes.eq(key, b"BD") {
+        KIND_BD
+    } else if std.bytes.eq(key, b"BK") {
+        KIND_BK
+    } else if std.bytes.eq(key, b"BI") {
+        KIND_BI
+    } else if std.bytes.eq(key, b"BVT") {
+        KIND_BVT
+    } else if std.bytes.eq(key, b"BLT") {
+        KIND_BLT
+    } else {
+        KIND_GENERIC
+    }
+}
+
+priv fn info_col_id(mut m: Models, key: [u8]) -> u32 {
+    match m.info_keys.find(key) {
+        .Some(id) => id,
+        .None => {
+            let id = m.info_keys.add(key)
+            m.info_cols.push(Col.new(info_kind(key)))
+            m.info_strat.push(info_strat_for(key))
+            m.info_side.push(NO_ID)
+            id
+        },
+    }
+}
+
+priv fn add_sample_key(mut m: Models, key: [u8]) -> u32 {
+    match m.key_dict.find(key) {
+        .Some(id) => id,
+        .None => {
+            let id = m.key_dict.add(key)
+            let kind = sample_kind(key)
+            for cols in mut m.sample_cols {
+                cols.push(Col.new(kind))
+            }
+            let nctx: u64 = if kind == KIND_GT { 7 } else if kind == KIND_BD { 6 } else { 1 }
+            for cs in mut m.cross_same {
+                cs.push(vcf_v4.rans.BitModel.new(nctx, COUNT_LIMIT))
+            }
+            if std.bytes.eq(key, b"GT") {
+                m.gt_key = id
+            } else if std.bytes.eq(key, b"BK") {
+                m.bk_key = id
+            } else if std.bytes.eq(key, b"BD") {
+                m.bd_key = id
+            } else if std.bytes.eq(key, b"QQ") {
+                m.qq_key = id
+            } else if std.bytes.eq(key, b"BI") {
+                m.bi_key = id
+            } else if std.bytes.eq(key, b"BVT") {
+                m.bvt_key = id
+            } else if std.bytes.eq(key, b"BLT") {
+                m.blt_key = id
+            }
+            id
+        },
+    }
+}
+
+// ---------- BS column ----------
+
+priv fn enc_bs_delta(mut c: Col, mut e: vcf_v4.rans.RangeEnc, recip: [u32], delta: i64, is_snp: bool) fails { vcf_v4.codec.VcfError } {
+    let pd = c.prev_delta + 4
+    let pdb: u64 = if pd < 0 { 0 } else if pd > 7 { 7 } else { pd.to_u64() }
+    let ctx: u64 = (if is_snp { 0 } else { 8 }) + pdb
+    if delta >= -16 && delta <= 46 {
+        c.delta.enc(mut e, recip, ctx, (delta + 16).to_u32())
+    } else {
+        c.delta.enc(mut e, recip, ctx, 63)
+        let z = zigzag(delta)
+        if z > 0xFFFF_FFFF {
+            fail .Invalid { reason: "vcf bs delta" }
+        }
+        e.encode_raw_bits(z, 32)
+    }
+    c.prev_delta = delta
+}
+
+priv fn dec_bs_delta(mut c: Col, mut d: vcf_v4.rans.RangeDec, recip: [u32], is_snp: bool) -> i64 {
+    let pd = c.prev_delta + 4
+    let pdb: u64 = if pd < 0 { 0 } else if pd > 7 { 7 } else { pd.to_u64() }
+    let ctx: u64 = (if is_snp { 0 } else { 8 }) + pdb
+    let sym = c.delta.dec(mut d, recip, ctx)
+    let delta: i64 = if sym == 63 {
+        unzigzag(d.decode_raw_bits(32))
+    } else {
+        sym.to_i64() - 16
+    }
+    c.prev_delta = delta
+    delta
+}
+
+priv fn enc_bs(mut c: Col, mut e: vcf_v4.rans.RangeEnc, mut sm: StrModel, recip: [u32], v: [u8], pos: i64, is_snp: bool) fails { vcf_v4.codec.VcfError } {
+    let nparts = std.bytes.count_byte(v, ',') + 1
+    // validate all parts parse as i64
+    let ok = true
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= v.len() {
+        if i == v.len() || v[i] == ',' {
+            let part = v[start..i]
+            if parse_i64(part) is .None {
+                ok = false
+                break
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if !ok {
+        c.multi.enc(mut e, recip, 0, 1)
+        c.count.enc(mut e, recip, 0, 0)
+        sm.enc(mut e, recip, v)
+        return
+    }
+    if nparts == 1 {
+        c.multi.enc(mut e, recip, 0, 0)
+        let val = parse_i64(v) ?? { fail .Invalid { reason: "vcf bs" } }
+        enc_bs_delta(mut c, mut e, recip, val - pos, is_snp)?
+    } else {
+        c.multi.enc(mut e, recip, 0, 1)
+        if nparts < 15 {
+            c.count.enc(mut e, recip, 0, nparts.to_u32())
+        } else {
+            c.count.enc(mut e, recip, 0, 15)
+            e.encode_raw_bits(nparts, 32)
+        }
+        let st: u64 = 0
+        let j: u64 = 0
+        while j <= v.len() {
+            if j == v.len() || v[j] == ',' {
+                let val = parse_i64(v[st..j]) ?? { fail .Invalid { reason: "vcf bs" } }
+                enc_bs_delta(mut c, mut e, recip, val - pos, is_snp)?
+                st = j + 1
+            }
+            j += 1
+        }
+    }
+}
+
+priv fn dec_bs(mut c: Col, mut d: vcf_v4.rans.RangeDec, mut sm: StrModel, recip: [u32], pos: i64, is_snp: bool, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    let multi = c.multi.dec(mut d, recip, 0)
+    if multi == 0 {
+        let delta = dec_bs_delta(mut c, mut d, recip, is_snp)
+        out.push_i64(pos + delta)
+    } else {
+        let cnt = c.count.dec(mut d, recip, 0)
+        let n: u64 = if cnt == 15 { d.decode_raw_bits(32) } else { cnt.to_u64() }
+        if n == 0 {
+            sm.dec_into(mut d, recip, mut out)?
+        } else {
+            if n > d.budget {
+                fail .Invalid { reason: "vcf bs count" }
+            }
+            d.budget -= n
+            for i in 0..n {
+                if i > 0 {
+                    out.push_byte(',')
+                }
+                let delta = dec_bs_delta(mut c, mut d, recip, is_snp)
+                out.push_i64(pos + delta)
+            }
+        }
+    }
+}
+
+// ---------- QQ column ----------
+
+priv fn qq_mix_enc(mut c: Col, mut e: vcf_v4.rans.RangeEnc, recip: [u32], c0: u64, c1: u64, c2: u64, sym: u32) {
+    let b0 = c0 << 8
+    let b1 = c1 << 8
+    let b2 = c2 << 8
+    let m0: u64 = 1
+    let m1: u64 = 1
+    let m2: u64 = 1
+    for i in 0..8u32 {
+        let shift = 7 - i
+        let bit = ((sym >> shift) & 1).to_u8()
+        let p0 = vcf_v4.rans.model_prob(c.hi.counts, b0 + m0, recip)
+        let p1 = vcf_v4.rans.model_prob(c.hi2.counts, b1 + m1, recip)
+        let p2 = vcf_v4.rans.model_prob(c.hi3.counts, b2 + m2, recip)
+        let st0 = c.stretch[p0.to_u64()].to_i64()
+        let st1 = c.stretch[p1.to_u64()].to_i64()
+        let st2 = c.stretch[p2.to_u64()].to_i64()
+        let wb = shift.to_u64() * 4
+        let dot = c.mix_w[wb].to_i64() * st0 + c.mix_w[wb + 1].to_i64() * st1 + c.mix_w[wb + 2].to_i64() * st2 + c.mix_w[wb + 3].to_i64() * 256
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pm = c.squash[(logit + 2048).to_u64()]
+        e.encode_bit(pm, bit)
+        let target: i64 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pm.to_i64()
+        c.mix_w[wb] = std.num.clamp((c.mix_w[wb].to_i64() + ((err * st0) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 1] = std.num.clamp((c.mix_w[wb + 1].to_i64() + ((err * st1) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 2] = std.num.clamp((c.mix_w[wb + 2].to_i64() + ((err * st2) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 3] = std.num.clamp((c.mix_w[wb + 3].to_i64() + ((err * 256) >> 10)).to_i32(), -262144, 262144)
+        vcf_v4.rans.model_update(mut c.hi.counts, b0 + m0, bit, COUNT_LIMIT)
+        vcf_v4.rans.model_update(mut c.hi2.counts, b1 + m1, bit, COUNT_LIMIT)
+        vcf_v4.rans.model_update(mut c.hi3.counts, b2 + m2, bit, COUNT_LIMIT)
+        m0 = (m0 << 1) | bit.to_u64()
+        m1 = (m1 << 1) | bit.to_u64()
+        m2 = (m2 << 1) | bit.to_u64()
+    }
+}
+
+priv fn qq_mix_dec(mut c: Col, mut d: vcf_v4.rans.RangeDec, recip: [u32], c0: u64, c1: u64, c2: u64) -> u32 {
+    let b0 = c0 << 8
+    let b1 = c1 << 8
+    let b2 = c2 << 8
+    let m0: u64 = 1
+    let m1: u64 = 1
+    let m2: u64 = 1
+    let sym: u32 = 0
+    for i in 0..8u32 {
+        let shift = 7 - i
+        let p0 = vcf_v4.rans.model_prob(c.hi.counts, b0 + m0, recip)
+        let p1 = vcf_v4.rans.model_prob(c.hi2.counts, b1 + m1, recip)
+        let p2 = vcf_v4.rans.model_prob(c.hi3.counts, b2 + m2, recip)
+        let st0 = c.stretch[p0.to_u64()].to_i64()
+        let st1 = c.stretch[p1.to_u64()].to_i64()
+        let st2 = c.stretch[p2.to_u64()].to_i64()
+        let wb = shift.to_u64() * 4
+        let dot = c.mix_w[wb].to_i64() * st0 + c.mix_w[wb + 1].to_i64() * st1 + c.mix_w[wb + 2].to_i64() * st2 + c.mix_w[wb + 3].to_i64() * 256
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pm = c.squash[(logit + 2048).to_u64()]
+        let bit = d.decode_bit(pm)
+        sym = (sym << 1) | bit.to_u32()
+        let target: i64 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pm.to_i64()
+        c.mix_w[wb] = std.num.clamp((c.mix_w[wb].to_i64() + ((err * st0) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 1] = std.num.clamp((c.mix_w[wb + 1].to_i64() + ((err * st1) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 2] = std.num.clamp((c.mix_w[wb + 2].to_i64() + ((err * st2) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 3] = std.num.clamp((c.mix_w[wb + 3].to_i64() + ((err * 256) >> 10)).to_i32(), -262144, 262144)
+        vcf_v4.rans.model_update(mut c.hi.counts, b0 + m0, bit, COUNT_LIMIT)
+        vcf_v4.rans.model_update(mut c.hi2.counts, b1 + m1, bit, COUNT_LIMIT)
+        vcf_v4.rans.model_update(mut c.hi3.counts, b2 + m2, bit, COUNT_LIMIT)
+        m0 = (m0 << 1) | bit.to_u64()
+        m1 = (m1 << 1) | bit.to_u64()
+        m2 = (m2 << 1) | bit.to_u64()
+    }
+    sym
+}
+
+priv fn enc_qq(mut c: Col, mut e: vcf_v4.rans.RangeEnc, mut sm: StrModel, recip: [u32], gt_id: u32, gt_is_dot: u8, bd_id: u32, bk_id: u32, bi_id: u32, v: [u8]) {
+    let dctx = gt_is_dot.to_u64() * 6 + std.num.min(bd_id, 5).to_u64()
+    if v.len() == 1 && v[0] == '.' {
+        c.dot.enc(mut e, recip, dctx, 1)
+        return
+    }
+    c.dot.enc(mut e, recip, dctx, 0)
+    match parse_qq_canon(v) {
+        .Some(cents) => {
+            c.canon.enc(mut e, recip, 0, 0)
+            let hi = cents >> 6
+            let lo = cents & 63
+            let gtc = std.num.min(gt_id, 6)
+            let bic = std.num.min(bi_id, 9)
+            let qctx0 = ((gtc * 10 + bic) * 16 + (c.aux & 15)).to_u64()
+            let qctx1 = (gtc * 10 + bic).to_u64()
+            let qctx2 = ((gtc * 10 + bic) * 8 + std.num.min(c.prev >> 5, 7)).to_u64()
+            qq_mix_enc(mut c, mut e, recip, qctx0, qctx1, qctx2, hi)
+            c.lo.enc(mut e, recip, hi.to_u64(), lo)
+            c.prev = hi
+        },
+        .None => {
+            c.canon.enc(mut e, recip, 0, 1)
+            sm.enc(mut e, recip, v)
+        },
+    }
+}
+
+priv fn dec_qq(mut c: Col, mut d: vcf_v4.rans.RangeDec, mut sm: StrModel, recip: [u32], gt_id: u32, gt_is_dot: u8, bd_id: u32, bk_id: u32, bi_id: u32, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    let dctx = gt_is_dot.to_u64() * 6 + std.num.min(bd_id, 5).to_u64()
+    let dot = c.dot.dec(mut d, recip, dctx)
+    if dot == 1 {
+        out.push_byte('.')
+        return
+    }
+    let canon = c.canon.dec(mut d, recip, 0)
+    if canon == 1 {
+        sm.dec_into(mut d, recip, mut out)?
+        return
+    }
+    let gtc = std.num.min(gt_id, 6)
+    let bic = std.num.min(bi_id, 9)
+    let qctx0 = ((gtc * 10 + bic) * 16 + (c.aux & 15)).to_u64()
+    let qctx1 = (gtc * 10 + bic).to_u64()
+    let qctx2 = ((gtc * 10 + bic) * 8 + std.num.min(c.prev >> 5, 7)).to_u64()
+    let hi = qq_mix_dec(mut c, mut d, recip, qctx0, qctx1, qctx2)
+    let lo = c.lo.dec(mut d, recip, hi.to_u64())
+    c.prev = hi
+    append_cents(mut out, (hi << 6) | lo)
+}
+
+// ---------- VCF3 field helpers ----------
+
+priv fn contains_byte(d: [u8], c: u8) -> bool {
+    std.bytes.find_byte(d, 0, d.len(), c) < d.len()
+}
+
+priv fn replace_all_into(src: [u8], needle: [u8], repl: u8, mut out: std.bytes.Bytes) {
+    out.clear()
+    if needle.len() == 0 {
+        out.push_bytes(src)
+        return
+    }
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        if i + needle.len() <= n && std.bytes.eq(src[i..i + needle.len()], needle) {
+            out.push_byte(repl)
+            i += needle.len()
+        } else {
+            out.push_byte(src[i])
+            i += 1
+        }
+    }
+}
+
+priv fn replace_markers_into(src: [u8], alt: [u8], ref: [u8], mut out: std.bytes.Bytes) {
+    for i in 0..src.len() {
+        let b = src[i]
+        if b == 0x04 {
+            out.push_bytes(alt)
+        } else if b == 0x05 {
+            out.push_bytes(ref)
+        } else {
+            out.push_byte(b)
+        }
+    }
+}
+
+priv fn enc_len_bucket(mut m: Models, mut e: vcf_v4.rans.RangeEnc, recip: [u32], n: u64) {
+    let bucket: u32 = if n == 0 { 0 } else { bit_length(n) }
+    let ctx = std.num.min(m.prev_len_bucket, 7).to_u64()
+    m.len_bucket.enc(mut e, recip, ctx, bucket)
+    if bucket >= 2 {
+        let extra = n - (1u64 << (bucket - 1))
+        let eb = bucket - 1
+        for i in 0..eb {
+            let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+            m.len_extra.enc(mut e, recip, (std.num.min(bucket, 63).to_u64() * 64 + std.num.min(i, 63).to_u64()), bit)
+        }
+    }
+    m.prev_len_bucket = bucket
+}
+
+priv fn dec_len_bucket(mut m: Models, mut d: vcf_v4.rans.RangeDec, recip: [u32]) -> u64 fails { vcf_v4.codec.VcfError } {
+    let ctx = std.num.min(m.prev_len_bucket, 7).to_u64()
+    let bucket = m.len_bucket.dec(mut d, recip, ctx)
+    if bucket > 64 {
+        fail .Invalid { reason: "vcf len bucket" }
+    }
+    let n: u64 = if bucket == 0 {
+        0
+    } else if bucket == 1 {
+        1
+    } else {
+        let eb = bucket - 1
+        let extra: u64 = 0
+        for i in 0..eb {
+            let bit = m.len_extra.dec(mut d, recip, (std.num.min(bucket, 63).to_u64() * 64 + std.num.min(i, 63).to_u64())).to_u64()
+            extra = (extra << 1) | bit
+        }
+        (1u64 << (bucket - 1)) + extra
+    }
+    m.prev_len_bucket = bucket
+    n
+}
+
+priv fn enc_side_len(mut m: Models, sid: u32, v: [u8]) {
+    m.sides.append_varint(sid, v.len())
+    m.sides.append(sid, v)
+}
+
+priv fn dec_side_len(mut sd: SideDec, sid: u32, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    let l = sd.read_varint(sid) ?? { fail .Invalid { reason: "side len" } }
+    if l > 1_000_000_000 {
+        fail .Invalid { reason: "side len too large" }
+    }
+    if !sd.read_bytes_into(sid, l, mut out) {
+        fail .Invalid { reason: "side bytes" }
+    }
+}
+
+priv fn info_side_id(mut m: Models, cid: u32, key: [u8]) -> u32 {
+    if m.info_side[cid.to_u64()] == NO_ID {
+        let nm = std.bytes.Bytes.with_capacity(key.len() + 2)
+        nm.push_bytes(b"i:")
+        nm.push_bytes(key)
+        let sid = m.sides.get_or_add(nm.view_of())
+        m.info_side[cid.to_u64()] = sid
+    }
+    m.info_side[cid.to_u64()]
+}
+
+priv fn dec_info_side_id(mut m: Models, cid: u32, key: [u8]) -> u32 fails { vcf_v4.codec.VcfError } {
+    if m.info_side[cid.to_u64()] == NO_ID {
+        let nm = std.bytes.Bytes.with_capacity(key.len() + 2)
+        nm.push_bytes(b"i:")
+        nm.push_bytes(key)
+        let sid = m.side_dec.find(nm.view_of()) ?? { fail .Invalid { reason: "missing info side" } }
+        m.info_side[cid.to_u64()] = sid
+    }
+    m.info_side[cid.to_u64()]
+}
+
+priv fn enc_info_int_derived(mut m: Models, mut e: vcf_v4.rans.RangeEnc, recip: [u32], cid: u32, key: [u8], v: [u8], pred: i64, ctx: u64, is_end: bool) {
+    match parse_i64(v) {
+        .Some(x) => {
+            let delta = x - pred
+            let z = zigzag(delta)
+            if z <= 0xFFFF_FFFF {
+                m.int_ok.enc(mut e, recip, ctx, 1)
+                if is_end {
+                    if z < 31 {
+                        m.end_delta.enc(mut e, recip, 0, z.to_u32())
+                    } else {
+                        m.end_delta.enc(mut e, recip, 0, 31)
+                        e.encode_raw_bits(z, 32)
+                    }
+                } else {
+                    if z < 31 {
+                        m.svlen_delta.enc(mut e, recip, 0, z.to_u32())
+                    } else {
+                        m.svlen_delta.enc(mut e, recip, 0, 31)
+                        e.encode_raw_bits(z, 32)
+                    }
+                }
+            } else {
+                m.int_ok.enc(mut e, recip, ctx, 0)
+                let sid = info_side_id(mut m, cid, key)
+                enc_side_len(mut m, sid, v)
+            }
+        },
+        .None => {
+            m.int_ok.enc(mut e, recip, ctx, 0)
+            let sid = info_side_id(mut m, cid, key)
+            enc_side_len(mut m, sid, v)
+        },
+    }
+}
+
+priv fn dec_info_int_derived(mut m: Models, mut d: vcf_v4.rans.RangeDec, recip: [u32], cid: u32, key: [u8], pred: i64, ctx: u64, is_end: bool, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    let ok = m.int_ok.dec(mut d, recip, ctx)
+    if ok == 0 {
+        let sid = dec_info_side_id(mut m, cid, key)?
+        dec_side_len(mut m.side_dec, sid, mut out)?
+        return
+    }
+    let sym = if is_end { m.end_delta.dec(mut d, recip, 0) } else { m.svlen_delta.dec(mut d, recip, 0) }
+    let z: u64 = if sym == 31 { d.decode_raw_bits(32) } else { sym.to_u64() }
+    let delta = unzigzag(z)
+    out.push_i64(pred + delta)
+}
+
+priv fn parse_refw(v: [u8], chrom: [u8], mut st: i64, mut en: i64) -> bool {
+    let n = v.len()
+    let colon = std.bytes.find_byte(v, 0, n, ':')
+    if colon >= n || colon == 0 {
+        return false
+    }
+    if !std.bytes.eq(v[0..colon], chrom) {
+        return false
+    }
+    let dash = std.bytes.find_byte(v, colon + 1, n, '-')
+    if dash >= n || dash == colon + 1 || dash + 1 >= n {
+        return false
+    }
+    match parse_i64(v[colon + 1..dash]) {
+        .Some(a) => {
+            match parse_i64(v[dash + 1..n]) {
+                .Some(b) => {
+                    st = a
+                    en = b
+                    true
+                },
+                .None => false,
+            }
+        },
+        .None => false,
+    }
+}
+
+priv fn enc_info_refw(mut m: Models, v: [u8], pos: i64, ref_len: u64) {
+    if m.refw_id == NO_ID {
+        m.refw_id = m.sides.get_or_add(b"refw")
+    }
+    let sid = m.refw_id
+    let st: i64 = 0
+    let en: i64 = 0
+    if parse_refw(v, m.cur_chrom_buf.view_of(), mut st, mut en) {
+        m.sides.append_byte(sid, 0)
+        m.sides.append_zigzag(sid, st - pos)
+        m.sides.append_zigzag(sid, (en - st + 1) - ref_len.to_i64())
+    } else {
+        m.sides.append_byte(sid, 1)
+        m.sides.append_varint(sid, v.len())
+        m.sides.append(sid, v)
+    }
+}
+
+priv fn dec_info_refw(mut m: Models, pos: i64, ref_len: u64, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    if m.refw_id == NO_ID {
+        m.refw_id = m.side_dec.find(b"refw") ?? { fail .Invalid { reason: "missing refw side" } }
+    }
+    let sid = m.refw_id
+    let marker = m.side_dec.read_u8(sid) ?? { fail .Invalid { reason: "refw marker" } }
+    if marker == 0 {
+        let ds = m.side_dec.read_zigzag(sid) ?? { fail .Invalid { reason: "refw start" } }
+        let dl = m.side_dec.read_zigzag(sid) ?? { fail .Invalid { reason: "refw len" } }
+        let st = pos + ds
+        let len = ref_len.to_i64() + dl
+        let en = st + len - 1
+        out.push_bytes(m.cur_chrom_buf.view_of())
+        out.push_byte(':')
+        out.push_i64(st)
+        out.push_byte('-')
+        out.push_i64(en)
+    } else if marker == 1 {
+        dec_side_len(mut m.side_dec, sid, mut out)?
+    } else {
+        fail .Invalid { reason: "refw marker" }
+    }
+}
+
+priv fn enc_info_ann(mut m: Models, mut e: vcf_v4.rans.RangeEnc, recip: [u32], v: [u8], alt: [u8], ref: [u8]) {
+    if m.ann_f0_id == NO_ID {
+        m.ann_f0_id = m.sides.get_or_add(b"ann_f0")
+        m.ann_f9_id = m.sides.get_or_add(b"ann_f9")
+        m.ann_rest_id = m.sides.get_or_add(b"ann_rest")
+        m.ann_meta_id = m.sides.get_or_add(b"ann_meta")
+        m.ann_raw_id = m.sides.get_or_add(b"ann_raw")
+    }
+    let valid = v.len() > 0 && !contains_byte(alt, 0x04) && !contains_byte(alt, 0x05) && !contains_byte(ref, 0x04) && !contains_byte(ref, 0x05)
+    if valid {
+        split_byte(v, ',', mut m.tmp_off, mut m.tmp_len)
+        for i in 0..m.tmp_off.len() {
+            let o = m.tmp_off[i].to_u64()
+            let l = m.tmp_len[i].to_u64()
+            let ent = v[o..o + l]
+            split_byte(ent, '|', mut m.tmp_off2, mut m.tmp_len2)
+            if m.tmp_off2.len() != 16 {
+                valid = false
+                break
+            }
+            let fo = m.tmp_off2[9].to_u64()
+            let fl = m.tmp_len2[9].to_u64()
+            let f9 = ent[fo..fo + fl]
+            if contains_byte(f9, 0x04) || contains_byte(f9, 0x05) {
+                valid = false
+                break
+            }
+        }
+    }
+    if !valid {
+        m.ann_ok.enc(mut e, recip, 0, 0)
+        m.sides.append_varint(m.ann_raw_id, v.len())
+        m.sides.append(m.ann_raw_id, v)
+        return
+    }
+    m.ann_ok.enc(mut e, recip, 0, 1)
+    m.sides.append_varint(m.ann_meta_id, m.tmp_off.len())
+    for i in 0..m.tmp_off.len() {
+        let o = m.tmp_off[i].to_u64()
+        let l = m.tmp_len[i].to_u64()
+        let ent = v[o..o + l]
+        split_byte(ent, '|', mut m.tmp_off2, mut m.tmp_len2)
+        let o0 = m.tmp_off2[0].to_u64()
+        let l0 = m.tmp_len2[0].to_u64()
+        let f0 = ent[o0..o0 + l0]
+        if std.bytes.eq(f0, alt) {
+            m.sides.append_byte(m.ann_f0_id, 0)
+        } else if f0.len() == 1 && f0[0] == 'A' {
+            m.sides.append_byte(m.ann_f0_id, 1)
+        } else if f0.len() == 1 && f0[0] == 'C' {
+            m.sides.append_byte(m.ann_f0_id, 2)
+        } else if f0.len() == 1 && f0[0] == 'G' {
+            m.sides.append_byte(m.ann_f0_id, 3)
+        } else if f0.len() == 1 && f0[0] == 'T' {
+            m.sides.append_byte(m.ann_f0_id, 4)
+        } else {
+            m.sides.append_byte(m.ann_f0_id, 5)
+            m.sides.append_varint(m.ann_f0_id, f0.len())
+            m.sides.append(m.ann_f0_id, f0)
+        }
+        let fo = m.tmp_off2[9].to_u64()
+        let fl = m.tmp_len2[9].to_u64()
+        let f9 = ent[fo..fo + fl]
+        m.tmp_tok.clear()
+        m.tmp_tok.push_bytes(f9)
+        if alt.len() >= 8 {
+            replace_all_into(m.tmp_tok.view_of(), alt, 0x04, mut m.tmp_tok2)
+            m.tmp_tok.clear()
+            m.tmp_tok.push_bytes(m.tmp_tok2.view_of())
+        }
+        if ref.len() >= 8 {
+            replace_all_into(m.tmp_tok.view_of(), ref, 0x05, mut m.tmp_tok2)
+            m.tmp_tok.clear()
+            m.tmp_tok.push_bytes(m.tmp_tok2.view_of())
+        }
+        m.sides.append(m.ann_f9_id, m.tmp_tok.view_of())
+        m.sides.append_byte(m.ann_f9_id, '\n')
+        for j in 1..16 {
+            if j == 9 {
+                continue
+            }
+            if j > 1 {
+                m.sides.append_byte(m.ann_rest_id, '|')
+            }
+            let po = m.tmp_off2[j].to_u64()
+            let pl = m.tmp_len2[j].to_u64()
+            m.sides.append(m.ann_rest_id, ent[po..po + pl])
+        }
+        m.sides.append_byte(m.ann_rest_id, '\n')
+    }
+}
+
+priv fn dec_info_ann(mut m: Models, mut d: vcf_v4.rans.RangeDec, recip: [u32], alt: [u8], ref: [u8], mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    if m.ann_f0_id == NO_ID {
+        m.ann_f0_id = m.side_dec.find(b"ann_f0") ?? { fail .Invalid { reason: "missing ann_f0" } }
+        m.ann_f9_id = m.side_dec.find(b"ann_f9") ?? { fail .Invalid { reason: "missing ann_f9" } }
+        m.ann_rest_id = m.side_dec.find(b"ann_rest") ?? { fail .Invalid { reason: "missing ann_rest" } }
+        m.ann_meta_id = m.side_dec.find(b"ann_meta") ?? { fail .Invalid { reason: "missing ann_meta" } }
+        m.ann_raw_id = m.side_dec.find(b"ann_raw") ?? { fail .Invalid { reason: "missing ann_raw" } }
+    }
+    let ok = m.ann_ok.dec(mut d, recip, 0)
+    if ok == 0 {
+        dec_side_len(mut m.side_dec, m.ann_raw_id, mut out)?
+        return
+    }
+    let count = m.side_dec.read_varint(m.ann_meta_id) ?? { fail .Invalid { reason: "ann count" } }
+    if count > 10_000_000 {
+        fail .Invalid { reason: "ann count too large" }
+    }
+    for i in 0..count {
+        if i > 0 {
+            out.push_byte(',')
+        }
+        let code = m.side_dec.read_u8(m.ann_f0_id) ?? { fail .Invalid { reason: "ann f0" } }
+        if code == 0 {
+            out.push_bytes(alt)
+        } else if code == 1 {
+            out.push_byte('A')
+        } else if code == 2 {
+            out.push_byte('C')
+        } else if code == 3 {
+            out.push_byte('G')
+        } else if code == 4 {
+            out.push_byte('T')
+        } else if code == 5 {
+            dec_side_len(mut m.side_dec, m.ann_f0_id, mut out)?
+        } else {
+            fail .Invalid { reason: "ann f0 code" }
+        }
+        out.push_byte('|')
+        m.tmp_line.clear()
+        if !m.side_dec.read_line_into(m.ann_rest_id, mut m.tmp_line) {
+            fail .Invalid { reason: "ann rest line" }
+        }
+        split_byte(m.tmp_line.view_of(), '|', mut m.tmp_off, mut m.tmp_len)
+        if m.tmp_off.len() != 14 {
+            fail .Invalid { reason: "ann rest fields" }
+        }
+        for j in 0..8 {
+            if j > 0 {
+                out.push_byte('|')
+            }
+            let po = m.tmp_off[j].to_u64()
+            let pl = m.tmp_len[j].to_u64()
+            out.push_bytes(m.tmp_line.view_of()[po..po + pl])
+        }
+        out.push_byte('|')
+        m.tmp_tok.clear()
+        if !m.side_dec.read_line_into(m.ann_f9_id, mut m.tmp_tok) {
+            fail .Invalid { reason: "ann f9 line" }
+        }
+        replace_markers_into(m.tmp_tok.view_of(), alt, ref, mut out)
+        out.push_byte('|')
+        for j in 8..14 {
+            if j > 8 {
+                out.push_byte('|')
+            }
+            let po = m.tmp_off[j].to_u64()
+            let pl = m.tmp_len[j].to_u64()
+            out.push_bytes(m.tmp_line.view_of()[po..po + pl])
+        }
+    }
+}
+
+priv fn uuid_bits_put(mut m: Models, v: u64, n: u32) {
+    let i: u32 = 0
+    while i < n {
+        let take = std.num.min(n - i, 32)
+        let shift = n - i - take
+        let mask = (1u64 << take) - 1
+        let chunk = (v >> shift) & mask
+        m.uuid_w_acc = (m.uuid_w_acc << take) | chunk
+        m.uuid_w_n += take
+        while m.uuid_w_n >= 8 {
+            let sh = m.uuid_w_n - 8
+            let byte = ((m.uuid_w_acc >> sh) & 0xFF).to_u8()
+            m.sides.append_byte(m.rnames_dict_id, byte)
+            m.uuid_w_n -= 8
+            if m.uuid_w_n == 0 {
+                m.uuid_w_acc = 0
+            } else {
+                m.uuid_w_acc = m.uuid_w_acc & ((1u64 << m.uuid_w_n) - 1)
+            }
+        }
+        i += take
+    }
+}
+
+priv fn uuid_bits_get(mut m: Models, n: u32) -> u64 fails { vcf_v4.codec.VcfError } {
+    let out: u64 = 0
+    let i: u32 = 0
+    while i < n {
+        let take = std.num.min(n - i, 32)
+        while m.uuid_r_n < take {
+            let b = m.side_dec.read_u8(m.rnames_dict_id) ?? { fail .Invalid { reason: "rnames uuid bits" } }
+            m.uuid_r_acc = (m.uuid_r_acc << 8) | b.to_u64()
+            m.uuid_r_n += 8
+        }
+        let shift = m.uuid_r_n - take
+        let mask = (1u64 << take) - 1
+        let chunk = (m.uuid_r_acc >> shift) & mask
+        out = (out << take) | chunk
+        m.uuid_r_n -= take
+        if m.uuid_r_n == 0 {
+            m.uuid_r_acc = 0
+        } else {
+            m.uuid_r_acc = m.uuid_r_acc & ((1u64 << m.uuid_r_n) - 1)
+        }
+        i += take
+    }
+    out
+}
+
+priv fn enc_uuid_bits(mut m: Models) {
+    let b0 = m.tmp_side.view_of()[0].to_u64()
+    let b1 = m.tmp_side.view_of()[1].to_u64()
+    let b2 = m.tmp_side.view_of()[2].to_u64()
+    let b3 = m.tmp_side.view_of()[3].to_u64()
+    let b4 = m.tmp_side.view_of()[4].to_u64()
+    let b5 = m.tmp_side.view_of()[5].to_u64()
+    let b6 = m.tmp_side.view_of()[6].to_u64()
+    let b7 = m.tmp_side.view_of()[7].to_u64()
+    let b8 = m.tmp_side.view_of()[8].to_u64()
+    let b9 = m.tmp_side.view_of()[9].to_u64()
+    let b10 = m.tmp_side.view_of()[10].to_u64()
+    let b11 = m.tmp_side.view_of()[11].to_u64()
+    let b12 = m.tmp_side.view_of()[12].to_u64()
+    let b13 = m.tmp_side.view_of()[13].to_u64()
+    let b14 = m.tmp_side.view_of()[14].to_u64()
+    let b15 = m.tmp_side.view_of()[15].to_u64()
+    let c1 = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+    uuid_bits_put(mut m, c1, 32)
+    let c2 = (b4 << 8) | b5
+    uuid_bits_put(mut m, c2, 16)
+    uuid_bits_put(mut m, b6 & 0x0F, 4)
+    uuid_bits_put(mut m, b7, 8)
+    uuid_bits_put(mut m, b8 & 0x3F, 6)
+    let c6 = (b9 << 24) | (b10 << 16) | (b11 << 8) | b12
+    uuid_bits_put(mut m, c6, 32)
+    let c7 = (b13 << 16) | (b14 << 8) | b15
+    uuid_bits_put(mut m, c7, 24)
+}
+
+priv fn dec_uuid_bits(mut m: Models, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    let c1 = uuid_bits_get(mut m, 32)?
+    let c2 = uuid_bits_get(mut m, 16)?
+    let c3 = uuid_bits_get(mut m, 4)?
+    let c4 = uuid_bits_get(mut m, 8)?
+    let c5 = uuid_bits_get(mut m, 6)?
+    let c6 = uuid_bits_get(mut m, 32)?
+    let c7 = uuid_bits_get(mut m, 24)?
+    m.tmp_side.clear()
+    m.tmp_side.push_byte((c1 >> 24).to_u8())
+    m.tmp_side.push_byte((c1 >> 16).to_u8())
+    m.tmp_side.push_byte((c1 >> 8).to_u8())
+    m.tmp_side.push_byte(c1.to_u8())
+    m.tmp_side.push_byte((c2 >> 8).to_u8())
+    m.tmp_side.push_byte(c2.to_u8())
+    m.tmp_side.push_byte((0x40 | c3).to_u8())
+    m.tmp_side.push_byte(c4.to_u8())
+    m.tmp_side.push_byte((0x80 | c5).to_u8())
+    m.tmp_side.push_byte((c6 >> 24).to_u8())
+    m.tmp_side.push_byte((c6 >> 16).to_u8())
+    m.tmp_side.push_byte((c6 >> 8).to_u8())
+    m.tmp_side.push_byte(c6.to_u8())
+    m.tmp_side.push_byte((c7 >> 16).to_u8())
+    m.tmp_side.push_byte((c7 >> 8).to_u8())
+    m.tmp_side.push_byte(c7.to_u8())
+    append_uuid_str(mut out, m.tmp_side.view_of())
+    let _ = m.uuid_dict.add(m.tmp_side.view_of())
+}
+
+pub fn flush_uuid_bits(mut m: Models) {
+    if m.uuid_w_n > 0 && m.rnames_dict_id != NO_ID {
+        let byte = ((m.uuid_w_acc << (8 - m.uuid_w_n)) & 0xFF).to_u8()
+        m.sides.append_byte(m.rnames_dict_id, byte)
+        m.uuid_w_n = 0
+        m.uuid_w_acc = 0
+    }
+}
+
+priv fn enc_info_rnames(mut m: Models, mut e: vcf_v4.rans.RangeEnc, recip: [u32], v: [u8]) {
+    if m.rnames_dict_id == NO_ID {
+        m.rnames_dict_id = m.sides.get_or_add(b"rnames_dict")
+        m.rnames_meta_id = m.sides.get_or_add(b"rnames_meta")
+        m.rnames_raw_id = m.sides.get_or_add(b"rnames_raw")
+    }
+    split_byte(v, ',', mut m.tmp_off, mut m.tmp_len)
+    let valid = v.len() > 0
+    if valid {
+        for i in 0..m.tmp_off.len() {
+            let o = m.tmp_off[i].to_u64()
+            let l = m.tmp_len[i].to_u64()
+            if !parse_uuid16(v[o..o + l], mut m.tmp_side) {
+                valid = false
+                break
+            }
+        }
+    }
+    if !valid {
+        m.rnames_ok.enc(mut e, recip, 0, 0)
+        m.sides.append_varint(m.rnames_raw_id, v.len())
+        m.sides.append(m.rnames_raw_id, v)
+        return
+    }
+    m.rnames_ok.enc(mut e, recip, 0, 1)
+    m.sides.append_varint(m.rnames_meta_id, m.tmp_off.len())
+    for i in 0..m.tmp_off.len() {
+        let o = m.tmp_off[i].to_u64()
+        let l = m.tmp_len[i].to_u64()
+        let tok = v[o..o + l]
+        parse_uuid16(tok, mut m.tmp_side)
+        match m.uuid_dict.find(m.tmp_side.view_of()) {
+            .Some(id) => {
+                m.rnames_new.enc(mut e, recip, 0, 0)
+                let x = id.to_u64() + 1
+                let b = bit_length(x)
+                m.rnames_id_bucket.enc(mut e, recip, 0, b)
+                if b >= 2 {
+                    let extra = x - (1u64 << (b - 1))
+                    e.encode_raw_bits(extra, b - 1)
+                }
+            },
+            .None => {
+                m.rnames_new.enc(mut e, recip, 0, 1)
+                m.uuid_dict.add(m.tmp_side.view_of())
+                enc_uuid_bits(mut m)
+            },
+        }
+    }
+}
+
+priv fn dec_info_rnames(mut m: Models, mut d: vcf_v4.rans.RangeDec, recip: [u32], mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    if m.rnames_dict_id == NO_ID {
+        m.rnames_dict_id = m.side_dec.find(b"rnames_dict") ?? { fail .Invalid { reason: "missing rnames_dict" } }
+        m.rnames_meta_id = m.side_dec.find(b"rnames_meta") ?? { fail .Invalid { reason: "missing rnames_meta" } }
+        m.rnames_raw_id = m.side_dec.find(b"rnames_raw") ?? { fail .Invalid { reason: "missing rnames_raw" } }
+    }
+    let ok = m.rnames_ok.dec(mut d, recip, 0)
+    if ok == 0 {
+        dec_side_len(mut m.side_dec, m.rnames_raw_id, mut out)?
+        return
+    }
+    let count = m.side_dec.read_varint(m.rnames_meta_id) ?? { fail .Invalid { reason: "rnames count" } }
+    if count > 10_000_000 {
+        fail .Invalid { reason: "rnames count too large" }
+    }
+    for i in 0..count {
+        if i > 0 {
+            out.push_byte(',')
+        }
+        let is_new = m.rnames_new.dec(mut d, recip, 0)
+        if is_new == 1 {
+            dec_uuid_bits(mut m, mut out)?
+        } else {
+            let b = m.rnames_id_bucket.dec(mut d, recip, 0)
+            if b == 0 || b > 63 {
+                fail .Invalid { reason: "rnames id bucket" }
+            }
+            let extra: u64 = if b >= 2 { d.decode_raw_bits(b - 1) } else { 0 }
+            let x = (1u64 << (b - 1)) + extra
+            if x == 0 {
+                fail .Invalid { reason: "rnames id" }
+            }
+            let id = (x - 1).to_u32()
+            if id.to_u64() >= m.uuid_dict.len() {
+                fail .Invalid { reason: "rnames id range" }
+            }
+            append_uuid_str(mut out, m.uuid_dict.get(id))
+        }
+    }
+}
+
+priv fn append_literal_token(mut m: Models, sid: u32, tok: [u8]) {
+    m.sides.append_varint(sid, 0)
+    m.sides.append_varint(sid, tok.len())
+    m.sides.append(sid, tok)
+}
+
+priv fn enc_info_cluster(mut m: Models, v: [u8]) {
+    if m.cluster_ids_id == NO_ID {
+        m.cluster_ids_id = m.sides.get_or_add(b"cluster_ids")
+        m.cluster_prefixes_id = m.sides.get_or_add(b"cluster_prefixes")
+    }
+    let sid = m.cluster_ids_id
+    split_byte(v, ':', mut m.tmp_off, mut m.tmp_len)
+    m.sides.append_varint(sid, m.tmp_off.len())
+    m.cluster_cur_buf.clear()
+    m.cluster_cur_off.clear()
+    m.cluster_cur_len.clear()
+    for i in 0..m.tmp_off.len() {
+        let o = m.tmp_off[i].to_u64()
+        let l = m.tmp_len[i].to_u64()
+        let tok = v[o..o + l]
+        m.cluster_cur_off.push(m.cluster_cur_buf.len().to_u32())
+        m.cluster_cur_len.push(tok.len().to_u32())
+        m.cluster_cur_buf.push_bytes(tok)
+        match parse_pref_num_suf(tok, mut m.tmp_pref, mut m.tmp_suf) {
+            .Some(num) => {
+                if m.tmp_suf.len() == 0 {
+                    let pid = match m.cluster_prefix_dict.find(m.tmp_pref.view_of()) {
+                        .Some(id) => id,
+                        .None => {
+                            let id = m.cluster_prefix_dict.add(m.tmp_pref.view_of())
+                            m.sides.append_varint(m.cluster_prefixes_id, m.tmp_pref.len())
+                            m.sides.append(m.cluster_prefixes_id, m.tmp_pref.view_of())
+                            m.cluster_last_num.push(0)
+                            id
+                        },
+                    }
+                    let last = m.cluster_last_num[pid.to_u64()]
+                    let delta = num.to_i64() - last
+                    m.cluster_last_num[pid.to_u64()] = num.to_i64()
+                    m.sides.append_varint(sid, pid.to_u64() + 1)
+                    m.sides.append_zigzag(sid, delta)
+                } else {
+                    append_literal_token(mut m, sid, tok)
+                }
+            },
+            .None => append_literal_token(mut m, sid, tok),
+        }
+    }
+}
+
+priv fn dec_info_cluster(mut m: Models, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    if m.cluster_ids_id == NO_ID {
+        m.cluster_ids_id = m.side_dec.find(b"cluster_ids") ?? { fail .Invalid { reason: "missing cluster_ids" } }
+        m.cluster_prefixes_id = m.side_dec.find(b"cluster_prefixes") ?? { fail .Invalid { reason: "missing cluster_prefixes" } }
+    }
+    let sid = m.cluster_ids_id
+    let count = m.side_dec.read_varint(sid) ?? { fail .Invalid { reason: "cluster count" } }
+    if count > 10_000_000 {
+        fail .Invalid { reason: "cluster count too large" }
+    }
+    m.cluster_cur_buf.clear()
+    m.cluster_cur_off.clear()
+    m.cluster_cur_len.clear()
+    for i in 0..count {
+        if i > 0 {
+            out.push_byte(':')
+        }
+        let start = out.len()
+        let x = m.side_dec.read_varint(sid) ?? { fail .Invalid { reason: "cluster token" } }
+        if x == 0 {
+            dec_side_len(mut m.side_dec, sid, mut out)?
+        } else {
+            let pid = (x - 1).to_u32()
+            if pid.to_u64() > m.cluster_prefix_dict.len() {
+                fail .Invalid { reason: "cluster prefix id" }
+            }
+            if pid.to_u64() == m.cluster_prefix_dict.len() {
+                m.tmp_pref.clear()
+                dec_side_len(mut m.side_dec, m.cluster_prefixes_id, mut m.tmp_pref)?
+                m.cluster_prefix_dict.add(m.tmp_pref.view_of())
+                m.cluster_last_num.push(0)
+            }
+            let delta = m.side_dec.read_zigzag(sid) ?? { fail .Invalid { reason: "cluster delta" } }
+            let last = m.cluster_last_num[pid.to_u64()]
+            let num = last + delta
+            m.cluster_last_num[pid.to_u64()] = num
+            out.push_bytes(m.cluster_prefix_dict.get(pid))
+            out.push_i64(num)
+        }
+        let tok_len = out.len() - start
+        m.cluster_cur_off.push(m.cluster_cur_buf.len().to_u32())
+        m.cluster_cur_len.push(tok_len.to_u32())
+        m.cluster_cur_buf.push_bytes(out.view_of()[start..out.len()])
+    }
+}
+
+priv fn enc_info_exact(mut m: Models, v: [u8]) {
+    if m.exact_ids_id == NO_ID {
+        m.exact_ids_id = m.sides.get_or_add(b"exact_ids")
+    }
+    let sid = m.exact_ids_id
+    split_byte(v, ':', mut m.tmp_off, mut m.tmp_len)
+    let n = m.cluster_cur_off.len()
+    let ne = m.tmp_off.len()
+    m.tmp_idx.clear()
+    let subset = n > 0 && ne > 0
+    if subset {
+        for i in 0..ne {
+            let o = m.tmp_off[i].to_u64()
+            let l = m.tmp_len[i].to_u64()
+            let tok = v[o..o + l]
+            let found: u32 = NO_ID
+            for j in 0..n {
+                let co = m.cluster_cur_off[j].to_u64()
+                let cl = m.cluster_cur_len[j].to_u64()
+                if std.bytes.eq(tok, m.cluster_cur_buf.view_of()[co..co + cl]) {
+                    found = j.to_u32()
+                    break
+                }
+            }
+            if found == NO_ID {
+                subset = false
+                break
+            }
+            for j in 0..m.tmp_idx.len() {
+                if m.tmp_idx[j] == found {
+                    subset = false
+                    break
+                }
+            }
+            if !subset {
+                break
+            }
+            m.tmp_idx.push(found)
+        }
+    }
+    if subset {
+        m.sides.append_byte(sid, 1)
+        let nb = (n + 7) / 8
+        m.tmp_tok.clear()
+        for _ in 0..nb {
+            m.tmp_tok.push_byte(0)
+        }
+        for i in 0..ne {
+            let idx = m.tmp_idx[i].to_u64()
+            let byte_i = idx / 8
+            let bit_i = idx % 8
+            let cur = m.tmp_tok.view_of()[byte_i]
+            let bitv = (1u32 << (7 - bit_i).to_u32()).to_u8()
+            m.tmp_tok.set(byte_i, cur | bitv)
+        }
+        m.sides.append(sid, m.tmp_tok.view_of())
+        let sorted = for i in 1..ne {
+            let oa = m.tmp_off[i - 1].to_u64()
+            let la = m.tmp_len[i - 1].to_u64()
+            let ob = m.tmp_off[i].to_u64()
+            let lb = m.tmp_len[i].to_u64()
+            if bytes_cmp(v[oa..oa + la], v[ob..ob + lb]) >= 0 {
+                break false
+            }
+        } else {
+            true
+        }
+        if sorted {
+            m.sides.append_byte(sid, 1)
+        } else {
+            m.sides.append_byte(sid, 0)
+            for i in 0..ne {
+                m.sides.append_varint(sid, m.tmp_idx[i].to_u64())
+            }
+        }
+    } else {
+        m.sides.append_byte(sid, 0)
+        m.sides.append_varint(sid, ne)
+        for i in 0..ne {
+            let o = m.tmp_off[i].to_u64()
+            let l = m.tmp_len[i].to_u64()
+            let tok = v[o..o + l]
+            m.sides.append_varint(sid, tok.len())
+            m.sides.append(sid, tok)
+        }
+    }
+}
+
+priv fn dec_info_exact(mut m: Models, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    if m.exact_ids_id == NO_ID {
+        m.exact_ids_id = m.side_dec.find(b"exact_ids") ?? { fail .Invalid { reason: "missing exact_ids" } }
+    }
+    let sid = m.exact_ids_id
+    let marker = m.side_dec.read_u8(sid) ?? { fail .Invalid { reason: "exact marker" } }
+    if marker == 1 {
+        let n = m.cluster_cur_off.len()
+        let nb = (n + 7) / 8
+        m.tmp_tok.clear()
+        if !m.side_dec.read_bytes_into(sid, nb, mut m.tmp_tok) {
+            fail .Invalid { reason: "exact mask" }
+        }
+        m.tmp_idx.clear()
+        for j in 0..n {
+            let byte_i = j / 8
+            let bit_i = j % 8
+            let b = m.tmp_tok.view_of()[byte_i]
+            let shifted = (b.to_u32() >> (7 - bit_i).to_u32()) & 1
+            if shifted != 0 {
+                m.tmp_idx.push(j.to_u32())
+            }
+        }
+        let order_flag = m.side_dec.read_u8(sid) ?? { fail .Invalid { reason: "exact order" } }
+        if order_flag == 1 {
+            let cnt = m.tmp_idx.len()
+            for i in 1..cnt {
+                let key = m.tmp_idx[i]
+                let ko = m.cluster_cur_off[key.to_u64()].to_u64()
+                let kl = m.cluster_cur_len[key.to_u64()].to_u64()
+                let j = i
+                while j > 0 {
+                    let prev = m.tmp_idx[j - 1]
+                    let po = m.cluster_cur_off[prev.to_u64()].to_u64()
+                    let pl = m.cluster_cur_len[prev.to_u64()].to_u64()
+                    if bytes_cmp(m.cluster_cur_buf.view_of()[po..po + pl], m.cluster_cur_buf.view_of()[ko..ko + kl]) <= 0 {
+                        break
+                    }
+                    m.tmp_idx[j] = prev
+                    j -= 1
+                }
+                m.tmp_idx[j] = key
+            }
+            for i in 0..cnt {
+                if i > 0 {
+                    out.push_byte(':')
+                }
+                let idx = m.tmp_idx[i].to_u64()
+                let o = m.cluster_cur_off[idx].to_u64()
+                let l = m.cluster_cur_len[idx].to_u64()
+                out.push_bytes(m.cluster_cur_buf.view_of()[o..o + l])
+            }
+        } else if order_flag == 0 {
+            let cnt = m.tmp_idx.len()
+            for i in 0..cnt {
+                if i > 0 {
+                    out.push_byte(':')
+                }
+                let idx = m.side_dec.read_varint(sid) ?? { fail .Invalid { reason: "exact order idx" } }
+                if idx >= m.cluster_cur_off.len() {
+                    fail .Invalid { reason: "exact order range" }
+                }
+                let o = m.cluster_cur_off[idx].to_u64()
+                let l = m.cluster_cur_len[idx].to_u64()
+                out.push_bytes(m.cluster_cur_buf.view_of()[o..o + l])
+            }
+        } else {
+            fail .Invalid { reason: "exact order flag" }
+        }
+    } else if marker == 0 {
+        let count = m.side_dec.read_varint(sid) ?? { fail .Invalid { reason: "exact count" } }
+        if count > 10_000_000 {
+            fail .Invalid { reason: "exact count too large" }
+        }
+        for i in 0..count {
+            if i > 0 {
+                out.push_byte(':')
+            }
+            dec_side_len(mut m.side_dec, sid, mut out)?
+        }
+    } else {
+        fail .Invalid { reason: "exact marker" }
+    }
+}
+
+priv fn enc_id_field(mut m: Models, idv: [u8]) {
+    if m.id_tokens_id == NO_ID {
+        m.id_tokens_id = m.sides.get_or_add(b"id_tokens")
+        m.id_prefixes_id = m.sides.get_or_add(b"id_prefixes")
+        m.id_suffixes_id = m.sides.get_or_add(b"id_suffixes")
+    }
+    let sid = m.id_tokens_id
+    if idv.len() == 1 && idv[0] == '.' {
+        m.sides.append_byte(sid, 0)
+        return
+    }
+    match parse_pref_num_suf(idv, mut m.tmp_pref, mut m.tmp_suf) {
+        .Some(num) => {
+            if m.tmp_pref.len() == 0 || m.tmp_suf.len() > 32 {
+                m.sides.append_byte(sid, 1)
+                m.sides.append_varint(sid, idv.len())
+                m.sides.append(sid, idv)
+            } else {
+                let pid = match m.id_prefix_dict.find(m.tmp_pref.view_of()) {
+                    .Some(id) => id,
+                    .None => {
+                        let id = m.id_prefix_dict.add(m.tmp_pref.view_of())
+                        m.sides.append_varint(m.id_prefixes_id, m.tmp_pref.len())
+                        m.sides.append(m.id_prefixes_id, m.tmp_pref.view_of())
+                        m.id_last_num.push(0)
+                        id
+                    },
+                }
+                let sufid = match m.id_suffix_dict.find(m.tmp_suf.view_of()) {
+                    .Some(id) => id,
+                    .None => {
+                        let id = m.id_suffix_dict.add(m.tmp_suf.view_of())
+                        m.sides.append_varint(m.id_suffixes_id, m.tmp_suf.len())
+                        m.sides.append(m.id_suffixes_id, m.tmp_suf.view_of())
+                        id
+                    },
+                }
+                let last = m.id_last_num[pid.to_u64()]
+                let delta = num.to_i64() - last
+                m.id_last_num[pid.to_u64()] = num.to_i64()
+                m.sides.append_byte(sid, 2)
+                m.sides.append_varint(sid, pid.to_u64())
+                m.sides.append_varint(sid, sufid.to_u64())
+                m.sides.append_zigzag(sid, delta)
+            }
+        },
+        .None => {
+            m.sides.append_byte(sid, 1)
+            m.sides.append_varint(sid, idv.len())
+            m.sides.append(sid, idv)
+        },
+    }
+}
+
+priv fn dec_id_field(mut m: Models, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    if m.id_tokens_id == NO_ID {
+        m.id_tokens_id = m.side_dec.find(b"id_tokens") ?? { fail .Invalid { reason: "missing id_tokens" } }
+        m.id_prefixes_id = m.side_dec.find(b"id_prefixes") ?? { fail .Invalid { reason: "missing id_prefixes" } }
+        m.id_suffixes_id = m.side_dec.find(b"id_suffixes") ?? { fail .Invalid { reason: "missing id_suffixes" } }
+    }
+    let sid = m.id_tokens_id
+    let marker = m.side_dec.read_u8(sid) ?? { fail .Invalid { reason: "id marker" } }
+    if marker == 0 {
+        out.push_byte('.')
+    } else if marker == 1 {
+        dec_side_len(mut m.side_dec, sid, mut out)?
+    } else if marker == 2 {
+        let pid = (m.side_dec.read_varint(sid) ?? { fail .Invalid { reason: "id prefix" } }).to_u32()
+        let sufid = (m.side_dec.read_varint(sid) ?? { fail .Invalid { reason: "id suffix" } }).to_u32()
+        let delta = m.side_dec.read_zigzag(sid) ?? { fail .Invalid { reason: "id delta" } }
+        if pid.to_u64() > m.id_prefix_dict.len() || sufid.to_u64() > m.id_suffix_dict.len() {
+            fail .Invalid { reason: "id dict id" }
+        }
+        if pid.to_u64() == m.id_prefix_dict.len() {
+            m.tmp_pref.clear()
+            dec_side_len(mut m.side_dec, m.id_prefixes_id, mut m.tmp_pref)?
+            m.id_prefix_dict.add(m.tmp_pref.view_of())
+            m.id_last_num.push(0)
+        }
+        if sufid.to_u64() == m.id_suffix_dict.len() {
+            m.tmp_suf.clear()
+            dec_side_len(mut m.side_dec, m.id_suffixes_id, mut m.tmp_suf)?
+            m.id_suffix_dict.add(m.tmp_suf.view_of())
+        }
+        let last = m.id_last_num[pid.to_u64()]
+        let num = last + delta
+        m.id_last_num[pid.to_u64()] = num
+        out.push_bytes(m.id_prefix_dict.get(pid))
+        out.push_i64(num)
+        out.push_bytes(m.id_suffix_dict.get(sufid))
+    } else {
+        fail .Invalid { reason: "id marker" }
+    }
+}
+
+priv fn pos_mix_enc(mut m: Models, mut e: vcf_v4.rans.RangeEnc, c0: u64, c1: u64, sym: u32) {
+    let recip = m.recip
+    let b0 = c0 << 7
+    let b1 = c1 << 7
+    let m0: u64 = 1
+    let m1: u64 = 1
+    for i in 0..7u32 {
+        let shift = 6 - i
+        let bit = ((sym >> shift) & 1).to_u8()
+        let p0 = vcf_v4.rans.model_prob(m.pos_bucket.counts, b0 + m0, recip)
+        let p1 = vcf_v4.rans.model_prob(m.pos_bucket2.counts, b1 + m1, recip)
+        let st0 = m.stretch[p0.to_u64()].to_i64()
+        let st1 = m.stretch[p1.to_u64()].to_i64()
+        let wb = shift.to_u64() * 3
+        let dot = m.pos_w[wb].to_i64() * st0 + m.pos_w[wb + 1].to_i64() * st1 + m.pos_w[wb + 2].to_i64() * 256
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pm = m.squash[(logit + 2048).to_u64()]
+        e.encode_bit(pm, bit)
+        let target: i64 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pm.to_i64()
+        m.pos_w[wb] = std.num.clamp((m.pos_w[wb].to_i64() + ((err * st0) >> 10)).to_i32(), -262144, 262144)
+        m.pos_w[wb + 1] = std.num.clamp((m.pos_w[wb + 1].to_i64() + ((err * st1) >> 10)).to_i32(), -262144, 262144)
+        m.pos_w[wb + 2] = std.num.clamp((m.pos_w[wb + 2].to_i64() + ((err * 256) >> 10)).to_i32(), -262144, 262144)
+        vcf_v4.rans.model_update(mut m.pos_bucket.counts, b0 + m0, bit, COUNT_LIMIT)
+        vcf_v4.rans.model_update(mut m.pos_bucket2.counts, b1 + m1, bit, COUNT_LIMIT)
+        m0 = (m0 << 1) | bit.to_u64()
+        m1 = (m1 << 1) | bit.to_u64()
+    }
+}
+
+priv fn pos_mix_dec(mut m: Models, mut d: vcf_v4.rans.RangeDec, c0: u64, c1: u64) -> u32 {
+    let recip = m.recip
+    let b0 = c0 << 7
+    let b1 = c1 << 7
+    let m0: u64 = 1
+    let m1: u64 = 1
+    let sym: u32 = 0
+    for i in 0..7u32 {
+        let shift = 6 - i
+        let p0 = vcf_v4.rans.model_prob(m.pos_bucket.counts, b0 + m0, recip)
+        let p1 = vcf_v4.rans.model_prob(m.pos_bucket2.counts, b1 + m1, recip)
+        let st0 = m.stretch[p0.to_u64()].to_i64()
+        let st1 = m.stretch[p1.to_u64()].to_i64()
+        let wb = shift.to_u64() * 3
+        let dot = m.pos_w[wb].to_i64() * st0 + m.pos_w[wb + 1].to_i64() * st1 + m.pos_w[wb + 2].to_i64() * 256
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pm = m.squash[(logit + 2048).to_u64()]
+        let bit = d.decode_bit(pm)
+        sym = (sym << 1) | bit.to_u32()
+        let target: i64 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pm.to_i64()
+        m.pos_w[wb] = std.num.clamp((m.pos_w[wb].to_i64() + ((err * st0) >> 10)).to_i32(), -262144, 262144)
+        m.pos_w[wb + 1] = std.num.clamp((m.pos_w[wb + 1].to_i64() + ((err * st1) >> 10)).to_i32(), -262144, 262144)
+        m.pos_w[wb + 2] = std.num.clamp((m.pos_w[wb + 2].to_i64() + ((err * 256) >> 10)).to_i32(), -262144, 262144)
+        vcf_v4.rans.model_update(mut m.pos_bucket.counts, b0 + m0, bit, COUNT_LIMIT)
+        vcf_v4.rans.model_update(mut m.pos_bucket2.counts, b1 + m1, bit, COUNT_LIMIT)
+        m0 = (m0 << 1) | bit.to_u64()
+        m1 = (m1 << 1) | bit.to_u64()
+    }
+    sym
+}
+
+// ---------- record encode ----------
+
+priv fn enc_bases(mut t: vcf_v4.rans.TreeModel, mut e: vcf_v4.rans.RangeEnc, recip: [u32], bases: [u8], alt_ctx: bool, seed: u32) {
+    let prevb: u8 = ((seed >> 6) & 3).to_u8()
+    let prev2b: u8 = ((seed >> 4) & 3).to_u8()
+    let prev3b: u8 = ((seed >> 2) & 3).to_u8()
+    let prev4b: u8 = (seed & 3).to_u8()
+    for i in 0..bases.len() {
+        let b = bases[i]
+        let code = base_code(b)
+        let ctx: u32 = (if alt_ctx { 256 } else { 0 }) + prevb.to_u32() * 64 + prev2b.to_u32() * 16 + prev3b.to_u32() * 4 + prev4b.to_u32()
+        if code < 4 {
+            t.enc(mut e, recip, ctx.to_u64(), code.to_u32())
+            prev4b = prev3b
+            prev3b = prev2b
+            prev2b = prevb
+            prevb = code
+        } else {
+            t.enc(mut e, recip, ctx.to_u64(), 4)
+            e.encode_raw_bits(b.to_u64(), 8)
+            prev4b = 0
+            prev3b = 0
+            prev2b = 0
+            prevb = 0
+        }
+    }
+}
+
+priv fn enc_len_tree(mut t: vcf_v4.rans.TreeModel, mut e: vcf_v4.rans.RangeEnc, recip: [u32], mut eb: vcf_v4.rans.TreeModel, mut ex: vcf_v4.rans.BitModel, n: u64) {
+    if n < 31 {
+        t.enc(mut e, recip, 0, n.to_u32())
+    } else {
+        t.enc(mut e, recip, 0, 31)
+        let b = bit_length(n)
+        eb.enc(mut e, recip, 0, b)
+        let nb = b - 1
+        let extra = n - (1u64 << nb)
+        for i in 0..nb {
+            let bit = ((extra >> (nb - 1 - i)) & 1).to_u8()
+            ex.enc(mut e, recip, (std.num.min(b, 63) * 64 + std.num.min(i, 63)).to_u64(), bit)
+        }
+    }
+}
+
+priv fn dec_len_tree(mut t: vcf_v4.rans.TreeModel, mut d: vcf_v4.rans.RangeDec, recip: [u32], mut eb: vcf_v4.rans.TreeModel, mut ex: vcf_v4.rans.BitModel) -> u64 fails { vcf_v4.codec.VcfError } {
+    let s = t.dec(mut d, recip, 0)
+    if s == 31 {
+        let b = eb.dec(mut d, recip, 0).to_u64()
+        if b < 1 || b > 64 {
+            fail .Invalid { reason: "vcf length bucket" }
+        }
+        let nb = b - 1
+        let extra: u64 = 0
+        for i in 0..nb {
+            let bit = ex.dec(mut d, recip, std.num.min(b, 63) * 64 + std.num.min(i, 63)).to_u64()
+            extra = (extra << 1) | bit
+        }
+        (1u64 << nb) + extra
+    } else {
+        s.to_u64()
+    }
+}
+
+priv fn enc_sample_value(mut c: Col, mut e: vcf_v4.rans.RangeEnc, mut sm: StrModel, recip: [u32], v: [u8], gt_id: u32, gt_is_dot: u8, bd_id: u32, bk_id: u32, bi_id: u32, gt_val: [u8], ref: [u8], alt_blob: [u8], alt_off: [u32], alt_len: [u32], n_alts: u64, mut bi_buf: std.bytes.Bytes, mut part_buf: std.bytes.Bytes) -> u32 {
+    let kind = c.kind
+    if kind == KIND_GT {
+        e.cat = 13
+        let ctx = ((std.num.min(c.prev, 7) * 8 + std.num.min(c.prev2, 7)) * 20 + (c.aux & 31)).to_u64()
+        let id = col_dict_enc(mut c, mut e, mut sm, recip, ctx, v)
+        c.prev2 = c.prev
+        c.prev = gt_class(v)
+        id
+    } else if kind == KIND_QQ {
+        e.cat = 14
+        enc_qq(mut c, mut e, mut sm, recip, gt_id, gt_is_dot, bd_id, bk_id, bi_id, v)
+        0
+    } else if kind == KIND_BK {
+        e.cat = 16
+        let ctx = (std.num.min(gt_id, 7) * 5 + std.num.min(c.aux, 4)).to_u64()
+        c.aux = bk_class(v)
+        col_dict_enc(mut c, mut e, mut sm, recip, ctx, v)
+    } else if kind == KIND_BD {
+        e.cat = 15
+        let ctx = ((std.num.min(gt_id, 7) * 8 + std.num.min(bk_id, 7)) * 6 + std.num.min(c.aux, 5)).to_u64()
+        c.aux = bd_class(v)
+        col_dict_enc(mut c, mut e, mut sm, recip, ctx, v)
+    } else if kind == KIND_BI {
+        e.cat = 17
+        derive_bi(ref, alt_blob, alt_off, alt_len, n_alts, gt_val, mut bi_buf, mut part_buf)
+        if std.bytes.eq(bi_buf.view_of(), v) {
+            c.exc_bit.enc(mut e, recip, 0, 0)
+        } else {
+            c.exc_bit.enc(mut e, recip, 0, 1)
+            col_dict_enc(mut c, mut e, mut sm, recip, 0, v)
+        }
+        0
+    } else if kind == KIND_BVT {
+        e.cat = 18
+        if bvt_matches(ref, alt_blob, alt_len, n_alts, gt_val, v) {
+            c.exc_bit.enc(mut e, recip, 0, 0)
+        } else {
+            c.exc_bit.enc(mut e, recip, 0, 1)
+            col_dict_enc(mut c, mut e, mut sm, recip, 0, v)
+        }
+        0
+    } else if kind == KIND_BLT {
+        e.cat = 19
+        if blt_matches(gt_val, v) {
+            c.exc_bit.enc(mut e, recip, 0, 0)
+        } else {
+            c.exc_bit.enc(mut e, recip, 0, 1)
+            col_dict_enc(mut c, mut e, mut sm, recip, 0, v)
+        }
+        0
+    } else {
+        e.cat = 20
+        let ctx = (c.prev & 7).to_u64()
+        col_dict_enc(mut c, mut e, mut sm, recip, ctx, v)
+    }
+}
+
+priv fn dec_sample_value(mut c: Col, mut d: vcf_v4.rans.RangeDec, mut sm: StrModel, recip: [u32], gt_id: u32, gt_is_dot: u8, bd_id: u32, bk_id: u32, bi_id: u32, gt_val: [u8], ref: [u8], alt_blob: [u8], alt_off: [u32], alt_len: [u32], n_alts: u64, mut bi_buf: std.bytes.Bytes, mut part_buf: std.bytes.Bytes, mut out: std.bytes.Bytes) -> u32 fails { vcf_v4.codec.VcfError } {
+    let kind = c.kind
+    if kind == KIND_GT {
+        let ctx = ((std.num.min(c.prev, 7) * 8 + std.num.min(c.prev2, 7)) * 20 + (c.aux & 31)).to_u64()
+        let start = out.len()
+        let id = col_dict_dec_into(mut c, mut sm, mut d, recip, ctx, mut out)?
+        c.prev2 = c.prev
+        c.prev = gt_class(out.view_of()[start..out.len()])
+        id
+    } else if kind == KIND_QQ {
+        dec_qq(mut c, mut d, mut sm, recip, gt_id, gt_is_dot, bd_id, bk_id, bi_id, mut out)?
+        0
+    } else if kind == KIND_BK {
+        let ctx = (std.num.min(gt_id, 7) * 5 + std.num.min(c.aux, 4)).to_u64()
+        let start = out.len()
+        let id = col_dict_dec_into(mut c, mut sm, mut d, recip, ctx, mut out)?
+        c.aux = bk_class(out.view_of()[start..out.len()])
+        id
+    } else if kind == KIND_BD {
+        let ctx = ((std.num.min(gt_id, 7) * 8 + std.num.min(bk_id, 7)) * 6 + std.num.min(c.aux, 5)).to_u64()
+        let start = out.len()
+        let id = col_dict_dec_into(mut c, mut sm, mut d, recip, ctx, mut out)?
+        c.aux = bd_class(out.view_of()[start..out.len()])
+        id
+    } else if kind == KIND_BI {
+        let exc = c.exc_bit.dec(mut d, recip, 0)
+        if exc == 0 {
+            derive_bi(ref, alt_blob, alt_off, alt_len, n_alts, gt_val, mut bi_buf, mut part_buf)
+            out.push_bytes(bi_buf.view_of())
+        } else {
+            col_dict_dec_into(mut c, mut sm, mut d, recip, 0, mut out)?
+        }
+        0
+    } else if kind == KIND_BVT {
+        let exc = c.exc_bit.dec(mut d, recip, 0)
+        if exc == 0 {
+            append_bvt(mut out, ref, alt_blob, alt_len, n_alts, gt_val)
+        } else {
+            col_dict_dec_into(mut c, mut sm, mut d, recip, 0, mut out)?
+        }
+        0
+    } else if kind == KIND_BLT {
+        let exc = c.exc_bit.dec(mut d, recip, 0)
+        if exc == 0 {
+            append_blt(mut out, gt_val)
+        } else {
+            col_dict_dec_into(mut c, mut sm, mut d, recip, 0, mut out)?
+        }
+        0
+    } else {
+        let ctx = (c.prev & 7).to_u64()
+        col_dict_dec_into(mut c, mut sm, mut d, recip, ctx, mut out)?
+    }
+}
+
+priv fn enc_field(mut m: Models, mut e: vcf_v4.rans.RangeEnc, s: u64, kid: u32, v: [u8], gt_id: u32, gt_is_dot: u8, bd_id: u32, bk_id: u32, bi_id: u32, gt_val: [u8], n_alts: u64, recip: [u32]) -> u32 {
+    let cs = col_sample(s, m.n_samples)
+    let kind = m.sample_cols[cs][kid].kind
+    if s == 0 {
+        let id = enc_sample_value(mut m.sample_cols[cs][kid], mut e, mut m.sm, recip, v, gt_id, gt_is_dot, bd_id, bk_id, bi_id, gt_val, m.ref_buf.view_of(), m.alt_blob.view_of(), m.alt_off, m.alt_len, n_alts, mut m.bi_buf, mut m.part_buf)
+        while m.s0_present.len() <= kid.to_u64() {
+            m.s0_present.push(0)
+            m.s0_off.push(0)
+            m.s0_len.push(0)
+        }
+        m.s0_off[kid] = m.s0_buf.len().to_u32()
+        m.s0_len[kid] = v.len().to_u32()
+        m.s0_buf.push_bytes(v)
+        m.s0_present[kid] = if is_missing_val(kind, v) { 0 } else { 1 }
+        id
+    } else {
+        let can_same = kind != KIND_BI && kind != KIND_BVT && kind != KIND_BLT && kid.to_u64() < m.s0_present.len() && m.s0_present[kid] == 1
+        if can_same {
+            let o = m.s0_off[kid].to_u64()
+            let l = m.s0_len[kid].to_u64()
+            let s0v = m.s0_buf.view_of()[o..o + l]
+            let same = std.bytes.eq(v, s0v)
+            let xctx: u64 = if kind == KIND_GT { gt_class(s0v).to_u64() } else if kind == KIND_BD { bd_class(s0v).to_u64() } else { 0 }
+            e.cat = 22
+            m.cross_same[cs][kid].enc(mut e, recip, xctx, if same { 1 } else { 0 })
+            if same {
+                return 0
+            }
+        }
+        enc_sample_value(mut m.sample_cols[cs][kid], mut e, mut m.sm, recip, v, gt_id, gt_is_dot, bd_id, bk_id, bi_id, gt_val, m.ref_buf.view_of(), m.alt_blob.view_of(), m.alt_off, m.alt_len, n_alts, mut m.bi_buf, mut m.part_buf)
+    }
+}
+
+priv fn enc_record(mut m: Models, mut e: vcf_v4.rans.RangeEnc, line: [u8], n_cols: u64) fails { vcf_v4.codec.VcfError } {
+    split_cols(line, mut m.col_off, mut m.col_len)
+    if m.col_off.len() != n_cols {
+        fail .Invalid { reason: "vcf column count" }
+    }
+    let recip = m.recip
+    // CHROM
+    e.cat = 0
+    let chrom = line[m.col_off[0].to_u64()..m.col_off[0].to_u64() + m.col_len[0].to_u64()]
+    m.cur_chrom_buf.clear()
+    m.cur_chrom_buf.push_bytes(chrom)
+    let same = match m.chrom_col.dict.find(chrom) {
+        .Some(id) => id == m.prev_chrom,
+        .None => false,
+    }
+    if same {
+        m.chrom_same.enc(mut e, recip, 0, 0)
+    } else {
+        m.chrom_same.enc(mut e, recip, 0, 1)
+        let id = col_dict_enc(mut m.chrom_col, mut e, mut m.sm, recip, 0, chrom)
+        m.prev_chrom = id
+        m.prev_pos = 0
+        m.prev_conf = 0
+        m.prev_reg = 0
+        m.hist0 = 0
+        m.hist1 = 0
+        m.hist2 = 0
+        m.hist3 = 0
+        m.hist_n = 0
+    }
+    // POS
+    e.cat = 1
+    let pos = parse_i64(line[m.col_off[1].to_u64()..m.col_off[1].to_u64() + m.col_len[1].to_u64()]) ?? { fail .Invalid { reason: "vcf pos" } }
+    if pos < 0 || pos > 0x7FFF_FFFF {
+        fail .Invalid { reason: "vcf pos range" }
+    }
+    let delta = pos - m.prev_pos
+    m.prev_pos = pos
+    let u = zigzag(delta)
+    if u > 0xFFFF_FFFF {
+        fail .Invalid { reason: "vcf pos delta" }
+    }
+    let bucket = bit_length(u)
+    let hsum = m.hist0 + m.hist1 + m.hist2 + m.hist3
+    let hdiv = if m.hist_n == 0 { 1 } else { m.hist_n }
+    let avg = std.num.min(hsum / hdiv, 15)
+    let pctx = ((std.num.min(m.prev_bucket, 7) * 16 + avg) * 2 + m.prev_conf).to_u64()
+    let pctx2 = (std.num.min(m.prev_reg, 131) * 2 + m.prev_cls).to_u64()
+    pos_mix_enc(mut m, mut e, pctx, pctx2, bucket)
+    if bucket >= 2 {
+        let extra = u - (1u64 << (bucket - 1))
+        let eb = bucket - 1
+        for i in 0..eb {
+            let bit = ((extra >> (eb - 1 - i)) & 1).to_u8()
+            m.pos_extra.enc(mut e, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64(), bit)
+        }
+    }
+    m.prev2_bucket = m.prev_bucket
+    m.prev_bucket = bucket
+    m.hist0 = m.hist1
+    m.hist1 = m.hist2
+    m.hist2 = m.hist3
+    m.hist3 = bucket
+    if m.hist_n < 4 {
+        m.hist_n += 1
+    }
+    // ID
+    e.cat = 2
+    let idv = line[m.col_off[2].to_u64()..m.col_off[2].to_u64() + m.col_len[2].to_u64()]
+    enc_id_field(mut m, idv)
+    // REF / ALT
+    let ref = line[m.col_off[3].to_u64()..m.col_off[3].to_u64() + m.col_len[3].to_u64()]
+    let altv = line[m.col_off[4].to_u64()..m.col_off[4].to_u64() + m.col_len[4].to_u64()]
+    split_byte(altv, ',', mut m.alt_off, mut m.alt_len)
+    let n_alts = m.alt_off.len()
+    m.cur_ref_len = ref.len()
+    m.cur_alt_len = altv.len()
+    m.cur_alt_buf.clear()
+    m.cur_alt_buf.push_bytes(altv)
+    m.ref_buf.clear()
+    m.ref_buf.push_bytes(ref)
+    m.alt_blob.clear()
+    for i in 0..n_alts {
+        let o = m.alt_off[i].to_u64()
+        let l = m.alt_len[i].to_u64()
+        m.alt_off[i] = m.alt_blob.len().to_u32()
+        m.alt_blob.push_bytes(altv[o..o + l])
+    }
+    let is_snp = ref.len() == 1 && n_alts == 1 && m.alt_len[0] == 1 && base_code(ref[0]) < 4 && base_code(altv[0]) < 4
+    e.cat = 27
+    let cls_val: u32 = if is_snp { 0 } else { 1 }
+    m.cls.enc(mut e, recip, ((m.prev_cls * 2 + m.prev2_cls) * 8 + std.num.min(m.prev_bucket, 7)).to_u64(), cls_val)
+    m.prev2_cls = m.prev_cls
+    m.prev_cls = cls_val
+    // INFO pattern + early Regions values
+    m.cur_conf = 0
+    m.cur_reg = 0
+    let infov = line[m.col_off[7].to_u64()..m.col_off[7].to_u64() + m.col_len[7].to_u64()]
+    split_byte(infov, ';', mut m.item_off, mut m.item_len)
+    m.pat_buf.clear()
+    for i in 0..m.item_off.len() {
+        if i > 0 {
+            m.pat_buf.push_byte(';')
+        }
+        let o = m.item_off[i].to_u64()
+        let l = m.item_len[i].to_u64()
+        let item = infov[o..o + l]
+        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
+        if eq < item.len() {
+            m.pat_buf.push_bytes(item[0..eq])
+            m.pat_buf.push_byte('=')
+        } else {
+            m.pat_buf.push_bytes(item)
+        }
+    }
+    e.cat = 7
+    let pid = col_dict_enc(mut m.info_pat, mut e, mut m.sm, recip, std.num.min(m.prev_pat, 3).to_u64(), m.pat_buf.view_of())
+    m.prev_pat = pid
+    for i in 0..m.item_off.len() {
+        let o = m.item_off[i].to_u64()
+        let l = m.item_len[i].to_u64()
+        let item = infov[o..o + l]
+        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
+        if eq < item.len() {
+            let key = item[0..eq]
+            let val = item[eq + 1..item.len()]
+            let cid = info_col_id(mut m, key)
+            let strat = m.info_strat[cid.to_u64()]
+            if strat == STRAT_REGIONS {
+                e.cat = 9
+                m.cur_conf = if contains_bytes(val, b"CONF") { 1 } else { 0 }
+                let ctx = (((m.info_cols[cid].prev & 127) * 2 + (if is_snp { 1 } else { 0 })) * 8 + std.num.min(m.prev_bucket, 7)).to_u64()
+                let rid = col_dict_enc(mut m.info_cols[cid], mut e, mut m.sm, recip, ctx, val)
+                m.cur_reg = rid
+            }
+        }
+    }
+    if is_snp {
+        e.cat = 3
+        let rb = base_code(ref[0])
+        let ab = base_code(altv[0])
+        m.refbase.enc(mut e, recip, 0, rb.to_u32())
+        m.altbase.enc(mut e, recip, rb.to_u64(), ab.to_u32())
+    } else {
+        let long_allele = ref.len() > LONG_ALLELE || altv.len() > LONG_ALLELE
+        if long_allele {
+            e.cat = 29
+            m.long_allele.enc(mut e, recip, 0, 1)
+            enc_len_bucket(mut m, mut e, recip, ref.len())
+            enc_len_bucket(mut m, mut e, recip, altv.len())
+            if m.ref_side_id == NO_ID {
+                m.ref_side_id = m.sides.get_or_add(b"ref")
+            }
+            if m.alt_side_id == NO_ID {
+                m.alt_side_id = m.sides.get_or_add(b"alt")
+            }
+            m.sides.append(m.ref_side_id, ref)
+            m.sides.append(m.alt_side_id, altv)
+        } else {
+            m.long_allele.enc(mut e, recip, 0, 0)
+            e.cat = 28
+            if n_alts < 15 {
+                m.nalt.enc(mut e, recip, 0, n_alts.to_u32())
+            } else {
+                m.nalt.enc(mut e, recip, 0, 15)
+                e.encode_raw_bits(n_alts, 32)
+            }
+            if n_alts == 1 {
+                let rl = ref.len()
+                let al = m.alt_len[0].to_u64()
+                let long_allele2 = rl >= 65535 || al >= 65535
+                m.tmp_buf.clear()
+                if long_allele2 {
+                    m.tmp_buf.push_u16_le(65535u16)
+                    m.tmp_buf.push_u16_le(65535u16)
+                } else {
+                    m.tmp_buf.push_u16_le(rl.to_u16())
+                    m.tmp_buf.push_u16_le(al.to_u16())
+                }
+                e.cat = 23
+                col_dict_enc(mut m.pair_col, mut e, mut m.sm, recip, (m.cur_reg & 31).to_u64(), m.tmp_buf.view_of())
+                e.cat = 24
+                if long_allele2 {
+                    enc_len_tree(mut m.rlen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, rl)
+                    enc_len_tree(mut m.alen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, al)
+                }
+                let alt = m.alt_blob.view_of()[0..al]
+                let p = common_prefix(ref, alt)
+                let s = common_suffix(ref, alt, p)
+                enc_len_tree(mut m.plen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, p)
+                enc_len_tree(mut m.slen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, s)
+                e.cat = 25
+                enc_bases(mut m.indel_base, mut e, recip, ref, false, 0)
+                e.cat = 26
+                enc_bases(mut m.indel_base, mut e, recip, alt[p..alt.len() - s], true, prefix_seed(ref, p))
+            } else {
+                e.cat = 24
+                enc_len_tree(mut m.rlen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, ref.len())
+                for i in 0..n_alts {
+                    enc_len_tree(mut m.alen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, m.alt_len[i].to_u64())
+                }
+                e.cat = 25
+                enc_bases(mut m.indel_base, mut e, recip, ref, false, 0)
+                for i in 0..n_alts {
+                    let o = m.alt_off[i].to_u64()
+                    let l = m.alt_len[i].to_u64()
+                    let alt = m.alt_blob.view_of()[o..o + l]
+                    let p = common_prefix(ref, alt)
+                    let s = common_suffix(ref, alt, p)
+                    e.cat = 24
+                    enc_len_tree(mut m.plen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, p)
+                    enc_len_tree(mut m.slen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, s)
+                    e.cat = 26
+                    enc_bases(mut m.indel_base, mut e, recip, alt[p..alt.len() - s], true, prefix_seed(ref, p))
+                }
+            }
+        }
+    }
+    // QUAL / FILTER
+    e.cat = 5
+    let qualv = line[m.col_off[5].to_u64()..m.col_off[5].to_u64() + m.col_len[5].to_u64()]
+    col_dict_enc(mut m.qual_col, mut e, mut m.sm, recip, 0, qualv)
+    e.cat = 6
+    let filtv = line[m.col_off[6].to_u64()..m.col_off[6].to_u64() + m.col_len[6].to_u64()]
+    col_dict_enc(mut m.filt_col, mut e, mut m.sm, recip, 0, filtv)
+    // INFO values (Regions already encoded early)
+    m.cluster_cur_buf.clear()
+    m.cluster_cur_off.clear()
+    m.cluster_cur_len.clear()
+    for i in 0..m.item_off.len() {
+        let o = m.item_off[i].to_u64()
+        let l = m.item_len[i].to_u64()
+        let item = infov[o..o + l]
+        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
+        if eq < item.len() {
+            let key = item[0..eq]
+            let val = item[eq + 1..item.len()]
+            let cid = info_col_id(mut m, key)
+            let strat = m.info_strat[cid.to_u64()]
+            if strat == STRAT_REGIONS {
+            } else if strat == STRAT_BS {
+                e.cat = 8
+                enc_bs(mut m.info_cols[cid], mut e, mut m.sm, recip, val, pos, is_snp)?
+            } else if strat == STRAT_END {
+                e.cat = 30
+                let pred = pos + m.cur_ref_len.to_i64() - 1
+                enc_info_int_derived(mut m, mut e, recip, cid, key, val, pred, 0, true)
+            } else if strat == STRAT_SVLEN {
+                e.cat = 31
+                let pred = m.cur_alt_len.to_i64() - m.cur_ref_len.to_i64()
+                enc_info_int_derived(mut m, mut e, recip, cid, key, val, pred, 1, false)
+            } else if strat == STRAT_ANN {
+                e.cat = 32
+                enc_info_ann(mut m, mut e, recip, val, altv, ref)
+            } else if strat == STRAT_RNAMES {
+                e.cat = 33
+                enc_info_rnames(mut m, mut e, recip, val)
+            } else if strat == STRAT_CLUSTER {
+                e.cat = 34
+                enc_info_cluster(mut m, val)
+            } else if strat == STRAT_EXACT {
+                e.cat = 35
+                enc_info_exact(mut m, val)
+            } else if strat == STRAT_REFW {
+                e.cat = 36
+                enc_info_refw(mut m, val, pos, m.cur_ref_len)
+            } else {
+                e.cat = 37
+                let sid = info_side_id(mut m, cid, key)
+                enc_side_len(mut m, sid, val)
+            }
+        }
+    }
+    m.prev_conf = m.cur_conf
+    m.prev_reg = m.cur_reg
+    // FORMAT + samples
+    if n_cols >= 9 {
+        let fmtv = line[m.col_off[8].to_u64()..m.col_off[8].to_u64() + m.col_len[8].to_u64()]
+        e.cat = 11
+        let fctx = (((m.cur_reg & 15) * 2 + m.cur_conf) * 64 + (m.prev_fmt & 7) * 8 + (m.prev_fmt2 & 7)).to_u64()
+        let fid = col_dict_enc(mut m.fmt_col, mut e, mut m.sm, recip, fctx, fmtv)
+        m.prev_fmt2 = m.prev_fmt
+        m.prev_fmt = fid
+        split_byte(fmtv, ':', mut m.key_off, mut m.key_len)
+        m.rec_keys.clear()
+        for i in 0..m.key_off.len() {
+            let o = m.key_off[i].to_u64()
+            let l = m.key_len[i].to_u64()
+            let key = fmtv[o..o + l]
+            let kid = add_sample_key(mut m, key)
+            // reject duplicate keys in FORMAT (fallback raw)
+            for j in 0..m.rec_keys.len() {
+                if m.rec_keys[j] == kid {
+                    fail .Invalid { reason: "vcf duplicate format key" }
+                }
+            }
+            m.rec_keys.push(kid)
+        }
+        let n_keys = m.rec_keys.len()
+        // resize pos_of_key
+        while m.pos_of_key.len() < m.key_dict.len() {
+            m.pos_of_key.push(NO_ID)
+        }
+        if m.n_samples > 0 {
+            m.s0_buf.clear()
+            while m.s0_present.len() < m.key_dict.len() {
+                m.s0_present.push(0)
+                m.s0_off.push(0)
+                m.s0_len.push(0)
+            }
+            for k in 0..m.key_dict.len() {
+                m.s0_present[k] = 0
+            }
+            for s in 0..m.n_samples {
+                let sv = line[m.col_off[9 + s].to_u64()..m.col_off[9 + s].to_u64() + m.col_len[9 + s].to_u64()]
+                split_byte(sv, ':', mut m.val_off, mut m.val_len)
+                let nvals = m.val_off.len()
+                let regular = nvals == n_keys
+                e.cat = 12
+                m.sample_regular.enc(mut e, recip, 0, if regular { 1 } else { 0 })
+                if !regular {
+                    if nvals < 255 {
+                        m.sample_nvals.enc(mut e, recip, 0, nvals.to_u32())
+                    } else {
+                        m.sample_nvals.enc(mut e, recip, 0, 255)
+                        e.encode_raw_bits(nvals, 32)
+                    }
+                }
+                for k in 0..m.key_dict.len() {
+                    m.pos_of_key[k] = NO_ID
+                }
+                let lim = std.num.min(nvals, n_keys)
+                for i in 0..lim {
+                    m.pos_of_key[m.rec_keys[i]] = i.to_u32()
+                }
+                let cs = col_sample(s, m.n_samples)
+                let kid_gt_key = m.gt_key
+                let kid_bk_key = m.bk_key
+                let kid_bd_key = m.bd_key
+                let kid_bi_key = m.bi_key
+                let kid_bvt_key = m.bvt_key
+                let kid_blt_key = m.blt_key
+                let kid_qq_key = m.qq_key
+                let gt_pos = if m.gt_key != NO_ID { m.pos_of_key[m.gt_key] } else { NO_ID }
+                let gt_val: [u8] = if gt_pos != NO_ID && gt_pos.to_u64() < nvals {
+                    let o = m.val_off[gt_pos.to_u64()].to_u64()
+                    let l = m.val_len[gt_pos.to_u64()].to_u64()
+                    sv[o..o + l]
+                } else {
+                    b"."
+                }
+                let gt_is_dot: u8 = if gt_val.len() == 1 && gt_val[0] == '.' { 1 } else { 0 }
+                let gt_cls = gt_class(gt_val)
+                let bk_pos = if m.bk_key != NO_ID { m.pos_of_key[m.bk_key] } else { NO_ID }
+                let bk_val: [u8] = if bk_pos != NO_ID && bk_pos.to_u64() < nvals {
+                    let o = m.val_off[bk_pos.to_u64()].to_u64()
+                    let l = m.val_len[bk_pos.to_u64()].to_u64()
+                    sv[o..o + l]
+                } else {
+                    b"."
+                }
+                let bk_cls = bk_class(bk_val)
+                let bd_pos = if m.bd_key != NO_ID { m.pos_of_key[m.bd_key] } else { NO_ID }
+                let bd_val: [u8] = if bd_pos != NO_ID && bd_pos.to_u64() < nvals {
+                    let o = m.val_off[bd_pos.to_u64()].to_u64()
+                    let l = m.val_len[bd_pos.to_u64()].to_u64()
+                    sv[o..o + l]
+                } else {
+                    b"."
+                }
+                let bd_cls = bd_class(bd_val)
+                let bi_pos = if m.bi_key != NO_ID { m.pos_of_key[m.bi_key] } else { NO_ID }
+                let bi_val: [u8] = if bi_pos != NO_ID && bi_pos.to_u64() < nvals {
+                    let o = m.val_off[bi_pos.to_u64()].to_u64()
+                    let l = m.val_len[bi_pos.to_u64()].to_u64()
+                    sv[o..o + l]
+                } else {
+                    b"."
+                }
+                let bi_cls = bi_class(bi_val)
+                if gt_pos != NO_ID && gt_pos.to_u64() < nvals {
+                    let o = m.val_off[gt_pos.to_u64()].to_u64()
+                    let l = m.val_len[gt_pos.to_u64()].to_u64()
+                    if kid_gt_key != NO_ID {
+                        let acls = alt_class(m.ref_buf.view_of(), m.alt_blob.view_of(), m.alt_off, m.alt_len, n_alts)
+                        m.sample_cols[cs][kid_gt_key].aux = acls * 2 + m.cur_conf
+                    }
+                    enc_field(mut m, mut e, s, kid_gt_key, sv[o..o + l], 0, gt_is_dot, 0, 0, 0, gt_val, n_alts, recip)
+                }
+                if bk_pos != NO_ID && bk_pos.to_u64() < nvals {
+                    let o = m.val_off[bk_pos.to_u64()].to_u64()
+                    let l = m.val_len[bk_pos.to_u64()].to_u64()
+                    enc_field(mut m, mut e, s, kid_bk_key, sv[o..o + l], gt_cls, gt_is_dot, 0, 0, 0, gt_val, n_alts, recip)
+                }
+                if bd_pos != NO_ID && bd_pos.to_u64() < nvals {
+                    let o = m.val_off[bd_pos.to_u64()].to_u64()
+                    let l = m.val_len[bd_pos.to_u64()].to_u64()
+                    enc_field(mut m, mut e, s, kid_bd_key, sv[o..o + l], gt_cls, gt_is_dot, 0, bk_cls, 0, gt_val, n_alts, recip)
+                }
+                if bi_pos != NO_ID && bi_pos.to_u64() < nvals {
+                    let o = m.val_off[bi_pos.to_u64()].to_u64()
+                    let l = m.val_len[bi_pos.to_u64()].to_u64()
+                    enc_field(mut m, mut e, s, kid_bi_key, sv[o..o + l], gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)
+                }
+                let bvt_pos = if m.bvt_key != NO_ID { m.pos_of_key[m.bvt_key] } else { NO_ID }
+                if bvt_pos != NO_ID && bvt_pos.to_u64() < nvals {
+                    let o = m.val_off[bvt_pos.to_u64()].to_u64()
+                    let l = m.val_len[bvt_pos.to_u64()].to_u64()
+                    enc_field(mut m, mut e, s, kid_bvt_key, sv[o..o + l], gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)
+                }
+                let blt_pos = if m.blt_key != NO_ID { m.pos_of_key[m.blt_key] } else { NO_ID }
+                if blt_pos != NO_ID && blt_pos.to_u64() < nvals {
+                    let o = m.val_off[blt_pos.to_u64()].to_u64()
+                    let l = m.val_len[blt_pos.to_u64()].to_u64()
+                    enc_field(mut m, mut e, s, kid_blt_key, sv[o..o + l], gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)
+                }
+                let qq_pos = if m.qq_key != NO_ID { m.pos_of_key[m.qq_key] } else { NO_ID }
+                if qq_pos != NO_ID && qq_pos.to_u64() < nvals {
+                    let o = m.val_off[qq_pos.to_u64()].to_u64()
+                    let l = m.val_len[qq_pos.to_u64()].to_u64()
+                    if kid_qq_key != NO_ID {
+                        m.sample_cols[cs][kid_qq_key].aux = m.cur_reg
+                    }
+                    enc_field(mut m, mut e, s, kid_qq_key, sv[o..o + l], gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)
+                }
+                for i in 0..lim {
+                    let kid = m.rec_keys[i]
+                    let kind = m.sample_cols[cs][kid].kind
+                    if kind == KIND_GT || kind == KIND_QQ || kind == KIND_BD || kind == KIND_BK || kind == KIND_BI || kind == KIND_BVT || kind == KIND_BLT {
+                    } else {
+                        let o = m.val_off[i].to_u64()
+                        let l = m.val_len[i].to_u64()
+                        enc_field(mut m, mut e, s, kid, sv[o..o + l], gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)
+                    }
+                }
+                for i in n_keys..nvals {
+                    e.cat = 21
+                    let o = m.val_off[i].to_u64()
+                    let l = m.val_len[i].to_u64()
+                    m.sm.enc(mut e, recip, sv[o..o + l])
+                }
+            }
+        }
+    }
+}
+
+pub fn common_prefix(a: [u8], b: [u8]) -> u64 {
+    let n = std.num.min(a.len(), b.len())
+    let i: u64 = 0
+    while i < n && a[i] == b[i] {
+        i += 1
+    }
+    i
+}
+
+pub fn common_suffix(a: [u8], b: [u8], p: u64) -> u64 {
+    let na = a.len() - p
+    let nb = b.len() - p
+    let n = std.num.min(na, nb)
+    let i: u64 = 0
+    while i < n && a[a.len() - 1 - i] == b[b.len() - 1 - i] {
+        i += 1
+    }
+    i
+}
+
+pub fn prefix_seed(a: [u8], p: u64) -> u32 {
+    let prevb: u8 = 0
+    let prev2b: u8 = 0
+    let prev3b: u8 = 0
+    let prev4b: u8 = 0
+    for i in 0..p {
+        let code = base_code(a[i])
+        if code < 4 {
+            prev4b = prev3b
+            prev3b = prev2b
+            prev2b = prevb
+            prevb = code
+        } else {
+            prev4b = 0
+            prev3b = 0
+            prev2b = 0
+            prevb = 0
+        }
+    }
+    prevb.to_u32() * 64 + prev2b.to_u32() * 16 + prev3b.to_u32() * 4 + prev4b.to_u32()
+}
+
+// ---------- record decode ----------
+
+priv fn dec_bases(mut t: vcf_v4.rans.TreeModel, mut d: vcf_v4.rans.RangeDec, recip: [u32], n: u64, alt_ctx: bool, seed: u32, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    if n > d.budget {
+        fail .Invalid { reason: "vcf base count" }
+    }
+    d.budget -= n
+    let prevb: u8 = ((seed >> 6) & 3).to_u8()
+    let prev2b: u8 = ((seed >> 4) & 3).to_u8()
+    let prev3b: u8 = ((seed >> 2) & 3).to_u8()
+    let prev4b: u8 = (seed & 3).to_u8()
+    for _ in 0..n {
+        let ctx: u32 = (if alt_ctx { 256 } else { 0 }) + prevb.to_u32() * 64 + prev2b.to_u32() * 16 + prev3b.to_u32() * 4 + prev4b.to_u32()
+        let sym = t.dec(mut d, recip, ctx.to_u64())
+        if sym == 4 {
+            let b = d.decode_raw_bits(8).to_u8()
+            out.push_byte(b)
+            prev4b = 0
+            prev3b = 0
+            prev2b = 0
+            prevb = 0
+        } else if sym < 4 {
+            out.push_byte(base_char(sym.to_u8()))
+            prev4b = prev3b
+            prev3b = prev2b
+            prev2b = prevb
+            prevb = sym.to_u8()
+        } else {
+            fail .Invalid { reason: "vcf base code" }
+        }
+    }
+}
+
+priv fn dec_field(mut m: Models, mut d: vcf_v4.rans.RangeDec, s: u64, kid: u32, gt_id: u32, gt_is_dot: u8, bd_id: u32, bk_id: u32, bi_id: u32, gt_val: [u8], n_alts: u64, recip: [u32]) -> u32 fails { vcf_v4.codec.VcfError } {
+    let cs = col_sample(s, m.n_samples)
+    let kind = m.sample_cols[cs][kid].kind
+    m.field_buf.clear()
+    if s == 0 {
+        let id = dec_sample_value(mut m.sample_cols[cs][kid], mut d, mut m.sm, recip, gt_id, gt_is_dot, bd_id, bk_id, bi_id, gt_val, m.ref_buf.view_of(), m.alt_blob.view_of(), m.alt_off, m.alt_len, n_alts, mut m.bi_buf, mut m.part_buf, mut m.field_buf)?
+        while m.s0_present.len() <= kid.to_u64() {
+            m.s0_present.push(0)
+            m.s0_off.push(0)
+            m.s0_len.push(0)
+        }
+        let v = m.field_buf.view_of()
+        m.s0_off[kid] = m.s0_buf.len().to_u32()
+        m.s0_len[kid] = v.len().to_u32()
+        m.s0_buf.push_bytes(v)
+        m.s0_present[kid] = if is_missing_val(kind, v) { 0 } else { 1 }
+        id
+    } else {
+        let can_same = kind != KIND_BI && kind != KIND_BVT && kind != KIND_BLT && kid.to_u64() < m.s0_present.len() && m.s0_present[kid] == 1
+        if can_same {
+            let xctx: u64 = if kind == KIND_GT {
+                let o = m.s0_off[kid].to_u64()
+                let l = m.s0_len[kid].to_u64()
+                gt_class(m.s0_buf.view_of()[o..o + l]).to_u64()
+            } else if kind == KIND_BD {
+                let o = m.s0_off[kid].to_u64()
+                let l = m.s0_len[kid].to_u64()
+                bd_class(m.s0_buf.view_of()[o..o + l]).to_u64()
+            } else {
+                0
+            }
+            let same = m.cross_same[cs][kid].dec(mut d, recip, xctx)
+            if same == 1 {
+                let o = m.s0_off[kid].to_u64()
+                let l = m.s0_len[kid].to_u64()
+                m.field_buf.push_bytes(m.s0_buf.view_of()[o..o + l])
+                return 0
+            }
+        }
+        dec_sample_value(mut m.sample_cols[cs][kid], mut d, mut m.sm, recip, gt_id, gt_is_dot, bd_id, bk_id, bi_id, gt_val, m.ref_buf.view_of(), m.alt_blob.view_of(), m.alt_off, m.alt_len, n_alts, mut m.bi_buf, mut m.part_buf, mut m.field_buf)?
+    }
+}
+
+priv fn dec_record(mut m: Models, mut d: vcf_v4.rans.RangeDec, n_cols: u64, max_out: u64, mut out: std.bytes.Bytes) fails { vcf_v4.codec.VcfError } {
+    if out.len() > max_out {
+        fail .Invalid { reason: "vcf output overrun" }
+    }
+    let recip = m.recip
+    // CHROM
+    let chrom_start = out.len()
+    let same = m.chrom_same.dec(mut d, recip, 0)
+    if same == 0 {
+        if m.prev_chrom == NO_ID || m.prev_chrom.to_u64() >= m.chrom_col.dict.len() {
+            fail .Invalid { reason: "vcf chrom" }
+        }
+        out.push_bytes(m.chrom_col.dict.get(m.prev_chrom))
+    } else {
+        let id = col_dict_dec_into(mut m.chrom_col, mut m.sm, mut d, recip, 0, mut out)?
+        m.prev_chrom = id
+        m.prev_pos = 0
+        m.prev_conf = 0
+        m.prev_reg = 0
+        m.hist0 = 0
+        m.hist1 = 0
+        m.hist2 = 0
+        m.hist3 = 0
+        m.hist_n = 0
+    }
+    m.cur_chrom_buf.clear()
+    m.cur_chrom_buf.push_bytes(out.view_of()[chrom_start..out.len()])
+    out.push_byte('\t')
+    // POS
+    let hsum = m.hist0 + m.hist1 + m.hist2 + m.hist3
+    let hdiv = if m.hist_n == 0 { 1 } else { m.hist_n }
+    let avg = std.num.min(hsum / hdiv, 15)
+    let pctx = ((std.num.min(m.prev_bucket, 7) * 16 + avg) * 2 + m.prev_conf).to_u64()
+    let pctx2 = (std.num.min(m.prev_reg, 131) * 2 + m.prev_cls).to_u64()
+    let bucket = pos_mix_dec(mut m, mut d, pctx, pctx2)
+    if bucket > 64 {
+        fail .Invalid { reason: "vcf pos bucket" }
+    }
+    let u: u64 = if bucket == 0 {
+        0
+    } else if bucket == 1 {
+        1
+    } else {
+        let eb = bucket - 1
+        let extra: u64 = 0
+        for i in 0..eb {
+            let bit = m.pos_extra.dec(mut d, recip, (std.num.min(bucket, 31) * 32 + std.num.min(i, 31)).to_u64()).to_u64()
+            extra = (extra << 1) | bit
+        }
+        (1u64 << (bucket - 1)) + extra
+    }
+    let delta = unzigzag(u)
+    let pos = m.prev_pos + delta
+    m.prev_pos = pos
+    m.prev2_bucket = m.prev_bucket
+    m.prev_bucket = bucket
+    m.hist0 = m.hist1
+    m.hist1 = m.hist2
+    m.hist2 = m.hist3
+    m.hist3 = bucket
+    if m.hist_n < 4 {
+        m.hist_n += 1
+    }
+    out.push_i64(pos)
+    out.push_byte('\t')
+    // ID
+    dec_id_field(mut m, mut out)?
+    out.push_byte('\t')
+    // CLS
+    let cls = m.cls.dec(mut d, recip, ((m.prev_cls * 2 + m.prev2_cls) * 8 + std.num.min(m.prev_bucket, 7)).to_u64())
+    m.prev2_cls = m.prev_cls
+    m.prev_cls = cls
+    let is_snp = cls == 0
+    // INFO pattern + early Regions values
+    m.cur_conf = 0
+    m.cur_reg = 0
+    m.pat_buf.clear()
+    let pid = col_dict_dec_into(mut m.info_pat, mut m.sm, mut d, recip, std.num.min(m.prev_pat, 3).to_u64(), mut m.pat_buf)?
+    m.prev_pat = pid
+    split_byte(m.pat_buf.view_of(), ';', mut m.item_off, mut m.item_len)
+    m.early_buf.clear()
+    m.early_off.clear()
+    m.early_len.clear()
+    for _ in 0..m.item_off.len() {
+        m.early_off.push(0)
+        m.early_len.push(0)
+    }
+    for i in 0..m.item_off.len() {
+        let o = m.item_off[i].to_u64()
+        let l = m.item_len[i].to_u64()
+        let item = m.pat_buf.view_of()[o..o + l]
+        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
+        if eq < item.len() {
+            let key = item[0..eq]
+            let cid = info_col_id(mut m, key)
+            let strat = m.info_strat[cid.to_u64()]
+            if strat == STRAT_REGIONS {
+                let start = m.early_buf.len()
+                let ctx = (((m.info_cols[cid].prev & 127) * 2 + (if is_snp { 1 } else { 0 })) * 8 + std.num.min(m.prev_bucket, 7)).to_u64()
+                let rid = col_dict_dec_into(mut m.info_cols[cid], mut m.sm, mut d, recip, ctx, mut m.early_buf)?
+                m.early_off[i] = start.to_u32()
+                m.early_len[i] = (m.early_buf.len() - start).to_u32()
+                m.cur_conf = if contains_bytes(m.early_buf.view_of()[start..m.early_buf.len()], b"CONF") { 1 } else { 0 }
+                m.cur_reg = rid
+            }
+        }
+    }
+    // REF / ALT
+    let n_alts: u64 = 1
+    if is_snp {
+        let rb = m.refbase.dec(mut d, recip, 0)
+        let ab = m.altbase.dec(mut d, recip, rb.to_u64())
+        m.ref_buf.clear()
+        m.ref_buf.push_byte(base_char(rb.to_u8()))
+        m.alt_blob.clear()
+        m.alt_blob.push_byte(base_char(ab.to_u8()))
+        m.alt_off.clear()
+        m.alt_len.clear()
+        m.alt_off.push(0)
+        m.alt_len.push(1)
+        n_alts = 1
+        out.push_bytes(m.ref_buf.view_of())
+        out.push_byte('\t')
+        out.push_bytes(m.alt_blob.view_of())
+        out.push_byte('\t')
+    } else {
+        let long_bit = m.long_allele.dec(mut d, recip, 0)
+        if long_bit == 1 {
+            let ref_len = dec_len_bucket(mut m, mut d, recip)?
+            let alt_len = dec_len_bucket(mut m, mut d, recip)?
+            if ref_len > max_out || alt_len > max_out {
+                fail .Invalid { reason: "vcf allele length" }
+            }
+            if m.ref_side_id == NO_ID {
+                m.ref_side_id = m.side_dec.find(b"ref") ?? { fail .Invalid { reason: "missing ref side" } }
+            }
+            if m.alt_side_id == NO_ID {
+                m.alt_side_id = m.side_dec.find(b"alt") ?? { fail .Invalid { reason: "missing alt side" } }
+            }
+            m.ref_buf.clear()
+            if !m.side_dec.read_bytes_into(m.ref_side_id, ref_len, mut m.ref_buf) {
+                fail .Invalid { reason: "ref side bytes" }
+            }
+            m.alt_blob.clear()
+            if !m.side_dec.read_bytes_into(m.alt_side_id, alt_len, mut m.alt_blob) {
+                fail .Invalid { reason: "alt side bytes" }
+            }
+            split_byte(m.alt_blob.view_of(), ',', mut m.alt_off, mut m.alt_len)
+            n_alts = m.alt_off.len()
+            if n_alts == 0 {
+                fail .Invalid { reason: "vcf nalt" }
+            }
+            out.push_bytes(m.ref_buf.view_of())
+            out.push_byte('\t')
+            out.push_bytes(m.alt_blob.view_of())
+            out.push_byte('\t')
+        } else {
+            let na = m.nalt.dec(mut d, recip, 0)
+            n_alts = if na == 15 { d.decode_raw_bits(32) } else { na.to_u64() }
+            if n_alts == 0 || n_alts > max_out {
+                fail .Invalid { reason: "vcf nalt" }
+            }
+            if n_alts == 1 {
+                m.tmp_buf.clear()
+                col_dict_dec_into(mut m.pair_col, mut m.sm, mut d, recip, (m.cur_reg & 31).to_u64(), mut m.tmp_buf)?
+                if m.tmp_buf.len() != 4 {
+                    fail .Invalid { reason: "vcf pair" }
+                }
+                let rl16 = m.tmp_buf.view_of()[0].to_u64() | (m.tmp_buf.view_of()[1].to_u64() << 8)
+                let al16 = m.tmp_buf.view_of()[2].to_u64() | (m.tmp_buf.view_of()[3].to_u64() << 8)
+                let ref_len: u64 = if rl16 == 65535 && al16 == 65535 { dec_len_tree(mut m.rlen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)? } else { rl16 }
+                let alt_len: u64 = if rl16 == 65535 && al16 == 65535 { dec_len_tree(mut m.alen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)? } else { al16 }
+                if ref_len > max_out || alt_len > max_out {
+                    fail .Invalid { reason: "vcf allele length" }
+                }
+                let p = dec_len_tree(mut m.plen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
+                let s = dec_len_tree(mut m.slen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
+                if p > ref_len || s > ref_len - p || p + s > alt_len {
+                    fail .Invalid { reason: "vcf allele prefix" }
+                }
+                m.ref_buf.clear()
+                dec_bases(mut m.indel_base, mut d, recip, ref_len, false, 0, mut m.ref_buf)?
+                m.alt_mid.clear()
+                dec_bases(mut m.indel_base, mut d, recip, alt_len - p - s, true, prefix_seed(m.ref_buf.view_of(), p), mut m.alt_mid)?
+                m.alt_blob.clear()
+                m.alt_blob.push_bytes(m.ref_buf.view_of()[0..p])
+                m.alt_blob.push_bytes(m.alt_mid.view_of())
+                m.alt_blob.push_bytes(m.ref_buf.view_of()[ref_len - s..ref_len])
+                m.alt_off.clear()
+                m.alt_len.clear()
+                m.alt_off.push(0)
+                m.alt_len.push(alt_len.to_u32())
+                out.push_bytes(m.ref_buf.view_of())
+                out.push_byte('\t')
+                out.push_bytes(m.alt_blob.view_of())
+                out.push_byte('\t')
+            } else {
+                let ref_len = dec_len_tree(mut m.rlen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
+                if ref_len > max_out {
+                    fail .Invalid { reason: "vcf allele length" }
+                }
+                m.alt_len.clear()
+                for _ in 0..n_alts {
+                    let al = dec_len_tree(mut m.alen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
+                    if al > max_out {
+                        fail .Invalid { reason: "vcf allele length" }
+                    }
+                    m.alt_len.push(al.to_u32())
+                }
+                m.ref_buf.clear()
+                dec_bases(mut m.indel_base, mut d, recip, ref_len, false, 0, mut m.ref_buf)?
+                m.alt_blob.clear()
+                m.alt_off.clear()
+                for i in 0..n_alts {
+                    let al = m.alt_len[i].to_u64()
+                    let p = dec_len_tree(mut m.plen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
+                    let s = dec_len_tree(mut m.slen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
+                    if p > ref_len || s > ref_len - p || p + s > al {
+                        fail .Invalid { reason: "vcf allele prefix" }
+                    }
+                    m.alt_mid.clear()
+                    dec_bases(mut m.indel_base, mut d, recip, al - p - s, true, prefix_seed(m.ref_buf.view_of(), p), mut m.alt_mid)?
+                    m.alt_off.push(m.alt_blob.len().to_u32())
+                    m.alt_blob.push_bytes(m.ref_buf.view_of()[0..p])
+                    m.alt_blob.push_bytes(m.alt_mid.view_of())
+                    m.alt_blob.push_bytes(m.ref_buf.view_of()[ref_len - s..ref_len])
+                }
+                out.push_bytes(m.ref_buf.view_of())
+                out.push_byte('\t')
+                for i in 0..n_alts {
+                    if i > 0 {
+                        out.push_byte(',')
+                    }
+                    let o = m.alt_off[i].to_u64()
+                    let l = m.alt_len[i].to_u64()
+                    out.push_bytes(m.alt_blob.view_of()[o..o + l])
+                }
+                out.push_byte('\t')
+            }
+        }
+    }
+    m.cur_ref_len = m.ref_buf.len()
+    m.cur_alt_buf.clear()
+    if n_alts == 1 {
+        m.cur_alt_buf.push_bytes(m.alt_blob.view_of())
+    } else {
+        for i in 0..n_alts {
+            if i > 0 {
+                m.cur_alt_buf.push_byte(',')
+            }
+            let o = m.alt_off[i].to_u64()
+            let l = m.alt_len[i].to_u64()
+            m.cur_alt_buf.push_bytes(m.alt_blob.view_of()[o..o + l])
+        }
+    }
+    m.cur_alt_len = m.cur_alt_buf.len()
+    // QUAL / FILTER
+    col_dict_dec_into(mut m.qual_col, mut m.sm, mut d, recip, 0, mut out)?
+    out.push_byte('\t')
+    col_dict_dec_into(mut m.filt_col, mut m.sm, mut d, recip, 0, mut out)?
+    out.push_byte('\t')
+    // INFO output (Regions already decoded early)
+    m.cluster_cur_buf.clear()
+    m.cluster_cur_off.clear()
+    m.cluster_cur_len.clear()
+    for i in 0..m.item_off.len() {
+        if i > 0 {
+            out.push_byte(';')
+        }
+        let o = m.item_off[i].to_u64()
+        let l = m.item_len[i].to_u64()
+        let item = m.pat_buf.view_of()[o..o + l]
+        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
+        if eq < item.len() {
+            let key = item[0..eq]
+            out.push_bytes(key)
+            out.push_byte('=')
+            let cid = info_col_id(mut m, key)
+            let strat = m.info_strat[cid.to_u64()]
+            if strat == STRAT_REGIONS {
+                let eo = m.early_off[i].to_u64()
+                let el = m.early_len[i].to_u64()
+                out.push_bytes(m.early_buf.view_of()[eo..eo + el])
+            } else if strat == STRAT_BS {
+                dec_bs(mut m.info_cols[cid], mut d, mut m.sm, recip, pos, is_snp, mut out)?
+            } else if strat == STRAT_END {
+                let pred = pos + m.cur_ref_len.to_i64() - 1
+                dec_info_int_derived(mut m, mut d, recip, cid, key, pred, 0, true, mut out)?
+            } else if strat == STRAT_SVLEN {
+                let pred = m.cur_alt_len.to_i64() - m.cur_ref_len.to_i64()
+                dec_info_int_derived(mut m, mut d, recip, cid, key, pred, 1, false, mut out)?
+            } else if strat == STRAT_ANN {
+                let alt_copy = std.bytes.Bytes.with_capacity(m.cur_alt_buf.len())
+                alt_copy.push_bytes(m.cur_alt_buf.view_of())
+                let ref_copy = std.bytes.Bytes.with_capacity(m.ref_buf.len())
+                ref_copy.push_bytes(m.ref_buf.view_of())
+                dec_info_ann(mut m, mut d, recip, alt_copy.view_of(), ref_copy.view_of(), mut out)?
+            } else if strat == STRAT_RNAMES {
+                dec_info_rnames(mut m, mut d, recip, mut out)?
+            } else if strat == STRAT_CLUSTER {
+                dec_info_cluster(mut m, mut out)?
+            } else if strat == STRAT_EXACT {
+                dec_info_exact(mut m, mut out)?
+            } else if strat == STRAT_REFW {
+                dec_info_refw(mut m, pos, m.cur_ref_len, mut out)?
+            } else {
+                let sid = dec_info_side_id(mut m, cid, key)?
+                dec_side_len(mut m.side_dec, sid, mut out)?
+            }
+        } else {
+            out.push_bytes(item)
+        }
+    }
+    m.prev_conf = m.cur_conf
+    m.prev_reg = m.cur_reg
+    // FORMAT + samples
+    if n_cols >= 9 {
+        out.push_byte('\t')
+        m.fmt_buf.clear()
+        let fctx = (((m.cur_reg & 15) * 2 + m.cur_conf) * 64 + (m.prev_fmt & 7) * 8 + (m.prev_fmt2 & 7)).to_u64()
+        let fid = col_dict_dec_into(mut m.fmt_col, mut m.sm, mut d, recip, fctx, mut m.fmt_buf)?
+        m.prev_fmt2 = m.prev_fmt
+        m.prev_fmt = fid
+        out.push_bytes(m.fmt_buf.view_of())
+        split_byte(m.fmt_buf.view_of(), ':', mut m.key_off, mut m.key_len)
+        m.rec_keys.clear()
+        for i in 0..m.key_off.len() {
+            let o = m.key_off[i].to_u64()
+            let l = m.key_len[i].to_u64()
+            let key = m.fmt_buf.view_of()[o..o + l]
+            let kid = add_sample_key(mut m, key)
+            m.rec_keys.push(kid)
+        }
+        let n_keys = m.rec_keys.len()
+        while m.pos_of_key.len() < m.key_dict.len() {
+            m.pos_of_key.push(NO_ID)
+        }
+        if m.n_samples > 0 {
+            m.s0_buf.clear()
+            while m.s0_present.len() < m.key_dict.len() {
+                m.s0_present.push(0)
+                m.s0_off.push(0)
+                m.s0_len.push(0)
+            }
+            for k in 0..m.key_dict.len() {
+                m.s0_present[k] = 0
+            }
+            for s in 0..m.n_samples {
+                out.push_byte('\t')
+                let regular = m.sample_regular.dec(mut d, recip, 0)
+                let nvals: u64 = if regular == 1 {
+                    n_keys
+                } else {
+                    let l = m.sample_nvals.dec(mut d, recip, 0)
+                    if l == 255 {
+                        d.decode_raw_bits(32)
+                    } else {
+                        l.to_u64()
+                    }
+                }
+                let rem: u64 = if out.len() >= max_out { 0 } else { max_out - out.len() }
+                if nvals > max_out || nvals > rem + 1 {
+                    fail .Invalid { reason: "vcf nvals" }
+                }
+                for k in 0..m.key_dict.len() {
+                    m.pos_of_key[k] = NO_ID
+                }
+                let lim = std.num.min(nvals, n_keys)
+                for i in 0..lim {
+                    m.pos_of_key[m.rec_keys[i]] = i.to_u32()
+                }
+                m.sample_buf.clear()
+                m.gt_buf.clear()
+                while m.sample_off.len() < nvals {
+                    m.sample_off.push(0)
+                    m.sample_len.push(0)
+                }
+                let cs = col_sample(s, m.n_samples)
+                let gt_pos = if m.gt_key != NO_ID { m.pos_of_key[m.gt_key] } else { NO_ID }
+                if gt_pos != NO_ID && gt_pos.to_u64() < nvals {
+                    let kid = m.gt_key
+                    if kid != NO_ID {
+                        let acls = alt_class(m.ref_buf.view_of(), m.alt_blob.view_of(), m.alt_off, m.alt_len, n_alts)
+                        m.sample_cols[cs][kid].aux = acls * 2 + m.cur_conf
+                    }
+                    m.gt_buf.clear()
+                    dec_field(mut m, mut d, s, kid, 0, 1, 0, 0, 0, b".", n_alts, recip)?
+                    m.gt_buf.push_bytes(m.field_buf.view_of())
+                }
+                let gt_val: [u8] = if gt_pos != NO_ID && gt_pos.to_u64() < nvals { m.gt_buf.view_of() } else { b"." }
+                let gt_is_dot: u8 = if gt_val.len() == 1 && gt_val[0] == '.' { 1 } else { 0 }
+                let gt_cls = gt_class(gt_val)
+                let bk_pos = if m.bk_key != NO_ID { m.pos_of_key[m.bk_key] } else { NO_ID }
+                if bk_pos != NO_ID && bk_pos.to_u64() < nvals {
+                    let kid = m.bk_key
+                    let off0 = m.sample_buf.len()
+                    dec_field(mut m, mut d, s, kid, gt_cls, gt_is_dot, 0, 0, 0, gt_val, n_alts, recip)?
+                    m.sample_buf.push_bytes(m.field_buf.view_of())
+                    m.sample_off[bk_pos.to_u64()] = off0.to_u32()
+                    m.sample_len[bk_pos.to_u64()] = (m.sample_buf.len() - off0).to_u32()
+                }
+                let bk_val: [u8] = if bk_pos != NO_ID && bk_pos.to_u64() < nvals {
+                    let o = m.sample_off[bk_pos.to_u64()].to_u64()
+                    let l = m.sample_len[bk_pos.to_u64()].to_u64()
+                    m.sample_buf.view_of()[o..o + l]
+                } else {
+                    b"."
+                }
+                let bk_cls = bk_class(bk_val)
+                let bd_pos = if m.bd_key != NO_ID { m.pos_of_key[m.bd_key] } else { NO_ID }
+                if bd_pos != NO_ID && bd_pos.to_u64() < nvals {
+                    let kid = m.bd_key
+                    let off0 = m.sample_buf.len()
+                    dec_field(mut m, mut d, s, kid, gt_cls, gt_is_dot, 0, bk_cls, 0, gt_val, n_alts, recip)?
+                    m.sample_buf.push_bytes(m.field_buf.view_of())
+                    m.sample_off[bd_pos.to_u64()] = off0.to_u32()
+                    m.sample_len[bd_pos.to_u64()] = (m.sample_buf.len() - off0).to_u32()
+                }
+                let bd_val: [u8] = if bd_pos != NO_ID && bd_pos.to_u64() < nvals {
+                    let o = m.sample_off[bd_pos.to_u64()].to_u64()
+                    let l = m.sample_len[bd_pos.to_u64()].to_u64()
+                    m.sample_buf.view_of()[o..o + l]
+                } else {
+                    b"."
+                }
+                let bd_cls = bd_class(bd_val)
+                let bi_pos = if m.bi_key != NO_ID { m.pos_of_key[m.bi_key] } else { NO_ID }
+                if bi_pos != NO_ID && bi_pos.to_u64() < nvals {
+                    let kid = m.bi_key
+                    let off0 = m.sample_buf.len()
+                    dec_field(mut m, mut d, s, kid, gt_cls, gt_is_dot, bd_cls, bk_cls, 0, gt_val, n_alts, recip)?
+                    m.sample_buf.push_bytes(m.field_buf.view_of())
+                    m.sample_off[bi_pos.to_u64()] = off0.to_u32()
+                    m.sample_len[bi_pos.to_u64()] = (m.sample_buf.len() - off0).to_u32()
+                }
+                let bi_val: [u8] = if bi_pos != NO_ID && bi_pos.to_u64() < nvals {
+                    let o = m.sample_off[bi_pos.to_u64()].to_u64()
+                    let l = m.sample_len[bi_pos.to_u64()].to_u64()
+                    m.sample_buf.view_of()[o..o + l]
+                } else {
+                    b"."
+                }
+                let bi_cls = bi_class(bi_val)
+                let bvt_pos = if m.bvt_key != NO_ID { m.pos_of_key[m.bvt_key] } else { NO_ID }
+                if bvt_pos != NO_ID && bvt_pos.to_u64() < nvals {
+                    let kid = m.bvt_key
+                    let off0 = m.sample_buf.len()
+                    dec_field(mut m, mut d, s, kid, gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)?
+                    m.sample_buf.push_bytes(m.field_buf.view_of())
+                    m.sample_off[bvt_pos.to_u64()] = off0.to_u32()
+                    m.sample_len[bvt_pos.to_u64()] = (m.sample_buf.len() - off0).to_u32()
+                }
+                let blt_pos = if m.blt_key != NO_ID { m.pos_of_key[m.blt_key] } else { NO_ID }
+                if blt_pos != NO_ID && blt_pos.to_u64() < nvals {
+                    let kid = m.blt_key
+                    let off0 = m.sample_buf.len()
+                    dec_field(mut m, mut d, s, kid, gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)?
+                    m.sample_buf.push_bytes(m.field_buf.view_of())
+                    m.sample_off[blt_pos.to_u64()] = off0.to_u32()
+                    m.sample_len[blt_pos.to_u64()] = (m.sample_buf.len() - off0).to_u32()
+                }
+                let qq_pos = if m.qq_key != NO_ID { m.pos_of_key[m.qq_key] } else { NO_ID }
+                if qq_pos != NO_ID && qq_pos.to_u64() < nvals {
+                    let kid = m.qq_key
+                    let off0 = m.sample_buf.len()
+                    if kid != NO_ID {
+                        m.sample_cols[cs][kid].aux = m.cur_reg
+                    }
+                    dec_field(mut m, mut d, s, kid, gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)?
+                    m.sample_buf.push_bytes(m.field_buf.view_of())
+                    m.sample_off[qq_pos.to_u64()] = off0.to_u32()
+                    m.sample_len[qq_pos.to_u64()] = (m.sample_buf.len() - off0).to_u32()
+                }
+                for i in 0..lim {
+                    let kid = m.rec_keys[i]
+                    let kind = m.sample_cols[cs][kid].kind
+                    if kind == KIND_GT || kind == KIND_QQ || kind == KIND_BD || kind == KIND_BK || kind == KIND_BI || kind == KIND_BVT || kind == KIND_BLT {
+                    } else {
+                        let off0 = m.sample_buf.len()
+                        dec_field(mut m, mut d, s, kid, gt_cls, gt_is_dot, bd_cls, bk_cls, bi_cls, gt_val, n_alts, recip)?
+                        m.sample_buf.push_bytes(m.field_buf.view_of())
+                        m.sample_off[i] = off0.to_u32()
+                        m.sample_len[i] = (m.sample_buf.len() - off0).to_u32()
+                    }
+                }
+                for i in n_keys..nvals {
+                    let off0 = m.sample_buf.len()
+                    m.sm.dec_into(mut d, recip, mut m.sample_buf)?
+                    m.sample_off[i] = off0.to_u32()
+                    m.sample_len[i] = (m.sample_buf.len() - off0).to_u32()
+                }
+                for i in 0..nvals {
+                    if i > 0 {
+                        out.push_byte(':')
+                    }
+                    if gt_pos != NO_ID && i == gt_pos.to_u64() {
+                        out.push_bytes(m.gt_buf.view_of())
+                    } else {
+                        let o = m.sample_off[i].to_u64()
+                        let l = m.sample_len[i].to_u64()
+                        out.push_bytes(m.sample_buf.view_of()[o..o + l])
+                    }
+                }
+                if out.len() > max_out {
+                    fail .Invalid { reason: "vcf output overrun" }
+                }
+            }
+        }
+    }
+}
+
+// ---------- block encode / decode ----------
+
+pub fn encode_raw_block(raw: [u8]) -> std.bytes.Bytes needs { vcf_v4.zstd.ZstdC } {
+    let comp = vcf_v4.zstd.compress_bytes(raw, 19)
+    let out = std.bytes.Bytes.with_capacity(16 + comp.len())
+    out.push_bytes(VCF_RAW_MAGIC)
+    out.push_byte(1)
+    if comp.len() > 0 && comp.len() < raw.len() {
+        out.push_byte(1)
+        out.push_u32_le(raw.len().to_u32())
+        out.push_bytes(comp.view_of())
+    } else {
+        out.push_byte(0)
+        out.push_u32_le(raw.len().to_u32())
+        out.push_bytes(raw)
+    }
+    out
+}
+
+pub fn encode_block(raw: [u8], has_header: bool) -> std.bytes.Bytes needs { vcf_v4.zstd.ZstdC } fails { vcf_v4.codec.VcfError } {
+    let m = Models.new(0)
+    encode_block_with(raw, has_header, mut m)?
+}
+
+pub fn encode_block_with(raw: [u8], has_header: bool, mut m: Models) -> std.bytes.Bytes needs { vcf_v4.zstd.ZstdC } fails { vcf_v4.codec.VcfError } {
+    let n = raw.len()
+    if n == 0 {
+        fail .Invalid { reason: "empty vcf block" }
+    }
+    if n > MAX_RAW_LEN {
+        fail .TooLarge
+    }
+    let dummy = Vec.filled<u64>(32, 0)
+    let res = try {
+        encode_vcf1(raw, mut dummy, mut m)?
+    } catch {
+        vcf_v4.codec.VcfError.Unsupported { .. } => std.bytes.Bytes.new(),
+        vcf_v4.codec.VcfError.Invalid { .. } => std.bytes.Bytes.new(),
+        vcf_v4.codec.VcfError.Truncated => std.bytes.Bytes.new(),
+        vcf_v4.codec.VcfError.TooLarge => std.bytes.Bytes.new(),
+        vcf_v4.codec.VcfError.ChecksumMismatch => std.bytes.Bytes.new(),
+        vcf_v4.codec.VcfError.BadMagic => std.bytes.Bytes.new(),
+        vcf_v4.codec.VcfError.BadVersion { .. } => std.bytes.Bytes.new(),
+        vcf_v4.codec.VcfError.BadHeader { .. } => std.bytes.Bytes.new(),
+    }
+    if res.len() > 0 {
+        return res
+    }
+    m = Models.new(0)
+    encode_raw_block(raw)
+}
+
+pub fn encode_block_stats(raw: [u8], has_header: bool, mut cost: Vec<u64>) -> std.bytes.Bytes needs { vcf_v4.zstd.ZstdC } fails { vcf_v4.codec.VcfError } {
+    let m = Models.new(0)
+    encode_vcf1(raw, mut cost, mut m)?
+}
+
+pub fn encode_block_stats_with(raw: [u8], has_header: bool, mut cost: Vec<u64>, mut m: Models) -> std.bytes.Bytes needs { vcf_v4.zstd.ZstdC } fails { vcf_v4.codec.VcfError } {
+    encode_vcf1(raw, mut cost, mut m)?
+}
+
+priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>, mut m: Models) -> std.bytes.Bytes needs { vcf_v4.zstd.ZstdC } fails { vcf_v4.codec.VcfError } {
+    let n = raw.len()
+    // header lines
+    let pos: u64 = 0
+    while pos < n && raw[pos] == '#' {
+        let nl = std.bytes.find_byte(raw, pos, n, '\n')
+        if nl >= n {
+            pos = n
+            break
+        }
+        pos = nl + 1
+    }
+    let header_len = pos
+    let trailing_nl = raw[n - 1] == '\n'
+    // n_cols from first record
+    let n_cols: u64 = if pos < n {
+        let nl = std.bytes.find_byte(raw, pos, n, '\n')
+        let re = if nl < n { nl } else { n }
+        std.bytes.count_byte(raw[pos..re], '\t') + 1
+    } else {
+        0
+    }
+    if n_cols > 65535 {
+        fail .Invalid { reason: "vcf too many columns" }
+    }
+    if pos < n && n_cols < 8 {
+        fail .Invalid { reason: "vcf too few columns" }
+    }
+    let n_samples: u64 = if n_cols >= 10 { n_cols - 9 } else { 0 }
+    if m.n_samples != n_samples {
+        m = Models.new(n_samples)
+    }
+    m.sides.reset()
+    m.uuid_w_acc = 0
+    m.uuid_w_n = 0
+    let enc = vcf_v4.rans.RangeEnc.new()
+    let n_records: u64 = 0
+    let rs = pos
+    while rs < n {
+        let nl = std.bytes.find_byte(raw, rs, n, '\n')
+        let re = if nl < n { nl } else { n }
+        enc_record(mut m, mut enc, raw[rs..re], n_cols)?
+        n_records += 1
+        if nl >= n {
+            break
+        }
+        rs = nl + 1
+    }
+    for i in 0..cost.len() {
+        if i < enc.cost.len() {
+            cost[i] = enc.cost[i]
+        }
+    }
+    let rc = enc.finish()
+    flush_uuid_bits(mut m)
+    m.sides.finish()
+    // header compression
+    let flags: u8 = 0
+    let hdr_comp = std.bytes.Bytes.new()
+    if header_len > 0 {
+        flags |= FLAG_HAS_HEADER
+        let hdr = raw[0..header_len]
+        let z = vcf_v4.zstd.compress_bytes(hdr, 19)
+        if z.len() > 0 && z.len() < hdr.len() {
+            flags |= FLAG_HEADER_ZSTD
+            hdr_comp.push_bytes(z.view_of())
+        } else {
+            hdr_comp.push_bytes(hdr)
+        }
+    }
+    if trailing_nl {
+        flags |= FLAG_TRAILING_NL
+    }
+    let out = std.bytes.Bytes.with_capacity(32 + hdr_comp.len() + rc.len())
+    out.push_bytes(VCF_MAGIC)
+    out.push_byte(VCF_VERSION)
+    out.push_byte(flags)
+    out.push_u16_le(n_cols.to_u16())
+    out.push_u32_le(n_records.to_u32())
+    out.push_u32_le(header_len.to_u32())
+    out.push_u32_le(hdr_comp.len().to_u32())
+    out.push_bytes(hdr_comp.view_of())
+    out.push_u32_le(rc.len().to_u32())
+    out.push_bytes(rc.view_of())
+    out.push_u32_le(m.sides.streams.len().to_u32())
+    for i in 0..m.sides.streams.len() {
+        out.push_u16_le(m.sides.streams[i].name.len().to_u16())
+        out.push_bytes(m.sides.streams[i].name.view_of())
+        out.push_byte(m.sides.streams[i].method)
+        out.push_u64_le(m.sides.streams[i].raw.len())
+        out.push_u64_le(m.sides.streams[i].comp.len())
+        out.push_bytes(m.sides.streams[i].comp.view_of())
+    }
+    out
+}
+
+pub fn decode_block(comp: [u8], raw_len: u64) -> std.bytes.Bytes needs { vcf_v4.zstd.ZstdC } fails { vcf_v4.codec.VcfError } {
+    let m = Models.new(0)
+    decode_block_with(comp, raw_len, mut m)?
+}
+
+pub fn decode_block_with(comp: [u8], raw_len: u64, mut m: Models) -> std.bytes.Bytes needs { vcf_v4.zstd.ZstdC } fails { vcf_v4.codec.VcfError } {
+    if comp.len() < 10 {
+        fail .Truncated
+    }
+    if std.bytes.eq(comp[0..4], VCF_RAW_MAGIC) {
+        let ver = comp[4]
+        if ver != 1 {
+            fail .BadVersion { version: ver }
+        }
+        let method = comp[5]
+        let rl = vcf_v4.codec.read_u32_le(comp, 6).to_u64()
+        if rl != raw_len {
+            fail .Invalid { reason: "vcf raw len" }
+        }
+        m = Models.new(0)
+        if method == 0 {
+            if comp.len() != 10 + rl {
+                fail .Invalid { reason: "vcf raw size" }
+            }
+            let out = std.bytes.Bytes.with_capacity(rl)
+            out.push_bytes(comp[10..10 + rl])
+            return out
+        } else if method == 1 {
+            let out = vcf_v4.zstd.decompress_bytes(comp[10..comp.len()], rl) ?? { fail .Invalid { reason: "vcf raw zstd" } }
+            return out
+        } else {
+            fail .Invalid { reason: "vcf raw method" }
+        }
+    }
+    if !std.bytes.eq(comp[0..4], VCF_MAGIC) {
+        fail .BadMagic
+    }
+    let ver = comp[4]
+    if ver != VCF_VERSION {
+        fail .BadVersion { version: ver }
+    }
+    if comp.len() < 20 {
+        fail .Truncated
+    }
+    let flags = comp[5]
+    let n_cols = vcf_v4.codec.read_u16_le(comp, 6).to_u64()
+    let n_records = vcf_v4.codec.read_u32_le(comp, 8).to_u64()
+    let header_len = vcf_v4.codec.read_u32_le(comp, 12).to_u64()
+    let hdr_comp_len = vcf_v4.codec.read_u32_le(comp, 16).to_u64()
+    if header_len > raw_len {
+        fail .Invalid { reason: "vcf header len" }
+    }
+    if n_records > raw_len {
+        fail .Invalid { reason: "vcf n_records" }
+    }
+    if n_records == 0 {
+        if n_cols != 0 {
+            fail .Invalid { reason: "vcf n_cols" }
+        }
+    } else if n_cols < 8 || n_cols > 9 + raw_len / (2 * n_records) {
+        fail .Invalid { reason: "vcf n_cols" }
+    }
+    let hdr_off: u64 = 20
+    if hdr_off + hdr_comp_len + 4 > comp.len() {
+        fail .Truncated
+    }
+    let rc_len_off = hdr_off + hdr_comp_len
+    let rc_len = vcf_v4.codec.read_u32_le(comp, rc_len_off).to_u64()
+    let rc_off = rc_len_off + 4
+    if rc_off + rc_len + 4 > comp.len() {
+        fail .Truncated
+    }
+    let side_off = rc_off + rc_len
+    let n_side = vcf_v4.codec.read_u32_le(comp, side_off).to_u64()
+    let mut_off = side_off + 4
+    let sd = SideDec.new()
+    for _ in 0..n_side {
+        if mut_off + 2 > comp.len() {
+            fail .Truncated
+        }
+        let nlen = vcf_v4.codec.read_u16_le(comp, mut_off).to_u64()
+        mut_off += 2
+        if mut_off + nlen + 17 > comp.len() {
+            fail .Truncated
+        }
+        let name = comp[mut_off..mut_off + nlen]
+        mut_off += nlen
+        let method = comp[mut_off]
+        mut_off += 1
+        let sraw = vcf_v4.codec.read_u64_le(comp, mut_off)
+        mut_off += 8
+        let scomp = vcf_v4.codec.read_u64_le(comp, mut_off)
+        mut_off += 8
+        if scomp > comp.len() - mut_off {
+            fail .Truncated
+        }
+        let sdata = if method == 0 {
+            if scomp != sraw {
+                fail .Invalid { reason: "side raw len" }
+            }
+            let b = std.bytes.Bytes.with_capacity(sraw)
+            b.push_bytes(comp[mut_off..mut_off + scomp])
+            b
+        } else if method == 1 {
+            vcf_v4.zstd.decompress_bytes(comp[mut_off..mut_off + scomp], sraw) ?? { fail .Invalid { reason: "side zstd" } }
+        } else {
+            fail .Invalid { reason: "side method" }
+        }
+        if !sd.add(name, move sdata) {
+            fail .Invalid { reason: "duplicate side" }
+        }
+        mut_off += scomp
+    }
+    if mut_off != comp.len() {
+        fail .Invalid { reason: "vcf trailing bytes" }
+    }
+    let out = std.bytes.Bytes.with_capacity(raw_len)
+    if (flags & FLAG_HAS_HEADER) != 0 {
+        if header_len == 0 {
+            fail .Invalid { reason: "vcf header len" }
+        }
+        if (flags & FLAG_HEADER_ZSTD) != 0 {
+            let h = vcf_v4.zstd.decompress_bytes(comp[hdr_off..hdr_off + hdr_comp_len], header_len) ?? { fail .Invalid { reason: "vcf header zstd" } }
+            out.push_bytes(h.view_of())
+        } else {
+            if hdr_comp_len != header_len {
+                fail .Invalid { reason: "vcf header size" }
+            }
+            out.push_bytes(comp[hdr_off..hdr_off + hdr_comp_len])
+        }
+    } else if hdr_comp_len != 0 {
+        fail .Invalid { reason: "vcf header unexpected" }
+    }
+    let n_samples: u64 = if n_cols >= 10 { n_cols - 9 } else { 0 }
+    if m.n_samples != n_samples {
+        m = Models.new(n_samples)
+    }
+    m.uuid_r_acc = 0
+    m.uuid_r_n = 0
+    m.side_dec = sd
+    let dec = vcf_v4.rans.RangeDec.init(comp[rc_off..rc_off + rc_len])
+    dec.budget = raw_len
+    let trailing_nl = (flags & FLAG_TRAILING_NL) != 0
+    for i in 0..n_records {
+        dec_record(mut m, mut dec, n_cols, raw_len, mut out)?
+        if out.len() > raw_len {
+            fail .Invalid { reason: "vcf output overrun" }
+        }
+        if i + 1 < n_records || trailing_nl {
+            out.push_byte('\n')
+        }
+    }
+    if !dec.ok() {
+        fail .Invalid { reason: "vcf range overrun" }
+    }
+    if out.len() != raw_len {
+        fail .Invalid { reason: "vcf decoded length mismatch" }
+    }
+    out
+}
+
+pub struct SideInfo {
+    pub name: std.bytes.Bytes,
+    pub raw_len: u64,
+    pub comp_len: u64,
+    pub method: u8,
+}
+
+pub fn block_side_infos(comp: [u8]) -> Vec<SideInfo> {
+    let out = Vec.new()
+    if comp.len() < 20 || !std.bytes.eq(comp[0..4], VCF_MAGIC) {
+        return out
+    }
+    let hdr_comp_len = vcf_v4.codec.read_u32_le(comp, 16).to_u64()
+    let off = 20 + hdr_comp_len
+    if off + 4 > comp.len() {
+        return out
+    }
+    let rc_len = vcf_v4.codec.read_u32_le(comp, off).to_u64()
+    let side_off = off + 4 + rc_len
+    if side_off + 4 > comp.len() {
+        return out
+    }
+    let n_side = vcf_v4.codec.read_u32_le(comp, side_off).to_u64()
+    let p = side_off + 4
+    for _ in 0..n_side {
+        if p + 2 > comp.len() {
+            break
+        }
+        let nlen = vcf_v4.codec.read_u16_le(comp, p).to_u64()
+        p += 2
+        if p + nlen + 17 > comp.len() {
+            break
+        }
+        let nm = std.bytes.Bytes.with_capacity(nlen)
+        nm.push_bytes(comp[p..p + nlen])
+        p += nlen
+        let method = comp[p]
+        p += 1
+        let raw_len = vcf_v4.codec.read_u64_le(comp, p)
+        p += 8
+        let comp_len = vcf_v4.codec.read_u64_le(comp, p)
+        p += 8
+        if comp_len > comp.len() - p {
+            break
+        }
+        out.push(SideInfo { name: nm, raw_len: raw_len, comp_len: comp_len, method: method })
+        p += comp_len
+    }
+    out
+}

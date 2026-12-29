@@ -50,7 +50,7 @@ test "vcf codec roundtrip small" {
         assert std.bytes.eq(out.view_of(), raw.view_of())
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
         assert comp.len() > 0
-        assert std.bytes.eq(comp.view_of()[0..4], b"VCF3")
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF4")
     }
 }
 
@@ -138,7 +138,7 @@ test "vcf2 roundtrip indels multi-sample missing values" {
     provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
         let raw = std.bytes.of_str(sample_vcf_v2())
         let comp = ontzip.vcf.codec.encode_block(raw.view_of(), true)?
-        assert std.bytes.eq(comp.view_of()[0..4], b"VCF3")
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF4")
         let out = ontzip.vcf.codec.decode_block(comp.view_of(), raw.len())?
         assert std.bytes.eq(out.view_of(), raw.view_of())
         let cost = Vec.filled<u64>(48, 0)
@@ -261,7 +261,7 @@ test "vcf3 sv long alleles and structured info roundtrip" {
         v.push_str("\tA\t.\t.\t.\tGT\t0/1\n")
 
         let comp = ontzip.vcf.codec.encode_block(v.view_of(), true)?
-        assert std.bytes.eq(comp.view_of()[0..4], b"VCF3")
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF4")
         assert vcf3_has_side(comp.view_of(), b"ref")
         assert vcf3_has_side(comp.view_of(), b"alt")
         assert vcf3_has_side(comp.view_of(), b"rnames_dict")
@@ -321,6 +321,164 @@ test "vcf3 corruption detection" {
         bad_ver.set(4, 99)
         let bv = ontzip.vcf.codec.decode_block(bad_ver.view_of(), raw.len()) ?? { std.bytes.Bytes.new() }
         assert bv.len() == 0
+    }
+}
+
+test "vcf4 multi-block persistent stream cli roundtrip" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-vcf4") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = std.bytes.Bytes.with_capacity(2_260_000)
+        raw.push_str("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+        let line = std.bytes.of_str("chr1\t100\t.\tA\tG\t.\t.\t.\n")
+        for _ in 0..110_000 {
+            raw.push_bytes(line.view_of())
+        }
+        let vcf_path = std.path.join(td.path(), "multi.vcf")
+        std.sys.Fs.write_atomic(vcf_path, raw.view_of()) catch { _ => { assert false; return } }
+        let enc1 = std.path.join(td.path(), "multi1.ontz")
+        let dec1 = std.path.join(td.path(), "multi1.vcf")
+        let enc4 = std.path.join(td.path(), "multi4.ontz")
+        let dec4 = std.path.join(td.path(), "multi4.vcf")
+        assert ontzip.io.run(["enc", "--codec", "vcf", "--block-size", "204800", "--threads", "1", vcf_path.clone(), enc1.clone()]) == 0
+        assert ontzip.io.run(["dec", "--threads", "1", enc1.clone(), dec1.clone()]) == 0
+        let d1 = std.sys.Fs.read(dec1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(d1.view_of(), raw.view_of())
+        assert ontzip.io.run(["enc", "--codec", "vcf", "--block-size", "204800", "--threads", "4", vcf_path.clone(), enc4.clone()]) == 0
+        assert ontzip.io.run(["dec", "--threads", "4", enc4.clone(), dec4.clone()]) == 0
+        let d4 = std.sys.Fs.read(dec4) catch { _ => { assert false; return } }
+        assert std.bytes.eq(d4.view_of(), raw.view_of())
+        assert ontzip.io.run(["verify", enc4.clone()]) == 0
+        assert ontzip.io.run(["index", "build", enc4.clone(), "--json"]) == 0
+        let rec_path = std.path.join(td.path(), "rec.bin")
+        assert ontzip.io.run(["get-record", enc4.clone(), "50000", rec_path.clone()]) == 0
+        let rec = std.sys.Fs.read(rec_path) catch { _ => { assert false; return } }
+        assert rec.len() > 0
+    }
+}
+
+priv fn repeat_vcf_records(header: bool, line: str, n: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(128 + n * 32)
+    if header {
+        b.push_str("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+    }
+    let l = std.bytes.of_str(line)
+    for _ in 0..n {
+        b.push_bytes(l.view_of())
+    }
+    b
+}
+
+priv fn decode_fails(comp: [u8], raw_len: u64) -> bool needs { ontzip.bam.zstd.ZstdC } {
+    try {
+        let _out = ontzip.vcf.codec.decode_block(comp, raw_len)?
+        false
+    } catch {
+        ontzip.codec.CodecError.Unsupported { .. } => true,
+        ontzip.codec.CodecError.Invalid { .. } => true,
+        ontzip.codec.CodecError.Truncated => true,
+        ontzip.codec.CodecError.TooLarge => true,
+        ontzip.codec.CodecError.ChecksumMismatch => true,
+        ontzip.codec.CodecError.BadMagic => true,
+        ontzip.codec.CodecError.BadVersion { .. } => true,
+        ontzip.codec.CodecError.BadHeader { .. } => true,
+    }
+}
+
+test "vcf4 decodes legacy vcf3 archive payload" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+        let raw = std.bytes.of_str(sample_vcf_v2())
+        let comp = ontzip.vcf.legacy_v3.encode_block(raw.view_of(), true)?
+        assert comp.len() > 0
+        assert std.bytes.eq(comp.view_of()[0..4], b"VCF3")
+        let out = ontzip.vcf.codec.decode_block(comp.view_of(), raw.len())?
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+        let m = ontzip.vcf.codec.Models.new(0)
+        let out2 = ontzip.vcf.codec.decode_block_with(comp.view_of(), raw.len(), mut m)?
+        assert std.bytes.eq(out2.view_of(), raw.view_of())
+    }
+}
+
+test "vcf4 stream model dependency and sparse reset" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+        let l1 = "chr1\t100\t.\tA\tG\t.\t.\t.\n"
+        let l2 = "chr1\t200\t.\tC\tT\t.\t.\t.\n"
+        let l3 = "chr1\t300\t.\tG\tA\t.\t.\t.\n"
+        let l4 = "chr1\t400\t.\tT\tC\t.\t.\t.\n"
+        let dense_n: u64 = ontzip.vcf.codec.STREAM_MIN_RECORDS
+        let d1 = repeat_vcf_records(true, l1, dense_n)
+        let d2 = repeat_vcf_records(false, l2, dense_n)
+        let sp = repeat_vcf_records(false, l3, 2)
+        let d3 = repeat_vcf_records(false, l4, dense_n)
+        let m = ontzip.vcf.codec.Models.new(0)
+        let c1 = ontzip.vcf.codec.encode_block_with(d1.view_of(), true, mut m)?
+        assert std.bytes.eq(c1.view_of()[0..4], b"VCF4")
+        assert (c1.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_SPARSE) == 0
+        assert (c1.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_MODEL) == 0
+        assert m.blocks_done == 1
+        let c2 = ontzip.vcf.codec.encode_block_with(d2.view_of(), false, mut m)?
+        assert (c2.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_SPARSE) == 0
+        assert (c2.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_MODEL) != 0
+        assert m.blocks_done == 2
+        assert ontzip.vcf.codec.is_vcf4_dependent(c2.view_of())
+        assert decode_fails(c2.view_of(), d2.len())
+        let mf = ontzip.vcf.codec.Models.new(0)
+        let fresh_failed = try {
+            let _bad = ontzip.vcf.codec.decode_block_with(c2.view_of(), d2.len(), mut mf)?
+            false
+        } catch {
+            ontzip.codec.CodecError.Unsupported { .. } => true,
+            ontzip.codec.CodecError.Invalid { .. } => true,
+            ontzip.codec.CodecError.Truncated => true,
+            ontzip.codec.CodecError.TooLarge => true,
+            ontzip.codec.CodecError.ChecksumMismatch => true,
+            ontzip.codec.CodecError.BadMagic => true,
+            ontzip.codec.CodecError.BadVersion { .. } => true,
+            ontzip.codec.CodecError.BadHeader { .. } => true,
+        }
+        assert fresh_failed
+        let m3 = ontzip.vcf.codec.Models.new(0)
+        let o1 = ontzip.vcf.codec.decode_block_with(c1.view_of(), d1.len(), mut m3)?
+        let o2 = ontzip.vcf.codec.decode_block_with(c2.view_of(), d2.len(), mut m3)?
+        assert std.bytes.eq(o1.view_of(), d1.view_of())
+        assert std.bytes.eq(o2.view_of(), d2.view_of())
+        assert m3.blocks_done == 2
+        let cs = ontzip.vcf.codec.encode_block_with(sp.view_of(), false, mut m)?
+        assert (cs.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_SPARSE) != 0
+        assert (cs.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_MODEL) == 0
+        assert m.blocks_done == 0
+        let os = ontzip.vcf.codec.decode_block_with(cs.view_of(), sp.len(), mut m3)?
+        assert std.bytes.eq(os.view_of(), sp.view_of())
+        assert m3.blocks_done == 0
+        let c3 = ontzip.vcf.codec.encode_block_with(d3.view_of(), false, mut m)?
+        assert (c3.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_SPARSE) == 0
+        assert (c3.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_MODEL) == 0
+        assert m.blocks_done == 1
+        let o3 = ontzip.vcf.codec.decode_block(c3.view_of(), d3.len())?
+        assert std.bytes.eq(o3.view_of(), d3.view_of())
+        let m4 = ontzip.vcf.codec.Models.new(0)
+        let r1 = ontzip.vcf.codec.decode_block_with(c1.view_of(), d1.len(), mut m4)?
+        let r2 = ontzip.vcf.codec.decode_block_with(c2.view_of(), d2.len(), mut m4)?
+        let rs = ontzip.vcf.codec.decode_block_with(cs.view_of(), sp.len(), mut m4)?
+        let r3 = ontzip.vcf.codec.decode_block_with(c3.view_of(), d3.len(), mut m4)?
+        assert std.bytes.eq(r1.view_of(), d1.view_of())
+        assert std.bytes.eq(r2.view_of(), d2.view_of())
+        assert std.bytes.eq(rs.view_of(), sp.view_of())
+        assert std.bytes.eq(r3.view_of(), d3.view_of())
+        assert m4.blocks_done == 1
+        let sparse_n = dense_n - 1
+        let b_sparse = repeat_vcf_records(false, l1, sparse_n)
+        let m5 = ontzip.vcf.codec.Models.new(0)
+        let cb = ontzip.vcf.codec.encode_block_with(b_sparse.view_of(), false, mut m5)?
+        assert (cb.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_SPARSE) != 0
+        assert m5.blocks_done == 0
+        let b_dense = repeat_vcf_records(false, l2, dense_n)
+        let m6 = ontzip.vcf.codec.Models.new(0)
+        let cd = ontzip.vcf.codec.encode_block_with(b_dense.view_of(), false, mut m6)?
+        assert (cd.view_of()[5] & ontzip.vcf.codec.FLAG_STREAM_SPARSE) == 0
+        assert m6.blocks_done == 1
+        let od = ontzip.vcf.codec.decode_block(cd.view_of(), b_dense.len())?
+        assert std.bytes.eq(od.view_of(), b_dense.view_of())
     }
 }
 

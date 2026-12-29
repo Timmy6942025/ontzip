@@ -89,7 +89,8 @@ covered by its codec test suite).
 | VCF (6) | `VCF1` | 1 | `387ca2e` 2026-12-27 | **legacy decode-only** | current | `vcf1` | VCF1 columnar adaptive range coder payload |
 | VCF (6) | `VCF1` | 1 | `69cc5cf` 2026-12-28 | **legacy decode-only** | current | `vcf2` | VCF2 payload; same magic/version as VCF1, incompatible layout; decoder tries VCF2 then VCF1 |
 | VCF (6) | `VCFR` | 1 | `387ca2e` 2026-12-27 | current | current | `vcfr` | zstd raw fallback |
-| VCF (6) | `VCF3` | 1 | `4c1dd42` 2026-12-28 | current | current | `vcf3` | columnar adaptive range coder + named zstd/raw side streams |
+| VCF (6) | `VCF3` | 1 | `4c1dd42` 2026-12-28 | **legacy decode-only** | current | `vcf3` | columnar adaptive range coder + named zstd/raw side streams (Wave 6C decode-only) |
+| VCF (6) | `VCF4` | 1 | `wave6c` 2026-12-29 | current | current | `vcf4` | columnar adaptive range coder, 8 persistent stream models, sparse-block reset, logistic QQ/POS mixers |
 | BED (10) | `BEDZ` | 1 | `69cc5cf` 2026-12-28 | **legacy decode-only** | current | `bedz1`, `bedz1_18` | BEDZ v1 columnar interval codec (BED6/BED18 fixtures) |
 | BED (10) | `BEDZ` | 2 | `4c1dd42` 2026-12-28 | current | current | `bedz2` | BEDZ v2 rich models + derived rules |
 | CRAM (11) | `CRAM` | 3 | `a50160a` 2026-12-28 | current | current | `cram3` | CRAM v3.1 stream; requires `--ref`; decodes to SAM; no CRAM v1/v2 payload ever shipped |
@@ -118,7 +119,8 @@ covered by its codec test suite).
   FQZ9 v1 is the default current writer; FQZ9 v2 is the opt-in chunked/random-access writer.
 - **VCF1/VCF2 (codec 6)** share magic `VCF1` version 1 but have incompatible payload layouts.
   The current decoder tries the VCF2 decoder first and falls back to the VCF1 decoder. Both are
-  decode-only; VCF3 (`VCF3` v1) is the current writer and `VCFR` v1 is the fallback.
+  decode-only; VCF4 (`VCF4` v1) is the current writer, VCF3 (`VCF3` v1) is decode-only legacy
+  (Wave 6C), and `VCFR` v1 is the fallback.
 - **BEDZ v1/v2 (codec 10)** share magic `BEDZ` and distinguish by version byte 1/2. BEDZ v1 is
   decode-only; BEDZ v2 is current.
 - **BAMZ v2/v3/v4/v5 (codec 7)** share magic `BAMZ` and distinguish by version byte 2/3/4/5.
@@ -170,7 +172,7 @@ python3 tools/legacy_conformance.py
 blood test tests/legacy_compat_tests.blood
 ```
 
-The manifest currently lists 48 fixtures (13 legacy decode-only, 35 current). The
+The manifest currently lists 49 fixtures (14 legacy decode-only, 35 current). The
 conformance runner reads `tests/fixtures/legacy/manifest.json`, checks every fixture's
 container and raw SHA-256, decodes at 1 and 4 threads (passing `--ref` when required), checks
 `info` payload magic/version (or SF metadata), runs `verify`, and checks the registry
@@ -182,7 +184,10 @@ Final-build verification (2026-12-29, final integrated Wave 5 main `718cb91`, `b
 10,209,715 B sha256 `dedfa4da…`; re-run in Wave 5 H2c; also verified on pre-5G build `2112a80`
 `0cbad2c8…` and Wave 5G build `2ed84946…`): `python3 tools/legacy_conformance.py` passes
 **48/48** (13 legacy, 35 current); `blood test tests/legacy_compat_tests.blood` passes 2/2.
-The final-build benchmark provenance table is in
+Wave 6C (2026-12-29) moves VCF3 to legacy decode-only and adds `VCF4` current with golden
+fixture `vcf4.ontz`; on the integrated Wave 6 build `python3 tools/legacy_conformance.py --bin
+build/ontzip` passes **49/49** (14 legacy, 35 current) and `tests/legacy_compat_tests.blood`
+passes 2/2. The final-build benchmark provenance table is in
 [BENCHMARKS.md](BENCHMARKS.md#final-build-provenance).
 
 ## Adding a new payload format or version

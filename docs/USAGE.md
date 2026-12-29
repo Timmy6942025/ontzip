@@ -1,6 +1,6 @@
 # ONTZ Usage
 
-Status: CLI reference for the Wave 5G+5F+5C ONTZ v1 implementation (2026-12-29; includes Wave
+Status: CLI reference for the Wave 6C VCF4 + Wave 5G+5F+5C ONTZ v1 implementation (2026-12-29; includes Wave
 2D2 FQZ6 superseded by Wave 2G3 FQZ9, Wave 2F FAST5/SLOW5, Wave 2G1 VCF3/CRAM v2/BEDZ v2,
 Wave 2G2 platform v2 + ONTC corpus layer, Wave 4B random access for FQZ9/FAST5/SLOW5, Wave 4C
 bounded peak RSS, Wave 4A compatibility policy + legacy decode paths, Wave 5G audit
@@ -21,7 +21,7 @@ codec outputs identical to the pre-5F build `2112a80`
 `pod5-to-ontr`, `table enc|dec`, and `--help` work; STORE, DELTA, SIGNAL (SEDG,
 SCM1, SCM2, SCM3, SLVL, SFSH, SDW1, SFST, legacy SKAL), FASTQ (FQZ1, FQZ4 v1/v2, FQZ3, FQZ5
 `fastq-cons`/`fqz5`, FQZ9 `fastq-nn`/`fqz9`, FQZR `--ref`, legacy FQZ2/FQZ6 decode-only), BAM (BAMZ v1 `bam`, BAMZ v5 `bam2`; legacy v2/v3/v4 decode-only), native
-CRAM v3.1 v2 (`cram`), VCF (VCF3, `VCF3` magic + `VCFR` fallback; legacy VCF1/VCF2 decode-only), BED (BEDZ v2, plain or
+CRAM v3.1 v2 (`cram`), VCF (VCF4, `VCF4` magic + `VCFR` fallback; legacy VCF3/VCF2/VCF1 decode-only), BED (BEDZ v2, plain or
 gzip/BGZF input; legacy v1 decode-only), native POD5 (P5MD/P5SG/P5FB), FAST5 (F5Z2/F5Z3), SLOW5/BLOW5 (B5Z2/B5Z3), and Parquet
 table (PQTZ) codecs work end-to-end. Final-build benchmark provenance (codec outputs verified
 on `2112a80`, unchanged on Wave 5G) and the re-run table are in
@@ -166,7 +166,7 @@ ontzip --help | -h | help
 | Option | Values | Default | Meaning |
 |---|---|---|---|
 | `--profile` | `fast`, `balanced`, `max`, `archive` | none (legacy defaults) | Selects a codec/mode/block-size plan per detected input format (4×6 matrix; BED handled by `resolve`). `archive` = `max` + post-encode verification + sidecar record index. Without `--profile`, `enc` keeps legacy defaults: codec `auto`, signal mode `fast`, 8 MiB blocks. CRAM is explicit-only (`--codec cram --ref`); profiles never select it. See [PLATFORM.md](PLATFORM.md). |
-| `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-sf`/`sf`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `fastq-nn`/`fqz9`, `bam`, `bam2`, `cram`, `vcf`, `bed`, `pod5`, `fast5`, `fast5-sf`, `slow5`, `slow5-sf`, `blow5`, `blow5-sf`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, POD5 → native pod5, BAM/BGZF → BAMZ, CRAM → decode-only error, VCF → VCF3, BED/BED.gz/BGZF → BEDZ v2, FAST5 → FAST5, SLOW5/BLOW5 → SLOW5, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM3` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = alias for max mode (`SEDG` < 24 MiB / `SCM3` >= 24 MiB; `SCM1` remains decodable but is not emitted by the CLI), `signal-scm2` = `SCM2`, `signal-scm3` = `SCM3` (per-block context granularity), `signal-sf` = SF neural signal codec (codec ID 13; ONTR or POD5 file input; requires `--model` for encode/bench; model embedded in the bitstream so decode needs no `--model`). `signal-kalman`/`signal-max` are accepted aliases for the same max mode. `fastq-cons`/`fqz5` = FQZ5 high-coverage overlap/consensus codec. `fastq-nn`/`fqz9` = FQZ9 neural-quality FASTQ codec (container codec ID 12, format ID 2, payload magic `FQZ9`; whole-file archive wrapped in STORE chunks; v1 archives decode sequentially; v2 chunked archives via `--random-access`/`--chunk-bases`/`--index` support record/range access; default built-in gm model or `--model <model.bin>`; `--threads` 1..4; decode needs no model file; FQZ6 archives decode (decode-only; embedded model). `bam` = BAMZ v1 (rANS fast path, optional `--ref`), `bam2` = BAMZ v5 (640×2 learned quality model v5 + LZMA global AUX + reference-aligned soft clips + v5 columnar META/NAMES/CIGAR/SEQ, B4 container, max compression, optional `--ref`; payload version 5 current, legacy v4/v3/v2 blocks decode (decode-only)), `cram` = native CRAM v3.1 v2 stream (BAM file path + `--ref` required; codec ID 11, format ID 9; blocks store raw CRAM chunks; sequential; level 6 default, level 9 optional via native API; dynamic-Huffman gzip; MD/NM regenerated on decode), `vcf` = VCF3 (`VCF3` magic + `VCFR` fallback; legacy VCF1/VCF2 payloads decode (decode-only)), `bed` = BEDZ v2 (BED3–BED18; plain or gzip/BGZF input; codec ID 10, format ID 8; legacy BEDZ v1 decodes (decode-only)), `pod5` = native POD5 container (SCM3 signal), `fast5`/`fast5-sf` = native FAST5 whole-file codec (codec ID 8, format ID 10; F5Z2 default, F5Z3 with `--model`; blocks are STORE chunks of the inner stream; `.oidx` read index enables `get-record`/`get-read` returning raw Signal bytes), `slow5`/`slow5-sf`/`blow5`/`blow5-sf` = native SLOW5/BLOW5 whole-file codec (codec ID 9, format ID 11; B5Z2 default, B5Z3 with `--model`; blocks are STORE chunks of the inner stream; `.oidx` read index enables `get-record`/`get-read` returning original record bytes). All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
+| `--codec` | `auto`, `signal`, `signal-fast`, `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`, `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-sf`/`sf`, `signal-kalman`/`signal-max`, `fastq`, `fastq-cons`/`fqz5`, `fastq-nn`/`fqz9`, `bam`, `bam2`, `cram`, `vcf`, `bed`, `pod5`, `fast5`, `fast5-sf`, `slow5`, `slow5-sf`, `blow5`, `blow5-sf`, `store`, `delta` | `auto` | Codec selection. `auto` detects `"ONTR"` magic → SIGNAL (default mode `fast` = dwell), 4-line FASTQ → FASTQ, POD5 → native pod5, BAM/BGZF → BAMZ, CRAM → decode-only error, VCF → VCF4, BED/BED.gz/BGZF → BEDZ v2, FAST5 → FAST5, SLOW5/BLOW5 → SLOW5, then DELTA, then STORE, picking the smaller result per block. `signal` = max compression (`SEDG` for blocks < 24 MiB; `SCM3` for blocks >= 24 MiB), `signal-fast` = dwell (fast decode, `SDW1`), `signal-rice` = Golomb-Rice (`SFST`), `signal-levels` = 540-context rANS (`SLVL`), `signal-speed` = SFSH rANS compact (fast decode, `SFSH` mode 4), `signal-speed-rice` = SFSH Rice (fastest encode/decode, `SFSH` mode 5), `signal-edge` = explicit `SEDG`, `signal-scm` = alias for max mode (`SEDG` < 24 MiB / `SCM3` >= 24 MiB; `SCM1` remains decodable but is not emitted by the CLI), `signal-scm2` = `SCM2`, `signal-scm3` = `SCM3` (per-block context granularity), `signal-sf` = SF neural signal codec (codec ID 13; ONTR or POD5 file input; requires `--model` for encode/bench; model embedded in the bitstream so decode needs no `--model`). `signal-kalman`/`signal-max` are accepted aliases for the same max mode. `fastq-cons`/`fqz5` = FQZ5 high-coverage overlap/consensus codec. `fastq-nn`/`fqz9` = FQZ9 neural-quality FASTQ codec (container codec ID 12, format ID 2, payload magic `FQZ9`; whole-file archive wrapped in STORE chunks; v1 archives decode sequentially; v2 chunked archives via `--random-access`/`--chunk-bases`/`--index` support record/range access; default built-in gm model or `--model <model.bin>`; `--threads` 1..4; decode needs no model file; FQZ6 archives decode (decode-only; embedded model). `bam` = BAMZ v1 (rANS fast path, optional `--ref`), `bam2` = BAMZ v5 (640×2 learned quality model v5 + LZMA global AUX + reference-aligned soft clips + v5 columnar META/NAMES/CIGAR/SEQ, B4 container, max compression, optional `--ref`; payload version 5 current, legacy v4/v3/v2 blocks decode (decode-only)), `cram` = native CRAM v3.1 v2 stream (BAM file path + `--ref` required; codec ID 11, format ID 9; blocks store raw CRAM chunks; sequential; level 6 default, level 9 optional via native API; dynamic-Huffman gzip; MD/NM regenerated on decode), `vcf` = VCF4 (`VCF4` magic, 8 persistent stream models with sparse-block reset + `VCFR` fallback; legacy VCF3/VCF2/VCF1 payloads decode (decode-only)), `bed` = BEDZ v2 (BED3–BED18; plain or gzip/BGZF input; codec ID 10, format ID 8; legacy BEDZ v1 decodes (decode-only)), `pod5` = native POD5 container (SCM3 signal), `fast5`/`fast5-sf` = native FAST5 whole-file codec (codec ID 8, format ID 10; F5Z2 default, F5Z3 with `--model`; blocks are STORE chunks of the inner stream; `.oidx` read index enables `get-record`/`get-read` returning raw Signal bytes), `slow5`/`slow5-sf`/`blow5`/`blow5-sf` = native SLOW5/BLOW5 whole-file codec (codec ID 9, format ID 11; B5Z2 default, B5Z3 with `--model`; blocks are STORE chunks of the inner stream; `.oidx` read index enables `get-record`/`get-read` returning original record bytes). All signal aliases write container/block codec ID `SIGNAL=1`; `dec` auto-detects the payload mode. |
 
 | `--model` | path (`enc`, `bench`, `dec`, `info`) | built-in gm model for `fastq-nn`; none for `signal-sf`/`fast5-sf`/`slow5-sf` | For `--codec fastq-nn`: FQZ9 int8 model file (`models/gm_fast2_dim2n_h192_all.bin`, `models/zymo_fast2_dim2n_h192_all.bin`, `models/16s_fast2x2_h192_all.bin`; FQZ8 fast2 FQ8M models also load); rejected with exit 2 for other codecs except `signal-sf`, `fast5-sf`, and `slow5-sf`/`blow5-sf`. For `--codec signal-sf`: SF neural model file (`.sfm`) required for encode/bench, ignored by decode (the model is embedded in the bitstream) and accepted for symmetry on `dec`/`info`; bundled models `src/signal/sf/models/{model_fast64,model_plasmid_qat384,model_plasmid_v3,model_ss_128,model_chrom_128}.sfm`. For `--codec fast5-sf`/`slow5-sf`/`blow5-sf`: SF model file required for encode/bench and embedded in the F5Z3/B5Z3 stream; decode reads the embedded model and needs no `--model`. |
 | `--sf-lr` | float 0..1 (`enc`, `bench`) | `0` | SF adaptive bias learning rate, stored in the bitstream as `lr_x100000` (e.g. `0.01` → 1000). |
@@ -213,10 +213,12 @@ Notes:
   decompressed and `dec` emits plain BED (logical lossless, not byte-identical `.bed.gz`).
   `--codec auto` detects plain BED, `.bed.gz` and BGZF (including stdin). BEDZ v2's gzip/BGZF
   inflater is self-contained (no zlib dependency); legacy BEDZ v1 archives decode
-  (decode-only). VCF3 is lossless for arbitrary VCF text (per-field and per-block `VCFR`
-  fallback), beats BGZF on both small and SV VCFs, and uses no reference FASTA; legacy
-  VCF1/VCF2 payloads decode (decode-only). See [COMPATIBILITY.md](COMPATIBILITY.md) for the
-  full payload matrix and policy.
+  (decode-only). VCF4 is lossless for arbitrary VCF text (per-field and per-block `VCFR`
+  fallback), beats BGZF on both small and SV VCFs, uses 8 persistent stream models with a
+  sparse-block reset (< 8,192 records) and same-stream predecessor replay for random access
+  to dependent blocks, and uses no reference FASTA; legacy VCF3/VCF2/VCF1 payloads decode
+  (decode-only). See [COMPATIBILITY.md](COMPATIBILITY.md) for the full payload matrix and
+  policy.
 - `--codec auto` on FASTQ uses `FQZ1` for blocks < 16 MiB (default 8 MiB streaming path:
   87,700,166 B; 1T dec 424 MB/s clean harness / 308 MB/s locked streaming, 4T 785 MB/s clean
   harness / 578 MB/s locked streaming, RSS 26.5–58.9 MB) and `FQZ4` v2 (static rANS) for blocks
@@ -586,16 +588,16 @@ shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid.dec.pod5
 cd experiments/sig-neural && blood build -o sig_neural && ./sig_neural
 # Results: signal_subset 55,737,508 B = 6.4532 b/s (-0.595% vs SCM1, -6.84% vs VBZ)
 
-# Native VCF codec (VCF3; auto-detects .vcf/.vcf.gz; lossless for arbitrary VCF text)
+# Native VCF codec (VCF4; auto-detects .vcf/.vcf.gz; lossless for arbitrary VCF text)
 ./build/ontzip enc --codec vcf --threads 4 corpora/wave2/giab_hg001_happy.vcf.gz happy.ontz
 ./build/ontzip dec --threads 4 happy.ontz - | shasum -a 256   # de5edef1… matches raw
 ./build/ontzip enc --codec vcf --block-size 64M --threads 4 corpora/wave2/giab_hg001_happy.vcf.gz happy64.ontz
-# Results: 21,031,080 B payload / 21,033,368 B container at 32M (35 blocks, 28.7272 bits/record,
-# 55.169x raw, -79.440% vs BGZF, -0.745% vs VCF2, -68.367% vs zstd -19); 64M 20,899,323 B payload /
-# 20,900,523 B container (18 blocks); streaming 4T GIAB enc 2.73 s / dec 4.24 s; --codec auto same.
-# SV VCFs: Tier 1 10,472,235 B payload / 10,472,603 B container (-59.311% vs BGZF); SUP
-# 20,640,695 B payload / 20,641,831 B container (-53.130% vs BGZF). Legacy VCF1/VCF2 payloads
-# decode (decode-only).
+# Results: 20,599,546 B payload / 20,601,834 B container at 32M (35 blocks, 28.1409 bits/record,
+# 56.324x raw, -79.862% vs BGZF, -69.016% vs zstd -19, -2.052% vs VCF3); 64M 20,592,424 B payload /
+# 20,593,624 B container (18 blocks); streaming 4T GIAB enc 5.19 s / dec 3.96 s under load; --codec auto same.
+# SV VCFs: Tier 1 10,468,826 B payload / 10,469,194 B container (-59.324% vs BGZF, -0.033% vs VCF3); SUP
+# 20,638,834 B payload / 20,639,970 B container (-53.135% vs BGZF, -0.009% vs VCF3). Legacy
+# VCF3/VCF2/VCF1 payloads decode (decode-only); VCF3 archives remain byte-identical.
 
 # Native BED codec (BEDZ v2; plain BED or gzip/BGZF input; codec ID 10, format ID 8)
 ./build/ontzip enc --codec bed --threads 4 corpora/wave4/bed/giab_hg001_happy.bed happy.bed.ontz
@@ -812,7 +814,7 @@ default zstd level is 1, not 3**):
 # balanced 56,307,718 B (16 blocks) / max 56,092,001 B (2 blocks); FASTQ gzip streaming fast
 # 87,700,166 B (30 blocks) / archive 85,626,905 B (4 blocks, verified=true, index 3,886
 # records/15,704 B); BAM demo --ref fast 39,582,837 B (4 blocks); VCF fast 21,191,237 B
-# (35 blocks, VCF2; final build VCF3 21,033,368 B); POD5 chrom fast 232,393,550 B (73 blocks,
+# (35 blocks, VCF2; VCF4 20,601,834 B); POD5 chrom fast 232,393,550 B (73 blocks,
 # SEDG; final build SCM3 230,175,242 B); table happy_200k.pqt0 2,679,418 B.
 
 # JSON inspection, deep stats, verification

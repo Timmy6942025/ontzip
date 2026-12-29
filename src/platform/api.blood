@@ -1069,6 +1069,38 @@ pub fn verify_file(path: str, ref_path: str) -> VerifyReport needs { std.sys.Fs,
             }
             i += 1
         }
+    } else if r.header.codec == ontzip.codec.CODEC_VCF {
+        let vcf_ns: u64 = ontzip.vcf.codec.VCF_STREAMS
+        let vcf_pool: Vec<ontzip.vcf.codec.Models> = Vec.with_capacity(vcf_ns)
+        for _ in 0..vcf_ns {
+            vcf_pool.push(ontzip.vcf.codec.Models.new(0))
+        }
+        let i: u64 = 0
+        while i < n {
+            let dec_opt: Option<ontzip.container.DecodedBlock> = try {
+                let (bh, comp) = r.read_frame(i)?
+                let sid = i % vcf_ns
+                let ps = vcf_pool.slice_mut(sid, sid + 1)
+                let dec = ontzip.platform.index.decode_vcf_frame_mut(bh, comp, mut ps[0])?
+                .Some(dec)
+            } catch {
+                std.sys.IoError { .. } => {
+                    fail_count += 1
+                    if first_error == "" { first_error = "io_error" }
+                    .None
+                },
+                e => {
+                    fail_count += 1
+                    if first_error == "" { first_error = err_tag(e) }
+                    .None
+                },
+            }
+            if dec_opt is .Some(dec) {
+                ok_count += 1
+                raw_bytes += dec.raw.len()
+            }
+            i += 1
+        }
     } else {
         let i: u64 = 0
         while i < n {

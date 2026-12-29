@@ -17,6 +17,11 @@
 > [COMPATIBILITY.md](COMPATIBILITY.md): FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3, SF01 v1, and SFMD
 > v2 payloads now decode (decode-only); the table archive magic is `PQTZ` (older text below says
 > `PQT1`).
+> **Wave 6C VCF4 (2026-12-29):** GIAB VCF4 container **20,601,834 B** (-2.052% vs VCF3
+> 21,033,368 B; target <= 20,612,700 B), Tier 1 10,469,194 B, SUP 20,639,970 B, GIAB 64 MiB
+> 20,593,624 B; VCF3 archives decode; legacy conformance 49/49 (14 legacy, 35 current);
+> `blood test` 271/271, `selftest` 34/34. Details and rejected experiments:
+> `experiments/vcf4/RESULTS.md` and the Wave 6C section at the end of this file.
 
 Status: final ledger (2026-12-26 14:30 UTC). Every hypothesis gets an ID, the exact command that
 measured it, exact bytes / bits per sample (or per base) / MB/s where available, and a verdict.
@@ -2287,6 +2292,9 @@ Wave 2 baseline tables are in §1.5; full raw data in `experiments/bench/results
 
 ### 12.8 Wave 2G1 — VCF3, CRAM v2, BEDZ v2 integration
 
+> Superseded for current VCF writers by Wave 6C VCF4 (see end of this file and
+> `experiments/vcf4/RESULTS.md`). VCF3 remains decode-only legacy.
+
 - **VCF3 (`--codec vcf`, codec ID 6, payload `VCF3` version 1, `VCFR` fallback).** Replaced
   `src/vcf/codec.blood` with the VCF3 codec adapted to root namespaces (`ontzip.vcf.codec`,
   `ontzip.codec.CodecError`, `ontzip.vcf.rans`, `ontzip.bam.zstd`); removed the local `VcfError`
@@ -3196,3 +3204,86 @@ Gates (Wave 6B): `blood check` ok; `blood lint` 0 findings; `blood test --timeou
 `3e4672f4…`); `build/ontzip` 11,382,147 B sha256 `8aea0691…`; legacy conformance 48/48
 (including `bamz4.ontz` decode-only byte-exact at 1T/4T); root CLI sample v5 round-trip SHA
 `59f4e001…` matches.
+
+## Wave 6C — VCF4 (2026-12-29)
+
+Goal: GIAB container <= 20,612,700 B (-2.0% vs VCF3 21,033,368 B), Tier 1/SUP no regression,
+byte-identical round-trip, VCF3 archive decode, speed <= 1.5x VCF3.
+
+### Experiments (standalone `experiments/vcf4` package)
+
+Range-coded stream totals on GIAB 32 MiB blocks (35 blocks, excludes side-stream bytes and
+ONTZ framing; root final containers measured separately):
+
+| Batch | Change | Streams | Total B | Delta vs VCF3 |
+|---|---|---:|---:|---:|
+| VCF3 baseline | per-block fresh models | 8 | 20,815,052 | — |
+| VCF4 batch 1 | FMT/REGIONS 2048 ctx, length escape, INDEL prefix seed, early INFO pattern/REGIONS | 8 | 20,737,751 | -77,301 |
+| VCF4 batch 2 | pair/region reorder (pair_col 32) | 8 | 20,697,852 | -117,200 |
+| VCF4 batch 3 | + QQ 3-model logistic mixer | 8 | 20,633,725 | -181,327 |
+| VCF4 batch 3 | same, S=4 | 4 | 20,593,541 | -221,511 |
+| VCF4 batch 4 | + POS logistic mixer | 8 | 20,599,546 | -215,506 |
+
+Targeted attribution (S=8): QQ mixer 64,709 B; POS mixer 34,179 B; pair/region reorder
+~39,900 B; FMT ctx 53,519 B; REGIONS 16,063 B; INDEL base prefix seed 4,563 B; length escape
+2,470 B. Feature analysis and VCF3 single/block stats are in `experiments/vcf4/results/`.
+Raw feature extractor `scripts/extract_features.py` + `scripts/sim.c`; profile/indel/feature
+analyses in `scripts/analyze_feat.py`, `indel_analyze.py`, `profile_giab.py`.
+
+### Root integration and SUP sparse-block finding
+
+- Ported VCF4 into `src/vcf/codec.blood` (`VCF4` magic, 8 persistent stream models,
+  `FLAG_STREAM_MODEL=8`, `FLAG_STREAM_SPARSE=16`, `STREAM_MIN_RECORDS=8192`), moved VCF3 to
+  `src/vcf/legacy_v3.blood` decode-only, added stream pools in `src/vcf/stream.blood` and
+  `src/io.blood`, Reader predecessor replay + `decode_vcf_frame_mut` in
+  `src/platform/index.blood`, and VCF sequential verify/index fast paths. Registry: VCF4
+  current, VCF3 legacy; golden fixture `tests/fixtures/legacy/vcf4.ontz`; legacy conformance
+  49/49.
+- **Negative result — all-persistent stream models on SUP:** initial VCF4 SUP container
+  20,660,485 B (+18,654 B vs VCF3 20,641,831 B). Blocks 0-7 (first stream use) were 50-160 B
+  smaller, but blocks 8-16 (second/third stream blocks) were +65 to +4,261 B larger each
+  (~+19.9 KB total): stale adaptive state from sparse SV blocks hurt more than warmup saved.
+  Fix: blocks < 8,192 records encode with fresh models, set `FLAG_STREAM_SPARSE`, and reset
+  stream state; dense blocks keep persistent models. Threshold 4,096 fixed SUP 32 MiB but
+  SUP 64 MiB has up to 5,101 records/block, so raised to 8,192 (SUP 32 MiB max 2,940, SUP 64
+  MiB max 5,101, Tier 1 min 9,562, GIAB min 98,862). SUP then 20,639,970 B (32 MiB) and
+  20,531,671 B (64 MiB), both below VCF3.
+- **Rejected:** S=4 streams (batch-3 range total 40,184 B smaller than S=8, but caps parallel
+  decode at 4; kept S=8 with 10,866 B GIAB margin); threshold 4,096 (not robust at 64 MiB);
+  all-persistent SUP blocks; VCF3-era context/transform rejects (larger POS/QQ/CLS/indel
+  contexts, QQ prevhi variants, extra POS contexts, prev_refbase, QQ lo contexts, custom LZ /
+  2-bit DNA packing, adaptive order-4/6/8 base models, xz/brotli not linked, zstd-22 ~28 KB /
+  ~2 KB, tandem-repeat 44 KB, reference-aware REF/ALT needing GRCh37/38 FASTA). See Wave 2G1
+  VCF3 subsection above for those measurements.
+
+### Final root numbers, speed, and gates
+
+- Containers: GIAB 32 MiB **20,601,834 B** (payload 20,599,546 B, 35 blocks, 28.1409
+  bits/record; target margin 10,866 B; -2.052% vs VCF3, -79.862% vs BGZF, -69.016% vs zstd
+  -19); GIAB 64 MiB **20,593,624 B** (-1.468% vs VCF3 20,900,523 B); Tier 1 32 MiB
+  **10,469,194 B** (-3,409 B, -0.033% vs VCF3); SUP 32 MiB **20,639,970 B** (-1,861 B,
+  -0.009% vs VCF3); SUP 64 MiB **20,531,671 B** (-1,526 B vs VCF3). Decoded SHA-256
+  `de5edef1…` / `acb72e39…` / `787c06c9…` match raw; baseline VCF3 GIAB archive decodes
+  byte-identically with the new binary.
+- Speed ratios VCF4/VCF3 (same-run; gate <= 1.5x; host load 10-26 ambient, repeated and
+  interleaved, plus controlled concurrent run at load ~130): GIAB enc 4T median 1.20x real /
+  1.15x user / 1.11x insn, 1T 1.10x / 1.23x; GIAB dec 4T median 1.19x real / 1.10x user /
+  1.14x insn (interleaved paired median 1.18x real / 1.15x user, range 1.01-1.30x), 1T
+  1.16x / 1.15x, 8T 1.07x / 1.17x; Tier 1 enc 4T 0.94x / 0.99x, dec 4T 1.06x / 1.13x / 1.13x,
+  dec 1T 1.21x / 1.15x; SUP enc 4T 0.96x / 1.00x, dec 4T 1.00x / 1.03x / 1.02x, dec 1T 0.97x
+  / 0.97x. Controlled concurrent (4 CPU-bound workers): GIAB enc 1.08x real / 1.15x user, GIAB
+  dec 1.25x / 1.20x, Tier 1 enc 0.95x / 1.01x, Tier 1 dec user 1.29x / insn 1.13x (real
+  1.59x is 0.2 s scheduling noise), SUP enc 1.06x / 1.01x, SUP dec 0.98x / 1.00x. Peak RSS
+  medians (VCF3 -> VCF4): GIAB enc 245.9 -> 254.8 MB (+3.6%), GIAB dec 163.8 -> 180.4 MB
+  (+10.1%), Tier 1 dec 224.2 -> 236.8 MB (+5.6%), SUP dec 370.0 -> 373.1 MB (+0.8%);
+  concurrent GIAB enc +0.3%, dec +12.8%, Tier 1 enc +1.7%, dec +5.9%, SUP enc -5.4%, dec
+  +0.3%. Bench Tier 1 multi-dec 199.7 MB/s vs baseline binary 498.7 MB/s is dominated by the
+  current bench harness's sequential memcmp; CLI 4T decode is 195 ms vs baseline 172 ms
+  (1.13x). Full per-run table: `experiments/vcf4/RESULTS.md`.
+- Gates: `blood lint` 0 findings; `blood check` ok; `blood test --timeout 120` **271/271**;
+  `blood build -o build/ontzip` ok; `./build/ontzip selftest` **34/34**; `make linux` ok
+  (`build/ontzip-linux` 10,427,408 B static x86-64 ELF); `python3 tools/legacy_conformance.py
+  --bin build/ontzip` **49/49** (14 legacy, 35 current). Tests: 17 in `tests/vcf_tests.blood`
+  (VCF3 legacy decode, stream dependency/sparse reset, 8191/8192 boundary, multi-block
+  persistent CLI 1T/4T round-trip, verify, index, get-record); mixed sparse/dense synthetic
+  container (26 blocks) and GIAB 35-block random access verified.

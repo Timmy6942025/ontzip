@@ -773,10 +773,53 @@ pub fn Reader.decode_block(r: Reader, seq: u64) -> ontzip.container.DecodedBlock
         fail .Invalid { reason: "block out of range" }
     }
     let (bh, comp) = r.read_frame(seq)?
+    if r.header.codec == ontzip.codec.CODEC_VCF && ontzip.vcf.codec.is_vcf4(comp.view_of()) {
+        return decode_vcf4_block(r, bh, comp, seq)?
+    }
     if r.header.codec == ontzip.codec.CODEC_BAM2 && comp.view_of().len() >= 5 && comp.view_of()[4] != 2 && comp.view_of()[4] != 3 && r.entries.len() > 1 {
         return decode_bam2_block(r, bh, comp.view_of())?
     }
     decode_payload_at(bh, comp.view_of(), r.refs)?
+}
+
+pub fn decode_vcf_frame_mut(bh: ontzip.container.BlockHeader, comp: std.bytes.Bytes, mut m: ontzip.vcf.codec.Models) -> ontzip.container.DecodedBlock needs { ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let raw_len = bh.raw_len.to_u64()
+    if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
+        fail .Invalid { reason: "raw length exceeds maximum" }
+    }
+    if comp.len() != bh.comp_len.to_u64() {
+        fail .Invalid { reason: "compressed length mismatch" }
+    }
+    let comp_crc = ontzip.checksum.CrcHw.crc32c_hw(0, comp.view_of())
+    if comp_crc != bh.comp_crc32c {
+        fail .ChecksumMismatch
+    }
+    let raw = ontzip.vcf.codec.decode_block_with(comp.view_of(), raw_len, mut m)?
+    if raw.len() != raw_len {
+        fail .Invalid { reason: "decoded raw length mismatch" }
+    }
+    if ontzip.checksum.CrcHw.crc32c_hw(0, raw.view_of()) != bh.raw_crc32c {
+        fail .ChecksumMismatch
+    }
+    if ontzip.checksum.xxh64_default(raw.view_of()) != bh.raw_xxh64 {
+        fail .ChecksumMismatch
+    }
+    ontzip.container.DecodedBlock { seq: bh.seq, codec: bh.codec, flags: bh.flags, raw: raw }
+}
+
+fn decode_vcf4_block(r: Reader, bh: ontzip.container.BlockHeader, comp: std.bytes.Bytes, seq: u64) -> ontzip.container.DecodedBlock needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let m = ontzip.vcf.codec.Models.new(0)
+    if !ontzip.vcf.codec.is_vcf4_dependent(comp.view_of()) {
+        return decode_vcf_frame_mut(bh, comp, mut m)?
+    }
+    let sid = seq % ontzip.vcf.codec.VCF_STREAMS
+    let i: u64 = sid
+    while i < seq {
+        let (bhi, ci) = r.read_frame(i)?
+        let _raw_i = ontzip.vcf.codec.decode_block_with(ci.view_of(), bhi.raw_len.to_u64(), mut m)?
+        i += ontzip.vcf.codec.VCF_STREAMS
+    }
+    decode_vcf_frame_mut(bh, comp, mut m)?
 }
 
 /// Decode one BAMZ v4 block of a multi-block container standalone: reads the
@@ -2589,6 +2632,13 @@ pub fn build_record_index_opts2(container_path: str, sidecar_path: str, ref_path
     let last_chrom_id: u64 = 0
     let seq: u64 = 0
     let aux_off: u64 = 0
+    let vcf_ns: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let vcf_pool: Vec<ontzip.vcf.codec.Models> = Vec.with_capacity(if codec == ontzip.codec.CODEC_VCF { vcf_ns } else { 0 })
+    if codec == ontzip.codec.CODEC_VCF {
+        for _ in 0..vcf_ns {
+            vcf_pool.push(ontzip.vcf.codec.Models.new(0))
+        }
+    }
     if codec == ontzip.codec.CODEC_FASTQ_NN {
         let (b, nr) = nn_build_index(r, mut dir_stream, mut read_ids)?
         blocks = b
@@ -2630,7 +2680,14 @@ pub fn build_record_index_opts2(container_path: str, sidecar_path: str, ref_path
                 n_rec = parse_fastq_block_v2(raw, mut dir_stream)?
             }
         } else {
-            let dec = r.decode_block(seq)?
+            let dec = if codec == ontzip.codec.CODEC_VCF {
+                let (bh, comp) = r.read_frame(seq)?
+                let sid = seq % vcf_ns
+                let ps = vcf_pool.slice_mut(sid, sid + 1)
+                decode_vcf_frame_mut(bh, comp, mut ps[0])?
+            } else {
+                r.decode_block(seq)?
+            }
             let raw = dec.raw.view_of()
             if fmt == ontzip.codec.FORMAT_ONTR {
                 let start: u64 = if seq == 0 { 16 } else { 0 }

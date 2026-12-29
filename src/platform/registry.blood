@@ -128,12 +128,12 @@ pub fn codec_defs() -> Vec<CodecDef> {
         id: ontzip.codec.CODEC_VCF,
         name: "vcf",
         container: "ontz-v1",
-        payload_magics: ["VCF3", "VCFR", "VCF1"],
-        format_version: 3,
+        payload_magics: ["VCF4", "VCF3", "VCFR", "VCF1"],
+        format_version: 4,
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "native VCF/VCF.gz codec: VCF3 columnar range coder with named side streams, VCFR zstd raw fallback; VCF1 magic (v1 payloads from VCF1/VCF2 codecs) legacy decode-only",
+        description: "native VCF/VCF.gz codec: VCF4 columnar range coder with persistent stream models, named side streams, VCFR zstd raw fallback; VCF3/VCF1 legacy decode-only",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_BAM2,
@@ -241,7 +241,8 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 4, status: "legacy-decode", random_access: "block", notes: "BAMZ v4 learned quality model + B4 global AUX/dedupe (decode-only)" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 3, status: "legacy-decode", random_access: "block", notes: "BAMZ v3 learned quality model + MISC dedup plan (decode-only)" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 2, status: "legacy-decode", random_access: "block", notes: "BAMZ v2 learned quality model + specialized aux (decode-only)" })
-    v.push(MagicDef { magic: "VCF3", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "columnar adaptive range coder + named zstd/raw side streams" })
+    v.push(MagicDef { magic: "VCF4", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "columnar adaptive range coder, 8 persistent stream models, logistic QQ/POS mixers, named zstd/raw side streams" })
+    v.push(MagicDef { magic: "VCF3", codec_id: 6, codec: "vcf", version: 1, status: "legacy-decode", random_access: "block", notes: "columnar adaptive range coder + named zstd/raw side streams (decode-only)" })
     v.push(MagicDef { magic: "VCF1", codec_id: 6, codec: "vcf", version: 1, status: "legacy-decode", random_access: "block", notes: "VCF1/VCF2 codec payloads share magic VCF1 version 1 (decode-only; VCF2 tried then VCF1)" })
     v.push(MagicDef { magic: "VCFR", codec_id: 6, codec: "vcf", version: 1, status: "stable", random_access: "block", notes: "zstd raw fallback" })
     v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 2, status: "stable", random_access: "block", notes: "columnar BED interval codec v2 (rich models, derived rules)" })

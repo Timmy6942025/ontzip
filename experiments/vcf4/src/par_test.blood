@@ -1,0 +1,50 @@
+namespace vcf_v4.par_test
+
+struct State {
+    counts: Vec<u64>,
+}
+
+fn make_state() -> State {
+    State { counts: Vec.filled<u64>(16, 0) }
+}
+
+fn bump(mut s: State, k: u64) -> u64 {
+    s.counts[k] += 1
+    s.counts[k]
+}
+
+test "shared mutex in par_map" {
+    provide { std.tasks.PoolTasks } {
+        let shared = std.sync.Shared.new_mutex(make_state())
+        let sh = shared.share()
+        let items: Vec<u64> = [0, 1, 2, 3, 0, 1, 2, 3]
+        let res = std.tasks.par_map(items, { k =>
+            sh.with_mutex { mut s => bump(mut s, k) }
+        })
+        assert res.len() == 8
+        std.sync.Shared.release_mutex(move sh)
+        let total = shared.with_mutex { s => s.counts[0] + s.counts[1] + s.counts[2] + s.counts[3] }
+        assert total == 8
+        std.sync.Shared.release_mutex(move shared)
+    }
+}
+
+test "vec of shared mutex in par_map" {
+    provide { std.tasks.PoolTasks } {
+        let pool: Vec<std.sync.Shared<std.sync.Mutex<State>>> = Vec.new_linear()
+        for _ in 0..4u64 {
+            pool.push_linear(std.sync.Shared.new_mutex(make_state()))
+        }
+        let items: Vec<u64> = [0, 1, 2, 3, 0, 1, 2, 3]
+        let res = std.tasks.par_map(items, { k =>
+            pool[k % 4].with_mutex { mut s => bump(mut s, k % 4) }
+        })
+        assert res.len() == 8
+        let sum: u64 = 0
+        for i in 0..4 {
+            sum += pool[i].with_mutex { s => s.counts[i] }
+        }
+        assert sum == 8
+        pool.drain_with(|move h| { std.sync.Shared.release_mutex(move h) })
+    }
+}

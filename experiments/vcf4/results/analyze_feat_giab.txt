@@ -1,0 +1,78 @@
+N=5856769
+== QQ ==
+qqq: dot 0 noncanon 0 canon 5856769 min 0 max 11000
+qqt: dot 2194715 noncanon 0 canon 3662054 min 201 max 11000
+  qqq canon: H(cents)=11.7730 distinct=5522 top=[(np.int64(42074), np.int32(0)), (np.int64(15178), np.int32(6844)), (np.int64(15105), np.int32(6778)), (np.int64(15094), np.int32(6720)), (np.int64(15022), np.int32(6748)), (np.int64(14985), np.int32(6810)), (np.int64(14828), np.int32(6882)), (np.int64(14803), np.int32(6623))]
+    H(hi)=6.5825 H(lo)=5.9832 H(lo|hi)=5.1906 H(hi,lo)=11.7730
+  qqt canon: H(cents)=11.0034 distinct=5520 top=[(np.int64(14183), np.int32(6844)), (np.int64(14075), np.int32(6778)), (np.int64(14057), np.int32(6720)), (np.int64(14043), np.int32(6748)), (np.int64(13948), np.int32(6810)), (np.int64(13860), np.int32(6882)), (np.int64(13780), np.int32(6693)), (np.int64(13773), np.int32(6623))]
+    H(hi)=6.1323 H(lo)=5.9694 H(lo|hi)=4.8710 H(hi,lo)=11.0034
+records with QQ canon (either): 5856769 H(cents)= 11.7734
+  H(hi|gt)=6.0672 H(cents|gt)=11.2551 nctx=4
+  H(hi|bi)=6.3820 H(cents|bi)=11.5655 nctx=10
+  H(hi|reg)=5.9822 H(cents|reg)=11.1479 nctx=132
+  H(hi|bvt)=6.4468 H(cents|bvt)=11.6351 nctx=3
+  H(hi|blt)=6.0672 H(cents|blt)=11.2551 nctx=4
+  H(hi|cls)=6.4871 H(cents|cls)=11.6761 nctx=2
+  H(hi|gt*bi)=5.8952 H(cents|gt*bi)=11.0710 nctx=23
+  H(hi|gt*bi*reg)=5.3351 H(cents|gt*bi*reg)=10.4028 nctx=1159
+  H(hi|gt*bi*reg%16)=5.3533 H(cents|gt*bi*reg%16)=10.4451 nctx=343
+  H(hi|reg%16)=5.9985 H(cents|reg%16)=11.1762 nctx=16
+  H(hi|fmt)=6.1108 H(cents|fmt)=11.2977 nctx=6
+  H(hi|prev_hi)=6.1468
+  H(hi|pos_bucket)=6.3962
+  H(hi|gt*bi*reg%16,prev_hi)=5.0604
+== POS ==
+delta top: [(1, 165587), (2, 134768), (4, 101179), (3, 96578), (5, 81878), (6, 72922), (8, 65414), (7, 63053), (9, 56007), (10, 54462), (11, 48754), (12, 48677), (13, 42809), (14, 42334), (15, 38128)]
+H(delta)= 9.7620 distinct= 17230
+bitlen top: [(10, 889352), (9, 801805), (11, 773946), (8, 629111), (7, 500842), (12, 457889), (6, 440361), (5, 396585), (4, 319032), (3, 231346), (13, 168031), (2, 165587), (14, 46973), (0, 18271), (15, 14375)]
+H(bitlen)= 3.4867
+VCF3 delta top: [(1, 165587), (2, 134768), (4, 101179), (3, 96578), (5, 81878), (6, 72922), (8, 65414), (7, 63053), (9, 56007), (10, 54462), (11, 48754), (12, 48677), (13, 42809), (14, 42334), (15, 38128)]
+VCF3 bucket top: [(10, 889352), (9, 801805), (11, 773946), (8, 629111), (7, 500842), (12, 457889), (6, 440361), (5, 396585), (4, 319032), (3, 231346), (13, 168031), (2, 165587), (14, 46973), (0, 18249), (15, 14386), (16, 2749), (17, 381), (18, 89), (19, 28), (20, 10)]
+H(VCF3 delta)= 9.7620 H(bucket)= 3.4867
+H(bucket|vcf3ctx(no conf))=3.1296
+H(bucket|pb,prev2b,avg4)=3.1181
+H(small delta capped60)=2.8283
+H(small|prev_bucket)=2.6245
+extra bits static H total per rec=6.2795 bits (4597167 bytes), n extra bits/rec=7.317
+== GT ==
+gtq top: [(3, 3743188), (2, 2037850), (0, 52056), (4, 23675)]
+gtt top: [(3, 2319926), (0, 1963428), (2, 1531024), (4, 42046), (1, 345)]
+H(gtq)= 1.0354 H(gtq|prev_gtq)= 0.8194
+H(gtq|reg)= 0.9879 H(gtq|bi)= 0.9398 H(gtq|bvt)= 0.9555 H(gtq|blt)= 0.0000
+H(gtq|cls)= 1.0067 H(gtq|posbucket)= 1.0190
+== derived/other ==
+bi: H=1.7931 distinct=10 top=[(np.int64(3024926), np.uint8(1)), (np.int64(1842783), np.uint8(2)), (np.int64(418442), np.uint8(3)), (np.int64(360985), np.uint8(4)), (np.int64(61407), np.uint8(5)), (np.int64(52056), np.uint8(0))]
+bvt: H=0.7045 distinct=3 top=[(np.int64(4869883), np.uint8(1)), (np.int64(934830), np.uint8(2)), (np.int64(52056), np.uint8(0))]
+blt: H=1.0354 distinct=4 top=[(np.int64(3743188), np.uint8(3)), (np.int64(2037850), np.uint8(2)), (np.int64(52056), np.uint8(0)), (np.int64(23675), np.uint8(4))]
+bd: H=1.0893 distinct=4 top=[(np.int64(3674187), np.uint8(1)), (np.int64(2058441), np.uint8(2)), (np.int64(84103), np.uint8(3)), (np.int64(40038), np.uint8(0))]
+bk: H=1.0310 distinct=5 top=[(np.int64(3836508), np.uint8(1)), (np.int64(1932230), np.uint8(0)), (np.int64(66155), np.uint8(2)), (np.int64(21728), np.uint8(3)), (np.int64(148), np.uint8(4))]
+fmt: H=1.0029 distinct=6 top=[(np.int64(3833157), np.uint8(1)), (np.int64(1963344), np.uint8(0)), (np.int64(52026), np.uint8(2)), (np.int64(8091), np.uint8(3)), (np.int64(148), np.uint8(5)), (np.int64(3), np.uint8(4))]
+H(bi|gtq,cls)= 1.0797
+H(bvt|cls)= 0.0645 H(blt|gtq)= 0.0000
+H(bd|bk)= 0.2764 H(bd|gtq,bk)= 0.2342
+H(bk|gtq)= 1.0036 H(bk|bvt)= 0.9877
+H(fmt|prev_fmt)= 0.5595 H(fmt)= 1.0029
+== REGIONS ==
+reg: H=2.2236 distinct=132 top=[(np.int64(3249505), np.uint16(11)), (np.int64(1159421), np.uint16(0)), (np.int64(415746), np.uint16(1)), (np.int64(227626), np.uint16(4)), (np.int64(210250), np.uint16(15)), (np.int64(139212), np.uint16(5)), (np.int64(125018), np.uint16(12)), (np.int64(105026), np.uint16(18))]
+H(reg|prev_reg)=1.2502
+H(reg|prev_reg,cls)=1.0144
+H(reg|prev_reg,cls,bucket15)=0.8876
+reg change rate=0.2601 nchanges=1523464
+== CLS ==
+H(cls)=0.6552
+H(cls|prev1cls)=0.6426
+H(cls|prev2cls)=0.6393
+H(cls|prev3cls)=0.6369
+H(cls|prev4cls)=0.6349
+H(cls|prev6cls)=0.6315
+H(cls|bucket)=0.6403 H(cls|prev2cls,bucket7)=0.6182
+== SNP ==
+n_snp 4867582 H(ref)= 1.9996 H(alt|ref)= 1.3350
+H(ref|prev_ref)= 1.9992
+H(alt|ref,prev_ref)= 1.3343
+H(alt|ref,prev_alt)= 1.3340
+H(alt|ref,prev_cls)= 1.3345
+== INDEL ==
+n_indel 989187 nalt dist [(1, 924041), (2, 63638), (3, 1425), (4, 83)]
+rlen top [(1, 455774), (2, 257469), (3, 91383), (5, 50195), (4, 34017), (7, 16511), (6, 13689), (9, 13486), (13, 8045), (11, 7175), (8, 5074), (10, 4320)]
+alen top [(1, 533554), (2, 227203), (3, 78551), (5, 43813), (4, 26999), (7, 12625), (6, 11323), (9, 11087), (11, 6037), (13, 5702), (8, 3873), (10, 3104)]

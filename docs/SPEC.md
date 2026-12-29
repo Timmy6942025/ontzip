@@ -15,7 +15,8 @@ Wave 4B random access for FQZ9/FAST5/SLOW5/BLOW5 folded in 2026-12-28 (§4 Wave 
 2026-12-28 (§4 Wave 4C results, §8 Wave 4C verification); Wave 4A compatibility policy folded
 in 2026-12-28 (§4 Wave 4A, §7 W4A row, §9 corrections 83–87); Wave 2H2b final-build benchmark
 re-run and provenance folded in 2026-12-28 (§6 final-build headline results, §8 final-build verification,
-§9 corrections 88–94). Every claim here is reproducible with a command in this repo. Final
+§9 corrections 88–94); Wave 6C VCF4 folded in 2026-12-29 (§4 Wave 6C results, §5 VCF4,
+§7 W6C row, §8 Wave 6C verification). Every claim here is reproducible with a command in this repo. Final
 leaderboard: [BENCHMARKS.md](BENCHMARKS.md); full experiment record:
 [EXPERIMENTS.md](EXPERIMENTS.md); implementation reference: [ARCHITECTURE.md](ARCHITECTURE.md);
 CLI reference: [USAGE.md](USAGE.md).
@@ -1094,6 +1095,47 @@ container sizes match the codec package exactly; the root ONTZ container adds 83
   `RICH_MIN_LINES = 100,000` per block). Legacy BEDZ v1 archives decode (decode-only); BEDZ v2
   is current.
 
+### Wave 6C — VCF4 results (2026-12-29)
+
+Root CLI, Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood 0.0.25, zig 0.17.1; host
+load average 30-70, timings are same-run baseline/VCF4 pairs and approximate. All round-trips
+verified by SHA-256; legacy VCF3 archive decoded byte-identically.
+
+**VCF4 (`--codec vcf`, codec ID 6, payload `VCF4` version 1, `VCFR` fallback).** Payload sums
+include all named side streams; ONTZ framing adds 2,288 B (35 blocks), 1,200 B (18 blocks),
+368 B (5 blocks), 1,136 B (17 blocks), 624 B (9 blocks).
+
+| Corpus | BGZF B | Records | VCF4 payload B (blocks) | ONTZ container B | bits/record | vs BGZF | vs VCF3 | vs zstd -19 | SHA-256 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| GIAB HG001 happy, 32 MiB | 102,304,634 | 5,856,769 | 20,599,546 (35) | **20,601,834** | 28.1409 | **-79.862%** | **-2.052%** | **-69.016%** | `de5edef1…` |
+| GIAB HG001 happy, 64 MiB | 102,304,634 | 5,856,769 | 20,592,424 (18) | **20,593,624** | 28.1297 | -79.870% | -1.468% | -69.028% | `de5edef1…` |
+| HG002 SV Tier 1 v0.6, 32 MiB | 25,738,211 | 74,012 | 10,468,826 (5) | **10,469,194** | 1131.62 | **-59.324%** | **-0.033%** | **-34.690%** | `acb72e39…` |
+| HG002 SUP WF SV, 32 MiB | 44,040,868 | 35,807 | 20,638,834 (17) | **20,639,970** | 4611.38 | **-53.135%** | **-0.009%** | **-25.422%** | `787c06c9…` |
+| HG002 SUP WF SV, 64 MiB | 44,040,868 | 35,807 | 20,531,047 (9) | **20,531,671** | 4587.19 | -53.380% | -0.007% | -25.814% | `787c06c9…` |
+
+- GIAB target <= 20,612,700 B: **20,601,834 B**, margin 10,866 B. Tier 1 and SUP are both
+  below VCF3 baseline; all decoded SHA-256 values match raw. Competitor anchors on GIAB:
+  BGZF 102,304,634 B, `zstd -19` 66,491,739 B, VCF3 21,033,368 B.
+- VCF4 adds cross-block persistent stream models (8 streams, block `seq % 8`), logistic QQ
+  and POS mixers, 2048-context REGIONS/FMT models, length escape coding, INDEL base prefix
+  seeding, INFO pattern/REGIONS before REF/ALT, and 32-context pair models. Sparse blocks
+  (< 8,192 records) use fresh models and reset stream state; SUP's earlier all-persistent
+  regression (+18,654 B, 20,660,485 B) was eliminated by this threshold.
+- Speed (same-run baseline/current VCF3 vs VCF4; ratio VCF4/VCF3, gate <= 1.5x): GIAB enc 4T
+  1.07x real / 1.14x user, 1T 1.10x / 1.23x; GIAB dec 4T 1.20x / 1.14x (vs baseline binary
+  1.08x / 1.11x), 1T 1.16x / 1.15x, 8T 1.07x / 1.17x; Tier 1 enc 4T 0.94x / 0.99x, dec 4T
+  1.13x / 1.11x, dec 1T 1.21x / 1.15x; SUP enc 4T 0.96x / 1.00x, dec 4T 0.99x / 0.99x, dec
+  1T 0.97x / 0.97x. Peak RSS ~244 MB enc / ~183 MB dec on GIAB (VCF3 ~234 / ~177 MB).
+  `bench` multi-dec output is dominated by the bench harness's sequential memcmp (199.7 MB/s
+  vs baseline binary 498.7 MB/s on Tier 1); CLI 4T decode is 1.13x baseline. See
+  `experiments/vcf4/RESULTS.md` for the full table and negative results.
+- Tests: 17 in `tests/vcf_tests.blood` (VCF3 legacy decode, stream dependency/sparse reset,
+  8191/8192 threshold boundary, multi-block persistent CLI 1T/4T round-trip, verify, index,
+  get-record); legacy conformance **49/49** (14 legacy, 35 current) with new `vcf4` fixture.
+- Rejected: S=4 streams (40,184 B smaller on GIAB batch 3 but caps decode at 4 streams);
+  threshold 4,096 (not robust for 64 MiB SUP blocks); all-persistent SUP blocks (regression);
+  VCF3-era context/transform rejects remain rejected (see `docs/EXPERIMENTS.md`).
+
 ### Wave 2G3 — FQZ9 fastq-nn codec results (2026-12-28)
 
 Root CLI, Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood 0.0.25, zig 0.17.1; 4T,
@@ -1279,8 +1321,8 @@ src/
                       v5 columnar sections, B4 container, codec id 7, payload version 5);
                       legacy BAMZ v2/v3/v4 decode
   cram/               native CRAM v3.1 stream codec (BAM -> CRAM, SAM output; codec id 11)
-  vcf/                VCF3 native VCF codec (VCF3 magic, VCFR fallback) + legacy VCF1/VCF2
-                      decode paths
+  vcf/                VCF4 native VCF codec (VCF4 magic, persistent stream models,
+                      sparse-block reset, VCFR fallback) + legacy VCF3/VCF2/VCF1 decode paths
   bed/                BEDZ v2 native BED/BED.gz codec (codec, stream, gz) + self-contained
                       gzip/BGZF inflater (gz_ffi.c, no zlib dependency); legacy BEDZ v1 decode
   table/              PQTZ Parquet table columnar codec (ontzip table enc|dec)
@@ -1343,8 +1385,8 @@ blob table) with `P5SG` signal blocks and `P5FB` fallback blocks; BAM payload ma
 (v1 codec 5; v2/v3/v4 codec 7, v4 current, v2/v3 decode-only); CRAM payload magic is `CRAM`
 (codec 11, payload version 3, sequential); FAST5 payload magics are `F5Z2` (default) and `F5Z3`
 (SF model embedded); SLOW5/BLOW5 payload magics are `B5Z2` (default) and `B5Z3` (SF model
-embedded); VCF payload magics are `VCF3` (current), `VCFR` (zstd raw fallback), and legacy `VCF1`
-(v1; VCF1 and VCF2 payloads share magic/version, decode-only); BED payload magic is `BEDZ`
+embedded); VCF payload magics are `VCF4` (current), `VCFR` (zstd raw fallback), legacy `VCF3`
+(v1, decode-only), and legacy `VCF1` (v1; VCF1 and VCF2 payloads share magic/version, decode-only); BED payload magic is `BEDZ`
 (v2 current, v1 decode-only); SF (codec 13) payload magics are `SF01` (ONTR), `SFMD`, `P5MD`
 (v1/v2), `P5SG`, `P5FB` (POD5); Parquet table archive magic is `PQTZ` (standalone table codec,
 not an ONTZ payload). See `docs/COMPATIBILITY.md` for the full payload matrix. FQZ4 decode is hardened: `decode_fast` bounds-checks
@@ -1563,48 +1605,65 @@ blocks, 752 B for 11 blocks, 5,104 B for 79 blocks, 4,976 B for 77 blocks. Final
 (`2112a80`) SF v3 values: F5Z3 92,943,292 B, B5Z3 PAF 91,908,126 B, B5Z3 uhr 644,903,446 B
 (decoded SHAs unchanged; correction 95).
 
-### VCF3 (native VCF codec, `--codec vcf`) and Parquet table mode (`ontzip table enc|dec`)
+### VCF4 (native VCF codec, `--codec vcf`) and Parquet table mode (`ontzip table enc|dec`)
 
-Implemented in `src/vcf/{rans,codec,stream}.blood` (Track R5, Wave 2A VCF2, Wave 2G1 VCF3;
-codec ID 6, payload magics `VCF3` columnar adaptive range coder + `VCFR` zstd raw fallback).
-Accepts raw `.vcf`, plain-gzip and BGZF `.vcf.gz` (file or stdin/stdout), auto-detected by
-`--codec auto` (`.vcf`/`.vcf.gz`), supported by `enc`/`dec`/`bench`/`info`. VCF3 keeps the VCF2
-rANS core (cross-sample same-bit QQ/GT/BD/BK/generic, semantic GT classes, QQ hi 8-bit tree
-context `(gt,bi,region)` + lo 6-bit tree context `hi`, POS delta bucket context
-`(prev_bucket,avg4,prev_conf)`, REGIONS/FORMAT/BS/BD/BK contexts, derived BI/BVT/BLT with
-exception dicts, trimmed indel REF/ALT with order-4 base tree + `(ref_len,alt_len)` pair dict,
-SNP ref/alt base tree conditioned on refbase, CLS/NALT) and adds named side streams (each
-zstd-19 or raw if smaller) plus SV/long-variant strategies: long REF/ALT (>64 B) via `long_bit`
-and length buckets with raw allele bytes in `ref`/`alt`; INFO strategies by key (`END` derived
-from `POS + len(REF) - 1`, `SVLEN` derived from `len(ALT) - len(REF)`, `ANN` split into allele
-code / HGVS.c / remaining fields, `RNAMES` lowercase UUIDv4 122-bit packing, `ClusterIDs`
-prefix+number+suffix deltas, `ExactMatchIDs` subset bitmask, `REFWIDENED` deltas, generic
-`i:<KEY>` streams); ID column prefix/number/suffix coding; and 32 MiB-tuned contexts (POS 256,
-QQ hi 1120, QQ lo 256, CLS 32, indel base order-4 512). Block format: `VCF3` magic, version 1,
-flags (HAS_HEADER/HEADER_ZSTD/TRAILING_NL), n_cols u16, n_records u32, header lengths +
-zstd-19 header, rc_len + rANS stream, n_side u32 + named side entries (name, method 0 raw / 1
-zstd-19, raw_len u64, comp_len u64, bytes). `VCFR` raw fallback is unchanged. `src/vcf/rans.blood`
-uses a 48-entry cost vector with `col`/`col_cost` fields for per-column cost tracking; `VcfIn`
-in `src/vcf/stream.blood` cuts blocks at the first newline at or after `block_size`.
+Implemented in `src/vcf/{rans,codec,stream}.blood` (Track R5, Wave 2A VCF2, Wave 2G1 VCF3,
+Wave 6C VCF4; codec ID 6, current payload magic `VCF4` columnar adaptive range coder with
+persistent stream models + `VCFR` zstd raw fallback; VCF3/VCF2/VCF1 payloads decode via
+`src/vcf/legacy_v3.blood`, `legacy_v2.blood`, `legacy_v1.blood` as decode-only). Accepts raw
+`.vcf`, plain-gzip and BGZF `.vcf.gz` (file or stdin/stdout), auto-detected by `--codec auto`
+(`.vcf`/`.vcf.gz`), supported by `enc`/`dec`/`bench`/`info`. VCF4 keeps the VCF2/VCF3 rANS core
+(cross-sample same-bit QQ/GT/BD/BK/generic, semantic GT classes, QQ hi/lo trees, POS delta
+bucket context, REGIONS/FORMAT/BS/BD/BK contexts, derived BI/BVT/BLT with exception dicts,
+trimmed indel REF/ALT with base trees + `(ref_len,alt_len)` pair dict, SNP ref/alt base tree
+conditioned on refbase, CLS/NALT) and named side streams (each zstd-19 or raw if smaller) plus
+SV/long-variant strategies (long REF/ALT via `long_bit`/length buckets + `ref`/`alt` side
+streams; INFO strategies for `END`, `SVLEN`, `ANN`, `RNAMES` 122-bit UUID packing, `ClusterIDs`,
+`ExactMatchIDs`, `REFWIDENED`, generic `i:<KEY>`; ID prefix/number/suffix coding). VCF4 adds
+2048-context REGIONS and FMT models, length escape tree + extra bits, INDEL base model seeded
+from the common prefix, INFO pattern + REGIONS encoded before REF/ALT into an early buffer,
+32-context pair model, a 3-model logistic QQ mixer (`hi` 1120 ctx, `hi2` 70, `hi3` 560, 32
+per-bit weights, shift 10), and a logistic POS mixer (`pos_bucket` 256 7-bit tree +
+`pos_bucket2` 264, 21 weights, shift 10). Cross-block model sharing uses 8 persistent stream
+models (`VCF_STREAMS = 8`, block `seq % 8`); blocks with fewer than `STREAM_MIN_RECORDS = 8192`
+records are independent (`FLAG_STREAM_SPARSE = 16`): they use fresh models and reset the
+stream state, avoiding stale-model drift on sparse SV blocks. Dense blocks set
+`FLAG_STREAM_MODEL = 8` when they depend on a predecessor stream model. Block format: `VCF4`
+magic, version 1, flags (HAS_HEADER/HEADER_ZSTD/TRAILING_NL/STREAM_MODEL/STREAM_SPARSE), n_cols
+u16, n_records u32, header lengths + zstd-19 header, rc_len + rANS stream, n_side u32 + named
+side entries (name, method 0 raw / 1 zstd-19, raw_len u64, comp_len u64, bytes). `VCFR` raw
+fallback is unchanged. `src/vcf/rans.blood` uses a 48-entry cost vector with `col`/`col_cost`
+fields; `VcfIn` in `src/vcf/stream.blood` cuts blocks at the first newline at or after
+`block_size`. Streaming encode/decode uses per-stream `Shared<Mutex<Models>>` pools (up to 4
+parallel encode batches, 8 parallel decode batches). Platform random access replays same-stream
+predecessor blocks for dependent VCF4 blocks (`Reader.decode_block`); independent blocks decode
+directly. `verify` and `index build` decode VCF sequentially with a per-stream model pool rather
+than replaying per block. Lossless for arbitrary VCF text (per-field and per-block `VCFR`
+fallback) and uses no reference FASTA.
 
 Results on `corpora/wave2/giab_hg001_happy.vcf.gz` (102,304,634 B BGZF; 1,160,380,574 raw;
-5,856,769 records): **21,031,080 B payload / 21,033,368 B ONTZ container** at 32 MiB blocks (35
-blocks, 28.7272 bits/record, 55.169x raw, 4.864x BGZF; -79.440% vs BGZF, -68.367% vs zstd -19,
--0.745% vs VCF2 21,191,237 B); 64 MiB blocks **20,899,323 B payload / 20,900,523 B container**
-(18 blocks, 28.5472 bits/record; 131,757 B / -0.626% payload vs 32 MiB). SV VCFs now also beat
-BGZF: HG002 SV Tier 1 v0.6 (25,738,211 B BGZF; 154,770,760 raw; 74,012 records) **10,472,235 B
-payload / 10,472,603 B container** (5 blocks, 1131.95 bits/record; -59.311% vs BGZF, -60.691%
-vs VCF2 26,641,900 B, -34.669% vs zstd -19); HG002 SUP WF SV (44,040,868 B BGZF; 546,000,094
-raw; 35,807 records) **20,640,695 B payload / 20,641,831 B container** (17 blocks, 4611.54
-bits/record; -53.130% vs BGZF, -86.118% vs VCF2 148,698,125 B, -25.416% vs zstd -19). Decode
-SHA-256 matches raw on all three (`de5edef1…`, `acb72e39…`, `787c06c9…`). Bench GIAB 32 MiB: 1T
-enc 163.8 / dec 175.0 MB/s, 4T enc 443.7 / dec 559.5 MB/s, RSS 1,426.7 MB; streaming 4T GIAB
-enc 2.73 s (424.6 MB/s) / dec 4.24 s (273.8 MB/s); Tier 1 enc 7.35 s / dec 0.48 s; SUP enc 5.08
-s / dec 1.30 s. Legacy VCF1/VCF2 payloads decode (decode-only); VCF3 is lossless for
-arbitrary VCF text (per-field and per-block `VCFR` fallback) and uses no reference FASTA. Tests:
-14 in `tests/vcf_tests.blood` (VCF3 magic, cost 48, SV/structured INFO, multi-block/stats,
-corruption, helper primitives). E1 conformance 19/19 edges and payload fuzz 1,269/1,269
-clean_fail were measured on the VCF1 build and were not rerun for VCF3.
+5,856,769 records): **20,599,546 B payload / 20,601,834 B ONTZ container** at 32 MiB blocks
+(35 blocks, 28.1409 bits/record, 56.324x raw, 4.965x BGZF; -79.862% vs BGZF, -69.016% vs zstd
+-19, -2.052% vs VCF3 21,033,368 B; target <= 20,612,700 B, margin 10,866 B); 64 MiB blocks
+**20,592,424 B payload / 20,593,624 B container** (18 blocks, 28.1297 bits/record; -1.468% vs
+VCF3 64 MiB 20,900,523 B). SV VCFs: HG002 SV Tier 1 v0.6 (25,738,211 B BGZF; 154,770,760 raw;
+74,012 records) **10,468,826 B payload / 10,469,194 B container** (5 blocks, 1131.62
+bits/record; -59.324% vs BGZF, -34.690% vs zstd -19, -0.033% vs VCF3 10,472,603 B); HG002 SUP
+WF SV (44,040,868 B BGZF; 546,000,094 raw; 35,807 records) **20,638,834 B payload / 20,639,970 B
+container** (17 blocks, 4611.38 bits/record; -53.135% vs BGZF, -25.422% vs zstd -19, -0.009% vs
+VCF3 20,641,831 B); SUP 64 MiB **20,531,671 B** container (9 blocks; -0.007% vs VCF3
+20,533,197 B). Decode SHA-256 matches raw on all corpora (`de5edef1…`, `acb72e39…`,
+`787c06c9…`); VCF3 archives decode byte-identically. Speed (same-run baseline/current VCF3 vs
+VCF4; ratio VCF4/VCF3 <= 1.5x): GIAB enc 4T 1.07x real / 1.14x user, 1T 1.10x / 1.23x; GIAB
+dec 4T 1.20x / 1.14x (vs baseline binary 1.08x / 1.11x), 1T 1.16x / 1.15x, 8T 1.07x / 1.17x;
+Tier 1 enc 4T 0.94x / 0.99x, dec 4T 1.13x / 1.11x, dec 1T 1.21x / 1.15x; SUP enc 4T 0.96x /
+1.00x, dec 4T 0.99x / 0.99x, dec 1T 0.97x / 0.97x; GIAB RSS ~244 MB enc / ~183 MB dec. Bench
+Tier 1 multi-dec output (199.7 MB/s vs baseline binary 498.7 MB/s) is dominated by the current
+bench harness's sequential memcmp, not CLI decode (195 ms vs 172 ms, 1.13x). Tests: 17 in
+`tests/vcf_tests.blood` (VCF3 legacy decode, stream dependency/sparse reset, 8191/8192 boundary,
+multi-block persistent CLI 1T/4T round-trip, verify, index, get-record, VCF3 magic, cost 48,
+SV/structured INFO, corruption, helper primitives); legacy conformance 49/49 (14 legacy, 35
+current; new `vcf4` fixture). Full experiment record: `experiments/vcf4/RESULTS.md`.
 Parquet mode: generic lossless container on `.parquet` is a byte-identical STORE wrapper
 (+816…+1,264 B); table mode (`tools/parquet_ontz.py` + `src/table/` PQTZ + `ontzip table
 enc|dec`) routes FASTQ-shaped tables to FQZ4 (84,034,209 B archive / 84,033,981 B core on
@@ -1841,7 +1900,8 @@ retain the Wave 2F/2G4 history.
 | BAM (BAMZ v5) | tumor / normal / demo | `bam2 --ref` | **92,389,944** / **41,968,121** / **30,354,204** | 3.2924 / 3.4583 / 3.3998 b/b | -16.17% vs CRAM v3.1 (tumor); -1.23% / -1.17% / -2.81% vs BAMZ v4; target <= 92,604,959 B met |
 | BAM (BAMZ v1) | tumor / normal / demo | `bam --ref` | **109,754,801** / **48,523,856** / **39,582,837** | 3.9112 / 3.929 / 4.434 b/b | -0.06% / +0.66% / -26.3% vs CRAM v3.1 L9 |
 | BAM (CRAM v2) | tumor / normal / demo | `cram --ref` | **109,229,271** / **47,818,130** / **39,451,705** | 3.8924 / 3.9403 / 4.4187 b/b | -0.892% / -0.805% / -26.856% vs samtools CRAM v3.1 |
-| VCF (VCF3) | GIAB / Tier1 / SUP | `vcf` | **21,033,368** / **10,472,603** / **20,641,831** | 28.7272 / 1131.95 / 4611.54 b/rec | -79.44% / -59.31% / -53.13% vs BGZF |
+| VCF (VCF4) | GIAB / Tier1 / SUP | `vcf` | **20,601,834** / **10,469,194** / **20,639,970** | 28.1409 / 1131.62 / 4611.38 b/rec | -79.86% / -59.32% / -53.13% vs BGZF |
+| VCF (VCF3 legacy) | GIAB / Tier1 / SUP | `vcf` | 21,033,368 / 10,472,603 / 20,641,831 | 28.7272 / 1131.95 / 4611.54 b/rec | -79.44% / -59.31% / -53.13% vs BGZF |
 | BED (BEDZ v2) | GIAB / pileup / draft | `bed` | **10,745,826** / **7,134,583** / **1,214,018** | 15.522x / 58.529x / 9.47x raw | -66.09% / -81.56% / -49.41% vs zstd -19 |
 | FAST5 (PAF) | `PAF27096_pass_d9de0dac_0.fast5` | `fast5` / `fast5-sf` | **93,610,396** / **92,943,292** | 5.012 / 4.977 b/byte | -37.3% / -37.8% vs raw 149,411,680 |
 | SLOW5/BLOW5 (uhr) | `uhr_rna004_20k.blow5` | `blow5` / `blow5-sf` | **655,761,223** / **644,903,446** | 7.292 / 7.171 b/byte | -8.85% / -10.36% vs raw 719,411,836 |
@@ -1973,7 +2033,7 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
 
 ### Wave 2G1 (VCF3, CRAM v2, BEDZ v2)
 
-- VCF3 (`--codec vcf`, magic `VCF3` v1, `VCFR` fallback): GIAB 32 MiB **21,033,368 B** container
+- VCF3 (`--codec vcf`, magic `VCF3` v1, `VCFR` fallback; superseded by Wave 6C VCF4 above): GIAB 32 MiB **21,033,368 B** container
   (payload 21,031,080 B, 35 blocks, 28.7272 bits/record; -79.440% vs BGZF, -0.745% vs VCF2,
   -68.367% vs zstd -19); 64 MiB **20,900,523 B** container (payload 20,899,323 B, 18 blocks);
   Tier 1 **10,472,603 B** container (payload 10,472,235 B, 5 blocks; -59.311% vs BGZF, -60.691%
@@ -2063,6 +2123,7 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
 | W2A-BEDZ | bed | Wave 2A BEDZ integration (`src/bed/{codec,stream,gz}.blood`, `src/bed/gz_ffi.c`, `CODEC_BED=10`, `FORMAT_BED=8`) | 7 files all beat gzip -9/bgzip -l 9/zstd -19: GIAB BED 166,794,900 → 11,339,610 B (5 blocks, 14.709x raw, -64.2% vs zstd -19); pileup 417,539,127 raw / 55,948,955 BGZF → 10,527,968 B (13 blocks, 39.660x raw, -72.8% vs zstd -19, -81.2% vs BGZF); 64M 11,337,953 / 10,508,312 B; plain BED byte-identical, `.bed.gz` decoded plain BED SHA-256 matches `gzip -dc` (logical lossless); self-contained gzip/BGZF inflater (no zlib); 17 tests in bed_tests | complete |
 | W2A-GATES | gates | Wave 2A root gates | `blood check` ok; `blood lint` 0 findings; `blood test` 200/200; `blood build -o build/ontzip` ok (3,437,075 B sha256 `6492d961…`); `./build/ontzip selftest` 11/11; `make linux` ok (3,799,144 B static x86-64 ELF sha256 `bf7fc678…`, runtime unverified) | complete |
 | W2G1-VCF3 | vcf | Wave 2G1 VCF3 integration (`src/vcf/{codec,rans,stream}.blood`, magic `VCF3` v1, `VCFR` fallback) | GIAB 32M **21,033,368 B** container (payload 21,031,080 B, 35 blocks, 28.7272 bits/record; -79.440% vs BGZF, -0.745% vs VCF2, -68.367% vs zstd -19); 64M 20,900,523 B container (payload 20,899,323 B, 18 blocks); Tier1 10,472,603 B container (payload 10,472,235 B, 5 blocks; -59.311% vs BGZF, -60.691% vs VCF2); SUP 20,641,831 B container (payload 20,640,695 B, 17 blocks; -53.130% vs BGZF, -86.118% vs VCF2); SHA-256 `de5edef1…` / `acb72e39…` / `787c06c9…`; 14 tests in vcf_tests | complete |
+| W6C-VCF4 | vcf | Wave 6C VCF4 integration (`src/vcf/{codec,stream}.blood`, `legacy_v3.blood`, magic `VCF4` v1, persistent stream models + sparse reset, `VCFR` fallback) | GIAB 32M **20,601,834 B** container (payload 20,599,546 B, 35 blocks, 28.1409 bits/record; -2.052% vs VCF3, -79.862% vs BGZF, -69.016% vs zstd -19; target <= 20,612,700 B, margin 10,866 B); GIAB 64M 20,593,624 B; Tier1 10,469,194 B (-0.033% vs VCF3); SUP 20,639,970 B (-0.009% vs VCF3); SUP 64M 20,531,671 B; SHA-256 `de5edef1…` / `acb72e39…` / `787c06c9…`; VCF3 archives decode; speed <=1.23x VCF3; 17 tests in vcf_tests; legacy conformance 49/49 | complete |
 | W2G1-CRAM2 | cram | Wave 2G1 CRAM v2 integration (`src/cram/{cram_native,cram_codecs,cram_md5,cram_gzip}.c`, `cram_codecs.h`) | tumor **109,229,271 B** container (stream 109,228,327 B, 14 blocks, 3.8924 b/base; -0.892% vs samtools default 110,211,085, -3.704% vs CRAM v3); normal **47,818,130 B** container (stream 47,817,698 B, 6 blocks; -0.805% / -3.449%); demo **39,451,705 B** container (stream 39,451,337 B, 5 blocks; -26.856% / -4.747%); writer->htslib SHAs `6dfe71de…` / `7c707cf8…` / `557f9e54…`; htslib->reader SAM SHAs `dc516cf2…` / `fb520c2a…` / `7261aa72…`; quickcheck ok all; level 6 default, level 9 optional via native API; 4 tests in cram_tests | complete |
 | W2G1-BEDZ2 | bed | Wave 2G1 BEDZ v2 integration (`src/bed/codec.blood`, payload `BEDZ` v2) | 7/7 files beat gzip -9/bgzip -l 9/zstd -19: GIAB **10,745,551 B** BEDZ / 10,745,826 B ONTZ (5 blocks, -66.090% vs zstd -19, -5.236% vs v1); pileup **7,133,924 B** BEDZ / 7,134,583 B ONTZ (13 blocks, -81.561% vs zstd -19, -32.234% vs v1); draft 1,213,935 B; trf 963,064 B; calls 962 B; v4.2.1 1,214,448 B; sv_tier1 119,525 B; all SHA-256 match; 20 tests in bed_tests | complete |
 | W2G1-GATES | gates | Wave 2G1 root gates | `blood check` ok; `blood lint` 0 findings; `blood test` 242/242; `blood build -o build/ontzip` ok; `./build/ontzip selftest` 33/33; `make linux` ok (static x86-64 ELF); final binary hashes in §8/§9 | complete |
@@ -2308,6 +2369,25 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
 - **D20 verification:** on `tests/fixtures/pod5/tiny_readids.pod5` encoded to ONTRZ + `.oidx`,
   `get-read <uuid>` returns the 54 B ONTR record with the requested 16-byte read_id UUID in the
   header and payload byte-identical to `get-record` (which keeps the stored zero UUID).
+
+### Wave 6C verification (2026-12-29)
+
+- **Gates:** `blood lint` 0 findings; `blood check` ok; `blood test --timeout 120`
+  **271/271**; `blood build -o build/ontzip` ok; `./build/ontzip selftest` **34/34**;
+  `make linux` ok (`build/ontzip-linux` 10,427,408 B static x86-64 ELF); legacy conformance
+  **49/49** (14 legacy, 35 current; new `vcf4` fixture).
+- **Containers:** GIAB 32 MiB VCF4 **20,601,834 B** (payload 20,599,546 B, 35 blocks, target
+  <= 20,612,700 B); GIAB 64 MiB 20,593,624 B; Tier 1 32 MiB 10,469,194 B; SUP 32 MiB
+  20,639,970 B; SUP 64 MiB 20,531,671 B; decoded SHA-256 `de5edef1…` / `acb72e39…` /
+  `787c06c9…` match raw. Baseline VCF3 GIAB container decodes to `de5edef1…` with the new
+  binary. Mixed sparse/dense synthetic container (26 blocks) and GIAB 35-block random access
+  (`verify`, `index build`, `get-record`, `get-region`) verified.
+- **Tests:** `tests/vcf_tests.blood` 17 tests (VCF3 legacy decode, stream dependency/sparse
+  reset, 8191/8192 threshold boundary, multi-block persistent CLI 1T/4T round-trip, verify,
+  index, get-record, VCF3 magic, cost 48, SV/structured INFO, corruption, helper primitives);
+  `tests/legacy_compat_tests.blood` 2/2; full suite 271/271.
+- **Docs/experiment:** `experiments/vcf4/RESULTS.md` records batches, feature attribution,
+  SUP sparse-block regression/fix, speed/RSS, and rejected experiments.
 
 ## 9. Corrections applied to this SPEC
 

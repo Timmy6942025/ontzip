@@ -248,7 +248,9 @@ test "platform profiles and registry" {
         assert !ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_SIGNAL, "P5MD")
         assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 2) == "ok"
         assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 3) == "unsupported"
-        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_VCF, "VCF3", 1) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_VCF, "VCF4", 1) == "ok"
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_VCF, "VCF3", 1) == "legacy"
+        assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_VCF, "VCF4")
         assert ontzip.platform.registry.magic_registered(ontzip.codec.CODEC_VCF, "VCF3")
         assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SIGNAL, "SKAL", 1) == "legacy"
         assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_BED, "BEDZ", 1) == "legacy"
@@ -365,7 +367,7 @@ test "platform info deep fastq bed bam vcf" {
         assert ontzip.io.run(["enc", "--codec", "vcf", "--block-size", "1024", vcf_path.clone(), vcf_ontz.clone()]) == 0
         let vcf_doc = ontzip.platform.info.info_file(vcf_ontz, true, "", "") ?? { assert false; return }
         assert vcf_doc.format.name == "vcf" && vcf_doc.format.records == .Some(2u64) && vcf_doc.codec_counts.vcf == 1
-        assert vcf_doc.payload_magics[0].magic == "VCF3"
+        assert vcf_doc.payload_magics[0].magic == "VCF4"
     }
 }
 

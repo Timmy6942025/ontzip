@@ -30,12 +30,16 @@ pub fn xxh64_default(data: [u8]) -> u64 {
     h ^ (h >> 33)
 }
 
-pub const VCF_MAGIC: [u8; 4] = b"VCF3"
+pub const VCF_MAGIC: [u8; 4] = b"VCF4"
 pub const VCF_RAW_MAGIC: [u8; 4] = b"VCFR"
 pub const VCF_VERSION: u8 = 1
 pub const FLAG_HAS_HEADER: u8 = 1
 pub const FLAG_HEADER_ZSTD: u8 = 2
 pub const FLAG_TRAILING_NL: u8 = 4
+pub const FLAG_STREAM_MODEL: u8 = 8
+pub const FLAG_STREAM_SPARSE: u8 = 16
+pub const STREAM_MIN_RECORDS: u64 = 8192
+pub const VCF_STREAMS: u64 = 8
 pub const COUNT_LIMIT: u32 = 1024
 pub const NO_ID: u32 = 0xFFFF_FFFF
 
@@ -204,7 +208,12 @@ pub struct Col {
     pub exc_bit: ontzip.vcf.rans.BitModel,
     pub dot: ontzip.vcf.rans.BitModel,
     pub hi: ontzip.vcf.rans.TreeModel,
+    pub hi2: ontzip.vcf.rans.TreeModel,
+    pub hi3: ontzip.vcf.rans.TreeModel,
     pub lo: ontzip.vcf.rans.TreeModel,
+    pub mix_w: Vec<i32>,
+    pub stretch: Vec<i32>,
+    pub squash: Vec<u32>,
     pub canon: ontzip.vcf.rans.BitModel,
     pub multi: ontzip.vcf.rans.BitModel,
     pub delta: ontzip.vcf.rans.TreeModel,
@@ -225,7 +234,12 @@ priv fn col_empty(kind: u8) -> Col {
         exc_bit: ontzip.vcf.rans.BitModel.empty(),
         dot: ontzip.vcf.rans.BitModel.empty(),
         hi: ontzip.vcf.rans.TreeModel.empty(),
+        hi2: ontzip.vcf.rans.TreeModel.empty(),
+        hi3: ontzip.vcf.rans.TreeModel.empty(),
         lo: ontzip.vcf.rans.TreeModel.empty(),
+        mix_w: Vec.new(),
+        stretch: Vec.new(),
+        squash: Vec.new(),
         canon: ontzip.vcf.rans.BitModel.empty(),
         multi: ontzip.vcf.rans.BitModel.empty(),
         delta: ontzip.vcf.rans.TreeModel.empty(),
@@ -243,6 +257,26 @@ pub fn Col.new_dict(nctx: u64, nbits: u32) -> Col {
     c
 }
 
+fn make_stretch() -> Vec<i32> {
+    let t = Vec.with_capacity(4096)
+    for p in 0..4096u64 {
+        let pf = if p == 0 { 0.5 } else if p == 4095 { 4095.5 } else { p.to_f64() }
+        let v = ((pf / (4096.0 - pf)).ln() * 256.0).to_i32()
+        t.push(std.num.clamp(v, -2047, 2047))
+    }
+    t
+}
+
+fn make_squash() -> Vec<u32> {
+    let t = Vec.with_capacity(4096)
+    for x in 0..4096u64 {
+        let xf = (x.to_i32() - 2048).to_f64() / 256.0
+        let p = (4096.0 / (1.0 + (-xf).exp())).to_u32()
+        t.push(std.num.clamp(p, 1, 4095))
+    }
+    t
+}
+
 pub fn Col.new(kind: u8) -> Col {
     if kind == KIND_GT {
         let c = col_empty(kind)
@@ -254,7 +288,17 @@ pub fn Col.new(kind: u8) -> Col {
         let c = col_empty(kind)
         c.dot.init(12, COUNT_LIMIT)
         c.hi.init(1120, 8, COUNT_LIMIT)
+        c.hi2.init(70, 8, COUNT_LIMIT)
+        c.hi3.init(560, 8, COUNT_LIMIT)
         c.lo.init(256, 6, COUNT_LIMIT)
+        c.mix_w = Vec.filled<i32>(32, 0)
+        for b in 0..8u64 {
+            c.mix_w[b * 4] = 21845
+            c.mix_w[b * 4 + 1] = 21845
+            c.mix_w[b * 4 + 2] = 21845
+        }
+        c.stretch = make_stretch()
+        c.squash = make_squash()
         c.canon.init(1, COUNT_LIMIT)
         c
     } else if kind == KIND_BD {
@@ -299,7 +343,7 @@ pub fn Col.new(kind: u8) -> Col {
     } else if kind == KIND_REGIONS {
         let c = col_empty(kind)
         c.new_bit.init(1, COUNT_LIMIT)
-        c.tree.init(512, 8, COUNT_LIMIT)
+        c.tree.init(2048, 8, COUNT_LIMIT)
         c.max_id = 255
         c
     } else {
@@ -1052,6 +1096,14 @@ pub fn SideSet.finish(mut s: SideSet) needs { ontzip.bam.zstd.ZstdC } {
     }
 }
 
+pub fn SideSet.reset(mut s: SideSet) {
+    for i in 0..s.streams.len() {
+        s.streams[i].raw.clear()
+        s.streams[i].comp = std.bytes.Bytes.new()
+        s.streams[i].method = 0
+    }
+}
+
 pub struct SideDec {
     pub data: Vec<std.bytes.Bytes>,
     pub pos: Vec<u64>,
@@ -1302,7 +1354,12 @@ pub struct Models {
     pub hist3: u32,
     pub hist_n: u32,
     pub pos_bucket: ontzip.vcf.rans.TreeModel,
+    pub pos_bucket2: ontzip.vcf.rans.TreeModel,
+    pub pos_w: Vec<i32>,
     pub pos_extra: ontzip.vcf.rans.BitModel,
+    pub stretch: Vec<i32>,
+    pub squash: Vec<u32>,
+    pub prev_reg: u32,
     pub id_col: Col,
     pub qual_col: Col,
     pub filt_col: Col,
@@ -1316,6 +1373,8 @@ pub struct Models {
     pub alen: ontzip.vcf.rans.TreeModel,
     pub plen: ontzip.vcf.rans.TreeModel,
     pub slen: ontzip.vcf.rans.TreeModel,
+    pub esc_len_bucket: ontzip.vcf.rans.TreeModel,
+    pub esc_len_extra: ontzip.vcf.rans.BitModel,
     pub refbase: ontzip.vcf.rans.TreeModel,
     pub altbase: ontzip.vcf.rans.TreeModel,
     pub indel_base: ontzip.vcf.rans.TreeModel,
@@ -1417,6 +1476,9 @@ pub struct Models {
     pub tmp_side: std.bytes.Bytes,
     pub tmp_off: Vec<u32>,
     pub tmp_len: Vec<u32>,
+    pub early_buf: std.bytes.Bytes,
+    pub early_off: Vec<u32>,
+    pub early_len: Vec<u32>,
     pub tmp_off2: Vec<u32>,
     pub tmp_len2: Vec<u32>,
     pub tmp_idx: Vec<u32>,
@@ -1430,6 +1492,17 @@ pub struct Models {
     pub uuid_w_n: u32,
     pub uuid_r_acc: u64,
     pub uuid_r_n: u32,
+    pub blocks_done: u64,
+}
+
+fn make_pos_w() -> Vec<i32> {
+    let w = Vec.with_capacity(21)
+    for _ in 0..7u64 {
+        w.push(32768)
+        w.push(32768)
+        w.push(0)
+    }
+    w
 }
 
 pub fn Models.new(n_samples: u64) -> Models {
@@ -1462,7 +1535,12 @@ pub fn Models.new(n_samples: u64) -> Models {
         hist3: 0,
         hist_n: 0,
         pos_bucket: ontzip.vcf.rans.TreeModel.new(256, 7, COUNT_LIMIT),
+        pos_bucket2: ontzip.vcf.rans.TreeModel.new(264, 7, COUNT_LIMIT),
+        pos_w: make_pos_w(),
         pos_extra: ontzip.vcf.rans.BitModel.new(32 * 32, COUNT_LIMIT),
+        stretch: make_stretch(),
+        squash: make_squash(),
+        prev_reg: 0,
         id_col: Col.new_dict(1, 8),
         qual_col: Col.new_dict(1, 8),
         filt_col: Col.new_dict(1, 8),
@@ -1470,12 +1548,14 @@ pub fn Models.new(n_samples: u64) -> Models {
         prev_cls: 0,
         prev2_cls: 0,
         prev_refbase: 0,
-        pair_col: Col.new_dict(16, 8),
+        pair_col: Col.new_dict(32, 8),
         nalt: ontzip.vcf.rans.TreeModel.new(1, 4, COUNT_LIMIT),
         rlen: ontzip.vcf.rans.TreeModel.new(1, 5, COUNT_LIMIT),
         alen: ontzip.vcf.rans.TreeModel.new(1, 5, COUNT_LIMIT),
         plen: ontzip.vcf.rans.TreeModel.new(1, 5, COUNT_LIMIT),
         slen: ontzip.vcf.rans.TreeModel.new(1, 5, COUNT_LIMIT),
+        esc_len_bucket: ontzip.vcf.rans.TreeModel.new(1, 7, COUNT_LIMIT),
+        esc_len_extra: ontzip.vcf.rans.BitModel.new(64 * 64, COUNT_LIMIT),
         refbase: ontzip.vcf.rans.TreeModel.new(1, 2, COUNT_LIMIT),
         altbase: ontzip.vcf.rans.TreeModel.new(4, 2, COUNT_LIMIT),
         indel_base: ontzip.vcf.rans.TreeModel.new(512, 3, COUNT_LIMIT),
@@ -1483,7 +1563,7 @@ pub fn Models.new(n_samples: u64) -> Models {
         prev_pat: 0,
         info_keys: Dict.new(),
         info_cols: Vec.new(),
-        fmt_col: Col.new_dict(128, 4),
+        fmt_col: Col.new_dict(2048, 4),
         prev_fmt: 0,
         prev_fmt2: 0,
         cur_conf: 0,
@@ -1577,6 +1657,9 @@ pub fn Models.new(n_samples: u64) -> Models {
         tmp_side: std.bytes.Bytes.with_capacity(64),
         tmp_off: Vec.new(),
         tmp_len: Vec.new(),
+        early_buf: std.bytes.Bytes.with_capacity(64),
+        early_off: Vec.new(),
+        early_len: Vec.new(),
         tmp_off2: Vec.new(),
         tmp_len2: Vec.new(),
         tmp_idx: Vec.new(),
@@ -1590,6 +1673,7 @@ pub fn Models.new(n_samples: u64) -> Models {
         uuid_w_n: 0,
         uuid_r_acc: 0,
         uuid_r_n: 0,
+        blocks_done: 0,
     }
 }
 
@@ -1786,6 +1870,80 @@ priv fn dec_bs(mut c: Col, mut d: ontzip.vcf.rans.RangeDec, mut sm: StrModel, re
 
 // ---------- QQ column ----------
 
+priv fn qq_mix_enc(mut c: Col, mut e: ontzip.vcf.rans.RangeEnc, recip: [u32], c0: u64, c1: u64, c2: u64, sym: u32) {
+    let b0 = c0 << 8
+    let b1 = c1 << 8
+    let b2 = c2 << 8
+    let m0: u64 = 1
+    let m1: u64 = 1
+    let m2: u64 = 1
+    for i in 0..8u32 {
+        let shift = 7 - i
+        let bit = ((sym >> shift) & 1).to_u8()
+        let p0 = ontzip.vcf.rans.model_prob(c.hi.counts, b0 + m0, recip)
+        let p1 = ontzip.vcf.rans.model_prob(c.hi2.counts, b1 + m1, recip)
+        let p2 = ontzip.vcf.rans.model_prob(c.hi3.counts, b2 + m2, recip)
+        let st0 = c.stretch[p0.to_u64()].to_i64()
+        let st1 = c.stretch[p1.to_u64()].to_i64()
+        let st2 = c.stretch[p2.to_u64()].to_i64()
+        let wb = shift.to_u64() * 4
+        let dot = c.mix_w[wb].to_i64() * st0 + c.mix_w[wb + 1].to_i64() * st1 + c.mix_w[wb + 2].to_i64() * st2 + c.mix_w[wb + 3].to_i64() * 256
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pm = c.squash[(logit + 2048).to_u64()]
+        e.encode_bit(pm, bit)
+        let target: i64 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pm.to_i64()
+        c.mix_w[wb] = std.num.clamp((c.mix_w[wb].to_i64() + ((err * st0) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 1] = std.num.clamp((c.mix_w[wb + 1].to_i64() + ((err * st1) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 2] = std.num.clamp((c.mix_w[wb + 2].to_i64() + ((err * st2) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 3] = std.num.clamp((c.mix_w[wb + 3].to_i64() + ((err * 256) >> 10)).to_i32(), -262144, 262144)
+        ontzip.vcf.rans.model_update(mut c.hi.counts, b0 + m0, bit, COUNT_LIMIT)
+        ontzip.vcf.rans.model_update(mut c.hi2.counts, b1 + m1, bit, COUNT_LIMIT)
+        ontzip.vcf.rans.model_update(mut c.hi3.counts, b2 + m2, bit, COUNT_LIMIT)
+        m0 = (m0 << 1) | bit.to_u64()
+        m1 = (m1 << 1) | bit.to_u64()
+        m2 = (m2 << 1) | bit.to_u64()
+    }
+}
+
+priv fn qq_mix_dec(mut c: Col, mut d: ontzip.vcf.rans.RangeDec, recip: [u32], c0: u64, c1: u64, c2: u64) -> u32 {
+    let b0 = c0 << 8
+    let b1 = c1 << 8
+    let b2 = c2 << 8
+    let m0: u64 = 1
+    let m1: u64 = 1
+    let m2: u64 = 1
+    let sym: u32 = 0
+    for i in 0..8u32 {
+        let shift = 7 - i
+        let p0 = ontzip.vcf.rans.model_prob(c.hi.counts, b0 + m0, recip)
+        let p1 = ontzip.vcf.rans.model_prob(c.hi2.counts, b1 + m1, recip)
+        let p2 = ontzip.vcf.rans.model_prob(c.hi3.counts, b2 + m2, recip)
+        let st0 = c.stretch[p0.to_u64()].to_i64()
+        let st1 = c.stretch[p1.to_u64()].to_i64()
+        let st2 = c.stretch[p2.to_u64()].to_i64()
+        let wb = shift.to_u64() * 4
+        let dot = c.mix_w[wb].to_i64() * st0 + c.mix_w[wb + 1].to_i64() * st1 + c.mix_w[wb + 2].to_i64() * st2 + c.mix_w[wb + 3].to_i64() * 256
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pm = c.squash[(logit + 2048).to_u64()]
+        let bit = d.decode_bit(pm)
+        sym = (sym << 1) | bit.to_u32()
+        let target: i64 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pm.to_i64()
+        c.mix_w[wb] = std.num.clamp((c.mix_w[wb].to_i64() + ((err * st0) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 1] = std.num.clamp((c.mix_w[wb + 1].to_i64() + ((err * st1) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 2] = std.num.clamp((c.mix_w[wb + 2].to_i64() + ((err * st2) >> 10)).to_i32(), -262144, 262144)
+        c.mix_w[wb + 3] = std.num.clamp((c.mix_w[wb + 3].to_i64() + ((err * 256) >> 10)).to_i32(), -262144, 262144)
+        ontzip.vcf.rans.model_update(mut c.hi.counts, b0 + m0, bit, COUNT_LIMIT)
+        ontzip.vcf.rans.model_update(mut c.hi2.counts, b1 + m1, bit, COUNT_LIMIT)
+        ontzip.vcf.rans.model_update(mut c.hi3.counts, b2 + m2, bit, COUNT_LIMIT)
+        m0 = (m0 << 1) | bit.to_u64()
+        m1 = (m1 << 1) | bit.to_u64()
+        m2 = (m2 << 1) | bit.to_u64()
+    }
+    sym
+}
+
 priv fn enc_qq(mut c: Col, mut e: ontzip.vcf.rans.RangeEnc, mut sm: StrModel, recip: [u32], gt_id: u32, gt_is_dot: u8, bd_id: u32, bk_id: u32, bi_id: u32, v: [u8]) {
     let dctx = gt_is_dot.to_u64() * 6 + std.num.min(bd_id, 5).to_u64()
     if v.len() == 1 && v[0] == '.' {
@@ -1798,8 +1956,12 @@ priv fn enc_qq(mut c: Col, mut e: ontzip.vcf.rans.RangeEnc, mut sm: StrModel, re
             c.canon.enc(mut e, recip, 0, 0)
             let hi = cents >> 6
             let lo = cents & 63
-            let qctx = ((std.num.min(gt_id, 6) * 10 + std.num.min(bi_id, 9)) * 16 + (c.aux & 15)).to_u64()
-            c.hi.enc(mut e, recip, qctx, hi)
+            let gtc = std.num.min(gt_id, 6)
+            let bic = std.num.min(bi_id, 9)
+            let qctx0 = ((gtc * 10 + bic) * 16 + (c.aux & 15)).to_u64()
+            let qctx1 = (gtc * 10 + bic).to_u64()
+            let qctx2 = ((gtc * 10 + bic) * 8 + std.num.min(c.prev >> 5, 7)).to_u64()
+            qq_mix_enc(mut c, mut e, recip, qctx0, qctx1, qctx2, hi)
             c.lo.enc(mut e, recip, hi.to_u64(), lo)
             c.prev = hi
         },
@@ -1822,8 +1984,12 @@ priv fn dec_qq(mut c: Col, mut d: ontzip.vcf.rans.RangeDec, mut sm: StrModel, re
         sm.dec_into(mut d, recip, mut out)?
         return
     }
-    let qctx = ((std.num.min(gt_id, 6) * 10 + std.num.min(bi_id, 9)) * 16 + (c.aux & 15)).to_u64()
-    let hi = c.hi.dec(mut d, recip, qctx)
+    let gtc = std.num.min(gt_id, 6)
+    let bic = std.num.min(bi_id, 9)
+    let qctx0 = ((gtc * 10 + bic) * 16 + (c.aux & 15)).to_u64()
+    let qctx1 = (gtc * 10 + bic).to_u64()
+    let qctx2 = ((gtc * 10 + bic) * 8 + std.num.min(c.prev >> 5, 7)).to_u64()
+    let hi = qq_mix_dec(mut c, mut d, recip, qctx0, qctx1, qctx2)
     let lo = c.lo.dec(mut d, recip, hi.to_u64())
     c.prev = hi
     append_cents(mut out, (hi << 6) | lo)
@@ -2799,13 +2965,75 @@ priv fn dec_id_field(mut m: Models, mut out: std.bytes.Bytes) fails { ontzip.cod
     }
 }
 
+priv fn pos_mix_enc(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, c0: u64, c1: u64, sym: u32) {
+    let recip = m.recip
+    let b0 = c0 << 7
+    let b1 = c1 << 7
+    let m0: u64 = 1
+    let m1: u64 = 1
+    for i in 0..7u32 {
+        let shift = 6 - i
+        let bit = ((sym >> shift) & 1).to_u8()
+        let p0 = ontzip.vcf.rans.model_prob(m.pos_bucket.counts, b0 + m0, recip)
+        let p1 = ontzip.vcf.rans.model_prob(m.pos_bucket2.counts, b1 + m1, recip)
+        let st0 = m.stretch[p0.to_u64()].to_i64()
+        let st1 = m.stretch[p1.to_u64()].to_i64()
+        let wb = shift.to_u64() * 3
+        let dot = m.pos_w[wb].to_i64() * st0 + m.pos_w[wb + 1].to_i64() * st1 + m.pos_w[wb + 2].to_i64() * 256
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pm = m.squash[(logit + 2048).to_u64()]
+        e.encode_bit(pm, bit)
+        let target: i64 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pm.to_i64()
+        m.pos_w[wb] = std.num.clamp((m.pos_w[wb].to_i64() + ((err * st0) >> 10)).to_i32(), -262144, 262144)
+        m.pos_w[wb + 1] = std.num.clamp((m.pos_w[wb + 1].to_i64() + ((err * st1) >> 10)).to_i32(), -262144, 262144)
+        m.pos_w[wb + 2] = std.num.clamp((m.pos_w[wb + 2].to_i64() + ((err * 256) >> 10)).to_i32(), -262144, 262144)
+        ontzip.vcf.rans.model_update(mut m.pos_bucket.counts, b0 + m0, bit, COUNT_LIMIT)
+        ontzip.vcf.rans.model_update(mut m.pos_bucket2.counts, b1 + m1, bit, COUNT_LIMIT)
+        m0 = (m0 << 1) | bit.to_u64()
+        m1 = (m1 << 1) | bit.to_u64()
+    }
+}
+
+priv fn pos_mix_dec(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, c0: u64, c1: u64) -> u32 {
+    let recip = m.recip
+    let b0 = c0 << 7
+    let b1 = c1 << 7
+    let m0: u64 = 1
+    let m1: u64 = 1
+    let sym: u32 = 0
+    for i in 0..7u32 {
+        let shift = 6 - i
+        let p0 = ontzip.vcf.rans.model_prob(m.pos_bucket.counts, b0 + m0, recip)
+        let p1 = ontzip.vcf.rans.model_prob(m.pos_bucket2.counts, b1 + m1, recip)
+        let st0 = m.stretch[p0.to_u64()].to_i64()
+        let st1 = m.stretch[p1.to_u64()].to_i64()
+        let wb = shift.to_u64() * 3
+        let dot = m.pos_w[wb].to_i64() * st0 + m.pos_w[wb + 1].to_i64() * st1 + m.pos_w[wb + 2].to_i64() * 256
+        let logit = std.num.clamp((dot >> 16).to_i32(), -2047, 2047)
+        let pm = m.squash[(logit + 2048).to_u64()]
+        let bit = d.decode_bit(pm)
+        sym = (sym << 1) | bit.to_u32()
+        let target: i64 = if bit == 0 { 4096 } else { 0 }
+        let err = target - pm.to_i64()
+        m.pos_w[wb] = std.num.clamp((m.pos_w[wb].to_i64() + ((err * st0) >> 10)).to_i32(), -262144, 262144)
+        m.pos_w[wb + 1] = std.num.clamp((m.pos_w[wb + 1].to_i64() + ((err * st1) >> 10)).to_i32(), -262144, 262144)
+        m.pos_w[wb + 2] = std.num.clamp((m.pos_w[wb + 2].to_i64() + ((err * 256) >> 10)).to_i32(), -262144, 262144)
+        ontzip.vcf.rans.model_update(mut m.pos_bucket.counts, b0 + m0, bit, COUNT_LIMIT)
+        ontzip.vcf.rans.model_update(mut m.pos_bucket2.counts, b1 + m1, bit, COUNT_LIMIT)
+        m0 = (m0 << 1) | bit.to_u64()
+        m1 = (m1 << 1) | bit.to_u64()
+    }
+    sym
+}
+
 // ---------- record encode ----------
 
-priv fn enc_bases(mut t: ontzip.vcf.rans.TreeModel, mut e: ontzip.vcf.rans.RangeEnc, recip: [u32], bases: [u8], alt_ctx: bool) {
-    let prevb: u8 = 0
-    let prev2b: u8 = 0
-    let prev3b: u8 = 0
-    let prev4b: u8 = 0
+priv fn enc_bases(mut t: ontzip.vcf.rans.TreeModel, mut e: ontzip.vcf.rans.RangeEnc, recip: [u32], bases: [u8], alt_ctx: bool, seed: u32) {
+    let prevb: u8 = ((seed >> 6) & 3).to_u8()
+    let prev2b: u8 = ((seed >> 4) & 3).to_u8()
+    let prev3b: u8 = ((seed >> 2) & 3).to_u8()
+    let prev4b: u8 = (seed & 3).to_u8()
     for i in 0..bases.len() {
         let b = bases[i]
         let code = base_code(b)
@@ -2827,19 +3055,36 @@ priv fn enc_bases(mut t: ontzip.vcf.rans.TreeModel, mut e: ontzip.vcf.rans.Range
     }
 }
 
-priv fn enc_len_tree(mut t: ontzip.vcf.rans.TreeModel, mut e: ontzip.vcf.rans.RangeEnc, recip: [u32], n: u64) {
+priv fn enc_len_tree(mut t: ontzip.vcf.rans.TreeModel, mut e: ontzip.vcf.rans.RangeEnc, recip: [u32], mut eb: ontzip.vcf.rans.TreeModel, mut ex: ontzip.vcf.rans.BitModel, n: u64) {
     if n < 31 {
         t.enc(mut e, recip, 0, n.to_u32())
     } else {
         t.enc(mut e, recip, 0, 31)
-        e.encode_raw_bits(n, 32)
+        let b = bit_length(n)
+        eb.enc(mut e, recip, 0, b)
+        let nb = b - 1
+        let extra = n - (1u64 << nb)
+        for i in 0..nb {
+            let bit = ((extra >> (nb - 1 - i)) & 1).to_u8()
+            ex.enc(mut e, recip, (std.num.min(b, 63) * 64 + std.num.min(i, 63)).to_u64(), bit)
+        }
     }
 }
 
-priv fn dec_len_tree(mut t: ontzip.vcf.rans.TreeModel, mut d: ontzip.vcf.rans.RangeDec, recip: [u32]) -> u64 {
+priv fn dec_len_tree(mut t: ontzip.vcf.rans.TreeModel, mut d: ontzip.vcf.rans.RangeDec, recip: [u32], mut eb: ontzip.vcf.rans.TreeModel, mut ex: ontzip.vcf.rans.BitModel) -> u64 fails { ontzip.codec.CodecError } {
     let s = t.dec(mut d, recip, 0)
     if s == 31 {
-        d.decode_raw_bits(32)
+        let b = eb.dec(mut d, recip, 0).to_u64()
+        if b < 1 || b > 64 {
+            fail .Invalid { reason: "vcf length bucket" }
+        }
+        let nb = b - 1
+        let extra: u64 = 0
+        for i in 0..nb {
+            let bit = ex.dec(mut d, recip, std.num.min(b, 63) * 64 + std.num.min(i, 63)).to_u64()
+            extra = (extra << 1) | bit
+        }
+        (1u64 << nb) + extra
     } else {
         s.to_u64()
     }
@@ -3014,6 +3259,7 @@ priv fn enc_record(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, line: [u8], n
         m.prev_chrom = id
         m.prev_pos = 0
         m.prev_conf = 0
+        m.prev_reg = 0
         m.hist0 = 0
         m.hist1 = 0
         m.hist2 = 0
@@ -3037,7 +3283,8 @@ priv fn enc_record(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, line: [u8], n
     let hdiv = if m.hist_n == 0 { 1 } else { m.hist_n }
     let avg = std.num.min(hsum / hdiv, 15)
     let pctx = ((std.num.min(m.prev_bucket, 7) * 16 + avg) * 2 + m.prev_conf).to_u64()
-    m.pos_bucket.enc(mut e, recip, pctx, bucket)
+    let pctx2 = (std.num.min(m.prev_reg, 131) * 2 + m.prev_cls).to_u64()
+    pos_mix_enc(mut m, mut e, pctx, pctx2, bucket)
     if bucket >= 2 {
         let extra = u - (1u64 << (bucket - 1))
         let eb = bucket - 1
@@ -3078,21 +3325,61 @@ priv fn enc_record(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, line: [u8], n
         m.alt_blob.push_bytes(altv[o..o + l])
     }
     let is_snp = ref.len() == 1 && n_alts == 1 && m.alt_len[0] == 1 && base_code(ref[0]) < 4 && base_code(altv[0]) < 4
+    e.cat = 27
+    let cls_val: u32 = if is_snp { 0 } else { 1 }
+    m.cls.enc(mut e, recip, ((m.prev_cls * 2 + m.prev2_cls) * 8 + std.num.min(m.prev_bucket, 7)).to_u64(), cls_val)
+    m.prev2_cls = m.prev_cls
+    m.prev_cls = cls_val
+    // INFO pattern + early Regions values
+    m.cur_conf = 0
+    m.cur_reg = 0
+    let infov = line[m.col_off[7].to_u64()..m.col_off[7].to_u64() + m.col_len[7].to_u64()]
+    split_byte(infov, ';', mut m.item_off, mut m.item_len)
+    m.pat_buf.clear()
+    for i in 0..m.item_off.len() {
+        if i > 0 {
+            m.pat_buf.push_byte(';')
+        }
+        let o = m.item_off[i].to_u64()
+        let l = m.item_len[i].to_u64()
+        let item = infov[o..o + l]
+        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
+        if eq < item.len() {
+            m.pat_buf.push_bytes(item[0..eq])
+            m.pat_buf.push_byte('=')
+        } else {
+            m.pat_buf.push_bytes(item)
+        }
+    }
+    e.cat = 7
+    let pid = col_dict_enc(mut m.info_pat, mut e, mut m.sm, recip, std.num.min(m.prev_pat, 3).to_u64(), m.pat_buf.view_of())
+    m.prev_pat = pid
+    for i in 0..m.item_off.len() {
+        let o = m.item_off[i].to_u64()
+        let l = m.item_len[i].to_u64()
+        let item = infov[o..o + l]
+        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
+        if eq < item.len() {
+            let key = item[0..eq]
+            let val = item[eq + 1..item.len()]
+            let cid = info_col_id(mut m, key)
+            let strat = m.info_strat[cid.to_u64()]
+            if strat == STRAT_REGIONS {
+                e.cat = 9
+                m.cur_conf = if contains_bytes(val, b"CONF") { 1 } else { 0 }
+                let ctx = (((m.info_cols[cid].prev & 127) * 2 + (if is_snp { 1 } else { 0 })) * 8 + std.num.min(m.prev_bucket, 7)).to_u64()
+                let rid = col_dict_enc(mut m.info_cols[cid], mut e, mut m.sm, recip, ctx, val)
+                m.cur_reg = rid
+            }
+        }
+    }
     if is_snp {
-        e.cat = 27
-        m.cls.enc(mut e, recip, ((m.prev_cls * 2 + m.prev2_cls) * 8 + std.num.min(m.prev_bucket, 7)).to_u64(), 0)
-        m.prev2_cls = m.prev_cls
-        m.prev_cls = 0
         e.cat = 3
         let rb = base_code(ref[0])
         let ab = base_code(altv[0])
         m.refbase.enc(mut e, recip, 0, rb.to_u32())
         m.altbase.enc(mut e, recip, rb.to_u64(), ab.to_u32())
     } else {
-        e.cat = 27
-        m.cls.enc(mut e, recip, ((m.prev_cls * 2 + m.prev2_cls) * 8 + std.num.min(m.prev_bucket, 7)).to_u64(), 1)
-        m.prev2_cls = m.prev_cls
-        m.prev_cls = 1
         let long_allele = ref.len() > LONG_ALLELE || altv.len() > LONG_ALLELE
         if long_allele {
             e.cat = 29
@@ -3129,29 +3416,29 @@ priv fn enc_record(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, line: [u8], n
                     m.tmp_buf.push_u16_le(al.to_u16())
                 }
                 e.cat = 23
-                col_dict_enc(mut m.pair_col, mut e, mut m.sm, recip, (m.pair_col.prev & 15).to_u64(), m.tmp_buf.view_of())
+                col_dict_enc(mut m.pair_col, mut e, mut m.sm, recip, (m.cur_reg & 31).to_u64(), m.tmp_buf.view_of())
                 e.cat = 24
                 if long_allele2 {
-                    enc_len_tree(mut m.rlen, mut e, recip, rl)
-                    enc_len_tree(mut m.alen, mut e, recip, al)
+                    enc_len_tree(mut m.rlen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, rl)
+                    enc_len_tree(mut m.alen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, al)
                 }
                 let alt = m.alt_blob.view_of()[0..al]
                 let p = common_prefix(ref, alt)
                 let s = common_suffix(ref, alt, p)
-                enc_len_tree(mut m.plen, mut e, recip, p)
-                enc_len_tree(mut m.slen, mut e, recip, s)
+                enc_len_tree(mut m.plen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, p)
+                enc_len_tree(mut m.slen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, s)
                 e.cat = 25
-                enc_bases(mut m.indel_base, mut e, recip, ref, false)
+                enc_bases(mut m.indel_base, mut e, recip, ref, false, 0)
                 e.cat = 26
-                enc_bases(mut m.indel_base, mut e, recip, alt[p..alt.len() - s], true)
+                enc_bases(mut m.indel_base, mut e, recip, alt[p..alt.len() - s], true, prefix_seed(ref, p))
             } else {
                 e.cat = 24
-                enc_len_tree(mut m.rlen, mut e, recip, ref.len())
+                enc_len_tree(mut m.rlen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, ref.len())
                 for i in 0..n_alts {
-                    enc_len_tree(mut m.alen, mut e, recip, m.alt_len[i].to_u64())
+                    enc_len_tree(mut m.alen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, m.alt_len[i].to_u64())
                 }
                 e.cat = 25
-                enc_bases(mut m.indel_base, mut e, recip, ref, false)
+                enc_bases(mut m.indel_base, mut e, recip, ref, false, 0)
                 for i in 0..n_alts {
                     let o = m.alt_off[i].to_u64()
                     let l = m.alt_len[i].to_u64()
@@ -3159,10 +3446,10 @@ priv fn enc_record(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, line: [u8], n
                     let p = common_prefix(ref, alt)
                     let s = common_suffix(ref, alt, p)
                     e.cat = 24
-                    enc_len_tree(mut m.plen, mut e, recip, p)
-                    enc_len_tree(mut m.slen, mut e, recip, s)
+                    enc_len_tree(mut m.plen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, p)
+                    enc_len_tree(mut m.slen, mut e, recip, mut m.esc_len_bucket, mut m.esc_len_extra, s)
                     e.cat = 26
-                    enc_bases(mut m.indel_base, mut e, recip, alt[p..alt.len() - s], true)
+                    enc_bases(mut m.indel_base, mut e, recip, alt[p..alt.len() - s], true, prefix_seed(ref, p))
                 }
             }
         }
@@ -3174,30 +3461,7 @@ priv fn enc_record(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, line: [u8], n
     e.cat = 6
     let filtv = line[m.col_off[6].to_u64()..m.col_off[6].to_u64() + m.col_len[6].to_u64()]
     col_dict_enc(mut m.filt_col, mut e, mut m.sm, recip, 0, filtv)
-    // INFO
-    m.cur_conf = 0
-    m.cur_reg = 0
-    let infov = line[m.col_off[7].to_u64()..m.col_off[7].to_u64() + m.col_len[7].to_u64()]
-    split_byte(infov, ';', mut m.item_off, mut m.item_len)
-    m.pat_buf.clear()
-    for i in 0..m.item_off.len() {
-        if i > 0 {
-            m.pat_buf.push_byte(';')
-        }
-        let o = m.item_off[i].to_u64()
-        let l = m.item_len[i].to_u64()
-        let item = infov[o..o + l]
-        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
-        if eq < item.len() {
-            m.pat_buf.push_bytes(item[0..eq])
-            m.pat_buf.push_byte('=')
-        } else {
-            m.pat_buf.push_bytes(item)
-        }
-    }
-    e.cat = 7
-    let pid = col_dict_enc(mut m.info_pat, mut e, mut m.sm, recip, std.num.min(m.prev_pat, 3).to_u64(), m.pat_buf.view_of())
-    m.prev_pat = pid
+    // INFO values (Regions already encoded early)
     m.cluster_cur_buf.clear()
     m.cluster_cur_off.clear()
     m.cluster_cur_len.clear()
@@ -3211,15 +3475,10 @@ priv fn enc_record(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, line: [u8], n
             let val = item[eq + 1..item.len()]
             let cid = info_col_id(mut m, key)
             let strat = m.info_strat[cid.to_u64()]
-            if strat == STRAT_BS {
+            if strat == STRAT_REGIONS {
+            } else if strat == STRAT_BS {
                 e.cat = 8
                 enc_bs(mut m.info_cols[cid], mut e, mut m.sm, recip, val, pos, is_snp)?
-            } else if strat == STRAT_REGIONS {
-                e.cat = 9
-                m.cur_conf = if contains_bytes(val, b"CONF") { 1 } else { 0 }
-                let ctx = (((m.info_cols[cid].prev & 15) * 2 + (if is_snp { 1 } else { 0 })) * 16 + std.num.min(m.prev_bucket, 15)).to_u64()
-                let rid = col_dict_enc(mut m.info_cols[cid], mut e, mut m.sm, recip, ctx, val)
-                m.cur_reg = rid
             } else if strat == STRAT_END {
                 e.cat = 30
                 let pred = pos + m.cur_ref_len.to_i64() - 1
@@ -3251,11 +3510,12 @@ priv fn enc_record(mut m: Models, mut e: ontzip.vcf.rans.RangeEnc, line: [u8], n
         }
     }
     m.prev_conf = m.cur_conf
+    m.prev_reg = m.cur_reg
     // FORMAT + samples
     if n_cols >= 9 {
         let fmtv = line[m.col_off[8].to_u64()..m.col_off[8].to_u64() + m.col_len[8].to_u64()]
         e.cat = 11
-        let fctx = (m.cur_conf * 64 + (m.prev_fmt & 7) * 8 + (m.prev_fmt2 & 7)).to_u64()
+        let fctx = (((m.cur_reg & 15) * 2 + m.cur_conf) * 64 + (m.prev_fmt & 7) * 8 + (m.prev_fmt2 & 7)).to_u64()
         let fid = col_dict_enc(mut m.fmt_col, mut e, mut m.sm, recip, fctx, fmtv)
         m.prev_fmt2 = m.prev_fmt
         m.prev_fmt = fid
@@ -3442,17 +3702,39 @@ pub fn common_suffix(a: [u8], b: [u8], p: u64) -> u64 {
     i
 }
 
-// ---------- record decode ----------
-
-priv fn dec_bases(mut t: ontzip.vcf.rans.TreeModel, mut d: ontzip.vcf.rans.RangeDec, recip: [u32], n: u64, alt_ctx: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
-    if n > d.budget {
-        fail .Invalid { reason: "vcf base count" }
-    }
-    d.budget -= n
+pub fn prefix_seed(a: [u8], p: u64) -> u32 {
     let prevb: u8 = 0
     let prev2b: u8 = 0
     let prev3b: u8 = 0
     let prev4b: u8 = 0
+    for i in 0..p {
+        let code = base_code(a[i])
+        if code < 4 {
+            prev4b = prev3b
+            prev3b = prev2b
+            prev2b = prevb
+            prevb = code
+        } else {
+            prev4b = 0
+            prev3b = 0
+            prev2b = 0
+            prevb = 0
+        }
+    }
+    prevb.to_u32() * 64 + prev2b.to_u32() * 16 + prev3b.to_u32() * 4 + prev4b.to_u32()
+}
+
+// ---------- record decode ----------
+
+priv fn dec_bases(mut t: ontzip.vcf.rans.TreeModel, mut d: ontzip.vcf.rans.RangeDec, recip: [u32], n: u64, alt_ctx: bool, seed: u32, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    if n > d.budget {
+        fail .Invalid { reason: "vcf base count" }
+    }
+    d.budget -= n
+    let prevb: u8 = ((seed >> 6) & 3).to_u8()
+    let prev2b: u8 = ((seed >> 4) & 3).to_u8()
+    let prev3b: u8 = ((seed >> 2) & 3).to_u8()
+    let prev4b: u8 = (seed & 3).to_u8()
     for _ in 0..n {
         let ctx: u32 = (if alt_ctx { 256 } else { 0 }) + prevb.to_u32() * 64 + prev2b.to_u32() * 16 + prev3b.to_u32() * 4 + prev4b.to_u32()
         let sym = t.dec(mut d, recip, ctx.to_u64())
@@ -3536,6 +3818,7 @@ priv fn dec_record(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, n_cols: u64, 
         m.prev_chrom = id
         m.prev_pos = 0
         m.prev_conf = 0
+        m.prev_reg = 0
         m.hist0 = 0
         m.hist1 = 0
         m.hist2 = 0
@@ -3550,7 +3833,8 @@ priv fn dec_record(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, n_cols: u64, 
     let hdiv = if m.hist_n == 0 { 1 } else { m.hist_n }
     let avg = std.num.min(hsum / hdiv, 15)
     let pctx = ((std.num.min(m.prev_bucket, 7) * 16 + avg) * 2 + m.prev_conf).to_u64()
-    let bucket = m.pos_bucket.dec(mut d, recip, pctx)
+    let pctx2 = (std.num.min(m.prev_reg, 131) * 2 + m.prev_cls).to_u64()
+    let bucket = pos_mix_dec(mut m, mut d, pctx, pctx2)
     if bucket > 64 {
         fail .Invalid { reason: "vcf pos bucket" }
     }
@@ -3584,11 +3868,46 @@ priv fn dec_record(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, n_cols: u64, 
     // ID
     dec_id_field(mut m, mut out)?
     out.push_byte('\t')
-    // REF / ALT
+    // CLS
     let cls = m.cls.dec(mut d, recip, ((m.prev_cls * 2 + m.prev2_cls) * 8 + std.num.min(m.prev_bucket, 7)).to_u64())
     m.prev2_cls = m.prev_cls
     m.prev_cls = cls
     let is_snp = cls == 0
+    // INFO pattern + early Regions values
+    m.cur_conf = 0
+    m.cur_reg = 0
+    m.pat_buf.clear()
+    let pid = col_dict_dec_into(mut m.info_pat, mut m.sm, mut d, recip, std.num.min(m.prev_pat, 3).to_u64(), mut m.pat_buf)?
+    m.prev_pat = pid
+    split_byte(m.pat_buf.view_of(), ';', mut m.item_off, mut m.item_len)
+    m.early_buf.clear()
+    m.early_off.clear()
+    m.early_len.clear()
+    for _ in 0..m.item_off.len() {
+        m.early_off.push(0)
+        m.early_len.push(0)
+    }
+    for i in 0..m.item_off.len() {
+        let o = m.item_off[i].to_u64()
+        let l = m.item_len[i].to_u64()
+        let item = m.pat_buf.view_of()[o..o + l]
+        let eq = std.bytes.find_byte(item, 0, item.len(), '=')
+        if eq < item.len() {
+            let key = item[0..eq]
+            let cid = info_col_id(mut m, key)
+            let strat = m.info_strat[cid.to_u64()]
+            if strat == STRAT_REGIONS {
+                let start = m.early_buf.len()
+                let ctx = (((m.info_cols[cid].prev & 127) * 2 + (if is_snp { 1 } else { 0 })) * 8 + std.num.min(m.prev_bucket, 7)).to_u64()
+                let rid = col_dict_dec_into(mut m.info_cols[cid], mut m.sm, mut d, recip, ctx, mut m.early_buf)?
+                m.early_off[i] = start.to_u32()
+                m.early_len[i] = (m.early_buf.len() - start).to_u32()
+                m.cur_conf = if contains_bytes(m.early_buf.view_of()[start..m.early_buf.len()], b"CONF") { 1 } else { 0 }
+                m.cur_reg = rid
+            }
+        }
+    }
+    // REF / ALT
     let n_alts: u64 = 1
     if is_snp {
         let rb = m.refbase.dec(mut d, recip, 0)
@@ -3645,26 +3964,26 @@ priv fn dec_record(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, n_cols: u64, 
             }
             if n_alts == 1 {
                 m.tmp_buf.clear()
-                col_dict_dec_into(mut m.pair_col, mut m.sm, mut d, recip, (m.pair_col.prev & 15).to_u64(), mut m.tmp_buf)?
+                col_dict_dec_into(mut m.pair_col, mut m.sm, mut d, recip, (m.cur_reg & 31).to_u64(), mut m.tmp_buf)?
                 if m.tmp_buf.len() != 4 {
                     fail .Invalid { reason: "vcf pair" }
                 }
                 let rl16 = m.tmp_buf.view_of()[0].to_u64() | (m.tmp_buf.view_of()[1].to_u64() << 8)
                 let al16 = m.tmp_buf.view_of()[2].to_u64() | (m.tmp_buf.view_of()[3].to_u64() << 8)
-                let ref_len: u64 = if rl16 == 65535 && al16 == 65535 { dec_len_tree(mut m.rlen, mut d, recip) } else { rl16 }
-                let alt_len: u64 = if rl16 == 65535 && al16 == 65535 { dec_len_tree(mut m.alen, mut d, recip) } else { al16 }
+                let ref_len: u64 = if rl16 == 65535 && al16 == 65535 { dec_len_tree(mut m.rlen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)? } else { rl16 }
+                let alt_len: u64 = if rl16 == 65535 && al16 == 65535 { dec_len_tree(mut m.alen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)? } else { al16 }
                 if ref_len > max_out || alt_len > max_out {
                     fail .Invalid { reason: "vcf allele length" }
                 }
-                let p = dec_len_tree(mut m.plen, mut d, recip)
-                let s = dec_len_tree(mut m.slen, mut d, recip)
+                let p = dec_len_tree(mut m.plen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
+                let s = dec_len_tree(mut m.slen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
                 if p > ref_len || s > ref_len - p || p + s > alt_len {
                     fail .Invalid { reason: "vcf allele prefix" }
                 }
                 m.ref_buf.clear()
-                dec_bases(mut m.indel_base, mut d, recip, ref_len, false, mut m.ref_buf)?
+                dec_bases(mut m.indel_base, mut d, recip, ref_len, false, 0, mut m.ref_buf)?
                 m.alt_mid.clear()
-                dec_bases(mut m.indel_base, mut d, recip, alt_len - p - s, true, mut m.alt_mid)?
+                dec_bases(mut m.indel_base, mut d, recip, alt_len - p - s, true, prefix_seed(m.ref_buf.view_of(), p), mut m.alt_mid)?
                 m.alt_blob.clear()
                 m.alt_blob.push_bytes(m.ref_buf.view_of()[0..p])
                 m.alt_blob.push_bytes(m.alt_mid.view_of())
@@ -3678,31 +3997,31 @@ priv fn dec_record(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, n_cols: u64, 
                 out.push_bytes(m.alt_blob.view_of())
                 out.push_byte('\t')
             } else {
-                let ref_len = dec_len_tree(mut m.rlen, mut d, recip)
+                let ref_len = dec_len_tree(mut m.rlen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
                 if ref_len > max_out {
                     fail .Invalid { reason: "vcf allele length" }
                 }
                 m.alt_len.clear()
                 for _ in 0..n_alts {
-                    let al = dec_len_tree(mut m.alen, mut d, recip)
+                    let al = dec_len_tree(mut m.alen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
                     if al > max_out {
                         fail .Invalid { reason: "vcf allele length" }
                     }
                     m.alt_len.push(al.to_u32())
                 }
                 m.ref_buf.clear()
-                dec_bases(mut m.indel_base, mut d, recip, ref_len, false, mut m.ref_buf)?
+                dec_bases(mut m.indel_base, mut d, recip, ref_len, false, 0, mut m.ref_buf)?
                 m.alt_blob.clear()
                 m.alt_off.clear()
                 for i in 0..n_alts {
                     let al = m.alt_len[i].to_u64()
-                    let p = dec_len_tree(mut m.plen, mut d, recip)
-                    let s = dec_len_tree(mut m.slen, mut d, recip)
+                    let p = dec_len_tree(mut m.plen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
+                    let s = dec_len_tree(mut m.slen, mut d, recip, mut m.esc_len_bucket, mut m.esc_len_extra)?
                     if p > ref_len || s > ref_len - p || p + s > al {
                         fail .Invalid { reason: "vcf allele prefix" }
                     }
                     m.alt_mid.clear()
-                    dec_bases(mut m.indel_base, mut d, recip, al - p - s, true, mut m.alt_mid)?
+                    dec_bases(mut m.indel_base, mut d, recip, al - p - s, true, prefix_seed(m.ref_buf.view_of(), p), mut m.alt_mid)?
                     m.alt_off.push(m.alt_blob.len().to_u32())
                     m.alt_blob.push_bytes(m.ref_buf.view_of()[0..p])
                     m.alt_blob.push_bytes(m.alt_mid.view_of())
@@ -3742,13 +4061,7 @@ priv fn dec_record(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, n_cols: u64, 
     out.push_byte('\t')
     col_dict_dec_into(mut m.filt_col, mut m.sm, mut d, recip, 0, mut out)?
     out.push_byte('\t')
-    // INFO
-    m.cur_conf = 0
-    m.cur_reg = 0
-    m.pat_buf.clear()
-    let pid = col_dict_dec_into(mut m.info_pat, mut m.sm, mut d, recip, std.num.min(m.prev_pat, 3).to_u64(), mut m.pat_buf)?
-    m.prev_pat = pid
-    split_byte(m.pat_buf.view_of(), ';', mut m.item_off, mut m.item_len)
+    // INFO output (Regions already decoded early)
     m.cluster_cur_buf.clear()
     m.cluster_cur_off.clear()
     m.cluster_cur_len.clear()
@@ -3766,14 +4079,12 @@ priv fn dec_record(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, n_cols: u64, 
             out.push_byte('=')
             let cid = info_col_id(mut m, key)
             let strat = m.info_strat[cid.to_u64()]
-            if strat == STRAT_BS {
+            if strat == STRAT_REGIONS {
+                let eo = m.early_off[i].to_u64()
+                let el = m.early_len[i].to_u64()
+                out.push_bytes(m.early_buf.view_of()[eo..eo + el])
+            } else if strat == STRAT_BS {
                 dec_bs(mut m.info_cols[cid], mut d, mut m.sm, recip, pos, is_snp, mut out)?
-            } else if strat == STRAT_REGIONS {
-                let start = out.len()
-                let ctx = (((m.info_cols[cid].prev & 15) * 2 + (if is_snp { 1 } else { 0 })) * 16 + std.num.min(m.prev_bucket, 15)).to_u64()
-                let rid = col_dict_dec_into(mut m.info_cols[cid], mut m.sm, mut d, recip, ctx, mut out)?
-                m.cur_conf = if contains_bytes(out.view_of()[start..out.len()], b"CONF") { 1 } else { 0 }
-                m.cur_reg = rid
             } else if strat == STRAT_END {
                 let pred = pos + m.cur_ref_len.to_i64() - 1
                 dec_info_int_derived(mut m, mut d, recip, cid, key, pred, 0, true, mut out)?
@@ -3803,11 +4114,12 @@ priv fn dec_record(mut m: Models, mut d: ontzip.vcf.rans.RangeDec, n_cols: u64, 
         }
     }
     m.prev_conf = m.cur_conf
+    m.prev_reg = m.cur_reg
     // FORMAT + samples
     if n_cols >= 9 {
         out.push_byte('\t')
         m.fmt_buf.clear()
-        let fctx = (m.cur_conf * 64 + (m.prev_fmt & 7) * 8 + (m.prev_fmt2 & 7)).to_u64()
+        let fctx = (((m.cur_reg & 15) * 2 + m.cur_conf) * 64 + (m.prev_fmt & 7) * 8 + (m.prev_fmt2 & 7)).to_u64()
         let fid = col_dict_dec_into(mut m.fmt_col, mut m.sm, mut d, recip, fctx, mut m.fmt_buf)?
         m.prev_fmt2 = m.prev_fmt
         m.prev_fmt = fid
@@ -4019,16 +4331,21 @@ pub fn encode_raw_block(raw: [u8]) -> std.bytes.Bytes needs { ontzip.bam.zstd.Zs
 }
 
 pub fn encode_block(raw: [u8], has_header: bool) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let m = Models.new(0)
+    encode_block_with(raw, has_header, mut m)?
+}
+
+pub fn encode_block_with(raw: [u8], has_header: bool, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let n = raw.len()
     if n == 0 {
         fail .Invalid { reason: "empty vcf block" }
     }
-    if n > ontzip.vcf.codec.MAX_RAW_LEN {
+    if n > MAX_RAW_LEN {
         fail .TooLarge
     }
     let dummy = Vec.filled<u64>(32, 0)
     let res = try {
-        encode_vcf1(raw, mut dummy)?
+        encode_vcf1(raw, mut dummy, mut m)?
     } catch {
         ontzip.codec.CodecError.Unsupported { .. } => std.bytes.Bytes.new(),
         ontzip.codec.CodecError.Invalid { .. } => std.bytes.Bytes.new(),
@@ -4042,14 +4359,20 @@ pub fn encode_block(raw: [u8], has_header: bool) -> std.bytes.Bytes needs { ontz
     if res.len() > 0 {
         return res
     }
+    m = Models.new(0)
     encode_raw_block(raw)
 }
 
 pub fn encode_block_stats(raw: [u8], has_header: bool, mut cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
-    encode_vcf1(raw, mut cost)?
+    let m = Models.new(0)
+    encode_vcf1(raw, mut cost, mut m)?
 }
 
-priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+pub fn encode_block_stats_with(raw: [u8], has_header: bool, mut cost: Vec<u64>, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    encode_vcf1(raw, mut cost, mut m)?
+}
+
+priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let n = raw.len()
     // header lines
     let pos: u64 = 0
@@ -4078,15 +4401,26 @@ priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
         fail .Invalid { reason: "vcf too few columns" }
     }
     let n_samples: u64 = if n_cols >= 10 { n_cols - 9 } else { 0 }
-    let m = Models.new(n_samples)
+    let n_records: u64 = if pos < n {
+        let nl_count = std.bytes.count_byte(raw[pos..n], '\n')
+        if raw[n - 1] == '\n' { nl_count } else { nl_count + 1 }
+    } else {
+        0
+    }
+    let persist = n_records >= STREAM_MIN_RECORDS
+    if !persist || m.n_samples != n_samples {
+        m = Models.new(n_samples)
+    }
+    let stream_dep = persist && m.blocks_done > 0
+    m.sides.reset()
+    m.uuid_w_acc = 0
+    m.uuid_w_n = 0
     let enc = ontzip.vcf.rans.RangeEnc.new()
-    let n_records: u64 = 0
     let rs = pos
     while rs < n {
         let nl = std.bytes.find_byte(raw, rs, n, '\n')
         let re = if nl < n { nl } else { n }
         enc_record(mut m, mut enc, raw[rs..re], n_cols)?
-        n_records += 1
         if nl >= n {
             break
         }
@@ -4117,6 +4451,16 @@ priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
     if trailing_nl {
         flags |= FLAG_TRAILING_NL
     }
+    if persist {
+        if stream_dep {
+            flags |= FLAG_STREAM_MODEL
+        }
+    } else {
+        flags |= FLAG_STREAM_SPARSE
+    }
+    if persist {
+        m.blocks_done += 1
+    }
     let out = std.bytes.Bytes.with_capacity(32 + hdr_comp.len() + rc.len())
     out.push_bytes(VCF_MAGIC)
     out.push_byte(VCF_VERSION)
@@ -4137,10 +4481,64 @@ priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>) -> std.bytes.Bytes needs { on
         out.push_u64_le(m.sides.streams[i].comp.len())
         out.push_bytes(m.sides.streams[i].comp.view_of())
     }
+    if !persist {
+        m = Models.new(n_samples)
+    }
     out
 }
 
+pub fn is_vcf4(comp: [u8]) -> bool {
+    comp.len() >= 4 && std.bytes.eq(comp[0..4], VCF_MAGIC)
+}
+
+pub fn is_vcf4_dependent(comp: [u8]) -> bool {
+    comp.len() >= 6 && std.bytes.eq(comp[0..4], VCF_MAGIC) && (comp[5] & FLAG_STREAM_MODEL) != 0
+}
+
 pub fn decode_block(comp: [u8], raw_len: u64) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 10 {
+        fail .Truncated
+    }
+    if std.bytes.eq(comp[0..4], VCF_RAW_MAGIC) {
+        let m = Models.new(0)
+        return decode_block_with(comp, raw_len, mut m)?
+    }
+    if std.bytes.eq(comp[0..4], b"VCF1") {
+        let ver = comp[4]
+        if ver != 1 {
+            fail .BadVersion { version: ver }
+        }
+        let v2 = try {
+            ontzip.vcf.legacy_v2.decode_block(comp, raw_len)?
+        } catch {
+            ontzip.codec.CodecError.Unsupported { .. } => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.Invalid { .. } => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.Truncated => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.TooLarge => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.ChecksumMismatch => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.BadMagic => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.BadVersion { .. } => std.bytes.Bytes.new(),
+            ontzip.codec.CodecError.BadHeader { .. } => std.bytes.Bytes.new(),
+        }
+        if v2.len() > 0 {
+            return v2
+        }
+        return ontzip.vcf.legacy_v1.decode_block(comp, raw_len)?
+    }
+    if std.bytes.eq(comp[0..4], b"VCF3") {
+        return ontzip.vcf.legacy_v3.decode_block(comp, raw_len)?
+    }
+    if !std.bytes.eq(comp[0..4], VCF_MAGIC) {
+        fail .BadMagic
+    }
+    if is_vcf4_dependent(comp) {
+        fail .Invalid { reason: "vcf4 stream model requires predecessor replay" }
+    }
+    let m = Models.new(0)
+    decode_block_with(comp, raw_len, mut m)?
+}
+
+pub fn decode_block_with(comp: [u8], raw_len: u64, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     if comp.len() < 10 {
         fail .Truncated
     }
@@ -4154,6 +4552,7 @@ pub fn decode_block(comp: [u8], raw_len: u64) -> std.bytes.Bytes needs { ontzip.
         if rl != raw_len {
             fail .Invalid { reason: "vcf raw len" }
         }
+        m = Models.new(0)
         if method == 0 {
             if comp.len() != 10 + rl {
                 fail .Invalid { reason: "vcf raw size" }
@@ -4167,6 +4566,9 @@ pub fn decode_block(comp: [u8], raw_len: u64) -> std.bytes.Bytes needs { ontzip.
         } else {
             fail .Invalid { reason: "vcf raw method" }
         }
+    }
+    if std.bytes.eq(comp[0..4], b"VCF3") {
+        return ontzip.vcf.legacy_v3.decode_block(comp, raw_len)?
     }
     if std.bytes.eq(comp[0..4], b"VCF1") {
         let ver = comp[4]
@@ -4290,7 +4692,20 @@ pub fn decode_block(comp: [u8], raw_len: u64) -> std.bytes.Bytes needs { ontzip.
         fail .Invalid { reason: "vcf header unexpected" }
     }
     let n_samples: u64 = if n_cols >= 10 { n_cols - 9 } else { 0 }
-    let m = Models.new(n_samples)
+    let sparse = (flags & FLAG_STREAM_SPARSE) != 0
+    let stream_dep = (flags & FLAG_STREAM_MODEL) != 0
+    if sparse {
+        if stream_dep {
+            fail .Invalid { reason: "vcf4 sparse stream dependent" }
+        }
+        m = Models.new(n_samples)
+    } else if !stream_dep {
+        m = Models.new(n_samples)
+    } else if m.blocks_done == 0 || m.n_samples != n_samples {
+        fail .Invalid { reason: "vcf4 stream model requires predecessor replay" }
+    }
+    m.uuid_r_acc = 0
+    m.uuid_r_n = 0
     m.side_dec = sd
     let dec = ontzip.vcf.rans.RangeDec.init(comp[rc_off..rc_off + rc_len])
     dec.budget = raw_len
@@ -4309,6 +4724,11 @@ pub fn decode_block(comp: [u8], raw_len: u64) -> std.bytes.Bytes needs { ontzip.
     }
     if out.len() != raw_len {
         fail .Invalid { reason: "vcf decoded length mismatch" }
+    }
+    if sparse {
+        m = Models.new(n_samples)
+    } else {
+        m.blocks_done += 1
     }
     out
 }

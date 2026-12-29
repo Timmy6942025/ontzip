@@ -1441,6 +1441,10 @@ numbers for current builds.
 
 ### VCF3 (`--codec vcf`, codec ID 6, payload `VCF3` version 1, `VCFR` fallback)
 
+> **Superseded for current builds by Wave 6C VCF4 (see the Wave 6C section at the end of
+> this file).** VCF3 archives remain decode-only legacy; the numbers below are the VCF3
+> baseline used for the VCF4 delta.
+
 | Corpus | BGZF B | Raw B | Records | VCF3 payload B (blocks) | ONTZ container B | bits/record | vs BGZF | vs VCF2 | vs zstd -19 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | GIAB HG001 happy, 32 MiB | 102,304,634 | 1,160,380,574 | 5,856,769 | 21,031,080 (35) | **21,033,368** | 28.7272 | **-79.440%** | **-0.745%** | **-68.367%** |
@@ -2259,3 +2263,61 @@ Gates (Wave 6B): `blood check` ok; `blood lint` 0 findings; `blood test --timeou
 `3e4672f4…`); `build/ontzip` 11,382,147 B sha256 `8aea0691…`; legacy conformance 48/48
 (including `bamz4.ontz` decode-only byte-exact at 1T/4T); root CLI sample v5 round-trip SHA
 `59f4e001…` matches.
+
+## Wave 6C — VCF4 (2026-12-29)
+
+Measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64), Blood 0.0.25, zig 0.17.1, root
+CLI, 4 threads unless noted. Host load average was 30-70 during the session; timings are
+same-run baseline/VCF4 pairs and approximate. All round-trips SHA-256 verified; VCF3 archive
+decode byte-identical. VCF4 supersedes VCF3 for current writers; VCF3 (`VCF3` v1) and
+VCF1/VCF2 remain decode-only legacy paths.
+
+### VCF4 (`--codec vcf`, codec ID 6, payload `VCF4` version 1, `VCFR` fallback)
+
+| Corpus | BGZF B | Raw B | Records | VCF4 payload B (blocks) | ONTZ container B | bits/record | vs BGZF | vs VCF3 | vs zstd -19 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| GIAB HG001 happy, 32 MiB | 102,304,634 | 1,160,380,574 | 5,856,769 | 20,599,546 (35) | **20,601,834** | 28.1409 | **-79.862%** | **-2.052%** | **-69.016%** |
+| GIAB HG001 happy, 64 MiB | 102,304,634 | 1,160,380,574 | 5,856,769 | 20,592,424 (18) | **20,593,624** | 28.1297 | -79.870% | -1.468% | -69.028% |
+| HG002 SV Tier 1 v0.6, 32 MiB | 25,738,211 | 154,770,760 | 74,012 | 10,468,826 (5) | **10,469,194** | 1131.62 | **-59.324%** | **-0.033%** | **-34.690%** |
+| HG002 SUP WF SV, 32 MiB | 44,040,868 | 546,000,094 | 35,807 | 20,638,834 (17) | **20,639,970** | 4611.38 | **-53.135%** | **-0.009%** | **-25.422%** |
+| HG002 SUP WF SV, 64 MiB | 44,040,868 | 546,000,094 | 35,807 | 20,531,047 (9) | **20,531,671** | 4587.19 | -53.380% | -0.007% | -25.814% |
+
+- GIAB target <= 20,612,700 B: **20,601,834 B** (margin 10,866 B). VCF3 baselines:
+  21,033,368 B (GIAB 32 MiB), 20,900,523 B (GIAB 64 MiB), 10,472,603 B (Tier 1),
+  20,641,831 B (SUP 32 MiB), 20,533,197 B (SUP 64 MiB). ONTZ framing: 2,288 B (35 blocks),
+  1,200 B (18), 368 B (5), 1,136 B (17), 624 B (9).
+- SHA-256: GIAB `de5edef1693fb800cd87286d5a2b36cabc8eaf3e3a6319be2d01566f08a428db`,
+  Tier 1 `acb72e39b603bfdb70cf0263a47edc25a339c8855c4b056fa7b0a30716a54184`, SUP
+  `787c06c909a44a52b01441bb8fa5783a7a439413f2f14fb93f52d2eff307d37b`.
+- VCF4 adds 8 persistent stream models (block `seq % 8`), logistic QQ and POS mixers,
+  2048-context REGIONS/FMT, length escape, INDEL prefix seeding, early INFO pattern/REGIONS,
+  32-context pair models. Blocks with < 8,192 records are sparse: fresh models + stream reset
+  (`FLAG_STREAM_SPARSE`); this fixed the initial all-persistent SUP regression (20,660,485 B,
+  +18,654 B vs VCF3) to 20,639,970 B. Dense blocks keep persistent sharing.
+- Speed, VCF4/VCF3 ratio (same-run; gate <= 1.5x; host load 10-26 ambient, repeated and
+  interleaved, plus controlled concurrent run at load ~130): GIAB enc 4T median 1.20x real /
+  1.15x user / 1.11x instructions, 1T 1.10x / 1.23x; GIAB dec 4T median 1.19x real / 1.10x
+  user / 1.14x instructions (interleaved paired median 1.18x real / 1.15x user, range
+  1.01-1.30x), 1T 1.16x / 1.15x, 8T 1.07x / 1.17x; Tier 1 enc 4T 0.94x / 0.99x, dec 4T 1.06x
+  / 1.13x / 1.13x, dec 1T 1.21x / 1.15x; SUP enc 4T 0.96x / 1.00x, dec 4T 1.00x / 1.03x /
+  1.02x, dec 1T 0.97x / 0.97x. Controlled concurrent (4 CPU-bound workers): GIAB enc 1.08x
+  real / 1.15x user, GIAB dec 1.25x / 1.20x, Tier 1 enc 0.95x / 1.01x, Tier 1 dec user 1.29x
+  / insn 1.13x (real 1.59x is 0.2 s scheduling noise), SUP enc 1.06x / 1.01x, SUP dec 0.98x /
+  1.00x. Peak RSS medians (VCF3 -> VCF4): GIAB enc 245.9 -> 254.8 MB (+3.6%), GIAB dec 163.8
+  -> 180.4 MB (+10.1%), Tier 1 dec 224.2 -> 236.8 MB (+5.6%), SUP dec 370.0 -> 373.1 MB
+  (+0.8%); concurrent GIAB enc +0.3%, dec +12.8%, Tier 1 enc +1.7%, dec +5.9%, SUP enc
+  -5.4%, dec +0.3%. First-pair absolute CLI times at load ~24: GIAB 4T enc 5.12 s / dec
+  4.08 s (VCF3 4.68 / 3.37 s); Tier 1 enc 16.78 s / dec 0.22 s (VCF3 13.98 / 0.20 s); SUP
+  enc 9.68 s / dec 0.32 s (VCF3 10.61 / 0.31 s). Full per-run table:
+  `experiments/vcf4/RESULTS.md`.
+- `bench --codec vcf --threads 4` on Tier 1: VCF4 single enc 6.0 / dec 171.4 MB/s, multi enc
+  12.7 / dec 199.7 MB/s, RSS 646.9 MB; baseline binary VCF3 single enc 5.6 / dec 230.7 MB/s,
+  multi enc 13.1 / dec 498.7 MB/s, RSS 621.8 MB. The multi-dec output gap is dominated by the
+  current bench harness's sequential `std.bytes.eq` memcmp over 155 MB raw (baseline binary's
+  older bench used XXH64 + length); CLI 4T decode is 1.13x baseline.
+- Rejected: S=4 streams (40,184 B smaller on GIAB experiment batch 3 but caps decode at 4
+  streams), threshold 4,096 (not robust for 64 MiB SUP blocks; raised to 8,192), all-persistent
+  SUP (regression), and VCF3-era context/transform rejects. Full record:
+  `experiments/vcf4/RESULTS.md`.
+- Gates: `blood lint` 0; `blood check` ok; `blood test` 271/271; `selftest` 34/34; `make linux`
+  ok; legacy conformance 49/49 (14 legacy, 35 current; new `vcf4` fixture).

@@ -1,0 +1,26 @@
+records=5856769 header_bytes=18115 cols=11 time=95.4s
+qual distinct=1 top=[(b'.', 5856769)]
+filt distinct=1 top=[(b'.', 5856769)]
+fmt distinct=6 top=[(b'GT:BD:BK:QQ:BI:BVT:BLT', 3833157), (b'GT:QQ:BD:BK:BI:BVT:BLT', 1963344), (b'GT:BD:BK:BI:BVT:BLT:QQ', 52026), (b'GT:BD:BK:BI:QQ:BVT:BLT', 8091), (b'GT:BD:BI:BVT:BLT:QQ', 148)]
+info patterns=3 top=[(b'BS=;Regions=', 5856087), (b'BS=', 534), (b'Regions=', 148)]
+info keys=[(b'BS', 5856621), (b'Regions', 5856235)]
+regions distinct=131 top=[(b'CONF,no_homopolymers,no_hpsGt9,no_hpsGt9OrAllTRs,no_hpsGt9OrSimpleTRs,no_repeats,TS_contained', 3249505), (b'no_homopolymers,no_hpsGt9,no_hpsGt9OrSimpleTRs', 1159421), (b'no_homopolymers,no_hpsGt9,no_hpsGt9OrAllTRs,no_hpsGt9OrSimpleTRs,no_repeats', 415746), (b'hpsGt9', 227626), (b'CONF,hpsGt9,TS_contained', 210250)]
+fmt GT: distinct=21 total=11713538 top=[(b'0/1', 6039100), (b'1/1', 3565639), (b'.', 2015484), (b'1/2', 32874), (b'2/1', 31466), (b'1/0', 17303), (b'0/2', 6504), (b'2/2', 3170)]
+fmt QQ: distinct=5523 total=11713538 top=[(b'.', 2194715), (b'0', 42074), (b'68.44', 29361), (b'67.78', 29180), (b'67.2', 29151), (b'67.48', 29065), (b'68.1', 28933), (b'68.82', 28688)]
+fmt BD: distinct=5 total=11713538 top=[(b'TP', 7336245), (b'UNK', 4116882), (b'.', 116278), (b'FP', 84103), (b'FN', 60030)]
+fmt BK: distinct=4 total=11713242 top=[(b'gm', 7654112), (b'.', 3924106), (b'lm', 91892), (b'am', 43132)]
+fmt BI: distinct=43 total=11713538 top=[(b'ti', 5300439), (b'tv', 2923348), (b'.', 2015484), (b'd1_5', 649854), (b'i1_5', 580713), (b'd6_15', 85970), (b'i6_15', 70172), (b'd16_plus', 28122)]
+fmt BVT: distinct=3 total=11713538 top=[(b'SNP', 8226645), (b'NOCALL', 2015484), (b'INDEL', 1471409)]
+fmt BLT: distinct=5 total=11713538 top=[(b'het', 6063114), (b'homalt', 3568874), (b'nocall', 2015484), (b'hetalt', 65721), (b'halfcall', 345)]
+nalt=[(1, 5791623), (2, 63638), (3, 1425), (4, 83)]
+ref_len top=[(1, 5323356), (2, 257469), (3, 91383), (5, 50195), (4, 34017), (7, 16511), (6, 13689), (9, 13486), (13, 8045), (11, 7175)]
+alt_len top=[(1, 5411991), (2, 231854), (3, 93063), (5, 51044), (4, 31302), (7, 17162), (9, 16057), (6, 12360), (13, 8754), (11, 8562)]
+snp_ref=[(b'C', 1252326), (b'G', 1231829), (b'T', 1204213), (b'A', 1179214)] n_snp=4867582 n_indel=989187
+  alt|ref=b'A': [('G', 740730, 0.6282), ('T', 223948, 0.1899), ('C', 214536, 0.1819)] H=1.3238
+  alt|ref=b'C': [('T', 778377, 0.6215), ('G', 243793, 0.1947), ('A', 230156, 0.1838)] H=1.3352
+  alt|ref=b'T': [('C', 742720, 0.6168), ('A', 234939, 0.1951), ('G', 226554, 0.1881)] H=1.3434
+  alt|ref=b'G': [('A', 764229, 0.6204), ('C', 238370, 0.1935), ('T', 229230, 0.1861)] H=1.3373
+snp H(ref)=1.9996 H(alt|ref)=1.3350
+QQ cents distinct=0 total=0 noncanon=[(b'0', 42074), (b'68.44', 15178), (b'67.78', 15105), (b'67.2', 15094), (b'67.48', 15022)]
+QQ H(cents)=0.0000 H(hi)=0.0000 H(lo)=0.0000
+QQ top cents=[]

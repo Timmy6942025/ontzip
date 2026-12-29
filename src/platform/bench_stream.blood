@@ -213,6 +213,13 @@ fn decode_ontz_hash(path: str, refs: ontzip.platform.index.Refs, threads: u64) -
     fr.buf.consume(16)
     let acc = ontzip.checksum.HashAcc.new()
     let seq: u32 = 0
+    let vcf_ns: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let vcf_pool: Vec<ontzip.vcf.codec.Models> = Vec.with_capacity(if fh.codec == ontzip.codec.CODEC_VCF { vcf_ns } else { 0 })
+    if fh.codec == ontzip.codec.CODEC_VCF {
+        for _ in 0..vcf_ns {
+            vcf_pool.push(ontzip.vcf.codec.Models.new(0))
+        }
+    }
     let fqz5 = false
     let dict = ontzip.fastq.cons.ConsDict.empty()
     let smix = ontzip.fastq.cons.SMix.new(0)
@@ -264,7 +271,13 @@ fn decode_ontz_hash(path: str, refs: ontzip.platform.index.Refs, threads: u64) -
             continue
         }
         if threads <= 1 || inflight == 1 {
-            let dec = ontzip.platform.index.decode_payload_at(bh0, comp0.view_of(), refs)?
+            let dec = if fh.codec == ontzip.codec.CODEC_VCF {
+                let sid = bh0.seq.to_u64() % vcf_ns
+                let ps = vcf_pool.slice_mut(sid, sid + 1)
+                ontzip.platform.index.decode_vcf_frame_mut(bh0, comp0, mut ps[0])?
+            } else {
+                ontzip.platform.index.decode_payload_at(bh0, comp0.view_of(), refs)?
+            }
             ontzip.checksum.HashAcc.update(mut acc, dec.raw.view_of())
             seq += 1
             continue
@@ -305,10 +318,20 @@ fn decode_ontz_hash(path: str, refs: ontzip.platform.index.Refs, threads: u64) -
             }
             batch.push(ontzip.io.Frame { header: bh, offset: 0, comp: comp })
         }
-        let results: Vec<Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>> = std.tasks.par_map(batch, { f => try { ontzip.platform.index.decode_payload_at(f.header, f.comp.view_of(), refs)? } })
-        for r in move results {
-            let dec = r?
-            ontzip.checksum.HashAcc.update(mut acc, dec.raw.view_of())
+        if fh.codec == ontzip.codec.CODEC_VCF {
+            for i in 0..batch.len() {
+                let f = batch[i]
+                let sid = f.header.seq.to_u64() % vcf_ns
+                let ps = vcf_pool.slice_mut(sid, sid + 1)
+                let dec = ontzip.platform.index.decode_vcf_frame_mut(f.header, f.comp, mut ps[0])?
+                ontzip.checksum.HashAcc.update(mut acc, dec.raw.view_of())
+            }
+        } else {
+            let results: Vec<Result<ontzip.container.DecodedBlock, ontzip.codec.CodecError>> = std.tasks.par_map(batch, { f => try { ontzip.platform.index.decode_payload_at(f.header, f.comp.view_of(), refs)? } })
+            for r in move results {
+                let dec = r?
+                ontzip.checksum.HashAcc.update(mut acc, dec.raw.view_of())
+            }
         }
         seq += batch.len().to_u32()
     }
@@ -343,8 +366,15 @@ fn stream_breakdown(path: str, format: u8, refs: ontzip.platform.index.Refs) -> 
     if !fr.fill(16)? {
         fail .Truncated
     }
-    let _fh = ontzip.container.FileHeader.decode(fr.buf.view_of()[0..16])?
+    let fh = ontzip.container.FileHeader.decode(fr.buf.view_of()[0..16])?
     fr.buf.consume(16)
+    let vcf_ns: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let vcf_pool: Vec<ontzip.vcf.codec.Models> = Vec.with_capacity(if fh.codec == ontzip.codec.CODEC_VCF { vcf_ns } else { 0 })
+    if fh.codec == ontzip.codec.CODEC_VCF {
+        for _ in 0..vcf_ns {
+            vcf_pool.push(ontzip.vcf.codec.Models.new(0))
+        }
+    }
     let n_parse: u64 = 0
     let n_codec: u64 = 0
     let n_comp_crc: u64 = 0
@@ -390,6 +420,10 @@ fn stream_breakdown(path: str, format: u8, refs: ontzip.platform.index.Refs) -> 
                 dict = ontzip.fastq.cons.extract_dict(cv)?
             }
             d
+        } else if fh.codec == ontzip.codec.CODEC_VCF {
+            let sid = bh.seq.to_u64() % vcf_ns
+            let ps = vcf_pool.slice_mut(sid, sid + 1)
+            ontzip.platform.index.decode_vcf_frame_mut(bh, comp, mut ps[0])?
         } else {
             ontzip.platform.index.decode_payload_at(bh, cv, refs)?
         }

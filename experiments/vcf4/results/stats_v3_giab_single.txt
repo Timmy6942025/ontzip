@@ -1,0 +1,50 @@
+single-block: 1160380574 -> 20727473 bytes, roundtrip=true
+  CHROM: 23770.99609375 bits = 2971 bytes (0 permille)
+  POS: 54806209.78125 bits = 6850776 bytes (330 permille)
+  REFALT_SNP: 16069266.1796875 bits = 2008658 bytes (97 permille)
+  QUAL: 22946.7890625 bits = 2868 bytes (0 permille)
+  FILTER: 22939.1875 bits = 2867 bytes (0 permille)
+  INFO_PAT: 65372.58984375 bits = 8171 bytes (0 permille)
+  BS: 1486482.5 bits = 185810 bytes (8 permille)
+  REGIONS: 5606816.90234375 bits = 700852 bytes (33 permille)
+  FMT_PAT: 1536301.26953125 bits = 192037 bytes (9 permille)
+  SAMPLE_REG: 5.5 bits = 0 bytes (0 permille)
+  GT: 5495669.62109375 bits = 686958 bytes (33 permille)
+  QQ: 61462089.87890625 bits = 7682761 bytes (371 permille)
+  BD: 1107255.37109375 bits = 138406 bytes (6 permille)
+  BK: 1053498.20703125 bits = 131687 bytes (6 permille)
+  BI: 24073.8515625 bits = 3009 bytes (0 permille)
+  BVT: 67967.94921875 bits = 8495 bytes (0 permille)
+  BLT: 10.28125 bits = 1 bytes (0 permille)
+  CROSS_SAME: 780613.05859375 bits = 97576 bytes (4 permille)
+  INDEL_PAIR: 3379536.65625 bits = 422442 bytes (20 permille)
+  INDEL_LEN: 1001689.82421875 bits = 125211 bytes (6 permille)
+  INDEL_REF: 4873777.85546875 bits = 609222 bytes (29 permille)
+  INDEL_ALT: 2807430.43359375 bits = 350928 bytes (16 permille)
+  CLS: 3543847.234375 bits = 442980 bytes (21 permille)
+  NALT: 357098.125 bits = 44637 bytes (2 permille)
+  LONG_REFALT: 6970.421875 bits = 871 bytes (0 permille)
+  side id_tokens: raw=5856769 comp=197 method=1
+  side id_prefixes: raw=0 comp=0 method=0
+  side id_suffixes: raw=0 comp=0 method=0
+  side ref: raw=34673 comp=6608 method=1
+  side alt: raw=65489 comp=8670 method=1
+  side total: raw=5956931 comp=15475
+       12.52 real        12.27 user         0.35 sys
+          4502388736  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              275905  page reclaims
+                   8  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+               17839  voluntary context switches
+                 448  involuntary context switches
+            25682168  instructions retired
+            10528424  cycles elapsed
+             1507760  peak memory footprint

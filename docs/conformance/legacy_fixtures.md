@@ -1,9 +1,9 @@
 # ONTZ legacy payload compatibility conformance
 
-Generated: 2026-12-29T10:13:00Z  
-Build: `build/ontzip` sha256 `dedfa4dacd53799c…` (10,209,715 B)  
-Manifest: `tests/fixtures/legacy/manifest.json`  
-Fixtures: 48 (13 legacy decode-only, 35 current) — 48 passed, 0 failed  
+Generated: 2026-12-29T11:45:44Z
+Build: `build/ontzip` sha256 `332989068e021b95…` (10,375,427 B)
+Manifest: `tests/fixtures/legacy/manifest.json`
+Fixtures: 49 (14 legacy decode-only, 35 current) — 49 passed, 0 failed
 
 Every fixture is checked for container/raw SHA-256, byte-exact decode at 1T and 4T, `info` payload magic/version, `verify`, and registry compatibility status.
 
@@ -21,7 +21,8 @@ Every fixture is checked for container/raw SHA-256, byte-exact decode at 1T and 
 | `vcf1` | vcf (6) | `VCF1` | 1 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
 | `vcf2` | vcf (6) | `VCF1` | 1 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
 | `vcfr` | vcf (6) | `VCFR` | 1 | no | PASS | PASS | PASS | PASS | PASS | PASS |
-| `vcf3` | vcf (6) | `VCF3` | 1 | no | PASS | PASS | PASS | PASS | PASS | PASS |
+| `vcf3` | vcf (6) | `VCF3` | 1 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
+| `vcf4` | vcf (6) | `VCF4` | 1 | no | PASS | PASS | PASS | PASS | PASS | PASS |
 | `bedz1` | bed (10) | `BEDZ` | 1 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
 | `bedz1_18` | bed (10) | `BEDZ` | 1 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
 | `bedz2` | bed (10) | `BEDZ` | 2 | no | PASS | PASS | PASS | PASS | PASS | PASS |

@@ -470,10 +470,17 @@ pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     let flags: u8 = ontzip.container.BLOCK_FLAG_RECORD_ALIGNED
     let seq: u32 = 0
     let done = false
+    let nstreams: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let pool: Vec<std.sync.Shared<std.sync.Mutex<ontzip.vcf.codec.Models>>> = Vec.new_linear()
+    for _ in 0..nstreams {
+        pool.push_linear(std.sync.Shared.new_mutex(ontzip.vcf.codec.Models.new(0)))
+    }
+    defer pool.drain_with(|move h| { std.sync.Shared.release_mutex(move h) })
+    let max_par: u64 = if nstreams < 4 { nstreams } else { 4 }
     let batch_cap: u64 = if threads < 1 {
         1
-    } else if threads > 4 {
-        4
+    } else if threads > max_par {
+        max_par
     } else {
         threads
     }
@@ -497,13 +504,17 @@ pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
             let res = Vec.with_capacity(batch.len())
             for i in 0..batch.len() {
                 let item = batch[i]
-                let rr = try { encode_item(item.seq, item.data, flags)? }
+                let sid = item.seq.to_u64() % nstreams
+                let rr = pool[sid].with_mutex { mut m => try { encode_item_with(item.seq, item.data, flags, mut m)? } }
                 res.push(move rr)
             }
             res
         } else {
             let flg = flags
-            std.tasks.par_map(batch, { item => try { encode_item(item.seq, item.data, flg)? } })
+            std.tasks.par_map(batch, { item => {
+                let sid = item.seq.to_u64() % nstreams
+                pool[sid].with_mutex { mut m => try { encode_item_with(item.seq, item.data, flg, mut m)? } }
+            } })
         }
         let bi: u64 = 0
         for rr in move results {
@@ -543,8 +554,8 @@ pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     }
 }
 
-priv fn encode_item(seq: u32, raw: std.bytes.Bytes, flags: u8) -> ontzip.container.EncodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
-    let comp = ontzip.vcf.codec.encode_block(raw.view_of(), seq == 0)?
+priv fn encode_item_with(seq: u32, raw: std.bytes.Bytes, flags: u8, mut m: ontzip.vcf.codec.Models) -> ontzip.container.EncodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let comp = ontzip.vcf.codec.encode_block_with(raw.view_of(), seq == 0, mut m)?
     let clen = comp.len()
     if clen == 0 || clen > ontzip.container.MAX_COMP_LEN.to_u64() {
         fail .TooLarge
@@ -587,10 +598,17 @@ pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     let total_read: u64 = 16
     let total_raw: u64 = 0
     let footer_seen = false
+    let nstreams: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let pool: Vec<std.sync.Shared<std.sync.Mutex<ontzip.vcf.codec.Models>>> = Vec.new_linear()
+    for _ in 0..nstreams {
+        pool.push_linear(std.sync.Shared.new_mutex(ontzip.vcf.codec.Models.new(0)))
+    }
+    defer pool.drain_with(|move h| { std.sync.Shared.release_mutex(move h) })
+    let max_inf: u64 = if nstreams < 8 { nstreams } else { 8 }
     let inflight = if threads < 1 {
         1
-    } else if threads > 8 {
-        8
+    } else if threads > max_inf {
+        max_inf
     } else {
         threads
     }
@@ -651,12 +669,16 @@ pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
                 let res = Vec.with_capacity(batch_len)
                 for i in 0..batch_len {
                     let f = batch[i]
-                    let rr = try { decode_frame(f.header, f.comp)? }
+                    let sid = f.header.seq.to_u64() % nstreams
+                    let rr = pool[sid].with_mutex { mut m => try { decode_frame_with(f.header, f.comp, mut m)? } }
                     res.push(move rr)
                 }
                 res
             } else {
-                std.tasks.par_map(batch, { f => try { decode_frame(f.header, f.comp)? } })
+                std.tasks.par_map(batch, { f => {
+                    let sid = f.header.seq.to_u64() % nstreams
+                    pool[sid].with_mutex { mut m => try { decode_frame_with(f.header, f.comp, mut m)? } }
+                } })
             }
             let bi: u64 = 0
             for rr in move results {
@@ -716,7 +738,7 @@ pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     ontzip.io.DecodeStats { raw_bytes: total_raw, comp_bytes: total_read, blocks: entries.len() }
 }
 
-priv fn decode_frame(header: ontzip.container.BlockHeader, comp: std.bytes.Bytes) -> ontzip.container.DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+priv fn decode_frame_with(header: ontzip.container.BlockHeader, comp: std.bytes.Bytes, mut m: ontzip.vcf.codec.Models) -> ontzip.container.DecodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let codec: u8 = header.codec
     if codec != ontzip.codec.CODEC_VCF {
         fail .Unsupported { codec: codec }
@@ -729,7 +751,7 @@ priv fn decode_frame(header: ontzip.container.BlockHeader, comp: std.bytes.Bytes
     if comp_crc != header.comp_crc32c {
         fail .ChecksumMismatch
     }
-    let raw = ontzip.vcf.codec.decode_block(comp.view_of(), raw_len)?
+    let raw = ontzip.vcf.codec.decode_block_with(comp.view_of(), raw_len, mut m)?
     if raw.len() != raw_len {
         fail .Invalid { reason: "decoded raw length mismatch" }
     }
@@ -781,6 +803,11 @@ pub fn decode_container_mem(data: [u8], threads: u64) -> std.bytes.Bytes needs {
     let pos: u64 = 16
     let seq: u32 = 0
     let n = data.len()
+    let nstreams: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let pool: Vec<ontzip.vcf.codec.Models> = Vec.with_capacity(nstreams)
+    for _ in 0..nstreams {
+        pool.push(ontzip.vcf.codec.Models.new(0))
+    }
     loop {
         if pos + 4 > n {
             fail .Truncated
@@ -807,7 +834,9 @@ pub fn decode_container_mem(data: [u8], threads: u64) -> std.bytes.Bytes needs {
         }
         let comp = std.bytes.Bytes.with_capacity(cl)
         comp.push_bytes(data[pos + 40..pos + 40 + cl])
-        let dec = decode_frame(bh, comp)?
+        let sid = bh.seq.to_u64() % nstreams
+        let ps = pool.slice_mut(sid, sid + 1)
+        let dec = decode_frame_with(bh, comp, mut ps[0])?
         out.push_bytes(dec.raw.view_of())
         pos += 40 + cl
         seq += 1
@@ -827,10 +856,17 @@ pub fn decode_compare_mem(data: [u8], threads: u64, raw: [u8]) -> bool needs { s
     let seq: u32 = 0
     let n = data.len()
     let raw_pos: u64 = 0
+    let nstreams: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let pool: Vec<std.sync.Shared<std.sync.Mutex<ontzip.vcf.codec.Models>>> = Vec.new_linear()
+    for _ in 0..nstreams {
+        pool.push_linear(std.sync.Shared.new_mutex(ontzip.vcf.codec.Models.new(0)))
+    }
+    defer pool.drain_with(|move h| { std.sync.Shared.release_mutex(move h) })
+    let max_inf: u64 = if nstreams < 8 { nstreams } else { 8 }
     let inflight = if threads < 1 {
         1
-    } else if threads > 8 {
-        8
+    } else if threads > max_inf {
+        max_inf
     } else {
         threads
     }
@@ -875,12 +911,16 @@ pub fn decode_compare_mem(data: [u8], threads: u64, raw: [u8]) -> bool needs { s
                 let res = Vec.with_capacity(batch_len)
                 for i in 0..batch_len {
                     let f = batch[i]
-                    let rr = try { decode_frame(f.header, f.comp)? }
+                    let sid = f.header.seq.to_u64() % nstreams
+                    let rr = pool[sid].with_mutex { mut m => try { decode_frame_with(f.header, f.comp, mut m)? } }
                     res.push(move rr)
                 }
                 res
             } else {
-                std.tasks.par_map(batch, { f => try { decode_frame(f.header, f.comp)? } })
+                std.tasks.par_map(batch, { f => {
+                    let sid = f.header.seq.to_u64() % nstreams
+                    pool[sid].with_mutex { mut m => try { decode_frame_with(f.header, f.comp, mut m)? } }
+                } })
             }
             for rr in move results {
                 let dec = rr?
@@ -924,10 +964,17 @@ pub fn bench_bytes(cfg: ontzip.io.BenchConfig, move input_b: std.bytes.Bytes) ->
     let c1 = std.bytes.Bytes.with_capacity(raw.len() / 8 + 1024)
     fh.encode(mut c1)
     let e1 = Vec.new()
+    let nstreams: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let pool1: Vec<ontzip.vcf.codec.Models> = Vec.with_capacity(nstreams)
+    for _ in 0..nstreams {
+        pool1.push(ontzip.vcf.codec.Models.new(0))
+    }
     let t0 = std.perf.now_ns()
     for i in 0..ranges.len() {
         let rg = ranges[i]
-        let eb = encode_item(rg.seq, slice_bytes(raw.view_of(), rg.off, rg.len), flags)?
+        let sid = rg.seq.to_u64() % nstreams
+        let ps = pool1.slice_mut(sid, sid + 1)
+        let eb = encode_item_with(rg.seq, slice_bytes(raw.view_of(), rg.off, rg.len), flags, mut ps[0])?
         let entry = ontzip.container.append_block(mut c1, eb)
         e1.push(entry)
     }
@@ -943,10 +990,16 @@ pub fn bench_bytes(cfg: ontzip.io.BenchConfig, move input_b: std.bytes.Bytes) ->
     fh.encode(mut c2)
     let e2 = Vec.new()
     let data: [u8] = raw.view_of()
+    let pool2: Vec<std.sync.Shared<std.sync.Mutex<ontzip.vcf.codec.Models>>> = Vec.new_linear()
+    for _ in 0..nstreams {
+        pool2.push_linear(std.sync.Shared.new_mutex(ontzip.vcf.codec.Models.new(0)))
+    }
+    defer pool2.drain_with(|move h| { std.sync.Shared.release_mutex(move h) })
+    let step = if cfg.threads < 1 { 1 } else if cfg.threads > nstreams { nstreams } else { cfg.threads }
     let t4 = std.perf.now_ns()
     let start: u64 = 0
     while start < ranges.len() {
-        let end = std.num.min(start + cfg.threads, ranges.len())
+        let end = std.num.min(start + step, ranges.len())
         let batch: Vec<ontzip.io.Range> = Vec.with_capacity(end - start)
         for i in start..end {
             batch.push(ranges[i])
@@ -956,17 +1009,21 @@ pub fn bench_bytes(cfg: ontzip.io.BenchConfig, move input_b: std.bytes.Bytes) ->
             let res = Vec.with_capacity(batch.len())
             for i in 0..batch.len() {
                 let rg = batch[i]
-                let rr = try {
-                    let eb = encode_item(rg.seq, slice_bytes(data, rg.off, rg.len), flg)?
+                let sid = rg.seq.to_u64() % nstreams
+                let rr = pool2[sid].with_mutex { mut m => try {
+                    let eb = encode_item_with(rg.seq, slice_bytes(data, rg.off, rg.len), flg, mut m)?
                     (rg, eb)
-                }
+                } }
                 res.push(move rr)
             }
             res
         } else {
-            std.tasks.par_map(batch, { rg => try {
-                let eb = encode_item(rg.seq, slice_bytes(data, rg.off, rg.len), flg)?
-                (rg, eb)
+            std.tasks.par_map(batch, { rg => {
+                let sid = rg.seq.to_u64() % nstreams
+                pool2[sid].with_mutex { mut m => try {
+                    let eb = encode_item_with(rg.seq, slice_bytes(data, rg.off, rg.len), flg, mut m)?
+                    (rg, eb)
+                } }
             } })
         }
         for rr in move results {

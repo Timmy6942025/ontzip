@@ -46,9 +46,9 @@ table are in
 | **BAM** (max compression) | `demo_tumor.bam` (207,601,904 B BGZF) | **92,389,944 B** = 3.2924 bits/base (BAMZ v5 `--ref`, 32 MiB blocks; normal 41,968,121 B, demo 30,354,204 B) | CRAM v3.1 110,211,169 B; CRAM v3.1 L9 109,816,467 B; BAMZ v4 93,540,363 B; BAMZ v3 95,011,691 B | **-16.17%** vs CRAM v3.1, **-1.23%** vs BAMZ v4, **-2.76%** vs BAMZ v3 |
 | **BAM** (fast path) | `demo_tumor.bam` | **109,754,801 B** = 3.9112 bits/base (BAMZ v1 rANS `--ref`) | CRAM v3.1 L9 109,816,467 B | -0.06% vs CRAM v3.1 L9; decode **222 MB/s 1T / 570 MB/s 4T** |
 | **BAM** (native CRAM v2) | `demo.bam` (69,977,139 B BGZF) | **39,451,705 B** = 4.4187 bits/base (`--codec cram --ref`, container; stream 39,451,337 B) | samtools CRAM v3.1 53,936,592 B; CRAM v3.1 L9 53,724,957 B; CRAM v3 41,417,516 B | **-26.86%** vs CRAM v3.1, **-4.75%** vs CRAM v3 (tumor 109,229,271 B -0.89% vs samtools; normal 47,818,130 B -0.80%) |
-| **VCF** | `giab_hg001_happy.vcf.gz` (102,304,634 B BGZF) | **21,033,368 B** container (payload 21,031,080 B) = 28.7272 bits/variant (VCF3) | BGZF 102,304,634 B; zstd `-19` 66,491,739 B; VCF2 21,191,237 B | **-79.44%** vs BGZF, **-68.37%** vs zstd `-19`, **-0.745%** vs VCF2 |
-| **VCF** (SV Tier 1) | `hg002_sv_tier1_v0.6.vcf.gz` (25,738,211 B BGZF) | **10,472,603 B** container (payload 10,472,235 B) = 1131.95 bits/record (VCF3) | BGZF 25,738,211 B; VCF2 26,641,900 B; zstd `-19` 16,030,030 B | **-59.31%** vs BGZF, **-60.69%** vs VCF2, **-34.67%** vs zstd `-19` |
-| **VCF** (SUP SV) | `hg002_sup_wf_sv.vcf.gz` (44,040,868 B BGZF) | **20,641,831 B** container (payload 20,640,695 B) = 4611.54 bits/record (VCF3) | BGZF 44,040,868 B; VCF2 148,698,125 B; zstd `-19` 27,675,858 B | **-53.13%** vs BGZF, **-86.12%** vs VCF2, **-25.42%** vs zstd `-19` |
+| **VCF** | `giab_hg001_happy.vcf.gz` (102,304,634 B BGZF) | **20,601,834 B** container (payload 20,599,546 B) = 28.1409 bits/variant (VCF4) | BGZF 102,304,634 B; zstd `-19` 66,491,739 B; VCF3 21,033,368 B | **-79.86%** vs BGZF, **-69.02%** vs zstd `-19`, **-2.052%** vs VCF3 |
+| **VCF** (SV Tier 1) | `hg002_sv_tier1_v0.6.vcf.gz` (25,738,211 B BGZF) | **10,469,194 B** container (payload 10,468,826 B) = 1131.62 bits/record (VCF4) | BGZF 25,738,211 B; VCF3 10,472,603 B; zstd `-19` 16,030,030 B | **-59.32%** vs BGZF, **-34.69%** vs zstd `-19`, **-0.033%** vs VCF3 |
+| **VCF** (SUP SV) | `hg002_sup_wf_sv.vcf.gz` (44,040,868 B BGZF) | **20,639,970 B** container (payload 20,638,834 B) = 4611.38 bits/record (VCF4) | BGZF 44,040,868 B; VCF3 20,641,831 B; zstd `-19` 27,675,858 B | **-53.13%** vs BGZF, **-25.42%** vs zstd `-19`, **-0.009%** vs VCF3 |
 | **BED** | `giab_hg001_happy.bed` (166,794,900 B) | **10,745,826 B** root ONTZ (BEDZ container 10,745,551 B) = 15.522x raw (BEDZ v2) | zstd `-19` 31,688,298 B; gzip `-9` 41,036,094 B; BEDZ v1 11,339,335 B | **-66.09%** vs zstd `-19`, **-73.81%** vs gzip `-9`, **-5.24%** vs BEDZ v1 |
 | **BED** (BED18 pileup) | `chrom_acc_pba15156_pileup_A0.bed.gz` (417,539,127 raw / 55,948,955 BGZF) | **7,134,583 B** root ONTZ (BEDZ container 7,133,924 B) = 58.529x raw (BEDZ v2) | zstd `-19` 38,688,528 B; original BGZF 55,948,955 B; BEDZ v1 10,527,309 B | **-81.56%** vs zstd `-19`, **-87.25%** vs BGZF, **-32.23%** vs BEDZ v1 |
 | **Parquet table** | FASTQ `gm24631` table | **84,034,209 B** (core 84,033,981 B) | Parquet zstd L19 94,730,381 B | **-11.3%** vs Parquet L19 |
@@ -256,8 +256,8 @@ flowchart LR
   (decode-only). FAST5: `F5Z2` (default) /
   `F5Z3` (SF model embedded). SLOW5/BLOW5: `B5Z2` (default) / `B5Z3` (SF model embedded). POD5:
   `P5MD`/`P5SG`/`P5FB`. BAM: `BAMZ` v1/v5 current, v2/v3/v4 decode-only. CRAM:
-  `CRAM` v3 (CRAM v2 codec; blocks store raw CRAM v3.1 chunks, sequential). VCF: `VCF3` v1 /
-  `VCFR` fallback, legacy `VCF1` v1 (VCF1/VCF2 payloads, decode-only). BED: `BEDZ` v2 current,
+  `CRAM` v3 (CRAM v2 codec; blocks store raw CRAM v3.1 chunks, sequential). VCF: `VCF4` v1 /
+  `VCFR` fallback, legacy `VCF3` v1 and `VCF1` v1 (VCF1/VCF2 payloads, decode-only). BED: `BEDZ` v2 current,
   v1 decode-only. Table: `PQTZ` v1 standalone table archive. BED gzip/BGZF input is stored
   decompressed; `dec` emits plain BED (logical lossless). See
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for the full payload matrix and policy.
@@ -273,7 +273,7 @@ flowchart LR
 | Raw signal (SF neural) | `--codec signal-sf --model <model.sfm> [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N]` | SF01 (ONTR) / P5MD+SFMD+SFEB+P5SG+P5FB (POD5), codec ID 13 | plasmid POD5 v3 **498,773,529 B** (6.09998 b/s, -9.97% vs VBZ, -2.53% vs SCM3, -0.74% vs v2 fast64; model_plasmid_v3, ad_lr_w 1e-6, ad_group_mode 1); plasmid fast64 **502,486,508 B** (6.1454 b/s); ONTR signal_subset **55,669,815 B** (6.4454 b/s, -6.95% vs VBZ, -0.75% vs SCM3, ss_128); chrom **226,750,552 B** (6.4155 b/s); model embedded in bitstream; slow (~3–7 MB/s 4T under load; v3 384×3 ~48 min encode / ~48 min decode at 8T) |
 | FASTQ | `--codec fastq`, `fastq-cons` (`fqz5`), `fastq-nn` (`fqz9`), `--ref` | FQZ9, FQZ5, FQZ4 v2, FQZ1, FQZ3, FQZ4 v1 (decode-only), FQZR | gm24631 **77,103,847 B** (FQZ9, 5.0144 b/b, -5.81% vs FQZ5, -9.37% vs SPRING, -22.00% vs zstd -19); zymo **155,630,021 B** (FQZ9, 3.9190 b/b, -15.31% vs CoLoRd, -7.43% vs FQZ5); 16S **287,299,511 B** (FQZ9, 4.4838 b/b, -7.52% vs CoLoRd, -5.75% vs FQZ5); FQZ5 168,120,059 / 304,824,907 B; FQZ1 8M 87,700,166 B at 424 MB/s 1T; FQZ4 v2 64M 85,626,905 B; FQZ4 v1 (cm) single-block 81,940,062 B is historical/decode-only (current CLI emits FQZ4 v2 for blocks ≥ 16 MiB) |
 | Aligned reads | `--codec bam`, `--codec bam2`, `--codec cram`, `--ref` | BAMZ v1 rANS (fast), BAMZ v5 learned quality model v5 + LZMA AUX + reference-aligned soft clips + columnar sections (max), native CRAM v2 (CRAM v3.1 stream) | tumor **92,389,944 B** (-16.17% vs CRAM v3.1, -1.23% vs BAMZ v4, -2.76% vs BAMZ v3; 32 MiB blocks); normal **41,968,121 B**; v1 rANS 109,754,801 B at 222 MB/s 1T / 570 MB/s 4T; CRAM tumor 109,229,271 B container (-0.89% vs samtools), normal 47,818,130 B (-0.80%), demo 39,451,705 B (-26.86%); level 6 default, level 9 optional via native API |
-| Variants | `--codec vcf` | VCF3 columnar range coder (`VCF3` magic, `VCFR` fallback) | GIAB happy **21,033,368 B** container (payload 21,031,080 B; 28.7272 bits/variant, -79.44% vs BGZF, -68.37% vs zstd -19, -0.745% vs VCF2); 64M 20,900,523 B container; SV Tier 1 **10,472,603 B** (-59.31% vs BGZF, -60.69% vs VCF2); SUP **20,641,831 B** (-53.13% vs BGZF, -86.12% vs VCF2); streaming 4T GIAB enc 424.6 / dec 273.8 MB/s. Legacy VCF1/VCF2 payloads decode (decode-only) |
+| Variants | `--codec vcf` | VCF4 columnar range coder with 8 persistent stream models + sparse reset (`VCF4` magic, `VCFR` fallback) | GIAB happy **20,601,834 B** container (payload 20,599,546 B; 28.1409 bits/variant, -79.86% vs BGZF, -69.02% vs zstd -19, -2.052% vs VCF3); 64M 20,593,624 B container; SV Tier 1 **10,469,194 B** (-59.32% vs BGZF, -0.033% vs VCF3); SUP **20,639,970 B** (-53.13% vs BGZF, -0.009% vs VCF3); streaming 4T GIAB enc 223 / dec 293 MB/s under shared load. Legacy VCF3/VCF2/VCF1 payloads decode (decode-only) |
 | BED | `--codec bed` | BEDZ v2 columnar rANS (BED3–BED18; plain or gzip/BGZF input) | GIAB BED **10,745,826 B** root ONTZ (BEDZ container 10,745,551 B; -66.09% vs zstd -19, -73.81% vs gzip -9, -5.24% vs v1); BED18 pileup **7,134,583 B** root ONTZ (container 7,133,924 B; -81.56% vs zstd -19, -87.25% vs original BGZF, -32.23% vs v1); 32 MiB default blocks, `--block-size 64M` option; legacy BEDZ v1 decodes (decode-only) |
 | FAST5 | `--codec fast5`, `fast5-sf --model <model.sfm>` | F5Z2 (default) / F5Z3 (SF), codec ID 8 | `PAF27096_pass_d9de0dac_0.fast5` 149,411,680 B → **93,610,396 B** (F5Z2, inner 93,609,580 B) / **92,943,292 B** (F5Z3 on build `2112a80` (unchanged on Wave 5G); 92,945,118 B pre-2G4 SF); `ssm1.fast5` 265,252 B → **55,685 B** (inner 55,573 B); byte-exact SHA-256 |
 | SLOW5/BLOW5 | `--codec slow5`, `blow5`, `slow5-sf`, `blow5-sf` | B5Z2 (default) / B5Z3 (SF), codec ID 9 | `uhr_rna004_20k.blow5` 719,411,836 B → **655,761,223 B** (B5Z2, inner 655,756,119 B, 79 blocks) / **644,903,446 B** (B5Z3 on build `2112a80` (unchanged on Wave 5G); 644,904,128 B pre-2G4 SF); `test1.slow5` 20,281,193 B → **4,048,238 B** (inner 4,048,126 B); byte-exact SHA-256 |
@@ -291,7 +291,7 @@ src/                  Blood sources: container, streaming pipeline, CLI, codecs
                       aligned clips, columnar v5 sections, B4 container);
                       legacy BAMZ v2/v3/v4 decode paths
   cram/               native CRAM v2 (CRAM v3.1 stream; BAM -> CRAM, SAM output)
-  vcf/                VCF3 native VCF codec (VCF3 magic) + VCFR fallback; legacy VCF1/VCF2
+  vcf/                VCF4 native VCF codec (VCF4 magic, persistent stream models, sparse reset) + VCFR fallback; legacy VCF3/VCF2/VCF1
   bed/                BEDZ v2 native BED/BED.gz codec + self-contained gzip/BGZF inflater;
                       legacy BEDZ v1
   fast5/              FAST5 (F5Z2/F5Z3) codec, shared block stream, container/bench
@@ -435,7 +435,7 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   user under load); 4T plasmid 221 MB/s (5.91 s user), 4T signal_subset 345 MB/s (0.40 s user).
   Fast paths: FQZ1 424 MB/s 1T (Wave 5A 274 MB/s user under load), `signal-speed` 602–704 MB/s
   1T / 2.64–2.92 GB/s 8T, BAMZ v1 rANS 222 MB/s 1T / 570 MB/s 4T (Wave 5A 202 MB/s user 1T /
-  371 MB/s real 4T), VCF3 streaming 4T GIAB enc 424.6 / dec 273.8 MB/s, BEDZ v2 bench 4T enc
+  371 MB/s real 4T), VCF4 streaming 4T GIAB enc 223 / dec 293 MB/s under shared load (same-run VCF4/VCF3 CLI decode ratio 1.20x), BEDZ v2 bench 4T enc
   193–455 / dec 259–719 MB/s. CRAM encode is single-threaded (root bench tumor enc 38.4 / dec
   464.8 MB/s, RSS 906.8 MB) and decode writes SAM directly.
 - **Wave 4C peak RSS:** FQZ9 offset-based raw access/direct decode, FAST5/SLOW5 streaming
@@ -453,10 +453,12 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   (member zymo FQZ5 1.26→1.10 GB, uhr SLOW5 3.05→1.29 GB; peak not reduced at corpus level).
 - **Codec caveats:** BEDZ v2 gzip/BGZF input is stored decompressed and `dec` emits plain BED
   (logical lossless, not byte-identical `.bed.gz`); its gzip/BGZF inflater is self-contained (no
-  zlib dependency); legacy BEDZ v1 archives decode (decode-only). VCF3 is lossless for
-  arbitrary VCF text (per-field and per-block `VCFR` fallback), now beats BGZF on both small and
-  SV VCFs, and uses no reference FASTA; legacy VCF1/VCF2 payloads decode (decode-only). BAMZ v5
-  payload version 5 is current; legacy BAMZ v2/v3/v4 blocks decode (decode-only);
+  zlib dependency); legacy BEDZ v1 archives decode (decode-only). VCF4 is lossless for
+  arbitrary VCF text (per-field and per-block `VCFR` fallback), beats BGZF on both small and
+  SV VCFs, uses 8 persistent stream models with a sparse-block reset (< 8,192 records) and
+  same-stream predecessor replay for random access, and uses no reference FASTA; legacy
+  VCF3/VCF2/VCF1 payloads decode (decode-only). BAMZ v5 payload version 5 is current; legacy
+  BAMZ v2/v3/v4 blocks decode (decode-only);
   `decode_block_public` decodes only block 0
   (blocks > 0 are stripped and cannot be decoded standalone, so `bam2sam`/random access on
   multi-block BAM2 containers fail at block > 0). SF neural signal (`--codec signal-sf`,
@@ -542,11 +544,11 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   BAMZ v4 model bytes remain inside compressed blocks (not externalized). CRAM members are
   stored as raw chunks because root CRAM v2 decodes to SAM, not byte-exact BAM/CRAM.
 - **Compatibility and legacy decode (Wave 4A):** `docs/COMPATIBILITY.md` audits every ONTZ v1
-  payload magic/version in root history. FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3/v4, SF01 v1, and SFMD v2 are
-  decode-only legacy paths (current encoder writes current formats only: FQZ9 v1/v2, VCF3,
+  payload magic/version in root history. FQZ6, VCF1/VCF2/VCF3, BEDZ v1, BAMZ v2/v3/v4, SF01 v1, and SFMD v2 are
+  decode-only legacy paths (current encoder writes current formats only: FQZ9 v1/v2, VCF4,
   BEDZ v2, BAMZ v5, SF v3, and the other current codecs; no legacy encode aliases); `FQZ2`,
   `FQZ4` v1, and `SKAL` remain decode-only as before. Golden fixtures
-  live in `tests/fixtures/legacy/` (48 fixtures, SHA-256 manifest) and are checked by
+  live in `tests/fixtures/legacy/` (49 fixtures, SHA-256 manifest; 14 legacy, 35 current) and are checked by
   `tools/legacy_conformance.py` and `tests/legacy_compat_tests.blood`. FQZ6 archives embed
   their model; the old external FQZ6 model files were not restored and are not needed.
 - **Platforms:** the static Linux binary builds locally via `zig cc`; runtime execution on

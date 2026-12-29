@@ -1,5 +1,9 @@
 # ONTZ documentation
 
+Current VCF codec: **VCF4** (2026-12-29; VCF3/VCF2/VCF1 are decode-only legacy).
+GIAB 32 MiB container **20,601,834 B** (-2.052% vs VCF3); see SPEC.md §4/§5 and
+BENCHMARKS.md for the Wave 6C results.
+
 Start with the [README](../README.md) for the overview, strongest results, and quick start.
 
 | Document | What it covers |

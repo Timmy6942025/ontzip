@@ -1,0 +1,53 @@
+namespace vcf_v4.zstd
+
+shareable extern service ZstdC {
+    fn ontzip_zstd_bound(n: u64) -> u64 = "ontzip_zstd_bound"
+    fn ontzip_zstd_compress(src: [u8], mut dst: [u8], level: i32) -> i64 = "ontzip_zstd_compress"
+    fn ontzip_zstd_decompress(src: [u8], mut dst: [u8]) -> i64 = "ontzip_zstd_decompress"
+}
+
+pub fn bound(n: u64) -> u64 needs { ZstdC } {
+    ZstdC.ontzip_zstd_bound(n)
+}
+
+pub fn compress_into(src: [u8], mut dst: [u8], level: i32) -> i64 needs { ZstdC } {
+    ZstdC.ontzip_zstd_compress(src, mut dst, level)
+}
+
+pub fn decompress_into(src: [u8], mut dst: [u8]) -> i64 needs { ZstdC } {
+    ZstdC.ontzip_zstd_decompress(src, mut dst)
+}
+
+/// Compress `src` into a new Bytes buffer. Returns an empty buffer on failure.
+pub fn compress_bytes(src: [u8], level: i32) -> std.bytes.Bytes needs { ZstdC } {
+    let cap = bound(src.len()) + 64
+    let buf = Vec.filled<u8>(cap, 0)
+    let n = compress_into(src, mut buf, level)
+    if n < 0 {
+        return std.bytes.Bytes.new()
+    }
+    let out = std.bytes.Bytes.with_capacity(n.to_u64())
+    out.push_bytes(buf.view_of()[0..n.to_u64()])
+    out
+}
+
+/// Decompress `src` into exactly `raw_len` bytes. Returns None on failure or length mismatch.
+pub fn decompress_bytes(src: [u8], raw_len: u64) -> Option<std.bytes.Bytes> needs { ZstdC } {
+    if raw_len > 536_870_912 {
+        return .None
+    }
+    if raw_len == 0 {
+        if src.len() == 0 {
+            return .Some(std.bytes.Bytes.new())
+        }
+        return .None
+    }
+    let buf = Vec.filled<u8>(raw_len, 0)
+    let n = decompress_into(src, mut buf)
+    if n < 0 || n.to_u64() != raw_len {
+        return .None
+    }
+    let out = std.bytes.Bytes.with_capacity(raw_len)
+    out.push_bytes(buf.view_of()[0..raw_len])
+    .Some(out)
+}

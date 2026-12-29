@@ -49,7 +49,7 @@ test "legacy fixtures manifest decode info and registry" {
         let txt = std.sys.Fs.read_text(manifest_path) catch { std.sys.IoError { .. } => { assert false; return }, std.Malformed { .. } => { assert false; return } }
         let manifest = std.json.decode<LegacyManifest>(txt) catch { std.json.Bad { .. } => { assert false; return } }
         assert manifest.schema == 1
-        assert manifest.fixtures.len() == 48
+        assert manifest.fixtures.len() == 49
         for f in manifest.fixtures {
             assert f.legacy == f.decode_only
             assert f.expected_compat == if f.legacy { "legacy" } else { "ok" }

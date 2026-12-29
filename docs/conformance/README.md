@@ -8,7 +8,7 @@ Reference codec / bench template: `experiments/conformance/` (`src/codec.blood`,
 ## Legacy payload compatibility suite (Wave 4A)
 
 `tools/legacy_conformance.py` verifies the golden ONTZ v1 payload fixtures in
-`tests/fixtures/legacy/` (48 fixtures: 13 legacy decode-only, 35 current) against
+`tests/fixtures/legacy/` (49 fixtures: 14 legacy decode-only, 35 current) against
 `tests/fixtures/legacy/manifest.json`: container/raw SHA-256, byte-exact decode at 1T and 4T
 (with `--ref` where required), `info` payload magic/version (or SF metadata), `verify`, and
 registry status. It writes `legacy_fixtures.json` and `legacy_fixtures.md` in this directory.

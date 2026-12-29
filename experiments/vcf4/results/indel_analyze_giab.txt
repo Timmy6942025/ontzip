@@ -1,0 +1,21 @@
+indels=924041 multi=65146 long=81 short=923960 time=5.0s
+top pairs [((2, 1), 253717), ((1, 2), 214266), ((3, 1), 84994), ((1, 3), 69258), ((5, 1), 46295), ((1, 5), 39367), ((4, 1), 32445), ((1, 4), 24344), ((7, 1), 14176), ((6, 1), 13206), ((9, 1), 11168), ((1, 7), 10860), ((1, 6), 10503), ((1, 9), 9514), ((13, 1), 6598)] distinct pairs 108
+pair H 3.656349062963802
+order0: bits=9927365 bytes=1240921 bits/base=1.9451 n=5103909 nctx=1
+order1: bits=9742942 bytes=1217868 bits/base=1.9089 n=5103909 nctx=4
+order2: bits=9238846 bytes=1154856 bits/base=1.8102 n=5103909 nctx=16
+order3: bits=9046514 bytes=1130814 bits/base=1.7725 n=5103909 nctx=64
+order4: bits=8735646 bytes=1091956 bits/base=1.7116 n=5103909 nctx=256
+order5: bits=8586034 bytes=1073254 bits/base=1.6822 n=5103909 nctx=1024
+order6: bits=8472721 bytes=1059090 bits/base=1.6600 n=5103909 nctx=4096
+carry order2: bits=7400036 bytes=925005 bits/base=1.7703 n=4180000 nctx=16
+carry order3: bits=7214364 bytes=901795 bits/base=1.7259 n=4180000 nctx=64
+carry order4: bits=6905677 bytes=863210 bits/base=1.6521 n=4180000 nctx=256
+carry order5: bits=6757375 bytes=844672 bits/base=1.6166 n=4180000 nctx=1024
+carry order6: bits=6644980 bytes=830623 bits/base=1.5897 n=4180000 nctx=4096
+pref H 0.01703268879323164 [(1, 922495), (0, 1465)]
+suf H 0.01651803319511035 [(0, 922546), (1, 1414)]
+ref len H 2.466995918833578
+alt len H 2.182639532526535
+H(rlen|alen)= (1.4737095304372667, 54)
+rlen>=31 5771 alen>=31 5228
