@@ -1360,8 +1360,11 @@ timings are single-run under contention and should be read as approximate.
 
 Wave 5D (2026-12-29) sped up the SF v3 codec without changing container bytes or decoded
 SHA-256: plasmid v3 8T-equivalent 2.39 MB/s encode / 2.45 MB/s decode raw signal (wall
-1.08 / 1.22 MB/s under host load 32–90; pre-Wave 5D baseline 0.454 MB/s at load 5–7);
-fast64 1.33x user/cycles and 1.70x fewer instructions; ss_128 1.31x user/cycles and 1.72x
+1.08 / 1.22 MB/s under host load 32–90; pre-Wave 5D baseline 0.454 MB/s at load 5–7); the
+rebased build (`1a8fdfd`, host load ~2) re-verified all four container and decoded SHA-256
+byte-identical and ran plasmid v3 at 530.9 s enc / 526.7 s dec wall (2.46 / 2.48 MB/s wall,
+2.98 / 2.96 MB/s 8T-equivalent); fast64 1.33x user/cycles and 1.70x fewer instructions;
+ss_128 1.31x user/cycles and 1.72x
 fewer instructions; chrom verified byte-identical. Container SHA-256 matches baseline for
 plasmid v3 (`8146a4c7…`), fast64 (`82efc046…`), ss_128 (`3b5c1310…`) and chrom
 (`82308e1b…`); decoded SHA-256 matches all corpora. See `docs/EXPERIMENTS.md` §Wave 5D for

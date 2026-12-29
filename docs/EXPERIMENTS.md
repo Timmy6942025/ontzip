@@ -1,9 +1,10 @@
 # ONTZ Experiment Ledger
 
 > **Historical snapshot note (Wave 5G, 2026-12-29):** this ledger preserves the Wave 1–4
-> experiments and build notes below. Current final build is Wave 5C on `ab54e3c`: `build/ontzip`
-> 10,193,027 B sha256 `e5fe311d…`, `build/ontzip-linux` 10,269,600 B sha256 `77c358b8…`,
-> `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48; codec outputs are identical
+> experiments and build notes below. Current final build is Wave 5D on `1a8fdfd` (rebased onto
+> `3ee22d5`): `build/ontzip` 10,193,075 B sha256 `28c8f950…`, `build/ontzip-linux` 10,269,584 B
+> sha256 `0f5b6b06…`, `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48 (from
+> Wave 5G; not re-run for Wave 5D); codec outputs are identical
 > to the pre-5C build `2ed84946…` / `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5
 > `get-read` ONTR header UUID fix (Wave 5C FQZ9 output is byte-identical). Current numbers: signal max SCM3 64M 56,092,001 B / 32M 56,143,543 B / 8M
 > 56,307,718 B (SCM1 historical/decode-only); FASTQ best FQZ9 77,103,847 B, FQZ4 v2 64M
@@ -3064,9 +3065,32 @@ the same machine where noted):
   throughput 8.43 MB/s (1.39x wall; enc 1.72x fewer instructions / 1.30x fewer cycles, dec
   1.76x fewer instructions / 1.25x fewer cycles; container SHA identical `3b5c1310...`).
   The new codec is slightly more memory-efficient in both isolated and concurrent runs.
-- Tests and gates: `blood check` ok; `blood lint` 0 findings; `blood test` **263/263**;
-  `blood build -o build/ontzip` ok, `build/ontzip` 10,143,091 B sha256
-  `67cf362e821f70ec256d161a6352562aa4968fcce3304b956cfe2771bdc11266`; `./build/ontzip
-  selftest` **34/34**; `make linux` ok, `build/ontzip-linux` 10,252,184 B static x86-64 ELF
-  sha256 `fda248a7160257dce3c821fe5619963ce77f74f402b2bfca8ccf663d148821ef` (runtime on
+- Rebased onto main `3ee22d5` as commit `1a8fdfd700dd0f0717d9ecee21167227605ec020`; docs
+  conflicts were Wave 5C/5F/5G/H2a text vs Wave 5D notes and were resolved keeping both sides.
+  SF codec source is identical to the pre-rebase commit (`git diff 1ec4e1d 1a8fdfd -- src/ffi/sf_*.h
+  src/ffi/sf_*.c src/signal/` empty); a follow-up docs-only commit updates build hashes/sizes.
+- Rebased-build re-verification (2026-12-29, host load ~2; full corpora, all four container and
+  decoded SHA-256 byte-identical to the values above):
+  - plasmid v3 (8T): encode 530.94 s wall / 3511.56 s user / 47.630e12 instructions / 12.828e12
+    cycles / RSS 4.00 GB -> 2.46 MB/s raw signal wall, 2.98 MB/s 8T-equivalent; decode 526.74 s
+    wall / 3540.50 s user / 47.310e12 instructions / 12.821e12 cycles / RSS 2.22 GB -> 2.48 MB/s
+    wall, 2.96 MB/s 8T-equivalent.
+  - fast64 (4T): encode 80.41 s wall / 257.97 s user / 4.9584e12 instructions / 967.25e9 cycles /
+    RSS 3.98 GB; decode 69.00 s wall / 243.28 s user / 4.6421e12 instructions / 948.23e9 cycles /
+    RSS 2.10 GB.
+  - ss_128 (4T): encode 12.70 s wall / 44.74 s user / 864.2e9 instructions / 170.69e9 cycles /
+    RSS 366 MB; decode 14.04 s wall / 49.48 s user / 813.3e9 instructions / 177.43e9 cycles /
+    RSS 217 MB.
+  - chrom (4T): encode 52.86 s wall / 186.84 s user / 3.5558e12 instructions / 699.75e9 cycles /
+    RSS 1.78 GB; decode 49.46 s wall / 192.29 s user / 3.3334e12 instructions / 728.86e9 cycles /
+    RSS 863 MB.
+  - The three 4T runs were concurrent with each other; lower host contention explains the lower
+    user/cycles than the load 23-96 run above (e.g. plasmid v3 4379 -> 3512 s user, 14.40 ->
+    12.83e12 cycles; fast64 322.5 -> 258.0 s user; ss_128 61.0 -> 44.7 s; chrom 244.4 -> 186.8 s),
+    while instructions retired are within 0.2% and every container/decoded SHA-256 matches.
+- Tests and gates (rebased tree): `blood check` ok; `blood lint` 0 findings; `blood test
+  --timeout 120` **268/268**; `blood build -o build/ontzip` ok, `build/ontzip` 10,193,075 B
+  sha256 `28c8f9502a2a796f9873ed1e603fe6ac71cbf051cc54bff517459e34f4e16bd9`; `./build/ontzip
+  selftest` **34/34**; `make linux` ok, `build/ontzip-linux` 10,269,584 B static x86-64 ELF
+  sha256 `0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005` (runtime on
   x86-64 Linux unverified locally).

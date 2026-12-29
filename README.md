@@ -10,8 +10,9 @@ Every result below is lossless (SHA-256 verified) and measured on public ONT Ope
 on the same host (Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64). Full tables, commands,
 baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
 [docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). Final-build
-provenance (Wave 5C build on `ab54e3c`: `build/ontzip` 10,193,027 B sha256 `e5fe311d…`,
-`build/ontzip-linux` 10,269,600 B sha256 `77c358b8…`; codec outputs identical to the pre-5C
+provenance (Wave 5D build on `1a8fdfd`, rebased onto `3ee22d5`: `build/ontzip` 10,193,075 B
+sha256 `28c8f950…`, `build/ontzip-linux` 10,269,584 B sha256 `0f5b6b06…`; SF v3 speed
+byte-identical; codec outputs identical to the pre-5C
 build `2ed84946…` / `2112a80` `0cbad2c8…` except the POD5 `get-read` ONTR header UUID fix;
 `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48) and the re-run table are in
 [docs/BENCHMARKS.md#final-build-provenance](docs/BENCHMARKS.md#final-build-provenance).
@@ -366,8 +367,9 @@ Parquet+zstd) are documented with exact commands in
   (`ca1e896` + Wave 2H2a docs, codec outputs identical) with the same 0-serious / 48/48
   results. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
   SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Final build
-  (Blood v0.0.25, Wave 5C on `ab54e3c`, 2026-12-29): `build/ontzip` 10,193,027 B (sha256
-  `e5fe311d…`); `build/ontzip-linux` 10,269,600 B static x86-64 ELF (sha256 `77c358b8…`).
+  (Blood v0.0.25, Wave 5D on `1a8fdfd`, rebased onto `3ee22d5`, 2026-12-29): `build/ontzip`
+  10,193,075 B (sha256 `28c8f950…`); `build/ontzip-linux` 10,269,584 B static x86-64 ELF
+  (sha256 `0f5b6b06…`).
   Pre-5F build `2112a80`: `build/ontzip` 10,143,027 B (sha256 `0cbad2c8…`);
   `build/ontzip-linux` 10,252,136 B (sha256 `616a7034…`); codec outputs are identical except
   the POD5 `get-read` ONTR header UUID fix.
@@ -400,7 +402,9 @@ Parquet+zstd) are documented with exact commands in
   2H2b 928,579,584 B enc / 518,930,432 B dec; Wave 5A 886,259,712 B enc); SF neural signal (Wave 5D, byte-identical): plasmid v3 2.39 / 2.45 MB/s raw signal at
   8T-equivalent (1.08 / 1.22 MB/s wall under host load 32–90; baseline 0.454 MB/s); fast64
   1.33x fewer cycles / 1.70x fewer instructions; ss_128 1.31x fewer cycles / 1.72x fewer
-  instructions; chrom_128 verified byte-identical; SCM3/SCM2 decode is **345 MB/s 1T** on
+  instructions; chrom_128 verified byte-identical; rebased build (`1a8fdfd`, load ~2)
+re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-equiv
+(2.46 / 2.48 MB/s wall); SCM3/SCM2 decode is **345 MB/s 1T** on
   `signal_subset`
   (0.40 s user; Wave 5A 0.44 s user = 314 MB/s under load) and **250–260 MB/s 1T** on plasmid
   POD5 (v3 kernel + cross-block pooling; best 299.5 MB/s at load ~12.6; Wave 5A 208.6 MB/s

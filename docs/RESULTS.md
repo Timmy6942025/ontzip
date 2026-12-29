@@ -2,8 +2,9 @@
 
 > **Historical snapshot note (Wave 5G, 2026-12-29):** this page preserves the Wave 1–3 results
 > and build/commit notes below (Wave 3 build `a3fb584c…`, 3,304,275 B). Current final build is
-> Wave 5C on `ab54e3c`: `build/ontzip` 10,193,027 B sha256 `e5fe311d…`, `build/ontzip-linux`
-> 10,269,600 B sha256 `77c358b8…`, `blood test` 268/268, `selftest` 34/34, legacy conformance
+> Wave 5D on `1a8fdfd`, rebased onto `3ee22d5`: `build/ontzip` 10,193,075 B sha256
+> `28c8f950…`, `build/ontzip-linux` 10,269,584 B sha256 `0f5b6b06…`, `blood test` 268/268,
+> `selftest` 34/34, legacy conformance
 > 48/48; codec outputs are identical to the pre-5C build `2ed84946…` / `2112a80` (`0cbad2c8…` /
 > `616a7034…`) except the POD5 `get-read` ONTR header UUID fix (Wave 5C FQZ9 output is
 > byte-identical). Current numbers: signal max SCM3 64M
@@ -498,7 +499,7 @@ samples, 138,208,120 B). Bench harness: `tools/bench.sh verify` PASS (all Wave 1
 reference baseline bytes match); `tools/bench.sh selftest` PASS (14 checks); `du -sh
 ~/ontzip` = 3.4 GB at that time.
 
-Current final build Wave 5G on `b2feaf3` (2026-12-29): `blood check` ok; `blood lint` 0
+Wave 5G build on `b2feaf3` (2026-12-29): `blood check` ok; `blood lint` 0
 findings; `blood test` **263/263** (with `corpora/chrom_acc_576.pod5` and
 `corpora/wave2/demo.bam` hardlinked; 3 POD5 tests need the gitignored
 `corpora/chrom_acc_576.pod5`); `blood build -o build/ontzip` ok; `./build/ontzip selftest`

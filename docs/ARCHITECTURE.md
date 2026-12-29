@@ -1,9 +1,9 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-29, Wave 5C on `ab54e3c`; codec outputs
-identical to the pre-5C build `2ed84946…` / `2112a80` `0cbad2c8…` except the POD5 `get-read`
-ONTR header UUID fix; Wave 5C binaries `build/ontzip` 10,193,027 B sha256 `e5fe311d…`,
-`build/ontzip-linux` 10,269,600 B sha256 `77c358b8…`). Describes the landed ONTZ v1
+Status: final implementation reference (2026-12-29, Wave 5D on `1a8fdfd`, rebased onto
+`3ee22d5`; codec outputs identical to the pre-5C build `2ed84946…` / `2112a80` `0cbad2c8…`
+except the POD5 `get-read` ONTR header UUID fix; Wave 5D binaries `build/ontzip` 10,193,075 B
+sha256 `28c8f950…`, `build/ontzip-linux` 10,269,584 B sha256 `0f5b6b06…`). Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
 (`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, FQZ9 fastq-nn codec (codec 12,
 payload magic `FQZ9` v1/v2, registry format_version 2), SF v3 signal codec, decode-only legacy
@@ -515,8 +515,10 @@ is SEDG (< 24 MiB) / SCM3 (>= 24 MiB): SCM3 64M 56,092,001 B = 6.4942 b/s, 32M 5
 Wave 5D (2026-12-29) SF rows above are pre-Wave 5D (load 5–7). Wave 5D keeps the same
 container bytes and decoded SHA-256 while raising plasmid v3 to 2.39 MB/s raw signal
 encode / 2.45 MB/s decode at 8T-equivalent (1.08 / 1.22 MB/s wall under host load 32–90;
-baseline 0.454 MB/s), and reducing fast64/ss_128/chrom instructions by 1.7x; see
-`docs/EXPERIMENTS.md` §Wave 5D.
+baseline 0.454 MB/s), and reducing fast64/ss_128/chrom instructions by 1.7x. The rebased
+build (`1a8fdfd`, load ~2) re-verified byte-identical and ran plasmid v3 at 530.9 s / 526.7 s
+wall (2.46 / 2.48 MB/s wall, 2.98 / 2.96 MB/s 8T-equivalent); see `docs/EXPERIMENTS.md`
+§Wave 5D.
 
 ### 4.9 Signal floor analysis and Phase 2/3 verdict
 
@@ -866,7 +868,7 @@ speed them up.
 
 ## 9. Implementation status and open items
 
-Historical Wave 1 status snapshot (2026-12-27 05:50 UTC). Current final build Wave 5G on
+Historical Wave 1 status snapshot (2026-12-27 05:50 UTC). Wave 5G build on
 `b2feaf3`: `build/ontzip` 10,143,027 B sha256 `2ed84946…`, `build/ontzip-linux` 10,252,136 B
 sha256 `4232ddd2…`, `blood test` 263/263, `selftest` 34/34; codec outputs identical to pre-5G
 build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` UUID fix.

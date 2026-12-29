@@ -6,9 +6,10 @@ Wave 2G2 platform v2 + ONTC corpus layer, Wave 4B random access for FQZ9/FAST5/S
 bounded peak RSS, Wave 4A compatibility policy + legacy decode paths, Wave 5G audit
 reconciliation, Wave 5F lab-readiness fixes (BAM2 multi-block support, linear FQZ5
 `info --deep`, FQZ9 stdin without temp files, clear SF errors, recovery temp cleanup, clear
-missing-sidecar errors), and Wave 5C FQZ9 split-pipeline speedup (byte-identical FQZ9 output;
-adaptive gate); `build/ontzip` 10,193,027 B, sha256 `e5fe311d…`; `make linux`
-10,269,600 B, sha256 `77c358b8…`; codec outputs identical to the pre-5F build `2112a80`
+missing-sidecar errors), Wave 5C FQZ9 split-pipeline speedup (byte-identical FQZ9 output;
+adaptive gate), and Wave 5D SF v3 speed (byte-identical; plasmid v3 2.39 / 2.45 MB/s raw
+signal at 8T-equivalent); `build/ontzip` 10,193,075 B, sha256 `28c8f950…`; `make linux`
+10,269,584 B, sha256 `0f5b6b06…`; codec outputs identical to the pre-5F build `2112a80`
 `0cbad2c8…` / `616a7034…` except the POD5 `get-read` UUID fix and the Wave 5F fixes). `enc`, `dec`,
 `info`, `verify`, `profiles`, `codecs`, `index build|show`, `get-block`, `get-range`,
 `get-record`, `get-read`, `get-region`, `recover`, `bam2sam`, `bench`, `bench-random`,
@@ -289,7 +290,7 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (2026-12-29 Wave 5C build on `ab54e3c`; 10,193,027 B, sha256 `e5fe311d…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…` except the POD5 `get-read` UUID fix):
+Verified against `build/ontzip` (2026-12-29 Wave 5D build on `1a8fdfd`, rebased onto `3ee22d5`; 10,193,075 B, sha256 `28c8f950…`; codec outputs identical to the pre-5G build `2112a80` `0cbad2c8…` except the POD5 `get-read` UUID fix):
 
 | Code | Meaning | Examples |
 |---:|---|---|
@@ -716,7 +717,9 @@ shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid_sf.pod5   # 342d303b… mat
 # 498,773,529 B = 6.09998 b/s (-9.97% vs VBZ, -2.53% vs SCM3, -0.74% vs v2 fast64; 93 blocks;
 # container SHA 8146a4c7… identical; 1209 s enc / 1072 s dec wall under load 32-90,
 # 4379 / 4264 s user = 2.39 / 2.45 MB/s raw signal at 8T-equivalent; baseline 2889.1 / 2873.7 s
-# = 0.454 MB/s at load 5-7; decoded SHA 342d303b… matches). Model is embedded in the
+# = 0.454 MB/s at load 5-7; decoded SHA 342d303b… matches). Rebased build (load ~2)
+# re-verified all four container/decoded SHAs identical; plasmid v3 531 s enc / 527 s dec
+# wall = 2.46 / 2.48 MB/s (2.98 / 2.96 MB/s 8T-equiv). Model is embedded in the
 # bitstream: dec needs no --model; info --deep is rejected for SF containers (exit 2).
 
 # FAST5 (F5Z2/F5Z3) and SLOW5/BLOW5 (B5Z2/B5Z3) whole-file codecs
@@ -1021,8 +1024,9 @@ file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, s
 vendored zstd 1.5.0/1.4.5/1.4.8 compression sides (`third_party/zstd-1.5.0/`,
 `third_party/zstd-1.4.5/`, `third_party/zstd-1.4.8/`, symbol-prefixed `zstd150_`/`zstd145_`/
 `zstd148_`) for POD5 legacy VBZ, plus vendored zlib 1.2.12 and libdeflate: `build/ontzip-linux`
-is **10,269,600 B**, static x86-64 ELF stripped, sha256
-`77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6` (Wave 5C build `ab54e3c`;
+is **10,269,584 B**, static x86-64 ELF stripped, sha256
+`0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005` (Wave 5D build `1a8fdfd`,
+rebased onto `3ee22d5`; Wave 5C was 10,269,600 B `77c358b8143b88f015add55d856720c225a13ba54f8f63fc3fc36fa6687b95c6`;
 Wave 5F was 10,268,128 B `7d2f4fec6d71a7d2e6b13e2ff8afce86c38381ee822dc29710bf60cdd67d0f41`;
 Wave 5G build `6c56212` was `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`;
 pre-5G build `2112a80` was `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`;
