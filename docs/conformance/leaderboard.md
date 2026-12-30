@@ -1,5 +1,12 @@
 # ONTZ codec conformance leaderboard
 
+> **Historical output (2026-12-29T13:35:53Z, measured on Blood v0.0.25, build `dedfa4da…`).**
+> Current build (Blood v0.0.26, 2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B sha256
+> `30f2587bb5883818…`; `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e42d8c747…`;
+> `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest`
+> 34/34, legacy conformance 49/49. The full conformance matrix below was not re-run for the
+> compiler upgrade; `tools/conformance.py` now labels the host as Blood v0.0.26 for future runs.
+
 Generated: 2026-12-29T13:35:53Z  
 Host: macOS arm64 (Apple M4 Pro), Blood v0.0.25  
 Runner: `tools/conformance.sh` (`tools/conformance.py`) — stdio-v1 bench protocol  

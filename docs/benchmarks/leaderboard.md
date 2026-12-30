@@ -6,6 +6,12 @@
 > results and the provenance table are in
 > [../BENCHMARKS.md#final-build-provenance](../BENCHMARKS.md#final-build-provenance); current
 > conformance results are in [../conformance/leaderboard.md](../conformance/leaderboard.md).
+> **Current build (Blood v0.0.26, 2026-12-29, main `d3f4a6f`):** `build/ontzip` 11,482,227 B
+> sha256 `30f2587b…`; `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`; `blood check` ok,
+> `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy
+> conformance 49/49; encoder outputs are byte-identical to the v0.0.25 build of the same tree
+> (19 A/B fixture encodes). The numbers below were measured on Blood v0.0.23 and are kept as
+> history.
 > Numbers below (e.g. SCM1 56,113,986/56,206,151 B, SCM2/SF v2/FQZ4 v1 82,311,743 B, VCF1
 > 28,733,704 B, BAMZ v3 38,859,980 B, SAM table 107,039,243/114,758,573 B) are superseded by
 > SF v3, SCM3 64M 56,092,001 B / 32M 56,143,543 B, FQZ9 77,103,847 B, FQZ4 v2 64M 85,626,905 B,

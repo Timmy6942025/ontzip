@@ -1,9 +1,9 @@
 # ONTZ legacy payload compatibility conformance
 
-Generated: 2026-12-29T17:27:13Z
-Build: `build/ontzip` sha256 `712ef227ea625824…` (11,547,859 B)
-Manifest: `tests/fixtures/legacy/manifest.json`
-Fixtures: 49 (15 legacy decode-only, 34 current) — 49 passed, 0 failed
+Generated: 2026-12-30T00:01:45Z  
+Build: `build/ontzip` sha256 `30f2587bb5883818…` (11,482,227 B)  
+Manifest: `tests/fixtures/legacy/manifest.json`  
+Fixtures: 49 (15 legacy decode-only, 34 current) — 49 passed, 0 failed  
 
 Every fixture is checked for container/raw SHA-256, byte-exact decode at 1T and 4T, `info` payload magic/version, `verify`, and registry compatibility status.
 

@@ -1,7 +1,7 @@
 # ONTZ — Oxford Nanopore Genomic Compression Engine
 
 ONTZ is a standalone, lossless compression suite for Oxford Nanopore Technologies (ONT) data,
-written in [Blood](https://github.com/anomalyco/blood) v0.0.25. It compresses raw signal
+written in [Blood](https://github.com/anomalyco/blood) v0.0.26. It compresses raw signal
 (POD5/ONTR/FAST5/SLOW5/BLOW5), basecalled reads (FASTQ), aligned reads (BAM/SAM/CRAM), variants
 (VCF), BED intervals (BED/BED.gz), and Parquet-shaped tables into a seekable, checksummed
 streaming container.
@@ -23,7 +23,9 @@ main `718cb91`: `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-
 table are in
 [docs/BENCHMARKS.md#final-build-provenance](docs/BENCHMARKS.md#final-build-provenance).
 
-**Integrated landing (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 on `2cb9563`, 2026-12-29):** `build/ontzip` **11,581,427 B** sha256 `7cd19a29…`; `build/ontzip-linux` **11,639,248 B** static x86-64 ELF sha256 `d6219ce9…`; `blood check` ok, `blood lint` 0 findings, `blood test` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4), VCF4 GIAB 20,601,834 B (-2.052% vs VCF3), FQZ10 gm 76,417,107 B, and ONTC v2 archive 1,724,511,114 B on base `718cb91` (BAMZ v4/VCF3/FQZ9; re-creation on main's BAMZ v5/VCF4/FQZ10 will be smaller) all verified.
+**Integrated landing (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 on `2cb9563`, 2026-12-29, measured on Blood v0.0.25):** `build/ontzip` **11,581,427 B** sha256 `7cd19a29…`; `build/ontzip-linux` **11,639,248 B** static x86-64 ELF sha256 `d6219ce9…`; `blood check` ok, `blood lint` 0 findings, `blood test` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4), VCF4 GIAB 20,601,834 B (-2.052% vs VCF3), FQZ10 gm 76,417,107 B, and ONTC v2 archive 1,724,511,114 B on base `718cb91` (BAMZ v4/VCF3/FQZ9; re-creation on main's BAMZ v5/VCF4/FQZ10 will be smaller) all verified.
+
+**Blood v0.0.26 upgrade (2026-12-29, main `d3f4a6f`):** `build/ontzip` **11,482,227 B** sha256 `30f2587bb5883818…`; `build/ontzip-linux` **11,528,344 B** static x86-64 ELF sha256 `a0bd169e42d8c747…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would change (1 note, no source edits needed; `package.lock` verify pin updated `427981f4` → `5e39bf1d`). Encoder outputs are byte-identical to the v0.0.25 build of the same tree (19/19 A/B fixture encodes) and decoded SHA-256 values match the manifest. The v0.0.25 build of the same tree was `build/ontzip` 11,581,427 B sha256 `7cd19a29…` / `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`; Wave 6A isolated v0.0.25 build was 11,564,883 B sha256 `0ffd15be…` / 11,625,616 B sha256 `47a44e3a…`.
 
 ## Strongest results
 
@@ -92,7 +94,7 @@ FASTQ input, and `bench-random`/`bench-recovery` (see [docs/PLATFORM.md](docs/PL
 
 ## Quick start
 
-Prerequisites: [Blood](https://github.com/anomalyco/blood) v0.0.25 (`~/.blood/bin/blood`), a C
+Prerequisites: [Blood](https://github.com/anomalyco/blood) v0.0.26 (`~/.blood/bin/blood`), a C
 compiler (clang 16+), and Zig 0.17.1 (`~/.local/bin/zig`) for `make linux`. Python 3 with
 `numpy`, `zstandard`, `pod5`, and `pyarrow` is only needed for corpus tools and Parquet
 interop.
@@ -102,7 +104,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 git clone https://github.com/Timmy6942025/ontzip.git && cd ontzip
 blood build                      # -> build/ontzip
 make check                       # blood check + blood lint (0 findings)
-make test                        # blood test: 268/268 with corpora/ (3 pod5 tests need corpora/chrom_acc_576.pod5)
+make test                        # blood test: 272/272 with corpora/ (3 pod5 tests need corpora/chrom_acc_576.pod5)
 make selftest                    # ./build/ontzip selftest: 34/34
 make linux                       # -> build/ontzip-linux (static x86-64 ELF)
 ```
@@ -367,7 +369,7 @@ Parquet+zstd) are documented with exact commands in
 ## Status and limitations
 
 - **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 272/272,
-  `selftest` 34/34; legacy payload conformance **48/48 fixtures** (13 legacy decode-only, 35
+  `selftest` 34/34; legacy payload conformance **49/49 fixtures** (15 legacy decode-only, 34
   current; byte-exact 1T/4T decode, `info`, `verify`, registry status); conformance
   **64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped** on
   the final build `dedfa4da…` (`718cb91`; every entry on that build, 100% SHA-256 bit-exact;
@@ -376,8 +378,11 @@ Parquet+zstd) are documented with exact commands in
   cases; stream 21/21; cross-version 47/47; platform 31/31; audit 39 probes, 38 ok / 1 info,
   0 defects) re-run on the final build `dedfa4da…` (Wave 5 H2c; bam2 corrupt accepted_invalid
   34, non-serious); legacy conformance re-run 48/48 on `dedfa4da…`. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
-  SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Integrated final build
-  (Blood v0.0.25, Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):
+  SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Current build
+  (Blood v0.0.26, 2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B (sha256
+  `30f2587b…`); `build/ontzip-linux` 11,528,344 B static x86-64 ELF (sha256 `a0bd169e…`);
+  `blood check` ok, `blood lint` 0 findings, `blood test` 272/272, `selftest` 34/34, legacy
+  conformance 49/49. Previous build measured on Blood v0.0.25 (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):
   `build/ontzip` 11,547,859 B (sha256 `712ef227…`); `build/ontzip-linux` 11,660,592 B static
   x86-64 ELF (sha256 `0ef2c2fe…`); `blood check` ok, `blood lint` 0 findings, `blood test`
   271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). Wave 6B

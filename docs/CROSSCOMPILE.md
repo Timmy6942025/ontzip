@@ -1,13 +1,20 @@
 # Cross-compiling ontzip to static x86_64-unknown-linux-musl
 
 Status: working recipe verified 2026-12-25 on macOS arm64 (Apple M4 Pro) with
-Blood v0.0.25 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`).
-No Docker, no cloud CI, no external musl sysroot. Final tree (2026-12-29, Wave 5B on
-`6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a): `make linux` → `build/ontzip-linux`
-**10,284,304 B**, sha256
-`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc` (BLOOD_CPU=x86-64-v3;
-stripped static ELF, no `INTERP`/`NEEDED`). The current build compiles 170 LLVM IR shards, 42
+Blood v0.0.25 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`); re-verified
+2026-12-29 with Blood v0.0.26.
+No Docker, no cloud CI, no external musl sysroot. Current tree (Blood v0.0.26, 2026-12-29, main
+`d3f4a6f`): `make linux` → `build/ontzip-linux`
+**11,528,344 B**, sha256
+`a0bd169e42d8c747addd07a9c58e325a24bb2cdb0df39cf3471ee14d90ba3340` (BLOOD_CPU=x86-64-v3;
+stripped static ELF, no `INTERP`/`NEEDED`). The current build compiles 176 LLVM IR shards, 43
 native C sources, and the vendored zstd 1.5.7 amalgamation (`third_party/zstd/zstd.c`).
+Previous Blood v0.0.25 build of the same tree: `build/ontzip-linux` 11,639,248 B, sha256
+`d6219ce9039ad14efcf0d1364df7ae6aef80c940585b5b34d4f72770ff7ad97f`. Historical Wave 5B
+record measured on Blood v0.0.25 (`6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a):
+`build/ontzip-linux` 10,284,304 B, sha256
+`d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc` (170 LLVM IR shards, 42
+native C sources).
 
 ## Quick start
 
@@ -134,7 +141,14 @@ Runtime execution was not possible on this machine: there is no
 reachable for this user. Run the binary on any x86-64 Linux host, or with
 `qemu-x86_64 build/ontzip-linux ...` where qemu-user is installed.
 
-Final-tree checks (2026-12-29, Wave 5B on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a):
+Final-tree checks (2026-12-29, Blood v0.0.26, main `d3f4a6f`): `make linux` ok,
+`build/ontzip-linux` **11,528,344 B**, sha256
+`a0bd169e42d8c747addd07a9c58e325a24bb2cdb0df39cf3471ee14d90ba3340`, static x86-64 ELF stripped
+(`file`: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped`),
+no `INTERP`/`NEEDED`, built with BLOOD_CPU=x86-64-v3. Previous Blood v0.0.25 build of the
+same tree: `build/ontzip-linux` 11,639,248 B, sha256
+`d6219ce9039ad14efcf0d1364df7ae6aef80c940585b5b34d4f72770ff7ad97f`. Historical Wave 5B
+checks measured on Blood v0.0.25 (`6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a):
 `build/ontzip-linux` 10,284,304 B, sha256
 `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`, static x86-64 ELF stripped,
 no `INTERP`/`NEEDED`, built with BLOOD_CPU=x86-64-v3. Runtime execution on x86-64
@@ -162,7 +176,14 @@ Linux remains unverified locally (no `qemu-x86_64`/Docker).
 All outputs: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically
 linked, stripped` (except the symbols build: `with debug_info, not stripped`).
 
-Final tree (2026-12-29, Wave 5B on `6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a; includes
+Final tree (2026-12-29, Blood v0.0.26, main `d3f4a6f`):
+`make linux` → `build/ontzip-linux` **11,528,344 B**, sha256
+`a0bd169e42d8c747addd07a9c58e325a24bb2cdb0df39cf3471ee14d90ba3340`, BLOOD_CPU=x86-64-v3,
+176 LLVM IR shards + 43 native C sources + vendored zstd 1.5.7 amalgamation (`make linux`
+54.3 s real / 97.6 s user / 13.4 s sys on the shared host). Previous Blood v0.0.25 build of
+the same tree: `build/ontzip-linux` 11,639,248 B, sha256
+`d6219ce9039ad14efcf0d1364df7ae6aef80c940585b5b34d4f72770ff7ad97f`. Historical Wave 5B
+record measured on Blood v0.0.25 (`6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a; includes
 Wave 5F lab-readiness fixes, the Wave 5C FQZ9 split-pipeline speedup, the Wave 5D SF v3 speedup
 and the Wave 5B BAMZ v4 SME/batch speedup):
 `make linux` → `build/ontzip-linux` **10,284,304 B**, sha256

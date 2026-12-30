@@ -1,4 +1,4 @@
-# ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.25)
+# ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.26)
 
 Status: final engineering ledger (2026-12-26 14:30 UTC); Wave 2 baselines added 2026-12-26 23:58 UTC;
 Wave 2 codec results (BAMZ, SCM2, native POD5, `--ref` FASTQ, FQZ4 v2, neural signal, R4
@@ -23,7 +23,7 @@ CLI reference: [USAGE.md](USAGE.md).
 
 ## 1. Mission
 
-Build a standalone, lossless, high-throughput genomic compression suite in **Blood v0.0.25** that
+Build a standalone, lossless, high-throughput genomic compression suite in **Blood v0.0.26** that
 beats Oxford Nanopore's **POD5 (VBZ)** and **zstd** on both compression ratio and decompression
 throughput:
 
@@ -68,11 +68,24 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 ## 2. Hardware & environment
 
 - Host: Apple M4 Pro, 12 cores, 24 GB unified RAM, macOS arm64.
-- Blood: `v0.0.25` at `~/.blood/bin/blood` (`export PATH="$HOME/.blood/bin:$PATH"`).
+- Blood: `v0.0.26` at `~/.blood/bin/blood` (`export PATH="$HOME/.blood/bin:$PATH"`).
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Integrated final build (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):**
+- **Current build (Blood v0.0.26, 2026-12-29, main `d3f4a6f`):**
+  `build/ontzip` **11,482,227 B**, sha256
+  `30f2587bb588381899e5b71e7022d9819136ace7e00dd89e02da018e79e72cbd`; `build/ontzip-linux`
+  **11,528,344 B** static x86-64 ELF, sha256
+  `a0bd169e42d8c747addd07a9c58e325a24bb2cdb0df39cf3471ee14d90ba3340`. `blood check` ok,
+  `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy
+  conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26
+  --from 0.0.25` reports 0 files would change (1 note); `package.lock` verify pin
+  `427981f4` → `5e39bf1d` (`v0.0.26`). Encoder outputs are byte-identical to the v0.0.25
+  build of the same tree on 19 A/B fixture encodes; the previous v0.0.25 build of this tree
+  was `build/ontzip` 11,581,427 B sha256 `7cd19a29…` and `build/ontzip-linux` 11,639,248 B
+  sha256 `d6219ce9…`.
+- **Historical build records below were measured on Blood v0.0.25 (or earlier where noted).**
+- **Integrated final build measured on Blood v0.0.25 (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):**
   `build/ontzip` **11,547,859 B**, sha256
   `712ef227ea625824089718c93f244a44752da324b9fc550a8a7806b7c1946afe`; `build/ontzip-linux`
   **11,660,592 B** static x86-64 ELF, sha256
@@ -2413,7 +2426,7 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
 - **Gates:** `blood lint` 0 findings; `blood check` ok; `blood test --timeout 120`
   **271/271**; `blood build -o build/ontzip` ok; `./build/ontzip selftest` **34/34**;
   `make linux` ok (isolated Wave 6C branch build: `build/ontzip` 10,375,427 B, `build/ontzip-linux`
-  10,427,408 B; integrated landing on Wave 6B `a88e33e`: `build/ontzip` 11,547,859 B sha256
+  10,427,408 B; integrated landing on Wave 6B `a88e33e` (measured on Blood v0.0.25): `build/ontzip` 11,547,859 B sha256
   `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`); legacy conformance
   **49/49** (15 legacy, 34 current; new `vcf4` fixture; `bamz4` and `vcf3` decode-only).
 - **Containers:** GIAB 32 MiB VCF4 **20,601,834 B** (payload 20,599,546 B, 35 blocks, target
@@ -3256,7 +3269,7 @@ Final-build / Wave 2H2b corrections (2026-12-28):
     `blood lint` 0 findings, `blood test --timeout 120` **269/269**, `blood build -o
     build/ontzip` ok, `./build/ontzip selftest` **34/34**, `make linux` ok; final binaries
     `build/ontzip` 10,226,259 B sha256 `8f0cdb1a617d1045958ec8e821df653678ce865bc2a59a518237746e440d7421`; `build/ontzip-linux` 10,297,872 B static x86-64 ELF sha256 `e66515652efb1d8b261cbe8ce5bba3e74fc909e915d6baf6f8a3984fd64ef80c` (runtime on x86-64 Linux unverified locally).
-    Rebased onto main `2cb9563` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4) for landing:
+    Rebased onto main `2cb9563` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4) for landing (measured on Blood v0.0.25):
     gates on the rebased build: `blood check` ok, `blood lint` 0 findings, `blood test --timeout
     120` **272/272**, `blood build -o build/ontzip` ok, `./build/ontzip selftest` **34/34**,
     `make linux` ok; final binaries `build/ontzip` **11,581,427 B** sha256

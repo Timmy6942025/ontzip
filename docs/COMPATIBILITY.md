@@ -1,6 +1,16 @@
 # ONTZ format compatibility policy and payload audit
 
-Status: Wave 4A (2026-12-28), ONTZ container v1, Blood v0.0.25.
+Status: Wave 4A (2026-12-28), ONTZ container v1, Blood v0.0.26 (current; Wave 4A measurements were on Blood v0.0.25).
+
+Current build (Blood v0.0.26, 2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B sha256
+`30f2587bb588381899e5b71e7022d9819136ace7e00dd89e02da018e79e72cbd`; `build/ontzip-linux`
+11,528,344 B sha256 `a0bd169e42d8c747addd07a9c58e325a24bb2cdb0df39cf3471ee14d90ba3340`;
+`blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34,
+legacy conformance 49/49 (15 legacy, 34 current). The format policy and legacy decode paths are
+unchanged from v0.0.25; the compiler upgrade required no Blood source edits and produced
+byte-identical encoder outputs on 19 A/B fixture encodes (previous v0.0.25 build of the same
+tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256
+`d6219ce9…`).
 
 This document is the long-term compatibility contract for ONTZ v1 payloads. It records every
 payload magic/version that has ever shipped in the root tree, which ones the current encoder
@@ -188,9 +198,12 @@ Wave 6C (2026-12-29) moves VCF3 to legacy decode-only and adds `VCF4` current wi
 fixture `vcf4.ontz`; on the integrated Wave 6 build `python3 tools/legacy_conformance.py --bin
 build/ontzip` passes **49/49** (15 legacy, 34 current; `bamz4` and `vcf3` legacy decode-only)
 and `tests/legacy_compat_tests.blood` passes 2/2. Integrated Wave 6B + Wave 6C landing on
-`a88e33e` (2026-12-29): `build/ontzip` 11,547,859 B sha256 `712ef227…`,
+`a88e33e` (2026-12-29, measured on Blood v0.0.25): `build/ontzip` 11,547,859 B sha256 `712ef227…`,
 `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, `blood test` 271/271, `selftest` 34/34,
-legacy conformance 49/49. The final-build benchmark provenance table is in
+legacy conformance 49/49. Current build (Blood v0.0.26, 2026-12-29, main `d3f4a6f`):
+`python3 tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15 legacy, 34 current)
+on `build/ontzip` 11,482,227 B sha256 `30f2587b…`; `build/ontzip-linux` 11,528,344 B sha256
+`a0bd169e…`; `blood test` 272/272, `selftest` 34/34. The final-build benchmark provenance table is in
 [BENCHMARKS.md](BENCHMARKS.md#final-build-provenance).
 
 ## Adding a new payload format or version

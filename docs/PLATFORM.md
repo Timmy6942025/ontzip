@@ -10,7 +10,8 @@ access for FQZ9/FAST5/SLOW5/BLOW5 integrated 2026-12-28; Wave 4C bounded peak RS
 audit reconciliation 2026-12-29; Wave 5C FQZ9 split-pipeline speedup 2026-12-29; Wave 5D SF
 v3 speedup 2026-12-29; Wave 5B BAMZ v4 SME/batch speedup 2026-12-29; Wave 6C VCF4
 2026-12-29).
-Toolchain: Blood 0.0.25, zig 0.17.1, macOS arm64. The Wave 1 prototype in
+Toolchain: Blood 0.0.26, zig 0.17.1, macOS arm64 (Wave 1–6E measurements below were on Blood
+0.0.25 where noted). The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
 platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
 Root gates (final integrated Wave 5 main `718cb91`, 2026-12-29; Wave 5 H2c): `blood check`
@@ -23,7 +24,15 @@ gitignored `corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok (`bui
 red-team 0 serious. Integrated Wave 6B BAMZ v5 + Wave 6C VCF4 landing on `a88e33e`
 (2026-12-29): `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34,
 `build/ontzip` 11,547,859 B sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256
-`0ef2c2fe…`, legacy conformance 49/49 (15 legacy, 34 current). Codec outputs are identical to the pre-5G
+`0ef2c2fe…`, legacy conformance 49/49 (15 legacy, 34 current).
+Current build (Blood 0.0.26, 2026-12-29, main `d3f4a6f`): `blood check` ok, `blood lint` 0
+findings, `blood test --timeout 120` 272/272, `blood build -o build/ontzip` ok (`build/ontzip`
+11,482,227 B, sha256 `30f2587b…`), `./build/ontzip selftest` 34/34, `make linux` ok
+(`build/ontzip-linux` 11,528,344 B static x86-64 ELF, sha256 `a0bd169e…`), legacy conformance
+49/49 (15 legacy, 34 current); `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would
+change (1 note); encoder outputs byte-identical to the v0.0.25 build on 19 A/B fixture encodes.
+Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`,
+`build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`. Codec outputs are identical to the pre-5G
 build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` ONTR header UUID fix
 and the Wave 5F fixes (BAM2 multi-block, FQZ5 deep info, FQZ9 stdin, SF/recovery errors).
 Final-build benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G)
@@ -207,8 +216,9 @@ ontzip.platform.api.write_file_atomic("out.bin", data)?
   `bench_stream` 621, `cli` 1,091, `index` 3,449, `info` 681, `interop` 548, `profiles` 290,
   `recovery` 1,359, `registry` 412 lines plus `fmt.c` 25 lines.
 - Warm `blood check`: ~0.02 s; warm `blood build`: ~0.7 s; historical Wave 2C binary
-  `build/ontzip`: 4,152,835 B (Blood 0.0.25, macOS arm64, sha256 `26aa1b99…`); current Wave 5B
-  binary: 10,209,715 B sha256 `dedfa4da…`.
+  `build/ontzip`: 4,152,835 B (Blood 0.0.25, macOS arm64, sha256 `26aa1b99…`); historical
+  Wave 5B binary (Blood 0.0.25): 10,209,715 B sha256 `dedfa4da…`; current Blood 0.0.26 binary:
+  11,482,227 B sha256 `30f2587b…`.
 - CLI process overhead vs in-process API: `get-block` on `signal_fast.ontz` took 0.00–0.01 s
   wall (3 runs) while the in-process block decode median is 4,007 µs (Wave 1 prototype);
   `get-record` on `fastq_fast.ontz` took 0.02–0.03 s wall vs 76,389 µs in-process record median;
@@ -1501,7 +1511,11 @@ gates on the rebased build: `blood check` ok, `blood lint` 0 findings, `blood te
 `make linux` ok; final binaries `build/ontzip` **11,581,427 B** sha256
 `7cd19a29fc32be102804cde286bf01904a0dbbfaf546f29873ac4d911f0823f7` and `build/ontzip-linux`
 **11,639,248 B** static x86-64 ELF sha256
-`d6219ce9039ad14efcf0d1364df7ae6aef80c940585b5b34d4f72770ff7ad97f`. The 1,724,511,114 B
+`d6219ce9039ad14efcf0d1364df7ae6aef80c940585b5b34d4f72770ff7ad97f` (measured on Blood
+0.0.25). The 1,724,511,114 B
 archive measurement above was made on base `718cb91` (BAMZ v4 / VCF3 / FQZ9 containers);
 main's current BAMZ v5 / VCF4 / FQZ10 writers further reduce those containers when the
-manifest is re-created on main (not re-measured in this landing).
+manifest is re-created on main (not re-measured in this landing). Current build on Blood
+0.0.26 (2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`,
+`build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`, `blood test` 272/272, `selftest` 34/34,
+legacy conformance 49/49.

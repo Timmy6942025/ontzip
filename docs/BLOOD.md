@@ -1,94 +1,216 @@
-# Blood v0.0.25 — capabilities, measurements, and recommendations
+# Blood v0.0.26 — capabilities, measurements, and recommendations
 
-Status: Wave 1 deep dive (2026-12-27, Wave 1 thread). Toolchain:
-`blood 0.0.25 (store vintage #e480e909)`, `zig 0.17.1`, macOS arm64. Experiments:
-`experiments/blood-kernels/` (Blood vs C FFI kernels), `experiments/blood-caps/` (language/std
-capability tests and microbenchmarks), `experiments/blood-tooling/` (build/tooling logs). Every
-number below comes from a saved log in `experiments/blood-*/results/`; the machine was shared with
-other crew threads, so timings are reported as best and median-of-medians across three saved runs
-(`kernels_run{1,2,3}.log`) and earlier single-run observations are noted where they differ.
+Status: updated 2026-12-29 for the ONTZ root upgrade from Blood v0.0.25 to v0.0.26 (main
+`d3f4a6f` plus the upgrade commit). Toolchain:
+`blood 0.0.26 (#26b18274, store vintage #33f2e756)`, `zig 0.17.1`, macOS arm64 (Apple M4 Pro,
+12 cores, 24 GB RAM). The v0.0.25 Wave 1 deep dive is retained below and labelled **v0.0.25**;
+every new v0.0.26 number comes from a command listed in §10 run on 2026-12-29. The host is
+shared with other crew threads, so timings are single-run observations unless noted; old
+v0.0.25 logs remain in `experiments/blood-kernels/results/kernels_run{1,2,3}.log`,
+`experiments/blood-caps/results/caps_run1.log`, and
+`experiments/blood-tooling/results/tooling_measurements.log`.
 
 ## 1. Verdict
 
-- **Blood v0.0.25 is production-ready for ONTZ's hot kernels.** Pure-Blood implementations match C
-  FFI within noise for XXH64, rANS, the SCM3 predictor, and zstd L3-class compression; Blood's
-  `std.compress.zstd` decodes ~1.5x faster than libzstd L3.
-- **C stays materially better for three things:** PMULL CRC32C (2.1–2.3x faster), libzstd level 19
-  ratio (17.7% smaller than Blood's std zstd, which is L3-class), and the large existing C code
-  (`src/ffi/pod5_reader.c` Arrow IPC/VBZ, `src/ffi/bamz2.c` model). The BAMZ range coder and FQZ4 CM
-  mixer are 1.2–2.8x faster in C in these tests.
-- **Build and tooling are fast and useful.** Warm root build 0.48 s; cold 4.62 s; ThinLTO 9.05 s
-  (−1.3% size); Full LTO 21.2 s (−4.3%); PGO use 9.45 s (−14.2%); Linux cross-compile 16.0 s
-  (static x86-64 ELF 3,638,608 B). `blood profile` (PMU, static census, LoopTrap, `--prove`,
-  `--alloc`, `--asm`) and `blood bench` (instr/cyc per iter) work on the root project and on
-  experiments.
-- **v0.0.25 is a clean upgrade from v0.0.23.** `api-diff.txt` reports 0 removed / 0 changed /
-  0 added; `blood rewrite --to 0.0.24 --from 0.0.23` reports 0 files would change; the v0.0.24
-  regressions listed in `UPGRADE.md` (loop-body `view_escapes` #8147, cold-check perf #8148,
-  `test_caps` #8143, ThinLTO cold trap-section globals #8352, batched layout/header demands #8367,
-  API-diff baseline #8331) are fixed.
+- **The v0.0.26 upgrade is clean for ONTZ: no Blood source changes were needed.** `blood pkg
+  update` updated the `verify` pin `427981f4d5a5` → `5e39bf1df33b` (`refs/tags/v0.0.26`);
+  `blood rewrite --to 0.0.26 --from 0.0.25` reports **0 files would change, 1 note**
+  (`std.Tape` non-prop trial semantics in `tests/verify_container_tests.blood:1687`; the repo
+  has no `reject()`/`assume(false)` calls). Root gates on v0.0.26: `blood check` ok, `blood
+  lint` 0 findings, `blood test --timeout 120` **272/272**, `blood build -o build/ontzip` ok,
+  `./build/ontzip selftest` **34/34**, `make linux` ok, `python3 tools/legacy_conformance.py
+  --bin build/ontzip` **49/49** (34 current, 15 legacy, 0 failed).
+- **Codec output bytes are unchanged.** Two binaries built from the same tree — one with the
+  v0.0.25 toolchain, one with v0.0.26 — produced byte-identical containers on **19/19** A/B
+  fixture encodes (auto, `bam2 --ref`, `fastq`, `fastq-cons`, `fastq --ref`, `bed`, POD5,
+  FAST5, SLOW5, FQZ6/FQZ9 fixtures), and decoded SHA-256 values match the manifest raw
+  hashes (`small.fastq` `688b2d9a…`, `small.ontr` `7ceff3e1…`, `small.bed` `3d852497…`,
+  `small.vcf` `a5ca0f86…`, `small_ref.fastq` `97b4ba99…`, `bam2_ref` `606ca21c…`). Legacy
+  conformance 49/49 re-verifies every fixture's container/raw SHA-256 and byte-exact 1T/4T
+  decode.
+- **v0.0.26 binaries are slightly smaller.** Same tree: `build/ontzip` **11,482,227 B** sha256
+  `30f2587bb588381899e5b71e7022d9819136ace7e00dd89e02da018e79e72cbd` vs v0.0.25
+  11,581,427 B sha256 `7cd19a29…` (**-99,200 B, -0.86%**); `build/ontzip-linux`
+  **11,528,344 B** sha256 `a0bd169e42d8c747addd07a9c58e325a24bb2cdb0df39cf3471ee14d90ba3340`
+  vs v0.0.25 11,639,248 B sha256 `d6219ce9…` (**-110,904 B, -0.95%**).
+- **v0.0.26 remains production-ready for ONTZ's hot kernels.** Fresh 0.0.26 kernel runs show
+  pure Blood matching or beating C for XXH64 (27.2 vs 27.2 GB/s), rANS (251 vs 271 MB/s encode,
+  135 vs 132 MB/s decode), the SCM3 predictor (216 vs 235 MB/s, bit-identical), and zstd
+  L3-class compression (371 vs 356 MB/s encode; 1,783 vs 1,326 MB/s decode; +0.68% size vs
+  libzstd L3). C stays materially better for PMULL CRC32C (15.7 vs 7.3 GB/s, 2.16x), libzstd
+  level 19 ratio (2,188,133 B vs 2,657,702 B, 17.7% smaller), the BAMZ range coder (C 69 vs
+  Blood 27 MB/s encode, 21 vs 19 MB/s decode), and FQZ4 CM qmix (C 6 vs Blood 5 MB/s encode,
+  Blood 4 vs C 5 MB/s decode); CM smix is C 11 vs Blood 9 MB/s encode and equal at 9 MB/s
+  decode.
+- **Build and tooling are fast and useful.** On 0.0.26: warm root build 4.24 s (one run; 6.32 s
+  earlier on the shared host), cold (`BLOOD_OBJ_CACHE=0 BLOOD_NO_VERDICT_CACHE=1`) 16.20 s
+  real / 71.88 s user for the 11.48 MB root; fresh-store `blood check` 1.27 s real / 5.56 s
+  user (warm 0.013 s), improved from v0.0.25's 2.26 s real / 7.39 s user (warm 0.01 s);
+  Linux cross-compile 54.3 s real / 97.6 s user (176 LLVM IR shards, 43 native C sources,
+  vendored zstd 1.5.7). `blood bench`, `blood profile` PMU/static/`--prove`/`--alloc` all work
+  on 0.0.26.
 
 ## 2. Toolchain and release notes
 
-- `blood --version` → `blood 0.0.25 (store vintage #e480e909)`; `zig version` → `0.17.1`.
-- `blood toolchain list` → `0.0.20, 0.0.21, 0.0.22, 0.0.23, * 0.0.25 (default)`. v0.0.24 is not
-  installed, so the v0.0.24 regressions could not be reproduced pre-fix; only v0.0.23 vs v0.0.25
-  was compared.
+- `blood --version` → `blood 0.0.26 (#26b18274, store vintage #33f2e756)`; `zig version` →
+  `0.17.1`.
+- `blood toolchain list` → `0.0.20, 0.0.21, 0.0.22, 0.0.23, 0.0.25, * 0.0.26 (default)`.
 - `blood rewrite --list` → `namespace-semicolon, explicit-visibility, bare-match-variant,
-  leading-dot, callable-type, attribute-syntax`.
-- `blood rewrite --to 0.0.24 --from 0.0.23` → 0 files would change.
-- `blood update --check` → up to date (exit 0).
-- Fresh-store check (`blood --db /tmp/bk/db025 check`): v0.0.25 2.26 s real / 7.39 s user; warm
-  0.01 s. v0.0.23 on a copy of the root (`/tmp/bk/root023`, `package.blood` unloaded line removed,
-  `blood pkg update` to verify pin `f3fc22cb`): 2.30 s real / 7.69 s user. On `blood-kernels`:
-  v0.0.25 0.31 s vs v0.0.23 0.41 s.
-- Root `package.lock` verify pin was updated `f3fc22cb → 427981f4` when the Captain switched the
-  default toolchain (commit `86ae430`); `blood pkg update` is required after a toolchain switch.
-- `UPGRADE.md` v0.0.25 fixes: ownership loop-body `view_escapes` (#8147), TypeMemo cold-check perf
-  (#8148), `test_caps` (#8143), ThinLTO cold trap-section globals (#8352), batched layout/header
-  demands (#8367), API-diff baseline (#8331). `api-diff.txt`: `# api-diff: 0 removed, 0 changed,
-  0 added`.
+  leading-dot, callable-type, attribute-syntax, drop-batches` (v0.0.25 had the first six;
+  `drop-batches` is new in v0.0.26).
+- `blood pkg update` → `pkg: updated lockfile (1 change(s)) ~ verify (427981f4d5a5 ->
+  5e39bf1df33b)`. Root `package.lock` now pins `refs/tags/v0.0.26`, commit
+  `5e39bf1df33b6f948a10ad29dc8060682bf0233d`, hash
+  `blake3:d25cf4bb535f147a3b9029e4cf117ea87a2aa94edfaf9d0b1d82c877823243f1`.
+- `blood rewrite --to 0.0.26 --from 0.0.25` →
+  `notes (not edited automatically): tests/verify_container_tests.blood:1687:30: std.Tape: in
+  blood test, non-prop trials now skip on reject() or assume(false) only when returning
+  cleanly; a later trap, failed assert, or returned error fails the trial on the VM too
+  (matching native and prop); return early after reject()/assume(false)`
+  and `0 files would change, 1 note.` `--apply --allow-dirty` reports `0 files changed,
+  1 note.` and leaves the tree untouched.
+- `blood update --check` → `blood 0.0.26 is up to date` (exit 0).
+- Fresh-store check (`blood --db /tmp/bk/db026 check`): v0.0.26 1.27 s real / 5.56 s user /
+  0.47 s sys; warm 0.013 s. (v0.0.25 Wave 1 record: 2.26 s real / 7.39 s user; warm 0.01 s.)
+- Release notes: <https://github.com/anomalyco/blood/releases/tag/v0.0.26>; `UPGRADE.md`
+  sha256 `0b8aa0b5bac3c93c7c3550a361444dba860bc60936816bb17f07aaf27b014502`, `api-diff.txt`
+  sha256 `18cadcf90bf281d384d3d525e2fe5a5cbe29308ec6c487a2bd3aa9a9fef6b2ae`.
 
-## 3. Language and std capabilities verified
+**What changed in v0.0.26 that matters to ONTZ (audited against this tree):**
+
+- **Silent pattern change (#7118):** `{ CONST }` in struct/variant patterns (`match`, `is`,
+  `let`, `catch`, `quote`) always binds a local `CONST`, never a `const` or unit variant.
+  Audited `src/**` and `tests/**`: no single-identifier `{ CONST }` struct/variant patterns
+  that matched a const/unit variant exist. Matches use field bindings
+  (`CodecError.Invalid { reason }`, `verify.Proof.Proved { stats }`, `MAct.Truncate { kind }`)
+  and the only `{ UPPER }` braces are if-expressions, `fails { ErrorType }` signatures, and
+  `else { X }` blocks. No source change needed; write `{ CONST: CONST }` in future code.
+- **`std.bytes.Writer` dropped (#8654):** not used; ONTZ uses `std.bytes.Bytes` and `Vec<u8>`
+  (`Bytes.with_vec` is new in v0.0.26 if a writer-style API is ever needed).
+- **`MmapAdvice`/`FileAdvice` → `AccessAdvice`, `gzip.Bits` → `deflate.Bits`,
+  `Compression.None` → `Identity`:** none used in `src/` or `tests/`.
+- **`RawWalk.next()` → `next_raw()` (#9385):** no `std.walk.Raw*` usage; the `next_raw` /
+  `next_raw_stream` functions in `src/fast5/` and `src/slow5/` are ONTZ's own and unchanged.
+- **Minimum pin 0.0.26; `CACHE_FORMAT` 43, `WIRE_VERSION` 32, `FORM_VERSION` 5,
+  `hot_state_abi` v13:** old v0.0.25 lock pin fails immediately on 0.0.26 with
+  `error: package.lock: \`verify\` exceeds its package.blood edge: the ref pin (expected
+  refs/tags/v0.0.26 for toolchain 0.0.26; run blood pkg update)`; `blood pkg update` fixes it.
+- **New rejections in language/deps:** undeclared pkg refs (#8925), outside `internal/` deps
+  (#8533), unconstrained `impl` params, non-C `extern` returns, bare primitive/param `fails`,
+  `for` binder viewness, bad `@std.Name`, phantom-generic derives, `abi.C` `_blood_abi_*`,
+  dep `entry` is not a root (#8271). `blood check` on the root package passes clean, so none
+  are present. `pkg add <path>` now uses `Package.name`.
+- **CLI/store:** `blood daemon`/`BLOOD_DAEMON*` dropped (#9314), `blood-dev changelog` dropped;
+  foreign `--db` exits 2; non-dir root `not_a_dir`; `map` exits 1 if missing; `guide` reads
+  `share/guide/`; `test --list` plan-only; `bench --compare` exits 1 on 0 hits;
+  `show --expanded --json` and `profile` tightened. Root commands used by ONTZ (`check`,
+  `lint`, `test`, `build`, `rewrite`, `pkg`, `bench`, `profile`, `--db`) were exercised on
+  0.0.26.
+- **`std.Tape` non-prop trials:** skip on `reject()`/`assume(false)` only when returning
+  cleanly; later trap/failed assert/error fails the trial on the VM too. `blood rewrite`
+  flags `tests/verify_container_tests.blood:1687` (the `m_random_walk` helper uses
+  `std.Tape`); tests pass 272/272 on native and VM, and no `reject()`/`assume(false)` calls
+  exist in the repo.
+- **Highlights not needed today but noted:** `tls.Tls`, `crypto.Crypto`, `tls.openssl`,
+  redacted `std.crypto` JSON/`Show`, Brotli, OTLP/gRPC, `Image16`/TGA/TIFF, `f64` math,
+  `NonEmptyVec`, `Option.cloned`, `Bytes.with_vec`, `pkg search`, auto-fetch deps,
+  `--pass drop-batches`.
+
+## 3. Language and std capabilities verified (v0.0.26)
 
 `experiments/blood-caps/` is a standalone Blood package (`package.blood` with FFI symbols
 `probe_sum_ptr`/`probe_scale_ptr` from `src/c_probe.c`) whose `src/tests.blood` exercises each
-feature. `blood test` and `blood test --release` both pass 13/13; `blood lint` reports 0 findings;
-`blood check` is ok.
+feature. On v0.0.26: `blood test` **13/13**, `blood lint` **0 findings**, `blood build` ok,
+`blood_caps all` (run from the repo root) completes cleanly. The v0.0.25 Wave 1 capability
+matrix (same tests) is unchanged; the v0.0.25 numbers are shown in parentheses where they
+differ.
 
-| Capability | Tested in `tests.blood` | Result |
+| Capability | Tested in `tests.blood` | Result on v0.0.26 (v0.0.25 in parentheses) |
 |---|---|---|
 | `@derive(Copy, Eq, Ord, Hash, Show, Default)` | `Point` struct | compiles, equality/ordering/hash/show/default work |
 | `@derive(Copy, std.SoA)` | `SoAPoint` | compiles and field access works |
 | Linear types | `linear struct Token`, `Vec.new_linear/push_linear/pop_linear/drain_with` | linear ownership enforced; drain consumes |
-| `@budget(max_heap_allocs: 0)` | hot loop over fixed buffer | `heap_allocs_delta=0`, `buffer_copies_delta=0` |
+| `@budget(max_heap_allocs: 0)` | hot loop over fixed buffer | `heap_allocs_delta=0`, `buffer_copies_delta=0` (acc=127,493,856) |
 | `@overflow(wrap)` | wrapping arithmetic function | wraps as declared |
 | `requires` / `ensures` | guarded function | checked in tests |
-| SIMD `u8x32` / `u8x16` `udot` | DNA 2-bit histogram | 19,902 MB/s best vs 599 MB/s scalar LUT (31.8x best; medians 19,410 vs 159 MB/s) |
+| SIMD `u8x32` / `u8x16` `udot` | DNA 2-bit histogram | 23,431 / 23,223 MB/s best/med vs 751 / 736 MB/s scalar LUT (31.2x best; v0.0.25 19,902 / 19,410 vs 599 / 159) |
 | `scope` / `fork` / `all` / `race` | structured concurrency | compiles and runs; arms need typed literals (`2u64`) |
-| `par_map` / `par_map_dynamic` | CRC32C over 8 threads | 1T 6,015 MB/s → 8T 18,619 MB/s best (medians 2,757 → 15,398 MB/s) |
-| `Channel` / `Sink` / `Shared` / `Mutex` | 1M u64 messages, cap 1024 | 16.96 ms = 58.9 M msg/s best (28.06 ms = 35.6 M msg/s earlier); sum exact |
-| Atomics | 8 threads × 2M `fetch_add` | 51.44 ms = 38.9 M ops/s best (48.43 ms earlier); total exact 2,000,000 |
+| `par_map` / `par_map_dynamic` | CRC32C over 8 threads | 1T 7,314 / 7,039 MB/s → 8T 31,602 / 30,821 MB/s best/med (4.3x best; v0.0.25 6,015 / 2,757 → 18,619 / 15,398) |
+| `Channel` / `Sink` / `Shared` / `Mutex` | 1M u64 messages, cap 1024 | 8.92 ms = 112 M msg/s (v0.0.25 16.96 ms = 58.9 M msg/s); sum exact 499,999,500,000 |
+| Atomics | 8 threads × 2M `fetch_add` | 54.42 ms = 36 M ops/s (v0.0.25 51.44 ms = 38.9 M ops/s); total exact 2,000,000 |
 | FFI `@ptr` read + mut | `probe_sum_ptr`, `probe_scale_ptr` | works with Blood slice ABI `(ptr, len)` |
-| C ABI export | `@derive(abi.C)` + `blood pkg add abi` | staticlib 532,648 B + `--emit-header` (static_asserts size 16 / align 8, pointer aliasing contract); cdylib 118,377 B; exported symbols `ffiexport_sum`, `ffiexport_pair` |
-| `std.compress` deflate/gzip/zstd | 1 MiB FASTQ text roundtrip | deflate enc 177 MB/s / dec 1,170 MB/s; gzip dec 1,256 MB/s; zstd dec 1,467 MB/s; sizes deflate 282,101 B, gzip 282,119 B, zstd 313,498 B |
-| `std.hash` crc32c/xxh64/blake3/fnv1a/WyHash | roundtrip/known vectors | all compile and agree with C where compared |
+| C ABI export | `@derive(abi.C)` + `blood pkg add abi` | staticlib 532,648 B + `--emit-header`; cdylib 118,377 B (verified in Wave 1 on v0.0.25; not re-run on v0.0.26) |
+| `std.compress` deflate/gzip/zstd | 1 MiB FASTQ text roundtrip | deflate enc 221 / dec 1,766 MB/s; gzip dec 1,945 MB/s; zstd dec 1,935 MB/s; sizes deflate 282,101 B, gzip 282,119 B, zstd 313,498 B (v0.0.25: 177/1,170, 1,256, 1,467 MB/s; same sizes) |
+| `std.hash` crc32c/xxh64/blake3/fnv1a/WyHash | roundtrip/known vectors | all compile and agree with C where compared; CRC32C 1T 7,314 / 7,039 MB/s (v0.0.25 5,766 / 3,271) |
 
-`experiments/blood-caps/results/caps_run1.log` holds the benchmark output; `blood_test.log` holds
+`experiments/blood-caps/results/caps_run1.log` and `blood_test.log` hold the v0.0.25 logs;
+the v0.0.26 run was invoked with `/tmp/bk/blood_caps all` from the repo root (output shown
+above). `blood_test` summary on v0.0.26:
 `ok listed=0 picked=13 executed=13 passed=13 failed=0 skipped=0 refused=0`.
 
 ## 4. Kernel benchmarks: Blood vs C FFI
 
-`experiments/blood-kernels/` builds one binary (`blood_kernels`) that runs each kernel in Blood and
-in C on the same buffers in the same process, verifies identical results, and prints best/median
-timings. C sources: `src/c_kernels.c` (XXH64, range coder, rANS, SCM3 predictor, FQZ4 CM, zstd
-wrapper) and `src/checksum_hw.c` (copied from `experiments/perf-checksum`, PMULL CRC32C). Blood
-sources: `src/xxh_blood.blood`, `src/rans_blood.blood`, `src/scm_blood.blood`,
+`experiments/blood-kernels/` builds one binary (`blood_kernels`) that runs each kernel in Blood
+and in C on the same buffers in the same process, verifies identical results, and prints
+best/median timings. C sources: `src/c_kernels.c` (XXH64, range coder, rANS, SCM3 predictor,
+FQZ4 CM, zstd wrapper) and `src/checksum_hw.c` (PMULL CRC32C). Blood sources:
+`src/xxh_blood.blood`, `src/rans_blood.blood`, `src/scm_blood.blood`,
 `src/cm_blood.blood`, plus `std.hash.crc32c` and `std.compress.zstd` in `src/main.blood`.
 
-Command: `./experiments/blood-kernels/blood_kernels all` (three runs saved as
-`experiments/blood-kernels/results/kernels_run{1,2,3}.log`). Timings below are best and
-median-of-medians across those three runs; MB/s is derived from the input size.
+Command: `/tmp/bk/blood_kernels all` from the repo root (built with Blood v0.0.26). Single run
+on 2026-12-29; timings below are best / median and MB/s is derived from the input size.
+
+| Kernel (input) | Blood best / med | C best / med | Ratio (best) | Verify |
+|---|---|---|---|---|
+| CRC32C (16 MiB) | 2.31 ms / 2.35 ms → 7,272 / 7,138 MB/s | 1.07 ms / 1.07 ms → 15,707 / 15,629 MB/s | C 2.16x | equal, `4152848138` |
+| XXH64 std (16 MiB) | 0.62 ms / 0.62 ms → 27,167 / 26,847 MB/s | — | — | equal |
+| XXH64 Blood u2 (16 MiB) | 0.62 ms / 0.63 ms → 27,154 / 26,611 MB/s | 0.62 ms / 0.62 ms → 27,167 / 27,021 MB/s | equal (C +0.05% best) | equal, `6286766540796929594` |
+| XXH64 C u4 (16 MiB) | — | 0.62 ms / 0.62 ms → 27,239 / 27,111 MB/s | — | equal |
+| Range coder enc (2 MiB symbols, 16 ctx × 256 sym, 8-bit tree, limit 4096) | 77.33 ms / 77.78 ms → 27 / 26 MB/s | 30.31 ms / 30.69 ms → 69 / 68 MB/s | C 2.55x | ok, clen 1,836,624 |
+| Range coder dec | 107.52 ms / 109.14 ms → 19 / 19 MB/s | 97.42 ms / 97.60 ms → 21 / 21 MB/s | C 1.10x | ok |
+| rANS enc (2 MiB symbols, 128 ctx × 128 sym, prec 10, 4 chunks, slot table) | 8.35 ms / 8.48 ms → 251 / 247 MB/s | 7.72 ms / 7.73 ms → 271 / 271 MB/s | C 1.08x | both true |
+| rANS dec | 15.53 ms / 15.57 ms → 135 / 134 MB/s | 15.85 ms / 15.92 ms → 132 / 131 MB/s | Blood 1.02x | both true |
+| SCM3 predictor pass (`corpora/signal_subset.ontr`, 138,208,120 B, 69,097,518 samples, cfg 0, ctx mode 0) | 637.83 ms / 639.56 ms → 216 / 216 MB/s | 587.28 ms / 588.21 ms → 235 / 234 MB/s | C 1.09x | samples/hash/counts identical, hash `4383360887764` |
+| FQZ4 CM smix enc (first 1,000,000 bases of `corpora/wave2/plasmid_basecalls.fastq`) | 106.36 ms / 106.55 ms → 9 / 9 MB/s | 90.59 ms / 90.63 ms → 11 / 11 MB/s | C 1.17x | both roundtrip, len 111,446 B |
+| FQZ4 CM smix dec | 110.42 ms / 110.80 ms → 9 / 9 MB/s | 108.25 ms / 109.18 ms → 9 / 9 MB/s | equal | both roundtrip |
+| FQZ4 CM qmix enc | 197.56 ms / 201.60 ms → 5 / 4 MB/s | 144.45 ms / 146.32 ms → 6 / 6 MB/s | C 1.37x | both roundtrip, len 299,472 B |
+| FQZ4 CM qmix dec | 201.50 ms / 201.72 ms → 4 / 4 MB/s | 184.17 ms / 195.03 ms → 5 / 5 MB/s | C 1.09x | both roundtrip |
+| zstd enc (8 MiB FASTQ text) | 22.60 ms / 22.87 ms → 371 / 366 MB/s | L3 23.54 ms / 23.60 ms → 356 / 355 MB/s; L19 1,798.61 ms / 1,820.65 ms → 4 / 4 MB/s | Blood +4.1% vs L3 | all true |
+| zstd dec | 4.70 ms / 4.71 ms → 1,783 / 1,780 MB/s | L3 6.32 ms / 7.04 ms → 1,326 / 1,191 MB/s; L19 6.07 ms / 6.30 ms → 1,381 / 1,332 MB/s | Blood 1.34x faster than L3 | all true |
+| zstd size | 2,657,702 B | L3 2,639,820 B; L19 2,188,133 B | Blood +0.68% vs L3; L19 −17.7% vs L3 | — |
+
+Per-kernel notes:
+
+- **CRC32C.** `std.hash.crc32c` is slicing/table based; the 2.16x gap to C is the hardware
+  PMULL path in `src/checksum_hw.c` (aarch64). Keep C for CRC32C unless a Blood SIMD PMULL
+  kernel is written.
+- **XXH64.** Pure-Blood unrolled-by-2 and C are equal within noise (27,154 vs 27,167 MB/s
+  best, 27,021 vs 26,611 med); `std.hash.xxh64` is 27,167 / 26,847 MB/s.
+- **Range coder.** C is 2.55x faster encoding and 1.10x faster decoding. The Blood version
+  uses bounds-checked slice indexing in the hot loop; `blood profile --static` reports
+  LoopTrap findings in the CM/range kernels (see §6), so bounds traps and spills are the
+  likely cost. Keep C for BAMZ's range coder unless the Blood loop is restructured.
+- **rANS.** Blood encoding is within 8% of C and decoding is equal (Blood 1.02x best).
+  `src/bam/rans.blood` is already pure Blood; no reason to move it to C.
+- **SCM3 predictor.** Blood is within 9% best (medians 640 vs 588 ms); outputs are
+  bit-identical (same sample count, hash, and counts). Analysis kernels can be pure Blood;
+  the production SCM3 path is already Blood.
+- **FQZ4 CM.** Compressed lengths are identical (smix 111,446 B; qmix 299,472 B) and both
+  implementations roundtrip. The FNV hashes of the full streams still differ (smix Blood
+  `18262017419370149825` vs C `12209277835316154551`; qmix Blood `10865988639278160072` vs C
+  `4668475854801516927`), as in v0.0.25; the divergence is an unresolved rare coder/model
+  edge case and does not affect the speed conclusion. C is faster on encode for both; decode
+  is equal (smix) or C 1.09x (qmix).
+- **zstd.** Blood `std.compress.zstd` is L3-class in ratio (+0.68% vs libzstd L3), encodes
+  +4.1% faster than libzstd L3 in this run, and decodes 1.34x faster. libzstd L19 remains
+  17.7% smaller at ~4 MB/s encode, which is why BAMZ (`ZSTD_LEVEL 19`) should stay on C
+  libzstd.
+
+### v0.0.25 historical three-run measurements (kept for provenance)
+
+These are the Wave 1 v0.0.25 results (best and median-of-medians across
+`experiments/blood-kernels/results/kernels_run{1,2,3}.log`, shared host under load) and are
+retained unchanged:
 
 | Kernel (input) | Blood best / med | C best / med | Ratio (best) | Verify |
 |---|---|---|---|---|
@@ -96,60 +218,50 @@ median-of-medians across those three runs; MB/s is derived from the input size.
 | XXH64 std (16 MiB) | 0.82 ms / 1.01 ms → 20,460 / 16,611 MB/s | — | — | equal |
 | XXH64 Blood u2 (16 MiB) | 0.79 ms / 0.97 ms → 21,238 / 17,297 MB/s | 0.76 ms / 0.97 ms → 22,075 / 17,297 MB/s | C 1.04x (noise) | equal, `6286766540796929594` |
 | XXH64 C u4 (16 MiB) | — | 0.78 ms / 0.94 ms → 21,509 / 17,848 MB/s | — | equal |
-| Range coder enc (2 MiB symbols, 16 ctx × 256 sym, 8-bit tree, limit 4096) | 110.89 ms / 145.34 ms → 18.9 / 14.4 MB/s | 39.89 ms / 54.49 ms → 52.6 / 38.5 MB/s | C 2.78x | ok, clen 1,836,624 |
+| Range coder enc | 110.89 ms / 145.34 ms → 18.9 / 14.4 MB/s | 39.89 ms / 54.49 ms → 52.6 / 38.5 MB/s | C 2.78x | ok, clen 1,836,624 |
 | Range coder dec | 155.47 ms / 184.17 ms → 13.5 / 11.4 MB/s | 142.09 ms / 170.26 ms → 14.8 / 12.3 MB/s | C 1.09x | ok |
-| rANS enc (2 MiB symbols, 128 ctx × 128 sym, prec 10, 4 chunks, slot table) | 11.68 ms / 14.75 ms → 179.6 / 142.2 MB/s | 10.58 ms / 12.06 ms → 198.2 / 173.9 MB/s | C 1.10x | both true |
+| rANS enc | 11.68 ms / 14.75 ms → 179.6 / 142.2 MB/s | 10.58 ms / 12.06 ms → 198.2 / 173.9 MB/s | C 1.10x | both true |
 | rANS dec | 21.54 ms / 25.74 ms → 97.4 / 81.5 MB/s | 21.85 ms / 27.53 ms → 96.0 / 76.2 MB/s | equal | both true |
-| SCM3 predictor pass (`corpora/signal_subset.ontr`, 138,208,120 B, 69,097,518 samples, cfg 0, ctx mode 0) | 1,031.16 ms / 1,506.50 ms → 134.0 / 91.7 MB/s | 888.11 ms / 1,271.13 ms → 155.6 / 108.7 MB/s | C 1.16x | samples/hash/counts identical, hash `4383360887764` |
-| FQZ4 CM smix enc (first 1,000,000 bases of `corpora/wave2/plasmid_basecalls.fastq`) | 193.52 ms / 294.57 ms → 5.2 / 3.4 MB/s | 169.27 ms / 234.75 ms → 5.9 / 4.3 MB/s | C 1.14x | both roundtrip, len 111,446 B |
+| SCM3 predictor pass | 1,031.16 ms / 1,506.50 ms → 134.0 / 91.7 MB/s | 888.11 ms / 1,271.13 ms → 155.6 / 108.7 MB/s | C 1.16x | identical, hash `4383360887764` |
+| FQZ4 CM smix enc | 193.52 ms / 294.57 ms → 5.2 / 3.4 MB/s | 169.27 ms / 234.75 ms → 5.9 / 4.3 MB/s | C 1.14x | both roundtrip, len 111,446 B |
 | FQZ4 CM smix dec | 195.61 ms / 256.57 ms → 5.1 / 3.9 MB/s | 196.35 ms / 331.37 ms → 5.1 / 3.0 MB/s | equal | both roundtrip |
 | FQZ4 CM qmix enc | 339.41 ms / 527.40 ms → 2.9 / 1.9 MB/s | 237.64 ms / 309.89 ms → 4.2 / 3.2 MB/s | C 1.43x | both roundtrip, len 299,472 B |
 | FQZ4 CM qmix dec | 406.74 ms / 499.33 ms → 2.5 / 2.0 MB/s | 300.13 ms / 504.53 ms → 3.3 / 2.0 MB/s | C 1.36x | both roundtrip |
-| zstd enc (8 MiB FASTQ text) | 33.87 ms / 49.02 ms → 247.7 / 171.1 MB/s | L3 40.26 ms / 71.29 ms → 208.4 / 117.7 MB/s; L19 4,855.52 ms / 5,472.36 ms → 1.73 / 1.53 MB/s | Blood ≈ L3 (earlier quiet run: 309 vs 320 MB/s) | all true |
+| zstd enc (8 MiB FASTQ text) | 33.87 ms / 49.02 ms → 247.7 / 171.1 MB/s | L3 40.26 ms / 71.29 ms → 208.4 / 117.7 MB/s; L19 4,855.52 ms / 5,472.36 ms → 1.73 / 1.53 MB/s | Blood ≈ L3 | all true |
 | zstd dec | 6.52 ms / 10.49 ms → 1,286.6 / 799.7 MB/s | L3 10.08 ms / 15.93 ms → 832.2 / 526.6 MB/s; L19 12.19 ms / 29.33 ms → 688.2 / 286.0 MB/s | Blood 1.55x faster than L3 | all true |
 | zstd size | 2,657,702 B | L3 2,639,820 B; L19 2,188,133 B | Blood +0.68% vs L3; L19 −17.7% vs L3 | — |
 
-Per-kernel notes:
-
-- **CRC32C.** `std.hash.crc32c` is slicing/table based; the 2.1–2.3x gap to C is the hardware
-  PMULL path in `src/checksum_hw.c` (aarch64). Keep C for CRC32C unless a Blood SIMD PMULL kernel
-  is written (not attempted here).
-- **XXH64.** Pure-Blood unrolled-by-2 matches C within noise (C +4% best, identical medians).
-  `std.hash.xxh64` is ~4% slower than the unrolled Blood version.
-- **Range coder.** C is 2.8x faster encoding and ~10% faster decoding. The Blood version uses
-  bounds-checked slice indexing in the hot loop; `blood profile --static` reports LoopTrap
-  findings in the CM/range kernels (see §6), so bounds traps and spills are the likely cost. Keep C
-  for BAMZ v2's range coder unless the Blood loop is restructured with unchecked/fixed-array
-  access.
-- **rANS.** Blood encoding is within 10% of C and decoding is equal (Blood slightly faster in the
-  saved runs). `src/bam/rans.blood` is already pure Blood; no reason to move it to C.
-- **SCM3 predictor.** Blood is within 16% best (medians 1,506 vs 1,271 ms); outputs are bit-identical
-  (same sample count, hash, and counts). An earlier single run under heavier load measured 61 vs
-  62 MB/s (equal). Analysis kernels can be pure Blood; the production SCM3 path is already Blood.
-- **FQZ4 CM.** Compressed lengths are identical (smix 111,446 B; qmix 299,472 B) and both
-  implementations roundtrip. The first 8 compressed bytes are identical (`0 54 235 212 44 35 125
-  171`) but the FNV hashes of the full streams differ (smix Blood `18262017419370149825` vs C
-  `12209277835316154551`; qmix Blood `10865988639278160072` vs C `4668475854801516927`). The
-  stretch/squash tables match Python's `math.log`/`math.exp` sums exactly (`stretch_sum=-2047`,
-  `squash_sum=8384514`), so the divergence is a rare coder/model edge case, not table
-  construction; it is unresolved and does not affect the speed conclusion. An earlier single run
-  had Blood smix encoding faster than C (140 ms vs 261 ms), so the smix gap is within machine
-  noise; qmix C is consistently faster.
-- **zstd.** Blood `std.compress.zstd` is L3-class in ratio (+0.68% vs libzstd L3) and speed, and
-  decodes 1.55x faster than libzstd L3 in the saved runs. libzstd L19 remains 17.7% smaller at
-  ~1–1.7 MB/s encode, which is why BAMZ v2 (`ZSTD_LEVEL 19`) should stay on C libzstd.
-
 ## 5. Build times, flags, binary sizes, LTO/PGO, cross-compile
 
-Log: `experiments/blood-tooling/results/tooling_measurements.log`. Outputs were written to `/tmp`
-so the root `build/` artifacts were not overwritten.
-
-Quiet-machine numbers were measured first; the saved re-capture (`tooling_measurements.log`) ran
-under load average 52–64 from concurrent crew threads, so both are shown where they differ.
+### v0.0.26 (2026-12-29, main `d3f4a6f` + upgrade)
 
 | Build | Wall | Size | Notes |
 |---|---|---|---|
-| root default (warm) | 0.48 s quiet / 1.19 s loaded | 3,271,315 B | matches `build/ontzip` 3,271,315 B |
+| root `blood build -o build/ontzip` (warm, canonical path) | 4.24 s real / 4.31 s user / 0.48 s sys (one run; 6.32 s earlier) | **11,482,227 B** | sha256 `30f2587bb5883818…`; matches `build/ontzip` |
+| root `BLOOD_OBJ_CACHE=0 BLOOD_NO_VERDICT_CACHE=1 blood --db /tmp/bk/coldstore build -o /tmp/bk/ontzip26cold` | 16.20 s real / 71.88 s user / 3.83 s sys | 11,482,233 B | cold first build; output path differs, so size/hash are not the canonical ones (`ecbf91eb…`) |
+| root `make linux` (`tools/build_linux.sh`) | 54.34 s real / 97.59 s user / 13.37 s sys | **11,528,344 B** | sha256 `a0bd169e42d8c747…`; static x86-64 ELF stripped; 176 LLVM IR shards, 43 native C sources, vendored zstd 1.5.7 |
+| `blood-caps` build | 1.52 s real / 5.45 s user | 884,279 B | `/tmp/bk/blood_caps`, sha256 `47c21857…` |
+| `blood-kernels` build | — | 518,826 B | `/tmp/bk/blood_kernels`; default build of the experiment package |
+
+- The output path is embedded in the binary: builds of the same source to `build/ontzip`,
+  `/tmp/bk/ontzip26`, `/tmp/bk/ontzip26b`, and `/tmp/bk/ontzip26cold` produce different sizes
+  and hashes (11,482,227 B `30f2587b…`; 11,482,229 B `75bde133…`; `f82e9dfd…`;
+  11,482,233 B `ecbf91eb…`). Always record hashes for the canonical `build/ontzip` and
+  `build/ontzip-linux` paths; `make linux` is deterministic at `build/ontzip-linux`.
+- `--dev`, `--opt 3`, `--lto thin|full`, `--pgo generate|use`, `--emit ir`, `--target`, and
+  `make linux` flags remain available on 0.0.26; LTO/PGO size/time measurements were not
+  re-run for this upgrade (the v0.0.25 table below is retained as history).
+
+### v0.0.25 historical tooling measurements (Wave 1, 2026-12-27; kept for provenance)
+
+Log: `experiments/blood-tooling/results/tooling_measurements.log`. Outputs were written to `/tmp`
+so the root `build/` artifacts were not overwritten. Quiet-machine numbers were measured first;
+the saved re-capture ran under load average 52–64 from concurrent crew threads, so both are
+shown where they differ.
+
+| Build | Wall | Size | Notes |
+|---|---|---|---|
+| root default (warm) | 0.48 s quiet / 1.19 s loaded | 3,271,315 B | matches v0.0.25 `build/ontzip` 3,271,315 B |
 | root default (cold: `BLOOD_OBJ_CACHE=0 BLOOD_NO_VERDICT_CACHE=1`) | 4.62 s real / 20.61 s user first cold build; 0.87 s repeat on warm store | 3,271,315 B | first build after cache clear |
 | root `--dev` | 1.30 s quiet / 1.20 s loaded | 11,339,554 B | debug info, larger binary |
 | root `--opt 3` | 0.41 s quiet / 1.34 s loaded | 3,271,315 B | default release is already -O3 |
@@ -162,7 +274,7 @@ under load average 52–64 from concurrent crew threads, so both are shown where
 | `blood-kernels` `--opt 3` | 0.18 s | 518,784 B | |
 | `blood-kernels` `--lto thin` | 2.09 s | 483,872 B (−6.7%) | |
 | `blood-kernels` `--lto full` | 3.78 s | 434,240 B (−16.3%) | |
-| Linux cross-compile (`ONTZIP_LINUX_OUT=/tmp/bk/ontzip-linux tools/build_linux.sh`) | 16.01 s real / 40.62 s user quiet; 21.94 s real / 42.19 s user loaded | 3,638,608 B | static x86-64 ELF, matches `build/ontzip-linux` size; warning: `native/p0000/src/checksum_hw.c:95:23: warning: unsupported 'crypto' in the 'target' attribute string; 'target' attribute ignored` |
+| Linux cross-compile (`ONTZIP_LINUX_OUT=/tmp/bk/ontzip-linux tools/build_linux.sh`) | 16.01 s real / 40.62 s user quiet; 21.94 s real / 42.19 s user loaded | 3,638,608 B | static x86-64 ELF; warning: `native/p0000/src/checksum_hw.c:95:23: warning: unsupported 'crypto' in the 'target' attribute string; 'target' attribute ignored` |
 
 - `blood build --emit ir` on `blood-kernels`: 43 shards, ~18 MB of `.ll`, plus `MANIFEST.txt`,
   `bootstrap.sh`, and `native/`.
@@ -172,37 +284,54 @@ under load average 52–64 from concurrent crew threads, so both are shown where
 
 ## 6. Tooling
 
-- **`blood bench`** (`experiments/blood-tooling/results/blood_bench.log`): runs `bench_*` functions
-  at -O3 and reports median/p95 ns/iter, peak RSS, instr/iter, cyc/iter; `--save`/`--compare` adds
-  instruction and cycle deltas. On `blood-kernels` (saved log): `bench_crc32c_std` 192,561 ns/iter
-  median, 3,552,312 instr/iter, 749,845 cyc/iter (≈3.4 instr/byte); `bench_xxh64_blood_u2`
-  49,050 ns/iter, 526,857 instr/iter, 190,119 cyc/iter (≈0.5 instr/byte); `bench_xxh64_std`
-  47,218 ns/iter, 593,843 instr/iter, 210,484 cyc/iter. JSON stats also include
-  `allocs_per_iter`/`heap_bytes_per_iter`/`buffer_copies_per_iter`/RSS.
-- **`blood profile`** on `blood-kernels` (runtime modes take `--bin ./blood_kernels -- crc`;
+### v0.0.26 (2026-12-29)
+
+- **`blood bench`** on `experiments/blood-kernels` (`blood bench --save /tmp/bk/bench026.json`,
+  from the experiment directory): `bench_crc32c_std` 159,710 ns/iter median (p95 161,810,
+  RSS 2.9 MiB, 3,551,402 instr/iter, 678,850 cyc/iter); `bench_xxh64_blood_u2` 39,400 ns
+  median (p95 39,736, 524,386 instr, 170,572 cyc); `bench_xxh64_std` 40,115 ns median
+  (p95 44,783, 589,914 instr, 170,682 cyc). `bench --save`/`--compare` and `--pass
+  drop-batches` are available; `--compare` exits 1 on 0 hits.
+- **`blood profile`** on `blood-kernels` (runtime modes take `--bin /tmp/bk/blood_kernels -- crc`;
   static modes take the entry name `blood_kernels.main` and cannot be combined with `--bin`):
-  - PMU run (`--bin ./blood_kernels -- crc`): wall 64.76 ms, insns 758.32M, cycles 215.35M,
-    ipc 3.52, allocs 15, buf-copies 0, regime `COMPUTE_BOUND`, rss 18.0 MiB, text 355.0 KiB.
-  - Static census (`blood_kernels.main --static`): 43/43 objects, 906 functions, 370.4 KiB text,
-    100,059 insns, 5,307 calls, 13,049 branches, trap-calls 832/5307 = 15.7%, `brk #1`: 18,
-    acquire/lock 600, empty/static-buf 275 calls (37 guarded), tls/tlv 351, mulh/magic-div 29
-    (hw div 45). Top functions vs L1I: `cm_bench` 20.4 KiB (15.9% of L1I) 5,216 insns traps=56,
-    `main` 11.4 KiB traps=18, `range_bench` 6.9 KiB traps=9, then `std.compress.zstd` functions.
-  - LoopTrap findings: 15 total; `cm_bench` 56 traps, `std.merge_idx` 28, plus findings in
-    `std.compress.zstd` and `std.sort`.
-  - `--prove` (`blood_kernels.main --prove`): 1 proved (`BufGet src/main.blood:731:36`), 0 checked
-    (0.0% loop-proved).
-  - `--alloc` (`--bin ./blood_kernels --alloc -- crc`): 15 allocs, 16.0 MiB total
+  - PMU run (`--bin /tmp/bk/blood_kernels -- crc`): wall 49.52 ms, rss 18.0 MiB, text
+    355.3 KiB, stripped 504.1 KiB, load 2.48/12, insns 756.03M, cycles 211.29M, ipc 3.58,
+    allocs 15, buf-copies 0, regime `COMPUTE_BOUND`, FINDINGS 0.
+  - Static census (`blood_kernels.main --static`): 43 objects, 885 functions, top fns vs
+    L1I: `cm_bench` 20.9 KiB (16.3% of L1I, 5,344 insns, traps=56), `main` 11.4 KiB
+    (8.9%, 2,928 insns, traps=18), `range_bench` 7.3 KiB (5.7%, 1,856 insns, traps=8),
+    then `std.compress.zstd` functions. FINDINGS 15 total; first two LoopTrap entries:
+    `cm_bench` count=23, `std.merge_idx_bidir` count=19.
+  - `--prove` (`blood_kernels.main --prove`): 1 proved (`BufGet src/main.blood:731:36`),
+    0 checked (0.0% loop-proved).
+  - `--alloc` (`--bin /tmp/bk/blood_kernels --alloc -- crc`): 15 allocs, 16.0 MiB total
     (1,118,554.7 B/alloc), buf-copies 0, runtime-sites=6, static-relocs=0; sites: 16.0 MiB 1x
-    `crc_bench` (`src/main.blood:44`), 448 B 6x `report`, 272 B 3x `<std.rt>`, 144 B 2x `med_n`,
-    128 B 2x `std.push_u64_large`, 104 B 1x `std.os.args`.
-  - `--fn crc_bench --asm` (`blood_kernels.main --fn crc_bench --asm`): source-annotated aarch64
-    disassembly of `crc_bench` (2,240 B), with `@overflow(wrap)` and source lines.
+    `crc_bench` (`src/main.blood:44`), 448 B 6x `report` (`src/main.blood:38`), 272 B 3x
+    `<std.rt>`, 144 B 2x `med_n` (`src/main.blood:29`), 128 B 2x `std.push_u64_large`
+    (`std/text/fmt.blood:145`), 104 B 1x `std.os.args` (`std/os.blood:517`).
+  - `--fn crc_bench --asm` remains available (not re-captured here; v0.0.25 disassembly is in
+    `experiments/blood-tooling/results/tooling_measurements.log`).
 - **`blood lint` / `blood check` / `blood test` / `blood rewrite` / `blood update`** all work as
-  documented; `blood lint` on `blood-caps` reports 0 findings; `blood test` on `blood-caps` runs
-  13/13.
-- `blood profile --static` reports LoopTrap findings inside std code too (e.g. `std.compress.zstd`,
-  `std.sort`), so findings in std are not actionable for ONTZ code.
+  documented; `blood lint` on `blood-caps` reports 0 findings; `blood test` on `blood-caps`
+  runs 13/13; root `blood test --timeout 120` runs 272/272.
+- `blood profile --static` reports LoopTrap findings inside std code too (e.g.
+  `std.compress.zstd`, `std.sort`), so findings in std are not actionable for ONTZ code.
+
+### v0.0.25 historical tooling measurements (kept for provenance)
+
+- `blood bench` (saved log `experiments/blood-tooling/results/blood_bench.log`): on
+  `blood-kernels`, `bench_crc32c_std` 192,561 ns/iter median, 3,552,312 instr/iter, 749,845
+  cyc/iter (≈3.4 instr/byte); `bench_xxh64_blood_u2` 49,050 ns/iter, 526,857 instr/iter,
+  190,119 cyc/iter (≈0.5 instr/byte); `bench_xxh64_std` 47,218 ns/iter, 593,843 instr/iter,
+  210,484 cyc/iter.
+- `blood profile` on `blood-kernels` (v0.0.25): PMU run wall 64.76 ms, insns 758.32M, cycles
+  215.35M, ipc 3.52, allocs 15, buf-copies 0, regime `COMPUTE_BOUND`, rss 18.0 MiB, text
+  355.0 KiB; static census 43/43 objects, 906 functions, 370.4 KiB text, 100,059 insns,
+  5,307 calls, 13,049 branches, trap-calls 832/5307 = 15.7%; LoopTrap findings 15 total
+  (`cm_bench` 56 traps, `std.merge_idx` 28, plus std functions); `--prove` 1 proved
+  (`BufGet src/main.blood:731:36`), 0 checked; `--alloc` 15 allocs, 16.0 MiB total
+  (1,118,554.7 B/alloc), buf-copies 0, runtime-sites=6, static-relocs=0; `--fn crc_bench
+  --asm` source-annotated aarch64 disassembly of `crc_bench` (2,240 B).
 
 ## 7. Compiler and tooling limitations / traps hit
 
@@ -240,48 +369,87 @@ under load average 52–64 from concurrent crew threads, so both are shown where
     an entry name (`blood_kernels.main`, not `main` — `no definition named main`), and `--prove`
     rejects program arguments after `--` (`--prove checks BIR only and cannot take program
     arguments after --`).
+19. **v0.0.26:** the `verify` lock pin must match the active toolchain tag. On 0.0.26 with the
+    old v0.0.25 pin, `blood check` fails immediately with `error: package.lock: \`verify\`
+    exceeds its package.blood edge: the ref pin (expected refs/tags/v0.0.26 for toolchain
+    0.0.26; run blood pkg update)`; `blood pkg update` updates the lock and restores check.
+20. **v0.0.26:** `blood rewrite --apply` refuses a dirty tree (`rewrite: working tree has
+    uncommitted changes; commit them or pass --allow-dirty`); `--allow-dirty` works and changed
+    0 files here.
+21. **v0.0.26:** the output path is embedded in the built binary, so `blood build -o <path>`
+    produces different sizes/hashes for different paths; record hashes for canonical
+    `build/ontzip` and `build/ontzip-linux`.
+22. **v0.0.26:** `blood rewrite` emits a non-edited note for `std.Tape` non-prop trials
+    (`tests/verify_container_tests.blood:1687`); return early after `reject()`/`assume(false)`
+    if such calls are ever added (none in the repo today).
 
 ## 8. Recommendations
 
 **Where Blood can replace C**
 
-- **XXH64**: pure-Blood unrolled-by-2 equals C (within 4% best, identical medians). Keep
-  `std.hash.xxh64` or use the unrolled Blood version; no C needed.
-- **rANS**: Blood encode within 10% of C, decode equal; `src/bam/rans.blood` stays pure Blood.
-- **SCM3 predictor**: Blood matches C within noise and is bit-identical; analysis kernels can be
-  pure Blood.
-- **zstd L3-class metadata**: `std.compress.zstd` matches libzstd L3 speed, costs +0.68% size, and
-  decodes 1.55x faster. It can replace `src/ffi/zstd_ffi.c` for L3-class uses (verify streaming and
-  level control in the caller first).
-- **CRC32C**: keep C PMULL (`src/checksum_hw.c`) — 2.1–2.3x faster. A Blood SIMD PMULL kernel was
+- **XXH64**: pure-Blood unrolled-by-2 equals C (27,154 vs 27,167 MB/s best; medians within
+  1.5%). Keep `std.hash.xxh64` or use the unrolled Blood version; no C needed.
+- **rANS**: Blood encode within 8% of C, decode equal/slightly faster; `src/bam/rans.blood`
+  stays pure Blood.
+- **SCM3 predictor**: Blood within 9% of C and bit-identical; analysis kernels can be pure
+  Blood.
+- **zstd L3-class metadata**: `std.compress.zstd` matches libzstd L3 speed (+4.1% encode,
+  1.34x decode), costs +0.68% size. It can replace `src/ffi/zstd_ffi.c` for L3-class uses
+  (verify streaming and level control in the caller first).
+- **CRC32C**: keep C PMULL (`src/checksum_hw.c`) — 2.16x faster. A Blood SIMD PMULL kernel was
   not attempted; `std.hash.crc32c` is slicing-based.
 
 **Where C stays better**
 
-- **CRC32C PMULL** (`src/checksum_hw.c`): 2.1–2.3x faster than `std.hash.crc32c`.
-- **libzstd level 19** (`src/ffi/zstd_ffi.c`, used by BAMZ v2 `ZSTD_LEVEL 19`): 17.7% smaller than
-  Blood std zstd at ~1–1.7 MB/s encode; Blood std zstd has no L19-class level.
-- **BAMZ v2 range coder** (`src/ffi/bamz2.c`): C is 1.2–2.8x faster than the Blood range coder in
-  these tests; keep C unless the Blood loop is restructured to avoid bounds traps.
-- **FQZ4 CM qmix**: C is ~1.4x faster; smix is equal within noise. Keep C for now.
-- **`src/ffi/pod5_reader.c`** (Arrow IPC + VBZ, 2,627 lines) and **`src/ffi/bamz2.c`** (2,143 lines
-  + 1.9 MB `bamz2_model.h`): large, working C code with no measured Blood advantage; leave as C.
+- **CRC32C PMULL** (`src/checksum_hw.c`): 2.16x faster than `std.hash.crc32c`.
+- **libzstd level 19** (`src/ffi/zstd_ffi.c`, used by BAMZ `ZSTD_LEVEL 19`): 17.7% smaller
+  than Blood std zstd at ~4 MB/s encode; Blood std zstd has no L19-class level.
+- **BAMZ range coder** (`src/ffi/bamz2.c`): C is 2.55x faster encoding and 1.10x faster
+  decoding than the Blood range coder in these tests; keep C unless the Blood loop is
+  restructured to avoid bounds traps.
+- **FQZ4 CM qmix**: C is 1.37x faster encoding and 1.09x decoding; smix C is 1.17x faster
+  encoding and equal decoding. Keep C for now.
+- **`src/ffi/pod5_reader.c`** (Arrow IPC + VBZ) and **`src/ffi/bamz2.c`** (+ `bamz2_model.h`):
+  large, working C code with no measured Blood advantage; leave as C.
 
-## 9. Migration notes (v0.0.23 → v0.0.25)
+**v0.0.26 adoption notes**
 
-- `package.lock` verify pin `f3fc22cb → 427981f4` (committed in `86ae430`); run `blood pkg update`
-  after switching toolchains.
-- `blood rewrite --to 0.0.24 --from 0.0.23` reports 0 files would change; `api-diff.txt` is
-  0 removed / 0 changed / 0 added.
-- Loop-body view patterns (f/h/k/m) pass on both v0.0.25 and v0.0.23; the v0.0.24 `view_escapes`
-  regression (#8147) is fixed in v0.0.25.
-- FFI ABI: Blood slices pass as `(ptr, len)`; C kernels must accept the extra length arguments
-  (as `src/c_kernels.c` does).
+- Use `std.bytes.Bytes` / `Vec<u8>` (`Bytes.with_vec` if needed) — `std.bytes.Writer` is gone.
+- In struct/variant patterns write `{ CONST: CONST }` to match a const/unit variant; `{ CONST }`
+  now binds a local.
+- Replace `MmapAdvice`/`FileAdvice` with `AccessAdvice`, `gzip.Bits` with `deflate.Bits`,
+  `Compression.None` with `Compression.Identity`, and `RawWalk.next()` with `next_raw()` if
+  those APIs are ever adopted.
+
+## 9. Migration notes (v0.0.25 → v0.0.26)
+
+- Run `export BLOOD_TOOLCHAIN=local; blood pkg update; blood rewrite --to 0.0.26 --from 0.0.25;
+  blood rewrite --to 0.0.26 --from 0.0.25 --apply` (release procedure). In ONTZ:
+  - `blood pkg update` updated `package.lock`: `verify` ref `refs/tags/v0.0.25` →
+    `refs/tags/v0.0.26`, commit `427981f4d5a53da52eaa1f70b75170bd23c2de46` →
+    `5e39bf1df33b6f948a10ad29dc8060682bf0233d`, hash
+    `blake3:aba798d9b2015ce8b0b00bd7c4b261c4eb4dce4e5ebe5681493b44d6226e4b0a` →
+    `blake3:d25cf4bb535f147a3b9029e4cf117ea87a2aa94edfaf9d0b1d82c877823243f1`.
+  - `blood rewrite --to 0.0.26 --from 0.0.25` reported **0 files would change, 1 note**;
+    `--apply --allow-dirty` reported **0 files changed, 1 note**. No `deps`/`caps`/enum
+    variant edits were needed (ONTZ uses no removed/changed std APIs or enums).
+  - Gates: `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120` 272/272;
+    `blood build -o build/ontzip` ok; `./build/ontzip selftest` 34/34; `make linux` ok;
+    legacy conformance 49/49.
+  - Binary sizes/hashes: v0.0.25 11,581,427 B `7cd19a29…` / 11,639,248 B `d6219ce9…` →
+    v0.0.26 11,482,227 B `30f2587b…` / 11,528,344 B `a0bd169e…` (-99,200 B / -110,904 B).
+  - Output compatibility: 19/19 A/B fixture encodes byte-identical between v0.0.25 and
+    v0.0.26 builds of the same tree; decoded SHA-256 values match the manifest.
+- Historical v0.0.23 → v0.0.25 migration (from the Wave 1 deep dive): verify pin
+  `f3fc22cb → 427981f4` (commit `86ae430`); `blood rewrite --to 0.0.24 --from 0.0.23`
+  reported 0 files would change; v0.0.24 regressions (#8147, #8148, #8143, #8352, #8367,
+  #8331) were fixed in v0.0.25.
 - Build flags available: `--dev`, `--release`, `--opt 0..3|s|z`, `--lto off|thin|full`,
   `--pgo off|generate[=DIR]|use=PATH`, `--emit exe|dylib|cdylib|staticlib|ir`,
   `--emit-header PATH`, `--target TRIPLE`, `--symbols`, `--asan/--tsan/--ubsan`.
-- `--lto thin` is the best size/time tradeoff for the root binary (9 s, −1.3%); `--pgo use` gives
-  −14.2% size but needs a profile run; `--lto full` is 21 s for −4.3%.
+- `--lto thin` was the best size/time tradeoff on v0.0.25 (9 s, −1.3%); `--pgo use` gave
+  −14.2% size but needs a profile run; `--lto full` was 21 s for −4.3% (re-measure on the
+  current 11.48 MB root if size matters).
 
 ## 10. Reproducing
 
@@ -289,25 +457,40 @@ under load average 52–64 from concurrent crew threads, so both are shown where
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cd <repo>
 
+# Root gates (hardlink the gitignored corpora files if corpora/ is absent)
+blood pkg update
+blood check && blood lint
+blood test --timeout 120
+blood build -o build/ontzip && ./build/ontzip selftest
+make linux
+python3 tools/legacy_conformance.py --bin build/ontzip
+
+# A/B output check: build the same tree with the v0.0.25 toolchain in a scratch copy
+# (set package.lock verify pin to v0.0.25) and compare enc outputs on tests/fixtures/legacy/raw/*.
+
 # Capability tests and microbenchmarks
-(cd experiments/blood-caps && blood test && blood lint && blood build -o blood_caps)
-./experiments/blood-caps/blood_caps all
+(cd experiments/blood-caps && blood test && blood lint && blood build -o /tmp/bk/blood_caps)
+/tmp/bk/blood_caps all
 
 # Kernel benchmarks (Blood vs C FFI)
-(cd experiments/blood-kernels && blood build -o blood_kernels)
-./experiments/blood-kernels/blood_kernels all
+(cd experiments/blood-kernels && blood build -o /tmp/bk/blood_kernels)
+/tmp/bk/blood_kernels all
 
 # Tooling
-(cd experiments/blood-kernels && blood bench --save /tmp/bench.json)
-(cd experiments/blood-kernels && blood profile --bin ./blood_kernels -- crc)
-(cd experiments/blood-kernels && blood profile --bin ./blood_kernels --static)
+(cd experiments/blood-kernels && blood bench --save /tmp/bk/bench026.json)
+(cd experiments/blood-kernels && blood profile --bin /tmp/bk/blood_kernels -- crc)
+(cd experiments/blood-kernels && blood profile blood_kernels.main --static)
+(cd experiments/blood-kernels && blood profile blood_kernels.main --prove)
+(cd experiments/blood-kernels && blood profile --bin /tmp/bk/blood_kernels --alloc -- crc)
 ```
 
 ## 11. Files left
 
 - `experiments/blood-kernels/` — `package.blood`, `src/{main,bench,xxh_blood,rans_blood,scm_blood,cm_blood}.blood`,
-  `src/{c_kernels.c,checksum_hw.c}`, binary `blood_kernels`, `results/kernels_run{1,2,3}.log`.
-- `experiments/blood-caps/` — `package.blood`, `src/{main,tests}.blood`, `src/c_probe.c`, binary
-  `blood_caps`, `results/{caps_run1.log,blood_test.log}`.
-- `experiments/blood-tooling/results/` — `tooling_measurements.log`, `blood_bench.log`.
-- `docs/BLOOD.md` — this document.
+  `src/{c_kernels.c,checksum_hw.c}`, `results/kernels_run{1,2,3}.log` (v0.0.25 logs).
+- `experiments/blood-caps/` — `package.blood`, `src/{main,tests}.blood`, `src/c_probe.c`,
+  `results/{caps_run1.log,blood_test.log}` (v0.0.25 logs).
+- `experiments/blood-tooling/results/` — `tooling_measurements.log`, `blood_bench.log`
+  (v0.0.25 logs).
+- `docs/BLOOD.md` — this document (updated for v0.0.26; v0.0.25 measurements retained and
+  labelled).

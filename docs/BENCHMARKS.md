@@ -1,6 +1,6 @@
 # ONTZ Benchmarks
 
-All numbers measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64). Wave 1–3 numbers were measured on Blood v0.0.23; Wave 4 uses Blood v0.0.25.
+All numbers measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64). Wave 1–3 numbers were measured on Blood v0.0.23; Wave 4–6E numbers were measured on Blood v0.0.25; the current build is on Blood v0.0.26 (see the upgrade note below).
 Every row names the command that produced it. Decompression verification is in-memory (no temp
 files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 2026-12-26
 14:30 UTC (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 3,661,264 B, sha256
@@ -26,7 +26,8 @@ pre-5G build `2112a80` `0cbad2c8…` / `616a7034…` except the POD5 `get-read` 
 `build/ontzip-linux` 11,465,488 B, sha256 `3e4672f4…`; `blood check` ok, `blood lint` 0 findings, `blood test` 268/268,
 `selftest` 34/34, legacy conformance 48/48 including `bamz4.ontz` decode-only; BAM2 now emits BAMZ v5: tumor
 92,389,944 B / normal 41,968,121 B / demo 30,354,204 B, decoded SHAs verified).
-**Integrated landing (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):** `build/ontzip` **11,547,859 B** sha256 `712ef227…`; `build/ontzip-linux` **11,660,592 B** static x86-64 ELF sha256 `0ef2c2fe…`; `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4) and VCF4 GIAB 20,601,834 B (-2.052% vs VCF3) both verified.
+**Integrated landing (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29, measured on Blood v0.0.25):** `build/ontzip` **11,547,859 B** sha256 `712ef227…`; `build/ontzip-linux` **11,660,592 B** static x86-64 ELF sha256 `0ef2c2fe…`; `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4) and VCF4 GIAB 20,601,834 B (-2.052% vs VCF3) both verified.
+**Blood v0.0.26 upgrade (2026-12-29, main `d3f4a6f`):** `build/ontzip` **11,482,227 B** sha256 `30f2587bb5883818…`; `build/ontzip-linux` **11,528,344 B** static x86-64 ELF sha256 `a0bd169e42d8c747…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would change (1 note, no source edits); encoder outputs are byte-identical to the v0.0.25 build of the same tree on 19 A/B fixture encodes, and decoded SHA-256 values match the manifest. Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`; Wave 6A isolated v0.0.25 build: 11,564,883 B sha256 `0ffd15be…` / 11,625,616 B sha256 `47a44e3a…`. All benchmark numbers below were measured on earlier builds (Blood v0.0.23 for Wave 1–3, Blood v0.0.25 for Wave 4–6E) and are retained with their original toolchain labels; the upgrade did not change codec outputs, and timings were not re-run across all corpora.
 The final-build provenance table and re-run results are in [Wave 2H2b — final-build provenance and benchmark re-run](#wave-2h2b--final-build-provenance-and-benchmark-re-run-2026-12-28).
 
 **Wave 4 competitor benchmarks + independent verification** (182 entries: 181 PASS / 1 FAIL SPRING on zymo; 245 claims: 242 PASS / 3 FAIL documented) are in `docs/benchmarks/wave4_competitors.md`.
@@ -2320,7 +2321,7 @@ VCF1/VCF2 remain decode-only legacy paths.
   streams), threshold 4,096 (not robust for 64 MiB SUP blocks; raised to 8,192), all-persistent
   SUP (regression), and VCF3-era context/transform rejects. Full record:
   `experiments/vcf4/RESULTS.md`.
-- Gates (integrated landing on Wave 6B `a88e33e`): `blood lint` 0; `blood check` ok; `blood test`
+- Gates (integrated landing on Wave 6B `a88e33e`; measured on Blood v0.0.25): `blood lint` 0; `blood check` ok; `blood test`
   271/271; `selftest` 34/34; `make linux` ok (`build/ontzip` 11,547,859 B sha256 `712ef227…`;
   `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`); legacy conformance 49/49 (15 legacy, 34
   current; new `vcf4` fixture; `bamz4` and `vcf3` legacy decode-only).
@@ -2387,7 +2388,8 @@ round-trip SHA-256 matches; the gain is real but below the requested gm frontier
   match length variants, per-read quality adaptation (~10 KB oracle bound), classical context
   mixing, 5-bit embeddings (net +14 KB), all-position quality retraining not attempted
   (<=~39 KB theoretical).
-- Gates (rebased onto origin/main `604a766` with Wave 6B BAMZ v5 + Wave 6C VCF4): `blood check`
+- Gates (rebased onto origin/main `604a766` with Wave 6B BAMZ v5 + Wave 6C VCF4; measured on
+  Blood v0.0.25): `blood check`
   ok; `blood lint` 0 findings; `blood test --timeout 120` **271/271**; `blood build -o
   build/ontzip` ok, `./build/ontzip selftest` **34/34** (build/ontzip 11,564,883 B sha256
   `0ffd15be…`); `make linux` ok (build/ontzip-linux 11,625,616 B sha256 `47a44e3a…`). Legacy
@@ -2507,7 +2509,7 @@ test --timeout 120` **269/269**; `blood build -o build/ontzip` ok; `./build/ontz
 `e66515652efb1d8b261cbe8ce5bba3e74fc909e915d6baf6f8a3984fd64ef80c` (runtime on x86-64
 Linux unverified locally).
 
-Rebased onto main `2cb9563` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4) for landing:
+Rebased onto main `2cb9563` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4) for landing (measured on Blood v0.0.25):
 gates on the rebased build: `blood check` ok, `blood lint` 0 findings, `blood test --timeout
 120` **272/272**, `blood build -o build/ontzip` ok, `./build/ontzip selftest` **34/34**,
 `make linux` ok; final binaries `build/ontzip` **11,581,427 B** sha256

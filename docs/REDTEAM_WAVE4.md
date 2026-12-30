@@ -18,6 +18,12 @@ re-run on the final main build (`ca1e896` + Wave 2H2a docs, Wave 5G POD5
 Wave 5 H2c final verification on integrated Wave 5 main (`718cb91`), `build/ontzip`
 10,209,715 B sha256
 `dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457` (see §13.6).
+Current build note (2026-12-29): the red-team results below were measured on Blood v0.0.25
+(Wave 1–5 H2c); the current root build is on Blood v0.0.26 (`build/ontzip` 11,482,227 B sha256
+`30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`; `blood check` ok,
+`blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy
+conformance 49/49; encoder outputs byte-identical to v0.0.25 on 19 A/B fixture encodes). The
+red-team suites were not re-run for the compiler upgrade.
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 

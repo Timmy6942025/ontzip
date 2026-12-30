@@ -3033,7 +3033,7 @@ def render_leaderboard(results: dict) -> str:
     out.append("")
     out.append(
         f"Host: {host.get('cpu', 'unknown')} ({host.get('cpu_count')} cores, {host.get('machine')}), "
-        f"{host.get('platform')}; Python {host.get('python')}; Blood v0.0.25; zstd CLI 1.6.0; Apple gzip 487.40.2."
+        f"{host.get('platform')}; Python {host.get('python')}; Blood v0.0.26; zstd CLI 1.6.0; Apple gzip 487.40.2."
     )
     out.append("")
     out.append("## Corpus")
