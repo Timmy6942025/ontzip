@@ -32,6 +32,7 @@ Start with the [README](../README.md) for the overview, strongest results, and q
 | Document | What it covers |
 |---|---|
 | [DATASETS.md](DATASETS.md) | Corpus provenance (source URLs), licenses, SHA-256 hashes, download commands, derived corpora, and how to reproduce the benchmarks. |
+| [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | License of ONTZ (Apache-2.0) and inventory of vendored third-party components with SPDX ids and license text locations. |
 | [BENCHMARKS.md](BENCHMARKS.md) | Authoritative benchmark tables, baseline comparisons, and entropy/floor analysis. |
 | [RESULTS.md](RESULTS.md) | Detailed baseline tables, Wave 1/2/3 codec results, full results table, verification details, and cross-compile notes. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Container format, codec interfaces, signal/FASTQ/BAM/VCF/POD5/table codec designs, pipeline, memory matrix, error handling. |

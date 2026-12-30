@@ -65,6 +65,63 @@ on `dedfa4da…`, red-team 0 serious, `blood test` 268/268, legacy 48/48). The r
 
 **Wave 7C landing (ONTC cross-member CRAM recipe CRR1 on `13f6794`, 2026-12-30, measured on Blood v0.0.26):** `build/ontzip` **11,583,107 B** sha256 `3eba740b858c6059…`; `build/ontzip-linux` **11,681,008 B** static x86-64 ELF sha256 `d3791f60cca0fcb2…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` **276/276** (274 + 2 new corpus tests), `selftest` 34/34, `make linux` ok, legacy conformance 49/49 (15 legacy, 34 current). Wave 7A keeps ONTC member kind 6 / recipe 4 (`BFQ1`); the CRAM recipe is assigned append-only **kind 7** (`cram-recipe`) / **recipe 5** (`CRR1` v1) and references an earlier SAM-identical ONTZ BAM2 member. Full 16-member ONTC archive with the recipe: **1,610,350,362 B** (`0591251f…`) vs ONTC v2 **1,724,511,114 B** (`678a5f92…`) = **-114,160,752 B (-6.620%)**; recipe-attributable **-110,500,616 B (-6.408%)** (CRAM member 15 recipe 465,311 B = 0.422% of the 110,193,369 B CRAM, referencing member 5 `demo_tumor.bam`); `corpus verify --threads 12` OK 16/16; extract CRAM member SHA `176fc846…` = original. Old readers fail cleanly (`corpus: unsupported: unknown outer recipe`, exit 1); new binary reads old archives.
 
+## Choosing a path: daily driver vs cold archive
+
+Most inputs have two sensible settings. **Daily driver** paths keep up with a sequencer or a
+laptop; **cold archive** paths buy the last few percent of size for much more CPU (and
+sometimes RAM). `--codec auto` (the default when no `--profile` is given) detects ONTR, FASTQ,
+POD5, BAM, VCF, BED, CRAM (decode), FAST5, SLOW5/BLOW5 and Parquet and picks a fast default
+(ONTR → `signal-fast` dwell `SDW1`: 56,818,260 B, 6.5783 b/s, 1T bench dec 474 MB/s / 4T
+1,601 MB/s; FASTQ → `fastq` FQZ1 at 8 MiB; BAM → `bam` BAMZ v1; VCF → `vcf` VCF4; BED → `bed`
+BEDZ v2; POD5 → native `pod5` SCM3). `--profile fast|balanced|max|archive` selects the
+per-format plan in [docs/PLATFORM.md](docs/PLATFORM.md) §4 (`archive` = `max` + post-encode
+verification + `.oidx` record index). `signal-sf` (SF v3), `fastq-nn` (FQZ10), `cram` and the
+ONTC corpus recipes are explicit-only — neither `auto` nor `--profile` picks them. Throughput
+is raw-input MB/s on the Apple M4 Pro benchmark host (12 cores, 24 GB, macOS arm64) from
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md), [docs/PLATFORM.md](docs/PLATFORM.md) and
+[docs/RESULTS.md](docs/RESULTS.md); wall times depend on thread count, block size, dataset and
+host load, so each row names its conditions.
+
+### Fast / daily-driver paths
+
+| Data | CLI (`--codec`, mode, profile) | Pick it when | Measured throughput (dataset, threads) | Size on the same corpus |
+|---|---|---|---|---|
+| Raw signal (ONTR) | `--codec signal-speed` (SFSH rANS compact; `--profile fast` = SFSH speed 2 MiB) | Need the fastest decode; still 4%+ under VBZ | Dec **602–704 MB/s 1T**, **2.64–2.92 GB/s 8T** streaming (2 MiB blocks; `signal_subset.ontr`, 138 MB raw, ≤ 64 MB RSS); enc 220 MB/s 1T / 1,370 MB/s 8T bench | 57,364,988 B = 6.6420 b/s (-4.12% vs VBZ) |
+| Raw signal (ONTR) | `--codec signal-scm3` (SCM3; `--profile balanced` = 8 MiB, `max`/`archive` = SCM2/SCM3 64 MiB) | Daily driver that still wants max non-neural ratio | Dec **345 MB/s 1T** (64M, v3 kernel, `signal_subset.ontr`); 4T profile runs: dec 157–324 MB/s, enc 15–23 MB/s (Wave 2B) | 56,092,001 B = 6.4942 b/s (64M) / 56,307,718 B (8M) (-6.25% vs VBZ) |
+| Raw signal (POD5) | `--codec pod5` (native POD5 container, SCM3; `--profile balanced` 8M, `max`/`archive` 64M; `fast` = SDW1 dwell) | Native POD5 without converting to ONTR | Dec **250–260 MB/s 1T** (v3 kernel, `plasmid_556.pod5`; best 299.5 MB/s); 4T provenance run 28.54 s enc / 7.93 s dec (1.31 GB raw int16) | `plasmid_556.pod5` 511,722,541 B = 6.2583 b/s (-7.63% vs VBZ); `chrom_acc_576.pod5` 230,175,242 B (8M) / 229,329,414 B (64M) |
+| FASTQ | `--codec fastq` (FQZ1 at 8 MiB default; FQZ4 v2 at blocks ≥ 16 MiB; `--profile fast` = FQZ1 8M, `balanced`/`max` = FQZ4 v2 32/64M) | Default FASTQ path: FQZ1 for speed, FQZ4 v2 64M for ~2.4% smaller at lower speed (decode ~99 MB/s 1T vs FQZ1 424 MB/s) | FQZ1 8M: enc 158 MB/s 1T / 501 MB/s 4T, dec 362 / 657 MB/s (bench; clean harness 424 / 785 MB/s); 26.5–58.9 MB streaming RSS. FQZ4 v2 64M: dec ~99 MB/s 1T isolated (55 MB/s user under load); 4T provenance 13.9 s enc / 5.1 s dec wall (17.7 / 48.0 MB/s) | FQZ1 8M 87,700,166 B = 5.703 b/b (+3.1% vs SPRING); FQZ4 v2 64M 85,626,905 B = 5.5687 b/b (+0.64% vs SPRING, -13.38% vs zstd -19) on `gm24631_271.fastq.gz` |
+| FASTQ (high-coverage / amplicon) | `--codec fastq-cons` (alias `fqz5`, FQZ5 overlap/consensus; 64 MiB blocks) | Redundant reads (zymo mock, 16S amplicon) where quality is still classical | 4T provenance wall: zymo 127 s enc / 138 s dec (5.6 / 5.2 MB/s), 16S 292 / 367 s (3.6 / 2.8 MB/s), gm 128 / 142 s (1.9 / 1.7 MB/s) | zymo 168,120,059 B = 4.234 b/b (-8.51% vs CoLoRd); 16S 304,824,907 B = 4.757 b/b (-1.88% vs CoLoRd); gm 81,856,090 B |
+| BAM | `--codec bam` (BAMZ v1 rANS; `--profile fast` = 32 MiB, `balanced` = 16 MiB) | Fast BAM path; comparable ratio to CRAM v3.1 L9 | Dec **222 MB/s 1T / 570 MB/s 4T**, enc 51.4 / 149.8 MB/s (`demo_tumor.bam --ref`, 382 MB raw) | `demo_tumor.bam --ref` 109,754,801 B = 3.9112 b/base (-0.06% vs CRAM v3.1 L9); normal 48,523,856 B |
+| BAM (CRAM output) | `--codec cram --ref` (native CRAM v3.1 stream; explicit only) | Need a real CRAM v3.1 file | Bench `demo_tumor.bam`: enc 38.4 MB/s (single-threaded) / dec 464.8 MB/s, RSS 906.8 MB | tumor 109,229,271 B (-0.89% vs samtools), normal 47,818,130 B (-0.80%), demo 39,451,705 B (-26.86%) |
+| VCF | `--codec vcf` (VCF4; `--profile fast` 8 MiB→32 MiB effective, `balanced` 32 MiB, `max`/`archive` 64 MiB) | Any VCF; columnar range coder beats BGZF and zstd -19 | Streaming 4T GIAB: enc **223 MB/s / dec 293 MB/s** (raw VCF, shared load); Tier 1 bench 4T single 6.0 / 171.4 MB/s, multi 12.7 / 199.7 MB/s | `giab_hg001_happy.vcf.gz` 20,601,834 B = 28.1409 bits/variant (-79.86% vs BGZF, -69.02% vs zstd -19); 64M 20,593,624 B; SV Tier 1 10,469,194 B; SUP 20,639,970 B |
+| BED | `--codec bed` (BEDZ v2; `--profile fast` 8→32 MiB, `balanced` 32 MiB, `max`/`archive` 64 MiB) | BED3–BED18, plain or gzip/BGZF input | `bench --codec bed` 4T: GIAB enc 193.0 / dec 259.4 MB/s (RSS 412 MB); pileup enc 454.5 / dec 719.1 MB/s (RSS 1,051 MB) | GIAB BED 10,745,826 B root ONTZ (-66.09% vs zstd -19, -73.81% vs gzip -9); pileup BED18 7,134,583 B (-81.56% vs zstd -19, -87.25% vs BGZF) |
+| Many files (ONTC archive) | `ontzip corpus create manifest.tsv out.ontc --threads N`, manifest mode `bam-fastq` (BFQ1, kind 6 / recipe 4) | Bundle a BAM and its `samtools fastq -T '*'` FASTQ; the FASTQ member stores only a recipe | 3-member joint archive: 246.44 s real / 634.24 s user, 2.23 GB RSS create (host load ~5–12); extract ~1,047 s per member (shared host, load ~35–40) | Joint `demo_tumor.bam` + `tumor.fastq` + `chr20.fna` **107,161,847 B** = 48.71% of the strongest per-file pair (BAMZ v5 92,390,658 + xz -9e 127,607,952 = 219,998,610 B); FASTQ member 44 B recipe |
+| Many files (ONTC archive) | `corpus create` manifest mode `best` (CRAM cross-member recipe CRR1, kind 7 / recipe 5) | Archive a CRAM next to a SAM-identical BAM2 member; the CRAM member stores only a recipe | 16-member 2.60 GB raw archive: create 936.07 s real / 3,105.48 s user (12T, load ~2–9), verify 2,392.17 s real (16/16 OK), extract CRAM 689.82 s real (RSS 1.06 GB) | 16-member archive **1,610,350,362 B** vs ONTC v2 1,724,511,114 B = **-6.620%** (-110,500,616 B recipe-attributable); CRAM member recipe 465,311 B (0.422% of the 110,193,369 B CRAM) |
+
+### Max-compression / cold-archive paths
+
+| Data | CLI (`--codec`, mode) | Pick it when | Measured throughput (dataset, threads) | Size / gain |
+|---|---|---|---|---|
+| Raw signal (ONTR/POD5) | `--codec signal-sf --model <model.sfm>` (SF v3 neural, codec 13; model embedded; encode/bench need `--model`) | Cold archive: smallest signal bytes; decode can run on any machine without the model file | Plasmid v3 8T: **2.39 MB/s enc / 2.45 MB/s dec** 8T-equivalent (1.08 / 1.22 MB/s wall at load 32–90; quiet rebase 530.9 / 526.7 s = 2.46 / 2.48 MB/s wall); chrom_128 4T 343 s enc / 158 s dec; ss_128 4T 33.5 s enc / 113.5 s dec | `plasmid_556.pod5` v3 **498,773,529 B** = 6.09998 b/s (-9.97% vs VBZ, -9.90% vs FLAC -8, -2.53% vs SCM3); `chrom_acc_576.pod5` 226,750,552 B = 6.4155 b/s (-7.37% vs VBZ); `signal_subset.ontr` 55,669,815 B = 6.4454 b/s (-6.95% vs VBZ) |
+| FASTQ | `--codec fastq-nn` (FQZ10: FQZ9 container + SMix2 + LZMA model; `--threads` 1..4; whole-file) | Cold archive: smallest FASTQ bytes; needs UUID-headered 4-line FASTQ (pipe `gzip -dc`; gzip input rejected) | Quiet gm200 slice 4T (15.1 MB raw): enc **1.93 MB/s** / dec **2.11 MB/s** (1.175x / 1.100x vs FQZ9); full-corpus concurrent (load 17–45): gm 205 s enc / 368 s dec (1.20 / 0.67 MB/s), zymo 375 / 593 s (1.90 / 1.20 MB/s), 16S 839 / 817 s (1.24 / 1.27 MB/s); RSS 1.37–2.63 GB enc / 1.36–2.43 GB dec; quiet full-corpus FQZ10 rerun not measured | `gm24631` **76,417,107 B** = 4.9697 b/b (-6.64% vs FQZ5, -10.18% vs SPRING, -22.70% vs zstd -19); `zymo` 155,009,073 B = 3.9033 b/b (-15.65% vs CoLoRd); `16S` 270,169,721 B = 4.2164 b/b (-13.04% vs CoLoRd) |
+| BAM | `--codec bam2 --ref <ref.fa>` (BAMZ v5; `--profile max`/`archive` select `bam2` 32 MiB) | Cold archive: smallest BAM bytes; slow | 4T 32 MiB blocks on `demo_tumor.bam` (382 MB raw): enc 198.28 s real / 605.23 s user = **1.93 MB/s wall** (load ~5–12; loaded Wave 6B run 404.73 s = 0.94 MB/s at load 40–60); dec 1,044.75 s real = **0.37 MB/s** (load ~35–40; loaded 1,253.42 s = 0.30 MB/s); controlled 4 MB slices: decode 1.16x v4 wall, +0.07–0.23% instructions | `demo_tumor.bam` 92,389,944 B B4 container (3.2924 b/base, -16.17% vs CRAM v3.1, -1.23% vs v4; CLI ONTZ container 92,390,658 B); normal 41,968,121 B; demo 30,354,204 B |
+
+Notes:
+- `FQZ1`, `FQZ4 v2` and `BAMZ v1` are payload formats, not CLI codec names: `--codec fastq`
+  emits FQZ1 for blocks < 16 MiB and FQZ4 v2 for blocks ≥ 16 MiB (32 MiB with `--profile
+  balanced`, 64 MiB with `--profile max`/`archive` or `--block-size 64M`); `--codec bam` is
+  BAMZ v1; `--codec bam2` is BAMZ v5; `--codec fastq-nn` (alias `fqz9`) is FQZ10; `--codec
+  signal-sf` is SF v3.
+- `fastq-nn`, `signal-sf` and `cram` require explicit flags (`--codec ...`, plus `--model`
+  for `signal-sf` encode/bench, `--ref` for `bam`/`bam2`/`cram`); `--profile` never selects
+  them. `archive` adds post-encode verification and a `.oidx` record index on top of `max`.
+- ONTC archives are built with `ontzip corpus create` (not `enc --profile`); manifest modes
+  and columns are documented in [docs/USAGE.md](docs/USAGE.md) and recipe format details in
+  [docs/PLATFORM.md](docs/PLATFORM.md) §23–24.
+- The BAMZ v5 decode/encode wall numbers vary strongly with host load; the controlled 4 MB
+  slice comparison and instruction counts are the load-independent evidence (Wave 6B,
+  [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+
 ## Strongest results
 
 | Data | Corpus | ONTZ | Strongest baseline | Gain |
@@ -368,7 +425,12 @@ tests/                unit, property, model, fuzz, container, codec edge cases
 tools/                bench harness, conformance runner, corpus tools, build_linux.sh
 experiments/<name>/   isolated prototype packages (own package.blood), never loaded by root
 docs/                 SPEC, BENCHMARKS, ARCHITECTURE, EXPERIMENTS, USAGE, CROSSCOMPILE,
-                      DATASETS, RESULTS, benchmarks/, conformance/, reports/
+                      DATASETS, RESULTS, THIRD_PARTY_LICENSES, benchmarks/, conformance/,
+                      reports/
+LICENSE               Apache License 2.0 (ONTZ's own code; Copyright 2026 Timmy Thomas)
+.github/workflows/    linux-verify.yml: runs the prebuilt static Linux binary on ubuntu-latest
+third_party/htscodecs/ vendored htscodecs 1.6.7 rANS encoder subset (CRAM recipe CRR1)
+third_party/lzma-sdk/ vendored public-domain LZMA SDK (LZMA_Alone model/AUX compression)
 third_party/zstd/     vendored zstd 1.5.7 amalgamation (for static Linux builds)
 third_party/zstd-1.5.0/  vendored zstd 1.5.0 compression side (symbol-prefixed zstd150_)
                       for POD5 legacy VBZ byte-identity
@@ -397,6 +459,8 @@ third_party/libdeflate/ vendored libdeflate 1.27 (deflate_compress.c + utils.c) 
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — ONTZ v1 payload magic/version audit, legacy
   decode-only matrix, golden fixtures, and long-term format compatibility policy.
 - [docs/CROSSCOMPILE.md](docs/CROSSCOMPILE.md) — static `x86_64-unknown-linux-musl` recipe.
+- [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md) — license of ONTZ (Apache-2.0)
+  and of every vendored third-party component.
 - [docs/benchmarks/](docs/benchmarks/) — leaderboards, Wave 2/3 baselines, specialized baselines.
 - [docs/conformance/](docs/conformance/) — conformance + red-team leaderboard and `results.json`.
 - [docs/reports/](docs/reports/) — per-track experiment reports.
@@ -666,6 +730,10 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   their model; the old external FQZ6 model files were not restored and are not needed.
 - **Platforms:** the static Linux binary builds locally via `zig cc`; runtime execution on
   x86-64 Linux is not verified in this repository's environment (no qemu/Docker). No cloud CI.
-- **License:** this repository currently has no `LICENSE` file. The benchmark datasets have
+- **License:** ONTZ's own source code is licensed under the **Apache License, Version 2.0**
+  ([`LICENSE`](LICENSE), Copyright 2026 Timmy Thomas). Vendored third-party components under
+  `third_party/` (htscodecs, libdeflate, LZMA SDK, zlib, zstd 1.4.5/1.4.8/1.5.0/1.5.7) and
+  third-party-derived files keep their own licenses — see
+  [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md). The benchmark datasets have
   their own licenses (ONT Open Data: CC BY-NC 4.0; GIAB: no restrictions) — see
   [docs/DATASETS.md](docs/DATASETS.md).

@@ -1,0 +1,92 @@
+name: Linux runtime verification
+
+# Runs the prebuilt static x86_64-unknown-linux-musl binary on ubuntu-latest.
+# This workflow does not install Blood or Zig and does not compile anything:
+# it downloads the prebuilt `ontzip-linux` asset from the verification release
+# and exercises it against the committed test fixtures.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/linux-verify.yml'
+      - 'tools/legacy_conformance.py'
+      - 'tests/fixtures/legacy/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download prebuilt static ontzip-linux binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download linux-verify-20261230 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern ontzip-linux \
+            --dir "$RUNNER_TEMP/bin"
+          cp "$RUNNER_TEMP/bin/ontzip-linux" ./ontzip-linux
+          chmod +x ./ontzip-linux
+          sha256sum ./ontzip-linux
+          file ./ontzip-linux
+          echo "65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be  ./ontzip-linux" | sha256sum -c -
+
+      - name: Selftest
+        run: ./ontzip-linux selftest
+
+      - name: Corpus selftest
+        run: ./ontzip-linux corpus selftest
+
+      - name: Legacy payload conformance (49 fixtures)
+        run: python3 tools/legacy_conformance.py --bin ./ontzip-linux --out-dir "$RUNNER_TEMP/legacy-conformance"
+
+      - name: Encode/decode round-trip checks
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/roundtrip"
+          mkdir -p "$out"
+          fx=tests/fixtures/legacy/raw
+
+          ./ontzip-linux enc --codec signal-scm3 --block-size 64M "$fx/small.ontr" "$out/sig.ontz" >/dev/null
+          ./ontzip-linux verify "$out/sig.ontz" >/dev/null
+          ./ontzip-linux dec "$out/sig.ontz" "$out/sig.out" >/dev/null
+          cmp "$fx/small.ontr" "$out/sig.out"
+
+          ./ontzip-linux enc --codec fastq --block-size 8M "$fx/small.fastq" "$out/fq.ontz" >/dev/null
+          ./ontzip-linux verify "$out/fq.ontz" >/dev/null
+          ./ontzip-linux dec "$out/fq.ontz" "$out/fq.out" >/dev/null
+          cmp "$fx/small.fastq" "$out/fq.out"
+
+          ./ontzip-linux enc --codec fastq-nn "$fx/tiny_fqz9.fastq" "$out/fqn.ontz" >/dev/null
+          ./ontzip-linux verify "$out/fqn.ontz" >/dev/null
+          ./ontzip-linux dec "$out/fqn.ontz" "$out/fqn.out" >/dev/null
+          cmp "$fx/tiny_fqz9.fastq" "$out/fqn.out"
+
+          ./ontzip-linux enc --codec vcf "$fx/small.vcf" "$out/vcf.ontz" >/dev/null
+          ./ontzip-linux verify "$out/vcf.ontz" >/dev/null
+          ./ontzip-linux dec "$out/vcf.ontz" "$out/vcf.out" >/dev/null
+          cmp "$fx/small.vcf" "$out/vcf.out"
+
+          ./ontzip-linux enc --codec bed "$fx/small.bed" "$out/bed.ontz" >/dev/null
+          ./ontzip-linux verify "$out/bed.ontz" >/dev/null
+          ./ontzip-linux dec "$out/bed.ontz" "$out/bed.out" >/dev/null
+          cmp "$fx/small.bed" "$out/bed.out"
+
+          ./ontzip-linux enc --codec pod5 "$fx/tiny_vbz.pod5" "$out/pod5.ontz" >/dev/null
+          ./ontzip-linux verify "$out/pod5.ontz" >/dev/null
+          ./ontzip-linux dec "$out/pod5.ontz" "$out/pod5.out" >/dev/null
+          cmp "$fx/tiny_vbz.pod5" "$out/pod5.out"
+
+          ./ontzip-linux enc --codec bam --ref "$fx/ref.fa" "$fx/sample.raw.bam" "$out/bam.ontz" >/dev/null
+          ./ontzip-linux verify --ref "$fx/ref.fa" "$out/bam.ontz" >/dev/null
+          ./ontzip-linux dec --ref "$fx/ref.fa" "$out/bam.ontz" "$out/bam.out" >/dev/null
+          cmp "$fx/sample.raw.bam" "$out/bam.out"
+
+          echo "round-trip OK: signal-scm3 fastq fastq-nn vcf bed pod5 bam"
