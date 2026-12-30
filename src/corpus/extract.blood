@@ -499,6 +499,110 @@ pub fn FastaRecon.finish(mut g: FastaRecon, out_fd: std.os.Fd, m: ontzip.corpus.
     }
 }
 
+fn extract_cram_recipe(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let rv = m.recipe.view_of()
+    if rv.len() < 8 {
+        fail .Invalid { reason: "short cram recipe" }
+    }
+    let bam_mi = ontzip.corpus.util.rd_u32(rv, 0)
+    if bam_mi >= mi || bam_mi >= a.n_members {
+        fail .Invalid { reason: "bad cram recipe bam member" }
+    }
+    let bm = a.members[bam_mi]
+    if bm.kind != ontzip.corpus.archive.KIND_ONTZ || bm.content_codec != ontzip.corpus.archive.CODEC_ONTZ || bm.outer_recipe != ontzip.corpus.recipe.RECIPE_BGZF || (bm.codec_name != "bam2" && bm.codec_name != "bam") {
+        fail .Unsupported { reason: "cram recipe needs an earlier bam2 BGZF-recipe member" }
+    }
+    let cont_path = ontzip.corpus.archive.tmp_path("cramcont", mi.to_u64())
+    let bam_path = ontzip.corpus.archive.tmp_path("crambam", mi.to_u64())
+    let ref_path = ontzip.corpus.archive.tmp_path("cramref", mi.to_u64())
+    let bam_ref_path = ontzip.corpus.archive.tmp_path("crambamref", mi.to_u64())
+    let recipe_tmp = ontzip.corpus.archive.tmp_path("cramrec", mi.to_u64())
+    let out_cram = ontzip.corpus.archive.tmp_path("cramout", mi.to_u64())
+    defer ontzip.corpus.archive.remove_quiet(cont_path)
+    defer ontzip.corpus.archive.remove_quiet(bam_path)
+    defer ontzip.corpus.archive.remove_quiet(ref_path)
+    defer ontzip.corpus.archive.remove_quiet(bam_ref_path)
+    defer ontzip.corpus.archive.remove_quiet(recipe_tmp)
+    defer ontzip.corpus.archive.remove_quiet(out_cram)
+    write_container_to_file(fd, a, bm, mut cache, mut chunk_buf, cont_path)?
+    let same_ref = bm.ref_name.len() > 0 && bm.ref_name == m.ref_name && bm.needed_contigs.len() == m.needed_contigs.len()
+    if same_ref {
+        for k in 0..bm.needed_contigs.len() {
+            if bm.needed_contigs[k] != m.needed_contigs[k] {
+                same_ref = false
+                break
+            }
+        }
+    }
+    let mut_bm_ref = ""
+    let mut_ref = ""
+    if same_ref {
+        materialize_ref(fd, a, m, ref_path, threads)?
+        mut_ref = ref_path.clone()
+        mut_bm_ref = ref_path.clone()
+    } else {
+        if bm.ref_name.len() > 0 {
+            materialize_ref(fd, a, bm, bam_ref_path, threads)?
+            mut_bm_ref = bam_ref_path.clone()
+        }
+        if m.ref_name.len() > 0 {
+            materialize_ref(fd, a, m, ref_path, threads)?
+            mut_ref = ref_path.clone()
+        }
+    }
+    let dopts = ontzip.platform.api.DecodeOptions {
+        threads: if threads == 0 { 4 } else { threads },
+        ref: mut_bm_ref.clone(),
+    }
+    let dec_ok = try {
+        ontzip.platform.api.decode_file(cont_path, bam_path, dopts)?
+        true
+    } catch {
+        std.sys.IoError { .. } => fail .Invalid { reason: "decode I/O error for ${bm.path}" },
+        ontzip.codec.CodecError.Unsupported { .. } => fail .Unsupported { reason: "decode unsupported for ${bm.path}" },
+        ontzip.codec.CodecError.Invalid { reason } => fail .Invalid { reason: "decode failed for ${bm.path}: ${reason}" },
+        ontzip.codec.CodecError.Truncated => fail .Invalid { reason: "decode truncated for ${bm.path}" },
+        ontzip.codec.CodecError.TooLarge => fail .Invalid { reason: "decode too large for ${bm.path}" },
+        ontzip.codec.CodecError.ChecksumMismatch => fail .Mismatch { reason: "decode checksum mismatch for ${bm.path}" },
+        ontzip.codec.CodecError.BadMagic => fail .Invalid { reason: "decode bad magic for ${bm.path}" },
+        ontzip.codec.CodecError.BadVersion { .. } => fail .Invalid { reason: "decode bad version for ${bm.path}" },
+        ontzip.codec.CodecError.BadHeader { .. } => fail .Invalid { reason: "decode bad header for ${bm.path}" },
+        ontzip.io.UsageError { msg } => fail .Invalid { reason: "decode rejected for ${bm.path}: ${msg}" },
+    }
+    let _ = dec_ok
+    let rfd = std.sys.Fs.open(recipe_tmp, .Truncate)?
+    defer std.sys.Fs.close_quiet(move rfd)
+    std.sys.Fs.write_all(rfd, rv)?
+    let rc = ontzip.cram.recipe_rebuild_file(bam_path, mut_ref, recipe_tmp, out_cram)
+    if rc != 0 {
+        fail .Invalid { reason: "cram recipe rebuild failed for ${m.path}" }
+    }
+    let ofd = std.sys.Fs.open(out_cram, .Read)?
+    defer std.sys.Fs.close_quiet(move ofd)
+    let sh = ontzip.corpus.ffi.sha256_new()
+    let total: u64 = 0
+    let buf = std.bytes.Bytes.with_capacity(1 << 20)
+    loop {
+        buf.clear()
+        let n = std.sys.Fs.read_some(ofd, mut buf)?
+        if n == 0 {
+            break
+        }
+        let data = buf.view_of()
+        ontzip.corpus.ffi.sha256_update(sh, data)
+        total += n
+        emit(to_stdout, out_fd, data)?
+    }
+    let sha = ontzip.corpus.ffi.sha256_final(sh)
+    if !ontzip.corpus.util.eq32(sha, m.sha256) || !ontzip.corpus.util.eq32(sha, m.logical_sha256) {
+        fail .Mismatch { reason: "member sha mismatch: ${m.path}" }
+    }
+    if total != m.raw_size || total != m.logical_size {
+        fail .Mismatch { reason: "size mismatch: ${m.path}" }
+    }
+}
+
+
 // ---------- member extraction ----------
 
 fn extract_raw_full(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
@@ -765,6 +869,8 @@ pub fn extract_member(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, 
             recon.finish(out_fd, m)?
         } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_BAM_FASTQ {
             extract_bam_fastq(fd, a, mi, m, to_stdout, out_fd, threads)?
+        } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_CRAM {
+            extract_cram_recipe(fd, a, mi, m, mut cache, mut chunk_buf, to_stdout, out_fd, threads)?
         } else {
             fail .Unsupported { reason: "unknown outer recipe" }
         }

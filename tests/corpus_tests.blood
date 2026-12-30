@@ -711,3 +711,181 @@ test "corpus bam-fastq rejects malformed recipes and bad references" {
         assert !ok_noref
     }
 }
+
+test "corpus cram recipe roundtrip and verification" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let ref = read_file("tests/fixtures/cram/ref.fa")
+        let bam = read_file("tests/fixtures/cram/sample.bam")
+        let cram = read_file("tests/fixtures/cram/sample_default.cram")
+        assert ref.len() > 0 && bam.len() > 0 && cram.len() > 0
+        let ref_path = std.path.join(t.path(), "ref.fa")
+        let bam_path = std.path.join(t.path(), "sample.bam")
+        let cram_path = std.path.join(t.path(), "sample.cram")
+        assert write_file(ref_path, ref.view_of())
+        assert write_file(bam_path, bam.view_of())
+        assert write_file(cram_path, cram.view_of())
+        let spec_path = std.path.join(t.path(), "spec.tsv")
+        let spec = "${ref_path}\tref\tref.fa\t\t-\n${bam_path}\tbest\tref.fa\t\t-\n${cram_path}\tbest\tref.fa\t\t-\n"
+        assert write_file(spec_path, std.bytes.of_str(spec).view_of())
+        let arc_path = std.path.join(t.path(), "cram.ontc")
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 1024,
+            threads: 1,
+        }
+        let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 3 && st.n_refs == 1
+        assert ontzip.corpus.archive.KIND_RECIPE_CRAM == 7
+        assert ontzip.corpus.recipe.RECIPE_CRAM == 5
+        assert ontzip.corpus.archive.kind_name(7) == "cram-recipe"
+        let fd = std.sys.Fs.open(arc_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd) catch { _ => { assert false; return } }
+        let m = a.members[2]
+        assert m.kind == ontzip.corpus.archive.KIND_RECIPE_CRAM
+        assert m.outer_recipe == ontzip.corpus.recipe.RECIPE_CRAM
+        assert m.content_codec == ontzip.corpus.archive.CODEC_CHUNKS
+        assert m.chunk_ids.len() == 0
+        assert m.content_size == 0
+        assert m.recipe.len() > 8
+        assert m.recipe[0] == 1 && m.recipe[1] == 0 && m.recipe[2] == 0 && m.recipe[3] == 0
+        assert m.recipe[4] == 'C' && m.recipe[5] == 'R' && m.recipe[6] == 'R' && m.recipe[7] == '1'
+        assert m.ref_name == "ref.fa" && m.needed_contigs.len() == 2
+        let out_path = std.path.join(t.path(), "out.cram")
+        ontzip.corpus.extract.extract_member(fd, a, 2, out_path, 1) catch { _ => { assert false; return } }
+        let got = read_file(out_path)
+        assert std.bytes.eq(got.view_of(), cram.view_of())
+        let rng_path = std.path.join(t.path(), "rng.bin")
+        let rejected = try {
+            ontzip.corpus.extract.extract_range(fd, a, 2, rng_path, 0, 10)?
+            false
+        } catch {
+            ontzip.corpus.archive.CorpusError.Unsupported { .. } => true,
+            ontzip.corpus.archive.CorpusError.Invalid { .. } => false,
+            ontzip.corpus.archive.CorpusError.Mismatch { .. } => false,
+            std.sys.IoError { .. } => false,
+        }
+        assert rejected
+    }
+}
+
+test "corpus cram recipe fallback and malformed recipe rejection" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let ref = read_file("tests/fixtures/cram/ref.fa")
+        let bam = read_file("tests/fixtures/cram/sample.bam")
+        let cram = read_file("tests/fixtures/cram/sample_default.cram")
+        assert ref.len() > 0 && bam.len() > 0 && cram.len() > 0
+        let ref_path = std.path.join(t.path(), "ref.fa")
+        let bam_path = std.path.join(t.path(), "sample.bam")
+        let cram_path = std.path.join(t.path(), "sample.cram")
+        assert write_file(ref_path, ref.view_of())
+        assert write_file(bam_path, bam.view_of())
+        assert write_file(cram_path, cram.view_of())
+        let direct_rec = std.path.join(t.path(), "direct.rec")
+        assert ontzip.cram.recipe_extract_file(cram_path, direct_rec, 1) == 0
+        let direct_out = std.path.join(t.path(), "direct.out.cram")
+        assert ontzip.cram.recipe_rebuild_file(bam_path, ref_path, direct_rec, direct_out) == 0
+        let direct_got = read_file(direct_out)
+        assert std.bytes.eq(direct_got.view_of(), cram.view_of())
+        let bad_rec = std.bytes.Bytes.with_capacity(16)
+        bad_rec.push_u32_le(1)
+        bad_rec.push_str("XXXX")
+        let bad_rec_path = std.path.join(t.path(), "bad.rec")
+        assert write_file(bad_rec_path, bad_rec.view_of())
+        let bad_out = std.path.join(t.path(), "bad.out")
+        assert ontzip.cram.recipe_rebuild_file(bam_path, ref_path, bad_rec_path, bad_out) != 0
+        let short_rec = std.bytes.Bytes.with_capacity(8)
+        short_rec.push_u32_le(1)
+        short_rec.push_str("CRR1")
+        let short_rec_path = std.path.join(t.path(), "short.rec")
+        assert write_file(short_rec_path, short_rec.view_of())
+        let short_out = std.path.join(t.path(), "short.out")
+        assert ontzip.cram.recipe_rebuild_file(bam_path, ref_path, short_rec_path, short_out) != 0
+        let notcram = std.bytes.of_str("NOTACRAMDATA")
+        let notcram_path = std.path.join(t.path(), "notcram.bin")
+        assert write_file(notcram_path, notcram.view_of())
+        let notcram_rec = std.path.join(t.path(), "notcram.rec")
+        assert ontzip.cram.recipe_extract_file(notcram_path, notcram_rec, 1) != 0
+        let ref_mut = Vec.with_capacity<u8>(ref.len())
+        for b in ref {
+            ref_mut.push(b)
+        }
+        let nl: u64 = 0
+        while ref_mut[nl] != '\n' {
+            nl += 1
+        }
+        ref_mut[nl + 26] = if ref_mut[nl + 26] == 71 { 67 } else { 71 }
+        let ref_mut_path = std.path.join(t.path(), "ref_mut.fa")
+        assert write_file(ref_mut_path, ref_mut.view_of())
+        let trunc = Vec.with_capacity<u8>(100)
+        for i in 0..100 {
+            trunc.push(cram[i])
+        }
+        let trunc_path = std.path.join(t.path(), "trunc.cram")
+        assert write_file(trunc_path, trunc.view_of())
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 1024,
+            threads: 1,
+        }
+        let spec_ref_path = std.path.join(t.path(), "spec_ref.tsv")
+        let spec_ref = "${ref_mut_path}\tref\tref.fa\t\t-\n${bam_path}\tbest\tref.fa\t\t-\n${cram_path}\tbest\tref.fa\t\t-\n"
+        assert write_file(spec_ref_path, std.bytes.of_str(spec_ref).view_of())
+        let arc_ref_path = std.path.join(t.path(), "fallback_ref.ontc")
+        let st_ref = ontzip.corpus.archive.encode(arc_ref_path, spec_ref_path, opts) catch { _ => { assert false; return } }
+        assert st_ref.n_members == 3
+        let fd_ref = std.sys.Fs.open(arc_ref_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd_ref)
+        let a_ref = ontzip.corpus.archive.open_archive(fd_ref) catch { _ => { assert false; return } }
+        assert a_ref.members[2].kind == ontzip.corpus.archive.KIND_RAW
+        assert a_ref.members[2].outer_recipe == 0
+        assert a_ref.members[2].recipe.len() == 0
+        assert a_ref.members[2].chunk_ids.len() == 1
+        let out_ref = std.path.join(t.path(), "out_ref.cram")
+        ontzip.corpus.extract.extract_member(fd_ref, a_ref, 2, out_ref, 1) catch { _ => { assert false; return } }
+        let got_ref = read_file(out_ref)
+        assert std.bytes.eq(got_ref.view_of(), cram.view_of())
+        let spec_trunc_path = std.path.join(t.path(), "spec_trunc.tsv")
+        let spec_trunc = "${ref_path}\tref\tref.fa\t\t-\n${bam_path}\tbest\tref.fa\t\t-\n${trunc_path}\tbest\tref.fa\t\t-\n"
+        assert write_file(spec_trunc_path, std.bytes.of_str(spec_trunc).view_of())
+        let arc_trunc_path = std.path.join(t.path(), "fallback_trunc.ontc")
+        let st_trunc = ontzip.corpus.archive.encode(arc_trunc_path, spec_trunc_path, opts) catch { _ => { assert false; return } }
+        assert st_trunc.n_members == 3
+        let fd_trunc = std.sys.Fs.open(arc_trunc_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd_trunc)
+        let a_trunc = ontzip.corpus.archive.open_archive(fd_trunc) catch { _ => { assert false; return } }
+        assert a_trunc.members[2].kind == ontzip.corpus.archive.KIND_RAW
+        assert a_trunc.members[2].recipe.len() == 0
+        let out_trunc = std.path.join(t.path(), "out_trunc.cram")
+        ontzip.corpus.extract.extract_member(fd_trunc, a_trunc, 2, out_trunc, 1) catch { _ => { assert false; return } }
+        let got_trunc = read_file(out_trunc)
+        assert std.bytes.eq(got_trunc.view_of(), trunc.view_of())
+        let spec_order_path = std.path.join(t.path(), "spec_order.tsv")
+        let spec_order = "${ref_path}\tref\tref.fa\t\t-\n${cram_path}\tbest\tref.fa\t\t-\n${bam_path}\tbest\tref.fa\t\t-\n"
+        assert write_file(spec_order_path, std.bytes.of_str(spec_order).view_of())
+        let arc_order_path = std.path.join(t.path(), "fallback_order.ontc")
+        let st_order = ontzip.corpus.archive.encode(arc_order_path, spec_order_path, opts) catch { _ => { assert false; return } }
+        assert st_order.n_members == 3
+        let fd_order = std.sys.Fs.open(arc_order_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd_order)
+        let a_order = ontzip.corpus.archive.open_archive(fd_order) catch { _ => { assert false; return } }
+        assert a_order.members[1].kind == ontzip.corpus.archive.KIND_RAW
+        assert a_order.members[1].recipe.len() == 0
+        let out_order = std.path.join(t.path(), "out_order.cram")
+        ontzip.corpus.extract.extract_member(fd_order, a_order, 1, out_order, 1) catch { _ => { assert false; return } }
+        let got_order = read_file(out_order)
+        assert std.bytes.eq(got_order.view_of(), cram.view_of())
+    }
+}

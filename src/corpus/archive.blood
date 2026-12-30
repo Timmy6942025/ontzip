@@ -19,6 +19,7 @@ pub const KIND_ONTZ: u8 = 3
 pub const KIND_REF: u8 = 4
 pub const KIND_RECIPE_FASTA: u8 = 5
 pub const KIND_RECIPE_BAM_FASTQ: u8 = 6
+pub const KIND_RECIPE_CRAM: u8 = 7
 
 pub const CODEC_CHUNKS: u8 = 0
 pub const CODEC_ONTZ: u8 = 1
@@ -694,6 +695,70 @@ pub fn detect_best_mode(path: str, model: str) -> (str, str) needs { std.sys.Fs 
     }
 }
 
+pub struct CramRecipeHit {
+    pub recipe: Vec<u8>
+    pub needed_contigs: Vec<str>
+}
+
+fn try_cram_recipe(spec: Vec<SpecEntry>, members: Vec<Member>, idx: u64, cram_path: str, cram_ref_name: str, orig_sha: [u8; 32], orig_size: u64) -> Option<CramRecipeHit> needs { std.sys.Fs, std.sys.Stdio, ontzip.cram.CramC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+    let recipe_tmp = tmp_path("cramrec", idx)
+    let rebuilt_tmp = tmp_path("cramreb", idx)
+    defer remove_quiet(recipe_tmp)
+    defer remove_quiet(rebuilt_tmp)
+    let mut_hit = false
+    let mut_recipe = Vec.new<u8>()
+    let mut_contigs = Vec.new<str>()
+    for j in 0..members.len() {
+        if mut_hit {
+            break
+        }
+        if j >= idx {
+            break
+        }
+        let bm = members[j]
+        if bm.kind != KIND_ONTZ || bm.content_codec != CODEC_ONTZ || bm.outer_recipe != ontzip.corpus.recipe.RECIPE_BGZF {
+            continue
+        }
+        if bm.codec_name != "bam2" && bm.codec_name != "bam" {
+            continue
+        }
+        remove_quiet(recipe_tmp)
+        remove_quiet(rebuilt_tmp)
+        let rc = ontzip.cram.recipe_extract_file(cram_path, recipe_tmp, j.to_u32())
+        if rc != 0 {
+            continue
+        }
+        let bam_path = spec[j].path
+        let ref_name = if cram_ref_name.len() > 0 && cram_ref_name != "-" {
+            cram_ref_name
+        } else {
+            bm.ref_name
+        }
+        let ref_path = find_ref_path(spec, ref_name)
+        if ref_path.len() == 0 {
+            continue
+        }
+        let rc2 = ontzip.cram.recipe_rebuild_file(bam_path, ref_path, recipe_tmp, rebuilt_tmp)
+        if rc2 != 0 {
+            continue
+        }
+        let (rsha, rsize) = ontzip.corpus.util.hash_file(rebuilt_tmp)?
+        if rsize != orig_size || !ontzip.corpus.util.eq32(rsha, orig_sha) {
+            continue
+        }
+        mut_recipe = std.sys.Fs.read(recipe_tmp)?
+        for cn in bm.needed_contigs {
+            mut_contigs.push(cn.clone())
+        }
+        mut_hit = true
+        std.sys.Stdio.eprintln("cram-recipe: ${cram_path} matches member ${j} (${bm.path}) recipe_bytes=${mut_recipe.len()}")
+    }
+    if !mut_hit {
+        return .None
+    }
+    .Some(CramRecipeHit { recipe: mut_recipe, needed_contigs: mut_contigs })
+}
+
 // ---------- encode ----------
 
 pub struct EncodeStats {
@@ -1218,6 +1283,7 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
         let m = mut_m
         let mut_mode = e.mode.clone()
         let mut_codec = e.codec.clone()
+        let mut_is_best = mut_mode == "best"
         if mut_mode == "best" {
             let (bm, bc) = detect_best_mode(e.path, e.model)?
             mut_mode = bm
@@ -1229,8 +1295,25 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
             let data = std.sys.Fs.read(e.path)?
             let dv = data.view_of()
             let orig_sha = ontzip.corpus.ffi.sha256(dv)
+            let mut_done = false
+            if mut_is_best && mut_mode == "raw" && dv.len() >= 4 && dv[0] == 67 && dv[1] == 82 && dv[2] == 65 && dv[3] == 77 {
+                let hit_opt = try_cram_recipe(spec, members, idx, e.path, e.ref_name, orig_sha, dv.len())?
+                if hit_opt is .Some(hit) {
+                    m.kind = KIND_RECIPE_CRAM
+                    m.outer_recipe = ontzip.corpus.recipe.RECIPE_CRAM
+                    m.recipe = hit.recipe
+                    m.sha256 = orig_sha
+                    m.chunk_sha256 = orig_sha
+                    m.logical_sha256 = orig_sha
+                    m.raw_size = dv.len()
+                    m.content_size = 0
+                    m.logical_size = dv.len()
+                    m.needed_contigs = hit.needed_contigs
+                    mut_done = true
+                }
+            }
             let mut_fasta = false
-            if ontzip.corpus.recipe.is_fasta(dv) {
+            if !mut_done && ontzip.corpus.recipe.is_fasta(dv) {
                 if ontzip.corpus.recipe.parse_fasta_recipe(dv) is .Some(fp) {
                     let trailing_off = fp.trailing_off
                     let recipe = fp.recipe
@@ -1247,7 +1330,7 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
                     mut_fasta = true
                 }
             }
-            if !mut_fasta {
+            if !mut_done && !mut_fasta {
                 feed_bytes(mut store, fd, dv, mut m.chunk_ids)?
                 m.sha256 = orig_sha
                 m.chunk_sha256 = orig_sha
@@ -1814,6 +1897,8 @@ pub fn kind_name(k: u8) -> str {
         "fasta"
     } else if k == KIND_RECIPE_BAM_FASTQ {
         "bam-fastq"
+    } else if k == KIND_RECIPE_CRAM {
+        "cram-recipe"
     } else {
         "?"
     }

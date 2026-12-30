@@ -1,17 +1,22 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-30, Wave 6 H2d final verification on integrated
-main `f4d7613`: Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood
-v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1; `build/ontzip` 11,515,395 B sha256
-`1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`; `blood check` ok,
-`blood lint` 0 findings, `blood test --timeout 120` 274/274, `selftest` 34/34, legacy
-conformance 49/49 (15 legacy, 34 current), conformance 125/125 entries fresh on `1378263d…`,
-red-team 0 serious fresh on `1378263d…`).
+Status: final implementation reference (2026-12-30, main `13f6794` + Wave 7C ONTC
+cross-member CRAM recipe `CRR1`: Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC
+v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 + Wave 6 H2d final
+verification + Wave 7C ONTC CRAM recipe; `build/ontzip` 11,583,107 B sha256 `3eba740b…`,
+`build/ontzip-linux` 11,681,008 B sha256 `d3791f60…`; `blood check` ok, `blood lint` 0
+findings (1 advice), `blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance
+49/49 (15 legacy, 34 current); full 16-member ONTC archive with the CRAM recipe 1,610,350,362 B
+`0591251f…` = -114,160,752 B / -6.620% vs ONTC v2 1,724,511,114 B `678a5f92…`, verify OK
+16/16. Previous build (Wave 6 H2d on `f4d7613` = Wave 6 + Wave 7A: `build/ontzip` 11,515,395 B
+sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`) had conformance
+125/125 entries and red-team 0 serious fresh on `1378263d…`; not re-run for Wave 7C).
 Current codecs: FQZ10 (`--codec fastq-nn`, FQZ9 magic), BAMZ v5 (`--codec bam2`), VCF4
-(`--codec vcf`), ONTC v2 corpus layer + Wave 7A `bam-fastq`/BFQ1 joint recipe;
-FQZ9/BAMZ v4/VCF3 payloads are historical/legacy decode-only. Historical builds: Blood v0.0.26
-upgrade on `88c67fb` (`build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux`
-11,528,344 B sha256 `a0bd169e…`, `blood test` 272/272); Wave 6B+6C integrated on `a88e33e`
+(`--codec vcf`), ONTC v2 corpus layer + Wave 7A `bam-fastq`/BFQ1 joint recipe + Wave 7C
+`cram-recipe`/CRR1 cross-member recipe; FQZ9/BAMZ v4/VCF3 payloads are historical/legacy
+decode-only. Historical builds: Blood v0.0.26 upgrade on `88c67fb` (`build/ontzip` 11,482,227 B
+sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`, `blood test`
+272/272); Wave 6B+6C integrated on `a88e33e`
 (`build/ontzip` 11,547,859 B sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256
 `0ef2c2fe…`, `blood test` 271/271, legacy 49/49); Wave 6B isolated on `718cb91` + BAMZ v5
 (`build/ontzip` 11,382,147 B sha256 `8aea0691…`, `build/ontzip-linux` 11,465,488 B sha256
@@ -1884,3 +1889,17 @@ manifest and decodes byte-exact at 1T/4T; v5 model length remains 1,134,384 B.
   219,998,610 B (BAMZ v5 92,390,658 B + xz -9e 127,607,952 B); pre-Wave-7A readers fail
   cleanly (`unknown outer recipe`, exit 1). `tests/corpus_tests.blood` now 12 tests; full
   suite 274/274.
+- **Wave 7C cross-member CRAM recipe (`CRR1`)**: ONTC member kind 7 (`KIND_RECIPE_CRAM`,
+  `kind_name(7) = "cram-recipe"`) / outer recipe 5 (`RECIPE_CRAM`), resolving the Wave 7A
+  kind 6 / recipe 4 collision. `src/cram/cram_native.c` adds `cram_recipe_extract_file` and
+  `cram_recipe_rebuild_file` (C rebuild via `encode_slice_records` + vendored htscodecs 1.6.7
+  rANS in `third_party/htscodecs/` + libdeflate 1.27 gzip levels 1/6); `src/corpus/archive.blood`
+  adds `try_cram_recipe` and a `best`-mode CRAM hook (probe earlier ONTZ `bam2`/`bam`
+  BGZF-recipe members, rebuild, compare SHA-256/size, else raw fallback);
+  `src/corpus/extract.blood` adds `extract_cram_recipe` + dispatch (decode referenced BAM2
+  member, reuse ref when shared, rebuild CRAM, stream while hashing, verify SHA-256/sizes;
+  `corpus range` rejects it). Full 16-member archive 1,610,350,362 B (`0591251f...`) vs ONTC v2
+  1,724,511,114 B (`678a5f92...`) = -114,160,752 B (-6.620%; recipe-attributable -110,500,616 B,
+  -6.408%); recipe 465,311 B (0.422% of the 110,193,369 B CRAM); verify OK 16/16; old readers
+  fail cleanly (`unknown outer recipe`, exit 1); `tests/corpus_tests.blood` now 14 tests; full
+  suite 276/276.

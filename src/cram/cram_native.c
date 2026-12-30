@@ -4259,3 +4259,496 @@ int cram_selftest(const char *bam_path, const char *ref_path, const char *tmp_cr
     if (cram_decode_file(tmp_cram, ref_path, tmp_sam, 0) < 0) return -1;
     return 0;
 }
+
+/* ================================================================== */
+/* ONTC cross-member CRAM recipe (CRR1): extract + rebuild            */
+/* ================================================================== */
+#include <libdeflate.h>
+#include "rANS_static4x16.h"
+
+typedef struct { uint8_t *p; size_t len; } CRBlob;
+
+static int cr_put_u32(FILE *f, uint32_t v) {
+    uint8_t b[4] = { (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24) };
+    return fwrite(b, 1, 4, f) == 4 ? 0 : -1;
+}
+
+static int cr_put_blob(FILE *f, const uint8_t *p, size_t n) {
+    if (n > 0xffffffffu) return -1;
+    if (cr_put_u32(f, (uint32_t)n) < 0) return -1;
+    if (n && fwrite(p, 1, n, f) != n) return -1;
+    return 0;
+}
+
+static int cr_put_byte(FILE *f, uint8_t v) {
+    return fwrite(&v, 1, 1, f) == 1 ? 0 : -1;
+}
+
+static int cr_parse_container_hdr(const uint8_t *buf, size_t len, size_t pos,
+                                  size_t *data_start, size_t *data_end,
+                                  int32_t *nrec_out, int32_t *nblocks_out) {
+    if (pos + 4 > len) return -1;
+    int32_t clen = (int32_t)rd_u32le(buf + pos);
+    if (clen < 0) return -1;
+    const uint8_t *p = buf + pos + 4;
+    const uint8_t *end = buf + len;
+    int32_t ref_id, ref_start, ref_span, nrec, nblocks, nlandmarks;
+    int64_t rec_ctr, nbases;
+    if (itf8_get(&p, end, &ref_id) < 0) return -1;
+    if (itf8_get(&p, end, &ref_start) < 0) return -1;
+    if (itf8_get(&p, end, &ref_span) < 0) return -1;
+    if (itf8_get(&p, end, &nrec) < 0) return -1;
+    if (ltf8_get(&p, end, &rec_ctr) < 0) return -1;
+    if (ltf8_get(&p, end, &nbases) < 0) return -1;
+    if (itf8_get(&p, end, &nblocks) < 0) return -1;
+    if (itf8_get(&p, end, &nlandmarks) < 0) return -1;
+    if (nlandmarks < 0 || nblocks < 0 || nrec < 0) return -1;
+    for (int32_t i = 0; i < nlandmarks; i++) {
+        int32_t lm;
+        if (itf8_get(&p, end, &lm) < 0) return -1;
+    }
+    if (p + 4 > end) return -1;
+    p += 4;
+    size_t ds = (size_t)(p - buf);
+    size_t de = ds + (size_t)clen;
+    if (de > len) return -1;
+    *data_start = ds;
+    *data_end = de;
+    *nrec_out = nrec;
+    *nblocks_out = nblocks;
+    return 0;
+}
+
+/* Extract a CRR1 recipe from a CRAM v3 file.  The recipe file starts with a
+ * 4-byte LE BAM member index used by ONTC recipe-cram members. */
+int cram_recipe_extract_file(const char *cram_path, const char *recipe_path, uint32_t bam_member_index) {
+    FILE *in = fopen(cram_path, "rb");
+    if (!in) return -1;
+    if (fseek(in, 0, SEEK_END) != 0) { fclose(in); return -1; }
+    long fsz_l = ftell(in);
+    if (fsz_l < 26 || fseek(in, 0, SEEK_SET) != 0) { fclose(in); return -1; }
+    size_t fsz = (size_t)fsz_l;
+    uint8_t *buf = (uint8_t *)malloc(fsz ? fsz : 1);
+    if (!buf) { fclose(in); return -1; }
+    if (fread(buf, 1, fsz, in) != fsz) { free(buf); fclose(in); return -1; }
+    fclose(in);
+    if (memcmp(buf, "CRAM", 4) != 0) { free(buf); return -1; }
+
+    int rc = -1;
+    FILE *out = NULL;
+    struct libdeflate_compressor *c1 = NULL, *c6 = NULL;
+    int32_t *ext_cid = NULL;
+    uint8_t *ext_method = NULL;
+    const uint8_t **ext_payload = NULL;
+    size_t *ext_cs = NULL;
+    uint8_t *raw = NULL;
+    uint8_t *tmp = NULL;
+    size_t raw_cap = 0, tmp_cap = 0;
+
+    out = fopen(recipe_path, "wb");
+    if (!out) goto done;
+    if (cr_put_u32(out, bam_member_index) < 0) goto done;
+    if (fwrite("CRR1", 1, 4, out) != 4) goto done;
+    if (cr_put_blob(out, buf, 26) < 0) goto done;
+
+    size_t pos = 26;
+    size_t ds = 0, de = 0;
+    int32_t nrec = 0, nblocks = 0;
+    if (pos + 5 <= fsz && (int32_t)rd_u32le(buf + pos) == 15 && buf[pos + 4] == 0xff) goto done;
+    if (cr_parse_container_hdr(buf, fsz, pos, &ds, &de, &nrec, &nblocks) < 0) goto done;
+    if (cr_put_blob(out, buf + pos, de - pos) < 0) goto done;
+    pos = de;
+
+    long ncont_pos = ftell(out);
+    if (ncont_pos < 0 || cr_put_u32(out, 0) < 0) goto done;
+    uint32_t ncont = 0;
+
+    c1 = libdeflate_alloc_compressor(1);
+    c6 = libdeflate_alloc_compressor(6);
+    if (!c1 || !c6) goto done;
+
+    for (;;) {
+        if (pos + 4 > fsz) goto done;
+        int32_t clen = (int32_t)rd_u32le(buf + pos);
+        if (pos + 5 <= fsz && clen == 15 && buf[pos + 4] == 0xff) {
+            if (pos + 38 > fsz) goto done;
+            if (cr_put_blob(out, buf + pos, 38) < 0) goto done;
+            pos += 38;
+            break;
+        }
+        size_t cstart = pos;
+        if (cr_parse_container_hdr(buf, fsz, cstart, &ds, &de, &nrec, &nblocks) < 0) goto done;
+        size_t ext_cap = nblocks > 0 ? (size_t)nblocks : 1;
+        ext_cid = (int32_t *)malloc(sizeof(int32_t) * ext_cap);
+        ext_method = (uint8_t *)malloc(ext_cap);
+        ext_payload = (const uint8_t **)malloc(sizeof(uint8_t *) * ext_cap);
+        ext_cs = (size_t *)malloc(sizeof(size_t) * ext_cap);
+        if (!ext_cid || !ext_method || !ext_payload || !ext_cs) goto done;
+
+        size_t comp_off = 0, comp_len = 0, slice_off = 0, slice_len = 0, core_off = 0, core_len = 0;
+        int have_comp = 0, have_slice = 0, have_core = 0;
+        size_t n_ext = 0;
+        size_t q = ds;
+        for (int32_t bi = 0; bi < nblocks; bi++) {
+            size_t hstart = q;
+            if (q + 2 > de) goto done;
+            uint8_t method = buf[q], ctype = buf[q + 1];
+            q += 2;
+            const uint8_t *hp = buf + q;
+            const uint8_t *hend = buf + de;
+            int32_t cid, cs, us;
+            if (itf8_get(&hp, hend, &cid) < 0) goto done;
+            if (itf8_get(&hp, hend, &cs) < 0) goto done;
+            if (itf8_get(&hp, hend, &us) < 0) goto done;
+            if (cs < 0 || us < 0) goto done;
+            size_t payload_off = (size_t)(hp - buf);
+            if (payload_off + (size_t)cs + 4 > de) goto done;
+            size_t blen = payload_off + (size_t)cs + 4 - hstart;
+            if (ctype == 1) {
+                if (have_comp) goto done;
+                comp_off = hstart; comp_len = blen; have_comp = 1;
+            } else if (ctype == 2) {
+                if (have_slice) goto done;
+                slice_off = hstart; slice_len = blen; have_slice = 1;
+            } else if (ctype == 5) {
+                if (have_core) goto done;
+                core_off = hstart; core_len = blen; have_core = 1;
+            } else if (ctype == 4) {
+                if (n_ext >= ext_cap) goto done;
+                ext_cid[n_ext] = cid;
+                ext_method[n_ext] = method;
+                ext_payload[n_ext] = buf + payload_off;
+                ext_cs[n_ext] = (size_t)cs;
+                n_ext++;
+            } else {
+                goto done;
+            }
+            q = payload_off + (size_t)cs + 4;
+        }
+        if (q != de || !have_comp || !have_slice || !have_core) goto done;
+        if (cr_put_u32(out, (uint32_t)nrec) < 0) goto done;
+        if (cr_put_blob(out, buf + cstart, ds - cstart) < 0) goto done;
+        if (cr_put_blob(out, buf + comp_off, comp_len) < 0) goto done;
+        if (cr_put_blob(out, buf + slice_off, slice_len) < 0) goto done;
+        if (cr_put_blob(out, buf + core_off, core_len) < 0) goto done;
+        if (cr_put_u32(out, (uint32_t)n_ext) < 0) goto done;
+        for (size_t i = 0; i < n_ext; i++) {
+            if (cr_put_u32(out, (uint32_t)ext_cid[i]) < 0) goto done;
+            uint8_t method = ext_method[i];
+            const uint8_t *payload = ext_payload[i];
+            size_t cs = ext_cs[i];
+            if (method == 0) {
+                if (cr_put_byte(out, 0) < 0) goto done;
+            } else if (method == 1) {
+                int64_t need = cram_gzip_decompress(payload, cs, NULL, 0);
+                if (need < 0) need = -need;
+                if (need < 0 || need > 0x7fffffffl) goto done;
+                if ((size_t)need > raw_cap) {
+                    uint8_t *nr = (uint8_t *)realloc(raw, (size_t)need ? (size_t)need : 1);
+                    if (!nr) goto done;
+                    raw = nr; raw_cap = (size_t)need;
+                }
+                if (cram_gzip_decompress(payload, cs, raw, raw_cap) != need) goto done;
+                size_t need_tmp = libdeflate_gzip_compress_bound(c1, (size_t)need);
+                if (need_tmp > tmp_cap) {
+                    uint8_t *nt = (uint8_t *)realloc(tmp, need_tmp ? need_tmp : 1);
+                    if (!nt) goto done;
+                    tmp = nt; tmp_cap = need_tmp;
+                }
+                size_t got1 = libdeflate_gzip_compress(c1, raw, (size_t)need, tmp, tmp_cap);
+                uint8_t kind = 0;
+                if (got1 == cs && memcmp(tmp, payload, cs) == 0) {
+                    kind = 1;
+                } else {
+                    size_t got6 = libdeflate_gzip_compress(c6, raw, (size_t)need, tmp, tmp_cap);
+                    if (got6 == cs && memcmp(tmp, payload, cs) == 0) {
+                        kind = 2;
+                    } else {
+                        goto done;
+                    }
+                }
+                if (cr_put_byte(out, kind) < 0) goto done;
+            } else if (method == 5) {
+                if (cs < 1) goto done;
+                if (cr_put_byte(out, 3) < 0) goto done;
+                if (cr_put_byte(out, payload[0]) < 0) goto done;
+            } else {
+                goto done;
+            }
+        }
+        free(ext_cid); ext_cid = NULL;
+        free(ext_method); ext_method = NULL;
+        free(ext_payload); ext_payload = NULL;
+        free(ext_cs); ext_cs = NULL;
+        ncont++;
+        pos = de;
+    }
+    if (pos != fsz) goto done;
+    if (fseek(out, ncont_pos, SEEK_SET) != 0) goto done;
+    if (cr_put_u32(out, ncont) < 0) goto done;
+    if (fseek(out, 0, SEEK_END) != 0) goto done;
+    if (fclose(out) != 0) { out = NULL; goto done; }
+    out = NULL;
+    rc = 0;
+
+done:
+    if (out) fclose(out);
+    free(ext_cid);
+    free(ext_method);
+    free(ext_payload);
+    free(ext_cs);
+    free(raw);
+    free(tmp);
+    if (c1) libdeflate_free_compressor(c1);
+    if (c6) libdeflate_free_compressor(c6);
+    free(buf);
+    return rc;
+}
+
+
+typedef struct { uint8_t *p; size_t len; } RBlob;
+
+static int rb_u32(FILE *f, uint32_t *v) {
+    uint8_t b[4];
+    if (fread(b, 1, 4, f) != 4) return -1;
+    *v = (uint32_t)b[0] | ((uint32_t)b[1]<<8) | ((uint32_t)b[2]<<16) | ((uint32_t)b[3]<<24);
+    return 0;
+}
+static int rb_blob(FILE *f, RBlob *b) {
+    uint32_t n;
+    if (rb_u32(f, &n)) return -1;
+    b->len = n;
+    b->p = (uint8_t *)malloc(n ? n : 1);
+    if (!b->p) return -1;
+    if (n && fread(b->p, 1, n, f) != n) return -1;
+    return 0;
+}
+static void rb_free(RBlob *b) { free(b->p); b->p = NULL; b->len = 0; }
+
+/* Parse a stored raw CRAM block (method,type,cid,cs,us + payload + crc). */
+static int rb_parse_block(const uint8_t *p, size_t len, int *method, int *type, int *cid,
+                          const uint8_t **payload, size_t *cs, size_t *us) {
+    if (len < 2) return -1;
+    const uint8_t *end = p + len;
+    *method = p[0]; *type = p[1]; p += 2;
+    int32_t v;
+    if (itf8_get(&p, end, &v) < 0) return -1; *cid = v;
+    if (itf8_get(&p, end, &v) < 0) return -1; *cs = (size_t)v;
+    if (itf8_get(&p, end, &v) < 0) return -1; *us = (size_t)v;
+    if (p + *cs + 4 > end) return -1;
+    *payload = p;
+    return 0;
+}
+
+static int ch_ds_cid(CompHdr *h, int ds, int *cid1, int *cid2) {
+    *cid1 = *cid2 = -1;
+    Codec *c = h->codecs[ds];
+    if (!c) return -1;
+    if (c->type == 1) { *cid1 = c->u.ext.content_id; return 0; }
+    if (c->type == 5) { *cid1 = c->u.bas.content_id; return 0; }
+    if (c->type == 4) {
+        if (c->u.bal.len_codec && c->u.bal.len_codec->type == 1) *cid1 = c->u.bal.len_codec->u.ext.content_id;
+        if (c->u.bal.val_codec && c->u.bal.val_codec->type == 1) *cid2 = c->u.bal.val_codec->u.ext.content_id;
+        return 0;
+    }
+    return -1;
+}
+
+static int ch_tag_cid(CompHdr *h, uint32_t key, int *cid) {
+    *cid = -1;
+    for (int i = 0; i < h->n_tag_codecs; i++) {
+        if (h->tag_codecs[i].key != key) continue;
+        Codec *c = h->tag_codecs[i].codec;
+        if (!c) return -1;
+        if (c->type == 5) { *cid = c->u.bas.content_id; return 0; }
+        if (c->type == 4) {
+            if (c->u.bal.val_codec && c->u.bal.val_codec->type == 1) { *cid = c->u.bal.val_codec->u.ext.content_id; return 0; }
+            if (c->u.bal.len_codec && c->u.bal.len_codec->type == 1) { *cid = c->u.bal.len_codec->u.ext.content_id; return 0; }
+        }
+        return 0;
+    }
+    return -1;
+}
+
+/* Find series payload for a content id. */
+static int rb_find_payload(int cid, SliceData *sd, CompHdr *h, const uint8_t **out, size_t *outlen) {
+    for (int ds = 0; ds < DS_MAX; ds++) {
+        if (ds == DS_BB_LEN || ds == DS_BB_VAL) continue;
+        int c1, c2;
+        if (ch_ds_cid(h, ds, &c1, &c2) < 0) continue;
+        if (ds == DS_BB) {
+            if (cid == c1 && c1 >= 0) { *out = sd->bs[DS_BB_LEN].data; *outlen = sd->bs[DS_BB_LEN].len; return 0; }
+            if (cid == c2 && c2 >= 0) { *out = sd->bs[DS_BB_VAL].data; *outlen = sd->bs[DS_BB_VAL].len; return 0; }
+            continue;
+        }
+        if (cid == c1 && c1 >= 0) {
+            if (ds_is_int(ds)) { *out = sd->is[ds].buf.data; *outlen = sd->is[ds].buf.len; }
+            else { *out = sd->bs[ds].data; *outlen = sd->bs[ds].len; }
+            return 0;
+        }
+    }
+    for (int ti = 0; ti < sd->ntags; ti++) {
+        TagBlock *tb = &sd->tags[ti];
+        uint32_t key = ((uint32_t)tb->key[0] << 16) | ((uint32_t)tb->key[1] << 8) | (uint32_t)tb->key[2];
+        int tcid = -1;
+        if (ch_tag_cid(h, key, &tcid) < 0) continue;
+        if (cid == tcid) { *out = tb->data.data; *outlen = tb->data.len; return 0; }
+    }
+    return -1;
+}
+
+static int rb_write_ext_block(FILE *out, int cid, uint8_t kind, uint8_t ob,
+                              const uint8_t *payload, size_t len,
+                              struct libdeflate_compressor *c1,
+                              struct libdeflate_compressor *c6) {
+    OutBlock b;
+    memset(&b, 0, sizeof(b));
+    buf_init(&b.data); buf_init(&b.comp);
+    if (buf_put(&b.data, payload, len) < 0) return -1;
+    b.content_id = cid;
+    b.content_type = 4;
+    if (kind == 0) {
+        b.method = CRAM_METHOD_RAW;
+        if (buf_put(&b.comp, payload, len) < 0) return -1;
+    } else if (kind == 1 || kind == 2) {
+        size_t cap = len * 1.1 + 1024;
+        uint8_t *tmp = (uint8_t *)malloc(cap);
+        if (!tmp) return -1;
+        size_t got = libdeflate_gzip_compress(kind == 1 ? c1 : c6, payload, len, tmp, cap);
+        if (!got) { free(tmp); return -1; }
+        b.method = CRAM_METHOD_GZIP;
+        int rc = buf_put(&b.comp, tmp, got);
+        free(tmp);
+        if (rc < 0) return -1;
+    } else {
+        int m = (int)(ob & (RANS_ORDER_PACK | RANS_ORDER_RLE | RANS_ORDER_STRIPE | 1));
+        unsigned int osz = 0;
+        unsigned char *c = rans_compress_to_4x16((unsigned char *)payload, (unsigned int)len, NULL, &osz, m | RANS_ORDER_SIMD_AUTO);
+        if (!c) return -1;
+        b.method = CRAM_METHOD_RANS_Nx16;
+        int rc = buf_put(&b.comp, c, osz);
+        free(c);
+        if (rc < 0) return -1;
+    }
+    int rc = write_block(out, &b);
+    outblock_free(&b);
+    return rc;
+}
+
+int cram_recipe_rebuild_file(const char *bam_path, const char *ref_path, const char *recipe_path, const char *out_path) {
+    FILE *rf = fopen(recipe_path, "rb");
+    if (!rf) { fprintf(stderr, "rebuild: cannot open recipe\n"); return -1; }
+    uint8_t idx4[4];
+    if (fread(idx4, 1, 4, rf) != 4) { fprintf(stderr, "rebuild: short recipe\n"); fclose(rf); return -1; }
+    char magic[4];
+    if (fread(magic, 1, 4, rf) != 4 || memcmp(magic, "CRR1", 4) != 0) { fprintf(stderr, "rebuild: bad recipe magic\n"); fclose(rf); return -1; }
+    RBlob filedef, hdr_cont, eof;
+    if (rb_blob(rf, &filedef) < 0) return -1;
+    if (rb_blob(rf, &hdr_cont) < 0) return -1;
+    uint32_t ncont = 0;
+    if (rb_u32(rf, &ncont) < 0) return -1;
+
+    BamReader br;
+    if (bam_open(&br, bam_path) < 0) { fprintf(stderr, "rebuild: cannot open BAM\n"); return -1; }
+    char **rg_ids = NULL; int n_rg = 0;
+    parse_rg_ids(br.text, br.text_len, &rg_ids, &n_rg);
+    RefDB refdb;
+    if (refdb_open(&refdb, ref_path) < 0) { fprintf(stderr, "rebuild: cannot open ref\n"); return -1; }
+    const uint8_t *ref = NULL; size_t ref_len = 0;
+
+    struct libdeflate_compressor *c1 = libdeflate_alloc_compressor(1);
+    struct libdeflate_compressor *c6 = libdeflate_alloc_compressor(6);
+
+    FILE *out = fopen(out_path, "wb");
+    if (!out) { fprintf(stderr, "rebuild: cannot open output\n"); return -1; }
+    if (fwrite(filedef.p, 1, filedef.len, out) != filedef.len) return -1;
+    rb_free(&filedef);
+    if (fwrite(hdr_cont.p, 1, hdr_cont.len, out) != hdr_cont.len) return -1;
+    rb_free(&hdr_cont);
+
+    for (uint32_t ci = 0; ci < ncont; ci++) {
+        uint32_t nrec = 0;
+        if (rb_u32(rf, &nrec) < 0) return -1;
+        RBlob chdr, comp_blk, slice_blk, core_blk;
+        if (rb_blob(rf, &chdr) < 0 || rb_blob(rf, &comp_blk) < 0 || rb_blob(rf, &slice_blk) < 0 || rb_blob(rf, &core_blk) < 0) return -1;
+        uint32_t next = 0;
+        if (rb_u32(rf, &next) < 0) return -1;
+        int *cids = (int *)malloc(sizeof(int) * (next ? next : 1));
+        uint8_t *kinds = (uint8_t *)malloc(next ? next : 1);
+        uint8_t *obs = (uint8_t *)malloc(next ? next : 1);
+        for (uint32_t i = 0; i < next; i++) {
+            uint32_t cid; uint8_t kind;
+            if (rb_u32(rf, &cid) < 0) return -1;
+            if (fread(&kind, 1, 1, rf) != 1) return -1;
+            cids[i] = (int)cid; kinds[i] = kind; obs[i] = 0;
+            if (kind == 3) { if (fread(&obs[i], 1, 1, rf) != 1) return -1; }
+        }
+        /* Read BAM records for this slice. */
+        BamRec *recs = (BamRec *)calloc(nrec ? nrec : 1, sizeof(BamRec));
+        int64_t min_start = INT64_MAX;
+        for (uint32_t i = 0; i < nrec; i++) {
+            int rc = bam_read_record(&br, &recs[i]);
+            if (rc <= 0) { fprintf(stderr, "rebuild: BAM short read at container %u rec %u\n", ci, i); return -1; }
+            if (recs[i].refID >= 0) {
+                int64_t s = (int64_t)recs[i].pos + 1;
+                if (s < min_start) min_start = s;
+            }
+        }
+        int32_t slice_start = (min_start == INT64_MAX) ? 1 : (int32_t)min_start;
+        int sref = -1;
+        for (uint32_t i = 0; i < nrec; i++) { if (recs[i].refID >= 0) { sref = recs[i].refID; break; } }
+        ref = NULL; ref_len = 0;
+        if (sref >= 0) {
+            if (sref >= br.n_ref) { fprintf(stderr, "rebuild: bad refID %d c%u\n", sref, ci); return -1; }
+            int ridx = refdb_find(&refdb, br.refs[sref].name);
+            if (ridx < 0) { fprintf(stderr, "rebuild: ref %s not found c%u\n", br.refs[sref].name, ci); return -1; }
+            if (refdb_load(&refdb, ridx) < 0) { fprintf(stderr, "rebuild: cannot load ref %s c%u\n", br.refs[sref].name, ci); return -1; }
+            ref = refdb.contigs[ridx].seq; ref_len = refdb.contigs[ridx].seq_len;
+        }
+        /* Parse stored compression header payload. */
+        int m, t, cid0; const uint8_t *ch_payload = NULL; size_t ch_cs = 0, ch_us = 0;
+        if (rb_parse_block(comp_blk.p, comp_blk.len, &m, &t, &cid0, &ch_payload, &ch_cs, &ch_us) < 0) { fprintf(stderr, "rebuild: bad comp block\n"); return -1; }
+        CompHdr h;
+        if (parse_compression_header(ch_payload, ch_us, &h) < 0) { fprintf(stderr, "rebuild: comp header parse failed c%u\n", ci); return -1; }
+        SliceData sd;
+        slice_data_init(&sd);
+        if (encode_slice_records(&sd, recs, (int)nrec, 0, ref, ref_len, slice_start, rg_ids, n_rg) < 0) { fprintf(stderr, "rebuild: slice encode failed c%u\n", ci); return -1; }
+        for (uint32_t i = 0; i < nrec; i++) bamrec_free(&recs[i]);
+        free(recs);
+
+        /* Write container header, then header blocks + core block. */
+        if (fwrite(chdr.p, 1, chdr.len, out) != chdr.len) return -1;
+        if (fwrite(comp_blk.p, 1, comp_blk.len, out) != comp_blk.len) return -1;
+        if (fwrite(slice_blk.p, 1, slice_blk.len, out) != slice_blk.len) return -1;
+        if (fwrite(core_blk.p, 1, core_blk.len, out) != core_blk.len) return -1;
+        size_t data_written = comp_blk.len + slice_blk.len + core_blk.len;
+        for (uint32_t i = 0; i < next; i++) {
+            const uint8_t *payload = NULL; size_t plen = 0;
+            if (rb_find_payload(cids[i], &sd, &h, &payload, &plen) < 0) {
+                fprintf(stderr, "rebuild: no series for c%u cid=%d\n", ci, cids[i]);
+                return -1;
+            }
+            long before = ftell(out);
+            if (rb_write_ext_block(out, cids[i], kinds[i], obs[i], payload, plen, c1, c6) < 0) { fprintf(stderr, "rebuild: block write failed c%u cid=%d\n", ci, cids[i]); return -1; }
+            data_written += (size_t)(ftell(out) - before);
+        }
+        int32_t want_len = (int32_t)((uint32_t)chdr.p[0] | ((uint32_t)chdr.p[1]<<8) | ((uint32_t)chdr.p[2]<<16) | ((uint32_t)chdr.p[3]<<24));
+        if ((int64_t)data_written != (int64_t)want_len) {
+            fprintf(stderr, "rebuild: container %u length mismatch got=%zu want=%d\n", ci, data_written, want_len);
+            return -1;
+        }
+        comphdr_free(&h);
+        slice_data_free(&sd);
+        rb_free(&chdr); rb_free(&comp_blk); rb_free(&slice_blk); rb_free(&core_blk);
+        free(cids); free(kinds); free(obs);
+    }
+    if (rb_blob(rf, &eof) < 0) return -1;
+    if (fwrite(eof.p, 1, eof.len, out) != eof.len) return -1;
+    rb_free(&eof);
+    fclose(rf); fclose(out);
+    bam_close(&br);
+    refdb_free(&refdb);
+    libdeflate_free_compressor(c1);
+    libdeflate_free_compressor(c6);
+    return 0;
+}

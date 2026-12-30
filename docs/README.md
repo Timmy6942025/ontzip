@@ -1,16 +1,23 @@
 # ONTZ documentation
 
-Current final build: integrated main `f4d7613` (2026-12-30; Wave 6A FQZ10 + Wave 6B BAMZ v5 +
-Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe
-BFQ1). `build/ontzip` 11,515,395 B sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256
-`019cbbab…`; Wave 6 H2d re-ran the full conformance matrix (64 experiments / 125 entries / 25
-corpora, 0 failures, 0 probe failures, 14 skipped, every entry on `1378263d…`) and all
-red-team suites (0 serious) fresh on `1378263d…`; legacy conformance 49/49. Current VCF codec:
-**VCF4** (2026-12-29; VCF3/VCF2/VCF1 are decode-only legacy). GIAB 32 MiB container
-**20,601,834 B** (-2.052% vs VCF3); see SPEC.md §4/§5 and BENCHMARKS.md for the Wave 6C
-results. Wave 7A adds the ONTC `bam-fastq` joint recipe (`BFQ1`): demo joint archive
-**107,161,847 B** vs 219,998,610 B strongest per-file pair (48.71%); see SPEC.md §5 and
-USAGE.md for `corpus create` `bam-fastq`.
+Current final build: main `13f6794` + Wave 7C ONTC cross-member CRAM recipe (`CRR1`)
+(2026-12-30; Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26
+upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 + Wave 6 H2d final verification + Wave 7C
+ONTC CRAM recipe). `build/ontzip` 11,583,107 B sha256 `3eba740b…`, `build/ontzip-linux`
+11,681,008 B sha256 `d3791f60…`; `blood check` ok, `blood lint` 0 findings (1 advice),
+`blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49. Full
+16-member ONTC archive with the CRAM recipe **1,610,350,362 B** (`0591251f…`) vs ONTC v2
+1,724,511,114 B (`678a5f92…`) = -114,160,752 B (-6.620%; recipe-attributable -110,500,616 B,
+-6.408%); verify OK 16/16. Previous build (Wave 6 H2d on `f4d7613` = Wave 6 + Wave 7A:
+`build/ontzip` 11,515,395 B sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256
+`019cbbab…`) re-ran the full conformance matrix (64 experiments / 125 entries / 25 corpora, 0
+failures, 0 probe failures, 14 skipped) and all red-team suites (0 serious) fresh on
+`1378263d…`; not re-run for Wave 7C. Current VCF codec: **VCF4** (2026-12-29; VCF3/VCF2/VCF1
+are decode-only legacy). GIAB 32 MiB container **20,601,834 B** (-2.052% vs VCF3); see
+SPEC.md §4/§5 and BENCHMARKS.md for the Wave 6C results. Wave 7A adds the ONTC `bam-fastq`
+joint recipe (`BFQ1`): demo joint archive **107,161,847 B** vs 219,998,610 B strongest
+per-file pair (48.71%). Wave 7C adds the ONTC `cram-recipe` (`CRR1`, kind 7 / recipe 5);
+see SPEC.md §5 and USAGE.md for `corpus create` `bam-fastq` and the CRAM recipe.
 
 Start with the [README](../README.md) for the overview, strongest results, and quick start.
 

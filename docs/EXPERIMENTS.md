@@ -1,13 +1,20 @@
 # ONTZ Experiment Ledger
 
-> **Historical snapshot note (Wave 5G, 2026-12-29; refreshed Wave 6 H2d, 2026-12-30):** this
-> ledger preserves the Wave 1–7A experiments and build notes below. Current final build is
-> integrated main `f4d7613` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 +
-> Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1): `build/ontzip` 11,515,395 B
+> **Historical snapshot note (Wave 5G, 2026-12-29; refreshed Wave 7C, 2026-12-30):** this
+> ledger preserves the Wave 1–7C experiments and build notes below. Current final build is
+> main `13f6794` + Wave 7C ONTC cross-member CRAM recipe (`CRR1`): `build/ontzip` 11,583,107 B
+> sha256 `3eba740b…`, `build/ontzip-linux` 11,681,008 B sha256 `d3791f60…`, `blood test
+> --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current);
+> full 16-member ONTC archive with the CRAM recipe **1,610,350,362 B** (`0591251f…`) vs ONTC v2
+> 1,724,511,114 B (`678a5f92…`) = -114,160,752 B (-6.620%; recipe-attributable -110,500,616 B,
+> -6.408%); `corpus verify --threads 12` OK 16/16. Previous build (Wave 6 H2d final verification
+> on `f4d7613` = Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood
+> v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1): `build/ontzip` 11,515,395 B
 > sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`, `blood test
 > --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current),
 > conformance 125/125 entries fresh on `1378263d…`, red-team 0 serious fresh on `1378263d…`
-> (all Wave 6 H2d). Historical builds: Blood v0.0.26 upgrade on `88c67fb` (`build/ontzip`
+> (Wave 6 H2d; not re-run for Wave 7C). Historical builds: Blood v0.0.26 upgrade on `88c67fb`
+> (`build/ontzip`
 > 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`,
 > `blood test` 272/272); Wave 5 H2c on integrated Wave 5 main `718cb91`: `build/ontzip`
 > 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`,
@@ -22,7 +29,8 @@
 > Parquet table FASTQ 84,034,209 B archive / 84,033,981 B core, SAM `--ref` 109,755,205 B /
 > 109,754,545 B core, no-ref 117,063,668 B / 117,063,008 B core; F5Z3 92,943,292 B, B5Z3 PAF
 > 91,908,126 B, B5Z3 uhr 644,903,446 B; ONTC v2 archive 1,724,511,114 B; ONTC joint
-> FASTQ+BAM archive (Wave 7A) 107,161,847 B.
+> FASTQ+BAM archive (Wave 7A) 107,161,847 B; ONTC 16-member archive with CRAM recipe (Wave 7C)
+> 1,610,350,362 B.
 > **Compatibility note (Wave 4A, 2026-12-28):** current compatibility status is in
 > [COMPATIBILITY.md](COMPATIBILITY.md): FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3, SF01 v1, and SFMD
 > v2 payloads now decode (decode-only); the table archive magic is `PQTZ` (older text below says
@@ -35,6 +43,7 @@
 > **Integrated landing (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29, measured on Blood v0.0.25):** `build/ontzip` **11,547,859 B** sha256 `712ef227…`; `build/ontzip-linux` **11,660,592 B** static x86-64 ELF sha256 `0ef2c2fe…`; `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4) and VCF4 GIAB 20,601,834 B (-2.052% vs VCF3) both verified.
 > **Blood v0.0.26 upgrade (2026-12-29, upgrade commit `ca259e0`; main `88c67fb`):** `build/ontzip` **11,482,227 B** sha256 `30f2587bb5883818…`; `build/ontzip-linux` **11,528,344 B** static x86-64 ELF sha256 `a0bd169e42d8c747…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would change (1 note, no source edits); encoder outputs byte-identical to the v0.0.25 build of the same tree on 19 A/B fixture encodes. Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`; Wave 6A isolated v0.0.25 build: 11,564,883 B sha256 `0ffd15be…` / 11,625,616 B sha256 `47a44e3a…`. Historical measurements below were measured on Blood v0.0.23 (Wave 1–3) or v0.0.25 (Wave 4–6E) and retain those labels; timings were not re-run across all corpora for the upgrade. Wave 6 H2d (2026-12-30) re-ran the full conformance matrix and red-team suites fresh on `1378263d…` (see the Wave 6 H2d section at the end of this file).
 > **Wave 7A ONTC joint FASTQ+BAM recipe (2026-12-30, main `ca259e0`, Blood v0.0.26):** `build/ontzip` **11,515,395 B** sha256 `1378263d…`; `build/ontzip-linux` **11,572,696 B** static x86-64 ELF sha256 `019cbbab…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` **274/274**, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). Joint compact ONTC archive of `demo_tumor.bam` + `samtools fastq -T '*'` FASTQ + `chr20.fna` **107,161,847 B** (`aded78c0…`, byte-identical to the S3 prototype) = **48.71%** of the strongest per-file pair 219,998,610 B (BAMZ v5 92,390,658 B + xz -9e 127,607,952 B), saving **51.29%**; FASTQ member 44 B BFQ1 recipe (kind 6 / recipe 4, zero exceptions, adds 105 B). All three members round-trip byte-exact; old readers fail cleanly (`unknown outer recipe`, exit 1). Details: `experiments/ontc-joint/RESULTS.md` and the Wave 7A section at the end of this file.
+> **Wave 7C ONTC cross-member CRAM recipe (2026-12-30, main `13f6794`, Blood v0.0.26):** `build/ontzip` **11,583,107 B** sha256 `3eba740b…`; `build/ontzip-linux` **11,681,008 B** static x86-64 ELF sha256 `d3791f60…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` **276/276**, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). ONTC member kind **7** (`cram-recipe`) / outer recipe **5** (`CRR1` v1) referencing an earlier SAM-identical ONTZ BAM2 member; Wave 7A keeps kind 6 / recipe 4. Full 16-member ONTC archive **1,610,350,362 B** (`0591251f…`) vs ONTC v2 1,724,511,114 B (`678a5f92…`) = **-114,160,752 B (-6.620%)**, recipe-attributable **-110,500,616 B (-6.408%)**; CRAM member 15 recipe 465,311 B (0.422% of the 110,193,369 B CRAM) referencing member 5 `demo_tumor.bam`; `corpus verify --threads 12` OK 16/16. Old readers fail cleanly (`unknown outer recipe`, exit 1); new binary reads old archives. Details: `experiments/ontc-cram-recipe/RESULTS.md` and the Wave 7C section at the end of this file.
 
 Status: final ledger (2026-12-26 14:30 UTC). Every hypothesis gets an ID, the exact command that
 measured it, exact bytes / bits per sample (or per base) / MB/s where available, and a verdict.
@@ -3677,3 +3686,118 @@ verification start). Build: `build/ontzip` 11,515,395 B sha256
   (Wave 6C; byte-exact round-trip verified). Red-team run window: 02:27:04–02:44:59.
 - **Machine load:** ~16–42 (concurrent Wave 7 sibling jobs); sizes, ratios, round-trips
   and edge cases are deterministic, timings are pessimistic.
+
+## Wave 7C — ONTC cross-member CRAM recipe (CRR1) (2026-12-30)
+
+Base `origin/main` `13f6794` (Wave 6 H2d final verification on `f4d7613` + Wave 7A ONTC joint
+FASTQ+BAM recipe BFQ1), Blood 0.0.26, samtools 1.25 / htslib 1.25 / htscodecs 1.6.7 /
+libdeflate 1.27. Integration of the Wave 7B prototype (`experiments/ontc-crossfmt/` on the
+Wave 7B worktree, base `ca259e0`) with independent verification.
+
+**Hypothesis / mechanism.** `demo_tumor.v31.cram` (110,193,369 B) and `demo_tumor.bam`
+(207,601,904 B) encode the same 14,990 records (identical SAM). CRAM v3.1 is a deterministic
+container/block encoding of the BAM record stream plus reference; the archive already contains
+the BAM2 member (92,390,658 B container, 382,070,490 B logical BAM stream), so a recipe only
+needs the CRAM framing and per-block encoder choices, not the payloads. `CRR1` stores the
+leading u32 LE BAM member index + magic, 26-byte CRAM file definition, header container
+verbatim, per-container `nrec` + compression-header/slice-header/core blocks, per-external-
+block `cid` + kind (0 raw, 1 libdeflate gzip level 1, 2 libdeflate gzip level 6, 3 htscodecs
+rANS Nx16 + order byte), and EOF container bytes. Payloads are re-derived from the decoded
+BAM + reference via the repo's `encode_slice_records` and recompressed identically.
+
+**ID collision and port.** Wave 7A landed on `f4d7613` with ONTC kind `6` / recipe `4`
+(`KIND_RECIPE_BAM_FASTQ`, `RECIPE_BAM_FASTQ`, `BFQ1`). The Wave 7B patch was built on
+`ca259e0` and also used kind 6 / recipe 4; per the append-only policy in
+`docs/COMPATIBILITY.md`, the CRAM recipe is assigned **kind 7** (`KIND_RECIPE_CRAM`,
+`kind_name(7) = "cram-recipe"`) / **recipe 5** (`RECIPE_CRAM`). Ported: `third_party/htscodecs/`
+(vendored htscodecs 1.6.7 rANS subset, 20 files incl. `LICENSE.md`, commit
+`b9fc194f772e45bb0a1f44b08cbf8697a1384bae`, BSD/Public Domain); `package.blood` (FFI symbols,
+libdeflate `gzip_compress.c`/`crc32.c`/`x86/cpu_features.c`, 6 htscodecs C sources,
+`third_party/htscodecs` include dir); `src/cram/cram_native.c` (`cram_recipe_extract_file`,
+`cram_recipe_rebuild_file`); `src/cram/cram.blood` (wrappers); `src/corpus/archive.blood`
+(`CramRecipeHit`, `try_cram_recipe`, `best`-mode CRAM hook, `kind_name`); `src/corpus/extract.blood`
+(`extract_cram_recipe`, dispatch, `FmtC` need added because `materialize_ref` requires it after
+Wave 7A); `src/corpus/recipe.blood` (`RECIPE_CRAM = 5`). Wave 7A BFQ1 code/tests unchanged.
+Tests: `tests/corpus_tests.blood` 14 tests (2 new: `"corpus cram recipe roundtrip and
+verification"`, `"corpus cram recipe fallback and malformed recipe rejection"` covering direct
+C API round-trip, bad magic/truncated recipe/non-CRAM input, mutated-reference fallback,
+truncated-CRAM fallback, CRAM-before-BAM fallback).
+
+**Independent verification (not just Wave 7B numbers).**
+- Full 16-member ONTC archive (`experiments/ontc-cram-recipe/manifest.tsv`, `--threads 12`):
+  **1,610,350,362 B** sha256
+  `0591251f3e9d0b089cab539715b674613eb9bc3eed16a6cc5cd07431c99d8292` vs ONTC v2
+  1,724,511,114 B (`678a5f92…`) = **-114,160,752 B (-6.620%)**; recipe-attributable
+  **-110,500,616 B (-6.408%)** = CRAM raw chunks -110,193,369 B + metadata delta -307,247 B
+  (recipe +465,311 B, chunk table -342,528 B, chunk ids -42,816 B, block table -336 B,
+  needed_contigs +7 B; meta comp 6,278,760 → 5,971,513 B); base-codec container gains
+  -3,574,988 B (demo.bam -876,163; demo_normal -496,638; demo_tumor -1,149,705; giab VCF
+  -431,534; zymo -620,948) and block residual -85,148 B. Member 15 `kind=7 recipe=5
+  content=0 chunks=0 recipe_bytes=465311` referencing member 5 `demo_tumor.bam`; recipe
+  465,311 B raw = 0.422% of the CRAM (43,863 B zstd -19, 0.0398%); archive 213,977 chunks /
+  288 blocks / unique 2,415,312,232 B / referenced 2,509,860,752 B / dedup 94,548,520 B /
+  blocks_comp 1,604,378,753 B / meta raw 8,841,495 B comp 5,971,513 B. The archive is 1 B
+  smaller than the Wave 7B prototype (1,610,350,363 B `fb40cc2f…`) only because metadata
+  kind/recipe bytes changed (`meta_comp` 5,971,513 vs 5,971,514 B); content/block/member SHAs
+  identical.
+- Create: 936.07 s real / 3,105.48 s user / 15.11 s sys, max RSS 4,151,738,368 B (peak
+  footprint 3,607,531,720 B), instructions retired 38.30e12, host load ~2–9 (ONTC v2 baseline
+  2473.34 s / 4146.23 s user / 20.91 s sys, RSS 4,546,494,464 B at load 72→35; repeat
+  1348.88 s / 3732.28 s / 18.61 s, RSS 4,041,867,264 B at load 3.7→6.1; Wave 7B prototype
+  2509.75 s / 4213.23 s / 47.06 s, RSS 3,236,446,208 B, peak footprint 4,159,197,792 B,
+  38.59e12 instructions at load 38–56).
+- Verify `--threads 12`: **OK 16/16**, `verify: OK (16 members)`; all 16 SHA-256 values match
+  the ONTC v2 originals, CRAM `176fc846b7b34a0101a8b75fa7811e2b2656cd8ae36fccbadeff0d1896a5e7ce`;
+  2392.17 s real / 18,798.10 s user / 39.99 s sys, max RSS 3,158,540,288 B (peak footprint
+  3,062,483,896 B), instructions retired 57.28e12, host load ~6–19 (ONTC v2 baseline 2835.17 s
+  / 10,693.68 s user / 49.29 s sys, RSS 2,144,059,392 B at load 63→21; Wave 7B prototype
+  3395.53 s / 17,152.87 s user / 118.57 s sys, RSS 2,393,849,856 B, peak footprint
+  2,841,332,472 B, 57.49e12 instructions at load 21→156). Extra verify cost is dominated by
+  re-decoding the demo_tumor BAM2 container during CRAM extraction, plus the ~7 s C rebuild.
+- Extract CRAM member: 689.82 s real / 6,978.93 s user / 24.40 s sys, max RSS 1,056,374,784 B
+  (peak footprint 986,711,432 B); output 110,193,369 B SHA-256 `176fc846…` = original. Temp
+  files in `/tmp` (~650 MB peak: 92 MB BAM2 container, 382 MB decoded raw BAM, 65 MB ref,
+  110 MB rebuilt CRAM), removed by `defer`.
+- Generalization: tiny fixture (`tests/fixtures/cram/sample_default.cram`, 1,666 B) archive
+  3,150 B vs old-base 3,414 B, recipe 1,390 B, verify OK 3/3, extract byte-exact;
+  `demo_normal` CRAM with `use_tok=0` (48,205,550 B `fa776e5f…`) recipe 130,033 B, archive
+  57,345,971 B, verify OK 3/3, extract byte-exact; default samtools 1.25 encoding
+  (48,205,532 B `7ba8e6e4…`, tok3 method 8) falls back to raw (extract -1); multi-contig
+  `demo.cram` (53,936,597 B `674687c5…`) recipe extract 138,518 B, rebuild fails container 14
+  (`rebuild: container 14 length mismatch got=3244987 want=3063925`) → raw fallback (archive
+  139,685,115 B, verify OK 3/3, extract byte-exact).
+- **Old-reader behavior** (`build/ontzip-base` from `f4d7613`, 11,515,400 B sha256
+  `61fd8238…`): full new archive `corpus info` exit 0 (`member[15] … kind=? content=0 recipe=5
+  raw=110193369 content_bytes=0 logical=110193369 chunks=0 sha256=176fc846… ref=chr20.fna
+  needed=chr20`), `corpus list` exit 0, `corpus extract … demo_tumor.v31.cram` exit 1 `corpus:
+  unsupported: unknown outer recipe` (0-byte output file created, no crash), `corpus range`
+  exit 1 `range extraction not supported for this recipe`; extracting another member
+  (`tb_nc000962.3.fasta`) succeeds (`a7ac0cce…`). Tiny new archive: `corpus info` `kind=?
+  recipe=5`; `corpus extract` exit 1 `unknown outer recipe`; `corpus verify` OK members 0/1,
+  `FAIL …: unknown outer recipe`, `verify: FAIL (1 of 3 members)` (exit 1). New binary on old
+  archive (old-base stored CRAM raw kind=0): info/verify OK 3/3/extract SHA match.
+
+**Rejected / not integrated.** Streaming/verify-caching optimizations from the Wave 7B
+follow-up list were not integrated: C rebuild still writes a temp CRAM, BAM2 decode writes a
+382 MB raw BAM temp, and verify re-decodes demo_tumor.bam (member 5) then demo_tumor.v31.cram
+(member 15) separately; recipe streaming/caching could remove ~4–5k s user CPU of verify cost.
+Recipe is encoder-version dependent and only raw/gzip(1,6)/rANS Nx16 external methods are
+supported; other CRAMs fall back to raw. Multi-contig CRAMs with true cross-contig slices are
+not supported by the rebuild (container 14 mismatch → raw fallback). Only `demo_tumor.bam` +
+`demo_tumor.v31.cram` are SAM-identical in the 16-member archive; real-world frequency of
+same-reads BAM+CRAM pairs was not statistically measured.
+
+**Tests and gates.** `blood check` ok; `blood lint` 0 findings (1 advice:
+`swappable_str_params` on `ontzip.cram.recipe_rebuild_file`; exit 0); `blood test --timeout
+120` **276/276** (274 + 2 new corpus tests, with the hardlink corpora workaround); `blood
+build -o build/ontzip` -> **11,583,107 B** sha256
+`3eba740b858c6059a86bc1bf144b1445aade37abe5a75d6f9e900a5a4146e891`; `./build/ontzip selftest`
+**34/34**; `make linux` -> `build/ontzip-linux` **11,681,008 B** static x86-64 ELF sha256
+`d3791f60cca0fcb27c5a9e262930b00276ae1d2c99b89b84c618018ca4312647` (runtime on x86-64 Linux
+unverified locally); legacy conformance **49/49** (15 legacy, 34 current;
+`docs/conformance/legacy_fixtures.{json,md}` refreshed for `3eba740b…`). Full conformance
+matrix and red-team suites were not re-run for Wave 7C (latest remain Wave 6 H2d on
+`1378263d…`). Full evidence: `experiments/ontc-cram-recipe/RESULTS.md`. Docs updated:
+`docs/COMPATIBILITY.md`, `docs/SPEC.md`, `docs/USAGE.md`, `docs/PLATFORM.md` §24,
+`docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`, `docs/README.md`, `docs/ARCHITECTURE.md`,
+`README.md`, `experiments/ontc-cram-recipe/RESULTS.md`.

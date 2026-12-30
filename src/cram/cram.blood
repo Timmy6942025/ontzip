@@ -10,6 +10,8 @@ shareable extern service CramC {
     fn cram_decode_mem_to_path(data: [u8], ref: std.ffi.CStr, out: std.ffi.CStr, include_header: i32) -> i32 = "cram_decode_mem_to_path"
     fn cram_decode_file_to_path(cram: std.ffi.CStr, ref: std.ffi.CStr, out: std.ffi.CStr, include_header: i32) -> i32 = "cram_decode_file_to_path"
     fn cram_selftest(bam: std.ffi.CStr, ref: std.ffi.CStr, tmp_cram: std.ffi.CStr, tmp_sam: std.ffi.CStr) -> i32 = "cram_selftest"
+    fn cram_recipe_extract_file(cram: std.ffi.CStr, recipe: std.ffi.CStr, bam_index: u32) -> i32 = "cram_recipe_extract_file"
+    fn cram_recipe_rebuild_file(bam: std.ffi.CStr, ref: std.ffi.CStr, recipe: std.ffi.CStr, out: std.ffi.CStr) -> i32 = "cram_recipe_rebuild_file"
     fn cram_last_records() -> i64 = "cram_last_records"
     fn cram_last_bases() -> i64 = "cram_last_bases"
     fn cram_last_bytes() -> i64 = "cram_last_bytes"
@@ -98,4 +100,22 @@ pub fn last_ms() -> u64 needs { CramC } {
 pub fn last_out_bytes() -> u64 needs { CramC } {
     let v = CramC.cram_last_out_bytes()
     if v < 0 { 0 } else { v.to_u64() }
+}
+
+pub fn recipe_extract_file(cram_path: str, recipe_path: str, bam_index: u32) -> i32 needs { CramC } {
+    provide { std.mem.Arena } {
+        let cc = std.ffi.CStr.from_str(cram_path) catch { std.Malformed { .. } => return -1 }
+        let cr = std.ffi.CStr.from_str(recipe_path) catch { std.Malformed { .. } => return -1 }
+        CramC.cram_recipe_extract_file(cc, cr, bam_index)
+    }
+}
+
+pub fn recipe_rebuild_file(bam_path: str, ref_path: str, recipe_path: str, out_path: str) -> i32 needs { CramC } {
+    provide { std.mem.Arena } {
+        let cb = std.ffi.CStr.from_str(bam_path) catch { std.Malformed { .. } => return -1 }
+        let cr = std.ffi.CStr.from_str(ref_path) catch { std.Malformed { .. } => return -1 }
+        let cp = std.ffi.CStr.from_str(recipe_path) catch { std.Malformed { .. } => return -1 }
+        let co = std.ffi.CStr.from_str(out_path) catch { std.Malformed { .. } => return -1 }
+        CramC.cram_recipe_rebuild_file(cb, cr, cp, co)
+    }
 }

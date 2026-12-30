@@ -12,15 +12,20 @@ signal at 8T-equivalent), and Wave 5B BAMZ v4 SME/batch speed (byte-identical; t
 2.18 MB/s enc / 0.88 MB/s dec at load ~19, 2.76 / 1.08 MB/s on the quiet rebased build),
 Wave 6A FQZ10 (SMix2 sequence + LZMA model section, same FQZ9 v1/v2 magic; gm 76,417,107 B,
 zymo 155,009,073 B, 16S 270,169,721 B; see `experiments/fqz10/RESULTS.md`);
-current final build (Blood v0.0.26, 2026-12-30, final integrated main `f4d7613` = Wave 6 +
-Wave 7A ONTC joint FASTQ+BAM recipe BFQ1): `build/ontzip` 11,515,395 B, sha256 `1378263d…`;
-`make linux` 11,572,696 B, sha256 `019cbbab…`; `blood check` ok, `blood lint` 0 findings,
-`blood test --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34
-current); Wave 6 H2d re-ran the full conformance matrix fresh on `1378263d…` (64 experiments /
-125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped, every entry on
-`1378263d…`) and the red-team suites fresh on `1378263d…` (0 serious; corrupt 15 codecs /
-27,437 cases, fuzz 20 targets / 1,768 cases, stream 21/21, cross-version 47/47, platform 31/31,
-audit 39 probes 38 ok / 1 info / 0 defects). Historical Wave 5 H2c on integrated Wave 5 main
+current final build (Blood v0.0.26, 2026-12-30, main `13f6794` + Wave 7C ONTC cross-member
+CRAM recipe `CRR1`): `build/ontzip` 11,583,107 B, sha256 `3eba740b…`; `make linux`
+11,681,008 B, sha256 `d3791f60…`; `blood check` ok, `blood lint` 0 findings (1 advice),
+`blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34
+current); full 16-member ONTC archive with the CRAM recipe **1,610,350,362 B** (`0591251f…`)
+vs ONTC v2 1,724,511,114 B (`678a5f92…`) = **-114,160,752 B (-6.620%; recipe-attributable
+-110,500,616 B, -6.408%)**. Previous build (Wave 6 H2d on `f4d7613` = Wave 6 + Wave 7A):
+`build/ontzip` 11,515,395 B, sha256 `1378263d…`; `make linux` 11,572,696 B, sha256
+`019cbbab…`; `blood test` 274/274; Wave 6 H2d re-ran the full conformance matrix fresh on
+`1378263d…` (64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14
+skipped, every entry on `1378263d…`) and the red-team suites fresh on `1378263d…` (0 serious;
+corrupt 15 codecs / 27,437 cases, fuzz 20 targets / 1,768 cases, stream 21/21, cross-version
+47/47, platform 31/31, audit 39 probes 38 ok / 1 info / 0 defects); not re-run for Wave 7C.
+Historical Wave 5 H2c on integrated Wave 5 main
 `718cb91` (2026-12-29): `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux`
 10,284,304 B sha256 `d7f5c97c…`, conformance 125/125 entries on `dedfa4da…`, red-team 0
 serious, legacy 48/48. Integrated Wave 6B BAMZ v5 + Wave 6C VCF4 landing on `a88e33e`
@@ -867,9 +872,10 @@ gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip bench --codec fastq --bre
 `ontzip corpus` builds a single archive for many files across formats. It uses content-defined
 chunking (gear CDC, 2 KiB min / 64 KiB max / 8 KiB average by default), zstd-19 blocks (with a
 level-1 probe that stores incompressible blocks raw), byte-exact gzip/BGZF/FASTA recipes, the
-Wave 7A `bam-fastq` joint FASTQ-from-BAM recipe (`BFQ1`), a reference store, and in-process
-ONTZ codecs for BAM/BAM2, VCF, BED, FASTQ (FQZ5/FQZ9), POD5, signal-sf, FAST5, and
-SLOW5/BLOW5 (including SF variants). No external encoder/decoder commands are invoked.
+Wave 7A `bam-fastq` joint FASTQ-from-BAM recipe (`BFQ1`), the Wave 7C cross-member CRAM recipe
+(`CRR1`, kind 7 / recipe 5), a reference store, and in-process ONTZ codecs for BAM/BAM2, VCF,
+BED, FASTQ (FQZ5/FQZ9), POD5, signal-sf, FAST5, and SLOW5/BLOW5 (including SF variants). No
+external encoder/decoder commands are invoked.
 
 ```sh
 # Create from files (auto codec selection per file)
@@ -899,6 +905,14 @@ printf '%s\tref\tchr20.fna\t\tchr20.fna\n%s\tontz+recipe\tchr20.fna\tbam2\tdemo_
 ontzip corpus create /tmp/joint.tsv /tmp/joint.ontc --threads 4 --min-chunk 1048576 --max-chunk 8388608 --mask-bits 20
 ontzip corpus extract /tmp/joint.ontc tumor.fastq - --threads 4 | sha256sum
 
+# Cross-member CRAM recipe: CRAM member references an earlier SAM-identical ONTZ BAM2 member
+printf '%s\tref\tchr20.fna\t\tchr20.fna\n%s\tbest\tchr20.fna\t\t-\n%s\tbest\tchr20.fna\t\t-\n' \
+  corpora/wave2/chr20.fna corpora/wave2/demo_tumor.bam corpora/wave4/corpus/demo_tumor.v31.cram > /tmp/cram.tsv
+ontzip corpus create /tmp/cram.tsv /tmp/cram.ontc --threads 12
+# member 15: demo_tumor.v31.cram kind=7 recipe=5 content=0 chunks=0 recipe_bytes=465311
+ontzip corpus extract /tmp/cram.ontc corpora/wave4/corpus/demo_tumor.v31.cram - --threads 12 | sha256sum
+# 176fc846b7b34a0101a8b75fa7811e2b2656cd8ae36fccbadeff0d1896a5e7ce
+
 # Self-test (SHA-256, zlib raw deflate/inflate, zstd round-trip)
 ontzip corpus selftest
 ```
@@ -907,14 +921,17 @@ Manifest columns: `path`, `mode`, `ref_name`, `codec`, `member_name`, and option
 `model`, `sf_lr`, `sf_decay`, `sf_bias_mode`, `sf_ad_lr_w`, `sf_ad_group_mode` (trailing
 columns may be omitted; `-` or empty means default). For `bam-fastq`, `ref_name` (column 3)
 names the referenced BAM member in the archive (must appear earlier in the manifest and be an
-`ontz` member). `model` is the FQZ9 model for
+`ontz` member). For CRAM files, `best` mode automatically applies the cross-member CRAM recipe
+when an earlier `ontz` `bam2`/`bam` BGZF-recipe member with the same SAM records exists (no
+extra column needed; encode-time rebuild verifies SHA-256/size and falls back to raw on any
+mismatch). `model` is the FQZ9 model for
 `fastq-nn` or the `.sfm` model for `signal-sf`/`fast5-sf`/`slow5-sf`/`blow5-sf`; the SF tuning
 columns map to the CLI flags of the same names (`sf_lr`/`sf_decay` use x1e5 fixed point,
 `sf_ad_lr_w` uses x1e9; e.g. `0.003`, `0.000001`). Modes:
 
 | Mode | Behavior |
 |---|---|
-| `best` | Auto-select codec/mode from content: BAM -> `bam2` (+BGZF recipe), VCF -> `vcf` (+recipe), BED -> `bed` (+recipe), FASTA -> `auto` (FASTA recipe), POD5 -> `signal-sf` if a model column is set else `pod5`, SLOW5/BLOW5 -> `blow5-sf` if a model is set else `slow5`, FAST5 -> `fast5-sf` if a model is set else `fast5`, FASTQ (including `.fastq.gz`/`.fq.gz`) -> `fastq-nn` if a model is set else `fastq-cons`, ONTR -> `signal-scm3`, CRAM -> `raw`, generic gzip/BGZF -> `auto`, else `raw` (used by `corpus create <files...>`; an explicit `codec` column overrides the selected codec while keeping the detected mode) |
+| `best` | Auto-select codec/mode from content: BAM -> `bam2` (+BGZF recipe), VCF -> `vcf` (+recipe), BED -> `bed` (+recipe), FASTA -> `auto` (FASTA recipe), POD5 -> `signal-sf` if a model column is set else `pod5`, SLOW5/BLOW5 -> `blow5-sf` if a model is set else `slow5`, FAST5 -> `fast5-sf` if a model is set else `fast5`, FASTQ (including `.fastq.gz`/`.fq.gz`) -> `fastq-nn` if a model is set else `fastq-cons`, ONTR -> `signal-scm3`, CRAM -> `raw` (or `cram-recipe` kind 7 / recipe 5 when an earlier SAM-identical `ontz` `bam2`/`bam` BGZF-recipe member exists; encode-time rebuild must match SHA-256/size or it falls back to raw), generic gzip/BGZF -> `auto`, else `raw` (used by `corpus create <files...>`; an explicit `codec` column overrides the selected codec while keeping the detected mode) |
 | `auto` | Detect BGZF/gzip/FASTA recipe and store logical content as chunks; else raw chunks |
 | `raw` | Raw chunks (FASTA files use the FASTA recipe) |
 | `ref` | Reference member (FASTA recipe + contig table); `ref_name` required |
@@ -938,10 +955,16 @@ For BAM members with a reference, only the contigs named in the BAM header that 
 reference are materialized to a temporary FASTA (not the whole reference); header contigs absent
 from the reference are skipped. `bam-fastq` members additionally verify the decoded raw BAM
 SHA-256/size against the referenced member before reconstructing the FASTQ and verifying its
-SHA-256/size. ONTZ members reject `corpus range` with
-`Unsupported` (decode the member or use block-level access on the inner container); gzip-recipe
-and bam-fastq members also reject range extraction. Range extraction works for raw, BGZF-recipe, and
-FASTA-recipe members and loads only the chunks covering the requested range. A BGZF `.vcf.gz`
+SHA-256/size. `cram-recipe` members (kind 7 / recipe 5, `CRR1` v1: leading u32 BAM member index
++ magic, 26-byte CRAM filedef, header container verbatim, per-container `nrec` +
+compression-header/slice-header/core blocks, per-external-block `cid` + kind (raw / gzip1 /
+gzip6 / rANS Nx16 + order byte), EOF container) decode the referenced earlier BAM2 member
+(reusing the materialized reference when BAM and CRAM share ref name + needed contigs), rebuild
+the CRAM in C from the recipe, stream it while hashing, and verify SHA-256/logical SHA-256 and
+sizes. ONTZ members reject `corpus range` with `Unsupported` (decode the member or use
+block-level access on the inner container); gzip-recipe, bam-fastq, and cram-recipe members
+also reject range extraction. Range extraction works for raw, BGZF-recipe, and FASTA-recipe
+members and loads only the chunks covering the requested range. A BGZF `.vcf.gz`
 member can be stored as `auto` (BGZF recipe + zstd blocks, range-capable) or `ontz+recipe` with
 `codec=vcf` (VCF3 container, smaller but an ONTZ member, so `corpus range` rejects it); the
 representative corpus manifest keeps the two HG002 SV VCFs as `auto` to preserve range access.
@@ -952,7 +975,17 @@ nearly all blocks exceptions, so libdeflate is vendored); per-file ONTZ containe
 content (the corpus layer dedups identical container chunks, e.g. shared models, but does not
 re-encode inside a container); ONTC v1 metadata is zstd-compressed and can be large for
 millions of chunks; `corpus create` reads each original file into memory for recipe detection
-(peak RSS scales with the largest member).
+(peak RSS scales with the largest member). The CRAM recipe is encoder-version dependent: it
+reproduces CRAMs encoded by htslib 1.25 / htscodecs 1.6.7 (vendored rANS subset in
+`third_party/htscodecs/`, BSD/Public Domain) / libdeflate 1.27 (gzip levels 1/6), supporting
+only raw/gzip/rANS Nx16 external block methods; other encoder versions/settings, tok3/arith/
+bzip2/lzma blocks, non-SAM-identical BAMs, or multi-contig CRAMs with cross-contig slices fall
+back to raw storage after encode-time verification. CRAM extraction writes temp files in `/tmp`
+(~650 MB peak for demo_tumor: 92 MB BAM2 container, 382 MB decoded raw BAM, 65 MB reference,
+110 MB rebuilt CRAM), and verify is heavier because the CRAM member re-decodes the BAM2
+member (demo_tumor verify 2392 s real / 18,798 s user / RSS 3.16 GB on the final tree vs ONTC
+v2 baseline 2835 s / 10,694 s user / 2.14 GB; archive 1,610,350,362 B = -114,160,752 B vs ONTC
+v2 1,724,511,114 B).
 
 ## Platform v2 options
 
