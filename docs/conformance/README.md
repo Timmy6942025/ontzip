@@ -5,6 +5,14 @@ Reference codec / bench template: `experiments/conformance/` (`src/codec.blood`,
 
 ## Final status (Wave 6 H2d final build `1378263d…` on `f4d7613` = Wave 6 + Wave 7A — see `leaderboard.md` for the generated timestamp and build sha256)
 
+Current compiler (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + Blood v0.0.28
+upgrade): `build/ontzip` 11,333,923 B sha256 `8494d77e…`; `build/ontzip-linux` 11,699,040 B
+sha256 `65082148…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test
+--timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (refreshed for
+`8494d77e…`); encoder outputs are byte-identical to the v0.0.26 build of the same tree (28/28
+A/B fixture/codec cases + ONTC tiny archive + corpus encodes). The 125-entry matrix below was
+not re-run for Wave 7C or the v0.0.28 upgrade.
+
 ## Legacy payload compatibility suite (Wave 4A)
 
 `tools/legacy_conformance.py` verifies the golden ONTZ v1 payload fixtures in
@@ -103,7 +111,7 @@ skipped, all entries on `dedfa4da…`; superseded by the Wave 6 H2d run above
 (FQZ9 77,103,847 / 155,630,021 / 287,299,511 / 78,225,912 B, BAMZ v4 bam2
 101,054,659 / 93,540,363 B, VCF3 21,033,368 / 10,472,603 / 20,641,831 B).
 
-Final main build note: `main` is `f4d7613` (integrated Wave 6A FQZ10 + Wave 6B
+Wave 6 H2d main build note (measured on Blood v0.0.26): `main` is `f4d7613` (integrated Wave 6A FQZ10 + Wave 6B
 BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC
 joint FASTQ+BAM recipe BFQ1); `build/ontzip` 11,515,395 B sha256 `1378263d…`
 (`build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`). All 125 entries above were

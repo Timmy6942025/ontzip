@@ -1,5 +1,14 @@
 # ONTZ codec conformance leaderboard
 
+> **Historical output (generated 2026-12-30T04:15:27Z, measured on Blood v0.0.26, build `1378263d…`).**
+> Current build (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + Blood v0.0.28
+> upgrade): `build/ontzip` 11,333,923 B sha256 `8494d77e…`; `build/ontzip-linux` 11,699,040 B
+> sha256 `65082148…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test
+> --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49; encoder outputs are
+> byte-identical to the v0.0.26 build of the same tree (28/28 A/B fixture/codec cases + ONTC
+> tiny archive + corpus encodes). The full conformance matrix below was not re-run for the
+> compiler upgrade; `tools/conformance.py` now labels the host as Blood v0.0.28 for future runs.
+
 Generated: 2026-12-30T04:15:27Z  
 Host: macOS arm64 (Apple M4 Pro), Blood v0.0.26  
 Runner: `tools/conformance.sh` (`tools/conformance.py`) — stdio-v1 bench protocol  

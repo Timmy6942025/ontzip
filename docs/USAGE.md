@@ -12,19 +12,27 @@ signal at 8T-equivalent), and Wave 5B BAMZ v4 SME/batch speed (byte-identical; t
 2.18 MB/s enc / 0.88 MB/s dec at load ~19, 2.76 / 1.08 MB/s on the quiet rebased build),
 Wave 6A FQZ10 (SMix2 sequence + LZMA model section, same FQZ9 v1/v2 magic; gm 76,417,107 B,
 zymo 155,009,073 B, 16S 270,169,721 B; see `experiments/fqz10/RESULTS.md`);
-current final build (Blood v0.0.26, 2026-12-30, main `13f6794` + Wave 7C ONTC cross-member
-CRAM recipe `CRR1`): `build/ontzip` 11,583,107 B, sha256 `3eba740b…`; `make linux`
-11,681,008 B, sha256 `d3791f60…`; `blood check` ok, `blood lint` 0 findings (1 advice),
-`blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34
-current); full 16-member ONTC archive with the CRAM recipe **1,610,350,362 B** (`0591251f…`)
-vs ONTC v2 1,724,511,114 B (`678a5f92…`) = **-114,160,752 B (-6.620%; recipe-attributable
--110,500,616 B, -6.408%)**. Previous build (Wave 6 H2d on `f4d7613` = Wave 6 + Wave 7A):
-`build/ontzip` 11,515,395 B, sha256 `1378263d…`; `make linux` 11,572,696 B, sha256
-`019cbbab…`; `blood test` 274/274; Wave 6 H2d re-ran the full conformance matrix fresh on
-`1378263d…` (64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14
-skipped, every entry on `1378263d…`) and the red-team suites fresh on `1378263d…` (0 serious;
-corrupt 15 codecs / 27,437 cases, fuzz 20 targets / 1,768 cases, stream 21/21, cross-version
-47/47, platform 31/31, audit 39 probes 38 ok / 1 info / 0 defects); not re-run for Wave 7C.
+current final build (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + Blood v0.0.28
+upgrade): `build/ontzip` 11,333,923 B, sha256 `8494d77e…`; `make linux` 11,699,040 B, sha256
+`65082148…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test
+--timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current);
+`blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28
+--from 0.0.26` reports 0 files would change; encoder outputs byte-identical to the v0.0.26
+build of the same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive 150,231 B
+`1a6d72ea…` + corpus encodes). Previous build (Blood v0.0.26, 2026-12-30, main `13f6794` +
+Wave 7C ONTC cross-member CRAM recipe `CRR1`; measured on Blood v0.0.26): `build/ontzip`
+11,583,107 B, sha256 `3eba740b…`; `make linux` 11,681,008 B, sha256 `d3791f60…`; `blood check`
+ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` 276/276, `selftest` 34/34,
+legacy conformance 49/49 (15 legacy, 34 current); full 16-member ONTC archive with the CRAM
+recipe **1,610,350,362 B** (`0591251f…`) vs ONTC v2 1,724,511,114 B (`678a5f92…`) =
+**-114,160,752 B (-6.620%; recipe-attributable -110,500,616 B, -6.408%)**. Previous build
+(Wave 6 H2d on `f4d7613` = Wave 6 + Wave 7A, Blood v0.0.26): `build/ontzip` 11,515,395 B, sha256
+`1378263d…`; `make linux` 11,572,696 B, sha256 `019cbbab…`; `blood test` 274/274; Wave 6 H2d
+re-ran the full conformance matrix fresh on `1378263d…` (64 experiments / 125 entries / 25
+corpora, 0 failures, 0 probe failures, 14 skipped, every entry on `1378263d…`) and the
+red-team suites fresh on `1378263d…` (0 serious; corrupt 15 codecs / 27,437 cases, fuzz 20
+targets / 1,768 cases, stream 21/21, cross-version 47/47, platform 31/31, audit 39 probes 38
+ok / 1 info / 0 defects); not re-run for Wave 7C or v0.0.28.
 Historical Wave 5 H2c on integrated Wave 5 main
 `718cb91` (2026-12-29): `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux`
 10,284,304 B sha256 `d7f5c97c…`, conformance 125/125 entries on `dedfa4da…`, red-team 0
@@ -315,7 +323,7 @@ Notes:
 
 ## Exit codes
 
-Verified against `build/ontzip` (Wave 6 H2d final build on integrated main `f4d7613` = Wave 6 + Wave 7A: 11,515,395 B, sha256 `1378263d…`; Wave 6A FQZ10 / Wave 6B BAMZ v5 / Wave 6C VCF4 / Wave 6E ONTC v2 / Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 integrated; conformance 125/125 entries and red-team 0 serious fresh on `1378263d…`; historical Blood v0.0.26 upgrade build on `88c67fb`: 11,482,227 B, sha256 `30f2587b…`; Wave 6B build on `718cb91` + BAMZ v5: 11,382,147 B, sha256 `8aea0691…`; Wave 5 H2c on integrated Wave 5 main `718cb91`: 10,209,715 B, sha256 `dedfa4da…`):
+Verified against `build/ontzip` (current Blood v0.0.28 upgrade build on base main `ec03fac`: 11,333,923 B, sha256 `8494d77e…`, 276/276 tests, selftest 34/34, legacy conformance 49/49; previous Blood v0.0.26 Wave 7C build on `13f6794`: 11,583,107 B, sha256 `3eba740b…`; historical Wave 6 H2d final build on integrated main `f4d7613` = Wave 6 + Wave 7A: 11,515,395 B, sha256 `1378263d…`; Wave 6A FQZ10 / Wave 6B BAMZ v5 / Wave 6C VCF4 / Wave 6E ONTC v2 / Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 integrated; conformance 125/125 entries and red-team 0 serious fresh on `1378263d…`; historical Blood v0.0.26 upgrade build on `88c67fb`: 11,482,227 B, sha256 `30f2587b…`; Wave 6B build on `718cb91` + BAMZ v5: 11,382,147 B, sha256 `8aea0691…`; Wave 5 H2c on integrated Wave 5 main `718cb91`: 10,209,715 B, sha256 `dedfa4da…`):
 
 | Code | Meaning | Examples |
 |---:|---|---|
@@ -1102,10 +1110,12 @@ file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, s
 vendored zstd 1.5.0/1.4.5/1.4.8 compression sides (`third_party/zstd-1.5.0/`,
 `third_party/zstd-1.4.5/`, `third_party/zstd-1.4.8/`, symbol-prefixed `zstd150_`/`zstd145_`/
 `zstd148_`) for POD5 legacy VBZ, plus vendored zlib 1.2.12 and libdeflate: `build/ontzip-linux`
-is **11,572,696 B**, static x86-64 ELF stripped, sha256
-`019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a` (Blood v0.0.26, final
-integrated main `f4d7613` = Wave 6 + Wave 7A, 2026-12-30; Wave 6 H2d `make linux`); the
-previous Blood v0.0.26 upgrade build on `88c67fb` was 11,528,344 B `a0bd169e…`. Historical Wave
+is **11,699,040 B**, static x86-64 ELF stripped, sha256
+`65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` (Blood v0.0.28, base main
+`ec03fac` + Blood v0.0.28 upgrade, 2026-12-30; 177 LLVM IR shards + 52 native C sources);
+the previous Blood v0.0.26 Wave 7C build on `13f6794` was 11,681,008 B `d3791f60…`; the Wave
+6 H2d build on `f4d7613` was 11,572,696 B `019cbbab…`; the previous Blood v0.0.26 upgrade
+build on `88c67fb` was 11,528,344 B `a0bd169e…`. Historical Wave
 5 builds: 10,284,304 B `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`
 (final integrated Wave 5 main `718cb91`, same binary as Wave 5B build `6a2cf23`; Wave 5D was
 10,269,584 B `0f5b6b063941a32c1ffe76116045c8f506a4710b41ce2bc0df7438aa38de4005`;
@@ -1114,7 +1124,7 @@ Wave 5F was 10,268,128 B `7d2f4fec6d71a7d2e6b13e2ff8afce86c38381ee822dc29710bf60
 Wave 5G build `6c56212` was `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561`;
 pre-5G build `2112a80` was `616a7034b334130934943ccc740132dd01884974cc3a532c79e44c092baaaa7d`;
 BLOOD_CPU=x86-64-v3 default; `BLOOD_CPU=generic` for baseline x86-64). The current build
-compiles 178 LLVM IR shards, 43 native C sources, and the vendored zstd amalgamation. `tools/build_linux.sh`
+compiles 177 LLVM IR shards, 52 native C sources, and the vendored zstd amalgamation. `tools/build_linux.sh`
 drops host `-I/opt/homebrew/*` from native flags so the vendored headers win; the zstd 1.5.0
 headers are renamed `zstd150.h` / `zstd150_errors.h` and `src/ffi/zstd_ffi.c` includes
 `zstd160_api.h` instead of `<zstd.h>`. The unstripped Linux binary contains

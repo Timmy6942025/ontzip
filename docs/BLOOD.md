@@ -1,26 +1,299 @@
-# Blood v0.0.26 — capabilities, measurements, and recommendations
+# Blood v0.0.28 — capabilities, measurements, and recommendations
 
-Status: updated 2026-12-29 for the ONTZ root upgrade from Blood v0.0.25 to v0.0.26 (upgrade
-commit `ca259e0`; final main `f4d7613` at Wave 6 H2d, 2026-12-30, including Wave 7A ONTC
-joint FASTQ+BAM recipe BFQ1). Wave 6 H2d re-ran the full conformance matrix (64 experiments /
-125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped) and all red-team suites
-(0 serious) fresh on the final v0.0.26 binary (`build/ontzip` 11,515,395 B sha256
-`1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`), with `blood check` ok,
-`blood lint` 0 findings, `blood test --timeout 120` 274/274 (272 + 2 Wave 7A corpus tests),
-`selftest` 34/34, legacy conformance 49/49. The 2026-12-29 v0.0.26 upgrade measurements below
-were taken on `88c67fb` (`build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux`
-11,528,344 B sha256 `a0bd169e…`, `blood test` 272/272) and are retained as history; Wave 7A
-added 2 corpus tests and moved the binary to `1378263d…` / `019cbbab…` without changing codec
-outputs. Toolchain:
-`blood 0.0.26 (#26b18274, store vintage #33f2e756)`, `zig 0.17.1`, macOS arm64 (Apple M4 Pro,
-12 cores, 24 GB RAM). The v0.0.25 Wave 1 deep dive is retained below and labelled **v0.0.25**;
-every new v0.0.26 number comes from a command listed in §10 run on 2026-12-29. The host is
-shared with other crew threads, so timings are single-run observations unless noted; old
-v0.0.25 logs remain in `experiments/blood-kernels/results/kernels_run{1,2,3}.log`,
-`experiments/blood-caps/results/caps_run1.log`, and
-`experiments/blood-tooling/results/tooling_measurements.log`.
+Status: updated 2026-12-30 for the ONTZ root upgrade from Blood v0.0.26 to v0.0.28 (base main
+`ec03fac`, Wave 7C: ONTC cross-member CRAM recipe `CRR1`; upgrade commit on top of `ec03fac`).
+Toolchain: `blood 0.0.28 (#43475fb3, store vintage #b6a0044a)`, `zig 0.17.1`, macOS arm64
+(Apple M4 Pro, 12 cores, 24 GB RAM). `blood toolchain default 0.0.28` pins the global default
+(Blood's stable auto-update had already flipped `~/.blood/default` to v0.0.28 once during Wave
+7C, which breaks gates on a v0.0.26-pinned repo until `blood pkg update`). Every v0.0.28 number
+below comes from a command run on 2026-12-30 in a clean worktree at `ec03fac`; the v0.0.26 deep dive
+(2026-12-29, including its v0.0.25 Wave 1 measurements) is retained below as a labelled
+historical appendix.
 
 ## 1. Verdict
+
+- **The v0.0.28 upgrade is clean for ONTZ: no Blood source changes were needed.** `blood pkg
+  update` updated the `verify` pin `5e39bf1df33b` → `c3b7430d145e` (`refs/tags/v0.0.28`);
+  `blood rewrite --to 0.0.28 --from 0.0.26` (and `--to 0.0.27 --from 0.0.26`) report **0 files
+  would change** with no notes. Root gates on v0.0.28: `blood check` ok, `blood lint` 0
+  findings (1 pre-existing advice), `blood test --timeout 120` **276/276**, `blood build -o
+  build/ontzip` ok, `./build/ontzip selftest` **34/34**, `make linux` ok, `python3
+  tools/legacy_conformance.py --bin build/ontzip` **49/49** (34 current, 15 legacy, 0 failed).
+- **Codec output bytes are unchanged.** Two binaries built from the same tree — one with the
+  v0.0.26 toolchain (reproducing `build/ontzip` 11,583,107 B sha256 `3eba740b858c6059…`
+  exactly), one with v0.0.28 — produced byte-identical containers on **28/28** fixture/codec
+  A/B cases (auto on FASTQ/ONTR/VCF/BED/BAM/POD5/FAST5/SLOW5; `bam2 --ref`; `bam --ref`;
+  `fastq`; `fastq --ref`; `fastq-cons`; `fastq-nn`; FQZ6; `vcf` + fallback; `bed` + BED18;
+  POD5 VBZ/fallback/readids; FAST5; SLOW5; `signal` + `signal-scm3`; `cram` on two fixture
+  pairs). Both binaries decoded every container to identical bytes (cross-read both ways),
+  and decoded SHA-256 matched the input raw bytes where the codec is byte-preserving. An
+  ONTC tiny archive (11 members, 150,231 B sha256 `1a6d72ea0eda447a…`) was byte-identical,
+  `corpus verify` OK 11/11, and deterministic across two runs; larger corpus encodes were also
+  byte-identical: `signal_subset.ontr` auto 56,818,260 B sha256 `11f9226572fbc7a0…` (decode
+  `b647f6ca126712cd…`), `chrom_acc_576.pod5` pod5 230,175,242 B sha256
+  `7955860bad48d8db…` (decode `98e2130ddf9476f6…`), `demo.bam` `bam2 --ref chr20.fna`
+  37,069,172 B (decode raw BAM 128,498,002 B), `gm24631_271.fastq.gz` fastq 87,700,166 B
+  (decode raw FASTQ `417e1b94…`). Legacy conformance 49/49 re-verifies every fixture's
+  container/raw SHA-256 and byte-exact 1T/4T decode.
+- **Binary sizes move in opposite directions.** Same tree: `build/ontzip` **11,333,923 B** sha256
+  `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96` vs v0.0.26
+  11,583,107 B sha256 `3eba740b858c6059…` (**-249,184 B, -2.15%**); `build/ontzip-linux`
+  **11,699,040 B** sha256
+  `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` vs v0.0.26
+  11,681,008 B sha256 `d3791f60cca0fcb2…` (**+18,032 B, +0.15%**). The native build shrinks
+  notably; the Linux static build grows slightly. Both were rebuilt with canonical output
+  paths (`build/ontzip`, `build/ontzip-linux`).
+- **The upgrade is a lockfile + docs change only.** No `.blood` file changed; `package.lock`
+  pins `refs/tags/v0.0.28` (commit `c3b7430d145ebedb7248e0b92a86780d14c8c211`, hash
+  `blake3:11a28cbf2cb3c2915410378eaa02fb52e521b58189988a679ef5468294e0ca1f`). `package.blood`
+  has no `toolchain:` field or root `Grant` entries and the repo has no `.blood-version`, so no
+  manifest edits were needed. `tools/bench.py` and `tools/conformance.py` host strings and
+  `docs/conformance/legacy_fixtures.{json,md}` were refreshed to v0.0.28 / the new build.
+- **v0.0.28 remains production-ready for ONTZ's hot kernels.** The upgrade did not change the
+  compiled codec semantics or outputs; the v0.0.26 kernel measurements (§4 of the historical
+  appendix) remain the current evidence for Blood-vs-C kernel choices, and the v0.0.28 gates
+  exercise the full 276-test suite, 34 selftests and 49 legacy fixtures unchanged.
+
+## 2. Toolchain and release notes
+
+- `blood --version` → `blood 0.0.28 (#43475fb3, store vintage #b6a0044a)`; `zig version` →
+  `0.17.1`.
+- `blood toolchain list` → `0.0.20, 0.0.21, 0.0.22, 0.0.23, 0.0.25, 0.0.26, 0.0.27, * 0.0.28
+  (default)`. `blood toolchain default 0.0.28` set the global default; `~/.blood/default ->
+  toolchains/v0.0.28`.
+- `blood update --check` → `blood 0.0.28 is up to date` (exit 0); `~/.blood/update-stable.etag`
+  is `0.0.28 https://anoma.ly/release "57947891301bae1c30448561a5895e76"`.
+- `blood rewrite --list` → `namespace-semicolon, explicit-visibility, bare-match-variant,
+  leading-dot, callable-type, attribute-syntax, drop-batches` (same seven passes as v0.0.26).
+- `blood pkg update` → `pkg: updated lockfile (1 change(s)) ~ verify (5e39bf1df33b ->
+  c3b7430d145e)`. Root `package.lock` now pins `refs/tags/v0.0.28`, commit
+  `c3b7430d145ebedb7248e0b92a86780d14c8c211`, hash
+  `blake3:11a28cbf2cb3c2915410378eaa02fb52e521b58189988a679ef5468294e0ca1f` (was
+  `refs/tags/v0.0.26`, commit `5e39bf1df33b6f948a10ad29dc8060682bf0233d`, hash
+  `blake3:d25cf4bb535f147a3b9029e4cf117ea87a2aa94edfaf9d0b1d82c877823243f1`).
+- `blood rewrite --to 0.0.28 --from 0.0.26` → `0 files would change.` (no notes);
+  `blood rewrite --to 0.0.27 --from 0.0.26` also → `0 files would change.` The direct
+  0.0.26→0.0.28 run covers both release migration sets and no ONTZ file matched a migration.
+- Release notes: <https://github.com/anomalyco/blood/releases/tag/v0.0.27> and
+  <https://github.com/anomalyco/blood/releases/tag/v0.0.28>. `UPGRADE.md` / `api-diff.txt`
+  sha256: v0.0.27 `01ef624f7ccfc81e1c314393ff19d3edb1515035e8edef6d2547d8ff53d79174` /
+  `e677efe10427e11ab2acb676cd35d6918479ec673b2afccf4aa3de1c26630aff` (41 removed, 297
+  changed, 757 added); v0.0.28
+  `34c3cd5235948ec4c146a093ac40543cc0b104efbae07a57be6a61ce447ed544` /
+  `83c93220651f27afe7ab42e2012e9b829a580230c8c4d9bac142797534abb964` (api-diff header:
+  4 removed, 3 changed, 47 added).
+- Fresh-store check (`blood --db /tmp/bk/db028 check`): 1.51 s real / 6.38 s user / 0.47 s sys
+  (single run); warm 0.01 s. (v0.0.26 record: 1.27 s real / 5.56 s user / 0.47 s sys, warm
+  0.013 s; v0.0.25 record: 2.26 s / 7.39 s.)
+- `blood lint` on the root: exit 0, **0 findings**, 1 pre-existing advice
+  `src/cram/cram.blood:113:1: advice lint[swappable_str_params] (ontzip.cram.recipe_rebuild_file)`
+  (introduced by Wave 7C on v0.0.26; unchanged by the upgrade). `blood-lint.json` is
+  `{"allow": ["unwired_export"]}`.
+
+## 3. What changed in v0.0.27 and v0.0.28 that matters to ONTZ
+
+**v0.0.27 (2026-12-30; 41 removed / 297 changed / 757 added signatures).** Release highlights
+are explicit `tls.Tls`/`crypto.Crypto` capabilities across the networking stack, an expanded
+MCP package suite, gRPC compression/status details, `pkg/text/font`, a Parquet writer,
+linear values in `std.Box`, default service-op parameters, pinned `Ffi.archives`, stricter
+ownership/capability/manifest checks, and a separate `UPGRADE.md`. Audited against ONTZ:
+
+- **No ONTZ code uses any removed or changed v0.0.27 API.** Removed symbols are in
+  `bsqlite`, `grpc`, `http`/`http.h2`, `std.sys.win_join_wide_path`, `tls`/`tls.io`, and
+  `ui.doc`; `rg` over `src/`, `tests/` and `package.blood` finds no `tls.`, `crypto.`,
+  `http.`, `mcp.`, `yaml.`, `bsqlite`, `regex.`, `otel.`, or `ui.` references. `blood check`
+  and the full test suite pass with zero source edits.
+- **Language/ownership/capability tightening does not touch ONTZ:** root `Grant` entries now
+  require `source:` (ONTZ `package.blood` has no `Grant`, only `test_deps` `verify`); `@deriver`
+  helper-cone ceilings, `fork`/inner-`provide` restrictions, and non-entry raw `extern service`
+  `needs` rules leave ONTZ's stateless FFI `provide { ... }` blocks and `shareable extern
+  service` declarations compiling unchanged; mutated literal/constant owning locals settle as
+  owned and implicit acquires/copies of owned interior-mutable values are rejected — no ONTZ
+  site needed a change.
+- **`Vec.filled` / `NonEmptyVec.filled` / `Arena.filled` / `buf.filled` / `slice.new` now
+  require `T: std.Clone`:** ONTZ's `Vec.filled` calls are `u8`, `i16`, or `u32` (all `Clone`)
+  and compile unchanged.
+- **Format/ABI bumps:** `blood_core.CACHE_FORMAT` 43→47, `SIG_HASH_DOMAIN` `b2.sig.v16`→`v17`,
+  BIR `WIRE_VERSION` 32→33 (`FORM_VERSION`/`SLOT_FORM_VERSION` stay 5), hot-reload
+  `std.hot.HOT_LEASE_UNWIND_ABI` 1→2, `blood.hot_state_abi` v13→v14, `blood.hot_box_tag`
+  v1→v2. ONTZ does not use hot reload; the old v0.0.26 lock pin fails immediately on v0.0.27+
+  until `blood pkg update` (we updated the lock). Local compiler caches are invalidated and
+  rebuilt automatically.
+- **`blood lint` changes:** naming rules no longer run implicitly on `std/` and `pkg/` unless
+  `{"lexicon": true}` is set in `blood-lint.json`; `unwired_export` now checks `pkg/` by
+  default (ONTZ's root `blood-lint.json` allows `unwired_export`). Root lint result is
+  unchanged: 0 findings, 1 pre-existing advice.
+- **Silent behavior changes audited:** `http` static-file dotfile defaults / redirect header
+  stripping, `otel` SDK resource defaults, `proto.gen` `Merger`/gRPC `needs`, `terminal` legacy
+  LF → `Ctrl-J`, `yaml` plain-integer `as_f64`, `vt` 1-based pixel mouse reports,
+  `std.os.UnixPeer.pid` on macOS, `bsqlite.Val.JsonText`, `grpc` encoding headers, and MCP
+  2026-07-28 conformance changes are all outside ONTZ's code. ONTZ's `verify.property` /
+  `verify.spec` tests (the `verify` test dependency moved to the v0.0.28 tag) pass 276/276;
+  `verify.WitnessOrigin.Trial.campaign_seed` becoming `Option<u64>` is not referenced directly
+  in ONTZ.
+- **Other v0.0.27 additions noted but unused:** `std.Box.into_inner`, default service-op
+  parameters, `Ffi.archives`, source `fork { ... }` → typed `BirOp.Fork`, `blood build
+  --wasm-stack-size`, `blood-dev ci select-tests`, `drop-batches` pass, `--to` note scoping.
+
+**v0.0.28 (2026-12-30; api-diff 4 removed / 3 changed / 47 added signatures).** Release
+highlights are AWS-LC + Argon2 static backends replacing OpenSSL (`crypto.awslc`/`tls.awslc`),
+smooth discrete wheel scrolling in `pkg/motion`/`pkg/ui`, default OTLP `User-Agent`, MCP
+conformance helpers, and compiler/LSP/audio fixes. Audited against ONTZ:
+
+- **Removed (4):** `crypto.openssl.Live`, `crypto.openssl.Sys`, `tls.openssl.Live`,
+  `tls.openssl.Sys` — not used by ONTZ (no `crypto`/`tls` deps or references). **Changed
+  (3):** `ui.Input.Wheel` adds defaulted `notch`/`page`; `ui.engine.Ephemera` adds defaulted
+  `wheel_kind`; `ui.engine.ScrollAt` adds defaulted `wheel`/`wheel_last_ns`/`wheel_most` — not
+  used by ONTZ. `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change.
+- **Store/cache/wire/hot ABI unchanged from v0.0.27** (`CACHE_FORMAT` 47, BIR `WIRE_VERSION`
+  33, `FORM_VERSION` 5, `SLOT_FORM_VERSION` 5, `HOT_LEASE_UNWIND_ABI` 2); no second cache
+  invalidation between 0.0.27 and 0.0.28.
+- **Type checker:** `std.Unsafe` may now be listed beside sibling providers in the same
+  `provide { ... }` block (#12323); typed C pointer checks in FFI signatures now require the
+  actual `std.ffi.{Ptr, MutPtr, CFn}` origin (#12333). ONTZ keeps `std.Unsafe` inside
+  `src/ffi/` only, uses `std.ffi.CStr` plus slice/`@ptr` FFI declarations, and passes
+  `blood check` unchanged.
+- **`blood lint`:** extended `banned_knob_name` under `{"lexicon": true}` (flags `Ctx`, `Ctrl`,
+  `Err` suffixes, `service`/`trait` declarations, non-public type/service/trait names). ONTZ
+  does not enable `lexicon`, and root lint stays 0 findings (1 advice).
+- **`std.cli.report` (#12488):** returns exit code 1 on stdout write errors other than
+  `BrokenPipe` when printing help/version/completion. ONTZ does not use `std.cli`; CLI exit
+  codes are unchanged (`selftest`, legacy conformance 49/49, and the A/B suite exercise them).
+- **`verify` VM scheduler (#12483):** the VM fiber scheduler is seeded per `simulate` trial;
+  ONTZ's `verify.spec` refinement test in `tests/verify_container_tests.blood` passes in
+  276/276. `std.f32.pow` fast path, `bsqlite` FTS5/tombstone changes, compiler store compaction
+  and LSP fixes are not on ONTZ paths.
+- **`Ffi.archives` / `--read-only-store` (#12067):** `blood --read-only-store test|build` may
+  fetch pinned `Ffi.archives` on demand, while `--frozen`/`--offline`/`BLOOD_OFFLINE=1` stay
+  offline. ONTZ uses plain `common.c_sources` (no `Ffi.archives`), so no download or archive
+  pin is involved.
+- **Behavior changes outside ONTZ scope:** default OTLP `User-Agent` (`otel.USER_AGENT`),
+  `std.cli.report` exit codes, UI wheel easing, `audio` bandlimiting, MCP conformance helpers.
+
+## 4. Verified measurements on v0.0.28 (2026-12-30, base main `ec03fac`)
+
+| Check | Result |
+|---|---|
+| `blood check` | `ok: check` (1.17 s real / 5.42 s user first run; 0.01 s warm; fresh-store 1.51 s / 6.38 s user / 0.47 s sys) |
+| `blood lint` | exit 0, **0 findings**, 1 pre-existing advice (`src/cram/cram.blood:113`, `swappable_str_params`); 0.28 s real |
+| `blood test --timeout 120` | `ok listed=0 picked=276 executed=276 passed=276 failed=0 skipped=0 refused=0` (18.39 s real / 99.13 s user / 9.43 s sys; corpora hardlinked into the worktree's gitignored `corpora/`: `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam`) |
+| `blood build -o build/ontzip` | ok; **11,333,923 B** sha256 `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96` (19.96 s real / 87.49 s user / 6.30 s sys first v0.0.28 build) |
+| `./build/ontzip selftest` | `selftest: 34/34 passed` |
+| `make linux` | ok; **11,699,040 B** static x86-64 ELF stripped sha256 `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be`; 177 LLVM IR shards, 52 native C sources, vendored zstd 1.5.7; 58.42 s real / 102.60 s user / 15.25 s sys |
+| `python3 tools/legacy_conformance.py --bin build/ontzip` | **49/49** (34 current, 15 legacy, 0 failed); refreshed `docs/conformance/legacy_fixtures.{json,md}` for `8494d77e…` (11,333,923 B) |
+| Base binary rebuild (v0.0.26 toolchain, same tree) | reproduces `build/ontzip` **11,583,107 B** sha256 `3eba740b858c6059a86bc1bf144b1445aade37abe5a75d6f9e900a5a4146e891` exactly |
+| A/B fixture/codec encodes | **28/28** containers byte-identical (size + SHA-256) between v0.0.26 and v0.0.28 binaries; decoded bytes identical for all 28 both directions; raw SHA-256 matches input where byte-preserving |
+| A/B ONTC tiny archive | 11 members, **150,231 B** sha256 `1a6d72ea0eda447a…`, byte-identical; `corpus verify` OK 11/11; deterministic across two runs |
+| A/B corpus encodes | `signal_subset.ontr` auto **56,818,260 B** `11f9226572fbc7a0…` (decode `b647f6ca126712cd…`), `chrom_acc_576.pod5` pod5 **230,175,242 B** `7955860bad48d8db…` (decode `98e2130ddf9476f6…`), `demo.bam` `bam2 --ref chr20.fna` **37,069,172 B** `7f4cf56a93edf386…` (decode raw BAM 128,498,002 B `cdb6ed56…`), `gm24631_271.fastq.gz` fastq **87,700,166 B** `8a86587e5aea353c…` (decode raw FASTQ `417e1b94…`): containers byte-identical between v0.0.26 and v0.0.28, decoded bytes identical |
+
+**Build sizes and hashes (old vs new):**
+
+| Build | Blood v0.0.26 (`ec03fac` + Wave 7C) | Blood v0.0.28 | Delta |
+|---|---|---|---|
+| `build/ontzip` | 11,583,107 B `3eba740b858c6059a86bc1bf144b1445aade37abe5a75d6f9e900a5a4146e891` | **11,333,923 B `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`** | **-249,184 B (-2.15%)** |
+| `build/ontzip-linux` | 11,681,008 B `d3791f60cca0fcb27c5a9e262930b00276ae1d2c99b89b84c618018ca4312647` | **11,699,040 B `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be`** | **+18,032 B (+0.15%)** |
+
+The output path is embedded in Blood binaries (building the same tree to another path changes
+the hash); the table uses the canonical `build/ontzip` and `build/ontzip-linux` paths. The
+base binary was rebuilt with `~/.blood/toolchains/v0.0.26/blood` in the same worktree (with the
+`package.lock` temporarily at the v0.0.26 pin) and matched the recorded `3eba740b…` hash.
+
+## 5. Recommendations (v0.0.28)
+
+- **Stay on Blood v0.0.28 and keep `package.lock` pinned to `refs/tags/v0.0.28`.** The stable
+  auto-updater can flip `~/.blood/default`; a repo left on an older lock pin fails immediately
+  with `package.lock: \`verify\` exceeds its package.blood edge: the ref pin (expected
+  refs/tags/v0.0.28 for toolchain 0.0.28; run blood pkg update)`. Run `blood pkg update` after
+  any toolchain change.
+- **No ONTZ source changes are needed for v0.0.27/v0.0.28.** Future code should respect the new
+  rules: `std.Vec.filled`/`slice.new`/`buf.filled` require `T: std.Clone`; root `Grant` entries
+  (if ever added) require `source: .Blood`/`.Git { ... }`; typed C pointers in FFI signatures
+  must use `std.ffi.{Ptr, MutPtr, CFn}`; `std.Unsafe` stays confined to `src/ffi/`.
+- **Keep C FFI where the v0.0.26 kernel measurements showed C ahead** (PMULL CRC32C, libzstd
+  level 19 ratio, BAMZ range coder, FQZ4 CM qmix); pure Blood remains equal/better for XXH64,
+  rANS, SCM3 predictor, and zstd L3-class metadata. The v0.0.28 upgrade did not change the
+  codec implementation or outputs; the historical appendix §4 has the full Blood-vs-C table.
+- **Do not add `crypto`/`tls`/`ui` deps without migrating to `awslc`** (v0.0.28 removed
+  `crypto.openssl`/`tls.openssl`; `crypto.awslc`/`tls.awslc` use pinned `Ffi.archives` and
+  first-use downloads unless prefetched with `blood pkg fetch`). ONTZ currently needs neither.
+- **Prefer canonical build paths when recording hashes** (`build/ontzip`, `build/ontzip-linux`)
+  and expect different sizes/hashes for scratch output paths.
+
+## 6. Migration notes (v0.0.26 → v0.0.28)
+
+- Run `export PATH="$HOME/.blood/bin:$HOME/.local/bin:$HOME/.homebrew/bin:$PATH"`, set the
+  default (`blood toolchain default 0.0.28`), then `blood pkg update` and `blood rewrite --to
+  0.0.28 --from 0.0.26` (preview; apply with `--apply` if files change). In ONTZ:
+  - `blood pkg update` updated `package.lock`: `verify` ref `refs/tags/v0.0.26` →
+    `refs/tags/v0.0.28`, commit `5e39bf1df33b6f948a10ad29dc8060682bf0233d` →
+    `c3b7430d145ebedb7248e0b92a86780d14c8c211`, hash
+    `blake3:d25cf4bb535f147a3b9029e4cf117ea87a2aa94edfaf9d0b1d82c877823243f1` →
+    `blake3:11a28cbf2cb3c2915410378eaa02fb52e521b58189988a679ef5468294e0ca1f`.
+  - `blood rewrite --to 0.0.28 --from 0.0.26` reported **0 files would change** (and the
+    intermediate `--to 0.0.27 --from 0.0.26` preview also reported 0 files). No `deps`/`caps`/
+    `Grant`/enum/pattern edits were needed.
+  - Gates on v0.0.28: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice);
+    `blood test --timeout 120` 276/276; `blood build -o build/ontzip` ok; `./build/ontzip
+    selftest` 34/34; `make linux` ok; legacy conformance 49/49.
+  - Binary sizes/hashes: v0.0.26 11,583,107 B `3eba740b…` / 11,681,008 B `d3791f60…` →
+    v0.0.28 11,333,923 B `8494d77e…` / 11,699,040 B `65082148…` (-249,184 B / +18,032 B).
+  - Output compatibility: 28/28 A/B fixture/codec encodes byte-identical between the v0.0.26
+    and v0.0.28 builds of the same tree; ONTC tiny archive and corpus encodes byte-identical;
+    decoded SHA-256 values match.
+- Historical v0.0.25 → v0.0.26 migration is retained in the appendix (§9 there): verify pin
+  `427981f4 → 5e39bf1d`, `blood rewrite --to 0.0.26 --from 0.0.25` 0 files / 1 note
+  (`std.Tape`), and the v0.0.26 behavior changes (`std.bytes.Writer` removed, `{ CONST }`
+  pattern binding, `RawWalk.next()` → `next_raw()`, etc.).
+- `blood rewrite --apply` updates `toolchain:` in `package.blood`/`workspace.blood` when
+  present; ONTZ has no such field and no `.blood-version` file.
+
+## 7. Reproducing
+
+```sh
+export PATH="$HOME/.blood/bin:$HOME/.local/bin:$HOME/.homebrew/bin:$PATH"
+cd <repo>
+
+# Toolchain and lockfile
+blood toolchain default 0.0.28
+blood --version                     # blood 0.0.28 (#43475fb3, store vintage #b6a0044a)
+blood update --check
+blood pkg update                    # verify pin -> refs/tags/v0.0.28
+blood rewrite --to 0.0.28 --from 0.0.26
+
+# Root gates (hardlink the gitignored corpora files if corpora/ is absent)
+blood check && blood lint
+blood test --timeout 120
+blood build -o build/ontzip && ./build/ontzip selftest
+make linux
+python3 tools/legacy_conformance.py --bin build/ontzip
+
+# A/B output check: build the same tree with the v0.0.26 toolchain
+# (~/.blood/toolchains/v0.0.26/blood) with package.lock temporarily at the v0.0.26 pin,
+# then compare `enc` containers and `dec` outputs across fixtures/corpora and `corpus create`.
+```
+
+## 8. Files left
+
+- `package.lock` — `verify` pinned to `refs/tags/v0.0.28` (commit `c3b7430d…`).
+- `docs/BLOOD.md` — this document (updated for v0.0.28; v0.0.26 deep dive retained below as a
+  labelled historical appendix, including its v0.0.25 measurements).
+- `docs/conformance/legacy_fixtures.{json,md}` — refreshed by the 49/49 run (build sha256
+  `8494d77e…`, 11,333,923 B).
+- Other docs/tools updated to v0.0.28: `docs/SPEC.md`, `docs/CROSSCOMPILE.md`, `README.md`,
+  `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`, `docs/PLATFORM.md`, `docs/COMPATIBILITY.md`,
+  `docs/REDTEAM_WAVE4.md`, `docs/USAGE.md`, `docs/ARCHITECTURE.md`, `docs/RESULTS.md`,
+  `docs/README.md`, `docs/conformance/README.md`, `docs/conformance/leaderboard.md`,
+  `docs/benchmarks/leaderboard.md`, `tools/bench.py`, `tools/conformance.py`.
+
+---
+
+# Historical appendix: Blood v0.0.26 deep dive (retained)
+
+The sections below were written for the 2026-12-29/30 v0.0.26 upgrade and are retained
+unchanged as historical measurements (section numbers refer to the v0.0.26 document). They
+include the v0.0.25 Wave 1 deep dive and v0.0.26 measurements on `88c67fb` and `f4d7613`.
+
+### 1. Verdict
 
 - **The v0.0.26 upgrade is clean for ONTZ: no Blood source changes were needed.** `blood pkg
   update` updated the `verify` pin `427981f4d5a5` → `5e39bf1df33b` (`refs/tags/v0.0.26`);
@@ -60,7 +333,7 @@ v0.0.25 logs remain in `experiments/blood-kernels/results/kernels_run{1,2,3}.log
   vendored zstd 1.5.7). `blood bench`, `blood profile` PMU/static/`--prove`/`--alloc` all work
   on 0.0.26.
 
-## 2. Toolchain and release notes
+### 2. Toolchain and release notes
 
 - `blood --version` → `blood 0.0.26 (#26b18274, store vintage #33f2e756)`; `zig version` →
   `0.17.1`.
@@ -126,7 +399,7 @@ v0.0.25 logs remain in `experiments/blood-kernels/results/kernels_run{1,2,3}.log
   `NonEmptyVec`, `Option.cloned`, `Bytes.with_vec`, `pkg search`, auto-fetch deps,
   `--pass drop-batches`.
 
-## 3. Language and std capabilities verified (v0.0.26)
+### 3. Language and std capabilities verified (v0.0.26)
 
 `experiments/blood-caps/` is a standalone Blood package (`package.blood` with FFI symbols
 `probe_sum_ptr`/`probe_scale_ptr` from `src/c_probe.c`) whose `src/tests.blood` exercises each
@@ -158,7 +431,7 @@ the v0.0.26 run was invoked with `/tmp/bk/blood_caps all` from the repo root (ou
 above). `blood_test` summary on v0.0.26:
 `ok listed=0 picked=13 executed=13 passed=13 failed=0 skipped=0 refused=0`.
 
-## 4. Kernel benchmarks: Blood vs C FFI
+### 4. Kernel benchmarks: Blood vs C FFI
 
 `experiments/blood-kernels/` builds one binary (`blood_kernels`) that runs each kernel in Blood
 and in C on the same buffers in the same process, verifies identical results, and prints
@@ -216,7 +489,7 @@ Per-kernel notes:
   17.7% smaller at ~4 MB/s encode, which is why BAMZ (`ZSTD_LEVEL 19`) should stay on C
   libzstd.
 
-### v0.0.25 historical three-run measurements (kept for provenance)
+#### v0.0.25 historical three-run measurements (kept for provenance)
 
 These are the Wave 1 v0.0.25 results (best and median-of-medians across
 `experiments/blood-kernels/results/kernels_run{1,2,3}.log`, shared host under load) and are
@@ -241,9 +514,9 @@ retained unchanged:
 | zstd dec | 6.52 ms / 10.49 ms → 1,286.6 / 799.7 MB/s | L3 10.08 ms / 15.93 ms → 832.2 / 526.6 MB/s; L19 12.19 ms / 29.33 ms → 688.2 / 286.0 MB/s | Blood 1.55x faster than L3 | all true |
 | zstd size | 2,657,702 B | L3 2,639,820 B; L19 2,188,133 B | Blood +0.68% vs L3; L19 −17.7% vs L3 | — |
 
-## 5. Build times, flags, binary sizes, LTO/PGO, cross-compile
+### 5. Build times, flags, binary sizes, LTO/PGO, cross-compile
 
-### v0.0.26 (2026-12-29, main `d3f4a6f` + upgrade)
+#### v0.0.26 (2026-12-29, main `d3f4a6f` + upgrade)
 
 | Build | Wall | Size | Notes |
 |---|---|---|---|
@@ -262,7 +535,7 @@ retained unchanged:
   `make linux` flags remain available on 0.0.26; LTO/PGO size/time measurements were not
   re-run for this upgrade (the v0.0.25 table below is retained as history).
 
-### v0.0.25 historical tooling measurements (Wave 1, 2026-12-27; kept for provenance)
+#### v0.0.25 historical tooling measurements (Wave 1, 2026-12-27; kept for provenance)
 
 Log: `experiments/blood-tooling/results/tooling_measurements.log`. Outputs were written to `/tmp`
 so the root `build/` artifacts were not overwritten. Quiet-machine numbers were measured first;
@@ -292,9 +565,9 @@ shown where they differ.
   `__blood_loc`/`__blood_blame` present), so diagnostics survive LTO.
 - PGO requires a merged `.profdata` file: `--pgo use=DIR` fails with `store_error: Is a directory`.
 
-## 6. Tooling
+### 6. Tooling
 
-### v0.0.26 (2026-12-29)
+#### v0.0.26 (2026-12-29)
 
 - **`blood bench`** on `experiments/blood-kernels` (`blood bench --save /tmp/bk/bench026.json`,
   from the experiment directory): `bench_crc32c_std` 159,710 ns/iter median (p95 161,810,
@@ -327,7 +600,7 @@ shown where they differ.
 - `blood profile --static` reports LoopTrap findings inside std code too (e.g.
   `std.compress.zstd`, `std.sort`), so findings in std are not actionable for ONTZ code.
 
-### v0.0.25 historical tooling measurements (kept for provenance)
+#### v0.0.25 historical tooling measurements (kept for provenance)
 
 - `blood bench` (saved log `experiments/blood-tooling/results/blood_bench.log`): on
   `blood-kernels`, `bench_crc32c_std` 192,561 ns/iter median, 3,552,312 instr/iter, 749,845
@@ -343,7 +616,7 @@ shown where they differ.
   (1,118,554.7 B/alloc), buf-copies 0, runtime-sites=6, static-relocs=0; `--fn crc_bench
   --asm` source-annotated aarch64 disassembly of `crc_bench` (2,240 B).
 
-## 7. Compiler and tooling limitations / traps hit
+### 7. Compiler and tooling limitations / traps hit
 
 1. `blood map` / `blood show` outside a project fails with
    `error: cache directory "$HOME/.cache/blood/objs" is inside checkout "~"`.
@@ -393,7 +666,7 @@ shown where they differ.
     (`tests/verify_container_tests.blood:1687`); return early after `reject()`/`assume(false)`
     if such calls are ever added (none in the repo today).
 
-## 8. Recommendations
+### 8. Recommendations
 
 **Where Blood can replace C**
 
@@ -431,7 +704,7 @@ shown where they differ.
   `Compression.None` with `Compression.Identity`, and `RawWalk.next()` with `next_raw()` if
   those APIs are ever adopted.
 
-## 9. Migration notes (v0.0.25 → v0.0.26)
+### 9. Migration notes (v0.0.25 → v0.0.26)
 
 - Run `export BLOOD_TOOLCHAIN=local; blood pkg update; blood rewrite --to 0.0.26 --from 0.0.25;
   blood rewrite --to 0.0.26 --from 0.0.25 --apply` (release procedure). In ONTZ:
@@ -461,7 +734,7 @@ shown where they differ.
   −14.2% size but needs a profile run; `--lto full` was 21 s for −4.3% (re-measure on the
   current 11.48 MB root if size matters).
 
-## 10. Reproducing
+### 10. Reproducing
 
 ```sh
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
@@ -494,7 +767,7 @@ python3 tools/legacy_conformance.py --bin build/ontzip
 (cd experiments/blood-kernels && blood profile --bin /tmp/bk/blood_kernels --alloc -- crc)
 ```
 
-## 11. Files left
+### 11. Files left
 
 - `experiments/blood-kernels/` — `package.blood`, `src/{main,bench,xxh_blood,rans_blood,scm_blood,cm_blood}.blood`,
   `src/{c_kernels.c,checksum_hw.c}`, `results/kernels_run{1,2,3}.log` (v0.0.25 logs).

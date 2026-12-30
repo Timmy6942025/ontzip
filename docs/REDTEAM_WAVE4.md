@@ -21,13 +21,18 @@ Wave 5 H2c final verification on integrated Wave 5 main (`718cb91`), `build/ontz
 Wave 6 H2d final verification on integrated main (`f4d7613` = Wave 6 + Wave 7A), `build/ontzip`
 11,515,395 B sha256
 `1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251` (see §13.7).
-Current build note (2026-12-30, Wave 6 H2d): the current root build is on Blood v0.0.26,
-final integrated main `f4d7613` (Wave 6 + Wave 7A; `build/ontzip` 11,515,395 B sha256
-`1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`; `blood check` ok,
-`blood lint` 0 findings, `blood test --timeout 120` 274/274, `selftest` 34/34, legacy
-conformance 49/49). The red-team suites were re-run on this build in Wave 6 H2d (§13.7):
-`serious_total=0`. Results below measured on earlier Blood v0.0.25 builds (Wave 1–5 H2c) are
-retained as history with their original build labels.
+Current build note (2026-12-30, Blood v0.0.28 upgrade): the current root build is on Blood
+v0.0.28, base main `ec03fac` + Blood v0.0.28 upgrade (Wave 6 + Wave 7A + Wave 7C + compiler
+upgrade; `build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux` 11,699,040 B
+sha256 `65082148…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood
+test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49; `blood pkg update`
+moved the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26`
+reports 0 files would change; encoder outputs byte-identical to the v0.0.26 build of the same
+tree on 28/28 A/B fixture/codec cases + ONTC tiny archive + corpus encodes). The red-team
+suites were last re-run on the Wave 6 H2d build `1378263d…` (`f4d7613`, Blood v0.0.26) in
+§13.7: `serious_total=0`; they were not re-run for Wave 7C or the v0.0.28 upgrade. Results
+below measured on earlier Blood v0.0.25 builds (Wave 1–5 H2c) are retained as history with
+their original build labels.
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 

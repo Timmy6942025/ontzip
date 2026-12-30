@@ -1,4 +1,4 @@
-# ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.26)
+# ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.28)
 
 Status: final engineering ledger (2026-12-26 14:30 UTC); Wave 2 baselines added 2026-12-26 23:58 UTC;
 Wave 2 codec results (BAMZ, SCM2, native POD5, `--ref` FASTQ, FQZ4 v2, neural signal, R4
@@ -27,7 +27,7 @@ CLI reference: [USAGE.md](USAGE.md).
 
 ## 1. Mission
 
-Build a standalone, lossless, high-throughput genomic compression suite in **Blood v0.0.26** that
+Build a standalone, lossless, high-throughput genomic compression suite in **Blood v0.0.28** that
 beats Oxford Nanopore's **POD5 (VBZ)** and **zstd** on both compression ratio and decompression
 throughput:
 
@@ -72,12 +72,29 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 ## 2. Hardware & environment
 
 - Host: Apple M4 Pro, 12 cores, 24 GB unified RAM, macOS arm64.
-- Blood: `v0.0.26` at `~/.blood/bin/blood` (`export PATH="$HOME/.blood/bin:$PATH"`).
+- Blood: `v0.0.28` at `~/.blood/bin/blood` (`export PATH="$HOME/.blood/bin:$PATH"`).
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Current build (Blood v0.0.26, 2026-12-30, main `13f6794` + Wave 7C ONTC cross-member CRAM
-  recipe `CRR1`):** `build/ontzip` **11,583,107 B**, sha256
+- **Current build (Blood v0.0.28, 2026-12-30, base main `ec03fac` + Blood v0.0.28 upgrade):**
+  `build/ontzip` **11,333,923 B**, sha256
+  `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`; `build/ontzip-linux`
+  **11,699,040 B** static x86-64 ELF, sha256
+  `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be`. `blood check` ok,
+  `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **276/276**,
+  `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok;
+  `blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28` (commit
+  `c3b7430d145ebedb7248e0b92a86780d14c8c211`, hash
+  `blake3:11a28cbf2cb3c2915410378eaa02fb52e521b58189988a679ef5468294e0ca1f`);
+  `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change (no Blood source edits
+  needed); encoder outputs are byte-identical to the v0.0.26 build of the same tree on 28/28 A/B
+  fixture/codec cases, an 11-member ONTC tiny archive (150,231 B `1a6d72ea…`, verify OK 11/11,
+  deterministic), and corpus encodes (`signal_subset.ontr` auto 56,818,260 B `11f92265…` decode
+  `b647f6ca…`, `chrom_acc_576.pod5` pod5 230,175,242 B `7955860b…` decode `98e2130d…`,
+  `demo.bam` `bam2 --ref chr20.fna` 37,069,172 B, `gm24631_271.fastq.gz` fastq 87,700,166 B `8a86587e…`), with decoded
+  SHA-256 matching.
+- **Previous build (Blood v0.0.26, 2026-12-30, main `13f6794` + Wave 7C ONTC
+  cross-member CRAM recipe `CRR1`; measured on Blood v0.0.26):** `build/ontzip` **11,583,107 B**, sha256
   `3eba740b858c6059a86bc1bf144b1445aade37abe5a75d6f9e900a5a4146e891`; `build/ontzip-linux`
   **11,681,008 B** static x86-64 ELF, sha256
   `d3791f60cca0fcb27c5a9e262930b00276ae1d2c99b89b84c618018ca4312647`. `blood check` ok,
@@ -1975,7 +1992,20 @@ reference other archive members or reconstruct logical content from chunked data
 
 ### Final-build headline results (Wave 7C on `13f6794`, `3eba740b…`; Wave 6 + Wave 7A + Wave 7C integrated)
 
-Final integrated main `13f6794` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E
+Current compiler build (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + upgrade):
+`build/ontzip` **11,333,923 B** sha256 `8494d77ee1d0b48f…`; `build/ontzip-linux` **11,699,040 B**
+sha256 `65082148ce386926…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test
+--timeout 120` **276/276**, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current),
+`make linux` ok; `blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28` (commit
+`c3b7430d…`); `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change; encoder
+outputs are byte-identical to the v0.0.26 build of the same tree (28/28 A/B fixture/codec
+cases + 11-member ONTC tiny archive 150,231 B `1a6d72ea…` + corpus encodes `signal_subset.ontr`
+56,818,260 B `11f92265…`, `chrom_acc_576.pod5` 230,175,242 B `7955860b…`, `demo.bam` `bam2
+--ref chr20.fna` 37,069,172 B, `gm24631_271.fastq.gz` fastq 87,700,166 B `8a86587e…`), decoded SHA-256 matching. The
+Wave 7C CRAM-recipe archive result below (1,610,350,362 B `0591251f…`) was measured on the
+v0.0.26 build `3eba740b…` and is unchanged by the compiler upgrade.
+
+Wave 7C final integrated main `13f6794` (measured on Blood v0.0.26; Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E
 ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 + Wave 6 H2d final
 verification + Wave 7C ONTC cross-member CRAM recipe CRR1): `build/ontzip` **11,583,107 B**
 sha256 `3eba740b858c6059…`; `build/ontzip-linux` **11,681,008 B** sha256 `d3791f60cca0fcb2…`;
@@ -2003,7 +2033,8 @@ at 8 MiB default blocks 92,390,658 B `--ref` / 100,452,877 B no-ref (tumor; 32 M
 92,389,944 B, normal 41,968,121 B, demo 30,354,204 B per Wave 6B); VCF4 20,601,834 B (GIAB) /
 10,469,194 B (Tier1) / 20,639,970 B (SUP); ONTC v2 archive 1,724,511,114 B; Wave 7A joint
 FASTQ+BAM archive 107,161,847 B; Wave 7C ONTC archive with CRAM recipe 1,610,350,362 B.
-Historical builds: Blood v0.0.26 upgrade on `88c67fb`
+Historical builds: Blood v0.0.28 upgrade on `ec03fac` (`build/ontzip` 11,333,923 B sha256
+`8494d77e…`, `build/ontzip-linux` 11,699,040 B sha256 `65082148…`); Blood v0.0.26 upgrade on `88c67fb`
 (`build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256
 `a0bd169e…`, `blood test` 272/272); Wave 6B on `718cb91` + BAMZ v5 (`build/ontzip` 11,382,147 B
 sha256 `8aea0691…`; `build/ontzip-linux` 11,465,488 B sha256 `3e4672f4…`; `blood test` 268/268,

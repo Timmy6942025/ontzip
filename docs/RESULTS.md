@@ -1,14 +1,29 @@
 # ONTZ — detailed results, baselines, and verification
 
-> **Historical snapshot note (Wave 5G, 2026-12-29; refreshed Wave 6 H2d, 2026-12-30):** this
-> page preserves the Wave 1–3 results and build/commit notes below (Wave 3 build `a3fb584c…`,
-> 3,304,275 B). Current final build is integrated main `f4d7613` (Wave 6A FQZ10 + Wave 6B
-> BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint
-> FASTQ+BAM recipe BFQ1): `build/ontzip` 11,515,395 B sha256 `1378263d…`, `build/ontzip-linux`
-> 11,572,696 B sha256 `019cbbab…`, `blood check` ok, `blood lint` 0 findings, `blood test
-> --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current),
-> conformance 125/125 entries fresh on `1378263d…`, red-team 0 serious fresh on `1378263d…`
-> (all Wave 6 H2d). Historical builds: Blood v0.0.26 upgrade on `88c67fb` (`build/ontzip`
+> **Historical snapshot note (Wave 5G, 2026-12-29; refreshed Wave 6 H2d, 2026-12-30; refreshed
+> for Blood v0.0.28, 2026-12-30):** this page preserves the Wave 1–3 results and build/commit
+> notes below (Wave 3 build `a3fb584c…`, 3,304,275 B). Current build is the Blood v0.0.28
+> upgrade on base main `ec03fac` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC
+> v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 + Wave 6 H2d final
+> verification + Wave 7C ONTC cross-member CRAM recipe `CRR1`): `build/ontzip` 11,333,923 B
+> sha256 `8494d77e…`, `build/ontzip-linux` 11,699,040 B sha256 `65082148…`, `blood check` ok,
+> `blood lint` 0 findings (1 advice), `blood test --timeout 120` 276/276, `selftest` 34/34,
+> legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood pkg update` moved
+> the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0
+> files would change; encoder outputs byte-identical to the v0.0.26 build of the same tree
+> (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive 150,231 B `1a6d72ea…` + corpus
+> encodes). Previous build (Blood v0.0.26, 2026-12-30, Wave 7C on `13f6794`; measured on Blood
+> v0.0.26): `build/ontzip` 11,583,107 B sha256 `3eba740b…`, `build/ontzip-linux` 11,681,008 B
+> sha256 `d3791f60…`, `blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance
+> 49/49 (15 legacy, 34 current); full 16-member ONTC archive with the CRAM recipe
+> 1,610,350,362 B (`0591251f…`) = -114,160,752 B (-6.620%) vs ONTC v2 1,724,511,114 B
+> (`678a5f92…`), verify OK 16/16. Previous build (Wave 6 H2d final verification on `f4d7613` =
+> Wave 6 + Wave 7A, Blood v0.0.26): `build/ontzip` 11,515,395 B sha256 `1378263d…`,
+> `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`, `blood check` ok, `blood lint` 0
+> findings, `blood test --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49 (15
+> legacy, 34 current), conformance 125/125 entries fresh on `1378263d…`, red-team 0 serious
+> fresh on `1378263d…` (all Wave 6 H2d; not re-run for Wave 7C or v0.0.28). Historical builds:
+> Blood v0.0.26 upgrade on `88c67fb` (`build/ontzip`
 > 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`,
 > `blood test` 272/272); Wave 5 H2c on integrated Wave 5 main `718cb91`: `build/ontzip`
 > 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`,

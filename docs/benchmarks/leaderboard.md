@@ -6,11 +6,21 @@
 > results and the provenance table are in
 > [../BENCHMARKS.md#final-build-provenance](../BENCHMARKS.md#final-build-provenance); current
 > conformance results are in [../conformance/leaderboard.md](../conformance/leaderboard.md).
-> **Current build (Blood v0.0.26, 2026-12-30, final integrated main `f4d7613` = Wave 6 +
-> Wave 7A):** `build/ontzip` 11,515,395 B sha256 `1378263d…`; `build/ontzip-linux` 11,572,696 B
-> sha256 `019cbbab…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120`
-> 274/274, `selftest` 34/34, legacy conformance 49/49, conformance 125/125 entries and
-> red-team 0 serious fresh on `1378263d…` (Wave 6 H2d); see
+> **Current build (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + Blood v0.0.28
+> upgrade):** `build/ontzip` 11,333,923 B sha256 `8494d77e…`; `build/ontzip-linux` 11,699,040 B
+> sha256 `65082148…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test
+> --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49, `make linux` ok;
+> `blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28` (commit `c3b7430d…`);
+> `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change; encoder outputs are
+> byte-identical to the v0.0.26 build of the same tree on 28/28 A/B fixture/codec cases, an
+> 11-member ONTC tiny archive (150,231 B `1a6d72ea…`, verify OK 11/11), and corpus encodes
+> (`signal_subset.ontr` auto 56,818,260 B `11f92265…`, `chrom_acc_576.pod5` pod5 230,175,242 B
+> `7955860b…`, `demo.bam` `bam2 --ref chr20.fna` 37,069,172 B, `gm24631_271.fastq.gz` fastq 87,700,166 B `8a86587e…`),
+> with decoded SHA-256 matching. Previous build (Blood v0.0.26, Wave 7C on `13f6794` = Wave 6
+> + Wave 7A + Wave 7C): `build/ontzip` 11,583,107 B sha256 `3eba740b…`; `build/ontzip-linux`
+> 11,681,008 B sha256 `d3791f60…`; `blood test --timeout 120` 276/276, `selftest` 34/34,
+> legacy conformance 49/49; Wave 6 H2d conformance 125/125 entries and red-team 0 serious
+> fresh on `1378263d…` (not re-run for Wave 7C or the v0.0.28 upgrade); see
 > [../conformance/leaderboard.md](../conformance/leaderboard.md). The numbers below were
 > measured on Blood v0.0.23 and are kept as history.
 > Numbers below (e.g. SCM1 56,113,986/56,206,151 B, SCM2/SF v2/FQZ4 v1 82,311,743 B, VCF1

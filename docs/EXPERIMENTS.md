@@ -1,19 +1,30 @@
 # ONTZ Experiment Ledger
 
-> **Historical snapshot note (Wave 5G, 2026-12-29; refreshed Wave 7C, 2026-12-30):** this
-> ledger preserves the Wave 1–7C experiments and build notes below. Current final build is
-> main `13f6794` + Wave 7C ONTC cross-member CRAM recipe (`CRR1`): `build/ontzip` 11,583,107 B
-> sha256 `3eba740b…`, `build/ontzip-linux` 11,681,008 B sha256 `d3791f60…`, `blood test
-> --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current);
-> full 16-member ONTC archive with the CRAM recipe **1,610,350,362 B** (`0591251f…`) vs ONTC v2
-> 1,724,511,114 B (`678a5f92…`) = -114,160,752 B (-6.620%; recipe-attributable -110,500,616 B,
-> -6.408%); `corpus verify --threads 12` OK 16/16. Previous build (Wave 6 H2d final verification
-> on `f4d7613` = Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood
-> v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1): `build/ontzip` 11,515,395 B
+> **Historical snapshot note (Wave 5G, 2026-12-29; refreshed Wave 7C, 2026-12-30; refreshed
+> for Blood v0.0.28, 2026-12-30):** this ledger preserves the Wave 1–7C experiments and build
+> notes below. Current build is the Blood v0.0.28 upgrade on base main `ec03fac` (Wave 6A FQZ10
+> + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC
+> joint FASTQ+BAM recipe BFQ1 + Wave 6 H2d final verification + Wave 7C ONTC cross-member CRAM
+> recipe `CRR1`): `build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux`
+> 11,699,040 B sha256 `65082148…`, `blood check` ok, `blood lint` 0 findings (1 advice),
+> `blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34
+> current), `make linux` ok; `blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28`;
+> `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change; encoder outputs are
+> byte-identical to the v0.0.26 build of the same tree (28/28 A/B fixture/codec cases +
+> 11-member ONTC tiny archive 150,231 B `1a6d72ea…` + corpus encodes). Previous build (Blood
+> v0.0.26, 2026-12-30, main `13f6794` + Wave 7C ONTC cross-member CRAM recipe `CRR1`; measured
+> on Blood v0.0.26): `build/ontzip` 11,583,107 B sha256 `3eba740b…`, `build/ontzip-linux`
+> 11,681,008 B sha256 `d3791f60…`, `blood test --timeout 120` 276/276, `selftest` 34/34,
+> legacy conformance 49/49 (15 legacy, 34 current); full 16-member ONTC archive with the CRAM
+> recipe **1,610,350,362 B** (`0591251f…`) vs ONTC v2 1,724,511,114 B (`678a5f92…`) =
+> -114,160,752 B (-6.620%; recipe-attributable -110,500,616 B, -6.408%); `corpus verify
+> --threads 12` OK 16/16. Previous build (Wave 6 H2d final verification on `f4d7613` = Wave 6A
+> FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A
+> ONTC joint FASTQ+BAM recipe BFQ1; measured on Blood v0.0.26): `build/ontzip` 11,515,395 B
 > sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`, `blood test
 > --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current),
 > conformance 125/125 entries fresh on `1378263d…`, red-team 0 serious fresh on `1378263d…`
-> (Wave 6 H2d; not re-run for Wave 7C). Historical builds: Blood v0.0.26 upgrade on `88c67fb`
+> (Wave 6 H2d; not re-run for Wave 7C or v0.0.28). Historical builds: Blood v0.0.26 upgrade on `88c67fb`
 > (`build/ontzip`
 > 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`,
 > `blood test` 272/272); Wave 5 H2c on integrated Wave 5 main `718cb91`: `build/ontzip`
@@ -44,6 +55,7 @@
 > **Blood v0.0.26 upgrade (2026-12-29, upgrade commit `ca259e0`; main `88c67fb`):** `build/ontzip` **11,482,227 B** sha256 `30f2587bb5883818…`; `build/ontzip-linux` **11,528,344 B** static x86-64 ELF sha256 `a0bd169e42d8c747…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would change (1 note, no source edits); encoder outputs byte-identical to the v0.0.25 build of the same tree on 19 A/B fixture encodes. Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`; Wave 6A isolated v0.0.25 build: 11,564,883 B sha256 `0ffd15be…` / 11,625,616 B sha256 `47a44e3a…`. Historical measurements below were measured on Blood v0.0.23 (Wave 1–3) or v0.0.25 (Wave 4–6E) and retain those labels; timings were not re-run across all corpora for the upgrade. Wave 6 H2d (2026-12-30) re-ran the full conformance matrix and red-team suites fresh on `1378263d…` (see the Wave 6 H2d section at the end of this file).
 > **Wave 7A ONTC joint FASTQ+BAM recipe (2026-12-30, main `ca259e0`, Blood v0.0.26):** `build/ontzip` **11,515,395 B** sha256 `1378263d…`; `build/ontzip-linux` **11,572,696 B** static x86-64 ELF sha256 `019cbbab…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` **274/274**, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). Joint compact ONTC archive of `demo_tumor.bam` + `samtools fastq -T '*'` FASTQ + `chr20.fna` **107,161,847 B** (`aded78c0…`, byte-identical to the S3 prototype) = **48.71%** of the strongest per-file pair 219,998,610 B (BAMZ v5 92,390,658 B + xz -9e 127,607,952 B), saving **51.29%**; FASTQ member 44 B BFQ1 recipe (kind 6 / recipe 4, zero exceptions, adds 105 B). All three members round-trip byte-exact; old readers fail cleanly (`unknown outer recipe`, exit 1). Details: `experiments/ontc-joint/RESULTS.md` and the Wave 7A section at the end of this file.
 > **Wave 7C ONTC cross-member CRAM recipe (2026-12-30, main `13f6794`, Blood v0.0.26):** `build/ontzip` **11,583,107 B** sha256 `3eba740b…`; `build/ontzip-linux` **11,681,008 B** static x86-64 ELF sha256 `d3791f60…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` **276/276**, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). ONTC member kind **7** (`cram-recipe`) / outer recipe **5** (`CRR1` v1) referencing an earlier SAM-identical ONTZ BAM2 member; Wave 7A keeps kind 6 / recipe 4. Full 16-member ONTC archive **1,610,350,362 B** (`0591251f…`) vs ONTC v2 1,724,511,114 B (`678a5f92…`) = **-114,160,752 B (-6.620%)**, recipe-attributable **-110,500,616 B (-6.408%)**; CRAM member 15 recipe 465,311 B (0.422% of the 110,193,369 B CRAM) referencing member 5 `demo_tumor.bam`; `corpus verify --threads 12` OK 16/16. Old readers fail cleanly (`unknown outer recipe`, exit 1); new binary reads old archives. Details: `experiments/ontc-cram-recipe/RESULTS.md` and the Wave 7C section at the end of this file.
+> **Blood v0.0.28 upgrade (2026-12-30, base main `ec03fac`):** `build/ontzip` **11,333,923 B** sha256 `8494d77e…`; `build/ontzip-linux` **11,699,040 B** static x86-64 ELF sha256 `65082148…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` **276/276**, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood pkg update` moved the `verify` pin `5e39bf1d` → `c3b7430d` (`refs/tags/v0.0.28`); `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change (no Blood source edits needed; v0.0.27/v0.0.28 removed/changed APIs and silent changes audited). Encoder outputs are byte-identical to the v0.0.26 build of the same tree (28/28 A/B fixture/codec cases including auto, `bam2 --ref`, `fastq`, `fastq --ref`, `fastq-cons`, `fastq-nn`, `vcf`, `bed`, POD5, FAST5, SLOW5, signal/SCM3, CRAM; 11-member ONTC tiny archive 150,231 B `1a6d72ea…` verify OK 11/11; corpus encodes `signal_subset.ontr` 56,818,260 B `11f92265…`, `chrom_acc_576.pod5` 230,175,242 B `7955860b…`, `demo.bam` `bam2 --ref chr20.fna` 37,069,172 B, `gm24631_271.fastq.gz` fastq 87,700,166 B `8a86587e…`), decoded SHA-256 matching. Previous v0.0.26 build of the same tree (`ec03fac`): `build/ontzip` 11,583,107 B `3eba740b…`, `build/ontzip-linux` 11,681,008 B `d3791f60…` (-249,184 B / +18,032 B). Historical measurements below were measured on Blood v0.0.23 (Wave 1–3), v0.0.25 (Wave 4–6E), or v0.0.26 (Wave 7A/7C) and retain those labels; timings were not re-run across all corpora for the upgrade.
 
 Status: final ledger (2026-12-26 14:30 UTC). Every hypothesis gets an ID, the exact command that
 measured it, exact bytes / bits per sample (or per base) / MB/s where available, and a verdict.
@@ -64,7 +76,7 @@ Conventions:
   138,195,036 raw bytes (ONTR file 138,208,120 B; 54 B per-read metadata); FASTQ
   `corpora/gm24631_271.fastq.gz` = 3,886 records, 123,012,560 bases, 246,637,171 raw bytes,
   111,565,984 gzip bytes.
-- Host: Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64; Blood v0.0.23 (Wave 1–3), v0.0.25 (Wave 4–6E; current upgrade build uses v0.0.26). Load average 5–18 during
+- Host: Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64; Blood v0.0.23 (Wave 1–3), v0.0.25 (Wave 4–6E), v0.0.26 (Wave 7A/7C and the 2026-12-29/30 upgrade; current build uses v0.0.28). Load average 5–18 during
   measurements; timings vary ~10–20% run to run.
 
 ## 1. Baselines
