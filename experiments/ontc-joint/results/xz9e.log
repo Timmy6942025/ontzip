@@ -1,0 +1,22 @@
+      198.68 real       376.88 user         1.96 sys
+          2546139136  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              212031  page reclaims
+                  13  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  24  voluntary context switches
+              181603  involuntary context switches
+        861470934599  instructions retired
+       1156083762869  cycles elapsed
+          2704181648  peak memory footprint
+EXIT=0
+-rw-r--r--@ 1 Timothy  wheel  127607952 Dec 30 00:09 /tmp/wave7a/tumor.fastq.xz
+587ed5a497429ee0107ababd30545288ab349edae87e80b8ef3db25279b3dde2  /tmp/wave7a/tumor.fastq.xz
+DONE

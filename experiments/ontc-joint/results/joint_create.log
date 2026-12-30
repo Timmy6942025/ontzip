@@ -1,0 +1,22 @@
+member 0: chr20.fna kind=4 recipe=3 codec= raw=65518244 content=64444167 chunks=37 recipe_bytes=27
+member 1: demo_tumor.bam kind=3 recipe=2 codec=bam2 raw=207601904 content=92390658 chunks=47 recipe_bytes=91753
+member 2: tumor.fastq kind=6 recipe=4 codec= raw=480143295 content=0 chunks=0 recipe_bytes=44
+corpus create: /tmp/wave7a/joint_tumor_compact.ontc size=107161847 members=3 refs=1 chunks=84 blocks=16 unique=156834825 dup_saved=0 chunk_refs=84 blocks_raw=156834825 blocks_comp=107123562 meta_raw=95853 meta_comp=38189
+      246.44 real       634.24 user         2.00 sys
+          2225635328  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              264493  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  51  voluntary context switches
+              233328  involuntary context switches
+       4348473418711  instructions retired
+       1962272867355  cycles elapsed
+          2212104520  peak memory footprint

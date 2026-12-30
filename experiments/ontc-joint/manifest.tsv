@@ -1,0 +1,3 @@
+corpora/wave2/chr20.fna	ref	chr20.fna		chr20.fna
+corpora/wave2/demo_tumor.bam	ontz+recipe	chr20.fna	bam2	demo_tumor.bam
+tumor.fastq	bam-fastq	demo_tumor.bam		tumor.fastq

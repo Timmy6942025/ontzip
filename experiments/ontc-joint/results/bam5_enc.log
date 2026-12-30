@@ -1,0 +1,26 @@
+enc: corpora/wave2/demo_tumor.bam -> /tmp/wave7a/tumor_bam5.ontz
+profile: default format: bam codec: bam2 signal_mode: fast block_size: 8388608 threads: 4
+bytes: 382070490 -> 92390658 (4.135x) blocks: 12
+time: 198262 ms (1.9270989397867468 MB/s) verified: false
+      198.28 real       605.23 user         1.93 sys
+          1518698496  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              166294  page reclaims
+                   3  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  14  voluntary context switches
+              243199  involuntary context switches
+       4047958855580  instructions retired
+       1825195132313  cycles elapsed
+          1528071872  peak memory footprint
+EXIT=0
+-rw-r--r--@ 1 Timothy  wheel  92390658 Dec 30 00:09 /tmp/wave7a/tumor_bam5.ontz
+8cdbe9d29cb0a225d32da85183658c71c9cc52ed43184b36d8bb46de01d0edb8  /tmp/wave7a/tumor_bam5.ontz
+DONE

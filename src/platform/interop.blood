@@ -73,7 +73,7 @@ fn i16_val(u: u16) -> i64 {
     if v >= 32768 { v - 65536 } else { v }
 }
 
-fn push_aux_value(bam: [u8], typ: u8, ap_in: u64, end: u64, mut out: std.bytes.Bytes) -> u64 needs { FmtC } fails { ontzip.codec.CodecError } {
+pub fn push_aux_value(bam: [u8], typ: u8, ap_in: u64, end: u64, mut out: std.bytes.Bytes) -> u64 needs { FmtC } fails { ontzip.codec.CodecError } {
     let ap = ap_in
     if typ == 'A' {
         if ap + 1 > end { fail .Truncated }

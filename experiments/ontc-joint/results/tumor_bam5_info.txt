@@ -1,0 +1,30 @@
+file: /tmp/wave7a/tumor_bam5.ontz
+size: 92390658 bytes
+schema: ontzip.info.v1 (v1)
+format: ONTZ v1
+codec: bam2 (7)
+flags: 1 (index: yes)
+block_size: 33554432
+blocks: 12
+raw_bytes: 382070490
+payload_bytes: 92389842
+ratio: 4.135x (raw/container)
+codec_blocks: store=0 signal=0 fastq=0 delta=0 pod5=0 bam=0 vcf=0 bam2=12 bed=0 cram=0 fastq_nn=0
+payload_magics: BAMZ=12
+format: bam (payload BAMZ, container codec bam2 7)
+footer: valid
+record_index: absent
+integrity: header_ok=true footer_ok=true block_headers_ok=true payloads_verified=false blocks_ok=0 blocks_failed=0
+blocks:
+  seq=0 offset=16 codec=bam2 flags=1 raw=33500276 comp=12743426 crc=18b84f4a magic=BAMZ ver=5 access=block
+  seq=1 offset=12743482 codec=bam2 flags=1 raw=33548529 comp=7332889 crc=74e93410 magic=BAMZ ver=5 access=block
+  seq=2 offset=20076411 codec=bam2 flags=1 raw=33504480 comp=6964833 crc=5593f9ef magic=BAMZ ver=5 access=block
+  seq=3 offset=27041284 codec=bam2 flags=1 raw=33521283 comp=8034294 crc=86c3e28b magic=BAMZ ver=5 access=block
+  seq=4 offset=35075618 codec=bam2 flags=1 raw=33542483 comp=8148351 crc=c4d34162 magic=BAMZ ver=5 access=block
+  seq=5 offset=43224009 codec=bam2 flags=1 raw=33473325 comp=8305872 crc=b298672f magic=BAMZ ver=5 access=block
+  seq=6 offset=51529921 codec=bam2 flags=1 raw=33525959 comp=8187386 crc=673e41c9 magic=BAMZ ver=5 access=block
+  seq=7 offset=59717347 codec=bam2 flags=1 raw=33495216 comp=8439413 crc=ffb0c196 magic=BAMZ ver=5 access=block
+  seq=8 offset=68156800 codec=bam2 flags=1 raw=33521858 comp=8329300 crc=2b3ae271 magic=BAMZ ver=5 access=block
+  seq=9 offset=76486140 codec=bam2 flags=1 raw=33510388 comp=7076757 crc=2d48c409 magic=BAMZ ver=5 access=block
+  seq=10 offset=83562937 codec=bam2 flags=1 raw=33514243 comp=6929515 crc=54498b33 magic=BAMZ ver=5 access=block
+  seq=11 offset=90492492 codec=bam2 flags=1 raw=13412450 comp=1897806 crc=21d136ac magic=BAMZ ver=5 access=block

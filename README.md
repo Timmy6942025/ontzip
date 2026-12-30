@@ -27,6 +27,8 @@ table are in
 
 **Blood v0.0.26 upgrade (2026-12-29, main `d3f4a6f`):** `build/ontzip` **11,482,227 B** sha256 `30f2587bb5883818…`; `build/ontzip-linux` **11,528,344 B** static x86-64 ELF sha256 `a0bd169e42d8c747…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would change (1 note, no source edits needed; `package.lock` verify pin updated `427981f4` → `5e39bf1d`). Encoder outputs are byte-identical to the v0.0.25 build of the same tree (19/19 A/B fixture encodes) and decoded SHA-256 values match the manifest. The v0.0.25 build of the same tree was `build/ontzip` 11,581,427 B sha256 `7cd19a29…` / `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`; Wave 6A isolated v0.0.25 build was 11,564,883 B sha256 `0ffd15be…` / 11,625,616 B sha256 `47a44e3a…`.
 
+**Wave 7A landing (ONTC joint FASTQ+BAM recipe BFQ1 on `ca259e0`, 2026-12-30, Blood v0.0.26):** `build/ontzip` **11,515,395 B** sha256 `1378263de00283cb…`; `build/ontzip-linux` **11,572,696 B** static x86-64 ELF sha256 `019cbbab3e05395d…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` **274/274** (272 + 2 new corpus tests), `selftest` 34/34, `make linux` ok, legacy conformance 49/49 (15 legacy, 34 current). A self-contained joint ONTC archive of `demo_tumor.bam` + `samtools fastq -T '*'` FASTQ + `chr20.fna` is **107,161,847 B** (`aded78c0…`) vs **219,998,610 B** for the strongest per-file pair (BAMZ v5 92,390,658 B + xz -9e 127,607,952 B) = **48.71%** (51.29% saving); the FASTQ member stores only a 44 B `BFQ1` recipe (kind 6 / recipe 4, zero exceptions) because SEQ/QUAL/headers are reconstructed from the referenced BAM member. Byte-exact round-trips verified independently for all three members; pre-Wave-7A readers fail cleanly on the new member (`corpus: unsupported: unknown outer recipe`, exit 1).
+
 ## Strongest results
 
 | Data | Corpus | ONTZ | Strongest baseline | Gain |
@@ -58,6 +60,7 @@ table are in
 | **Parquet table** | FASTQ `gm24631` table | **84,034,209 B** (core 84,033,981 B) | Parquet zstd L19 94,730,381 B | **-11.3%** vs Parquet L19 |
 | **Parquet table** | SAM `demo_tumor` table | **109,755,205 B** (`--ref`; core 109,754,545 B; no-ref 117,063,668 B) | Parquet zstd L19 130,076,336 B; CRAM v3.1 L9 109,816,467 B | **-15.6%** vs Parquet L19 (`--ref`), **-10.0%** no-ref; **-0.06%** vs CRAM L9 |
 | **ONTC corpus archive** (16 members) | representative corpus (2,600,545,666 B raw) | **1,724,511,114 B** (`678a5f92…`; Wave 6E manifest, BAMZ v4 + FQZ9 + SF fast64 + B5Z3 + recipes/dedup) | previous archive 1,774,225,934 B (`c9351e11…`); tar+zstd -19 2,342,583,675 B | **-2.80%** vs previous archive (**14,230,301 B under the 1,738,741,415 B target**), **-33.69%** vs raw, **-26.38%** vs tar+zstd |
+| **Joint FASTQ+BAM archive** (ONTC `bam-fastq` recipe) | `demo_tumor.bam` + `tumor.fastq` + `chr20.fna` (927,732,029 B decoded raw) | **107,161,847 B** (`aded78c0…`; self-contained incl. 65,518,244 B chr20 ref; FASTQ member = 44 B BFQ1 recipe, zero exceptions, adds 105 B) | BAMZ v5 92,390,658 B + xz -9e 127,607,952 B = 219,998,610 B; ontzip FQZ5/cons 24M pair 256,710,921 B | **-51.29%** vs strongest per-file pair (**48.71%** of pair), **-58.26%** vs FQZ5/cons pair; 3.8713 bits/FASTQ base; content-level estimate ~92,428,943 B (S3 projection, not measured) |
 
 Rows listed in the final-build provenance table were re-run on `2112a80` (codec outputs are
 identical on the Wave 5G build `2ed84946…`); the Parquet table rows were re-measured on
@@ -104,7 +107,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 git clone https://github.com/Timmy6942025/ontzip.git && cd ontzip
 blood build                      # -> build/ontzip
 make check                       # blood check + blood lint (0 findings)
-make test                        # blood test: 272/272 with corpora/ (3 pod5 tests need corpora/chrom_acc_576.pod5)
+make test                        # blood test: 274/274 with corpora/ (3 pod5 tests need corpora/chrom_acc_576.pod5)
 make selftest                    # ./build/ontzip selftest: 34/34
 make linux                       # -> build/ontzip-linux (static x86-64 ELF)
 ```
@@ -172,6 +175,10 @@ gzip -dc corpora/gm24631_271.fastq.gz \
 ./build/ontzip corpus verify /tmp/corpus.ontc --threads 4
 ./build/ontzip corpus extract /tmp/corpus.ontc path/to/member - | shasum -a 256
 ./build/ontzip corpus range /tmp/corpus.ontc path/to/member 1000000 1000000 /tmp/part.bin
+
+# Joint FASTQ+BAM archive: FASTQ member references an earlier ONTZ BAM member (column 3)
+printf 'chr20.fna\tref\tchr20.fna\t\tchr20.fna\ndemo_tumor.bam\tontz+recipe\tchr20.fna\tbam2\tdemo_tumor.bam\ntumor.fastq\tbam-fastq\tdemo_tumor.bam\t\ttumor.fastq\n' > /tmp/joint.tsv
+./build/ontzip corpus create /tmp/joint.tsv /tmp/joint.ontc --threads 4 --min-chunk 1048576 --max-chunk 8388608 --mask-bits 20
 ```
 
 CLI summary (full reference in [docs/USAGE.md](docs/USAGE.md)):
@@ -368,7 +375,7 @@ Parquet+zstd) are documented with exact commands in
 
 ## Status and limitations
 
-- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 272/272,
+- **Verification:** `blood check` ok, `blood lint` 0 findings, `blood test` 274/274,
   `selftest` 34/34; legacy payload conformance **49/49 fixtures** (15 legacy decode-only, 34
   current; byte-exact 1T/4T decode, `info`, `verify`, registry status); conformance
   **64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped** on
@@ -379,10 +386,14 @@ Parquet+zstd) are documented with exact commands in
   0 defects) re-run on the final build `dedfa4da…` (Wave 5 H2c; bam2 corrupt accepted_invalid
   34, non-serious); legacy conformance re-run 48/48 on `dedfa4da…`. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
   SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Current build
-  (Blood v0.0.26, 2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B (sha256
-  `30f2587b…`); `build/ontzip-linux` 11,528,344 B static x86-64 ELF (sha256 `a0bd169e…`);
-  `blood check` ok, `blood lint` 0 findings, `blood test` 272/272, `selftest` 34/34, legacy
-  conformance 49/49. Previous build measured on Blood v0.0.25 (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):
+  (Blood v0.0.26, 2026-12-30, main `ca259e0` + Wave 7A joint FASTQ+BAM recipe): `build/ontzip`
+  11,515,395 B (sha256 `1378263d…`); `build/ontzip-linux` 11,572,696 B static x86-64 ELF
+  (sha256 `019cbbab…`); `blood check` ok, `blood lint` 0 findings, `blood test` 274/274,
+  `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). Previous build (Blood
+  v0.0.26, 2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B (sha256 `30f2587b…`);
+  `build/ontzip-linux` 11,528,344 B static x86-64 ELF (sha256 `a0bd169e…`); `blood check` ok,
+  `blood lint` 0 findings, `blood test` 272/272, `selftest` 34/34, legacy conformance 49/49.
+  Previous build measured on Blood v0.0.25 (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):
   `build/ontzip` 11,547,859 B (sha256 `712ef227…`); `build/ontzip-linux` 11,660,592 B static
   x86-64 ELF (sha256 `0ef2c2fe…`); `blood check` ok, `blood lint` 0 findings, `blood test`
   271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current). Wave 6B
@@ -543,17 +554,27 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   `bench-recovery`, `bam2sam` stdin, and `bench` cut memory (bench RSS 4.1x lower on signal,
   6.8x lower on FASTQ, ~9-11% slower; BAM bench still ~1.12 GB due to the reference and decode
   buffers; BED/CRAM bench remain in-memory).
-- **ONTC corpus archives (Wave 2G2, Wave 6E):** `ontzip corpus create|info|list|extract|range|ref|verify|selftest`
+- **ONTC corpus archives (Wave 2G2, Wave 6E, Wave 7A):** `ontzip corpus create|info|list|extract|range|ref|verify|selftest`
   build one archive for many files with gear CDC dedup, zstd-19 blocks, byte-exact
   gzip/BGZF/FASTA recipes, a reference store, and in-process ONTZ codecs (BAM/BAM2, VCF, BED,
   FASTQ, POD5, FAST5, SLOW5/BLOW5). Wave 6E adds optional manifest columns 6–11 (`model`,
   `sf_lr`, `sf_decay`, `sf_bias_mode`, `sf_ad_lr_w`, `sf_ad_group_mode`) and `best` routing
   (BAM->bam2+recipe, VCF->vcf+recipe, BED->bed+recipe, FASTA->auto recipe, POD5/SLOW5/FAST5/
   FASTQ -> SF/FQZ9 when a model is set, CRAM->raw, generic gzip/BGZF->auto); ONTC stays v1
-  and old archives remain readable. The representative 16-member archive is **1,724,511,114 B**
+  and old archives remain readable. Wave 7A adds the `bam-fastq` manifest mode and member
+  kind 6 / outer recipe 4 (`BFQ1` v1): a FASTQ member whose column 3 (`ref_name`) names an
+  earlier `ontz` BAM member stores no SEQ/QUAL content chunks and is reconstructed from the
+  decoded BAM (`samtools fastq -T '*'` semantics: skip `flag & 0x900`, header `@qname` + SAM
+  aux tags, reverse-complement/reverse on `flag & 0x10`, `+` plus line); the demo pair needs
+  only a 44 B recipe with zero exceptions, and extraction verifies the decoded raw BAM SHA-256
+  and reconstructed FASTQ SHA-256/size. The joint archive of `demo_tumor.bam` + FASTQ +
+  `chr20.fna` is **107,161,847 B** (`aded78c0…`) vs **219,998,610 B** for the strongest
+  per-file pair (BAMZ v5 + xz -9e) = **48.71%** (51.29% saving). Pre-Wave-7A readers fail
+  cleanly on the new member (`corpus: unsupported: unknown outer recipe`, exit 1); ONTC stays
+  v1. The representative 16-member archive is **1,724,511,114 B**
   (`678a5f92…`), -2.802% vs the 1,774,225,934 B baseline and 14,230,301 B under the -2.0%
   target. (Measurement was on base `718cb91` with BAMZ v4/VCF3/FQZ9; main's BAMZ v5/VCF4/FQZ10 will further reduce containers when re-created.) Extraction verifies SHA-256 and sizes; BAM members
-  materialize only the contigs named in the BAM header that exist in the reference. ONTZ and gzip-recipe members reject
+  materialize only the contigs named in the BAM header that exist in the reference. ONTZ, gzip-recipe, and bam-fastq members reject
   `corpus range` (`Unsupported`); raw, BGZF-recipe, and FASTA-recipe members support chunk-level
   range extraction. BGZF recipes use vendored libdeflate 1.27 (levels 6/7) + zlib (6/9); blocks matching
   neither are stored as exceptions (with zlib only, demo.bam's recipe was 69,941,305 B,

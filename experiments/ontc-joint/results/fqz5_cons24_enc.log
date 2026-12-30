@@ -1,0 +1,25 @@
+enc: /tmp/wave7a/tumor.fastq -> /tmp/wave7a/tumor_cons24.ontz
+profile: default format: fastq codec: fastq-cons signal_mode: max block_size: 25165824 threads: 4
+bytes: 480143295 -> 164320263 (2.922x) blocks: 20
+time: 64430 ms (7.452169719074965 MB/s) verified: false
+       64.43 real        34.13 user         0.49 sys
+           356958208  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               33200  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  28  voluntary context switches
+               74154  involuntary context switches
+        140078937179  instructions retired
+         90002785137  cycles elapsed
+           340230960  peak memory footprint
+EXIT=0
+-rw-r--r--@ 1 Timothy  wheel  164320263 Dec 30 00:13 /tmp/wave7a/tumor_cons24.ontz
+36cdd3dc42aa15528d89d3d78a6fbd22e81e81b32d2b786e680df4d33f90fc2b  /tmp/wave7a/tumor_cons24.ontz

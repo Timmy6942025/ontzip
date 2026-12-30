@@ -12,6 +12,15 @@ byte-identical encoder outputs on 19 A/B fixture encodes (previous v0.0.25 build
 tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256
 `d6219ce9…`).
 
+Wave 7A build (2026-12-30, main `ca259e0` + ONTC joint FASTQ+BAM recipe): `build/ontzip`
+11,515,395 B sha256 `1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251`;
+`build/ontzip-linux` 11,572,696 B sha256
+`019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a`; `blood check` ok,
+`blood lint` 0 findings, `blood test --timeout 120` 274/274, `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current). ONTZ payload formats are unchanged; the new
+ONTC archive member kind 6 / outer recipe 4 (`bam-fastq`, `BFQ1` v1) is append-only archive
+metadata, documented below.
+
 This document is the long-term compatibility contract for ONTZ v1 payloads. It records every
 payload magic/version that has ever shipped in the root tree, which ones the current encoder
 writes, which ones are decode-only legacy paths, and how compatibility is verified. The
@@ -167,11 +176,53 @@ payload magic.
 - **ONTR v1** is the raw-read interchange input format (`ONTR` magic, version 1); it is not an
   ONTZ payload magic.
 - **ONTC v1** is the corpus archive layer (`ONTC` magic, version 1), added in `48ab869`; it is
-  an archive format, not an ONTZ payload.
+  an archive format, not an ONTZ payload. Its member `kind` bytes and outer `recipe` IDs are
+  append-only archive metadata; Wave 7A (2026-12-30) adds member kind `6` (`bam-fastq`,
+  `KIND_RECIPE_BAM_FASTQ`) and outer recipe `4` (`RECIPE_BAM_FASTQ`, `BFQ1` v1 recipe). See
+  "ONTC archive member kinds and outer recipes" below.
 - **PQT0 / PQTZ** are the Parquet-aware table interchange/archive formats (`PQT0` input, `PQTZ`
   version 1 standalone table archive). `enc --codec auto` routes `PQT0` to the table codec
   directly; `PQTZ` is not an ONTZ block payload magic.
 - **OBLK / OIDX / B4** are container framing/index/internal BAMZ v4/v5 framing, not payload magics.
+
+### ONTC archive member kinds and outer recipes (append-only)
+
+ONTC v1 archives follow the same append-only compatibility discipline as ONTZ payloads.
+Member `kind` bytes and outer `recipe` IDs are allocated from the end; existing values and
+their layouts are frozen, and readers must reject unknown kinds/recipes as unsupported (never
+corrupt or crash).
+
+| Field | Values | Notes |
+|---|---|---|
+| Member `kind` | `0` raw, `1` gzip recipe, `2` BGZF recipe, `3` ONTZ container, `4` ref (FASTA recipe), `5` FASTA recipe, `6` bam-fastq (Wave 7A, 2026-12-30) | `kind_name(6)` = `bam-fastq`; old readers print `kind=?` |
+| Outer `recipe` | `0` none, `1` gzip, `2` BGZF, `3` FASTA, `4` bam-fastq (Wave 7A, 2026-12-30) | `RECIPE_BAM_FASTQ = 4`; old readers print `recipe=4` |
+
+- **bam-fastq (kind 6 / recipe 4)** stores a `BFQ1` v1 recipe (magic `BFQ1`, version 1) in
+  member metadata and no content chunks (`content_codec=0`, `content_bytes=0`, `chunks=0`).
+  Manifest column 3 (`ref_name`) names an earlier `ontz` BAM member whose decoded raw BAM is
+  the source for SEQ/QUAL/header/plus lines. The recipe holds flags (bit 0 = implicit
+  BAM-derived order), filter mask (default `0x900`), referenced member index, record count,
+  reconstructed FASTQ length, optional explicit order array, per-field exception lists
+  (header, SEQ, plus, QUAL), and extra records. The `demo_tumor.bam` + `samtools fastq -T '*'`
+  pair uses the implicit form with zero exceptions (44 B). Extraction decodes the referenced
+  BAM member (materializing its reference), verifies the decoded raw BAM SHA-256/size against
+  the referenced member's `logical_sha256`/`logical_size`, reconstructs the FASTQ (matching
+  `samtools fastq -T '*'`: skip `flag & 0x900`, `@qname` + SAM-formatted aux tags,
+  reverse-complement/reverse on `flag & 0x10`, `+` plus line, htslib `=`→`!` and
+  `qual[0] == 0xFF`→`'B'` edges), verifies the reconstructed FASTQ SHA-256/size against the
+  member's `sha256`/`raw_size`, and writes it. `corpus range` rejects it with `Unsupported`
+  (`range extraction not supported for this recipe`).
+- **Old-reader behavior (pre-Wave-7A builds, e.g. main `ca259e0` build `41e595da…`):** an old
+  reader parses the archive header and other members normally; `corpus info` prints the new
+  member as `kind=? recipe=4` (exit 0), `corpus list` lists it (exit 0), `corpus extract` fails
+  cleanly with exit 1 and `corpus: unsupported: unknown outer recipe` (a 0-byte output file is
+  created), `corpus range` fails with `corpus: unsupported: range extraction not supported for
+  this recipe` (exit 1), and `corpus verify` verifies earlier members and reports
+  `FAIL tumor.fastq: unknown outer recipe` / `verify: FAIL (1 of 3 members)` (exit 1). No
+  crash, no memory error, and the other members remain extractable. New readers keep decoding
+  all existing kinds/recipes; `tests/corpus_tests.blood` (12 tests) covers BFQ1 round-trip,
+  explicit order + field exceptions + extra records, and malformed-recipe/bad-reference
+  rejection.
 
 ## Verification
 
@@ -203,7 +254,12 @@ and `tests/legacy_compat_tests.blood` passes 2/2. Integrated Wave 6B + Wave 6C l
 legacy conformance 49/49. Current build (Blood v0.0.26, 2026-12-29, main `d3f4a6f`):
 `python3 tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15 legacy, 34 current)
 on `build/ontzip` 11,482,227 B sha256 `30f2587b…`; `build/ontzip-linux` 11,528,344 B sha256
-`a0bd169e…`; `blood test` 272/272, `selftest` 34/34. The final-build benchmark provenance table is in
+`a0bd169e…`; `blood test` 272/272, `selftest` 34/34. Wave 7A (2026-12-30, main `ca259e0` +
+ONTC joint FASTQ+BAM recipe): `python3 tools/legacy_conformance.py --bin build/ontzip` passes
+49/49 (15 legacy, 34 current; ONTC kind/recipe IDs are archive metadata, not ONTZ payload
+magics, so no new legacy fixture) on `build/ontzip` 11,515,395 B sha256 `1378263d…`;
+`build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`; `blood test --timeout 120` 274/274,
+`selftest` 34/34. The final-build benchmark provenance table is in
 [BENCHMARKS.md](BENCHMARKS.md#final-build-provenance).
 
 ## Adding a new payload format or version
@@ -219,3 +275,7 @@ on `build/ontzip` 11,482,227 B sha256 `30f2587b…`; `build/ontzip-linux` 11,528
    `tests/legacy_compat_tests.blood` and run `tools/legacy_conformance.py`.
 5. Update this matrix and the pointers in `README.md`, `docs/SPEC.md`, `docs/USAGE.md`,
    `docs/PLATFORM.md`, `docs/ARCHITECTURE.md`, and `docs/BENCHMARKS.md`.
+6. ONTC archive member `kind` and outer `recipe` IDs follow the same append-only rule: allocate
+   new IDs from the end, keep decode paths for existing values, reject unknown kinds/recipes
+   with `Unsupported` (clean failure, no crash), add corpus tests, and document old-reader
+   behavior here. The Wave 7A `bam-fastq` kind 6 / recipe 4 (`BFQ1` v1) is the worked example.

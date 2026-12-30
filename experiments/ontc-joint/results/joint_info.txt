@@ -1,0 +1,9 @@
+archive: ONTC v1 size=107161847 members=3 refs=1 chunks=84 blocks=16
+chunking: min=1048576 max=8388608 block_size=8388608
+metadata: raw=95853 comp=38189 (0 permille of file)
+chunks: unique_bytes=156834825 referenced_bytes=156834825 dedup_saved=0
+member[0] chr20.fna kind=ref content=0 recipe=3 raw=65518244 content_bytes=64444167 logical=64444167 chunks=37 sha256=0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7 ref=chr20.fna
+member[1] demo_tumor.bam kind=ontz content=1 recipe=2 codec=bam2 raw=207601904 content_bytes=92390658 logical=382070490 chunks=47 sha256=3d11695b9c7b6110fafeec787c983dc30e62bc02eabfebc86b8280167c3cc485 ref=chr20.fna needed=chr20
+member[2] tumor.fastq kind=bam-fastq content=0 recipe=4 raw=480143295 content_bytes=0 logical=480143295 chunks=0 sha256=516dd4e999c88e63d1cd92e13d7738f7dd6e257df73aa7bec0b50bf290d48977
+ref[0] chr20.fna size=65518244 member=0 contigs=1 sha256=0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7
+  contig chr20 len=64444167 sha256=2442701218d3b2f7e2d7cacd78774e1628fd48a7a13b58bee53ab8b7cb3d1af4

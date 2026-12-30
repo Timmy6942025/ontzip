@@ -1,0 +1,22 @@
+     1047.44 real      2643.54 user         8.81 sys
+           832929792  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               59508  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 227  voluntary context switches
+             1679084  involuntary context switches
+       6447966771158  instructions retired
+       9014587320158  cycles elapsed
+           829359208  peak memory footprint
+EXIT=0
+-rw-r--r--@ 1 Timothy  wheel  207601904 Dec 30 00:29 /tmp/wave7a/joint_extract.bam
+3d11695b9c7b6110fafeec787c983dc30e62bc02eabfebc86b8280167c3cc485  /tmp/wave7a/joint_extract.bam
+DONE

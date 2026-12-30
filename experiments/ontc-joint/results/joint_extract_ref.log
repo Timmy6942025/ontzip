@@ -1,0 +1,10 @@
+$ ./build/ontzip corpus extract /tmp/wave7a/joint_tumor_compact.ontc chr20.fna /tmp/wave7a/joint_extract_chr20.fna --threads 4
+EXIT=0
+65518244 /tmp/wave7a/joint_extract_chr20.fna
+0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7  /tmp/wave7a/joint_extract_chr20.fna
+$ ./build/ontzip corpus ref /tmp/wave7a/joint_tumor_compact.ontc chr20.fna /tmp/wave7a/ref_out2.fa --threads 4
+EXIT=0
+0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7  /tmp/wave7a/ref_out2.fa
+$ ./build/ontzip corpus range /tmp/wave7a/joint_tumor_compact.ontc chr20.fna 1000000 65536 /tmp/wave7a/range_ref2.bin
+EXIT=0
+59fc5d2bed8d5c984e62420c821fbe94553ba68fcd8cd158db6ac06247b439eb  /tmp/wave7a/range_ref2.bin

@@ -1,0 +1,22 @@
+     1046.64 real      2642.67 user         8.87 sys
+          1651605504  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              110042  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 380  voluntary context switches
+             1680271  involuntary context switches
+       6432134505720  instructions retired
+       9008302314076  cycles elapsed
+          1637418736  peak memory footprint
+EXIT=0
+-rw-r--r--@ 1 Timothy  wheel  480143295 Dec 30 00:29 /tmp/wave7a/joint_extract.fastq
+516dd4e999c88e63d1cd92e13d7738f7dd6e257df73aa7bec0b50bf290d48977  /tmp/wave7a/joint_extract.fastq
+DONE

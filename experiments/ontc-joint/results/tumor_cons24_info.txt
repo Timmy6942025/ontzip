@@ -1,0 +1,38 @@
+file: /tmp/wave7a/tumor_cons24.ontz
+size: 164320263 bytes
+schema: ontzip.info.v1 (v1)
+format: ONTZ v1
+codec: fastq (2)
+flags: 1 (index: yes)
+block_size: 25165824
+blocks: 20
+raw_bytes: 480143295
+payload_bytes: 164318935
+ratio: 2.922x (raw/container)
+codec_blocks: store=0 signal=0 fastq=20 delta=0 pod5=0 bam=0 vcf=0 bam2=0 bed=0 cram=0 fastq_nn=0
+payload_magics: FQZ3=19 FQZ1=1
+format: fastq (payload FQZ3, container codec fastq 2)
+footer: valid
+record_index: absent
+integrity: header_ok=true footer_ok=true block_headers_ok=true payloads_verified=false blocks_ok=0 blocks_failed=0
+blocks:
+  seq=0 offset=16 codec=fastq flags=1 raw=25168532 comp=8892495 crc=16550ab0 magic=FQZ3 ver=1 access=block
+  seq=1 offset=8892551 codec=fastq flags=1 raw=25185326 comp=8614032 crc=4b56926f magic=FQZ3 ver=1 access=block
+  seq=2 offset=17506623 codec=fastq flags=1 raw=25217071 comp=7818674 crc=20061c95 magic=FQZ3 ver=1 access=block
+  seq=3 offset=25325337 codec=fastq flags=1 raw=25182138 comp=7807246 crc=a0fe2e99 magic=FQZ3 ver=1 access=block
+  seq=4 offset=33132623 codec=fastq flags=1 raw=25263648 comp=7973892 crc=96eb975b magic=FQZ3 ver=1 access=block
+  seq=5 offset=41106555 codec=fastq flags=1 raw=25172661 comp=8694216 crc=3138f0be magic=FQZ3 ver=1 access=block
+  seq=6 offset=49800811 codec=fastq flags=1 raw=25236084 comp=9019407 crc=1c627101 magic=FQZ3 ver=1 access=block
+  seq=7 offset=58820258 codec=fastq flags=1 raw=25242616 comp=9450440 crc=0a3e18b6 magic=FQZ3 ver=1 access=block
+  seq=8 offset=68270738 codec=fastq flags=1 raw=25207798 comp=9094382 crc=2c1c1eb3 magic=FQZ3 ver=1 access=block
+  seq=9 offset=77365160 codec=fastq flags=1 raw=25173892 comp=9139166 crc=0000562c magic=FQZ3 ver=1 access=block
+  seq=10 offset=86504366 codec=fastq flags=1 raw=25233171 comp=9195330 crc=102f3166 magic=FQZ3 ver=1 access=block
+  seq=11 offset=95699736 codec=fastq flags=1 raw=25297642 comp=9014997 crc=60826908 magic=FQZ3 ver=1 access=block
+  seq=12 offset=104714773 codec=fastq flags=1 raw=25174135 comp=8794090 crc=15dd218d magic=FQZ3 ver=1 access=block
+  seq=13 offset=113508903 codec=fastq flags=1 raw=25241686 comp=8958339 crc=77667849 magic=FQZ3 ver=1 access=block
+  seq=14 offset=122467282 codec=fastq flags=1 raw=25195302 comp=9091133 crc=c5192491 magic=FQZ3 ver=1 access=block
+  seq=15 offset=131558455 codec=fastq flags=1 raw=25209687 comp=8558203 crc=4c90ff9d magic=FQZ3 ver=1 access=block
+  seq=16 offset=140116698 codec=fastq flags=1 raw=25248779 comp=8243490 crc=40e0d629 magic=FQZ3 ver=1 access=block
+  seq=17 offset=148360228 codec=fastq flags=1 raw=25212610 comp=7932447 crc=81e38589 magic=FQZ3 ver=1 access=block
+  seq=18 offset=156292715 codec=fastq flags=1 raw=25205880 comp=7622388 crc=d8aa84ea magic=FQZ3 ver=1 access=block
+  seq=19 offset=163915143 codec=fastq flags=1 raw=1074637 comp=404568 crc=2681becd magic=FQZ1 ver=1 access=block

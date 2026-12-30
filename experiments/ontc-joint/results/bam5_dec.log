@@ -1,0 +1,25 @@
+dec: /tmp/wave7a/tumor_bam5.ontz -> /tmp/wave7a/tumor_bam5_dec.bam
+bytes: 92390658 -> 382070490 blocks: 12
+time: 1044745 ms (0.3657069332707981 MB/s)
+     1044.75 real      2629.19 user         8.68 sys
+           817938432  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               57097  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 132  voluntary context switches
+             1684789  involuntary context switches
+       6361515300749  instructions retired
+       8958755752104  cycles elapsed
+           808584320  peak memory footprint
+EXIT=0
+-rw-r--r--@ 1 Timothy  wheel  382070490 Dec 30 00:29 /tmp/wave7a/tumor_bam5_dec.bam
+a125889076873e9a212d0188724067cdbbc0581a9ea3b191a9a7712e0445981c  /tmp/wave7a/tumor_bam5_dec.bam
+DONE

@@ -857,10 +857,10 @@ gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip bench --codec fastq --bre
 
 `ontzip corpus` builds a single archive for many files across formats. It uses content-defined
 chunking (gear CDC, 2 KiB min / 64 KiB max / 8 KiB average by default), zstd-19 blocks (with a
-level-1 probe that stores incompressible blocks raw), byte-exact gzip/BGZF/FASTA recipes, a
-reference store, and in-process ONTZ codecs for BAM/BAM2, VCF, BED, FASTQ (FQZ5/FQZ9), POD5,
-signal-sf, FAST5, and SLOW5/BLOW5 (including SF variants). No external encoder/decoder commands
-are invoked.
+level-1 probe that stores incompressible blocks raw), byte-exact gzip/BGZF/FASTA recipes, the
+Wave 7A `bam-fastq` joint FASTQ-from-BAM recipe (`BFQ1`), a reference store, and in-process
+ONTZ codecs for BAM/BAM2, VCF, BED, FASTQ (FQZ5/FQZ9), POD5, signal-sf, FAST5, and
+SLOW5/BLOW5 (including SF variants). No external encoder/decoder commands are invoked.
 
 ```sh
 # Create from files (auto codec selection per file)
@@ -883,13 +883,22 @@ ontzip corpus range out.ontc path/to/member 1000000 1000000 out.part
 # Materialize a stored reference
 ontzip corpus ref out.ontc chr20.fna ref.fa
 
+# Joint FASTQ+BAM archive: FASTQ member references an earlier ONTZ BAM member (column 3)
+samtools fastq -T '*' corpora/wave2/demo_tumor.bam > /tmp/tumor.fastq
+printf '%s\tref\tchr20.fna\t\tchr20.fna\n%s\tontz+recipe\tchr20.fna\tbam2\tdemo_tumor.bam\n%s\tbam-fastq\tdemo_tumor.bam\t\ttumor.fastq\n' \
+  corpora/wave2/chr20.fna corpora/wave2/demo_tumor.bam /tmp/tumor.fastq > /tmp/joint.tsv
+ontzip corpus create /tmp/joint.tsv /tmp/joint.ontc --threads 4 --min-chunk 1048576 --max-chunk 8388608 --mask-bits 20
+ontzip corpus extract /tmp/joint.ontc tumor.fastq - --threads 4 | sha256sum
+
 # Self-test (SHA-256, zlib raw deflate/inflate, zstd round-trip)
 ontzip corpus selftest
 ```
 
 Manifest columns: `path`, `mode`, `ref_name`, `codec`, `member_name`, and optional
 `model`, `sf_lr`, `sf_decay`, `sf_bias_mode`, `sf_ad_lr_w`, `sf_ad_group_mode` (trailing
-columns may be omitted; `-` or empty means default). `model` is the FQZ9 model for
+columns may be omitted; `-` or empty means default). For `bam-fastq`, `ref_name` (column 3)
+names the referenced BAM member in the archive (must appear earlier in the manifest and be an
+`ontz` member). `model` is the FQZ9 model for
 `fastq-nn` or the `.sfm` model for `signal-sf`/`fast5-sf`/`slow5-sf`/`blow5-sf`; the SF tuning
 columns map to the CLI flags of the same names (`sf_lr`/`sf_decay` use x1e5 fixed point,
 `sf_ad_lr_w` uses x1e9; e.g. `0.003`, `0.000001`). Modes:
@@ -904,6 +913,7 @@ columns map to the CLI flags of the same names (`sf_lr`/`sf_decay` use x1e5 fixe
 | `ontz` | In-process ONTZ codec; decoded bytes must equal the original file |
 | `ontz+recipe` | In-process ONTZ codec + required gzip/BGZF outer recipe |
 | `ontz+auto` | In-process ONTZ codec + outer recipe if detected, else none |
+| `bam-fastq` (alias `fastq-from-bam`) | Joint FASTQ-from-BAM recipe (Wave 7A): column 3 (`ref_name`) names an earlier `ontz` BAM member; stores a `BFQ1` v1 recipe and no FASTQ content chunks (`kind=6`, `recipe=4`). Reconstructs the FASTQ from the decoded BAM with `samtools fastq -T '*'` semantics (skip `flag & 0x900`; header = `@qname` + SAM-formatted aux tags; SEQ = BAM SEQ reverse-complemented on `flag & 0x10`; QUAL = BAM QUAL + 33 reversed on `flag & 0x10`; `+` plus line; htslib `=`→`!` and `qual[0] == 0xFF`→`'B'` edge cases). Byte-equal input yields the implicit 44 B recipe with zero exceptions; otherwise an explicit order array, header/SEQ/plus/QUAL exception lists, and extra records are stored. Extraction verifies the decoded raw BAM SHA-256/size against the referenced member and the reconstructed FASTQ SHA-256/size against the member metadata. `corpus range` rejects it (`Unsupported`). |
 
 Codec names for ONTZ modes: `bam`, `bam2`, `vcf`, `bed`, `fastq`, `fastq-cons`, `fastq-nn`/`fqz9`,
 `pod5`, `signal-sf`/`sf` (needs `model`), `fast5`, `fast5-sf`, `slow5`/`blow5`, `slow5-sf`/`blow5-sf`
@@ -917,9 +927,11 @@ size; default 8 MiB, 64 MiB for `fastq-cons`), `--threads N`.
 Extraction verifies SHA-256 of the original file and the logical content, and checks sizes.
 For BAM members with a reference, only the contigs named in the BAM header that exist in the
 reference are materialized to a temporary FASTA (not the whole reference); header contigs absent
-from the reference are skipped. ONTZ members reject `corpus range` with
+from the reference are skipped. `bam-fastq` members additionally verify the decoded raw BAM
+SHA-256/size against the referenced member before reconstructing the FASTQ and verifying its
+SHA-256/size. ONTZ members reject `corpus range` with
 `Unsupported` (decode the member or use block-level access on the inner container); gzip-recipe
-members also reject range extraction. Range extraction works for raw, BGZF-recipe, and
+and bam-fastq members also reject range extraction. Range extraction works for raw, BGZF-recipe, and
 FASTA-recipe members and loads only the chunks covering the requested range. A BGZF `.vcf.gz`
 member can be stored as `auto` (BGZF recipe + zstd blocks, range-capable) or `ontz+recipe` with
 `codec=vcf` (VCF3 container, smaller but an ONTZ member, so `corpus range` rejects it); the

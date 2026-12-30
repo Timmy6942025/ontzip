@@ -11,7 +11,7 @@ fn usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  corpus verify <archive.ontc> [--threads N]")
     std.sys.Stdio.eprintln("  corpus selftest")
     std.sys.Stdio.eprintln("manifest columns (tab-separated): path, mode, ref_name, codec, member_name [, model, sf_lr, sf_decay, sf_bias_mode, sf_ad_lr_w, sf_ad_group_mode]")
-    std.sys.Stdio.eprintln("modes: best, auto, raw, ref, recipe, ontz, ontz+recipe, ontz+auto")
+    std.sys.Stdio.eprintln("modes: best, auto, raw, ref, recipe, ontz, ontz+recipe, ontz+auto, bam-fastq (column 3 = referenced BAM member)")
 }
 
 fn parse_u64(s: str, def: u64) -> u64 {
@@ -27,7 +27,7 @@ fn is_manifest_path(path: str) -> bool {
     path.ends_with(".tsv") || path.ends_with(".manifest") || path.ends_with(".list") || path.ends_with(".ontc.tsv")
 }
 
-fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError, ontzip.io.UsageError } {
+fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError, ontzip.io.UsageError } {
     if args.len() == 0 {
         usage()
         return 2
@@ -256,7 +256,7 @@ fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs,
     }
 }
 
-pub fn cmd_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+pub fn cmd_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     try {
         run_corpus(args)?
     } catch {

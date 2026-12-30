@@ -1,0 +1,576 @@
+namespace ontzip.corpus.fastq_bam
+
+// Joint FASTQ-from-BAM recipe ("BFQ1"). The FASTQ archive member stores no
+// SEQ/QUAL bytes: it is reconstructed from the referenced BAM member's decoded
+// content (reference-aligned SEQ, neural-coded QUAL, AUX tags) plus this
+// recipe's record mapping and per-record exception lists. Zero exceptions on
+// the demo_tumor pair means the FASTQ is a pure deterministic function of the
+// BAM (same transform as `samtools fastq -T '*'`: skip flag & 0x900, header =
+// @qname + SAM-formatted aux tags, reverse-complement SEQ and reverse QUAL on
+// flag 0x10, '+' plus line).
+
+pub const MAGIC: [u8; 4] = b"BFQ1"
+pub const VERSION: u8 = 1
+pub const FLAG_IMPLICIT: u8 = 1
+pub const DEFAULT_FILTER: u16 = 0x900
+
+pub struct FieldExc {
+    pub rec: u32
+    pub data: Vec<u8>
+}
+
+pub struct ExtraRec {
+    pub after: u32
+    pub data: Vec<u8>
+}
+
+pub struct Recipe {
+    pub flags: u8
+    pub filter_mask: u16
+    pub ref_member: u32
+    pub n_records: u32
+    pub fastq_raw_len: u64
+    pub order: Vec<u32>
+    pub hdr_exc: Vec<FieldExc>
+    pub seq_exc: Vec<FieldExc>
+    pub plus_exc: Vec<FieldExc>
+    pub qual_exc: Vec<FieldExc>
+    pub extras: Vec<ExtraRec>
+}
+
+@derive(Copy)
+pub struct ReconState {
+    pub hdr_i: u64
+    pub seq_i: u64
+    pub plus_i: u64
+    pub qual_i: u64
+    pub extra_i: u64
+}
+
+fn copy_slice(d: [u8], a: u64, b: u64) -> Vec<u8> {
+    let v = Vec.with_capacity<u8>(b - a)
+    let i = a
+    while i < b {
+        v.push(d[i])
+        i += 1
+    }
+    v
+}
+
+fn push_exc(mut b: std.bytes.Bytes, xs: Vec<FieldExc>) {
+    b.push_u32_le(xs.len().to_u32())
+    for x in xs {
+        b.push_u32_le(x.rec)
+        b.push_u32_le(x.data.len().to_u32())
+        b.push_bytes(x.data.view_of())
+    }
+}
+
+fn parse_exc(d: [u8], pos_in: u64) -> (Vec<FieldExc>, u64) fails { ontzip.corpus.archive.CorpusError } {
+    let pos = pos_in
+    if pos + 4 > d.len() {
+        fail .Invalid { reason: "bam-fastq recipe exception" }
+    }
+    let n = ontzip.corpus.util.rd_u32(d, pos).to_u64()
+    pos += 4
+    let xs = Vec.with_capacity<FieldExc>(n)
+    for _ in 0..n {
+        if pos + 8 > d.len() {
+            fail .Invalid { reason: "bam-fastq recipe exception" }
+        }
+        let rec = ontzip.corpus.util.rd_u32(d, pos)
+        let len = ontzip.corpus.util.rd_u32(d, pos + 4).to_u64()
+        pos += 8
+        if pos + len > d.len() {
+            fail .Invalid { reason: "bam-fastq recipe exception" }
+        }
+        let v = Vec.with_capacity<u8>(len)
+        let i: u64 = 0
+        while i < len {
+            v.push(d[pos + i])
+            i += 1
+        }
+        pos += len
+        xs.push(FieldExc { rec: rec, data: v })
+    }
+    (xs, pos)
+}
+
+pub fn serialize_recipe(r: Recipe) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(64)
+    b.push_bytes(MAGIC)
+    b.push_byte(VERSION)
+    b.push_byte(r.flags)
+    b.push_u16_le(r.filter_mask)
+    b.push_u32_le(r.ref_member)
+    b.push_u32_le(r.n_records)
+    b.push_u64_le(r.fastq_raw_len)
+    if (r.flags & FLAG_IMPLICIT) == 0 {
+        b.push_u32_le(r.order.len().to_u32())
+        for v in r.order {
+            b.push_u32_le(v)
+        }
+    }
+    push_exc(mut b, r.hdr_exc)
+    push_exc(mut b, r.seq_exc)
+    push_exc(mut b, r.plus_exc)
+    push_exc(mut b, r.qual_exc)
+    b.push_u32_le(r.extras.len().to_u32())
+    for x in r.extras {
+        b.push_u32_le(x.after)
+        b.push_u32_le(x.data.len().to_u32())
+        b.push_bytes(x.data.view_of())
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+pub fn parse_recipe(d: [u8]) -> Recipe fails { ontzip.corpus.archive.CorpusError } {
+    if d.len() < 24 || d[0] != 'B' || d[1] != 'F' || d[2] != 'Q' || d[3] != '1' {
+        fail .Invalid { reason: "bam-fastq recipe magic" }
+    }
+    if d[4] != VERSION {
+        fail .Invalid { reason: "bam-fastq recipe version" }
+    }
+    let flags = d[5]
+    let filter_mask = ontzip.corpus.util.rd_u16(d, 6)
+    let ref_member = ontzip.corpus.util.rd_u32(d, 8)
+    let n_records = ontzip.corpus.util.rd_u32(d, 12)
+    let fastq_raw_len = ontzip.corpus.util.rd_u64(d, 16)
+    let pos: u64 = 24
+    let order = Vec.new<u32>()
+    if (flags & FLAG_IMPLICIT) == 0 {
+        if pos + 4 > d.len() {
+            fail .Invalid { reason: "bam-fastq recipe order" }
+        }
+        let no = ontzip.corpus.util.rd_u32(d, pos).to_u64()
+        pos += 4
+        if no != n_records.to_u64() || pos + no * 4 > d.len() {
+            fail .Invalid { reason: "bam-fastq recipe order" }
+        }
+        for _ in 0..no {
+            order.push(ontzip.corpus.util.rd_u32(d, pos))
+            pos += 4
+        }
+    }
+    let (hdr_exc, p1) = parse_exc(d, pos)?
+    pos = p1
+    let (seq_exc, p2) = parse_exc(d, pos)?
+    pos = p2
+    let (plus_exc, p3) = parse_exc(d, pos)?
+    pos = p3
+    let (qual_exc, p4) = parse_exc(d, pos)?
+    pos = p4
+    if pos + 4 > d.len() {
+        fail .Invalid { reason: "bam-fastq recipe extras" }
+    }
+    let ne = ontzip.corpus.util.rd_u32(d, pos).to_u64()
+    pos += 4
+    let extras = Vec.with_capacity<ExtraRec>(ne)
+    for _ in 0..ne {
+        if pos + 8 > d.len() {
+            fail .Invalid { reason: "bam-fastq recipe extras" }
+        }
+        let after = ontzip.corpus.util.rd_u32(d, pos)
+        let len = ontzip.corpus.util.rd_u32(d, pos + 4).to_u64()
+        pos += 8
+        if pos + len > d.len() {
+            fail .Invalid { reason: "bam-fastq recipe extras" }
+        }
+        let v = Vec.with_capacity<u8>(len)
+        let i: u64 = 0
+        while i < len {
+            v.push(d[pos + i])
+            i += 1
+        }
+        pos += len
+        extras.push(ExtraRec { after: after, data: v })
+    }
+    if pos != d.len() {
+        fail .Invalid { reason: "bam-fastq recipe trailing" }
+    }
+    Recipe {
+        flags: flags,
+        filter_mask: filter_mask,
+        ref_member: ref_member,
+        n_records: n_records,
+        fastq_raw_len: fastq_raw_len,
+        order: order,
+        hdr_exc: hdr_exc,
+        seq_exc: seq_exc,
+        plus_exc: plus_exc,
+        qual_exc: qual_exc,
+        extras: extras,
+    }
+}
+
+fn bam_header_end(bam: [u8]) -> u64 fails { ontzip.corpus.archive.CorpusError } {
+    let n = bam.len()
+    if n < 12 || bam[0] != 'B' || bam[1] != 'A' || bam[2] != 'M' || bam[3] != 1 {
+        fail .Invalid { reason: "bam-fastq: bad BAM magic" }
+    }
+    let l_text = ontzip.corpus.util.rd_u32(bam, 4).to_u64()
+    let pos = 8 + l_text
+    if pos + 4 > n {
+        fail .Invalid { reason: "bam-fastq: short BAM header" }
+    }
+    let n_ref = ontzip.corpus.util.rd_u32(bam, pos).to_u64()
+    let q = pos + 4
+    for _ in 0..n_ref {
+        if q + 4 > n {
+            fail .Invalid { reason: "bam-fastq: short BAM ref" }
+        }
+        let l_name = ontzip.corpus.util.rd_u32(bam, q).to_u64()
+        if l_name == 0 || q + 4 + l_name + 4 > n {
+            fail .Invalid { reason: "bam-fastq: short BAM ref" }
+        }
+        q += 4 + l_name + 4
+    }
+    q
+}
+
+fn record_end(bam: [u8], pos: u64) -> u64 fails { ontzip.corpus.archive.CorpusError } {
+    let n = bam.len()
+    if pos + 4 > n {
+        fail .Invalid { reason: "bam-fastq: short BAM record" }
+    }
+    let bs = ontzip.corpus.util.rd_u32(bam, pos).to_u64()
+    if bs < 32 || pos + 4 + bs > n {
+        fail .Invalid { reason: "bam-fastq: bad BAM record size" }
+    }
+    pos + 4 + bs
+}
+
+fn emit_record(bam: [u8], rec_start: u64, rec_end: u64, flag: u16, ord: u64, r: Recipe, mut st: ReconState, mut out: std.bytes.Bytes) needs { ontzip.platform.interop.FmtC } fails { ontzip.corpus.archive.CorpusError } {
+    let l_read_name = bam[rec_start + 8].to_u64()
+    let n_cigar = ontzip.corpus.util.rd_u16(bam, rec_start + 12).to_u64()
+    let l_seq = ontzip.corpus.util.rd_u32(bam, rec_start + 16).to_u64()
+    let p = rec_start + 32
+    if l_read_name == 0 || p + l_read_name > rec_end {
+        fail .Invalid { reason: "bam-fastq: bad read name" }
+    }
+    let name_start = p
+    let name_end = p + l_read_name - 1
+    let seq_off = p + l_read_name + n_cigar * 4
+    let nb = (l_seq + 1) / 2
+    let qual_off = seq_off + nb
+    let aux_off = qual_off + l_seq
+    if aux_off > rec_end {
+        fail .Invalid { reason: "bam-fastq: bad record layout" }
+    }
+    if st.hdr_i < r.hdr_exc.len() && r.hdr_exc[st.hdr_i].rec.to_u64() == ord {
+        out.push_bytes(r.hdr_exc[st.hdr_i].data.view_of())
+        st.hdr_i += 1
+    } else {
+        out.push_byte('@')
+        out.push_bytes(bam[name_start..name_end])
+        let ap = aux_off
+        while ap < rec_end {
+            if rec_end - ap < 3 {
+                fail .Invalid { reason: "bam-fastq: bad aux" }
+            }
+            let t0 = bam[ap]
+            let t1 = bam[ap + 1]
+            let typ = bam[ap + 2]
+            out.push_byte('\t')
+            out.push_byte(t0)
+            out.push_byte(t1)
+            out.push_byte(':')
+            let sam_typ: u8 = if typ == 'c' || typ == 'C' || typ == 's' || typ == 'S' || typ == 'i' || typ == 'I' { 'i' } else { typ }
+            out.push_byte(sam_typ)
+            out.push_byte(':')
+            let np = try {
+                ontzip.platform.interop.push_aux_value(bam, typ, ap + 3, rec_end, mut out)?
+            } catch {
+                _ => fail .Invalid { reason: "bam-fastq: bad aux value" },
+            }
+            ap = np
+        }
+    }
+    out.push_byte('\n')
+    if st.seq_i < r.seq_exc.len() && r.seq_exc[st.seq_i].rec.to_u64() == ord {
+        out.push_bytes(r.seq_exc[st.seq_i].data.view_of())
+        st.seq_i += 1
+    } else if l_seq > 0 {
+        if (flag & 0x10) != 0 {
+            let i = l_seq
+            while i > 0 {
+                i -= 1
+                let byte = bam[seq_off + i / 2]
+                let code: u64 = if (i & 1) == 0 { (byte >> 4).to_u64() } else { (byte & 15).to_u64() }
+                out.push_byte("!TGKCYSBAWRDMHVN".byte(code))
+            }
+        } else {
+            let i: u64 = 0
+            while i < l_seq {
+                let byte = bam[seq_off + i / 2]
+                let code: u64 = if (i & 1) == 0 { (byte >> 4).to_u64() } else { (byte & 15).to_u64() }
+                out.push_byte("=ACMGRSVTWYHKDBN".byte(code))
+                i += 1
+            }
+        }
+    }
+    out.push_byte('\n')
+    if st.plus_i < r.plus_exc.len() && r.plus_exc[st.plus_i].rec.to_u64() == ord {
+        out.push_bytes(r.plus_exc[st.plus_i].data.view_of())
+        st.plus_i += 1
+    } else {
+        out.push_byte('+')
+    }
+    out.push_byte('\n')
+    if st.qual_i < r.qual_exc.len() && r.qual_exc[st.qual_i].rec.to_u64() == ord {
+        out.push_bytes(r.qual_exc[st.qual_i].data.view_of())
+        st.qual_i += 1
+    } else if l_seq > 0 {
+        if bam[qual_off] == 0xFF {
+            let i: u64 = 0
+            while i < l_seq {
+                out.push_byte('B')
+                i += 1
+            }
+        } else if (flag & 0x10) != 0 {
+            let i = l_seq
+            while i > 0 {
+                i -= 1
+                out.push_byte((bam[qual_off + i].to_u64() + 33).to_u8())
+            }
+        } else {
+            let i: u64 = 0
+            while i < l_seq {
+                out.push_byte((bam[qual_off + i].to_u64() + 33).to_u8())
+                i += 1
+            }
+        }
+    }
+    out.push_byte('\n')
+}
+
+fn emit_extras(mut st: ReconState, after: u64, r: Recipe, mut out: std.bytes.Bytes) {
+    while st.extra_i < r.extras.len() && r.extras[st.extra_i].after.to_u64() == after {
+        out.push_bytes(r.extras[st.extra_i].data.view_of())
+        st.extra_i += 1
+    }
+}
+
+pub fn derive_fastq(bam: [u8], filter_mask: u16, mut out: std.bytes.Bytes) -> u64 needs { ontzip.platform.interop.FmtC } fails { ontzip.corpus.archive.CorpusError } {
+    let pos = bam_header_end(bam)?
+    let n = bam.len()
+    let st = ReconState { hdr_i: 0, seq_i: 0, plus_i: 0, qual_i: 0, extra_i: 0 }
+    let r = Recipe {
+        flags: FLAG_IMPLICIT,
+        filter_mask: filter_mask,
+        ref_member: 0,
+        n_records: 0,
+        fastq_raw_len: 0,
+        order: Vec.new<u32>(),
+        hdr_exc: Vec.new<FieldExc>(),
+        seq_exc: Vec.new<FieldExc>(),
+        plus_exc: Vec.new<FieldExc>(),
+        qual_exc: Vec.new<FieldExc>(),
+        extras: Vec.new<ExtraRec>(),
+    }
+    let cnt: u64 = 0
+    while pos < n {
+        let re = record_end(bam, pos)?
+        let rec_start = pos + 4
+        let flag = ontzip.corpus.util.rd_u16(bam, rec_start + 14)
+        if (flag & filter_mask) == 0 {
+            emit_record(bam, rec_start, re, flag, cnt, r, mut st, mut out)?
+            cnt += 1
+        }
+        pos = re
+    }
+    cnt
+}
+
+fn header_qname(d: [u8], ho: u64, hl: u64) -> Vec<u8> {
+    let end = ho + hl
+    let p = ho + 1
+    let q = p
+    while q < end && d[q] != '\t' && d[q] != ' ' {
+        q += 1
+    }
+    let v = Vec.with_capacity<u8>(q - p)
+    let i = p
+    while i < q {
+        v.push(d[i])
+        i += 1
+    }
+    v
+}
+
+pub fn build_recipe(bam: [u8], fastq: [u8], ref_member: u32) -> Vec<u8> needs { ontzip.platform.interop.FmtC } fails { ontzip.corpus.archive.CorpusError } {
+    let filter = DEFAULT_FILTER
+    let derived = std.bytes.Bytes.with_capacity(fastq.len() + 4096)
+    let n_der = derive_fastq(bam, filter, mut derived)?
+    let dv = derived.view_of()
+    if std.bytes.eq(dv, fastq) {
+        let r = Recipe {
+            flags: FLAG_IMPLICIT,
+            filter_mask: filter,
+            ref_member: ref_member,
+            n_records: n_der.to_u32(),
+            fastq_raw_len: fastq.len(),
+            order: Vec.new<u32>(),
+            hdr_exc: Vec.new<FieldExc>(),
+            seq_exc: Vec.new<FieldExc>(),
+            plus_exc: Vec.new<FieldExc>(),
+            qual_exc: Vec.new<FieldExc>(),
+            extras: Vec.new<ExtraRec>(),
+        }
+        return serialize_recipe(r)
+    }
+    let pd = ontzip.fastq.codec.parse_structure(dv)
+    let pf = ontzip.fastq.codec.parse_structure(fastq)
+    if !pd.ok {
+        fail .Invalid { reason: "bam-fastq: invalid derived FASTQ" }
+    }
+    if !pf.ok {
+        fail .Invalid { reason: "bam-fastq: invalid FASTQ" }
+    }
+    let qmap = Map.new<Vec<u8>, u32>()
+    for d in 0..pd.n {
+        let qn = header_qname(dv, pd.hdr_off[d], pd.hdr_lens[d].to_u64())
+        if qmap.lookup(qn) is .None {
+            qmap.insert(qn, d.to_u32())
+        }
+    }
+    let used = Vec.filled<u8>(pd.n, 0)
+    let order = Vec.with_capacity<u32>(pf.n)
+    let hdr_exc = Vec.new<FieldExc>()
+    let seq_exc = Vec.new<FieldExc>()
+    let plus_exc = Vec.new<FieldExc>()
+    let qual_exc = Vec.new<FieldExc>()
+    let extras = Vec.new<ExtraRec>()
+    for j in 0..pf.n {
+        let ho = pf.hdr_off[j]
+        let hl = pf.hdr_lens[j].to_u64()
+        let sl = pf.seq_lens[j].to_u64()
+        let pl = pf.plus_lens[j].to_u64()
+        let so = ho + hl + 1
+        let po = so + sl + 1
+        let qo = po + pl + 1
+        let rend = qo + sl + 1
+        let qn = header_qname(fastq, ho, hl)
+        let m = qmap.lookup(qn)
+        let d: u64 = 0xFFFF_FFFF_FFFF_FFFF
+        if m is .Some(v) {
+            let vi = v.to_u64()
+            if vi < pd.n && used[vi] == 0 {
+                d = vi
+            }
+        }
+        if d == 0xFFFF_FFFF_FFFF_FFFF {
+            extras.push(ExtraRec { after: order.len().to_u32(), data: copy_slice(fastq, ho, rend) })
+        } else {
+            used[d] = 1
+            let ord = order.len().to_u32()
+            order.push(d.to_u32())
+            let dho = pd.hdr_off[d]
+            let dhl = pd.hdr_lens[d].to_u64()
+            let dsl = pd.seq_lens[d].to_u64()
+            let dpl = pd.plus_lens[d].to_u64()
+            let dso = dho + dhl + 1
+            let dpo = dso + dsl + 1
+            let dqo = dpo + dpl + 1
+            if !std.bytes.eq(fastq[ho..ho + hl], dv[dho..dho + dhl]) {
+                hdr_exc.push(FieldExc { rec: ord, data: copy_slice(fastq, ho, ho + hl) })
+            }
+            if !std.bytes.eq(fastq[so..so + sl], dv[dso..dso + dsl]) {
+                seq_exc.push(FieldExc { rec: ord, data: copy_slice(fastq, so, so + sl) })
+            }
+            if !std.bytes.eq(fastq[po..po + pl], dv[dpo..dpo + dpl]) {
+                plus_exc.push(FieldExc { rec: ord, data: copy_slice(fastq, po, po + pl) })
+            }
+            if !std.bytes.eq(fastq[qo..qo + sl], dv[dqo..dqo + dsl]) {
+                qual_exc.push(FieldExc { rec: ord, data: copy_slice(fastq, qo, qo + sl) })
+            }
+        }
+    }
+    let n_rec = order.len().to_u32()
+    let mut_implicit = extras.len() == 0 && order.len() == pd.n
+    if mut_implicit {
+        let i: u64 = 0
+        while i < order.len() {
+            if order[i].to_u64() != i {
+                mut_implicit = false
+                break
+            }
+            i += 1
+        }
+    }
+    let saved_order = if mut_implicit { Vec.new<u32>() } else { order }
+    let flags: u8 = if mut_implicit { FLAG_IMPLICIT } else { 0 }
+    let r = Recipe {
+        flags: flags,
+        filter_mask: filter,
+        ref_member: ref_member,
+        n_records: n_rec,
+        fastq_raw_len: fastq.len(),
+        order: saved_order,
+        hdr_exc: hdr_exc,
+        seq_exc: seq_exc,
+        plus_exc: plus_exc,
+        qual_exc: qual_exc,
+        extras: extras,
+    }
+    serialize_recipe(r)
+}
+
+pub fn reconstruct(bam: [u8], recipe_bytes: [u8]) -> std.bytes.Bytes needs { ontzip.platform.interop.FmtC } fails { ontzip.corpus.archive.CorpusError } {
+    let r = parse_recipe(recipe_bytes)?
+    let hdr_end = bam_header_end(bam)?
+    let n = bam.len()
+    let out = std.bytes.Bytes.with_capacity(r.fastq_raw_len + 4096)
+    let st = ReconState { hdr_i: 0, seq_i: 0, plus_i: 0, qual_i: 0, extra_i: 0 }
+    if (r.flags & FLAG_IMPLICIT) != 0 {
+        let pos = hdr_end
+        let ord: u64 = 0
+        while pos < n {
+            let re = record_end(bam, pos)?
+            let rec_start = pos + 4
+            let flag = ontzip.corpus.util.rd_u16(bam, rec_start + 14)
+            if (flag & r.filter_mask) == 0 {
+                emit_extras(mut st, ord, r, mut out)
+                emit_record(bam, rec_start, re, flag, ord, r, mut st, mut out)?
+                ord += 1
+            }
+            pos = re
+        }
+        emit_extras(mut st, ord, r, mut out)
+        if ord != r.n_records.to_u64() {
+            fail .Invalid { reason: "bam-fastq: record count mismatch" }
+        }
+    } else {
+        let doffs = Vec.with_capacity<u64>(4096)
+        let pos = hdr_end
+        while pos < n {
+            let re = record_end(bam, pos)?
+            let rec_start = pos + 4
+            let flag = ontzip.corpus.util.rd_u16(bam, rec_start + 14)
+            if (flag & r.filter_mask) == 0 {
+                doffs.push(pos)
+            }
+            pos = re
+        }
+        for o in 0..r.n_records.to_u64() {
+            emit_extras(mut st, o, r, mut out)
+            let idx = r.order[o].to_u64()
+            if idx >= doffs.len() {
+                fail .Invalid { reason: "bam-fastq: order index" }
+            }
+            let rec_pos = doffs[idx]
+            let re = record_end(bam, rec_pos)?
+            let rec_start = rec_pos + 4
+            let flag = ontzip.corpus.util.rd_u16(bam, rec_start + 14)
+            emit_record(bam, rec_start, re, flag, o, r, mut st, mut out)?
+        }
+        emit_extras(mut st, r.n_records.to_u64(), r, mut out)
+    }
+    if st.extra_i != r.extras.len() {
+        fail .Invalid { reason: "bam-fastq: extra records leftover" }
+    }
+    if out.len() != r.fastq_raw_len {
+        fail .Mismatch { reason: "bam-fastq: reconstructed size mismatch" }
+    }
+    out
+}

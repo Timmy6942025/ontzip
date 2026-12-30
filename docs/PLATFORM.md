@@ -32,7 +32,14 @@ findings, `blood test --timeout 120` 272/272, `blood build -o build/ontzip` ok (
 49/49 (15 legacy, 34 current); `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would
 change (1 note); encoder outputs byte-identical to the v0.0.25 build on 19 A/B fixture encodes.
 Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`,
-`build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`. Codec outputs are identical to the pre-5G
+`build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`.
+Current Wave 7A build (Blood 0.0.26, 2026-12-30, main `ca259e0` + ONTC joint FASTQ+BAM recipe):
+`blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 274/274, `blood build -o
+build/ontzip` ok (`build/ontzip` 11,515,395 B, sha256 `1378263d…`), `./build/ontzip selftest`
+34/34, `make linux` ok (`build/ontzip-linux` 11,572,696 B static x86-64 ELF, sha256
+`019cbbab…`), legacy conformance 49/49 (15 legacy, 34 current). Previous build (Blood 0.0.26,
+2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`,
+`build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`. Codec outputs are identical to the pre-5G
 build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` ONTR header UUID fix
 and the Wave 5F fixes (BAM2 multi-block, FQZ5 deep info, FQZ9 stdin, SF/recovery errors).
 Final-build benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G)
@@ -1519,3 +1526,86 @@ manifest is re-created on main (not re-measured in this landing). Current build 
 0.0.26 (2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`,
 `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`, `blood test` 272/272, `selftest` 34/34,
 legacy conformance 49/49.
+
+
+## 23. Wave 7A integration notes (ONTC joint FASTQ+BAM recipe BFQ1, 2026-12-30)
+
+- **What landed:** the frontier S3 `bam-fastq` recipe integrated onto main `ca259e0` (Blood
+  0.0.26). New module `src/corpus/fastq_bam.blood` (`BFQ1` v1 recipe, BAM->FASTQ derivation,
+  exception matching, reconstruction); `src/corpus/archive.blood` adds `KIND_RECIPE_BAM_FASTQ
+  = 6` and the `bam-fastq` / `fastq-from-bam` manifest mode (column 3 `ref_name` names an
+  earlier `ontz` BAM member; `kind_name(6) = "bam-fastq"`); `src/corpus/recipe.blood` adds
+  `RECIPE_BAM_FASTQ = 4`; `src/corpus/extract.blood` adds `extract_bam_fastq` (decode the
+  referenced ONTZ BAM member with materialized ref, verify decoded raw BAM SHA-256/size
+  against the referenced member's `logical_sha256`/`logical_size`, reconstruct FASTQ,
+  verify FASTQ SHA-256/size against the member metadata, emit) and dispatches
+  `RECIPE_BAM_FASTQ`; `src/platform/interop.blood` exports `push_aux_value` for SAM aux-tag
+  formatting; `src/corpus/cli.blood` usage lists the mode. `FmtC` need was added to the
+  corpus functions and tests. `ReconState` is `@derive(Copy)` for `blood lint` 0 findings.
+  ONTC stays v1; member kind 6 / outer recipe 4 are append-only.
+- **BFQ1 recipe layout:** `"BFQ1"` magic, version 1, flags (bit 0 = implicit BAM-derived
+  order), filter_mask u16 (`0x900`), ref_member u32, n_records u32, fastq_raw_len u64, then
+  (if not implicit) u32 n_order + u32 order[n_order], four exception lists (hdr, seq, plus,
+  qual: u32 n + [u32 rec, u32 len, bytes]), and extras (u32 n + [u32 after, u32 len, full
+  4-line record bytes]). Byte-equal FASTQ -> implicit recipe with zero exceptions = 44 B,
+  `content_bytes=0`, `chunks=0`. Otherwise records are matched by qname with an explicit
+  order array for reorder/subset, per-field exceptions for differing header/SEQ/plus/QUAL,
+  and extra records for unmatched FASTQ records.
+- **Htslib edge cases matched by the emitter:** `@qname` + tab-separated SAM aux tags via
+  `interop.push_aux_value` (integer types `c/C/s/S/i/I` emitted as `i`); reverse-strand bases
+  use `!TGKCYSBAWRDMHVN` (htslib maps `=` nibble to `!`); QUAL reversed on `flag & 0x10`;
+  `qual[0] == 0xFF` emits `'B' * l_seq`; `l_seq == 0` emits empty SEQ/QUAL lines; plus line
+  `+`.
+- **Independent verification (Wave 7A, main `ca259e0` + change, Blood 0.0.26):**
+  `samtools fastq -T '*' corpora/wave2/demo_tumor.bam` -> 480,143,295 B sha256
+  `516dd4e999c88e63d1cd92e13d7738f7dd6e257df73aa7bec0b50bf290d48977` (13,525 records,
+  221,451,311 bases). Joint compact archive (`--threads 4 --min-chunk 1048576 --max-chunk
+  8388608 --mask-bits 20`) **107,161,847 B** sha256
+  `aded78c0b1c90285cc1fedf376bf9de0198074c9a8a1bd3727ebe3daf4046247` (byte-identical to the
+  S3 prototype archive), members: `chr20.fna` ref content 64,444,167 B; `demo_tumor.bam`
+  ontz+recipe bam2 content 92,390,658 B; `tumor.fastq` kind=6 recipe=4 content=0 chunks=0
+  recipe=44 B; 84 chunks, 16 blocks, blocks_comp 107,123,562 B, meta_raw 95,853 / meta_comp
+  38,189 B. Create 246.44 s real / 634.24 s user / 2.00 s sys, max RSS 2,225,635,328 B.
+  Extraction: BAM member 207,601,904 B sha256 `3d11695b…` (1047.44 s real / 2643.54 s user,
+  RSS 832,929,792 B); FASTQ member reconstructed 480,143,295 B sha256 `516dd4e9…` (1046.64 s
+  real / 2642.67 s user, RSS 1,651,605,504 B); chr20 65,518,244 B sha256 `0ff3eab7…`;
+  decoded raw BAM 382,070,490 B sha256 `a1258890…` (1044.75 s, RSS 817,938,432 B). Timings
+  were measured under shared host load (~35-40); sizes/SHAs are load-independent.
+- **Baselines on the same files (re-measured):** BAMZ v5 `--codec bam2 --ref chr20.fna
+  --threads 4` 92,390,658 B sha256 `8cdbe9d2…` (12 blocks, payload_bytes 92,389,842;
+  encode 198.28 s / 605.23 s user, RSS 1,518,698,496 B); `xz -9e -T4` on tumor.fastq
+  127,607,952 B sha256 `587ed5a4…` (198.68 s / 376.88 s user, RSS 2,546,139,136 B; `xz -dc`
+  SHA = `516dd4e9…`); ontzip FQZ5/cons 24M 164,320,263 B (`36cdd3dc…`); FQZ10
+  (`--codec fastq-nn`) fails cleanly with `CodecError.Invalid { reason: fastq-nn header }`
+  (tab-tag headers). Strongest pair 92,390,658 + 127,607,952 = 219,998,610 B; joint =
+  **48.71%** of pair (51.29% saving); vs FQZ5/cons pair 256,710,921 B = 41.74% (58.26%
+  saving); 3.8713 bits/FASTQ base. The FASTQ member adds 105 B over the 2-member BAM+ref
+  archive (S3 measured 107,161,742 B).
+- **714 B BAMZ v5 discrepancy explained:** Wave 6B's 92,389,944 B is the C driver's **B4
+  container** (6 B header + 12 x 8 B block table = 102 B + 92,389,842 B payloads). The CLI
+  writes an ONTZ container: 16 B file header + 12 x 40 B block headers + 320 B footer/index
+  = 816 B + 92,389,842 B payloads = 92,390,658 B. 816 - 102 = **714 B**; payload bytes and
+  block sizes are identical.
+- **Old-reader behavior (pre-Wave-7A build `41e595da…`, 11,482,232 B):** `corpus info` exit 0
+  (member printed `kind=? recipe=4`), `corpus list` exit 0, `corpus extract tumor.fastq` exit 1
+  with `corpus: unsupported: unknown outer recipe` (0-byte output file created), `corpus range
+  tumor.fastq` exit 1 `corpus: unsupported: range extraction not supported for this recipe`,
+  `corpus verify --threads 4` exit 1: `OK chr20.fna`, `OK demo_tumor.bam`,
+  `FAIL tumor.fastq: unknown outer recipe`, `verify: FAIL (1 of 3 members)` (1050.91 s real,
+  RSS 844,578,816 B). No crash; existing members remain extractable.
+- **Tests and gates:** `tests/corpus_tests.blood` 12 tests (kept S3
+  `"corpus bam-fastq joint recipe roundtrip and exceptions"`; added
+  `"corpus bam-fastq rejects malformed recipes and bad references"` covering bad magic,
+  truncated recipe, wrong raw length, wrong record count, non-ONTZ reference, forward
+  reference, missing column 3). Full `blood test --timeout 120` **274/274** (baseline on
+  `ca259e0`: 272/272); `blood check` ok; `blood lint` 0 findings; `build/ontzip` 11,515,395 B
+  sha256 `1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251`;
+  `build/ontzip-linux` 11,572,696 B sha256
+  `019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a`; selftest 34/34;
+  legacy conformance 49/49 (15 legacy, 34 current).
+- **Honest limits / caveats:** the joint archive is self-contained (includes the 65.5 MB
+  chr20 reference member), so ratios vs the reference-excluding pair are conservative; S3's
+  content-level estimate (~92,428,943 B) is a projection, not a measured archive. Extraction
+  is slow because the FASTQ member decodes the BAMZ v5 container (~10 min under shared load;
+  ~9-10 min in S3 at lower load). `corpus range` is unsupported for bam-fastq members. FQZ10
+  cannot parse this FASTQ's tab-tag headers. Full evidence: `experiments/ontc-joint/RESULTS.md`.

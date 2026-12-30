@@ -1,0 +1,24 @@
+OK chr20.fna sha256=0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7
+OK demo_tumor.bam sha256=3d11695b9c7b6110fafeec787c983dc30e62bc02eabfebc86b8280167c3cc485
+FAIL tumor.fastq: unknown outer recipe
+verify: FAIL (1 of 3 members)
+     1050.91 real      2639.55 user         8.79 sys
+           844578816  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               60002  page reclaims
+                 114  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 208  voluntary context switches
+             1706992  involuntary context switches
+       6458578813863  instructions retired
+       8987986098120  cycles elapsed
+           833078448  peak memory footprint
+EXIT=1
+DONE

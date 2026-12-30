@@ -1,0 +1,19 @@
+ontzip: codec error: CodecError.Invalid { reason: fastq-nn header }
+        0.08 real         0.01 user         0.05 sys
+           965394432  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               59113  page reclaims
+                   1  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                   7  involuntary context switches
+           701741559  instructions retired
+           281058806  cycles elapsed
+           963462320  peak memory footprint

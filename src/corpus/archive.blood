@@ -18,6 +18,7 @@ pub const KIND_RECIPE_BGZF: u8 = 2
 pub const KIND_ONTZ: u8 = 3
 pub const KIND_REF: u8 = 4
 pub const KIND_RECIPE_FASTA: u8 = 5
+pub const KIND_RECIPE_BAM_FASTQ: u8 = 6
 
 pub const CODEC_CHUNKS: u8 = 0
 pub const CODEC_ONTZ: u8 = 1
@@ -1185,7 +1186,7 @@ fn encode_ontz_container(job: OntzJob) -> () needs { std.sys.Fs, std.sys.Stdio, 
     let _ = res
 }
 
-pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, CorpusError } {
+pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, CorpusError } {
     let fd = std.sys.Fs.open(out_path, .Truncate)?
     defer std.sys.Fs.close_quiet(move fd)
     let zeros = Vec.filled<u8>(HEADER_LEN, 0)
@@ -1423,6 +1424,46 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
                 m.chunk_sha256 = csha
                 m.content_size = csize
             }
+        } else if mut_mode == "bam-fastq" || mut_mode == "fastq-from-bam" {
+            if e.ref_name.len() == 0 || e.ref_name == "-" {
+                fail .Invalid { reason: "bam-fastq mode needs the referenced BAM member in column 3: ${e.path}" }
+            }
+            let mut_bam_idx: u32 = 0xFFFF_FFFF
+            let bam_input = ""
+            for k in 0..spec.len() {
+                if spec[k].member_name == e.ref_name {
+                    mut_bam_idx = k.to_u32()
+                    bam_input = spec[k].path.clone()
+                    break
+                }
+            }
+            if mut_bam_idx == 0xFFFF_FFFF || mut_bam_idx.to_u64() >= members.len() {
+                fail .Invalid { reason: "bam-fastq reference must appear earlier in the manifest: ${e.ref_name}" }
+            }
+            let bam_idx = mut_bam_idx.to_u64()
+            let bm = members[bam_idx]
+            if bm.kind != KIND_ONTZ {
+                fail .Invalid { reason: "bam-fastq reference must be an ontz BAM member: ${e.ref_name}" }
+            }
+            let fq_data = std.sys.Fs.read(e.path)?
+            let fq_sha = ontzip.corpus.ffi.sha256(fq_data.view_of())
+            let bam_file = std.sys.Fs.read(bam_input)?
+            let raw_bam = try {
+                ontzip.bam.bgzf.decompress_all(bam_file.view_of())?
+            } catch {
+                _ => fail .Invalid { reason: "bam-fastq: cannot decode BAM ${bam_input}" },
+            }
+            let recipe = ontzip.corpus.fastq_bam.build_recipe(raw_bam.view_of(), fq_data.view_of(), mut_bam_idx)?
+            m.kind = KIND_RECIPE_BAM_FASTQ
+            m.content_codec = CODEC_CHUNKS
+            m.outer_recipe = ontzip.corpus.recipe.RECIPE_BAM_FASTQ
+            m.recipe = recipe
+            m.sha256 = fq_sha
+            m.chunk_sha256 = fq_sha
+            m.logical_sha256 = fq_sha
+            m.raw_size = fq_data.len()
+            m.content_size = 0
+            m.logical_size = fq_data.len()
         } else {
             fail .Invalid { reason: "unknown mode: ${mut_mode}" }
         }
@@ -1493,7 +1534,7 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
     }
 }
 
-pub fn encode(out_path: str, spec_path: str, opts: EncodeOpts) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, CorpusError } {
+pub fn encode(out_path: str, spec_path: str, opts: EncodeOpts) -> EncodeStats needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, CorpusError } {
     let spec = parse_spec(spec_path)?
     encode_spec(out_path, spec, opts)?
 }
@@ -1771,6 +1812,8 @@ pub fn kind_name(k: u8) -> str {
         "ref"
     } else if k == KIND_RECIPE_FASTA {
         "fasta"
+    } else if k == KIND_RECIPE_BAM_FASTQ {
+        "bam-fastq"
     } else {
         "?"
     }
