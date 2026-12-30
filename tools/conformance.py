@@ -3985,36 +3985,36 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     ["enc", "--codec", "fastq-nn", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli fastq-nn gm 4t",
-                    "build/ontzip container, --codec fastq-nn (FQZ9), built-in gm model "
+                    "build/ontzip container, --codec fastq-nn (FQZ10, FQZ9 magic), built-in gm model "
                     "(gm_fast2_dim2n_h192_all)",
                     ["fastq"], ad_timeout=5400.0,
-                    expected_bytes=77_103_847, expected_magic="FQZ9")
+                    expected_bytes=76_417_107, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-zymo-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--model",
                      "models/zymo_fast2_dim2n_h192_all.bin", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli fastq-nn zymo 4t",
-                    "build/ontzip container, --codec fastq-nn (FQZ9), "
+                    "build/ontzip container, --codec fastq-nn (FQZ10, FQZ9 magic), "
                     "models/zymo_fast2_dim2n_h192_all.bin",
                     ["fastq_zymo"], ad_timeout=5400.0,
-                    expected_bytes=155_630_021, expected_magic="FQZ9")
+                    expected_bytes=155_009_073, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-16s-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--model",
                      "models/16s_fast2x2_h192_all.bin", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli fastq-nn 16s 4t",
-                    "build/ontzip container, --codec fastq-nn (FQZ9), "
+                    "build/ontzip container, --codec fastq-nn (FQZ10, FQZ9 magic), "
                     "models/16s_fast2x2_h192_all.bin",
                     ["fastq_16s"], ad_timeout=7200.0,
-                    expected_bytes=287_299_511, expected_magic="FQZ9")
+                    expected_bytes=270_169_721, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-v2-gm-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--random-access", "--threads", "4"],
                     ["dec", "--threads", "4"],
                     "ontzip-cli fastq-nn v2 gm 4t",
-                    "build/ontzip container, --codec fastq-nn --random-access (FQZ9 v2), "
+                    "build/ontzip container, --codec fastq-nn --random-access (FQZ10 v2, FQZ9 magic), "
                     "built-in gm model (gm_fast2_dim2n_h192_all)",
                     ["fastq"], ad_timeout=5400.0,
-                    expected_bytes=78_225_912, expected_magic="FQZ9")
+                    expected_bytes=77_933_887, expected_magic="FQZ9")
         if "fast5" in kinds and cli_codec_supported(cli, "fast5"):
             add_cli("integrated-cli-fast5-4t", "fast5",
                     ["enc", "--codec", "fast5", "--threads", "4"],

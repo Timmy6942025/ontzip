@@ -115,7 +115,7 @@ Notes:
   worse than zstd -22 (96,890,094 B) and gzip -9 (111,431,629 B is larger; BGZF is smaller than gzip -9).
 - **Context**: existing FASTQ baselines are zstd -22 96,890,094 B, zstd -19 98,851,859 B, gzip -9 111,431,629 B,
   columnar-zstd-19 94,117,881 B. ONTZ default 8M FQZ1 is 87,700,166 B (+3.1% vs SPRING, but 424 MB/s / 26.5 MiB RSS);
-  FQZ9 is 77,103,847 B (-9.37% vs SPRING, current best); FQZ4 v2 64M is 85,626,905 B (+0.64% vs SPRING); FQZ4 (cm)
+  FQZ10 is 76,417,107 B (-10.18% vs SPRING, current best; FQZ9 77,103,847 B historical, -9.37%); FQZ4 v2 64M is 85,626,905 B (+0.64% vs SPRING); FQZ4 (cm)
   is 81,940,062 B CLI (fq-cm experiment 81,940,054 B; -3.7% vs SPRING; historical/decode-only); FQZ3 single-block is 84,083,787 B
   CLI (fq-overlap experiment 84,083,779 B; -1.2% vs SPRING); FQZ3 64M is 85,036,759 B; fq-compete is 85,225,679 B.
   SPRING 85,078,528 B is the strongest specialized baseline; FQZ9 beats it by 7,974,681 B (9.37%); historical fq-cm beat it by 3,138,474 B (3.7%). CoLoRd 90,024,196 B

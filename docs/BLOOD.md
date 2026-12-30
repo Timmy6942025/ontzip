@@ -1,7 +1,17 @@
 # Blood v0.0.26 — capabilities, measurements, and recommendations
 
-Status: updated 2026-12-29 for the ONTZ root upgrade from Blood v0.0.25 to v0.0.26 (main
-`d3f4a6f` plus the upgrade commit). Toolchain:
+Status: updated 2026-12-29 for the ONTZ root upgrade from Blood v0.0.25 to v0.0.26 (upgrade
+commit `ca259e0`; final main `f4d7613` at Wave 6 H2d, 2026-12-30, including Wave 7A ONTC
+joint FASTQ+BAM recipe BFQ1). Wave 6 H2d re-ran the full conformance matrix (64 experiments /
+125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped) and all red-team suites
+(0 serious) fresh on the final v0.0.26 binary (`build/ontzip` 11,515,395 B sha256
+`1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`), with `blood check` ok,
+`blood lint` 0 findings, `blood test --timeout 120` 274/274 (272 + 2 Wave 7A corpus tests),
+`selftest` 34/34, legacy conformance 49/49. The 2026-12-29 v0.0.26 upgrade measurements below
+were taken on `88c67fb` (`build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux`
+11,528,344 B sha256 `a0bd169e…`, `blood test` 272/272) and are retained as history; Wave 7A
+added 2 corpus tests and moved the binary to `1378263d…` / `019cbbab…` without changing codec
+outputs. Toolchain:
 `blood 0.0.26 (#26b18274, store vintage #33f2e756)`, `zig 0.17.1`, macOS arm64 (Apple M4 Pro,
 12 cores, 24 GB RAM). The v0.0.25 Wave 1 deep dive is retained below and labelled **v0.0.25**;
 every new v0.0.26 number comes from a command listed in §10 run on 2026-12-29. The host is

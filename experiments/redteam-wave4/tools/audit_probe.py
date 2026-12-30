@@ -149,7 +149,7 @@ def main():
             r = run(cli, ["enc", "--codec", "auto", os.path.join(tmp, nm), "-"])
             v, d = common.classify(r)
             magic = r["stdout"][56:60] if len(r["stdout"]) > 60 else b""
-            ok = v == "ok" and magic == b"VCF3"
+            ok = v == "ok" and magic == b"VCF4"
             results.append(rec(
                 f"auto_vcf_{nm.replace('.', '_')}", "cli_contract",
                 "ok" if ok else "defect",

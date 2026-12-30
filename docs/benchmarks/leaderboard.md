@@ -6,18 +6,20 @@
 > results and the provenance table are in
 > [../BENCHMARKS.md#final-build-provenance](../BENCHMARKS.md#final-build-provenance); current
 > conformance results are in [../conformance/leaderboard.md](../conformance/leaderboard.md).
-> **Current build (Blood v0.0.26, 2026-12-29, main `d3f4a6f`):** `build/ontzip` 11,482,227 B
-> sha256 `30f2587b…`; `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`; `blood check` ok,
-> `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy
-> conformance 49/49; encoder outputs are byte-identical to the v0.0.25 build of the same tree
-> (19 A/B fixture encodes). The numbers below were measured on Blood v0.0.23 and are kept as
-> history.
+> **Current build (Blood v0.0.26, 2026-12-30, final integrated main `f4d7613` = Wave 6 +
+> Wave 7A):** `build/ontzip` 11,515,395 B sha256 `1378263d…`; `build/ontzip-linux` 11,572,696 B
+> sha256 `019cbbab…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120`
+> 274/274, `selftest` 34/34, legacy conformance 49/49, conformance 125/125 entries and
+> red-team 0 serious fresh on `1378263d…` (Wave 6 H2d); see
+> [../conformance/leaderboard.md](../conformance/leaderboard.md). The numbers below were
+> measured on Blood v0.0.23 and are kept as history.
 > Numbers below (e.g. SCM1 56,113,986/56,206,151 B, SCM2/SF v2/FQZ4 v1 82,311,743 B, VCF1
 > 28,733,704 B, BAMZ v3 38,859,980 B, SAM table 107,039,243/114,758,573 B) are superseded by
-> SF v3, SCM3 64M 56,092,001 B / 32M 56,143,543 B, FQZ9 77,103,847 B, FQZ4 v2 64M 85,626,905 B,
-> BAMZ v4 93,540,363 B, VCF3 21,033,368 B, CRAM v2, BEDZ v2, Parquet table 109,755,205 B
-> (`--ref`) / 117,063,668 B (no-ref), and FAST5/SLOW5/BLOW5 (F5Z3 92,943,292 B, B5Z3
-> 91,908,126/644,903,446 B).
+> SF v3, SCM3 64M 56,092,001 B / 32M 56,143,543 B, FQZ10 76,417,107 B (FQZ9 77,103,847 B
+> historical), FQZ4 v2 64M 85,626,905 B, BAMZ v5 92,389,944/92,390,658 B (v4 93,540,363 B
+> historical), VCF4 20,601,834 B (VCF3 21,033,368 B historical), CRAM v2, BEDZ v2, Parquet
+> table 109,755,205 B (`--ref`) / 117,063,668 B (no-ref), FAST5/SLOW5/BLOW5 (F5Z3 92,943,292 B,
+> B5Z3 91,908,126/644,903,446 B), and the ONTC joint FASTQ+BAM recipe (Wave 7A, 107,161,847 B).
 
 Generated: 2026-12-27T05:53:15Z by `tools/bench.py`.
 

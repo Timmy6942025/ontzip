@@ -14,37 +14,40 @@ Toolchain: Blood 0.0.26, zig 0.17.1, macOS arm64 (Wave 1–6E measurements below
 0.0.25 where noted). The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
 platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
-Root gates (final integrated Wave 5 main `718cb91`, 2026-12-29; Wave 5 H2c): `blood check`
-ok, `blood lint` 0 findings, `blood test --timeout 120` 268/268 (with
+Root gates (final integrated main `f4d7613` = Wave 6 + Wave 7A, 2026-12-30; Wave 6 H2d):
+`blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 274/274 (with
 `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam` hardlinked; 3 POD5 tests need the
 gitignored `corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok (`build/ontzip`
-10,209,715 B, sha256 `dedfa4da…`), `./build/ontzip selftest` 34/34, `make linux` ok
-(`build/ontzip-linux` 10,284,304 B static x86-64 ELF, sha256 `d7f5c97c…`), legacy conformance
-48/48 fixtures (re-run on `dedfa4da…`), conformance 125/125 entries fresh on `dedfa4da…`,
-red-team 0 serious. Integrated Wave 6B BAMZ v5 + Wave 6C VCF4 landing on `a88e33e`
-(2026-12-29): `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34,
-`build/ontzip` 11,547,859 B sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256
-`0ef2c2fe…`, legacy conformance 49/49 (15 legacy, 34 current).
-Current build (Blood 0.0.26, 2026-12-29, main `d3f4a6f`): `blood check` ok, `blood lint` 0
-findings, `blood test --timeout 120` 272/272, `blood build -o build/ontzip` ok (`build/ontzip`
-11,482,227 B, sha256 `30f2587b…`), `./build/ontzip selftest` 34/34, `make linux` ok
-(`build/ontzip-linux` 11,528,344 B static x86-64 ELF, sha256 `a0bd169e…`), legacy conformance
-49/49 (15 legacy, 34 current); `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would
-change (1 note); encoder outputs byte-identical to the v0.0.25 build on 19 A/B fixture encodes.
-Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`,
-`build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`.
-Current Wave 7A build (Blood 0.0.26, 2026-12-30, main `ca259e0` + ONTC joint FASTQ+BAM recipe):
-`blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 274/274, `blood build -o
-build/ontzip` ok (`build/ontzip` 11,515,395 B, sha256 `1378263d…`), `./build/ontzip selftest`
-34/34, `make linux` ok (`build/ontzip-linux` 11,572,696 B static x86-64 ELF, sha256
-`019cbbab…`), legacy conformance 49/49 (15 legacy, 34 current). Previous build (Blood 0.0.26,
-2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`,
-`build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`. Codec outputs are identical to the pre-5G
-build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` ONTR header UUID fix
-and the Wave 5F fixes (BAM2 multi-block, FQZ5 deep info, FQZ9 stdin, SF/recovery errors).
-Final-build benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G)
-and the re-run table are in
-[BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance).
+11,515,395 B, sha256 `1378263d…`), `./build/ontzip selftest` 34/34, `make linux` ok
+(`build/ontzip-linux` 11,572,696 B static x86-64 ELF, sha256 `019cbbab…`), legacy conformance
+49/49 fixtures (15 legacy, 34 current; re-run on `1378263d…`), conformance 125/125 entries
+fresh on `1378263d…` (64 experiments / 25 corpora, 0 failures, 0 probe failures, 14 skipped),
+red-team 0 serious fresh on `1378263d…` (corrupt 15 codecs / 27,437 cases, fuzz 20 targets /
+1,768 cases, stream 21/21, cross-version 47/47, platform 31/31, audit 39 probes 38 ok /
+1 info / 0 defects). Historical Wave 5 H2c on final integrated Wave 5 main `718cb91`
+(2026-12-29): `blood test` 268/268, `build/ontzip` 10,209,715 B sha256 `dedfa4da…`,
+`build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`, legacy 48/48, conformance 125/125
+entries on `dedfa4da…`, red-team 0 serious. Integrated Wave 6B BAMZ v5 + Wave 6C VCF4 landing
+on `a88e33e` (2026-12-29): `blood test` 271/271, `build/ontzip` 11,547,859 B sha256
+`712ef227…`, `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, legacy 49/49.
+Current build (Blood 0.0.26, 2026-12-30, final integrated main `f4d7613` = Wave 6 + Wave 7A
+ONTC joint FASTQ+BAM recipe): `blood check` ok, `blood lint` 0 findings, `blood test
+--timeout 120` 274/274, `blood build -o build/ontzip` ok (`build/ontzip` 11,515,395 B, sha256
+`1378263d…`), `./build/ontzip selftest` 34/34, `make linux` ok (`build/ontzip-linux`
+11,572,696 B static x86-64 ELF, sha256 `019cbbab…`), legacy conformance 49/49 (15 legacy, 34
+current), conformance and red-team fresh on `1378263d…`; `blood rewrite --to 0.0.26 --from
+0.0.25` reports 0 files would change (1 note); encoder outputs byte-identical to the v0.0.25
+build on 19 A/B fixture encodes. Previous build (Blood v0.0.26 upgrade, 2026-12-29, main
+`88c67fb`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B
+sha256 `a0bd169e…`, `blood test` 272/272. Previous v0.0.25 build of the same tree:
+`build/ontzip` 11,581,427 B sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256
+`d6219ce9…`. Codec outputs are identical to the pre-5G build `2112a80` (`0cbad2c8…` /
+`616a7034…`) except the POD5 `get-read` ONTR header UUID fix, the Wave 5F fixes (BAM2
+multi-block, FQZ5 deep info, FQZ9 stdin, SF/recovery errors) and the Wave 6/7A codecs (FQZ10,
+BAMZ v5, VCF4, ONTC v2, BFQ1). Final-build benchmark provenance (codec outputs verified on
+`2112a80`, unchanged on Wave 5G) and the re-run table are in
+[BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance); Wave 6 H2d
+conformance results are in [conformance/](conformance/README.md).
 
 ## 1. What this layer is
 
@@ -298,7 +301,7 @@ Strongest specialized competitor on the exact same file: **SPRING arm64 `-c -l -
 -t 1 -w ...` → 85,078,528 B). ONTZ max/archive is +0.64% vs SPRING (not smaller), balanced
 +1.9%, fast +3.1%. Docs baselines: zstd -19 98,851,859 B, gzip -9 111,565,984 B, FQZ4 v2
 single-block 84,033,924 B (-1.23% vs SPRING; not produced by the streaming 64 MiB max profile);
-FQZ9 (`--codec fastq-nn`) 77,103,847 B is -9.37% vs SPRING (current best FASTQ codec).
+FQZ10 (`--codec fastq-nn`, FQZ9 magic/version) 76,417,107 B is -10.18% vs SPRING (current best FASTQ codec; FQZ9 77,103,847 B historical, -9.37%).
 
 #### BAM — `corpora/wave2/demo.bam` (69,977,139 BGZF; 128,498,002 raw B; 6,632 records)
 
@@ -1523,9 +1526,12 @@ gates on the rebased build: `blood check` ok, `blood lint` 0 findings, `blood te
 archive measurement above was made on base `718cb91` (BAMZ v4 / VCF3 / FQZ9 containers);
 main's current BAMZ v5 / VCF4 / FQZ10 writers further reduce those containers when the
 manifest is re-created on main (not re-measured in this landing). Current build on Blood
-0.0.26 (2026-12-29, main `d3f4a6f`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`,
-`build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`, `blood test` 272/272, `selftest` 34/34,
-legacy conformance 49/49.
+0.0.26 (2026-12-30, final integrated main `f4d7613` = Wave 6 + Wave 7A): `build/ontzip`
+11,515,395 B sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`,
+`blood test --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49, conformance
+and red-team fresh on `1378263d…` (Wave 6 H2d). Previous build (Blood v0.0.26 upgrade on
+`88c67fb`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B
+sha256 `a0bd169e…`, `blood test` 272/272.
 
 
 ## 23. Wave 7A integration notes (ONTC joint FASTQ+BAM recipe BFQ1, 2026-12-30)

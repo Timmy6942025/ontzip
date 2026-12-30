@@ -1,9 +1,9 @@
 {
- "generated_at": "2026-12-29T10:35:17Z",
+ "generated_at": "2026-12-30T02:43:54Z",
  "bin": "build/ontzip",
  "build": {
-  "sha256": "dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457",
-  "size": 10209715
+  "sha256": "1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251",
+  "size": 11515395
  },
  "quick": false,
  "suites": [

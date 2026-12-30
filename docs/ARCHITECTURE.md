@@ -1,12 +1,22 @@
 # ONTZ Architecture
 
-Status: final implementation reference (2026-12-29, Wave 6B + Wave 6C integrated on `a88e33e`;
-`build/ontzip` 11,547,859 B sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256
-`0ef2c2fe…`; `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34
-current). Wave 6B isolated build on `718cb91` + BAMZ v5; codec
-outputs unchanged except BAM2 now emits BAMZ v5 and v4 payloads are legacy decode-only; Wave 6B
-binaries `build/ontzip` 11,382,147 B sha256 `8aea0691…`, `build/ontzip-linux` 11,465,488 B
-sha256 `3e4672f4…`; `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48).
+Status: final implementation reference (2026-12-30, Wave 6 H2d final verification on integrated
+main `f4d7613`: Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood
+v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1; `build/ontzip` 11,515,395 B sha256
+`1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`; `blood check` ok,
+`blood lint` 0 findings, `blood test --timeout 120` 274/274, `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current), conformance 125/125 entries fresh on `1378263d…`,
+red-team 0 serious fresh on `1378263d…`).
+Current codecs: FQZ10 (`--codec fastq-nn`, FQZ9 magic), BAMZ v5 (`--codec bam2`), VCF4
+(`--codec vcf`), ONTC v2 corpus layer + Wave 7A `bam-fastq`/BFQ1 joint recipe;
+FQZ9/BAMZ v4/VCF3 payloads are historical/legacy decode-only. Historical builds: Blood v0.0.26
+upgrade on `88c67fb` (`build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux`
+11,528,344 B sha256 `a0bd169e…`, `blood test` 272/272); Wave 6B+6C integrated on `a88e33e`
+(`build/ontzip` 11,547,859 B sha256 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256
+`0ef2c2fe…`, `blood test` 271/271, legacy 49/49); Wave 6B isolated on `718cb91` + BAMZ v5
+(`build/ontzip` 11,382,147 B sha256 `8aea0691…`, `build/ontzip-linux` 11,465,488 B sha256
+`3e4672f4…`, `blood test` 268/268, legacy 48/48); Wave 5 H2c on `718cb91` (`dedfa4da…` /
+`d7f5c97c…`, conformance 125/125 entries on `dedfa4da…`, red-team 0 serious, legacy 48/48).
 Describes the landed ONTZ v1
 container, codec registry, signal/FASTQ/BAM/CRAM/FAST5/SLOW5/VCF/BED codecs, platform v2
 (`.oidx` v2, streaming paths, PQT0 routing), ONTC corpus layer, FQZ9 fastq-nn codec (codec 12,
@@ -180,8 +190,9 @@ dwell).
 FQZ4 v1 (cm) won at 16 MiB (83,059,897 B), 32 MiB (82,764,716 B), and 64 MiB (82,311,743 B) vs
 FQZ1 (87,277,203 / 86,969,362 / 86,091,467 B) and FQZ3 (86,521,250 / 85,690,004 / 85,036,759 B),
 but runs at 3.3–4.0 MB/s with 1.29–1.44 GB RSS; it is historical/decode-only. Current
-`--codec fastq --block-size 64M` emits FQZ4 v2 (85,626,905 B), and FQZ9 (`--codec fastq-nn`) is
-the current best FASTQ codec (77,103,847 B = 5.0144 b/base). The default 8 MiB streaming path
+`--codec fastq --block-size 64M` emits FQZ4 v2 (85,626,905 B), and FQZ10 (`--codec fastq-nn`,
+FQZ9 magic) is the current best FASTQ codec (76,417,107 B = 4.9697 b/base; FQZ9 77,103,847 B =
+5.0144 b/base historical). The default 8 MiB streaming path
 keeps FQZ1 (87,700,166 B, 424 MB/s 1T / 26.5 MB RSS). FQZ3 loses 122,831 B vs FQZ1 at 8 MiB and
 is slower (54/61 vs 154/343 MB/s) with higher RSS; it remains the fallback/decode path for blocks
 ≥ 16 MiB when FQZ4 cannot be used.
@@ -272,8 +283,10 @@ codec 12 (`Unsupported`); `Reader.read_range` rejects codec 12 (`Invalid`); `ver
 STORE chunks then decodes the archive (`raw_bytes` = decoded FASTQ length); `info --deep`
 decodes the archive for FASTQ `records`/`bases` and reports `format.payload_magic=FQZ9`,
 `codec_counts.fastq_nn` (mapping A blocks are STORE, so `store=N`, `fastq_nn=0`). Legacy
-FQZ6 archives decode (decode-only; embedded model, no external model file needed). Results: gm 77,103,847 B (5.0144 b/b),
-zymo 155,630,021 B (3.9190 b/b), 16S 287,299,511 B (4.4838 b/b).
+FQZ6 archives decode (decode-only; embedded model, no external model file needed). Current FQZ10
+results (Wave 6A): gm 76,417,107 B (4.9697 b/b), zymo 155,009,073 B (3.9033 b/b), 16S
+270,169,721 B (4.2164 b/b); historical FQZ9: gm 77,103,847 B (5.0144 b/b), zymo 155,630,021 B
+(3.9190 b/b), 16S 287,299,511 B (4.4838 b/b).
 
 ### 3.7 SF neural signal dispatch
 
@@ -635,8 +648,8 @@ ovl/columnar fallback for non-template/non-conforming inputs; decode FQZ4.
   timeout at 5 s cap, 0 traps); conformance `fq-cm` + `integrated-fastq` PASS 12/12; corpus
   round-trip 81,940,054 B (fq-cm) / 81,940,062 B (integrated) SHA-256 `417e1b94…`; 64M CLI
   82,311,743 B.
-- Results (FQZ4 v1 historical/decode-only; current FQZ4 v2 64M is 85,626,905 B and FQZ9 is
-  77,103,847 B): single-block **81,940,062 B** (experiment binary 81,940,054 B) = 3.010x = 5.3289
+- Results (FQZ4 v1 historical/decode-only; current FQZ4 v2 64M is 85,626,905 B and FQZ10 is
+  76,417,107 B, with FQZ9 77,103,847 B historical): single-block **81,940,062 B** (experiment binary 81,940,054 B) = 3.010x = 5.3289
   bits/base = 17.11% below zstd -19 = 15.43% below zstd -22 = 26.47% below gzip -9 = 3.7% below
   SPRING; breakdown headers 95,263 + sequence 25,872,482 (1.6826 b/base) + quality 55,972,279
   (3.6401 b/qual) + 30 B framing; conformance enc 3.5* / dec 3.4* MB/s (experiment 4.0/3.3),
@@ -689,12 +702,14 @@ ovl/columnar fallback for non-template/non-conforming inputs; decode FQZ4.
 
 ### 5.5 FASTQ results summary
 
-Historical Wave 1/2 rows (fq-cm/FQZ4 v1/FQZ3 old build); current FQZ9 (`--codec fastq-nn`)
-77,103,847 B = 5.0144 b/base, FQZ4 v2 64M 85,626,905 B, FQZ1 8M 87,700,166 B.
+Historical Wave 1/2 rows (fq-cm/FQZ4 v1/FQZ3 old build); current FQZ10 (`--codec fastq-nn`)
+76,417,107 B = 4.9697 b/base, FQZ9 77,103,847 B historical, FQZ4 v2 64M 85,626,905 B, FQZ1 8M
+87,700,166 B.
 
 | Codec | Bytes | bits/base | vs zstd -19 | vs gzip -9 | Enc MB/s | Dec MB/s | Peak RSS |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **FQZ9 (current best, `--codec fastq-nn`)** | **77,103,847** | **5.0144** | **−22.00%** | **−30.81%** | 0.96 (4T) | 1.07 (4T) | 0.65 / 0.78 GB |
+| **FQZ10 (current best, `--codec fastq-nn`, Wave 6A)** | **76,417,107** | **4.9697** | **−22.70%** | **−31.42%** | 1.0 (4T) | 0.7 (4T) | 1.60 GB |
+| FQZ9 (historical, `--codec fastq-nn`) | 77,103,847 | 5.0144 | −22.00% | −30.81% | 0.96 (4T) | 1.07 (4T) | 0.65 / 0.78 GB |
 | FQZ4 v2 64M (current `--codec fastq --block-size 64M`) | 85,626,905 | 5.5687 | −13.38% | −23.16% | 11.74 (4T) | 3.50 (4T) | 270 / 197 MB |
 | fq-cm (experiment binary, historical) | 81,940,054 | 5.3289 | −17.11% | −26.47% | 4.0 | 3.3 | 1.29 GB |
 | FQZ4 (cm) single-block | 81,940,062 | 5.3289 | −17.11% | −26.47% | 3.5* (3.3–4.0) | 3.4* (3.3) | 1.44 GB |
@@ -719,8 +734,9 @@ Historical Wave 1/2 rows (fq-cm/FQZ4 v1/FQZ3 old build); current FQZ9 (`--codec 
   bits/base) + validated context-mixed quality 3.6418 bits/qual (55,998,623 B) + header floor
   78,575 B + lengths 8,352 B = **82,138,269 B = 82.14 MB**, 2.14 MB above the 80 MB target.
   Static-model floor ~85.0–85.2 MB.
-- **Best codec**: FQZ9 (`--codec fastq-nn`) **77,103,847 B = 5.0144 bits/base** = 22.00% below
-  zstd -19 = 9.37% below SPRING, meeting the Phase 2 < 80 MB target on gm24631. FQZ4 v1 (cm)
+- **Best codec**: FQZ10 (`--codec fastq-nn`) **76,417,107 B = 4.9697 bits/base** = 22.70% below
+  zstd -19 = 10.18% below SPRING, meeting the Phase 2 < 80 MB target on gm24631 (historical FQZ9
+  77,103,847 B = 5.0144 b/base). FQZ4 v1 (cm)
   81,940,062 B = 5.3289 bits/base (17.11% below zstd -19, 3.7% below SPRING, 3.3–4.0 MB/s, RSS
   1.29–1.44 GB) is historical/decode-only; current FQZ4 v2 64M is 85,626,905 B. FQZ1 remains
   the fast default (87,700,166 B at 8 MiB, 424 MB/s 1T, 26.5 MB RSS).
@@ -930,12 +946,13 @@ Open items / notes:
    locally to execute it.
 2. **FQZ4 for blocks ≥ 16 MiB, FQZ1 default at 8 MiB**: FQZ4 v1 (cm) won at 16/32/64 MiB
    (83,059,897 / 82,764,716 / 82,311,743 B) but runs at 3.3–4.0 MB/s with 1.29–1.44 GB RSS and
-   is historical/decode-only; current FQZ4 v2 64M is 85,626,905 B and FQZ9 is 77,103,847 B
-   (current best). FQZ1 at 8 MiB is 87,700,166 B at 424 MB/s 1T / 26.5 MB RSS. FQZ3 remains the
+   is historical/decode-only; current FQZ4 v2 64M is 85,626,905 B and FQZ10 is 76,417,107 B
+   (current best; FQZ9 77,103,847 B historical). FQZ1 at 8 MiB is 87,700,166 B at 424 MB/s 1T / 26.5 MB RSS. FQZ3 remains the
    fallback/decode path for blocks ≥ 16 MiB when FQZ4 cannot be used (non-template headers).
 3. **FQZ4 speed/RSS tradeoff**: FQZ4 v1 81,940,062 B single-block = 5.3289 bits/base = 17.11%
    below zstd -19 = 3.7% below SPRING (historical/decode-only), but far outside the 300 MB/s
-   decode target; current FQZ9 is 77,103,847 B at 0.96/1.07 MB/s 4T. Use 8 MiB FQZ1 for
+   decode target; current FQZ10 is 76,417,107 B at 1.0/0.7 MB/s 4T in Wave 6 H2d conformance
+   (historical FQZ9 77,103,847 B at 0.96/1.07 MB/s 4T). Use 8 MiB FQZ1 for
    streaming, 32–64 MiB blocks (or 4 threads) when ratio matters.
 4. **`enc` to stdout always writes footer flags=1** (index included); stream-mode containers
    (`flags=0`) are decoded/scanned but not emitted by the current CLI.
@@ -1317,7 +1334,7 @@ Superseded for current builds by Wave 2G1 (§10.8) and Wave 6C (§10.14): VCF4 r
 ### 10.6 Wave 2C codec additions (2026-12-28)
 
 CRAM numbers in this section are superseded by CRAM v2 in Wave 2G1 (§10.8); BAMZ v3 remains
-historical (BAMZ v4 is current).
+historical (BAMZ v4 was current in Wave 2C; Wave 6B makes BAMZ v5 current).
 
 - **BAMZ v3**: `src/ffi/bamz2.c`, `src/ffi/bamz2_common.h`, `src/ffi/bamz2_feat.h`,
   `src/ffi/bamz2_model.h` regenerated from `model.bamq` (564,912 B); `src/bam/v2.blood` API
@@ -1528,7 +1545,8 @@ historical (BAMZ v4 is current).
   raw deflate, gzip recompress-match, CRC32, popen/system/pid). `corpus create` accepts a
   manifest (`.tsv`/`.manifest`/`.list` or `--manifest`) or a list of files with `best` auto
   selection; `corpus info|list|verify|extract|range|ref|selftest` are available. Tests:
-  `tests/corpus_tests.blood` (9 tests) and `tests/platform_v2_tests.blood` (5 tests).
+  `tests/corpus_tests.blood` (12 tests after Wave 7A) and `tests/platform_v2_tests.blood`
+  (5 tests).
 
 ### 10.10 Wave 2G3 FQZ9 fastq-nn codec (2026-12-28)
 
@@ -1844,3 +1862,25 @@ manifest and decodes byte-exact at 1T/4T; v5 model length remains 1,134,384 B.
   `0ef2c2fe…`).
   Experiment record: `experiments/vcf4/RESULTS.md`; docs updated: SPEC, BENCHMARKS,
   EXPERIMENTS, ARCHITECTURE, USAGE, COMPATIBILITY, README.
+
+### 10.15 Wave 6E ONTC v2 + Wave 7A joint FASTQ+BAM recipe (BFQ1) (2026-12-30)
+
+- **Wave 6E ONTC v2**: manifest columns 6-11 (`model`, `sf_lr`, `sf_decay`, `sf_bias_mode`,
+  `sf_ad_lr_w`, `sf_ad_group_mode`) and `best` routing (BAM->bam2+recipe, VCF->vcf+recipe,
+  BED->bed+recipe, FASTA->auto recipe, POD5/SLOW5/FAST5/FASTQ->SF/FQZ9 when a model is set,
+  CRAM->raw, generic gzip/BGZF->auto); ONTC stays v1 and old archives remain readable. The
+  representative 16-member archive is 1,724,511,114 B (`678a5f92...`, Wave 6E manifest, BAMZ v4
+  + FQZ9 + SF fast64 + B5Z3 + recipes/dedup), -2.802% vs the 1,774,225,934 B baseline.
+- **Wave 7A joint FASTQ+BAM recipe**: `src/corpus/fastq_bam.blood` implements BFQ1 v1
+  encode/parse/derive/reconstruct; ONTC member kind 6 (`KIND_RECIPE_BAM_FASTQ`) / outer
+  recipe 4 (`RECIPE_BAM_FASTQ`), manifest mode `bam-fastq` (alias `fastq-from-bam`) whose
+  column 3 names an earlier ONTZ BAM member. The FASTQ member stores a 44 B BFQ1 recipe and
+  no SEQ/QUAL content chunks; extraction decodes the referenced BAM in-process, verifies its
+  raw SHA-256/size, reconstructs the FASTQ with `samtools fastq -T '*'` semantics (skip
+  `flag & 0x900`; header `@qname` + SAM aux tags; reverse-complement/reverse on `flag & 0x10`;
+  `+` line), and verifies the reconstructed FASTQ SHA-256/size. `corpus range` rejects
+  bam-fastq members (`Unsupported`). Joint archive of `demo_tumor.bam` + `tumor.fastq` +
+  `chr20.fna` is 107,161,847 B (`aded78c0...`) = 48.71% of the strongest per-file pair
+  219,998,610 B (BAMZ v5 92,390,658 B + xz -9e 127,607,952 B); pre-Wave-7A readers fail
+  cleanly (`unknown outer recipe`, exit 1). `tests/corpus_tests.blood` now 12 tests; full
+  suite 274/274.

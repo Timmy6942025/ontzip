@@ -1,6 +1,6 @@
 # ONTZ Benchmarks
 
-All numbers measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64). Wave 1–3 numbers were measured on Blood v0.0.23; Wave 4–6E numbers were measured on Blood v0.0.25; the current build is on Blood v0.0.26 (see the upgrade note below).
+All numbers measured on Apple M4 Pro (12 cores, 24 GB RAM, macOS arm64). Wave 1–3 numbers were measured on Blood v0.0.23; Wave 4–6E numbers were measured on Blood v0.0.25; the current build is on Blood v0.0.26 (final integrated main `f4d7613` = Wave 6 + Wave 7A, 2026-12-30: `build/ontzip` 11,515,395 B sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`; Wave 6 H2d re-ran the full conformance matrix 64 experiments / 125 entries / 25 corpora and all red-team suites fresh on `1378263d…` — 0 failures, 0 probe failures, 14 skipped, 0 serious; see the upgrade note below and `docs/conformance/`).
 Every row names the command that produced it. Decompression verification is in-memory (no temp
 files). Wave 1 leaderboard locked 2026-12-25 22:25 UTC; Wave 2 results locked 2026-12-26
 14:30 UTC (`build/ontzip` 1,282,819 B, sha256 `2da1d505…`; `make linux` 3,661,264 B, sha256
@@ -27,7 +27,7 @@ pre-5G build `2112a80` `0cbad2c8…` / `616a7034…` except the POD5 `get-read` 
 `selftest` 34/34, legacy conformance 48/48 including `bamz4.ontz` decode-only; BAM2 now emits BAMZ v5: tumor
 92,389,944 B / normal 41,968,121 B / demo 30,354,204 B, decoded SHAs verified).
 **Integrated landing (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29, measured on Blood v0.0.25):** `build/ontzip` **11,547,859 B** sha256 `712ef227…`; `build/ontzip-linux` **11,660,592 B** static x86-64 ELF sha256 `0ef2c2fe…`; `blood check` ok, `blood lint` 0 findings, `blood test` 271/271, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3` decode-only); BAMZ v5 tumor 92,389,944 B (-1.230% vs v4) and VCF4 GIAB 20,601,834 B (-2.052% vs VCF3) both verified.
-**Blood v0.0.26 upgrade (2026-12-29, main `d3f4a6f`):** `build/ontzip` **11,482,227 B** sha256 `30f2587bb5883818…`; `build/ontzip-linux` **11,528,344 B** static x86-64 ELF sha256 `a0bd169e42d8c747…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would change (1 note, no source edits); encoder outputs are byte-identical to the v0.0.25 build of the same tree on 19 A/B fixture encodes, and decoded SHA-256 values match the manifest. Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`; Wave 6A isolated v0.0.25 build: 11,564,883 B sha256 `0ffd15be…` / 11,625,616 B sha256 `47a44e3a…`. All benchmark numbers below were measured on earlier builds (Blood v0.0.23 for Wave 1–3, Blood v0.0.25 for Wave 4–6E) and are retained with their original toolchain labels; the upgrade did not change codec outputs, and timings were not re-run across all corpora.
+**Blood v0.0.26 upgrade (2026-12-29, upgrade commit `ca259e0`; main `88c67fb`):** `build/ontzip` **11,482,227 B** sha256 `30f2587bb5883818…`; `build/ontzip-linux` **11,528,344 B** static x86-64 ELF sha256 `a0bd169e42d8c747…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would change (1 note, no source edits); encoder outputs are byte-identical to the v0.0.25 build of the same tree on 19 A/B fixture encodes, and decoded SHA-256 values match the manifest. Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`; Wave 6A isolated v0.0.25 build: 11,564,883 B sha256 `0ffd15be…` / 11,625,616 B sha256 `47a44e3a…`. All benchmark numbers below were measured on earlier builds (Blood v0.0.23 for Wave 1–3, Blood v0.0.25 for Wave 4–6E) and are retained with their original toolchain labels; the upgrade did not change codec outputs. Wave 6 H2d re-ran the full conformance matrix fresh on `1378263d…` (64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped, every entry on `1378263d…`) and the red-team suites fresh on `1378263d…` (0 serious; corrupt 15 codecs / 27,437 cases, fuzz 20 targets / 1,768 cases, stream 21/21, cross-version 47/47, platform 31/31, audit 39 probes 38 ok / 1 info / 0 defects); the benchmark tables below retain their original build timings.
 **Wave 7A landing (ONTC joint FASTQ+BAM recipe BFQ1 on `ca259e0`, 2026-12-30, Blood v0.0.26):** `build/ontzip` **11,515,395 B** sha256 `1378263de00283cb…`; `build/ontzip-linux` **11,572,696 B** static x86-64 ELF sha256 `019cbbab3e05395d…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120` **274/274**, `selftest` 34/34, `make linux` ok, legacy conformance 49/49 (15 legacy, 34 current); joint compact ONTC archive of `demo_tumor.bam` + `samtools fastq -T '*'` FASTQ + `chr20.fna` **107,161,847 B** (`aded78c0…`) = **48.71%** of the strongest per-file pair 219,998,610 B (BAMZ v5 92,390,658 B + xz -9e 127,607,952 B), saving 51.29%; FASTQ member 44 B BFQ1 recipe (kind 6 / recipe 4, zero exceptions).
 The final-build provenance table and re-run results are in [Wave 2H2b — final-build provenance and benchmark re-run](#wave-2h2b--final-build-provenance-and-benchmark-re-run-2026-12-28).
 
@@ -141,7 +141,7 @@ Commands: `tools/bench.sh stream --corpus fastq --category specialized` with
 - SPRING is the strongest specialized FASTQ baseline: 85,078,528 B = 5.5330 bits/base = 2.90x,
   matching the independent verification thread's 1T measurement exactly.
 - Honest ONTZ comparison: default 8 MiB FQZ1 87,700,166 B is **+3.1% vs SPRING** (but 424 MB/s
-  1T / 26.5 MB RSS vs SPRING 4.2 MB/s / 591 MiB); FQZ9 is **-9.37% vs SPRING** (77,103,847 B);
+  1T / 26.5 MB RSS vs SPRING 4.2 MB/s / 591 MiB); FQZ10 is **-10.18% vs SPRING** (76,417,107 B; FQZ9 77,103,847 B historical, -9.37%);
   FQZ4 v2 64M 85,626,905 B is +0.64% vs SPRING; FQZ4 v1 (cm) single-block 81,940,062 B is
   **-3.7% vs SPRING** (historical/decode-only); FQZ3 single-block 84,083,787 B is -1.2% vs SPRING.
 - CoLoRd lossless quality requires `-q org` (default `-q 4-avg` is lossy and was not used);
@@ -256,9 +256,10 @@ tools/conformance.sh --experiment sig-speed
 ## Final FASTQ leaderboard (locked 2026-12-26 14:30 UTC)
 
 > **Historical locked snapshot (2026-12-26).** FQZ4 v1 (cm) rows are historical/decode-only;
-> current best FASTQ codec is FQZ9 (`--codec fastq-nn`) **77,103,847 B = 5.0144 b/base**
-> (-9.37% vs SPRING, -22.00% vs zstd -19), and current `--codec fastq --block-size 64M` emits
-> FQZ4 v2 **85,626,905 B**. See Wave 2G3 and Wave 2H2b provenance below.
+> current best FASTQ codec is FQZ10 (`--codec fastq-nn`, FQZ9 magic/version; Wave 6A)
+> **76,417,107 B = 4.9697 b/base** (-10.18% vs SPRING, -22.70% vs zstd -19); FQZ9
+> 77,103,847 B = 5.0144 b/base is historical, and current `--codec fastq --block-size 64M`
+> emits FQZ4 v2 **85,626,905 B**. See Wave 2G3, Wave 6A and Wave 2H2b provenance below.
 
 | Rank | Codec / mode | Bytes | Ratio vs raw | bits/base | vs zstd -19 | vs gzip -9 | Enc MB/s | Dec MB/s | Peak RSS | Round-trip |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -1469,7 +1470,7 @@ numbers for current builds.
 - VCF3 adds named zstd-19/raw side streams, long REF/ALT (>64 B), INFO strategies (derived
   END/SVLEN, ANN split, RNAMES 122-bit UUID packing, ClusterIDs/ExactMatchIDs/REFWIDENED,
   generic `i:<KEY>`), ID prefix/number/suffix coding, and 32 MiB-tuned contexts. Legacy
-  VCF1/VCF2 payloads decode (decode-only); VCF3 is current.
+  VCF1/VCF2 payloads decode (decode-only); VCF3 was current in Wave 2G1 (superseded by Wave 6C VCF4).
 
 ### CRAM v2 (`--codec cram`, codec ID 11, payload `CRAM` version 3)
 
@@ -1836,18 +1837,25 @@ host puts tumor decode above the 1.0 MB/s target (1.078 MB/s).
 - Conformance leaderboard: the locked 2026-12-26T00:17Z snapshot (signal rank 1
   `integrated-signal` 56,071,340 B, 9/9 PASS; FASTQ rank 1 `fq-cm` 81,940,054 B, rank 2
   `integrated-fastq` 81,940,062 B, rank 3 `fq-overlap` 84,083,779 B) is historical. The
-  current conformance results (25 corpora, 12 kinds, 64 experiments / 125 entries in Wave
-  5 H2c, final build `dedfa4da…` on `718cb91`, 0 failures, 0 probe failures, 14 skipped,
+  current conformance results (25 corpora, 12 kinds, 64 experiments / 125 entries in Wave 6
+  H2d, final build `1378263d…` on `f4d7613`, 0 failures, 0 probe failures, 14 skipped,
   every entry on that build) are in `docs/conformance/leaderboard.md` and
   `docs/conformance/results.json`, with per-entry build provenance in the leaderboard header.
+  Wave 5 H2c (build `dedfa4da…` on `718cb91`, same 64/125/25 matrix, 0 failures, 14 skipped)
+  is retained as history; its sizes for the Wave 6 codecs were FQZ9 77,103,847 / 155,630,021 /
+  287,299,511 / 78,225,912 B, BAMZ v4 bam2 101,054,659 / 93,540,363 B, VCF3 21,033,368 /
+  10,472,603 / 20,641,831 B. Wave 6 H2d conformance sizes: FQZ10 76,417,107 / 155,009,073 /
+  270,169,721 B and FQZ10 v2 77,933,887 B; BAMZ v5 bam2 100,452,877 B no-ref / 92,390,658 B
+  `--ref` (8 MiB default blocks); VCF4 20,601,834 / 10,469,194 / 20,639,970 B.
   Wave 2/3 final (E1): 97 entries / 48 experiments / 15 corpora all PASS, 0 failures, 100%
   SHA-256; red team 1059 ok / 305 clean_fail / 69 accepted_invalid / 0 traps; fuzzers 21,885
   mutations 0 findings; run spans builds `03a1caf3…` (45 entries), `76d9c192…` (46 entries) and
   `a3fb584c…` (6 bam2 rows). Wave 2H2a red-team/fuzz on build `0cbad2c8…` (and re-run on the
-  final builds `2ed84946…` and `dedfa4da…`): 0 serious findings (corrupt 15/15 codecs, 27,445
-  cases; fuzz 20/20 targets, 1,768 cases; stream 21/21; cross-version 47/47; platform 31/31;
-  audit 39 probes, 38 ok / 1 info, 0 defects; on `dedfa4da…` bam2 corrupt accepted_invalid is
-  34, non-serious); see `docs/REDTEAM_WAVE4.md` §13 and §13.6.
+  final builds `2ed84946…`, `dedfa4da…` and `1378263d…`): 0 serious findings (corrupt 15/15
+  codecs, 27,437 cases on `1378263d…` vs 27,445 on `dedfa4da…`; fuzz 20/20 targets, 1,768
+  cases; stream 21/21; cross-version 47/47; platform 31/31; audit 39 probes, 38 ok / 1 info,
+  0 defects; on `1378263d…` bam2 corrupt accepted_invalid is 50 vs 34 on `dedfa4da…`,
+  non-serious); see `docs/REDTEAM_WAVE4.md` §13, §13.6 and §13.7.
 - Specialized baselines (FLAC -8, zstd -19/-22 raw int16, BGZF, gzip -9, SPRING, CoLoRd) are in
   the section above and in `docs/benchmarks/specialized_baselines.md`; all PASS SHA-256 and were
   independently re-verified (`docs/benchmarks/specialized_results.json`).
@@ -1872,8 +1880,9 @@ host puts tumor decode above the 1.0 MB/s target (1.078 MB/s).
 
 ## Wave 4A — compatibility policy and legacy decode (2026-12-28)
 
-No encoder or compression-ratio changes: current writers still emit FQZ9/VCF3/BEDZ v2/BAMZ v4
-and the existing current-format results above are unchanged. Wave 4A adds decode-only legacy
+No encoder or compression-ratio changes: Wave 4A-era writers still emit FQZ9/VCF3/BEDZ v2/BAMZ v4
+(later superseded by Wave 6A FQZ10, Wave 6B BAMZ v5 and Wave 6C VCF4) and the Wave 4A-era
+results above are unchanged. Wave 4A adds decode-only legacy
 paths for FQZ6, VCF1/VCF2, BEDZ v1, and BAMZ v2/v3, plus the compatibility audit/policy in
 `docs/COMPATIBILITY.md`.
 
@@ -1979,8 +1988,8 @@ container bytes and decoded SHA-256 values are the provenance anchors.
   decodable and only emitted by library `encode_scm_into` (tests), never by the CLI. (2) BAMZ v4
   root 8 MiB tumor 93,540,363 B is +714 B larger than the 32 MB handoff reference 93,539,649 B
   (not 102 B smaller; corrected in Wave 2E). (3) FQZ4 v1 (cm) 81,940,062 B is historical and
-  decode-only; current CLI emits FQZ4 v2 64M 85,626,905 B; FQZ9 77,103,847 B is current best
-  and meets the Phase 2 < 80 MB FASTQ target on gm24631. (4) ONTC 16-member archive sizes vary
+  decode-only; current CLI emits FQZ4 v2 64M 85,626,905 B; FQZ10 76,417,107 B is current best
+  (FQZ9 77,103,847 B historical) and meets the Phase 2 < 80 MB FASTQ target on gm24631. (4) ONTC 16-member archive sizes vary
   across builds with identical content/chunks/blocks/unique/dedup (PLATFORM §16 1,774,225,934 B;
   Wave 4C 1,774,307,106 B `c1a6a390…`; Wave 2H1 1,774,404,688 B `2e0e5fa7…`; final build
   2112a80 1,774,225,934 B `c9351e11…`, same size as the original PLATFORM §16 archive). (5) Profile `max`/`archive` BAM selects codec 7 (`bam2`)

@@ -1,23 +1,38 @@
 # ONTZ — detailed results, baselines, and verification
 
-> **Historical snapshot note (Wave 5G, 2026-12-29):** this page preserves the Wave 1–3 results
-> and build/commit notes below (Wave 3 build `a3fb584c…`, 3,304,275 B). Current final build is
-> integrated Wave 5 main `718cb91` (Wave 5F/5G/H2a/5C/5D/5B): `build/ontzip` 10,209,715 B sha256
-> `dedfa4da…`, `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`, `blood test` 268/268,
-> `selftest` 34/34, legacy conformance 48/48 (re-run on `dedfa4da…`), conformance 125/125
-> entries fresh on `dedfa4da…`, red-team 0 serious (all Wave 5 H2c); codec
-> outputs are identical to the pre-5C build `2ed84946…` / `2112a80` (`0cbad2c8…` /
-> `616a7034…`) except the POD5 `get-read` ONTR header UUID fix (Wave 5C FQZ9 output is
-> byte-identical). Current numbers: signal max SCM3 64M
-> 56,092,001 B / 32M 56,143,543 B / 8M 56,307,718 B (SCM1 historical/decode-only); FASTQ best
-> FQZ9 77,103,847 B, FQZ4 v2 64M 85,626,905 B (FQZ4 v1 81,940,062 B historical/decode-only);
-> VCF3 21,033,368 B (VCF1 28,733,704 B historical); Parquet table FASTQ 84,034,209 B archive /
-> 84,033,981 B core, SAM `--ref` 109,755,205 B / 109,754,545 B core, no-ref 117,063,668 B /
-> 117,063,008 B core; F5Z3 92,943,292 B, B5Z3 PAF 91,908,126 B, B5Z3 uhr 644,903,446 B.
+> **Historical snapshot note (Wave 5G, 2026-12-29; refreshed Wave 6 H2d, 2026-12-30):** this
+> page preserves the Wave 1–3 results and build/commit notes below (Wave 3 build `a3fb584c…`,
+> 3,304,275 B). Current final build is integrated main `f4d7613` (Wave 6A FQZ10 + Wave 6B
+> BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint
+> FASTQ+BAM recipe BFQ1): `build/ontzip` 11,515,395 B sha256 `1378263d…`, `build/ontzip-linux`
+> 11,572,696 B sha256 `019cbbab…`, `blood check` ok, `blood lint` 0 findings, `blood test
+> --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current),
+> conformance 125/125 entries fresh on `1378263d…`, red-team 0 serious fresh on `1378263d…`
+> (all Wave 6 H2d). Historical builds: Blood v0.0.26 upgrade on `88c67fb` (`build/ontzip`
+> 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`,
+> `blood test` 272/272); Wave 5 H2c on integrated Wave 5 main `718cb91`: `build/ontzip`
+> 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`,
+> `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48, conformance 125/125 entries
+> on `dedfa4da…`, red-team 0 serious.
+> Current numbers: signal max SCM3 64M 56,092,001 B / 32M 56,143,543 B / 8M 56,307,718 B (SCM1
+> historical/decode-only); FASTQ best FQZ10 76,417,107 B (gm) / 155,009,073 B (zymo) /
+> 270,169,721 B (16S), FQZ10 v2 gm 77,933,887 B (FQZ9 77,103,847 B / 155,630,021 B /
+> 287,299,511 B / v2 78,225,912 B historical), FQZ4 v2 64M 85,626,905 B (FQZ4 v1 81,940,062 B
+> historical/decode-only); VCF4 20,601,834 B (GIAB) / 10,469,194 B (Tier 1) / 20,639,970 B
+> (SUP) (VCF3 21,033,368 B / VCF1 28,733,704 B historical); BAMZ v5 92,389,944 B (tumor, 32 MiB
+> blocks; v4 93,540,363 B historical); Parquet table FASTQ 84,034,209 B archive / 84,033,981 B
+> core, SAM `--ref` 109,755,205 B / 109,754,545 B core, no-ref 117,063,668 B / 117,063,008 B
+> core; F5Z3 92,943,292 B, B5Z3 PAF 91,908,126 B, B5Z3 uhr 644,903,446 B; ONTC v2 archive
+> 1,724,511,114 B; ONTC joint FASTQ+BAM archive (Wave 7A) 107,161,847 B.
 > **Compatibility note (Wave 4A, 2026-12-28):** current compatibility status is in
 > [COMPATIBILITY.md](COMPATIBILITY.md): FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3, SF01 v1, and SFMD
 > v2 payloads now decode (decode-only); the table archive magic is `PQTZ` (older text below says
 > `PQT1`).
+> **Historical body note:** the detailed tables and Wave 1–5 codec notes below were measured on
+> earlier builds (FQZ9/VCF3/BAMZ v4/Wave 5) and are retained as historical records; Wave 6
+> current values (FQZ10, BAMZ v5, VCF4, ONTC v2) and the Wave 6 H2d final verification are
+> summarized above and in [BENCHMARKS.md](BENCHMARKS.md), [SPEC.md](SPEC.md), and
+> [conformance/](conformance/README.md).
 
 
 This page holds the detailed benchmark tables, baseline comparisons, verification
@@ -192,7 +207,7 @@ FASTQ — `corpora/gm24631_271.fastq.gz` (246,637,171 raw B, 123,012,560 bases):
 
 SPRING is the strongest specialized FASTQ baseline (85,078,528 B = 5.5330 bits/base). Honest
 comparison: ONTZ default 8 MiB FQZ1 (87,700,166 B) is **+3.1% vs SPRING** (but 424 MB/s 1T /
-26.5 MB RSS vs SPRING 4.2 MB/s / 591 MiB); FQZ9 is **-9.37% vs SPRING** (77,103,847 B); FQZ4 v2
+26.5 MB RSS vs SPRING 4.2 MB/s / 591 MiB); FQZ10 is **-10.18% vs SPRING** (76,417,107 B; FQZ9 77,103,847 B historical, -9.37%); FQZ4 v2
 64M 85,626,905 B is +0.64% vs SPRING; FQZ4 v1 (cm) single-block 81,940,062 B is **-3.7% vs
 SPRING** (historical/decode-only; 64 MiB container 82,311,743 B was -3.3%); FQZ3 single-block
 84,083,787 B is -1.2% vs SPRING. CoLoRd 1T default `-p balanced` measured 90,024,178 B (18 B smaller; same 5.8546
@@ -343,16 +358,17 @@ core; SAM 117,063,668 B / 109,755,205 B archive).
 Final results from [docs/BENCHMARKS.md](BENCHMARKS.md) and the experiment reports in
 `docs/reports/`. Rows marked *experiment* / *not integrated* are
 standalone prototypes; FQZ4 v1 is the historical integrated form of the fq-cm experiment
-(decode-only; current writer emits FQZ4 v2 and FQZ9 is the current best FASTQ codec), and FQZ3
+(decode-only; current writer emits FQZ4 v2 and FQZ10 is the current best FASTQ codec), and FQZ3
 remains the fallback/decode path. Historical Wave 1/2 rows (SCM1/FQZ4 v1/FQZ3 old build) are
-labeled; current SCM3/FQZ9/FQZ4 v2 rows are at the top.
+labeled; current SCM3/FQZ10/FQZ4 v2 rows are at the top.
 
 | Codec | Corpus | Bytes | B/sample or bits/base | Ratio | Enc MB/s | Dec MB/s | Peak RSS | Round-trip |
 |---|---|---:|---:|---:|---:|---:|---:|---|
 | **SCM3 64M** (current max mode, 2 blocks) | signal_subset.ontr | **56,092,001** | **6.4942 bits/sample** | **2.463x** | — | 185 (pre-v3) / 345 MB/s 1T v3 | — | PASS (SHA-256) |
 | SCM3 32M (4 blocks) | signal_subset.ontr | 56,143,543 | 6.5002 bits/sample | 2.459x | — | — | — | PASS (SHA-256) |
 | SCM3 8M (16 blocks) | signal_subset.ontr | 56,307,718 | 6.5192 bits/sample | 2.453x | — | 166 (pre-v3) / 256 MB/s 1T v3 | — | PASS (SHA-256) |
-| **FQZ9** (current best, `--codec fastq-nn`) | gm24631_271.fastq | **77,103,847** | **5.0144 bits/base** | **3.199x** | 0.96 (4T) | 1.07 (4T) | 0.65 / 0.78 GB | PASS (SHA-256) |
+| **FQZ10** (current best, `--codec fastq-nn`, FQZ9 magic/version; Wave 6A) | gm24631_271.fastq | **76,417,107** | **4.9697 bits/base** | **3.228x** | 1.0 (4T) | 0.7 (4T) | 1.60 GB | PASS (SHA-256) |
+| FQZ9 (historical, `--codec fastq-nn`) | gm24631_271.fastq | 77,103,847 | 5.0144 bits/base | 3.199x | 0.96 (4T) | 1.07 (4T) | 0.65 / 0.78 GB | PASS (SHA-256) |
 | **FQZ4 v2 64M** (current `--codec fastq --block-size 64M`) | gm24631_271.fastq | **85,626,905** | **5.5687 bits/base** | **2.880x** | 11.74 (4T) | 3.50 (4T) | 270 / 197 MB | PASS (SHA-256) |
 | **SCM1 single-block** (historical/decode-only) | signal_subset.ontr | **56,071,340** | **6.4918 bits/sample** | **2.4649x** | 64.5–65.3 | 56.0–65.7 | 418–533 MB | PASS 9/9, rank 1 |
 | **ONTZ SIGNAL** `--codec signal` 64M (SCM1, 2 blocks; historical) | signal_subset.ontr | **56,113,986** | **6.4968 bits/sample** | **2.463x** | 60.6 (1T) / 108.9 (4T) | 51.1 (1T) / 111.6 (4T) | 737.7 MB (bench) | OK (CRC32C + XXH64 + memcmp) |

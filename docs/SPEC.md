@@ -74,18 +74,28 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Current build (Blood v0.0.26, 2026-12-29, main `d3f4a6f`):**
-  `build/ontzip` **11,482,227 B**, sha256
-  `30f2587bb588381899e5b71e7022d9819136ace7e00dd89e02da018e79e72cbd`; `build/ontzip-linux`
-  **11,528,344 B** static x86-64 ELF, sha256
-  `a0bd169e42d8c747addd07a9c58e325a24bb2cdb0df39cf3471ee14d90ba3340`. `blood check` ok,
-  `blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy
-  conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood rewrite --to 0.0.26
-  --from 0.0.25` reports 0 files would change (1 note); `package.lock` verify pin
-  `427981f4` → `5e39bf1d` (`v0.0.26`). Encoder outputs are byte-identical to the v0.0.25
-  build of the same tree on 19 A/B fixture encodes; the previous v0.0.25 build of this tree
-  was `build/ontzip` 11,581,427 B sha256 `7cd19a29…` and `build/ontzip-linux` 11,639,248 B
-  sha256 `d6219ce9…`.
+- **Current build (Blood v0.0.26, 2026-12-30, final integrated main `f4d7613` = Wave 6 + Wave 7A):**
+  `build/ontzip` **11,515,395 B**, sha256
+  `1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251`; `build/ontzip-linux`
+  **11,572,696 B** static x86-64 ELF, sha256
+  `019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a`. `blood check` ok,
+  `blood lint` 0 findings, `blood test --timeout 120` 274/274, `selftest` 34/34, legacy
+  conformance 49/49 (15 legacy, 34 current), `make linux` ok; Wave 6 H2d re-ran the full
+  conformance matrix fresh on this binary (64 experiments / 125 entries / 25 corpora, 0
+  failures, 0 probe failures, 14 skipped, every entry `build_sha256=1378263d…`) and the
+  red-team suites fresh on this binary (0 serious; corrupt 15 codecs / 27,437 cases, fuzz 20
+  targets / 1,768 cases, stream 21/21, cross-version 47/47, platform 31/31, audit 39 probes,
+  38 ok / 1 info / 0 defects); `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would
+  change (1 note); `package.lock` verify pin `427981f4` → `5e39bf1d` (`v0.0.26`). Encoder
+  outputs are byte-identical to the v0.0.25 build of the same tree on 19 A/B fixture encodes;
+  the previous Blood v0.0.26 upgrade build on `88c67fb` was `build/ontzip` 11,482,227 B sha256
+  `30f2587bb5883818…` and `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e42d8c747…`
+  (`blood test` 272/272); the previous v0.0.25 build of this tree was `build/ontzip`
+  11,581,427 B sha256 `7cd19a29…` and `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`.
+  Historical Wave 6B build on `718cb91` + BAMZ v5: 11,382,147 B `8aea0691…` / 11,465,488 B
+  `3e4672f4…`; Wave 5 H2c on `718cb91`: 10,209,715 B `dedfa4da…` / 10,284,304 B `d7f5c97c…`.
+  Wave 7A adds the ONTC `bam-fastq` joint recipe (`BFQ1`, member kind 6 / recipe 4; ONTC stays
+  v1, ONTZ payload magics unchanged; see §5 and the Wave 7A section at the end).
 - **Historical build records below were measured on Blood v0.0.25 (or earlier where noted).**
 - **Integrated final build measured on Blood v0.0.25 (Wave 6B BAMZ v5 + Wave 6C VCF4 on `a88e33e`, 2026-12-29):**
   `build/ontzip` **11,547,859 B**, sha256
@@ -255,7 +265,7 @@ FLAC `-8` is 0.95% smaller than VBZ; ONTZ SF v3 is 9.90% below FLAC `-8` on plas
 (56,092,001 B; SCM1 64M 56,113,986 B was the pre-SCM3 value); SEDG 8M 5.04% below,
 `signal-speed` 3.2% below, `auto` 8M 4.1% below, `signal-rice` 1.45% below.
 SPRING is the strongest specialized FASTQ baseline: ONTZ default 8M FQZ1 is +3.1% vs SPRING
-(but 424 MB/s 1T / 26.5 MB RSS vs 4.2 MB/s / 591 MiB); FQZ9 is -9.37% vs SPRING (77,103,847 B);
+(but 424 MB/s 1T / 26.5 MB RSS vs 4.2 MB/s / 591 MiB); FQZ10 is -10.18% vs SPRING (76,417,107 B; FQZ9 77,103,847 B historical);
 FQZ4 v2 64M 85,626,905 B is +0.64% vs SPRING; FQZ4 v1 single-block 81,940,062 B (historical,
 decode-only) was -3.7% vs SPRING; FQZ3 single-block 84,083,787 B is -1.2% vs SPRING.
 CoLoRd default `-q 4-avg` is lossy (not used); 1T default `-p balanced` measured 90,024,178 B.
@@ -1919,21 +1929,32 @@ emit an FQZ9 v2 chunked archive for record/range access); `table` rejects `--thr
 
 ## 6. Final results
 
-### Final-build headline results (codec outputs verified on `2112a80`; BAM2 updated to BAMZ v5 in Wave 6B)
+### Final-build headline results (Wave 6 H2d final verification on `f4d7613`, `1378263d…`; Wave 6 + Wave 7A integrated)
 
-Final build Wave 6B on `718cb91` + BAMZ v5 (`build/ontzip` 11,382,147 B sha256 `8aea0691…`;
-`build/ontzip-linux` 11,465,488 B sha256 `3e4672f4…`; `blood check` ok, `blood lint` 0
-findings, `blood test` 268/268, `selftest` 34/34, legacy conformance 48/48 including
-`bamz4.ontz` decode-only); codec outputs are identical to the pre-5C build `2ed84946…` /
-`2112a80` (`build/ontzip` 10,143,027 B sha256 `0cbad2c8…`) except BAM2 now emits BAMZ v5
-(tumor 92,389,944 B / normal 41,968,121 B / demo 30,354,204 B, decoded SHAs verified) and the
-POD5 `get-read` ONTR header UUID fix. Wave 5 H2c verification on the integrated Wave 5 main
-`718cb91` recorded `build/ontzip` 10,209,715 B sha256 `dedfa4da…`, `build/ontzip-linux`
-10,284,304 B sha256 `d7f5c97c…`, `blood test` 268/268, `selftest` 34/34, legacy conformance
-48/48, conformance 125/125 entries fresh on `dedfa4da…`, red-team 0 serious. Exact container
-bytes/SHA-256, decoded SHA-256, timings and RSS for every re-run are in
-`docs/BENCHMARKS.md` Wave 6B and `docs/BENCHMARKS.md#final-build-provenance`; the tables below
-retain the Wave 2F/2G4 history.
+Final integrated main `f4d7613` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E
+ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1): `build/ontzip`
+**11,515,395 B** sha256 `1378263de00283cb…`; `build/ontzip-linux` **11,572,696 B** sha256
+`019cbbab3e05395d…`; `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120`
+274/274, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current; `bamz4` and `vcf3`
+decode-only), `make linux` ok; full conformance 64 experiments / 125 entries / 25 corpora fresh
+on `1378263d…` (0 failures, 0 probe failures, 14 skipped; every entry on `1378263d…`); red-team
+0 serious fresh on `1378263d…` (corrupt 15 codecs / 27,437 cases, fuzz 20 targets / 1,768
+cases, stream 21/21, cross-version 47/47, platform 31/31, audit 39 probes 38 ok / 1 info /
+0 defects). Wave 6 codec outputs on the conformance corpora: FQZ10 76,417,107 B (gm) /
+155,009,073 B (zymo) / 270,169,721 B (16S), FQZ10 v2 77,933,887 B (gm); BAMZ v5 `bam2` at
+8 MiB default blocks 92,390,658 B `--ref` / 100,452,877 B no-ref (tumor; 32 MiB blocks:
+92,389,944 B, normal 41,968,121 B, demo 30,354,204 B per Wave 6B); VCF4 20,601,834 B (GIAB) /
+10,469,194 B (Tier1) / 20,639,970 B (SUP); ONTC v2 archive 1,724,511,114 B; Wave 7A joint
+FASTQ+BAM archive 107,161,847 B. Historical builds: Blood v0.0.26 upgrade on `88c67fb`
+(`build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256
+`a0bd169e…`, `blood test` 272/272); Wave 6B on `718cb91` + BAMZ v5 (`build/ontzip` 11,382,147 B
+sha256 `8aea0691…`; `build/ontzip-linux` 11,465,488 B sha256 `3e4672f4…`; `blood test` 268/268,
+legacy 48/48); Wave 5 H2c on integrated Wave 5 main `718cb91` (`build/ontzip` 10,209,715 B
+sha256 `dedfa4da…`, `build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`, conformance 125/125
+entries on `dedfa4da…`, red-team 0 serious, legacy 48/48). Exact container bytes/SHA-256,
+decoded SHA-256, timings and RSS for every re-run are in `docs/BENCHMARKS.md` Wave 6B/6C/6A/7A
+and `docs/BENCHMARKS.md#final-build-provenance`; the tables below retain the Wave 2F/2G4
+history.
 
 | Data | Corpus | Best current codec | Bytes | bits/unit | vs strongest baseline |
 |---|---|---|---:|---:|---|
@@ -1944,9 +1965,10 @@ retain the Wave 2F/2G4 history.
 | Signal (SCM3 fast) | `chrom_acc_576.pod5` | `pod5` | **230,175,242** (8M) / **229,329,414** (64M) | 6.5124 / 6.4885 b/s | -5.97% / -6.31% vs VBZ |
 | Signal (SCM3 fast) | `hg002_paw71238_10.pod5` | `pod5` (legacy zstd 1.5.0) | **449,754,503** (8M) / **447,939,273** (64M) | 6.4988 / 6.4725 b/s | -5.93% / -6.31% vs VBZ |
 | Signal (SCM3 fast) | `signal_subset.ontr` | `signal` 64M | **56,092,001** | 6.4942 b/s | -6.25% vs VBZ; -5.35% vs FLAC -8 |
-| FASTQ (FQZ9) | `gm24631_271.fastq.gz` | `fastq-nn` | **77,103,847** | 5.0144 b/b | -5.81% vs FQZ5; -9.37% vs SPRING; -22.00% vs zstd -19 |
-| FASTQ (FQZ9) | `zymo_gut_200k.fastq.gz` | `fastq-nn` `zymo_fast2_dim2n_h192_all.bin` | **155,630,021** | 3.9190 b/b | -7.43% vs FQZ5; -15.31% vs CoLoRd; -24.99% vs SPRING |
-| FASTQ (FQZ9) | `bact_16s_barcode05.fastq` | `fastq-nn` `16s_fast2x2_h192_all.bin` | **287,299,511** | 4.4838 b/b | -5.75% vs FQZ5; -7.52% vs CoLoRd; -17.62% vs SPRING |
+| FASTQ (FQZ10) | `gm24631_271.fastq.gz` | `fastq-nn` | **76,417,107** | 4.9697 b/b | -6.64% vs FQZ5; -10.18% vs SPRING; -22.70% vs zstd -19 |
+| FASTQ (FQZ10) | `zymo_gut_200k.fastq.gz` | `fastq-nn` `zymo_fast2_dim2n_h192_all.bin` | **155,009,073** | 3.9033 b/b | -7.80% vs FQZ5; -15.65% vs CoLoRd; -25.29% vs SPRING |
+| FASTQ (FQZ10) | `bact_16s_barcode05.fastq` | `fastq-nn` `16s_fast2x2_h192_all.bin` | **270,169,721** | 4.2164 b/b | -11.37% vs FQZ5; -13.04% vs CoLoRd; -22.53% vs SPRING |
+| FASTQ (FQZ9 historical) | `gm24631_271.fastq.gz` | `fastq-nn` (old archives) | 77,103,847 | 5.0144 b/b | -5.81% vs FQZ5; -9.37% vs SPRING; -22.00% vs zstd -19 |
 | FASTQ (FQZ5) | zymo / 16S | `fastq-cons` 64M | **168,120,059** / **304,824,907** | 4.234 / 4.757 b/b | -8.51% / -1.88% vs CoLoRd |
 | FASTQ (FQZ1 default) | `gm24631_271.fastq.gz` | `fastq` 8M | **87,700,166** | 5.703 b/b | +3.1% vs SPRING; -11.3% vs zstd -19 |
 | FASTQ (FQZ4 v2) | `gm24631_271.fastq.gz` | `fastq` 64M | **85,626,905** | 5.5687 b/b | +0.64% vs SPRING; -13.38% vs zstd -19 |
@@ -2041,8 +2063,9 @@ FQZ4 v2 and FQZ1 results are in the final-build headline table above.
 
 `--codec fastq`/`auto` uses FQZ1 for blocks < 16 MiB (default 8 MiB streaming path) and FQZ4 v2
 (static rANS) for blocks ≥ 16 MiB (`OVL_THRESHOLD = 16_777_216`) on template-header inputs, with FQZ3/columnar
-fallback for non-template/non-conforming inputs. FQZ2 remains decodable. FQZ9 (`--codec
-fastq-nn`) is the current best FASTQ codec (77,103,847 B = 5.0144 b/b on gm24631); FQZ4 v2 64M
+fallback for non-template/non-conforming inputs. FQZ2 remains decodable. FQZ10 (`--codec
+fastq-nn`, FQZ9 magic/version) is the current best FASTQ codec (76,417,107 B = 4.9697 b/b on
+gm24631; FQZ9 77,103,847 B historical); FQZ4 v2 64M
 is 85,626,905 B; FQZ4 v1 (cm) 81,940,062 B single-block (3.3–4.0 MB/s, 1.29–1.44 GB RSS) is
 historical/decode-only; FQZ1 remains the fast default. FQZ4 hardening (4 trap classes fixed in
 `src/fastq/cm_codec.blood` + `cm_smix.blood`; 6 regression tests in
@@ -2113,7 +2136,7 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
   and SF ss_128 6.4454 on ONTR (55,669,815 B); SCM1 6.4918 bits/sample (56,071,332 B) was the
   best non-neural causal codec, ~1.29 bits/sample (~11.2 MB) above the target. The gap is the
   dwell/step structure cost (steps 0.9209 + lengths 0.4545 bits/sample), not the noise.
-- **FASTQ < 80 MB: met by FQZ9** (77,103,847 B = 5.0144 bits/base on gm24631). FQZ4 v1 (cm)
+- **FASTQ < 80 MB: met by FQZ10** (76,417,107 B = 4.9697 bits/base on gm24631; FQZ9 77,103,847 B historical). FQZ4 v1 (cm)
   81,940,062 B (5.3289 bits/base) was 1.94 MB above 80 MB; current FQZ4 v2 64M is 85,626,905 B; measured causal floor 82,138,269 B = 82.14 MB (brotli seq 26,052,719 + mixed qual
   55,998,623 + hdr 78,575 + len 8,352); FQZ4's adaptive coder beats the held-out estimate by
   198,215 B (sequence 25,872,482 B = 1.6826 b/base; quality 55,972,279 B = 3.6401 b/qual;
@@ -3174,9 +3197,10 @@ Final-build / Wave 2H2b corrections (2026-12-28):
     streams compress slightly differently across 12 vs 4 blocks.
 91. **FQZ4 v1 vs v2 and Phase 2 FASTQ target:** FQZ4 v1 (cm) single-block 81,940,062 B is
     historical and decode-only; the current CLI emits FQZ4 v2 for blocks >= 16 MiB (64M
-    85,626,905 B on gm24631). FQZ9 (`--codec fastq-nn`) is the current best FASTQ codec at
-    77,103,847 B = 5.0144 b/b on gm24631, which **meets the Phase 2 < 80 MB target** (77.10 MB
-    < 80 MB); the earlier statement that the FASTQ target was not reached is superseded.
+    85,626,905 B on gm24631). FQZ10 (`--codec fastq-nn`, FQZ9 magic/version; Wave 6A) is the
+    current best FASTQ codec at 76,417,107 B = 4.9697 b/b on gm24631 (FQZ9 77,103,847 B
+    historical), which **meets the Phase 2 < 80 MB target** (76.42 MB < 80 MB); the earlier
+    statement that the FASTQ target was not reached is superseded.
 92. **ONTC archive size variance:** the 16-member representative archive has identical members,
     chunks, blocks, unique bytes and dedup across builds, but compressed block/metadata bytes
     differ: PLATFORM §16 1,774,225,934 B; Wave 4C 1,774,307,106 B `c1a6a390…`; Wave 2H1
@@ -3423,3 +3447,32 @@ conformance 49/49. Post-change: `blood check` ok, `blood lint` 0 findings, `bloo
 **34/34**, `make linux` -> `build/ontzip-linux` **11,572,696 B** sha256
 `019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a`, legacy conformance
 **49/49** (15 legacy, 34 current). Full evidence: `experiments/ontc-joint/RESULTS.md`.
+
+## Wave 6 H2d — final verification on integrated main `f4d7613` (Wave 6 + Wave 7A, 2026-12-30)
+
+`origin/main` advanced from `88c67fb` to `f4d7613` (Wave 7A ONTC joint FASTQ+BAM recipe BFQ1)
+while the initial Wave 6 H2d verification on `88c67fb` was in progress; the final verification
+was re-run on the updated tree `f4d7613` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 +
+Wave 6E ONTC v2 + Blood v0.0.26 upgrade `ca259e0` + Wave 7A).
+
+- **Gates:** `blood check` ok; `blood lint` 0 findings; `blood test --timeout 120` **274/274**
+  (with the `corpora` hardlink workaround); `blood build -o build/ontzip` **11,515,395 B**
+  sha256 `1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251`; `./build/ontzip
+  selftest` **34/34**; `make linux` **11,572,696 B** static x86-64 ELF stripped sha256
+  `019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a`; legacy conformance
+  **49/49** (15 legacy, 34 current).
+- **Conformance:** `tools/conformance.py --wave2` (chunked) fresh on `1378263d…`: 64
+  experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped; every
+  entry `build_sha256=1378263d…`; `docs/conformance/{results.json,leaderboard.md,README.md}`
+  refreshed. `tools/conformance.py` FQZ9 exact-size assertions were updated to FQZ10
+  (76,417,107 / 155,009,073 / 270,169,721 B; FQZ10 v2 gm 77,933,887 B) since Wave 6A makes
+  `--codec fastq-nn` emit FQZ10 (same `FQZ9` magic). Tested 02:27:10Z–04:07:45Z.
+- **Red team:** `experiments/redteam-wave4` gates (`blood check` ok, `blood lint` 0 findings,
+  `blood test` 12/12, `blood build`, `selftest` 5/5) and all suites fresh on `1378263d…`:
+  `serious_total=0`; corrupt 15 codecs / 27,437 cases (27,387 `clean_fail`, 50
+  `accepted_invalid` bam2), fuzz 20 targets / 1,768 cases (1,216 file + 552 payload), stream
+  21/21, cross_version 47/47 (21 legacy), platform 31/31, audit 39 probes (38 ok, 1 info,
+  0 defects). `audit_probe.py` expected `auto` on VCF to emit `VCF3` and was updated to
+  `VCF4` (Wave 6C; byte-exact round-trip verified). See `docs/REDTEAM_WAVE4.md` §13.7.
+- **Machine load:** ~16–42; sizes, ratios, round-trips and edge cases are
+  deterministic, timings are pessimistic.

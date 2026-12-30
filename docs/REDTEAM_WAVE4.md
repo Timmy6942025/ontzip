@@ -18,12 +18,16 @@ re-run on the final main build (`ca1e896` + Wave 2H2a docs, Wave 5G POD5
 Wave 5 H2c final verification on integrated Wave 5 main (`718cb91`), `build/ontzip`
 10,209,715 B sha256
 `dedfa4dacd53799cf4240b00402d67552db7484ab0cf770be2d7a393f373f457` (see §13.6).
-Current build note (2026-12-29): the red-team results below were measured on Blood v0.0.25
-(Wave 1–5 H2c); the current root build is on Blood v0.0.26 (`build/ontzip` 11,482,227 B sha256
-`30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`; `blood check` ok,
-`blood lint` 0 findings, `blood test --timeout 120` 272/272, `selftest` 34/34, legacy
-conformance 49/49; encoder outputs byte-identical to v0.0.25 on 19 A/B fixture encodes). The
-red-team suites were not re-run for the compiler upgrade.
+Wave 6 H2d final verification on integrated main (`f4d7613` = Wave 6 + Wave 7A), `build/ontzip`
+11,515,395 B sha256
+`1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251` (see §13.7).
+Current build note (2026-12-30, Wave 6 H2d): the current root build is on Blood v0.0.26,
+final integrated main `f4d7613` (Wave 6 + Wave 7A; `build/ontzip` 11,515,395 B sha256
+`1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`; `blood check` ok,
+`blood lint` 0 findings, `blood test --timeout 120` 274/274, `selftest` 34/34, legacy
+conformance 49/49). The red-team suites were re-run on this build in Wave 6 H2d (§13.7):
+`serious_total=0`. Results below measured on earlier Blood v0.0.25 builds (Wave 1–5 H2c) are
+retained as history with their original build labels.
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 
@@ -1023,3 +1027,52 @@ Re-run on `dedfa4da…` (2026-12-29T10:13Z–10:37Z):
   `docs/conformance/{results.json,leaderboard.md,README.md}` refreshed.
 - Machine load during the run was ~5–180 (concurrent Wave 6 jobs); sizes, SHA-256
   round-trips and edge cases are deterministic, timings are pessimistic.
+
+### 13.7 Wave 6 H2d final verification (`f4d7613`, `1378263d…`, 2026-12-30)
+
+Final integrated main `f4d7613` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E
+ONTC v2 + Blood v0.0.26 upgrade `ca259e0` + Wave 6D BEDZ v3 docs `88c67fb` + Wave 7A ONTC
+joint FASTQ+BAM recipe BFQ1; `main == origin/main` at verification start). `origin/main`
+advanced from `88c67fb` to `f4d7613` while the initial Wave 6 H2d verification on `88c67fb`
+(Blood v0.0.26 upgrade build `30f2587b…`, 11,482,227 B / `a0bd169e…`, 11,528,344 B) was in
+progress; the final gates, conformance matrix, legacy fixtures and red-team suites were all
+re-run on `f4d7613`. Build: `build/ontzip` 11,515,395 B sha256
+`1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251`;
+`build/ontzip-linux` 11,572,696 B static x86-64 ELF sha256
+`019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a`.
+Root gates on `f4d7613`: `blood check` ok, `blood lint` 0 findings, `blood test --timeout 120`
+274/274 (with the `corpora` hardlink workaround), `blood build -o build/ontzip` (hash
+above), `./build/ontzip selftest` 34/34, `make linux` (hash above).
+
+Re-run on `1378263d…` (2026-12-30T02:27:04Z–02:44:59Z):
+
+- `experiments/redteam-wave4`: `blood check` ok, `blood lint` 0 findings, `blood test`
+  12/12, `blood build -o build/redteam-wave4`, `selftest` 5/5.
+- `python3 experiments/redteam-wave4/tools/run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` and `tools/audit_probe.py --bin build/ontzip --out
+  experiments/redteam-wave4/results/audit_probe.json`: `serious_total=0`.
+  corrupt 15 codecs / 27,437 cases (27,387 `clean_fail`, 50 `accepted_invalid` bam2,
+  0 trap/crash/timeout/silent_corruption); fuzz 20 targets / 1,768 cases (1,216 file:
+  776 `accepted_invalid` + 440 `clean_fail`; 552 payload `clean_fail`); stream 21/21;
+  cross_version 47/47 (21 legacy); platform 31/31 (includes the `corpus_ontc` probe on the
+  Wave 7A binary); audit 39 probes (38 ok, 1 info, 0 defects). `results/wave4_summary.json`
+  records build `1378263d…`; all `results/*.json`, `run.log`, `wave4_report.md`,
+  `audit_probe.json` and `audit_probe.log` refreshed.
+- Test-harness fixes (stale Wave 5 expectations, not runtime changes): `audit_probe.py`
+  expected `auto` on tiny VCF to emit magic `VCF3`; Wave 6C makes the encoder emit `VCF4`
+  (verified byte-exact round-trip, `info --json` reports `VCF4`), so the expectation was
+  updated to `VCF4`. `tools/conformance.py` expected the Wave 5 FQZ9 container sizes for
+  `--codec fastq-nn`; Wave 6A emits FQZ10 (same `FQZ9` magic) so the exact-size
+  expectations were updated to FQZ10 (see §13.7 conformance note below).
+- Note: bam2 corrupt `accepted_invalid` is 50 (vs 34 on Wave 5 H2c / BAMZ v4; BAMZ v5
+  changes; non-serious/allowed); corrupt cases total 27,437 vs 27,445 (vcf 4,486 and
+  bam2 1,179; generated mutation counts follow the new VCF4/BAMZ v5 container lengths).
+- `python3 tools/legacy_conformance.py --bin build/ontzip`: 49/49 passed (15 legacy,
+  34 current); `docs/conformance/legacy_fixtures.{json,md}` regenerated on `1378263d…`.
+- `python3 tools/conformance.py --wave2` (chunked with `--experiment` / `--out-dir`):
+  64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped;
+  every entry `build_sha256=1378263d…` (no old-build rows); tested
+  02:27:10Z–04:07:45Z; `docs/conformance/{results.json,leaderboard.md,README.md}`
+  refreshed.
+- Machine load during the run was ~16–42 (concurrent Wave 7 sibling jobs); sizes,
+  SHA-256 round-trips and edge cases are deterministic, timings are pessimistic.

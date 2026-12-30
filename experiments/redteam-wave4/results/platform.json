@@ -131,7 +131,7 @@
   {
    "feature": "legacy_decode_paths",
    "status": "pass",
-   "detail": "16 legacy fixtures, bad=[]"
+   "detail": "18 legacy fixtures, bad=[]"
   },
   {
    "feature": "info_text",
