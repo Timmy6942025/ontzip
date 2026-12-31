@@ -620,6 +620,8 @@ pub fn resolve_codec(name: str) -> (u8, u8) fails { CorpusError } {
         (ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_SCM2)
     } else if name == "signal-scm3" {
         (ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_SCM3)
+    } else if name == "signal-fst2" {
+        (ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_FST2)
     } else if name == "signal-fast" {
         (ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_FAST)
     } else if name == "signal-rice" {

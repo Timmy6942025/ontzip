@@ -228,6 +228,8 @@ fn plan_codec_name(p: Plan) -> str {
             "signal-scm3"
         } else if p.signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
             "signal-scm2"
+        } else if p.signal_mode == ontzip.codec.SIGNAL_MODE_FST2 {
+            "signal-fst2"
         } else {
             "signal"
         }

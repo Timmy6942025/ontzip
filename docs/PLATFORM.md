@@ -1,5 +1,21 @@
 # ONTZ Platform & Ecosystem Layer (Wave 2B/2C, integrated)
 
+Current build (Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28):
+`build/ontzip` 11,383,475 B sha256 `8c7254d9639581c5…`; `build/ontzip-linux` 11,733,216 B
+sha256 `6d23e19ee916171b…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+`blood test --timeout 120` **284/284** (276 + 8 FST2 tests), `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current; refreshed for `8c7254d9…`), `make linux` ok. Wave 8A
+adds the append-only `FST2` v1 payload magic (codec ID 1, `--codec signal-fst2` /
+`--signal-mode fst2`; ONTR input, POD5 via `--codec pod5 --signal-mode fst2`); existing codec
+outputs are byte-identical to the previous build, old readers reject `FST2` cleanly
+(`CodecError.BadMagic`), `--codec auto` defaults are unchanged. FST2 sizes: `plasmid_subset.ontr`
+116,636,621 B (6.3866 b/s, +0.94% vs SCM3 8M), `signal_subset.ontr` 56,578,012 B (6.5505 b/s,
++0.48% vs SCM3 8M), `plasmid_556.pod5` 516,167,464 B (6.3127 b/s, +0.87% vs SCM3 8M),
+`chrom_acc_576.pod5` 231,325,124 B (6.5449 b/s, +0.50% vs SCM3 8M). Previous build (Wave 7C
+H2e + Wave 8R on main `c1a2d3e`): `build/ontzip` 11,333,923 B sha256 `8494d77e…`;
+`build/ontzip-linux` 11,700,128 B sha256 `b2883590…`; 276/276 tests; conformance 125/125
+entries and red-team 0 serious fresh on `8494d77e…`.
+
 Status: integrated into root `src/platform/` (Wave 2B, 2026-12-28; Wave 2C BAMZ v3 + CRAM
 integrated 2026-12-28; Wave 2D2 FQZ6 `fastq-nn` integrated 2026-12-28; Wave 2E BAMZ v4 + SF
 neural signal integrated 2026-12-28; Wave 2F FAST5 + SLOW5/BLOW5 integrated 2026-12-28;
@@ -64,7 +80,7 @@ H2c on final integrated Wave 5 main `718cb91`
 entries on `dedfa4da…`, red-team 0 serious. Integrated Wave 6B BAMZ v5 + Wave 6C VCF4 landing
 on `a88e33e` (2026-12-29): `blood test` 271/271, `build/ontzip` 11,547,859 B sha256
 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, legacy 49/49.
-Current build (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on
+Previous build (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on
 base main `ec03fac`, 2026-12-30; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
 `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` **276/276**,
 `blood build -o build/ontzip` ok (`build/ontzip` 11,333,923 B, sha256 `8494d77e…`),
@@ -287,8 +303,8 @@ ontzip.platform.api.write_file_atomic("out.bin", data)?
 - Warm `blood check`: ~0.02 s; warm `blood build`: ~0.7 s; historical Wave 2C binary
   `build/ontzip`: 4,152,835 B (Blood 0.0.25, macOS arm64, sha256 `26aa1b99…`); historical
   Wave 5B binary (Blood 0.0.25): 10,209,715 B sha256 `dedfa4da…`; historical Blood 0.0.26 upgrade
-  binary: 11,482,227 B sha256 `30f2587b…`; current Blood 0.0.28 binary: 11,333,923 B sha256
-  `8494d77e…`.
+  binary: 11,482,227 B sha256 `30f2587b…`; previous Blood 0.0.28 binary: 11,333,923 B sha256
+  `8494d77e…`; Wave 8A binary: 11,383,475 B sha256 `8c7254d9…`.
 - CLI process overhead vs in-process API: `get-block` on `signal_fast.ontz` took 0.00–0.01 s
   wall (3 runs) while the in-process block decode median is 4,007 µs (Wave 1 prototype);
   `get-record` on `fastq_fast.ontz` took 0.02–0.03 s wall vs 76,389 µs in-process record median;
@@ -465,7 +481,7 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | ID | Codec | Payload magics | Format version | Random access | Notes |
 |---:|---|---|---:|---|---|
 | 0 | store | — | 1 | block | raw bytes, no payload header |
-| 1 | signal | SFSH, SCM1, SCM2, SCM3, SEDG, SLVL, SDW1, SFST, SKAL, P5MD, P5SG, P5FB | 1 | block | ONTR signal; POD5 container blocks reuse ID 1; `SKAL` legacy decode-only |
+| 1 | signal | SFSH, SCM1, SCM2, SCM3, SEDG, SLVL, SDW1, SFST, FST2, SKAL, P5MD, P5SG, P5FB | 1 | block | ONTR signal; POD5 container blocks reuse ID 1; `SKAL` legacy decode-only; `FST2` is the Wave 8A fast high-ratio tier (`--signal-mode fst2` / `--codec signal-fst2`) |
 | 2 | fastq | FQZ1, FQZ4, FQZ3, FQZ2, FQZR, FQZ5 | 2 | block (FQZ5 sequential) | FQZ4 v1 legacy decode-only, v2 current; FQZ2 legacy decode-only |
 | 3 | delta | — | 1 | block | generic delta with raw fallback |
 | 4 | pod5 | P5MD, P5SG, P5FB | 1 | block | legacy/alternate POD5 ID; current writer uses ID 1 |
@@ -1592,7 +1608,7 @@ manifest is re-created on main (not re-measured in this landing). Build on Blood
 `blood test --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49, conformance
 and red-team fresh on `1378263d…` (Wave 6 H2d). Previous build (Blood v0.0.26 upgrade on
 `88c67fb`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B
-sha256 `a0bd169e…`, `blood test` 272/272. Current build on Blood 0.0.28 (2026-12-30, base main
+sha256 `a0bd169e…`, `blood test` 272/272. Previous build on Blood 0.0.28 (2026-12-30, base main
 `ec03fac` + Blood v0.0.28 upgrade; Wave 7C H2e verified on main `428fc7e`, rebased onto
 `b9e9c2f` = Wave 8R docs on `6379e87` code): `build/ontzip` 11,333,923 B sha256 `8494d77e…`,
 `build/ontzip-linux` 11,699,040 B sha256 `65082148…` on `428fc7e` (superseded on x86-64

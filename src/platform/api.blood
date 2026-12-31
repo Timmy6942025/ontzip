@@ -322,6 +322,8 @@ fn plan_codec_name(codec: u8, signal_mode: u8) -> str {
             "signal-scm3"
         } else if signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
             "signal-scm2"
+        } else if signal_mode == ontzip.codec.SIGNAL_MODE_FST2 {
+            "signal-fst2"
         } else {
             "signal"
         }

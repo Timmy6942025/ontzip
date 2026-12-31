@@ -231,8 +231,22 @@ pub fn encode_speed_rice_into_hdr(raw: [u8], has_header: bool, mut out: std.byte
     ontzip.signal.speed.encode_rice_into_hdr(raw, has_header, mut out)?
 }
 
+/// Encode a signal block with the FST2 fast tier (EWMA + 24 contexts + grouped alphabet).
+pub fn encode_fst2_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.fst2.encode_into(raw, mut out)?
+}
+
+/// Encode a signal block with the FST2 fast tier and an explicit ONTR header flag.
+pub fn encode_fst2_into_hdr(raw: [u8], has_header: bool, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+    ontzip.signal.fst2.encode_into_hdr(raw, has_header, mut out)?
+}
+
 /// Decode a signal stream produced by encode_into / encode_rice_into / encode_sfs1_into.
 pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
+    if comp.len() >= 4 && comp[0] == 'F' && comp[1] == 'S' && comp[2] == 'T' && comp[3] == '2' {
+        ontzip.signal.fst2.decode_into(comp, raw_len, mut out)?
+        return
+    }
     if comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'F' && comp[2] == 'S' && comp[3] == 'H' {
         ontzip.signal.speed.decode_into(comp, raw_len, mut out)?
         return

@@ -25,6 +25,7 @@ pub const SIGNAL_MODE_SPEED_RICE: u8 = 5
 pub const SIGNAL_MODE_EDGE: u8 = 6
 pub const SIGNAL_MODE_SCM2: u8 = 7
 pub const SIGNAL_MODE_SCM3: u8 = 8
+pub const SIGNAL_MODE_FST2: u8 = 9
 pub const FASTQ_MODE_CONS: u8 = 200
 pub const FAST5_MODE_SF: u8 = 201
 pub const SLOW5_MODE_SF: u8 = 202
@@ -110,6 +111,8 @@ pub fn signal_mode_from_name(name: str) -> Option<u8> {
         .Some(SIGNAL_MODE_SCM2)
     } else if name == "scm3" {
         .Some(SIGNAL_MODE_SCM3)
+    } else if name == "fst2" {
+        .Some(SIGNAL_MODE_FST2)
     } else {
         .None
     }
@@ -132,6 +135,8 @@ pub fn signal_mode_name(mode: u8) -> str {
         "scm2"
     } else if mode == SIGNAL_MODE_SCM3 {
         "scm3"
+    } else if mode == SIGNAL_MODE_FST2 {
+        "fst2"
     } else if mode == FAST5_MODE_SF {
         "fast5-sf"
     } else if mode == SLOW5_MODE_SF {

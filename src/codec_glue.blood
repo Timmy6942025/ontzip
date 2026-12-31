@@ -22,6 +22,8 @@ pub fn signal_encode_mode(mode: u8, raw: [u8], mut out: std.bytes.Bytes) fails {
         ontzip.signal.codec.encode_scm2_into(raw, mut out)?
     } else if mode == 8 {
         ontzip.signal.codec.encode_scm3_into(raw, mut out)?
+    } else if mode == 9 {
+        ontzip.signal.codec.encode_fst2_into(raw, mut out)?
     } else {
         fail .Unsupported { codec: 1 }
     }
@@ -46,6 +48,8 @@ pub fn signal_encode_mode_hdr(mode: u8, has_header: bool, raw: [u8], mut out: st
         ontzip.signal.codec.encode_scm2_into_hdr(raw, has_header, mut out)?
     } else if mode == 8 {
         ontzip.signal.codec.encode_scm3_into_hdr(raw, has_header, mut out)?
+    } else if mode == 9 {
+        ontzip.signal.codec.encode_fst2_into_hdr(raw, has_header, mut out)?
     } else {
         fail .Unsupported { codec: 1 }
     }

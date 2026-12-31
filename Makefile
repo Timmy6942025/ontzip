@@ -64,6 +64,8 @@ sync-codecs:
 	      echo "        ontzip.signal.codec.encode_scm2_into(raw, mut out)?"; \
 	      echo "    } else if mode == 8 {"; \
 	      echo "        ontzip.signal.codec.encode_scm3_into(raw, mut out)?"; \
+	      echo "    } else if mode == 9 {"; \
+	      echo "        ontzip.signal.codec.encode_fst2_into(raw, mut out)?"; \
 	      echo "    } else {"; \
 	      echo "        fail .Unsupported { codec: 1 }"; \
 	      echo "    }"; \
@@ -88,6 +90,8 @@ sync-codecs:
 	      echo "        ontzip.signal.codec.encode_scm2_into_hdr(raw, has_header, mut out)?"; \
 	      echo "    } else if mode == 8 {"; \
 	      echo "        ontzip.signal.codec.encode_scm3_into_hdr(raw, has_header, mut out)?"; \
+	      echo "    } else if mode == 9 {"; \
+	      echo "        ontzip.signal.codec.encode_fst2_into_hdr(raw, has_header, mut out)?"; \
 	      echo "    } else {"; \
 	      echo "        fail .Unsupported { codec: 1 }"; \
 	      echo "    }"; \
@@ -97,7 +101,7 @@ sync-codecs:
 	      echo "    signal_encode_mode(0, raw, mut out)?"; \
 	      echo "}"; \
 	      echo; \
-	      echo "pub fn signal_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {"; \
+	      echo "pub fn signal_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {"; \
 	      echo "    ontzip.signal.codec.decode_into(comp, raw_len, mut out)?"; \
 	      echo "}"; \
 	    else \

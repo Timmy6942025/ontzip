@@ -73,7 +73,7 @@ pub fn codec_defs() -> Vec<CodecDef> {
         id: ontzip.codec.CODEC_SIGNAL,
         name: "signal",
         container: "ontz-v1",
-        payload_magics: ["SFSH", "SCM1", "SCM2", "SCM3", "SEDG", "SLVL", "SDW1", "SFST", "SKAL", "P5MD", "P5SG", "P5FB"],
+        payload_magics: ["SFSH", "SCM1", "SCM2", "SCM3", "SEDG", "SLVL", "SDW1", "SFST", "FST2", "SKAL", "P5MD", "P5SG", "P5FB"],
         format_version: 1,
         min_reader: 1,
         status: "stable",
@@ -225,6 +225,7 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "SLVL", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "540-context rANS levels" })
     v.push(MagicDef { magic: "SDW1", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "dwell codec (signal-fast, auto default on ONTR)" })
     v.push(MagicDef { magic: "SFST", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "Golomb-Rice / rANS prefix (mode byte 5)" })
+    v.push(MagicDef { magic: "FST2", codec_id: 1, codec: "signal", version: 1, status: "stable", random_access: "block", notes: "fast high-ratio tier: EWMA + 24 contexts + 144-symbol rANS (signal-fst2)" })
     v.push(MagicDef { magic: "SKAL", codec_id: 1, codec: "signal", version: 1, status: "legacy-decode", random_access: "block", notes: "legacy Kalman; decode-only" })
     v.push(MagicDef { magic: "FQZ1", codec_id: 2, codec: "fastq", version: 1, status: "stable", random_access: "block", notes: "columnar rANS FASTQ (< 16 MiB blocks)" })
     v.push(MagicDef { magic: "FQZ4", codec_id: 2, codec: "fastq", version: 2, status: "stable", random_access: "block", notes: "static rANS v2 (emitted >= 16 MiB)" })

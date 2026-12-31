@@ -1,5 +1,21 @@
 # ONTZ codec conformance leaderboard
 
+Current build (Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28):
+`build/ontzip` 11,383,475 B sha256 `8c7254d9639581c5…`; `build/ontzip-linux` 11,733,216 B
+sha256 `6d23e19ee916171b…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+`blood test --timeout 120` **284/284** (276 + 8 FST2 tests), `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current; refreshed for `8c7254d9…`), `make linux` ok. Wave 8A
+adds the append-only `FST2` v1 payload magic (codec ID 1, `--codec signal-fst2` /
+`--signal-mode fst2`; ONTR input, POD5 via `--codec pod5 --signal-mode fst2`); existing codec
+outputs are byte-identical to the previous build, old readers reject `FST2` cleanly
+(`CodecError.BadMagic`), `--codec auto` defaults are unchanged. FST2 sizes: `plasmid_subset.ontr`
+116,636,621 B (6.3866 b/s, +0.94% vs SCM3 8M), `signal_subset.ontr` 56,578,012 B (6.5505 b/s,
++0.48% vs SCM3 8M), `plasmid_556.pod5` 516,167,464 B (6.3127 b/s, +0.87% vs SCM3 8M),
+`chrom_acc_576.pod5` 231,325,124 B (6.5449 b/s, +0.50% vs SCM3 8M). Previous build (Wave 7C
+H2e + Wave 8R on main `c1a2d3e`): `build/ontzip` 11,333,923 B sha256 `8494d77e…`;
+`build/ontzip-linux` 11,700,128 B sha256 `b2883590…`; 276/276 tests; conformance 125/125
+entries and red-team 0 serious fresh on `8494d77e…`.
+
 Generated: 2026-12-31T00:04:57Z  
 Host: macOS arm64 (Apple M4 Pro), Blood v0.0.28  
 Runner: `tools/conformance.sh` (`tools/conformance.py`) — stdio-v1 bench protocol  

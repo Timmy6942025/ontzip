@@ -1,0 +1,343 @@
+namespace ontzip.signal_fst2_tests
+
+// FST2 fast high-ratio signal codec integration tests.
+
+priv fn ontr_new(n_reads: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(1024)
+    b.push_bytes(b"ONTR")
+    b.push_u32_le(1)
+    b.push_u64_le(n_reads)
+    b
+}
+
+priv fn ontr_push(mut b: std.bytes.Bytes, samples: [i16]) -> () {
+    let meta: [u8; 50] = [0; 50]
+    b.push_bytes(meta)
+    b.push_u32_le(samples.len().to_u32())
+    for i in 0..samples.len() {
+        b.push_u16_le(samples[i].to_u16())
+    }
+}
+
+priv fn ontr_push_readid_ontr(mut b: std.bytes.Bytes, samples: [i16]) -> () {
+    let meta: [u8; 54] = [0; 54]
+    meta[0] = 'O'
+    meta[1] = 'N'
+    meta[2] = 'T'
+    meta[3] = 'R'
+    meta[4] = 1
+    b.push_bytes(meta)
+    b.put_u32_le(b.len() - 4, samples.len().to_u32())
+    for i in 0..samples.len() {
+        b.push_u16_le(samples[i].to_u16())
+    }
+}
+
+@overflow(wrap)
+priv fn synth(n: u64, seed: u64) -> Vec<i16> {
+    let out = Vec.filled<i16>(n, 0)
+    let s = seed
+    let level: i32 = 1000
+    let i: u64 = 0
+    while i < n {
+        s = s * 6364136223846793005 + 1442695040888963407
+        let noise = ((s >> 33) & 31).to_i32() - 16
+        if i % 500 == 0 {
+            level = ((s >> 40) & 2047).to_i32() - 1024
+        }
+        out[i] = (level + noise).to_i16()
+        i += 1
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn synth_jumps(n: u64, seed: u64) -> Vec<i16> {
+    let out = Vec.filled<i16>(n, 0)
+    let s = seed
+    let i: u64 = 0
+    while i < n {
+        s = s * 6364136223846793005 + 1442695040888963407
+        if i % 700 == 0 {
+            out[i] = ((s >> 40) & 65535).to_i16()
+        } else if i % 700 == 1 {
+            out[i] = 32767i16
+        } else if i % 700 == 2 {
+            out[i] = -32768i16
+        } else {
+            out[i] = (500 + (((s >> 33) & 63).to_i32() - 32)).to_i16()
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn is_reject(e: ontzip.codec.CodecError) -> bool {
+    match e {
+        ontzip.codec.CodecError.BadMagic => true,
+        ontzip.codec.CodecError.Truncated => true,
+        ontzip.codec.CodecError.Invalid { .. } => true,
+        ontzip.codec.CodecError.BadVersion { .. } => true,
+        ontzip.codec.CodecError.TooLarge => true,
+        ontzip.codec.CodecError.Unsupported { .. } => false,
+        ontzip.codec.CodecError.ChecksumMismatch => false,
+        ontzip.codec.CodecError.BadHeader { .. } => false,
+    }
+}
+
+priv fn fst2_roundtrip(raw: [u8]) -> bool needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_fst2_into(raw, mut comp)?
+    let dec = std.bytes.Bytes.new()
+    ontzip.signal.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
+    let ok1 = dec.len() == raw.len() && std.bytes.cmp(dec.view_of(), raw) == .Equal
+    let dec2 = std.bytes.Bytes.new()
+    ontzip.codec.decode_into(ontzip.codec.CODEC_SIGNAL, comp.view_of(), raw.len(), mut dec2)?
+    let ok2 = dec2.len() == raw.len() && std.bytes.cmp(dec2.view_of(), raw) == .Equal
+    ok1 && ok2
+}
+
+test "fst2 full ontr roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let raw = ontr_new(2)
+    let a = synth(1000, 7)
+    let b = synth(300, 11)
+    ontr_push(mut raw, a.view_of())
+    ontr_push(mut raw, b.view_of())
+    assert fst2_roundtrip(raw.view_of())?
+    }
+}
+
+test "fst2 headerless block roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let raw = std.bytes.Bytes.with_capacity(1024)
+    let a = synth(500, 3)
+    let b = synth(77, 5)
+    ontr_push(mut raw, a.view_of())
+    ontr_push(mut raw, b.view_of())
+    assert fst2_roundtrip(raw.view_of())?
+    }
+}
+
+test "fst2 headerless block with ONTR read_id roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let raw = std.bytes.Bytes.with_capacity(1024)
+    let a = synth(200, 13)
+    ontr_push_readid_ontr(mut raw, a.view_of())
+    assert fst2_roundtrip(raw.view_of())?
+    }
+}
+
+test "fst2 edge cases roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let empty = ontr_new(0)
+    assert fst2_roundtrip(empty.view_of())?
+    let zero = ontr_new(1)
+    let none: [i16] = []
+    ontr_push(mut zero, none)
+    assert fst2_roundtrip(zero.view_of())?
+    let one = ontr_new(1)
+    let s1: [i16] = [1234i16]
+    ontr_push(mut one, s1)
+    assert fst2_roundtrip(one.view_of())?
+    let mx = ontr_new(1)
+    let sm: [i16] = [32767i16, -32768i16, 32767i16, -32768i16, 0i16, -1i16, 1i16, -32768i16, 32767i16, 32767i16, -32768i16, 32767i16, -32768i16, 0i16, 0i16, 32767i16, -32768i16, 1i16, -1i16, 32767i16]
+    ontr_push(mut mx, sm)
+    assert fst2_roundtrip(mx.view_of())?
+    let az = ontr_new(1)
+    let sz: [i16] = [0i16; 4096]
+    ontr_push(mut az, sz)
+    assert fst2_roundtrip(az.view_of())?
+    let multi = ontr_new(3)
+    let m1: [i16] = [5i16]
+    let m2 = Vec.filled<i16>(17, 0)
+    let m3 = Vec.filled<i16>(300, 0)
+    for i in 0..17u64 {
+        m2[i] = (i * 3).to_i16() - 20
+    }
+    for i in 0..300u64 {
+        m3[i] = (i % 50).to_i16() - 25
+    }
+    ontr_push(mut multi, m1)
+    ontr_push(mut multi, m2.view_of())
+    ontr_push(mut multi, m3.view_of())
+    assert fst2_roundtrip(multi.view_of())?
+    }
+}
+
+test "fst2 long read and escape residuals roundtrip" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let raw = ontr_new(2)
+    let s = synth_jumps(140_000, 99)
+    ontr_push(mut raw, s.view_of())
+    let s2 = synth_jumps(65_536, 123)
+    ontr_push(mut raw, s2.view_of())
+    assert fst2_roundtrip(raw.view_of())?
+    }
+}
+
+test "fst2 container roundtrip and chunk independence" {
+    provide { std.tasks.PoolTasks, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let s = synth_jumps(2 * 65_536, 7)
+    let raw = ontr_new(1)
+    ontr_push(mut raw, s.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_fst2_into(raw.view_of(), mut comp)?
+    let c = comp.view_of()
+    // header 32 + ONTR hdr 16 + 1*54 meta + 1*6 stat + 6912 freq = 7020
+    let desc_off: u64 = 32 + 16 + 54 + 6 + 6912
+    let n_chunks = c[24].to_u64() | (c[25].to_u64() << 8) | (c[26].to_u64() << 16) | (c[27].to_u64() << 24)
+    assert n_chunks == 2
+    let x0_0 = (c[desc_off].to_u32() | (c[desc_off + 1].to_u32() << 8)).to_u16()
+    let x0_1 = (c[desc_off + 22].to_u32() | (c[desc_off + 23].to_u32() << 8)).to_u16()
+    assert x0_0 == s[0].to_u16()
+    assert x0_1 == s[65_536].to_u16()
+    let n0 = c[desc_off + 2].to_u64() | (c[desc_off + 3].to_u64() << 8) | (c[desc_off + 4].to_u64() << 16) | (c[desc_off + 5].to_u64() << 24)
+    let n1 = c[desc_off + 24].to_u64() | (c[desc_off + 25].to_u64() << 8) | (c[desc_off + 26].to_u64() << 16) | (c[desc_off + 27].to_u64() << 24)
+    assert n0 == 65_536 && n1 == 65_536
+    // Container round-trip with mode 9 across record-aligned blocks.
+    let full = ontr_new(3)
+    let r1 = synth(700, 3)
+    let r2 = synth_jumps(1500, 5)
+    let r3 = synth(1200, 9)
+    ontr_push(mut full, r1.view_of())
+    ontr_push(mut full, r2.view_of())
+    ontr_push(mut full, r3.view_of())
+    let ranges = ontzip.io.split_ranges(full.view_of(), ontzip.codec.FORMAT_ONTR, 1024)?
+    assert ranges.len() >= 2
+    let out = std.bytes.Bytes.with_capacity(full.len() + 256)
+    let fh = ontzip.container.FileHeader.make(ontzip.codec.CODEC_SIGNAL, ontzip.container.FLAG_INDEX, 1024)?
+    fh.encode(mut out)
+    let entries = Vec.new()
+    for i in 0..ranges.len() {
+        let rg = ranges[i]
+        let eb = ontzip.container.encode_block_mode(rg.seq, ontzip.codec.CODEC_SIGNAL, ontzip.codec.FORMAT_ONTR, full.view_of()[rg.off..rg.off + rg.len], ontzip.container.BLOCK_FLAG_RECORD_ALIGNED, ontzip.codec.SIGNAL_MODE_FST2)?
+        let entry = ontzip.container.append_block(mut out, eb)
+        entries.push(entry)
+    }
+    let total_len = out.len() + ontzip.container.footer_len(entries.len())
+    ontzip.container.encode_footer(entries, total_len, mut out)
+    let dec1 = ontzip.container.decode_container_bytes(out.view_of())?
+    assert std.bytes.eq(dec1, full.view_of())
+    let dec4 = ontzip.io.decode_container_parallel(out.view_of(), 4)?
+    assert std.bytes.eq(dec4, full.view_of())
+    // Container-level CRC detects a flipped payload byte.
+    let badc = std.bytes.Bytes.new()
+    badc.push_bytes(out.view_of())
+    badc.set(60, badc.byte(60) ^ 0x01)
+    let rejected = try {
+        let _ = ontzip.container.decode_container_bytes(badc.view_of())?
+        false
+    } catch {
+        e => is_reject(e) || match e { ontzip.codec.CodecError.ChecksumMismatch => true, _ => false },
+    }
+    assert rejected
+    }
+}
+
+test "fst2 determinism and aliases" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let raw = ontr_new(1)
+    let s = synth(3000, 21)
+    ontr_push(mut raw, s.view_of())
+    let a = std.bytes.Bytes.new()
+    let b = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_fst2_into(raw.view_of(), mut a)?
+    ontzip.signal.codec.encode_fst2_into(raw.view_of(), mut b)?
+    assert std.bytes.eq(a.view_of(), b.view_of())
+    let c = std.bytes.Bytes.new()
+    ontzip.codec.encode_into_mode(ontzip.codec.CODEC_SIGNAL, ontzip.codec.SIGNAL_MODE_FST2, raw.view_of(), mut c)?
+    assert std.bytes.eq(a.view_of(), c.view_of())
+    assert ontzip.codec.signal_mode_from_name("fst2") == .Some(ontzip.codec.SIGNAL_MODE_FST2)
+    assert ontzip.codec.signal_mode_name(ontzip.codec.SIGNAL_MODE_FST2) == "fst2"
+    let spec = ontzip.io.parse_codec_spec("signal-fst2") ?? { assert false; return }
+    assert spec.0 == ontzip.codec.CODEC_SIGNAL
+    match spec.1 {
+        .Some(m) => { assert m == ontzip.codec.SIGNAL_MODE_FST2 },
+        .None => { assert false },
+    }
+    }
+}
+
+test "fst2 rejects corrupt and empty input" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let raw = ontr_new(1)
+    let s = synth(200, 41)
+    ontr_push(mut raw, s.view_of())
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_fst2_into(raw.view_of(), mut comp)?
+    let c = comp.view_of()
+    // Bad magic.
+    let bad = std.bytes.Bytes.new()
+    bad.push_bytes(c)
+    bad.set(0, 'X')
+    let d1 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(bad.view_of(), raw.len(), mut d1)?; false } catch { e => is_reject(e) }
+    // Bad version.
+    let badv = std.bytes.Bytes.new()
+    badv.push_bytes(c)
+    badv.set(4, 2)
+    let d2 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(badv.view_of(), raw.len(), mut d2)?; false } catch { e => is_reject(e) }
+    // Bad flags / chunk log2.
+    let badf = std.bytes.Bytes.new()
+    badf.push_bytes(c)
+    badf.set(5, 2)
+    let d3 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(badf.view_of(), raw.len(), mut d3)?; false } catch { e => is_reject(e) }
+    let badc = std.bytes.Bytes.new()
+    badc.push_bytes(c)
+    badc.set(6, 15)
+    let d4 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(badc.view_of(), raw.len(), mut d4)?; false } catch { e => is_reject(e) }
+    // Truncation.
+    let d5 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(c[0..c.len() - 1], raw.len(), mut d5)?; false } catch { e => is_reject(e) }
+    let d6 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(c[0..20], raw.len(), mut d6)?; false } catch { e => is_reject(e) }
+    // Wrong raw_len.
+    let d7 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(c, raw.len() + 2, mut d7)?; false } catch { e => is_reject(e) }
+    // Oversized raw_len.
+    let d8 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(c, 300_000_000, mut d8)?; false } catch { e => is_reject(e) }
+    // Corrupt freq table: header 32 + ONTR 16 + 54 meta + 6 stat = 108.
+    let freq_off: u64 = 32 + 16 + 54 + 6
+    let f0 = (c[freq_off].to_u32() | (c[freq_off + 1].to_u32() << 8)).to_u16()
+    let badft = std.bytes.Bytes.new()
+    badft.push_bytes(c)
+    let nf: u16 = if f0 < 8192 { f0 + 1 } else { 8193u16 }
+    badft.put_u16_le(freq_off, nf)
+    let d9 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(badft.view_of(), raw.len(), mut d9)?; false } catch { e => is_reject(e) }
+    // Corrupt chunk descriptor state (desc at 32+16+54+6+6912 = 7020).
+    let desc_off: u64 = 7020
+    let badsd = std.bytes.Bytes.new()
+    badsd.push_bytes(c)
+    badsd.put_u32_le(desc_off + 6, 1)
+    let d10 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(badsd.view_of(), raw.len(), mut d10)?; false } catch { e => is_reject(e) }
+    // Corrupt chunk descriptor stream length (stream overrun / length mismatch).
+    let badrl = std.bytes.Bytes.new()
+    badrl.push_bytes(c)
+    let rl0 = badrl.view_of()[desc_off + 10].to_u64() | (badrl.view_of()[desc_off + 11].to_u64() << 8) | (badrl.view_of()[desc_off + 12].to_u64() << 16) | (badrl.view_of()[desc_off + 13].to_u64() << 24)
+    badrl.put_u32_le(desc_off + 10, (rl0.to_u32() + 1))
+    let d11 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(badrl.view_of(), raw.len(), mut d11)?; false } catch { e => is_reject(e) }
+    // Trailing byte.
+    let badtr = std.bytes.Bytes.new()
+    badtr.push_bytes(c)
+    badtr.push_byte(0)
+    let d12 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(badtr.view_of(), raw.len(), mut d12)?; false } catch { e => is_reject(e) }
+    // Random garbage.
+    let garb = std.bytes.Bytes.with_capacity(256)
+    for i in 0..256u64 { garb.push_byte(0xff) }
+    let d13 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.decode_into(garb.view_of(), raw.len(), mut d13)?; false } catch { e => is_reject(e) }
+    // Empty encode.
+    let empty: [u8] = []
+    let comp2 = std.bytes.Bytes.new()
+    assert try { ontzip.signal.codec.encode_fst2_into(empty, mut comp2)?; false } catch { e => is_reject(e) }
+    }
+}

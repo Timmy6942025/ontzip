@@ -308,6 +308,8 @@ pub fn parse_codec_spec(s: str) -> (u8, Option<u8>) fails { UsageError } {
         (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_SCM2))
     } else if s == "signal-scm3" {
         (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_SCM3))
+    } else if s == "signal-fst2" {
+        (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_FST2))
     } else if s == "signal-scm" || s == "signal-kalman" || s == "signal-max" || s == "signal" {
         (ontzip.codec.CODEC_SIGNAL, .Some(ontzip.codec.SIGNAL_MODE_MAX))
     } else if s == "pod5" {
@@ -331,7 +333,7 @@ pub fn parse_codec_spec(s: str) -> (u8, Option<u8>) fails { UsageError } {
 }
 
 pub fn parse_signal_mode(s: str) -> u8 fails { UsageError } {
-    let m = ontzip.codec.signal_mode_from_name(s) ?? { fail UsageError { msg: "unknown signal mode: $s (expected max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3)" } }
+    let m = ontzip.codec.signal_mode_from_name(s) ?? { fail UsageError { msg: "unknown signal mode: $s (expected max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3|fst2)" } }
     m
 }
 
@@ -1303,6 +1305,8 @@ pub fn block_overhead(codec: u8, comp: [u8]) -> u64 {
                 3_145_728
             } else if comp[0] == 'S' && comp[1] == 'E' && comp[2] == 'D' && comp[3] == 'G' {
                 3_407_872
+            } else if comp[0] == 'F' && comp[1] == 'S' && comp[2] == 'T' && comp[3] == '2' {
+                262_144
             } else {
                 3_145_728
             }
@@ -1324,6 +1328,8 @@ pub fn encode_overhead(codec: u8, signal_mode: u8) -> u64 {
             262_144
         } else if signal_mode == ontzip.codec.SIGNAL_MODE_FAST || signal_mode == ontzip.codec.SIGNAL_MODE_LEVELS {
             524_288
+        } else if signal_mode == ontzip.codec.SIGNAL_MODE_FST2 {
+            1_048_576
         } else {
             3_407_872
         }
@@ -4632,7 +4638,7 @@ fn peek_is_slow5(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
 
 pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: ontzip <command> [options]")
-    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N] [--block-size N] [--threads N] [--verify] [--index] [--random-access] [--chunk-bases N] [--json] [in] [out]")
+    std.sys.Stdio.eprintln("  enc [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-fst2|signal-sf|fastq|fastq-cons|fastq-nn|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta] [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3|fst2] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N] [--block-size N] [--threads N] [--verify] [--index] [--random-access] [--chunk-bases N] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  dec [--threads N] [--ref <ref.fa>] [--model <model>] [--json] [in] [out]")
     std.sys.Stdio.eprintln("  info [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>")
     std.sys.Stdio.eprintln("  verify [--json] [--ref <ref.fa>] <file>")

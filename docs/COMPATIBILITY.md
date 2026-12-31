@@ -1,8 +1,24 @@
 # ONTZ format compatibility policy and payload audit
 
+Current build (Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28):
+`build/ontzip` 11,383,475 B sha256 `8c7254d9639581c5…`; `build/ontzip-linux` 11,733,216 B
+sha256 `6d23e19ee916171b…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+`blood test --timeout 120` **284/284** (276 + 8 FST2 tests), `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current; refreshed for `8c7254d9…`), `make linux` ok. Wave 8A
+adds the append-only `FST2` v1 payload magic (codec ID 1, `--codec signal-fst2` /
+`--signal-mode fst2`; ONTR input, POD5 via `--codec pod5 --signal-mode fst2`); existing codec
+outputs are byte-identical to the previous build, old readers reject `FST2` cleanly
+(`CodecError.BadMagic`), `--codec auto` defaults are unchanged. FST2 sizes: `plasmid_subset.ontr`
+116,636,621 B (6.3866 b/s, +0.94% vs SCM3 8M), `signal_subset.ontr` 56,578,012 B (6.5505 b/s,
++0.48% vs SCM3 8M), `plasmid_556.pod5` 516,167,464 B (6.3127 b/s, +0.87% vs SCM3 8M),
+`chrom_acc_576.pod5` 231,325,124 B (6.5449 b/s, +0.50% vs SCM3 8M). Previous build (Wave 7C
+H2e + Wave 8R on main `c1a2d3e`): `build/ontzip` 11,333,923 B sha256 `8494d77e…`;
+`build/ontzip-linux` 11,700,128 B sha256 `b2883590…`; 276/276 tests; conformance 125/125
+entries and red-team 0 serious fresh on `8494d77e…`.
+
 Status: Wave 4A (2026-12-28), ONTZ container v1, Blood v0.0.28 (current; Wave 4A measurements were on Blood v0.0.25; Wave 7C was measured on Blood v0.0.26; H2e verified on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code).
 
-Current build (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on base main `ec03fac`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
+Previous build (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on base main `ec03fac`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
 `build/ontzip` 11,333,923 B sha256
 `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`; `build/ontzip-linux`
 11,700,128 B sha256
@@ -125,6 +141,7 @@ covered by its codec test suite).
 | SIGNAL (1) | `SFSH` | 1 | `af43b30` 2026-12-26 | current | current | `sfsh`, `sfsh_rice` | fast rANS/Rice; byte 4 is mode, version is 1 |
 | SIGNAL (1) | `SLVL` | 1 | `af43b30` 2026-12-26 | current | current | `slvl` | 540-context rANS levels |
 | SIGNAL (1) | `SFST` | 1 | `af43b30` 2026-12-26 | current | current | `sfst` | Golomb-Rice / rANS prefix; byte 4 is mode, version is 1 |
+| SIGNAL (1) | `FST2` | 1 | Wave 8A 2026-12-30 | current | current | — (covered by `tests/signal_fst2_tests.blood`) | fast high-ratio tier: EWMA + 24 contexts + 144-symbol grouped alphabet + 13-bit rANS, 64K chunks (`--signal-mode fst2` / `--codec signal-fst2`) |
 | SIGNAL (1) | `SCM1` | 1 | `af43b30` 2026-12-26 | current (library only) | current | `scm1` | sigma-scaled Kalman + 1080-context range coder; decodable and emitted by library `encode_scm_into` (tests), but the current CLI never emits it — max mode emits `SCM3` (>= 24 MiB) / `SEDG` (< 24 MiB) |
 | SIGNAL (1) | `SCM2` | 1 | `387ca2e` 2026-12-27 | current | current | `scm2` | read-clustered 1080-context rANS |
 | SIGNAL (1) | `SCM3` | 1 | `387ca2e` 2026-12-27 | current | current | `scm3` | SCM2 predictor + context granularity |
@@ -195,6 +212,13 @@ covered by its codec test suite).
 - **CRAM (codec 11)** has only ever shipped payload magic `CRAM` version 3 (CRAM v3.1). The
   Wave 2G1 "CRAM v2" codec is a codec implementation version, not a payload version; there was
   never a CRAM v1 or v2 payload. Decode requires `--ref` and emits SAM.
+- **FST2 (codec 1, `FST2` v1)** is a new append-only signal block payload added in Wave 8A
+  (2026-12-30) for `--signal-mode fst2` / `--codec signal-fst2` (ONTR) and
+  `--codec pod5 --signal-mode fst2` (POD5 P5SG inner blocks). It is independent of all existing
+  signal magics: `SCM3`/`SFSH`/`SF`/`SDW1`/`SEDG`/`SLVL`/`SFST`/`SCM1`/`SCM2`/`SKAL` bytes and
+  decoders are unchanged. Old readers reject FST2 blocks cleanly (`dec` exits 1 with
+  `CodecError.BadMagic` and leaves no output; `verify` reports `bad_magic`; `info` lists the
+  block as `magic=FST2 ver=1 access=unknown` without crashing).
 - **SF (codec 13)** v3 payloads are `SF01` v2 (ONTR), `SFMD` v3 + `SFEB` v1 + `P5MD` v1/v2 +
   `P5SG` v2/v1 + `P5FB` v1 (POD5). The model is embedded in the bitstream. SF v2 payloads
   (`SF01` v1, `SFMD` v2) are decode-only; `P5SG` v1 remains a current writer fallback. The
@@ -325,7 +349,7 @@ build/ontzip` passes **49/49** (15 legacy, 34 current; `bamz4` and `vcf3` legacy
 and `tests/legacy_compat_tests.blood` passes 2/2. Integrated Wave 6B + Wave 6C landing on
 `a88e33e` (2026-12-29, measured on Blood v0.0.25): `build/ontzip` 11,547,859 B sha256 `712ef227…`,
 `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, `blood test` 271/271, `selftest` 34/34,
-legacy conformance 49/49. Current build (Wave 7C H2e final verification on main `428fc7e` =
+legacy conformance 49/49. Previous build (Wave 7C H2e final verification on main `428fc7e` =
 Blood v0.0.28 upgrade on base main `ec03fac`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
 `python3 tools/legacy_conformance.py --bin build/ontzip` passes **49/49** (15 legacy, 34
 current; ONTC kind/recipe IDs are archive metadata, not ONTZ payload magics, so no new legacy
@@ -368,7 +392,11 @@ table is in [BENCHMARKS.md](BENCHMARKS.md#final-build-provenance).
    `tests/legacy_compat_tests.blood` and run `tools/legacy_conformance.py`.
 5. Update this matrix and the pointers in `README.md`, `docs/SPEC.md`, `docs/USAGE.md`,
    `docs/PLATFORM.md`, `docs/ARCHITECTURE.md`, and `docs/BENCHMARKS.md`.
-6. ONTC archive member `kind` and outer `recipe` IDs follow the same append-only rule: allocate
+6. Worked example (Wave 8A, 2026-12-30): `FST2` v1 was appended under existing codec ID 1
+   (`SIGNAL`) with a new magic only; no existing magic/version/ID changed, no legacy fixture was
+   added because the payload is current (not legacy), and old-reader rejection is covered by
+   `tests/signal_fst2_tests.blood` plus an explicit old-binary check in the Wave 8A report.
+7. ONTC archive member `kind` and outer `recipe` IDs follow the same append-only rule: allocate
    new IDs from the end, keep decode paths for existing values, reject unknown kinds/recipes
    with `Unsupported` (clean failure, no crash), add corpus tests, and document old-reader
    behavior here. The Wave 7A `bam-fastq` kind 6 / recipe 4 (`BFQ1` v1) and Wave 7C
