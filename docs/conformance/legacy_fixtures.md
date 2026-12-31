@@ -1,7 +1,7 @@
 # ONTZ legacy payload compatibility conformance
 
-Generated: 2026-12-31T01:46:17Z  
-Build: `build/ontzip` sha256 `e81050764ddfb951…` (11,416,723 B)  
+Generated: 2026-12-31T01:53:19Z  
+Build: `build/ontzip` sha256 `49109b2a4155f52f…` (11,416,851 B)  
 Manifest: `tests/fixtures/legacy/manifest.json`  
 Fixtures: 50 (16 legacy decode-only, 34 current) — 50 passed, 0 failed  
 

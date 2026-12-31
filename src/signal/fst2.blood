@@ -513,19 +513,6 @@ struct Header {
     streams_off: u64
 }
 
-@derive(Copy)
-struct ChunkDesc {
-    x0: i16
-    n: u32
-    state: u32
-    rlen: u32
-    elen: u32
-    stream_off: u64
-    extra_off: u64
-    out_off: u64
-    read_idx: u32
-}
-
 @inline(never)
 @overflow(wrap)
 fn parse_header(comp: [u8], raw_len: u64) -> Header fails { ontzip.codec.CodecError } {
@@ -600,7 +587,7 @@ fn parse_header(comp: [u8], raw_len: u64) -> Header fails { ontzip.codec.CodecEr
 
 @inline(never)
 @overflow(wrap)
-fn decode_chunk(comp: [u8], d: ChunkDesc, mean: i32, stdq: u16, freq: [u16], cum: [u16], dec: [u8], mut dst: [u8]) fails { ontzip.codec.CodecError } {
+fn decode_chunk(comp: [u8], d: ontzip.signal.scm3.Fst2Chunk, freq: [u16], cum: [u16], dec: [u8], mut dst: [u8]) fails { ontzip.codec.CodecError } {
     let op = d.out_off
     if op + 2 > dst.len() {
         fail .Invalid { reason: "chunk output overflow" }
@@ -610,7 +597,8 @@ fn decode_chunk(comp: [u8], d: ChunkDesc, mean: i32, stdq: u16, freq: [u16], cum
     if n <= 1 {
         return
     }
-    let inv_std = 1048576 / stdq.to_i32()
+    let mean = d.mean
+    let inv_std = 1048576 / d.stdq.to_i32()
     let st = d.state
     let rp = d.stream_off
     let rend = d.stream_off + d.rlen.to_u64()
@@ -744,7 +732,7 @@ fn lane_step(mut l: Lane, comp: [u8], freq: [u16], cum: [u16], dec: [u8], mut ds
     l.prev_abs = a
 }
 
-fn lane_init(d: ChunkDesc, rs: ReadStat, mut dst: [u8]) -> Lane fails { ontzip.codec.CodecError } {
+fn lane_init(d: ontzip.signal.scm3.Fst2Chunk, mut dst: [u8]) -> Lane fails { ontzip.codec.CodecError } {
     if d.out_off + 2 > dst.len() {
         fail .Invalid { reason: "chunk output overflow" }
     }
@@ -759,8 +747,8 @@ fn lane_init(d: ChunkDesc, rs: ReadStat, mut dst: [u8]) -> Lane fails { ontzip.c
         bitcnt: 0,
         level: d.x0.to_i32(),
         prev_abs: 16,
-        inv_std: 1048576 / rs.stdq.to_i32(),
-        mean: rs.mean,
+        inv_std: 1048576 / d.stdq.to_i32(),
+        mean: d.mean,
         op: d.out_off + 2,
     }
 }
@@ -771,15 +759,15 @@ fn lane_finish(l: Lane) -> bool {
 
 @inline(never)
 @overflow(wrap)
-fn decode_chunk4(comp: [u8], d0: ChunkDesc, d1: ChunkDesc, d2: ChunkDesc, d3: ChunkDesc, rs0: ReadStat, rs1: ReadStat, rs2: ReadStat, rs3: ReadStat, freq: [u16], cum: [u16], dec: [u8], mut dst: [u8]) fails { ontzip.codec.CodecError } {
+fn decode_chunk4(comp: [u8], d0: ontzip.signal.scm3.Fst2Chunk, d1: ontzip.signal.scm3.Fst2Chunk, d2: ontzip.signal.scm3.Fst2Chunk, d3: ontzip.signal.scm3.Fst2Chunk, freq: [u16], cum: [u16], dec: [u8], mut dst: [u8]) fails { ontzip.codec.CodecError } {
     let n = d0.n.to_u64()
     if d1.n != d0.n || d2.n != d0.n || d3.n != d0.n || n < 2 {
         fail .Invalid { reason: "fst2 lane mismatch" }
     }
-    let la = lane_init(d0, rs0, mut dst)?
-    let lb = lane_init(d1, rs1, mut dst)?
-    let lc = lane_init(d2, rs2, mut dst)?
-    let ld = lane_init(d3, rs3, mut dst)?
+    let la = lane_init(d0, mut dst)?
+    let lb = lane_init(d1, mut dst)?
+    let lc = lane_init(d2, mut dst)?
+    let ld = lane_init(d3, mut dst)?
     let i: u64 = 1
     while i < n {
         lane_step(mut la, comp, freq, cum, dec, mut dst)?
@@ -793,10 +781,34 @@ fn decode_chunk4(comp: [u8], d0: ChunkDesc, d1: ChunkDesc, d2: ChunkDesc, d3: Ch
     }
 }
 
+fn fst2_decode_error(rc: i32) -> ontzip.codec.CodecError {
+    if rc == 1 || rc == 4 {
+        return ontzip.codec.CodecError.Truncated
+    }
+    if rc == 3 {
+        return ontzip.codec.CodecError.Invalid { reason: "chunk output overflow" }
+    }
+    if rc == 5 {
+        return ontzip.codec.CodecError.Invalid { reason: "fst2 bad chunk descriptor" }
+    }
+    ontzip.codec.CodecError.Invalid { reason: "fst2 bad chunk stream" }
+}
+
 /// Decode a signal block produced by encode_into / encode_into_hdr.
 @inline(never)
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.signal.scm3.ScmC } fails { ontzip.codec.CodecError } {
+    decode_into_impl(comp, raw_len, mut out, true)?
+}
+
+/// Decode with the Blood reference chunk decoder (used to cross-check the C kernel).
+@inline(never)
+pub fn decode_into_ref(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.signal.scm3.ScmC } fails { ontzip.codec.CodecError } {
+    decode_into_impl(comp, raw_len, mut out, false)?
+}
+
+@inline(never)
 @overflow(wrap)
-pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+fn decode_into_impl(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes, use_c: bool) needs { ontzip.signal.scm3.ScmC } fails { ontzip.codec.CodecError } {
     let h = parse_header(comp, raw_len)?
     let n_reads = h.n_reads
     let stats = Vec.with_capacity<ReadStat>(n_reads)
@@ -841,6 +853,7 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
     }
     let freq = Vec.filled<u16>(NCTX * NSYM, 0)
     let cum = Vec.filled<u16>(NCTX * NSYM, 0)
+    let fc = Vec.filled<u32>(NCTX * NSYM, 0)
     let dec = Vec.filled<u8>(NCTX * TOT.to_u64(), 0)
     let fi: u64 = 0
     while fi < NCTX * NSYM {
@@ -868,6 +881,7 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
         while s < NSYM {
             let f = freq[base + s].to_u64()
             cum[base + s] = acc.to_u16()
+            fc[base + s] = f.to_u32() | (acc.to_u32() << 16)
             if f > 0 {
                 let j: u64 = 0
                 while j < f {
@@ -880,7 +894,7 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
         }
         c += 1
     }
-    let descs = Vec.with_capacity<ChunkDesc>(h.n_chunks)
+    let descs = Vec.with_capacity<ontzip.signal.scm3.Fst2Chunk>(h.n_chunks)
     let stream_pos = h.streams_off
     let out_pos = out_pos_start
     let ci: u64 = 0
@@ -921,7 +935,7 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
             if elen > comp.len() - stream_pos - rlen {
                 fail .Truncated
             }
-            descs.push(ChunkDesc {
+            descs.push(ontzip.signal.scm3.Fst2Chunk {
                 x0: x0,
                 n: cn.to_u32(),
                 state: state,
@@ -930,7 +944,9 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
                 stream_off: stream_pos,
                 extra_off: stream_pos + rlen,
                 out_off: sample_base + cstart * 2,
-                read_idx: r.to_u32(),
+                mean: stats[r].mean,
+                stdq: stats[r].stdq,
+                pad: 0,
             })
             stream_pos += rlen + elen
             ci += 1
@@ -972,25 +988,44 @@ pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { o
     }
     let di: u64 = 0
     let nd = descs.len()
-    while di < nd {
-        if di + 3 < nd {
-            let d0 = descs[di]
-            let d1 = descs[di + 1]
-            let d2 = descs[di + 2]
-            let d3 = descs[di + 3]
-            if d0.n == d1.n && d0.n == d2.n && d0.n == d3.n && d0.n > 1 {
-                let rs0 = stats[d0.read_idx.to_u64()]
-                let rs1 = stats[d1.read_idx.to_u64()]
-                let rs2 = stats[d2.read_idx.to_u64()]
-                let rs3 = stats[d3.read_idx.to_u64()]
-                decode_chunk4(comp, d0, d1, d2, d3, rs0, rs1, rs2, rs3, freq.view_of(), cum.view_of(), dec.view_of(), mut dst)?
-                di += 4
-                continue
+    if use_c {
+        while di < nd {
+            if di + 3 < nd {
+                let d0 = descs[di]
+                let d1 = descs[di + 1]
+                let d2 = descs[di + 2]
+                let d3 = descs[di + 3]
+                if d0.n == d1.n && d0.n == d2.n && d0.n == d3.n && d0.n > 1 {
+                    let rc = ontzip.signal.scm3.ScmC.fst2_decode_group4(comp, fc.view_of(), dec.view_of(), descs.view_of(), mut dst, di.to_u32(), (di + 1).to_u32(), (di + 2).to_u32(), (di + 3).to_u32())
+                    if rc != 0 {
+                        fail fst2_decode_error(rc)
+                    }
+                    di += 4
+                    continue
+                }
             }
+            let rc = ontzip.signal.scm3.ScmC.fst2_decode_chunk(comp, fc.view_of(), dec.view_of(), descs.view_of(), mut dst, di.to_u32())
+            if rc != 0 {
+                fail fst2_decode_error(rc)
+            }
+            di += 1
         }
-        let d = descs[di]
-        let rs = stats[d.read_idx.to_u64()]
-        decode_chunk(comp, d, rs.mean, rs.stdq, freq.view_of(), cum.view_of(), dec.view_of(), mut dst)?
-        di += 1
+    } else {
+        while di < nd {
+            if di + 3 < nd {
+                let d0 = descs[di]
+                let d1 = descs[di + 1]
+                let d2 = descs[di + 2]
+                let d3 = descs[di + 3]
+                if d0.n == d1.n && d0.n == d2.n && d0.n == d3.n && d0.n > 1 {
+                    decode_chunk4(comp, d0, d1, d2, d3, freq.view_of(), cum.view_of(), dec.view_of(), mut dst)?
+                    di += 4
+                    continue
+                }
+            }
+            let d = descs[di]
+            decode_chunk(comp, d, freq.view_of(), cum.view_of(), dec.view_of(), mut dst)?
+            di += 1
+        }
     }
 }

@@ -341,3 +341,46 @@ test "fst2 rejects corrupt and empty input" {
     assert try { ontzip.signal.codec.encode_fst2_into(empty, mut comp2)?; false } catch { e => is_reject(e) }
     }
 }
+
+priv fn fst2_c_matches_ref(raw: [u8]) -> bool needs { ontzip.signal.scm3.ScmC } fails { ontzip.codec.CodecError } {
+    let comp = std.bytes.Bytes.new()
+    ontzip.signal.codec.encode_fst2_into(raw, mut comp)?
+    let d1 = std.bytes.Bytes.new()
+    let d2 = std.bytes.Bytes.new()
+    ontzip.signal.fst2.decode_into(comp.view_of(), raw.len(), mut d1)?
+    ontzip.signal.fst2.decode_into_ref(comp.view_of(), raw.len(), mut d2)?
+    let ok = d1.len() == raw.len() && std.bytes.eq(d1.view_of(), raw) && std.bytes.eq(d1.view_of(), d2.view_of())
+    // Truncating the stream tail must be rejected by both paths.
+    let d3 = std.bytes.Bytes.new()
+    let rej1 = try { ontzip.signal.fst2.decode_into(comp.view_of()[0..comp.len() - 1], raw.len(), mut d3)?; false } catch { e => is_reject(e) }
+    let d4 = std.bytes.Bytes.new()
+    let rej2 = try { ontzip.signal.fst2.decode_into_ref(comp.view_of()[0..comp.len() - 1], raw.len(), mut d4)?; false } catch { e => is_reject(e) }
+    ok && rej1 && rej2
+}
+
+test "fst2 c decode matches blood reference" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+    let raw1 = ontr_new(1)
+    let s1 = synth(70_000, 17)
+    ontr_push(mut raw1, s1.view_of())
+    assert fst2_c_matches_ref(raw1.view_of())?
+    let raw2 = ontr_new(3)
+    let a = synth_jumps(140_000, 99)
+    let b = synth(2, 5)
+    let c = synth(65_537, 23)
+    ontr_push(mut raw2, a.view_of())
+    ontr_push(mut raw2, b.view_of())
+    ontr_push(mut raw2, c.view_of())
+    assert fst2_c_matches_ref(raw2.view_of())?
+    let raw3 = ontr_new(4)
+    let z: [i16] = [0i16; 65_536]
+    ontr_push(mut raw3, z)
+    let one: [i16] = [32767i16]
+    ontr_push(mut raw3, one)
+    let two: [i16] = [-32768i16, 32767i16]
+    ontr_push(mut raw3, two)
+    let j = synth_jumps(70_000, 123)
+    ontr_push(mut raw3, j.view_of())
+    assert fst2_c_matches_ref(raw3.view_of())?
+    }
+}

@@ -69,6 +69,22 @@ pub struct ReadInfo {
     pub n_chunks: u64
 }
 
+@repr(C)
+@derive(Copy)
+pub struct Fst2Chunk {
+    pub x0: i16
+    pub n: u32
+    pub state: u32
+    pub rlen: u32
+    pub elen: u32
+    pub stream_off: u64
+    pub extra_off: u64
+    pub out_off: u64
+    pub mean: i32
+    pub stdq: u16
+    pub pad: u16
+}
+
 shareable extern service ScmC {
     fn build_merged(mut merged: [u64], fc: [u64], clut: [u8], nctx: u64) -> () = "scm_build_merged"
     fn build_merged_b(mut merged: [u64], fc: [u64], clut: [u8], nctx: u64, bshift: u32) -> () = "scm_build_merged_b"
@@ -88,6 +104,8 @@ shareable extern service ScmC {
     fn decode_group8_state_v3s(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32, ci4: u32, ci5: u32, ci6: u32, ci7: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group8_state_v3s_c"
     fn decode_group4_state_v3s(comp: [u8], fc: [u64], clut: [u8], nxt: [u8], chunks: [S3Chunk], params: [S3Params], cfgs: [u8], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32, nctx: u32, mut states: [S3LaneStateC]) -> i32 = "scm3_decode_group4_state_v3s_c"
     fn read_tables(comp: [u8], start: u64, end: u64, nctx: u64, mode: u64, ctx_off: u64, mut freq: [u16], mut fc: [u64], mut clut: [u8], mut nxt: [u8]) -> i32 = "s3_read_tables_c"
+    fn fst2_decode_chunk(comp: [u8], fc: [u32], dec: [u8], chunks: [Fst2Chunk], mut dst: [u8], ci: u32) -> i32 = "fst2_decode_chunk_c"
+    fn fst2_decode_group4(comp: [u8], fc: [u32], dec: [u8], chunks: [Fst2Chunk], mut dst: [u8], ci0: u32, ci1: u32, ci2: u32, ci3: u32) -> i32 = "fst2_decode_group4_c"
     fn sf_selftest(model: std.ffi.CStr) -> i64 = "sf_selftest_run"
     fn sf_set_bias_mode(mode: i32) -> i64 = "sf_set_bias_mode_ffi"
     fn sf_encode_ontr(inp: std.ffi.CStr, model: std.ffi.CStr, out: std.ffi.CStr, threads: i32, lr_x: i32, decay_x: i32, bias_mode: i32, block_size: u32, ad_lr_w_x1e9: i32, ad_group_mode: i32) -> i64 = "sf_encode_ontr_file"

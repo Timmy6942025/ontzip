@@ -1,6 +1,9 @@
 # ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.28)
 
-Current build (Wave 8E BAM2 multi-block random-access fix + SF clean errors, 2026-12-31, base main `5d81d69` = Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28): `build/ontzip` **11,400,195 B** sha256 `03aa3705426a8d2cdaed9deaea3fd185d94fa5df9d8185a20fc6bc4324d6bc31`, `build/ontzip-linux` **11,767,904 B** sha256 `b987c0286a6f7bde936ff0d1deb30cd78eb32cd1116213eafd60b6edecdd1feb`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **298/298** (288 + 4 Wave 8F ONTC + 6 Wave 8E tests; with corpora hardlinks; 41.11 s real / 141.16 s user / 5.93 s sys), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `03aa3705…`), `make linux` ok. Wave 8E is decoder-only (encoder output bytes unchanged): fixes BAM2 v5 multi-block random access (AUX delta self-append use-after-free; primary-block decode now applies the container cross-block dedup plan), BAMZ v6 MM6 cross-block primary dependency resolution in `bamz2_block_primaries` (transitive `MM6` kind-2 primary blocks), adds legacy v5 multi-block fixtures (`tests/fixtures/bam2/legacy_v5_{gdedup,auxdup}.ontz`, produced by the v5-era writer), and makes signal-sf record access/`get-block` seq>0/`get-range` fail with clean exit-1 errors (SF remains whole-file sequential; FST2 is the block-based fast signal tier for per-block random access). Details in the Wave 8E sections of `docs/SPEC.md`, `docs/PLATFORM.md`, `docs/BENCHMARKS.md`, and `docs/COMPATIBILITY.md`.
+Current build (Wave 8A2 FST2 C decode kernel, 2026-12-31, base main `75b04c9` = Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
+`build/ontzip` 11,416,851 B sha256 `49109b2a4155f52f1822a61768068fed51ca3e305f5639ecfbedd683d95b4900`, `build/ontzip-linux` 11,781,856 B sha256 `97b5583b64df34c6279f433919cc5941994415cd4a63c9f883ca2882ce19ae39`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **299/299** (298 + 1 new FST2 C-vs-reference test), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `49109b2a…`), `make linux` ok. Wave 8A2 replaces the FST2 Blood scalar decode hot path with the C kernel `src/ffi/fst2_kernel.c` (`fst2_decode_chunk_c` / `fst2_decode_group4_c`, 4-lane interleaved chunks, packed fc/SYMINFO tables, branchless rANS renorm) wired through the existing `ontzip.signal.scm3.ScmC` extern service; the Blood reference decoder remains reachable as `decode_into_ref` and is cross-checked by the new test. FST2 containers and all existing codec outputs are byte-identical to Wave 8A/8C (plasmid_subset.ontr 8M 116,636,621 B sha256 `d2f3fee0…`, signal_subset.ontr 56,578,012 B `d4712f0b…`, plasmid_556.pod5 516,167,464 B, chrom_acc_576.pod5 231,325,124 B); old readers reject `FST2` cleanly (`CodecError.BadMagic`), `--codec auto` defaults unchanged. FST2 decode (`bench --codec signal-fst2 --block-size 8M`, shared host load 3.1–4.3): `plasmid_subset.ontr` 1T 392.1, 4T 1006.2, 8T **1291.9**, 12T **1320.7** MB/s (Wave 8A Blood port 170.8/360.5/499.9/522.1 = 2.3–2.8×; S13 prototype 194.8/661.9/1066.1/1174.1); `signal_subset.ontr` 1T 243.5, 4T 846.8, 8T **1467.7**, 12T **1459.5** MB/s (Wave 8A 88.7/269.6/462.5/452.3 = 2.7–3.2×); POD5 FST2 8T 249.9 MB/s plasmid_556, 215.8 chrom (Wave 8A 82.0/102.1). Same-window 8T comparisons (load 2.1–3.7): plasmid SCM3 910.6 / SFSH 1998.4; signal SCM3 1808.0 / SFSH 2673.1; POD5 plasmid_556 SCM3 208.6 / SFSH 335.7; chrom SCM3 247.6 / SFSH 364.9. FST2 reaches the 1 GB/s-class target on ONTR at 8T/12T (1.1–1.2× the S13 prototype's 8T/12T plasmid numbers) but remains slower than SFSH 8T on every corpus and 0.48–0.94% larger than SCM3 8M (SCM3 8T also beats FST2 on signal/chrom), so `--codec auto` is unchanged.
+
+Previous build — Wave 8E BAM2 multi-block random-access fix + SF clean errors, 2026-12-31, base main `5d81d69` = Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28): `build/ontzip` **11,400,195 B** sha256 `03aa3705426a8d2cdaed9deaea3fd185d94fa5df9d8185a20fc6bc4324d6bc31`, `build/ontzip-linux` **11,767,904 B** sha256 `b987c0286a6f7bde936ff0d1deb30cd78eb32cd1116213eafd60b6edecdd1feb`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **298/298** (288 + 4 Wave 8F ONTC + 6 Wave 8E tests; with corpora hardlinks; 41.11 s real / 141.16 s user / 5.93 s sys), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `03aa3705…`), `make linux` ok. Wave 8E is decoder-only (encoder output bytes unchanged): fixes BAM2 v5 multi-block random access (AUX delta self-append use-after-free; primary-block decode now applies the container cross-block dedup plan), BAMZ v6 MM6 cross-block primary dependency resolution in `bamz2_block_primaries` (transitive `MM6` kind-2 primary blocks), adds legacy v5 multi-block fixtures (`tests/fixtures/bam2/legacy_v5_{gdedup,auxdup}.ontz`, produced by the v5-era writer), and makes signal-sf record access/`get-block` seq>0/`get-range` fail with clean exit-1 errors (SF remains whole-file sequential; FST2 is the block-based fast signal tier for per-block random access). Details in the Wave 8E sections of `docs/SPEC.md`, `docs/PLATFORM.md`, `docs/BENCHMARKS.md`, and `docs/COMPATIBILITY.md`.
 
 Previous build — Wave 8F ONTC metadata OOB bounds checks for D26, 2026-12-31, base main `8090544` = Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28): `build/ontzip` **11,400,195 B** sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`, `build/ontzip-linux` **11,768,160 B** sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **292/292**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `efd16408…`), `make linux` ok. D26 fix: `open_archive` now bounds-checks every ONTC v1/v2 metadata length field before indexing — member path/codec/ref/needed-contig strings, member/ref/chunk/block counts, chunk-id list and varint ids (5-byte/35-bit cap), chunk-table and block-table counts, recipe length (kind 6/7), header meta_off/comp_len/raw_len, ref member index/contig ranges, and chunk/block table entries — so crafted out-of-bounds metadata with recomputed CRCs returns clean `CorpusError.Invalid` (CLI exit 1, e.g. `corpus: invalid: metadata truncated: recipe`) with no `bounds_check` trap; valid archive bytes are unchanged. Regression tests: 4 new ONTC tests in `tests/corpus_tests.blood` (v2 tiny archive + metadata OOB, kind 6 BFQ1 recipe OOB, kind 7 CRR1/gzip/BGZF/ONTZ+BGZF range recipe OOB, legacy v1 fixture OOB); `ontc_cram_recipe` platform probe now crafts ONTC v1/v2 metadata OOB cases (`oob=74` all clean fail). Red-team suites refreshed on `efd16408…` (counts in `docs/REDTEAM_WAVE4.md` §13.9).
 
@@ -2119,14 +2122,9 @@ BGZF blocks; other ONTZ members reject range (`range extraction not supported fo
 members`).
 ## 6. Final results
 
-### Final-build headline results (Wave 8D on `b97b2d1`, `6da6bf75343573af…`; Wave 6 + Wave 7A + Wave 7C + Wave 8A + Wave 8D integrated)
+### Final-build headline results (Wave 8A2 on `75b04c9`, `49109b2a…`; Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C + Wave 6 + Wave 7A integrated)
 
-Wave 8D build (ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1` + Wave 8D,
-Blood v0.0.28; Wave 8F on `8090544` preserves these ONTC v2 archive sizes): `build/ontzip` **11,400,179 B** sha256 `6da6bf75343573af…`;
-`build/ontzip-linux` **11,751,072 B** sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint`
-0 findings (1 pre-existing advice), `blood test --timeout 120` **287/287** (284 + 3
-new corpus tests), `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make
-linux` ok. ONTC archive version 2: full 16-member archive **1,590,048,095 B** sha256
+Current build (Wave 8A2 FST2 C decode kernel, 2026-12-31, base main `75b04c9` = Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A, Blood v0.0.28): `build/ontzip` **11,416,851 B** sha256 `49109b2a4155f52f1822a61768068fed51ca3e305f5639ecfbedd683d95b4900`; `build/ontzip-linux` **11,781,856 B** sha256 `97b5583b64df34c6279f433919cc5941994415cd4a63c9f883ca2882ce19ae39`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **299/299** (298 + 1 new FST2 C-vs-reference test), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current), `make linux` ok. Wave 8A2 replaces the FST2 Blood scalar decode with the C kernel `src/ffi/fst2_kernel.c` (`bench` 8T dec 1291.9 MB/s plasmid / 1467.7 MB/s signal_subset; 12T 1320.7 / 1459.5; still slower than SFSH 8T and +0.48–0.94% vs SCM3 8M, so `--codec auto` unchanged); FST2 containers and all existing codec outputs are byte-identical to Wave 8A/8C. Previous build — Wave 8D ONTC v3 headroom pass (2026-12-31, base main `b97b2d1` + Wave 8D, Blood v0.0.28; Wave 8F on `8090544` preserves these ONTC v2 archive sizes): `build/ontzip` **11,400,179 B** sha256 `6da6bf75343573af…`; `build/ontzip-linux` **11,751,072 B** sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok. ONTC archive version 2: full 16-member archive **1,590,048,095 B** sha256
 `6a539e66387a4a997f2a1896f42ceba4e0b8f3083c9b267e4e72920b682fdc19` vs Wave 7C 1,610,350,362 B
 (`0591251f…`) = **-20,302,267 B (-1.261%)** (metadata -5,438,094 B; blocks -14,864,173 B =
 LZMA block choice -1,868,681 B + SV-VCF4 routing -17,593,823 B + block-stream residual
@@ -2208,7 +2206,7 @@ history.
 | Signal (SCM3 fast) | `chrom_acc_576.pod5` | `pod5` | **230,175,242** (8M) / **229,329,414** (64M) | 6.5124 / 6.4885 b/s | -5.97% / -6.31% vs VBZ |
 | Signal (SCM3 fast) | `hg002_paw71238_10.pod5` | `pod5` (legacy zstd 1.5.0) | **449,754,503** (8M) / **447,939,273** (64M) | 6.4988 / 6.4725 b/s | -5.93% / -6.31% vs VBZ |
 | Signal (SCM3 fast) | `signal_subset.ontr` | `signal` 64M | **56,092,001** | 6.4942 b/s | -6.25% vs VBZ; -5.35% vs FLAC -8 |
-| Signal (FST2 fast tier, Wave 8A) | `plasmid_subset.ontr` / `signal_subset.ontr` / `plasmid_556.pod5` / `chrom_acc_576.pod5` | `signal-fst2` / `pod5 --signal-mode fst2` (8M) | **116,636,621** / **56,578,012** / **516,167,464** / **231,325,124** | 6.3866 / 6.5505 / 6.3127 / 6.5449 b/s | +0.94% / +0.48% / +0.87% / +0.50% vs SCM3 8M; -2.53% / -1.37% / -2.59% / -1.41% vs SFSH 8M; -6.83% vs VBZ (plasmid) |
+| Signal (FST2 fast tier, Wave 8A2) | `plasmid_subset.ontr` / `signal_subset.ontr` / `plasmid_556.pod5` / `chrom_acc_576.pod5` | `signal-fst2` / `pod5 --signal-mode fst2` (8M) | **116,636,621** / **56,578,012** / **516,167,464** / **231,325,124** | 6.3866 / 6.5505 / 6.3127 / 6.5449 b/s | +0.94% / +0.48% / +0.87% / +0.50% vs SCM3 8M; -2.53% / -1.37% / -2.59% / -1.41% vs SFSH 8M; -6.83% vs VBZ (plasmid) |
 | FASTQ (FQZ10) | `gm24631_271.fastq.gz` | `fastq-nn` | **76,417,107** | 4.9697 b/b | -6.64% vs FQZ5; -10.18% vs SPRING; -22.70% vs zstd -19 |
 | FASTQ (FQZ10) | `zymo_gut_200k.fastq.gz` | `fastq-nn` `zymo_fast2_dim2n_h192_all.bin` | **155,009,073** | 3.9033 b/b | -7.80% vs FQZ5; -15.65% vs CoLoRd; -25.29% vs SPRING |
 | FASTQ (FQZ10) | `bact_16s_barcode05.fastq` | `fastq-nn` `16s_fast2x2_h192_all.bin` | **270,169,721** | 4.2164 b/b | -11.37% vs FQZ5; -13.04% vs CoLoRd; -22.53% vs SPRING |
@@ -3978,17 +3976,28 @@ truncation).
 | A/B existing codecs | old vs new byte-identical on `signal_subset.ontr`: signal-fast 8M 56,818,260 B `1b15aad0…`; signal-speed 8M 57,364,988 B `b91e77ce…`; signal-scm3 64M 56,092,001 B `f41372f4…`; auto 8M 56,818,260 B `11f92265…`; `tiny_vbz.pod5` pod5 default `f3384eca…`, pod5 scm3 1M `8f9edd4e…` |
 | Gates | `blood check` ok; `blood lint` 0 findings (1 pre-existing advice `src/cram/cram.blood:113`); `blood test --timeout 120` **284/284** (276 + 8 FST2 tests); `build/ontzip` **11,383,475 B** sha256 `8c7254d9639581c55a0bde2da686afaf44cef613e97cb6c9c918a5e7fb49d78e`; `selftest` 34/34; `make linux` **11,733,216 B** sha256 `6d23e19ee916171b90a4abb2c79726922a933b08ff4e21f3f66d4eef568a470b`; legacy conformance **49/49** (15 legacy, 34 current; refreshed for `8c7254d9…`) |
 
-**Honest limits.** The integrated Blood port does not reach the S13 prototype's 1 GB/s-class
-decode: on `plasmid_subset.ontr` at load 16.7 it measured enc 123.1 / dec 499.9 MB/s vs the
-prototype's 193.9 / 1030.2 MB/s (0.63× / 0.49×), and FST2 decode is slower than SCM3 and SFSH
-on both ONTR and POD5; FST2 encode is 4.7–6.6× faster than SCM3 on ONTR and 2.1–3.8× faster
-on POD5. The ratio is 0.48–0.94% larger than SCM3 8M (smaller than SFSH by 1.37–2.59%, larger
-than SF v3 by 1.63–3.49%). `--codec auto` was left unchanged; recommendation is not to switch
-auto to FST2 unless decode is optimized first. Block-size behavior differs from the prototype
-(record-aligned ONTZ blocks; header `block_size` raised to largest read, 35,159,266 B for
-`plasmid_subset.ontr`); 1M blocks recover a smaller size on plasmid but are worse on
-`signal_subset`. SF v3/VBZ baselines were not re-measured (documented same-file values). Full
-conformance matrix and red-team suites were not re-run for Wave 8A (latest remain Wave 7C H2e on `8494d77e…`). Full evidence: `docs/BENCHMARKS.md` Wave 8A, `docs/EXPERIMENTS.md` Wave 8A.
+**Honest limits at Wave 8A (decode superseded by Wave 8A2).** The Wave 8A Blood port did not
+reach the S13 prototype's 1 GB/s-class decode: on `plasmid_subset.ontr` at load 16.7 it
+measured enc 123.1 / dec 499.9 MB/s vs the prototype's 193.9 / 1030.2 MB/s (0.63× / 0.49×),
+and Blood FST2 decode was slower than SCM3 and SFSH on both ONTR and POD5. **Wave 8A2 moves
+decode to the C kernel `src/ffi/fst2_kernel.c`: `bench` 8T dec is 1291.9 MB/s plasmid /
+1467.7 MB/s signal_subset at load 3.1–4.3 (12T 1320.7 / 1459.5; 4T 1006.2 / 846.8; 1T 392.1 /
+243.5), 2.3–2.8× / 2.7–3.2× the Wave 8A Blood port, above the 1 GB/s-class target and
+1.1–1.2× the prototype's 8T/12T plasmid numbers; POD5 8T is 249.9 / 215.8 MB/s (plasmid_556 /
+chrom).** FST2 encode is 4.7–6.6× faster than SCM3 on ONTR and 2.1–3.8× faster on POD5. The
+ratio is 0.48–0.94% larger than SCM3 8M (smaller than SFSH by 1.37–2.59%, larger than SF v3
+by 1.63–3.49%). FST2 remains slower than SFSH 8T decode on every corpus (1998.4 / 2673.1 /
+335.7 / 364.9 MB/s in the same window) and 0.48–0.94% vs SCM3 8M; SCM3 8T also beats FST2 on
+signal (1808.0 vs 1467.7) and chrom (247.6 vs 215.8), so `--codec auto` stays unchanged
+(`signal-fast`/SFSH on ONTR, `pod5`/SCM3 on POD5). Block-size behavior differs from the
+prototype (record-aligned ONTZ blocks; header `block_size` raised to largest read, 35,159,266
+B for `plasmid_subset.ontr`); 1M blocks recover a smaller size on plasmid but are worse on
+`signal_subset`; streaming `dec --threads 8` on plasmid is capped at one inflight block by
+that header size (pre-existing spine behavior affecting all codecs; `bench` parallel decode
+exercises the kernel). SF v3/VBZ baselines were not re-measured (documented same-file values).
+Full conformance matrix and red-team suites were not re-run for Wave 8A/8A2 (latest remain
+Wave 7C H2e on `8494d77e…`). Full evidence: `docs/BENCHMARKS.md` Wave 8A/8A2,
+`docs/EXPERIMENTS.md` Wave 8A/8A2.
 
 ## Wave 8D — ONTC v3 headroom pass (2026-12-31)
 
@@ -4240,3 +4249,73 @@ quality-model `model_forward` (sampled 813/859 samples in `model_forward`; full 
 `demo_tumor` decode of 382 MB raw took 1,044.75 s real / 2,629.19 s user in Wave 6B), so
 large-block single-block random access is slow rather than broken; multi-block correctness is
 covered by the 11-block real tests and the v5/v6 fixtures. At landing, `get-block 0 --ref` on `slice.b2.ontz` had been running 5+ min at ~90–100% CPU without finishing (sampled in `model_forward`); no large-block completion time is claimed.
+
+## Wave 8A2 — FST2 C decode kernel (2026-12-31)
+
+Base main `75b04c9` (Wave 8B + Wave 8E + Wave 8F + Wave 8C BAMZ v6 + Wave 8D ONTC v3 + Wave 8A
+FST2, Blood v0.0.28). Follow-up to Wave 8A: FST2 block format (`FST2` v1), encoder, container
+bytes, CLI, registry and `--codec auto` defaults are unchanged. Only the decode hot path
+changes: the Blood scalar decoder is replaced by `src/ffi/fst2_kernel.c` (new, 245 lines)
+exposing `fst2_decode_chunk_c` and `fst2_decode_group4_c` (4-lane interleaved 64K-sample
+chunks) with packed `FST2_SYMINFO` (base/eb/neg) and `fc` (`freq | (cum << 16)`) tables,
+branchless rANS renormalisation (at-most-2-byte property), 32-bit extra-bit refill with a safe
+fast path and a `noinline` bounds-checked slow path, and exact finish checks (`state ==
+RANS_L`, stream/extra pointers at end, zero bit buffer). Return codes: 0 ok, 1 truncated
+stream, 2 bad finish state, 3 output overflow, 4 stream bounds, 5 bad chunk descriptor;
+`fst2_decode_error` maps 1/4 to `CodecError.Truncated`, 3/5/2 to `CodecError.Invalid`. The
+Blood reference decoder stays reachable as `fst2.decode_into_ref` and is cross-checked by the
+new test `fst2 c decode matches blood reference` (normal, headerless, readid-headerless, edge
+residuals and chunked inputs).
+
+**Wiring.** `src/signal/scm3.blood`: `@repr(C)` `Fst2Chunk` struct (`x0 i16, n/state/rlen/elen
+u32, stream_off/extra_off/out_off u64, mean i32, stdq u16, pad u16`) and two methods
+`fst2_decode_chunk` / `fst2_decode_group4` on the existing `shareable extern service ScmC`.
+`package.blood`: both symbols and `src/ffi/fst2_kernel.c` added to `common.c_sources`.
+`src/signal/fst2.blood`: local `ChunkDesc` removed (uses `Fst2Chunk`), `fc: Vec<u32>` built
+alongside `freq`/`cum`/`dec`; `decode_into` dispatches to C (4-lane groups when four
+consecutive descriptors share `n > 1`, else single-lane), `decode_into_ref` runs the Blood
+reference path through the shared `decode_into_impl(use_c)`; `decode_chunk`/`lane_init`/
+`decode_chunk4` take `Fst2Chunk`. No `std.Unsafe` added outside `src/ffi/`.
+
+**Correctness.** All FST2 containers are byte-identical to Wave 8A/8C (plasmid_subset.ontr 8M
+116,636,621 B sha256 `d2f3fee0e56ff8f545825d0d6e68bab089e6d4b8b59f23c9b0429f629ef389a3`,
+signal_subset.ontr 8M 56,578,012 B sha256
+`d4712f0b6efdd6c28886a6f663026c988736ab56169f67a4a9073db95b84009c`, plasmid_556.pod5 8M
+516,167,464 B, chrom_acc_576.pod5 8M 231,325,124 B; 1M/2M/4M/16M/64M plasmid and 1M signal
+also identical). Decoding Wave 8A containers with the new binary reproduces raw sha256
+`1fb964ab…` (plasmid), `b647f6ca…` (signal), `342d303b…` (plasmid_556), `98e2130d…` (chrom)
+and `verify` 20/20, 16/16, 91/91, 73/73. Old pre-Wave-8A reader (`build/ontzip` 11,333,923 B
+`8494d77e…`) rejects FST2 cleanly (`CodecError.BadMagic`, `verify bad_magic`, `info` exit 0
+`magic=FST2 ver=1 access=unknown`).
+
+**Speed (shared host, load 3.1–4.3).** `bench --codec signal-fst2 --block-size 8M` (multi
+thread dec): `plasmid_subset.ontr` 1T 392.1, 4T 1006.2, 8T **1291.9**, 12T **1320.7** MB/s
+(Wave 8A 170.8 / 360.5 / 499.9 / 522.1; S13 prototype 194.8 / 661.9 / 1066.1 / 1174.1);
+`signal_subset.ontr` 1T 243.5, 4T 846.8, 8T **1467.7**, 12T **1459.5** MB/s (Wave 8A 88.7 /
+269.6 / 462.5 / 452.3). POD5 (`--codec pod5 --signal-mode fst2`, file-size MB/s): plasmid_556
+1T 143.9, 4T 247.5, 8T 249.9 MB/s; chrom 1T 100.7, 4T 212.9, 8T 215.8 MB/s. Peak RSS: plasmid
+339.0 MB at 8T, signal 194.7 MB, plasmid_556 973.6 MB, chrom 317.4 MB. Single-thread dec in
+the same runs: plasmid 389.1–394.3 MB/s, signal 245.7–247.4 MB/s. Earlier runs under load
+9.8–17.3 measured 832.4–1256.6 MB/s plasmid 8T and 820.0–1248.6 MB/s signal 8T (host
+contention; user CPU per byte is stable). Same-window 8T comparisons (load 2.1–3.7): plasmid
+SCM3 910.6 / SFSH 1998.4 MB/s; signal SCM3 1808.0 / SFSH 2673.1 MB/s; plasmid_556 SCM3 208.6 /
+SFSH 335.7 MB/s; chrom SCM3 247.6 / SFSH 364.9 MB/s. Streaming `dec` (load 7.09): plasmid 1T
+0.74 s (394.9 MB/s), 8T 0.73 s (400.3 MB/s); signal 1T 0.53 s (260.8 MB/s), 8T 0.20 s (691.0
+MB/s); plasmid streaming 8T is capped at inflight 1 by header `block_size` 35,159,266 B
+(pre-existing spine behavior for all codecs), while `bench` parallel decode exercises the
+kernel.
+
+**Decision.** The C kernel reaches the 1 GB/s-class target on ONTR at 8T/12T (1291.9 / 1467.7
+MB/s at 8T, 1320.7 / 1459.5 at 12T; 1.1–1.2× the S13 prototype's plasmid numbers). FST2
+remains slower than SFSH 8T decode on every corpus and 0.48–0.94% larger than SCM3 8M; SCM3
+8T also beats FST2 on signal/chrom, so `--codec auto` stays unchanged (`signal-fast`/SFSH on
+ONTR, `pod5`/SCM3 on POD5).
+
+**Gates.** `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test
+--timeout 120` **299/299**; `build/ontzip` **11,416,851 B** sha256
+`49109b2a4155f52f1822a61768068fed51ca3e305f5639ecfbedd683d95b4900`; `selftest` 34/34;
+`make linux` **11,781,856 B** static x86-64 ELF sha256
+`97b5583b64df34c6279f433919cc5941994415cd4a63c9f883ca2882ce19ae39`; legacy conformance
+**50/50** (16 legacy, 34 current; refreshed for `49109b2a…`). Full conformance matrix and
+red-team suites were not re-run for Wave 8A2 (latest remain Wave 7C H2e on `8494d77e…`). Full
+evidence: `docs/BENCHMARKS.md` Wave 8A2, `docs/EXPERIMENTS.md` Wave 8A2.
