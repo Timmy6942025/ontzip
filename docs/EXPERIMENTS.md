@@ -1,7 +1,7 @@
 # ONTZ Experiment Ledger
 
 Current build (Wave 9B BAMZ v6 SME decode two-worker batch policy on `2266bb9` + Wave 9C + Wave 9A FQZ10 speed, 2026-12-31, base `00d814e` = v1.0.0 release + Wave 9D Python API + Wave 9E release readiness, Blood v0.0.28):
-`build/ontzip` @@BUILD_SIZE@@ B sha256 `@@BUILD_SHA@@`, `build/ontzip-linux` @@LINUX_SIZE@@ B sha256 `@@LINUX_SHA@@`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **299/299**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `@@BUILD_SHA_SHORT@@…`), `make linux` ok. Wave 9B is decoder-only (encoder output bytes unchanged; decoded raw BAM SHA-256 matches v5/v6): `bamz2_container_decode`'s SME batch path now uses two batch workers when a container has at most 16 blocks (each worker's batch fills up to 16 SMOPA columns per GEMM pass; four sparse workers doubled total SMOPA work), cutting 4T BAMZ v6 decode wall time on `demo_tumor.bam` from 350.61 s to **311.87 s** (**1.124x**, **1.2251 MB/s** raw BAM, decoded SHA `a1258890…`), `demo_normal.bam` from 293.62 s to **212.10 s** (**1.384x**, SHA `656f95f8…`), and `demo.bam` from 241.16 s to **181.34 s** (**1.330x**, SHA `cdb6ed56…`); shared-batch row-split SME teams (team-of-4 / 2x2 / team-of-2) were byte-identical but slower on the full tumor container (421.13 / 374.83 / 365.28 s) and were not landed. Details in the Wave 9B sections of `docs/EXPERIMENTS.md`, `docs/BENCHMARKS.md`, `docs/PLATFORM.md`, and `docs/SPEC.md`.
+`build/ontzip` 11,466,707 B sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd`, `build/ontzip-linux` 11,817,248 B sha256 `4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **300/300**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `79bc926c…`), `make linux` ok. Wave 9B is decoder-only (encoder output bytes unchanged; decoded raw BAM SHA-256 matches v5/v6): `bamz2_container_decode`'s SME batch path now uses two batch workers when a container has at most 16 blocks (each worker's batch fills up to 16 SMOPA columns per GEMM pass; four sparse workers doubled total SMOPA work), cutting 4T BAMZ v6 decode wall time on `demo_tumor.bam` from 350.61 s to **314.19 s** on the final build (**1.116x**, **1.2161 MB/s** raw BAM, decoded SHA `a1258890…`; 311.87 s / 1.2251 MB/s on the pre-rebase Wave 9B build `ea46902c…`, same `bamz2.c`), `demo_normal.bam` from 293.62 s to **212.10 s** (**1.384x**, SHA `656f95f8…`), and `demo.bam` from 241.16 s to **181.34 s** (**1.330x**, SHA `cdb6ed56…`); shared-batch row-split SME teams (team-of-4 / 2x2 / team-of-2) were byte-identical but slower on the full tumor container (421.13 / 374.83 / 365.28 s) and were not landed. Details in the Wave 9B sections of `docs/EXPERIMENTS.md`, `docs/BENCHMARKS.md`, `docs/PLATFORM.md`, and `docs/SPEC.md`.
 
 Previous build — Wave 9A FQZ10 speed on `735bc81` + Wave 9A, 2026-12-31, base `00d814e` = v1.0.0 release + Wave 9D Python API + Wave 9E release readiness, Blood v0.0.28):
 `build/ontzip` 11,466,707 B sha256 `dd5668874784ed156192cd3388d41a45a423f6f7a1584b8475b767591a283a5f`, `build/ontzip-linux` 11,817,248 B sha256 `266258c0e6ec46635fd84741af50b0ac529406d7620585af3d1e4619a85d960e`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **300/300** (299 + new SMix2 C-vs-reference test), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `dd566887…`), `make linux` ok. Wave 9A FQZ10 (`--codec fastq-nn`) speed on gm24631 4T: encode **56.642 s = 4.354 MB/s**, decode **59.969 s = 4.113 MB/s** (`fqz9-speed` 3.52 -> 4.11 MB/s; host load 2.87 -> 5.88 encode / 5.88 -> 7.38 decode); containers byte-identical to baseline (gm 76,417,107 B `30bbdffc…`, zymo 155,009,073 B `547c9b03…`, 16S 270,169,721 B `e2e2e5da…`, gm200 5,033,608 B `f85b07f2…`), decoded SHA-256 matches raw (`417e1b94…`, `4fb5bda6…`, `d8ea3349…`, `e282f9d8…`); C SMix2 kernel (`src/ffi/smix2_kernel.c`) + transposed 128/64 split pipeline; full details in `docs/BENCHMARKS.md`, `docs/SPEC.md`, `docs/EXPERIMENTS.md`, `docs/PLATFORM.md` Wave 9A. The v1.0.0 release build remains `fd59bc10…` / `095e2801…` (release notes/quickstart).
@@ -4691,7 +4691,8 @@ policy matches the crossover: s300_b512k (7 blocks) 4.37 -> 3.70 s (1.18x), s300
 blocks) 2.68 -> 2.32 s (1.16x), while s1500_b256k (141 blocks, unchanged path) 15.15 vs
 14.20 s and s1500_b1m (18 blocks, unchanged path) 16.94 vs 18.01 s are noise.
 
-**Final measurements (same build `ea46902c...`; 32 MiB blocks; 4T; `--ref`).**
+**Final measurements (build `ea46902c...` on the Wave 8 base, `src/ffi/bamz2.c` identical to the
+rebased final build `79bc926c...`; 32 MiB blocks; 4T; `--ref`).**
 
 | Corpus | baseline 4T real / user / RSS | new 4T real / user / RSS | speedup | new MB/s (raw) | decoded SHA-256 |
 |---|---:|---:|---:|---:|---|
@@ -4708,15 +4709,18 @@ host sleep/load (wall 1193.06 s invalid, SHA matched `cdb6ed56...`); the 181.34 
 the clean rerun.
 
 **Goal `bam-decode-speed`.** Value = 382,070,490 / decode_seconds / 1e6 = raw BAM MB/s on
-`demo_tumor.bam` at 4T. Baseline v6 1.0927 MB/s (v4 0.3734 -> 1.078); new v6 **1.2251 MB/s**.
+`demo_tumor.bam` at 4T. Baseline v6 1.0927 MB/s (v4 0.3734 -> 1.078); final build `79bc926c...`
+**1.2161 MB/s** (314.19 s; pre-rebase Wave 9B build `ea46902c...` 1.2251 MB/s at 311.87 s).
 
-**Gates.** `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test
---timeout 120` **299/299**; `blood build -o build/ontzip` -> **11,416,851 B** sha256
-`ea46902c2b6177ed1a8f84e784cf1d37868dd142661e5f223776486443d68b00`; `./build/ontzip selftest`
+**Gates (final rebased build on `2266bb9`).** `blood check` ok; `blood lint` 0 findings (1
+pre-existing advice); `blood test --timeout 120` **300/300**; `blood build -o build/ontzip` ->
+**11,466,707 B** sha256
+`79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd`; `./build/ontzip selftest`
 **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34
-current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `ea46902c...`); `make
-linux` -> `build/ontzip-linux` **11,782,048 B** static x86-64 ELF sha256
-`e0d2e780558540d2d5cb3ad8f4d927e869de261c9c57ea08c8d8b686d8abf157`. Encoder byte-identity:
+current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `79bc926c...`); `make
+linux` -> `build/ontzip-linux` **11,817,248 B** static x86-64 ELF sha256
+`4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52`. Final-build tumor
+recheck: 314.19 s / 614.96 s user / 3.76 s sys / 679,936,000 B RSS / 4.961 T instructions / 1.985 T cycles / 1.2161 MB/s raw BAM (SHA `a1258890...`; load 2.45 -> 4.25; 1.116x vs back-to-back baseline 350.61 s). Encoder byte-identity:
 `s300.bam` `--block-size 262144` encodes to `81ccc475734f9cdc...` with both baseline and new
 binaries (equals existing container). Decoded SHA-256 at T=1 and T=4 matches on s30
 `80d09838...`, s300 `0034f5bc...`, s1500 `8c855127...` and on full tumor/normal/demo. Full
