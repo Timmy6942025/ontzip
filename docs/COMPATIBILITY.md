@@ -1,6 +1,6 @@
 # ONTZ format compatibility policy and payload audit
 
-Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e`):
+Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
 `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
 sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
@@ -415,7 +415,7 @@ build/ontzip` passes **49/49** (15 legacy, 34 current; `bamz4` and `vcf3` legacy
 and `tests/legacy_compat_tests.blood` passes 2/2. Integrated Wave 6B + Wave 6C landing on
 `a88e33e` (2026-12-29, measured on Blood v0.0.25): `build/ontzip` 11,547,859 B sha256 `712ef227…`,
 `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, `blood test` 271/271, `selftest` 34/34,
-legacy conformance 49/49. Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e` +
+legacy conformance 49/49. Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1` +
 Wave 8D): `python3 tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15 legacy,
 34 current) on `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`; `build/ontzip-linux`
 11,751,072 B sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 advice),

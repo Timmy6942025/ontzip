@@ -1,6 +1,6 @@
 # ONTZ Platform & Ecosystem Layer (Wave 2B/2C, integrated)
 
-Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e`):
+Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
 `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
 sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
@@ -1844,7 +1844,7 @@ key-size checks match; red-team 0 serious (corrupt 15 codecs / 27,437 cases, fuz
 
 ## 25. Wave 8D integration notes (ONTC v3 headroom pass: block compressor choice, metadata compaction, SV-VCF4 routing, 2026-12-31)
 
-Base `origin/main` `c1a2d3e` (Blood v0.0.28), worktree `wave8d`. ONTZ payload formats
+Base `origin/main` `b97b2d1` (Wave 8A FST2 on `c1a2d3e`, Blood v0.0.28), worktree `wave8d`. ONTZ payload formats
 unchanged; ONTC archive version 2 written (header byte 4 = 2, byte 6 = metadata codec). v1
 archives remain readable; pre-Wave-8D readers fail cleanly (`corpus: invalid: bad version`,
 exit 1, no output file).

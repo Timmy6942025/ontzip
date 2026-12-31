@@ -1,6 +1,6 @@
 # ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.28)
 
-Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e`):
+Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
 `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
 sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
@@ -2078,9 +2078,9 @@ BGZF blocks; other ONTZ members reject range (`range extraction not supported fo
 members`).
 ## 6. Final results
 
-### Final-build headline results (Wave 8D on `c1a2d3e`, `6da6bf75343573af…`; Wave 6 + Wave 7A + Wave 7C + Wave 8A + Wave 8D integrated)
+### Final-build headline results (Wave 8D on `b97b2d1`, `6da6bf75343573af…`; Wave 6 + Wave 7A + Wave 7C + Wave 8A + Wave 8D integrated)
 
-Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e` + Wave 8D,
+Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1` + Wave 8D,
 Blood v0.0.28): `build/ontzip` **11,400,179 B** sha256 `6da6bf75343573af…`;
 `build/ontzip-linux` **11,751,072 B** sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint`
 0 findings (1 pre-existing advice), `blood test --timeout 120` **287/287** (284 + 3
@@ -3951,7 +3951,7 @@ conformance matrix and red-team suites were not re-run for Wave 8A (latest remai
 
 ## Wave 8D — ONTC v3 headroom pass (2026-12-31)
 
-Base `origin/main` `c1a2d3e` (Blood v0.0.28), worktree `wave8d`, manifest
+Base `origin/main` `b97b2d1` (Wave 8A FST2 on `c1a2d3e`, Blood v0.0.28), worktree `wave8d`, manifest
 `experiments/ontc-v3/manifest.tsv` (same 16 members/3 refs as Wave 7C; the two HG002 SV VCFs
 routed as `ontz+recipe` + codec `vcf` instead of `best`). ONTZ payload formats unchanged.
 ONTC archive version 2 is written (header byte 4 = 2, byte 6 = metadata codec); v1 archives
