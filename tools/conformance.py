@@ -2271,11 +2271,13 @@ def build_blood_harness(exp_dir: Path, work_dir: Path, timeout: float = 300.0,
         else:
             dec_call = f"{dec_ns}.decode_into(payload, raw_len, mut out)"
         if fns["decode"].get("needs"):
-            dec_call = ("provide { " + ", ".join(fns["decode"]["needs"]) + " } {\n"
+            dec_needs = [n if "." in n else f"{dec_ns}.{n}" for n in fns["decode"]["needs"]]
+            dec_call = ("provide { " + ", ".join(dec_needs) + " } {\n"
                         "            " + dec_call + "\n"
                         "        }")
         if fns["encode"].get("needs"):
-            enc_call = ("provide { " + ", ".join(fns["encode"]["needs"]) + " } {\n"
+            enc_needs = [n if "." in n else f"{enc_ns}.{n}" for n in fns["encode"]["needs"]]
+            enc_call = ("provide { " + ", ".join(enc_needs) + " } {\n"
                         "            " + enc_call + "\n"
                         "        }")
         code = HARNESS_TEMPLATE.format(

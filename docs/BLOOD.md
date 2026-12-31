@@ -1,7 +1,8 @@
 # Blood v0.0.28 — capabilities, measurements, and recommendations
 
-Status: updated 2026-12-30 for the ONTZ root upgrade from Blood v0.0.26 to v0.0.28 (base main
-`ec03fac`, Wave 7C: ONTC cross-member CRAM recipe `CRR1`; upgrade commit on top of `ec03fac`).
+Status: updated 2026-12-31 for the Wave 7C H2e final verification on main `428fc7e` (Blood
+v0.0.28 upgrade commit on top of base main `ec03fac`, Wave 7C: ONTC cross-member CRAM recipe
+`CRR1`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code).
 Toolchain: `blood 0.0.28 (#43475fb3, store vintage #b6a0044a)`, `zig 0.17.1`, macOS arm64
 (Apple M4 Pro, 12 cores, 24 GB RAM). `blood toolchain default 0.0.28` pins the global default
 (Blood's stable auto-update had already flipped `~/.blood/default` to v0.0.28 once during Wave
@@ -53,6 +54,20 @@ historical appendix.
   compiled codec semantics or outputs; the v0.0.26 kernel measurements (§4 of the historical
   appendix) remain the current evidence for Blood-vs-C kernel choices, and the v0.0.28 gates
   exercise the full 276-test suite, 34 selftests and 49 legacy fixtures unchanged.
+- **H2e final verification on main `428fc7e` (2026-12-30/31):** `build/ontzip` 11,333,923 B
+  sha256 `8494d77ee1d0b48f…`, `build/ontzip-linux` 11,699,040 B sha256 `65082148…`; `blood
+  check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120`
+  276/276, `selftest` 34/34, `make linux` ok, legacy conformance 49/49 (15 legacy, 34 current;
+  refreshed for `8494d77e…`). Full conformance matrix fresh on `8494d77e…`
+  (2026-12-30T20:55:45Z–23:00:28Z, merged 2026-12-31T00:04:57Z): 64 experiments / 125 entries /
+  25 corpora, 0 failures, 0 probe failures, 14 skipped, every entry `build_sha256=8494d77e…`,
+  34/34 key-size checks match. All red-team suites fresh on `8494d77e…`
+  (2026-12-30T19:04:57Z–19:18:51Z): 0 serious findings (corrupt 15 codecs / 27,437 cases, 50
+  accepted_invalid bam2; fuzz 20 targets / 1,768 cases; stream 21/21; cross_version 47/47;
+  platform 32/32 with the new ONTC kind 7 `ontc_cram_recipe` probe; audit 39 probes, 38 ok / 1
+  info / 0 defects). On rebased `6379e87` (Wave 8R x86-64 scalar SCM/SF decode fixes) the
+  macOS build is byte-identical `8494d77e…` and `make linux` gives 11,700,128 B sha256
+  `b2883590…` (matching the Linux verification workflow).
 
 ## 2. Toolchain and release notes
 

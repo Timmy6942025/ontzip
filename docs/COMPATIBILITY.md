@@ -1,29 +1,40 @@
 # ONTZ format compatibility policy and payload audit
 
-Status: Wave 4A (2026-12-28), ONTZ container v1, Blood v0.0.28 (current; Wave 4A measurements were on Blood v0.0.25; Wave 7C was measured on Blood v0.0.26).
+Status: Wave 4A (2026-12-28), ONTZ container v1, Blood v0.0.28 (current; Wave 4A measurements were on Blood v0.0.25; Wave 7C was measured on Blood v0.0.26; H2e verified on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code).
 
-Current build (Wave 8R readiness on main `6379e87`, 2026-12-30, Blood v0.0.28): `build/ontzip`
-11,333,923 B sha256
+Current build (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on base main `ec03fac`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
+`build/ontzip` 11,333,923 B sha256
 `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`; `build/ontzip-linux`
 11,700,128 B sha256
 `b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`; `blood check` ok,
 `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 276/276, `selftest`
 34/34, `make linux` ok, legacy conformance 49/49 (15 legacy, 34 current; refreshed for
-`8494d77e…`); x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525,
-2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance
-49/49, 7 byte-exact round-trips); ONTZ payload formats are unchanged (the Wave 8R scalar-path
-fixes only correct non-NEON x86-64 decode; the macOS arm64 binary is byte-identical). Previous
-build (Blood v0.0.28 upgrade on base main `ec03fac`, 2026-12-30): `build/ontzip` 11,333,923 B
-sha256 `8494d77e…`; `build/ontzip-linux` 11,699,040 B sha256 `65082148…` (superseded after
-failing 8/49 legacy fixtures on x86-64); `blood pkg update` moved the `verify` pin to
-`refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change;
-the compiler upgrade required no Blood source edits and produced byte-identical encoder
-outputs on 28/28 A/B fixture/codec cases, an 11-member ONTC tiny archive (150,231 B `1a6d72ea…`,
-verify OK 11/11), and corpus encodes (`signal_subset.ontr` 56,818,260 B `11f92265…`,
-`chrom_acc_576.pod5` 230,175,242 B `7955860b…`, `demo.bam` `bam2 --ref chr20.fna` 37,069,172 B,
-`gm24631_271.fastq.gz` fastq 87,700,166 B `8a86587e…`), with decoded SHA-256 matching.
-ONTZ payload formats are unchanged.
-Previous build (Blood v0.0.26, 2026-12-30, main `13f6794` + Wave 7C ONTC cross-member CRAM
+`8494d77e…`). `blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite
+--to 0.0.28 --from 0.0.26` reports 0 files would change; the compiler upgrade required no
+Blood source edits and produced byte-identical encoder outputs on 28/28 A/B fixture/codec
+cases, an 11-member ONTC tiny archive (150,231 B `1a6d72ea…`, verify OK 11/11), and corpus
+encodes (`signal_subset.ontr` 56,818,260 B `11f92265…`, `chrom_acc_576.pod5` 230,175,242 B
+`7955860b…`, `demo.bam` `bam2 --ref chr20.fna` 37,069,172 B, `gm24631_271.fastq.gz` fastq
+87,700,166 B `8a86587e…`), with decoded SHA-256 matching. ONTZ payload formats are unchanged.
+On rebased `6379e87` the macOS build is byte-identical (`8494d77e…`) and `make linux` gives
+`build/ontzip-linux` 11,700,128 B sha256
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (matching the Linux
+verification workflow); x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures before the x86-64 scalar-path fixes in `6379e87`). The `428fc7e` x86-64 Linux build `65082148…` was
+superseded after failing 8/49 legacy fixtures on x86-64 (fixed in `6379e87`). Full
+conformance matrix fresh on `8494d77e…` (2026-12-30T20:55:45Z–
+23:00:28Z, merged 2026-12-31T00:04:57Z): 64 experiments / 125 entries / 25 corpora, 0 failures,
+0 probe failures, 14 skipped, every entry `build_sha256=8494d77e…`, 34/34 key-size checks
+match. All red-team suites fresh on `8494d77e…` (2026-12-30T19:04:57Z–19:18:51Z): 0 serious
+findings (corrupt 15 codecs / 27,437 cases, 50 accepted_invalid bam2; fuzz 20 targets / 1,768
+cases; stream 21/21; cross_version 47/47; platform 32/32 with the new ONTC kind 7
+`ontc_cram_recipe` probe; audit 39 probes, 38 ok / 1 info / 0 defects). Key sizes
+re-reproduced on `8494d77e…`: Wave 7C 16-member ONTC archive 1,610,350,362 B `0591251f…` and
+Wave 7A joint archive 107,161,847 B `aded78c0…` byte-identical; ONTC v2 1,724,511,114 B
+`678a5f92…` is the historical `718cb91` baseline (BAMZ v4/VCF3/FQZ9) and is not
+byte-reproducible on current writers. New finding D26: crafted ONTC metadata with
+out-of-bounds length fields traps `bounds_check` in `open_archive` (pre-existing, not in the
+default suite; repro script in the H2e report handoff). Previous build (Blood v0.0.26,
+2026-12-30, main `13f6794` + Wave 7C ONTC cross-member CRAM
 recipe `CRR1`; measured on Blood v0.0.26): `build/ontzip` 11,583,107 B sha256
 `3eba740b858c6059a86bc1bf144b1445aade37abe5a75d6f9e900a5a4146e891`; `build/ontzip-linux`
 11,681,008 B sha256
@@ -37,7 +48,7 @@ sha256 `1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251`; `buil
 11,572,696 B sha256
 `019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a`; `blood test --timeout 120`
 274/274, `selftest` 34/34, legacy conformance 49/49, conformance 125/125 entries fresh on
-`1378263d…`, red-team 0 serious fresh on `1378263d…` (not re-run for Wave 7C or v0.0.28).
+`1378263d…` (Wave 6 H2d; superseded by the H2e run above).
 Wave 6A FQZ10, Wave 6B BAMZ v5, Wave 6C VCF4, Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 and
 Wave 7C ONTC CRAM recipe changed current outputs (legacy payloads decode unchanged); the Blood
 v0.0.26 upgrade itself required no Blood source edits and produced byte-identical encoder
@@ -314,24 +325,28 @@ build/ontzip` passes **49/49** (15 legacy, 34 current; `bamz4` and `vcf3` legacy
 and `tests/legacy_compat_tests.blood` passes 2/2. Integrated Wave 6B + Wave 6C landing on
 `a88e33e` (2026-12-29, measured on Blood v0.0.25): `build/ontzip` 11,547,859 B sha256 `712ef227…`,
 `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, `blood test` 271/271, `selftest` 34/34,
-legacy conformance 49/49. Current build (Wave 8R readiness on main `6379e87`, 2026-12-30,
-Blood v0.0.28): `python3 tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15
-legacy, 34 current) on `build/ontzip` 11,333,923 B sha256 `8494d77e…`; `build/ontzip-linux`
-11,700,128 B sha256 `b2883590…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood
-test --timeout 120` 276/276, `selftest` 34/34; x86-64 Linux runtime verified on GitHub Actions
-`ubuntu-latest` (run 52866886525, 2026-12-31: `build/ontzip-linux` legacy conformance 49/49,
-selftest 34/34, corpus selftest OK, 7 byte-exact round-trips; the first run 52817184646 failed
-8/49 legacy fixtures before the scalar-path fixes in `6379e87`). Previous build (Blood v0.0.28
-upgrade on base main `ec03fac`, 2026-12-30): `build/ontzip` 11,333,923 B sha256 `8494d77e…`;
-`build/ontzip-linux` 11,699,040 B sha256 `65082148…`; `blood rewrite --to 0.0.28 --from 0.0.26`
-reports 0 files would change; encoder outputs are byte-identical to the v0.0.26 build of the
-same tree (28/28 A/B fixture/codec cases + ONTC tiny archive + corpus encodes). Wave 7C (2026-12-30, main
-`13f6794` + ONTC cross-member CRAM recipe, measured on Blood v0.0.26): `python3
-tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15 legacy, 34 current) on
-`build/ontzip` 11,583,107 B sha256 `3eba740b…`; `build/ontzip-linux` 11,681,008 B sha256
-`d3791f60…`; `blood test --timeout 120` 276/276, `selftest` 34/34; the full conformance matrix
-and red-team suites were not re-run for Wave 7C and remain the Wave 6 H2d results on
-`1378263d…`. Wave 6 H2d build (Blood v0.0.26, 2026-12-30, main `f4d7613` = Wave 6 + Wave 7A):
+legacy conformance 49/49. Current build (Wave 7C H2e final verification on main `428fc7e` =
+Blood v0.0.28 upgrade on base main `ec03fac`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
+`python3 tools/legacy_conformance.py --bin build/ontzip` passes **49/49** (15 legacy, 34
+current; ONTC kind/recipe IDs are archive metadata, not ONTZ payload magics, so no new legacy
+fixture) on `build/ontzip` 11,333,923 B sha256 `8494d77e…`; `build/ontzip-linux` 11,699,040 B
+sha256 `65082148…` on `428fc7e` (on rebased `6379e87` the macOS build is byte-identical
+`8494d77e…` and `build/ontzip-linux` is 11,700,128 B sha256 `b2883590…`);
+`docs/conformance/legacy_fixtures.{json,md}` refreshed for `8494d77e…` (updated_at
+2026-12-31T00:03:37Z); `blood check` ok, `blood lint` 0 findings (1 advice), `blood test
+--timeout 120` 276/276, `selftest` 34/34; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0
+files would change; encoder outputs are byte-identical to the v0.0.26 build of the same tree
+(28/28 A/B fixture/codec cases + ONTC tiny archive + corpus encodes). Full conformance matrix
+fresh on `8494d77e…`: 64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures,
+14 skipped, every entry `build_sha256=8494d77e…`, 34/34 key-size checks match; all red-team
+suites fresh on `8494d77e…`: 0 serious findings (corrupt 15 codecs / 27,437 cases; fuzz 20
+targets / 1,768 cases; stream 21/21; cross_version 47/47; platform 32/32 with the new ONTC
+kind 7 `ontc_cram_recipe` probe; audit 39 probes, 38 ok / 1 info / 0 defects). Wave 7C
+(2026-12-30, main `13f6794` + ONTC cross-member CRAM recipe, measured on Blood v0.0.26):
+`python3 tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15 legacy, 34 current)
+on `build/ontzip` 11,583,107 B sha256 `3eba740b…`; `build/ontzip-linux` 11,681,008 B sha256
+`d3791f60…`; `blood test --timeout 120` 276/276, `selftest` 34/34; superseded by H2e above.
+Wave 6 H2d build (Blood v0.0.26, 2026-12-30, main `f4d7613` = Wave 6 + Wave 7A):
 `python3 tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15 legacy, 34 current)
 on `build/ontzip` 11,515,395 B sha256 `1378263d…`; `build/ontzip-linux` 11,572,696 B sha256
 `019cbbab…`; `blood test --timeout 120` 274/274, `selftest` 34/34; conformance 125/125 entries

@@ -7,14 +7,17 @@ Runtime execution of the static binary on x86-64 Linux is verified on GitHub Act
 `ubuntu-latest` via `.github/workflows/linux-verify.yml` (run 52866886525, 2026-12-31: asset
 sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact
 round-trips); the workflow only downloads and runs the prebuilt release binary, it does not
-install Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 8R
-on main `6379e87`, 2026-12-30, Blood v0.0.28): `make linux` → `build/ontzip-linux` **11,700,128 B**,
-sha256 `b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (BLOOD_CPU=x86-64-v3;
-stripped static ELF, no `INTERP`/`NEEDED`). The current build compiles 177 LLVM IR shards, 52
-native C sources, and the vendored zstd 1.5.7 amalgamation (`third_party/zstd/zstd.c`).
-Previous build (Blood v0.0.28 upgrade on base main `ec03fac`, 2026-12-30): `build/ontzip-linux`
-**11,699,040 B**, sha256 `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be`
-(superseded: this revision failed 8/49 legacy fixtures on x86-64; fixed in `6379e87`).
+install Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 7C
+H2e verification on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code;
+Blood v0.0.28): on `428fc7e`, `make linux` → `build/ontzip-linux` **11,699,040 B**, sha256
+`65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` (BLOOD_CPU=x86-64-v3;
+stripped static ELF, no `INTERP`/`NEEDED`; superseded on x86-64 after it failed 8/49 legacy
+fixtures; fixed in `6379e87`). On rebased `6379e87` (Wave 8R x86-64 scalar SCM/SF decode
+fixes; macOS build byte-identical `8494d77e…`), `make linux` → `build/ontzip-linux`
+**11,700,128 B**, sha256
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (matches the Linux
+verification workflow). The build compiles 177 LLVM IR shards, 52 native C sources, and the
+vendored zstd 1.5.7 amalgamation (`third_party/zstd/zstd.c`).
 Previous build (Blood v0.0.26, 2026-12-30, Wave 7C on `13f6794` + ONTC cross-member CRAM
 recipe): `build/ontzip-linux` **11,681,008 B**, sha256
 `d3791f60cca0fcb27c5a9e262930b00276ae1d2c99b89b84c618018ca4312647`. Previous build (Wave 6
@@ -172,16 +175,22 @@ verifies its sha256, and runs it without installing Blood/Zig or compiling.
   different order than the NEON reduction. Fixed in commit `6379e87`; the macOS arm64 build
   (`8494d77e…`, NEON path untouched) is byte-identical to before the fix and passes the same
   suites, and the Linux binary was rebuilt (`b2883590…`, 11,700,128 B).
-- Run the binary on any x86-64 Linux host, or with `qemu-x86_64 build/ontzip-linux ...` where
-  qemu-user is installed.
 
-Final-tree checks (2026-12-30, Blood v0.0.28, Wave 8R on main `6379e87`): `make linux` ok,
-`build/ontzip-linux` **11,700,128 B**, sha256
-`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`, static x86-64 ELF stripped
-(`file`: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped`),
-no `INTERP`/`NEEDED`, built with BLOOD_CPU=x86-64-v3 (177 LLVM IR shards, 52 native C sources,
-vendored zstd 1.5.7; 58.4 s real / 102.6 s user / 15.2 s sys). Previous build (Blood v0.0.26,
-Wave 7C on `13f6794`): `build/ontzip-linux` 11,681,008 B, sha256
+Final-tree checks (2026-12-30/31, Wave 7C H2e on main `428fc7e` = Blood v0.0.28 upgrade on
+base main `ec03fac`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code): `make linux`
+ok, `build/ontzip-linux` **11,699,040 B**, sha256
+`65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` on `428fc7e` (superseded
+on x86-64 after it failed 8/49 legacy fixtures; fixed in `6379e87`), static x86-64 ELF
+stripped (`file`: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked,
+stripped`), no `INTERP`/`NEEDED`, built with BLOOD_CPU=x86-64-v3 (177 LLVM IR shards, 52
+native C sources, vendored zstd 1.5.7; 58.4 s real / 102.6 s user / 15.2 s sys). On rebased
+`6379e87` (Wave 8R x86-64 scalar SCM/SF decode fixes; macOS build byte-identical
+`8494d77e…`) `make linux` gives **11,700,128 B**, sha256
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (matches the Linux
+verification workflow). H2e conformance and red-team suites were run fresh on the macOS build
+`8494d77e…` (125/125 entries, 0 failures, 14 skipped, 34/34 key-size checks match; red-team 0
+serious; see `docs/REDTEAM_WAVE4.md` §13.8). Previous build (Blood v0.0.26, Wave 7C on `13f6794`):
+`build/ontzip-linux` 11,681,008 B, sha256
 `d3791f60cca0fcb27c5a9e262930b00276ae1d2c99b89b84c618018ca4312647`. Previous build (Wave 6
 H2d final verification on `f4d7613` = Wave 6 + Wave 7A, Blood v0.0.26): `build/ontzip-linux`
 11,572,696 B, sha256 `019cbbab3e05395d48b6ff1a123cd13790ae339fbf5daa3e1d5b33c9d9d5cb6a`.
@@ -220,15 +229,19 @@ upgrade on base main `ec03fac`, 2026-12-30): `build/ontzip-linux` 11,699,040 B, 
 All outputs: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically
 linked, stripped` (except the symbols build: `with debug_info, not stripped`).
 
-Final tree (2026-12-30, Blood v0.0.28, Wave 8R on main `6379e87`):
-`make linux` → `build/ontzip-linux` **11,700,128 B**, sha256
-`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`, BLOOD_CPU=x86-64-v3,
+Final tree (2026-12-30, Wave 7C H2e on main `428fc7e` = Blood v0.0.28 upgrade on base main
+`ec03fac`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code): `make linux` →
+`build/ontzip-linux` **11,699,040 B**, sha256
+`65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` on `428fc7e` (superseded
+on x86-64 after it failed 8/49 legacy fixtures; fixed in `6379e87`), BLOOD_CPU=x86-64-v3,
 177 LLVM IR shards + 52 native C sources + vendored zstd 1.5.7 amalgamation (`make linux`
-58.4 s real / 102.6 s user / 15.2 s sys). Previous build (Blood v0.0.28 upgrade on base main
-`ec03fac`, 2026-12-30): `build/ontzip-linux` 11,699,040 B, sha256
-`65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` (superseded). Previous
-build (Blood v0.0.26, Wave 7C on
-`13f6794`): `build/ontzip-linux` 11,681,008 B, sha256
+58.4 s real / 102.6 s user / 15.2 s sys). On rebased `6379e87` (Wave 8R x86-64 scalar SCM/SF
+decode fixes): `build/ontzip-linux` **11,700,128 B**, sha256
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (macOS build byte-identical
+`8494d77e…`; runtime verified on GitHub Actions run 52866886525, 2026-12-31: asset sha256
+verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact
+round-trips). Previous build (Blood v0.0.26, Wave 7C on `13f6794`): `build/ontzip-linux`
+11,681,008 B, sha256
 `d3791f60cca0fcb27c5a9e262930b00276ae1d2c99b89b84c618018ca4312647`. Previous build (Wave 6
 H2d final verification on `f4d7613` = Wave 6 + Wave 7A, Blood v0.0.26):
 `make linux` → `build/ontzip-linux` 11,572,696 B, sha256

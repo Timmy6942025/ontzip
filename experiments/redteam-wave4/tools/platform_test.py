@@ -680,6 +680,235 @@ def probe_legacy_decode(cli, sink):
     return results
 
 
+def _ontc_header_meta(data):
+    """Parse an ONTC v1 header + zstd metadata; returns dict or None."""
+    import struct
+    if len(data) < 96 or data[:4] != b"ONTC" or data[4] != 1:
+        return None
+    hdr_crc, meta_crc = struct.unpack_from("<2I", data, 80)
+    if ref.crc32c(data[:80]) != hdr_crc:
+        return None
+    meta_off, meta_comp_len, meta_raw_len, data_off = struct.unpack_from("<4Q", data, 40)
+    try:
+        import zstandard
+        mraw = zstandard.ZstdDecompressor().decompress(
+            data[meta_off:meta_off + meta_comp_len], max_output_size=meta_raw_len)
+    except Exception:
+        return None
+    if len(mraw) != meta_raw_len or ref.crc32c(mraw) != meta_crc:
+        return None
+    return dict(meta_off=meta_off, meta_comp_len=meta_comp_len, meta_raw_len=meta_raw_len,
+                data_off=data_off, mraw=mraw)
+
+
+def _ontc_members(mraw):
+    """Locate member records (path/kind/recipe span) in ONTC metadata."""
+    import struct
+    pos = 0
+    nm, _nr, _nc, _nb = struct.unpack_from("<4I", mraw, pos)
+    pos += 16
+    out = []
+    for _ in range(nm):
+        slen, = struct.unpack_from("<H", mraw, pos)
+        pos += 2
+        path = mraw[pos:pos + slen]
+        pos += slen
+        kind, content_codec, outer_recipe, flags = struct.unpack_from("<4B", mraw, pos)
+        pos += 4
+        raw_size, content_size, logical_size = struct.unpack_from("<3Q", mraw, pos)
+        pos += 24 + 96
+        nch, = struct.unpack_from("<I", mraw, pos)
+        pos += 4 + 4 * nch
+        rlen_pos = pos
+        rlen, = struct.unpack_from("<I", mraw, pos)
+        pos += 4
+        rstart = pos
+        recipe = mraw[pos:pos + rlen]
+        pos += rlen
+        out.append(dict(path=path, kind=kind, outer_recipe=outer_recipe, rlen_pos=rlen_pos,
+                        rstart=rstart, rlen=rlen, recipe=recipe))
+        clen, = struct.unpack_from("<H", mraw, pos)
+        pos += 2 + clen
+        rnlen, = struct.unpack_from("<H", mraw, pos)
+        pos += 2 + rnlen
+        nnc, = struct.unpack_from("<H", mraw, pos)
+        pos += 2
+        for _ in range(nnc):
+            nl, = struct.unpack_from("<H", mraw, pos)
+            pos += 2 + nl
+    return out
+
+
+def _ontc_rebuild(orig, meta, new_mraw):
+    """Re-encode ONTC metadata with valid header CRC and metadata CRC."""
+    import struct
+    import zstandard
+    comp = zstandard.ZstdCompressor(level=19).compress(new_mraw)
+    out = bytearray(orig[:meta["meta_off"]])
+    out += comp
+    hdr = bytearray(out[:96])
+    struct.pack_into("<Q", hdr, 48, len(comp))
+    struct.pack_into("<Q", hdr, 56, len(new_mraw))
+    struct.pack_into("<I", hdr, 80, ref.crc32c(bytes(hdr[:80])))
+    struct.pack_into("<I", hdr, 84, ref.crc32c(new_mraw))
+    out[:96] = hdr
+    return bytes(out)
+
+
+def probe_ontc_cram_recipe(cli, tmpdir, sink):
+    """Wave 7C ONTC kind 7 / outer recipe 5 (CRAM recipe): round-trip + corruption."""
+    import struct
+    name = "ontc_cram_recipe"
+    fx = os.path.join(common.ROOT, "tests", "fixtures", "cram")
+    files = ("ref.fa", "sample.bam", "sample_default.cram")
+    if not all(os.path.exists(os.path.join(fx, f)) for f in files):
+        sink.add("platform", name, "suite", "skipped", "cram fixture files missing")
+        return dict(feature=name, status="skipped")
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "cramrec")
+    os.makedirs(wd, exist_ok=True)
+    for f in files:
+        common.write_file(os.path.join(wd, f), common.read_file(os.path.join(fx, f)))
+    ref_p = os.path.join(wd, "ref.fa")
+    bam_p = os.path.join(wd, "sample.bam")
+    cram_p = os.path.join(wd, "sample_default.cram")
+    cram_orig = common.read_file(cram_p)
+    spec_p = os.path.join(wd, "spec.tsv")
+    common.write_file(spec_p, (f"{ref_p}\tref\tref.fa\t\t-\n"
+                               f"{bam_p}\tbest\tref.fa\t\t-\n"
+                               f"{cram_p}\tbest\tref.fa\t\t-\n").encode())
+    arc_p = os.path.join(wd, "cram.ontc")
+    r = cli.run(["corpus", "create", spec_p, arc_p, "--threads", "1"], timeout=120)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(arc_p):
+        sink.add("platform", name, "create", "wrong_roundtrip", d)
+        sink.add("platform", name, "suite", "wrong_roundtrip", d)
+        return dict(feature=name, status="fail", detail=d)
+    arc = common.read_file(arc_p)
+    rl = cli.run(["corpus", "list", arc_p], timeout=30)
+    rinfo = cli.run(["corpus", "info", arc_p], timeout=30)
+    list_txt = rl["stdout"].decode("utf-8", "replace")
+    info_txt = rinfo["stdout"].decode("utf-8", "replace")
+    if rl["rc"] != 0 or cram_p not in list_txt:
+        serious.append(("list", "wrong_roundtrip", f"CRAM member missing: {list_txt[:160]!r}"))
+    if rinfo["rc"] != 0 or "kind=cram-recipe" not in info_txt or "recipe=5" not in info_txt:
+        serious.append(("info", "spec_mismatch", f"cram-recipe missing: {info_txt[:160]!r}"))
+    rv = cli.run(["corpus", "verify", arc_p, "--threads", "1"], timeout=60)
+    vv, dv = common.classify(rv)
+    if vv != "ok" or b"verify: OK (3 members)" not in rv["stdout"]:
+        serious.append(("verify", "wrong_roundtrip", dv or rv["stdout"][-120:].decode()))
+    out_p = os.path.join(wd, "out.cram")
+    rx = cli.run(["corpus", "extract", arc_p, cram_p, out_p, "--threads", "1"], timeout=60)
+    vx, dx = common.classify(rx)
+    if vx != "ok" or not os.path.exists(out_p) or common.read_file(out_p) != cram_orig:
+        serious.append(("extract", "silent_corruption", dx or "extracted CRAM mismatch"))
+    rng_p = os.path.join(wd, "range.bin")
+    rr = cli.run(["corpus", "range", arc_p, cram_p, "0", "16", rng_p], timeout=30)
+    vr, dr = common.classify(rr)
+    if vr == "ok":
+        serious.append(("range", "unexpected_accept", "range accepted for CRAM recipe"))
+    elif vr in ("trap", "crash", "timeout"):
+        serious.append(("range", vr, dr))
+
+    meta = _ontc_header_meta(arc)
+    members = []
+    if meta is None:
+        serious.append(("meta", "wrong_roundtrip", "cannot parse ONTC header/metadata"))
+    else:
+        members = _ontc_members(meta["mraw"])
+    cram_m = next((m for m in members if m["kind"] == 7 and m["outer_recipe"] == 5), None)
+    if cram_m is None:
+        serious.append(("recipe", "spec_mismatch", "no kind=7 recipe=5 member in metadata"))
+
+    def check_mutated(label, data):
+        p = os.path.join(wd, f"mut_{label}.ontc")
+        common.write_file(p, data)
+        rv2 = cli.run(["corpus", "verify", p, "--threads", "1"], timeout=30)
+        v2, d2 = common.classify(rv2)
+        counts["corrupt"] = counts.get("corrupt", 0) + 1
+        if v2 in ("trap", "crash", "timeout"):
+            serious.append((f"corrupt:{label}", v2, d2))
+            return
+        out2 = os.path.join(wd, f"mut_{label}.cram")
+        rx2 = cli.run(["corpus", "extract", p, cram_p, out2, "--threads", "1"], timeout=30)
+        vx2, dx2 = common.classify(rx2)
+        if vx2 in ("trap", "crash", "timeout"):
+            serious.append((f"extract:{label}", vx2, dx2))
+            return
+        if v2 == "ok":
+            if vx2 != "ok" or not os.path.exists(out2) or common.read_file(out2) != cram_orig:
+                serious.append((f"corrupt:{label}", "silent_corruption",
+                                f"verify ok but extract {vx2}"))
+            else:
+                counts["accepted_valid"] = counts.get("accepted_valid", 0) + 1
+        elif v2 == "clean_fail":
+            counts["clean_fail"] = counts.get("clean_fail", 0) + 1
+            if vx2 == "ok" and (not os.path.exists(out2) or common.read_file(out2) != cram_orig):
+                serious.append((f"extract:{label}", "silent_corruption", "extract ok with wrong bytes"))
+        else:
+            serious.append((f"corrupt:{label}", v2, d2))
+
+    offs = {0, 4, 8, 20, 40, 48, 56, 64, 80, 84, 88, 95, 96, min(len(arc) - 1, 500),
+            len(arc) - 1}
+    if meta is not None:
+        offs.add(meta["meta_off"])
+        offs.add(meta["meta_off"] + meta["meta_comp_len"] // 2)
+        offs.add(meta["meta_off"] + meta["meta_comp_len"] - 1)
+    for off in sorted(o for o in offs if 0 <= o < len(arc)):
+        b = bytearray(arc)
+        b[off] ^= 0x01
+        check_mutated(f"flip{off}", bytes(b))
+    for n in (0, 1, 16, 95, 96, 100, len(arc) // 2, len(arc) - 1):
+        check_mutated(f"trunc{n}", arc[:n])
+    for extra in (1, 64):
+        check_mutated(f"append{extra}", arc + b"\x00" * extra)
+
+    recipe_cases = 0
+    if cram_m is not None and meta is not None:
+        try:
+            import zstandard  # noqa: F401
+            rbytes = cram_m["recipe"]
+
+            def with_recipe(new_recipe):
+                mraw = bytearray(meta["mraw"][:cram_m["rstart"]] + new_recipe
+                                 + meta["mraw"][cram_m["rstart"] + cram_m["rlen"]:])
+                struct.pack_into("<I", mraw, cram_m["rlen_pos"], len(new_recipe))
+                return _ontc_rebuild(arc, meta, bytes(mraw))
+
+            crafted = {}
+            for n in (0, 4, 7, 8, 20, 128):
+                crafted[f"recipe_trunc{n}"] = with_recipe(bytes(rbytes[:n]))
+            rb = bytearray(rbytes)
+            rb[4:8] = b"XXXX"
+            crafted["bad_magic"] = with_recipe(bytes(rb))
+            for mi in (0, 2, 99):
+                rb = bytearray(rbytes)
+                struct.pack_into("<I", rb, 0, mi)
+                crafted[f"bam_mi{mi}"] = with_recipe(bytes(rb))
+            for off in (4, 12, 100, 400, 800, 1200):
+                rb = bytearray(rbytes)
+                if off < len(rb):
+                    rb[off] ^= 0x01
+                    crafted[f"recipe_flip{off}"] = with_recipe(bytes(rb))
+            crafted["recipe_zero"] = with_recipe(bytes(len(rbytes)))
+            for label, data in crafted.items():
+                recipe_cases += 1
+                check_mutated(f"craft_{label}", data)
+            counts["crafted_recipe"] = recipe_cases
+        except ImportError:
+            counts["crafted_recipe_skipped"] = "zstandard unavailable"
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = (f"archive={len(arc)}B recipe={cram_m['rlen'] if cram_m else 0}B "
+              f"corrupt={counts.get('corrupt', 0)} clean_fail={counts.get('clean_fail', 0)} "
+              f"accepted_valid={counts.get('accepted_valid', 0)} crafted={recipe_cases}")
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail",
+                counts=counts, detail=detail,
+                serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -711,6 +940,7 @@ def main():
         results += probe_sf_v3(cli, tmpdir, sink)
         results += probe_legacy_decode(cli, sink)
         results += probe_existing(cli, raw, good_path, bad_path, tmpdir, sink)
+        results.append(probe_ontc_cram_recipe(cli, tmpdir, sink))
     finally:
         common.cleanup(tmpdir)
     out = dict(bin=args.bin, summary=sink.summary(), results=results)

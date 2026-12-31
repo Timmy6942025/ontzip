@@ -80,3 +80,8 @@ tools/run_all.sh --quick
 - **Platform features**: `info --json`, `--profile`, `index`, `recover`, `verify`,
   `extract` are probed and exercised when present; skipped with a reason until
   they land.
+- **ONTC corpus layer**: `corpus_ontc` exercises selftest/create/info/list/verify/extract on
+  a raw-member archive; `ontc_cram_recipe` (Wave 7C H2e) builds a tiny kind 7 / recipe 5
+  (CRAM recipe) archive from `tests/fixtures/cram/`, checks info/verify/extract/range, and
+  runs 44 corrupt/crafted-recipe cases (file bit flips, truncations, appends, and in-bounds
+  malformed CRRC1 recipes with valid metadata CRC).

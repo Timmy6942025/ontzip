@@ -2,10 +2,10 @@
  "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 31
+   "ok": 32
   },
   "serious": 0,
-  "total": 31
+  "total": 32
  },
  "results": [
   {
@@ -152,6 +152,18 @@
   {
    "feature": "table",
    "status": "pass"
+  },
+  {
+   "feature": "ontc_cram_recipe",
+   "status": "pass",
+   "counts": {
+    "corrupt": 44,
+    "clean_fail": 40,
+    "accepted_valid": 4,
+    "crafted_recipe": 17
+   },
+   "detail": "archive=3182B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17",
+   "serious": []
   }
  ]
 }

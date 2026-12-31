@@ -21,18 +21,19 @@ Wave 5 H2c final verification on integrated Wave 5 main (`718cb91`), `build/ontz
 Wave 6 H2d final verification on integrated main (`f4d7613` = Wave 6 + Wave 7A), `build/ontzip`
 11,515,395 B sha256
 `1378263de00283cb75114c6390e33a2e6be68d2e27f89ccf34cdaa9b61d8f251` (see §13.7).
-Current build note (2026-12-30, Blood v0.0.28 upgrade): the current root build is on Blood
-v0.0.28, base main `ec03fac` + Blood v0.0.28 upgrade (Wave 6 + Wave 7A + Wave 7C + compiler
-upgrade; `build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux` 11,699,040 B
-sha256 `65082148…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood
-test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49; `blood pkg update`
-moved the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26`
-reports 0 files would change; encoder outputs byte-identical to the v0.0.26 build of the same
-tree on 28/28 A/B fixture/codec cases + ONTC tiny archive + corpus encodes). The red-team
-suites were last re-run on the Wave 6 H2d build `1378263d…` (`f4d7613`, Blood v0.0.26) in
-§13.7: `serious_total=0`; they were not re-run for Wave 7C or the v0.0.28 upgrade. Results
-below measured on earlier Blood v0.0.25 builds (Wave 1–5 H2c) are retained as history with
-their original build labels.
+Wave 7C H2e final verification on main `428fc7e` (Wave 6 + Wave 7A + Wave 7C ONTC
+cross-member CRAM recipe `CRR1` + Blood v0.0.28 upgrade; H2e commit rebased onto `b9e9c2f` =
+Wave 8R docs on `6379e87` code), `build/ontzip` 11,333,923 B
+sha256 `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`;
+`build/ontzip-linux` 11,699,040 B sha256
+`65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` on `428fc7e` (on rebased
+`6379e87` the macOS build is byte-identical `8494d77e…` and `make linux` gives 11,700,128 B
+sha256 `b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`)
+(see §13.8). The red-team suites were re-run fresh on `428fc7e` / build `8494d77e…`:
+`serious_total=0` (corrupt 15 codecs / 27,437 cases, fuzz 20 targets / 1,768 cases, stream
+21/21, cross_version 47/47, platform 32/32 including the new ONTC kind 7 `ontc_cram_recipe`
+probe, audit 39 probes 38 ok / 1 info / 0 defects). Results below measured on earlier Blood
+v0.0.25 builds (Wave 1–5 H2c) are retained as history with their original build labels.
 Harness: `experiments/redteam-wave4/` (own Blood package + Python drivers).
 Baseline evidence: `experiments/redteam-wave4/baseline/` and `results/`.
 
@@ -1080,4 +1081,117 @@ Re-run on `1378263d…` (2026-12-30T02:27:04Z–02:44:59Z):
   02:27:10Z–04:07:45Z; `docs/conformance/{results.json,leaderboard.md,README.md}`
   refreshed.
 - Machine load during the run was ~16–42 (concurrent Wave 7 sibling jobs); sizes,
+  SHA-256 round-trips and edge cases are deterministic, timings are pessimistic.
+
+### 13.8 Wave 7C H2e final verification (`428fc7e`, `8494d77e…`, 2026-12-30)
+
+Final main `428fc7e5193386585ad813c41ca57a6498bc9d25` ("Upgrade to Blood v0.0.28", on top of
+Wave 7C `ec03fac` ONTC cross-member CRAM recipe `CRR1`; includes Wave 6A FQZ10 + 6B BAMZ v5 +
+6C VCF4 + 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 +
+Wave 7C + Blood v0.0.28 upgrade; `main == origin/main` at verification start). `origin/main`
+later advanced to `b3bccdc` (Wave 8R: Apache-2.0 LICENSE, third-party license docs, README
+daily-driver matrix, `.github/workflows/linux-verify.yml` — no codec/container/source changes)
+and then `6379e87` (Wave 8R: x86-64 scalar SCM/SF decode fixes in `src/ffi/scm_kernel.c` and
+`src/ffi/sf_codec.c` + workflow Linux binary sha; the fixed code is compiled only on x86-64,
+not arm64) while the verification was running; all results in this section are verified on
+`428fc7e` / build `8494d77e…` and the docs record the newer main sha. The H2e commit is
+rebased onto `b9e9c2f` (Wave 8R docs on `6379e87` code), where the macOS arm64 build is byte-identical (`build/ontzip`
+11,333,923 B sha256 `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`) and
+`make linux` produces `build/ontzip-linux` **11,700,128 B** static x86-64 ELF sha256
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (matches the workflow).
+Build on `428fc7e`: `build/ontzip` 11,333,923 B sha256
+`8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`; `build/ontzip-linux`
+11,699,040 B static x86-64 ELF sha256
+`65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be`.
+
+Root gates on `428fc7e`: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice
+`swappable_str_params` on `ontzip.cram.recipe_rebuild_file`); `blood test --timeout 120`
+**276/276** (with the `corpora` hardlink workaround for `chrom_acc_576.pod5` + `wave2/demo.bam`);
+`blood build -o build/ontzip` (hash above); `./build/ontzip selftest` 34/34; `make linux`
+(hash above); legacy conformance **49/49** (15 legacy, 34 current; refreshed for `8494d77e…`).
+
+Red-team gates in `experiments/redteam-wave4` on `428fc7e`: `blood check` ok, `blood lint`
+0 findings, `blood test` 12/12, `blood build -o build/redteam-wave4`, `selftest` 5/5.
+Suites re-run fresh on `8494d77e…` (2026-12-30T19:04:57Z–19:18:51Z; gates 19:04:57Z,
+`run_wave4.py` 19:18:12Z, `audit_probe.py` 19:18:51Z):
+
+- `python3 experiments/redteam-wave4/tools/run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` and `tools/audit_probe.py --bin build/ontzip --out
+  experiments/redteam-wave4/results/audit_probe.json`: **`serious_total=0`**.
+  corrupt 15 codecs / 27,437 cases (27,387 `clean_fail`, 50 `accepted_invalid` bam2,
+  0 trap/crash/timeout/silent_corruption); fuzz 20 targets / 1,768 cases (1,216 file:
+  776 `accepted_invalid` + 440 `clean_fail`; 552 payload `clean_fail`); stream 21/21;
+  cross_version 47/47 (21 legacy); **platform 32/32** (adds the new `ontc_cram_recipe` probe;
+  includes `corpus_ontc`); audit 39 probes (38 ok, 1 info, 0 defects; `audit_probe.json`
+  38 ok / 1 info). `results/wave4_summary.json` records build `8494d77e…`; all
+  `results/*.json`, `run.log`, `wave4_report.md`, `audit_probe.json` and `audit_probe.log`
+  refreshed.
+- **New ONTC kind 7 / recipe 5 (CRAM recipe) coverage.** The harness previously exercised
+  ONTC only through the raw-member `corpus_ontc` probe (selftest/create/info/list/verify/
+  extract); it had no CRAM-recipe or corrupt/fuzz coverage of the kind 7 recipe container.
+  Added `probe_ontc_cram_recipe` to `tools/platform_test.py`:
+  - builds a tiny kind 7 / recipe 5 archive from `tests/fixtures/cram/{ref.fa,sample.bam,
+    sample_default.cram}` via `corpus create --threads 1` (archive 3,182 B in the probe
+    tmpdir, recipe 1,390 B), asserts `corpus info` reports `kind=cram-recipe recipe=5`,
+    `corpus verify` is OK (3 members), `corpus extract` of the CRAM member is byte-exact, and
+    `corpus range` rejects cleanly.
+  - corrupt/fuzz cases: **44** (`corrupt=44`, `crafted_recipe=17`, `clean_fail=40`,
+    `accepted_valid=4`, 0 trap/crash/timeout/silent_corruption): 21 single-bit flips across
+    header/metadata/data-block offsets, 8 truncations, 2 trailing appends, and 17 crafted
+    in-bounds malformed recipe archives (valid header CRC + zstd metadata + metadata CRC
+    recomputed with `zstandard` + `ref.crc32c`): recipe truncated to 0/4/7/8/20/128 B, bad
+    magic `XXXX`, `bam_mi` 0/2/99, recipe byte flips at 6 offsets, zeroed recipe. All 17
+    crafted malformed recipes clean-fail (`corpus verify` exit 1, clear `short cram recipe` /
+    `cram recipe rebuild failed` / `bad cram recipe bam member` / `member sha mismatch`
+    messages; `corpus extract` exit 1, no trap). The 4 `accepted_valid` cases are the two
+    reserved header padding bytes (offsets 88/95, not covered by the header CRC) and the two
+    trailing appends: `corpus verify` stays OK and `corpus extract` is still byte-exact (no
+    silent corruption).
+- Test-harness fixes (test-only, no runtime/codec changes): `experiments/sig-cm/package.lock`
+  updated from `refs/tags/v0.0.23` to `refs/tags/v0.0.28` (`blood pkg update`; Blood 0.0.28
+  rejects the stale pin when the conformance harness is built, which blocked the `sig-cm`
+  matrix entry on a fresh worktree); `tools/conformance.py` now qualifies bare capability
+  names in generated Blood harnesses (`needs { Scm2C }` → `sig_speed2.scm2.Scm2C`), fixing
+  the `sig-speed2` harness build so fresh discovery matches the 14-skipped set;
+  `experiments/sig-edge/bench/sigedge` rebuilt locally (gitignored) for the `sig-edge`
+  matrix entry.
+- **New finding while checking ONTC coverage (not added to the default suite; requires a
+  runtime fix + new binary):** crafted ONTC metadata with out-of-bounds length fields and
+  recomputed header/metadata CRCs traps with `blood trap: bounds_check in
+  ontzip:ontzip.corpus.archive.open_archive` (exit 101). Repro: create the tiny kind 7
+  archive as above, decompress the metadata, set the kind 7 member's recipe length
+  (`rlen`) to 100000 or 0x7FFFFFFF, recompress with zstd and update
+  `meta_comp_len`/`meta_raw_len`/`meta_crc`/header CRC32C, then run `./build/ontzip corpus
+  verify <crafted>.ontc`: exit 101, `blood trap: bounds_check in
+  ontzip:ontzip.corpus.archive.open_archive at src/corpus/archive.blood:1753: index 2534 out
+  of bounds for len 2534`. Accidental corruption is caught by the header/metadata CRC; the
+  trap requires a deliberately crafted archive. It is a pre-existing ONTC metadata-parser
+  bounds gap (since ONTC v2, not introduced by Wave 7C and not specific to kind 7).
+  Follow-up: bounds-check member/ref string, hash, chunk-id and recipe lengths against the
+  metadata buffer in `open_archive` before indexing; repro script in the H2e report handoff
+  (`ontc_metadata_oob_repro.py`).
+- Conformance: `python3 tools/conformance.py --wave2` (5 balanced queues, chunked with
+  `--experiment` / `--out-dir`, `--wave2`): **64 experiments / 125 entries / 25 corpora,
+  0 failures, 0 probe failures, 14 skipped**, every entry `build_sha256=8494d77e…` (no
+  old-build rows), 34/34 key-size checks match, all 1,861 edge-case checks pass; tested
+  2026-12-30T20:55:45Z–23:00:28Z over 5 balanced queues, merged 2026-12-31T00:04:57Z (results
+  `updated_at` 2026-12-31T00:04:57Z); `docs/conformance/{results.json,leaderboard.md,README.md}`
+  refreshed. Full fresh discovery also skips 17 non-matrix experiment directories (bam-v3,
+  bamz5, fast5, fqz10, fqz6, slow5, vcf4, vcf-v2, sig-frontier, platform, lit-fastq-reorder,
+  lit-sigcomp-mlp, lit-signal-models, lit-vcf-context, integrated-bed, integrated-fast5,
+  integrated-slow5); `results.json` keeps the canonical 14 skipped list.
+- Wave 7C/7A key sizes re-reproduced on `8494d77e…`: 16-member ONTC archive with CRAM recipe
+  **1,610,350,362 B** sha256
+  `0591251f3e9d0b089cab539715b674613eb9bc3eed16a6cc5cd07431c99d8292` (byte-identical to
+  Wave 7C; `corpus create --threads 12`, 2671.57 s real / 4174.22 s user / 44.80 s sys, max
+  RSS 2,875,064,320 B; member 15 `kind=7 recipe=5 recipe_bytes=465311`; chunks 213,977,
+  blocks 288, unique 2,415,312,232 B, dup_saved 94,548,520 B, blocks_comp 1,604,378,753 B,
+  meta_raw 8,841,495 B, meta_comp 5,971,513 B). Wave 7A joint archive **107,161,847 B** sha256
+  `aded78c0b1c90285cc1fedf376bf9de0198074c9a8a1bd3727ebe3daf4046247` (byte-identical to
+  Wave 7A; reproduced via a 1 GB RAM disk with `samtools fastq -T '*'` and `corpus create
+  --threads 4 --min-chunk 1048576 --max-chunk 8388608 --mask-bits 20`). ONTC v2
+  **1,724,511,114 B** `678a5f92…` is the historical baseline measured on base `718cb91`
+  (BAMZ v4/VCF3/FQZ9) and is not byte-reproducible on current writers (Wave 7C decomposition
+  attributes -3,660,136 B to Wave 6A/6B/6C codec changes).
+- Machine load during the run was high (~20–90; concurrent Wave 8 jobs); sizes, ratios,
   SHA-256 round-trips and edge cases are deterministic, timings are pessimistic.

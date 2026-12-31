@@ -1,31 +1,43 @@
 # ONTZ documentation
 
-Current build: Wave 8R readiness on main `6379e87` (2026-12-30; Blood v0.0.28; Apache-2.0
+Current build: Wave 7C H2e final verification on main `428fc7e` (Blood v0.0.28 upgrade on
+base main `ec03fac` = Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 +
+Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 + Wave 6 H2d final
+verification + Wave 7C ONTC cross-member CRAM recipe `CRR1` + Blood v0.0.28 upgrade,
+2026-12-30; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code: Apache-2.0
 LICENSE + third-party license inventory, README daily-driver vs cold-archive matrix, x86-64
-Linux runtime verification via GitHub Actions). `build/ontzip` 11,333,923 B sha256
-`8494d77e…`; `build/ontzip-linux` 11,700,128 B sha256 `b2883590…`; `blood check` ok, `blood
-lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 276/276, `selftest` 34/34,
-legacy conformance 49/49; x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run
-52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy
-conformance 49/49, 7 byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures
-before the x86-64 scalar-path fixes in `6379e87`); encoder outputs byte-identical to the
-v0.0.26 build of the same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive
-150,231 B `1a6d72ea…` + corpus encodes). Previous build (Blood v0.0.28 upgrade on base main
-`ec03fac`, 2026-12-30: `build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux`
-11,699,040 B sha256 `65082148…`; `blood pkg update` moved the `verify` pin to
-`refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change).
-Previous build (Blood v0.0.26, 2026-12-30,
-main `13f6794` + Wave 7C ONTC cross-member CRAM recipe `CRR1`; measured on Blood v0.0.26):
-`build/ontzip` 11,583,107 B sha256 `3eba740b…`, `build/ontzip-linux` 11,681,008 B sha256
-`d3791f60…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120`
-276/276, `selftest` 34/34, legacy conformance 49/49. Full 16-member ONTC archive with the CRAM
-recipe **1,610,350,362 B** (`0591251f…`) vs ONTC v2 1,724,511,114 B (`678a5f92…`) =
--114,160,752 B (-6.620%; recipe-attributable -110,500,616 B, -6.408%); verify OK 16/16.
-Previous build (Wave 6 H2d on `f4d7613` = Wave 6 + Wave 7A, Blood v0.0.26: `build/ontzip`
-11,515,395 B sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`) re-ran
-the full conformance matrix (64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe
-failures, 14 skipped) and all red-team suites (0 serious) fresh on `1378263d…`; not re-run for
-Wave 7C or v0.0.28. Current VCF codec: **VCF4** (2026-12-29; VCF3/VCF2/VCF1
+Linux runtime verification, x86-64 scalar SCM/SF decode fixes). `build/ontzip` 11,333,923 B sha256 `8494d77e…`; `build/ontzip-linux`
+11,699,040 B sha256 `65082148…` on `428fc7e` (superseded on x86-64 after it failed 8/49
+legacy fixtures; fixed in `6379e87`), and on rebased `6379e87` the macOS build is
+byte-identical `8494d77e…` with `build/ontzip-linux` 11,700,128 B sha256 `b2883590…`
+(matching the workflow); x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures before the x86-64 scalar-path fixes in `6379e87`). `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+`blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34
+current; refreshed for `8494d77e…`); `blood pkg update` moved the `verify` pin to
+`refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change;
+encoder outputs byte-identical to the v0.0.26 build of the same tree (28/28 A/B fixture/codec
+cases + 11-member ONTC tiny archive 150,231 B `1a6d72ea…` + corpus encodes). Full conformance
+matrix fresh on `8494d77e…` (2026-12-30T20:55:45Z–23:00:28Z, merged 2026-12-31T00:04:57Z):
+64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped, every
+entry `build_sha256=8494d77e…`, 34/34 key-size checks match. All red-team suites fresh on
+`8494d77e…` (2026-12-30T19:04:57Z–19:18:51Z): 0 serious findings (corrupt 15 codecs / 27,437
+cases, 50 accepted_invalid bam2; fuzz 20 targets / 1,768 cases; stream 21/21; cross_version
+47/47; platform 32/32 with the new ONTC kind 7 `ontc_cram_recipe` probe; audit 39 probes, 38
+ok / 1 info / 0 defects). Key sizes re-reproduced on `8494d77e…`: Wave 7C 16-member ONTC
+archive **1,610,350,362 B** (`0591251f…`) and Wave 7A joint archive **107,161,847 B**
+(`aded78c0…`) byte-identical; ONTC v2 1,724,511,114 B (`678a5f92…`) is the historical
+`718cb91` baseline (BAMZ v4/VCF3/FQZ9) and is not byte-reproducible on current writers. New
+finding D26: crafted ONTC metadata with out-of-bounds length fields traps `bounds_check` in
+`open_archive` (pre-existing, not in the default suite; repro script in the H2e report
+handoff). Previous build (Blood v0.0.26, 2026-12-30, main `13f6794` + Wave 7C ONTC
+cross-member CRAM recipe `CRR1`; measured on Blood v0.0.26): `build/ontzip` 11,583,107 B
+sha256 `3eba740b…`, `build/ontzip-linux` 11,681,008 B sha256 `d3791f60…`; `blood test
+--timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49. Full 16-member ONTC
+archive with the CRAM recipe **1,610,350,362 B** (`0591251f…`) vs ONTC v2 1,724,511,114 B
+(`678a5f92…`) = -114,160,752 B (-6.620%; recipe-attributable -110,500,616 B, -6.408%);
+verify OK 16/16. Previous build (Wave 6 H2d on `f4d7613` = Wave 6 + Wave 7A, Blood v0.0.26:
+`build/ontzip` 11,515,395 B sha256 `1378263d…`, `build/ontzip-linux` 11,572,696 B sha256
+`019cbbab…`) had conformance 125/125 entries and red-team 0 serious fresh on `1378263d…`;
+superseded by H2e above. Current VCF codec: **VCF4** (2026-12-29; VCF3/VCF2/VCF1
 are decode-only legacy). GIAB 32 MiB container **20,601,834 B** (-2.052% vs VCF3); see
 SPEC.md §4/§5 and BENCHMARKS.md for the Wave 6C results. Wave 7A adds the ONTC `bam-fastq`
 joint recipe (`BFQ1`): demo joint archive **107,161,847 B** vs 219,998,610 B strongest
