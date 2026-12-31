@@ -10,7 +10,20 @@ Every result below is lossless (SHA-256 verified) and measured on public ONT Ope
 on the same host (Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64). Full tables, commands,
 baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
 [docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). **Current
-build (Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28):**
+build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e`):
+`build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
+sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+`blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current; refreshed for `6da6bf75343573af…`), `make linux` ok. ONTC
+archive **version 2** (header version byte 2; v1 archives remain readable, old readers fail
+cleanly with `corpus: invalid: bad version`): per-block zstd-19/LZMA choice (`BLOCK_LZMA = 2`,
+append-only; `--no-lzma` opt-out), compact metadata (zigzag-delta varint chunk ids, 4 B/chunk
+raw-length table, LZMA/zstd metadata compression), and ONTZ VCF4 routing for the two HG002 SV
+VCFs. Full 16-member archive **1,590,048,095 B** sha256 `6a539e66387a4a99…` vs Wave 7C
+**1,610,350,362 B** (`0591251f…`) = **-20,302,267 B (-1.261%)** (metadata -5,438,094 B; blocks
+-14,864,173 B); `corpus verify --threads 12` OK 16/16.
+
+**Previous build — Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28:**
 `build/ontzip` **11,383,475 B** sha256 `8c7254d9639581c5…`, `build/ontzip-linux` **11,733,216 B**
 static x86-64 ELF sha256 `6d23e19ee916171b…`; `blood check` ok, `blood lint` 0 findings
 (1 pre-existing advice), `blood test --timeout 120` **284/284** (276 + 8 FST2 tests), `selftest`
@@ -106,6 +119,8 @@ on `dedfa4da…`, red-team 0 serious, `blood test` 268/268, legacy 48/48). The r
 
 **Wave 7C landing (ONTC cross-member CRAM recipe CRR1 on `13f6794`, 2026-12-30, measured on Blood v0.0.26):** `build/ontzip` **11,583,107 B** sha256 `3eba740b858c6059…`; `build/ontzip-linux` **11,681,008 B** static x86-64 ELF sha256 `d3791f60cca0fcb2…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` **276/276** (274 + 2 new corpus tests), `selftest` 34/34, `make linux` ok, legacy conformance 49/49 (15 legacy, 34 current). Wave 7A keeps ONTC member kind 6 / recipe 4 (`BFQ1`); the CRAM recipe is assigned append-only **kind 7** (`cram-recipe`) / **recipe 5** (`CRR1` v1) and references an earlier SAM-identical ONTZ BAM2 member. Full 16-member ONTC archive with the recipe: **1,610,350,362 B** (`0591251f…`) vs ONTC v2 **1,724,511,114 B** (`678a5f92…`) = **-114,160,752 B (-6.620%)**; recipe-attributable **-110,500,616 B (-6.408%)** (CRAM member 15 recipe 465,311 B = 0.422% of the 110,193,369 B CRAM, referencing member 5 `demo_tumor.bam`); `corpus verify --threads 12` OK 16/16; extract CRAM member SHA `176fc846…` = original. Old readers fail cleanly (`corpus: unsupported: unknown outer recipe`, exit 1); new binary reads old archives.
 
+**Wave 8D landing (ONTC v3 headroom: block compressor choice, metadata compaction, SV-VCF4 routing on `c1a2d3e`, 2026-12-31, Blood v0.0.28):** `build/ontzip` **11,400,179 B** sha256 `6da6bf75343573af…`; `build/ontzip-linux` **11,751,072 B** static x86-64 ELF sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, `make linux` ok, legacy conformance 49/49 (15 legacy, 34 current). ONTC archive version **2** (header version byte 2, header byte 6 = metadata codec; v1 archives still readable; pre-Wave-8D readers fail cleanly with `corpus: invalid: bad version`, exit 1, no output file): append-only block codec **`BLOCK_LZMA = 2`** with per-block smaller-of zstd-19/LZMA (`--no-lzma` opt-out), compact v2 metadata (zigzag-delta varint member chunk ids; bare u32 LE raw-length chunk table dropping the 16 B chunk hash, block id, offset and per-chunk CRC; block table unchanged; metadata compressed with smaller-of zstd-19/LZMA; `chunk_block`/`chunk_off` reconstructed at open by tiling blocks; block table validated). Full 16-member archive (`experiments/ontc-v3/manifest.tsv`, `--threads 12`): **1,590,048,095 B** sha256 `6a539e66387a4a997f2a1896f42ceba4e0b8f3083c9b267e4e72920b682fdc19` vs Wave 7C **1,610,350,362 B** (`0591251f…`) = **-20,302,267 B (-1.261%)**: metadata **-5,438,094 B** (raw 8,841,495 → 1,958,981; comp 5,971,513 → 533,419 LZMA), blocks **-14,864,173 B** = LZMA block choice -1,868,681 B (28 LZMA blocks: 53,490,329 vs zstd -19 55,359,010) + SV-VCF4 routing -17,593,823 B (two HG002 SV VCFs stored as ONTZ VCF4 containers 31,109,164 B raw vs 48,702,987 B in baseline zstd blocks) + block-stream residual +4,598,331 B (loss of 29.8 MB chunk dedup between the two SV VCFs, incompressible FASTA blocks stored raw/zstd, boundary shifts). `corpus verify --threads 12` **OK 16/16** (2,403.17 s real / 18,294.81 s user / 66.11 s sys, max RSS 3,329,671,168 B); archive 16 members / 3 refs / 174,536 chunks / 212 blocks (182 raw 1,523,587,701 B; 2 zstd 16,792,375 → 12,436,550 B; 28 LZMA 235,054,547 → 53,490,329 B), unique 1,775,434,623 B, dedup 64,764,439 B. `corpus range` on the routed SV VCFs is byte-exact vs `dd` via in-memory ONTZ decode + BGZF rebuild (sup 1.11 s / 1,188,659,200 B RSS; tier1 0.72 s / 371,015,680 B RSS; pre-route chunk path 0.02 s / 28,131,328 B) — trade-off documented in `docs/BENCHMARKS.md`; BED range 2.75 s / 845,004,800 B; POD5/CRAM still reject range. Rejected compressors on the final blocks: brotli11 -1,442,012 B vs stored at 700.88 s encode (2.9x LZMA; not adopted), zstd22 +1,965,242 B, bzip2 +6,249,451 B, xz9e +92,061 B, lzip9 +212,011 B, PPMd16 +2,513,534 B (encode-only, external 7z).
+
 ## Choosing a path: daily driver vs cold archive
 
 Most inputs have two sensible settings. **Daily driver** paths keep up with a sequencer or a
@@ -198,6 +213,7 @@ Notes:
 | **Parquet table** | SAM `demo_tumor` table | **109,755,205 B** (`--ref`; core 109,754,545 B; no-ref 117,063,668 B) | Parquet zstd L19 130,076,336 B; CRAM v3.1 L9 109,816,467 B | **-15.6%** vs Parquet L19 (`--ref`), **-10.0%** no-ref; **-0.06%** vs CRAM L9 |
 | **ONTC corpus archive** (16 members) | representative corpus (2,600,545,666 B raw) | **1,724,511,114 B** (`678a5f92…`; Wave 6E manifest, BAMZ v4 + FQZ9 + SF fast64 + B5Z3 + recipes/dedup) | previous archive 1,774,225,934 B (`c9351e11…`); tar+zstd -19 2,342,583,675 B | **-2.80%** vs previous archive (**14,230,301 B under the 1,738,741,415 B target**), **-33.69%** vs raw, **-26.38%** vs tar+zstd |
 | **ONTC corpus archive + CRAM recipe** (16 members) | representative corpus (2,600,545,666 B raw) | **1,610,350,362 B** (`0591251f…`; Wave 7C: CRAM recipe `CRR1` + Wave 6A/6B/6C codecs) | ONTC v2 1,724,511,114 B (`678a5f92…`); tar+zstd -19 2,342,583,675 B | **-6.620%** vs ONTC v2 (**-114,160,752 B**; recipe-attributable **-110,500,616 B / -6.408%**), **-38.08%** vs raw, **-31.26%** vs tar+zstd |
+| **ONTC corpus archive + v3 headroom** (16 members) | representative corpus (2,600,545,666 B raw) | **1,590,048,095 B** (`6a539e66…`; Wave 8D: ONTC v2 metadata + per-block LZMA + SV-VCF4 routing) | Wave 7C 1,610,350,362 B (`0591251f…`); tar+zstd -19 2,342,583,675 B | **-1.261%** vs Wave 7C (**-20,302,267 B**: metadata -5,438,094 B, blocks -14,864,173 B), **-38.86%** vs raw, **-32.12%** vs tar+zstd |
 | **Joint FASTQ+BAM archive** (ONTC `bam-fastq` recipe) | `demo_tumor.bam` + `tumor.fastq` + `chr20.fna` (927,732,029 B decoded raw) | **107,161,847 B** (`aded78c0…`; self-contained incl. 65,518,244 B chr20 ref; FASTQ member = 44 B BFQ1 recipe, zero exceptions, adds 105 B) | BAMZ v5 92,390,658 B + xz -9e 127,607,952 B = 219,998,610 B; ontzip FQZ5/cons 24M pair 256,710,921 B | **-51.29%** vs strongest per-file pair (**48.71%** of pair), **-58.26%** vs FQZ5/cons pair; 3.8713 bits/FASTQ base; content-level estimate ~92,428,943 B (S3 projection, not measured) |
 
 Rows listed in the final-build provenance table were re-run on `2112a80` (codec outputs are
@@ -465,8 +481,9 @@ src/                  Blood sources: container, streaming pipeline, CLI, codecs
   platform/           profiles, registry, info JSON, index/random access (.oidx v2), recovery,
                       verify, interop (bam2sam, pod5-to-ontr), streaming bench, atomic output,
                       CLI commands
-  corpus/             ONTC v1 corpus archive: CDC chunk store, zstd blocks, gzip/BGZF/FASTA
-                      recipes, reference store, in-process ONTZ member encode/decode, CLI
+  corpus/             ONTC v1/v2 corpus archive: CDC chunk store, zstd/LZMA blocks, compact
+                      v2 metadata, gzip/BGZF/FASTA recipes, reference store, in-process ONTZ
+                      member encode/decode, CLI
   ffi/                thin C11 shims (POD5 reader, zstd, zstd 1.5.0 legacy VBZ, scm_kernel v3,
                       bamz2, bamz2_legacy_v2/v3, fqz9_qual.c + model/featstate/rc/fqz9_model.h,
                       fqz6_legacy/, sf_codec/sf_api,
@@ -749,7 +766,7 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   `bench-recovery`, `bam2sam` stdin, and `bench` cut memory (bench RSS 4.1x lower on signal,
   6.8x lower on FASTQ, ~9-11% slower; BAM bench still ~1.12 GB due to the reference and decode
   buffers; BED/CRAM bench remain in-memory).
-- **ONTC corpus archives (Wave 2G2, Wave 6E, Wave 7A):** `ontzip corpus create|info|list|extract|range|ref|verify|selftest`
+- **ONTC corpus archives (Wave 2G2, Wave 6E, Wave 7A, Wave 7C, Wave 8D):** `ontzip corpus create|info|list|extract|range|ref|verify|selftest`
   build one archive for many files with gear CDC dedup, zstd-19 blocks, byte-exact
   gzip/BGZF/FASTA recipes, a reference store, and in-process ONTZ codecs (BAM/BAM2, VCF, BED,
   FASTQ, POD5, FAST5, SLOW5/BLOW5). Wave 6E adds optional manifest columns 6–11 (`model`,
@@ -781,9 +798,21 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   is **1,610,350,362 B** (`0591251f…`) vs ONTC v2 **1,724,511,114 B** (`678a5f92…`) =
   **-114,160,752 B (-6.620%; recipe-attributable -110,500,616 B, -6.408%)**; verify OK 16/16
   (CRAM member SHA `176fc846…`). Extraction verifies SHA-256 and sizes; BAM members
-  materialize only the contigs named in the BAM header that exist in the reference. ONTZ,
-  gzip-recipe, bam-fastq, and cram-recipe members reject `corpus range` (`Unsupported`); raw,
-  BGZF-recipe, and FASTA-recipe members support chunk-level range extraction. BGZF recipes use
+  materialize only the contigs named in the BAM header that exist in the reference. ONTZ
+  members without a BGZF recipe (POD5/FAST5/SLOW5/FASTQ/plasmid), gzip-recipe, bam-fastq, and
+  cram-recipe members reject `corpus range` (`Unsupported`); raw, BGZF-recipe, and
+  FASTA-recipe members support chunk-level range extraction. Wave 8D adds ONTC v2 (header
+  version 2, compact metadata, per-block zstd-19/LZMA choice with `BLOCK_LZMA = 2`, metadata
+  compressed with smaller-of zstd-19/LZMA) and ONTZ+BGZF range: VCF/BED members decode the
+  ONTZ container in memory and rebuild only the requested BGZF blocks (byte-exact; sup SV VCF
+  1.11 s / 1.19 GB RSS, tier1 0.72 s / 371 MB RSS), while BAM/BAM2 members use the temp-file
+  decode path (whole-member decode + reference materialization; heavy for large BAMs). Wave
+  8D routes the two HG002 SV VCFs as `ontz+recipe` + `vcf` (existing kind 3 / recipe 2;
+  31,109,164 B vs 48,702,987 B in baseline zstd blocks = -17,593,823 B) and compacts metadata
+  (-5,438,094 B); the full 16-member archive is **1,590,048,095 B** (`6a539e66…`) vs Wave 7C
+  **1,610,350,362 B** (`0591251f…`) = **-20,302,267 B (-1.261%)**, verify OK 16/16; v1
+  archives remain readable and pre-Wave-8D readers fail cleanly (`corpus: invalid: bad
+  version`, exit 1, no output file). BGZF recipes use
   vendored libdeflate 1.27 (levels 6/7) + zlib (6/9); blocks matching neither are stored as
   exceptions (with zlib only, demo.bam's recipe was 69,941,305 B, nearly all blocks
   exceptions, so libdeflate is vendored). Per-file ONTZ containers are stored as opaque chunked

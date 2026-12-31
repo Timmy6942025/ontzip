@@ -1,6 +1,19 @@
 # ONTZ Usage
 
-Current build (Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28):
+Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e`):
+`build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
+sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+`blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current; refreshed for `6da6bf75343573af…`), `make linux` ok. ONTC
+archive **version 2** (header version byte 2; v1 archives remain readable, old readers fail
+cleanly with `corpus: invalid: bad version`): per-block zstd-19/LZMA choice (`BLOCK_LZMA = 2`,
+append-only; `--no-lzma` opt-out), compact metadata (zigzag-delta varint chunk ids, 4 B/chunk
+raw-length table, LZMA/zstd metadata compression), and ONTZ VCF4 routing for the two HG002 SV
+VCFs. Full 16-member archive **1,590,048,095 B** sha256 `6a539e66387a4a99…` vs Wave 7C
+**1,610,350,362 B** (`0591251f…`) = **-20,302,267 B (-1.261%)** (metadata -5,438,094 B; blocks
+-14,864,173 B); `corpus verify --threads 12` OK 16/16.
+
+Previous build — Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28:
 `build/ontzip` 11,383,475 B sha256 `8c7254d9639581c5…`; `build/ontzip-linux` 11,733,216 B
 sha256 `6d23e19ee916171b…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **284/284** (276 + 8 FST2 tests), `selftest` 34/34, legacy
@@ -907,15 +920,18 @@ cat corpora/wave2/demo.bam | ./build/ontzip bench --codec auto --breakdown -
 gzip -dc corpora/gm24631_271.fastq.gz | ./build/ontzip bench --codec fastq --breakdown -
 ```
 
-## Corpus archives (ONTC v1)
+## Corpus archives (ONTC v1/v2)
 
 `ontzip corpus` builds a single archive for many files across formats. It uses content-defined
-chunking (gear CDC, 2 KiB min / 64 KiB max / 8 KiB average by default), zstd-19 blocks (with a
-level-1 probe that stores incompressible blocks raw), byte-exact gzip/BGZF/FASTA recipes, the
-Wave 7A `bam-fastq` joint FASTQ-from-BAM recipe (`BFQ1`), the Wave 7C cross-member CRAM recipe
-(`CRR1`, kind 7 / recipe 5), a reference store, and in-process ONTZ codecs for BAM/BAM2, VCF,
-BED, FASTQ (FQZ5/FQZ9), POD5, signal-sf, FAST5, and SLOW5/BLOW5 (including SF variants). No
-external encoder/decoder commands are invoked.
+chunking (gear CDC, 2 KiB min / 64 KiB max / 8 KiB average by default), per-block smaller-of
+zstd-19/LZMA blocks in ONTC v2 (with a level-1 probe that stores incompressible blocks raw;
+`BLOCK_LZMA = 2`; `--no-lzma` restores zstd-19-only blocks), byte-exact gzip/BGZF/FASTA
+recipes, the Wave 7A `bam-fastq` joint FASTQ-from-BAM recipe (`BFQ1`), the Wave 7C cross-member
+CRAM recipe (`CRR1`, kind 7 / recipe 5), a reference store, and in-process ONTZ codecs for
+BAM/BAM2, VCF, BED, FASTQ (FQZ5/FQZ9), POD5, signal-sf, FAST5, and SLOW5/BLOW5 (including SF
+variants). No external encoder/decoder commands are invoked. Archives are written as ONTC
+version 2 (header version byte 2; v1 archives remain readable; pre-Wave-8D readers fail with
+`corpus: invalid: bad version`).
 
 ```sh
 # Create from files (auto codec selection per file)
@@ -932,8 +948,11 @@ ontzip corpus verify out.ontc --threads 4
 ontzip corpus extract out.ontc path/to/member out.bin --threads 4
 ontzip corpus extract out.ontc path/to/member - | sha256sum
 
-# Byte range extraction (raw, BGZF recipe, FASTA recipe members)
+# Byte range extraction (raw, BGZF/FASTA recipe, and ONTZ+BGZF VCF/BED/BAM members)
 ontzip corpus range out.ontc path/to/member 1000000 1000000 out.part
+
+# v2 archive with zstd-19-only blocks (no LZMA block candidates)
+ontzip corpus create manifest.tsv out.ontc --threads 12 --no-lzma
 
 # Materialize a stored reference
 ontzip corpus ref out.ontc chr20.fna ref.fa
@@ -988,7 +1007,8 @@ gzip FASTQ in corpus mode (gzip is inflated in memory; the outer gzip recipe rec
 original `.gz`). `corpus create` options:
 `--block-size N` (chunk-store block, default 8 MiB), `--level N` (zstd level, default 19),
 `--min-chunk N`, `--max-chunk N`, `--mask-bits N`, `--codec-block-size N` (inner ONTZ block
-size; default 8 MiB, 64 MiB for `fastq-cons`), `--threads N`.
+size; default 8 MiB, 64 MiB for `fastq-cons`), `--threads N`, `--no-lzma` (v2: do not try
+LZMA for blocks or metadata; zstd-19 only).
 
 Extraction verifies SHA-256 of the original file and the logical content, and checks sizes.
 For BAM members with a reference, only the contigs named in the BAM header that exist in the
@@ -1001,20 +1021,31 @@ compression-header/slice-header/core blocks, per-external-block `cid` + kind (ra
 gzip6 / rANS Nx16 + order byte), EOF container) decode the referenced earlier BAM2 member
 (reusing the materialized reference when BAM and CRAM share ref name + needed contigs), rebuild
 the CRAM in C from the recipe, stream it while hashing, and verify SHA-256/logical SHA-256 and
-sizes. ONTZ members reject `corpus range` with `Unsupported` (decode the member or use
-block-level access on the inner container); gzip-recipe, bam-fastq, and cram-recipe members
-also reject range extraction. Range extraction works for raw, BGZF-recipe, and FASTA-recipe
-members and loads only the chunks covering the requested range. A BGZF `.vcf.gz`
-member can be stored as `auto` (BGZF recipe + zstd blocks, range-capable) or `ontz+recipe` with
-`codec=vcf` (VCF3 container, smaller but an ONTZ member, so `corpus range` rejects it); the
-representative corpus manifest keeps the two HG002 SV VCFs as `auto` to preserve range access.
+sizes. ONTZ members without a BGZF recipe (POD5/FAST5/SLOW5/FASTQ/plasmid) reject `corpus
+range` with `Unsupported` (decode the member or use block-level access on the inner
+container); gzip-recipe, bam-fastq, and cram-recipe members also reject range extraction.
+Range extraction works for raw, BGZF-recipe, and FASTA-recipe members (loads only the chunks
+covering the requested range) and, since Wave 8D, for ONTZ+BGZF members: VCF/BED assemble the
+ONTZ container in memory, check its SHA-256/size, decode it with the codec's in-memory
+decoder, and rebuild only the requested BGZF blocks (byte-exact; e.g. sup SV VCF 64 KiB range
+1.11 s / 1.19 GB RSS, tier1 0.72 s / 371 MB RSS vs 0.02 s / 28 MB on the pre-route chunk
+path); BAM/BAM2 materialize container + reference to temp files, decode, read the decoded
+member back, and rebuild the requested BGZF blocks (correct but heavy for large BAMs). A BGZF
+`.vcf.gz` member can be stored as `auto` (BGZF recipe + zstd blocks, fast chunk-level range) or
+`ontz+recipe` with `codec=vcf` (VCF4 container, smaller; Wave 8D's `experiments/ontc-v3`
+manifest routes the two HG002 SV VCFs this way: 31,109,164 B stored vs 48,702,987 B in
+baseline zstd blocks = -17,593,823 B).
 
 Honest limits: BGZF recipes use vendored libdeflate 1.27 (levels 6/7) + zlib (6/9); blocks
 matching neither are stored as exceptions (with zlib only, demo.bam's recipe was 69,941,305 B,
 nearly all blocks exceptions, so libdeflate is vendored); per-file ONTZ containers are stored as opaque chunked
 content (the corpus layer dedups identical container chunks, e.g. shared models, but does not
 re-encode inside a container); ONTC v1 metadata is zstd-compressed and can be large for
-millions of chunks; `corpus create` reads each original file into memory for recipe detection
+millions of chunks, while ONTC v2 metadata is compact (zigzag-delta varint member chunk ids,
+4 B/chunk raw-length chunk table, smaller-of zstd-19/LZMA compression; per-chunk CRC32C and
+16 B chunk hash are not stored, block CRC32C and full member SHA-256 checks remain; `corpus
+info` prints `archive: ONTC v1` or `archive: ONTC v2`); `corpus create` reads each original
+file into memory for recipe detection
 (peak RSS scales with the largest member). The CRAM recipe is encoder-version dependent: it
 reproduces CRAMs encoded by htslib 1.25 / htscodecs 1.6.7 (vendored rANS subset in
 `third_party/htscodecs/`, BSD/Public Domain) / libdeflate 1.27 (gzip levels 1/6), supporting

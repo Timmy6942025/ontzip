@@ -8,7 +8,9 @@ pub enum CorpusError {
 }
 
 pub const MAGIC: [u8; 4] = b"ONTC"
-pub const VERSION: u8 = 1
+pub const VERSION: u8 = 2
+pub const VERSION_1: u8 = 1
+pub const VERSION_2: u8 = 2
 pub const HEADER_LEN: u64 = 96
 pub const NO_ID: u32 = 0xFFFF_FFFF
 
@@ -26,9 +28,14 @@ pub const CODEC_ONTZ: u8 = 1
 
 pub const BLOCK_RAW: u8 = 0
 pub const BLOCK_ZSTD: u8 = 1
+pub const BLOCK_LZMA: u8 = 2
+
+pub const META_ZSTD: u8 = 0
+pub const META_LZMA: u8 = 1
 
 pub const CHUNK_ENTRY: u64 = 32
 pub const BLOCK_ENTRY: u64 = 24
+pub const MAX_BLOCK_RAW: u64 = 268_435_456
 
 pub struct Member {
     pub path: str
@@ -84,6 +91,7 @@ pub struct EncodeOpts {
     pub mask_bits: u32
     pub codec_block_size: u32
     pub threads: u64
+    pub use_lzma: bool
 }
 
 pub fn default_opts() -> EncodeOpts {
@@ -95,6 +103,7 @@ pub fn default_opts() -> EncodeOpts {
         mask_bits: 13,
         codec_block_size: 0,
         threads: 4,
+        use_lzma: true,
     }
 }
 
@@ -120,6 +129,7 @@ pub struct ChunkStore {
     pub mask: u64
     pub cur: std.bytes.Bytes
     pub cur_h: u64
+    pub use_lzma: bool
 }
 
 @overflow(wrap)
@@ -161,6 +171,7 @@ pub fn ChunkStore.new(opts: EncodeOpts) -> ChunkStore {
         mask: (1u64 << opts.mask_bits.to_u64()) - 1,
         cur: std.bytes.Bytes.with_capacity(opts.max_chunk + 16),
         cur_h: 0,
+        use_lzma: opts.use_lzma,
     }
 }
 
@@ -199,11 +210,20 @@ pub fn flush_block(mut s: ChunkStore, fd: std.os.Fd) -> () needs { std.sys.Fs, o
     let pn = ontzip.bam.zstd.compress_into(raw, mut probe, 1)
     let codec: u8 = BLOCK_RAW
     let comp_len: u64 = raw_len
+    let lz: Vec<u8> = Vec.new()
     if pn > 0 && pn.to_u64() * 100 < raw_len * 99 {
         let cn = ontzip.bam.zstd.compress_into(raw, mut comp, s.level)
         if cn > 0 && cn.to_u64() < raw_len {
             codec = BLOCK_ZSTD
             comp_len = cn.to_u64()
+        }
+        if s.use_lzma && raw_len >= 64 {
+            lz = Vec.filled<u8>(raw_len, 0)
+            let ln = ontzip.corpus.ffi.lzma_block_compress(raw, mut lz)
+            if ln > 0 && ln.to_u64() < comp_len {
+                codec = BLOCK_LZMA
+                comp_len = ln.to_u64()
+            }
         }
     }
     s.blocks.push_u64_le(s.data_off)
@@ -215,6 +235,8 @@ pub fn flush_block(mut s: ChunkStore, fd: std.os.Fd) -> () needs { std.sys.Fs, o
     s.blocks.push_u32_le(crc)
     if codec == BLOCK_ZSTD {
         std.sys.Fs.write_all(fd, comp.view_of()[0..comp_len])?
+    } else if codec == BLOCK_LZMA {
+        std.sys.Fs.write_all(fd, lz.view_of()[0..comp_len])?
     } else {
         std.sys.Fs.write_all(fd, raw)?
     }
@@ -563,6 +585,63 @@ fn push_member(mut b: std.bytes.Bytes, m: Member) {
     b.push_u32_le(m.chunk_ids.len().to_u32())
     for cid in m.chunk_ids {
         b.push_u32_le(cid)
+    }
+    b.push_u32_le(m.recipe.len().to_u32())
+    b.push_bytes(m.recipe.view_of())
+    b.push_u16_le(m.codec_name.len().to_u16())
+    ontzip.corpus.util.write_str(mut b, m.codec_name)
+    b.push_u16_le(m.ref_name.len().to_u16())
+    ontzip.corpus.util.write_str(mut b, m.ref_name)
+    b.push_u16_le(m.needed_contigs.len().to_u16())
+    for cn in m.needed_contigs {
+        b.push_u16_le(cn.len().to_u16())
+        ontzip.corpus.util.write_str(mut b, cn)
+    }
+}
+
+fn push_varint(mut b: std.bytes.Bytes, v: u64) {
+    let x = v
+    while x >= 0x80 {
+        b.push_byte(((x & 0x7f) | 0x80).to_u8())
+        x = x >> 7
+    }
+    b.push_byte(x.to_u8())
+}
+
+fn zigzag(d: i64) -> u64 {
+    if d >= 0 {
+        d.to_u64() * 2
+    } else {
+        ((-d).to_u64() * 2) - 1
+    }
+}
+
+fn unzigzag(v: u64) -> i64 {
+    if (v & 1) == 0 {
+        (v >> 1).to_i64()
+    } else {
+        -(((v >> 1) + 1).to_i64())
+    }
+}
+
+fn push_member_v2(mut b: std.bytes.Bytes, m: Member) {
+    b.push_u16_le(m.path.len().to_u16())
+    ontzip.corpus.util.write_str(mut b, m.path)
+    b.push_byte(m.kind)
+    b.push_byte(m.content_codec)
+    b.push_byte(m.outer_recipe)
+    b.push_byte(m.flags)
+    b.push_u64_le(m.raw_size)
+    b.push_u64_le(m.content_size)
+    b.push_u64_le(m.logical_size)
+    push_hash32(mut b, m.sha256)
+    push_hash32(mut b, m.chunk_sha256)
+    push_hash32(mut b, m.logical_sha256)
+    b.push_u32_le(m.chunk_ids.len().to_u32())
+    let prev: i64 = 0
+    for cid in m.chunk_ids {
+        push_varint(mut b, zigzag(cid.to_i64() - prev))
+        prev = cid.to_i64()
     }
     b.push_u32_le(m.recipe.len().to_u32())
     b.push_bytes(m.recipe.view_of())
@@ -1563,12 +1642,15 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
     meta.push_u32_le(store.n_chunks)
     meta.push_u32_le(store.n_blocks)
     for m in members {
-        push_member(mut meta, m)
+        push_member_v2(mut meta, m)
     }
     for r in refs {
         push_ref(mut meta, r)
     }
-    meta.push_bytes(store.table.view_of())
+    let tbl = store.table.view_of()
+    for cid in 0..store.n_chunks.to_u64() {
+        meta.push_u32_le(ontzip.corpus.util.rd_u32(tbl, cid * CHUNK_ENTRY + 16))
+    }
     meta.push_bytes(store.blocks.view_of())
     let meta_raw_len = meta.len()
     let meta_crc = ontzip.checksum.crc32c(meta.view_of())
@@ -1578,9 +1660,21 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
     if mcn <= 0 {
         fail .Invalid { reason: "metadata zstd failed" }
     }
-    let meta_comp_len = mcn.to_u64()
+    let meta_codec: u8 = META_ZSTD
+    let meta_comp_len: u64 = mcn.to_u64()
+    let mlcap = meta_raw_len + 64
+    let mlcomp = Vec.filled<u8>(mlcap, 0)
+    let mln = ontzip.corpus.ffi.lzma_block_compress(meta.view_of(), mut mlcomp)
+    if mln > 0 && mln.to_u64() < meta_comp_len {
+        meta_codec = META_LZMA
+        meta_comp_len = mln.to_u64()
+    }
     let meta_off = store.data_off
-    std.sys.Fs.write_all(fd, mcomp.view_of()[0..meta_comp_len])?
+    if meta_codec == META_LZMA {
+        std.sys.Fs.write_all(fd, mlcomp.view_of()[0..meta_comp_len])?
+    } else {
+        std.sys.Fs.write_all(fd, mcomp.view_of()[0..meta_comp_len])?
+    }
     let hdr = Vec.filled<u8>(HEADER_LEN, 0)
     hdr[0] = 'O'
     hdr[1] = 'N'
@@ -1588,6 +1682,7 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
     hdr[3] = 'C'
     hdr[4] = VERSION
     hdr[5] = if refs.len() > 0 { 1 } else { 0 }
+    hdr[6] = meta_codec
     ontzip.corpus.util.wr_u32(mut hdr, 8, opts.min_chunk.to_u32())
     ontzip.corpus.util.wr_u32(mut hdr, 12, opts.max_chunk.to_u32())
     ontzip.corpus.util.wr_u32(mut hdr, 16, opts.block_size.to_u32())
@@ -1627,6 +1722,7 @@ pub fn encode(out_path: str, spec_path: str, opts: EncodeOpts) -> EncodeStats ne
 // ---------- open / parse ----------
 
 pub struct Archive {
+    pub version: u8
     pub min_chunk: u32
     pub max_chunk: u32
     pub block_size: u32
@@ -1642,6 +1738,9 @@ pub struct Archive {
     pub refs: Vec<RefEntry>
     pub chunk_table: Vec<u8>
     pub block_table: Vec<u8>
+    pub chunk_lens: Vec<u32>
+    pub chunk_block: Vec<u32>
+    pub chunk_off: Vec<u32>
 }
 
 fn take_u16(d: [u8], pos: u64) -> (u16, u64) {
@@ -1671,6 +1770,25 @@ fn take_hash32(d: [u8], pos: u64) -> ([u8; 32], u64) {
     (h, pos + 32)
 }
 
+fn take_varint(d: [u8], pos_in: u64) -> (u64, u64) fails { CorpusError } {
+    let pos = pos_in
+    let v: u64 = 0
+    let shift: u64 = 0
+    loop {
+        if pos >= d.len() || shift > 63 {
+            fail .Invalid { reason: "metadata truncated" }
+        }
+        let b = d[pos]
+        pos += 1
+        v = v | ((b & 0x7f).to_u64() << shift)
+        if (b & 0x80) == 0 {
+            break
+        }
+        shift += 7
+    }
+    (v, pos)
+}
+
 pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, CorpusError } {
     let hdr = ontzip.corpus.util.read_exact_at(fd, 0, HEADER_LEN)?
     if hdr.len() != HEADER_LEN {
@@ -1679,7 +1797,8 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
     if hdr[0] != 'O' || hdr[1] != 'N' || hdr[2] != 'T' || hdr[3] != 'C' {
         fail .Invalid { reason: "bad magic" }
     }
-    if hdr[4] != VERSION {
+    let version = hdr[4]
+    if version != VERSION_1 && version != VERSION_2 {
         fail .Invalid { reason: "bad version" }
     }
     let hcrc = ontzip.corpus.util.rd_u32(hdr.view_of(), 80)
@@ -1698,6 +1817,7 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
     let meta_raw_len = ontzip.corpus.util.rd_u64(hdr.view_of(), 56)
     let data_off = ontzip.corpus.util.rd_u64(hdr.view_of(), 64)
     let meta_crc = ontzip.corpus.util.rd_u32(hdr.view_of(), 84)
+    let meta_codec = if version == VERSION_2 { hdr[6] } else { META_ZSTD }
     if meta_raw_len > 1_073_741_824 {
         fail .Invalid { reason: "metadata too large" }
     }
@@ -1706,9 +1826,18 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
         fail .Invalid { reason: "short metadata" }
     }
     let mraw = Vec.filled<u8>(meta_raw_len, 0)
-    let mn = ontzip.bam.zstd.decompress_into(mcomp.view_of(), mut mraw)
-    if mn < 0 || mn.to_u64() != meta_raw_len {
-        fail .Invalid { reason: "metadata decompress failed" }
+    if meta_codec == META_LZMA {
+        let mn = ontzip.corpus.ffi.lzma_block_decompress(mcomp.view_of(), mut mraw)
+        if mn < 0 || mn.to_u64() != meta_raw_len {
+            fail .Invalid { reason: "metadata decompress failed" }
+        }
+    } else if meta_codec == META_ZSTD {
+        let mn = ontzip.bam.zstd.decompress_into(mcomp.view_of(), mut mraw)
+        if mn < 0 || mn.to_u64() != meta_raw_len {
+            fail .Invalid { reason: "metadata decompress failed" }
+        }
+    } else {
+        fail .Invalid { reason: "unknown metadata codec" }
     }
     if ontzip.checksum.crc32c(mraw.view_of()) != meta_crc {
         fail .Invalid { reason: "metadata crc mismatch" }
@@ -1743,10 +1872,24 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
         let (nch, p7) = take_u32(d, pos)
         pos = p7
         let ids = Vec.with_capacity<u32>(nch.to_u64())
-        for _ in 0..nch.to_u64() {
-            let (cid, p8) = take_u32(d, pos)
-            pos = p8
-            ids.push(cid)
+        if version == VERSION_1 {
+            for _ in 0..nch.to_u64() {
+                let (cid, p8) = take_u32(d, pos)
+                pos = p8
+                ids.push(cid)
+            }
+        } else {
+            let prev: i64 = 0
+            for _ in 0..nch.to_u64() {
+                let (v, p8) = take_varint(d, pos)?
+                pos = p8
+                let cid = prev + unzigzag(v)
+                if cid < 0 || cid >= n_chunks.to_i64() {
+                    fail .Invalid { reason: "chunk id out of range" }
+                }
+                ids.push(cid.to_u32())
+                prev = cid
+            }
         }
         let (rlen, p9) = take_u32(d, pos)
         pos = p9
@@ -1826,15 +1969,29 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
             contig_len: cflens,
         })
     }
-    let ct_len = n_chunks.to_u64() * CHUNK_ENTRY
-    if pos + ct_len > d.len() {
-        fail .Invalid { reason: "chunk table truncated" }
+    let chunk_table = Vec.new<u8>()
+    let chunk_lens = Vec.new<u32>()
+    if version == VERSION_1 {
+        let ct_len = n_chunks.to_u64() * CHUNK_ENTRY
+        if pos + ct_len > d.len() {
+            fail .Invalid { reason: "chunk table truncated" }
+        }
+        chunk_table = Vec.with_capacity<u8>(ct_len)
+        for j in 0..ct_len {
+            chunk_table.push(d[pos + j])
+        }
+        pos += ct_len
+    } else {
+        let ct_len = n_chunks.to_u64() * 4
+        if pos + ct_len > d.len() {
+            fail .Invalid { reason: "chunk table truncated" }
+        }
+        chunk_lens = Vec.with_capacity<u32>(n_chunks.to_u64())
+        for j in 0..n_chunks.to_u64() {
+            chunk_lens.push(ontzip.corpus.util.rd_u32(d, pos + j * 4))
+        }
+        pos += ct_len
     }
-    let chunk_table = Vec.with_capacity<u8>(ct_len)
-    for j in 0..ct_len {
-        chunk_table.push(d[pos + j])
-    }
-    pos += ct_len
     let bt_len = n_blocks.to_u64() * BLOCK_ENTRY
     if pos + bt_len > d.len() {
         fail .Invalid { reason: "block table truncated" }
@@ -1847,7 +2004,56 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
     if pos != d.len() {
         fail .Invalid { reason: "metadata trailing bytes" }
     }
+    let bt = block_table.view_of()
+    for bi in 0..n_blocks.to_u64() {
+        let boff = ontzip.corpus.util.rd_u64(bt, bi * BLOCK_ENTRY)
+        let clen = ontzip.corpus.util.rd_u32(bt, bi * BLOCK_ENTRY + 8).to_u64()
+        let rlen = ontzip.corpus.util.rd_u32(bt, bi * BLOCK_ENTRY + 12).to_u64()
+        let bcodec = bt[bi * BLOCK_ENTRY + 16]
+        if rlen == 0 || rlen > MAX_BLOCK_RAW || clen > rlen || boff < HEADER_LEN || boff + clen > meta_off {
+            fail .Invalid { reason: "bad block table" }
+        }
+        if bcodec != BLOCK_RAW && bcodec != BLOCK_ZSTD && bcodec != BLOCK_LZMA {
+            fail .Invalid { reason: "unknown block codec" }
+        }
+    }
+    let chunk_block = Vec.new<u32>()
+    let chunk_off = Vec.new<u32>()
+    if version == VERSION_2 {
+        chunk_block = Vec.with_capacity<u32>(n_chunks.to_u64())
+        chunk_off = Vec.with_capacity<u32>(n_chunks.to_u64())
+        let mut_bi: u64 = 0
+        let mut_off: u64 = 0
+        let mut_braw: u64 = if n_blocks > 0 { ontzip.corpus.util.rd_u32(bt, 12).to_u64() } else { 0 }
+        for cid in 0..n_chunks.to_u64() {
+            while mut_bi < n_blocks.to_u64() && mut_off >= mut_braw {
+                mut_bi += 1
+                mut_off = 0
+                if mut_bi < n_blocks.to_u64() {
+                    mut_braw = ontzip.corpus.util.rd_u32(bt, mut_bi * BLOCK_ENTRY + 12).to_u64()
+                }
+            }
+            if mut_bi >= n_blocks.to_u64() {
+                fail .Invalid { reason: "chunk table exceeds block table" }
+            }
+            let clen = chunk_lens[cid].to_u64()
+            if clen == 0 || mut_off + clen > mut_braw {
+                fail .Invalid { reason: "chunk table does not match block table" }
+            }
+            chunk_block.push(mut_bi.to_u32())
+            chunk_off.push(mut_off.to_u32())
+            mut_off += clen
+        }
+        if n_chunks == 0 {
+            if n_blocks != 0 {
+                fail .Invalid { reason: "block table without chunks" }
+            }
+        } else if mut_bi + 1 != n_blocks.to_u64() || mut_off != mut_braw {
+            fail .Invalid { reason: "chunk table does not match block table" }
+        }
+    }
     Archive {
+        version: version,
         min_chunk: min_chunk,
         max_chunk: max_chunk,
         block_size: block_size,
@@ -1863,6 +2069,9 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
         refs: refs,
         chunk_table: chunk_table,
         block_table: block_table,
+        chunk_lens: chunk_lens,
+        chunk_block: chunk_block,
+        chunk_off: chunk_off,
     }
 }
 
@@ -1907,11 +2116,32 @@ pub fn kind_name(k: u8) -> str {
 }
 
 pub fn chunk_raw_len(a: Archive, cid: u32) -> u64 {
-    ontzip.corpus.util.rd_u32(a.chunk_table.view_of(), cid.to_u64() * CHUNK_ENTRY + 16).to_u64()
+    if a.version == VERSION_1 {
+        ontzip.corpus.util.rd_u32(a.chunk_table.view_of(), cid.to_u64() * CHUNK_ENTRY + 16).to_u64()
+    } else {
+        a.chunk_lens[cid.to_u64()].to_u64()
+    }
+}
+
+pub fn chunk_loc(a: Archive, cid: u32) -> (u32, u32) {
+    if a.version == VERSION_1 {
+        let off = cid.to_u64() * CHUNK_ENTRY
+        (ontzip.corpus.util.rd_u32(a.chunk_table.view_of(), off + 20), ontzip.corpus.util.rd_u32(a.chunk_table.view_of(), off + 24))
+    } else {
+        (a.chunk_block[cid.to_u64()], a.chunk_off[cid.to_u64()])
+    }
+}
+
+pub fn chunk_crc(a: Archive, cid: u32) -> u32 {
+    if a.version == VERSION_1 {
+        ontzip.corpus.util.rd_u32(a.chunk_table.view_of(), cid.to_u64() * CHUNK_ENTRY + 28)
+    } else {
+        0
+    }
 }
 
 pub fn info(a: Archive, file_size: u64) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("archive: ONTC v1 size=${file_size} members=${a.n_members} refs=${a.n_refs} chunks=${a.n_chunks} blocks=${a.n_blocks}\n")?
+    std.sys.Stdio.write_out("archive: ONTC v${a.version} size=${file_size} members=${a.n_members} refs=${a.n_refs} chunks=${a.n_chunks} blocks=${a.n_blocks}\n")?
     std.sys.Stdio.write_out("chunking: min=${a.min_chunk} max=${a.max_chunk} block_size=${a.block_size}\n")?
     std.sys.Stdio.write_out("metadata: raw=${a.meta_raw_len} comp=${a.meta_comp_len} (${a.meta_comp_len * 1000 / file_size} permille of file)\n")?
     let uniq: u64 = 0

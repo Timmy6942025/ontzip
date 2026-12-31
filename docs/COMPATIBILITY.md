@@ -1,6 +1,19 @@
 # ONTZ format compatibility policy and payload audit
 
-Current build (Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28):
+Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e`):
+`build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
+sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+`blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current; refreshed for `6da6bf75343573af…`), `make linux` ok. ONTC
+archive **version 2** (header version byte 2; v1 archives remain readable, old readers fail
+cleanly with `corpus: invalid: bad version`): per-block zstd-19/LZMA choice (`BLOCK_LZMA = 2`,
+append-only; `--no-lzma` opt-out), compact metadata (zigzag-delta varint chunk ids, 4 B/chunk
+raw-length table, LZMA/zstd metadata compression), and ONTZ VCF4 routing for the two HG002 SV
+VCFs. Full 16-member archive **1,590,048,095 B** sha256 `6a539e66387a4a99…` vs Wave 7C
+**1,610,350,362 B** (`0591251f…`) = **-20,302,267 B (-1.261%)** (metadata -5,438,094 B; blocks
+-14,864,173 B); `corpus verify --threads 12` OK 16/16.
+
+Previous build — Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28:
 `build/ontzip` 11,383,475 B sha256 `8c7254d9639581c5…`; `build/ontzip-linux` 11,733,216 B
 sha256 `6d23e19ee916171b…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **284/284** (276 + 8 FST2 tests), `selftest` 34/34, legacy
@@ -16,7 +29,7 @@ H2e + Wave 8R on main `c1a2d3e`): `build/ontzip` 11,333,923 B sha256 `8494d77e�
 `build/ontzip-linux` 11,700,128 B sha256 `b2883590…`; 276/276 tests; conformance 125/125
 entries and red-team 0 serious fresh on `8494d77e…`.
 
-Status: Wave 4A (2026-12-28), ONTZ container v1, Blood v0.0.28 (current; Wave 4A measurements were on Blood v0.0.25; Wave 7C was measured on Blood v0.0.26; H2e verified on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code).
+Status: Wave 8D (2026-12-31), ONTZ container v1, ONTC archive versions 1 and 2, Blood v0.0.28 (Wave 4A measurements were on Blood v0.0.25; Wave 7C was measured on Blood v0.0.26; H2e verified on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code).
 
 Previous build (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on base main `ec03fac`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
 `build/ontzip` 11,333,923 B sha256
@@ -241,13 +254,15 @@ payload magic.
 
 - **ONTR v1** is the raw-read interchange input format (`ONTR` magic, version 1); it is not an
   ONTZ payload magic.
-- **ONTC v1** is the corpus archive layer (`ONTC` magic, version 1), added in `48ab869`; it is
-  an archive format, not an ONTZ payload. Its member `kind` bytes and outer `recipe` IDs are
-  append-only archive metadata; Wave 7A (2026-12-30) adds member kind `6` (`bam-fastq`,
-  `KIND_RECIPE_BAM_FASTQ`) and outer recipe `4` (`RECIPE_BAM_FASTQ`, `BFQ1` v1 recipe);
-  Wave 7C (2026-12-30) adds member kind `7` (`cram-recipe`, `KIND_RECIPE_CRAM`) and outer
-  recipe `5` (`RECIPE_CRAM`, `CRR1` v1 recipe). See "ONTC archive member kinds and outer
-  recipes" below.
+- **ONTC v1 / v2** is the corpus archive layer (`ONTC` magic, header version 1 added in
+  `48ab869`; version 2 added in Wave 8D, 2026-12-31); it is an archive format, not an ONTZ
+  payload. Its member `kind` bytes and outer `recipe` IDs are append-only archive metadata;
+  Wave 7A (2026-12-30) adds member kind `6` (`bam-fastq`, `KIND_RECIPE_BAM_FASTQ`) and outer
+  recipe `4` (`RECIPE_BAM_FASTQ`, `BFQ1` v1 recipe); Wave 7C (2026-12-30) adds member kind `7`
+  (`cram-recipe`, `KIND_RECIPE_CRAM`) and outer recipe `5` (`RECIPE_CRAM`, `CRR1` v1 recipe);
+  Wave 8D adds no member kind/recipe IDs (it adds block codec `2` `BLOCK_LZMA`, metadata codec
+  `1` `META_LZMA` in header byte 6, and ONTC v2 compact metadata). See "ONTC archive member
+  kinds and outer recipes" and "ONTC archive version 2" below.
 - **PQT0 / PQTZ** are the Parquet-aware table interchange/archive formats (`PQT0` input, `PQTZ`
   version 1 standalone table archive). `enc --codec auto` routes `PQT0` to the table codec
   directly; `PQTZ` is not an ONTZ block payload magic.
@@ -322,6 +337,57 @@ corrupt or crash).
   `verify: FAIL (1 of 3 members)` (exit 1). No crash, no memory error; other members remain
   extractable, and new readers keep decoding old archives with CRAM stored raw.
 
+### ONTC archive version 2 (Wave 8D, 2026-12-31)
+
+- **Header (96 B):** magic `ONTC`; byte 4 = version (`1` or `2`); byte 5 = has_refs; byte 6 =
+  metadata codec in v2 (`0` zstd, `1` LZMA; v1 has no metadata codec byte and always uses
+  zstd); bytes 8..32 = min_chunk, max_chunk, block_size, n_members, n_refs, n_chunks,
+  n_blocks; 40 meta_off, 48 meta_comp_len, 56 meta_raw_len, 64 data_off; 80 header CRC32C
+  over bytes 0..80; 84 metadata CRC32C over the raw metadata. Unknown versions fail
+  `corpus: invalid: bad version`; unknown metadata codecs fail `corpus: invalid: unknown
+  metadata codec`.
+- **Block table (unchanged, 24 B/entry):** u64 data offset, u32 comp_len, u32 raw_len, u8
+  codec, 3 pad bytes, u32 raw CRC32C. Block codec IDs are append-only: `0` raw, `1` zstd, `2`
+  LZMA (`BLOCK_LZMA`, Wave 8D). v2 `open_archive` validates raw_len 1..268,435,456, comp_len ≤
+  raw_len, block range inside `[96, meta_off)`, and codec ∈ {0,1,2}. The encoder picks the
+  smaller of zstd-19 and LZMA per block (LZMA1 alone format, lc=3 lp=0 pb=2 fb=273 bt4 mc=0,
+  dict = next power of two of raw_len clamped to [4 KiB, 16 MiB], via vendored
+  `third_party/lzma-sdk/` + `src/ffi/sf_lzma.c`); `corpus create --no-lzma` restores
+  zstd-19-only blocks. Block CRC32C is checked for every codec on decode.
+- **Metadata:** raw metadata = counts (n_members, n_refs, n_chunks, n_blocks), member records
+  (path, kind, content_codec, outer_recipe, flags, raw/content/logical sizes, sha256,
+  chunk_sha256, logical_sha256, chunk ids, recipe, codec_name, ref_name, needed contigs), ref
+  records (unchanged), chunk table, block table. v2 changes: member chunk ids are zigzag-delta
+  varints (delta from previous id, starting at 0; ids must be in `[0, n_chunks)`); the chunk
+  table is a bare `n_chunks × u32 LE` raw-length array (v1: 32 B/entry = 16 B SHA-256 prefix,
+  u32 raw_len, u32 block_id, u32 offset, u32 CRC32C); `chunk_block`/`chunk_off` are rebuilt at
+  open by walking blocks in order and requiring chunk lengths to tile each block exactly (and
+  n_chunks/n_blocks consistent); metadata is compressed with the smaller of zstd-19 and LZMA
+  (choice in header byte 6); `meta_crc` is CRC32C of the raw metadata. Encode-time dedup still
+  uses the 16-byte SHA-256 prefix in memory. v2 does not store or check per-chunk CRC32C;
+  block CRC32C and the full member SHA-256/logical SHA-256 and sizes are still verified.
+- **New append-only IDs:** block codec `2` (`BLOCK_LZMA`), metadata codec `1` (`META_LZMA`),
+  header byte 6. No new member kind or outer recipe IDs (the SV-VCF4 routing uses existing
+  kind 3 ONTZ container + outer recipe 2 BGZF + codec `vcf`).
+- **Old-reader behavior (pre-Wave-8D builds, e.g. `8494d77e…`):** on a v2 archive `corpus
+  info`, `list`, `verify`, `extract`, and `range` all exit 1 with `corpus: invalid: bad
+  version`; `extract` creates no output file; no crash and no partial write. New readers read
+  v1 archives (fixture `tests/fixtures/ontc/legacy_v1.ontc`, 17,750 B sha256
+  `efeabddf58743fbecfbc7ee9b4f2316e8b5919ac5025060c78bcd8b292131881`: `archive: ONTC v1`,
+  verify OK 2/2, range byte-identical to the old binary) and v2 archives; `corpus info` prints
+  `archive: ONTC v1` or `archive: ONTC v2`.
+- **Range:** `corpus range` on ONTZ+BGZF members decodes the container and rebuilds only the
+  requested BGZF blocks. VCF/BED decode in memory (container SHA-256 + size checked, codec
+  in-memory decoder, decoded logical size checked); BAM/BAM2 use the temp-file decode path
+  (container + reference materialization, whole-member decode; heavy for large BAMs). Other
+  ONTZ members reject range (`corpus: unsupported: range extraction not supported for ONTZ
+  members`); gzip, bam-fastq, and cram-recipe members reject range (`range extraction not
+  supported for this recipe`).
+- **Verification (Wave 8D):** new binary reads the v1 fixture and the old v1 archive; old
+  binary `8494d77e…` on the v2 tiny archive (`b2cd755a…`) fails cleanly on all five commands;
+  `tests/corpus_tests.blood` 17 tests (3 new: v2 LZMA blocks + v1 fixture, ONTZ+BGZF range,
+  v2 bad-version/metadata-codec rejection); root suite 287/287.
+
 ## Verification
 
 Run the legacy conformance suite after building `build/ontzip`:
@@ -349,7 +415,15 @@ build/ontzip` passes **49/49** (15 legacy, 34 current; `bamz4` and `vcf3` legacy
 and `tests/legacy_compat_tests.blood` passes 2/2. Integrated Wave 6B + Wave 6C landing on
 `a88e33e` (2026-12-29, measured on Blood v0.0.25): `build/ontzip` 11,547,859 B sha256 `712ef227…`,
 `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, `blood test` 271/271, `selftest` 34/34,
-legacy conformance 49/49. Previous build (Wave 7C H2e final verification on main `428fc7e` =
+legacy conformance 49/49. Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e` +
+Wave 8D): `python3 tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15 legacy,
+34 current) on `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`; `build/ontzip-linux`
+11,751,072 B sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 advice),
+`blood test --timeout 120` 287/287, `selftest` 34/34, `make linux` ok; ONTC v2
+archives added (see "ONTC archive version 2"); new binary reads the v1 fixture and old v1
+archives; old binary `8494d77e…` fails cleanly (`corpus: invalid: bad version`, exit 1) on v2
+archives.
+Previous build (Wave 7C H2e final verification on main `428fc7e` =
 Blood v0.0.28 upgrade on base main `ec03fac`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
 `python3 tools/legacy_conformance.py --bin build/ontzip` passes **49/49** (15 legacy, 34
 current; ONTC kind/recipe IDs are archive metadata, not ONTZ payload magics, so no new legacy

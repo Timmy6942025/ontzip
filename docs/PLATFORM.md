@@ -1,6 +1,19 @@
 # ONTZ Platform & Ecosystem Layer (Wave 2B/2C, integrated)
 
-Current build (Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28):
+Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `c1a2d3e`):
+`build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
+sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+`blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
+conformance 49/49 (15 legacy, 34 current; refreshed for `6da6bf75343573af…`), `make linux` ok. ONTC
+archive **version 2** (header version byte 2; v1 archives remain readable, old readers fail
+cleanly with `corpus: invalid: bad version`): per-block zstd-19/LZMA choice (`BLOCK_LZMA = 2`,
+append-only; `--no-lzma` opt-out), compact metadata (zigzag-delta varint chunk ids, 4 B/chunk
+raw-length table, LZMA/zstd metadata compression), and ONTZ VCF4 routing for the two HG002 SV
+VCFs. Full 16-member archive **1,590,048,095 B** sha256 `6a539e66387a4a99…` vs Wave 7C
+**1,610,350,362 B** (`0591251f…`) = **-20,302,267 B (-1.261%)** (metadata -5,438,094 B; blocks
+-14,864,173 B); `corpus verify --threads 12` OK 16/16.
+
+Previous build — Wave 8A FST2 fast signal tier on main `c1a2d3e`, 2026-12-31, Blood v0.0.28:
 `build/ontzip` 11,383,475 B sha256 `8c7254d9639581c5…`; `build/ontzip-linux` 11,733,216 B
 sha256 `6d23e19ee916171b…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **284/284** (276 + 8 FST2 tests), `selftest` 34/34, legacy
@@ -1828,3 +1841,105 @@ key-size checks match; red-team 0 serious (corrupt 15 codecs / 27,437 cases, fuz
   not integrated. Archive is 1 B smaller than the Wave 7B prototype (1,610,350,363 B
   `fb40cc2f…`) due to the kind/recipe ID bytes in metadata. Full evidence:
   `experiments/ontc-cram-recipe/RESULTS.md`.
+
+## 25. Wave 8D integration notes (ONTC v3 headroom pass: block compressor choice, metadata compaction, SV-VCF4 routing, 2026-12-31)
+
+Base `origin/main` `c1a2d3e` (Blood v0.0.28), worktree `wave8d`. ONTZ payload formats
+unchanged; ONTC archive version 2 written (header byte 4 = 2, byte 6 = metadata codec). v1
+archives remain readable; pre-Wave-8D readers fail cleanly (`corpus: invalid: bad version`,
+exit 1, no output file).
+
+- **Format (`src/corpus/archive.blood`):** `VERSION = 2`, `VERSION_1 = 1`, `VERSION_2 = 2`,
+  `BLOCK_LZMA = 2` (append-only; `BLOCK_RAW = 0`, `BLOCK_ZSTD = 1`), `META_ZSTD = 0`,
+  `META_LZMA = 1` (header byte 6, v2 only), `MAX_BLOCK_RAW = 268,435,456`, `EncodeOpts.use_lzma`
+  default true. `flush_block` keeps the smaller of zstd-19 and LZMA (LZMA1 alone, lc=3 lp=0
+  pb=2 fb=273 bt4 mc=0, dict = next power of two of raw_len clamped to [4 KiB, 16 MiB], via
+  vendored `third_party/lzma-sdk/` + `src/ffi/sf_lzma.c`; `corpus_lzma_block_compress` /
+  `corpus_lzma_block_decompress` in `src/ffi/corpus_ffi.c` + `src/corpus/ffi.blood` +
+  `package.blood`). v2 member chunk ids are zigzag-delta varints; chunk table is a bare
+  `n_chunks × u32 LE` raw-length array; block table unchanged (24 B/entry); metadata compressed
+  with smaller-of zstd-19/LZMA; `open_archive` validates the block table (raw_len 1..MAX,
+  comp_len ≤ raw_len, offsets inside `[96, meta_off)`, codec ∈ {0,1,2}) and for v2 rebuilds
+  `chunk_block`/`chunk_off` by tiling blocks and requires exact tiling; `chunk_raw_len` /
+  `chunk_loc` / `chunk_crc` helpers; `corpus info` prints `archive: ONTC v2`; `--no-lzma` on
+  `corpus create`.
+- **Extraction (`src/corpus/extract.blood`):** `load_block` decodes `BLOCK_LZMA` (block CRC32C
+  checked for all codecs) and rejects unknown codecs; `load_chunk` skips per-chunk CRC for v2
+  (checked for v1); `extract_range_ontz_bgzf` makes `corpus range` work for ONTZ+BGZF members:
+  VCF/BED assemble the ONTZ container in memory (SHA-256 + size check), decode with
+  `vcf.stream.decode_container_mem` / `bed.stream.decode_container_mem`, check decoded logical
+  size, and rebuild only the requested BGZF blocks; BAM/BAM2 write container + materialized
+  reference to temp files, decode with `decode_file`, read the decoded member back, and
+  rebuild the requested BGZF blocks. Other ONTZ members reject range (`range extraction not
+  supported for ONTZ members`); gzip/bam-fastq/cram recipes reject range (`range extraction
+  not supported for this recipe`). No new member kind or outer recipe IDs were added.
+- **Manifest (`experiments/ontc-v3/manifest.tsv`):** same 16 members/3 refs as Wave 7C; the
+  two HG002 SV VCFs are routed as `ontz+recipe` + codec `vcf` (existing kind 3 / recipe 2)
+  instead of `best`.
+- **Measured results (final tree):** full 16-member archive **1,590,048,095 B** sha256
+  `6a539e66387a4a997f2a1896f42ceba4e0b8f3083c9b267e4e72920b682fdc19` vs Wave 7C
+  **1,610,350,362 B** (`0591251f…`) = **-20,302,267 B (-1.261%)**: metadata **-5,438,094 B**
+  (raw 8,841,495 → 1,958,981; comp 5,971,513 zstd → 533,419 LZMA; sections members 1,986,796 →
+  1,255,226, refs 507, chunk_table 6,847,264 → 698,144, block_table 6,912 → 5,088), blocks
+  **-14,864,173 B** = LZMA block choice -1,868,681 B (28 LZMA blocks 235,054,547 → 53,490,329
+  vs zstd -19 CLI 55,359,010) + SV-VCF4 routing -17,593,823 B (two SV VCFs stored raw as ONTZ
+  VCF4 containers 20,639,970 + 10,469,194 = 31,109,164 B vs baseline 48,702,987 B in 80 zstd
+  blocks) + block-stream residual +4,598,331 B (loss of 29,784,081 B chunk dedup between the
+  two SV VCFs, incompressible FASTA blocks stored raw/zstd, block boundary shifts). Archive
+  structure: 16 members, 3 refs, 174,536 chunks, 212 blocks (182 raw 1,523,587,701 B; 2 zstd
+  16,792,375 → 12,436,550 B; 28 LZMA 235,054,547 → 53,490,329 B), unique 1,775,434,623 B,
+  referenced 1,840,199,062 B, dedup 64,764,439 B, chunk_refs 182,844, blocks_raw 1,775,434,623
+  B, blocks_comp 1,589,514,580 B, meta_raw 1,958,981 B, meta_comp 533,419 B (meta_codec 1).
+- **Cost:** create (`--threads 12`, host load ~30–60, shared with other worktrees): 3,373.94 s
+  real / 4,699.86 s user / 37.22 s sys, max RSS 4,083,040,256 B (peak footprint
+  4,301,050,584 B); not comparable to Wave 7C 936.07 s at load ~2–9. Verify (`--threads 12`):
+  **OK 16/16**, 2,403.17 s real / 18,294.81 s user / 66.11 s sys, max RSS 3,329,671,168 B
+  (peak footprint 3,272,002,752 B) vs Wave 7C 2,392.17 s / 18,798.10 s user / 39.99 s sys /
+  3,158,540,288 B. Per-member extract (`--threads 12`, load ~16–17): chr20.fna 2.00 s /
+  41,304,064 B RSS; demo.fasta 5.64 s / 41,369,600 B RSS; sup SV VCF 4.36 s / 625,442,816 B
+  RSS; tier1 SV VCF 4.92 s / 276,791,296 B RSS. Range (64 KiB): sup SV VCF 1.11 s /
+  1,188,659,200 B RSS, tier1 SV VCF 0.72 s / 371,015,680 B RSS, BED 2.75 s / 845,004,800 B RSS
+  (byte-exact vs `dd`), vs pre-route chunk path 0.02 s / 28,131,328 B measured earlier on a
+  2-member test archive.
+- **Block-compressor benchmark (30 compressed blocks of the final archive, raw 251,846,922 B,
+  stored 65,926,879 B):** zstd19 67,795,619 B (+1,868,740; enc 217.62 s, dec 0.93 s); zstd22
+  67,892,121 (+1,965,242; 232.19 s, 0.98 s); bzip2 72,176,330 (+6,249,451; 18.54 s, 6.85 s);
+  brotli11 64,484,867 (**-1,442,012**; 700.88 s, 2.05 s; -1,456,248 B on the 28 LZMA blocks at
+  ~2.9x LZMA encode time — not adopted); xz9e 66,018,940 (+92,061; 217.59 s, 2.21 s); lzip9
+  66,138,890 (+212,011; 277.36 s, 5.77 s); sdk_lzma 66,032,108 (+105,229; 241.53 s, 2.86 s);
+  ppmd16 68,440,413 (+2,513,534; 66.16 s, encode-only, external 7z); ppmd32 68,862,493
+  (+2,935,614; 69.69 s, encode-only). All non-PPMd candidates round-tripped ok=True. On the
+  baseline 7C content (111 zstd blocks): LZMA won 107 blocks saving 5,756,225 B; brotli11 won
+  110 blocks saving 6,988,141 B at 1,854.2 s; zstd22 only 51,632 B better than zstd19; bzip2
+  +18,110,656; lzip9 +13,776,460; sdk_lzma all-blocks +14,058,272; ppmd16 +25,208,816; ppmd32
+  +23,669,387 (PPMd beat zstd on block 115 685,904 vs 841,406 stored but needs external 7z).
+- **Compatibility:** v1 fixture `tests/fixtures/ontc/legacy_v1.ontc` (17,750 B sha256
+  `efeabddf58743fbecfbc7ee9b4f2316e8b5919ac5025060c78bcd8b292131881`): `archive: ONTC v1`,
+  verify OK 2/2, range identical to old binary. Old binary (`8494d77e…`, pre-Wave-8D) on v2
+  tiny archive (`b2cd755a129ff937559d6fcdd7a3c3da061680aaa1b1defe036cf3f0588267ab`): `corpus
+  info/list/verify/extract/range` exit 1 `corpus: invalid: bad version`, extract creates no
+  output file.
+- **Tests and gates:** `tests/corpus_tests.blood` 17 tests (1141 lines; 13 `EncodeOpts`
+  literals updated with `use_lzma: true`; 3 new: `"corpus v2 archive lzma blocks and legacy v1
+  fixture"`, `"corpus ontz bgzf recipe range extraction"`, `"corpus archive rejects bad version
+  and metadata codec"`). Full `blood test --timeout 120` **287/287** (24.85 s real, RSS
+  1,777,336,320 B); `blood check` ok; `blood lint` 0 findings (1 pre-existing advice
+  `swappable_str_params`; exit 0); `build/ontzip` **11,400,179 B** sha256
+  `6da6bf75343573af564c5d65bdbbbb72a51f1f382242c29cc6f7a74e28c3203a`; `build/ontzip-linux`
+  **11,751,072 B** static x86-64 ELF sha256
+  `44de8539faf6c34371a8e8f9870443d3d08b72a6d6e7782451bc46d341f2ea07` (68.58 s, RSS
+  948,142,080 B; runtime on x86-64 Linux unverified locally); selftest 34/34; legacy
+  conformance 49/49 (15 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}`
+  refreshed for `6da6bf75343573af…`). Full conformance matrix and red-team suites were not re-run for
+  Wave 8D (latest remain Wave 6 H2d on `1378263d…`).
+- **Honest limits:** SV-VCF4 routing saves 17,593,823 B but makes `corpus range` on those two
+  members decode the whole ONTZ container in memory (0.72–1.11 s and 371 MB–1.19 GB RSS vs
+  0.02 s / 28 MB on the pre-route chunk path); BED ONTZ+BGZF range is 2.75 s / 845 MB RSS.
+  BAM/BAM2 ONTZ+BGZF range still writes temp container/ref/decoded files and reads the whole
+  decoded member into memory (heavy for large BAMs; unchanged rejection for other ONTZ
+  members). brotli11 would save a further ~1.46 MB on the FASTA blocks at ~2.9x LZMA encode
+  time (not adopted; no new codec ID added). Create timing is contended (load ~30–60) and not
+  comparable to Wave 7C. v2 drops per-chunk CRC32C/16 B hash from disk (block CRC32C and member
+  SHA-256 checks remain). Full evidence: `experiments/ontc-v3/` scripts and manifest; details:
+  `docs/COMPATIBILITY.md` ONTC section, `docs/SPEC.md` Wave 8D, `docs/BENCHMARKS.md` Wave 8D,
+  `docs/EXPERIMENTS.md` Wave 8D.

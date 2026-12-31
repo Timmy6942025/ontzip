@@ -22,6 +22,8 @@ shareable extern service CorpusC {
     fn corpus_pread(h: u64, mut buf: [u8]) -> i64 = "corpus_pread"
     fn corpus_pclose(h: u64) -> i32 = "corpus_pclose"
     fn corpus_pid() -> i32 = "corpus_pid"
+    fn corpus_lzma_block_compress(src: [u8], mut dst: [u8]) -> i64 = "corpus_lzma_block_compress"
+    fn corpus_lzma_block_decompress(src: [u8], mut dst: [u8]) -> i64 = "corpus_lzma_block_decompress"
 }
 
 pub fn sha256(data: [u8]) -> [u8; 32] needs { CorpusC } {
@@ -118,4 +120,12 @@ pub fn pclose(h: u64) -> i32 needs { CorpusC } {
 
 pub fn pid() -> i32 needs { CorpusC } {
     CorpusC.corpus_pid()
+}
+
+pub fn lzma_block_compress(src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_lzma_block_compress(src, mut dst)
+}
+
+pub fn lzma_block_decompress(src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_lzma_block_decompress(src, mut dst)
 }

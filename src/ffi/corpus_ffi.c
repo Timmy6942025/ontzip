@@ -407,6 +407,26 @@ done:
     return result;
 }
 
+// ---------------- ONTC block LZMA (vendored LZMA SDK, LZMA_Alone format) ----------------
+int sf_lzma_alone_compress_ex(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_cap, size_t *out_len,
+                              uint32_t dict_size, int lc, int lp, int pb, int fb, int bt_mode, int mc);
+int sf_lzma_alone_decompress(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len);
+
+int64_t corpus_lzma_block_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    if (!src || !dst || n == 0 || cap < 16) return -1;
+    uint32_t dict = 4096;
+    while ((uint64_t)dict < (uint64_t)n && dict < (1u << 24)) dict <<= 1;
+    size_t out = 0;
+    if (sf_lzma_alone_compress_ex(src, n, dst, cap, &out, dict, 3, 0, 2, 273, 1, 0) != 0) return -1;
+    return (int64_t)out;
+}
+
+int64_t corpus_lzma_block_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t out_n) {
+    if (!src || !dst || n < 13 || out_n == 0) return -1;
+    if (sf_lzma_alone_decompress(src, n, dst, out_n) != 0) return -1;
+    return (int64_t)out_n;
+}
+
 // ---------------- process helpers ----------------
 int32_t corpus_system(const uint8_t *cmd, size_t n) {
     char *s = (char *)malloc(n + 1);

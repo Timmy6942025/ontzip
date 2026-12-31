@@ -108,6 +108,7 @@ test "corpus gear chunker dedup and block flush" {
             mask_bits: 8,
             codec_block_size: 0,
             threads: 1,
+            use_lzma: true,
         }
         let store = ontzip.corpus.archive.ChunkStore.new(opts)
         let data = Vec.filled<u8>(20000, 0)
@@ -150,6 +151,7 @@ test "corpus raw dedup extraction and range" {
             mask_bits: 10,
             codec_block_size: 0,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 2
@@ -200,6 +202,7 @@ test "corpus gzip recipe roundtrip" {
             mask_bits: 10,
             codec_block_size: 0,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 1
@@ -250,6 +253,7 @@ test "corpus bgzf recipe roundtrip and range" {
             mask_bits: 10,
             codec_block_size: 0,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 1
@@ -313,6 +317,7 @@ test "corpus fasta recipe dedup extraction and range" {
             mask_bits: 8,
             codec_block_size: 0,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 2
@@ -363,6 +368,7 @@ test "corpus ontz fastq member roundtrip and range rejection" {
             mask_bits: 10,
             codec_block_size: 1024,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 1
@@ -409,6 +415,7 @@ test "corpus ontz pod5 member roundtrip" {
             mask_bits: 10,
             codec_block_size: 1024,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 1
@@ -446,6 +453,7 @@ test "corpus ontz bam with ref and bgzf recipe" {
             mask_bits: 10,
             codec_block_size: 1024,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 2 && st.n_refs == 1
@@ -502,6 +510,7 @@ test "corpus best routing and model columns" {
             mask_bits: 10,
             codec_block_size: 1024,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec2_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 1
@@ -563,6 +572,7 @@ test "corpus bam-fastq joint recipe roundtrip and exceptions" {
             mask_bits: 10,
             codec_block_size: 1024,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 3 && st.n_refs == 1
@@ -678,6 +688,7 @@ test "corpus bam-fastq rejects malformed recipes and bad references" {
             mask_bits: 10,
             codec_block_size: 1024,
             threads: 1,
+            use_lzma: true,
         }
         let spec_raw_path = std.path.join(t.path(), "spec_raw.tsv")
         let spec_raw = "${ref_path}\tref\tref.fa\t\t-\n${bam_path}\traw\t\t\t-\n${fq_path}\tbam-fastq\t${bam_path}\t\t-\n"
@@ -738,6 +749,7 @@ test "corpus cram recipe roundtrip and verification" {
             mask_bits: 10,
             codec_block_size: 1024,
             threads: 1,
+            use_lzma: true,
         }
         let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
         assert st.n_members == 3 && st.n_refs == 1
@@ -839,6 +851,7 @@ test "corpus cram recipe fallback and malformed recipe rejection" {
             mask_bits: 10,
             codec_block_size: 1024,
             threads: 1,
+            use_lzma: true,
         }
         let spec_ref_path = std.path.join(t.path(), "spec_ref.tsv")
         let spec_ref = "${ref_mut_path}\tref\tref.fa\t\t-\n${bam_path}\tbest\tref.fa\t\t-\n${cram_path}\tbest\tref.fa\t\t-\n"
@@ -887,5 +900,242 @@ test "corpus cram recipe fallback and malformed recipe rejection" {
         ontzip.corpus.extract.extract_member(fd_order, a_order, 1, out_order, 1) catch { _ => { assert false; return } }
         let got_order = read_file(out_order)
         assert std.bytes.eq(got_order.view_of(), cram.view_of())
+    }
+}
+
+test "corpus v2 archive lzma blocks and legacy v1 fixture" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let seq = Vec.filled<u8>(80000, 0)
+        fill_acgt(mut seq, 998877)
+        let fa = std.bytes.Bytes.with_capacity(82000)
+        fa.push_bytes(b">chr1\n")
+        let i: u64 = 0
+        while i < 80000 {
+            let n = if 80000 - i > 60 { 60 } else { 80000 - i }
+            fa.push_bytes(seq.view_of()[i..i + n])
+            fa.push_byte(10)
+            i += n
+        }
+        let fa_path = std.path.join(t.path(), "x.fa")
+        assert write_file(fa_path, fa.view_of())
+        let spec_path = std.path.join(t.path(), "spec.tsv")
+        assert write_file(spec_path, std.bytes.of_str("${fa_path}\tauto\t-\t-\t-\n").view_of())
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 32768,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 0,
+            threads: 1,
+            use_lzma: true,
+        }
+        let arc_path = std.path.join(t.path(), "v2.ontc")
+        let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 1
+        let fd = std.sys.Fs.open(arc_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd) catch { _ => { assert false; return } }
+        assert a.version == 2
+        assert a.n_chunks > 0 && a.n_blocks > 0
+        assert a.chunk_lens.len() == a.n_chunks.to_u64()
+        assert a.chunk_block.len() == a.n_chunks.to_u64()
+        assert a.chunk_off.len() == a.n_chunks.to_u64()
+        let bt = a.block_table.view_of()
+        let lz_blocks: u64 = 0
+        for bi in 0..a.n_blocks.to_u64() {
+            if bt[bi * ontzip.corpus.archive.BLOCK_ENTRY + 16] == ontzip.corpus.archive.BLOCK_LZMA {
+                lz_blocks += 1
+            }
+        }
+        assert lz_blocks > 0
+        let out_path = std.path.join(t.path(), "out.fa")
+        ontzip.corpus.extract.extract_member(fd, a, 0, out_path, 1) catch { _ => { assert false; return } }
+        let got = read_file(out_path)
+        assert std.bytes.eq(got.view_of(), fa.view_of())
+        let rng_path = std.path.join(t.path(), "rng.bin")
+        ontzip.corpus.extract.extract_range(fd, a, 0, rng_path, 5000, 9000) catch { _ => { assert false; return } }
+        let rng = read_file(rng_path)
+        assert rng.len() == 4000
+        assert std.bytes.eq(rng.view_of(), fa.view_of()[5000..9000])
+        assert ontzip.corpus.extract.verify_all(fd, a, 1) == 0
+        let opts_z = ontzip.corpus.archive.EncodeOpts {
+            block_size: 32768,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 0,
+            threads: 1,
+            use_lzma: false,
+        }
+        let arc_z = std.path.join(t.path(), "v2z.ontc")
+        let stz = ontzip.corpus.archive.encode(arc_z, spec_path, opts_z) catch { _ => { assert false; return } }
+        assert stz.n_members == 1
+        let fdz = std.sys.Fs.open(arc_z, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fdz)
+        let az = ontzip.corpus.archive.open_archive(fdz) catch { _ => { assert false; return } }
+        assert az.version == 2
+        let btz = az.block_table.view_of()
+        for bi in 0..az.n_blocks.to_u64() {
+            assert btz[bi * ontzip.corpus.archive.BLOCK_ENTRY + 16] != ontzip.corpus.archive.BLOCK_LZMA
+        }
+        let out_z = std.path.join(t.path(), "out_z.fa")
+        ontzip.corpus.extract.extract_member(fdz, az, 0, out_z, 1) catch { _ => { assert false; return } }
+        let got_z = read_file(out_z)
+        assert std.bytes.eq(got_z.view_of(), fa.view_of())
+        let v1_fd = std.sys.Fs.open("tests/fixtures/ontc/legacy_v1.ontc", .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move v1_fd)
+        let v1 = ontzip.corpus.archive.open_archive(v1_fd) catch { _ => { assert false; return } }
+        assert v1.version == 1
+        assert v1.n_members == 2 && v1.n_chunks == 26 && v1.n_blocks == 2
+        assert v1.members[0].kind == ontzip.corpus.archive.KIND_RECIPE_FASTA
+        assert v1.members[1].kind == ontzip.corpus.archive.KIND_RAW
+        let v1_out = std.path.join(t.path(), "v1_fa.fa")
+        ontzip.corpus.extract.extract_member(v1_fd, v1, 0, v1_out, 1) catch { _ => { assert false; return } }
+        let v1_fa = read_file(v1_out)
+        assert v1_fa.len() == 20340
+        assert ontzip.corpus.util.hex32(ontzip.corpus.ffi.sha256(v1_fa.view_of())) == "18a2ba15c81ac19a93ef56a60d99747a8e30c46435a73d8dab9ff1cbd0ea5722"
+        let v1_bin_out = std.path.join(t.path(), "v1_bin.bin")
+        ontzip.corpus.extract.extract_member(v1_fd, v1, 1, v1_bin_out, 1) catch { _ => { assert false; return } }
+        let v1_bin = read_file(v1_bin_out)
+        assert v1_bin.len() == 10000
+        assert ontzip.corpus.util.hex32(ontzip.corpus.ffi.sha256(v1_bin.view_of())) == "f162d9e1b1d9817987c9af51849b3f5bea3e199b2617fe8d9af907403bffb4b7"
+        let v1_rng = std.path.join(t.path(), "v1_rng.bin")
+        ontzip.corpus.extract.extract_range(v1_fd, v1, 0, v1_rng, 1234, 1734) catch { _ => { assert false; return } }
+        let v1_r = read_file(v1_rng)
+        assert v1_r.len() == 500
+        assert std.bytes.eq(v1_r.view_of(), v1_fa.view_of()[1234..1734])
+        assert ontzip.corpus.extract.verify_all(v1_fd, v1, 1) == 0
+    }
+}
+
+test "corpus ontz bgzf recipe range extraction" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let ref = read_file("tests/fixtures/cram/ref.fa")
+        let bam = read_file("tests/fixtures/cram/sample.bam")
+        assert ref.len() > 0 && bam.len() > 0
+        let ref_path = std.path.join(t.path(), "ref.fa")
+        let bam_path = std.path.join(t.path(), "sample.bam")
+        assert write_file(ref_path, ref.view_of())
+        assert write_file(bam_path, bam.view_of())
+        let spec_path = std.path.join(t.path(), "spec.tsv")
+        let spec = "${ref_path}\tref\tref.fa\t\t-\n${bam_path}\tontz+recipe\tref.fa\tbam\t-\n"
+        assert write_file(spec_path, std.bytes.of_str(spec).view_of())
+        let arc_path = std.path.join(t.path(), "x.ontc")
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 1024,
+            threads: 1,
+            use_lzma: true,
+        }
+        let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 2 && st.n_refs == 1
+        let fd = std.sys.Fs.open(arc_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd) catch { _ => { assert false; return } }
+        let m = a.members[1]
+        assert m.content_codec == ontzip.corpus.archive.CODEC_ONTZ
+        assert m.outer_recipe == ontzip.corpus.recipe.RECIPE_BGZF
+        let full = std.path.join(t.path(), "r_full.bin")
+        ontzip.corpus.extract.extract_range(fd, a, 1, full, 0, m.raw_size) catch { _ => { assert false; return } }
+        let full_b = read_file(full)
+        assert std.bytes.eq(full_b.view_of(), bam.view_of())
+        let r1 = std.path.join(t.path(), "r1.bin")
+        ontzip.corpus.extract.extract_range(fd, a, 1, r1, 100, 600) catch { _ => { assert false; return } }
+        let r1_b = read_file(r1)
+        assert r1_b.len() == 500
+        assert std.bytes.eq(r1_b.view_of(), bam.view_of()[100..600])
+        let r2 = std.path.join(t.path(), "r2.bin")
+        ontzip.corpus.extract.extract_range(fd, a, 1, r2, 600, 664) catch { _ => { assert false; return } }
+        let r2_b = read_file(r2)
+        assert r2_b.len() == 64
+        assert std.bytes.eq(r2_b.view_of(), bam.view_of()[600..664])
+        let bad = try {
+            ontzip.corpus.extract.extract_range(fd, a, 1, std.path.join(t.path(), "bad.bin"), 1000, 1100)?
+            false
+        } catch {
+            ontzip.corpus.archive.CorpusError.Invalid { .. } => true,
+            ontzip.corpus.archive.CorpusError.Mismatch { .. } => false,
+            ontzip.corpus.archive.CorpusError.Unsupported { .. } => false,
+            std.sys.IoError { .. } => false,
+        }
+        assert bad
+    }
+}
+
+test "corpus archive rejects bad version and metadata codec" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let data = Vec.filled<u8>(5000, 0)
+        fill_pseudo(mut data, 31415)
+        let in_path = std.path.join(t.path(), "in.bin")
+        assert write_file(in_path, data.view_of())
+        let spec_path = std.path.join(t.path(), "spec.tsv")
+        assert write_file(spec_path, std.bytes.of_str("${in_path}\traw\t-\t-\t-\n").view_of())
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 0,
+            threads: 1,
+            use_lzma: true,
+        }
+        let arc_path = std.path.join(t.path(), "x.ontc")
+        let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 1
+        let raw = read_file(arc_path)
+        assert raw.len() > 96 && raw[4] == 2
+        let bad_v = Vec.with_capacity<u8>(raw.len())
+        for b in raw {
+            bad_v.push(b)
+        }
+        bad_v[4] = 9
+        let bad_v_path = std.path.join(t.path(), "bad_v.ontc")
+        assert write_file(bad_v_path, bad_v.view_of())
+        let fd1 = std.sys.Fs.open(bad_v_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd1)
+        let ok_v = try {
+            let _ = ontzip.corpus.archive.open_archive(fd1)?
+            true
+        } catch {
+            ontzip.corpus.archive.CorpusError.Invalid { .. } => false,
+            ontzip.corpus.archive.CorpusError.Mismatch { .. } => true,
+            ontzip.corpus.archive.CorpusError.Unsupported { .. } => true,
+            std.sys.IoError { .. } => true,
+        }
+        assert !ok_v
+        let bad_m = Vec.with_capacity<u8>(raw.len())
+        for b in raw {
+            bad_m.push(b)
+        }
+        bad_m[6] = 9
+        let hcrc = ontzip.checksum.crc32c(bad_m.view_of()[0..80])
+        ontzip.corpus.util.wr_u32(mut bad_m, 80, hcrc)
+        let bad_m_path = std.path.join(t.path(), "bad_m.ontc")
+        assert write_file(bad_m_path, bad_m.view_of())
+        let fd2 = std.sys.Fs.open(bad_m_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd2)
+        let ok_m = try {
+            let _ = ontzip.corpus.archive.open_archive(fd2)?
+            true
+        } catch {
+            ontzip.corpus.archive.CorpusError.Invalid { .. } => false,
+            ontzip.corpus.archive.CorpusError.Mismatch { .. } => true,
+            ontzip.corpus.archive.CorpusError.Unsupported { .. } => true,
+            std.sys.IoError { .. } => true,
+        }
+        assert !ok_m
     }
 }
