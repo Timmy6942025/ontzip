@@ -2,10 +2,10 @@
  "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 15
+   "ok": 16
   },
   "serious": 0,
-  "total": 15
+  "total": 16
  },
  "results": [
   {
@@ -16,7 +16,7 @@
    "raw_bytes": 320,
    "blocks": 1,
    "payload_magic": "unknown",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 3892
@@ -32,10 +32,26 @@
    "raw_bytes": 188,
    "blocks": 1,
    "payload_magic": "signal:edge",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1178
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "signal-fst2",
+   "codec": "signal",
+   "status": "pass",
+   "container_bytes": 7246,
+   "raw_bytes": 188,
+   "blocks": 1,
+   "payload_magic": "signal:fst2",
+   "oracle_valid": true,
+   "oracle_mismatch": 0,
+   "counts": {
+    "clean_fail": 1179
    },
    "serious": [],
    "serious_total": 0
@@ -48,7 +64,7 @@
    "raw_bytes": 596,
    "blocks": 1,
    "payload_magic": "fastq:fqz1",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1179
@@ -64,7 +80,7 @@
    "raw_bytes": 320,
    "blocks": 1,
    "payload_magic": "unknown",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 3901
@@ -80,7 +96,7 @@
    "raw_bytes": 14664,
    "blocks": 2,
    "payload_magic": "pod5:meta",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1179
@@ -96,7 +112,7 @@
    "raw_bytes": 362,
    "blocks": 1,
    "payload_magic": "bam:bamz",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1179
@@ -112,7 +128,7 @@
    "raw_bytes": 398,
    "blocks": 1,
    "payload_magic": "unknown",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 4486
@@ -128,7 +144,7 @@
    "raw_bytes": 362,
    "blocks": 1,
    "payload_magic": "bam:bamz",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1129,
@@ -145,7 +161,7 @@
    "raw_bytes": 12816,
    "blocks": 1,
    "payload_magic": "fast5:f5z2",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1179
@@ -161,7 +177,7 @@
    "raw_bytes": 577,
    "blocks": 1,
    "payload_magic": "slow5:b5z2",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1178
@@ -177,7 +193,7 @@
    "raw_bytes": 132,
    "blocks": 1,
    "payload_magic": "bed:bedz",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 2191
@@ -193,7 +209,7 @@
    "raw_bytes": 362,
    "blocks": 2,
    "payload_magic": "cram:cram",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1179
@@ -209,7 +225,7 @@
    "raw_bytes": 720,
    "blocks": 331,
    "payload_magic": "fastq:fqz9",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1179
@@ -225,7 +241,7 @@
    "raw_bytes": 720,
    "blocks": 332,
    "payload_magic": "fastq:fqz9",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1179
@@ -241,7 +257,7 @@
    "raw_bytes": 188,
    "blocks": 1,
    "payload_magic": "signal:sf01",
-   "oracle_valid": null,
+   "oracle_valid": true,
    "oracle_mismatch": 0,
    "counts": {
     "clean_fail": 1179

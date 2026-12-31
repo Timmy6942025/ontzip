@@ -3982,6 +3982,34 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     "build/ontzip container, --codec signal-sf (SF v3), model_chrom_128.sfm, --sf-lr 0.003",
                     ["pod5_wave1"], ad_timeout=5400.0, file_input=True,
                     expected_bytes=226_750_552, expected_magic="P5MD")
+        if "signal" in kinds and cli_codec_supported(cli, "signal-fst2"):
+            add_cli("integrated-cli-signal-fst2-4t", "signal",
+                    ["enc", "--codec", "signal-fst2", "--block-size", "8M", "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli signal-fst2 8M 4t",
+                    "build/ontzip container, --codec signal-fst2 (FST2, codec ID 1), --block-size 8M, "
+                    "--threads 4",
+                    ["signal"], ad_timeout=3600.0, file_input=True,
+                    expected_bytes=56_578_012, expected_magic="FST2")
+        if "pod5" in kinds and cli_codec_supported(cli, "signal-fst2"):
+            add_cli("integrated-cli-pod5-fst2-plasmid-4t", "pod5",
+                    ["enc", "--codec", "pod5", "--signal-mode", "fst2", "--block-size", "8M",
+                     "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli pod5 fst2 8M 4t",
+                    "build/ontzip container, --codec pod5 --signal-mode fst2 (FST2 blocks), "
+                    "--block-size 8M, --threads 4 (POD5)",
+                    ["pod5"], ad_timeout=5400.0, file_input=True,
+                    expected_bytes=516_167_464, expected_magic="P5MD")
+            add_cli("integrated-cli-pod5-fst2-chrom-4t", "pod5",
+                    ["enc", "--codec", "pod5", "--signal-mode", "fst2", "--block-size", "8M",
+                     "--threads", "4"],
+                    ["dec", "--threads", "4"],
+                    "ontzip-cli pod5 fst2 8M 4t",
+                    "build/ontzip container, --codec pod5 --signal-mode fst2 (FST2 blocks), "
+                    "--block-size 8M, --threads 4 (POD5 wave1)",
+                    ["pod5_wave1"], ad_timeout=5400.0, file_input=True,
+                    expected_bytes=231_325_124, expected_magic="P5MD")
         if "fastq" in kinds and cli_codec_supported(cli, "fastq-nn"):
             add_cli("integrated-cli-fastq-nn-gm-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--threads", "4"],

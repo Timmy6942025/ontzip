@@ -2,10 +2,10 @@
  "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 32
+   "ok": 33
   },
   "serious": 0,
-  "total": 32
+  "total": 33
  },
  "results": [
   {
@@ -165,6 +165,19 @@
     "oob_clean_fail": 74
    },
    "detail": "archive=2980B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
+   "serious": []
+  },
+  {
+   "feature": "bamz6_mm6",
+   "status": "pass",
+   "counts": {
+    "multi_blocks": 3,
+    "single_blocks": 1,
+    "crafted": 42,
+    "clean_fail": 41,
+    "accepted_valid": 1
+   },
+   "detail": "blocks=3/1 crafted=42 clean_fail=41 accepted_valid=1",
    "serious": []
   }
  ]

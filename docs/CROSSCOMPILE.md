@@ -4,20 +4,33 @@ Status: working recipe verified 2026-12-25 on macOS arm64 (Apple M4 Pro) with
 Blood v0.0.25 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`); re-verified
 2026-12-29 with Blood v0.0.26 and 2026-12-30 with Blood v0.0.28.
 Runtime execution of the static binary on x86-64 Linux is verified on GitHub Actions
-`ubuntu-latest` via `.github/workflows/linux-verify.yml` (run 52866886525, 2026-12-31: asset
-sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact
-round-trips); the workflow only downloads and runs the prebuilt release binary, it does not
-install Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 7C
-H2e verification on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code;
-Blood v0.0.28): on `428fc7e`, `make linux` → `build/ontzip-linux` **11,699,040 B**, sha256
+`ubuntu-latest` via `.github/workflows/linux-verify.yml` (run 52886454198, 2026-12-31: asset
+sha256 verified, `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked,
+stripped`, selftest 34/34, corpus selftest OK, legacy conformance 50/50 (16 legacy, 34
+current), 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam, bam2,
+signal-fst2); the workflow only downloads and runs the prebuilt release binary, it does not
+install Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 8
+H2f final verification on main `caa61a3` + H2f fix `f201204` = Wave 8A2 FST2 C decode kernel +
+Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R; Blood
+v0.0.28): `make linux` → `build/ontzip-linux` **11,782,048 B**, sha256
+`095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e` (BLOOD_CPU=x86-64-v3;
+stripped static ELF, no `INTERP`/`NEEDED`; matches the Linux verification workflow);
+`build/ontzip` 11,416,851 B sha256 `fd59bc10…`; `blood test --timeout 120` 299/299, legacy
+conformance 50/50 (16 legacy, 34 current; refreshed for `fd59bc10…`). H2f fix (`f201204`,
+`src/ffi/bamz2.c`): non-SME hosts load the BAMZ v4 decode model for v4 payloads (the pre-H2f
+binary `97b5583b…` failed legacy `bamz4` with `CodecError.ChecksumMismatch` on x86-64 Linux,
+run 52885828860). The build compiles LLVM IR shards, native C sources, and the vendored zstd
+1.5.7 amalgamation (`third_party/zstd/zstd.c`).
+Previous build (Wave 7C H2e verification on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R
+docs on `6379e87` code; Blood v0.0.28): on `428fc7e`, `make linux` → `build/ontzip-linux`
+**11,699,040 B**, sha256
 `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` (BLOOD_CPU=x86-64-v3;
 stripped static ELF, no `INTERP`/`NEEDED`; superseded on x86-64 after it failed 8/49 legacy
 fixtures; fixed in `6379e87`). On rebased `6379e87` (Wave 8R x86-64 scalar SCM/SF decode
 fixes; macOS build byte-identical `8494d77e…`), `make linux` → `build/ontzip-linux`
 **11,700,128 B**, sha256
-`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (matches the Linux
-verification workflow). The build compiles 177 LLVM IR shards, 52 native C sources, and the
-vendored zstd 1.5.7 amalgamation (`third_party/zstd/zstd.c`).
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (matches Linux
+verification run 52866886525; 177 LLVM IR shards, 52 native C sources).
 Previous build (Blood v0.0.26, 2026-12-30, Wave 7C on `13f6794` + ONTC cross-member CRAM
 recipe): `build/ontzip-linux` **11,681,008 B**, sha256
 `d3791f60cca0fcb27c5a9e262930b00276ae1d2c99b89b84c618018ca4312647`. Previous build (Wave 6
@@ -161,6 +174,17 @@ the single workflow in the repo): the workflow downloads the prebuilt
 `ontzip-linux` asset from the GitHub prerelease `linux-verify-20261230`,
 verifies its sha256, and runs it without installing Blood/Zig or compiling.
 
+- Run `52886454198` (2026-12-31, https://github.com/Timmy6942025/ontzip/actions/runs/52886454198):
+  asset `095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e` OK, `file`: `ELF
+  64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped`, `selftest`
+  **34/34**, `corpus selftest` OK, legacy conformance **50/50** (16 legacy, 34 current), and
+  byte-exact `enc`/`verify`/`dec` round-trips for `signal-scm3`, `fastq`, `fastq-nn`, `vcf`,
+  `bed`, `pod5`, `bam`, `bam2 --ref`, and `signal-fst2`.
+- Run `52885828860` (2026-12-31) failed legacy `bamz4` on x86-64 (`CodecError.ChecksumMismatch`
+  in `dec_1t`/`dec_4t`/`verify`, 49/50) on the pre-fix Wave 8 binary `97b5583b…`: on non-SME
+  hosts `bamz2_container_decode` used the v5 quality model for BAMZ v4 payloads (only the SME
+  batch worker reloaded the v4 model). Fixed in `f201204` (`src/ffi/bamz2.c`); the rebuilt
+  binary `095e2801…` passes 50/50 in run 52886454198.
 - Run `52866886525` (2026-12-31, https://github.com/Timmy6942025/ontzip/actions/runs/52866886525):
   asset `b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` OK, `file`: `ELF
   64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped`, `selftest`
@@ -176,7 +200,17 @@ verifies its sha256, and runs it without installing Blood/Zig or compiling.
   (`8494d77e…`, NEON path untouched) is byte-identical to before the fix and passes the same
   suites, and the Linux binary was rebuilt (`b2883590…`, 11,700,128 B).
 
-Final-tree checks (2026-12-30/31, Wave 7C H2e on main `428fc7e` = Blood v0.0.28 upgrade on
+Final-tree checks (2026-12-31, Wave 8 H2f on main `caa61a3` + `f201204` = Wave 8A2 FST2 C
+decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e +
+Wave 8R, Blood v0.0.28): `make linux` ok, `build/ontzip-linux` **11,782,048 B**, sha256
+`095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`, static x86-64 ELF
+stripped (`file`: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked,
+stripped`), no `INTERP`/`NEEDED`, BLOOD_CPU=x86-64-v3 (matches run 52886454198); macOS build
+`build/ontzip` 11,416,851 B sha256
+`fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`. H2f conformance and
+red-team suites were run fresh on the macOS build `fd59bc10…` (67 experiments / 128 entries,
+0 failures, 14 skipped; red-team 0 serious; see `docs/REDTEAM_WAVE4.md` §13.10). Previous
+final-tree checks (2026-12-30/31, Wave 7C H2e on main `428fc7e` = Blood v0.0.28 upgrade on
 base main `ec03fac`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code): `make linux`
 ok, `build/ontzip-linux` **11,699,040 B**, sha256
 `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` on `428fc7e` (superseded
@@ -229,7 +263,14 @@ upgrade on base main `ec03fac`, 2026-12-30): `build/ontzip-linux` 11,699,040 B, 
 All outputs: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically
 linked, stripped` (except the symbols build: `with debug_info, not stripped`).
 
-Final tree (2026-12-30, Wave 7C H2e on main `428fc7e` = Blood v0.0.28 upgrade on base main
+Final tree (2026-12-31, Wave 8 H2f on main `caa61a3` + `f201204` = Wave 8A2 FST2 C decode
+kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R):
+`make linux` → `build/ontzip-linux` **11,782,048 B**, sha256
+`095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`, BLOOD_CPU=x86-64-v3,
+static x86-64 ELF stripped, no `INTERP`/`NEEDED` (runtime verified on GitHub Actions run
+52886454198, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy
+conformance 50/50, 9 byte-exact round-trips). Previous final tree (2026-12-30, Wave 7C H2e on
+main `428fc7e` = Blood v0.0.28 upgrade on base main
 `ec03fac`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code): `make linux` →
 `build/ontzip-linux` **11,699,040 B**, sha256
 `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` on `428fc7e` (superseded

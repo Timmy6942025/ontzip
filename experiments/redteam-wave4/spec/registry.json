@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-28",
+  "updated": "2026-12-31",
   "notes": "Wave 4 format/codec registry. Mirrors src/spec.blood + tools/ref.py. The runner auto-discovers CLI support for every entry; planned entries are probed and skipped cleanly until their codec lands.",
   "container": {
     "magic": "ONTZ",
@@ -67,13 +67,22 @@
         "SFSH",
         "SDW1",
         "SFST",
+        "FST2",
         "SKAL"
       ],
       "planned_payload_magics": [
         "SCM4"
       ],
       "input_format": "ontr",
-      "notes": "SKAL and SCM1 are decode-only legacy; signal-scm maps to max mode (SCM3 for blocks >= 24 MiB, SEDG below); SCM4 planned"
+      "notes": "SKAL and SCM1 are decode-only legacy; signal-scm maps to max mode (SCM3 for blocks >= 24 MiB, SEDG below); SCM4 planned; signal-fst2 variant covers the Wave 8A FST2 payload mode",
+      "variants": [
+        {
+          "name": "signal-fst2",
+          "alias": "signal-fst2",
+          "extra_args": [],
+          "notes": "FST2 fast high-ratio signal tier (Wave 8A/8A2, codec ID 1, payload magic FST2)"
+        }
+      ]
     },
     {
       "id": 2,
@@ -165,7 +174,7 @@
         "BAMZ"
       ],
       "input_format": "bam",
-      "notes": "BAMZ v4 learned quality model + B4 global AUX/dedupe container; BAMZ v2/v3 are decode-only legacy (--ref variants require --ref)"
+      "notes": "BAMZ v6 AUX_MM predict-from-SEQ MM6 (Wave 8C) + learned quality model v5 + B4 global AUX/dedupe container; payload version 6 current; v5/v4/v3/v2 decode-only legacy (--ref variants require --ref)"
     },
     {
       "id": 8,

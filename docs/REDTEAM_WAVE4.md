@@ -32,9 +32,19 @@ sha256 `b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`)
 (see §13.8). The red-team suites were re-run fresh on `428fc7e` / build `8494d77e…`:
 `serious_total=0` (corrupt 15 codecs / 27,437 cases, fuzz 20 targets / 1,768 cases, stream
 21/21, cross_version 47/47, platform 32/32 including the new ONTC kind 7 `ontc_cram_recipe`
-probe, audit 39 probes 38 ok / 1 info / 0 defects). Wave 8F current build (2026-12-31, base
-main `8090544` = Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
-`build/ontzip` 11,400,195 B sha256
+probe, audit 39 probes 38 ok / 1 info / 0 defects). Wave 8 H2f final verification on main
+`caa61a3` + H2f fix `f201204` (2026-12-31, base main `caa61a3` = Wave 8A2 FST2 C decode kernel
++ Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood
+v0.0.28): `build/ontzip` 11,416,851 B sha256
+`fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`,
+`build/ontzip-linux` 11,782,048 B sha256
+`095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`; all red-team suites
+re-run fresh on `fd59bc10…` with `serious_total=0` (corrupt 16 codecs / 28,616 cases incl. new
+`signal-fst2`; fuzz 21 targets / 1,856 cases incl. new `signal-fst2`; stream 22/22 incl. new
+`signal-fst2`; cross_version 47/47; platform 33/33 incl. new `bamz6_mm6` probe and
+`ontc_cram_recipe` `oob=74` all clean fail; audit 39 probes 38 ok / 1 info / 0 defects; see
+§13.10). Wave 8F build (2026-12-31, base main `8090544` = Wave 8C + Wave 8D + Wave 8A + Wave 7C
+H2e + Wave 8R, Blood v0.0.28): `build/ontzip` 11,400,195 B sha256
 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`,
 `build/ontzip-linux` 11,768,160 B sha256
 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`; D26 fixed (see §13.9),
@@ -1263,3 +1273,49 @@ refreshed for `efd16408…`), `make linux` ok.
   `fuzz.json`, `stream.json`, `cross_version.json`, `audit.json` refreshed; `audit_probe.json`
   and `audit_probe.log` re-run separately. The 16-member Wave 7C archive was not present on
   disk and was not re-verified; ONTC writer bytes are unchanged by Wave 8F.
+
+### 13.10 Wave 8 H2f final verification (`caa61a3` + `f201204`, `fd59bc10…`, 2026-12-31)
+
+Base `origin/main` `caa61a3` (Wave 8A2 FST2 C decode kernel on Wave 8B + Wave 8E + Wave 8F +
+Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R; Blood v0.0.28). H2f landed `7a1a101`
+(Linux workflow asset sha update) and `f201204` (BAMZ v4 legacy container decode model
+selection on non-SME hosts + workflow sha). Final binaries: `build/ontzip` **11,416,851 B**
+sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`;
+`build/ontzip-linux` **11,782,048 B** static x86-64 ELF sha256
+`095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`; `blood check` ok,
+`blood lint` 0 findings (1 pre-existing `swappable_str_params` advice), `blood test --timeout
+120` **299/299**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current;
+refreshed for `fd59bc10…`), `make linux` ok.
+
+- **H2f fix (`f201204`, `src/ffi/bamz2.c`).** `bamz2_container_decode` used the v5 quality
+  model supplied by Blood (`bamz2_model_copy` returns the v5 data) for BAMZ v4 payloads; only
+  the SME batch worker path (`b2_dec_batch_worker`, used on arm64 with SME) reloaded the v4
+  model. On non-SME hosts (x86-64 Linux, arm64 without SME) legacy `bamz4` fixtures failed
+  with `CodecError.ChecksumMismatch` in `dec_1t`/`dec_4t`/`verify` (49/50); this failed the
+  Linux runtime verification run 52885828860 on the pre-fix binary `97b5583b…`. The fix reloads
+  the v4 model (`bamz2_model_v4_data`) in `bamz2_container_decode` after the block-table parse
+  when the first payload is `BAMZ` v4. Reproduced locally by forcing `bamz2_has_sme()` to 0
+  (49/50 before, 50/50 after); encoder outputs and container bytes are unchanged.
+- **Refreshed suites on `fd59bc10…`** (`run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` with the venv Python (numpy/pod5/h5py); gates
+  2026-12-31T02:42:28Z, suites 02:42:28Z–03:05:04Z, audit probe 03:06:08Z; 1,420.6 s;
+  `serious_total=0`): corrupt 16/16 codecs, **28,616 cases** (28,566 `clean_fail`, 50
+  `accepted_invalid` bam2), new `signal-fst2` 1,179 `clean_fail`; fuzz 21/21 targets, **1,856
+  cases** (1,280 file: 808 `accepted_invalid` / 472 `clean_fail`; 576 payload `clean_fail`),
+  new `signal-fst2`; stream 22/22 (new `signal-fst2`); cross_version 47/47 (21 legacy);
+  platform **33/33** with the new `bamz6_mm6` probe (BAM with MM/ML tags encoded with `bam2` at
+  block-size 1024 (3 blocks) and 100000 (1 block), payload BAMZ v6, `info` `ver=6`, byte-exact
+  1T/4T decode, 42 valid-CRC crafted mutations at the compressed global AUX blob offsets where
+  MM6 lives plus payload header/frac offsets: 41 `clean_fail`, 1 `accepted_valid`, 0 serious)
+  and `ontc_cram_recipe` (`archive=2980B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4
+  crafted=17 oob=74` all clean fail); audit 39 probes, 38 ok / 1 info / 0 defects.
+  `results/wave4_summary.json`, `wave4_report.md`, `corrupt.json`, `fuzz.json`, `stream.json`,
+  `platform.json`, `audit.json`, `audit_probe.json`, `audit_probe.log` and `run.log` refreshed
+  (`cross_version.json` byte-identical to the prior run); `run.log` and `cross_version.json`
+  scrubbed to `~/ontzip/...` paths.
+- **FST2 / BAMZ v6 / ONTC v2 coverage:** `experiments/redteam-wave4/spec/registry.json` adds
+  `FST2` to the signal payload magics and a `signal-fst2` variant (`--codec signal-fst2`),
+  `tools/ref.py` and `src/spec.blood` map `FST2` to `signal:fst2`; BAMZ v6 is exercised by the
+  existing bam2 corrupt/fuzz/stream/cross_version targets (v6 is the current writer) plus the
+  new `bamz6_mm6` platform probe; ONTC v2 metadata OOB coverage remains in `ontc_cram_recipe`
+  (`oob=74`).

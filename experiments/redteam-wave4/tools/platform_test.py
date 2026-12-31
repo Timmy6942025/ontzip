@@ -1228,6 +1228,191 @@ def probe_ontc_cram_recipe(cli, tmpdir, sink):
                 serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
 
 
+def _mm_bam_fixture():
+    """Tiny BAM with MM/ML tags exercising BAMZ v6 MM6 kind-0/1/2 tokens."""
+    import struct
+
+    def aux_z(tag, val):
+        return tag + b"Z" + val + b"\x00"
+
+    def aux_B(tag, subtype, vals):
+        return tag + b"B" + subtype + struct.pack("<I", len(vals)) + bytes(vals)
+
+    text = b"@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:1000\n"
+    out = bytearray(formats.bam_header(text, [(b"chr1", 1000)]))
+    mm_ok = b"C+m?,0,0;C+h?,0,0;"
+    ml = [10, 11, 12, 13]
+    out += formats.bam_record(0, 0, 60, 0, -1, -1, 0, b"mmread", [(8, 0)], b"ACGCGTAC",
+                              bytes([30] * 8), aux=aux_z(b"MM", mm_ok) + aux_B(b"ML", b"C", ml))
+    for i in range(8):
+        seq = b"ACGT" * 30
+        out += formats.bam_record(0, 100 + i * 130, 60, 0, -1, -1, 0, b"fill%d" % i,
+                                  [(120, 0)], seq, bytes([30] * 120))
+    out += formats.bam_record(0, 0, 60, 2048, -1, -1, 0, b"mmread",
+                              [(4, 5), (4, 0), (4, 5)], b"", b"",
+                              aux=aux_z(b"MM", mm_ok) + aux_B(b"ML", b"C", ml))
+    out += formats.bam_record(0, 2000, 60, 0, -1, -1, 0, b"excread", [(4, 0)], b"ACGT",
+                              bytes([30] * 4),
+                              aux=aux_z(b"MM", b"C+m?,5;") + aux_B(b"ML", b"C", [7]))
+    return bytes(out)
+
+
+def probe_bamz6_mm6(cli, tmpdir, sink):
+    """Wave 8C BAMZ v6 AUX_MM (MM6) round-trip + valid-CRC payload/AUX-blob corruption."""
+    import struct
+    name = "bamz6_mm6"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "bamz6mm6")
+    os.makedirs(wd, exist_ok=True)
+    raw = _mm_bam_fixture()
+    raw_p = os.path.join(wd, "mm.bam")
+    common.write_file(raw_p, raw)
+
+    def enc(block_size, threads=1):
+        out_p = os.path.join(wd, "mm_%s_%s.ontz" % (block_size, threads))
+        r = cli.run(["enc", "--codec", "bam2", "--block-size", str(block_size),
+                     "--threads", str(threads), raw_p, out_p], timeout=120)
+        v, d = common.classify(r)
+        if v != "ok" or not os.path.exists(out_p):
+            return None, d or r["stderr"].decode("utf-8", "replace")[:160]
+        return common.read_file(out_p), None
+
+    cont_multi, err = enc(1024, 1)
+    if err:
+        serious.append(("enc_multi", "wrong_roundtrip", err))
+    cont_single, err2 = enc(100000, 1)
+    if err2:
+        serious.append(("enc_single", "wrong_roundtrip", err2))
+    if cont_multi is None or cont_single is None:
+        sink.add("platform", name, "suite", "wrong_roundtrip",
+                 err or err2 or "encode failed")
+        return dict(feature=name, status="fail", detail=err or err2 or "encode failed",
+                    serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+    for label, cont in (("multi", cont_multi), ("single", cont_single)):
+        try:
+            pc = ref.parse_container(cont)
+        except Exception as e:  # noqa: BLE001
+            serious.append(("parse_" + label, "spec_mismatch", str(e)))
+            continue
+        counts[label + "_blocks"] = len(pc["blocks"])
+        for b in pc["blocks"]:
+            if b["comp"][:4] != b"BAMZ" or b["comp"][4] != 6:
+                serious.append(("payload_" + label, "spec_mismatch",
+                                "block %d payload %r (expected BAMZ v6)" % (b["seq"], b["comp"][:5])))
+                break
+        for th in (1, 4):
+            rd = cli.run(["dec", "--threads", str(th), "-", "-"], stdin_data=cont, timeout=120)
+            vd, dd = common.classify(rd)
+            if vd != "ok":
+                serious.append(("dec_%s_%dt" % (label, th), "wrong_roundtrip", dd))
+            elif rd["stdout"] != raw:
+                serious.append(("dec_%s_%dt" % (label, th), "silent_corruption",
+                                "decoded %d != expected %d" % (len(rd["stdout"]), len(raw))))
+    multi_p = os.path.join(wd, "multi.ontz")
+    common.write_file(multi_p, cont_multi)
+    ri = cli.run(["info", multi_p], timeout=30)
+    info_txt = ri["stdout"].decode("utf-8", "replace")
+    if ri["rc"] != 0 or "ver=6" not in info_txt:
+        serious.append(("info", "spec_mismatch", info_txt[:160]))
+
+    def mutate(cont, blk, off, xor=0x5A):
+        b = bytearray(cont)
+        start = blk["offset"]
+        cstart = start + 40
+        b[cstart + off] ^= xor
+        comp = bytes(b[cstart:cstart + blk["comp_len"]])
+        struct.pack_into("<I", b, start + 24, ref.crc32c(comp))
+        struct.pack_into("<I", b, start + 36, ref.crc32c(bytes(b[start:start + 36])))
+        return bytes(b)
+
+    def aux_blob_offsets(comp):
+        """Offsets of the compressed global AUX blob (carries MM6) inside a payload."""
+        if len(comp) < 21:
+            return []
+        pflags = comp[5]
+        pos = 20
+        if pflags & 1:
+            if pos + 8 > len(comp):
+                return []
+            hc = struct.unpack_from("<I", comp, pos + 4)[0]
+            pos += 9 + hc
+        if pflags & 2:
+            if pos + 12 > len(comp):
+                return []
+            nm = struct.unpack_from("<I", comp, pos + 8)[0]
+            pos += 12 + nm * 2
+        if not (pflags & 8) or pos + 12 > len(comp):
+            return []
+        pos += 4
+        gs_off = pos
+        if gs_off + 12 > len(comp):
+            return []
+        clen = struct.unpack_from("<I", comp, gs_off + 8)[0]
+        base = gs_off + 13
+        if clen == 0 or base + clen > len(comp):
+            return []
+        return [base, base + clen // 2, base + clen - 1]
+
+    def check_crafted(label, data):
+        p = os.path.join(wd, "mut_%s.ontz" % label)
+        common.write_file(p, data)
+        out_p = os.path.join(wd, "mut_%s.out" % label)
+        if os.path.exists(out_p):
+            os.remove(out_p)
+        counts["crafted"] = counts.get("crafted", 0) + 1
+        rd = cli.run(["dec", "--threads", "1", p, out_p], timeout=60)
+        vd, dd = common.classify(rd)
+        if vd in ("trap", "crash", "timeout"):
+            serious.append(("corrupt:" + label, vd, dd))
+            return
+        rv = cli.run(["verify", p], timeout=60)
+        vv, dv = common.classify(rv)
+        if vv in ("trap", "crash", "timeout"):
+            serious.append(("verify:" + label, vv, dv))
+            return
+        if vd == "ok":
+            if not os.path.exists(out_p) or common.read_file(out_p) != raw:
+                serious.append(("corrupt:" + label, "silent_corruption",
+                                "dec accepted mutated MM6 container with wrong output"))
+            elif vv == "ok":
+                counts["accepted_valid"] = counts.get("accepted_valid", 0) + 1
+            else:
+                serious.append(("verify:" + label, "spec_mismatch",
+                                "dec ok but verify failed on the same container"))
+        else:
+            counts["clean_fail"] = counts.get("clean_fail", 0) + 1
+            if vv == "ok":
+                serious.append(("verify:" + label, "unexpected_accept",
+                                "verify ok while dec rejected the mutated container"))
+
+    for label, cont in (("multi", cont_multi), ("single", cont_single)):
+        try:
+            pc = ref.parse_container(cont)
+        except Exception:  # noqa: BLE001
+            continue
+        for b in pc["blocks"]:
+            comp = b["comp"]
+            offs = set(aux_blob_offsets(comp))
+            for frac in (0.25, 0.5, 0.75):
+                offs.add(int(len(comp) * frac))
+            offs.update([0, 1, 4, 5, 20, len(comp) - 1])
+            for off in sorted(o for o in offs if 0 <= o < len(comp)):
+                check_crafted("%s_b%d_off%d" % (label, b["seq"], off), mutate(cont, b, off))
+
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = ("blocks=%s/%s crafted=%d clean_fail=%d accepted_valid=%d" % (
+        counts.get("multi_blocks"), counts.get("single_blocks"),
+        counts.get("crafted", 0), counts.get("clean_fail", 0),
+        counts.get("accepted_valid", 0)))
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail",
+                counts=counts, detail=detail,
+                serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -1260,6 +1445,7 @@ def main():
         results += probe_legacy_decode(cli, sink)
         results += probe_existing(cli, raw, good_path, bad_path, tmpdir, sink)
         results.append(probe_ontc_cram_recipe(cli, tmpdir, sink))
+        results.append(probe_bamz6_mm6(cli, tmpdir, sink))
     finally:
         common.cleanup(tmpdir)
     out = dict(bin=args.bin, summary=sink.summary(), results=results)

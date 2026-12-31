@@ -156,6 +156,8 @@ pub fn payload_magic_name(m: [u8; 4]) -> str {
         "signal:dwell"
     } else if eq4(m, b"SFST") {
         "signal:rice"
+    } else if eq4(m, b"FST2") {
+        "signal:fst2"
     } else if eq4(m, b"SKAL") {
         "signal:kalman-legacy"
     } else if eq4(m, b"FQZ1") {

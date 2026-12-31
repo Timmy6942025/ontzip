@@ -4,10 +4,10 @@
  "random": 64,
  "summary": {
   "counts": {
-   "ok": 20
+   "ok": 21
   },
   "serious": 0,
-  "total": 20
+  "total": 21
  },
  "results": [
   {
@@ -27,6 +27,22 @@
   },
   {
    "alias": "signal",
+   "codec": "signal",
+   "status": "pass",
+   "input_kind": "ontr",
+   "input_bytes": 188,
+   "file_counts": {
+    "accepted_invalid": 32,
+    "clean_fail": 32
+   },
+   "payload_counts": {
+    "clean_fail": 24
+   },
+   "serious": [],
+   "serious_total": 0
+  },
+  {
+   "alias": "signal-fst2",
    "codec": "signal",
    "status": "pass",
    "input_kind": "ontr",

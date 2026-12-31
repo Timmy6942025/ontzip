@@ -200,7 +200,7 @@ CODEC_NAMES = {0: "store", 1: "signal", 2: "fastq", 3: "delta", 4: "pod5",
 PAYLOAD_MAGICS = {
     b"SEDG": "signal:edge", b"SCM1": "signal:scm1", b"SCM2": "signal:scm2",
     b"SCM3": "signal:scm3", b"SCM4": "signal:scm4", b"SLVL": "signal:levels",
-    b"SFSH": "signal:speed", b"SDW1": "signal:dwell", b"SFST": "signal:rice",
+    b"SFSH": "signal:speed", b"SDW1": "signal:dwell", b"SFST": "signal:rice", b"FST2": "signal:fst2",
     b"SKAL": "signal:kalman-legacy",
     b"FQZ1": "fastq:fqz1", b"FQZ2": "fastq:fqz2-legacy", b"FQZ3": "fastq:fqz3",
     b"FQZ4": "fastq:fqz4", b"FQZ5": "fastq:fqz5", b"FQZ6": "fastq:fqz6",
@@ -471,5 +471,6 @@ if __name__ == "__main__":
     assert payload_magic_name(b"SF01") == "signal:sf01"
     assert payload_magic_name(b"SFMD") == "signal:sfmd"
     assert payload_magic_name(b"SFEB") == "signal:sfeb"
+    assert payload_magic_name(b"FST2") == "signal:fst2"
     assert payload_magic_name(b"CRAM") == "cram:cram"
     print("ref self-test ok")
