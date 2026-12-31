@@ -236,8 +236,9 @@ checks measured on Blood v0.0.25 (`6a2cf23`, rebased onto Wave 5C/5D/5F/5G/H2a):
 `build/ontzip-linux` 10,284,304 B, sha256
 `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`, static x86-64 ELF stripped,
 no `INTERP`/`NEEDED`, built with BLOOD_CPU=x86-64-v3. Runtime execution on x86-64 Linux is
-verified via GitHub Actions run 52866886525 (see the runtime-verification notes above); local
-`qemu-x86_64`/Docker remain unavailable on the macOS host. Previous build (Blood v0.0.28
+verified via GitHub Actions run 52886454198 on the final build `095e2801…` (see the
+runtime-verification notes above); local `qemu-x86_64`/Docker remain unavailable on the macOS
+host. Previous build (Blood v0.0.28
 upgrade on base main `ec03fac`, 2026-12-30): `build/ontzip-linux` 11,699,040 B, sha256
 `65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` (superseded).
 
