@@ -878,6 +878,7 @@ static inline void mlp_probs(const Model *m, const float *f, uint32_t ctx, uint3
 #endif
     if (bias) { for (; r < m->nsym; r++) { logits[r] += bias[r]; if (logits[r] > mx) mx = logits[r]; } }
     else { for (; r < m->nsym; r++) if (logits[r] > mx) mx = logits[r]; }
+    r = 0;
     float sum = 0;
 #ifdef __ARM_NEON
     {
@@ -932,6 +933,54 @@ static inline void mlp_probs(const Model *m, const float *f, uint32_t ctx, uint3
         sum = vaddvq_f32(vsum);
     }
 #endif
+#ifndef __ARM_NEON
+    {
+        float sv0 = 0.0f, sv1 = 0.0f, sv2 = 0.0f, sv3 = 0.0f;
+        r = 0;
+        while (r + 8 <= m->nsym) {
+            float ev8[8];
+            for (int k = 0; k < 8; k++) {
+                float x = (mx - logits[r + k]) * 1.4426950408889634f;
+                if (x < 0) x = 0; if (x > 16) x = 16;
+                int i = (int)x; float fr = x - (float)i;
+                float p = 1.0f + fr * (-0.6931471805599453f + fr * (0.2402265069591007f + fr * (-0.05550410866482158f + fr * 0.009618129107628477f)));
+                uint32_t bits = (uint32_t)(127 - i) << 23;
+                float sc; memcpy(&sc, &bits, 4);
+                ev8[k] = p * sc;
+                logits[r + k] = ev8[k];
+            }
+            sv0 += ev8[0]; sv1 += ev8[1]; sv2 += ev8[2]; sv3 += ev8[3];
+            sv0 += ev8[4]; sv1 += ev8[5]; sv2 += ev8[6]; sv3 += ev8[7];
+            r += 8;
+        }
+        while (r + 4 <= m->nsym) {
+            float ev4[4];
+            for (int k = 0; k < 4; k++) {
+                float x = (mx - logits[r + k]) * 1.4426950408889634f;
+                if (x < 0) x = 0; if (x > 16) x = 16;
+                int i = (int)x; float fr = x - (float)i;
+                float p = 1.0f + fr * (-0.6931471805599453f + fr * (0.2402265069591007f + fr * (-0.05550410866482158f + fr * 0.009618129107628477f)));
+                uint32_t bits = (uint32_t)(127 - i) << 23;
+                float sc; memcpy(&sc, &bits, 4);
+                ev4[k] = p * sc;
+                logits[r + k] = ev4[k];
+            }
+            sv0 += ev4[0]; sv1 += ev4[1]; sv2 += ev4[2]; sv3 += ev4[3];
+            r += 4;
+        }
+        sum = (sv0 + sv1) + (sv2 + sv3);
+        for (; r < m->nsym; r++) {
+            float x = (mx - logits[r]) * 1.4426950408889634f;
+            if (x < 0) x = 0; if (x > 16) x = 16;
+            int i = (int)x; float fr = x - (float)i;
+            float p = 1.0f + fr * (-0.6931471805599453f + fr * (0.2402265069591007f + fr * (-0.05550410866482158f + fr * 0.009618129107628477f)));
+            uint32_t bits = (uint32_t)(127 - i) << 23;
+            float sc; memcpy(&sc, &bits, 4);
+            float ev = p * sc;
+            logits[r] = ev; sum += ev;
+        }
+    }
+#else
     for (; r < m->nsym; r++) {
         float x = (mx - logits[r]) * 1.4426950408889634f;
         if (x < 0) x = 0; if (x > 16) x = 16;
@@ -942,6 +991,7 @@ static inline void mlp_probs(const Model *m, const float *f, uint32_t ctx, uint3
         float ev = p * sc;
         logits[r] = ev; sum += ev;
     }
+#endif
     float scale = 1048576.0f / sum;
     uint32_t acc = 0;
     pref[0] = 0;

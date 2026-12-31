@@ -6405,6 +6405,9 @@ static int scm3_scalar_group_n(const uint8_t *comp, size_t comp_len,
                                uint8_t *dst, size_t dst_len, uint32_t ctx_mode,
                                const uint32_t *ci, uint32_t nlanes) {
     for (uint32_t l = 0; l < nlanes; l++) {
+        int dup = 0;
+        for (uint32_t k = 0; k < l; k++) { if (ci[k] == ci[l]) { dup = 1; break; } }
+        if (dup) continue;
         const ScmChunk *ch = &chunks[ci[l]];
         LaneCfg cf;
         lane_cfg(ch, params, cfgs, &cf);
@@ -6431,6 +6434,9 @@ static int scm3_scalar_state_group(const uint8_t *comp, size_t comp_len,
     }
     if (m == 0) return 0;
     for (uint32_t l = 0; l < nlanes; l++) {
+        int dup = 0;
+        for (uint32_t k = 0; k < l; k++) { if (ci[k] == ci[l]) { dup = 1; break; } }
+        if (dup) continue;
         const ScmChunk *ch = &chunks[ci[l]];
         int rc;
         if (v3) {
