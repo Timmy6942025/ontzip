@@ -1,9 +1,9 @@
 # ONTZ Experiment Ledger
 
 Current build (Wave 8C BAMZ v6 AUX_MM predict-from-SEQ, 2026-12-31, base main `eb79ec7` = Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
-`build/ontzip` FINAL_BIN_SIZE B sha256 `FINAL_BIN_SHA`, `build/ontzip-linux` FINAL_LINUX_SIZE B sha256 `FINAL_LINUX_SHA`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` FINAL_TESTS, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; new `bamz5` fixture), `make linux` ok. BAMZ v6 (`--codec bam2`, payload `BAMZ` version 6; v5 decode-only): `demo_tumor.bam` 92,390,658 -> **91,470,017 B** (-920,641 B, -0.9965%), `demo_normal.bam` 41,968,443 -> **41,563,780 B** (-404,663 B, -0.9642%), `demo.bam` 30,354,470 -> **30,126,526 B** (-227,944 B, -0.7509%); decoded raw BAM SHA-256 `a1258890…` / `656f95f8…` / `cdb6ed56…` matches v5. Details in the Wave 8C section at the end.
+`build/ontzip` 11,400,195 B sha256 `be044e7e89d7cceb6be052928607436f4d7b729bb20057992621d2cc46f60560`, `build/ontzip-linux` 11,763,872 B sha256 `4905e9157dd3121f635bfa55e04ad9bcaf2d6016f84dbc2b328579e2daa31086`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 288/288, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; new `bamz5` fixture), `make linux` ok. BAMZ v6 (`--codec bam2`, payload `BAMZ` version 6; v5 decode-only): `demo_tumor.bam` 92,390,658 -> **91,470,017 B** (-920,641 B, -0.9965%), `demo_normal.bam` 41,968,443 -> **41,563,780 B** (-404,663 B, -0.9642%), `demo.bam` 30,354,470 -> **30,126,526 B** (-227,944 B, -0.7509%); decoded raw BAM SHA-256 `a1258890…` / `656f95f8…` / `cdb6ed56…` matches v5. Details in the Wave 8C sections of `docs/SPEC.md`, `docs/BENCHMARKS.md`, and `docs/EXPERIMENTS.md`.
 
-Previous build — Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
+Previous build — Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`:
 `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
 sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
@@ -4256,13 +4256,13 @@ single-threaded (O(container) per block; random-access mechanism verified on the
 `v6b_1024.ontz`, details in `docs/SPEC.md` Wave 8C).
 
 **Tests and gates.** `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood
-test --timeout 120` **277/277** (276 + 1 net new test; with the corpora hardlink workaround);
-`blood build -o build/ontzip` -> **11,350,435 B** sha256
-`be6c210e0c45fcc0c3752c38e51ed305043ce1bda40912fa0bac60bc364dc473`; `./build/ontzip selftest`
-**34/34**; `make linux` -> `build/ontzip-linux` **11,712,928 B** static x86-64 ELF sha256
-`05cdb4b2b6d53b95e4bce75f297164f86ded982ec6c3c1ea8a67e1cbd23f6958`; legacy conformance
+test --timeout 120` **288/288** (287 + 1 net new test; with corpora hardlinks);
+`blood build -o build/ontzip` -> **11,400,195 B** sha256
+`be044e7e89d7cceb6be052928607436f4d7b729bb20057992621d2cc46f60560`; `./build/ontzip selftest`
+**34/34**; `make linux` -> `build/ontzip-linux` **11,763,872 B** static x86-64 ELF sha256
+`4905e9157dd3121f635bfa55e04ad9bcaf2d6016f84dbc2b328579e2daa31086`; legacy conformance
 **50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for
-`be6c210e…`). Full conformance matrix and red-team suites were not re-run for Wave 8C (latest
+`be044e7e89d7cceb…`). Full conformance matrix and red-team suites were not re-run for Wave 8C (latest
 remain Wave 6 H2d on `1378263d…`). Docs updated: `docs/COMPATIBILITY.md`, `docs/SPEC.md`,
 `docs/USAGE.md`, `docs/PLATFORM.md`, `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`,
 `docs/ARCHITECTURE.md`, `README.md`.

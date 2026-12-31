@@ -1,9 +1,9 @@
 # ONTZ legacy payload compatibility conformance
 
-Generated: 2026-12-31T00:33:37Z  
-Build: `build/ontzip` sha256 `6da6bf75343573af…` (11,400,179 B)  
+Generated: 2026-12-31T00:41:21Z  
+Build: `build/ontzip` sha256 `be044e7e89d7cceb…` (11,400,195 B)  
 Manifest: `tests/fixtures/legacy/manifest.json`  
-Fixtures: 49 (15 legacy decode-only, 34 current) — 49 passed, 0 failed  
+Fixtures: 50 (16 legacy decode-only, 34 current) — 50 passed, 0 failed  
 
 Every fixture is checked for container/raw SHA-256, byte-exact decode at 1T and 4T, `info` payload magic/version, `verify`, and registry compatibility status.
 
@@ -32,6 +32,7 @@ Every fixture is checked for container/raw SHA-256, byte-exact decode at 1T and 
 | `bamz2_ref` | bam2 (7) | `BAMZ` | 2 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
 | `bamz3_ref` | bam2 (7) | `BAMZ` | 3 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
 | `bamz4` | bam2 (7) | `BAMZ` | 4 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
+| `bamz5` | bam2 (7) | `BAMZ` | 5 | yes | PASS | PASS | PASS | PASS | PASS | PASS |
 | `sedg` | signal (1) | `SEDG` | 1 | no | PASS | PASS | PASS | PASS | PASS | PASS |
 | `sdw1` | signal (1) | `SDW1` | 1 | no | PASS | PASS | PASS | PASS | PASS | PASS |
 | `sfsh` | signal (1) | `SFSH` | 1 | no | PASS | PASS | PASS | PASS | PASS | PASS |

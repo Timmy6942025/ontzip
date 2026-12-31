@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-31T00:33:37Z",
+  "updated_at": "2026-12-31T00:41:21Z",
   "project": ".",
   "manifest": "tests/fixtures/legacy/manifest.json",
   "build": {
     "path": "build/ontzip",
-    "sha256": "6da6bf75343573af564c5d65bdbbbb72a51f1f382242c29cc6f7a74e28c3203a",
-    "size": 11400179
+    "sha256": "be044e7e89d7cceb6be052928607436f4d7b729bb20057992621d2cc46f60560",
+    "size": 11400195
   },
   "summary": {
-    "total": 49,
-    "passed": 49,
+    "total": 50,
+    "passed": 50,
     "failed": 0,
-    "legacy": 15,
+    "legacy": 16,
     "current": 34
   },
   "entries": [
@@ -1061,6 +1061,52 @@
         "info": {
           "status": "pass",
           "detail": "magic=BAMZ ver=4 codec_id=7"
+        },
+        "verify": {
+          "status": "pass",
+          "detail": "rc=0 "
+        },
+        "registry": {
+          "status": "pass",
+          "detail": "status=legacy-decode compat=legacy codec_present=True"
+        }
+      },
+      "status": "pass",
+      "error": ""
+    },
+    {
+      "name": "bamz5",
+      "file": "bamz5.ontz",
+      "codec_id": 7,
+      "container_codec_id": 7,
+      "codec": "bam2",
+      "payload_magic": "BAMZ",
+      "payload_version": 5,
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "source_commit": "428fc7e",
+      "checks": {
+        "container_sha256": {
+          "status": "pass",
+          "detail": "1376 B sha256 227cf7f9e675d67f\u2026"
+        },
+        "raw_sha256": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_1t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "dec_4t": {
+          "status": "pass",
+          "detail": "1339 B sha256 606ca21c6fd0d019\u2026"
+        },
+        "info": {
+          "status": "pass",
+          "detail": "magic=BAMZ ver=5 codec_id=7"
         },
         "verify": {
           "status": "pass",
