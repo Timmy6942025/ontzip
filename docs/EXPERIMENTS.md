@@ -1,6 +1,9 @@
 # ONTZ Experiment Ledger
 
-Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
+Current build (Wave 8C BAMZ v6 AUX_MM predict-from-SEQ, 2026-12-31, base main `eb79ec7` = Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
+`build/ontzip` FINAL_BIN_SIZE B sha256 `FINAL_BIN_SHA`, `build/ontzip-linux` FINAL_LINUX_SIZE B sha256 `FINAL_LINUX_SHA`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` FINAL_TESTS, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; new `bamz5` fixture), `make linux` ok. BAMZ v6 (`--codec bam2`, payload `BAMZ` version 6; v5 decode-only): `demo_tumor.bam` 92,390,658 -> **91,470,017 B** (-920,641 B, -0.9965%), `demo_normal.bam` 41,968,443 -> **41,563,780 B** (-404,663 B, -0.9642%), `demo.bam` 30,354,470 -> **30,126,526 B** (-227,944 B, -0.7509%); decoded raw BAM SHA-256 `a1258890…` / `656f95f8…` / `cdb6ed56…` matches v5. Details in the Wave 8C section at the end.
+
+Previous build — Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
 `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
 sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
@@ -89,7 +92,7 @@ entries and red-team 0 serious fresh on `8494d77e…`.
 > FASTQ+BAM archive (Wave 7A) 107,161,847 B; ONTC 16-member archive with CRAM recipe (Wave 7C)
 > 1,610,350,362 B.
 > **Compatibility note (Wave 4A, 2026-12-28):** current compatibility status is in
-> [COMPATIBILITY.md](COMPATIBILITY.md): FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3, SF01 v1, and SFMD
+> [COMPATIBILITY.md](COMPATIBILITY.md): FQZ6, VCF1/VCF2, BEDZ v1, BAMZ v2/v3/v4/v5, SF01 v1, and SFMD
 > v2 payloads now decode (decode-only); the table archive magic is `PQTZ` (older text below says
 > `PQT1`).
 > **Wave 6C VCF4 (2026-12-29):** GIAB VCF4 container **20,601,834 B** (-2.052% vs VCF3
@@ -4160,3 +4163,106 @@ refreshed for `6da6bf75343573af…`). Full conformance matrix and red-team suite
 Wave 8D (latest remain Wave 6 H2d on `1378263d…`). Docs updated: `docs/COMPATIBILITY.md`,
 `docs/SPEC.md`, `docs/USAGE.md`, `docs/PLATFORM.md` §25, `docs/BENCHMARKS.md`,
 `docs/EXPERIMENTS.md`, `docs/ARCHITECTURE.md`, `README.md`.
+
+## Wave 8C — BAMZ v6 AUX_MM predict-from-SEQ (S5 salvage) (2026-12-31)
+
+**Hypothesis (S5, falsifiable).** ONT read MM/ML base-modification tags are largely
+predictable from SEQ: the `C+h?` / `C+m?` headers plus per-CpG unmodified-run numbers can be
+regenerated from the read's SEQ (and for hard-clipped / `L=0` records, from the same-name
+primary record's SEQ). Storing only a token stream (predicted vs raw exception) instead of the
+full MM string should shrink the AUX_MM section from ~903 KB (v5 tumor) to single-digit KB on
+tumor, with small regressions possible where exceptions dominate (normal/demo).
+
+**Prototype and measurements.** S5 prototype in
+`experiments/frontier-pileup-bam/` (`tools/mm_codec.py`, `RESULTS.md`, `LEDGER.md`): full
+tumor 14,990 records, 14,988 predicted, 2 "exceptions" that are canonical zero-CpG records;
+MM raw 61,877 -> LZMA 169 B / zstd-19 110 B; round-trip mismatches 0; 43.09 s. A Python format
+simulator (`sim_v6.py`, per-block MM6 streams with deferred cross-block primary prediction)
+projected tumor raw 68,037 -> 5,296 B zstd / 4,759 B LZMA, normal 524,483 -> 83,539 / 80,081 B,
+demo 2,609,742 -> 277,313 / 267,339 B, token kinds tumor `[13525,0,1465]`, normal
+`[7154,373,115]`, demo `[3781,2132,719]`.
+
+**Integration.** Ported into `src/ffi/bamz2.c` as payload version 6 (`BAMZ2_VERSION 6`,
+`BAMZ2_VER_V5 5`, v4/v3/v2 unchanged): new self-contained AUX_MM `MM6` v1 section (header
+table of tag prefixes, u32 n_tokens, meta token stream, exception stream; per-block streams
+concatenated in the existing global AUX LZMA/zstd blob). Kind 0 predicts from the record's
+SEQ; kind 1 stores the raw MM string in the exception stream; kind 2 stores a global primary
+record index for hard-clipped / `L=0` / dedup records and defers reconstruction
+(`MmDeferTok`/`MmDeferCtx`/`mm_apply_deferred`) until container decode finishes. Random
+access (`bamz2_block_primaries` + `bamz2_block_decode_global` `prim_buf`) resolves primary
+blocks, including cross-block primaries. v5 AUX_MM decode path is preserved (decode-only).
+Registry: BAMZ v6 stable, v5 legacy-decode; new `tests/fixtures/legacy/bamz5.ontz` golden
+fixture (1,376 B, sha256 `227cf7f9…`, source `428fc7e` v5 writer) makes legacy conformance
+50/50 (16 legacy, 34 current). Tests: `tests/bam_tests.blood` v6 roundtrip + model/CLI test
+updated; new `bamz v6 aux_mm predict v5 legacy corruption and determinism` test (cross-block
+kind-2 fixture, exception record, 1T/4T determinism, v5 fixture decode, AUX_MM mutation and
+truncation clean errors); platform/legacy/selftest compat assertions updated.
+
+**Final measurements (same build, 32 MiB blocks, 4T, `--ref`; Blood v0.0.28).**
+
+| Corpus | v5 container | v6 container | Delta | v6 bits/base | Decoded SHA-256 |
+|---|---:|---:|---:|---:|---|
+| `demo_tumor.bam` | 92,390,658 | **91,470,017** | -920,641 (-0.9965%) | 3.2596 | `a1258890…` = v5 |
+| `demo_normal.bam` | 41,968,443 | **41,563,780** | -404,663 (-0.9642%) | 3.4250 | `656f95f8…` = v5 |
+| `demo.bam` | 30,354,470 | **30,126,526** | -227,944 (-0.7509%) | 3.3742 | `cdb6ed56…` = v5 |
+
+Section deltas (v6 vs v5): tumor AUX_MM 902,745 -> 5,834 (-896,911), AUX_STRUCT 36,996 ->
+13,266 (-23,730), other sections unchanged; normal AUX_MM 472,663 -> 80,196 (-392,467),
+AUX_STRUCT 14,549 -> 2,353 (-12,196); demo AUX_MM 267,627 (v5 demo section breakdown was not
+captured), AUX_STRUCT 7,222, total -227,944. AUX_MM raw/compressed: tumor 70,960 -> 5,834 B
+(LZMA), normal 524,711 -> 80,196 B, demo 2,611,180 -> 267,627 B. Token kinds from
+`parse_mm6.py` on the final containers: tumor `{0:13525, 2:1465}`, 0 exceptions (all 1,119
+cross-block kind-2 primaries resolved: block 0 has 272 cross-block primaries, block 11 has
+735); normal `{0:7154, 1:373, 2:115}`; demo `{0:3781, 1:2132, 2:719}`; headers `C+h?`,
+`C+m?`. Exception strings are stored raw (matching the S5/sim raw-exception projection; v5-style
+delta coding of exceptions would have projected ~63.7 KB normal / ~217.8 KB demo LZMA but was
+not implemented because the raw-exception format already meets the tumor target and keeps the
+codec self-contained).
+
+**Encode/decode timings and RSS** (`/usr/bin/time -l`, threads 4, same files; machine shared
+with other crew threads, ambient load ~10–87, so wall times are inflated and variable; user CPU
+is the like-for-like signal):
+
+| Corpus | v5 enc real/user/RSS | v6 enc real/user/RSS | v5 dec real/user/RSS | v6 dec real/user/RSS |
+|---|---|---|---|---|
+| tumor | 141.56 s / 519.53 s / 1,543,733,248 B | 196.18 s / 596.63 s / 1,591,541,760 B | 345.30 s / 1,333.93 s / 816,742,400 B | 352.35 s / 1,359.44 s / 800,899,072 B |
+| normal | 85.71 s / 253.65 s / 1,058,242,560 B | 177.88 s / 264.20 s / 1,032,175,616 B | 300.31 s / 1,149.39 s / 434,339,840 B | 307.88 s / 1,184.25 s / 424,443,904 B |
+| demo | 71.03 s / 237.42 s / 2,214,264,832 B | 127.93 s / 242.82 s / 1,870,364,672 B | 445.98 s / 1,107.41 s / 835,977,216 B | 528.54 s / 1,124.21 s / 824,688,640 B |
+
+User CPU: encode +2.3% (demo), +4.2% (normal), +14.8% (tumor); decode +1.5% (demo), +3.0%
+(normal), +1.9% (tumor). RSS: encode -15.5% (demo), -2.5% (normal), +3.1% (tumor); decode
+-1.4% / -2.3% / -1.9%. New binary decoding the v5 demo container produced the same SHA-256
+(`cdb6ed56…`, 536.32 s real / 1,230.02 s user / 844,496,896 B RSS).
+
+**Verification.** Decoded raw BAM SHA-256 equals the v5 decode on all three corpora (full
+`dec` piped to `shasum -a 256`; no decompressed BAM written to disk). Old reader
+(`ontzip-base`, v5 build sha256 `8494d77e…`) on `tumor.v6.ontz`: `verify` exit 1
+`ok: 0 failed: 12 ... first_error: invalid: bam2 container decode failed`, `dec` exit 1
+`codec error: CodecError.Invalid { reason: bam2 container decode failed }`; no crash. Legacy
+conformance 50/50 (new `bamz5` fixture decoded at 1T/4T by the v6 reader; `bamz4`/`bamz3`/
+`bamz2` fixtures unchanged). `verify`/`info --deep` 11/11 on a multi-block v6 container with
+cross-block MM (`v6b_1024.ontz`); `get-block` 0..10 concatenated equals full decode (7,188 B),
+`bam2sam` records match `samtools view`, and `index build`/`get-block` work with `prim_buf`.
+MM6 corruption (byte mutations: bad magic/version/header count/header len/meta kind/meta len/
+exception len/header id/primary out of range/truncated section, plus compressed-blob flip):
+11/11 clean exit-1 errors on single-block `v6b_100000.ontz` and multi-block `v6b_1024.ontz`,
+and 5/5 on the 12-block LZMA tumor container (`magic`, `meta_kind`, `prim_oob`, `trunc_sec`,
+`blob_flip`), each `ontzip: codec error: CodecError.Invalid { reason: bam2 container decode
+failed }`, no crash/hang. Encoder determinism: 1T and 4T encodes byte-identical
+(`small_mm2.bam` block-size 1024: sha256 `d5ded3c2…`; mm fixture in Blood test). Tumor 12-block `verify`
+passed 12/12 blocks (382,070,490 B, 423,676 ms); tumor `bam2sam`/`get-block` were not
+completed because standalone block decode re-decodes cross-block primary blocks
+single-threaded (O(container) per block; random-access mechanism verified on the 11-block
+`v6b_1024.ontz`, details in `docs/SPEC.md` Wave 8C).
+
+**Tests and gates.** `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood
+test --timeout 120` **277/277** (276 + 1 net new test; with the corpora hardlink workaround);
+`blood build -o build/ontzip` -> **11,350,435 B** sha256
+`be6c210e0c45fcc0c3752c38e51ed305043ce1bda40912fa0bac60bc364dc473`; `./build/ontzip selftest`
+**34/34**; `make linux` -> `build/ontzip-linux` **11,712,928 B** static x86-64 ELF sha256
+`05cdb4b2b6d53b95e4bce75f297164f86ded982ec6c3c1ea8a67e1cbd23f6958`; legacy conformance
+**50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for
+`be6c210e…`). Full conformance matrix and red-team suites were not re-run for Wave 8C (latest
+remain Wave 6 H2d on `1378263d…`). Docs updated: `docs/COMPATIBILITY.md`, `docs/SPEC.md`,
+`docs/USAGE.md`, `docs/PLATFORM.md`, `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`,
+`docs/ARCHITECTURE.md`, `README.md`.

@@ -140,11 +140,11 @@ pub fn codec_defs() -> Vec<CodecDef> {
         name: "bam2",
         container: "ontz-v1",
         payload_magics: ["BAMZ"],
-        format_version: 5,
+        format_version: 6,
         min_reader: 1,
         status: "stable",
         random_access: "block",
-        description: "native BAM max-compression codec (BAMZ v5, learned quality model v5 + LZMA global AUX + reference-aligned soft clips + v5 columnar META/NAMES/CIGAR/SEQ); payload magic BAMZ version 5; v2/v3/v4 legacy decode-only",
+        description: "native BAM max-compression codec (BAMZ v6, AUX_MM predict-from-SEQ MM6 + learned quality model v5 + LZMA global AUX + reference-aligned soft clips + columnar META/NAMES/CIGAR/SEQ); payload magic BAMZ version 6; v2/v3/v4/v5 legacy decode-only",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_BED,
@@ -238,7 +238,8 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "P5SG", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 signal block (ONTR records per read)" })
     v.push(MagicDef { magic: "P5FB", codec_id: 4, codec: "pod5", version: 1, status: "stable", random_access: "block", notes: "POD5 fallback blob block" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 5, codec: "bam", version: 1, status: "stable", random_access: "block", notes: "BAMZ v1 columnar BAM" })
-    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 5, status: "stable", random_access: "block", notes: "BAMZ v5 quality model v5 + LZMA global AUX + reference-aligned clips + columnar META/NAMES/CIGAR/SEQ" })
+    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 6, status: "stable", random_access: "block", notes: "BAMZ v6 AUX_MM predict-from-SEQ (MM6) + quality model v5 + LZMA global AUX + reference-aligned clips + columnar META/NAMES/CIGAR/SEQ" })
+    v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 5, status: "legacy-decode", random_access: "block", notes: "BAMZ v5 quality model v5 + LZMA global AUX + reference-aligned clips + columnar META/NAMES/CIGAR/SEQ (decode-only)" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 4, status: "legacy-decode", random_access: "block", notes: "BAMZ v4 learned quality model + B4 global AUX/dedupe (decode-only)" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 3, status: "legacy-decode", random_access: "block", notes: "BAMZ v3 learned quality model + MISC dedup plan (decode-only)" })
     v.push(MagicDef { magic: "BAMZ", codec_id: 7, codec: "bam2", version: 2, status: "legacy-decode", random_access: "block", notes: "BAMZ v2 learned quality model + specialized aux (decode-only)" })

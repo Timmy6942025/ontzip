@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-28",
+  "updated": "2026-12-30",
   "description": "Golden ONTZ v1 payload compatibility fixtures. Every fixture is decoded byte-exactly by the current build; decode-only legacy payloads are never written by the current encoder. SHA-256 values cover both container and expected raw output.",
   "raw_files": {
     "small.fastq": {
@@ -590,6 +590,28 @@
       "decode_output": "",
       "source_commit": "7bf9b08",
       "notes": "BAMZ v4 learned quality model + B4 global AUX/dedupe (decode-only)"
+    },
+    {
+      "name": "bamz5",
+      "file": "bamz5.ontz",
+      "container_bytes": 1376,
+      "container_sha256": "227cf7f9e675d67fb8e83dd210d3465d46230691888fc3e9d00fe5f4c3cae62e",
+      "codec_id": 7,
+      "codec": "bam2",
+      "payload_magic": "BAMZ",
+      "payload_version": 5,
+      "format": "bam",
+      "raw_file": "raw/sample.raw.bam",
+      "raw_bytes": 1339,
+      "raw_sha256": "606ca21c6fd0d019d3b9510dd730c87c71f56bda198300130b97ef063cb88ade",
+      "legacy": true,
+      "decode_only": true,
+      "expected_compat": "legacy",
+      "ref_required": false,
+      "ref_file": null,
+      "decode_output": "",
+      "source_commit": "428fc7e",
+      "notes": "BAMZ v5 learned quality model v5 + LZMA global AUX + reference-aligned clips (decode-only)"
     },
     {
       "name": "sedg",

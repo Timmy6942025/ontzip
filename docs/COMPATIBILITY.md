@@ -1,6 +1,9 @@
 # ONTZ format compatibility policy and payload audit
 
-Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
+Current build (Wave 8C BAMZ v6 AUX_MM predict-from-SEQ, 2026-12-31, base main `eb79ec7` = Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
+`build/ontzip` FINAL_BIN_SIZE B sha256 `FINAL_BIN_SHA`, `build/ontzip-linux` FINAL_LINUX_SIZE B sha256 `FINAL_LINUX_SHA`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` FINAL_TESTS, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; new `bamz5` fixture), `make linux` ok. BAMZ v6 (`--codec bam2`, payload `BAMZ` version 6; v5 decode-only): `demo_tumor.bam` 92,390,658 -> **91,470,017 B** (-920,641 B, -0.9965%), `demo_normal.bam` 41,968,443 -> **41,563,780 B** (-404,663 B, -0.9642%), `demo.bam` 30,354,470 -> **30,126,526 B** (-227,944 B, -0.7509%); decoded raw BAM SHA-256 `a1258890…` / `656f95f8…` / `cdb6ed56…` matches v5. Details in the Wave 8C section at the end.
+
+Previous build — Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
 `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
 sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
@@ -117,7 +120,7 @@ the runtime source of truth; this document and the golden fixtures are the durab
    keeps a decode path. Removing a decoder requires a container major-version bump, an explicit
    deprecation window, and a migration note in this file. Current decode-only legacy formats:
    `FQZ2`, `FQZ4` v1, `FQZ6`, `VCF1` (VCF1 and VCF2 payloads), `BEDZ` v1, `BAMZ` v2, `BAMZ` v3,
-   `BAMZ` v4, `SKAL`, `SF01` v1, and `SFMD` v2.
+   `BAMZ` v4, `BAMZ` v5, `SKAL`, `SF01` v1, and `SFMD` v2.
 5. **Payload versions are monotonic per magic.** A compatible payload change increments the
    version byte and keeps all older versions decodable. An incompatible change uses a new magic
    or a new version with an explicit legacy decoder. `compat(container_version, codec_id, magic,
@@ -130,7 +133,7 @@ the runtime source of truth; this document and the golden fixtures are the durab
    threads, `info` magic/version, `verify`, and registry status. A new payload format or version
    is not complete until its fixture, manifest entry, test coverage, and conformance entry land.
 7. **Embedded models and external references are part of the contract.** FQZ6, FQZ9, SF, and
-   FAST5/SLOW5 SF payloads embed their models; decode needs no external model file. BAMZ v2/v3/v4
+   FAST5/SLOW5 SF payloads embed their models; decode needs no external model file. BAMZ v2/v3/v4/v5
    containers encoded with `--ref` require the same reference on decode. CRAM requires `--ref`
    and decodes to SAM (not byte-identical CRAM/BAM). These requirements are recorded per fixture
    (`ref_required`, `ref_file`, `decode_output`).
@@ -176,7 +179,8 @@ covered by its codec test suite).
 | BAM2 (7) | `BAMZ` | 2 | `387ca2e` 2026-12-27 | **legacy decode-only** | current | `bamz2`, `bamz2_ref` | BAMZ v2 learned quality model; `--ref` variant requires `--ref` |
 | BAM2 (7) | `BAMZ` | 3 | `a50160a` 2026-12-28 | **legacy decode-only** | current | `bamz3`, `bamz3_ref` | BAMZ v3 learned quality model + MISC dedup; `--ref` variant requires `--ref` |
 | BAM2 (7) | `BAMZ` | 4 | `30b814a` 2026-12-28 | **legacy decode-only** | current | `bamz4` | BAMZ v4 learned quality model + B4 global AUX/dedupe |
-| BAM2 (7) | `BAMZ` | 5 | Wave 6B 2026-12-29 | current | current | `bamz v5 model size and cli roundtrip` | BAMZ v5 quality model v5 + LZMA global AUX + reference-aligned soft clips + v5 columnar META/NAMES/CIGAR/SEQ |
+| BAM2 (7) | `BAMZ` | 5 | Wave 6B 2026-12-29 | **legacy decode-only** | current | `bamz5` | BAMZ v5 quality model v5 + LZMA global AUX + reference-aligned soft clips + v5 columnar META/NAMES/CIGAR/SEQ |
+| BAM2 (7) | `BAMZ` | 6 | Wave 8C 2026-12-31 | current | current | `bamz v6 model size and cli roundtrip` | BAMZ v6 AUX_MM predict-from-SEQ (`MM6` section, cross-block primary prediction) + v5 quality model/AUX/columns |
 | VCF (6) | `VCF1` | 1 | `387ca2e` 2026-12-27 | **legacy decode-only** | current | `vcf1` | VCF1 columnar adaptive range coder payload |
 | VCF (6) | `VCF1` | 1 | `69cc5cf` 2026-12-28 | **legacy decode-only** | current | `vcf2` | VCF2 payload; same magic/version as VCF1, incompatible layout; decoder tries VCF2 then VCF1 |
 | VCF (6) | `VCFR` | 1 | `387ca2e` 2026-12-27 | current | current | `vcfr` | zstd raw fallback |
@@ -214,10 +218,10 @@ covered by its codec test suite).
   (Wave 6C), and `VCFR` v1 is the fallback.
 - **BEDZ v1/v2 (codec 10)** share magic `BEDZ` and distinguish by version byte 1/2. BEDZ v1 is
   decode-only; BEDZ v2 is current.
-- **BAMZ v2/v3/v4/v5 (codec 7)** share magic `BAMZ` and distinguish by version byte 2/3/4/5.
-  BAMZ v2/v3/v4 are decode-only; BAMZ v5 is current. BAMZ v2/v3 blocks are self-contained;
-  containers encoded with `--ref` require the same reference on decode. `B4` is internal BAMZ
-  v4/v5 framing, not an ONTZ payload magic.
+- **BAMZ v2/v3/v4/v5/v6 (codec 7)** share magic `BAMZ` and distinguish by version byte
+  2/3/4/5/6. BAMZ v2/v3/v4/v5 are decode-only; BAMZ v6 is current. BAMZ v2/v3 blocks are
+  self-contained; containers encoded with `--ref` require the same reference on decode.
+  `B4` is internal BAMZ v4/v5/v6 framing, not an ONTZ payload magic.
 - **POD5 native** files use container codec ID 1 (`SIGNAL`) with `P5MD`/`P5SG`/`P5FB` payloads;
   codec ID 4 is the logical POD5 codec/CLI alias and is registered in the registry, but the
   current writer emits container codec 1. `info` reports `format.name=pod5`,
@@ -266,7 +270,7 @@ payload magic.
 - **PQT0 / PQTZ** are the Parquet-aware table interchange/archive formats (`PQT0` input, `PQTZ`
   version 1 standalone table archive). `enc --codec auto` routes `PQT0` to the table codec
   directly; `PQTZ` is not an ONTZ block payload magic.
-- **OBLK / OIDX / B4** are container framing/index/internal BAMZ v4/v5 framing, not payload magics.
+- **OBLK / OIDX / B4** are container framing/index/internal BAMZ v4/v5/v6 framing, not payload magics.
 
 ### ONTC archive member kinds and outer recipes (append-only)
 
@@ -397,7 +401,7 @@ python3 tools/legacy_conformance.py
 blood test tests/legacy_compat_tests.blood
 ```
 
-The manifest currently lists 49 fixtures (15 legacy decode-only, 34 current; `bamz4` and `vcf3` are legacy decode-only on the integrated Wave 6B + Wave 6C build). The
+The manifest currently lists 50 fixtures (16 legacy decode-only, 34 current; `bamz5`, `bamz4` and `vcf3` are legacy decode-only on the Wave 8C BAMZ v6 build). The
 conformance runner reads `tests/fixtures/legacy/manifest.json`, checks every fixture's
 container and raw SHA-256, decodes at 1 and 4 threads (passing `--ref` when required), checks
 `info` payload magic/version (or SF metadata), runs `verify`, and checks the registry
@@ -415,7 +419,8 @@ build/ontzip` passes **49/49** (15 legacy, 34 current; `bamz4` and `vcf3` legacy
 and `tests/legacy_compat_tests.blood` passes 2/2. Integrated Wave 6B + Wave 6C landing on
 `a88e33e` (2026-12-29, measured on Blood v0.0.25): `build/ontzip` 11,547,859 B sha256 `712ef227…`,
 `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, `blood test` 271/271, `selftest` 34/34,
-legacy conformance 49/49. Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1` +
+legacy conformance 49/49. Current build (Wave 8C BAMZ v6, 2026-12-31, base main `eb79ec7` = Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
+`python3 tools/legacy_conformance.py --bin build/ontzip` passes **50/50** (16 legacy, 34 current; new `bamz5` fixture) on `build/ontzip` FINAL_BIN_SIZE B sha256 `FINAL_BIN_SHA_SHORT`; `build/ontzip-linux` FINAL_LINUX_SIZE B sha256 `FINAL_LINUX_SHA_SHORT`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` FINAL_TESTS, `selftest` 34/34. Previous build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1` +
 Wave 8D): `python3 tools/legacy_conformance.py --bin build/ontzip` passes 49/49 (15 legacy,
 34 current) on `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`; `build/ontzip-linux`
 11,751,072 B sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 advice),

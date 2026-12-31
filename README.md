@@ -9,8 +9,9 @@ streaming container.
 Every result below is lossless (SHA-256 verified) and measured on public ONT Open Data corpora
 on the same host (Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64). Full tables, commands,
 baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
-[docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). **Current
-build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):
+[docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). **Current build (Wave 8C BAMZ v6 AUX_MM predict-from-SEQ, 2026-12-31, base main `eb79ec7` = Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):** `build/ontzip` **FINAL_BIN_SIZE B** sha256 `FINAL_BIN_SHA_SHORT`, `build/ontzip-linux` **FINAL_LINUX_SIZE B** sha256 `FINAL_LINUX_SHA_SHORT`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **FINAL_TESTS**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; new `bamz5` fixture), `make linux` ok; BAM2 now emits BAMZ payload version 6 (v5 decode-only): `demo_tumor.bam` **91,470,017 B** (-920,641 B, -0.9965% vs same-build v5), `demo_normal.bam` **41,563,780 B** (-404,663 B), `demo.bam` **30,126,526 B** (-227,944 B), decoded raw BAM SHA-256 `a1258890…` / `656f95f8…` / `cdb6ed56…` matches v5.
+
+**Previous build — Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`):** 
 `build/ontzip` 11,400,179 B sha256 `6da6bf75343573af…`, `build/ontzip-linux` 11,751,072 B
 sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
 `blood test --timeout 120` **287/287** (284 + 3 new corpus tests), `selftest` 34/34, legacy
@@ -72,6 +73,8 @@ Previous build — Blood v0.0.28 upgrade on base main `ec03fac` (2026-12-30): `b
 rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change; encoder outputs byte-identical
 to the v0.0.26 build of the same tree (28/28 A/B fixture/codec cases, 11-member ONTC tiny
 archive, corpus encodes).
+
+**Wave 8C landing (BAMZ v6 AUX_MM predict-from-SEQ, 2026-12-31, base main `c1a2d3e`, Blood v0.0.28):** `build/ontzip` **11,350,435 B** sha256 `be6c210e0c45fcc0…`; `build/ontzip-linux` **11,712,928 B** static x86-64 ELF sha256 `05cdb4b2b6d53b95…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **277/277**, `selftest` 34/34, `make linux` ok, legacy conformance **50/50** (16 legacy, 34 current; new `bamz5` fixture). BAMZ v6 (`--codec bam2`, payload `BAMZ` version 6, v5 decode-only) predicts MM/ML tags from SEQ via an `MM6` section with cross-block primary prediction for hard-clipped/`L=0` records: tumor AUX_MM 902,745 -> 5,834 B; container **91,470,017 B** (-920,641 B, -0.9965% vs same-build v5 92,390,658 B), normal **41,563,780 B** (-404,663 B, -0.9642%), demo **30,126,526 B** (-227,944 B, -0.7509%); decoded raw BAM SHA-256 matches v5 on all three (`a1258890…`, `656f95f8…`, `cdb6ed56…`). Old readers fail cleanly on v6 containers (`bam2 container decode failed`, exit 1); v5/v4/v3/v2 decode-only fixtures still pass. Full numbers in `docs/BENCHMARKS.md` Wave 8C.
 
 **Wave 7C H2e final verification (2026-12-30/31, verified on main `428fc7e`; rebased onto `b9e9c2f` = Wave 8R docs on `6379e87`):** `build/ontzip` **11,333,923 B** sha256 `8494d77ee1d0b48f…`; `build/ontzip-linux` **11,699,040 B** sha256 `65082148…` on `428fc7e` (that x86-64 build failed 8/49 legacy fixtures on x86-64 and was superseded by `6379e87`; the macOS arm64 build is byte-identical). `origin/main` advanced during verification to `b3bccdc` (Wave 8R: Apache-2.0 LICENSE, third-party license docs, README daily-driver matrix, Linux verification workflow), then `6379e87` (Wave 8R: x86-64 scalar SCM/SF decode fixes + workflow Linux binary sha), then `b9e9c2f` (Wave 8R: document x86-64 Linux runtime verification — GitHub Actions `ubuntu-latest` run 52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures before the scalar-path fixes in `6379e87`); the H2e commit is rebased onto `b9e9c2f`, where the macOS arm64 build is byte-identical (`build/ontzip` 11,333,923 B sha256 `8494d77e…`) and `make linux` produces `build/ontzip-linux` **11,700,128 B** sha256 `b2883590…` (matching the workflow). `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **276/276**, `selftest` 34/34, legacy conformance **49/49** (15 legacy, 34 current; refreshed for `8494d77e…`). Full conformance matrix fresh on `8494d77e…` (2026-12-30T20:55:45Z–23:00:28Z, 5 queues, merged 2026-12-31T00:04:57Z): **64 experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped**, every entry `build_sha256=8494d77e…`, 34/34 key-size checks match. All red-team suites fresh on `8494d77e…` (2026-12-30T19:04:57Z–19:18:51Z): **0 serious findings** (corrupt 15 codecs / 27,437 cases: 27,387 clean_fail, 50 accepted_invalid bam2; fuzz 20 targets / 1,768 cases: 1,216 file + 552 payload; stream 21/21; cross_version 47/47 (21 legacy); platform **32/32** with the new ONTC kind 7 `ontc_cram_recipe` probe; audit 39 probes, 38 ok / 1 info / 0 defects). Key sizes re-reproduced on `8494d77e…`: Wave 7C 16-member ONTC archive **1,610,350,362 B** `0591251f…` and Wave 7A joint archive **107,161,847 B** `aded78c0…` both byte-identical; ONTC v2 1,724,511,114 B `678a5f92…` is the historical `718cb91` baseline (BAMZ v4/VCF3/FQZ9) and is not byte-reproducible on current writers. New finding D26: crafted ONTC metadata with out-of-bounds length fields and recomputed CRCs traps `bounds_check` in `open_archive` (pre-existing, not in the default suite; repro script in the H2e report handoff).
 
@@ -201,7 +204,7 @@ Notes:
 | **FASTQ** (FQZ4 v2 64M) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **85,626,905 B** = 5.5687 bits/base (current `--codec fastq --block-size 64M`) | SPRING 85,078,528 B; zstd `-19` 98,851,859 B | +0.64% vs SPRING, **-13.38%** vs zstd `-19` |
 | **FASTQ** (FQZ4 v1 (cm) single-block, historical) | `gm24631_271.fastq.gz` (246,637,171 raw B) | **81,940,062 B** = 5.3289 bits/base (decode-only; not emitted by current CLI) | SPRING 85,078,528 B; zstd `-19` 98,851,859 B | **-3.7%** vs SPRING, **-17.11%** vs zstd `-19` |
 | **FASTQ** (`--ref`) | `demo_tumor` FASTQ (480,143,295 B) | **117,395,892 B** = 4.2408 bits/base | gzip `-9` 206,484,804 B | **-43.1%** vs gzip `-9`; 4.09x vs raw |
-| **BAM** (max compression) | `demo_tumor.bam` (207,601,904 B BGZF) | **92,389,944 B** = 3.2924 bits/base (BAMZ v5 `--ref`, 32 MiB blocks; normal 41,968,121 B, demo 30,354,204 B) | CRAM v3.1 110,211,169 B; CRAM v3.1 L9 109,816,467 B; BAMZ v4 93,540,363 B; BAMZ v3 95,011,691 B | **-16.17%** vs CRAM v3.1, **-1.23%** vs BAMZ v4, **-2.76%** vs BAMZ v3 |
+| **BAM** (max compression) | `demo_tumor.bam` (207,601,904 B BGZF) | **91,470,017 B** = 3.2596 bits/base (BAMZ v6 `--ref`, 32 MiB blocks; normal 41,563,780 B, demo 30,126,526 B) | CRAM v3.1 110,211,169 B; CRAM v3.1 L9 109,816,467 B; BAMZ v5 92,390,658 B; BAMZ v4 93,540,363 B; BAMZ v3 95,011,691 B | **-17.01%** vs CRAM v3.1, **-0.9965%** vs BAMZ v5, **-2.21%** vs BAMZ v4, **-3.73%** vs BAMZ v3 |
 | **BAM** (fast path) | `demo_tumor.bam` | **109,754,801 B** = 3.9112 bits/base (BAMZ v1 rANS `--ref`) | CRAM v3.1 L9 109,816,467 B | -0.06% vs CRAM v3.1 L9; decode **222 MB/s 1T / 570 MB/s 4T** |
 | **BAM** (native CRAM v2) | `demo.bam` (69,977,139 B BGZF) | **39,451,705 B** = 4.4187 bits/base (`--codec cram --ref`, container; stream 39,451,337 B) | samtools CRAM v3.1 53,936,592 B; CRAM v3.1 L9 53,724,957 B; CRAM v3 41,417,516 B | **-26.86%** vs CRAM v3.1, **-4.75%** vs CRAM v3 (tumor 109,229,271 B -0.89% vs samtools; normal 47,818,130 B -0.80%) |
 | **VCF** | `giab_hg001_happy.vcf.gz` (102,304,634 B BGZF) | **20,601,834 B** container (payload 20,599,546 B) = 28.1409 bits/variant (VCF4) | BGZF 102,304,634 B; zstd `-19` 66,491,739 B; VCF3 21,033,368 B | **-79.86%** vs BGZF, **-69.02%** vs zstd `-19`, **-2.052%** vs VCF3 |
@@ -686,11 +689,11 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   arbitrary VCF text (per-field and per-block `VCFR` fallback), beats BGZF on both small and
   SV VCFs, uses 8 persistent stream models with a sparse-block reset (< 8,192 records) and
   same-stream predecessor replay for random access, and uses no reference FASTA; legacy
-  VCF3/VCF2/VCF1 payloads decode (decode-only). BAMZ v5 payload version 5 is current; legacy
-  BAMZ v2/v3/v4 blocks decode (decode-only);
-  `decode_block_public` decodes only block 0
-  (blocks > 0 are stripped and cannot be decoded standalone, so `bam2sam`/random access on
-  multi-block BAM2 containers fail at block > 0). FST2 (Wave 8A, magic `FST2`, codec ID 1,
+  VCF3/VCF2/VCF1 payloads decode (decode-only). BAMZ v6 payload version 6 is current; legacy
+  BAMZ v2/v3/v4/v5 blocks decode (decode-only); `decode_block_public` decodes block 0, and
+  multi-block decode/random access resolves blocks > 0 through the global AUX plus any
+  primary blocks they reference (standalone block decode is O(container) for cross-block
+  MM6 kind-2 primaries). FST2 (Wave 8A, magic `FST2`, codec ID 1,
   `--codec signal-fst2` / `--signal-mode fst2`) is append-only: old readers fail cleanly with
   `CodecError.BadMagic` (`dec` exit 1, no output; `verify` reports `bad_magic`); it stores
   per-block static frequency tables (6,912 B) and 64K-sample independent chunks, and ONTZ
@@ -821,11 +824,11 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   members without a SAM-identical earlier BAM2 member are stored as raw chunks (root CRAM v2
   decodes to SAM, not byte-exact BAM/CRAM).
 - **Compatibility and legacy decode (Wave 4A):** `docs/COMPATIBILITY.md` audits every ONTZ v1
-  payload magic/version in root history. FQZ6, VCF1/VCF2/VCF3, BEDZ v1, BAMZ v2/v3/v4, SF01 v1, and SFMD v2 are
+  payload magic/version in root history. FQZ6, VCF1/VCF2/VCF3, BEDZ v1, BAMZ v2/v3/v4/v5, SF01 v1, and SFMD v2 are
   decode-only legacy paths (current encoder writes current formats only: FQZ9 v1/v2, VCF4,
-  BEDZ v2, BAMZ v5, SF v3, and the other current codecs; no legacy encode aliases); `FQZ2`,
+  BEDZ v2, BAMZ v6, SF v3, and the other current codecs; no legacy encode aliases); `FQZ2`,
   `FQZ4` v1, and `SKAL` remain decode-only as before. Golden fixtures
-  live in `tests/fixtures/legacy/` (49 fixtures, SHA-256 manifest; 15 legacy, 34 current) and are checked by
+  live in `tests/fixtures/legacy/` (50 fixtures, SHA-256 manifest; 16 legacy, 34 current) and are checked by
   `tools/legacy_conformance.py` and `tests/legacy_compat_tests.blood`. FQZ6 archives embed
   their model; the old external FQZ6 model files were not restored and are not needed.
 - **Platforms:** the static Linux binary builds locally via `zig cc`; runtime execution on

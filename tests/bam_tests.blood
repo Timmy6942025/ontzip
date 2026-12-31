@@ -735,9 +735,71 @@ test "bam cli rejects truncated input" {
 }
 
 
-// ---------- BAMZ v3 ----------
+// ---------- BAMZ v6 ----------
 
-test "bamz v5 model size and cli roundtrip" {
+fn mm_predict_bam() -> std.bytes.Bytes {
+    let recs: Vec<std.bytes.Bytes> = Vec.new()
+    let mm_ok = "C+m?,0,0;C+h?,0,0;"
+    let ml_vals = [10u8, 11u8, 12u8, 13u8]
+    recs.push(make_rec(0, 0, 60, 4681, 0, "mmread", [cig(0, 8)], "ACGCGTAC", 8, [30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8, 30u8], concat([aux_z("MM", mm_ok), aux_B("ML", 'C', ml_vals)]).view_of()))
+    let s120 = ""
+    for _ in 0..30 {
+        s120.push("ACGT")
+    }
+    let q120: Vec<u8> = Vec.new()
+    for _ in 0..120u64 {
+        q120.push(30)
+    }
+    for i in 0..8 {
+        let nm = "fill${i}"
+        recs.push(make_rec(0, 100 + (i.to_i32() * 130), 60, 4681, 0, nm, [cig(0, 120)], s120, 120, q120.view_of(), []))
+    }
+    recs.push(make_rec(0, 0, 60, 4681, 2048, "mmread", [cig(5, 4), cig(0, 4), cig(5, 4)], "", 0, [], concat([aux_z("MM", mm_ok), aux_B("ML", 'C', ml_vals)]).view_of()))
+    recs.push(make_rec(0, 2000, 60, 4681, 0, "excread", [cig(0, 4)], "ACGT", 4, [30u8, 30u8, 30u8, 30u8], concat([aux_z("MM", "C+m?,5;"), aux_B("ML", 'C', [7u8])]).view_of()))
+    make_bam(hdr_bam(), recs.view_of())
+}
+
+fn put_u32_at(mut b: std.bytes.Bytes, off: u64, v: u32) -> () {
+    b.set(off, (v & 0xFF).to_u8())
+    b.set(off + 1, ((v >> 8) & 0xFF).to_u8())
+    b.set(off + 2, ((v >> 16) & 0xFF).to_u8())
+    b.set(off + 3, ((v >> 24) & 0xFF).to_u8())
+}
+
+fn read_bytes(path: str) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let v = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return std.bytes.Bytes.new() }
+    std.bytes.Bytes.from_vec(move v)
+}
+
+fn corrupt_aux_mm_blob(enc: std.bytes.Bytes) -> std.bytes.Bytes {
+    let bad = std.bytes.Bytes.with_capacity(enc.len())
+    bad.push_bytes(enc.view_of())
+    let pflags = bad.byte(56 + 5)
+    let pos: u64 = 56 + 20
+    if (pflags & 1) != 0 {
+        let hc = ontzip.container.read_u32_le(bad.view_of(), pos + 4)
+        pos += 9 + hc.to_u64()
+    }
+    if (pflags & 2) != 0 {
+        let nm = ontzip.container.read_u32_le(bad.view_of(), pos + 8)
+        pos += 12 + nm.to_u64() * 2
+    }
+    assert (pflags & 8) != 0
+    pos += 4
+    let gs_off = pos
+    let clen = ontzip.container.read_u32_le(bad.view_of(), gs_off + 8)
+    assert clen > 2
+    let at = gs_off + 13 + (clen.to_u64() / 2)
+    bad.set(at, bad.byte(at) ^ 0x5A)
+    let comp_len = ontzip.container.read_u32_le(bad.view_of(), 16 + 16).to_u64()
+    let c = ontzip.checksum.crc32c(bad.view_of()[56..56 + comp_len])
+    put_u32_at(mut bad, 16 + 24, c)
+    let hcrc = ontzip.checksum.crc32c(bad.view_of()[16..16 + 36])
+    put_u32_at(mut bad, 16 + 36, hcrc)
+    bad
+}
+
+test "bamz v6 model size and cli roundtrip" {
     provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         assert ontzip.bam.v2.Bamz2C.bamz2_model_len() == 1_134_384
         let td = std.test.TempDir.with_prefix("ontzip-bamz3") catch { _ => { assert false; return } }
@@ -757,7 +819,7 @@ test "bamz v5 model size and cli roundtrip" {
         assert bh.codec == ontzip.codec.CODEC_BAM2
         let cl = bh.comp_len.to_u64()
         let comp = enc.view_of()[56..56 + cl]
-        assert comp.len() >= 5 && comp[0] == 'B' && comp[1] == 'A' && comp[2] == 'M' && comp[3] == 'Z' && comp[4] == 5
+        assert comp.len() >= 5 && comp[0] == 'B' && comp[1] == 'A' && comp[2] == 'M' && comp[3] == 'Z' && comp[4] == 6
         let dec = ontzip.bam.v2.decode_block_public(bh, comp, ref_bam()) ?? { assert false; return }
         assert dec.raw.len() > 0 && dec.raw.len() <= raw.len()
         assert std.bytes.eq(dec.raw.view_of(), raw.view_of()[0..dec.raw.len()])
@@ -771,6 +833,75 @@ test "bamz v5 model size and cli roundtrip" {
         assert rc3 == 0
         let info_s = std.bytes.to_str(std.sys.Stdio.Capture.stdout_bytes().view_of()) ?? { "" }
         assert info_s.contains("codec: bam2 (7)")
-        assert info_s.contains("ver=5")
+        assert info_s.contains("ver=6")
+    }
+}
+
+test "bamz v6 aux_mm predict v5 legacy corruption and determinism" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-bamz6") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = mm_predict_bam()
+        let raw_path = std.path.join(td.path(), "mm.bam")
+        std.sys.Fs.write_atomic(raw_path, raw) catch { _ => { assert false; return } }
+        let c1 = std.path.join(td.path(), "mm1.ontz")
+        let c4 = std.path.join(td.path(), "mm4.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--block-size", "1024", "--threads", "1", raw_path.clone(), c1.clone()]) == 0
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--block-size", "1024", "--threads", "4", raw_path.clone(), c4.clone()]) == 0
+        let e1 = read_bytes(c1)
+        let e4 = read_bytes(c4)
+        assert std.bytes.eq(e1, e4)
+        let doc = ontzip.platform.info.info_file(c1, false, "", "") catch { _ => { assert false; return } }
+        assert doc.blocks.len() > 1
+        assert doc.blocks[0].payload_version == 6
+        assert ontzip.io.run(["verify", c1.clone()]) == 0
+        let out1 = std.path.join(td.path(), "out1.bam")
+        let out4 = std.path.join(td.path(), "out4.bam")
+        assert ontzip.io.run(["dec", "--threads", "1", c1.clone(), out1.clone()]) == 0
+        assert ontzip.io.run(["dec", "--threads", "4", c1.clone(), out4.clone()]) == 0
+        let d1 = read_bytes(out1)
+        let d4 = read_bytes(out4)
+        assert std.bytes.eq(d1, raw)
+        assert std.bytes.eq(d4, raw)
+        // corrupted AUX_MM (MM6) stream in multi-block (global-AUX) layout
+        let bad = corrupt_aux_mm_blob(e1)
+        let bad_path = std.path.join(td.path(), "bad.ontz")
+        std.sys.Fs.write_atomic(bad_path, bad) catch { _ => { assert false; return } }
+        let bad_out = std.path.join(td.path(), "bad.bam")
+        std.sys.Stdio.Capture.clear_stderr()
+        assert ontzip.io.run(["dec", bad_path.clone(), bad_out.clone()]) == 1
+        let es = std.sys.Stdio.Capture.stderr_text() ?? { "" }
+        assert es.len() > 0
+        assert ontzip.io.run(["verify", bad_path.clone()]) == 1
+        // single-block container corruption and truncation
+        let s_path = std.path.join(td.path(), "mm_single.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--block-size", "100000", "--threads", "1", raw_path.clone(), s_path.clone()]) == 0
+        let se = read_bytes(s_path)
+        let sdoc = ontzip.platform.info.info_file(s_path, false, "", "") catch { _ => { assert false; return } }
+        assert sdoc.blocks.len() == 1
+        assert sdoc.blocks[0].payload_version == 6
+        let sbad = corrupt_aux_mm_blob(se)
+        let sbad_path = std.path.join(td.path(), "sbad.ontz")
+        std.sys.Fs.write_atomic(sbad_path, sbad) catch { _ => { assert false; return } }
+        assert ontzip.io.run(["dec", sbad_path.clone(), bad_out.clone()]) == 1
+        let trunc = std.bytes.Bytes.with_capacity(se.len() - 20)
+        trunc.push_bytes(se.view_of()[0..se.len() - 20])
+        let trunc_path = std.path.join(td.path(), "trunc.ontz")
+        std.sys.Fs.write_atomic(trunc_path, trunc) catch { _ => { assert false; return } }
+        assert ontzip.io.run(["dec", trunc_path.clone(), bad_out.clone()]) == 1
+        let trunc2 = std.bytes.Bytes.with_capacity(80)
+        trunc2.push_bytes(e1.view_of()[0..80])
+        let trunc2_path = std.path.join(td.path(), "trunc2.ontz")
+        std.sys.Fs.write_atomic(trunc2_path, trunc2) catch { _ => { assert false; return } }
+        assert ontzip.io.run(["dec", trunc2_path.clone(), bad_out.clone()]) == 1
+        // v5 container decodes byte-exactly with the v6 reader
+        let v5 = read_bytes("tests/fixtures/legacy/bamz5.ontz")
+        let v5raw = read_bytes("tests/fixtures/legacy/raw/sample.raw.bam")
+        let v5_path = std.path.join(td.path(), "bamz5.ontz")
+        std.sys.Fs.write_atomic(v5_path, v5) catch { _ => { assert false; return } }
+        let v5_out = std.path.join(td.path(), "v5.bam")
+        assert ontzip.io.run(["dec", "--threads", "4", v5_path.clone(), v5_out.clone()]) == 0
+        let v5d = std.sys.Fs.read(v5_out) catch { _ => { assert false; return } }
+        assert std.bytes.eq(v5d, v5raw)
     }
 }
