@@ -1,15 +1,20 @@
 # ONTZ documentation
 
-Current build: Blood v0.0.28 upgrade on base main `ec03fac` (Wave 6A FQZ10 + Wave 6B BAMZ v5
-+ Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe
-BFQ1 + Wave 6 H2d final verification + Wave 7C ONTC cross-member CRAM recipe `CRR1` + Blood
-v0.0.28 upgrade, 2026-12-30). `build/ontzip` 11,333,923 B sha256 `8494d77e…`,
-`build/ontzip-linux` 11,699,040 B sha256 `65082148…`; `blood check` ok, `blood lint` 0 findings
-(1 pre-existing advice), `blood test --timeout 120` 276/276, `selftest` 34/34, legacy
-conformance 49/49; `blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28`; `blood
-rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change; encoder outputs byte-identical
-to the v0.0.26 build of the same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny
-archive 150,231 B `1a6d72ea…` + corpus encodes). Previous build (Blood v0.0.26, 2026-12-30,
+Current build: Wave 8R readiness on main `6379e87` (2026-12-30; Blood v0.0.28; Apache-2.0
+LICENSE + third-party license inventory, README daily-driver vs cold-archive matrix, x86-64
+Linux runtime verification via GitHub Actions). `build/ontzip` 11,333,923 B sha256
+`8494d77e…`; `build/ontzip-linux` 11,700,128 B sha256 `b2883590…`; `blood check` ok, `blood
+lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 276/276, `selftest` 34/34,
+legacy conformance 49/49; x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run
+52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy
+conformance 49/49, 7 byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures
+before the x86-64 scalar-path fixes in `6379e87`); encoder outputs byte-identical to the
+v0.0.26 build of the same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive
+150,231 B `1a6d72ea…` + corpus encodes). Previous build (Blood v0.0.28 upgrade on base main
+`ec03fac`, 2026-12-30: `build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux`
+11,699,040 B sha256 `65082148…`; `blood pkg update` moved the `verify` pin to
+`refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change).
+Previous build (Blood v0.0.26, 2026-12-30,
 main `13f6794` + Wave 7C ONTC cross-member CRAM recipe `CRR1`; measured on Blood v0.0.26):
 `build/ontzip` 11,583,107 B sha256 `3eba740b…`, `build/ontzip-linux` 11,681,008 B sha256
 `d3791f60…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120`

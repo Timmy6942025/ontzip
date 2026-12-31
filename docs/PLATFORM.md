@@ -9,12 +9,22 @@ access for FQZ9/FAST5/SLOW5/BLOW5 integrated 2026-12-28; Wave 4C bounded peak RS
 2026-12-28; Wave 4A compatibility policy + legacy decode paths integrated 2026-12-28; Wave 5G
 audit reconciliation 2026-12-29; Wave 5C FQZ9 split-pipeline speedup 2026-12-29; Wave 5D SF
 v3 speedup 2026-12-29; Wave 5B BAMZ v4 SME/batch speedup 2026-12-29; Wave 6C VCF4
-2026-12-29).
+2026-12-29; Wave 8R readiness 2026-12-30).
 Toolchain: Blood 0.0.28, zig 0.17.1, macOS arm64 (Wave 1–6E measurements below were on Blood
 0.0.25 and Wave 7A/7C on Blood 0.0.26 where noted). The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
 platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
-Root gates (Blood v0.0.28 upgrade, base main `ec03fac`, 2026-12-30):
+Current build (Wave 8R readiness on main `6379e87`, Blood v0.0.28, 2026-12-30):
+`blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120`
+**276/276**, `blood build -o build/ontzip` ok (`build/ontzip` 11,333,923 B, sha256
+`8494d77e…`), `./build/ontzip selftest` 34/34, `make linux` ok (`build/ontzip-linux` 11,700,128 B
+static x86-64 ELF, sha256 `b2883590…`), legacy conformance 49/49 fixtures (15 legacy, 34
+current; refreshed for `8494d77e…`); x86-64 Linux runtime verified on GitHub Actions
+`ubuntu-latest` (run 52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus
+selftest OK, legacy conformance 49/49, 7 byte-exact round-trips; first run 52817184646 failed
+8/49 legacy fixtures before the x86-64 scalar-path fixes in `6379e87`); encoder outputs
+unchanged (macOS `build/ontzip` byte-identical).
+Previous build (Blood v0.0.28 upgrade, base main `ec03fac`, 2026-12-30):
 `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120`
 **276/276** (with `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam` hardlinked; 3 POD5
 tests need the gitignored `corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok
@@ -46,7 +56,7 @@ H2c on final integrated Wave 5 main `718cb91`
 entries on `dedfa4da…`, red-team 0 serious. Integrated Wave 6B BAMZ v5 + Wave 6C VCF4 landing
 on `a88e33e` (2026-12-29): `blood test` 271/271, `build/ontzip` 11,547,859 B sha256
 `712ef227…`, `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, legacy 49/49.
-Current build (Blood 0.0.28, 2026-12-30, base main `ec03fac` + Blood v0.0.28 upgrade):
+Previous build (Blood 0.0.28, 2026-12-30, base main `ec03fac` + Blood v0.0.28 upgrade):
 `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` **276/276**,
 `blood build -o build/ontzip` ok (`build/ontzip` 11,333,923 B, sha256 `8494d77e…`),
 `./build/ontzip selftest` 34/34, `make linux` ok (`build/ontzip-linux` 11,699,040 B static
@@ -1470,7 +1480,8 @@ header/state. BAM2 multi-block bench-recovery on a 733-block container: 10/10 ve
     1.16 GB raw).
   - `enc --codec auto` on PQT0 emits PQTZ directly (not an ONTZ container), so `info`/`verify`
     do not apply; use `table enc`/`table dec`.
-  - Linux static binary runtime remains unverified locally (no `qemu-x86_64`/Docker).
+  - Linux static binary runtime is verified via GitHub Actions run 52866886525 (2026-12-31;
+    local `qemu-x86_64`/Docker remain unavailable on the macOS host).
 
 ## 22. Wave 6E integration notes (ONTC v2 corpus compression frontier, 2026-12-29)
 
@@ -1561,13 +1572,17 @@ manifest is re-created on main (not re-measured in this landing). Build on Blood
 `blood test --timeout 120` 274/274, `selftest` 34/34, legacy conformance 49/49, conformance
 and red-team fresh on `1378263d…` (Wave 6 H2d). Previous build (Blood v0.0.26 upgrade on
 `88c67fb`): `build/ontzip` 11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B
-sha256 `a0bd169e…`, `blood test` 272/272. Current build on Blood 0.0.28 (2026-12-30, base main
-`ec03fac` + Blood v0.0.28 upgrade): `build/ontzip` 11,333,923 B sha256 `8494d77e…`,
-`build/ontzip-linux` 11,699,040 B sha256 `65082148…`, `blood check` ok, `blood lint` 0
-findings (1 advice), `blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance
-49/49, `make linux` ok; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would
-change; encoder outputs byte-identical to the v0.0.26 build of the same tree (28/28 A/B
-fixture/codec cases + ONTC tiny archive + corpus encodes).
+`a0bd169e…`, `blood test` 272/272. Current build (Wave 8R readiness on main `6379e87`, Blood
+0.0.28, 2026-12-30): `build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux`
+11,700,128 B sha256 `b2883590…`, `blood check` ok, `blood lint` 0 findings (1 advice), `blood
+test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49, `make linux` ok;
+x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31:
+asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7
+byte-exact round-trips). Previous build (Blood 0.0.28 upgrade, 2026-12-30, base main `ec03fac`):
+`build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux` 11,699,040 B sha256
+`65082148…` (superseded after x86-64 scalar fixes); `blood rewrite --to 0.0.28 --from 0.0.26`
+reports 0 files would change; encoder outputs byte-identical to the v0.0.26 build of the same
+tree (28/28 A/B fixture/codec cases + ONTC tiny archive + corpus encodes).
 
 
 ## 23. Wave 7A integration notes (ONTC joint FASTQ+BAM recipe BFQ1, 2026-12-30)

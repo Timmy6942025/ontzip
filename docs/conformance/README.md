@@ -5,13 +5,15 @@ Reference codec / bench template: `experiments/conformance/` (`src/codec.blood`,
 
 ## Final status (Wave 6 H2d final build `1378263d…` on `f4d7613` = Wave 6 + Wave 7A — see `leaderboard.md` for the generated timestamp and build sha256)
 
-Current compiler (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + Blood v0.0.28
-upgrade): `build/ontzip` 11,333,923 B sha256 `8494d77e…`; `build/ontzip-linux` 11,699,040 B
-sha256 `65082148…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test
---timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (refreshed for
-`8494d77e…`); encoder outputs are byte-identical to the v0.0.26 build of the same tree (28/28
+Current compiler (Wave 8R readiness on main `6379e87`, 2026-12-30, Blood v0.0.28):
+`build/ontzip` 11,333,923 B sha256 `8494d77e…`; `build/ontzip-linux` 11,700,128 B sha256
+`b2883590…`; `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120`
+276/276, `selftest` 34/34, legacy conformance 49/49 (refreshed for `8494d77e…`); x86-64 Linux
+runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31: asset sha256
+verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact
+round-trips); encoder outputs are byte-identical to the v0.0.26 build of the same tree (28/28
 A/B fixture/codec cases + ONTC tiny archive + corpus encodes). The 125-entry matrix below was
-not re-run for Wave 7C or the v0.0.28 upgrade.
+not re-run for Wave 7C, the v0.0.28 upgrade, or Wave 8R.
 
 ## Legacy payload compatibility suite (Wave 4A)
 

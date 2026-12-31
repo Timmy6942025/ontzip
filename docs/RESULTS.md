@@ -1,18 +1,24 @@
 # ONTZ — detailed results, baselines, and verification
 
 > **Historical snapshot note (Wave 5G, 2026-12-29; refreshed Wave 6 H2d, 2026-12-30; refreshed
-> for Blood v0.0.28, 2026-12-30):** this page preserves the Wave 1–3 results and build/commit
-> notes below (Wave 3 build `a3fb584c…`, 3,304,275 B). Current build is the Blood v0.0.28
-> upgrade on base main `ec03fac` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC
-> v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 + Wave 6 H2d final
-> verification + Wave 7C ONTC cross-member CRAM recipe `CRR1`): `build/ontzip` 11,333,923 B
-> sha256 `8494d77e…`, `build/ontzip-linux` 11,699,040 B sha256 `65082148…`, `blood check` ok,
-> `blood lint` 0 findings (1 advice), `blood test --timeout 120` 276/276, `selftest` 34/34,
-> legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; `blood pkg update` moved
+> for Blood v0.0.28 and Wave 8R, 2026-12-30):** this page preserves the Wave 1–3 results and
+> build/commit notes below (Wave 3 build `a3fb584c…`, 3,304,275 B). Current build is Wave 8R
+> readiness on main `6379e87` (Blood v0.0.28; Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 +
+> Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 + Wave 6
+> H2d final verification + Wave 7C ONTC cross-member CRAM recipe `CRR1` + Wave 8R readiness):
+> `build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux` 11,700,128 B sha256
+> `b2883590…`, `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120`
+> 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok;
+> x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31:
+> asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7
+> byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures before the x86-64
+> scalar-path fixes in `6379e87`); encoder outputs byte-identical to the v0.0.26 build of the
+> same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive 150,231 B `1a6d72ea…` +
+> corpus encodes). Previous build (Blood v0.0.28 upgrade on base main `ec03fac`, 2026-12-30;
+> `build/ontzip` 11,333,923 B sha256 `8494d77e…`, `build/ontzip-linux` 11,699,040 B sha256
+> `65082148…`, superseded after failing 8/49 legacy fixtures on x86-64; `blood pkg update` moved
 > the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0
-> files would change; encoder outputs byte-identical to the v0.0.26 build of the same tree
-> (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive 150,231 B `1a6d72ea…` + corpus
-> encodes). Previous build (Blood v0.0.26, 2026-12-30, Wave 7C on `13f6794`; measured on Blood
+> files would change). Previous build (Blood v0.0.26, 2026-12-30, Wave 7C on `13f6794`; measured on Blood
 > v0.0.26): `build/ontzip` 11,583,107 B sha256 `3eba740b…`, `build/ontzip-linux` 11,681,008 B
 > sha256 `d3791f60…`, `blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance
 > 49/49 (15 legacy, 34 current); full 16-member ONTC archive with the CRAM recipe
@@ -576,11 +582,17 @@ ir` + `zig cc -target x86_64-linux-musl -static`, compiling the vendored zstd 1.
 (`third_party/zstd/`) for the POD5 VBZ reader. Historical Wave 3 output: `build/ontzip-linux`,
 **3,661,264 B** static x86-64 ELF, stripped, no `INTERP`/`NEEDED`, sha256
 `494792f83b42d84d3a7c645f08ea9887f8dd496a3d4b06fb54038181544a034c` (BLOOD_CPU=x86-64-v3 default,
-`BLOOD_CPU=generic` for baseline x86-64). Current Wave 5G output: `build/ontzip-linux`
+`BLOOD_CPU=generic` for baseline x86-64). Historical Wave 5G output: `build/ontzip-linux`
 **10,252,136 B** static x86-64 ELF, sha256
 `4232ddd2a1ebfd2d831707a2de3bd863e6df58983ee4849bcf55e420bf1bd561` (pre-5G build `2112a80`:
-`616a7034…`). Runtime execution on x86-64 Linux is still unverified locally (no
-`qemu-x86_64`/Docker). Full recipe and troubleshooting: [docs/CROSSCOMPILE.md](CROSSCOMPILE.md).
+`616a7034…`). Current Wave 8R output on main `6379e87`: `build/ontzip-linux` **11,700,128 B**
+static x86-64 ELF, sha256
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`. Runtime execution on
+x86-64 Linux is verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31):
+asset sha256 verified, `selftest` 34/34, `corpus selftest` OK, legacy conformance 49/49, and
+7 byte-exact round-trips; the first run (52817184646) failed 8/49 legacy fixtures before the
+x86-64 scalar-path fixes in commit `6379e87`. Full recipe and troubleshooting:
+[docs/CROSSCOMPILE.md](CROSSCOMPILE.md).
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"

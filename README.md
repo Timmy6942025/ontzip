@@ -10,17 +10,38 @@ Every result below is lossless (SHA-256 verified) and measured on public ONT Ope
 on the same host (Apple M4 Pro, 12 cores, 24 GB RAM, macOS arm64). Full tables, commands,
 baselines, and rejected experiments are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
 [docs/RESULTS.md](docs/RESULTS.md), and [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). **Current
-build (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + Blood v0.0.28 upgrade):**
-`build/ontzip` **11,333,923 B** sha256 `8494d77ee1d0b48f…`, `build/ontzip-linux` **11,699,040 B**
-sha256 `65082148ce386926…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
-`blood test --timeout 120` **276/276**, `selftest` 34/34, legacy conformance 49/49 (15 legacy,
-34 current), `make linux` ok; `blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28`
-(commit `c3b7430d…`); `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change;
-encoder outputs are byte-identical to the v0.0.26 build of the same tree on 28/28 A/B
-fixture/codec cases, an 11-member ONTC tiny archive (150,231 B `1a6d72ea…`, verify OK 11/11),
-and corpus encodes (`signal_subset.ontr` auto 56,818,260 B `11f92265…`, `chrom_acc_576.pod5`
-pod5 230,175,242 B `7955860b…`, `demo.bam` `bam2 --ref chr20.fna` 37,069,172 B,
-`gm24631_271.fastq.gz` fastq 87,700,166 B `8a86587e…`), with decoded SHA-256 matching.
+build (Wave 8R readiness on main `6379e87`, 2026-12-30):** `build/ontzip` **11,333,923 B**
+sha256 `8494d77ee1d0b48f…` (unchanged; NEON path untouched), `build/ontzip-linux` **11,700,128 B**
+static x86-64 ELF sha256 `b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`;
+`blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120`
+**276/276**, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux`
+ok; Apache-2.0 [`LICENSE`](LICENSE) + [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md)
+inventory; README daily-driver vs cold-archive matrix. **Linux runtime verified** on GitHub
+Actions `ubuntu-latest` (x86_64) via [`.github/workflows/linux-verify.yml`](.github/workflows/linux-verify.yml):
+run [52866886525](https://github.com/Timmy6942025/ontzip/actions/runs/52866886525) (2026-12-31)
+downloaded the release asset, checked its sha256, and passed `selftest` **34/34**, `corpus
+selftest` OK, legacy conformance **49/49** (15 legacy, 34 current), and byte-exact
+`enc`/`verify`/`dec` round-trips for `signal-scm3`, `fastq`, `fastq-nn`, `vcf`, `bed`, `pod5`,
+and `bam --ref`. The first Linux run
+([52817184646](https://github.com/Timmy6942025/ontzip/actions/runs/52817184646)) failed 8/49
+legacy fixtures (`scm2`, `scm3`, `pod5_scm3`, `sf2`, `sf2_pod5`, `sf2_pod5_v1`, `sf3`,
+`sf3_pod5`) and exposed x86-64 scalar-path bugs (duplicate-lane handling in
+`scm3_scalar_group_n`/`scm3_scalar_state_group` in `src/ffi/scm_kernel.c`; missing `r = 0`
+reset and NEON-order summation in scalar `mlp_probs` in `src/ffi/sf_codec.c`), fixed in
+`6379e87`; the superseded Linux binary was `65082148ce386926…`. Encoder outputs remain
+byte-identical to the v0.0.26 build of the same tree on 28/28 A/B fixture/codec cases, an
+11-member ONTC tiny archive (150,231 B `1a6d72ea…`, verify OK 11/11), and corpus encodes
+(`signal_subset.ontr` auto 56,818,260 B `11f92265…`, `chrom_acc_576.pod5` pod5 230,175,242 B
+`7955860b…`, `demo.bam` `bam2 --ref chr20.fna` 37,069,172 B, `gm24631_271.fastq.gz` fastq
+87,700,166 B `8a86587e…`), with decoded SHA-256 matching.
+
+Previous build — Blood v0.0.28 upgrade on base main `ec03fac` (2026-12-30): `build/ontzip`
+11,333,923 B sha256 `8494d77ee1d0b48f…`, `build/ontzip-linux` 11,699,040 B sha256
+`65082148ce386926…` (superseded in Wave 8R after it failed 8/49 legacy fixtures on x86-64);
+`blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28` (commit `c3b7430d…`); `blood
+rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change; encoder outputs byte-identical
+to the v0.0.26 build of the same tree (28/28 A/B fixture/codec cases, 11-member ONTC tiny
+archive, corpus encodes).
 
 Previous build — Wave 7C on main `13f6794` (Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 +
 Wave 6E ONTC v2 + Blood v0.0.26 upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1 + Wave 6
@@ -187,7 +208,11 @@ footer block index + `.oidx` record index with block/range/record/read random ac
 resynchronizing `recover`, `bam2sam`/`pod5-to-ontr` interop, atomic file output, streaming gzip
 FASTQ input, and `bench-random`/`bench-recovery` (see [docs/PLATFORM.md](docs/PLATFORM.md)).
 **Portability:** native macOS arm64 build plus a local `make linux` cross-compile to a static
-`x86_64-unknown-linux-musl` binary via `zig cc` (no cloud CI, no Docker).
+`x86_64-unknown-linux-musl` binary via `zig cc` (no Docker). Runtime execution on x86-64 Linux
+is verified on GitHub Actions `ubuntu-latest` via `.github/workflows/linux-verify.yml`, which
+runs the prebuilt release binary without installing Blood/Zig or compiling in CI (run
+52866886525, 2026-12-31: selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7
+byte-exact round-trips).
 
 ## Quick start
 
@@ -494,15 +519,21 @@ Parquet+zstd) are documented with exact commands in
   had 27,445 corrupt cases / 34 accepted_invalid); legacy conformance re-run 49/49 on
   `1378263d…`. Wave 5F lab-readiness: 2 GiB streaming round-trips for FASTQ/BAM/VCF/signal all
   SHA-256 match with no temp files (see [docs/PLATFORM.md](docs/PLATFORM.md) §21). Current build
-  (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + Blood v0.0.28 upgrade):
-  `build/ontzip` 11,333,923 B (sha256 `8494d77e…`); `build/ontzip-linux` 11,699,040 B static
-  x86-64 ELF (sha256 `65082148…`); `blood check` ok, `blood lint` 0 findings (1 advice),
-  `blood test --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34
-  current), `make linux` ok; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would
-  change; encoder outputs byte-identical to the v0.0.26 build of the same tree (28/28 A/B
-  fixture/codec cases + ONTC tiny archive + corpus encodes); conformance 125/125 entries and
-  red-team 0 serious remain fresh on the Wave 6 H2d build `1378263d…` (not re-run for Wave 7C
-  or the v0.0.28 upgrade). Previous build (Blood v0.0.26, 2026-12-30, Wave 7C on `13f6794` =
+  (Wave 8R readiness on main `6379e87`, 2026-12-30): `build/ontzip` 11,333,923 B (sha256
+  `8494d77e…`); `build/ontzip-linux` 11,700,128 B static x86-64 ELF (sha256 `b2883590…`);
+  `blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` 276/276,
+  `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; Linux
+  runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31): asset
+  sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact
+  round-trips (signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam); Apache-2.0 LICENSE +
+  docs/THIRD_PARTY_LICENSES.md; encoder outputs unchanged (macOS `build/ontzip` byte-identical;
+  28/28 A/B fixture/codec cases + ONTC tiny archive + corpus encodes byte-identical to the
+  v0.0.26 build of the same tree); conformance 125/125 entries and red-team 0 serious remain
+  fresh on the Wave 6 H2d build `1378263d…` (not re-run for Wave 7C, v0.0.28, or Wave 8R).
+  Previous build (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac`): `build/ontzip`
+  11,333,923 B (sha256 `8494d77e…`), `build/ontzip-linux` 11,699,040 B (sha256 `65082148…`,
+  superseded after x86-64 scalar fixes). Previous build (Blood v0.0.26, 2026-12-30, Wave 7C
+  on `13f6794` =
   Wave 6 + Wave 7A + Wave 7C): `build/ontzip` 11,583,107 B (sha256 `3eba740b…`);
   `build/ontzip-linux` 11,681,008 B static x86-64 ELF (sha256 `d3791f60…`); `blood check` ok,
   `blood lint` 0 findings (1 advice), `blood test --timeout 120` 276/276, `selftest` 34/34,
@@ -729,7 +760,11 @@ re-verified all four byte-identical and ran plasmid v3 at 2.98 / 2.96 MB/s 8T-eq
   `tools/legacy_conformance.py` and `tests/legacy_compat_tests.blood`. FQZ6 archives embed
   their model; the old external FQZ6 model files were not restored and are not needed.
 - **Platforms:** the static Linux binary builds locally via `zig cc`; runtime execution on
-  x86-64 Linux is not verified in this repository's environment (no qemu/Docker). No cloud CI.
+  x86-64 Linux is verified on GitHub Actions `ubuntu-latest` via the single workflow
+  `.github/workflows/linux-verify.yml` (run 52866886525, 2026-12-31: asset sha256 verified,
+  selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact round-trips). The
+  workflow only downloads and runs the prebuilt release binary; it does not install Blood/Zig
+  or compile in CI. No local qemu/Docker.
 - **License:** ONTZ's own source code is licensed under the **Apache License, Version 2.0**
   ([`LICENSE`](LICENSE), Copyright 2026 Timmy Thomas). Vendored third-party components under
   `third_party/` (htscodecs, libdeflate, LZMA SDK, zlib, zstd 1.4.5/1.4.8/1.5.0/1.5.7) and

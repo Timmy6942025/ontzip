@@ -958,9 +958,12 @@ build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read` UUID 
 
 Open items / notes:
 
-1. **Runtime on x86-64 Linux unverified**: `build/ontzip-linux` is a valid static ELF x86-64
-   (3,661,264 B, sha256 `494792f8…`, BLOOD_CPU=x86-64-v3) but no `qemu-x86_64`/Docker
-   locally to execute it.
+1. **Runtime on x86-64 Linux verified via GitHub Actions (Wave 8R)**: `build/ontzip-linux` is a
+   valid static ELF x86-64 binary (Wave 8R build 11,700,128 B, sha256 `b2883590…`,
+   BLOOD_CPU=x86-64-v3); run 52866886525 (2026-12-31) on `ubuntu-latest` passed `selftest`
+   34/34, `corpus selftest` OK, legacy conformance 49/49, and 7 byte-exact round-trips. (Local
+   `qemu-x86_64`/Docker are unavailable on the macOS host; the earlier Wave 3 build
+   3,661,264 B `494792f8…` was never executed locally.)
 2. **FQZ4 for blocks ≥ 16 MiB, FQZ1 default at 8 MiB**: FQZ4 v1 (cm) won at 16/32/64 MiB
    (83,059,897 / 82,764,716 / 82,311,743 B) but runs at 3.3–4.0 MB/s with 1.29–1.44 GB RSS and
    is historical/decode-only; current FQZ4 v2 64M is 85,626,905 B and FQZ10 is 76,417,107 B

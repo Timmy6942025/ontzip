@@ -19,7 +19,10 @@ re-run and provenance folded in 2026-12-28 (§6 final-build headline results, §
 §7 W6C row, §8 Wave 6C verification); Wave 7A ONTC joint FASTQ+BAM recipe folded in 2026-12-30
 (§4 Wave 7A results, §5 ONTC `bam-fastq` recipe, §7 W7A row, §8 Wave 7A verification, §9
 correction 99); Wave 7C ONTC cross-member CRAM recipe folded in 2026-12-30 (§4 Wave 7C results,
-§5 ONTC `cram-recipe` recipe, §6 W7C row, §8 Wave 7C verification, §9 correction 100). Every
+§5 ONTC `cram-recipe` recipe, §6 W7C row, §8 Wave 7C verification, §9 correction 100); Wave 8R
+readiness folded in 2026-12-30 (Apache-2.0 LICENSE + third-party licenses, README daily-driver
+vs cold-archive matrix, x86-64 Linux runtime verified on GitHub Actions run 52866886525;
+§2 current build, §8 Wave 8R). Every
 claim here is reproducible with a command in this repo. Final
 leaderboard: [BENCHMARKS.md](BENCHMARKS.md); full experiment record:
 [EXPERIMENTS.md](EXPERIMENTS.md); implementation reference: [ARCHITECTURE.md](ARCHITECTURE.md);
@@ -40,7 +43,11 @@ throughput:
   streaming container path (STORE/delta/signal fast; codec-specific peak RSS is higher, see §4),
   parallel block encode/decode.
 - **Portability:** native macOS arm64 build + local `make linux` cross-compile to a static
-  `x86_64-unknown-linux-musl` binary via `zig cc` (no cloud CI, no Docker).
+  `x86_64-unknown-linux-musl` binary via `zig cc` (no Docker). x86-64 Linux runtime is
+  verified on GitHub Actions `ubuntu-latest` via `.github/workflows/linux-verify.yml`, which
+  runs the prebuilt release binary without installing Blood/Zig or compiling in CI (run
+  52866886525, 2026-12-31: selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7
+  byte-exact round-trips).
 
 **Outcome (honest accounting).** The original ≥ 20–40% signal and ≥ 30–50% FASTQ size targets are
 **not met** on the signal side and are **partly met** on FASTQ. Signal's causal floor is
@@ -76,7 +83,20 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
 - Zig: `0.17.1` at `~/.local/bin/zig` (for `make linux`).
 - Python analysis venv: `~/.local/ontzip-venv/bin/python` (pod5 0.3.49, numpy, zstandard).
 - Project root: `~/ontzip` (git repo, author Timmy6942025 only).
-- **Current build (Blood v0.0.28, 2026-12-30, base main `ec03fac` + Blood v0.0.28 upgrade):**
+- **Current build (Wave 8R readiness, 2026-12-30, main `6379e87`, Blood v0.0.28):** `build/ontzip`
+  **11,333,923 B**, sha256
+  `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`; `build/ontzip-linux`
+  **11,700,128 B** static x86-64 ELF, sha256
+  `b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`. `blood check` ok,
+  `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **276/276**,
+  `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make linux` ok; x86-64
+  Linux runtime verified on GitHub Actions `ubuntu-latest` via `.github/workflows/linux-verify.yml`
+  (run 52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK,
+  legacy conformance 49/49, 7 byte-exact round-trips); the first Linux run (52817184646) failed
+  8/49 legacy fixtures before the x86-64 scalar-path fixes in `6379e87`; encoder outputs
+  unchanged (macOS `build/ontzip` byte-identical; 28/28 A/B fixture/codec cases + ONTC tiny
+  archive + corpus encodes byte-identical to the v0.0.26 build of the same tree).
+- **Previous build (Blood v0.0.28, 2026-12-30, base main `ec03fac` + Blood v0.0.28 upgrade):**
   `build/ontzip` **11,333,923 B**, sha256
   `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`; `build/ontzip-linux`
   **11,699,040 B** static x86-64 ELF, sha256
@@ -686,7 +706,9 @@ inflight when the header block size is large:
   batch; `pooled_comp`/`pooled_out` are reused across batches. `src/ffi/pod5_reader.c` adds the
   16-sample NEON VBZ loop and thread-local `ZSTD_CCtx` reuse for the current path. A portable
   scalar fallback in `scm_kernel.c` implements the same v2/v3/v3s semantics for non-aarch64
-  targets, so the static x86-64 Linux build compiles and decodes correctly.
+  targets, so the static x86-64 Linux build compiles and decodes correctly (x86-64 runtime
+  verified via GitHub Actions run 52866886525, 2026-12-31, after the Wave 8R scalar-path
+  fixes: legacy conformance 49/49).
 
 | Interleaved A/B/C (3 reps, load ~8–22; user s median, instructions/cycles median, peak RSS) | root (v3) | pre-v3 | v3 prototype | root vs pre-v3 |
 |---|---:|---:|---:|---:|
@@ -1087,8 +1109,9 @@ slice, full-corpus and concurrent-workload numbers.
   `--codec signal-sf`. Decoders accept SF01 v1/v2, SFMD v1/v2/v3, model codecs 0/1/2, and P5SG
   v1/v2; the experimental v3 prototype's 12-byte SFMD v2 header is not accepted (root v2 used a
   24-byte SFMD v2 header). The vendored LZMA_Alone model codec is deterministic on macOS arm64
-  and compiles clean for x86_64-linux-musl, but Linux runtime is unverified locally (Rosetta
-  hangs; Docker unavailable).
+  and compiles clean for x86_64-linux-musl; x86-64 Linux runtime is verified via GitHub
+  Actions `ubuntu-latest` (run 52866886525, 2026-12-31: legacy conformance 49/49 including
+  `sf2`/`sf3`; local Rosetta hangs and Docker is unavailable on the macOS host).
 - Tests: `tests/sf_tests.blood` (5 tests: codec mapping + model selftest; ONTR CLI round-trip
   with model, block-level decode, info plain/JSON, multi-block, lr/decay/bias, v3 adapter,
   adapter flag range validation, model-missing exit 2, bad model exit 1, info --deep exit 2,
@@ -2304,6 +2327,19 @@ experiment (v1 historical); current 64M CLI FQZ4 v2 is 85,626,905 B; conformance
 | W2H2b-FINAL | benchmarks/docs | Wave 2H2b final-build benchmark re-run and docs reconciliation (`2112a80`) | final build 10,143,027 B `0cbad2c8…`; selftest 34/34, legacy conformance 48/48; headline benchmarks re-run on final build (see §6 and BENCHMARKS.md#final-build-provenance); docs reconciled (BENCHMARKS, SPEC, EXPERIMENTS, README, USAGE, PLATFORM, COMPATIBILITY, docs/benchmarks/*) | complete |
 
 ## 8. Verification plan (final gates)
+
+- **Wave 8R readiness (2026-12-30, main `6379e87`):** `blood check` ok; `blood lint` 0
+  findings (1 pre-existing advice); `blood test --timeout 120` **276/276**; `blood build -o
+  build/ontzip` ok (`build/ontzip` 11,333,923 B sha256 `8494d77e…`, unchanged); `./build/ontzip
+  selftest` 34/34; legacy conformance 49/49; `make linux` ok (`build/ontzip-linux` 11,700,128 B
+  sha256 `b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`). x86-64 Linux
+  runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31): asset
+  sha256 verified, `selftest` 34/34, `corpus selftest` OK, legacy conformance 49/49, 7
+  byte-exact round-trips. First run (52817184646) failed 8/49 legacy fixtures (`scm2`, `scm3`,
+  `pod5_scm3`, `sf2`, `sf2_pod5`, `sf2_pod5_v1`, `sf3`, `sf3_pod5`), exposing scalar-path bugs
+  in `src/ffi/scm_kernel.c` (duplicate lane indices) and `src/ffi/sf_codec.c` (`mlp_probs`
+  reset and summation order), fixed in `6379e87`. Full conformance matrix and red-team suites
+  were not re-run for Wave 8R (latest remain Wave 6 H2d on `1378263d…`).
 
 - **Wave 1 gates (2026-12-26, historical build `2da1d505…`):** `blood check` ok; `blood lint`
   0 findings; `blood test` **129/129**; `blood build` ok; `./build/ontzip selftest` **9/9**;

@@ -10,7 +10,7 @@ listed below.
 This inventory covers the code actually compiled or linked into `build/ontzip`
 (macOS arm64) and `build/ontzip-linux` (static `x86_64-unknown-linux-musl`), as configured
 by [`package.blood`](../package.blood) (`ffi.common.c_sources`) and
-[`tools/build_linux.sh`](../tools/build_linux.sh), as of 2026-12-30 (main `428fc7e` +
+[`tools/build_linux.sh`](../tools/build_linux.sh), as of 2026-12-30 (main `6379e87`,
 Wave 8R).
 
 ## Vendored components

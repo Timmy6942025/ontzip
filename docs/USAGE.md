@@ -12,14 +12,20 @@ signal at 8T-equivalent), and Wave 5B BAMZ v4 SME/batch speed (byte-identical; t
 2.18 MB/s enc / 0.88 MB/s dec at load ~19, 2.76 / 1.08 MB/s on the quiet rebased build),
 Wave 6A FQZ10 (SMix2 sequence + LZMA model section, same FQZ9 v1/v2 magic; gm 76,417,107 B,
 zymo 155,009,073 B, 16S 270,169,721 B; see `experiments/fqz10/RESULTS.md`);
-current final build (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac` + Blood v0.0.28
-upgrade): `build/ontzip` 11,333,923 B, sha256 `8494d77e…`; `make linux` 11,699,040 B, sha256
-`65082148…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test
+current final build (Wave 8R readiness on main `6379e87`, 2026-12-30, Blood v0.0.28):
+`build/ontzip` 11,333,923 B, sha256 `8494d77e…`; `make linux` 11,700,128 B, sha256
+`b2883590…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test
 --timeout 120` 276/276, `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current);
-`blood pkg update` moved the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28
---from 0.0.26` reports 0 files would change; encoder outputs byte-identical to the v0.0.26
-build of the same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive 150,231 B
-`1a6d72ea…` + corpus encodes). Previous build (Blood v0.0.26, 2026-12-30, main `13f6794` +
+x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31:
+asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7
+byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures before the x86-64
+scalar-path fixes in `6379e87`); encoder outputs byte-identical to the v0.0.26 build of the
+same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive 150,231 B `1a6d72ea…` +
+corpus encodes). Previous build (Blood v0.0.28 upgrade, 2026-12-30, base main `ec03fac`):
+`build/ontzip` 11,333,923 B, sha256 `8494d77e…`; `make linux` 11,699,040 B, sha256
+`65082148…` (superseded after x86-64 scalar fixes); `blood pkg update` moved the `verify` pin
+to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from 0.0.26` reports 0 files would change.
+Previous build (Blood v0.0.26, 2026-12-30, main `13f6794` +
 Wave 7C ONTC cross-member CRAM recipe `CRR1`; measured on Blood v0.0.26): `build/ontzip`
 11,583,107 B, sha256 `3eba740b…`; `make linux` 11,681,008 B, sha256 `d3791f60…`; `blood check`
 ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` 276/276, `selftest` 34/34,
@@ -1110,10 +1116,12 @@ file build/ontzip-linux                   # ELF 64-bit LSB executable, x86-64, s
 vendored zstd 1.5.0/1.4.5/1.4.8 compression sides (`third_party/zstd-1.5.0/`,
 `third_party/zstd-1.4.5/`, `third_party/zstd-1.4.8/`, symbol-prefixed `zstd150_`/`zstd145_`/
 `zstd148_`) for POD5 legacy VBZ, plus vendored zlib 1.2.12 and libdeflate: `build/ontzip-linux`
-is **11,699,040 B**, static x86-64 ELF stripped, sha256
-`65082148ce386926b2794580d45818597cfa35685e01b8872a1f2e32ef7054be` (Blood v0.0.28, base main
-`ec03fac` + Blood v0.0.28 upgrade, 2026-12-30; 177 LLVM IR shards + 52 native C sources);
-the previous Blood v0.0.26 Wave 7C build on `13f6794` was 11,681,008 B `d3791f60…`; the Wave
+is **11,700,128 B**, static x86-64 ELF stripped, sha256
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457` (Wave 8R on main
+`6379e87`, Blood v0.0.28, 2026-12-30; 177 LLVM IR shards + 52 native C sources);
+the previous Blood v0.0.28 upgrade build on base main `ec03fac` was 11,699,040 B
+`65082148…` (superseded after x86-64 scalar fixes); the Blood v0.0.26 Wave 7C build on
+`13f6794` was 11,681,008 B `d3791f60…`; the Wave
 6 H2d build on `f4d7613` was 11,572,696 B `019cbbab…`; the previous Blood v0.0.26 upgrade
 build on `88c67fb` was 11,528,344 B `a0bd169e…`. Historical Wave
 5 builds: 10,284,304 B `d7f5c97c5e2e49f959a5b26ae25081ccf23014bf210789ccd850eb6febae8ccc`
@@ -1131,7 +1139,12 @@ headers are renamed `zstd150.h` / `zstd150_errors.h` and `src/ffi/zstd_ffi.c` in
 `vbz_compress_legacy_le_into`, `vbz_zstd150_compress`, `scm3_decode_group8_state_v3_c`, and
 `scm3_decode_group8_state_v3s_c`; the portable scalar fallback in `scm_kernel.c` covers
 non-aarch64 targets. See [CROSSCOMPILE.md](CROSSCOMPILE.md) for the recipe. Runtime execution
-on x86-64 Linux is still unverified locally (no `qemu-x86_64`/Docker).
+on x86-64 Linux is verified on GitHub Actions `ubuntu-latest` via
+`.github/workflows/linux-verify.yml` (run 52866886525, 2026-12-31: asset sha256 verified,
+selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact round-trips); local
+`qemu-x86_64`/Docker are unavailable on the macOS host. Current Wave 8R Linux binary on main
+`6379e87`: `build/ontzip-linux` 11,700,128 B static x86-64 ELF sha256
+`b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457`.
 
 ## Troubleshooting
 
