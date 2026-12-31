@@ -4280,9 +4280,9 @@ Base `origin/main` `8090544` (Wave 8C BAMZ v6 + Wave 8D ONTC v2 + Wave 8A FST2 +
 
 ## Wave 8B — SF ordered streaming RSS + SME batch-16 SMOPA decode experiment (2026-12-31)
 
-Base `origin/main` `8090544` (rebased from `428fc7e`; the only upstream SF change in
-`428fc7e..8090544` is the x86-64 scalar softmax path in `src/ffi/sf_codec.c`; arm64 NEON is
-unchanged), Blood 0.0.28. Two independent pieces:
+Base `origin/main` `c9374e2` (Wave 8E/8F on `8090544`; rebased from `428fc7e`; the only
+upstream SF change in `428fc7e..c9374e2` is the x86-64 scalar softmax path in
+`src/ffi/sf_codec.c`; arm64 NEON is unchanged), Blood 0.0.28. Two independent pieces:
 
 **1. Ordered streaming SF POD5 decode/encode (integrated, own commit).**
 `src/ffi/sf_api_impl.c` replaces the old whole-container/whole-corpus POD5 paths with a
@@ -4324,7 +4324,9 @@ container 498,773,529 B SHA-256
   592,789,504 B / peak footprint 577,651,720 B (load 49.75->9.32), decoded SHA
   `342d303b...`; full plasmid v3 encode 666.91 s real / 3955.18 s user / 23.49 s sys /
   47.8020e12 instructions / 13.7022e12 cycles / maxrss 1,186,725,888 B / peak footprint
-  559,646,184 B (load 9.32->4.85), container SHA `8146a4c7...` identical.
+  559,646,184 B (load 9.32->4.85), container SHA `8146a4c7...` identical. Final landing
+  rebase `c9374e2` leaves the SF C sources unchanged from `8090544`; its build re-checked
+  all 5 tiny fixtures (container-identical) and ss_128 decode SHA `b647f6ca...`.
 
 **2. SME batch-16 SMOPA SF v3 decode experiment — negative, not integrated.**
 Full prototype, bit-exactness, microbenchmarks and per-phase numbers are in
@@ -4367,13 +4369,13 @@ adapter fullW 1.33 MB/read (16 lanes/thread = 21 MB > 16 MB P-core L2).
   post work is sequential per lane. Root `src/ffi/sf_codec.c` was left unchanged (NEON
   path), so there is no non-SME regression; SME code remains only in `experiments/sme-sf/`.
 
-**Tests and gates (rebased tree).** `blood check` ok; `blood lint` 0 findings (1 advice
-`swappable_str_params` on `cram.recipe_rebuild_file`, exit 0); `blood test --timeout 120`
-**288/288** (with hardlink corpora workaround); `blood build -o build/ontzip` ->
+**Tests and gates (final rebase `c9374e2`).** `blood check` ok; `blood lint` 0 findings (1
+advice `swappable_str_params` on `cram.recipe_rebuild_file`, exit 0); `blood test --timeout
+120` **298/298** (with hardlink corpora workaround); `blood build -o build/ontzip` ->
 11,416,723 B sha256
-`976d2f6bbc3e90aa69f82246635720307692a195f67401cb8a794edc2fcc643c`; `./build/ontzip
+`e81050764ddfb951168006234e53aec4f6cb437753a25259a51ff1389492effa`; `./build/ontzip
 selftest` **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50**
 (16 legacy, 34 current; refreshed `docs/conformance/legacy_fixtures.{json,md}`); `make
-linux` -> `build/ontzip-linux` 11,779,232 B static x86-64 ELF sha256
-`3acce6ff4dca2d1a11b96af2bbc607a710bf86a2ca61b12301958da0f2360bcd` (runtime on x86-64
+linux` -> `build/ontzip-linux` 11,783,264 B static x86-64 ELF sha256
+`500eb841fcebcfa1ac6c04a1464f88c56af9a835d5a10583461e1b1b806a5023` (runtime on x86-64
 Linux unverified locally); `du -sh` workspace 6.0 GB (<=23 GB budget).
