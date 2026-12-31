@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ontzip"
+version = "0.1.0"
+description = "Pure-stdlib Python wrapper for the ontzip Oxford Nanopore compression CLI"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+authors = [{ name = "Timmy6942025" }]
+keywords = ["ontzip", "nanopore", "compression", "ont", "bioinformatics"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = []
+
+[tool.setuptools]
+packages = ["ontzip"]
+
+[tool.setuptools.package-data]
+ontzip = ["py.typed"]

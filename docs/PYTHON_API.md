@@ -1,0 +1,269 @@
+# ONTZ Python API
+
+The `ontzip` Python package is a small, pure-standard-library wrapper around
+the compiled `ontzip` command-line executable. It lets Python code (labs,
+pipelines, notebooks) encode, decode, verify, inspect, and randomly access
+ONTZ containers without hand-writing subprocess calls. It has no third-party
+dependencies and requires Python 3.9+.
+
+The wrapper is a subprocess client: it does not load a shared library and
+does not reimplement any codec. See the Wave 9D section of
+[ARCHITECTURE.md](ARCHITECTURE.md) for the shared-library feasibility findings
+and what a C ABI (`libontzip`) would require later.
+
+## Install from source
+
+Build the CLI first (from the repository root):
+
+```sh
+export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
+blood build -o build/ontzip        # or: make build
+pip install ./python               # installs the pure-Python package `ontzip`
+```
+
+`pip install ./python` builds a pure-Python wheel (`ontzip-0.1.0-py3-none-any.whl`)
+with setuptools. If the machine is offline, add `--no-build-isolation` (needs
+setuptools installed) or skip installation and run with `PYTHONPATH=python`.
+
+You can also install editable with `pip install -e ./python` or run directly
+from the checkout with `PYTHONPATH=python`.
+
+### Binary discovery
+
+Every call needs the `ontzip` executable. `find_binary()` resolves it in this
+order:
+
+1. `ONTZIP_BIN` environment variable, if set. When set it must point to an
+   executable file; there is no silent fallback.
+2. `ontzip` on `PATH` (`shutil.which("ontzip")`).
+3. `build/ontzip` in the repository checkout that contains the package
+   (`python/ontzip/_cli.py` -> repository root). This only applies when the
+   package is imported from the source tree (including editable installs);
+   a wheel installed into `site-packages` needs `ONTZIP_BIN` or `ontzip` on
+   `PATH`.
+
+If none is found, `OntzipNotFoundError` (a subclass of `OntzipError`) is
+raised. To pin a specific binary, pass it explicitly to the `Ontzip` class or
+set `ONTZIP_BIN`:
+
+```sh
+export ONTZIP_BIN=/path/to/ontzip
+```
+
+## Quick start
+
+```python
+import ontzip
+
+# Encode with the CLI's codec/thread/block-size options.
+result = ontzip.encode(
+    "reads.fastq", "reads.fastq.ontz",
+    codec="fastq", threads=4, block_size="8M",
+)
+print(result.bytes_in, result.bytes_out, result.ratio, result.seconds)
+
+# Verify every block (checksum failure returns VerifyResult(ok=False)).
+report = ontzip.verify("reads.fastq.ontz")
+assert report.ok, report.first_error
+
+# Inspect container metadata as a dict (ontzip.info.v1).
+meta = ontzip.info("reads.fastq.ontz")
+print(meta["container"]["codec"], meta["block_count"], meta["raw_bytes"])
+
+# Decode to a file (returns the output path) or to bytes (streams stdout).
+out_path = ontzip.decode("reads.fastq.ontz", "reads.out.fastq")
+raw = ontzip.decode("reads.fastq.ontz")
+
+# Random access with a sidecar record index.
+index = ontzip.index_build("reads.fastq.ontz", "reads.fastq.oidx")
+record0 = ontzip.get_record("reads.fastq.ontz", 0, index="reads.fastq.oidx")
+block0 = ontzip.get_block("reads.fastq.ontz", 0)
+
+# Reference-guided codecs pass ref=; model-based codecs pass model=.
+ontzip.encode("sample.bam", "sample.bam.ontz", codec="bam", ref="ref.fa")
+ontzip.decode("sample.bam.ontz", "sample.dec.bam", ref="ref.fa")
+
+# Region access needs a region index (e.g. VCF containers built with --index).
+ontzip.encode("small.vcf", "small.vcf.ontz", codec="vcf", extra_args=("--index",))
+region = ontzip.get_region("small.vcf.ontz", "chr1", 0, 1000)
+
+# Raw escape hatch for any other CLI command.
+proc = ontzip.run("codecs", "--json")
+print(proc.stdout.decode())
+```
+
+### Reusing one binary: the `Ontzip` class
+
+Module-level functions resolve the binary on every call. `Ontzip` binds a
+binary path (and an optional default timeout) once:
+
+```python
+import ontzip
+
+client = ontzip.Ontzip("/opt/ontzip/bin/ontzip", timeout=600)
+client.encode("in.ontr", "out.ontz", codec="signal-fst2", threads=8)
+assert client.verify("out.ontz").ok
+raw = client.decode("out.ontz")
+```
+
+Passing a non-existent or non-executable path to `Ontzip(...)` raises
+`OntzipNotFoundError` immediately.
+
+### Stdin/stdout
+
+`decode(input, output=None)` (or `output="-"`) streams the decoded bytes to
+stdout and returns them as `bytes`. `encode(input, output)` accepts `"-"` for
+either side, matching the CLI: `input="-"` reads the current process's stdin,
+and `output="-"` streams the container to the current process's stdout while
+the JSON report is captured from stderr. To feed stdin bytes or capture a
+container stream in Python, use `run(..., input=...)`:
+
+```python
+raw = open("reads.fastq", "rb").read()
+proc = ontzip.run("enc", "--codec", "fastq", "--json", "-", "reads.ontz", input=raw)
+print(proc.stdout.decode())  # JSON report
+
+proc = ontzip.run("enc", "--codec", "fastq", "reads.fastq", "-")
+container_bytes = proc.stdout  # JSON report is on proc.stderr
+```
+
+## API reference
+
+All paths accept `str`, `bytes`, or any `os.PathLike` (converted with
+`os.fspath` / `os.fsdecode`). Functions accept a keyword-only `timeout`
+(seconds) that kills the subprocess and raises `OntzipTimeoutError`.
+
+### Data classes
+
+- `EncodeResult(bytes_in, bytes_out, ratio, seconds, stdout)` (frozen
+  dataclass). `bytes_in` is the raw input size (`raw_bytes`), `bytes_out` the
+  container size (`comp_bytes`), `ratio = bytes_in / bytes_out` (`> 1` means
+  smaller), `seconds` is the CLI-reported encoder time (`encode_ms / 1000`,
+  excluding process startup and Python overhead), and `stdout` is the raw JSON
+  encode report text (from stderr when `output="-"`).
+- `VerifyResult(ok, blocks, blocks_ok, blocks_failed, raw_bytes, first_error="", elapsed_ms=0, stdout="")`
+  (frozen dataclass). Mirrors `ontzip verify --json`.
+
+### Functions
+
+| Function | Returns | CLI call |
+|---|---|---|
+| `encode(input, output, codec="auto", threads=None, ref=None, model=None, block_size=None, extra_args=(), *, timeout=None)` | `EncodeResult` | `enc --codec <codec> --json [--threads N] [--ref F] [--model F] [--block-size N] [extra_args...] <input> <output>` |
+| `decode(input, output=None, threads=None, ref=None, *, timeout=None)` | `bytes` if `output` is `None`/`"-"`, else output path `str` | `dec [--threads N] [--ref F] <input> [<output>]` |
+| `verify(path, ref=None, *, timeout=None)` | `VerifyResult` | `verify --json [--ref F] <path>` |
+| `info(path, json=True, *, timeout=None)` | `dict` (`ontzip.info.v1`) when `json=True`, else report text `str` | `info [--json] <path>` |
+| `index_build(container, sidecar=None, ref=None, *, timeout=None)` | parsed JSON report `dict` | `index build <container> [sidecar] [--ref F] --json` |
+| `get_record(container, ordinal, output=None, *, index=None, ref=None, timeout=None)` | `bytes` or output path `str` | `get-record <container> <ordinal> [out] [--index F] [--ref F]` |
+| `get_region(container, chrom, start, end, output=None, *, index=None, ref=None, timeout=None)` | `bytes` or output path `str` | `get-region <container> <chrom> <start> <end> [out] [--index F] [--ref F]` |
+| `get_block(container, seq, output=None, *, index=None, ref=None, timeout=None)` | `bytes` or output path `str` | `get-block <container> <seq> [out] [--index F] [--ref F]` |
+| `run(*args, timeout=None, input=None, check=True)` | `subprocess.CompletedProcess` (`stdout`/`stderr` bytes) | `<binary> <args...>` |
+| `find_binary()` | executable path `str` | discovery only |
+
+Notes:
+
+- `encode`'s `extra_args` are appended before the positional paths (for
+  example `("--verify", "--index")` or `("--profile", "max")`).
+- `block_size` accepts an `int` (bytes) or a string with `K`/`M`/`G` suffix.
+- `verify` returns `VerifyResult(ok=False, ...)` for a corrupted container
+  because the CLI emits a JSON report and exits 1; it raises `OntzipError`
+  only when there is no structured report (for example a missing file).
+- `index_build` returns the parsed `index build --json` report; `sidecar=None`
+  uses the CLI default `<container>.oidx`.
+- `get_record`/`get_region`/`get_block` return `bytes` when `output` is `None`
+  or `"-"`, otherwise write the file and return its path. `get_region`
+  requires a region index in the sidecar (for example a VCF container encoded
+  with `--index`); formats without region records fail with exit 1 and
+  `OntzipError` (`region index not available`). `get_record`/`get_region`
+  auto-detect `<container>.oidx` unless `index=` is given.
+- `run` is the raw escape hatch: arguments are converted with `os.fspath` /
+  `os.fsdecode` (or `str()` for other values), stdin can be supplied as
+  `input=` bytes or text, and `check=False` returns non-zero processes instead
+  of raising.
+
+### `Ontzip(bin_path=None, *, timeout=None)`
+
+A thin class with the same methods (`encode`, `decode`, `verify`, `info`,
+`index_build`, `get_record`, `get_region`, `get_block`, `run`) bound to one
+executable and an optional default timeout. `bin_path=None` uses
+`find_binary()`. Attributes: `bin_path` (`str`), `timeout` (`float | None`).
+Each method also accepts a per-call `timeout=` that overrides the default.
+
+### Errors
+
+- `OntzipError(RuntimeError)`: attributes `returncode` (`int | None`),
+  `stderr` (`str`), `command` (`tuple[str, ...]`). Raised when the CLI exits
+  non-zero, cannot be started, or emits an unparseable JSON report.
+- `OntzipNotFoundError(OntzipError)`: no usable executable was found or the
+  binary could not be started (`returncode` is `None`).
+- `OntzipTimeoutError(OntzipError)`: the invocation exceeded `timeout`
+  (`returncode` is `None`); the subprocess is killed.
+
+## Exit codes
+
+The wrapper maps the CLI's exit codes directly to `OntzipError.returncode`:
+
+| Code | Meaning | Wrapper behaviour |
+|---:|---|---|
+| 0 | Success | Result returned (`verify` reports `ok` from JSON) |
+| 1 | Runtime, I/O, container, or codec error | `OntzipError(returncode=1, stderr=...)`; `verify` returns `VerifyResult(ok=False)` when a JSON report is present |
+| 2 | Usage error (unknown codec, bad block size, missing operand, bad option combination) | `OntzipError(returncode=2, stderr=...)` |
+| 101 | Internal trap (bug; must never occur on malformed input) | `OntzipError(returncode=101, stderr=...)` |
+
+`OntzipError.stderr` contains the CLI's diagnostic (for example
+`ontzip: unknown codec: nope`).
+
+## Streaming and memory behaviour
+
+- **One subprocess per call.** There is no daemon or persistent worker; each
+  call spawns the `ontzip` executable. Measured on macOS arm64 (this host):
+  `ontzip codecs --json` median **3.3 ms** over 20 runs (min 2.9, max 3.7);
+  `ontzip selftest` median **121.0 ms** (min 116.6, max 129.5).
+- **File-to-file `encode` / `decode`** stream through the CLI's block pipeline
+  with bounded in-flight memory (see the memory matrix in
+  [ARCHITECTURE.md](ARCHITECTURE.md)); the Python wrapper only parses the
+  JSON report and holds no payload bytes.
+- **`decode(input)` with `output=None`** captures the entire decoded output on
+  stdout in a Python `bytes` object, so memory is proportional to the decoded
+  size. For large files, pass an output path (or stream with `run` if you need
+  a pipe).
+- **`run(..., input=...)`** buffers the supplied stdin bytes in memory; the
+  CLI reads stdin as a stream. `encode(..., output="-")` streams the container
+  directly to the current process's stdout (not captured by the wrapper).
+- **Random access helpers** return the extracted record/region/block as
+  `bytes` when no output path is given; pass `output=` to write it to disk.
+- **Timeouts** apply to the whole subprocess invocation; on expiry the child
+  is killed and `OntzipTimeoutError` is raised. There is no built-in retry.
+- **Threads** are per invocation (`threads=N`); thread pools are not shared
+  between calls.
+
+## Limitations
+
+- **CLI subprocess, not an in-process library.** No shared library
+  (`libontzip`) exists yet; every call pays process startup and JSON
+  serialization, and there is no zero-copy buffer API or shared thread pool.
+  The feasibility findings and the C ABI work required to expose `libontzip`
+  are documented in the Wave 9D section of [ARCHITECTURE.md](ARCHITECTURE.md).
+- **`info` is shallow by default** (metadata and block headers only, like the
+  CLI without `--deep`). Use `run("info", "--deep", path)` or the CLI directly
+  for deep verification/format stats.
+- **`get_region` needs a region index.** Sidecars without region records
+  (for example FASTQ or BED) fail with exit 1; use `get_record`, `get_block`,
+  or `decode`.
+- **Model/ref arguments are plain paths.** They are passed through to the
+  CLI; validation and error messages come from the CLI.
+- **Wheel installation outside the checkout** does not find `build/ontzip`
+  automatically; set `ONTZIP_BIN` or put `ontzip` on `PATH`.
+
+## Tests
+
+The test suite uses only `unittest` (stdlib) and the tiny fixtures under
+`tests/fixtures/`:
+
+```sh
+python3 -m unittest discover -s python/tests -v
+```
+
+Tests that need the binary skip cleanly (with `skipped 'ontzip binary not
+found'`) when no executable is available; discovery/error-type tests still
+run. Against the Wave 8 H2f build (`build/ontzip` 11,416,851 B sha256
+`fd59bc10…`), all 16 tests pass in ~0.6 s.

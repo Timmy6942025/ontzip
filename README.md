@@ -418,6 +418,28 @@ the built-in gm model or `--model <model.bin>` (decode needs no model file; `--t
 record/range access); `table` rejects `--threads`, `--ref`, and unknown `--mode` values
 (including `sam`).
 
+## Python API
+
+A pure-standard-library Python package under [`python/`](python/) wraps the built binary for
+labs and pipelines that call ONTZ from Python (`pip install ./python`; no third-party
+dependencies, Python 3.9+). It provides typed `encode`, `decode`, `verify`, `info`,
+`index_build`, `get_record`, `get_region`, `get_block`, a raw `run(*args)` escape hatch, an
+`Ontzip(bin_path)` class, and `OntzipError` mapping CLI exit codes 0/1/2.
+
+```python
+import ontzip
+
+result = ontzip.encode("reads.fastq", "reads.fastq.ontz", codec="fastq", threads=4)
+assert ontzip.verify("reads.fastq.ontz").ok
+raw = ontzip.decode("reads.fastq.ontz")      # bytes; or pass an output path
+meta = ontzip.info("reads.fastq.ontz")       # ontzip.info.v1 dict
+```
+
+Binary discovery checks `ONTZIP_BIN`, then `ontzip` on `PATH`, then `build/ontzip`. Tests:
+`python3 -m unittest discover -s python/tests -v` (skip cleanly without a binary). Full
+reference, exit codes, streaming/memory behaviour, limitations, and the shared-library
+feasibility findings: [docs/PYTHON_API.md](docs/PYTHON_API.md).
+
 ## Architecture
 
 ONTZ is a block-oriented container around pluggable codecs. Blocks are independent, so encode
@@ -505,6 +527,7 @@ src/                  Blood sources: container, streaming pipeline, CLI, codecs
                       vbz_wrap145.c, vbz_wrap148.c, zstd145_lib.c, zstd148_lib.c, corpus_ffi.c)
                       + src/cram C sources
 models/               FQZ9 int8 model files (gm_fast2_dim2n_h192_all.bin default, zymo_fast2_dim2n_h192_all.bin, 16s_fast2x2_h192_all.bin)
+python/               pure-stdlib Python wrapper package (ontzip), tests, pyproject.toml, README
 tests/                unit, property, model, fuzz, container, codec edge cases
 tools/                bench harness, conformance runner, corpus tools, build_linux.sh
 experiments/<name>/   isolated prototype packages (own package.blood), never loaded by root
@@ -538,6 +561,8 @@ third_party/libdeflate/ vendored libdeflate 1.27 (deflate_compress.c + utils.c) 
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) — exhaustive hypothesis ledger, including rejected
   ideas and exact commands.
 - [docs/USAGE.md](docs/USAGE.md) — CLI reference, examples, troubleshooting.
+- [docs/PYTHON_API.md](docs/PYTHON_API.md) — Python package (`ontzip`): install, usage, API
+  reference, exit codes, streaming/memory behaviour, limitations, shared-library feasibility.
 - [docs/PLATFORM.md](docs/PLATFORM.md) — platform layer: profiles, registry, info JSON,
   random access/index, recovery, verify, interop, audit coverage.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — ONTZ v1 payload magic/version audit, legacy

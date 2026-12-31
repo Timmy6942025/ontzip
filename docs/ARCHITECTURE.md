@@ -2103,3 +2103,39 @@ Base `origin/main` `8090544` (Wave 8C BAMZ v6 + Wave 8D ONTC v2 + Wave 8A FST2 +
 `src/corpus/archive.blood` now bounds-checks every ONTC v1/v2 metadata length and count field before allocation/indexing (`meta_need`, `take_u16/u32/u64/take_str/take_hash32`, hardened 5-byte/35-bit `take_varint`, header `meta_off`/`meta_comp_len`/`meta_raw_len` caps and overflow guards, version-specific chunk-id count/varint/range checks, ref member index/contig ranges, v1/v2 chunk-table and block-table lengths, block entry validation, member chunk-sum/content-size checks); `src/corpus/extract.blood`, `src/corpus/util.blood`, and `src/corpus/fastq_bam.blood` add bounds checks for recipe/range paths (gzip/BGZF/FASTA/BFQ/ONTZ+BGZF/BAM-FASTQ), incremental `read_exact_at`, and capped preallocations. Crafted OOB metadata with recomputed CRCs returns clean `CorpusError.Invalid` (CLI exit 1, e.g. `corpus: invalid: metadata truncated: recipe`) with no trap; valid archives' bytes and extraction output are unchanged (v1 fixture verify OK 2/2; 4-member v2 tiny archive 3,013 B `1bbb0bf7…` deterministic).
 
 **Tests and gates.** `tests/corpus_tests.blood` adds 4 tests (v2 tiny archive + metadata OOB; kind 6 BFQ1 recipe OOB; kind 7 CRR1/gzip/BGZF/ONTZ+BGZF range recipe OOB; legacy v1 fixture OOB) and `ontc_cram_recipe` platform probe now crafts ONTC v1/v2 metadata OOB cases (`oob=74` all clean fail). `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice in `src/cram/cram.blood:113`); `blood test --timeout 120` **292/292** (4 new ONTC regression tests); `blood build -o build/ontzip` -> **11,400,195 B** sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`; `./build/ontzip selftest` **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `efd16408…`); `make linux` -> **11,768,160 B** static x86-64 ELF sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`. Red-team suites refreshed on `efd16408…` (counts in `docs/REDTEAM_WAVE4.md` §13.9): `serious_total=0`. H2e repro script `ontc_metadata_oob_repro.py` is v1-only (pre-Wave-8D layout/zstd); it reproduced exit 101 on `c1a2d3e` and exit 1 on the fix, but cannot parse v2 LZMA metadata on `8090544` — v2-aware probe and v1 fixture tests cover both layouts. The 16-member Wave 7C archive is not present on disk (not re-verified; ONTC writer bytes unchanged).
+
+## Wave 9D — Python API and shared-library feasibility (2026-12-31)
+
+Base `origin/main` `00d814e` (Wave 8 H2f final verification; Blood v0.0.28). Adds the pure-stdlib Python package under `python/` (subprocess wrapper over the CLI) and documents the shared-library option.
+
+### Shared-library feasibility (Blood v0.0.28)
+
+**Finding:** Blood v0.0.28 can emit shared/static libraries (`blood build --emit cdylib|staticlib`, `--emit-header PATH`), but this repository does not yet define any exported C ABI, so the CLI (`ontzip.main` -> `ontzip.io.run`) is the only interface today.
+
+Evidence:
+- `blood build --help` lists `--emit exe|dylib|cdylib|staticlib|ir`, `--emit-header PATH`, and `--rt-prefix NAME`.
+- `blood guide ffi` documents `PKG --emit cdylib --emit-header out.h -o lib.so` (shared lib, hidden runtime) and `PKG --emit staticlib ... -o lib.a` (Apple arm64 slice, Linux x86-64/arm64 glibc/musl, no Android), plus `@export("f") pub fn ...` and the runtime helpers emitted in the header (`blood_thread_enter`/`leave`, `blood_last_trap_code`/`msg`, `blood_cdylib_last_trap`).
+- On this repo `blood build --emit cdylib -o /tmp/w9d-libtest/libontzip.dylib` and `--emit staticlib -o /tmp/w9d-libtest/libontzip.a` both exit 1 in ~0.15 s with `error: no @export functions found in 'ontzip.main' for --cdylib/--staticlib`; `rg '@export|@c_fn' src/ package.blood` finds nothing. `package.blood` declares only `entry: "ontzip.main"`; `src/main.blood` calls `ontzip.io.run(args)` with `pub fn run(args: [str]) -> u8`.
+- Toolchain check on a minimal package (one `@export` add and one slice-sum function, `ffi: Ffi { symbols: [...] }`): `blood build --emit cdylib --emit-header w9d.h -o libw9d.dylib` produced a 118,377 B dylib and `--emit staticlib` a 538,680 B archive; the generated header declared both functions and the five runtime helpers; a C caller linked against both the dylib and the static archive and printed `5 6`.
+
+### What a C ABI (`libontzip`) would need
+
+- A new entry module (for example `src/lib.blood`) with `@export("ontzip_...")` wrappers: non-generic, no `fails` (return error codes; out-params for sizes/errors), `needs` limited to non-`@indirect` extern services, plus `ffi: Ffi { symbols: [...] }` in `package.blood`.
+- Buffer ABI: slices cross as `(ptr, len)`; Blood `@export` has no slice returns, so outputs need caller-provided buffers or an exported allocator/free pair (`Ptr<u8>` + `mut u32` length, or a handle + `ontzip_free`). Repo rules forbid `std.Unsafe` outside `src/ffi/`, so raw pointer plumbing belongs in a thin C shim or `src/ffi/`.
+- Threading/state: no mutable globals; each call either takes caller state (`mut s: S`, flat `@repr(C)`) or a `std.hot` box behind an opaque `u64` handle; foreign threads call `blood_thread_enter`/`leave`; traps return 0 on native staticlib/cdylib (except `signal_safe`) and are reported via `blood_last_trap_code()`/`blood_last_trap_msg()` on the same thread.
+- Build/packaging: a `make lib` target running `blood build --emit cdylib --emit-header include/ontzip.h -o libontzip.dylib` (and staticlib / Linux target), plus a Python binding layer (`ctypes`/CFFI or a C extension) and ownership tests. The CLI's `ontzip.io.run(args: [str]) -> u8` is argv/string based and returns only an exit code, so the library entry would wrap lower-level in-process functions (container/stream encode/decode, info, verify, index) rather than reuse `run`.
+- Cross-platform: staticlib targets cover Apple arm64 and Linux x86-64/arm64 (glibc/musl); Windows is not listed in the Blood v0.0.28 staticlib matrix.
+
+### Why the CLI wrapper is the first step
+
+- Zero Blood changes and no new ABI: uses the already-gated binary (`build/ontzip` `fd59bc10…` / `build/ontzip-linux` `095e2801…`), its documented exit codes (0/1/2/101), JSON reports (`enc --json`, `info --json`, `verify --json`, `index build --json`), and stdin/stdout streaming.
+- Works identically with the prebuilt static Linux binary; no per-platform shared-library packaging or loader-path issues yet.
+- Keeps the CLI's streaming behaviour (bounded in-flight blocks for file-to-file encode/decode); costs are process startup (measured `codecs --json` median 3.3 ms over 20 runs; `selftest` median 121.0 ms on macOS arm64) and full-output buffering when decoding to Python `bytes`.
+- Provides a stable, tested Python API (`python/ontzip`: `encode`, `decode`, `verify`, `info`, `index_build`, `get_record`, `get_region`, `get_block`, `run`, `Ontzip`, `OntzipError`; 16 unittest tests, ~0.6 s) that can be re-backed by `libontzip` later without changing call sites.
+
+### Path to `libontzip`
+
+1. Extract the CLI-independent encode/decode/info/verify/index calls already present in `ontzip.container` / `ontzip.platform` into needs-free functions.
+2. Add `src/lib.blood` `@export` wrappers + buffer alloc/free + error-code enum; declare `ffi.symbols`; build cdylib/staticlib + header in `make lib`.
+3. Add a C/ctypes binding and A/B tests against the CLI (byte-identical containers, identical verify results, trap/error mapping).
+4. Swap the Python package's internals to load `libontzip` when present, keeping the current subprocess backend as fallback.
