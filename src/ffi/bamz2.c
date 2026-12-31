@@ -4404,6 +4404,10 @@ int64_t bamz2_container_decode(const uint8_t *in, size_t in_len,
     }
     boff[nblocks] = total_raw;
     if (pos != in_len || total_raw > out_cap) { free(pays); free(lens); free(raw_lens); free(rec_bases); free(boff); model_free(&m); return -1; }
+    if (lens[0] >= 5 && memcmp(pays[0], "BAMZ", 4) == 0 && pays[0][4] == BAMZ2_VER_V4) {
+        model_free(&m);
+        if (!model_load(&m, bamz2_model_v4_data, sizeof(bamz2_model_v4_data))) { free(pays); free(lens); free(raw_lens); free(rec_bases); free(boff); return -1; }
+    }
     BamzGlobal g; memset(&g, 0, sizeof(g));
     int have_g = 0;
     if (lens[0] >= 20 && memcmp(pays[0], "BAMZ", 4) == 0 && (pays[0][5] & PFLAG_GLOBAL)) {

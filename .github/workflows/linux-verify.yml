@@ -36,7 +36,7 @@ jobs:
           chmod +x ./ontzip-linux
           sha256sum ./ontzip-linux
           file ./ontzip-linux
-          echo "97b5583b64df34c6279f433919cc5941994415cd4a63c9f883ca2882ce19ae39  ./ontzip-linux" | sha256sum -c -
+          echo "095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e  ./ontzip-linux" | sha256sum -c -
 
       - name: Selftest
         run: ./ontzip-linux selftest
