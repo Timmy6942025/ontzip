@@ -4484,3 +4484,127 @@ Final Wave 8 verification pass on `origin/main` `caa61a3` (Wave 8A2 FST2 C decod
 - **x86-64 Linux runtime verification:** GitHub Actions `ubuntu-latest` run [52886454198](https://github.com/Timmy6942025/ontzip/actions/runs/52886454198) (2026-12-31, on `f201204`): asset sha256 `095e2801…` OK, `ELF 64-bit LSB executable, x86-64, statically linked, stripped`, selftest 34/34, corpus selftest OK, legacy conformance 50/50 (16 legacy, 34 current), round-trip OK: signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2. Pre-fix run 52885828860 failed `bamz4`; release `linux-verify-20261230` updated to the fixed asset (Revision 4 notes).
 - **Key sizes re-reproduced on `fd59bc10…`:** 16-member ONTC v2 archive **1,588,552,216 B** sha256 `41e44ef4c367e4e01fd233cacf56c720fee0c07359d7a07369632b6af9d70357` (16 members, 3 refs, 174,357 chunks, 212 blocks; unique 1,773,881,375 B, dedup 64,764,439 B, blocks_comp 1,588,018,794 B, meta_raw 1,958,086 B, meta_comp 533,326 B; create `--threads 12` 2828.46 s real / 4330.75 s user / 24.57 s sys, max RSS 2,013,151,232 B, peak footprint 3,008,253,672 B, 03:00:07Z–03:47:16Z). This is 1,495,879 B smaller than the Wave 8D archive **1,590,048,095 B** sha256 `6a539e66387a4a997f2a1896f42ceba4e0b8f3083c9b267e4e72920b682fdc19` because Wave 8C BAMZ v6 landed after Wave 8D: the same manifest's three bam2 members shrink from 92,390,658 / 41,968,443 / 30,354,470 B (v5) to 91,470,017 / 41,563,780 / 30,126,526 B (v6) = -1,553,248 B unique content (exactly the documented Wave 8D unique 1,775,434,623 B minus the final-build 1,773,881,375 B), -1,495,786 B compressed blocks and -93 B compressed metadata (174,536 → 174,357 chunks); the Wave 8D archive is not byte-reproducible on the final build because BAMZ v6 is the only bam2 writer (v5 is decode-only). Wave 7A joint archive on the ONTC v2 writer **105,824,256 B** sha256 `cfb3f536ca56727eb0e752f2663415be2d42ea792dc7ecb77aaa7f5f149dd352` (3 members, 1 ref, 83 chunks, 16 blocks; metadata raw 93,244 / comp 32,444; blocks_raw 155,914,184 / blocks_comp 105,791,716; create 363.14 s real / 726.16 s user / 5.49 s sys, max RSS 1,522,237,440 B; `corpus verify --threads 4` OK 3/3, 1651.92 s real / 3909.32 s user / 15.09 s sys, max RSS 1,426,014,208 B; Wave 7A v1 archive 107,161,847 B `aded78c0…` = -1,337,591 B, -1.248%); FST2 plasmid_subset 8M 116,636,621 B `d2f3fee0…`, signal_subset 56,578,012 B `d4712f0b…`, plasmid_556 516,167,464 B, chrom_acc_576 231,325,124 B; BAMZ v6 `bam2 --ref` tumor 91,470,017 B / normal 41,563,780 B / demo 30,126,526 B (decoded raw BAM `a1258890…` / `656f95f8…` / `cdb6ed56…`); FQZ10 76,417,107 B; VCF4 20,601,834 B; SF v3 plasmid_v3 498,773,529 B `8146a4c7…`.
 - **Docs:** all verification docs refreshed to `caa61a3` + `f201204` / `fd59bc10…` / `095e2801…` / 299/299 / legacy 50/50; discrepancy tracker updated (D1/D7/D19/D20/D26 verified on the final build).
+
+## Wave 9A — FQZ10 speed on gm24631 (2026-12-31)
+
+Goal: raise FQZ10 (`--codec fastq-nn`, FQZ9 magic/version) gm24631 4T throughput from the
+Wave 6A concurrent-load baseline (1.20 MB/s encode / 0.67 MB/s decode, host load 17-45) to
+>= 4.0 MB/s (`fqz9-speed` goal 3.52 -> 4.0), with byte-identical containers and decoded
+output, preserving FQZ5/FQZ9 legacy decode and x86-64 builds. Branch `wave9a` on
+`00d814e`, rebased onto Wave 9D/9E `735bc81`, Blood v0.0.28.
+
+**Outcome: goal reached on the final build `dd566887…`.** Full gm24631 (246,637,171 raw B,
+123,012,560 bases, 3,886 reads), 4T, `ONTZIP_SPLIT=1`:
+- encode **56.642 s = 4.354 MB/s** (load 2.87 -> 5.88; user 311.01 s, sys 0.52 s; max RSS
+  1,670,070,272 B), container **76,417,107 B** sha256
+  `30bbdffca3db96a054f73c56bf391b7d99bf7c81fa74c724a9e164e90ee3838a` = byte-identical to
+  baseline `ontzip-base` (`fd59bc10…`).
+- decode **59.969 s = 4.113 MB/s** (load 5.88 -> 7.38; user 324.72 s, sys 0.59 s; max RSS
+  1,599,045,632 B), decoded sha256
+  `417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74` = raw gm FASTQ.
+- `fqz9-speed` recorded 3.52 -> 4.11 MB/s (decode).
+- gm200 slice (15,057,575 raw B): final 3.981 s encode (3.782 MB/s, load 3.72 -> 4.30,
+  user 22.82 s, RSS 1,016,250,368 B) / 4.260 s decode (3.535 MB/s, load 4.30 -> 4.92, user
+  24.93 s, RSS 985,415,680 B); container `f85b07f2…` (5,033,608 B) and decoded `e282f9d8…`
+  identical to baseline. Earlier baseline `ontzip-base` gm200: encode 6.67-6.89 s
+  (2.19-2.26 MB/s), decode 7.24-8.01 s (1.88-2.08 MB/s). Under host load 6-10 the final
+  binary measured 5.43-6.10 s encode / 6.34-6.61 s decode (contention).
+- zymo (711,760,223 raw B): encode 181.766 s = 3.916 MB/s, container 155,009,073 B sha256
+  `547c9b03…`; decode 225.450 s = 3.157 MB/s, decoded sha `4fb5bda6…` = raw (load
+  1.55 -> 14.66 / 14.66 -> 8.39; RSS 2.605 GB enc / 2.833 GB dec).
+- 16S (1,039,248,644 raw B): encode 200.963 s = 5.171 MB/s, container 270,169,721 B sha256
+  `e2e2e5da…`; decode 211.816 s = 4.906 MB/s, decoded sha `d8ea3349…` = raw (load ~8-9;
+  RSS 3.236 GB enc / 3.605 GB dec). zymo/16S full container sizes match the documented
+  FQZ10 sizes; full byte-for-byte A/B against the baseline binary was not run for zymo/16S
+  (gm full and small split slices were compared directly). 20k-read slices with both
+  non-default models were byte-identical to baseline: zymo slice 71,086,411 B raw ->
+  sha256 `fcaf1250a87f785f472f270f5fbf93201f8c02f280b46f841f6ae241bda5f2fd`; 16S slice
+  44,730,060 B raw -> sha256 `b834259852abeb93ce95266a3ee61db47ea2955c5786e421fe1744a90bd393a5`.
+
+### Mechanism and experiments
+
+1. **C SMix2 sequence kernel (`src/ffi/smix2_kernel.c`, `smix2_tables.h`).** The Blood
+   SMix2 19-context mixer dominated sequence encode/decode. Implemented an exact scalar C
+   port (count limit 28, Laplace-1 prior, mixer shift 12, APM shift 6, 3:1 blend, 32-bit
+   range coder), with prefetching and quad 8-byte loads; tables generated from the Blood
+   formulas and stored verbatim. Wired through existing `ZstdC` service in
+   `src/fastq/nn_codec.blood`, `src/fastq/cons_smix.blood`, `src/fastq/cons_seq.blood`
+   (`smix2_encode_raw_c`, `smix2_buf_len/copy/free`, `smix2_decode_raw_c`,
+   `encode_seq_smix2_state_raw_c`, `decode_seq_smix2_state_raw_c`,
+   `decode_seq_smix2_into`); FQZ5 and legacy FQZ9 decode keep the Blood reference
+   (`*_ref`), and the new test `smix2 C kernel matches Blood reference` cross-checks encode
+   bytes, decoded syms, and N exceptions. All containers remained byte-identical.
+2. **Range decoder (`src/ffi/rc.h`).** Replaced `rc_decode_freq_20` with branchless 64-bit
+   binary lifting (optional step 128 if n > 128, then 64..1; clamped indices; 64-bit
+   multiply exact since r <= 2^44-1 and cum < 2^20). Verified bit-exact in `bench_rc.c`
+   (random symbols, match=1); pure rc 25.4 -> 21.6 ns; container sha unchanged.
+3. **`logits_to_freq` (`src/ffi/fqz9_qual.c`).** NEON vector max + vectorized `di`
+   (`vcvtq_s32_f32`, clamp 0..EXP_TABLE_N-1), then 4-way unrolled w-sum and 4-way
+   prefix-sum freq/cum with branchless kmax selection. Verified bit-exact in `bench_ltf2.c`
+   (200k random cases, 0 mismatches); ~79-90 ns vs ~115 ns; container sha unchanged.
+4. **Transposed packed weights and split pipeline (`src/ffi/fast_split.h`,
+   `src/ffi/fqz9_qual.c`).** Added 4-row-group transposed layouts for W0_qual (dqp),
+   W0_seq (dsp) and W1 (192x192) with by-element SDOT kernels `l0_qual_t_256/288/320`,
+   `l0_seq_t_*`, `l0_192_t`, `l0_qual_t_main128_*` (rows 0..127, two 64-row passes),
+   `l0_qual_t_tail64_*` (rows 128..191) and vectorized `relu_quant8_vecs`. SplitRing helper
+   is a state machine: services tail64 requests (`req`/`done` release/acquire, 256-relax
+   spin then condvar `main_waiting` wait), produces sequence entries via `seq_compute` +
+   `build_x_seq` + transposed `l0_seq_t_dispatch` bounded to `head - req_seen < 2`, skips
+   zero-length reads, signals `cond_data`; main runs main128, waits for `done`, copies 64
+   tail outputs, then `l0_192_t` + `out_rows8_192` + `logits_to_freq` + range coder. Gate
+   `split_should_use(T)` = load + 2T <= online CPUs with `ONTZIP_SPLIT=1/0` override;
+   `fast_model_init` requires dsp/dqp in {256,288,320}. Old row-major kernels retained.
+   Single-stream `bench_qual` (hardcoded threads=1, `ONTZIP_SPLIT=1`, load 3.65-4.98):
+   pre-half enc 1084.2-1084.6 ns/base, dec 1125.7-1126.7; 96/96 half enc 978.1-1014.8,
+   dec 999.9-1039.1; asymmetric 128/64 + transposed l0_seq enc 862.2-917.7, dec
+   893.9-913.7 (same-window ~12-15% faster than 96/96, ~20% faster than pre-half).
+5. **Phase diagnostic (`bench_full`, gm 123M bases, 4T, load 10.5 -> 23).** Seq encode
+   21.307 s (173.2 ns/base), qual encode 72.609 s (590.3 ns/base), qual decode 84.270 s
+   (685.1 ns/base, match=1). The scratch harness's seq decode call printed rc=4294967295
+   from an argument-order bug in the harness (not the codec); full CLI decode verified.
+
+### Rejected / negative experiments
+
+- **SME SMOPA**: host reports FEAT_SME=1, SME2=1, SVL=64 B. Streaming-only SMOPA mapping
+  verified with `__arm_streaming` + `__arm_new("za")`; 2.155 ns per 4 SMOPAs (~2.25
+  cycles/SMOPA); l0_qual 690 ns vs NEON 379 ns. Non-streaming SVE traps on this M4; NEON is
+  illegal in streaming mode; slower, not integrated.
+- **Transposed output rows**: `out_rows8_192` transposed ~111 ns vs original; kept original.
+- **Load/accumulator variants**: x2 loads and v3 8-group 2-acc gave no gain; by-element
+  SDOT same ~2.5/cycle with 8 accs (needs 16 accs); `vld1q_s8_x2` no gain.
+- **Helper spin tradeoff**: helper busy-polls `req` to keep per-base latency low; user CPU
+  rises (gm200 4T user 14.3 -> 20.1 s; full gm encode user 311.0 s, decode 324.7 s). Under
+  heavy sibling load spinning helpers contend with mains (gm200 load 6-10: 5.43-6.10 s
+  encode vs 3.98 s at load 3.7-4.3). Adaptive gate disables split under load + 2T > ncpu;
+  `ONTZIP_SPLIT=1` is only for forced split-path verification.
+- **Zero-length FASTQ reads**: the fastq-nn parser rejects them in both baseline and new
+  builds ("CodecError.Invalid { reason: fastq-nn input }"); the helper's zero-read skip is
+  defensive only.
+
+### Commands and evidence
+
+```
+export PATH="$HOME/.blood/bin:$HOME/.local/bin:$HOME/.homebrew/bin:$PATH"
+blood check; blood lint; blood test --timeout 120; blood build -o build/ontzip
+./build/ontzip selftest
+python3 tools/legacy_conformance.py --bin build/ontzip
+make linux
+ONTZIP_SPLIT=1 ./build/ontzip enc --codec fastq-nn --threads 4 gm.fastq gm_final.ontz
+shasum -a 256 gm_final.ontz   # 30bbdffc… (76,417,107 B)
+ONTZIP_SPLIT=1 ./build/ontzip dec --threads 4 gm_final.ontz gm_final.out
+shasum -a 256 gm_final.out    # 417e1b94… = raw gm
+gzip -dc corpora/wave2/zymo_gut_200k.fastq.gz | ONTZIP_SPLIT=1 ./build/ontzip enc \
+  --codec fastq-nn --model models/zymo_fast2_dim2n_h192_all.bin --threads 4 - zymo.ontz
+ONTZIP_SPLIT=1 ./build/ontzip enc --codec fastq-nn \
+  --model models/16s_fast2x2_h192_all.bin --threads 4 \
+  corpora/wave2/bact_16s_barcode05.fastq s16.ontz
+```
+
+Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test
+--timeout 120` **300/300** (299 + new SMix2 C-vs-reference test); `selftest` **34/34**;
+legacy conformance **50/50** (16 legacy, 34 current; fixtures refreshed for `dd566887…`);
+`make linux` ok. Final binaries: `build/ontzip` 11,466,707 B sha256 `dd566887…`;
+`build/ontzip-linux` 11,817,248 B sha256 `266258c0e6ec46635fd84741af50b0ac529406d7620585af3d1e4619a85d960e`. Full gm run host load 2.87 -> 5.88
+(encode) / 5.88 -> 7.38 (decode); zymo/16S ran under load 8-14.7. No quiet-window repeat
+was possible because sibling crew threads kept the host loaded; numbers are reported with
+their load and the final gm run is the authoritative goal measurement.

@@ -3330,3 +3330,135 @@ plasmid_556 (249.9 vs 208.6). FST2 encode is still slower than SFSH on POD5 (82.
 `pod5`/SCM3 on POD5). Sizes are unchanged from Wave 8A (deterministic; see the Wave 8A size
 tables and block-size sweep). Full conformance matrix and red-team suites were not re-run for
 Wave 8A2 at the time (latest were Wave 7C H2e on `8494d77e…`). Superseded by the H2f final verification on `fd59bc10…` (67 experiments / 128 entries, 0 failures; red-team 0 serious; see `docs/REDTEAM_WAVE4.md` §13.10).
+
+## Wave 9A — FQZ10 speed on gm24631 (2026-12-31)
+
+Goal: push FQZ10 (`--codec fastq-nn`, FQZ9 magic/version) gm24631 4T encode/decode toward
+>= 4.0 MB/s (`fqz9-speed` goal 3.52 -> 4.0) with byte-identical containers and decoded output.
+Branch `wave9a` on main `00d814e` (rebased onto Wave 9D/9E `735bc81`); Blood v0.0.28.
+Final build `build/ontzip` **11,466,707 B** sha256
+`dd5668874784ed156192cd3388d41a45a423f6f7a1584b8475b767591a283a5f`;
+`build/ontzip-linux` **11,817,248 B** sha256 `266258c0e6ec46635fd84741af50b0ac529406d7620585af3d1e4619a85d960e`.
+
+**Result: full gm24631 raw 246,637,171 B (123,012,560 bases, 3,886 reads), 4T,
+`ONTZIP_SPLIT=1`:**
+
+- Encode **56.642 s = 4.354 MB/s** (host load 2.87 -> 5.88; user 311.01 s, sys 0.52 s;
+  max RSS 1,670,070,272 B), container **76,417,107 B** sha256
+  `30bbdffca3db96a054f73c56bf391b7d99bf7c81fa74c724a9e164e90ee3838a` = byte-identical to
+  baseline `ontzip-base` (Wave 8 build `fd59bc10…`).
+- Decode **59.969 s = 4.113 MB/s** (host load 5.88 -> 7.38; user 324.72 s, sys 0.59 s;
+  max RSS 1,599,045,632 B), decoded sha256
+  `417e1b94156214b5cfd0c888100c3486bb639345e8aeffff40b24aeb4c760a74` = raw gm FASTQ.
+- Both encode and decode cross the 4.0 MB/s goal on the full corpus; `fqz9-speed` recorded
+  3.52 -> 4.11 MB/s (decode). Earlier FQZ10 full-corpus runs were under concurrent load
+  (17-45) and not comparable; the pre-Wave-9A gm200 slice baseline was 6.67-6.89 s encode
+  (2.19-2.26 MB/s) / 7.24-8.01 s decode (1.88-2.08 MB/s).
+- gm200 slice (15,057,575 B raw, 4T, `ONTZIP_SPLIT=1`): encode 3.981 s = 3.782 MB/s
+  (load 3.72 -> 4.30; user 22.82 s, sys 0.20 s; RSS 1,016,250,368 B), decode 4.260 s =
+  3.535 MB/s (load 4.30 -> 4.92; user 24.93 s, sys 0.13 s; RSS 985,415,680 B); container
+  **5,033,608 B** sha256 `f85b07f299d55e142e5699290fc16cfea0c931c4b239e474a50ed9dcaa41c5e6`
+  and decoded sha256
+  `e282f9d8f3784fa19342119f35cc6459c0f41d50ff476752c0541028d731b117` match baseline. Under
+  host load 6-10 the final binary measured 5.43-6.10 s encode / 6.34-6.61 s decode on gm200
+  (sibling crew workloads + helper spinning; the adaptive gate disables split when
+  load + 2T > 12, so normal runs fall back to the unsplit path under load).
+- zymo (711,760,223 B raw, model `zymo_fast2_dim2n_h192_all.bin`, 4T, `ONTZIP_SPLIT=1`):
+  encode 181.766 s = 3.916 MB/s (load 1.55 -> 14.66; user 1,206.76 s, sys 2.64 s;
+  RSS 2,605,318,144 B), container **155,009,073 B** sha256
+  `547c9b03f8fcfef49ded827487a54491d494ba343c06680e1784c3c0b8956b36` (documented FQZ10
+  size); decode 225.450 s = 3.157 MB/s (load 14.66 -> 8.39; user 1,411.50 s, sys 3.25 s;
+  RSS 2,833,154,048 B), decoded sha256
+  `4fb5bda6856852b4e374a010e70461509ef4538851c3b6bceb1c488453f8a7e2` = raw zymo FASTQ.
+- 16S (1,039,248,644 B raw, model `16s_fast2x2_h192_all.bin`, 4T, `ONTZIP_SPLIT=1`):
+  encode 200.963 s = 5.171 MB/s (load ~8-9; user 1,144.74 s, sys 1.79 s;
+  RSS 3,236,020,224 B), container **270,169,721 B** sha256
+  `e2e2e5da31bd05e7ffdd925025fe8bbe3df6500525a5714d0dea1de79d3ed654` (documented FQZ10
+  size); decode 211.816 s = 4.906 MB/s (load ~8; user 1,198.56 s, sys 1.85 s;
+  RSS 3,605,184,512 B), decoded sha256
+  `d8ea3349fd58143fa0d6f8047847685d837f7418d6124c0d1c16841558aabffd` = raw 16S FASTQ.
+  The zymo/16S runs overlapped sibling load 8-14.7, so their MB/s are not quiet-window
+  comparisons; the full gm run is the authoritative goal measurement.
+- Slice/fixture byte identity: `one.fastq` (83,768 B -> 365,794 B, sha256 `4cbed8ef…`) and
+  `three.fastq` (328,485 B -> 443,909 B, sha256 `fbae457e…`) match baseline; 20k-read
+  zymo slice (71,086,411 B raw, `zymo_fast2_dim2n_h192_all.bin`) container sha256
+  `fcaf1250a87f785f472f270f5fbf93201f8c02f280b46f841f6ae241bda5f2fd` and 20k-read 16S
+  slice (44,730,060 B raw, `16s_fast2x2_h192_all.bin`) container sha256
+  `b834259852abeb93ce95266a3ee61db47ea2955c5786e421fe1744a90bd393a5` are byte-identical
+  between baseline and final build; zero-length FASTQ reads are rejected by the fastq-nn
+  parser in both baseline and new builds (the helper's zero-read handling is defensive
+  only).
+
+### Implementation
+
+- `src/ffi/smix2_kernel.c` + `smix2_tables.h` (629 + 582 lines): bit-exact scalar C port of
+  the Blood SMix2 reference (19-context logistic mixer, count limit 28, Laplace-1 prior,
+  mixer shift 12, APM shift 6, 3:1 blend, 32-bit range coder), with prefetching and quad
+  8-byte loads; no architecture intrinsics. Wired through the existing `ZstdC` service
+  (`smix2_encode_raw_c`, `smix2_buf_len/copy/free`, `smix2_decode_raw_c`) in
+  `src/fastq/nn_codec.blood`, `src/fastq/cons_smix.blood`, `src/fastq/cons_seq.blood`;
+  legacy FQZ5/FQZ9 paths keep the Blood reference (`encode_seq_smix2_state_raw_ref` /
+  `decode_seq_smix2_state_raw_ref`); new test `smix2 C kernel matches Blood reference`
+  cross-checks bytes, decoded syms, and N exceptions.
+- `src/ffi/rc.h`: `rc_decode_freq_20` replaced with branchless 64-bit binary lifting
+  (optional step 128 when n > 128, then 64..1; clamped indices; exact 64-bit multiply;
+  verified bit-exact in `bench_rc.c`; pure rc 25.4 -> 21.6 ns).
+- `src/ffi/fqz9_qual.c` `logits_to_freq`: NEON vector max + vectorized `di`
+  (`vcvtq_s32_f32`, clamp 0..EXP_TABLE_N-1), 4-way unrolled w-sum and 4-way prefix-sum
+  freq/cum with branchless kmax selection; bit-exact in `bench_ltf2.c` (200k random cases,
+  0 mismatches; ~79-90 ns vs ~115 ns).
+- `src/ffi/fast_split.h`: packed 4-row-group transposed W0_qual/W0_seq/W1 layouts, by-element
+  SDOT kernels `l0_qual_t_{256,288,320}`, `l0_seq_t_*`, `l0_192_t`, `l0_qual_t_main128_*`
+  (rows 0..127, two 64-row passes) and `l0_qual_t_tail64_*` (rows 128..191), vectorized
+  `relu_quant8_vecs`; old row-major kernels retained.
+- `src/ffi/fqz9_qual.c` split pipeline: `SplitRing` helper state machine services tail64
+  requests (`req`/`done` release/acquire, 256-relax spin then condvar `main_waiting` wait),
+  produces sequence entries (`seq_compute` + `build_x_seq` + transposed `l0_seq_t_dispatch`)
+  bounded to `head - req_seen < 2`, skips zero-length reads, signals `cond_data` when main
+  waits; main runs main128, waits for `done`, copies 64 tail outputs, runs `l0_192_t`,
+  `out_rows8_192`, `logits_to_freq`, range coder. Gate `split_should_use(T)` =
+  `load + 2T <= online CPUs` with `ONTZIP_SPLIT=1/0` override; `fast_model_init` requires
+  dsp/dqp in {256,288,320} and sets `t_ok`.
+- Single-stream quality harness (`bench_qual.c`, hardcoded threads=1, `ONTZIP_SPLIT=1`,
+  load 3.65-4.98): pre-half build enc 1084.2-1084.6 ns/base, dec 1125.7-1126.7; 96/96 half
+  build enc 978.1-1014.8, dec 999.9-1039.1; final asymmetric 128/64 + transposed l0_seq
+  enc 862.2-917.7, dec 893.9-913.7 (same-window ~12-15% faster than 96/96, ~20% faster than
+  pre-half). Host load variance makes single-run absolute values noisy.
+- Phase diagnostic (`bench_full`, gm 123M bases, 4T, load 10.5 -> 23): seq encode 21.307 s
+  (173.2 ns/base), qual encode 72.609 s (590.3 ns/base), qual decode 84.270 s
+  (685.1 ns/base, match=1); the scratch harness's seq decode call printed rc=4294967295 due
+  to a harness argument-order bug, not a codec failure (full CLI decode verified above).
+
+### Rejected experiments
+
+- SME SMOPA path (`FEAT_SME=1`, SME2=1, SVL=64 B): streaming-only SMOPA mapping verified
+  with `__arm_streaming` + `__arm_new("za")`; 2.155 ns per 4 SMOPAs (~2.25 cycles/SMOPA),
+  l0_qual 690 ns vs NEON 379 ns; non-streaming SVE traps on this M4; NEON is illegal in
+  streaming mode; abandoned.
+- Transposed output rows (`out_rows8_192` transposed) slower (~111 ns vs original); x2 loads
+  and v3 8-group 2-acc variants gave no gain; by-element SDOT same ~2.5/cycle with 8 accs
+  (needs 16 accs); original row-major output kernel kept.
+- Helper busy-polls `req` to keep per-base latency low; user CPU rises (gm200 4T user
+  14.3 -> 20.1 s; full gm encode user 311.0 s, decode user 324.7 s); under heavy sibling
+  load spinning helpers contend with mains (gm200 load 6-10: 5.43-6.10 s encode vs 3.98 s
+  at load 3.7-4.3). Adaptive gate disables split under load + 2T > ncpu; `ONTZIP_SPLIT=1`
+  is used only for forced split-path verification.
+
+### Gates and caveats
+
+- `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice on
+  `ontzip.cram.recipe_rebuild_file`); `blood test --timeout 120` **300/300** (299 + new SMix2
+  C-vs-reference test); `./build/ontzip selftest` **34/34**; `python3
+  tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34 current;
+  `docs/conformance/legacy_fixtures.{json,md}` refreshed for `dd566887…` at
+  2026-12-31T09:39:45Z); `make linux` ok.
+- C sources clean under `clang -fsyntax-only -Wall -Wextra` for `fqz9_qual.c` and
+  `smix2_kernel.c`; x86-64 compiles the scalar C kernel and NEON code is
+  `#if defined(__ARM_NEON)` guarded.
+- Shared host caveat: sibling crew threads (Wave 9B/9C, CHIM-46) caused load swings
+  1.55-14.66; final gm run was load 2.87 -> 5.88 (encode) / 5.88 -> 7.38 (decode). No
+  quiet-window repeat was possible; the full gm encode/decode is the authoritative goal
+  measurement and zymo/16S timings are load-affected. Full zymo/16S A/B container-byte
+  comparison against the baseline binary was not run; their full container sizes match the
+  documented FQZ10 sizes and decoded SHA-256 matches raw, while gm full and the small
+  split-path slices were compared byte-for-byte against baseline.

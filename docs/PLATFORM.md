@@ -2130,3 +2130,51 @@ reference`). No new service, no new `needs` on shared callers, no `std.Unsafe` o
   matrix and red-team suites were not re-run for Wave 8A2 at the time (latest were Wave 7C
   H2e on `8494d77e…`). Superseded by the H2f final verification on `fd59bc10…` (67 experiments / 128 entries, 0 failures; red-team 0 serious; see `docs/REDTEAM_WAVE4.md` §13.10). Details: `docs/BENCHMARKS.md` Wave 8A2, `docs/SPEC.md` Wave 8A2,
   `docs/EXPERIMENTS.md` Wave 8A2.
+
+## Wave 9A — FQZ10 speed on gm24631 (2026-12-31)
+
+Integration notes for the Wave 9A FQZ10 speed landing (`--codec fastq-nn`, FQZ9
+magic/version) on branch `wave9a` from `00d814e`, rebased onto Wave 9D/9E `735bc81`,
+Blood v0.0.28. No container format change; all existing containers and fixtures decode
+byte-exactly, and the new build emits byte-identical FQZ10 containers for the verified
+corpora. No new extern service: the C SMix2 kernel is exposed through the existing
+`ZstdC` service (`smix2_encode_raw_c`, `smix2_buf_len/copy/free`, `smix2_decode_raw_c`)
+and `package.blood` adds `src/ffi/smix2_kernel.c` to `common.c_sources` plus the five
+exported symbols. FQZ5 and legacy FQZ9 decode keep the Blood SMix2 reference; fastq-nn
+uses the C path only for SMIX2 sections (`seq_sec_is_smix2`), with `decode_seq_sec_smix2`
+/ `decode_seq_sec_smix2_into` used by `nn_codec.blood`. No `std.Unsafe` outside
+`src/ffi/`; no heap allocation in Blood hot loops; model transposition and split ring are
+bounded allocations freed at exit.
+
+**Build and gates (final):** `build/ontzip` **11,466,707 B** sha256
+`dd5668874784ed156192cd3388d41a45a423f6f7a1584b8475b767591a283a5f`;
+`build/ontzip-linux` **11,817,248 B** static x86-64 ELF sha256
+`266258c0e6ec46635fd84741af50b0ac529406d7620585af3d1e4619a85d960e`; `blood check` ok;
+`blood lint` 0 findings (1 pre-existing `swappable_str_params` advice on
+`ontzip.cram.recipe_rebuild_file`); `blood test --timeout 120` **300/300** (299 + new
+SMix2 C-vs-reference test); `./build/ontzip selftest` **34/34**; `python3
+tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34 current;
+`docs/conformance/legacy_fixtures.{json,md}` refreshed for `dd566887…` at
+2026-12-31T09:39:45Z); `make linux` ok (only pre-existing zstd150 macro-redefinition and
+checksum_hw crypto-attribute warnings; no warnings from Wave 9A C files). C sources clean
+under `clang -fsyntax-only -Wall -Wextra` for `fqz9_qual.c` and `smix2_kernel.c`; x86-64
+uses the scalar C kernel and NEON code is `#if defined(__ARM_NEON)` guarded. Full
+conformance matrix and red-team suites were not re-run for Wave 9A (latest remain Wave 8
+H2f on `fd59bc10…`).
+
+**Performance (shared host caveat):** full gm24631 4T `ONTZIP_SPLIT=1`: encode 56.642 s =
+**4.354 MB/s**, decode 59.969 s = **4.113 MB/s** (load 2.87 -> 5.88 encode, 5.88 -> 7.38
+decode; user 311.01 / 324.72 s; max RSS 1.670 / 1.599 GB); container `30bbdffc…` matches
+baseline, decoded `417e1b94…` matches raw; `fqz9-speed` goal 3.52 -> 4.11 MB/s. gm200
+slice final: encode 3.981 s (3.782 MB/s, load 3.72 -> 4.30, RSS 1.016 GB), decode 4.260 s
+(3.535 MB/s, load 4.30 -> 4.92, RSS 985 MB); earlier baseline `ontzip-base` gm200 encode
+6.67-6.89 s / decode 7.24-8.01 s. zymo: encode 181.766 s = 3.916 MB/s (container
+155,009,073 B `547c9b03…`), decode 225.450 s = 3.157 MB/s (decoded `4fb5bda6…` = raw);
+16S: encode 200.963 s = 5.171 MB/s (container 270,169,721 B `e2e2e5da…`), decode 211.816 s
+= 4.906 MB/s (decoded `d8ea3349…` = raw); both zymo/16S ran under load 8-14.7. Helper
+threads busy-poll `req` for low latency, raising user CPU (gm encode 311 s, decode 324.7 s);
+the adaptive gate `load + 2T <= ncpu` disables the split path under contention
+(`ONTZIP_SPLIT=1/0` overrides), so normal runs under load use the unsplit path (slower)
+and the measured 4.1-4.4 MB/s figures are forced-split numbers. Details and rejected
+experiments (SME SMOPA, transposed output, load variants) are in `docs/BENCHMARKS.md`,
+`docs/SPEC.md`, and `docs/EXPERIMENTS.md` Wave 9A.

@@ -38,22 +38,80 @@ static void build_exp_table(uint16_t *t) {
 
 static void logits_to_freq(const float *logits, int n, const uint16_t *exp_table, uint32_t *freq, uint32_t *cum) {
     float mx = logits[0];
+#ifdef __ARM_NEON
+    if (n >= 8) {
+        float32x4_t vm = vld1q_f32(logits);
+        for (int k = 4; k + 4 <= n; k += 4) vm = vmaxq_f32(vm, vld1q_f32(logits + k));
+        mx = vmaxvq_f32(vm);
+        for (int k = n - (n & 3); k < n; k++) if (logits[k] > mx) mx = logits[k];
+    } else {
+        for (int k = 1; k < n; k++) if (logits[k] > mx) mx = logits[k];
+    }
+#else
     for (int k = 1; k < n; k++) if (logits[k] > mx) mx = logits[k];
-    uint64_t W = 0;
+#endif
     uint32_t w[256];
+    int32_t di[256];
+#ifdef __ARM_NEON
+    float32x4_t vmx = vdupq_n_f32(mx);
+    float32x4_t v256 = vdupq_n_f32(256.0f);
+    int32x4_t vzero = vdupq_n_s32(0), vmax = vdupq_n_s32(EXP_TABLE_N - 1);
+    int k = 0;
+    for (; k + 4 <= n; k += 4) {
+        float32x4_t l = vld1q_f32(logits + k);
+        float32x4_t d = vmulq_f32(vsubq_f32(vmx, l), v256);
+        int32x4_t i = vcvtq_s32_f32(d);
+        i = vminq_s32(vmaxq_s32(i, vzero), vmax);
+        vst1q_s32(di + k, i);
+    }
+    for (; k < n; k++) {
+        float d = (mx - logits[k]) * 256.0f;
+        int v = (int)d; if (v < 0) v = 0; if (v > EXP_TABLE_N - 1) v = EXP_TABLE_N - 1;
+        di[k] = v;
+    }
+#else
     for (int k = 0; k < n; k++) {
         float d = (mx - logits[k]) * 256.0f;
-        int di = (int)d; if (di < 0) di = 0; if (di > EXP_TABLE_N - 1) di = EXP_TABLE_N - 1;
-        w[k] = (uint32_t)exp_table[di] + 1;
-        W += w[k];
+        int v = (int)d; if (v < 0) v = 0; if (v > EXP_TABLE_N - 1) v = EXP_TABLE_N - 1;
+        di[k] = v;
     }
+#endif
+    uint64_t W0 = 0, W1 = 0, W2 = 0, W3 = 0;
+    int j = 0;
+    for (; j + 4 <= n; j += 4) {
+        uint32_t w0 = (uint32_t)exp_table[di[j]] + 1;
+        uint32_t w1 = (uint32_t)exp_table[di[j + 1]] + 1;
+        uint32_t w2 = (uint32_t)exp_table[di[j + 2]] + 1;
+        uint32_t w3 = (uint32_t)exp_table[di[j + 3]] + 1;
+        w[j] = w0; w[j + 1] = w1; w[j + 2] = w2; w[j + 3] = w3;
+        W0 += w0; W1 += w1; W2 += w2; W3 += w3;
+    }
+    for (; j < n; j++) { w[j] = (uint32_t)exp_table[di[j]] + 1; W0 += w[j]; }
+    uint64_t W = (W0 + W1) + (W2 + W3);
     uint64_t invW = (1ULL << 52) / W;
     uint32_t sum = 0; int kmax = 0; uint32_t fmax = 0;
-    for (int k = 0; k < n; k++) {
-        uint32_t f = (uint32_t)(((uint64_t)w[k] * invW) >> 32);
+    j = 0;
+    for (; j + 4 <= n; j += 4) {
+        uint32_t f0 = (uint32_t)(((uint64_t)w[j] * invW) >> 32); if (f0 < 1) f0 = 1;
+        uint32_t f1 = (uint32_t)(((uint64_t)w[j + 1] * invW) >> 32); if (f1 < 1) f1 = 1;
+        uint32_t f2 = (uint32_t)(((uint64_t)w[j + 2] * invW) >> 32); if (f2 < 1) f2 = 1;
+        uint32_t f3 = (uint32_t)(((uint64_t)w[j + 3] * invW) >> 32); if (f3 < 1) f3 = 1;
+        freq[j] = f0; freq[j + 1] = f1; freq[j + 2] = f2; freq[j + 3] = f3;
+        uint32_t a = f0 + f1, b = f2 + f3;
+        uint32_t s1 = sum + f0, s2 = sum + a, s3 = s2 + f2;
+        cum[j] = sum; cum[j + 1] = s1; cum[j + 2] = s2; cum[j + 3] = s3;
+        sum = s2 + b;
+        uint32_t m0 = f0; int k0 = j;
+        if (f1 > m0) { m0 = f1; k0 = j + 1; }
+        if (f2 > m0) { m0 = f2; k0 = j + 2; }
+        if (f3 > m0) { m0 = f3; k0 = j + 3; }
+        if (m0 > fmax) { fmax = m0; kmax = k0; }
+    }
+    for (; j < n; j++) {
+        uint32_t f = (uint32_t)(((uint64_t)w[j] * invW) >> 32);
         if (f < 1) f = 1;
-        freq[k] = f; cum[k] = sum; sum += f;
-        if (f > fmax) { fmax = f; kmax = k; }
+        freq[j] = f; cum[j] = sum; sum += f;
+        if (f > fmax) { fmax = f; kmax = j; }
     }
     if (sum < QTOT) {
         uint32_t delta = QTOT - sum;
@@ -208,7 +266,6 @@ static int decode_range(const uint8_t *seqs, const uint8_t *raw,
 // features, the W0_qual half, layers 1/2, logits_to_freq and the range coder.
 // Each stream uses one helper, so T streams use up to 2T worker threads.
 #define SPLIT_RING_SIZE 1024
-#define SPLIT_TAIL_BATCH 256
 
 // Enable the two-thread pipeline only when the host has idle cores for it
 // (load average + 2T <= online CPUs); otherwise keep the original path so a
@@ -235,11 +292,12 @@ typedef struct {
 typedef struct {
     SplitEntry entries[SPLIT_RING_SIZE];
     _Alignas(64) _Atomic uint32_t head;
-    _Alignas(64) _Atomic uint32_t tail;
-    _Alignas(64) _Atomic int helper_waiting;
+    _Alignas(64) _Atomic uint32_t req;
+    _Alignas(64) _Atomic uint32_t done;
+    _Alignas(64) _Atomic uint32_t stop;
     _Alignas(64) _Atomic int main_waiting;
+    _Alignas(64) int8_t res[64];
     pthread_mutex_t mu;
-    pthread_cond_t cond_space;
     pthread_cond_t cond_data;
     const Model *model;
     const FastModel *fm;
@@ -250,7 +308,9 @@ typedef struct {
     const uint32_t *chs;
     size_t r0, r1;
     uint64_t base_off;
+    uint64_t total_bases;
     int K;
+    const int8_t *xq;
     uint8_t *hsbuf;
     int8_t *hxseq;
 } SplitRing;
@@ -267,23 +327,6 @@ static inline void split_cpu_relax(void) {
 
 // Short spin first (low latency when the peer is running), then sleep on a
 // condition variable so a descheduled peer does not cause spin storms.
-static void split_helper_wait(SplitRing *rg, uint32_t head, uint32_t *tail_cached) {
-    for (int i = 0; i < 256; i++) {
-        uint32_t t = atomic_load_explicit(&rg->tail, memory_order_acquire);
-        if (head - t < SPLIT_RING_SIZE) { *tail_cached = t; return; }
-        split_cpu_relax();
-    }
-    pthread_mutex_lock(&rg->mu);
-    atomic_store_explicit(&rg->helper_waiting, 1, memory_order_seq_cst);
-    for (;;) {
-        uint32_t t = atomic_load_explicit(&rg->tail, memory_order_acquire);
-        if (head - t < SPLIT_RING_SIZE) { *tail_cached = t; break; }
-        pthread_cond_wait(&rg->cond_space, &rg->mu);
-    }
-    atomic_store_explicit(&rg->helper_waiting, 0, memory_order_seq_cst);
-    pthread_mutex_unlock(&rg->mu);
-}
-
 static void split_main_wait(SplitRing *rg, uint32_t tail, uint32_t *head_cached) {
     for (int i = 0; i < 256; i++) {
         uint32_t h = atomic_load_explicit(&rg->head, memory_order_acquire);
@@ -309,23 +352,41 @@ static void *split_helper(void *arg) {
     uint8_t *sbuf = rg->hsbuf;
     int8_t *xseq = rg->hxseq;
     uint16_t fvs[FS_NFEAT];
-    uint32_t head = 0, tail_cached = 0;
+    uint32_t head = 0;
+    uint32_t req_seen = 0;
+    uint64_t produced = 0;
+    uint64_t total = rg->total_bases;
     uint64_t boff = rg->base_off;
-    for (size_t r = rg->r0; r < rg->r1; r++) {
-        int L = (int)rg->lens[r];
-        const uint8_t *seq = rg->use_off ? rg->raw + rg->seq_off[r] : rg->seqs + boff;
-        memset(sbuf, 4, 16); memset(sbuf + 16 + L, 4, 16);
-        for (int i = 0; i < L; i++) sbuf[16 + i] = (uint8_t)base_code(seq[i]);
-        const uint8_t *sp = sbuf + 16;
-        SeqState ss;
-        seq_init(&ss, sp, L, (int)rg->chs[r], m->gmean5, m->gmean7, K);
-        for (int t = 0; t < L; t++) {
-            if (head - tail_cached >= SPLIT_RING_SIZE) split_helper_wait(rg, head, &tail_cached);
+    size_t r = rg->r0;
+    int t = 0, L = 0;
+    int in_read = 0;
+    SeqState ss;
+    for (;;) {
+        uint32_t rq = atomic_load_explicit(&rg->req, memory_order_acquire);
+        if (rq != req_seen) {
+            SplitEntry *e = &rg->entries[req_seen & (SPLIT_RING_SIZE - 1)];
+            l0_qual_t_tail64_dispatch(fm, rg->xq, e->acc, m->sW[0], m->b[0], m->inv_h[0], rg->res);
+            req_seen++;
+            atomic_store_explicit(&rg->done, req_seen, memory_order_release);
+            continue;
+        }
+        if (atomic_load_explicit(&rg->stop, memory_order_acquire)) break;
+        if (produced < total && head - req_seen < 2) {
+            while (!in_read && r < rg->r1) {
+                L = (int)rg->lens[r];
+                if (L == 0) { r++; continue; }
+                const uint8_t *seq = rg->use_off ? rg->raw + rg->seq_off[r] : rg->seqs + boff;
+                memset(sbuf, 4, 16); memset(sbuf + 16 + L, 4, 16);
+                for (int i = 0; i < L; i++) sbuf[16 + i] = (uint8_t)base_code(seq[i]);
+                seq_init(&ss, sbuf + 16, L, (int)rg->chs[r], m->gmean5, m->gmean7, K);
+                t = 0; in_read = 1;
+            }
+            if (!in_read) { produced = total; continue; }
             SplitEntry *e = &rg->entries[head & (SPLIT_RING_SIZE - 1)];
             int mpt = -1;
             seq_compute(&ss, fvs, &mpt);
             build_x_seq(m, fm, fvs, xseq);
-            l0_seq_dispatch(fm, xseq, e->acc);
+            l0_seq_t_dispatch(fm, xseq, e->acc);
             e->match_prev_t = mpt;
             head++;
             atomic_store_explicit(&rg->head, head, memory_order_seq_cst);
@@ -335,8 +396,12 @@ static void *split_helper(void *arg) {
                 pthread_mutex_unlock(&rg->mu);
             }
             seq_update(&ss);
+            produced++;
+            t++;
+            if (t == L) { boff += (uint64_t)L; r++; in_read = 0; }
+            continue;
         }
-        boff += L;
+        split_cpu_relax();
     }
     return NULL;
 }
@@ -360,14 +425,17 @@ static int encode_range_split(const uint8_t *seqs, const uint8_t *quals, const u
         free(hsbuf); free(sbuf); free(hxseq); free(xqual); free(rg); qctx_free(&qc); return -4;
     }
     pthread_mutex_init(&rg->mu, NULL);
-    pthread_cond_init(&rg->cond_space, NULL);
     pthread_cond_init(&rg->cond_data, NULL);
     rg->model = model; rg->fm = fm; rg->seqs = seqs; rg->raw = raw; rg->seq_off = seq_off;
     rg->use_off = use_off; rg->lens = lens; rg->chs = chs; rg->r0 = r0; rg->r1 = r1;
     rg->base_off = base_off; rg->K = model->nout; rg->hsbuf = hsbuf; rg->hxseq = hxseq;
+    rg->xq = xqual;
+    uint64_t total_bases = 0;
+    for (size_t r = r0; r < r1; r++) total_bases += lens[r];
+    rg->total_bases = total_bases;
     pthread_t th;
     if (pthread_create(&th, NULL, split_helper, rg) != 0) {
-        pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_space); pthread_cond_destroy(&rg->cond_data);
+        pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_data);
         free(hsbuf); free(sbuf); free(hxseq); free(xqual); free(rg); qctx_free(&qc); return -4;
     }
     RangeEnc e; rc_enc_init(&e, 1 << 20);
@@ -377,7 +445,7 @@ static int encode_range_split(const uint8_t *seqs, const uint8_t *quals, const u
     int8_t *h0 = qc.scratch + model->Dpad;
     int8_t *h1 = h0 + model->Hpad[0];
     int K = model->nout;
-    uint32_t tail = 0, head_cached = 0;
+    uint32_t tail = 0, head_cached = 0, req_cnt = 0;
     uint64_t boff = base_off;
     for (size_t r = r0; r < r1; r++) {
         int L = (int)lens[r];
@@ -393,17 +461,14 @@ static int encode_range_split(const uint8_t *seqs, const uint8_t *quals, const u
             SplitEntry *en = &rg->entries[tail & (SPLIT_RING_SIZE - 1)];
             qual_compute(&qs, fvq, en->match_prev_t);
             build_x_qual(model, fm, fvq, xqual);
-            l0_qual_dispatch(fm, xqual, en->acc, model->sW[0], model->b[0], model->inv_h[0], h0);
+            atomic_store_explicit(&rg->req, req_cnt + 1, memory_order_release);
+            l0_qual_t_main128_dispatch(fm, xqual, en->acc, model->sW[0], model->b[0], model->inv_h[0], h0);
+            while (atomic_load_explicit(&rg->done, memory_order_acquire) != req_cnt + 1) split_cpu_relax();
+            memcpy(h0 + 128, rg->res, 64);
+            req_cnt++;
             tail++;
-            if ((tail & (SPLIT_TAIL_BATCH - 1)) == 0 || t == L - 1) {
-                atomic_store_explicit(&rg->tail, tail, memory_order_seq_cst);
-                if (atomic_load_explicit(&rg->helper_waiting, memory_order_seq_cst)) {
-                    pthread_mutex_lock(&rg->mu);
-                    pthread_cond_signal(&rg->cond_space);
-                    pthread_mutex_unlock(&rg->mu);
-                }
-            }
-            l0_192(model->W[1], h0, 192, model->sW[1], model->b[1], model->inv_h[1], h1);
+            if (fm->t_ok) l0_192_t(fm->W1_t, h0, model->sW[1], model->b[1], model->inv_h[1], h1);
+            else l0_192(model->W[1], h0, 192, model->sW[1], model->b[1], model->inv_h[1], h1);
             out_rows8_192(model->Wout, h1, model->nout, model->s_Wout, model->bout, qc.logits);
             logits_to_freq(qc.logits, model->nout, qc.exp_table, qc.freq, qc.cum);
             int y = qmap[qual[t]];
@@ -414,8 +479,9 @@ static int encode_range_split(const uint8_t *seqs, const uint8_t *quals, const u
         boff += L;
     }
     rc_enc_finish(&e);
+    atomic_store_explicit(&rg->stop, 1, memory_order_release);
     pthread_join(th, NULL);
-    pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_space); pthread_cond_destroy(&rg->cond_data);
+    pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_data);
     free(sbuf); free(hsbuf); free(hxseq); free(xqual); free(rg);
     qctx_free(&qc);
     *out_ptr = e.out;
@@ -442,14 +508,17 @@ static int decode_range_split(const uint8_t *seqs, const uint8_t *raw,
         free(hsbuf); free(sbuf); free(hxseq); free(xqual); free(rg); qctx_free(&qc); return -5;
     }
     pthread_mutex_init(&rg->mu, NULL);
-    pthread_cond_init(&rg->cond_space, NULL);
     pthread_cond_init(&rg->cond_data, NULL);
     rg->model = model; rg->fm = fm; rg->seqs = seqs; rg->raw = raw; rg->seq_off = seq_off;
     rg->use_off = use_off; rg->lens = lens; rg->chs = chs; rg->r0 = r0; rg->r1 = r1;
     rg->base_off = base_off; rg->K = model->nout; rg->hsbuf = hsbuf; rg->hxseq = hxseq;
+    rg->xq = xqual;
+    uint64_t total_bases = 0;
+    for (size_t r = r0; r < r1; r++) total_bases += lens[r];
+    rg->total_bases = total_bases;
     pthread_t th;
     if (pthread_create(&th, NULL, split_helper, rg) != 0) {
-        pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_space); pthread_cond_destroy(&rg->cond_data);
+        pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_data);
         free(hsbuf); free(sbuf); free(hxseq); free(xqual); free(rg); qctx_free(&qc); return -5;
     }
     RangeDec d; rc_dec_init(&d, stream, stream_len);
@@ -459,7 +528,7 @@ static int decode_range_split(const uint8_t *seqs, const uint8_t *raw,
     int8_t *h0 = qc.scratch + model->Dpad;
     int8_t *h1 = h0 + model->Hpad[0];
     int K = model->nout;
-    uint32_t tail = 0, head_cached = 0;
+    uint32_t tail = 0, head_cached = 0, req_cnt = 0;
     uint64_t boff = base_off;
     for (size_t r = r0; r < r1; r++) {
         int L = (int)lens[r];
@@ -475,17 +544,14 @@ static int decode_range_split(const uint8_t *seqs, const uint8_t *raw,
             SplitEntry *en = &rg->entries[tail & (SPLIT_RING_SIZE - 1)];
             qual_compute(&qs, fvq, en->match_prev_t);
             build_x_qual(model, fm, fvq, xqual);
-            l0_qual_dispatch(fm, xqual, en->acc, model->sW[0], model->b[0], model->inv_h[0], h0);
+            atomic_store_explicit(&rg->req, req_cnt + 1, memory_order_release);
+            l0_qual_t_main128_dispatch(fm, xqual, en->acc, model->sW[0], model->b[0], model->inv_h[0], h0);
+            while (atomic_load_explicit(&rg->done, memory_order_acquire) != req_cnt + 1) split_cpu_relax();
+            memcpy(h0 + 128, rg->res, 64);
+            req_cnt++;
             tail++;
-            if ((tail & (SPLIT_TAIL_BATCH - 1)) == 0 || t == L - 1) {
-                atomic_store_explicit(&rg->tail, tail, memory_order_seq_cst);
-                if (atomic_load_explicit(&rg->helper_waiting, memory_order_seq_cst)) {
-                    pthread_mutex_lock(&rg->mu);
-                    pthread_cond_signal(&rg->cond_space);
-                    pthread_mutex_unlock(&rg->mu);
-                }
-            }
-            l0_192(model->W[1], h0, 192, model->sW[1], model->b[1], model->inv_h[1], h1);
+            if (fm->t_ok) l0_192_t(fm->W1_t, h0, model->sW[1], model->b[1], model->inv_h[1], h1);
+            else l0_192(model->W[1], h0, 192, model->sW[1], model->b[1], model->inv_h[1], h1);
             out_rows8_192(model->Wout, h1, model->nout, model->s_Wout, model->bout, qc.logits);
             logits_to_freq(qc.logits, model->nout, qc.exp_table, qc.freq, qc.cum);
             uint32_t y = rc_decode_freq_20(&d, qc.cum, qc.freq, model->nout);
@@ -495,8 +561,9 @@ static int decode_range_split(const uint8_t *seqs, const uint8_t *raw,
         if (qs.last88 >= 0) global_last88 = boff + qs.last88;
         boff += L;
     }
+    atomic_store_explicit(&rg->stop, 1, memory_order_release);
     pthread_join(th, NULL);
-    pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_space); pthread_cond_destroy(&rg->cond_data);
+    pthread_mutex_destroy(&rg->mu); pthread_cond_destroy(&rg->cond_data);
     free(sbuf); free(hsbuf); free(hxseq); free(xqual); free(rg);
     qctx_free(&qc);
     if (d.over != 0) return -6;

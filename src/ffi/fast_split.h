@@ -23,8 +23,9 @@ typedef struct {
 typedef struct {
     int fast;
     int split;
+    int t_ok;
     int D_seq, D_qual, D_seq_pad, D_qual_pad;
-    int8_t *W0_seq, *W0_qual;
+    int8_t *W0_seq, *W0_seq_t, *W0_qual, *W0_qual_t, *W1_t;
     int ncs, ncq;
     XChunk cs[64], cq[64];
 } FastModel;
@@ -39,7 +40,7 @@ static inline int fs_is_q_feature(int f) {
 #define FAST_SPLIT_AVAILABLE 1
 
 static inline void fast_model_free(FastModel *f) {
-    free(f->W0_seq); free(f->W0_qual);
+    free(f->W0_seq); free(f->W0_seq_t); free(f->W0_qual); free(f->W0_qual_t); free(f->W1_t);
     memset(f, 0, sizeof(*f));
 }
 
@@ -143,6 +144,29 @@ static inline int fast_model_init(FastModel *f, const Model *m) {
         for (int j = 0; j < 192; j++)
             memcpy(f->W0_qual + (size_t)j * dqp + dst, m->W[0] + (size_t)j * m->Dpad + qoo[k], (size_t)d);
     }
+    // 4-row-group transposed copies for the by-element SDOT kernels.
+    f->W0_qual_t = (int8_t*)calloc((size_t)192 * dqp, 1);
+    f->W0_seq_t = (int8_t*)calloc((size_t)192 * dsp, 1);
+    f->W1_t = (int8_t*)calloc((size_t)192 * 192, 1);
+    if (!f->W0_qual_t || !f->W0_seq_t || !f->W1_t) { fast_model_free(f); return 0; }
+    for (int g = 0; g < 48; g++) {
+        for (int c = 0; c < dqp / 4; c++) {
+            int8_t *dst = f->W0_qual_t + ((size_t)g * (dqp / 4) + c) * 16;
+            for (int r = 0; r < 4; r++)
+                memcpy(dst + r * 4, f->W0_qual + (size_t)(g * 4 + r) * dqp + c * 4, 4);
+        }
+        for (int c = 0; c < dsp / 4; c++) {
+            int8_t *dst = f->W0_seq_t + ((size_t)g * (dsp / 4) + c) * 16;
+            for (int r = 0; r < 4; r++)
+                memcpy(dst + r * 4, f->W0_seq + (size_t)(g * 4 + r) * dsp + c * 4, 4);
+        }
+        for (int c = 0; c < 48; c++) {
+            int8_t *dst = f->W1_t + ((size_t)g * 48 + c) * 16;
+            for (int r = 0; r < 4; r++)
+                memcpy(dst + r * 4, m->W[1] + (size_t)(g * 4 + r) * m->Hpad[0] + c * 4, 4);
+        }
+    }
+    f->t_ok = 1;
     f->fast = 1;
     f->split = 1;
     return 1;
@@ -311,10 +335,154 @@ static inline void l0_seq_dispatch(const FastModel *f, const int8_t *x, int32_t 
     else if (f->D_seq_pad == 288) l0_seq_288(f->W0_seq, x, out);
     else l0_seq_256(f->W0_seq, x, out);
 }
+#define L0S_T_PASS(N, J, Wp, x, out) do { \
+    int32x4_t a[16]; for (int g = 0; g < 16; g++) a[g] = vdupq_n_s32(0); \
+    for (int i = 0; i < (N); i += 16) { \
+        int8x16_t xv = vld1q_s8((x) + i); \
+        _Pragma("clang loop unroll(full)") \
+        for (int g = 0; g < 16; g++) { \
+            const int8_t *wg = (Wp) + (size_t)g * ((N) / 4) * 16 + (size_t)(i / 4) * 16; \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 0), xv, 0); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 16), xv, 1); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 32), xv, 2); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 48), xv, 3); \
+        } \
+    } \
+    for (int g = 0; g < 16; g++) vst1q_s32((out) + (J) + g * 4, a[g]); \
+} while (0)
+#define DEF_L0_SEQ_T(NAME, N) \
+static inline void NAME(const int8_t *Wt, const int8_t *x, int32_t *out) { \
+    L0S_T_PASS(N, 0, Wt, x, out); \
+    L0S_T_PASS(N, 64, Wt + (size_t)64 * (N), x, out); \
+    L0S_T_PASS(N, 128, Wt + (size_t)128 * (N), x, out); \
+}
+DEF_L0_SEQ_T(l0_seq_t_256, 256)
+DEF_L0_SEQ_T(l0_seq_t_288, 288)
+DEF_L0_SEQ_T(l0_seq_t_320, 320)
+static inline void l0_seq_t_dispatch(const FastModel *f, const int8_t *x, int32_t *out) {
+    if (f->D_seq_pad == 320) l0_seq_t_320(f->W0_seq_t, x, out);
+    else if (f->D_seq_pad == 288) l0_seq_t_288(f->W0_seq_t, x, out);
+    else l0_seq_t_256(f->W0_seq_t, x, out);
+}
 static inline void l0_qual_dispatch(const FastModel *f, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) {
     if (f->D_qual_pad == 320) l0_qual_320(f->W0_qual, x, acc_seq, sW, b, inv_h, out);
     else if (f->D_qual_pad == 288) l0_qual_288(f->W0_qual, x, acc_seq, sW, b, inv_h, out);
     else l0_qual_256(f->W0_qual, x, acc_seq, sW, b, inv_h, out);
+}
+
+// Transposed 4-row-group kernels: each 16-byte weight vector holds 4 rows x
+// 4 K values, and SDOT by element broadcasts a 4-byte x chunk across the 4
+// row lanes.  The final accumulator vector already holds 4 row sums, so the
+// epilogue needs no horizontal reductions.
+static inline int8x8_t relu_quant8_vecs(int32x4_t a0, int32x4_t a1, const float *sw, const float *b, const float *inv_h) {
+    float32x4_t z0 = vmulq_f32(vcvtq_f32_s32(a0), vld1q_f32(sw));
+    float32x4_t z1 = vmulq_f32(vcvtq_f32_s32(a1), vld1q_f32(sw + 4));
+    z0 = vaddq_f32(z0, vld1q_f32(b)); z1 = vaddq_f32(z1, vld1q_f32(b + 4));
+    z0 = vmaxq_f32(z0, vdupq_n_f32(0.0f)); z1 = vmaxq_f32(z1, vdupq_n_f32(0.0f));
+    z0 = vmulq_f32(z0, vld1q_f32(inv_h)); z1 = vmulq_f32(z1, vld1q_f32(inv_h + 4));
+    int32x4_t q0 = vcvtnq_s32_f32(z0), q1 = vcvtnq_s32_f32(z1);
+    q0 = vminq_s32(q0, vdupq_n_s32(127)); q1 = vminq_s32(q1, vdupq_n_s32(127));
+    int16x8_t h = vcombine_s16(vqmovn_s32(q0), vqmovn_s32(q1));
+    return vqmovn_s16(h);
+}
+
+#define L0Q_T_PASS(N, J, Wp, x, acc_seq, sW, b, inv_h, out) do { \
+    int32x4_t a[16]; for (int g = 0; g < 16; g++) a[g] = vdupq_n_s32(0); \
+    for (int i = 0; i < (N); i += 16) { \
+        int8x16_t xv = vld1q_s8((x) + i); \
+        _Pragma("clang loop unroll(full)") \
+        for (int g = 0; g < 16; g++) { \
+            const int8_t *wg = (Wp) + (size_t)g * ((N) / 4) * 16 + (size_t)(i / 4) * 16; \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 0), xv, 0); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 16), xv, 1); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 32), xv, 2); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 48), xv, 3); \
+        } \
+    } \
+    for (int p = 0; p < 8; p++) { \
+        int j = (J) + p * 8; \
+        int32x4_t s0 = vaddq_s32(a[2 * p], vld1q_s32((acc_seq) + j)); \
+        int32x4_t s1 = vaddq_s32(a[2 * p + 1], vld1q_s32((acc_seq) + j + 4)); \
+        int8x8_t o = relu_quant8_vecs(s0, s1, (sW) + j, (b) + j, (inv_h) + j); \
+        vst1_s8((out) + j, o); \
+    } \
+} while (0)
+
+static inline void l0_qual_t_288(const int8_t *Wt, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) {
+    for (int jb = 0; jb < 192; jb += 64) {
+        const int8_t *Wp = Wt + (size_t)jb * 288;
+        L0Q_T_PASS(288, jb, Wp, x, acc_seq, sW, b, inv_h, out);
+    }
+}
+static inline void l0_qual_t_256(const int8_t *Wt, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) {
+    for (int jb = 0; jb < 192; jb += 64) {
+        const int8_t *Wp = Wt + (size_t)jb * 256;
+        L0Q_T_PASS(256, jb, Wp, x, acc_seq, sW, b, inv_h, out);
+    }
+}
+static inline void l0_qual_t_320(const int8_t *Wt, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) {
+    for (int jb = 0; jb < 192; jb += 64) {
+        const int8_t *Wp = Wt + (size_t)jb * 320;
+        L0Q_T_PASS(320, jb, Wp, x, acc_seq, sW, b, inv_h, out);
+    }
+}
+static inline void l0_qual_t_dispatch(const FastModel *f, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) {
+    if (f->D_qual_pad == 288) l0_qual_t_288(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
+    else if (f->D_qual_pad == 320) l0_qual_t_320(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
+    else l0_qual_t_256(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
+}
+
+// Main-thread 128 rows (rows 0..127) and helper-thread 64 rows (rows
+// 128..191) of layer-0 quality for the two-thread split.  Main has enough
+// work to hide the helper's handoff latency; the helper keeps ~30% slack
+// for its sequence-feature work and slower-core scheduling.
+#define DEF_L0_QUAL_MAIN128(NAME, N) \
+static inline void NAME(const int8_t *Wt, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) { \
+    L0Q_T_PASS(N, 0, Wt, x, acc_seq, sW, b, inv_h, out); \
+    L0Q_T_PASS(N, 64, Wt + (size_t)64 * (N), x, acc_seq, sW, b, inv_h, out); \
+}
+DEF_L0_QUAL_MAIN128(l0_qual_t_main128_256, 256)
+DEF_L0_QUAL_MAIN128(l0_qual_t_main128_288, 288)
+DEF_L0_QUAL_MAIN128(l0_qual_t_main128_320, 320)
+static inline void l0_qual_t_main128_dispatch(const FastModel *f, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) {
+    if (f->D_qual_pad == 288) l0_qual_t_main128_288(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
+    else if (f->D_qual_pad == 320) l0_qual_t_main128_320(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
+    else l0_qual_t_main128_256(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
+}
+#define L0Q_T_TAIL64_PASS(N, J0, Wt, x, acc_seq, sW, b, inv_h, out) do { \
+    const int8_t *Wp = (Wt) + (size_t)(J0) * (N); \
+    int32x4_t a[16]; for (int g = 0; g < 16; g++) a[g] = vdupq_n_s32(0); \
+    for (int i = 0; i < (N); i += 16) { \
+        int8x16_t xv = vld1q_s8((x) + i); \
+        _Pragma("clang loop unroll(full)") \
+        for (int g = 0; g < 16; g++) { \
+            const int8_t *wg = Wp + (size_t)g * ((N) / 4) * 16 + (size_t)(i / 4) * 16; \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 0), xv, 0); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 16), xv, 1); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 32), xv, 2); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 48), xv, 3); \
+        } \
+    } \
+    for (int p = 0; p < 8; p++) { \
+        int ja = (J0) + p * 8; \
+        int jo = p * 8; \
+        int32x4_t s0 = vaddq_s32(a[2 * p], vld1q_s32((acc_seq) + ja)); \
+        int32x4_t s1 = vaddq_s32(a[2 * p + 1], vld1q_s32((acc_seq) + ja + 4)); \
+        int8x8_t o = relu_quant8_vecs(s0, s1, (sW) + ja, (b) + ja, (inv_h) + ja); \
+        vst1_s8((out) + jo, o); \
+    } \
+} while (0)
+#define DEF_L0_QUAL_TAIL64(NAME, N) \
+static inline void NAME(const int8_t *Wt, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) { \
+    L0Q_T_TAIL64_PASS(N, 128, Wt, x, acc_seq, sW, b, inv_h, out); \
+}
+DEF_L0_QUAL_TAIL64(l0_qual_t_tail64_256, 256)
+DEF_L0_QUAL_TAIL64(l0_qual_t_tail64_288, 288)
+DEF_L0_QUAL_TAIL64(l0_qual_t_tail64_320, 320)
+static inline void l0_qual_t_tail64_dispatch(const FastModel *f, const int8_t *x, const int32_t *acc_seq, const float *sW, const float *b, const float *inv_h, int8_t *out) {
+    if (f->D_qual_pad == 288) l0_qual_t_tail64_288(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
+    else if (f->D_qual_pad == 320) l0_qual_t_tail64_320(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
+    else l0_qual_t_tail64_256(f->W0_qual_t, x, acc_seq, sW, b, inv_h, out);
 }
 
 static inline int8x8_t l0_192_8v(const int8_t *W, const int8_t *x, int j, const float *sW, const float *b, const float *inv_h) {
@@ -346,6 +514,31 @@ static inline void l0_192(const int8_t *W, const int8_t *x, int H, const float *
         int8x8_t o0 = l0_192_8v(W, x, j, sW, b, inv_h);
         int8x8_t o1 = l0_192_8v(W, x, j + 8, sW, b, inv_h);
         vst1q_s8(out + j, vcombine_s8(o0, o1));
+    }
+}
+#define L1_T_PASS(J, Wp, x, sW, b, inv_h, out) do { \
+    int32x4_t a[16]; for (int g = 0; g < 16; g++) a[g] = vdupq_n_s32(0); \
+    for (int i = 0; i < 192; i += 16) { \
+        int8x16_t xv = vld1q_s8((x) + i); \
+        _Pragma("clang loop unroll(full)") \
+        for (int g = 0; g < 16; g++) { \
+            const int8_t *wg = (Wp) + (size_t)g * 48 * 16 + (size_t)(i / 4) * 16; \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 0), xv, 0); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 16), xv, 1); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 32), xv, 2); \
+            a[g] = vdotq_laneq_s32(a[g], vld1q_s8(wg + 48), xv, 3); \
+        } \
+    } \
+    for (int p = 0; p < 8; p++) { \
+        int j = (J) + p * 8; \
+        int8x8_t o = relu_quant8_vecs(a[2 * p], a[2 * p + 1], (sW) + j, (b) + j, (inv_h) + j); \
+        vst1_s8((out) + j, o); \
+    } \
+} while (0)
+static inline void l0_192_t(const int8_t *Wt, const int8_t *x, const float *sW, const float *b, const float *inv_h, int8_t *out) {
+    for (int jb = 0; jb < 192; jb += 64) {
+        const int8_t *Wp = Wt + (size_t)jb * 192;
+        L1_T_PASS(jb, Wp, x, sW, b, inv_h, out);
     }
 }
 

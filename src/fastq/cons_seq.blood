@@ -1528,7 +1528,7 @@ pub fn encode_seq_sec_raw(seqs: [u8], offs: [u64], lens: [u64], n: u64, mut smix
 }
 
 /// Raw SMix2 sequence section with an embedded empty dictionary (FQZ9 v3 writer).
-pub fn encode_seq_sec_raw2(seqs: [u8], offs: [u64], lens: [u64], n: u64, mut smix2: ontzip.fastq.cons.SMix2, mut out: std.bytes.Bytes) -> SeqStats fails { ontzip.codec.CodecError } {
+pub fn encode_seq_sec_raw2(seqs: [u8], offs: [u64], lens: [u64], n: u64, mut out: std.bytes.Bytes) -> SeqStats needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let flags: u8 = DICT_FLAG_EMBED | DICT_FLAG_SMIX2
     out.push_byte(flags)
     let dict_sec = std.bytes.Bytes.with_capacity(64)
@@ -1556,7 +1556,7 @@ pub fn encode_seq_sec_raw2(seqs: [u8], offs: [u64], lens: [u64], n: u64, mut smi
     }
     let raw_sec = std.bytes.Bytes.with_capacity(total_bases / 8 + 64)
     if n > 0 {
-        let _ = try { ontzip.fastq.cons.encode_seq_smix2_state_raw(seqs, offs, lens, raw_exc_pos.view_of(), raw_exc_val.view_of(), mut smix2, mut raw_sec)?; true } catch { ontzip.codec.CodecError.Unsupported { .. } => false, ontzip.codec.CodecError.Invalid { .. } => false, ontzip.codec.CodecError.Truncated => false, ontzip.codec.CodecError.TooLarge => false, ontzip.codec.CodecError.ChecksumMismatch => false, ontzip.codec.CodecError.BadMagic => false, ontzip.codec.CodecError.BadVersion { .. } => false, ontzip.codec.CodecError.BadHeader { .. } => false }
+        let _ = try { ontzip.fastq.cons.encode_seq_smix2_state_raw_c(seqs, offs, lens, raw_exc_pos.view_of(), raw_exc_val.view_of(), mut raw_sec)?; true } catch { ontzip.codec.CodecError.Unsupported { .. } => false, ontzip.codec.CodecError.Invalid { .. } => false, ontzip.codec.CodecError.Truncated => false, ontzip.codec.CodecError.TooLarge => false, ontzip.codec.CodecError.ChecksumMismatch => false, ontzip.codec.CodecError.BadMagic => false, ontzip.codec.CodecError.BadVersion { .. } => false, ontzip.codec.CodecError.BadHeader { .. } => false }
     }
     let meta = std.bytes.Bytes.with_capacity(n / 8 + 16)
     let nbytes = (n + 7) / 8
@@ -1790,6 +1790,114 @@ priv fn encode_seq_sec_state(seqs: [u8], offs: [u64], lens: [u64], n: u64, dict:
     SeqStats { mapped: mapped, unmapped: unmapped, contigs: dict.n, contig_bases: dict.seqs.len(), diff_events: diff_events }
 }
 
+/// True when a sequence section uses the FQZ10 SMix2 layout (flags 5:
+/// embedded empty dictionary + SMix2 symbols) handled by the C fast path.
+pub fn seq_sec_is_smix2(sec: [u8]) -> bool {
+    sec.len() > 0 && sec[0] == (DICT_FLAG_EMBED | DICT_FLAG_SMIX2)
+}
+
+/// Fast FQZ10 sequence-section decode (flags 5: embedded empty dictionary +
+/// SMix2 symbols). Only called by the fastq-nn codec (ZstdC is already in its
+/// effect set); the general FQZ5/FQZ9 path above is unchanged.
+pub fn decode_seq_sec_smix2(sec: [u8], n: u64, lens: [u64], mut seq_buf: Vec<u8>) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let empty_dst: [u8; 0] = []
+    let empty_off: [u64] = []
+    decode_seq_sec_smix2_dispatch(sec, n, lens, mut seq_buf, mut empty_dst, empty_off, false)?
+}
+
+pub fn decode_seq_sec_smix2_into(sec: [u8], n: u64, lens: [u64], mut dst: [u8], dst_off: [u64]) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let empty_buf: Vec<u8> = Vec.new()
+    decode_seq_sec_smix2_dispatch(sec, n, lens, mut empty_buf, mut dst, dst_off, true)?
+}
+
+priv fn decode_seq_sec_smix2_dispatch(sec: [u8], n: u64, lens: [u64], mut seq_buf: Vec<u8>, mut dst: [u8], dst_off: [u64], use_dst: bool) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if sec.len() < 1 { fail .Truncated }
+    let pos: u64 = 0
+    let flags = sec[pos]
+    pos += 1
+    if flags != (DICT_FLAG_EMBED | DICT_FLAG_SMIX2) { fail .Invalid { reason: "fastq" } }
+    let dlen = ontzip.fastq.ovl.read_varint(sec, mut pos)?
+    if pos + dlen > sec.len() { fail .Truncated }
+    let mut_dp: u64 = 0
+    let d = decode_dict(sec[pos..pos + dlen], mut mut_dp)?
+    if mut_dp != dlen { fail .Invalid { reason: "fastq" } }
+    if d.n != 0 { fail .Invalid { reason: "fastq" } }
+    pos += dlen
+    let meta_len = ontzip.fastq.ovl.read_varint(sec, mut pos)?
+    if pos + meta_len > sec.len() { fail .Truncated }
+    let meta = sec[pos..pos + meta_len]
+    pos += meta_len
+    let raw_len = ontzip.fastq.ovl.read_varint(sec, mut pos)?
+    if pos + raw_len > sec.len() { fail .Truncated }
+    let raw_sec = sec[pos..pos + raw_len]
+    pos += raw_len
+    let diff_len = ontzip.fastq.ovl.read_varint(sec, mut pos)?
+    if pos + diff_len > sec.len() { fail .Truncated }
+    pos += diff_len
+    if pos != sec.len() { fail .Invalid { reason: "fastq" } }
+    let mp: u64 = 0
+    let nbytes = (n + 7) / 8
+    if mp + nbytes > meta.len() { fail .Truncated }
+    let bitmap = meta[mp..mp + nbytes]
+    mp += nbytes
+    let mapped = ontzip.fastq.ovl.read_varint(meta, mut mp)?
+    if mapped > n { fail .Invalid { reason: "fastq" } }
+    if mapped != 0 { fail .Invalid { reason: "fastq" } }
+    let sb = (mapped + 7) / 8
+    if mp + sb > meta.len() { fail .Truncated }
+    mp += sb
+    if mp != meta.len() { fail .Invalid { reason: "fastq" } }
+    let raw_lens: Vec<u64> = Vec.with_capacity(n)
+    for r in 0..n {
+        let bit = (bitmap[r >> 3].to_u64() >> (r & 7)) & 1
+        if bit != 0 { fail .Invalid { reason: "fastq" } }
+        raw_lens.push(lens[r])
+    }
+    let total_raw: u64 = 0
+    for L in raw_lens { total_raw += L }
+    let mut_rp: u64 = 0
+    let sout = ontzip.fastq.cons.decode_seq_smix2_state_raw_c(raw_sec, mut mut_rp, raw_lens.view_of())?
+    if mut_rp != raw_len { fail .Invalid { reason: "fastq" } }
+    if sout.syms.len() != total_raw { fail .Invalid { reason: "fastq" } }
+    for e in 0..sout.exc_pos.len() {
+        if sout.exc_pos[e] >= total_raw { fail .Invalid { reason: "fastq" } }
+    }
+    if !use_dst { seq_buf.clear() }
+    let raw_pos: u64 = 0
+    let exc_i: u64 = 0
+    let exc_pos = sout.exc_pos
+    let exc_val = sout.exc_val
+    let syms = sout.syms
+    for r in 0..n {
+        let L = lens[r]
+        if use_dst {
+            let base = dst_off[r]
+            if base + L > dst.len() { fail .Invalid { reason: "fastq" } }
+            for t in 0..L {
+                let gp = raw_pos + t
+                if exc_i < exc_pos.len() && exc_pos[exc_i] == gp {
+                    dst[base + t] = exc_val[exc_i]
+                    exc_i += 1
+                } else {
+                    dst[base + t] = base_char(syms[gp])
+                }
+            }
+        } else {
+            for t in 0..L {
+                let gp = raw_pos + t
+                if exc_i < exc_pos.len() && exc_pos[exc_i] == gp {
+                    seq_buf.push(exc_val[exc_i])
+                    exc_i += 1
+                } else {
+                    seq_buf.push(base_char(syms[gp]))
+                }
+            }
+        }
+        raw_pos += L
+    }
+    if exc_i != exc_pos.len() { fail .Invalid { reason: "fastq" } }
+}
+
 pub fn decode_seq_sec(sec: [u8], n: u64, lens: [u64], ext_dict: ConsDict, mut seq_buf: Vec<u8>) fails { ontzip.codec.CodecError } {
     let smix = ontzip.fastq.cons.SMix.new(0)
     decode_seq_sec_state(sec, n, lens, ext_dict, mut smix, mut seq_buf)?
@@ -1890,7 +1998,7 @@ priv fn decode_seq_sec_body(sec: [u8], mut pos: u64, n: u64, lens: [u64], dict: 
         if smix2 {
             if dict.n != 0 { fail .Invalid { reason: "fastq" } }
             let m2 = ontzip.fastq.cons.SMix2.new(total_raw)
-            let sout = ontzip.fastq.cons.decode_seq_smix2_state_raw(raw_sec, mut mut_rp, raw_lens.view_of(), mut m2)?
+            let sout = ontzip.fastq.cons.decode_seq_smix2_state_raw_ref(raw_sec, mut mut_rp, raw_lens.view_of(), mut m2)?
             if mut_rp != raw_len { fail .Invalid { reason: "fastq" } }
             if sout.syms.len() != total_raw { fail .Invalid { reason: "fastq" } }
             for e in 0..sout.exc_pos.len() {

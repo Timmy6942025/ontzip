@@ -104,17 +104,21 @@ static inline uint32_t rc_decode_freq(RangeDec *d, uint32_t total, const uint32_
 }
 // QTOT = 1<<20 specialization: shift instead of divide, and compare
 // r*cum[mid] <= code directly instead of computing code/r; bit-identical.
+// r <= 2^44-1 and cum < 2^20, so r*cum fits in 64 bits.  Binary lifting with
+// clamped indices is branchless and avoids mispredicts on the critical path.
 static inline uint32_t rc_decode_freq_20(RangeDec *d, const uint32_t *cum, const uint32_t *freq, int n) {
     uint64_t r = d->range >> 20;
-    int lo = 0, hi = n - 1;
-    while (lo < hi) {
-        int mid = (lo + hi + 1) >> 1;
-        if ((unsigned __int128)r * cum[mid] <= d->code) lo = mid; else hi = mid - 1;
-    }
-    int s = lo;
-    d->code -= r * cum[s];
-    d->range = r * freq[s];
+    int idx = 0;
+#define RC_STEP(S) do { \
+    int c = idx + (S); if (c >= n) c = n - 1; \
+    if (r * (uint64_t)cum[c] <= d->code) idx = c; \
+} while (0)
+    if (n > 128) RC_STEP(128);
+    RC_STEP(64); RC_STEP(32); RC_STEP(16); RC_STEP(8); RC_STEP(4); RC_STEP(2); RC_STEP(1);
+#undef RC_STEP
+    d->code -= r * cum[idx];
+    d->range = r * freq[idx];
     while (d->range < RC_TOP) { d->range <<= 8; d->code = (d->code << 8) | rc_next_byte(d); }
-    return (uint32_t)s;
+    return (uint32_t)idx;
 }
 #endif

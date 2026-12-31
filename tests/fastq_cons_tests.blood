@@ -206,3 +206,58 @@ test "cons global dict roundtrip" {
 }
 
 
+
+test "smix2 C kernel matches Blood reference" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let seqs: Vec<u8> = Vec.with_capacity(8192)
+        let offs: Vec<u64> = Vec.with_capacity(32)
+        let lens: Vec<u64> = Vec.with_capacity(32)
+        let exc_pos: Vec<u64> = Vec.with_capacity(32)
+        let exc_val: Vec<u8> = Vec.with_capacity(32)
+        let base: u64 = 0
+        let s: u64 = 99
+        for r in 0..12 {
+            let L = 120 + r * 37
+            offs.push(seqs.len())
+            lens.push(L)
+            for i in 0..L {
+                s = lcg_next(s)
+                let x = (s >> 33) & 15
+                if x < 12 {
+                    seqs.push(b"ACGT"[(x & 3)])
+                } else {
+                    seqs.push('N')
+                    exc_pos.push(base + i)
+                    exc_val.push('N')
+                }
+            }
+            base += L
+        }
+        let total: u64 = base
+        let mref = ontzip.fastq.cons.SMix2.new(total)
+        let out_ref = std.bytes.Bytes.with_capacity(4096)
+        ontzip.fastq.cons.encode_seq_smix2_state_raw_ref(seqs.view_of(), offs.view_of(), lens.view_of(), exc_pos.view_of(), exc_val.view_of(), mut mref, mut out_ref)?
+        let out_c = std.bytes.Bytes.with_capacity(4096)
+        ontzip.fastq.cons.encode_seq_smix2_state_raw_c(seqs.view_of(), offs.view_of(), lens.view_of(), exc_pos.view_of(), exc_val.view_of(), mut out_c)?
+        assert out_ref.len() == out_c.len()
+        assert std.bytes.eq(out_ref.view_of(), out_c.view_of())
+        let m2 = ontzip.fastq.cons.SMix2.new(total)
+        let rp: u64 = 0
+        let rr = ontzip.fastq.cons.decode_seq_smix2_state_raw_ref(out_ref.view_of(), mut rp, lens.view_of(), mut m2)?
+        let cp: u64 = 0
+        let cr = ontzip.fastq.cons.decode_seq_smix2_state_raw_c(out_c.view_of(), mut cp, lens.view_of())?
+        assert rp == out_ref.len() && cp == out_c.len()
+        assert rr.syms.len() == seqs.len() && cr.syms.len() == seqs.len()
+        assert std.bytes.eq(rr.syms.view_of(), cr.syms.view_of())
+        assert rr.exc_pos.len() == exc_pos.len() && cr.exc_pos.len() == exc_pos.len()
+        for e in 0..exc_pos.len() {
+            assert rr.exc_pos[e] == exc_pos[e] && cr.exc_pos[e] == exc_pos[e]
+            assert rr.exc_val[e] == exc_val[e] && cr.exc_val[e] == exc_val[e]
+        }
+        for i in 0..seqs.len() {
+            let c = seqs[i]
+            let ex = if c == 'A' { 0 } else if c == 'C' { 1 } else if c == 'G' { 2 } else if c == 'T' { 3 } else { 0 }
+            assert rr.syms[i] == ex && cr.syms[i] == ex
+        }
+    }
+}

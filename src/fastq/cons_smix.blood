@@ -885,7 +885,7 @@ priv fn smix2_dec_base(mut d: SDec, mut m: SMix2, hist: u64, prevb: u64) -> u32 
     sym
 }
 
-pub fn encode_seq_smix2_state_raw(seqs: [u8], offs: [u64], lens: [u64], exc_pos: [u64], exc_val: [u8], mut m: SMix2, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+pub fn encode_seq_smix2_state_raw_ref(seqs: [u8], offs: [u64], lens: [u64], exc_pos: [u64], exc_val: [u8], mut m: SMix2, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
     let nreads = lens.len()
     let total: u64 = 0
     for r in 0..nreads { total += lens[r] }
@@ -919,7 +919,7 @@ pub fn encode_seq_smix2_state_raw(seqs: [u8], offs: [u64], lens: [u64], exc_pos:
     out.push_bytes(e.out.view_of())
 }
 
-pub fn decode_seq_smix2_state_raw(d: [u8], mut pos: u64, lens: [u64], mut m: SMix2) -> ontzip.fastq.ovl.SeqOut fails { ontzip.codec.CodecError } {
+pub fn decode_seq_smix2_state_raw_ref(d: [u8], mut pos: u64, lens: [u64], mut m: SMix2) -> ontzip.fastq.ovl.SeqOut fails { ontzip.codec.CodecError } {
     let n = ontzip.fastq.ovl.read_varint(d, mut pos)?
     let nexc = ontzip.fastq.ovl.read_varint(d, mut pos)?
     let sum_lens: u64 = 0
@@ -961,6 +961,85 @@ pub fn decode_seq_smix2_state_raw(d: [u8], mut pos: u64, lens: [u64], mut m: SMi
     }
     if dec.over > 8 { fail .Invalid { reason: "fastq" } }
     if dec.pos > slen { fail .Invalid { reason: "fastq" } }
+    ontzip.fastq.ovl.SeqOut { syms: syms, exc_pos: exc_pos, exc_val: exc_val }
+}
+
+/// C-kernel SMix2 encode: same section framing as the Blood reference
+/// (`encode_seq_smix2_state_raw_ref`); the range-coded stream is produced by
+/// src/ffi/smix2_kernel.c bit-exactly.
+pub fn encode_seq_smix2_state_raw_c(seqs: [u8], offs: [u64], lens: [u64], exc_pos: [u64], exc_val: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let nreads = lens.len()
+    let total: u64 = 0
+    for r in 0..nreads { total += lens[r] }
+    ontzip.fastq.ovl.put_varint(mut out, total)
+    ontzip.fastq.ovl.put_varint(mut out, exc_pos.len())
+    let prev: u64 = 0
+    for e in 0..exc_pos.len() {
+        let p = exc_pos[e]
+        if p < prev || p >= total { fail .Invalid { reason: "fastq" } }
+        ontzip.fastq.ovl.put_varint(mut out, p - prev)
+        out.push_byte(exc_val[e])
+        prev = p
+    }
+    for r in 0..nreads {
+        if offs[r] + lens[r] > seqs.len() { fail .Invalid { reason: "fastq" } }
+    }
+    let h = ontzip.bam.zstd.smix2_encode_raw(seqs, offs, lens, nreads)
+    if h < 0 { fail .Invalid { reason: "fastq" } }
+    let slen = ontzip.bam.zstd.smix2_buf_len(h)
+    if slen < 0 {
+        ontzip.bam.zstd.smix2_buf_free(h)
+        fail .Invalid { reason: "fastq" }
+    }
+    let buf = std.bytes.Bytes.with_capacity(slen.to_u64())
+    if slen > 0 {
+        buf.resize(slen.to_u64(), 0)
+        let dst = buf.slice_mut(0, slen.to_u64())
+        let cp = ontzip.bam.zstd.smix2_buf_copy(h, mut dst)
+        if cp != slen {
+            ontzip.bam.zstd.smix2_buf_free(h)
+            fail .Invalid { reason: "fastq" }
+        }
+    }
+    ontzip.bam.zstd.smix2_buf_free(h)
+    ontzip.fastq.ovl.put_varint(mut out, slen.to_u64())
+    out.push_bytes(buf.view_of()[0..slen.to_u64()])
+}
+
+/// C-kernel SMix2 decode: parses the same framing/validation as the Blood
+/// reference (`decode_seq_smix2_state_raw_ref`) and fills `syms` via the C kernel.
+pub fn decode_seq_smix2_state_raw_c(d: [u8], mut pos: u64, lens: [u64]) -> ontzip.fastq.ovl.SeqOut needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    let n = ontzip.fastq.ovl.read_varint(d, mut pos)?
+    let nexc = ontzip.fastq.ovl.read_varint(d, mut pos)?
+    let sum_lens: u64 = 0
+    for r in 0..lens.len() { sum_lens += lens[r] }
+    if n != sum_lens { fail .Invalid { reason: "fastq" } }
+    if nexc > n { fail .Invalid { reason: "fastq" } }
+    let exc_pos = Vec.with_capacity(nexc)
+    let exc_val = Vec.with_capacity(nexc)
+    let prev: u64 = 0
+    for _ in 0..nexc {
+        let delta = ontzip.fastq.ovl.read_varint(d, mut pos)?
+        let p = prev + delta
+        if p >= n { fail .Invalid { reason: "fastq" } }
+        prev = p
+        exc_pos.push(p)
+        if pos >= d.len() { fail .Truncated }
+        exc_val.push(d[pos])
+        pos += 1
+    }
+    let slen = ontzip.fastq.ovl.read_varint(d, mut pos)?
+    if pos + slen > d.len() { fail .Truncated }
+    let stream = d[pos..pos + slen]
+    pos += slen
+    let syms = Vec.filled<u8>(n, 0)
+    let dst = syms.slice_mut(0, n)
+    let over: u64 = 0
+    let cpos: u64 = 0
+    let rc = ontzip.bam.zstd.smix2_decode_raw(stream, lens, lens.len(), mut dst, mut over, mut cpos)
+    if rc != 0 { fail .Invalid { reason: "fastq" } }
+    if over > 8 { fail .Invalid { reason: "fastq" } }
+    if cpos > slen { fail .Invalid { reason: "fastq" } }
     ontzip.fastq.ovl.SeqOut { syms: syms, exc_pos: exc_pos, exc_val: exc_val }
 }
 
