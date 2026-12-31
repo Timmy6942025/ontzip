@@ -5,7 +5,7 @@ All notable changes to ONTZ are recorded here. The project follows
 [Semantic Versioning](https://semver.org/). Version 1.0.0 is the first public release; the
 sections below summarize the Wave 1–9 development program (2026-12-25 → 2026-12-31) that
 produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
-H2g verification, and the post-1.0.0 v1.0.1 candidate changes (Wave 10B).
+H2g verification, and the post-1.0.0 v1.0.1 candidate changes (Wave 10A + Wave 10B).
 
 ## [Unreleased] — v1.0.1 candidate (2026-12-31)
 
@@ -22,6 +22,23 @@ are unchanged.
   ONTC v2 writer (CDC chunk dedup, per-block zstd-19/LZMA, gzip/BGZF/FASTA/BFQ1/CRR1 recipes)
   and current `corpus range` support (raw/gzip/BGZF/FASTA recipes and ONTZ+BGZF VCF/BED/BAM
   members; POD5/FAST5/SLOW5/FASTQ/plasmid and bam-fastq/cram-recipe reject range).
+- **Native C library `libontzip` (Wave 10A):** ABI version 1 / library version `1.0.1`
+  in `include/libontzip.h`, implemented by `@export` wrappers in `lib/capi.blood` (plus the
+  C support shim `lib/libontzip_shim.c`) over the in-process platform API — no shelling out.
+  Exports `ontzip_version`, `ontzip_last_error`, `ontzip_clear_error`, `ontzip_free`,
+  file API `ontzip_encode_file` / `ontzip_decode_file` / `ontzip_verify_file`, buffer API
+  `ontzip_encode_buffer` / `ontzip_decode_buffer` (24-byte `ontzip_buf`, caller-freed with
+  `ontzip_free`), and `ontzip_info_json` (allocated NUL-terminated `ontzip.info.v1` JSON;
+  signal-sf info for SF containers). Status codes `0 ok / 1 error / 2 usage`; thread-local
+  last error; `--rt-prefix ontzip` runtime helpers (`ontzip_thread_enter/leave`,
+  `ontzip_last_trap_code/msg`, `ontzip_cdylib_last_trap`). Build/test targets: `make lib`
+  (`tools/build_lib.sh` -> `build/libontzip.dylib` + `build/libontzip.a` + generated headers)
+  and `make lib-test` (C smoke `tools/libontzip_smoke.{c,sh}` linked against both libraries,
+  plus `python/tests/test_libontzip_ctypes.py`, 13 ctypes tests). The C ABI lives in `lib/`
+  (excluded from the root package via `unloaded: ["experiments/**", "lib/**"]`) and is staged
+  into `build/.libpkg`, so `build/ontzip` / `build/ontzip-linux` stay byte-identical to the
+  CLI-only build. Docs: `docs/C_LIBRARY.md`, README C library section, ARCHITECTURE Wave 10A,
+  PYTHON_API ctypes note, BLOOD Wave 10A `@export` findings.
 - **Test:** `tests/platform_tests.blood` "cli version command and flags" asserts `version`,
   `--version`, and `-V` exit 0 with the exact three-line report, `--help` contains the version
   line and ONTC v2 footer (and no ONTC v1 text), and an unknown command still exits 2.
@@ -49,6 +66,16 @@ are unchanged.
   `src/cram/cram.blood:113`); `blood test --timeout 120` **301/301**; `./build/ontzip selftest`
   **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34
   current); `python3 -m unittest discover -s python/tests -v` **16/16**; `make linux` ok.
+- **Wave 10A libontzip (on `12df349`, same CLI binaries):** `make lib` produces
+  `build/libontzip.dylib` 10,186,444 B sha256 `54901038…` and `build/libontzip.a`
+  14,949,920 B sha256 `e6353fd3…`; `make lib-test` passes (C smoke 40 checks against each of
+  dylib and static archive; 15 exported symbols match the header; Python ctypes 13/13,
+  including byte-identical containers vs the CLI for fastq/signal/vcf/auto/ref/fastq-nn/
+  signal-sf); `blood check` ok, `blood lint` 0 findings (1 pre-existing advice),
+  `blood test --timeout 120` **301/301**, `selftest` 34/34, legacy conformance 50/50,
+  `make linux` ok; Python suite 29/29 (16 existing + 13 ctypes); `build/ontzip` stays
+  `f8f79678…` (11,466,707 B) and `build/ontzip-linux` stays `7bc7bd37…` (11,819,744 B).
+  Linux library build/runtime is not verified in this wave.
 - **Not re-verified on this build:** full conformance matrix (68 experiments / 129 entries),
   red-team suites, and x86-64 Linux runtime verification were not re-run on `f8f79678…` /
   `7bc7bd37…`; their last verified build remains v1.0.0 `79bc926c…` / `4d847616…`. The change
@@ -255,9 +282,11 @@ are unchanged.
 - **CLI help footer** (fixed in the v1.0.1 candidate above): the v1.0.0 built-in `--help`
   footer still describes `corpus create` as ONTC v1; the current writer emits ONTC v2 (see
   `docs/PLATFORM.md` §22–24 and `docs/USAGE.md`).
-- **Python API scope**: the `python/ontzip` package (version 0.1.0) is a pure-stdlib
-  subprocess wrapper around the CLI; there is no shared library or C ABI yet (`libontzip`
-  feasibility and the path to a C ABI are in `docs/ARCHITECTURE.md` Wave 9D).
+- **Python API scope** (native library added in Wave 10A above): the `python/ontzip`
+  package (version 0.1.0 at v1.0.0) is a pure-stdlib subprocess wrapper around the CLI; at
+  v1.0.0 there was no shared library or C ABI yet (`libontzip` feasibility and the path to a
+  C ABI are in `docs/ARCHITECTURE.md` Wave 9D; the C ABI now exists in `docs/C_LIBRARY.md`,
+  but the Python package still uses the subprocess backend).
 
 ### Release preparation (Wave 9E, 2026-12-31)
 

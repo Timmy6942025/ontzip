@@ -1,0 +1,543 @@
+namespace ontzip.capi
+
+// Stable C ABI for libontzip (cdylib / staticlib). The public contract is
+// include/libontzip.h and docs/C_LIBRARY.md. Each @export is a thin,
+// needs-free wrapper that provides the same host/extern layers as ontzip.main
+// and calls the in-process platform API (no shelling out, no CLI argv parsing).
+
+extern service ShimC {
+    fn copy(data: [u8]) -> std.ffi.MutPtr<u8> = "ontzip_shim_copy"
+    fn free(p: std.ffi.MutPtr<u8>) = "ontzip_shim_free"
+    fn set_error(msg: std.ffi.CStr) = "ontzip_shim_set_error"
+    fn get_error() -> std.ffi.CStr = "ontzip_shim_get_error"
+    fn clear_error() = "ontzip_shim_clear_error"
+}
+
+/// Result of a buffer-based call. Layout matches `ontzip_buf` in
+/// include/libontzip.h (24 bytes: i32 + pad + pointer + size_t).
+@repr(C)
+pub struct OntzipBuf {
+    pub status: i32
+    pub data: std.ffi.MutPtr<u8>
+    pub len: std.ffi.CSize
+}
+
+priv fn set_err(msg: str) needs { ShimC } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(msg) ?? { std.ffi.cstr_static("error") }
+        ShimC.set_error(c)
+    }
+}
+
+priv fn clear_err() needs { ShimC } {
+    ShimC.clear_error()
+}
+
+priv fn usage_err(msg: str) -> i32 needs { ShimC } {
+    set_err(msg)
+    2
+}
+
+priv fn fail_err(msg: str) -> i32 needs { ShimC } {
+    set_err(msg)
+    1
+}
+
+priv fn make_buf_err(status: i32, msg: str) -> OntzipBuf needs { ShimC } {
+    set_err(msg)
+    OntzipBuf { status: status, data: std.ffi.MutPtr.null(), len: std.ffi.CSize.from_u64(0) }
+}
+
+priv fn make_buf_ok(data: [u8]) -> OntzipBuf needs { ShimC } {
+    if data.len() == 0 {
+        return OntzipBuf { status: 0, data: std.ffi.MutPtr.null(), len: std.ffi.CSize.from_u64(0) }
+    }
+    let p = ShimC.copy(data)
+    if p.is_null() {
+        return make_buf_err(1, "out of memory")
+    }
+    OntzipBuf { status: 0, data: p, len: std.ffi.CSize.from_u64(data.len()) }
+}
+
+priv fn opt_str(p: Option<std.ffi.CStr>, what: str) -> Result<str, str> {
+    if p is .Some(c) {
+        let s = try { c.to_str()? } catch { std.Malformed { .. } => return .Err("${what} is not valid UTF-8") }
+        .Ok(s.clone())
+    } else {
+        .Ok("")
+    }
+}
+
+priv fn req_str(p: Option<std.ffi.CStr>, what: str) -> Result<str, str> {
+    if p is .Some(c) {
+        let s = try { c.to_str()? } catch { std.Malformed { .. } => return .Err("${what} is not valid UTF-8") }
+        if s == "" {
+            return .Err("${what} must not be empty")
+        }
+        .Ok(s.clone())
+    } else {
+        .Err("${what} must not be NULL")
+    }
+}
+
+priv fn norm_threads(threads: u32) -> Result<u64, str> {
+    if threads == 0 {
+        return .Ok(4)
+    }
+    if threads > 64 {
+        return .Err("threads out of range (0 or 1..64)")
+    }
+    .Ok(threads.to_u64())
+}
+
+@derive(Copy)
+priv struct CodecSpec {
+    codec: u8
+    signal_mode: Option<u8>
+}
+
+priv fn parse_codec_opt(p: Option<std.ffi.CStr>) -> Result<CodecSpec, str> {
+    let s = match opt_str(p, "codec") {
+        .Ok(v) => v,
+        .Err(e) => return .Err(e),
+    }
+    if s == "" {
+        return .Ok(CodecSpec { codec: ontzip.codec.CODEC_AUTO, signal_mode: .None })
+    }
+    let (c, m) = try { ontzip.io.parse_codec_spec(s)? } catch { ontzip.io.UsageError { msg } => return .Err(msg.clone()) }
+    .Ok(CodecSpec { codec: c, signal_mode: m })
+}
+
+priv fn validate_paths(inp: str, outp: str) -> Result<(), str> {
+    if inp == "-" || outp == "-" {
+        return .Err("stdin/stdout ('-') is not supported by libontzip; pass file paths")
+    }
+    .Ok(())
+}
+
+priv fn apply_default_block_size(mut opts: ontzip.platform.api.EncodeOptions) -> () {
+    if opts.codec == ontzip.codec.CODEC_SIGNAL && opts.signal_mode == ontzip.codec.SIGNAL_MODE_SCM2 {
+        opts.block_size = 67_108_864
+    } else if opts.codec == ontzip.codec.CODEC_SIGNAL && opts.signal_mode == ontzip.codec.SIGNAL_MODE_SCM3 {
+        opts.block_size = 8_388_608
+    } else if opts.codec == ontzip.codec.CODEC_FASTQ && opts.signal_mode == ontzip.codec.FASTQ_MODE_CONS {
+        opts.block_size = 67_108_864
+    }
+}
+
+priv fn is_buffer_encode_unsupported(codec: u8, signal_mode: Option<u8>) -> bool {
+    if codec == ontzip.codec.CODEC_POD5 || codec == ontzip.codec.CODEC_BAM || codec == ontzip.codec.CODEC_BAM2 || codec == ontzip.codec.CODEC_VCF || codec == ontzip.codec.CODEC_CRAM || codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 || codec == ontzip.codec.CODEC_SIGNAL_SF {
+        return true
+    }
+    if codec == ontzip.codec.CODEC_FASTQ {
+        if signal_mode is .Some(m) {
+            if m == ontzip.codec.FASTQ_MODE_CONS {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn encode_file_impl(in_path: Option<std.ffi.CStr>, out_path: Option<std.ffi.CStr>, codec: Option<std.ffi.CStr>, threads: u32, ref_path: Option<std.ffi.CStr>, model_path: Option<std.ffi.CStr>) -> i32 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ShimC } {
+    clear_err()
+    let inp = match req_str(in_path, "in_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    let outp = match req_str(out_path, "out_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    let ref = match opt_str(ref_path, "ref_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    let model = match opt_str(model_path, "model_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    match validate_paths(inp, outp) {
+        .Ok(_) => (),
+        .Err(e) => return usage_err(e),
+    }
+    let th = match norm_threads(threads) {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    let spec = match parse_codec_opt(codec) {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    if spec.codec == ontzip.codec.CODEC_SIGNAL_SF {
+        if model == "" {
+            return usage_err("codec signal-sf requires model_path")
+        }
+        let fmt = ontzip.signal.sf.detect_input_format(inp)
+        if fmt != ontzip.codec.FORMAT_ONTR && fmt != ontzip.codec.FORMAT_POD5 {
+            return usage_err("codec signal-sf requires ONTR or POD5 input")
+        }
+        let comp = ontzip.signal.sf.encode_file(inp, model, outp, th, 0, 0, 0, 0, 0, -1)
+        if comp < 0 {
+            return fail_err("signal-sf encode failed")
+        }
+        return 0
+    }
+    let opts = ontzip.platform.api.EncodeOptions.default()
+    opts.codec = spec.codec
+    if spec.signal_mode is .Some(m) {
+        opts.signal_mode = m
+    }
+    opts.threads = th
+    opts.ref = ref.clone()
+    opts.model = model.clone()
+    apply_default_block_size(mut opts)
+    let rep = try {
+        ontzip.platform.api.encode_file(inp, outp, opts)?
+    } catch {
+        ontzip.io.UsageError { msg } => return usage_err(msg),
+        std.sys.IoError { path, .. } => return fail_err("I/O error: ${path}"),
+        e => return fail_err("codec error: $e"),
+    }
+    let _ = rep
+    0
+}
+
+priv fn decode_file_impl(in_path: Option<std.ffi.CStr>, out_path: Option<std.ffi.CStr>, threads: u32, ref_path: Option<std.ffi.CStr>) -> i32 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ShimC } {
+    clear_err()
+    let inp = match req_str(in_path, "in_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    let outp = match req_str(out_path, "out_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    let ref = match opt_str(ref_path, "ref_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    match validate_paths(inp, outp) {
+        .Ok(_) => (),
+        .Err(e) => return usage_err(e),
+    }
+    let th = match norm_threads(threads) {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    if ontzip.signal.sf.file_is_sf(inp) {
+        let rc = ontzip.signal.sf.decode_file(inp, outp, th)
+        if rc < 0 {
+            return fail_err("signal-sf decode failed")
+        }
+        return 0
+    }
+    let opts = ontzip.platform.api.DecodeOptions.default()
+    opts.threads = th
+    opts.ref = ref.clone()
+    let rep = try {
+        ontzip.platform.api.decode_file(inp, outp, opts)?
+    } catch {
+        ontzip.io.UsageError { msg } => return usage_err(msg),
+        std.sys.IoError { path, .. } => return fail_err("I/O error: ${path}"),
+        e => return fail_err("codec error: $e"),
+    }
+    let _ = rep
+    0
+}
+
+priv fn verify_file_impl(in_path: Option<std.ffi.CStr>, ref_path: Option<std.ffi.CStr>) -> i32 needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ShimC } {
+    clear_err()
+    let inp = match req_str(in_path, "in_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    let ref = match opt_str(ref_path, "ref_path") {
+        .Ok(v) => v,
+        .Err(e) => return usage_err(e),
+    }
+    if inp == "-" {
+        return usage_err("in_path must be a file path")
+    }
+    let vr = try {
+        ontzip.platform.api.verify_file(inp, ref)?
+    } catch {
+        std.sys.IoError { path, .. } => return fail_err("I/O error: ${path}"),
+        e => return fail_err("codec error: $e"),
+    }
+    if vr.ok {
+        return 0
+    }
+    if vr.first_error != "" {
+        fail_err("verification failed: ${vr.blocks_failed} of ${vr.blocks} blocks failed (${vr.first_error})")
+    } else {
+        fail_err("verification failed: ${vr.blocks_failed} of ${vr.blocks} blocks failed")
+    }
+}
+
+priv fn make_json_buf(js: str) -> OntzipBuf needs { ShimC } {
+    let out = std.bytes.Bytes.with_capacity(js.len() + 1)
+    out.push_bytes(js)
+    out.push_byte(0)
+    let p = ShimC.copy(out.view_of())
+    if p.is_null() {
+        return make_buf_err(1, "out of memory")
+    }
+    OntzipBuf { status: 0, data: p, len: std.ffi.CSize.from_u64(js.len()) }
+}
+
+priv fn info_json_impl(in_path: Option<std.ffi.CStr>, ref_path: Option<std.ffi.CStr>) -> OntzipBuf needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ShimC } {
+    clear_err()
+    let inp = match req_str(in_path, "in_path") {
+        .Ok(v) => v,
+        .Err(e) => return make_buf_err(2, e),
+    }
+    let ref = match opt_str(ref_path, "ref_path") {
+        .Ok(v) => v,
+        .Err(e) => return make_buf_err(2, e),
+    }
+    if inp == "-" {
+        return make_buf_err(2, "in_path must be a file path")
+    }
+    if ontzip.signal.sf.file_is_sf(inp) {
+        let info = try {
+            ontzip.signal.sf.info_file(inp)?
+        } catch {
+            std.sys.IoError { path, .. } => return make_buf_err(1, "I/O error: ${path}"),
+            e => return make_buf_err(1, "codec error: $e"),
+        }
+        let js = std.json.encode(info)
+        return make_json_buf(js)
+    }
+    let js = try {
+        ontzip.platform.info.info_json(inp, false, ref, "")?
+    } catch {
+        std.sys.IoError { path, .. } => return make_buf_err(1, "I/O error: ${path}"),
+        e => return make_buf_err(1, "codec error: $e"),
+    }
+    make_json_buf(js)
+}
+
+priv fn encode_buffer_impl(in_data: [u8], codec: Option<std.ffi.CStr>, threads: u32, model_path: Option<std.ffi.CStr>) -> OntzipBuf needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ShimC } {
+    clear_err()
+    let model = match opt_str(model_path, "model_path") {
+        .Ok(v) => v,
+        .Err(e) => return make_buf_err(2, e),
+    }
+    let th = match norm_threads(threads) {
+        .Ok(v) => v,
+        .Err(e) => return make_buf_err(2, e),
+    }
+    let spec = match parse_codec_opt(codec) {
+        .Ok(v) => v,
+        .Err(e) => return make_buf_err(2, e),
+    }
+    if is_buffer_encode_unsupported(spec.codec, spec.signal_mode) {
+        let name = if spec.codec == ontzip.codec.CODEC_FASTQ { "fastq-cons" } else { ontzip.codec.codec_name(spec.codec) }
+        return make_buf_err(2, "codec '${name}' requires ontzip_encode_file")
+    }
+    if model != "" && spec.codec != ontzip.codec.CODEC_FASTQ_NN {
+        return make_buf_err(2, "model_path is only supported with codec fastq-nn in ontzip_encode_buffer")
+    }
+    if spec.codec == ontzip.codec.CODEC_FASTQ_NN && model != "" {
+        if ontzip.io.detect_format_full(in_data) != ontzip.codec.FORMAT_FASTQ {
+            return make_buf_err(1, "fastq-nn requires FASTQ input")
+        }
+        let mb = try {
+            ontzip.fastq.nn.load_model(model)?
+        } catch {
+            std.sys.IoError { path, .. } => return make_buf_err(1, "I/O error: ${path}"),
+        }
+        let archive = std.bytes.Bytes.new()
+        try {
+            ontzip.fastq.nn.encode_into(in_data, mb.view_of(), th, mut archive)?
+        } catch {
+            e => return make_buf_err(1, "codec error: $e"),
+        }
+        let cont = try {
+            ontzip.fastq.nn.build_container(archive.view_of(), ontzip.container.DEFAULT_BLOCK_SIZE)?
+        } catch {
+            e => return make_buf_err(1, "codec error: $e"),
+        }
+        return make_buf_ok(cont.view_of())
+    }
+    let opts = ontzip.platform.api.EncodeOptions.default()
+    opts.codec = spec.codec
+    if spec.signal_mode is .Some(m) {
+        opts.signal_mode = m
+    }
+    opts.threads = th
+    apply_default_block_size(mut opts)
+    let out = try {
+        ontzip.platform.api.encode_bytes(in_data, opts)?
+    } catch {
+        e => return make_buf_err(1, "codec error: $e"),
+    }
+    make_buf_ok(out.view_of())
+}
+
+priv fn decode_buffer_impl(in_data: [u8], threads: u32, ref_path: Option<std.ffi.CStr>) -> OntzipBuf needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ShimC } {
+    clear_err()
+    let ref = match opt_str(ref_path, "ref_path") {
+        .Ok(v) => v,
+        .Err(e) => return make_buf_err(2, e),
+    }
+    let th = match norm_threads(threads) {
+        .Ok(v) => v,
+        .Err(e) => return make_buf_err(2, e),
+    }
+    if in_data.len() >= 16 && in_data[0] == 'O' && in_data[1] == 'N' && in_data[2] == 'T' && in_data[3] == 'Z' {
+        let c = in_data[5]
+        if c == ontzip.codec.CODEC_BAM || c == ontzip.codec.CODEC_BAM2 || c == ontzip.codec.CODEC_POD5 || c == ontzip.codec.CODEC_CRAM {
+            return make_buf_err(2, "codec '${ontzip.codec.codec_name(c)}' requires ontzip_decode_file")
+        }
+    }
+    if ref != "" {
+        let r = try {
+            ontzip.fastq.refref.load_fasta(ref)?
+        } catch {
+            std.sys.IoError { path, .. } => return make_buf_err(1, "I/O error: ${path}"),
+            e => return make_buf_err(1, "codec error: $e"),
+        }
+        let out = try {
+            ontzip.io.decode_container_parallel_ref(in_data, th, r)?
+        } catch {
+            e => return make_buf_err(1, "codec error: $e"),
+        }
+        return make_buf_ok(out.view_of())
+    }
+    let opts = ontzip.platform.api.DecodeOptions.default()
+    opts.threads = th
+    let out = try {
+        ontzip.platform.api.decode_bytes(in_data, opts)?
+    } catch {
+        e => return make_buf_err(1, "codec error: $e"),
+    }
+    make_buf_ok(out.view_of())
+}
+
+// ---------------------------------------------------------------------------
+// Exported C ABI (see include/libontzip.h)
+// ---------------------------------------------------------------------------
+
+@export("ontzip_version")
+pub fn ontzip_version() -> std.ffi.CStr {
+    std.ffi.cstr_static("1.0.1")
+}
+
+@export("ontzip_last_error")
+pub fn ontzip_last_error() -> std.ffi.CStr {
+    provide { ShimC } {
+        ShimC.get_error()
+    }
+}
+
+@export("ontzip_clear_error")
+pub fn ontzip_clear_error() {
+    provide { ShimC } {
+        ShimC.clear_error()
+    }
+}
+
+@export("ontzip_free")
+pub fn ontzip_free(p: Option<std.ffi.MutPtr<u8>>) {
+    if p is .Some(ptr) {
+        provide { ShimC } {
+            ShimC.free(ptr)
+        }
+    }
+}
+
+@export("ontzip_encode_file")
+pub fn ontzip_encode_file(in_path: Option<std.ffi.CStr>, out_path: Option<std.ffi.CStr>, codec: Option<std.ffi.CStr>, threads: u32, ref_path: Option<std.ffi.CStr>, model_path: Option<std.ffi.CStr>) -> i32 {
+    provide {
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.tasks.PoolTasks,
+        ontzip.pod5.Pod5C,
+        ontzip.checksum.CrcHw,
+        ontzip.bam.zstd.ZstdC,
+        ontzip.bam.v2.Bamz2C,
+        ontzip.bed.gz.GzC,
+        ontzip.cram.CramC,
+        ontzip.platform.api.FsxC,
+        ontzip.signal.scm3.ScmC,
+        ontzip.signal.scm2.Scm2C,
+        ShimC,
+    } {
+        encode_file_impl(in_path, out_path, codec, threads, ref_path, model_path)
+    }
+}
+
+@export("ontzip_decode_file")
+pub fn ontzip_decode_file(in_path: Option<std.ffi.CStr>, out_path: Option<std.ffi.CStr>, threads: u32, ref_path: Option<std.ffi.CStr>) -> i32 {
+    provide {
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.sys.SystemEnv,
+        std.tasks.PoolTasks,
+        ontzip.pod5.Pod5C,
+        ontzip.checksum.CrcHw,
+        ontzip.bam.zstd.ZstdC,
+        ontzip.bam.v2.Bamz2C,
+        ontzip.cram.CramC,
+        ontzip.platform.api.FsxC,
+        ontzip.signal.scm3.ScmC,
+        ontzip.signal.scm2.Scm2C,
+        ShimC,
+    } {
+        decode_file_impl(in_path, out_path, threads, ref_path)
+    }
+}
+
+@export("ontzip_verify_file")
+pub fn ontzip_verify_file(in_path: Option<std.ffi.CStr>, ref_path: Option<std.ffi.CStr>) -> i32 {
+    provide {
+        std.sys.SystemFs,
+        ontzip.checksum.CrcHw,
+        ontzip.bam.zstd.ZstdC,
+        ontzip.bam.v2.Bamz2C,
+        ontzip.signal.scm3.ScmC,
+        ontzip.signal.scm2.Scm2C,
+        ShimC,
+    } {
+        verify_file_impl(in_path, ref_path)
+    }
+}
+
+@export("ontzip_info_json")
+pub fn ontzip_info_json(in_path: Option<std.ffi.CStr>, ref_path: Option<std.ffi.CStr>) -> OntzipBuf {
+    provide {
+        std.sys.SystemFs,
+        ontzip.checksum.CrcHw,
+        ontzip.bam.zstd.ZstdC,
+        ontzip.bam.v2.Bamz2C,
+        ontzip.signal.scm3.ScmC,
+        ontzip.signal.scm2.Scm2C,
+        ShimC,
+    } {
+        info_json_impl(in_path, ref_path)
+    }
+}
+
+@export("ontzip_encode_buffer")
+pub fn ontzip_encode_buffer(in_data: [u8], codec: Option<std.ffi.CStr>, threads: u32, model_path: Option<std.ffi.CStr>) -> OntzipBuf {
+    provide { std.sys.SystemFs, ontzip.bam.zstd.ZstdC, ShimC } {
+        encode_buffer_impl(in_data, codec, threads, model_path)
+    }
+}
+
+@export("ontzip_decode_buffer")
+pub fn ontzip_decode_buffer(in_data: [u8], threads: u32, ref_path: Option<std.ffi.CStr>) -> OntzipBuf {
+    provide {
+        std.sys.SystemFs,
+        std.tasks.PoolTasks,
+        ontzip.bam.zstd.ZstdC,
+        ontzip.checksum.CrcHw,
+        ontzip.signal.scm3.ScmC,
+        ontzip.signal.scm2.Scm2C,
+        ShimC,
+    } {
+        decode_buffer_impl(in_data, threads, ref_path)
+    }
+}

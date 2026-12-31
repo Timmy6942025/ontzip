@@ -2,7 +2,7 @@ Package {
     name: "ontzip"
     version: "1.0.1"
     entry: "ontzip.main"
-    unloaded: ["experiments/**"]
+    unloaded: ["experiments/**", "lib/**"]
     test_deps: [Dep { name: "verify", source: .Blood }]
     ffi: Ffi {
         symbols: [

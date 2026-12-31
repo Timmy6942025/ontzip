@@ -834,3 +834,73 @@ python3 tools/legacy_conformance.py --bin build/ontzip
   (v0.0.25 logs).
 - `docs/BLOOD.md` — this document (updated for v0.0.26; v0.0.25 measurements retained and
   labelled).
+
+## Wave 10A — libontzip C ABI (`@export`) findings (2026-12-31)
+
+Context: building `libontzip` (ABI v1, `include/libontzip.h`, `lib/capi.blood`,
+`lib/libontzip_shim.c`) on Blood v0.0.28, on the Wave 10B v1.0.1 candidate
+(`12df349`). Measured in a scratch worktree on macOS arm64 (Apple M4 Pro, Blood v0.0.28).
+
+### What `@export` allowed
+
+- **Exports can use host services via explicit layers.** An `@export` is a
+  needs-free root; `needs { std.sys.Fs }` on an export is refused, and
+  `provide { std.sys.Host }` is refused ("`std.sys.Host` is the whole machine,
+  and only a program root grants it: provide it in the body of `main` or a
+  `test`"). `provide { std.sys.SystemFs }` (and `SystemStdio`, `SystemEnv`,
+  `std.tasks.PoolTasks`, and the package's `extern service`s) works in an
+  export, so wrappers can call the same in-process `ontzip.platform.api.*`
+  functions as the CLI. `std.mem.Arena` can be provided inside helpers for
+  `CStr.from_str`.
+- **C ABI types.** `std.ffi.CStr` and `Option<std.ffi.CStr>` cross as
+  `const char *` (NULL allowed for `Option`); `[u8]` / `mut [u8]` cross as
+  `(ptr, size_t)`; `mut` scalar out-params work for ints/bools/enums but
+  `mut out_len: std.ffi.CSize` is refused ("C may only read this type"); a
+  `@repr(C)` struct with `i32`, `MutPtr<u8>`, `CSize` fields returns by value
+  (24 bytes, static-asserted by the generated header) and works as the
+  `ontzip_buf` result. `Option<MutPtr<u8>>` gives a nullable pointer for
+  `ontzip_free(NULL)`. Returning `std.ffi.CStr` from an export and from an
+  `extern service` (for `ontzip_last_error`) works.
+- **Symbols must be declared.** The package's `ffi.symbols` must list the
+  `@export` names as well as C shim symbols ("ffi.symbols does not admit C
+  symbol …" otherwise). The C shim (`ontzip_shim_copy/free/set_error/
+  get_error/clear_error`) is linked from `Ffi.common.c_sources`.
+- **Builds.** `blood build --emit cdylib --rt-prefix ontzip --emit-header …
+  -o build/libontzip.dylib` and `--emit staticlib` both work. `--rt-prefix
+  ontzip` renames the five runtime helpers to `ontzip_thread_enter/leave`,
+  `ontzip_last_trap_code/msg`, `ontzip_cdylib_last_trap`; the default prefix
+  is `blood_`.
+- **Runtime.** Foreign pthreads called libontzip both with and without
+  `ontzip_thread_enter()`/`leave()` in the smoke test; the header documents
+  the enter/leave pattern as recommended. `last_error` is a `_Thread_local`
+  buffer in the shim, so concurrent threads see independent errors (tested in
+  C and Python). Traps (e.g. NULL with `in_len > 0`) return a zero sentinel
+  and set `ontzip_last_trap_code()`; required path pointers are `Option<CStr>`
+  so NULL is rejected as `ONTZIP_USAGE` instead of trapping.
+
+### Compiler/build limitations hit
+
+- **`--emit staticlib` refuses package `libs`/`ld_flags`.** With the root
+  manifest (`libs: ["zstd","z","bz2","lzma","m","pthread"]`, `ld_flags:
+  ["-L/opt/homebrew/lib"]`) the build fails: "static archive cannot embed a
+  package's -l/-L/-framework/ld flags; the app linking … must link them". The
+  staging script drops those two fields for the staticlib build; callers link
+  `-L/opt/homebrew/lib -lzstd -lz -lbz2 -llzma -lm -lpthread` (macOS).
+- **Cross-target staticlib needs a musl sysroot.** `blood build --emit
+  staticlib --target x86_64-unknown-linux-musl` on macOS fails with "missing
+  musl C headers for x86_64-unknown-linux-musl: install musl-dev … or set
+  BLOOD_MUSL_SYSROOT". Linux library builds are therefore native-host only
+  here (documented in `docs/C_LIBRARY.md`); `make linux` still uses the IR +
+  `zig cc` pipeline for the CLI.
+- **Every `.blood` file under `src/` changes the CLI binary.** Adding the C
+  ABI directly under `src/` (even without the shim) changed `build/ontzip`
+  from 11,466,707 B `79bc926c…` to 11,466,627 B `246988ee…` (the C ABI
+  symbols were not present in the binary; the extra module changed the
+  compiled layout). Adding an unreferenced stub `src/zz_unused.blood` also
+  changed the hash (11,466,719 B `8960e395…`). Keeping the C ABI in `lib/`
+  with root `package.blood` `unloaded: ["experiments/**", "lib/**"]` and
+  staging via `tools/build_lib.sh` keeps the CLI byte-identical (verified:
+  `build/ontzip` stays `f8f79678…` on the v1.0.1 candidate; `make linux` stays
+  `7bc7bd37…`). The root `unloaded` glob is required: without `lib/**`,
+  `blood check`/`blood build` scan `lib/capi.blood` and reject the missing
+  `ffi.symbols` entries.

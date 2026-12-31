@@ -7,9 +7,14 @@ ONTZ containers without hand-writing subprocess calls. It has no third-party
 dependencies and requires Python 3.9+.
 
 The wrapper is a subprocess client: it does not load a shared library and
-does not reimplement any codec. See the Wave 9D section of
-[ARCHITECTURE.md](ARCHITECTURE.md) for the shared-library feasibility findings
-and what a C ABI (`libontzip`) would require later.
+does not reimplement any codec. A native C ABI (`libontzip`, Wave 10A) now
+exists for in-process use and can be called from Python via `ctypes`; see
+[C_LIBRARY.md](C_LIBRARY.md) and
+[`python/tests/test_libontzip_ctypes.py`](../python/tests/test_libontzip_ctypes.py).
+The `ontzip` package does not use it yet (the subprocess backend remains the
+default). See the Wave 9D section of [ARCHITECTURE.md](ARCHITECTURE.md) for the
+shared-library feasibility findings and the Wave 10A section for the shipped
+ABI.
 
 ## Install from source
 
@@ -236,13 +241,39 @@ The wrapper maps the CLI's exit codes directly to `OntzipError.returncode`:
 - **Threads** are per invocation (`threads=N`); thread pools are not shared
   between calls.
 
+## Native library (`ctypes`)
+
+`make lib` builds `build/libontzip.dylib` (macOS) / `build/libontzip.so`
+(Linux) and `build/libontzip.a` from the C ABI in `lib/capi.blood`; the header
+is `include/libontzip.h` (ABI v1). Python can call it directly with `ctypes`
+for in-process encode/decode/verify/info and buffer round-trips — no subprocess
+startup. The full binding example and 13 tests are in
+[`python/tests/test_libontzip_ctypes.py`](../python/tests/test_libontzip_ctypes.py):
+
+```sh
+make lib
+python3 python/tests/test_libontzip_ctypes.py -v
+```
+
+```python
+import ctypes
+lib = ctypes.CDLL("build/libontzip.dylib")
+lib.ontzip_version.restype = ctypes.c_char_p
+print(lib.ontzip_version().decode())   # "1.0.1"
+```
+
+The ABI, ownership rules, thread-safety, error codes, and limitations are
+documented in [C_LIBRARY.md](C_LIBRARY.md). The `ontzip` package below still
+uses its subprocess backend; re-backing it on `libontzip` (with the subprocess
+fallback) is the planned next step.
+
 ## Limitations
 
-- **CLI subprocess, not an in-process library.** No shared library
-  (`libontzip`) exists yet; every call pays process startup and JSON
-  serialization, and there is no zero-copy buffer API or shared thread pool.
-  The feasibility findings and the C ABI work required to expose `libontzip`
-  are documented in the Wave 9D section of [ARCHITECTURE.md](ARCHITECTURE.md).
+- **CLI subprocess in this package, not the in-process library.** The
+  `ontzip` package still spawns the CLI for every call (process startup and
+  JSON serialization); a native `libontzip` C ABI now exists (Wave 10A,
+  [C_LIBRARY.md](C_LIBRARY.md)) and can be called from Python via `ctypes`,
+  but the wrapper does not use it yet.
 - **`info` is shallow by default** (metadata and block headers only, like the
   CLI without `--deep`). Use `run("info", "--deep", path)` or the CLI directly
   for deep verification/format stats.
@@ -265,7 +296,15 @@ python3 -m unittest discover -s python/tests -v
 
 Tests that need the binary skip cleanly (with `skipped 'ontzip binary not
 found'`) when no executable is available; discovery/error-type tests still
-run. Against the final v1.0.0 build (Wave 9 H2g on `c420996`: `build/ontzip`
+run. The native `ctypes` smoke test lives in
+`python/tests/test_libontzip_ctypes.py` (13 tests; needs `make lib`, skips
+cleanly when `build/libontzip.dylib`/`.so` is absent). Discovery now runs
+29 tests when the library is built (16 subprocess tests + 13 ctypes tests) and
+16 + 13 skipped without it; the ctypes test can also be run directly:
+
+```sh
+python3 python/tests/test_libontzip_ctypes.py -v
+``` Against the final v1.0.0 build (Wave 9 H2g on `c420996`: `build/ontzip`
 11,466,707 B sha256 `79bc926c…`), all 16 tests pass in ~0.6 s (first run on the
 earlier Wave 8 H2f build `fd59bc10…`, re-run on the final build). Re-run on the
 v1.0.1 candidate (`build/ontzip` 11,466,707 B sha256 `f8f79678…`, package

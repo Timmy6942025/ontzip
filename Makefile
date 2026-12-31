@@ -3,7 +3,7 @@ BUILD_DIR := build
 BIN := $(BUILD_DIR)/ontzip
 LINUX_BIN := $(BUILD_DIR)/ontzip-linux
 
-.PHONY: all build test check lint selftest linux sync-codecs clean
+.PHONY: all build test check lint selftest linux lib lib-test sync-codecs clean
 
 all: build
 
@@ -26,6 +26,15 @@ selftest: build
 
 linux:
 	tools/build_linux.sh
+
+# Native C ABI library: build/libontzip.dylib (or .so), build/libontzip.a and
+# the generated headers. The C ABI lives in lib/ and is staged into a temporary
+# package so build/ontzip stays byte-identical to the CLI-only build.
+lib:
+	tools/build_lib.sh all
+
+lib-test: lib
+	tools/libontzip_smoke.sh --no-build
 
 # Regenerate src/codec_glue.blood from the codec modules present in the tree.
 # Signal/FASTQ codec threads drop src/signal/codec.blood and src/fastq/codec.blood
@@ -143,4 +152,5 @@ sync-codecs:
 	  if cmp -s $$tmp src/codec_glue.blood; then rm -f $$tmp; else mv $$tmp src/codec_glue.blood; fi'
 
 clean:
-	rm -f $(BIN) $(LINUX_BIN)
+	rm -f $(BIN) $(LINUX_BIN) $(BUILD_DIR)/libontzip.dylib $(BUILD_DIR)/libontzip.so $(BUILD_DIR)/libontzip.a $(BUILD_DIR)/libontzip.generated.h $(BUILD_DIR)/libontzip.static.generated.h
+	rm -rf $(BUILD_DIR)/.libpkg

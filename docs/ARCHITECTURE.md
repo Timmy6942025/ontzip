@@ -2154,3 +2154,26 @@ Evidence:
 2. Add `src/lib.blood` `@export` wrappers + buffer alloc/free + error-code enum; declare `ffi.symbols`; build cdylib/staticlib + header in `make lib`.
 3. Add a C/ctypes binding and A/B tests against the CLI (byte-identical containers, identical verify results, trap/error mapping).
 4. Swap the Python package's internals to load `libontzip` when present, keeping the current subprocess backend as fallback.
+
+## Wave 10A — libontzip C ABI (2026-12-31)
+
+Base `origin/main` `12df349` (Wave 10B v1.0.1 candidate; Blood v0.0.28). Adds the native C ABI (`include/libontzip.h`, `lib/capi.blood`, `lib/libontzip_shim.c`, `tools/build_lib.sh`, `make lib`/`make lib-test`) and the C + Python `ctypes` smoke tests (`tools/libontzip_smoke.{c,sh}`, `python/tests/test_libontzip_ctypes.py`). CLI binaries are unchanged: `build/ontzip` 11,466,707 B sha256 `f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335` (reproduced before/after; the Wave 10B hash) and `build/ontzip-linux` 11,819,744 B sha256 `7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307`.
+
+### What shipped
+
+- **ABI v1 / library version 1.0.1**: `ontzip_version`, `ontzip_last_error`, `ontzip_clear_error`, `ontzip_free`; file API `ontzip_encode_file`, `ontzip_decode_file`, `ontzip_verify_file`; buffer API `ontzip_encode_buffer`, `ontzip_decode_buffer` returning the 24-byte `ontzip_buf { int32_t status; uint8_t *data; size_t len; }` (free with `ontzip_free`); `ontzip_info_json` (allocated NUL-terminated `ontzip.info.v1` JSON, or signal-sf info JSON); status codes `0 ok / 1 error / 2 usage`; thread-local last error.
+- **In-process wrappers**: `lib/capi.blood` `@export`s call `ontzip.platform.api.encode_file`/`decode_file`/`verify_file`/`encode_bytes`/`decode_bytes`, `ontzip.platform.info.info_json`, and `ontzip.signal.sf` (signal-sf encode/decode/info). Each export is needs-free and `provide`s the host + extern layers (`std.sys.SystemFs/Stdio/Env`, `std.tasks.PoolTasks`, `Pod5C`, `CrcHw`, `ZstdC`, `Bamz2C`, `GzC`, `CramC`, `FsxC`, `ScmC`, `Scm2C`, `ShimC`). No shelling out, no CLI argv parsing.
+- **C shim** (`lib/libontzip_shim.c`): `_Thread_local` 1 KiB error buffer + `malloc`/`memcpy`/`free` output copy, declared as `extern service ShimC` (repo rule: no `std.Unsafe` outside `src/ffi/`).
+- **Build gating**: Blood compiles every `.blood` under `src/` into the root package (even an unreferenced stub changes `build/ontzip` bytes; verified). The C ABI lives in `lib/` (root `package.blood` `unloaded: ["experiments/**", "lib/**"]`); `tools/build_lib.sh` stages `build/.libpkg` (copies `src`/`third_party`, adds `capi.blood` + shim, patches `ffi.symbols`/`c_sources`, drops `unloaded`), builds `--emit cdylib --rt-prefix ontzip`, then drops `libs`/`ld_flags` and builds `--emit staticlib`. Static callers link `-L/opt/homebrew/lib -lzstd -lz -lbz2 -llzma -lm -lpthread` on macOS. The dylib links Homebrew zstd/xz plus system zlib/bzip2.
+- **Blood v0.0.28 findings**: `@export` needs-free roots can `provide` concrete host layers (`std.sys.Host` is main/test-only); `CStr`/`Option<CStr>` cross as `const char *`; `@repr(C)` struct returns with `MutPtr<u8>` + `CSize` work; `--emit staticlib` refuses package `libs`/`ld_flags`; `--emit staticlib --target x86_64-unknown-linux-musl` on macOS needs a musl sysroot; exported names must be listed in `ffi.symbols`; `--rt-prefix ontzip` renames the five runtime helpers.
+
+### Verification
+
+- `make lib` -> `build/libontzip.dylib` 10,186,444 B sha256 `549010387364cde9bb5dbec109b5e896469ae86fbf22e148c67d742ac1142775`, `build/libontzip.a` 14,949,920 B sha256 `e6353fd376ef2b29d2066e855cd108c47345148380c480bdfc68a26ad4691372`, generated headers 3,177/3,198 B.
+- `make lib-test`: C smoke PASS against both dylib and static archive (40 checks each: FASTQ/ONTR/VCF encode/verify/info/decode byte-exact, corrupt verify fails, buffer round-trips incl. generic auto, auto defaults, error paths, pthreads + thread-local errors); 15 exported symbols match `include/libontzip.h`; Python ctypes 13/13 pass, including byte-identical containers vs the CLI for fastq/signal/vcf/auto/ref/fastq-nn/signal-sf.
+- Gates: `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 301/301, `./build/ontzip selftest` 34/34, `python3 tools/legacy_conformance.py --bin build/ontzip` 50/50, `make linux` ok (`7bc7bd37…`), Python suite 29/29 (16 existing + 13 ctypes).
+- Linux library: not cross-built or runtime-verified (documented in `docs/C_LIBRARY.md`); `make lib` on Linux selects `libontzip.so` and host libs.
+
+### Not covered
+
+Streaming stdin/stdout, random access/index/get-*, ONTC corpus archives, table/Parquet, bench/recover/bam2sam, deep info, post-encode verify/index flags, block-size/signal-sf tuning, and an opaque context handle. Buffer encode supports generic/ONTR/FASTQ/fastq-nn/BED; buffer decode supports generic/ONTR/FASTQ/VCF/fastq-nn/FAST5/SLOW5 (BAM/BAM2/POD5/CRAM need the file API). Next: re-back `python/ontzip` on libontzip via ctypes with the subprocess fallback; add a Linux library build/verification path.

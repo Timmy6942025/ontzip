@@ -1,0 +1,459 @@
+# libontzip — native C ABI
+
+`libontzip` exposes the ONTZ engine as a native C library so ONTZ can be
+embedded in other programs and called from Python via `ctypes`. It is a thin
+Blood wrapper around the in-process platform API (`ontzip.platform.api`,
+`ontzip.platform.info`, `ontzip.signal.sf`) — it does **not** shell out to the
+`ontzip` CLI and does not reimplement any codec.
+
+Wave 10A (2026-12-31, on the v1.0.1 candidate tree; Blood v0.0.28) adds:
+
+- the public header [`include/libontzip.h`](../include/libontzip.h) (ABI
+  version 1, library version `1.0.1` — the same version the CLI reports);
+- the Blood wrappers in [`lib/capi.blood`](../lib/capi.blood) plus a small C
+  support shim [`lib/libontzip_shim.c`](../lib/libontzip_shim.c) (thread-local
+  error buffer, malloc-backed output copy);
+- `make lib` / `make lib-test` targets and [`tools/build_lib.sh`](../tools/build_lib.sh);
+- a C smoke test ([`tools/libontzip_smoke.c`](../tools/libontzip_smoke.c), run
+  against both the dylib and the static archive) and a Python `ctypes` smoke
+  test ([`python/tests/test_libontzip_ctypes.py`](../python/tests/test_libontzip_ctypes.py)).
+
+The CLI binaries are unchanged by the library build: `build/ontzip`
+11,466,707 B sha256 `f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335`
+and `build/ontzip-linux` 11,819,744 B sha256
+`7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307` (the Wave 10B
+v1.0.1 candidate hashes) are byte-identical before and after this wave.
+
+## Build
+
+```sh
+export PATH="$HOME/.blood/bin:$HOME/.local/bin:$HOME/.homebrew/bin:$PATH"
+blood --version                 # blood 0.0.28
+
+make lib                        # build/libontzip.dylib + build/libontzip.a
+make lib-test                   # build the libs, run C smoke (shared+static), ctypes smoke
+```
+
+Artifacts (macOS arm64, Blood v0.0.28; hashes are for the default `make lib`
+output paths in `build/` — Blood builds are output-path-dependent):
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| `build/libontzip.dylib` | 10,186,444 | `549010387364cde9bb5dbec109b5e896469ae86fbf22e148c67d742ac1142775` |
+| `build/libontzip.a` | 14,949,920 | `e6353fd376ef2b29d2066e855cd108c47345148380c480bdfc68a26ad4691372` |
+| `include/libontzip.h` | 12,370 | `b4d5764393372fee4de408b90af612252cc9985bdf67b330410d0a6b3f9ba2e6` |
+| `build/libontzip.generated.h` | 3,177 | Blood-generated header (cdylib) for reference |
+| `build/libontzip.static.generated.h` | 3,198 | Blood-generated header (staticlib) for reference |
+
+`make lib` runs `tools/build_lib.sh all`, which builds the shared library with
+`blood build --emit cdylib --rt-prefix ontzip --emit-header …` and the static
+archive with `blood build --emit staticlib --rt-prefix ontzip --emit-header …`.
+The generated headers declare the same 15 `ontzip_*` functions and the 24-byte
+`ontzip_buf` layout (`int32_t status; uint8_t *data; size_t len`); the public
+header is hand-written from them with the ownership/error/threading contract
+and is checked against the library's exported symbols by `make lib-test`.
+
+### Why `lib/` and a staging package
+
+Blood compiles every `.blood` file under `src/` into the root package (even an
+unreferenced file changes `build/ontzip`'s bytes; verified in Wave 10A by
+adding a stub module and by adding the C ABI directly under `src/`). To keep
+the CLI binaries byte-identical, the C ABI module lives in `lib/`, the root
+`package.blood` excludes it with `unloaded: ["experiments/**", "lib/**"]`, and
+`tools/build_lib.sh` stages a temporary package in `build/.libpkg`:
+
+1. copies `src/`, `third_party/`, `package.lock`, and root `package.blood`;
+2. adds `lib/capi.blood` as `src/capi.blood` and `lib/libontzip_shim.c` as
+   `src/ffi/libontzip_shim.c`;
+3. patches the staged `package.blood` to list the 10 exported symbols + 5 shim
+   symbols in `ffi.symbols`, add the shim to `ffi.common.c_sources`, and drop
+   the repo-only `unloaded` glob (the staged tree has no `experiments/`);
+4. builds the cdylib, then drops `libs:`/`ld_flags:` from the staged manifest
+   (a static archive cannot embed `-l`/`-L` flags) and builds the staticlib.
+
+The staging directory is removed on exit (`KEEP_PKG=1` keeps it for
+debugging). `build/ontzip` and `build/ontzip-linux` are not touched by
+`make lib`.
+
+### Linking
+
+Shared library (macOS):
+
+```sh
+cc app.c -Iinclude -Lbuild -lontzip -Wl,-rpath,"$PWD/build"
+```
+
+The dylib's install name is `@rpath/libontzip.dylib`; it links Homebrew zstd
+and xz (`/opt/homebrew/opt/zstd/lib/libzstd.1.dylib`,
+`/opt/homebrew/opt/xz/lib/liblzma.5.dylib`) plus system zlib/bzip2, so those
+must be present at runtime (they already are on the build host).
+
+Static archive (macOS):
+
+```sh
+cc app.c -Iinclude build/libontzip.a \
+  -L/opt/homebrew/lib -lzstd -lz -lbz2 -llzma -lm -lpthread
+```
+
+The static archive does not embed `-l`/`-L` flags; the final link supplies
+them (same dependency set as the CLI). On Linux, `make lib` builds
+`build/libontzip.so` and `build/libontzip.a` with the host toolchain and
+`-lzstd -lz -lbz2 -llzma -lm -lpthread`; see [Linux and other platforms](#linux-and-other-platforms).
+
+## ABI reference
+
+All symbols use C types and the C calling convention. ABI version is
+`ONTZIP_ABI_VERSION == 1`; `ONTZIP_VERSION_STRING == "1.0.1"`.
+
+### Types and status codes
+
+```c
+#define ONTZIP_ABI_VERSION 1
+#define ONTZIP_VERSION_STRING "1.0.1"
+
+#define ONTZIP_OK    0   /* success */
+#define ONTZIP_ERR   1   /* I/O, codec, verification, corruption, allocation */
+#define ONTZIP_USAGE 2   /* bad argument, unknown codec, unsupported API use */
+
+typedef struct ontzip_buf {
+    int32_t status;   /* ONTZIP_OK / ONTZIP_ERR / ONTZIP_USAGE */
+    uint8_t *data;    /* malloc'd by libontzip; free with ontzip_free(); NULL on error */
+    size_t len;       /* byte length; 0 on error; JSON len excludes the NUL */
+} ontzip_buf;
+```
+
+`ontzip_buf` is 24 bytes on 64-bit targets (`offsetof(status)=0`,
+`offsetof(data)=8`, `offsetof(len)=16`); both the public header and the
+generated header static-assert this, and the C smoke test repeats the asserts.
+
+### Functions
+
+| Function | Returns | Purpose |
+|---|---|---|
+| `const char *ontzip_version(void)` | static string | ONTZ version (`"1.0.1"`) |
+| `const char *ontzip_last_error(void)` | thread-local string | last error on this thread, `""` on success; never NULL |
+| `void ontzip_clear_error(void)` | — | reset this thread's last error to `""` |
+| `void ontzip_free(void *ptr)` | — | free a buffer returned by libontzip; `NULL` is a no-op |
+| `int32_t ontzip_encode_file(in_path, out_path, codec, threads, ref_path, model_path)` | status | encode a file to a container (atomic output) |
+| `int32_t ontzip_decode_file(in_path, out_path, threads, ref_path)` | status | decode a container to a file (atomic output) |
+| `int32_t ontzip_verify_file(in_path, ref_path)` | status | verify every block (checksums + codec decode) |
+| `ontzip_buf ontzip_info_json(in_path, ref_path)` | status + JSON | `ontzip.info.v1` JSON (or signal-sf info JSON) |
+| `ontzip_buf ontzip_encode_buffer(in_data, in_len, codec, threads, model_path)` | status + bytes | encode an in-memory payload |
+| `ontzip_decode_buffer(in_data, in_len, threads, ref_path)` | status + bytes | decode an in-memory container |
+
+Runtime helpers emitted by Blood with `--rt-prefix ontzip`:
+`int32_t ontzip_thread_enter(void)`, `void ontzip_thread_leave(void)`,
+`int32_t ontzip_last_trap_code(void)`, `const char *ontzip_last_trap_msg(void)`,
+`int32_t ontzip_cdylib_last_trap(void)`. Foreign threads should call
+`ontzip_thread_enter()` once before the first libontzip call and
+`ontzip_thread_leave()` before exiting (the runtime adopts a thread-local
+arena on first allocation). The C smoke test exercises both with and without
+the helpers on pthreads.
+
+### Parameters
+
+- `in_path`, `out_path`: required, non-NULL, non-empty file paths. `"-"` is
+  rejected with `ONTZIP_USAGE` (the library does not use process
+  stdin/stdout); use the CLI for streaming.
+- `codec`: `NULL`, `""`, or `"auto"` selects automatic codec selection;
+  otherwise any CLI `--codec` name: `store`, `delta`, `signal`, `signal-fast`,
+  `signal-rice`, `signal-levels`, `signal-speed`, `signal-speed-rice`,
+  `signal-edge`, `signal-scm`, `signal-scm2`, `signal-scm3`, `signal-fst2`,
+  `signal-sf`, `fastq`, `fastq-cons`, `fastq-nn`, `bam`, `bam2`, `cram`, `vcf`,
+  `bed`, `pod5`, `fast5`, `fast5-sf`, `slow5`, `blow5`, `slow5-sf`,
+  `blow5-sf`. Unknown names return `ONTZIP_USAGE` with
+  `last_error = "unknown codec: <name>"`. Default block sizes match the CLI
+  for the chosen codec (e.g. 64 MiB for `signal-scm2`/`fastq-cons`, 8 MiB
+  otherwise).
+- `threads`: `0` selects the default (4); otherwise `1..64`. Values `> 64`
+  return `ONTZIP_USAGE`.
+- `ref_path`: `NULL`/`""` for none, or a FASTA path (FASTQ reference codec,
+  BAM/BAM2; CRAM encode and decode require it).
+- `model_path`: `NULL`/`""` for none; required for `signal-sf`, `fast5-sf`,
+  `slow5-sf`, optional for `fastq-nn`.
+- `in_data`, `in_len`: payload/container bytes. `in_data` may be `NULL` only
+  when `in_len == 0`.
+
+### Errors and ownership
+
+- Every entry point clears the calling thread's last error on entry and sets
+  it on failure. `ontzip_last_error()` is thread-local, never NULL, and valid
+  until the next libontzip call on the same thread; copy it if you keep it.
+- `ontzip_free(ontzip_buf.data)` frees buffers returned by
+  `ontzip_encode_buffer`, `ontzip_decode_buffer`, and `ontzip_info_json`.
+  `ontzip_free(NULL)` is safe. On failure `status != 0`, `data == NULL`,
+  `len == 0`.
+- `ontzip_info_json` returns NUL-terminated JSON; `len` is the JSON length
+  excluding the terminating NUL (allocation is `len + 1`).
+- File outputs are written through a sibling temp file and renamed on success
+  (no partial output on failure; same behavior as the CLI).
+- Inputs are borrowed for the duration of the call; output buffers never alias
+  inputs.
+
+### Thread safety and reentrancy
+
+- libontzip has no mutable globals of its own; each call is independent and
+  reentrant. Concurrent calls from different threads are safe (each call sets
+  up its own host/extern service layers and thread pool; `last_error` is
+  thread-local). Calls on the same thread are sequential.
+- No callbacks are invoked and no signal handlers are installed.
+- Pointer contract: `in_data == NULL` with `in_len > 0` violates the ABI and
+  traps in the Blood entry wrapper (zeroed return, `ontzip_last_trap_code()`
+  non-zero). NULL optional strings are valid; NULL required paths return
+  `ONTZIP_USAGE`.
+
+### What is NOT covered
+
+Use the CLI (or `python/ontzip`, the subprocess wrapper) for:
+
+- streaming stdin/stdout (`"-"`) and bounded in-flight streaming pipelines;
+- random access: `index build/show`, `get-block`, `get-range`, `get-record`,
+  `get-read`, `get-region`, `.oidx` sidecars, recovery (`recover`);
+- ONTC corpus archives (`corpus ...`), table/Parquet (`table`), `bench*`,
+  `bam2sam`, `profiles`/`codecs` JSON;
+- deep info (`info --deep`) and post-encode verification/index flags (call
+  `ontzip_verify_file` explicitly; build indexes via the CLI);
+- block size, `--random-access`/`--chunk-bases`, and signal-sf tuning options
+  (`--sf-lr`, `--sf-decay`, `--sf-bias-mode`, `--sf-ad-lr-w`,
+  `--sf-ad-group-mode`).
+
+Buffer API codec coverage (it wraps `ontzip.platform.api.encode_bytes` /
+`decode_bytes`):
+
+- `ontzip_encode_buffer` supports generic, ONTR, FASTQ (including `fastq-nn`,
+  optionally with a custom model file) and BED inputs. `bam`, `bam2`, `pod5`,
+  `vcf`, `cram`, `fast5`, `slow5`, `signal-sf` and `fastq-cons` return
+  `ONTZIP_USAGE` ("requires ontzip_encode_file").
+- `ontzip_decode_buffer` supports generic, ONTR, FASTQ, VCF, `fastq-nn`,
+  FAST5 and SLOW5 containers. BAM/BAM2/POD5/CRAM containers return
+  `ONTZIP_USAGE`; use `ontzip_decode_file`. `ref_path` is only for
+  reference-guided FASTQ containers.
+
+There is no opaque context/handle yet: the API is stateless. A handle for
+reusing a thread pool or streaming state is a possible follow-up.
+
+## C example
+
+```c
+#include <libontzip.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(void) {
+    printf("libontzip %s (ABI %d)\n", ontzip_version(), ONTZIP_ABI_VERSION);
+
+    if (ontzip_encode_file("reads.fastq", "reads.ontz", "fastq", 4, NULL, NULL) != ONTZIP_OK) {
+        fprintf(stderr, "encode failed: %s\n", ontzip_last_error());
+        return 1;
+    }
+    if (ontzip_verify_file("reads.ontz", NULL) != ONTZIP_OK) {
+        fprintf(stderr, "verify failed: %s\n", ontzip_last_error());
+        return 1;
+    }
+    if (ontzip_decode_file("reads.ontz", "reads.out.fastq", 4, NULL) != ONTZIP_OK) {
+        fprintf(stderr, "decode failed: %s\n", ontzip_last_error());
+        return 1;
+    }
+
+    ontzip_buf info = ontzip_info_json("reads.ontz", NULL);
+    if (info.status == ONTZIP_OK) {
+        fputs((const char *)info.data, stdout);
+        fputc('\n', stdout);
+    }
+    ontzip_free(info.data);
+
+    /* In-memory round trip. */
+    const char *payload = "hello ONTZ\n";
+    size_t n = strlen(payload);
+    ontzip_buf enc = ontzip_encode_buffer((const uint8_t *)payload, n, "auto", 1, NULL);
+    if (enc.status == ONTZIP_OK) {
+        ontzip_buf dec = ontzip_decode_buffer(enc.data, enc.len, 1, NULL);
+        if (dec.status == ONTZIP_OK && dec.len == n && memcmp(dec.data, payload, n) == 0) {
+            puts("buffer round trip ok");
+        }
+        ontzip_free(dec.data);
+    }
+    ontzip_free(enc.data);
+
+    /* Error path: last_error is thread-local and never NULL. */
+    if (ontzip_encode_file("reads.fastq", "x.ontz", "no-such-codec", 4, NULL, NULL) != 0) {
+        fprintf(stderr, "expected failure: %s\n", ontzip_last_error());
+    }
+    return 0;
+}
+```
+
+The full C smoke test is [`tools/libontzip_smoke.c`](../tools/libontzip_smoke.c);
+it is compiled twice by `make lib-test` (against the dylib and against the
+static archive) and covers FASTQ/ONTR/VCF file round-trips, byte-exact decode,
+verify ok/corrupt, info JSON, buffer round-trips, auto/NULL-codec defaults,
+error paths, and pthreads with thread-local errors.
+
+## Python `ctypes` example
+
+```python
+import ctypes, json
+
+lib = ctypes.CDLL("build/libontzip.dylib")  # or libontzip.so on Linux
+
+class OntzipBuf(ctypes.Structure):
+    _fields_ = [("status", ctypes.c_int32),
+                ("data", ctypes.POINTER(ctypes.c_uint8)),
+                ("len", ctypes.c_size_t)]
+
+lib.ontzip_version.restype = ctypes.c_char_p
+lib.ontzip_last_error.restype = ctypes.c_char_p
+lib.ontzip_free.argtypes = [ctypes.c_void_p]
+lib.ontzip_encode_file.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                                   ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p]
+lib.ontzip_encode_file.restype = ctypes.c_int32
+lib.ontzip_verify_file.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+lib.ontzip_verify_file.restype = ctypes.c_int32
+lib.ontzip_decode_file.argtypes = [ctypes.c_char_p, ctypes.c_char_p,
+                                   ctypes.c_uint32, ctypes.c_char_p]
+lib.ontzip_decode_file.restype = ctypes.c_int32
+lib.ontzip_info_json.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+lib.ontzip_info_json.restype = OntzipBuf
+lib.ontzip_encode_buffer.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
+                                     ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
+lib.ontzip_encode_buffer.restype = OntzipBuf
+lib.ontzip_decode_buffer.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
+                                     ctypes.c_uint32, ctypes.c_char_p]
+lib.ontzip_decode_buffer.restype = OntzipBuf
+
+print(lib.ontzip_version().decode())
+rc = lib.ontzip_encode_file(b"reads.fastq", b"reads.ontz", b"fastq", 4, None, None)
+assert rc == 0, lib.ontzip_last_error().decode()
+assert lib.ontzip_verify_file(b"reads.ontz", None) == 0
+assert lib.ontzip_decode_file(b"reads.ontz", b"reads.out.fastq", 4, None) == 0
+
+info = lib.ontzip_info_json(b"reads.ontz", None)
+assert info.status == 0
+doc = json.loads(ctypes.string_at(info.data, info.len).decode())
+lib.ontzip_free(ctypes.cast(info.data, ctypes.c_void_p))
+
+raw = open("reads.fastq", "rb").read()
+buf = (ctypes.c_uint8 * len(raw)).from_buffer_copy(raw)
+enc = lib.ontzip_encode_buffer(buf, len(raw), b"fastq", 4, None)
+assert enc.status == 0, lib.ontzip_last_error().decode()
+dec = lib.ontzip_decode_buffer(enc.data, enc.len, 4, None)
+assert dec.status == 0
+assert ctypes.string_at(dec.data, dec.len) == raw
+lib.ontzip_free(ctypes.cast(enc.data, ctypes.c_void_p))
+lib.ontzip_free(ctypes.cast(dec.data, ctypes.c_void_p))
+```
+
+The complete binding and tests are in
+[`python/tests/test_libontzip_ctypes.py`](../python/tests/test_libontzip_ctypes.py)
+(13 tests: version, FASTQ/ONTR/auto/ref/fastq-nn/signal-sf file round-trips,
+buffer round-trips, info JSON, corrupt verify, error paths, thread-local
+errors, and byte-identical containers vs the CLI). Run it with:
+
+```sh
+python3 python/tests/test_libontzip_ctypes.py -v
+```
+
+The existing `python/ontzip` package still uses its subprocess backend; the
+ctypes path is available alongside it (see [PYTHON_API.md](PYTHON_API.md)).
+
+## Verification (Wave 10A)
+
+Commands and results on macOS arm64 (Apple M4 Pro, Blood v0.0.28, tree on
+Wave 10B `12df349` + Wave 10A):
+
+```text
+$ make lib-test
+==> blood build --emit cdylib (libontzip)
+ok: built ontzip -> build/libontzip.dylib
+==> blood build --emit staticlib (libontzip)
+ok: built ontzip -> build/libontzip.a
+==> C smoke: shared library (build/libontzip.dylib)
+PASS libontzip smoke          # 40 checks
+==> C smoke: static archive (build/libontzip.a)
+PASS libontzip smoke          # 40 checks
+==> exported symbol check
+ok   15 exported symbols present in build/libontzip.dylib
+==> Python ctypes smoke
+Ran 13 tests in 1.426s
+OK
+```
+
+- `build/ontzip` sha256 `f8f79678…` (11,466,707 B) before and after the wave
+  — byte-identical to the Wave 10B CLI-only build; `make linux` reproduces
+  `7bc7bd37…` (11,819,744 B).
+- C smoke checks: 40 per binary (FASTQ/ONTR/VCF encode/verify/info/decode,
+  corrupt-verify failure, buffer encode/decode, generic auto buffer round-trip,
+  auto defaults, 8 error paths, clear_error, `ontzip_free(NULL)`, and pthreads
+  with thread-local errors).
+- Python ctypes: 13/13 tests pass, including byte-identical containers vs the
+  CLI for `fastq`, `signal`, `vcf`, `auto`, `--ref`, `fastq-nn`, and
+  `signal-sf --model` (`models/model_uhr_fast64.sfm`).
+- `blood check` ok; `blood lint` 0 findings (1 pre-existing advice
+  `src/cram/cram.blood:113`); `blood test --timeout 120` **301/301**;
+  `./build/ontzip selftest` 34/34; legacy conformance 50/50; `make linux` ok;
+  Python suite 29/29 when the library is built (`python3 -m unittest discover
+  -s python/tests -v`: 16 existing subprocess tests + 13 ctypes tests; the
+  ctypes tests skip cleanly when the library is absent).
+- Staged library package (`build/.libpkg` with `KEEP_PKG=1`): `blood check` ok,
+  `blood lint` reports only the pre-existing `src/cram/cram.blood:113` advice.
+
+## Blood `@export` findings (v0.0.28)
+
+Recorded for future library work (details in [BLOOD.md](BLOOD.md)):
+
+- `@export("name")` functions must be non-generic, have no `fails`, and have
+  `needs` limited to non-`@indirect` extern services. They can call host-using
+  helpers by wrapping the body in `provide { std.sys.SystemFs,
+  std.sys.SystemStdio, std.sys.SystemEnv, std.tasks.PoolTasks, <extern
+  services> }` — `std.sys.Host` itself is main/test-only. The exported symbol
+  names must also be listed in the package's `ffi.symbols` (the compiler
+  reports `ffi.symbols does not admit C symbol …` otherwise).
+- `std.ffi.CStr` and `Option<std.ffi.CStr>` cross as `const char *` (NULL
+  allowed for `Option`); `[u8]`/`mut [u8]` cross as `(ptr, size_t)`; `mut`
+  scalar out-params work for ints/bools/enums but not `std.ffi.CSize`;
+  `std.ffi.MutPtr<u8>`/`Ptr<u8>` and `@repr(C)` structs cross as pointers /
+  by-value records. Returning `std.ffi.CStr` from an `@export` and calling an
+  `extern service` returning `CStr` both work.
+- `provide { std.mem.Arena }` inside a helper allows `CStr.from_str` for
+  dynamic error messages; the shim copies them into a `_Thread_local` buffer.
+- `--rt-prefix ontzip` renames the five runtime helpers to
+  `ontzip_thread_enter/leave`, `ontzip_last_trap_code/msg`,
+  `ontzip_cdylib_last_trap`; the default prefix is `blood_`.
+- `blood build --emit staticlib` refuses packages whose `Ffi.common` carries
+  `libs`/`ld_flags` ("static archive cannot embed a package's -l/-L/… flags");
+  the staging script drops them for the staticlib build and the caller links
+  them.
+- `blood build --emit staticlib --target x86_64-unknown-linux-musl` on macOS
+  fails with "missing musl C headers … set BLOOD_MUSL_SYSROOT"; cross-building
+  the library would need the same IR + `zig cc` pipeline as `make linux`.
+- Every `.blood` file under `src/` is compiled into the root package and
+  changes `build/ontzip`'s bytes even when unreferenced; the C ABI is kept in
+  `lib/` (excluded via `unloaded`) so the CLI stays byte-identical.
+
+## Linux and other platforms
+
+- macOS arm64 is built and smoke-tested here (dylib + static archive, C and
+  Python ctypes).
+- Linux: `tools/build_lib.sh` selects `build/libontzip.so` and the host
+  linker (`-lzstd -lz -lbz2 -llzma -lm -lpthread`); `make lib` is intended to
+  run natively on Linux with Blood v0.0.28 and the zstd/zlib/bzip2/lzma
+  development packages. It was **not** cross-built or runtime-verified in
+  Wave 10A: `make linux` emits only the static x86-64 CLI binary (unchanged,
+  `7bc7bd37…`), and cross-building the library needs a musl sysroot or the
+  IR + `zig cc` pipeline (the same one `tools/build_linux.sh` uses for the
+  CLI). Runtime verification of a Linux library needs a Linux runner.
+- Windows is not supported by Blood v0.0.28 staticlib/cdylib targets in this
+  tree and is not tested.
+
+## Follow-ups
+
+- Re-back `python/ontzip` on `libontzip` via ctypes (or a C extension) when
+  present, keeping the subprocess backend as fallback (the Wave 9D path).
+- Add a Linux library build (IR + `zig cc` or native CI) with the same smoke
+  tests.
+- Optional opaque context/handle for a reusable thread pool and streaming
+  (Source/Sink) entry points; random-access (`index`/`get-*`) wrappers.
+- Sync `ONTZIP_VERSION_STRING` / `ontzip_version()` with `package.blood` on
+  future version bumps (currently `1.0.1`, checked by the ctypes test against
+  `package.blood`).
