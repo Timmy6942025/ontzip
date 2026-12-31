@@ -458,6 +458,9 @@ pub fn decode_payload_at(header: ontzip.container.BlockHeader, comp: [u8], refs:
         return ontzip.container.DecodedBlock { seq: header.seq, codec: codec, flags: header.flags, raw: raw }
     }
     if codec == ontzip.codec.CODEC_SIGNAL_SF {
+        if !(comp.len() >= 4 && comp[0] == 'S' && comp[1] == 'F' && comp[2] == '0' && comp[3] == '1') {
+            fail .Invalid { reason: "signal-sf block is not standalone-decodable (whole-file sequential codec)" }
+        }
         let raw_len = header.raw_len.to_u64()
         if raw_len > ontzip.container.MAX_DECODE_RAW.to_u64() {
             fail .Invalid { reason: "raw length exceeds maximum" }
@@ -725,6 +728,9 @@ pub fn parse_uuid36(raw: [u8], off: u64) -> Option<[u8; 16]> {
 pub fn Reader.decode_block(r: Reader, seq: u64) -> ontzip.container.DecodedBlock needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     if seq >= r.entries.len() {
         fail .Invalid { reason: "block out of range" }
+    }
+    if r.header.codec == ontzip.codec.CODEC_SIGNAL_SF && seq > 0 {
+        fail .Invalid { reason: "signal-sf blocks > 0 are not standalone-decodable (whole-file sequential codec)" }
     }
     if r.fqz5 {
         let dict = ontzip.fastq.cons.ConsDict.empty()

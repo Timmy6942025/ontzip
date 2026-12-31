@@ -1049,6 +1049,15 @@ static inline const uint8_t *cur_take(Cur *c, size_t n) {
 
 typedef struct { uint16_t tag_id; uint8_t sub; uint8_t method; uint32_t raw_len, comp_len; uint8_t *raw; Cur cur; } DecStream;
 
+static int buf_append_self(Buf *b, size_t off, size_t n) {
+    if (off > b->len || n > b->len - off) return -1;
+    buf_reserve(b, n);
+    if (b->len > b->cap || n > b->cap - b->len) return -1;
+    memmove(b->p + b->len, b->p + off, n);
+    b->len += n;
+    return 0;
+}
+
 static int aux_decode_block(const uint8_t *sec_mm, size_t mm_len, const uint8_t *sec_md, size_t md_len,
                             const uint8_t *sec_ml, size_t ml_len, const uint8_t *sec_rest, size_t rest_len,
                             const uint8_t *sec_struct, size_t struct_len,
@@ -1374,7 +1383,15 @@ static int aux_decode_block(const uint8_t *sec_mm, size_t mm_len, const uint8_t 
                     if (delta == 0 || delta > (uint64_t)i) goto done;
                     int ri = i - (int)delta;
                     if (mm_len_arr[ri] == 0) goto done;
-                    const uint8_t *v = mm_store.p + mm_off_arr[ri]; uint32_t l = mm_len_arr[ri];
+                    uint32_t l = mm_len_arr[ri];
+                    const uint8_t *v;
+                    if (oc == 0) {
+                        if (buf_append_self(&mm_store, mm_off_arr[ri], l) != 0) goto done;
+                        mm_off_arr[i] = (uint32_t)(mm_store.len - l); mm_len_arr[i] = l;
+                        v = mm_store.p + mm_off_arr[i];
+                    } else {
+                        v = mm_store.p + mm_off_arr[ri];
+                    }
                     buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, v, l); buf_put(&rec_aux, 0);
                     {
                         uint32_t p = 0;
@@ -1386,7 +1403,6 @@ static int aux_decode_block(const uint8_t *sec_mm, size_t mm_len, const uint8_t 
                         }
                     }
                     prev_mm_nd = 0;
-                    if (oc == 0) { mm_off_arr[i] = (uint32_t)mm_store.len; mm_len_arr[i] = l; buf_putn(&mm_store, v, l); }
                 } else if (flag & 1) {
                     uint64_t l = cur_varint(&cstruct);
                     const uint8_t *v = cur_take(&cmm_raw, l); if (!v && l) goto done;
@@ -1457,9 +1473,16 @@ static int aux_decode_block(const uint8_t *sec_mm, size_t mm_len, const uint8_t 
                     if (delta == 0 || delta > (uint64_t)i) goto done;
                     int ri = i - (int)delta;
                     if (ml_len_arr[ri] == 0) goto done;
-                    const uint8_t *v = ml_store.p + ml_off_arr[ri]; uint32_t vl = ml_len_arr[ri];
+                    uint32_t vl = ml_len_arr[ri];
+                    const uint8_t *v;
+                    if (oc == 0) {
+                        if (buf_append_self(&ml_store, ml_off_arr[ri], vl) != 0) goto done;
+                        ml_off_arr[i] = (uint32_t)(ml_store.len - vl); ml_len_arr[i] = vl;
+                        v = ml_store.p + ml_off_arr[i];
+                    } else {
+                        v = ml_store.p + ml_off_arr[ri];
+                    }
                     buf_put(&rec_aux, 'B'); buf_putn(&rec_aux, v, vl);
-                    if (oc == 0) { ml_off_arr[i] = (uint32_t)ml_store.len; ml_len_arr[i] = vl; buf_putn(&ml_store, v, vl); }
                 } else if (flag == 0) {
                     if (n_mm_toks != 2) goto done;
                     int n1 = mm_ndeltas[0], n2 = mm_ndeltas[1];
@@ -1484,6 +1507,7 @@ static int aux_decode_block(const uint8_t *sec_mm, size_t mm_len, const uint8_t 
                 if (cstruct.pos >= cstruct.len) goto done;
                 uint8_t flag = cstruct.p[cstruct.pos++];
                 const uint8_t *mdp = NULL; uint32_t mdl = 0;
+                size_t md_src_off = 0; int md_dup = 0;
                 if (flag == 0) {
                     int ok = 0;
                     if (r->l_seq > 0 && r->pos >= 0 && ref && r->ref_id >= 0 && (uint32_t)r->ref_id < ref->n_map) {
@@ -1499,14 +1523,19 @@ static int aux_decode_block(const uint8_t *sec_mm, size_t mm_len, const uint8_t 
                     if (delta == 0 || delta > (uint64_t)i) goto done;
                     int ri = i - (int)delta;
                     if (md_len_arr[ri] == 0) goto done;
-                    mdp = md_store.p + md_off[ri]; mdl = md_len_arr[ri];
+                    md_src_off = md_off[ri]; mdl = md_len_arr[ri]; md_dup = 1;
                 } else if (flag == 2) {
                     uint64_t l = cur_varint(&cstruct);
                     mdp = cur_take(&cmd_raw, l); if (!mdp && l) goto done; mdl = (uint32_t)l;
                 } else goto done;
                 // store md string for future refs
                 md_off[i] = (uint32_t)md_store.len; md_len_arr[i] = mdl;
-                buf_putn(&md_store, mdp, mdl);
+                if (md_dup) {
+                    if (buf_append_self(&md_store, md_src_off, mdl) != 0) goto done;
+                    mdp = md_store.p + md_off[i];
+                } else {
+                    buf_putn(&md_store, mdp, mdl);
+                }
                 buf_put(&rec_aux, 'Z'); buf_putn(&rec_aux, mdp, mdl); buf_put(&rec_aux, 0);
             } else if (kind == K_F5) {
                 if (cstruct.pos >= cstruct.len) goto done;
@@ -4732,7 +4761,7 @@ int64_t bamz2_block_decode_global(const uint8_t *comp0, size_t comp0_len,
                 if (!pdone[pi]) {
                     buf_init(&pouts[pi], 1 << 16);
                     const DedupEnt *sv = g_gdedup; int svn = g_gdedup_n;
-                    g_gdedup = NULL; g_gdedup_n = 0;
+                    g_gdedup = g.dedup_plan; g_gdedup_n = g.n_dedup;
                     int dr = bamz2_decode_block_global(&m, prim_buf + prim_off[pi], (size_t)prim_len[pi], &ref, &pouts[pi], (int)rec_bases[prim_bi[pi]], &g, (int)prim_bi[pi]);
                     g_gdedup = sv; g_gdedup_n = svn;
                     if (dr != 0) { fail = 1; break; }

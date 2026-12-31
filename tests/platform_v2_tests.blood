@@ -138,6 +138,136 @@ priv fn make_bam_multi() -> std.bytes.Bytes {
     h
 }
 
+@overflow(wrap)
+priv fn bam_u32_le(b: [u8], off: u64) -> u32 {
+    if off + 4 > b.len() { return 0 }
+    b[off].to_u32() | (b[off + 1].to_u32() << 8) | (b[off + 2].to_u32() << 16) | (b[off + 3].to_u32() << 24)
+}
+
+@overflow(wrap)
+priv fn bam_records_start(b: [u8]) -> u64 {
+    let l_text = bam_u32_le(b, 4).to_u64()
+    let off = 8 + l_text
+    let n_ref = bam_u32_le(b, off).to_u64()
+    off += 4
+    for i in 0..n_ref {
+        let l_name = bam_u32_le(b, off).to_u64()
+        off += 4 + l_name + 4
+    }
+    off
+}
+
+@overflow(wrap)
+priv fn bam_record_span(b: [u8], ordinal: u64) -> (u64, u64) {
+    let off = bam_records_start(b)
+    for i in 0..ordinal {
+        let bs = bam_u32_le(b, off).to_u64()
+        off += 4 + bs
+    }
+    let bs = bam_u32_le(b, off).to_u64()
+    (off, 4 + bs)
+}
+
+priv fn sh_ok(cmd: str) -> bool needs { std.sys.Process } {
+    let c = std.sys.command("sh")
+    std.sys.arg(mut c, "-c")
+    std.sys.arg(mut c, cmd)
+    let out = std.sys.Process.run_status(c) catch { std.sys.IoError { .. } => return false }
+    match out.status {
+        std.sys.Exit.Code { code } => code == 0,
+        _ => false,
+    }
+}
+
+priv fn push_bam_record_aux0(mut out: std.bytes.Bytes, name: str, flag: u16, aux: [u8]) {
+    let l_rn = name.len() + 1
+    let bs: u64 = 32 + l_rn + 4 + aux.len()
+    out.push_u32_le(bs.to_u32())
+    out.push_u32_le(0)
+    out.push_u32_le(100)
+    out.push_byte(l_rn.to_u8())
+    out.push_byte(60)
+    out.push_u16_le(0)
+    out.push_u16_le(1)
+    out.push_u16_le(flag)
+    out.push_u32_le(0)
+    out.push_u32_le(0xFFFF_FFFF)
+    out.push_u32_le(0xFFFF_FFFF)
+    out.push_u32_le(0)
+    out.push_str(name)
+    out.push_byte(0)
+    out.push_u32_le(0)
+    out.push_bytes(aux)
+}
+
+priv fn make_bam_aux_dup() -> std.bytes.Bytes {
+    let h = std.bytes.Bytes.with_capacity(20480)
+    h.push_bytes(b"BAM\x01")
+    let text = "@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:100000\n"
+    h.push_u32_le(text.len().to_u32())
+    h.push_str(text)
+    h.push_u32_le(1)
+    h.push_u32_le(5)
+    h.push_str("chr1")
+    h.push_byte(0)
+    h.push_u32_le(100000)
+    let aux = std.bytes.Bytes.with_capacity(4900)
+    aux.push_str("MDZ")
+    for i in 0..3000u64 {
+        aux.push_byte('A')
+    }
+    aux.push_byte(0)
+    aux.push_str("MMZ")
+    aux.push_str("C+m")
+    for i in 0..600u64 {
+        aux.push_str(",0")
+    }
+    aux.push_byte(';')
+    aux.push_byte(0)
+    aux.push_str("MLB")
+    aux.push_byte('C')
+    aux.push_u32_le(600)
+    for i in 0..600u64 {
+        aux.push_byte(128)
+    }
+    push_bam_record_aux0(mut h, "r1", 0, aux.view_of())
+    push_bam_record_aux0(mut h, "r1", 256, aux.view_of())
+    push_bam_record_aux0(mut h, "r2", 0, aux.view_of())
+    push_bam_record_aux0(mut h, "r2", 256, aux.view_of())
+    h
+}
+
+priv fn make_bam_gdedup() -> std.bytes.Bytes {
+    let h = std.bytes.Bytes.with_capacity(4096)
+    h.push_bytes(b"BAM\x01")
+    let text = "@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:100000\n"
+    h.push_u32_le(text.len().to_u32())
+    h.push_str(text)
+    h.push_u32_le(1)
+    h.push_u32_le(5)
+    h.push_str("chr1")
+    h.push_byte(0)
+    h.push_u32_le(100000)
+    let seq = "ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT"
+    let qual = "IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII"
+    push_bam_record_flag(mut h, "A", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "A", 9, seq, qual, 256)
+    push_bam_record_flag(mut h, "C", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "D", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "E", 9, seq, qual, 256)
+    push_bam_record_flag(mut h, "B", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "F", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "G", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "H", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "E", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "I", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "J", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "K", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "L", 9, seq, qual, 0)
+    push_bam_record_flag(mut h, "B", 9, seq, qual, 256)
+    h
+}
+
 priv fn make_pqt0() -> std.bytes.Bytes {
     let p = std.bytes.Bytes.with_capacity(128)
     p.push_bytes(b"PQT0")
@@ -468,6 +598,367 @@ test "platform v2 bam2 multi-block verify info index recover" {
     }
 }
 
+test "platform v2 bam2 multi-block aux delta random access" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-pv2") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let bam = make_bam_aux_dup()
+        let bam_path = std.path.join(td.path(), "dup.bam")
+        assert write_file(bam_path, bam.view_of())
+        let multi = std.path.join(td.path(), "dup.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--block-size", "12000", "--threads", "1", "--verify", "--index", bam_path.clone(), multi.clone()]) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["info", "--json", multi.clone()]) == 0
+        let ij = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert ij.contains("\"block_count\":2") && ij.contains("\"raw_bytes\":${bam.len()}") && ij.contains("\"records\":4")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["verify", "--json", multi.clone()]) == 0
+        let vj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert vj.contains("\"ok\":true") && vj.contains("\"blocks\":2") && vj.contains("\"blocks_failed\":0")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["info", "--json", "--deep", multi.clone()]) == 0
+        let dj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert dj.contains("\"payloads_verified\":true") && dj.contains("\"blocks_ok\":2") && dj.contains("\"blocks_failed\":0")
+        let dec_multi = std.path.join(td.path(), "dup_multi.bam")
+        assert ontzip.io.run(["dec", multi.clone(), dec_multi.clone()]) == 0
+        let dm = read_file(dec_multi)
+        assert dm.len() == bam.len() && std.bytes.eq(dm.view_of(), bam.view_of())
+        let single = std.path.join(td.path(), "dup_single.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--threads", "1", bam_path.clone(), single.clone()]) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["info", "--json", single.clone()]) == 0
+        let sj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert sj.contains("\"block_count\":1") && sj.contains("\"raw_bytes\":${bam.len()}")
+        let dec_single = std.path.join(td.path(), "dup_single.bam")
+        assert ontzip.io.run(["dec", single.clone(), dec_single.clone()]) == 0
+        let ds = read_file(dec_single)
+        assert ds.len() == bam.len() && std.bytes.eq(ds.view_of(), bam.view_of())
+        let sam_multi = std.path.join(td.path(), "dup_multi.sam")
+        let sam_single = std.path.join(td.path(), "dup_single.sam")
+        assert ontzip.io.run(["bam2sam", multi.clone(), sam_multi.clone()]) == 0
+        assert ontzip.io.run(["bam2sam", single.clone(), sam_single.clone()]) == 0
+        let sm = read_file(sam_multi)
+        let ss = read_file(sam_single)
+        assert sm.len() > 0 && std.bytes.eq(sm.view_of(), ss.view_of())
+        let sc = std.path.join(td.path(), "dup_multi.oidx")
+        let sc1 = std.path.join(td.path(), "dup_single.oidx")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["index", "build", multi.clone(), sc.clone(), "--json"]) == 0
+        let ibj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert ibj.contains("\"n_records\":4") && ibj.contains("\"n_blocks\":2")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["index", "build", single.clone(), sc1.clone(), "--json"]) == 0
+        let ibj1 = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert ibj1.contains("\"n_records\":4") && ibj1.contains("\"n_blocks\":1")
+        let b0 = std.path.join(td.path(), "dup_b0.bin")
+        let b1 = std.path.join(td.path(), "dup_b1.bin")
+        assert ontzip.io.run(["get-block", multi.clone(), "0", b0.clone()]) == 0
+        assert ontzip.io.run(["get-block", multi.clone(), "1", b1.clone()]) == 0
+        let x0 = read_file(b0)
+        let x1 = read_file(b1)
+        assert x0.len() > 0 && x1.len() > 0 && x0.len() + x1.len() == dm.len()
+        assert std.bytes.eq(x0.view_of(), dm.view_of()[0..x0.len()])
+        assert std.bytes.eq(x1.view_of(), dm.view_of()[x0.len()..dm.len()])
+        for ord in 0..4u64 {
+            let rm = std.path.join(td.path(), "dup_rm_${ord}.bin")
+            let rs = std.path.join(td.path(), "dup_rs_${ord}.bin")
+            assert ontzip.io.run(["get-record", multi.clone(), "${ord}", rm.clone(), "--index", sc.clone()]) == 0
+            assert ontzip.io.run(["get-record", single.clone(), "${ord}", rs.clone(), "--index", sc1.clone()]) == 0
+            let bm = read_file(rm)
+            let bs = read_file(rs)
+            assert bm.len() > 0 && std.bytes.eq(bm.view_of(), bs.view_of())
+        }
+        let reg_m = std.path.join(td.path(), "dup_reg_m.bin")
+        let reg_s = std.path.join(td.path(), "dup_reg_s.bin")
+        assert ontzip.io.run(["get-region", multi.clone(), "chr1", "0", "1000", reg_m.clone(), "--index", sc.clone()]) == 0
+        assert ontzip.io.run(["get-region", single.clone(), "chr1", "0", "1000", reg_s.clone(), "--index", sc1.clone()]) == 0
+        let rgm = read_file(reg_m)
+        let rgs = read_file(reg_s)
+        assert rgm.len() > 0 && std.bytes.eq(rgm.view_of(), rgs.view_of())
+        let rec = std.path.join(td.path(), "dup_rec.bam")
+        assert ontzip.io.run(["recover", multi.clone(), rec.clone()]) == 0
+        let rr = read_file(rec)
+        assert rr.len() == bam.len() && std.bytes.eq(rr.view_of(), bam.view_of())
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["bench-recovery", multi.clone(), "--json"]) == 0
+        let brj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert brj.contains("\"verified\":true") && brj.contains("\"rebuilt_ok\":true")
+    }
+}
+
+priv fn real_bam2_multi(use_ref: bool) -> () needs { std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Fs, std.sys.Env, std.sys.Process, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+    if !(sh_ok("command -v samtools >/dev/null 2>&1")) { return }
+    if !(std.sys.Fs.exists("corpora/wave2/demo.bam") ?? false) { return }
+    let td = std.test.TempDir.with_prefix("ontzip-pv2") catch { _ => { assert false; return } }
+    defer std.test.TempDir.close_quiet(move td)
+    let tag = if use_ref { "ref" } else { "nr" }
+    let qfile = std.path.join(td.path(), "qnames.txt")
+    let qnames = "7c7a1b72-ffd7-4beb-b9f0-cea6c2f747c5\n8a732c80-90e2-4ec6-8068-83a688e67840\neaf4279e-ffbd-4e49-a368-10cac2852a6e\n615b86e9-8f43-4fc7-ad6f-9661b044b897\nc3c92be3-a4be-472e-9fe0-e38c4fe708c1\n04dee1eb-9b1c-4efe-8c83-734abc407273\n1fc20c0c-65f6-40f8-bf20-350755b462da\n39770de9-ac63-4770-a55e-86cbbda3bf82\n"
+    assert write_file(qfile, std.bytes.of_str(qnames).view_of())
+    let slice = std.path.join(td.path(), "slice.bam")
+    assert sh_ok("samtools view -h --no-PG -N '${qfile}' corpora/wave2/demo.bam | awk -F'\\t' '/^@HD/{print; next} /^@SQ/{if ($2==\"SN:chr20\") print $1\"\\t\"$2\"\\tLN:240000\"; else if ($2==\"SN:chr6\") print $1\"\\t\"$2\"\\tLN:264000\"; else if ($2==\"SN:chrM\") print $1\"\\t\"$2\"\\tLN:16569\"; next} /^@PG|^@RG|^@CO/{next} {print}' | samtools view -b -o '${slice}' -")
+    let raw_path = std.path.join(td.path(), "raw.bam")
+    assert sh_ok("gzip -dc '${slice}' > '${raw_path}'")
+    let raw_bytes = read_file(raw_path)
+    assert raw_bytes.len() > 0
+    let samtools_sam = std.path.join(td.path(), "samtools.sam")
+    assert sh_ok("samtools view -h --no-PG '${slice}' > '${samtools_sam}'")
+    let ref = std.path.join(td.path(), "ref.fa")
+    let r = std.bytes.Bytes.with_capacity(20000)
+    r.push_str(">chrM\n")
+    for i in 0..275u64 {
+        r.push_str("ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT\n")
+    }
+    r.push_str("ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTA\n")
+    assert write_file(ref, r.view_of())
+    let multi = std.path.join(td.path(), "multi_${tag}.ontz")
+    let enc_args: Vec<str> = Vec.new()
+    enc_args.push("enc")
+    enc_args.push("--codec")
+    enc_args.push("bam2")
+    if use_ref {
+        enc_args.push("--ref")
+        enc_args.push(ref.clone())
+    }
+    enc_args.push("--threads")
+    enc_args.push("2")
+    enc_args.push("--block-size")
+    enc_args.push("2048")
+    enc_args.push("--index")
+    enc_args.push(slice.clone())
+    enc_args.push(multi.clone())
+    assert ontzip.io.run(enc_args.view_of()) == 0
+    std.sys.Stdio.Capture.clear_stdout()
+    assert ontzip.io.run(["info", "--json", multi.clone()]) == 0
+    let ij = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+    assert ij.contains("\"block_count\":11") && ij.contains("\"records\":16")
+    let vargs: Vec<str> = Vec.new()
+    vargs.push("verify")
+    vargs.push("--json")
+    if use_ref {
+        vargs.push("--ref")
+        vargs.push(ref.clone())
+    }
+    vargs.push(multi.clone())
+    std.sys.Stdio.Capture.clear_stdout()
+    assert ontzip.io.run(vargs.view_of()) == 0
+    let vj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+    assert vj.contains("\"ok\":true") && vj.contains("\"blocks\":11") && vj.contains("\"blocks_failed\":0")
+    let dargs: Vec<str> = Vec.new()
+    dargs.push("info")
+    dargs.push("--json")
+    dargs.push("--deep")
+    if use_ref {
+        dargs.push("--ref")
+        dargs.push(ref.clone())
+    }
+    dargs.push(multi.clone())
+    std.sys.Stdio.Capture.clear_stdout()
+    assert ontzip.io.run(dargs.view_of()) == 0
+    let dj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+    assert dj.contains("\"payloads_verified\":true") && dj.contains("\"blocks_ok\":11") && dj.contains("\"blocks_failed\":0")
+    let dec_multi = std.path.join(td.path(), "dec_multi_${tag}.bam")
+    let dec_args: Vec<str> = Vec.new()
+    dec_args.push("dec")
+    if use_ref {
+        dec_args.push("--ref")
+        dec_args.push(ref.clone())
+    }
+    dec_args.push(multi.clone())
+    dec_args.push(dec_multi.clone())
+    assert ontzip.io.run(dec_args.view_of()) == 0
+    let dm = read_file(dec_multi)
+    assert dm.len() == raw_bytes.len() && std.bytes.eq(dm.view_of(), raw_bytes.view_of())
+    let sam_multi = std.path.join(td.path(), "multi_${tag}.sam")
+    let bm_args: Vec<str> = Vec.new()
+    bm_args.push("bam2sam")
+    if use_ref {
+        bm_args.push("--ref")
+        bm_args.push(ref.clone())
+    }
+    bm_args.push(multi.clone())
+    bm_args.push(sam_multi.clone())
+    assert ontzip.io.run(bm_args.view_of()) == 0
+    let sm = read_file(sam_multi)
+    let st = read_file(samtools_sam)
+    assert sm.len() > 0 && std.bytes.eq(sm.view_of(), st.view_of())
+    let sc = std.path.join(td.path(), "multi_${tag}.oidx")
+    let ib_args: Vec<str> = Vec.new()
+    ib_args.push("index")
+    ib_args.push("build")
+    ib_args.push(multi.clone())
+    ib_args.push(sc.clone())
+    ib_args.push("--json")
+    if use_ref {
+        ib_args.push("--ref")
+        ib_args.push(ref.clone())
+    }
+    std.sys.Stdio.Capture.clear_stdout()
+    assert ontzip.io.run(ib_args.view_of()) == 0
+    let ibj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+    assert ibj.contains("\"n_records\":16") && ibj.contains("\"n_blocks\":11")
+    let off: u64 = 0
+    for bi in 0..11u64 {
+        let bf = std.path.join(td.path(), "blk_${tag}_${bi}.bin")
+        let gb_args: Vec<str> = Vec.new()
+        gb_args.push("get-block")
+        gb_args.push(multi.clone())
+        gb_args.push("${bi}")
+        gb_args.push(bf.clone())
+        if use_ref {
+            gb_args.push("--ref")
+            gb_args.push(ref.clone())
+        }
+        assert ontzip.io.run(gb_args.view_of()) == 0
+        let bb = read_file(bf)
+        assert bb.len() > 0 && off + bb.len() <= raw_bytes.len()
+        assert std.bytes.eq(bb.view_of(), raw_bytes.view_of()[off..off + bb.len()])
+        off += bb.len()
+    }
+    assert off == raw_bytes.len()
+    for ord in 0..16u64 {
+        if ord == 0 || ord == 7 || ord == 15 {
+            let rm = std.path.join(td.path(), "rec_${tag}_${ord}.bin")
+            let gm_args: Vec<str> = Vec.new()
+            gm_args.push("get-record")
+            gm_args.push(multi.clone())
+            gm_args.push("${ord}")
+            gm_args.push(rm.clone())
+            gm_args.push("--index")
+            gm_args.push(sc.clone())
+            if use_ref {
+                gm_args.push("--ref")
+                gm_args.push(ref.clone())
+            }
+            assert ontzip.io.run(gm_args.view_of()) == 0
+            let bm = read_file(rm)
+            let (eo, el) = bam_record_span(raw_bytes.view_of(), ord)
+            assert bm.len() == el && std.bytes.eq(bm.view_of(), raw_bytes.view_of()[eo..eo + el])
+        }
+    }
+    let (r2o, _) = bam_record_span(raw_bytes.view_of(), 2)
+    let (r5o, r5l) = bam_record_span(raw_bytes.view_of(), 5)
+    let (r6o, _) = bam_record_span(raw_bytes.view_of(), 6)
+    let (r15o, r15l) = bam_record_span(raw_bytes.view_of(), 15)
+    let reg_m20 = std.path.join(td.path(), "reg_${tag}_20.bin")
+    let reg_mM = std.path.join(td.path(), "reg_${tag}_M.bin")
+    let gr20_args: Vec<str> = Vec.new()
+    gr20_args.push("get-region")
+    gr20_args.push(multi.clone())
+    gr20_args.push("chr20")
+    gr20_args.push("1")
+    gr20_args.push("240000")
+    gr20_args.push(reg_m20.clone())
+    gr20_args.push("--index")
+    gr20_args.push(sc.clone())
+    if use_ref {
+        gr20_args.push("--ref")
+        gr20_args.push(ref.clone())
+    }
+    assert ontzip.io.run(gr20_args.view_of()) == 0
+    let grM_args: Vec<str> = Vec.new()
+    grM_args.push("get-region")
+    grM_args.push(multi.clone())
+    grM_args.push("chrM")
+    grM_args.push("1")
+    grM_args.push("16569")
+    grM_args.push(reg_mM.clone())
+    grM_args.push("--index")
+    grM_args.push(sc.clone())
+    if use_ref {
+        grM_args.push("--ref")
+        grM_args.push(ref.clone())
+    }
+    assert ontzip.io.run(grM_args.view_of()) == 0
+    let rgm20 = read_file(reg_m20)
+    let rgmM = read_file(reg_mM)
+    assert rgm20.len() > 0 && rgm20.len() == r5o + r5l - r2o
+    assert std.bytes.eq(rgm20.view_of(), raw_bytes.view_of()[r2o..r5o + r5l])
+    assert rgmM.len() > 0 && rgmM.len() == r15o + r15l - r6o
+    assert std.bytes.eq(rgmM.view_of(), raw_bytes.view_of()[r6o..r15o + r15l])
+    let rec = std.path.join(td.path(), "rec_${tag}.bam")
+    let rec_args: Vec<str> = Vec.new()
+    rec_args.push("recover")
+    if use_ref {
+        rec_args.push("--ref")
+        rec_args.push(ref.clone())
+    }
+    rec_args.push(multi.clone())
+    rec_args.push(rec.clone())
+    assert ontzip.io.run(rec_args.view_of()) == 0
+    let rr = read_file(rec)
+    assert rr.len() == raw_bytes.len() && std.bytes.eq(rr.view_of(), raw_bytes.view_of())
+}
+
+test "platform v2 bam2 multi-block cross-block dedup primary" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-pv2") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let bam = make_bam_gdedup()
+        let bam_path = std.path.join(td.path(), "gd.bam")
+        assert write_file(bam_path, bam.view_of())
+        let cont = std.path.join(td.path(), "gd.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--block-size", "1024", "--threads", "1", "--verify", "--index", bam_path.clone(), cont.clone()]) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["info", "--json", cont.clone()]) == 0
+        let ij = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert ij.contains("\"block_count\":4") && ij.contains("\"raw_bytes\":${bam.len()}") && ij.contains("\"records\":15")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["verify", "--json", cont.clone()]) == 0
+        let vj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert vj.contains("\"ok\":true") && vj.contains("\"blocks\":4") && vj.contains("\"blocks_failed\":0")
+        let dec = std.path.join(td.path(), "gd.dec.bam")
+        assert ontzip.io.run(["dec", cont.clone(), dec.clone()]) == 0
+        let raw_bytes = read_file(dec)
+        assert raw_bytes.len() == bam.len() && std.bytes.eq(raw_bytes.view_of(), bam.view_of())
+        let sc = std.path.join(td.path(), "gd.oidx")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["index", "build", cont.clone(), sc.clone(), "--json"]) == 0
+        let ibj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert ibj.contains("\"n_records\":15") && ibj.contains("\"n_blocks\":4")
+        let off: u64 = 0
+        for bi in 0..4u64 {
+            let bf = std.path.join(td.path(), "gd_b${bi}.bin")
+            assert ontzip.io.run(["get-block", cont.clone(), "${bi}", bf.clone()]) == 0
+            let bb = read_file(bf)
+            assert bb.len() > 0 && off + bb.len() <= raw_bytes.len()
+            assert std.bytes.eq(bb.view_of(), raw_bytes.view_of()[off..off + bb.len()])
+            off += bb.len()
+        }
+        assert off == raw_bytes.len()
+        for ord in 0..15u64 {
+            if ord == 0 || ord == 5 || ord == 14 {
+                let rf = std.path.join(td.path(), "gd_r${ord}.bin")
+                assert ontzip.io.run(["get-record", cont.clone(), "${ord}", rf.clone(), "--index", sc.clone()]) == 0
+                let bm = read_file(rf)
+                let (eo, el) = bam_record_span(raw_bytes.view_of(), ord)
+                assert bm.len() == el && std.bytes.eq(bm.view_of(), raw_bytes.view_of()[eo..eo + el])
+            }
+        }
+        let reg = std.path.join(td.path(), "gd_reg.bin")
+        assert ontzip.io.run(["get-region", cont.clone(), "chr1", "0", "100000", reg.clone(), "--index", sc.clone()]) == 0
+        let rb = read_file(reg)
+        let rec_start = bam_records_start(raw_bytes.view_of())
+        assert rb.len() == raw_bytes.len() - rec_start && std.bytes.eq(rb.view_of(), raw_bytes.view_of()[rec_start..raw_bytes.len()])
+        let rec = std.path.join(td.path(), "gd_rec.bam")
+        assert ontzip.io.run(["recover", cont.clone(), rec.clone()]) == 0
+        let rr = read_file(rec)
+        assert rr.len() == bam.len() && std.bytes.eq(rr.view_of(), bam.view_of())
+    }
+}
+
+test "platform v2 bam2 real multi-block random access" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        real_bam2_multi(false)
+    }
+}
+
+test "platform v2 bam2 real multi-block random access ref" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        real_bam2_multi(true)
+    }
+}
+
 test "platform v2 info deep fqz5 linear and corrupt payload" {
     provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-pv2") catch { _ => { assert false; return } }
@@ -532,5 +1023,49 @@ test "platform v2 signal-sf clear errors for index bench-recovery rebuild" {
         assert ontzip.io.run(["recover", cont.clone(), out.clone(), "--rebuild"]) == 1
         let e3 = std.sys.Stdio.Capture.stderr_text() ?? { "" }
         assert e3.contains("recover --rebuild is not supported for signal-sf")
+    }
+}
+
+test "platform v2 signal-sf multi-block clean errors" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-pv2") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = make_ontr([100u32, 200, 50, 300, 120])
+        let raw_path = std.path.join(td.path(), "in.ontr")
+        assert write_file(raw_path, raw.view_of())
+        let cont = std.path.join(td.path(), "sf_multi.ontz")
+        assert ontzip.io.run(["enc", "--codec", "signal-sf", "--model", "src/signal/sf/models/model_ss_128.sfm", "--threads", "1", "--block-size", "1024", raw_path.clone(), cont.clone()]) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["verify", "--json", cont.clone()]) == 0
+        let vj = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert vj.contains("\"ok\":true") && vj.contains("\"blocks\":2") && vj.contains("\"blocks_failed\":0")
+        std.sys.Stdio.Capture.clear_stderr()
+        assert ontzip.io.run(["get-block", cont.clone(), "1", std.path.join(td.path(), "b1.bin")]) == 1
+        let e1 = std.sys.Stdio.Capture.stderr_text() ?? { "" }
+        assert e1.contains("signal-sf blocks > 0 are not standalone-decodable")
+        std.sys.Stdio.Capture.clear_stderr()
+        assert ontzip.io.run(["get-record", cont.clone(), "0", std.path.join(td.path(), "r.bin")]) == 1
+        let e2 = std.sys.Stdio.Capture.stderr_text() ?? { "" }
+        assert e2.contains("record access is not supported for signal-sf containers")
+        std.sys.Stdio.Capture.clear_stderr()
+        assert ontzip.io.run(["get-read", cont.clone(), "00000000-0000-0000-0000-000000000000", std.path.join(td.path(), "rr.bin")]) == 1
+        let e3 = std.sys.Stdio.Capture.stderr_text() ?? { "" }
+        assert e3.contains("record access is not supported for signal-sf containers")
+        std.sys.Stdio.Capture.clear_stderr()
+        assert ontzip.io.run(["get-region", cont.clone(), "chr1", "0", "100", std.path.join(td.path(), "rg.bin")]) == 1
+        let e4 = std.sys.Stdio.Capture.stderr_text() ?? { "" }
+        assert e4.contains("record access is not supported for signal-sf containers")
+        std.sys.Stdio.Capture.clear_stderr()
+        assert ontzip.io.run(["get-range", cont.clone(), "0", "2000", std.path.join(td.path(), "gr.bin")]) == 1
+        let e5 = std.sys.Stdio.Capture.stderr_text() ?? { "" }
+        assert e5.contains("range out of bounds") && !e5.contains("BadMagic")
+        let dec = std.path.join(td.path(), "dec.ontr")
+        assert ontzip.io.run(["dec", cont.clone(), dec.clone()]) == 0
+        let d = read_file(dec)
+        assert d.len() == raw.len() && std.bytes.eq(d.view_of(), raw.view_of())
+        let rec = std.path.join(td.path(), "rec.ontr")
+        assert ontzip.io.run(["recover", cont.clone(), rec.clone()]) == 0
+        let rr = read_file(rec)
+        assert rr.len() == raw.len() && std.bytes.eq(rr.view_of(), raw.view_of())
     }
 }

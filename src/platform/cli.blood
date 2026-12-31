@@ -449,6 +449,9 @@ pub fn cmd_get_record(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontz
         fail ontzip.io.UsageError { msg: "get-record needs <container> <ordinal> [out]" }
     }
     let ordinal = std.num.parse_u64(ord_s) catch { _ => fail ontzip.io.UsageError { msg: "bad ordinal: $ord_s" } }
+    if ontzip.signal.sf.file_is_sf(container) {
+        fail .Invalid { reason: "record access is not supported for signal-sf containers (whole-file sequential codec; use verify, dec, or recover)" }
+    }
     let sc = if index_path != "" { index_path.clone() } else { let p = container.clone(); p.push(".oidx"); p }
     let ri = ontzip.platform.index.load_record_index(sc)?
     let r = ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
@@ -498,6 +501,9 @@ pub fn cmd_get_read(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontzip
         fail ontzip.io.UsageError { msg: "get-read needs <container> <uuid> [out]" }
     }
     let id = ontzip.platform.index.parse_uuid_hex(uuid_s) ?? { fail ontzip.io.UsageError { msg: "bad uuid: $uuid_s" } }
+    if ontzip.signal.sf.file_is_sf(container) {
+        fail .Invalid { reason: "record access is not supported for signal-sf containers (whole-file sequential codec; use verify, dec, or recover)" }
+    }
     let sc = if index_path != "" { index_path.clone() } else { let p = container.clone(); p.push(".oidx"); p }
     let ri = ontzip.platform.index.load_record_index(sc)?
     let r = ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
@@ -550,6 +556,9 @@ pub fn cmd_get_region(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, ontz
     }
     let start = std.num.parse_u64(start_s) catch { _ => fail ontzip.io.UsageError { msg: "bad start: $start_s" } }
     let end = std.num.parse_u64(end_s) catch { _ => fail ontzip.io.UsageError { msg: "bad end: $end_s" } }
+    if ontzip.signal.sf.file_is_sf(container) {
+        fail .Invalid { reason: "record access is not supported for signal-sf containers (whole-file sequential codec; use verify, dec, or recover)" }
+    }
     let sc = if index_path != "" { index_path.clone() } else { let p = container.clone(); p.push(".oidx"); p }
     let ri = ontzip.platform.index.load_record_index(sc)?
     let r = ontzip.platform.index.Reader.open_with_index(container, ref_path, sc)?
