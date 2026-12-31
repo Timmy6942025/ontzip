@@ -14,6 +14,18 @@ The same build is also cross-compiled to a static x86-64 Linux binary:
 verified on GitHub Actions run 53027258651. Sizes and SHA-256 values are deterministic;
 timings (`elapsed_ms`, MB/s) vary with host load and are shown as captured.
 
+**Post-1.0.0 (v1.0.1 candidate, Wave 10B):** the current tree adds `version`/`--version`/`-V`
+and bumps `package.blood` and the Python package to `1.0.1`, so the binary hashes changed:
+`build/ontzip` **11,466,707 B**, SHA-256
+`f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335`; `build/ontzip-linux`
+**11,819,744 B**, SHA-256
+`7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307`. The v1.0.1 candidate is
+gates-verified (`blood check` ok, `blood lint` 0 findings, `blood test` 301/301, `selftest`
+34/34, legacy conformance 50/50, Python 16/16, `make linux` ok) but the full conformance
+matrix, red-team suites, and x86-64 Linux runtime verification have not been re-run on it
+yet; the walkthrough outputs below were captured on the v1.0.0 build `79bc926c…` and codec
+behavior is unchanged.
+
 ## 1. Build and identify the binary
 
 Prerequisites: [Blood](https://github.com/anomalyco/blood) v0.0.28 (`~/.blood/bin/blood`), a C
@@ -26,7 +38,11 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cd ontzip
 blood build -o build/ontzip
 shasum -a 256 build/ontzip
-# 79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd  build/ontzip
+# f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335  build/ontzip  (v1.0.1 candidate; v1.0.0 was 79bc926c…)
+./build/ontzip --version
+# ontzip 1.0.1
+# container: ontz-v1 (version 1)
+# codecs: 14
 ./build/ontzip selftest
 # selftest: 34/34 passed
 ```
@@ -35,19 +51,32 @@ shasum -a 256 build/ontzip
 byte-reproducible; other compilers/architectures produce different hashes, so verify
 behavior with `selftest` and `codecs`.
 
-There is no `--version`/`version`/`-V` command in v1.0.0 (they exit 2 with
-`ontzip: unknown command: ...`; `--help` exits 0 and prints usage). The Python package under
-`python/` reports `ontzip.__version__ == "0.1.0"` (see [Python API](#7-python-api) below).
-Identify the build and its supported formats with:
+The v1.0.0 release binary had no `--version`/`version`/`-V` command (they exited 2 with
+`ontzip: unknown command: ...`). The v1.0.1 candidate adds `version`, `--version`, and `-V`
+(exit 0), printing:
+
+```text
+$ ./build/ontzip --version
+ontzip 1.0.1
+container: ontz-v1 (version 1)
+codecs: 14
+```
+
+The Python package under `python/` reports `ontzip.__version__ == "1.0.1"` (v1.0.0 reported
+`"0.1.0"`; see [Python API](#7-python-api) below). `--help` exits 0 and prints usage (including
+the `version` command and the ONTC v2 footer). Identify the build and its supported formats
+with:
 
 ```sh
+./build/ontzip --version
 ./build/ontzip --help
 ./build/ontzip codecs        # container: ontz-v1 (version 1); per-codec format_version/status/magics
 ./build/ontzip info <file>   # container/format/codec details for a file
 ./build/ontzip selftest      # selftest: 34/34 passed
 ```
 
-See the version-reporting note in [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md).
+See the version-reporting note and post-release update in
+[RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md).
 
 ## 2. Corpora
 
@@ -395,7 +424,7 @@ Full reference, exit codes, streaming/memory behaviour, and limitations:
 
 | Symptom | Cause / fix |
 |---|---|
-| `ontzip: unknown command: --version` (exit 2) | No `version`/`--version` command in v1.0.0; use `--help`, `codecs`, `info`, `selftest`, and the binary SHA-256 |
+| `ontzip: unknown command: --version` (exit 2) | Only on the v1.0.0 binary (no `version`/`--version`/`-V`); the v1.0.1 candidate prints `ontzip 1.0.1` + container/codec info and exits 0. On v1.0.0 use `--help`, `codecs`, `info`, `selftest`, and the binary SHA-256 |
 | `record index not found: <path>.oidx (build it with: ontzip index build <container>)` | Build the sidecar with `ontzip index build <container>` (add `--ref <ref.fa>` for BAM/BAM2) |
 | `ontzip: unknown codec: X` (exit 2) | Check `./build/ontzip codecs` or the codec list in `--help` / [USAGE.md](USAGE.md) |
 | `gzip` FASTQ rejected by `fastq-nn` | FQZ10 needs plain 4-line FASTQ with UUID headers; pipe `gzip -dc file.fastq.gz \| ...` |

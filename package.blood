@@ -1,6 +1,6 @@
 Package {
     name: "ontzip"
-    version: "0.1.0"
+    version: "1.0.1"
     entry: "ontzip.main"
     unloaded: ["experiments/**"]
     test_deps: [Dep { name: "verify", source: .Blood }]

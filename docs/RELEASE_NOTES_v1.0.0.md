@@ -18,6 +18,30 @@ BAMZ v6 decode speed, refreshed competitor baselines, Python API), and a static 
 build verified at runtime. See [CHANGELOG.md](../CHANGELOG.md) for the full history and
 [docs/QUICKSTART.md](QUICKSTART.md) for copy-paste commands with expected outputs.
 
+## Post-release update: v1.0.1 candidate (Wave 10B, 2026-12-31)
+
+This section is a post-v1.0.0 addition; the v1.0.0 tag remains at `4b3cb84` and the v1.0.0
+artifacts below are unchanged.
+
+- **Version reporting added:** `./build/ontzip version`, `--version`, and `-V` exit 0 and print
+  `ontzip 1.0.1`, `container: ontz-v1 (version 1)`, `codecs: 14`. `--help` lists the command
+  and its ONTC footer now describes the ONTC v2 writer and current range rules.
+- **Version bumped:** `package.blood` `version "1.0.1"`, `python/pyproject.toml` `1.0.1`,
+  `python/ontzip/__init__.py` `__version__ = "1.0.1"`; `docs/CHANGELOG.md` has the v1.0.1
+  candidate entry.
+- **v1.0.1 candidate build (gates-verified only):** `build/ontzip` 11,466,707 B sha256
+  `f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335`; `build/ontzip-linux`
+  11,819,744 B sha256
+  `7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307`. Gates: `blood check` ok;
+  `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **301/301**;
+  `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for
+  `f8f79678…`); Python API 16/16; `make linux` ok.
+- **Not yet re-verified on the v1.0.1 build:** the full conformance matrix, red-team suites,
+  and x86-64 Linux runtime verification have not been re-run on `f8f79678…` / `7bc7bd37…`.
+  They remain valid for the v1.0.0 build `79bc926c…` / `4d847616…` documented below; codec and
+  container behavior is unchanged by this release (CLI dispatch/version strings, package
+  version, help text, and tests only).
+
 ## Release artifacts
 
 | Artifact | Platform | Size | SHA-256 |
@@ -210,7 +234,8 @@ sha256 `41e44ef4…`).
 
 ## Version reporting
 
-The v1.0.0 binary does **not** implement a `version`/`--version`/`-V` command:
+**Historical v1.0.0 behavior; superseded by the v1.0.1 candidate above.** The v1.0.0 binary
+does **not** implement a `version`/`--version`/`-V` command:
 
 ```text
 $ ./build/ontzip --version
@@ -331,9 +356,11 @@ restrictions) — see [docs/DATASETS.md](DATASETS.md).
 
 ## Follow-ups after 1.0.0
 
-- Add `version`/`--version` printing `ontzip 1.0.0` plus build information, bump
+- ~~Add `version`/`--version` printing `ontzip 1.0.0` plus build information, bump
   `package.blood` (and the Python package version), refresh the `--help` footer for ONTC
-  v2/range behavior, re-run full verification, and re-tag.
+  v2/range behavior~~ — done in the v1.0.1 candidate (Wave 10B, `ontzip 1.0.1`, see
+  Post-release update above). Remaining: re-run full conformance, red-team, and x86-64 Linux
+  runtime verification on the v1.0.1 build, then tag.
 - Wave 9 work already landed in v1.0.0: FQZ10 speed (9A), BAMZ v6 decode speed (9B),
   refreshed competitor baselines (9C), Python API and `libontzip` feasibility (9D). Remaining:
   implement the `libontzip` shared-library/C ABI path.

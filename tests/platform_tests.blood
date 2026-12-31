@@ -299,6 +299,33 @@ test "platform profiles and registry" {
     }
 }
 
+test "cli version command and flags" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let expected = "ontzip 1.0.1\ncontainer: ontz-v1 (version 1)\ncodecs: 14\n"
+        assert ontzip.platform.registry.ONTZIP_VERSION == "1.0.1"
+        assert ontzip.platform.registry.version_text() == expected
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["version"]) == 0
+        let v1 = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert v1 == expected
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["--version"]) == 0
+        let v2 = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert v2 == expected
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["-V"]) == 0
+        let v3 = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert v3 == expected
+        std.sys.Stdio.Capture.clear_stderr()
+        assert ontzip.io.run(["--help"]) == 0
+        let help = std.sys.Stdio.Capture.stderr_text() ?? { "" }
+        assert help.contains("version (also --version, -V)")
+        assert help.contains("ONTC v2")
+        assert !help.contains("ONTC v1")
+        assert ontzip.io.run(["bogus-command"]) == 2
+    }
+}
+
 test "platform info json and pod5 disambiguation" {
     provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-platform") catch { _ => { assert false; return } }

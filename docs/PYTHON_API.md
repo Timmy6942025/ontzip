@@ -21,7 +21,7 @@ blood build -o build/ontzip        # or: make build
 pip install ./python               # installs the pure-Python package `ontzip`
 ```
 
-`pip install ./python` builds a pure-Python wheel (`ontzip-0.1.0-py3-none-any.whl`)
+`pip install ./python` builds a pure-Python wheel (`ontzip-1.0.1-py3-none-any.whl`)
 with setuptools. If the machine is offline, add `--no-build-isolation` (needs
 setuptools installed) or skip installation and run with `PYTHONPATH=python`.
 
@@ -267,4 +267,8 @@ Tests that need the binary skip cleanly (with `skipped 'ontzip binary not
 found'`) when no executable is available; discovery/error-type tests still
 run. Against the final v1.0.0 build (Wave 9 H2g on `c420996`: `build/ontzip`
 11,466,707 B sha256 `79bc926c…`), all 16 tests pass in ~0.6 s (first run on the
-earlier Wave 8 H2f build `fd59bc10…`, re-run on the final build).
+earlier Wave 8 H2f build `fd59bc10…`, re-run on the final build). Re-run on the
+v1.0.1 candidate (`build/ontzip` 11,466,707 B sha256 `f8f79678…`, package
+version `1.0.1`): 16/16 pass. The package `__version__` and `pyproject.toml`
+version were bumped from `0.1.0` to `1.0.1`; the Python API surface is
+unchanged.

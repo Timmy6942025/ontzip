@@ -4644,6 +4644,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  verify [--json] [--ref <ref.fa>] <file>")
     std.sys.Stdio.eprintln("  profiles [--json]")
     std.sys.Stdio.eprintln("  codecs [--json]")
+    std.sys.Stdio.eprintln("  version (also --version, -V)")
     std.sys.Stdio.eprintln("  index build <container> [sidecar] [--ref <ref.fa>] [--checkpoints N] [--index full|coarse|none] [--json]")
     std.sys.Stdio.eprintln("  index show <sidecar> [--json]")
     std.sys.Stdio.eprintln("  get-block <container> <seq> [out] [--index <sidecar>] [--ref <ref.fa>]")
@@ -4677,7 +4678,7 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  - PQT0 inputs with --codec auto route to the streaming table codec (PQTZ, format=pqt0, codec=table); explicit --codec store/delta keeps generic ONTZ; Parquet (PAR1) has no Blood reader and stays generic (format=parquet)")
     std.sys.Stdio.eprintln("  - table rejects --threads/--ref and unknown --mode values instead of silently ignoring them")
     std.sys.Stdio.eprintln("  - info/index/get-*/bench-* need a seekable file; enc/dec/table accept stdin/stdout")
-    std.sys.Stdio.eprintln("  - corpus create builds an ONTC v1 archive (CDC chunk dedup + zstd blocks + gzip/BGZF/FASTA recipes + in-process ONTZ codecs); ONTZ members reject range extraction")
+    std.sys.Stdio.eprintln("  - corpus create builds an ONTC v2 archive (CDC chunk dedup + per-block zstd-19/LZMA + gzip/BGZF/FASTA/BFQ1/CRR1 recipes + in-process ONTZ codecs; v1 archives remain readable); corpus range works for raw, gzip/BGZF/FASTA recipes and ONTZ+BGZF VCF/BED/BAM members; POD5/FAST5/SLOW5/FASTQ/plasmid and bam-fastq/cram-recipe members reject range")
 }
 
 pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
@@ -4709,6 +4710,10 @@ pub fn dispatch(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.En
     }
     if cmd == "codecs" {
         return ontzip.platform.cli.cmd_codecs(args[1..args.len()])?
+    }
+    if cmd == "version" || cmd == "--version" || cmd == "-V" {
+        std.sys.Stdio.write_out(ontzip.platform.registry.version_text())?
+        return 0
     }
     if cmd == "index" {
         return ontzip.platform.cli.cmd_index(args[1..args.len()])?

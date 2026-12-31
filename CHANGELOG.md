@@ -4,8 +4,56 @@ All notable changes to ONTZ are recorded here. The project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/). Version 1.0.0 is the first public release; the
 sections below summarize the Wave 1–9 development program (2026-12-25 → 2026-12-31) that
-produced it, followed by the v1.0.0 release-readiness changes (Wave 9E) and the final Wave 9
-H2g verification.
+produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
+H2g verification, and the post-1.0.0 v1.0.1 candidate changes (Wave 10B).
+
+## [Unreleased] — v1.0.1 candidate (2026-12-31)
+
+Post-1.0.0 changes on top of the v1.0.0 tag (`4b3cb84`); the tag and its release artifacts
+are unchanged.
+
+### Added
+
+- **Version reporting (Wave 10B):** the CLI now accepts `version`, `--version`, and `-V`
+  (exit 0) and prints:
+  `ontzip 1.0.1`, `container: ontz-v1 (version 1)`, `codecs: 14`. Implemented by
+  `ontzip.platform.registry.ONTZIP_VERSION` / `version_text()` (`src/platform/registry.blood`)
+  and dispatched in `src/io.blood`. `--help` lists the command and its footer now describes the
+  ONTC v2 writer (CDC chunk dedup, per-block zstd-19/LZMA, gzip/BGZF/FASTA/BFQ1/CRR1 recipes)
+  and current `corpus range` support (raw/gzip/BGZF/FASTA recipes and ONTZ+BGZF VCF/BED/BAM
+  members; POD5/FAST5/SLOW5/FASTQ/plasmid and bam-fastq/cram-recipe reject range).
+- **Test:** `tests/platform_tests.blood` "cli version command and flags" asserts `version`,
+  `--version`, and `-V` exit 0 with the exact three-line report, `--help` contains the version
+  line and ONTC v2 footer (and no ONTC v1 text), and an unknown command still exits 2.
+
+### Changed
+
+- **Version bump:** `package.blood` `version "1.0.1"`; Python package
+  `python/pyproject.toml` `1.0.1` and `python/ontzip/__init__.py` `__version__ = "1.0.1"`
+  (was `0.1.0`). The v1.0.0 tag stays at `4b3cb84`; this lands after it.
+- **Docs:** added post-1.0.0 build notes to `README.md`, `docs/README.md`, `docs/SPEC.md`,
+  `docs/ARCHITECTURE.md`, `docs/BENCHMARKS.md`, `docs/USAGE.md`, `docs/RESULTS.md`,
+  `docs/PLATFORM.md`, `docs/COMPATIBILITY.md`, `docs/EXPERIMENTS.md`, `docs/QUICKSTART.md`,
+  `docs/PYTHON_API.md`, and `docs/RELEASE_NOTES_v1.0.0.md`;
+  `docs/conformance/legacy_fixtures.{json,md}` refreshed for the new build.
+
+### Verification (v1.0.1 candidate build)
+
+- `build/ontzip` **11,466,707 B** sha256
+  `f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335` (Blood v0.0.28; changed
+  from the v1.0.0 build `79bc926c…` as expected — the binary size happens to match at
+  11,466,707 B); `build/ontzip-linux` **11,819,744 B** sha256
+  `7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307` (static stripped x86-64
+  ELF, `BLOOD_CPU=x86-64-v3`; v1.0.0 was 11,817,248 B `4d847616…`).
+- Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice
+  `src/cram/cram.blood:113`); `blood test --timeout 120` **301/301**; `./build/ontzip selftest`
+  **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34
+  current); `python3 -m unittest discover -s python/tests -v` **16/16**; `make linux` ok.
+- **Not re-verified on this build:** full conformance matrix (68 experiments / 129 entries),
+  red-team suites, and x86-64 Linux runtime verification were not re-run on `f8f79678…` /
+  `7bc7bd37…`; their last verified build remains v1.0.0 `79bc926c…` / `4d847616…`. The change
+  is CLI/version/help/package metadata/tests only (no codec or container format changes), so
+  codec outputs are expected to be byte-identical, but that is not re-measured here.
 
 ## [1.0.0] - 2026-12-31
 
@@ -182,7 +230,8 @@ H2g verification.
 
 ### Known limitations (v1.0.0)
 
-- **No `--version`/`version` command**: the CLI does not recognize `--version`, `version`, or
+- **No `--version`/`version` command** (resolved in the v1.0.1 candidate above): the v1.0.0 CLI
+  does not recognize `--version`, `version`, or
   `-V` (exit 2, `ontzip: unknown command: ...`). `package.blood` declares version `0.1.0`, and
   the Python package reports `ontzip.__version__ == "0.1.0"` (pyproject `0.1.0`). Identify a
   build by its SHA-256 and by `ontzip codecs` / `ontzip info` / `ontzip selftest`; see the
@@ -203,9 +252,9 @@ H2g verification.
   mismatch); `corpus range` on BAM/BAM2 uses a temp-file decode path and POD5/CRAM reject
   range; BEDZ gzip/BGZF input is logically lossless (decode emits plain BED); `enc --codec
   auto` on PQT0 emits PQTZ directly (use `table dec`; `info`/`verify` do not apply).
-- **CLI help footer**: the built-in `--help` footer still describes `corpus create` as ONTC
-  v1; the current writer emits ONTC v2 (see `docs/PLATFORM.md` §22–24 and
-  `docs/USAGE.md`).
+- **CLI help footer** (fixed in the v1.0.1 candidate above): the v1.0.0 built-in `--help`
+  footer still describes `corpus create` as ONTC v1; the current writer emits ONTC v2 (see
+  `docs/PLATFORM.md` §22–24 and `docs/USAGE.md`).
 - **Python API scope**: the `python/ontzip` package (version 0.1.0) is a pure-stdlib
   subprocess wrapper around the CLI; there is no shared library or C ABI yet (`libontzip`
   feasibility and the path to a C ABI are in `docs/ARCHITECTURE.md` Wave 9D).
