@@ -819,6 +819,12 @@ shasum -a 256 corpora/wave2/plasmid_556.pod5 plasmid_sf.pod5   # 342d303b… mat
 # re-verified all four container/decoded SHAs identical; plasmid v3 531 s enc / 527 s dec
 # wall = 2.46 / 2.48 MB/s (2.98 / 2.96 MB/s 8T-equiv). Model is embedded in the
 # bitstream: dec needs no --model; info --deep is rejected for SF containers (exit 2).
+# Wave 8B streaming (2026-12-31): POD5 containers stream in block order (window = 2*threads
+# blocks); full plasmid v3 8T max RSS 4.00 GB -> 1.22 GB encode / 2.22 GB -> 0.58 GB decode
+# (peak footprint 0.59 / 0.65 GB), container 8146a4c7... and decoded 342d303b... unchanged;
+# ONTR remains whole-file (signal_subset 365 MB enc / 215 MB dec; container 3b5c1310... and
+# decoded b647f6ca... unchanged). SME batch-16 SMOPA SF decode was tested and rejected
+# (experiments/sme-sf/: plasmid v3 hybrid 1.18x user / 1.14x cycles; ss_128 0.97x).
 
 # FAST5 (F5Z2/F5Z3) and SLOW5/BLOW5 (B5Z2/B5Z3) whole-file codecs
 ./build/ontzip enc --codec fast5 --threads 4 tests/fixtures/fast5/ssm1.fast5 ssm1.ontz

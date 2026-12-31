@@ -1418,6 +1418,29 @@ plasmid v3 (`8146a4c7…`), fast64 (`82efc046…`), ss_128 (`3b5c1310…`) and c
 (`82308e1b…`); decoded SHA-256 matches all corpora. See `docs/EXPERIMENTS.md` §Wave 5D for
 slice, full-corpus and concurrent-workload numbers.
 
+
+Wave 8B (2026-12-31) added ordered streaming POD5 decode/encode in `src/ffi/sf_api_impl.c`
+with no container or decoded SHA-256 change: full plasmid v3 8T encode max RSS 4.00 GB
+(Wave 5D rebased) / 2.87 GB (old binary under load 4-90) -> 1.22 GB (peak footprint
+0.59 GB), 771.49 s real / 3911.84 s user / 27.86 s sys / 47.8287e12 instructions /
+13.6943e12 cycles under load ~17-24; decode max RSS 2.22 GB -> 0.58 GB (peak footprint
+0.65 GB), 1133.16 s real / 4359.54 s user / 17.09 s sys / 47.3477e12 instructions /
+14.1483e12 cycles under load 154 (old binary 1289.70 s / 4471.86 s user under load 29-44;
+Wave 5D rebased 526.74 s / 3540.50 s user / 47.310e12 instructions / 12.821e12 cycles
+under load ~2), container SHA-256 `8146a4c7...` and decoded SHA-256 `342d303b...`
+identical. `signal_subset` ONTR remains whole-file (365 MB enc / 215 MB dec; container
+`3b5c1310...`, decoded `b647f6ca...` unchanged). SME batch-16 SMOPA SF decode
+(`experiments/sme-sf/`) was rejected: full plasmid v3 8T hybrid user 3883.53 s / cycles
+12.833e12 / instructions 35.922e12 vs NEON 4577.52 s / 14.635e12 / 47.819e12 (1.18x
+user, 1.14x cycles; wall 1238.59 s vs 854.20 s under load 11.8->59.1), ss_128 ONTR 4T
+55.68 s vs 54.06 s user (0.97x); details `docs/EXPERIMENTS.md` Wave 8B and
+`experiments/sme-sf/RESULTS.md`.
+Rebased onto `8090544` the full plasmid v3 runs re-verified byte-identical: decode 1030.81 s
+real / 4213.59 s user / 47.4205e12 instructions / 14.1744e12 cycles / maxrss 592.8 MB /
+footprint 577.7 MB (load 49.75->9.32), encode 666.91 s / 3955.18 s user / 47.8020e12
+instructions / 13.7022e12 cycles / maxrss 1.187 GB / footprint 559.6 MB (load 9.32->4.85),
+decoded `342d303b...` and container `8146a4c7...` both match.
+
 - SF neural codec = SCM3 predictor/config selection + int8 MLP (NEON SDOT on arm64, scalar
   fallback elsewhere) + range coder with adaptive bias. v3 adds NF 128 features (104..127),
   QAT-pf per-feature input scales, a fullW output-layer online adapter (`--sf-ad-lr-w`,

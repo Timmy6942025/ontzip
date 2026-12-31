@@ -2039,3 +2039,24 @@ quality-model `model_forward` (sampled 813/859 samples in `model_forward`; full 
 `demo_tumor` decode of 382 MB raw took 1,044.75 s real / 2,629.19 s user in Wave 6B), so
 large-block single-block random access is slow rather than broken; multi-block correctness is
 covered by the 11-block real tests and the v5/v6 fixtures. At landing, `get-block 0 --ref` on `slice.b2.ontz` had been running 5+ min at ~90–100% CPU without finishing (sampled in `model_forward`); no large-block completion time is claimed.
+
+## 27. Wave 8B integration notes (SF ordered streaming RSS + SME batch-16 experiment, 2026-12-31)
+
+- **Ordered streaming SF POD5 decode/encode** (`src/ffi/sf_api_impl.c`, no format/model/
+  bitstream changes): pread header/footer CRC scan, bounded signal-block window
+  (`window = threads*2`) with a persistent worker pool, main-thread in-order output, and
+  streaming encode with chunked cfg selection (3 collect + 2 select passes over <=64 MB read
+  chunks), chunked EB training, and ordered block emission through a header/index/footer
+  writer. Full plasmid v3 8T container 498,773,529 B SHA-256 `8146a4c7...` and decoded
+  SHA-256 `342d303b...` are byte-identical to the old paths; encode max RSS 4.00 GB (Wave 5D
+  rebased) / 2.87 GB (old binary) -> 1.22 GB (peak footprint 0.59 GB), decode max RSS
+  2.22 GB -> 0.58 GB (peak footprint 0.65 GB); `signal_subset` ONTR unchanged (365 MB enc /
+  215 MB dec; container `3b5c1310...`, decoded `b647f6ca...`). Tiny POD5 fixtures and
+  ss_128 container/output SHAs match the old encoder/decoder.
+- **SME batch-16 SMOPA SF decode experiment — rejected** (`experiments/sme-sf/`): runtime
+  SME detection and bit-exact SMOPA batch-16 kernels (microbench 5.70x plasmid v3 MLP,
+  2.28x ss_128) but end-to-end full plasmid v3 8T hybrid user 3883.53 s / cycles 12.833e12
+  vs NEON 4577.52 s / 14.635e12 (1.18x user, 1.14x cycles; wall 1238.59 s vs 854.20 s under
+  load 11.8->59.1), ss_128 ONTR 4T 55.68 s vs 54.06 s user (0.97x), both byte-exact. Root
+  `src/ffi/sf_codec.c` remains NEON-only (no non-SME regression); see
+  `experiments/sme-sf/RESULTS.md` and `docs/EXPERIMENTS.md` Wave 8B.

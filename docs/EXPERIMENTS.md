@@ -4277,3 +4277,103 @@ Base `origin/main` `8090544` (Wave 8C BAMZ v6 + Wave 8D ONTC v2 + Wave 8A FST2 +
 `src/corpus/archive.blood` now bounds-checks every ONTC v1/v2 metadata length and count field before allocation/indexing (`meta_need`, `take_u16/u32/u64/take_str/take_hash32`, hardened 5-byte/35-bit `take_varint`, header `meta_off`/`meta_comp_len`/`meta_raw_len` caps and overflow guards, version-specific chunk-id count/varint/range checks, ref member index/contig ranges, v1/v2 chunk-table and block-table lengths, block entry validation, member chunk-sum/content-size checks); `src/corpus/extract.blood`, `src/corpus/util.blood`, and `src/corpus/fastq_bam.blood` add bounds checks for recipe/range paths (gzip/BGZF/FASTA/BFQ/ONTZ+BGZF/BAM-FASTQ), incremental `read_exact_at`, and capped preallocations. Crafted OOB metadata with recomputed CRCs returns clean `CorpusError.Invalid` (CLI exit 1, e.g. `corpus: invalid: metadata truncated: recipe`) with no trap; valid archives' bytes and extraction output are unchanged (v1 fixture verify OK 2/2; 4-member v2 tiny archive 3,013 B `1bbb0bf7…` deterministic).
 
 **Tests and gates.** `tests/corpus_tests.blood` adds 4 tests (v2 tiny archive + metadata OOB; kind 6 BFQ1 recipe OOB; kind 7 CRR1/gzip/BGZF/ONTZ+BGZF range recipe OOB; legacy v1 fixture OOB) and `ontc_cram_recipe` platform probe now crafts ONTC v1/v2 metadata OOB cases (`oob=74` all clean fail). `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice in `src/cram/cram.blood:113`); `blood test --timeout 120` **292/292** (4 new ONTC regression tests); `blood build -o build/ontzip` -> **11,400,195 B** sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`; `./build/ontzip selftest` **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `efd16408…`); `make linux` -> **11,768,160 B** static x86-64 ELF sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`. Red-team suites refreshed on `efd16408…` (counts in `docs/REDTEAM_WAVE4.md` §13.9): `serious_total=0`. H2e repro script `ontc_metadata_oob_repro.py` is v1-only (pre-Wave-8D layout/zstd); it reproduced exit 101 on `c1a2d3e` and exit 1 on the fix, but cannot parse v2 LZMA metadata on `8090544` — v2-aware probe and v1 fixture tests cover both layouts. The 16-member Wave 7C archive is not present on disk (not re-verified; ONTC writer bytes unchanged).
+
+## Wave 8B — SF ordered streaming RSS + SME batch-16 SMOPA decode experiment (2026-12-31)
+
+Base `origin/main` `8090544` (rebased from `428fc7e`; the only upstream SF change in
+`428fc7e..8090544` is the x86-64 scalar softmax path in `src/ffi/sf_codec.c`; arm64 NEON is
+unchanged), Blood 0.0.28. Two independent pieces:
+
+**1. Ordered streaming SF POD5 decode/encode (integrated, own commit).**
+`src/ffi/sf_api_impl.c` replaces the old whole-container/whole-corpus POD5 paths with a
+pread scan of OBLK headers and footer CRC, a bounded window (`window = threads*2` signal
+blocks) persistent worker pool that decodes blocks ahead while the main thread writes them
+strictly in order, and streaming encode (chunked cfg selection: 3 collect + 2 select passes
+over <=64 MB read chunks; chunked EB table training; ordered emission through a header/
+index/footer writer; per-block raw signal reconstructed on demand). ONTR (SF01) paths remain
+whole-file (signal_subset 365 MB enc / 215 MB dec). No format/model/bitstream changes;
+container and decoded bytes are identical.
+
+Full plasmid v3 8T (`model_plasmid_v3.sfm`, `--sf-ad-lr-w 1e-6 --sf-ad-group-mode 1`,
+container 498,773,529 B SHA-256
+`8146a4c7409c208513c10704179094e258b42d2ecda5cfd25096a9a924b22c09`, decoded SHA-256
+`342d303bcd05ecb794398d12e3645e1386cddf1a7d2a2610a72da28c542af533`):
+- encode: old binary 1124.08 s real / 4210.33 s user / 30.78 s sys / maxrss 2,874,621,952 B /
+  peak footprint 3,396,341,672 B (load 4.08->90) vs streaming 771.49 s real / 3911.84 s
+  user / 27.86 s sys / maxrss 1,215,217,664 B / peak footprint 587,859,480 B / 47.8287e12
+  instructions / 13.6943e12 cycles (start load 16.73; 15-24 around the run). Container
+  byte-identical (`cmp` clean, SHA `8146a4c7...`). Max RSS -58%, footprint -83%. Wave 5D
+  rebased baseline was 530.94 s wall / 3511.56 s user / 47.630e12 instructions /
+  12.828e12 cycles / RSS 4.00 GB under load ~2.
+- decode: streaming 1133.16 s real / 4359.54 s user / 17.09 s sys / 47.3477e12 instructions /
+  14.1483e12 cycles / maxrss 580,927,488 B / peak footprint 650,282,040 B (load 154.44 at
+  start) vs old binary 1289.70 s real / 4471.86 s user under load 28.7-44; Wave 5D rebased
+  526.74 s wall / 3540.50 s user / 47.310e12 instructions / 12.821e12 cycles / RSS 2.22 GB
+  under load ~2. Max RSS -74% vs 2.22 GB; decoded SHA `342d303b...` identical.
+- `signal_subset` ONTR ss_128 4T (`--sf-lr 0.003`, container 55,669,815 B SHA
+  `3b5c1310fee67dc3663a7a48e507513290f1568563ee7beb2c3a225a7d4f6af2`, decoded SHA
+  `b647f6ca126712cd5409a76a57a4056ae7f3b7298beb2543eb33bb9e531c0a6d`): streaming encode
+  14.24 s real / 49.37 s user / 365,395,968 B maxrss vs old 24.08 s / 54.87 s /
+  364,167,168 B; container byte-identical; streaming decode 13.45 s real / 47.02 s user /
+  215,285,760 B maxrss vs old 17.66 s / 51.90 s / 223,363,072 B (ONTR whole-file; load 16.7).
+- Tiny POD5 fixtures (vbz/fallback/legacy/uncompressed/readids): streaming encode
+  containers byte-identical to old encoder, decode round-trip byte-exact.
+- Rebased build (`8090544` + streaming) re-verification: 5 tiny fixtures container-identical,
+  ss_128 container/decode SHAs identical; full plasmid v3 decode 1030.81 s real /
+  4213.59 s user / 42.48 s sys / 47.4205e12 instructions / 14.1744e12 cycles / maxrss
+  592,789,504 B / peak footprint 577,651,720 B (load 49.75->9.32), decoded SHA
+  `342d303b...`; full plasmid v3 encode 666.91 s real / 3955.18 s user / 23.49 s sys /
+  47.8020e12 instructions / 13.7022e12 cycles / maxrss 1,186,725,888 B / peak footprint
+  559,646,184 B (load 9.32->4.85), container SHA `8146a4c7...` identical.
+
+**2. SME batch-16 SMOPA SF v3 decode experiment — negative, not integrated.**
+Full prototype, bit-exactness, microbenchmarks and per-phase numbers are in
+`experiments/sme-sf/` (`RESULTS.md`, `sf_sme.h`, `sf_codec.c`, `sf_api_impl.c`, `main.c`,
+`build.sh`). Runtime SME detection via `sysctlbyname("hw.optional.arm.FEAT_SME")`
+(`SF_NO_SME=1` disables packing/batching), repacked W1/W2/W3/Wout, SMOPA kernels with
+`svrintn_f32_x` + `svcvt_s32_f32_x` epilogues verified bit-exact vs NEON including ties,
+16-lane `DecLane` workers, `SF_SME_THRESH` (default 4,000,000 samples). Microbench:
+plasmid v3 `mlp_logits` 4822.5 ns/sample single vs 846.7 ns/sample SME B=16 (5.70x, best
+5.81x); ss_128 342.5 vs 150.0 ns (2.28x); `test-sme` bad_logits=0 bad_hlast=0 over 50x16
+for both models; tiny 8-read ONTR, 10-read 18.6M-sample ONTR and tiny POD5 SHA
+`51fed1a0...` byte-exact. Baseline SF_PROFILE 10-read plasmid v3 slice (load 1.4-2.5):
+~4.5-4.6 us/sample; logits 3.8-3.9 us (85%), adfwd 0.25-0.3, rank 0.02, softmax/prefix
+0.085, feat 0.03, tree 0.03, bias/adapt_update 0.15-0.25, eb/state 0.045; avg nnz ~20;
+adapter fullW 1.33 MB/read (16 lanes/thread = 21 MB > 16 MB P-core L2).
+
+- Full plasmid v3 decode 8T (`sfx dec-pod5`, decoded SHA `342d303b...` both; host load
+  NEON 14.99->24.04, SME 11.83->59.05 so wall is contended): NEON `SF_NO_SME=1` 854.20 s
+  real / 4577.52 s user / 46.94 s sys / 47.819e12 instructions / 14.635e12 cycles / maxrss
+  2,043,101,184 B / footprint 2,226,849,952 B (pass3 849.84 s, pass4 4.17 s); SME hybrid
+  threshold 4,000,000 (161/208 reads short = 249.8M/654.13M samples = 38.3%, 47 long NEON)
+  1238.59 s real / 3883.53 s user / 64.89 s sys / 35.922e12 instructions / 12.833e12
+  cycles / maxrss 1,703,985,152 B / footprint 2,352,056,672 B (pass3 1235.28 s, pass4
+  3.09 s): 1.18x user, 1.14x cycles, 1.33x fewer instructions, 0.69x wall. Read lengths
+  (208 reads): min 607,282 / median 1,709,293 / p90 7,510,791 / max 25,891,039 samples;
+  LPT gives max lane 3.78M vs average 1.95M samples (52% lane utilization). Using measured
+  4M short-phase cycles (~15.2k/sample vs NEON 22.37k), a threshold model peaks at ~5M with
+  ~1.16x total cycles (4M 1.14x, 8M 1.10x); all-SME (threshold >=25.9M) puts the 25.89M read
+  in one lane (~24 us per 16-lane iteration -> ~620 s single-lane wall alone).
+- `signal_subset` ONTR ss_128 4T (decoded SHA `b647f6ca...` both): NEON 15.89 s real /
+  54.06 s user / 840.746e9 instructions / 172.016e9 cycles / 218,546,176 B maxrss vs SME
+  16.50 s / 55.68 s user / 422.482e9 instructions / 178.613e9 cycles / 227,606,528 B
+  (0.96-0.97x; instructions 1.99x fewer). Per-block batching (3 blocks, ~80 reads on 64
+  lanes) is dominated by the 1.73M-sample read; even ideal cross-block batching has an
+  MLP-only Amdahl ceiling ~1.33x (<1.5x).
+- Rejected: 16-lane SMOPA needs 16 independent reads per thread; plasmid has only 208 reads
+  with a long tail (max 25.89M), so lane utilization is ~52% at the best threshold and long
+  reads cannot be split (sequential decode state). Per-lane 1.33 MB adapter state (128 lanes
+  = 170 MB) with sparse row traffic makes the batch phase memory/lockstep bound; non-MLP
+  post work is sequential per lane. Root `src/ffi/sf_codec.c` was left unchanged (NEON
+  path), so there is no non-SME regression; SME code remains only in `experiments/sme-sf/`.
+
+**Tests and gates (rebased tree).** `blood check` ok; `blood lint` 0 findings (1 advice
+`swappable_str_params` on `cram.recipe_rebuild_file`, exit 0); `blood test --timeout 120`
+**288/288** (with hardlink corpora workaround); `blood build -o build/ontzip` ->
+11,416,723 B sha256
+`976d2f6bbc3e90aa69f82246635720307692a195f67401cb8a794edc2fcc643c`; `./build/ontzip
+selftest` **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50**
+(16 legacy, 34 current; refreshed `docs/conformance/legacy_fixtures.{json,md}`); `make
+linux` -> `build/ontzip-linux` 11,779,232 B static x86-64 ELF sha256
+`3acce6ff4dca2d1a11b96af2bbc607a710bf86a2ca61b12301958da0f2360bcd` (runtime on x86-64
+Linux unverified locally); `du -sh` workspace 6.0 GB (<=23 GB budget).
