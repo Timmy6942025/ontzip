@@ -34,7 +34,7 @@ H2e + Wave 8R on main `c1a2d3e`): `build/ontzip` 11,333,923 B sha256 `8494d77e�
 `build/ontzip-linux` 11,700,128 B sha256 `b2883590…`; 276/276 tests; conformance 125/125
 entries and red-team 0 serious fresh on `8494d77e…`.
 
-Status: Wave 8D (2026-12-31), ONTZ container v1, ONTC archive versions 1 and 2, Blood v0.0.28 (Wave 4A measurements were on Blood v0.0.25; Wave 7C was measured on Blood v0.0.26; H2e verified on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code).
+Status: Wave 8E (2026-12-31), ONTZ container v1, ONTC archive versions 1 and 2, Blood v0.0.28 (Wave 4A measurements were on Blood v0.0.25; Wave 7C was measured on Blood v0.0.26; H2e verified on main `428fc7e`, rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code).
 
 Previous build (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on base main `ec03fac`; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
 `build/ontzip` 11,333,923 B sha256
@@ -223,7 +223,14 @@ covered by its codec test suite).
 - **BAMZ v2/v3/v4/v5/v6 (codec 7)** share magic `BAMZ` and distinguish by version byte
   2/3/4/5/6. BAMZ v2/v3/v4/v5 are decode-only; BAMZ v6 is current. BAMZ v2/v3 blocks are
   self-contained; containers encoded with `--ref` require the same reference on decode.
-  `B4` is internal BAMZ v4/v5/v6 framing, not an ONTZ payload magic.
+  `B4` is internal BAMZ v4/v5/v6 framing, not an ONTZ payload magic. BAMZ v4/v5/v6
+  multi-block containers decode standalone per block (Wave 5F + Wave 8E): block 0 carries
+  the global AUX + cross-block dedup plan, and blocks > 0 resolve primary blocks via the
+  dedup plan plus, for v6, transitive `MM6` kind-2 cross-block primary dependencies. Wave 8E
+  fixed the v5 AUX delta self-append use-after-free and the missing dedup plan in the
+  primary-block decode loop; the fix is decoder-only (encoder bytes unchanged). v5
+  multi-block fixtures `tests/fixtures/bam2/legacy_v5_{gdedup,auxdup}.ontz` are covered by
+  `tests/platform_v2_tests.blood`.
 - **POD5 native** files use container codec ID 1 (`SIGNAL`) with `P5MD`/`P5SG`/`P5FB` payloads;
   codec ID 4 is the logical POD5 codec/CLI alias and is registered in the registry, but the
   current writer emits container codec 1. `info` reports `format.name=pod5`,
@@ -243,6 +250,13 @@ covered by its codec test suite).
   (`SF01` v1, `SFMD` v2) are decode-only; `P5SG` v1 remains a current writer fallback. The
   decoder also accepts the prototype SFMD v1 header, which never shipped in the root tree and
   has no fixture. Any future SF version must keep the v2/v3 decode paths and fixtures.
+  SF containers are whole-file sequential: `verify`, `dec`, `recover`, and block-0
+  `decode_into` work, while Wave 8E makes record/partial-block access fail cleanly (exit 1):
+  `get-record`/`get-read`/`get-region` report `record access is not supported for signal-sf
+  containers ...`, `get-block` `seq > 0` reports `signal-sf blocks > 0 are not
+  standalone-decodable ...`, and `get-range` reports a range error rather than
+  `CodecError.BadMagic`. FST2 (codec 1, `--codec signal-fst2` / `--signal-mode fst2`) is the
+  block-based fast signal tier for workflows needing per-block random access.
 - **FAST5/SLOW5 (codecs 8/9)** are whole-file archives wrapped as `CODEC_STORE` chunks. `F5Z2`/
   `B5Z2` are the default current formats; `F5Z3`/`B5Z3` are the SF variants with an embedded
   model section. `F5Z1`, `SLW5`, and `BLW5` never shipped in the root tree.
@@ -403,7 +417,7 @@ python3 tools/legacy_conformance.py
 blood test tests/legacy_compat_tests.blood
 ```
 
-The manifest currently lists 50 fixtures (16 legacy decode-only, 34 current; `bamz5`, `bamz4` and `vcf3` are legacy decode-only on the Wave 8C BAMZ v6 build). The
+The manifest currently lists 50 fixtures (16 legacy decode-only, 34 current; `bamz5`, `bamz4` and `vcf3` are legacy decode-only on the Wave 8E build). The
 conformance runner reads `tests/fixtures/legacy/manifest.json`, checks every fixture's
 container and raw SHA-256, decodes at 1 and 4 threads (passing `--ref` when required), checks
 `info` payload magic/version (or SF metadata), runs `verify`, and checks the registry

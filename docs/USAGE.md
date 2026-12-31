@@ -34,7 +34,7 @@ H2e + Wave 8R on main `c1a2d3e`): `build/ontzip` 11,333,923 B sha256 `8494d77e�
 `build/ontzip-linux` 11,700,128 B sha256 `b2883590…`; 276/276 tests; conformance 125/125
 entries and red-team 0 serious fresh on `8494d77e…`.
 
-Status: CLI reference for the Wave 6C VCF4 + Wave 5G+5F+5C ONTZ v1 implementation (2026-12-29; includes Wave
+Status: CLI reference for the Wave 8E BAM2 multi-block random-access fix + SF clean errors (2026-12-31) on the Wave 6C VCF4 + Wave 5G+5F+5C ONTZ v1 implementation (2026-12-29; includes Wave
 2D2 FQZ6 superseded by Wave 2G3 FQZ9, Wave 2F FAST5/SLOW5, Wave 2G1 VCF3/CRAM v2/BEDZ v2,
 Wave 2G2 platform v2 + ONTC corpus layer, Wave 4B random access for FQZ9/FAST5/SLOW5, Wave 4C
 bounded peak RSS, Wave 4A compatibility policy + legacy decode paths, Wave 5G audit
@@ -349,7 +349,16 @@ Notes:
   not supported for signal-sf containers; use recover without --rebuild` (all exit 1).
   `recover` without `--rebuild` extracts the SF inner stream. SF containers are ONTZ codec 13
   with `SF01` (ONTR) or `P5MD`/`SFMD`/`SFEB`/`P5SG`/`P5FB` (POD5) payloads; block-level
-  `decode_into` decodes only SF01 block 0 (model + header present).
+  `decode_into` decodes only SF01 block 0 (model + header present). Whole-file sequential SF
+  containers do not support record or partial-block random access: `get-record`, `get-read`,
+  and `get-region` fail exit 1 with `record access is not supported for signal-sf containers
+  (whole-file sequential codec; use verify, dec, or recover)`; `get-block` fails exit 1 for
+  `seq > 0` with `signal-sf blocks > 0 are not standalone-decodable (whole-file sequential
+  codec)`; non-SF01 SF payloads fail with `signal-sf block is not standalone-decodable
+  (whole-file sequential codec)` and `get-range` reports a clean range error instead of
+  `CodecError.BadMagic`. For signal workflows that need per-block random access, use the
+  block-based FST2 tier (`--codec signal-fst2` / `--signal-mode fst2`, codec ID 1; ONTR or
+  POD5 `--codec pod5 --signal-mode fst2`), which stores independent `FST2` blocks.
 - `PAR1` (Parquet) and `PQT0` inputs are detected and reported as `format: parquet` / `format:
   pqt0`; generic `enc` stores their bytes as-is. Use `table enc` for PQT0 columnar compression.
 - Oversized BAM/VCF/BED/FASTQ records fail `enc` cleanly with `CodecError.TooLarge` (exit 1)
@@ -365,7 +374,7 @@ Verified against `build/ontzip` (current Wave 8C BAMZ v6 build on base main `eb7
 | Code | Meaning | Examples |
 |---:|---|---|
 | 0 | Success | Encode/decode/bench/info/verify/profiles/codecs/index/get-*/recover/bam2sam/bench-random/bench-recovery/selftest/help completed; checksums verified |
-| 1 | Runtime, I/O, container, or codec error | Missing file (`ontzip: I/O error`), bad magic (`CodecError.BadMagic`), truncated container (`CodecError.Truncated`), checksum mismatch, malformed payload, `--codec signal` on non-ONTR input (`CodecError.Invalid { reason: bad ONTR magic }`), `--codec signal-sf` with a missing/invalid model file or corrupt SF container (`CodecError.Invalid { reason: signal-sf encode/decode failed }`), `info` on a footer-overflow container (`CodecError.Invalid { reason: footer length mismatch }`), `raw_len` DoS (`CodecError.Invalid { reason: raw length exceeds block size }`), corrupted SFSH rANS table (`CodecError.Invalid { reason: bad rANS freq table }`), corrupted SLVL table/metadata (`CodecError.Invalid { reason: levels length mismatch }`), corrupted SDW1 payload (`CodecError.Truncated`), corrupted FQZ4 (cm) payload (`CodecError.Invalid { reason: fastq cm }`), oversized BAM/VCF/BED/FASTQ record (`CodecError.TooLarge`), `verify` on a corrupted container (exit 1, `blocks_failed: 1`, `checksum_mismatch`) |
+| 1 | Runtime, I/O, container, or codec error | Missing file (`ontzip: I/O error`), bad magic (`CodecError.BadMagic`), truncated container (`CodecError.Truncated`), checksum mismatch, malformed payload, `--codec signal` on non-ONTR input (`CodecError.Invalid { reason: bad ONTR magic }`), `--codec signal-sf` with a missing/invalid model file or corrupt SF container (`CodecError.Invalid { reason: signal-sf encode/decode failed }`), signal-sf record access (`get-record`/`get-read`/`get-region`), `get-block` on SF `seq > 0`, and SF `get-range` clean errors (`record access is not supported for signal-sf containers ...`, `signal-sf blocks > 0 are not standalone-decodable ...`), `info` on a footer-overflow container (`CodecError.Invalid { reason: footer length mismatch }`), `raw_len` DoS (`CodecError.Invalid { reason: raw length exceeds block size }`), corrupted SFSH rANS table (`CodecError.Invalid { reason: bad rANS freq table }`), corrupted SLVL table/metadata (`CodecError.Invalid { reason: levels length mismatch }`), corrupted SDW1 payload (`CodecError.Truncated`), corrupted FQZ4 (cm) payload (`CodecError.Invalid { reason: fastq cm }`), oversized BAM/VCF/BED/FASTQ record (`CodecError.TooLarge`), `verify` on a corrupted container (exit 1, `blocks_failed: 1`, `checksum_mismatch`) |
 | 2 | Usage error | No args, unknown command (`ontzip: unknown command: frobnicate`), unknown codec (`ontzip: unknown codec: nope`), unknown signal mode (`ontzip: unknown signal mode: bogus (expected max\|fast\|rice\|levels\|speed\|speed-rice\|edge\|scm\|scm2\|scm3\|fst2)`), bad block size (`ontzip: block size out of range (1024..67108864): 100`), missing operand, unknown option, same input/output file (`ontzip: input and output are the same file: <path>`; input preserved), `table --threads`/`--ref`/`--mode sam`, gzip + `--ref`/`fastq-cons`/`fastq-nn`, `info --json/--deep/--ref/--index -`, `--ref` with incompatible codec, `--ref` with `fastq-nn`, `--model` without `fastq-nn`/`signal-sf`/`fast5-sf`/`slow5-sf`, `fast5`/`slow5` `--ref`/`--signal-mode`, `--chunk-bases` with non-fastq-nn codecs, `--random-access` with other codecs, `fast5-sf`/`slow5-sf` without `--model`, CRAM input passed to `enc` (`CRAM input is decode-only`), `--codec cram` without `--ref`, CRAM encode from stdin (`CRAM encode requires a BAM file path (stdin not supported)`), `--codec signal-sf` without `--model` (`--codec signal-sf requires --model <path>`), `info --deep` on an SF container, `--profile`/`--verify`/`--index`/`--ref` with `--codec signal-sf`, SF `--sf-lr`/`--sf-decay`/`--sf-ad-lr-w` out of 0..1, `--sf-bias-mode` out of 0..23, or `--sf-ad-group-mode` out of -1..23 |
 | 101 | Internal trap (bug) | Bounds/overflow/assertion failure in Blood; must never occur on malformed input (fuzz-tested) |
 
@@ -770,14 +779,17 @@ samtools view tumor.b2.dec.bam | shasum -a 256   # == samtools view demo_tumor.b
 # 215,015 B); normal 41,968,121 B (-1.17% vs v4 42,465,081 B); demo 30,354,204 B (-2.81% vs v4 31,230,633 B); decoded raw BAM
 # SHA-256 tumor a1258890… / normal 656f95f8… / demo cdb6ed56… match. Encode/decode timings under
 # concurrent host load and v4 historical numbers are in docs/BENCHMARKS.md.
-# Payload version 5 current; legacy v2/v3/v4 blocks decode (decode-only). Multi-block BAM2
+# Payload version 6 current; legacy v2/v3/v4/v5 blocks decode (decode-only). Multi-block BAM2
 # containers are supported end-to-end: block 0 carries the global AUX + cross-block dedup
 # plan, and blocks > 0 decode standalone by reading block 0 plus any primary blocks they
 # reference (verify, info --deep, index build, get-block/get-record/get-region, bam2sam,
-# dec, recover, and bench-recovery all work on multi-block containers). `recover --rebuild`
-# on a BAM2 container with dropped blocks writes a container whose block-0 global block
-# count no longer matches the recovered block count, so `verify` reports it as invalid
-# (bench-recovery marks `rebuilt_ok: false` for those variants).
+# dec, recover, and bench-recovery all work on multi-block containers). Wave 8E fixed the
+# v5 multi-block decode path (AUX delta self-append use-after-free; primary blocks now apply
+# the container dedup plan) and the BAMZ v6 MM6 cross-block primary dependency resolution
+# (bamz2_block_primaries collects transitive MM6 kind-2 primary blocks), decoder-only.
+# `recover --rebuild` on a BAM2 container with dropped blocks writes a container whose block-0
+# global block count no longer matches the recovered block count, so `verify` reports it as
+# invalid (bench-recovery marks `rebuilt_ok: false` for those variants).
 
 # SF neural signal codec (--codec signal-sf, codec id 13; model embedded in bitstream)
 ./build/ontzip enc --codec signal-sf --model src/signal/sf/models/model_ss_128.sfm --sf-lr 0.003 --threads 4 corpora/signal_subset.ontr sig_sf.ontz

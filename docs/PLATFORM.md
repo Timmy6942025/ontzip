@@ -43,7 +43,7 @@ access for FQZ9/FAST5/SLOW5/BLOW5 integrated 2026-12-28; Wave 4C bounded peak RS
 2026-12-28; Wave 4A compatibility policy + legacy decode paths integrated 2026-12-28; Wave 5G
 audit reconciliation 2026-12-29; Wave 5C FQZ9 split-pipeline speedup 2026-12-29; Wave 5D SF
 v3 speedup 2026-12-29; Wave 5B BAMZ v4 SME/batch speedup 2026-12-29; Wave 6C VCF4
-2026-12-29; Wave 8R readiness 2026-12-30; Wave 8C BAMZ v6 AUX_MM predict-from-SEQ 2026-12-31).
+2026-12-29; Wave 8R readiness 2026-12-30; Wave 8C BAMZ v6 AUX_MM predict-from-SEQ 2026-12-31; Wave 8F ONTC metadata OOB bounds checks 2026-12-31; Wave 8E BAM2 multi-block random-access fix + SF clean errors 2026-12-31).
 Toolchain: Blood 0.0.28, zig 0.17.1, macOS arm64 (Wave 1–6E measurements below were on Blood
 0.0.25 and Wave 7A/7C on Blood 0.0.26 where noted). The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
@@ -505,19 +505,26 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 4 | pod5 | P5MD, P5SG, P5FB | 1 | block | legacy/alternate POD5 ID; current writer uses ID 1 |
 | 5 | bam | BAMZ | 1 | block | BAMZ v1 rANS |
 | 6 | vcf | VCF4, VCF3, VCFR, VCF1 | 3 | block | VCF4 current (persistent stream models + sparse reset) + VCFR fallback; VCF3 v1 and VCF1 magic (legacy VCF1/VCF2) decode-only |
-| 7 | bam2 | BAMZ | 6 | block | BAMZ v6 current (AUX_MM predict-from-SEQ MM6); v2/v3/v4/v5 legacy decode-only |
+| 7 | bam2 | BAMZ | 6 | block | BAMZ v6 current (AUX_MM predict-from-SEQ MM6); v2/v3/v4/v5 legacy decode-only; Wave 8E fixes multi-block random access (v5 AUX delta self-append + dedup-plan primaries; v6 transitive MM6 cross-block primaries) |
 | 8 | fast5 | F5Z2, F5Z3 | 2 | record | native FAST5 whole-file codec; format ID `FORMAT_FAST5 = 10`; blocks are STORE chunks of the inner F5Z2/F5Z3 stream (mapping A); `.oidx` read index enables `get-record`/`get-read` (raw Signal bytes) |
 | 9 | slow5 | B5Z2, B5Z3 | 2 | record | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); `.oidx` read index enables `get-record`/`get-read` (original record bytes) |
 | 10 | bed | BEDZ | 2 | block | BEDZ v2 current (rich models, derived rules); v1 legacy decode-only; BED3–BED18; format ID `FORMAT_BED = 8` |
 | 11 | cram | CRAM | 3 | sequential | native CRAM v3.1 v2 stream; format ID `FORMAT_CRAM = 9`; blocks store raw CRAM chunks |
 | 12 | fastq-nn | FQZ9, FQZ6 | 2 | record (v2) / sequential (v1, FQZ6) | FQZ9 current neural-quality FASTQ archive (160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archives (`--random-access`/`--chunk-bases`/`--index`) support record/range access, v1 archives decode sequentially; FQZ6 legacy decode-only (87 features, R3MQ); format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
-| 13 | signal-sf | SF01, SFMD, SFEB, P5MD, P5SG, P5FB | 3 | sequential | SF v3 neural signal codec (ONTR SF01 v2; POD5 P5MD v1/v2 + SFMD v3 + SFEB v1 + P5SG v2/v1 + P5FB v1); SF v2 payloads (SF01 v1, SFMD v2) legacy decode-only; model embedded in bitstream |
+| 13 | signal-sf | SF01, SFMD, SFEB, P5MD, P5SG, P5FB | 3 | sequential | SF v3 neural signal codec (ONTR SF01 v2; POD5 P5MD v1/v2 + SFMD v3 + SFEB v1 + P5SG v2/v1 + P5FB v1); SF v2 payloads (SF01 v1, SFMD v2) legacy decode-only; model embedded in bitstream; Wave 8E clean errors for record access and `get-block` seq>0 (use FST2 for block random access) |
 
 Codec 13 (`signal-sf`) is whole-file sequential: `verify` decodes the SF stream (ONTR `SF01`
 or POD5 `P5MD`/`SFMD`/`SFEB`/`P5SG`/`P5FB`) to `/dev/null` and reports all blocks ok/failed
 as a unit; `recover` decodes the whole SF container to the output (or stdout) and reports all
 blocks recovered/corrupt together (`recover --rebuild` is rejected with `Unsupported` for SF);
 per-block resync is not available because SF blocks are not standalone-decodable.
+Record and partial-block random access are also unavailable: Wave 8E makes `get-record`,
+`get-read`, and `get-region` fail exit 1 with `record access is not supported for
+signal-sf containers (whole-file sequential codec; use verify, dec, or recover)`, makes
+`get-block` fail exit 1 for `seq > 0` with `signal-sf blocks > 0 are not standalone-decodable
+(whole-file sequential codec)`, and makes `get-range` report a clean range error instead of
+`CodecError.BadMagic`; use the block-based FST2 tier (`--codec signal-fst2` /
+`--signal-mode fst2`) when per-block random access is required.
 
 Compatibility policy (full matrix and rationale in [COMPATIBILITY.md](COMPATIBILITY.md)):
 
@@ -1957,3 +1964,76 @@ Base `origin/main` `8090544` (Wave 8C BAMZ v6 + Wave 8D ONTC v2 + Wave 8A FST2 +
 `src/corpus/archive.blood` now bounds-checks every ONTC v1/v2 metadata length and count field before allocation/indexing (`meta_need`, `take_u16/u32/u64/take_str/take_hash32`, hardened 5-byte/35-bit `take_varint`, header `meta_off`/`meta_comp_len`/`meta_raw_len` caps and overflow guards, version-specific chunk-id count/varint/range checks, ref member index/contig ranges, v1/v2 chunk-table and block-table lengths, block entry validation, member chunk-sum/content-size checks); `src/corpus/extract.blood`, `src/corpus/util.blood`, and `src/corpus/fastq_bam.blood` add bounds checks for recipe/range paths (gzip/BGZF/FASTA/BFQ/ONTZ+BGZF/BAM-FASTQ), incremental `read_exact_at`, and capped preallocations. Crafted OOB metadata with recomputed CRCs returns clean `CorpusError.Invalid` (CLI exit 1, e.g. `corpus: invalid: metadata truncated: recipe`) with no trap; valid archives' bytes and extraction output are unchanged (v1 fixture verify OK 2/2; 4-member v2 tiny archive 3,013 B `1bbb0bf7…` deterministic).
 
 **Tests and gates.** `tests/corpus_tests.blood` adds 4 tests (v2 tiny archive + metadata OOB; kind 6 BFQ1 recipe OOB; kind 7 CRR1/gzip/BGZF/ONTZ+BGZF range recipe OOB; legacy v1 fixture OOB) and `ontc_cram_recipe` platform probe now crafts ONTC v1/v2 metadata OOB cases (`oob=74` all clean fail). `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice in `src/cram/cram.blood:113`); `blood test --timeout 120` **292/292** (4 new ONTC regression tests); `blood build -o build/ontzip` -> **11,400,195 B** sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`; `./build/ontzip selftest` **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `efd16408…`); `make linux` -> **11,768,160 B** static x86-64 ELF sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`. Red-team suites refreshed on `efd16408…` (counts in `docs/REDTEAM_WAVE4.md` §13.9): `serious_total=0`. H2e repro script `ontc_metadata_oob_repro.py` is v1-only (pre-Wave-8D layout/zstd); it reproduced exit 101 on `c1a2d3e` and exit 1 on the fix, but cannot parse v2 LZMA metadata on `8090544` — v2-aware probe and v1 fixture tests cover both layouts. The 16-member Wave 7C archive is not present on disk (not re-verified; ONTC writer bytes unchanged).
+
+## 26. Wave 8E integration notes (BAM2 multi-block random-access fixes + SF clean errors, 2026-12-31)
+
+Base `origin/main` `8090544` (Wave 8C BAMZ v6 AUX_MM predict-from-SEQ on Wave 8D + Wave 8A FST2 + Wave 7C H2e + Wave 8R; Blood v0.0.28). Decoder-only changes; encoder bytes unchanged. Decoder-only A/B: current build vs clean base `8090544` build (`be044e7e…`) produce byte-identical v6 containers on both v5 raw fixtures (`--codec bam2 --threads 2 --block-size 1024 --index`): `legacy_v5_gdedup.raw.bam` 2,280 B sha256 `b41339d7a804d10495123dd8e4a74664cdab244ffe27d2943b7ca50f4cc7c9d9`; `legacy_v5_auxdup.raw.bam` 1,613 B sha256 `fb76a3e101275e143a69998139495aa2d1f9c20f404d69266affbb57f157c936`.
+
+**Root causes and fixes (`src/ffi/bamz2.c`).**
+- **v5 AUX delta self-append use-after-free** (`aux_decode_block`): delta-coded MM (flag 4), ML
+  (flag 1), and MD (flag 1) entries took `v = store.p + off` and then appended `v` into the
+  same `Buf`; `buf_putn` reallocation invalidated `v`. Added `buf_append_self(Buf*, off, n)`
+  (bounds check, reserve, `memmove`, new offset) and removed the duplicate unsafe append.
+  This corrupted/failed v5 multi-block blocks with repeated AUX delta tags; reproduced by
+  `tests/fixtures/bam2/legacy_v5_auxdup.ontz` (1,036 B sha256 `33c4201e…`, 2 blocks, 4
+  records; raw 19,524 B sha256 `3e86b4df…`).
+- **Cross-block dedup primaries decoded without the container dedup plan**
+  (`bamz2_decode_block_global` / `bamz2_block_decode_global`): the primary-block decode loop
+  now sets `g_gdedup = g.dedup_plan` / `g_gdedup_n = g.n_dedup` with save/restore, so a
+  primary record's SEQ/QUAL are filled before the plan applies to the target block.
+  Isolation on the v5-era tree: with only the AUX fix and `g_gdedup = NULL`,
+  `mix3_refchrM.ontz` index build fails `bam2 decode failed` and `get-block 5` fails while
+  blocks 0–4 pass; synthetic 4-block `gd_iso4.bam` old binary fails block 3
+  `CodecError.ChecksumMismatch` (fixed binary encodes/decodes raw 840/960/960/192; plan n=3
+  rec1→prim0 flags2, rec4→prim9, rec14→prim5; block 1 primaries 2, block 3 primaries 1).
+  Fixture `tests/fixtures/bam2/legacy_v5_gdedup.ontz` (2,273 B sha256 `8d13e427…`, 4 blocks,
+  15 records; raw 2,952 B sha256 `bfb2e832…`).
+- **v6 MM6 cross-block primary dependencies** (`bamz2_block_primaries`): MM6 kind-2 tokens can
+  reference a primary record in another block, and a collected primary block can itself have
+  kind-2 tokens. Added `mm6_collect_deps` (validates `MM6` v1 magic/version, header name
+  table, `n_tokens`, meta/exc lengths; collects primary block indices for `mk==2` tokens) and
+  transitive collection in `bamz2_block_primaries` (target block deps + dedup-plan deps +
+  MM6 deps of each collected primary; returns -2 when `out_cap` exceeded). On the rebased v6
+  tree this fixed `enc --index` on the real 11-block demo slice (previously rc=1 `bam2 decode
+  failed`), `get-block 5` (previously rc=1; no-index container verify was 11/11 but block 5
+  failed), and index build (16 records, 11 blocks, sidecar 820 B; `enc --index` no-ref
+  8,694 B / ref 9,082 B, `verify --ref` ok).
+
+**SF clean errors (`src/platform/cli.blood`, `src/platform/index.blood`).**
+`get-record`/`get-read`/`get-region` reject SF containers with exit 1 `record access is not
+supported for signal-sf containers (whole-file sequential codec; use verify, dec, or
+recover)`; `Reader.decode_block` rejects SF `seq > 0` with exit 1 `signal-sf blocks > 0 are
+not standalone-decodable (whole-file sequential codec)`; `decode_payload_at` rejects
+non-SF01 SF payloads with `signal-sf block is not standalone-decodable (whole-file
+sequential codec)` (so `get-range` returns a clean range error, not `BadMagic`). Existing
+`index build`/`bench-recovery`/`recover --rebuild` clean errors unchanged. No SF state
+redesign; FST2 (`--codec signal-fst2` / `--signal-mode fst2`, codec ID 1) is the block-based
+fast signal tier for per-block random access.
+
+**Tests and gates.** 6 new tests in `tests/platform_v2_tests.blood` (+603 lines):
+`"platform v2 bam2 multi-block aux delta random access"`, `"platform v2 bam2 multi-block
+cross-block dedup primary"`, `"platform v2 bam2 real multi-block random access"` + `"... ref"`
+(8 real `corpora/wave2/demo.bam` reads -> 16 records, `--block-size 2048` -> 11 blocks, with
+and without `--ref`; info/verify/info --deep/dec/bam2sam==samtools/index build/get-block/
+get-record/get-region/recover; 50,735 ms and 50,518 ms under load 12–95), `"platform v2 bam2
+legacy v5 multi-block decode"` (both fixtures), `"platform v2 signal-sf multi-block clean
+errors"`. On base `428fc7e` (with the current test file) the aux test fails at line 609 (1 != 0),
+cross-block dedup at line 960 (1 != 0), real multi-block (no-ref and ref) at line 789
+(assertion_failed), legacy v5 multi-block at line 693 (assertion_failed), and signal-sf
+multi-block clean errors at line 1113 (assert failed). Gates on `8090544` + Wave 8E: `blood check` ok;
+`blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **294/294** (288 +
+6 new; 51.28 s real / 157.91 s user / 6.85 s sys; with corpora hardlinks); `blood build -o
+build/ontzip` **11,400,195 B** sha256
+`2eaa96f78ed111a871164a7717bd3a92709cc70df1050cfc8b47c23c775414cc`; `./build/ontzip selftest`
+**34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34
+current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `2eaa96f7…`); `make
+linux` ok (`build/ontzip-linux` **11,763,616 B** static x86-64 ELF sha256 `2b5bf569fdc8d183e5d9aba98861133a67f99e78cfdb24c19fa7521738142890`, 77.97 s real / 117.13 s user / 15.50 s sys, max RSS 931,643,392 B; runtime on x86-64 Linux unverified locally).
+
+**Honest limits.** The 7-block v5 container `slice.b2.ontz` (51,623,430 B, raw 209,513,170 B,
+block_size 33,554,432, encoded with `--ref chr20.fna`) is ref-required: `verify`/`dec`
+without `--ref` fail fast with `invalid: bam2 container decode failed` (ref hash check in
+`bamz2_decode_block_prepare`). With `--ref`, a 33.5 MiB block decode is dominated by the v5
+quality-model `model_forward` (sampled 813/859 samples in `model_forward`; full v5
+`demo_tumor` decode of 382 MB raw took 1,044.75 s real / 2,629.19 s user in Wave 6B), so
+large-block single-block random access is slow rather than broken; multi-block correctness is
+covered by the 11-block real tests and the v5/v6 fixtures. At landing, `get-block 0 --ref` on `slice.b2.ontz` had been running 5+ min at ~90–100% CPU without finishing (sampled in `model_forward`); no large-block completion time is claimed.

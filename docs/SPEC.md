@@ -4113,7 +4113,7 @@ standalone block decode re-decodes cross-block primary blocks single-threaded (b
 cross-block primaries, block 11 has 735), making it O(container) per block; the mechanism is
 verified on the 11-block `v6b_1024.ontz` (blocks 9/10 have cross-block kind-2 primaries;
 `get-block` concat == full decode 7,188 B; `bam2sam` matches `samtools view`; `index build`
-works), and multi-block random-access optimization is Wave 8E scope, not a v6 regression.
+works), and multi-block random-access optimization was Wave 8E scope, not a v6 regression (fixed in Wave 8E below).
 
 **Tests and gates.** `tests/bam_tests.blood` v6 model/CLI roundtrip updated; new `bamz v6
 aux_mm predict v5 legacy corruption and determinism` test (cross-block kind-2 primary,
@@ -4143,3 +4143,75 @@ Base `origin/main` `8090544` (Wave 8C BAMZ v6 + Wave 8D ONTC v2 + Wave 8A FST2 +
 **Regression tests.** `tests/corpus_tests.blood` adds 4 tests (292 total): `corpus ontc metadata oob bounds and valid tiny archive` (v2 tiny archive valid extract + crafted rlen 100000/0x7FFFFFFF, path/codec/ref/nnc/ncstr lengths, nch count, chunk-id varint, chunk table lengths, block rawlen/complen/codec, ref member/contig OOB, counts huge, content_size mismatch, truncations at each field, header meta_off/comp_len/raw_len huge; plus kind 7 CRAM recipe length/truncation and valid byte-identical extract), `corpus ontc kind 6 recipe oob bounds and valid roundtrip` (BFQ1 kind 6/recipe 4 tiny archive valid extract + recipe length 100000/0x7FFFFFFF/0xFFFFFFFF, truncation, BFQ rawlen/order OOB), `corpus malformed gzip and bgzf recipe length fields fail cleanly` (extended: gzip/BGZF recipe length/truncation/trailer/template/exception/rawlen/complen OOB, extract and range), and `corpus ontc v1 metadata oob bounds` (legacy v1 fixture 17,750 B: valid open, recipe/path/codec/ref/nnc/nch/chunk/block/content/truncation/header OOB all clean Invalid); `corpus ontz bgzf recipe range extraction` also crafts ONTZ+BGZF range recipe template/nblocks/rawlen/complen/exception truncation OOB. Red-team `experiments/redteam-wave4/tools/platform_test.py` now parses ONTC v1/v2 metadata (zstd/LZMA, varint chunk ids, v2 chunk table) and crafts OOB metadata cases for both v2 tiny archives and the v1 fixture; `ontc_cram_recipe` probe reports `oob=74` crafted cases, all clean fail (exit 1, no 101/trap).
 
 **Gates (final build on `8090544`).** `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice in `src/cram/cram.blood:113`); `blood test --timeout 120` **292/292**; `blood build -o build/ontzip` → **11,400,195 B** sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`; `./build/ontzip selftest` **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `efd16408…`); `make linux` → **11,768,160 B** static x86-64 ELF sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`. Red-team suites refreshed on `efd16408…` (counts in `docs/REDTEAM_WAVE4.md` §13.9): `serious_total=0`, platform **32/32** with `ontc_cram_recipe` `oob=74` all clean fail, corrupt/fuzz/stream/cross_version/audit clean. H2e repro script `ontc_metadata_oob_repro.py` predates ONTC v2 metadata (v1 layout/zstd only): on the pre-rebase build it reproduced exit 101 on `c1a2d3e` and exit 1 on the fix; on `8090544` v2 archives it cannot parse LZMA/v2 metadata, and the v2-aware platform probe plus the legacy v1 fixture test cover both layouts. 16-member Wave 7C archive is not present on disk (not re-verified; ONTC writer bytes unchanged).
+
+## Wave 8E — BAM2 multi-block random access fix + SF clean errors (2026-12-31)
+
+Base `origin/main` `8090544` (Wave 8C BAMZ v6 AUX_MM predict-from-SEQ on Wave 8D + Wave 8A FST2 + Wave 7C H2e + Wave 8R; Blood v0.0.28). Decoder-only fix: encoder output bytes are unchanged. Decoder-only A/B: current build vs clean base `8090544` build (`be044e7e…`) produce byte-identical v6 containers on both v5 raw fixtures (`--codec bam2 --threads 2 --block-size 1024 --index`): `legacy_v5_gdedup.raw.bam` 2,280 B sha256 `b41339d7a804d10495123dd8e4a74664cdab244ffe27d2943b7ca50f4cc7c9d9`; `legacy_v5_auxdup.raw.bam` 1,613 B sha256 `fb76a3e101275e143a69998139495aa2d1f9c20f404d69266affbb57f157c936`.
+
+**Root causes and fixes (`src/ffi/bamz2.c`).**
+1. **v5 AUX delta self-append use-after-free** (`aux_decode_block`): delta-coded MM (flag 4), ML
+   (flag 1), and MD (flag 1) entries took `v = store.p + off` and then appended `v` into the
+   same `Buf`; `buf_putn` reallocation invalidated `v`. Added `buf_append_self(Buf*, off, n)`
+   (bounds check, reserve, `memmove`, new offset) and removed the duplicate unsafe append.
+   Reproduced with `tests/fixtures/bam2/legacy_v5_auxdup.ontz` (1,036 B sha256 `33c4201e…`,
+   2 blocks, 4 records; raw 19,524 B sha256 `3e86b4df…`) and the real demo.bam slice.
+2. **Cross-block dedup primaries decoded without the container dedup plan**
+   (`bamz2_decode_block_global` / `bamz2_block_decode_global`): the primary-block decode loop
+   now sets `g_gdedup = g.dedup_plan` / `g_gdedup_n = g.n_dedup` with save/restore, so a
+   primary record's SEQ/QUAL are filled before the plan applies to the target block.
+   Isolation on the v5-era tree: with only fix 1 and `g_gdedup = NULL`,
+   `mix3_refchrM.ontz` index build fails `bam2 decode failed` and `get-block 5` fails while
+   blocks 0–4 pass; synthetic 4-block `gd_iso4.bam` old binary fails block 3
+   `CodecError.ChecksumMismatch` (fixed binary encodes/decodes raw 840/960/960/192; plan n=3
+   rec1→prim0 flags2, rec4→prim9, rec14→prim5; block 1 primaries 2, block 3 primaries 1).
+   Fixture `tests/fixtures/bam2/legacy_v5_gdedup.ontz` (2,273 B sha256 `8d13e427…`, 4 blocks,
+   15 records; raw 2,952 B sha256 `bfb2e832…`).
+3. **v6 MM6 cross-block primary dependencies** (`bamz2_block_primaries`): MM6 kind-2 tokens can
+   reference a primary record in another block, and a collected primary block can itself have
+   kind-2 tokens. Added `mm6_collect_deps` (validates `MM6` v1 magic/version, header name
+   table, `n_tokens`, meta/exc lengths; collects primary block indices for `mk==2` tokens) and
+   transitive collection in `bamz2_block_primaries` (target block deps + dedup-plan deps +
+   MM6 deps of each collected primary; returns -2 when `out_cap` exceeded). On the rebased v6
+   tree this fixed `enc --index` on the real 11-block demo slice (previously rc=1 `bam2 decode
+   failed`), `get-block 5` (previously rc=1; no-index container verify was 11/11 but block 5
+   failed), and index build (16 records, 11 blocks, sidecar 820 B; `enc --index` no-ref
+   8,694 B / ref 9,082 B, `verify --ref` ok).
+
+**SF clean errors (`src/platform/cli.blood`, `src/platform/index.blood`).**
+`get-record`/`get-read`/`get-region` reject SF containers with exit 1 `record access is not
+supported for signal-sf containers (whole-file sequential codec; use verify, dec, or
+recover)`; `Reader.decode_block` rejects SF `seq > 0` with exit 1 `signal-sf blocks > 0 are
+not standalone-decodable (whole-file sequential codec)`; `decode_payload_at` rejects
+non-SF01 SF payloads with `signal-sf block is not standalone-decodable (whole-file
+sequential codec)` (so `get-range` returns a clean range error, not `BadMagic`). Existing
+`index build`/`bench-recovery`/`recover --rebuild` clean errors unchanged. No SF state
+redesign; FST2 (`--codec signal-fst2` / `--signal-mode fst2`, codec ID 1) is the block-based
+fast signal tier for per-block random access.
+
+**Tests and gates.** 6 new tests in `tests/platform_v2_tests.blood` (+603 lines):
+`"platform v2 bam2 multi-block aux delta random access"`, `"platform v2 bam2 multi-block
+cross-block dedup primary"`, `"platform v2 bam2 real multi-block random access"` + `"... ref"`
+(8 real `corpora/wave2/demo.bam` reads -> 16 records, `--block-size 2048` -> 11 blocks, with
+and without `--ref`; info/verify/info --deep/dec/bam2sam==samtools/index build/get-block/
+get-record/get-region/recover; 50,735 ms and 50,518 ms under load 12–95), `"platform v2 bam2
+legacy v5 multi-block decode"` (both fixtures), `"platform v2 signal-sf multi-block clean
+errors"`. On base `428fc7e` (with the current test file) the aux test fails at line 609 (1 != 0),
+cross-block dedup at line 960 (1 != 0), real multi-block (no-ref and ref) at line 789
+(assertion_failed), legacy v5 multi-block at line 693 (assertion_failed), and signal-sf
+multi-block clean errors at line 1113 (assert failed). Gates on `8090544` + Wave 8E: `blood check` ok;
+`blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **294/294** (288 +
+6 new; 51.28 s real / 157.91 s user / 6.85 s sys; with corpora hardlinks); `blood build -o
+build/ontzip` **11,400,195 B** sha256
+`2eaa96f78ed111a871164a7717bd3a92709cc70df1050cfc8b47c23c775414cc`; `./build/ontzip selftest`
+**34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34
+current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `2eaa96f7…`); `make
+linux` ok (`build/ontzip-linux` **11,763,616 B** static x86-64 ELF sha256 `2b5bf569fdc8d183e5d9aba98861133a67f99e78cfdb24c19fa7521738142890`, 77.97 s real / 117.13 s user / 15.50 s sys, max RSS 931,643,392 B; runtime on x86-64 Linux unverified locally).
+
+**Honest limits.** The 7-block v5 container `slice.b2.ontz` (51,623,430 B, raw 209,513,170 B,
+block_size 33,554,432, encoded with `--ref chr20.fna`) is ref-required: `verify`/`dec`
+without `--ref` fail fast with `invalid: bam2 container decode failed` (ref hash check in
+`bamz2_decode_block_prepare`). With `--ref`, a 33.5 MiB block decode is dominated by the v5
+quality-model `model_forward` (sampled 813/859 samples in `model_forward`; full v5
+`demo_tumor` decode of 382 MB raw took 1,044.75 s real / 2,629.19 s user in Wave 6B), so
+large-block single-block random access is slow rather than broken; multi-block correctness is
+covered by the 11-block real tests and the v5/v6 fixtures. At landing, `get-block 0 --ref` on `slice.b2.ontz` had been running 5+ min at ~90–100% CPU without finishing (sampled in `model_forward`); no large-block completion time is claimed.

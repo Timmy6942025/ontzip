@@ -4562,6 +4562,58 @@ static int b2_find_primary_block(const uint32_t *rec_bases, uint32_t nblocks, ui
     return -1;
 }
 
+static int mm6_collect_deps(const uint8_t *ms, size_t mlen, const uint32_t *rec_bases, uint32_t nblocks,
+                            uint32_t target_bi, uint32_t from_bi,
+                            uint32_t *out_blocks, int *count, size_t out_cap) {
+    if (!ms || mlen < 4 || ms[0] != 'M' || ms[1] != 'M' || ms[2] != '6' || ms[3] != 1) return 0;
+    if (mlen < 18) return -1;
+    size_t pos = 4;
+    int nh = (int)rd_u16(ms, pos); pos += 2;
+    if (nh > 255) return -1;
+    for (int i = 0; i < nh; i++) {
+        if (pos + 1 > mlen) return -1;
+        int l = ms[pos++];
+        if (l < 1 || l > 15 || pos + (size_t)l > mlen) return -1;
+        pos += (size_t)l;
+    }
+    if (pos + 12 > mlen) return -1;
+    uint32_t nt = rd_u32(ms, pos); pos += 4;
+    uint32_t ml = rd_u32(ms, pos); pos += 4;
+    if (pos + (size_t)ml + 4 > mlen) return -1;
+    const uint8_t *meta = ms + pos; pos += ml;
+    uint32_t xl = rd_u32(ms, pos); pos += 4;
+    if (pos + (size_t)xl != mlen) return -1;
+    Cur mc = { meta, ml, 0 };
+    for (uint32_t t = 0; t < nt; t++) {
+        if (mc.pos >= mc.len) return -1;
+        uint8_t mk = meta[mc.pos++];
+        if (mk == 1) continue;
+        if (mk != 0 && mk != 2) return -1;
+        if (mc.pos >= mc.len) return -1;
+        int np = meta[mc.pos++];
+        if (np < 1 || np > MM6_MAX_PARTS || mc.pos + (size_t)np > mc.len) return -1;
+        mc.pos += (size_t)np;
+        if (mk == 2) {
+            uint64_t v = 0, pg = 0; int ok = 1;
+            if (!cur_varint_chk(&mc, &v) || v > (1u << 20)) ok = 0;
+            for (int pi = 0; ok && pi < np; pi++) if (!cur_varint_chk(&mc, &v) || v > (1u << 20)) ok = 0;
+            if (ok && (!cur_varint_chk(&mc, &pg) || pg > 0xFFFFFFFFULL)) ok = 0;
+            if (!ok) return -1;
+            uint32_t pb = 0;
+            if (b2_find_primary_block(rec_bases, nblocks, (uint32_t)pg, &pb) != 0) return -1;
+            if (pb != target_bi && pb != from_bi) {
+                int seen = 0;
+                for (int k = 0; k < *count; k++) if (out_blocks[k] == pb) { seen = 1; break; }
+                if (!seen) {
+                    if ((size_t)(*count) >= out_cap) return -2;
+                    out_blocks[(*count)++] = pb;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 int64_t bamz2_block_primaries(const uint8_t *comp0, size_t comp0_len,
                               uint32_t target_bi, uint32_t nblocks,
                               const uint32_t *rec_bases, size_t rec_bases_len,
@@ -4574,54 +4626,8 @@ int64_t bamz2_block_primaries(const uint8_t *comp0, size_t comp0_len,
     int count = 0;
     uint32_t rb = rec_bases[target_bi], re = rec_bases[target_bi + 1];
     if (g.aux_ptr[0] && g.aux_len[0] && target_bi < g.nblocks) {
-        const uint8_t *ms = g.aux_ptr[0][target_bi]; size_t mlen = g.aux_len[0][target_bi];
-        if (mlen >= 4 && ms[0] == 'M' && ms[1] == 'M' && ms[2] == '6' && ms[3] == 1) {
-            if (mlen < 18) { free_global(&g); return -1; }
-            size_t pos = 4;
-            int nh = (int)rd_u16(ms, pos); pos += 2;
-            if (nh > 255) { free_global(&g); return -1; }
-            for (int i = 0; i < nh; i++) {
-                if (pos + 1 > mlen) { free_global(&g); return -1; }
-                int l = ms[pos++];
-                if (l < 1 || l > 15 || pos + (size_t)l > mlen) { free_global(&g); return -1; }
-                pos += (size_t)l;
-            }
-            if (pos + 12 > mlen) { free_global(&g); return -1; }
-            uint32_t nt = rd_u32(ms, pos); pos += 4;
-            uint32_t ml = rd_u32(ms, pos); pos += 4;
-            if (pos + (size_t)ml + 4 > mlen) { free_global(&g); return -1; }
-            const uint8_t *meta = ms + pos; pos += ml;
-            uint32_t xl = rd_u32(ms, pos); pos += 4;
-            if (pos + (size_t)xl != mlen) { free_global(&g); return -1; }
-            Cur mc = { meta, ml, 0 };
-            for (uint32_t t = 0; t < nt; t++) {
-                if (mc.pos >= mc.len) { free_global(&g); return -1; }
-                uint8_t mk = meta[mc.pos++];
-                if (mk == 1) continue;
-                if (mk != 0 && mk != 2) { free_global(&g); return -1; }
-                if (mc.pos >= mc.len) { free_global(&g); return -1; }
-                int np = meta[mc.pos++];
-                if (np < 1 || np > MM6_MAX_PARTS || mc.pos + (size_t)np > mc.len) { free_global(&g); return -1; }
-                mc.pos += (size_t)np;
-                if (mk == 2) {
-                    uint64_t v = 0, pg = 0; int ok = 1;
-                    if (!cur_varint_chk(&mc, &v) || v > (1u << 20)) ok = 0;
-                    for (int pi = 0; ok && pi < np; pi++) if (!cur_varint_chk(&mc, &v) || v > (1u << 20)) ok = 0;
-                    if (ok && (!cur_varint_chk(&mc, &pg) || pg > 0xFFFFFFFFULL)) ok = 0;
-                    if (!ok) { free_global(&g); return -1; }
-                    uint32_t pb = 0;
-                    if (b2_find_primary_block(rec_bases, nblocks, (uint32_t)pg, &pb) != 0) { free_global(&g); return -1; }
-                    if (pb != target_bi) {
-                        int seen = 0;
-                        for (int k = 0; k < count; k++) if (out_blocks[k] == pb) { seen = 1; break; }
-                        if (!seen) {
-                            if ((size_t)count >= out_cap) { free_global(&g); return -2; }
-                            out_blocks[count++] = pb;
-                        }
-                    }
-                }
-            }
-        }
+        int r = mm6_collect_deps(g.aux_ptr[0][target_bi], g.aux_len[0][target_bi], rec_bases, nblocks, target_bi, target_bi, out_blocks, &count, out_cap);
+        if (r != 0) { free_global(&g); return r; }
     }
     for (int j = 0; j < g.n_dedup; j++) {
         uint32_t gr = g.dedup_plan[j].rec, gp = g.dedup_plan[j].prim;
@@ -4635,6 +4641,13 @@ int64_t bamz2_block_primaries(const uint8_t *comp0, size_t comp0_len,
         if (!seen) {
             if ((size_t)count >= out_cap) { free_global(&g); return -2; }
             out_blocks[count++] = pb;
+        }
+    }
+    for (int qi = 0; qi < count; qi++) {
+        uint32_t bi = out_blocks[qi];
+        if (g.aux_ptr[0] && g.aux_len[0] && bi < g.nblocks) {
+            int r = mm6_collect_deps(g.aux_ptr[0][bi], g.aux_len[0][bi], rec_bases, nblocks, target_bi, bi, out_blocks, &count, out_cap);
+            if (r != 0) { free_global(&g); return r; }
         }
     }
     free_global(&g);
