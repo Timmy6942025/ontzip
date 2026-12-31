@@ -1,10 +1,12 @@
 # ONTZ Benchmarks
 
-Current build (Wave 9A FQZ10 speed on `735bc81` + Wave 9A, 2026-12-31, base `00d814e` = v1.0.0 release + Wave 9D Python API + Wave 9E release readiness, Blood v0.0.28):
+Current build (Wave 9B BAMZ v6 SME decode two-worker batch policy on `2266bb9` + Wave 9C + Wave 9A FQZ10 speed, 2026-12-31, base `00d814e` = v1.0.0 release + Wave 9D Python API + Wave 9E release readiness, Blood v0.0.28):
+`build/ontzip` @@BUILD_SIZE@@ B sha256 `@@BUILD_SHA@@`, `build/ontzip-linux` @@LINUX_SIZE@@ B sha256 `@@LINUX_SHA@@`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **299/299**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `@@BUILD_SHA_SHORT@@…`), `make linux` ok. Wave 9B is decoder-only (encoder output bytes unchanged; decoded raw BAM SHA-256 matches v5/v6): `bamz2_container_decode`'s SME batch path now uses two batch workers when a container has at most 16 blocks (each worker's batch fills up to 16 SMOPA columns per GEMM pass; four sparse workers doubled total SMOPA work), cutting 4T BAMZ v6 decode wall time on `demo_tumor.bam` from 350.61 s to **311.87 s** (**1.124x**, **1.2251 MB/s** raw BAM, decoded SHA `a1258890…`), `demo_normal.bam` from 293.62 s to **212.10 s** (**1.384x**, SHA `656f95f8…`), and `demo.bam` from 241.16 s to **181.34 s** (**1.330x**, SHA `cdb6ed56…`); shared-batch row-split SME teams (team-of-4 / 2x2 / team-of-2) were byte-identical but slower on the full tumor container (421.13 / 374.83 / 365.28 s) and were not landed. Details in the Wave 9B sections of `docs/EXPERIMENTS.md`, `docs/BENCHMARKS.md`, `docs/PLATFORM.md`, and `docs/SPEC.md`.
+
+Previous build — Wave 9A FQZ10 speed on `735bc81` + Wave 9A, 2026-12-31, base `00d814e` = v1.0.0 release + Wave 9D Python API + Wave 9E release readiness, Blood v0.0.28):
 `build/ontzip` 11,466,707 B sha256 `dd5668874784ed156192cd3388d41a45a423f6f7a1584b8475b767591a283a5f`, `build/ontzip-linux` 11,817,248 B sha256 `266258c0e6ec46635fd84741af50b0ac529406d7620585af3d1e4619a85d960e`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **300/300** (299 + new SMix2 C-vs-reference test), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `dd566887…`), `make linux` ok. Wave 9A FQZ10 (`--codec fastq-nn`) speed on gm24631 4T: encode **56.642 s = 4.354 MB/s**, decode **59.969 s = 4.113 MB/s** (`fqz9-speed` 3.52 -> 4.11 MB/s; host load 2.87 -> 5.88 encode / 5.88 -> 7.38 decode); containers byte-identical to baseline (gm 76,417,107 B `30bbdffc…`, zymo 155,009,073 B `547c9b03…`, 16S 270,169,721 B `e2e2e5da…`, gm200 5,033,608 B `f85b07f2…`), decoded SHA-256 matches raw (`417e1b94…`, `4fb5bda6…`, `d8ea3349…`, `e282f9d8…`); C SMix2 kernel (`src/ffi/smix2_kernel.c`) + transposed 128/64 split pipeline; full details in `docs/BENCHMARKS.md`, `docs/SPEC.md`, `docs/EXPERIMENTS.md`, `docs/PLATFORM.md` Wave 9A. The v1.0.0 release build remains `fd59bc10…` / `095e2801…` (release notes/quickstart).
 
-Previous build — v1.0.0 (Wave 8 H2f final verification on `00d814e`, 2026-12-31, build base main `caa61a3` + H2f fix `f201204` = Wave 8A2 FST2 C decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
-`build/ontzip` 11,416,851 B sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`, `build/ontzip-linux` 11,782,048 B sha256 `095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **299/299** (298 + 1 new FST2 C-vs-reference test), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `fd59bc10…`), `make linux` ok. H2f final verification on `caa61a3` (Wave 8A2 FST2 C decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R): full conformance matrix fresh on `fd59bc10…` (2026-12-31T03:00:07Z–2026-12-31T04:53:35Z, 5 queues, merged 2026-12-31T04:54:11Z): **67 experiments / 128 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped**, every entry `build_sha256=fd59bc10…` (3 new FST2 integrated CLI entries `integrated-cli-signal-fst2-4t`, `integrated-cli-pod5-fst2-plasmid-4t`, `integrated-cli-pod5-fst2-chrom-4t`); all red-team suites fresh on `fd59bc10…` (2026-12-31T02:42:28Z–2026-12-31T03:06:08Z): **0 serious findings** (corrupt 16 codecs / 28,616 cases: 28,566 clean_fail, 50 accepted_invalid bam2; fuzz 21 targets / 1,856 cases: 1,280 file + 576 payload; stream 22/22; cross_version 47/47 (21 legacy); platform **33/33** with the new `bamz6_mm6` probe and `ontc_cram_recipe` `oob=74` all clean fail; audit 39 probes, 38 ok / 1 info / 0 defects; details in `docs/REDTEAM_WAVE4.md` §13.10). H2f fix (`f201204`, `src/ffi/bamz2.c`): `bamz2_container_decode` loads the BAMZ v4 decode model for v4 payloads on non-SME hosts (previously only the SME batch worker path reloaded it), fixing legacy `bamz4` fixtures on x86-64 Linux and arm64 without SME (pre-H2f builds `49109b2a…` / `97b5583b…` failed `bamz4` with `CodecError.ChecksumMismatch` in GitHub Actions run 52885828860); x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` run 52886454198 (2026-12-31: asset sha256 verified, `ELF 64-bit LSB executable, x86-64, statically linked, stripped`, selftest 34/34, corpus selftest OK, legacy conformance 50/50 (16 legacy, 34 current), 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2). Key sizes re-reproduced on `fd59bc10…`: 16-member ONTC v2 archive **1,588,552,216 B** sha256 `41e44ef4…` (174,357 chunks, 212 blocks; BAMZ v6 members; create 2828.46 s real / 4330.75 s user / 24.57 s sys, max RSS 2,013,151,232 B) — 1,495,879 B smaller than the Wave 8D archive 1,590,048,095 B `6a539e66…` (created on BAMZ v5 before Wave 8C landed: unique bytes -1,553,248 B = the three bam2 member savings 920,641 + 404,663 + 227,944; blocks_comp -1,495,786 B, metadata -93 B); Wave 7A joint archive on the ONTC v2 writer **105,824,256 B** sha256 `cfb3f536…` (3 members, 83 chunks, 16 blocks, verify OK 3/3; Wave 7A v1 archive 107,161,847 B `aded78c0…`); FST2 plasmid_subset 8M 116,636,621 B `d2f3fee0…`, signal_subset 56,578,012 B `d4712f0b…`, plasmid_556 516,167,464 B, chrom_acc_576 231,325,124 B; BAMZ v6 `bam2 --ref` tumor 91,470,017 B / normal 41,563,780 B / demo 30,126,526 B (decoded raw BAM `a1258890…` / `656f95f8…` / `cdb6ed56…`); FQZ10 76,417,107 B; VCF4 20,601,834 B; SF v3 plasmid_v3 498,773,529 B `8146a4c7…`.
+Previous build — v1.0.0 (Wave 8 H2f final verification on `00d814e`, 2026-12-31, build base main `caa61a3` + H2f fix `f201204` = Wave 8A2 FST2 C decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):`build/ontzip` 11,416,851 B sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`, `build/ontzip-linux` 11,782,048 B sha256 `095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **299/299** (298 + 1 new FST2 C-vs-reference test), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `fd59bc10…`), `make linux` ok. H2f final verification on `caa61a3` (Wave 8A2 FST2 C decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R): full conformance matrix fresh on `fd59bc10…` (2026-12-31T03:00:07Z–2026-12-31T04:53:35Z, 5 queues, merged 2026-12-31T04:54:11Z): **67 experiments / 128 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped**, every entry `build_sha256=fd59bc10…` (3 new FST2 integrated CLI entries `integrated-cli-signal-fst2-4t`, `integrated-cli-pod5-fst2-plasmid-4t`, `integrated-cli-pod5-fst2-chrom-4t`); all red-team suites fresh on `fd59bc10…` (2026-12-31T02:42:28Z–2026-12-31T03:06:08Z): **0 serious findings** (corrupt 16 codecs / 28,616 cases: 28,566 clean_fail, 50 accepted_invalid bam2; fuzz 21 targets / 1,856 cases: 1,280 file + 576 payload; stream 22/22; cross_version 47/47 (21 legacy); platform **33/33** with the new `bamz6_mm6` probe and `ontc_cram_recipe` `oob=74` all clean fail; audit 39 probes, 38 ok / 1 info / 0 defects; details in `docs/REDTEAM_WAVE4.md` §13.10). H2f fix (`f201204`, `src/ffi/bamz2.c`): `bamz2_container_decode` loads the BAMZ v4 decode model for v4 payloads on non-SME hosts (previously only the SME batch worker path reloaded it), fixing legacy `bamz4` fixtures on x86-64 Linux and arm64 without SME (pre-H2f builds `49109b2a…` / `97b5583b…` failed `bamz4` with `CodecError.ChecksumMismatch` in GitHub Actions run 52885828860); x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` run 52886454198 (2026-12-31: asset sha256 verified, `ELF 64-bit LSB executable, x86-64, statically linked, stripped`, selftest 34/34, corpus selftest OK, legacy conformance 50/50 (16 legacy, 34 current), 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2). Key sizes re-reproduced on `fd59bc10…`: 16-member ONTC v2 archive **1,588,552,216 B** sha256 `41e44ef4…` (174,357 chunks, 212 blocks; BAMZ v6 members; create 2828.46 s real / 4330.75 s user / 24.57 s sys, max RSS 2,013,151,232 B) — 1,495,879 B smaller than the Wave 8D archive 1,590,048,095 B `6a539e66…` (created on BAMZ v5 before Wave 8C landed: unique bytes -1,553,248 B = the three bam2 member savings 920,641 + 404,663 + 227,944; blocks_comp -1,495,786 B, metadata -93 B); Wave 7A joint archive on the ONTC v2 writer **105,824,256 B** sha256 `cfb3f536…` (3 members, 83 chunks, 16 blocks, verify OK 3/3; Wave 7A v1 archive 107,161,847 B `aded78c0…`); FST2 plasmid_subset 8M 116,636,621 B `d2f3fee0…`, signal_subset 56,578,012 B `d4712f0b…`, plasmid_556 516,167,464 B, chrom_acc_576 231,325,124 B; BAMZ v6 `bam2 --ref` tumor 91,470,017 B / normal 41,563,780 B / demo 30,126,526 B (decoded raw BAM `a1258890…` / `656f95f8…` / `cdb6ed56…`); FQZ10 76,417,107 B; VCF4 20,601,834 B; SF v3 plasmid_v3 498,773,529 B `8146a4c7…`.
 
 **Wave 9C competitor baselines refresh (2026-12-31, docs + benchmark refresh on build `fd59bc10…`, codec code unchanged):** same-file lossless competitor measurements on the exact corpus files against the final Wave 8 build `build/ontzip` 11,416,851 B sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc` (H2f conformance reference: 67 experiments / 128 entries / 25 corpora, 0 failures, every entry `build_sha256=fd59bc10…`). Full dated tables, per-row commands, round-trip SHA-256 checks, timings and caveats are in [docs/benchmarks/specialized_baselines.md](benchmarks/specialized_baselines.md); condensed tables are in the "Wave 9C — competitor baselines refresh" section below. Headline same-file results: signal FLAC -8 59,259,707 B vs ONTZ SF v3 55,669,815 B (-6.06%); plasmid POD5 bzip2 -9 552,311,787 B raw vs ONTZ SF v3 498,773,529 B full POD5 (-9.69% vs bzip2); gm SPRING 85,078,528 B vs FQZ10 76,417,107 B (-10.18%); zymo CoLoRd 183,765,563 B vs FQZ10 155,009,073 B (-15.65%, SPRING FAIL); 16S CoLoRd 310,677,608 B vs FQZ10 270,169,721 B (-13.04%); BAM tumor CRAM v3.1 L9 8T 109,797,818 B vs BAMZ v6 `--ref` 91,470,017 B (-16.69%); GIAB VCF xz -9e 56,619,740 B vs VCF4 20,601,834 B (-63.61%); 16-member ONTC archive 1,588,552,216 B vs tar+xz -9e -T4 2,340,288,064 B (-32.12%) and the sum of best per-file competitors 1,954,565,469 B (-18.73%). Documented failures: SPRING on zymo headers (not lossless), FQZcomp v4.6 on any read >65,535 bp (gm, 16S, plasmid_basecalls), CoLoRd segfault on plasmid_basecalls; Genozip not installed (commercial, not open source).
 
@@ -3548,3 +3550,76 @@ Final build `build/ontzip` **11,466,707 B** sha256
   byte-identical to baseline `ontzip-base` (`547c9b03…` / `e2e2e5da…`), and decoded
   SHA-256 matches raw; gm full and the small split-path slices were also compared
   byte-for-byte against baseline.
+
+## Wave 9B — BAMZ v6 decode speed (2026-12-31)
+
+**Scope and baseline.** Goal `bam-decode-speed` = raw BAM MB/s on `demo_tumor.bam` at 4T =
+382,070,490 / decode_seconds / 1e6 (v4 baseline 0.3734 -> 1.078; v6 baseline 1.0927). Baseline
+build `fd59bc10...` (Wave 8 H2f), 32 MiB blocks, 4T, `--ref`, `/usr/bin/time -l`:
+- `demo_tumor.bam`: enc 145.24 s real / 514.21 s user / 1,576,615,936 B RSS / 2.631 MB/s; dec
+  349.65 s real / 1332.03 s user / 1.80 s sys / 797,933,568 B RSS / 6.3428 T insn / 4.2664 T
+  cycles / 1.0927 MB/s (1T dec 455.45 s / 0.8389 MB/s); decoded SHA-256 `a1258890...`.
+- `demo_normal.bam`: enc 79.06 s real / 221.22 s user / 1.0605 GB RSS / 2.068 MB/s; dec
+  296.75 s real / 1134.75 s user / 423,870,464 B RSS / 4.6328 T insn / 3.6758 T cycles /
+  0.5510 MB/s; decoded SHA-256 `656f95f8...`.
+- `demo.bam`: enc 56.13 s real / 183.71 s user / 2.2168 GB RSS / 2.290 MB/s; dec 254.69 s
+  real / 855.54 s user / 822,722,560 B RSS / 3.4958 T insn / 2.7320 T cycles / 0.5045 MB/s;
+  decoded SHA-256 `cdb6ed56...`.
+- Encoder bytes unchanged in Wave 9B (encoder source untouched): `s300.bam`
+  `--block-size 262144` encodes to `81ccc475...` identically with baseline and new binaries.
+
+**Profile (4T tumor, `/usr/bin/sample`).** GEMM W0/W1 inner loop 72.8%, W0/W1 readout 7.5%,
+Wout inner loop 4.5%, `logits_to_freq` 4.1%, feature gather 3.3%, `qstate_compute` 2.7%,
+`sme_pack_b` 2.5%. Model: 12,160 SMOPAs per full GEMM pass (W0 4,800 + W1 6,400 + Wout 960);
+`logits_to_freq` 133.6 ns/call. On the M4 Pro (8 P + 4 E cores, 2 P-clusters) pure-SMOPA
+microbenchmarks show one shared SME unit per 4-core cluster (~1.9-2.1 G SMOPA/s per cluster;
+solo thread 0.54-0.64 ns/SMOPA; 4 threads typically 3+1 across clusters) and scheduler
+placement variance; details in `docs/EXPERIMENTS.md` Wave 9B.
+
+**Shared-batch SME teams (rejected, byte-identical).** Team decode split GEMM row blocks
+across threads sharing one up-to-16-column batch; kernel equivalence 0 mismatches, decoded
+SHAs matched on slices and full tumor, but full-tumor wall times were worse than baseline
+(4T baseline 350.61 s vs 2x2 teams 374.83 s, team-of-4 421.13 s, single team-of-2 365.28 s;
+6.34 T vs 10.26 T / 14.61 T / 4.67 T instructions). Barrier lockstep, per-cluster shared SME,
+scheduler placement and shared-buffer false sharing outweighed the reduced SMOPA count. Not
+landed.
+
+**Landed change (two-worker SME batch cap).** `src/ffi/bamz2.c` `bamz2_container_decode`:
+when the SME batch path has `nblocks <= 16`, use `nw = min(nt, 2)` batch workers (each batch
+carries up to 16 columns per GEMM pass) instead of `nt` sparse batches; larger containers keep
+`nt` workers. Decoder-only; no format or encoder change; x86-64 non-SME path untouched.
+
+**Final measurements (build `ea46902c...`, 4T, 32 MiB blocks, `--ref`; baseline back-to-back
+and earlier quiet in parentheses).**
+
+| Corpus | baseline 4T dec real / user / RSS | new 4T dec real / user / RSS | speedup | new MB/s (raw) | decoded SHA-256 |
+|---|---:|---:|---:|---:|---|
+| `demo_tumor.bam` | 350.61 s (349.65) / 1343.19 s / 797,540,352 B | **311.87 s** / 608.09 s / 790,249,472 B | **1.124x** | **1.2251** | `a1258890...` |
+| `demo_normal.bam` | 293.62 s (296.75) / 1147.03 s / 426,442,752 B | **212.10 s** / 400.67 s / 464,027,648 B | **1.384x** | **0.7709** | `656f95f8...` |
+| `demo.bam` | 241.16 s (254.69) / 876.85 s / 826,474,496 B | **181.34 s** / 353.65 s / 815,726,592 B | **1.330x** | **0.7086** | `cdb6ed56...` |
+
+New 4T instructions/cycles: tumor 4.961 T / 1.989 T (baseline 6.344 T / 4.302 T), normal
+2.949 T / 1.406 T (baseline 4.634 T / 3.719 T), demo 2.320 T / 1.144 T (baseline 3.496 T /
+2.771 T). Loads: new tumor 3.71 -> 5.67, normal 5.67 -> 6.10, demo 3.74 -> 3.20; baseline
+tumor 7.17 -> 4.56, normal 4.02 -> 4.64, demo 3.20 -> 4.02. Host is shared; wall times are
+single runs with load noted.
+
+Slice checks (T=4, back-to-back): `s300_b512k` (7 blocks) 4.37 -> 3.70 s (1.18x);
+`s300_b256k` (14 blocks) 2.68 -> 2.32 s (1.16x); unchanged-path noise floor: `s1500_b256k`
+(141 blocks) 15.15 vs 14.20 s, `s1500_b1m` (18 blocks) 16.94 vs 18.01 s. Decoded SHAs match
+at T=1 and T=4 (s30 `80d09838...`, s300 `0034f5bc...`, s1500 `8c855127...`).
+
+**Verification and gates.** `blood check` ok; `blood lint` 0 findings (1 pre-existing advice);
+`blood test --timeout 120` **299/299**; `build/ontzip` **11,416,851 B** sha256
+`ea46902c2b6177ed1a8f84e784cf1d37868dd142661e5f223776486443d68b00`; `selftest` 34/34; legacy
+conformance **50/50** (16 legacy, 34 current; refreshed for `ea46902c...`); `make linux` ->
+`build/ontzip-linux` **11,782,048 B** static x86-64 ELF sha256
+`e0d2e780558540d2d5cb3ad8f4d927e869de261c9c57ea08c8d8b686d8abf157`. Encoder byte-identity:
+`s300.bam` `--block-size 262144` -> `81ccc475...` identical to baseline binary and existing
+container. Decoded raw BAM SHA-256 matches on all three corpora and all slice T=1/T=4 checks.
+Full conformance matrix and red-team suites were not re-run for Wave 9B (latest are Wave 8 H2f
+on `fd59bc10...`: 67 experiments / 128 entries, 0 failures; red-team 0 serious; see
+`docs/REDTEAM_WAVE4.md` §13.10).
+
+**Goal `bam-decode-speed`.** Value = 382,070,490 / 311.87 / 1e6 = **1.2251 MB/s** (baseline v6
+1.0927 MB/s; v4 baseline 0.3734 -> 1.078).
