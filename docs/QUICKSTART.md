@@ -1,15 +1,17 @@
 # ONTZ quickstart
 
-This walkthrough was run end-to-end on the **v1.0.0 release build** on 2026-12-31:
-`build/ontzip` **11,416,851 B**, SHA-256
-`fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc` (Apple M4 Pro, macOS
-arm64, Blood v0.0.28). Every command below was executed on that binary; sizes and SHA-256
-values are the captured outputs. Paths use `/tmp/ontz-qs` for scratch containers.
+This walkthrough was run end-to-end on the **final v1.0.0 release build** (Wave 9 H2g on
+`c420996`) on 2026-12-31: `build/ontzip` **11,466,707 B**, SHA-256
+`79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd` (Apple M4 Pro, macOS
+arm64, Blood v0.0.28). Every command below was executed on that binary and every size and
+SHA-256 value matched the captured outputs (which were first captured on the earlier Wave 8
+H2f build `fd59bc10…`; the conformance matrix confirmed all 128 H2f entries byte-identical on
+the final build). Paths use `/tmp/ontz-qs` for scratch containers.
 
 The same build is also cross-compiled to a static x86-64 Linux binary:
-`build/ontzip-linux` **11,782,048 B**, SHA-256
-`095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e` (`make linux`), runtime
-verified on GitHub Actions run 52886454198. Sizes and SHA-256 values are deterministic;
+`build/ontzip-linux` **11,817,248 B**, SHA-256
+`4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52` (`make linux`), runtime
+verified on GitHub Actions run 53027258651. Sizes and SHA-256 values are deterministic;
 timings (`elapsed_ms`, MB/s) vary with host load and are shown as captured.
 
 ## 1. Build and identify the binary
@@ -24,7 +26,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cd ontzip
 blood build -o build/ontzip
 shasum -a 256 build/ontzip
-# fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc  build/ontzip
+# 79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd  build/ontzip
 ./build/ontzip selftest
 # selftest: 34/34 passed
 ```

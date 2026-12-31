@@ -265,5 +265,6 @@ python3 -m unittest discover -s python/tests -v
 
 Tests that need the binary skip cleanly (with `skipped 'ontzip binary not
 found'`) when no executable is available; discovery/error-type tests still
-run. Against the Wave 8 H2f build (`build/ontzip` 11,416,851 B sha256
-`fd59bc10…`), all 16 tests pass in ~0.6 s.
+run. Against the final v1.0.0 build (Wave 9 H2g on `c420996`: `build/ontzip`
+11,466,707 B sha256 `79bc926c…`), all 16 tests pass in ~0.6 s (first run on the
+earlier Wave 8 H2f build `fd59bc10…`, re-run on the final build).

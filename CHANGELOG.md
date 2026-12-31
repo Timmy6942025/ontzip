@@ -3,8 +3,9 @@
 All notable changes to ONTZ are recorded here. The project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/). Version 1.0.0 is the first public release; the
-sections below summarize the Wave 1–8 development program (2026-12-25 → 2026-12-31) that
-produced it, followed by the v1.0.0 release-readiness changes.
+sections below summarize the Wave 1–9 development program (2026-12-25 → 2026-12-31) that
+produced it, followed by the v1.0.0 release-readiness changes (Wave 9E) and the final Wave 9
+H2g verification.
 
 ## [1.0.0] - 2026-12-31
 
@@ -59,11 +60,11 @@ produced it, followed by the v1.0.0 release-readiness changes.
   `run(*args)`, `Ontzip(bin_path)`, `OntzipError` mapping exit codes 0/1/2, binary discovery
   (`ONTZIP_BIN`, then `PATH`, then `build/ontzip`), 16 unittest tests, `docs/PYTHON_API.md`,
   and shared-library (`libontzip`) feasibility notes in `docs/ARCHITECTURE.md`.
-- **Verification tooling**: `selftest` (34 checks), `tests/` (299 tests), legacy conformance
+- **Verification tooling**: `selftest` (34 checks), `tests/` (300 tests), legacy conformance
   fixtures (50 fixtures: 16 legacy, 34 current) with `tools/legacy_conformance.py`,
-  conformance harness (`tools/conformance.sh`, 67 experiments / 128 entries / 25 corpora on
-  the final build), and red-team suites (corrupt, fuzz, stream, cross-version, platform,
-  audit).
+  conformance harness (`tools/conformance.sh`, 68 experiments / 129 entries / 25 corpora on
+  the final build `79bc926c…`), and red-team suites (corrupt, fuzz, stream, cross-version,
+  platform, audit).
 - **Build, portability, licensing, and documentation**: `Makefile` targets (`check`, `test`,
   `selftest`, `linux`), `tools/build_linux.sh` static `x86_64-unknown-linux-musl` build via
   `zig cc` with vendored zstd 1.5.7, GitHub Actions Linux runtime verification workflow
@@ -116,10 +117,18 @@ produced it, followed by the v1.0.0 release-readiness changes.
   2,600,545,666 B, -32.19% vs tar+zstd 2,342,583,675 B). Wave 7A joint FASTQ+BAM archive
   105,824,256 B (`cfb3f536…`, ONTC v2 writer; 48.10% of the strongest per-file pair
   219,077,969 B; -1.248% vs v1 107,161,847 B).
-- **Compiler and performance (Wave 4C, 5C, 5D, 5B, 8A2, 8B, 8C, Blood v0.0.26/0.0.28)**: bounded
+- **Compiler and performance (Wave 4C, 5C, 5D, 5B, 8A2, 8B, 8C, 9A, 9B, Blood v0.0.26/0.0.28)**: bounded
   peak RSS on FQZ9/FAST5/SLOW5/BAMZ v4 (Wave 4C); Blood v0.0.26 upgrade (build 11,482,227 B
   `30f2587b…`, 272/272 tests, 19/19 A/B byte-identical) and Blood v0.0.28 upgrade (build
-  11,333,923 B `8494d77e…`, 276/276 tests, 28/28 A/B byte-identical).
+  11,333,923 B `8494d77e…`, 276/276 tests, 28/28 A/B byte-identical). Wave 9A FQZ10 speed
+  (`--codec fastq-nn`, C SMix2 kernel `src/ffi/smix2_kernel.c` + transposed 128/64 split
+  pipeline): gm24631 4T encode **56.642 s = 4.354 MB/s**, decode **59.969 s = 4.113 MB/s**
+  (`fqz9-speed` 3.52 → 4.11 MB/s), containers byte-identical to baseline (gm 76,417,107 B
+  `30bbdffc…`, zymo 155,009,073 B `547c9b03…`, 16S 270,169,721 B `e2e2e5da…`). Wave 9B BAMZ
+  v6 SME decode two-worker batch policy (`src/ffi/bamz2.c`, decoder-only, encoder bytes
+  unchanged): 4T BAMZ v6 decode on `demo_tumor.bam` 350.61 s → **314.19 s** (**1.116x**,
+  **1.2160 MB/s** raw BAM), `demo_normal.bam` 293.62 s → **212.10 s** (**1.384x**),
+  `demo.bam` 241.16 s → **181.34 s** (**1.330x**), decoded raw BAM SHA-256 unchanged.
 
 ### Fixed
 
@@ -149,11 +158,15 @@ produced it, followed by the v1.0.0 release-readiness changes.
 
 ### Security
 
-- Final-build red-team verification on `fd59bc10…` (2026-12-31): **0 serious findings**.
-  Corrupt 16 codecs / 28,616 cases (28,566 clean_fail, 50 accepted_invalid bam2); fuzz 21
-  targets / 1,856 cases (1,280 file + 576 payload); stream 22/22; cross_version 47/47 (21
-  legacy); platform 33/33 (new `bamz6_mm6` probe; `ontc_cram_recipe` oob=74 all clean fail);
-  audit 39 probes (38 ok / 1 info / 0 defects). Details in `docs/REDTEAM_WAVE4.md` §13.10.
+- Final-build red-team verification on `79bc926c…` (Wave 9 H2g, 2026-12-31T19:40:17Z–19:54:09Z,
+  832.3 s): **0 serious findings**. Corrupt 16 codecs / 28,616 cases (28,566 clean_fail, 50
+  accepted_invalid bam2); fuzz 21 targets / 1,856 cases (1,280 file + 576 payload); stream
+  22/22; cross_version 47/47 (21 legacy); platform 33/33 (`bamz6_mm6`; `ontc_cram_recipe`
+  oob=74 all clean fail); audit 39 probes (38 ok / 1 info / 0 defects). Details in
+  `docs/REDTEAM_WAVE4.md` §13.11.
+- Earlier red-team verification on `fd59bc10…` (Wave 8 H2f, 2026-12-31T02:42:28Z–03:06:08Z):
+  **0 serious findings** with the same suite counts (details in `docs/REDTEAM_WAVE4.md`
+  §13.10).
 - **ONTC metadata OOB (D26)** fixed in Wave 8F; regression tests added in
   `tests/corpus_tests.blood` and the platform probe.
 - Apache-2.0 license and full third-party license inventory added in Wave 8R
@@ -203,21 +216,71 @@ produced it, followed by the v1.0.0 release-readiness changes.
   v1.0.0 release banner and documentation pointers to `README.md`; filled missing entries in
   the `docs/README.md` index (`QUICKSTART`, `RELEASE_NOTES_v1.0.0`, `CHANGELOG`, `PLATFORM`,
   `COMPATIBILITY`, `REDTEAM_WAVE4`, `BLOOD`, `RESEARCH`).
-- Refreshed current-build headers to `00d814e` (build base `caa61a3` + H2f fix
-  `f201204`, build `fd59bc10…`) and updated stale Linux runtime references to GitHub Actions
-  run 52886454198 on the final build `095e2801…` (50/50 legacy, 9 byte-exact round-trips) in
-  `README.md`, `docs/SPEC.md`, `docs/RESULTS.md`, `docs/PLATFORM.md`, `docs/USAGE.md`,
-  `docs/ARCHITECTURE.md`, and `docs/CROSSCOMPILE.md`.
+- Refreshed current-build headers at Wave 9E time to `00d814e` (build base `caa61a3` + H2f
+  fix `f201204`, build `fd59bc10…`) and updated stale Linux runtime references to GitHub
+  Actions run 52886454198 on the Wave 8 H2f build `095e2801…` (50/50 legacy, 9 byte-exact
+  round-trips) in `README.md`, `docs/SPEC.md`, `docs/RESULTS.md`, `docs/PLATFORM.md`,
+  `docs/USAGE.md`, `docs/ARCHITECTURE.md`, and `docs/CROSSCOMPILE.md` (later superseded by
+  Wave 9A/9B builds; the final v1.0.0 build verified in H2g is `79bc926c…` / `4d847616…`,
+  Linux run 53027258651).
 - Corrected stale current-build claims about BAMZ v5 (current encoder is BAMZ v6) and
   refreshed the README daily-driver/cold-archive rows for BAM2 and ONTC to the final-build
   numbers.
 - Rebased onto `7972e86` (Wave 9D: Python API package + docs; docs/Python only, no Blood/C
   changes) and documented the Python API alongside the release notes, quickstart, and index;
   `python3 -m unittest discover -s python/tests -v` passes 16/16.
-- No source, build, format, or binary changes: `build/ontzip` remains 11,416,851 B sha256
-  `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc` and
-  `build/ontzip-linux` remains 11,782,048 B sha256
-  `095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`.
+- No source, build, format, or binary changes at Wave 9E time: `build/ontzip` remained
+  11,416,851 B sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc` and
+  `build/ontzip-linux` remained 11,782,048 B sha256
+  `095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e` (superseded by the
+  Wave 9A/9B builds; final v1.0.0 build: `79bc926c…` / `4d847616…`).
 - Version reporting documented rather than changed (see Known limitations); recommended
   follow-up: add `version`/`--version` printing `ontzip 1.0.0` plus build info, bump
   `package.blood`, re-run full conformance/red-team/Linux verification, and re-tag.
+
+### Final verification (Wave 9 H2g, 2026-12-31)
+
+- **Final v1.0.0 build on main `c420996`** (Wave 9A FQZ10 speed, Wave 9B BAMZ v6 SME decode
+  two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package,
+  Wave 9E release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28): `build/ontzip`
+  **11,466,707 B** sha256
+  `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd`; `build/ontzip-linux`
+  **11,817,248 B** sha256
+  `4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52` (static stripped x86-64
+  ELF, `BLOOD_CPU=x86-64-v3`). Gates: `blood check` ok; `blood lint` 0 findings (1
+  pre-existing advice); `blood test --timeout 120` **300/300**; `selftest` 34/34; legacy
+  conformance **50/50** (16 legacy, 34 current; refreshed for `79bc926c…`); Python API 16/16;
+  `make linux` ok.
+- **Full conformance matrix fresh on `79bc926c…`** (2026-12-31T19:38:30Z–20:58:12Z, 5
+  balanced queues, merged 21:01:41Z): **68 experiments / 129 entries / 25 corpora, 0
+  failures, 0 probe failures, 31 skipped**, every entry `build_sha256=79bc926c…`,
+  **1,909/1,909 edge-case checks** and **66/66 extra checks** pass; all 128 H2f entries have
+  byte-identical `comp_bytes` and decoded SHA-256; one new entry `sig-speed2` (signal
+  56,055,846 B, 9/9 edges). `docs/conformance/{results.json,leaderboard.md,README.md}` and
+  `docs/conformance/legacy_fixtures.{json,md}` refreshed.
+- **Red-team fresh on `79bc926c…`** (2026-12-31T19:40:17Z–19:54:09Z, 832.3 s):
+  `serious_total=0`; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream
+  22/22, cross_version 47/47 (21 legacy), platform 33/33, audit 39 probes (38 ok / 1 info / 0
+  defects); `docs/REDTEAM_WAVE4.md` §13.11 and `experiments/redteam-wave4/results/`
+  refreshed.
+- **x86-64 Linux runtime verified** on GitHub Actions `ubuntu-latest` run 53027258651
+  (2026-12-31, on `4d847616…`): asset sha256 verified, static stripped x86-64 ELF, `selftest`
+  34/34, `corpus selftest` OK, legacy conformance 50/50, 9 byte-exact round-trips
+  (`signal-scm3`, `fastq`, `fastq-nn`, `vcf`, `bed`, `pod5`, `bam --ref`, `bam2 --ref`,
+  `signal-fst2`). `.github/workflows/linux-verify.yml` sha256 pin and release
+  `linux-verify-20261230` asset/notes updated (commit `aaa4b8f`).
+- **Key sizes re-reproduced on `79bc926c…`:** 16-member ONTC v2 archive **1,588,552,216 B**
+  sha256 `41e44ef4…` (174,357 chunks, 212 blocks; create 2182.70 s real / 4159.46 s user /
+  39.27 s sys, max RSS 2,078,326,784 B); FST2 plasmid_subset 8M 116,636,621 B, signal_subset
+  56,578,012 B, plasmid_556 516,167,464 B, chrom_acc_576 231,325,124 B; BAMZ v6 `bam2 --ref`
+  tumor 91,470,017 B / normal 41,563,780 B / demo 30,126,526 B; FQZ10 76,417,107 B /
+  155,009,073 B / 270,169,721 B; VCF4 20,601,834 B; SF v3 plasmid_v3 498,773,529 B.
+- **Docs refreshed to the final v1.0.0 build** (`c420996` / `79bc926c…` / `4d847616…`, Linux
+  run 53027258651): `README.md`, `docs/README.md`, `docs/SPEC.md`, `docs/RESULTS.md`,
+  `docs/BENCHMARKS.md`, `docs/PLATFORM.md`, `docs/ARCHITECTURE.md`, `docs/COMPATIBILITY.md`,
+  `docs/USAGE.md`, `docs/EXPERIMENTS.md`, `docs/CROSSCOMPILE.md`, `docs/BLOOD.md`,
+  `docs/PYTHON_API.md`, `docs/QUICKSTART.md` (walkthrough re-run end-to-end on `79bc926c…`,
+  every size/SHA-256 identical), `docs/benchmarks/leaderboard.md`,
+  `docs/benchmarks/specialized_baselines.md`, `docs/conformance/*`, `docs/REDTEAM_WAVE4.md`,
+  `docs/RELEASE_NOTES_v1.0.0.md`, and this file. Earlier H2f/9A/9B blocks are labelled as
+  earlier verified builds.

@@ -43,7 +43,15 @@ re-run fresh on `fd59bc10…` with `serious_total=0` (corrupt 16 codecs / 28,616
 `signal-fst2`; fuzz 21 targets / 1,856 cases incl. new `signal-fst2`; stream 22/22 incl. new
 `signal-fst2`; cross_version 47/47; platform 33/33 incl. new `bamz6_mm6` probe and
 `ontc_cram_recipe` `oob=74` all clean fail; audit 39 probes 38 ok / 1 info / 0 defects; see
-§13.10). Wave 8F build (2026-12-31, base main `8090544` = Wave 8C + Wave 8D + Wave 8A + Wave 7C
+§13.10). Wave 9 H2g final verification on main `c420996` (2026-12-31, Wave 9A FQZ10 speed +
+Wave 9B BAMZ v6 SME decode two-worker batch policy + Wave 9C/9D/9E on Wave 8 H2f `00d814e`,
+Blood v0.0.28): `build/ontzip` 11,466,707 B sha256
+`79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd`,
+`build/ontzip-linux` 11,817,248 B sha256
+`4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52`; all red-team suites
+re-run fresh on `79bc926c…` with `serious_total=0` (corrupt 16 codecs / 28,616 cases; fuzz 21
+targets / 1,856 cases; stream 22/22; cross_version 47/47; platform 33/33; audit 39 probes 38
+ok / 1 info / 0 defects; see §13.11). Wave 8F build (2026-12-31, base main `8090544` = Wave 8C + Wave 8D + Wave 8A + Wave 7C
 H2e + Wave 8R, Blood v0.0.28): `build/ontzip` 11,400,195 B sha256
 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`,
 `build/ontzip-linux` 11,768,160 B sha256
@@ -1319,3 +1327,43 @@ refreshed for `fd59bc10…`), `make linux` ok.
   existing bam2 corrupt/fuzz/stream/cross_version targets (v6 is the current writer) plus the
   new `bamz6_mm6` platform probe; ONTC v2 metadata OOB coverage remains in `ontc_cram_recipe`
   (`oob=74`).
+
+### 13.11 Wave 9 H2g final verification (`c420996`, `79bc926c…`, 2026-12-31)
+
+Base `origin/main` `c420996` (Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline,
+Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D
+Python API package, Wave 9E v1.0.0 release readiness; on Wave 8 H2f `00d814e`; Blood v0.0.28).
+Final binaries: `build/ontzip` **11,466,707 B** sha256
+`79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd`; `build/ontzip-linux`
+**11,817,248 B** static x86-64 ELF sha256
+`4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52`; `blood check` ok,
+`blood lint` 0 findings (1 pre-existing `swappable_str_params` advice), `blood test --timeout
+120` **300/300**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current;
+refreshed for `79bc926c…`), `make linux` ok.
+
+- **What changed in Wave 9 (code).** Wave 9A adds the C SMix2 kernel (`src/ffi/smix2_kernel.c`,
+  `src/ffi/smix2_tables.h`) and transposed 128/64 split pipeline for FQZ10 (`--codec fastq-nn`)
+  speed; FQZ10 containers are byte-identical to the H2f build. Wave 9B changes the BAMZ v6 SME
+  decode batch policy in `src/ffi/bamz2.c` (two batch workers for containers with at most 16
+  blocks; decoder-only, encoder output bytes unchanged). Wave 9C/9D/9E are docs + the `python/`
+  package only. Red-team targets, registry and fixtures are unchanged.
+- **Harness gates (`experiments/redteam-wave4`):** `blood check` ok; `blood lint` 0 findings;
+  `blood test` 12/12; `blood build -o build/redteam-wave4` ok; `./build/redteam-wave4 selftest`
+  5/5 (2026-12-31T19:40:17Z–19:40:19Z).
+- **Refreshed suites on `79bc926c…`** (`run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` with the venv Python (numpy/pod5/h5py); gates
+  2026-12-31T19:40:17Z, suites 19:40:19Z–19:53:10Z (`wave4_summary.json` `generated_at`
+  2026-12-31T19:53:10Z), audit probe 19:54:09Z; 832.3 s; `serious_total=0`): corrupt 16/16
+  codecs, **28,616 cases** (28,566 `clean_fail`, 50 `accepted_invalid` bam2); fuzz 21/21
+  targets, **1,856 cases** (1,280 file: 808 `accepted_invalid` / 472 `clean_fail`; 576 payload
+  `clean_fail`); stream 22/22; cross_version 47/47 (21 legacy); platform **33/33**
+  (`bamz6_mm6` 42 crafted mutations: 41 `clean_fail`, 1 `accepted_valid`, 0 serious;
+  `ontc_cram_recipe` `archive=2980B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4
+  crafted=17 oob=74` all clean fail); audit 39 probes, 38 ok / 1 info / 0 defects. Counts are
+  identical to the H2f run on `fd59bc10…` (§13.10).
+- **Results refreshed:** `results/wave4_summary.json`, `wave4_report.md`, `stream.json`,
+  `audit.json`, `audit_probe.json`, `audit_probe.log` and `run.log` (build sha256 `79bc926c…`,
+  size 11,466,707 B; `run.log` scrubbed to `python3` command paths); `corrupt.json`,
+  `fuzz.json`, `platform.json` and `cross_version.json` are byte-identical to the H2f run
+  (deterministic suite outputs; `cross_version.json` manifest path scrubbed to
+  `~/ontzip/experiments/redteam-wave4/golden/manifest.json`).

@@ -1,8 +1,9 @@
 # Blood v0.0.28 — capabilities, measurements, and recommendations
 
-Status: updated 2026-12-31 for the Wave 8 H2f final verification on main `caa61a3` + H2f fix
-`f201204` (base main `caa61a3` = Wave 8A2 FST2 C decode kernel on Wave 8B + Wave 8E + Wave 8F
-+ Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R; Blood v0.0.28). The v0.0.28 upgrade
+Status: updated 2026-12-31 for the Wave 9 H2g final verification on main `c420996` (Wave 9A
+FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker
+batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0
+release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28). The v0.0.28 upgrade
 measurements below were taken on the upgrade commit on top of base main `ec03fac` (Wave 7C:
 ONTC cross-member CRAM recipe `CRR1`; H2e verified on `428fc7e`, rebased onto `b9e9c2f`).
 Toolchain: `blood 0.0.28 (#43475fb3, store vintage #b6a0044a)`, `zig 0.17.1`, macOS arm64
@@ -13,7 +14,7 @@ below comes from a command run on 2026-12-30 in a clean worktree at `ec03fac`; t
 (2026-12-29, including its v0.0.25 Wave 1 measurements) is retained below as a labelled
 historical appendix.
 
-Current build note (Wave 8 H2f final verification on main `caa61a3` + H2f fix `f201204`, 2026-12-31, base main `caa61a3` = Wave 8A2 FST2 C decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R): `build/ontzip` **11,416,851 B** sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`, `build/ontzip-linux` **11,782,048 B** sha256 `095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **299/299**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current), full conformance matrix and all red-team suites fresh on `fd59bc10…` (0 failures; `serious_total=0`; details in `docs/REDTEAM_WAVE4.md` §13.10). Previous build — Wave 8F (2026-12-31, base main `8090544`): `build/ontzip` 11,400,195 B sha256 `efd16408…`, `build/ontzip-linux` 11,768,160 B sha256 `0cea52fc…`; 292/292 tests, red-team fresh on `efd16408…` with `serious_total=0` (D26 fixed). The v0.0.28 measurements below were taken on the Blood v0.0.28 upgrade build on base `ec03fac` and remain as the historical toolchain comparison.
+Current build note (Wave 9 H2g final verification on main `c420996`, 2026-12-31: Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f `00d814e`): `build/ontzip` **11,466,707 B** sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd`, `build/ontzip-linux` **11,817,248 B** sha256 `4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **300/300**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `79bc926c…`), full conformance matrix fresh on `79bc926c…` (68 experiments / 129 entries / 25 corpora, 0 failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks) and all red-team suites fresh on `79bc926c…` (0 failures; `serious_total=0`; details in `docs/REDTEAM_WAVE4.md` §13.11); x86-64 Linux runtime verified in GitHub Actions run 53027258651. Previous build — Wave 8 H2f (2026-12-31, base main `caa61a3` + H2f fix `f201204`): `build/ontzip` **11,416,851 B** sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`, `build/ontzip-linux` **11,782,048 B** sha256 `095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **299/299**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current), full conformance matrix and all red-team suites fresh on `fd59bc10…` (0 failures; `serious_total=0`; details in `docs/REDTEAM_WAVE4.md` §13.10). Previous build — Wave 8F (2026-12-31, base main `8090544`): `build/ontzip` 11,400,195 B sha256 `efd16408…`, `build/ontzip-linux` 11,768,160 B sha256 `0cea52fc…`; 292/292 tests, red-team fresh on `efd16408…` with `serious_total=0` (D26 fixed). The v0.0.28 measurements below were taken on the Blood v0.0.28 upgrade build on base `ec03fac` and remain as the historical toolchain comparison.
 
 ## 1. Verdict
 
@@ -58,6 +59,25 @@ Current build note (Wave 8 H2f final verification on main `caa61a3` + H2f fix `f
   compiled codec semantics or outputs; the v0.0.26 kernel measurements (§4 of the historical
   appendix) remain the current evidence for Blood-vs-C kernel choices, and the v0.0.28 gates
   exercise the full 276-test suite, 34 selftests and 49 legacy fixtures unchanged.
+- **H2g final verification on main `c420996` (2026-12-31, v1.0.0 final build):** `build/ontzip`
+  11,466,707 B sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd`,
+  `build/ontzip-linux` 11,817,248 B sha256
+  `4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52`; `blood check` ok,
+  `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 300/300,
+  `selftest` 34/34, `make linux` ok, legacy conformance 50/50 (16 legacy, 34 current;
+  refreshed for `79bc926c…`), Python API 16/16. Full conformance matrix fresh on `79bc926c…`
+  (2026-12-31T19:38:30Z–20:58:12Z, 5 queues, merged 2026-12-31T21:01:41Z): 68 experiments /
+  129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case
+  checks and 66/66 extra checks, every entry `build_sha256=79bc926c…`. All red-team suites
+  fresh on `79bc926c…` (2026-12-31T19:40:17Z–19:54:09Z, 832.3 s): 0 serious findings (corrupt 16
+  codecs / 28,616 cases, 50 accepted_invalid bam2; fuzz 21 targets / 1,856 cases; stream 22/22;
+  cross_version 47/47; platform 33/33; audit 39 probes, 38 ok / 1 info / 0 defects; details in
+  `docs/REDTEAM_WAVE4.md` §13.11). x86-64 Linux runtime verified on GitHub Actions
+  `ubuntu-latest` run 53027258651 (asset sha256 verified, static stripped x86-64 ELF, selftest
+  34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips incl.
+  `bam2 --ref` and `signal-fst2`). 16-member ONTC v2 archive reproduced on `79bc926c…`:
+  1,588,552,216 B sha256 `41e44ef4…` (create 2182.70 s real / 4159.46 s user / 39.27 s sys,
+  max RSS 2,078,326,784 B).
 - **H2f final verification on main `caa61a3` + H2f fix `f201204` (2026-12-31):** `build/ontzip`
   11,416,851 B sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`,
   `build/ontzip-linux` 11,782,048 B sha256

@@ -1,15 +1,19 @@
 # Specialized domain competitor baselines — Wave 9C refresh (2026-12-31)
 
 > **Current snapshot (Wave 9C, 2026-12-31, Blood v0.0.28).** Same-file lossless competitor
-> measurements on the final Wave 8 build `build/ontzip` **11,416,851 B** sha256
-> `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc` (base main `00d814e`,
-> H2f final verification on `caa61a3` + H2f fix `f201204`). Supersedes the 2026-12-26
-> snapshot below for competitor numbers; ONTZ reference sizes are from the H2f conformance
-> matrix fresh on `fd59bc10…` (2026-12-31T03:00:07Z–04:53:35Z, 5 queues: 67 experiments /
-> 128 entries / 25 corpora, 0 failures; see `docs/conformance/README.md`,
-> `docs/conformance/results.json`, and `docs/REDTEAM_WAVE4.md` §13.10) plus fresh Wave 9C
-> harness runs whose sizes matched conformance byte-for-byte. Codec code did not change in
-> Wave 9C; this is a docs + benchmark refresh.
+> measurements were taken in Wave 9C on the Wave 8 H2f build `build/ontzip` **11,416,851 B**
+> sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc` (base main
+> `00d814e`, H2f verification on `caa61a3` + H2f fix `f201204`); codec bytes are unchanged on
+> the final v1.0.0 build `build/ontzip` **11,466,707 B** sha256
+> `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd` (`build/ontzip-linux`
+> 11,817,248 B sha256 `4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52`,
+> Wave 9 H2g final verification on `c420996`). Supersedes the 2026-12-26 snapshot below for
+> competitor numbers; ONTZ reference sizes are from the H2g conformance matrix fresh on
+> `79bc926c…` (2026-12-31T19:38:30Z–20:58:12Z, 5 queues, merged 21:01:41Z: 68 experiments /
+> 129 entries / 25 corpora, 0 failures, 31 skipped; all 128 H2f entries byte-identical) plus
+> fresh Wave 9C harness runs whose sizes matched conformance byte-for-byte; see
+> `docs/conformance/README.md`, `docs/conformance/results.json`, and `docs/REDTEAM_WAVE4.md`
+> §13.11. Codec code did not change in Wave 9C; this is a docs + benchmark refresh.
 >
 > Historical 2026-12-26 snapshot (retained for provenance, with its tables updated where
 > Wave 9C changed a value) follows below the Wave 9C section.
@@ -20,9 +24,15 @@
 shared with other crew work. **Build:** `build/ontzip` 11,416,851 B sha256
 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc`; `build/ontzip-linux`
 11,782,048 B sha256 `095e280108643e3a70650e719a918e4dc78c049b384b5bcc96b9d1894457dc1e`
-(Blood v0.0.28, base `00d814e`). H2f reference: full conformance matrix and red-team suites
-fresh on `fd59bc10…` (67 experiments / 128 entries, 0 failures, 0 serious findings; every
-entry `build_sha256=fd59bc10…`), see `docs/conformance/README.md`.
+(Blood v0.0.28, base `00d814e`). Wave 9C measurements were taken on this Wave 8 H2f build;
+the final v1.0.0 build is `build/ontzip` 11,466,707 B sha256 `79bc926c…` / `build/ontzip-linux`
+11,817,248 B sha256 `4d847616…` (Wave 9 H2g on `c420996`), with identical codec bytes on all
+128 H2f conformance entries. H2g reference: full conformance matrix and red-team suites fresh
+on `79bc926c…` (68 experiments / 129 entries / 25 corpora, 0 failures, 31 skipped, 1,909/1,909
+edge-case checks, 66/66 extra checks; 0 serious findings; every entry
+`build_sha256=79bc926c…`), see `docs/conformance/README.md` and `docs/REDTEAM_WAVE4.md`
+§13.11; the H2f matrix on `fd59bc10…` had 67 experiments / 128 entries, 0 failures, 14 skipped
+(§13.10).
 
 **Methodology.**
 
@@ -47,8 +57,9 @@ entry `build_sha256=fd59bc10…`), see `docs/conformance/README.md`.
   (they also vary when macOS schedules a process on an E-core).** Where a row's wall time
   was measured under heavy contention, the notes say so; sizes never depend on load.
 - **ONTZ rows:** fresh Wave 9C harness runs (`enc`/`dec` CLI, both timed) where measured,
-  otherwise H2f conformance rows on `fd59bc10…` (5-queue load; MB/s and RSS pessimistic;
-  marked `conf`). Every re-measured ONTZ size matched conformance exactly.
+  otherwise H2f conformance rows on `fd59bc10…` or H2g rows on `79bc926c…` (5-queue load;
+  MB/s and RSS pessimistic; marked `conf`). Every re-measured ONTZ size matched conformance
+  exactly.
 - **Tool versions:** FLAC 1.5.0; zstd 1.6.0 CLI; xz 5.8.5; bzip2 1.0.8; Apple gzip 487.40.2;
   pigz 2.8 (source build); BGZF/tabix/samtools 1.25 (htslib); SPRING arm64 source build
   (sha256 `cf01e2cb…`); CoLoRd 1.2.1 arm64 source build (sha256 `fc67c390…`); FQZcomp v4.6
@@ -518,13 +529,13 @@ Generic compressors read the container file as-is; slow5tools `f2s` converts FAS
 
 ### ONTC corpus archive — 16 manifest members (2,600,545,666 B raw input)
 
-Manifest: `experiments/ontc-v3/manifest.tsv` (16 members, 3 refs; same files as Wave 7C/8D). ONTZ ONTC v2 archive on the final build (H2f reproduction on `fd59bc10…`, 2026-12-31): **1,588,552,216 B** sha256 `41e44ef4c367e4e01fd233cacf56c720fee0c07359d7a07369632b6af9d70357` (174,357 chunks, 212 blocks; BAMZ v6 members), create `build/ontzip corpus create experiments/ontc-v3/manifest.tsv <out> --threads 12`: **2,828.46 s real / 4,330.75 s user / 24.57 s sys**, max RSS 2,013,151,232 B (1.87 GiB); H2f did not re-run the full `corpus verify` on this archive (Wave 7C verified 16/16; Wave 8D verified 16/16 on the v2 writer with BAMZ v5; H2f re-ran the Wave 7A 3-member archive verify OK 3/3). **Wave 9C did not rebuild the archive** (47-minute create); this is the H2f fresh reproduction on the same binary and manifest.
+Manifest: `experiments/ontc-v3/manifest.tsv` (16 members, 3 refs; same files as Wave 7C/8D). ONTZ ONTC v2 archive on the final build (H2g reproduction on `79bc926c…`, 2026-12-31): **1,588,552,216 B** sha256 `41e44ef4c367e4e01fd233cacf56c720fee0c07359d7a07369632b6af9d70357` (174,357 chunks, 212 blocks; BAMZ v6 members), create `build/ontzip corpus create experiments/ontc-v3/manifest.tsv <out> --threads 12`: **2,182.70 s real / 4,159.46 s user / 39.27 s sys**, max RSS 2,078,326,784 B (1.94 GiB); H2g did not re-run the full `corpus verify` on this archive (Wave 7C verified 16/16; Wave 8D verified 16/16 on the v2 writer with BAMZ v5; H2f re-ran the Wave 7A 3-member archive verify OK 3/3). **Wave 9C did not rebuild the archive** (36-minute create); the H2f reproduction on `fd59bc10…` gave the identical size/sha (2,828.46 s real / 4,330.75 s user / 24.57 s sys, max RSS 2,013,151,232 B).
 
 Archive-level competitors over the exact same 16 files (`tar -cf - -T <16 member paths>` piped to each compressor, 2,600,545,666 input bytes; fresh Wave 9C):
 
 | Archive / codec | Th | Bytes | vs raw input | vs ONTC | Enc wall s | Enc CPU s | Max RSS MiB |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **ONTZ ONTC v2 archive** (H2f, `--threads 12`) | 12 | **1,588,552,216** | -38.91% | — | 2,828.46 | 4,330.75 | 1,919.9 |
+| **ONTZ ONTC v2 archive** (H2g, `--threads 12`) | 12 | **1,588,552,216** | -38.91% | — | 2,182.70 | 4,159.46 | 1,982.1 |
 | tar + gzip -9 (1T) | 1/4 | 2,359,151,303 | -9.28% | -32.66% | 278.63 | 201.04 | 2.5 |
 | tar + pigz -9 -p 4 | 1/4 | 2,359,217,918 | -9.28% | -32.67% | 109.72 | 213.00 | 5.9 |
 | tar + zstd -19 -T4 | 1/4 | 2,342,583,675 | -9.92% | -32.19% | 318.34 | 729.85 | 742.1 |
@@ -607,9 +618,9 @@ export HDF5_PLUGIN_PATH="$HOME/.local/ontzip-venv/lib/python3.14/site-packages/v
 
 # ONTZ reference build + gates
 blood check && blood lint && blood test --timeout 120
-blood build -o build/ontzip     # 11,416,851 B sha256 fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc
+blood build -o build/ontzip     # 11,466,707 B sha256 79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd
 ./build/ontzip selftest         # 34/34
-make linux                      # 11,782,048 B sha256 095e2801…
+make linux                      # 11,817,248 B sha256 4d847616…
 python3 tools/legacy_conformance.py --bin build/ontzip   # 50/50
 
 # signal (raw int16 in memory from corpora/signal_subset.ontr)
@@ -674,11 +685,12 @@ tar -cf - -T <(cut -f1 experiments/ontc-v3/manifest.tsv) | xz -9e -T4 -c | wc -c
   BAMZ decodes to the raw uncompressed BAM stream; native CRAM decodes to SAM; BED `.bed.gz`
   input is stored decompressed and decodes to plain BED (logical lossless, matching
   `gzip -dc`), while plain BED is byte-exact. ONTZ ONTC archive is byte-exact on all 16
-  member files (verified on Wave 7C/8D; H2f re-reproduced the archive size/sha and verified
-  the 3-member joint archive, but did not re-run the 16-member verify).
+  member files (verified on Wave 7C/8D; H2f and H2g re-reproduced the archive size/sha, H2f
+  verified the 3-member joint archive, but neither re-ran the 16-member verify).
 - **Conformance timings.** ONTZ rows marked `conf` are H2f conformance runs on `fd59bc10…`
-  measured with 5 concurrent queues (+ archive create); their MB/s and RSS are pessimistic.
-  Every ONTZ size re-measured fresh in Wave 9C matched the conformance value exactly.
+  and H2g rows on `79bc926c…` (identical sizes) measured with 5 concurrent queues (+ archive
+  create); their MB/s and RSS are pessimistic. Every ONTZ size re-measured fresh in Wave 9C
+  matched the conformance value exactly.
 - **BGZF re-encode** uses `samtools view --no-PG` so the decoded raw BAM stream equals
   `bgzip -dc` of the distributed BAM; without `--no-PG` samtools adds a `@PG` header line
   (raw stream +201 B, compressed +~100 B). CRAM re-encode from CRAM adds a `@PG` line too
@@ -698,7 +710,8 @@ tar -cf - -T <(cut -f1 experiments/ontc-v3/manifest.tsv) | xz -9e -T4 -c | wc -c
 ## Historical snapshot (2026-12-26, Blood v0.0.23) — retained for provenance
 
 > Superseded by the Wave 9C section above for all competitor numbers (measured 2026-12-31 on
-> build `fd59bc10…`). This snapshot is the 2026-12-26 publication, kept as historical record with
+> build `fd59bc10…`; H2g re-verified the same sizes on the final build `79bc926c…`). This
+> snapshot is the 2026-12-26 publication, kept as historical record with
 > one value updated where Wave 9C re-measured the same tool on the same file: the CoLoRd 4T gm
 > FASTQ row below is 90,024,164 B (was 90,024,198 B); the 8T row (90,024,196 B) is historical and
 > was not re-run. The aligned-reads paragraph describes Wave 2 BAM/CRAM measurements and the older
