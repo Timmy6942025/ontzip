@@ -36,7 +36,7 @@ jobs:
           chmod +x ./ontzip-linux
           sha256sum ./ontzip-linux
           file ./ontzip-linux
-          echo "b28835907dab49cad607282821ee9c1e8628bfe8bdfa6e2a749161418a0e3457  ./ontzip-linux" | sha256sum -c -
+          echo "97b5583b64df34c6279f433919cc5941994415cd4a63c9f883ca2882ce19ae39  ./ontzip-linux" | sha256sum -c -
 
       - name: Selftest
         run: ./ontzip-linux selftest
@@ -44,7 +44,7 @@ jobs:
       - name: Corpus selftest
         run: ./ontzip-linux corpus selftest
 
-      - name: Legacy payload conformance (49 fixtures)
+      - name: Legacy payload conformance (50 fixtures)
         run: python3 tools/legacy_conformance.py --bin ./ontzip-linux --out-dir "$RUNNER_TEMP/legacy-conformance"
 
       - name: Encode/decode round-trip checks
@@ -89,4 +89,14 @@ jobs:
           ./ontzip-linux dec --ref "$fx/ref.fa" "$out/bam.ontz" "$out/bam.out" >/dev/null
           cmp "$fx/sample.raw.bam" "$out/bam.out"
 
-          echo "round-trip OK: signal-scm3 fastq fastq-nn vcf bed pod5 bam"
+          ./ontzip-linux enc --codec bam2 --ref "$fx/ref.fa" "$fx/sample.raw.bam" "$out/bam2.ontz" >/dev/null
+          ./ontzip-linux verify --ref "$fx/ref.fa" "$out/bam2.ontz" >/dev/null
+          ./ontzip-linux dec --ref "$fx/ref.fa" "$out/bam2.ontz" "$out/bam2.out" >/dev/null
+          cmp "$fx/sample.raw.bam" "$out/bam2.out"
+
+          ./ontzip-linux enc --codec signal-fst2 --block-size 8M "$fx/small.ontr" "$out/fst2.ontz" >/dev/null
+          ./ontzip-linux verify "$out/fst2.ontz" >/dev/null
+          ./ontzip-linux dec "$out/fst2.ontz" "$out/fst2.out" >/dev/null
+          cmp "$fx/small.ontr" "$out/fst2.out"
+
+          echo "round-trip OK: signal-scm3 fastq fastq-nn vcf bed pod5 bam bam2 signal-fst2"
