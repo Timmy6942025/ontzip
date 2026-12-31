@@ -131,7 +131,7 @@
   {
    "feature": "legacy_decode_paths",
    "status": "pass",
-   "detail": "18 legacy fixtures, bad=[]"
+   "detail": "19 legacy fixtures, bad=[]"
   },
   {
    "feature": "info_text",
@@ -160,9 +160,11 @@
     "corrupt": 44,
     "clean_fail": 40,
     "accepted_valid": 4,
-    "crafted_recipe": 17
+    "crafted_recipe": 17,
+    "oob": 74,
+    "oob_clean_fail": 74
    },
-   "detail": "archive=3182B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17",
+   "detail": "archive=2980B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
    "serious": []
   }
  ]

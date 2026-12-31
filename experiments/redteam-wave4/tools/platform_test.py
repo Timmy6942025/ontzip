@@ -681,34 +681,45 @@ def probe_legacy_decode(cli, sink):
 
 
 def _ontc_header_meta(data):
-    """Parse an ONTC v1 header + zstd metadata; returns dict or None."""
+    """Parse an ONTC v1/v2 header + zstd/lzma metadata; returns dict or None."""
     import struct
-    if len(data) < 96 or data[:4] != b"ONTC" or data[4] != 1:
+    if len(data) < 96 or data[:4] != b"ONTC" or data[4] not in (1, 2):
         return None
+    version = data[4]
+    meta_codec = data[6] if version >= 2 else 0
     hdr_crc, meta_crc = struct.unpack_from("<2I", data, 80)
     if ref.crc32c(data[:80]) != hdr_crc:
         return None
     meta_off, meta_comp_len, meta_raw_len, data_off = struct.unpack_from("<4Q", data, 40)
+    comp = data[meta_off:meta_off + meta_comp_len]
     try:
-        import zstandard
-        mraw = zstandard.ZstdDecompressor().decompress(
-            data[meta_off:meta_off + meta_comp_len], max_output_size=meta_raw_len)
+        if meta_codec == 1:
+            import lzma
+            mraw = lzma.decompress(comp, format=lzma.FORMAT_ALONE)
+        elif meta_codec == 0:
+            import zstandard
+            mraw = zstandard.ZstdDecompressor().decompress(
+                comp, max_output_size=meta_raw_len)
+        else:
+            return None
     except Exception:
         return None
     if len(mraw) != meta_raw_len or ref.crc32c(mraw) != meta_crc:
         return None
-    return dict(meta_off=meta_off, meta_comp_len=meta_comp_len, meta_raw_len=meta_raw_len,
+    return dict(version=version, meta_codec=meta_codec, meta_off=meta_off,
+                meta_comp_len=meta_comp_len, meta_raw_len=meta_raw_len,
                 data_off=data_off, mraw=mraw)
 
 
-def _ontc_members(mraw):
-    """Locate member records (path/kind/recipe span) in ONTC metadata."""
+def _ontc_layout(mraw, version=2):
+    """Walk ONTC metadata and return counts, member/ref field offsets and table offsets."""
     import struct
     pos = 0
-    nm, _nr, _nc, _nb = struct.unpack_from("<4I", mraw, pos)
+    nm, nr, nc, nb = struct.unpack_from("<4I", mraw, pos)
     pos += 16
-    out = []
+    members = []
     for _ in range(nm):
+        path_len_pos = pos
         slen, = struct.unpack_from("<H", mraw, pos)
         pos += 2
         path = mraw[pos:pos + slen]
@@ -717,29 +728,99 @@ def _ontc_members(mraw):
         pos += 4
         raw_size, content_size, logical_size = struct.unpack_from("<3Q", mraw, pos)
         pos += 24 + 96
+        nch_pos = pos
         nch, = struct.unpack_from("<I", mraw, pos)
-        pos += 4 + 4 * nch
+        pos += 4
+        cids = []
+        if version == 1:
+            cids = list(struct.unpack_from(f"<{nch}I", mraw, pos)) if nch else []
+            pos += 4 * nch
+        else:
+            prev = 0
+            for _ in range(nch):
+                val = 0
+                shift = 0
+                while True:
+                    b = mraw[pos]
+                    pos += 1
+                    val |= (b & 0x7F) << shift
+                    if not (b & 0x80):
+                        break
+                    shift += 7
+                delta = (val >> 1) ^ -(val & 1)
+                prev += delta
+                cids.append(prev)
         rlen_pos = pos
         rlen, = struct.unpack_from("<I", mraw, pos)
         pos += 4
         rstart = pos
         recipe = mraw[pos:pos + rlen]
         pos += rlen
-        out.append(dict(path=path, kind=kind, outer_recipe=outer_recipe, rlen_pos=rlen_pos,
-                        rstart=rstart, rlen=rlen, recipe=recipe))
+        codec_len_pos = pos
         clen, = struct.unpack_from("<H", mraw, pos)
         pos += 2 + clen
+        ref_len_pos = pos
         rnlen, = struct.unpack_from("<H", mraw, pos)
         pos += 2 + rnlen
+        nnc_pos = pos
         nnc, = struct.unpack_from("<H", mraw, pos)
         pos += 2
+        nc_str_pos = []
         for _ in range(nnc):
+            nc_str_pos.append(pos)
             nl, = struct.unpack_from("<H", mraw, pos)
             pos += 2 + nl
-    return out
+        members.append(dict(path=path, path_len_pos=path_len_pos, kind=kind, outer_recipe=outer_recipe,
+                            nch_pos=nch_pos, chunk_ids=cids, rlen_pos=rlen_pos, rstart=rstart,
+                            rlen=rlen, recipe=recipe, codec_len_pos=codec_len_pos,
+                            ref_len_pos=ref_len_pos, nnc_pos=nnc_pos, nc_str_pos=nc_str_pos,
+                            raw_size=raw_size, content_size=content_size, logical_size=logical_size))
+    refs = []
+    for _ in range(nr):
+        name_len_pos = pos
+        slen, = struct.unpack_from("<H", mraw, pos)
+        pos += 2
+        name = mraw[pos:pos + slen]
+        pos += slen
+        pos += 32
+        size, = struct.unpack_from("<Q", mraw, pos)
+        pos += 8
+        mi_pos = pos
+        member_index, = struct.unpack_from("<I", mraw, pos)
+        pos += 4
+        ncont_pos = pos
+        ncont, = struct.unpack_from("<I", mraw, pos)
+        pos += 4
+        contigs = []
+        for _ in range(ncont):
+            cn_len_pos = pos
+            nl, = struct.unpack_from("<H", mraw, pos)
+            pos += 2 + nl
+            cl, = struct.unpack_from("<Q", mraw, pos)
+            pos += 8 + 32
+            off_pos = pos
+            co, cfl = struct.unpack_from("<2Q", mraw, pos)
+            pos += 16
+            contigs.append(dict(name_len_pos=cn_len_pos, off_pos=off_pos, len_pos=off_pos + 8,
+                                off=co, flen=cfl))
+        refs.append(dict(name=name, name_len_pos=name_len_pos, member_index=member_index,
+                         mi_pos=mi_pos, ncont_pos=ncont_pos, contigs=contigs))
+    ct_off = pos
+    pos += (32 if version == 1 else 4) * nc
+    bt_off = pos
+    pos += 24 * nb
+    if pos != len(mraw):
+        raise ValueError(f"ONTC metadata layout mismatch {pos} != {len(mraw)}")
+    return dict(version=version, nm=nm, nr=nr, nc=nc, nb=nb, members=members, refs=refs,
+                ct_off=ct_off, bt_off=bt_off)
 
 
-def _ontc_rebuild(orig, meta, new_mraw):
+def _ontc_members(mraw, version=2):
+    """Locate member records (path/kind/recipe span) in ONTC metadata."""
+    return _ontc_layout(mraw, version)["members"]
+
+
+def _ontc_rebuild(orig, meta, new_mraw, hdr_counts=None):
     """Re-encode ONTC metadata with valid header CRC and metadata CRC."""
     import struct
     import zstandard
@@ -747,12 +828,24 @@ def _ontc_rebuild(orig, meta, new_mraw):
     out = bytearray(orig[:meta["meta_off"]])
     out += comp
     hdr = bytearray(out[:96])
+    hdr[6] = 0
+    if hdr_counts is not None:
+        struct.pack_into("<4I", hdr, 20, *hdr_counts)
     struct.pack_into("<Q", hdr, 48, len(comp))
     struct.pack_into("<Q", hdr, 56, len(new_mraw))
     struct.pack_into("<I", hdr, 80, ref.crc32c(bytes(hdr[:80])))
     struct.pack_into("<I", hdr, 84, ref.crc32c(new_mraw))
     out[:96] = hdr
     return bytes(out)
+
+
+def _ontc_bad_header(arc, off, fmt, val):
+    """Patch one ONTC header field and recompute the header CRC."""
+    import struct
+    b = bytearray(arc)
+    struct.pack_into(fmt, b, off, val)
+    struct.pack_into("<I", b, 80, ref.crc32c(bytes(b[:80])))
+    return bytes(b)
 
 
 def probe_ontc_cram_recipe(cli, tmpdir, sink):
@@ -816,7 +909,7 @@ def probe_ontc_cram_recipe(cli, tmpdir, sink):
     if meta is None:
         serious.append(("meta", "wrong_roundtrip", "cannot parse ONTC header/metadata"))
     else:
-        members = _ontc_members(meta["mraw"])
+        members = _ontc_members(meta["mraw"], meta["version"])
     cram_m = next((m for m in members if m["kind"] == 7 and m["outer_recipe"] == 5), None)
     if cram_m is None:
         serious.append(("recipe", "spec_mismatch", "no kind=7 recipe=5 member in metadata"))
@@ -848,6 +941,32 @@ def probe_ontc_cram_recipe(cli, tmpdir, sink):
                 serious.append((f"extract:{label}", "silent_corruption", "extract ok with wrong bytes"))
         else:
             serious.append((f"corrupt:{label}", v2, d2))
+
+    def check_oob(label, data, member_path=None, open_fail=True):
+        """Crafted ONTC metadata OOB length field: must clean-fail, never trap."""
+        mp = member_path or cram_p
+        p = os.path.join(wd, f"oob_{label}.ontc")
+        common.write_file(p, data)
+        counts["oob"] = counts.get("oob", 0) + 1
+        for step, args in (("verify", ["corpus", "verify", p, "--threads", "1"]),
+                           ("info", ["corpus", "info", p]),
+                           ("extract", ["corpus", "extract", p, mp,
+                                        os.path.join(wd, "oob_out.bin"), "--threads", "1"])):
+            rr = cli.run(args, timeout=30)
+            vv, dd = common.classify(rr)
+            if vv in ("trap", "crash", "timeout"):
+                serious.append((f"oob:{label}:{step}", vv, dd))
+                return
+            if vv == "ok":
+                if step == "info" and not open_fail:
+                    continue
+                serious.append((f"oob:{label}:{step}", "unexpected_accept",
+                                "crafted OOB archive accepted"))
+                return
+            if vv != "clean_fail":
+                serious.append((f"oob:{label}:{step}", vv, dd))
+                return
+        counts["oob_clean_fail"] = counts.get("oob_clean_fail", 0) + 1
 
     offs = {0, 4, 8, 20, 40, 48, 56, 64, 80, 84, 88, 95, 96, min(len(arc) - 1, 500),
             len(arc) - 1}
@@ -898,11 +1017,211 @@ def probe_ontc_cram_recipe(cli, tmpdir, sink):
             counts["crafted_recipe"] = recipe_cases
         except ImportError:
             counts["crafted_recipe_skipped"] = "zstandard unavailable"
+
+    # D26: crafted ONTC metadata out-of-bounds length fields (recomputed CRCs).
+    if meta is not None:
+        try:
+            layout = _ontc_layout(meta["mraw"], meta["version"])
+        except Exception as e:  # noqa: BLE001
+            layout = None
+            serious.append(("oob_layout", "wrong_roundtrip", str(e)))
+        if layout is not None:
+            def meta_u16(label, pos, val):
+                m = bytearray(meta["mraw"])
+                struct.pack_into("<H", m, pos, val)
+                check_oob(label, _ontc_rebuild(arc, meta, bytes(m)))
+
+            def meta_u32(label, pos, val, hdr_counts=None):
+                m = bytearray(meta["mraw"])
+                struct.pack_into("<I", m, pos, val)
+                check_oob(label, _ontc_rebuild(arc, meta, bytes(m), hdr_counts))
+
+            def meta_u64(label, pos, val):
+                m = bytearray(meta["mraw"])
+                struct.pack_into("<Q", m, pos, val)
+                check_oob(label, _ontc_rebuild(arc, meta, bytes(m)))
+
+            def meta_bytes(label, pos, bs):
+                m = bytearray(meta["mraw"])
+                m[pos:pos + len(bs)] = bs
+                check_oob(label, _ontc_rebuild(arc, meta, bytes(m)))
+
+            lm = layout["members"]
+            cram_i = next(i for i, mm in enumerate(lm)
+                          if mm["kind"] == 7 and mm["outer_recipe"] == 5)
+            cm = lm[cram_i]
+            for val in (100000, 0x7FFFFFFF, 0xFFFFFFFF):
+                meta_u32(f"rlen_k7_{val}", cm["rlen_pos"], val)
+            for i, mm in enumerate(lm):
+                if i != cram_i:
+                    meta_u32(f"rlen_m{i}_100000", mm["rlen_pos"], 100000)
+            meta_u16("pathlen", lm[0]["path_len_pos"], 0xFFFF)
+            meta_u16("codeclen", cm["codec_len_pos"], 0xFFFF)
+            meta_u16("reflen", cm["ref_len_pos"], 0xFFFF)
+            meta_u16("nnc", cm["nnc_pos"], 0xFFFF)
+            if cm["nc_str_pos"]:
+                meta_u16("ncstrlen", cm["nc_str_pos"][0], 0xFFFF)
+            ch_i = next((i for i, mm in enumerate(lm) if mm["chunk_ids"]), None)
+            if ch_i is not None:
+                meta_u32("nch", lm[ch_i]["nch_pos"], 0xFFFFFFFF)
+                if meta["version"] == 1:
+                    meta_u32("cid_oob", lm[ch_i]["nch_pos"] + 4, layout["nc"] + 5)
+                else:
+                    meta_bytes("cid_oob", lm[ch_i]["nch_pos"] + 4,
+                               b"\xff\xff\xff\xff\x7f")
+            for r in layout["refs"]:
+                meta_u16("refname_len", r["name_len_pos"], 0xFFFF)
+                meta_u32("ncont", r["ncont_pos"], 0xFFFFFFFF)
+                meta_u32("ref_mi_oob", r["mi_pos"], 0xFFFFFFFF)
+                for c in r["contigs"][:1]:
+                    meta_u16("contigname_len", c["name_len_pos"], 0xFFFF)
+                    meta_u64("ref_off_oob", c["off_pos"], 0xFFFFFFFFFFFFFFFF)
+                    meta_u64("ref_len_oob", c["len_pos"], 0xFFFFFFFFFFFFFFFF)
+            base_counts = [layout["nm"], layout["nr"], layout["nc"], layout["nb"]]
+            for cname, moff, hidx in (("nm", 0, 0), ("nr", 4, 1), ("nc", 8, 2), ("nb", 12, 3)):
+                hc = list(base_counts)
+                hc[hidx] = 0xFFFFFFFF
+                meta_u32(f"{cname}_huge", moff, 0xFFFFFFFF, hdr_counts=tuple(hc))
+            meta_u32("nm_mismatch", 0, 0xFFFFFFFF)
+            cuts = sorted(set([0, 4, 8, 12, 15, 16, lm[0]["path_len_pos"],
+                               lm[0]["path_len_pos"] + 1, lm[0]["nch_pos"],
+                               cm["rlen_pos"], cm["rlen_pos"] + 1, cm["codec_len_pos"],
+                               cm["ref_len_pos"], cm["nnc_pos"], layout["ct_off"],
+                               layout["ct_off"] + 1, layout["ct_off"] + 4,
+                               layout["ct_off"] + 32, layout["bt_off"],
+                               layout["bt_off"] + 1, len(meta["mraw"]) - 1]))
+            for cut in cuts:
+                if 0 <= cut < len(meta["mraw"]):
+                    check_oob(f"trunc{cut}", _ontc_rebuild(arc, meta, meta["mraw"][:cut]))
+            if layout["nc"] > 0:
+                if meta["version"] == 1:
+                    meta_u32("chunk_block_oob", layout["ct_off"] + 20, 0xFFFFFFFF)
+                    meta_u32("chunk_rawlen", layout["ct_off"] + 16, 0xFFFFFFFF)
+                else:
+                    meta_u32("chunk_len_huge", layout["ct_off"], 0xFFFFFFFF)
+                    meta_u32("chunk_len_zero", layout["ct_off"], 0)
+                    if layout["nc"] > 1:
+                        meta_u32("chunk_len2_huge", layout["ct_off"] + 4, 0xFFFFFFFF)
+            if layout["nb"] > 0:
+                meta_u32("block_rawlen", layout["bt_off"] + 12, 0xFFFFFFFF)
+                meta_u32("block_complen", layout["bt_off"] + 8, 0xFFFFFFFF)
+                meta_bytes("block_codec", layout["bt_off"] + 16, b"\x03")
+            m0 = lm[0]
+            m0_plen, = struct.unpack_from("<H", meta["mraw"], m0["path_len_pos"])
+            meta_u64("content_size", m0["path_len_pos"] + 2 + m0_plen + 4 + 8, 0)
+            for label, off, fmt, val in (("meta_off0", 40, "<Q", 0),
+                                         ("meta_offhuge", 40, "<Q", 0xFFFFFFFFFFFFFFF0),
+                                         ("meta_comphuge", 48, "<Q", 0x7FFFFFFFFFFFFFFF),
+                                         ("meta_rawhuge", 56, "<Q", 0x7FFFFFFFFFFFFFFF)):
+                check_oob(label, _ontc_bad_header(arc, off, fmt, val))
+
+    # Legacy v1 fixture metadata OOB coverage.
+    v1p = os.path.join(common.ROOT, "tests", "fixtures", "ontc", "legacy_v1.ontc")
+    if os.path.exists(v1p):
+        v1arc = common.read_file(v1p)
+        v1meta = _ontc_header_meta(v1arc)
+        if v1meta is None or v1meta["version"] != 1:
+            serious.append(("oob_v1", "wrong_roundtrip", "cannot parse legacy v1 fixture"))
+        else:
+            try:
+                l1 = _ontc_layout(v1meta["mraw"], 1)
+            except Exception as e:  # noqa: BLE001
+                l1 = None
+                serious.append(("oob_v1_layout", "wrong_roundtrip", str(e)))
+            if l1 is not None and l1["nm"] > 0:
+                m1p = l1["members"][0]["path"].decode()
+
+                def v1_patch(label, pos, fmt, val):
+                    m = bytearray(v1meta["mraw"])
+                    struct.pack_into(fmt, m, pos, val)
+                    check_oob(label, _ontc_rebuild(v1arc, v1meta, bytes(m)), m1p)
+
+                m0 = l1["members"][0]
+                v1_patch("v1_rlen_100000", m0["rlen_pos"], "<I", 100000)
+                v1_patch("v1_rlen_max", m0["rlen_pos"], "<I", 0x7FFFFFFF)
+                v1_patch("v1_pathlen", m0["path_len_pos"], "<H", 0xFFFF)
+                v1_patch("v1_codeclen", m0["codec_len_pos"], "<H", 0xFFFF)
+                v1_patch("v1_nnc", m0["nnc_pos"], "<H", 0xFFFF)
+                v1_patch("v1_nch", m0["nch_pos"], "<I", 0xFFFFFFFF)
+                if l1["nc"] > 0:
+                    v1_patch("v1_chunk_block", l1["ct_off"] + 20, "<I", 0xFFFFFFFF)
+                    v1_patch("v1_chunk_rawlen", l1["ct_off"] + 16, "<I", 0xFFFFFFFF)
+                if l1["nb"] > 0:
+                    v1_patch("v1_block_rawlen", l1["bt_off"] + 12, "<I", 0xFFFFFFFF)
+                    v1_patch("v1_block_complen", l1["bt_off"] + 8, "<I", 0xFFFFFFFF)
+                m0_plen, = struct.unpack_from("<H", v1meta["mraw"], m0["path_len_pos"])
+                v1_patch("v1_content_size", m0["path_len_pos"] + 2 + m0_plen + 4 + 8, "<Q", 12345)
+                check_oob("v1_meta_off0", _ontc_bad_header(v1arc, 40, "<Q", 0), m1p)
+                check_oob("v1_meta_comphuge",
+                          _ontc_bad_header(v1arc, 48, "<Q", 0x7FFFFFFFFFFFFFFF), m1p)
+                check_oob("v1_meta_rawhuge",
+                          _ontc_bad_header(v1arc, 56, "<Q", 0x7FFFFFFFFFFFFFFF), m1p)
+
+    # Wave 7A kind 6 / recipe 4 (BFQ1) tiny archive + recipe length OOB coverage.
+    wd6 = os.path.join(tmpdir, "bfqrec")
+    os.makedirs(wd6, exist_ok=True)
+    for f in ("ref.fa", "sample.bam"):
+        common.write_file(os.path.join(wd6, f), common.read_file(os.path.join(fx, f)))
+    fq_bytes = b"@r1\nACGT\n+\nIIII\n"
+    fq_p = os.path.join(wd6, "tiny.fastq")
+    common.write_file(fq_p, fq_bytes)
+    ref6 = os.path.join(wd6, "ref.fa")
+    bam6 = os.path.join(wd6, "sample.bam")
+    spec6 = os.path.join(wd6, "spec.tsv")
+    common.write_file(spec6, (f"{ref6}\tref\tref.fa\t\t-\n"
+                              f"{bam6}\tontz+recipe\tref.fa\tbam2\t-\n"
+                              f"{fq_p}\tbam-fastq\t{bam6}\t\t-\n").encode())
+    arc6_p = os.path.join(wd6, "bfq.ontc")
+    r6 = cli.run(["corpus", "create", spec6, arc6_p, "--threads", "1"], timeout=120)
+    v6, d6 = common.classify(r6)
+    if v6 != "ok" or not os.path.exists(arc6_p):
+        serious.append(("bfq_create", "wrong_roundtrip", d6))
+    else:
+        arc6 = common.read_file(arc6_p)
+        rinfo6 = cli.run(["corpus", "info", arc6_p], timeout=30)
+        info6 = rinfo6["stdout"].decode("utf-8", "replace")
+        if rinfo6["rc"] != 0 or "kind=bam-fastq" not in info6 or "recipe=4" not in info6:
+            serious.append(("bfq_info", "spec_mismatch", info6[:160]))
+        rv6 = cli.run(["corpus", "verify", arc6_p, "--threads", "1"], timeout=60)
+        vv6, dv6 = common.classify(rv6)
+        if vv6 != "ok" or b"verify: OK (3 members)" not in rv6["stdout"]:
+            serious.append(("bfq_verify", "wrong_roundtrip",
+                            dv6 or rv6["stdout"][-120:].decode()))
+        out_fq = os.path.join(wd6, "out.fastq")
+        rx6 = cli.run(["corpus", "extract", arc6_p, fq_p, out_fq, "--threads", "1"],
+                      timeout=60)
+        vx6, dx6 = common.classify(rx6)
+        if vx6 != "ok" or not os.path.exists(out_fq) or common.read_file(out_fq) != fq_bytes:
+            serious.append(("bfq_extract", "silent_corruption", dx6 or "extracted FASTQ mismatch"))
+        meta6 = _ontc_header_meta(arc6)
+        if meta6 is None:
+            serious.append(("bfq_meta", "wrong_roundtrip", "cannot parse ONTC header/metadata"))
+        else:
+            lay6 = _ontc_layout(meta6["mraw"], meta6["version"])
+            m6 = next((mm for mm in lay6["members"]
+                       if mm["kind"] == 6 and mm["outer_recipe"] == 4), None)
+            if m6 is None:
+                serious.append(("bfq_member", "spec_mismatch", "no kind=6 recipe=4 member"))
+            else:
+                for val in (100000, 0x7FFFFFFF, 0xFFFFFFFF):
+                    mm = bytearray(meta6["mraw"])
+                    struct.pack_into("<I", mm, m6["rlen_pos"], val)
+                    check_oob(f"k6_rlen_{val}", _ontc_rebuild(arc6, meta6, bytes(mm)), fq_p)
+                check_oob("k6_trunc_rlen",
+                          _ontc_rebuild(arc6, meta6, meta6["mraw"][:m6["rlen_pos"]]), fq_p)
+                fr6 = m6["rstart"]
+                for label, off, fmt, val in (("bfq_rawlen", 16, "<Q", 1 << 60),
+                                             ("bfq_order", 24, "<I", 0xFFFFFFFF)):
+                    mm = bytearray(meta6["mraw"])
+                    struct.pack_into(fmt, mm, fr6 + off, val)
+                    check_oob(label, _ontc_rebuild(arc6, meta6, bytes(mm)), fq_p, open_fail=False)
+
     for step, verdict, detail in serious:
         sink.add("platform", name, step, verdict, detail)
     detail = (f"archive={len(arc)}B recipe={cram_m['rlen'] if cram_m else 0}B "
               f"corrupt={counts.get('corrupt', 0)} clean_fail={counts.get('clean_fail', 0)} "
-              f"accepted_valid={counts.get('accepted_valid', 0)} crafted={recipe_cases}")
+              f"accepted_valid={counts.get('accepted_valid', 0)} crafted={recipe_cases} "
+              f"oob={counts.get('oob', 0)}")
     sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
     return dict(feature=name, status="pass" if not serious else "fail",
                 counts=counts, detail=detail,

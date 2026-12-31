@@ -73,6 +73,9 @@ fn parse_exc(d: [u8], pos_in: u64) -> (Vec<FieldExc>, u64) fails { ontzip.corpus
     }
     let n = ontzip.corpus.util.rd_u32(d, pos).to_u64()
     pos += 4
+    if n > (d.len() - pos) / 8 {
+        fail .Invalid { reason: "bam-fastq recipe exception" }
+    }
     let xs = Vec.with_capacity<FieldExc>(n)
     for _ in 0..n {
         if pos + 8 > d.len() {
@@ -165,6 +168,9 @@ pub fn parse_recipe(d: [u8]) -> Recipe fails { ontzip.corpus.archive.CorpusError
     }
     let ne = ontzip.corpus.util.rd_u32(d, pos).to_u64()
     pos += 4
+    if ne > (d.len() - pos) / 8 {
+        fail .Invalid { reason: "bam-fastq recipe extras" }
+    }
     let extras = Vec.with_capacity<ExtraRec>(ne)
     for _ in 0..ne {
         if pos + 8 > d.len() {
@@ -520,7 +526,8 @@ pub fn reconstruct(bam: [u8], recipe_bytes: [u8]) -> std.bytes.Bytes needs { ont
     let r = parse_recipe(recipe_bytes)?
     let hdr_end = bam_header_end(bam)?
     let n = bam.len()
-    let out = std.bytes.Bytes.with_capacity(r.fastq_raw_len + 4096)
+    let init_cap = if r.fastq_raw_len > (1 << 20) { 1 << 20 } else { r.fastq_raw_len + 4096 }
+    let out = std.bytes.Bytes.with_capacity(init_cap)
     let st = ReconState { hdr_i: 0, seq_i: 0, plus_i: 0, qual_i: 0, extra_i: 0 }
     if (r.flags & FLAG_IMPLICIT) != 0 {
         let pos = hdr_end

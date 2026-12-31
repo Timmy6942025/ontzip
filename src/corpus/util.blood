@@ -101,10 +101,13 @@ pub fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoEr
 }
 
 pub fn read_exact_at(fd: std.os.Fd, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out = std.bytes.Bytes.with_capacity(len)
+    let cap = if len < (1 << 20) { len } else { 1 << 20 }
+    let out = std.bytes.Bytes.with_capacity(cap)
     let got: u64 = 0
     while got < len {
-        let n = std.sys.Fs.read_at(fd, at + got, len - got, mut out)?
+        let want = len - got
+        let chunk = if want > (1 << 20) { 1 << 20 } else { want }
+        let n = std.sys.Fs.read_at(fd, at + got, chunk, mut out)?
         if n == 0 {
             break
         }

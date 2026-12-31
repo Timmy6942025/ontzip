@@ -122,12 +122,18 @@ pub fn GzipRecon.new(recipe: Vec<u8>, to_stdout: bool, out_fd: std.os.Fd) -> Gzi
     }
     let level = rv[0]
     let hl = ontzip.corpus.util.rd_u16(rv, 1).to_u64()
+    let tpos = 3 + hl
+    if tpos + 4 > rv.len() {
+        fail .Invalid { reason: "gzip recipe truncated" }
+    }
     let header = Vec.with_capacity<u8>(hl)
     for i in 0..hl {
         header.push(rv[3 + i])
     }
-    let tpos = 3 + hl
     let tl = ontzip.corpus.util.rd_u32(rv, tpos).to_u64()
+    if tl > rv.len() - (tpos + 4) {
+        fail .Invalid { reason: "gzip recipe truncated" }
+    }
     let trailer = Vec.with_capacity<u8>(tl)
     for i in 0..tl {
         trailer.push(rv[tpos + 4 + i])
@@ -286,6 +292,9 @@ fn bgzf_process_block(mut g: BgzfRecon, out_fd: std.os.Fd) -> () needs { std.sys
     let comp_len = ontzip.corpus.util.rd_u32(rv, g.pos + 4).to_u64()
     let comp_id = rv[g.pos + 8]
     let level = rv[g.pos + 9]
+    if raw_len > 65536 || comp_len > 65510 {
+        fail .Invalid { reason: "bad bgzf recipe block" }
+    }
     g.pos += 12
     let exc_off = g.pos
     if comp_id == ontzip.corpus.recipe.COMP_EXC {
@@ -339,6 +348,9 @@ pub fn BgzfRecon.feed(mut g: BgzfRecon, data: [u8], out_fd: std.os.Fd) -> () nee
             fail .Invalid { reason: "bgzf recipe truncated" }
         }
         let raw_len = ontzip.corpus.util.rd_u32(rv, g.pos).to_u64()
+        if raw_len > 65536 {
+            fail .Invalid { reason: "bad bgzf recipe block" }
+        }
         if g.pending.len() < raw_len {
             break
         }
@@ -380,6 +392,8 @@ pub struct FastaRecon {
     pub contig_idx: u32
     pub trailing_off: u64
     pub trailing_len: u64
+    pub total_seq: u64
+    pub total_orig: u64
     pub seq_pos: u64
     pub line_pos: u64
     pub outbuf: std.bytes.Bytes
@@ -398,6 +412,8 @@ pub fn FastaRecon.new(recipe: Vec<u8>, to_stdout: bool) -> FastaRecon needs { on
     let n_contigs = ontzip.corpus.util.rd_u32(rv, 0)
     let contigs = Vec.new<FastaContigRec>()
     let pos: u64 = 4
+    let total_seq: u64 = 0
+    let total_orig: u64 = 0
     for _ in 0..n_contigs.to_u64() {
         if pos + 2 > rv.len() {
             fail .Invalid { reason: "fasta recipe truncated" }
@@ -412,9 +428,21 @@ pub fn FastaRecon.new(recipe: Vec<u8>, to_stdout: bool) -> FastaRecon needs { on
         let width = ontzip.corpus.util.rd_u16(rv, pos).to_u64()
         let seq_len = ontzip.corpus.util.rd_u64(rv, pos + 2)
         pos += 10
-        if width == 0 || seq_len == 0 {
+        if width == 0 || seq_len == 0 || seq_len > 1_099_511_627_776 {
             fail .Invalid { reason: "bad fasta contig" }
         }
+        let full = seq_len / width
+        let rem = seq_len % width
+        let clines = full * (width + 1) + if rem > 0 { rem + 1 } else { 0 }
+        let csize = clines + hl
+        if total_seq > std.u64.MAX - seq_len {
+            fail .Invalid { reason: "fasta recipe too large" }
+        }
+        if total_orig > std.u64.MAX - csize {
+            fail .Invalid { reason: "fasta recipe too large" }
+        }
+        total_seq += seq_len
+        total_orig += csize
         contigs.push(FastaContigRec { header_off: hoff, header_len: hl, width: width, seq_len: seq_len })
     }
     if pos + 4 > rv.len() {
@@ -425,6 +453,10 @@ pub fn FastaRecon.new(recipe: Vec<u8>, to_stdout: bool) -> FastaRecon needs { on
     if pos + tl > rv.len() {
         fail .Invalid { reason: "fasta recipe trailing truncated" }
     }
+    if total_orig > std.u64.MAX - tl {
+        fail .Invalid { reason: "fasta recipe too large" }
+    }
+    total_orig += tl
     FastaRecon {
         recipe: recipe.clone(),
         contigs: contigs,
@@ -432,6 +464,8 @@ pub fn FastaRecon.new(recipe: Vec<u8>, to_stdout: bool) -> FastaRecon needs { on
         contig_idx: 0,
         trailing_off: pos,
         trailing_len: tl,
+        total_seq: total_seq,
+        total_orig: total_orig,
         seq_pos: 0,
         line_pos: 0,
         outbuf: std.bytes.Bytes.with_capacity(1 << 20),
@@ -780,6 +814,9 @@ fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ont
 
 fn extract_bam_fastq(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let r = ontzip.corpus.fastq_bam.parse_recipe(m.recipe)?
+    if r.fastq_raw_len != m.raw_size || r.fastq_raw_len != m.logical_size {
+        fail .Invalid { reason: "bam-fastq: raw length mismatch" }
+    }
     let bmi = r.ref_member.to_u64()
     if bmi >= a.n_members.to_u64() || bmi == mi.to_u64() {
         fail .Invalid { reason: "bam-fastq: bad reference member index" }
@@ -871,6 +908,9 @@ pub fn extract_member(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, 
             recon.finish(out_fd, m)?
         } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_FASTA {
             let recon = FastaRecon.new(m.recipe, to_stdout)?
+            if recon.total_seq != m.logical_size || recon.total_orig != m.raw_size {
+                fail .Invalid { reason: "fasta recipe size mismatch: ${m.path}" }
+            }
             for cid in m.chunk_ids {
                 chunk_buf.clear()
                 load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
@@ -1061,10 +1101,16 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
         let comp_len = ontzip.corpus.util.rd_u32(rv, pos + 4).to_u64()
         let comp_id = rv[pos + 8]
         let level = rv[pos + 9]
+        if raw_len > 65536 || comp_len > 65510 {
+            fail .Invalid { reason: "bad bgzf recipe block" }
+        }
         pos += 12
         let exc_off = pos
         if comp_id == ontzip.corpus.recipe.COMP_EXC {
             pos += comp_len
+            if pos > rv.len() {
+                fail .Invalid { reason: "bgzf exception truncated" }
+            }
         }
         let block_size = comp_len + 26
         if block_off + block_size <= start {
@@ -1151,6 +1197,9 @@ pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, o
     }
     if m.outer_recipe == ontzip.corpus.recipe.RECIPE_FASTA {
         let recon = FastaRecon.new(m.recipe, to_stdout)?
+        if recon.total_seq != m.logical_size || recon.total_orig != m.raw_size {
+            fail .Invalid { reason: "fasta recipe size mismatch: ${m.path}" }
+        }
         let rv = recon.recipe.view_of()
         let foff: u64 = 0
         let seq_base: u64 = 0
@@ -1239,6 +1288,9 @@ pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, o
         fail .Invalid { reason: "short bgzf recipe" }
     }
     let tlen = ontzip.corpus.util.rd_u16(rv, 0).to_u64()
+    if tlen != 16 || rv.len() < 2 + tlen + 4 {
+        fail .Invalid { reason: "bad bgzf template" }
+    }
     let template = Vec.with_capacity<u8>(tlen)
     for i in 0..tlen {
         template.push(rv[2 + i])
@@ -1260,10 +1312,16 @@ pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, o
         let comp_len = ontzip.corpus.util.rd_u32(rv, pos + 4).to_u64()
         let comp_id = rv[pos + 8]
         let level = rv[pos + 9]
+        if raw_len > 65536 || comp_len > 65510 {
+            fail .Invalid { reason: "bad bgzf recipe block" }
+        }
         pos += 12
         let exc_off = pos
         if comp_id == ontzip.corpus.recipe.COMP_EXC {
             pos += comp_len
+            if pos > rv.len() {
+                fail .Invalid { reason: "bgzf exception truncated" }
+            }
         }
         let block_size = comp_len + 26
         if block_off + block_size <= start {

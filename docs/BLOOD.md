@@ -11,6 +11,8 @@ below comes from a command run on 2026-12-30 in a clean worktree at `ec03fac`; t
 (2026-12-29, including its v0.0.25 Wave 1 measurements) is retained below as a labelled
 historical appendix.
 
+Current build note (Wave 8F, 2026-12-31, base main `8090544`): `build/ontzip` **11,400,195 B** sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`, `build/ontzip-linux` **11,768,160 B** sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **292/292**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current), red-team suites fresh on `efd16408…` with `serious_total=0` (platform 32/32 with ONTC v1/v2 metadata OOB cases, `oob=74` all clean fail; D26 fixed). The v0.0.28 measurements below were taken on the Blood v0.0.28 upgrade build on base `ec03fac` and remain as the historical toolchain comparison.
+
 ## 1. Verdict
 
 - **The v0.0.28 upgrade is clean for ONTZ: no Blood source changes were needed.** `blood pkg

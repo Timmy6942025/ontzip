@@ -1743,26 +1743,42 @@ pub struct Archive {
     pub chunk_off: Vec<u32>
 }
 
-fn take_u16(d: [u8], pos: u64) -> (u16, u64) {
+fn meta_need(d: [u8], pos: u64, n: u64, what: str) -> () fails { CorpusError } {
+    if pos > d.len() {
+        fail .Invalid { reason: "metadata truncated: ${what}" }
+    }
+    if n > d.len() - pos {
+        fail .Invalid { reason: "metadata truncated: ${what}" }
+    }
+}
+
+fn take_u16(d: [u8], pos: u64) -> (u16, u64) fails { CorpusError } {
+    meta_need(d, pos, 2, "u16")?
     (ontzip.corpus.util.rd_u16(d, pos), pos + 2)
 }
 
-fn take_u32(d: [u8], pos: u64) -> (u32, u64) {
+fn take_u32(d: [u8], pos: u64) -> (u32, u64) fails { CorpusError } {
+    meta_need(d, pos, 4, "u32")?
     (ontzip.corpus.util.rd_u32(d, pos), pos + 4)
 }
 
-fn take_u64(d: [u8], pos: u64) -> (u64, u64) {
+fn take_u64(d: [u8], pos: u64) -> (u64, u64) fails { CorpusError } {
+    meta_need(d, pos, 8, "u64")?
     (ontzip.corpus.util.rd_u64(d, pos), pos + 8)
 }
 
-fn take_str(d: [u8], pos: u64) -> (str, u64) {
-    let (n, p) = take_u16(d, pos)
+fn take_str(d: [u8], pos: u64) -> (str, u64) fails { CorpusError } {
+    let (n, p) = take_u16(d, pos)?
     let nn = n.to_u64()
-    let s = std.text.from_utf8_slice(d[p..p + nn]) ?? ""
+    meta_need(d, p, nn, "string")?
+    let s = std.text.from_utf8_slice(d[p..p + nn]) catch {
+        std.Malformed { .. } => fail .Invalid { reason: "metadata string is not utf8" },
+    }
     (s, p + nn)
 }
 
-fn take_hash32(d: [u8], pos: u64) -> ([u8; 32], u64) {
+fn take_hash32(d: [u8], pos: u64) -> ([u8; 32], u64) fails { CorpusError } {
+    meta_need(d, pos, 32, "hash")?
     let h: [u8; 32] = [0; 32]
     for i in 0..32 {
         h[i] = d[pos + i]
@@ -1775,8 +1791,8 @@ fn take_varint(d: [u8], pos_in: u64) -> (u64, u64) fails { CorpusError } {
     let v: u64 = 0
     let shift: u64 = 0
     loop {
-        if pos >= d.len() || shift > 63 {
-            fail .Invalid { reason: "metadata truncated" }
+        if pos >= d.len() || shift > 28 {
+            fail .Invalid { reason: "metadata varint truncated" }
         }
         let b = d[pos]
         pos += 1
@@ -1821,6 +1837,15 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
     if meta_raw_len > 1_073_741_824 {
         fail .Invalid { reason: "metadata too large" }
     }
+    if meta_off < HEADER_LEN {
+        fail .Invalid { reason: "bad metadata offset" }
+    }
+    if meta_comp_len > meta_raw_len * 2 + 1_048_576 {
+        fail .Invalid { reason: "metadata too large" }
+    }
+    if meta_off > std.u64.MAX - meta_comp_len {
+        fail .Invalid { reason: "bad metadata offset" }
+    }
     let mcomp = ontzip.corpus.util.read_exact_at(fd, meta_off, meta_comp_len)?
     if mcomp.len() != meta_comp_len {
         fail .Invalid { reason: "short metadata" }
@@ -1844,45 +1869,56 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
     }
     let d = mraw.view_of()
     let pos: u64 = 0
-    let (nm, p1) = take_u32(d, pos)
-    let (nr, p2) = take_u32(d, p1)
-    let (nc, p3) = take_u32(d, p2)
-    let (nb, p4) = take_u32(d, p3)
+    let (nm, p1) = take_u32(d, pos)?
+    let (nr, p2) = take_u32(d, p1)?
+    let (nc, p3) = take_u32(d, p2)?
+    let (nb, p4) = take_u32(d, p3)?
     pos = p4
     if nm != n_members || nr != n_refs || nc != n_chunks || nb != n_blocks {
         fail .Invalid { reason: "metadata counts mismatch" }
     }
     let members = Vec.new<Member>()
     for _ in 0..nm.to_u64() {
-        let (path, p) = take_str(d, pos)
+        let (path, p) = take_str(d, pos)?
         pos = p
+        meta_need(d, pos, 4, "member header")?
         let kind = d[pos]
         let content_codec = d[pos + 1]
         let outer_recipe = d[pos + 2]
         let flags = d[pos + 3]
         pos += 4
-        let (raw_size, p1) = take_u64(d, pos)
-        let (content_size, p2) = take_u64(d, p1)
-        let (logical_size, p3) = take_u64(d, p2)
+        let (raw_size, p1) = take_u64(d, pos)?
+        let (content_size, p2) = take_u64(d, p1)?
+        let (logical_size, p3) = take_u64(d, p2)?
         pos = p3
-        let (sha256, p4) = take_hash32(d, pos)
-        let (chunk_sha256, p5) = take_hash32(d, p4)
-        let (logical_sha256, p6) = take_hash32(d, p5)
+        let (sha256, p4) = take_hash32(d, pos)?
+        let (chunk_sha256, p5) = take_hash32(d, p4)?
+        let (logical_sha256, p6) = take_hash32(d, p5)?
         pos = p6
-        let (nch, p7) = take_u32(d, pos)
+        let (nch, p7) = take_u32(d, pos)?
         pos = p7
-        let ids = Vec.with_capacity<u32>(nch.to_u64())
+        let ids = Vec.new<u32>()
         if version == VERSION_1 {
+            meta_need(d, pos, nch.to_u64() * 4, "chunk ids")?
+            ids = Vec.with_capacity<u32>(nch.to_u64())
             for _ in 0..nch.to_u64() {
-                let (cid, p8) = take_u32(d, pos)
+                let (cid, p8) = take_u32(d, pos)?
+                if cid >= nc {
+                    fail .Invalid { reason: "member chunk id out of range" }
+                }
                 pos = p8
                 ids.push(cid)
             }
         } else {
+            meta_need(d, pos, nch.to_u64(), "chunk ids")?
+            ids = Vec.with_capacity<u32>(nch.to_u64())
             let prev: i64 = 0
             for _ in 0..nch.to_u64() {
                 let (v, p8) = take_varint(d, pos)?
                 pos = p8
+                if v > 8_589_934_590 {
+                    fail .Invalid { reason: "chunk id out of range" }
+                }
                 let cid = prev + unzigzag(v)
                 if cid < 0 || cid >= n_chunks.to_i64() {
                     fail .Invalid { reason: "chunk id out of range" }
@@ -1891,22 +1927,24 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
                 prev = cid
             }
         }
-        let (rlen, p9) = take_u32(d, pos)
+        let (rlen, p9) = take_u32(d, pos)?
         pos = p9
+        meta_need(d, pos, rlen.to_u64(), "recipe")?
         let recipe = Vec.with_capacity<u8>(rlen.to_u64())
         for j in 0..rlen.to_u64() {
             recipe.push(d[pos + j])
         }
         pos += rlen.to_u64()
-        let (codec_name, p10) = take_str(d, pos)
+        let (codec_name, p10) = take_str(d, pos)?
         pos = p10
-        let (ref_name, p11) = take_str(d, pos)
+        let (ref_name, p11) = take_str(d, pos)?
         pos = p11
-        let (nnc, p12) = take_u16(d, pos)
+        let (nnc, p12) = take_u16(d, pos)?
         pos = p12
+        meta_need(d, pos, nnc.to_u64() * 2, "needed contigs")?
         let needed = Vec.with_capacity<str>(nnc.to_u64())
         for _ in 0..nnc.to_u64() {
-            let (cn, p13) = take_str(d, pos)
+            let (cn, p13) = take_str(d, pos)?
             pos = p13
             needed.push(cn)
         }
@@ -1931,12 +1969,16 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
     }
     let refs = Vec.new<RefEntry>()
     for _ in 0..nr.to_u64() {
-        let (name, p) = take_str(d, pos)
+        let (name, p) = take_str(d, pos)?
         pos = p
-        let (sha256, p1) = take_hash32(d, pos)
-        let (size, p2) = take_u64(d, p1)
-        let (member_index, p3) = take_u32(d, p2)
-        let (ncont, p4) = take_u32(d, p3)
+        let (sha256, p1) = take_hash32(d, pos)?
+        let (size, p2) = take_u64(d, p1)?
+        let (member_index, p3) = take_u32(d, p2)?
+        if member_index >= nm {
+            fail .Invalid { reason: "ref member index out of range" }
+        }
+        let ref_raw_size = members[member_index.to_u64()].raw_size
+        let (ncont, p4) = take_u32(d, p3)?
         pos = p4
         let cnames = Vec.new<str>()
         let clens = Vec.new<u64>()
@@ -1944,13 +1986,19 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
         let coffs = Vec.new<u64>()
         let cflens = Vec.new<u64>()
         for _ in 0..ncont.to_u64() {
-            let (cn, p5) = take_str(d, pos)
+            let (cn, p5) = take_str(d, pos)?
             pos = p5
-            let (cl, p6) = take_u64(d, pos)
-            let (ch, p7) = take_hash32(d, p6)
-            let (co, p8) = take_u64(d, p7)
-            let (cfl, p9) = take_u64(d, p8)
+            let (cl, p6) = take_u64(d, pos)?
+            let (ch, p7) = take_hash32(d, p6)?
+            let (co, p8) = take_u64(d, p7)?
+            let (cfl, p9) = take_u64(d, p8)?
             pos = p9
+            if co > ref_raw_size {
+                fail .Invalid { reason: "ref contig range out of bounds" }
+            }
+            if cfl > ref_raw_size - co {
+                fail .Invalid { reason: "ref contig range out of bounds" }
+            }
             cnames.push(cn)
             clens.push(cl)
             chashes.push(ch)
@@ -1969,68 +2017,99 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
             contig_len: cflens,
         })
     }
-    let chunk_table = Vec.new<u8>()
-    let chunk_lens = Vec.new<u32>()
+    let ct_off = pos
     if version == VERSION_1 {
         let ct_len = n_chunks.to_u64() * CHUNK_ENTRY
-        if pos + ct_len > d.len() {
+        if ct_len > d.len() - pos {
             fail .Invalid { reason: "chunk table truncated" }
-        }
-        chunk_table = Vec.with_capacity<u8>(ct_len)
-        for j in 0..ct_len {
-            chunk_table.push(d[pos + j])
         }
         pos += ct_len
     } else {
         let ct_len = n_chunks.to_u64() * 4
-        if pos + ct_len > d.len() {
+        if ct_len > d.len() - pos {
             fail .Invalid { reason: "chunk table truncated" }
-        }
-        chunk_lens = Vec.with_capacity<u32>(n_chunks.to_u64())
-        for j in 0..n_chunks.to_u64() {
-            chunk_lens.push(ontzip.corpus.util.rd_u32(d, pos + j * 4))
         }
         pos += ct_len
     }
     let bt_len = n_blocks.to_u64() * BLOCK_ENTRY
-    if pos + bt_len > d.len() {
+    if bt_len > d.len() - pos {
         fail .Invalid { reason: "block table truncated" }
     }
-    let block_table = Vec.with_capacity<u8>(bt_len)
-    for j in 0..bt_len {
-        block_table.push(d[pos + j])
-    }
+    let bt_off = pos
     pos += bt_len
     if pos != d.len() {
         fail .Invalid { reason: "metadata trailing bytes" }
     }
-    let bt = block_table.view_of()
+    let max_block = block_size.to_u64() + max_chunk.to_u64() + 65536
     for bi in 0..n_blocks.to_u64() {
-        let boff = ontzip.corpus.util.rd_u64(bt, bi * BLOCK_ENTRY)
-        let clen = ontzip.corpus.util.rd_u32(bt, bi * BLOCK_ENTRY + 8).to_u64()
-        let rlen = ontzip.corpus.util.rd_u32(bt, bi * BLOCK_ENTRY + 12).to_u64()
-        let bcodec = bt[bi * BLOCK_ENTRY + 16]
-        if rlen == 0 || rlen > MAX_BLOCK_RAW || clen > rlen || boff < HEADER_LEN || boff + clen > meta_off {
-            fail .Invalid { reason: "bad block table" }
+        let boff = bt_off + bi * BLOCK_ENTRY
+        let data_off_b = ontzip.corpus.util.rd_u64(d, boff)
+        let comp_len = ontzip.corpus.util.rd_u32(d, boff + 8).to_u64()
+        let raw_len = ontzip.corpus.util.rd_u32(d, boff + 12).to_u64()
+        let codec = d[boff + 16]
+        if codec > BLOCK_LZMA || raw_len == 0 || comp_len > raw_len || raw_len > MAX_BLOCK_RAW || raw_len > max_block {
+            fail .Invalid { reason: "bad block table entry" }
         }
-        if bcodec != BLOCK_RAW && bcodec != BLOCK_ZSTD && bcodec != BLOCK_LZMA {
-            fail .Invalid { reason: "unknown block codec" }
+        if data_off_b < HEADER_LEN || data_off_b > meta_off {
+            fail .Invalid { reason: "bad block table entry" }
+        }
+        if comp_len > meta_off - data_off_b {
+            fail .Invalid { reason: "bad block table entry" }
         }
     }
+    let chunk_table = Vec.new<u8>()
+    let chunk_lens = Vec.new<u32>()
     let chunk_block = Vec.new<u32>()
     let chunk_off = Vec.new<u32>()
-    if version == VERSION_2 {
+    if version == VERSION_1 {
+        let ct_len = n_chunks.to_u64() * CHUNK_ENTRY
+        chunk_table = Vec.with_capacity<u8>(ct_len)
+        for j in 0..ct_len {
+            chunk_table.push(d[ct_off + j])
+        }
+        for cid in 0..n_chunks.to_u64() {
+            let coff = ct_off + cid * CHUNK_ENTRY
+            let raw_len = ontzip.corpus.util.rd_u32(d, coff + 16).to_u64()
+            let block_id = ontzip.corpus.util.rd_u32(d, coff + 20).to_u64()
+            let in_block = ontzip.corpus.util.rd_u32(d, coff + 24).to_u64()
+            if block_id >= n_blocks.to_u64() {
+                fail .Invalid { reason: "chunk block id out of range" }
+            }
+            let boff = bt_off + block_id * BLOCK_ENTRY
+            let block_raw = ontzip.corpus.util.rd_u32(d, boff + 12).to_u64()
+            if in_block > block_raw {
+                fail .Invalid { reason: "chunk out of block" }
+            }
+            if raw_len > block_raw - in_block {
+                fail .Invalid { reason: "chunk out of block" }
+            }
+        }
+        for mi in 0..members.len() {
+            let m = members[mi]
+            let sum: u64 = 0
+            for cid in m.chunk_ids {
+                sum += ontzip.corpus.util.rd_u32(d, ct_off + cid.to_u64() * CHUNK_ENTRY + 16).to_u64()
+            }
+            if sum != m.content_size {
+                fail .Invalid { reason: "member content size mismatch" }
+            }
+        }
+    } else {
+        chunk_lens = Vec.with_capacity<u32>(n_chunks.to_u64())
+        for j in 0..n_chunks.to_u64() {
+            chunk_lens.push(ontzip.corpus.util.rd_u32(d, ct_off + j * 4))
+        }
         chunk_block = Vec.with_capacity<u32>(n_chunks.to_u64())
         chunk_off = Vec.with_capacity<u32>(n_chunks.to_u64())
         let mut_bi: u64 = 0
         let mut_off: u64 = 0
-        let mut_braw: u64 = if n_blocks > 0 { ontzip.corpus.util.rd_u32(bt, 12).to_u64() } else { 0 }
+        let mut_braw: u64 = if n_blocks > 0 { ontzip.corpus.util.rd_u32(d, bt_off + 12).to_u64() } else { 0 }
         for cid in 0..n_chunks.to_u64() {
             while mut_bi < n_blocks.to_u64() && mut_off >= mut_braw {
                 mut_bi += 1
                 mut_off = 0
                 if mut_bi < n_blocks.to_u64() {
-                    mut_braw = ontzip.corpus.util.rd_u32(bt, mut_bi * BLOCK_ENTRY + 12).to_u64()
+                    mut_braw = ontzip.corpus.util.rd_u32(d, bt_off + mut_bi * BLOCK_ENTRY + 12).to_u64()
                 }
             }
             if mut_bi >= n_blocks.to_u64() {
@@ -2051,6 +2130,20 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
         } else if mut_bi + 1 != n_blocks.to_u64() || mut_off != mut_braw {
             fail .Invalid { reason: "chunk table does not match block table" }
         }
+        for mi in 0..members.len() {
+            let m = members[mi]
+            let sum: u64 = 0
+            for cid in m.chunk_ids {
+                sum += chunk_lens[cid.to_u64()].to_u64()
+            }
+            if sum != m.content_size {
+                fail .Invalid { reason: "member content size mismatch" }
+            }
+        }
+    }
+    let block_table = Vec.with_capacity<u8>(bt_len)
+    for j in 0..bt_len {
+        block_table.push(d[bt_off + j])
     }
     Archive {
         version: version,

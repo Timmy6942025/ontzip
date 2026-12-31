@@ -80,6 +80,291 @@ priv fn make_fastq_nn(records: u64) -> std.bytes.Bytes {
     out
 }
 
+struct OntcWalk {
+    nm: u32
+    nr: u32
+    nc: u32
+    nb: u32
+    path_len_pos: Vec<u64>
+    kind: Vec<u8>
+    nch_pos: Vec<u64>
+    rlen_pos: Vec<u64>
+    rlen: Vec<u64>
+    rstart: Vec<u64>
+    codec_len_pos: Vec<u64>
+    ref_len_pos: Vec<u64>
+    nnc_pos: Vec<u64>
+    nc_str_pos: Vec<u64>
+    ref_name_len_pos: Vec<u64>
+    ref_ncont_pos: Vec<u64>
+    ref_contig_name_len_pos: Vec<u64>
+    ct_off: u64
+    bt_off: u64
+}
+
+priv fn copy_u8(d: [u8]) -> Vec<u8> {
+    let v = Vec.with_capacity<u8>(d.len())
+    for i in 0..d.len() {
+        v.push(d[i])
+    }
+    v
+}
+
+priv fn ontc_meta_raw(orig: [u8]) -> Vec<u8> needs { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let version = orig[4]
+    let meta_codec = if version >= 2 { orig[6] } else { 0 }
+    let meta_off = ontzip.corpus.util.rd_u64(orig, 40)
+    let comp_len = ontzip.corpus.util.rd_u64(orig, 48)
+    let raw_len = ontzip.corpus.util.rd_u64(orig, 56)
+    let comp = Vec.with_capacity<u8>(comp_len)
+    for i in 0..comp_len {
+        comp.push(orig[meta_off + i])
+    }
+    let raw = Vec.filled<u8>(raw_len, 0)
+    if meta_codec == 1 {
+        let n = ontzip.corpus.ffi.lzma_block_decompress(comp.view_of(), mut raw)
+        assert n >= 0 && n.to_u64() == raw_len
+    } else {
+        let n = ontzip.bam.zstd.decompress_into(comp.view_of(), mut raw)
+        assert n >= 0 && n.to_u64() == raw_len
+    }
+    raw
+}
+
+priv fn ontc_walk(d: [u8], version: u8) -> OntcWalk {
+    let nm = ontzip.corpus.util.rd_u32(d, 0)
+    let nr = ontzip.corpus.util.rd_u32(d, 4)
+    let nc = ontzip.corpus.util.rd_u32(d, 8)
+    let nb = ontzip.corpus.util.rd_u32(d, 12)
+    let path_len_pos = Vec.new<u64>()
+    let kind = Vec.new<u8>()
+    let nch_pos = Vec.new<u64>()
+    let rlen_pos = Vec.new<u64>()
+    let rlen = Vec.new<u64>()
+    let rstart = Vec.new<u64>()
+    let codec_len_pos = Vec.new<u64>()
+    let ref_len_pos = Vec.new<u64>()
+    let nnc_pos = Vec.new<u64>()
+    let nc_str_pos = Vec.new<u64>()
+    let ref_name_len_pos = Vec.new<u64>()
+    let ref_ncont_pos = Vec.new<u64>()
+    let ref_contig_name_len_pos = Vec.new<u64>()
+    let pos: u64 = 16
+    for _ in 0..nm.to_u64() {
+        path_len_pos.push(pos)
+        let slen = ontzip.corpus.util.rd_u16(d, pos).to_u64()
+        pos += 2 + slen
+        kind.push(d[pos])
+        pos += 4 + 24 + 96
+        nch_pos.push(pos)
+        let nch = ontzip.corpus.util.rd_u32(d, pos).to_u64()
+        pos += 4
+        if version == 1 {
+            pos += 4 * nch
+        } else {
+            for _ in 0..nch {
+                loop {
+                    let b = d[pos]
+                    pos += 1
+                    if (b & 0x80) == 0 {
+                        break
+                    }
+                }
+            }
+        }
+        rlen_pos.push(pos)
+        let rl = ontzip.corpus.util.rd_u32(d, pos).to_u64()
+        rlen.push(rl)
+        pos += 4
+        rstart.push(pos)
+        pos += rl
+        codec_len_pos.push(pos)
+        let clen = ontzip.corpus.util.rd_u16(d, pos).to_u64()
+        pos += 2 + clen
+        ref_len_pos.push(pos)
+        let rnlen = ontzip.corpus.util.rd_u16(d, pos).to_u64()
+        pos += 2 + rnlen
+        nnc_pos.push(pos)
+        let nnc = ontzip.corpus.util.rd_u16(d, pos).to_u64()
+        pos += 2
+        for _ in 0..nnc {
+            nc_str_pos.push(pos)
+            let nl = ontzip.corpus.util.rd_u16(d, pos).to_u64()
+            pos += 2 + nl
+        }
+    }
+    for _ in 0..nr.to_u64() {
+        ref_name_len_pos.push(pos)
+        let slen = ontzip.corpus.util.rd_u16(d, pos).to_u64()
+        pos += 2 + slen
+        pos += 32 + 8 + 4
+        ref_ncont_pos.push(pos)
+        let ncont = ontzip.corpus.util.rd_u32(d, pos).to_u64()
+        pos += 4
+        for _ in 0..ncont {
+            ref_contig_name_len_pos.push(pos)
+            let nl = ontzip.corpus.util.rd_u16(d, pos).to_u64()
+            pos += 2 + nl + 8 + 32 + 8 + 8
+        }
+    }
+    let ct_off = pos
+    let bt_off = if version == 1 { pos + nc.to_u64() * 32 } else { pos + nc.to_u64() * 4 }
+    OntcWalk {
+        nm: nm,
+        nr: nr,
+        nc: nc,
+        nb: nb,
+        path_len_pos: path_len_pos,
+        kind: kind,
+        nch_pos: nch_pos,
+        rlen_pos: rlen_pos,
+        rlen: rlen,
+        rstart: rstart,
+        codec_len_pos: codec_len_pos,
+        ref_len_pos: ref_len_pos,
+        nnc_pos: nnc_pos,
+        nc_str_pos: nc_str_pos,
+        ref_name_len_pos: ref_name_len_pos,
+        ref_ncont_pos: ref_ncont_pos,
+        ref_contig_name_len_pos: ref_contig_name_len_pos,
+        ct_off: ct_off,
+        bt_off: bt_off,
+    }
+}
+
+priv fn ontc_rebuild_hdr(orig: [u8], new_mraw: [u8], set_counts: bool, nm: u32, nr: u32, nc: u32, nb: u32) -> Vec<u8> needs { ontzip.bam.zstd.ZstdC } {
+    let meta_off = ontzip.corpus.util.rd_u64(orig, 40)
+    let cap = ontzip.bam.zstd.bound(new_mraw.len()) + 64
+    let comp = Vec.filled<u8>(cap, 0)
+    let cn = ontzip.bam.zstd.compress_into(new_mraw, mut comp, 19)
+    assert cn > 0
+    let cl = cn.to_u64()
+    let out = std.bytes.Bytes.with_capacity(meta_off + cl)
+    out.push_bytes(orig[0..meta_off])
+    out.push_bytes(comp.view_of()[0..cl])
+    let h = out.slice_mut(0, 96)
+    h[6] = 0
+    if set_counts {
+        ontzip.corpus.util.wr_u32(mut h, 20, nm)
+        ontzip.corpus.util.wr_u32(mut h, 24, nr)
+        ontzip.corpus.util.wr_u32(mut h, 28, nc)
+        ontzip.corpus.util.wr_u32(mut h, 32, nb)
+    }
+    ontzip.corpus.util.wr_u64(mut h, 48, cl)
+    ontzip.corpus.util.wr_u64(mut h, 56, new_mraw.len())
+    let hcrc = ontzip.checksum.crc32c(h[0..80])
+    ontzip.corpus.util.wr_u32(mut h, 80, hcrc)
+    ontzip.corpus.util.wr_u32(mut h, 84, ontzip.checksum.crc32c(new_mraw))
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn ontc_open_invalid(dir: str, name: str, data: [u8]) -> bool needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let p = std.path.join(dir, name)
+    if !write_file(p, data) {
+        return false
+    }
+    let fd = std.sys.Fs.open(p, .Read) catch { std.sys.IoError { .. } => return false }
+    let rejected = try {
+        let _ = ontzip.corpus.archive.open_archive(fd)?
+        false
+    } catch {
+        ontzip.corpus.archive.CorpusError.Invalid { .. } => true,
+        ontzip.corpus.archive.CorpusError.Mismatch { .. } => false,
+        ontzip.corpus.archive.CorpusError.Unsupported { .. } => false,
+        std.sys.IoError { .. } => false,
+    }
+    std.sys.Fs.close_quiet(move fd)
+    rejected
+}
+
+priv fn ontc_reject_meta(dir: str, name: str, orig: [u8], new_mraw: [u8]) -> bool needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let c = ontc_rebuild_hdr(orig, new_mraw, false, 0, 0, 0, 0)
+    ontc_open_invalid(dir, name, c.view_of())
+}
+
+priv fn ontc_reject_counts(dir: str, name: str, orig: [u8], new_mraw: [u8], nm: u32, nr: u32, nc: u32, nb: u32) -> bool needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let c = ontc_rebuild_hdr(orig, new_mraw, true, nm, nr, nc, nb)
+    ontc_open_invalid(dir, name, c.view_of())
+}
+
+priv fn ontc_reject_u16(dir: str, name: str, orig: [u8], raw: [u8], pos: u64, val: u16) -> bool needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let mm = copy_u8(raw)
+    ontzip.corpus.util.wr_u16(mut mm, pos, val)
+    ontc_reject_meta(dir, name, orig, mm.view_of())
+}
+
+priv fn ontc_reject_u32(dir: str, name: str, orig: [u8], raw: [u8], pos: u64, val: u32) -> bool needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let mm = copy_u8(raw)
+    ontzip.corpus.util.wr_u32(mut mm, pos, val)
+    ontc_reject_meta(dir, name, orig, mm.view_of())
+}
+
+priv fn ontc_reject_u64(dir: str, name: str, orig: [u8], raw: [u8], pos: u64, val: u64) -> bool needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let mm = copy_u8(raw)
+    ontzip.corpus.util.wr_u64(mut mm, pos, val)
+    ontc_reject_meta(dir, name, orig, mm.view_of())
+}
+
+priv fn ontc_header_bad(orig: [u8], field_off: u64, val: u64) -> Vec<u8> {
+    let out = copy_u8(orig)
+    ontzip.corpus.util.wr_u64(mut out, field_off, val)
+    let hc = ontzip.checksum.crc32c(out.view_of()[0..80])
+    ontzip.corpus.util.wr_u32(mut out, 80, hc)
+    out
+}
+
+priv fn ontc_extract_clean_fail(dir: str, name: str, data: [u8], member_path: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+    let p = std.path.join(dir, name)
+    if !write_file(p, data) {
+        return false
+    }
+    let fd = std.sys.Fs.open(p, .Read) catch { std.sys.IoError { .. } => return false }
+    let rejected = try {
+        let a = ontzip.corpus.archive.open_archive(fd)?
+        let found = ontzip.corpus.archive.find_member(a, member_path)
+        if found is .Some(mi) {
+            let out = std.path.join(dir, "out_fail.bin")
+            ontzip.corpus.extract.extract_member(fd, a, mi, out, 1)?
+            false
+        } else {
+            false
+        }
+    } catch {
+        ontzip.corpus.archive.CorpusError.Invalid { .. } => true,
+        ontzip.corpus.archive.CorpusError.Mismatch { .. } => true,
+        ontzip.corpus.archive.CorpusError.Unsupported { .. } => true,
+        std.sys.IoError { .. } => false,
+    }
+    std.sys.Fs.close_quiet(move fd)
+    rejected
+}
+
+priv fn ontc_range_clean_fail(dir: str, name: str, data: [u8], member_path: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+    let p = std.path.join(dir, name)
+    if !write_file(p, data) {
+        return false
+    }
+    let fd = std.sys.Fs.open(p, .Read) catch { std.sys.IoError { .. } => return false }
+    let rejected = try {
+        let a = ontzip.corpus.archive.open_archive(fd)?
+        let found = ontzip.corpus.archive.find_member(a, member_path)
+        if found is .Some(mi) {
+            let out = std.path.join(dir, "rng_fail.bin")
+            ontzip.corpus.extract.extract_range(fd, a, mi, out, 0, 16)?
+            false
+        } else {
+            false
+        }
+    } catch {
+        ontzip.corpus.archive.CorpusError.Invalid { .. } => true,
+        ontzip.corpus.archive.CorpusError.Mismatch { .. } => true,
+        ontzip.corpus.archive.CorpusError.Unsupported { .. } => true,
+        std.sys.IoError { .. } => false,
+    }
+    std.sys.Fs.close_quiet(move fd)
+    rejected
+}
+
 test "corpus sha256 vectors" {
     provide { std.sys.Host, ontzip.corpus.ffi.CorpusC } {
         let h0 = ontzip.corpus.util.hex32(ontzip.corpus.ffi.sha256(b""))
@@ -1069,6 +1354,33 @@ test "corpus ontz bgzf recipe range extraction" {
             std.sys.IoError { .. } => false,
         }
         assert bad
+        let orig = read_file(arc_path)
+        let raw = ontc_meta_raw(orig.view_of())
+        let w = ontc_walk(raw.view_of(), 2)
+        assert w.kind[1] == ontzip.corpus.archive.KIND_ONTZ
+        assert w.rlen[1] >= 2 + 16 + 4 + 12
+        let bfr = w.rstart[1]
+        let mm_o1 = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u16(mut mm_o1, bfr, 0xFFFF)
+        let c_o1 = ontc_rebuild_hdr(orig.view_of(), mm_o1.view_of(), false, 0, 0, 0, 0)
+        assert ontc_range_clean_fail(t.path(), "ontz_tlen.ontc", c_o1.view_of(), bam_path)
+        let mm_o2 = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_o2, bfr + 18, 0xFFFFFFFF)
+        let c_o2 = ontc_rebuild_hdr(orig.view_of(), mm_o2.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(t.path(), "ontz_nblocks.ontc", c_o2.view_of(), bam_path)
+        let mm_o3 = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_o3, bfr + 22, 0xFFFFFFFF)
+        let c_o3 = ontc_rebuild_hdr(orig.view_of(), mm_o3.view_of(), false, 0, 0, 0, 0)
+        assert ontc_range_clean_fail(t.path(), "ontz_rawlen.ontc", c_o3.view_of(), bam_path)
+        let mm_o4 = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_o4, bfr + 26, 65511)
+        let c_o4 = ontc_rebuild_hdr(orig.view_of(), mm_o4.view_of(), false, 0, 0, 0, 0)
+        assert ontc_range_clean_fail(t.path(), "ontz_complen.ontc", c_o4.view_of(), bam_path)
+        let mm_o5 = copy_u8(raw.view_of())
+        mm_o5[bfr + 30] = ontzip.corpus.recipe.COMP_EXC
+        ontzip.corpus.util.wr_u32(mut mm_o5, bfr + 26, 500)
+        let c_o5 = ontc_rebuild_hdr(orig.view_of(), mm_o5.view_of(), false, 0, 0, 0, 0)
+        assert ontc_range_clean_fail(t.path(), "ontz_exc_trunc.ontc", c_o5.view_of(), bam_path)
     }
 }
 
@@ -1137,5 +1449,401 @@ test "corpus archive rejects bad version and metadata codec" {
             std.sys.IoError { .. } => true,
         }
         assert !ok_m
+    }
+}
+test "corpus ontc metadata oob bounds and valid tiny archive" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("ontc-oob") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.path()
+        let ref = read_file("tests/fixtures/cram/ref.fa")
+        let bam = read_file("tests/fixtures/cram/sample.bam")
+        let cram = read_file("tests/fixtures/cram/sample_default.cram")
+        assert ref.len() > 0 && bam.len() > 0 && cram.len() > 0
+        let ref_path = std.path.join(dir, "ref.fa")
+        let bam_path = std.path.join(dir, "sample.bam")
+        let cram_path = std.path.join(dir, "sample_default.cram")
+        assert write_file(ref_path, ref.view_of())
+        assert write_file(bam_path, bam.view_of())
+        assert write_file(cram_path, cram.view_of())
+        let spec_path = std.path.join(dir, "spec.tsv")
+        let spec = "${ref_path}\tref\tref.fa\t\t-\n${bam_path}\tbest\tref.fa\t\t-\n${cram_path}\tbest\tref.fa\t\t-\n"
+        assert write_file(spec_path, std.bytes.of_str(spec).view_of())
+        let arc_path = std.path.join(dir, "cram.ontc")
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 1024,
+            threads: 1,
+            use_lzma: false,
+        }
+        let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 3 && st.n_refs == 1
+        let orig = read_file(arc_path)
+        assert orig.len() > 96
+        let fd = std.sys.Fs.open(arc_path, .Read) catch { _ => { assert false; return } }
+        let a = ontzip.corpus.archive.open_archive(fd) catch { _ => { assert false; return } }
+        assert a.n_members == 3 && a.n_refs == 1
+        let out_ref = std.path.join(dir, "out_ref.fa")
+        ontzip.corpus.extract.extract_member(fd, a, 0, out_ref, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(out_ref).view_of(), ref.view_of())
+        let out_bam = std.path.join(dir, "out_sample.bam")
+        ontzip.corpus.extract.extract_member(fd, a, 1, out_bam, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(out_bam).view_of(), bam.view_of())
+        let out_cram = std.path.join(dir, "out.cram")
+        ontzip.corpus.extract.extract_member(fd, a, 2, out_cram, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(out_cram).view_of(), cram.view_of())
+        std.sys.Fs.close_quiet(move fd)
+        let raw = ontc_meta_raw(orig.view_of())
+        let w = ontc_walk(raw.view_of(), 2)
+        assert w.nm == 3 && w.nr == 1
+        assert w.kind[0] == ontzip.corpus.archive.KIND_REF
+        assert w.kind[1] == ontzip.corpus.archive.KIND_ONTZ
+        assert w.kind[2] == ontzip.corpus.archive.KIND_RECIPE_CRAM
+        assert w.rlen[2] > 8
+        assert ontc_reject_u32(dir, "rlen_100k.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[2], 100000)
+        assert ontc_reject_u32(dir, "rlen_max.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[2], 0x7FFFFFFF)
+        assert ontc_reject_u32(dir, "rlen_u32.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[2], 0xFFFFFFFF)
+        assert ontc_reject_u32(dir, "rlen_bam.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[1], 100000)
+        assert ontc_reject_u32(dir, "rlen_ref.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[0], 100000)
+        assert ontc_reject_u16(dir, "pathlen.ontc", orig.view_of(), raw.view_of(), w.path_len_pos[0], 0xFFFF)
+        assert ontc_reject_u16(dir, "codeclen.ontc", orig.view_of(), raw.view_of(), w.codec_len_pos[2], 0xFFFF)
+        assert ontc_reject_u16(dir, "reflen.ontc", orig.view_of(), raw.view_of(), w.ref_len_pos[2], 0xFFFF)
+        assert ontc_reject_u16(dir, "nnc.ontc", orig.view_of(), raw.view_of(), w.nnc_pos[2], 0xFFFF)
+        assert w.nc_str_pos.len() > 0
+        assert ontc_reject_u16(dir, "ncstrlen.ontc", orig.view_of(), raw.view_of(), w.nc_str_pos[0], 0xFFFF)
+        assert ontc_reject_u32(dir, "nch.ontc", orig.view_of(), raw.view_of(), w.nch_pos[1], 0xFFFFFFFF)
+        assert ontc_reject_u16(dir, "refname.ontc", orig.view_of(), raw.view_of(), w.ref_name_len_pos[0], 0xFFFF)
+        assert ontc_reject_u32(dir, "ncont.ontc", orig.view_of(), raw.view_of(), w.ref_ncont_pos[0], 0xFFFFFFFF)
+        assert ontc_reject_u16(dir, "contigname.ontc", orig.view_of(), raw.view_of(), w.ref_contig_name_len_pos[0], 0xFFFF)
+        assert ontc_reject_u32(dir, "nm_mismatch.ontc", orig.view_of(), raw.view_of(), 0, 0xFFFFFFFF)
+        let mm_nm = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_nm, 0, 0xFFFFFFFF)
+        assert ontc_reject_counts(dir, "nm_huge.ontc", orig.view_of(), mm_nm.view_of(), 0xFFFFFFFF, w.nr, w.nc, w.nb)
+        let mm_nr = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_nr, 4, 0xFFFFFFFF)
+        assert ontc_reject_counts(dir, "nr_huge.ontc", orig.view_of(), mm_nr.view_of(), w.nm, 0xFFFFFFFF, w.nc, w.nb)
+        let mm_nc = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_nc, 8, 0xFFFFFFFF)
+        assert ontc_reject_counts(dir, "nc_huge.ontc", orig.view_of(), mm_nc.view_of(), w.nm, w.nr, 0xFFFFFFFF, w.nb)
+        let mm_nb = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_nb, 12, 0xFFFFFFFF)
+        assert ontc_reject_counts(dir, "nb_huge.ontc", orig.view_of(), mm_nb.view_of(), w.nm, w.nr, w.nc, 0xFFFFFFFF)
+        let mm_cid = copy_u8(raw.view_of())
+        mm_cid[w.nch_pos[1] + 4] = 0xFF
+        mm_cid[w.nch_pos[1] + 5] = 0xFF
+        mm_cid[w.nch_pos[1] + 6] = 0xFF
+        mm_cid[w.nch_pos[1] + 7] = 0xFF
+        mm_cid[w.nch_pos[1] + 8] = 0x7F
+        let c_cid = ontc_rebuild_hdr(orig.view_of(), mm_cid.view_of(), false, 0, 0, 0, 0)
+        assert ontc_open_invalid(dir, "cid_oob.ontc", c_cid.view_of())
+        assert ontc_reject_u32(dir, "chunk_len_huge.ontc", orig.view_of(), raw.view_of(), w.ct_off, 0xFFFFFFFF)
+        assert ontc_reject_u32(dir, "chunk_len_zero.ontc", orig.view_of(), raw.view_of(), w.ct_off, 0)
+        let mm_bc = copy_u8(raw.view_of())
+        mm_bc[w.bt_off + 16] = 3
+        let c_bc = ontc_rebuild_hdr(orig.view_of(), mm_bc.view_of(), false, 0, 0, 0, 0)
+        assert ontc_open_invalid(dir, "block_codec.ontc", c_bc.view_of())
+        assert ontc_reject_u32(dir, "block_rawlen.ontc", orig.view_of(), raw.view_of(), w.bt_off + 12, 0xFFFFFFFF)
+        assert ontc_reject_u32(dir, "block_complen.ontc", orig.view_of(), raw.view_of(), w.bt_off + 8, 0xFFFFFFFF)
+        let ref_name_len = ontzip.corpus.util.rd_u16(raw.view_of(), w.ref_name_len_pos[0]).to_u64()
+        let ref_mi_pos = w.ref_name_len_pos[0] + 2 + ref_name_len + 32 + 8
+        assert ontc_reject_u32(dir, "ref_mi_oob.ontc", orig.view_of(), raw.view_of(), ref_mi_pos, 0xFFFFFFFF)
+        let c0_name_len = ontzip.corpus.util.rd_u16(raw.view_of(), w.ref_contig_name_len_pos[0]).to_u64()
+        let c0_off_pos = w.ref_contig_name_len_pos[0] + 2 + c0_name_len + 8 + 32
+        assert ontc_reject_u64(dir, "ref_off_oob.ontc", orig.view_of(), raw.view_of(), c0_off_pos, 0xFFFFFFFFFFFFFFFF)
+        assert ontc_reject_u64(dir, "ref_len_oob.ontc", orig.view_of(), raw.view_of(), c0_off_pos + 8, 0xFFFFFFFFFFFFFFFF)
+        let m0_path_len = ontzip.corpus.util.rd_u16(raw.view_of(), w.path_len_pos[0]).to_u64()
+        let m0_content_pos = w.path_len_pos[0] + 2 + m0_path_len + 4 + 8
+        assert ontc_reject_u64(dir, "content_size.ontc", orig.view_of(), raw.view_of(), m0_content_pos, 0)
+        let cuts = Vec.new<u64>()
+        cuts.push(0)
+        cuts.push(4)
+        cuts.push(12)
+        cuts.push(15)
+        cuts.push(16)
+        cuts.push(w.path_len_pos[0])
+        cuts.push(w.path_len_pos[0] + 1)
+        cuts.push(w.nch_pos[1])
+        cuts.push(w.rlen_pos[2])
+        cuts.push(w.rlen_pos[2] + 1)
+        cuts.push(w.codec_len_pos[2])
+        cuts.push(w.ref_len_pos[2])
+        cuts.push(w.nnc_pos[2])
+        cuts.push(w.ref_name_len_pos[0])
+        cuts.push(w.ref_ncont_pos[0])
+        cuts.push(w.ref_contig_name_len_pos[0])
+        cuts.push(w.ct_off)
+        cuts.push(w.ct_off + 1)
+        cuts.push(w.ct_off + 32)
+        cuts.push(w.bt_off)
+        cuts.push(w.bt_off + 1)
+        cuts.push(raw.len() - 1)
+        for ci in 0..cuts.len() {
+            let cut = cuts[ci]
+            assert cut < raw.len()
+            assert ontc_reject_meta(dir, "trunc_${ci}.ontc", orig.view_of(), raw.view_of()[0..cut])
+        }
+        assert ontc_open_invalid(dir, "short_hdr.ontc", orig.view_of()[0..50])
+        assert ontc_open_invalid(dir, "short_hdr2.ontc", orig.view_of()[0..95])
+        let meta_off = ontzip.corpus.util.rd_u64(orig.view_of(), 40)
+        assert meta_off + 1 < orig.len()
+        assert ontc_open_invalid(dir, "short_meta.ontc", orig.view_of()[0..meta_off + 1])
+        let h0 = ontc_header_bad(orig.view_of(), 40, 0)
+        assert ontc_open_invalid(dir, "meta_off0.ontc", h0.view_of())
+        let h1 = ontc_header_bad(orig.view_of(), 40, 0xFFFFFFFFFFFFFFF0)
+        assert ontc_open_invalid(dir, "meta_offhuge.ontc", h1.view_of())
+        let h2 = ontc_header_bad(orig.view_of(), 48, 0x7FFFFFFFFFFFFFFF)
+        assert ontc_open_invalid(dir, "meta_comphuge.ontc", h2.view_of())
+        let h3 = ontc_header_bad(orig.view_of(), 56, 0x7FFFFFFFFFFFFFFF)
+        assert ontc_open_invalid(dir, "meta_rawhuge.ontc", h3.view_of())
+        let fr = w.rstart[0]
+        let fhl = ontzip.corpus.util.rd_u16(raw.view_of(), fr + 4).to_u64()
+        let seq_len_pos = fr + 4 + 2 + fhl + 2
+        let mm_f1 = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u64(mut mm_f1, seq_len_pos, 0xFFFFFFFFFFFFFFFF)
+        let c_f1 = ontc_rebuild_hdr(orig.view_of(), mm_f1.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "fasta_seqlen.ontc", c_f1.view_of(), ref_path)
+        let mm_f2 = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_f2, fr, 0xFFFFFFFF)
+        let c_f2 = ontc_rebuild_hdr(orig.view_of(), mm_f2.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "fasta_ncont.ontc", c_f2.view_of(), ref_path)
+        let mm_f3 = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u16(mut mm_f3, fr + 4, 0xFFFF)
+        let c_f3 = ontc_rebuild_hdr(orig.view_of(), mm_f3.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "fasta_hlen.ontc", c_f3.view_of(), ref_path)
+    }
+}
+
+test "corpus ontc kind 6 recipe oob bounds and valid roundtrip" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("ontc-k6") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.path()
+        let ref = read_file("tests/fixtures/cram/ref.fa")
+        let bam = read_file("tests/fixtures/cram/sample.bam")
+        let fq = std.bytes.of_str("@r1\nACGT\n+\nIIII\n")
+        assert ref.len() > 0 && bam.len() > 0
+        let ref_path = std.path.join(dir, "ref.fa")
+        let bam_path = std.path.join(dir, "sample.bam")
+        let fq_path = std.path.join(dir, "tiny.fastq")
+        assert write_file(ref_path, ref.view_of())
+        assert write_file(bam_path, bam.view_of())
+        assert write_file(fq_path, fq.view_of())
+        let spec_path = std.path.join(dir, "spec.tsv")
+        let spec = "${ref_path}\tref\tref.fa\t\t-\n${bam_path}\tontz+recipe\tref.fa\tbam2\t-\n${fq_path}\tbam-fastq\t${bam_path}\t\t-\n"
+        assert write_file(spec_path, std.bytes.of_str(spec).view_of())
+        let arc_path = std.path.join(dir, "k6.ontc")
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 1024,
+            threads: 1,
+            use_lzma: false,
+        }
+        let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 3 && st.n_refs == 1
+        let orig = read_file(arc_path)
+        let fd = std.sys.Fs.open(arc_path, .Read) catch { _ => { assert false; return } }
+        let a = ontzip.corpus.archive.open_archive(fd) catch { _ => { assert false; return } }
+        let m2 = a.members[2]
+        assert m2.kind == ontzip.corpus.archive.KIND_RECIPE_BAM_FASTQ
+        assert m2.outer_recipe == ontzip.corpus.recipe.RECIPE_BAM_FASTQ
+        assert m2.chunk_ids.len() == 0
+        assert m2.recipe.len() > 24 && m2.recipe[0] == 'B' && m2.recipe[3] == '1'
+        let out_ref = std.path.join(dir, "out_ref.fa")
+        ontzip.corpus.extract.extract_member(fd, a, 0, out_ref, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(out_ref).view_of(), ref.view_of())
+        let out_bam = std.path.join(dir, "out_sample.bam")
+        ontzip.corpus.extract.extract_member(fd, a, 1, out_bam, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(out_bam).view_of(), bam.view_of())
+        let out_fq = std.path.join(dir, "out.fastq")
+        ontzip.corpus.extract.extract_member(fd, a, 2, out_fq, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(out_fq).view_of(), fq.view_of())
+        std.sys.Fs.close_quiet(move fd)
+        let raw = ontc_meta_raw(orig.view_of())
+        let w = ontc_walk(raw.view_of(), 2)
+        assert w.nm == 3 && w.nr == 1
+        assert w.kind[2] == ontzip.corpus.archive.KIND_RECIPE_BAM_FASTQ
+        assert w.kind[1] == ontzip.corpus.archive.KIND_ONTZ
+        assert ontc_reject_u32(dir, "k6_rlen_100k.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[2], 100000)
+        assert ontc_reject_u32(dir, "k6_rlen_max.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[2], 0x7FFFFFFF)
+        assert ontc_reject_u32(dir, "k6_rlen_u32.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[2], 0xFFFFFFFF)
+        assert ontc_reject_meta(dir, "k6_trunc_rlen.ontc", orig.view_of(), raw.view_of()[0..w.rlen_pos[2]])
+        let fr = w.rstart[2]
+        let mm_rawlen = copy_u8(raw.view_of())
+        ontzip.corpus.util.wr_u64(mut mm_rawlen, fr + 16, 1 << 60)
+        let c_rawlen = ontc_rebuild_hdr(orig.view_of(), mm_rawlen.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "bfq_rawlen.ontc", c_rawlen.view_of(), fq_path)
+        let flags = raw.view_of()[fr + 5]
+        let mut_exc_pos: u64 = fr + 24
+        if (flags & 1) == 0 {
+            let no = ontzip.corpus.util.rd_u32(raw.view_of(), mut_exc_pos).to_u64()
+            mut_exc_pos += 4 + 4 * no
+        }
+        for k in 0..5 {
+            let mm = copy_u8(raw.view_of())
+            ontzip.corpus.util.wr_u32(mut mm, mut_exc_pos + 4 * k, 0xFFFFFFFF)
+            let c = ontc_rebuild_hdr(orig.view_of(), mm.view_of(), false, 0, 0, 0, 0)
+            assert ontc_extract_clean_fail(dir, "bfq_exc_${k}.ontc", c.view_of(), fq_path)
+        }
+    }
+}
+
+test "corpus malformed gzip and bgzf recipe length fields fail cleanly" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("ontc-rec") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.path()
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 0,
+            threads: 1,
+            use_lzma: false,
+        }
+        let raw = Vec.filled<u8>(30000, 0)
+        fill_pseudo(mut raw, 999)
+        let zbuf = Vec.filled<u8>(40000, 0)
+        let zn = ontzip.corpus.ffi.deflate_raw_zlib(6, raw.view_of(), mut zbuf)
+        assert zn > 0
+        let gz = std.bytes.Bytes.with_capacity(40000)
+        gz.push_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03")
+        gz.push_bytes(zbuf.view_of()[0..zn.to_u64()])
+        let crc = ontzip.corpus.ffi.crc32(0, raw.view_of())
+        gz.push_u32_le(crc)
+        gz.push_u32_le(30000)
+        let gz_path = std.path.join(dir, "x.gz")
+        assert write_file(gz_path, gz.view_of())
+        let gz_spec = std.path.join(dir, "gz.tsv")
+        assert write_file(gz_spec, std.bytes.of_str("${gz_path}\tauto\t-\t-\t-\n").view_of())
+        let gz_arc = std.path.join(dir, "gz.ontc")
+        let st_gz = ontzip.corpus.archive.encode(gz_arc, gz_spec, opts) catch { _ => { assert false; return } }
+        assert st_gz.n_members == 1
+        let gz_orig = read_file(gz_arc)
+        let gz_raw = ontc_meta_raw(gz_orig.view_of())
+        let gz_w = ontc_walk(gz_raw.view_of(), 2)
+        assert gz_w.kind[0] == ontzip.corpus.archive.KIND_RECIPE_GZIP
+        let gfr = gz_w.rstart[0]
+        let ghl = ontzip.corpus.util.rd_u16(gz_raw.view_of(), gfr + 1).to_u64()
+        let mm_g1 = copy_u8(gz_raw.view_of())
+        ontzip.corpus.util.wr_u16(mut mm_g1, gfr + 1, 0xFFFF)
+        let c_g1 = ontc_rebuild_hdr(gz_orig.view_of(), mm_g1.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "gz_hlen.ontc", c_g1.view_of(), gz_path)
+        let mm_g2 = copy_u8(gz_raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_g2, gfr + 3 + ghl, 0xFFFFFFFF)
+        let c_g2 = ontc_rebuild_hdr(gz_orig.view_of(), mm_g2.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "gz_tlen.ontc", c_g2.view_of(), gz_path)
+        let bg_raw_data = Vec.filled<u8>(40000, 0)
+        fill_pseudo(mut bg_raw_data, 4242)
+        let template = b"\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff\x06\x00\x42\x43\x02\x00"
+        let bg = std.bytes.Bytes.with_capacity(40000)
+        let cbuf = Vec.filled<u8>(40000, 0)
+        let bpos: u64 = 0
+        while bpos < 40000 {
+            let len = if 40000 - bpos > 20000 { 20000 } else { 40000 - bpos }
+            let sl = bg_raw_data.view_of()[bpos..bpos + len]
+            let cid: u8 = if bpos == 0 { ontzip.corpus.recipe.COMP_LD } else { ontzip.corpus.recipe.COMP_ZLIB }
+            let n = ontzip.corpus.recipe.compress_block(cid, 6, sl, mut cbuf)
+            assert n > 0
+            let blk = std.bytes.Bytes.with_capacity(22000)
+            ontzip.corpus.recipe.build_bgzf_block(template, cbuf.view_of()[0..n.to_u64()], sl, mut blk)
+            bg.push_bytes(blk.view_of())
+            bpos += len
+        }
+        let bg_path = std.path.join(dir, "x.bgz")
+        assert write_file(bg_path, bg.view_of())
+        let bg_spec = std.path.join(dir, "bg.tsv")
+        assert write_file(bg_spec, std.bytes.of_str("${bg_path}\tauto\t-\t-\t-\n").view_of())
+        let bg_arc = std.path.join(dir, "bg.ontc")
+        let st_bg = ontzip.corpus.archive.encode(bg_arc, bg_spec, opts) catch { _ => { assert false; return } }
+        assert st_bg.n_members == 1
+        let bg_orig = read_file(bg_arc)
+        let bg_raw = ontc_meta_raw(bg_orig.view_of())
+        let bg_w = ontc_walk(bg_raw.view_of(), 2)
+        assert bg_w.kind[0] == ontzip.corpus.archive.KIND_RECIPE_BGZF
+        let bfr = bg_w.rstart[0]
+        let mm_b1 = copy_u8(bg_raw.view_of())
+        ontzip.corpus.util.wr_u16(mut mm_b1, bfr, 0xFFFF)
+        let c_b1 = ontc_rebuild_hdr(bg_orig.view_of(), mm_b1.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "bg_tlen.ontc", c_b1.view_of(), bg_path)
+        assert ontc_range_clean_fail(dir, "bg_tlen_rng.ontc", c_b1.view_of(), bg_path)
+        let mm_b2 = copy_u8(bg_raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_b2, bfr + 22, 0xFFFFFFFF)
+        let c_b2 = ontc_rebuild_hdr(bg_orig.view_of(), mm_b2.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "bg_rawlen.ontc", c_b2.view_of(), bg_path)
+        assert ontc_range_clean_fail(dir, "bg_rawlen_rng.ontc", c_b2.view_of(), bg_path)
+        let mm_b3 = copy_u8(bg_raw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_b3, bfr + 26, 0xFFFFFFFF)
+        let c_b3 = ontc_rebuild_hdr(bg_orig.view_of(), mm_b3.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "bg_complen.ontc", c_b3.view_of(), bg_path)
+        assert ontc_range_clean_fail(dir, "bg_complen_rng.ontc", c_b3.view_of(), bg_path)
+        let mm_b4 = copy_u8(bg_raw.view_of())
+        mm_b4[bfr + 30] = ontzip.corpus.recipe.COMP_EXC
+        ontzip.corpus.util.wr_u32(mut mm_b4, bfr + 26, 65511)
+        let c_b4 = ontc_rebuild_hdr(bg_orig.view_of(), mm_b4.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "bg_exc_big.ontc", c_b4.view_of(), bg_path)
+        assert ontc_range_clean_fail(dir, "bg_exc_big_rng.ontc", c_b4.view_of(), bg_path)
+        let mm_b5 = copy_u8(bg_raw.view_of())
+        mm_b5[bfr + 30] = ontzip.corpus.recipe.COMP_EXC
+        ontzip.corpus.util.wr_u32(mut mm_b5, bfr + 26, 500)
+        let c_b5 = ontc_rebuild_hdr(bg_orig.view_of(), mm_b5.view_of(), false, 0, 0, 0, 0)
+        assert ontc_extract_clean_fail(dir, "bg_exc_trunc.ontc", c_b5.view_of(), bg_path)
+        assert ontc_range_clean_fail(dir, "bg_exc_trunc_rng.ontc", c_b5.view_of(), bg_path)
+    }
+}
+
+test "corpus ontc v1 metadata oob bounds" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("ontc-v1") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.path()
+        let orig = read_file("tests/fixtures/ontc/legacy_v1.ontc")
+        assert orig.len() > 96 && orig[4] == 1
+        let fd0 = std.sys.Fs.open("tests/fixtures/ontc/legacy_v1.ontc", .Read) catch { _ => { assert false; return } }
+        let a = ontzip.corpus.archive.open_archive(fd0) catch { _ => { assert false; return } }
+        std.sys.Fs.close_quiet(move fd0)
+        assert a.version == 1 && a.n_members == 2 && a.n_chunks == 26 && a.n_blocks == 2
+        let raw = ontc_meta_raw(orig.view_of())
+        let w = ontc_walk(raw.view_of(), 1)
+        assert w.nm == 2 && w.nr == 0 && w.nc == 26 && w.nb == 2
+        assert w.kind[0] == ontzip.corpus.archive.KIND_RECIPE_FASTA
+        assert w.rlen[0] > 0
+        assert ontc_reject_u32(dir, "v1_rlen1.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[0], 100000)
+        assert ontc_reject_u32(dir, "v1_rlen2.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[0], 0x7FFFFFFF)
+        assert ontc_reject_u32(dir, "v1_rlen_m1.ontc", orig.view_of(), raw.view_of(), w.rlen_pos[1], 100000)
+        assert ontc_reject_u16(dir, "v1_pathlen.ontc", orig.view_of(), raw.view_of(), w.path_len_pos[0], 0xFFFF)
+        assert ontc_reject_u16(dir, "v1_codeclen.ontc", orig.view_of(), raw.view_of(), w.codec_len_pos[0], 0xFFFF)
+        assert ontc_reject_u16(dir, "v1_reflen.ontc", orig.view_of(), raw.view_of(), w.ref_len_pos[0], 0xFFFF)
+        assert ontc_reject_u16(dir, "v1_nnc.ontc", orig.view_of(), raw.view_of(), w.nnc_pos[0], 0xFFFF)
+        assert ontc_reject_u32(dir, "v1_nch.ontc", orig.view_of(), raw.view_of(), w.nch_pos[0], 0xFFFFFFFF)
+        assert ontc_reject_u32(dir, "v1_nch_m1.ontc", orig.view_of(), raw.view_of(), w.nch_pos[1], 0xFFFFFFFF)
+        assert ontc_reject_u32(dir, "v1_chunk_block.ontc", orig.view_of(), raw.view_of(), w.ct_off + 20, 0xFFFFFFFF)
+        assert ontc_reject_u32(dir, "v1_chunk_rawlen.ontc", orig.view_of(), raw.view_of(), w.ct_off + 16, 0xFFFFFFFF)
+        assert ontc_reject_u32(dir, "v1_block_rawlen.ontc", orig.view_of(), raw.view_of(), w.bt_off + 12, 0xFFFFFFFF)
+        assert ontc_reject_u32(dir, "v1_block_complen.ontc", orig.view_of(), raw.view_of(), w.bt_off + 8, 0xFFFFFFFF)
+        let mm_bc = copy_u8(raw.view_of())
+        mm_bc[w.bt_off + 16] = 3
+        let c_bc = ontc_rebuild_hdr(orig.view_of(), mm_bc.view_of(), false, 0, 0, 0, 0)
+        assert ontc_open_invalid(dir, "v1_block_codec.ontc", c_bc.view_of())
+        let k0 = w.path_len_pos[0] + 2 + ontzip.corpus.util.rd_u16(raw.view_of(), w.path_len_pos[0]).to_u64()
+        assert ontc_reject_u64(dir, "v1_content.ontc", orig.view_of(), raw.view_of(), k0 + 12, 12345)
+        assert ontc_reject_meta(dir, "v1_trunc_rlen.ontc", orig.view_of(), raw.view_of()[0..w.rlen_pos[0]])
+        assert ontc_reject_meta(dir, "v1_trunc_ct.ontc", orig.view_of(), raw.view_of()[0..w.ct_off])
+        assert ontc_reject_meta(dir, "v1_trunc_bt.ontc", orig.view_of(), raw.view_of()[0..w.bt_off])
+        let h0 = ontc_header_bad(orig.view_of(), 40, 0)
+        assert ontc_open_invalid(dir, "v1_meta_off0.ontc", h0.view_of())
+        let h1 = ontc_header_bad(orig.view_of(), 48, 0x7FFFFFFFFFFFFFFF)
+        assert ontc_open_invalid(dir, "v1_meta_comphuge.ontc", h1.view_of())
+        let h2 = ontc_header_bad(orig.view_of(), 56, 0x7FFFFFFFFFFFFFFF)
+        assert ontc_open_invalid(dir, "v1_meta_rawhuge.ontc", h2.view_of())
     }
 }

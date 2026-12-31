@@ -1,6 +1,8 @@
 # ONTZ — Oxford Nanopore Genomic Compression Engine (Blood v0.0.28)
 
-Current build (Wave 8C BAMZ v6 AUX_MM predict-from-SEQ, 2026-12-31, base main `eb79ec7` = Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
+Current build (Wave 8F ONTC metadata OOB bounds checks for D26, 2026-12-31, base main `8090544` = Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28): `build/ontzip` **11,400,195 B** sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`, `build/ontzip-linux` **11,768,160 B** sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **292/292**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `efd16408…`), `make linux` ok. D26 fix: `open_archive` now bounds-checks every ONTC v1/v2 metadata length field before indexing — member path/codec/ref/needed-contig strings, member/ref/chunk/block counts, chunk-id list and varint ids (5-byte/35-bit cap), chunk-table and block-table counts, recipe length (kind 6/7), header meta_off/comp_len/raw_len, ref member index/contig ranges, and chunk/block table entries — so crafted out-of-bounds metadata with recomputed CRCs returns clean `CorpusError.Invalid` (CLI exit 1, e.g. `corpus: invalid: metadata truncated: recipe`) with no `bounds_check` trap; valid archive bytes are unchanged. Regression tests: 4 new ONTC tests in `tests/corpus_tests.blood` (v2 tiny archive + metadata OOB, kind 6 BFQ1 recipe OOB, kind 7 CRR1/gzip/BGZF/ONTZ+BGZF range recipe OOB, legacy v1 fixture OOB); `ontc_cram_recipe` platform probe now crafts ONTC v1/v2 metadata OOB cases (`oob=74` all clean fail). Red-team suites refreshed on `efd16408…` (counts in `docs/REDTEAM_WAVE4.md` §13.9).
+
+Previous build — Wave 8C BAMZ v6 AUX_MM predict-from-SEQ, 2026-12-31, base main `eb79ec7` = Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28):
 `build/ontzip` 11,400,195 B sha256 `be044e7e89d7cceb6be052928607436f4d7b729bb20057992621d2cc46f60560`, `build/ontzip-linux` 11,763,872 B sha256 `4905e9157dd3121f635bfa55e04ad9bcaf2d6016f84dbc2b328579e2daa31086`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 288/288, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; new `bamz5` fixture), `make linux` ok. BAMZ v6 (`--codec bam2`, payload `BAMZ` version 6; v5 decode-only): `demo_tumor.bam` 92,390,658 -> **91,470,017 B** (-920,641 B, -0.9965%), `demo_normal.bam` 41,968,443 -> **41,563,780 B** (-404,663 B, -0.9642%), `demo.bam` 30,354,470 -> **30,126,526 B** (-227,944 B, -0.7509%); decoded raw BAM SHA-256 `a1258890…` / `656f95f8…` / `cdb6ed56…` matches v5. Details in the Wave 8C sections of `docs/SPEC.md`, `docs/BENCHMARKS.md`, and `docs/EXPERIMENTS.md`.
 
 Previous build — Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1`:
@@ -146,7 +148,7 @@ configurations ≤ 64.1 MB / 61.1 MiB). Hardware CRC32C 14.1 GB/s.
   Wave 7C 16-member ONTC archive 1,610,350,362 B `0591251f…` and Wave 7A joint archive
   107,161,847 B `aded78c0…` byte-identical; ONTC v2 1,724,511,114 B `678a5f92…` is the
   historical `718cb91` baseline (BAMZ v4/VCF3/FQZ9) and is not byte-reproducible on current
-  writers. New finding D26: crafted ONTC metadata with out-of-bounds length fields traps
+  writers. Finding D26 (fixed in Wave 8F): crafted ONTC metadata with out-of-bounds length fields traps
   `bounds_check` in `open_archive` (pre-existing, not in the default suite; repro script in the
   H2e report handoff).
 - **Previous build (Blood v0.0.26, 2026-12-30, main `13f6794` + Wave 7C ONTC
@@ -2071,7 +2073,16 @@ every block exactly; metadata is compressed with the smaller of zstd-19 and LZMA
 `meta_crc` covers the raw metadata. `open_archive` accepts v1 and v2, validates the block table
 (raw_len 1..268,435,456, comp_len ≤ raw_len, offsets inside `[96, meta_off)`, codec ∈
 {0,1,2}), rejects unknown versions (`bad version`) and metadata codecs (`unknown metadata
-codec`), and rejects v2 chunk tables that do not tile the block table. `corpus info` prints
+codec`), and rejects v2 chunk tables that do not tile the block table. Wave 8F (D26) adds
+bounds checks for every metadata length and count field before allocation/indexing (both v1
+and v2): header `meta_off`/`meta_comp_len`/`meta_raw_len` caps and overflow guards (raw ≤ 1 GiB,
+comp ≤ 2×raw + 1 MiB), `meta_need` for each member header/string/hash/recipe/needed-contig
+read, v2 chunk-id varints capped at 5 bytes/35 bits and validated in `[0, n_chunks)`, v1/v2
+chunk-table and block-table byte lengths checked against remaining metadata, ref member index
+and contig ranges bounded by the ref member `raw_size`, member chunk-count sum checked against
+`content_size`, and kind 6/7 recipe lengths bounded by the remaining metadata. Crafted OOB
+metadata with recomputed CRCs fails cleanly with `CorpusError.Invalid` (CLI exit 1) rather
+than trapping. `corpus info` prints
 `archive: ONTC v1` or `archive: ONTC v2`. v2 drops the per-chunk CRC32C and 16-byte chunk hash
 from disk (encode-time dedup still uses the in-memory 16-byte hash; block CRC32C and full
 member SHA-256/logical SHA-256/size checks remain). `corpus range` on ONTZ+BGZF members: VCF
@@ -2085,8 +2096,8 @@ members`).
 
 ### Final-build headline results (Wave 8D on `b97b2d1`, `6da6bf75343573af…`; Wave 6 + Wave 7A + Wave 7C + Wave 8A + Wave 8D integrated)
 
-Current build (Wave 8D ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1` + Wave 8D,
-Blood v0.0.28): `build/ontzip` **11,400,179 B** sha256 `6da6bf75343573af…`;
+Wave 8D build (ONTC v3 headroom pass, 2026-12-31, base main `b97b2d1` + Wave 8D,
+Blood v0.0.28; Wave 8F on `8090544` preserves these ONTC v2 archive sizes): `build/ontzip` **11,400,179 B** sha256 `6da6bf75343573af…`;
 `build/ontzip-linux` **11,751,072 B** sha256 `44de8539faf6c343…`; `blood check` ok, `blood lint`
 0 findings (1 pre-existing advice), `blood test --timeout 120` **287/287** (284 + 3
 new corpus tests), `selftest` 34/34, legacy conformance 49/49 (15 legacy, 34 current), `make
@@ -2121,7 +2132,7 @@ probe; audit 39 probes, 38 ok / 1 info / 0 defects). Wave 7C 16-member ONTC arch
 CRAM recipe re-reproduced byte-identically on `8494d77e…`: **1,610,350,362 B** (`0591251f…`)
 vs ONTC v2 1,724,511,114 B (`678a5f92…`, historical `718cb91` baseline, not
 byte-reproducible on current writers); Wave 7A joint archive re-reproduced byte-identically:
-107,161,847 B (`aded78c0…`). New finding D26: crafted ONTC metadata with out-of-bounds length
+107,161,847 B (`aded78c0…`). Finding D26 (fixed in Wave 8F): crafted ONTC metadata with out-of-bounds length
 fields traps `bounds_check` in `open_archive` (pre-existing, not in the default suite; repro
 script in the H2e report handoff).
 
@@ -3878,7 +3889,7 @@ sha256 `8494d77ee1d0b48f4771db731087ee4868e19f63c1f554e9ef229ff9d3550e96`; `buil
   **1,724,511,114 B** (`678a5f92…`) is the historical baseline measured on base `718cb91`
   (BAMZ v4/VCF3/FQZ9) and is not byte-reproducible on current writers (Wave 7C decomposition
   attributes -3,660,136 B to Wave 6A/6B/6C codec changes).
-- **New finding D26 (crafted ONTC metadata OOB trap):** crafted ONTC metadata with
+- **Finding D26 (crafted ONTC metadata OOB trap; fixed in Wave 8F):** crafted ONTC metadata with
   out-of-bounds length fields and recomputed header/metadata CRCs traps with
   `blood trap: bounds_check in ontzip:ontzip.corpus.archive.open_archive at
   src/corpus/archive.blood:1753: index 2534 out of bounds for len 2534` (exit 101). Repro:
@@ -4119,3 +4130,16 @@ hardlinks); `blood build -o build/ontzip` -> **11,400,195 B** sha256
 remain Wave 6 H2d on `1378263d…`). Docs updated: `docs/COMPATIBILITY.md`, `docs/SPEC.md`,
 `docs/USAGE.md`, `docs/PLATFORM.md`, `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`,
 `docs/ARCHITECTURE.md`, `README.md`.
+
+
+## Wave 8F — ONTC metadata OOB bounds checks (D26 fix) (2026-12-31)
+
+Base `origin/main` `8090544` (Wave 8C BAMZ v6 + Wave 8D ONTC v2 + Wave 8A FST2 + Wave 7C H2e + Wave 8R; Blood v0.0.28). Fixes H2e finding **D26**: crafted ONTC metadata with out-of-bounds length fields and recomputed header/metadata CRCs trapped `bounds_check` in `open_archive` (exit 101).
+
+**Root cause.** `open_archive` read metadata lengths/counts (member path/codec/ref/needed-contig strings, chunk-id list count, chunk/block table counts, kind 6/7 recipe length, ref contig counts, header meta offsets/lengths) and indexed into the metadata buffer without first proving the bytes were present or the values were in range; `take_varint` also accepted unbounded varints. A valid CRC over crafted metadata reached unchecked slices.
+
+**Fix (`src/corpus/archive.blood`, `src/corpus/extract.blood`, `src/corpus/util.blood`, `src/corpus/fastq_bam.blood`).** Added bounds-checked metadata readers (`meta_need`, `take_u16/u32/u64/take_str/take_hash32`, hardened `take_varint` with 5-byte/35-bit cap → `metadata varint truncated`/`metadata varint too large`), header guards (`meta_off ≥ 96`, `meta_comp_len ≤ meta_raw_len×2 + 1 MiB`, no u64 overflow), version-specific chunk-id decode checks (v1 `nch×4`, v2 varints), v2 chunk-id range validation `v ∈ [0, 8,589,934,590]` → Invalid, ref member index and contig offset/length checks against ref member `raw_size`, v1/v2 chunk-table and block-table byte-length checks, block table entry validation (`codec ≤ 2`, `raw_len > 0`, `comp_len ≤ raw_len`, `raw_len ≤ 268,435,456`, `raw_len ≤ block_size + max_chunk + 65536`, `data_off ∈ [96, meta_off]`, `comp_len ≤ meta_off − data_off`), and member chunk-sum/content-size checks. Recipe/extract range paths were also bounds-checked (gzip/BGZF template/trailer, BGZF block `raw_len ≤ 65536`/`comp_len ≤ 65510`, exception payload offsets, FASTA recipe contig/seq lengths, BFQ recipe lengths, ONTZ+BGZF range recipe blocks, BAM-FASTQ raw length); `read_exact_at` reads incrementally (1 MiB chunks) instead of preallocating attacker-controlled sizes. Valid archives' bytes and extraction output are unchanged (v1/v2 tiny archives deterministic and byte-identical; legacy v1 fixture verify OK 2/2; 4-member v2 tiny archive 3,013 B `1bbb0bf7…` deterministic).
+
+**Regression tests.** `tests/corpus_tests.blood` adds 4 tests (292 total): `corpus ontc metadata oob bounds and valid tiny archive` (v2 tiny archive valid extract + crafted rlen 100000/0x7FFFFFFF, path/codec/ref/nnc/ncstr lengths, nch count, chunk-id varint, chunk table lengths, block rawlen/complen/codec, ref member/contig OOB, counts huge, content_size mismatch, truncations at each field, header meta_off/comp_len/raw_len huge; plus kind 7 CRAM recipe length/truncation and valid byte-identical extract), `corpus ontc kind 6 recipe oob bounds and valid roundtrip` (BFQ1 kind 6/recipe 4 tiny archive valid extract + recipe length 100000/0x7FFFFFFF/0xFFFFFFFF, truncation, BFQ rawlen/order OOB), `corpus malformed gzip and bgzf recipe length fields fail cleanly` (extended: gzip/BGZF recipe length/truncation/trailer/template/exception/rawlen/complen OOB, extract and range), and `corpus ontc v1 metadata oob bounds` (legacy v1 fixture 17,750 B: valid open, recipe/path/codec/ref/nnc/nch/chunk/block/content/truncation/header OOB all clean Invalid); `corpus ontz bgzf recipe range extraction` also crafts ONTZ+BGZF range recipe template/nblocks/rawlen/complen/exception truncation OOB. Red-team `experiments/redteam-wave4/tools/platform_test.py` now parses ONTC v1/v2 metadata (zstd/LZMA, varint chunk ids, v2 chunk table) and crafts OOB metadata cases for both v2 tiny archives and the v1 fixture; `ontc_cram_recipe` probe reports `oob=74` crafted cases, all clean fail (exit 1, no 101/trap).
+
+**Gates (final build on `8090544`).** `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice in `src/cram/cram.blood:113`); `blood test --timeout 120` **292/292**; `blood build -o build/ontzip` → **11,400,195 B** sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`; `./build/ontzip selftest` **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `efd16408…`); `make linux` → **11,768,160 B** static x86-64 ELF sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`. Red-team suites refreshed on `efd16408…` (counts in `docs/REDTEAM_WAVE4.md` §13.9): `serious_total=0`, platform **32/32** with `ontc_cram_recipe` `oob=74` all clean fail, corrupt/fuzz/stream/cross_version/audit clean. H2e repro script `ontc_metadata_oob_repro.py` predates ONTC v2 metadata (v1 layout/zstd only): on the pre-rebase build it reproduced exit 101 on `c1a2d3e` and exit 1 on the fix; on `8090544` v2 archives it cannot parse LZMA/v2 metadata, and the v2-aware platform probe plus the legacy v1 fixture test cover both layouts. 16-member Wave 7C archive is not present on disk (not re-verified; ONTC writer bytes unchanged).
