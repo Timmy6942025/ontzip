@@ -77,6 +77,58 @@ fn cached_bam_valid(path: str, want_size: u64, want_sha: [u8; 32]) -> bool needs
     ok
 }
 
+pub struct DecodedBlock {
+    pub ok: bool
+    pub raw: Vec<u8>
+    pub reason: str
+}
+
+fn decode_block_payload(comp: [u8], codec: u8, raw_len: u64, crc: u32) -> DecodedBlock needs { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    if codec == ontzip.corpus.archive.BLOCK_ZSTD {
+        let raw = Vec.filled<u8>(raw_len, 0)
+        let n = ontzip.bam.zstd.decompress_into(comp, mut raw)
+        if n < 0 || n.to_u64() != raw_len {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block zstd failed" }
+        }
+        if ontzip.checksum.crc32c(raw.view_of()) != crc {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block crc mismatch" }
+        }
+        DecodedBlock { ok: true, raw: raw, reason: "" }
+    } else if codec == ontzip.corpus.archive.BLOCK_LZMA {
+        let raw = Vec.filled<u8>(raw_len, 0)
+        let n = ontzip.corpus.ffi.lzma_block_decompress(comp, mut raw)
+        if n < 0 || n.to_u64() != raw_len {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block lzma failed" }
+        }
+        if ontzip.checksum.crc32c(raw.view_of()) != crc {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block crc mismatch" }
+        }
+        DecodedBlock { ok: true, raw: raw, reason: "" }
+    } else if codec == ontzip.corpus.archive.BLOCK_DNA_CM {
+        let raw = Vec.filled<u8>(raw_len, 0)
+        let n = ontzip.corpus.ffi.dnacm_decompress(comp, mut raw)
+        if n < 0 || n.to_u64() != raw_len {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block dna-cm failed" }
+        }
+        if ontzip.checksum.crc32c(raw.view_of()) != crc {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block crc mismatch" }
+        }
+        DecodedBlock { ok: true, raw: raw, reason: "" }
+    } else if codec == ontzip.corpus.archive.BLOCK_RAW {
+        if comp.len() != raw_len {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "raw block length mismatch" }
+        }
+        if ontzip.checksum.crc32c(comp) != crc {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block crc mismatch" }
+        }
+        let raw = Vec.with_capacity<u8>(comp.len())
+        raw.push_bytes(comp)
+        DecodedBlock { ok: true, raw: raw, reason: "" }
+    } else {
+        DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "unknown block codec" }
+    }
+}
+
 pub fn load_block(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, block_id: u32, mut cache: BlockCache) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     if cache.valid && cache.block_id == block_id {
         return
@@ -95,39 +147,155 @@ pub fn load_block(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, block_id: u32
     if comp.len() != comp_len {
         fail .Invalid { reason: "short block" }
     }
-    if codec == ontzip.corpus.archive.BLOCK_ZSTD {
-        let raw = Vec.filled<u8>(raw_len, 0)
-        let n = ontzip.bam.zstd.decompress_into(comp.view_of(), mut raw)
-        if n < 0 || n.to_u64() != raw_len {
-            fail .Invalid { reason: "block zstd failed" }
-        }
-        if ontzip.checksum.crc32c(raw.view_of()) != crc {
-            fail .Invalid { reason: "block crc mismatch" }
-        }
-        cache.raw = raw
-    } else if codec == ontzip.corpus.archive.BLOCK_LZMA {
-        let raw = Vec.filled<u8>(raw_len, 0)
-        let n = ontzip.corpus.ffi.lzma_block_decompress(comp.view_of(), mut raw)
-        if n < 0 || n.to_u64() != raw_len {
-            fail .Invalid { reason: "block lzma failed" }
-        }
-        if ontzip.checksum.crc32c(raw.view_of()) != crc {
-            fail .Invalid { reason: "block crc mismatch" }
-        }
-        cache.raw = raw
-    } else if codec == ontzip.corpus.archive.BLOCK_RAW {
-        if comp_len != raw_len {
-            fail .Invalid { reason: "raw block length mismatch" }
-        }
-        if ontzip.checksum.crc32c(comp.view_of()) != crc {
-            fail .Invalid { reason: "block crc mismatch" }
-        }
-        cache.raw = comp
-    } else {
-        fail .Invalid { reason: "unknown block codec" }
+    let res = decode_block_payload(comp.view_of(), codec, raw_len, crc)
+    if !res.ok {
+        let reason = res.reason.clone()
+        fail .Invalid { reason: reason }
     }
+    cache.raw = res.raw
     cache.block_id = block_id
     cache.valid = true
+}
+
+// ---------- parallel block prefetch for chunked members ----------
+
+@derive(Copy)
+pub struct ParSeg {
+    pub block_id: u32
+    pub c_start: u64
+    pub c_end: u64
+}
+
+struct ParItem {
+    comp: Vec<u8>
+    codec: u8
+    raw_len: u64
+    crc: u32
+}
+
+pub struct ParChunks {
+    pub segs: Vec<ParSeg>
+    pub seg_idx: u64
+    pub cidx: u64
+    pub win_start: u64
+    pub raws: Vec<Vec<u8>>
+    pub win_cap: u64
+    pub threads: u64
+}
+
+pub fn ParChunks.new(a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, threads: u64) -> ParChunks {
+    let segs = Vec.new<ParSeg>()
+    for i in 0..m.chunk_ids.len() {
+        let cid = m.chunk_ids[i]
+        let (bid, _) = ontzip.corpus.archive.chunk_loc(a, cid)
+        let mut_merged = false
+        if segs.len() > 0 {
+            let last = segs[segs.len() - 1]
+            if last.block_id == bid && last.c_end == i {
+                segs[segs.len() - 1] = ParSeg { block_id: bid, c_start: last.c_start, c_end: i + 1 }
+                mut_merged = true
+            }
+        }
+        if !mut_merged {
+            segs.push(ParSeg { block_id: bid, c_start: i, c_end: i + 1 })
+        }
+    }
+    let cap = if threads < 1 {
+        1
+    } else if threads > 4 {
+        4
+    } else {
+        threads
+    }
+    ParChunks {
+        segs: segs,
+        seg_idx: 0,
+        cidx: 0,
+        win_start: 0,
+        raws: Vec.new<Vec<u8>>(),
+        win_cap: cap,
+        threads: threads,
+    }
+}
+
+fn par_load_window(mut p: ParChunks, fd: std.os.Fd, a: ontzip.corpus.archive.Archive) -> () needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let start = p.seg_idx
+    let mut_end = start + p.win_cap
+    if mut_end > p.segs.len() {
+        mut_end = p.segs.len()
+    }
+    let end = mut_end
+    let n = end - start
+    let items = Vec.with_capacity<ParItem>(n)
+    let bt = a.block_table.view_of()
+    for j in 0..n {
+        let seg = p.segs[start + j]
+        let off = seg.block_id.to_u64() * ontzip.corpus.archive.BLOCK_ENTRY
+        let data_off = ontzip.corpus.util.rd_u64(bt, off)
+        let comp_len = ontzip.corpus.util.rd_u32(bt, off + 8).to_u64()
+        let raw_len = ontzip.corpus.util.rd_u32(bt, off + 12).to_u64()
+        let codec = bt[off + 16]
+        let crc = ontzip.corpus.util.rd_u32(bt, off + 20)
+        let comp = ontzip.corpus.util.read_exact_at(fd, data_off, comp_len)?
+        if comp.len() != comp_len {
+            fail .Invalid { reason: "short block" }
+        }
+        items.push(ParItem { comp: comp, codec: codec, raw_len: raw_len, crc: crc })
+    }
+    let results: Vec<DecodedBlock> = if p.threads <= 1 || n <= 1 {
+        let res = Vec.with_capacity<DecodedBlock>(n)
+        for i in 0..n {
+            res.push(decode_block_payload(items[i].comp.view_of(), items[i].codec, items[i].raw_len, items[i].crc))
+        }
+        res
+    } else {
+        std.tasks.par_map(items, { it => decode_block_payload(it.comp.view_of(), it.codec, it.raw_len, it.crc) })
+    }
+    let raws = Vec.with_capacity<Vec<u8>>(n)
+    for r in move results {
+        if !r.ok {
+            let reason = r.reason.clone()
+            fail .Invalid { reason: reason }
+        }
+        raws.push(r.raw)
+    }
+    p.win_start = start
+    p.raws = raws
+}
+
+fn par_emit_chunk(raw: [u8], cid: u32, a: ontzip.corpus.archive.Archive, mut out: std.bytes.Bytes) -> () fails { ontzip.corpus.archive.CorpusError } {
+    let raw_len = ontzip.corpus.archive.chunk_raw_len(a, cid)
+    let (_, ib) = ontzip.corpus.archive.chunk_loc(a, cid)
+    let crc = ontzip.corpus.archive.chunk_crc(a, cid)
+    let ib64 = ib.to_u64()
+    if ib64 + raw_len > raw.len() {
+        fail .Invalid { reason: "chunk out of block" }
+    }
+    let sl = raw[ib64..ib64 + raw_len]
+    if a.version == ontzip.corpus.archive.VERSION_1 && ontzip.checksum.crc32c(sl) != crc {
+        fail .Invalid { reason: "chunk crc mismatch" }
+    }
+    out.push_bytes(sl)
+}
+
+pub fn ParChunks.next(mut p: ParChunks, fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if p.seg_idx >= p.segs.len() {
+        return false
+    }
+    if p.seg_idx < p.win_start || p.seg_idx >= p.win_start + p.raws.len() {
+        par_load_window(mut p, fd, a)?
+    }
+    let seg = p.segs[p.seg_idx]
+    let cid = m.chunk_ids[p.cidx]
+    par_emit_chunk(p.raws[p.seg_idx - p.win_start].view_of(), cid, a, mut out)?
+    p.cidx += 1
+    if p.cidx >= seg.c_end {
+        p.seg_idx += 1
+        if p.seg_idx < p.segs.len() {
+            p.cidx = p.segs[p.seg_idx].c_start
+        }
+    }
+    true
 }
 
 pub fn load_chunk(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, cid: u32, mut cache: BlockCache, mut out: std.bytes.Bytes) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
@@ -781,12 +949,16 @@ fn extract_cram_recipe(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32,
 
 // ---------- member extraction ----------
 
-fn extract_raw_full(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd) -> () needs { std.sys.Fs, std.sys.Stdio, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+fn extract_raw_full(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, threads: u64, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let sh = ontzip.corpus.ffi.sha256_new()
     let total: u64 = 0
-    for cid in m.chunk_ids {
+    let pc = ParChunks.new(a, m, threads)
+    loop {
         chunk_buf.clear()
-        load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+        let more = pc.next(fd, a, m, mut chunk_buf)?
+        if !more {
+            break
+        }
         let data = chunk_buf.view_of()
         ontzip.corpus.ffi.sha256_update(sh, data)
         total += data.len()
@@ -1137,20 +1309,28 @@ pub fn extract_member_cached(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi
     let chunk_buf = std.bytes.Bytes.with_capacity(131072)
     if m.content_codec == ontzip.corpus.archive.CODEC_CHUNKS {
         if m.outer_recipe == 0 {
-            extract_raw_full(fd, a, m, mut cache, mut chunk_buf, to_stdout, out_fd)?
+            extract_raw_full(fd, a, m, threads, mut chunk_buf, to_stdout, out_fd)?
         } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_GZIP {
             let recon = GzipRecon.new(m.recipe, to_stdout, out_fd)?
-            for cid in m.chunk_ids {
+            let pc = ParChunks.new(a, m, threads)
+            loop {
                 chunk_buf.clear()
-                load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+                let more = pc.next(fd, a, m, mut chunk_buf)?
+                if !more {
+                    break
+                }
                 recon.feed(chunk_buf.view_of(), out_fd)?
             }
             recon.finish(out_fd, m)?
         } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_BGZF {
             let recon = BgzfRecon.new(m.recipe, to_stdout)?
-            for cid in m.chunk_ids {
+            let pc = ParChunks.new(a, m, threads)
+            loop {
                 chunk_buf.clear()
-                load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+                let more = pc.next(fd, a, m, mut chunk_buf)?
+                if !more {
+                    break
+                }
                 recon.feed(chunk_buf.view_of(), out_fd)?
             }
             recon.finish(out_fd, m)?
@@ -1159,9 +1339,13 @@ pub fn extract_member_cached(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi
             if recon.total_seq != m.logical_size || recon.total_orig != m.raw_size {
                 fail .Invalid { reason: "fasta recipe size mismatch: ${m.path}" }
             }
-            for cid in m.chunk_ids {
+            let pc = ParChunks.new(a, m, threads)
+            loop {
                 chunk_buf.clear()
-                load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+                let more = pc.next(fd, a, m, mut chunk_buf)?
+                if !more {
+                    break
+                }
                 recon.feed(chunk_buf.view_of(), out_fd)?
             }
             recon.finish(out_fd, m)?

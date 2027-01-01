@@ -29,6 +29,7 @@ pub const CODEC_ONTZ: u8 = 1
 pub const BLOCK_RAW: u8 = 0
 pub const BLOCK_ZSTD: u8 = 1
 pub const BLOCK_LZMA: u8 = 2
+pub const BLOCK_DNA_CM: u8 = 3
 
 pub const META_ZSTD: u8 = 0
 pub const META_LZMA: u8 = 1
@@ -92,6 +93,7 @@ pub struct EncodeOpts {
     pub codec_block_size: u32
     pub threads: u64
     pub use_lzma: bool
+    pub use_dna_cm: bool
 }
 
 pub fn default_opts() -> EncodeOpts {
@@ -104,6 +106,7 @@ pub fn default_opts() -> EncodeOpts {
         codec_block_size: 0,
         threads: 4,
         use_lzma: true,
+        use_dna_cm: true,
     }
 }
 
@@ -130,6 +133,7 @@ pub struct ChunkStore {
     pub cur: std.bytes.Bytes
     pub cur_h: u64
     pub use_lzma: bool
+    pub use_dna_cm: bool
     pub pending: Vec<std.bytes.Bytes>
     pub batch_cap: u64
 }
@@ -189,6 +193,7 @@ pub fn ChunkStore.new(opts: EncodeOpts) -> ChunkStore {
         cur: std.bytes.Bytes.with_capacity(opts.max_chunk + 16),
         cur_h: 0,
         use_lzma: opts.use_lzma,
+        use_dna_cm: opts.use_dna_cm,
         pending: pending,
         batch_cap: batch_cap,
     }
@@ -216,7 +221,7 @@ fn map_rehash(mut s: ChunkStore) {
     s.map_cap = new_cap
 }
 
-fn compress_block(raw: [u8], level: i32, use_lzma: bool) -> BlockComp needs { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+priv fn compress_block(raw: [u8], level: i32, use_lzma: bool, use_dna_cm: bool) -> BlockComp needs { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
     let raw_len = raw.len()
     let crc = ontzip.checksum.crc32c(raw)
     let cap = ontzip.bam.zstd.bound(raw_len) + 64
@@ -225,6 +230,7 @@ fn compress_block(raw: [u8], level: i32, use_lzma: bool) -> BlockComp needs { on
     let codec: u8 = BLOCK_RAW
     let comp_len: u64 = raw_len
     let lz: Vec<u8> = Vec.new()
+    let dna: Vec<u8> = Vec.new()
     if cn > 0 && cn.to_u64() < raw_len {
         codec = BLOCK_ZSTD
         comp_len = cn.to_u64()
@@ -237,11 +243,21 @@ fn compress_block(raw: [u8], level: i32, use_lzma: bool) -> BlockComp needs { on
             comp_len = ln.to_u64()
         }
     }
+    if use_dna_cm && raw_len >= 64 && ontzip.corpus.ffi.dnacm_is_candidate(raw) != 0 {
+        dna = Vec.filled<u8>(raw_len, 0)
+        let dn = ontzip.corpus.ffi.dnacm_compress(raw, mut dna)
+        if dn > 0 && dn.to_u64() < comp_len {
+            codec = BLOCK_DNA_CM
+            comp_len = dn.to_u64()
+        }
+    }
     let comp = std.bytes.Bytes.new()
     if codec == BLOCK_ZSTD {
         comp.push_bytes(scratch.view_of()[0..comp_len])
     } else if codec == BLOCK_LZMA {
         comp.push_bytes(lz.view_of()[0..comp_len])
+    } else if codec == BLOCK_DNA_CM {
+        comp.push_bytes(dna.view_of()[0..comp_len])
     }
     BlockComp { codec: codec, crc: crc, raw_len: raw_len, comp: comp }
 }
@@ -252,14 +268,15 @@ pub fn drain_pending(mut s: ChunkStore, fd: std.os.Fd) -> () needs { std.sys.Fs,
     }
     let lvl = s.level
     let ul = s.use_lzma
+    let ud = s.use_dna_cm
     let results: Vec<BlockComp> = if s.batch_cap <= 1 || s.pending.len() == 1 {
         let res = Vec.with_capacity<BlockComp>(s.pending.len())
         for i in 0..s.pending.len() {
-            res.push(compress_block(s.pending[i].view_of(), lvl, ul))
+            res.push(compress_block(s.pending[i].view_of(), lvl, ul, ud))
         }
         res
     } else {
-        std.tasks.par_map(s.pending, { p => compress_block(p.view_of(), lvl, ul) })
+        std.tasks.par_map(s.pending, { p => compress_block(p.view_of(), lvl, ul, ud) })
     }
     let idx: u64 = 0
     for r in move results {
@@ -2099,7 +2116,7 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
         let comp_len = ontzip.corpus.util.rd_u32(d, boff + 8).to_u64()
         let raw_len = ontzip.corpus.util.rd_u32(d, boff + 12).to_u64()
         let codec = d[boff + 16]
-        if codec > BLOCK_LZMA || raw_len == 0 || comp_len > raw_len || raw_len > MAX_BLOCK_RAW || raw_len > max_block {
+        if codec > BLOCK_DNA_CM || raw_len == 0 || comp_len > raw_len || raw_len > MAX_BLOCK_RAW || raw_len > max_block {
             fail .Invalid { reason: "bad block table entry" }
         }
         if data_off_b < HEADER_LEN || data_off_b > meta_off {

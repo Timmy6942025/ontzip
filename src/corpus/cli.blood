@@ -2,7 +2,7 @@ namespace ontzip.corpus.cli
 
 fn usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage:")
-    std.sys.Stdio.eprintln("  corpus create <manifest.tsv|files...> <out.ontc> [--block-size N] [--level N] [--min-chunk N] [--max-chunk N] [--mask-bits N] [--codec-block-size N] [--threads N] [--no-lzma]")
+    std.sys.Stdio.eprintln("  corpus create <manifest.tsv|files...> <out.ontc> [--block-size N] [--level N] [--min-chunk N] [--max-chunk N] [--mask-bits N] [--codec-block-size N] [--threads N] [--no-lzma] [--no-dna-cm]")
     std.sys.Stdio.eprintln("  corpus info <archive.ontc>")
     std.sys.Stdio.eprintln("  corpus list <archive.ontc>")
     std.sys.Stdio.eprintln("  corpus extract <archive.ontc> <member> [out|-] [--threads N]")
@@ -73,6 +73,9 @@ fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Ta
                 i += 2
             } else if a == "--no-lzma" {
                 opts.use_lzma = false
+                i += 1
+            } else if a == "--no-dna-cm" {
+                opts.use_dna_cm = false
                 i += 1
             } else if a.starts_with("-") && a != "-" {
                 fail ontzip.io.UsageError { msg: "unknown option: ${a}" }

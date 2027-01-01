@@ -7,7 +7,47 @@ sections below summarize the Wave 1–9 development program (2026-12-25 → 2026
 produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
 H2g verification, and the post-1.0.0 v1.0.1 candidate changes (Wave 10A–10D), verified in
 Wave 10 H2h, plus the Wave 11D Python libontzip backend, the Wave 11C ONTC block-codec probe
-fix, and Wave 12B VCF4 side-stream compression.
+fix, Wave 12B VCF4 side-stream compression, and the Wave 12A ONTC DNA-CM block codec.
+
+## [Unreleased] — post-v1.0.1 (Wave 12A, 2027-01-01)
+
+Changes on top of Wave 11C (`7c402ac`, on Wave 11A/11D `8e2f4d8`), rebased onto Wave 12B
+(`0ab177c`) / Wave 11B (`6066931`): ONTC v2 block codec `BLOCK_DNA_CM = 3` for DNA/FASTA
+blocks, integrated from the verified `dnacm3` context-mixing prototype. Archive, verify, and
+extract numbers below were measured on `7c402ac` + Wave 12A before Wave 12B/11B landed; build
+hashes and gates below are the final rebased tree (`6066931` + Wave 12A). `build/ontzip` **11,666,019 B** sha256
+`999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`; `build/ontzip-linux`
+**12,048,096 B** static x86-64 ELF sha256
+`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`.
+
+### Added
+
+- **ONTC DNA-CM block codec (`BLOCK_DNA_CM = 3`, `src/ffi/dnacm.c`, `src/corpus/{ffi,archive,extract,cli}.blood`, `package.blood`):** pure-integer context-mixing coder for DNA/FASTA blocks (direct context orders 1..8 plus hashed orders 10,12,14,16,18,20,24,32 at 2^23 states, count-adaptive 22-bit probability + 10-bit count state maps, 4-context logistic mixer, 16/24-mer verified match model, RLE-framed non-ACGT mask, arithmetic coder; embedded stretch/squash tables; no libm). Encoder tries DNA-CM after zstd-19/LZMA on candidate blocks (64 B..256 MiB, no NUL bytes, ≥90% uppercase A/C/G/T) and keeps it only when strictly smaller; `corpus create --no-dna-cm` opts out. `open_archive` accepts codec `3`; old readers reject archives with DNA-CM blocks cleanly at open (`corpus: invalid: bad block table entry`, exit 1, no partial output). Payload format, decoder validation, and error strings (`block dna-cm failed`, `block crc mismatch`) are documented in `docs/SPEC.md`.
+- **Parallel block prefetch for chunked member extraction (`ParChunks` in `src/corpus/extract.blood`):** raw/gzip/BGZF/FASTA-recipe members decode blocks in windows of up to `clamp(threads, 1, 4)` when `corpus extract --threads N` > 1, bounding decode RSS while using multiple cores for the single-threaded DNA-CM decoder; ONTZ containers and `corpus range` stay sequential.
+- **Tests:** `tests/corpus_tests.blood` adds "corpus dna-cm block codec kat mask corruption and opt-out" (KATs, malformed payloads, NUL/small-cap rejects, archive roundtrip/range/verify/bit-flip/header corruption/opt-out), adds `use_dna_cm` to every `EncodeOpts` literal, and updates the crafted unknown-codec OOB tests from codec byte 3 to 4.
+
+### Changed
+
+- ONTC v2 archives now select DNA-CM for DNA/FASTA blocks when smaller; blocks that do not select DNA-CM keep Wave 11C's zstd-19/LZMA selection and payloads. Measured on the 28 DNA blocks (blocks 0–27) of the 16-member archive: LZMA 53,490,329 B → DNA-CM 50,827,639 B = **−2,662,690 B (−4.9779%)**, 1.828031 → 1.737034 bits per ACGT base; blocks 28 and 55 (mixed/ACGT-poor) stay zstd.
+- **Full 16-member archive:** **1,585,502,696 B** sha256
+  `19d4e2851d13ccd34d5f6c6b608aca105e5f2a21d8f1ecbe0ac9bc1dc676f009` (16 members, 3 refs, 174,357 chunks, 212 blocks: 154 raw, 30 zstd, 0 LZMA, 28 DNA-CM) vs Wave 11B baseline **1,588,552,216 B** `41e44ef4…` = **−3,049,520 B (−0.1920%)** and vs Wave 11C **1,588,165,398 B** `ad907ab8…` = **−2,662,702 B (−0.1677%)**; `blocks_comp` 1,584,969,166 (DNA-CM −2,662,690 B + Wave 11C probe fix −386,938 B), metadata raw 1,958,086 / comp 533,434; create 1,190.17 s real / 4,030.19 s user / 9.59 s sys, max RSS 4,605,132,800 B at load 14.09→13.50; verify OK 16/16 (1,171.79 s real / 3,343.34 s user / 7.21 s sys, max RSS 3,760,013,312 B at load 3.27→2.11); `demo.fasta` extract 35.99 s / 1,470,152,704 B RSS at `--threads 12` and 100.07 s / 393,543,680 B RSS at `--threads 1`, `chr20.fna` extract 8.19 s / 1,466,548,224 B RSS at `--threads 12` and 25.94 s / 393,461,760 B RSS at `--threads 1` (all SHA-256 = source). Old reader `86315f12…` fails cleanly at open with `corpus: invalid: bad block table entry` (exit 1).
+
+### Compatibility
+
+- Append-only block codec ID `3` (`0` raw, `1` zstd, `2` LZMA, `3` DNA-CM); no ONTC version/header/metadata codec/member kind/recipe changes; pre-Wave-12A readers (e.g. Wave 11A `86315f12…`) fail cleanly with `corpus: invalid: bad block table entry` (exit 1, no partial output); new readers read v1/v2 including codecs 0–3. `corpus create --no-dna-cm` reproduces the Wave 11C zstd-19/LZMA selection. See `docs/COMPATIBILITY.md` Wave 12A.
+
+### Verification (Wave 12A, 2027-01-01)
+
+`blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at
+`src/cram/cram.blood:113`); `blood test --timeout 120` **312/312**; `blood
+build -o build/ontzip` ok (`build/ontzip` 11,666,019 B sha256
+`999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`); `./build/ontzip
+selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for
+`999bfd1d…`); Python **46/46**; `make lib-test` 13/13 (15 exported symbols; `build/libontzip.dylib`
+10,202,860 B `d540b3c6…`, `build/libontzip.a` 14,992,040 B `6c2ec5b6…`); `make linux` ok
+(`build/ontzip-linux` 12,048,096 B static x86-64 ELF sha256
+`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`). Full conformance matrix,
+red-team refresh, and x86-64 Linux runtime verification were not re-run for Wave 12A.
 
 ## [Unreleased] — post-v1.0.1 (Wave 12B, 2027-01-01)
 
@@ -129,7 +169,7 @@ record. `build/ontzip` **11,549,683 B** sha256
 `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120`
 **307/307**; `blood build -o build/ontzip` ok; `selftest` 34/34; legacy conformance 50/50
 (16 legacy, 34 current; refreshed for `13e29b8d…`); Python **46/46**; `make lib-test` 13/13
-(`build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B
+(`build/libontzip.dylib` 10,202,860 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B
 `4affc7da…`); `make linux` ok (`build/ontzip-linux` 11,921,120 B `7a65e53d…`). New full
 16-member archive **1,588,165,398 B** sha256 `ad907ab89da3f28dcfda144346a8e964dd2f6d968fa11eb9aa7ed5610419968a` (`1,362.63 s real / 4,084.39 s user / 10.19 s sys`, max RSS `4,116,758,528 B`); `verify_new16.py` OK (30/30 zstd blocks decompressed + CRC32C match; 28 raw→zstd blocks match zstd-19 sizes; all 184 other blocks unchanged; metadata raw differs only in block table: 28 codec bytes + comp_len/data_off fields; header offsets consistent); affected members 7, 8, 9, 10, 11, 13, 14 extracted streaming to SHA-256 matching `corpus info`; old binary `86315f12…` info rc=0 and member 11 extraction SHA-256 match; `corpus info` rc=0. Full conformance matrix, red-team refresh,
 and full 16-member `corpus verify` were not re-run for Wave 11C.
