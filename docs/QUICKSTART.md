@@ -1,7 +1,7 @@
 # ONTZ quickstart
 
 This walkthrough was run end-to-end on the **Wave 11+12 H2i final verification build** on
-`main` `6d85ab1` (Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B `6066931` / Wave 11C
+`main` `8e58609` (build base `6d85ab1`; Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B `6066931` / Wave 11C
 `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`, 2027-01-01): `build/ontzip`
 **11,666,019 B**, SHA-256 `999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`
 (Apple M4 Pro, macOS arm64, Blood v0.0.28). Every command below was executed on that binary
@@ -17,12 +17,12 @@ verified on GitHub Actions run 53097702144. Sizes and SHA-256 values are determi
 timings (`elapsed_ms`, MB/s) vary with host load and are shown as captured.
 
 The v1.0.0 release binaries remain `79bc926c…` / `4d847616…`; the v1.0.1 tag and GitHub release
-have not been created yet (candidate pending tag/release; see
-[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)). `main` carries post-candidate changes
-after the v1.0.1 candidate commit `3ecd996` (Wave 11A/11B/11C/11D and Wave 12A/12B); they are
-verified in the Wave 11+12 H2i pass (`999bfd1d…`) and summarized in
-[CHANGELOG.md](../CHANGELOG.md) and [RESULTS.md](RESULTS.md) (the v1.0.1 release notes remain
-the candidate document).
+are created by the Captain after the owner's go-ahead (candidate pending tag/release; see
+[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)). `main` (`8e58609`, H2i docs on build base
+`6d85ab1`) carries the v1.0.1 candidate changes (Wave 10A–10D, Wave 11A/11B/11C/11D and
+Wave 12A/12B), verified in the Wave 11+12 H2i pass (`999bfd1d…`) and summarized in
+[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md), [CHANGELOG.md](../CHANGELOG.md) and
+[RESULTS.md](RESULTS.md).
 
 ## 1. Build and identify the binary
 

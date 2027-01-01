@@ -21,9 +21,10 @@ build verified at runtime. See [CHANGELOG.md](../CHANGELOG.md) for the full hist
 ## Post-release update: v1.0.1 candidate (Wave 10, 2027-01-01)
 
 This section is a post-v1.0.0 addition; the v1.0.0 tag remains at `4b3cb84` and the v1.0.0
-artifacts below are unchanged. The v1.0.1 candidate adds the Wave 10A–10D changes and is
-fully verified on `main` `5b95cba`; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md) for
-the complete v1.0.1 candidate notes.
+artifacts below are unchanged. The v1.0.1 candidate adds the Wave 10A–10D changes (later
+extended by Wave 11A–11D and Wave 12A–12B and fully verified by the Wave 11+12 H2i pass on
+`main` `8e58609`); see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md) for the complete
+v1.0.1 candidate notes.
 
 - **Version reporting added:** `./build/ontzip version`, `--version`, and `-V` exit 0 and print
   `ontzip 1.0.1`, `container: ontz-v1 (version 1)`, `codecs: 14`. `--help` lists the command
@@ -50,7 +51,7 @@ the complete v1.0.1 candidate notes.
   cross_version 47/47, platform 35/35, audit 41 probes 40 ok / 1 info / 0 defects), and the
   16-member ONTC archive (1,588,552,216 B `41e44ef4…`, verify OK 16/16, ranges byte-identical)
   were re-run fresh on `bf2b6537…`; details in [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md).
-  The v1.0.1 tag and GitHub release have not been created yet.
+  The v1.0.1 tag and GitHub release are created by the Captain after the owner's go-ahead.
 - **Earlier intermediate builds (superseded, gates-verified only):** Wave 10B `f8f79678…` /
   `7bc7bd37…` and pre-rebase Wave 10C `9fd96030…` / `ea5a8072…`; full conformance/red-team/Linux
   verification was not run on those intermediate binaries. The v1.0.0 build `79bc926c…` /

@@ -11,7 +11,7 @@ head `dba7c88`: asset sha256 `cc915742…` verified, `ELF 64-bit LSB executable,
 bed, pod5, bam, bam2, signal-fst2; previous run 53068715636 verified `2cfa8746…` on Wave 10
 H2h); the workflow only downloads and runs the prebuilt release binary, it does not install
 Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 11+12 H2i
-final verification on main `6d85ab1` = Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B
+final verification on main `8e58609`, build base `6d85ab1` = Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B
 `6066931` / Wave 11C `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`; Blood
 v0.0.28): `make linux` → `build/ontzip-linux` **12,048,096 B**, sha256
 `cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e` (BLOOD_CPU=x86-64-v3;

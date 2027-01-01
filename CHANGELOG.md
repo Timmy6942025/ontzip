@@ -5,11 +5,26 @@ All notable changes to ONTZ are recorded here. The project follows
 [Semantic Versioning](https://semver.org/). Version 1.0.0 is the first public release; the
 sections below summarize the Wave 1–9 development program (2026-12-25 → 2026-12-31) that
 produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
-H2g verification, and the post-1.0.0 v1.0.1 candidate changes (Wave 10A–10D), verified in
-Wave 10 H2h, plus the Wave 11D Python libontzip backend, the Wave 11C ONTC block-codec probe
-fix, Wave 12B VCF4 side-stream compression, and the Wave 12A ONTC DNA-CM block codec.
+H2g verification, and the post-1.0.0 v1.0.1 update (Wave 10A–10D, Wave 11A–11D, Wave 12A–12B),
+fully verified by the Wave 11+12 H2i pass on `main` `8e58609`.
 
-## [Unreleased] — post-v1.0.1 final verification (Wave 11+12 H2i, 2027-01-01)
+## [1.0.1] - 2027-01-01
+
+Post-1.0.0 update on top of the v1.0.0 tag (`4b3cb84`; the v1.0.0 tag and its release artifacts
+are unchanged), fully verified by the Wave 11+12 H2i pass on `main` `8e58609` (verification run
+on build base `6d85ab1`; `dba7c88` and `8e58609` are the Linux workflow pin and the H2i
+docs/conformance/red-team/fixtures refresh and leave the binaries byte-identical; Blood
+v0.0.28). It combines the Wave 10A–10D candidate changes, Wave 11A/11B/11C/11D, Wave 12A/12B,
+and the Wave 11+12 H2i final verification. The `v1.0.1` tag and GitHub release are created by
+the Captain after the owner's go-ahead. Final artifacts: `build/ontzip` **11,666,019 B** sha256
+`999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`; `build/ontzip-linux`
+**12,048,096 B** static x86-64 ELF sha256
+`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`; `build/libontzip.dylib`
+10,202,860 B `d540b3c6…`; `build/libontzip.a` 14,992,040 B `6c2ec5b6…`; `include/libontzip.h`
+12,370 B `b4d57643…`. See `docs/RELEASE_NOTES_v1.0.1.md` for the release notes and
+`docs/RESULTS.md` for detailed results.
+
+### Final verification — Wave 11+12 H2i (2027-01-01)
 
 Final verification pass on `main` `6d85ab1` (Wave 12A ONTC DNA-CM block codec on Wave 11B /
 Wave 12B `6066931` / Wave 11C `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`;
@@ -20,7 +35,7 @@ and the Linux workflow pin changed. `build/ontzip` **11,666,019 B** sha256
 **12,048,096 B** static x86-64 ELF sha256
 `cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`.
 
-### Added
+#### Added
 
 - **Red-team probes (test harness only, `experiments/redteam-wave4/tools`):** `ontc_dna_cm`
   (platform; DNA-CM roundtrip/range, `--no-dna-cm` opt-out, 131 crafted payload/header/
@@ -38,7 +53,7 @@ and the Linux workflow pin changed. `build/ontzip` **11,666,019 B** sha256
   §13.14; `docs/conformance/{results.json,leaderboard.md}` refreshed on `999bfd1d…`;
   `docs/QUICKSTART.md` updated to the final build outputs.
 
-### Changed
+#### Changed
 
 - **Combined 16-member ONTC archive on the final tree:** **1,583,848,593 B** sha256
   `90715720e24c6bc036662fd60197c5bf6e7963d46b719add320da00a62ef4444` (16 members, 3 refs,
@@ -57,18 +72,19 @@ and the Linux workflow pin changed. `build/ontzip` **11,666,019 B** sha256
   `cc915742…` (commit `dba7c88`) and the `linux-verify-20261230` release asset replaced;
   GitHub Actions run **53097702144** passed (asset sha256 OK, static stripped x86-64 ELF,
   selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips).
-- **`docs/RELEASE_NOTES_v1.0.1.md` remains the v1.0.1 candidate document at `3ecd996`**
-  (tag/release pending); post-candidate main changes are recorded in this CHANGELOG and
-  `docs/RESULTS.md`.
+- **`docs/RELEASE_NOTES_v1.0.1.md` left at the Wave 10 H2h candidate (`3ecd996`) during
+  H2i** (tag/release pending); post-candidate main changes were recorded in this CHANGELOG
+  and `docs/RESULTS.md` (the release notes were later rewritten for the H2i-verified build in
+  Wave 13C; see the consolidated `[1.0.1] - 2027-01-01` entry above).
 
-### Verification (H2i, 2027-01-01)
+#### Verification (H2i, 2027-01-01)
 
 - Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params`
   advice at `src/cram/cram.blood:113`); `blood test --timeout 120` **312/312**; `selftest`
   34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `999bfd1d…`);
   Python **46/46**; `make lib-test` 13/13 (`build/libontzip.dylib` 10,202,860 B `d540b3c6…`,
   `build/libontzip.a` 14,992,040 B `6c2ec5b6…`); `make linux` ok.
-- Full conformance matrix fresh on `999bfd1d…`: Full conformance matrix fresh on `999bfd1d…` (5 balanced queues, `tools/conformance.py --wave2 --timeout 21600`; window 2027-01-01T05:44:21Z–07:36:30Z, merged 07:36:57Z): **70 experiments / 135 entries / 25 corpora**, 0 failures, 0 probe failures, 0 skipped (explicit `--experiment` selection of the 70 runnable experiments; the 31 non-runnable discovery entries H2h listed as skipped are not part of this run), **2,011/2,011** edge-case checks, **72/72** extra checks, every entry `build_sha256=999bfd1d…`; all 129 H2h entries present with identical decoded SHA-256 and only the 9 VCF4 size changes (3 experiments × GIAB/SUP/Tier1) plus 6 added `integrated-cli-bam2-1t`/`integrated-cli-bam2-ref-1t` entries (3 bam corpora each; +102 edge checks, +6 extra checks); see `docs/conformance/README.md` and `docs/conformance/results.json`.
+- Full conformance matrix fresh on `999bfd1d…` (5 balanced queues, `tools/conformance.py --wave2 --timeout 21600`; window 2027-01-01T05:44:21Z–07:36:30Z, merged 07:36:57Z): **70 experiments / 135 entries / 25 corpora**, 0 failures, 0 probe failures, 0 skipped (explicit `--experiment` selection of the 70 runnable experiments; the 31 non-runnable discovery entries H2h listed as skipped are not part of this run), **2,011/2,011** edge-case checks, **72/72** extra checks, every entry `build_sha256=999bfd1d…`; all 129 H2h entries present with identical decoded SHA-256 and only the 9 VCF4 size changes (3 experiments × GIAB/SUP/Tier1) plus 6 added `integrated-cli-bam2-1t`/`integrated-cli-bam2-ref-1t` entries (3 bam corpora each; +102 edge checks, +6 extra checks); see `docs/conformance/README.md` and `docs/conformance/results.json`.
 - Red-team suites fresh on `999bfd1d…` (2027-01-01T06:10:13Z–06:26:18Z, 965 s):
   `serious_total=0` — corrupt 16/28,616, fuzz 21/1,856, stream 22/22, cross_version 47/47,
   platform 38/38 (35 + 3 new), audit 46 probes 43 ok / 3 info / 0 defects (43 + 3 new).
@@ -79,7 +95,7 @@ and the Linux workflow pin changed. `build/ontzip` **11,666,019 B** sha256
   docs/USAGE.md + docs/PLATFORM.md; recorded as audit `info`). See `docs/REDTEAM_WAVE4.md`
   §13.14.
 
-## [Unreleased] — post-v1.0.1 (Wave 12A, 2027-01-01)
+### Wave 12A — ONTC DNA-CM block codec for FASTA/DNA blocks (2027-01-01)
 
 Changes on top of Wave 11C (`7c402ac`, on Wave 11A/11D `8e2f4d8`), rebased onto Wave 12B
 (`0ab177c`) / Wave 11B (`6066931`): ONTC v2 block codec `BLOCK_DNA_CM = 3` for DNA/FASTA
@@ -90,23 +106,23 @@ hashes and gates below are the final rebased tree (`6066931` + Wave 12A). `build
 **12,048,096 B** static x86-64 ELF sha256
 `cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`.
 
-### Added
+#### Added
 
 - **ONTC DNA-CM block codec (`BLOCK_DNA_CM = 3`, `src/ffi/dnacm.c`, `src/corpus/{ffi,archive,extract,cli}.blood`, `package.blood`):** pure-integer context-mixing coder for DNA/FASTA blocks (direct context orders 1..8 plus hashed orders 10,12,14,16,18,20,24,32 at 2^23 states, count-adaptive 22-bit probability + 10-bit count state maps, 4-context logistic mixer, 16/24-mer verified match model, RLE-framed non-ACGT mask, arithmetic coder; embedded stretch/squash tables; no libm). Encoder tries DNA-CM after zstd-19/LZMA on candidate blocks (64 B..256 MiB, no NUL bytes, ≥90% uppercase A/C/G/T) and keeps it only when strictly smaller; `corpus create --no-dna-cm` opts out. `open_archive` accepts codec `3`; old readers reject archives with DNA-CM blocks cleanly at open (`corpus: invalid: bad block table entry`, exit 1, no partial output). Payload format, decoder validation, and error strings (`block dna-cm failed`, `block crc mismatch`) are documented in `docs/SPEC.md`.
 - **Parallel block prefetch for chunked member extraction (`ParChunks` in `src/corpus/extract.blood`):** raw/gzip/BGZF/FASTA-recipe members decode blocks in windows of up to `clamp(threads, 1, 4)` when `corpus extract --threads N` > 1, bounding decode RSS while using multiple cores for the single-threaded DNA-CM decoder; ONTZ containers and `corpus range` stay sequential.
 - **Tests:** `tests/corpus_tests.blood` adds "corpus dna-cm block codec kat mask corruption and opt-out" (KATs, malformed payloads, NUL/small-cap rejects, archive roundtrip/range/verify/bit-flip/header corruption/opt-out), adds `use_dna_cm` to every `EncodeOpts` literal, and updates the crafted unknown-codec OOB tests from codec byte 3 to 4.
 
-### Changed
+#### Changed
 
 - ONTC v2 archives now select DNA-CM for DNA/FASTA blocks when smaller; blocks that do not select DNA-CM keep Wave 11C's zstd-19/LZMA selection and payloads. Measured on the 28 DNA blocks (blocks 0–27) of the 16-member archive: LZMA 53,490,329 B → DNA-CM 50,827,639 B = **−2,662,690 B (−4.9779%)**, 1.828031 → 1.737034 bits per ACGT base; blocks 28 and 55 (mixed/ACGT-poor) stay zstd.
 - **Full 16-member archive:** **1,585,502,696 B** sha256
   `19d4e2851d13ccd34d5f6c6b608aca105e5f2a21d8f1ecbe0ac9bc1dc676f009` (16 members, 3 refs, 174,357 chunks, 212 blocks: 154 raw, 30 zstd, 0 LZMA, 28 DNA-CM) vs Wave 11B baseline **1,588,552,216 B** `41e44ef4…` = **−3,049,520 B (−0.1920%)** and vs Wave 11C **1,588,165,398 B** `ad907ab8…` = **−2,662,702 B (−0.1677%)**; `blocks_comp` 1,584,969,166 (DNA-CM −2,662,690 B + Wave 11C probe fix −386,938 B), metadata raw 1,958,086 / comp 533,434; create 1,190.17 s real / 4,030.19 s user / 9.59 s sys, max RSS 4,605,132,800 B at load 14.09→13.50; verify OK 16/16 (1,171.79 s real / 3,343.34 s user / 7.21 s sys, max RSS 3,760,013,312 B at load 3.27→2.11); `demo.fasta` extract 35.99 s / 1,470,152,704 B RSS at `--threads 12` and 100.07 s / 393,543,680 B RSS at `--threads 1`, `chr20.fna` extract 8.19 s / 1,466,548,224 B RSS at `--threads 12` and 25.94 s / 393,461,760 B RSS at `--threads 1` (all SHA-256 = source). Old reader `86315f12…` fails cleanly at open with `corpus: invalid: bad block table entry` (exit 1).
 
-### Compatibility
+#### Compatibility
 
 - Append-only block codec ID `3` (`0` raw, `1` zstd, `2` LZMA, `3` DNA-CM); no ONTC version/header/metadata codec/member kind/recipe changes; pre-Wave-12A readers (e.g. Wave 11A `86315f12…`) fail cleanly with `corpus: invalid: bad block table entry` (exit 1, no partial output); new readers read v1/v2 including codecs 0–3. `corpus create --no-dna-cm` reproduces the Wave 11C zstd-19/LZMA selection. See `docs/COMPATIBILITY.md` Wave 12A.
 
-### Verification (Wave 12A, 2027-01-01)
+#### Verification (Wave 12A, 2027-01-01)
 
 `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at
 `src/cram/cram.blood:113`); `blood test --timeout 120` **312/312**; `blood
@@ -119,7 +135,7 @@ selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed 
 `cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`). Full conformance matrix,
 red-team refresh, and x86-64 Linux runtime verification were not re-run for Wave 12A.
 
-## [Unreleased] — post-v1.0.1 (Wave 12B, 2027-01-01)
+### Wave 12B — VCF4 side-stream LZMA1 + container-wide side table (2027-01-01)
 
 Wave 12B implements the frontier round-2 H2 VCF4 side-stream compression findings on top of
 Wave 11C (`7c402ac`, Wave 11A/11D base `8e2f4d8`): per-block LZMA1 side streams and a
@@ -134,7 +150,7 @@ refreshed for `4afd26f9…`), `make lib-test` ok (15 exported symbols, 13 ctypes
 `build/libontzip.dylib` 10,202,860 B `081aeca1…`, `build/libontzip.a` 14,962,032 B
 `3050eb4d…`), Python **46/46**, `make linux` ok.
 
-### Added
+#### Added
 
 - **VCF4 side-stream LZMA1 (method 2) and container-wide side table (method 4).**
   `src/vcf/codec.blood` / `src/vcf/stream.blood` now choose the smallest of raw (0), zstd-19
@@ -161,7 +177,7 @@ refreshed for `4afd26f9…`), `make lib-test` ok (15 exported symbols, 13 ctypes
   `docs/ARCHITECTURE.md`, `src/platform/registry.blood` VCF4 notes,
   `docs/conformance/legacy_fixtures.{json,md}` refreshed.
 
-### Changed
+#### Changed
 
 - **VCF4 container sizes (32 MiB blocks, 4T):** GIAB `20,601,834 -> 20,599,877 B`
   (-1,957 B; sides 18,180 -> 16,143); Tier1 `10,469,194 -> 9,795,367 B` (-673,827 B, -6.436%;
@@ -184,7 +200,69 @@ refreshed for `4afd26f9…`), `make lib-test` ok (15 exported symbols, 13 ctypes
   per-block LZMA in H2) is mostly subsumed by the whole-stream table. Method 3 remains
   reserved.
 
-## [Unreleased] — post-v1.0.1 (Wave 11C, 2027-01-01)
+### Wave 11B — BAM/BAM2 partial range decode for ONTC range reads (2027-01-01)
+
+ONTC `corpus range` on BAM/BAM2 ONTZ+BGZF members now validates the full container
+SHA-256/size, builds the BAM reference in memory from FASTA-recipe content chunks when
+possible (fallback: materialized temp FASTA), decodes only the overlapping ONTZ blocks, and
+rebuilds only the requested BGZF blocks; no decoded BAM temp file or full decoded BAM buffer
+is created and empty ranges validate the container without inner decode/rebuild. Outputs are
+byte-identical to the original file slices. Landed as `e5e49e4`, rebased onto Wave 12B as
+`6066931`.
+
+#### Added
+
+- **Implementation (`src/corpus/extract.blood`, `src/platform/index.blood`, `src/bam/ref.blood`):**
+  `Reader.open_refs(path, refs)` + shared private `reader_from_fd`; `bam.ref.ref_hash` shared
+  with `parse_fasta`; the `extract_range_ontz_bgzf` BAM/BAM2 branch scans the BGZF recipe for
+  the overlapping blocks/raw span, writes the container to a temp file for the full
+  SHA-256/size check, builds `BamRef` in memory when `content_codec == CODEC_CHUNKS &&
+  outer_recipe == RECIPE_FASTA` and the sum of contig lengths equals `logical_size` (else
+  `materialize_ref` + `load_refs`), opens `Reader.open_refs` validating codec (`bam`/`bam2`),
+  non-empty entries and `total_raw() == m.logical_size`, decodes the overlapping raw span with
+  `Reader.read_raw_range_partial`, and rebuilds only the overlapping BGZF blocks with
+  `bam_raw_lo` as decoded base.
+- **`Reader.read_raw_range_partial`:** BAM2 v4+ single-block ranges decode standalone via
+  `decode_block` (`decode_bam2_block` dependency closure) unless the block's `bam2_qual_blocks`
+  count reaches 3/4 of the container's block count (`sum_q * 4 >= n_total * 3`, matching
+  Wave 10D); multi-block ranges (`n_hit > 1`, including full coverage) and that high-QUAL case
+  call `decode_bam2_all_raw` once (4 threads) and copy overlapping slices. BAM v1/legacy paths
+  unchanged.
+- **Tests:** `tests/corpus_tests.blood` "corpus ontz bam2 partial range decode" (ref-required +
+  no-ref bam2, 2 blocks, start/mid/end/empty/clamp/full, corrupted payload clean fail, temp
+  cleanup) and `tests/platform_v2_tests.blood` `legacy_bam2_v5` partial range checks. Suite
+  **311/311** on the rebased Wave 11B tree.
+
+#### Changed
+
+- **Measured `corpus range` on the full 16-member archive** (baseline Wave 11A `86315f12…`; one
+  run each on the shared host; all outputs SHA-256-matched): `demo.bam` block 3 253.87 →
+  **162.52 s** wall, max RSS 1118.3 → **535.2 MiB** (lower-load pre-rebase run 76.36 s /
+  555.6 MiB); `demo_normal.bam` block 0 335.93 → **114.29 s**, RSS 415.9 → **204.3 MiB**
+  (2.94× wall, 2.04× less RSS); `demo_tumor.bam` block 3 392.88 → **86.17 s**, RSS 1138.7 →
+  **783.2 MiB** (4.56× wall, 1.45× less RSS); empty/clamp ranges 0.62–1.74 s. Multi-block and
+  high-QUAL ranges keep the container batched decode (`demo_tumor.bam` boundary 327.56 s /
+  771.7 MiB, start q=12 337.20 s / 758.1 MiB vs baseline 1138.7 MiB). Reference members are
+  FASTA-recipe content chunks for all three BAMs.
+- **Rejected / negative:** naive sequential standalone multi-block decode was slower than
+  container decode on the 6-block 1 MiB tumor slice (3 MB range 18.96 s vs 8.26 s baseline);
+  full16 tumor boundary standalone 383.79 s / 1627.49 s user vs final container fallback
+  327.56 s / 618.48 s user; standalone q=2–4 blocks spin on NEON team barriers under
+  shared-host load and inflate user CPU (wall/RSS still better; not changed to preserve
+  Wave 10D quiet-host scheduling).
+
+#### Verification (Wave 11B, 2027-01-01)
+
+Rebased build `2d1052a7…` (11,632,691 B): `blood check` ok; `blood lint` 0 findings (1
+pre-existing advice); `blood test --timeout 120` **311/311**; `selftest` 34/34; legacy
+conformance **50/50** (16 legacy, 34 current; refreshed for `2d1052a7…`); `make lib-test` ok
+(13 ctypes tests); Python **46/46**; `make linux` ok (`build/ontzip-linux` 12,008,032 B
+`0f03ce1e…`). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification
+were not re-run for Wave 11B (later re-run on the final build in H2i). Honest limits: q>=9
+blocks and multi-block ranges still decode the full container; BAM v1 covered by
+tests/fixtures only; timings measured under varying shared-host load (4–51).
+
+### Wave 11C — ONTC block-codec selection probe fix (2027-01-01)
 
 Changes on top of Wave 11A/11D (`8e2f4d8`): ONTC block-codec probe fix (writer output
 change for 28 raw blocks; v2 format and codec IDs unchanged) plus the Wave 11C experiment
@@ -193,7 +271,7 @@ record. `build/ontzip` **11,549,683 B** sha256
 `build/ontzip-linux` **11,921,120 B** static x86-64 ELF sha256
 `7a65e53dfbcc453fd6363d3e3229103c0f614fd16be561d1798352e32bfb0e94`.
 
-### Changed
+#### Changed
 
 - **ONTC block codec selection (`src/corpus/archive.blood`, Wave 11C).** `compress_block` now
   always tries zstd-19 (`level`; default 19) and stores `BLOCK_ZSTD` whenever `comp_len <
@@ -215,7 +293,7 @@ record. `build/ontzip` **11,549,683 B** sha256
   beyond zstd-1's 512 KiB window, within zstd-19's window) and asserts one `BLOCK_ZSTD` block
   with `comp_len < raw_len`, byte-exact extraction, and `verify_all == 0`.
 
-### Rejected / negative (details in `docs/EXPERIMENTS.md` Wave 11C and `docs/BENCHMARKS.md`)
+#### Rejected / negative (details in `docs/EXPERIMENTS.md` Wave 11C and `docs/BENCHMARKS.md`)
 
 - Per-block brotli q11 (vendored brotli 1.2.0, new `BLOCK_BROTLI=3` candidate): small
   archive 54,607,041→53,252,634 B (−1,354,402 B per-block min; q10+q11 −1,357,509 B), full
@@ -234,7 +312,7 @@ record. `build/ontzip` **11,549,683 B** sha256
   Wave 7C −6.620% decomposition: −6.408% recipe/metadata, −0.212% unrelated container
   codec/writer changes.
 
-### Gates (Wave 11C)
+#### Gates (Wave 11C)
 
 `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120`
 **307/307**; `blood build -o build/ontzip` ok; `selftest` 34/34; legacy conformance 50/50
@@ -244,13 +322,13 @@ record. `build/ontzip` **11,549,683 B** sha256
 16-member archive **1,588,165,398 B** sha256 `ad907ab89da3f28dcfda144346a8e964dd2f6d968fa11eb9aa7ed5610419968a` (`1,362.63 s real / 4,084.39 s user / 10.19 s sys`, max RSS `4,116,758,528 B`); `verify_new16.py` OK (30/30 zstd blocks decompressed + CRC32C match; 28 raw→zstd blocks match zstd-19 sizes; all 184 other blocks unchanged; metadata raw differs only in block table: 28 codec bytes + comp_len/data_off fields; header offsets consistent); affected members 7, 8, 9, 10, 11, 13, 14 extracted streaming to SHA-256 matching `corpus info`; old binary `86315f12…` info rc=0 and member 11 extraction SHA-256 match; `corpus info` rc=0. Full conformance matrix, red-team refresh,
 and full 16-member `corpus verify` were not re-run for Wave 11C.
 
-## [Unreleased] — post-v1.0.1 (Wave 11D, 2027-01-01)
+### Wave 11D — Python libontzip ctypes backend with CLI fallback (2027-01-01)
 
 Changes on top of the v1.0.1 candidate tree (`3ecd996`). No Blood source, CLI, or library
 code changed: `build/ontzip` (`bf2b6537…`) and `build/libontzip.dylib` (`e7b0b5b7…`) are
 byte-identical before and after.
 
-### Added
+#### Added
 
 - **Python in-process `libontzip` ctypes backend with CLI fallback (Wave 11D):**
   `python/ontzip` now runs `encode`, `decode`, `verify`, and `info(json=True)` in-process
@@ -299,7 +377,7 @@ byte-identical before and after.
   reconstruction, limitations, tests), `docs/C_LIBRARY.md` (package now uses the ABI,
   Wave 11D verification note, follow-ups), `python/README.md`.
 
-### Verification (Wave 11D, 2027-01-01)
+#### Verification (Wave 11D, 2027-01-01)
 
 - **Tree:** worktree on `3ecd996` (Wave 10 H2h, v1.0.1 candidate) + Wave 11D Python
   changes only; Blood v0.0.28, macOS arm64 (Apple M4 Pro). Binaries unchanged before and
@@ -333,7 +411,7 @@ byte-identical before and after.
   `ontzip: codec error: CodecError.BadMagic`) on all three backends.
 - **Disk:** workspace `du -sh` 6.0 GB (limit 23 GB); scratch corpora hardlinks removed.
 
-## [Unreleased] — post-v1.0.1 fixes (Wave 11A, 2027-01-01)
+### Wave 11A — fixes for Wave 10 H2h observations (2027-01-01)
 
 Wave 11A fixes the four pre-existing observations disclosed by Wave 10 H2h
 (`docs/REDTEAM_WAVE4.md` §13.12) on top of the v1.0.1 candidate. Container and codec output
@@ -341,7 +419,7 @@ bytes are unchanged for valid inputs; the fixes reject malformed inputs earlier 
 sidecars to their container. Rebased onto Wave 11D (`4fa2cfa`); Python suite 46/46. `build/ontzip` **11,549,683 B** sha256
 `86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524`.
 
-### Fixed
+#### Fixed
 
 - **ONTC `corpus range` BGZF recipe validation:** `src/corpus/extract.blood` adds
   `validate_bgzf_recipe_meta` (recipe bounds, `comp_id` in `{0,1,2}`, sum `raw_len` ==
@@ -379,7 +457,7 @@ sidecars to their container. Rebased onto Wave 11D (`4fa2cfa`); Python suite 46/
   `[--threads N]` on `index build`, `get-block`, `get-range`, `get-record`, `get-read`,
   `get-region`, and `bam2sam` (flags were already accepted and documented in `docs/USAGE.md`).
 
-### Added
+#### Added
 
 - **Tests:** `tests/platform_tests.blood` "cli version command and flags" asserts `--threads N`
   on all 7 help lines; `tests/vcf_tests.blood` adds "vcf gzip prefix larger than block size
@@ -401,13 +479,14 @@ sidecars to their container. Rebased onto Wave 11D (`4fa2cfa`); Python suite 46/
   `experiments/redteam-wave4/spec/registry.json` sidecar notes. `docs/RELEASE_NOTES_v1.0.1.md`
   is intentionally unchanged.
 
-## [Unreleased] — v1.0.1 candidate (2027-01-01)
+### Wave 10A–10D — v1.0.1 candidate changes (2027-01-01)
 
-Post-1.0.0 changes on top of the v1.0.0 tag (`4b3cb84`); the tag and its release artifacts
-are unchanged. The v1.0.1 tag and GitHub release have not been created yet (candidate pending
-tag/release; see `docs/RELEASE_NOTES_v1.0.1.md`).
+Wave 10 post-1.0.0 changes on top of the v1.0.0 tag (`4b3cb84`); the v1.0.0 tag and its
+release artifacts are unchanged. At the time of Wave 10 the v1.0.1 tag was pending; the
+consolidated `[1.0.1] - 2027-01-01` entry above covers the final H2i-verified build (see
+`docs/RELEASE_NOTES_v1.0.1.md`).
 
-### Added
+#### Added
 
 - **Version reporting (Wave 10B):** the CLI now accepts `version`, `--version`, and `-V`
   (exit 0) and prints:
@@ -462,7 +541,7 @@ tag/release; see `docs/RELEASE_NOTES_v1.0.1.md`).
   ~2,190 s estimate), `bam2sam` 313.7 s, `index build` 304.2 s (host load 2.7–25.6).
   Containers and decoded bytes are identical.
 
-### Changed
+#### Changed
 
 - **Version bump:** `package.blood` `version "1.0.1"`; Python package
   `python/pyproject.toml` `1.0.1` and `python/ontzip/__init__.py` `__version__ = "1.0.1"`
@@ -475,7 +554,7 @@ tag/release; see `docs/RELEASE_NOTES_v1.0.1.md`).
   the final Wave 10 H2h build `bf2b6537…` / `2cfa8746…`;
   `docs/conformance/legacy_fixtures.{json,md}` refreshed for `bf2b6537…`.
 
-### Security
+#### Security
 
 - Final-build red-team verification on `bf2b6537…` (Wave 10 H2h, 2027-01-01T01:22:59Z–01:43:35Z,
   1236.3 s): **0 serious findings**. Corrupt 16 codecs / 28,616 cases (28,566 clean_fail, 50
@@ -486,7 +565,7 @@ tag/release; see `docs/RELEASE_NOTES_v1.0.1.md`).
   observations from probe building (reproduced on `79bc926c…`, not introduced by Wave 10) are
   listed in §13.12.
 
-### Intermediate verification (Wave 10A/10B/10C intermediate builds)
+#### Intermediate verification (Wave 10A/10B/10C intermediate builds)
 
 - **Wave 10B (on `12df349`, intermediate build):** `build/ontzip` 11,466,707 B sha256
   `f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335`; `build/ontzip-linux`
@@ -510,7 +589,7 @@ tag/release; see `docs/RELEASE_NOTES_v1.0.1.md`).
 - Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were **not**
   re-run on these intermediate binaries; they were re-run on the final H2h build below.
 
-### Final verification (Wave 10 H2h, 2027-01-01)
+#### Final verification (Wave 10 H2h, 2027-01-01)
 
 - **Final v1.0.1 candidate build on main `5b95cba`** (Wave 10A libontzip C ABI, Wave 10B
   `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range
