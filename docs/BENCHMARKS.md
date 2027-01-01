@@ -3680,3 +3680,133 @@ Wave 8 H2f `00d814e`; Blood v0.0.28). `build/ontzip` **11,466,707 B** sha256
   asset sha256 `4d847616…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK,
   legacy conformance 50/50 (16 legacy, 34 current), 9 byte-exact round-trips (signal-scm3,
   fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2).
+
+## Wave 10C — ONTC create/verify speed + streaming range decode RSS (2027-01-01)
+
+Build base `origin/main` `4b3cb8424a3794243395c81945c7f2a81407f92c`; `build/ontzip` **11,499,875 B**
+sha256 `2a4c93d833da22f5173d7a6d3a9ad7dcd1228b96cc3fa19f8261d7857268d9cc`; `build/ontzip-linux`
+**11,861,728 B** static x86-64 ELF sha256
+`923111e47535d7d307f2ba5b8fd413d66e6784557ca309542dfae1deebf474dc`; `blood check` ok,
+`blood lint` 0 findings (1 pre-existing `swappable_str_params` advice on
+`ontzip.cram.recipe_rebuild_file`), `blood test --timeout 120` **302/302**, `selftest` 34/34,
+legacy conformance **50/50** (16 legacy, 34 current; refreshed for `2a4c93d8…`), `make linux`
+ok.
+
+Host: shared Apple Silicon MacBook Pro; final runs under load average 11–17 with sibling
+agents active (one sibling `ontzip get-record` used ~200% CPU during final verify). Wall times
+are contended, so user CPU, instructions retired, and cycles are reported alongside wall.
+
+### 16-member ONTC v2 create (`experiments/ontc-v3/manifest.tsv`, `--threads 12`)
+
+Baseline binary `79bc926c…` vs Wave 10C binary (create ran on the build immediately before the
+final lint-only/verify-scheduling edits; encode path identical). Both archives:
+**1,588,552,216 B** sha256 `41e44ef4c367e4e01fd233cacf56c720fee0c07359d7a07369632b6af9d70357`
+(16 members, 3 refs, 174,357 chunks, 212 blocks, unique 1,773,881,375 B, dup_saved 64,764,439 B,
+blocks_raw 1,773,881,375 / blocks_comp 1,588,018,794, metadata raw 1,958,086 / comp 533,326).
+
+| metric | baseline `79bc926c…` | Wave 10C | delta |
+|---|---:|---:|---:|
+| real | 1181.19 s | **1089.60 s** | **-91.59 s (-7.8%)** |
+| user | 3394.22 s | 3728.91 s | +334.69 s (+9.9%) |
+| sys | 12.63 s | 6.16 s | -6.47 s |
+| max RSS | 4,063,084,544 B | **3,866,116,096 B** | **-196,968,448 B (-4.8%)** |
+| peak footprint | 4,094,807,736 B | **3,693,056,224 B** | **-401,751,512 B (-9.8%)** |
+| instructions retired | 37,727,077,617,497 | 37,712,795,413,011 | -14.3e9 (-0.04%) |
+| cycles elapsed | 11,918,890,807,023 | 11,974,209,205,373 | +55.3e9 (+0.46%) |
+| avg cores (real) | 2.87 | 3.42 | +19% |
+
+Instructions retired are flat while user CPU is +9.9% and cycles are +0.46%, i.e. the same work
+at lower effective clock/E-core share under host contention; the parallel block compressor
+(FASTA phase) still cut wall time. Per-member cumulative create times (baseline → Wave 10C):
+
+| member | baseline | Wave 10C | delta |
+|---|---:|---:|---:|
+| 0 chr20.fna | 61.16 | 1.49 | -59.67 |
+| 1 demo.fasta | 263.57 | 51.35 | -152.55 (m1 delta 49.86 vs 202.41) |
+| 2 tb_nc000962.3.fasta | 272.15 | 51.44 | -8.49 (m2 delta 0.09 vs 8.58) |
+| 3 demo.bam | 342.52 | 131.89 | +10.08 |
+| 4 demo_normal.bam | 405.80 | 195.58 | +0.41 |
+| 5 demo_tumor.bam | 499.02 | 298.73 | +9.93 |
+| 6 giab_hg001_happy.vcf.gz | 512.95 | 310.36 | -2.30 |
+| 7 hg002_sup_wf_sv.vcf.gz | 521.73 | 319.14 | 0.00 |
+| 8 hg002_sv_tier1_v0.6.vcf.gz | 532.69 | 329.73 | -0.37 |
+| 9 chrom_acc_pba15156_pileup_A0.bed.gz | 543.12 | 339.95 | -0.21 |
+| 10 zymo_gut_200k.fastq.gz | 793.37 | 636.51 | +46.31 |
+| 11 plasmid_basecalls.fastq | 793.56 | 636.75 | +0.05 |
+| 12 plasmid_556.pod5 | 852.58 | 713.24 | +17.47 |
+| 13 uhr_rna004_20k.blow5 | 1173.47 | 1080.54 | +46.41 |
+| 14 fast5_pass_far58230_5533.fast5 | 1175.97 | 1083.06 | +0.02 |
+| 15 demo_tumor.v31.cram | 1180.56 | 1088.81 | +1.16 |
+
+FASTA members 0–2 finished by **51.44 s** vs **272.15 s** (**-220.71 s, 5.29x** faster);
+VCF/BED members 6–9 took 41.22 s vs 44.10 s (-2.88 s). Single-threaded codecs (BAM, zymo,
+POD5, uhr, fast5, CRAM) were 131.8 s slower in wall time under the host frequency/contention
+variance recorded above (same instructions/cycles).
+
+### 16-member ONTC v2 verify (`corpus verify ... --threads 12`)
+
+Baseline `79bc926c…`: 1386.62 s real / 3489.25 user / 5.24 sys, max RSS 3,241,263,104 B,
+peak footprint 3,234,712,600 B; OK 16/16. Wave 10C: **1355.59 s real / 3865.86 s user / 5.34 s sys**, max RSS
+**2,838,364,160 B**, peak footprint **2,837,187,128 B**; OK 16/16. Speedup **1.023x** wall;
+max RSS 12.4% lower (1.14x); peak footprint 12.3% lower (1.14x). Output member order is
+unchanged. Heavy zymo member (logical 711,760,223 B) was verified first sequentially (first
+lane output at 315.75 s, so heavy phase ended at ~314.2 s); then the serial BAM lane and light
+non-BAM lane ran concurrently (lanes started at ~314.2 s). BAM lane per-member print times:
+member 3 at 605.38 s (291.0 s lane time), member 4 at 918.24 s (312.9 s), member 5 at
+1350.68 s (432.4 s), member 15 at 1355.58 s (4.9 s). CRAM member 15 (cache reuse of decoded
+tumor BAM) took 4.90 s vs baseline member-15 delta 302.11 s (61.7x faster). Per-member
+cumulative print times (baseline → Wave 10C):
+
+| member | baseline | Wave 10C |
+|---|---:|---:|
+| 0 chr20.fna | 0.91 | 315.75 |
+| 1 demo.fasta | 4.20 | 320.24 |
+| 2 tb_nc000962.3.fasta | 4.29 | 320.35 |
+| 3 demo.bam | 179.72 | 605.38 |
+| 4 demo_normal.bam | 387.64 | 918.24 |
+| 5 demo_tumor.bam | 699.53 | 1350.68 |
+| 6 giab_hg001_happy.vcf.gz | 709.55 | 1350.68 |
+| 7 hg002_sup_wf_sv.vcf.gz | 713.76 | 1350.68 |
+| 8 hg002_sv_tier1_v0.6.vcf.gz | 718.52 | 1350.68 |
+| 9 chrom_acc_pba15156_pileup_A0.bed.gz | 726.49 | 1350.68 |
+| 10 zymo_gut_200k.fastq.gz | 978.81 | 1350.68 |
+| 11 plasmid_basecalls.fastq | 978.92 | 1350.68 |
+| 12 plasmid_556.pod5 | 1018.11 | 1350.68 |
+| 13 uhr_rna004_20k.blow5 | 1084.31 | 1350.68 |
+| 14 fast5_pass_far58230_5533.fast5 | 1084.50 | 1350.68 |
+| 15 demo_tumor.v31.cram | 1386.61 | 1355.58 |
+
+Instructions retired fell from 38,259,878,105,371 to **33,333,071,414,724** (-12.9%, the CRAM
+cache removes the second tumor BAM decode); cycles elapsed 12,257,055,247,819 →
+12,319,236,106,520 (+0.5%), user CPU 3489.25 → 3865.86 s (+10.8%, effective clock ~3.19 vs
+~3.51 GHz), avg cores 2.52 → 2.85. The BAM lane ran 1.39–1.66x slower than baseline per member
+under host contention (sibling `ontzip get-record` at ~200% CPU sharing bam2/SME and load
+11–28), so wall time improved only **-31.03 s (-2.2%)** despite the CRAM cache cutting member
+15 from 302.11 s to 4.90 s and the light lane being fully hidden; at baseline BAM-lane member
+times the same schedule would be ~1014 s (314.2 + 175.43 + 207.92 + 311.89 + 4.90, estimate).
+Max RSS dropped **12.4%** to 2,838,364,160 B (heavy zymo phase alone; baseline 3,241,263,104 B),
+peak footprint 3,234,712,600 → 2,837,187,128 B (-12.3%). Members 6–14 were verified by the
+light lane and buffered in member order until member 5 printed (all pending at 1350.68 s).
+
+### ONTC range reads on routed VCF/BED members (64 KiB ranges, byte-identical)
+
+`corpus range <archive> <member> <offset> <length> <out>` on the 16-member archive
+(sha256 `41e44ef4…`), baseline binary vs Wave 10C binary, sequential runs (load average
+17.06/17.34/15.89 → 14.22/16.62/15.71). Every output is byte-identical to the baseline binary
+and to the original file slice (SHA-256 checked against a Python read of the original corpus
+file).
+
+| member / range | bytes | baseline real / user / sys | baseline max RSS | Wave 10C real / user / sys | Wave 10C max RSS | speedup | RSS reduction |
+|---|---:|---|---:|---|---:|---:|---:|
+| hg002_sup_wf_sv.vcf.gz @ 12,345,678 | 65,536 | 0.82 / 0.74 / 0.06 s | 1,230,979,072 B | 0.18 / 0.17 / 0.00 s | 119,947,264 B | 4.56x | 10.26x |
+| hg002_sv_tier1_v0.6.vcf.gz @ 4,567,890 | 65,536 | 0.67 / 0.64 / 0.02 s | 379,273,216 B | 0.22 / 0.21 / 0.00 s | 100,663,296 B | 3.05x | 3.77x |
+| chrom_acc_pba15156_pileup_A0.bed.gz @ 1,000,000 | 65,536 | 2.58 / 2.53 / 0.04 s | 836,222,976 B | 0.28 / 0.27 / 0.00 s | 74,104,832 B | 9.21x | 11.28x |
+| giab_hg001_happy.vcf.gz @ 100,000,000 | 65,536 | 8.52 / 8.38 / 0.13 s | 2,363,392,000 B | 1.34 / 1.33 / 0.00 s | 101,728,256 B | 6.36x | 23.23x |
+
+Expected slice SHA-256 and output SHA-256: sup `8e7b5d6a34ae…`, tier1 `4a7ba250fdc3…`, BED
+`0695e7eb2fd0…`, giab `01495672db66…`; all match baseline output and original slices. Extra
+boundary ranges checked byte-identical (baseline vs Wave 10C, and expected SHA-256): giab
+0+100 `246fd57c6252…`, giab 50,000,000+131,072 `c3507fec1370…`, sup 0+100 `d7c3a9440b99…`,
+sup 44,040,000+65,536 (868 B) `4c70c812e427…`, sup 12,345,678+0 (empty) `e3b0c44298fc…`,
+tier1 25,700,000+65,536 (38,211 B) `f405a9a57034…`, BED 55,900,000+65,536 (48,955 B)
+`65167d4726cf…`, BED 0+100 `d9d3f69c050b…`.

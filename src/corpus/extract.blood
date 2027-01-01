@@ -14,6 +14,69 @@ pub fn BlockCache.new() -> BlockCache {
     }
 }
 
+pub struct BamDecCache {
+    pub ids: Vec<u32>,
+    pub paths: Vec<str>,
+}
+
+pub fn BamDecCache.new() -> BamDecCache {
+    BamDecCache {
+        ids: Vec.new<u32>(),
+        paths: Vec.new<str>(),
+    }
+}
+
+pub fn BamDecCache.get(c: BamDecCache, mi: u32) -> str {
+    for i in 0..c.ids.len() {
+        if c.ids[i] == mi {
+            return c.paths[i].clone()
+        }
+    }
+    ""
+}
+
+pub fn BamDecCache.put(mut c: BamDecCache, mi: u32, path: str) -> () {
+    for i in 0..c.ids.len() {
+        if c.ids[i] == mi {
+            return
+        }
+    }
+    c.ids.push(mi)
+    c.paths.push(path.clone())
+}
+
+pub fn cleanup_bam_cache(mut c: BamDecCache) -> () needs { std.sys.Fs } {
+    for i in 0..c.paths.len() {
+        let _ = ontzip.corpus.archive.remove_quiet(c.paths[i])
+    }
+    c.ids.clear()
+    c.paths.clear()
+}
+
+fn cached_bam_valid(path: str, want_size: u64, want_sha: [u8; 32]) -> bool needs { std.sys.Fs, ontzip.corpus.ffi.CorpusC } {
+    let ok = try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let sh = ontzip.corpus.ffi.sha256_new()
+        let buf = std.bytes.Bytes.with_capacity(1 << 20)
+        let total: u64 = 0
+        loop {
+            buf.clear()
+            let n = std.sys.Fs.read_some(fd, mut buf)?
+            if n == 0 {
+                break
+            }
+            ontzip.corpus.ffi.sha256_update(sh, buf.view_of())
+            total += n
+        }
+        let sha = ontzip.corpus.ffi.sha256_final(sh)
+        total == want_size && ontzip.corpus.util.eq32(sha, want_sha)
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    ok
+}
+
 pub fn load_block(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, block_id: u32, mut cache: BlockCache) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     if cache.valid && cache.block_id == block_id {
         return
@@ -543,7 +606,7 @@ pub fn FastaRecon.finish(mut g: FastaRecon, out_fd: std.os.Fd, m: ontzip.corpus.
     }
 }
 
-fn extract_cram_recipe(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+fn extract_cram_recipe(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64, mut bam_cache: BamDecCache) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let rv = m.recipe.view_of()
     if rv.len() < 8 {
         fail .Invalid { reason: "short cram recipe" }
@@ -562,8 +625,13 @@ fn extract_cram_recipe(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32,
     let bam_ref_path = ontzip.corpus.archive.tmp_path("crambamref", mi.to_u64())
     let recipe_tmp = ontzip.corpus.archive.tmp_path("cramrec", mi.to_u64())
     let out_cram = ontzip.corpus.archive.tmp_path("cramout", mi.to_u64())
+    let remove_bam = true
     defer ontzip.corpus.archive.remove_quiet(cont_path)
-    defer ontzip.corpus.archive.remove_quiet(bam_path)
+    defer {
+        if remove_bam {
+            ontzip.corpus.archive.remove_quiet(bam_path)
+        }
+    }
     defer ontzip.corpus.archive.remove_quiet(ref_path)
     defer ontzip.corpus.archive.remove_quiet(bam_ref_path)
     defer ontzip.corpus.archive.remove_quiet(recipe_tmp)
@@ -594,30 +662,37 @@ fn extract_cram_recipe(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32,
             mut_ref = ref_path.clone()
         }
     }
-    let dopts = ontzip.platform.api.DecodeOptions {
-        threads: if threads == 0 { 4 } else { threads },
-        ref: mut_bm_ref.clone(),
+    let cached_bam = bam_cache.get(bam_mi)
+    let mut_bam_path = bam_path.clone()
+    if cached_bam != "" && cached_bam_valid(cached_bam, bm.logical_size, bm.logical_sha256) {
+        mut_bam_path = cached_bam.clone()
+        remove_bam = false
+    } else {
+        let dopts = ontzip.platform.api.DecodeOptions {
+            threads: if threads == 0 { 4 } else { threads },
+            ref: mut_bm_ref.clone(),
+        }
+        let dec_ok = try {
+            ontzip.platform.api.decode_file(cont_path, bam_path, dopts)?
+            true
+        } catch {
+            std.sys.IoError { .. } => fail .Invalid { reason: "decode I/O error for ${bm.path}" },
+            ontzip.codec.CodecError.Unsupported { .. } => fail .Unsupported { reason: "decode unsupported for ${bm.path}" },
+            ontzip.codec.CodecError.Invalid { reason } => fail .Invalid { reason: "decode failed for ${bm.path}: ${reason}" },
+            ontzip.codec.CodecError.Truncated => fail .Invalid { reason: "decode truncated for ${bm.path}" },
+            ontzip.codec.CodecError.TooLarge => fail .Invalid { reason: "decode too large for ${bm.path}" },
+            ontzip.codec.CodecError.ChecksumMismatch => fail .Mismatch { reason: "decode checksum mismatch for ${bm.path}" },
+            ontzip.codec.CodecError.BadMagic => fail .Invalid { reason: "decode bad magic for ${bm.path}" },
+            ontzip.codec.CodecError.BadVersion { .. } => fail .Invalid { reason: "decode bad version for ${bm.path}" },
+            ontzip.codec.CodecError.BadHeader { .. } => fail .Invalid { reason: "decode bad header for ${bm.path}" },
+            ontzip.io.UsageError { msg } => fail .Invalid { reason: "decode rejected for ${bm.path}: ${msg}" },
+        }
+        let _ = dec_ok
     }
-    let dec_ok = try {
-        ontzip.platform.api.decode_file(cont_path, bam_path, dopts)?
-        true
-    } catch {
-        std.sys.IoError { .. } => fail .Invalid { reason: "decode I/O error for ${bm.path}" },
-        ontzip.codec.CodecError.Unsupported { .. } => fail .Unsupported { reason: "decode unsupported for ${bm.path}" },
-        ontzip.codec.CodecError.Invalid { reason } => fail .Invalid { reason: "decode failed for ${bm.path}: ${reason}" },
-        ontzip.codec.CodecError.Truncated => fail .Invalid { reason: "decode truncated for ${bm.path}" },
-        ontzip.codec.CodecError.TooLarge => fail .Invalid { reason: "decode too large for ${bm.path}" },
-        ontzip.codec.CodecError.ChecksumMismatch => fail .Mismatch { reason: "decode checksum mismatch for ${bm.path}" },
-        ontzip.codec.CodecError.BadMagic => fail .Invalid { reason: "decode bad magic for ${bm.path}" },
-        ontzip.codec.CodecError.BadVersion { .. } => fail .Invalid { reason: "decode bad version for ${bm.path}" },
-        ontzip.codec.CodecError.BadHeader { .. } => fail .Invalid { reason: "decode bad header for ${bm.path}" },
-        ontzip.io.UsageError { msg } => fail .Invalid { reason: "decode rejected for ${bm.path}: ${msg}" },
-    }
-    let _ = dec_ok
     let rfd = std.sys.Fs.open(recipe_tmp, .Truncate)?
     defer std.sys.Fs.close_quiet(move rfd)
     std.sys.Fs.write_all(rfd, rv)?
-    let rc = ontzip.cram.recipe_rebuild_file(bam_path, mut_ref, recipe_tmp, out_cram)
+    let rc = ontzip.cram.recipe_rebuild_file(mut_bam_path, mut_ref, recipe_tmp, out_cram)
     if rc != 0 {
         fail .Invalid { reason: "cram recipe rebuild failed for ${m.path}" }
     }
@@ -691,7 +766,7 @@ fn write_container_to_file(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: o
     }
 }
 
-fn materialize_ref(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, ref_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+fn materialize_ref(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, ref_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let ri = match ontzip.corpus.archive.find_ref(a, m.ref_name) {
         .Some(v) => v
         .None => fail .Invalid { reason: "missing reference ${m.ref_name}" },
@@ -727,12 +802,17 @@ fn materialize_ref(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.co
     }
 }
 
-fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64, mut bam_cache: BamDecCache) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let cont_path = ontzip.corpus.archive.tmp_path("cont", mi.to_u64())
     let dec_path = ontzip.corpus.archive.tmp_path("dec", mi.to_u64())
     let ref_path = ontzip.corpus.archive.tmp_path("ref", mi.to_u64())
+    let keep_dec = false
     defer ontzip.corpus.archive.remove_quiet(cont_path)
-    defer ontzip.corpus.archive.remove_quiet(dec_path)
+    defer {
+        if !keep_dec {
+            ontzip.corpus.archive.remove_quiet(dec_path)
+        }
+    }
     defer ontzip.corpus.archive.remove_quiet(ref_path)
     write_container_to_file(fd, a, m, mut cache, mut chunk_buf, cont_path)?
     let mut_ref = ""
@@ -761,6 +841,10 @@ fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ont
         ontzip.io.UsageError { msg } => fail .Invalid { reason: "decode rejected for ${m.path}: ${msg}" },
     }
     let _ = dec_ok
+    if (m.codec_name == "bam" || m.codec_name == "bam2") && m.outer_recipe == ontzip.corpus.recipe.RECIPE_BGZF {
+        bam_cache.put(mi, dec_path)
+        keep_dec = true
+    }
     let dfd = std.sys.Fs.open(dec_path, .Read)?
     defer std.sys.Fs.close_quiet(move dfd)
     let buf = std.bytes.Bytes.with_capacity(1 << 20)
@@ -812,7 +896,7 @@ fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ont
     }
 }
 
-fn extract_bam_fastq(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+fn extract_bam_fastq(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, to_stdout: bool, out_fd: std.os.Fd, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let r = ontzip.corpus.fastq_bam.parse_recipe(m.recipe)?
     if r.fastq_raw_len != m.raw_size || r.fastq_raw_len != m.logical_size {
         fail .Invalid { reason: "bam-fastq: raw length mismatch" }
@@ -873,7 +957,13 @@ fn extract_bam_fastq(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m
     emit(to_stdout, out_fd, out.view_of())?
 }
 
-pub fn extract_member(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+pub fn extract_member(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, threads: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let bam_cache = BamDecCache.new()
+    defer cleanup_bam_cache(mut bam_cache)
+    extract_member_cached(fd, a, mi, out_path, threads, mut bam_cache)?
+}
+
+pub fn extract_member_cached(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, threads: u64, mut bam_cache: BamDecCache) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     if mi >= a.n_members {
         fail .Invalid { reason: "member index out of range" }
     }
@@ -920,12 +1010,12 @@ pub fn extract_member(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, 
         } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_BAM_FASTQ {
             extract_bam_fastq(fd, a, mi, m, to_stdout, out_fd, threads)?
         } else if m.outer_recipe == ontzip.corpus.recipe.RECIPE_CRAM {
-            extract_cram_recipe(fd, a, mi, m, mut cache, mut chunk_buf, to_stdout, out_fd, threads)?
+            extract_cram_recipe(fd, a, mi, m, mut cache, mut chunk_buf, to_stdout, out_fd, threads, mut bam_cache)?
         } else {
             fail .Unsupported { reason: "unknown outer recipe" }
         }
     } else {
-        extract_ontz(fd, a, mi, m, mut cache, mut chunk_buf, to_stdout, out_fd, threads)?
+        extract_ontz(fd, a, mi, m, mut cache, mut chunk_buf, to_stdout, out_fd, threads, mut bam_cache)?
     }
 }
 
@@ -994,7 +1084,7 @@ fn fasta_seq_end(c: FastaContigRec, f: u64) -> u64 {
     if idx > c.seq_len { c.seq_len } else { idx }
 }
 
-fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, to_stdout: bool, out_fd: std.os.Fd, start: u64, end: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, to_stdout: bool, out_fd: std.os.Fd, start: u64, end: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let is_text_codec = m.codec_name == "vcf" || m.codec_name == "bed"
     let is_bam_codec = m.codec_name == "bam" || m.codec_name == "bam2"
     if (!is_text_codec && !is_bam_codec) || (is_text_codec && m.ref_name.len() > 0) {
@@ -1016,6 +1106,10 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
     let n_blocks = ontzip.corpus.util.rd_u32(rv, pos0)
     let cache = BlockCache.new()
     let chunk_buf = std.bytes.Bytes.with_capacity(131072)
+    let plan_pos: u64 = pos0 + 4
+    let plan_block_off: u64 = 0
+    let plan_logical: u64 = 0
+    let plan_idx: u64 = 0
     let dec: std.bytes.Bytes = if is_text_codec {
         let cont = std.bytes.Bytes.with_capacity(m.content_size)
         let sh = ontzip.corpus.ffi.sha256_new()
@@ -1032,11 +1126,65 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
         if cont.len() != m.content_size {
             fail .Mismatch { reason: "container size mismatch: ${m.path}" }
         }
-        try {
+        let scan_pos: u64 = pos0 + 4
+        let scan_block_off: u64 = 0
+        let scan_logical: u64 = 0
+        let scan_idx: u64 = 0
+        let found = false
+        let span_pos: u64 = 0
+        let span_block_off: u64 = 0
+        let span_logical: u64 = 0
+        let span_end_logical: u64 = 0
+        let span_idx: u64 = 0
+        while scan_idx < n_blocks.to_u64() {
+            if scan_pos + 12 > rv.len() {
+                fail .Invalid { reason: "bgzf recipe truncated" }
+            }
+            let raw_len = ontzip.corpus.util.rd_u32(rv, scan_pos).to_u64()
+            let comp_len = ontzip.corpus.util.rd_u32(rv, scan_pos + 4).to_u64()
+            let comp_id = rv[scan_pos + 8]
+            if raw_len > 65536 || comp_len > 65510 {
+                fail .Invalid { reason: "bad bgzf recipe block" }
+            }
+            let mut_next = scan_pos + 12
+            if comp_id == ontzip.corpus.recipe.COMP_EXC {
+                mut_next += comp_len
+                if mut_next > rv.len() {
+                    fail .Invalid { reason: "bgzf exception truncated" }
+                }
+            }
+            let next_pos = mut_next
+            let block_size = comp_len + 26
+            if scan_block_off >= end {
+                break
+            }
+            if scan_block_off + block_size <= start {
+                scan_logical += raw_len
+                scan_block_off += block_size
+                scan_pos = next_pos
+                scan_idx += 1
+                continue
+            }
+            if !found {
+                found = true
+                span_pos = scan_pos
+                span_block_off = scan_block_off
+                span_logical = scan_logical
+                span_idx = scan_idx
+            }
+            span_end_logical = scan_logical + raw_len
+            scan_logical += raw_len
+            scan_block_off += block_size
+            scan_pos = next_pos
+            scan_idx += 1
+        }
+        let lo_l = if found { span_logical } else { 0 }
+        let hi_l = if found { span_end_logical } else { 0 }
+        let (rd_data, rd_total) = try {
             if m.codec_name == "vcf" {
-                ontzip.vcf.stream.decode_container_mem(cont.view_of(), 4)?
+                ontzip.vcf.stream.decode_container_range_mem(cont.view_of(), lo_l, hi_l)?
             } else {
-                ontzip.bed.stream.decode_container_mem(cont.view_of(), 4)?
+                ontzip.bed.stream.decode_container_range_mem(cont.view_of(), lo_l, hi_l)?
             }
         } catch {
             ontzip.codec.CodecError.Unsupported { .. } => fail .Unsupported { reason: "decode unsupported for ${m.path}" },
@@ -1048,6 +1196,20 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
             ontzip.codec.CodecError.BadVersion { .. } => fail .Invalid { reason: "decode bad version for ${m.path}" },
             ontzip.codec.CodecError.BadHeader { .. } => fail .Invalid { reason: "decode bad header for ${m.path}" },
         }
+        if rd_total != m.logical_size {
+            fail .Mismatch { reason: "decoded content size mismatch: ${m.path}" }
+        }
+        if !found {
+            return
+        }
+        if rd_data.len() != hi_l - lo_l {
+            fail .Invalid { reason: "bgzf recipe exceeds logical size" }
+        }
+        plan_pos = span_pos
+        plan_block_off = span_block_off
+        plan_logical = span_logical
+        plan_idx = span_idx
+        rd_data
     } else {
         let cont_path = ontzip.corpus.archive.tmp_path("rcont", mi.to_u64())
         let dec_path = ontzip.corpus.archive.tmp_path("rdec", mi.to_u64())
@@ -1082,18 +1244,20 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
         }
         let _ = dec_ok
         let dec_vec = std.sys.Fs.read(dec_path)?
-        std.bytes.Bytes.from_vec(move dec_vec)
-    }
-    if dec.len() != m.logical_size {
-        fail .Mismatch { reason: "decoded content size mismatch: ${m.path}" }
+        let out_b = std.bytes.Bytes.from_vec(move dec_vec)
+        if out_b.len() != m.logical_size {
+            fail .Mismatch { reason: "decoded content size mismatch: ${m.path}" }
+        }
+        out_b
     }
     let decv = dec.view_of()
-    let pos: u64 = pos0 + 4
-    let block_off: u64 = 0
-    let logical_off: u64 = 0
+    let dec_base: u64 = if is_text_codec { plan_logical } else { 0 }
+    let pos: u64 = plan_pos
+    let block_off: u64 = plan_block_off
+    let logical_off: u64 = plan_logical
     let cbuf = Vec.filled<u8>(131072, 0)
     let block_out = std.bytes.Bytes.with_capacity(131072)
-    for _ in 0..n_blocks.to_u64() {
+    for _ in plan_idx..n_blocks.to_u64() {
         if pos + 12 > rv.len() {
             fail .Invalid { reason: "bgzf recipe truncated" }
         }
@@ -1121,10 +1285,10 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
         if block_off >= end {
             break
         }
-        if logical_off + raw_len > decv.len() {
+        if logical_off < dec_base || logical_off + raw_len > dec_base + decv.len() {
             fail .Invalid { reason: "bgzf recipe exceeds logical size" }
         }
-        let rawv = decv[logical_off..logical_off + raw_len]
+        let rawv = decv[logical_off - dec_base..logical_off - dec_base + raw_len]
         logical_off += raw_len
         if comp_id == ontzip.corpus.recipe.COMP_EXC {
             if exc_off + comp_len > rv.len() {
@@ -1150,7 +1314,7 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
     }
 }
 
-pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, start: u64, end_in: u64) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, out_path: str, start: u64, end_in: u64) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     if mi >= a.n_members {
         fail .Invalid { reason: "member index out of range" }
     }
@@ -1377,35 +1541,154 @@ pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, o
 
 // ---------- verify all ----------
 
-pub fn verify_all(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, threads: u64) -> u32 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+struct VerifyDone {
+    idx: u32,
+    ok: bool,
+    reason: str,
+}
+
+fn uses_bam_lane(m: ontzip.corpus.archive.Member) -> bool {
+    if m.content_codec == ontzip.corpus.archive.CODEC_ONTZ {
+        return m.codec_name == "bam" || m.codec_name == "bam2" || m.codec_name == "cram"
+    }
+    if m.content_codec == ontzip.corpus.archive.CODEC_CHUNKS {
+        return m.outer_recipe == ontzip.corpus.recipe.RECIPE_CRAM || m.outer_recipe == ontzip.corpus.recipe.RECIPE_BAM_FASTQ
+    }
+    false
+}
+
+fn heavy_verify_member(m: ontzip.corpus.archive.Member) -> bool {
+    m.content_codec == ontzip.corpus.archive.CODEC_ONTZ && m.codec_name == "fastq-nn" && m.logical_size >= 268_435_456
+}
+
+fn verify_one(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, idx: u32, threads: u64, mut bam_cache: BamDecCache) -> VerifyDone needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+    let msg = ""
+    let ok = try {
+        extract_member_cached(fd, a, idx, "/dev/null", threads, mut bam_cache)?
+        true
+    } catch {
+        std.sys.IoError { .. } => {
+            msg = "I/O error"
+            false
+        }
+        ontzip.corpus.archive.CorpusError.Invalid { reason } => {
+            msg = reason
+            false
+        }
+        ontzip.corpus.archive.CorpusError.Mismatch { reason } => {
+            msg = reason
+            false
+        }
+        ontzip.corpus.archive.CorpusError.Unsupported { reason } => {
+            msg = reason
+            false
+        }
+    }
+    VerifyDone { idx: idx, ok: ok, reason: msg }
+}
+
+pub fn verify_all(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, threads: u64) -> u32 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+    let n = a.n_members
+    if n == 0 {
+        return 0
+    }
+    let bam_idxs: Vec<u32> = Vec.new()
+    let light_idxs: Vec<u32> = Vec.new()
+    let heavy_idxs: Vec<u32> = Vec.new()
+    for i in 0..n {
+        if uses_bam_lane(a.members[i]) {
+            bam_idxs.push(i)
+        } else if heavy_verify_member(a.members[i]) {
+            heavy_idxs.push(i)
+        } else {
+            light_idxs.push(i)
+        }
+    }
+    let ch = std.sync.Channel.new<VerifyDone>(64)
+    let sk = ch.sink()
+    defer {
+        std.sync.Sink.close(sk)
+        std.sync.Sink.release(move sk)
+        std.sync.Channel.close(ch)
+        std.sync.Channel.release(move ch)
+    }
     let fails: u32 = 0
-    for i in 0..a.members.len() {
-        let m = a.members[i]
-        let ok = try {
-            extract_member(fd, a, i.to_u32(), "/dev/null", threads)?
-            true
-        } catch {
-            std.sys.IoError { .. } => {
-                std.sys.Stdio.eprintln("FAIL ${m.path}: I/O error")
-                false
-            }
-            ontzip.corpus.archive.CorpusError.Invalid { reason } => {
-                std.sys.Stdio.eprintln("FAIL ${m.path}: ${reason}")
-                false
-            }
-            ontzip.corpus.archive.CorpusError.Mismatch { reason } => {
-                std.sys.Stdio.eprintln("FAIL ${m.path}: ${reason}")
-                false
-            }
-            ontzip.corpus.archive.CorpusError.Unsupported { reason } => {
-                std.sys.Stdio.eprintln("FAIL ${m.path}: ${reason}")
-                false
+    let next_print: u32 = 0
+    let got: u64 = 0
+    let pending: Vec<VerifyDone> = Vec.new()
+    for j in 0..heavy_idxs.len() {
+        let i = heavy_idxs[j]
+        let heavy_cache = BamDecCache.new()
+        let done = verify_one(fd, a, i, threads, mut heavy_cache)
+        pending.push(move done)
+    }
+    let expected = bam_idxs.len() + light_idxs.len()
+    scope {
+        let ta: std.tasks.Task<(), std.tasks.NoError> = fork {
+            let bam_cache = BamDecCache.new()
+            defer cleanup_bam_cache(mut bam_cache)
+            for j in 0..bam_idxs.len() {
+                let i = bam_idxs[j]
+                let done = verify_one(fd, a, i, threads, mut bam_cache)
+                let _ = sk.send(move done)
             }
         }
-        if ok {
-            std.sys.Stdio.write_out("OK ${m.path} sha256=${ontzip.corpus.util.hex32(m.sha256)}\n") ?? ()
-        } else {
-            fails += 1
+        let tb: std.tasks.Task<(), std.tasks.NoError> = fork {
+            let other_cache = BamDecCache.new()
+            for j in 0..light_idxs.len() {
+                let i = light_idxs[j]
+                let done = verify_one(fd, a, i, threads, mut other_cache)
+                let _ = sk.send(move done)
+            }
+        }
+        while got < expected {
+            let done = ch.recv() ?? VerifyDone { idx: next_print, ok: false, reason: "verify worker closed" }
+            got += 1
+            pending.push(move done)
+            let progressed = true
+            while progressed {
+                progressed = false
+                let j: u64 = 0
+                while j < pending.len() {
+                    if pending[j].idx == next_print {
+                        let item = pending.swap_remove(j) ?? VerifyDone { idx: n, ok: false, reason: "verify worker closed" }
+                        let m = a.members[item.idx]
+                        if item.ok {
+                            std.sys.Stdio.write_out("OK ${m.path} sha256=${ontzip.corpus.util.hex32(m.sha256)}\n") ?? ()
+                        } else {
+                            std.sys.Stdio.eprintln("FAIL ${m.path}: ${item.reason}")
+                            fails += 1
+                        }
+                        next_print += 1
+                        progressed = true
+                        break
+                    }
+                    j += 1
+                }
+            }
+        }
+        std.tasks.Task.join_ok(move ta)
+        std.tasks.Task.join_ok(move tb)
+    }
+    let progressed = true
+    while progressed {
+        progressed = false
+        let j: u64 = 0
+        while j < pending.len() {
+            if pending[j].idx == next_print {
+                let item = pending.swap_remove(j) ?? VerifyDone { idx: n, ok: false, reason: "verify worker closed" }
+                let m = a.members[item.idx]
+                if item.ok {
+                    std.sys.Stdio.write_out("OK ${m.path} sha256=${ontzip.corpus.util.hex32(m.sha256)}\n") ?? ()
+                } else {
+                    std.sys.Stdio.eprintln("FAIL ${m.path}: ${item.reason}")
+                    fails += 1
+                }
+                next_print += 1
+                progressed = true
+                break
+            }
+            j += 1
         }
     }
     fails

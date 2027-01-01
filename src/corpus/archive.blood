@@ -130,6 +130,15 @@ pub struct ChunkStore {
     pub cur: std.bytes.Bytes
     pub cur_h: u64
     pub use_lzma: bool
+    pub pending: Vec<std.bytes.Bytes>
+    pub batch_cap: u64
+}
+
+pub struct BlockComp {
+    pub codec: u8
+    pub crc: u32
+    pub raw_len: u64
+    pub comp: std.bytes.Bytes
 }
 
 @overflow(wrap)
@@ -149,6 +158,14 @@ pub fn gear_table() -> Vec<u64> {
 
 pub fn ChunkStore.new(opts: EncodeOpts) -> ChunkStore {
     let cap: u64 = 1024
+    let pending: Vec<std.bytes.Bytes> = Vec.new()
+    let batch_cap: u64 = if opts.threads < 1 {
+        1
+    } else if opts.threads > 8 {
+        8
+    } else {
+        opts.threads
+    }
     ChunkStore {
         table: std.bytes.Bytes.with_capacity(1 << 20),
         blocks: std.bytes.Bytes.with_capacity(1 << 16),
@@ -172,6 +189,8 @@ pub fn ChunkStore.new(opts: EncodeOpts) -> ChunkStore {
         cur: std.bytes.Bytes.with_capacity(opts.max_chunk + 16),
         cur_h: 0,
         use_lzma: opts.use_lzma,
+        pending: pending,
+        batch_cap: batch_cap,
     }
 }
 
@@ -197,27 +216,22 @@ fn map_rehash(mut s: ChunkStore) {
     s.map_cap = new_cap
 }
 
-pub fn flush_block(mut s: ChunkStore, fd: std.os.Fd) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
-    let raw_len = s.block_buf.len()
-    if raw_len == 0 {
-        return
-    }
-    let raw = s.block_buf.view_of()
+fn compress_block(raw: [u8], level: i32, use_lzma: bool) -> BlockComp needs { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+    let raw_len = raw.len()
     let crc = ontzip.checksum.crc32c(raw)
     let cap = ontzip.bam.zstd.bound(raw_len) + 64
-    let comp = Vec.filled<u8>(cap, 0)
-    let probe = Vec.filled<u8>(cap, 0)
-    let pn = ontzip.bam.zstd.compress_into(raw, mut probe, 1)
+    let scratch = Vec.filled<u8>(cap, 0)
+    let pn = ontzip.bam.zstd.compress_into(raw, mut scratch, 1)
     let codec: u8 = BLOCK_RAW
     let comp_len: u64 = raw_len
     let lz: Vec<u8> = Vec.new()
     if pn > 0 && pn.to_u64() * 100 < raw_len * 99 {
-        let cn = ontzip.bam.zstd.compress_into(raw, mut comp, s.level)
+        let cn = ontzip.bam.zstd.compress_into(raw, mut scratch, level)
         if cn > 0 && cn.to_u64() < raw_len {
             codec = BLOCK_ZSTD
             comp_len = cn.to_u64()
         }
-        if s.use_lzma && raw_len >= 64 {
+        if use_lzma && raw_len >= 64 {
             lz = Vec.filled<u8>(raw_len, 0)
             let ln = ontzip.corpus.ffi.lzma_block_compress(raw, mut lz)
             if ln > 0 && ln.to_u64() < comp_len {
@@ -226,29 +240,69 @@ pub fn flush_block(mut s: ChunkStore, fd: std.os.Fd) -> () needs { std.sys.Fs, o
             }
         }
     }
-    s.blocks.push_u64_le(s.data_off)
-    s.blocks.push_u32_le(comp_len.to_u32())
-    s.blocks.push_u32_le(raw_len.to_u32())
-    s.blocks.push_byte(codec)
-    s.blocks.push_byte(0)
-    s.blocks.push_u16_le(0)
-    s.blocks.push_u32_le(crc)
+    let comp = std.bytes.Bytes.new()
     if codec == BLOCK_ZSTD {
-        std.sys.Fs.write_all(fd, comp.view_of()[0..comp_len])?
+        comp.push_bytes(scratch.view_of()[0..comp_len])
     } else if codec == BLOCK_LZMA {
-        std.sys.Fs.write_all(fd, lz.view_of()[0..comp_len])?
-    } else {
-        std.sys.Fs.write_all(fd, raw)?
+        comp.push_bytes(lz.view_of()[0..comp_len])
     }
-    s.data_off += comp_len
+    BlockComp { codec: codec, crc: crc, raw_len: raw_len, comp: comp }
+}
+
+pub fn drain_pending(mut s: ChunkStore, fd: std.os.Fd) -> () needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+    if s.pending.len() == 0 {
+        return
+    }
+    let lvl = s.level
+    let ul = s.use_lzma
+    let results: Vec<BlockComp> = if s.batch_cap <= 1 || s.pending.len() == 1 {
+        let res = Vec.with_capacity<BlockComp>(s.pending.len())
+        for i in 0..s.pending.len() {
+            res.push(compress_block(s.pending[i].view_of(), lvl, ul))
+        }
+        res
+    } else {
+        std.tasks.par_map(s.pending, { p => compress_block(p.view_of(), lvl, ul) })
+    }
+    let idx: u64 = 0
+    for r in move results {
+        let raw_len = r.raw_len
+        let comp_len = if r.codec == BLOCK_RAW { raw_len } else { r.comp.len() }
+        s.blocks.push_u64_le(s.data_off)
+        s.blocks.push_u32_le(comp_len.to_u32())
+        s.blocks.push_u32_le(raw_len.to_u32())
+        s.blocks.push_byte(r.codec)
+        s.blocks.push_byte(0)
+        s.blocks.push_u16_le(0)
+        s.blocks.push_u32_le(r.crc)
+        if r.codec == BLOCK_RAW {
+            let raw = std.mem.take(mut s.pending[idx])
+            std.sys.Fs.write_all(fd, raw.view_of())?
+        } else {
+            std.sys.Fs.write_all(fd, r.comp.view_of())?
+        }
+        s.data_off += comp_len
+        s.total_blocks_raw += raw_len
+        s.total_blocks_comp += comp_len
+        idx += 1
+    }
+    s.pending.clear()
+}
+
+pub fn flush_block(mut s: ChunkStore, fd: std.os.Fd) -> () needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+    if s.block_buf.len() == 0 {
+        return
+    }
+    let raw = std.mem.replace(mut s.block_buf, std.bytes.Bytes.with_capacity(s.block_target + 65536))
+    s.pending.push(move raw)
     s.n_blocks += 1
-    s.total_blocks_raw += raw_len
-    s.total_blocks_comp += comp_len
-    s.block_buf.clear()
+    if s.pending.len() >= s.batch_cap {
+        drain_pending(mut s, fd)?
+    }
 }
 
 @overflow(wrap)
-pub fn add_chunk(mut s: ChunkStore, fd: std.os.Fd, data: [u8]) -> u32 needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+pub fn add_chunk(mut s: ChunkStore, fd: std.os.Fd, data: [u8]) -> u32 needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
     let h = ontzip.corpus.ffi.sha256(data)
     let key = ontzip.corpus.util.key_from_hash(h)
     let mask = s.map_cap - 1
@@ -297,7 +351,7 @@ pub fn add_chunk(mut s: ChunkStore, fd: std.os.Fd, data: [u8]) -> u32 needs { st
 }
 
 @overflow(wrap)
-pub fn feed(mut s: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+pub fn feed(mut s: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> () needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
     for i in 0..data.len() {
         let b = data[i]
         s.cur.push_byte(b)
@@ -312,7 +366,7 @@ pub fn feed(mut s: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> 
     }
 }
 
-pub fn finish_member(mut s: ChunkStore, fd: std.os.Fd, mut ids: Vec<u32>) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+pub fn finish_member(mut s: ChunkStore, fd: std.os.Fd, mut ids: Vec<u32>) -> () needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
     if s.cur.len() > 0 {
         let cid = add_chunk(mut s, fd, s.cur.view_of())?
         ids.push(cid)
@@ -322,7 +376,7 @@ pub fn finish_member(mut s: ChunkStore, fd: std.os.Fd, mut ids: Vec<u32>) -> () 
 }
 
 /// Stream a file into the chunk store and hash it. Returns (sha256, size).
-pub fn feed_file(mut s: ChunkStore, out_fd: std.os.Fd, path: str, mut ids: Vec<u32>) -> ([u8; 32], u64) needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+pub fn feed_file(mut s: ChunkStore, out_fd: std.os.Fd, path: str, mut ids: Vec<u32>) -> ([u8; 32], u64) needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let sh = ontzip.corpus.ffi.sha256_new()
@@ -343,7 +397,7 @@ pub fn feed_file(mut s: ChunkStore, out_fd: std.os.Fd, path: str, mut ids: Vec<u
     (ontzip.corpus.ffi.sha256_final(sh), total)
 }
 
-pub fn feed_bytes(mut s: ChunkStore, out_fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> () needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+pub fn feed_bytes(mut s: ChunkStore, out_fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> () needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
     feed(mut s, out_fd, data, mut ids)?
     finish_member(mut s, out_fd, mut ids)?
 }
@@ -867,7 +921,7 @@ fn gzip_recipe_bytes(data: [u8], level: u8, hl: u64) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move r)
 }
 
-fn feed_fasta_content(mut store: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>, trailing_off: u64) -> ([u8; 32], u64) needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+fn feed_fasta_content(mut store: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>, trailing_off: u64) -> ([u8; 32], u64) needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
     let sh = ontzip.corpus.ffi.sha256_new()
     let total: u64 = 0
     let n = trailing_off
@@ -898,7 +952,7 @@ fn feed_fasta_content(mut store: ChunkStore, fd: std.os.Fd, data: [u8], mut ids:
     (ontzip.corpus.ffi.sha256_final(sh), total)
 }
 
-fn feed_gzip_content(mut store: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> ([u8; 32], u64) needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, CorpusError } {
+fn feed_gzip_content(mut store: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> ([u8; 32], u64) needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, CorpusError } {
     let h = ontzip.corpus.ffi.gz_inflate_open(data)
     if h == 0 {
         fail .Invalid { reason: "gz inflate open failed" }
@@ -1014,7 +1068,7 @@ fn detect_bgzf_recipe_only(data: [u8]) -> Option<(Vec<u8>, [u8; 32], u64)> needs
     .Some((std.bytes.Bytes.into_vec(move r), lsha, lsize))
 }
 
-fn encode_bgzf_recipe(mut store: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> Option<(Vec<u8>, [u8; 32], u64)> needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+fn encode_bgzf_recipe(mut store: ChunkStore, fd: std.os.Fd, data: [u8], mut ids: Vec<u32>) -> Option<(Vec<u8>, [u8; 32], u64)> needs { std.sys.Fs, std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
     let r = match detect_bgzf_recipe_only(data) {
         .Some(v) => v
         .None => return .None,
@@ -1543,8 +1597,8 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
             }
             let (codec_id, _sm) = resolve_codec(mut_codec)?
             if e.ref_name.len() > 0 && e.ref_name != "-" && (codec_id == ontzip.codec.CODEC_BAM || codec_id == ontzip.codec.CODEC_BAM2) {
-                let data = std.sys.Fs.read(e.path)?
-                m.needed_contigs = bam_header_contigs(data.view_of())
+                let hdr_prefix = read_prefix(e.path, 4_194_304)?
+                m.needed_contigs = bam_header_contigs(hdr_prefix.view_of())
             }
             if mut_mode == "ontz" {
                 let (csha, csize) = feed_file(mut store, fd, cont_path, mut m.chunk_ids)?
@@ -1636,6 +1690,7 @@ pub fn encode_spec(out_path: str, spec: Vec<SpecEntry>, opts: EncodeOpts) -> Enc
         idx += 1
     }
     flush_block(mut store, fd)?
+    drain_pending(mut store, fd)?
     let meta = std.bytes.Bytes.with_capacity(1 << 20)
     meta.push_u32_le(members.len().to_u32())
     meta.push_u32_le(refs.len().to_u32())

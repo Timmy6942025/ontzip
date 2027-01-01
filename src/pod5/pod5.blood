@@ -49,7 +49,7 @@ pub struct OntrArgs {
     limit: u64 = 0
 }
 
-extern service Pod5C {
+shareable extern service Pod5C {
     fn pod5_open(path: std.ffi.CStr, mut err: [u8]) -> u64 = "pod5_open"
     fn pod5_close(handle: u64) = "pod5_close"
     fn pod5_num_reads(handle: u64) -> u64 = "pod5_num_reads"

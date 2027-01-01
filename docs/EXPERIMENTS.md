@@ -4773,3 +4773,63 @@ Wave 8 H2f `00d814e`; Blood v0.0.28). `build/ontzip` **11,466,707 B** sha256
   asset sha256 `4d847616…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK,
   legacy conformance 50/50 (16 legacy, 34 current), 9 byte-exact round-trips (signal-scm3,
   fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2).
+
+## Wave 10C — ONTC create/verify speed + streaming range decode RSS (2027-01-01)
+
+Hypotheses and mechanisms:
+
+1. **Parallel per-block compression (create):** ONTC v2 `flush_block` compresses each 8 MiB
+   block sequentially (zstd-1 probe, zstd level, optional LZMA, keep smaller). Since blocks are
+   independent and their compressed bytes/table entries depend only on raw block + level +
+   use_lzma, compressing a bounded batch of pending blocks concurrently and writing results in
+   original order should cut create wall time without changing archive bytes. Landed: pending
+   batch up to `min(max(threads, 1), 8)`; `std.tasks.par_map`; sequential fallback for batch 1;
+   RAW blocks reuse the pending buffer; test compares threads=1 vs threads=4 archives
+   byte-identical (32 KiB synthetic FASTA, 8 blocks, `blocks_comp < blocks_raw`). Measured
+   create (16-member, `--threads 12`): real 1181.19 → 1089.60 s (-7.8%), max RSS
+   4,063,084,544 → 3,866,116,096 B (-4.8%), peak footprint 4,094,807,736 → 3,693,056,224 B
+   (-9.8%), archive sha256 unchanged `41e44ef4…`. FASTA members 0–2: 272.15 → 51.44 s
+   (-220.71 s, 5.29x); VCF/BED 6–9: 44.10 → 41.22 s; single-thread codecs slowed +131.8 s wall
+   under host contention/frequency variance (instructions retired -0.04%, cycles +0.46%, user
+   CPU +9.9%; host load 11–17, sibling at ~200% CPU). Rejected: unbounded pending batch / >8
+   workers (more memory and oversubscription; cap 8 bounds pending raw blocks to 64 MiB and
+   matches default 8-core scheduling).
+2. **Streaming/partial range decode (VCF/BED ONTZ+BGZF):** baseline range assembled the full
+   ONTZ container in memory, decoded the entire container to a full `Bytes` buffer, then sliced
+   the requested range; peak RSS reached 2.36 GB for giab (logical 1.16 GB). Mechanism: parse
+   container headers/footer in memory, mark only blocks overlapping `[lo, hi)`, replay VCF4
+   stream-model predecessor chain (blocks with `FLAG_STREAM_MODEL`, stepping back by
+   `VCF_STREAMS = 8` while dependent), decode only marked blocks with a per-stream model pool,
+   copy only overlap slices; BED blocks are self-contained. Full container SHA-256/size +
+   recipe bounds + footer/block validation retained. Measured 64 KiB ranges: sup 0.82→0.18 s
+   (4.56x), RSS 1.23 GB→120 MB; tier1 0.67→0.22 s (3.05x), 379 MB→101 MB; BED 2.58→0.28 s
+   (9.21x), 836 MB→74 MB; giab 8.52→1.34 s (6.36x), 2.36 GB→102 MB; all outputs byte-identical
+   to baseline and original file slices. Rejected/deferred: BAM/BAM2 ONTZ+BGZF range partial
+   decode (kept temp-file full decode; bamz2 has global state and is owned by sibling Wave
+   10B; documented residual limit); VCF skipping predecessor chain (incorrect for
+   stream-model-dependent blocks); skipping full container SHA-256 check (would weaken
+   corruption detection).
+3. **Verify scheduling + BAM decode cache:** baseline verify decoded members sequentially
+   (BAM/BAM2/CRAM/BAM_FASTQ chain ~997 s, non-BAM ~389 s; CRAM recipe decoded tumor BAM again
+   ~302 s). Landed: verify partitions members into heavy fastq-nn (logical >= 256 MiB), BAM
+   lane (bam/bam2/cram ONTZ or CRAM/BAM_FASTQ chunks), light lane; heavy members verified
+   sequentially first; then BAM lane (serial, shared `BamDecCache`) and light lane run
+   concurrently; CRAM recipe reuses cached decoded BAM path if size + SHA-256 match; output
+   printed in member index order. Measured 1355.59 s vs 1386.62 s baseline (-2.2% wall under
+   load 11–28 with a sibling bam2 get-record at ~200% CPU; BAM lane members ran 1.39–1.66x
+   slower than baseline), instructions retired 33.333e12 vs 38.260e12 (-12.9%), cycles +0.5%,
+   max RSS 2,838,364,160 B vs 3,241,263,104 B (-12.4%), peak footprint 2,837,187,128 B vs
+   3,234,712,600 B (-12.3%), OK 16/16; CRAM member 15 4.90 s vs 302.11 s (61.7x). Rejected: full-overlap
+   design running heavy zymo concurrently with BAM+light lanes — measured isolated peaks zymo
+   extract 2.84 GB + tumor BAM extract 0.80 GB + giab VCF extract 0.36 GB ≈ 4.0 GB projected
+   peak, above baseline 3.24 GB; heavy-first sequential avoids that peak. Rejected: reusing
+   decoded BAM without size+SHA validation (stale/corrupt cache risk); cache entries are
+   removed by `cleanup_bam_cache` defer and CRAM member dec temp cleanup is tested.
+4. **Extern service shareability / decode needs:** to run decode/extract inside Blood forks,
+   `Pod5C`, `FmtC`, `FsxC` marked `shareable extern service` after audit (`pod5_reader.c` only
+   `_Thread_local ZSTD_CCtx g_cctx`; `fmt.c` uses `snprintf`/`rename`/`unlink`; verify uses
+   `Pod5C` only in the sequential light lane), and `std.sys.Env` removed from decode/extract
+   needs by replacing signal-sf stdin `TempDir` with
+   `/tmp/ontzip-sf-stdin-<pid>-<ns>.ontz` (defer unlink; portability caveat outside
+   macOS/Linux noted in PLATFORM/SPEC). Also BAM header contigs read prefix 4 MiB instead of
+   whole BAM in `encode_spec` (bounded memory).

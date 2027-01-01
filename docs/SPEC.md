@@ -2132,9 +2132,13 @@ block_size, n_members, n_refs, n_chunks, n_blocks; 40 meta_off, 48 meta_comp_len
 meta_raw_len, 64 data_off; 80 header CRC32C over bytes 0..80; 84 metadata CRC32C over the raw
 metadata. The 24-byte block table entry is unchanged (u64 offset, u32 comp_len, u32 raw_len,
 u8 codec, 3 pad, u32 raw CRC32C). Block codec IDs are append-only: `BLOCK_RAW = 0`,
-`BLOCK_ZSTD = 1`, `BLOCK_LZMA = 2` (Wave 8D). `flush_block` compresses each block with zstd-19
-and (unless `--no-lzma`) LZMA, keeping the smaller (`comp_len < raw_len` required; raw when the
-level-1 probe shows <1% compressibility); LZMA is LZMA1 alone format, lc=3 lp=0 pb=2 fb=273
+`BLOCK_ZSTD = 1`, `BLOCK_LZMA = 2` (Wave 8D). `flush_block` stages each raw block in
+`pending`; `drain_pending` compresses up to `min(max(threads, 1), 8)` pending blocks
+concurrently (`std.tasks.par_map` over `compress_block`) and then appends block-table entries
+and payloads in original block order (Wave 10C), so archive bytes are identical to the
+sequential writer. Each block is compressed with zstd-19 and (unless `--no-lzma`) LZMA, keeping
+the smaller (`comp_len < raw_len` required; raw when the level-1 probe shows <1%
+compressibility); LZMA is LZMA1 alone format, lc=3 lp=0 pb=2 fb=273
 bt4 mc=0, dictionary = next power of two of raw_len clamped to [4 KiB, 16 MiB], through
 vendored `third_party/lzma-sdk/` + `src/ffi/sf_lzma.c`. Decode checks the block CRC32C for all
 three codecs. v2 metadata: member chunk ids are zigzag-delta varints (previous id starts at 0;
@@ -2158,12 +2162,15 @@ than trapping. `corpus info` prints
 `archive: ONTC v1` or `archive: ONTC v2`. v2 drops the per-chunk CRC32C and 16-byte chunk hash
 from disk (encode-time dedup still uses the in-memory 16-byte hash; block CRC32C and full
 member SHA-256/logical SHA-256/size checks remain). `corpus range` on ONTZ+BGZF members: VCF
-and BED assemble the ONTZ container in memory, check its SHA-256/size, decode with
-`vcf.stream.decode_container_mem` / `bed.stream.decode_container_mem`, and rebuild only the
-requested BGZF blocks from the recipe; BAM/BAM2 write the container + materialized reference to
-temp files, decode with `decode_file`, read the decoded member back, and rebuild the requested
-BGZF blocks; other ONTZ members reject range (`range extraction not supported for ONTZ
-members`).
+and BED assemble the ONTZ container in memory, check its full SHA-256/size, and decode only the
+container blocks overlapping the requested logical range via
+`vcf.stream.decode_container_range_mem` / `bed.stream.decode_container_range_mem` (Wave 10C;
+BED blocks are self-contained; VCF4 blocks with `FLAG_STREAM_MODEL` also replay their stream
+predecessor chain back to a non-dependent block or the stream's first block), returning only
+the requested overlap slices, then rebuild only the requested BGZF blocks from the recipe;
+BAM/BAM2 write the container + materialized reference to temp files, decode with `decode_file`,
+read the decoded member back, and rebuild the requested BGZF blocks; other ONTZ members reject
+range (`range extraction not supported for ONTZ members`).
 ## 6. Final results
 
 ### Final-build headline results (Wave 9 H2g on `c420996`, `79bc926c…`; Wave 9A FQZ10 speed + Wave 9B BAMZ v6 SME decode two-worker batch policy + Wave 9C + Wave 9D Python API + Wave 9E release readiness on Wave 8 H2f `00d814e`; Wave 8A2 FST2 C decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C + Wave 6 + Wave 7A integrated)
@@ -4526,3 +4533,44 @@ worktree and the fast-forwarded main checkout).
   legacy 50/50 (conformance results/leaderboard/README, red-team §13.11, results, benchmarks,
   SPEC, platform, experiments, release notes, changelog, quickstart); discrepancy tracker
   updated (D1/D7/D19/D20/D26 verified on `c420996` / `79bc926c…`).
+
+## Wave 10C — ONTC create/verify speed + streaming range decode RSS (2027-01-01)
+
+- **Parallel ONTC block compression (archive bytes unchanged):** `ChunkStore` stages raw blocks
+  in `pending` (`flush_block` moves the filled block buffer to a fresh buffer and increments
+  `n_blocks`); `drain_pending` compresses up to `batch_cap = clamp(opts.threads, 1, 8)` blocks
+  with `std.tasks.par_map` over `compress_block` (sequential loop when `batch_cap <= 1` or one
+  pending block), then appends the 24-byte block-table entries and payloads in original block
+  order and updates `data_off`/`total_blocks_raw`/`total_blocks_comp`; RAW blocks write the
+  original pending bytes. Compression selection per block is unchanged (zstd-1 probe, zstd
+  level, optional LZMA, keep smaller with `comp_len < raw_len`; raw when probe <1%
+  compressibility), so archives are byte-identical to the sequential writer. `encode_spec`
+  drains the final batch after the last `flush_block`. Test "corpus parallel block compression
+  byte identical" asserts threads=1 and threads=4 archives are byte-identical.
+- **Streaming range decode for ONTZ+BGZF VCF/BED:** `vcf.stream.decode_container_range_mem(data,
+  lo, hi)` and `bed.stream.decode_container_range_mem(data, lo, hi)` return `(decoded_slice,
+  total_logical_len)`. They validate container header, block magic/sequence, raw-length limits,
+  payload bounds, footer/entries when `FLAG_INDEX` is set (total length, entry count and every
+  entry field) or trailing bytes/no footer otherwise, then decode only blocks overlapping
+  `[lo, hi)`. BED blocks are self-contained; VCF4 blocks whose payload byte 5 has
+  `FLAG_STREAM_MODEL` also replay their stream predecessor chain (`seq - VCF_STREAMS`, step 8)
+  back to a non-dependent block or the first block of the stream, using a per-stream `Models`
+  pool (`decode_frame_with`); BED uses `decode_frame`. Only the overlap slices are appended to
+  the output (`Bytes` initial capacity capped at 1 MiB); `hi == lo` returns empty after
+  validation. `extract_range_ontz_bgzf` reassembles the container, checks full container
+  SHA-256/size and recipe bounds, calls the range decoder for VCF/BED, checks
+  `rd_total == m.logical_size` and slice length, and rebuilds only requested BGZF blocks from
+  the recipe. BAM/BAM2 ONTZ+BGZF range keeps the temp-file full decode path (residual limit).
+- **Verify scheduling/cache:** `verify_all` partitions members into heavy fastq-nn
+  (`CODEC_ONTZ`, codec `fastq-nn`, `logical_size >= 268,435,456`), BAM lane (`CODEC_ONTZ`
+  codec `bam`/`bam2`/`cram`, or `CODEC_CHUNKS` outer recipe `RECIPE_CRAM`/`RECIPE_BAM_FASTQ`),
+  and light lane. Heavy members run sequentially first with a fresh `BamDecCache`; then two
+  forks run the BAM lane (serial, shared cache) and light lane concurrently, sending
+  `VerifyDone` over a capacity-64 channel; main prints OK/FAIL in member index order and keeps
+  exit semantics. `extract_member_cached` accepts a `BamDecCache`; `extract_ontz` caches the
+  decoded BAM path for BAM/BAM2 ONTZ+BGZF members; `extract_cram_recipe` reuses it only after
+  `cached_bam_valid` (streaming SHA-256 + size) and still validates the CRAM member container;
+  `cleanup_bam_cache` removes cached temp files via defer. `Pod5C`, `FmtC`, `FsxC` are marked
+  `shareable extern service` for fork use; decode/extract needs no longer include
+  `std.sys.Env` (signal-sf stdin temp file uses `/tmp/ontzip-sf-stdin-<pid>-<ns>.ontz` with
+  defer unlink; caveat outside macOS/Linux).

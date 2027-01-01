@@ -6,12 +6,12 @@ namespace ontzip.platform.interop
 //                  ONTZ BAM/BAM2 container; output matches `samtools view`)
 //   - vcf -> vcf.gz is a pipe with bgzip (documented in docs/PLATFORM.md)
 
-extern service FmtC {
+shareable extern service FmtC {
     fn ontzip_fmt_g(v: f64, mut out: [u8], cap: i32) -> i32 = "ontzip_fmt_g"
     fn ontzip_fmt_g_f32(bits: u32, mut out: [u8], cap: i32) -> i32 = "ontzip_fmt_g_f32"
 }
 
-extern service FsxC {
+shareable extern service FsxC {
     fn ontzip_rename(from: std.ffi.CStr, to: std.ffi.CStr) -> i32 = "ontzip_rename"
     fn ontzip_unlink(path: std.ffi.CStr) -> i32 = "ontzip_unlink"
 }

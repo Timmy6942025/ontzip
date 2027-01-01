@@ -2256,3 +2256,40 @@ Wave 8 H2f `00d814e`; Blood v0.0.28). `build/ontzip` **11,466,707 B** sha256
   asset sha256 `4d847616…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK,
   legacy conformance 50/50 (16 legacy, 34 current), 9 byte-exact round-trips (signal-scm3,
   fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2).
+
+## Wave 10C — ONTC create/verify speed + streaming range decode RSS (2027-01-01)
+
+Integration notes (base `origin/main` `4b3cb842…`; final binaries `build/ontzip` 11,499,875 B
+sha256 `2a4c93d8…`, `build/ontzip-linux` 11,861,728 B sha256 `923111e4…`; Blood v0.0.28):
+
+- **Files:** `src/corpus/archive.blood` parallel block compression (`BlockComp`,
+  `ChunkStore.pending`/`batch_cap`, `compress_block`, `drain_pending`, `flush_block` stages raw
+  blocks; BAM header contig prefix read); `src/vcf/stream.blood` and `src/bed/stream.blood`
+  `decode_container_range_mem`; `src/corpus/extract.blood` range decode integration,
+  `BamDecCache`, `extract_member_cached`, `verify_all` heavy-first + BAM/light lanes with
+  member-order output; `src/platform/api.blood`, `src/platform/interop.blood`,
+  `src/pod5/pod5.blood` shareable extern services and Env removal from decode needs; lint
+  cleanups in `src/corpus/cli.blood`, `src/io.blood`, `tests/corpus_tests.blood` (removed
+  now-unused `std.sys.Env` needs; `dec_path` clone).
+- **Behavior:** archives byte-identical (`41e44ef4…`); range outputs byte-identical for all
+  tested VCF/BED ranges (full container SHA-256/size + footer/block validation retained);
+  verify OK output unchanged (member order, exit 0/1), OK 16/16. BAM/BAM2 ONTZ+BGZF range
+  still uses temp-file full decode (residual limit). Signal-sf stdin temp path uses `/tmp` on
+  macOS/Linux (portability caveat outside those platforms); `/tmp/ontc_*` decode temps are
+  cleaned by defers.
+- **Gates:** `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params`
+  advice on `ontzip.cram.recipe_rebuild_file`); `blood test --timeout 120` **302/302** (new
+  "corpus parallel block compression byte identical" and "corpus ontz vcf bed streaming range
+  decode"; CRAM recipe roundtrip test extended with `verify_all` and dec temp cleanup; with
+  `corpora/chrom_acc_576.pod5` + `corpora/wave2/demo.bam` hardlinks); `./build/ontzip selftest`
+  **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16 legacy, 34
+  current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `2a4c93d8…`);
+  `make linux` ok.
+- **Performance:** create 1181.19 → 1089.60 s (-7.8%), max RSS 4,063,084,544 →
+  3,866,116,096 B, footprint 4,094,807,736 → 3,693,056,224 B; verify 1355.59 s vs 1386.62 s
+  (-2.2% wall under host contention; instructions -12.9%, CRAM member 15 4.90 s vs 302.11 s),
+  max RSS 2,838,364,160 B vs 3,241,263,104 B (-12.4%); range 64 KiB RSS 1.23 GB→120 MB
+  (sup), 379 MB→101 MB (tier1), 836 MB→74 MB (BED), 2.36 GB→102 MB (giab), 3.05–9.21x faster.
+  Host load 11–17 with sibling agents; wall times contended; instructions retired flat in
+  create (-0.04%) while user CPU +9.9%/cycles +0.46% (frequency/E-core share). Details in
+  Wave 10C sections of `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`, `docs/SPEC.md`.

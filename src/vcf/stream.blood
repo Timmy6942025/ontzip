@@ -844,6 +844,153 @@ pub fn decode_container_mem(data: [u8], threads: u64) -> std.bytes.Bytes needs {
     out
 }
 
+/// Decode only the container blocks overlapping the logical byte range [lo, hi).
+/// VCF4 blocks with the stream-model flag depend on the previous block in the
+/// same stream (seq % VCF_STREAMS); only those predecessor blocks are replayed.
+/// Returns the decoded slice plus the total decoded length of all blocks.
+pub fn decode_container_range_mem(data: [u8], lo: u64, hi: u64) -> (std.bytes.Bytes, u64) needs { ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
+    if data.len() < 16 {
+        fail .Truncated
+    }
+    let fh = ontzip.container.FileHeader.decode(data[0..16])?
+    if fh.codec != ontzip.codec.CODEC_VCF {
+        fail .Invalid { reason: "not a vcf container" }
+    }
+    if hi < lo {
+        fail .Invalid { reason: "bad range" }
+    }
+    let n = data.len()
+    let pos: u64 = 16
+    let seq: u32 = 0
+    let logical: u64 = 0
+    let hdrs: Vec<ontzip.container.BlockHeader> = Vec.new()
+    let poffs: Vec<u64> = Vec.new()
+    let loffs: Vec<u64> = Vec.new()
+    let deps: Vec<u8> = Vec.new()
+    let entries = Vec.new()
+    let hit_footer = false
+    loop {
+        if pos + 4 > n {
+            fail .Truncated
+        }
+        if std.bytes.eq(data[pos..pos + 4], ontzip.container.INDEX_MAGIC) {
+            hit_footer = true
+            break
+        }
+        if !std.bytes.eq(data[pos..pos + 4], ontzip.container.BLOCK_MAGIC) {
+            fail .BadMagic
+        }
+        if pos + 40 > n {
+            fail .Truncated
+        }
+        let bh = ontzip.container.BlockHeader.decode(data[pos..pos + 40])?
+        if bh.seq != seq {
+            fail .Invalid { reason: "block sequence mismatch" }
+        }
+        if !ontzip.container.block_raw_len_ok(fh, bh) {
+            fail .Invalid { reason: "raw length exceeds block size" }
+        }
+        let cl = bh.comp_len.to_u64()
+        let payload_off = pos + 40
+        if payload_off + cl > n {
+            fail .Truncated
+        }
+        let dep: u8 = if cl >= 6 && std.bytes.eq(data[payload_off..payload_off + 4], ontzip.vcf.codec.VCF_MAGIC) && (data[payload_off + 5] & ontzip.vcf.codec.FLAG_STREAM_MODEL) != 0 { 1 } else { 0 }
+        entries.push(ontzip.container.IndexEntry {
+            offset: pos,
+            comp_len: bh.comp_len,
+            raw_len: bh.raw_len,
+            raw_crc32c: bh.raw_crc32c,
+            codec: bh.codec,
+            flags: bh.flags,
+        })
+        hdrs.push(bh)
+        poffs.push(payload_off)
+        loffs.push(logical)
+        deps.push(dep)
+        logical += bh.raw_len.to_u64()
+        pos = payload_off + cl
+        seq += 1
+    }
+    if (fh.flags & ontzip.container.FLAG_INDEX) != 0 {
+        if !hit_footer {
+            fail .Truncated
+        }
+        let footer = ontzip.container.decode_footer(data[pos..])?
+        if footer.total_len != n {
+            fail .Invalid { reason: "footer total length mismatch" }
+        }
+        if footer.entries.len() != entries.len() {
+            fail .Invalid { reason: "footer block count mismatch" }
+        }
+        for i in 0..entries.len() {
+            let a = entries[i]
+            let b = footer.entries[i]
+            if a.offset != b.offset || a.comp_len != b.comp_len || a.raw_len != b.raw_len
+                || a.raw_crc32c != b.raw_crc32c || a.codec != b.codec || a.flags != b.flags {
+                fail .Invalid { reason: "footer entry mismatch" }
+            }
+        }
+    } else {
+        if hit_footer {
+            fail .Invalid { reason: "unexpected footer" }
+        }
+        if pos != n {
+            fail .Invalid { reason: "trailing bytes" }
+        }
+    }
+    let nblocks = hdrs.len()
+    let needed = Vec.filled<u8>(nblocks, 0)
+    let target = Vec.filled<u8>(nblocks, 0)
+    if hi > lo {
+        for bi in 0..nblocks {
+            let bs = loffs[bi]
+            let be = bs + hdrs[bi].raw_len.to_u64()
+            if be <= lo || bs >= hi {
+                continue
+            }
+            target[bi] = 1
+            let j = bi
+            loop {
+                needed[j] = 1
+                if deps[j] == 0 || j < ontzip.vcf.codec.VCF_STREAMS {
+                    break
+                }
+                j -= ontzip.vcf.codec.VCF_STREAMS
+            }
+        }
+    }
+    let want: u64 = if hi > lo { hi - lo } else { 0 }
+    let out = std.bytes.Bytes.with_capacity(if want > 1_048_576 { 1_048_576 } else { want })
+    let nstreams: u64 = ontzip.vcf.codec.VCF_STREAMS
+    let pool: Vec<ontzip.vcf.codec.Models> = Vec.with_capacity(nstreams)
+    for _ in 0..nstreams {
+        pool.push(ontzip.vcf.codec.Models.new(0))
+    }
+    for bi in 0..nblocks {
+        if needed[bi] == 0 {
+            continue
+        }
+        let bh = hdrs[bi]
+        let cl = bh.comp_len.to_u64()
+        let comp = std.bytes.Bytes.with_capacity(cl)
+        comp.push_bytes(data[poffs[bi]..poffs[bi] + cl])
+        let sid = bh.seq.to_u64() % nstreams
+        let ps = pool.slice_mut(sid, sid + 1)
+        let dec = decode_frame_with(bh, comp, mut ps[0])?
+        if target[bi] != 0 {
+            let bs = loffs[bi]
+            let be = bs + bh.raw_len.to_u64()
+            let a = if lo > bs { lo } else { bs }
+            let b = if hi < be { hi } else { be }
+            if a < b {
+                out.push_bytes(dec.raw.view_of()[a - bs..b - bs])
+            }
+        }
+    }
+    (out, logical)
+}
+
 pub fn decode_compare_mem(data: [u8], threads: u64, raw: [u8]) -> bool needs { std.tasks.Tasks, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw } fails { ontzip.codec.CodecError } {
     if data.len() < 16 {
         fail .Truncated
