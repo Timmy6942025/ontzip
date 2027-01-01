@@ -5511,3 +5511,36 @@ C smoke against both libraries, 13 ctypes tests), Python **46/46**, `make linux`
   docs/PLATFORM.md); `docs/RELEASE_NOTES_v1.0.1.md` describes this H2i-verified v1.0.1
   candidate (`main` `8e58609`; consolidated v1.0.1 history in CHANGELOG.md).
 - **`docs/QUICKSTART.md` walkthrough** re-run end-to-end on `999bfd1d…`: **67/67 commands pass** (failures=0, 88.5 s; every size and SHA-256 matched the captured outputs; the `info` example now runs on `/tmp/ontz-qs/signal.ontz`; Python 46/46 tests).
+
+## Wave 14A — FQZ10 SME batch-16 quality MLP path (2027-01-01)
+
+Hypothesis (frontier round 3 H1, PASS): the FQZ10 quality MLP is dominated by small int8
+GEMMs that can be batched 16 positions per stream on Apple SME (`smopa`/`smad`), cutting
+per-position MLP cost enough to more than pay for extra stream/range-coder overhead. H3
+(seq multi-stream SMix2) was killed and seq stays single-stream.
+
+Implementation landed in `src/ffi/fqz9_qual.c`: SME kernels/repack (`sme_repack_rows`,
+`sme_lane_load`, batch-16 worker with per-worker `SmePack` scratch, row-88 fused FMA tail),
+runtime CPU gate (`hw.optional.arm.FEAT_SME` macOS / `HWCAP2_SME` Linux, `__aarch64__`
+guarded with x86-64 stub), model eligibility (2x192 MLP, Dpad 4..640 multiple of 4), stream
+policy (T = 16 x min(12, 2 x clamp(threads,1,16)) capped to floor(n/16)x16 and 255, min 64,
+SME gate >=262,144 bases / >=64 reads), deterministic LPT assignment for T>16, decode T
+parser raised to 1..255 with SME batch for T>=64 or forced T, canonical NEON/scalar fallback,
+and env hooks `ONTZIP_SME=0` / `ONTZIP_SME_T=N` (16..255). `NN_MAX_THREADS` 4 -> 16.
+
+Measured results (measurement build `9fc32514...`, pre-rebase; final build `6e616b39...` after rebase onto `8a3ae9e` reproduced the containers byte-identically; detailed table in `docs/BENCHMARKS.md` §Wave 14A):
+- gm24631 full: T=128 enc 43.71 s / 158.85 user / 76,418,655 B (+1,548 B) vs old 137.07 s /
+  394.80 user / 76,417,107 B = 3.19x wall, 2.49x CPU; dec 44.87 s / 157.34 user vs 124.14 s /
+  415.73 user = 2.77x wall, 2.64x CPU. T=192 (--threads 6): 42.00 s / 158.04 user enc, 44.51 s
+  / 165.27 user dec, 76,419,465 B (+2,358 B); no consistent wall gain under host load, so
+  default stays T=128.
+- zymo: 155,010,632 B `548bb553...` (+1,559 B), enc 77.74 s / 346.57 user, dec 91.35 s /
+  366.74 user, decoded SHA = raw. 16S: 270,171,281 B `dc859bd0...` (+1,560 B), enc 144.51 s /
+  612.43 user, dec 160.27 s / 628.33 user, decoded SHA = raw.
+- Byte-exactness: T<=16 SME output byte-identical to canonical (gm200 T=16 5,033,759 B
+  `9e634c9f...`); old containers decode on new build; T>16 containers decode with
+  `ONTZIP_SME=0` NEON fallback; old binary decodes T<=16 and rejects T>16 cleanly; v2 gm200
+  byte-identical old vs new.
+- Failed/rejected: H3 seq multi-stream SMix2 killed (kept seq single-stream); T=192 default
+  rejected because the wall gain was not reproducible under load and it costs +810 B over
+  T=128; non-SME path unchanged (no SME on x86-64, stub).

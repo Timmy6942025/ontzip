@@ -869,3 +869,58 @@ conformance **50/50** (16 legacy, 34 current; refreshed for `999bfd1d…`), `mak
   see `docs/REDTEAM_WAVE4.md` §13.14. `docs/RELEASE_NOTES_v1.0.1.md` describes this
   H2i-verified v1.0.1 candidate (`main` `8e58609`); the v1.0.1 tag and GitHub release are
   created by the Captain after the owner's go-ahead.
+
+## Wave 14A — FQZ10 SME batch-16 quality MLP path (2027-01-01)
+
+Lands frontier round 3 H1 (PASS) in the production FQZ10 quality coder. Final build
+(rebased onto `origin/main` `8a3ae9e` = Wave 13A) `build/ontzip` **11,699,123 B** sha256
+`6e616b398ee7885fc76a3be1c245ed90b64faab9ddc513f5b4a4cac5974d9670`, `build/ontzip-linux`
+**12,054,688 B** static x86-64 ELF sha256
+`afb330709a038a47cea6b77aad50e007891b37d641d9a2a5f283ec356efe8e54` (Blood v0.0.28; source
+changes `src/ffi/fqz9_qual.c`, `src/fastq/nn_codec.blood`, `tests/fastq_nn_tests.blood`).
+Timings below were measured on build `9fc32514...` (11,682,595 B, pre-rebase base `b87af1e` +
+Wave 14A; fastq-nn sources identical to final `6e616b39...`, which re-produced the gm200 and
+full gm containers byte-identically).
+
+- **Policy:** Apple SME host + eligible model (2x192 MLP, Dpad 4..640 multiple of 4) +
+  input >=262,144 bases and >=64 reads -> SME batch-16 MLP path with
+  T = 16 x min(12, 2 x clamp(threads,1,16)) streams capped to `floor(n_reads/16)x16` and 255
+  (min 64), deterministic LPT read assignment for T>16. Default `--threads 4` -> T=128
+  (8 workers); `--threads 6+` -> T=192 (12 workers); `--threads 2` -> T=64; `--threads 1` ->
+  canonical T=1. Non-SME hosts, ineligible models and small inputs keep T=clamp(threads,1,16)
+  (default 4 -> T=4) and byte-identical old containers. Decode parses T=1..255, derives
+  workers from stored T, uses SME batch for T>=64 on SME+eligible model, else canonical
+  NEON/scalar fallback (T<=16 split pipeline; T>16 LPT dynamic jobs). `ONTZIP_SME=0`
+  disables SME encode/decode; `ONTZIP_SME_T=N` (16..255) forces T for experiments/tests.
+- **gm24631_271.fastq.gz (246,637,171 raw B, 123,012,560 bases; raw SHA `417e1b94...`):**
+  old h2i baseline (`999bfd1d...`, T=4) enc 137.07 s real / 394.80 user / 1.442 GB RSS,
+  76,417,107 B `30bbdffc...`; dec 124.14 s / 415.73 user / 1.596 GB RSS. Final build
+  (`9fc32514...`) T=128 enc 43.71 s / 158.85 user / 1.501 GB RSS, **76,418,655 B**
+  `829aac1a...` (+1,548 B, +0.0020%); T=192 enc 42.00 s / 158.04 user / 1.521 GB RSS,
+  **76,419,465 B** `b1000b66...` (+2,358 B, +0.0031%). T=128 dec 44.87 s / 157.34 user /
+  1.619 GB RSS; T=192 dec 44.51 s / 165.27 user / 1.631 GB RSS; old T=4 container dec
+  122.77 s / 409.85 user; all decoded SHA-256 = `417e1b94...`. Speedups: enc T=128 3.19x wall
+  / 2.49x user; dec T=128 2.77x wall / 2.64x user. T=192 vs T=128 is within load noise
+  (user CPU ~equal, +810 B), so default stays T=128. `ONTZIP_SME=0` fallback dec of T=128
+  (pre-fix build) 60.89 s / 432.21 user at load 8.8->60.1, SHA match.
+- **Zymo / 16S (final build, default T=128):** zymo 155,010,632 B `548bb553...` (+1,559 B vs
+  155,009,073 B `547c9b03...`), enc 77.74 s / 346.57 user / 2.567 GB RSS, dec 91.35 s /
+  366.74 user / 2.841 GB RSS, decoded SHA `4fb5bda6...` = raw; 16S 270,171,281 B
+  `dc859bd0...` (+1,560 B vs 270,169,721 B `e2e2e5da...`), enc 144.51 s / 612.43 user /
+  3.164 GB RSS, dec 160.27 s / 628.33 user / 3.615 GB RSS, decoded SHA `d8ea3349...` = raw.
+  Old container sizes/sha unchanged on non-SME hosts.
+- **gm200 fixture:** containers T=1 5,033,570 `62b5b78b...`; T=4 5,033,608 `f85b07f2...`;
+  T=16 5,033,759 `9e634c9f...`; T=64 5,034,360 `c66f2ff9...`; T=128 5,035,156 `6a8e35f0...`;
+  T=192 5,035,956 `0d1eab35...`; T=16 SME vs canonical byte-identical; old binary decodes
+  T=16 and rejects T=128 cleanly (`CodecError.Invalid`); v2 gm200 old vs new byte-identical
+  (5,079,798 B `aa836fe4...`).
+- **Compatibility / gates:** FQZ9 v2 unchanged (gm v2 77,933,887 B `c94f1bb6...`, enc 120.28 s
+  / 384.80 user / 1.381 GB RSS; gm200 v2 old vs new byte-identical); new decoder accepts
+  T=1..255 (T=0 rejected -2; T=17/T=255 parser test); final build `6e616b39...`:
+  `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120`
+  **316/316** (313/316 without the pod5 corpus hardlink), `selftest` 34/34, legacy conformance
+  **50/50** (refreshed for `6e616b39...`), Python **46/46**, `make lib-test` 13/13
+  (`build/libontzip.dylib` 10,219,436 B `84a60708...`, `build/libontzip.a` 15,013,008 B
+  `871d82cd...`), `make linux` ok. `tools/conformance.py` expected_bytes updated for
+  SME-host T=128 (gm 76,418,655, zymo 155,010,632, 16S 270,171,281; v2 gm 77,933,887
+  unchanged). Full conformance matrix and red-team suites were not re-run for Wave 14A.

@@ -47,6 +47,30 @@ priv fn make_fastq(records: u64, seed: u64, qmin: u8, qspan: u64) -> std.bytes.B
     out
 }
 
+priv fn make_fastq_long(records: u64, seed: u64, qmin: u8, qspan: u64, len: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(records * (len * 2 + 96) + 64)
+    let bases = b"ACGT"
+    let s = seed
+    for r in 0..records {
+        let u = Vec.with_capacity<u8>(36)
+        uuid_hex(seed + r * 17 + 1, mut u)
+        let us = std.bytes.to_str(u.view_of()) ?? { "" }
+        out.push_str("@$us runid=abc read=$r ch=1\n")
+        for i in 0..len {
+            s = lcg_next(s)
+            out.push_byte(bases[((s >> 33) & 3)])
+        }
+        out.push_byte('\n')
+        out.push_str("+\n")
+        for i in 0..len {
+            s = lcg_next(s)
+            out.push_byte((qmin.to_u64() + ((s >> 40) % qspan)).to_u8())
+        }
+        out.push_byte('\n')
+    }
+    out
+}
+
 priv fn codec_err_tag(e: ontzip.codec.CodecError) -> str {
     match e {
         ontzip.codec.CodecError.Unsupported { .. } => "unsupported",
@@ -337,6 +361,76 @@ test "fastq-nn v2 random access" {
         defer r1.close()
         let d1 = r1.decode_block(0)?
         assert d1.raw.len() > 5 && d1.raw.view_of()[4] == 2
+    }
+}
+
+test "fastq-nn SME batch stream path round-trip and cross-decode" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+        let raw = make_fastq_long(192, 24680, 35, 40, 2048)
+        let model = ontzip.fastq.nn.default_model()
+        assert model.len() > 100_000
+        let arc4 = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65_536)
+        ontzip.fastq.nn.encode_into(raw.view_of(), model.view_of(), 4, mut arc4)?
+        let pos: u64 = 5
+        let _ = ontzip.fastq.ovl.read_varint(arc4.view_of(), mut pos)?
+        let _ = ontzip.fastq.ovl.read_varint(arc4.view_of(), mut pos)?
+        let _ = ontzip.fastq.ovl.read_varint(arc4.view_of(), mut pos)?
+        let hdr_len = ontzip.fastq.ovl.read_varint(arc4.view_of(), mut pos)?
+        let seq_len = ontzip.fastq.ovl.read_varint(arc4.view_of(), mut pos)?
+        let qual_len = ontzip.fastq.ovl.read_varint(arc4.view_of(), mut pos)?
+        let _ = ontzip.fastq.ovl.read_varint(arc4.view_of(), mut pos)?
+        let qoff = pos + hdr_len + seq_len
+        let qsec = arc4.view_of()[qoff..qoff + qual_len]
+        let k = qsec[0].to_u64()
+        let t4 = qsec[1 + k]
+        // SME hosts use T=128 (8 workers, LPT); non-SME hosts keep T=4 canonical.
+        assert t4 == 4 || t4 == 128
+        let dec4 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+        ontzip.fastq.nn.decode_into(arc4.view_of(), mut dec4)?
+        assert dec4.len() == raw.len() && std.bytes.eq(dec4, raw)
+        let arc1 = std.bytes.Bytes.with_capacity(raw.len() / 2 + 65_536)
+        ontzip.fastq.nn.encode_into(raw.view_of(), model.view_of(), 1, mut arc1)?
+        let dec1 = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+        ontzip.fastq.nn.decode_into(arc1.view_of(), mut dec1)?
+        assert dec1.len() == raw.len() && std.bytes.eq(dec1, raw)
+        let dec4b = std.bytes.Bytes.with_capacity(raw.len() + 1024)
+        ontzip.fastq.nn.decode_into(arc1.view_of(), mut dec4b)?
+        assert dec4b.len() == raw.len() && std.bytes.eq(dec4b, raw)
+    }
+}
+
+test "fastq-nn quality section T parser cap 255" {
+    provide { ontzip.bam.zstd.ZstdC } {
+        let model = ontzip.fastq.nn.default_model()
+        let k = ontzip.bam.zstd.fqz9_model_nout(model.view_of()).to_u64()
+        assert k > 0 && k <= 255
+        let seqs = Vec.with_capacity<u8>(4)
+        seqs.push('A'); seqs.push('C'); seqs.push('G'); seqs.push('T')
+        let lens = Vec.with_capacity<u64>(1)
+        lens.push(4)
+        let chs = Vec.with_capacity<u32>(1)
+        chs.push(0)
+        // T=0 is rejected as malformed (-2).
+        let sec0 = std.bytes.Bytes.with_capacity(k + 4)
+        sec0.push_byte(k.to_u8())
+        for i in 0..k { sec0.push_byte(0) }
+        sec0.push_byte(0)
+        let out0 = Vec.filled<u8>(4, 0)
+        let r0 = ontzip.bam.zstd.fqz9_qual_decode_mt(seqs.view_of(), lens.view_of(), chs.view_of(), 1, sec0.view_of(), model.view_of(), 1, mut out0)
+        assert r0 == -2
+        // T=17 and T=255 are accepted by the parser (old cap was 16): zero-length
+        // streams fail later in the range decoder (-6), not at the header (-2).
+        for ti in 0..2 {
+            let T: u64 = if ti == 0 { 17 } else { 255 }
+            let sec = std.bytes.Bytes.with_capacity(k + 2 + 4 * T)
+            sec.push_byte(k.to_u8())
+            for i in 0..k { sec.push_byte(0) }
+            sec.push_byte(T.to_u8())
+            for i in 0..(4 * T) { sec.push_byte(0) }
+            let out = Vec.filled<u8>(4, 0)
+            let r = ontzip.bam.zstd.fqz9_qual_decode_mt(seqs.view_of(), lens.view_of(), chs.view_of(), 1, sec.view_of(), model.view_of(), 1, mut out)
+            assert r == -6
+        }
     }
 }
 

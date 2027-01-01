@@ -8,6 +8,81 @@ produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the fin
 H2g verification, and the post-1.0.0 v1.0.1 update (Wave 10A–10D, Wave 11A–11D, Wave 12A–12B),
 fully verified by the Wave 11+12 H2i pass on `main` `8e58609`.
 
+## [Unreleased] — Wave 14A: FQZ10 SME batch-16 quality MLP path (2027-01-01)
+
+Lands the frontier round 3 H1 (PASS) SME batch-16 quality MLP path in the production FQZ10
+(`--codec fastq-nn`) codec on base `main` `8a3ae9e` (Wave 13A fixes on Wave 13C v1.0.1
+release notes/changelog `b87af1e` on H2i-verified `8e58609`; Blood v0.0.28). `build/ontzip`
+**11,699,123 B** sha256 `6e616b398ee7885fc76a3be1c245ed90b64faab9ddc513f5b4a4cac5974d9670`;
+`build/ontzip-linux` **12,054,688 B** static x86-64 ELF sha256
+`afb330709a038a47cea6b77aad50e007891b37d641d9a2a5f283ec356efe8e54`.
+
+### Added
+
+- **SME batch-16 quality MLP path (`src/ffi/fqz9_qual.c`).** Runtime CPU gate
+  (`hw.optional.arm.FEAT_SME` on macOS, `HWCAP2_SME` on Linux; `__aarch64__`-guarded with an
+  x86-64 stub), model eligibility (2-layer H=192/Hpad=192, nout 1..96, Dpad 4..640 multiple
+  of 4), and input gate (>=262,144 bases and >=64 reads). On an SME host with an eligible
+  model, encode uses SME batch-16 kernels (16-position batching per stream, per-worker packed
+  weight scratch, row-88 fused FMA tail) and T = 16 × min(12, 2 × clamp(threads,1,16)) streams
+  capped to `floor(n_reads/16)×16` and 255 (minimum 64): default `--threads 4` → T=128 (8
+  workers), `--threads 6+` → T=192 (12 workers), `--threads 2` → T=64, `--threads 1` →
+  canonical T=1. T>16 uses a deterministic LPT read assignment; T≤16 keeps the canonical
+  contiguous split.
+- **Decoder T=1..255 support.** `fqz9_qual_decode_common` parses T up to 255, derives workers
+  from the stored T, uses the SME batch path when T≥64 (or `ONTZIP_SME_T` forces a stream
+  count) on an SME host with an eligible model, else the canonical NEON/scalar fallback
+  (T≤16 split pipeline; T>16 LPT + unsplit dynamic jobs). `ONTZIP_SME=0` disables the SME
+  encode/decode path; `ONTZIP_SME_T=N` (16..255) forces T for experiments/tests.
+- **`src/fastq/nn_codec.blood`:** `NN_MAX_THREADS` 4 → 16.
+- **Tests (`tests/fastq_nn_tests.blood`):** `fastq-nn SME batch stream path round-trip and
+  cross-decode` (192 reads × 2,048 bases; `--threads 4` gives T=128 on SME / T=4 non-SME;
+  cross-decodes T=1; asserts T=4 or 128) and `fastq-nn quality section T parser cap 255`
+  (T=0 → -2; T=17 and T=255 accepted → -6 on zero-length streams).
+
+### Changed / trade-off
+
+- **On Apple SME hosts default `--threads 4` now writes T=128 containers** (non-SME hosts,
+  ineligible models, small inputs, and `ONTZIP_SME=0` keep byte-identical old T≤16
+  containers): gm24631_271 **76,418,655 B** `829aac1a...` (+1,548 B / +0.0020% vs 76,417,107 B
+  `30bbdffc...`), zymo_gut_200k **155,010,632 B** `548bb553...` (+1,559 B), 16S
+  **270,171,281 B** `dc859bd0...` (+1,560 B); `--threads 6` (T=192) gm 76,419,465 B
+  `b1000b66...` (+2,358 B). Decoded SHA-256 equals raw on all three. T=192 is not
+  consistently faster than T=128 under host load (user CPU ~equal, +810 B), so the default
+  stays T=128.
+- **Measured speedups (gm24631_271.fastq.gz, measurement build `9fc32514...`, fastq-nn
+  sources identical to final `6e616b39...` which reproduced the containers byte-identically):**
+  encode 137.07 s / 394.80 user (old h2i `999bfd1d...`) → **43.71 s / 158.85 user** at T=128
+  (**3.19x wall, 2.49x user CPU**); decode 124.14 s / 415.73 user → **44.87 s / 157.34 user**
+  (**2.77x wall, 2.64x user CPU**). Old T=4 container decode unchanged (122.77 s / 409.85
+  user). Peak RSS +59 MB enc / +23 MB dec at T=128.
+- **Compatibility:** old T≤16 archives (including all old T=1..4 containers) decode unchanged;
+  T>16 archives decode via NEON/scalar fallback with `ONTZIP_SME=0`; old pre-Wave-14A readers
+  decode T≤16 and reject T>16 cleanly (`CodecError.Invalid`, exit 1). FQZ9 v2 unchanged (gm v2
+  77,933,887 B `c94f1bb6...`; gm200 v2 old vs new byte-identical).
+- **`tools/conformance.py`:** expected_bytes updated for SME-host T=128 (gm 76,418,655, zymo
+  155,010,632, 16S 270,171,281; v2 gm 77,933,887 unchanged; non-SME sizes noted in comment).
+- **Docs:** Wave 14A sections/notes in `docs/SPEC.md`, `docs/USAGE.md`, `docs/BENCHMARKS.md`,
+  `docs/RESULTS.md`, `docs/EXPERIMENTS.md`, `docs/COMPATIBILITY.md`, `docs/ARCHITECTURE.md`;
+  `docs/conformance/legacy_fixtures.{json,md}` refreshed for `6e616b39...`.
+
+### Verification (Wave 14A, 2027-01-01)
+
+- Final build `6e616b39...`: `blood check` ok; `blood lint` 0 findings (1 pre-existing
+  `swappable_str_params` advice at `src/cram/cram.blood:113`); `blood test --timeout 120`
+  **316/316** (313/316 without the pod5 corpus hardlink; the 3 corpus-dependent pod5 tests
+  fail only when `corpora/chrom_acc_576.pod5` is absent); `selftest` 34/34; legacy conformance
+  **50/50** (16 legacy, 34 current); Python **46/46**; `make lib-test` 13/13
+  (`build/libontzip.dylib` 10,219,436 B `84a60708...`, `build/libontzip.a` 15,013,008 B
+  `871d82cd...`, `include/libontzip.h` 12,370 B `b4d57643...`); `make linux` ok.
+- Byte-exactness: gm200 T=1/4/16/64/128/192 container sizes/hashes verified; T=16 SME vs
+  canonical byte-identical (`9e634c9f...`); old containers decode on new build; `ONTZIP_SME=0`
+  decodes T=128 with raw SHA match; old binary rejects T=128 cleanly; full gm T=128/T=192
+  containers reproduced byte-identically on the rebased final build.
+- **Not re-run in Wave 14A:** full conformance matrix, red-team suites, and GitHub Actions
+  x86-64 Linux runtime verification (`make linux` built the static binary locally; x86-64
+  SME path is a compile-time stub).
+
 ## [Unreleased] — Wave 13A fixes for H2i observations (2027-01-01)
 
 Fixes the three observations from Wave 11+12 H2i on base `main` `b87af1e` (Wave 13C v1.0.1

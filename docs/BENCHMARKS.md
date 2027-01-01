@@ -4358,3 +4358,128 @@ to the Wave 12A opt-out measurement (same size/sha256).
   legacy conformance 50/50 cover its code paths. The Wave 12A/12B/11C/11B "not re-run" notes
   above are superseded by this section (full conformance, red-team, combined archive, Linux
   runtime and docs were all refreshed on `999bfd1d…`).
+
+## Wave 14A — FQZ10 SME batch-16 quality MLP path (2027-01-01)
+
+Integrates the frontier round 3 H1 PASS prototype into the production FQZ10 quality coder
+(`src/ffi/fqz9_qual.c`). On Apple SME hosts (runtime gate `hw.optional.arm.FEAT_SME` on macOS;
+`HWCAP2_SME` on Linux; `__aarch64__`-guarded, x86-64 stub) with an eligible model (2-layer MLP,
+H=192, Hpad=192, nout 1..96, Dpad 4..640 multiple of 4) and inputs of at least 262,144 bases
+and 64 reads, encode uses SME batch-16 MLP kernels (16-position batching per stream, per-worker
+packed-weight scratch, row-88 fused FMA tail) and T = 16 x min(12, 2 x clamp(threads,1,16))
+streams capped to `floor(n_reads/16)x16` and 255 (minimum 64): default `--threads 4` -> T=128
+(8 workers), `--threads 6+` -> T=192 (12 workers), `--threads 2` -> T=64, `--threads 1` ->
+canonical T=1. T>16 uses a deterministic LPT read assignment; T<=16 keeps the canonical
+contiguous split. Non-SME hosts, ineligible models, and smaller inputs keep
+T=clamp(threads,1,16) (default `--threads 4` -> T=4) and write byte-identical old containers.
+Decode parses T=1..255, derives workers from the stored T, uses the SME batch path when T>=64
+(or `ONTZIP_SME_T` forces a stream count) on an SME host with an eligible model, else the
+canonical NEON/scalar fallback (T<=16 split pipeline; T>16 LPT + unsplit dynamic jobs).
+`ONTZIP_SME=0` disables the SME path on encode and decode; `ONTZIP_SME_T=N` (16..255) forces a
+stream count for experiments/tests. `src/fastq/nn_codec.blood` raises `NN_MAX_THREADS` 4 -> 16.
+
+### Full gm24631_271.fastq.gz (246,637,171 raw B, 3,886 reads, 123,012,560 bases; SHA-256 `417e1b94...`)
+
+Old baseline = h2i build `999bfd1d...`; measurement build `9fc32514...` (pre-rebase base
+`b87af1e` + Wave 14A, 11,682,595 B). After rebasing onto `origin/main` `8a3ae9e` (Wave 13A
+product changes outside fastq-nn), the final build `6e616b39...` (11,699,123 B) reproduced
+the gm200 T=1..192 containers and the full gm T=128/T=192 containers byte-identically
+(T=128 `829aac1a...`, 80.11 s / 177.76 user enc at load 25.8; T=192 `b1000b66...`, 78.24 s /
+182.94 user at load 25.3; gm200 old-container and v2 decodes/encodes byte-identical), and
+full gm decode was verified on `9fc32514...` (identical fastq-nn sources). `/usr/bin/time -l`,
+input streamed `gzip -dc | enc`, decode piped to `shasum -a 256`. Host load 7.3-12.8 during
+the `9fc32514...` measurement window (sibling wave load; wall times are load-sensitive, user
+CPU is robust).
+
+| Run | Container bytes | sha256 | real s | user s | sys s | max RSS B | load | decoded SHA-256 |
+|---|---:|---|---:|---:|---:|---:|---|---|
+| old baseline enc 4T (T=4) | 76,417,107 | `30bbdffc...` | 137.07 | 394.80 | 0.75 | 1,441,824,768 | 10.77->9.46 | - |
+| new enc 4T (T=128) | **76,418,655** | `829aac1a...` | 43.71 | 158.85 | 0.28 | 1,501,102,080 | 7.31->10.19 | - |
+| new enc 6T (T=192) | **76,419,465** | `b1000b66...` | 42.00 | 158.04 | 0.28 | 1,520,500,736 | 9.85->12.75 | - |
+| old baseline dec 4T (T=4) | - | - | 124.14 | 415.73 | 0.52 | 1,595,621,376 | 9.57->7.09 | `417e1b94...` |
+| new dec 4T on old T=4 container | - | - | 122.77 | 409.85 | 0.35 | 1,594,834,944 | 12.74->10.84 | `417e1b94...` |
+| new dec 4T on T=128 | - | - | 44.87 | 157.34 | 0.28 | 1,618,952,192 | 12.75->9.58 | `417e1b94...` |
+| new dec 4T on T=192 | - | - | 44.51 | 165.27 | 0.41 | 1,630,945,280 | 9.58->12.74 | `417e1b94...` |
+| new dec 4T on T=128, `ONTZIP_SME=0` (NEON fallback) | - | - | 60.89* | 432.21* | 0.88* | 1,619,394,560* | 8.80->60.06* | `417e1b94...` |
+
+\* Fallback decode measured on the pre-fix build `28a58c7d...` (identical code except the
+`qdst` pointer guard; output byte-identical) during a host load spike to 60; its wall time is
+not comparable to the 8-12 load rows. Old-baseline enc/dec were measured on the same h2i
+binary `999bfd1d...` in the same window as the pre-fix new runs (new T=128 42.98 s / 159.94
+user enc, 45.88 s / 160.38 user dec; T=192 36.55 s / 154.78 user enc, 40.90 s / 163.35 user
+dec); the `9fc32514...` follow-up rows are from the second run, except the fallback row noted
+with *.
+
+Speedups (same-window h2i baseline vs `9fc32514...` measurement build): encode T=128 **3.19x wall** (137.07 ->
+43.71 s) and **2.49x user CPU** (394.80 -> 158.85 s); T=192 **3.26x wall** / **2.50x user**
+(42.00 s / 158.04 s). Decode T=128 **2.77x wall** (124.14 -> 44.87 s) and **2.64x user**
+(415.73 -> 157.34 s); T=192 **2.79x wall** / **2.52x user** (44.51 s / 165.27 s). Old T=4
+container decode is unchanged (122.77 s / 409.85 user vs old 124.14 / 415.73; SHA match).
+T=192 is not consistently faster than T=128 under load (first pre-fix window: 36.55 vs 42.98 s
+enc, 40.90 vs 45.88 s dec; final window: 42.00 vs 43.71 s enc, 44.51 vs 44.87 s dec, user CPU
+slightly higher for T=192 dec), so the default stays T=128; `--threads 6+` selects T=192 at
++810 B.
+
+Size trade-off: T=128 is **+1,548 B (+0.0020%)** vs the old container, T=192 **+2,358 B
+(+0.0031%)**; bits/base 4.96980 -> 4.96990 (T=128) / 4.96996 (T=192); decoded SHA-256 equals
+raw for every archive. Peak RSS rises 59.3 MB (+4.1%) for T=128 encode and 23.3 MB (+1.5%)
+for T=128 decode; T=192 +78.7 MB enc / +35.3 MB dec.
+
+### gm200 fixture (15,057,575 raw B, 200 reads, 7,513,040 bases; SHA-256 `e282f9d8...`)
+
+Container sizes and SHA-256 (decode SHA `e282f9d8...` match for all): T=128/T=192, old T=4
+and v2 were re-verified byte-identically on final build `6e616b39...`; T=1/T=16/T=64 were
+measured on the pre-rebase Wave 14A builds with identical fastq-nn sources. T=1 5,033,570 B
+`62b5b78b...`; T=4 5,033,608 B `f85b07f2...` (byte-identical old baseline); T=16 5,033,759 B
+`9e634c9f...`; T=64 5,034,360 B `c66f2ff9...`; T=128 5,035,156 B `6a8e35f0...`; T=192
+5,035,956 B `0d1eab35...`. T=16 SME (`ONTZIP_SME_T=16`) and canonical
+T=16 (`ONTZIP_SME=0 --threads 16`) containers are byte-identical (`9e634c9f...`). Old h2i
+binary `999bfd1d...` decodes T=16 and old T=4 containers byte-exact and rejects T=128 cleanly
+(exit 1, `ontzip: codec error: CodecError.Invalid { reason: fastq-nn quality decode }`).
+`9fc32514...` gm200 timings at load 47.9 (heavy sibling load; noisy): T=128 enc 3.10 s real /
+10.39 user / 1,028,767,744 B RSS; T=192 enc 2.91 s / 11.02 user / 1,036,926,976 B; decode
+3.04-3.36 s.
+
+### Zymo and 16S (measurement build `9fc32514...`, default `--threads 4` -> T=128 on SME host)
+
+| Corpus | Raw bytes | Old container (bytes / sha256) | New T=128 container (bytes / sha256) | Delta | New enc (real/user/sys, RSS) | New dec (real/user/sys, RSS) | Decoded SHA-256 |
+|---|---:|---|---|---:|---|---|---|
+| zymo_gut_200k.fastq.gz | 711,760,223 | 155,009,073 / `547c9b03...` | **155,010,632** / `548bb553...` | +1,559 B (+0.0010%) | 77.74 / 346.57 / 0.56 s, 2,566,602,752 B (load 30.29->14.39) | 91.35 / 366.74 / 0.79 s, 2,841,165,824 B (load 14.39->10.28) | `4fb5bda6...` = raw |
+| bact_16s_barcode05.fastq | 1,039,248,644 | 270,169,721 / `e2e2e5da...` | **270,171,281** / `dc859bd0...` | +1,560 B (+0.0006%) | 144.51 / 612.43 / 0.83 s, 3,164,127,232 B (load 10.28->8.87) | 160.27 / 628.33 / 1.07 s, 3,615,047,680 B (load 8.87->9.60) | `d8ea3349...` = raw |
+
+Old container bytes/sha256 are the pre-Wave-14A baseline (unchanged on non-SME hosts /
+`ONTZIP_SME=0`); old-baseline same-window timings were measured on gm24631 (above) and gm200,
+not repeated on zymo/16S. New zymo/16S CLI throughput: 9.16 / 7.19 MB/s encode. RSS increase
+vs older docs (2.04 / 2.63 GB enc, 2.34 / 3.13 GB dec) is ~+0.5 GB on zymo/16S; same-build
+old-baseline RSS was not measured separately.
+
+### FQZ9 v2 (random access)
+
+gm200 v2 (`--random-access --threads 4`) old vs new: both 5,079,798 B sha256
+`aa836fe4...`, byte-identical (v2 chunks contain <64 reads -> canonical T=4; re-verified on
+final `6e616b39...`). Full gm24631 v2 on measurement build `9fc32514...`: **77,933,887 B**
+sha256 `c94f1bb6...` (old baseline 77,933,887 B; v2 chunk
+read counts are ~32 <64 so the SME gate keeps canonical T=4; size unchanged), enc 120.28 s
+real / 384.80 user / 0.37 sys / 1,381,302,272 B RSS (load 10.84->6.88).
+
+### Byte-exactness and compatibility evidence
+
+- `blood test`: 314/314 including new `fastq-nn SME batch stream path round-trip and
+  cross-decode` (192 reads x 2,048 bases = 393,216 bases; `--threads 4` T=128 on SME / T=4
+  non-SME; cross-decodes T=1 archive; asserts T=4 or 128) and `fastq-nn quality section T
+  parser cap 255` (T=0 -> -2; T=17 and T=255 accepted -> -6 on zero-length streams).
+- Cross-decode matrix on gm200/full gm: new build decodes old T=1/T=4/T=16 containers;
+  `ONTZIP_SME=0` decodes T=64/T=128/T=192 containers (NEON/scalar fallback) with raw SHA-256
+  match; old h2i build decodes T=4/T=16 containers and rejects T=128 cleanly; T=16 SME vs
+  canonical byte-identical; v2 gm200 byte-identical.
+- Gates on final build `6e616b39...` (rebased onto `8a3ae9e`): `blood check` ok; `blood lint`
+  0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`);
+  `blood test --timeout 120` **316/316** (314 + 2 new Wave 14A tests; 313/316 without the
+  pod5 corpus hardlink, i.e. the 3 corpus-dependent pod5 tests fail only when
+  `corpora/chrom_acc_576.pod5` is absent); `selftest` 34/34; `tools/legacy_conformance.py
+  --bin build/ontzip` **50/50** (16 legacy, 34 current; fixtures refreshed for `6e616b39...`);
+  Python **46/46** (`Ran 46 tests ... OK`, skipped=25 optional-dependency tests); `make
+  lib-test` 13/13 (15 exported symbols; `build/libontzip.dylib` 10,219,436 B `84a60708...`,
+  `build/libontzip.a` 15,013,008 B `871d82cd...`, `include/libontzip.h` 12,370 B `b4d57643...`);
+  `make linux` ok (`build/ontzip-linux` 12,054,688 B static x86-64 ELF sha256
+  `afb33070...`). Full conformance matrix and red-team suites were not re-run for Wave 14A.
