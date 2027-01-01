@@ -6,7 +6,67 @@ All notable changes to ONTZ are recorded here. The project follows
 sections below summarize the Wave 1–9 development program (2026-12-25 → 2026-12-31) that
 produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
 H2g verification, and the post-1.0.0 v1.0.1 candidate changes (Wave 10A–10D), verified in
-Wave 10 H2h, plus the Wave 11D Python libontzip backend.
+Wave 10 H2h, plus the Wave 11D Python libontzip backend and Wave 11C ONTC block-codec probe fix.
+
+## [Unreleased] — post-v1.0.1 (Wave 11C, 2027-01-01)
+
+Changes on top of Wave 11A/11D (`8e2f4d8`): ONTC block-codec probe fix (writer output
+change for 28 raw blocks; v2 format and codec IDs unchanged) plus the Wave 11C experiment
+record. `build/ontzip` **11,549,683 B** sha256
+`13e29b8d05d9cfca88a3e973e27a02ac361ef3cb806ba14c7b5bee5bc1360ddd`;
+`build/ontzip-linux` **11,921,120 B** static x86-64 ELF sha256
+`7a65e53dfbcc453fd6363d3e3229103c0f614fd16be561d1798352e32bfb0e94`.
+
+### Changed
+
+- **ONTC block codec selection (`src/corpus/archive.blood`, Wave 11C).** `compress_block` now
+  always tries zstd-19 (`level`; default 19) and stores `BLOCK_ZSTD` whenever `comp_len <
+  raw_len`; LZMA is tried only when zstd-19 compresses the block by ≥1%
+  (`cn * 100 < raw_len * 99`), instead of gating both candidates on a zstd level-1 probe.
+  The old probe rejected all 182 raw blocks (zstd-1 ratios 0.9942–1.000028), including 28
+  blocks where zstd-19 saves 386,938 B total (22 `uhr_rna004_20k.blow5` blocks
+  9,236–12,324 B each (251,686 B total) and block 54 62,210 B / block 73 51,289 B); those 28 blocks now store as zstd. Full
+  16-member archive: **1,588,165,398 B** sha256 `ad907ab89da3f28dcfda144346a8e964dd2f6d968fa11eb9aa7ed5610419968a` vs baseline
+  **1,588,552,216 B** `41e44ef4…` = **−386,818 B** (blocks −386,938 B; metadata +120 B from
+  block-table codec/comp_len/data_off changes; metadata raw unchanged 1,958,086 B). No format, version, block-codec ID, reader, or metadata
+  layout change; old readers accept the new archive because `BLOCK_ZSTD = 1` is already
+  supported in v2. Create 1,362.63 s real / 4,084.39 s user / 10.19 s sys, max RSS
+  4,116,758,528 B at load ~31 (baseline 1,669.08 s / 3,636.85 s / 13.15 s at load ~21–65;
+  full-run user +447.54 s including zstd-19 on the 182 raw blocks; standalone zstd-19
+  microbenchmark ~+106 s CPU).
+- **Regression test:** `tests/corpus_tests.blood` "corpus zstd19 compresses blocks missed by
+  zstd1 probe" builds a 1.2 MB raw member (600 KB pseudo-random repeated at distance 600 KB,
+  beyond zstd-1's 512 KiB window, within zstd-19's window) and asserts one `BLOCK_ZSTD` block
+  with `comp_len < raw_len`, byte-exact extraction, and `verify_all == 0`.
+
+### Rejected / negative (details in `docs/EXPERIMENTS.md` Wave 11C and `docs/BENCHMARKS.md`)
+
+- Per-block brotli q11 (vendored brotli 1.2.0, new `BLOCK_BROTLI=3` candidate): small
+  archive 54,607,041→53,252,634 B (−1,354,402 B per-block min; q10+q11 −1,357,509 B), full
+  archive potential −1,836,393 B (0.1156%) including raw candidates, but +860,407 B binary
+  (+7.46%), 35 vendored C files, new codec ID / v3 or opt-in compatibility break, ~2.7×
+  LZMA block CPU, and 12A DNA context-mixing codec supersedes 1.34 MB DNA-block win
+  (remaining headroom ~108 KB). Not landed.
+- LZMA tuning: default `lc=3 lp=0 pb=2 fb=273 bt4 mc=auto` optimal overall; fixed alternatives
+  worse (lc4pb2 +326 B, lc0pb2 +301 B, pb0 +7,102 B, fb128 +7,845 B, hash5 +12,273 B across
+  6 blocks); per-block best ≤608 B; metadata lc4pb2 only −142 B. Not landed.
+- zstd22/long window: small +11,211 B per-block min; full block 28/55 −18 B each; negligible.
+- Metadata: already LZMA; alternatives worse/negligible (lc4pb2 −142 B; brotli q10 +15,610 B,
+  q11 +7,431 B; zstd19 +85,377 B; varint chunk table +9,981 B compressed). No change.
+- CRAM-forced-raw control: control archive 1,698,664,705 B `d1e304a8…` vs baseline
+  1,588,552,216 B `41e44ef4…`; CRAM recipe saves 110,112,489 B (6.482% of control).
+  Wave 7C −6.620% decomposition: −6.408% recipe/metadata, −0.212% unrelated container
+  codec/writer changes.
+
+### Gates (Wave 11C)
+
+`blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120`
+**307/307**; `blood build -o build/ontzip` ok; `selftest` 34/34; legacy conformance 50/50
+(16 legacy, 34 current; refreshed for `13e29b8d…`); Python **46/46**; `make lib-test` 13/13
+(`build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B
+`4affc7da…`); `make linux` ok (`build/ontzip-linux` 11,921,120 B `7a65e53d…`). New full
+16-member archive **1,588,165,398 B** sha256 `ad907ab89da3f28dcfda144346a8e964dd2f6d968fa11eb9aa7ed5610419968a` (`1,362.63 s real / 4,084.39 s user / 10.19 s sys`, max RSS `4,116,758,528 B`); `verify_new16.py` OK (30/30 zstd blocks decompressed + CRC32C match; 28 raw→zstd blocks match zstd-19 sizes; all 184 other blocks unchanged; metadata raw differs only in block table: 28 codec bytes + comp_len/data_off fields; header offsets consistent); affected members 7, 8, 9, 10, 11, 13, 14 extracted streaming to SHA-256 matching `corpus info`; old binary `86315f12…` info rc=0 and member 11 extraction SHA-256 match; `corpus info` rc=0. Full conformance matrix, red-team refresh,
+and full 16-member `corpus verify` were not re-run for Wave 11C.
 
 ## [Unreleased] — post-v1.0.1 (Wave 11D, 2027-01-01)
 

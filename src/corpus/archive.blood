@@ -221,23 +221,20 @@ fn compress_block(raw: [u8], level: i32, use_lzma: bool) -> BlockComp needs { on
     let crc = ontzip.checksum.crc32c(raw)
     let cap = ontzip.bam.zstd.bound(raw_len) + 64
     let scratch = Vec.filled<u8>(cap, 0)
-    let pn = ontzip.bam.zstd.compress_into(raw, mut scratch, 1)
+    let cn = ontzip.bam.zstd.compress_into(raw, mut scratch, level)
     let codec: u8 = BLOCK_RAW
     let comp_len: u64 = raw_len
     let lz: Vec<u8> = Vec.new()
-    if pn > 0 && pn.to_u64() * 100 < raw_len * 99 {
-        let cn = ontzip.bam.zstd.compress_into(raw, mut scratch, level)
-        if cn > 0 && cn.to_u64() < raw_len {
-            codec = BLOCK_ZSTD
-            comp_len = cn.to_u64()
-        }
-        if use_lzma && raw_len >= 64 {
-            lz = Vec.filled<u8>(raw_len, 0)
-            let ln = ontzip.corpus.ffi.lzma_block_compress(raw, mut lz)
-            if ln > 0 && ln.to_u64() < comp_len {
-                codec = BLOCK_LZMA
-                comp_len = ln.to_u64()
-            }
+    if cn > 0 && cn.to_u64() < raw_len {
+        codec = BLOCK_ZSTD
+        comp_len = cn.to_u64()
+    }
+    if use_lzma && raw_len >= 64 && codec == BLOCK_ZSTD && cn.to_u64() * 100 < raw_len * 99 {
+        lz = Vec.filled<u8>(raw_len, 0)
+        let ln = ontzip.corpus.ffi.lzma_block_compress(raw, mut lz)
+        if ln > 0 && ln.to_u64() < comp_len {
+            codec = BLOCK_LZMA
+            comp_len = ln.to_u64()
         }
     }
     let comp = std.bytes.Bytes.new()

@@ -1,6 +1,8 @@
 # ONTZ Experiment Ledger
 
-Current build (v1.0.1 candidate + Wave 11A fixes on Wave 11D `4fa2cfa` / Wave 10 H2h `3ecd996`, 2027-01-01: Wave 11A fixes four Wave 10 H2h observations — ONTC `corpus range` BGZF recipe validation, `.oidx` v3 container SHA-256 binding, VCF gzip-prefix > `--block-size` guard, `--help` `--threads N`; on Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,549,683 B sha256 `86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524`, `build/ontzip-linux` 11,921,184 B sha256 `3d22eaacb901bcd40ffa44335794914f64b95b7794f713b5c84c701b65231377`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 306/306, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `86315f12…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B `4affc7da…`), Python 46/46, `make linux` ok; red-team suites fresh on `86315f12…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (`ontc_stream_range` crafted=89 clean_fail=79 accepted_valid=10, `bamz_random_access` bad=12 sidecar=17 sidecar_bind=2), audit 43 probes 42 ok / 1 info / 0 defects). Full conformance matrix, 16-member ONTC archive, and x86-64 Linux runtime verification were not re-run for Wave 11A (Wave 10 H2h results on `bf2b6537…` / `2cfa8746…` remain the reference). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
+Current build (Wave 11C ONTC probe fix on Wave 11A/11D `8e2f4d8`, 2027-01-01, Blood v0.0.28): `build/ontzip` **11,549,683 B** sha256 `13e29b8d05d9cfca88a3e973e27a02ac361ef3cb806ba14c7b5bee5bc1360ddd`, `build/ontzip-linux` **11,921,120 B** static x86-64 ELF sha256 `7a65e53dfbcc453fd6363d3e3229103c0f614fd16be561d1798352e32bfb0e94`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **307/307**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `13e29b8d…`), Python **46/46**, `make lib-test` 13/13 (`build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B `4affc7da…`), `make linux` ok. ONTC writer change: always try zstd-19, LZMA only when zstd-19 is <1% smaller than raw; 28 raw blocks now store as zstd; full 16-member archive **1,588,165,398 B** sha256 `ad907ab89da3f28dcfda144346a8e964dd2f6d968fa11eb9aa7ed5610419968a` vs baseline 1,588,552,216 B `41e44ef4…` (−386,818 B; create 1,362.63 s real / 4,084.39 s user / 10.19 s sys; `verify_new16.py` OK (30/30 zstd blocks decompressed + CRC32C match; 28 raw→zstd blocks match zstd-19 sizes; all 184 other blocks unchanged; metadata raw differs only in block table: 28 codec bytes + comp_len/data_off fields; header offsets consistent); affected members 7, 8, 9, 10, 11, 13, 14 extracted streaming to SHA-256 matching `corpus info`; old binary `86315f12…` info rc=0 and member 11 extraction SHA-256 match; `corpus info` rc=0); ONTC v2 format/codecs unchanged and old readers accept new archives. Full conformance matrix, red-team refresh, and full 16-member verify were not re-run for Wave 11C (Wave 10 H2h / Wave 11A results remain the reference).
+
+Earlier verified build (v1.0.1 candidate + Wave 11A fixes on Wave 11D `4fa2cfa` / Wave 10 H2h `3ecd996`, 2027-01-01: Wave 11A fixes four Wave 10 H2h observations — ONTC `corpus range` BGZF recipe validation, `.oidx` v3 container SHA-256 binding, VCF gzip-prefix > `--block-size` guard, `--help` `--threads N`; on Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,549,683 B sha256 `86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524`, `build/ontzip-linux` 11,921,184 B sha256 `3d22eaacb901bcd40ffa44335794914f64b95b7794f713b5c84c701b65231377`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 306/306, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `86315f12…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B `4affc7da…`), Python 46/46, `make linux` ok; red-team suites fresh on `86315f12…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (`ontc_stream_range` crafted=89 clean_fail=79 accepted_valid=10, `bamz_random_access` bad=12 sidecar=17 sidecar_bind=2), audit 43 probes 42 ok / 1 info / 0 defects). Full conformance matrix, 16-member ONTC archive, and x86-64 Linux runtime verification were not re-run for Wave 11A (Wave 10 H2h results on `bf2b6537…` / `2cfa8746…` remain the reference). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
 
 Earlier v1.0.1 candidate build (superseded — Wave 10 H2h final verification on `5b95cba`, 2027-01-01: Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 304/304, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `bf2b6537…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,153,244 B `e7b0b5b7…`, `build/libontzip.a` 14,870,672 B `7218adad…`), Python 29/29, `make linux` ok; full conformance matrix fresh on `bf2b6537…` (68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks), red-team suites fresh on `bf2b6537…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (33 + `ontc_stream_range` + `bamz_random_access`), audit 41 probes 40 ok / 1 info / 0 defects), 16-member ONTC archive 1,588,552,216 B sha256 `41e44ef4…` (16 members, 3 refs, 174,357 chunks, 212 blocks; create 1975.38 s real / 4561.50 s user / 15.85 s sys, max RSS 2,222,800,896 B at load 17.07→50.77; verify 1833.32 s real / 4395.22 s user / 11.52 s sys, max RSS 2,381,955,072 B, OK 16/16; 12/12 routed VCF/BED range reads byte-identical to full extracts, 0.15–1.50 s, RSS 48–120 MB under load 45–57), x86-64 Linux runtime verified on GitHub Actions run 53068715636 (asset sha256 `2cfa8746…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
 
@@ -5039,3 +5041,136 @@ Fixes the four pre-existing observations disclosed by Wave 10 H2h (`docs/REDTEAM
   ok / 1 info / 0 defects (the 1 info is the pre-existing `auto_tiny_fastq` note). Full
   conformance matrix, 16-member ONTC archive, and x86-64 Linux runtime verification were not
   re-run in Wave 11A.
+
+## Wave 11C — ONTC archive ratio headroom experiments (2027-01-01)
+
+Base `origin/main` `8e2f4d8` (Wave 11A + Wave 11D; Blood v0.0.28). Hypothesis: ONTC v2
+block-codec selection has remaining ratio headroom in (a) per-block brotli q11 as a third
+candidate, (b) LZMA parameter tuning, (c) zstd-22/long-window, (d) metadata layout/compression,
+and (e) the raw-block probe threshold; the CRAM cross-member recipe was also isolated with a
+forced-raw control archive to decompose Wave 7C's gain.
+
+**Baselines.** `build/ontzip` `bf2b6537…` reproduced the Wave 10 H2h 16-member archive exactly:
+**1,588,552,216 B** sha256 `41e44ef4c367e4e01fd233cacf56c720fee0c07359d7a07369632b6af9d70357`,
+16 members, 3 refs, 174,357 chunks, 212 blocks (182 raw 1,522,037,488 B; 2 zstd 16,789,340 →
+12,490,977 B; 28 LZMA 235,054,547 → 53,490,329 B; blocks_comp 1,588,018,794 B; meta_raw
+1,958,086 B; meta_comp 533,326 B). Create 1,669.08 s real / 3,636.85 s user / 13.15 s sys,
+max RSS 3,934,584,832 B at host load ~21–65. A 3-ref subset (`chr20.fna`, `demo.fasta`,
+`tb_nc000962.3.fasta`) gave a 54,607,041 B archive `b75fb5bed807b0e9f4deca9939a5767f776583febd97c6403522b5197fb2e631`
+whose 28 LZMA blocks are byte-identical to full-archive blocks 0–27; create 48.62 s real /
+303.81 s user.
+
+**1. Per-block brotli q11 (rejected).** Vendored brotli 1.2.0 as candidate `BLOCK_BROTLI=3`
+(per-block min of zstd-19, LZMA, brotli q11 lgwin=22; header `VERSION` kept at 2). Built
+binary `build/ontzip-brotli` 12,393,450 B sha256 `7dd0f9a7…` (+860,407 B, +7.46% vs
+11,533,043 B). Small archive with the candidate: **53,252,634 B** sha256 `eddb6292…`,
+blocks_comp 53,196,459 B (28 brotli blocks 230,952,696 → 52,060,060 B + block 3 LZMA
+8,405,279 → 1,136,399 B); meta_comp 56,079 B; verify OK 3/3; create 268.11 s real / 870.52 s
+user / 3.52 s sys, max RSS 2,287,927,296 B; extraction chr20 0.97→0.80 s, demo.fasta
+5.27→2.95 s. Old binary rejects the new archive (`corpus: invalid: bad block table entry`).
+
+Block-codec benchmark (same libzstd 1.5.7 / libbrotli 1.2.0 writers; CPU seconds summed):
+- Small 29 blocks, stored 54,550,861 B: zstd19 56,415,886 (+1,865,025; 251.76 s enc, 0.36 s
+  dec); zstd22 56,520,790 (+1,969,929; 258.46 s); brotli q9 w22 61,604,663 (+7,053,802;
+  31.63 s); q10 w22 53,624,448 (−926,413; 399.28 s, 1.09 s dec); q11 w22 53,219,752
+  (−1,331,109; 831.96 s, 1.15 s dec). Per-block min: stored+zstd22 −11,211; stored+br q10
+  −969,711; stored+br q11 −1,354,402 (q11 wins 28/29; block 3 LZMA 1,136,399 beats q11
+  1,159,692; block 7 q10 1,942,075 beats q11 1,945,182 by 3,107 B); q10+q11 min −1,357,509.
+  Window sweep w20/w21/w23/w24 all worse than w22; q11 w22 best overall; text mode == generic
+  on the tested block. Wave 8D's brotli11 52,034,081 on 28 LZMA blocks differs from our
+  br_q11_w22 52,172,454 likely due to brotli version/CLI settings; our measurements are
+  internally consistent and round-trip verified.
+- Full-archive extra blocks: block 28 (mixed `tb` FASTA + `demo.bam`) stored zstd19 5,157,997;
+  brotli q11 5,156,350 (−1,647); zstd22 5,157,979 (−18); LZMA base 5,216,354 (worse). Block
+  55 (`zymo_gut_200k.fastq.gz`) stored 7,332,980; brotli q11 7,268,031 (−64,949); q10 7,271,684
+  (−61,296); zstd22 7,332,962 (−18); LZMA base 7,395,787 (worse).
+- Raw candidates: brotli q11 beats raw on 13 blocks (285,095 B total); zstd19 beats raw on 28
+  blocks (386,938 B total); best-per-block (max of zstd19/brotli vs raw) = 428,629 B (386,938
+  + 41,691 extra from brotli on the 13 blocks). LZMA never wins on raw candidates (LZMA base
+  total +1,464,799 B worse on 16 tested blocks; expands 100–160 KB on incompressible blocks).
+- Full-archive brotli-enabled per-block min vs baseline: DNA blocks 1,341,168 + block 28 1,647
+  + block 55 64,949 + raw candidates 428,629 = **1,836,393 B** (0.1156% of the archive).
+  Rejected: needs 35 vendored brotli C files (2.2 MB source), +860,407 B binary (+7.46%), a
+  new block codec ID (ONTC v3 or opt-in compatibility break), ~+700 s create CPU (~2.7× LZMA
+  block CPU), and 12A's DNA context-mixing block codec supersedes the 1.34 MB DNA-block win;
+  remaining unique brotli headroom after 12A is ~108 KB (block 55 64,949 + block 28 1,647 +
+  raw extra 41,691).
+
+**2. LZMA parameter tuning (rejected).** 6 blocks (0, 3, 7, 14, 21, 27; base total 10,425,203
+B): fixed alternatives all worse overall — lc4pb2 +326 B, lc0pb2 +301 B, lc4pb0 +5,022 B,
+lc0pb0 +8,097 B, pb0 +7,102 B, fb128 +7,845 B, hash5 +12,273 B. Per-block best gains are
+≤608 B (block 3 lc4pb0 −608 B, pb0 −579 B, lc0pb0 −222 B, lc0pb2 −202 B, lc4pb2 −50 B; block
+0 fb128 −239 B; block 7 lc4pb2 −137 B; block 21 lc0pb2 −139 B / fb128 −76 B; block 27 lc4pb2
+−10 B) with regressions up to +5,139 B (block 3 fb128). Metadata lc4pb2: small 56,009 vs
+56,084 (−75 B), full 533,184 vs 533,326 (−142 B). Default `lc=3 lp=0 pb=2 fb=273 bt4
+mc=auto` is optimal overall; no LZMA tuning landed.
+
+**3. zstd-22 / long window (rejected).** Small 29 blocks: zstd22 56,520,790 B (+104,904 B
+worse than zstd19 56,415,886; +1,969,929 vs stored); per-block min with stored −11,211 B only.
+Full block 28 −18 B, block 55 −18 B; on the 16 raw candidates zstd22 was at most 1 B better
+than zstd19 (e.g., block 38 8,443,791 vs 8,443,792). Negligible; not landed.
+
+**4. Metadata (rejected).** Full metadata raw 1,958,086 B / comp 533,326 B LZMA (sections:
+counts 16, members 1,255,047, refs 507, chunk_table 697,428, block_table 5,088). Alternatives:
+lc4pb2 533,184 (−142); lc0pb2 537,051 (+3,725); pb0 537,622 (+4,296); fb128 535,129 (+1,803);
+zstd19 618,703 (+85,377); zstd22 618,192 (+84,866); brotli q10 w22 548,936 (+15,610); brotli
+q11 w22 540,757 (+7,431). Varint chunk-table simulation: raw 1,639,212 → LZMA 543,307
+(+9,981), brotli q10 537,630 (+4,304); small varint raw 161,629→103,656 but LZMA 56,492 vs
+56,084 (+408). Metadata is already LZMA-compressed; alternatives negligible/worse; no format
+change.
+
+**5. CRAM-forced-raw control.** Control manifest = `experiments/ontc-v3/manifest.tsv` with
+member 15 (`demo_tumor.v31.cram`) mode `raw` instead of `best`; control archive
+**1,698,664,705 B** sha256 `d1e304a8b776596430daa400a0b9462b1bfcaa8840dcfa209fb25b49f3290333`,
+16 members, 3 refs, 184,675 chunks, 225 blocks (194 raw 1,628,991,016 B; 3 zstd 20,029,181 →
+15,671,956 B; 28 LZMA 235,054,547 → 53,490,329 B), meta_raw 1,544,672 / meta_comp 511,308;
+create 1,579.57 s real / 3,742.86 s user / 11.92 s sys, max RSS 3,809,574,912 B. Control CRAM
+extraction streamed to `shasum -a 256` matches original `176fc846…` in 0.666 s; `corpus info`
+shows member[15] kind=raw content_bytes=110,193,369 chunks=10,318. Baseline−control =
+**−110,112,489 B** (recipe saves **6.482%** of control): blocks delta +110,134,507 B = raw CRAM
+chunks +110,193,369 − 58,862 B zstd19 gain on the 3,239,841 B compressible CRAM portion
+(control adds a third zstd block raw +3,239,841 → comp +3,180,979); metadata delta −22,018 B
+(baseline metadata comp 533,326 vs control 511,308). Wave 7C decomposition
+(1,724,511,114→1,610,350,362 = −114,160,752, −6.620%): recipe-attributable −110,500,616
+(−6.408%) = CRAM raw chunks −110,193,369 + metadata delta −307,247; non-recipe −3,660,136
+(−0.212%) = base-codec container gains −3,574,988 (`demo.bam` −876,163, `demo_normal` −496,638,
+`demo_tumor` −1,149,705, GIAB VCF −431,534, zymo −620,948) + block residual −85,148. Wave 7C's
+−6.62% is recipe-dominated; the remaining −0.21% is unrelated ONTZ container codec/writer
+changes, not ONTC block-codec choice.
+
+**6. Raw-block probe miss (landed).** `compress_block` gated both zstd-19 and LZMA behind a
+zstd level-1 probe requiring `pn * 100 < raw_len * 99`. A zstd-1 scan over all 212 blocks
+showed 0 of 182 raw blocks passed: 13 had zstd1 < raw (113,089 B total; best block 73 48,721
+B), 168 expanded by 205 B, block 211 expanded by 64 B; all ratios 0.9942–1.000028. Testing
+zstd-19 on all 182 raw blocks found 28 blocks with `zstd19 < raw`, total **386,938 B** saved
+(0.0046%–0.74% each; block 54 62,210, block 73 51,289, 22 `uhr_rna004_20k.blow5` blocks
+9,236–12,324 B each = 251,686 B, plus block 133 11,463 and block 210 6,469)). LZMA never won on these blocks (on 16
+tested raw candidates LZMA base was +1,464,799 B worse). Fix: remove the zstd-1 probe; always
+try zstd-19 (`level`); store `BLOCK_ZSTD` when `cn > 0 && cn < raw_len`; try LZMA only when
+`use_lzma && raw_len >= 64 && codec == BLOCK_ZSTD && cn * 100 < raw_len * 99`. This keeps the
+30 previously compressed blocks byte-identical (their zstd-19 ratios are 0.23–0.87, all
+<99%) and adds 28 zstd blocks. New full 16-member archive: **1,588,165,398 B** sha256
+`ad907ab89da3f28dcfda144346a8e964dd2f6d968fa11eb9aa7ed5610419968a` (1,362.63 s real / 4,084.39 s user / 10.19 s sys / max RSS 4,116,758,528 B), delta **−386,818 B**
+(−0.0244%): blocks_comp −386,938 B (182→154 raw, 2→30 zstd, 28 LZMA unchanged) and metadata
+comp +120 B (533,446 vs 533,326; 604 raw metadata bytes differ, all inside the 5,088 B
+block table: 28 codec bytes 0→1 plus changed comp_len/data_off fields; metadata raw length
+unchanged 1,958,086 B). No version/codec ID/reader change. CPU cost: full-run create user
+time 4,084.39 s vs baseline 3,636.85 s (+447.54 s, +12.3%, different host load); standalone
+zstd-19 microbenchmark over the 182 previously skipped raw blocks is ~106 s CPU.
+Regression test "corpus zstd19 compresses blocks missed by zstd1 probe" (1.2 MB raw member,
+600 KB pseudo-random repeated at 600 KB distance, beyond zstd-1's 512 KiB window but within
+zstd-19's window; asserts `BLOCK_ZSTD`, `comp_len < raw_len`, byte-exact extraction, verify
+OK). Verification: `verify_new16.py` OK (30/30 zstd blocks decompressed + CRC32C match; 28 raw→zstd blocks match zstd-19 sizes; all 184 other blocks unchanged; metadata raw differs only in block table: 28 codec bytes + comp_len/data_off fields; header offsets consistent); affected members 7, 8, 9, 10, 11, 13, 14 extracted streaming to SHA-256 matching `corpus info`; old binary `86315f12…` info rc=0 and member 11 extraction SHA-256 match; `corpus info` rc=0.
+
+**7. Gates and files.** `blood check` ok; `blood lint` 0 findings (1 pre-existing
+`swappable_str_params` advice at `src/cram/cram.blood:113`); `blood test --timeout 120`
+**307/307**; `blood build -o build/ontzip` → 11,549,683 B sha256
+`13e29b8d05d9cfca88a3e973e27a02ac361ef3cb806ba14c7b5bee5bc1360ddd`; `selftest` 34/34;
+legacy conformance 50/50 (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}`
+refreshed for `13e29b8d…`); Python 46/46; `make lib-test` 13/13 (`build/libontzip.dylib`
+10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B `4affc7da…`); `make linux` →
+11,921,120 B static x86-64 ELF sha256
+`7a65e53dfbcc453fd6363d3e3229103c0f614fd16be561d1798352e32bfb0e94`. Files changed:
+`src/corpus/archive.blood`, `tests/corpus_tests.blood`, `docs/{SPEC,USAGE,COMPATIBILITY,ARCHITECTURE,BENCHMARKS,EXPERIMENTS,PLATFORM}.md`, `CHANGELOG.md`,
+`README.md`, `docs/conformance/legacy_fixtures.{json,md}`. Full conformance matrix, red-team
+refresh, and full 16-member `corpus verify` were not re-run for Wave 11C.
