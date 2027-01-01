@@ -1070,9 +1070,9 @@ Open items / notes:
    ONTR false positive; regression tests added (129/129). Case suite 627 checks 0 traps;
    payload fuzz all codecs 0 traps; container fuzz quick 1,470 cases 0 traps (294 timeout at
    5 s cap).
-8. **VCF4 covers small and SV VCFs**: VCF4 beats BGZF on GIAB (20,601,834 B container vs
-   102,304,634 B BGZF; -2.052% vs VCF3), HG002 SV Tier 1 (10,469,194 B vs 25,738,211 B) and
-   HG002 SUP WF SV (20,639,970 B vs 44,040,868 B). Legacy VCF3/VCF1/VCF2 payloads decode
+8. **VCF4 covers small and SV VCFs**: VCF4 beats BGZF on GIAB (20,599,877 B container vs
+   102,304,634 B BGZF), HG002 SV Tier 1 (9,795,367 B vs 25,738,211 B) and HG002 SUP WF SV
+   (19,668,485 B vs 44,040,868 B) on the Wave 12B build. Legacy VCF3/VCF1/VCF2 payloads decode
    (decode-only); VCF4 uses no reference FASTA (long REF/ALT are raw/zstd-19/LZMA1 side streams;
    Wave 12B adds an append-only container-wide side table in block 0).
 9. **BEDZ v2 gzip/BGZF input is stored decompressed**: `dec` emits plain BED (logical lossless,
