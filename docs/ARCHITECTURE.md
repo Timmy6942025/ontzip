@@ -1071,7 +1071,8 @@ Open items / notes:
 8. **VCF4 covers small and SV VCFs**: VCF4 beats BGZF on GIAB (20,601,834 B container vs
    102,304,634 B BGZF; -2.052% vs VCF3), HG002 SV Tier 1 (10,469,194 B vs 25,738,211 B) and
    HG002 SUP WF SV (20,639,970 B vs 44,040,868 B). Legacy VCF3/VCF1/VCF2 payloads decode
-   (decode-only); VCF4 uses no reference FASTA (long REF/ALT are zstd-19 side streams).
+   (decode-only); VCF4 uses no reference FASTA (long REF/ALT are raw/zstd-19/LZMA1 side streams;
+   Wave 12B adds an append-only container-wide side table in block 0).
 9. **BEDZ v2 gzip/BGZF input is stored decompressed**: `dec` emits plain BED (logical lossless,
    not byte-identical `.bed.gz`); plain BED round-trips byte-identically. The gzip/BGZF inflater
    is self-contained (`src/bed/gz_ffi.c`, no zlib dependency). Legacy BEDZ v1 archives decode
@@ -1965,6 +1966,28 @@ manifest and decodes byte-exact at 1T/4T; v5 model length remains 1,134,384 B.
   `0ef2c2fe…`).
   Experiment record: `experiments/vcf4/RESULTS.md`; docs updated: SPEC, BENCHMARKS,
   EXPERIMENTS, ARCHITECTURE, USAGE, COMPATIBILITY, README.
+- **Wave 12B side-stream extension (2027-01-01)**: VCF4 v1 side methods 2 (LZMA1, vendored
+  LZMA SDK lc3 lp0 pb2 fb273 bt4, dict next_pow2 clamped to 16 MiB per block / 64 MiB global,
+  raw_len >= 1024) and 4 (container-wide slice) plus `FLAG_GLOBAL_SIDES = 32` on block 0
+  (`u32 gside_len` + gside blob before the header; global table holds per-name concatenated
+  raw side bytes, compressed with raw/zstd-19/LZMA1; `rnames_dict` raw; blocks >= 1 may mix
+  per-block methods; method 3 reserved for DNA-CM, not emitted). Encoder buffers pending VCF4
+  blocks (512 MiB raw-side / 512 MiB compressed-payload caps) and emits a global table when
+  >= 2 blocks and >= 65,536 raw side bytes (<= 1 GiB); decoder caps per-side raw 512 MiB and
+  total global raw 1 GiB, parses the block-0 table once in every decode path (stream, verify,
+  index, random access, bench, ONTC routed VCF), and range decode parses only the table.
+  Sizes: GIAB 20,601,834 -> 20,599,877 B (-1,957 B), Tier1 10,469,194 -> 9,795,367 B
+  (-673,827 B, -6.436%), SUP 20,639,970 -> 19,668,485 B (-971,485 B, -4.707%); decoded
+  SHA-256 unchanged. Encode cost rises (SUP 6.64 -> 52.56 s wall / 20.32 -> 61.48 s user, RSS
+  845 -> 1,818 MB; Tier1 8.00 -> 22.23 s / 19.81 -> 26.88 s user, RSS 660 -> 841 MB; GIAB
+  7.60 -> 9.21 s wall, RSS 257 -> 391 MB); decode 4T SUP 0.25 -> 0.41 s (RSS 378 -> 564 MB),
+  Tier1 0.21 -> 0.48 s (RSS 229 -> 270 MB), GIAB rANS-dominated unchanged; random access pays
+  whole-table decompression. DNA-CM rejected for default (~57 KB over whole-stream LZMA on
+  the four REF/ALT streams vs ~20 s extra decode and ~335 MB/state). Old readers fail cleanly
+  (`Truncated`/`Invalid`, exit 1); tests `tests/vcf_tests.blood` +3 (suite 309/309), legacy
+  conformance 50/50. Files: `src/ffi/vcf_side.c`, `package.blood`, `src/bam/zstd.blood`,
+  `src/vcf/{codec,stream}.blood`, `src/platform/{index,api,bench_stream,registry}.blood`,
+  `src/io.blood`, `tests/vcf_tests.blood`.
 
 ### 10.15 Wave 6E ONTC v2 + Wave 7A joint FASTQ+BAM recipe (BFQ1) (2026-12-30)
 

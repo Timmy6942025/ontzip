@@ -4,6 +4,10 @@ Current build (Wave 11C ONTC probe fix on Wave 11A/11D `8e2f4d8`, 2027-01-01, Bl
 
 Earlier verified build (v1.0.1 candidate — Wave 10 H2h final verification on `5b95cba`, 2027-01-01: Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 304/304, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `bf2b6537…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,153,244 B `e7b0b5b7…`, `build/libontzip.a` 14,870,672 B `7218adad…`), Python 29/29, `make linux` ok; full conformance matrix fresh on `bf2b6537…` (68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks), red-team suites fresh on `bf2b6537…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (33 + `ontc_stream_range` + `bamz_random_access`), audit 41 probes 40 ok / 1 info / 0 defects), 16-member ONTC archive 1,588,552,216 B sha256 `41e44ef4…` (16 members, 3 refs, 174,357 chunks, 212 blocks; create 1975.38 s real / 4561.50 s user / 15.85 s sys, max RSS 2,222,800,896 B at load 17.07→50.77; verify 1833.32 s real / 4395.22 s user / 11.52 s sys, max RSS 2,381,955,072 B, OK 16/16; 12/12 routed VCF/BED range reads byte-identical to full extracts, 0.15–1.50 s, RSS 48–120 MB under load 45–57), x86-64 Linux runtime verified on GitHub Actions run 53068715636 (asset sha256 `2cfa8746…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
 
+Wave 12B build ( VCF4 side-stream compression on Wave 11A `8e2f4d8`, 2027-01-01: VCF4 side-stream LZMA1 method 2 and container-wide side table method 4 (`FLAG_GLOBAL_SIDES`); on Wave 11A fixes, Wave 11D Python libontzip backend, Wave 10 H2h; Blood v0.0.28): `build/ontzip` 11,616,147 B sha256 `613f840104fec5091c923114b8f66b6c21eb3edbc6c1d0c8b88e29ac486b5d71`, `build/ontzip-linux` 11,988,896 B sha256 `44cf5175b6b95c49d9fc350bf46db795739458fe37017dbd07fc941af2ee45f2`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **309/309**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `613f8401…`), `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,202,860 B `081aeca1…`, `build/libontzip.a` 14,962,032 B `3050eb4d…`), Python **46/46**, `make linux` ok. VCF4 sizes: GIAB **20,599,877 B** (`de5edef1…`), Tier1 **9,795,367 B** (`acb72e39…`), SUP **19,668,485 B** (`787c06c9…`) = −1,645,312 B on the two SV VCFs (−5.29%) and −1,957 B on GIAB; old readers reject new containers cleanly (`CodecError.Truncated`/`Invalid`, exit 1). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 12B (Wave 11A / Wave 10 H2h results remain the reference).
+
+Earlier build (v1.0.1 candidate — Wave 10 H2h final verification on `5b95cba`, 2027-01-01: Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 304/304, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `bf2b6537…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,153,244 B `e7b0b5b7…`, `build/libontzip.a` 14,870,672 B `7218adad…`), Python 29/29, `make linux` ok; full conformance matrix fresh on `bf2b6537…` (68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks), red-team suites fresh on `bf2b6537…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (33 + `ontc_stream_range` + `bamz_random_access`), audit 41 probes 40 ok / 1 info / 0 defects), 16-member ONTC archive 1,588,552,216 B sha256 `41e44ef4…` (16 members, 3 refs, 174,357 chunks, 212 blocks; create 1975.38 s real / 4561.50 s user / 15.85 s sys, max RSS 2,222,800,896 B at load 17.07→50.77; verify 1833.32 s real / 4395.22 s user / 11.52 s sys, max RSS 2,381,955,072 B, OK 16/16; 12/12 routed VCF/BED range reads byte-identical to full extracts, 0.15–1.50 s, RSS 48–120 MB under load 45–57), x86-64 Linux runtime verified on GitHub Actions run 53068715636 (asset sha256 `2cfa8746…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
+
 Earlier intermediate post-1.0.0 build (superseded — Wave 10C on Wave 10A/10B, 2027-01-01, base `c10f8fc`; Blood v0.0.28): `build/ontzip` 11,499,891 B sha256 `9fd9603044dd8634f07cb9e35f0933a1fa6bb8f4c2470693026d0301d405a837`, `build/ontzip-linux` 11,864,160 B sha256 `ea5a8072178e49dd6cc6739d3227f13ebc2a7183251ebd54384ebbe335d19c07`; adds Wave 10C parallel ONTC block compression, streaming VCF/BED range decode, verify decode-cache/lanes, on Wave 10A libontzip C ABI + Wave 10B `version`/v1.0.1 bump. Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **303/303**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `9fd96030…`); `make linux` ok. The intermediate v1.0.1 binaries were gates-verified only; the full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run on them (superseded by Wave 10 H2h, which re-verified the final build `bf2b6537…` / `2cfa8746…`).
 
 Earlier verified build (v1.0.0 release — Wave 9 H2g on `c420996`, 2026-12-31: Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28):
@@ -135,9 +139,9 @@ Wave 9C matched conformance byte-for-byte.
 | `wave2/demo_tumor.bam` (raw BAM 382,070,490 B; file 207,601,904 B) | CRAM v3.1 L9 8T (samtools 1.25, `chr20.fna`) | 109,797,818 (1T 109,816,454) | **91,470,017** (BAMZ v6 `bam2 --ref` 4T, conf) | -16.69% vs 8T | xz -9e 131,842,660; zstd -22 135,386,191; bzip2 155,178,903; BGZF L9 197,811,734; BAMZ v6 no-ref 99,533,344; BAMZ v1 `--ref` 109,754,801; native CRAM 109,229,271 (-0.53% vs CRAM L9, SAM output) |
 | `wave2/demo_normal.bam` (raw 163,501,549 B; file 90,012,452 B) | CRAM v3.1 L9 1T | 48,047,386 | **41,563,780** (BAMZ v6 `bam2 --ref` 4T, conf) | -13.49% | xz -9e 59,390,020; zstd -22 61,168,050; BGZF L9 85,914,903; BAMZ v6 no-ref 45,720,809; BAMZ v1 `--ref` 48,523,856 |
 | `wave2/demo.bam` (raw 128,498,002 B; file 69,977,139 B) | CRAM v3.1 L9 1T (ref `demo.fasta`) | 53,724,892 | **30,126,526** (BAMZ v6 `bam2 --ref` 4T, conf) | -43.92% | xz -9e 45,048,384; zstd -22 46,532,130; bzip2 52,737,677; BGZF L9 66,486,188; BAMZ v6 no-ref 32,298,310; BAMZ v1 `--ref` 39,582,837 |
-| `wave2/giab_hg001_happy.vcf.gz` (raw VCF 1,160,380,574 B; BGZF 102,304,634 B) | xz 5.8.5 `-9e -T1` | 56,619,740 | **20,601,834** (VCF4 4T, fresh) | -63.61% | bgzip -l 9 90,302,885; zstd -22 64,257,056; bzip2 64,891,703; gzip -9 92,187,037; VCF4 is 4.97× smaller than the distributed BGZF |
-| `wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz` (raw 154,770,760 B; .vcf.gz 25,738,211 B) | xz -9e | 14,598,048 | **10,469,194** (VCF4 4T, fresh) | -28.28% | zstd -19 16,030,030; gzip -9 22,303,256; bgzip -9 23,018,991 |
-| `wave4/corpus/hg002_sup_wf_sv.vcf.gz` (raw 546,000,094 B; .vcf.gz 44,040,868 B) | xz -9e | 24,333,120 | **20,639,970** (VCF4 4T, fresh) | -15.18% | zstd -19 27,675,858; gzip -9 37,606,172; bgzip -9 41,499,980 |
+| `wave2/giab_hg001_happy.vcf.gz` (raw VCF 1,160,380,574 B; BGZF 102,304,634 B) | xz 5.8.5 `-9e -T1` | 56,619,740 | **20,599,877** (VCF4 4T, Wave 12B fresh) | -63.62% | bgzip -l 9 90,302,885; zstd -22 64,257,056; bzip2 64,891,703; gzip -9 92,187,037; VCF4 is 4.97× smaller than the distributed BGZF |
+| `wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz` (raw 154,770,760 B; .vcf.gz 25,738,211 B) | xz -9e | 14,598,048 | **9,795,367** (VCF4 4T, Wave 12B fresh) | -32.90% | zstd -19 16,030,030; gzip -9 22,303,256; bgzip -9 23,018,991 |
+| `wave4/corpus/hg002_sup_wf_sv.vcf.gz` (raw 546,000,094 B; .vcf.gz 44,040,868 B) | xz -9e | 24,333,120 | **19,668,485** (VCF4 4T, Wave 12B fresh) | -19.17% | zstd -19 27,675,858; gzip -9 37,606,172; bgzip -9 41,499,980 |
 | `wave4/bed/giab_hg001_happy.bed` (raw 166,794,900 B) | xz -9e | 25,268,968 | **10,745,826** (BEDZ v2 4T, fresh) | -57.47% | zstd -22 31,684,183; zstd -19 31,688,298; bgzip -9 33,064,966; gzip -9 41,036,094; bzip2 -9 46,271,947 |
 | `wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz` (raw BED 417,539,127 B) | xz -9e | 29,643,984 | **7,134,583** (BEDZ v2 4T, fresh) | -75.93% | zstd -22 38,908,757; zstd -19 38,688,528; bgzip -9 46,429,258; gzip -9 53,898,405 |
 | `wave4/fast5/PAF27096_pass_d9de0dac_0.fast5` (149,411,680 B) | slow5tools 1.5.0 `f2s -c zstd -s ex-zd` (BLOW5 output) | 97,463,774 | **93,610,396** (F5Z2 4T, fresh) | -3.95% | zstd -19 98,152,261; xz -9e 98,907,320; bzip2 99,473,597; ONTZ F5Z3 92,943,292 (conf); ONTZ outputs byte-exact FAST5, slow5tools outputs BLOW5 |
@@ -3987,3 +3991,65 @@ zymo −620,948; block residual −85,148).
 34 current; refreshed for `13e29b8d…`); Python 46/46; `make lib-test` 13/13; `make linux` ok
 (`build/ontzip-linux` 11,921,120 B `7a65e53d…`). Full conformance matrix, red-team refresh,
 and full 16-member verify were not re-run for Wave 11C.
+
+
+## Wave 12B — VCF4 side-stream LZMA1 + container-wide side table (2027-01-01)
+
+**Setup.** `build/ontzip` 11,616,147 B sha256 `613f8401…` (Wave 12B on Wave 11A `8e2f4d8`),
+baseline `build/ontzip` 11,549,683 B sha256 `86315f12…` (Wave 11A). Commands: `ontzip enc
+--codec vcf --threads 4 <vcf.gz> <out.ontz>`, `ontzip dec --threads 4 <out.ontz> /dev/null`,
+`/usr/bin/time -l`; 32 MiB blocks (default), shared host load 15-30 during the back-to-back
+run (wall times noisy; user CPU and RSS are the stable comparisons). Decoded raw SHA-256
+verified by streaming `dec | shasum -a 256`: `de5edef1…` (GIAB), `acb72e39…` (Tier1),
+`787c06c9…` (SUP).
+
+| Corpus | Baseline B | Wave 12B B | Delta | Side bytes (stored -> new) | Enc wall (s) | Enc user (s) | Enc RSS (MB) | Dec wall (s) | Dec user (s) | Dec RSS (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| GIAB HG001 happy | 20,601,834 | **20,599,877** | -1,957 (-0.010%) | 18,180 -> 16,143 | 7.60 -> 9.21 | 12.52 -> 13.14 | 257 -> 391 | 6.42 -> 6.10 | 11.04 -> 11.39 | 181 -> 186 |
+| HG002 SV Tier 1 v0.6 | 10,469,194 | **9,795,367** | -673,827 (-6.436%) | 9,269,797 -> 8,594,534 | 8.00 -> 22.23 | 19.81 -> 26.88 | 660 -> 841 | 0.21 -> 0.48 | 0.59 -> 0.81 | 229 -> 270 |
+| HG002 SUP WF SV | 20,639,970 | **19,668,485** | -971,485 (-4.707%) | 19,680,369 -> 18,708,254 | 6.64 -> 52.56 | 20.32 -> 61.48 | 845 -> 1,818 | 0.25 -> 0.41 | 0.79 -> 0.73 | 378 -> 564 |
+
+SV pair 31,109,164 -> 29,463,852 B = -1,645,312 B (-5.29%); combined with GIAB -1,647,269 B.
+GIAB decode wall is rANS-dominated and load-noisy (user 11.04 -> 11.39 s, +3%); new decode
+decompresses the whole global side table at container open (SUP +223.6 MB raw sides, Tier1
++52.5 MB, GIAB +5.9 MB), and random access pays the same cost (Tier1 `get-block 4` /
+`get-record 500` / `get-range` 0.38-0.43 s).
+
+**Per-stream side tables (raw -> compressed, method 2 LZMA1 unless noted):**
+
+| Corpus | Stream | Raw B | Wave 12B B | Baseline stored B |
+|---|---|---:|---:|---:|
+| SUP | `ann_f9` | 127,209,967 | 2,542,950 | 2,947,053 |
+| SUP | `ann_rest` | 66,256,714 | 1,061,621 | 1,195,371 |
+| SUP | `alt` | 8,061,540 | 933,991 | 1,088,910 |
+| SUP | `ref` | 5,998,769 | 884,555 | 1,069,107 |
+| SUP | `rnames_dict` (raw) | 12,789,817 | 12,789,817 | 12,789,817 |
+| Tier1 | `ref` | 26,517,520 | 4,136,326 | 4,501,095 |
+| Tier1 | `alt` | 10,695,449 | 1,606,012 | 1,676,746 |
+| Tier1 | `cluster_ids` | 1,896,016 | 728,447 | 743,542 |
+| GIAB | `id_tokens` | 5,856,769 | 910 | 875 |
+| GIAB | `alt` | 65,489 | 8,625 | 10,257 |
+| GIAB | `ref` | 34,673 | 6,608 (zstd-19) | 7,052 |
+
+Decomposition: per-block LZMA1 alone (no global table) measured SUP 20,069,371 B (-570,599)
+and Tier1 10,126,639 B (-342,555) = -913,154 B; the container-wide table adds -732,158 B on
+the SV pair (SUP -400,886, Tier1 -331,272) plus -1,957 B on GIAB. Compressing each global
+stream with LZMA directly (no zstd-19 pass) for raw_len >= 65,536 B and parallelizing across
+streams with `par_map` cut Tier1 encode from 57.2 s (single-threaded zstd+LZMA pass) to 22.2 s
+and SUP from >2 min to 52.6 s wall under load; the remaining SUP cost is `ann_f9` (127 MB,
+~30.6 s single-core LZMA).
+
+**DNA-CM (method 3) rejected for default.** H2 `dnacm3` prototype sizes on the raw REF/ALT
+streams vs Wave 12B whole-stream LZMA: Tier1 `alt` 1,544,193 vs 1,606,012 (-61,819), SUP
+`alt` 930,977 vs 933,991 (-3,014), SUP `ref` 882,747 vs 884,555 (-1,808), Tier1 `ref`
+4,145,716 vs 4,136,326 (+9,390 worse) = only ~57 KB total saving across the four streams
+while CM decode runs ~2.5 MB/s (~20 s extra decode for 51 MB) vs 150-780 MB/s LZMA decode and
+needs ~335 MB/state. Per-block CM was -232,986 B vs per-block LZMA in H2, but the whole-stream
+LZMA table already captures most of that cross-block redundancy. Method 3 stays reserved.
+
+**Compatibility and gates.** Old readers reject new containers cleanly (`CodecError.Truncated`
+on block 0's gside prefix / `Invalid` side method, exit 1); legacy conformance 50/50 (16
+legacy, 34 current; refreshed for `613f8401…`); `blood test --timeout 120` 309/309 (+3 new
+VCF4 tests); `selftest` 34/34; Python 46/46; `make lib-test` ok; `make linux` ok
+(`build/ontzip-linux` 11,988,896 B `44cf5175…`). Full conformance matrix, red-team suites, and
+x86-64 Linux runtime verification were not re-run for Wave 12B.

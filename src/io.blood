@@ -3792,6 +3792,7 @@ pub fn bench_decode_breakdown_ref(data: [u8], refs: ontzip.platform.index.Refs) 
         }
     }
     let pos: u64 = 16
+    let vcf_gs = ontzip.vcf.codec.GlobalSides.empty()
     let n_parse: u64 = 0
     let n_codec: u64 = 0
     let n_comp_crc: u64 = 0
@@ -3813,11 +3814,14 @@ pub fn bench_decode_breakdown_ref(data: [u8], refs: ontzip.platform.index.Refs) 
         let comp = data[pos + 40..pos + 40 + cl]
         let t1 = std.perf.now_ns()
         n_parse += t1 - t0
+        if fh.codec == ontzip.codec.CODEC_VCF && bh.seq == 0 && ontzip.vcf.codec.block_uses_global_sides(comp) {
+            vcf_gs = ontzip.vcf.codec.parse_global_sides(comp)?
+        }
         let t2 = std.perf.now_ns()
         let dec = if fh.codec == ontzip.codec.CODEC_VCF {
             let sid = bh.seq.to_u64() % vcf_ns
             let ps = vcf_pool.slice_mut(sid, sid + 1)
-            let raw = ontzip.vcf.codec.decode_block_with(comp, bh.raw_len.to_u64(), mut ps[0])?
+            let raw = ontzip.vcf.codec.decode_block_with_gs(comp, bh.raw_len.to_u64(), mut ps[0], vcf_gs)?
             ontzip.container.DecodedBlock { seq: bh.seq, codec: bh.codec, flags: bh.flags, raw: raw }
         } else {
             ontzip.platform.index.decode_payload_at(bh, comp, refs)?

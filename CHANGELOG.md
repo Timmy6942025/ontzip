@@ -68,6 +68,71 @@ record. `build/ontzip` **11,549,683 B** sha256
 16-member archive **1,588,165,398 B** sha256 `ad907ab89da3f28dcfda144346a8e964dd2f6d968fa11eb9aa7ed5610419968a` (`1,362.63 s real / 4,084.39 s user / 10.19 s sys`, max RSS `4,116,758,528 B`); `verify_new16.py` OK (30/30 zstd blocks decompressed + CRC32C match; 28 raw→zstd blocks match zstd-19 sizes; all 184 other blocks unchanged; metadata raw differs only in block table: 28 codec bytes + comp_len/data_off fields; header offsets consistent); affected members 7, 8, 9, 10, 11, 13, 14 extracted streaming to SHA-256 matching `corpus info`; old binary `86315f12…` info rc=0 and member 11 extraction SHA-256 match; `corpus info` rc=0. Full conformance matrix, red-team refresh,
 and full 16-member `corpus verify` were not re-run for Wave 11C.
 
+## [Unreleased] — post-v1.0.1 (Wave 12B, 2027-01-01)
+
+Wave 12B implements the frontier round-2 H2 VCF4 side-stream compression findings on top of
+Wave 11A (`8e2f4d8`): per-block LZMA1 side streams and a container-wide (whole-stream) side
+table. Payload magic `VCF4` and version 1 are unchanged; new side methods and the block-0
+global-side flag are append-only. DNA-CM for REF/ALT was evaluated and rejected for default
+use (see trade-offs). `build/ontzip` **11,616,147 B** sha256
+`613f840104fec5091c923114b8f66b6c21eb3edbc6c1d0c8b88e29ac486b5d71`; `build/ontzip-linux`
+**11,988,896 B** sha256 `44cf5175b6b95c49d9fc350bf46db795739458fe37017dbd07fc941af2ee45f2`;
+`blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120`
+**309/309** (+3), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current;
+refreshed for `613f8401…`), `make lib-test` ok (15 exported symbols, 13 ctypes tests;
+`build/libontzip.dylib` 10,202,860 B `081aeca1…`, `build/libontzip.a` 14,962,032 B
+`3050eb4d…`), Python **46/46**, `make linux` ok.
+
+### Added
+
+- **VCF4 side-stream LZMA1 (method 2) and container-wide side table (method 4).**
+  `src/vcf/codec.blood` / `src/vcf/stream.blood` now choose the smallest of raw (0), zstd-19
+  (1) and LZMA1 (2, vendored LZMA SDK lc3 lp0 pb2 fb273 bt4, dict next_pow2 clamped to 16 MiB
+  per block / 64 MiB global, only for `raw_len >= 1024`) per side stream. When >= 2 VCF4
+  blocks hold >= 65,536 B (and <= 1 GiB) of raw side bytes, block 0 sets
+  `FLAG_GLOBAL_SIDES = 32` and carries a container-wide side table (`u32 gside_len` + blob:
+  `u32 n_entries`, per entry name, method 0/1/2, raw_len, comp_len, bytes) after its fixed
+  20-byte prefix; each block side entry stores method 4 with `raw_len` = slice length and
+  `comp_len` = offset into the per-name global stream (blocks concatenate in block order).
+  `rnames_dict` stays raw; method 3 is reserved for DNA-CM and not emitted. Encoder buffers
+  pending blocks up to 512 MiB raw side bytes or 512 MiB compressed payload, then falls back
+  to per-block finalization for later blocks. Decoder caps per-side raw at 512 MiB and total
+  global raw at 1 GiB. New `src/ffi/vcf_side.c` wraps `sf_lzma_alone_compress_ex` /
+  `sf_lzma_alone_decompress` through the existing `ZstdC` service (`vcf_lzma_compress`,
+  `vcf_lzma_decompress`). All decode paths (stream, verify, index, random access, bench,
+  breakdown, ONTC routed VCF) extract the block-0 table once and pass it read-only to block
+  decoders; range decode parses only the table (not rANS).
+- **Tests:** `tests/vcf_tests.blood` +3: per-block LZMA method roundtrip + corrupt-stream
+  clean fail; global table roundtrip/isolation/corruption/truncation; multi-block CLI 1T/4T
+  byte-identical + verify/get-block/index/get-record. Suite 309/309.
+- **Docs/registry:** `docs/SPEC.md` VCF4 format/results, `docs/PLATFORM.md` §31,
+  `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md` Wave 12B, `docs/COMPATIBILITY.md`,
+  `docs/ARCHITECTURE.md`, `src/platform/registry.blood` VCF4 notes,
+  `docs/conformance/legacy_fixtures.{json,md}` refreshed.
+
+### Changed
+
+- **VCF4 container sizes (32 MiB blocks, 4T):** GIAB `20,601,834 -> 20,599,877 B`
+  (-1,957 B; sides 18,180 -> 16,143); Tier1 `10,469,194 -> 9,795,367 B` (-673,827 B, -6.436%;
+  sides 9,269,797 -> 8,594,534); SUP `20,639,970 -> 19,668,485 B` (-971,485 B, -4.707%; sides
+  19,680,369 -> 18,708,254). SV pair `31,109,164 -> 29,463,852 B` (-1,645,312 B, -5.29%);
+  combined -1,647,269 B. Decoded SHA-256 unchanged (`de5edef1…` / `acb72e39…` / `787c06c9…`).
+- **Trade-offs (measured back-to-back, load 15-30):** encode SUP 6.64 -> 52.56 s wall / 20.32
+  -> 61.48 s user / RSS 845 -> 1,818 MB; Tier1 8.00 -> 22.23 s / 19.81 -> 26.88 s user / RSS
+  660 -> 841 MB; GIAB 7.60 -> 9.21 s wall (user 12.52 -> 13.14 s) / RSS 257 -> 391 MB. Decode
+  to `/dev/null` 4T: SUP 0.25 -> 0.41 s / RSS 378 -> 564 MB; Tier1 0.21 -> 0.48 s / RSS 229 ->
+  270 MB; GIAB 6.42 -> 6.10 s wall (user 11.04 -> 11.39 s) / RSS 181 -> 186 MB. Random access
+  pays the whole-table decompression (~0.4 s Tier1) because the global table lives in block 0.
+- **Compatibility:** old readers reject new containers cleanly (`CodecError.Truncated` on
+  block 0's gside prefix / `Invalid` side method, exit 1); current readers decode all legacy
+  VCF4/VCF3/VCF1/VCFR fixtures (legacy conformance 50/50).
+- **DNA-CM (method 3) rejected for default:** against these whole-stream LZMA sizes the H2
+  `dnacm3` prototype saves only ~57 KB across the four REF/ALT streams (Tier1 alt -61,819 B,
+  SUP alt -3,014 B, SUP ref -1,808 B, Tier1 ref +9,390 B worse) while adding ~20 s decode
+  (~2.5 MB/s CM vs 150-780 MB/s LZMA) and ~335 MB/state; per-block CM (-232,986 B vs
+  per-block LZMA in H2) is mostly subsumed by the whole-stream table. Method 3 remains
+  reserved.
+
 ## [Unreleased] — post-v1.0.1 (Wave 11D, 2027-01-01)
 
 Changes on top of the v1.0.1 candidate tree (`3ecd996`). No Blood source, CLI, or library

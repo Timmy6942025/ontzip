@@ -220,6 +220,7 @@ fn decode_ontz_hash(path: str, refs: ontzip.platform.index.Refs, threads: u64) -
             vcf_pool.push(ontzip.vcf.codec.Models.new(0))
         }
     }
+    let vcf_gs = ontzip.vcf.codec.GlobalSides.empty()
     let fqz5 = false
     let dict = ontzip.fastq.cons.ConsDict.empty()
     let smix = ontzip.fastq.cons.SMix.new(0)
@@ -259,6 +260,9 @@ fn decode_ontz_hash(path: str, refs: ontzip.platform.index.Refs, threads: u64) -
         if !fr.read_payload(mut comp0, cl0)? {
             fail .Truncated
         }
+        if fh.codec == ontzip.codec.CODEC_VCF && bh0.seq == 0 && ontzip.vcf.codec.block_uses_global_sides(comp0.view_of()) {
+            vcf_gs = ontzip.vcf.codec.parse_global_sides(comp0.view_of())?
+        }
         let fqz5_blk = bh0.codec == ontzip.codec.CODEC_FASTQ && is_fqz5_comp(comp0.view_of())
         if fqz5_blk || fqz5 {
             fqz5 = true
@@ -274,7 +278,7 @@ fn decode_ontz_hash(path: str, refs: ontzip.platform.index.Refs, threads: u64) -
             let dec = if fh.codec == ontzip.codec.CODEC_VCF {
                 let sid = bh0.seq.to_u64() % vcf_ns
                 let ps = vcf_pool.slice_mut(sid, sid + 1)
-                ontzip.platform.index.decode_vcf_frame_mut(bh0, comp0, mut ps[0])?
+                ontzip.platform.index.decode_vcf_frame_mut_gs(bh0, comp0, mut ps[0], vcf_gs)?
             } else {
                 ontzip.platform.index.decode_payload_at(bh0, comp0.view_of(), refs)?
             }
@@ -323,7 +327,7 @@ fn decode_ontz_hash(path: str, refs: ontzip.platform.index.Refs, threads: u64) -
                 let f = batch[i]
                 let sid = f.header.seq.to_u64() % vcf_ns
                 let ps = vcf_pool.slice_mut(sid, sid + 1)
-                let dec = ontzip.platform.index.decode_vcf_frame_mut(f.header, f.comp, mut ps[0])?
+                let dec = ontzip.platform.index.decode_vcf_frame_mut_gs(f.header, f.comp, mut ps[0], vcf_gs)?
                 ontzip.checksum.HashAcc.update(mut acc, dec.raw.view_of())
             }
         } else {
@@ -375,6 +379,7 @@ fn stream_breakdown(path: str, format: u8, refs: ontzip.platform.index.Refs) -> 
             vcf_pool.push(ontzip.vcf.codec.Models.new(0))
         }
     }
+    let vcf_gs = ontzip.vcf.codec.GlobalSides.empty()
     let n_parse: u64 = 0
     let n_codec: u64 = 0
     let n_comp_crc: u64 = 0
@@ -413,6 +418,9 @@ fn stream_breakdown(path: str, format: u8, refs: ontzip.platform.index.Refs) -> 
         let t1 = std.perf.now_ns()
         n_parse += t1 - t0
         let cv = comp.view_of()
+        if fh.codec == ontzip.codec.CODEC_VCF && bh.seq == 0 && ontzip.vcf.codec.block_uses_global_sides(cv) {
+            vcf_gs = ontzip.vcf.codec.parse_global_sides(cv)?
+        }
         let t2 = std.perf.now_ns()
         let dec = if bh.codec == ontzip.codec.CODEC_FASTQ && is_fqz5_comp(cv) {
             let d = ontzip.container.decode_block_slice_hw_dict_state(bh, cv, dict, mut smix)?
@@ -423,7 +431,7 @@ fn stream_breakdown(path: str, format: u8, refs: ontzip.platform.index.Refs) -> 
         } else if fh.codec == ontzip.codec.CODEC_VCF {
             let sid = bh.seq.to_u64() % vcf_ns
             let ps = vcf_pool.slice_mut(sid, sid + 1)
-            ontzip.platform.index.decode_vcf_frame_mut(bh, comp, mut ps[0])?
+            ontzip.platform.index.decode_vcf_frame_mut_gs(bh, comp, mut ps[0], vcf_gs)?
         } else {
             ontzip.platform.index.decode_payload_at(bh, cv, refs)?
         }

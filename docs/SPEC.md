@@ -4,6 +4,10 @@ Current build (Wave 11C ONTC probe fix on Wave 11A/11D `8e2f4d8`, 2027-01-01, Bl
 
 Earlier verified build (v1.0.1 candidate + Wave 11A fixes on Wave 11D `4fa2cfa` / Wave 10 H2h `3ecd996`, 2027-01-01: Wave 11A fixes four Wave 10 H2h observations — ONTC `corpus range` BGZF recipe validation, `.oidx` v3 container SHA-256 binding, VCF gzip-prefix > `--block-size` guard, `--help` `--threads N`; on Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,549,683 B sha256 `86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524`, `build/ontzip-linux` 11,921,184 B sha256 `3d22eaacb901bcd40ffa44335794914f64b95b7794f713b5c84c701b65231377`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 306/306, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `86315f12…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B `4affc7da…`), Python 46/46, `make linux` ok; red-team suites fresh on `86315f12…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (`ontc_stream_range` crafted=89 clean_fail=79 accepted_valid=10, `bamz_random_access` bad=12 sidecar=17 sidecar_bind=2), audit 43 probes 42 ok / 1 info / 0 defects). Full conformance matrix, 16-member ONTC archive, and x86-64 Linux runtime verification were not re-run for Wave 11A (Wave 10 H2h results on `bf2b6537…` / `2cfa8746…` remain the reference). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
 
+Wave 12B build ( VCF4 side-stream compression on Wave 11A `8e2f4d8`, 2027-01-01: VCF4 side-stream LZMA1 method 2 and container-wide side table method 4 (`FLAG_GLOBAL_SIDES`); on Wave 11A fixes, Wave 11D Python libontzip backend, Wave 10 H2h; Blood v0.0.28): `build/ontzip` 11,616,147 B sha256 `613f840104fec5091c923114b8f66b6c21eb3edbc6c1d0c8b88e29ac486b5d71`, `build/ontzip-linux` 11,988,896 B sha256 `44cf5175b6b95c49d9fc350bf46db795739458fe37017dbd07fc941af2ee45f2`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **309/309**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `613f8401…`), `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,202,860 B `081aeca1…`, `build/libontzip.a` 14,962,032 B `3050eb4d…`), Python **46/46**, `make linux` ok. VCF4 sizes: GIAB **20,599,877 B** (`de5edef1…`), Tier1 **9,795,367 B** (`acb72e39…`), SUP **19,668,485 B** (`787c06c9…`) = −1,645,312 B on the two SV VCFs (−5.29%) and −1,957 B on GIAB; old readers reject new containers cleanly (`CodecError.Truncated`/`Invalid`, exit 1). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 12B (Wave 11A / Wave 10 H2h results remain the reference).
+
+Earlier build (v1.0.1 candidate + Wave 11A fixes on Wave 11D `4fa2cfa` / Wave 10 H2h `3ecd996`, 2027-01-01: Wave 11A fixes four Wave 10 H2h observations — ONTC `corpus range` BGZF recipe validation, `.oidx` v3 container SHA-256 binding, VCF gzip-prefix > `--block-size` guard, `--help` `--threads N`; on Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,549,683 B sha256 `86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524`, `build/ontzip-linux` 11,921,184 B sha256 `3d22eaacb901bcd40ffa44335794914f64b95b7794f713b5c84c701b65231377`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 306/306, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `86315f12…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B `4affc7da…`), Python 46/46, `make linux` ok; red-team suites fresh on `86315f12…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (`ontc_stream_range` crafted=89 clean_fail=79 accepted_valid=10, `bamz_random_access` bad=12 sidecar=17 sidecar_bind=2), audit 43 probes 42 ok / 1 info / 0 defects). Full conformance matrix, 16-member ONTC archive, and x86-64 Linux runtime verification were not re-run for Wave 11A (Wave 10 H2h results on `bf2b6537…` / `2cfa8746…` remain the reference). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
+
 Earlier v1.0.1 candidate build (superseded — Wave 10 H2h final verification on `5b95cba`, 2027-01-01: Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 304/304, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `bf2b6537…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,153,244 B `e7b0b5b7…`, `build/libontzip.a` 14,870,672 B `7218adad…`), Python 29/29, `make linux` ok; full conformance matrix fresh on `bf2b6537…` (68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks), red-team suites fresh on `bf2b6537…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (33 + `ontc_stream_range` + `bamz_random_access`), audit 41 probes 40 ok / 1 info / 0 defects), 16-member ONTC archive 1,588,552,216 B sha256 `41e44ef4…` (16 members, 3 refs, 174,357 chunks, 212 blocks; create 1975.38 s real / 4561.50 s user / 15.85 s sys, max RSS 2,222,800,896 B at load 17.07→50.77; verify 1833.32 s real / 4395.22 s user / 11.52 s sys, max RSS 2,381,955,072 B, OK 16/16; 12/12 routed VCF/BED range reads byte-identical to full extracts, 0.15–1.50 s, RSS 48–120 MB under load 45–57), x86-64 Linux runtime verified on GitHub Actions run 53068715636 (asset sha256 `2cfa8746…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
 
 Earlier verified build (v1.0.0 release — Wave 9 H2g on `c420996`, 2026-12-31: Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28):
@@ -1841,7 +1845,8 @@ persistent stream models + `VCFR` zstd raw fallback; VCF3/VCF2/VCF1 payloads dec
 (cross-sample same-bit QQ/GT/BD/BK/generic, semantic GT classes, QQ hi/lo trees, POS delta
 bucket context, REGIONS/FORMAT/BS/BD/BK contexts, derived BI/BVT/BLT with exception dicts,
 trimmed indel REF/ALT with base trees + `(ref_len,alt_len)` pair dict, SNP ref/alt base tree
-conditioned on refbase, CLS/NALT) and named side streams (each zstd-19 or raw if smaller) plus
+conditioned on refbase, CLS/NALT) and named side streams (each raw, zstd-19 or LZMA1, with an
+optional container-wide side table in Wave 12B) plus
 SV/long-variant strategies (long REF/ALT via `long_bit`/length buckets + `ref`/`alt` side
 streams; INFO strategies for `END`, `SVLEN`, `ANN`, `RNAMES` 122-bit UUID packing, `ClusterIDs`,
 `ExactMatchIDs`, `REFWIDENED`, generic `i:<KEY>`; ID prefix/number/suffix coding). VCF4 adds
@@ -1854,10 +1859,22 @@ models (`VCF_STREAMS = 8`, block `seq % 8`); blocks with fewer than `STREAM_MIN_
 records are independent (`FLAG_STREAM_SPARSE = 16`): they use fresh models and reset the
 stream state, avoiding stale-model drift on sparse SV blocks. Dense blocks set
 `FLAG_STREAM_MODEL = 8` when they depend on a predecessor stream model. Block format: `VCF4`
-magic, version 1, flags (HAS_HEADER/HEADER_ZSTD/TRAILING_NL/STREAM_MODEL/STREAM_SPARSE), n_cols
-u16, n_records u32, header lengths + zstd-19 header, rc_len + rANS stream, n_side u32 + named
-side entries (name, method 0 raw / 1 zstd-19, raw_len u64, comp_len u64, bytes). `VCFR` raw
-fallback is unchanged. `src/vcf/rans.blood` uses a 48-entry cost vector with `col`/`col_cost`
+magic, version 1, flags (HAS_HEADER/HEADER_ZSTD/TRAILING_NL/STREAM_MODEL/STREAM_SPARSE/
+GLOBAL_SIDES), n_cols u16, n_records u32, header lengths + zstd-19 header, rc_len + rANS stream,
+n_side u32 + named side entries (name, method 0 raw / 1 zstd-19 / 2 LZMA1 / 4 global slice,
+raw_len u64, comp_len u64, bytes). Wave 12B adds append-only side methods 2 (LZMA1, vendored
+LZMA SDK lc3 lp0 pb2 fb273 bt4, dict next_pow2 clamped to 16 MiB per block and 64 MiB in the
+container-wide table, tried only when raw_len >= 1024) and 4 (container-wide slice); method 3
+is reserved for DNA-CM and never emitted. When the encoder buffers >= 2 VCF4 blocks with
+>= 65,536 B (and <= 1 GiB) of raw side bytes, block 0 sets `FLAG_GLOBAL_SIDES = 32`: its fixed
+20-byte prefix is followed by u32 gside_len + gside blob (`u32 n_entries`; per entry u16
+name_len, name, method 0/1/2, raw_len u64, comp_len u64, bytes) before the header/rc/side
+section; each block's side entry then stores method 4, raw_len = slice length and comp_len =
+byte offset into the per-name global stream (blocks concatenate in block order). Blocks after
+block 0 may still use methods 0/1/2; `VCFR` fallback blocks pass through unchanged. `rnames_dict`
+stays raw method 0; decoder caps per-side raw at 512 MiB and total global raw at 1 GiB; encoder
+pending caps are 512 MiB raw side bytes or 512 MiB compressed payload, after which blocks are
+finalized per-block (no second global table). `VCFR` raw fallback is unchanged. `src/vcf/rans.blood` uses a 48-entry cost vector with `col`/`col_cost`
 fields; `VcfIn` in `src/vcf/stream.blood` cuts blocks at the first newline at or after
 `block_size`. Streaming encode/decode uses per-stream `Shared<Mutex<Models>>` pools (up to 4
 parallel encode batches, 8 parallel decode batches). Platform random access replays same-stream
@@ -1897,6 +1914,33 @@ dominated by the current bench harness's sequential memcmp, not CLI decode (195 
 multi-block persistent CLI 1T/4T round-trip, verify, index, get-record, VCF3 magic, cost 48,
 SV/structured INFO, corruption, helper primitives); legacy conformance 49/49 (15 legacy, 34
 current; new `vcf4` fixture). Full experiment record: `experiments/vcf4/RESULTS.md`.
+**Wave 12B (2027-01-01) — side-stream LZMA1 + container-wide side table.** Payload version
+stays 1; new containers decode byte-identically on the current build and old readers fail
+cleanly (`CodecError.Truncated` on block 0's gside prefix / `Invalid` side method, exit 1).
+Results (32 MiB blocks, 4T): SUP **20,639,970 -> 19,668,485 B** (-971,485 B, -4.707%; side
+bytes 19,680,369 -> 18,708,254), Tier1 **10,469,194 -> 9,795,367 B** (-673,827 B, -6.436%;
+sides 9,269,797 -> 8,594,534), GIAB **20,601,834 -> 20,599,877 B** (-1,957 B; sides 18,180 ->
+16,143); decoded SHA-256 unchanged (`787c06c9…` / `acb72e39…` / `de5edef1…`). Side-table
+breakdown (raw -> comp): SUP `ann_f9` 127,209,967 -> 2,542,950, `ann_rest` 66,256,714 ->
+1,061,621, `alt` 8,061,540 -> 933,991, `ref` 5,998,769 -> 884,555, `rnames_dict` 12,789,817
+raw; Tier1 `ref` 26,517,520 -> 4,136,326, `alt` 10,695,449 -> 1,606,012, `cluster_ids`
+1,896,016 -> 728,447. Per-block LZMA alone (no global table) was measured at SUP 20,069,371 B
+/ Tier1 10,126,639 B (-913,154 B combined); the container-wide table adds -732,158 B on the
+SV pair. Encode cost rises (same-load back-to-back vs baseline, load 15-30): SUP 6.64 ->
+52.56 s wall, 20.32 -> 61.48 s user, RSS 845 -> 1,818 MB; Tier1 8.00 -> 22.23 s wall, 19.81 ->
+26.88 s user, RSS 660 -> 841 MB; GIAB 7.60 -> 9.21 s wall (user 12.52 -> 13.14 s), RSS 257 ->
+391 MB. Decode to `/dev/null` 4T: SUP 0.25 -> 0.41 s / RSS 378 -> 564 MB, Tier1 0.21 -> 0.48 s
+/ RSS 229 -> 270 MB, GIAB 6.42 -> 6.10 s / RSS 181 -> 186 MB (rANS-dominated wall noise; user
+11.04 -> 11.39 s), because the whole global side table is decompressed at container open;
+get-block/get-record/get-range pay the same table cost (Tier1 0.38-0.43 s). DNA-CM (method 3) was rejected for default use: against
+these whole-stream LZMA sizes the H2 `dnacm3` prototype adds only ~57 KB across the four
+REF/ALT streams (Tier1 `alt` -61,819 B, SUP `alt` -3,014 B, SUP `ref` -1,808 B, Tier1 `ref`
++9,390 B worse) while costing ~20 s extra decode (~2.5 MB/s CM decode vs 150-780 MB/s LZMA
+decode) and ~335 MB/state; per-block CM (-232,986 B vs per-block LZMA in H2) is mostly
+subsumed by the whole-stream table. Tests: 3 new in `tests/vcf_tests.blood` (per-block LZMA
+method + corrupt fail, global table roundtrip/isolation/corruption, multi-block CLI 1T/4T
+byte-identical + verify/get-block/index/get-record); suite 309/309.
+
 Parquet mode: generic lossless container on `.parquet` is a byte-identical STORE wrapper
 (+816…+1,264 B); table mode (`tools/parquet_ontz.py` + `src/table/` PQTZ + `ontzip table
 enc|dec`) routes FASTQ-shaped tables to FQZ4 (84,034,209 B archive / 84,033,981 B core on
@@ -2283,7 +2327,7 @@ history.
 | BAM (BAMZ v5) | tumor / normal / demo | `bam2 --ref` | **92,389,944** / **41,968,121** / **30,354,204** | 3.2924 / 3.4583 / 3.3998 b/b | -16.17% vs CRAM v3.1 (tumor); -1.23% / -1.17% / -2.81% vs BAMZ v4; target <= 92,604,959 B met |
 | BAM (BAMZ v1) | tumor / normal / demo | `bam --ref` | **109,754,801** / **48,523,856** / **39,582,837** | 3.9112 / 3.929 / 4.434 b/b | -0.06% / +0.66% / -26.3% vs CRAM v3.1 L9 |
 | BAM (CRAM v2) | tumor / normal / demo | `cram --ref` | **109,229,271** / **47,818,130** / **39,451,705** | 3.8924 / 3.9403 / 4.4187 b/b | -0.892% / -0.805% / -26.856% vs samtools CRAM v3.1 |
-| VCF (VCF4) | GIAB / Tier1 / SUP | `vcf` | **20,601,834** / **10,469,194** / **20,639,970** | 28.1409 / 1131.62 / 4611.38 b/rec | -79.86% / -59.32% / -53.13% vs BGZF |
+| VCF (VCF4) | GIAB / Tier1 / SUP | `vcf` | **20,599,877** / **9,795,367** / **19,668,485** | 28.1382 / 1058.79 / 4394.33 b/rec | -79.86% / -61.94% / -55.34% vs BGZF |
 | VCF (VCF3 legacy) | GIAB / Tier1 / SUP | `vcf` | 21,033,368 / 10,472,603 / 20,641,831 | 28.7272 / 1131.95 / 4611.54 b/rec | -79.44% / -59.31% / -53.13% vs BGZF |
 | BED (BEDZ v2) | GIAB / pileup / draft | `bed` | **10,745,826** / **7,134,583** / **1,214,018** | 15.522x / 58.529x / 9.47x raw | -66.09% / -81.56% / -49.41% vs zstd -19 |
 | FAST5 (PAF) | `PAF27096_pass_d9de0dac_0.fast5` | `fast5` / `fast5-sf` | **93,610,396** / **92,943,292** | 5.012 / 4.977 b/byte | -37.3% / -37.8% vs raw 149,411,680 |

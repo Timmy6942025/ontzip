@@ -14,6 +14,8 @@ shareable extern service ZstdC {
     fn fqz6_legacy_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz6_legacy_qual_decode_mt"
     fn fqz10_lzma_compress(src: [u8], mut dst: [u8]) -> i64 = "fqz10_lzma_compress"
     fn fqz10_lzma_decompress(src: [u8], mut dst: [u8]) -> i64 = "fqz10_lzma_decompress"
+    fn vcf_lzma_side_compress(src: [u8], mut dst: [u8], dict_size: u32) -> i64 = "vcf_lzma_side_compress"
+    fn vcf_lzma_side_decompress(src: [u8], mut dst: [u8]) -> i64 = "vcf_lzma_side_decompress"
     fn smix2_encode_raw(seqs: [u8], offs: [u64], lens: [u64], nreads: u64) -> i64 = "smix2_encode_raw_c"
     fn smix2_buf_len(h: i64) -> i64 = "smix2_buf_len"
     fn smix2_buf_copy(h: i64, mut dst: [u8]) -> i64 = "smix2_buf_copy"
@@ -117,4 +119,12 @@ pub fn smix2_buf_free(h: i64) needs { ZstdC } {
 
 pub fn smix2_decode_raw(stream: [u8], lens: [u64], nreads: u64, mut syms: [u8], mut over: u64, mut pos: u64) -> i32 needs { ZstdC } {
     ZstdC.smix2_decode_raw(stream, lens, nreads, mut syms, mut over, mut pos)
+}
+
+pub fn vcf_lzma_compress(src: [u8], mut dst: [u8], dict_size: u32) -> i64 needs { ZstdC } {
+    ZstdC.vcf_lzma_side_compress(src, mut dst, dict_size)
+}
+
+pub fn vcf_lzma_decompress(src: [u8], mut dst: [u8]) -> i64 needs { ZstdC } {
+    ZstdC.vcf_lzma_side_decompress(src, mut dst)
 }

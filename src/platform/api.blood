@@ -1077,13 +1077,20 @@ pub fn verify_file(path: str, ref_path: str) -> VerifyReport needs { std.sys.Fs,
         for _ in 0..vcf_ns {
             vcf_pool.push(ontzip.vcf.codec.Models.new(0))
         }
+        let vcf_gs = ontzip.vcf.codec.GlobalSides.empty()
+        if n > 0 {
+            let (bh0, c0) = r.read_frame(0)?
+            if ontzip.vcf.codec.block_uses_global_sides(c0.view_of()) {
+                vcf_gs = ontzip.vcf.codec.parse_global_sides(c0.view_of())?
+            }
+        }
         let i: u64 = 0
         while i < n {
             let dec_opt: Option<ontzip.container.DecodedBlock> = try {
                 let (bh, comp) = r.read_frame(i)?
                 let sid = i % vcf_ns
                 let ps = vcf_pool.slice_mut(sid, sid + 1)
-                let dec = ontzip.platform.index.decode_vcf_frame_mut(bh, comp, mut ps[0])?
+                let dec = ontzip.platform.index.decode_vcf_frame_mut_gs(bh, comp, mut ps[0], vcf_gs)?
                 .Some(dec)
             } catch {
                 std.sys.IoError { .. } => {

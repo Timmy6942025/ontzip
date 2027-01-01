@@ -38,6 +38,19 @@ pub const FLAG_HEADER_ZSTD: u8 = 2
 pub const FLAG_TRAILING_NL: u8 = 4
 pub const FLAG_STREAM_MODEL: u8 = 8
 pub const FLAG_STREAM_SPARSE: u8 = 16
+pub const FLAG_GLOBAL_SIDES: u8 = 32
+pub const SIDE_METHOD_RAW: u8 = 0
+pub const SIDE_METHOD_ZSTD: u8 = 1
+pub const SIDE_METHOD_LZMA: u8 = 2
+pub const SIDE_METHOD_DNACM: u8 = 3
+pub const SIDE_METHOD_GLOBAL: u8 = 4
+pub const SIDE_LZMA_MIN: u64 = 1024
+pub const SIDE_LZMA_BLOCK_DICT_CAP: u32 = 16_777_216
+pub const SIDE_LZMA_GLOBAL_DICT_CAP: u32 = 67_108_864
+pub const SIDE_MAX_RAW: u64 = 536_870_912
+pub const GLOBAL_SIDES_MAX_RAW: u64 = 1_073_741_824
+pub const SIDE_LZMA_DIRECT_MIN: u64 = 65_536
+pub const GLOBAL_SIDES_MIN_RAW: u64 = 65_536
 pub const STREAM_MIN_RECORDS: u64 = 8192
 pub const VCF_STREAMS: u64 = 8
 pub const COUNT_LIMIT: u32 = 1024
@@ -1076,24 +1089,549 @@ pub fn SideSet.append_zigzag(mut s: SideSet, id: u32, v: i64) {
     s.append_varint(id, zigzag(v))
 }
 
-pub fn SideSet.finish(mut s: SideSet) needs { ontzip.bam.zstd.ZstdC } {
+pub fn side_lzma_dict(n: u64, cap: u32) -> u32 {
+    let d: u64 = 4096
+    let c: u64 = cap.to_u64()
+    while d < n && d < c {
+        d <<= 1
+    }
+    d.to_u32()
+}
+
+pub fn side_lzma_try(raw: [u8], cap_len: u64, dict_cap: u32) -> Option<std.bytes.Bytes> needs { ontzip.bam.zstd.ZstdC } {
+    if raw.len() < SIDE_LZMA_MIN || cap_len < 13 || cap_len > SIDE_MAX_RAW {
+        return .None
+    }
+    let dict = side_lzma_dict(raw.len(), dict_cap)
+    let buf = Vec.filled<u8>(cap_len, 0)
+    let n = ontzip.bam.zstd.vcf_lzma_compress(raw, mut buf, dict)
+    if n < 0 || n.to_u64() >= cap_len {
+        return .None
+    }
+    let out = std.bytes.Bytes.with_capacity(n.to_u64())
+    out.push_bytes(buf.view_of()[0..n.to_u64()])
+    .Some(out)
+}
+
+pub fn side_compress_global(raw: [u8], dict_cap: u32) -> (u8, std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } {
+    if raw.len() >= SIDE_LZMA_DIRECT_MIN {
+        let lz = side_lzma_try(raw, raw.len(), dict_cap)
+        if lz is .Some(l) {
+            return (SIDE_METHOD_LZMA, l)
+        }
+        let tmp = std.bytes.Bytes.with_capacity(raw.len())
+        tmp.push_bytes(raw)
+        return (SIDE_METHOD_RAW, tmp)
+    }
+    side_compress_best(raw, dict_cap)
+}
+
+pub fn side_compress_best(raw: [u8], dict_cap: u32) -> (u8, std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } {
+    let n = raw.len()
+    if n == 0 {
+        return (SIDE_METHOD_RAW, std.bytes.Bytes.new())
+    }
+    let z = ontzip.bam.zstd.compress_bytes(raw, 19)
+    let method: u8 = SIDE_METHOD_RAW
+    let best_len: u64 = n
+    if z.len() > 0 && z.len() < n {
+        method = SIDE_METHOD_ZSTD
+        best_len = z.len()
+    }
+    let lz = side_lzma_try(raw, best_len, dict_cap)
+    if lz is .Some(l) {
+        return (SIDE_METHOD_LZMA, l)
+    }
+    if method == SIDE_METHOD_ZSTD {
+        return (SIDE_METHOD_ZSTD, z)
+    }
+    let tmp = std.bytes.Bytes.with_capacity(n)
+    tmp.push_bytes(raw)
+    (SIDE_METHOD_RAW, tmp)
+}
+
+pub fn SideSet.finish(mut s: SideSet, defer_raw: bool) needs { ontzip.bam.zstd.ZstdC } {
     for i in 0..s.streams.len() {
         let n = s.streams[i].raw.len()
         if n == 0 {
-            s.streams[i].method = 0
+            s.streams[i].method = SIDE_METHOD_RAW
+            s.streams[i].comp = std.bytes.Bytes.new()
+        } else if defer_raw {
+            s.streams[i].method = SIDE_METHOD_RAW
+            let tmp = std.bytes.Bytes.with_capacity(n)
+            tmp.push_bytes(s.streams[i].raw.view_of())
+            s.streams[i].comp = tmp
         } else {
-            let z = ontzip.bam.zstd.compress_bytes(s.streams[i].raw.view_of(), 19)
-            if z.len() > 0 && z.len() < n {
-                s.streams[i].method = 1
-                s.streams[i].comp = z
-            } else {
-                s.streams[i].method = 0
-                let tmp = std.bytes.Bytes.with_capacity(n)
-                tmp.push_bytes(s.streams[i].raw.view_of())
-                s.streams[i].comp = tmp
-            }
+            let (meth, comp) = side_compress_best(s.streams[i].raw.view_of(), SIDE_LZMA_BLOCK_DICT_CAP)
+            s.streams[i].method = meth
+            s.streams[i].comp = move comp
         }
     }
+}
+
+pub struct GlobalSides {
+    pub present: bool,
+    pub names: Dict,
+    pub raw: Vec<std.bytes.Bytes>,
+}
+
+pub fn GlobalSides.empty() -> GlobalSides {
+    GlobalSides { present: false, names: Dict.new(), raw: Vec.new() }
+}
+
+pub fn parse_global_sides(comp: [u8]) -> GlobalSides needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() < 24 || !std.bytes.eq(comp[0..4], VCF_MAGIC) || comp[4] != VCF_VERSION || (comp[5] & FLAG_GLOBAL_SIDES) == 0 {
+        fail .Invalid { reason: "global sides missing" }
+    }
+    let glen = ontzip.vcf.codec.read_u32_le(comp, 20).to_u64()
+    if glen < 4 || 24 + glen > comp.len() {
+        fail .Invalid { reason: "global sides length" }
+    }
+    let end = 24 + glen
+    let p: u64 = 24
+    let n_entries = ontzip.vcf.codec.read_u32_le(comp, p).to_u64()
+    p += 4
+    if n_entries > 1000000 {
+        fail .Invalid { reason: "global sides count" }
+    }
+    let names: Dict = Dict.new()
+    let raw: Vec<std.bytes.Bytes> = Vec.with_capacity(n_entries)
+    let total_raw: u64 = 0
+    for _ in 0..n_entries {
+        if p + 2 > end {
+            fail .Truncated
+        }
+        let nl = ontzip.vcf.codec.read_u16_le(comp, p).to_u64()
+        p += 2
+        if p + nl + 17 > end {
+            fail .Truncated
+        }
+        let name = comp[p..p + nl]
+        p += nl
+        if names.find(name) is .Some(_) {
+            fail .Invalid { reason: "global side duplicate" }
+        }
+        let method = comp[p]
+        p += 1
+        let raw_len = ontzip.vcf.codec.read_u64_le(comp, p)
+        p += 8
+        let comp_len = ontzip.vcf.codec.read_u64_le(comp, p)
+        p += 8
+        if comp_len > end - p {
+            fail .Truncated
+        }
+        if raw_len > SIDE_MAX_RAW {
+            fail .Invalid { reason: "global side size" }
+        }
+        total_raw += raw_len
+        if total_raw > GLOBAL_SIDES_MAX_RAW {
+            fail .Invalid { reason: "global side total" }
+        }
+        let cdata = comp[p..p + comp_len]
+        p += comp_len
+        let data: std.bytes.Bytes = if method == SIDE_METHOD_RAW {
+            if comp_len != raw_len {
+                fail .Invalid { reason: "global side raw len" }
+            }
+            let b = std.bytes.Bytes.with_capacity(raw_len)
+            b.push_bytes(cdata)
+            b
+        } else if method == SIDE_METHOD_ZSTD {
+            ontzip.bam.zstd.decompress_bytes(cdata, raw_len) ?? { fail .Invalid { reason: "global side zstd" } }
+        } else if method == SIDE_METHOD_LZMA {
+            if raw_len == 0 || comp_len < 13 {
+                fail .Invalid { reason: "global side lzma" }
+            }
+            let buf = Vec.filled<u8>(raw_len, 0)
+            let r = ontzip.bam.zstd.vcf_lzma_decompress(cdata, mut buf)
+            if r < 0 || r.to_u64() != raw_len {
+                fail .Invalid { reason: "global side lzma" }
+            }
+            std.bytes.Bytes.from_vec(move buf)
+        } else {
+            fail .Invalid { reason: "global side method" }
+        }
+        names.add(name)
+        raw.push(move data)
+    }
+    if p != end {
+        fail .Invalid { reason: "global sides trailing" }
+    }
+    GlobalSides { present: true, names: names, raw: raw }
+}
+
+@derive(Copy)
+pub struct Vcf4Layout {
+    pub hdr_off: u64,
+    pub side_off: u64,
+    pub n_side: u64,
+    pub flags: u8,
+    pub global: bool,
+}
+
+pub fn parse_vcf4_layout(comp: [u8]) -> Option<Vcf4Layout> {
+    if comp.len() < 20 || !std.bytes.eq(comp[0..4], VCF_MAGIC) || comp[4] != VCF_VERSION {
+        return .None
+    }
+    let flags = comp[5]
+    let global = (flags & FLAG_GLOBAL_SIDES) != 0
+    let hdr_comp_len = ontzip.vcf.codec.read_u32_le(comp, 16).to_u64()
+    let hdr_off: u64 = 20
+    if global {
+        if comp.len() < 24 {
+            return .None
+        }
+        let glen = ontzip.vcf.codec.read_u32_le(comp, 20).to_u64()
+        if glen < 4 || 24 + glen > comp.len() {
+            return .None
+        }
+        hdr_off = 24 + glen
+    }
+    if hdr_off + hdr_comp_len + 4 > comp.len() {
+        return .None
+    }
+    let rc_len_off = hdr_off + hdr_comp_len
+    let rc_len = ontzip.vcf.codec.read_u32_le(comp, rc_len_off).to_u64()
+    let rc_off = rc_len_off + 4
+    if rc_off + rc_len + 4 > comp.len() {
+        return .None
+    }
+    let side_off = rc_off + rc_len
+    let n_side = ontzip.vcf.codec.read_u32_le(comp, side_off).to_u64()
+    if n_side > 1000000 {
+        return .None
+    }
+    let p = side_off + 4
+    for _ in 0..n_side {
+        if p + 2 > comp.len() {
+            return .None
+        }
+        let nl = ontzip.vcf.codec.read_u16_le(comp, p).to_u64()
+        p += 2
+        if p + nl + 17 > comp.len() {
+            return .None
+        }
+        let name_end = p + nl
+        let method = comp[name_end]
+        let raw_len = ontzip.vcf.codec.read_u64_le(comp, name_end + 1)
+        let scomp = ontzip.vcf.codec.read_u64_le(comp, name_end + 9)
+        p = name_end + 17
+        if method == SIDE_METHOD_GLOBAL {
+            if raw_len > SIDE_MAX_RAW {
+                return .None
+            }
+        } else {
+            if scomp > comp.len() - p {
+                return .None
+            }
+            p += scomp
+        }
+    }
+    if p != comp.len() {
+        return .None
+    }
+    .Some(Vcf4Layout { hdr_off: hdr_off, side_off: side_off, n_side: n_side, flags: flags, global: global })
+}
+
+pub fn side_raw_total(comp: [u8]) -> u64 {
+    let total: u64 = 0
+    match parse_vcf4_layout(comp) {
+        .None => {},
+        .Some(lay) => {
+            let p = lay.side_off + 4
+            for _ in 0..lay.n_side {
+                let nl = ontzip.vcf.codec.read_u16_le(comp, p).to_u64()
+                p += 2 + nl
+                let method = comp[p]
+                p += 1
+                let raw_len = ontzip.vcf.codec.read_u64_le(comp, p)
+                p += 8
+                let comp_len = ontzip.vcf.codec.read_u64_le(comp, p)
+                p += 8
+                if method != SIDE_METHOD_GLOBAL {
+                    total += raw_len
+                    p += comp_len
+                }
+            }
+        },
+    }
+    total
+}
+
+pub fn block_uses_global_sides(comp: [u8]) -> bool {
+    if comp.len() < 20 || !std.bytes.eq(comp[0..4], VCF_MAGIC) || comp[4] != VCF_VERSION {
+        return false
+    }
+    if (comp[5] & FLAG_GLOBAL_SIDES) != 0 {
+        return true
+    }
+    let hdr_comp_len = ontzip.vcf.codec.read_u32_le(comp, 16).to_u64()
+    let off = 20 + hdr_comp_len
+    if off + 4 > comp.len() {
+        return false
+    }
+    let rc_len = ontzip.vcf.codec.read_u32_le(comp, off).to_u64()
+    let side_off = off + 4 + rc_len
+    if side_off + 4 > comp.len() {
+        return false
+    }
+    let n_side = ontzip.vcf.codec.read_u32_le(comp, side_off).to_u64()
+    if n_side > 1000000 {
+        return false
+    }
+    let p = side_off + 4
+    for _ in 0..n_side {
+        if p + 2 > comp.len() {
+            return false
+        }
+        let nl = ontzip.vcf.codec.read_u16_le(comp, p).to_u64()
+        p += 2
+        if p + nl + 17 > comp.len() {
+            return false
+        }
+        let name_end = p + nl
+        let method = comp[name_end]
+        let scomp = ontzip.vcf.codec.read_u64_le(comp, name_end + 9)
+        p = name_end + 17
+        if method == SIDE_METHOD_GLOBAL {
+            return true
+        }
+        if scomp > comp.len() - p {
+            return false
+        }
+        p += scomp
+    }
+    false
+}
+
+pub fn finalize_block_sides(comp: [u8]) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } {
+    let out = std.bytes.Bytes.with_capacity(comp.len())
+    match parse_vcf4_layout(comp) {
+        .None => {
+            out.push_bytes(comp)
+            return out
+        },
+        .Some(lay) => {
+            if lay.global {
+                out.push_bytes(comp)
+                return out
+            }
+            out.push_bytes(comp[0..lay.side_off + 4])
+            let p = lay.side_off + 4
+            for _ in 0..lay.n_side {
+                let start = p
+                let nl = ontzip.vcf.codec.read_u16_le(comp, p).to_u64()
+                p += 2
+                let name = comp[p..p + nl]
+                p += nl
+                let method = comp[p]
+                p += 1
+                let raw_len = ontzip.vcf.codec.read_u64_le(comp, p)
+                p += 8
+                let comp_len = ontzip.vcf.codec.read_u64_le(comp, p)
+                p += 8
+                let data = comp[p..p + comp_len]
+                p += comp_len
+                if method == SIDE_METHOD_RAW && raw_len == comp_len && raw_len > 0 {
+                    let (m, c) = side_compress_best(data, SIDE_LZMA_BLOCK_DICT_CAP)
+                    out.push_u16_le(nl.to_u16())
+                    out.push_bytes(name)
+                    out.push_byte(m)
+                    out.push_u64_le(raw_len)
+                    out.push_u64_le(c.len())
+                    out.push_bytes(c.view_of())
+                } else {
+                    out.push_bytes(comp[start..p])
+                }
+            }
+            out
+        },
+    }
+}
+
+pub struct GlobalSideJob {
+    pub raw: std.bytes.Bytes,
+    pub is_rnames: bool,
+}
+
+@derive(Copy)
+pub struct GlobalChunk {
+    pub block: u32,
+    pub off: u64,
+    pub len: u64,
+}
+
+pub struct GlobalSideEntry {
+    pub name: std.bytes.Bytes,
+    pub total: u64,
+    pub chunks: Vec<GlobalChunk>,
+    pub method: u8,
+    pub comp: std.bytes.Bytes,
+}
+
+pub struct BlockSideMeta {
+    pub name: std.bytes.Bytes,
+    pub raw_len: u64,
+    pub is_global: bool,
+    pub gid: u32,
+    pub off: u64,
+}
+
+pub struct BlockMeta {
+    pub vcf4: bool,
+    pub prefix_end: u64,
+    pub entries: Vec<BlockSideMeta>,
+}
+
+pub struct GlobalRewrite {
+    pub ok: bool,
+    pub payloads: Vec<std.bytes.Bytes>,
+}
+
+pub fn rewrite_global_blocks(move blocks: Vec<std.bytes.Bytes>) -> GlobalRewrite needs { ontzip.bam.zstd.ZstdC, std.tasks.Tasks } {
+    let n = blocks.len()
+    if n < 2 {
+        return GlobalRewrite { ok: false, payloads: blocks }
+    }
+    let names: Dict = Dict.new()
+    let g_entries: Vec<GlobalSideEntry> = Vec.new()
+    let metas: Vec<BlockMeta> = Vec.with_capacity(n)
+    let side_total: u64 = 0
+    for bi in 0..n {
+        let comp = blocks[bi].view_of()
+        match parse_vcf4_layout(comp) {
+            .None => {
+                if bi == 0 {
+                    return GlobalRewrite { ok: false, payloads: blocks }
+                }
+                metas.push(BlockMeta { vcf4: false, prefix_end: 0, entries: Vec.new() })
+            },
+            .Some(lay) => {
+                if lay.global {
+                    return GlobalRewrite { ok: false, payloads: blocks }
+                }
+                let bm = BlockMeta { vcf4: true, prefix_end: lay.side_off + 4, entries: Vec.with_capacity(lay.n_side) }
+                let p = lay.side_off + 4
+                for _ in 0..lay.n_side {
+                    let nl = ontzip.vcf.codec.read_u16_le(comp, p).to_u64()
+                    p += 2
+                    let name = comp[p..p + nl]
+                    p += nl
+                    let method = comp[p]
+                    p += 1
+                    let raw_len = ontzip.vcf.codec.read_u64_le(comp, p)
+                    p += 8
+                    let comp_len = ontzip.vcf.codec.read_u64_le(comp, p)
+                    p += 8
+                    if method != SIDE_METHOD_RAW || comp_len != raw_len {
+                        return GlobalRewrite { ok: false, payloads: blocks }
+                    }
+                    let data_off = p
+                    p += comp_len
+                    let nb = std.bytes.Bytes.with_capacity(nl)
+                    nb.push_bytes(name)
+                    if raw_len > 0 {
+                        let gid: u32 = match names.find(name) {
+                            .Some(g) => g,
+                            .None => {
+                                let g = g_entries.len().to_u32()
+                                names.add(name)
+                                g_entries.push(GlobalSideEntry { name: nb.clone(), total: 0, chunks: Vec.new(), method: SIDE_METHOD_RAW, comp: std.bytes.Bytes.new() })
+                                g
+                            },
+                        }
+                        let off = g_entries[gid.to_u64()].total
+                        if off + raw_len > SIDE_MAX_RAW {
+                            return GlobalRewrite { ok: false, payloads: blocks }
+                        }
+                        g_entries[gid.to_u64()].total = off + raw_len
+                        g_entries[gid.to_u64()].chunks.push(GlobalChunk { block: bi.to_u32(), off: data_off, len: raw_len })
+                        bm.entries.push(BlockSideMeta { name: nb, raw_len: raw_len, is_global: true, gid: gid, off: off })
+                        side_total += raw_len
+                    } else {
+                        bm.entries.push(BlockSideMeta { name: nb, raw_len: 0, is_global: false, gid: 0, off: 0 })
+                    }
+                }
+                metas.push(move bm)
+            },
+        }
+    }
+    if side_total < GLOBAL_SIDES_MIN_RAW || side_total > GLOBAL_SIDES_MAX_RAW || g_entries.len() == 0 {
+        return GlobalRewrite { ok: false, payloads: blocks }
+    }
+    let jobs: Vec<GlobalSideJob> = Vec.with_capacity(g_entries.len())
+    for gi in 0..g_entries.len() {
+        let total = g_entries[gi].total
+        let raw = std.bytes.Bytes.with_capacity(total)
+        for ci in 0..g_entries[gi].chunks.len() {
+            let ch = g_entries[gi].chunks[ci]
+            let bc = blocks[ch.block.to_u64()].view_of()
+            raw.push_bytes(bc[ch.off..ch.off + ch.len])
+        }
+        let is_rnames = std.bytes.eq(g_entries[gi].name.view_of(), "rnames_dict")
+        jobs.push(GlobalSideJob { raw: raw, is_rnames: is_rnames })
+    }
+    let comps: Vec<(u8, std.bytes.Bytes)> = std.tasks.par_map(jobs, { job => {
+        if job.is_rnames {
+            (SIDE_METHOD_RAW, job.raw.clone())
+        } else {
+            side_compress_global(job.raw.view_of(), SIDE_LZMA_GLOBAL_DICT_CAP)
+        }
+    } })
+    for gi in 0..g_entries.len() {
+        g_entries[gi].method = comps[gi].0
+        g_entries[gi].comp = comps[gi].1.clone()
+    }
+    let blob = std.bytes.Bytes.with_capacity(4096)
+    blob.push_u32_le(g_entries.len().to_u32())
+    for gi in 0..g_entries.len() {
+        let name = g_entries[gi].name.view_of()
+        blob.push_u16_le(name.len().to_u16())
+        blob.push_bytes(name)
+        blob.push_byte(g_entries[gi].method)
+        blob.push_u64_le(g_entries[gi].total)
+        blob.push_u64_le(g_entries[gi].comp.len())
+        blob.push_bytes(g_entries[gi].comp.view_of())
+    }
+    if blob.len() > 4_000_000_000 {
+        return GlobalRewrite { ok: false, payloads: blocks }
+    }
+    let payloads: Vec<std.bytes.Bytes> = Vec.with_capacity(n)
+    for bi in 0..n {
+        let comp = blocks[bi].view_of()
+        if !metas[bi].vcf4 {
+            let out = std.bytes.Bytes.with_capacity(comp.len())
+            out.push_bytes(comp)
+            payloads.push(move out)
+            continue
+        }
+        let out = std.bytes.Bytes.with_capacity(comp.len() / 2 + 256)
+        if bi == 0 {
+            out.push_bytes(comp[0..20])
+            out.set(5, comp[5] | FLAG_GLOBAL_SIDES)
+            out.push_u32_le(blob.len().to_u32())
+            out.push_bytes(blob.view_of())
+            out.push_bytes(comp[20..metas[bi].prefix_end])
+        } else {
+            out.push_bytes(comp[0..metas[bi].prefix_end])
+        }
+        for ei in 0..metas[bi].entries.len() {
+            let name = metas[bi].entries[ei].name.view_of()
+            out.push_u16_le(name.len().to_u16())
+            out.push_bytes(name)
+            if metas[bi].entries[ei].is_global {
+                out.push_byte(SIDE_METHOD_GLOBAL)
+                out.push_u64_le(metas[bi].entries[ei].raw_len)
+                out.push_u64_le(metas[bi].entries[ei].off)
+            } else {
+                out.push_byte(SIDE_METHOD_RAW)
+                out.push_u64_le(0)
+                out.push_u64_le(0)
+            }
+        }
+        payloads.push(move out)
+    }
+    GlobalRewrite { ok: true, payloads: payloads }
 }
 
 pub fn SideSet.reset(mut s: SideSet) {
@@ -4336,6 +4874,14 @@ pub fn encode_block(raw: [u8], has_header: bool) -> std.bytes.Bytes needs { ontz
 }
 
 pub fn encode_block_with(raw: [u8], has_header: bool, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    encode_block_with_defer(raw, has_header, mut m, false)?
+}
+
+pub fn encode_block_deferred(raw: [u8], has_header: bool, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    encode_block_with_defer(raw, has_header, mut m, true)?
+}
+
+priv fn encode_block_with_defer(raw: [u8], has_header: bool, mut m: Models, defer_sides: bool) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let n = raw.len()
     if n == 0 {
         fail .Invalid { reason: "empty vcf block" }
@@ -4345,7 +4891,7 @@ pub fn encode_block_with(raw: [u8], has_header: bool, mut m: Models) -> std.byte
     }
     let dummy = Vec.filled<u64>(32, 0)
     let res = try {
-        encode_vcf1(raw, mut dummy, mut m)?
+        encode_vcf1(raw, mut dummy, mut m, defer_sides)?
     } catch {
         ontzip.codec.CodecError.Unsupported { .. } => std.bytes.Bytes.new(),
         ontzip.codec.CodecError.Invalid { .. } => std.bytes.Bytes.new(),
@@ -4365,14 +4911,14 @@ pub fn encode_block_with(raw: [u8], has_header: bool, mut m: Models) -> std.byte
 
 pub fn encode_block_stats(raw: [u8], has_header: bool, mut cost: Vec<u64>) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let m = Models.new(0)
-    encode_vcf1(raw, mut cost, mut m)?
+    encode_vcf1(raw, mut cost, mut m, false)?
 }
 
 pub fn encode_block_stats_with(raw: [u8], has_header: bool, mut cost: Vec<u64>, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
-    encode_vcf1(raw, mut cost, mut m)?
+    encode_vcf1(raw, mut cost, mut m, false)?
 }
 
-priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>, mut m: Models, defer_sides: bool) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let n = raw.len()
     // header lines
     let pos: u64 = 0
@@ -4433,7 +4979,7 @@ priv fn encode_vcf1(raw: [u8], mut cost: Vec<u64>, mut m: Models) -> std.bytes.B
     }
     let rc = enc.finish()
     flush_uuid_bits(mut m)
-    m.sides.finish()
+    m.sides.finish(defer_sides)
     // header compression
     let flags: u8 = 0
     let hdr_comp = std.bytes.Bytes.new()
@@ -4539,6 +5085,14 @@ pub fn decode_block(comp: [u8], raw_len: u64) -> std.bytes.Bytes needs { ontzip.
 }
 
 pub fn decode_block_with(comp: [u8], raw_len: u64, mut m: Models) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
+    if comp.len() >= 6 && std.bytes.eq(comp[0..4], VCF_MAGIC) && comp[4] == VCF_VERSION && (comp[5] & FLAG_GLOBAL_SIDES) != 0 {
+        let gs = parse_global_sides(comp)?
+        return decode_block_with_gs(comp, raw_len, mut m, gs)?
+    }
+    decode_block_with_gs(comp, raw_len, mut m, GlobalSides.empty())?
+}
+
+pub fn decode_block_with_gs(comp: [u8], raw_len: u64, mut m: Models, gs: GlobalSides) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     if comp.len() < 10 {
         fail .Truncated
     }
@@ -4620,7 +5174,21 @@ pub fn decode_block_with(comp: [u8], raw_len: u64, mut m: Models) -> std.bytes.B
     } else if n_cols < 8 || n_cols > 9 + raw_len / (2 * n_records) {
         fail .Invalid { reason: "vcf n_cols" }
     }
+    let global = (flags & FLAG_GLOBAL_SIDES) != 0
     let hdr_off: u64 = 20
+    if global {
+        if comp.len() < 24 {
+            fail .Truncated
+        }
+        let glen = ontzip.vcf.codec.read_u32_le(comp, 20).to_u64()
+        if glen < 4 || 24 + glen > comp.len() {
+            fail .Invalid { reason: "global sides length" }
+        }
+        if !gs.present {
+            fail .Invalid { reason: "global sides missing" }
+        }
+        hdr_off = 24 + glen
+    }
     if hdr_off + hdr_comp_len + 4 > comp.len() {
         fail .Truncated
     }
@@ -4651,25 +5219,56 @@ pub fn decode_block_with(comp: [u8], raw_len: u64, mut m: Models) -> std.bytes.B
         mut_off += 8
         let scomp = ontzip.vcf.codec.read_u64_le(comp, mut_off)
         mut_off += 8
-        if scomp > comp.len() - mut_off {
-            fail .Truncated
-        }
-        let sdata = if method == 0 {
-            if scomp != sraw {
-                fail .Invalid { reason: "side raw len" }
+        let sdata = if method == SIDE_METHOD_GLOBAL {
+            if !gs.present {
+                fail .Invalid { reason: "global side" }
+            }
+            if sraw > SIDE_MAX_RAW {
+                fail .Invalid { reason: "global side size" }
+            }
+            let gid: u32 = match gs.names.find(name) {
+                .Some(g) => g,
+                .None => fail .Invalid { reason: "global side name" },
+            }
+            let gdata = gs.raw[gid.to_u64()].view_of()
+            if scomp > gdata.len() || sraw > gdata.len() - scomp {
+                fail .Invalid { reason: "global side range" }
             }
             let b = std.bytes.Bytes.with_capacity(sraw)
-            b.push_bytes(comp[mut_off..mut_off + scomp])
+            b.push_bytes(gdata[scomp..scomp + sraw])
             b
-        } else if method == 1 {
-            ontzip.bam.zstd.decompress_bytes(comp[mut_off..mut_off + scomp], sraw) ?? { fail .Invalid { reason: "side zstd" } }
         } else {
-            fail .Invalid { reason: "side method" }
+            if scomp > comp.len() - mut_off {
+                fail .Truncated
+            }
+            let sd2 = if method == 0 {
+                if scomp != sraw {
+                    fail .Invalid { reason: "side raw len" }
+                }
+                let b = std.bytes.Bytes.with_capacity(sraw)
+                b.push_bytes(comp[mut_off..mut_off + scomp])
+                b
+            } else if method == 1 {
+                ontzip.bam.zstd.decompress_bytes(comp[mut_off..mut_off + scomp], sraw) ?? { fail .Invalid { reason: "side zstd" } }
+            } else if method == SIDE_METHOD_LZMA {
+                if sraw == 0 || sraw > SIDE_MAX_RAW {
+                    fail .Invalid { reason: "side lzma size" }
+                }
+                let buf = Vec.filled<u8>(sraw, 0)
+                let n = ontzip.bam.zstd.vcf_lzma_decompress(comp[mut_off..mut_off + scomp], mut buf)
+                if n < 0 || n.to_u64() != sraw {
+                    fail .Invalid { reason: "side lzma" }
+                }
+                std.bytes.Bytes.from_vec(move buf)
+            } else {
+                fail .Invalid { reason: "side method" }
+            }
+            mut_off += scomp
+            sd2
         }
         if !sd.add(name, move sdata) {
             fail .Invalid { reason: "duplicate side" }
         }
-        mut_off += scomp
     }
     if mut_off != comp.len() {
         fail .Invalid { reason: "vcf trailing bytes" }
@@ -4747,6 +5346,16 @@ pub fn block_side_infos(comp: [u8]) -> Vec<SideInfo> {
     }
     let hdr_comp_len = ontzip.vcf.codec.read_u32_le(comp, 16).to_u64()
     let off = 20 + hdr_comp_len
+    if (comp[5] & FLAG_GLOBAL_SIDES) != 0 {
+        if comp.len() < 24 {
+            return out
+        }
+        let glen = ontzip.vcf.codec.read_u32_le(comp, 20).to_u64()
+        if glen < 4 || 24 + glen > comp.len() {
+            return out
+        }
+        off = 24 + glen + hdr_comp_len
+    }
     if off + 4 > comp.len() {
         return out
     }
@@ -4775,11 +5384,15 @@ pub fn block_side_infos(comp: [u8]) -> Vec<SideInfo> {
         p += 8
         let comp_len = ontzip.vcf.codec.read_u64_le(comp, p)
         p += 8
-        if comp_len > comp.len() - p {
-            break
+        if method == SIDE_METHOD_GLOBAL {
+            out.push(SideInfo { name: nm, raw_len: raw_len, comp_len: comp_len, method: method })
+        } else {
+            if comp_len > comp.len() - p {
+                break
+            }
+            out.push(SideInfo { name: nm, raw_len: raw_len, comp_len: comp_len, method: method })
+            p += comp_len
         }
-        out.push(SideInfo { name: nm, raw_len: raw_len, comp_len: comp_len, method: method })
-        p += comp_len
     }
     out
 }

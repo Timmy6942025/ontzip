@@ -616,3 +616,178 @@ test "vcf3 helper primitives" {
     assert ontzip.vcf.codec.info_strat_for(b"REFWIDENED") == ontzip.vcf.codec.STRAT_REFW
     assert ontzip.vcf.codec.info_strat_for(b"CUSTOM") == ontzip.vcf.codec.STRAT_SIDE_RAW
 }
+
+priv fn ann_vcf(header: bool, n: u64, start: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(256 + n * 160)
+    if header {
+        b.push_str("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+    }
+    for k in 0..n {
+        let i = k + start
+        b.push_str("chr1\t")
+        b.push_u64(100 + i * 13)
+        b.push_str("\t.\tA\tG\t50\tPASS\tDP=")
+        b.push_u64(i % 97)
+        b.push_str(";ANN=ALT|missense_variant|MODERATE|GENE")
+        b.push_u64(i % 7)
+        b.push_str("|ENSG00000")
+        b.push_u64(i % 13)
+        b.push_str("|transcript|ENST00000")
+        b.push_u64(i % 11)
+        b.push_str("|protein_coding|")
+        b.push_u64(i % 5 + 1)
+        b.push_byte('/')
+        b.push_u64(i % 9 + 6)
+        b.push_str("|c.")
+        b.push_u64(100 + i * 3)
+        b.push_str("A>G|p.Thr")
+        b.push_u64(i % 20)
+        b.push_str("Ala|")
+        b.push_u64(i % 30 + 1)
+        b.push_byte('/')
+        b.push_u64(300 + i)
+        b.push_byte('|')
+        b.push_u64(i % 20 + 1)
+        b.push_byte('/')
+        b.push_u64(200 + i)
+        b.push_byte('|')
+        b.push_u64(i % 10 + 1)
+        b.push_byte('/')
+        b.push_u64(100 + i)
+        b.push_str("||\n")
+    }
+    b
+}
+
+priv fn corrupt_lzma_side(comp: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(comp.len())
+    out.push_bytes(comp)
+    let flags = comp[5]
+    let hdr_comp_len = ontzip.vcf.codec.read_u32_le(comp, 16).to_u64()
+    let hdr_off: u64 = if (flags & ontzip.vcf.codec.FLAG_GLOBAL_SIDES) != 0 {
+        24 + ontzip.vcf.codec.read_u32_le(comp, 20).to_u64()
+    } else {
+        20
+    }
+    let rc_len = ontzip.vcf.codec.read_u32_le(comp, hdr_off + hdr_comp_len).to_u64()
+    let side_off = hdr_off + hdr_comp_len + 4 + rc_len
+    let n_side = ontzip.vcf.codec.read_u32_le(comp, side_off).to_u64()
+    let p = side_off + 4
+    for _ in 0..n_side {
+        let nl = ontzip.vcf.codec.read_u16_le(comp, p).to_u64()
+        p += 2 + nl
+        let method = comp[p]
+        p += 1
+        let comp_len = ontzip.vcf.codec.read_u64_le(comp, p + 8)
+        p += 16
+        if method == ontzip.vcf.codec.SIDE_METHOD_LZMA && comp_len >= 13 {
+            out.set(p + 5, 0xFF)
+            return out
+        }
+        if method != ontzip.vcf.codec.SIDE_METHOD_GLOBAL {
+            p += comp_len
+        }
+    }
+    out
+}
+
+test "vcf4 lzma side method roundtrip and corrupt fail" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+        let raw = ann_vcf(true, 2000, 0)
+        let m = ontzip.vcf.codec.Models.new(0)
+        let def = ontzip.vcf.codec.encode_block_deferred(raw.view_of(), true, mut m)?
+        let infos0 = ontzip.vcf.codec.block_side_infos(def.view_of())
+        let raw_side = false
+        for i in 0..infos0.len() {
+            if infos0[i].method == ontzip.vcf.codec.SIDE_METHOD_RAW && infos0[i].raw_len >= ontzip.vcf.codec.SIDE_LZMA_MIN {
+                raw_side = true
+            }
+        }
+        assert raw_side
+        let d0 = ontzip.vcf.codec.decode_block(def.view_of(), raw.len())?
+        assert std.bytes.eq(d0.view_of(), raw.view_of())
+        let fin = ontzip.vcf.codec.finalize_block_sides(def.view_of())
+        let infos = ontzip.vcf.codec.block_side_infos(fin.view_of())
+        let has_lzma = false
+        let lz_raw: u64 = 0
+        for i in 0..infos.len() {
+            if infos[i].method == ontzip.vcf.codec.SIDE_METHOD_LZMA {
+                has_lzma = true
+                lz_raw += infos[i].raw_len
+            }
+        }
+        assert has_lzma && lz_raw >= ontzip.vcf.codec.SIDE_LZMA_MIN
+        let out = ontzip.vcf.codec.decode_block(fin.view_of(), raw.len())?
+        assert std.bytes.eq(out.view_of(), raw.view_of())
+        let bad = corrupt_lzma_side(fin.view_of())
+        assert decode_fails(bad.view_of(), raw.len())
+    }
+}
+
+test "vcf4 global side streams roundtrip and isolation" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } {
+        let raw0 = ann_vcf(true, 800, 0)
+        let raw1 = ann_vcf(false, 800, 800)
+        let m = ontzip.vcf.codec.Models.new(0)
+        let c0 = ontzip.vcf.codec.encode_block_deferred(raw0.view_of(), true, mut m)?
+        let c1 = ontzip.vcf.codec.encode_block_deferred(raw1.view_of(), false, mut m)?
+        let s0 = ontzip.vcf.codec.side_raw_total(c0.view_of())
+        let s1 = ontzip.vcf.codec.side_raw_total(c1.view_of())
+        assert s0 + s1 >= ontzip.vcf.codec.GLOBAL_SIDES_MIN_RAW
+        let payloads: Vec<std.bytes.Bytes> = Vec.new()
+        payloads.push(c0.clone())
+        payloads.push(c1.clone())
+        let rw = ontzip.vcf.codec.rewrite_global_blocks(move payloads)
+        assert rw.ok
+        assert (rw.payloads[0].view_of()[5] & ontzip.vcf.codec.FLAG_GLOBAL_SIDES) != 0
+        assert ontzip.vcf.codec.block_uses_global_sides(rw.payloads[1].view_of())
+        let gs = ontzip.vcf.codec.parse_global_sides(rw.payloads[0].view_of())?
+        assert gs.present && gs.raw.len() >= 2
+        let m2 = ontzip.vcf.codec.Models.new(0)
+        let d0 = ontzip.vcf.codec.decode_block_with_gs(rw.payloads[0].view_of(), raw0.len(), mut m2, gs)?
+        let d1 = ontzip.vcf.codec.decode_block_with_gs(rw.payloads[1].view_of(), raw1.len(), mut m2, gs)?
+        assert std.bytes.eq(d0.view_of(), raw0.view_of())
+        assert std.bytes.eq(d1.view_of(), raw1.view_of())
+        let d0b = ontzip.vcf.codec.decode_block(rw.payloads[0].view_of(), raw0.len())?
+        assert std.bytes.eq(d0b.view_of(), raw0.view_of())
+        assert decode_fails(rw.payloads[1].view_of(), raw1.len())
+        let bad = rw.payloads[0].clone()
+        bad.set(5, bad.byte(5) & ~ontzip.vcf.codec.FLAG_GLOBAL_SIDES)
+        assert decode_fails(bad.view_of(), raw0.len())
+        let trunc = rw.payloads[0].view_of()[0..rw.payloads[0].len() - 1]
+        assert decode_fails(trunc, raw0.len())
+    }
+}
+
+test "vcf4 global sides cli roundtrip" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-vcfg") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = ann_vcf(true, 800, 0)
+        let vcf_path = std.path.join(td.path(), "g.vcf")
+        std.sys.Fs.write_atomic(vcf_path, raw.view_of()) catch { _ => { assert false; return } }
+        let enc1 = std.path.join(td.path(), "g1.ontz")
+        let dec1 = std.path.join(td.path(), "g1.vcf")
+        assert ontzip.io.run(["enc", "--codec", "vcf", "--block-size", "65536", "--threads", "1", vcf_path.clone(), enc1.clone()]) == 0
+        assert ontzip.io.run(["dec", "--threads", "1", enc1.clone(), dec1.clone()]) == 0
+        let d1 = std.sys.Fs.read(dec1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(d1.view_of(), raw.view_of())
+        assert ontzip.io.run(["verify", enc1.clone()]) == 0
+        let enc4 = std.path.join(td.path(), "g4.ontz")
+        assert ontzip.io.run(["enc", "--codec", "vcf", "--block-size", "65536", "--threads", "4", vcf_path.clone(), enc4.clone()]) == 0
+        let c1 = std.sys.Fs.read(enc1) catch { _ => { assert false; return } }
+        let c4 = std.sys.Fs.read(enc4) catch { _ => { assert false; return } }
+        assert std.bytes.eq(c1.view_of(), c4.view_of())
+        assert c1.len() > 61 && std.bytes.eq(c1.view_of()[56..60], b"VCF4")
+        assert (c1.byte(61) & ontzip.vcf.codec.FLAG_GLOBAL_SIDES) != 0
+        let blk = std.path.join(td.path(), "b1.bin")
+        assert ontzip.io.run(["get-block", enc4.clone(), "1", blk.clone()]) == 0
+        let b1 = std.sys.Fs.read(blk) catch { _ => { assert false; return } }
+        assert b1.len() > 0
+        assert ontzip.io.run(["index", "build", enc4.clone(), "--json"]) == 0
+        let rec = std.path.join(td.path(), "rec.bin")
+        assert ontzip.io.run(["get-record", enc4.clone(), "450", rec.clone()]) == 0
+        let rv = std.sys.Fs.read(rec) catch { _ => { assert false; return } }
+        assert rv.len() > 0
+    }
+}
