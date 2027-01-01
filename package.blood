@@ -48,6 +48,7 @@ Package {
             "bamz2_block_encode",
             "bamz2_block_decode",
             "bamz2_block_primaries",
+            "bamz2_block_qual_blocks",
             "bamz2_block_decode_global",
             "bamz2_container_encode",
             "bamz2_container_decode",

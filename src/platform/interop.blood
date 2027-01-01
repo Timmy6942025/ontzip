@@ -373,6 +373,11 @@ fn sam_write(sink_fd: Option<std.os.Fd>, data: [u8]) -> () needs { std.sys.Fs, s
 /// Convert a BAM file (raw/BGZF) or an ONTZ BAM/BAM2 container to SAM text.
 /// Streams block by block for both file and stdin inputs.
 pub fn bam_to_sam_file(input: str, output: str, ref_path: str) -> BamToSamStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, FmtC, FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
+    bam_to_sam_file_threads(input, output, ref_path, 0)?
+}
+
+/// Same as bam_to_sam_file with an explicit thread count (0 = default).
+pub fn bam_to_sam_file_threads(input: str, output: str, ref_path: str, threads: u64) -> BamToSamStats needs { std.sys.Fs, std.sys.Stdio, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, FmtC, FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError, ontzip.io.UsageError } {
     let t0 = std.perf.now_ns()
     let file_output = output != "" && output != "-" && output != "/dev/null"
     if file_output && input != "-" && input != "" && ontzip.io.same_file_path(input, output) {
@@ -493,15 +498,33 @@ pub fn bam_to_sam_file(input: str, output: str, ref_path: str) -> BamToSamStats 
             src.close()
             let r = ontzip.platform.index.Reader.open(input, ref_path)?
             defer r.close()
-            let i: u64 = 0
-            while i < r.entries.len() {
-                let dec = r.decode_block(i)?
-                bam_bytes += dec.raw.len()
-                out.clear()
-                sam_feed(mut st, dec.raw.view_of(), i == 0, mut out)?
-                sam_write(sink_fd, out.view_of())?
-                sam_bytes += out.len()
-                i += 1
+            if r.bam2_v4plus()? {
+                let thr = if threads == 0 { 4 } else { threads }
+                let all_raw = r.decode_bam2_all_raw(thr)?
+                let i: u64 = 0
+                let pos: u64 = 0
+                while i < r.entries.len() {
+                    let rl = r.entries[i].raw_len.to_u64()
+                    let raw = all_raw.view_of()[pos..pos + rl]
+                    bam_bytes += rl
+                    out.clear()
+                    sam_feed(mut st, raw, i == 0, mut out)?
+                    sam_write(sink_fd, out.view_of())?
+                    sam_bytes += out.len()
+                    pos += rl
+                    i += 1
+                }
+            } else {
+                let i: u64 = 0
+                while i < r.entries.len() {
+                    let dec = r.decode_block(i)?
+                    bam_bytes += dec.raw.len()
+                    out.clear()
+                    sam_feed(mut st, dec.raw.view_of(), i == 0, mut out)?
+                    sam_write(sink_fd, out.view_of())?
+                    sam_bytes += out.len()
+                    i += 1
+                }
             }
         } else {
             let bin = ontzip.bam.stream.BamIn.new(move src)

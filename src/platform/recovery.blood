@@ -902,7 +902,7 @@ fn decode_bam2_stream_block(mut src: VariantSource, ctx: Bam2Ctx, bh: ontzip.con
         prim_len.push(pay.len())
         prim_buf.push_bytes(pay.view_of())
     }
-    ontzip.bam.v2.decode_block_with_global(bh, comp, ctx.comp0.view_of(), ctx.nblocks, ctx.rec_bases.view_of(), prim.view_of(), prim_buf.view_of(), prim_off.view_of(), prim_len.view_of(), refs.bam_ref)?
+    ontzip.bam.v2.decode_block_with_global(bh, comp, ctx.comp0.view_of(), ctx.nblocks, ctx.rec_bases.view_of(), prim.view_of(), prim_buf.view_of(), prim_off.view_of(), prim_len.view_of(), 0, refs.bam_ref)?
 }
 
 fn bam2_rebuilt_ok(path: str, n_entries: u64) -> bool needs { std.sys.Fs } {

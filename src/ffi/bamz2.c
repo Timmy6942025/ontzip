@@ -14,6 +14,11 @@
 #endif
 #include <time.h>
 #include <pthread.h>
+#include <stdatomic.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 #define BAMZ2_VERSION 6
 #define BAMZ2_VER_V5 5
@@ -43,6 +48,15 @@ typedef struct { uint8_t *p; size_t len; } Bamz2Buf;
 static const DedupEnt *g_gdedup = NULL;
 static int g_gdedup_n = 0;
 #define COUNT_LIMIT 4096
+
+static int b2_fast_cores(void) {
+#if defined(__APPLE__)
+    int n = 0; size_t sz = sizeof(n);
+    if (sysctlbyname("hw.perflevel0.physicalcpu", &n, &sz, NULL, 0) == 0 && n > 0) return n;
+#endif
+    long m = sysconf(_SC_NPROCESSORS_ONLN);
+    return m > 0 ? (int)m : 4;
+}
 
 // ---------- aux token parsing ----------
 typedef struct { uint8_t tag0, tag1, typ; const uint8_t *val; uint32_t vlen; uint32_t raw_len; } Tok;
@@ -1891,6 +1905,144 @@ static int qual_decode_one(QualJob *j, const Model *m) {
     qwork_free(&w);
     return rc;
 }
+#ifdef __ARM_NEON
+typedef struct {
+    const Model *m;
+    int nt;
+    int8_t *xbuf, *h1buf, *h2buf;
+    uint16_t fv[BAMQ_NFEAT_MAX];
+    float logits[BAMQ_NOUT];
+    int r0_0[16], r1_0[16], r0_1[16], r1_1[16], ro0[16], ro1[16];
+    float inv_h1, inv_h2;
+    atomic_int arrive, gen, stop;
+} QTeam;
+
+typedef struct { QTeam *t; int tid; } QTeamArg;
+
+static void qteam_barrier(QTeam *t) {
+    int gen = atomic_load_explicit(&t->gen, memory_order_acquire);
+    if (atomic_fetch_add_explicit(&t->arrive, 1, memory_order_acq_rel) == t->nt - 1) {
+        atomic_store_explicit(&t->arrive, 0, memory_order_relaxed);
+        atomic_fetch_add_explicit(&t->gen, 1, memory_order_release);
+    } else {
+        while (atomic_load_explicit(&t->gen, memory_order_acquire) == gen) {
+            __asm__ volatile("yield" ::: "memory");
+        }
+    }
+}
+
+static void qteam_embed(QTeam *t, const uint16_t *fv) {
+    const Model *m = t->m;
+    int8_t *x = t->xbuf;
+    for (int f = 0; f < m->nfeat; f++) {
+        const int8_t *src = m->E_buf + m->E_off[f] + (size_t)fv[f] * m->dim[f];
+        uint64_t v; memcpy(&v, src, 8); memcpy(x, &v, 8);
+        x += m->dim[f];
+    }
+    int off = (int)(x - t->xbuf);
+    for (int i = off; i < m->Dpad; i++) t->xbuf[i] = 0;
+}
+
+static int qteam_forward(QTeam *t, int tid) {
+    qteam_barrier(t);
+    if (atomic_load_explicit(&t->stop, memory_order_acquire)) return 0;
+    const Model *m = t->m;
+    if (t->r1_0[tid] > t->r0_0[tid]) {
+        gemm_relu_8(m->W0 + (size_t)t->r0_0[tid] * m->Dpad, t->r1_0[tid] - t->r0_0[tid], m->Dpad, t->xbuf,
+                    m->s_W0 + t->r0_0[tid], m->b0 + t->r0_0[tid], t->inv_h1, t->h1buf + t->r0_0[tid]);
+    }
+    qteam_barrier(t);
+    if (m->H2 > 0 && t->r1_1[tid] > t->r0_1[tid]) {
+        gemm_relu_8(m->W1 + (size_t)t->r0_1[tid] * m->H1pad, t->r1_1[tid] - t->r0_1[tid], m->H1pad, t->h1buf,
+                    m->s_W1 + t->r0_1[tid], m->b1 + t->r0_1[tid], t->inv_h2, t->h2buf + t->r0_1[tid]);
+    }
+    qteam_barrier(t);
+    const int8_t *hlast = m->H2 > 0 ? t->h2buf : t->h1buf;
+    int hlastpad = m->H2 > 0 ? m->H2pad : m->H1pad;
+    if (t->ro1[tid] > t->ro0[tid]) {
+        gemm_out_8(m->Wout + (size_t)t->ro0[tid] * hlastpad, t->ro1[tid] - t->ro0[tid], hlastpad, hlast,
+                   m->s_Wout + t->ro0[tid], m->bout + t->ro0[tid], t->logits + t->ro0[tid]);
+    }
+    qteam_barrier(t);
+    return 1;
+}
+
+static void *qteam_worker(void *arg) {
+    QTeamArg *a = (QTeamArg*)arg;
+    while (qteam_forward(a->t, a->tid)) { }
+    return NULL;
+}
+
+static int qteam_init(QTeam *t, const Model *m, int nt) {
+    memset(t, 0, sizeof(*t));
+    t->m = m; t->nt = nt;
+    t->xbuf = (int8_t*)calloc(1, (size_t)m->Dpad + 16);
+    t->h1buf = (int8_t*)calloc(1, (size_t)m->H1pad + 16);
+    t->h2buf = (int8_t*)calloc(1, (size_t)(m->H2pad > 0 ? m->H2pad : 16) + 16);
+    if (!t->xbuf || !t->h1buf || !t->h2buf) { free(t->xbuf); free(t->h1buf); free(t->h2buf); t->xbuf = NULL; t->h1buf = NULL; t->h2buf = NULL; return -1; }
+    t->inv_h1 = 1.0f / m->s_h1;
+    t->inv_h2 = m->H2 > 0 ? 1.0f / m->s_h2 : 1.0f;
+    for (int tid = 0; tid < nt; tid++) {
+        int r0 = (m->H1 * tid / nt) & ~7, r1 = (m->H1 * (tid + 1) / nt) & ~7;
+        if (tid == nt - 1) r1 = m->H1;
+        t->r0_0[tid] = r0; t->r1_0[tid] = r1;
+        int s0 = (m->H2 * tid / nt) & ~7, s1 = (m->H2 * (tid + 1) / nt) & ~7;
+        if (tid == nt - 1) s1 = m->H2;
+        t->r0_1[tid] = s0; t->r1_1[tid] = s1;
+        int o0 = (m->nout * tid / nt), o1 = (m->nout * (tid + 1) / nt);
+        if (tid == nt - 1) o1 = m->nout;
+        t->ro0[tid] = o0; t->ro1[tid] = o1;
+    }
+    atomic_init(&t->arrive, 0); atomic_init(&t->gen, 0); atomic_init(&t->stop, 0);
+    return 0;
+}
+#endif
+
+static int qual_decode_one_team(QualJob *j, const Model *m, int nt) {
+#ifdef __ARM_NEON
+    if (nt <= 1) return qual_decode_one(j, m);
+    if (nt > 8) nt = 8;
+    QTeam t;
+    if (qteam_init(&t, m, nt) != 0) return qual_decode_one(j, m);
+    QTeamArg args[16];
+    pthread_t th[16];
+    int created = 1;
+    for (int tid = 1; tid < nt; tid++) {
+        args[tid].t = &t; args[tid].tid = tid;
+        if (pthread_create(&th[tid], NULL, qteam_worker, &args[tid]) != 0) break;
+        created++;
+    }
+    if (created < nt) {
+        atomic_store_explicit(&t.stop, 1, memory_order_release);
+        t.nt = created;
+        qteam_barrier(&t);
+        for (int tid = 1; tid < created; tid++) pthread_join(th[tid], NULL);
+        free(t.xbuf); free(t.h1buf); free(t.h2buf);
+        return qual_decode_one(j, m);
+    }
+    uint32_t freq[BAMQ_NOUT], cum[BAMQ_NOUT];
+    int rc = 0;
+    for (;;) {
+        int r = qual_job_prepare(j, t.fv);
+        if (r < 0) { rc = -1; break; }
+        if (r == 0) break;
+        qteam_embed(&t, t.fv);
+        qteam_forward(&t, 0);
+        logits_to_freq(m, t.logits, freq, cum);
+        if (qual_job_finish(j, freq, cum) < 0) { rc = -1; break; }
+    }
+    atomic_store_explicit(&t.stop, 1, memory_order_release);
+    qteam_barrier(&t);
+    for (int tid = 1; tid < nt; tid++) pthread_join(th[tid], NULL);
+    if (rc == 0 && (j->fd.over || j->bd.over || j->epos != j->esc_len)) rc = -1;
+    free(t.xbuf); free(t.h1buf); free(t.h2buf);
+    return rc;
+#else
+    (void)nt;
+    return qual_decode_one(j, m);
+#endif
+}
+
 static int qual_decode_batch(const Model *m, QualJob **jobs, int C, SmeWork *sw) {
     uint16_t *fv = (uint16_t*)calloc((size_t)C * BAMQ_NFEAT_MAX, sizeof(uint16_t));
     float *logits = (float*)aligned_alloc(64, ((size_t)C * 96 * sizeof(float) + 64 + 63) & ~(size_t)63);
@@ -3033,6 +3185,7 @@ typedef struct {
     QualJob qjob;
     MmDeferTok *dtoks; int n_dtoks;
     MmDeferCtx *defer_ctx; int defer_slot;
+    const DedupEnt *gdedup; int n_gdedup; int skip_qual_all;
 } BlockDec;
 
 static void block_dec_free(BlockDec *bd) {
@@ -3049,9 +3202,10 @@ static void block_dec_free(BlockDec *bd) {
     memset(bd, 0, sizeof(*bd));
 }
 
-static int bamz2_decode_block_prepare(BlockDec *bd, const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base, const BamzGlobal *g, int bi, MmDeferCtx *dctx, int dslot) {
+static int bamz2_decode_block_prepare(BlockDec *bd, const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base, const BamzGlobal *g, int bi, MmDeferCtx *dctx, int dslot, const DedupEnt *gdedup, int n_gdedup, int skip_qual_all) {
     bd->m = m; bd->comp = comp; bd->comp_len = comp_len; bd->ref = ref; bd->out = out; bd->rec_base = rec_base;
     bd->defer_ctx = dctx; bd->defer_slot = dslot;
+    bd->gdedup = gdedup; bd->n_gdedup = n_gdedup; bd->skip_qual_all = skip_qual_all;
     uint32_t *recip = b2_recip_table(COUNT_LIMIT);
     bd->recip = recip;
     if (!recip) return -1;
@@ -3224,13 +3378,13 @@ static int bamz2_decode_block_prepare(BlockDec *bd, const Model *m, const uint8_
             if (recs[ri].l_seq == 0 || (uint64_t)dedup_off[j] + recs[ri].l_seq > recs[pi].l_seq) goto fail;
             if (dedup_flags[j] & 2) skip_qual[ri] = 1;
         }
-        if (g_gdedup) {
-            for (int j = 0; j < g_gdedup_n; j++) {
-                uint32_t gr = g_gdedup[j].rec;
+        if (gdedup) {
+            for (int j = 0; j < n_gdedup; j++) {
+                uint32_t gr = gdedup[j].rec;
                 if (gr >= (uint32_t)rec_base && gr < (uint32_t)(rec_base + n_recs)) {
                     int li = (int)(gr - (uint32_t)rec_base);
                     is_dedup[li] = 1;
-                    if (g_gdedup[j].flags & 2) skip_qual[li] = 1;
+                    if (gdedup[j].flags & 2) skip_qual[li] = 1;
                 }
             }
         }
@@ -3620,14 +3774,14 @@ static int bamz2_decode_block_prepare(BlockDec *bd, const Model *m, const uint8_
                 else seq_nib[bi] = (uint8_t)((seq_nib[bi] & 0xF0) | (nib & 15));
             }
         }
-        if (g_gdedup) {
-            for (int j = 0; j < g_gdedup_n; j++) {
-                uint32_t gr = g_gdedup[j].rec, gp = g_gdedup[j].prim;
+        if (gdedup) {
+            for (int j = 0; j < n_gdedup; j++) {
+                uint32_t gr = gdedup[j].rec, gp = gdedup[j].prim;
                 if (gr >= (uint32_t)rec_base && gr < (uint32_t)(rec_base + n_recs) &&
                     gp >= (uint32_t)rec_base && gp < (uint32_t)(rec_base + n_recs)) {
                     uint32_t ri = gr - (uint32_t)rec_base, pi = gp - (uint32_t)rec_base;
                     Rec *r = &recs[ri]; Rec *pr = &recs[pi];
-                    uint32_t Ls = r->l_seq, off = g_gdedup[j].off; int rcr = g_gdedup[j].flags & 1;
+                    uint32_t Ls = r->l_seq, off = gdedup[j].off; int rcr = gdedup[j].flags & 1;
                     if (Ls == 0 || (uint64_t)off + Ls > pr->l_seq) goto fail;
                     for (uint32_t t = 0; t < Ls; t++) {
                         uint32_t pt = rcr ? (off + Ls - 1 - t) : (off + t);
@@ -3687,8 +3841,10 @@ static int bamz2_decode_block_prepare(BlockDec *bd, const Model *m, const uint8_
             uint32_t qbin_len = rd_u32(qs, 1), qfreq_len = rd_u32(qs, 5);
             if (9 + (uint64_t)qbin_len + qfreq_len != sec_comp[SEC_QUAL]) goto fail;
             if ((qflags & 1) != has_esc) goto fail;
-            if (qual_job_init(&bd->qjob, m, qs + 9 + qbin_len, qfreq_len, qs + 9, qbin_len, qual_esc, n_esc, qual_stats, n_qstats, has_esc,
-                              recs, (int)n_recs, cigs, rp, seq_nib, total_seq_bytes, skip_qual, out->p, raw_len) != 0) goto fail;
+            if (!skip_qual_all) {
+                if (qual_job_init(&bd->qjob, m, qs + 9 + qbin_len, qfreq_len, qs + 9, qbin_len, qual_esc, n_esc, qual_stats, n_qstats, has_esc,
+                                  recs, (int)n_recs, cigs, rp, seq_nib, total_seq_bytes, skip_qual, out->p, raw_len) != 0) goto fail;
+            }
         }
     }
     return 0;
@@ -3711,7 +3867,7 @@ static int bamz2_decode_block_finish(BlockDec *bd) {
     const uint8_t *hdr_src = bd->hdr_src; size_t hdr_clen = bd->hdr_clen, hdr_raw_len = bd->hdr_raw_len; uint8_t hdr_method = bd->hdr_method;
     if (!aux_off_arr || !aux_len_arr) return -1;
     // QUAL dedup fill-in (qualities are already in the output buffer)
-    for (int j = 0; j < n_dedup; j++) {
+    for (int j = 0; !bd->skip_qual_all && j < n_dedup; j++) {
         if (!(dedup_flags[j] & 2)) continue;
         uint32_t ri = dedup_rec[j], pi = dedup_prim[j];
         Rec *r = &recs[ri]; Rec *pr = &recs[pi];
@@ -3749,7 +3905,7 @@ static int bamz2_decode_block_finish(BlockDec *bd) {
         buf_putn(out, names_blob + name_off[ni], nml); buf_put(out, 0);
         for (uint32_t j = 0; j < r->n_cig; j++) buf_put_u32(out, cigs[r->cig_off + j]);
         if (seqb) buf_putn(out, seq_nib + r->seq_off, seqb);
-        if (r->l_seq) { buf_reserve(out, r->l_seq); if (out->len > out->cap || r->l_seq > out->cap - out->len) return -1; out->len += r->l_seq; }
+        if (r->l_seq) { buf_reserve(out, r->l_seq); if (out->len > out->cap || r->l_seq > out->cap - out->len) return -1; if (bd->skip_qual_all) memset(out->p + out->len, 0, r->l_seq); out->len += r->l_seq; }
         size_t aux_start = out->len;
         if (aux_len_arr[i]) buf_putn(out, aux_out->p + aux_off_arr[i], aux_len_arr[i]);
         if (bd->n_dtoks > 0) {
@@ -3770,16 +3926,24 @@ static int bamz2_decode_block_finish(BlockDec *bd) {
     return 0;
 }
 
-static int decode_block_core(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base, MmDeferCtx *ctx, int slot) {
+static int decode_block_core_ex(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base, MmDeferCtx *ctx, int slot, const DedupEnt *gdedup, int n_gdedup, int skip_qual, int team_size) {
     BlockDec *bd = (BlockDec*)calloc(1, sizeof(BlockDec));
     if (!bd) return -1;
     int rc = -1;
-    if (bamz2_decode_block_prepare(bd, m, comp, comp_len, ref, out, rec_base, NULL, 0, ctx, slot) == 0) {
-        if (qual_decode_one(&bd->qjob, m) == 0) rc = bamz2_decode_block_finish(bd);
+    if (bamz2_decode_block_prepare(bd, m, comp, comp_len, ref, out, rec_base, NULL, 0, ctx, slot, gdedup, n_gdedup, skip_qual) == 0) {
+        int qr = 0;
+        if (!skip_qual) {
+            if (team_size > 1) qr = qual_decode_one_team(&bd->qjob, m, team_size);
+            else qr = qual_decode_one(&bd->qjob, m);
+        }
+        if (qr == 0) rc = bamz2_decode_block_finish(bd);
     }
     block_dec_free(bd);
     free(bd);
     return rc;
+}
+static int decode_block_core(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base, MmDeferCtx *ctx, int slot) {
+    return decode_block_core_ex(m, comp, comp_len, ref, out, rec_base, ctx, slot, g_gdedup, g_gdedup_n, 0, 1);
 }
 static int bamz2_decode_block_ex_inner(const Model *m, const uint8_t *comp, size_t comp_len, const RefData *ref, Buf *out, int rec_base) {
     if (comp_len >= 20 && memcmp(comp, "BAMZ", 4) == 0 && comp[4] >= BAMZ2_VER_V4 && comp[4] <= BAMZ2_VERSION && (comp[5] & PFLAG_GLOBAL)) return bamz2_decode_block_global_payload(m, comp, comp_len, ref, out, rec_base);
@@ -4214,7 +4378,7 @@ static void *b2_dec_batch_worker(void *arg) {
         }
         for (int k = 0; k < C; k++) {
             int bi = base + k * j->nt;
-            if (bamz2_decode_block_prepare(bds[k], wm, j->pays[bi], j->lens[bi], j->ref, &outs[k], j->rec_bases[bi], j->have_g ? j->g : NULL, bi, j->dctx, bi) != 0) { j->fail = 1; goto cleanup; }
+            if (bamz2_decode_block_prepare(bds[k], wm, j->pays[bi], j->lens[bi], j->ref, &outs[k], j->rec_bases[bi], j->have_g ? j->g : NULL, bi, j->dctx, bi, j->have_g && j->g ? j->g->dedup_plan : NULL, j->have_g && j->g ? j->g->n_dedup : 0, 0) != 0) { j->fail = 1; goto cleanup; }
         }
         QualJob *qjs[16];
         for (int k = 0; k < C; k++) qjs[k] = &bds[k]->qjob;
@@ -4665,6 +4829,71 @@ int64_t bamz2_block_primaries(const uint8_t *comp0, size_t comp0_len,
     return count;
 }
 
+int64_t bamz2_block_qual_blocks(const uint8_t *comp0, size_t comp0_len,
+                                uint32_t target_bi, uint32_t nblocks,
+                                const uint32_t *rec_bases, size_t rec_bases_len) {
+    if (!comp0 || !rec_bases || rec_bases_len < (size_t)nblocks + 1 || target_bi >= nblocks) return -1;
+    const uint8_t *gs; size_t gs_len;
+    if (extract_global(comp0, comp0_len, &gs, &gs_len) != 0) return -1;
+    BamzGlobal g;
+    if (parse_global(gs, gs_len, nblocks, &g) != 0) { free_global(&g); return -1; }
+    uint8_t *need = (uint8_t*)calloc((size_t)nblocks, 1);
+    if (!need) { free_global(&g); return -1; }
+    need[target_bi] = 1;
+    int64_t count = 1;
+    uint32_t rb = rec_bases[target_bi], re = rec_bases[target_bi + 1];
+    for (int j = 0; j < g.n_dedup; j++) {
+        uint32_t gr = g.dedup_plan[j].rec, gp = g.dedup_plan[j].prim;
+        if (gr < rb || gr >= re) continue;
+        if (gp >= rb && gp < re) continue;
+        if (!(g.dedup_plan[j].flags & 2)) continue;
+        uint32_t pb = 0;
+        if (b2_find_primary_block(rec_bases, nblocks, gp, &pb) != 0) { free(need); free_global(&g); return -1; }
+        if (!need[pb]) { need[pb] = 1; count++; }
+    }
+    free(need);
+    free_global(&g);
+    return count;
+}
+
+typedef struct {
+    const Model *m;
+    const BamzGlobal *g;
+    const RefData *ref;
+    const uint8_t *pay; size_t pay_len;
+    uint32_t bi; int rec_base;
+    int skip_qual;
+    int team_size;
+    const DedupEnt *gdedup; int n_gdedup;
+    Buf *out;
+    MmDeferCtx *ctx;
+    int fail;
+} B2SingleJob;
+
+static void b2_single_run(B2SingleJob *j) {
+    Buf full; buf_init(&full, 1 << 16);
+    if (!full.p) { j->fail = 1; return; }
+    if (inject_aux_global(j->pay, j->pay_len, j->g, (int)j->bi, &full) != 0) { j->fail = 1; buf_free(&full); return; }
+    if (decode_block_core_ex(j->m, full.p, full.len, j->ref, j->out, j->rec_base, j->ctx, 0, j->gdedup, j->n_gdedup, j->skip_qual, j->team_size) != 0) j->fail = 1;
+    buf_free(&full);
+}
+
+static void *b2_single_leader(void *arg) {
+    b2_single_run((B2SingleJob*)arg);
+    return NULL;
+}
+
+typedef struct { B2SingleJob *jobs; int *order; int n; volatile int next; } B2SinglePool;
+static void *b2_single_pool_worker(void *arg) {
+    B2SinglePool *p = (B2SinglePool*)arg;
+    for (;;) {
+        int idx = __sync_fetch_and_add(&p->next, 1);
+        if (idx >= p->n) break;
+        b2_single_run(&p->jobs[p->order[idx]]);
+    }
+    return NULL;
+}
+
 int64_t bamz2_block_decode_global(const uint8_t *comp0, size_t comp0_len,
                                   const uint8_t *comp_target, size_t comp_target_len,
                                   uint32_t target_bi, uint32_t nblocks,
@@ -4680,10 +4909,12 @@ int64_t bamz2_block_decode_global(const uint8_t *comp0, size_t comp0_len,
                                   const uint16_t *ref_map, size_t n_map,
                                   uint64_t ref_hash,
                                   const uint8_t *model_buf, size_t model_len,
+                                  int nthreads,
                                   uint8_t *out, size_t out_cap) {
     (void)prim_bi_len; (void)prim_off_len; (void)prim_len_len; (void)prim_buf_len; (void)ref_len_len;
     if (!comp0 || !comp_target || !rec_bases || rec_bases_len < (size_t)nblocks + 1 || target_bi >= nblocks) return -1;
     if (n_prim < 0 || (n_prim > 0 && (!prim_bi || !prim_off || !prim_len || !prim_buf))) return -1;
+    if (nblocks == 0) return -1;
     Model m; if (!model_load(&m, model_buf, model_len)) return -1;
     RefData ref; memset(&ref, 0, sizeof(ref));
     ref.seq = (uint8_t*)ref_seq; ref.seq_len = ref_seq_len; ref.seq_off = (uint64_t*)ref_off; ref.seq_len_arr = (uint64_t*)ref_len;
@@ -4691,81 +4922,154 @@ int64_t bamz2_block_decode_global(const uint8_t *comp0, size_t comp0_len,
     const uint8_t *gs; size_t gs_len;
     BamzGlobal g; memset(&g, 0, sizeof(g));
     if (extract_global(comp0, comp0_len, &gs, &gs_len) != 0 || parse_global(gs, gs_len, nblocks, &g) != 0) { free_global(&g); model_free(&m); return -1; }
-    int is_v6 = (comp_target_len >= 5 && memcmp(comp_target, "BAMZ", 4) == 0 && comp_target[4] == BAMZ2_VERSION);
-    Buf target; buf_init(&target, 1 << 16);
-    const DedupEnt *saved = g_gdedup; int saved_n = g_gdedup_n;
-    g_gdedup = g.dedup_plan; g_gdedup_n = g.n_dedup;
-    MmDeferCtx dctx; memset(&dctx, 0, sizeof(dctx));
-    int np = n_prim > 0 ? (int)n_prim : 1;
-    Buf *pouts = NULL; Rec **precs = NULL; uint32_t **pcigs = NULL; int *pdone = NULL; int *pnrecs = NULL;
+    Model vm; int v4_loaded = 0; const Model *wm = &m;
+    if (comp_target_len >= 5 && memcmp(comp_target, "BAMZ", 4) == 0 && comp_target[4] == BAMZ2_VER_V4) {
+        if (!model_load(&vm, bamz2_model_v4_data, sizeof(bamz2_model_v4_data))) { free_global(&g); model_free(&m); return -1; }
+        v4_loaded = 1; wm = &vm;
+    }
+    int np = n_prim > 0 ? (int)n_prim : 0;
+    int nb = 1 + np;
+    int rc = -1;
+    Buf *outs = (Buf*)calloc((size_t)nb, sizeof(Buf));
+    B2SingleJob *jobs = (B2SingleJob*)calloc((size_t)nb, sizeof(B2SingleJob));
+    int *order = (int*)calloc((size_t)nb, sizeof(int));
+    MmDeferCtx *ctxs = (MmDeferCtx*)calloc((size_t)nb, sizeof(MmDeferCtx));
+    MmDeferCtx allctx; memset(&allctx, 0, sizeof(allctx));
+    uint8_t *need_qual = (uint8_t*)calloc((size_t)nb, 1);
+    Rec **precs = NULL; uint32_t **pcigs = NULL; int *pdone = NULL; int *pnrecs = NULL;
     Rec *trecs = NULL; uint32_t *tcigs = NULL;
     int fail = 0;
-    int tnr = 0;
-    if (is_v6) {
-        mm_defer_ctx_init(&dctx, 1 + (n_prim > 0 ? (int)n_prim : 0));
-        if (!dctx.lists) fail = 1;
-        Buf full_t; buf_init(&full_t, 1 << 16);
-        if (!fail) {
-            if (inject_aux_global(comp_target, comp_target_len, &g, (int)target_bi, &full_t) != 0) fail = 1;
-            else if (decode_block_core(&m, full_t.p, full_t.len, &ref, &target, (int)rec_bases[target_bi], &dctx, 0) != 0) fail = 1;
+    if (!outs || !jobs || !order || !ctxs || !need_qual) fail = 1;
+    for (int s = 0; !fail && s < nb; s++) {
+        mm_defer_ctx_init(&ctxs[s], 1);
+        if (!ctxs[s].lists) fail = 1;
+    }
+    need_qual[0] = 1;
+    if (!fail) {
+        for (int k = 0; k < np; k++) {
+            if (prim_bi[k] >= nblocks) { fail = 1; break; }
+            if (prim_off[k] > (uint64_t)prim_buf_len || prim_len[k] > (uint64_t)prim_buf_len - prim_off[k]) { fail = 1; break; }
         }
-        buf_free(&full_t);
-        g_gdedup = saved; g_gdedup_n = saved_n;
-        if (!fail) {
-            uint64_t hdr_len = b2_bam_header_len(target.p, target.len);
-            uint32_t tncig = 0;
-            tnr = b2_parse_records(target.p, target.len, hdr_len, &trecs, &tcigs, &tncig);
-            if (tnr < 0) fail = 1;
-        }
-        pouts = (Buf*)calloc((size_t)np, sizeof(Buf));
-        precs = (Rec**)calloc((size_t)np, sizeof(Rec*));
-        pcigs = (uint32_t**)calloc((size_t)np, sizeof(uint32_t*));
-        pdone = (int*)calloc((size_t)np, sizeof(int));
-        pnrecs = (int*)calloc((size_t)np, sizeof(int));
-        if (!pouts || !precs || !pcigs || !pdone || !pnrecs) fail = 1;
-        for (int k = 0; !fail && k < (int)n_prim; k++) {
-            Buf full_p; buf_init(&full_p, 1 << 16);
-            if (inject_aux_global(prim_buf + prim_off[k], (size_t)prim_len[k], &g, (int)prim_bi[k], &full_p) != 0) { buf_free(&full_p); fail = 1; break; }
-            g_gdedup = g.dedup_plan; g_gdedup_n = g.n_dedup;
-            int dr = decode_block_core(&m, full_p.p, full_p.len, &ref, &pouts[k], (int)rec_bases[prim_bi[k]], &dctx, k + 1);
-            g_gdedup = saved; g_gdedup_n = saved_n;
-            buf_free(&full_p);
-            if (dr != 0) { fail = 1; break; }
-            uint64_t phdr = b2_bam_header_len(pouts[k].p, pouts[k].len);
-            uint32_t pncig = 0;
-            int pnr = b2_parse_records(pouts[k].p, pouts[k].len, phdr, &precs[k], &pcigs[k], &pncig);
-            if (pnr < 0) { fail = 1; break; }
-            pnrecs[k] = pnr; pdone[k] = 1;
-        }
-        if (!fail) {
-            int nb = 1 + (n_prim > 0 ? (int)n_prim : 0);
-            MmDeferBase *bases = (MmDeferBase*)calloc((size_t)nb, sizeof(MmDeferBase));
-            if (!bases) fail = 1;
-            else {
-                bases[0].raw = target.p; bases[0].len = target.len; bases[0].rec_base = rec_bases[target_bi];
-                for (int k = 0; k < (int)n_prim; k++) { bases[k + 1].raw = pouts[k].p; bases[k + 1].len = pouts[k].len; bases[k + 1].rec_base = rec_bases[prim_bi[k]]; }
-                if (mm_apply_deferred(&dctx, bases, nb) != 0) fail = 1;
-                free(bases);
+    }
+    uint32_t rb = rec_bases[target_bi], re = rec_bases[target_bi + 1];
+    if (!fail) {
+        for (int j = 0; j < g.n_dedup; j++) {
+            uint32_t gr = g.dedup_plan[j].rec, gp = g.dedup_plan[j].prim;
+            if (gr < rb || gr >= re) continue;
+            if (gp >= rb && gp < re) continue;
+            int pi = -1;
+            for (int k = 0; k < np; k++) {
+                uint32_t pb = prim_bi[k];
+                if (gp >= rec_bases[pb] && gp < rec_bases[pb + 1]) { pi = k; break; }
             }
+            if (pi < 0) { fail = 1; break; }
+            if (g.dedup_plan[j].flags & 2) need_qual[pi + 1] = 1;
         }
-    } else {
-        int r = bamz2_decode_block_global(&m, comp_target, comp_target_len, &ref, &target, (int)rec_bases[target_bi], &g, (int)target_bi);
-        g_gdedup = saved; g_gdedup_n = saved_n;
-        if (r != 0) { buf_free(&target); free_global(&g); model_free(&m); return -1; }
-        uint64_t hdr_len = b2_bam_header_len(target.p, target.len);
-        uint32_t tncig = 0;
-        tnr = b2_parse_records(target.p, target.len, hdr_len, &trecs, &tcigs, &tncig);
-        if (tnr < 0) { free(trecs); free(tcigs); buf_free(&target); free_global(&g); model_free(&m); return -1; }
-        pouts = (Buf*)calloc((size_t)np, sizeof(Buf));
-        precs = (Rec**)calloc((size_t)np, sizeof(Rec*));
-        pcigs = (uint32_t**)calloc((size_t)np, sizeof(uint32_t*));
-        pdone = (int*)calloc((size_t)np, sizeof(int));
-        pnrecs = (int*)calloc((size_t)np, sizeof(int));
-        if (!pouts || !precs || !pcigs || !pdone || !pnrecs) fail = 1;
     }
     if (!fail) {
-        uint32_t rb = rec_bases[target_bi], re = rec_bases[target_bi + 1];
-        for (int j = 0; !fail && j < g.n_dedup; j++) {
+        for (int s = 0; s < nb; s++) {
+            B2SingleJob *j = &jobs[s];
+            j->m = wm; j->g = &g; j->ref = &ref;
+            if (s == 0) {
+                j->pay = comp_target; j->pay_len = comp_target_len; j->bi = target_bi; j->skip_qual = 0;
+            } else {
+                int k = s - 1;
+                j->pay = prim_buf + prim_off[k]; j->pay_len = (size_t)prim_len[k]; j->bi = prim_bi[k]; j->skip_qual = need_qual[s] ? 0 : 1;
+            }
+            j->rec_base = (int)rec_bases[j->bi];
+            j->gdedup = g.dedup_plan; j->n_gdedup = g.n_dedup;
+            j->out = &outs[s]; j->ctx = &ctxs[s]; j->fail = 0;
+        }
+        int oi = 0;
+        order[oi++] = 0;
+        for (int s = 1; s < nb; s++) if (!jobs[s].skip_qual) order[oi++] = s;
+        for (int s = 1; s < nb; s++) if (jobs[s].skip_qual) order[oi++] = s;
+        for (int s = 0; s < nb; s++) jobs[s].team_size = 1;
+        uint64_t total_pay = comp_target_len;
+        for (int k = 0; k < np; k++) total_pay += prim_len[k];
+#ifdef __ARM_NEON
+        int pc = b2_fast_cores();
+#else
+        int pc = nthreads < 1 ? (nb < 16 ? nb : 16) : nthreads;
+#endif
+        int C = nthreads < 1 ? pc : (nthreads < pc ? nthreads : pc);
+        if (C < 1) C = 1;
+        if (C > 16) C = 16;
+        if (total_pay < (1u << 11)) C = 1;
+        int qidx[16], sidx[16]; int nq = 0, ns = 0;
+        for (int s = 0; s < nb; s++) { if (jobs[s].skip_qual) sidx[ns++] = s; else qidx[nq++] = s; }
+        if (C <= 1) {
+            for (int o = 0; o < nb; o++) b2_single_run(&jobs[order[o]]);
+        } else {
+            int done_q = 0;
+            while (done_q < nq) {
+                int rem = nq - done_q;
+                int wave = rem, tq = 1;
+                if (rem * 4 <= C) { tq = 4; }
+                else if (rem * 2 <= C) { tq = 2; }
+                else if (rem > C) { wave = C; }
+                if (wave > rem) wave = rem;
+                pthread_t qth[16];
+                for (int w = 0; w < wave; w++) {
+                    int s = qidx[done_q + w];
+                    jobs[s].team_size = tq;
+                    pthread_create(&qth[w], NULL, b2_single_leader, &jobs[s]);
+                }
+                for (int w = 0; w < wave; w++) pthread_join(qth[w], NULL);
+                done_q += wave;
+            }
+            for (int k = 0; k < ns; k++) {
+                int s = sidx[k];
+                jobs[s].team_size = 1;
+                b2_single_run(&jobs[s]);
+            }
+        }
+        for (int s = 0; s < nb; s++) if (jobs[s].fail) fail = 1;
+    }
+    int ctx_moved = 0;
+    if (!fail) {
+        mm_defer_ctx_init(&allctx, nb);
+        if (!allctx.lists) fail = 1;
+        else {
+            for (int s = 0; s < nb; s++) {
+                allctx.lists[s] = ctxs[s].lists[0];
+                ctxs[s].lists[0].e = NULL; ctxs[s].lists[0].n = 0; ctxs[s].lists[0].cap = 0;
+            }
+            ctx_moved = 1;
+        }
+    }
+    int tnr = 0;
+    if (!fail) {
+        uint64_t hdr_len = b2_bam_header_len(outs[0].p, outs[0].len);
+        uint32_t tncig = 0;
+        tnr = b2_parse_records(outs[0].p, outs[0].len, hdr_len, &trecs, &tcigs, &tncig);
+        if (tnr < 0) fail = 1;
+    }
+    precs = (Rec**)calloc((size_t)(np > 0 ? np : 1), sizeof(Rec*));
+    pcigs = (uint32_t**)calloc((size_t)(np > 0 ? np : 1), sizeof(uint32_t*));
+    pdone = (int*)calloc((size_t)(np > 0 ? np : 1), sizeof(int));
+    pnrecs = (int*)calloc((size_t)(np > 0 ? np : 1), sizeof(int));
+    if (!precs || !pcigs || !pdone || !pnrecs) fail = 1;
+    for (int k = 0; !fail && k < np; k++) {
+        uint64_t phdr = b2_bam_header_len(outs[k + 1].p, outs[k + 1].len);
+        uint32_t pncig = 0;
+        int pnr = b2_parse_records(outs[k + 1].p, outs[k + 1].len, phdr, &precs[k], &pcigs[k], &pncig);
+        if (pnr < 0) { fail = 1; break; }
+        pnrecs[k] = pnr; pdone[k] = 1;
+    }
+    if (!fail) {
+        MmDeferBase *bases = (MmDeferBase*)calloc((size_t)nb, sizeof(MmDeferBase));
+        if (!bases) fail = 1;
+        else {
+            bases[0].raw = outs[0].p; bases[0].len = outs[0].len; bases[0].rec_base = rec_bases[target_bi];
+            for (int k = 0; k < np; k++) { bases[k + 1].raw = outs[k + 1].p; bases[k + 1].len = outs[k + 1].len; bases[k + 1].rec_base = rec_bases[prim_bi[k]]; }
+            if (mm_apply_deferred(&allctx, bases, nb) != 0) fail = 1;
+            free(bases);
+        }
+    }
+    if (!fail) {
+        uint8_t *tp = outs[0].p;
+        for (int j = 0; j < g.n_dedup; j++) {
             uint32_t gr = g.dedup_plan[j].rec, gp = g.dedup_plan[j].prim, off = g.dedup_plan[j].off; uint8_t fl = g.dedup_plan[j].flags;
             if (gr < rb || gr >= re) continue;
             if (gr - rb >= (uint32_t)tnr) { fail = 1; break; }
@@ -4773,33 +5077,20 @@ int64_t bamz2_block_decode_global(const uint8_t *comp0, size_t comp0_len,
             Rec *pr = NULL; uint8_t *praw = NULL;
             if (gp >= rb && gp < re) {
                 if (gp - rb >= (uint32_t)tnr) { fail = 1; break; }
-                pr = &trecs[gp - rb]; praw = target.p;
+                pr = &trecs[gp - rb]; praw = tp;
             } else {
                 int pi = -1;
-                for (int k = 0; k < (int)n_prim; k++) {
+                for (int k = 0; k < np; k++) {
                     uint32_t pb = prim_bi[k];
-                    if (pb >= nblocks) continue;
                     if (gp >= rec_bases[pb] && gp < rec_bases[pb + 1]) { pi = k; break; }
                 }
                 if (pi < 0) { fail = 1; break; }
-                if (!pdone[pi]) {
-                    buf_init(&pouts[pi], 1 << 16);
-                    const DedupEnt *sv = g_gdedup; int svn = g_gdedup_n;
-                    g_gdedup = g.dedup_plan; g_gdedup_n = g.n_dedup;
-                    int dr = bamz2_decode_block_global(&m, prim_buf + prim_off[pi], (size_t)prim_len[pi], &ref, &pouts[pi], (int)rec_bases[prim_bi[pi]], &g, (int)prim_bi[pi]);
-                    g_gdedup = sv; g_gdedup_n = svn;
-                    if (dr != 0) { fail = 1; break; }
-                    uint64_t phdr = b2_bam_header_len(pouts[pi].p, pouts[pi].len);
-                    uint32_t pncig = 0;
-                    int pnr = b2_parse_records(pouts[pi].p, pouts[pi].len, phdr, &precs[pi], &pcigs[pi], &pncig);
-                    if (pnr < 0) { fail = 1; break; }
-                    pnrecs[pi] = pnr; pdone[pi] = 1;
-                }
                 uint32_t pb = prim_bi[pi];
                 uint32_t li = gp - rec_bases[pb];
                 if (li >= (uint32_t)pnrecs[pi]) { fail = 1; break; }
+                if ((fl & 2) && !need_qual[pi + 1]) { fail = 1; break; }
                 pr = &precs[pi][li];
-                praw = pouts[pi].p;
+                praw = outs[pi + 1].p;
             }
             uint32_t Ls = rr->l_seq; int rcr = fl & 1;
             if (Ls == 0 || (uint64_t)off + Ls > pr->l_seq) { fail = 1; break; }
@@ -4807,33 +5098,39 @@ int64_t bamz2_block_decode_global(const uint8_t *comp0, size_t comp0_len,
                 uint32_t pt = rcr ? (off + Ls - 1 - t) : (off + t);
                 uint8_t npb = (pt & 1) ? (praw[pr->seq_off + (pt >> 1)] & 15) : (praw[pr->seq_off + (pt >> 1)] >> 4);
                 if (rcr) npb = b2_comp_nib(npb);
-                uint8_t *dst = target.p + rr->seq_off + (t >> 1);
+                uint8_t *dst = tp + rr->seq_off + (t >> 1);
                 if (t & 1) *dst = (uint8_t)((*dst & 0xF0) | npb);
                 else *dst = (uint8_t)((*dst & 0x0F) | (npb << 4));
             }
             if (fl & 2) {
                 for (uint32_t t = 0; t < Ls; t++) {
                     uint32_t pt = rcr ? (off + Ls - 1 - t) : (off + t);
-                    target.p[rr->qual_off + t] = praw[pr->qual_off + pt];
+                    tp[rr->qual_off + t] = praw[pr->qual_off + pt];
                 }
             }
         }
     }
-    int64_t rc = -1;
     if (!fail) {
-        if (target.len > out_cap) rc = -2;
-        else { memcpy(out, target.p, target.len); rc = (int64_t)target.len; }
+        if (outs[0].len > out_cap) rc = -2;
+        else { memcpy(out, outs[0].p, outs[0].len); rc = (int64_t)outs[0].len; }
     }
-    mm_defer_ctx_free(&dctx);
-    for (int k = 0; k < np; k++) { if (pdone && pdone[k]) { free(precs[k]); free(pcigs[k]); buf_free(&pouts[k]); } }
-    free(pouts); free(precs); free(pcigs); free(pdone); free(pnrecs);
+    if (ctx_moved) mm_defer_ctx_free(&allctx);
+    if (ctxs) {
+        for (int s = 0; s < nb; s++) {
+            if (ctxs[s].lists) { free(ctxs[s].lists[0].e); free(ctxs[s].lists); }
+        }
+        free(ctxs);
+    }
+    for (int k = 0; k < np; k++) { if (precs) free(precs[k]); if (pcigs) free(pcigs[k]); }
+    free(precs); free(pcigs); free(pdone); free(pnrecs);
     free(trecs); free(tcigs);
-    buf_free(&target);
+    if (outs) { for (int s = 0; s < nb; s++) buf_free(&outs[s]); free(outs); }
+    free(jobs); free(order); free(need_qual);
     free_global(&g);
+    if (v4_loaded) model_free(&vm);
     model_free(&m);
     return rc;
 }
-
 
 #if defined(BAMZ2_CLI) && !defined(BAMZ2_LIB)
 // ---------- CLI ----------

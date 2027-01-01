@@ -1,5 +1,7 @@
 # ONTZ Benchmarks
 
+Wave 10D build (2027-01-01, base `76e40d8` = Wave 10C on Wave 10A/10B; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; adds Wave 10D BAMZ v6/v5 multi-block standalone decode/random-access speedups (decoder-only; containers and decoded bytes identical). Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **304/304**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `bf2b6537…`); `make linux` ok. Timings below were measured on the pre-rebase Wave 10D build (same BAMZ code; the rebase added only Wave 10B/10C/version changes and the final build re-verified byte-identical small-slice outputs). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 10D.
+
 Post-1.0.0 build (v1.0.1 candidate — Wave 10C on Wave 10A/10B, 2027-01-01, base `c10f8fc`; Blood v0.0.28): `build/ontzip` 11,499,891 B sha256 `9fd9603044dd8634f07cb9e35f0933a1fa6bb8f4c2470693026d0301d405a837`, `build/ontzip-linux` 11,864,160 B sha256 `ea5a8072178e49dd6cc6739d3227f13ebc2a7183251ebd54384ebbe335d19c07`; adds Wave 10C parallel ONTC block compression, streaming VCF/BED range decode, verify decode-cache/lanes, on Wave 10A libontzip C ABI + Wave 10B `version`/v1.0.1 bump. Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **303/303**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `9fd96030…`); `make linux` ok. The v1.0.1 binary is gates-verified only: the full conformance matrix, red-team suites, and x86-64 Linux runtime verification have **not** been re-run on it yet (the v1.0.0 build `79bc926c…` / `4d847616…` documented below remains the last full-conformance-verified build).
 
 Current build (v1.0.0 final verification — Wave 9 H2g on `c420996`, 2026-12-31: Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28):
@@ -3813,3 +3815,81 @@ boundary ranges checked byte-identical (baseline vs Wave 10C, and expected SHA-2
 sup 44,040,000+65,536 (868 B) `4c70c812e427…`, sup 12,345,678+0 (empty) `e3b0c44298fc…`,
 tier1 25,700,000+65,536 (38,211 B) `f405a9a57034…`, BED 55,900,000+65,536 (48,955 B)
 `65167d4726cf…`, BED 0+100 `d9d3f69c050b…`.
+
+
+## Wave 10D — BAMZ v6/v5 multi-block standalone decode / random access (2027-01-01)
+
+Decoder-only change; encoder/container bytes unchanged. Baseline binary `79bc926c…` built from
+`4b3cb84`; Wave 10D measured on the pre-rebase build (same BAMZ code as final `bf2b6537…`).
+Host: Apple M4 Pro (8 P + 4 E cores, 12 logical), shared load 2.7-25.6 from sibling jobs and
+Spotlight; single runs with load noted.
+
+### Tumor container (`demo_tumor.bam`, BAMZ v6 `--ref`, 12 blocks, 14,990 records, 91,470,017 B `edb4dbbc…`, raw 382,070,490 B `a1258890…`)
+
+Dedup plan: 764 entries (all QUAL, 488 reverse-complement); every block's MM6 closure requires
+all 12 blocks, so every standalone decode decodes all 12 SEQ streams, but only the quality
+blocks in `Q = [12,3,2,1,3,4,10,3,3,4,1,12]` (target 0..11). SEQ-only primaries measured
+~0.26 s/block (from `get-block 3`: wall 182.57 s / user 185.40 s vs single-block full 182.5 s).
+
+| command | what it does | wall (s) | user (s) | max RSS (B) | load | output check |
+|---|---|---:|---:|---:|---|---|
+| `get-block 3` pre-team | target full + 11 SEQ-only primaries (1T) | 182.57 | 185.40 | 887,373,824 | 4.5-14.6 | SHA `1d7d59e7…` = raw block |
+| `get-block 3` team | Q=1, row-split team of 4 | **70.0** | 270.42 | 805,584,896 | 7.4-6.7 | SHA `1d7d59e7…` |
+| `get-block 0` | Q=12, container-level fallback | **321.9** | 624.91 | 847,872,000 | 13.7-20.4 | SHA `0095d7e4…` = raw block |
+| `get-block 11` | Q=12, container-level fallback | **320.2** | 614.69 | 852,131,840 | 15.9-15.5 | SHA `6a5476a7…` = raw block |
+| `get-record 0` | block 0 (Q=12, container fallback) | **319.0** | 629.81 | n/a | 25.6 | 4,611 B `13694a91…` = raw record |
+| `get-record 7495` | block 5 (Q=4, row-split teams of 2) | **161.3** | 1156.73 | 785,235,968 | 11.6-14.6 | 5,857 B `7cc03516…` = raw record |
+| `get-record 14989` | block 11 (Q=12, container fallback) | **412.6** | 776.14 | n/a | 9.7-25.7 | 1,930 B `2f1ef09f…` = raw record |
+| `get-region chr20:17164000-17570000` | 4 hit blocks, container prefetch | **431.3** | 850.38 | 854,671,360 | 9.2-15.8 | 2,609 records, 72,815,719 B `75ca7014…` |
+| `get-region chr20:17360000-17361000` | narrow region still hitting 2 blocks | **379.7** | 752.92 | 853,540,864 | 16.2-14.4 | 108 records, 5,484,030 B `8f415b1e…` |
+| `bam2sam` | full container pass + SAM stream | **313.7** | 606.04 | 848,330,752 | 25.1-14.5 | 502,303,306 B `dc516cf2…` = `samtools view -h --no-PG` |
+| `index build` | full container pass + parse/index | **304.2** | n/a | 845,365,248 | 6.0-6.5 | 112,881 B sidecar, 14,990 records, 12 blocks |
+| `dec` (reference) | container-level SME decode | 313.3 | n/a | 790,561,896 | n/a | raw SHA `a1258890…` |
+
+Baseline tumor `get-block` was not run to completion: the old standalone path decodes the
+target and every primary block with full QUAL sequentially (12 × 182.5 s ≈ 2,190 s ≈ 36.5 min
+for target 3; pre-team measured 182.57 s for target + SEQ-only primaries). Earlier
+pre-heuristic team run for `get-block 11` (12 quality blocks as 8 single-thread + 4 teams of 2)
+was 327.3 s (hash verified); under load 14-20 the same phases for `get-block 0` took 498.3 s,
+which motivated the Q>=9 container-level fallback (321.9 s).
+
+### Small 6-block slice (`demo_tumor.bam` chr20:17350000-17354000, 5,988,139 raw B, 138 records, 1,311,142 B container `66e06d32…`, 1 MiB blocks)
+
+Baseline and Wave 10D run back-to-back on the same slice (load 8.8-9.8 for new, 2.7-9.8 for
+baseline); container bytes identical `66e06d32…`.
+
+| command | baseline `79bc926c…` (s) | Wave 10D (s) | speedup | output identity |
+|---|---:|---:|---:|---|
+| `index build` | 33.35 | **7.47** | 4.46x | sidecar 1,564 B `e5967c85…` identical; 138 records, 6 blocks |
+| `get-block 0` | 6.06 | **2.55** | 2.38x | SHA `af5cc9cb…` |
+| `get-block 5` | 4.65 | **1.77** | 2.63x | SHA `48dea9fc…` |
+| `get-record 60` | 6.04 | **2.31** | 2.61x | 24,455 B `c4c73f7a…` |
+| `get-region` chr20:17350000-17354000 | 33.40 | **7.46** | 4.48x | 138 records, 5,987,358 B `9137ac08…` |
+| `get-range 0 5988139` | 33.46 | **7.67** | 4.36x | SHA `0f70b9d3…` = raw slice |
+| `bam2sam` | 33.39 | **7.46** | 4.48x | 7,833,170 B `58b4b59f…` = `samtools view -h --no-PG` |
+
+Why: the slice has no cross-block MM6/dedup dependencies for targets 0/5, so baseline
+`get-block` already decoded only one block; Wave 10D speeds that block via the 4-thread
+row-split team (2.38-2.63x). `index build`, `get-region`, `get-range`, and `bam2sam` previously
+decoded all six blocks one by one (sequential QUAL); Wave 10D decodes the container once in
+the batched container path (4.36-4.48x). A 4-block v6 fixture with cross-block dedup and a
+4-block legacy v5 fixture (`legacy_v5_gdedup`/`auxdup`) pass byte-exact `get-block`,
+`get-record`, `get-region`, `bam2sam`, `dec`, and `recover` tests.
+
+### Rejected / not landed
+
+- SME batch with C=1 (single stream) was 16-53 µs/base vs 8.8-11.3 µs NEON single — rejected
+  for standalone single-block decode; SME batching only pays off across blocks (container
+  path).
+- Row-split NEON with 8 or 12 threads per block was slower (5.35 µs / 99 µs per base in the
+  microbenchmark) due to barrier contention and E-core stragglers — capped at 4 threads and
+  scheduled on `hw.perflevel0.physicalcpu` fast cores.
+- Applying the container fallback to every target would make Q=1 `get-block 3` ~313 s instead
+  of 70 s — threshold kept at Q>=9.
+- Decoding QUAL for primaries that only supply SEQ was the baseline behavior; skipping it
+  removes ~12x full-block work for Q=1 targets (SEQ-only primaries cost ~0.26 s each).
+
+**Gates:** `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test
+--timeout 120` **304/304** (300 + 2 upstream Wave 10C/10B tests already in base + new Wave 10D
+threads-options test); `selftest` 34/34; legacy conformance 50/50 (16 legacy, 34 current;
+`docs/conformance/legacy_fixtures.{json,md}` refreshed for `bf2b6537…`); `make linux` ok.

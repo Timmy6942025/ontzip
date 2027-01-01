@@ -1006,6 +1006,45 @@ test "platform v2 bam2 multi-block cross-block dedup primary" {
     }
 }
 
+test "platform v2 bam2 multi-block threads options" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-pv2") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let bam = make_bam_gdedup()
+        let bam_path = std.path.join(td.path(), "gdt.bam")
+        assert write_file(bam_path, bam.view_of())
+        let cont = std.path.join(td.path(), "gdt.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--block-size", "1024", "--threads", "1", "--index", bam_path.clone(), cont.clone()]) == 0
+        let raw_path = std.path.join(td.path(), "gdt.raw.bam")
+        assert ontzip.io.run(["dec", cont.clone(), raw_path.clone()]) == 0
+        let raw = read_file(raw_path)
+        assert raw.len() == bam.len() && std.bytes.eq(raw.view_of(), bam.view_of())
+        let b0 = std.path.join(td.path(), "gdt_b0.bin")
+        assert ontzip.io.run(["get-block", cont.clone(), "0", b0.clone(), "--threads", "4"]) == 0
+        let x0 = read_file(b0)
+        assert x0.len() > 0 && std.bytes.eq(x0.view_of(), raw.view_of()[0..x0.len()])
+        let sc = std.path.join(td.path(), "gdt.oidx")
+        assert ontzip.io.run(["index", "build", cont.clone(), sc.clone(), "--threads", "4", "--json"]) == 0
+        let r0 = std.path.join(td.path(), "gdt_r0.bin")
+        assert ontzip.io.run(["get-record", cont.clone(), "0", r0.clone(), "--index", sc.clone(), "--threads", "4"]) == 0
+        let (eo, el) = bam_record_span(raw.view_of(), 0)
+        let rb = read_file(r0)
+        assert rb.len() == el && std.bytes.eq(rb.view_of(), raw.view_of()[eo..eo + el])
+        let reg = std.path.join(td.path(), "gdt_reg.bin")
+        assert ontzip.io.run(["get-region", cont.clone(), "chr1", "0", "100000", reg.clone(), "--index", sc.clone(), "--threads", "4"]) == 0
+        let rg = read_file(reg)
+        let rec_start = bam_records_start(raw.view_of())
+        assert rg.len() == raw.len() - rec_start && std.bytes.eq(rg.view_of(), raw.view_of()[rec_start..raw.len()])
+        let sam = std.path.join(td.path(), "gdt.sam")
+        assert ontzip.io.run(["bam2sam", cont.clone(), sam.clone(), "--threads", "4"]) == 0
+        assert read_file(sam).len() > 0
+        let rng = std.path.join(td.path(), "gdt_rng.bin")
+        assert ontzip.io.run(["get-range", cont.clone(), "0", "${raw.len()}", rng.clone(), "--threads", "4"]) == 0
+        let rn = read_file(rng)
+        assert rn.len() == raw.len() && std.bytes.eq(rn.view_of(), raw.view_of())
+    }
+}
+
 test "platform v2 bam2 legacy v5 multi-block decode" {
     provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-pv2") catch { _ => { assert false; return } }

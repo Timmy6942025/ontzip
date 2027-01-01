@@ -1,5 +1,7 @@
 # ONTZ Usage
 
+Wave 10D build (2027-01-01, base `76e40d8` = Wave 10C on Wave 10A/10B; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; adds Wave 10D BAMZ v6/v5 multi-block standalone decode/random-access speedups (decoder-only; containers and decoded bytes identical). Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **304/304**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `bf2b6537…`); `make linux` ok. Timings below were measured on the pre-rebase Wave 10D build (same BAMZ code; the rebase added only Wave 10B/10C/version changes and the final build re-verified byte-identical small-slice outputs). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 10D.
+
 Post-1.0.0 build (v1.0.1 candidate — Wave 10B, 2026-12-31, on v1.0.0 `4b3cb84`; Blood v0.0.28):
 `build/ontzip` 11,466,707 B sha256 `f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335`, `build/ontzip-linux` 11,819,744 B sha256 `7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307`; adds `version`/`--version`/`-V` (`ontzip 1.0.1`, `ontz-v1` container version 1, 14 codecs), bumps `package.blood` and the Python package to `1.0.1`, and refreshes the `--help` ONTC footer (ONTC v2, range rules). Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **301/301**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `f8f79678…`); Python API 16/16; `make linux` ok. The v1.0.1 binary is gates-verified only: the full conformance matrix, red-team suites, and x86-64 Linux runtime verification have **not** been re-run on it yet (the v1.0.0 build `79bc926c…` / `4d847616…` documented below remains the last full-conformance-verified build).
 
@@ -143,14 +145,15 @@ ontzip verify [--json] [--ref <ref.fa>] <file>
 ontzip profiles [--json]
 ontzip codecs [--json]
 ontzip version | --version | -V
-ontzip index build <container> [sidecar] [--ref <ref.fa>] [--json]
+ontzip index build <container> [sidecar] [--ref <ref.fa>] [--threads N] [--json]
 ontzip index show <sidecar> [--json]
-ontzip get-block <container> <seq> [out] [--ref <ref.fa>]
-ontzip get-range <container> <offset> <length> [out] [--ref <ref.fa>]
-ontzip get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>]
-ontzip get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>]
+ontzip get-block <container> <seq> [out] [--ref <ref.fa>] [--threads N]
+ontzip get-range <container> <offset> <length> [out] [--ref <ref.fa>] [--threads N]
+ontzip get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]
+ontzip get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]
+ontzip get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]
 ontzip recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]
-ontzip bam2sam [in] [out] [--ref <ref.fa>]
+ontzip bam2sam [in] [out] [--ref <ref.fa>] [--threads N]
 ontzip bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N] [--block-size N] [--threads N] [--breakdown] [file]
 ontzip bench-random <container> [--samples N] [--seed N] [--range-len N] [--ref <ref.fa>] [--json]
 ontzip bench-recovery <container> [--ref <ref.fa>] [--json]
@@ -195,11 +198,13 @@ ontzip --help | -h | help
   [--json]` prints the versioned codec registry (`ontzip.registry.v1`).
 - `version` (also `--version` and `-V`) prints `ontzip 1.0.1`, `container: ontz-v1 (version 1)`,
   and `codecs: 14`, and exits 0. The v1.0.0 binary rejected all three with exit 2.
-- `index build <container> [sidecar] [--ref] [--json]` builds a sidecar `.oidx` record index
-  (default `<container>.oidx`); `index show <sidecar> [--json]` prints its header/block table.
-- `get-block <container> <seq> [out] [--ref]` decodes one block; `get-range <container>
-  <offset> <length> [out] [--ref]` decodes a byte range; `get-record <container> <ordinal>
-  [out] [--index] [--ref]` extracts one record (ONTR read, FASTQ record, POD5 blob, BED line,
+- `index build <container> [sidecar] [--ref] [--threads N] [--json]` builds a sidecar `.oidx`
+  record index (default `<container>.oidx`); `index show <sidecar> [--json]` prints its
+  header/block table. Multi-block BAMZ v4+ containers decode all blocks once at container
+  level and verify every block CRC32C/XXH64 while indexing.
+- `get-block <container> <seq> [out] [--ref] [--threads N]` decodes one block; `get-range
+  <container> <offset> <length> [out] [--ref] [--threads N]` decodes a byte range;
+  `get-record <container> <ordinal> [out] [--index] [--ref] [--threads N]` extracts one record (ONTR read, FASTQ record, POD5 blob, BED line,
   FAST5 raw Signal bytes, SLOW5/BLOW5 original record bytes); `get-read <container> <uuid>
   [out] [--index] [--ref]` extracts a read by UUID (ONTR/FAST5/SLOW5/BLOW5). For POD5-backed
   ONTZ containers, `get-read` patches the requested 16-byte read_id UUID into the returned
@@ -215,9 +220,18 @@ ontzip --help | -h | help
   blocks may not decode (BAM2 rebuilt containers with dropped blocks fail `verify`; SF
   `--rebuild` is rejected with a clear error). `recover` removes its `.ontzip-tmp` file on
   failure and rename errors.
-- `bam2sam [in] [out] [--ref <ref.fa>]` converts raw/BGZF BAM or an ONTZ BAM/BAM2 container to
-  SAM (header included); output matches `samtools view -h --no-PG`. File inputs stream
-  block-by-block; stdin is buffered in memory. ONTZ BAM containers need `--ref`.
+- `bam2sam [in] [out] [--ref <ref.fa>] [--threads N]` converts raw/BGZF BAM or an ONTZ
+  BAM/BAM2 container to SAM (header included); output matches `samtools view -h --no-PG`.
+  File inputs stream block-by-block; multi-block BAMZ v4+ containers decode all blocks in one
+  container-level pass; stdin is buffered in memory. ONTZ BAM containers need `--ref`.
+- BAMZ v4/v5/v6 multi-block standalone decode (`get-block`, `get-record`, `get-read`,
+  `get-region`, `get-range`): `--threads N` (0/default auto) caps the worker budget. Standalone
+  block decode skips the neural QUAL stream for primary blocks needed only for cross-block
+  MM6/dedup SEQ, runs the remaining QUAL blocks in parallel, and uses row-split NEON teams
+  (4 threads for 1-2 quality blocks, 2 threads for 3-4, one thread each for 5-8, phased for
+  9+) on fast cores. Targets needing QUAL from 9+ blocks fall back to one container-level
+  batched decode (SME when available) and slice the target. Multi-block `get-region` and
+  `get-range` prefetch the container once; single-block requests use the standalone path.
 - `bench` runs encode + decode in memory (single-thread and multi-thread), verifies the
   round-trip, and prints size, ratio, MB/s, peak RSS, and round-trip status. It writes no output
   files. Input may be a file or `-` (stdin) for ONTR, FASTQ, BAM/BAM2, VCF, POD5, BED, FAST5,
@@ -1115,6 +1129,13 @@ ontzip get-read container.ontz <uuid> out.bin
 ontzip get-region container.ontz chr1 100000 110000 out.bin
 ontzip get-block container.ontz 10 out.bin --index container.ontz.oidx
 ontzip bench-random container.ontz --index container.ontz.oidx --samples 20 --json
+
+# BAMZ multi-block standalone/random access with thread budget
+ontzip get-block container.ontz 3 out.bin --ref ref.fa --threads 12
+ontzip get-record container.ontz 7495 out.bin --index container.ontz.oidx --ref ref.fa --threads 12
+ontzip get-region container.ontz chr20 17164000 17570000 out.bin --index container.ontz.oidx --ref ref.fa --threads 12
+ontzip bam2sam container.ontz out.sam --ref ref.fa --threads 12
+ontzip index build container.ontz out.oidx --ref ref.fa --threads 12
 
 # PQT0 routing in root enc/dec (auto -> streaming table PQTZ)
 ontzip enc --codec auto happy_200k.pqt0 out.pqtz --json

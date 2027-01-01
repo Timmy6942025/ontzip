@@ -1,5 +1,7 @@
 # ONTZ Experiment Ledger
 
+Wave 10D build (2027-01-01, base `76e40d8` = Wave 10C on Wave 10A/10B; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; adds Wave 10D BAMZ v6/v5 multi-block standalone decode/random-access speedups (decoder-only; containers and decoded bytes identical). Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **304/304**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `bf2b6537…`); `make linux` ok. Timings below were measured on the pre-rebase Wave 10D build (same BAMZ code; the rebase added only Wave 10B/10C/version changes and the final build re-verified byte-identical small-slice outputs). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 10D.
+
 Post-1.0.0 build (v1.0.1 candidate — Wave 10C on Wave 10A/10B, 2027-01-01, base `c10f8fc`; Blood v0.0.28): `build/ontzip` 11,499,891 B sha256 `9fd9603044dd8634f07cb9e35f0933a1fa6bb8f4c2470693026d0301d405a837`, `build/ontzip-linux` 11,864,160 B sha256 `ea5a8072178e49dd6cc6739d3227f13ebc2a7183251ebd54384ebbe335d19c07`; adds Wave 10C parallel ONTC block compression, streaming VCF/BED range decode, verify decode-cache/lanes, on Wave 10A libontzip C ABI + Wave 10B `version`/v1.0.1 bump. Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **303/303**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `9fd96030…`); `make linux` ok. The v1.0.1 binary is gates-verified only: the full conformance matrix, red-team suites, and x86-64 Linux runtime verification have **not** been re-run on it yet (the v1.0.0 build `79bc926c…` / `4d847616…` documented below remains the last full-conformance-verified build).
 
 Current build (v1.0.0 final verification — Wave 9 H2g on `c420996`, 2026-12-31: Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28):
@@ -4836,3 +4838,67 @@ Hypotheses and mechanisms:
 Timings above were measured on the pre-rebase Wave 10C build (`2a4c93d8…`); after rebasing
 onto `c10f8fc` (Wave 10A/10B) the final build `9fd96030…` passes gates 303/303, selftest
 34/34, conformance 50/50 and reproduces byte-identical range outputs on all four cases.
+
+
+## Wave 10D — BAMZ multi-block standalone decode / random access experiments (2027-01-01)
+
+Hypothesis: standalone `get-block`/`get-record`/`get-region` on BAMZ v6/v5 multi-block
+containers is dominated by decoding the neural QUAL stream for every block in the dependency
+closure, even though most primary blocks are needed only for cross-block MM6/dedup SEQ and
+most targets need QUAL from only a few blocks. Mechanism: (1) compute the QUAL-block set from
+the global dedup plan, decode SEQ-only primaries without QUAL, (2) parallelize the remaining
+QUAL blocks across fast cores, (3) use persistent row-split NEON teams inside one quality
+block when the quality-block count is small (1-4), (4) use one container-level batched pass
+when 9+ blocks need QUAL or when all blocks are needed anyway (index build, bam2sam,
+multi-block region/range). Encoder and container format untouched.
+
+Setup: `demo_tumor.bam` BAMZ v6 `--ref` 12 blocks (raw 382,070,490 B `a1258890…`, container
+91,470,017 B `edb4dbbc…`, 14,990 records); dedup plan 764 entries (all QUAL, 488 rc); every
+target's MM6 closure requires all 12 blocks; QUAL-block counts `[12,3,2,1,3,4,10,3,3,4,1,12]`.
+Apple M4 Pro 8P+4E (12 logical); shared host load varied 2.7-25.6 (sibling jobs, Spotlight,
+mediaanalysisd), recorded per run. Blood v0.0.28; baseline binary `79bc926c…` built from
+`4b3cb84`; Wave 10D measured on the pre-rebase build with the same BAMZ code.
+
+Microbenchmarks (scratch C prototypes, NEON model_forward 111 features, D=476 (Dpad 480),
+H1=H2=640, nout=91): single-thread NEON 8.8-11.3 µs/base; SME batch C=1 16-53 µs (slower,
+rejected), C=2 13.7-32 µs, C=4 ~14.5 µs, C=8 18.3 µs (2.3 µs/sample), C=16 ~25 µs (1.6
+µs/sample); 12 independent NEON threads under load 46: wall 16.8 µs/base/block (aggregate
+551 GMAC/s); row-split NEON teams: NT=1 8.66 µs, NT=2 4.75 µs, NT=4 3.24 µs, NT=8 5.35 µs,
+NT=12 99 µs (rejected beyond 4).
+
+Results:
+- Tumor `get-block 3` (Q=1): pre-team 182.57 s (single-thread full target + 11 SEQ-only
+  primaries; user 185.40 s proves SEQ-only primaries cost ~2.9 s total, ~0.26 s each); final
+  row-split team of 4: **70.0 s** wall / 270.42 s user, SHA `1d7d59e7…` = raw block (2.61x).
+- Tumor `get-block 0`/`11` (Q=12): pre-heuristic team phases 8 single + 4×2 threads = 327.3 s
+  (block 11) and 498.3 s (block 0 under load 14-20); Q>=9 container fallback: **321.9 s** /
+  **320.2 s**, hashes `0095d7e4…`/`6a5476a7…` match. Full `dec` reference 313.3 s.
+- Tumor `get-record`: 0 **319.0 s** (`13694a91…`), 7495 **161.3 s** (`7cc03516…`, block 5 Q=4),
+  14989 **412.6 s** (`2f1ef09f…`), all byte-identical to raw BAM records.
+- Tumor `get-region` chr20:17164000-17570000: **431.3 s**, 2,609 records / 72,815,719 B
+  `75ca7014…`; narrow chr20:17360000-17361000: **379.7 s**, 108 records / 5,484,030 B
+  `8f415b1e…` (still 2 hit blocks because long reads from block 2 overlap the start).
+- Tumor `bam2sam`: **313.7 s**, 14,990 records, 502,303,306 B SAM `dc516cf2…` ==
+  `samtools view -h --no-PG`. `index build`: **304.2 s**, 112,881 B sidecar, 14,990 records,
+  12 blocks. Peak RSS 785-888 MB.
+- Baseline tumor `get-block` was not run to completion (old algorithm decodes all 12 blocks
+  with full QUAL sequentially; single full block measured 182.57 s → ~2,190 s ≈ 36.5 min
+  estimate for target 3).
+- Small 6-block slice (5,988,139 raw B, 138 records, 1,311,142 B `66e06d32…`): baseline vs new
+  back-to-back: `get-block 0` 6.06 → 2.55 s (2.38x, `af5cc9cb…`), `get-block 5` 4.65 → 1.77 s
+  (2.63x, `48dea9fc…`), `get-record 60` 6.04 → 2.31 s (2.61x, `c4c73f7a…`), `get-region`
+  33.40 → 7.46 s (4.48x, `9137ac08…`), `get-range` 33.46 → 7.67 s (4.36x, `0f70b9d3…`),
+  `bam2sam` 33.39 → 7.46 s (4.48x, `58b4b59f…` == samtools), `index build` 33.35 → 7.47 s
+  (4.46x, sidecar `e5967c85…` identical). Container bytes identical baseline vs new
+  (`66e06d32…`), confirming encoder untouched. Load 8.8-9.8 (new) vs 2.7-9.8 (baseline).
+- Rejected: SME C=1 batch (16-53 µs vs 8.8 NEON); row-split NT=8/12 (5.35/99 µs); applying
+  container fallback to all targets (would make Q=1 target 3 ~313 s instead of 70 s);
+  lowering small-payload team guard below 2 KiB (kept to avoid thread spawn on tiny fixtures).
+- Bug caught during bring-up: the new `skip_qual_all` flag initially reused the existing
+  `BlockDec.skip_qual` pointer field name; renamed to `skip_qual_all` before landing (tests
+  and tumor hashes verified after the fix). Also verified legacy v5 multi-block fixtures
+  (`legacy_v5_gdedup` 4 blocks, `legacy_v5_auxdup` 2 blocks) and v6 4-block cross-block dedup
+  fixture through get-block/get-record/get-region/bam2sam/recover.
+- Gates (final rebased build `bf2b6537…`): `blood check` ok; `blood lint` 0 findings (1
+  pre-existing advice); `blood test --timeout 120` **304/304**; `selftest` 34/34; legacy
+  conformance 50/50; `make linux` ok (`build/ontzip-linux` 11,903,328 B `2cfa8746…`).

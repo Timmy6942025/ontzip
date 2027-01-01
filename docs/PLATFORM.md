@@ -1,5 +1,7 @@
 # ONTZ Platform & Ecosystem Layer (Wave 2B/2C, integrated)
 
+Wave 10D build (2027-01-01, base `76e40d8` = Wave 10C on Wave 10A/10B; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; adds Wave 10D BAMZ v6/v5 multi-block standalone decode/random-access speedups (decoder-only; containers and decoded bytes identical). Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **304/304**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `bf2b6537…`); `make linux` ok. Timings below were measured on the pre-rebase Wave 10D build (same BAMZ code; the rebase added only Wave 10B/10C/version changes and the final build re-verified byte-identical small-slice outputs). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 10D.
+
 Post-1.0.0 build (v1.0.1 candidate — Wave 10C on Wave 10A/10B, 2027-01-01, base `c10f8fc`; Blood v0.0.28): `build/ontzip` 11,499,891 B sha256 `9fd9603044dd8634f07cb9e35f0933a1fa6bb8f4c2470693026d0301d405a837`, `build/ontzip-linux` 11,864,160 B sha256 `ea5a8072178e49dd6cc6739d3227f13ebc2a7183251ebd54384ebbe335d19c07`; adds Wave 10C parallel ONTC block compression, streaming VCF/BED range decode, verify decode-cache/lanes, on Wave 10A libontzip C ABI + Wave 10B `version`/v1.0.1 bump. Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **303/303**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `9fd96030…`); `make linux` ok. The v1.0.1 binary is gates-verified only: the full conformance matrix, red-team suites, and x86-64 Linux runtime verification have **not** been re-run on it yet (the v1.0.0 build `79bc926c…` / `4d847616…` documented below remains the last full-conformance-verified build).
 
 Current build (v1.0.0 final verification — Wave 9 H2g on `c420996`, 2026-12-31: Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28):
@@ -2294,3 +2296,69 @@ sha256 `ea5a8072…`; Blood v0.0.28; timings measured on pre-rebase `2a4c93d8…
   Host load 11–17 with sibling agents; wall times contended; instructions retired flat in
   create (-0.04%) while user CPU +9.9%/cycles +0.46% (frequency/E-core share). Details in
   Wave 10C sections of `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`, `docs/SPEC.md`.
+
+
+## 28. Wave 10D integration notes (BAMZ v6/v5 multi-block standalone decode / random access, 2027-01-01)
+
+Rebased onto `origin/main` `76e40d8` (Wave 10C on Wave 10A/10B) from `4b3cb84`; baseline for
+timing comparisons is the exact `79bc926c…` binary built from `4b3cb84`; Blood v0.0.28.
+Wave 10D is decoder-only: no encoder or container bytes changed.
+
+- **Dependency-aware standalone decode.** `bamz2_block_decode_global` now takes the explicit
+  global dedup plan and decodes the target + primary dependency closure in parallel. Primary
+  blocks needed only for cross-block MM6/dedup SEQ skip the neural QUAL stream
+  (`skip_qual_all`); their quality bytes are zeroed and never used. On `demo_tumor.bam` the
+  SEQ-only primaries cost ~0.26 s each, so standalone `get-block 3` dropped from 182.57 s
+  (single-thread full target + SEQ-only primaries) to **70.0 s** with the row-split NEON team
+  (2.61x; block SHA `1d7d59e7…` matches the raw BAM slice).
+- **Row-split NEON teams.** `qual_decode_one_team` runs the three quality-model GEMM layers
+  across 2 or 4 persistent threads with spin barriers (same dot-product order, byte-identical
+  logits). `bamz2_block_decode_global` schedules quality jobs on the fast-core count
+  (`hw.perflevel0.physicalcpu`, 8 on the test M4 Pro): 4 threads for 1-2 quality blocks, 2 for
+  3-4, one per block for 5-8, and phases (8 single-thread then row-split remainder) for 9+.
+  Small payloads (<2 KiB total compressed payload) stay single-threaded; non-NEON builds
+  (x86-64 Linux) use the existing scalar path.
+- **Container fallback for high-Q targets.** New `bamz2_block_qual_blocks` reports how many
+  blocks need QUAL for a target (target plus cross-block dedup primaries with the QUAL flag).
+  On the 12-block tumor container the counts are `[12,3,2,1,3,4,10,3,3,4,1,12]`. When a target
+  needs QUAL from 9+ blocks, `Reader.decode_bam2_block_best` performs one container-level
+  batched decode (SME two-worker policy on Apple silicon), verifies every block CRC32C/XXH64,
+  and slices the target. This is used by `get-block`, `get-record`/`get-read`, single-block
+  `get-region`, and single-block `get-range`; `get-region`/`get-range` spanning multiple blocks
+  prefetch the container once; `bam2sam` and `index build` use the same single-pass decode for
+  v4+ multi-block BAM2 containers. Legacy v2/v3 payloads still decode block-by-block.
+- **CLI/API surface.** Additive `--threads N` (0/default = auto) on `get-block`, `get-range`,
+  `get-record`, `get-read`, `get-region`, `bam2sam`, and `index build`; existing public Blood
+  APIs (`build_record_index*`, `bam_to_sam_file`) remain wrappers. `package.blood` adds the
+  `bamz2_block_qual_blocks` FFI symbol. New test "platform v2 bam2 multi-block threads options"
+  covers every new `--threads` option on a 4-block v6 fixture.
+- **Byte identity (tumor container `edb4dbbc…`, 91,470,017 B, 12 blocks, 14,990 records, raw
+  SHA `a1258890…`):** `get-block` 0/3/11 SHA `0095d7e4…`/`1d7d59e7…`/`6a5476a7…`; `get-record`
+  0/7495/14989 bytes 4611/5857/1930 SHA `13694a91…`/`7cc03516…`/`2f1ef09f…`; `get-region`
+  chr20:17164000-17570000 2,609 records 72,815,719 B SHA `75ca7014…`; narrow region
+  chr20:17360000-17361000 108 records 5,484,030 B SHA `8f415b1e…`; `bam2sam` 14,990 records
+  502,303,306 B SHA `dc516cf2…` equals `samtools view -h --no-PG`; index 112,881 B, 14,990
+  records, 12 blocks; full `dec` raw SHA `a1258890…`.
+- **Small 6-block slice (5,988,139 raw B, 138 records, container `66e06d32…`):** baseline vs
+  Wave 10D back-to-back: `get-block 0` 6.06 → 2.55 s (2.38x), `get-block 5` 4.65 → 1.77 s
+  (2.63x), `get-record 60` 6.04 → 2.31 s (2.61x), `get-region` (all 6 blocks) 33.40 → 7.46 s
+  (4.48x), `get-range` (full raw) 33.46 → 7.67 s (4.36x), `bam2sam` 33.39 → 7.46 s (4.48x),
+  `index build` 33.35 → 7.47 s (4.46x). Outputs identical: block/record/region/raw hashes and
+  SAM hash `58b4b59f…` (also equal to `samtools view -h --no-PG`), sidecar SHA `e5967c85…`
+  (1,564 B). Container bytes are byte-identical baseline vs new (`66e06d32…`), confirming the
+  encoder is untouched.
+- **Tumor timings** (Apple M4 Pro 8P+4E, shared host; wall seconds; load in parentheses):
+  `get-block 0` **321.9 s** (13.7-20.4), `get-block 11` **320.2 s** (15.9-15.5), `get-block 3`
+  **70.0 s** (7.4-6.7), `get-record 0` **319.0 s** (25.6), `get-record 7495` **161.3 s**
+  (11.6-14.6), `get-record 14989` **412.6 s** (9.7-25.7), `get-region` multi-block **431.3 s**
+  (9.2-15.8), `get-region` narrow two-block region **379.7 s** (16.2-14.4), `bam2sam`
+  **313.7 s** (25.1-14.5), `index build` **304.2 s** (6.0-6.5), full `dec` **313.3 s**.
+  Baseline tumor `get-block` was not run to completion (old algorithm decodes all 12 blocks
+  with full QUAL sequentially; measured single full block 182.57 s → ~2,190 s ≈ 36.5 min for
+  target 3). Peak RSS 785-888 MB for standalone/container paths, 847-855 MB for region/bam2sam.
+- **Gates (final rebased build `bf2b6537…`):** `blood check` ok; `blood lint` 0 findings (1
+  pre-existing `swappable_str_params` advice); `blood test --timeout 120` **304/304**;
+  `./build/ontzip selftest` **34/34**; `python3 tools/legacy_conformance.py --bin build/ontzip`
+  **50/50** (16 legacy, 34 current); `make linux` ok (`build/ontzip-linux` 11,903,328 B
+  `2cfa8746…`). Host load was 2.7-25.6 during measurements due to sibling jobs and Spotlight;
+  timings are single runs with load noted, not quiet-machine guarantees.
