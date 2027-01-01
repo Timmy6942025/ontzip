@@ -1,11 +1,12 @@
-# ONTZ v1.0.1 release notes (candidate verified on `main` `8e58609` — tag/release pending)
+# ONTZ v1.0.1 release notes (released 2027-01-01 — tag `v1.0.1` on the H2i-verified `main` `8e58609` tree)
 
-**Status:** v1.0.1 candidate, fully verified by the Wave 11+12 H2i pass on `main` `8e58609`
-(2027-01-01; the verification ran on build base `6d85ab1`, and the two H2i commits after it —
-`dba7c88` Linux workflow pin and `8e58609` docs/conformance/red-team/fixtures — leave the
-binaries byte-identical). The `v1.0.1` tag and GitHub release are created by the Captain after
-the owner's go-ahead; the `v1.0.0` tag remains at `4b3cb84` and its release artifacts are
-unchanged.
+**Status:** v1.0.1 released 2027-01-01 as tag `v1.0.1` and GitHub release, fully verified by
+the Wave 11+12 H2i pass on `main` `8e58609` (2027-01-01; the verification ran on build base
+`6d85ab1`, and the two H2i commits after it — `dba7c88` Linux workflow pin and `8e58609`
+docs/conformance/red-team/fixtures — leave the binaries byte-identical). The tag points at the
+docs-only release-status commit on top of `b87af1e`/`8e58609`, so the tagged tree carries
+these notes with the same H2i-verified binaries (`999bfd1d…` / `cc915742…`); the `v1.0.0` tag
+remains at `4b3cb84` and its release artifacts are unchanged.
 **Repository:** <https://github.com/Timmy6942025/ontzip>
 **License:** Apache-2.0 (Copyright 2026 Timmy Thomas)
 
@@ -20,7 +21,7 @@ the ONTC DNA-CM block codec, and VCF4 side-stream compression), verified end-to-
 Wave 11+12 H2i pass. See [CHANGELOG.md](../CHANGELOG.md) for the full history and
 [QUICKSTART.md](QUICKSTART.md) for copy-paste commands with expected outputs.
 
-## Release artifacts (v1.0.1 candidate at `main` `8e58609`)
+## Release artifacts (v1.0.1, `main` `8e58609` tree)
 
 | Artifact | Platform | Size | SHA-256 |
 |---|---|---:|---|
@@ -361,8 +362,7 @@ conformance, red-team and fixture refresh as `8e58609`; **no product code change
 
 ## Documentation
 
-Updated for the final v1.0.1 candidate build (H2i at `999bfd1d…` / `cc915742…`, main
-`8e58609`): [README](../README.md), [docs/README](README.md), [SPEC](SPEC.md),
+Updated for the final v1.0.1 build (H2i at `999bfd1d…` / `cc915742…`, main `8e58609`): [README](../README.md), [docs/README](README.md), [SPEC](SPEC.md),
 [BENCHMARKS](BENCHMARKS.md), [RESULTS](RESULTS.md), [PLATFORM](PLATFORM.md),
 [ARCHITECTURE](ARCHITECTURE.md), [COMPATIBILITY](COMPATIBILITY.md),
 [EXPERIMENTS](EXPERIMENTS.md), [USAGE](USAGE.md), [QUICKSTART](QUICKSTART.md),
