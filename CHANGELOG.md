@@ -6,7 +6,96 @@ All notable changes to ONTZ are recorded here. The project follows
 sections below summarize the Wave 1–9 development program (2026-12-25 → 2026-12-31) that
 produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
 H2g verification, and the post-1.0.0 v1.0.1 candidate changes (Wave 10A–10D), verified in
-Wave 10 H2h.
+Wave 10 H2h, plus the Wave 11D Python libontzip backend.
+
+## [Unreleased] — post-v1.0.1 (Wave 11D, 2027-01-01)
+
+Changes on top of the v1.0.1 candidate tree (`3ecd996`). No Blood source, CLI, or library
+code changed: `build/ontzip` (`bf2b6537…`) and `build/libontzip.dylib` (`e7b0b5b7…`) are
+byte-identical before and after.
+
+### Added
+
+- **Python in-process `libontzip` ctypes backend with CLI fallback (Wave 11D):**
+  `python/ontzip` now runs `encode`, `decode`, `verify`, and `info(json=True)` in-process
+  through the `libontzip` C ABI (ABI v1) when the shared library is discoverable, and falls
+  back to the existing CLI subprocess backend for CLI-only features. New modules:
+  `python/ontzip/_lib.py` (ctypes binding to the 15 exported symbols; library discovery
+  order `ONTZIP_LIB` -> `<repo>/build/libontzip.dylib|.so` -> next to the resolved `ontzip`
+  binary; load cache keyed by realpath/mtime/size; ABI status + last_error mapped to the
+  CLI's stderr wording), `python/ontzip/_report.py` (reconstructs the CLI `enc --json` /
+  `verify --json` reports and input format/codec detection from the container, input
+  header, and measured elapsed time; signal-sf `rc_bytes`/`eb_bytes`/`x0_bytes` breakdown
+  for SF01 and P5SG v1/v2, the latter via stdlib `compression.zstd`), and
+  `python/ontzip/_errors.py` (`OntzipError` plus `OntzipNotFoundError`,
+  `OntzipTimeoutError`, `OntzipLibraryError`, `OntzipUnsupportedError`).
+- **Backend selection without API breakage:** every module function and `Ontzip` accept a
+  keyword-only `backend="auto"|"lib"|"cli"` (default `"auto"`); `Ontzip(bin_path=None, *,
+  timeout=None, backend="auto")` exposes `bin_path` (`str | None`), `lib_path`
+  (`str | None`), `backend`, `timeout`; `find_library()` is exported. Under `"auto"` the
+  library serves `encode` (known codec, file paths, UTF-8, no `timeout`/`block_size`/
+  `extra_args`, `threads` 1..64 or default, not PQT0+auto, not signal-sf on POD5 without
+  zstd), `decode` to a file for all formats, `decode` to bytes for buffer-API-supported
+  containers (not BAM/BAM2/CRAM/POD5, not P5MD/P5FB/P5SG/SFMD payloads, not PQTZ table
+  containers or raw CRAM input), `verify`, and `info(json=True)`; everything else
+  (`index_build`,
+  `get_record`, `get_region`, `get_block`, `run`, `info(json=False)`, stdin/stdout `"-"`,
+  timeouts, `block_size`, `extra_args`, non-UTF-8 paths, unknown codecs) falls back to the
+  CLI. With `backend="lib"` those raise `OntzipUnsupportedError`, a missing library raises
+  `OntzipLibraryError`, and unknown codec / out-of-range threads raise `OntzipError` with
+  `returncode=2` and CLI stderr wording.
+- **CLI-identical results:** byte-identical containers across 21 encode cases (`fastq`,
+  `auto`, `signal`, `signal-scm2`, `vcf`, `bed`, `bam`, `bam2`, `cram`, `pod5`, `fast5`,
+  `slow5`, `fastq-nn`, `fastq-cons`, `store`, `delta`, `ref-fastq`, `signal-sf`,
+  `fast5-sf`, `slow5-sf`, gzip FASTQ), identical `EncodeResult` fields and report dicts
+  (minus `encode_ms`/`encode_mbps`), identical `VerifyResult` fields and verify JSON (minus
+  `elapsed_ms`), identical `info` dicts, and identical decoded bytes. Documented
+  differences: lib `verify` on a partial multi-block failure reports `raw_bytes=0` (auto
+  re-runs the CLI verify when a binary is available to match exactly), lib `stderr` has no
+  trailing newline and lib errors carry a `libontzip <fn> failed ...` message with
+  `command=(library_path, "ontzip_<fn>")`, and `timeout` is CLI-only.
+- **Tests:** `python/tests/test_lib_backend.py` (17 tests: 5 backend/discovery unit tests
+  that always run, 7 lib-backend tests, 5 lib-vs-CLI parity tests; lib/parity tests skip
+  cleanly when the library or binary is absent). Python suite: **46/46** with the library
+  built (16 existing subprocess + 13 ctypes + 17 new); without the library 21 run and 25
+  skip. The existing 29 tests are unchanged.
+- **Docs:** `docs/PYTHON_API.md` (backends, library discovery, dispatch rules, report
+  reconstruction, limitations, tests), `docs/C_LIBRARY.md` (package now uses the ABI,
+  Wave 11D verification note, follow-ups), `python/README.md`.
+
+### Verification (Wave 11D, 2027-01-01)
+
+- **Tree:** worktree on `3ecd996` (Wave 10 H2h, v1.0.1 candidate) + Wave 11D Python
+  changes only; Blood v0.0.28, macOS arm64 (Apple M4 Pro). Binaries unchanged before and
+  after: `build/ontzip` 11,533,043 B sha256
+  `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`;
+  `build/libontzip.dylib` 10,153,244 B
+  `e7b0b5b72fd4f870355b18eb5b62d853d79ba3b4f336ce16c597c97fee936fb5`;
+  `build/libontzip.a` 14,870,672 B
+  `7218adadcde2937d75be2ab978ffb052975193c2b3da8b6fdb9648de4eef89e4`; `make linux`
+  reproduces `build/ontzip-linux` 11,903,328 B
+  `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`.
+- **Gates:** `blood check` ok; `blood lint` 0 findings (1 pre-existing advice
+  `src/cram/cram.blood:113`); `blood test --timeout 120` **304/304** (116.9 s, with
+  `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam` hardlinked); `./build/ontzip
+  selftest` 34/34; `python3 tools/legacy_conformance.py --bin build/ontzip` **50/50** (16
+  legacy, 34 current); `make lib-test` ok (C smoke against the dylib and the static
+  archive, 15 exported symbols, 13 ctypes tests OK in 3.2 s); `make linux` ok.
+- **Python suite:** `python3 -m unittest discover -s python/tests` -> **46/46** in 8.6 s
+  with the library built (16 subprocess + 13 ctypes + 17 new lib/parity); with
+  `build/libontzip.dylib` moved aside -> 46 tests, **21 run, 25 skipped**, OK (1.1 s).
+- **Parity evidence:** `python/tests/test_lib_backend.py` compares lib and CLI output for
+  21 encode cases (container SHA-256 equality, `EncodeResult` fields, report dicts minus
+  `encode_ms`/`encode_mbps`, `VerifyResult` fields and verify JSON minus `elapsed_ms`,
+  `info` dicts, decoded file and bytes), corrupt/missing/garbage verify, partial
+  multi-block POD5 verify failure, auto fallbacks (`block_size`, `extra_args`, `timeout`,
+  `info(json=False)`, invalid threads), and module-level `backend=` keywords. Manual
+  probe of a 46 MB PQT0 -> PQTZ table container (corpora, not committed): auto encode
+  fell back to the CLI (codec `table`, 11 blocks), `lib.decode(out)` raised
+  `OntzipUnsupportedError`, `auto.decode(out)` matched `lib.decode(out, path)` byte for
+  byte, and `verify`/`info` raised the same `OntzipError` (`returncode=1`,
+  `ontzip: codec error: CodecError.BadMagic`) on all three backends.
+- **Disk:** workspace `du -sh` 6.0 GB (limit 23 GB); scratch corpora hardlinks removed.
 
 ## [Unreleased] — v1.0.1 candidate (2027-01-01)
 

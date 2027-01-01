@@ -357,8 +357,12 @@ errors, and byte-identical containers vs the CLI). Run it with:
 python3 python/tests/test_libontzip_ctypes.py -v
 ```
 
-The existing `python/ontzip` package still uses its subprocess backend; the
-ctypes path is available alongside it (see [PYTHON_API.md](PYTHON_API.md)).
+The `python/ontzip` package now uses this ABI as its default in-process
+backend (`backend="auto"`): `encode`, `decode`, `verify`, and `info(json=True)`
+call the library through `ctypes` (in `python/ontzip/_lib.py`), falling back
+to the CLI for CLI-only features and container types the buffer API rejects;
+see [PYTHON_API.md](PYTHON_API.md) for the dispatch rules, report
+reconstruction, and parity tests.
 
 ## Verification (Wave 10A; refreshed on the final Wave 10 H2h tree)
 
@@ -375,6 +379,20 @@ after `make lib`; root gates on the same tree are `blood check` ok, `blood
 lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 304/304,
 `selftest` 34/34, legacy conformance 50/50. Linux library build/runtime
 remains unverified (see below).
+
+Wave 11D (`python/ontzip` ctypes backend with CLI fallback) adds
+`python/tests/test_lib_backend.py` (17 tests) on the same binaries
+(`build/libontzip.dylib` `e7b0b5b7…`, `build/ontzip` `bf2b6537…`, both
+unchanged): the Python suite runs **46/46** (16 subprocess + 13 ctypes + 17
+lib-backend/parity, including byte-identical containers and matching
+verify/info reports vs the CLI across 21 encode cases), and the root gates are
+unchanged (`blood check` ok, `blood lint` 0 findings + 1 pre-existing advice,
+`blood test --timeout 120` 304/304, `selftest` 34/34, legacy conformance
+50/50, `make lib-test`, `make linux`). See [PYTHON_API.md](PYTHON_API.md) for
+the backend selection rules and documented limitations (CLI-only random
+access, `timeout`, `block_size`, `extra_args`, stdin/stdout, `info` text,
+decode-to-bytes containers BAM/BAM2/CRAM/POD5, and partial multi-block verify
+`raw_bytes`).
 
 Original Wave 10A run (macOS arm64, Apple M4 Pro, Blood v0.0.28, tree on
 Wave 10B `12df349` + Wave 10A; intermediate hashes):
@@ -468,12 +486,12 @@ Recorded for future library work (details in [BLOOD.md](BLOOD.md)):
 
 ## Follow-ups
 
-- Re-back `python/ontzip` on `libontzip` via ctypes (or a C extension) when
-  present, keeping the subprocess backend as fallback (the Wave 9D path).
 - Add a Linux library build (IR + `zig cc` or native CI) with the same smoke
   tests.
 - Optional opaque context/handle for a reusable thread pool and streaming
-  (Source/Sink) entry points; random-access (`index`/`get-*`) wrappers.
+  (Source/Sink) entry points; random-access (`index`/`get-*`) wrappers; and
+  ABI entry points for CLI-report fields and buffer-decodable BAM/POD5 so
+  more of the Python package's CLI-only calls can move in-process.
 - Sync `ONTZIP_VERSION_STRING` / `ontzip_version()` with `package.blood` on
   future version bumps (currently `1.0.1`, checked by the ctypes test against
   `package.blood`).
