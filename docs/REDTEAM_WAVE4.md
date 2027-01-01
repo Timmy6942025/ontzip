@@ -1460,9 +1460,10 @@ tests), `make linux` ok.
     `get-block`, `get-range`, `get-record`, `get-read`, `get-region`, `bam2sam`); the flags are
     accepted and documented in `docs/USAGE.md`.
 
-### 13.13 Wave 11A fixes for the four Wave 10 H2h observations (`3ecd996`, `86315f12…`, 2027-01-01)
+### 13.13 Wave 11A fixes for the four Wave 10 H2h observations (`4fa2cfa`, `86315f12…`, 2027-01-01)
 
-Base `origin/main` `3ecd996` (Wave 10 H2h final verification; on Wave 10A libontzip C ABI,
+Base `origin/main` `4fa2cfa` (Wave 11D Python libontzip ctypes backend with CLI fallback; on
+Wave 10 H2h `3ecd996` final verification; on Wave 10A libontzip C ABI,
 Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED
 range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access;
 Blood v0.0.28). Final binaries: `build/ontzip` **11,549,683 B** sha256
@@ -1473,7 +1474,7 @@ Blood v0.0.28). Final binaries: `build/ontzip` **11,549,683 B** sha256
 120` **306/306**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current;
 refreshed for `86315f12…`), `make lib`/`make lib-test` ok (15 exported symbols, 13 ctypes
 tests; `build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B
-`4affc7da…`), Python 29/29, `make linux` ok.
+`4affc7da…`), Python 46/46 (Wave 11D), `make linux` ok.
 
 - **What changed in Wave 11A (code).** Fixes the four pre-existing observations disclosed in
   §13.12 without changing container/codec output bytes for valid inputs:

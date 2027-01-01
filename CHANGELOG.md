@@ -102,7 +102,7 @@ byte-identical before and after.
 Wave 11A fixes the four pre-existing observations disclosed by Wave 10 H2h
 (`docs/REDTEAM_WAVE4.md` §13.12) on top of the v1.0.1 candidate. Container and codec output
 bytes are unchanged for valid inputs; the fixes reject malformed inputs earlier and bind
-sidecars to their container. `build/ontzip` **11,549,683 B** sha256
+sidecars to their container. Rebased onto Wave 11D (`4fa2cfa`); Python suite 46/46. `build/ontzip` **11,549,683 B** sha256
 `86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524`.
 
 ### Fixed
