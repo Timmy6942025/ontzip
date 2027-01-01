@@ -641,25 +641,30 @@ def main():
             f"{args.bin} dec out.ontz - | cmp - big.vcf",
             (re_["stdout"] + re_["stderr"]).decode("utf-8", "replace")[:300]))
 
-        # ---- 20. Wave 12A: --no-dna-cm opt-out documented; --help coverage
+        # ---- 20. Wave 13A: --no-dna-cm / --no-lzma documented in top-level --help
         vh2 = run(cli, ["--help"])
         help_top = (vh2["stdout"] + vh2["stderr"]).decode("utf-8", "replace")
         vc = run(cli, ["corpus"])
         help_corpus = (vc["stdout"] + vc["stderr"]).decode("utf-8", "replace")
-        in_top = "--no-dna-cm" in help_top
-        in_sub = "--no-dna-cm" in help_corpus
+        in_top_dna = "--no-dna-cm" in help_top
+        in_top_lzma = "--no-lzma" in help_top
+        in_sub_dna = "--no-dna-cm" in help_corpus
+        in_sub_lzma = "--no-lzma" in help_corpus
         try:
             usage_doc = open(os.path.join(common.ROOT, "docs", "USAGE.md")).read()
             plat_doc = open(os.path.join(common.ROOT, "docs", "PLATFORM.md")).read()
-            in_docs = ("--no-dna-cm" in usage_doc) and ("--no-dna-cm" in plat_doc)
+            in_docs = (("--no-dna-cm" in usage_doc) and ("--no-lzma" in usage_doc)
+                       and ("--no-dna-cm" in plat_doc) and ("--no-lzma" in plat_doc))
         except Exception:  # noqa: BLE001
             in_docs = False
+        help_ok = (in_top_dna and in_top_lzma and in_sub_dna and in_sub_lzma and in_docs)
         results.append(rec(
             "help_no_dna_cm", "cli_contract",
-            "ok" if (in_top and in_sub and in_docs) else "info",
-            f"top-level --help lists --no-dna-cm={in_top}; `corpus` usage lists it={in_sub}; "
-            f"docs/USAGE.md+docs/PLATFORM.md document it={in_docs} "
-            f"(observation: top-level --help omits --no-dna-cm and --no-lzma; not changed in this verification-only pass)",
+            "ok" if help_ok else "defect",
+            f"top-level --help lists --no-dna-cm={in_top_dna} --no-lzma={in_top_lzma}; "
+            f"`corpus` usage lists --no-dna-cm={in_sub_dna} --no-lzma={in_sub_lzma}; "
+            f"docs/USAGE.md+docs/PLATFORM.md document both={in_docs} "
+            f"(Wave 13A: top-level --help corpus create line now lists both flags)",
             f"{args.bin} --help; {args.bin} corpus",
             help_corpus[:400]))
 
@@ -703,17 +708,17 @@ def main():
                 f"{args.bin} corpus create dna.raw on.ontc --block-size 65536; same with --no-dna-cm",
                 ""))
 
-            # ---- 22. Pre-existing observation: corpus range offset+length u64 overflow trap
+            # ---- 22. Wave 13A: corpus range offset+length u64 overflow is a clean CLI error
             r_ov = run(cli, ["corpus", "range", arc_off, dna_p, "1", str((1 << 64) - 1), "-"],
                        timeout=30)
             vo, do = common.classify(r_ov)
             ov_txt = (r_ov["stderr"] + r_ov["stdout"]).decode("utf-8", "replace")
             results.append(rec(
                 "corpus_range_overflow", "robustness",
-                "info" if vo in ("trap", "crash") else "ok",
+                "ok" if vo == "clean_fail" else "defect",
                 f"corpus range offset=1 length=2^64-1 -> {vo}: {do[:160]} "
-                f"(pre-existing on bf2b6537/86315f12/2d1052a7/4afd26f9; not introduced by Wave 11/12; "
-                f"not fixed in verification-only pass; see docs/REDTEAM_WAVE4.md)",
+                f"(Wave 13A: offset+length overflow rejected with exit 2 before any trap; "
+                f"pre-existing trap on bf2b6537/86315f12/2d1052a7/4afd26f9)",
                 f"{args.bin} corpus range arc.ontc member 1 18446744073709551615 -",
                 ov_txt[:300]))
         except Exception as e:  # noqa: BLE001

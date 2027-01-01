@@ -329,6 +329,10 @@ test "cli version command and flags" {
         assert help.contains("get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
         assert help.contains("get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
         assert help.contains("bam2sam [in] [out] [--ref <ref.fa>] [--threads N]")
+        assert help.contains("corpus create <manifest.tsv|files...> <out.ontc> [--block-size N] [--level N] [--min-chunk N] [--max-chunk N] [--mask-bits N] [--codec-block-size N] [--threads N] [--no-lzma] [--no-dna-cm]")
+        assert help.contains("--no-dna-cm")
+        assert help.contains("--no-lzma")
+        assert help.contains("corpus range <archive.ontc> <member> <offset> <len> <out> [--threads N]")
         assert ontzip.io.run(["bogus-command"]) == 2
     }
 }

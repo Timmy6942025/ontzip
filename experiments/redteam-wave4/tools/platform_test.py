@@ -2933,6 +2933,50 @@ def probe_wave11_bam_range(cli, tmpdir, sink):
             counts["bad_clean_fail"] += 1
         archives[codec] = dict(path=arc_p, data=arc, info=info)
 
+    # Wave 13A: BAM header subset (chr2 only) against the two-contig ref: full extract and
+    # range must materialize all ref contigs in ref order (BAM2 ref_hash binds the full ref).
+    sub_bam_p = os.path.join(common.ROOT, "tests", "fixtures", "cram", "sample_chr2.bam")
+    sub_bam = common.read_file(sub_bam_p)
+    sblen = len(sub_bam)
+    spec_sub = os.path.join(wd, "spec_subset.tsv")
+    common.write_file(spec_sub, (f"{ref_p}\tref\tref.fa\t\t-\n"
+                                 f"{sub_bam_p}\tontz+recipe\tref.fa\tbam2\t-\n").encode())
+    arc_sub = os.path.join(wd, "bam_subset.ontc")
+    rs = cli.run(["corpus", "create", spec_sub, arc_sub, "--block-size", "16384",
+                  "--min-chunk", "512", "--max-chunk", "4096", "--codec-block-size", "1024",
+                  "--threads", "1"], timeout=120)
+    vs, ds = common.classify(rs)
+    if vs != "ok" or not os.path.exists(arc_sub):
+        serious.append(("subset_create", "wrong_roundtrip", ds))
+    else:
+        re_ = cli.run(["corpus", "extract", arc_sub, sub_bam_p, "-"], timeout=120)
+        ve, de = common.classify(re_)
+        if ve != "ok" or re_["stdout"] != sub_bam:
+            serious.append(("subset_extract", "silent_corruption", de or "extract mismatch"))
+        sub_ranges = [(0, 100), (100, 300), (sblen // 2, sblen // 2),
+                      (sblen - 10, sblen), (sblen - 10, sblen + 100), (sblen, sblen)]
+        for th in ("1", "2", "4"):
+            for k, (off, ln) in enumerate(sub_ranges):
+                out_p = os.path.join(wd, f"r_subset_{th}_{k}.bin")
+                if os.path.exists(out_p):
+                    os.remove(out_p)
+                rr = cli.run(["corpus", "range", arc_sub, sub_bam_p, str(off), str(ln),
+                              out_p, "--threads", th], timeout=120)
+                exp = sub_bam[off:min(off + ln, sblen)]
+                st = classify_cmd(f"range_subset_t{th}_{off}+{ln}", rr, out_p, exp)
+                if st == "ok":
+                    counts["accepted_valid"] += 1
+        counts["bad_requests"] += 1
+        rr = cli.run(["corpus", "range", arc_sub, sub_bam_p, "0", "10",
+                      os.path.join(wd, "sub_badopt.bin"), "--bogus"], timeout=30)
+        vv, dv = common.classify(rr)
+        if vv == "ok":
+            serious.append(("range_unknown_option", "unexpected_accept", "unknown option accepted"))
+        elif vv in ("trap", "crash", "timeout"):
+            serious.append(("range_unknown_option", vv, dv))
+        else:
+            counts["bad_clean_fail"] += 1
+
     # ONTZ BAM2 member without BGZF recipe must reject range cleanly
     spec_nr = os.path.join(wd, "spec_nr.tsv")
     common.write_file(spec_nr, f"{bam_p}\tontz\t-\tbam2\t-\n".encode())

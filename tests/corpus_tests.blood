@@ -2419,3 +2419,102 @@ test "corpus dna-cm block codec kat mask corruption and opt-out" {
         assert std.bytes.eq(read_file(out_off).view_of(), fa.view_of())
     }
 }
+
+test "corpus range cli rejects offset plus length overflow" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let src = std.path.join(t.path(), "tiny.txt")
+        assert write_file(src, std.bytes.of_str("hello world\n").view_of())
+        let arc = std.path.join(t.path(), "tiny.ontc")
+        let opts = ontzip.corpus.archive.default_opts()
+        let spec = Vec.new<ontzip.corpus.archive.SpecEntry>()
+        spec.push(ontzip.corpus.archive.SpecEntry {
+            path: src.clone(),
+            mode: "raw",
+            ref_name: "-",
+            codec: "",
+            member_name: "tiny.txt",
+            model: "",
+            sf_lr_x: 0,
+            sf_decay_x: 0,
+            sf_bias_mode: 0,
+            sf_ad_lr_w_x1e9: 0,
+            sf_ad_group_mode: -1,
+        })
+        let st = ontzip.corpus.archive.encode_spec(arc, spec, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 1
+        std.sys.Stdio.Capture.clear_stderr()
+        let rc = ontzip.corpus.cli.cmd_corpus(["range", arc.clone(), "tiny.txt", "1", "18446744073709551615", "-"])
+        let err = std.sys.Stdio.Capture.stderr_text() ?? { "" }
+        assert rc == 2
+        assert err.contains("range overflow")
+        std.sys.Stdio.Capture.clear_stdout()
+        let rc2 = ontzip.corpus.cli.cmd_corpus(["range", arc.clone(), "tiny.txt", "0", "18446744073709551615", "-"])
+        let out = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert rc2 == 0
+        assert out == "hello world\n"
+    }
+}
+
+test "corpus ontz bam2 multi-contig ref subset header and range threads" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let ref = read_file("tests/fixtures/cram/ref.fa")
+        let bam = read_file("tests/fixtures/cram/sample_chr2.bam")
+        assert ref.len() > 0 && bam.len() > 0
+        let ref_path = std.path.join(t.path(), "ref.fa")
+        let bam_path = std.path.join(t.path(), "sample_chr2.bam")
+        assert write_file(ref_path, ref.view_of())
+        assert write_file(bam_path, bam.view_of())
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 1024,
+            threads: 1,
+            use_lzma: true,
+            use_dna_cm: true,
+        }
+        let spec_path = std.path.join(t.path(), "spec.tsv")
+        let spec = "${ref_path}\tref\tref.fa\t\t-\n${bam_path}\tontz+recipe\tref.fa\tbam2\t-\n"
+        assert write_file(spec_path, std.bytes.of_str(spec).view_of())
+        let arc_path = std.path.join(t.path(), "sub.ontc")
+        let st = ontzip.corpus.archive.encode(arc_path, spec_path, opts) catch { _ => { assert false; return } }
+        assert st.n_members == 2 && st.n_refs == 1
+        let fd = std.sys.Fs.open(arc_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd)
+        let a = ontzip.corpus.archive.open_archive(fd) catch { _ => { assert false; return } }
+        let m = a.members[1]
+        assert m.ref_name == "ref.fa" && m.needed_contigs.len() == 1 && m.needed_contigs[0] == "chr2"
+        let full = std.path.join(t.path(), "full.bam")
+        ontzip.corpus.extract.extract_member(fd, a, 1, full, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(full).view_of(), bam.view_of())
+        let blen = bam.len()
+        let ranges = [
+            [0u64, 1u64],
+            [100u64, 600u64],
+            [blen / 2, blen / 2 + 1],
+            [blen / 2, blen / 2],
+            [blen - 10, blen],
+            [blen - 10, blen + 100],
+            [0u64, blen],
+            [blen, blen],
+        ]
+        for k in 0..ranges.len() {
+            let s0 = ranges[k][0]
+            let e0_in = ranges[k][1]
+            let e0 = if e0_in > blen { blen } else { e0_in }
+            for th in 1..=2 {
+                let p = std.path.join(t.path(), "r_${k}_${th}.bin")
+                ontzip.corpus.extract.extract_range_t(fd, a, 1, p, s0, e0_in, th) catch { _ => { assert false; return } }
+                let got = read_file(p)
+                assert got.len() == e0 - s0
+                assert std.bytes.eq(got.view_of(), bam.view_of()[s0..e0])
+            }
+        }
+    }
+}

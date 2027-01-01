@@ -6,7 +6,7 @@ fn usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  corpus info <archive.ontc>")
     std.sys.Stdio.eprintln("  corpus list <archive.ontc>")
     std.sys.Stdio.eprintln("  corpus extract <archive.ontc> <member> [out|-] [--threads N]")
-    std.sys.Stdio.eprintln("  corpus range <archive.ontc> <member> <offset> <len> <out>")
+    std.sys.Stdio.eprintln("  corpus range <archive.ontc> <member> <offset> <len> <out> [--threads N]")
     std.sys.Stdio.eprintln("  corpus ref <archive.ontc> <ref-name> <out> [--threads N]")
     std.sys.Stdio.eprintln("  corpus verify <archive.ontc> [--threads N]")
     std.sys.Stdio.eprintln("  corpus selftest")
@@ -198,15 +198,34 @@ fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Ta
         ontzip.corpus.extract.extract_member(fd, a, mi, out_path, mut_threads)?
         0
     } else if cmd == "range" {
-        if args.len() < 6 {
+        let pos = Vec.new<str>()
+        let mut_threads: u64 = 4
+        let i: u64 = 1
+        while i < args.len() {
+            let a = args[i]
+            if a == "--threads" && i + 1 < args.len() {
+                mut_threads = parse_u64(args[i + 1], 4)
+                i += 2
+            } else if a.starts_with("-") && a != "-" {
+                fail ontzip.io.UsageError { msg: "unknown option: ${a}" }
+            } else {
+                pos.push(a.clone())
+                i += 1
+            }
+        }
+        if pos.len() < 5 {
             usage()
             return 2
         }
-        let path = args[1]
-        let member_path = args[2]
-        let start = parse_u64_req(args[3], "offset")?
-        let len = parse_u64_req(args[4], "length")?
-        let out_path = args[5]
+        let path = pos[0]
+        let member_path = pos[1]
+        let start = parse_u64_req(pos[2], "offset")?
+        let len = parse_u64_req(pos[3], "length")?
+        let out_path = pos[4]
+        if len > std.u64.MAX - start {
+            fail ontzip.io.UsageError { msg: "range overflow: offset + length exceeds u64" }
+        }
+        let end = start + len
         let fd = std.sys.Fs.open(path, .Read)?
         defer std.sys.Fs.close_quiet(move fd)
         let a = ontzip.corpus.archive.open_archive(fd)?
@@ -217,7 +236,7 @@ fn run_corpus(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Ta
                 return 1
             },
         }
-        ontzip.corpus.extract.extract_range(fd, a, mi, out_path, start, start + len)?
+        ontzip.corpus.extract.extract_range_t(fd, a, mi, out_path, start, end, mut_threads)?
         0
     } else if cmd == "ref" {
         let pos = Vec.new<str>()

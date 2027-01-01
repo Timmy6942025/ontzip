@@ -8,6 +8,105 @@ produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the fin
 H2g verification, and the post-1.0.0 v1.0.1 update (Wave 10A–10D, Wave 11A–11D, Wave 12A–12B),
 fully verified by the Wave 11+12 H2i pass on `main` `8e58609`.
 
+## [Unreleased] — Wave 13A fixes for H2i observations (2027-01-01)
+
+Fixes the three observations from Wave 11+12 H2i on base `main` `b87af1e` (Wave 13C v1.0.1
+release notes/changelog on H2i-verified `8e58609`; product tree same as `8e58609` = Wave
+12A ONTC DNA-CM block codec on Wave 11B / Wave 12B `6066931` / Wave 11C `7c402ac` / Wave
+11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`; Blood v0.0.28). `build/ontzip` **11,666,019 B** sha256
+`e426ce814cfb318d52eb2e99bc10bbd2cd9a728a9b589c718da71a709dc97782`; `build/ontzip-linux`
+**12,051,488 B** static x86-64 ELF sha256
+`ddc42d69f30072822ba1d44fe69a5e875a2df92928ba33aed8bf470985cdc036`.
+
+### Fixed
+
+- **`corpus range` CLI offset+length u64 overflow (`src/corpus/cli.blood`).** The range
+  branch now parses positional arguments plus optional `--threads N` (default 4; unknown
+  options fail `UsageError`), rejects `len > std.u64.MAX - start` with
+  `ontzip.io.UsageError { msg: "range overflow: offset + length exceeds u64" }` before
+  computing `end = start + len`, and calls `extract_range_t(..., threads)`.
+  `corpus range <arc> <member> 1 18446744073709551615 -` exits 2 with
+  `corpus: range overflow: offset + length exceeds u64` (no trap, no output); offset `0`
+  with length `18446744073709551615` still succeeds (clamped at `raw_size`, returns the
+  member).
+- **Top-level `--help` (`src/io.blood`).** `print_usage` corpus create line now ends
+  `[--threads N] [--no-lzma] [--no-dna-cm]`; corpus range line now ends `[--threads N]`
+  (the `corpus` subcommand usage already listed both flags).
+- **BAM/BAM2 ONTC range reference efficiency (`src/corpus/extract.blood`).**
+  - Empty ranges and zero-raw EOF-block clamps (`raw_hi == raw_lo`) now validate the ONTZ
+    container (codec/entries/`total_raw`) and rebuild the BGZF slice without building the
+    in-memory reference; crafted container errors still fail cleanly.
+  - In-memory reference block decode (`append_ref_bases`) is parallelized in windows of up
+    to 4 blocks (`clamp(threads, 1, 4)`, `std.tasks.par_map(decode_block_payload)`) with
+    per-span bounds and v1 chunk CRC32C validation; `corpus range --threads N` (default 4)
+    controls it, `--threads 1` keeps the sequential low-memory path. `extract_range_t`
+    accepts `threads` (wrapper `extract_range` keeps default 4).
+  - BAM/BAM2 reference materialization (`build_bam_ref_memory` and `materialize_ref`) now
+    builds all reference contigs in reference order instead of the BAM-header subset
+    (`needed_contigs` matching remains for CRAM/other codecs). This fixes a latent BAM2
+    `ref_hash` mismatch when a BAM header names only a subset of reference contigs
+    (`tests/fixtures/cram/sample_chr2.bam`, @SQ chr2 only, against two-contig `ref.fa`);
+    full extract and range now match byte-exact.
+  - Per-contig FASTA block selection was evaluated and not landed: BAM2 block headers store
+    `ref_hash` over the full concatenated reference mixed with each contig length
+    (`src/bam/ref.blood` `ref_hash`; `src/ffi/bamz2.c` rejects `ref->hash != ref_hash`) and
+    `ref_map` indexes full reference contig order, so partial references would require
+    forging/remapping the hash binding and would break container-level decode for records
+    on other contigs; estimated gain was modest (~12% on demo b3).
+
+### Added
+
+- **Tests:** `tests/corpus_tests.blood` adds `corpus range cli rejects offset plus length
+  overflow` and `corpus ontz bam2 multi-contig ref subset header and range threads`;
+  `tests/platform_tests.blood` asserts the full `--help` corpus create/range lines and both
+  flags; new fixture `tests/fixtures/cram/sample_chr2.bam` (462 B sha256
+  `29dbcc6e…`, @SQ chr2 only).
+- **Red-team probes:** audit `help_no_dna_cm` now checks both flags in top-level `--help`,
+  `corpus` usage and USAGE/PLATFORM docs (status `ok` iff all; no longer `info`);
+  `corpus_range_overflow` status `ok` iff `clean_fail` (rc 2, no longer `info`); platform
+  `ontc_bam_range` adds the subset-header BAM2 archive (full extract + 18 valid ranges
+  across `--threads 1/2/4`) and an unknown-option bad request:
+  `archives=2 crafted=66 clean_fail=55 accepted_valid=49 bad_requests=20 bad_clean_fail=20`
+  (was `accepted_valid=31 bad_requests=19 bad_clean_fail=19`), 0 serious.
+- **Docs:** Wave 13A sections in `docs/REDTEAM_WAVE4.md` §13.15 and `docs/PLATFORM.md` §35;
+  `docs/USAGE.md` range/ref-materialization notes; `docs/conformance/legacy_fixtures.{json,md}`
+  refreshed for `e426ce81…`; Wave 13A does not edit `docs/RELEASE_NOTES_v1.0.1.md` (Wave 13C
+  `b87af1e` updated it for the H2i-verified build).
+
+### Changed / Verification (Wave 13A, 2027-01-01)
+
+- **BAM/BAM2 ONTC range measurements** on the 4-member `small.ontc` archive (122,688,585 B
+  sha256 `8fc6ec0375b1a7055b08013048dbd2628dbe03378bc0efb0fcf1a204473b0fab`, created on
+  baseline `999bfd1d…` with `--threads 12`; 4 members, 2 refs, 36,292 chunks, 37 blocks,
+  `blocks_comp` 122,595,504 B), `/usr/bin/time -l`, all outputs byte-exact vs original
+  `corpora/wave2/*.bam` slices: baseline `999bfd1d…` → Wave 13A `e426ce81…` default 4T:
+  demo empty 105.62 s / 804,896,768 B → **0.21 s** / 37,044,224 B; demo clamp 103.79 s /
+  804,896,768 B → **0.21 s** / 37,076,992 B; demo b3 194.30 s / 804,913,152 B → **76.10 s** /
+  1,934,835,712 B; normal b0 144.10 s / 517,750,784 B → **112.38 s** / 1,565,720,576 B.
+  `--threads 1` final build: empty 0.20 s / 37,060,608 B, clamp 0.20 s / 37,109,760 B, b3
+  202.72 s / 822,886,400 B (load 10.09→19.18), normal b0 93.11 s / 503,889,920 B (load
+  19.18→7.69); dev-build `--threads 1` at load 10.97→8.36: 168.57 s / 764,248,064 B (b3) and
+  148.16 s / 457,605,120 B (normal b0). Empty/clamp skip the reference build (~500x wall,
+  ~22x RSS); non-empty wall times remain dominated by the 4-thread BAM2 container decode and
+  varied with host load. Full table in `docs/PLATFORM.md` §35.
+- **Gates:** `blood check` ok; `blood lint` 0 findings (1 pre-existing advice at
+  `src/cram/cram.blood:113`); `blood test --timeout 120` **314/314**; `selftest` 34/34;
+  legacy conformance **50/50** (16 legacy, 34 current; refreshed for `e426ce81…`); Python
+  **46/46**; `make lib-test` 13/13 (`build/libontzip.dylib` 10,202,860 B `d540b3c6…`,
+  `build/libontzip.a` 14,992,040 B `6c2ec5b6…`, `include/libontzip.h` 12,370 B `b4d57643…`);
+  `make linux` ok.
+- **Red-team suites fresh on `e426ce81…`** (2027-01-01T08:30:57Z–08:39:06Z, 489.4 s;
+  `serious_total=0`): corrupt 16/16 codecs / **28,616 cases** (28,566 `clean_fail`, 50
+  `accepted_invalid` bam2), fuzz 21/21 targets / **1,856 cases** (1,280 file: 808
+  `accepted_invalid` / 472 `clean_fail`; 576 payload `clean_fail`), stream 22/22,
+  cross_version 47/47 (21 legacy), platform **38/38**, audit **46 probes** 45 ok / 1 info /
+  0 defects (only `auto_tiny_fastq` info; `help_no_dna_cm` ok; `corpus_range_overflow` ok
+  clean_fail rc=2); results refreshed under `experiments/redteam-wave4/results/`; see
+  `docs/REDTEAM_WAVE4.md` §13.15.
+- **Not re-run in Wave 13A:** full conformance matrix, the 16-member combined ONTC archive
+  create/verify/extract/range checks, and GitHub Actions x86-64 Linux runtime verification
+  (`make linux` built the static binary locally).
+
 ## [1.0.1] - 2027-01-01
 
 Post-1.0.0 update on top of the v1.0.0 tag (`4b3cb84`; the v1.0.0 tag and its release artifacts

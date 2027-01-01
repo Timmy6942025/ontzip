@@ -273,11 +273,11 @@
    "counts": {
     "crafted": 66,
     "clean_fail": 55,
-    "accepted_valid": 31,
-    "bad_requests": 19,
-    "bad_clean_fail": 19
+    "accepted_valid": 49,
+    "bad_requests": 20,
+    "bad_clean_fail": 20
    },
-   "detail": "archives=2 crafted=66 clean_fail=55 accepted_valid=31 bad_requests=19 bad_clean_fail=19",
+   "detail": "archives=2 crafted=66 clean_fail=55 accepted_valid=49 bad_requests=20 bad_clean_fail=20",
    "serious": []
   }
  ]
