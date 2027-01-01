@@ -9,6 +9,76 @@ H2g verification, and the post-1.0.0 v1.0.1 candidate changes (Wave 10A–10D), 
 Wave 10 H2h, plus the Wave 11D Python libontzip backend, the Wave 11C ONTC block-codec probe
 fix, Wave 12B VCF4 side-stream compression, and the Wave 12A ONTC DNA-CM block codec.
 
+## [Unreleased] — post-v1.0.1 final verification (Wave 11+12 H2i, 2027-01-01)
+
+Final verification pass on `main` `6d85ab1` (Wave 12A ONTC DNA-CM block codec on Wave 11B /
+Wave 12B `6066931` / Wave 11C `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`;
+Blood v0.0.28). **No product code changed** (`src/`, `lib/`, `include/`, `package.blood`,
+`Makefile` untouched); only docs, conformance/legacy fixtures, red-team harness probes/results,
+and the Linux workflow pin changed. `build/ontzip` **11,666,019 B** sha256
+`999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`; `build/ontzip-linux`
+**12,048,096 B** static x86-64 ELF sha256
+`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`.
+
+### Added
+
+- **Red-team probes (test harness only, `experiments/redteam-wave4/tools`):** `ontc_dna_cm`
+  (platform; DNA-CM roundtrip/range, `--no-dna-cm` opt-out, 131 crafted payload/header/
+  block-table mutations: `clean_fail=123 accepted_valid=8`, 0 serious); `vcf4_side_streams`
+  (platform; per-block method 2 and container-wide side table method 4 `FLAG_GLOBAL_SIDES`,
+  312 crafted side-stream/container mutations: `clean_fail=186 accepted_valid=126`, 0
+  serious); `ontc_bam_range` (platform; BAM2/BAM ONTC members via `ref` + `ontz+recipe`, valid
+  ranges byte-exact, 19 bad requests clean fail, 66 crafted archive mutations: `clean_fail=55
+  accepted_valid=31`, 0 serious); `help_no_dna_cm`, `dna_cm_opt_out`, `corpus_range_overflow`
+  (audit). Harness probe updates forced by Wave 12A codec ID 3: `ontc_cram_recipe` OOB
+  `block_codec` mutation `\x03` → `\x04`; `ontc_stream_range` `codec3` → `codec4` (invalid
+  codec 4). Details in `docs/REDTEAM_WAVE4.md` §13.14.
+- **Docs:** Wave 11+12 H2i final verification sections in `docs/PLATFORM.md` §34,
+  `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`, `docs/RESULTS.md`, `docs/REDTEAM_WAVE4.md`
+  §13.14; `docs/conformance/{results.json,leaderboard.md}` refreshed on `999bfd1d…`;
+  `docs/QUICKSTART.md` updated to the final build outputs.
+
+### Changed
+
+- **Combined 16-member ONTC archive on the final tree:** **1,583,848,593 B** sha256
+  `90715720e24c6bc036662fd60197c5bf6e7963d46b719add320da00a62ef4444` (16 members, 3 refs,
+  174,194 chunks, 212 blocks: 153 raw, 31 zstd, 0 LZMA, 28 DNA-CM; create 1,393.82 s real /
+  4,313.63 s user / 17.50 s sys, max RSS 4,540,497,920 B) vs Wave 12A archive 1,585,502,696 B
+  `19d4e285…` = −1,654,103 B (−0.1043%) and vs Wave 11B baseline 1,588,552,216 B `41e44ef4…`
+  = −4,703,623 B (−0.2961%); VCF4 member content −1,647,269 B (GIAB −1,957, SUP −971,485,
+  Tier1 −673,827). `corpus verify --threads 12`: **OK 16/16** (all 16 member SHA-256 values match `corpus info`), **2,362.71 s real / 5,452.64 s user / 14.91 s sys, max RSS 2,366,062,592 B** (06:07:41Z→06:47:04Z, load 15.62→26.92).
+- **VCF4 re-measured on the final build:** GIAB **20,599,877 B** (`de5edef1…`), Tier1
+  **9,795,367 B** (`acb72e39…`), SUP **19,668,485 B** (`787c06c9…`); decoded SHA-256 = source
+  for all three.
+- **`--no-dna-cm` opt-out:** `chr20.fna` archive 14,324,590 B sha256
+  `51045106b8e05fdfb36ebeeb949899fbd3296afcdf9aae08aeb2aa5ae488ddf3`, 8 LZMA blocks, 0
+  DNA-CM; verify OK; extract SHA-256 = source.
+- **Linux runtime pin:** `.github/workflows/linux-verify.yml` sha256 pin updated to
+  `cc915742…` (commit `dba7c88`) and the `linux-verify-20261230` release asset replaced;
+  GitHub Actions run **53097702144** passed (asset sha256 OK, static stripped x86-64 ELF,
+  selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips).
+- **`docs/RELEASE_NOTES_v1.0.1.md` remains the v1.0.1 candidate document at `3ecd996`**
+  (tag/release pending); post-candidate main changes are recorded in this CHANGELOG and
+  `docs/RESULTS.md`.
+
+### Verification (H2i, 2027-01-01)
+
+- Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params`
+  advice at `src/cram/cram.blood:113`); `blood test --timeout 120` **312/312**; `selftest`
+  34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `999bfd1d…`);
+  Python **46/46**; `make lib-test` 13/13 (`build/libontzip.dylib` 10,202,860 B `d540b3c6…`,
+  `build/libontzip.a` 14,992,040 B `6c2ec5b6…`); `make linux` ok.
+- Full conformance matrix fresh on `999bfd1d…`: Full conformance matrix fresh on `999bfd1d…` (5 balanced queues, `tools/conformance.py --wave2 --timeout 21600`; window 2027-01-01T05:44:21Z–07:36:30Z, merged 07:36:57Z): **70 experiments / 135 entries / 25 corpora**, 0 failures, 0 probe failures, 0 skipped (explicit `--experiment` selection of the 70 runnable experiments; the 31 non-runnable discovery entries H2h listed as skipped are not part of this run), **2,011/2,011** edge-case checks, **72/72** extra checks, every entry `build_sha256=999bfd1d…`; all 129 H2h entries present with identical decoded SHA-256 and only the 9 VCF4 size changes (3 experiments × GIAB/SUP/Tier1) plus 6 added `integrated-cli-bam2-1t`/`integrated-cli-bam2-ref-1t` entries (3 bam corpora each; +102 edge checks, +6 extra checks); see `docs/conformance/README.md` and `docs/conformance/results.json`.
+- Red-team suites fresh on `999bfd1d…` (2027-01-01T06:10:13Z–06:26:18Z, 965 s):
+  `serious_total=0` — corrupt 16/28,616, fuzz 21/1,856, stream 22/22, cross_version 47/47,
+  platform 38/38 (35 + 3 new), audit 46 probes 43 ok / 3 info / 0 defects (43 + 3 new).
+- Observations (not fixed in this verification-only pass): pre-existing `corpus range` CLI
+  offset+length u64 overflow trap (`src/corpus/cli.blood:220`; reproduced on Wave 10 H2h,
+  Wave 11A, Wave 11B, Wave 12B; recorded as audit `info`); top-level `--help` omits
+  `--no-dna-cm` and `--no-lzma` (both listed in `corpus` usage and documented in
+  docs/USAGE.md + docs/PLATFORM.md; recorded as audit `info`). See `docs/REDTEAM_WAVE4.md`
+  §13.14.
+
 ## [Unreleased] — post-v1.0.1 (Wave 12A, 2027-01-01)
 
 Changes on top of Wave 11C (`7c402ac`, on Wave 11A/11D `8e2f4d8`), rebased onto Wave 12B

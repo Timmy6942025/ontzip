@@ -1,9 +1,9 @@
 {
- "generated_at": "2027-01-01T03:42:48Z",
+ "generated_at": "2027-01-01T06:25:17Z",
  "bin": "build/ontzip",
  "build": {
-  "sha256": "86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524",
-  "size": 11549683
+  "sha256": "999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5",
+  "size": 11666019
  },
  "quick": false,
  "suites": [
@@ -47,20 +47,20 @@
    "suite": "platform",
    "rc": 0,
    "counts": {
-    "ok": 35
+    "ok": 38
    },
    "serious": 0,
-   "total": 35
+   "total": 38
   },
   {
    "suite": "audit",
    "rc": 0,
    "counts": {
-    "ok": 42,
-    "info": 1
+    "ok": 43,
+    "info": 3
    },
    "serious": 0,
-   "total": 43
+   "total": 46
   }
  ],
  "serious_total": 0

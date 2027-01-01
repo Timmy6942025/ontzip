@@ -2,10 +2,10 @@
  "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 35
+   "ok": 38
   },
   "serious": 0,
-  "total": 35
+  "total": 38
  },
  "results": [
   {
@@ -164,7 +164,7 @@
     "oob": 74,
     "oob_clean_fail": 74
    },
-   "detail": "archive=2980B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
+   "detail": "archive=2979B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
    "serious": []
   },
   {
@@ -184,8 +184,8 @@
    "feature": "ontc_stream_range",
    "status": "pass",
    "counts": {
-    "blocks": 7,
-    "chunks": 19,
+    "blocks": 8,
+    "chunks": 18,
     "range_ok": 20,
     "bad_request": 3,
     "bad_request_clean_fail": 3,
@@ -193,7 +193,7 @@
     "clean_fail": 79,
     "accepted_valid": 10
    },
-   "detail": "blocks=7 chunks=19 ranges=20 crafted=89 clean_fail=79 accepted_valid=10",
+   "detail": "blocks=8 chunks=18 ranges=20 crafted=89 clean_fail=79 accepted_valid=10",
    "serious": []
   },
   {
@@ -216,6 +216,68 @@
     "flip_ok": 1
    },
    "detail": "blocks=3 records=11 bad=12 sidecar=17 trunc=8 flips=14",
+   "serious": []
+  },
+  {
+   "feature": "ontc_dna_cm",
+   "status": "pass",
+   "counts": {
+    "blocks": 3,
+    "dna_cm_blocks": 3,
+    "raw_blocks": 0,
+    "zstd_blocks": 0,
+    "lzma_blocks": 0,
+    "range_ok": 7,
+    "opt_out_blocks": 3,
+    "opt_out_dna_cm": 0,
+    "opt_out_zstd": 3,
+    "opt_out_lzma": 0,
+    "opt_out_raw": 0,
+    "dna_cm_bytes": 49669,
+    "opt_out_bytes": 50008,
+    "crafted": 131,
+    "clean_fail": 123,
+    "accepted_valid": 8,
+    "cmd_ok": 24,
+    "cmd_clean_fail": 369
+   },
+   "detail": "blocks=3 dna_cm=3 hist={'dna_cm': 3} opt_out_blocks=3 opt_out_dna_cm=0 dna_cm_bytes=49669 opt_out_bytes=50008 crafted=131 clean_fail=123 accepted_valid=8",
+   "serious": []
+  },
+  {
+   "feature": "vcf4_side_streams",
+   "status": "pass",
+   "counts": {
+    "per_blocks": 1,
+    "block_method2": 2,
+    "crafted": 312,
+    "clean_fail": 186,
+    "accepted_valid": 126,
+    "cmd_ok": 183,
+    "cmd_clean_fail": 1065,
+    "per_method2_raw": 64000,
+    "per_method2_comp": 914,
+    "glob_blocks": 3,
+    "gside_method2": 2,
+    "side_method4": 12,
+    "global_blocks": 3,
+    "gside_method2_raw": 89600,
+    "gside_method2_comp": 1202
+   },
+   "detail": "per_blocks=1 glob_blocks=3 block_method2=2 gside_method2=2 side_method4=12 crafted=312 clean_fail=186 accepted_valid=126",
+   "serious": []
+  },
+  {
+   "feature": "ontc_bam_range",
+   "status": "pass",
+   "counts": {
+    "crafted": 66,
+    "clean_fail": 55,
+    "accepted_valid": 31,
+    "bad_requests": 19,
+    "bad_clean_fail": 19
+   },
+   "detail": "archives=2 crafted=66 clean_fail=55 accepted_valid=31 bad_requests=19 bad_clean_fail=19",
    "serious": []
   }
  ]

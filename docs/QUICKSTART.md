@@ -1,23 +1,28 @@
 # ONTZ quickstart
 
-This walkthrough was run end-to-end on the **final v1.0.1 candidate build** (Wave 10 H2h on
-`5b95cba` = Wave 10D on Wave 10C on Wave 10A/10B, 2027-01-01): `build/ontzip` **11,533,043 B**,
-SHA-256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432` (Apple M4 Pro, macOS
-arm64, Blood v0.0.28). Every command below was executed on that binary and every size and
-SHA-256 value matched the captured outputs (first captured on the Wave 8 H2f build `fd59bc10…`
-and re-verified on the v1.0.0 build `79bc926c…`; the Wave 10 H2h conformance matrix confirmed
-all 129 H2g entries byte-identical on the final build). Paths use `/tmp/ontz-qs` for scratch
+This walkthrough was run end-to-end on the **Wave 11+12 H2i final verification build** on
+`main` `6d85ab1` (Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B `6066931` / Wave 11C
+`7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`, 2027-01-01): `build/ontzip`
+**11,666,019 B**, SHA-256 `999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`
+(Apple M4 Pro, macOS arm64, Blood v0.0.28). Every command below was executed on that binary
+and every size and SHA-256 value matched the captured outputs (first captured on the Wave 8
+H2f build `fd59bc10…`, re-verified on the v1.0.0 build `79bc926c…`, the v1.0.1 candidate Wave
+10 H2h `bf2b6537…`, and the final H2i build `999bfd1d…`). Paths use `/tmp/ontz-qs` for scratch
 containers.
 
 The same build is also cross-compiled to a static x86-64 Linux binary:
-`build/ontzip-linux` **11,903,328 B**, SHA-256
-`2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef` (`make linux`), runtime
-verified on GitHub Actions run 53068715636. Sizes and SHA-256 values are deterministic;
+`build/ontzip-linux` **12,048,096 B**, SHA-256
+`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e` (`make linux`), runtime
+verified on GitHub Actions run 53097702144. Sizes and SHA-256 values are deterministic;
 timings (`elapsed_ms`, MB/s) vary with host load and are shown as captured.
 
 The v1.0.0 release binaries remain `79bc926c…` / `4d847616…`; the v1.0.1 tag and GitHub release
 have not been created yet (candidate pending tag/release; see
-[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
+[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)). `main` carries post-candidate changes
+after the v1.0.1 candidate commit `3ecd996` (Wave 11A/11B/11C/11D and Wave 12A/12B); they are
+verified in the Wave 11+12 H2i pass (`999bfd1d…`) and summarized in
+[CHANGELOG.md](../CHANGELOG.md) and [RESULTS.md](RESULTS.md) (the v1.0.1 release notes remain
+the candidate document).
 
 ## 1. Build and identify the binary
 
@@ -31,7 +36,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cd ontzip
 blood build -o build/ontzip
 shasum -a 256 build/ontzip
-# bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432  build/ontzip  (v1.0.1 candidate; v1.0.0 was 79bc926c…)
+# 999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5  build/ontzip  (final Wave 11+12 H2i build; v1.0.0 was 79bc926c…)
 ./build/ontzip --version
 # ontzip 1.0.1
 # container: ontz-v1 (version 1)
@@ -64,7 +69,6 @@ with:
 ./build/ontzip --version
 ./build/ontzip --help
 ./build/ontzip codecs        # container: ontz-v1 (version 1); per-codec format_version/status/magics
-./build/ontzip info <file>   # container/format/codec details for a file
 ./build/ontzip selftest      # selftest: 34/34 passed
 ```
 
@@ -114,6 +118,17 @@ shasum -a 256 /tmp/ontz-qs/signal.ontz
 # verify: /tmp/ontz-qs/signal.ontz
 # blocks: 2 ok: 2 failed: 0 raw_bytes: 138208120
 # ok: true elapsed_ms: 483
+
+./build/ontzip info /tmp/ontz-qs/signal.ontz
+# file: /tmp/ontz-qs/signal.ontz
+# size: 56092001 bytes
+# format: ONTZ v1
+# codec: signal (1)
+# blocks: 2
+# raw_bytes: 138208120
+# ratio: 2.464x (raw/container)
+# format: ontr (payload SCM3, container codec signal 1)
+# footer: valid
 
 ./build/ontzip dec --threads 4 /tmp/ontz-qs/signal.ontz - | shasum -a 256
 # b647f6ca126712cd5409a76a57a4056ae7f3b7298beb2543eb33bb9e531c0a6d  -
@@ -217,9 +232,9 @@ shasum -a 256 /tmp/ontz-qs/sample.bam2.ontz
 ```sh
 ./build/ontzip enc --codec vcf --threads 4 \
   corpora/wave2/giab_hg001_happy.vcf.gz /tmp/ontz-qs/happy.ontz
-# bytes: 1160380574 -> 20601834 (56.324x) blocks: 35
+# bytes: 1160380574 -> 20599877 (56.329x) blocks: 35
 shasum -a 256 /tmp/ontz-qs/happy.ontz
-# 14c8d14bbce58f72067fb3ec4c9d4b042fad4e618015714ee14e89107c3c121a
+# 47738bb6ca1b64f31d3e79298ee87b1379f5ecb364066afb64d90814936435b7
 
 ./build/ontzip verify /tmp/ontz-qs/happy.ontz
 # blocks: 35 ok: 35 failed: 0 raw_bytes: 1160380574
@@ -292,7 +307,7 @@ SV-VCF4 routing). Manifest modes `best`, `bam-fastq` (BFQ1), `ontz+recipe`, `gzi
 
 ## 4. Index and random access
 
-Build a `.oidx` v2 sidecar next to a container (or at an explicit path) and use it for
+Build a `.oidx` v3 sidecar next to a container (or at an explicit path) and use it for
 record/region access. `get-record` and `get-region` require the sidecar; without one the CLI
 returns a clean error (`record index not found: <path>.oidx (build it with: ontzip index
 build <container>)`, exit 1).
@@ -300,18 +315,18 @@ build <container>)`, exit 1).
 ```sh
 ./build/ontzip index build /tmp/ontz-qs/tumor.ontz --ref corpora/wave2/chr20.fna
 # index build: /tmp/ontz-qs/tumor.ontz -> /tmp/ontz-qs/tumor.ontz.oidx
-# version: 2 format: bam dir_mode: full flags: 14 blocks: 12 records: 14990 read_ids: 0
+# version: 3 format: bam dir_mode: full flags: 14 blocks: 12 records: 14990 read_ids: 0
 # chroms: 1 region_records: 14990 checkpoints: 0
 # dir: raw=36997 comp=34546 region: raw=100422 comp=77584
-# sidecar_bytes: 112877 build_ms: 1961
+# sidecar_bytes: 112909 build_ms: 2745
 shasum -a 256 /tmp/ontz-qs/tumor.ontz.oidx
-# d16d0632f57cf9b3a86cef41f6e2576c0baa9c4c5d40100cafb6ffe95cfe41c7
+# 4c54aa13bc507229a732d9249c09d266ba50301ed884362da1896e505814fd07
 
 ./build/ontzip index show /tmp/ontz-qs/tumor.ontz.oidx
-# version: 2 format: bam dir_mode: full flags: 14
+# version: 3 format: bam dir_mode: full flags: 14
 # container_size: 109754801 blocks: 12 records: 14990 block_size: 33554432 read_ids: 0 chroms: 1 checkpoints: 0
 # dir_raw_bytes: 36997 region_raw_bytes: 100422
-# (per-block directory rows follow)
+# (per-block directory rows follow: block=0 raw_len=33586108 records=1534 first_record=0 ...)
 
 ./build/ontzip get-record /tmp/ontz-qs/tumor.ontz 0 /tmp/ontz-qs/rec0.bam --ref corpora/wave2/chr20.fna
 # get-record: ordinal=0 bytes=4611 decode_ms=170
@@ -329,12 +344,12 @@ Signal containers use a read index instead of a BAM record directory:
 ```sh
 ./build/ontzip index build /tmp/ontz-qs/signal.ontz /tmp/ontz-qs/signal.oidx
 # index build: /tmp/ontz-qs/signal.ontz -> /tmp/ontz-qs/signal.oidx
-# version: 2 format: ontr dir_mode: full flags: 1 blocks: 2 records: 242 read_ids: 242
+# version: 3 format: ontr dir_mode: full flags: 1 blocks: 2 records: 242 read_ids: 242
 # chroms: 0 region_records: 0 checkpoints: 0
 # dir: raw=718 comp=718 region: raw=0 comp=0
-# sidecar_bytes: 6706 build_ms: 435
+# sidecar_bytes: 6738 build_ms: 886
 shasum -a 256 /tmp/ontz-qs/signal.oidx
-# 51d0ab862a395fc27dab9150bbfd1666791efce3f26617c1c274280ab9387a04
+# aa50a5dea96036e791d7574a423f741358082d1e75345c4bbd8dc1eeffeda7b4
 
 ./build/ontzip get-record /tmp/ontz-qs/signal.ontz 0 /tmp/ontz-qs/read0.ontr --index /tmp/ontz-qs/signal.oidx
 # get-record: ordinal=0 bytes=251400 decode_ms=208
@@ -378,9 +393,9 @@ and in [PLATFORM.md](PLATFORM.md) §4. Summary of the release build:
 | Raw signal POD5 | `pod5` (native POD5, SCM3): 511,722,541 B on `plasmid_556.pod5`; 230,175,242 B on `chrom_acc_576.pod5` | `signal-sf --model` (SF v3): 498,773,529 B on `plasmid_556.pod5` (-9.97% vs VBZ), 226,750,552 B on `chrom_acc_576.pod5`; `pod5 --block-size 64M` SCM3: 229,329,414 B on chrom |
 | FASTQ | `fastq` (FQZ1 at 8M): 87,700,166 B on `gm24631_271`; FQZ4 v2 at 64M: 85,626,905 B | `fastq-nn` (FQZ10): 76,417,107 B on `gm24631_271` (-10.18% vs SPRING, -22.70% vs zstd `-19`); 155,009,073 B zymo; 270,169,721 B 16S (slow, whole-file, UUID-headered 4-line input) |
 | BAM | `bam --ref` (BAMZ v1 rANS): 109,754,801 B on `demo_tumor.bam`; 222 MB/s 1T / 570 MB/s 4T decode | `bam2 --ref` (BAMZ v6): 91,470,017 B (-17.01% vs CRAM v3.1); normal 41,563,780 B; demo 30,126,526 B (slow) |
-| VCF | `vcf` (VCF4): 20,601,834 B on GIAB happy (-79.86% vs BGZF); Tier 1 10,469,194 B; SUP 20,639,970 B | VCF4 is already the smallest VCF format in ONTZ |
+| VCF | `vcf` (VCF4): 20,599,877 B on GIAB happy (-79.86% vs BGZF); Tier 1 9,795,367 B; SUP 19,668,485 B | VCF4 is already the smallest VCF format in ONTZ |
 | BED | `bed` (BEDZ v2): GIAB BED 10,745,826 B (-66.09% vs zstd `-19`); pileup 7,134,583 B | BEDZ v2 is the archive format |
-| Many files | `corpus create` manifest mode `best` (ONTC v2, dedup + recipes) | `best` with CRAM recipe `CRR1` / joint FASTQ+BAM recipe `BFQ1`: 16-member archive 1,588,552,216 B; joint FASTQ+BAM archive 105,824,256 B |
+| Many files | `corpus create` manifest mode `best` (ONTC v2, dedup + recipes) | `best` with DNA-CM / CRAM recipe `CRR1` / joint FASTQ+BAM recipe `BFQ1`: 16-member archive **1,583,848,593 B** (`90715720…`; 153 raw, 31 zstd, 0 LZMA, 28 DNA-CM); joint FASTQ+BAM archive 105,824,256 B |
 
 `signal-sf`, `fastq-nn`, `cram`, and ONTC recipes are explicit-only: neither `auto` nor
 `--profile` selects them. `--profile fast|balanced|max|archive` selects the per-format plan
@@ -407,7 +422,7 @@ meta = ontzip.info("reads.fastq.ontz")       # ontzip.info.v1 dict
 `ONTZIP_BIN`, then `ontzip` on `PATH`, then `build/ontzip`. Run the package tests with:
 
 ```sh
-python3 -m unittest discover -s python/tests -v   # 29 tests (16 API + 13 ctypes), ~1.6 s with build/ontzip + build/libontzip.dylib
+python3 -m unittest discover -s python/tests -v   # 46 tests (16 API + 13 ctypes + 17 lib-backend/parity), ~7.6 s with build/ontzip + build/libontzip.dylib
 ```
 
 Full reference, exit codes, streaming/memory behaviour, and limitations:

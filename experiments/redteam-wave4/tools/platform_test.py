@@ -1105,7 +1105,7 @@ def probe_ontc_cram_recipe(cli, tmpdir, sink):
             if layout["nb"] > 0:
                 meta_u32("block_rawlen", layout["bt_off"] + 12, 0xFFFFFFFF)
                 meta_u32("block_complen", layout["bt_off"] + 8, 0xFFFFFFFF)
-                meta_bytes("block_codec", layout["bt_off"] + 16, b"\x03")
+                meta_bytes("block_codec", layout["bt_off"] + 16, b"\x04")
             m0 = lm[0]
             m0_plen, = struct.unpack_from("<H", meta["mraw"], m0["path_len_pos"])
             meta_u64("content_size", m0["path_len_pos"] + 2 + m0_plen + 4 + 8, 0)
@@ -1620,7 +1620,7 @@ def probe_wave10_ontc_range(cli, tmpdir, sink):
                 ("complenhuge", 8, "<I", 0xFFFFFFFF),
                 ("rawlen0", 12, "<I", 0),
                 ("rawlenhuge", 12, "<I", 0xFFFFFFFF),
-                ("codec3", 16, "<B", 3),
+                ("codec4", 16, "<B", 4),
                 ("rawcrc", 20, "<I", 0xDEADBEEF),
             ):
                 if layout["nb"] > 0:
@@ -2018,6 +2018,1109 @@ def probe_wave10_bamz_ra(cli, tmpdir, sink):
                 detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
 
 
+def _ontc_block_entries(mraw, layout):
+    """Return ONTC v2 block-table entries with file offsets and field offsets."""
+    import struct
+    out = []
+    for bi in range(layout["nb"]):
+        base = layout["bt_off"] + bi * 24
+        off, cl, rl, codec = struct.unpack_from("<QIIB", mraw, base)
+        crc = struct.unpack_from("<I", mraw, base + 20)[0]
+        out.append(dict(off=off, comp_len=cl, raw_len=rl, codec=codec, raw_crc=crc, base=base))
+    return out
+
+
+def _ontc_patch_block_entry(mraw, layout, bi, off=None, comp_len=None, raw_len=None,
+                            codec=None, raw_crc=None):
+    import struct
+    m = bytearray(mraw)
+    base = layout["bt_off"] + bi * 24
+    if off is not None:
+        struct.pack_into("<Q", m, base, off)
+    if comp_len is not None:
+        struct.pack_into("<I", m, base + 8, comp_len)
+    if raw_len is not None:
+        struct.pack_into("<I", m, base + 12, raw_len)
+    if codec is not None:
+        m[base + 16] = codec
+    if raw_crc is not None:
+        struct.pack_into("<I", m, base + 20, raw_crc)
+    return bytes(m)
+
+
+def _ontc_codec_hist(entries):
+    names = {0: "raw", 1: "zstd", 2: "lzma", 3: "dna_cm"}
+    h = {}
+    for e in entries:
+        k = names.get(e["codec"], f"codec{e['codec']}")
+        h[k] = h.get(k, 0) + 1
+    return h
+
+
+def probe_wave12_ontc_dna_cm(cli, tmpdir, sink):
+    """Wave 12A ONTC DNA-CM block codec: roundtrip/range, payload/metadata corruption, --no-dna-cm."""
+    import random
+    import struct
+    name = "ontc_dna_cm"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "ontcdna")
+    os.makedirs(wd, exist_ok=True)
+    rng = random.Random(42)
+    dna = bytes(rng.choice(b"ACGT") for _ in range(196608))
+    raw_p = os.path.join(wd, "dna.raw")
+    common.write_file(raw_p, dna)
+    arc_p = os.path.join(wd, "dna.ontc")
+    r = cli.run(["corpus", "create", raw_p, arc_p, "--block-size", "65536",
+                 "--threads", "1"], timeout=180)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(arc_p):
+        sink.add("platform", name, "create", "wrong_roundtrip", d)
+        sink.add("platform", name, "suite", "wrong_roundtrip", d)
+        return dict(feature=name, status="fail", detail=d)
+    arc = common.read_file(arc_p)
+    ri = cli.run(["corpus", "info", arc_p], timeout=30)
+    info = ri["stdout"].decode("utf-8", "replace")
+    if ri["rc"] != 0 or "archive: ONTC v2" not in info or "blocks=3" not in info:
+        serious.append(("info", "spec_mismatch", info[:160]))
+    meta = _ontc_header_meta(arc)
+    layout = None
+    if meta is None:
+        serious.append(("meta", "wrong_roundtrip", "cannot parse ONTC header/metadata"))
+    else:
+        try:
+            layout = _ontc_layout(meta["mraw"], meta["version"])
+        except Exception as e:  # noqa: BLE001
+            serious.append(("layout", "wrong_roundtrip", str(e)))
+    entries = _ontc_block_entries(meta["mraw"], layout) if (meta is not None and layout is not None) else []
+    dna_blocks = [bi for bi, e in enumerate(entries) if e["codec"] == 3]
+    hist = _ontc_codec_hist(entries)
+    counts["blocks"] = len(entries)
+    counts["dna_cm_blocks"] = len(dna_blocks)
+    counts["raw_blocks"] = hist.get("raw", 0)
+    counts["zstd_blocks"] = hist.get("zstd", 0)
+    counts["lzma_blocks"] = hist.get("lzma", 0)
+    if len(entries) < 1 or len(dna_blocks) == 0:
+        serious.append(("codec_hist", "spec_mismatch",
+                        f"expected DNA-CM blocks, got {hist}"))
+
+    def run_valid(label, path):
+        rv = cli.run(["corpus", "verify", path, "--threads", "1"], timeout=120)
+        vv, dv = common.classify(rv)
+        if vv != "ok" or b"verify: OK (1 members)" not in rv["stdout"]:
+            serious.append((f"verify_{label}", "wrong_roundtrip",
+                            dv or rv["stdout"][-120:].decode("utf-8", "replace")))
+        re_ = cli.run(["corpus", "extract", path, raw_p, "-"], timeout=120)
+        ve, de = common.classify(re_)
+        if ve != "ok" or re_["stdout"] != dna:
+            serious.append((f"extract_{label}", "silent_corruption",
+                            de or f"extract mismatch {len(re_['stdout'])} vs {len(dna)}"))
+
+    run_valid("dna_cm", arc_p)
+    for k, (off, ln) in enumerate([(0, 100), (100000, 50000), (len(dna) - 1000, 2000),
+                                   (0, 0), (len(dna) - 10, 100), (len(dna), 0), (70000, 100)]):
+        out_p = os.path.join(wd, f"valid_range_{k}.bin")
+        if os.path.exists(out_p):
+            os.remove(out_p)
+        rr = cli.run(["corpus", "range", arc_p, raw_p, str(off), str(ln), out_p], timeout=120)
+        vr, dr = common.classify(rr)
+        exp = dna[off:min(off + ln, len(dna))]
+        if vr != "ok" or not os.path.exists(out_p) or common.read_file(out_p) != exp:
+            serious.append((f"range_{off}+{ln}", "silent_corruption",
+                            dr or "valid DNA-CM range mismatch"))
+        else:
+            counts["range_ok"] = counts.get("range_ok", 0) + 1
+
+    opt_p = os.path.join(wd, "dna_opt.ontc")
+    ro = cli.run(["corpus", "create", raw_p, opt_p, "--block-size", "65536",
+                  "--threads", "1", "--no-dna-cm"], timeout=180)
+    vo, do = common.classify(ro)
+    if vo != "ok" or not os.path.exists(opt_p):
+        serious.append(("opt_out_create", "wrong_roundtrip", do))
+    else:
+        opt_arc = common.read_file(opt_p)
+        ometa = _ontc_header_meta(opt_arc)
+        olay = _ontc_layout(ometa["mraw"], ometa["version"]) if ometa is not None else None
+        oent = _ontc_block_entries(ometa["mraw"], olay) if (ometa is not None and olay is not None) else []
+        ohist = _ontc_codec_hist(oent)
+        counts["opt_out_blocks"] = len(oent)
+        counts["opt_out_dna_cm"] = ohist.get("dna_cm", 0)
+        counts["opt_out_zstd"] = ohist.get("zstd", 0)
+        counts["opt_out_lzma"] = ohist.get("lzma", 0)
+        counts["opt_out_raw"] = ohist.get("raw", 0)
+        counts["dna_cm_bytes"] = len(arc)
+        counts["opt_out_bytes"] = len(opt_arc)
+        if len(oent) == 0 or counts["opt_out_dna_cm"] != 0:
+            serious.append(("opt_out_codecs", "spec_mismatch",
+                            f"--no-dna-cm archive codecs {ohist}"))
+        if any(e["codec"] not in (0, 1, 2) for e in oent):
+            serious.append(("opt_out_unknown_codec", "spec_mismatch",
+                            f"--no-dna-cm archive has unknown codec {ohist}"))
+        run_valid("opt_out", opt_p)
+
+    counts["crafted"] = 0
+    counts["clean_fail"] = 0
+    counts["accepted_valid"] = 0
+    counts["cmd_ok"] = 0
+    counts["cmd_clean_fail"] = 0
+    blk_starts = []
+    acc = 0
+    for e in entries:
+        blk_starts.append(acc)
+        acc += e["raw_len"]
+
+    def check(label, data, bi=0):
+        counts["crafted"] += 1
+        p = os.path.join(wd, f"mut_{label}.ontc")
+        common.write_file(p, data)
+        out_p = os.path.join(wd, "mut_range.bin")
+        if os.path.exists(out_p):
+            os.remove(out_p)
+        if 0 <= bi < len(entries) and entries[bi]["raw_len"] > 0:
+            rl = entries[bi]["raw_len"]
+            delta = min(64, rl - 1)
+            roff = blk_starts[bi] + delta
+            rlen = min(2048, rl - delta)
+        else:
+            roff, rlen = 100000, 50000
+        exp_rng = dna[roff:roff + rlen]
+        statuses = {}
+        rv = cli.run(["corpus", "verify", p, "--threads", "1"], timeout=60)
+        re_ = cli.run(["corpus", "extract", p, raw_p, "-"], timeout=60)
+        rr = cli.run(["corpus", "range", p, raw_p, str(roff), str(rlen), out_p], timeout=60)
+        for cname, res, exp_stdout in (("verify", rv, None), ("extract", re_, dna), ("range", rr, None)):
+            vv, dv = common.classify(res)
+            if vv in ("trap", "crash", "timeout"):
+                serious.append((f"mut:{label}:{cname}", vv, dv))
+                statuses[cname] = "serious"
+                continue
+            if vv == "ok":
+                if cname == "verify":
+                    ok = b"verify: OK" in res["stdout"]
+                elif cname == "extract":
+                    ok = res["stdout"] == exp_stdout
+                else:
+                    ok = os.path.exists(out_p) and common.read_file(out_p) == exp_rng
+                if ok:
+                    statuses[cname] = "ok"
+                    counts["cmd_ok"] += 1
+                else:
+                    statuses[cname] = "wrong"
+                    counts["cmd_ok"] += 1
+                    serious.append((f"mut:{label}:{cname}", "silent_corruption",
+                                    "accepted mutated archive with wrong output"))
+            else:
+                statuses[cname] = "fail"
+                counts["cmd_clean_fail"] += 1
+        if any(s in ("serious", "wrong") for s in statuses.values()):
+            return
+        if statuses.get("verify") == "ok" and statuses.get("extract") != "ok":
+            serious.append((f"mut:{label}", "unexpected_accept", "verify ok while extract failed"))
+            return
+        if statuses.get("extract") == "ok" and statuses.get("verify") != "ok":
+            serious.append((f"mut:{label}", "unexpected_accept", "extract ok while verify failed"))
+            return
+        if all(s == "fail" for s in statuses.values()):
+            counts["clean_fail"] += 1
+        else:
+            counts["accepted_valid"] += 1
+
+    for bi in sorted(set(dna_blocks)):
+        e = entries[bi]
+        off, cl, rl = e["off"], e["comp_len"], e["raw_len"]
+        for tag, rel in (("p0", 0), ("p8", 8), ("p12", 12), ("pmid", cl // 2), ("plast", cl - 1)):
+            if 0 <= rel < cl:
+                b = bytearray(arc)
+                b[off + rel] ^= 0x01
+                check(f"b{bi}_{tag}", bytes(b), bi)
+
+        def payload_mut(label, fn):
+            b = bytearray(arc)
+            fn(b, off)
+            check(f"b{bi}_{label}", bytes(b), bi)
+
+        payload_mut("rawlen_plus1", lambda b, o: struct.pack_into("<Q", b, o, rl + 1))
+        payload_mut("rawlen_zero", lambda b, o: struct.pack_into("<Q", b, o, 0))
+        payload_mut("rawlen_huge", lambda b, o: struct.pack_into("<Q", b, o, 0xFFFFFFFFFFFFFFFF))
+
+        def _run_count(v):
+            def fn(b, o):
+                struct.pack_into("<I", b, o + 8, v)
+            return fn
+
+        payload_mut("runcount_huge", _run_count(0xFFFFFFFF))
+        payload_mut("runcount_big", _run_count(rl + 1))
+
+        def _mask_zero(b, o):
+            struct.pack_into("<I", b, o + 8, 1)
+            b[o + 12:o + 16] = b"\x00\x01\x00\x00"
+        payload_mut("mask_zero", _mask_zero)
+
+        def _bad_varint(b, o):
+            struct.pack_into("<I", b, o + 8, 1)
+            b[o + 12:o + 18] = b"\xff\xff\xff\xff\xff\xff"
+        payload_mut("bad_varint", _bad_varint)
+
+        def _run_oob(b, o):
+            struct.pack_into("<I", b, o + 8, 1)
+            b[o + 12:o + 17] = b"\xc0\x84\x3d\x01\x41"
+        payload_mut("run_oob", _run_oob)
+
+    if meta is not None and layout is not None:
+        mraw = meta["mraw"]
+
+        def rebuild(new_mraw):
+            return _ontc_rebuild(arc, meta, bytes(new_mraw))
+
+        for bi in sorted(set(dna_blocks)):
+            e = entries[bi]
+            off, cl, rl, crc = e["off"], e["comp_len"], e["raw_len"], e["raw_crc"]
+            for lbl, kw in (
+                ("codec0", dict(codec=0)),
+                ("codec1", dict(codec=1)),
+                ("codec2", dict(codec=2)),
+                ("codec4", dict(codec=4)),
+                ("codec255", dict(codec=255)),
+                ("rawlen0", dict(raw_len=0)),
+                ("rawlen_p1", dict(raw_len=rl + 1)),
+                ("rawlen_m1", dict(raw_len=rl - 1)),
+                ("rawlen_huge", dict(raw_len=0xFFFFFFFF)),
+                ("complen0", dict(comp_len=0)),
+                ("complen_m1", dict(comp_len=cl - 1)),
+                ("complen_p1", dict(comp_len=cl + 1)),
+                ("complen_huge", dict(comp_len=0xFFFFFFFF)),
+                ("off0", dict(off=0)),
+                ("off_past", dict(off=len(arc) + 100)),
+                ("off_shift", dict(off=off + 1)),
+                ("rawcrc_flip", dict(raw_crc=crc ^ 1)),
+            ):
+                check(f"b{bi}_meta_{lbl}",
+                      rebuild(_ontc_patch_block_entry(mraw, layout, bi, **kw)), bi)
+        for lbl, off_, fmt, val in (
+            ("hdr_version1", 4, "<B", 1),
+            ("hdr_version3", 4, "<B", 3),
+            ("hdr_meta_codec9", 6, "<B", 9),
+            ("hdr_nb_huge", 32, "<I", 0xFFFFFFFF),
+            ("hdr_meta_off_huge", 40, "<Q", 0xFFFFFFFFFFFFFFF0),
+            ("hdr_meta_comp_huge", 48, "<Q", 0x7FFFFFFFFFFFFFFF),
+            ("hdr_meta_raw_huge", 56, "<Q", 0x7FFFFFFFFFFFFFFF),
+            ("hdr_data_off_huge", 64, "<Q", 0xFFFFFFFFFFFFFFF0),
+        ):
+            check(lbl, _ontc_bad_header(arc, off_, fmt, val), 0)
+        b = bytearray(mraw)
+        b[0] ^= 0x01
+        check("meta_raw_flip", rebuild(b), 0)
+
+    cuts = {0, 1, 16, 40, 80, 95, 96, 128, len(arc) // 2, len(arc) - 1}
+    if entries:
+        cuts.add(entries[0]["off"] + entries[0]["comp_len"] // 2)
+        cuts.add(entries[-1]["off"] + entries[-1]["comp_len"] // 2)
+        cuts.add(entries[-1]["off"] + entries[-1]["comp_len"])
+    for cut in sorted(c for c in cuts if 0 <= c < len(arc)):
+        check(f"trunc{cut}", arc[:cut], 0)
+    for extra in (1, 64):
+        check(f"append{extra}", arc + b"\x00" * extra, 0)
+    flips = {0, 4, 6, 20, 28, 32, 40, 48, 56, 64, 80, 84, 88, 95, len(arc) - 1}
+    if meta is not None:
+        flips.add(meta["meta_off"])
+        flips.add(meta["meta_off"] + meta["meta_comp_len"] // 2)
+    for off_ in sorted(f for f in flips if 0 <= f < len(arc)):
+        b = bytearray(arc)
+        b[off_] ^= 0x01
+        check(f"flip{off_}", bytes(b), 0)
+
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = (f"blocks={counts.get('blocks')} dna_cm={counts.get('dna_cm_blocks')} "
+              f"hist={hist} opt_out_blocks={counts.get('opt_out_blocks')} "
+              f"opt_out_dna_cm={counts.get('opt_out_dna_cm')} "
+              f"dna_cm_bytes={counts.get('dna_cm_bytes')} opt_out_bytes={counts.get('opt_out_bytes')} "
+              f"crafted={counts.get('crafted', 0)} clean_fail={counts.get('clean_fail', 0)} "
+              f"accepted_valid={counts.get('accepted_valid', 0)}")
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
+                detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
+def _vcf4_parse(comp):
+    """Parse a VCF4 block payload header/side table; returns dict or None."""
+    import struct
+    if len(comp) < 20 or comp[:4] != b"VCF4" or comp[4] != 1:
+        return None
+    flags = comp[5]
+    global_ = bool(flags & 32)
+    hdr_comp_len = struct.unpack_from("<I", comp, 16)[0]
+    hdr_off = 20
+    gside_len = 0
+    gsides = []
+    if global_:
+        if len(comp) < 24:
+            return None
+        gside_len = struct.unpack_from("<I", comp, 20)[0]
+        if gside_len < 4 or 24 + gside_len > len(comp):
+            return None
+        gend = 24 + gside_len
+        p = 24
+        if p + 4 > gend:
+            return None
+        n_entries = struct.unpack_from("<I", comp, p)[0]
+        p += 4
+        if n_entries > 1000000:
+            return None
+        for _ in range(n_entries):
+            if p + 2 > gend:
+                return None
+            name_len_off = p
+            nl = struct.unpack_from("<H", comp, p)[0]
+            p += 2
+            name = comp[p:p + nl]
+            p += nl
+            if p + 17 > gend:
+                return None
+            method_off = p
+            method = comp[p]
+            p += 1
+            rawlen_off = p
+            raw_len = struct.unpack_from("<Q", comp, p)[0]
+            p += 8
+            complen_off = p
+            comp_len = struct.unpack_from("<Q", comp, p)[0]
+            p += 8
+            data_off = p
+            if data_off + comp_len > gend:
+                return None
+            p += comp_len
+            gsides.append(dict(name=name, name_len_off=name_len_off, method_off=method_off,
+                               method=method, rawlen_off=rawlen_off, raw_len=raw_len,
+                               complen_off=complen_off, comp_len=comp_len, data_off=data_off))
+        if p != gend:
+            return None
+        hdr_off = 24 + gside_len
+    if hdr_off + hdr_comp_len + 4 > len(comp):
+        return None
+    rc_len_off = hdr_off + hdr_comp_len
+    rc_len = struct.unpack_from("<I", comp, rc_len_off)[0]
+    rc_off = rc_len_off + 4
+    if rc_off + rc_len + 4 > len(comp):
+        return None
+    side_off = rc_off + rc_len
+    n_side = struct.unpack_from("<I", comp, side_off)[0]
+    if n_side > 1000000:
+        return None
+    p = side_off + 4
+    sides = []
+    for _ in range(n_side):
+        if p + 2 > len(comp):
+            return None
+        name_len_off = p
+        nl = struct.unpack_from("<H", comp, p)[0]
+        p += 2
+        name = comp[p:p + nl]
+        p += nl
+        if p + 17 > len(comp):
+            return None
+        method_off = p
+        method = comp[p]
+        p += 1
+        rawlen_off = p
+        raw_len = struct.unpack_from("<Q", comp, p)[0]
+        p += 8
+        complen_off = p
+        comp_len = struct.unpack_from("<Q", comp, p)[0]
+        p += 8
+        data_off = p
+        if method != 4:
+            if data_off + comp_len > len(comp):
+                return None
+            p += comp_len
+        sides.append(dict(name=name, name_len_off=name_len_off, method_off=method_off,
+                          method=method, rawlen_off=rawlen_off, raw_len=raw_len,
+                          complen_off=complen_off, comp_len=comp_len, data_off=data_off))
+    return dict(flags=flags, global_=global_, gside_len=gside_len, gsides=gsides,
+                hdr_off=hdr_off, hdr_comp_len=hdr_comp_len, rc_len_off=rc_len_off,
+                rc_len=rc_len, rc_off=rc_off, side_off=side_off, n_side=n_side,
+                sides=sides, end=p)
+
+
+def _ontz_rebuild_container(parsed, raw_blocks, new_comps):
+    """Rebuild an ONTZ v1 container from parsed blocks, preserving per-block flags."""
+    import struct
+    out = bytearray(ref.file_header(codec=parsed["codec"], flags=parsed["flags"],
+                                    block_size=parsed["block_size"], version=parsed["version"]))
+    entries = []
+    for seq, (raw, comp, b) in enumerate(zip(raw_blocks, new_comps, parsed["blocks"])):
+        off = len(out)
+        out += ref.make_block(raw, comp, codec=b["codec"], seq=seq, flags=b["flags"])
+        entries.append(dict(offset=off, comp_len=len(comp), raw_len=len(raw),
+                            raw_crc32c=ref.crc32c(raw), codec=b["codec"],
+                            flags=b["flags"], reserved=0))
+    if parsed["has_index"]:
+        out += ref.make_index(entries, total_len=len(out) + 32 + ref.INDEX_ENTRY * len(entries))
+    return bytes(out)
+
+
+def probe_wave12_vcf4_sides(cli, tmpdir, sink):
+    """Wave 12B VCF4 side-stream method 2 (LZMA1) and method 4 (FLAG_GLOBAL_SIDES) corruption/truncation."""
+    import random
+    import struct
+    name = "vcf4_side_streams"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "vcf4sides")
+    os.makedirs(wd, exist_ok=True)
+
+    def hdr():
+        return (b"##fileformat=VCFv4.2\n"
+                b"##contig=<ID=chr1,length=10000000>\n"
+                b"##INFO=<ID=DP,Number=1,Type=Integer,Description=\"Depth\">\n"
+                b"##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">\n"
+                b"#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSAMPLE1\n")
+
+    base_rng = random.Random(11)
+    base = bytes(base_rng.choice(b"ACGT") for _ in range(64))
+
+    def long_allele(n, seed):
+        r = random.Random(seed)
+        parts = []
+        for _ in range(n // 64):
+            if r.random() < 0.5:
+                parts.append(base)
+            else:
+                b = bytearray(base)
+                b[r.randrange(64)] = r.choice(b"ACGT")
+                parts.append(bytes(b))
+        return b"".join(parts)[:n]
+
+    def make_vcf(n_records, rl, al, seed=0):
+        out = bytearray(hdr())
+        pos = 100
+        for i in range(n_records):
+            pos += 10
+            out += b"chr1\t%d\t.\t%s\t%s\t50\tPASS\tDP=20\tGT\t0/1\n" % (
+                pos, long_allele(rl, seed + i), long_allele(al, seed + i + 100))
+        return bytes(out)
+
+    per_vcf = make_vcf(4, 16000, 16000, seed=0)
+    glob_vcf = make_vcf(200, 500, 500, seed=500)
+    per_p = os.path.join(wd, "per.vcf")
+    glob_p = os.path.join(wd, "glob.vcf")
+    common.write_file(per_p, per_vcf)
+    common.write_file(glob_p, glob_vcf)
+
+    def enc_case(label, vcf_path, vcf, block_size):
+        cont_p = os.path.join(wd, f"{label}.ontz")
+        r = cli.run(["enc", "--codec", "vcf", "--block-size", block_size, "--threads", "1",
+                     vcf_path, cont_p], timeout=180)
+        v, d = common.classify(r)
+        if v != "ok" or not os.path.exists(cont_p):
+            serious.append((f"enc_{label}", "wrong_roundtrip", d))
+            return None
+        data = common.read_file(cont_p)
+        try:
+            parsed = ref.parse_container(data)
+        except Exception as e:  # noqa: BLE001
+            serious.append((f"parse_{label}", "wrong_roundtrip", str(e)))
+            return None
+        raw_blocks = []
+        for bi in range(len(parsed["blocks"])):
+            rb = cli.run(["get-block", cont_p, str(bi), "-", "--threads", "1"], timeout=120)
+            vb, db = common.classify(rb)
+            if vb != "ok":
+                serious.append((f"get_block_{label}_{bi}", "wrong_roundtrip", db))
+                return None
+            raw_blocks.append(rb["stdout"])
+        if b"".join(raw_blocks) != vcf:
+            serious.append((f"blocks_{label}", "silent_corruption",
+                            "get-block outputs do not concatenate to raw VCF"))
+        rd = cli.run(["dec", "--threads", "1", cont_p, "-"], timeout=120)
+        vd, dd = common.classify(rd)
+        if vd != "ok" or rd["stdout"] != vcf:
+            serious.append((f"dec_{label}", "silent_corruption", dd or "dec mismatch"))
+        rv = cli.run(["verify", cont_p], timeout=120)
+        vv, dv = common.classify(rv)
+        if vv != "ok" or b"ok: true" not in rv["stdout"]:
+            serious.append((f"verify_{label}", "wrong_roundtrip", dv or "verify failed"))
+        rg = cli.run(["get-range", cont_p, "0", "256", "-"], timeout=120)
+        vg, dg = common.classify(rg)
+        if vg != "ok" or rg["stdout"] != vcf[:256]:
+            serious.append((f"get_range_{label}", "silent_corruption", dg or "get-range mismatch"))
+        lays = []
+        for bi, b in enumerate(parsed["blocks"]):
+            lay = _vcf4_parse(b["comp"])
+            if lay is None:
+                serious.append((f"layout_{label}_{bi}", "wrong_roundtrip",
+                                "cannot parse VCF4 payload layout"))
+            lays.append(lay)
+        return dict(label=label, path=cont_p, data=data, parsed=parsed, raw_blocks=raw_blocks,
+                    lays=lays, vcf=vcf)
+
+    per = enc_case("per", per_p, per_vcf, "32M")
+    glob = enc_case("glob", glob_p, glob_vcf, "65536")
+
+    for case, want_global in ((per, False), (glob, True)):
+        if case is None:
+            continue
+        lbl = case["label"]
+        parsed = case["parsed"]
+        lays = case["lays"]
+        counts[f"{lbl}_blocks"] = len(parsed["blocks"])
+        if not lays or any(x is None for x in lays):
+            continue
+        if want_global:
+            g0 = lays[0]
+            if not g0["global_"] or (g0["flags"] & 32) == 0:
+                serious.append((f"{lbl}_global_flag", "spec_mismatch",
+                                f"expected FLAG_GLOBAL_SIDES on block 0, flags={g0['flags']}"))
+            gs_m2 = sum(1 for x in g0["gsides"] if x["method"] == 2)
+            b_m4 = sum(1 for lay in lays for s in lay["sides"] if s["method"] == 4)
+            counts["gside_method2"] = counts.get("gside_method2", 0) + gs_m2
+            counts["side_method4"] = counts.get("side_method4", 0) + b_m4
+            counts["global_blocks"] = counts.get("global_blocks", 0) + len(lays)
+            if gs_m2 == 0:
+                serious.append((f"{lbl}_gside_method2", "spec_mismatch",
+                                f"no global LZMA side entry: {[x['method'] for x in g0['gsides']]}"))
+            if b_m4 == 0:
+                serious.append((f"{lbl}_side_method4", "spec_mismatch",
+                                "no method 4 block side entry"))
+        else:
+            b_m2 = sum(1 for lay in lays for s in lay["sides"] if s["method"] == 2)
+            counts["block_method2"] = counts.get("block_method2", 0) + b_m2
+            if any(lay["global_"] for lay in lays):
+                serious.append((f"{lbl}_unexpected_global", "spec_mismatch",
+                                "single-block container unexpectedly has FLAG_GLOBAL_SIDES"))
+            if b_m2 == 0:
+                serious.append((f"{lbl}_side_method2", "spec_mismatch",
+                                "no per-block LZMA side entry"))
+
+        counts["crafted"] = counts.get("crafted", 0)
+        counts["clean_fail"] = counts.get("clean_fail", 0)
+        counts["accepted_valid"] = counts.get("accepted_valid", 0)
+        counts["cmd_ok"] = counts.get("cmd_ok", 0)
+        counts["cmd_clean_fail"] = counts.get("cmd_clean_fail", 0)
+        vcf = case["vcf"]
+
+        def check(clabel, data, bi):
+            counts["crafted"] += 1
+            p = os.path.join(wd, f"mut_{lbl}_{clabel}.ontz")
+            common.write_file(p, data)
+            rdec = cli.run(["dec", "--threads", "1", p, "-"], timeout=120)
+            rver = cli.run(["verify", p], timeout=120)
+            rgb = cli.run(["get-block", p, str(bi), "-", "--threads", "1"], timeout=120)
+            rgr = cli.run(["get-range", p, "0", "256", "-"], timeout=120)
+            statuses = {}
+            for cname, res in (("dec", rdec), ("verify", rver), ("get-block", rgb), ("get-range", rgr)):
+                vv, dv = common.classify(res)
+                if vv in ("trap", "crash", "timeout"):
+                    serious.append((f"mut:{lbl}:{clabel}:{cname}", vv, dv))
+                    statuses[cname] = "serious"
+                    continue
+                if vv == "ok":
+                    if cname == "dec":
+                        ok = res["stdout"] == vcf
+                    elif cname == "verify":
+                        ok = b"ok: true" in res["stdout"]
+                    elif cname == "get-block":
+                        ok = res["stdout"] == case["raw_blocks"][bi]
+                    else:
+                        ok = res["stdout"] == vcf[:256]
+                    if ok:
+                        statuses[cname] = "ok"
+                        counts["cmd_ok"] += 1
+                    else:
+                        statuses[cname] = "wrong"
+                        counts["cmd_ok"] += 1
+                        serious.append((f"mut:{lbl}:{clabel}:{cname}", "silent_corruption",
+                                        "accepted mutated VCF4 container with wrong output"))
+                else:
+                    statuses[cname] = "fail"
+                    counts["cmd_clean_fail"] += 1
+            if any(s in ("serious", "wrong") for s in statuses.values()):
+                return
+            if statuses.get("verify") == "ok" and statuses.get("dec") != "ok":
+                serious.append((f"mut:{lbl}:{clabel}", "unexpected_accept",
+                                "verify ok while dec failed"))
+                return
+            if statuses.get("dec") == "ok" and statuses.get("verify") != "ok":
+                serious.append((f"mut:{lbl}:{clabel}", "unexpected_accept",
+                                "dec ok while verify failed"))
+                return
+            if all(s == "fail" for s in statuses.values()):
+                counts["clean_fail"] += 1
+            else:
+                counts["accepted_valid"] += 1
+
+        def rebuild_comp(bi, new_comp):
+            comps = [b["comp"] for b in parsed["blocks"]]
+            comps[bi] = new_comp
+            return _ontz_rebuild_container(parsed, case["raw_blocks"], comps)
+
+        def patch_comp(bi, pos, fmt, val):
+            comp = bytearray(parsed["blocks"][bi]["comp"])
+            struct.pack_into(fmt, comp, pos, val)
+            return rebuild_comp(bi, bytes(comp))
+
+        def flip_comp(bi, pos):
+            comp = bytearray(parsed["blocks"][bi]["comp"])
+            comp[pos] ^= 0x01
+            return rebuild_comp(bi, bytes(comp))
+
+        # container-level flips/truncations/appends
+        data = case["data"]
+        cuts = sorted(set([0, 1, 16, 40, 64, len(data) // 2, len(data) - 1]))
+        for cut in cuts:
+            if 0 <= cut < len(data):
+                check(f"trunc{cut}", data[:cut], 0)
+        for extra in (1, 64):
+            check(f"append{extra}", data + b"\x00" * extra, 0)
+        for off_ in sorted(set([0, 4, 8, 12, 16, 24, 32, 40, 48, 56, len(data) - 1])):
+            if 0 <= off_ < len(data):
+                b = bytearray(data)
+                b[off_] ^= 0x01
+                check(f"flip{off_}", bytes(b), 0)
+
+        if not want_global:
+            bi = 0
+            lay = lays[0]
+            comp = parsed["blocks"][0]["comp"]
+            s2 = next((s for s in lay["sides"] if s["method"] == 2), None)
+            if s2 is not None:
+                counts["per_method2_raw"] = s2["raw_len"]
+                counts["per_method2_comp"] = s2["comp_len"]
+                for lbl_m, val in (("m2_to_0", 0), ("m2_to_1", 1), ("m2_to_3", 3),
+                                   ("m2_to_4", 4), ("m2_to_9", 9), ("m2_to_255", 255)):
+                    check(lbl_m, patch_comp(bi, s2["method_off"], "<B", val), bi)
+                for lbl_v, val in (("rawlen0", 0), ("rawlen_p1", s2["raw_len"] + 1),
+                                   ("rawlen_m1", s2["raw_len"] - 1),
+                                   ("rawlen_huge", 1 << 40)):
+                    check(f"m2_{lbl_v}", patch_comp(bi, s2["rawlen_off"], "<Q", val), bi)
+                for lbl_v, val in (("complen0", 0), ("complen1", 1),
+                                   ("complen_p1", s2["comp_len"] + 1),
+                                   ("complen_m1", s2["comp_len"] - 1),
+                                   ("complen_huge", 1 << 32)):
+                    check(f"m2_{lbl_v}", patch_comp(bi, s2["complen_off"], "<Q", val), bi)
+                for rel in sorted(set([0, 1, 8, 12, s2["comp_len"] // 2, s2["comp_len"] - 1])):
+                    if 0 <= rel < s2["comp_len"]:
+                        check(f"m2_data{rel}", flip_comp(bi, s2["data_off"] + rel), bi)
+            for lbl_f, val in (("ver2", 2), ("flags_set32", lay["flags"] | 32),
+                               ("flags_255", 255),
+                               ("flags_clear_hdr", lay["flags"] & ~1),
+                               ("flags_clear_hdrz", lay["flags"] & ~2),
+                               ("flags_clear_nl", lay["flags"] & ~4),
+                               ("flags_clear_sparse", lay["flags"] & ~16)):
+                pos = 4 if lbl_f == "ver2" else 5
+                check(lbl_f, patch_comp(bi, pos, "<B", val), bi)
+            for lbl_v, pos, fmt, val in (
+                ("ncols0", 6, "<H", 0), ("ncols_huge", 6, "<H", 0xFFFF),
+                ("nrec0", 8, "<I", 0), ("nrec_huge", 8, "<I", 0xFFFFFFFF),
+                ("hdrlen_huge", 16, "<I", 0xFFFFFFFF),
+                ("rclen_huge", lay["rc_len_off"], "<I", 0xFFFFFFFF),
+                ("nside0", lay["side_off"], "<I", 0),
+                ("nside_huge", lay["side_off"], "<I", 0xFFFFFFFF),
+            ):
+                if 0 <= pos + 4 <= len(comp) or fmt == "<H":
+                    try:
+                        check(lbl_v, patch_comp(bi, pos, fmt, val), bi)
+                    except Exception:  # noqa: BLE001
+                        pass
+            for rel in sorted(set([0, 1, 2, 4, lay["hdr_off"], lay["rc_off"],
+                                   lay["rc_off"] + lay["rc_len"] // 2, lay["side_off"],
+                                   len(comp) - 1, len(comp) - 8])):
+                if 0 <= rel < len(comp):
+                    check(f"flip{rel}", flip_comp(bi, rel), bi)
+            for cut in sorted(set([1, 4, 8, 19, 20, 24, lay["hdr_off"], lay["rc_len_off"],
+                                   lay["rc_off"], lay["side_off"], len(comp) - 1,
+                                   len(comp) - 8])):
+                if 0 < cut < len(comp):
+                    check(f"trunc{cut}", rebuild_comp(bi, comp[:cut]), bi)
+            for cut in sorted(set([1, 8, 20, len(comp) // 2])):
+                if 0 < cut < len(comp):
+                    c = bytearray(comp[:cut])
+                    check(f"cut_zero{cut}", rebuild_comp(bi, bytes(c)), bi)
+        else:
+            g0 = lays[0]
+            gs2 = next((g for g in g0["gsides"] if g["method"] == 2), None)
+            comp0 = parsed["blocks"][0]["comp"]
+            if gs2 is not None:
+                counts["gside_method2_raw"] = gs2["raw_len"]
+                counts["gside_method2_comp"] = gs2["comp_len"]
+                for lbl_m, val in (("gm2_to_0", 0), ("gm2_to_1", 1), ("gm2_to_3", 3),
+                                   ("gm2_to_4", 4), ("gm2_to_9", 9), ("gm2_to_255", 255)):
+                    check(lbl_m, patch_comp(0, gs2["method_off"], "<B", val), 0)
+                for lbl_v, val in (("grawlen0", 0), ("grawlen_p1", gs2["raw_len"] + 1),
+                                   ("grawlen_m1", gs2["raw_len"] - 1),
+                                   ("grawlen_huge", 1 << 40)):
+                    check(f"gm2_{lbl_v}", patch_comp(0, gs2["rawlen_off"], "<Q", val), 0)
+                for lbl_v, val in (("gcomplen0", 0), ("gcomplen_p1", gs2["comp_len"] + 1),
+                                   ("gcomplen_m1", gs2["comp_len"] - 1),
+                                   ("gcomplen_huge", 1 << 32)):
+                    check(f"gm2_{lbl_v}", patch_comp(0, gs2["complen_off"], "<Q", val), 0)
+                for rel in sorted(set([0, 1, 8, 12, gs2["comp_len"] // 2, gs2["comp_len"] - 1])):
+                    if 0 <= rel < gs2["comp_len"]:
+                        check(f"gm2_data{rel}", flip_comp(0, gs2["data_off"] + rel), 0)
+            for lbl_v, pos, fmt, val in (
+                ("flags_clear_global", 5, "<B", g0["flags"] & ~32),
+                ("flags_clear_hdr", 5, "<B", g0["flags"] & ~1),
+                ("flags_clear_hdrz", 5, "<B", g0["flags"] & ~2),
+                ("flags_clear_nl", 5, "<B", g0["flags"] & ~4),
+                ("flags_255", 5, "<B", 255),
+                ("gside_len0", 20, "<I", 0),
+                ("gside_len_p1", 20, "<I", g0["gside_len"] + 1),
+                ("gside_len_m1", 20, "<I", g0["gside_len"] - 1),
+                ("gside_len_huge", 20, "<I", 0xFFFFFFFF),
+                ("gside_n0", 24, "<I", 0),
+                ("gside_n_huge", 24, "<I", 0xFFFFFFFF),
+                ("gside_n_p1", 24, "<I", len(g0["gsides"]) + 1),
+            ):
+                check(lbl_v, patch_comp(0, pos, fmt, val), 0)
+            for gi, g in enumerate(g0["gsides"]):
+                check(f"g{gi}_namelen0", patch_comp(0, g["name_len_off"], "<H", 0), 0)
+                check(f"g{gi}_namelen_huge", patch_comp(0, g["name_len_off"], "<H", 0xFFFF), 0)
+            for bi in range(len(lays)):
+                lay = lays[bi]
+                for si, s in enumerate(lay["sides"]):
+                    if s["method"] == 4:
+                        for lbl_m, val in (("m4_to_0", 0), ("m4_to_1", 1), ("m4_to_2", 2),
+                                           ("m4_to_3", 3), ("m4_to_9", 9)):
+                            check(f"b{bi}s{si}_{lbl_m}",
+                                  patch_comp(bi, s["method_off"], "<B", val), bi)
+                        for lbl_v, val in (("rawlen0", 0), ("rawlen_p1", s["raw_len"] + 1),
+                                           ("rawlen_huge", 1 << 40)):
+                            check(f"b{bi}s{si}_{lbl_v}",
+                                  patch_comp(bi, s["rawlen_off"], "<Q", val), bi)
+                        for lbl_v, val in (("off_huge", 1 << 40),
+                                           ("off_plus1", s["comp_len"] + 1)):
+                            check(f"b{bi}s{si}_{lbl_v}",
+                                  patch_comp(bi, s["complen_off"], "<Q", val), bi)
+                for rel in sorted(set([0, 1, 2, 4, lay["hdr_off"], lay["rc_off"],
+                                       lay["rc_off"] + lay["rc_len"] // 2, lay["side_off"],
+                                       len(parsed["blocks"][bi]["comp"]) - 1])):
+                    if 0 <= rel < len(parsed["blocks"][bi]["comp"]):
+                        check(f"b{bi}_flip{rel}", flip_comp(bi, rel), bi)
+                cbi = parsed["blocks"][bi]["comp"]
+                for cut in sorted(set([1, 8, 20, lay["hdr_off"], lay["rc_off"],
+                                       lay["side_off"], len(cbi) - 1, len(cbi) - 8])):
+                    if 0 < cut < len(cbi):
+                        check(f"b{bi}_trunc{cut}", rebuild_comp(bi, cbi[:cut]), bi)
+                if bi > 0:
+                    check(f"b{bi}_flags_set_global", patch_comp(bi, 5, "<B",
+                          lays[bi]["flags"] | 32), bi)
+
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = (f"per_blocks={counts.get('per_blocks', 0)} glob_blocks={counts.get('glob_blocks', 0)} "
+              f"block_method2={counts.get('block_method2', 0)} "
+              f"gside_method2={counts.get('gside_method2', 0)} "
+              f"side_method4={counts.get('side_method4', 0)} "
+              f"crafted={counts.get('crafted', 0)} clean_fail={counts.get('clean_fail', 0)} "
+              f"accepted_valid={counts.get('accepted_valid', 0)}")
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
+                detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
+def probe_wave11_bam_range(cli, tmpdir, sink):
+    """Wave 11B ONTC range on BAM/BAM2 ONTZ+BGZF members: byte-exact slices + bad inputs/corrupted archives."""
+    import struct
+    name = "ontc_bam_range"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "bamrange")
+    os.makedirs(wd, exist_ok=True)
+    ref_p = os.path.join(common.ROOT, "tests", "fixtures", "cram", "ref.fa")
+    bam_p = os.path.join(common.ROOT, "tests", "fixtures", "cram", "sample.bam")
+    bam = common.read_file(bam_p)
+    blen = len(bam)
+    valid_ranges = [(0, 1), (0, 100), (100, 600), (blen // 2, blen // 2 + 1),
+                    (blen // 2, blen // 2), (600, 664), (blen - 10, blen),
+                    (blen - 10, blen + 100), (0, blen), (blen, blen)]
+    counts["crafted"] = 0
+    counts["clean_fail"] = 0
+    counts["accepted_valid"] = 0
+    counts["bad_requests"] = 0
+    counts["bad_clean_fail"] = 0
+
+    def classify_cmd(label, res, out_p, exp):
+        vv, dv = common.classify(res)
+        if vv in ("trap", "crash", "timeout"):
+            serious.append((label, vv, dv))
+            return "serious"
+        if vv == "ok":
+            if out_p is not None:
+                ok = os.path.exists(out_p) and common.read_file(out_p) == exp
+            else:
+                ok = res["stdout"] == exp
+            if not ok:
+                serious.append((label, "silent_corruption", "accepted with wrong bytes"))
+                return "wrong"
+            return "ok"
+        return "fail"
+
+    archives = {}
+    for codec in ("bam2", "bam"):
+        spec = os.path.join(wd, f"spec_{codec}.tsv")
+        common.write_file(spec, (f"{ref_p}\tref\tref.fa\t\t-\n"
+                                 f"{bam_p}\tontz+recipe\tref.fa\t{codec}\t-\n").encode())
+        arc_p = os.path.join(wd, f"bam_{codec}.ontc")
+        r = cli.run(["corpus", "create", spec, arc_p, "--block-size", "16384",
+                     "--min-chunk", "512", "--max-chunk", "4096", "--codec-block-size", "1024",
+                     "--threads", "1"], timeout=120)
+        v, d = common.classify(r)
+        if v != "ok" or not os.path.exists(arc_p):
+            serious.append((f"create_{codec}", "wrong_roundtrip", d))
+            continue
+        arc = common.read_file(arc_p)
+        ri = cli.run(["corpus", "info", arc_p], timeout=30)
+        info = ri["stdout"].decode("utf-8", "replace")
+        if (ri["rc"] != 0 or f"codec={codec}" not in info or "recipe=2" not in info):
+            serious.append((f"info_{codec}", "spec_mismatch", info[:200]))
+        rv = cli.run(["corpus", "verify", arc_p, "--threads", "1"], timeout=120)
+        vv, dv = common.classify(rv)
+        if vv != "ok" or b"verify: OK (2 members)" not in rv["stdout"]:
+            serious.append((f"verify_{codec}", "wrong_roundtrip", dv or "verify failed"))
+        re_ = cli.run(["corpus", "extract", arc_p, bam_p, "-"], timeout=120)
+        ve, de = common.classify(re_)
+        if ve != "ok" or re_["stdout"] != bam:
+            serious.append((f"extract_{codec}", "silent_corruption", de or "extract mismatch"))
+        for k, (off, ln) in enumerate(valid_ranges):
+            out_p = os.path.join(wd, f"r_{codec}_{k}.bin")
+            if os.path.exists(out_p):
+                os.remove(out_p)
+            rr = cli.run(["corpus", "range", arc_p, bam_p, str(off), str(ln), out_p], timeout=120)
+            exp = bam[off:min(off + ln, blen)]
+            st = classify_cmd(f"range_{codec}_{off}+{ln}", rr, out_p, exp)
+            if st == "ok":
+                counts["accepted_valid"] += 1
+        # bad offset/length requests on the valid archive
+        bad_args = [
+            ("size_plus1_0", str(blen + 1), "0"),
+            ("size_plus10_5", str(blen + 10), "5"),
+            ("neg_off", "-1", "10"),
+            ("neg_len", "10", "-1"),
+            ("nonnum_off", "abc", "10"),
+            ("nonnum_len", "10", "abc"),
+            ("off_2p63", str(1 << 63), "10"),
+            ("off_max_0", str((1 << 64) - 1), "0"),
+        ]
+        for lbl_b, so, sl in bad_args:
+            counts["bad_requests"] += 1
+            out_p = os.path.join(wd, "bad_out.bin")
+            if os.path.exists(out_p):
+                os.remove(out_p)
+            rr = cli.run(["corpus", "range", arc_p, bam_p, so, sl, out_p], timeout=30)
+            vv, dv = common.classify(rr)
+            if vv in ("trap", "crash", "timeout"):
+                serious.append((f"badreq_{codec}_{lbl_b}", vv, dv))
+            elif vv == "ok":
+                exp = bam
+                if out_p is not None and os.path.exists(out_p) and common.read_file(out_p) == exp:
+                    counts["bad_clean_fail"] += 1
+                else:
+                    serious.append((f"badreq_{codec}_{lbl_b}", "unexpected_accept",
+                                    "bad request accepted with wrong output"))
+            else:
+                counts["bad_clean_fail"] += 1
+        # missing member
+        counts["bad_requests"] += 1
+        rr = cli.run(["corpus", "range", arc_p, os.path.join(wd, "nope.bam"), "0", "10",
+                      os.path.join(wd, "bad_out.bin")], timeout=30)
+        vv, dv = common.classify(rr)
+        if vv == "ok":
+            serious.append((f"badreq_{codec}_missing_member", "unexpected_accept",
+                            "missing member accepted"))
+        elif vv in ("trap", "crash", "timeout"):
+            serious.append((f"badreq_{codec}_missing_member", vv, dv))
+        else:
+            counts["bad_clean_fail"] += 1
+        archives[codec] = dict(path=arc_p, data=arc, info=info)
+
+    # ONTZ BAM2 member without BGZF recipe must reject range cleanly
+    spec_nr = os.path.join(wd, "spec_nr.tsv")
+    common.write_file(spec_nr, f"{bam_p}\tontz\t-\tbam2\t-\n".encode())
+    arc_nr = os.path.join(wd, "bam_nr.ontc")
+    rn = cli.run(["corpus", "create", spec_nr, arc_nr, "--block-size", "16384",
+                  "--codec-block-size", "1024", "--threads", "1"], timeout=120)
+    vn, dn = common.classify(rn)
+    counts["bad_requests"] += 1
+    if vn != "ok" or not os.path.exists(arc_nr):
+        serious.append(("create_norecipe", "wrong_roundtrip", dn))
+    else:
+        rr = cli.run(["corpus", "range", arc_nr, bam_p, "0", "10",
+                      os.path.join(wd, "nr_out.bin")], timeout=30)
+        vv, dv = common.classify(rr)
+        if vv in ("trap", "crash", "timeout"):
+            serious.append(("badreq_norecipe", vv, dv))
+        elif vv == "ok":
+            serious.append(("badreq_norecipe", "unexpected_accept",
+                            "range on ONTZ member without BGZF recipe accepted"))
+        else:
+            counts["bad_clean_fail"] += 1
+
+    # corrupted archives (BAM2 member): metadata/recipe/payload/truncation/flips
+    if "bam2" in archives:
+        arc = archives["bam2"]["data"]
+        meta = _ontc_header_meta(arc)
+        layout = None
+        if meta is not None:
+            try:
+                layout = _ontc_layout(meta["mraw"], meta["version"])
+            except Exception as e:  # noqa: BLE001
+                serious.append(("layout_bam2", "wrong_roundtrip", str(e)))
+        bam_m = None
+        ref_m = None
+        if layout is not None:
+            for mm in layout["members"]:
+                if mm["path"] == bam_p.encode():
+                    bam_m = mm
+                elif mm["path"] == ref_p.encode():
+                    ref_m = mm
+            if bam_m is None:
+                serious.append(("member_bam2", "spec_mismatch", "BAM member missing"))
+
+        def check(label, data, off=100, ln=600, bi_member="bam2"):
+            counts["crafted"] += 1
+            p = os.path.join(wd, f"mut_{label}.ontc")
+            common.write_file(p, data)
+            out_p = os.path.join(wd, "mut_range.bin")
+            if os.path.exists(out_p):
+                os.remove(out_p)
+            exp = bam[off:min(off + ln, blen)]
+            rr = cli.run(["corpus", "range", p, bam_p, str(off), str(ln), out_p], timeout=60)
+            st_r = classify_cmd(f"mut:{label}:range", rr, out_p, exp)
+            rv = cli.run(["corpus", "verify", p, "--threads", "1"], timeout=60)
+            vv, dv = common.classify(rv)
+            st_v = "serious" if vv in ("trap", "crash", "timeout") else ("ok" if vv == "ok" else "fail")
+            if vv in ("trap", "crash", "timeout"):
+                serious.append((f"mut:{label}:verify", vv, dv))
+            elif vv == "ok":
+                re_ = cli.run(["corpus", "extract", p, bam_p, "-"], timeout=60)
+                ve, de = common.classify(re_)
+                if ve == "ok" and re_["stdout"] != bam:
+                    serious.append((f"mut:{label}:extract", "silent_corruption",
+                                    "extract accepted with wrong bytes"))
+                    st_v = "wrong"
+                elif ve in ("trap", "crash", "timeout"):
+                    serious.append((f"mut:{label}:extract", ve, de))
+                    st_v = "serious"
+                elif ve != "ok":
+                    serious.append((f"mut:{label}:verify", "unexpected_accept",
+                                    "verify ok while extract failed"))
+                    st_v = "wrong"
+            if "serious" in (st_r, st_v) or "wrong" in (st_r, st_v):
+                return
+            if st_r == "ok" or st_v == "ok":
+                counts["accepted_valid"] += 1
+            else:
+                counts["clean_fail"] += 1
+
+        if meta is not None and layout is not None and bam_m is not None:
+            mraw = meta["mraw"]
+
+            def rebuild(new_mraw):
+                return _ontc_rebuild(arc, meta, bytes(new_mraw))
+
+            p0 = bam_m["path_len_pos"]
+            slen = struct.unpack_from("<H", mraw, p0)[0]
+            fbase = p0 + 2 + slen
+            for lbl, rel in (("sha_flip", 28), ("chunk_sha_flip", 60),
+                             ("logical_sha_flip", 92)):
+                m = bytearray(mraw)
+                m[fbase + rel] ^= 0x01
+                check(f"bam_{lbl}", rebuild(m))
+            for lbl, rel, fmt, val in (
+                ("rawsize0", 4, "<Q", 0), ("rawsize_p1", 4, "<Q", blen + 1),
+                ("rawsize_huge", 4, "<Q", 1 << 60),
+                ("contentsize0", 12, "<Q", 0), ("contentsize_huge", 12, "<Q", 1 << 60),
+                ("logical0", 20, "<Q", 0), ("logical_huge", 20, "<Q", 1 << 60),
+                ("kind0", 0, "<B", 0), ("kind255", 0, "<B", 255),
+                ("recipe0", 2, "<B", 0), ("recipe255", 2, "<B", 255),
+            ):
+                m = bytearray(mraw)
+                struct.pack_into(fmt, m, fbase + rel, val)
+                check(f"bam_{lbl}", rebuild(m))
+            for lbl, pos, fmt, val in (
+                ("nch0", bam_m["nch_pos"], "<I", 0),
+                ("nch_huge", bam_m["nch_pos"], "<I", 0xFFFFFFFF),
+                ("rlen0", bam_m["rlen_pos"], "<I", 0),
+                ("rlen_huge", bam_m["rlen_pos"], "<I", 100000),
+            ):
+                m = bytearray(mraw)
+                struct.pack_into(fmt, m, pos, val)
+                check(f"bam_{lbl}", rebuild(m))
+            rs = bam_m["rstart"]
+            for lbl, pos, fmt, val in (
+                ("recipe_tlen0", rs, "<H", 0),
+                ("recipe_tlen_big", rs, "<H", 0xFFFF),
+                ("recipe_nblocks_huge", rs + 2 + 16, "<I", 0xFFFFFFFF),
+                ("recipe_nblocks0", rs + 2 + 16, "<I", 0),
+                ("recipe_nblocks_m1", rs + 2 + 16, "<I", 0),
+            ):
+                m = bytearray(mraw)
+                struct.pack_into(fmt, m, pos, val)
+                check(f"bam_{lbl}", rebuild(m))
+            b0 = rs + 2 + 16 + 4
+            for lbl, pos, fmt, val in (
+                ("recipe_b0_rawlen_huge", b0, "<I", 0xFFFFFFFF),
+                ("recipe_b0_complen_huge", b0 + 4, "<I", 0xFFFFFFFF),
+            ):
+                m = bytearray(mraw)
+                struct.pack_into(fmt, m, pos, val)
+                check(f"bam_{lbl}", rebuild(m))
+            if len(mraw) >= b0 + 12:
+                c0 = struct.unpack_from("<I", mraw, b0 + 4)[0]
+                if c0 > 8:
+                    m = bytearray(mraw)
+                    struct.pack_into("<I", m, b0 + 4, c0 - 8)
+                    check("bam_recipe_b0_complen_minus8", rebuild(m))
+                m = bytearray(mraw)
+                m[b0 + 8] = 99
+                check("bam_recipe_b0_compid_99", rebuild(m))
+            if ref_m is not None:
+                m = bytearray(mraw)
+                m[ref_m["rstart"]] ^= 0x01
+                check("ref_recipe_flip", rebuild(m))
+                m = bytearray(mraw)
+                m[ref_m["path_len_pos"] + 2] ^= 0x01
+                check("ref_path_flip", rebuild(m))
+            m = bytearray(mraw)
+            m[0] ^= 0x01
+            check("meta_raw_flip", rebuild(m))
+        if meta is not None:
+            for lbl, off_, fmt, val in (
+                ("hdr_version3", 4, "<B", 3),
+                ("hdr_meta_codec9", 6, "<B", 9),
+                ("hdr_nb_huge", 32, "<I", 0xFFFFFFFF),
+                ("hdr_meta_off_huge", 40, "<Q", 0xFFFFFFFFFFFFFFF0),
+                ("hdr_meta_comp_huge", 48, "<Q", 0x7FFFFFFFFFFFFFFF),
+                ("hdr_meta_raw_huge", 56, "<Q", 0x7FFFFFFFFFFFFFFF),
+                ("hdr_data_off_huge", 64, "<Q", 0xFFFFFFFFFFFFFFF0),
+            ):
+                check(lbl, _ontc_bad_header(arc, off_, fmt, val))
+            offs = {0, 4, 6, 20, 40, 48, 56, 64, 80, 84, 88, 95, len(arc) // 2, len(arc) - 1,
+                    meta["meta_off"], meta["meta_off"] + meta["meta_comp_len"] // 2}
+            for off_ in sorted(o for o in offs if 0 <= o < len(arc)):
+                b = bytearray(arc)
+                b[off_] ^= 0x01
+                check(f"flip{off_}", bytes(b))
+            cuts = {0, 1, 16, 40, 64, 95, 96, meta["meta_off"],
+                    meta["meta_off"] + meta["meta_comp_len"] // 2,
+                    meta["meta_off"] + meta["meta_comp_len"] - 1, len(arc) // 2, len(arc) - 1}
+            for cut in sorted(c for c in cuts if 0 <= c < len(arc)):
+                check(f"trunc{cut}", arc[:cut])
+            for extra in (1, 64):
+                check(f"append{extra}", arc + b"\x00" * extra)
+
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = (f"archives={len(archives)} crafted={counts.get('crafted', 0)} "
+              f"clean_fail={counts.get('clean_fail', 0)} "
+              f"accepted_valid={counts.get('accepted_valid', 0)} "
+              f"bad_requests={counts.get('bad_requests', 0)} "
+              f"bad_clean_fail={counts.get('bad_clean_fail', 0)}")
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
+                detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -2053,6 +3156,9 @@ def main():
         results.append(probe_bamz6_mm6(cli, tmpdir, sink))
         results.append(probe_wave10_ontc_range(cli, tmpdir, sink))
         results.append(probe_wave10_bamz_ra(cli, tmpdir, sink))
+        results.append(probe_wave12_ontc_dna_cm(cli, tmpdir, sink))
+        results.append(probe_wave12_vcf4_sides(cli, tmpdir, sink))
+        results.append(probe_wave11_bam_range(cli, tmpdir, sink))
     finally:
         common.cleanup(tmpdir)
     out = dict(bin=args.bin, summary=sink.summary(), results=results)

@@ -10,7 +10,7 @@
 [ok] bench_breakdown_vcf: bench --codec vcf --breakdown -> ok, breakdown_output=True: 
 [ok] bench_breakdown_pod5: bench --codec pod5 --breakdown -> ok, breakdown_output=True: 
 [ok] pod5_to_ontr_dispatch: pod5-to-ontr --stride 2 --limit 1 -> ok, valid_ontr=True: 
-[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-1i943pn9/tiny.pod5
+[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-q23jfkg5/tiny.pod5
 [ok] auto_vcf_tiny_vcf: enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF4'
 [ok] auto_vcf_tiny_vcf_gz: enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF4'
 [ok] scm1_cli_signal-scm: enc --codec signal-scm --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3)
@@ -26,10 +26,10 @@
 [ok] oversized_bam_record: enc oversized BAM (5MB aux) -> clean_fail; dec -> not_run: 
 [ok] oversized_vcf_record: enc oversized VCF line (5MB INFO) -> clean_fail; dec -> not_run: 
 [ok] pod5_single_read_34m: enc --codec pod5 single read 34M samples -> ok: 
-[ok] bam_encode_batch_threads_rss: 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 74.1), threads=64 -> ('ok', 80.5)
-[ok] vcf_encode_batch_threads_rss: 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 32.1), threads=64 -> ('ok', 34.9)
-[ok] table_reads_whole_input: table enc columnar: 2-col 20.9 MB RSS=134.5 MB; 20-col 32.0 MB RSS=51.9 MB (streams one column at a time; RSS bounded by largest column)
-[ok] bench_reads_whole_input: bench --codec store: 32 MB RSS=160.8 MB; 64 MB RSS=163.9 MB (bounded in-flight buffers, not linear in input)
+[ok] bam_encode_batch_threads_rss: 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 77.2), threads=64 -> ('ok', 79.0)
+[ok] vcf_encode_batch_threads_rss: 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 45.9), threads=64 -> ('ok', 45.9)
+[ok] table_reads_whole_input: table enc columnar: 2-col 20.9 MB RSS=133.9 MB; 20-col 32.0 MB RSS=51.2 MB (streams one column at a time; RSS bounded by largest column)
+[ok] bench_reads_whole_input: bench --codec store: 32 MB RSS=160.9 MB; 64 MB RSS=163.9 MB (bounded in-flight buffers, not linear in input)
 [ok] signal_sf_stdin_pod5: dec - - on POD5 signal-sf container -> rc=0 bytes=14664 (expected 14664)
 [ok] signal_sf_stdin_ontr: dec - - on ONTR signal-sf container -> rc=0 bytes=188 (expected 188)
 [ok] signal_sf_verify: verify ONTR SF rc=0 POD5 SF rc=0
@@ -40,6 +40,11 @@
 [ok] version_command: version/--version/-V rc=0/0/0 text=True/True/True help_lists_version=True
 [ok] help_threads_flags: help lists --threads N on 7/7 commands
 [ok] vcf_gzip_prefix_block_size: gz=67151B raw=378629B block=16384 dec=ok match_raw=True match_gz=False
+[info] help_no_dna_cm: top-level --help lists --no-dna-cm=False; `corpus` usage lists it=True; docs/USAGE.md+docs/PLATFORM.md document it=True (observation: top-level --help omits --no-dna-cm and --no-lz
+[ok] dna_cm_opt_out: on={'dna_cm': 1} off={'zstd': 1} on_bytes=16717 off_bytes=16828 roundtrip=True
+[info] corpus_range_overflow: corpus range offset=1 length=2^64-1 -> trap: marker 'blood trap': blood trap: integer_overflow in ontzip:ontzip.corpus.cli.run_corpus at src/corpus/cli.blood:220
+backtrace:
+  #0 0x
 [ok] libontzip_error_paths: 11/11 libontzip checks pass
-counts: {"info": 1, "ok": 42}
+counts: {"info": 3, "ok": 43}
 wrote experiments/redteam-wave4/results/audit_probe.json

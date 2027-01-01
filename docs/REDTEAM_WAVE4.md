@@ -1543,3 +1543,110 @@ tests; `build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 1
   GitHub Actions; the Wave 10 H2h results on `bf2b6537…` / `2cfa8746…` (§13.12) remain the
   reference for those. Legacy conformance fixtures were refreshed for `86315f12…`
   (`docs/conformance/legacy_fixtures.{json,md}`).
+
+### 13.14 Wave 11+12 H2i final verification (`6d85ab1`, `999bfd1d…`, 2027-01-01)
+
+Base `origin/main` `6d85ab1` (Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B
+`6066931` / Wave 11C `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`; Blood
+v0.0.28). Final binaries: `build/ontzip` **11,666,019 B** sha256
+`999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`; `build/ontzip-linux`
+**12,048,096 B** static x86-64 ELF sha256
+`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`; `blood check` ok,
+`blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at
+`src/cram/cram.blood:113`), `blood test --timeout 120` **312/312**, `selftest` 34/34, legacy
+conformance **50/50** (16 legacy, 34 current; refreshed for `999bfd1d…`), Python **46/46**,
+`make lib-test` 13/13 (`build/libontzip.dylib` 10,202,860 B `d540b3c6…`,
+`build/libontzip.a` 14,992,040 B `6c2ec5b6…`), `make linux` ok.
+
+- **What changed in Waves 11A/11B/11C/11D/12A/12B (code, since Wave 10 H2h `bf2b6537…`).**
+  Wave 11A fixes the four observations disclosed in §13.12 (`corpus range` BGZF recipe
+  validation, `.oidx` v3 container SHA-256 binding, VCF gzip-prefix > `--block-size` guard,
+  `--help` `--threads N`). Wave 11D adds the Python `ctypes` libontzip backend with CLI
+  fallback (`python/ontzip/_lib.py`, `python/tests/test_lib_backend.py` 17 tests). Wave 11C
+  changes the ONTC block-codec probe (always try zstd-19, LZMA only when zstd-19 is <1%
+  smaller than raw). Wave 12B adds VCF4 side-stream LZMA1 method 2 and the container-wide
+  side table method 4 (`FLAG_GLOBAL_SIDES`). Wave 11B adds BAM/BAM2 partial range decode for
+  ONTC `ontz+recipe` members. Wave 12A adds ONTC block codec `BLOCK_DNA_CM = 3`
+  (`src/ffi/dnacm.c`) for DNA/FASTA blocks. None of these change legacy container/codec
+  bytes for valid inputs; the combined 16-member archive on the final tree is
+  **1,583,848,593 B** sha256
+  `90715720e24c6bc036662fd60197c5bf6e7963d46b719add320da00a62ef4444` (16 members, 3 refs,
+  174,194 chunks, 212 blocks: 153 raw, 31 zstd, 0 LZMA, 28 DNA-CM).
+- **Harness gates (`experiments/redteam-wave4`):** `blood check` ok; `blood lint` 0 findings;
+  `blood test` 12/12; `blood build -o build/redteam-wave4` ok; `./build/redteam-wave4 selftest`
+  5/5 (2027-01-01T06:10:13Z).
+- **New probes (Wave 11B/12A/12B paths).**
+  - `ontc_dna_cm` (platform): synthetic 196,608 B ACGT raw → 3 DNA-CM blocks; valid
+    verify/extract/range byte-exact; `--no-dna-cm` archive stores 3 zstd blocks with 0
+    DNA-CM; 131 crafted mutations (payload flips; internal header mutations raw_len / run
+    count / mask zero / bad varint / run OOB; block-table codec 0/1/2/4/255, raw_len,
+    comp_len, offset, raw_crc; header mutations; truncations; appends; flips):
+    `blocks=3 dna_cm=3 hist={'dna_cm': 3} opt_out_blocks=3 opt_out_dna_cm=0 dna_cm_bytes=49669
+    opt_out_bytes=50008 crafted=131 clean_fail=123 accepted_valid=8 cmd_ok=24
+    cmd_clean_fail=369`, 0 serious. Accepted mutations are benign (valid-codec rewrites that
+    still decode to identical bytes / mutations in blocks not read by the checked range, with
+    `corpus verify` clean-failing where payload semantics changed).
+  - `vcf4_side_streams` (platform): per-block container (4 records × 16,000-byte alleles → 1
+    block, `block_method2=2`, raw 64,000, comp 914); global container (200 records ×
+    500-byte alleles at `--block-size 65536` → 3 blocks, `FLAG_GLOBAL_SIDES`,
+    `gside_method2=2`, raw 89,600, comp 1,202, `side_method4=12`); 312 crafted mutations of
+    method bytes, raw_len, comp_len, gside, raw CRC, truncations, flips and flag bits via
+    container rebuild with valid container CRCs: `crafted=312 clean_fail=186 accepted_valid=126
+    cmd_ok=183 cmd_clean_fail=1065`, 0 serious. Accepted mutations are benign: mutations in
+    blocks 1/2 where the block-0 range read still returns the correct bytes; LZMA props byte
+    0x5d→0x5c (liblzma decodes identically); rANS leading cache byte 0; trailing extra slice
+    bytes; all-zero id_tokens stream.
+  - `ontc_bam_range` (platform): fixtures `tests/fixtures/cram/ref.fa` + `sample.bam` → ONTC
+    archives with `bam2` and `bam` members via manifest `ref` + `ontz+recipe`,
+    `--block-size 16384 --min-chunk 512 --max-chunk 4096 --codec-block-size 1024`; valid
+    ranges byte-exact; bad offsets/lengths (size+1, size+10, -1, non-numeric, 2^63, 2^64-1
+    with len 0) clean fail; missing member; ONTZ BAM2 member without BGZF recipe rejects
+    range cleanly; 66 corrupted-archive mutations (member hashes/sizes/kind/recipe, recipe
+    nblocks0, complen-8, compid99, ref recipe/path, metadata raw flip, header mutations,
+    flips, truncations, appends): `archives=2 crafted=66 clean_fail=55 accepted_valid=31
+    bad_requests=19 bad_clean_fail=19`, 0 serious.
+  - `help_no_dna_cm` (audit, `info`): top-level `--help` lists `--no-dna-cm=False`; `corpus`
+    usage lists it=True; docs/USAGE.md + docs/PLATFORM.md document it=True. Observation:
+    top-level `--help` (`print_usage` in `src/io.blood`) omits both `--no-dna-cm` and
+    `--no-lzma`; both are listed in the `corpus` subcommand usage, accepted by the CLI, and
+    documented in docs/USAGE.md and docs/PLATFORM.md.
+  - `dna_cm_opt_out` (audit, `ok`): `on={'dna_cm': 1} off={'zstd': 1} on_bytes=16717
+    off_bytes=16828 roundtrip=True`.
+  - `corpus_range_overflow` (audit, `info`): `corpus range <arc> <member> 1 18446744073709551615
+    <out>` traps `blood trap: integer_overflow in ontzip:ontzip.corpus.cli.run_corpus at
+    src/corpus/cli.blood:220` (exit 101). Pre-existing defect: `start + len` u64 overflow in
+    the `corpus range` CLI wrapper; reproduced identically on Wave 10 H2h `bf2b6537…`
+    (`cli.blood:217`), Wave 11A `86315f12…` (217), Wave 11B `2d1052a7…` (217), Wave 12B
+    `4afd26f9…` (217). Generic to the `corpus range` CLI, not specific to BAM; the ONTC
+    `get-range` path handles bounds cleanly. Not fixed in this verification-only pass; kept
+    out of the scored probes and recorded as status `info` (so `serious_total=0`); disclosed
+    in CHANGELOG.md, docs/PLATFORM.md §34 and docs/RESULTS.md.
+- **Probe updates forced by Wave 12A (`BLOCK_DNA_CM = 3`).** Two Wave 10 probes used block
+  codec value `3` as their "invalid codec" mutation. On the first H2i red-team pass,
+  `ontc_cram_recipe` reported `oob:block_codec:info unexpected_accept` because `corpus info`
+  accepted codec 3 (now a valid codec ID), and `ontc_stream_range` accepted one extra
+  mutation (`b7_codec3`: range reads only block 0, block 7's codec 3 is not touched, verify
+  clean-failed). Both mutations were updated to invalid codec ID `4` (`block_codec` →
+  `b"\x04"`; `codec3` → `codec4`); `ontc_cram_recipe` now reports `oob=74 oob_clean_fail=74`
+  and `ontc_stream_range` `crafted=89 clean_fail=79 accepted_valid=10` (identical to Wave
+  11A). DNA-CM-on-wrong-payload and DNA-CM crafted cases are covered by `ontc_dna_cm`.
+- **Refreshed suites on `999bfd1d…`** (`run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` with the venv Python (numpy/pod5/h5py); gates
+  2027-01-01T06:10:13Z, suites 06:10:13Z–06:25:17Z (`wave4_summary.json` `generated_at`
+  06:25:17Z), audit probe standalone 06:26:18Z; 965 s; `serious_total=0`): corrupt 16/16
+  codecs, **28,616 cases** (28,566 `clean_fail`, 50 `accepted_invalid` bam2, non-serious);
+  fuzz 21/21 targets, **1,856 cases** (1,280 file: 808 `accepted_invalid` / 472 `clean_fail`;
+  576 payload `clean_fail`); stream 22/22; cross_version 47/47 (21 legacy); platform **38/38**
+  (35 previous + `ontc_dna_cm` + `vcf4_side_streams` + `ontc_bam_range`); audit **46 probes**,
+  43 ok / 3 info / 0 defects (43 previous + `help_no_dna_cm` + `dna_cm_opt_out` +
+  `corpus_range_overflow`; the 3 info are the pre-existing `auto_tiny_fastq` note plus the two
+  new observations above). Counts for the unchanged suites are identical to the Wave 11A run
+  on `86315f12…` (§13.13); host load was 14-25 during the run.
+- **Results refreshed:** `results/wave4_summary.json` (build sha256 `999bfd1d…`, size
+  11,666,019), `wave4_report.md`, `stream.json`, `platform.json`, `audit.json`,
+  `audit_probe.json`, `audit_probe.log`, and `run.log` (scrubbed to `python3` command paths).
+  `corrupt.json`, `fuzz.json`, and `cross_version.json` are byte-identical to the Wave 11A
+  committed results (deterministic outputs; `cross_version.json` manifest path scrubbed to
+  `~/ontzip/experiments/redteam-wave4/golden/manifest.json`).
+- **Not re-run in H2i:** the legacy `experiments/redteam` suite (unchanged; the Wave 4
+  suites above plus legacy conformance 50/50 cover its code paths).

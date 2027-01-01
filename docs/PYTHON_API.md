@@ -481,11 +481,13 @@ Against the final v1.0.0 build (Wave 9 H2g on `c420996`: `build/ontzip`
 build). On the final v1.0.1 candidate (`Wave 10 H2h`, `build/ontzip`
 11,533,043 B sha256 `bf2b6537…`, package version `1.0.1`, `build/libontzip.dylib`
 built by `make lib`), the suite ran **29/29** tests (16 subprocess + 13
-ctypes) in ~1.6 s. With the Wave 11D lib backend (same binaries:
-`build/ontzip` 11,533,043 B `bf2b6537…`, `build/libontzip.dylib` 10,153,244 B
-`e7b0b5b7…`), discovery runs **46/46** tests in ~8.6 s (16 subprocess + 13
-ctypes + 17 lib-backend/parity). Without the library built, the 13 ctypes and
-12 lib/parity tests skip and 21 tests run (16 subprocess + 5 backend unit
-tests); without the CLI binary, the subprocess and parity tests skip and the
-lib-backend tests still pass. The package `__version__` and `pyproject.toml`
-version stay `1.0.1`.
+ctypes) in ~1.6 s. With the Wave 11D lib backend, discovery runs **46/46**
+tests (16 subprocess + 13 ctypes + 17 lib-backend/parity), re-verified on the
+Wave 11+12 H2i final tree (`main` `6d85ab1`: `build/ontzip` 11,666,019 B
+`999bfd1d…`, `build/libontzip.dylib` 10,202,860 B `d540b3c6…`, package
+version `1.0.1`): **46/46** in ~7.6 s. Without the library built, the 13
+ctypes and 12 lib/parity tests skip and 21 tests run (16 subprocess + 5
+backend unit tests); without the CLI binary, the subprocess and parity tests
+skip and the lib-backend tests still pass. The package `__version__` and
+`pyproject.toml` version stay `1.0.1`. (Original Wave 11D numbers on the
+Wave 10 H2h binaries `bf2b6537…` / `e7b0b5b7…`: 46/46 in ~8.6 s.)

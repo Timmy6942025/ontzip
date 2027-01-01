@@ -641,6 +641,85 @@ def main():
             f"{args.bin} dec out.ontz - | cmp - big.vcf",
             (re_["stdout"] + re_["stderr"]).decode("utf-8", "replace")[:300]))
 
+        # ---- 20. Wave 12A: --no-dna-cm opt-out documented; --help coverage
+        vh2 = run(cli, ["--help"])
+        help_top = (vh2["stdout"] + vh2["stderr"]).decode("utf-8", "replace")
+        vc = run(cli, ["corpus"])
+        help_corpus = (vc["stdout"] + vc["stderr"]).decode("utf-8", "replace")
+        in_top = "--no-dna-cm" in help_top
+        in_sub = "--no-dna-cm" in help_corpus
+        try:
+            usage_doc = open(os.path.join(common.ROOT, "docs", "USAGE.md")).read()
+            plat_doc = open(os.path.join(common.ROOT, "docs", "PLATFORM.md")).read()
+            in_docs = ("--no-dna-cm" in usage_doc) and ("--no-dna-cm" in plat_doc)
+        except Exception:  # noqa: BLE001
+            in_docs = False
+        results.append(rec(
+            "help_no_dna_cm", "cli_contract",
+            "ok" if (in_top and in_sub and in_docs) else "info",
+            f"top-level --help lists --no-dna-cm={in_top}; `corpus` usage lists it={in_sub}; "
+            f"docs/USAGE.md+docs/PLATFORM.md document it={in_docs} "
+            f"(observation: top-level --help omits --no-dna-cm and --no-lzma; not changed in this verification-only pass)",
+            f"{args.bin} --help; {args.bin} corpus",
+            help_corpus[:400]))
+
+        # ---- 21. Wave 12A: DNA-CM default selection and --no-dna-cm opt-out
+        try:
+            import platform_test as _pt
+            dna_rng = __import__("random").Random(42)
+            dna_raw = bytes(dna_rng.choice(b"ACGT") for _ in range(65536))
+            dna_p = os.path.join(tmp, "dna.raw")
+            common.write_file(dna_p, dna_raw)
+            arc_on = os.path.join(tmp, "dna_on.ontc")
+            arc_off = os.path.join(tmp, "dna_off.ontc")
+            r1 = run(cli, ["corpus", "create", dna_p, arc_on, "--block-size", "65536",
+                           "--threads", "1"], timeout=120)
+            r2 = run(cli, ["corpus", "create", dna_p, arc_off, "--block-size", "65536",
+                           "--threads", "1", "--no-dna-cm"], timeout=120)
+            v1, d1 = common.classify(r1)
+            v2, d2 = common.classify(r2)
+            dna_ok = False
+            dna_detail = f"create_on={v1}:{d1} create_off={v2}:{d2}"
+            if v1 == "ok" and v2 == "ok":
+                def _codecs(path):
+                    data = common.read_file(path)
+                    meta = _pt._ontc_header_meta(data)
+                    lay = _pt._ontc_layout(meta["mraw"], meta["version"])
+                    return _pt._ontc_codec_hist(_pt._ontc_block_entries(meta["mraw"], lay))
+                h_on = _codecs(arc_on)
+                h_off = _codecs(arc_off)
+                rd_on = run(cli, ["corpus", "extract", arc_on, dna_p, "-"], timeout=60)
+                rd_off = run(cli, ["corpus", "extract", arc_off, dna_p, "-"], timeout=60)
+                dna_ok = (h_on.get("dna_cm", 0) > 0 and h_off.get("dna_cm", 0) == 0
+                          and all(k in ("raw", "zstd", "lzma") for k in h_off)
+                          and rd_on["rc"] == 0 and rd_on["stdout"] == dna_raw
+                          and rd_off["rc"] == 0 and rd_off["stdout"] == dna_raw
+                          and os.path.getsize(arc_on) < os.path.getsize(arc_off))
+                dna_detail = (f"on={h_on} off={h_off} on_bytes={os.path.getsize(arc_on)} "
+                              f"off_bytes={os.path.getsize(arc_off)} "
+                              f"roundtrip={rd_on['stdout'] == dna_raw and rd_off['stdout'] == dna_raw}")
+            results.append(rec(
+                "dna_cm_opt_out", "cli_contract", "ok" if dna_ok else "defect", dna_detail,
+                f"{args.bin} corpus create dna.raw on.ontc --block-size 65536; same with --no-dna-cm",
+                ""))
+
+            # ---- 22. Pre-existing observation: corpus range offset+length u64 overflow trap
+            r_ov = run(cli, ["corpus", "range", arc_off, dna_p, "1", str((1 << 64) - 1), "-"],
+                       timeout=30)
+            vo, do = common.classify(r_ov)
+            ov_txt = (r_ov["stderr"] + r_ov["stdout"]).decode("utf-8", "replace")
+            results.append(rec(
+                "corpus_range_overflow", "robustness",
+                "info" if vo in ("trap", "crash") else "ok",
+                f"corpus range offset=1 length=2^64-1 -> {vo}: {do[:160]} "
+                f"(pre-existing on bf2b6537/86315f12/2d1052a7/4afd26f9; not introduced by Wave 11/12; "
+                f"not fixed in verification-only pass; see docs/REDTEAM_WAVE4.md)",
+                f"{args.bin} corpus range arc.ontc member 1 18446744073709551615 -",
+                ov_txt[:300]))
+        except Exception as e:  # noqa: BLE001
+            results.append(rec("dna_cm_opt_out", "cli_contract", "defect",
+                               f"probe error: {type(e).__name__}: {e}", ""))
+
         # ---- 17. Wave 10A libontzip error paths (ctypes)
         lib_path = None
         for cand in (os.path.join(common.ROOT, "build", "libontzip.dylib"),

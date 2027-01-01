@@ -18,14 +18,15 @@ Wave 10A (2026-12-31, on the v1.0.1 candidate tree; Blood v0.0.28) adds:
   against both the dylib and the static archive) and a Python `ctypes` smoke
   test ([`python/tests/test_libontzip_ctypes.py`](../python/tests/test_libontzip_ctypes.py)).
 
-The CLI binaries are unchanged by the library build: the final v1.0.1 candidate
-builds `build/ontzip` 11,533,043 B sha256
-`bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432` and
-`build/ontzip-linux` 11,903,328 B sha256
-`2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef` (Wave 10 H2h)
-are byte-identical before and after `make lib`. (The earlier intermediate
-Wave 10B builds were 11,466,707 B `f8f79678…` / 11,819,744 B `7bc7bd37…`; the
-library output hashes below are from the final H2h tree.)
+The CLI binaries are unchanged by the library build: the Wave 11+12 H2i final
+verification tree (`6d85ab1`) builds `build/ontzip` 11,666,019 B sha256
+`999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5` and
+`build/ontzip-linux` 12,048,096 B sha256
+`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`, both
+byte-identical before and after `make lib`; the library output hashes below are
+from this final H2i tree (`make lib-test` passed: C smoke against both libs, 15
+exported symbols, 13 ctypes tests). (The earlier v1.0.1 candidate Wave 10 H2h
+builds were 11,533,043 B `bf2b6537…` / 11,903,328 B `2cfa8746…`.)
 
 ## Build
 
@@ -42,8 +43,8 @@ output paths in `build/` — Blood builds are output-path-dependent):
 
 | Artifact | Bytes | SHA-256 |
 |---|---:|---|
-| `build/libontzip.dylib` | 10,153,244 | `e7b0b5b72fd4f870355b18eb5b62d853d79ba3b4f336ce16c597c97fee936fb5` |
-| `build/libontzip.a` | 14,870,672 | `7218adadcde2937d75be2ab978ffb052975193c2b3da8b6fdb9648de4eef89e4` |
+| `build/libontzip.dylib` | 10,202,860 | `d540b3c6953b14aa2069d7928fd71d16e985fdea8e88537fda8dc8fdb6e6ce9a` |
+| `build/libontzip.a` | 14,992,040 | `6c2ec5b666ef5edb96374314019624afcf0c5b8b778c03a416882568bc4ba4ef` |
 | `include/libontzip.h` | 12,370 | `b4d5764393372fee4de408b90af612252cc9985bdf67b330410d0a6b3f9ba2e6` |
 | `build/libontzip.generated.h` | 3,177 | Blood-generated header (cdylib) for reference |
 | `build/libontzip.static.generated.h` | 3,198 | Blood-generated header (staticlib) for reference |
@@ -364,35 +365,37 @@ to the CLI for CLI-only features and container types the buffer API rejects;
 see [PYTHON_API.md](PYTHON_API.md) for the dispatch rules, report
 reconstruction, and parity tests.
 
-## Verification (Wave 10A; refreshed on the final Wave 10 H2h tree)
+## Verification (Wave 10A; refreshed on the final Wave 11+12 H2i tree)
 
 Final-build results on macOS arm64 (Apple M4 Pro, Blood v0.0.28, tree
-`5b95cba` = Wave 10D on Wave 10C on Wave 10A/10B, 2027-01-01): `make lib`
-produces `build/libontzip.dylib` 10,153,244 B `e7b0b5b7…` and
-`build/libontzip.a` 14,870,672 B `7218adad…`; `make lib-test` passes the C
-smoke test against both the shared dylib and the static archive, confirms the
-15 exported symbols in the dylib match `include/libontzip.h`, and passes the
-13 Python `ctypes` tests; `python3 -m unittest discover -s python/tests` runs
-**29/29** tests (16 subprocess + 13 ctypes) in ~1.6 s. `build/ontzip`
-(`bf2b6537…`) and `build/ontzip-linux` (`2cfa8746…`) are unchanged before and
-after `make lib`; root gates on the same tree are `blood check` ok, `blood
-lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 304/304,
-`selftest` 34/34, legacy conformance 50/50. Linux library build/runtime
+`6d85ab1` = Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B `6066931` /
+Wave 11C `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`,
+2027-01-01): `make lib` produces `build/libontzip.dylib` 10,202,860 B
+`d540b3c6…` and `build/libontzip.a` 14,992,040 B `6c2ec5b6…`; `make lib-test`
+passes the C smoke test against both the shared dylib and the static archive,
+confirms the 15 exported symbols in the dylib match `include/libontzip.h`
+(12,370 B `b4d57643…`), and passes the 13 Python `ctypes` tests;
+`python3 -m unittest discover -s python/tests` runs **46/46** tests (16
+subprocess + 13 ctypes + 17 lib-backend/parity) in ~7.6 s. `build/ontzip`
+(`999bfd1d…`, 11,666,019 B) and `build/ontzip-linux` (`cc915742…`, 12,048,096 B)
+are unchanged before and after `make lib`; root gates on the same tree are
+`blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test
+--timeout 120` **312/312**, `selftest` 34/34, legacy conformance 50/50
+(refreshed for `999bfd1d…`), `make linux` ok. Linux library build/runtime
 remains unverified (see below).
 
 Wave 11D (`python/ontzip` ctypes backend with CLI fallback) adds
-`python/tests/test_lib_backend.py` (17 tests) on the same binaries
-(`build/libontzip.dylib` `e7b0b5b7…`, `build/ontzip` `bf2b6537…`, both
-unchanged): the Python suite runs **46/46** (16 subprocess + 13 ctypes + 17
-lib-backend/parity, including byte-identical containers and matching
-verify/info reports vs the CLI across 21 encode cases), and the root gates are
-unchanged (`blood check` ok, `blood lint` 0 findings + 1 pre-existing advice,
-`blood test --timeout 120` 304/304, `selftest` 34/34, legacy conformance
-50/50, `make lib-test`, `make linux`). See [PYTHON_API.md](PYTHON_API.md) for
-the backend selection rules and documented limitations (CLI-only random
-access, `timeout`, `block_size`, `extra_args`, stdin/stdout, `info` text,
-decode-to-bytes containers BAM/BAM2/CRAM/POD5, and partial multi-block verify
-`raw_bytes`).
+`python/tests/test_lib_backend.py` (17 tests): the Python suite runs **46/46**
+(16 subprocess + 13 ctypes + 17 lib-backend/parity, including byte-identical
+containers and matching verify/info reports vs the CLI across 21 encode cases),
+re-verified on the H2i final tree (`build/libontzip.dylib` `d540b3c6…`,
+`build/ontzip` `999bfd1d…`). See [PYTHON_API.md](PYTHON_API.md) for the backend
+selection rules and documented limitations (CLI-only random access, `timeout`,
+`block_size`, `extra_args`, stdin/stdout, `info` text, decode-to-bytes
+containers BAM/BAM2/CRAM/POD5, and partial multi-block verify `raw_bytes`).
+(Original Wave 10 H2h candidate numbers: `build/libontzip.dylib` 10,153,244 B
+`e7b0b5b7…`, `build/libontzip.a` 14,870,672 B `7218adad…`, Python 29/29,
+`build/ontzip` `bf2b6537…`, `blood test --timeout 120` 304/304.)
 
 Original Wave 10A run (macOS arm64, Apple M4 Pro, Blood v0.0.28, tree on
 Wave 10B `12df349` + Wave 10A; intermediate hashes):
@@ -416,8 +419,8 @@ OK
 
 - `build/ontzip` sha256 `f8f79678…` (11,466,707 B) before and after the wave
   — byte-identical to the Wave 10B CLI-only build; `make linux` reproduces
-  `7bc7bd37…` (11,819,744 B) (intermediate Wave 10B build; the final H2h
-  binaries are `bf2b6537…` / `2cfa8746…`, see above).
+  `7bc7bd37…` (11,819,744 B) (intermediate Wave 10B build; the final H2i
+  binaries are `999bfd1d…` / `cc915742…`, see above).
 - C smoke checks: 40 per binary (FASTQ/ONTR/VCF encode/verify/info/decode,
   corrupt-verify failure, buffer encode/decode, generic auto buffer round-trip,
   auto defaults, 8 error paths, clear_error, `ontzip_free(NULL)`, and pthreads
@@ -427,7 +430,7 @@ OK
   `signal-sf --model` (`models/model_uhr_fast64.sfm`).
 - `blood check` ok; `blood lint` 0 findings (1 pre-existing advice
   `src/cram/cram.blood:113`); `blood test --timeout 120` **301/301** in Wave
-  10A (**304/304** on the final H2h tree); `./build/ontzip selftest` 34/34;
+  10A (**312/312** on the final H2i tree); `./build/ontzip selftest` 34/34;
   legacy conformance 50/50; `make linux` ok; Python suite 29/29 when the
   library is built (`python3 -m unittest discover -s python/tests -v`: 16
   existing subprocess tests + 13 ctypes tests; the ctypes tests skip cleanly
@@ -476,8 +479,8 @@ Recorded for future library work (details in [BLOOD.md](BLOOD.md)):
   linker (`-lzstd -lz -lbz2 -llzma -lm -lpthread`); `make lib` is intended to
   run natively on Linux with Blood v0.0.28 and the zstd/zlib/bzip2/lzma
   development packages. It was **not** cross-built or runtime-verified in
-  Wave 10A (or in H2h): `make linux` emits only the static x86-64 CLI binary
-  (unchanged, `2cfa8746…` on the final H2h tree), and cross-building the
+  Wave 10A (or in H2h/H2i): `make linux` emits only the static x86-64 CLI
+  binary (unchanged, `cc915742…` on the final H2i tree), and cross-building the
   library needs a musl sysroot or the
   IR + `zig cc` pipeline (the same one `tools/build_linux.sh` uses for the
   CLI). Runtime verification of a Linux library needs a Linux runner.

@@ -26,6 +26,22 @@
 > findings (§13.12). H2h timings were measured under heavy concurrent load and are not
 > comparable to the quieter Wave 9C/10D measurements retained here.
 >
+> **Wave 11+12 H2i final verification (2027-01-01, on `main` `6d85ab1`, Blood v0.0.28):**
+> `build/ontzip` **11,666,019 B** sha256
+> `999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`, `build/ontzip-linux`
+> **12,048,096 B** sha256
+> `cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e` (GitHub Actions run
+> 53097702144). Competitor measurements below are unchanged (same-file baselines measured in
+> Wave 9C; no competitor-affecting format changed). ONTZ container sizes on the final tree:
+> VCF4 GIAB **20,599,877 B** (was 20,601,834 B), SUP **19,668,485 B** (was 20,639,970 B),
+> Tier1 **9,795,367 B** (was 10,469,194 B) from Wave 12B side-stream compression; combined
+> 16-member ONTC archive **1,583,848,593 B** sha256
+> `90715720e24c6bc036662fd60197c5bf6e7963d46b719add320da00a62ef4444` (153 raw, 31 zstd, 0
+> LZMA, 28 DNA-CM); all other ONTZ reference sizes are unchanged. The H2i conformance matrix
+> and red-team suites were run fresh on `999bfd1d…` (see `docs/conformance/README.md` and
+> `docs/REDTEAM_WAVE4.md` §13.14). H2i timings were measured under concurrent verification
+> load and are not comparable to the quieter Wave 9C/10D measurements retained here.
+>
 > Historical 2026-12-26 snapshot (retained for provenance, with its tables updated where
 > Wave 9C changed a value) follows below the Wave 9C section.
 
