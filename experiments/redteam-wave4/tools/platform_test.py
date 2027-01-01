@@ -3165,6 +3165,322 @@ def probe_wave11_bam_range(cli, tmpdir, sink):
                 detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
 
 
+def _fqz9_qual_info(comp):
+    """Return (T, T_offset, K) for an FQZ9/FQZ10 v1 payload, or None."""
+    if len(comp) < 8 or comp[:4] != b"FQZ9" or comp[4] != 1:
+        return None
+    pos = 5
+
+    def rv():
+        nonlocal pos
+        x = 0
+        shift = 0
+        while True:
+            if pos >= len(comp):
+                raise ValueError("truncated varint")
+            b = comp[pos]
+            pos += 1
+            x |= (b & 127) << shift
+            if not (b & 128):
+                return x
+            shift += 7
+            if shift >= 64:
+                raise ValueError("bad varint")
+
+    try:
+        rv()
+        rv()
+        rv()
+        hdr_len = rv()
+        seq_len = rv()
+        qual_len = rv()
+        rv()
+    except ValueError:
+        return None
+    qoff = pos + hdr_len + seq_len
+    if qual_len < 2 or qoff + qual_len > len(comp):
+        return None
+    K = comp[qoff]
+    t_off = qoff + 1 + K
+    if t_off >= len(comp):
+        return None
+    return comp[t_off], t_off, K
+
+
+def _patch_block_comp(cont, blk, new_comp):
+    """Replace a block's compressed payload and refresh block CRC32C fields."""
+    import struct
+    b = bytearray(cont)
+    start = blk["offset"]
+    cstart = start + 40
+    if len(new_comp) != blk["comp_len"]:
+        raise ValueError("comp length changed")
+    b[cstart:cstart + len(new_comp)] = new_comp
+    struct.pack_into("<I", b, start + 24, ref.crc32c(new_comp))
+    struct.pack_into("<I", b, start + 36, ref.crc32c(bytes(b[start:start + 36])))
+    return bytes(b)
+
+
+def probe_wave14_fqz10_sme(cli, tmpdir, sink):
+    """Wave 14A FQZ10 SME batch-16 quality path: T counts, fallbacks, crafted mutations."""
+    name = "fqz10_sme_batch"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "fqz10sme")
+    os.makedirs(wd, exist_ok=True)
+    raw = formats.fastq_nn_bytes(192, 2048, seed=7)
+    raw_p = os.path.join(wd, "in.fastq")
+    common.write_file(raw_p, raw)
+
+    def enc(label, threads=4, env=None):
+        out_p = os.path.join(wd, label + ".ontz")
+        r = cli.run(["enc", "--codec", "fastq-nn", "--threads", str(threads), raw_p, out_p],
+                    timeout=300, env=env)
+        v, d = common.classify(r)
+        if v != "ok" or not os.path.exists(out_p):
+            return None, None, f"{v}: {d}"
+        cont = common.read_file(out_p)
+        try:
+            pc = ref.parse_container(cont)
+        except Exception as e:  # noqa: BLE001
+            return cont, None, f"parse: {e}"
+        ts = []
+        for b in pc["blocks"]:
+            qi = _fqz9_qual_info(b["comp"])
+            if qi is None:
+                return cont, None, "payload not FQZ9/FQZ10 v1"
+            ts.append(qi[0])
+        return cont, ts, None
+
+    def rt(label, cont):
+        rd = cli.run(["dec", "--threads", "4", "-", "-"], stdin_data=cont, timeout=300)
+        vd, dd = common.classify(rd)
+        if vd != "ok":
+            return f"{label}: dec {vd}: {dd}"
+        if rd["stdout"] != raw:
+            return f"{label}: decoded {len(rd['stdout'])} != raw {len(raw)}"
+        return None
+
+    cont_def, ts_def, err = enc("default")
+    if err:
+        serious.append(("enc_default", "wrong_roundtrip", err))
+    else:
+        t_def = ts_def[0]
+        counts["default_T"] = t_def
+        if any(t != t_def for t in ts_def):
+            serious.append(("default_T", "spec_mismatch", f"mixed T {ts_def}"))
+        if t_def not in (4, 128):
+            serious.append(("default_T", "spec_mismatch", f"unexpected T={t_def}"))
+        e = rt("default", cont_def)
+        if e:
+            serious.append(("dec_default", "wrong_roundtrip", e))
+
+    cont_off, ts_off, err = enc("sme_off", env={"ONTZIP_SME": "0"})
+    if err:
+        serious.append(("enc_sme_off", "wrong_roundtrip", err))
+    else:
+        t_off = ts_off[0]
+        counts["sme_off_T"] = t_off
+        if t_off != 4:
+            serious.append(("sme_off_T", "spec_mismatch", f"T={t_off} expected 4"))
+        e = rt("sme_off", cont_off)
+        if e:
+            serious.append(("dec_sme_off", "wrong_roundtrip", e))
+
+    if not err and counts.get("default_T") == 128:
+        cont_t16, ts_t16, err16 = enc("sme_t16", env={"ONTZIP_SME_T": "16"})
+        cont_c16, ts_c16, errc16 = enc("canon_t16", threads=16, env={"ONTZIP_SME": "0"})
+        if err16 or errc16:
+            serious.append(("t16", "wrong_roundtrip", err16 or errc16))
+        else:
+            counts["sme_t16_T"] = ts_t16[0]
+            counts["canon_t16_T"] = ts_c16[0]
+            if ts_t16[0] != 16 or ts_c16[0] != 16:
+                serious.append(("t16_T", "spec_mismatch",
+                                f"sme={ts_t16[0]} canon={ts_c16[0]}"))
+            if cont_t16 != cont_c16:
+                serious.append(("t16_bytes", "spec_mismatch",
+                                "SME T=16 container differs from canonical T=16"))
+            e = rt("sme_t16", cont_t16)
+            if e:
+                serious.append(("dec_sme_t16", "wrong_roundtrip", e))
+        cont_t192, ts_t192, err192 = enc("sme_t255", env={"ONTZIP_SME_T": "255"})
+        if err192:
+            serious.append(("enc_sme_t255", "wrong_roundtrip", err192))
+        else:
+            counts["sme_t255_T"] = ts_t192[0]
+            if ts_t192[0] != 192:
+                serious.append(("sme_t255_T", "spec_mismatch", f"T={ts_t192[0]} expected 192"))
+            e = rt("sme_t255", cont_t192)
+            if e:
+                serious.append(("dec_sme_t255", "wrong_roundtrip", e))
+
+    if cont_def is not None:
+        try:
+            pc = ref.parse_container(cont_def)
+            blk = pc["blocks"][0]
+            qi = _fqz9_qual_info(blk["comp"])
+            t_off = qi[1]
+            comp = blk["comp"]
+        except Exception:  # noqa: BLE001
+            pc, blk, t_off, comp = None, None, None, None
+        if pc is not None:
+            def check_crafted(label, data):
+                p = os.path.join(wd, "mut_%s.ontz" % label)
+                common.write_file(p, data)
+                out_p = os.path.join(wd, "mut_%s.out" % label)
+                if os.path.exists(out_p):
+                    os.remove(out_p)
+                counts["crafted"] = counts.get("crafted", 0) + 1
+                rd = cli.run(["dec", "--threads", "1", p, out_p], timeout=120)
+                vd, dd = common.classify(rd)
+                if vd in ("trap", "crash", "timeout"):
+                    serious.append(("corrupt:" + label, vd, dd))
+                    return
+                rv = cli.run(["verify", p], timeout=120)
+                vv, dv = common.classify(rv)
+                if vv in ("trap", "crash", "timeout"):
+                    serious.append(("verify:" + label, vv, dv))
+                    return
+                if vd == "ok":
+                    if not os.path.exists(out_p) or common.read_file(out_p) != raw:
+                        serious.append(("corrupt:" + label, "silent_corruption",
+                                        "dec accepted mutated FQZ10 container with wrong output"))
+                    elif vv == "ok":
+                        counts["accepted_valid"] = counts.get("accepted_valid", 0) + 1
+                    else:
+                        serious.append(("verify:" + label, "spec_mismatch",
+                                        "dec ok but verify failed on the same container"))
+                else:
+                    counts["clean_fail"] = counts.get("clean_fail", 0) + 1
+                    if vv == "ok":
+                        serious.append(("verify:" + label, "unexpected_accept",
+                                        "verify ok while dec rejected the mutated container"))
+
+            def set_t(val):
+                c = bytearray(comp)
+                c[t_off] = val
+                return _patch_block_comp(cont_def, blk, bytes(c))
+
+            def flip(off, xor=0x5A):
+                c = bytearray(comp)
+                c[off] ^= xor
+                return _patch_block_comp(cont_def, blk, bytes(c))
+
+            for val in (0, 17, 255):
+                data = set_t(val)
+                p = os.path.join(wd, "mut_T%d.ontz" % val)
+                common.write_file(p, data)
+                out_p = os.path.join(wd, "mut_T%d.out" % val)
+                if os.path.exists(out_p):
+                    os.remove(out_p)
+                counts["crafted"] = counts.get("crafted", 0) + 1
+                rd = cli.run(["dec", "--threads", "1", p, out_p], timeout=120)
+                vd, dd = common.classify(rd)
+                rv = cli.run(["verify", p], timeout=120)
+                vv, dv = common.classify(rv)
+                if vd in ("trap", "crash", "timeout"):
+                    serious.append(("corrupt:T%d" % val, vd, dd))
+                elif vv in ("trap", "crash", "timeout"):
+                    serious.append(("verify:T%d" % val, vv, dv))
+                elif vd == "ok":
+                    okout = os.path.exists(out_p) and common.read_file(out_p) == raw
+                    if not okout:
+                        serious.append(("corrupt:T%d" % val, "silent_corruption",
+                                        "dec accepted mutated T with wrong output"))
+                    elif vv == "ok":
+                        counts["accepted_valid"] = counts.get("accepted_valid", 0) + 1
+                    else:
+                        serious.append(("verify:T%d" % val, "spec_mismatch",
+                                        "dec ok but verify failed"))
+                else:
+                    counts["clean_fail"] = counts.get("clean_fail", 0) + 1
+                    if vv == "ok":
+                        serious.append(("verify:T%d" % val, "unexpected_accept",
+                                        "verify ok while dec rejected"))
+                if val == 0 and vd == "ok":
+                    serious.append(("corrupt:T0", "unexpected_accept",
+                                    "T=0 accepted by decoder"))
+
+            offs = sorted(set([0, 1, 4, 5, t_off - 1, t_off + 1, len(comp) // 2,
+                               len(comp) - 2, len(comp) - 1]))
+            for off in offs:
+                if 0 <= off < len(comp):
+                    check_crafted("flip%d" % off, flip(off))
+            for cut in sorted(set([12, len(cont_def) // 4, len(cont_def) // 2,
+                                   len(cont_def) - 1])):
+                if 0 <= cut < len(cont_def):
+                    check_crafted("trunc%d" % cut, cont_def[:cut])
+            for extra in (1, 64):
+                check_crafted("append%d" % extra, cont_def + b"\x00" * extra)
+
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = ("default_T=%s sme_off_T=%s sme_t16_T=%s canon_t16_T=%s sme_t255_T=%s "
+              "crafted=%d clean_fail=%d accepted_valid=%d" % (
+                  counts.get("default_T"), counts.get("sme_off_T"), counts.get("sme_t16_T"),
+                  counts.get("canon_t16_T"), counts.get("sme_t255_T"),
+                  counts.get("crafted", 0), counts.get("clean_fail", 0),
+                  counts.get("accepted_valid", 0)))
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
+                detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
+def probe_wave14_bamz6_default(cli, tmpdir, sink):
+    """Wave 14B BAMZ v6 6 MiB default block size, explicit override, profile and legacy defaults."""
+    name = "bamz6_default_block"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "bamz6default")
+    os.makedirs(wd, exist_ok=True)
+    raw = formats.bam_bytes(3, seed=11)
+    raw_p = os.path.join(wd, "in.bam")
+    common.write_file(raw_p, raw)
+    cases = [
+        ("bam2_default", ["--codec", "bam2"], 6291456, b"BAMZ"),
+        ("bam2_explicit_8m", ["--codec", "bam2", "--block-size", "8M"], 8388608, b"BAMZ"),
+        ("bam2_explicit_32m", ["--codec", "bam2", "--block-size", "32M"], 33554432, b"BAMZ"),
+        ("bam2_profile_max", ["--codec", "bam2", "--profile", "max"], 33554432, b"BAMZ"),
+        ("bam2_profile_archive", ["--codec", "bam2", "--profile", "archive"], 33554432, b"BAMZ"),
+        ("auto_profile_max", ["--profile", "max"], 33554432, b"BAMZ"),
+        ("bam_v1_default", ["--codec", "bam"], 33554432, b"BAMZ"),
+    ]
+    for label, flags, want_bs, want_magic in cases:
+        out_p = os.path.join(wd, label + ".ontz")
+        r = cli.run(["enc"] + flags + ["--threads", "1", raw_p, out_p], timeout=120)
+        v, d = common.classify(r)
+        if v != "ok" or not os.path.exists(out_p):
+            serious.append((label, "wrong_roundtrip", f"{v}: {d}"))
+            continue
+        cont = common.read_file(out_p)
+        try:
+            pc = ref.parse_container(cont)
+        except Exception as e:  # noqa: BLE001
+            serious.append((label, "spec_mismatch", f"parse: {e}"))
+            continue
+        counts[label + "_block_size"] = pc["block_size"]
+        if pc["block_size"] != want_bs:
+            serious.append((label, "spec_mismatch",
+                            f"block_size {pc['block_size']} != {want_bs}"))
+        if pc["first_magic"] != want_magic:
+            serious.append((label, "spec_mismatch",
+                            f"magic {pc['first_magic']!r} != {want_magic!r}"))
+        rd = cli.run(["dec", "--threads", "1", "-", "-"], stdin_data=cont, timeout=120)
+        vd, dd = common.classify(rd)
+        if vd != "ok":
+            serious.append((label + "_dec", "wrong_roundtrip", dd))
+        elif rd["stdout"] != raw:
+            serious.append((label + "_dec", "silent_corruption",
+                            f"decoded {len(rd['stdout'])} != raw {len(raw)}"))
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = " ".join("%s=%s" % (k, counts[k]) for k in sorted(counts))
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
+                detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -3203,6 +3519,8 @@ def main():
         results.append(probe_wave12_ontc_dna_cm(cli, tmpdir, sink))
         results.append(probe_wave12_vcf4_sides(cli, tmpdir, sink))
         results.append(probe_wave11_bam_range(cli, tmpdir, sink))
+        results.append(probe_wave14_fqz10_sme(cli, tmpdir, sink))
+        results.append(probe_wave14_bamz6_default(cli, tmpdir, sink))
     finally:
         common.cleanup(tmpdir)
     out = dict(bin=args.bin, summary=sink.summary(), results=results)

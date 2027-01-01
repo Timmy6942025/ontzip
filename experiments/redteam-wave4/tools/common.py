@@ -40,7 +40,7 @@ def load_registry() -> dict:
         return json.load(f)
 
 
-def run_cmd(cmd, stdin_data=None, timeout=30.0, cwd=None, measure_rss=False):
+def run_cmd(cmd, stdin_data=None, timeout=30.0, cwd=None, measure_rss=False, env=None):
     """Run a command; return dict(rc, stdout, stderr, timed_out, signal, rss_bytes)."""
     rss_bytes = None
     if measure_rss:
@@ -52,7 +52,8 @@ def run_cmd(cmd, stdin_data=None, timeout=30.0, cwd=None, measure_rss=False):
                 cmd = [time_bin, "-v"] + list(cmd)
     t0 = time.monotonic()
     try:
-        p = subprocess.run(cmd, input=stdin_data, capture_output=True, timeout=timeout, cwd=cwd)
+        p = subprocess.run(cmd, input=stdin_data, capture_output=True, timeout=timeout, cwd=cwd,
+                           env=(dict(os.environ, **env) if env else None))
         rc, out, err, timed_out = p.returncode, p.stdout, p.stderr, False
     except subprocess.TimeoutExpired as e:
         rc, out, err, timed_out = None, e.stdout or b"", e.stderr or b"", True
@@ -131,9 +132,9 @@ class Cli:
         self._flag_cache = {}
         self._help = None
 
-    def run(self, args, stdin_data=None, timeout=None, measure_rss=False):
+    def run(self, args, stdin_data=None, timeout=None, measure_rss=False, env=None):
         return run_cmd([self.bin] + list(args), stdin_data=stdin_data,
-                       timeout=timeout or self.timeout, measure_rss=measure_rss)
+                       timeout=timeout or self.timeout, measure_rss=measure_rss, env=env)
 
     def help_text(self):
         if self._help is None:

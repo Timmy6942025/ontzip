@@ -1,38 +1,33 @@
 # ONTZ quickstart
 
-> **Wave 14B note (BAMZ v6 6 MiB default).** This walkthrough was captured on the H2i build
-> `999bfd1d…`; Wave 14B (`846289b7…`) changes the BAMZ v6 writer default block size (6 MiB)
-> and the SME decode worker count relative to its Wave 14A base `3e25cad` (Wave 14A also changes
-> SME-host `fastq-nn` container sizes; see the Wave 14A sections in `docs/RESULTS.md` and
-> `docs/BENCHMARKS.md`). BAMZ v6 outputs in the BAMZ section below therefore change: on Wave
-> 14B the sample container is `4af67696…` (1,261 B, header 6,291,456), tumor **91,593,234 B**
-> (62 blocks), normal **41,653,647 B** (27 blocks), demo **30,208,111 B** (21 blocks), all
-> decoded SHA-256 values unchanged. Adding `--block-size 32M` reproduces every BAMZ v6 value
-> captured below (`e1cd24d3…` sample, 91,470,017 B tumor, 41,563,780 B normal, 30,126,526 B
-> demo).
-
-This walkthrough was run end-to-end on the **Wave 11+12 H2i final verification build** on
-`main` `8e58609` (build base `6d85ab1`; Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B `6066931` / Wave 11C
-`7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`, 2027-01-01): `build/ontzip`
-**11,666,019 B**, SHA-256 `999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`
+This walkthrough was run end-to-end on the **Wave 13+14 H2j final verification build** on
+`main` `b2fbcf1` (Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy on Wave
+14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on Wave 13C
+`b87af1e` v1.0.1 release notes on H2i-verified `8e58609`, 2027-01-01): `build/ontzip`
+**11,699,123 B**, SHA-256 `846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6`
 (Apple M4 Pro, macOS arm64, Blood v0.0.28). Every command below was executed on that binary
 and every size and SHA-256 value matched the captured outputs (first captured on the Wave 8
 H2f build `fd59bc10…`, re-verified on the v1.0.0 build `79bc926c…`, the v1.0.1 candidate Wave
-10 H2h `bf2b6537…`, and the final H2i build `999bfd1d…`). Paths use `/tmp/ontz-qs` for scratch
-containers.
+10 H2h `bf2b6537…`, the H2i build `999bfd1d…`, and the final H2j build `846289b7…`). Paths
+use `/tmp/ontz-qs` for scratch containers.
+
+Wave 13+14 changed three writer defaults relative to H2i: BAMZ v6 (`--codec bam2`) now defaults
+to 6 MiB blocks (explicit `--block-size 32M` reproduces every pre-14B BAMZ v6 container hash),
+SME-host `fastq-nn` (`--codec fastq-nn`) writes T=128 stream archives by default (canonical
+T=4 with `ONTZIP_SME=0` or on non-SME hosts; the BAMZ v6 and ONTC rows below reflect the new
+defaults), and BAM/BAM2 ONTC range reads skip the reference build for empty/zero-raw ranges.
 
 The same build is also cross-compiled to a static x86-64 Linux binary:
-`build/ontzip-linux` **12,048,096 B**, SHA-256
-`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e` (`make linux`), runtime
-verified on GitHub Actions run 53097702144. Sizes and SHA-256 values are deterministic;
+`build/ontzip-linux` **12,054,816 B**, SHA-256
+`3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3` (`make linux`), runtime
+verified on GitHub Actions run 53137245545. Sizes and SHA-256 values are deterministic;
 timings (`elapsed_ms`, MB/s) vary with host load and are shown as captured.
 
-The v1.0.0 release binaries remain `79bc926c…` / `4d847616…`; the v1.0.1 tag and GitHub release
-are created by the Captain after the owner's go-ahead (candidate pending tag/release; see
-[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)). `main` (`8e58609`, H2i docs on build base
-`6d85ab1`) carries the v1.0.1 candidate changes (Wave 10A–10D, Wave 11A/11B/11C/11D and
-Wave 12A/12B), verified in the Wave 11+12 H2i pass (`999bfd1d…`) and summarized in
-[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md), [CHANGELOG.md](../CHANGELOG.md) and
+The v1.0.0 release binaries remain `79bc926c…` / `4d847616…`. v1.0.1 is **released** at tag
+`v1.0.1` (commit `e85df74`, 2027-01-01) with binaries `999bfd1d…` / `cc915742…`; see
+[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md). `main` (`b2fbcf1`, H2j docs) is ahead of
+v1.0.1 with the post-release Wave 13A fixes and Wave 14A/14B codec changes, verified in the
+H2j pass (`846289b7…`) and summarized in [CHANGELOG.md](../CHANGELOG.md) and
 [RESULTS.md](RESULTS.md).
 
 ## 1. Build and identify the binary
@@ -47,7 +42,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cd ontzip
 blood build -o build/ontzip
 shasum -a 256 build/ontzip
-# 999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5  build/ontzip  (final Wave 11+12 H2i build; v1.0.0 was 79bc926c…)
+# 846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6  build/ontzip  (final Wave 13+14 H2j build; v1.0.1 release was 999bfd1d…, v1.0.0 was 79bc926c…)
 ./build/ontzip --version
 # ontzip 1.0.1
 # container: ontz-v1 (version 1)
@@ -61,8 +56,8 @@ byte-reproducible; other compilers/architectures produce different hashes, so ve
 behavior with `selftest` and `codecs`.
 
 The v1.0.0 release binary had no `--version`/`version`/`-V` command (they exited 2 with
-`ontzip: unknown command: ...`). The v1.0.1 candidate adds `version`, `--version`, and `-V`
-(exit 0), printing:
+`ontzip: unknown command: ...`). v1.0.1 (released at tag `e85df74`) adds `version`, `--version`,
+and `-V` (exit 0), printing:
 
 ```text
 $ ./build/ontzip --version
@@ -83,9 +78,10 @@ with:
 ./build/ontzip selftest      # selftest: 34/34 passed
 ```
 
-See the v1.0.1 candidate changes and verification in
-[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md) and the version-reporting note in
-[RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md).
+See the v1.0.1 release changes in [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md) and the
+version-reporting note in [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md); post-v1.0.1
+Wave 13A/14A/14B changes and the H2j verification are in [CHANGELOG.md](../CHANGELOG.md) and
+[RESULTS.md](RESULTS.md).
 
 ## 2. Corpora
 
@@ -181,7 +177,12 @@ shasum -a 256 /tmp/ontz-qs/reads.ontz
 
 For the smallest FASTQ bytes, `--codec fastq-nn` (FQZ10) writes a whole-file archive and
 requires UUID-headered 4-line FASTQ (pipe `gzip -dc`; gzip input is rejected). It is slow
-(~1–2 MB/s) and decodes with `./build/ontzip dec archive.ontz out.fastq`.
+and decodes with `./build/ontzip dec archive.ontz out.fastq`. Wave 14A selects `T=128` on
+SME hosts at `--threads 4` (T=192 at `--threads 6+`); `ONTZIP_SME=0` or a non-SME host
+uses the canonical T=4 stream encoder (byte-identical to pre-14A containers), and
+`ONTZIP_SME_T=N` forces a stream count (T=16 reproduces canonical T=16 bytes). On the H2j
+build `gm24631_271` is **76,418,655 B** (`829aac1a…`, 10 blocks, T=128) by default and
+**76,417,107 B** (`30bbdffc…`) with `ONTZIP_SME=0`; both decode to SHA-256 `417e1b94…`.
 
 ### BED (BEDZ v2)
 
@@ -217,18 +218,23 @@ shasum -a 256 /tmp/ontz-qs/tumor.ontz
 # a125889076873e9a212d0188724067cdbbc0581a9ea3b191a9a7712e0445981c  -
 ```
 
-The cold-archive BAM path is `--codec bam2 --ref` (BAMZ v6). It is much slower (~3 minutes
-encode, ~6 minutes decode for the full 382 MB tumor BAM at 4T under shared host load) and
-reaches **91,470,017 B** on `demo_tumor.bam` (-17.01% vs CRAM v3.1, -0.9965% vs BAMZ v5;
-normal 41,563,780 B, demo 30,126,526 B). To exercise the same CLI path quickly, use the small
-fixture:
+The cold-archive BAM path is `--codec bam2 --ref` (BAMZ v6). Wave 14B makes **6 MiB** the
+default block size: on `demo_tumor.bam` the container is **91,593,234 B** (`dbe4c1b1…`, 62
+blocks; +123,217 B / +0.1347% vs the historical 32 MiB container), normal **41,653,647 B**
+(`ae0403d0…`, 27 blocks), demo **30,208,111 B** (`944a257a…`, 21 blocks); decoded SHA-256
+values are unchanged. Explicit `--block-size 32M` reproduces the old bytes: tumor 91,470,017 B
+(`edb4dbbc…`, -17.01% vs CRAM v3.1, -0.9965% vs BAMZ v5), demo 30,126,526 B (`5e95373f…`).
+It is slow and timings are load-sensitive (H2j measured 326.56 s encode / 278.76 s decode at
+4T for the 382 MB tumor BAM under host load 107–265, so treat those as host-load numbers, not
+product throughput). To exercise the same CLI path quickly, use the small fixture (`info` on it shows
+`block_size: 6291456`; adding `--block-size 32M` reproduces the old `e1cd24d3…` bytes):
 
 ```sh
 ./build/ontzip enc --codec bam2 --ref tests/fixtures/cram/ref.fa \
   tests/fixtures/cram/sample.bam /tmp/ontz-qs/sample.bam2.ontz
 # bytes: 1339 -> 1261 (1.062x) blocks: 1
 shasum -a 256 /tmp/ontz-qs/sample.bam2.ontz
-# e1cd24d3df60cd39a83471bf82fdabda465deef0299e197ddaaaf09acd759be7
+# 4af6769641ea4ed7e3177ddb3b4935deda830f3c57e98263b91b398cbfc157ec
 
 ./build/ontzip verify --ref tests/fixtures/cram/ref.fa /tmp/ontz-qs/sample.bam2.ontz
 # blocks: 1 ok: 1 failed: 0 raw_bytes: 1339
@@ -402,11 +408,11 @@ and in [PLATFORM.md](PLATFORM.md) §4. Summary of the release build:
 |---|---|---|
 | Raw signal ONTR | `auto` → `signal-fast` SDW1: 56,818,260 B (6.5783 b/s) on `signal_subset.ontr`; fastest decode `signal-speed` SFSH 57,364,988 B (6.6420 b/s) | `signal-scm3` 64M: 56,092,001 B (6.4942 b/s); `signal-fst2` fast high-ratio tier: 56,578,012 B, decode 1467.7 MB/s 8T; `signal-sf --model <model.sfm>` SF v3: 55,669,815 B (6.4454 b/s) on `signal_subset.ontr` |
 | Raw signal POD5 | `pod5` (native POD5, SCM3): 511,722,541 B on `plasmid_556.pod5`; 230,175,242 B on `chrom_acc_576.pod5` | `signal-sf --model` (SF v3): 498,773,529 B on `plasmid_556.pod5` (-9.97% vs VBZ), 226,750,552 B on `chrom_acc_576.pod5`; `pod5 --block-size 64M` SCM3: 229,329,414 B on chrom |
-| FASTQ | `fastq` (FQZ1 at 8M): 87,700,166 B on `gm24631_271`; FQZ4 v2 at 64M: 85,626,905 B | `fastq-nn` (FQZ10): 76,417,107 B on `gm24631_271` (-10.18% vs SPRING, -22.70% vs zstd `-19`); 155,009,073 B zymo; 270,169,721 B 16S (slow, whole-file, UUID-headered 4-line input) |
-| BAM | `bam --ref` (BAMZ v1 rANS): 109,754,801 B on `demo_tumor.bam`; 222 MB/s 1T / 570 MB/s 4T decode | `bam2 --ref` (BAMZ v6): 91,470,017 B (-17.01% vs CRAM v3.1); normal 41,563,780 B; demo 30,126,526 B (slow) |
+| FASTQ | `fastq` (FQZ1 at 8M): 87,700,166 B on `gm24631_271`; FQZ4 v2 at 64M: 85,626,905 B | `fastq-nn` (FQZ10): 76,418,655 B on `gm24631_271` (-10.18% vs SPRING, -22.70% vs zstd `-19`; SME-host default T=128, canonical `ONTZIP_SME=0`/non-SME 76,417,107 B); 155,010,632 B zymo (canonical 155,009,073 B); 270,171,281 B 16S (canonical 270,169,721 B) (slow, whole-file, UUID-headered 4-line input) |
+| BAM | `bam --ref` (BAMZ v1 rANS): 109,754,801 B on `demo_tumor.bam`; 222 MB/s 1T / 570 MB/s 4T decode | `bam2 --ref` (BAMZ v6, 6 MiB default): 91,593,234 B (`dbe4c1b1…`, 62 blocks; +0.1347% vs 32 MiB); normal 41,653,647 B; demo 30,208,111 B; explicit `--block-size 32M` reproduces 91,470,017 B (-17.01% vs CRAM v3.1), normal 41,563,780 B, demo 30,126,526 B (slow) |
 | VCF | `vcf` (VCF4): 20,599,877 B on GIAB happy (-79.86% vs BGZF); Tier 1 9,795,367 B; SUP 19,668,485 B | VCF4 is already the smallest VCF format in ONTZ |
 | BED | `bed` (BEDZ v2): GIAB BED 10,745,826 B (-66.09% vs zstd `-19`); pileup 7,134,583 B | BEDZ v2 is the archive format |
-| Many files | `corpus create` manifest mode `best` (ONTC v2, dedup + recipes) | `best` with DNA-CM / CRAM recipe `CRR1` / joint FASTQ+BAM recipe `BFQ1`: 16-member archive **1,583,848,593 B** (`90715720…`; 153 raw, 31 zstd, 0 LZMA, 28 DNA-CM); joint FASTQ+BAM archive 105,824,256 B |
+| Many files | `corpus create` manifest mode `best` (ONTC v2, dedup + recipes) | `best` with DNA-CM / CRAM recipe `CRR1` / joint FASTQ+BAM recipe `BFQ1`: 16-member archive **1,584,145,154 B** (`d3d94ace…`; 174,436 chunks, 212 blocks: 150 raw, 34 zstd, 0 LZMA, 28 DNA-CM; +296,561 B vs the H2i archive 1,583,848,593 B because of the 6 MiB BAMZ and T=128 FQZ10 defaults); joint FASTQ+BAM archive 105,824,256 B (H2i measurement, not re-run in H2j) |
 
 `signal-sf`, `fastq-nn`, `cram`, and ONTC recipes are explicit-only: neither `auto` nor
 `--profile` selects them. `--profile fast|balanced|max|archive` selects the per-format plan
@@ -433,7 +439,7 @@ meta = ontzip.info("reads.fastq.ontz")       # ontzip.info.v1 dict
 `ONTZIP_BIN`, then `ontzip` on `PATH`, then `build/ontzip`. Run the package tests with:
 
 ```sh
-python3 -m unittest discover -s python/tests -v   # 46 tests (16 API + 13 ctypes + 17 lib-backend/parity), ~7.6 s with build/ontzip + build/libontzip.dylib
+python3 -m unittest discover -s python/tests -v   # 46 tests (16 API + 13 ctypes + 17 lib-backend/parity), ~6.4 s with build/ontzip + build/libontzip.dylib
 ```
 
 Full reference, exit codes, streaming/memory behaviour, and limitations:
@@ -443,7 +449,7 @@ Full reference, exit codes, streaming/memory behaviour, and limitations:
 
 | Symptom | Cause / fix |
 |---|---|
-| `ontzip: unknown command: --version` (exit 2) | Only on the v1.0.0 binary (no `version`/`--version`/`-V`); the v1.0.1 candidate prints `ontzip 1.0.1` + container/codec info and exits 0. On v1.0.0 use `--help`, `codecs`, `info`, `selftest`, and the binary SHA-256 |
+| `ontzip: unknown command: --version` (exit 2) | Only on the v1.0.0 binary (no `version`/`--version`/`-V`); v1.0.1 prints `ontzip 1.0.1` + container/codec info and exits 0. On v1.0.0 use `--help`, `codecs`, `info`, `selftest`, and the binary SHA-256 |
 | `record index not found: <path>.oidx (build it with: ontzip index build <container>)` | Build the sidecar with `ontzip index build <container>` (add `--ref <ref.fa>` for BAM/BAM2) |
 | `ontzip: unknown codec: X` (exit 2) | Check `./build/ontzip codecs` or the codec list in `--help` / [USAGE.md](USAGE.md) |
 | `gzip` FASTQ rejected by `fastq-nn` | FQZ10 needs plain 4-line FASTQ with UUID headers; pipe `gzip -dc file.fastq.gz \| ...` |

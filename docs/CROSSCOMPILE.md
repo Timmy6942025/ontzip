@@ -4,22 +4,23 @@ Status: working recipe verified 2026-12-25 on macOS arm64 (Apple M4 Pro) with
 Blood v0.0.25 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`); re-verified
 2026-12-29 with Blood v0.0.26 and 2026-12-30 with Blood v0.0.28.
 Runtime execution of the static binary on x86-64 Linux is verified on GitHub Actions
-`ubuntu-latest` via `.github/workflows/linux-verify.yml` (latest run 53097702144, 2027-01-01,
-head `dba7c88`: asset sha256 `cc915742…` verified, `ELF 64-bit LSB executable, x86-64, version
+`ubuntu-latest` via `.github/workflows/linux-verify.yml` (latest run 53137245545, 2027-01-01,
+head `9b0c78a`: asset sha256 `3b53e1e7…` verified, `ELF 64-bit LSB executable, x86-64, version
 1 (SYSV), statically linked, stripped`, selftest 34/34, corpus selftest OK, legacy conformance
 50/50 (16 legacy, 34 current), 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf,
-bed, pod5, bam, bam2, signal-fst2; previous run 53068715636 verified `2cfa8746…` on Wave 10
-H2h); the workflow only downloads and runs the prebuilt release binary, it does not install
-Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 11+12 H2i
-final verification on main `8e58609`, build base `6d85ab1` = Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B
-`6066931` / Wave 11C `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`; Blood
-v0.0.28): `make linux` → `build/ontzip-linux` **12,048,096 B**, sha256
-`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e` (BLOOD_CPU=x86-64-v3;
+bed, pod5, bam, bam2, signal-fst2; previous run 53097702144 verified `cc915742…` on Wave 11+12
+H2i); the workflow only downloads and runs the prebuilt release binary, it does not install
+Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 13+14 H2j
+final verification on main `b2fbcf1` = Wave 14B BAMZ v6 6 MiB default block size + SME batch
+worker policy on Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e`
+fixes on Wave 13C `b87af1e` v1.0.1 release notes on H2i-verified `8e58609`; Blood v0.0.28):
+`make linux` → `build/ontzip-linux` **12,054,816 B**, sha256
+`3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3` (BLOOD_CPU=x86-64-v3;
 stripped static ELF, no `INTERP`/`NEEDED`; matches the Linux verification workflow and the
-`linux-verify-20261230` release asset); `build/ontzip` 11,666,019 B sha256 `999bfd1d…`;
-`blood test --timeout 120` 312/312, legacy conformance 50/50 (16 legacy, 34 current; refreshed
-for `999bfd1d…`), full conformance matrix and red-team suites fresh on `999bfd1d…` (see
-`docs/RESULTS.md` and `docs/REDTEAM_WAVE4.md` §13.14). The build compiles LLVM IR shards,
+`linux-verify-20261230` release asset); `build/ontzip` 11,699,123 B sha256 `846289b7…`;
+`blood test --timeout 120` 317/317, legacy conformance 50/50 (16 legacy, 34 current; refreshed
+for `846289b7…`), full conformance matrix and red-team suites fresh on `846289b7…` (see
+`docs/RESULTS.md` and `docs/REDTEAM_WAVE4.md` §13.16). The build compiles LLVM IR shards,
 native C sources, and the vendored zstd 1.5.7 amalgamation (`third_party/zstd/zstd.c`).
 Previous build (Wave 10 H2h final verification on main `5b95cba`; Blood v0.0.28): `make
 linux` → `build/ontzip-linux` **11,903,328 B**, sha256

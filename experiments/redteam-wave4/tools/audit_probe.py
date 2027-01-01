@@ -32,8 +32,8 @@ def rec(name, category, status, detail, repro, output=""):
                 repro=repro, output=output[:600])
 
 
-def run(cli, args, stdin=None, timeout=60, measure_rss=False):
-    return cli.run(args, stdin_data=stdin, timeout=timeout, measure_rss=measure_rss)
+def run(cli, args, stdin=None, timeout=60, measure_rss=False, env=None):
+    return cli.run(args, stdin_data=stdin, timeout=timeout, measure_rss=measure_rss, env=env)
 
 
 def main():
@@ -723,6 +723,101 @@ def main():
                 ov_txt[:300]))
         except Exception as e:  # noqa: BLE001
             results.append(rec("dna_cm_opt_out", "cli_contract", "defect",
+                               f"probe error: {type(e).__name__}: {e}", ""))
+
+        # ---- 23. Wave 14B: BAMZ v6 default block size 6 MiB, explicit/profile overrides
+        try:
+            bam_raw = formats.bam_bytes(3, seed=17)
+            bam_p = os.path.join(tmp, "b14.bam")
+            common.write_file(bam_p, bam_raw)
+
+            def bam_enc(label, flags):
+                out_p = os.path.join(tmp, label + ".ontz")
+                r = run(cli, ["enc"] + flags + ["--threads", "1", bam_p, out_p], timeout=120)
+                v, d = common.classify(r)
+                if v != "ok" or not os.path.exists(out_p):
+                    return None, f"{v}: {d}"
+                cont = common.read_file(out_p)
+                try:
+                    pc = ref.parse_container(cont)
+                except Exception as e:  # noqa: BLE001
+                    return None, f"parse: {e}"
+                rd = run(cli, ["dec", "--threads", "1", "-", "-"], stdin=cont, timeout=120)
+                vd, dd = common.classify(rd)
+                if vd != "ok" or rd["stdout"] != bam_raw:
+                    return None, f"roundtrip: {dd or 'bytes differ'}"
+                return pc["block_size"], ""
+
+            b2d, e1 = bam_enc("b2_default", ["--codec", "bam2"])
+            b2e, e2 = bam_enc("b2_8m", ["--codec", "bam2", "--block-size", "8M"])
+            b2m, e3 = bam_enc("b2_profmax", ["--codec", "bam2", "--profile", "max"])
+            bv1, e4 = bam_enc("bam_v1", ["--codec", "bam"])
+            ok_b = (e1 == "" and e2 == "" and e3 == "" and e4 == ""
+                    and b2d == 6291456 and b2e == 8388608 and b2m == 33554432 and bv1 == 33554432)
+            try:
+                spec_txt = open(os.path.join(common.ROOT, "docs", "SPEC.md")).read()
+                docs_ok = ("6,291,456" in spec_txt) or ("6 MiB" in spec_txt)
+            except Exception:  # noqa: BLE001
+                docs_ok = False
+            results.append(rec(
+                "bam2_default_block_size", "cli_contract", "ok" if ok_b and docs_ok else "defect",
+                f"bam2_default={b2d} bam2_8M={b2e} bam2_profile_max={b2m} bam_v1_default={bv1} "
+                f"docs_6MiB={docs_ok} roundtrip_ok={e1 == '' and e2 == '' and e3 == '' and e4 == ''}",
+                f"{args.bin} enc --codec bam2 in.bam out.ontz; --block-size 8M; --profile max; --codec bam",
+                (e1 + " " + e2 + " " + e3 + " " + e4).strip()[:300]))
+        except Exception as e:  # noqa: BLE001
+            results.append(rec("bam2_default_block_size", "cli_contract", "defect",
+                               f"probe error: {type(e).__name__}: {e}", ""))
+
+        # ---- 24. Wave 14A: FQZ10 SME batch path T counts and round-trips
+        try:
+            import platform_test as _pt
+            fq_raw = formats.fastq_nn_bytes(192, 2048, seed=13)
+            fq_p = os.path.join(tmp, "fq14.fastq")
+            common.write_file(fq_p, fq_raw)
+
+            def nn_enc(label, threads=4, env=None):
+                out_p = os.path.join(tmp, label + ".ontz")
+                r = run(cli, ["enc", "--codec", "fastq-nn", "--threads", str(threads), fq_p, out_p],
+                        timeout=300, env=env)
+                v, d = common.classify(r)
+                if v != "ok" or not os.path.exists(out_p):
+                    return None, None, f"{v}: {d}"
+                cont = common.read_file(out_p)
+                try:
+                    pc = ref.parse_container(cont)
+                    qi = _pt._fqz9_qual_info(pc["blocks"][0]["comp"])
+                    if qi is None:
+                        return cont, None, "not FQZ9 v1"
+                except Exception as e:  # noqa: BLE001
+                    return cont, None, f"parse: {e}"
+                rd = run(cli, ["dec", "--threads", "4", "-", "-"], stdin=cont, timeout=300)
+                vd, dd = common.classify(rd)
+                if vd != "ok" or rd["stdout"] != fq_raw:
+                    return cont, qi[0], f"roundtrip: {dd or 'bytes differ'}"
+                return cont, qi[0], ""
+
+            c_def, t_def, e_def = nn_enc("nn_def")
+            c_off, t_off, e_off = nn_enc("nn_off", env={"ONTZIP_SME": "0"})
+            c_t16, t_16, e_t16 = nn_enc("nn_t16", env={"ONTZIP_SME_T": "16"})
+            c_c16, t_c16, e_c16 = nn_enc("nn_c16", threads=16, env={"ONTZIP_SME": "0"})
+            c_t255, t_255, e_t255 = nn_enc("nn_t255", env={"ONTZIP_SME_T": "255"})
+            sme_host = (t_def == 128)
+            ok_n = (e_def == "" and e_off == "" and e_t16 == "" and e_c16 == "" and e_t255 == ""
+                    and t_def in (4, 128) and t_off == 4
+                    and (not sme_host or (t_16 == 16 and t_c16 == 16 and t_255 == 192
+                                          and c_t16 == c_c16)))
+            results.append(rec(
+                "fqz10_sme_roundtrip", "cli_contract", "ok" if ok_n else "defect",
+                f"sme_host={sme_host} default_T={t_def} sme0_T={t_off} sme_T16_T={t_16} "
+                f"canonical_T16_T={t_c16} sme_T255_T={t_255} "
+                f"T16_bytes_equal={c_t16 == c_c16} roundtrip_ok="
+                f"{e_def == '' and e_off == '' and e_t16 == '' and e_c16 == '' and e_t255 == ''}",
+                f"{args.bin} enc --codec fastq-nn --threads 4 192x2048.fastq out.ontz "
+                f"(ONTZIP_SME=0 / ONTZIP_SME_T=16 / ONTZIP_SME_T=255)",
+                (e_def + " " + e_off + " " + e_t16 + " " + e_c16 + " " + e_t255).strip()[:300]))
+        except Exception as e:  # noqa: BLE001
+            results.append(rec("fqz10_sme_roundtrip", "cli_contract", "defect",
                                f"probe error: {type(e).__name__}: {e}", ""))
 
         # ---- 17. Wave 10A libontzip error paths (ctypes)

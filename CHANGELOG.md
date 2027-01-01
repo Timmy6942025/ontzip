@@ -6,7 +6,67 @@ All notable changes to ONTZ are recorded here. The project follows
 sections below summarize the Wave 1–9 development program (2026-12-25 → 2026-12-31) that
 produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
 H2g verification, and the post-1.0.0 v1.0.1 update (Wave 10A–10D, Wave 11A–11D, Wave 12A–12B),
-fully verified by the Wave 11+12 H2i pass on `main` `8e58609`.
+fully verified by the Wave 11+12 H2i pass on `main` `8e58609`, followed by the post-v1.0.1
+Wave 13A/14A/14B changes verified by the Wave 13+14 H2j pass on `main` `b2fbcf1`.
+
+## [Unreleased] — Wave 13+14 H2j final verification (2027-01-01)
+
+Documentation/results-only verification pass on `main` `b2fbcf1` (no product-code changes,
+tags or GitHub releases; `docs/RELEASE_NOTES_v1.0.1.md` not edited; v1.0.1 is released at tag
+`v1.0.1` = `e85df74`, 2027-01-01, binaries `999bfd1d…` / `cc915742…`). Final builds:
+`build/ontzip` **11,699,123 B** sha256
+`846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6`; `build/ontzip-linux`
+**12,054,816 B** static x86-64 ELF sha256
+`3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3`. Gates: `blood check` ok;
+`blood lint` 0 findings plus the pre-existing `swappable_str_params` advice at
+`src/cram/cram.blood:113`; `blood test --timeout 120` **317/317**; `selftest` 34/34; legacy
+conformance **50/50** (16 legacy, 34 current); Python **46/46**; `make lib-test` 13/13
+(`build/libontzip.dylib` 10,219,436 B `aa1a5024…`, `build/libontzip.a` 15,013,376 B
+`375aafd7…`); `make linux` ok.
+
+- **Full conformance matrix fresh on `846289b7…`** (5 balanced queues; window
+  2027-01-01T12:18:57Z–14:36:14Z, merged 14:48:17Z): **70 experiments / 135 entries / 25
+  corpora**, 0 failures, 0 probe failures, 0 skipped, 2,011/2,011 edge-case checks, 72/72
+  extra checks, every entry `build_sha256=846289b7…`; all 135 H2i entries present with
+  identical decoded SHA-256 and exactly the 15 expected size changes from the Wave 14A/14B
+  defaults (12 `integrated-cli-bam2-*` entries: tumor 91,470,017 → 91,593,234 B, normal
+  41,563,780 → 41,653,647 B, demo 30,126,526 → 30,208,111 B, no-ref 99,533,344 → 100,962,058
+  B / 45,720,809 → 46,273,359 B / 32,298,310 → 32,795,805 B; 3 `integrated-cli-fastq-nn-*`
+  entries: gm 76,417,107 → 76,418,655 B, zymo 155,009,073 → 155,010,632 B, 16S 270,169,721 →
+  270,171,281 B) plus updated `expected_bytes`; `docs/conformance/{results.json,leaderboard.md,README.md,legacy_fixtures.*}`
+  refreshed.
+- **Red-team suites fresh on `846289b7…`** (`serious_total=0`; 12:18:57Z–12:49:54Z, 1,857 s,
+  host load 85–200): corrupt 16/16 codecs (28,616 cases: 28,566 clean_fail, 50
+  accepted_invalid bam2), fuzz 21/21 targets (1,856 cases), stream 22/22, cross_version 47/47
+  (21 legacy), platform 40/40 (new `fqz10_sme_batch`, `bamz6_default_block`), audit 48 probes
+  47 ok / 1 info / 0 defects (new `bam2_default_block_size`, `fqz10_sme_roundtrip`;
+  `help_no_dna_cm` and `corpus_range_overflow` now ok); `corrupt.json`/`fuzz.json`
+  byte-identical to H2i; see `docs/REDTEAM_WAVE4.md` §13.16.
+- **Combined 16-member ONTC archive** **1,584,145,154 B** sha256
+  `d3d94ace3c9eea359dabf966dde0be81394705db385debe96ab174220523455d` (16 members, 3 refs,
+  174,436 chunks, 212 blocks: 150 raw, 34 zstd, 0 LZMA, 28 DNA-CM; create 1,983.18 s real /
+  3,950.88 user / 35.22 sys, max RSS 3,239,575,552 B; delta vs H2i 1,583,848,593 B
+  `90715720…` = +296,561 B from the 6 MiB BAMZ and T=128/192 FQZ10 defaults).
+  `corpus verify --threads 12` **OK 16/16** (1,251.63 s real / 2,739.04 user / 23.03 sys, max
+  RSS 2,240,888,832 B); extracts, routed VCF/BED ranges (12/12), BAM partial ranges (8/8;
+  empty/clamp 0.17 s), old-reader reads and clean FQZ10 T>16 rejection all byte-exact.
+- **Feature checks:** Wave 13A `corpus range` overflow exit 2 and `--help` flags; BAM2 RA
+  slice 1,817,130 B `6c726949…` (block_size 6,291,456) with byte-exact decode, `bam2sam`,
+  `get-block` 0+1 concat, `get-record` 4/4 and `get-region` (158 records, 6,698,010 B);
+  FQZ10 gm 76,418,655 B `829aac1a…` (T=128), `ONTZIP_SME=0` 76,417,107 B `30bbdffc…`,
+  `ONTZIP_SME_T=16` byte-identical to canonical T=16, zymo 155,010,632 B `548bb553…`, 16S
+  270,171,281 B `dc859bd0…`; BAMZ v6 tumor 91,593,234 B `dbe4c1b1…`, normal 41,653,647 B
+  `ae0403d0…`, demo 30,208,111 B `944a257a…`, `--block-size 32M` reproduces 91,470,017 B
+  `edb4dbbc…`; old/new binary cross-decode byte-exact; VCF4 GIAB 20,599,877 B / Tier1
+  9,795,367 B / SUP 19,668,485 B decoded SHA-256 = source.
+- **Linux runtime:** GitHub Actions run **53137245545** (head `9b0c78a`, 2027-01-01) verified
+  the `linux-verify-20261230` asset `ontzip-linux` 12,054,816 B sha256 `3b53e1e7…`
+  (static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50,
+  9 byte-exact round-trips).
+- **Docs refreshed** to `846289b7…` / `3b53e1e7…` (README, docs/README, QUICKSTART, SPEC,
+  ARCHITECTURE, BENCHMARKS, RESULTS, PLATFORM, COMPATIBILITY, EXPERIMENTS, USAGE, PYTHON_API,
+  C_LIBRARY, CROSSCOMPILE, REDTEAM_WAVE4, conformance results/leaderboard/README/legacy
+  fixtures, BLOOD); `docs/QUICKSTART.md` **67/67 commands pass** (failures=0, 57.6 s).
 
 ## [Unreleased] — Wave 14B BAMZ v6 default block size + SME batch worker policy (2027-01-01)
 
@@ -38,9 +98,10 @@ on Wave 13C `b87af1e` on H2i-verified `8e58609`; Blood v0.0.28). `build/ontzip` 
   `src/cram/cram.blood:113`); `blood test --timeout 120` **317/317**; `selftest` 34/34;
   legacy conformance **50/50** (16 legacy, 34 current; refreshed for `846289b7…`);
   Python **46/46**; `make lib-test` 13/13 (`build/libontzip.dylib` 10,219,436 B `aa1a5024…`,
-  `build/libontzip.a` 15,013,376 B `375aafd7…`); `make linux` ok. Full conformance matrix and
-  red-team suites were not re-run for Wave 14B; `docs/conformance/legacy_fixtures.{json,md}`
-  refreshed for `846289b7…`.
+  `build/libontzip.a` 15,013,376 B `375aafd7…`); `make linux` ok. Full conformance matrix,
+  red-team suites, combined archive verify and Linux runtime were re-run in the Wave 13+14 H2j
+  final verification above; `docs/conformance/legacy_fixtures.{json,md}` refreshed for
+  `846289b7…`.
 
 ## [Unreleased] — Wave 14A: FQZ10 SME batch-16 quality MLP path (2027-01-01)
 
@@ -281,7 +342,7 @@ and the Linux workflow pin changed. `build/ontzip` **11,666,019 B** sha256
   GitHub Actions run **53097702144** passed (asset sha256 OK, static stripped x86-64 ELF,
   selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips).
 - **`docs/RELEASE_NOTES_v1.0.1.md` left at the Wave 10 H2h candidate (`3ecd996`) during
-  H2i** (tag/release pending); post-candidate main changes were recorded in this CHANGELOG
+  H2i** (tag/release pending at that time); post-candidate main changes were recorded in this CHANGELOG
   and `docs/RESULTS.md` (the release notes were later rewritten for the H2i-verified build in
   Wave 13C; see the consolidated `[1.0.1] - 2027-01-01` entry above).
 

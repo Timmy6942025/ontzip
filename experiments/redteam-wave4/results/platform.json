@@ -2,10 +2,10 @@
  "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 38
+   "ok": 40
   },
   "serious": 0,
-  "total": 38
+  "total": 40
  },
  "results": [
   {
@@ -164,7 +164,7 @@
     "oob": 74,
     "oob_clean_fail": 74
    },
-   "detail": "archive=2979B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
+   "detail": "archive=2982B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
    "serious": []
   },
   {
@@ -278,6 +278,36 @@
     "bad_clean_fail": 20
    },
    "detail": "archives=2 crafted=66 clean_fail=55 accepted_valid=49 bad_requests=20 bad_clean_fail=20",
+   "serious": []
+  },
+  {
+   "feature": "fqz10_sme_batch",
+   "status": "pass",
+   "counts": {
+    "default_T": 128,
+    "sme_off_T": 4,
+    "sme_t16_T": 16,
+    "canon_t16_T": 16,
+    "sme_t255_T": 192,
+    "crafted": 18,
+    "clean_fail": 18
+   },
+   "detail": "default_T=128 sme_off_T=4 sme_t16_T=16 canon_t16_T=16 sme_t255_T=192 crafted=18 clean_fail=18 accepted_valid=0",
+   "serious": []
+  },
+  {
+   "feature": "bamz6_default_block",
+   "status": "pass",
+   "counts": {
+    "bam2_default_block_size": 6291456,
+    "bam2_explicit_8m_block_size": 8388608,
+    "bam2_explicit_32m_block_size": 33554432,
+    "bam2_profile_max_block_size": 33554432,
+    "bam2_profile_archive_block_size": 33554432,
+    "auto_profile_max_block_size": 33554432,
+    "bam_v1_default_block_size": 33554432
+   },
+   "detail": "auto_profile_max_block_size=33554432 bam2_default_block_size=6291456 bam2_explicit_32m_block_size=33554432 bam2_explicit_8m_block_size=8388608 bam2_profile_archive_block_size=33554432 bam2_profile_max_block_size=33554432 bam_v1_default_block_size=33554432",
    "serious": []
   }
  ]

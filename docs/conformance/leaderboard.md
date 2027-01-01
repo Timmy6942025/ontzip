@@ -1,8 +1,8 @@
 # ONTZ codec conformance leaderboard
 
-Current build (Wave 14B BAMZ v6 6 MiB default + SME batch worker policy on `main` `3e25cad`, 2027-01-01, Blood v0.0.28): `build/ontzip` **11,699,123 B** sha256 `846289b7…`, `build/ontzip-linux` **12,054,816 B** static x86-64 ELF sha256 `3b53e1e7…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`), `blood test --timeout 120` **317/317**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `846289b7…`), Python **46/46**, `make lib-test` 13/13 (`build/libontzip.dylib` 10,219,436 B `aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`), `make linux` ok.
+**Current build (Wave 13+14 H2j final verification on `main` `b2fbcf1` = Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy on Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on Wave 13C `b87af1e` v1.0.1 release notes on H2i-verified `8e58609`; 2027-01-01, Blood v0.0.28):** `build/ontzip` **11,699,123 B** sha256 `846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6`, `build/ontzip-linux` **12,054,816 B** static x86-64 ELF sha256 `3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3`; `blood check` ok, `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`), `blood test --timeout 120` **317/317**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `846289b7…`), Python **46/46**, `make lib-test` 13/13 (`build/libontzip.dylib` 10,219,436 B `aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`), `make linux` ok. Full conformance matrix fresh on `846289b7…` (5 balanced queues, `tools/conformance.py --wave2 --timeout 21600`; window 2027-01-01T12:18:57Z–14:36:14Z, merged 14:48:17Z): **70 experiments / 135 entries / 25 corpora**, 0 failures, 0 probe failures, 0 skipped, **2,011/2,011** edge-case checks, **72/72** extra checks, every entry `build_sha256=846289b7…`; all 135 H2i entries present with identical decoded SHA-256 and exactly the 15 expected container-size changes (12 `integrated-cli-bam2-*` entries: tumor +123,217 B, normal +89,867 B, demo +81,585 B; 3 `integrated-cli-fastq-nn-*` entries: gm +1,548 B, zymo +1,559 B, 16S +1,560 B) plus updated `expected_bytes`; see `docs/conformance/README.md` and `docs/conformance/results.json`. Red-team suites fresh on `846289b7…` (2027-01-01T12:18:57Z–12:49:54Z, 1,857 s, host load 85–200 from sibling threads; `serious_total=0`): corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 40/40 (38 previous + new `fqz10_sme_batch`, `bamz6_default_block`), audit 48 probes 47 ok / 1 info / 0 defects (46 previous + new `bam2_default_block_size`, `fqz10_sme_roundtrip`; the two H2i `info` probes `help_no_dna_cm` and `corpus_range_overflow` are now `ok`; only pre-existing `auto_tiny_fastq` remains info; see `docs/REDTEAM_WAVE4.md` §13.16). Combined 16-member ONTC archive on the final tree **1,584,145,154 B** sha256 `d3d94ace3c9eea359dabf966dde0be81394705db385debe96ab174220523455d` (16 members, 3 refs, 174,436 chunks, 212 blocks: 150 raw, 34 zstd, 0 LZMA, 28 DNA-CM; create 1,983.18 s real / 3,950.88 user / 35.22 sys, max RSS 3,239,575,552 B; delta vs H2i archive 1,583,848,593 B `90715720…` = +296,561 B from the 6 MiB BAMZ and T=128 FQZ10 defaults). `corpus verify --threads 12`: **OK 16/16** (all 16 member SHA-256 values match `corpus info`), **1,251.63 s real / 2,739.04 user / 23.03 sys, max RSS 2,240,888,832 B** (13:58:29Z→14:19:21Z). Extract from the final archive (output streamed to `shasum -a 256`, rc 0; SHA-256 equals the source and `corpus info` member SHA-256): `demo.fasta` (238,627,688 B) 34.74 s real / 119.08 user / 1.11 sys / 1,468,661,760 B RSS at `--threads 12` and 111.04 s / 109.27 / 0.93 / 393,527,296 B at `--threads 1`; `chr20.fna` (65,518,244 B) 8.62 s / 30.64 / 0.35 / 1,466,531,840 B at 12T and 29.35 s / 28.80 / 0.26 / 393,969,664 B at 1T; SHA-256 `50c15bd3…` / `0ff3eab7…` = source. Routed VCF/BED range reads (12/12) and full extracts of all 4 routed members are byte-identical to source (0.23–1.10 s per range, 4.59–10.72 s full extracts); full extracts of the 3 BAM members stream to SHA-256 = source (`demo.bam` 180.33 s, `demo_normal.bam` 123.41 s, `demo_tumor.bam` 181.59 s at 12T). BAM partial ranges (Wave 13A path): 8/8 byte-identical vs source slices (23.27–56.74 s for non-empty ranges, 0.17 s for empty/clamp; load 7–17), bad requests fail cleanly rc=1–2. Old reader `999bfd1d…` reads the archive (`corpus info` rc=0), extracts the 6 MiB BAM2 `demo.bam` member byte-exactly (69,977,139 B `c48afe5d…` = source, 256.33 s at 12T), and rejects the new FQZ10 T=192 zymo member cleanly (rc=1 `corpus: invalid: decode failed ... fastq-nn quality decode`); Wave 13A/14A readers also read `corpus info` rc=0. Feature verification on `846289b7…`: Wave 13A `corpus range` overflow → rc=2 `corpus: range overflow: offset + length exceeds u64`; `--help` lists `--no-dna-cm`/`--no-lzma`/`--threads`; BAM2 random-access slice `demo_tumor.bam` chr20:17350000-17360000 (raw BAM 7,238,414 B `d2e8bb65…`, 173 records) encodes to 1,817,130 B `6c726949…` (block_size 6,291,456) and decode, `bam2sam`, `get-block` 0+1 concat, `get-record` 4/4 and `get-region` (158 records, 6,698,010 B, `7e2980ea…`) are byte-exact. FQZ10 (Wave 14A): gm default T=128 **76,418,655 B** `829aac1a…` (10 blocks), `ONTZIP_SME=0` 76,417,107 B `30bbdffc…`, `ONTZIP_SME_T=16` 76,417,259 B `928feab1…` byte-identical to canonical T=16, decoded `417e1b94…` = source; zymo with model 155,010,632 B `548bb553…` (19 blocks, T=128), decoded `4fb5bda6…`; 16S with model 270,171,281 B `dc859bd0…` (33 blocks, T=128), decoded `d8ea3349…`; old T=4 containers decode byte-exact on old and new readers, new T=128/T=192 containers are rejected cleanly by the old reader. BAMZ v6 (Wave 14B): tumor 91,593,234 B `dbe4c1b1…` (62 blocks), normal 41,653,647 B `ae0403d0…` (27), demo 30,208,111 B `944a257a…` (21), decoded SHA-256 = raw BAMs (`a1258890…`, `656f95f8…`, `cdb6ed56…`); explicit `--block-size 32M` reproduces tumor 91,470,017 B `edb4dbbc…` and demo 30,126,526 B `5e95373f…`; old binary `999bfd1d…` decodes new 6 MiB containers byte-exactly and the new binary decodes old 32 MiB containers byte-exactly (H2j timings are load-confounded; use the low-load Wave 14B numbers). VCF4 re-measured: GIAB **20,599,877 B** `47738bb6…`, Tier1 **9,795,367 B** `486b74d6…`, SUP **19,668,485 B** `26cb077f…`, decoded SHA-256 = sources. x86-64 Linux runtime verified on GitHub Actions run 53137245545 (head `9b0c78a`, asset sha256 `3b53e1e7…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). **67/67 QUICKSTART commands pass** (failures=0, 57.6 s; every size and SHA-256 matched; Python 46/46 tests). `docs/RELEASE_NOTES_v1.0.1.md` not edited by H2j (v1.0.1 is released at tag `e85df74`, 2027-01-01, binaries `999bfd1d…`/`cc915742…`; `main` is ahead with post-v1.0.1 Wave 13A/14A/14B changes).
 
-> **Wave 14B (BAMZ v6 6 MiB default).** On the Wave 14B build (`846289b7…`) the default BAMZ v6 block size is 6 MiB; the `integrated-cli-bam2-*` rows and BAMZ v6 sizes quoted below were measured on the H2i build `999bfd1d…` with the historical 32 MiB effective default and are reproduced with `--block-size 32M`. Wave 14B default sizes: tumor **91,593,234 B** (`dbe4c1b1…`, 62 blocks), normal **41,653,647 B** (`ae0403d0…`, 27 blocks), demo **30,208,111 B** (`944a257a…`, 21 blocks); default `--no-ref`: tumor 100,962,058 B (`7bb185b3…`), normal 46,273,359 B (`806fcade…`), demo 32,795,805 B (`384b21c6…`); decoded SHA-256 values unchanged. Wave 14A also changed SME-host `fastq-nn` container sizes; see the Wave 14A sections in `docs/RESULTS.md`/`docs/BENCHMARKS.md`. The conformance matrix was not re-run for Wave 14B; see `docs/RESULTS.md` Wave 14B.
+> **Wave 13+14 defaults on `846289b7…`.** The matrix below was measured on the H2j build `846289b7…`, so the `integrated-cli-bam2-*` rows use the Wave 14B 6 MiB BAMZ v6 default (tumor 91,593,234 B, normal 41,653,647 B, demo 30,208,111 B; `--block-size 32M` reproduces the H2i 32 MiB sizes 91,470,017 / 41,563,780 / 30,126,526 B) and the `integrated-cli-fastq-nn-*` rows use the Wave 14A SME-host T=128 default (gm 76,418,655 B, zymo 155,010,632 B, 16S 270,171,281 B; canonical `ONTZIP_SME=0`/non-SME 76,417,107 / 155,009,073 / 270,169,721 B). Relative to the H2i matrix, all 135 entries have identical decoded SHA-256 and only these 15 container-size changes plus updated `expected_bytes`; see `docs/RESULTS.md` Wave 13+14 H2j and `docs/conformance/README.md`.
 
 Earlier build (Wave 11+12 H2i final verification on `main` `8e58609`, build base `6d85ab1` = Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B `6066931` / Wave 11C `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`, 2027-01-01, Blood v0.0.28): `build/ontzip` **11,666,019 B** sha256 `999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5`, `build/ontzip-linux` **12,048,096 B** static x86-64 ELF sha256 `cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`; `blood check` ok, `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`), `blood test --timeout 120` **312/312**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `999bfd1d…`), Python **46/46**, `make lib-test` 13/13 (`build/libontzip.dylib` 10,202,860 B `d540b3c6…`, `build/libontzip.a` 14,992,040 B `6c2ec5b6…`), `make linux` ok. Full conformance matrix fresh on `999bfd1d…` (5 balanced queues, `tools/conformance.py --wave2 --timeout 21600`; window 2027-01-01T05:44:21Z–07:36:30Z, merged 07:36:57Z): **70 experiments / 135 entries / 25 corpora**, 0 failures, 0 probe failures, 0 skipped (explicit `--experiment` selection of the 70 runnable experiments; the 31 non-runnable discovery entries H2h listed as skipped are not part of this run), **2,011/2,011** edge-case checks, **72/72** extra checks, every entry `build_sha256=999bfd1d…`; all 129 H2h entries present with identical decoded SHA-256 and only the 9 VCF4 size changes (3 experiments × GIAB/SUP/Tier1) plus 6 added `integrated-cli-bam2-1t`/`integrated-cli-bam2-ref-1t` entries (3 bam corpora each; +102 edge checks, +6 extra checks); see `docs/conformance/README.md` and `docs/conformance/results.json`. Red-team suites fresh on `999bfd1d…` (2027-01-01T06:10:13Z–06:26:18Z, 965 s; `serious_total=0`): corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 38/38 (35 previous + new `ontc_dna_cm`, `vcf4_side_streams`, `ontc_bam_range`), audit 46 probes 43 ok / 3 info / 0 defects (2 new observations: top-level `--help` omits `--no-dna-cm`/`--no-lzma`; pre-existing `corpus range` offset+length u64 overflow trap at `src/corpus/cli.blood:220`, not fixed; see `docs/REDTEAM_WAVE4.md` §13.14). Combined 16-member ONTC archive on the final tree **1,583,848,593 B** sha256 `90715720e24c6bc036662fd60197c5bf6e7963d46b719add320da00a62ef4444` (16 members, 3 refs, 174,194 chunks, 212 blocks: 153 raw, 31 zstd, 0 LZMA, 28 DNA-CM; create 1,393.82 s real / 4,313.63 user / 17.50 sys, max RSS 4,540,497,920 B; delta vs Wave 12A archive 1,585,502,696 B `19d4e285…` = −1,654,103 B; vs Wave 11B baseline 1,588,552,216 B `41e44ef4…` = −4,703,623 B). `corpus verify --threads 12`: **OK 16/16** (all 16 member SHA-256 values match `corpus info`), **2,362.71 s real / 5,452.64 s user / 14.91 s sys, max RSS 2,366,062,592 B** (06:07:41Z→06:47:04Z, load 15.62→26.92). Extract from the final archive (output streamed to `shasum -a 256`, rc 0; SHA-256 equals the source and `corpus info` member SHA-256): `demo.fasta` (238,627,688 B) 41.08 s real / 132.69 user / 0.75 sys / 1,463,517,184 B RSS at `--threads 12` (load 21.79→22.59) and 113.41 s / 113.08 / 0.25 / 394,100,736 B at `--threads 1` (load 22.59→11.15); `chr20.fna` (65,518,244 B) 11.31 s / 35.36 / 0.48 / 1,466,499,072 B at 12T (load 11.15→11.70) and 29.57 s / 29.43 / 0.09 / 393,428,992 B at 1T (load 11.70→10.78); SHA-256 `50c15bd3…` / `0ff3eab7…` = source. Routed VCF/BED range reads (12 cases, load 10-24): all 12 byte-exact vs the original source file slice (4×64 KiB main ranges + 0+100 + 50,000,000+131072 + tail clamps 868 / 38,211 / 48,955 B + empty range 0 B `e3b0c442…` + 0+100); 0.17-1.43 s each, max RSS 57.5-346.8 MB. Full extracts streamed to SHA-256 for all 4 routed members match the source (`giab_hg001_happy.vcf.gz` 11.22 s / 359.6 MB RSS, `hg002_sup_wf_sv.vcf.gz` 4.53 s / 816.9 MB, `hg002_sv_tier1_v0.6.vcf.gz` 5.16 s / 305.9 MB, `chrom_acc_pba15156_pileup_A0.bed.gz` 8.96 s / 355.6 MB at `--threads 12`, load 6.75→7.58); full extracts of the 3 BAM members streamed to SHA-256 = source (`demo.bam` 271.30 s / 430.96 user / 1,257,865,216 B RSS, `demo_normal.bam` 233.47 s / 418.88 / 714,129,408 B, `demo_tumor.bam` 329.74 s / 623.29 / 918,110,208 B at `--threads 12`, load 7.58→2.39). BAM partial ranges (Wave 11B path) on the final archive: demo b3 211.76 s / 478.56 user / 770,293,760 B RSS (load 11.27→16.34); normal b0 227.71 s / 760.42 user / 476,299,264 B (load 16.34→15.54); tumor b3 412.72 s / 1,193.81 user / 690,667,520 B (load 15.54→43.91); demo boundary (blocks 0+1) 506.88 s / 752.93 user / 832,028,672 B (load 43.91→37.96); normal boundary 380.99 s / 686.42 user / 775,536,640 B (load 24.87→27.94); tumor boundary 395.94 s / 648.05 user / 1,145,143,296 B (load 27.94→11.09); demo empty 103.44 s / 103.14 user / 679,133,184 B (load 11.09→6.75); demo clamp 102.81 s / 102.56 user / 746,274,816 B (load 6.75→6.75). All 8 outputs byte-identical to the original `corpora/wave2/*.bam` slices (SHA-256 `1017f9a6…`, `941893a3…`, `f76bc4bc…`, `db391fa6…`, `ff5a79ec…`, `210a366a…`, `e3b0c442…`, `41f45e0c…`); bad requests (non-numeric offset/length, negative, missing member, 2^63 with len 0) fail cleanly rc=1-2. Note: the empty/clamp ranges take ~103 s single-thread CPU because `extract_range_ontz_bgzf` materializes the in-memory BAM reference from the ONTC ref member (`demo.fasta` 238 MB / `chr20.fna` 65 MB), which on the final tree are DNA-CM blocks (single-thread DNA-CM decode ~2.4 MB/s: 113.4 s for demo.fasta, 29.6 s for chr20.fna; LZMA in Wave 11B decoded in ~1.7 s). The range slice itself decodes only the overlapping BAM2 blocks; outputs are byte-exact. Wave 11B landing numbers were 86-330 s per range at load 4-26; H2i times are higher because of load 11-44 plus the DNA-CM ref decode. Old readers `bf2b6537…` / `86315f12…` / `4afd26f9…` / `2d1052a7…` reject the archive cleanly (`corpus: invalid: bad block table entry`). VCF4 re-measured on `999bfd1d…`: GIAB **20,599,877 B** (`de5edef1…`), Tier1 **9,795,367 B** (`acb72e39…`), SUP **19,668,485 B** (`787c06c9…`), decoded SHA-256 = source. `--no-dna-cm` chr20.fna archive 14,324,590 B `51045106…` (8 LZMA blocks, 0 DNA-CM; verify OK; extract SHA-256 = source). x86-64 Linux runtime verified on GitHub Actions run 53097702144 (head `dba7c88`, asset sha256 `cc915742…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). **67/67 commands pass** (failures=0, 88.5 s; every size and SHA-256 matched the captured outputs; the `info` example now runs on `/tmp/ontz-qs/signal.ontz`; Python 46/46 tests). docs/RELEASE_NOTES_v1.0.1.md still describes the v1.0.1 candidate at `3ecd996` (tag/release pending; Wave 11+12 post-candidate changes are summarized in CHANGELOG.md and docs/RESULTS.md).
 
@@ -29,10 +29,10 @@ Previous build — Wave 8A2 FST2 C decode kernel, 2026-12-31, base main `75b04c9
 
 Previous build — Wave 8F ONTC metadata OOB bounds checks for D26, 2026-12-31, base main `8090544` = Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R, Blood v0.0.28): `build/ontzip` 11,400,195 B sha256 `efd16408cebbcbd145ea090cd476869b64ad370133da761f0333be3b41137d12`, `build/ontzip-linux` 11,768,160 B sha256 `0cea52fc3a243cf0807c20b7242ab75ddd465603c8395d94b9a95906835e3ccd`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **292/292**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `efd16408…`), `make linux` ok. D26 ONTC metadata OOB bounds fix landed; red-team suites refreshed on `efd16408…` (`serious_total=0`, platform 32/32, `ontc_cram_recipe` `oob=74` all clean fail; details in `docs/REDTEAM_WAVE4.md` §13.9). The full conformance matrix below remains the Wave 7C H2e run on `8494d77e…` (125 entries / 64 experiments / 25 corpora); Wave 8C/8D/8F did not re-run the full matrix. Previous build — Wave 8C BAMZ v6 (base main `eb79ec7`): `build/ontzip` 11,400,195 B sha256 `be044e7e89d7cceb…`, `build/ontzip-linux` 11,763,872 B sha256 `4905e9157dd3121f…`, 288/288 tests, legacy conformance 50/50. Previous build — Wave 8A FST2 (base main `c1a2d3e`): `build/ontzip` 11,383,475 B sha256 `8c7254d9…`, `build/ontzip-linux` 11,733,216 B sha256 `6d23e19e…`, 284/284 tests.
 
-Generated: 2027-01-01T07:36:57Z  
+Generated: 2027-01-01T14:48:17Z  
 Host: macOS arm64 (Apple M4 Pro), Blood v0.0.28  
 Runner: `tools/conformance.sh` (`tools/conformance.py`) — stdio-v1 bench protocol  
-Build: `build/ontzip` sha256 `999bfd1d979a0651…` (11,666,019 B, mtime 2027-01-01T05:40:13Z)  
+Build: `build/ontzip` sha256 `846289b729788c7b…` (11,699,123 B, mtime 2027-01-01T12:09:53Z)  
 
 ## Method
 
@@ -76,27 +76,27 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
 | — | _baseline_ | POD5 VBZ (sum) | 59,830,803 | 2.31x | 6.927 | — | — | — | — | — | baseline |
 | — | _baseline_ | Delta+zigzag H0 bound | — (bound) | 2.39x | 6.697 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-signal-sf-ss-4t | ontzip-cli signal-sf ss_128 4t | 55,669,815 | 2.48x | 6.445 | 6.2 | 6.0 | 366.4 MB | PASS | 9/9 +2/2 | PASS |
-| 2 | integrated-signal | src/signal | 56,055,846 | 2.47x | 6.490 | 20.7* | 324.3* | 408.6 MB | PASS | 9/9 | PASS |
-| 3 | sig-speed2 | blood-harness | 56,055,846 | 2.47x | 6.490 | 19.6* | 153.4* | 409.5 MB | PASS | 9/9 | PASS |
-| 4 | sig-cm | blood-harness | 56,071,340 | 2.46x | 6.492 | 48.7* | 44.8* | 419.6 MB | PASS | 9/9 | PASS |
-| 5 | integrated-cli-signal-scm2-4t | ontzip-cli signal-scm2 4t | 56,092,001 | 2.46x | 6.494 | 25.6 | 299.3 | 208.7 MB | PASS | 9/9 | PASS |
-| 6 | sig-edge | sig-edge | 56,221,896 | 2.46x | 6.509 | 81.0* | 83.5* | 410.8 MB | PASS | 9/9 | PASS |
-| 7 | sig-levels | blood-harness | 56,229,696 | 2.46x | 6.510 | 82.0* | 80.8* | 498.3 MB | PASS | 9/9 | PASS |
-| 8 | sig-kalman | blood-harness | 56,266,923 | 2.46x | 6.514 | 79.5* | 94.0* | 411.7 MB | PASS | 9/9 | PASS |
-| 9 | integrated-cli-signal-1t | ontzip-cli signal-scm 1t | 56,273,581 | 2.46x | 6.515 | 72.5 | 69.0 | 36.4 MB | PASS | 9/9 | PASS |
-| 10 | integrated-cli-signal-4t | ontzip-cli signal-scm 4t | 56,273,581 | 2.46x | 6.515 | 71.4 | 74.7 | 36.9 MB | PASS | 9/9 | PASS |
-| 11 | integrated-cli-signal-edge-4t | ontzip-cli signal-edge 4t | 56,273,581 | 2.46x | 6.515 | 65.7 | 74.5 | 37.0 MB | PASS | 9/9 | PASS |
-| 12 | integrated-cli-signal-fst2-4t | ontzip-cli signal-fst2 8M 4t | 56,578,012 | 2.44x | 6.551 | 139.4 | 348.4 | 61.0 MB | PASS | 9/9 +2/2 | PASS |
-| 13 | integrated-cli-signal-levels-4t | ontzip-cli signal-levels 4t | 56,655,076 | 2.44x | 6.559 | 64.6 | 63.5 | 40.4 MB | PASS | 9/9 | PASS |
-| 14 | sig-dwell | blood-harness | 56,732,772 | 2.44x | 6.568 | 195.5* | 560.6* | 412.5 MB | PASS | 9/9 | PASS |
-| 15 | integrated-cli-auto-4t | ontzip-cli auto 4t | 56,818,260 | 2.43x | 6.578 | 92.1 | 232.1 | 30.5 MB | PASS | 9/9 | PASS |
-| 16 | integrated-cli-signal-fast-4t | ontzip-cli signal-fast 4t | 56,818,260 | 2.43x | 6.578 | 144.8 | 279.0 | 30.5 MB | PASS | 9/9 | PASS |
-| 17 | sig-fast | blood-harness | 56,854,897 | 2.43x | 6.583 | 137.1* | 161.4* | 493.6 MB | PASS | 9/9 | PASS |
-| 18 | sig-speed | blood-harness | 57,324,492 | 2.41x | 6.637 | 199.0* | 662.5* | 408.5 MB | PASS | 9/9 | PASS |
-| 19 | integrated-cli-signal-speed-4t | ontzip-cli signal-speed 4t | 57,364,988 | 2.41x | 6.642 | 161.2 | 390.7 | 34.8 MB | PASS | 9/9 | PASS |
-| 20 | integrated-cli-signal-rice-4t | ontzip-cli signal-rice 4t | 58,399,679 | 2.37x | 6.761 | 107.9 | 113.0 | 30.4 MB | PASS | 9/9 | PASS |
-| 21 | integrated-cli-signal-speed-rice-4t | ontzip-cli signal-speed-rice 4t | 58,911,689 | 2.35x | 6.821 | 343.6 | 478.6 | 33.6 MB | PASS | 9/9 | PASS |
+| 1 | integrated-cli-signal-sf-ss-4t | ontzip-cli signal-sf ss_128 4t | 55,669,815 | 2.48x | 6.445 | 8.9 | 8.6 | 365.4 MB | PASS | 9/9 +2/2 | PASS |
+| 2 | integrated-signal | src/signal | 56,055,846 | 2.47x | 6.490 | 5.9* | 125.8* | 408.7 MB | PASS | 9/9 | PASS |
+| 3 | sig-speed2 | blood-harness | 56,055,846 | 2.47x | 6.490 | 5.5* | 43.1* | 409.5 MB | PASS | 9/9 | PASS |
+| 4 | sig-cm | blood-harness | 56,071,340 | 2.46x | 6.492 | 15.4* | 4.9* | 419.3 MB | PASS | 9/9 | PASS |
+| 5 | integrated-cli-signal-scm2-4t | ontzip-cli signal-scm2 4t | 56,092,001 | 2.46x | 6.494 | 6.0 | 94.3 | 208.8 MB | PASS | 9/9 | PASS |
+| 6 | sig-edge | sig-edge | 56,221,896 | 2.46x | 6.509 | 21.6* | 20.0* | 411.7 MB | PASS | 9/9 | PASS |
+| 7 | sig-levels | blood-harness | 56,229,696 | 2.46x | 6.510 | 13.8* | 12.8* | 407.9 MB | PASS | 9/9 | PASS |
+| 8 | sig-kalman | blood-harness | 56,266,923 | 2.46x | 6.514 | 19.2* | 15.7* | 378.2 MB | PASS | 9/9 | PASS |
+| 9 | integrated-cli-signal-1t | ontzip-cli signal-scm 1t | 56,273,581 | 2.46x | 6.515 | 20.1 | 16.2 | 36.4 MB | PASS | 9/9 | PASS |
+| 10 | integrated-cli-signal-4t | ontzip-cli signal-scm 4t | 56,273,581 | 2.46x | 6.515 | 20.5 | 21.1 | 36.9 MB | PASS | 9/9 | PASS |
+| 11 | integrated-cli-signal-edge-4t | ontzip-cli signal-edge 4t | 56,273,581 | 2.46x | 6.515 | 21.1 | 22.4 | 39.2 MB | PASS | 9/9 | PASS |
+| 12 | integrated-cli-signal-fst2-4t | ontzip-cli signal-fst2 8M 4t | 56,578,012 | 2.44x | 6.551 | 221.7 | 521.3 | 60.6 MB | PASS | 9/9 +2/2 | PASS |
+| 13 | integrated-cli-signal-levels-4t | ontzip-cli signal-levels 4t | 56,655,076 | 2.44x | 6.559 | 18.3 | 14.5 | 45.6 MB | PASS | 9/9 | PASS |
+| 14 | sig-dwell | blood-harness | 56,732,772 | 2.44x | 6.568 | 48.1* | 142.0* | 411.9 MB | PASS | 9/9 | PASS |
+| 15 | integrated-cli-auto-4t | ontzip-cli auto 4t | 56,818,260 | 2.43x | 6.578 | 105.9 | 331.6 | 30.6 MB | PASS | 9/9 | PASS |
+| 16 | integrated-cli-signal-fast-4t | ontzip-cli signal-fast 4t | 56,818,260 | 2.43x | 6.578 | 41.8 | 94.4 | 30.6 MB | PASS | 9/9 | PASS |
+| 17 | sig-fast | blood-harness | 56,854,897 | 2.43x | 6.583 | 32.8* | 36.5* | 385.5 MB | PASS | 9/9 | PASS |
+| 18 | sig-speed | blood-harness | 57,324,492 | 2.41x | 6.637 | 57.1* | 160.8* | 408.5 MB | PASS | 9/9 | PASS |
+| 19 | integrated-cli-signal-speed-4t | ontzip-cli signal-speed 4t | 57,364,988 | 2.41x | 6.642 | 50.7 | 114.8 | 34.6 MB | PASS | 9/9 | PASS |
+| 20 | integrated-cli-signal-rice-4t | ontzip-cli signal-rice 4t | 58,399,679 | 2.37x | 6.761 | 35.7 | 42.4 | 30.5 MB | PASS | 9/9 | PASS |
+| 21 | integrated-cli-signal-speed-rice-4t | ontzip-cli signal-speed-rice 4t | 58,911,689 | 2.35x | 6.821 | 95.3 | 166.3 | 32.8 MB | PASS | 9/9 | PASS |
 
 ## FASTQ — `fastq` (FASTQ gzip baseline (3,886 reads, 123,012,560 bases))
 
@@ -108,24 +108,24 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | zstd -3 | 113,685,781 | 2.17x | 7.393 | — | — | — | — | — | baseline |
 | — | _baseline_ | zstd -19 | 98,851,859 | 2.50x | 6.429 | — | — | — | — | — | baseline |
 | — | _baseline_ | zstd --ultra -22 | 96,890,094 | 2.55x | 6.301 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-fastq-nn-gm-4t | ontzip-cli fastq-nn gm 4t | 76,417,107 | 3.23x | 4.970 | 1.5 | 1.9 | 1.59 GB | PASS | 13/13 +2/2 | PASS |
-| 2 | integrated-cli-fastq-nn-v2-gm-4t | ontzip-cli fastq-nn v2 gm 4t | 77,933,887 | 3.16x | 5.068 | 1.7 | 1.8 | 1.36 GB | PASS | 13/13 +2/2 | PASS |
-| 3 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 81,856,090 | 3.01x | 5.323 | 1.9 | 2.7 | 806.6 MB | PASS | 18/18 | PASS |
-| 4 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 81,856,090 | 3.01x | 5.323 | 1.8 | 1.8 | 809.8 MB | PASS | 18/18 | PASS |
-| 5 | fq-cm | blood-harness | 81,940,062 | 3.01x | 5.329 | 2.9* | 1.8* | 937.2 MB | PASS | 18/18 | PASS |
-| 6 | integrated-fastq | src/fastq | 84,033,923 | 2.93x | 5.465 | 21.5* | 77.1* | 565.6 MB | PASS | 18/18 | PASS |
-| 7 | fq-turbo | blood-harness | 84,033,924 | 2.93x | 5.465 | 26.2* | 91.4* | 565.0 MB | PASS | 18/18 | PASS |
-| 8 | fq-overlap | blood-harness | 84,083,787 | 2.93x | 5.468 | 45.3* | 49.1* | 1.30 GB | PASS | 18/18 | PASS |
-| 9 | fq-compete | blood-harness | 85,225,687 | 2.89x | 5.543 | 87.5* | 131.7* | 1.14 GB | PASS | 18/18 | PASS |
-| 10 | integrated-cli-fastq-4t-64m | ontzip-cli fastq 64M 4t | 85,626,905 | 2.88x | 5.569 | 22.9 | 99.1 | 323.4 MB | PASS | 18/18 | PASS |
-| 11 | fq-columnar | blood-harness | 86,179,828 | 2.86x | 5.605 | 149.2* | 333.9* | 547.2 MB | PASS | 18/18 | PASS |
-| 12 | integrated-cli-fastq-1t-32m | ontzip-cli fastq 32M 1t | 86,705,711 | 2.84x | 5.639 | 20.9 | 98.8 | 224.6 MB | PASS | 18/18 | PASS |
-| 13 | integrated-cli-fastq-4t-32m | ontzip-cli fastq 32M 4t | 86,705,711 | 2.84x | 5.639 | 21.2 | 84.0 | 245.7 MB | PASS | 18/18 | PASS |
-| 14 | integrated-cli-auto-4t | ontzip-cli auto 4t | 87,700,166 | 2.81x | 5.703 | 190.4 | 342.6 | 61.0 MB | PASS | 18/18 | PASS |
-| 15 | integrated-cli-fastq-1t | ontzip-cli fastq 1t | 87,700,166 | 2.81x | 5.703 | 123.9 | 271.9 | 28.8 MB | PASS | 18/18 | PASS |
-| 16 | integrated-cli-fastq-4t | ontzip-cli fastq 4t | 87,700,166 | 2.81x | 5.703 | 226.7 | 484.5 | 59.9 MB | PASS | 18/18 | PASS |
-| 17 | integrated-cli-fastq-4t-16m | ontzip-cli fastq 16M 4t | 87,984,658 | 2.80x | 5.722 | 23.0 | 74.3 | 165.1 MB | PASS | 18/18 | PASS |
-| 18 | fq-dict | blood-harness | 90,563,210 | 2.72x | 5.890 | 28.3* | 50.6* | 1.02 GB | PASS | 18/18 | PASS |
+| 1 | integrated-cli-fastq-nn-gm-4t | ontzip-cli fastq-nn gm 4t | 76,418,655 | 3.23x | 4.970 | 2.5 | 2.8 | 1.61 GB | PASS | 13/13 +2/2 | PASS |
+| 2 | integrated-cli-fastq-nn-v2-gm-4t | ontzip-cli fastq-nn v2 gm 4t | 77,933,887 | 3.16x | 5.068 | 0.9 | 0.7 | 1.38 GB | PASS | 13/13 +2/2 | PASS |
+| 3 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 81,856,090 | 3.01x | 5.323 | 0.8 | 0.7 | 820.2 MB | PASS | 18/18 | PASS |
+| 4 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 81,856,090 | 3.01x | 5.323 | 0.8 | 0.7 | 795.2 MB | PASS | 18/18 | PASS |
+| 5 | fq-cm | blood-harness | 81,940,062 | 3.01x | 5.329 | 0.8* | 0.8* | 909.6 MB | PASS | 18/18 | PASS |
+| 6 | integrated-fastq | src/fastq | 84,033,923 | 2.93x | 5.465 | 7.3* | 14.7* | 565.6 MB | PASS | 18/18 | PASS |
+| 7 | fq-turbo | blood-harness | 84,033,924 | 2.93x | 5.465 | 5.8* | 19.0* | 564.4 MB | PASS | 18/18 | PASS |
+| 8 | fq-overlap | blood-harness | 84,083,787 | 2.93x | 5.468 | 9.6* | 10.4* | 886.9 MB | PASS | 18/18 | PASS |
+| 9 | fq-compete | blood-harness | 85,225,687 | 2.89x | 5.543 | 24.7* | 35.5* | 1.07 GB | PASS | 18/18 | PASS |
+| 10 | integrated-cli-fastq-4t-64m | ontzip-cli fastq 64M 4t | 85,626,905 | 2.88x | 5.569 | 4.2 | 35.6 | 308.5 MB | PASS | 18/18 | PASS |
+| 11 | fq-columnar | blood-harness | 86,179,828 | 2.86x | 5.605 | 37.8* | 88.1* | 549.0 MB | PASS | 18/18 | PASS |
+| 12 | integrated-cli-fastq-1t-32m | ontzip-cli fastq 32M 1t | 86,705,711 | 2.84x | 5.639 | 4.2 | 13.0 | 212.8 MB | PASS | 18/18 | PASS |
+| 13 | integrated-cli-fastq-4t-32m | ontzip-cli fastq 32M 4t | 86,705,711 | 2.84x | 5.639 | 3.2 | 12.6 | 204.4 MB | PASS | 18/18 | PASS |
+| 14 | integrated-cli-auto-4t | ontzip-cli auto 4t | 87,700,166 | 2.81x | 5.703 | 223.0 | 508.6 | 59.9 MB | PASS | 18/18 | PASS |
+| 15 | integrated-cli-fastq-1t | ontzip-cli fastq 1t | 87,700,166 | 2.81x | 5.703 | 20.5 | 42.0 | 33.0 MB | PASS | 18/18 | PASS |
+| 16 | integrated-cli-fastq-4t | ontzip-cli fastq 4t | 87,700,166 | 2.81x | 5.703 | 77.9 | 239.6 | 60.0 MB | PASS | 18/18 | PASS |
+| 17 | integrated-cli-fastq-4t-16m | ontzip-cli fastq 16M 4t | 87,984,658 | 2.80x | 5.722 | 5.3 | 23.2 | 135.0 MB | PASS | 18/18 | PASS |
+| 18 | fq-dict | blood-harness | 90,563,210 | 2.72x | 5.890 | 12.2* | 21.0* | 1.02 GB | PASS | 18/18 | PASS |
 
 ## FASTQ — `fastq_zymo` (Zymo gut mock community (200,000 reads, 317,695,885 bases, 8 bacteria ~20x+))
 
@@ -137,17 +137,17 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | gzip -9 | 273,403,797 | 2.60x | 6.885 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF -l 9 | 282,121,447 | 2.52x | 7.104 | — | — | — | — | — | baseline |
 | — | _baseline_ | gzip (original .fastq.gz) | 284,634,034 | 2.50x | 7.167 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-fastq-nn-zymo-4t | ontzip-cli fastq-nn zymo 4t | 155,009,073 | 4.59x | 3.903 | 2.9 | 3.2 | 2.83 GB | PASS | 13/13 +2/2 | PASS |
-| 2 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 168,120,059 | 4.23x | 4.233 | 2.9 | 3.0 | 1.02 GB | PASS | 18/18 | PASS |
-| 3 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 168,120,059 | 4.23x | 4.233 | 3.7 | 3.5 | 872.2 MB | PASS | 18/18 | PASS |
-| 4 | integrated-fastq | src/fastq | 173,643,218 | 4.10x | 4.373 | 27.2* | 88.4* | 1.76 GB | PASS | 18/18 | PASS |
-| 5 | integrated-cli-fastq-4t-64m | ontzip-cli fastq 64M 4t | 180,514,770 | 3.94x | 4.546 | 26.1 | 81.6 | 262.2 MB | PASS | 18/18 | PASS |
-| 6 | integrated-cli-fastq-1t-32m | ontzip-cli fastq 32M 1t | 185,447,162 | 3.84x | 4.670 | 27.4 | 89.5 | 160.8 MB | PASS | 18/18 | PASS |
-| 7 | integrated-cli-fastq-4t-32m | ontzip-cli fastq 32M 4t | 185,447,162 | 3.84x | 4.670 | 28.4 | 103.1 | 156.0 MB | PASS | 18/18 | PASS |
-| 8 | integrated-cli-fastq-4t-16m | ontzip-cli fastq 16M 4t | 190,805,190 | 3.73x | 4.805 | 27.4 | 104.5 | 103.3 MB | PASS | 18/18 | PASS |
-| 9 | integrated-cli-auto-4t | ontzip-cli auto 4t | 291,056,612 | 2.45x | 7.329 | 126.5 | 395.6 | 62.2 MB | PASS | 18/18 | PASS |
-| 10 | integrated-cli-fastq-1t | ontzip-cli fastq 1t | 291,056,612 | 2.45x | 7.329 | 116.3 | 264.5 | 31.2 MB | PASS | 18/18 | PASS |
-| 11 | integrated-cli-fastq-4t | ontzip-cli fastq 4t | 291,056,612 | 2.45x | 7.329 | 218.8 | 438.6 | 67.0 MB | PASS | 18/18 | PASS |
+| 1 | integrated-cli-fastq-nn-zymo-4t | ontzip-cli fastq-nn zymo 4t | 155,010,632 | 4.59x | 3.903 | 9.7 | 8.2 | 2.84 GB | PASS | 13/13 +2/2 | PASS |
+| 2 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 168,120,059 | 4.23x | 4.233 | 1.1 | 1.0 | 827.9 MB | PASS | 18/18 | PASS |
+| 3 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 168,120,059 | 4.23x | 4.233 | 1.2 | 1.8 | 1.08 GB | PASS | 18/18 | PASS |
+| 4 | integrated-fastq | src/fastq | 173,643,218 | 4.10x | 4.373 | 5.6* | 28.7* | 1.82 GB | PASS | 18/18 | PASS |
+| 5 | integrated-cli-fastq-4t-64m | ontzip-cli fastq 64M 4t | 180,514,770 | 3.94x | 4.546 | 10.4 | 27.3 | 240.8 MB | PASS | 18/18 | PASS |
+| 6 | integrated-cli-fastq-1t-32m | ontzip-cli fastq 32M 1t | 185,447,162 | 3.84x | 4.670 | 3.9 | 45.6 | 162.4 MB | PASS | 18/18 | PASS |
+| 7 | integrated-cli-fastq-4t-32m | ontzip-cli fastq 32M 4t | 185,447,162 | 3.84x | 4.670 | 8.9 | 29.8 | 167.3 MB | PASS | 18/18 | PASS |
+| 8 | integrated-cli-fastq-4t-16m | ontzip-cli fastq 16M 4t | 190,805,190 | 3.73x | 4.805 | 7.1 | 30.1 | 112.5 MB | PASS | 18/18 | PASS |
+| 9 | integrated-cli-auto-4t | ontzip-cli auto 4t | 291,056,612 | 2.45x | 7.329 | 125.1 | 567.9 | 67.8 MB | PASS | 18/18 | PASS |
+| 10 | integrated-cli-fastq-1t | ontzip-cli fastq 1t | 291,056,612 | 2.45x | 7.329 | 19.7 | 45.4 | 30.7 MB | PASS | 18/18 | PASS |
+| 11 | integrated-cli-fastq-4t | ontzip-cli fastq 4t | 291,056,612 | 2.45x | 7.329 | 52.8 | 121.2 | 65.3 MB | PASS | 18/18 | PASS |
 
 ## FASTQ — `fastq_16s` (16S amplicon barcode05 (334,571 reads, 512,598,331 bases, extreme coverage))
 
@@ -158,17 +158,17 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | BGZF -l 9 | 492,040,937 | 2.11x | 7.679 | — | — | — | — | — | baseline |
 | — | _baseline_ | gzip -9 | 503,139,806 | 2.07x | 7.852 | — | — | — | — | — | baseline |
 | — | _baseline_ | raw FASTQ (uncompressed) | 1,039,248,644 | 1.00x | 16.219 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-fastq-nn-16s-4t | ontzip-cli fastq-nn 16s 4t | 270,169,721 | 3.85x | 4.216 | 1.4 | 1.8 | 3.07 GB | PASS | 13/13 +2/2 | PASS |
-| 2 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 304,824,907 | 3.41x | 4.757 | 3.1 | 2.7 | 970.9 MB | PASS | 18/18 | PASS |
-| 3 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 304,824,907 | 3.41x | 4.757 | 3.2 | 2.4 | 977.8 MB | PASS | 18/18 | PASS |
-| 4 | integrated-fastq | src/fastq | 337,237,778 | 3.08x | 5.263 | 36.6* | 35.2* | 3.31 GB | PASS | 18/18 | PASS |
-| 5 | integrated-cli-fastq-4t-64m | ontzip-cli fastq 64M 4t | 351,038,892 | 2.96x | 5.479 | 35.4 | 39.0 | 920.8 MB | PASS | 18/18 | PASS |
-| 6 | integrated-cli-fastq-1t-32m | ontzip-cli fastq 32M 1t | 356,840,248 | 2.91x | 5.569 | 33.5 | 48.6 | 336.2 MB | PASS | 18/18 | PASS |
-| 7 | integrated-cli-fastq-4t-32m | ontzip-cli fastq 32M 4t | 356,840,248 | 2.91x | 5.569 | 32.8 | 45.4 | 380.9 MB | PASS | 18/18 | PASS |
-| 8 | integrated-cli-fastq-4t-16m | ontzip-cli fastq 16M 4t | 364,438,371 | 2.85x | 5.688 | 32.4 | 44.5 | 201.9 MB | PASS | 18/18 | PASS |
-| 9 | integrated-cli-auto-4t | ontzip-cli auto 4t | 399,797,120 | 2.60x | 6.240 | 184.1 | 370.7 | 72.5 MB | PASS | 18/18 | PASS |
-| 10 | integrated-cli-fastq-1t | ontzip-cli fastq 1t | 399,797,120 | 2.60x | 6.240 | 113.5 | 299.3 | 38.0 MB | PASS | 18/18 | PASS |
-| 11 | integrated-cli-fastq-4t | ontzip-cli fastq 4t | 399,797,120 | 2.60x | 6.240 | 208.9 | 345.0 | 72.6 MB | PASS | 18/18 | PASS |
+| 1 | integrated-cli-fastq-nn-16s-4t | ontzip-cli fastq-nn 16s 4t | 270,171,281 | 3.85x | 4.216 | 4.0 | 3.2 | 2.64 GB | PASS | 13/13 +2/2 | PASS |
+| 2 | integrated-cli-fastq-cons-1t | ontzip-cli fastq-cons 1t | 304,824,907 | 3.41x | 4.757 | 1.6 | 1.9 | 1.05 GB | PASS | 18/18 | PASS |
+| 3 | integrated-cli-fastq-cons-4t | ontzip-cli fastq-cons 4t | 304,824,907 | 3.41x | 4.757 | 2.0 | 1.3 | 907.5 MB | PASS | 18/18 | PASS |
+| 4 | integrated-fastq | src/fastq | 337,237,778 | 3.08x | 5.263 | 13.3* | 8.4* | 2.74 GB | PASS | 18/18 | PASS |
+| 5 | integrated-cli-fastq-4t-64m | ontzip-cli fastq 64M 4t | 351,038,892 | 2.96x | 5.479 | 8.5 | 15.6 | 566.7 MB | PASS | 18/18 | PASS |
+| 6 | integrated-cli-fastq-1t-32m | ontzip-cli fastq 32M 1t | 356,840,248 | 2.91x | 5.569 | 10.7 | 9.5 | 320.8 MB | PASS | 18/18 | PASS |
+| 7 | integrated-cli-fastq-4t-32m | ontzip-cli fastq 32M 4t | 356,840,248 | 2.91x | 5.569 | 14.0 | 9.3 | 284.1 MB | PASS | 18/18 | PASS |
+| 8 | integrated-cli-fastq-4t-16m | ontzip-cli fastq 16M 4t | 364,438,371 | 2.85x | 5.688 | 8.5 | 11.2 | 184.5 MB | PASS | 18/18 | PASS |
+| 9 | integrated-cli-auto-4t | ontzip-cli auto 4t | 399,797,120 | 2.60x | 6.240 | 221.9 | 559.5 | 71.9 MB | PASS | 18/18 | PASS |
+| 10 | integrated-cli-fastq-1t | ontzip-cli fastq 1t | 399,797,120 | 2.60x | 6.240 | 25.8 | 73.2 | 38.3 MB | PASS | 18/18 | PASS |
+| 11 | integrated-cli-fastq-4t | ontzip-cli fastq 4t | 399,797,120 | 2.60x | 6.240 | 40.9 | 128.3 | 71.8 MB | PASS | 18/18 | PASS |
 
 ## POD5 — `pod5` (Native POD5 (208 reads, 654,130,945 samples, 556,222,416 B))
 
@@ -177,12 +177,12 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | FLAC 1.5.0 -8 | 553,602,435 | 1.00x | 6.771 | — | — | — | — | — | baseline |
 | — | _baseline_ | POD5 VBZ (sum) | 553,997,927 | 1.00x | 6.775 | — | — | — | — | — | baseline |
 | — | _baseline_ | POD5 VBZ (original .pod5) | 556,222,416 | 1.00x | 6.803 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-signal-sf-plasmid-v3-8t | ontzip-cli signal-sf plasmid_v3 8t | 498,773,529 | 1.12x | 6.100 | 0.6 | 0.7 | 1.12 GB | PASS | 15/15 +2/2 | PASS |
-| 2 | integrated-cli-signal-sf-plasmid-4t | ontzip-cli signal-sf fast64 4t | 502,486,508 | 1.11x | 6.145 | 4.2 | 4.4 | 951.8 MB | PASS | 15/15 +2/2 | PASS |
-| 3 | integrated-cli-pod5-1t | ontzip-cli pod5 1t | 511,722,541 | 1.09x | 6.258 | 6.6 | 111.4 | 1.16 GB | PASS | 15/15 | PASS |
-| 4 | integrated-cli-pod5-4t | ontzip-cli pod5 4t | 511,722,541 | 1.09x | 6.258 | 19.3 | 103.2 | 1.63 GB | PASS | 15/15 | PASS |
-| 5 | integrated-cli-pod5-fst2-plasmid-4t | ontzip-cli pod5 fst2 8M 4t | 516,167,464 | 1.08x | 6.313 | 54.3 | 126.0 | 949.1 MB | PASS | 15/15 +2/2 | PASS |
-| 6 | integrated-cli-auto-4t | ontzip-cli auto 4t | 525,714,496 | 1.06x | 6.429 | 68.7 | 137.8 | 1.39 GB | PASS | 15/15 | PASS |
+| 1 | integrated-cli-signal-sf-plasmid-v3-8t | ontzip-cli signal-sf plasmid_v3 8t | 498,773,529 | 1.12x | 6.100 | 0.4 | 0.5 | 998.4 MB | PASS | 15/15 +2/2 | PASS |
+| 2 | integrated-cli-signal-sf-plasmid-4t | ontzip-cli signal-sf fast64 4t | 502,486,508 | 1.11x | 6.145 | 2.9 | 2.5 | 1.09 GB | PASS | 15/15 +2/2 | PASS |
+| 3 | integrated-cli-pod5-1t | ontzip-cli pod5 1t | 511,722,541 | 1.09x | 6.258 | 3.5 | 21.1 | 1.17 GB | PASS | 15/15 | PASS |
+| 4 | integrated-cli-pod5-4t | ontzip-cli pod5 4t | 511,722,541 | 1.09x | 6.258 | 17.2 | 91.2 | 1.76 GB | PASS | 15/15 | PASS |
+| 5 | integrated-cli-pod5-fst2-plasmid-4t | ontzip-cli pod5 fst2 8M 4t | 516,167,464 | 1.08x | 6.313 | 70.7 | 221.3 | 953.6 MB | PASS | 15/15 +2/2 | PASS |
+| 6 | integrated-cli-auto-4t | ontzip-cli auto 4t | 525,714,496 | 1.06x | 6.429 | 72.6 | 207.3 | 1.27 GB | PASS | 15/15 | PASS |
 
 ## POD5 — `pod5_wave1` (POD5/VBZ baseline file (966 reads, 282,753,070 samples, 245,311,232 B))
 
@@ -192,11 +192,11 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | POD5 VBZ (sum) | 244,780,185 | 1.00x | 6.926 | — | — | — | — | — | baseline |
 | — | _baseline_ | POD5 VBZ (original .pod5) | 245,311,232 | 1.00x | 6.941 | — | — | — | — | — | baseline |
 | — | _baseline_ | zstd 1.6.0 --ultra -22 -T1 | 288,690,528 | 0.85x | 8.168 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-signal-sf-chrom-4t | ontzip-cli signal-sf chrom_128 4t | 226,750,552 | 1.08x | 6.416 | 2.5 | 2.6 | 570.4 MB | PASS | 15/15 +2/2 | PASS |
-| 2 | integrated-cli-pod5-1t | ontzip-cli pod5 1t | 230,175,242 | 1.07x | 6.512 | 8.7 | 119.6 | 537.3 MB | PASS | 15/15 | PASS |
-| 3 | integrated-cli-pod5-4t | ontzip-cli pod5 4t | 230,175,242 | 1.07x | 6.512 | 17.8 | 111.5 | 518.6 MB | PASS | 15/15 | PASS |
-| 4 | integrated-cli-pod5-fst2-chrom-4t | ontzip-cli pod5 fst2 8M 4t | 231,325,124 | 1.06x | 6.545 | 71.9 | 138.4 | 336.2 MB | PASS | 15/15 +2/2 | PASS |
-| 5 | integrated-cli-auto-4t | ontzip-cli auto 4t | 232,393,550 | 1.06x | 6.575 | 70.7 | 137.0 | 418.8 MB | PASS | 15/15 | PASS |
+| 1 | integrated-cli-signal-sf-chrom-4t | ontzip-cli signal-sf chrom_128 4t | 226,750,552 | 1.08x | 6.416 | 3.8 | 5.1 | 523.8 MB | PASS | 15/15 +2/2 | PASS |
+| 2 | integrated-cli-pod5-1t | ontzip-cli pod5 1t | 230,175,242 | 1.07x | 6.512 | 2.4 | 28.6 | 509.1 MB | PASS | 15/15 | PASS |
+| 3 | integrated-cli-pod5-4t | ontzip-cli pod5 4t | 230,175,242 | 1.07x | 6.512 | 9.3 | 91.7 | 517.5 MB | PASS | 15/15 | PASS |
+| 4 | integrated-cli-pod5-fst2-chrom-4t | ontzip-cli pod5 fst2 8M 4t | 231,325,124 | 1.06x | 6.545 | 79.5 | 178.2 | 338.8 MB | PASS | 15/15 +2/2 | PASS |
+| 5 | integrated-cli-auto-4t | ontzip-cli auto 4t | 232,393,550 | 1.06x | 6.575 | 92.4 | 243.7 | 601.6 MB | PASS | 15/15 | PASS |
 
 ## BAM — `bam` (Real ONT chr20 aligned BAM (14,990 records, 224,492,945 bases, 207,601,904 B BGZF))
 
@@ -207,15 +207,15 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | BGZF level 9 (samtools view -b -O bam,level=9) | 197,811,852 | 1.05x | 7.049 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF default (samtools view -b) | 207,540,478 | 1.00x | 7.396 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF (original .bam) | 207,601,904 | 1.00x | 7.398 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-bam2-ref-1t | ontzip-cli bam2 --ref 1t | 91,470,017 | 2.27x | 3.260 | 0.6 | 0.5 | 1.29 GB | PASS | 17/17 +2/2 | PASS |
-| 2 | integrated-cli-bam2-ref-4t | ontzip-cli bam2 --ref 4t | 91,470,017 | 2.27x | 3.260 | 2.1 | 0.8 | 1.33 GB | PASS | 17/17 +2/2 | PASS |
-| 3 | integrated-cli-bam2-1t | ontzip-cli bam2 1t | 99,533,344 | 2.09x | 3.547 | 0.6 | 0.5 | 937.4 MB | PASS | 17/17 | PASS |
-| 4 | integrated-cli-bam2-4t | ontzip-cli bam2 4t | 99,533,344 | 2.09x | 3.547 | 1.7 | 0.6 | 1.13 GB | PASS | 17/17 | PASS |
-| 5 | integrated-cli-bam-ref-1t | ontzip-cli bam --ref 1t | 109,754,801 | 1.89x | 3.911 | 18.9 | 85.4 | 367.6 MB | PASS | 17/17 +2/2 | PASS |
-| 6 | integrated-cli-bam-ref-4t | ontzip-cli bam --ref 4t | 109,754,801 | 1.89x | 3.911 | 148.6 | 478.7 | 805.0 MB | PASS | 17/17 +2/2 | PASS |
-| 7 | integrated-cli-auto-4t | ontzip-cli auto 4t | 117,063,263 | 1.77x | 4.172 | 23.9 | 467.0 | 999.6 MB | PASS | 17/17 | PASS |
-| 8 | integrated-cli-bam-1t | ontzip-cli bam 1t | 117,063,263 | 1.77x | 4.172 | 4.5 | 336.3 | 381.7 MB | PASS | 17/17 | PASS |
-| 9 | integrated-cli-bam-4t | ontzip-cli bam 4t | 117,063,263 | 1.77x | 4.172 | 28.8 | 746.4 | 1.04 GB | PASS | 17/17 | PASS |
+| 1 | integrated-cli-bam2-ref-1t | ontzip-cli bam2 --ref 1t | 91,593,234 | 2.27x | 3.264 | 0.3 | 0.4 | 1.08 GB | PASS | 17/17 +2/2 | PASS |
+| 2 | integrated-cli-bam2-ref-4t | ontzip-cli bam2 --ref 4t | 91,593,234 | 2.27x | 3.264 | 1.2 | 1.2 | 1.33 GB | PASS | 17/17 +2/2 | PASS |
+| 3 | integrated-cli-bam2-1t | ontzip-cli bam2 1t | 100,962,058 | 2.06x | 3.598 | 0.3 | 0.4 | 937.8 MB | PASS | 17/17 | PASS |
+| 4 | integrated-cli-bam2-4t | ontzip-cli bam2 4t | 100,962,058 | 2.06x | 3.598 | 1.1 | 1.7 | 1.05 GB | PASS | 17/17 | PASS |
+| 5 | integrated-cli-bam-ref-1t | ontzip-cli bam --ref 1t | 109,754,801 | 1.89x | 3.911 | 15.2 | 76.6 | 389.9 MB | PASS | 17/17 +2/2 | PASS |
+| 6 | integrated-cli-bam-ref-4t | ontzip-cli bam --ref 4t | 109,754,801 | 1.89x | 3.911 | 39.0 | 125.6 | 751.7 MB | PASS | 17/17 +2/2 | PASS |
+| 7 | integrated-cli-auto-4t | ontzip-cli auto 4t | 117,063,263 | 1.77x | 4.172 | 30.4 | 818.6 | 954.3 MB | PASS | 17/17 | PASS |
+| 8 | integrated-cli-bam-1t | ontzip-cli bam 1t | 117,063,263 | 1.77x | 4.172 | 3.0 | 88.2 | 304.4 MB | PASS | 17/17 | PASS |
+| 9 | integrated-cli-bam-4t | ontzip-cli bam 4t | 117,063,263 | 1.77x | 4.172 | 9.3 | 351.2 | 1.02 GB | PASS | 17/17 | PASS |
 
 ## BAM — `bam_normal` (Real ONT aligned BAM (7,642 records, 97,084,611 bases, 90,012,452 B BGZF))
 
@@ -226,15 +226,15 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | BGZF level 9 | 85,915,615 | 1.05x | 7.080 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF default | 90,013,463 | 1.00x | 7.417 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF (original .bam) | 90,012,452 | 1.00x | 7.417 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-bam2-ref-1t | ontzip-cli bam2 --ref 1t | 41,563,780 | 2.17x | 3.425 | 0.5 | 0.3 | 1.07 GB | PASS | 17/17 +2/2 | PASS |
-| 2 | integrated-cli-bam2-ref-4t | ontzip-cli bam2 --ref 4t | 41,563,780 | 2.17x | 3.425 | 1.1 | 0.3 | 1.10 GB | PASS | 17/17 +2/2 | PASS |
-| 3 | integrated-cli-bam2-1t | ontzip-cli bam2 1t | 45,720,809 | 1.97x | 3.768 | 0.5 | 0.3 | 459.7 MB | PASS | 17/17 | PASS |
-| 4 | integrated-cli-bam2-4t | ontzip-cli bam2 4t | 45,720,809 | 1.97x | 3.768 | 1.3 | 0.4 | 743.8 MB | PASS | 17/17 | PASS |
-| 5 | integrated-cli-bam-ref-1t | ontzip-cli bam --ref 1t | 48,523,856 | 1.86x | 3.998 | 46.4 | 180.9 | 307.4 MB | PASS | 17/17 +2/2 | PASS |
-| 6 | integrated-cli-bam-ref-4t | ontzip-cli bam --ref 4t | 48,523,856 | 1.86x | 3.998 | 102.0 | 289.9 | 714.4 MB | PASS | 17/17 +2/2 | PASS |
-| 7 | integrated-cli-auto-4t | ontzip-cli auto 4t | 52,358,745 | 1.72x | 4.314 | 14.3 | 422.9 | 889.1 MB | PASS | 17/17 | PASS |
-| 8 | integrated-cli-bam-1t | ontzip-cli bam 1t | 52,358,745 | 1.72x | 4.314 | 8.3 | 261.9 | 289.7 MB | PASS | 17/17 | PASS |
-| 9 | integrated-cli-bam-4t | ontzip-cli bam 4t | 52,358,745 | 1.72x | 4.314 | 18.2 | 528.0 | 839.4 MB | PASS | 17/17 | PASS |
+| 1 | integrated-cli-bam2-ref-1t | ontzip-cli bam2 --ref 1t | 41,653,647 | 2.16x | 3.432 | 0.4 | 0.4 | 952.4 MB | PASS | 17/17 +2/2 | PASS |
+| 2 | integrated-cli-bam2-ref-4t | ontzip-cli bam2 --ref 4t | 41,653,647 | 2.16x | 3.432 | 1.4 | 0.8 | 1.13 GB | PASS | 17/17 +2/2 | PASS |
+| 3 | integrated-cli-bam2-1t | ontzip-cli bam2 1t | 46,273,359 | 1.95x | 3.813 | 0.4 | 0.4 | 442.4 MB | PASS | 17/17 | PASS |
+| 4 | integrated-cli-bam2-4t | ontzip-cli bam2 4t | 46,273,359 | 1.95x | 3.813 | 1.1 | 0.9 | 576.9 MB | PASS | 17/17 | PASS |
+| 5 | integrated-cli-bam-ref-1t | ontzip-cli bam --ref 1t | 48,523,856 | 1.86x | 3.998 | 9.0 | 47.3 | 289.6 MB | PASS | 17/17 +2/2 | PASS |
+| 6 | integrated-cli-bam-ref-4t | ontzip-cli bam --ref 4t | 48,523,856 | 1.86x | 3.998 | 24.1 | 80.2 | 644.3 MB | PASS | 17/17 +2/2 | PASS |
+| 7 | integrated-cli-auto-4t | ontzip-cli auto 4t | 52,358,745 | 1.72x | 4.314 | 18.9 | 528.9 | 842.8 MB | PASS | 17/17 | PASS |
+| 8 | integrated-cli-bam-1t | ontzip-cli bam 1t | 52,358,745 | 1.72x | 4.314 | 2.3 | 73.3 | 292.8 MB | PASS | 17/17 | PASS |
+| 9 | integrated-cli-bam-4t | ontzip-cli bam 4t | 52,358,745 | 1.72x | 4.314 | 6.8 | 229.7 | 818.5 MB | PASS | 17/17 | PASS |
 
 ## BAM — `bam_demo` (Real ONT aligned BAM (6,632 records, 71,426,197 bases, 69,977,139 B BGZF))
 
@@ -245,15 +245,15 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | BGZF level 9 | 66,487,515 | 1.05x | 7.447 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF default | 69,978,547 | 1.00x | 7.838 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF (original .bam) | 69,977,139 | 1.00x | 7.838 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-bam2-ref-1t | ontzip-cli bam2 --ref 1t | 30,126,526 | 2.32x | 3.374 | 0.5 | 0.4 | 2.08 GB | PASS | 17/17 +2/2 | PASS |
-| 2 | integrated-cli-bam2-ref-4t | ontzip-cli bam2 --ref 4t | 30,126,526 | 2.32x | 3.374 | 1.5 | 0.3 | 1.95 GB | PASS | 17/17 +2/2 | PASS |
-| 3 | integrated-cli-bam2-1t | ontzip-cli bam2 1t | 32,298,310 | 2.17x | 3.618 | 0.6 | 0.3 | 417.7 MB | PASS | 17/17 | PASS |
-| 4 | integrated-cli-bam2-4t | ontzip-cli bam2 4t | 32,298,310 | 2.17x | 3.618 | 2.0 | 0.4 | 671.3 MB | PASS | 17/17 | PASS |
-| 5 | integrated-cli-bam-ref-1t | ontzip-cli bam --ref 1t | 39,582,837 | 1.77x | 4.433 | 36.1 | 120.3 | 856.4 MB | PASS | 17/17 +2/2 | PASS |
-| 6 | integrated-cli-bam-ref-4t | ontzip-cli bam --ref 4t | 39,582,837 | 1.77x | 4.433 | 52.9 | 163.1 | 1.17 GB | PASS | 17/17 +2/2 | PASS |
-| 7 | integrated-cli-auto-4t | ontzip-cli auto 4t | 39,967,311 | 1.75x | 4.476 | 19.6 | 481.1 | 843.2 MB | PASS | 17/17 | PASS |
-| 8 | integrated-cli-bam-1t | ontzip-cli bam 1t | 39,967,311 | 1.75x | 4.476 | 8.8 | 266.7 | 296.5 MB | PASS | 17/17 | PASS |
-| 9 | integrated-cli-bam-4t | ontzip-cli bam 4t | 39,967,311 | 1.75x | 4.476 | 25.8 | 507.0 | 827.2 MB | PASS | 17/17 | PASS |
+| 1 | integrated-cli-bam2-ref-1t | ontzip-cli bam2 --ref 1t | 30,208,111 | 2.32x | 3.383 | 0.4 | 0.8 | 1.96 GB | PASS | 17/17 +2/2 | PASS |
+| 2 | integrated-cli-bam2-ref-4t | ontzip-cli bam2 --ref 4t | 30,208,111 | 2.32x | 3.383 | 1.7 | 1.1 | 1.96 GB | PASS | 17/17 +2/2 | PASS |
+| 3 | integrated-cli-bam2-1t | ontzip-cli bam2 1t | 32,795,805 | 2.13x | 3.673 | 0.7 | 0.9 | 348.6 MB | PASS | 17/17 | PASS |
+| 4 | integrated-cli-bam2-4t | ontzip-cli bam2 4t | 32,795,805 | 2.13x | 3.673 | 1.8 | 0.7 | 411.4 MB | PASS | 17/17 | PASS |
+| 5 | integrated-cli-bam-ref-1t | ontzip-cli bam --ref 1t | 39,582,837 | 1.77x | 4.433 | 8.6 | 38.7 | 940.9 MB | PASS | 17/17 +2/2 | PASS |
+| 6 | integrated-cli-bam-ref-4t | ontzip-cli bam --ref 4t | 39,582,837 | 1.77x | 4.433 | 20.6 | 64.8 | 1.18 GB | PASS | 17/17 +2/2 | PASS |
+| 7 | integrated-cli-auto-4t | ontzip-cli auto 4t | 39,967,311 | 1.75x | 4.476 | 27.1 | 525.2 | 824.9 MB | PASS | 17/17 | PASS |
+| 8 | integrated-cli-bam-1t | ontzip-cli bam 1t | 39,967,311 | 1.75x | 4.476 | 2.3 | 96.1 | 288.1 MB | PASS | 17/17 | PASS |
+| 9 | integrated-cli-bam-4t | ontzip-cli bam 4t | 39,967,311 | 1.75x | 4.476 | 6.1 | 184.1 | 795.8 MB | PASS | 17/17 | PASS |
 
 ## VCF — `vcf` (Real ONT happy small-variant VCF (HG002 HAC, 5,856,769 records, 1.16 GB raw, 102.3 MB BGZF))
 
@@ -263,25 +263,25 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 | — | _baseline_ | gzip -9 | 92,187,037 | 1.11x | 125.922 | — | — | — | — | — | baseline |
 | — | _baseline_ | BGZF (original .vcf.gz) | 102,304,634 | 1.00x | 139.742 | — | — | — | — | — | baseline |
 | — | _baseline_ | zstd -3 -T1 | 106,025,109 | 0.96x | 144.824 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 20,599,877 | 4.97x | 28.138 | 142.0 | 281.6 | 351.3 MB | PASS | 19/19 | PASS |
-| 2 | integrated-cli-vcf-1t | ontzip-cli vcf 1t | 20,599,877 | 4.97x | 28.138 | 110.1 | 104.7 | 266.1 MB | PASS | 19/19 | PASS |
-| 3 | integrated-cli-vcf-4t | ontzip-cli vcf 4t | 20,599,877 | 4.97x | 28.138 | 153.0 | 188.9 | 350.9 MB | PASS | 19/19 | PASS |
+| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 20,599,877 | 4.97x | 28.138 | 218.2 | 390.4 | 360.6 MB | PASS | 19/19 | PASS |
+| 2 | integrated-cli-vcf-1t | ontzip-cli vcf 1t | 20,599,877 | 4.97x | 28.138 | 109.4 | 127.7 | 265.2 MB | PASS | 19/19 | PASS |
+| 3 | integrated-cli-vcf-4t | ontzip-cli vcf 4t | 20,599,877 | 4.97x | 28.138 | 206.5 | 270.1 | 368.4 MB | PASS | 19/19 | PASS |
 
 ## VCF — `vcf_tier1` (GIAB HG002 SV Tier1 v0.6 VCF (74,012 records, 154.8 MB raw, 25.7 MB BGZF))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/record | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 9,795,367 | 2.63x | 1058.787 | 5.0 | 245.0 | 770.5 MB | PASS | 19/19 | PASS |
-| 2 | integrated-cli-vcf-1t | ontzip-cli vcf 1t | 9,795,367 | 2.63x | 1058.787 | 5.5 | 153.3 | 630.6 MB | PASS | 19/19 | PASS |
-| 3 | integrated-cli-vcf-4t | ontzip-cli vcf 4t | 9,795,367 | 2.63x | 1058.787 | 4.3 | 252.0 | 739.6 MB | PASS | 19/19 | PASS |
+| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 9,795,367 | 2.63x | 1058.787 | 5.2 | 255.7 | 828.1 MB | PASS | 19/19 | PASS |
+| 2 | integrated-cli-vcf-1t | ontzip-cli vcf 1t | 9,795,367 | 2.63x | 1058.787 | 2.6 | 67.9 | 517.6 MB | PASS | 19/19 | PASS |
+| 3 | integrated-cli-vcf-4t | ontzip-cli vcf 4t | 9,795,367 | 2.63x | 1058.787 | 3.5 | 195.8 | 628.4 MB | PASS | 19/19 | PASS |
 
 ## VCF — `vcf_sup` (GIAB HG002 SUP WF SV VCF (35,807 records, 546.0 MB raw, 44.0 MB BGZF))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/record | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 19,668,485 | 2.24x | 4394.333 | 7.5 | 545.5 | 1.57 GB | PASS | 19/19 | PASS |
-| 2 | integrated-cli-vcf-1t | ontzip-cli vcf 1t | 19,668,485 | 2.24x | 4394.333 | 8.0 | 408.5 | 1.70 GB | PASS | 19/19 | PASS |
-| 3 | integrated-cli-vcf-4t | ontzip-cli vcf 4t | 19,668,485 | 2.24x | 4394.333 | 7.9 | 831.0 | 1.58 GB | PASS | 19/19 | PASS |
+| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 19,668,485 | 2.24x | 4394.333 | 8.9 | 887.9 | 1.16 GB | PASS | 19/19 | PASS |
+| 2 | integrated-cli-vcf-1t | ontzip-cli vcf 1t | 19,668,485 | 2.24x | 4394.333 | 4.2 | 180.1 | 1.18 GB | PASS | 19/19 | PASS |
+| 3 | integrated-cli-vcf-4t | ontzip-cli vcf 4t | 19,668,485 | 2.24x | 4394.333 | 3.8 | 617.9 | 1.52 GB | PASS | 19/19 | PASS |
 
 ## TABLE — `table` (Parquet-shaped table: happy VCF first 200,000 records (11 columns, 46.3 MB PQT0))
 
@@ -289,61 +289,61 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
 | — | _baseline_ | Parquet zstd L3 tuned (same 200k rows) | 3,789,747 | 12.22x | 151.590 | — | — | — | — | — | baseline |
 | — | _baseline_ | raw PQT0 (uncompressed) | 46,308,825 | 1.00x | 1852.353 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-table-auto-4t | ontzip-cli table auto 4t | 2,679,418 | 17.28x | 107.177 | 6.5 | 51.4 | 193.5 MB | PASS | 11/11 | PASS |
-| 2 | integrated-cli-table-columnar-4t | ontzip-cli table columnar 4t | 2,679,418 | 17.28x | 107.177 | 6.0 | 56.3 | 190.7 MB | PASS | 11/11 | PASS |
+| 1 | integrated-cli-table-auto-4t | ontzip-cli table auto 4t | 2,679,418 | 17.28x | 107.177 | 3.3 | 26.6 | 191.0 MB | PASS | 11/11 | PASS |
+| 2 | integrated-cli-table-columnar-4t | ontzip-cli table columnar 4t | 2,679,418 | 17.28x | 107.177 | 2.9 | 44.0 | 191.0 MB | PASS | 11/11 | PASS |
 
 ## BED — `bed_giab` (GIAB HG001 happy BED5 (5,856,769 lines, 166.8 MB))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/line | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 10,745,826 | 15.52x | 14.678 | 80.5 | 115.6 | 479.3 MB | PASS | 12/12 | PASS |
-| 2 | integrated-cli-bed-4t | ontzip-cli bed 4t | 10,745,826 | 15.52x | 14.678 | 107.3 | 144.1 | 482.0 MB | PASS | 12/12 | PASS |
+| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 10,745,826 | 15.52x | 14.678 | 147.5 | 194.3 | 487.0 MB | PASS | 12/12 | PASS |
+| 2 | integrated-cli-bed-4t | ontzip-cli bed 4t | 10,745,826 | 15.52x | 14.678 | 148.4 | 190.0 | 487.3 MB | PASS | 12/12 | PASS |
 
 ## BED — `bed_pileup` (Pileup BED18 gzip (5,237,433 lines, 417.5 MB raw, 55.9 MB BGZF))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/line | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 7,134,583 | 58.52x | 10.898 | 175.2 | 268.7 | 983.4 MB | PASS | 12/12 | PASS |
-| 2 | integrated-cli-bed-4t | ontzip-cli bed 4t | 7,134,583 | 58.52x | 10.898 | 203.9 | 347.2 | 985.5 MB | PASS | 12/12 | PASS |
+| 1 | integrated-cli-auto-4t | ontzip-cli auto 4t | 7,134,583 | 58.52x | 10.898 | 295.6 | 313.7 | 988.4 MB | PASS | 12/12 | PASS |
+| 2 | integrated-cli-bed-4t | ontzip-cli bed 4t | 7,134,583 | 58.52x | 10.898 | 305.8 | 515.3 | 976.7 MB | PASS | 12/12 | PASS |
 
 ## CRAM — `cram` (CRAM v3.1 v2: demo_tumor BAM (207.6 MB BGZF, 382.1 MB raw BAM) + chr20.fna; decoded SAM compared to samtools)
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/base | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-cram-4t | ontzip-cli cram 4t | 109,229,271 | 1.90x | 3.892 | 22.7 | 106.0 | 692.1 MB | PASS | 17/17 +2/2 | PASS |
+| 1 | integrated-cli-cram-4t | ontzip-cli cram 4t | 109,229,271 | 1.90x | 3.892 | 11.8 | 54.9 | 598.8 MB | PASS | 17/17 +2/2 | PASS |
 
 ## FAST5 — `fast5_paf` (Native FAST5 PAF27096 (149.4 MB))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/byte | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-fast5-sf-4t | ontzip-cli fast5-sf 4t | 92,943,292 | 1.61x | 4.976 | 1.2 | 5.4 | 681.2 MB | PASS | 6/6 | PASS |
-| 2 | integrated-cli-fast5-4t | ontzip-cli fast5 4t | 93,610,396 | 1.60x | 5.012 | 2.8 | 60.1 | 582.1 MB | PASS | 6/6 | PASS |
+| 1 | integrated-cli-fast5-sf-4t | ontzip-cli fast5-sf 4t | 92,943,292 | 1.61x | 4.976 | 1.9 | 10.0 | 749.6 MB | PASS | 6/6 | PASS |
+| 2 | integrated-cli-fast5-4t | ontzip-cli fast5 4t | 93,610,396 | 1.60x | 5.012 | 1.5 | 21.0 | 544.9 MB | PASS | 6/6 | PASS |
 
 ## FAST5 — `fast5_ssm1` (Native FAST5 ssm1 fixture (265,252 B))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/byte | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-fast5-4t | ontzip-cli fast5 4t | 55,685 | 4.76x | 1.679 | 5.0 | 13.1 | 13.3 MB | PASS | 6/6 | PASS |
+| 1 | integrated-cli-fast5-4t | ontzip-cli fast5 4t | 55,685 | 4.76x | 1.679 | 3.6 | 7.4 | 15.0 MB | PASS | 6/6 | PASS |
 
 ## SLOW5 — `slow5_test1` (SLOW5 ASCII test1 (20.3 MB))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/byte | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-slow5-4t | ontzip-cli slow5 4t | 4,048,238 | 5.01x | 1.597 | 10.3 | 49.9 | 116.4 MB | PASS | 6/6 | PASS |
+| 1 | integrated-cli-slow5-4t | ontzip-cli slow5 4t | 4,048,238 | 5.01x | 1.597 | 13.6 | 96.6 | 115.3 MB | PASS | 6/6 | PASS |
 
 ## SLOW5 — `blow5_uhr` (BLOW5 UHR RNA004 20k (719.4 MB))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/byte | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-blow5-sf-uhr-4t | ontzip-cli blow5-sf uhr 4t | 644,903,446 | 1.12x | 7.171 | 1.6 | 4.5 | 1.14 GB | PASS | 6/6 | PASS |
-| 2 | integrated-cli-blow5-4t | ontzip-cli blow5 4t | 655,761,223 | 1.10x | 7.292 | 2.6 | 27.2 | 1.22 GB | PASS | 6/6 | PASS |
+| 1 | integrated-cli-blow5-sf-uhr-4t | ontzip-cli blow5-sf uhr 4t | 644,903,446 | 1.12x | 7.171 | 0.9 | 3.2 | 1.01 GB | PASS | 6/6 | PASS |
+| 2 | integrated-cli-blow5-4t | ontzip-cli blow5 4t | 655,761,223 | 1.10x | 7.292 | 2.1 | 25.4 | 1.08 GB | PASS | 6/6 | PASS |
 
 ## SLOW5 — `blow5_paf` (BLOW5 PAF zstd svb (97.5 MB))
 
 | Rank | Experiment | Codec | Compressed B | Ratio | bits/byte | Enc MB/s | Dec MB/s | Peak RSS | Round-trip | Edge cases | Status |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | integrated-cli-blow5-sf-paf-4t | ontzip-cli blow5-sf paf 4t | 91,908,126 | 1.06x | 7.542 | 1.5 | 5.5 | 605.7 MB | PASS | 6/6 | PASS |
-| 2 | integrated-cli-blow5-4t | ontzip-cli blow5 4t | 92,604,020 | 1.05x | 7.599 | 2.2 | 54.1 | 444.1 MB | PASS | 6/6 | PASS |
+| 1 | integrated-cli-blow5-sf-paf-4t | ontzip-cli blow5-sf paf 4t | 91,908,126 | 1.06x | 7.542 | 1.5 | 6.7 | 636.1 MB | PASS | 6/6 | PASS |
+| 2 | integrated-cli-blow5-4t | ontzip-cli blow5 4t | 92,604,020 | 1.05x | 7.599 | 2.1 | 53.9 | 445.4 MB | PASS | 6/6 | PASS |
 
 ## REF — `ref` (Reference-guided FASTQ: demo_tumor primary reads (13,525 reads, 221,451,311 bases) + chr20.fna)
 
@@ -351,9 +351,9 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
 | — | _baseline_ | gzip -9 (of samtools fastq -T '*' stream) | 206,484,804 | 2.33x | 7.459 | — | — | — | — | — | baseline |
 | — | _baseline_ | raw FASTQ (uncompressed) | 480,143,295 | 1.00x | 17.345 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-ref-auto-4t | ontzip-cli auto --ref 4t | 117,395,892 | 4.09x | 4.241 | 49.1 | 382.9 | 425.0 MB | PASS | 16/16 +2/2 | PASS |
-| 2 | integrated-cli-ref-fastq-1t | ontzip-cli fastq --ref 1t | 117,395,892 | 4.09x | 4.241 | 28.5 | 187.6 | 364.7 MB | PASS | 16/16 +2/2 | PASS |
-| 3 | integrated-cli-ref-fastq-4t | ontzip-cli fastq --ref 4t | 117,395,892 | 4.09x | 4.241 | 44.9 | 348.6 | 426.9 MB | PASS | 16/16 +2/2 | PASS |
+| 1 | integrated-cli-ref-auto-4t | ontzip-cli auto --ref 4t | 117,395,892 | 4.09x | 4.241 | 50.0 | 389.2 | 363.0 MB | PASS | 16/16 +2/2 | PASS |
+| 2 | integrated-cli-ref-fastq-1t | ontzip-cli fastq --ref 1t | 117,395,892 | 4.09x | 4.241 | 31.2 | 261.1 | 369.8 MB | PASS | 16/16 +2/2 | PASS |
+| 3 | integrated-cli-ref-fastq-4t | ontzip-cli fastq --ref 4t | 117,395,892 | 4.09x | 4.241 | 22.5 | 219.8 | 430.0 MB | PASS | 16/16 +2/2 | PASS |
 
 ## REF — `ref_normal` (Reference-guided FASTQ: demo_normal primary reads (7,154 reads, 94,737,381 bases) + chr20.fna)
 
@@ -361,9 +361,9 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
 | — | _baseline_ | gzip -9 (of samtools fastq -T '*' stream) | 89,243,093 | 2.30x | 7.536 | — | — | — | — | — | baseline |
 | — | _baseline_ | raw FASTQ (uncompressed) | 205,247,791 | 1.00x | 17.332 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-ref-auto-4t | ontzip-cli auto --ref 4t | 51,050,705 | 4.02x | 4.311 | 43.4 | 399.4 | 427.3 MB | PASS | 16/16 +2/2 | PASS |
-| 2 | integrated-cli-ref-fastq-1t | ontzip-cli fastq --ref 1t | 51,050,705 | 4.02x | 4.311 | 26.0 | 163.7 | 359.4 MB | PASS | 16/16 +2/2 | PASS |
-| 3 | integrated-cli-ref-fastq-4t | ontzip-cli fastq --ref 4t | 51,050,705 | 4.02x | 4.311 | 37.6 | 302.9 | 430.8 MB | PASS | 16/16 +2/2 | PASS |
+| 1 | integrated-cli-ref-auto-4t | ontzip-cli auto --ref 4t | 51,050,705 | 4.02x | 4.311 | 38.7 | 328.3 | 394.5 MB | PASS | 16/16 +2/2 | PASS |
+| 2 | integrated-cli-ref-fastq-1t | ontzip-cli fastq --ref 1t | 51,050,705 | 4.02x | 4.311 | 28.7 | 231.1 | 372.9 MB | PASS | 16/16 +2/2 | PASS |
+| 3 | integrated-cli-ref-fastq-4t | ontzip-cli fastq --ref 4t | 51,050,705 | 4.02x | 4.311 | 18.8 | 210.7 | 397.3 MB | PASS | 16/16 +2/2 | PASS |
 
 ## REF — `ref_demo` (Reference-guided FASTQ: demo primary reads (3,781 reads, 60,558,067 bases; ~58% unmapped vs chr20) + chr20.fna)
 
@@ -371,9 +371,9 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
 | — | _baseline_ | gzip -9 (of samtools fastq -T '*' stream) | 59,081,048 | 2.25x | 7.805 | — | — | — | — | — | baseline |
 | — | _baseline_ | raw FASTQ (uncompressed) | 132,838,968 | 1.00x | 17.549 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-ref-auto-4t | ontzip-cli auto --ref 4t | 40,190,961 | 3.31x | 5.309 | 39.0 | 294.8 | 424.9 MB | PASS | 16/16 +2/2 | PASS |
-| 2 | integrated-cli-ref-fastq-1t | ontzip-cli fastq --ref 1t | 40,190,961 | 3.31x | 5.309 | 23.1 | 158.7 | 357.4 MB | PASS | 16/16 +2/2 | PASS |
-| 3 | integrated-cli-ref-fastq-4t | ontzip-cli fastq --ref 4t | 40,190,961 | 3.31x | 5.309 | 33.5 | 263.9 | 425.4 MB | PASS | 16/16 +2/2 | PASS |
+| 1 | integrated-cli-ref-auto-4t | ontzip-cli auto --ref 4t | 40,190,961 | 3.31x | 5.309 | 32.1 | 292.4 | 333.9 MB | PASS | 16/16 +2/2 | PASS |
+| 2 | integrated-cli-ref-fastq-1t | ontzip-cli fastq --ref 1t | 40,190,961 | 3.31x | 5.309 | 25.5 | 197.5 | 377.7 MB | PASS | 16/16 +2/2 | PASS |
+| 3 | integrated-cli-ref-fastq-4t | ontzip-cli fastq --ref 4t | 40,190,961 | 3.31x | 5.309 | 15.4 | 223.3 | 420.4 MB | PASS | 16/16 +2/2 | PASS |
 
 ## REF — `ref_gm` (Reference-guided FASTQ fallback: gm24631_271 (3,886 reads, 123,012,560 bases; mostly unmapped) + chr20.fna)
 
@@ -381,9 +381,9 @@ REF corpus `ref_gm`: 246,637,171 B FASTQ, 3,886 records, 123,012,560 bases, sha2
 |---:|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
 | — | _baseline_ | gzip -9 | 111,431,629 | 2.21x | 7.247 | — | — | — | — | — | baseline |
 | — | _baseline_ | gzip (original .fastq.gz) | 111,565,984 | 2.21x | 7.256 | — | — | — | — | — | baseline |
-| 1 | integrated-cli-ref-auto-4t | ontzip-cli auto --ref 4t | 87,195,811 | 2.83x | 5.671 | 39.8 | 415.1 | 405.4 MB | PASS | 16/16 +2/2 | PASS |
-| 2 | integrated-cli-ref-fastq-1t | ontzip-cli fastq --ref 1t | 87,195,811 | 2.83x | 5.671 | 16.9 | 180.3 | 344.0 MB | PASS | 16/16 +2/2 | PASS |
-| 3 | integrated-cli-ref-fastq-4t | ontzip-cli fastq --ref 4t | 87,195,811 | 2.83x | 5.671 | 29.7 | 289.3 | 398.6 MB | PASS | 16/16 +2/2 | PASS |
+| 1 | integrated-cli-ref-auto-4t | ontzip-cli auto --ref 4t | 87,195,811 | 2.83x | 5.671 | 31.3 | 332.0 | 366.5 MB | PASS | 16/16 +2/2 | PASS |
+| 2 | integrated-cli-ref-fastq-1t | ontzip-cli fastq --ref 1t | 87,195,811 | 2.83x | 5.671 | 20.0 | 228.0 | 357.2 MB | PASS | 16/16 +2/2 | PASS |
+| 3 | integrated-cli-ref-fastq-4t | ontzip-cli fastq --ref 4t | 87,195,811 | 2.83x | 5.671 | 13.7 | 231.6 | 333.8 MB | PASS | 16/16 +2/2 | PASS |
 
 ## Edge-case matrix
 

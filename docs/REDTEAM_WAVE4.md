@@ -1759,3 +1759,77 @@ verified `8e58609`; same product tree as Wave 12A ONTC DNA-CM block codec / Wave
   (`make linux` built the static binary locally: 12,051,488 B `ddc42d69…`, static stripped
   x86-64 ELF). `docs/RELEASE_NOTES_v1.0.1.md` not edited by Wave 13A (Wave 13C `b87af1e`
   rewrote it for the H2i-verified `8e58609` build).
+
+### 13.16 Wave 13+14 H2j final verification (`b2fbcf1`, `846289b7…`, 2027-01-01)
+
+Base `origin/main` `b2fbcf1` (Wave 14B BAMZ v6 6 MiB default block size + SME batch worker
+policy on Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes
+on Wave 13C `b87af1e` v1.0.1 release notes on H2i-verified `8e58609`; Blood v0.0.28). Final
+binaries: `build/ontzip` **11,699,123 B** sha256
+`846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6`; `build/ontzip-linux`
+**12,054,816 B** static x86-64 ELF sha256
+`3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3`; `build/libontzip.dylib`
+10,219,436 B `aa1a5024…`; `build/libontzip.a` 15,013,376 B `375aafd7…`;
+`include/libontzip.h` 12,370 B `b4d57643…`. Gates: `blood check` ok; `blood lint` 0 findings
+(1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`); `blood test
+--timeout 120` **317/317**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34
+current; refreshed for `846289b7…`); Python **46/46**; `make lib-test` 13/13; `make linux` ok.
+
+- **What changed in Waves 13A/14A/14B (code, since H2i `999bfd1d…`).** Wave 13A fixes the
+  three H2i observations (`corpus range` offset+length u64 overflow clean usage error exit 2;
+  top-level `--help` lists `--no-lzma`/`--no-dna-cm`/`--threads`; BAM/BAM2 ONTC range skips
+  the reference build for empty/zero-raw ranges and parallelizes reference block decode in
+  4-block windows, `corpus range --threads N` default 4; BAM2 subset-header ref fix). Wave 14A
+  integrates the FQZ10 SME batch-16 quality MLP path (`src/ffi/fqz9_qual.c`): runtime SME
+  gate + model/input eligibility, T=128 default on SME hosts at `--threads 4` (T=192 at
+  `--threads 6+`), T=1..255 decoder support, deterministic LPT for T>16, canonical
+  byte-identical fallback for non-SME hosts/small inputs, `ONTZIP_SME=0` / `ONTZIP_SME_T=N`
+  hooks; old T≤16 archives decode unchanged, old readers reject T>16 cleanly. Wave 14B changes
+  the BAMZ v6 (`--codec bam2`) default block size to **6 MiB**
+  (`DEFAULT_BAM2_BLOCK = 6_291_456`); explicit `--block-size` is honored verbatim
+  (`--block-size 32M` reproduces pre-14B bytes), `--profile max`/`archive` select 32 MiB, BAMZ
+  v1/VCF4/BEDZ defaults unchanged, ONTC BAM2 members follow the 6 MiB default unless
+  `--codec-block-size` is set; SME batch decode worker policy is
+  `nw = clamp(ceil(nblocks/16), 2, nt)`. No ONTZ container, payload magic/version, B4 framing,
+  model, codec ID or decoder acceptance rule changed.
+- **New probes (Wave 14A/14B paths).**
+  - `fqz10_sme_batch` (platform): synthetic 192 reads × 2,048 bases FASTQ (393,216 bases,
+    built-in gm model) → default `T=128`, `ONTZIP_SME=0` `T=4`, `ONTZIP_SME_T=16` `T=16` with
+    container bytes equal to canonical T=16 (`T16_bytes_equal=True`), `ONTZIP_SME_T=255` →
+    `T=192`; all round-trips byte-exact; 18 crafted mutations (T=0/17/255 with valid block
+    CRCs, payload flips, truncations, appends): `crafted=18 clean_fail=18 accepted_valid=0`,
+    0 serious.
+  - `bamz6_default_block` (platform): synthetic BAM encode header checks —
+    `bam2_default=6291456`, `bam2_explicit_8m=8388608`, `bam2_explicit_32m=33554432`,
+    `bam2_profile_max=33554432`, `bam2_profile_archive=33554432`, `auto_profile_max=33554432`,
+    `bam_v1_default=33554432`; all round-trip byte-exact; 0 serious.
+  - `bam2_default_block_size` (audit, `ok`): `bam2_default=6291456 bam2_8M=8388608
+    bam2_profile_max=33554432 bam_v1_default=33554432 docs_6MiB=True roundtrip_ok=True`.
+  - `fqz10_sme_roundtrip` (audit, `ok`): `sme_host=True default_T=128 sme0_T=4 sme_T16_T=16
+    canonical_T16_T=16 sme_T255_T=192 T16_bytes_equal=True roundtrip_ok=True`.
+  - `help_no_dna_cm` and `corpus_range_overflow` (audit) are now `ok`: the two H2i
+    observations are fixed by Wave 13A (range overflow → `clean_fail: rc=2 stderr=corpus: range
+    overflow: offset + length exceeds u64`; top-level `--help` lists both flags). The only
+    remaining audit `info` is the pre-existing `auto_tiny_fastq` note.
+  - Harness: `common.run_cmd`/`Cli.run` accept `env` so probes can exercise the
+    `ONTZIP_SME`/`ONTZIP_SME_T` hooks; `platform_test.py` and `audit_probe.py` gained the four
+    probes above.
+- **Refreshed suites on `846289b7…`** (`run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` with the venv Python; gates 2027-01-01T12:18:57Z, suites
+  12:18:57Z–12:47:42Z (`wave4_summary.json` `generated_at` 12:47:42Z), audit standalone
+  12:49:54Z; 1,857 s; host load 85–200 from sibling experiment threads; `serious_total=0`):
+  corrupt 16/16 codecs, **28,616 cases** (28,566 `clean_fail`, 50 `accepted_invalid` bam2,
+  non-serious); fuzz 21/21 targets, **1,856 cases** (1,280 file: 808 `accepted_invalid` / 472
+  `clean_fail`; 576 payload `clean_fail`); stream 22/22; cross_version 47/47 (21 legacy);
+  platform **40/40** (38 previous + `fqz10_sme_batch` + `bamz6_default_block`); audit **48
+  probes**, 47 ok / 1 info / 0 defects (46 previous + `bam2_default_block_size` +
+  `fqz10_sme_roundtrip`; the 2 previously-info probes now ok). Counts for the unchanged
+  suites are identical to the H2i run on `999bfd1d…` (§13.14).
+- **Results refreshed:** `results/wave4_summary.json` (build sha256 `846289b7…`, size
+  11,699,123), `wave4_report.md`, `platform.json`, `audit.json`, `audit_probe.json`,
+  `audit_probe.log`, `stream.json` (timings load-confounded), `cross_version.json` (manifest
+  path scrubbed to `~/ontzip/experiments/redteam-wave4/golden/manifest.json`), and `run.log`
+  (scrubbed to `python3`/`~/ontzip` paths). `corrupt.json` and `fuzz.json` are byte-identical
+  to the H2i run.
+- **Not re-run in H2j:** the legacy `experiments/redteam` suite (unchanged; the Wave 4
+  suites above plus legacy conformance 50/50 cover its code paths).

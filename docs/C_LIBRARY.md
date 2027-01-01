@@ -18,15 +18,19 @@ Wave 10A (2026-12-31, on the v1.0.1 candidate tree; Blood v0.0.28) adds:
   against both the dylib and the static archive) and a Python `ctypes` smoke
   test ([`python/tests/test_libontzip_ctypes.py`](../python/tests/test_libontzip_ctypes.py)).
 
-The CLI binaries are unchanged by the library build: the Wave 11+12 H2i final
-verification tree (`6d85ab1`) builds `build/ontzip` 11,666,019 B sha256
-`999bfd1d979a0651f6bf888e37d2f673a73e0450730b903bc941caa7f763d0e5` and
-`build/ontzip-linux` 12,048,096 B sha256
-`cc915742d3e0d3a6e0e13b4957e85b49ec330c22afc384a07324a92361c4201e`, both
+The CLI binaries are unchanged by the library build: the Wave 13+14 H2j final
+verification tree (`b2fbcf1`) builds `build/ontzip` 11,699,123 B sha256
+`846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6` and
+`build/ontzip-linux` 12,054,816 B sha256
+`3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3`, both
 byte-identical before and after `make lib`; the library output hashes below are
-from this final H2i tree (`make lib-test` passed: C smoke against both libs, 15
-exported symbols, 13 ctypes tests). (The earlier v1.0.1 candidate Wave 10 H2h
-builds were 11,533,043 B `bf2b6537…` / 11,903,328 B `2cfa8746…`.)
+from this final H2j tree (`make lib-test` passed: C smoke against both libs, 15
+exported symbols, 13 ctypes tests): `build/libontzip.dylib` 10,219,436 B
+`aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`, `include/libontzip.h`
+12,370 B `b4d57643…`. (The v1.0.1 release H2i tree `6d85ab1` builds
+`999bfd1d…` / `cc915742…` and library outputs `d540b3c6…` / `6c2ec5b6…`; the
+earlier Wave 10 H2h candidate builds were 11,533,043 B `bf2b6537…` /
+11,903,328 B `2cfa8746…`.)
 
 ## Build
 
@@ -365,31 +369,34 @@ to the CLI for CLI-only features and container types the buffer API rejects;
 see [PYTHON_API.md](PYTHON_API.md) for the dispatch rules, report
 reconstruction, and parity tests.
 
-## Verification (Wave 10A; refreshed on the final Wave 11+12 H2i tree)
+## Verification (Wave 10A; refreshed on the final Wave 13+14 H2j tree)
 
 Final-build results on macOS arm64 (Apple M4 Pro, Blood v0.0.28, tree
-`6d85ab1` = Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B `6066931` /
-Wave 11C `7c402ac` / Wave 11A/11D `8e2f4d8` / Wave 10 H2h `3ecd996`,
-2027-01-01): `make lib` produces `build/libontzip.dylib` 10,202,860 B
-`d540b3c6…` and `build/libontzip.a` 14,992,040 B `6c2ec5b6…`; `make lib-test`
-passes the C smoke test against both the shared dylib and the static archive,
-confirms the 15 exported symbols in the dylib match `include/libontzip.h`
-(12,370 B `b4d57643…`), and passes the 13 Python `ctypes` tests;
-`python3 -m unittest discover -s python/tests` runs **46/46** tests (16
-subprocess + 13 ctypes + 17 lib-backend/parity) in ~7.6 s. `build/ontzip`
-(`999bfd1d…`, 11,666,019 B) and `build/ontzip-linux` (`cc915742…`, 12,048,096 B)
-are unchanged before and after `make lib`; root gates on the same tree are
-`blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test
---timeout 120` **312/312**, `selftest` 34/34, legacy conformance 50/50
-(refreshed for `999bfd1d…`), `make linux` ok. Linux library build/runtime
-remains unverified (see below).
+`b2fbcf1` = Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy on
+Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e`
+fixes on Wave 13C `b87af1e` on H2i-verified `8e58609`, 2027-01-01): `make lib`
+produces `build/libontzip.dylib` 10,219,436 B `aa1a5024…` and
+`build/libontzip.a` 15,013,376 B `375aafd7…`; `make lib-test` passes the C smoke
+test against both the shared dylib and the static archive, confirms the 15
+exported symbols in the dylib match `include/libontzip.h` (12,370 B
+`b4d57643…`), and passes the 13 Python `ctypes` tests; `python3 -m unittest
+discover -s python/tests` runs **46/46** tests (16 subprocess + 13 ctypes + 17
+lib-backend/parity) in ~6.4 s. `build/ontzip` (`846289b7…`, 11,699,123 B) and
+`build/ontzip-linux` (`3b53e1e7…`, 12,054,816 B) are unchanged before and after
+`make lib`; root gates on the same tree are `blood check` ok, `blood lint` 0
+findings (1 pre-existing advice), `blood test --timeout 120` **317/317**,
+`selftest` 34/34, legacy conformance 50/50 (refreshed for `846289b7…`),
+`make linux` ok. Linux library build/runtime remains unverified (see below).
+Earlier H2i results (`6d85ab1`: `build/libontzip.dylib` 10,202,860 B `d540b3c6…`,
+`build/libontzip.a` 14,992,040 B `6c2ec5b6…`, 46/46 in ~7.6 s, `blood test`
+312/312) remain in the history.
 
 Wave 11D (`python/ontzip` ctypes backend with CLI fallback) adds
 `python/tests/test_lib_backend.py` (17 tests): the Python suite runs **46/46**
 (16 subprocess + 13 ctypes + 17 lib-backend/parity, including byte-identical
 containers and matching verify/info reports vs the CLI across 21 encode cases),
-re-verified on the H2i final tree (`build/libontzip.dylib` `d540b3c6…`,
-`build/ontzip` `999bfd1d…`). See [PYTHON_API.md](PYTHON_API.md) for the backend
+re-verified on the H2j final tree (`build/libontzip.dylib` `aa1a5024…`,
+`build/ontzip` `846289b7…`; earlier H2i `d540b3c6…` / `999bfd1d…`). See [PYTHON_API.md](PYTHON_API.md) for the backend
 selection rules and documented limitations (CLI-only random access, `timeout`,
 `block_size`, `extra_args`, stdin/stdout, `info` text, decode-to-bytes
 containers BAM/BAM2/CRAM/POD5, and partial multi-block verify `raw_bytes`).
@@ -419,8 +426,9 @@ OK
 
 - `build/ontzip` sha256 `f8f79678…` (11,466,707 B) before and after the wave
   — byte-identical to the Wave 10B CLI-only build; `make linux` reproduces
-  `7bc7bd37…` (11,819,744 B) (intermediate Wave 10B build; the final H2i
-  binaries are `999bfd1d…` / `cc915742…`, see above).
+  `7bc7bd37…` (11,819,744 B) (intermediate Wave 10B build; the final H2j
+  binaries are `846289b7…` / `3b53e1e7…` (v1.0.1 release `999bfd1d…` / `cc915742…`), see
+  above).
 - C smoke checks: 40 per binary (FASTQ/ONTR/VCF encode/verify/info/decode,
   corrupt-verify failure, buffer encode/decode, generic auto buffer round-trip,
   auto defaults, 8 error paths, clear_error, `ontzip_free(NULL)`, and pthreads

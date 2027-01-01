@@ -485,7 +485,10 @@ ctypes) in ~1.6 s. With the Wave 11D lib backend, discovery runs **46/46**
 tests (16 subprocess + 13 ctypes + 17 lib-backend/parity), re-verified on the
 Wave 11+12 H2i final tree (`main` `6d85ab1`: `build/ontzip` 11,666,019 B
 `999bfd1d…`, `build/libontzip.dylib` 10,202,860 B `d540b3c6…`, package
-version `1.0.1`): **46/46** in ~7.6 s. Without the library built, the 13
+version `1.0.1`): **46/46** in ~7.6 s; re-verified on the Wave 13+14 H2j final tree
+(`main` `b2fbcf1`: `build/ontzip` 11,699,123 B `846289b7…`, `build/libontzip.dylib`
+10,219,436 B `aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`, package
+version `1.0.1`): **46/46** in ~6.4 s. Without the library built, the 13
 ctypes and 12 lib/parity tests skip and 21 tests run (16 subprocess + 5
 backend unit tests); without the CLI binary, the subprocess and parity tests
 skip and the lib-backend tests still pass. The package `__version__` and
