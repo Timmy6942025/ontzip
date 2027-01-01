@@ -1413,6 +1413,570 @@ def probe_bamz6_mm6(cli, tmpdir, sink):
                 serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
 
 
+def _ontc_bgzf_block_sizes(recipe):
+    """Return (tlen, n_blocks, [(raw_len, comp_len, comp_id, level)]) from a BGZF recipe."""
+    import struct
+    if len(recipe) < 6:
+        return None
+    tlen = struct.unpack_from("<H", recipe, 0)[0]
+    if len(recipe) < 2 + tlen + 4:
+        return None
+    nb = struct.unpack_from("<I", recipe, 2 + tlen)[0]
+    pos = 2 + tlen + 4
+    blocks = []
+    for _ in range(nb):
+        if pos + 12 > len(recipe):
+            return None
+        raw_len, comp_len = struct.unpack_from("<II", recipe, pos)
+        cid = recipe[pos + 8]
+        lvl = recipe[pos + 9]
+        pos += 12
+        if cid == 2:
+            pos += comp_len
+        blocks.append((raw_len, comp_len, cid, lvl))
+    return tlen, nb, blocks
+
+
+def probe_wave10_ontc_range(cli, tmpdir, sink):
+    """Wave 10C ONTC v2 streaming VCF/BED range decode: byte-exact slices + corrupt metadata/offsets."""
+    import struct
+    name = "ontc_stream_range"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "ontcrange")
+    os.makedirs(wd, exist_ok=True)
+    vcf = formats.vcf_bytes(40000, seed=7)
+    bed = formats.bed_bytes(12000, seed=8)
+    vgz = formats.bgzf_bytes(vcf, 65280)
+    bgz = formats.bgzf_bytes(bed, 65280)
+    vp = os.path.join(wd, "big.vcf.gz")
+    bp = os.path.join(wd, "big.bed.gz")
+    common.write_file(vp, vgz)
+    common.write_file(bp, bgz)
+    spec = os.path.join(wd, "spec.tsv")
+    common.write_file(spec, (f"{vp}\tontz+recipe\t-\tvcf\t-\n"
+                             f"{bp}\tontz+recipe\t-\tbed\t-\n").encode())
+    arc_p = os.path.join(wd, "range.ontc")
+    r = cli.run(["corpus", "create", spec, arc_p, "--threads", "1",
+                 "--codec-block-size", "262144", "--block-size", "16384"], timeout=180)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(arc_p):
+        sink.add("platform", name, "create", "wrong_roundtrip", d)
+        sink.add("platform", name, "suite", "wrong_roundtrip", d)
+        return dict(feature=name, status="fail", detail=d)
+    arc = common.read_file(arc_p)
+    rinfo = cli.run(["corpus", "info", arc_p], timeout=30)
+    info_txt = rinfo["stdout"].decode("utf-8", "replace")
+    if (rinfo["rc"] != 0 or "archive: ONTC v2" not in info_txt
+            or "codec=vcf" not in info_txt or "codec=bed" not in info_txt):
+        serious.append(("info", "spec_mismatch", info_txt[:160]))
+    meta = _ontc_header_meta(arc)
+    layout = None
+    if meta is None:
+        serious.append(("meta", "wrong_roundtrip", "cannot parse ONTC header/metadata"))
+    else:
+        try:
+            layout = _ontc_layout(meta["mraw"], meta["version"])
+        except Exception as e:  # noqa: BLE001
+            serious.append(("layout", "wrong_roundtrip", str(e)))
+    vcf_m = bed_m = None
+    if layout is not None:
+        for mm in layout["members"]:
+            if mm["kind"] == 3 and mm["outer_recipe"] == 2:
+                if mm["path"] == vp.encode():
+                    vcf_m = mm
+                elif mm["path"] == bp.encode():
+                    bed_m = mm
+        if vcf_m is None or bed_m is None:
+            serious.append(("members", "spec_mismatch", "routed VCF/BED members missing"))
+    counts["blocks"] = layout["nb"] if layout else 0
+    counts["chunks"] = layout["nc"] if layout else 0
+
+    for label, mp, orig in (("vcf", vp, vgz), ("bed", bp, bgz)):
+        out_p = os.path.join(wd, f"full_{label}.gz")
+        re_ = cli.run(["corpus", "extract", arc_p, mp, out_p, "--threads", "1"], timeout=120)
+        ve, de = common.classify(re_)
+        if ve != "ok" or not os.path.exists(out_p) or common.read_file(out_p) != orig:
+            serious.append((f"extract_{label}", "silent_corruption", de or "full extract mismatch"))
+    rv = cli.run(["corpus", "verify", arc_p, "--threads", "1"], timeout=120)
+    vv, dv = common.classify(rv)
+    if vv != "ok" or b"verify: OK (2 members)" not in rv["stdout"]:
+        serious.append(("verify", "wrong_roundtrip", dv or rv["stdout"][-120:].decode()))
+
+    ranges = {
+        vp: [(0, 100), (1000, 8192), (len(vgz) // 4, 65536), (len(vgz) // 2, 3000),
+             (len(vgz) - 200, 200), (len(vgz), 0), (len(vgz) - 100, 100000), (0, 0),
+             (len(vgz) // 2, 0)],
+        bp: [(0, 50), (500, 3000), (len(bgz) // 2, 500), (len(bgz) - 100, 100),
+             (len(bgz), 0), (len(bgz) // 4, 65536), (0, 0)],
+    }
+    origins = {vp: vgz, bp: bgz}
+    for mp, mm in ((vp, vcf_m), (bp, bed_m)):
+        if mm is not None:
+            parsed = _ontc_bgzf_block_sizes(mm["recipe"])
+            if parsed is not None and len(parsed[2]) > 1:
+                b0_size = parsed[2][0][1] + 26
+                olen = len(origins[mp])
+                if 0 < b0_size < olen:
+                    ranges[mp].append((b0_size, min(65536, olen - b0_size)))
+                    ranges[mp].append((b0_size + 100, 2000))
+    for mp, rlist in ranges.items():
+        orig = origins[mp]
+        for k, (off, ln) in enumerate(rlist):
+            if off < 0 or off > len(orig):
+                continue
+            out_p = os.path.join(wd, f"rng_{os.path.basename(mp)}_{k}.bin")
+            if os.path.exists(out_p):
+                os.remove(out_p)
+            rr = cli.run(["corpus", "range", arc_p, mp, str(off), str(ln), out_p], timeout=120)
+            vr, dr = common.classify(rr)
+            exp = orig[off:min(off + ln, len(orig))]
+            counts["range_ok"] = counts.get("range_ok", 0) + 1
+            if vr != "ok":
+                serious.append((f"range:{os.path.basename(mp)}:{off}+{ln}", "wrong_roundtrip", dr))
+                continue
+            if not os.path.exists(out_p) or common.read_file(out_p) != exp:
+                serious.append((f"range:{os.path.basename(mp)}:{off}+{ln}", "silent_corruption",
+                                "range output differs from original slice"))
+        off, ln = (len(orig) // 3, 4096)
+        rs = cli.run(["corpus", "range", arc_p, mp, str(off), str(ln), "-"], timeout=120)
+        if rs["rc"] != 0 or rs["stdout"] != orig[off:off + ln]:
+            serious.append((f"range_stdout:{os.path.basename(mp)}", "silent_corruption",
+                            "stdout range mismatch"))
+
+    for label, args in (
+        ("start_oob", ["corpus", "range", arc_p, vp, str(len(vgz) + 1), "0", os.path.join(wd, "x.bin")]),
+        ("len_oob_start", ["corpus", "range", arc_p, vp, str(len(vgz) + 10), "5", os.path.join(wd, "x.bin")]),
+        ("missing_member", ["corpus", "range", arc_p, os.path.join(wd, "nope.bin"), "0", "16", os.path.join(wd, "x.bin")]),
+    ):
+        rr = cli.run(args, timeout=30)
+        vr, dr = common.classify(rr)
+        counts["bad_request"] = counts.get("bad_request", 0) + 1
+        if vr in ("trap", "crash", "timeout"):
+            serious.append((f"badreq:{label}", vr, dr))
+        elif vr == "ok":
+            serious.append((f"badreq:{label}", "unexpected_accept", "invalid range accepted"))
+        else:
+            counts["bad_request_clean_fail"] = counts.get("bad_request_clean_fail", 0) + 1
+
+    counts["crafted"] = 0
+    counts["clean_fail"] = 0
+    counts["accepted_valid"] = 0
+    vcf_off, vcf_len = len(vgz) // 4, 8192
+    vcf_exp = vgz[vcf_off:vcf_off + vcf_len]
+
+    def check(label, data):
+        counts["crafted"] += 1
+        p = os.path.join(wd, f"mut_{label}.ontc")
+        common.write_file(p, data)
+        out_p = os.path.join(wd, "mut_out.bin")
+        if os.path.exists(out_p):
+            os.remove(out_p)
+        rr = cli.run(["corpus", "range", p, vp, str(vcf_off), str(vcf_len), out_p], timeout=30)
+        vr, dr = common.classify(rr)
+        if vr in ("trap", "crash", "timeout"):
+            serious.append((f"mut:{label}:range", vr, dr))
+            return
+        rv2 = cli.run(["corpus", "verify", p, "--threads", "1"], timeout=30)
+        vv2, dv2 = common.classify(rv2)
+        if vv2 in ("trap", "crash", "timeout"):
+            serious.append((f"mut:{label}:verify", vv2, dv2))
+            return
+        if vr == "ok":
+            if not os.path.exists(out_p) or common.read_file(out_p) != vcf_exp:
+                serious.append((f"mut:{label}", "silent_corruption",
+                                "range accepted mutated archive with wrong bytes"))
+            else:
+                counts["accepted_valid"] += 1
+        else:
+            counts["clean_fail"] += 1
+            if vv2 == "ok":
+                serious.append((f"mut:{label}", "unexpected_accept",
+                                "verify ok while range rejected mutated archive"))
+
+    if meta is not None and layout is not None and vcf_m is not None:
+        mraw = meta["mraw"]
+
+        def rebuild(new_mraw, hdr_counts=None):
+            return _ontc_rebuild(arc, meta, bytes(new_mraw), hdr_counts)
+
+        def patch_m(label, pos, fmt, val):
+            m = bytearray(mraw)
+            struct.pack_into(fmt, m, pos, val)
+            check(label, rebuild(m))
+
+        def patch_m_bytes(label, pos, bs):
+            m = bytearray(mraw)
+            m[pos:pos + len(bs)] = bs
+            check(label, rebuild(m))
+
+        for bi in sorted(set([0, layout["nb"] - 1])):
+            base = layout["bt_off"] + bi * 24
+            for lbl, rel, fmt, val in (
+                ("off0", 0, "<Q", 0),
+                ("offhuge", 0, "<Q", 0xFFFFFFFFFFFFFFF0),
+                ("offpast", 0, "<Q", len(arc) + 100),
+                ("complen0", 8, "<I", 0),
+                ("complenhuge", 8, "<I", 0xFFFFFFFF),
+                ("rawlen0", 12, "<I", 0),
+                ("rawlenhuge", 12, "<I", 0xFFFFFFFF),
+                ("codec3", 16, "<B", 3),
+                ("rawcrc", 20, "<I", 0xDEADBEEF),
+            ):
+                if layout["nb"] > 0:
+                    patch_m(f"b{bi}_{lbl}", base + rel, fmt, val)
+        for ci in sorted(set([0, layout["nc"] // 2, layout["nc"] - 1])):
+            if layout["nc"] > 0:
+                base = layout["ct_off"] + ci * 4
+                for lbl, val in (("chunklen0", 0), ("chunklenhuge", 0xFFFFFFFF)):
+                    patch_m(f"c{ci}_{lbl}", base, "<I", val)
+        p0 = vcf_m["path_len_pos"]
+        slen = struct.unpack_from("<H", mraw, p0)[0]
+        fbase = p0 + 2 + slen
+        for lbl, rel, fmt, val in (
+            ("rawsize0", 4, "<Q", 0), ("rawsizehuge", 4, "<Q", 1 << 60),
+            ("contentsize0", 12, "<Q", 0), ("contentsizehuge", 12, "<Q", 1 << 60),
+            ("logical0", 20, "<Q", 0), ("logicalhuge", 20, "<Q", 1 << 60),
+        ):
+            patch_m(lbl, fbase + rel, fmt, val)
+        for lbl, rel in (("sha_flip", 28), ("chunk_sha_flip", 60), ("logical_sha_flip", 92)):
+            m = bytearray(mraw)
+            m[fbase + rel] ^= 0x01
+            check(lbl, rebuild(m))
+        patch_m("nch_huge", vcf_m["nch_pos"], "<I", 0xFFFFFFFF)
+        patch_m("nch_zero", vcf_m["nch_pos"], "<I", 0)
+        patch_m_bytes("cid_varint_oob", vcf_m["nch_pos"] + 4, b"\xff\xff\xff\xff\x7f")
+        patch_m("rlen_huge", vcf_m["rlen_pos"], "<I", 100000)
+        patch_m("rlen_zero", vcf_m["rlen_pos"], "<I", 0)
+        rs = vcf_m["rstart"]
+        patch_m("recipe_tlen0", rs, "<H", 0)
+        patch_m("recipe_tlen_big", rs, "<H", 0xFFFF)
+        patch_m("recipe_nblocks_huge", rs + 2 + 16, "<I", 0xFFFFFFFF)
+        b0 = rs + 2 + 16 + 4
+        patch_m("recipe_b0_rawlen_huge", b0, "<I", 0xFFFFFFFF)
+        patch_m("recipe_b0_complen_huge", b0 + 4, "<I", 0xFFFFFFFF)
+        patch_m("recipe_b0_compid_99", b0 + 8, "<B", 99)
+        for lbl, off, fmt, val in (
+            ("hdr_meta_off0", 40, "<Q", 0),
+            ("hdr_meta_offhuge", 40, "<Q", 0xFFFFFFFFFFFFFFF0),
+            ("hdr_meta_comphuge", 48, "<Q", 0x7FFFFFFFFFFFFFFF),
+            ("hdr_meta_rawhuge", 56, "<Q", 0x7FFFFFFFFFFFFFFF),
+            ("hdr_data_off0", 64, "<Q", 0),
+            ("hdr_data_offhuge", 64, "<Q", 0xFFFFFFFFFFFFFFF0),
+            ("hdr_version1", 4, "<B", 1),
+            ("hdr_version3", 4, "<B", 3),
+            ("hdr_meta_codec9", 6, "<B", 9),
+        ):
+            check(lbl, _ontc_bad_header(arc, off, fmt, val))
+        base_counts = [layout["nm"], layout["nr"], layout["nc"], layout["nb"]]
+        for lbl, idx in (("hdr_nm_huge", 0), ("hdr_nr_huge", 1), ("hdr_nc_huge", 2), ("hdr_nb_huge", 3)):
+            hc = list(base_counts)
+            hc[idx] = 0xFFFFFFFF
+            check(lbl, _ontc_rebuild(arc, meta, bytes(mraw), tuple(hc)))
+    if meta is not None:
+        offs = {0, 4, 6, 20, 40, 48, 56, 64, 80, 84, 88, 95, 96, len(arc) // 2, len(arc) - 1,
+                meta["meta_off"], meta["meta_off"] + meta["meta_comp_len"] // 2,
+                meta["meta_off"] + meta["meta_comp_len"] - 1}
+        for off in sorted(o for o in offs if 0 <= o < len(arc)):
+            b = bytearray(arc)
+            b[off] ^= 0x01
+            check(f"flip{off}", bytes(b))
+        cuts = {0, 1, 16, 40, 64, 95, 96, meta["meta_off"],
+                meta["meta_off"] + meta["meta_comp_len"] // 2,
+                meta["meta_off"] + meta["meta_comp_len"] - 1, len(arc) // 2, len(arc) - 1}
+        for n in sorted(c for c in cuts if 0 <= c < len(arc)):
+            check(f"trunc{n}", arc[:n])
+        for extra in (1, 64):
+            check(f"append{extra}", arc + b"\x00" * extra)
+
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = (f"blocks={counts.get('blocks')} chunks={counts.get('chunks')} "
+              f"ranges={counts.get('range_ok', 0)} crafted={counts.get('crafted', 0)} "
+              f"clean_fail={counts.get('clean_fail', 0)} accepted_valid={counts.get('accepted_valid', 0)}")
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
+                detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
+def probe_wave10_bamz_ra(cli, tmpdir, sink):
+    """Wave 10D BAMZ multi-block random access: byte-exact outputs + bad indices/truncated containers."""
+    import re
+    import struct
+    name = "bamz_random_access"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "bamzra")
+    os.makedirs(wd, exist_ok=True)
+    raw = _mm_bam_fixture()
+    raw_p = os.path.join(wd, "mm.bam")
+    common.write_file(raw_p, raw)
+    l_text = struct.unpack_from("<I", raw, 4)[0]
+    off = 8 + l_text
+    n_ref = struct.unpack_from("<I", raw, off)[0]
+    off += 4
+    ref_names = []
+    for _ in range(n_ref):
+        l_name = struct.unpack_from("<I", raw, off)[0]
+        off += 4
+        ref_names.append(raw[off:off + l_name - 1].decode("utf-8", "replace"))
+        off += l_name + 4
+    recs = []
+    while off + 4 <= len(raw):
+        bs = struct.unpack_from("<I", raw, off)[0]
+        if off + 4 + bs > len(raw):
+            break
+        rec = raw[off:off + 4 + bs]
+        ref_id, pos, lrn, mapq, bin_, ncig, flag, lseq = struct.unpack_from("<iiBBHHHi", rec, 4)
+        rl = 0
+        coff = 36 + lrn
+        for k in range(ncig):
+            c = struct.unpack_from("<I", rec, coff + 4 * k)[0]
+            if (c & 0xF) in (0, 2, 3, 7, 8):
+                rl += c >> 4
+        recs.append(dict(bytes=rec, ref=ref_id, pos=pos, flag=flag, rlen=max(rl, 1)))
+        off += 4 + bs
+    cont_p = os.path.join(wd, "mm.ontz")
+    r = cli.run(["enc", "--codec", "bam2", "--block-size", "1024", "--threads", "1", raw_p, cont_p], timeout=120)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(cont_p):
+        sink.add("platform", name, "enc", "wrong_roundtrip", d)
+        sink.add("platform", name, "suite", "wrong_roundtrip", d)
+        return dict(feature=name, status="fail", detail=d)
+    cont = common.read_file(cont_p)
+    rd = cli.run(["dec", "--threads", "1", cont_p, "-"], timeout=60)
+    if rd["rc"] != 0 or rd["stdout"] != raw:
+        serious.append(("dec_full", "silent_corruption", "full dec mismatch"))
+    ri = cli.run(["info", cont_p], timeout=30)
+    info_txt = ri["stdout"].decode("utf-8", "replace")
+    m = re.search(r"blocks:\s*(\d+)", info_txt)
+    n_blocks = int(m.group(1)) if m else 0
+    counts["blocks"] = n_blocks
+    counts["records"] = len(recs)
+    if n_blocks < 2:
+        serious.append(("multiblock", "spec_mismatch", f"expected >=2 blocks, got {n_blocks}"))
+    block_bytes = []
+    for bi in range(n_blocks):
+        rb = cli.run(["get-block", cont_p, str(bi), "-", "--threads", "1"], timeout=60)
+        vb, db = common.classify(rb)
+        if vb != "ok":
+            serious.append((f"get_block_{bi}", "wrong_roundtrip", db))
+            block_bytes.append(b"")
+        else:
+            block_bytes.append(rb["stdout"])
+    if n_blocks and b"".join(block_bytes) != raw:
+        serious.append(("get_block_concat", "silent_corruption",
+                        "get-block outputs do not concatenate to raw BAM"))
+    rb2 = cli.run(["get-block", cont_p, "0", "-", "--threads", "2"], timeout=60)
+    if n_blocks and (rb2["rc"] != 0 or rb2["stdout"] != block_bytes[0]):
+        serious.append(("get_block_threads", "silent_corruption", "get-block --threads 2 mismatch"))
+    out_blk = os.path.join(wd, "blk0.bin")
+    rbo = cli.run(["get-block", cont_p, "0", out_blk, "--threads", "1"], timeout=60)
+    if n_blocks and (rbo["rc"] != 0 or not os.path.exists(out_blk)
+                     or common.read_file(out_blk) != block_bytes[0]):
+        serious.append(("get_block_outfile", "silent_corruption", "get-block file output mismatch"))
+
+    side_p = cont_p + ".oidx"
+    ridx = cli.run(["index", "build", cont_p, "--threads", "1", "--json"], timeout=60)
+    vi, di = common.classify(ridx)
+    if vi != "ok" or not os.path.exists(side_p):
+        serious.append(("index_build", "wrong_roundtrip", di))
+    else:
+        try:
+            j = json.loads(ridx["stdout"].decode())
+            if (j.get("version") != 2 or j.get("format") != "bam"
+                    or j.get("n_blocks") != n_blocks or j.get("n_records") != len(recs)):
+                serious.append(("index_json", "spec_mismatch",
+                                f"index json {j.get('version')}/{j.get('format')}/"
+                                f"{j.get('n_blocks')}/{j.get('n_records')}"))
+        except Exception as e:  # noqa: BLE001
+            serious.append(("index_json", "wrong_roundtrip", str(e)))
+    good_side = common.read_file(side_p) if os.path.exists(side_p) else b""
+
+    def region_expected(start, end, chrom="chr1"):
+        if chrom not in ref_names:
+            return b""
+        ref_id = ref_names.index(chrom)
+        return b"".join(rc["bytes"] for rc in recs
+                        if rc["ref"] == ref_id and rc["pos"] < end
+                        and rc["pos"] + rc["rlen"] > start)
+
+    for idx in sorted(set([0, len(recs) // 2, len(recs) - 1])):
+        rr = cli.run(["get-record", cont_p, str(idx), "-", "--threads", "1"], timeout=60)
+        vr, dr = common.classify(rr)
+        if vr != "ok" or rr["stdout"] != recs[idx]["bytes"]:
+            serious.append((f"get_record_{idx}", "silent_corruption", dr or "record bytes mismatch"))
+    rr2 = cli.run(["get-record", cont_p, str(len(recs) // 2), "-", "--threads", "2"], timeout=60)
+    if rr2["rc"] != 0 or rr2["stdout"] != recs[len(recs) // 2]["bytes"]:
+        serious.append(("get_record_threads", "silent_corruption", "get-record --threads 2 mismatch"))
+
+    regions = [(0, 1000), (100, 300), (1900, 3000), (0, 1), (2500, 2600)]
+    for start, end in regions:
+        exp = region_expected(start, end)
+        rg = cli.run(["get-region", cont_p, "chr1", str(start), str(end), "-", "--threads", "1"], timeout=60)
+        vg, dg = common.classify(rg)
+        if vg != "ok" or rg["stdout"] != exp:
+            serious.append((f"get_region_{start}_{end}", "silent_corruption",
+                            dg or f"region bytes mismatch {len(rg['stdout'])} != {len(exp)}"))
+    rg2 = cli.run(["get-region", cont_p, "chr1", "0", "1000", "-", "--threads", "2"], timeout=60)
+    if rg2["rc"] != 0 or rg2["stdout"] != region_expected(0, 1000):
+        serious.append(("get_region_threads", "silent_corruption", "get-region --threads 2 mismatch"))
+
+    for start, length in [(0, 100), (len(raw) // 2, 500), (len(raw) - 50, 50)]:
+        rg = cli.run(["get-range", cont_p, str(start), str(length), "-", "--threads", "1"], timeout=60)
+        vg, dg = common.classify(rg)
+        if vg != "ok" or rg["stdout"] != raw[start:start + length]:
+            serious.append((f"get_range_{start}_{length}", "silent_corruption", dg or "range bytes mismatch"))
+
+    sam_exp = None
+    st = formats.find_tool("samtools")
+    if st:
+        rs = common.run_cmd([st, "view", "-h", "--no-PG", raw_p], timeout=30)
+        if rs["rc"] == 0:
+            sam_exp = rs["stdout"]
+    if sam_exp is None:
+        rb = cli.run(["bam2sam", raw_p, "-"], timeout=30)
+        if rb["rc"] == 0:
+            sam_exp = rb["stdout"]
+    rbs = cli.run(["bam2sam", cont_p, "-", "--threads", "1"], timeout=60)
+    if rbs["rc"] != 0 or (sam_exp is not None and rbs["stdout"] != sam_exp):
+        serious.append(("bam2sam", "silent_corruption", "bam2sam mismatch vs samtools"))
+    rbs2 = cli.run(["bam2sam", cont_p, "-", "--threads", "2"], timeout=60)
+    if rbs2["rc"] != 0 or (sam_exp is not None and rbs2["stdout"] != sam_exp):
+        serious.append(("bam2sam_threads", "silent_corruption", "bam2sam --threads 2 mismatch"))
+
+    def bad_case(label, args, expect_ok_check):
+        counts["bad"] = counts.get("bad", 0) + 1
+        rr = cli.run(args, timeout=30)
+        vr, dr = common.classify(rr)
+        if vr in ("trap", "crash", "timeout"):
+            serious.append((label, vr, dr))
+            return
+        if vr == "ok":
+            ok = expect_ok_check(rr["stdout"])
+            if ok:
+                counts["bad_accepted_valid"] = counts.get("bad_accepted_valid", 0) + 1
+            else:
+                serious.append((label, "silent_corruption", "accepted bad input with wrong output"))
+        else:
+            counts["bad_clean_fail"] = counts.get("bad_clean_fail", 0) + 1
+
+    bad_case("blk_oob", ["get-block", cont_p, str(n_blocks), "-"], lambda b: False)
+    bad_case("blk_oob2", ["get-block", cont_p, "999999", "-"], lambda b: False)
+    bad_case("blk_nonnum", ["get-block", cont_p, "abc", "-"], lambda b: False)
+    bad_case("rec_oob", ["get-record", cont_p, str(len(recs)), "-"], lambda b: False)
+    bad_case("rec_oob2", ["get-record", cont_p, "999999", "-"], lambda b: False)
+    bad_case("range_oob", ["get-range", cont_p, str(len(raw) + 1), "10", "-"], lambda b: False)
+    bad_case("range_tail", ["get-range", cont_p, str(len(raw) - 10), "1000", "-"],
+             lambda b: b == raw[-10:])
+    bad_case("region_missing_chrom", ["get-region", cont_p, "chrMissing", "0", "100", "-"],
+             lambda b: b == b"")
+    bad_case("region_start_gt_end", ["get-region", cont_p, "chr1", "500", "100", "-"],
+             lambda b: b == b"")
+    bad_case("block_threads_999", ["get-block", cont_p, "0", "-", "--threads", "999"],
+             lambda b: b == block_bytes[0] if block_bytes else False)
+
+    if good_side:
+        side_cases = []
+        for n in sorted(set([0, 4, 8, 16, len(good_side) // 2, len(good_side) - 1])):
+            if 0 <= n < len(good_side):
+                side_cases.append((f"side_trunc{n}", good_side[:n]))
+        for off in sorted(set([0, 4, 8, 12, 16, 24, len(good_side) // 2, len(good_side) - 1])):
+            if 0 <= off < len(good_side):
+                b = bytearray(good_side)
+                b[off] ^= 0x01
+                side_cases.append((f"side_flip{off}", bytes(b)))
+        side_cases.append(("side_zeros", b"\x00" * len(good_side)))
+        for lbl, sb in side_cases:
+            sp = os.path.join(wd, f"{lbl}.oidx")
+            common.write_file(sp, sb)
+            counts["sidecar"] = counts.get("sidecar", 0) + 1
+            for cname, args, exp in (
+                ("record0", ["get-record", cont_p, "0", "-", "--index", sp], recs[0]["bytes"]),
+                ("region", ["get-region", cont_p, "chr1", "0", "1000", "-", "--index", sp],
+                 region_expected(0, 1000)),
+            ):
+                rr = cli.run(args, timeout=30)
+                vr, dr = common.classify(rr)
+                if vr in ("trap", "crash", "timeout"):
+                    serious.append((f"{lbl}:{cname}", vr, dr))
+                elif vr == "ok":
+                    if rr["stdout"] == exp:
+                        counts["sidecar_ok"] = counts.get("sidecar_ok", 0) + 1
+                    else:
+                        serious.append((f"{lbl}:{cname}", "silent_corruption",
+                                        "bad sidecar accepted with wrong output"))
+                else:
+                    counts["sidecar_clean_fail"] = counts.get("sidecar_clean_fail", 0) + 1
+
+    cuts = sorted(set([0, 1, 8, 16, 40, 64, len(cont) // 2, len(cont) - 1]))
+    for cut in cuts:
+        if cut >= len(cont):
+            continue
+        cp = os.path.join(wd, f"cut_{cut}.ontz")
+        common.write_file(cp, cont[:cut])
+        counts["trunc_cases"] = counts.get("trunc_cases", 0) + 1
+        exp_region = region_expected(0, 1000)
+        for cname, args, exp in (
+            ("dec", ["dec", "--threads", "1", cp, "-"], raw),
+            ("get_block0", ["get-block", cp, "0", "-", "--threads", "1"], block_bytes[0] if block_bytes else b""),
+            ("get_record0", ["get-record", cp, "0", "-"], recs[0]["bytes"]),
+            ("get_region", ["get-region", cp, "chr1", "0", "1000", "-"], exp_region),
+            ("get_range", ["get-range", cp, "0", "100", "-"], raw[:100]),
+            ("bam2sam", ["bam2sam", cp, "-"], sam_exp if sam_exp is not None else b""),
+        ):
+            rr = cli.run(args, timeout=30)
+            vr, dr = common.classify(rr)
+            if vr in ("trap", "crash", "timeout"):
+                serious.append((f"trunc{cut}:{cname}", vr, dr))
+            elif vr == "ok":
+                if rr["stdout"] == exp:
+                    counts["trunc_ok"] = counts.get("trunc_ok", 0) + 1
+                else:
+                    serious.append((f"trunc{cut}:{cname}", "silent_corruption",
+                                    "truncated container accepted with wrong output"))
+            else:
+                counts["trunc_clean_fail"] = counts.get("trunc_clean_fail", 0) + 1
+
+    flips = sorted(set([0, 4, 8, 16, 24, 32, 40, 48, 56, 64, 100, len(cont) // 2, len(cont) - 5, len(cont) - 1]))
+    for off in flips:
+        if not (0 <= off < len(cont)):
+            continue
+        b = bytearray(cont)
+        b[off] ^= 0x01
+        fp = os.path.join(wd, f"flip_{off}.ontz")
+        common.write_file(fp, bytes(b))
+        counts["flip_cases"] = counts.get("flip_cases", 0) + 1
+        exp_region = region_expected(0, 1000)
+        for cname, args, exp in (
+            ("get_block0", ["get-block", fp, "0", "-", "--threads", "1"], block_bytes[0] if block_bytes else b""),
+            ("get_record0", ["get-record", fp, "0", "-"], recs[0]["bytes"]),
+            ("get_region", ["get-region", fp, "chr1", "0", "1000", "-"], exp_region),
+            ("bam2sam", ["bam2sam", fp, "-"], sam_exp if sam_exp is not None else b""),
+        ):
+            rr = cli.run(args, timeout=30)
+            vr, dr = common.classify(rr)
+            if vr in ("trap", "crash", "timeout"):
+                serious.append((f"flip{off}:{cname}", vr, dr))
+            elif vr == "ok":
+                if rr["stdout"] == exp:
+                    counts["flip_ok"] = counts.get("flip_ok", 0) + 1
+                else:
+                    serious.append((f"flip{off}:{cname}", "silent_corruption",
+                                    "mutated container accepted with wrong output"))
+            else:
+                counts["flip_clean_fail"] = counts.get("flip_clean_fail", 0) + 1
+
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = (f"blocks={counts.get('blocks')} records={counts.get('records')} "
+              f"bad={counts.get('bad', 0)} sidecar={counts.get('sidecar', 0)} "
+              f"trunc={counts.get('trunc_cases', 0)} flips={counts.get('flip_cases', 0)}")
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
+                detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -1446,6 +2010,8 @@ def main():
         results += probe_existing(cli, raw, good_path, bad_path, tmpdir, sink)
         results.append(probe_ontc_cram_recipe(cli, tmpdir, sink))
         results.append(probe_bamz6_mm6(cli, tmpdir, sink))
+        results.append(probe_wave10_ontc_range(cli, tmpdir, sink))
+        results.append(probe_wave10_bamz_ra(cli, tmpdir, sink))
     finally:
         common.cleanup(tmpdir)
     out = dict(bin=args.bin, summary=sink.summary(), results=results)

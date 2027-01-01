@@ -2,10 +2,10 @@
  "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 33
+   "ok": 35
   },
   "serious": 0,
-  "total": 33
+  "total": 35
  },
  "results": [
   {
@@ -164,7 +164,7 @@
     "oob": 74,
     "oob_clean_fail": 74
    },
-   "detail": "archive=2980B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
+   "detail": "archive=2979B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
    "serious": []
   },
   {
@@ -178,6 +178,42 @@
     "accepted_valid": 1
    },
    "detail": "blocks=3/1 crafted=42 clean_fail=41 accepted_valid=1",
+   "serious": []
+  },
+  {
+   "feature": "ontc_stream_range",
+   "status": "pass",
+   "counts": {
+    "blocks": 7,
+    "chunks": 19,
+    "range_ok": 20,
+    "bad_request": 3,
+    "bad_request_clean_fail": 3,
+    "crafted": 87,
+    "clean_fail": 74,
+    "accepted_valid": 13
+   },
+   "detail": "blocks=7 chunks=19 ranges=20 crafted=87 clean_fail=74 accepted_valid=13",
+   "serious": []
+  },
+  {
+   "feature": "bamz_random_access",
+   "status": "pass",
+   "counts": {
+    "blocks": 3,
+    "records": 11,
+    "bad": 10,
+    "bad_clean_fail": 7,
+    "bad_accepted_valid": 3,
+    "sidecar": 15,
+    "sidecar_clean_fail": 30,
+    "trunc_cases": 8,
+    "trunc_clean_fail": 48,
+    "flip_cases": 14,
+    "flip_clean_fail": 55,
+    "flip_ok": 1
+   },
+   "detail": "blocks=3 records=11 bad=10 sidecar=15 trunc=8 flips=14",
    "serious": []
   }
  ]

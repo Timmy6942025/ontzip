@@ -4,22 +4,30 @@ Status: working recipe verified 2026-12-25 on macOS arm64 (Apple M4 Pro) with
 Blood v0.0.25 (`~/.blood/bin/blood`) and Zig 0.17.1 (`~/.local/bin/zig`); re-verified
 2026-12-29 with Blood v0.0.26 and 2026-12-30 with Blood v0.0.28.
 Runtime execution of the static binary on x86-64 Linux is verified on GitHub Actions
-`ubuntu-latest` via `.github/workflows/linux-verify.yml` (run 53027258651, 2026-12-31: asset
+`ubuntu-latest` via `.github/workflows/linux-verify.yml` (run 53068715636, 2027-01-01: asset
 sha256 verified, `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked,
 stripped`, selftest 34/34, corpus selftest OK, legacy conformance 50/50 (16 legacy, 34
 current), 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam, bam2,
 signal-fst2); the workflow only downloads and runs the prebuilt release binary, it does not
-install Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 9
-H2g final verification on main `c420996` = Wave 9A FQZ10 C SMix2 kernel + transposed 128/64
-split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor
-baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f
-`00d814e`; Blood v0.0.28): `make linux` → `build/ontzip-linux` **11,817,248 B**, sha256
-`4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52` (BLOOD_CPU=x86-64-v3;
+install Blood/Zig or compile in CI. No Docker, no external musl sysroot. Current tree (Wave 10
+H2h final verification on main `5b95cba` = Wave 10A libontzip C ABI + Wave 10B `version`/v1.0.1
+bump + Wave 10C ONTC parallel block compression/streaming range decode/verify cache + Wave 10D
+BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28):
+`make linux` → `build/ontzip-linux` **11,903,328 B**, sha256
+`2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef` (BLOOD_CPU=x86-64-v3;
 stripped static ELF, no `INTERP`/`NEEDED`; matches the Linux verification workflow);
-`build/ontzip` 11,466,707 B sha256 `79bc926c…`; `blood test --timeout 120` 300/300, legacy
-conformance 50/50 (16 legacy, 34 current; refreshed for `79bc926c…`). The build compiles LLVM
+`build/ontzip` 11,533,043 B sha256 `bf2b6537…`; `blood test --timeout 120` 304/304, legacy
+conformance 50/50 (16 legacy, 34 current; refreshed for `bf2b6537…`). The build compiles LLVM
 IR shards, native C sources, and the vendored zstd 1.5.7 amalgamation
 (`third_party/zstd/zstd.c`).
+Previous build (Wave 9 H2g final verification on main `c420996` = Wave 9A FQZ10 C SMix2 kernel
++ transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave
+9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on
+Wave 8 H2f `00d814e`; Blood v0.0.28): `make linux` → `build/ontzip-linux` **11,817,248 B**,
+sha256 `4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52` (matches Linux
+verification run 53027258651); `build/ontzip` 11,466,707 B sha256 `79bc926c…`; `blood test
+--timeout 120` 300/300, legacy conformance 50/50 (16 legacy, 34 current; refreshed for
+`79bc926c…`).
 Previous build (Wave 8 H2f final verification on main `caa61a3` + H2f fix `f201204` = Wave 8A2
 FST2 C decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C
 H2e + Wave 8R; Blood v0.0.28): `make linux` → `build/ontzip-linux` **11,782,048 B**, sha256
@@ -183,6 +191,12 @@ the single workflow in the repo): the workflow downloads the prebuilt
 `ontzip-linux` asset from the GitHub prerelease `linux-verify-20261230`,
 verifies its sha256, and runs it without installing Blood/Zig or compiling.
 
+- Run `53068715636` (2027-01-01, https://github.com/Timmy6942025/ontzip/actions/runs/53068715636):
+  asset `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef` OK, `file`: `ELF
+  64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped`, `selftest`
+  **34/34**, `corpus selftest` OK, legacy conformance **50/50** (16 legacy, 34 current), and
+  byte-exact `enc`/`verify`/`dec` round-trips for `signal-scm3`, `fastq`, `fastq-nn`, `vcf`,
+  `bed`, `pod5`, `bam --ref`, `bam2 --ref`, and `signal-fst2`.
 - Run `53027258651` (2026-12-31, https://github.com/Timmy6942025/ontzip/actions/runs/53027258651):
   asset `4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52` OK, `file`: `ELF
   64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped`, `selftest`
@@ -215,7 +229,19 @@ verifies its sha256, and runs it without installing Blood/Zig or compiling.
   (`8494d77e…`, NEON path untouched) is byte-identical to before the fix and passes the same
   suites, and the Linux binary was rebuilt (`b2883590…`, 11,700,128 B).
 
-Final-tree checks (2026-12-31, Wave 9 H2g on main `c420996` = Wave 9A FQZ10 C SMix2 kernel +
+Final-tree checks (2027-01-01, Wave 10 H2h on main `5b95cba` = Wave 10A libontzip C ABI +
+Wave 10B `version`/v1.0.1 bump + Wave 10C ONTC parallel block compression + streaming VCF/BED
+range decode + verify cache/lanes + Wave 10D BAMZ multi-block standalone decode/random access,
+on Wave 9 H2g `c420996`; Blood v0.0.28): `make linux` ok, `build/ontzip-linux` **11,903,328 B**,
+sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`, static x86-64 ELF
+stripped (`file`: `ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked,
+stripped`), no `INTERP`/`NEEDED`, BLOOD_CPU=x86-64-v3 (matches run 53068715636); macOS build
+`build/ontzip` 11,533,043 B sha256
+`bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`. H2h conformance and
+red-team suites were run fresh on the macOS build `bf2b6537…` (68 experiments / 129 entries,
+0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks;
+red-team 0 serious; see `docs/REDTEAM_WAVE4.md` §13.12). Previous final-tree checks
+(2026-12-31, Wave 9 H2g on main `c420996` = Wave 9A FQZ10 C SMix2 kernel +
 transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C
 competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on
 Wave 8 H2f `00d814e`; Blood v0.0.28): `make linux` ok, `build/ontzip-linux` **11,817,248 B**,

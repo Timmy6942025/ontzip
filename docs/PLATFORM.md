@@ -1,10 +1,10 @@
 # ONTZ Platform & Ecosystem Layer (Wave 2B/2C, integrated)
 
-Wave 10D build (2027-01-01, base `76e40d8` = Wave 10C on Wave 10A/10B; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; adds Wave 10D BAMZ v6/v5 multi-block standalone decode/random-access speedups (decoder-only; containers and decoded bytes identical). Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **304/304**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `bf2b6537…`); `make linux` ok. Timings below were measured on the pre-rebase Wave 10D build (same BAMZ code; the rebase added only Wave 10B/10C/version changes and the final build re-verified byte-identical small-slice outputs). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 10D.
+Current build (v1.0.1 candidate — Wave 10 H2h final verification on `5b95cba`, 2027-01-01: Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `build/ontzip` 11,533,043 B sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 304/304, `selftest` 34/34, legacy conformance 50/50 (16 legacy, 34 current; refreshed for `bf2b6537…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests; `build/libontzip.dylib` 10,153,244 B `e7b0b5b7…`, `build/libontzip.a` 14,870,672 B `7218adad…`), Python 29/29, `make linux` ok; full conformance matrix fresh on `bf2b6537…` (68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks), red-team suites fresh on `bf2b6537…` (serious_total=0; corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 35/35 (33 + `ontc_stream_range` + `bamz_random_access`), audit 41 probes 40 ok / 1 info / 0 defects), 16-member ONTC archive 1,588,552,216 B sha256 `41e44ef4…` (16 members, 3 refs, 174,357 chunks, 212 blocks; create 1975.38 s real / 4561.50 s user / 15.85 s sys, max RSS 2,222,800,896 B at load 17.07→50.77; verify 1833.32 s real / 4395.22 s user / 11.52 s sys, max RSS 2,381,955,072 B, OK 16/16; 12/12 routed VCF/BED range reads byte-identical to full extracts, 0.15–1.50 s, RSS 48–120 MB under load 45–57), x86-64 Linux runtime verified on GitHub Actions run 53068715636 (asset sha256 `2cfa8746…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). The v1.0.1 tag and GitHub release are not created yet (candidate pending tag/release; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
 
-Post-1.0.0 build (v1.0.1 candidate — Wave 10C on Wave 10A/10B, 2027-01-01, base `c10f8fc`; Blood v0.0.28): `build/ontzip` 11,499,891 B sha256 `9fd9603044dd8634f07cb9e35f0933a1fa6bb8f4c2470693026d0301d405a837`, `build/ontzip-linux` 11,864,160 B sha256 `ea5a8072178e49dd6cc6739d3227f13ebc2a7183251ebd54384ebbe335d19c07`; adds Wave 10C parallel ONTC block compression, streaming VCF/BED range decode, verify decode-cache/lanes, on Wave 10A libontzip C ABI + Wave 10B `version`/v1.0.1 bump. Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **303/303**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `9fd96030…`); `make linux` ok. The v1.0.1 binary is gates-verified only: the full conformance matrix, red-team suites, and x86-64 Linux runtime verification have **not** been re-run on it yet (the v1.0.0 build `79bc926c…` / `4d847616…` documented below remains the last full-conformance-verified build).
+Earlier intermediate post-1.0.0 build (superseded — Wave 10C on Wave 10A/10B, 2027-01-01, base `c10f8fc`; Blood v0.0.28): `build/ontzip` 11,499,891 B sha256 `9fd9603044dd8634f07cb9e35f0933a1fa6bb8f4c2470693026d0301d405a837`, `build/ontzip-linux` 11,864,160 B sha256 `ea5a8072178e49dd6cc6739d3227f13ebc2a7183251ebd54384ebbe335d19c07`; adds Wave 10C parallel ONTC block compression, streaming VCF/BED range decode, verify decode-cache/lanes, on Wave 10A libontzip C ABI + Wave 10B `version`/v1.0.1 bump. Gates: `blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **303/303**; `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `9fd96030…`); `make linux` ok. The intermediate v1.0.1 binaries were gates-verified only; the full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run on them (superseded by Wave 10 H2h, which re-verified the final build `bf2b6537…` / `2cfa8746…`).
 
-Current build (v1.0.0 final verification — Wave 9 H2g on `c420996`, 2026-12-31: Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28):
+Earlier verified build (v1.0.0 release — Wave 9 H2g on `c420996`, 2026-12-31: Wave 9A FQZ10 C SMix2 kernel + transposed 128/64 split pipeline, Wave 9B BAMZ v6 SME decode two-worker batch policy, Wave 9C competitor baselines docs, Wave 9D Python API package, Wave 9E v1.0.0 release readiness, on Wave 8 H2f `00d814e`; Blood v0.0.28):
 `build/ontzip` 11,466,707 B sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd`, `build/ontzip-linux` 11,817,248 B sha256 `4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52`; `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **300/300**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `79bc926c…`), `make linux` ok. H2g final verification on `c420996`: full conformance matrix fresh on `79bc926c…` (2026-12-31T19:38:30Z–2026-12-31T20:58:12Z, 5 queues, merged 2026-12-31T21:01:41Z): **68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped**, every entry `build_sha256=79bc926c…` (new `sig-speed2` experiment; `sig-edge` bench rebuilt on the new tree; `integrated-cli-bam2-1t` / `integrated-cli-bam2-ref-1t` excluded as in H2e/H2f), **1,909/1,909 edge-case checks** and **66/66 extra checks** pass; all red-team suites fresh on `79bc926c…` (2026-12-31T19:40:17Z–19:54:09Z, 832.3 s): **0 serious findings** (corrupt 16 codecs / 28,616 cases: 28,566 clean_fail, 50 accepted_invalid bam2; fuzz 21 targets / 1,856 cases: 1,280 file + 576 payload; stream 22/22; cross_version 47/47 (21 legacy); platform 33/33 with `bamz6_mm6` and `ontc_cram_recipe` `oob=74` all clean fail; audit 39 probes, 38 ok / 1 info / 0 defects; details in `docs/REDTEAM_WAVE4.md` §13.11); x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` run 53027258651 (2026-12-31: asset sha256 verified, `ELF 64-bit LSB executable, x86-64, statically linked, stripped`, selftest 34/34, corpus selftest OK, legacy conformance 50/50 (16 legacy, 34 current), 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2); Python API 16/16 tests. Key sizes re-reproduced on `79bc926c…`: 16-member ONTC v2 archive **1,588,552,216 B** sha256 `41e44ef4…` (174,357 chunks, 212 blocks; BAMZ v6 members; create 2182.70 s real / 4159.46 s user / 39.27 s sys, max RSS 2,078,326,784 B); FST2 plasmid_subset 8M 116,636,621 B `d2f3fee0…`, signal_subset 56,578,012 B `d4712f0b…`, plasmid_556 516,167,464 B, chrom_acc_576 231,325,124 B; BAMZ v6 `bam2 --ref` tumor 91,470,017 B / normal 41,563,780 B / demo 30,126,526 B (decoded raw BAM `a1258890…` / `656f95f8…` / `cdb6ed56…`); FQZ10 76,417,107 B / 155,009,073 B / 270,169,721 B; VCF4 20,601,834 B; SF v3 plasmid_v3 498,773,529 B `8146a4c7…`.
 
 Previous build — Wave 9B BAMZ v6 SME decode two-worker batch policy on `2266bb9` + Wave 9C + Wave 9A FQZ10 speed, 2026-12-31, base `00d814e` = v1.0.0 release + Wave 9D Python API + Wave 9E release readiness, Blood v0.0.28):
@@ -68,125 +68,7 @@ Toolchain: Blood 0.0.28, zig 0.17.1, macOS arm64 (Wave 1–6E measurements below
 0.0.25 and Wave 7A/7C on Blood 0.0.26 where noted). The Wave 1 prototype in
 `experiments/platform/` is superseded; root `src/` is the single source of truth and the
 platform modules compile directly against it (no `src/` snapshot, no `.Path` dependency).
-Root gates (Wave 9 H2g final verification on main `c420996` = Wave 9A FQZ10 speed + Wave 9B BAMZ v6 SME decode two-worker batch policy + Wave 9C + Wave 9D Python API + Wave 9E release readiness on Wave 8 H2f `00d814e`; Blood v0.0.28): `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **300/300** (with `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam` hardlinked), `blood build -o build/ontzip` ok (`build/ontzip` 11,466,707 B, sha256 `79bc926c…`), `./build/ontzip selftest` 34/34, `make linux` ok (`build/ontzip-linux` 11,817,248 B static x86-64 ELF, sha256 `4d847616…`), legacy conformance 50/50 fixtures (16 legacy, 34 current; refreshed for `79bc926c…`), Python API 16/16 tests. Full conformance matrix fresh on `79bc926c…` (2026-12-31T19:38:30Z–2026-12-31T20:58:12Z, 5 queues, merged 2026-12-31T21:01:41Z): 68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, every entry `build_sha256=79bc926c…`, 1,909/1,909 edge-case checks and 66/66 extra checks pass. All red-team suites fresh on `79bc926c…` (2026-12-31T19:40:17Z–19:54:09Z, 832.3 s): 0 serious findings (corrupt 16 codecs / 28,616 cases, 50 accepted_invalid bam2; fuzz 21 targets / 1,856 cases; stream 22/22; cross_version 47/47; platform 33/33 with `bamz6_mm6` and `ontc_cram_recipe` `oob=74`; audit 39 probes, 38 ok / 1 info / 0 defects; `docs/REDTEAM_WAVE4.md` §13.11). x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 53027258651, 2026-12-31: asset sha256 verified, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2). Key sizes re-reproduced on `79bc926c…`: 16-member ONTC v2 archive 1,588,552,216 B `41e44ef4…` (174,357 chunks, 212 blocks; create 2182.70 s real / 4159.46 s user / 39.27 s sys, max RSS 2,078,326,784 B); Wave 7A joint archive on the ONTC v2 writer 105,824,256 B `cfb3f536…`; FST2 plasmid_subset 8M 116,636,621 B `d2f3fee0…`, signal_subset 56,578,012 B `d4712f0b…`, plasmid_556 516,167,464 B, chrom_acc_576 231,325,124 B; BAMZ v6 `bam2 --ref` tumor 91,470,017 / normal 41,563,780 / demo 30,126,526 B (decoded raw BAM `a1258890…` / `656f95f8…` / `cdb6ed56…`); FQZ10 76,417,107 B; VCF4 20,601,834 B; SF v3 plasmid_v3 498,773,529 B `8146a4c7…`. Earlier root gates (Wave 8 H2f final verification on main `caa61a3` + H2f fix `f201204` = Wave 8A2 FST2 C
-decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C H2e + Wave 8R;
-Blood v0.0.28): `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test
---timeout 120` **299/299** (298 + 1 FST2 C-vs-reference test; with `corpora/chrom_acc_576.pod5`
-and `corpora/wave2/demo.bam` hardlinked), `blood build -o build/ontzip` ok (`build/ontzip`
-11,416,851 B, sha256 `fd59bc10…`), `./build/ontzip selftest` 34/34, `make linux` ok
-(`build/ontzip-linux` 11,782,048 B static x86-64 ELF, sha256 `095e2801…`), legacy conformance
-50/50 fixtures (16 legacy, 34 current; refreshed for `fd59bc10…`). Full conformance matrix fresh
-on `fd59bc10…` (2026-12-31T03:00:07Z–2026-12-31T04:53:35Z, merged 2026-12-31T04:54:11Z): 67 experiments / 128 entries / 25 corpora, 0
-failures, 0 probe failures, 14 skipped, every entry `build_sha256=fd59bc10…`. All red-team
-suites fresh on `fd59bc10…` (2026-12-31T02:42:28Z–2026-12-31T03:06:08Z): 0 serious findings (corrupt 16 codecs / 28,616
-cases, 50 accepted_invalid bam2; fuzz 21 targets / 1,856 cases; stream 22/22; cross_version
-47/47; platform 33/33 with the new `bamz6_mm6` probe and `ontc_cram_recipe` `oob=74`; audit 39
-probes, 38 ok / 1 info / 0 defects). H2f fix (`f201204`, `src/ffi/bamz2.c`): non-SME hosts load
-the BAMZ v4 decode model for v4 payloads (pre-fix `97b5583b…` failed legacy `bamz4` on x86-64
-Linux, run 52885828860). x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run
-52886454198, 2026-12-31: asset sha256 verified, static stripped x86-64 ELF, selftest 34/34,
-corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips: signal-scm3, fastq,
-fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2). Key sizes re-reproduced on `fd59bc10…`: 16-member
-ONTC v2 archive 1,588,552,216 B `41e44ef4…` (174,357 chunks, 212 blocks; BAMZ v6 members —
-1,495,879 B smaller than the Wave 8D archive 1,590,048,095 B `6a539e66…` built on BAMZ v5 before
-Wave 8C); Wave 7A joint archive on the ONTC v2 writer
-105,824,256 B `cfb3f536…` (v1 107,161,847 B `aded78c0…`); FST2 plasmid_subset 8M 116,636,621 B
-`d2f3fee0…`, signal_subset 56,578,012 B `d4712f0b…`, plasmid_556 516,167,464 B, chrom_acc_576
-231,325,124 B; BAMZ v6 `bam2 --ref` tumor 91,470,017 / normal 41,563,780 / demo 30,126,526 B
-(decoded raw BAM `a1258890…` / `656f95f8…` / `cdb6ed56…`); FQZ10 76,417,107 B; VCF4 20,601,834 B;
-SF v3 plasmid_v3 498,773,529 B `8146a4c7…`. Previous root gates (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on base
-main `ec03fac`, 2026-12-30; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87`
-code: LICENSE/third-party docs, README daily-driver matrix, x86-64 Linux runtime
-verification, x86-64 scalar SCM/SF decode fixes):
-`blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120`
-**276/276** (with `corpora/chrom_acc_576.pod5` and `corpora/wave2/demo.bam` hardlinked; 3 POD5
-tests need the gitignored `corpora/chrom_acc_576.pod5`), `blood build -o build/ontzip` ok
-(`build/ontzip` 11,333,923 B, sha256 `8494d77e…`), `./build/ontzip selftest` 34/34, `make
-linux` ok (`build/ontzip-linux` 11,699,040 B static x86-64 ELF, sha256 `65082148…`), legacy
-conformance 49/49 fixtures (15 legacy, 34 current; refreshed for `8494d77e…`); `blood pkg
-update` moved the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from
-0.0.26` reports 0 files would change; encoder outputs byte-identical to the v0.0.26 build of
-the same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive 150,231 B
-`1a6d72ea…` verify OK 11/11 + corpus encodes `signal_subset.ontr` 56,818,260 B `11f92265…`,
-`chrom_acc_576.pod5` 230,175,242 B `7955860b…`, `demo.bam` `bam2 --ref chr20.fna` 37,069,172 B,
-`gm24631_271.fastq.gz` fastq 87,700,166 B `8a86587e…`). Full conformance matrix fresh on
-`8494d77e…` (2026-12-30T20:55:45Z–23:00:28Z, merged 2026-12-31T00:04:57Z): 64 experiments /
-125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped, every entry
-`build_sha256=8494d77e…`, 34/34 key-size checks match. All red-team suites fresh on
-`8494d77e…` (2026-12-30T19:04:57Z–19:18:51Z): 0 serious findings (corrupt 15 codecs / 27,437
-cases, 50 accepted_invalid bam2; fuzz 20 targets / 1,768 cases; stream 21/21; cross_version
-47/47; platform 32/32 with the new ONTC kind 7 `ontc_cram_recipe` probe; audit 39 probes, 38
-ok / 1 info / 0 defects). On rebased `6379e87` the macOS build is byte-identical `8494d77e…`
-and `make linux` gives `build/ontzip-linux` 11,700,128 B sha256 `b2883590…` (matches the
-workflow); x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures before the x86-64 scalar-path fixes in `6379e87`). The `428fc7e` x86-64 Linux build `65082148…` was superseded after
-failing 8/49 legacy fixtures on x86-64 (fixed in `6379e87`). Key sizes re-reproduced on `8494d77e…`: Wave 7C 16-member ONTC archive 1,610,350,362 B
-`0591251f…` and Wave 7A joint archive 107,161,847 B `aded78c0…` byte-identical; ONTC v2
-1,724,511,114 B `678a5f92…` is the historical `718cb91` baseline (BAMZ v4/VCF3/FQZ9) and is
-not byte-reproducible on current writers. Finding D26 (fixed in Wave 8F): crafted ONTC metadata with
-out-of-bounds length fields traps `bounds_check` in `open_archive` (pre-existing, not in the
-default suite; repro script in the H2e report handoff). Previous build (Blood 0.0.26, Wave 7C
-on `13f6794` + ONTC cross-member CRAM recipe, 2026-12-30; measured on Blood 0.0.26): `blood check` ok, `blood lint`
-0 findings (1 advice), `blood test --timeout 120` **276/276**, `build/ontzip` 11,583,107 B
-sha256 `3eba740b…`, `build/ontzip-linux` 11,681,008 B sha256 `d3791f60…`, `./build/ontzip
-selftest` 34/34, legacy conformance 49/49; Wave 7C ONTC archive with the CRAM recipe:
-**1,610,350,362 B** (`0591251f…`) vs ONTC v2 1,724,511,114 B (`678a5f92…`) = **-114,160,752 B
-(-6.620%; recipe-attributable -110,500,616 B, -6.408%)**, `corpus verify --threads 12` OK
-16/16. Previous build (Wave 6 H2d final verification on `f4d7613` = Wave 6 + Wave 7A, Blood
-0.0.26): `blood test --timeout 120` 274/274, `build/ontzip` 11,515,395 B sha256 `1378263d…`,
-`build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`, conformance 125/125 entries fresh on
-`1378263d…` (64 experiments / 25 corpora, 0 failures, 0 probe failures, 14 skipped), red-team 0
-serious fresh on `1378263d…` (corrupt 15 codecs / 27,437 cases, fuzz 20 targets / 1,768 cases,
-stream 21/21, cross-version 47/47, platform 31/31, audit 39 probes 38 ok / 1 info / 0
-defects); superseded by the H2e run above. Historical Wave 5
-H2c on final integrated Wave 5 main `718cb91`
-(2026-12-29): `blood test` 268/268, `build/ontzip` 10,209,715 B sha256 `dedfa4da…`,
-`build/ontzip-linux` 10,284,304 B sha256 `d7f5c97c…`, legacy 48/48, conformance 125/125
-entries on `dedfa4da…`, red-team 0 serious. Integrated Wave 6B BAMZ v5 + Wave 6C VCF4 landing
-on `a88e33e` (2026-12-29): `blood test` 271/271, `build/ontzip` 11,547,859 B sha256
-`712ef227…`, `build/ontzip-linux` 11,660,592 B sha256 `0ef2c2fe…`, legacy 49/49.
-Previous build (Wave 7C H2e final verification on main `428fc7e` = Blood v0.0.28 upgrade on
-base main `ec03fac`, 2026-12-30; H2e commit rebased onto `b9e9c2f` = Wave 8R docs on `6379e87` code):
-`blood check` ok, `blood lint` 0 findings (1 advice), `blood test --timeout 120` **276/276**,
-`blood build -o build/ontzip` ok (`build/ontzip` 11,333,923 B, sha256 `8494d77e…`),
-`./build/ontzip selftest` 34/34, `make linux` ok (`build/ontzip-linux` 11,699,040 B static
-x86-64 ELF, sha256 `65082148…` on `428fc7e`; byte-identical macOS build `8494d77e…` and
-`build/ontzip-linux` 11,700,128 B sha256 `b2883590…` on rebased `6379e87`), legacy
-conformance 49/49 (15 legacy, 34 current); x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 52866886525, 2026-12-31: asset sha256 verified, selftest 34/34, corpus selftest OK, legacy conformance 49/49, 7 byte-exact round-trips; first run 52817184646 failed 8/49 legacy fixtures before the x86-64 scalar-path fixes in `6379e87`); `blood pkg
-update` moved the `verify` pin to `refs/tags/v0.0.28`; `blood rewrite --to 0.0.28 --from
-0.0.26` reports 0 files would change; encoder outputs byte-identical to the v0.0.26 build of
-the same tree (28/28 A/B fixture/codec cases + 11-member ONTC tiny archive 150,231 B
-`1a6d72ea…` + corpus encodes). Full conformance matrix fresh on `8494d77e…` (64
-experiments / 125 entries / 25 corpora, 0 failures, 0 probe failures, 14 skipped, every entry
-`build_sha256=8494d77e…`, 34/34 key-size checks match; 2026-12-30T20:55:45Z–23:00:28Z, merged
-2026-12-31T00:04:57Z); all red-team suites fresh on `8494d77e…` (0 serious; corrupt 15 codecs
-/ 27,437 cases, fuzz 20 targets / 1,768 cases, stream 21/21, cross_version 47/47, platform
-32/32 with the new ONTC kind 7 `ontc_cram_recipe` probe, audit 39 probes 38 ok / 1 info / 0
-defects); Wave 7C 16-member ONTC archive 1,610,350,362 B `0591251f…` and Wave 7A joint
-archive 107,161,847 B `aded78c0…` re-reproduced byte-identically; ONTC v2 1,724,511,114 B
-`678a5f92…` is the historical `718cb91` baseline and is not byte-reproducible on current
-writers. Previous build (Blood 0.0.26, 2026-12-30, main `13f6794` +
-Wave 7C ONTC cross-member CRAM recipe, measured on Blood 0.0.26): `blood check` ok, `blood
-lint` 0 findings (1 advice), `blood test --timeout 120` **276/276**, `blood build -o
-build/ontzip` ok (`build/ontzip` 11,583,107 B, sha256 `3eba740b…`), `./build/ontzip selftest`
-34/34, `make linux` ok (`build/ontzip-linux` 11,681,008 B static x86-64 ELF, sha256
-`d3791f60…`), legacy conformance 49/49 (15 legacy, 34 current). Wave 7C ONTC archive with the
-CRAM recipe: 1,610,350,362 B (`0591251f…`) vs ONTC v2 1,724,511,114 B (`678a5f92…`) =
--114,160,752 B (-6.620%); recipe-attributable -110,500,616 B (-6.408%); verify OK 16/16.
-Previous build (Wave 6 H2d final verification on `f4d7613` = Wave 6 + Wave 7A, Blood 0.0.26):
-`blood test` 274/274, `build/ontzip` 11,515,395 B sha256 `1378263d…`, `build/ontzip-linux`
-11,572,696 B sha256 `019cbbab…`, conformance and red-team fresh on `1378263d…` (Wave 6 H2d; superseded by H2e
-above); `blood rewrite --to 0.0.26 --from 0.0.25` reports 0 files would change
-(1 note); encoder outputs byte-identical to the v0.0.25 build on 19 A/B fixture encodes.
-Previous build (Blood v0.0.26 upgrade, 2026-12-29, main `88c67fb`): `build/ontzip`
-11,482,227 B sha256 `30f2587b…`, `build/ontzip-linux` 11,528,344 B sha256 `a0bd169e…`,
-`blood test` 272/272. Previous v0.0.25 build of the same tree: `build/ontzip` 11,581,427 B
-sha256 `7cd19a29…`, `build/ontzip-linux` 11,639,248 B sha256 `d6219ce9…`. Codec outputs are
-identical to the pre-5G build `2112a80` (`0cbad2c8…` / `616a7034…`) except the POD5 `get-read`
-ONTR header UUID fix, the Wave 5F fixes (BAM2 multi-block, FQZ5 deep info, FQZ9 stdin,
-SF/recovery errors) and the Wave 6/7A/7C codecs (FQZ10, BAMZ v5, VCF4, ONTC v2, BFQ1, CRR1).
-Final-build benchmark provenance (codec outputs verified on `2112a80`, unchanged on Wave 5G)
-and the re-run table are in [BENCHMARKS.md#final-build-provenance](BENCHMARKS.md#final-build-provenance);
-Wave 6 H2d conformance results are in [conformance/](conformance/README.md).
+Root gates (Wave 10 H2h final verification on main `5b95cba` = Wave 10A libontzip C ABI + Wave 10B `version`/v1.0.1 bump + Wave 10C ONTC parallel block compression/streaming range decode/verify cache + Wave 10D BAMZ multi-block standalone decode/random access, on Wave 9 H2g `c420996`; Blood v0.0.28): `blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **304/304**, `blood build -o build/ontzip` ok (`build/ontzip` 11,533,043 B, sha256 `bf2b6537…`), `./build/ontzip selftest` 34/34, `make lib`/`make lib-test` ok (15 exported symbols, 13 ctypes tests), Python 29/29, `make linux` ok (`build/ontzip-linux` 11,903,328 B static x86-64 ELF, sha256 `2cfa8746…`), legacy conformance 50/50 fixtures (16 legacy, 34 current; refreshed for `bf2b6537…`). Full conformance matrix fresh on `bf2b6537…` (68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks), all 129 H2g entries byte-identical. All red-team suites fresh on `bf2b6537…` (2027-01-01T01:22:59Z–01:43:35Z, 1236.3 s): 0 serious findings (corrupt 16 codecs / 28,616 cases, 50 accepted_invalid bam2; fuzz 21 targets / 1,856 cases; stream 22/22; cross_version 47/47; platform 35/35 with new `ontc_stream_range` + `bamz_random_access`; audit 41 probes, 40 ok / 1 info / 0 defects with new `version_command` + `libontzip_error_paths`). x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` (run 53068715636, 2027-01-01: asset sha256 verified, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf, bed, pod5, bam, bam2, signal-fst2). Key sizes re-reproduced on `bf2b6537…`: 16-member ONTC v2 archive 1,588,552,216 B `41e44ef4…` (174,357 chunks, 212 blocks; H2h re-create on `bf2b6537…`: create 1975.38 s real / 4561.50 s user / 15.85 s sys, max RSS 2,222,800,896 B; verify 1833.32 s real / 4395.22 s user / 11.52 s sys, max RSS 2,381,955,072 B, OK 16/16; 12/12 range reads byte-identical); Wave 7A joint archive on the ONTC v2 writer 105,824,256 B `cfb3f536…`; FST2 plasmid_subset 8M 116,636,621 B, signal_subset 56,578,012 B, plasmid_556 516,167,464 B, chrom_acc_576 231,325,124 B; BAMZ v6 `bam2 --ref` tumor 91,470,017 / normal 41,563,780 / demo 30,126,526 B; FQZ10 76,417,107 B; VCF4 20,601,834 B; SF v3 plasmid_v3 498,773,529 B.
 
 ## 1. What this layer is
 
@@ -1587,8 +1469,9 @@ header/state. BAM2 multi-block bench-recovery on a 733-block container: 10/10 ve
     1.16 GB raw).
   - `enc --codec auto` on PQT0 emits PQTZ directly (not an ONTZ container), so `info`/`verify`
     do not apply; use `table enc`/`table dec`.
-  - Linux static binary runtime is verified via GitHub Actions run 53027258651 (2026-12-31 on
-    the final build `4d847616…`; local `qemu-x86_64`/Docker remain unavailable on the macOS host).
+  - Linux static binary runtime is verified via GitHub Actions run 53068715636 (2027-01-01 on
+    the final v1.0.1 candidate build `2cfa8746…`; previous run 53027258651 on the v1.0.0 build
+    `4d847616…`; local `qemu-x86_64`/Docker remain unavailable on the macOS host).
 
 ## 22. Wave 6E integration notes (ONTC v2 corpus compression frontier, 2026-12-29)
 
@@ -2260,10 +2143,17 @@ Wave 8 H2f `00d814e`; Blood v0.0.28). `build/ontzip` **11,466,707 B** sha256
 
 ## Wave 10C — ONTC create/verify speed + streaming range decode RSS (2027-01-01)
 
+**Final Wave 10 H2h state (2027-01-01, `5b95cba`):** `build/ontzip` 11,533,043 B sha256
+`bf2b6537…`, `build/ontzip-linux` 11,903,328 B sha256 `2cfa8746…`; 304/304 tests, selftest
+34/34, legacy conformance 50/50, full conformance matrix 68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge cases, 66/66 extra checks, red-team 0 serious,
+16-member ONTC archive + range checks and Linux run 53068715636 verified on the final build
+(see §29). The timings below were measured on the pre-rebase Wave 10C build; archive and range
+outputs are byte-identical on the final build.
+
 Integration notes (rebased onto `origin/main` `c10f8fc…` (Wave 10A/10B) from `4b3cb842…`;
-final binaries `build/ontzip` 11,499,891 B sha256 `9fd96030…`, `build/ontzip-linux` 11,864,160 B
-sha256 `ea5a8072…`; Blood v0.0.28; timings measured on pre-rebase `2a4c93d8…`, rebased
-`9fd96030…` re-checked for byte-identical range outputs):
+intermediate Wave 10C binaries `build/ontzip` 11,499,891 B sha256 `9fd96030…`,
+`build/ontzip-linux` 11,864,160 B sha256 `ea5a8072…`; Blood v0.0.28; timings measured on
+pre-rebase `2a4c93d8…`, rebased `9fd96030…` re-checked for byte-identical range outputs):
 
 - **Files:** `src/corpus/archive.blood` parallel block compression (`BlockComp`,
   `ChunkStore.pending`/`batch_cap`, `compress_block`, `drain_pending`, `flush_block` stages raw
@@ -2362,3 +2252,39 @@ Wave 10D is decoder-only: no encoder or container bytes changed.
   **50/50** (16 legacy, 34 current); `make linux` ok (`build/ontzip-linux` 11,903,328 B
   `2cfa8746…`). Host load was 2.7-25.6 during measurements due to sibling jobs and Spotlight;
   timings are single runs with load noted, not quiet-machine guarantees.
+
+## 29. Wave 10 H2h final verification (2027-01-01, `5b95cba`, `bf2b6537…`)
+
+Full verification of the v1.0.1 candidate (Wave 10A libontzip C ABI, Wave 10B `version`/v1.0.1
+bump, Wave 10C ONTC parallel block compression + streaming VCF/BED range decode + verify
+cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access; on Wave 9 H2g
+`c420996`; Blood v0.0.28). `build/ontzip` **11,533,043 B** sha256
+`bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`; `build/ontzip-linux`
+**11,903,328 B** sha256 `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`;
+`blood check` ok, `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120`
+**304/304**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed
+for `bf2b6537…`), `make lib` / `make lib-test` ok (15 exported symbols, 13 ctypes tests),
+Python **29/29**, `make linux` ok. No product code changed in H2h.
+
+- **Full conformance matrix** fresh on `bf2b6537…`: 68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case checks, 66/66 extra checks; all 129 H2g entries byte-identical.
+- **Red-team suites** fresh on `bf2b6537…`: `serious_total=0` (corrupt 16/28,616, fuzz
+  21/1,856, stream 22/22, cross_version 47/47, platform 35/35 with new `ontc_stream_range` +
+  `bamz_random_access`, audit 41 probes 40 ok / 1 info / 0 defects with new `version_command` +
+  `libontzip_error_paths`); see `docs/REDTEAM_WAVE4.md` §13.12.
+- **16-member ONTC archive + ranges:** 1,588,552,216 B sha256 `41e44ef4…` (16 members, 3 refs, 174,357 chunks, 212 blocks; create 1975.38 s real / 4561.50 s user / 15.85 s sys, max RSS 2,222,800,896 B at load 17.07→50.77; verify 1833.32 s real / 4395.22 s user / 11.52 s sys, max RSS 2,381,955,072 B, OK 16/16; 12/12 routed VCF/BED range reads byte-identical to full extracts, 0.15–1.50 s, RSS 48–120 MB under load 45–57); routed VCF/BED range slices (4×64 KiB + 8
+  boundary ranges) byte-identical to full extracts and expected SHA-256 values.
+- **BAMZ random-access feature check** on a 6-block `demo_tumor.bam` slice: container
+  1,311,142 B `66e06d32…` (6 blocks, 138 records, raw 5,988,139 B); sidecar 1,564 B
+  `e5967c85…`; `get-block` 0/2/5, `get-record 60`, `get-region chr20 17350000 17354000`
+  (138 records, 5,987,358 B), `get-range` (full raw, equals `dec`), `bam2sam` (equals
+  `samtools view -h --no-PG`) all byte-exact; timings under load 50–66 were 20–160 s per
+  command (dedicated Wave 10D numbers at load 8.8–9.8 are the reference).
+- **x86-64 Linux runtime** verified on GitHub Actions run 53068715636 (asset sha256
+  `2cfa8746…` OK, static stripped ELF, selftest 34/34, corpus selftest OK, legacy conformance
+  50/50, 9 byte-exact round-trips); `.github/workflows/linux-verify.yml` pin updated in
+  `5b95cba`.
+- **Quickstart** walkthrough re-run end-to-end on `bf2b6537…` with every size/SHA-256 matching.
+- **Pre-existing observations** (reproduced on the v1.0.0 build `79bc926c…`, kept out of the
+  scored probes): `corpus range` on a crafted semantically invalid BGZF recipe, cross-container
+  `.oidx` acceptance by `get-record`/`get-region`, VCF gzip-prefix > block-size encode, and
+  `--help` missing `--threads N` on Wave 10D commands; see `docs/REDTEAM_WAVE4.md` §13.12.

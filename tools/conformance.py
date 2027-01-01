@@ -2151,9 +2151,19 @@ def _rewrite_manifest_for_harness(dest: Path) -> str:
     m = re.search(r'src\s*:\s*"([^"]+)"', text)
     if m:
         src_dir = m.group(1)
-    # strip caps restrictions and unloaded globs in the scratch copy
+    # strip caps restrictions in the scratch copy; keep unloaded globs that
+    # match files present in the copy so repo-only modules (e.g. lib/capi.blood)
+    # stay out of the harness build, and drop globs for dirs not copied
     text = re.sub(r"\n\s*caps\s*:\s*\[[^\]]*\]", "", text)
-    text = re.sub(r"\n\s*unloaded\s*:\s*\[[^\]]*\]", "", text)
+
+    def _keep_unloaded(m: re.Match) -> str:
+        globs = re.findall(r'"([^"]+)"', m.group(1))
+        keep = [g for g in globs if (dest / g.split("*")[0].rstrip("/")).exists()]
+        if not keep:
+            return ""
+        return "\n    unloaded: [" + ", ".join(f'"{g}"' for g in keep) + "]"
+
+    text = re.sub(r"\n\s*unloaded\s*:\s*\[([^\]]*)\]", _keep_unloaded, text)
     if re.search(r'entry\s*:\s*"[^"]*"', text):
         text = re.sub(r'entry\s*:\s*"[^"]*"', 'entry: "conf_harness.bench.main"', text, count=1)
     else:

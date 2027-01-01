@@ -18,29 +18,43 @@ BAMZ v6 decode speed, refreshed competitor baselines, Python API), and a static 
 build verified at runtime. See [CHANGELOG.md](../CHANGELOG.md) for the full history and
 [docs/QUICKSTART.md](QUICKSTART.md) for copy-paste commands with expected outputs.
 
-## Post-release update: v1.0.1 candidate (Wave 10B, 2026-12-31)
+## Post-release update: v1.0.1 candidate (Wave 10, 2027-01-01)
 
 This section is a post-v1.0.0 addition; the v1.0.0 tag remains at `4b3cb84` and the v1.0.0
-artifacts below are unchanged.
+artifacts below are unchanged. The v1.0.1 candidate adds the Wave 10A–10D changes and is
+fully verified on `main` `5b95cba`; see [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md) for
+the complete v1.0.1 candidate notes.
 
 - **Version reporting added:** `./build/ontzip version`, `--version`, and `-V` exit 0 and print
   `ontzip 1.0.1`, `container: ontz-v1 (version 1)`, `codecs: 14`. `--help` lists the command
-  and its ONTC footer now describes the ONTC v2 writer and current range rules.
+  and its ONTC footer describes the ONTC v2 writer and current range rules.
 - **Version bumped:** `package.blood` `version "1.0.1"`, `python/pyproject.toml` `1.0.1`,
-  `python/ontzip/__init__.py` `__version__ = "1.0.1"`; `docs/CHANGELOG.md` has the v1.0.1
-  candidate entry.
-- **v1.0.1 candidate build (gates-verified only):** `build/ontzip` 11,466,707 B sha256
-  `f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335`; `build/ontzip-linux`
-  11,819,744 B sha256
-  `7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307`. Gates: `blood check` ok;
-  `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **301/301**;
-  `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for
-  `f8f79678…`); Python API 16/16; `make linux` ok.
-- **Not yet re-verified on the v1.0.1 build:** the full conformance matrix, red-team suites,
-  and x86-64 Linux runtime verification have not been re-run on `f8f79678…` / `7bc7bd37…`.
-  They remain valid for the v1.0.0 build `79bc926c…` / `4d847616…` documented below; codec and
-  container behavior is unchanged by this release (CLI dispatch/version strings, package
-  version, help text, and tests only).
+  `python/ontzip/__init__.py` `__version__ = "1.0.1"`; `CHANGELOG.md` has the v1.0.1 candidate
+  entry.
+- **Other Wave 10 changes:** native C library `libontzip` (Wave 10A, [C_LIBRARY.md](C_LIBRARY.md)),
+  parallel ONTC block compression + streaming VCF/BED range decode + verify cache/lanes
+  (Wave 10C), and BAMZ multi-block standalone decode/random access with `--threads`
+  (Wave 10D). No codec or container format changed: all 129 H2g conformance entries are
+  byte-identical on the v1.0.1 build.
+- **Final v1.0.1 candidate build (fully verified, Wave 10 H2h):** `build/ontzip` **11,533,043 B**
+  sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`; `build/ontzip-linux`
+  **11,903,328 B** sha256
+  `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef` (static stripped x86-64
+  ELF, runtime verified on GitHub Actions run 53068715636). Gates: `blood check` ok; `blood
+  lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **304/304**; `selftest`
+  34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `bf2b6537…`);
+  `make lib` / `make lib-test` ok; Python **29/29**; `make linux` ok. Full conformance matrix
+  (68 experiments / 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped,
+  1,909/1,909 edge checks, 66/66 extra checks; all 129 H2g entries byte-identical), red-team
+  suites (`serious_total=0`; corrupt 16/28,616 cases, fuzz 21/1,856, stream 22/22,
+  cross_version 47/47, platform 35/35, audit 41 probes 40 ok / 1 info / 0 defects), and the
+  16-member ONTC archive (1,588,552,216 B `41e44ef4…`, verify OK 16/16, ranges byte-identical)
+  were re-run fresh on `bf2b6537…`; details in [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md).
+  The v1.0.1 tag and GitHub release have not been created yet.
+- **Earlier intermediate builds (superseded, gates-verified only):** Wave 10B `f8f79678…` /
+  `7bc7bd37…` and pre-rebase Wave 10C `9fd96030…` / `ea5a8072…`; full conformance/red-team/Linux
+  verification was not run on those intermediate binaries. The v1.0.0 build `79bc926c…` /
+  `4d847616…` documented below remains the v1.0.0 release build.
 
 ## Release artifacts
 

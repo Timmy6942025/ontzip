@@ -573,6 +573,147 @@ def main():
             f"printf '@r\\nACGT\\n+\\nIIII\\n' | {args.bin} enc --codec auto - - | head -c 64",
             (r["stdout"][:64] + r["stderr"]).decode("utf-8", "replace")))
 
+        # ---- 16. Wave 10B version command
+        vr = run(cli, ["version"])
+        vt = vr["stdout"].decode("utf-8", "replace")
+        ok_v = (vr["rc"] == 0 and "ontzip 1.0.1" in vt
+                and "container: ontz-v1 (version 1)" in vt and "codecs: 14" in vt)
+        vf = run(cli, ["--version"])
+        vg = run(cli, ["-V"])
+        vh = run(cli, ["--help"])
+        help_txt = (vh["stdout"] + vh["stderr"]).decode("utf-8", "replace")
+        ok_all = (ok_v and vf["rc"] == 0 and vf["stdout"] == vr["stdout"]
+                  and vg["rc"] == 0 and vg["stdout"] == vr["stdout"]
+                  and "version" in help_txt.lower())
+        results.append(rec(
+            "version_command", "cli_contract",
+            "ok" if ok_all else "defect",
+            f"version/--version/-V rc={vr['rc']}/{vf['rc']}/{vg['rc']} "
+            f"text={'ontzip 1.0.1' in vt}/{'container: ontz-v1 (version 1)' in vt}/"
+            f"{'codecs: 14' in vt} help_lists_version={'version' in help_txt.lower()}",
+            f"{args.bin} version; {args.bin} --version; {args.bin} -V; {args.bin} --help",
+            vt[:300]))
+
+        # ---- 17. Wave 10A libontzip error paths (ctypes)
+        lib_path = None
+        for cand in (os.path.join(common.ROOT, "build", "libontzip.dylib"),
+                     os.path.join(common.ROOT, "build", "libontzip.so")):
+            if os.path.exists(cand):
+                lib_path = cand
+                break
+        if lib_path is None:
+            results.append(rec(
+                "libontzip_error_paths", "cli_contract", "info",
+                "libontzip not built (run make lib); ctypes error-path checks skipped",
+                "make lib && python3 python/tests/test_libontzip_ctypes.py -v"))
+        else:
+            try:
+                import ctypes
+
+                class OntzipBuf(ctypes.Structure):
+                    _fields_ = [("status", ctypes.c_int32),
+                                ("data", ctypes.POINTER(ctypes.c_uint8)),
+                                ("len", ctypes.c_size_t)]
+
+                lib = ctypes.CDLL(lib_path)
+                lib.ontzip_version.argtypes = []
+                lib.ontzip_version.restype = ctypes.c_char_p
+                lib.ontzip_last_error.argtypes = []
+                lib.ontzip_last_error.restype = ctypes.c_char_p
+                lib.ontzip_clear_error.argtypes = []
+                lib.ontzip_clear_error.restype = None
+                lib.ontzip_free.argtypes = [ctypes.c_void_p]
+                lib.ontzip_free.restype = None
+                lib.ontzip_encode_file.argtypes = [
+                    ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                    ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p]
+                lib.ontzip_encode_file.restype = ctypes.c_int32
+                lib.ontzip_decode_file.argtypes = [
+                    ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
+                lib.ontzip_decode_file.restype = ctypes.c_int32
+                lib.ontzip_encode_buffer.argtypes = [
+                    ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
+                    ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
+                lib.ontzip_encode_buffer.restype = OntzipBuf
+                lib.ontzip_decode_buffer.argtypes = [
+                    ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
+                    ctypes.c_uint32, ctypes.c_char_p]
+                lib.ontzip_decode_buffer.restype = OntzipBuf
+
+                def _arr(data):
+                    a = (ctypes.c_uint8 * max(len(data), 1))()
+                    if data:
+                        ctypes.memmove(a, data, len(data))
+                    return a
+
+                def _le():
+                    return lib.ontzip_last_error().decode("utf-8", "replace")
+
+                checks = []
+                lib.ontzip_clear_error()
+                checks.append(("version", lib.ontzip_version() == b"1.0.1",
+                               lib.ontzip_version().decode()))
+                checks.append(("initial_error_empty", _le() == "", _le()))
+                fq_p = os.path.join(tmp, "lib_in.fastq")
+                common.write_file(fq_p, fastq)
+                out_p = os.path.join(tmp, "lib_out.ontz")
+                rc = lib.ontzip_encode_file(fq_p.encode(), out_p.encode(), b"nope", 1, None, None)
+                e1 = _le()
+                checks.append(("unknown_codec", rc == 2 and len(e1) > 0,
+                               f"rc={rc} err={e1[:60]}"))
+                lib.ontzip_clear_error()
+                checks.append(("clear_error", _le() == "", _le()))
+                rc = lib.ontzip_encode_file(fq_p.encode(), out_p.encode(), b"fastq", 99, None, None)
+                checks.append(("threads_range", rc == 2 and len(_le()) > 0,
+                               f"rc={rc} err={_le()[:60]}"))
+                rc = lib.ontzip_encode_file(None, out_p.encode(), b"fastq", 1, None, None)
+                checks.append(("null_in", rc == 2 and len(_le()) > 0,
+                               f"rc={rc} err={_le()[:60]}"))
+                rc = lib.ontzip_decode_file(os.path.join(tmp, "missing.ontz").encode(),
+                                            out_p.encode(), 1, None)
+                checks.append(("missing_file", rc == 1 and len(_le()) > 0,
+                               f"rc={rc} err={_le()[:60]}"))
+                junk = b"not a container"
+                jb = _arr(junk)
+                bd = lib.ontzip_decode_buffer(jb, len(junk), 1, None)
+                checks.append(("decode_garbage",
+                               bd.status == 1 and bd.len == 0 and len(_le()) > 0,
+                               f"status={bd.status} len={bd.len} err={_le()[:60]}"))
+                raw_bam = formats.bam_bytes(2, seed=3)
+                bb = _arr(raw_bam)
+                be = lib.ontzip_encode_buffer(bb, len(raw_bam), b"bam", 1, None)
+                checks.append(("encode_buffer_bam",
+                               be.status == 2 and be.len == 0 and len(_le()) > 0,
+                               f"status={be.status} len={be.len} err={_le()[:60]}"))
+                lib.ontzip_free(None)
+                checks.append(("free_null", True, "no-op"))
+                fb = _arr(fastq)
+                be2 = lib.ontzip_encode_buffer(fb, len(fastq), None, 1, None)
+                ok_rt = False
+                if be2.status == 0 and be2.len > 0:
+                    ok_le = _le() == ""
+                    bd2 = lib.ontzip_decode_buffer(be2.data, be2.len, 1, None)
+                    if bd2.status == 0 and bd2.len == len(fastq):
+                        got = ctypes.string_at(bd2.data, bd2.len)
+                        ok_rt = got == fastq and ok_le
+                    if bd2.data:
+                        lib.ontzip_free(ctypes.cast(bd2.data, ctypes.c_void_p))
+                    lib.ontzip_free(ctypes.cast(be2.data, ctypes.c_void_p))
+                checks.append(("buffer_roundtrip", ok_rt,
+                               f"status={be2.status} len={be2.len}"))
+                bad = [c for c in checks if not c[1]]
+                results.append(rec(
+                    "libontzip_error_paths", "cli_contract",
+                    "ok" if not bad else "defect",
+                    f"{len(checks) - len(bad)}/{len(checks)} libontzip checks pass"
+                    + (f"; failed={[c[0] for c in bad]}" if bad else ""),
+                    f"python3 python/tests/test_libontzip_ctypes.py -v "
+                    f"({os.path.relpath(lib_path, common.ROOT)})",
+                    "; ".join(f"{c[0]}={'ok' if c[1] else 'FAIL'}" for c in checks)))
+            except Exception as e:  # noqa: BLE001
+                results.append(rec("libontzip_error_paths", "cli_contract", "defect",
+                                   f"ctypes probe error: {type(e).__name__}: {e}", ""))
+
     finally:
         common.cleanup(tmp)
 

@@ -18,11 +18,14 @@ Wave 10A (2026-12-31, on the v1.0.1 candidate tree; Blood v0.0.28) adds:
   against both the dylib and the static archive) and a Python `ctypes` smoke
   test ([`python/tests/test_libontzip_ctypes.py`](../python/tests/test_libontzip_ctypes.py)).
 
-The CLI binaries are unchanged by the library build: `build/ontzip`
-11,466,707 B sha256 `f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335`
-and `build/ontzip-linux` 11,819,744 B sha256
-`7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307` (the Wave 10B
-v1.0.1 candidate hashes) are byte-identical before and after this wave.
+The CLI binaries are unchanged by the library build: the final v1.0.1 candidate
+builds `build/ontzip` 11,533,043 B sha256
+`bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432` and
+`build/ontzip-linux` 11,903,328 B sha256
+`2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef` (Wave 10 H2h)
+are byte-identical before and after `make lib`. (The earlier intermediate
+Wave 10B builds were 11,466,707 B `f8f79678…` / 11,819,744 B `7bc7bd37…`; the
+library output hashes below are from the final H2h tree.)
 
 ## Build
 
@@ -39,8 +42,8 @@ output paths in `build/` — Blood builds are output-path-dependent):
 
 | Artifact | Bytes | SHA-256 |
 |---|---:|---|
-| `build/libontzip.dylib` | 10,186,444 | `549010387364cde9bb5dbec109b5e896469ae86fbf22e148c67d742ac1142775` |
-| `build/libontzip.a` | 14,949,920 | `e6353fd376ef2b29d2066e855cd108c47345148380c480bdfc68a26ad4691372` |
+| `build/libontzip.dylib` | 10,153,244 | `e7b0b5b72fd4f870355b18eb5b62d853d79ba3b4f336ce16c597c97fee936fb5` |
+| `build/libontzip.a` | 14,870,672 | `7218adadcde2937d75be2ab978ffb052975193c2b3da8b6fdb9648de4eef89e4` |
 | `include/libontzip.h` | 12,370 | `b4d5764393372fee4de408b90af612252cc9985bdf67b330410d0a6b3f9ba2e6` |
 | `build/libontzip.generated.h` | 3,177 | Blood-generated header (cdylib) for reference |
 | `build/libontzip.static.generated.h` | 3,198 | Blood-generated header (staticlib) for reference |
@@ -357,10 +360,24 @@ python3 python/tests/test_libontzip_ctypes.py -v
 The existing `python/ontzip` package still uses its subprocess backend; the
 ctypes path is available alongside it (see [PYTHON_API.md](PYTHON_API.md)).
 
-## Verification (Wave 10A)
+## Verification (Wave 10A; refreshed on the final Wave 10 H2h tree)
 
-Commands and results on macOS arm64 (Apple M4 Pro, Blood v0.0.28, tree on
-Wave 10B `12df349` + Wave 10A):
+Final-build results on macOS arm64 (Apple M4 Pro, Blood v0.0.28, tree
+`5b95cba` = Wave 10D on Wave 10C on Wave 10A/10B, 2027-01-01): `make lib`
+produces `build/libontzip.dylib` 10,153,244 B `e7b0b5b7…` and
+`build/libontzip.a` 14,870,672 B `7218adad…`; `make lib-test` passes the C
+smoke test against both the shared dylib and the static archive, confirms the
+15 exported symbols in the dylib match `include/libontzip.h`, and passes the
+13 Python `ctypes` tests; `python3 -m unittest discover -s python/tests` runs
+**29/29** tests (16 subprocess + 13 ctypes) in ~1.6 s. `build/ontzip`
+(`bf2b6537…`) and `build/ontzip-linux` (`2cfa8746…`) are unchanged before and
+after `make lib`; root gates on the same tree are `blood check` ok, `blood
+lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` 304/304,
+`selftest` 34/34, legacy conformance 50/50. Linux library build/runtime
+remains unverified (see below).
+
+Original Wave 10A run (macOS arm64, Apple M4 Pro, Blood v0.0.28, tree on
+Wave 10B `12df349` + Wave 10A; intermediate hashes):
 
 ```text
 $ make lib-test
@@ -381,7 +398,8 @@ OK
 
 - `build/ontzip` sha256 `f8f79678…` (11,466,707 B) before and after the wave
   — byte-identical to the Wave 10B CLI-only build; `make linux` reproduces
-  `7bc7bd37…` (11,819,744 B).
+  `7bc7bd37…` (11,819,744 B) (intermediate Wave 10B build; the final H2h
+  binaries are `bf2b6537…` / `2cfa8746…`, see above).
 - C smoke checks: 40 per binary (FASTQ/ONTR/VCF encode/verify/info/decode,
   corrupt-verify failure, buffer encode/decode, generic auto buffer round-trip,
   auto defaults, 8 error paths, clear_error, `ontzip_free(NULL)`, and pthreads
@@ -390,11 +408,12 @@ OK
   CLI for `fastq`, `signal`, `vcf`, `auto`, `--ref`, `fastq-nn`, and
   `signal-sf --model` (`models/model_uhr_fast64.sfm`).
 - `blood check` ok; `blood lint` 0 findings (1 pre-existing advice
-  `src/cram/cram.blood:113`); `blood test --timeout 120` **301/301**;
-  `./build/ontzip selftest` 34/34; legacy conformance 50/50; `make linux` ok;
-  Python suite 29/29 when the library is built (`python3 -m unittest discover
-  -s python/tests -v`: 16 existing subprocess tests + 13 ctypes tests; the
-  ctypes tests skip cleanly when the library is absent).
+  `src/cram/cram.blood:113`); `blood test --timeout 120` **301/301** in Wave
+  10A (**304/304** on the final H2h tree); `./build/ontzip selftest` 34/34;
+  legacy conformance 50/50; `make linux` ok; Python suite 29/29 when the
+  library is built (`python3 -m unittest discover -s python/tests -v`: 16
+  existing subprocess tests + 13 ctypes tests; the ctypes tests skip cleanly
+  when the library is absent).
 - Staged library package (`build/.libpkg` with `KEEP_PKG=1`): `blood check` ok,
   `blood lint` reports only the pre-existing `src/cram/cram.blood:113` advice.
 
@@ -439,8 +458,9 @@ Recorded for future library work (details in [BLOOD.md](BLOOD.md)):
   linker (`-lzstd -lz -lbz2 -llzma -lm -lpthread`); `make lib` is intended to
   run natively on Linux with Blood v0.0.28 and the zstd/zlib/bzip2/lzma
   development packages. It was **not** cross-built or runtime-verified in
-  Wave 10A: `make linux` emits only the static x86-64 CLI binary (unchanged,
-  `7bc7bd37…`), and cross-building the library needs a musl sysroot or the
+  Wave 10A (or in H2h): `make linux` emits only the static x86-64 CLI binary
+  (unchanged, `2cfa8746…` on the final H2h tree), and cross-building the
+  library needs a musl sysroot or the
   IR + `zig cc` pipeline (the same one `tools/build_linux.sh` uses for the
   CLI). Runtime verification of a Linux library needs a Linux runner.
 - Windows is not supported by Blood v0.0.28 staticlib/cdylib targets in this

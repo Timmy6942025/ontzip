@@ -15,6 +15,17 @@
 > `docs/conformance/README.md`, `docs/conformance/results.json`, and `docs/REDTEAM_WAVE4.md`
 > §13.11. Codec code did not change in Wave 9C; this is a docs + benchmark refresh.
 >
+> **Final v1.0.1 candidate (Wave 10 H2h, 2027-01-01, on `5b95cba`, Blood v0.0.28):**
+> `build/ontzip` **11,533,043 B** sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432`,
+> `build/ontzip-linux` **11,903,328 B** sha256
+> `2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef`. No codec or container
+> format changed in Wave 10; the H2h conformance matrix fresh on `bf2b6537…` (68 experiments /
+> 129 entries / 25 corpora, 0 failures, 0 probe failures, 31 skipped, 1,909/1,909 edge-case
+> checks, 66/66 extra checks) has all 129 H2g entries byte-identical, so the competitor and
+> ONTZ reference sizes below are unchanged. Red-team suites fresh on `bf2b6537…`: 0 serious
+> findings (§13.12). H2h timings were measured under heavy concurrent load and are not
+> comparable to the quieter Wave 9C/10D measurements retained here.
+>
 > Historical 2026-12-26 snapshot (retained for provenance, with its tables updated where
 > Wave 9C changed a value) follows below the Wave 9C section.
 

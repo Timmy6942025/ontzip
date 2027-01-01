@@ -1,7 +1,7 @@
 # ONTZ Wave 4 red-team report
 
-Generated: 2026-12-31T19:53:10Z
-Binary: `build/ontzip` sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd` size 11466707 B
+Generated: 2027-01-01T01:42:55Z
+Binary: `build/ontzip` sha256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432` size 11533043 B
 
 ## Summary
 
@@ -11,8 +11,8 @@ Binary: `build/ontzip` sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85
 | fuzz | 0 | 21 | 0 | `{"ok": 21}` |
 | stream | 0 | 22 | 0 | `{"ok": 22}` |
 | cross_version | 0 | 47 | 0 | `{"ok": 47}` |
-| platform | 0 | 33 | 0 | `{"ok": 33}` |
-| audit | 0 | 39 | 0 | `{"info": 1, "ok": 38}` |
+| platform | 0 | 35 | 0 | `{"ok": 35}` |
+| audit | 0 | 41 | 0 | `{"info": 1, "ok": 40}` |
 
 ## Per-codec results
 
@@ -66,26 +66,26 @@ Binary: `build/ontzip` sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85
 
 | Codec / fixture | status | detail |
 |---|---|---|
-| store | pass | stream={'enc_rss_mb': 5.9, 'dec_rss_mb': 8.7, 'enc_s': 0.12, 'dec_s': 0.12, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=15191', '4096': 'ok blocks=3798', '65536': 'ok blocks=238', '1M': 'ok blocks=15'} |
-| signal | pass | stream={'enc_rss_mb': 11.0, 'dec_rss_mb': 10.3, 'enc_s': 0.41, 'dec_s': 0.22, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=32', '4096': 'ok blocks=32', '65536': 'ok blocks=32', '1M': 'ok blocks=11'} |
-| signal-fst2 | pass | stream={'enc_rss_mb': 8.9, 'dec_rss_mb': 8.0, 'enc_s': 0.29, 'dec_s': 0.15, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=32', '4096': 'ok blocks=32', '65536': 'ok blocks=32', '1M': 'ok blocks=11'} |
-| fastq | pass | stream={'enc_rss_mb': 13.1, 'dec_rss_mb': 12.5, 'enc_s': 0.43, 'dec_s': 0.39, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=12204', '4096': 'ok blocks=3755', '65536': 'ok blocks=244', '1M': 'ok blocks=16'} |
-| delta | pass | stream={'enc_rss_mb': 8.8, 'dec_rss_mb': 8.7, 'enc_s': 1.42, 'dec_s': 0.26, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=15191', '4096': 'ok blocks=3798', '65536': 'ok blocks=238', '1M': 'ok blocks=15'} |
-| pod5 | pass | stream={'enc_rss_mb': 23.1, 'dec_rss_mb': 21.6, 'enc_s': 0.92, 'dec_s': 0.14, 'rss_limit_mb': 128.0} bs={'65536': 'ok blocks=17', '1M': 'ok blocks=7'} |
-| bam | pass | stream={'enc_rss_mb': 40.6, 'dec_rss_mb': 19.3, 'enc_s': 1.45, 'dec_s': 0.27, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=14556', '4096': 'ok blocks=3878', '65536': 'ok blocks=244', '1M': 'ok blocks=16'} |
-| vcf | pass | stream={'enc_rss_mb': 27.3, 'dec_rss_mb': 13.7, 'enc_s': 0.71, 'dec_s': 0.22, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=15272', '4096': 'ok blocks=3884', '65536': 'ok blocks=245', '1M': 'ok blocks=16'} |
-| bam2 | pass | stream={'enc_rss_mb': 25.0, 'dec_rss_mb': 12.0, 'enc_s': 1.48, 'dec_s': 7.54, 'rss_limit_mb': 1024} bs={'1M': 'ok blocks=1'} |
-| fast5 | pass | stream={'enc_rss_mb': 162.3, 'dec_rss_mb': 52.5, 'enc_s': 1.53, 'dec_s': 0.25, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=150', '1M': 'ok blocks=10'} |
-| slow5 | pass | stream={'enc_rss_mb': 88.8, 'dec_rss_mb': 21.0, 'enc_s': 0.58, 'dec_s': 0.15, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=38', '1M': 'ok blocks=3'} |
-| bed | pass | stream={'enc_rss_mb': 37.6, 'dec_rss_mb': 8.3, 'enc_s': 0.52, 'dec_s': 0.43, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=15164', '4096': 'ok blocks=3879', '65536': 'ok blocks=245', '1M': 'ok blocks=16'} |
-| cram | pass | stream={'enc_rss_mb': 28.9, 'dec_rss_mb': 25.1, 'enc_s': 0.24, 'dec_s': 0.22, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=55', '1M': 'ok blocks=4'} |
-| fastq-nn | pass | stream={'enc_rss_mb': 964.9, 'dec_rss_mb': 942.9, 'enc_s': 1.87, 'dec_s': 1.78, 'rss_limit_mb': 1024} bs={'1M': 'ok blocks=1'} |
-| fastq-nn-v2 | pass | stream={'enc_rss_mb': 944.1, 'dec_rss_mb': 944.2, 'enc_s': 2.05, 'dec_s': 2.11, 'rss_limit_mb': 1024} bs={'1M': 'ok blocks=1'} |
-| signal-sf | pass | stream={'enc_rss_mb': 16.7, 'dec_rss_mb': 12.9, 'enc_s': 1.37, 'dec_s': 1.42, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=32', '1M': 'ok blocks=4'} |
-| fast5-sf | pass | stream={'enc_rss_mb': 164.7, 'dec_rss_mb': 52.5, 'enc_s': 8.2, 'dec_s': 0.38, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=150', '1M': 'ok blocks=10'} |
-| slow5-sf | pass | stream={'enc_rss_mb': 90.1, 'dec_rss_mb': 22.0, 'enc_s': 2.68, 'dec_s': 0.2, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=38', '1M': 'ok blocks=3'} |
-| blow5 | pass | stream={'enc_rss_mb': 173.5, 'dec_rss_mb': 70.0, 'enc_s': 3.62, 'dec_s': 1.66, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=150', '1M': 'ok blocks=10'} |
-| blow5-sf | pass | stream={'enc_rss_mb': 179.5, 'dec_rss_mb': 70.3, 'enc_s': 9.04, 'dec_s': 1.22, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=150', '1M': 'ok blocks=10'} |
+| store | pass | stream={'enc_rss_mb': 6.0, 'dec_rss_mb': 8.7, 'enc_s': 0.36, 'dec_s': 0.34, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=15191', '4096': 'ok blocks=3798', '65536': 'ok blocks=238', '1M': 'ok blocks=15'} |
+| signal | pass | stream={'enc_rss_mb': 9.9, 'dec_rss_mb': 10.3, 'enc_s': 0.99, 'dec_s': 0.45, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=32', '4096': 'ok blocks=32', '65536': 'ok blocks=32', '1M': 'ok blocks=11'} |
+| signal-fst2 | pass | stream={'enc_rss_mb': 9.0, 'dec_rss_mb': 8.1, 'enc_s': 0.47, 'dec_s': 0.2, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=32', '4096': 'ok blocks=32', '65536': 'ok blocks=32', '1M': 'ok blocks=11'} |
+| fastq | pass | stream={'enc_rss_mb': 11.8, 'dec_rss_mb': 10.7, 'enc_s': 0.35, 'dec_s': 0.17, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=12204', '4096': 'ok blocks=3755', '65536': 'ok blocks=244', '1M': 'ok blocks=16'} |
+| delta | pass | stream={'enc_rss_mb': 8.6, 'dec_rss_mb': 8.7, 'enc_s': 0.42, 'dec_s': 0.28, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=15191', '4096': 'ok blocks=3798', '65536': 'ok blocks=238', '1M': 'ok blocks=15'} |
+| pod5 | pass | stream={'enc_rss_mb': 20.8, 'dec_rss_mb': 21.2, 'enc_s': 1.2, 'dec_s': 0.1, 'rss_limit_mb': 128.0} bs={'65536': 'ok blocks=17', '1M': 'ok blocks=7'} |
+| bam | pass | stream={'enc_rss_mb': 38.4, 'dec_rss_mb': 13.6, 'enc_s': 2.93, 'dec_s': 0.17, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=14556', '4096': 'ok blocks=3878', '65536': 'ok blocks=244', '1M': 'ok blocks=16'} |
+| vcf | pass | stream={'enc_rss_mb': 27.4, 'dec_rss_mb': 13.2, 'enc_s': 0.83, 'dec_s': 0.29, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=15272', '4096': 'ok blocks=3884', '65536': 'ok blocks=245', '1M': 'ok blocks=16'} |
+| bam2 | pass | stream={'enc_rss_mb': 25.3, 'dec_rss_mb': 10.8, 'enc_s': 2.86, 'dec_s': 18.51, 'rss_limit_mb': 1024} bs={'1M': 'ok blocks=1'} |
+| fast5 | pass | stream={'enc_rss_mb': 163.4, 'dec_rss_mb': 52.5, 'enc_s': 1.77, 'dec_s': 0.34, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=150', '1M': 'ok blocks=10'} |
+| slow5 | pass | stream={'enc_rss_mb': 90.7, 'dec_rss_mb': 22.0, 'enc_s': 0.77, 'dec_s': 0.2, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=38', '1M': 'ok blocks=3'} |
+| bed | pass | stream={'enc_rss_mb': 38.7, 'dec_rss_mb': 8.9, 'enc_s': 0.76, 'dec_s': 0.55, 'rss_limit_mb': 128.0} bs={'1024': 'ok blocks=15164', '4096': 'ok blocks=3879', '65536': 'ok blocks=245', '1M': 'ok blocks=16'} |
+| cram | pass | stream={'enc_rss_mb': 25.6, 'dec_rss_mb': 25.1, 'enc_s': 0.23, 'dec_s': 0.22, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=55', '1M': 'ok blocks=4'} |
+| fastq-nn | pass | stream={'enc_rss_mb': 964.0, 'dec_rss_mb': 942.9, 'enc_s': 2.87, 'dec_s': 2.89, 'rss_limit_mb': 1024} bs={'1M': 'ok blocks=1'} |
+| fastq-nn-v2 | pass | stream={'enc_rss_mb': 947.2, 'dec_rss_mb': 945.0, 'enc_s': 3.49, 'dec_s': 3.42, 'rss_limit_mb': 1024} bs={'1M': 'ok blocks=1'} |
+| signal-sf | pass | stream={'enc_rss_mb': 17.3, 'dec_rss_mb': 13.5, 'enc_s': 2.71, 'dec_s': 2.62, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=32', '1M': 'ok blocks=4'} |
+| fast5-sf | pass | stream={'enc_rss_mb': 167.5, 'dec_rss_mb': 52.1, 'enc_s': 14.75, 'dec_s': 0.43, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=150', '1M': 'ok blocks=10'} |
+| slow5-sf | pass | stream={'enc_rss_mb': 88.3, 'dec_rss_mb': 19.9, 'enc_s': 4.25, 'dec_s': 0.26, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=38', '1M': 'ok blocks=3'} |
+| blow5 | pass | stream={'enc_rss_mb': 191.8, 'dec_rss_mb': 69.4, 'enc_s': 1.67, 'dec_s': 0.72, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=150', '1M': 'ok blocks=10'} |
+| blow5-sf | pass | stream={'enc_rss_mb': 191.6, 'dec_rss_mb': 69.4, 'enc_s': 4.53, 'dec_s': 0.72, 'rss_limit_mb': 1024} bs={'65536': 'ok blocks=150', '1M': 'ok blocks=10'} |
 | large_single_record | pass |  |
 | large_stream | pass |  |
 
@@ -177,6 +177,8 @@ Binary: `build/ontzip` sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85
 | table | pass |  |
 | ontc_cram_recipe | pass | counts={'corrupt': 44, 'clean_fail': 40, 'accepted_valid': 4, 'crafted_recipe': 17, 'oob': 74, 'oob_clean_fail': 74} container=NoneB |
 | bamz6_mm6 | pass | counts={'multi_blocks': 3, 'single_blocks': 1, 'crafted': 42, 'clean_fail': 41, 'accepted_valid': 1} container=NoneB |
+| ontc_stream_range | pass | counts={'blocks': 7, 'chunks': 19, 'range_ok': 20, 'bad_request': 3, 'bad_request_clean_fail': 3, 'crafted': 87, 'clean_fail': 74, 'accepted_valid': 13} container=NoneB |
+| bamz_random_access | pass | counts={'blocks': 3, 'records': 11, 'bad': 10, 'bad_clean_fail': 7, 'bad_accepted_valid': 3, 'sidecar': 15, 'sidecar_clean_fail': 30, 'trunc_cases': 8, 'trunc_clean_fail': 48, 'flip_cases': 14, 'flip_clean_fail': 55, 'flip_ok': 1} container=NoneB |
 
 ### audit
 
@@ -194,7 +196,7 @@ Binary: `build/ontzip` sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85
 | bench_breakdown_vcf | ok | bench --codec vcf --breakdown -> ok, breakdown_output=True:  |
 | bench_breakdown_pod5 | ok | bench --codec pod5 --breakdown -> ok, breakdown_output=True:  |
 | pod5_to_ontr_dispatch | ok | pod5-to-ontr --stride 2 --limit 1 -> ok, valid_ontr=True:  |
-| pod5_to_ontr_samefile | ok | pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-z_rqg6yo/tiny.pod5 |
+| pod5_to_ontr_samefile | ok | pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-r15bj6hu/tiny.pod5 |
 | auto_vcf_tiny_vcf | ok | enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF4' |
 | auto_vcf_tiny_vcf_gz | ok | enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF4' |
 | scm1_cli_signal-scm | ok | enc --codec signal-scm --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3) |
@@ -210,10 +212,10 @@ Binary: `build/ontzip` sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85
 | oversized_bam_record | ok | enc oversized BAM (5MB aux) -> clean_fail; dec -> not_run:  |
 | oversized_vcf_record | ok | enc oversized VCF line (5MB INFO) -> clean_fail; dec -> not_run:  |
 | pod5_single_read_34m | ok | enc --codec pod5 single read 34M samples -> ok:  |
-| bam_encode_batch_threads_rss | ok | 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 76.1), threads=64 -> ('ok', 76.3) |
-| vcf_encode_batch_threads_rss | ok | 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 28.8), threads=64 -> ('ok', 31.2) |
-| table_reads_whole_input | ok | table enc columnar: 2-col 20.9 MB RSS=135.1 MB; 20-col 32.0 MB RSS=52.7 MB (streams one column at a time; RSS bounded by largest column) |
-| bench_reads_whole_input | ok | bench --codec store: 32 MB RSS=159.7 MB; 64 MB RSS=164.1 MB (bounded in-flight buffers, not linear in input) |
+| bam_encode_batch_threads_rss | ok | 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 77.6), threads=64 -> ('ok', 77.0) |
+| vcf_encode_batch_threads_rss | ok | 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 30.2), threads=64 -> ('ok', 29.7) |
+| table_reads_whole_input | ok | table enc columnar: 2-col 20.9 MB RSS=135.0 MB; 20-col 32.0 MB RSS=51.8 MB (streams one column at a time; RSS bounded by largest column) |
+| bench_reads_whole_input | ok | bench --codec store: 32 MB RSS=160.8 MB; 64 MB RSS=163.9 MB (bounded in-flight buffers, not linear in input) |
 | signal_sf_stdin_pod5 | ok | dec - - on POD5 signal-sf container -> rc=0 bytes=14664 (expected 14664) |
 | signal_sf_stdin_ontr | ok | dec - - on ONTR signal-sf container -> rc=0 bytes=188 (expected 188) |
 | signal_sf_verify | ok | verify ONTR SF rc=0 POD5 SF rc=0 |
@@ -221,6 +223,8 @@ Binary: `build/ontzip` sha256 `79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85
 | signal_sf_recover_pod5 | ok | recover POD5 SF rc=0 roundtrip=True |
 | signal_sf_multiblock_stdin_recover | ok | multi-block ONTR SF (160232 B): stdin dec rc=0 recover rc=0 roundtrip=True |
 | auto_tiny_fastq | info | enc --codec auto tiny FASTQ (85 B) -> ok, magic=b'@rea' |
+| version_command | ok | version/--version/-V rc=0/0/0 text=True/True/True help_lists_version=True |
+| libontzip_error_paths | ok | 11/11 libontzip checks pass |
 
 ## Serious findings
 

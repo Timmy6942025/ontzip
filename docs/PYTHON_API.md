@@ -304,10 +304,13 @@ cleanly when `build/libontzip.dylib`/`.so` is absent). Discovery now runs
 
 ```sh
 python3 python/tests/test_libontzip_ctypes.py -v
-``` Against the final v1.0.0 build (Wave 9 H2g on `c420996`: `build/ontzip`
-11,466,707 B sha256 `79bc926c…`), all 16 tests pass in ~0.6 s (first run on the
-earlier Wave 8 H2f build `fd59bc10…`, re-run on the final build). Re-run on the
-v1.0.1 candidate (`build/ontzip` 11,466,707 B sha256 `f8f79678…`, package
-version `1.0.1`): 16/16 pass. The package `__version__` and `pyproject.toml`
-version were bumped from `0.1.0` to `1.0.1`; the Python API surface is
-unchanged.
+```
+Against the final v1.0.0 build (Wave 9 H2g on `c420996`: `build/ontzip`
+11,466,707 B sha256 `79bc926c…`), all 16 subprocess tests pass in ~0.6 s
+(first run on the earlier Wave 8 H2f build `fd59bc10…`, re-run on the final
+build). On the final v1.0.1 candidate (`Wave 10 H2h`, `build/ontzip`
+11,533,043 B sha256 `bf2b6537…`, package version `1.0.1`, `build/libontzip.dylib`
+built by `make lib`), discovery runs **29/29** tests (16 subprocess + 13
+ctypes) in ~1.6 s; without the library built it runs 16 and skips the 13
+ctypes tests. The package `__version__` and `pyproject.toml` version were
+bumped from `0.1.0` to `1.0.1`; the Python API surface is unchanged.

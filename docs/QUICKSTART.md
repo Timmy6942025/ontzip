@@ -1,30 +1,23 @@
 # ONTZ quickstart
 
-This walkthrough was run end-to-end on the **final v1.0.0 release build** (Wave 9 H2g on
-`c420996`) on 2026-12-31: `build/ontzip` **11,466,707 B**, SHA-256
-`79bc926c96013c6b2b798130f5afe29ff93797ea23d333d85fe9f49b2db628bd` (Apple M4 Pro, macOS
+This walkthrough was run end-to-end on the **final v1.0.1 candidate build** (Wave 10 H2h on
+`5b95cba` = Wave 10D on Wave 10C on Wave 10A/10B, 2027-01-01): `build/ontzip` **11,533,043 B**,
+SHA-256 `bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432` (Apple M4 Pro, macOS
 arm64, Blood v0.0.28). Every command below was executed on that binary and every size and
-SHA-256 value matched the captured outputs (which were first captured on the earlier Wave 8
-H2f build `fd59bc10…`; the conformance matrix confirmed all 128 H2f entries byte-identical on
-the final build). Paths use `/tmp/ontz-qs` for scratch containers.
+SHA-256 value matched the captured outputs (first captured on the Wave 8 H2f build `fd59bc10…`
+and re-verified on the v1.0.0 build `79bc926c…`; the Wave 10 H2h conformance matrix confirmed
+all 129 H2g entries byte-identical on the final build). Paths use `/tmp/ontz-qs` for scratch
+containers.
 
 The same build is also cross-compiled to a static x86-64 Linux binary:
-`build/ontzip-linux` **11,817,248 B**, SHA-256
-`4d8476169bf0a17b7b11dfb24a36a3a256cd5718616d29b6e386a053ce890c52` (`make linux`), runtime
-verified on GitHub Actions run 53027258651. Sizes and SHA-256 values are deterministic;
+`build/ontzip-linux` **11,903,328 B**, SHA-256
+`2cfa8746e8858281612ab9f2d1721d51bcc296fa72a61220b77bbe35fdc1e9ef` (`make linux`), runtime
+verified on GitHub Actions run 53068715636. Sizes and SHA-256 values are deterministic;
 timings (`elapsed_ms`, MB/s) vary with host load and are shown as captured.
 
-**Post-1.0.0 (v1.0.1 candidate, Wave 10B):** the current tree adds `version`/`--version`/`-V`
-and bumps `package.blood` and the Python package to `1.0.1`, so the binary hashes changed:
-`build/ontzip` **11,466,707 B**, SHA-256
-`f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335`; `build/ontzip-linux`
-**11,819,744 B**, SHA-256
-`7bc7bd37e8f5751593f89429ae5d446aef4898408e54fbd006de50cc7e44c307`. The v1.0.1 candidate is
-gates-verified (`blood check` ok, `blood lint` 0 findings, `blood test` 301/301, `selftest`
-34/34, legacy conformance 50/50, Python 16/16, `make linux` ok) but the full conformance
-matrix, red-team suites, and x86-64 Linux runtime verification have not been re-run on it
-yet; the walkthrough outputs below were captured on the v1.0.0 build `79bc926c…` and codec
-behavior is unchanged.
+The v1.0.0 release binaries remain `79bc926c…` / `4d847616…`; the v1.0.1 tag and GitHub release
+have not been created yet (candidate pending tag/release; see
+[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md)).
 
 ## 1. Build and identify the binary
 
@@ -38,7 +31,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cd ontzip
 blood build -o build/ontzip
 shasum -a 256 build/ontzip
-# f8f79678e46d5e24fc2bcb70fb17e107a88445e0b825a67ab14af32f55c6f335  build/ontzip  (v1.0.1 candidate; v1.0.0 was 79bc926c…)
+# bf2b6537f9116c0985a4b9da35fd5ff8ff1132f2b1c5e15314f2e4a9f7f3a432  build/ontzip  (v1.0.1 candidate; v1.0.0 was 79bc926c…)
 ./build/ontzip --version
 # ontzip 1.0.1
 # container: ontz-v1 (version 1)
@@ -75,7 +68,8 @@ with:
 ./build/ontzip selftest      # selftest: 34/34 passed
 ```
 
-See the version-reporting note and post-release update in
+See the v1.0.1 candidate changes and verification in
+[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md) and the version-reporting note in
 [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md).
 
 ## 2. Corpora
@@ -243,7 +237,7 @@ apply to PQTZ output.
 
 ```sh
 ./build/ontzip enc --codec auto corpora/wave2/happy_200k.pqt0 /tmp/ontz-qs/happy.pqtz --json
-# format pqt0, codec table, raw 46,308,634 B, blocks 11, ratio 17.283x
+# (JSON summary: format pqt0, codec table, raw 46,308,634 B, comp 2,679,418 B, blocks 11, ratio 17.283x)
 shasum -a 256 /tmp/ontz-qs/happy.pqtz
 # da11898d618113cfe8c84a1086e4998de991e5bf43e2df196c52a13fd1061405
 
@@ -259,8 +253,7 @@ Create a manifest (tab-separated: source path, mode, ref, codec hint, member pat
 printf 'corpora/wave4/corpus/hg001_calls.bed\tbest\t\t\tbed/hg001_calls.bed\ncorpora/wave4/corpus/hg002_benchmark_v4.2.1.bed\tbest\t\t\tbed/hg002_benchmark_v4.2.1.bed\ncorpora/wave4/corpus/example3.blow5\tbest\t\t\tslow5/example3.blow5\n' > /tmp/ontz-qs/demo.tsv
 
 ./build/ontzip corpus create /tmp/ontz-qs/demo.tsv /tmp/ontz-qs/demo.ontc --threads 4
-# members=3 refs=0 chunks=176 blocks=1 unique=1,873,318 blocks_comp=1,873,318
-# meta_raw=1421 meta_comp=760
+# corpus create: /tmp/ontz-qs/demo.ontc size=1874174 members=3 refs=0 chunks=176 blocks=1 unique=1873318 dup_saved=0 chunk_refs=176 blocks_raw=1873318 blocks_comp=1873318 meta_raw=1421 meta_comp=760
 shasum -a 256 /tmp/ontz-qs/demo.ontc
 # 363a129e5586d9156964f48010898cce4ea2383cfc286ca6eda318528efdd4c0
 
@@ -414,7 +407,7 @@ meta = ontzip.info("reads.fastq.ontz")       # ontzip.info.v1 dict
 `ONTZIP_BIN`, then `ontzip` on `PATH`, then `build/ontzip`. Run the package tests with:
 
 ```sh
-python3 -m unittest discover -s python/tests -v   # 16 tests, ~0.5 s with build/ontzip
+python3 -m unittest discover -s python/tests -v   # 29 tests (16 API + 13 ctypes), ~1.6 s with build/ontzip + build/libontzip.dylib
 ```
 
 Full reference, exit codes, streaming/memory behaviour, and limitations:
