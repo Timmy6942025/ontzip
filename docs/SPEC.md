@@ -1690,9 +1690,14 @@ header/ref (block flag `PFLAG_GLOBAL = 8`, `nblocks` in the header reserved u16 
 `u32 glen` + global section); the global section is `u32 5` + five streams `[total, clen,
 method, bytes, lens[nblocks]]` + plan `[n_plan, raw_len, clen, method, bytes]`
 (`AUX_GLOBAL_METHOD = 5`). The ONTZ outer container keeps codec ID 7, 40-byte block headers,
-and the `OIDX` footer. Default BAM block size is 32 MiB (`DEFAULT_BAM_BLOCK = 33_554_432`,
-mapped from the generic 8 MiB default by `effective_block_size`). Root CLI (32 MiB blocks, 4
-threads) tumor encode produced **93,540,363 B** (12 blocks, 3.3334 b/base; Wave 5B: 175.6 s /
+and the `OIDX` footer. BAMZ v6 (`--codec bam2`) default block size is 6 MiB since Wave 14B
+(`DEFAULT_BAM2_BLOCK = 6_291_456` in `src/bam/v2.blood`; `effective_block_size(requested,
+explicit)` honors an explicit `--block-size` verbatim and returns the 6 MiB default only for the
+generic unset 8 MiB request; `--profile max`/`archive` explicitly select 32 MiB). BAMZ v1
+(`--codec bam`) keeps the 32 MiB default (`DEFAULT_BAM_BLOCK = 33_554_432`, mapped from the
+generic 8 MiB default by `bam.stream.effective_block_size`). The historical 32 MiB BAMZ v6
+containers remain readable and `--block-size 32M` reproduces their bytes. Historical Root CLI
+(32 MiB blocks, 4 threads) tumor encode produced **93,540,363 B** (12 blocks, 3.3334 b/base; Wave 5B: 175.6 s /
 2.176 MB/s encode under load ~19, 190.4 s / 2.007 MB/s under load 46–65; 433.6 s / 0.881 MB/s
 decode under load ~19, 1,273.3 s user CPU, 6.355 T instructions, 4.084 T cycles; quiet rebase
 build `6a2cf23` load ~2–5: 138.3 s / 2.762 MB/s encode, 354.3 s / 1.078 MB/s decode; decoded raw

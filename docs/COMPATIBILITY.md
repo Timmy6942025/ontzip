@@ -274,7 +274,12 @@ covered by its codec test suite).
   fixed the v5 AUX delta self-append use-after-free and the missing dedup plan in the
   primary-block decode loop; the fix is decoder-only (encoder bytes unchanged). v5
   multi-block fixtures `tests/fixtures/bam2/legacy_v5_{gdedup,auxdup}.ontz` are covered by
-  `tests/platform_v2_tests.blood`.
+  `tests/platform_v2_tests.blood`. Wave 14B changes only the BAMZ v6 writer default block size
+  (6 MiB, `DEFAULT_BAM2_BLOCK = 6_291_456`; explicit `--block-size` is honored verbatim and
+  `--profile max`/`archive` select 32 MiB) and the SME batch decode worker count; no payload
+  version, B4 framing, model, or decoder acceptance rule changes. Old readers decode new 6 MiB
+  containers and new readers decode old 32 MiB containers byte-exactly (see the Wave 14B
+  section below).
 - **POD5 native** files use container codec ID 1 (`SIGNAL`) with `P5MD`/`P5SG`/`P5FB` payloads;
   codec ID 4 is the logical POD5 codec/CLI alias and is registered in the registry, but the
   current writer emits container codec 1. `info` reports `format.name=pod5`,

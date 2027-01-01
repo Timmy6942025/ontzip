@@ -281,7 +281,7 @@ plans. `archive` = `max` codec + post-encode verification + sidecar record index
 | `fast` | SIGNAL SFSH speed, 2 MiB | FQZ1 8 MiB | BAMZ v1 32 MiB | VCF4 8 MiB (effective 32 MiB) | POD5 SDW1 8 MiB | AUTO 8 MiB |
 | `balanced` | SIGNAL SCM3 8 MiB | FQZ4 v2 32 MiB | BAMZ v1 16 MiB | VCF4 32 MiB | POD5 SCM3 8 MiB | AUTO 16 MiB |
 | `max` | SIGNAL SCM2 64 MiB | FQZ4 v2 64 MiB | BAMZ v6 (`bam2`) 32 MiB | VCF4 64 MiB | POD5 SCM3 64 MiB | AUTO 32 MiB |
-| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v4 (`bam2`) 32 MiB + verify + index | VCF4 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
+| `archive` | SIGNAL SCM2 64 MiB + verify + index | FQZ4 v2 64 MiB + verify + index | BAMZ v6 (`bam2`) 32 MiB + verify + index | VCF4 64 MiB + verify + index | POD5 SCM3 64 MiB + verify + index | AUTO 32 MiB + verify + index |
 
 BED is handled by `resolve` (fast 8 MiB → effective 32 MiB, balanced 32 MiB, max/archive
 64 MiB) but is not one of the 24 matrix rows. CRAM is explicit-only (`--codec cram --ref`);
@@ -2128,6 +2128,9 @@ experiments (SME SMOPA, transposed output, load variants) are in `docs/BENCHMARK
   current; refreshed for `79bc926c...`); `make linux` ok. Final-build tumor recheck:
   314.19 s / 614.96 s user / 3.76 s sys / 679,936,000 B RSS / 4.961 T instructions / 1.985 T cycles / 1.2160 MB/s raw BAM (SHA `a1258890...`; load 2.45 -> 4.25; 1.116x vs back-to-back baseline 350.61 s). Full conformance matrix and red-team suites were re-run fresh in Wave 9 H2g on main `c420996` (68 experiments / 129 entries, 0 failures,
 1,909/1,909 edge cases, 66/66 extra checks; red-team 0 serious; `docs/REDTEAM_WAVE4.md` §13.11).
+Note (Wave 14B): the worker policy described above is superseded by
+`nw = clamp(ceil(nblocks / 16), 2, nt)` (`docs/PLATFORM.md` §36; `docs/EXPERIMENTS.md`
+Wave 14B); the Wave 9B numbers above remain the historical 32 MiB two-worker results.
 
 ## Wave 9 H2g — final verification on main `c420996` (2026-12-31)
 

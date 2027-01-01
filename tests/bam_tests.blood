@@ -861,7 +861,7 @@ test "bamz v6 default block size and explicit override" {
         let fh1 = ontzip.container.FileHeader.decode(e1.view_of()[0..16]) ?? { assert false; return }
         assert fh1.codec == ontzip.codec.CODEC_BAM2 && fh1.block_size == 6_291_456
         let out_def = std.path.join(td.path(), "def.bam")
-        assert ontzip.io.run(["dec", "--threads", "4", def1.clone(), out_def.clone()]) == 0
+        assert ontzip.io.run(["dec", "--ref", ref_path.clone(), "--threads", "4", def1.clone(), out_def.clone()]) == 0
         let ddef = read_bytes(out_def)
         assert std.bytes.eq(ddef, raw)
         // explicit 8 MiB request is honored, not mapped to 32 MiB or the 6 MiB default
@@ -872,7 +872,7 @@ test "bamz v6 default block size and explicit override" {
         assert fh8.codec == ontzip.codec.CODEC_BAM2 && fh8.block_size == 8_388_608
         assert !std.bytes.eq(e8, e1)
         let out8 = std.path.join(td.path(), "ex8.bam")
-        assert ontzip.io.run(["dec", "--threads", "4", ex8.clone(), out8.clone()]) == 0
+        assert ontzip.io.run(["dec", "--ref", ref_path.clone(), "--threads", "4", ex8.clone(), out8.clone()]) == 0
         let d8 = read_bytes(out8)
         assert std.bytes.eq(d8, raw)
         // explicit small block size still produces a multi-block container that round-trips
@@ -885,9 +885,15 @@ test "bamz v6 default block size and explicit override" {
         assert doc.blocks.len() > 1
         assert doc.blocks[0].payload_version == 6
         let out1k = std.path.join(td.path(), "ex1k.bam")
-        assert ontzip.io.run(["dec", "--threads", "4", ex1k.clone(), out1k.clone()]) == 0
+        assert ontzip.io.run(["dec", "--ref", ref_path.clone(), "--threads", "4", ex1k.clone(), out1k.clone()]) == 0
         let d1k = read_bytes(out1k)
         assert std.bytes.eq(d1k, raw)
+        // --profile max selects 32 MiB explicitly and stays on BAMZ v6
+        let prof = std.path.join(td.path(), "prof.ontz")
+        assert ontzip.io.run(["enc", "--profile", "max", "--ref", ref_path.clone(), "--threads", "2", raw_path.clone(), prof.clone()]) == 0
+        let ep = read_bytes(prof)
+        let fhp = ontzip.container.FileHeader.decode(ep.view_of()[0..16]) ?? { assert false; return }
+        assert fhp.codec == ontzip.codec.CODEC_BAM2 && fhp.block_size == 33_554_432
     }
 }
 

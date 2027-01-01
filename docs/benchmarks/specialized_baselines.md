@@ -1,5 +1,7 @@
 # Specialized domain competitor baselines — Wave 9C refresh (2026-12-31)
 
+> **Wave 14B note (BAMZ v6 6 MiB default).** BAMZ v6 (`bam2`) now defaults to 6 MiB blocks on build `f770d6fe…`; the BAMZ v6 sizes quoted in this Wave 9C snapshot (91,470,017 / 41,563,780 / 30,126,526 B) are the historical 32 MiB effective default and are reproduced with `--block-size 32M`. Wave 14B default sizes are 91,593,234 / 41,653,647 / 30,208,111 B (no-ref 100,962,058 / 46,273,359 / 32,795,805 B); decoded SHA-256 values unchanged.
+
 > **Current snapshot (Wave 9C, 2026-12-31, Blood v0.0.28).** Same-file lossless competitor
 > measurements were taken in Wave 9C on the Wave 8 H2f build `build/ontzip` **11,416,851 B**
 > sha256 `fd59bc10c94a525dec5eeaaa291aaa54a49bce8cc8bf351cdabd0930ead345fc` (base main

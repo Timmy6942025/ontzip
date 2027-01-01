@@ -3654,6 +3654,10 @@ pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.task
     }
     if cfg.block_size_set {
         opts.block_size = cfg.block_size
+    } else if cfg.codec == ontzip.codec.CODEC_BAM2 {
+        opts.block_size = 0
+    } else if cfg.profile == ontzip.platform.profiles.PROFILE_NONE {
+        opts.block_size = cfg.block_size
     } else {
         opts.block_size = 0
     }

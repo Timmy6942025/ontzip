@@ -340,10 +340,17 @@ recomputes MM strings from SEQ, defers kind-2 tokens until container decode
 `bamz2_block_primaries` + `prim_buf`. v5 MM payloads stay decode-only.
 `decode_block_public` decodes block 0 only; multi-block containers decode via
 `decode_block_with_global`/`decode_container_raw` (block 0 global AUX + cross-block dedup; blocks
-> 0 decode standalone by reading block 0 plus any primary blocks they reference). Default BAM
-block size is 32 MiB (`DEFAULT_BAM_BLOCK =
-33_554_432`, mapped from the generic 8 MiB default by `effective_block_size`). Root CLI 32 MiB
-blocks (4T): v6 tumor **91,470,017 B** (12 blocks, 3.2596 b/base, -0.9965% vs same-build v5 92,390,658 B; normal 41,563,780 B, demo 30,126,526 B); v5 historical **92,389,944 B** (12 blocks, 3.2924 b/base, -16.17% vs CRAM v3.1,
+> 0 decode standalone by reading block 0 plus any primary blocks they reference). BAMZ v6
+(`--codec bam2`) default block size is 6 MiB since Wave 14B (`DEFAULT_BAM2_BLOCK = 6_291_456` in
+`src/bam/v2.blood`; `effective_block_size(requested, explicit)` honors an explicit `--block-size`
+verbatim and maps only the generic unset 8 MiB request to the 6 MiB default; `--profile
+max`/`archive` explicitly select 32 MiB). BAMZ v1 (`--codec bam`) keeps the 32 MiB default
+(`DEFAULT_BAM_BLOCK = 33_554_432`, mapped from the generic 8 MiB default by
+`bam.stream.effective_block_size`). ONTC BAM2 members follow the 6 MiB default unless
+`--codec-block-size` is given. The SME batch decoder uses
+`nw = clamp(ceil(nblocks / 16), 2, nt)` batch workers so every worker's 16-lane SMOPA pass is
+full (at least two workers). The historical 32 MiB containers remain readable and
+`--block-size 32M` reproduces their bytes. Historical Root CLI (32 MiB blocks, 4T): v6 tumor **91,470,017 B** (12 blocks, 3.2596 b/base, -0.9965% vs same-build v5 92,390,658 B; normal 41,563,780 B, demo 30,126,526 B); v5 historical **92,389,944 B** (12 blocks, 3.2924 b/base, -16.17% vs CRAM v3.1,
 -1.23% vs v4 93,540,363 B, -2.76% vs BAMZ v3; normal 41,968,121 B, demo 30,354,204 B); v4 historical
 numbers: tumor 93,540,363 B (12 blocks, 3.3334 b/base, -15.13% vs CRAM v3.1, -1.55% vs
 BAMZ v3; Wave 2E enc 1,335 s / dec 1,023 s under load 25–35; Wave 5B enc 175.6 s / 2.176 MB/s
