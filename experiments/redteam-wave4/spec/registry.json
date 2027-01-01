@@ -426,7 +426,7 @@
       "probe": [
         "index"
       ],
-      "notes": "sidecar ONTZI index / random access (.oidx v1/v2)"
+      "notes": "sidecar ONTZI index / random access (.oidx v3 container SHA-256 binding; v1/v2 readable with size/block-size/block-count validation)"
     },
     {
       "name": "recover",
@@ -459,7 +459,7 @@
         "index",
         "build"
       ],
-      "notes": ".oidx v2 full/coarse/none with region summaries and read-id table"
+      "notes": ".oidx v3 full/coarse/none with region summaries, read-id table, and container SHA-256 binding"
     },
     {
       "name": "get_region",

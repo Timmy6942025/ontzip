@@ -97,6 +97,74 @@ byte-identical before and after.
   `ontzip: codec error: CodecError.BadMagic`) on all three backends.
 - **Disk:** workspace `du -sh` 6.0 GB (limit 23 GB); scratch corpora hardlinks removed.
 
+## [Unreleased] — post-v1.0.1 fixes (Wave 11A, 2027-01-01)
+
+Wave 11A fixes the four pre-existing observations disclosed by Wave 10 H2h
+(`docs/REDTEAM_WAVE4.md` §13.12) on top of the v1.0.1 candidate. Container and codec output
+bytes are unchanged for valid inputs; the fixes reject malformed inputs earlier and bind
+sidecars to their container. `build/ontzip` **11,549,683 B** sha256
+`86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524`.
+
+### Fixed
+
+- **ONTC `corpus range` BGZF recipe validation:** `src/corpus/extract.blood` adds
+  `validate_bgzf_recipe_meta` (recipe bounds, `comp_id` in `{0,1,2}`, sum `raw_len` ==
+  `logical_size`, sum `comp_len + 26` == `raw_size`) and calls it from both the ONTZ+BGZF
+  range path (`extract_range`) and the recipe reconstructor (`extract_range_ontz_bgzf`), and
+  adds `verify_exc_payload` to inflate `COMP_EXC` payloads and verify them against the raw
+  block in both range loops; `bgzf_process_block` also rejects unknown `comp_id` values so
+  `corpus verify`/`extract` and `corpus range` agree. Crafted recipes that previously made
+  `corpus range` exit 0 with empty/wrong bytes (e.g. `n_blocks=0` or `comp_len` reduced by 8)
+  now fail cleanly with exit 1 (`bgzf recipe content size mismatch` / `bgzf recipe output size
+  mismatch` / `bad bgzf recipe block`), matching `verify`/`extract`. Valid archives are
+  unchanged (`corpus range` still rc 0 byte-exact).
+- **`.oidx` sidecar container binding:** `src/platform/index.blood` bumps the sidecar format
+  to v3 (`INDEX_VERSION=3`, 128 B header, 32-byte container SHA-256 at offset 96;
+  `RecordIndex.container_sha256`) and adds `validate_record_index` /
+  `validate_sidecar_file`: container size and block size must match (plus block count for
+  block-indexed formats), and v3 sidecars additionally verify the container SHA-256.
+  `Reader.open_with_index` validates an existing sidecar before attaching FQZ5 checkpoints;
+  `get-record`/`get-read`/`get-region`, `bench-random`, and `index build` callers validate
+  the loaded sidecar. Legacy v1/v2 sidecars remain readable and are validated against the
+  same container size/block size/block count rule. A sidecar built for another container
+  (or with a tampered SHA-256 even after resealing CRCs) is rejected cleanly (exit 1,
+  `sidecar container size mismatch` / `sidecar container sha256 mismatch`) instead of
+  returning wrong record bytes; a missing sidecar path is still ignored by `--index` as
+  before.
+- **VCF gzip/BGZF prefix larger than `--block-size`:** `src/vcf/stream.blood` `VcfIn.next_block`
+  now calls `fill_raw(bs + 1)` whenever the raw buffer is empty or mode is still undetected
+  (`mode == 0`), so a gzip/BGZF prefix larger than the block size still triggers mode
+  detection instead of storing compressed bytes as `VCFR`. On a 67,151 B gzip VCF (378,629 B
+  raw, 10,000 records) with `enc --codec vcf --block-size 16384`: 39,925 B container (9.484x,
+  24 blocks), `dec` byte-exact to raw VCF, `verify` 24/24; `corpus create
+  --codec-block-size 16384` on the BGZF variant now verifies OK and `corpus range` returns
+  rc 0.
+- **`--help` `--threads N` on Wave 10D commands:** `src/io.blood` `print_usage` now lists
+  `[--threads N]` on `index build`, `get-block`, `get-range`, `get-record`, `get-read`,
+  `get-region`, and `bam2sam` (flags were already accepted and documented in `docs/USAGE.md`).
+
+### Added
+
+- **Tests:** `tests/platform_tests.blood` "cli version command and flags" asserts `--threads N`
+  on all 7 help lines; `tests/vcf_tests.blood` adds "vcf gzip prefix larger than block size
+  roundtrip" (gzip VCF > 16 KiB, `enc --codec vcf --block-size 16384`, `dec` == raw, `verify`,
+  `corpus create` ontz+recipe, `corpus verify`, `corpus extract` == gz);
+  `tests/platform_v2_tests.blood` adds "platform v2 sidecar container binding" (cross-container
+  `get-record`/`get-region` rejected, own sidecar works, tampered SHA resealed CRC rejected,
+  legacy v2 sidecar accepted on its own container and rejected on another) and updates sidecar
+  version expectations from 2 to 3; `tests/corpus_tests.blood` extends the ONTC BGZF range test
+  with `n_blocks=0` and reduced `comp_len` crafted recipes (range/extract clean fail).
+- **Red-team probes:** `experiments/redteam-wave4/tools/platform_test.py` adds
+  `recipe_nblocks0` / `recipe_b0_complen_minus8` mutations to `ontc_stream_range` and
+  cross-container sidecar cases (`sidecar_other_record`, `sidecar_other_region`,
+  `sidecar_bind=2`) plus `side_sha_flip_resealed` / `side_legacy_v2` to `bamz_random_access`;
+  `experiments/redteam-wave4/tools/audit_probe.py` adds `help_threads_flags` (7/7 commands)
+  and `vcf_gzip_prefix_block_size` (67,151 B gz -> 39,925 B, `dec` matches raw).
+- **Docs:** `docs/REDTEAM_WAVE4.md` §13.13, `docs/PLATFORM.md` (v3 sidecar format/binding and
+  Wave 11A notes), `docs/USAGE.md`, `docs/SPEC.md`, `docs/EXPERIMENTS.md` (Wave 11A entry), and
+  `experiments/redteam-wave4/spec/registry.json` sidecar notes. `docs/RELEASE_NOTES_v1.0.1.md`
+  is intentionally unchanged.
+
 ## [Unreleased] — v1.0.1 candidate (2027-01-01)
 
 Post-1.0.0 changes on top of the v1.0.0 tag (`4b3cb84`); the tag and its release artifacts

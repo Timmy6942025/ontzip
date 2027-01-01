@@ -161,6 +161,60 @@ fn emit(to_stdout: bool, out_fd: std.os.Fd, data: [u8]) -> () needs { std.sys.Fs
     }
 }
 
+fn validate_bgzf_recipe_meta(m: ontzip.corpus.archive.Member) -> () fails { ontzip.corpus.archive.CorpusError } {
+    let rv = m.recipe.view_of()
+    if rv.len() < 6 {
+        fail .Invalid { reason: "short bgzf recipe" }
+    }
+    let tlen = ontzip.corpus.util.rd_u16(rv, 0).to_u64()
+    if tlen != 16 || rv.len() < 2 + tlen + 4 {
+        fail .Invalid { reason: "bad bgzf template" }
+    }
+    let n_blocks = ontzip.corpus.util.rd_u32(rv, 2 + tlen).to_u64()
+    let pos: u64 = 2 + tlen + 4
+    let total_raw: u64 = 0
+    let total_out: u64 = 0
+    for _ in 0..n_blocks {
+        if pos + 12 > rv.len() {
+            fail .Invalid { reason: "bgzf recipe truncated" }
+        }
+        let raw_len = ontzip.corpus.util.rd_u32(rv, pos).to_u64()
+        let comp_len = ontzip.corpus.util.rd_u32(rv, pos + 4).to_u64()
+        let comp_id = rv[pos + 8]
+        if raw_len > 65536 || comp_len > 65510 {
+            fail .Invalid { reason: "bad bgzf recipe block" }
+        }
+        if comp_id != ontzip.corpus.recipe.COMP_ZLIB && comp_id != ontzip.corpus.recipe.COMP_LD && comp_id != ontzip.corpus.recipe.COMP_EXC {
+            fail .Invalid { reason: "bad bgzf recipe block" }
+        }
+        pos += 12
+        if comp_id == ontzip.corpus.recipe.COMP_EXC {
+            pos += comp_len
+            if pos > rv.len() {
+                fail .Invalid { reason: "bgzf exception truncated" }
+            }
+        }
+        total_raw += raw_len
+        total_out += comp_len + 26
+    }
+    if total_raw != m.logical_size {
+        fail .Invalid { reason: "bgzf recipe content size mismatch: ${m.path}" }
+    }
+    if total_out != m.raw_size {
+        fail .Invalid { reason: "bgzf recipe output size mismatch: ${m.path}" }
+    }
+}
+
+fn verify_exc_payload(payload: [u8], raw: [u8], mut tmp: Vec<u8>) -> () needs { ontzip.corpus.ffi.CorpusC } fails { ontzip.corpus.archive.CorpusError } {
+    if raw.len() > tmp.len() {
+        fail .Invalid { reason: "bad bgzf recipe block" }
+    }
+    let n = ontzip.corpus.ffi.inflate_raw(payload, mut tmp)
+    if n < 0 || n.to_u64() != raw.len() || !std.bytes.eq(tmp.view_of()[0..raw.len()], raw) {
+        fail .Invalid { reason: "bgzf exception payload mismatch" }
+    }
+}
+
 // ---------- gzip recipe reconstructor (streaming) ----------
 
 pub struct GzipRecon {
@@ -356,6 +410,9 @@ fn bgzf_process_block(mut g: BgzfRecon, out_fd: std.os.Fd) -> () needs { std.sys
     let comp_id = rv[g.pos + 8]
     let level = rv[g.pos + 9]
     if raw_len > 65536 || comp_len > 65510 {
+        fail .Invalid { reason: "bad bgzf recipe block" }
+    }
+    if comp_id != ontzip.corpus.recipe.COMP_ZLIB && comp_id != ontzip.corpus.recipe.COMP_LD && comp_id != ontzip.corpus.recipe.COMP_EXC {
         fail .Invalid { reason: "bad bgzf recipe block" }
     }
     g.pos += 12
@@ -1090,6 +1147,7 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
     if (!is_text_codec && !is_bam_codec) || (is_text_codec && m.ref_name.len() > 0) {
         fail .Unsupported { reason: "range extraction not supported for ONTZ members" }
     }
+    validate_bgzf_recipe_meta(m)?
     let rv = m.recipe.view_of()
     if rv.len() < 6 {
         fail .Invalid { reason: "short bgzf recipe" }
@@ -1295,6 +1353,7 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
                 fail .Invalid { reason: "bgzf exception truncated" }
             }
             let payload = rv[exc_off..exc_off + comp_len]
+            verify_exc_payload(payload, rawv, mut cbuf)?
             ontzip.corpus.recipe.build_bgzf_block(template.view_of(), payload, rawv, mut block_out)
         } else {
             let n = ontzip.corpus.recipe.compress_block(comp_id, level, rawv, mut cbuf)
@@ -1447,6 +1506,7 @@ pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, o
     if m.outer_recipe != ontzip.corpus.recipe.RECIPE_BGZF {
         fail .Unsupported { reason: "range extraction not supported for this recipe" }
     }
+    validate_bgzf_recipe_meta(m)?
     let rv = m.recipe.view_of()
     if rv.len() < 6 {
         fail .Invalid { reason: "short bgzf recipe" }
@@ -1520,6 +1580,7 @@ pub fn extract_range(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, o
         }
         if comp_id == ontzip.corpus.recipe.COMP_EXC {
             let payload = rv[exc_off..exc_off + comp_len]
+            verify_exc_payload(payload, rawbuf.view_of(), mut cbuf)?
             ontzip.corpus.recipe.build_bgzf_block(template.view_of(), payload, rawbuf.view_of(), mut block_out)
         } else {
             let n = ontzip.corpus.recipe.compress_block(comp_id, level, rawbuf.view_of(), mut cbuf)

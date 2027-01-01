@@ -1459,3 +1459,86 @@ tests), `make linux` ok.
   - `--help` in `src/io.blood` omits `--threads N` on the Wave 10D commands (`index build`,
     `get-block`, `get-range`, `get-record`, `get-read`, `get-region`, `bam2sam`); the flags are
     accepted and documented in `docs/USAGE.md`.
+
+### 13.13 Wave 11A fixes for the four Wave 10 H2h observations (`3ecd996`, `86315f12…`, 2027-01-01)
+
+Base `origin/main` `3ecd996` (Wave 10 H2h final verification; on Wave 10A libontzip C ABI,
+Wave 10B `version`/v1.0.1 bump, Wave 10C ONTC parallel block compression + streaming VCF/BED
+range decode + verify cache/lanes, Wave 10D BAMZ multi-block standalone decode/random access;
+Blood v0.0.28). Final binaries: `build/ontzip` **11,549,683 B** sha256
+`86315f1268ad8a4cce855f4ceef63480299fade1ef091decf5cf83ea9a9fe524`; `build/ontzip-linux`
+**11,921,184 B** static x86-64 ELF sha256
+`3d22eaacb901bcd40ffa44335794914f64b95b7794f713b5c84c701b65231377`; `blood check` ok,
+`blood lint` 0 findings (1 pre-existing `swappable_str_params` advice), `blood test --timeout
+120` **306/306**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current;
+refreshed for `86315f12…`), `make lib`/`make lib-test` ok (15 exported symbols, 13 ctypes
+tests; `build/libontzip.dylib` 10,169,756 B `8f0f8df3…`, `build/libontzip.a` 14,876,048 B
+`4affc7da…`), Python 29/29, `make linux` ok.
+
+- **What changed in Wave 11A (code).** Fixes the four pre-existing observations disclosed in
+  §13.12 without changing container/codec output bytes for valid inputs:
+  - `src/corpus/extract.blood`: `validate_bgzf_recipe_meta` (recipe bounds, `comp_id` in
+    `{0,1,2}`, sum `raw_len` == `logical_size`, sum `comp_len + 26` == `raw_size`) in the
+    `extract_range` CODEC_CHUNKS BGZF branch and `extract_range_ontz_bgzf`;
+    `verify_exc_payload` inflates `COMP_EXC` payloads against the raw block in both range
+    loops; `bgzf_process_block` rejects unknown `comp_id` values so `corpus verify`/`extract`
+    and `corpus range` agree. Crafted `n_blocks=0` / reduced-`comp_len` / invalid-`comp_id`
+    recipes now exit 1 instead of rc 0 with empty/wrong bytes.
+  - `src/platform/index.blood` (+ `cli.blood`, `api.blood`, `lib/capi.blood`): sidecar v3
+    (`INDEX_VERSION=3`, 128 B header = v2 96 B + 32-byte container SHA-256 at offset 96,
+    `RecordIndex.container_sha256`); `validate_record_index` / `validate_sidecar_file` check
+    container size, block size, block count (block-indexed formats; FQZ9/FAST5/SLOW5 skip),
+    and v3 SHA-256. `Reader.open_with_index` validates before FQZ5 checkpoints;
+    `get-record`/`get-read`/`get-region`, `bench-random`, `index build` validate. Legacy v1/v2
+    sidecars remain readable with size/block-size/block-count validation; cross-container
+    `get-record`/`get-region` now exit 1 (`sidecar container size mismatch`), tampered SHA
+    with resealed CRC fails `sidecar container sha256 mismatch`.
+  - `src/vcf/stream.blood`: `VcfIn.next_block` calls `fill_raw(bs + 1)` when the raw buffer is
+    empty or mode is still 0, so gzip/BGZF prefixes larger than `--block-size` still trigger
+    mode detection (67,151 B gzip VCF at `--block-size 16384`: 39,925 B, 9.484x, 24 blocks,
+    `dec` == raw VCF; BGZF variant `corpus create --codec-block-size 16384` verifies and
+    ranges).
+  - `src/io.blood`: `print_usage` adds `[--threads N]` on `index build`, `get-block`,
+    `get-range`, `get-record`, `get-read`, `get-region`, `bam2sam`.
+- **Harness gates (`experiments/redteam-wave4`):** `blood check` ok; `blood lint` 0 findings;
+  `blood test` 12/12; `blood build -o build/redteam-wave4` ok; `./build/redteam-wave4 selftest`
+  5/5 (2027-01-01T03:44:23Z).
+- **Probe updates (Wave 11A).**
+  - `ontc_stream_range` (platform): adds crafted recipe mutations `recipe_nblocks0` and
+    `recipe_b0_complen_minus8` (plus existing `recipe_b0_compid_99`, now rejected by both
+    verify and range): `blocks=7 chunks=19 ranges=20 crafted=89 clean_fail=79 accepted_valid=10`
+    (was `crafted=87 clean_fail=74 accepted_valid=13`), 0 serious. Valid ranges still 20/20
+    byte-exact; bad requests 3/3 clean fail.
+  - `bamz_random_access` (platform): adds cross-container sidecar cases
+    `sidecar_other_record` / `sidecar_other_region` (`sidecar_bind=2`), tampered-SHA
+    resealed-CRC case and legacy v2 compatibility case: `blocks=3 records=11 bad=12 sidecar=17
+    trunc=8 flips=14` (`bad_clean_fail=9 bad_accepted_valid=3 sidecar_bind=2 sidecar_clean_fail=32
+    sidecar_ok=2 trunc_clean_fail=48 flip_clean_fail=55 flip_ok=1`; was `bad=10 sidecar=15`),
+    0 serious.
+  - Sidecar version expectations in `oidx_v2`, `fqz9_v2_random_access`, `fast5_random_access`,
+    `slow5_random_access`, `blow5_random_access` updated from 2 to 3 (new writer emits v3).
+  - `version_command` unchanged; `help_threads_flags` (audit): 7/7 help lines list
+    `[--threads N]`; `vcf_gzip_prefix_block_size` (audit): `gz=67151B raw=378629B block=16384
+    dec=ok match_raw=True match_gz=False`; `libontzip_error_paths`: 11/11.
+- **Refreshed suites on `86315f12…`** (`run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` with the venv Python (numpy/pod5/h5py); gates
+  2027-01-01T03:44:23Z, suites 2027-01-01T03:25:17Z–03:42:48Z (`wave4_summary.json`
+  `generated_at` 2027-01-01T03:42:48Z), audit probe standalone 03:43:46Z; 1051.0 s;
+  `serious_total=0`): corrupt 16/16 codecs, **28,616 cases** (28,566 `clean_fail`, 50
+  `accepted_invalid` bam2, non-serious); fuzz 21/21 targets, **1,856 cases** (1,280 file: 808
+  `accepted_invalid` / 472 `clean_fail`; 576 payload `clean_fail`); stream 22/22;
+  cross_version 47/47 (21 legacy); platform **35/35**; audit **43 probes**, 42 ok / 1 info / 0
+  defects (the 1 info is the pre-existing `auto_tiny_fastq` note). Counts for the unchanged
+  suites are identical to the Wave 10 H2h run on `bf2b6537…` (§13.12).
+- **Results refreshed:** `results/wave4_summary.json` (build sha256 `86315f12…`, size
+  11,549,683), `wave4_report.md`, `stream.json`, `platform.json`, `audit.json`,
+  `audit_probe.json`, `audit_probe.log`, and `run.log` (scrubbed to `python3` command paths).
+  `corrupt.json` and `fuzz.json` are byte-identical to the H2h run (deterministic outputs;
+  `corrupt.json` was regenerated with the harness oracle binary present after the harness
+  build); `cross_version.json` manifest path scrubbed to
+  `~/ontzip/experiments/redteam-wave4/golden/manifest.json` (byte-identical after scrub).
+- **Not re-run in Wave 11A:** full conformance matrix (68 experiments / 129 entries), the
+  16-member ONTC archive create/verify/range checks, and x86-64 Linux runtime verification on
+  GitHub Actions; the Wave 10 H2h results on `bf2b6537…` / `2cfa8746…` (§13.12) remain the
+  reference for those. Legacy conformance fixtures were refreshed for `86315f12…`
+  (`docs/conformance/legacy_fixtures.{json,md}`).

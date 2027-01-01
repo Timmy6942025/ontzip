@@ -538,24 +538,22 @@ pub fn Reader.open(path: str, ref_path: str) -> Reader needs { std.sys.Fs } fail
     }
 }
 
-/// Open a reader and attach FQZ5 checkpoints from a v2 sidecar when present.
-pub fn Reader.open_with_index(path: str, ref_path: str, sidecar_path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+/// Open a reader and attach FQZ5 checkpoints from a sidecar when present. An
+/// existing sidecar must bind to this container (size/block count/block size,
+/// and SHA-256 for v3); a missing sidecar is ignored.
+pub fn Reader.open_with_index(path: str, ref_path: str, sidecar_path: str) -> Reader needs { std.sys.Fs, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let r = Reader.open(path, ref_path)?
-    if r.fqz5 && sidecar_path != "" {
-        let ck: Vec<CkptEntry> = load_checkpoint_table(sidecar_path) catch {
-            std.sys.IoError { .. } => Vec.new(),
-            ontzip.codec.CodecError.Unsupported { .. } => Vec.new(),
-            ontzip.codec.CodecError.Invalid { .. } => Vec.new(),
-            ontzip.codec.CodecError.Truncated => Vec.new(),
-            ontzip.codec.CodecError.TooLarge => Vec.new(),
-            ontzip.codec.CodecError.ChecksumMismatch => Vec.new(),
-            ontzip.codec.CodecError.BadMagic => Vec.new(),
-            ontzip.codec.CodecError.BadVersion { .. } => Vec.new(),
-            ontzip.codec.CodecError.BadHeader { .. } => Vec.new(),
-        }
-        if ck.len() > 0 {
-            r.ckpts = ck
-            r.sidecar_path = sidecar_path.clone()
+    if sidecar_path != "" {
+        let exists = std.sys.Fs.exists(sidecar_path) ?? false
+        if exists {
+            validate_sidecar_file(r, sidecar_path) catch { e => { r.close(); fail e } }
+            if r.fqz5 {
+                let ck = load_checkpoint_table(sidecar_path) catch { e => { r.close(); fail e } }
+                if ck.len() > 0 {
+                    r.ckpts = ck
+                    r.sidecar_path = sidecar_path.clone()
+                }
+            }
         }
     }
     r
@@ -1119,12 +1117,22 @@ pub fn Reader.read_range(r: Reader, offset: u64, length: u64) -> std.bytes.Bytes
 //   checkpoint blobs: zstd-compressed SMix snapshots
 //   footer 20 B: crc32c u32, total_len u64, "ONTZIEND"
 //
-// v1 sidecars (44 B header, 24 B block entries, u32 offsets) remain readable.
+// v3 layout: the v2 header is extended to 128 B with the 32-byte SHA-256 of
+//   the container file at offset 96; the block table starts at 128 B. Loaders
+//   validate container size, block count, block size, and (v3) the digest
+//   against the opened container.
+//
+// v1 sidecars (44 B header, 24 B block entries, u32 offsets) and v2 sidecars
+// (96 B header) remain readable; they are validated by container size, block
+// count, and block size only.
 
 pub const INDEX_VERSION_V1: u8 = 1
-pub const INDEX_VERSION: u8 = 2
+pub const INDEX_VERSION_V2: u8 = 2
+pub const INDEX_VERSION: u8 = 3
 pub const INDEX_HEADER_LEN_V1: u64 = 44
-pub const INDEX_HEADER_LEN: u64 = 96
+pub const INDEX_HEADER_LEN_V2: u64 = 96
+pub const INDEX_HEADER_LEN: u64 = 128
+pub const INDEX_CONTAINER_SHA_OFF: u64 = 96
 pub const INDEX_BLOCK_ENTRY_LEN_V1: u64 = 24
 pub const INDEX_BLOCK_ENTRY_LEN: u64 = 32
 pub const INDEX_FOOTER_LEN: u64 = 20
@@ -1187,6 +1195,7 @@ pub struct RecordIndex {
     pub dir_mode: u8
     pub flags: u16
     pub container_size: u64
+    pub container_sha256: [u8; 32]
     pub n_blocks: u64
     pub n_records: u64
     pub block_size: u32
@@ -1209,6 +1218,7 @@ pub fn empty_record_index(path: str) -> RecordIndex {
         dir_mode: 0,
         flags: 0,
         container_size: 0,
+        container_sha256: [0; 32],
         n_blocks: 0,
         n_records: 0,
         block_size: 0,
@@ -2717,14 +2727,15 @@ priv fn f5_read_record(r: Reader, ri: RecordIndex, ordinal: u64) -> std.bytes.By
     out
 }
 
-pub fn build_record_index_opts2(container_path: str, sidecar_path: str, ref_path: str, ckpt_every: u64, region_mode: u8) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn build_record_index_opts2(container_path: str, sidecar_path: str, ref_path: str, ckpt_every: u64, region_mode: u8) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     build_record_index_opts2_threads(container_path, sidecar_path, ref_path, ckpt_every, region_mode, 0)?
 }
 
-pub fn build_record_index_opts2_threads(container_path: str, sidecar_path: str, ref_path: str, ckpt_every: u64, region_mode: u8, threads: u64) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn build_record_index_opts2_threads(container_path: str, sidecar_path: str, ref_path: str, ckpt_every: u64, region_mode: u8, threads: u64) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let t0 = std.perf.now_ns()
     let r = Reader.open(container_path, ref_path)?
     defer r.close()
+    let container_sha = sha256_file(container_path)?
     let codec: u8 = r.header.codec
     if codec == ontzip.codec.CODEC_SIGNAL_SF {
         fail .Invalid { reason: "record index is not supported for signal-sf containers" }
@@ -2972,6 +2983,7 @@ pub fn build_record_index_opts2_threads(container_path: str, sidecar_path: str, 
     let ckpt_table_off: u64 = INDEX_HEADER_LEN + INDEX_BLOCK_ENTRY_LEN * n_blocks + chrom_table_len + summaries_len + dir_comp.len() + region_comp.len() + ids_len
     out.push_u64_le(if n_ckpts > 0 { ckpt_table_off } else { 0 })
     out.push_u64_le(aux_off)
+    out.push_bytes(container_sha)
     for i in 0..n_blocks {
         let b = blocks[i]
         out.push_u32_le(b.raw_len)
@@ -3041,12 +3053,121 @@ pub fn build_record_index_opts2_threads(container_path: str, sidecar_path: str, 
     }
 }
 
-pub fn build_record_index_opts(container_path: str, sidecar_path: str, ref_path: str, ckpt_every: u64) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn build_record_index_opts(container_path: str, sidecar_path: str, ref_path: str, ckpt_every: u64) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     build_record_index_opts2(container_path, sidecar_path, ref_path, ckpt_every, REGION_AUTO)?
 }
 
-pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn build_record_index(container_path: str, sidecar_path: str, ref_path: str) -> BuildReport needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     build_record_index_opts(container_path, sidecar_path, ref_path, 0)?
+}
+
+fn sha256_file(path: str) -> [u8; 32] needs { std.sys.Fs, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let h = ontzip.corpus.ffi.sha256_new()
+    let buf = std.bytes.Bytes.with_capacity(1_048_576)
+    loop {
+        buf.clear()
+        let n = std.sys.Fs.read_some(fd, mut buf)?
+        if n == 0 {
+            break
+        }
+        ontzip.corpus.ffi.sha256_update(h, buf.view_of())
+    }
+    ontzip.corpus.ffi.sha256_final(h)
+}
+
+fn sidecar_block_count_applies(r: Reader) -> bool {
+    let c = r.header.codec
+    c != ontzip.codec.CODEC_FASTQ_NN && c != ontzip.codec.CODEC_FAST5 && c != ontzip.codec.CODEC_SLOW5
+}
+
+/// Bind a sidecar record index to the opened container: container size and
+/// block size must match (plus block count for block-indexed formats), and v3
+/// sidecars also carry the container SHA-256. Legacy v1/v2 sidecars are
+/// accepted when the metadata matches.
+pub fn validate_record_index(r: Reader, ri: RecordIndex) -> () needs { std.sys.Fs, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    if ri.container_size != r.file_size {
+        fail .Invalid { reason: "sidecar container size mismatch: sidecar=${ri.container_size} container=${r.file_size}" }
+    }
+    if sidecar_block_count_applies(r) && ri.n_blocks != r.entries.len() {
+        fail .Invalid { reason: "sidecar block count mismatch: sidecar=${ri.n_blocks} container=${r.entries.len()}" }
+    }
+    if ri.block_size.to_u64() != r.header.block_size.to_u64() {
+        fail .Invalid { reason: "sidecar block size mismatch: sidecar=${ri.block_size} container=${r.header.block_size.to_u64()}" }
+    }
+    if ri.version >= INDEX_VERSION {
+        let h = sha256_file(r.path)?
+        if !ontzip.corpus.util.eq32(h, ri.container_sha256) {
+            fail .Invalid { reason: "sidecar container sha256 mismatch" }
+        }
+    }
+}
+
+/// Validate an existing sidecar file against the opened container without
+/// loading its record tables (used before attaching FQZ5 checkpoints).
+fn validate_sidecar_file(r: Reader, path: str) -> () needs { std.sys.Fs, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    let first = pread_exact(fd, 0, 6)?
+    let fv = first.view_of()
+    if !std.bytes.eq(fv[0..5], INDEX_MAGIC) {
+        fail .BadMagic
+    }
+    let ver = fv[5]
+    if ver == INDEX_VERSION_V1 {
+        if size < INDEX_HEADER_LEN_V1 + INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        let hb = pread_exact(fd, 0, INDEX_HEADER_LEN_V1)?
+        let hv = hb.view_of()
+        let csize = ontzip.container.read_u64_le(hv, 12)
+        let nblocks = ontzip.container.read_u64_le(hv, 20)
+        let bsize = ontzip.container.read_u32_le(hv, 36)
+        if csize != r.file_size {
+            fail .Invalid { reason: "sidecar container size mismatch: sidecar=${csize} container=${r.file_size}" }
+        }
+        if sidecar_block_count_applies(r) && nblocks != r.entries.len() {
+            fail .Invalid { reason: "sidecar block count mismatch: sidecar=${nblocks} container=${r.entries.len()}" }
+        }
+        if bsize != r.header.block_size.to_u64() {
+            fail .Invalid { reason: "sidecar block size mismatch: sidecar=${bsize} container=${r.header.block_size.to_u64()}" }
+        }
+        return
+    }
+    if ver != INDEX_VERSION_V2 && ver != INDEX_VERSION {
+        fail .BadVersion { version: ver }
+    }
+    if size < INDEX_HEADER_LEN_V2 + INDEX_FOOTER_LEN {
+        fail .Truncated
+    }
+    let hb = pread_exact(fd, 0, INDEX_HEADER_LEN_V2)?
+    let hv = hb.view_of()
+    let csize = ontzip.container.read_u64_le(hv, 12)
+    let nblocks = ontzip.container.read_u64_le(hv, 20)
+    let bsize = ontzip.container.read_u32_le(hv, 36)
+    if csize != r.file_size {
+        fail .Invalid { reason: "sidecar container size mismatch: sidecar=${csize} container=${r.file_size}" }
+    }
+    if sidecar_block_count_applies(r) && nblocks != r.entries.len() {
+        fail .Invalid { reason: "sidecar block count mismatch: sidecar=${nblocks} container=${r.entries.len()}" }
+    }
+    if bsize != r.header.block_size.to_u64() {
+        fail .Invalid { reason: "sidecar block size mismatch: sidecar=${bsize} container=${r.header.block_size.to_u64()}" }
+    }
+    if ver == INDEX_VERSION {
+        if size < INDEX_HEADER_LEN + INDEX_FOOTER_LEN {
+            fail .Truncated
+        }
+        let sb = pread_exact(fd, INDEX_CONTAINER_SHA_OFF, 32)?
+        let sv = sb.view_of()
+        let stored: [u8; 32] = [sv[0], sv[1], sv[2], sv[3], sv[4], sv[5], sv[6], sv[7], sv[8], sv[9], sv[10], sv[11], sv[12], sv[13], sv[14], sv[15], sv[16], sv[17], sv[18], sv[19], sv[20], sv[21], sv[22], sv[23], sv[24], sv[25], sv[26], sv[27], sv[28], sv[29], sv[30], sv[31]]
+        let actual = sha256_file(r.path)?
+        if !ontzip.corpus.util.eq32(actual, stored) {
+            fail .Invalid { reason: "sidecar container sha256 mismatch" }
+        }
+    }
 }
 
 pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
@@ -3060,7 +3181,7 @@ pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.ba
         fail .BadMagic
     }
     let ver = d[5]
-    if ver != INDEX_VERSION_V1 && ver != INDEX_VERSION {
+    if ver != INDEX_VERSION_V1 && ver != INDEX_VERSION_V2 && ver != INDEX_VERSION {
         fail .BadVersion { version: ver }
     }
     if !std.bytes.eq(d[n - 8..n], INDEX_FOOTER_MAGIC) {
@@ -3130,6 +3251,7 @@ pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.ba
             dir_mode: dir_mode,
             flags: flags,
             container_size: container_size,
+            container_sha256: [0; 32],
             n_blocks: n_blocks,
             n_records: n_records,
             block_size: block_size,
@@ -3144,8 +3266,14 @@ pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.ba
             aux_off: 0,
         }
     }
-    if n < INDEX_HEADER_LEN + INDEX_FOOTER_LEN {
+    let hdr_len = if ver == INDEX_VERSION { INDEX_HEADER_LEN } else { INDEX_HEADER_LEN_V2 }
+    if n < hdr_len + INDEX_FOOTER_LEN {
         fail .Truncated
+    }
+    let container_sha: [u8; 32] = if ver == INDEX_VERSION {
+        [d[96], d[97], d[98], d[99], d[100], d[101], d[102], d[103], d[104], d[105], d[106], d[107], d[108], d[109], d[110], d[111], d[112], d[113], d[114], d[115], d[116], d[117], d[118], d[119], d[120], d[121], d[122], d[123], d[124], d[125], d[126], d[127]]
+    } else {
+        [0; 32]
     }
     let n_ckpts = ontzip.container.read_u32_le(d, 40).to_u64()
     let n_chroms = ontzip.container.read_u32_le(d, 44).to_u64()
@@ -3155,10 +3283,10 @@ pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.ba
     let region_comp_len = ontzip.container.read_u64_le(d, 72)
     let ckpt_table_off = ontzip.container.read_u64_le(d, 80)
     let aux_off = ontzip.container.read_u64_le(d, 88)
-    if n_blocks > (n - INDEX_HEADER_LEN - INDEX_FOOTER_LEN) / INDEX_BLOCK_ENTRY_LEN {
+    if n_blocks > (n - hdr_len - INDEX_FOOTER_LEN) / INDEX_BLOCK_ENTRY_LEN {
         fail .Invalid { reason: "sidecar block count overflow" }
     }
-    let mut_at: u64 = INDEX_HEADER_LEN
+    let mut_at: u64 = hdr_len
     let blocks: Vec<RecBlock> = Vec.with_capacity(n_blocks)
     for _ in 0..n_blocks {
         if mut_at + INDEX_BLOCK_ENTRY_LEN > n - INDEX_FOOTER_LEN {
@@ -3255,7 +3383,7 @@ pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.ba
     }
     let ckpts: Vec<CkptEntry> = Vec.new()
     if (flags & FLAG_CKPTS) != 0 && n_ckpts > 0 {
-        if ckpt_table_off < INDEX_HEADER_LEN || ckpt_table_off + n_ckpts * 24 > n - INDEX_FOOTER_LEN {
+        if ckpt_table_off < hdr_len || ckpt_table_off + n_ckpts * 24 > n - INDEX_FOOTER_LEN {
             fail .Truncated
         }
         for i in 0..n_ckpts {
@@ -3270,11 +3398,12 @@ pub fn load_record_index(path: str) -> RecordIndex needs { std.sys.Fs, ontzip.ba
     }
     RecordIndex {
         path: path.clone(),
-        version: INDEX_VERSION,
+        version: ver,
         format: fmt,
         dir_mode: dir_mode,
         flags: flags,
         container_size: container_size,
+        container_sha256: container_sha,
         n_blocks: n_blocks,
         n_records: n_records,
         block_size: block_size,
@@ -3296,25 +3425,35 @@ pub fn load_checkpoint_table(path: str) -> Vec<CkptEntry> needs { std.sys.Fs } f
     let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let size = std.sys.Fs.size(fd)?
-    if size < INDEX_HEADER_LEN + INDEX_FOOTER_LEN {
+    if size < INDEX_HEADER_LEN_V2 + INDEX_FOOTER_LEN {
         fail .Truncated
     }
-    let hb = pread_exact(fd, 0, INDEX_HEADER_LEN)?
-    let hv = hb.view_of()
-    if !std.bytes.eq(hv[0..5], INDEX_MAGIC) {
+    let hb0 = pread_exact(fd, 0, 6)?
+    let h0 = hb0.view_of()
+    if !std.bytes.eq(h0[0..5], INDEX_MAGIC) {
         fail .BadMagic
     }
-    if hv[5] != INDEX_VERSION {
-        fail .BadVersion { version: hv[5] }
+    let ver = h0[5]
+    let out: Vec<CkptEntry> = Vec.new()
+    if ver == INDEX_VERSION_V1 {
+        return out
     }
+    if ver != INDEX_VERSION_V2 && ver != INDEX_VERSION {
+        fail .BadVersion { version: ver }
+    }
+    let hdr_len = if ver == INDEX_VERSION { INDEX_HEADER_LEN } else { INDEX_HEADER_LEN_V2 }
+    if size < hdr_len + INDEX_FOOTER_LEN {
+        fail .Truncated
+    }
+    let hb = pread_exact(fd, 0, INDEX_HEADER_LEN_V2)?
+    let hv = hb.view_of()
     let flags = ontzip.container.read_u16_le(hv, 8)
     let n_ckpts = ontzip.container.read_u32_le(hv, 40).to_u64()
     let ckpt_table_off = ontzip.container.read_u64_le(hv, 80)
-    let out: Vec<CkptEntry> = Vec.new()
     if (flags & FLAG_CKPTS) == 0 || n_ckpts == 0 {
         return out
     }
-    if ckpt_table_off < INDEX_HEADER_LEN || ckpt_table_off + n_ckpts * 24 > size - INDEX_FOOTER_LEN {
+    if ckpt_table_off < hdr_len || ckpt_table_off + n_ckpts * 24 > size - INDEX_FOOTER_LEN {
         fail .Truncated
     }
     let tb = pread_exact(fd, ckpt_table_off, n_ckpts * 24)?

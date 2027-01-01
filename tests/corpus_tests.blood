@@ -358,7 +358,7 @@ priv fn ontc_extract_clean_fail(dir: str, name: str, data: [u8], member_path: st
     rejected
 }
 
-priv fn ontc_range_clean_fail(dir: str, name: str, data: [u8], member_path: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+priv fn ontc_range_clean_fail_at(dir: str, name: str, data: [u8], member_path: str, start: u64, end: u64) -> bool needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
     let p = std.path.join(dir, name)
     if !write_file(p, data) {
         return false
@@ -369,7 +369,7 @@ priv fn ontc_range_clean_fail(dir: str, name: str, data: [u8], member_path: str)
         let found = ontzip.corpus.archive.find_member(a, member_path)
         if found is .Some(mi) {
             let out = std.path.join(dir, "rng_fail.bin")
-            ontzip.corpus.extract.extract_range(fd, a, mi, out, 0, 16)?
+            ontzip.corpus.extract.extract_range(fd, a, mi, out, start, end)?
             false
         } else {
             false
@@ -382,6 +382,10 @@ priv fn ontc_range_clean_fail(dir: str, name: str, data: [u8], member_path: str)
     }
     std.sys.Fs.close_quiet(move fd)
     rejected
+}
+
+priv fn ontc_range_clean_fail(dir: str, name: str, data: [u8], member_path: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+    ontc_range_clean_fail_at(dir, name, data, member_path, 0, 16)
 }
 
 test "corpus sha256 vectors" {
@@ -2023,5 +2027,26 @@ test "corpus ontz vcf bed streaming range decode" {
             assert std.bytes.eq(read_file(p).view_of(), bgz.view_of()[s0..e0])
         }
         assert ontzip.corpus.extract.verify_all(fd, a, 2) == 0
+        let orig_arc = read_file(arc_path)
+        let mraw = ontc_meta_raw(orig_arc.view_of())
+        let w = ontc_walk(mraw.view_of(), 2)
+        assert w.kind[0] == ontzip.corpus.archive.KIND_ONTZ
+        let rs0 = w.rstart[0]
+        assert w.rlen[0] >= 2 + 16 + 4 + 12
+        let mm_nb0 = copy_u8(mraw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_nb0, rs0 + 18, 0)
+        let c_nb0 = ontc_rebuild_hdr(orig_arc.view_of(), mm_nb0.view_of(), false, 0, 0, 0, 0)
+        assert ontc_range_clean_fail(t.path(), "vcf_nblocks0.ontc", c_nb0.view_of(), vgz_path)
+        assert ontc_extract_clean_fail(t.path(), "vcf_nblocks0_ext.ontc", c_nb0.view_of(), vgz_path)
+        let raw_len0 = ontzip.corpus.util.rd_u32(mraw.view_of(), rs0 + 22)
+        let comp_len0 = ontzip.corpus.util.rd_u32(mraw.view_of(), rs0 + 26)
+        assert raw_len0 == 32768 && comp_len0 > 8
+        let mm_cl = copy_u8(mraw.view_of())
+        ontzip.corpus.util.wr_u32(mut mm_cl, rs0 + 26, comp_len0 - 8)
+        let c_cl = ontc_rebuild_hdr(orig_arc.view_of(), mm_cl.view_of(), false, 0, 0, 0, 0)
+        let b1_off = comp_len0.to_u64() + 26
+        assert b1_off + 16 < vgz.len()
+        assert ontc_range_clean_fail_at(t.path(), "vcf_complen0.ontc", c_cl.view_of(), vgz_path, b1_off, b1_off + 16)
+        assert ontc_extract_clean_fail(t.path(), "vcf_complen0_ext.ontc", c_cl.view_of(), vgz_path)
     }
 }

@@ -322,6 +322,13 @@ test "cli version command and flags" {
         assert help.contains("version (also --version, -V)")
         assert help.contains("ONTC v2")
         assert !help.contains("ONTC v1")
+        assert help.contains("index build <container> [sidecar] [--ref <ref.fa>] [--checkpoints N] [--index full|coarse|none] [--threads N] [--json]")
+        assert help.contains("get-block <container> <seq> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+        assert help.contains("get-range <container> <offset> <length> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+        assert help.contains("get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+        assert help.contains("get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+        assert help.contains("get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+        assert help.contains("bam2sam [in] [out] [--ref <ref.fa>] [--threads N]")
         assert ontzip.io.run(["bogus-command"]) == 2
     }
 }

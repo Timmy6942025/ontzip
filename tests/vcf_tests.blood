@@ -357,6 +357,51 @@ test "vcf4 multi-block persistent stream cli roundtrip" {
     }
 }
 
+test "vcf gzip prefix larger than block size roundtrip" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-vcfgz") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = std.bytes.Bytes.with_capacity(300_000)
+        raw.push_str("##fileformat=VCFv4.2\n##source=gzprefix-test\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+        for r in 0..6000u64 {
+            raw.push_str("chr1\t")
+            raw.push_u64(100 + r * 7)
+            raw.push_str("\t.\tA\tG\t.\t.\tDP=")
+            raw.push_u64(r % 97)
+            raw.push_str("\n")
+        }
+        let zbuf = Vec.filled<u8>(raw.len() + 1024, 0)
+        let zn = ontzip.corpus.ffi.deflate_raw_zlib(6, raw.view_of(), mut zbuf)
+        assert zn > 0
+        let gz_vec = std.bytes.Bytes.with_capacity(zn.to_u64() + 18)
+        gz_vec.push_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03")
+        gz_vec.push_bytes(zbuf.view_of()[0..zn.to_u64()])
+        let crc = ontzip.corpus.ffi.crc32(0, raw.view_of())
+        gz_vec.push_u32_le(crc)
+        gz_vec.push_u32_le(raw.len().to_u32())
+        assert gz_vec.len() > 16384 && gz_vec.len() <= 262144
+        let gz_path = std.path.join(td.path(), "big.vcf.gz")
+        std.sys.Fs.write_atomic(gz_path, gz_vec.view_of()) catch { _ => { assert false; return } }
+        let enc_path = std.path.join(td.path(), "big.ontz")
+        assert ontzip.io.run(["enc", "--codec", "vcf", "--block-size", "16384", "--threads", "1", gz_path.clone(), enc_path.clone()]) == 0
+        let dec_path = std.path.join(td.path(), "big.vcf")
+        assert ontzip.io.run(["dec", "--threads", "1", enc_path.clone(), dec_path.clone()]) == 0
+        let dec = std.sys.Fs.read(dec_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(dec.view_of(), raw.view_of())
+        assert ontzip.io.run(["verify", enc_path.clone()]) == 0
+        let spec_path = std.path.join(td.path(), "spec.tsv")
+        let spec = "${gz_path}\tontz+recipe\t-\tvcf\t-\n"
+        std.sys.Fs.write_atomic(spec_path, std.bytes.of_str(spec).view_of()) catch { _ => { assert false; return } }
+        let arc_path = std.path.join(td.path(), "big.ontc")
+        assert ontzip.io.run(["corpus", "create", spec_path.clone(), arc_path.clone(), "--threads", "1", "--codec-block-size", "16384"]) == 0
+        assert ontzip.io.run(["corpus", "verify", arc_path.clone(), "--threads", "1"]) == 0
+        let out_path = std.path.join(td.path(), "out.vcf.gz")
+        assert ontzip.io.run(["corpus", "extract", arc_path.clone(), gz_path.clone(), out_path.clone(), "--threads", "1"]) == 0
+        let out = std.sys.Fs.read(out_path) catch { _ => { assert false; return } }
+        assert std.bytes.eq(out.view_of(), gz_vec.view_of())
+    }
+}
+
 priv fn repeat_vcf_records(header: bool, line: str, n: u64) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(128 + n * 32)
     if header {

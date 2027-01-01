@@ -594,6 +594,53 @@ def main():
             f"{args.bin} version; {args.bin} --version; {args.bin} -V; {args.bin} --help",
             vt[:300]))
 
+        # ---- 18. Wave 11A: --help --threads flags on Wave 10D commands
+        need_help = [
+            "index build <container> [sidecar] [--ref <ref.fa>] [--checkpoints N] [--index full|coarse|none] [--threads N] [--json]",
+            "get-block <container> <seq> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]",
+            "get-range <container> <offset> <length> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]",
+            "get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]",
+            "get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]",
+            "get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]",
+            "bam2sam [in] [out] [--ref <ref.fa>] [--threads N]",
+        ]
+        missing_help = [line.split(" ")[0] + " " + line.split(" ")[1] for line in need_help
+                        if line not in help_txt]
+        results.append(rec(
+            "help_threads_flags", "cli_contract",
+            "ok" if not missing_help else "defect",
+            f"help lists --threads N on {len(need_help) - len(missing_help)}/{len(need_help)} commands"
+            + (f"; missing={missing_help}" if missing_help else ""),
+            f"{args.bin} --help | grep -E 'index build|get-|bam2sam'",
+            "\n".join(l for l in help_txt.splitlines()
+                       if any(k in l for k in ("index build", "get-block", "get-range",
+                                               "get-record", "get-read", "get-region", "bam2sam")))))
+
+        # ---- 19. Wave 11A: VCF gzip prefix larger than --block-size
+        big_vcf = formats.vcf_bytes(10000, seed=5)
+        big_gz = formats.gzip_bytes(big_vcf)
+        big_gz_p = os.path.join(tmp, "big.vcf.gz")
+        common.write_file(big_gz_p, big_gz)
+        vcf_enc_p = os.path.join(tmp, "big_vcf.ontz")
+        re_ = run(cli, ["enc", "--codec", "vcf", "--block-size", "16384", "--threads", "1",
+                        big_gz_p, vcf_enc_p], timeout=60)
+        ve, de = common.classify(re_)
+        vcf_ok = False
+        vcf_detail = f"enc={ve}:{de}"
+        if ve == "ok" and os.path.exists(vcf_enc_p):
+            rd = run(cli, ["dec", "--threads", "1", vcf_enc_p, "-"], timeout=60)
+            vd, dd = common.classify(rd)
+            vcf_ok = vd == "ok" and rd["stdout"] == big_vcf
+            vcf_detail = (f"gz={len(big_gz)}B raw={len(big_vcf)}B block=16384 "
+                          f"dec={vd} match_raw={rd['stdout'] == big_vcf} "
+                          f"match_gz={rd['stdout'] == big_gz}")
+        results.append(rec(
+            "vcf_gzip_prefix_block_size", "cli_contract",
+            "ok" if vcf_ok else "defect", vcf_detail,
+            f"{args.bin} enc --codec vcf --block-size 16384 big.vcf.gz out.ontz && "
+            f"{args.bin} dec out.ontz - | cmp - big.vcf",
+            (re_["stdout"] + re_["stderr"]).decode("utf-8", "replace")[:300]))
+
         # ---- 17. Wave 10A libontzip error paths (ctypes)
         lib_path = None
         for cand in (os.path.join(common.ROOT, "build", "libontzip.dylib"),

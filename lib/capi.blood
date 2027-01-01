@@ -139,7 +139,7 @@ priv fn is_buffer_encode_unsupported(codec: u8, signal_mode: Option<u8>) -> bool
     false
 }
 
-priv fn encode_file_impl(in_path: Option<std.ffi.CStr>, out_path: Option<std.ffi.CStr>, codec: Option<std.ffi.CStr>, threads: u32, ref_path: Option<std.ffi.CStr>, model_path: Option<std.ffi.CStr>) -> i32 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ShimC } {
+priv fn encode_file_impl(in_path: Option<std.ffi.CStr>, out_path: Option<std.ffi.CStr>, codec: Option<std.ffi.CStr>, threads: u32, ref_path: Option<std.ffi.CStr>, model_path: Option<std.ffi.CStr>) -> i32 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC, ShimC } {
     clear_err()
     let inp = match req_str(in_path, "in_path") {
         .Ok(v) => v,
@@ -463,6 +463,7 @@ pub fn ontzip_encode_file(in_path: Option<std.ffi.CStr>, out_path: Option<std.ff
         ontzip.platform.api.FsxC,
         ontzip.signal.scm3.ScmC,
         ontzip.signal.scm2.Scm2C,
+        ontzip.corpus.ffi.CorpusC,
         ShimC,
     } {
         encode_file_impl(in_path, out_path, codec, threads, ref_path, model_path)

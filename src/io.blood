@@ -3638,7 +3638,7 @@ pub fn cmd_bench_sf(cfg: BenchConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
     if ok1 && ok2 && same_container { 0 } else { 1 }
 }
 
-pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
+pub fn cmd_enc(cfg: EncConfig) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { UsageError, std.sys.IoError, ontzip.codec.CodecError } {
     if cfg.codec == ontzip.codec.CODEC_SIGNAL_SF {
         return cmd_enc_sf(cfg)?
     }
@@ -4323,7 +4323,7 @@ pub fn selftest_build_container(codec: u8, data: [u8], block_size: u32) -> std.b
     out
 }
 
-pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C } {
+pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.pod5.Pod5C, ontzip.corpus.ffi.CorpusC } {
     let st = Selftest { passed: 0, total: 0 }
     selftest_check("crc32c vector", ontzip.checksum.crc32c(b"123456789") == 0xE306_9283, mut st)
     selftest_check("xxh64 vector", ontzip.checksum.xxh64_default(b"") == 0xEF46_DB37_51D8_E999, mut st)
@@ -4545,6 +4545,7 @@ pub fn cmd_selftest() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, ontz
             let ri = ontzip.platform.index.load_record_index(idx_path)?
             let r = ontzip.platform.index.Reader.open(path, "")?
             defer r.close()
+            ontzip.platform.index.validate_record_index(r, ri)?
             .Some(r.read_record(ri, 1)?)
         } catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None }, ontzip.codec.CodecError.Unsupported { .. } => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None }, ontzip.codec.CodecError.Invalid { .. } => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None }, ontzip.codec.CodecError.Truncated => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None }, ontzip.codec.CodecError.TooLarge => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None }, ontzip.codec.CodecError.ChecksumMismatch => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None }, ontzip.codec.CodecError.BadMagic => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None }, ontzip.codec.CodecError.BadVersion { .. } => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None }, ontzip.codec.CodecError.BadHeader { .. } => { std.sys.Stdio.eprintln("selftest: get-record failed"); .None } }
     } else {
@@ -4645,15 +4646,15 @@ pub fn print_usage() needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("  profiles [--json]")
     std.sys.Stdio.eprintln("  codecs [--json]")
     std.sys.Stdio.eprintln("  version (also --version, -V)")
-    std.sys.Stdio.eprintln("  index build <container> [sidecar] [--ref <ref.fa>] [--checkpoints N] [--index full|coarse|none] [--json]")
+    std.sys.Stdio.eprintln("  index build <container> [sidecar] [--ref <ref.fa>] [--checkpoints N] [--index full|coarse|none] [--threads N] [--json]")
     std.sys.Stdio.eprintln("  index show <sidecar> [--json]")
-    std.sys.Stdio.eprintln("  get-block <container> <seq> [out] [--index <sidecar>] [--ref <ref.fa>]")
-    std.sys.Stdio.eprintln("  get-range <container> <offset> <length> [out] [--index <sidecar>] [--ref <ref.fa>]")
-    std.sys.Stdio.eprintln("  get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>]")
-    std.sys.Stdio.eprintln("  get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>]")
-    std.sys.Stdio.eprintln("  get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>]")
+    std.sys.Stdio.eprintln("  get-block <container> <seq> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+    std.sys.Stdio.eprintln("  get-range <container> <offset> <length> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+    std.sys.Stdio.eprintln("  get-record <container> <ordinal> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+    std.sys.Stdio.eprintln("  get-read <container> <uuid> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
+    std.sys.Stdio.eprintln("  get-region <container> <chrom> <start> <end> [out] [--index <sidecar>] [--ref <ref.fa>] [--threads N]")
     std.sys.Stdio.eprintln("  recover <container> [out] [--rebuild] [--ref <ref.fa>] [--report path] [--json]")
-    std.sys.Stdio.eprintln("  bam2sam [in] [out] [--ref <ref.fa>]")
+    std.sys.Stdio.eprintln("  bam2sam [in] [out] [--ref <ref.fa>] [--threads N]")
     std.sys.Stdio.eprintln("  bench [--codec ...] [--signal-mode ...] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--sf-ad-lr-w F] [--sf-ad-group-mode N] [--block-size N] [--threads N] [--breakdown] [file]")
     std.sys.Stdio.eprintln("  bench-random <container> [--samples N] [--seed N] [--range-len N] [--index <sidecar>] [--ref <ref.fa>] [--json]")
     std.sys.Stdio.eprintln("  bench-recovery <container> [--ref <ref.fa>] [--json]")

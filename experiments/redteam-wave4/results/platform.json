@@ -46,7 +46,7 @@
   {
    "feature": "oidx_v2",
    "status": "pass",
-   "detail": "version=2 format=bam records=4 chroms=1"
+   "detail": "version=3 format=bam records=4 chroms=1"
   },
   {
    "feature": "get_record",
@@ -101,7 +101,7 @@
   {
    "feature": "fqz9_v2_random_access",
    "status": "pass",
-   "detail": "enc=ok sidecar=True version=2 records=4 get-record=0/180B get-read=0/180B full_dec=0"
+   "detail": "enc=ok sidecar=True version=3 records=4 get-record=0/180B get-read=0/180B full_dec=0"
   },
   {
    "feature": "fast5_random_access",
@@ -116,7 +116,7 @@
   {
    "feature": "blow5_random_access",
    "status": "pass",
-   "detail": "enc=ok sidecar=True version=2 records=2 get-record=0/83B full_dec=0"
+   "detail": "enc=ok sidecar=True version=3 records=2 get-record=0/83B full_dec=0"
   },
   {
    "feature": "signal_sf_v3_ontr",
@@ -164,7 +164,7 @@
     "oob": 74,
     "oob_clean_fail": 74
    },
-   "detail": "archive=2979B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
+   "detail": "archive=2980B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
    "serious": []
   },
   {
@@ -189,11 +189,11 @@
     "range_ok": 20,
     "bad_request": 3,
     "bad_request_clean_fail": 3,
-    "crafted": 87,
-    "clean_fail": 74,
-    "accepted_valid": 13
+    "crafted": 89,
+    "clean_fail": 79,
+    "accepted_valid": 10
    },
-   "detail": "blocks=7 chunks=19 ranges=20 crafted=87 clean_fail=74 accepted_valid=13",
+   "detail": "blocks=7 chunks=19 ranges=20 crafted=89 clean_fail=79 accepted_valid=10",
    "serious": []
   },
   {
@@ -202,18 +202,20 @@
    "counts": {
     "blocks": 3,
     "records": 11,
-    "bad": 10,
-    "bad_clean_fail": 7,
+    "bad": 12,
+    "bad_clean_fail": 9,
     "bad_accepted_valid": 3,
-    "sidecar": 15,
-    "sidecar_clean_fail": 30,
+    "sidecar_bind": 2,
+    "sidecar": 17,
+    "sidecar_clean_fail": 32,
+    "sidecar_ok": 2,
     "trunc_cases": 8,
     "trunc_clean_fail": 48,
     "flip_cases": 14,
     "flip_clean_fail": 55,
     "flip_ok": 1
    },
-   "detail": "blocks=3 records=11 bad=10 sidecar=15 trunc=8 flips=14",
+   "detail": "blocks=3 records=11 bad=12 sidecar=17 trunc=8 flips=14",
    "serious": []
   }
  ]

@@ -323,7 +323,7 @@ def probe_platform_v2(cli, raw, good_path, tmpdir, sink):
             rs = cli.run(["index", "show", idx, "--json"], timeout=20)
             try:
                 j = json.loads(rs["stdout"].decode())
-                ok = j.get("version") == 2 and j.get("format") == "bam" and j.get("n_records") == 4
+                ok = j.get("version") == 3 and j.get("format") == "bam" and j.get("n_records") == 4
                 detail = f"version={j.get('version')} format={j.get('format')} records={j.get('n_records')} chroms={j.get('chroms')}"
             except Exception as e:
                 ok = False
@@ -482,7 +482,7 @@ def probe_random_access(cli, tmpdir, sink):
         rs = cli.run(["index", "show", fq_c + ".oidx", "--json"], timeout=20)
         try:
             j = json.loads(rs["stdout"].decode())
-            ok = j.get("version") == 2 and j.get("format") == "fastq" and j.get("n_records") == 4
+            ok = j.get("version") == 3 and j.get("format") == "fastq" and j.get("n_records") == 4
             detail += f" version={j.get('version')} records={j.get('n_records')}"
         except Exception as e:
             ok = False
@@ -567,7 +567,7 @@ def probe_random_access(cli, tmpdir, sink):
             rs = cli.run(["index", "show", b5_c + ".oidx", "--json"], timeout=20)
             try:
                 j = json.loads(rs["stdout"].decode())
-                ok = j.get("version") == 2 and j.get("format") == "slow5" and j.get("n_records") == 2
+                ok = j.get("version") == 3 and j.get("format") == "slow5" and j.get("n_records") == 2
                 detail += f" version={j.get('version')} records={j.get('n_records')}"
             except Exception as e:
                 ok = False
@@ -1652,9 +1652,14 @@ def probe_wave10_ontc_range(cli, tmpdir, sink):
         patch_m("recipe_tlen0", rs, "<H", 0)
         patch_m("recipe_tlen_big", rs, "<H", 0xFFFF)
         patch_m("recipe_nblocks_huge", rs + 2 + 16, "<I", 0xFFFFFFFF)
+        patch_m("recipe_nblocks0", rs + 2 + 16, "<I", 0)
         b0 = rs + 2 + 16 + 4
         patch_m("recipe_b0_rawlen_huge", b0, "<I", 0xFFFFFFFF)
         patch_m("recipe_b0_complen_huge", b0 + 4, "<I", 0xFFFFFFFF)
+        if len(mraw) >= b0 + 12:
+            c0 = struct.unpack_from("<I", mraw, b0 + 4)[0]
+            if c0 > 8:
+                patch_m("recipe_b0_complen_minus8", b0 + 4, "<I", c0 - 8)
         patch_m("recipe_b0_compid_99", b0 + 8, "<B", 99)
         for lbl, off, fmt, val in (
             ("hdr_meta_off0", 40, "<Q", 0),
@@ -1784,7 +1789,7 @@ def probe_wave10_bamz_ra(cli, tmpdir, sink):
     else:
         try:
             j = json.loads(ridx["stdout"].decode())
-            if (j.get("version") != 2 or j.get("format") != "bam"
+            if (j.get("version") != 3 or j.get("format") != "bam"
                     or j.get("n_blocks") != n_blocks or j.get("n_records") != len(recs)):
                 serious.append(("index_json", "spec_mismatch",
                                 f"index json {j.get('version')}/{j.get('format')}/"
@@ -1876,6 +1881,29 @@ def probe_wave10_bamz_ra(cli, tmpdir, sink):
     bad_case("block_threads_999", ["get-block", cont_p, "0", "-", "--threads", "999"],
              lambda b: b == block_bytes[0] if block_bytes else False)
 
+    other_raw = formats.bam_bytes(3, seed=99)
+    other_p = os.path.join(wd, "other.bam")
+    common.write_file(other_p, other_raw)
+    other_c = os.path.join(wd, "other.ontz")
+    ro = cli.run(["enc", "--codec", "bam2", "--block-size", "1024", "--threads", "1",
+                  other_p, other_c], timeout=60)
+    vo, do = common.classify(ro)
+    if vo != "ok" or not os.path.exists(other_c):
+        serious.append(("sidecar_other_enc", "wrong_roundtrip", do))
+    else:
+        other_s = other_c + ".oidx"
+        rbo = cli.run(["index", "build", other_c, "--threads", "1", "--json"], timeout=60)
+        vbo, dbo = common.classify(rbo)
+        if vbo != "ok" or not os.path.exists(other_s):
+            serious.append(("sidecar_other_index", "wrong_roundtrip", dbo))
+        else:
+            counts["sidecar_bind"] = 2
+            bad_case("sidecar_other_record",
+                     ["get-record", cont_p, "0", "-", "--index", other_s], lambda b: False)
+            bad_case("sidecar_other_region",
+                     ["get-region", cont_p, "chr1", "0", "1000", "-", "--index", other_s],
+                     lambda b: False)
+
     if good_side:
         side_cases = []
         for n in sorted(set([0, 4, 8, 16, len(good_side) // 2, len(good_side) - 1])):
@@ -1887,6 +1915,19 @@ def probe_wave10_bamz_ra(cli, tmpdir, sink):
                 b[off] ^= 0x01
                 side_cases.append((f"side_flip{off}", bytes(b)))
         side_cases.append(("side_zeros", b"\x00" * len(good_side)))
+        if len(good_side) > 128 + 20:
+            b = bytearray(good_side)
+            b[96] ^= 1
+            body_len = len(b) - 20
+            struct.pack_into("<I", b, body_len, ref.crc32c(bytes(b[:body_len])))
+            side_cases.append(("side_sha_flip_resealed", bytes(b)))
+            v2 = bytearray(good_side[:96]) + bytearray(good_side[128:len(good_side) - 20])
+            v2[5] = 2
+            v2_len = len(v2)
+            v2 += struct.pack("<I", ref.crc32c(bytes(v2)))
+            v2 += struct.pack("<Q", v2_len + 20)
+            v2 += b"ONTZIEND"
+            side_cases.append(("side_legacy_v2", bytes(v2)))
         for lbl, sb in side_cases:
             sp = os.path.join(wd, f"{lbl}.oidx")
             common.write_file(sp, sb)
