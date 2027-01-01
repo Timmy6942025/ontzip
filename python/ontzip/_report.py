@@ -939,7 +939,9 @@ def synthesize_encode_report(
     else:
         blocks = int(info.get("blocks", 0))
     block_size = 8_388_608
-    if (codec == CODEC_SIGNAL and mode == SIGNAL_MODE_SCM2) or (
+    if codec == CODEC_BAM2:
+        block_size = 6_291_456
+    elif (codec == CODEC_SIGNAL and mode == SIGNAL_MODE_SCM2) or (
         codec == CODEC_FASTQ and mode == FASTQ_MODE_CONS
     ):
         block_size = 67_108_864

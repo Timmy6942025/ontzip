@@ -4589,11 +4589,11 @@ int64_t bamz2_container_decode(const uint8_t *in, size_t in_len,
     } else if (m.sme_ok) {
         // A batch worker runs one full SME GEMM pass per step over its columns
         // (up to 16 blocks per pass), so total SMOPA work scales with the worker
-        // count. When the container has at most 16 blocks, two workers cover it
-        // in one pass each and cut total SMOPA work in half versus four sparse
-        // batches; above 16 blocks the extra workers pay for themselves.
-        int nw = nt;
-        if (nw > 2 && nblocks <= 16) nw = 2;
+        // count. Use the fewest workers that keep each worker at one 16-lane
+        // batch (at least two): sparse extra workers multiply SMOPA work.
+        int nw = (int)(((uint32_t)nblocks + 15u) / 16u);
+        if (nw < 2) nw = 2;
+        if (nw > nt) nw = nt;
         B2BatchJob job = { &m, pays, lens, raw_lens, rec_bases, (int)nblocks, &ref, have_g ? &g : NULL, have_g, out, boff, nw, 0, &dctx };
         B2BatchArg args[16];
         pthread_t th[16];

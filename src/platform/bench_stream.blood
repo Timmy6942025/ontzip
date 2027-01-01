@@ -171,7 +171,7 @@ fn encode_container(input_path: str, out_path: str, format: u8, cfg: ontzip.io.B
     let sink = ontzip.io.Sink.open(out_path) catch { e => { src.close(); fail e } }
     if format == ontzip.codec.FORMAT_BAM {
         if cfg.codec == ontzip.codec.CODEC_BAM2 {
-            let st = ontzip.bam.v2.encode_prefixed(move src, move sink, std.bytes.Bytes.new(), cfg.block_size, threads, refs.refs.bam_ref)?
+            let st = ontzip.bam.v2.encode_prefixed(move src, move sink, std.bytes.Bytes.new(), cfg.block_size, cfg.block_size_set, threads, refs.refs.bam_ref)?
             return EncStats { raw_bytes: st.raw_bytes, comp_bytes: st.comp_bytes, blocks: st.blocks }
         }
         let st = ontzip.bam.stream.encode_prefixed(move src, move sink, std.bytes.Bytes.new(), cfg.block_size, threads, refs.refs.bam_ref)?
@@ -619,7 +619,11 @@ pub fn cmd_bench_stream(cfg: ontzip.io.BenchConfig) -> u8 needs { std.sys.Fs, st
         ontzip.codec.codec_name(cfg.codec)
     }
     let bs_out: u32 = if format == ontzip.codec.FORMAT_BAM {
-        ontzip.bam.stream.effective_block_size(cfg.block_size)
+        if cfg.codec == ontzip.codec.CODEC_BAM2 {
+            ontzip.bam.v2.effective_block_size(cfg.block_size, cfg.block_size_set)
+        } else {
+            ontzip.bam.stream.effective_block_size(cfg.block_size)
+        }
     } else if format == ontzip.codec.FORMAT_VCF {
         ontzip.vcf.stream.effective_block_size(cfg.block_size)
     } else if format == ontzip.platform.api.FORMAT_PQT0 {

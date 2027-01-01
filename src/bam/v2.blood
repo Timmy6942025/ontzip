@@ -1,5 +1,18 @@
 namespace ontzip.bam.v2
 
+pub const DEFAULT_BAM2_BLOCK: u32 = 6_291_456
+
+/// BAMZ v6 default block size (6 MiB). Explicit `--block-size` values are
+/// honored as given; the generic 8 MiB default request maps to the BAMZ v6
+/// default instead of 32 MiB so SME decode batches fill their 16 lanes.
+pub fn effective_block_size(requested: u32, explicit: bool) -> u32 {
+    if explicit {
+        requested
+    } else {
+        DEFAULT_BAM2_BLOCK
+    }
+}
+
 shareable extern service Bamz2C {
     fn bamz2_model_len() -> i64 = "bamz2_model_len"
     fn bamz2_model_copy(mut dst: [u8]) -> i64 = "bamz2_model_copy"
@@ -479,8 +492,8 @@ fn write_b4_framed(sink: ontzip.io.Sink, b4: [u8], raw: [u8], ranges: [ontzip.io
     (total_len, nblocks)
 }
 
-pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move prefix: std.bytes.Bytes, block_size: u32, threads: u64, r: ontzip.bam.ref.BamRef) -> ontzip.bam.stream.BamEncStats needs { std.sys.Fs, std.sys.Stdio, Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
-    let bs = ontzip.bam.stream.effective_block_size(block_size)
+pub fn encode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, move prefix: std.bytes.Bytes, block_size: u32, explicit_block_size: bool, threads: u64, r: ontzip.bam.ref.BamRef) -> ontzip.bam.stream.BamEncStats needs { std.sys.Fs, std.sys.Stdio, Bamz2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let bs = effective_block_size(block_size, explicit_block_size)
     let raw_cap = if src.is_stdin || src.path == "" {
         1_048_576
     } else {
@@ -865,7 +878,7 @@ pub fn bench_bytes(cfg: ontzip.io.BenchConfig, move r: ontzip.bam.ref.BamRef, mo
     if model.len() == 0 {
         fail .Invalid { reason: "bam2 model missing" }
     }
-    let bs = ontzip.bam.stream.effective_block_size(cfg.block_size)
+    let bs = effective_block_size(cfg.block_size, cfg.block_size_set)
     let ranges = split_b4_ranges(raw.view_of(), bs.to_u64())?
     let nblocks = ranges.len()
     let cap = raw.len() + 4_194_304 + (nblocks + 2) * 131_072

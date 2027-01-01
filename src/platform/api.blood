@@ -486,6 +486,7 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
         signal_mode0
     }
     let block_size = if opts.block_size != 0 { opts.block_size } else { base.block_size }
+    let bam2_explicit = opts.block_size != 0 || opts.profile != ontzip.platform.profiles.PROFILE_NONE
     let threads = if opts.threads == 0 { 4 } else { opts.threads }
     let is_sf_fast5 = codec == ontzip.codec.CODEC_FAST5 && signal_mode == ontzip.codec.FAST5_MODE_SF
     let is_sf_slow5 = codec == ontzip.codec.CODEC_SLOW5 && signal_mode == ontzip.codec.SLOW5_MODE_SF
@@ -595,10 +596,11 @@ pub fn encode_file(input: str, output: str, opts: EncodeOptions) -> EncodeReport
                 if opts.ref != "" { ontzip.bam.ref.load_fasta(opts.ref)? } else { ontzip.bam.ref.empty() }
             } catch { e => { src.close(); sink.close(); fail e } }
             if codec == ontzip.codec.CODEC_BAM2 {
-                let st = ontzip.bam.v2.encode_prefixed(move src, move sink, move peek, block_size, threads, br)?
+                let st = ontzip.bam.v2.encode_prefixed(move src, move sink, move peek, block_size, bam2_explicit, threads, br)?
                 raw_bytes = st.raw_bytes
                 comp_bytes = st.comp_bytes
                 blocks = st.blocks
+                block_size_out = ontzip.bam.v2.effective_block_size(block_size, bam2_explicit)
             } else {
                 let st = ontzip.bam.stream.encode_prefixed(move src, move sink, move peek, block_size, threads, br)?
                 raw_bytes = st.raw_bytes

@@ -837,6 +837,60 @@ test "bamz v6 model size and cli roundtrip" {
     }
 }
 
+test "bamz v6 default block size and explicit override" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        assert ontzip.bam.v2.DEFAULT_BAM2_BLOCK == 6_291_456
+        assert ontzip.bam.v2.effective_block_size(8_388_608, false) == 6_291_456
+        assert ontzip.bam.v2.effective_block_size(8_388_608, true) == 8_388_608
+        assert ontzip.bam.v2.effective_block_size(1024, true) == 1024
+        assert ontzip.bam.v2.effective_block_size(33_554_432, true) == 33_554_432
+        let td = std.test.TempDir.with_prefix("ontzip-bamzbs") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let raw = sample_bam()
+        let raw_path = std.path.join(td.path(), "sample.bam")
+        std.sys.Fs.write_atomic(raw_path, raw) catch { _ => { assert false; return } }
+        let ref_path = std.path.join(td.path(), "ref.fa")
+        std.sys.Fs.write_atomic(ref_path, std.bytes.of_str(ref_fasta())) catch { _ => { assert false; return } }
+        let def1 = std.path.join(td.path(), "def1.ontz")
+        let def4 = std.path.join(td.path(), "def4.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--ref", ref_path.clone(), "--threads", "1", raw_path.clone(), def1.clone()]) == 0
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--ref", ref_path.clone(), "--threads", "4", raw_path.clone(), def4.clone()]) == 0
+        let e1 = read_bytes(def1)
+        let e4 = read_bytes(def4)
+        assert std.bytes.eq(e1, e4)
+        let fh1 = ontzip.container.FileHeader.decode(e1.view_of()[0..16]) ?? { assert false; return }
+        assert fh1.codec == ontzip.codec.CODEC_BAM2 && fh1.block_size == 6_291_456
+        let out_def = std.path.join(td.path(), "def.bam")
+        assert ontzip.io.run(["dec", "--threads", "4", def1.clone(), out_def.clone()]) == 0
+        let ddef = read_bytes(out_def)
+        assert std.bytes.eq(ddef, raw)
+        // explicit 8 MiB request is honored, not mapped to 32 MiB or the 6 MiB default
+        let ex8 = std.path.join(td.path(), "ex8.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--ref", ref_path.clone(), "--block-size", "8M", "--threads", "4", raw_path.clone(), ex8.clone()]) == 0
+        let e8 = read_bytes(ex8)
+        let fh8 = ontzip.container.FileHeader.decode(e8.view_of()[0..16]) ?? { assert false; return }
+        assert fh8.codec == ontzip.codec.CODEC_BAM2 && fh8.block_size == 8_388_608
+        assert !std.bytes.eq(e8, e1)
+        let out8 = std.path.join(td.path(), "ex8.bam")
+        assert ontzip.io.run(["dec", "--threads", "4", ex8.clone(), out8.clone()]) == 0
+        let d8 = read_bytes(out8)
+        assert std.bytes.eq(d8, raw)
+        // explicit small block size still produces a multi-block container that round-trips
+        let ex1k = std.path.join(td.path(), "ex1k.ontz")
+        assert ontzip.io.run(["enc", "--codec", "bam2", "--ref", ref_path.clone(), "--block-size", "1024", "--threads", "4", raw_path.clone(), ex1k.clone()]) == 0
+        let e1k = read_bytes(ex1k)
+        let fh1k = ontzip.container.FileHeader.decode(e1k.view_of()[0..16]) ?? { assert false; return }
+        assert fh1k.block_size == 1024
+        let doc = ontzip.platform.info.info_file(ex1k, false, "", "") catch { _ => { assert false; return } }
+        assert doc.blocks.len() > 1
+        assert doc.blocks[0].payload_version == 6
+        let out1k = std.path.join(td.path(), "ex1k.bam")
+        assert ontzip.io.run(["dec", "--threads", "4", ex1k.clone(), out1k.clone()]) == 0
+        let d1k = read_bytes(out1k)
+        assert std.bytes.eq(d1k, raw)
+    }
+}
+
 test "bamz v6 aux_mm predict v5 legacy corruption and determinism" {
     provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-bamz6") catch { _ => { assert false; return } }
