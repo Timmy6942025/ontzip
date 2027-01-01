@@ -1,13 +1,15 @@
 # ONTZ quickstart
 
 > **Wave 14B note (BAMZ v6 6 MiB default).** This walkthrough was captured on the H2i build
-> `999bfd1d…`; Wave 14B (`f770d6fe…`) changes only the BAMZ v6 writer default block size
-> (6 MiB) and the SME decode worker count. BAMZ v6 outputs in the BAMZ section below therefore
-> change: on Wave 14B the sample container is `4af67696…` (1,261 B, header 6,291,456), tumor
-> **91,593,234 B** (62 blocks), normal **41,653,647 B** (27 blocks), demo **30,208,111 B**
-> (21 blocks), all decoded SHA-256 values unchanged. Adding `--block-size 32M` reproduces every
-> value captured below (`e1cd24d3…` sample, 91,470,017 B tumor, 41,563,780 B normal, 30,126,526 B
-> demo). All other codecs and commands are unchanged.
+> `999bfd1d…`; Wave 14B (`846289b7…`) changes the BAMZ v6 writer default block size (6 MiB)
+> and the SME decode worker count relative to its Wave 14A base `3e25cad` (Wave 14A also changes
+> SME-host `fastq-nn` container sizes; see the Wave 14A sections in `docs/RESULTS.md` and
+> `docs/BENCHMARKS.md`). BAMZ v6 outputs in the BAMZ section below therefore change: on Wave
+> 14B the sample container is `4af67696…` (1,261 B, header 6,291,456), tumor **91,593,234 B**
+> (62 blocks), normal **41,653,647 B** (27 blocks), demo **30,208,111 B** (21 blocks), all
+> decoded SHA-256 values unchanged. Adding `--block-size 32M` reproduces every BAMZ v6 value
+> captured below (`e1cd24d3…` sample, 91,470,017 B tumor, 41,563,780 B normal, 30,126,526 B
+> demo).
 
 This walkthrough was run end-to-end on the **Wave 11+12 H2i final verification build** on
 `main` `8e58609` (build base `6d85ab1`; Wave 12A ONTC DNA-CM block codec on Wave 11B/Wave 12B `6066931` / Wave 11C

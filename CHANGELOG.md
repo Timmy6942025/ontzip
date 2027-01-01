@@ -8,6 +8,40 @@ produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the fin
 H2g verification, and the post-1.0.0 v1.0.1 update (Wave 10A–10D, Wave 11A–11D, Wave 12A–12B),
 fully verified by the Wave 11+12 H2i pass on `main` `8e58609`.
 
+## [Unreleased] — Wave 14B BAMZ v6 default block size + SME batch worker policy (2027-01-01)
+
+Base `origin/main` `3e25cad` (Wave 14A FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e`
+on Wave 13C `b87af1e` on H2i-verified `8e58609`; Blood v0.0.28). `build/ontzip` **11,699,123 B** sha256 `846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6`; `build/ontzip-linux`
+**12,054,816 B** static x86-64 ELF sha256 `3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3`.
+
+- **BAMZ v6 default block size is now 6 MiB** (`DEFAULT_BAM2_BLOCK = 6_291_456` in
+  `src/bam/v2.blood`) instead of the historical 32 MiB effective default. Explicit
+  `--block-size` is honored verbatim (`--block-size 32M` reproduces the old container bytes;
+  `--block-size 8M` stays 8 MiB); `--profile max`/`archive` explicitly select 32 MiB; BAMZ v1
+  (`--codec bam`), VCF4, BEDZ and all other codec defaults are unchanged. `src/io.blood`
+  `cmd_enc` passes 0 when `--block-size` is unset; `src/platform/api.blood`
+  `bam2_explicit = opts.block_size != 0 || opts.profile != PROFILE_NONE`; `bench_bytes`,
+  `bench_stream`, and the encode report use the effective BAMZ v6 block size. ONTC BAM2
+  members follow the 6 MiB default unless the manifest sets `--codec-block-size`.
+- **SME batch decode worker policy** (`src/ffi/bamz2.c`): `nw = clamp(ceil(nblocks / 16), 2,
+  nt)` replaces `nt` workers above 16 blocks / 2 workers at ≤16 blocks, keeping each worker's
+  16-lane SMOPA batch full. Decoded bytes are unchanged; non-SME path unchanged.
+- **Compatibility:** no ONTZ container, payload magic/version, B4 framing, model, codec ID, or
+  decoder acceptance rule changes. Old readers (`999bfd1d…`) decode the new 6 MiB containers
+  byte-exactly; new readers decode old 32 MiB containers byte-exactly; `--block-size 32M`
+  reproduces the historical bytes. 16-member ONTC archive on the rebased final build **1,584,145,154 B** `d3d94ace…` vs H2i 1,583,848,593 B `90715720…` = **+296,561 B (+0.0187%)** (BAM2 member content +294,669 B: demo +81,585 / normal +89,867 / tumor +123,217; zymo FQZ10 +1,427 B compressed; metadata +465 B; create 821.18 s real / 3,404.49 user / 24.11 sys / 4,720,197,632 B RSS); old reader `999bfd1d…` reads archive metadata (rc=0) and extracts `demo.bam` byte-exactly (`c48afe5d…`, 224.93 s at 12T).
+- **Measurements:** 6 MiB default on `demo_tumor.bam` is 91,593,234 B (+123,217 B / +0.1347% vs 32 MiB) with 4T decode 164.81 s vs 338.38 s (2.05× wall; instructions 3.758 T vs 4.956 T, cycles 1.786 T vs 2.087 T) and 12T decode 135.07 s vs 321.91 s (2.38× wall); normal 41,653,647 B (+89,867 B / +0.2162%), 4T/12T decode 85.89/86.08 s vs 210.15/211.42 s (2.45× wall, instructions 1.672 T vs 2.947 T); demo 30,208,111 B (+81,585 B / +0.2708%), 4T/12T decode 68.39/68.32 s vs 188.88/166.41 s (2.44–2.76× wall, instructions 1.220 T vs 2.319 T). Worker-policy A/B on the same containers: 12T 6M tumor 135.07 s / 524.70 user vs old 172.81 s / 1,676.01 user (1.28× wall, 3.19× less user, 1.38× fewer instructions, 3.36× fewer cycles); normal 86.08 s / 169.71 user vs 142.66 s / 1,572.94 user; demo 68.32 s / 131.50 user vs 123.06 s / 1,349.55 user; tumor 12M 12T old 283.58 s / 3,124.38 user avoided. Old binary decodes all new 6 MiB containers byte-exactly; new binary decodes old 32 MiB containers byte-exactly. Full tables in `docs/BENCHMARKS.md`,
+  `docs/EXPERIMENTS.md` Wave 14B, `docs/RESULTS.md`, `docs/PLATFORM.md` §36.
+- **Tests:** `tests/bam_tests.blood` adds "bamz v6 default block size and explicit override";
+  `python/ontzip/_report.py` lib report block size for `bam2` = 6,291,456. Gates: `blood check`
+  ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at
+  `src/cram/cram.blood:113`); `blood test --timeout 120` **317/317**; `selftest` 34/34;
+  legacy conformance **50/50** (16 legacy, 34 current; refreshed for `846289b7…`);
+  Python **46/46**; `make lib-test` 13/13 (`build/libontzip.dylib` 10,219,436 B `aa1a5024…`,
+  `build/libontzip.a` 15,013,376 B `375aafd7…`); `make linux` ok. Full conformance matrix and
+  red-team suites were not re-run for Wave 14B; `docs/conformance/legacy_fixtures.{json,md}`
+  refreshed for `846289b7…`.
+
 ## [Unreleased] — Wave 14A: FQZ10 SME batch-16 quality MLP path (2027-01-01)
 
 Lands the frontier round 3 H1 (PASS) SME batch-16 quality MLP path in the production FQZ10
