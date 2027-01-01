@@ -5311,10 +5311,14 @@ Rejected / recorded negatives:
 - Empty-range mid-block previously decoded one ONTZ block; changed to skip inner decode/rebuild
   while still validating the container (demo empty 1.74 s, clamp EOF-only 1.72 s).
 
-Gates on final build `e45d0ac2…` (11,582,739 B): `blood check` ok; `blood lint` 0 findings (1
-pre-existing advice); `blood test --timeout 120` **307/307**; `selftest` 34/34; legacy
-conformance **50/50** (refreshed for `e45d0ac2…`); `make lib-test` ok (13 ctypes); Python
-**46/46**; `make linux` ok (`build/ontzip-linux` 11,940,768 B `a718e938…`). Full conformance
+Gates on final rebased build `2d1052a7…` (11,632,691 B, on Wave 12B `0ab177c`): `blood check`
+ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120` **311/311**;
+`selftest` 34/34; legacy conformance **50/50** (refreshed for `2d1052a7…`); `make lib-test` ok
+(13 ctypes); Python **46/46**; `make linux` ok (`build/ontzip-linux` 12,008,032 B
+`0f03ce1e…`). Measurements above were taken on the pre-rebase measurement build `e45d0ac2…`
+(base `8e2f4d8`; Wave 12B rebase changes VCF4 paths, not the BAM range path); normal b0 was
+re-verified byte-identical on the final build (93.04 s / 369.00 user / 204.5 MiB, load
+10.3→9.1). Full conformance
 matrix, red-team suites, and x86-64 Linux Actions runtime were not rerun in Wave 11B. Scratch
 measurement helpers (`analyze_full16.py`, `bench_ranges.py`, `ontc_extract_container.py`) and
 the temporary q probe test were left out of the repository; the main checkout and other

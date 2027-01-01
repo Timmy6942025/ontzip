@@ -4060,8 +4060,10 @@ at load 7.03→62.48; byte-identical to Wave 10 H2h). BAM/BAM2 containers: `demo
 `5e95373f…` (4 blocks, raw 128,498,002 B, q `[2,2,2,1]`), `demo_normal.bam` 41,563,780 B
 `662cc3ed…` (5 blocks, raw 163,501,549 B, q `[1,1,1,1,1]`), `demo_tumor.bam` 91,470,017 B
 `edb4dbbc…` (12 blocks, raw 382,070,490 B, q `[12,3,2,1,3,4,10,3,3,4,1,12]`). Baseline
-Baseline `build/ontzip` Wave 11A `86315f12…`; new `build/ontzip` 11,582,739 B
-`e45d0ac2…`; shared host, one run each, load before→after in parentheses, all outputs
+Baseline `build/ontzip` Wave 11A `86315f12…`; new measurement build 11,582,739 B
+`e45d0ac2…` (base `8e2f4d8`; final rebased build 11,632,691 B `2d1052a7…`, normal b0
+re-verified byte-identical at 93.04 s / 369.00 user / 204.5 MiB, load 10.3→9.1); shared host,
+one run each, load before→after in parentheses, all outputs
 byte-identical (`match=true`) to expected SHA-256 of the original corpora file slices:
 
 | member / range | baseline wall / user / max RSS | new wall / user / max RSS | wall speedup / user new÷base / RSS base÷new |
@@ -4096,8 +4098,9 @@ decoded buffer (baseline 1138.7 MiB → 758.1–771.7 MiB). Byte-identical SHAs:
 clamp `41f45e0c…`, empty `e3b0c442…`; normal b0 `941893a3…`, boundary `ff5a79ec…`; tumor b3
 `f76bc4bc…`, b4 `60250ef1…`, boundary `210a366a…`, start `20a4cdd8…`, empty `e3b0c442…`.
 Old multi-block standalone policy on tumor boundary was 383.79 s / 1627.49 user / 804.8 MiB
-(load 23.5→15.2) and is rejected in favor of container fallback. Gates on `e45d0ac2…`:
-`blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120`
-**307/307**; `selftest` 34/34; legacy conformance 50/50 (refreshed for `e45d0ac2…`); `make
-lib-test` ok (13 ctypes); Python 46/46; `make linux` ok (`build/ontzip-linux` 11,940,768 B
-`a718e938…`). Full conformance/red-team/Actions runtime not rerun.
+(load 23.5→15.2) and is rejected in favor of container fallback. Gates on final rebased build
+`2d1052a7…` (11,632,691 B): `blood check` ok; `blood lint` 0 findings (1 pre-existing advice);
+`blood test --timeout 120` **311/311**; `selftest` 34/34; legacy conformance 50/50 (refreshed
+for `2d1052a7…`); `make lib-test` ok (13 ctypes); Python 46/46; `make linux` ok
+(`build/ontzip-linux` 12,008,032 B `0f03ce1e…`). Full conformance/red-team/Actions runtime
+not rerun.

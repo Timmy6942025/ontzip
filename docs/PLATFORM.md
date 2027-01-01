@@ -2496,7 +2496,10 @@ sys, max RSS 3,353,313,280 B, peak footprint 3,343,076,544 B, load 7.03→62.48)
   BAM members.
 
 **Measured `corpus range`** on full16 (baseline `build/ontzip` Wave 11A
-11,549,683 B `86315f12…`; new final build 11,582,739 B `e45d0ac2…`; one run each, shared host,
+11,549,683 B `86315f12…`; new measurement build 11,582,739 B `e45d0ac2…` on base `8e2f4d8`
+(rebased onto Wave 12B for landing: final build 11,632,691 B `2d1052a7…`, BAM range path
+unchanged; normal b0 re-verified byte-identical on the final build at 93.04 s / 369.00 user /
+204.5 MiB, load 10.3→9.1); one run each, shared host,
 load before→after in parentheses; all outputs `match=true` against expected SHA-256 of the
 original corpora file slice):
 
@@ -2523,12 +2526,12 @@ clamp `41f45e0c…`, empty `e3b0c442…`; normal b0 `941893a3…`, boundary `ff5
 `e3b0c442…`; tumor b3 `f76bc4bc…`, b4 `60250ef1…`, boundary `210a366a…`, start `20a4cdd8…`,
 empty `e3b0c442…`; all 16 full16 range runs matched.
 
-**Gates (final build `e45d0ac2…`):** `blood check` ok; `blood lint` 0 findings (1 pre-existing
-advice `src/cram/cram.blood:113`); `blood test --timeout 120` **307/307** (306 upstream + new
-`corpus ontz bam2 partial range decode`); `selftest` 34/34; legacy conformance **50/50** (16
-legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `e45d0ac2…`);
-`make lib-test` ok (13 ctypes tests); Python **46/46**; `make linux` ok (`build/ontzip-linux`
-11,940,768 B `a718e938…`, static stripped x86-64 ELF). New tests: `corpus ontz bam2 partial
+**Gates (final rebased build `2d1052a7…`):** `blood check` ok; `blood lint` 0 findings (1
+pre-existing advice `src/cram/cram.blood:113`); `blood test --timeout 120` **311/311** (310
+upstream + new `corpus ontz bam2 partial range decode`); `selftest` 34/34; legacy conformance
+**50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for
+`2d1052a7…`); `make lib-test` ok (13 ctypes tests); Python **46/46**; `make linux` ok
+(`build/ontzip-linux` 12,008,032 B `0f03ce1e…`, static stripped x86-64 ELF). New tests: `corpus ontz bam2 partial
 range decode` (ref-required + no-ref bam2, 2 blocks, start/mid/end/empty/clamp/full,
 corrupted payload clean fail, temp cleanup) and `legacy_bam2_v5` partial range checks.
 
