@@ -859,6 +859,107 @@ fn materialize_ref(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.co
     }
 }
 
+fn append_ref_bases(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, off: u64, len: u64, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, mut seq: Vec<u8>) -> u64 needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    if len == 0 {
+        return 0
+    }
+    let need_hi = off + len
+    let coff: u64 = 0
+    let cnt: u64 = 0
+    for cid in m.chunk_ids {
+        let clen = ontzip.corpus.archive.chunk_raw_len(a, cid)
+        let ce = coff + clen
+        if ce <= off {
+            coff = ce
+            continue
+        }
+        if coff >= need_hi {
+            break
+        }
+        chunk_buf.clear()
+        load_chunk(fd, a, cid, mut cache, mut chunk_buf)?
+        let from = if off > coff { off - coff } else { 0 }
+        let to = if need_hi < ce { need_hi - coff } else { clen }
+        let sl = chunk_buf.view_of()[from..to]
+        for k in 0..sl.len() {
+            let c = sl[k]
+            if c == ' ' || c == '\t' || c == '\r' {
+                continue
+            }
+            seq.push(ontzip.bam.ref.upper_base(c))
+            cnt += 1
+        }
+        coff = ce
+    }
+    if cnt != len {
+        fail .Invalid { reason: "reference content range mismatch" }
+    }
+    cnt
+}
+
+fn build_bam_ref_memory(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes) -> ontzip.bam.ref.BamRef needs { std.sys.Fs, ontzip.bam.zstd.ZstdC, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
+    let ri = match ontzip.corpus.archive.find_ref(a, m.ref_name) {
+        .Some(v) => v
+        .None => fail .Invalid { reason: "missing reference ${m.ref_name}" },
+    }
+    let re = a.refs[ri]
+    let rm = a.members[re.member_index]
+    let names = Vec.new<u8>()
+    let name_off = Vec.new<u32>()
+    let name_len = Vec.new<u16>()
+    let seq = Vec.new<u8>()
+    let seq_off = Vec.new<u64>()
+    let seq_len = Vec.new<u64>()
+    let selected = Vec.new<u64>()
+    if m.needed_contigs.len() == 0 {
+        for j in 0..re.contig_names.len() {
+            selected.push(j)
+        }
+    } else {
+        for cn in m.needed_contigs {
+            for j in 0..re.contig_names.len() {
+                if re.contig_names[j] == cn {
+                    selected.push(j)
+                    break
+                }
+            }
+        }
+    }
+    for j in selected {
+        let off: u64 = 0
+        for k in 0..j {
+            off += re.contig_lens[k]
+        }
+        let len = re.contig_lens[j]
+        let cn = re.contig_names[j]
+        let nl = cn.len()
+        if nl == 0 || nl > 65535 {
+            fail .Invalid { reason: "bam ref name" }
+        }
+        name_off.push(names.len().to_u32())
+        name_len.push(nl.to_u16())
+        for k in 0..nl {
+            names.push(cn.byte(k))
+        }
+        seq_off.push(seq.len())
+        let cnt = append_ref_bases(fd, a, rm, off, len, mut cache, mut chunk_buf, mut seq)?
+        seq_len.push(cnt)
+    }
+    if seq_len.len() == 0 || seq.len() == 0 {
+        fail .Invalid { reason: "bam ref empty" }
+    }
+    let h = ontzip.bam.ref.ref_hash(seq.view_of(), seq_len.view_of())
+    ontzip.bam.ref.BamRef {
+        names: names,
+        name_off: name_off,
+        name_len: name_len,
+        seq: seq,
+        seq_off: seq_off,
+        seq_len: seq_len,
+        hash: h,
+    }
+}
+
 fn extract_ontz(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: u32, m: ontzip.corpus.archive.Member, mut cache: BlockCache, mut chunk_buf: std.bytes.Bytes, to_stdout: bool, out_fd: std.os.Fd, threads: u64, mut bam_cache: BamDecCache) -> () needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } fails { std.sys.IoError, ontzip.corpus.archive.CorpusError } {
     let cont_path = ontzip.corpus.archive.tmp_path("cont", mi.to_u64())
     let dec_path = ontzip.corpus.archive.tmp_path("dec", mi.to_u64())
@@ -1168,6 +1269,7 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
     let plan_block_off: u64 = 0
     let plan_logical: u64 = 0
     let plan_idx: u64 = 0
+    let bam_raw_lo: u64 = 0
     let dec: std.bytes.Bytes = if is_text_codec {
         let cont = std.bytes.Bytes.with_capacity(m.content_size)
         let sh = ontzip.corpus.ffi.sha256_new()
@@ -1270,24 +1372,107 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
         rd_data
     } else {
         let cont_path = ontzip.corpus.archive.tmp_path("rcont", mi.to_u64())
-        let dec_path = ontzip.corpus.archive.tmp_path("rdec", mi.to_u64())
         let ref_path = ontzip.corpus.archive.tmp_path("rref", mi.to_u64())
         defer ontzip.corpus.archive.remove_quiet(cont_path)
-        defer ontzip.corpus.archive.remove_quiet(dec_path)
         defer ontzip.corpus.archive.remove_quiet(ref_path)
+        let scan_pos: u64 = pos0 + 4
+        let scan_block_off: u64 = 0
+        let scan_logical: u64 = 0
+        let scan_idx: u64 = 0
+        let found = false
+        let raw_lo: u64 = 0
+        let raw_hi: u64 = 0
+        if start < end {
+            while scan_idx < n_blocks.to_u64() {
+                if scan_pos + 12 > rv.len() {
+                    fail .Invalid { reason: "bgzf recipe truncated" }
+                }
+                let raw_len = ontzip.corpus.util.rd_u32(rv, scan_pos).to_u64()
+                let comp_len = ontzip.corpus.util.rd_u32(rv, scan_pos + 4).to_u64()
+                let comp_id = rv[scan_pos + 8]
+                if raw_len > 65536 || comp_len > 65510 {
+                    fail .Invalid { reason: "bad bgzf recipe block" }
+                }
+                let mut_next = scan_pos + 12
+                if comp_id == ontzip.corpus.recipe.COMP_EXC {
+                    mut_next += comp_len
+                    if mut_next > rv.len() {
+                        fail .Invalid { reason: "bgzf exception truncated" }
+                    }
+                }
+                let next_pos = mut_next
+                let block_size = comp_len + 26
+                if scan_block_off >= end {
+                    break
+                }
+                if scan_block_off + block_size <= start {
+                    scan_logical += raw_len
+                    scan_block_off += block_size
+                    scan_pos = next_pos
+                    scan_idx += 1
+                    continue
+                }
+                if !found {
+                    found = true
+                    raw_lo = scan_logical
+                }
+                raw_hi = scan_logical + raw_len
+                scan_logical += raw_len
+                scan_block_off += block_size
+                scan_pos = next_pos
+                scan_idx += 1
+            }
+        }
         write_container_to_file(fd, a, m, mut cache, mut chunk_buf, cont_path)?
-        let mut_ref = ""
+        let expect_codec: u8 = if m.codec_name == "bam" { ontzip.codec.CODEC_BAM } else { ontzip.codec.CODEC_BAM2 }
+        let mut_bam_ref = ontzip.bam.ref.empty()
+        let mut_ref_path = ""
+        let mut_file_ref = false
         if m.ref_name.len() > 0 {
-            materialize_ref(fd, a, m, ref_path, 4)?
-            mut_ref = ref_path.clone()
+            let ri = match ontzip.corpus.archive.find_ref(a, m.ref_name) {
+                .Some(v) => v
+                .None => fail .Invalid { reason: "missing reference ${m.ref_name}" },
+            }
+            let re = a.refs[ri]
+            let rm = a.members[re.member_index]
+            let total_lens: u64 = 0
+            for j in 0..re.contig_lens.len() {
+                total_lens += re.contig_lens[j]
+            }
+            if rm.content_codec == ontzip.corpus.archive.CODEC_CHUNKS && rm.outer_recipe == ontzip.corpus.recipe.RECIPE_FASTA && total_lens == rm.logical_size {
+                mut_bam_ref = build_bam_ref_memory(fd, a, m, mut cache, mut chunk_buf)?
+            } else {
+                materialize_ref(fd, a, m, ref_path, 4)?
+                mut_ref_path = ref_path.clone()
+                mut_file_ref = true
+            }
         }
-        let dopts = ontzip.platform.api.DecodeOptions {
-            threads: 4,
-            ref: mut_ref.clone(),
+        let refs = if mut_file_ref {
+            try {
+                ontzip.platform.index.load_refs(expect_codec, mut_ref_path)?
+            } catch {
+                std.sys.IoError { .. } => fail .Invalid { reason: "decode I/O error for ${m.path}" },
+                ontzip.codec.CodecError.Unsupported { .. } => fail .Unsupported { reason: "decode unsupported for ${m.path}" },
+                ontzip.codec.CodecError.Invalid { reason } => fail .Invalid { reason: "decode failed for ${m.path}: ${reason}" },
+                ontzip.codec.CodecError.Truncated => fail .Invalid { reason: "decode truncated for ${m.path}" },
+                ontzip.codec.CodecError.TooLarge => fail .Invalid { reason: "decode too large for ${m.path}" },
+                ontzip.codec.CodecError.ChecksumMismatch => fail .Mismatch { reason: "decode checksum mismatch for ${m.path}" },
+                ontzip.codec.CodecError.BadMagic => fail .Invalid { reason: "decode bad magic for ${m.path}" },
+                ontzip.codec.CodecError.BadVersion { .. } => fail .Invalid { reason: "decode bad version for ${m.path}" },
+                ontzip.codec.CodecError.BadHeader { .. } => fail .Invalid { reason: "decode bad header for ${m.path}" },
+            }
+        } else {
+            let has_ref = mut_bam_ref.hash != 0
+            ontzip.platform.index.Refs {
+                path: "",
+                bam_ref: mut_bam_ref,
+                fastq_ref: ontzip.fastq.refref.empty_reference(),
+                has_bam_ref: has_ref,
+                has_fastq_ref: false,
+            }
         }
-        let dec_ok = try {
-            ontzip.platform.api.decode_file(cont_path, dec_path, dopts)?
-            true
+        let r = try {
+            ontzip.platform.index.Reader.open_refs(cont_path, move refs)?
         } catch {
             std.sys.IoError { .. } => fail .Invalid { reason: "decode I/O error for ${m.path}" },
             ontzip.codec.CodecError.Unsupported { .. } => fail .Unsupported { reason: "decode unsupported for ${m.path}" },
@@ -1298,18 +1483,48 @@ fn extract_range_ontz_bgzf(fd: std.os.Fd, a: ontzip.corpus.archive.Archive, mi: 
             ontzip.codec.CodecError.BadMagic => fail .Invalid { reason: "decode bad magic for ${m.path}" },
             ontzip.codec.CodecError.BadVersion { .. } => fail .Invalid { reason: "decode bad version for ${m.path}" },
             ontzip.codec.CodecError.BadHeader { .. } => fail .Invalid { reason: "decode bad header for ${m.path}" },
-            ontzip.io.UsageError { msg } => fail .Invalid { reason: "decode rejected for ${m.path}: ${msg}" },
         }
-        let _ = dec_ok
-        let dec_vec = std.sys.Fs.read(dec_path)?
-        let out_b = std.bytes.Bytes.from_vec(move dec_vec)
-        if out_b.len() != m.logical_size {
+        defer r.close()
+        if r.header.codec != expect_codec {
+            fail .Invalid { reason: "decode failed for ${m.path}: unexpected container codec" }
+        }
+        if r.entries.len() == 0 {
+            fail .Invalid { reason: "decode failed for ${m.path}: bam container empty" }
+        }
+        if r.total_raw() != m.logical_size {
             fail .Mismatch { reason: "decoded content size mismatch: ${m.path}" }
         }
-        out_b
+        if !found {
+            std.bytes.Bytes.new()
+        } else {
+            if raw_hi > m.logical_size {
+                fail .Invalid { reason: "bgzf recipe exceeds logical size" }
+            }
+            let raw = try {
+                r.read_raw_range_partial(raw_lo, raw_hi - raw_lo)?
+            } catch {
+                std.sys.IoError { .. } => fail .Invalid { reason: "decode I/O error for ${m.path}" },
+                ontzip.codec.CodecError.Unsupported { .. } => fail .Unsupported { reason: "decode unsupported for ${m.path}" },
+                ontzip.codec.CodecError.Invalid { reason } => fail .Invalid { reason: "decode failed for ${m.path}: ${reason}" },
+                ontzip.codec.CodecError.Truncated => fail .Invalid { reason: "decode truncated for ${m.path}" },
+                ontzip.codec.CodecError.TooLarge => fail .Invalid { reason: "decode too large for ${m.path}" },
+                ontzip.codec.CodecError.ChecksumMismatch => fail .Mismatch { reason: "decode checksum mismatch for ${m.path}" },
+                ontzip.codec.CodecError.BadMagic => fail .Invalid { reason: "decode bad magic for ${m.path}" },
+                ontzip.codec.CodecError.BadVersion { .. } => fail .Invalid { reason: "decode bad version for ${m.path}" },
+                ontzip.codec.CodecError.BadHeader { .. } => fail .Invalid { reason: "decode bad header for ${m.path}" },
+            }
+            if raw.len() != raw_hi - raw_lo {
+                fail .Invalid { reason: "range decode length mismatch" }
+            }
+            bam_raw_lo = raw_lo
+            raw
+        }
     }
     let decv = dec.view_of()
-    let dec_base: u64 = if is_text_codec { plan_logical } else { 0 }
+    if !is_text_codec && start == end {
+        return
+    }
+    let dec_base: u64 = if is_text_codec { plan_logical } else { bam_raw_lo }
     let pos: u64 = plan_pos
     let block_off: u64 = plan_block_off
     let logical_off: u64 = plan_logical

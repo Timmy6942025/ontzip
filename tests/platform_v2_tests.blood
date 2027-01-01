@@ -744,6 +744,23 @@ priv fn legacy_bam2_v5(td_path: str, name: str, nblocks: u64, nrecords: u64) -> 
     let rb = read_file(reg)
     let rec_start = bam_records_start(raw.view_of())
     assert rb.len() == raw.len() - rec_start && std.bytes.eq(rb.view_of(), raw.view_of()[rec_start..raw.len()])
+    let rr = ontzip.platform.index.Reader.open(cont_path, "") catch { _ => { assert false; return } }
+    defer rr.close()
+    let total = rr.total_raw()
+    assert total == raw.len()
+    let pr = [
+        [0u64, 10u64],
+        [total / 2, total / 2 + 50],
+        [total - 20, total],
+        [0u64, total],
+        [total / 3, total / 3],
+    ]
+    for k in 0..pr.len() {
+        let s0 = pr[k][0]
+        let e0 = pr[k][1]
+        let part = rr.read_raw_range_partial(s0, e0 - s0) catch { _ => { assert false; return } }
+        assert part.len() == e0 - s0 && std.bytes.eq(part.view_of(), raw.view_of()[s0..e0])
+    }
     let sam = std.path.join(td_path, "v5_${name}.sam")
     assert ontzip.io.run(["bam2sam", cont_path.clone(), sam.clone()]) == 0
     assert read_file(sam).len() > 0

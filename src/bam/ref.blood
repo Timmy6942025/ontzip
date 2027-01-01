@@ -105,12 +105,18 @@ pub fn parse_fasta(data: [u8]) -> BamRef fails { ontzip.codec.CodecError } {
     if r.seq_len.len() == 0 || r.seq.len() == 0 {
         fail .Invalid { reason: "bam ref empty" }
     }
-    let h = ontzip.checksum.xxh64_default(r.seq.view_of())
-    for i in 0..r.seq_len.len() {
-        h = mix64(h ^ r.seq_len[i])
-    }
-    r.hash = h
+    r.hash = ref_hash(r.seq.view_of(), r.seq_len.view_of())
     r
+}
+
+/// Reference hash used by BAM/BAM2 containers: XXH64 of the concatenated
+/// uppercase bases mixed with each contig length in order.
+pub fn ref_hash(seq: [u8], seq_lens: [u64]) -> u64 {
+    let h = ontzip.checksum.xxh64_default(seq)
+    for i in 0..seq_lens.len() {
+        h = mix64(h ^ seq_lens[i])
+    }
+    h
 }
 
 pub fn load_fasta(path: str) -> BamRef needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {

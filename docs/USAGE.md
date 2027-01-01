@@ -1092,14 +1092,22 @@ covering the requested range) and, since Wave 8D, for ONTZ+BGZF members: VCF/BED
 ONTZ container in memory, check its SHA-256/size, decode it with the codec's in-memory
 decoder, and rebuild only the requested BGZF blocks (byte-exact; e.g. sup SV VCF 64 KiB range
 1.11 s / 1.19 GB RSS, tier1 0.72 s / 371 MB RSS vs 0.02 s / 28 MB on the pre-route chunk
-path); BAM/BAM2 materialize container + reference to temp files, decode, read the decoded
-member back, and rebuild the requested BGZF blocks (correct but heavy for large BAMs). Since
-Wave 11A, BGZF recipe metadata is validated before range rebuild: recipe bounds, `comp_id` in
-`{0,1,2}`, sum `raw_len` == logical size, sum `comp_len + 26` == raw size, and `COMP_EXC`
-payloads are inflated and checked against the raw block, so crafted recipes (e.g. `n_blocks=0`
-or a reduced `comp_len`) fail cleanly with exit 1 (`bgzf recipe content size mismatch` /
-`bgzf recipe output size mismatch` / `bad bgzf recipe block`) instead of returning empty or
-wrong bytes; valid archives still range byte-exact. A BGZF
+path); BAM/BAM2 (Wave 11B) write the container to a temp file and verify its full SHA-256/size,
+build the reference in memory from the reference member's FASTA-recipe content chunks when
+possible (otherwise materialize the needed contigs to a temp FASTA), decode only the ONTZ
+blocks overlapping the requested BGZF blocks (BAM2 v4+ single-block ranges decode standalone
+with cross-block dependency closure; multi-block ranges and single blocks whose QUAL-block
+count reaches 3/4 of the container's block count use the container-level batched decode once
+and copy the overlapping slices), and rebuild only the requested BGZF blocks. No decoded BAM temp file or full decoded BAM buffer is
+created; output is byte-identical to full extraction. Blocks that fall back to container-level
+decode still decode the whole container (e.g. tumor q=12 blocks), so range on a large BAM can
+still cost a full container decode; partial decode pays off most on q=1–4 blocks and small
+ranges. Since Wave 11A, BGZF recipe metadata is validated before range rebuild: recipe bounds,
+`comp_id` in `{0,1,2}`, sum `raw_len` == logical size, sum `comp_len + 26` == raw size, and
+`COMP_EXC` payloads are inflated and checked against the raw block, so crafted recipes (e.g.
+`n_blocks=0` or a reduced `comp_len`) fail cleanly with exit 1 (`bgzf recipe content size
+mismatch` / `bgzf recipe output size mismatch` / `bad bgzf recipe block`) instead of returning
+empty or wrong bytes; valid archives still range byte-exact. A BGZF
 `.vcf.gz` member can be stored as `auto` (BGZF recipe + zstd blocks, fast chunk-level range) or
 `ontz+recipe` with `codec=vcf` (VCF4 container, smaller; Wave 8D's `experiments/ontc-v3`
 manifest routes the two HG002 SV VCFs this way: 31,109,164 B stored vs 48,702,987 B in

@@ -2219,9 +2219,19 @@ container blocks overlapping the requested logical range via
 BED blocks are self-contained; VCF4 blocks with `FLAG_STREAM_MODEL` also replay their stream
 predecessor chain back to a non-dependent block or the stream's first block), returning only
 the requested overlap slices, then rebuild only the requested BGZF blocks from the recipe;
-BAM/BAM2 write the container + materialized reference to temp files, decode with `decode_file`,
-read the decoded member back, and rebuild the requested BGZF blocks; other ONTZ members reject
-range (`range extraction not supported for ONTZ members`).
+BAM/BAM2 (Wave 11B) scan the BGZF recipe for the overlapping BGZF blocks and raw span, write
+the container to a temp file (verifying the full container SHA-256 and size), build the BAM
+reference in memory from the reference member's FASTA-recipe content chunks when available
+(otherwise materialize the needed contigs to a temp FASTA), validate the container codec,
+non-empty entry table and raw length against the member metadata, and decode only the
+overlapping ONTZ blocks with `Reader.read_raw_range_partial` (BAM2 v4+ single-block ranges
+decode standalone with cross-block dependency closure; multi-block ranges and single blocks
+whose QUAL-block count reaches 3/4 of the container's block count, e.g. the q=12 blocks of the
+12-block tumor container, use the container-level batched decode once and copy the overlapping
+slices), then rebuild only the requested BGZF blocks from the recipe. No decoded BAM temp file or full decoded BAM buffer is created; the output is
+byte-identical to full extraction and the full container SHA-256/size and header/index checks
+remain (inner block CRC/xxh checks cover the decoded blocks). Other ONTZ members reject range
+(`range extraction not supported for ONTZ members`).
 ## 6. Final results
 
 ### Final-build headline results (Wave 10 H2h on `5b95cba`, `bf2b6537…`; sizes byte-identical to Wave 9 H2g `79bc926c…`; Wave 9A FQZ10 speed + Wave 9B BAMZ v6 SME decode two-worker batch policy + Wave 9C + Wave 9D Python API + Wave 9E release readiness on Wave 8 H2f `00d814e`; Wave 8A2 FST2 C decode kernel + Wave 8B + Wave 8E + Wave 8F + Wave 8C + Wave 8D + Wave 8A + Wave 7C + Wave 6 + Wave 7A integrated)

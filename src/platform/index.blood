@@ -509,6 +509,17 @@ pub fn Reader.open(path: str, ref_path: str) -> Reader needs { std.sys.Fs } fail
     let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     let idx = load_index_fd(fd, path) catch { e => { std.sys.Fs.close_quiet(move fd); fail e } }
     let refs = load_refs(idx.header.codec, ref_path) catch { e => { std.sys.Fs.close_quiet(move fd); fail e } }
+    reader_from_fd(path, move fd, move idx, move refs)
+}
+
+/// Open a random-access reader with caller-supplied reference state.
+pub fn Reader.open_refs(path: str, move refs: Refs) -> Reader needs { std.sys.Fs } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    let idx = load_index_fd(fd, path) catch { e => { std.sys.Fs.close_quiet(move fd); fail e } }
+    reader_from_fd(path, move fd, move idx, move refs)
+}
+
+priv fn reader_from_fd(path: str, move fd: std.os.Fd, move idx: ContainerIndex, move refs: Refs) -> Reader needs { std.sys.Fs } {
     let fqz5 = false
     let pod5 = idx.header.codec == ontzip.codec.CODEC_POD5
     if idx.entries.len() > 0 {
@@ -1017,6 +1028,95 @@ fn decode_bam2_block(r: Reader, bh: ontzip.container.BlockHeader, comp: [u8]) ->
         },
         .None => fail .Invalid { reason: "bam2 decode needs a seekable file" },
     }
+}
+
+/// Decode a raw byte range [offset, offset+length) by decoding only the blocks
+/// that overlap the range. BAM2 v4+ single-block ranges decode standalone with
+/// their dependency closure unless the block needs QUAL from 3/4+ of the
+/// container's blocks; multi-block ranges (and that high-QUAL case) use the
+/// container-level batched decode once and copy the overlapping slices.
+pub fn Reader.read_raw_range_partial(r: Reader, offset: u64, length: u64) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
+    let total = r.total_raw()
+    if offset > total || length > total - offset {
+        fail .Invalid { reason: "range out of bounds" }
+    }
+    let out = std.bytes.Bytes.with_capacity(length)
+    if length == 0 {
+        return out
+    }
+    let end = offset + length
+    let is_bam2 = r.header.codec == ontzip.codec.CODEC_BAM2
+    let v4 = if is_bam2 { r.bam2_v4plus()? } else { false }
+    let all_raw = std.bytes.Bytes.new()
+    let have_all = false
+    if v4 && r.entries.len() > 1 {
+        let n_total = r.entries.len()
+        let n_hit: u64 = 0
+        let pos0: u64 = 0
+        let i: u64 = 0
+        while i < n_total {
+            let rl0 = r.entries[i].raw_len.to_u64()
+            let b_end0 = pos0 + rl0
+            if b_end0 > offset && pos0 < end {
+                n_hit += 1
+            }
+            pos0 = b_end0
+            i += 1
+        }
+        let mut_use_all = n_hit > 1
+        if !mut_use_all {
+            let sum_q: u64 = 0
+            let posq: u64 = 0
+            let j: u64 = 0
+            while j < n_total {
+                let rlq = r.entries[j].raw_len.to_u64()
+                let bq = posq + rlq
+                if bq > offset && posq < end {
+                    sum_q += r.bam2_qual_blocks(j)?.to_u64()
+                }
+                posq = bq
+                j += 1
+            }
+            if sum_q * 4 >= n_total * 3 {
+                mut_use_all = true
+            }
+        }
+        if mut_use_all {
+            let thr = if r.threads == 0 { 4 } else { r.threads }
+            all_raw = r.decode_bam2_all_raw(thr)?
+            have_all = true
+        }
+    }
+    let pos: u64 = 0
+    let i: u64 = 0
+    while i < r.entries.len() && pos < end {
+        let rl = r.entries[i].raw_len.to_u64()
+        let b_end = pos + rl
+        if b_end > offset {
+            let from = if offset > pos { offset - pos } else { 0 }
+            let to = if end < b_end { end - pos } else { rl }
+            if have_all {
+                let raw = all_raw.view_of()[pos..b_end]
+                if to > raw.len() || from > to {
+                    fail .Invalid { reason: "decoded block shorter than index raw_len" }
+                }
+                out.push_bytes(raw[from..to])
+            } else {
+                let dec = r.decode_block(i)?
+                let raw = dec.raw.view_of()
+                if to > raw.len() || from > to {
+                    fail .Invalid { reason: "decoded block shorter than index raw_len" }
+                }
+                out.push_bytes(raw[from..to])
+            }
+        }
+        pos = b_end
+        i += 1
+    }
+    if out.len() != length {
+        fail .Invalid { reason: "range decode length mismatch" }
+    }
+    out
 }
 
 /// Decode a raw byte range [offset, offset+length) of the container's raw

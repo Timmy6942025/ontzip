@@ -2457,3 +2457,89 @@ zstd-19 on the 182 raw blocks; standalone zstd-19 microbenchmark ~+106 s CPU).
   findings (1 pre-existing advice); `selftest` 34/34; Python 46/46; `make lib-test` ok;
   `make linux` ok (`build/ontzip-linux` 11,988,832 B `50b2c74b…`). Full conformance matrix,
   red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 12B.
+
+## 32. Wave 11B — BAM/BAM2 partial range decode for ONTC range reads (2027-01-01)
+
+`corpus range` on ONTZ+BGZF BAM/BAM2 members no longer decodes the whole member to a temp BAM.
+`extract_range_ontz_bgzf` scans the BGZF recipe for the overlapping blocks and raw span,
+writes the container to a temp file while verifying its full SHA-256/size
+(`write_container_to_file`), builds the BAM reference in memory from the reference member's
+FASTA-recipe content chunks when `content_codec == CODEC_CHUNKS && outer_recipe ==
+RECIPE_FASTA` and the contig lengths sum to the member logical size (otherwise
+`materialize_ref` writes the needed contigs to a temp FASTA and `load_refs` parses it), opens
+`Reader.open_refs` on the temp container (validating codec `bam`/`bam2`, non-empty entries,
+`total_raw == logical_size`), decodes only the overlapping ONTZ blocks with
+`Reader.read_raw_range_partial`, and rebuilds only the requested BGZF blocks (`bam_raw_lo` as
+the decoded base). No decoded BAM temp file or full decoded BAM buffer is created; empty BAM
+ranges validate the container and return without inner decode/rebuild.
+
+`Reader.read_raw_range_partial` policy: BAM2 v4+ single-block ranges decode standalone via
+`decode_block` (`decode_bam2_block` with cross-block dedup/QUAL dependency closure); multi-block
+ranges (`n_hit > 1`, including full coverage) and single blocks whose `bam2_qual_blocks` count
+reaches 3/4 of the container's block count (`sum_q * 4 >= n_total * 3`; q >= 9 for the 12-block
+tumor container, matching Wave 10D) call `decode_bam2_all_raw` once (4 threads) and copy the
+overlapping slices. BAM v1 and BAM2 single-block/legacy containers use the existing per-block
+decode path. Wave 11A's full BGZF recipe metadata validation remains in place before rebuild.
+
+**Layout findings** (full16 `experiments/ontc-v3/manifest.tsv`, created with baseline binary:
+**1,588,552,216 B** sha256 `41e44ef4c367e4e01fd233cacf56c720fee0c07359d7a07369632b6af9d70357`,
+16 members / 3 refs / 174,357 chunks / 212 blocks; create 1775.92 s real / 3910.35 user / 12.49
+sys, max RSS 3,353,313,280 B, peak footprint 3,343,076,544 B, load 7.03→62.48):
+- `demo.bam`: container **30,126,526 B** `5e95373ff5532d94…`, 4 blocks raw 128,498,002 B,
+  q per block `[2,2,2,1]`, 2,561 BGZF blocks.
+- `demo_normal.bam`: container **41,563,780 B** `662cc3edbc21d63e…`, 5 blocks raw
+  163,501,549 B, q `[1,1,1,1,1]`, 3,194 BGZF blocks.
+- `demo_tumor.bam`: container **91,470,017 B** `edb4dbbc64d1658f…` (matches Wave 10D), 12
+  blocks raw 382,070,490 B, q `[12,3,2,1,3,4,10,3,3,4,1,12]`, 7,603 BGZF blocks.
+- Reference members are FASTA-recipe content chunks (chr20 64,444,167 bases, demo.fasta
+  235,266,715 bases, tb 4,411,532 bases), so the in-memory ref builder is used for all three
+  BAM members.
+
+**Measured `corpus range`** on full16 (baseline `build/ontzip` Wave 11A
+11,549,683 B `86315f12…`; new final build 11,582,739 B `e45d0ac2…`; one run each, shared host,
+load before→after in parentheses; all outputs `match=true` against expected SHA-256 of the
+original corpora file slice):
+
+| member / range | baseline wall / user / RSS | new wall / user / RSS | notes |
+|---|---|---|---|
+| demo b3 q=1 | 253.87 s / 407.46 s / 1118.3 MiB (11.8→44.5) | **162.52 s / 462.75 s / 535.2 MiB** (23.6→26.6) | best lower-load run on pre-rebase build: 76.36 s / 273.94 s / 555.6 MiB (22.4→15.3) |
+| demo start q=2 | (baseline same full decode) | 189.41 s / 1206.95 s / 571.0 MiB (26.6→50.7) | 8-thread NEON teams spin under load; user > baseline |
+| demo mid q=2 | — | 230.58 s / 1561.37 s / 560.3 MiB (50.7→41.4) | |
+| demo end q=1 | — | 128.58 s / 396.18 s / 558.7 MiB (41.4→22.9) | |
+| demo boundary (2 blocks) | — | 206.88 s / 370.28 s / 562.2 MiB (22.9→15.0) | container fallback; 1.23× wall / 1.10× user / 1.99× RSS vs baseline |
+| demo empty / clamp | — | 1.74 s / 1.68 s / 505.0 MiB; 1.72 s / 1.66 s / 505.1 MiB | clamp hits EOF BGZF block only |
+| normal b0 q=1 | 335.93 s / 575.04 s / 415.9 MiB (44.5→10.6) | **114.29 s / 396.76 s / 204.3 MiB** (13.5→14.6) | 2.94× wall / 1.45× user / 2.04× RSS |
+| normal boundary (2 blocks) | — | 226.84 s / 431.74 s / 410.1 MiB (14.6→4.7) | container fallback; 1.48× wall / 1.33× user vs baseline |
+| normal empty | — | 0.62 s / 0.58 s / 149.8 MiB | |
+| tumor b3 q=1 | 392.88 s / 648.02 s / 1138.7 MiB (10.6→22.0) | **86.17 s / 307.28 s / 783.2 MiB** (4.4→6.5) | 4.56× wall / 2.11× user / 1.45× RSS |
+| tumor b4 q=3 | — | 187.21 s / 910.09 s / 788.2 MiB (6.5→23.5) | |
+| tumor boundary (blocks 3+4, q=1+3) | — | **327.56 s / 618.48 s / 771.7 MiB** (25.3→13.3) | container fallback (final policy); old standalone policy was 383.79 s / 1627.49 s / 804.8 MiB |
+| tumor start (q=12) | — | **337.20 s / 638.32 s / 758.1 MiB** (15.2→7.0) | container fallback; 1.17× wall / 1.02× user / 1.50× RSS vs baseline |
+| tumor empty | — | 0.94 s / 0.82 s / 149.9 MiB | |
+
+Byte-identical range SHA-256 evidence (expected slice = original corpora file slice): demo
+b3 `1017f9a6…`, start `3c2c0bc1…`, mid `60afcef4…`, end `a25fed68…`, boundary `db391fa6…`,
+clamp `41f45e0c…`, empty `e3b0c442…`; normal b0 `941893a3…`, boundary `ff5a79ec…`, empty
+`e3b0c442…`; tumor b3 `f76bc4bc…`, b4 `60250ef1…`, boundary `210a366a…`, start `20a4cdd8…`,
+empty `e3b0c442…`; all 16 full16 range runs matched.
+
+**Gates (final build `e45d0ac2…`):** `blood check` ok; `blood lint` 0 findings (1 pre-existing
+advice `src/cram/cram.blood:113`); `blood test --timeout 120` **307/307** (306 upstream + new
+`corpus ontz bam2 partial range decode`); `selftest` 34/34; legacy conformance **50/50** (16
+legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `e45d0ac2…`);
+`make lib-test` ok (13 ctypes tests); Python **46/46**; `make linux` ok (`build/ontzip-linux`
+11,940,768 B `a718e938…`, static stripped x86-64 ELF). New tests: `corpus ontz bam2 partial
+range decode` (ref-required + no-ref bam2, 2 blocks, start/mid/end/empty/clamp/full,
+corrupted payload clean fail, temp cleanup) and `legacy_bam2_v5` partial range checks.
+
+**Honest limits:** q>=9 blocks and multi-block ranges still decode the full container (tumor
+start/boundary ~328–337 s, RSS ~758–772 MiB vs baseline 1139 MiB); partial decode wins most
+on q=1 single-block ranges (normal/tumor 2.9–4.6× wall, ~2.0–2.1× RSS on demo/normal q=1,
+1.45× on tumor because MM6 closure still decodes SEQ primaries); q=2–4 standalone blocks use
+multiple NEON teams (8/6 threads) whose spin barriers inflate user CPU under shared-host load
+(demo q=2 189–231 s / 1207–1561 user vs baseline 254 s / 407 user; wall still 1.1–1.3× faster
+and RSS ~2× lower; quiet-load demo q=1 76 s / 274 user); no full conformance matrix,
+red-team suites, or x86-64 Linux Actions runtime rerun in this wave; BAM v1 is covered by
+tests/fixtures, not a full16 member; unusual FASTA layouts fall back to materialized reference
+files; the full16 archive was created with the baseline binary and is byte-identical to Wave
+10 H2h (`41e44ef4…`).

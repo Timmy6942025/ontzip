@@ -5260,3 +5260,62 @@ findings (1 pre-existing advice); `selftest` 34/34; Python **46/46**; `make lib-
 exported symbols, 13 ctypes tests); `make linux` ok (`build/ontzip-linux` 11,988,832 B
 `50b2c74b…`). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification
 were not re-run for Wave 12B (Wave 11A / Wave 10 H2h results remain the reference).
+
+## Wave 11B — BAM/BAM2 partial range decode experiments (2027-01-01)
+
+Hypothesis: ONTC `corpus range` on BAM/BAM2 ONTZ+BGZF members can avoid decoding the full
+member to a temp BAM by validating the full container SHA-256/size, building the reference in
+memory from FASTA-recipe chunks, and decoding only the ONTZ blocks overlapping the requested
+BGZF blocks, while keeping byte-identical output. Verified on the full16 archive
+(1,588,552,216 B `41e44ef4…`, byte-identical to Wave 10 H2h; create 1775.92 s real / 3910.35
+user / 12.49 sys, max RSS 3,353,313,280 B at load 7.03→62.48).
+
+Layout findings: `demo.bam` container 30,126,526 B `5e95373f…` (4 blocks, raw 128,498,002 B,
+q `[2,2,2,1]`, 2,561 BGZF blocks); `demo_normal.bam` 41,563,780 B `662cc3ed…` (5 blocks, raw
+163,501,549 B, q `[1,1,1,1,1]`, 3,194 BGZF blocks); `demo_tumor.bam` 91,470,017 B `edb4dbbc…`
+(12 blocks, raw 382,070,490 B, q `[12,3,2,1,3,4,10,3,3,4,1,12]`, 7,603 BGZF blocks). Reference
+members are FASTA-recipe content chunks (chr20 64,444,167 bases, demo.fasta 235,266,715 bases,
+tb 4,411,532 bases), so all three BAM members use the in-memory ref builder.
+
+Results: q=1 single-block ranges win strongly — normal b0 114.29 s / 396.76 user / 204.3 MiB
+vs baseline 335.93 s / 575.04 user / 415.9 MiB (2.94× wall, 1.45× less user, 2.04× lower
+RSS); tumor b3 86.17 s / 307.28 user / 783.2 MiB vs baseline 392.88 s / 648.02 user / 1138.7
+MiB (4.56× / 2.11× less user / 1.45× lower RSS); demo b3 final-build 162.52 s / 462.75 user /
+535.2 MiB at load 23.6→26.6 (1.56× / 2.09× RSS; lower-load pre-rebase run 76.36 s / 273.94
+user / 555.6 MiB at load 22.4→15.3 = 3.32× / 2.01× RSS). Multi-block container fallback
+saves ~1.5–2.0× RSS and avoids the decoded BAM temp file/full buffer: demo boundary 206.88 s
+/ 370.28 user / 562.2 MiB; normal boundary 226.84 s / 431.74 user / 410.1 MiB; tumor boundary
+327.56 s / 618.48 user / 771.7 MiB; tumor q=12 start 337.20 s / 638.32 user / 758.1 MiB vs
+baseline 392.88 s / 648.02 user / 1138.7 MiB (1.17× wall / 1.50× lower RSS). Empty ranges
+validate the container and skip inner decode/rebuild (demo 1.74 s, normal 0.62 s, tumor 0.94 s).
+
+Rejected / recorded negatives:
+- Naive "decode every overlapping block standalone sequentially" was slower than container
+  decode for multi-block ranges: on the 6-block 1 MiB `demo_tumor` slice (3,163,340 B BGZF /
+  5,988,339 raw / q=1 all) a 3 MB multi-block range took 18.96 s vs baseline 8.26 s under
+  load 20–77, and q=1 `0+100` took 45 s / 91 user vs baseline 38.9 s / 36 user (spin-team
+  contention); rejected and replaced by `n_hit > 1` container fallback.
+- Full16 tumor boundary (blocks 3+4, q=1+3) under the old multi-block standalone policy took
+  383.79 s / 1627.49 user / 804.8 MiB (load 23.5→15.2); final container fallback took 327.56 s
+  / 618.48 user / 771.7 MiB (load 25.3→13.3) with byte-identical output (`210a366a…`); old
+  policy rejected.
+- Standalone q=2–4 blocks use multiple NEON teams (8 threads for q=2, 6 for q=3) whose spin
+  barriers inflate user CPU under shared-host load: demo q=2 start 189.41 s / 1206.95 user /
+  571.0 MiB and mid 230.58 s / 1561.37 user / 560.3 MiB vs baseline 253.87 s / 407.46 user /
+  1118.3 MiB; wall/RSS still improve but user is 3.0–3.8× baseline; tumor b4 q=3 187.21 s /
+  910.09 user vs baseline 392.88 s / 648.02 user. Not changed in this wave to preserve Wave
+  10D quiet-host team scheduling; documented as a load-sensitivity caveat.
+- In-memory reference builder requires FASTA-recipe content chunks whose contig lengths sum to
+  `logical_size`; FASTA with embedded whitespace/CRLF sequence bytes fails the check and falls
+  back to `materialize_ref` temp FASTA (correct, less RSS saving); not rejected.
+- Empty-range mid-block previously decoded one ONTZ block; changed to skip inner decode/rebuild
+  while still validating the container (demo empty 1.74 s, clamp EOF-only 1.72 s).
+
+Gates on final build `e45d0ac2…` (11,582,739 B): `blood check` ok; `blood lint` 0 findings (1
+pre-existing advice); `blood test --timeout 120` **307/307**; `selftest` 34/34; legacy
+conformance **50/50** (refreshed for `e45d0ac2…`); `make lib-test` ok (13 ctypes); Python
+**46/46**; `make linux` ok (`build/ontzip-linux` 11,940,768 B `a718e938…`). Full conformance
+matrix, red-team suites, and x86-64 Linux Actions runtime were not rerun in Wave 11B. Scratch
+measurement helpers (`analyze_full16.py`, `bench_ranges.py`, `ontc_extract_container.py`) and
+the temporary q probe test were left out of the repository; the main checkout and other
+worktrees were untouched.

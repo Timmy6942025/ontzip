@@ -2095,3 +2095,104 @@ test "corpus ontz vcf bed streaming range decode" {
         assert ontc_extract_clean_fail(t.path(), "vcf_complen0_ext.ontc", c_cl.view_of(), vgz_path)
     }
 }
+
+test "corpus ontz bam2 partial range decode" {
+    provide { std.sys.Host, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.interop.FmtC, ontzip.platform.api.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let t = std.test.TempDir.with_prefix("corpus") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move t)
+        let ref = read_file("tests/fixtures/cram/ref.fa")
+        let bam = read_file("tests/fixtures/cram/sample.bam")
+        assert ref.len() > 0 && bam.len() > 0
+        let ref_path = std.path.join(t.path(), "ref.fa")
+        let bam_path = std.path.join(t.path(), "sample.bam")
+        assert write_file(ref_path, ref.view_of())
+        assert write_file(bam_path, bam.view_of())
+        let opts = ontzip.corpus.archive.EncodeOpts {
+            block_size: 16384,
+            level: 3,
+            min_chunk: 512,
+            max_chunk: 4096,
+            mask_bits: 10,
+            codec_block_size: 1024,
+            threads: 1,
+            use_lzma: true,
+        }
+        let spec_ref_path = std.path.join(t.path(), "spec_ref.tsv")
+        let spec_ref = "${ref_path}\tref\tref.fa\t\t-\n${bam_path}\tontz+recipe\tref.fa\tbam2\t-\n"
+        assert write_file(spec_ref_path, std.bytes.of_str(spec_ref).view_of())
+        let arc_ref_path = std.path.join(t.path(), "ref.ontc")
+        let st1 = ontzip.corpus.archive.encode(arc_ref_path, spec_ref_path, opts) catch { _ => { assert false; return } }
+        assert st1.n_members == 2 && st1.n_refs == 1
+        let fd1 = std.sys.Fs.open(arc_ref_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd1)
+        let a1 = ontzip.corpus.archive.open_archive(fd1) catch { _ => { assert false; return } }
+        let m1 = a1.members[1]
+        assert m1.content_codec == ontzip.corpus.archive.CODEC_ONTZ
+        assert m1.outer_recipe == ontzip.corpus.recipe.RECIPE_BGZF
+        assert m1.codec_name == "bam2"
+        assert m1.ref_name == "ref.fa"
+        let full1 = std.path.join(t.path(), "full1.bam")
+        ontzip.corpus.extract.extract_member(fd1, a1, 1, full1, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(full1).view_of(), bam.view_of())
+        let blen = bam.len()
+        let ranges = [
+            [0u64, 1u64],
+            [0u64, 100u64],
+            [100u64, 600u64],
+            [blen / 2, blen / 2 + 1],
+            [blen / 2, blen / 2],
+            [600u64, 664u64],
+            [blen - 10, blen],
+            [blen - 10, blen + 100],
+            [0u64, blen],
+            [blen, blen],
+        ]
+        for k in 0..ranges.len() {
+            let s0 = ranges[k][0]
+            let e0_in = ranges[k][1]
+            let e0 = if e0_in > blen { blen } else { e0_in }
+            let p = std.path.join(t.path(), "r1_${k}.bin")
+            ontzip.corpus.extract.extract_range(fd1, a1, 1, p, s0, e0_in) catch { _ => { assert false; return } }
+            let got = read_file(p)
+            assert got.len() == e0 - s0
+            assert std.bytes.eq(got.view_of(), bam.view_of()[s0..e0])
+        }
+        assert ontzip.corpus.extract.verify_all(fd1, a1, 1) == 0
+        assert !(std.sys.Fs.exists(ontzip.corpus.archive.tmp_path("rcont", 1)) ?? true)
+        assert !(std.sys.Fs.exists(ontzip.corpus.archive.tmp_path("rref", 1)) ?? true)
+        assert !(std.sys.Fs.exists(ontzip.corpus.archive.tmp_path("rdec", 1)) ?? true)
+        let spec_nr_path = std.path.join(t.path(), "spec_nr.tsv")
+        let spec_nr = "${bam_path}\tontz+recipe\t-\tbam2\t-\n"
+        assert write_file(spec_nr_path, std.bytes.of_str(spec_nr).view_of())
+        let arc_nr_path = std.path.join(t.path(), "nr.ontc")
+        let st2 = ontzip.corpus.archive.encode(arc_nr_path, spec_nr_path, opts) catch { _ => { assert false; return } }
+        assert st2.n_members == 1 && st2.n_refs == 0
+        let fd2 = std.sys.Fs.open(arc_nr_path, .Read) catch { _ => { assert false; return } }
+        defer std.sys.Fs.close_quiet(move fd2)
+        let a2 = ontzip.corpus.archive.open_archive(fd2) catch { _ => { assert false; return } }
+        assert a2.members[0].codec_name == "bam2" && a2.members[0].ref_name == ""
+        let full2 = std.path.join(t.path(), "full2.bam")
+        ontzip.corpus.extract.extract_member(fd2, a2, 0, full2, 1) catch { _ => { assert false; return } }
+        assert std.bytes.eq(read_file(full2).view_of(), bam.view_of())
+        for k in 0..ranges.len() {
+            let s0 = ranges[k][0]
+            let e0_in = ranges[k][1]
+            let e0 = if e0_in > blen { blen } else { e0_in }
+            let p = std.path.join(t.path(), "r2_${k}.bin")
+            ontzip.corpus.extract.extract_range(fd2, a2, 0, p, s0, e0_in) catch { _ => { assert false; return } }
+            let got = read_file(p)
+            assert got.len() == e0 - s0
+            assert std.bytes.eq(got.view_of(), bam.view_of()[s0..e0])
+        }
+        let orig = read_file(arc_ref_path)
+        let bad = Vec.with_capacity<u8>(orig.len())
+        for b in orig {
+            bad.push(b)
+        }
+        let cut: u64 = 128
+        bad[cut] = bad[cut] ^ 0xFF
+        let bad_path = std.path.join(t.path(), "bad.ontc")
+        assert write_file(bad_path, bad.view_of())
+        assert ontc_range_clean_fail(t.path(), "bad_range.ontc", bad.view_of(), bam_path)
+    }
+}

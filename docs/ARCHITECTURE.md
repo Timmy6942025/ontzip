@@ -2092,11 +2092,26 @@ Wave 8A and `experiments/frontier-hardware/` (S13 worktree).
   (checked for v1); `extract_range_ontz_bgzf` makes `corpus range` work for ONTZ+BGZF members:
   VCF/BED assemble the container in memory (SHA-256 + size check), decode with
   `vcf.stream.decode_container_mem` / `bed.stream.decode_container_mem`, check decoded
-  logical size, and rebuild only the requested BGZF blocks; BAM/BAM2 write container +
-  materialized reference to temp files, decode with `decode_file`, read the decoded member
-  back, and rebuild the requested BGZF blocks. Other ONTZ members reject range (`range
-  extraction not supported for ONTZ members`); gzip/bam-fastq/cram recipes reject range
-  (`range extraction not supported for this recipe`).
+  logical size, and rebuild only the requested BGZF blocks; BAM/BAM2 (Wave 11B) scan the BGZF
+  recipe for the overlapping blocks and raw span, write the container to a temp file
+  (`write_container_to_file` checks the full container SHA-256/size), build the BAM reference
+  in memory from the reference member's FASTA-recipe content chunks when
+  `content_codec == CODEC_CHUNKS && outer_recipe == RECIPE_FASTA` and the contig lengths sum to
+  the member logical size (else `materialize_ref` writes the needed contigs to a temp FASTA
+  and `load_refs` parses it), open `Reader.open_refs` on the temp container (validating codec
+  matches `bam`/`bam2`, non-empty entries, `total_raw == logical_size`), decode only the
+  overlapping ONTZ blocks with `Reader.read_raw_range_partial`, and rebuild only the requested
+  BGZF blocks (`bam_raw_lo` as the decoded base). `read_raw_range_partial` decodes BAM2 v4+
+  multi-block containers block-by-block standalone for single-block ranges (cross-block
+  dedup/QUAL dependency closure via `decode_bam2_block`), except when the overlapping block's
+  `bam2_qual_blocks` count reaches 3/4 of the container's block count
+  (`sum_q * 4 >= n_total * 3`, which is q >= 9 for the 12-block tumor container); multi-block
+  ranges (`n_hit > 1`, including full coverage) and that high-QUAL case call
+  `decode_bam2_all_raw` once and copy the overlapping slices. Empty BAM ranges still validate
+  the container but skip inner decode/rebuild. No decoded BAM temp file or full decoded BAM
+  buffer is created. Other ONTZ members reject range (`range extraction not
+  supported for ONTZ members`); gzip/bam-fastq/cram recipes reject range (`range extraction
+  not supported for this recipe`).
 - **Manifest (`experiments/ontc-v3/manifest.tsv`):** same 16 members/3 refs as Wave 7C; the
   two HG002 SV VCFs are routed as `ontz+recipe` + codec `vcf` (existing kind 3 / recipe 2)
   instead of `best`.

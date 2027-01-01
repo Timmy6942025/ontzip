@@ -4051,3 +4051,53 @@ legacy, 34 current; refreshed for `4afd26f9…`); `blood test --timeout 120` 310
 VCF4 tests); `selftest` 34/34; Python 46/46; `make lib-test` ok; `make linux` ok
 (`build/ontzip-linux` 11,988,832 B `50b2c74b…`). Full conformance matrix, red-team suites, and
 x86-64 Linux runtime verification were not re-run for Wave 12B.
+
+## Wave 11B — BAM/BAM2 partial range decode for ONTC range reads (2027-01-01)
+
+Full16 archive `experiments/ontc-v3/manifest.tsv` **1,588,552,216 B** sha256 `41e44ef4…`
+(created with baseline binary; 1775.92 s real / 3910.35 user / 12.49 sys, max RSS 3,353,313,280 B
+at load 7.03→62.48; byte-identical to Wave 10 H2h). BAM/BAM2 containers: `demo.bam` 30,126,526 B
+`5e95373f…` (4 blocks, raw 128,498,002 B, q `[2,2,2,1]`), `demo_normal.bam` 41,563,780 B
+`662cc3ed…` (5 blocks, raw 163,501,549 B, q `[1,1,1,1,1]`), `demo_tumor.bam` 91,470,017 B
+`edb4dbbc…` (12 blocks, raw 382,070,490 B, q `[12,3,2,1,3,4,10,3,3,4,1,12]`). Baseline
+Baseline `build/ontzip` Wave 11A `86315f12…`; new `build/ontzip` 11,582,739 B
+`e45d0ac2…`; shared host, one run each, load before→after in parentheses, all outputs
+byte-identical (`match=true`) to expected SHA-256 of the original corpora file slices:
+
+| member / range | baseline wall / user / max RSS | new wall / user / max RSS | wall speedup / user new÷base / RSS base÷new |
+|---|---|---|---|
+| demo b3 (q=1, block 3) | 253.87 s / 407.46 s / 1118.3 MiB (11.8→44.5) | **162.52 s / 462.75 s / 535.2 MiB** (23.6→26.6) | 1.56× / 1.14× / 2.09× |
+| demo start (q=2, block 0) | same full decode | 189.41 s / 1206.95 s / 571.0 MiB (26.6→50.7) | 1.34× / 2.96× / 1.96× |
+| demo mid (q=2, block 2) | same | 230.58 s / 1561.37 s / 560.3 MiB (50.7→41.4) | 1.10× / 3.83× / 2.00× |
+| demo end (q=1, block 3) | same | 128.58 s / 396.18 s / 558.7 MiB (41.4→22.9) | 1.97× / 0.97× / 2.00× |
+| demo boundary (blocks 0+1) | same | 206.88 s / 370.28 s / 562.2 MiB (22.9→15.0) | 1.23× / 0.91× / 1.99× |
+| demo empty / clamp | same | 1.74 s / 1.68 s / 505.0 MiB; 1.72 s / 1.66 s / 505.1 MiB | container validation only |
+| normal b0 (q=1, block 0) | 335.93 s / 575.04 s / 415.9 MiB (44.5→10.6) | **114.29 s / 396.76 s / 204.3 MiB** (13.5→14.6) | 2.94× / 0.69× / 2.04× |
+| normal boundary (blocks 1+2) | same | 226.84 s / 431.74 s / 410.1 MiB (14.6→4.7) | 1.48× / 0.75× / 1.01× |
+| normal empty | same | 0.62 s / 0.58 s / 149.8 MiB | container validation only |
+| tumor b3 (q=1, block 3) | 392.88 s / 648.02 s / 1138.7 MiB (10.6→22.0) | **86.17 s / 307.28 s / 783.2 MiB** (4.4→6.5) | 4.56× / 0.47× / 1.45× |
+| tumor b4 (q=3, block 4) | same | 187.21 s / 910.09 s / 788.2 MiB (6.5→23.5) | 2.10× / 1.40× / 1.44× |
+| tumor boundary (blocks 3+4, q=1+3) | same | **327.56 s / 618.48 s / 771.7 MiB** (25.3→13.3) | 1.20× / 0.95× / 1.48× |
+| tumor start (q=12, block 0) | same | **337.20 s / 638.32 s / 758.1 MiB** (15.2→7.0) | 1.17× / 0.99× / 1.50× |
+| tumor empty | same | 0.94 s / 0.82 s / 149.9 MiB | container validation only |
+
+Notes: baseline decodes the whole container for every range, so the three baseline rows
+characterize the baseline cost per member (only the small output BGZF rebuild differs by
+range). New single-block ranges decode standalone; multi-block ranges and q>=9 blocks use
+one container-level batched decode and copy overlapping slices. On the lower-load pre-rebase
+build demo b3 measured 76.36 s / 273.94 user / 555.6 MiB (load 22.4→15.3). Under shared-host
+load the standalone 4/2-thread NEON teams (8 threads for q=2, 6 for q=3) spin on barriers:
+user CPU is inflated (demo q=2 1207–1561 s; tumor b4 910 s) even though wall time and RSS
+still improve; q=1 runs are the clear win (normal 2.94× wall / 2.04× RSS, tumor 4.56× / 1.45×,
+demo 1.56× / 2.09× at load 23.6→26.6 and 3.32× / 2.01× at lower load). Container fallback
+still saves ~399 MiB RSS and ~15% wall on tumor by avoiding the decoded BAM temp file/full
+decoded buffer (baseline 1138.7 MiB → 758.1–771.7 MiB). Byte-identical SHAs: demo b3
+`1017f9a6…`, start `3c2c0bc1…`, mid `60afcef4…`, end `a25fed68…`, boundary `db391fa6…`,
+clamp `41f45e0c…`, empty `e3b0c442…`; normal b0 `941893a3…`, boundary `ff5a79ec…`; tumor b3
+`f76bc4bc…`, b4 `60250ef1…`, boundary `210a366a…`, start `20a4cdd8…`, empty `e3b0c442…`.
+Old multi-block standalone policy on tumor boundary was 383.79 s / 1627.49 user / 804.8 MiB
+(load 23.5→15.2) and is rejected in favor of container fallback. Gates on `e45d0ac2…`:
+`blood check` ok; `blood lint` 0 findings (1 pre-existing advice); `blood test --timeout 120`
+**307/307**; `selftest` 34/34; legacy conformance 50/50 (refreshed for `e45d0ac2…`); `make
+lib-test` ok (13 ctypes); Python 46/46; `make linux` ok (`build/ontzip-linux` 11,940,768 B
+`a718e938…`). Full conformance/red-team/Actions runtime not rerun.
