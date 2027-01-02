@@ -7,14 +7,16 @@ sections below summarize the Wave 1–9 development program (2026-12-25 → 2026
 produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
 H2g verification, and the post-1.0.0 v1.0.1 update (Wave 10A–10D, Wave 11A–11D, Wave 12A–12B),
 fully verified by the Wave 11+12 H2i pass on `main` `8e58609`, followed by the post-v1.0.1
-Wave 13A/14A/14B changes verified by the Wave 13+14 H2j pass on `main` `b2fbcf1`.
+Wave 13A/14A/14B changes verified by the Wave 13+14 H2j pass on `main` `b2fbcf1`,
+followed by the Wave 15A FQZ9 v3 reference-relative fastq-nn change verified by the Wave 15A H2k
+pass on `main` `27519fc`.
 
-## [Unreleased] — Wave 15A FQZ9 v3 reference-relative fastq-nn (2027-01-02)
+## Wave 15A FQZ9 v3 reference-relative fastq-nn (2027-01-02)
 
 ### Added
 
 - **FQZ9 v3 reference-relative `fastq-nn`** (`enc --codec fastq-nn --ref <ref.fa> --paf
-  <reads.paf>`, branch `wave15a` on `main` `7395555`): append-only archive version 3 adds
+  <reads.paf>`, landed on `main` `27519fc`, 2027-01-02, after H2k independent verification): append-only archive version 3 adds
   FRF1 metadata (reference FASTA SHA-256 + contig table) and the B10 range-coded
   reference-relative sequence section (`src/ffi/fqz_ref.c` + `fqz_ref_rc.h`, order 12,
   PAF `cs:Z:` short tags) while keeping the FQZ10 neural quality section/model and FQZ5
@@ -38,21 +40,50 @@ Wave 13A/14A/14B changes verified by the Wave 13+14 H2j pass on `main` `b2fbcf1`
   version: 3 }`, no output file; `verify` `fastq-nn: bad_version`; `info --deep`
   `payloads_verified=false`); no-`--ref` FQZ10 output is byte-identical to the previous
   build (gm 76,418,655 B `829aac1a…`).
-- **Tests/gates:** `tests/fastq_ref_nn_tests.blood` adds 3 tests plus the H2k-fix PAF
-  validation test (4 total); `blood check` ok, `blood lint` 0 findings (1 pre-existing
-  advice), `blood test --timeout 120` **320/321** with the pod5 corpus present (only failure
-  is the pre-existing Wave 14A `fastq-nn SME batch stream path round-trip and cross-decode`
-  timing out at 120 s under shared host load; 317/321 without gitignored corpora under the
-  same load), `selftest` 34/34, legacy conformance **50/50** (refreshed for `55fbf510…`),
-  Python 46 tests OK, `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B
-  `981be663…`, `build/libontzip.a` 15,119,360 B `4d973b51…`, `include/libontzip.h` 12,370 B
-  `b4d57643…` unchanged), `make linux` ok (`build/ontzip-linux` 12,128,800 B `5b7ac610…`);
-  build `55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36` (11,765,619 B).
-  Full conformance matrix/red-team not re-run for Wave 15A.
+- **Tests/gates (H2k independent verification on `55fbf510…`):**
+  `tests/fastq_ref_nn_tests.blood` has 4 tests (3 added by Wave 15A plus the H2k-fix PAF
+  validation test); `blood check` ok, `blood lint` 0 findings (1 pre-existing
+  `swappable_str_params` advice at `src/cram/cram.blood:113`), `blood test` **321/321**
+  effectively — 318 passed + 3 timeouts at `--timeout 120` (240 s for the SME test) with
+  `corpora` hardlinks under host load 30–37, no assertion failures; the 3 timeouts (SME at
+  240 s; two `platform v2 bam2 real multi-block random access` tests at 120 s) all passed
+  standalone at higher timeouts (SME 561 s at load 31–53, bam2 63 s and 24 s); `selftest`
+  34/34; legacy conformance **50/50** (refreshed for `55fbf510…`); Python 46/46 (22.270 s);
+  `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B `981be663…`,
+  `build/libontzip.a` 15,119,360 B `4d973b51…`, `include/libontzip.h` 12,370 B `b4d57643…`
+  unchanged); `make linux` ok (`build/ontzip-linux` 12,128,800 B `5b7ac610…`); build
+  `55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36` (11,765,619 B).
+- **Full conformance matrix (H2k on `55fbf510…`):** fresh run (2 balanced queues,
+  `tools/conformance.py --wave2 --timeout 21600`; window 2027-01-02T02:11:28Z–2027-01-02T05:26:50Z, merged
+  2027-01-02T05:39:17Z, host load 2.5–113 (peak from the concurrent 8T/4T conformance decoders; the device was offline 02:38–02:49 and 03:06–03:36, pausing the run)): **70 experiments / 135 entries / 25 corpora**,
+  0 failures, 0 probe failures, 0 skipped, **2,011/2,011** edge-case checks, **72/72** extra
+  checks, every entry `build_sha256=55fbf510…`; all 135 H2j entries present with identical
+  decoded SHA-256 and identical container sizes (no default changes; FQZ9 v3 is opt-in via
+  `--ref`/`--paf`).
+- **Red-team (H2k on `55fbf510…`):** fresh `run_wave4.py` + `audit_probe.py`
+  (2027-01-02T01:44:58Z–2027-01-02T02:09:54Z, 1,496 s, host load 11–52; `serious_total=0`): corrupt 16
+  codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47
+  (21 legacy), platform **41/41** (40 previous + new `fqz9_v3_paf` probe: 46 checks incl.
+  bad/false/stale PAF, `*AA`/`*aa`, wrong/missing ref, container/archive mutations, flag
+  rejections, old-binary rejection), audit 48 probes 47 ok / 1 info / 0 defects (only
+  pre-existing `auto_tiny_fastq` remains info); see `docs/REDTEAM_WAVE4.md` §13.17.
+- **GRCh38 real-data (H2k on `55fbf510…`):** ref `.fna` 3,144,230,986 B sha256
+  `9cce8b92…`, 195 contigs; minimap2 2.31-r1302; gm24631 v3 54,253,769 B (7 blocks, decoded
+  `417e1b94…` = source; enc 71.69 s / dec 68.71 s at host load 12–52), hg002 v3 4,146,680 B
+  (1 block, decoded `03a16671…` = source; enc 13.74 s / dec 20.18 s); `verify --ref` rc 0,
+  `info --deep --ref` `payloads_verified=true`, `index build` 3,886 records,
+  `get-record`/`get-range` byte-exact; missing/wrong reference rejected cleanly; old binary
+  `846289b7…` rejects v3 cleanly; no-`--ref` FQZ10 gm 76,418,655 B `829aac1a…` byte-identical
+  on old and new binaries.
+- **Linux runtime (H2k):** x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest`
+  run 53255358105 (head `66aa903`: asset sha256 `5b7ac610…` verified, static
+  stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9
+  byte-exact round-trips). 67/67 QUICKSTART commands pass (failures=0,
+  56.0 s).
 
 ### Fixed
 
-- **H2k verification fixes (new commit on `wave15a`, on top of `ed36be50`):**
+- **H2k verification fixes (commit `27519fc` on `main`, on top of `ed36be50`):**
   `fqz_ref_enc_seq` now takes `ref_path`/`fai_path` and loads/hashes the reference once
   (FRF1 metadata + sequence section in one call), verifying every PAF `cs:Z:` match run and
   mismatch reference base against the actual reference FASTA via a `pread` window. Stale or

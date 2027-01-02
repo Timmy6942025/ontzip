@@ -1,15 +1,16 @@
 # ONTZ quickstart
 
-This walkthrough was run end-to-end on the **Wave 13+14 H2j final verification build** on
-`main` `b2fbcf1` (Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy on Wave
-14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on Wave 13C
-`b87af1e` v1.0.1 release notes on H2i-verified `8e58609`, 2027-01-01): `build/ontzip`
-**11,699,123 B**, SHA-256 `846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6`
+This walkthrough was run end-to-end on the **Wave 15A H2k final verification build** on
+`main` `27519fc` (FQZ9 v3 reference-relative `fastq-nn` (`--ref`/`--paf`) on Wave 13+14
+H2j-verified `7395555` = Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy
+on Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on
+Wave 13C `b87af1e` v1.0.1 release notes on H2i-verified `8e58609`, 2027-01-02): `build/ontzip`
+**11,765,619 B**, SHA-256 `55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36`
 (Apple M4 Pro, macOS arm64, Blood v0.0.28). Every command below was executed on that binary
 and every size and SHA-256 value matched the captured outputs (first captured on the Wave 8
 H2f build `fd59bc10…`, re-verified on the v1.0.0 build `79bc926c…`, the v1.0.1 candidate Wave
-10 H2h `bf2b6537…`, the H2i build `999bfd1d…`, and the final H2j build `846289b7…`). Paths
-use `/tmp/ontz-qs` for scratch containers.
+10 H2h `bf2b6537…`, the H2i build `999bfd1d…`, the H2j build `846289b7…`, and the final Wave
+15A H2k build `55fbf510…`). Paths use `/tmp/ontz-qs` for scratch containers.
 
 Wave 13+14 changed three writer defaults relative to H2i: BAMZ v6 (`--codec bam2`) now defaults
 to 6 MiB blocks (explicit `--block-size 32M` reproduces every pre-14B BAMZ v6 container hash),
@@ -18,17 +19,16 @@ T=4 with `ONTZIP_SME=0` or on non-SME hosts; the BAMZ v6 and ONTC rows below ref
 defaults), and BAM/BAM2 ONTC range reads skip the reference build for empty/zero-raw ranges.
 
 The same build is also cross-compiled to a static x86-64 Linux binary:
-`build/ontzip-linux` **12,054,816 B**, SHA-256
-`3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3` (`make linux`), runtime
-verified on GitHub Actions run 53137245545. Sizes and SHA-256 values are deterministic;
+`build/ontzip-linux` **12,128,800 B**, SHA-256
+`5b7ac6100e0726183ff3a015a7243d6f878bd148bcb3e802ab9b35ae6c7dd628` (`make linux`), runtime
+verified on GitHub Actions run 53255358105. Sizes and SHA-256 values are deterministic;
 timings (`elapsed_ms`, MB/s) vary with host load and are shown as captured.
 
 The v1.0.0 release binaries remain `79bc926c…` / `4d847616…`. v1.0.1 is **released** at tag
 `v1.0.1` (commit `e85df74`, 2027-01-01) with binaries `999bfd1d…` / `cc915742…`; see
 [RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md). `main` (`b2fbcf1`, H2j docs) is ahead of
-v1.0.1 with the post-release Wave 13A fixes and Wave 14A/14B codec changes, verified in the
-H2j pass (`846289b7…`) and summarized in [CHANGELOG.md](../CHANGELOG.md) and
-[RESULTS.md](RESULTS.md).
+v1.0.1 with the post-release Wave 13A/14A/14B and Wave 15A changes, verified in the H2k pass
+(`55fbf510…`) and summarized in [CHANGELOG.md](../CHANGELOG.md) and [RESULTS.md](RESULTS.md).
 
 ## 1. Build and identify the binary
 
@@ -42,7 +42,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cd ontzip
 blood build -o build/ontzip
 shasum -a 256 build/ontzip
-# 846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6  build/ontzip  (final Wave 13+14 H2j build; v1.0.1 release was 999bfd1d…, v1.0.0 was 79bc926c…)
+# 55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36  build/ontzip  (final Wave 15A H2k build; earlier H2j 846289b7…, v1.0.1 release 999bfd1d…, v1.0.0 79bc926c…)
 ./build/ontzip --version
 # ontzip 1.0.1
 # container: ontz-v1 (version 1)

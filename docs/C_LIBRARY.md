@@ -18,15 +18,15 @@ Wave 10A (2026-12-31, on the v1.0.1 candidate tree; Blood v0.0.28) adds:
   against both the dylib and the static archive) and a Python `ctypes` smoke
   test ([`python/tests/test_libontzip_ctypes.py`](../python/tests/test_libontzip_ctypes.py)).
 
-The CLI binaries are unchanged by the library build: the Wave 13+14 H2j final
-verification tree (`b2fbcf1`) builds `build/ontzip` 11,699,123 B sha256
-`846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6` and
-`build/ontzip-linux` 12,054,816 B sha256
-`3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3`, both
+The CLI binaries are unchanged by the library build: the Wave 15A H2k final
+verification tree (`27519fc`) builds `build/ontzip` 11,765,619 B sha256
+`55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36` and
+`build/ontzip-linux` 12,128,800 B sha256
+`5b7ac6100e0726183ff3a015a7243d6f878bd148bcb3e802ab9b35ae6c7dd628`, both
 byte-identical before and after `make lib`; the library output hashes below are
-from this final H2j tree (`make lib-test` passed: C smoke against both libs, 15
-exported symbols, 13 ctypes tests): `build/libontzip.dylib` 10,219,436 B
-`aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`, `include/libontzip.h`
+from this final H2k tree (`make lib-test` passed: C smoke against both libs, 15
+exported symbols, 13 ctypes tests): `build/libontzip.dylib` 10,285,676 B
+`981be663…`, `build/libontzip.a` 15,119,360 B `4d973b51…`, `include/libontzip.h`
 12,370 B `b4d57643…`. (The v1.0.1 release H2i tree `6d85ab1` builds
 `999bfd1d…` / `cc915742…` and library outputs `d540b3c6…` / `6c2ec5b6…`; the
 earlier Wave 10 H2h candidate builds were 11,533,043 B `bf2b6537…` /
@@ -376,24 +376,27 @@ to the CLI for CLI-only features and container types the buffer API rejects;
 see [PYTHON_API.md](PYTHON_API.md) for the dispatch rules, report
 reconstruction, and parity tests.
 
-## Verification (Wave 10A; refreshed on the final Wave 13+14 H2j tree)
+## Verification (Wave 10A; refreshed on the final Wave 15A H2k tree)
 
 Final-build results on macOS arm64 (Apple M4 Pro, Blood v0.0.28, tree
-`b2fbcf1` = Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy on
-Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e`
-fixes on Wave 13C `b87af1e` on H2i-verified `8e58609`, 2027-01-01): `make lib`
-produces `build/libontzip.dylib` 10,219,436 B `aa1a5024…` and
-`build/libontzip.a` 15,013,376 B `375aafd7…`; `make lib-test` passes the C smoke
+`27519fc` = FQZ9 v3 reference-relative `fastq-nn` (`--ref`/`--paf`) on Wave 13+14
+H2j-verified `7395555` = Wave 14B BAMZ v6 6 MiB default block size + SME batch
+worker policy on Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A
+`8a3ae9e` fixes on Wave 13C `b87af1e` on H2i-verified `8e58609`, 2027-01-02):
+`make lib` produces `build/libontzip.dylib` 10,285,676 B `981be663…` and
+`build/libontzip.a` 15,119,360 B `4d973b51…`; `make lib-test` passes the C smoke
 test against both the shared dylib and the static archive, confirms the 15
 exported symbols in the dylib match `include/libontzip.h` (12,370 B
 `b4d57643…`), and passes the 13 Python `ctypes` tests; `python3 -m unittest
 discover -s python/tests` runs **46/46** tests (16 subprocess + 13 ctypes + 17
-lib-backend/parity) in ~6.4 s. `build/ontzip` (`846289b7…`, 11,699,123 B) and
-`build/ontzip-linux` (`3b53e1e7…`, 12,054,816 B) are unchanged before and after
-`make lib`; root gates on the same tree are `blood check` ok, `blood lint` 0
-findings (1 pre-existing advice), `blood test --timeout 120` **317/317**,
-`selftest` 34/34, legacy conformance 50/50 (refreshed for `846289b7…`),
-`make linux` ok. Linux library build/runtime remains unverified (see below).
+lib-backend/parity) in 22.3 s (load-confounded). `build/ontzip` (`55fbf510…`,
+11,765,619 B) and `build/ontzip-linux` (`5b7ac610…`, 12,128,800 B) are unchanged
+before and after `make lib`; root gates on the same tree are `blood check` ok,
+`blood lint` 0 findings (1 pre-existing advice), `blood test` **321/321**
+effectively (318 passed + 3 timeouts at `--timeout 120` under load 30–37, all 3
+pass standalone at higher timeouts), `selftest` 34/34, legacy conformance 50/50
+(refreshed for `55fbf510…`), `make linux` ok. Linux library build/runtime remains
+unverified (see below).
 Earlier H2i results (`6d85ab1`: `build/libontzip.dylib` 10,202,860 B `d540b3c6…`,
 `build/libontzip.a` 14,992,040 B `6c2ec5b6…`, 46/46 in ~7.6 s, `blood test`
 312/312) remain in the history.
@@ -402,8 +405,8 @@ Wave 11D (`python/ontzip` ctypes backend with CLI fallback) adds
 `python/tests/test_lib_backend.py` (17 tests): the Python suite runs **46/46**
 (16 subprocess + 13 ctypes + 17 lib-backend/parity, including byte-identical
 containers and matching verify/info reports vs the CLI across 21 encode cases),
-re-verified on the H2j final tree (`build/libontzip.dylib` `aa1a5024…`,
-`build/ontzip` `846289b7…`; earlier H2i `d540b3c6…` / `999bfd1d…`). See [PYTHON_API.md](PYTHON_API.md) for the backend
+re-verified on the H2k final tree (`build/libontzip.dylib` `981be663…`,
+`build/ontzip` `55fbf510…`; earlier H2j `aa1a5024…` / `846289b7…`, H2i `d540b3c6…` / `999bfd1d…`). See [PYTHON_API.md](PYTHON_API.md) for the backend
 selection rules and documented limitations (CLI-only random access, `timeout`,
 `block_size`, `extra_args`, stdin/stdout, `info` text, decode-to-bytes
 containers BAM/BAM2/CRAM/POD5, and partial multi-block verify `raw_bytes`).
@@ -433,8 +436,8 @@ OK
 
 - `build/ontzip` sha256 `f8f79678…` (11,466,707 B) before and after the wave
   — byte-identical to the Wave 10B CLI-only build; `make linux` reproduces
-  `7bc7bd37…` (11,819,744 B) (intermediate Wave 10B build; the final H2j
-  binaries are `846289b7…` / `3b53e1e7…` (v1.0.1 release `999bfd1d…` / `cc915742…`), see
+  `7bc7bd37…` (11,819,744 B) (intermediate Wave 10B build; the final H2k
+  binaries are `55fbf510…` / `5b7ac610…` (earlier H2j `846289b7…` / `3b53e1e7…`, v1.0.1 release `999bfd1d…` / `cc915742…`), see
   above).
 - C smoke checks: 40 per binary (FASTQ/ONTR/VCF encode/verify/info/decode,
   corrupt-verify failure, buffer encode/decode, generic auto buffer round-trip,

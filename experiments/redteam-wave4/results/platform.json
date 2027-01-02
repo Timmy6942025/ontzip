@@ -2,10 +2,10 @@
  "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 40
+   "ok": 41
   },
   "serious": 0,
-  "total": 40
+  "total": 41
  },
  "results": [
   {
@@ -308,6 +308,69 @@
     "bam_v1_default_block_size": 33554432
    },
    "detail": "auto_profile_max_block_size=33554432 bam2_default_block_size=6291456 bam2_explicit_32m_block_size=33554432 bam2_explicit_8m_block_size=8388608 bam2_profile_archive_block_size=33554432 bam2_profile_max_block_size=33554432 bam_v1_default_block_size=33554432",
+   "serious": []
+  },
+  {
+   "feature": "fqz9_v3_paf",
+   "status": "pass",
+   "counts": {
+    "good_enc": "ok",
+    "good_dec": "ok",
+    "good_verify": "ok",
+    "good_info": "ok",
+    "index_build": "ok",
+    "get_record": "ok",
+    "get_range": "ok",
+    "dec_fai": "ok",
+    "dec_no_ref": "clean_fail",
+    "dec_missing_ref": "clean_fail",
+    "dec_wrong_sha": "clean_fail",
+    "dec_wrong_contig": "clean_fail",
+    "dec_wrong_len": "clean_fail",
+    "verify_wrong_sha": "clean_fail",
+    "corrupt_hdr": "clean_fail",
+    "corrupt_blkhdr": "clean_fail",
+    "corrupt_payload": "clean_fail",
+    "verify_corrupt_payload": "clean_fail",
+    "trunc_10": "clean_fail",
+    "trunc_half": "clean_fail",
+    "verify_trunc_half": "clean_fail",
+    "trunc_last1": "clean_fail",
+    "append_1": "clean_fail",
+    "arch_version": "clean_fail",
+    "arch_rawlen": "clean_fail",
+    "arch_meta": "clean_fail",
+    "arch_trunc_half": "clean_fail",
+    "arch_trunc_last1": "clean_fail",
+    "false_match": "clean_fail",
+    "wrong_ref_base": "clean_fail",
+    "same_AA": "clean_fail",
+    "same_aa": "clean_fail",
+    "trunc_star": "clean_fail",
+    "paf_no_cs": "clean_fail",
+    "paf_garbage": "clean_fail",
+    "paf_unknown_qname": "clean_fail",
+    "paf_tend_mismatch": "clean_fail",
+    "paf_missing_file": "clean_fail",
+    "non_acgt_read": "clean_fail",
+    "flag_bogus": "rc2",
+    "flag_paf_non_nn": "rc2",
+    "flag_paf_no_ref": "rc2",
+    "flag_ref_no_paf": "rc2",
+    "flag_random_access": "rc2",
+    "flag_chunk_bases": "rc2",
+    "flag_index_ref": "clean_fail",
+    "old_dec": [
+     "clean_fail",
+     "rc=1 stderr=ontzip: codec error: CodecError.BadVersion { version: 3 }"
+    ],
+    "old_verify": [
+     "clean_fail",
+     "rc=1 stderr="
+    ],
+    "old_enc": "clean_fail"
+   },
+   "detail": "append_1=clean_fail arch_meta=clean_fail arch_rawlen=clean_fail arch_trunc_half=clean_fail arch_trunc_last1=clean_fail arch_version=clean_fail corrupt_blkhdr=clean_fail corrupt_hdr=clean_fail corrupt_payload=clean_fail dec_fai=ok dec_missing_ref=clean_fail dec_no_ref=clean_fail dec_wrong_contig=clean_fail dec_wrong_len=clean_fail dec_wrong_sha=clean_fail false_match=clean_fail flag_bogus=rc2 flag_chunk_bases=rc2 flag_index_ref=clean_fail flag_paf_no_ref=rc2 flag_paf_non_nn=rc2 flag_random_access=rc2 flag_ref_no_paf=rc2 get_range=ok get_record=ok good_dec=ok good_enc=ok good_info=ok good_verify=ok index_build=ok non_acgt_read=clean_fail old_dec=('clean_fail', 'rc=1 stderr=ontzip: codec error: CodecError.BadVersion { version: 3 }') old_enc=clean_fail old_verify=('clean_fail', 'rc=1 stderr=') paf_garbage=clean_fail paf_missing_file=clean_fail paf_no_cs=clean_fail paf_tend_mismatch=clean_fail paf_unknown_qname=clean_fail same_AA=clean_fail same_aa=clean_fail trunc_10=clean_fail trunc_half=clean_fail trunc_last1=clean_fail trunc_star=clean_fail verify_corrupt_payload=clean_fail verify_trunc_half=clean_fail verify_wrong_sha=clean_fail wrong_ref_base=clean_fail",
    "serious": []
   }
  ]
