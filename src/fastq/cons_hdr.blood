@@ -2,6 +2,8 @@ namespace ontzip.fastq.cons
 
 const HDR_FLAG_ALL_PLUS: u8 = 1
 const HDR_FLAG_TOKENIZED: u8 = 2
+const HDR_FLAG_STRUCTURED: u8 = 4
+const HDR_FLAG_RAW_ZSTD: u8 = 8
 
 const MODE_DICT: u8 = 0
 const MODE_INT: u8 = 1
@@ -261,7 +263,31 @@ priv fn push_timestamp_vec(mut out: Vec<u8>, epoch_ns: u64, frac_digits: u8, tz:
     }
 }
 
-pub fn encode_hdr_sec(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], plus_lens: [u32], mut out: std.bytes.Bytes) -> bool {
+pub fn encode_hdr_sec(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], plus_lens: [u32], mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC } {
+    let n = hdr_lens.len()
+    if n == 0 { return false }
+    let all_plus = for r in 0..n {
+        let pl = plus_lens[r].to_u64()
+        let po = hdr_off[r] + hdr_lens[r].to_u64() + 1 + seq_lens[r].to_u64() + 1
+        if pl != 1 || po >= raw.len() || raw[po] != '+' { break false }
+    } else { true }
+    let structured = std.bytes.Bytes.with_capacity(raw.len() / 64 + 64)
+    if encode_hdr_structured(raw, hdr_off, hdr_lens, seq_lens, plus_lens, all_plus, mut structured) {
+        let tokenized = std.bytes.Bytes.with_capacity(structured.len() + 64)
+        let tok_ok = encode_hdr_tokenized(raw, hdr_off, hdr_lens, seq_lens, plus_lens, mut tokenized)
+        if tok_ok && tokenized.len() <= structured.len() {
+            out.clear()
+            out.push_bytes(tokenized.view_of())
+        } else {
+            out.clear()
+            out.push_bytes(structured.view_of())
+        }
+        return true
+    }
+    encode_hdr_raw(raw, hdr_off, hdr_lens, seq_lens, plus_lens, all_plus, mut out)
+}
+
+priv fn encode_hdr_tokenized(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32], plus_lens: [u32], mut out: std.bytes.Bytes) -> bool {
     let n = hdr_lens.len()
     if n == 0 { return false }
     let all_plus = for r in 0..n {
@@ -575,15 +601,22 @@ pub fn encode_hdr_sec(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_lens: [u32
     true
 }
 
-pub fn decode_hdr_sec(sec: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> HdrDecoded fails { ontzip.codec.CodecError } {
+pub fn decode_hdr_sec(sec: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> HdrDecoded needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let pos: u64 = 0
     if sec.len() < 1 { fail .Truncated }
     let flags = sec[pos]
     pos += 1
-    if (flags & ~(HDR_FLAG_ALL_PLUS | HDR_FLAG_TOKENIZED)) != 0 { fail .Invalid { reason: "fastq header" } }
+    if (flags & ~(HDR_FLAG_ALL_PLUS | HDR_FLAG_TOKENIZED | HDR_FLAG_STRUCTURED | HDR_FLAG_RAW_ZSTD)) != 0 {
+        fail .Invalid { reason: "fastq header" }
+    }
     let all_plus = (flags & HDR_FLAG_ALL_PLUS) != 0
     let tokenized = (flags & HDR_FLAG_TOKENIZED) != 0
-    if !tokenized { fail .Invalid { reason: "fastq header" } }
+    let structured = (flags & HDR_FLAG_STRUCTURED) != 0
+    let raw_zstd = (flags & HDR_FLAG_RAW_ZSTD) != 0
+    let nmode: u32 = (if tokenized { 1 } else { 0 }) + (if structured { 1 } else { 0 }) + (if raw_zstd { 1 } else { 0 })
+    if nmode != 1 { fail .Invalid { reason: "fastq header" } }
+    if structured { return decode_hdr_structured(sec, flags, raw_len, mut out)? }
+    if raw_zstd { return decode_hdr_raw(sec, flags, raw_len, mut out)? }
     let n = ontzip.fastq.ovl.read_varint(sec, mut pos)?
     if n == 0 || n > raw_len { fail .Invalid { reason: "fastq header" } }
     if pos + 9 > sec.len() { fail .Truncated }

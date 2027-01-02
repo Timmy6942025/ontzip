@@ -4023,7 +4023,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
         if "fastq" in kinds and cli_codec_supported(cli, "fastq-nn"):
             # Wave 14A: expected_bytes are for Apple SME hosts (default --threads 4 -> T=128).
             # Non-SME hosts and ONTZIP_SME=0 write the canonical T=4 containers
-            # (gm 76_417_107, zymo 155_009_073, 16s 270_169_721; v2 gm unchanged 77_933_887).
+            # (gm 76_397_192, zymo 153_541_720, 16s 269_984_876; v2 gm 77_919_792).
             add_cli("integrated-cli-fastq-nn-gm-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--threads", "4"],
                     ["dec", "--threads", "4"],
@@ -4031,7 +4031,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     "build/ontzip container, --codec fastq-nn (FQZ10, FQZ9 magic), built-in gm model "
                     "(gm_fast2_dim2n_h192_all)",
                     ["fastq"], ad_timeout=5400.0,
-                    expected_bytes=76_418_655, expected_magic="FQZ9")
+                    expected_bytes=76_398_740, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-zymo-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--model",
                      "models/zymo_fast2_dim2n_h192_all.bin", "--threads", "4"],
@@ -4040,7 +4040,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     "build/ontzip container, --codec fastq-nn (FQZ10, FQZ9 magic), "
                     "models/zymo_fast2_dim2n_h192_all.bin",
                     ["fastq_zymo"], ad_timeout=5400.0,
-                    expected_bytes=155_010_632, expected_magic="FQZ9")
+                    expected_bytes=153_543_279, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-16s-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--model",
                      "models/16s_fast2x2_h192_all.bin", "--threads", "4"],
@@ -4049,7 +4049,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     "build/ontzip container, --codec fastq-nn (FQZ10, FQZ9 magic), "
                     "models/16s_fast2x2_h192_all.bin",
                     ["fastq_16s"], ad_timeout=7200.0,
-                    expected_bytes=270_171_281, expected_magic="FQZ9")
+                    expected_bytes=269_986_436, expected_magic="FQZ9")
             add_cli("integrated-cli-fastq-nn-v2-gm-4t", "fastq_nn",
                     ["enc", "--codec", "fastq-nn", "--random-access", "--threads", "4"],
                     ["dec", "--threads", "4"],
@@ -4057,7 +4057,7 @@ def discover_integrated(project: Path, work_dir: Path, timeout: float,
                     "build/ontzip container, --codec fastq-nn --random-access (FQZ10 v2, FQZ9 magic), "
                     "built-in gm model (gm_fast2_dim2n_h192_all)",
                     ["fastq"], ad_timeout=5400.0,
-                    expected_bytes=77_933_887, expected_magic="FQZ9")
+                    expected_bytes=77_919_792, expected_magic="FQZ9")
         if "fast5" in kinds and cli_codec_supported(cli, "fast5"):
             add_cli("integrated-cli-fast5-4t", "fast5",
                     ["enc", "--codec", "fast5", "--threads", "4"],

@@ -346,7 +346,7 @@ Notes:
   >= 16 MiB on template-header inputs (64 MiB: 85,626,905 B; 3.3–4.0 MB/s, RSS 1.29–1.44 GB for
   the v1 cm path). FQZ4 v1 (cm) sizes (16 MiB: 83,059,897 B; 32 MiB: 82,764,716 B; 64 MiB:
   82,311,743 B) are historical/decode-only. FQZ10 (`--codec fastq-nn`, same FQZ9 magic) is the current best FASTQ
-  codec (gm24631 76,418,655 B on an SME host at default `--threads 4` / T=128; 76,417,107 B on non-SME hosts or `ONTZIP_SME=0` at T=4; FQZ9 baseline 77,103,847 B). FQZ3 remains the fallback/decode path (single-block
+  codec (gm24631 76,398,740 B on an SME host at default `--threads 4` / T=128; 76,397,192 B on non-SME hosts or `ONTZIP_SME=0` at T=4; FQZ9 baseline 77,103,847 B; Wave 15D structured headers: zymo 153,543,279 B, 16S 269,986,436 B, v2 gm 77,919,792 B; heterogeneous UUID headers such as `hg002_r1041_pass_61.fastq` encode via the raw-zstd UUID fallback, 4,930,925 B). FQZ3 remains the fallback/decode path (single-block
   84,083,787 B; 16M/32M/64M 86,521,250 / 85,690,004 / 85,036,759 B from the pre-FQZ4 build).
   FQZ4 is far slower and higher RSS than FQZ1; keep 8 MiB for streaming and use 32–64 MiB blocks
   when ratio matters.
@@ -929,9 +929,10 @@ shasum -a 256 tests/fixtures/slow5/exp_1_lossless_zstd_svb_v0.2.0.blow5 exp.b5.d
 ./build/ontzip get-read exp.idx.ontz a649a4ae-c43d-492a-b6a1-a5b8b8076be4 rec0b.slow5
 # Results: PAF27096_pass_d9de0dac_0.fast5 149,411,680 -> F5Z2 93,610,396 B (inner 93,609,580 B,
 # 12 blocks) / F5Z3 92,943,292 B on build 2112a80 (unchanged on Wave 5G; 92,945,118 B pre-2G4 SF);
-# uhr_rna004_20k.blow5 719,411,836 -> B5Z2 655,761,223 B (inner 655,756,119 B, 79 blocks) /
-# B5Z3 644,903,446 B on build 2112a80 (unchanged on Wave 5G; 644,904,128 B pre-2G4 SF; inner 644,899,152 B,
-# 77 blocks); ONTZ framing adds 112 B for a 1-block file.
+# uhr_rna004_20k.blow5 719,411,836 -> B5Z2 655,480,870 B (inner version 4 structured metadata, 79 blocks;
+# baseline 655,761,223 B, inner 655,756,119 B) /
+# B5Z3 644,623,093 B on build 36f29713… (version 4 structured metadata; baseline 644,903,446 B on build 2112a80
+# unchanged on Wave 5G, inner 644,899,152 B, 77 blocks); ONTZ framing adds 112 B for a 1-block file.
 # Random access (Wave 4B): PAF FAST5 sidecar 123,955 B (4,000 reads/5 inner blocks, index
 # 648 ms, get-record 0/1/1234/3999 345/105/324/101 ms); PAF BLOW5 sidecar 117,729 B (4,000
 # records/5 inner blocks, index 11 ms, get-record 0/1/1234/3999 321/320/323/102 ms); ssm1

@@ -455,10 +455,10 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 6 | vcf | VCF4, VCF3, VCFR, VCF1 | 3 | block | VCF4 current (persistent stream models + sparse reset, raw/zstd-19/LZMA1 side streams, optional container-wide side table) + VCFR fallback; VCF3 v1 and VCF1 magic (legacy VCF1/VCF2) decode-only |
 | 7 | bam2 | BAMZ | 6 | block | BAMZ v6 current (AUX_MM predict-from-SEQ MM6); v2/v3/v4/v5 legacy decode-only; Wave 8E fixes multi-block random access (v5 AUX delta self-append + dedup-plan primaries; v6 transitive MM6 cross-block primaries) |
 | 8 | fast5 | F5Z2, F5Z3 | 2 | record | native FAST5 whole-file codec; format ID `FORMAT_FAST5 = 10`; blocks are STORE chunks of the inner F5Z2/F5Z3 stream (mapping A); `.oidx` read index enables `get-record`/`get-read` (raw Signal bytes) |
-| 9 | slow5 | B5Z2, B5Z3 | 2 | record | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); `.oidx` read index enables `get-record`/`get-read` (original record bytes) |
+| 9 | slow5 | B5Z2, B5Z3 | 2 (and 4) | record | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); v2/v3 use zstd-19 metadata, v4 (Wave 15D) uses structured typed-column metadata when smaller; `.oidx` read index enables `get-record`/`get-read` (original record bytes) |
 | 10 | bed | BEDZ | 2 | block | BEDZ v2 current (rich models, derived rules); v1 legacy decode-only; BED3–BED18; format ID `FORMAT_BED = 8` |
 | 11 | cram | CRAM | 3 | sequential | native CRAM v3.1 v2 stream; format ID `FORMAT_CRAM = 9`; blocks store raw CRAM chunks |
-| 12 | fastq-nn | FQZ9, FQZ6 | 3 | record (v2) / sequential (v1, v3, FQZ6) | FQZ9 current neural-quality FASTQ archive (160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archives (`--random-access`/`--chunk-bases`/`--index`) support record/range access, v1 archives decode sequentially; v3 (`--ref`/`--paf`) reference-relative B10 sequence section + FRF1 reference SHA-256/contig metadata, decode requires `--ref`, sequential-only; FQZ6 legacy decode-only (87 features, R3MQ); format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
+| 12 | fastq-nn | FQZ9, FQZ6 | 3 | record (v2) / sequential (v1, v3, FQZ6) | FQZ9 current neural-quality FASTQ archive (160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archives (`--random-access`/`--chunk-bases`/`--index`) support record/range access, v1 archives decode sequentially; v3 (`--ref`/`--paf`) reference-relative B10 sequence section + FRF1 reference SHA-256/contig metadata, decode requires `--ref`, sequential-only; header sections use structured typed-column (Wave 15D) / legacy tokenized / raw-zstd UUID-header codecs; FQZ6 legacy decode-only (87 features, R3MQ); format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
 | 13 | signal-sf | SF01, SFMD, SFEB, P5MD, P5SG, P5FB | 3 | sequential | SF v3 neural signal codec (ONTR SF01 v2; POD5 P5MD v1/v2 + SFMD v3 + SFEB v1 + P5SG v2/v1 + P5FB v1); SF v2 payloads (SF01 v1, SFMD v2) legacy decode-only; model embedded in bitstream; Wave 8E clean errors for record access and `get-block` seq>0 (use FST2 for block random access) |
 
 Codec 13 (`signal-sf`) is whole-file sequential: `verify` decodes the SF stream (ONTR `SF01`
@@ -2971,3 +2971,47 @@ or ONTZ payload magic/version changed.
   codec-4 and codec-3 blocks, extract/range/verify, corrupted payload rejection); unknown-codec
   mutations use 5; opt-out checks cover codecs 3 and 4.
 - **Gates.** `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`); `blood test --timeout 120` **322/322** passed, 0 failed, 0 timeouts, 86 s at host load 2.5–4.9 (322 tests = 317 base + 4 Wave 15A + 1 Wave 15B); `selftest` 34/34; legacy conformance 50/50 (refreshed for `ff280bc8…`); Python 46/46 (3.114 s; 25 skipped); `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B `35453c8a…`, `build/libontzip.a` 15,133,896 B `4d89b63d…`); `make linux` ok (`build/ontzip-linux` 12,141,856 B `ea16cc2b…`). H2k independently re-ran the full gates, full conformance matrix (70 experiments / 135 entries, 0 failures, 0 skipped, 2,011/2,011 edges, 72/72 extra, all container sizes and decoded SHA-256 identical to Wave 15A/H2j), full red-team (`serious_total=0`, platform 41/41 probe results with the new `ontc_dna_cm2` probe, audit 47 ok / 1 info), re-created the 16-member archive, verified x86-64 Linux runtime on GitHub Actions run 53266818886, and re-ran QUICKSTART (67/67 commands, failures=0). Details in `docs/SPEC.md` "ONTC DNA-CM2 block codec (Wave 15B)", `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`, `docs/RESULTS.md` Wave 15B H2k and `docs/REDTEAM_WAVE4.md` §13.18.
+
+## Wave 15D integration notes (structured FASTQ headers + structured BLOW5 metadata)
+
+- **FASTQ header codecs (`src/fastq/cons_hdr_codec.blood`, `src/fastq/cons_hdr.blood`,
+  `src/fastq/cons_codec.blood`, `src/fastq/codec.blood`, `src/fastq/nn_codec.blood`):** the
+  FQZ9/FQZ10 header section flags byte selects all-plus (bit 0), legacy tokenized (bit 1,
+  decode-only), structured typed-column (bit 2), or raw-zstd UUID headers (bit 3).
+  `encode_hdr_sec` computes structured and tokenized candidates and keeps the smaller (ties
+  keep tokenized); structured supports typed columns `COL_CONST`..`COL_RAW` (UUID 122-bit
+  pack + version/variant exceptions or raw UUIDs, sequence lengths bitpack/LZMA/zstd,
+  INT bitpack/column/seqdelta/ctxdelta, TS epoch-delta, dict RLE/bitpack, raw) and requires
+  UUID-headered single-schema records; when structured fails it emits raw-zstd only when
+  every header is a lowercase 36-char UUID (optional ` key=value` tokens), otherwise
+  `fastq-nn header`. `decode_hdr_sec` validates flags/methods/bounds and reconstructs exact
+  header lines/sequence lengths; needs `ontzip.bam.zstd.ZstdC`/`ontzip.signal.scm3.ScmC`
+  propagated through `encode_into`/`decode_into_ref`/container glue. FQZ9 v3 mode 0 uses the
+  same header section; mode 1 legacy zstd fallback is retained for non-UUID headers.
+- **BLOW5 structured metadata (`src/slow5/meta.blood`, `src/slow5/codec.blood`,
+  `src/slow5/stream.blood`, `src/platform/index.blood`, `src/platform/registry.blood`):**
+  B5Z2/B5Z3 inner version 4 uses `encode_meta_structured`/`decode_meta_structured` (format 1)
+  for the meta section; `s5_make_pieces` emits version 4 only when structured is strictly
+  smaller than `zstd_best2(12,19)` of `meta_raw` and all mode-0 records match the slow5 binary
+  schema (constant read_group, lowercase UUID rid, canonical decimal channel), else version
+  2/3 byte-identically. `decode_slow5` accepts versions 2/3/4 for B5Z2/B5Z3; streaming
+  `decode_prefixed` accepts 2/4 or 3/4 and `decode_s5_stream_body` decodes structured meta on
+  v4; `S5Inner.version` carries 4; `s5_parse_header` accepts 4 for both magics; `s5_read_meta`
+  dispatches structured decode on version 4; `platform/registry.blood` adds `B5Z2` v4 and
+  `B5Z3` v4 MagicDefs (existing v2/v3 entries unchanged).
+- **Measured (build `36f29713…`, 11,931,395 B):** FQZ10 no-ref hg002 4,930,925 B (header
+  8,299 B flags 9 raw-zstd; decoded `03a16671…` = source); gm 76,398,740 B (header 85,923 B
+  flags 5 structured; decoded `417e1b94…`), zymo 153,543,279 B (header 3,819,032 B; decoded
+  `4fb5bda6…`), 16S 269,986,436 B (header 5,628,342 B; decoded `d8ea3349…`), v2 gm 77,919,792 B
+  (10 blocks; decoded `417e1b94…`); UHR BLOW5 B5Z2 655,480,870 B (inner v4, 79 blocks, hdr
+  1,969 / hdr_comp 1,017, meta_raw 2,372,611 / meta_comp 587,080 vs 867,433 zstd; decoded
+  `bce9ba28…` = source), UHR B5Z3 644,623,093 B (inner v4; decoded `bce9ba28…` = source). Old binary
+  `846289b7…` rejects new structured FQZ10 headers (`fastq header`) and B5Z v4 containers
+  cleanly (`Unknown frame descriptor`, no output; `verify` `inner decode failed`); new reader
+  decodes old B5Z2 v2 UHR byte-exact (`7c58537a…` → `bce9ba28…`).
+- **Tests/gates:** `tests/slow5_meta_tests.blood` 2/2 (structured meta validation/fallback/
+  corruption, B5Z2 v4 container/stream/index, B5Z3 v4 CLI file/stream/info/verify);
+  `tests/fastq_cons_tests.blood` + `tests/fastq_ref_nn_tests.blood` 13/13; `blood check` ok;
+  `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice); legacy conformance
+  **50/50** (refreshed for `36f29713…`); `blood test --timeout 120` **327/328** with the pod5 corpus hardlink present (only failure is the pre-existing Wave 14A `fastq-nn SME batch stream path round-trip and cross-decode` timing out at 120 s under shared load; targeted rerun with `--timeout 900` passed in 130.5 s wall), Python 46/46 (25 skipped without corpora), `make lib-test` 13/13 (`build/libontzip.dylib` 10,467,404 B `1f9c13fb…`, `build/libontzip.a` 15,462,400 B `8c3152e9…`, `include/libontzip.h` 12,370 B `b4d57643…` unchanged), `make linux` ok (`build/ontzip-linux` 12,276,832 B static x86-64 ELF sha256 `0fdccaf2…`). Full conformance matrix/red-team
+  not re-run for Wave 15D.

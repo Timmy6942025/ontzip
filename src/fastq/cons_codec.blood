@@ -65,12 +65,12 @@ pub fn build_global_dict(seqs: [u8], offs: [u64], lens: [u64], thr_ext: u64, thr
     mut_d
 }
 
-pub fn encode_into_cons(raw: [u8], dict: ConsDict, mode: u8, mut out: std.bytes.Bytes) -> bool {
+pub fn encode_into_cons(raw: [u8], dict: ConsDict, mode: u8, mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC } {
     let smix = ontzip.fastq.cons.SMix.new(0)
     encode_into_cons_state(raw, dict, mode, mut smix, mut out)
 }
 
-pub fn encode_into_cons_state(raw: [u8], dict: ConsDict, mode: u8, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) -> bool {
+pub fn encode_into_cons_state(raw: [u8], dict: ConsDict, mode: u8, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC } {
     // mode 0 = local dict, 1 = global root (embed dict), 2 = global later (external dict)
     let pr = ontzip.fastq.codec.parse_structure(raw)
     if !pr.ok { return false }
@@ -206,7 +206,7 @@ pub fn encode_into_cons_state(raw: [u8], dict: ConsDict, mode: u8, mut smix: ont
     true
 }
 
-pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+pub fn encode_into(raw: [u8], mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let ok = encode_into_cons(raw, ConsDict.empty(), 0, mut out)
     if ok { return }
     out.clear()
@@ -229,12 +229,12 @@ pub fn extract_dict(comp: [u8]) -> ConsDict fails { ontzip.codec.CodecError } {
     decode_dict_from_seq_sec(seq_sec)?
 }
 
-pub fn decode_into_dict(comp: [u8], raw_len: u64, ext_dict: ConsDict, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+pub fn decode_into_dict(comp: [u8], raw_len: u64, ext_dict: ConsDict, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let smix = ontzip.fastq.cons.SMix.new(0)
     decode_into_dict_state(comp, raw_len, ext_dict, mut smix, mut out)?
 }
 
-pub fn decode_into_dict_state(comp: [u8], raw_len: u64, ext_dict: ConsDict, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+pub fn decode_into_dict_state(comp: [u8], raw_len: u64, ext_dict: ConsDict, mut smix: ontzip.fastq.cons.SMix, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     if comp.len() < 5 { fail .Truncated }
     if comp[0] != MAGIC[0] || comp[1] != MAGIC[1] || comp[2] != MAGIC[2] || comp[3] != MAGIC[3] { fail .BadMagic }
     let flags = comp[4]
@@ -315,6 +315,6 @@ pub fn decode_into_dict_state(comp: [u8], raw_len: u64, ext_dict: ConsDict, mut 
     }
 }
 
-pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+pub fn decode_into(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     decode_into_dict(comp, raw_len, ConsDict.empty(), mut out)?
 }

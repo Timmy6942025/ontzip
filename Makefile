@@ -136,7 +136,7 @@ sync-codecs:
 	      echo "    ontzip.fastq.codec.encode_into(raw, mut out)?"; \
 	      echo "}"; \
 	      echo; \
-	      echo "pub fn fastq_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {"; \
+	      echo "pub fn fastq_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {"; \
 	      echo "    ontzip.fastq.codec.decode_into(comp, raw_len, mut out)?"; \
 	      echo "}"; \
 	    else \

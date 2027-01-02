@@ -449,12 +449,12 @@ pub fn encode_block_mode(seq: u32, codec: u8, format: u8, raw: [u8], flags: u8, 
 }
 
 /// Encode one raw block with the FQZ5 consensus codec and an explicit dictionary/mode.
-pub fn encode_block_cons(seq: u32, raw: [u8], flags: u8, dict: ontzip.fastq.cons.ConsDict, mode: u8) -> EncodedBlock fails { ontzip.codec.CodecError } {
+pub fn encode_block_cons(seq: u32, raw: [u8], flags: u8, dict: ontzip.fastq.cons.ConsDict, mode: u8) -> EncodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let smix = ontzip.fastq.cons.SMix.new(0)
     encode_block_cons_state(seq, raw, flags, dict, mode, mut smix)?
 }
 
-pub fn encode_block_cons_state(seq: u32, raw: [u8], flags: u8, dict: ontzip.fastq.cons.ConsDict, mode: u8, mut smix: ontzip.fastq.cons.SMix) -> EncodedBlock fails { ontzip.codec.CodecError } {
+pub fn encode_block_cons_state(seq: u32, raw: [u8], flags: u8, dict: ontzip.fastq.cons.ConsDict, mode: u8, mut smix: ontzip.fastq.cons.SMix) -> EncodedBlock needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     let n = raw.len()
     if n == 0 {
         fail .Invalid { reason: "empty block" }
