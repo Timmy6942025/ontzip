@@ -186,3 +186,306 @@ B `f06553d5…` = −666,517 B = zymo content −1,467,353 B + UHR content −28
 repacking +1,081,571 B + meta_comp −382 B; plasmid_basecalls routing unchanged `fastq-cons`;
 routed VCF/BED 12/12, BAM partial ranges 8/8, malformed requests 6/6 rejected cleanly, full
 extracts 7/7 SHA-256 = source; details in `docs/RESULTS.md`).
+
+Historical decode-only experiments remain in the matrix for compatibility evidence:
+`fq-cm`/`integrated-fastq` (FQZ4 v1 81,940,062 B) and `sig-cm`/`integrated-signal` (SCM1
+56,071,340 B); current CLI encoders emit FQZ10/FQZ4 v2 and SCM3. Timings in
+`results.json`/`leaderboard.md` were measured under heavy sibling-thread load (host load
+8–391 during the H2j run), so MB/s and RSS are load-confounded; sizes, ratios, round-trips and
+edge cases are deterministic.
+
+Historical Wave 5 H2c run (build `dedfa4da…` on `718cb91`, 2026-12-29): same 64
+experiments / 125 entries / 25 corpora matrix, 0 failures, 0 probe failures, 14
+skipped, all entries on `dedfa4da…`; superseded by the Wave 6 H2d and Wave 7C H2e runs
+above (FQZ9 77,103,847 / 155,630,021 / 287,299,511 / 78,225,912 B, BAMZ v4 bam2
+101,054,659 / 93,540,363 B, VCF3 21,033,368 / 10,472,603 / 20,641,831 B).
+
+Wave 6 H2d main build note (historical; measured on Blood v0.0.26): `main` was `f4d7613`
+(integrated Wave 6A FQZ10 + Wave 6B BAMZ v5 + Wave 6C VCF4 + Wave 6E ONTC v2 + Blood v0.0.26
+upgrade + Wave 7A ONTC joint FASTQ+BAM recipe BFQ1); `build/ontzip` 11,515,395 B sha256
+`1378263d…` (`build/ontzip-linux` 11,572,696 B sha256 `019cbbab…`). All 125 entries were
+re-run fresh on that binary (every entry `build_sha256=1378263d…`; no old-build rows).
+The red-team suites (0 serious) and legacy conformance (49/49) were also refreshed on
+`1378263d…`. Superseded by the Wave 7C H2e run above.
+
+### Red team + fuzzers (Wave 15D H2k, final build `36f29713…`)
+
+`experiments/redteam-wave4/tools/run_wave4.py --bin build/ontzip --out-dir
+experiments/redteam-wave4/results` + `audit_probe.py` on the final build: **0 serious
+findings** across all six suites (`serious_total=0`).
+
+| Suite | total | serious | counts |
+|---|---:|---:|---|
+| corrupt | 16 codecs | 0 | 28,616 cases: 28,566 `clean_fail`, 50 `accepted_invalid` (bam2), 0 trap/crash/timeout/silent_corruption |
+| fuzz | 21 targets | 0 | 1,856 cases (1,280 file + 576 payload), 0 serious |
+| stream | 22 | 0 | 22 ok (20 codecs + large single record + large stream) |
+| cross_version | 47 | 0 | 47/47 golden fixtures (21 legacy) |
+| platform | 43 | 0 | 43/43 probe results (41 Wave 15B probes + new `fqz10_structured`: flags 5/9/5, 34 crafted mutations clean_fail, old-15B rejection, old tokenized/v3 decode; new `blow5_meta_v4`: B5Z2/B5Z3 v4, 4/4 v2 fallbacks byte-identical to old 15B, 27 crafted mutations clean_fail, old-15B rejection, old v2 decode) |
+| audit | 48 | 0 | 47 ok, 1 info, 0 defects (only pre-existing `auto_tiny_fastq` remains info) |
+
+Run on `36f29713…` (main `c4fa0a4`, 2027-01-02T09:38:33Z–2027-01-02T09:47:46Z, 553 s, host load
+1.6–2.9; `wave4_summary.json` `generated_at` 2027-01-02T09:47:16Z, audit standalone
+2027-01-02T09:47:46Z): `fqz10_structured` (synthetic 200-read UUID-headered FASTQ flags 5
+structured, heterogeneous flags 9 raw-zstd, v3 mode 0 flags 5, 34 crafted mutations → 34
+clean_fail, non-UUID rejection, old 15B rejection, old tokenized/v3 decode) and
+`blow5_meta_v4` (synthetic 300-record BLOW5 B5Z2 v4 and B5Z3 v4 fmt 1, 4/4 v2 fallbacks
+byte-identical to old 15B, 27 crafted mutations → 27 clean_fail, container corrupt/truncated
+clean_fail, old 15B rejection, old v2 decode); 0 serious. Counts for the unchanged suites are
+identical to Wave 15B H2k on `ff280bc8…` (§13.18); `results/wave4_summary.json` records
+`36f29713…`; see `docs/REDTEAM_WAVE4.md` §13.19.
+
+Historical Wave 9 H2g run on `79bc926c…` (main `c420996`,
+2026-12-31T19:40:17Z–2026-12-31T19:54:09Z, 832.3 s): same counts as H2f (platform 33/33,
+audit 39 probes 38 ok / 1 info / 0 defects).
+Historical Wave 8 H2f run on `fd59bc10…` (main `caa61a3` + `f201204`,
+2026-12-31T02:42:28Z–2026-12-31T03:06:08Z, 1,420.6 s): same counts. Historical Wave 7C H2e run
+on `8494d77e…` (`428fc7e`, 2026-12-30T19:04:57Z–19:18:51Z): 0
+serious findings (corrupt 15 codecs / 27,437 cases, 50 accepted_invalid bam2; fuzz 20 targets /
+1,768 cases; stream 21/21; cross_version 47/47; platform 32/32 with the new ONTC kind 7
+`ontc_cram_recipe` probe; audit 39 probes, 38 ok / 1 info / 0 defects). Historical Wave 6 H2d
+run on `1378263d…` (`f4d7613` = Wave 6 + Wave 7A, 2026-12-30T02:27:04Z–02:44:59Z): same
+corrupt/fuzz/stream/cross_version/audit counts, platform 31/31. Historical Wave 5 H2c run on
+`dedfa4da…`: corrupt 27,445 cases (34 accepted_invalid bam2), same fuzz/stream/cross-version/
+audit counts.
+
+New in Wave 2H2a (retained): `fastq-nn-v2` variant (corrupt 1,179 `clean_fail`; fuzz 13/51
+file + 56 payload; stream determinism/info/1M block ok, enc RSS 109.9 MB / dec
+RSS 99.6 MB), SF v3 golden fixtures (`golden_signal_sf3` 38,572 B SF01 v2,
+`golden_signal_sf3_pod5` 45,776 B P5MD v2 + SFMD v3 + SFEB v1 + P5SG v2,
+`golden_fastq_nn_v2` 367,483 B FQZ9 v2 2 chunks; `golden_signal_sf` kept as SF
+v2 legacy), 14 Wave 4A legacy fixtures (manifest 47 fixtures, 21 legacy), and
+platform probes `fqz9_v2_random_access`, `fast5_random_access`,
+`slow5_random_access`, `blow5_random_access`, `signal_sf_v3_ontr`,
+`signal_sf_v3_pod5`, `legacy_decode_paths` (16 legacy fixtures). See
+[../REDTEAM_WAVE4.md](../REDTEAM_WAVE4.md) §13.
+
+Wave 1 legacy red-team baseline (not rerun in Wave 2H2a): `run_redteam.py --group all`
+1,059 ok, 305 clean_fail, 69 accepted_invalid, 0 trap/crash/timeout/silent_corruption/
+wrong_roundtrip; legacy fuzzers 21,885 mutations, 0 serious.
+
+### Corpora (25)
+
+| Key | Kind | Source | Raw payload | Notes |
+|---|---|---|---|---|
+| `signal` | signal | `corpora/signal_subset.ontr` | 138,208,120 B, 242 reads, 69,097,518 samples | Wave 1 ONTR v1 |
+| `fastq` | fastq | `corpora/gm24631_271.fastq.gz` | 246,637,171 B, 3,886 reads, 123,012,560 bases | Wave 1 gzip FASTQ |
+| `fastq_zymo` | fastq | `corpora/wave2/zymo_gut_200k.fastq.gz` | 711,760,223 B, 200,000 reads, 317,695,885 bases | Wave 2 Zymo gut mock |
+| `fastq_16s` | fastq | `corpora/wave2/bact_16s_barcode05.fastq` | 1,039,248,644 B, 334,571 reads, 512,598,331 bases | Wave 2 16S amplicon |
+| `pod5` | pod5 | `corpora/wave2/plasmid_556.pod5` | 556,222,416 B, 208 reads, 654,130,945 samples | Wave 2 native .pod5 |
+| `pod5_wave1` | pod5 | `corpora/chrom_acc_576.pod5` | 245,311,232 B, 966 reads, 282,753,070 samples | Wave 1 .pod5 |
+| `bam` | bam | `corpora/wave2/demo_tumor.bam` | 382,070,490 B raw BAM (207,601,904 B BGZF), 14,990 records, 224,492,945 bases | Wave 2 aligned BAM, ref `chr20.fna` |
+| `bam_normal` | bam | `corpora/wave2/demo_normal.bam` | 163,501,549 B raw (90,012,452 B BGZF), 7,642 records, 97,084,611 bases | ref `chr20.fna` |
+| `bam_demo` | bam | `corpora/wave2/demo.bam` | 128,498,002 B raw (69,977,139 B BGZF), 6,632 records, 71,426,197 bases | ref `demo.fasta` |
+| `vcf` | vcf | `corpora/wave2/giab_hg001_happy.vcf.gz` | 1,160,380,574 B raw VCF (102,304,634 B BGZF), 5,856,769 records, 212 header lines, 2 samples | Wave 2 GIAB happy VCF |
+| `table` | table | `corpora/wave2/happy_200k.pqt0` | 46,308,825 B PQT0, 200,000 rows, 11 columns | Parquet-shaped table (happy VCF first 200k records) |
+| `vcf_tier1` | vcf | `corpora/wave4/corpus/hg002_sv_tier1_v0.6.vcf.gz` | 154,770,760 B raw VCF (25,738,211 B BGZF), 74,012 records, 1 sample | Wave 4 SV tier1 VCF |
+| `vcf_sup` | vcf | `corpora/wave4/corpus/hg002_sup_wf_sv.vcf.gz` | 546,000,094 B raw VCF (44,040,868 B BGZF), 35,807 records, 1 sample | Wave 4 SV SUP VCF |
+| `bed_giab` | bed | `corpora/wave4/bed/giab_hg001_happy.bed` | 166,794,900 B, 5,856,769 lines | GIAB HG001 happy BED5 |
+| `bed_pileup` | bed | `corpora/wave4/corpus/chrom_acc_pba15156_pileup_A0.bed.gz` | 417,539,127 B raw (55,948,955 B BGZF), 5,237,433 lines | Pileup BED18 gzip |
+| `cram` | cram | `corpora/wave2/demo_tumor.bam` + `chr20.fna` | 207,601,904 B BGZF BAM, 14,990 records, 224,492,945 bases | CRAM v3.1 v2 encode; decoded SAM compared to samtools |
+| `fast5_paf` | fast5 | `corpora/wave4/fast5/PAF27096_pass_d9de0dac_0.fast5` | 149,411,680 B | Native FAST5 PAF27096 |
+| `fast5_ssm1` | fast5 | `corpora/wave4/fast5/ssm1.fast5` | 265,252 B | Native FAST5 ssm1 fixture |
+| `slow5_test1` | slow5 | `corpora/wave4/slow5/test1.slow5` | 20,281,193 B | SLOW5 ASCII test1 |
+| `blow5_uhr` | slow5 | `corpora/wave4/corpus/uhr_rna004_20k.blow5` | 719,411,836 B | BLOW5 UHR RNA004 20k |
+| `blow5_paf` | slow5 | `corpora/wave4/slow5/paf_zstd_svb.blow5` | 97,491,274 B | BLOW5 PAF zstd svb |
+| `ref` | ref | `samtools fastq -T '*' demo_tumor.bam` + `chr20.fna` | 480,143,295 B FASTQ, 13,525 reads, 221,451,311 bases | `--ref` mode |
+| `ref_normal` | ref | `samtools fastq -T '*' demo_normal.bam` + `chr20.fna` | 205,247,791 B FASTQ, 7,154 reads, 94,737,381 bases | `--ref` mode |
+| `ref_demo` | ref | `samtools fastq -T '*' demo.bam` + `chr20.fna` | 132,838,968 B FASTQ, 3,781 reads, 60,558,067 bases | `--ref` mode |
+| `ref_gm` | ref | `gzip -dc gm24631_271.fastq.gz` + `chr20.fna` | 246,637,171 B FASTQ, 3,886 reads, 123,012,560 bases | `--ref` fallback (mostly unmapped) |
+
+No decompressed corpus is ever written to disk: everything is loaded in memory and piped
+over stdin/stdout.
+
+### Edge cases (in memory, byte-exact round-trip required unless `allow_reject`)
+
+- signal (9): empty, empty ONTR, zero-sample record, one record, one sample, int16 min/max,
+  all-zero signal, multi-record, 1M-sample read.
+- fastq (18): empty, one record, one base, N bases, lowercase, CRLF, missing trailing
+  newline, plus line with id, qual starting with @/+, header with description, multi-record,
+  identical reads, near-identical reads, high-coverage shared prefix, homopolymer, quality
+  extremes, zero-length seq, 1M-base read.
+- pod5 (15): tiny valid .pod5 files (1/8/16 reads, max int16, uncompressed, 100k-read
+  skeleton) + empty/truncated/corrupt/concatenated.
+- bam (17): empty, minimal/empty header, header-only, one record, unmapped, aux tags
+  (NM/AS/XS/MD/RG/SA/B:C/H/f/A), multi-record, 100k-base read, zero-seq, truncated, bad
+  magic, truncated record, huge block size, BGZF-wrapped/header-only/truncated/corrupt.
+- vcf (19): empty, header-only, one record, multi-record (SNV/indel/symbolic `<DEL>`),
+  no-header, CRLF, no final newline, 65,535-byte INFO, 100,000-byte INFO, 70,000-byte ID,
+  70,002-byte sample value, lowercase bases, symbolic ALT, 2 samples, truncated record,
+  binary garbage, BGZF-wrapped/truncated/corrupt.
+- table (11): empty, zero rows, one row, mixed string/int64/double(NaN,-0.0,1e300)/bool
+  columns, binary column, 1000 rows, 100,000-byte string, zero columns, bad magic,
+  truncated, trailing garbage.
+- ref (16): mismatch, empty/header-only/lowercase-N/short/CRLF refs, reverse complement,
+  long 256k read, IUPAC reads, NUL ref, binary ref, truncated/bad FASTQ, qual mismatch.
+- bed (12): empty, header-only, BED3/6/12/18, CRLF, no final newline, malformed
+  fields, binary garbage, gzip/BGZF-wrapped.
+- cram (17): empty, minimal empty header, header-only, one record, unmapped read,
+  aux tags, multi-record, 100k-base read, zero-seq read, truncated BAM, bad magic,
+  truncated record, huge block size, BGZF one-record/header-only/truncated/corrupt;
+  decoded SAM compared to `samtools view -h --no-PG -T ref` after stripping
+  regenerated MD/NM tags and sorting optional tags.
+- fastq_nn (13, FQZ9): empty, one/multi read, low/high quality, non-UUID header,
+  uppercase UUID, plus text, quality outside alphabet, CRLF, gzip input, truncated,
+  binary garbage.
+- fast5 (6): base FAST5, empty, truncated half, bad magic, trailing garbage, first
+  byte flipped.
+- slow5 (6): base SLOW5, empty, truncated half, bad magic, trailing garbage, first
+  byte flipped.
+
+### Adapters
+
+- `integrated-<kind>` — generated Blood harness calling `ontzip.<kind>.codec.encode_into/decode_into`
+  (built from a scratch copy of the root package in `~/.ontzip/work/conformance/integrated/`,
+  including `third_party/`; `needs { ... }` signatures are wrapped in `provide { ... } { ... }`).
+  The harness supports both failing and non-failing `encode_into`/`decode_into` signatures.
+- `integrated-cli-*` — `build/ontzip` CLI adapters: `signal-scm` 1t/4t, `signal-scm2` 4t,
+  `signal-edge/fast/levels/rice/speed/speed-rice` 4t, `fastq` 1t/4t + block sizes
+  32M/16M/64M, `fastq-cons` (FQZ5) 1t/4t, `pod5` 1t/4t, `bam` 1t/4t, `bam --ref` 1t/4t,
+  `vcf` 1t/4t, `table --mode auto|columnar` 4t, `ref` (`--codec fastq --ref`) 1t/4t,
+  `ref-auto` 4t, `bam2` 4t and `bam2 --ref` 4t (BAMZ v6, codec id 7; v5/v4
+  decode-only), `bed` 4t,
+  `cram` 4t (BAM + `--ref`, SAM compared to samtools), `signal-sf` 4t (ss/plasmid/chrom
+  models) and `signal-sf` plasmid_v3 8t (`model_plasmid_v3.sfm`,
+  `--sf-ad-lr-w 0.000001 --sf-ad-group-mode 1`), `signal-fst2` 4t (FST2,
+  `--codec signal-fst2 --block-size 8M`, magic `FST2` + expected-size check) and `pod5 --signal-mode
+  fst2` 4t (FST2 blocks in POD5, `--block-size 8M`, plasmid_556 and chrom_acc_576; `P5MD` magic
+  + expected-size checks), `fastq-nn` 4t (FQZ9: built-in gm
+  `gm_fast2_dim2n_h192_all`, `models/zymo_fast2_dim2n_h192_all.bin`,
+  `models/16s_fast2x2_h192_all.bin`) and `fastq-nn --random-access` 4t (FQZ9 v2 gm;
+  payload magic `FQZ9` + expected-size checks), `fast5`/`fast5-sf` 4t, `slow5` 4t,
+  `blow5`/`blow5-sf` 4t (paf/uhr models), and `auto` 4t for
+  signal/fastq/pod5/bam/vcf/bed. Per-adapter timeouts (raised for shared-machine
+  contention): `fastq-cons` 7200 s (1t) / 5400 s (4t); `bam2` 7200 s; `fastq-nn`
+  5400 s (7200 s for 16S); `signal-sf` 3600–21600 s (plasmid_v3 8t 21600 s;
+  plasmid/chrom 5400 s); `cram` 5400 s; `blow5` 5400 s; `blow5-sf` 2400–7200 s;
+  `fast5`/`fast5-sf`/`slow5` 1800 s; `bed` 1200 s; every other adapter uses the
+  runner `--timeout` (default 600 s).
+- `experiments/*` — bench binaries (stdio-v1), `bench.json`/`conformance.json` manifests,
+  or Blood-package harness fallback (`encode_into`/`decode_into`). A binary that ignores
+  stdin (e.g. a standalone self-bench program) is skipped with a clear reason instead of
+  being reported as a probe failure.
+
+## Run
+
+```sh
+tools/conformance.sh --all                 # Wave 1 experiments + integrated
+tools/conformance.sh --all --wave2         # + Wave 2/4 corpora (fastq_zymo, fastq_16s, pod5, pod5_wave1, bam*, vcf*, bed*, cram, fast5*, slow5*, blow5*, table, ref*)
+tools/conformance.sh --experiment NAME [--corpus KEY[,KEY]] [--timeout N]
+tools/conformance.sh --experiment NAME --no-corpus     # edge cases only
+tools/conformance.sh --list                # show discovered adapters and skip reasons
+tools/conformance.sh --selftest            # validate the runner itself (15 corpora, 12 kinds, identity benches)
+tools/conformance.sh --all --no-integrated # experiments only
+tools/conformance.sh --all --no-bgzf-check # skip the BGZF-source re-encode check for bam/vcf
+```
+
+Outputs (in `docs/conformance/`):
+- `leaderboard.md` — ranked tables per corpus (signal by bits/sample, FASTQ by bits/base,
+  BAM/VCF/ref by bits/base, table by bits/row), baselines, edge-case matrix, failures with
+  repro commands.
+- `results.json` — full structured results (schema 2; build provenance, bytes, ratio,
+  bits/unit, enc/dec wall+internal+CPU times, peak RSS, SHA-256, per-edge-case status).
+
+Exit code: 0 if every tested codec passes, 1 if any codec fails, 2 on usage/setup error.
+
+## Standard bench protocol (stdio-v1)
+
+A bench binary in `experiments/<name>/bench/` (or `bench`, `build/*bench*`, top-level
+`*bench*`) must support:
+
+```sh
+<bench> encode    # stdin: raw bytes  -> stdout: self-describing compressed blob
+<bench> decode    # stdin: compressed -> stdout: exact raw bytes
+```
+
+- Exit 0 on success; nonzero with a message on stderr on failure.
+- The compressed blob must be self-describing (the decoder gets no separate raw-length
+  argument on the wire; the bench binary may prepend `u64 LE raw_len` itself, as the
+  reference does).
+- The binary reads all of stdin into memory, encodes/decodes in memory, writes stdout. No
+  temp files.
+- Optional stderr timing line (recommended; used for codec-only MB/s):
+  `ontz-bench encode_ns=<u64>` and `ontz-bench decode_ns=<u64>`.
+  Without it the runner reports end-to-end wall MB/s (which includes pipe I/O).
+
+Minimal Blood bench: see `experiments/conformance/src/bench.blood`.
+
+### Arg aliases
+
+If `encode`/`decode` are not the binary's subcommands, the runner probes `enc`/`dec`,
+`e`/`d`, `--encode`/`--decode`, `-e`/`-d`, and `encode --stdin --stdout` /
+`decode --stdin --stdout`. For anything else, add a `conformance.json` in the experiment
+directory:
+
+```json
+{
+  "kind": "signal",
+  "bench": "bench/bench",
+  "encode_args": ["enc", "--stdio"],
+  "decode_args": ["dec", "--stdio"],
+  "label": "my-codec"
+}
+```
+
+`kind` may be `signal`, `fastq`, `pod5`, `bam`, `vcf`, `table`, `ref`, or `both` (default
+inferred from the directory name). The runner also understands the bench-harness `bench.json`
+schema (`tools/bench.py`).
+
+## Blood package fallback (no bench binary)
+
+If the experiment has a `package.blood` and any `.blood` file declares free functions
+`pub fn encode_into(raw: [u8], mut out: Bytes)` and
+`pub fn decode_into(comp: [u8], raw_len: u64, mut out: Bytes)` (the SPEC codec interface),
+the runner copies the package to `~/.ontzip/work/conformance/harness/<exp>/`, adds a generated
+`conf_harness.bench.main` that speaks stdio-v1 (with timing lines), builds it with
+`blood build --release -o bench`, and runs it. The original experiment directory is not
+modified. `encode_into`/`decode_into` may or may not have a `fails` clause.
+
+## What is measured
+
+- **Round-trip**: decoded bytes must equal the expected raw bytes and SHA-256 must match.
+  For `bam`, raw = uncompressed BAM stream (`BAM\1` + header + records); the original BGZF
+  `.bam` is also encoded and its decoded output checked against the same raw stream.
+  For `vcf`, raw = raw VCF text (`gzip -dc` of the BGZF `.vcf.gz`); the original BGZF
+  `.vcf.gz` is also encoded and checked against the same raw text. For `table`, raw = PQT0
+  columnar interchange bytes.
+- **MB/s**: raw input bytes / seconds. With the optional `ontz-bench` stderr line, the
+  codec-only time around `encode_into`/`decode_into` is used (marked `*` in the leaderboard);
+  otherwise end-to-end wall time including pipe I/O is used. `results.json` records wall,
+  internal, and child-CPU times separately.
+- **Peak RSS**: child `ru_maxrss` from `wait4` (max of encode and decode).
+- **Ratio**: vs raw bytes, except `bam`/`vcf` where it is vs the original BGZF file size
+  (`ratio_vs_raw` is also recorded).
+- **bits/unit**: bits/sample (signal, pod5), bits/base (fastq, bam, ref), bits/record (vcf),
+  bits/row (table).
+- **Build provenance**: `results.json["build"]` records `build/ontzip` sha256/size/mtime at
+  run start; every entry also records `build_sha256` of `build/ontzip` at the moment it was
+  tested. When the tree is rebuilt mid-run (other tracks landing codecs), re-run the
+  affected rows with `--experiment NAME` (merges by corpus key into the existing
+  `results.json`) and the leaderboard header lists any rows measured on another build.
+
+## Baselines (same host; E2 Wave 2 baselines + R4 VCF/Parquet)
+
+- Signal: POD5 VBZ sum 59,830,803 B = 6.927 bits/sample; delta+zigzag H0 bound 6.697.
+- FASTQ: gzip 111,565,984 B (7.256 bits/base); zstd -19 98,851,859; zstd --ultra -22
+  96,890,094; CoLoRd 90,024,198; SPRING 85,078,528.
+- fastq_zymo: CoLoRd 183,765,606 B (4.6275 bits/base); SPRING 207,489,536 B (FAIL round-trip,
+  header `@` corruption); zstd -22 209,193,546; gzip -9 273,403,797; BGZF -l 9 282,121,447.
+- fastq_16s: CoLoRd 310,677,652 B (4.8487 bits/base); SPRING 348,765,696; BGZF -l 9
+  492,040,937; gzip -9 503,139,806.
+- pod5 (plasmid_556): FLAC -8 553,602,435 B (6.7705 bits/sample); VBZ sum 553,997,927;
+  original .pod5 556,222,416.
+- pod5_wave1 (chrom_acc_576): FLAC -8 242,558,776 B (6.8628 bits/sample); VBZ sum
+  244,780,185; original .pod5 245,311,232; zstd -22 288,690,528.
+- bam (demo_tumor): CRAM v3.1 L9 109,816,467 B (3.913 bits/base); CRAM default 110,211,169;
+  BGZF L9 197,811,852; BGZF default 207,540,478; original 207,601,904.
+- bam_normal: CRAM v3.1 L9 48,047,252; CRAM default 48,205,626; BGZF L9 85,915,615;
+  BGZF default 90,013,463; original 90,012,452.
+- bam_demo: CRAM v3.1 L9 53,724,957; CRAM default 53,936,768; BGZF L9 66,487,515;
+  BGZF default 69,978,547; original 69,977,139.
+- vcf (giab_hg001_happy): zstd -9 88,352,255 B (120.7 bits/record); gzip -9 92,187,037;
+  BGZF original 102,304,634; zstd -3 106,025,109.
+- table (happy_200k.pqt0): Parquet zstd L3 tuned 3,789,747 B (151.6 bits/row); raw PQT0
+  46,308,825.
+- ref: gzip -9 of the `samtools fastq -T '*'` stream — 206,484,804 (ref), 89,243,093
+  (ref_normal), 59,081,048 (ref_demo), 111,431,629 (ref_gm).
