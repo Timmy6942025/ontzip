@@ -164,7 +164,7 @@
     "oob": 74,
     "oob_clean_fail": 74
    },
-   "detail": "archive=2982B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
+   "detail": "archive=2981B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
    "serious": []
   },
   {
@@ -190,10 +190,10 @@
     "bad_request": 3,
     "bad_request_clean_fail": 3,
     "crafted": 89,
-    "clean_fail": 79,
-    "accepted_valid": 10
+    "clean_fail": 78,
+    "accepted_valid": 11
    },
-   "detail": "blocks=8 chunks=18 ranges=20 crafted=89 clean_fail=79 accepted_valid=10",
+   "detail": "blocks=8 chunks=18 ranges=20 crafted=89 clean_fail=78 accepted_valid=11",
    "serious": []
   },
   {
@@ -360,17 +360,50 @@
     "flag_random_access": "rc2",
     "flag_chunk_bases": "rc2",
     "flag_index_ref": "clean_fail",
-    "old_dec": [
-     "clean_fail",
-     "rc=1 stderr=ontzip: codec error: CodecError.BadVersion { version: 3 }"
-    ],
-    "old_verify": [
-     "clean_fail",
-     "rc=1 stderr="
-    ],
+    "old_dec": "clean_fail",
+    "old_verify": "clean_fail",
     "old_enc": "clean_fail"
    },
-   "detail": "append_1=clean_fail arch_meta=clean_fail arch_rawlen=clean_fail arch_trunc_half=clean_fail arch_trunc_last1=clean_fail arch_version=clean_fail corrupt_blkhdr=clean_fail corrupt_hdr=clean_fail corrupt_payload=clean_fail dec_fai=ok dec_missing_ref=clean_fail dec_no_ref=clean_fail dec_wrong_contig=clean_fail dec_wrong_len=clean_fail dec_wrong_sha=clean_fail false_match=clean_fail flag_bogus=rc2 flag_chunk_bases=rc2 flag_index_ref=clean_fail flag_paf_no_ref=rc2 flag_paf_non_nn=rc2 flag_random_access=rc2 flag_ref_no_paf=rc2 get_range=ok get_record=ok good_dec=ok good_enc=ok good_info=ok good_verify=ok index_build=ok non_acgt_read=clean_fail old_dec=('clean_fail', 'rc=1 stderr=ontzip: codec error: CodecError.BadVersion { version: 3 }') old_enc=clean_fail old_verify=('clean_fail', 'rc=1 stderr=') paf_garbage=clean_fail paf_missing_file=clean_fail paf_no_cs=clean_fail paf_tend_mismatch=clean_fail paf_unknown_qname=clean_fail same_AA=clean_fail same_aa=clean_fail trunc_10=clean_fail trunc_half=clean_fail trunc_last1=clean_fail trunc_star=clean_fail verify_corrupt_payload=clean_fail verify_trunc_half=clean_fail verify_wrong_sha=clean_fail wrong_ref_base=clean_fail",
+   "detail": "append_1=clean_fail arch_meta=clean_fail arch_rawlen=clean_fail arch_trunc_half=clean_fail arch_trunc_last1=clean_fail arch_version=clean_fail corrupt_blkhdr=clean_fail corrupt_hdr=clean_fail corrupt_payload=clean_fail dec_fai=ok dec_missing_ref=clean_fail dec_no_ref=clean_fail dec_wrong_contig=clean_fail dec_wrong_len=clean_fail dec_wrong_sha=clean_fail false_match=clean_fail flag_bogus=rc2 flag_chunk_bases=rc2 flag_index_ref=clean_fail flag_paf_no_ref=rc2 flag_paf_non_nn=rc2 flag_random_access=rc2 flag_ref_no_paf=rc2 get_range=ok get_record=ok good_dec=ok good_enc=ok good_info=ok good_verify=ok index_build=ok non_acgt_read=clean_fail old_dec=clean_fail old_enc=clean_fail old_verify=clean_fail paf_garbage=clean_fail paf_missing_file=clean_fail paf_no_cs=clean_fail paf_tend_mismatch=clean_fail paf_unknown_qname=clean_fail same_AA=clean_fail same_aa=clean_fail trunc_10=clean_fail trunc_half=clean_fail trunc_last1=clean_fail trunc_star=clean_fail verify_corrupt_payload=clean_fail verify_trunc_half=clean_fail verify_wrong_sha=clean_fail wrong_ref_base=clean_fail",
+   "serious": []
+  },
+  {
+   "feature": "ontc_dna_cm2",
+   "status": "pass",
+   "counts": {
+    "blocks": 2,
+    "codec4_blocks": 1,
+    "codec3_blocks": 1,
+    "archive_bytes": 394630,
+    "range_ok": 7,
+    "pure_blocks": 2,
+    "pure_codec4": 2,
+    "pure_archive_bytes": 1051087,
+    "small_blocks": 3,
+    "small_codec3": 3,
+    "small_codec4": 0,
+    "opt_out_blocks": 2,
+    "opt_out_codec34": 0,
+    "opt_out_bytes": 1056017,
+    "crafted": 43,
+    "clean_fail": 38,
+    "accepted_valid": 5,
+    "accepted_mixed": 0,
+    "valid_labels": [
+     "b0_plast",
+     "b1_plast",
+     "append_1",
+     "b0_meta_complen_p1",
+     "b1_meta_complen_m1"
+    ],
+    "old_extract_codec4": "clean_fail",
+    "old_info_codec4": "clean_fail",
+    "old_extract_codec3": "ok",
+    "old_create_codec3": "ok",
+    "old_archive_codec3": 3,
+    "new_extract_old_codec3": "ok"
+   },
+   "detail": "accepted_mixed=0 accepted_valid=5 archive_bytes=394630 blocks=2 clean_fail=38 codec3_blocks=1 codec4_blocks=1 crafted=43 new_extract_old_codec3=ok old_archive_codec3=3 old_create_codec3=ok old_extract_codec3=ok old_extract_codec4=clean_fail old_info_codec4=clean_fail opt_out_blocks=2 opt_out_bytes=1056017 opt_out_codec34=0 pure_archive_bytes=1051087 pure_blocks=2 pure_codec4=2 range_ok=7 small_blocks=3 small_codec3=3 small_codec4=0",
    "serious": []
   }
  ]

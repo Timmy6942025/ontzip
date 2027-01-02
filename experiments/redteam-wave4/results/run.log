@@ -1,8 +1,8 @@
-=== START 2027-01-02T01:44:58Z load=20.38 34.42 40.22 commit=27519fc54fa3bd6d27afdb1167f012592686c518
-ok listed=0 picked=12 executed=12 passed=12 failed=0 skipped=0 refused=0
+=== START 2027-01-02T06:50:32Z load=5.61 6.98 8.15 commit=84b30467ed29d40b5c9cdfa407652e40d4c9ad4f
+ok listed=0 picked=12 executed=0 passed=12 failed=0 skipped=0 refused=0 cached=12
 ok: built redteam_wave4.main -> build/redteam-wave4
 selftest: 5/5 passed
-=== gates rc=0 2027-01-02T01:45:04Z ===
+=== gates rc=0 2027-01-02T06:50:32Z ===
 corrupt store: pass {'clean_fail': 3892}
 corrupt signal: pass {'clean_fail': 1178}
 corrupt signal-fst2: pass {'clean_fail': 1179}
@@ -43,30 +43,30 @@ fuzz blow5: pass file={'accepted_invalid': 34, 'clean_fail': 30} payload={'clean
 fuzz blow5-sf: pass file={'accepted_invalid': 34, 'clean_fail': 30} payload={'clean_fail': 24} serious=0
 summary: {"counts": {"ok": 21}, "serious": 0, "total": 21}
 wrote experiments/redteam-wave4/results/fuzz.json
-stream store: pass {'enc_rss_mb': 6.0, 'dec_rss_mb': 8.7, 'enc_s': 0.22, 'dec_s': 0.21, 'rss_limit_mb': 128.0}
-stream signal: pass {'enc_rss_mb': 11.3, 'dec_rss_mb': 10.3, 'enc_s': 0.57, 'dec_s': 0.62, 'rss_limit_mb': 128.0}
-stream signal-fst2: pass {'enc_rss_mb': 9.9, 'dec_rss_mb': 8.2, 'enc_s': 0.45, 'dec_s': 0.2, 'rss_limit_mb': 128.0}
-stream fastq: pass {'enc_rss_mb': 12.9, 'dec_rss_mb': 13.0, 'enc_s': 0.37, 'dec_s': 0.13, 'rss_limit_mb': 128.0}
-stream delta: pass {'enc_rss_mb': 8.6, 'dec_rss_mb': 8.7, 'enc_s': 0.23, 'dec_s': 0.18, 'rss_limit_mb': 128.0}
-stream pod5: pass {'enc_rss_mb': 22.2, 'dec_rss_mb': 21.1, 'enc_s': 1.76, 'dec_s': 0.68, 'rss_limit_mb': 128.0}
-stream bam: pass {'enc_rss_mb': 40.2, 'dec_rss_mb': 15.3, 'enc_s': 6.55, 'dec_s': 0.71, 'rss_limit_mb': 128.0}
-stream vcf: pass {'enc_rss_mb': 44.3, 'dec_rss_mb': 14.3, 'enc_s': 1.09, 'dec_s': 0.36, 'rss_limit_mb': 128.0}
-stream bam2: pass {'enc_rss_mb': 24.7, 'dec_rss_mb': 10.9, 'enc_s': 1.6, 'dec_s': 15.76, 'rss_limit_mb': 1024}
-stream fast5: pass {'enc_rss_mb': 162.1, 'dec_rss_mb': 52.3, 'enc_s': 2.01, 'dec_s': 0.88, 'rss_limit_mb': 1024}
-stream slow5: pass {'enc_rss_mb': 89.7, 'dec_rss_mb': 21.0, 'enc_s': 2.32, 'dec_s': 0.58, 'rss_limit_mb': 1024}
-stream bed: pass {'enc_rss_mb': 36.8, 'dec_rss_mb': 7.4, 'enc_s': 0.64, 'dec_s': 0.42, 'rss_limit_mb': 128.0}
-stream cram: pass {'enc_rss_mb': 21.9, 'dec_rss_mb': 23.5, 'enc_s': 0.3, 'dec_s': 0.17, 'rss_limit_mb': 1024}
-stream fastq-nn: pass {'enc_rss_mb': 963.4, 'dec_rss_mb': 943.1, 'enc_s': 2.38, 'dec_s': 2.43, 'rss_limit_mb': 1024}
-stream fastq-nn-v2: pass {'enc_rss_mb': 947.4, 'dec_rss_mb': 944.1, 'enc_s': 3.06, 'dec_s': 5.01, 'rss_limit_mb': 1024}
-stream signal-sf: pass {'enc_rss_mb': 15.8, 'dec_rss_mb': 14.3, 'enc_s': 2.23, 'dec_s': 2.83, 'rss_limit_mb': 1024}
-stream fast5-sf: pass {'enc_rss_mb': 179.6, 'dec_rss_mb': 52.5, 'enc_s': 10.88, 'dec_s': 0.43, 'rss_limit_mb': 1024}
-stream slow5-sf: pass {'enc_rss_mb': 103.9, 'dec_rss_mb': 21.0, 'enc_s': 8.16, 'dec_s': 0.53, 'rss_limit_mb': 1024}
-stream blow5: pass {'enc_rss_mb': 190.9, 'dec_rss_mb': 70.3, 'enc_s': 6.13, 'dec_s': 3.45, 'rss_limit_mb': 1024}
-stream blow5-sf: pass {'enc_rss_mb': 191.6, 'dec_rss_mb': 70.1, 'enc_s': 11.83, 'dec_s': 2.16, 'rss_limit_mb': 1024}
-large_stream store: in=64001744B out=64003776B blocks=31 enc_rss=6.0MB dec_rss=8.9MB
-large_stream delta: in=64001744B out=32003298B blocks=31 enc_rss=8.2MB dec_rss=7.9MB
-large_stream signal-fast: in=64001744B out=16990995B blocks=16 enc_rss=12.6MB dec_rss=9.1MB
-large_stream fastq: in=32000050B out=13359809B blocks=16 enc_rss=11.4MB dec_rss=12.7MB
+stream store: pass {'enc_rss_mb': 6.0, 'dec_rss_mb': 8.7, 'enc_s': 0.09, 'dec_s': 0.09, 'rss_limit_mb': 128.0}
+stream signal: pass {'enc_rss_mb': 8.6, 'dec_rss_mb': 9.6, 'enc_s': 0.31, 'dec_s': 0.19, 'rss_limit_mb': 128.0}
+stream signal-fst2: pass {'enc_rss_mb': 9.0, 'dec_rss_mb': 7.2, 'enc_s': 0.24, 'dec_s': 0.12, 'rss_limit_mb': 128.0}
+stream fastq: pass {'enc_rss_mb': 12.8, 'dec_rss_mb': 12.9, 'enc_s': 0.23, 'dec_s': 0.1, 'rss_limit_mb': 128.0}
+stream delta: pass {'enc_rss_mb': 8.5, 'dec_rss_mb': 8.7, 'enc_s': 0.12, 'dec_s': 0.1, 'rss_limit_mb': 128.0}
+stream pod5: pass {'enc_rss_mb': 19.2, 'dec_rss_mb': 21.1, 'enc_s': 0.52, 'dec_s': 0.05, 'rss_limit_mb': 128.0}
+stream bam: pass {'enc_rss_mb': 41.0, 'dec_rss_mb': 18.8, 'enc_s': 0.85, 'dec_s': 0.1, 'rss_limit_mb': 128.0}
+stream vcf: pass {'enc_rss_mb': 44.7, 'dec_rss_mb': 14.4, 'enc_s': 0.66, 'dec_s': 0.22, 'rss_limit_mb': 128.0}
+stream bam2: pass {'enc_rss_mb': 25.3, 'dec_rss_mb': 10.9, 'enc_s': 2.31, 'dec_s': 10.98, 'rss_limit_mb': 1024}
+stream fast5: pass {'enc_rss_mb': 160.7, 'dec_rss_mb': 52.5, 'enc_s': 1.32, 'dec_s': 0.25, 'rss_limit_mb': 1024}
+stream slow5: pass {'enc_rss_mb': 85.7, 'dec_rss_mb': 19.8, 'enc_s': 0.55, 'dec_s': 0.15, 'rss_limit_mb': 1024}
+stream bed: pass {'enc_rss_mb': 36.5, 'dec_rss_mb': 7.4, 'enc_s': 0.5, 'dec_s': 0.38, 'rss_limit_mb': 128.0}
+stream cram: pass {'enc_rss_mb': 21.9, 'dec_rss_mb': 23.4, 'enc_s': 0.23, 'dec_s': 0.14, 'rss_limit_mb': 1024}
+stream fastq-nn: pass {'enc_rss_mb': 964.5, 'dec_rss_mb': 943.5, 'enc_s': 0.71, 'dec_s': 0.68, 'rss_limit_mb': 1024}
+stream fastq-nn-v2: pass {'enc_rss_mb': 946.4, 'dec_rss_mb': 945.0, 'enc_s': 0.71, 'dec_s': 0.67, 'rss_limit_mb': 1024}
+stream signal-sf: pass {'enc_rss_mb': 16.2, 'dec_rss_mb': 11.6, 'enc_s': 1.19, 'dec_s': 0.95, 'rss_limit_mb': 1024}
+stream fast5-sf: pass {'enc_rss_mb': 162.8, 'dec_rss_mb': 52.1, 'enc_s': 5.03, 'dec_s': 0.24, 'rss_limit_mb': 1024}
+stream slow5-sf: pass {'enc_rss_mb': 100.7, 'dec_rss_mb': 19.8, 'enc_s': 1.54, 'dec_s': 0.16, 'rss_limit_mb': 1024}
+stream blow5: pass {'enc_rss_mb': 174.8, 'dec_rss_mb': 69.4, 'enc_s': 2.14, 'dec_s': 0.93, 'rss_limit_mb': 1024}
+stream blow5-sf: pass {'enc_rss_mb': 181.5, 'dec_rss_mb': 69.6, 'enc_s': 5.79, 'dec_s': 0.94, 'rss_limit_mb': 1024}
+large_stream store: in=64001744B out=64003776B blocks=31 enc_rss=5.9MB dec_rss=8.9MB
+large_stream delta: in=64001744B out=32003298B blocks=31 enc_rss=8.1MB dec_rss=6.8MB
+large_stream signal-fast: in=64001744B out=16990995B blocks=16 enc_rss=10.4MB dec_rss=9.1MB
+large_stream fastq: in=32000050B out=13359809B blocks=16 enc_rss=11.3MB dec_rss=11.8MB
 summary: {"counts": {"ok": 22}, "serious": 0, "total": 22}
 wrote experiments/redteam-wave4/results/stream.json
 cross_version golden_store: pass (store magic=unknown blocks=2)
@@ -132,7 +132,7 @@ wrote experiments/redteam-wave4/results/platform.json
 [ok] bench_breakdown_vcf: bench --codec vcf --breakdown -> ok, breakdown_output=True: 
 [ok] bench_breakdown_pod5: bench --codec pod5 --breakdown -> ok, breakdown_output=True: 
 [ok] pod5_to_ontr_dispatch: pod5-to-ontr --stride 2 --limit 1 -> ok, valid_ontr=True: 
-[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-y_gdta4k/tiny.pod5
+[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-i15km08r/tiny.pod5
 [ok] auto_vcf_tiny_vcf: enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF4'
 [ok] auto_vcf_tiny_vcf_gz: enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF4'
 [ok] scm1_cli_signal-scm: enc --codec signal-scm --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3)
@@ -148,9 +148,9 @@ wrote experiments/redteam-wave4/results/platform.json
 [ok] oversized_bam_record: enc oversized BAM (5MB aux) -> clean_fail; dec -> not_run: 
 [ok] oversized_vcf_record: enc oversized VCF line (5MB INFO) -> clean_fail; dec -> not_run: 
 [ok] pod5_single_read_34m: enc --codec pod5 single read 34M samples -> ok: 
-[ok] bam_encode_batch_threads_rss: 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 74.8), threads=64 -> ('ok', 69.7)
-[ok] vcf_encode_batch_threads_rss: 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 51.8), threads=64 -> ('ok', 45.2)
-[ok] table_reads_whole_input: table enc columnar: 2-col 20.9 MB RSS=133.4 MB; 20-col 32.0 MB RSS=44.2 MB (streams one column at a time; RSS bounded by largest column)
+[ok] bam_encode_batch_threads_rss: 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 70.4), threads=64 -> ('ok', 70.1)
+[ok] vcf_encode_batch_threads_rss: 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 47.3), threads=64 -> ('ok', 47.3)
+[ok] table_reads_whole_input: table enc columnar: 2-col 20.9 MB RSS=133.9 MB; 20-col 32.0 MB RSS=48.3 MB (streams one column at a time; RSS bounded by largest column)
 [ok] bench_reads_whole_input: bench --codec store: 32 MB RSS=160.8 MB; 64 MB RSS=163.9 MB (bounded in-flight buffers, not linear in input)
 [ok] signal_sf_stdin_pod5: dec - - on POD5 signal-sf container -> rc=0 bytes=14664 (expected 14664)
 [ok] signal_sf_stdin_ontr: dec - - on ONTR signal-sf container -> rc=0 bytes=188 (expected 188)
@@ -163,7 +163,7 @@ wrote experiments/redteam-wave4/results/platform.json
 [ok] help_threads_flags: help lists --threads N on 7/7 commands
 [ok] vcf_gzip_prefix_block_size: gz=67151B raw=378629B block=16384 dec=ok match_raw=True match_gz=False
 [ok] help_no_dna_cm: top-level --help lists --no-dna-cm=True --no-lzma=True; `corpus` usage lists --no-dna-cm=True --no-lzma=True; docs/USAGE.md+docs/PLATFORM.md document both=True (Wave 13A: top-level
-[ok] dna_cm_opt_out: on={'dna_cm': 1} off={'zstd': 1} on_bytes=16717 off_bytes=16828 roundtrip=True
+[ok] dna_cm_opt_out: on={'dna_cm': 1} off={'zstd': 1} on_bytes=16718 off_bytes=16828 roundtrip=True
 [ok] corpus_range_overflow: corpus range offset=1 length=2^64-1 -> clean_fail: rc=2 stderr=corpus: range overflow: offset + length exceeds u64 (Wave 13A: offset+length overflow rejected with exit 2 before any
 [ok] bam2_default_block_size: bam2_default=6291456 bam2_8M=8388608 bam2_profile_max=33554432 bam_v1_default=33554432 docs_6MiB=True roundtrip_ok=True
 [ok] fqz10_sme_roundtrip: sme_host=True default_T=128 sme0_T=4 sme_T16_T=16 canonical_T16_T=16 sme_T255_T=192 T16_bytes_equal=True roundtrip_ok=True
@@ -171,17 +171,17 @@ wrote experiments/redteam-wave4/results/platform.json
 counts: {"info": 1, "ok": 47}
 wrote experiments/redteam-wave4/results/audit.json
 
-=== suite corrupt
+=== suite corrupt: python3 ~/ontzip/experiments/redteam-wave4/tools/corrupt.py --bin build/ontzip --out experiments/redteam-wave4/results/corrupt.json
 
-=== suite fuzz
+=== suite fuzz: python3 ~/ontzip/experiments/redteam-wave4/tools/fuzz_wave4.py --bin build/ontzip --out experiments/redteam-wave4/results/fuzz.json
 
-=== suite stream
+=== suite stream: python3 ~/ontzip/experiments/redteam-wave4/tools/stream_test.py --bin build/ontzip --out experiments/redteam-wave4/results/stream.json
 
-=== suite cross_version
+=== suite cross_version: python3 ~/ontzip/experiments/redteam-wave4/tools/cross_version.py --bin build/ontzip --out experiments/redteam-wave4/results/cross_version.json
 
-=== suite platform
+=== suite platform: python3 ~/ontzip/experiments/redteam-wave4/tools/platform_test.py --bin build/ontzip --out experiments/redteam-wave4/results/platform.json
 
-=== suite audit
+=== suite audit: python3 ~/ontzip/experiments/redteam-wave4/tools/audit_probe.py --bin build/ontzip --out experiments/redteam-wave4/results/audit.json
 
 === Wave 4 summary ===
   corrupt: rc=0 total=16 serious=0 counts={'ok': 16}
@@ -193,9 +193,39 @@ wrote experiments/redteam-wave4/results/audit.json
   serious_total=0
 wrote experiments/redteam-wave4/results/wave4_summary.json
 wrote experiments/redteam-wave4/results/wave4_report.md
-=== run_wave4 rc=0 2027-01-02T02:09:19Z load=11.47 19.56 26.85 ===
-=== audit rc=0 2027-01-02T02:09:54Z ===
-[ok] table_reads_whole_input: table enc columnar: 2-col 20.9 MB RSS=133.4 MB; 20-col 32.0 MB RSS=48.4 MB (streams one column at a time; RSS bounded by largest column)
+=== run_wave4 rc=0 2027-01-02T07:02:15Z load=7.43 6.46 7.27 ===
+=== audit rc=0 2027-01-02T07:02:56Z ===
+[ok] table_cli_threads_flag: table enc --mode auto --threads 4 -> clean_fail: rc=2 stderr=ontzip: table does not support --threads (clean reject expected)
+[ok] table_cli_ref_flag: table enc --ref -> clean_fail: rc=2 stderr=ontzip: table does not support --ref (clean reject expected)
+[ok] table_cli_unknown_mode: table enc --mode sam -> clean_fail (unknown mode silently accepted as auto?)
+[ok] bench_stdin_bam: bench --codec bam - (stdin) -> ok: 
+[ok] bench_stdin_vcf: bench --codec vcf - (stdin) -> ok: 
+[ok] bench_stdin_bam2: bench --codec bam2 - (stdin) -> ok: 
+[ok] bench_stdin_fastq-cons: bench --codec fastq-cons - (stdin) -> ok: 
+[ok] bench_breakdown_store: bench --codec store --breakdown -> ok, breakdown_output=True: 
+[ok] bench_breakdown_bam: bench --codec bam --breakdown -> ok, breakdown_output=True: 
+[ok] bench_breakdown_vcf: bench --codec vcf --breakdown -> ok, breakdown_output=True: 
+[ok] bench_breakdown_pod5: bench --codec pod5 --breakdown -> ok, breakdown_output=True: 
+[ok] pod5_to_ontr_dispatch: pod5-to-ontr --stride 2 --limit 1 -> ok, valid_ontr=True: 
+[ok] pod5_to_ontr_samefile: pod5-to-ontr same-file -> clean_fail: rc=2 stderr=ontzip: input and output are the same file: /var/folders/r8/w9xds5z127d19n169ppk8n880000gr/T/rt4-audit-b6b5l3kk/tiny.pod5
+[ok] auto_vcf_tiny_vcf: enc --codec auto tiny.vcf -> ok, payload_magic=b'VCF4'
+[ok] auto_vcf_tiny_vcf_gz: enc --codec auto tiny.vcf.gz -> ok, payload_magic=b'VCF4'
+[ok] scm1_cli_signal-scm: enc --codec signal-scm --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3)
+[ok] scm1_cli_signal-scm2: enc --codec signal-scm2 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM2' (expected b'SCM2'; signal-scm maps to max mode SCM3)
+[ok] scm1_cli_signal-scm3: enc --codec signal-scm3 --block-size 64M on 26MB ONTR -> ok, magic=b'SCM3' (expected b'SCM3'; signal-scm maps to max mode SCM3)
+[ok] scm1_cli_signal_scm_8m: enc --codec signal-scm --block-size 8M -> ok, magic=b'SEDG' (expected SEDG)
+[ok] gzip_fastq_codec_fastq: enc --codec fastq tiny.fastq.gz -> ok: 
+[ok] gzip_fastq_codec_fastq_cons: enc --codec fastq-cons tiny.fastq.gz -> clean_fail: rc=2 stderr=ontzip: gzip input with fastq-cons is not supported; use: gzip -dc input.fastq.gz | ontzip enc --codec fastq-cons - 
+[ok] gzip_fastq_auto: enc --codec auto gzip FASTQ (82578 B raw) -> ok, payload_magic=b'FQZ1', roundtrip=True
+[ok] auto_parquet: enc --codec auto tiny.pqt0 -> ok, container_magic=b'PQTZ', roundtrip=True
+[ok] failed_enc_partial_output: failed enc (truncated ONTR 410316 B) -> clean_fail; output file exists=False size=0 B
+[ok] pod5_header_codec_id: enc --codec pod5 container header codec byte=1 (documented intentional CODEC_SIGNAL=1; info reports pod5=True)
+[ok] oversized_bam_record: enc oversized BAM (5MB aux) -> clean_fail; dec -> not_run: 
+[ok] oversized_vcf_record: enc oversized VCF line (5MB INFO) -> clean_fail; dec -> not_run: 
+[ok] pod5_single_read_34m: enc --codec pod5 single read 34M samples -> ok: 
+[ok] bam_encode_batch_threads_rss: 16MB BAM 1M blocks: enc RSS threads=4 -> ('ok', 70.8), threads=64 -> ('ok', 71.7)
+[ok] vcf_encode_batch_threads_rss: 16MB VCF 1M blocks: enc RSS threads=4 -> ('ok', 44.8), threads=64 -> ('ok', 49.2)
+[ok] table_reads_whole_input: table enc columnar: 2-col 20.9 MB RSS=134.3 MB; 20-col 32.0 MB RSS=48.3 MB (streams one column at a time; RSS bounded by largest column)
 [ok] bench_reads_whole_input: bench --codec store: 32 MB RSS=160.8 MB; 64 MB RSS=163.9 MB (bounded in-flight buffers, not linear in input)
 [ok] signal_sf_stdin_pod5: dec - - on POD5 signal-sf container -> rc=0 bytes=14664 (expected 14664)
 [ok] signal_sf_stdin_ontr: dec - - on ONTR signal-sf container -> rc=0 bytes=188 (expected 188)
@@ -215,4 +245,4 @@ wrote experiments/redteam-wave4/results/wave4_report.md
 [ok] libontzip_error_paths: 11/11 libontzip checks pass
 counts: {"info": 1, "ok": 47}
 wrote experiments/redteam-wave4/results/audit_probe.json
-=== DONE 2027-01-02T02:09:54Z ===
+=== DONE 2027-01-02T07:02:56Z ===

@@ -1105,7 +1105,7 @@ def probe_ontc_cram_recipe(cli, tmpdir, sink):
             if layout["nb"] > 0:
                 meta_u32("block_rawlen", layout["bt_off"] + 12, 0xFFFFFFFF)
                 meta_u32("block_complen", layout["bt_off"] + 8, 0xFFFFFFFF)
-                meta_bytes("block_codec", layout["bt_off"] + 16, b"\x04")
+                meta_bytes("block_codec", layout["bt_off"] + 16, b"\x05")
             m0 = lm[0]
             m0_plen, = struct.unpack_from("<H", meta["mraw"], m0["path_len_pos"])
             meta_u64("content_size", m0["path_len_pos"] + 2 + m0_plen + 4 + 8, 0)
@@ -3741,7 +3741,7 @@ def probe_wave15_fqz9_v3_paf(cli, tmpdir, sink):
                       "--ref with fastq-nn does not support --random-access or --chunk-bases", out_x)
 
     # optional old-binary rejection (set ONTZIP_OLD_BIN to a pre-v3 binary)
-    old_bin = os.environ.get("ONTZIP_OLD_BIN", "")
+    old_bin = os.environ.get("ONTZIP_OLD_BIN_PRE15A") or os.environ.get("ONTZIP_OLD_BIN", "")
     if old_bin and os.path.exists(old_bin) and os.path.exists(good_out):
         def old_run(args, timeout=30):
             return common.run_cmd([old_bin] + list(args), timeout=timeout)
@@ -3749,15 +3749,15 @@ def probe_wave15_fqz9_v3_paf(cli, tmpdir, sink):
         if os.path.exists(old_out):
             os.remove(old_out)
         ro = old_run(["dec", "--ref", ref_p, good_out, old_out])
-        vo = common.classify(ro)
+        vo, do = common.classify(ro)
         counts["old_dec"] = vo
         if vo in ("timeout", "trap", "crash") or vo == "ok" or os.path.exists(old_out):
             serious.append(("old_dec", vo if vo != "ok" else "unexpected_accept",
-                            "old binary accepted v3 or crashed: " + ro["stderr"].decode("utf-8", "replace")[:120]))
+                            "old binary accepted v3 or crashed: " + (do or ro["stderr"].decode("utf-8", "replace")[:120])))
         elif "BadVersion" not in (ro["stderr"] + ro["stdout"]).decode("utf-8", "replace"):
             serious.append(("old_dec", "wrong_error", ro["stderr"].decode("utf-8", "replace")[:120]))
         rv_old = old_run(["verify", "--ref", ref_p, good_out])
-        vv_old = common.classify(rv_old)
+        vv_old, dv_old = common.classify(rv_old)
         counts["old_verify"] = vv_old
         if vv_old == "ok" or "bad_version" not in (rv_old["stdout"] + rv_old["stderr"]).decode("utf-8", "replace"):
             serious.append(("old_verify", "unexpected_accept" if vv_old == "ok" else "spec_mismatch",
@@ -3776,6 +3776,284 @@ def probe_wave15_fqz9_v3_paf(cli, tmpdir, sink):
     sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
     return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
                 detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+def probe_wave15_ontc_dna_cm2(cli, tmpdir, sink):
+    """Wave 15B ONTC DNA-CM2 block codec (codec 4): selection, mixed archive, corruption, old reader."""
+    import random
+    name = "ontc_dna_cm2"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "ontcdna2")
+    os.makedirs(wd, exist_ok=True)
+    rng = random.Random(1502)
+    dna = bytes(rng.choice(b"ACGT") for _ in range(1048576 + 524288))
+    raw_p = os.path.join(wd, "dna15.raw")
+    common.write_file(raw_p, dna)
+    arc_p = os.path.join(wd, "dna15.ontc")
+    r = cli.run(["corpus", "create", raw_p, arc_p, "--block-size", "1048576", "--threads", "1"], timeout=300)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(arc_p):
+        sink.add("platform", name, "create", "wrong_roundtrip", d)
+        sink.add("platform", name, "suite", "wrong_roundtrip", d)
+        return dict(feature=name, status="fail", detail=d)
+    arc = common.read_file(arc_p)
+    ri = cli.run(["corpus", "info", arc_p], timeout=30)
+    info = ri["stdout"].decode("utf-8", "replace")
+    meta = _ontc_header_meta(arc)
+    layout = _ontc_layout(meta["mraw"], meta["version"]) if meta else None
+    entries = _ontc_block_entries(meta["mraw"], layout) if (meta is not None and layout is not None) else []
+    c4 = [bi for bi, e in enumerate(entries) if e["codec"] == 4]
+    c3 = [bi for bi, e in enumerate(entries) if e["codec"] == 3]
+    hist = _ontc_codec_hist(entries)
+    counts["blocks"] = len(entries)
+    counts["codec4_blocks"] = len(c4)
+    counts["codec3_blocks"] = len(c3)
+    counts["archive_bytes"] = len(arc)
+    if len(entries) != 2 or len(c4) < 1 or len(c3) < 1:
+        serious.append(("selection", "spec_mismatch", f"expected codec-4 + codec-3 blocks, got {hist}"))
+    for bi, e in enumerate(entries):
+        want_c = 4 if e["raw_len"] >= 1048576 else 3
+        if e["codec"] != want_c:
+            serious.append((f"selection_b{bi}", "spec_mismatch",
+                            f"raw_len={e['raw_len']} expected codec {want_c}, got {e['codec']}"))
+    if ri["rc"] != 0 or "archive: ONTC v2" not in info or "blocks=2" not in info:
+        serious.append(("info", "spec_mismatch", info[:160]))
+
+    def run_valid(label, path, raw_path, want):
+        rv = cli.run(["corpus", "verify", path, "--threads", "1"], timeout=180)
+        vv, dv = common.classify(rv)
+        if vv != "ok" or b"verify: OK (1 members)" not in rv["stdout"]:
+            serious.append((f"verify_{label}", "wrong_roundtrip", dv or rv["stdout"][-120:].decode("utf-8", "replace")))
+        re_ = cli.run(["corpus", "extract", path, raw_path, "-"], timeout=180)
+        ve, de = common.classify(re_)
+        if ve != "ok" or re_["stdout"] != want:
+            serious.append((f"extract_{label}", "silent_corruption", de or f"extract mismatch {len(re_['stdout'])} vs {len(want)}"))
+
+    run_valid("mixed", arc_p, raw_p, dna)
+    for k, (off, ln) in enumerate([(0, 100), (1048000, 1000), (len(dna) - 1000, 2000),
+                                   (1048576, 4096), (700000, 800000), (0, 0), (len(dna), 0)]):
+        out_p = os.path.join(wd, f"range_{k}.bin")
+        if os.path.exists(out_p):
+            os.remove(out_p)
+        rr = cli.run(["corpus", "range", arc_p, raw_p, str(off), str(ln), out_p], timeout=180)
+        vr, dr = common.classify(rr)
+        exp = dna[off:min(off + ln, len(dna))]
+        if vr != "ok" or not os.path.exists(out_p) or common.read_file(out_p) != exp:
+            serious.append((f"range_{off}+{ln}", "silent_corruption", dr or "valid range mismatch"))
+        else:
+            counts["range_ok"] = counts.get("range_ok", 0) + 1
+
+    dna2 = bytes(rng.choice(b"ACGT") for _ in range(4194304))
+    raw2_p = os.path.join(wd, "dna15b.raw")
+    common.write_file(raw2_p, dna2)
+    arc2_p = os.path.join(wd, "dna15b.ontc")
+    r2 = cli.run(["corpus", "create", raw2_p, arc2_p, "--block-size", "2097152", "--threads", "1"], timeout=300)
+    v2, d2 = common.classify(r2)
+    arc2 = common.read_file(arc2_p) if os.path.exists(arc2_p) else b""
+    meta2 = _ontc_header_meta(arc2) if arc2 else None
+    lay2 = _ontc_layout(meta2["mraw"], meta2["version"]) if meta2 else None
+    ent2 = _ontc_block_entries(meta2["mraw"], lay2) if (meta2 is not None and lay2 is not None) else []
+    c4b = [bi for bi, e in enumerate(ent2) if e["codec"] == 4]
+    counts["pure_blocks"] = len(ent2)
+    counts["pure_codec4"] = len(c4b)
+    counts["pure_archive_bytes"] = len(arc2)
+    starts2 = []
+    acc = 0
+    for e in ent2:
+        starts2.append(acc)
+        acc += e["raw_len"]
+    if v2 != "ok" or len(ent2) != 2 or len(c4b) != 2 or any(e["raw_len"] < 1048576 for e in ent2):
+        serious.append(("pure_codec4", "spec_mismatch",
+                        f"expected 2 codec-4 blocks >=1MiB, got {_ontc_codec_hist(ent2)} raw={[e['raw_len'] for e in ent2]}"))
+    else:
+        run_valid("pure", arc2_p, raw2_p, dna2)
+
+    dna3 = bytes(rng.choice(b"ACGT") for _ in range(196608))
+    raw3_p = os.path.join(wd, "dna15c.raw")
+    common.write_file(raw3_p, dna3)
+    arc3_p = os.path.join(wd, "dna15c.ontc")
+    r3 = cli.run(["corpus", "create", raw3_p, arc3_p, "--block-size", "65536", "--threads", "1"], timeout=180)
+    arc3 = common.read_file(arc3_p) if os.path.exists(arc3_p) else b""
+    meta3 = _ontc_header_meta(arc3) if arc3 else None
+    lay3 = _ontc_layout(meta3["mraw"], meta3["version"]) if meta3 else None
+    ent3 = _ontc_block_entries(meta3["mraw"], lay3) if (meta3 is not None and lay3 is not None) else []
+    counts["small_blocks"] = len(ent3)
+    counts["small_codec3"] = sum(1 for e in ent3 if e["codec"] == 3)
+    counts["small_codec4"] = sum(1 for e in ent3 if e["codec"] == 4)
+    if r3["rc"] != 0 or len(ent3) != 3 or counts["small_codec3"] != 3 or counts["small_codec4"] != 0:
+        serious.append(("small_codec3", "spec_mismatch", f"small DNA archive codecs {_ontc_codec_hist(ent3)}"))
+    else:
+        run_valid("small", arc3_p, raw3_p, dna3)
+
+    opt_p = os.path.join(wd, "dna15_opt.ontc")
+    ro = cli.run(["corpus", "create", raw2_p, opt_p, "--block-size", "2097152", "--threads", "1", "--no-dna-cm"], timeout=300)
+    opt_arc = common.read_file(opt_p) if os.path.exists(opt_p) else b""
+    ometa = _ontc_header_meta(opt_arc) if opt_arc else None
+    olay = _ontc_layout(ometa["mraw"], ometa["version"]) if ometa else None
+    oent = _ontc_block_entries(ometa["mraw"], olay) if (ometa is not None and olay is not None) else []
+    counts["opt_out_blocks"] = len(oent)
+    counts["opt_out_codec34"] = sum(1 for e in oent if e["codec"] in (3, 4))
+    counts["opt_out_bytes"] = len(opt_arc)
+    if ro["rc"] != 0 or len(oent) == 0 or counts["opt_out_codec34"] != 0:
+        serious.append(("opt_out", "spec_mismatch", f"--no-dna-cm codecs {_ontc_codec_hist(oent)}"))
+    else:
+        run_valid("opt_out", opt_p, raw2_p, dna2)
+
+    counts["crafted"] = 0
+    counts["clean_fail"] = 0
+    counts["accepted_valid"] = 0
+    counts["accepted_mixed"] = 0
+
+    def check(label, data, want, raw_path, roff=100, rlen=4096):
+        counts["crafted"] += 1
+        p = os.path.join(wd, f"mut_{label}.ontc")
+        common.write_file(p, data)
+        rv = cli.run(["corpus", "verify", p, "--threads", "1"], timeout=120)
+        re_ = cli.run(["corpus", "extract", p, raw_path, "-"], timeout=120)
+        rng_p = os.path.join(wd, "mut_range.bin")
+        if os.path.exists(rng_p):
+            os.remove(rng_p)
+        rr = cli.run(["corpus", "range", p, raw_path, str(roff), str(rlen), rng_p], timeout=120)
+        exp_rng = want[roff:roff + rlen]
+        bad = []
+        outcomes = {}
+        for cname, res in (("verify", rv), ("extract", re_), ("range", rr)):
+            vv, dv = common.classify(res)
+            outcomes[cname] = vv
+            if vv in ("trap", "crash", "timeout"):
+                bad.append((cname, vv, dv))
+            elif vv == "ok":
+                if cname == "verify":
+                    if b"verify: OK" not in res["stdout"]:
+                        bad.append((cname, "silent_corruption", "verify rc 0 without OK output"))
+                elif cname == "extract":
+                    if res["stdout"] != want:
+                        bad.append((cname, "silent_corruption", "extract accepted mutated archive with wrong output"))
+                else:
+                    if not os.path.exists(rng_p) or common.read_file(rng_p) != exp_rng:
+                        bad.append((cname, "silent_corruption", "range accepted mutated archive with wrong output"))
+        for b_ in bad:
+            serious.append((f"mut:{label}:{b_[0]}", b_[1], b_[2]))
+        if bad:
+            return
+        vals = list(outcomes.values())
+        if all(x == "clean_fail" for x in vals):
+            counts["clean_fail"] += 1
+        elif all(x == "ok" for x in vals):
+            counts["accepted_valid"] += 1
+            counts.setdefault("valid_labels", []).append(label)
+        else:
+            counts["accepted_mixed"] += 1
+            counts.setdefault("mixed_labels", []).append(label + ":" + "/".join(f"{k}={v}" for k, v in sorted(outcomes.items())))
+
+    last_off = starts2[-1] + 100 if starts2 else 100
+    for bi in c4b:
+        e = ent2[bi]
+        off, cl = e["off"], e["comp_len"]
+        roff = starts2[bi] + 100
+        rlen = min(4096, e["raw_len"] - 100)
+        for tag, rel in (("p0", 0), ("p4", 4), ("p8", 8), ("p12", 12), ("pmid", cl // 2), ("plast", cl - 1)):
+            if 0 <= rel < cl:
+                b = bytearray(arc2)
+                b[off + rel] ^= 0x01
+                check(f"b{bi}_{tag}", bytes(b), dna2, raw2_p, roff, rlen)
+    for tag, cut in (("trunc_half", len(arc2) // 2), ("trunc_last1", len(arc2) - 1),
+                     ("trunc_10", len(arc2) - 10), ("trunc_hdr", 80)):
+        check(tag, arc2[:cut], dna2, raw2_p, last_off, 4096)
+    check("append_1", arc2 + b"\x00", dna2, raw2_p, last_off, 4096)
+    if meta2 is not None and lay2 is not None and c4b:
+        mraw = meta2["mraw"]
+        for bi in c4b:
+            e = ent2[bi]
+            roff = starts2[bi] + 100
+            rlen = min(4096, e["raw_len"] - 100)
+            for lbl, kw in (
+                ("codec5", dict(codec=5)),
+                ("codec3", dict(codec=3)),
+                ("codec0", dict(codec=0)),
+                ("codec1", dict(codec=1)),
+                ("codec255", dict(codec=255)),
+                ("rawlen_p1", dict(raw_len=e["raw_len"] + 1)),
+                ("rawlen_m1", dict(raw_len=e["raw_len"] - 1)),
+                ("rawlen_huge", dict(raw_len=0xFFFFFFFF)),
+                ("complen_p1", dict(comp_len=e["comp_len"] + 1)),
+                ("complen_m1", dict(comp_len=e["comp_len"] - 1)),
+                ("off_p1", dict(off=e["off"] + 1)),
+                ("rawcrc_flip", dict(raw_crc=e["raw_crc"] ^ 1)),
+            ):
+                new_mraw = _ontc_patch_block_entry(mraw, lay2, bi, **kw)
+                check(f"b{bi}_meta_{lbl}", _ontc_rebuild(arc2, meta2, new_mraw), dna2, raw2_p, roff, rlen)
+    if meta is not None and layout is not None and c3 and c4:
+        starts1 = []
+        acc = 0
+        for e in entries:
+            starts1.append(acc)
+            acc += e["raw_len"]
+        bi = c3[0]
+        new_mraw = _ontc_patch_block_entry(meta["mraw"], layout, bi, codec=4)
+        check("c3_as_c4", _ontc_rebuild(arc, meta, new_mraw), dna, raw_p,
+              starts1[bi] + 100, min(4096, entries[bi]["raw_len"] - 100))
+        bi = c4[0]
+        new_mraw = _ontc_patch_block_entry(meta["mraw"], layout, bi, codec=3)
+        check("c4_as_c3", _ontc_rebuild(arc, meta, new_mraw), dna, raw_p,
+              starts1[bi] + 100, min(4096, entries[bi]["raw_len"] - 100))
+
+    old_bin = os.environ.get("ONTZIP_OLD_BIN_PRE15B") or os.environ.get("ONTZIP_OLD_BIN", "")
+    if old_bin and os.path.exists(old_bin):
+        def old_run(args, timeout=180):
+            return common.run_cmd([old_bin] + list(args), timeout=timeout)
+        out_p = os.path.join(wd, "old_extract.raw")
+        if os.path.exists(out_p):
+            os.remove(out_p)
+        ro_ = old_run(["corpus", "extract", arc2_p, raw2_p, out_p, "--threads", "1"])
+        vo, _ = common.classify(ro_)
+        counts["old_extract_codec4"] = vo
+        if vo in ("trap", "crash", "timeout") or vo == "ok" or (os.path.exists(out_p) and os.path.getsize(out_p) > 0):
+            serious.append(("old_extract_codec4", "unexpected_accept" if vo == "ok" else vo,
+                            "old binary accepted codec-4 archive or crashed: " + ro_["stderr"].decode("utf-8", "replace")[:120]))
+        ri_ = old_run(["corpus", "info", arc2_p])
+        vi, _ = common.classify(ri_)
+        counts["old_info_codec4"] = vi
+        if vi in ("trap", "crash", "timeout") or vi == "ok":
+            serious.append(("old_info_codec4", "unexpected_accept" if vi == "ok" else vi,
+                            "old binary accepted codec-4 archive info"))
+        out3 = os.path.join(wd, "old_extract3.raw")
+        if os.path.exists(out3):
+            os.remove(out3)
+        ro3 = old_run(["corpus", "extract", arc3_p, raw3_p, out3, "--threads", "1"])
+        v3, d3 = common.classify(ro3)
+        counts["old_extract_codec3"] = v3
+        if v3 != "ok" or not os.path.exists(out3) or common.read_file(out3) != dna3:
+            serious.append(("old_extract_codec3", "wrong_roundtrip", d3 or "old binary failed codec-3 archive"))
+        old_arc_p = os.path.join(wd, "old_codec3.ontc")
+        if os.path.exists(old_arc_p):
+            os.remove(old_arc_p)
+        rc_ = old_run(["corpus", "create", raw3_p, old_arc_p, "--block-size", "65536", "--threads", "1"])
+        vc, dc = common.classify(rc_)
+        counts["old_create_codec3"] = vc
+        if vc != "ok" or not os.path.exists(old_arc_p):
+            serious.append(("old_create_codec3", "wrong_roundtrip", dc))
+        else:
+            oarc = common.read_file(old_arc_p)
+            om = _ontc_header_meta(oarc)
+            ol = _ontc_layout(om["mraw"], om["version"]) if om else None
+            oe = _ontc_block_entries(om["mraw"], ol) if (om is not None and ol is not None) else []
+            counts["old_archive_codec3"] = sum(1 for e in oe if e["codec"] == 3)
+            rn = cli.run(["corpus", "extract", old_arc_p, raw3_p, "-"], timeout=120)
+            vn, dn = common.classify(rn)
+            counts["new_extract_old_codec3"] = vn
+            if vn != "ok" or rn["stdout"] != dna3:
+                serious.append(("new_extract_old_codec3", "silent_corruption", dn or "new binary failed old codec-3 archive"))
+    else:
+        counts["old_bin"] = "not-set"
+    status = "pass" if not serious else "fail"
+    detail = " ".join(f"{k}={v}" for k, v in sorted(counts.items()) if not isinstance(v, list))
+    for tag, kind, d_ in serious:
+        sink.add("platform", name, tag, kind, d_)
+    if serious:
+        sink.add("platform", name, "suite", serious[0][1], serious[0][2])
+    return dict(feature=name, status=status, counts=counts, detail=detail, serious=serious)
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -3818,6 +4096,7 @@ def main():
         results.append(probe_wave14_fqz10_sme(cli, tmpdir, sink))
         results.append(probe_wave14_bamz6_default(cli, tmpdir, sink))
         results.append(probe_wave15_fqz9_v3_paf(cli, tmpdir, sink))
+        results.append(probe_wave15_ontc_dna_cm2(cli, tmpdir, sink))
     finally:
         common.cleanup(tmpdir)
     out = dict(bin=args.bin, summary=sink.summary(), results=results)

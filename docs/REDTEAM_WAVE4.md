@@ -1896,3 +1896,40 @@ standalone at higher timeouts (SME 561 s, bam2 63 s and 24 s), 0 assertion failu
   `python3`/`~/ontzip` paths).
 - **Not re-run in H2k:** the legacy `experiments/redteam` suite (unchanged; the Wave 4
   suites above plus legacy conformance 50/50 cover its code paths).
+
+### 13.18 Wave 15B H2k final verification (`1fb261e` / `84b3046`, `ff280bc8…`, 2027-01-02)
+
+Independent verification and landing of Wave 15B (ONTC DNA-CM2 block codec `BLOCK_DNA_CM2 = 4`,
+`84b3046` merged onto Wave 15A H2k `161ed44`). Gates: `blood check` ok, `blood lint` 0
+findings + 1 pre-existing advice, `blood test --timeout 120` 322/322 (0 failures, 0 timeouts,
+86 s), selftest 34/34, legacy 50/50 (refreshed `ff280bc8…`), Python 46/46, `make lib-test`
+13/13, `make linux` ok (`ea16cc2b…`).
+
+- **New probe `ontc_dna_cm2` (platform):** builds a 1.5 MiB random-ACGT archive at 1 MiB
+  blocks (1 codec-4 + 1 codec-3 block), a 4 MiB archive at 2 MiB blocks (2 codec-4 blocks), a
+  192 KiB archive at 64 KiB blocks (3 codec-3 blocks) and a `--no-dna-cm` 4 MiB archive (0
+  codec-3/4 blocks); round-trips, `verify`, `extract` and 7 valid ranges byte-exact; 43
+  crafted mutations (payload byte flips, truncations, append, codec 0/1/3/5/255, raw_len,
+  comp_len, off, raw_crc; codec 3↔4 swaps) → 38 clean_fail, 5 accepted_valid (mutations that
+  leave decoded bytes + CRC valid), 0 mixed, 0 silent corruption, 0 crash/trap; old 15A
+  binary `55fbf510…` rejects the codec-4 archive (`info`/`extract` rc 1 `bad block table
+  entry`, no output) and still decodes/creates codec-3 archives; new binary decodes old
+  codec-3 archives.
+- **Probe updates:** `probe_ontc_cram_recipe` OOB block codec mutation changed 4 → 5 (codec
+  4 is now valid); `probe_wave15_fqz9_v3_paf` old-binary checks use `ONTZIP_OLD_BIN_PRE15A`
+  (H2j `846289b7…`) and unpack `common.classify` correctly (latent tuple bug when the old
+  binary accepted v3); the 15B probe uses `ONTZIP_OLD_BIN_PRE15B` falling back to
+  `ONTZIP_OLD_BIN` (15A `55fbf510…`).
+- **Refreshed suites on `ff280bc8…`** (2027-01-02T06:50:32Z–2027-01-02T07:02:56Z, 744 s, host load
+  4.8–8.3; `serious_total=0`): corrupt 16/16 codecs, 28,616 cases; fuzz 21/21 targets,
+  1,856 cases; stream 22/22; cross_version 47/47 (21 legacy); platform **41/41** probe
+  results (40 Wave 15A probes + `ontc_dna_cm2`); audit 48 probes, 47 ok / 1 info / 0 defects
+  (only pre-existing `auto_tiny_fastq`). Counts for unchanged suites match §13.17.
+- **Results refreshed:** `results/wave4_summary.json` (build sha256 `ff280bc8…`, size
+  11,782,275), `wave4_report.md`, `platform.json`, `audit.json`, `audit_probe.json`,
+  `audit_probe.log`, `stream.json`, `cross_version.json` (manifest path scrubbed), `run.log`
+  (scrubbed to `python3`/`~/ontzip` paths); `corrupt.json`/`fuzz.json` refreshed.
+- **16-member archive re-create (ONTC):** 1,583,780,097 B `f06553d5…` vs baseline
+  1,584,145,154 B `d3d94ace…` (−365,057 B = −365,052 B DNA blocks + −5 B metadata comp);
+  verify OK 16/16; old 15A binary rejects cleanly; new binary decodes baseline codec-3
+  archive byte-exactly. Details in `docs/RESULTS.md` Wave 15B H2k.
