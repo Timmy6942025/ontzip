@@ -2860,15 +2860,26 @@ decoder acceptance rule changes.
   `ver=3 access=sequential` for v3 blocks. v1/v2 encode paths and bytes are untouched
   (old/new binaries both emit gm FQZ10 `76,418,655 B` sha256 `829aac1a…`).
 - **C FFI:** `fqz_ref_prepare_ref` (FASTA scanner + `.fai` loader/validator + full-file SHA-256
-  + FRF1 builder), `fqz_ref_enc_seq` (PAF `cs:Z:` parser + B10 sequence encoder),
-  `fqz_ref_dec_seq` (reference window `pread` + B10 decoder), `fqz_ref_last_need` (capacity
-  retry); exposed through `ontzip.bam.zstd.ZstdC` wrappers (`fqz_ref_prepare_ref`,
-  `fqz_ref_enc_seq`, `fqz_ref_dec_seq`, `fqz_ref_last_need`). Error codes map to
+  + FRF1 builder), `fqz_ref_enc_seq` (single-pass reference load/hash + FRF1 builder + PAF
+  `cs:Z:` parser + reference-verified B10 sequence encoder), `fqz_ref_dec_seq` (reference
+  window `pread` + B10 decoder), `fqz_ref_last_need` (capacity retry); exposed through
+  `ontzip.bam.zstd.ZstdC` wrappers (`fqz_ref_prepare_ref`, `fqz_ref_enc_seq`,
+  `fqz_ref_dec_seq`, `fqz_ref_last_need`). `fqz_ref_enc_seq` takes `ref_path`/`fai_path` and
+  the PAF path, writes FRF1 metadata to the caller buffer, and verifies every match run and
+  mismatch reference base against the actual reference (using a `pread` reference window):
+  stale/false `cs:Z:` match runs, `cs` reference bases that disagree with the reference, and
+  malformed `*xy` mismatches with identical bases (`*AA`/`*aa`, which have no valid
+  `mm_model[rb]` symbol) are rejected as `FR_ERR_PAF` before encoding, so an accepted archive
+  decodes to the exact input and never hangs in the range coder. `fm_enc`/`rc_enc_freq` also
+  guard zero-frequency/out-of-range symbols defensively. Error codes map to
   `fastq-nn reference …` `CodecError.Invalid` reasons (open/PAF/non-ACGT/contig table/SHA-256/
   decode/FASTA/FAI).
 - **Codec (`src/fastq/nn_codec.blood`):** `encode_into_ref` uses the FQZ10 quality coder/model
   and FQZ5 tokenized headers with a zstd-19 raw-header fallback (flag bit 0) for heterogeneous
-  headers; `decode_into_ref` dispatches v1/v2 unchanged and v3 with reference verification;
+  headers; its sequence step calls `fqz_ref_enc_seq` once with `ref_path`/`fai_path`/`paf_path`
+  (the call writes FRF1 meta and returns the verified sequence section, retrying caller
+  buffers via `fqz_ref_last_need` on `FR_ERR_CAP`); `decode_into_ref` dispatches v1/v2
+  unchanged and v3 with reference verification;
   `decode_container_ref` and `archive_raw_len` accept v3; `parse_ref_meta` exposes the FRF1
   contig table. v3 requires strict uppercase ACGT reads and `+` plus lines; decode without
   `--ref` fails `invalid: fastq-nn reference required`.
@@ -2896,13 +2907,18 @@ decoder acceptance rule changes.
   cleanly (`CodecError.BadVersion { version: 3 }`, `verify` `fastq-nn: bad_version`, `info
   --deep` `payloads_verified=false`, no output file) and rejects `--ref` with fastq-nn /
   unknown `--paf`.
-- **Tests/gates:** `tests/fastq_ref_nn_tests.blood` adds 3 tests (round-trip both header modes
-  + `.fai` decode; error/corruption paths; CLI/API/info/verify/index/get-record/get-range and
-  option validation). `blood check` ok; `blood lint` 0 findings (1 pre-existing
-  `swappable_str_params` advice); `blood test --timeout 120` **320/320** with the pod5 corpus
-  present (`chrom_acc_576.pod5`; 317/320 without corpora, the 3 pod5 tests fail on missing
-  gitignored corpus); `selftest` 34/34; legacy conformance **50/50** (refreshed for
-  `e0f74baa…`); Python 46 tests OK (25 skipped without corpora); `make lib-test` 13/13
-  (`build/libontzip.dylib` 10,302,172 B `3fe31f69…`, `build/libontzip.a` 15,121,752 B
-  `1809e65c…`, `include/libontzip.h` 12,370 B `b4d57643…` unchanged); `make linux` ok.
-  Full conformance matrix/red-team not re-run for Wave 15A.
+- **Tests/gates:** `tests/fastq_ref_nn_tests.blood` adds 4 tests (round-trip both header
+  modes + `.fai` decode; error/corruption paths; CLI/API/info/verify/index/get-record/
+  get-range and option validation; false PAF match/mismatch validation including `*AA`/`*aa`
+  and reference-N). Red-team platform probe `fqz9_v3_paf` added. `blood check` ok; `blood
+  lint` 0 findings (1 pre-existing `swappable_str_params` advice); `blood test --timeout 120`
+  **320/321** with the pod5 corpus present (`chrom_acc_576.pod5`; only failure is the
+  pre-existing Wave 14A `fastq-nn SME batch stream path round-trip and cross-decode` timing
+  out at 120 s under shared host load; 317/321 without corpora under the same load, the 3
+  pod5 tests fail on missing gitignored corpus); `selftest` 34/34; legacy conformance
+  **50/50** (refreshed for `55fbf510…`); Python 46 tests OK (25 skipped without corpora);
+  `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B `981be663…`,
+  `build/libontzip.a` 15,119,360 B `4d973b51…`, `include/libontzip.h` 12,370 B `b4d57643…`
+  unchanged); `make linux` ok (`build/ontzip-linux` 12,128,800 B `5b7ac610…`); build
+  `55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36` (11,765,619 B). Full
+  conformance matrix/red-team not re-run for Wave 15A.

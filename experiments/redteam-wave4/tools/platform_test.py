@@ -3481,6 +3481,93 @@ def probe_wave14_bamz6_default(cli, tmpdir, sink):
                 detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
 
 
+def probe_wave15_fqz9_v3_paf(cli, tmpdir, sink):
+    """Wave 15A FQZ9 v3 --ref/--paf: reject false match runs and malformed mismatches, good round-trip."""
+    name = "fqz9_v3_paf"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "fqz9v3paf")
+    os.makedirs(wd, exist_ok=True)
+    bases = "ACGT"
+    state = 123456789
+    ref_chars = []
+    for _ in range(120):
+        state = (state * 6364136223846793005 + 1442695040888963407) & ((1 << 64) - 1)
+        ref_chars.append(bases[(state >> 33) & 3])
+    ref_seq = "".join(ref_chars)
+    read_chars = list(ref_seq[:60])
+    read_chars[10] = "C" if read_chars[10] != "C" else "A"
+    read_seq = "".join(read_chars)
+    ref10 = ref_seq[10]
+    qb10 = read_seq[10]
+    wrong_ref = next(b for b in bases if b != ref10 and b != qb10)
+    apos = ref_seq[:60].index("A")
+    ref_p = os.path.join(wd, "ref.fa")
+    fq_p = os.path.join(wd, "reads.fastq")
+    common.write_file(ref_p, (">chrA\n" + ref_seq + "\n").encode())
+    raw = ("@r1\n" + read_seq + "\n+\n" + "I" * 60 + "\n").encode()
+    common.write_file(fq_p, raw)
+
+    def paf_line(cs):
+        return ("r1\t60\t0\t60\t+\tchrA\t120\t0\t60\t60\t60\t60\tcs:Z:%s\ttp:A:P\n"
+                % cs).encode()
+
+    def write_paf(label, cs):
+        p = os.path.join(wd, label + ".paf")
+        common.write_file(p, paf_line(cs))
+        return p
+
+    good_paf = write_paf("good", ":10*%s%s:49" % (ref10.lower(), qb10.lower()))
+    bad_cases = [
+        ("false_match", ":60"),
+        ("wrong_ref_base", ":10*%s%s:49" % (wrong_ref.lower(), qb10.lower())),
+        ("same_AA", ":%d*AA:%d" % (apos, 59 - apos)),
+        ("same_aa", ":%d*aa:%d" % (apos, 59 - apos)),
+    ]
+
+    good_out = os.path.join(wd, "good.ontz")
+    r = cli.run(["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", good_paf,
+                 "--threads", "1", fq_p, good_out], timeout=30)
+    v, d = common.classify(r)
+    counts["good_enc"] = v
+    if v != "ok":
+        serious.append(("good_enc", "wrong_roundtrip", d))
+    else:
+        dec_out = os.path.join(wd, "good.fastq")
+        rd = cli.run(["dec", "--ref", ref_p, good_out, dec_out], timeout=30)
+        vd, dd = common.classify(rd)
+        counts["good_dec"] = vd
+        if vd != "ok":
+            serious.append(("good_dec", "wrong_roundtrip", dd))
+        elif not os.path.exists(dec_out) or common.read_file(dec_out) != raw:
+            serious.append(("good_dec", "silent_corruption", "decoded bytes differ from input"))
+
+    for label, cs in bad_cases:
+        paf_p = write_paf(label, cs)
+        out_p = os.path.join(wd, label + ".ontz")
+        if os.path.exists(out_p):
+            os.remove(out_p)
+        r = cli.run(["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", paf_p,
+                     "--threads", "1", fq_p, out_p], timeout=15)
+        v, d = common.classify(r)
+        counts[label] = v
+        if v in ("timeout", "trap", "crash"):
+            serious.append((label, v, d))
+        elif v == "ok":
+            serious.append((label, "silent_corruption", "accepted malformed PAF"))
+        elif os.path.exists(out_p):
+            serious.append((label, "wrong_roundtrip", "output left after failed encode"))
+        elif "fastq-nn reference alignment PAF" not in r["stderr"].decode("utf-8", "replace"):
+            serious.append((label, "wrong_error", r["stderr"].decode("utf-8", "replace")[:160]))
+
+    for step, verdict, detail in serious:
+        sink.add("platform", name, step, verdict, detail)
+    detail = " ".join("%s=%s" % (k, counts[k]) for k in sorted(counts))
+    sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
+    return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
+                detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -3521,6 +3608,7 @@ def main():
         results.append(probe_wave11_bam_range(cli, tmpdir, sink))
         results.append(probe_wave14_fqz10_sme(cli, tmpdir, sink))
         results.append(probe_wave14_bamz6_default(cli, tmpdir, sink))
+        results.append(probe_wave15_fqz9_v3_paf(cli, tmpdir, sink))
     finally:
         common.cleanup(tmpdir)
     out = dict(bin=args.bin, summary=sink.summary(), results=results)

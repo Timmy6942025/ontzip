@@ -81,6 +81,11 @@ static inline void rc_enc_direct(RCEnc *e, uint32_t v, int nbits) {
 }
 
 static inline void rc_enc_freq(RCEnc *e, uint32_t cum, uint32_t freq, uint32_t tot) {
+    if (tot == 0 || freq == 0 || cum > tot - freq) {
+        e->range = 1;
+        rc_enc_norm(e);
+        return;
+    }
     e->range /= tot;
     e->low += (uint64_t)e->range * cum;
     e->range *= freq;
@@ -198,11 +203,14 @@ static inline void fm_update(FM *m, int s) {
     }
 }
 
-static inline void fm_enc(RCEnc *e, FM *m, int s) {
+static inline int fm_enc(RCEnc *e, FM *m, int s) {
+    if (s < 0 || s >= m->n || m->freq[s] == 0) return -1;
     uint32_t cum = 0;
     for (int i = 0; i < s; i++) cum += m->freq[i];
+    if (m->total == 0 || cum > m->total || m->freq[s] > m->total - cum) return -1;
     rc_enc_freq(e, cum, m->freq[s], m->total);
     fm_update(m, s);
+    return 0;
 }
 
 static inline int fm_dec(RCDec *d, FM *m) {

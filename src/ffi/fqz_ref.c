@@ -3,7 +3,8 @@
 // Exports:
 //   fqz_ref_prepare_ref(ref_path, fai_path, out, cap) -> meta blob length (>0) or negative error
 //   fqz_ref_enc_seq(raw, hdr_off, hdr_lens, seq_off, seq_lens, n, total_bases,
-//                   paf_path, meta, meta_len, ok_order, out, out_cap) -> seq section length or error
+//                   ref_path, fai_path, paf_path, meta_out, meta_cap, meta_len_out,
+//                   ok_order, out, out_cap) -> seq section length or error
 //   fqz_ref_dec_seq(sec, sec_len, ref_path, fai_path, meta, meta_len, n, total_bases,
 //                   ok_order, lens_out, seq_out, seq_cap) -> 0 or negative error
 //   fqz_ref_last_need() -> required buffer length after FR_ERR_CAP
@@ -12,8 +13,11 @@
 //   u32 name_len | name | u64 len. All integers little-endian.
 // The sequence section uses a 32-bit range coder with adaptive models over
 // PAF primary/supplementary alignments (cs:Z: short tags) and an order-12
-// context model for unaligned bases. Decode needs the reference FASTA (or its
-// .fai alongside it) and verifies the full-file SHA-256 and contig table.
+// context model for unaligned bases. Encode loads/hashes the reference once,
+// writes the FRF1 meta blob, and verifies every PAF match run and mismatch
+// reference base against the reference (rejecting stale/false PAF cs tags as
+// FR_ERR_PAF). Decode needs the reference FASTA (or its .fai alongside it) and
+// verifies the full-file SHA-256 and contig table.
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -181,6 +185,17 @@ static inline int base_code_any(char c) {
         case 'G': case 'g': return 2;
         case 'T': case 't': return 3;
         default: return 4;
+    }
+}
+
+static inline int base_code_cs(char c) {
+    switch (c) {
+        case 'A': case 'a': return 0;
+        case 'C': case 'c': return 1;
+        case 'G': case 'g': return 2;
+        case 'T': case 't': return 3;
+        case 'N': case 'n': return 4;
+        default: return -1;
     }
 }
 
@@ -547,6 +562,39 @@ static int scan_fasta_file(const char *path, RefIndex *idx, uint8_t sha_out[32])
     return rc;
 }
 
+static int load_ref(const char *ref_path, const char *fai_path, RefIndex *idx_out, uint8_t sha_out[32]) {
+    idx_init(idx_out);
+    memset(sha_out, 0, 32);
+    if (!ref_path || !ref_path[0]) return FR_ERR_IO;
+    char fai_buf[4096];
+    const char *use_fai = NULL;
+    if (fai_path && fai_path[0]) {
+        use_fai = fai_path;
+    } else {
+        size_t rl = strlen(ref_path);
+        if (rl + 5 < sizeof(fai_buf)) {
+            memcpy(fai_buf, ref_path, rl);
+            memcpy(fai_buf + rl, ".fai", 5);
+            struct stat st;
+            if (stat(fai_buf, &st) == 0 && S_ISREG(st.st_mode)) use_fai = fai_buf;
+        }
+    }
+    int rc;
+    if (use_fai) {
+        rc = load_fai_file(use_fai, idx_out);
+        if (rc == FR_OK) rc = validate_fai(idx_out, ref_path);
+        if (rc == FR_OK) rc = sha256_file(ref_path, sha_out);
+    } else {
+        rc = scan_fasta_file(ref_path, idx_out, sha_out);
+    }
+    if (rc == FR_OK) rc = check_dup_names(idx_out);
+    if (rc) {
+        idx_free(idx_out);
+        return rc;
+    }
+    return FR_OK;
+}
+
 // ------------------------- meta blob -------------------------
 #define META_MAGIC "FRF1"
 #define META_HDR_LEN 40u
@@ -604,34 +652,11 @@ static int parse_meta(const uint8_t *meta, size_t meta_len, RefIndex *out, uint8
 
 int64_t fqz_ref_prepare_ref(const char *ref_path, const char *fai_path, uint8_t *out, size_t cap) {
     g_last_need = 0;
-    if (!ref_path || !ref_path[0]) return FR_ERR_IO;
     RefIndex idx;
-    idx_init(&idx);
     uint8_t sha[32];
-    memset(sha, 0, sizeof(sha));
-    char fai_buf[4096];
-    const char *use_fai = NULL;
-    if (fai_path && fai_path[0]) {
-        use_fai = fai_path;
-    } else {
-        size_t rl = strlen(ref_path);
-        if (rl + 5 < sizeof(fai_buf)) {
-            memcpy(fai_buf, ref_path, rl);
-            memcpy(fai_buf + rl, ".fai", 5);
-            struct stat st;
-            if (stat(fai_buf, &st) == 0 && S_ISREG(st.st_mode)) use_fai = fai_buf;
-        }
-    }
-    int rc;
-    if (use_fai) {
-        rc = load_fai_file(use_fai, &idx);
-        if (rc == FR_OK) rc = validate_fai(&idx, ref_path);
-        if (rc == FR_OK) rc = sha256_file(ref_path, sha);
-    } else {
-        rc = scan_fasta_file(ref_path, &idx, sha);
-    }
-    if (rc == FR_OK) rc = check_dup_names(&idx);
-    if (rc == FR_OK) rc = serialize_meta(&idx, sha, out, cap);
+    int rc = load_ref(ref_path, fai_path, &idx, sha);
+    if (rc) return rc;
+    rc = serialize_meta(&idx, sha, out, cap);
     idx_free(&idx);
     if (rc != FR_OK) return rc;
     return (int64_t)g_last_need;
@@ -949,292 +974,6 @@ static void free_aln_lists(AlnList *lists, uint64_t n_reads) {
     free(lists);
 }
 
-// ------------------------- sequence encoder -------------------------
-static int enc_seq(const uint8_t *raw, size_t raw_len, const uint64_t *hdr_off, const uint32_t *hdr_lens,
-                   const uint64_t *seq_off, const uint32_t *seq_lens, uint64_t n_reads, uint64_t total_bases,
-                   const char *paf_path, const uint8_t *meta, size_t meta_len, int ok_order,
-                   uint8_t *out, size_t out_cap) {
-    g_last_need = 0;
-    (void)total_bases;
-    if (ok_order < 0 || ok_order > 12) return FR_ERR_INVALID;
-    RefIndex meta_idx;
-    uint8_t sha[32];
-    int rc = parse_meta(meta, meta_len, &meta_idx, sha);
-    if (rc) return rc;
-    SMap contig_map, read_map;
-    memset(&contig_map, 0, sizeof(contig_map));
-    memset(&read_map, 0, sizeof(read_map));
-    rc = smap_init(&contig_map, meta_idx.n);
-    if (rc) { idx_free(&meta_idx); return rc; }
-    for (size_t i = 0; i < meta_idx.n; i++) {
-        smap_put(&contig_map, meta_idx.e[i].name, strlen(meta_idx.e[i].name), (int)i);
-    }
-    rc = smap_init(&read_map, (size_t)n_reads);
-    if (rc) { smap_free(&contig_map); idx_free(&meta_idx); return rc; }
-    ReadTable rt;
-    rt.raw = raw;
-    rt.hdr_off = hdr_off;
-    rt.hdr_lens = hdr_lens;
-    rt.seq_off = seq_off;
-    rt.seq_lens = seq_lens;
-    rt.n_reads = n_reads;
-    for (uint64_t i = 0; i < n_reads; i++) {
-        const char *nm;
-        size_t nl;
-        read_name(&rt, i, &nm, &nl);
-        if (nl == 0) { rc = FR_ERR_PAF; break; }
-        if (smap_get(&read_map, nm, nl) >= 0) { rc = FR_ERR_PAF; break; }
-        smap_put(&read_map, nm, nl, (int)i);
-    }
-    if (rc == FR_OK) {
-        if ((uint64_t)hdr_off[n_reads - 1] >= raw_len) rc = FR_ERR_INVALID;
-        for (uint64_t i = 0; i < n_reads; i++) {
-            if ((uint64_t)seq_off[i] + (uint64_t)seq_lens[i] > raw_len) { rc = FR_ERR_INVALID; break; }
-        }
-    }
-    AlnList *lists = NULL;
-    uint64_t nlines = 0, nsec = 0, nsupp = 0;
-    if (rc == FR_OK) {
-        rc = parse_paf(paf_path, &rt, &meta_idx, &read_map, &contig_map, &lists, &nlines, &nsec, &nsupp);
-    }
-    smap_free(&contig_map);
-    smap_free(&read_map);
-    if (rc) { idx_free(&meta_idx); return rc; }
-    Models M;
-    rc = models_init(&M, (int)meta_idx.n, &meta_idx, ok_order < 0 ? 12 : ok_order);
-    if (rc) {
-        free_aln_lists(lists, n_reads);
-        idx_free(&meta_idx);
-        return rc;
-    }
-    RCEnc S;
-    rc_enc_init(&S, 1 << 20);
-    if (!S.buf) {
-        models_free(&M);
-        free_aln_lists(lists, n_reads);
-        idx_free(&meta_idx);
-        return FR_ERR_NOMEM;
-    }
-    uint8_t *aligned = NULL;
-    uint8_t *aq = NULL;
-    size_t bufcap = 0;
-    for (uint64_t ri = 0; ri < n_reads && rc == FR_OK; ri++) {
-        const uint8_t *seq = raw + seq_off[ri];
-        uint32_t L = seq_lens[ri];
-        AlnList *al = &lists[ri];
-        um_enc(&S, &M.len_model, L);
-        int has = al->n > 0;
-        rc_enc_bit(&S, &M.has_aln_prob, has);
-        if (has) {
-            um_enc(&S, &M.naln_model, (uint32_t)(al->n - 1));
-            if (L > bufcap) {
-                size_t ncap = (size_t)L + 1024;
-                uint8_t *na = (uint8_t *)realloc(aligned, ncap);
-                uint8_t *nq = (uint8_t *)realloc(aq, ncap);
-                if (!na || !nq) {
-                    if (na) aligned = na;
-                    if (nq) aq = nq;
-                    rc = FR_ERR_NOMEM;
-                    break;
-                }
-                aligned = na;
-                aq = nq;
-                bufcap = ncap;
-            }
-            memset(aligned, 0, L);
-            uint64_t prev_qe = 0;
-            for (int k = 0; k < al->n && rc == FR_OK; k++) {
-                Aln *a = &al->a[k];
-                if (a->tid < 0 || (size_t)a->tid >= meta_idx.n) { rc = FR_ERR_PAF; break; }
-                if (M.tid_is_fm) fm_enc(&S, &M.tid_model, a->tid);
-                else rc_enc_direct(&S, (uint32_t)a->tid, M.tid_bits);
-                rc_enc_bit(&S, &M.strand_prob, a->rev);
-                int bits = bits_for(meta_idx.e[a->tid].len);
-                rc_enc_direct(&S, (uint32_t)a->tstart, bits);
-                int64_t delta = (int64_t)a->qs - (int64_t)prev_qe;
-                uint64_t zz = delta >= 0 ? (uint64_t)delta * 2 : (uint64_t)(-delta) * 2 - 1;
-                um_enc(&S, &M.clip_model[0], (uint32_t)zz);
-                uint32_t qlen = (uint32_t)(a->qe - a->qs);
-                if (a->qs + qlen > L) { rc = FR_ERR_PAF; break; }
-                for (uint32_t u = 0; u < qlen; u++) {
-                    uint8_t ch = a->rev ? seq[a->qs + qlen - 1 - u] : seq[a->qs + u];
-                    int b = base_code_strict(ch);
-                    if (b < 0) { rc = FR_ERR_BASE; break; }
-                    aq[u] = (uint8_t)(a->rev ? (3 - b) : b);
-                }
-                if (rc) break;
-                uint32_t ne = 0;
-                const char *p = a->cs;
-                while (*p) {
-                    if (*p == ':') {
-                        p++;
-                        if (*p < '0' || *p > '9') { rc = FR_ERR_PAF; break; }
-                        while (*p >= '0' && *p <= '9') p++;
-                    } else if (*p == '*') {
-                        if (!p[1] || !p[2]) { rc = FR_ERR_PAF; break; }
-                        ne++;
-                        p += 3;
-                    } else if (*p == '+' || *p == '-') {
-                        ne++;
-                        p++;
-                        const char *s0 = p;
-                        while (*p && *p != ':' && *p != '*' && *p != '+' && *p != '-') p++;
-                        if (*p == '\0' && p == s0) { rc = FR_ERR_PAF; break; }
-                    } else if (*p == '=') {
-                        rc = FR_ERR_PAF;
-                        break;
-                    } else {
-                        rc = FR_ERR_PAF;
-                        break;
-                    }
-                }
-                if (rc) break;
-                um_enc(&S, &M.nevents_model, ne);
-                p = a->cs;
-                uint64_t tpos = a->tstart, qpos = 0;
-                int prev_op = 3, prev_qb = 4;
-                for (uint32_t ev = 0; ev < ne && rc == FR_OK; ev++) {
-                    uint64_t m = 0;
-                    if (*p == ':') {
-                        p++;
-                        if (*p < '0' || *p > '9') { rc = FR_ERR_PAF; break; }
-                        while (*p >= '0' && *p <= '9') {
-                            m = m * 10 + (uint64_t)(*p - '0');
-                            if (m > 0xFFFFFFFFull) { rc = FR_ERR_PAF; break; }
-                            p++;
-                        }
-                        if (rc) break;
-                    }
-                    um_enc(&S, &M.match_model[prev_op], (uint32_t)m);
-                    if (qpos + m > qlen) { rc = FR_ERR_PAF; break; }
-                    qpos += m;
-                    tpos += m;
-                    if (m > 0) prev_qb = aq[qpos - 1];
-                    if (*p == '*') {
-                        if (!p[1] || !p[2]) { rc = FR_ERR_PAF; break; }
-                        int rb = base_code_any(p[1]);
-                        int qb = base_code_any(p[2]);
-                        p += 3;
-                        if (qb > 3) { rc = FR_ERR_PAF; break; }
-                        fm_enc(&S, &M.event_model[prev_op], 0);
-                        int s = rb < 4 ? ((qb - rb - 1 + 4) & 3) : qb;
-                        fm_enc(&S, &M.mm_model[rb], s);
-                        if (qpos >= qlen || aq[qpos] != qb) { rc = FR_ERR_PAF; break; }
-                        qpos++;
-                        tpos++;
-                        prev_qb = qb;
-                        prev_op = 0;
-                    } else if (*p == '+') {
-                        p++;
-                        const char *s0 = p;
-                        while (*p && *p != ':' && *p != '*' && *p != '+' && *p != '-') p++;
-                        uint64_t il = (uint64_t)(p - s0);
-                        if (il > 0xFFFFFFFFull) { rc = FR_ERR_PAF; break; }
-                        fm_enc(&S, &M.event_model[prev_op], 1);
-                        um_enc(&S, &M.ins_len_model, (uint32_t)il);
-                        for (uint64_t j = 0; j < il; j++) {
-                            int qb = base_code_any(s0[j]);
-                            if (qb > 3) { rc = FR_ERR_PAF; break; }
-                            fm_enc(&S, &M.ins_base_model[prev_qb], qb);
-                            if (qpos >= qlen || aq[qpos] != qb) { rc = FR_ERR_PAF; break; }
-                            qpos++;
-                            prev_qb = qb;
-                        }
-                        prev_op = 1;
-                    } else if (*p == '-') {
-                        p++;
-                        const char *s0 = p;
-                        while (*p && *p != ':' && *p != '*' && *p != '+' && *p != '-') p++;
-                        uint64_t dl = (uint64_t)(p - s0);
-                        if (dl > 0xFFFFFFFFull) { rc = FR_ERR_PAF; break; }
-                        fm_enc(&S, &M.event_model[prev_op], 2);
-                        um_enc(&S, &M.del_len_model, (uint32_t)dl);
-                        tpos += dl;
-                        prev_op = 2;
-                    } else {
-                        rc = FR_ERR_PAF;
-                        break;
-                    }
-                }
-                if (rc) break;
-                uint64_t m = 0;
-                if (*p == ':') {
-                    p++;
-                    if (*p < '0' || *p > '9') { rc = FR_ERR_PAF; break; }
-                    while (*p >= '0' && *p <= '9') {
-                        m = m * 10 + (uint64_t)(*p - '0');
-                        if (m > 0xFFFFFFFFull) { rc = FR_ERR_PAF; break; }
-                        p++;
-                    }
-                    if (rc) break;
-                }
-                if (*p != 0) { rc = FR_ERR_PAF; break; }
-                um_enc(&S, &M.match_model[prev_op], (uint32_t)m);
-                qpos += m;
-                tpos += m;
-                if (qpos != qlen) { rc = FR_ERR_PAF; break; }
-                if (tpos != a->tend) { rc = FR_ERR_PAF; break; }
-                if ((uint64_t)a->qs + qlen > L) { rc = FR_ERR_PAF; break; }
-                for (uint32_t i = 0; i < qlen; i++) aligned[a->qs + i] = 1;
-                if (a->qe > prev_qe) prev_qe = a->qe;
-            }
-            if (rc) break;
-            uint64_t suffix = (uint64_t)L - prev_qe;
-            um_enc(&S, &M.clip_model[1], (uint32_t)suffix);
-            uint64_t hist = 0;
-            for (uint32_t i = 0; i < L; i++) {
-                int b = base_code_strict(seq[i]);
-                if (b < 0) { rc = FR_ERR_BASE; break; }
-                if (!aligned[i]) ok_enc(&S, &M.ok, &hist, b);
-                else { hist = (hist << 2) | (uint64_t)b; }
-            }
-        } else {
-            uint64_t hist = 0;
-            for (uint32_t i = 0; i < L; i++) {
-                int b = base_code_strict(seq[i]);
-                if (b < 0) { rc = FR_ERR_BASE; break; }
-                ok_enc(&S, &M.ok, &hist, b);
-            }
-        }
-    }
-    if (rc == FR_OK) {
-        rc_enc_flush(&S);
-        if (S.len > out_cap) {
-            g_last_need = (uint64_t)S.len;
-            rc = FR_ERR_CAP;
-        } else {
-            memcpy(out, S.buf, S.len);
-            rc = (int)S.len;
-        }
-    }
-    free(aligned);
-    free(aq);
-    free(S.buf);
-    models_free(&M);
-    free_aln_lists(lists, n_reads);
-    idx_free(&meta_idx);
-    return rc;
-}
-
-int64_t fqz_ref_enc_seq(const uint8_t *raw, size_t raw_len,
-                        const uint64_t *hdr_off, size_t hdr_off_len,
-                        const uint32_t *hdr_lens, size_t hdr_lens_len,
-                        const uint64_t *seq_off, size_t seq_off_len,
-                        const uint32_t *seq_lens, size_t seq_lens_len,
-                        uint64_t n_reads, uint64_t total_bases,
-                        const char *paf_path, const uint8_t *meta, size_t meta_len, int64_t ok_order,
-                        uint8_t *out, size_t out_cap) {
-    if (!raw || !hdr_off || !hdr_lens || !seq_off || !seq_lens || !paf_path || !meta || n_reads == 0) return FR_ERR_INVALID;
-    if (hdr_off_len < n_reads || hdr_lens_len < n_reads || seq_off_len < n_reads || seq_lens_len < n_reads) return FR_ERR_INVALID;
-    uint64_t sum = 0;
-    for (uint64_t i = 0; i < n_reads; i++) sum += seq_lens[i];
-    if (sum != total_bases) return FR_ERR_INVALID;
-    int ok = ok_order <= 0 ? 12 : (int)ok_order;
-    if (ok > 12) return FR_ERR_INVALID;
-    return enc_seq(raw, raw_len, hdr_off, hdr_lens, seq_off, seq_lens, n_reads, total_bases, paf_path, meta, meta_len,
-                   ok, out, out_cap);
-}
-
 // ------------------------- reference window (decoder) -------------------------
 typedef struct {
     int fd;
@@ -1350,6 +1089,385 @@ static int refwin_copy(RefWin *w, int tid, uint64_t pos, size_t len, uint8_t *ds
         len -= chunk;
     }
     return FR_OK;
+}
+
+static int refwin_match(RefWin *w, int tid, uint64_t pos, const uint8_t *expect, size_t len) {
+    while (len > 0) {
+        if (w->tid != tid || pos < w->wstart || pos >= w->wstart + w->wlen) {
+            int rc = refwin_reload(w, tid, pos);
+            if (rc) return rc;
+        }
+        size_t avail = (size_t)(w->wstart + w->wlen - pos);
+        size_t chunk = avail < len ? avail : len;
+        if (memcmp(w->buf + (pos - w->wstart), expect, chunk) != 0) return FR_ERR_PAF;
+        expect += chunk;
+        pos += chunk;
+        len -= chunk;
+    }
+    return FR_OK;
+}
+
+// ------------------------- sequence encoder -------------------------
+static int enc_seq(const uint8_t *raw, size_t raw_len, const uint64_t *hdr_off, const uint32_t *hdr_lens,
+                   const uint64_t *seq_off, const uint32_t *seq_lens, uint64_t n_reads, uint64_t total_bases,
+                   const char *ref_path, const char *fai_path, const char *paf_path,
+                   uint8_t *meta_out, size_t meta_cap, uint64_t *meta_len_out,
+                   int ok_order, uint8_t *out, size_t out_cap) {
+    g_last_need = 0;
+    (void)total_bases;
+    if (meta_len_out) *meta_len_out = 0;
+    if (ok_order < 0 || ok_order > 12) return FR_ERR_INVALID;
+    RefIndex idx;
+    uint8_t sha[32];
+    int rc = load_ref(ref_path, fai_path, &idx, sha);
+    if (rc) return rc;
+    rc = serialize_meta(&idx, sha, meta_out, meta_cap);
+    if (rc) {
+        if (rc == FR_ERR_CAP && meta_len_out) *meta_len_out = g_last_need;
+        idx_free(&idx);
+        return rc;
+    }
+    uint64_t meta_len = g_last_need;
+    if (meta_len_out) *meta_len_out = meta_len;
+    int ref_fd = open(ref_path, O_RDONLY);
+    if (ref_fd < 0) { idx_free(&idx); return FR_ERR_IO; }
+    RefWin win;
+    rc = refwin_init(&win, ref_fd, &idx);
+    if (rc) {
+        close(ref_fd);
+        idx_free(&idx);
+        return rc;
+    }
+    SMap contig_map, read_map;
+    memset(&contig_map, 0, sizeof(contig_map));
+    memset(&read_map, 0, sizeof(read_map));
+    rc = smap_init(&contig_map, idx.n);
+    if (rc) {
+        refwin_free(&win);
+        close(ref_fd);
+        idx_free(&idx);
+        return rc;
+    }
+    for (size_t i = 0; i < idx.n; i++) {
+        smap_put(&contig_map, idx.e[i].name, strlen(idx.e[i].name), (int)i);
+    }
+    rc = smap_init(&read_map, (size_t)n_reads);
+    if (rc) {
+        smap_free(&contig_map);
+        refwin_free(&win);
+        close(ref_fd);
+        idx_free(&idx);
+        return rc;
+    }
+    ReadTable rt;
+    rt.raw = raw;
+    rt.hdr_off = hdr_off;
+    rt.hdr_lens = hdr_lens;
+    rt.seq_off = seq_off;
+    rt.seq_lens = seq_lens;
+    rt.n_reads = n_reads;
+    for (uint64_t i = 0; i < n_reads; i++) {
+        const char *nm;
+        size_t nl;
+        read_name(&rt, i, &nm, &nl);
+        if (nl == 0) { rc = FR_ERR_PAF; break; }
+        if (smap_get(&read_map, nm, nl) >= 0) { rc = FR_ERR_PAF; break; }
+        smap_put(&read_map, nm, nl, (int)i);
+    }
+    if (rc == FR_OK) {
+        if ((uint64_t)hdr_off[n_reads - 1] >= raw_len) rc = FR_ERR_INVALID;
+        for (uint64_t i = 0; i < n_reads; i++) {
+            if ((uint64_t)seq_off[i] + (uint64_t)seq_lens[i] > raw_len) { rc = FR_ERR_INVALID; break; }
+        }
+    }
+    AlnList *lists = NULL;
+    uint64_t nlines = 0, nsec = 0, nsupp = 0;
+    if (rc == FR_OK) {
+        rc = parse_paf(paf_path, &rt, &idx, &read_map, &contig_map, &lists, &nlines, &nsec, &nsupp);
+    }
+    smap_free(&contig_map);
+    smap_free(&read_map);
+    if (rc) {
+        refwin_free(&win);
+        close(ref_fd);
+        idx_free(&idx);
+        return rc;
+    }
+    Models M;
+    rc = models_init(&M, (int)idx.n, &idx, ok_order < 0 ? 12 : ok_order);
+    if (rc) {
+        free_aln_lists(lists, n_reads);
+        refwin_free(&win);
+        close(ref_fd);
+        idx_free(&idx);
+        return rc;
+    }
+    RCEnc S;
+    rc_enc_init(&S, 1 << 20);
+    if (!S.buf) {
+        models_free(&M);
+        free_aln_lists(lists, n_reads);
+        refwin_free(&win);
+        close(ref_fd);
+        idx_free(&idx);
+        return FR_ERR_NOMEM;
+    }
+    uint8_t *aligned = NULL;
+    uint8_t *aq = NULL;
+    size_t bufcap = 0;
+    for (uint64_t ri = 0; ri < n_reads && rc == FR_OK; ri++) {
+        const uint8_t *seq = raw + seq_off[ri];
+        uint32_t L = seq_lens[ri];
+        AlnList *al = &lists[ri];
+        um_enc(&S, &M.len_model, L);
+        int has = al->n > 0;
+        rc_enc_bit(&S, &M.has_aln_prob, has);
+        if (has) {
+            um_enc(&S, &M.naln_model, (uint32_t)(al->n - 1));
+            if (L > bufcap) {
+                size_t ncap = (size_t)L + 1024;
+                uint8_t *na = (uint8_t *)realloc(aligned, ncap);
+                uint8_t *nq = (uint8_t *)realloc(aq, ncap);
+                if (!na || !nq) {
+                    if (na) aligned = na;
+                    if (nq) aq = nq;
+                    rc = FR_ERR_NOMEM;
+                    break;
+                }
+                aligned = na;
+                aq = nq;
+                bufcap = ncap;
+            }
+            memset(aligned, 0, L);
+            uint64_t prev_qe = 0;
+            for (int k = 0; k < al->n && rc == FR_OK; k++) {
+                Aln *a = &al->a[k];
+                if (a->tid < 0 || (size_t)a->tid >= idx.n) { rc = FR_ERR_PAF; break; }
+                uint64_t clen = idx.e[a->tid].len;
+                if (M.tid_is_fm) {
+                    if (fm_enc(&S, &M.tid_model, a->tid)) { rc = FR_ERR_INVALID; break; }
+                } else {
+                    rc_enc_direct(&S, (uint32_t)a->tid, M.tid_bits);
+                }
+                rc_enc_bit(&S, &M.strand_prob, a->rev);
+                int bits = bits_for(clen);
+                rc_enc_direct(&S, (uint32_t)a->tstart, bits);
+                int64_t delta = (int64_t)a->qs - (int64_t)prev_qe;
+                uint64_t zz = delta >= 0 ? (uint64_t)delta * 2 : (uint64_t)(-delta) * 2 - 1;
+                um_enc(&S, &M.clip_model[0], (uint32_t)zz);
+                uint32_t qlen = (uint32_t)(a->qe - a->qs);
+                if (a->qs + qlen > L) { rc = FR_ERR_PAF; break; }
+                for (uint32_t u = 0; u < qlen; u++) {
+                    uint8_t ch = a->rev ? seq[a->qs + qlen - 1 - u] : seq[a->qs + u];
+                    int b = base_code_strict(ch);
+                    if (b < 0) { rc = FR_ERR_BASE; break; }
+                    aq[u] = (uint8_t)(a->rev ? (3 - b) : b);
+                }
+                if (rc) break;
+                uint32_t ne = 0;
+                const char *p = a->cs;
+                while (*p) {
+                    if (*p == ':') {
+                        p++;
+                        if (*p < '0' || *p > '9') { rc = FR_ERR_PAF; break; }
+                        while (*p >= '0' && *p <= '9') p++;
+                    } else if (*p == '*') {
+                        if (!p[1] || !p[2]) { rc = FR_ERR_PAF; break; }
+                        if (ne == 0xFFFFFFFFu) { rc = FR_ERR_PAF; break; }
+                        ne++;
+                        p += 3;
+                    } else if (*p == '+' || *p == '-') {
+                        if (ne == 0xFFFFFFFFu) { rc = FR_ERR_PAF; break; }
+                        ne++;
+                        p++;
+                        const char *s0 = p;
+                        while (*p && *p != ':' && *p != '*' && *p != '+' && *p != '-') p++;
+                        if (*p == '\0' && p == s0) { rc = FR_ERR_PAF; break; }
+                    } else if (*p == '=') {
+                        rc = FR_ERR_PAF;
+                        break;
+                    } else {
+                        rc = FR_ERR_PAF;
+                        break;
+                    }
+                }
+                if (rc) break;
+                um_enc(&S, &M.nevents_model, ne);
+                p = a->cs;
+                uint64_t tpos = a->tstart, qpos = 0;
+                int prev_op = 3, prev_qb = 4;
+                win.hint = (size_t)qlen + 2048;
+                for (uint32_t ev = 0; ev < ne && rc == FR_OK; ev++) {
+                    uint64_t m = 0;
+                    if (*p == ':') {
+                        p++;
+                        if (*p < '0' || *p > '9') { rc = FR_ERR_PAF; break; }
+                        while (*p >= '0' && *p <= '9') {
+                            m = m * 10 + (uint64_t)(*p - '0');
+                            if (m > 0xFFFFFFFFull) { rc = FR_ERR_PAF; break; }
+                            p++;
+                        }
+                        if (rc) break;
+                    }
+                    if (qpos > (uint64_t)qlen || m > (uint64_t)qlen - qpos) { rc = FR_ERR_PAF; break; }
+                    if (tpos > clen || m > clen - tpos) { rc = FR_ERR_PAF; break; }
+                    if (m > 0) {
+                        rc = refwin_match(&win, a->tid, tpos, aq + qpos, (size_t)m);
+                        if (rc) break;
+                    }
+                    um_enc(&S, &M.match_model[prev_op], (uint32_t)m);
+                    qpos += m;
+                    tpos += m;
+                    if (m > 0) prev_qb = aq[qpos - 1];
+                    if (*p == '*') {
+                        if (!p[1] || !p[2]) { rc = FR_ERR_PAF; break; }
+                        int rb = base_code_cs(p[1]);
+                        int qb = base_code_any(p[2]);
+                        p += 3;
+                        if (rb < 0 || qb > 3 || rb == qb) { rc = FR_ERR_PAF; break; }
+                        if (qpos >= qlen || aq[qpos] != qb) { rc = FR_ERR_PAF; break; }
+                        if (tpos >= clen) { rc = FR_ERR_PAF; break; }
+                        int rbase = -1;
+                        rc = refwin_base(&win, a->tid, tpos, &rbase);
+                        if (rc) break;
+                        if (rbase != rb) { rc = FR_ERR_PAF; break; }
+                        int s = rb < 4 ? ((qb - rb - 1 + 4) & 3) : qb;
+                        if (s < 0 || s >= M.mm_model[rb].n) { rc = FR_ERR_PAF; break; }
+                        if (fm_enc(&S, &M.event_model[prev_op], 0)) { rc = FR_ERR_INVALID; break; }
+                        if (fm_enc(&S, &M.mm_model[rb], s)) { rc = FR_ERR_INVALID; break; }
+                        qpos++;
+                        tpos++;
+                        prev_qb = qb;
+                        prev_op = 0;
+                    } else if (*p == '+') {
+                        p++;
+                        const char *s0 = p;
+                        while (*p && *p != ':' && *p != '*' && *p != '+' && *p != '-') p++;
+                        uint64_t il = (uint64_t)(p - s0);
+                        if (il > 0xFFFFFFFFull) { rc = FR_ERR_PAF; break; }
+                        if (qpos > (uint64_t)qlen || il > (uint64_t)qlen - qpos) { rc = FR_ERR_PAF; break; }
+                        for (uint64_t j = 0; j < il; j++) {
+                            int qb = base_code_any(s0[j]);
+                            if (qb > 3 || aq[qpos + j] != qb) { rc = FR_ERR_PAF; break; }
+                        }
+                        if (rc) break;
+                        if (fm_enc(&S, &M.event_model[prev_op], 1)) { rc = FR_ERR_INVALID; break; }
+                        um_enc(&S, &M.ins_len_model, (uint32_t)il);
+                        for (uint64_t j = 0; j < il; j++) {
+                            int qb = base_code_any(s0[j]);
+                            if (fm_enc(&S, &M.ins_base_model[prev_qb], qb)) { rc = FR_ERR_INVALID; break; }
+                            qpos++;
+                            prev_qb = qb;
+                        }
+                        if (rc) break;
+                        prev_op = 1;
+                    } else if (*p == '-') {
+                        p++;
+                        const char *s0 = p;
+                        while (*p && *p != ':' && *p != '*' && *p != '+' && *p != '-') p++;
+                        uint64_t dl = (uint64_t)(p - s0);
+                        if (dl > 0xFFFFFFFFull) { rc = FR_ERR_PAF; break; }
+                        if (tpos > clen || dl > clen - tpos) { rc = FR_ERR_PAF; break; }
+                        if (fm_enc(&S, &M.event_model[prev_op], 2)) { rc = FR_ERR_INVALID; break; }
+                        um_enc(&S, &M.del_len_model, (uint32_t)dl);
+                        tpos += dl;
+                        prev_op = 2;
+                    } else {
+                        rc = FR_ERR_PAF;
+                        break;
+                    }
+                }
+                if (rc) break;
+                uint64_t m = 0;
+                if (*p == ':') {
+                    p++;
+                    if (*p < '0' || *p > '9') { rc = FR_ERR_PAF; break; }
+                    while (*p >= '0' && *p <= '9') {
+                        m = m * 10 + (uint64_t)(*p - '0');
+                        if (m > 0xFFFFFFFFull) { rc = FR_ERR_PAF; break; }
+                        p++;
+                    }
+                    if (rc) break;
+                }
+                if (*p != 0) { rc = FR_ERR_PAF; break; }
+                if (qpos > (uint64_t)qlen || m > (uint64_t)qlen - qpos) { rc = FR_ERR_PAF; break; }
+                if (tpos > clen || m > clen - tpos) { rc = FR_ERR_PAF; break; }
+                if (m > 0) {
+                    rc = refwin_match(&win, a->tid, tpos, aq + qpos, (size_t)m);
+                    if (rc) break;
+                }
+                um_enc(&S, &M.match_model[prev_op], (uint32_t)m);
+                qpos += m;
+                tpos += m;
+                if (qpos != qlen) { rc = FR_ERR_PAF; break; }
+                if (tpos != a->tend) { rc = FR_ERR_PAF; break; }
+                if ((uint64_t)a->qs + qlen > L) { rc = FR_ERR_PAF; break; }
+                for (uint32_t i = 0; i < qlen; i++) aligned[a->qs + i] = 1;
+                if (a->qe > prev_qe) prev_qe = a->qe;
+            }
+            if (rc) break;
+            uint64_t suffix = (uint64_t)L - prev_qe;
+            um_enc(&S, &M.clip_model[1], (uint32_t)suffix);
+            uint64_t hist = 0;
+            for (uint32_t i = 0; i < L; i++) {
+                int b = base_code_strict(seq[i]);
+                if (b < 0) { rc = FR_ERR_BASE; break; }
+                if (!aligned[i]) ok_enc(&S, &M.ok, &hist, b);
+                else { hist = (hist << 2) | (uint64_t)b; }
+            }
+        } else {
+            uint64_t hist = 0;
+            for (uint32_t i = 0; i < L; i++) {
+                int b = base_code_strict(seq[i]);
+                if (b < 0) { rc = FR_ERR_BASE; break; }
+                ok_enc(&S, &M.ok, &hist, b);
+            }
+        }
+    }
+    if (rc == FR_OK) {
+        rc_enc_flush(&S);
+        if (S.len > out_cap) {
+            g_last_need = (uint64_t)S.len;
+            rc = FR_ERR_CAP;
+        } else {
+            memcpy(out, S.buf, S.len);
+            rc = (int)S.len;
+        }
+    }
+    free(aligned);
+    free(aq);
+    free(S.buf);
+    models_free(&M);
+    free_aln_lists(lists, n_reads);
+    refwin_free(&win);
+    close(ref_fd);
+    idx_free(&idx);
+    return rc;
+}
+
+int64_t fqz_ref_enc_seq(const uint8_t *raw, size_t raw_len,
+                        const uint64_t *hdr_off, size_t hdr_off_len,
+                        const uint32_t *hdr_lens, size_t hdr_lens_len,
+                        const uint64_t *seq_off, size_t seq_off_len,
+                        const uint32_t *seq_lens, size_t seq_lens_len,
+                        uint64_t n_reads, uint64_t total_bases,
+                        const char *ref_path, const char *fai_path, const char *paf_path,
+                        uint8_t *meta_out, size_t meta_cap, uint64_t *meta_len_out,
+                        int64_t ok_order,
+                        uint8_t *out, size_t out_cap) {
+    if (!raw || !hdr_off || !hdr_lens || !seq_off || !seq_lens || !ref_path || !ref_path[0] ||
+        !fai_path || !paf_path || !meta_out || !meta_len_out || !out || n_reads == 0) return FR_ERR_INVALID;
+    if (hdr_off_len < n_reads || hdr_lens_len < n_reads || seq_off_len < n_reads || seq_lens_len < n_reads) return FR_ERR_INVALID;
+    uint64_t sum = 0;
+    for (uint64_t i = 0; i < n_reads; i++) {
+        if (seq_lens[i] > UINT64_MAX - sum) return FR_ERR_INVALID;
+        sum += seq_lens[i];
+    }
+    if (sum != total_bases) return FR_ERR_INVALID;
+    int ok = ok_order <= 0 ? 12 : (int)ok_order;
+    if (ok > 12) return FR_ERR_INVALID;
+    return enc_seq(raw, raw_len, hdr_off, hdr_lens, seq_off, seq_lens, n_reads, total_bases,
+                   ref_path, fai_path, paf_path, meta_out, meta_cap, meta_len_out, ok, out, out_cap);
 }
 
 // ------------------------- sequence decoder -------------------------

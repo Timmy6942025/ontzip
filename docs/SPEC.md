@@ -896,11 +896,15 @@ quality section/model as v1/v2), and `model_sec` (embedded int8 model). Referenc
 invocation inside ontzip); PAF lines map by the first FASTQ header token; `tp:A:S` secondary
 and `tp:A:I`/`i` lines are dropped, remaining primary/supplementary alignments are sorted by
 `qs` ascending / `qe` descending; reads without PAF lines are unmapped; reads must be
-uppercase ACGT and plus lines exactly `+`. The encoder records the reference contig table and
-full-file SHA-256; decode requires the reference FASTA (`--ref`), uses `<ref>.fai` if present
-(otherwise scans the FASTA), verifies the contig table and then the full-file SHA-256 before
-decoding. v3 archives are sequential-only (`--random-access`/`--chunk-bases` rejected with
-`--ref`); `dec`, `info --deep`, `verify`, `index build`, `get-record`, `get-read`, and
+uppercase ACGT and plus lines exactly `+`. The encoder loads and hashes the reference once,
+records the reference contig table and full-file SHA-256, and verifies every PAF `cs:Z:` match
+run and mismatch reference base against the actual reference FASTA before emitting `seq_sec`;
+stale/false match runs, mismatch reference bases that disagree with the reference, and
+identical-base mismatches (`*AA`/`*aa`, which have no valid mismatch symbol) are rejected with
+`fastq-nn reference alignment PAF`, so accepted v3 archives decode exactly to the input.
+Decode requires the reference FASTA (`--ref`), uses `<ref>.fai` if present (otherwise scans
+the FASTA), verifies the contig table and then the full-file SHA-256 before decoding. v3
+archives are sequential-only (`--random-access`/`--chunk-bases` rejected with `--ref`); `dec`, `info --deep`, `verify`, `index build`, `get-record`, `get-read`, and
 `get-range` require `--ref` and fall back to full-archive decode. Old binaries reject v3
 cleanly (`CodecError.BadVersion { version: 3 }`). Measured on GRCh38 no-alt (`.fna`
 3,144,230,986 B sha256 `9cce8b92…`, 195 contigs; `minimap2 -x map-ont -t 4 -c --cs=short

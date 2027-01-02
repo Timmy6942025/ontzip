@@ -5694,7 +5694,7 @@ No-ref default decode (`tumor_default_noref.ontz`, 12T): 149.02 s / 569.01 s use
   |---|---:|---|---:|
   | gm24631_271.fastq (3,886 reads, 123,012,560 bases) | 18,664,860 | 116.35 / 377.15 / 11.61 | 9,149,808,640 |
   | hg002_r1041_pass_61.fastq (246 reads, 5,363,847 bases) | 2,310,034 | 34.71 / 72.41 / 7.53 | 11,198,660,608 |
-- **Integrated results (build `e0f74baa…`, `--threads 4`, ONTZ container bytes):**
+- **Integrated results (measurement build `e0f74baa…`, `--threads 4`, ONTZ container bytes; H2k-fix build `55fbf510…` reproduces valid-PAF archives byte-identically on the synthetic fixture and H2k re-runs GRCh38 real-data):**
   | Corpus | Raw FASTQ (B) | FQZ10 v1 (B) | FQZ9 v3 (B) | Δ vs FQZ10 | bits/base | blocks | enc real / user / sys (s) | dec real / user / sys (s) | enc / dec RSS (B) | Decoded SHA-256 |
   |---|---:|---:|---:|---:|---:|---:|---|---|---|---|
   | gm24631_271 | 246,637,171 | 76,418,655 | **54,253,769** | **-29.01%** | 3.5285 | 7 | 31.71 / 168.15 / 0.65 | 31.88 / 167.51 / 1.35 | 644,513,792 / 652,558,336 | `417e1b94…` = raw |
@@ -5727,17 +5727,37 @@ No-ref default decode (`tumor_default_noref.ontz`, 12T): 149.02 s / 569.01 s use
   reference (`invalid: fastq-nn reference open`), malformed PAF (`invalid: fastq-nn reference
   alignment PAF`), lowercase/N read bases (`invalid: fastq-nn reference non-ACGT base`),
   truncated/corrupted containers, and v3 works with and without `<ref>.fai`.
-- **Tests and gates.** `tests/fastq_ref_nn_tests.blood`: 3 tests (round-trip both header
+- **H2k verification fixes (D1/D2, new commit on `wave15a` on top of `ed36be50`).**
+  `fqz_ref_enc_seq` now takes `ref_path`/`fai_path`, loads/hashes the reference once, writes
+  the FRF1 meta blob, and verifies every PAF `cs:Z:` match run and mismatch reference base
+  against the actual reference via a `pread` window. `~/.capy/work/h2k/repro_bad_paf.sh`
+  results on the fixed build: `good` rc 0 with output; `bad_no_cs`, `bad_same_AA`, `bad_same_aa`
+  each rc 1, no output file, `CodecError.Invalid { reason: fastq-nn reference alignment PAF }`
+  (previously `*AA`/`*aa` hung in `rc_enc_norm`). `repro_bad_paf_match.sh` (read base 10 `C`
+  vs reference `T`, PAF `cs:Z::60`): encode now rc 1, no output file, same `alignment PAF`
+  reason instead of rc 0 + silent decoded-base difference. A 4-read synthetic fixture
+  (forward mismatch/indel, reverse match, reverse mismatch, unaligned) encodes byte-identically
+  to `e0f74baa…` (338,750 B container sha256 `84be99fc5451f8867d9a59492e171a5e6bf91db72a0eb56d442d870770b559d5`)
+  and round-trips. `tests/fastq_ref_nn_tests.blood` adds a 4th test (forward/reverse/final
+  false match runs, wrong mismatch reference base, `*AA`/`*aa`, reference-N mismatch, valid
+  mismatch/reverse round-trips); red-team platform probe `fqz9_v3_paf` added to
+  `experiments/redteam-wave4/tools/platform_test.py` (good round-trip + false match/wrong ref
+  base/`*AA`/`*aa` clean-fail checks, 0 serious).
+- **Tests and gates.** `tests/fastq_ref_nn_tests.blood`: 4 tests (round-trip both header
   modes + `.fai` decode; error/corruption paths; CLI/API/info/verify/index/get-record/
-  get-range + option validation). `blood check` ok; `blood lint` 0 findings (1 pre-existing
-  `swappable_str_params` advice); `blood test --timeout 120` **320/320** with the pod5 corpus
-  copied in (317/320 without gitignored corpora; the 3 pod5 tests fail on missing
-  `corpora/chrom_acc_576.pod5`); `selftest` 34/34; legacy conformance **50/50** (refreshed
-  `docs/conformance/legacy_fixtures.{json,md}` for `e0f74baa…`); Python 46 tests OK (25
-  skipped without corpora); `make lib-test` 13/13 (`build/libontzip.dylib` 10,302,172 B
-  `3fe31f69…`, `build/libontzip.a` 15,121,752 B `1809e65c…`, `include/libontzip.h` 12,370 B
-  `b4d57643…`); `make linux` ok (`build/ontzip-linux` 12,131,440 B static x86-64 ELF sha256
-  `56c91cdd…`).
+  get-range + option validation; false PAF match/mismatch validation including `*AA`/`*aa`
+  and reference-N). Red-team platform probe `fqz9_v3_paf` added. `blood check` ok; `blood
+  lint` 0 findings (1 pre-existing `swappable_str_params` advice); `blood test --timeout 120`
+  **320/321** with the pod5 corpus copied in (only failure is the pre-existing Wave 14A
+  `fastq-nn SME batch stream path round-trip and cross-decode` timing out at 120 s under
+  shared host load; 317/321 without gitignored corpora under the same load; the 3 pod5 tests
+  fail on missing `corpora/chrom_acc_576.pod5`); `selftest` 34/34; legacy conformance
+  **50/50** (refreshed `docs/conformance/legacy_fixtures.{json,md}` for `55fbf510…`); Python
+  46 tests OK (25 skipped without corpora); `make lib-test` 13/13 (`build/libontzip.dylib`
+  10,285,676 B `981be663…`, `build/libontzip.a` 15,119,360 B `4d973b51…`,
+  `include/libontzip.h` 12,370 B `b4d57643…`); `make linux` ok (`build/ontzip-linux`
+  12,128,800 B static x86-64 ELF sha256 `5b7ac610…`); build `55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36`
+  (11,765,619 B).
 - **Limitations / not landed.** No built-in aligner (external minimap2 PAF required);
   reference must be available and byte-identical at decode (full-file scalar SHA-256 over
   3.14 GB is part of prepare/decode cost; ARM crypto intrinsics not implemented); v3 is

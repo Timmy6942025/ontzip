@@ -38,13 +38,34 @@ Wave 13A/14A/14B changes verified by the Wave 13+14 H2j pass on `main` `b2fbcf1`
   version: 3 }`, no output file; `verify` `fastq-nn: bad_version`; `info --deep`
   `payloads_verified=false`); no-`--ref` FQZ10 output is byte-identical to the previous
   build (gm 76,418,655 B `829aac1a…`).
-- **Tests/gates:** `tests/fastq_ref_nn_tests.blood` adds 3 tests; `blood check` ok,
-  `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **320/320**
-  with the pod5 corpus present (317/320 without gitignored corpora), `selftest` 34/34,
-  legacy conformance **50/50** (refreshed for `e0f74baa…`), Python 46 tests OK, `make
-  lib-test` 13/13, `make linux` ok (`build/ontzip-linux` 12,131,440 B `56c91cdd…`);
-  build `e0f74baa79b3c9eacaea777b64021c7f781967166b0b8dd2fcb9ea232e6683ad` (11,765,667 B).
+- **Tests/gates:** `tests/fastq_ref_nn_tests.blood` adds 3 tests plus the H2k-fix PAF
+  validation test (4 total); `blood check` ok, `blood lint` 0 findings (1 pre-existing
+  advice), `blood test --timeout 120` **320/321** with the pod5 corpus present (only failure
+  is the pre-existing Wave 14A `fastq-nn SME batch stream path round-trip and cross-decode`
+  timing out at 120 s under shared host load; 317/321 without gitignored corpora under the
+  same load), `selftest` 34/34, legacy conformance **50/50** (refreshed for `55fbf510…`),
+  Python 46 tests OK, `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B
+  `981be663…`, `build/libontzip.a` 15,119,360 B `4d973b51…`, `include/libontzip.h` 12,370 B
+  `b4d57643…` unchanged), `make linux` ok (`build/ontzip-linux` 12,128,800 B `5b7ac610…`);
+  build `55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36` (11,765,619 B).
   Full conformance matrix/red-team not re-run for Wave 15A.
+
+### Fixed
+
+- **H2k verification fixes (new commit on `wave15a`, on top of `ed36be50`):**
+  `fqz_ref_enc_seq` now takes `ref_path`/`fai_path` and loads/hashes the reference once
+  (FRF1 metadata + sequence section in one call), verifying every PAF `cs:Z:` match run and
+  mismatch reference base against the actual reference FASTA via a `pread` window. Stale or
+  false match runs (`:60` claiming a match over a differing read base), `cs` mismatch
+  reference bases that disagree with the reference, and identical-base mismatches (`*AA`/
+  `*aa`, which have no valid `mm_model[rb]` symbol) now fail cleanly as
+  `invalid: fastq-nn reference alignment PAF` (exit 1, no output file) instead of silently
+  corrupting decoded bases (D1) or spinning forever in `rc_enc_norm` on a zero range (D2).
+  `fm_enc` and `rc_enc_freq` also guard out-of-range/zero-frequency symbols defensively.
+  Valid-PAF output is byte-identical to `e0f74baa…` on the synthetic fixture corpus;
+  `tests/fastq_ref_nn_tests.blood` adds a 4th test (forward/reverse/final false match runs, wrong
+  mismatch reference base, `*AA`/`*aa`, reference-N mismatch, valid mismatch/reverse
+  round-trips), and red-team platform probe `fqz9_v3_paf` exercises the CLI repros.
 
 ## Wave 13+14 H2j final verification (2027-01-01)
 

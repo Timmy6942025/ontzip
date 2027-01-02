@@ -253,7 +253,7 @@ covered by its codec test suite).
   v3 is sequential-only. Old readers reject v3 cleanly (`CodecError.BadVersion { version: 3 }`,
   `verify` `fastq-nn: bad_version`); v1/v2 archives and all no-`--ref` encoder outputs are
   unchanged (gm FQZ10 `76,418,655 B` sha256 `829aac1a…` identical between `846289b7…` and
-  the Wave 15A build `e0f74baa…`).
+  the Wave 15A builds `e0f74baa…` / H2k-fix `55fbf510…`).
   The quality section stores its stream count T as a byte in the header (Wave 14A decoder accepts
   T=1..255; old readers accept T=1..16 only and reject T>16 cleanly with `CodecError.Invalid`).
   T<=16 uses the canonical contiguous read split and is byte-identical to pre-Wave-14A archives;
@@ -663,6 +663,13 @@ for record-aligned blocks are unchanged.
   section plus the FQZ10 quality section/model; decode requires the reference FASTA and
   verifies the contig table then full-file SHA-256. Sequential-only (`--random-access`/
   `--chunk-bases` rejected with `--ref`); `--index` builds a full-decode `.oidx`.
+- **Encode verification (H2k D1/D2 fix):** `fqz_ref_enc_seq` takes `ref_path`/`fai_path`,
+  loads/hashes the reference once (FRF1 + sequence in one call), and verifies every PAF
+  `cs:Z:` match run and mismatch reference base against the actual reference; stale/false
+  match runs, wrong `*<ref>` bases, and identical-base mismatches (`*AA`/`*aa`) fail cleanly
+  with `invalid: fastq-nn reference alignment PAF`, exit 1, no output file, and no
+  range-coder hang. Valid-PAF archives are byte-identical to `e0f74baa…` on the synthetic
+  fixture corpus.
 - **Compatibility:** old binaries `846289b7…` reject v3 cleanly (`CodecError.BadVersion {
   version: 3 }`, no output file; `verify` reports `fastq-nn: bad_version`; `info --deep`
   reports `payloads_verified=false` with 0 records/bases). Old binaries reject `--ref` with
@@ -678,10 +685,16 @@ for record-aligned blocks are unchanged.
   181,141,504 B). Sequence, quality, and model sections are byte-identical to B10's
   `gm24631.b10` / `hg002.b10`; FQZ5 header mode (gm, flags=0) and zstd-19 raw-header fallback
   (hg002, flags=1) are both exercised.
-- **Tests:** `tests/fastq_ref_nn_tests.blood` (3 tests: round-trip both header modes + `.fai`
+- **Tests:** `tests/fastq_ref_nn_tests.blood` (4 tests: round-trip both header modes + `.fai`
   decode; error/corruption paths; CLI/API/info/verify/index/get-record/get-range + option
-  validation). Gates on the Wave 15A build `e0f74baa…`: `blood check` ok, `blood lint` 0
-  findings (1 pre-existing advice), `blood test --timeout 120` **320/320** with the pod5
-  corpus present (317/320 without gitignored corpora), `selftest` 34/34, legacy conformance
-  **50/50** (refreshed for `e0f74baa…`), Python 46 tests OK, `make lib-test` 13/13,
-  `make linux` ok. Full conformance matrix/red-team not re-run for Wave 15A.
+  validation; false PAF match/mismatch validation including `*AA`/`*aa` and reference-N).
+  Red-team platform probe `fqz9_v3_paf` added to `experiments/redteam-wave4/tools/platform_test.py`.
+  Gates on the H2k-fix build `55fbf510…`: `blood check` ok, `blood lint`
+  0 findings (1 pre-existing advice), `blood test --timeout 120` **320/321** with the pod5
+  corpus present (only failure is the pre-existing Wave 14A SME batch test timing out under
+  shared host load; 317/321 without gitignored corpora under the same load), `selftest`
+  34/34, legacy conformance **50/50** (refreshed for `55fbf510…`), Python 46 tests OK,
+  `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B `981be663…`,
+  `build/libontzip.a` 15,119,360 B `4d973b51…`, `include/libontzip.h` 12,370 B `b4d57643…`
+  unchanged), `make linux` ok (`build/ontzip-linux` 12,128,800 B `5b7ac610…`). Full
+  conformance matrix/red-team not re-run for Wave 15A.

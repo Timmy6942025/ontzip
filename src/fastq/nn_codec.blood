@@ -896,22 +896,6 @@ pub fn encode_into_ref(raw: [u8], model: [u8], threads: u64, ref_path: str, paf_
         hdr_sec.push_bytes(hz.view_of())
         NN_V3_HDR_ZSTD
     }
-    let mbuf = Vec.filled<u8>(1_048_576, 0)
-    let mlen = ontzip.bam.zstd.fqz_ref_prepare_ref(ref_path, "", mut mbuf)
-    let mut_mlen = mlen
-    let mut_mbuf = mbuf
-    if mut_mlen == -7 {
-        let need = ontzip.bam.zstd.fqz_ref_last_need()
-        if need <= 0 || need > NN_REF_META_MAX.to_i64() {
-            fail ref_fail(mut_mlen)
-        }
-        mut_mbuf = Vec.filled<u8>(need.to_u64(), 0)
-        mut_mlen = ontzip.bam.zstd.fqz_ref_prepare_ref(ref_path, "", mut mut_mbuf)
-    }
-    if mut_mlen <= 0 {
-        fail ref_fail(mut_mlen)
-    }
-    let meta_len = mut_mlen.to_u64()
     let seq_off = Vec.with_capacity<u64>(n)
     let qual_off = Vec.with_capacity<u64>(n)
     let lens = Vec.with_capacity<u64>(n)
@@ -927,21 +911,37 @@ pub fn encode_into_ref(raw: [u8], model: [u8], threads: u64, ref_path: str, paf_
         let he = hs + pr.hdr_lens[r].to_u64()
         chs.push(nn_parse_ch(raw[hs..he]))
     }
-    let seqbuf = Vec.filled<u8>(total_bases / 2 + 4_194_304, 0)
-    let slen = ontzip.bam.zstd.fqz_ref_enc_seq(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), seq_off.view_of(), pr.seq_lens.view_of(), n, total_bases, paf_path, mut_mbuf.view_of()[0..meta_len], NN_REF_OK_ORDER.to_i64(), mut seqbuf)
-    let mut_slen = slen
-    let mut_seqbuf = seqbuf
-    if mut_slen == -7 {
-        let need = ontzip.bam.zstd.fqz_ref_last_need()
-        if need <= 0 {
-            fail ref_fail(mut_slen)
+    let mut_mbuf = Vec.filled<u8>(1_048_576, 0)
+    let mut_seqbuf = Vec.filled<u8>(total_bases / 2 + 4_194_304, 0)
+    let mut_meta_len: u64 = 0
+    let mut_slen: i64 = -7
+    let mut_tries: u64 = 0
+    while mut_tries < 4 {
+        mut_meta_len = 0
+        mut_slen = ontzip.bam.zstd.fqz_ref_enc_seq(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), seq_off.view_of(), pr.seq_lens.view_of(), n, total_bases, ref_path, "", paf_path, mut mut_mbuf, mut mut_meta_len, NN_REF_OK_ORDER.to_i64(), mut mut_seqbuf)
+        if mut_slen == -7 && mut_meta_len > mut_mbuf.len() {
+            if mut_meta_len > NN_REF_META_MAX {
+                break
+            }
+            mut_mbuf = Vec.filled<u8>(mut_meta_len, 0)
+            mut_tries += 1
+            continue
         }
-        mut_seqbuf = Vec.filled<u8>(need.to_u64(), 0)
-        mut_slen = ontzip.bam.zstd.fqz_ref_enc_seq(raw, pr.hdr_off.view_of(), pr.hdr_lens.view_of(), seq_off.view_of(), pr.seq_lens.view_of(), n, total_bases, paf_path, mut_mbuf.view_of()[0..meta_len], NN_REF_OK_ORDER.to_i64(), mut mut_seqbuf)
+        if mut_slen == -7 {
+            let need = ontzip.bam.zstd.fqz_ref_last_need()
+            if need <= 0 {
+                break
+            }
+            mut_seqbuf = Vec.filled<u8>(need.to_u64(), 0)
+            mut_tries += 1
+            continue
+        }
+        break
     }
     if mut_slen < 0 {
         fail ref_fail(mut_slen)
     }
+    let meta_len = mut_meta_len
     let sl = mut_slen.to_u64()
     let seq_sec = std.bytes.Bytes.with_capacity(sl)
     seq_sec.push_bytes(mut_seqbuf.view_of()[0..sl])

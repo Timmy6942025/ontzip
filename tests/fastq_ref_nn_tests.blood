@@ -384,6 +384,155 @@ test "fastq-nn reference errors and corruption" {
     }
 }
 
+test "fastq-nn reference rejects false PAF matches and malformed mismatches" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+        let td = std.test.TempDir.with_prefix("ontzip-fastq-ref-paf") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let model = ontzip.fastq.nn.default_model()
+        let seqA = gen_seq(120, 4242)
+        let ref = std.bytes.Bytes.with_capacity(256)
+        ref.push_str(">chrA\n")
+        push_wrapped(mut ref, seqA.view_of(), 60)
+        let ref_path = std.path.join(td.path(), "ref.fa")
+        assert write_file(ref_path, ref.view_of())
+
+        let read = std.bytes.Bytes.with_capacity(60)
+        read.push_bytes(seqA.view_of()[0..60])
+        let ref10 = read.byte(10)
+        let qb10: u8 = if ref10 == 'A' { 'C' } else { 'A' }
+        read.set(10, qb10)
+        let fq = std.bytes.Bytes.with_capacity(256)
+        push_rec(mut fq, "r1", read.view_of(), 7)
+        let good_cs = std.bytes.Bytes.with_capacity(32)
+        good_cs.push_str(":10*")
+        good_cs.push_byte(lower_ascii(ref10))
+        good_cs.push_byte(lower_ascii(qb10))
+        good_cs.push_str(":49")
+        let good_css = std.bytes.to_str(good_cs.view_of()) ?? ""
+        let good_paf = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut good_paf, "r1", 60, 0, 60, "+", "chrA", 120, 0, 60, good_css, "P")
+        let good_paf_path = std.path.join(td.path(), "good.paf")
+        assert write_file(good_paf_path, good_paf.view_of())
+        let archive = std.bytes.Bytes.new()
+        ontzip.fastq.nn.encode_into_ref(fq.view_of(), model.view_of(), 1, ref_path, good_paf_path, mut archive)?
+        let out = std.bytes.Bytes.with_capacity(fq.len())
+        ontzip.fastq.nn.decode_into_ref(archive.view_of(), ref_path, 1, mut out)?
+        assert out.len() == fq.len() && std.bytes.eq(out, fq)
+
+        let false_match = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut false_match, "r1", 60, 0, 60, "+", "chrA", 120, 0, 60, ":60", "P")
+        let false_match_path = std.path.join(td.path(), "false_match.paf")
+        assert write_file(false_match_path, false_match.view_of())
+        assert encode_err_tag(fq.view_of(), ref_path, false_match_path) == "invalid: fastq-nn reference alignment PAF"
+
+        let read2 = read.clone()
+        let qb5: u8 = if read2.byte(5) == 'A' { 'C' } else { 'A' }
+        read2.set(5, qb5)
+        let fq2 = std.bytes.Bytes.with_capacity(256)
+        push_rec(mut fq2, "r1", read2.view_of(), 8)
+        assert encode_err_tag(fq2.view_of(), ref_path, good_paf_path) == "invalid: fastq-nn reference alignment PAF"
+
+        let read3 = read.clone()
+        let qb50: u8 = if read3.byte(50) == 'A' { 'C' } else { 'A' }
+        read3.set(50, qb50)
+        let fq3 = std.bytes.Bytes.with_capacity(256)
+        push_rec(mut fq3, "r1", read3.view_of(), 9)
+        assert encode_err_tag(fq3.view_of(), ref_path, good_paf_path) == "invalid: fastq-nn reference alignment PAF"
+
+        let wrong_ref_base: u8 = if ref10 == 'A' { 'C' } else { 'A' }
+        let wrong_cs = std.bytes.Bytes.with_capacity(32)
+        wrong_cs.push_str(":10*")
+        wrong_cs.push_byte(lower_ascii(wrong_ref_base))
+        wrong_cs.push_byte(lower_ascii(qb10))
+        wrong_cs.push_str(":49")
+        let wrong_css = std.bytes.to_str(wrong_cs.view_of()) ?? ""
+        let wrong_paf = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut wrong_paf, "r1", 60, 0, 60, "+", "chrA", 120, 0, 60, wrong_css, "P")
+        let wrong_paf_path = std.path.join(td.path(), "wrong_ref.paf")
+        assert write_file(wrong_paf_path, wrong_paf.view_of())
+        assert encode_err_tag(fq.view_of(), ref_path, wrong_paf_path) == "invalid: fastq-nn reference alignment PAF"
+
+        let apos: u64 = 0
+        let ai: u64 = 0
+        while ai < 60 {
+            if seqA.byte(ai) == 'A' { apos = ai; break }
+            ai += 1
+        }
+        assert seqA.byte(apos) == 'A'
+        let ref_read = std.bytes.Bytes.with_capacity(60)
+        ref_read.push_bytes(seqA.view_of()[0..60])
+        let fq_match = std.bytes.Bytes.with_capacity(256)
+        push_rec(mut fq_match, "r1", ref_read.view_of(), 10)
+        let same_aa_paf = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut same_aa_paf, "r1", 60, 0, 60, "+", "chrA", 120, 0, 60, ":${apos}*AA:${59 - apos}", "P")
+        let same_aa_path = std.path.join(td.path(), "same_AA.paf")
+        assert write_file(same_aa_path, same_aa_paf.view_of())
+        assert encode_err_tag(fq_match.view_of(), ref_path, same_aa_path) == "invalid: fastq-nn reference alignment PAF"
+        let same_aa_l_paf = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut same_aa_l_paf, "r1", 60, 0, 60, "+", "chrA", 120, 0, 60, ":${apos}*aa:${59 - apos}", "P")
+        let same_aa_l_path = std.path.join(td.path(), "same_aa.paf")
+        assert write_file(same_aa_l_path, same_aa_l_paf.view_of())
+        assert encode_err_tag(fq_match.view_of(), ref_path, same_aa_l_path) == "invalid: fastq-nn reference alignment PAF"
+
+        let target20 = seqA.byte(40)
+        let qb20: u8 = if target20 == 'A' { 'C' } else { 'A' }
+        let aq = std.bytes.Bytes.with_capacity(60)
+        aq.push_bytes(seqA.view_of()[20..80])
+        aq.set(20, qb20)
+        let read_rev = revcomp(aq.view_of())
+        let fq_rev = std.bytes.Bytes.with_capacity(256)
+        push_rec(mut fq_rev, "r1", read_rev.view_of(), 11)
+        let rev_cs = std.bytes.Bytes.with_capacity(32)
+        rev_cs.push_str(":20*")
+        rev_cs.push_byte(lower_ascii(target20))
+        rev_cs.push_byte(lower_ascii(qb20))
+        rev_cs.push_str(":39")
+        let rev_css = std.bytes.to_str(rev_cs.view_of()) ?? ""
+        let rev_good_paf = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut rev_good_paf, "r1", 60, 0, 60, "-", "chrA", 120, 20, 80, rev_css, "P")
+        let rev_good_path = std.path.join(td.path(), "rev_good.paf")
+        assert write_file(rev_good_path, rev_good_paf.view_of())
+        let rev_archive = std.bytes.Bytes.new()
+        ontzip.fastq.nn.encode_into_ref(fq_rev.view_of(), model.view_of(), 1, ref_path, rev_good_path, mut rev_archive)?
+        let rev_out = std.bytes.Bytes.with_capacity(fq_rev.len())
+        ontzip.fastq.nn.decode_into_ref(rev_archive.view_of(), ref_path, 1, mut rev_out)?
+        assert rev_out.len() == fq_rev.len() && std.bytes.eq(rev_out, fq_rev)
+        let rev_bad_paf = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut rev_bad_paf, "r1", 60, 0, 60, "-", "chrA", 120, 20, 80, ":60", "P")
+        let rev_bad_path = std.path.join(td.path(), "rev_bad.paf")
+        assert write_file(rev_bad_path, rev_bad_paf.view_of())
+        assert encode_err_tag(fq_rev.view_of(), ref_path, rev_bad_path) == "invalid: fastq-nn reference alignment PAF"
+
+        let seqN = std.bytes.Bytes.with_capacity(40)
+        seqN.push_bytes(seqA.view_of()[0..40])
+        seqN.set(10, 'N')
+        let refN = std.bytes.Bytes.with_capacity(128)
+        refN.push_str(">chrN\n")
+        push_wrapped(mut refN, seqN.view_of(), 20)
+        let refN_path = std.path.join(td.path(), "refN.fa")
+        assert write_file(refN_path, refN.view_of())
+        let readN = std.bytes.Bytes.with_capacity(40)
+        readN.push_bytes(seqN.view_of()[0..40])
+        readN.set(10, 'A')
+        let fqN = std.bytes.Bytes.with_capacity(256)
+        push_rec(mut fqN, "rN", readN.view_of(), 12)
+        let pafN_good = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut pafN_good, "rN", 40, 0, 40, "+", "chrN", 40, 0, 40, ":10*NA:29", "P")
+        let pafN_good_path = std.path.join(td.path(), "goodN.paf")
+        assert write_file(pafN_good_path, pafN_good.view_of())
+        let archiveN = std.bytes.Bytes.new()
+        ontzip.fastq.nn.encode_into_ref(fqN.view_of(), model.view_of(), 1, refN_path, pafN_good_path, mut archiveN)?
+        let outN = std.bytes.Bytes.with_capacity(fqN.len())
+        ontzip.fastq.nn.decode_into_ref(archiveN.view_of(), refN_path, 1, mut outN)?
+        assert outN.len() == fqN.len() && std.bytes.eq(outN, fqN)
+        let pafN_bad = std.bytes.Bytes.with_capacity(256)
+        push_paf(mut pafN_bad, "rN", 40, 0, 40, "+", "chrN", 40, 0, 40, ":40", "P")
+        let pafN_bad_path = std.path.join(td.path(), "badN.paf")
+        assert write_file(pafN_bad_path, pafN_bad.view_of())
+        assert encode_err_tag(fqN.view_of(), refN_path, pafN_bad_path) == "invalid: fastq-nn reference alignment PAF"
+    }
+}
+
 test "fastq-nn reference CLI and platform flow" {
     provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
         let td = std.test.TempDir.with_prefix("ontzip-fastq-ref-cli") catch { _ => { assert false; return } }
