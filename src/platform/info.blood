@@ -399,7 +399,9 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
         if !mut_ok {
             block_headers_ok = false
         }
-        let ra = if codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 || codec == ontzip.codec.CODEC_FASTQ_NN {
+        let ra = if codec == ontzip.codec.CODEC_FASTQ_NN && mut_magic == "FQZ9" && mut_ver == 3 {
+            "sequential"
+        } else if codec == ontzip.codec.CODEC_FAST5 || codec == ontzip.codec.CODEC_SLOW5 || codec == ontzip.codec.CODEC_FASTQ_NN {
             ontzip.platform.registry.random_access_class(codec, mut_magic)
         } else {
             ontzip.platform.registry.random_access_class(e.codec, mut_magic)
@@ -528,7 +530,7 @@ pub fn info_file(path: str, deep: bool, ref_path: str, index_path: str) -> InfoD
     if deep && codec == ontzip.codec.CODEC_FASTQ_NN {
         let nn_raw = std.bytes.Bytes.with_capacity(nn_archive.len() * 2 + 1024)
         let nn_ok = try {
-            ontzip.fastq.nn.decode_into(nn_archive.view_of(), mut nn_raw)?
+            ontzip.fastq.nn.decode_into_ref(nn_archive.view_of(), ref_path, 1, mut nn_raw)?
             true
         } catch {
             ontzip.codec.CodecError.Unsupported { .. } => { blocks_failed += 1; payloads_verified = false; false },

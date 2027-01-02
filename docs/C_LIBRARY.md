@@ -223,7 +223,9 @@ Use the CLI (or `python/ontzip`, the subprocess wrapper) for:
   `ontzip_verify_file` explicitly; build indexes via the CLI);
 - block size, `--random-access`/`--chunk-bases`, and signal-sf tuning options
   (`--sf-lr`, `--sf-decay`, `--sf-bias-mode`, `--sf-ad-lr-w`,
-  `--sf-ad-group-mode`).
+  `--sf-ad-group-mode`);
+- FQZ9 v3 encoding (`--paf`; the C ABI has no PAF parameter — decode/verify/
+  info/decode_buffer accept `ref_path` for v3 containers).
 
 Buffer API codec coverage (it wraps `ontzip.platform.api.encode_bytes` /
 `decode_bytes`):
@@ -234,8 +236,13 @@ Buffer API codec coverage (it wraps `ontzip.platform.api.encode_bytes` /
   `ONTZIP_USAGE` ("requires ontzip_encode_file").
 - `ontzip_decode_buffer` supports generic, ONTR, FASTQ, VCF, `fastq-nn`,
   FAST5 and SLOW5 containers. BAM/BAM2/POD5/CRAM containers return
-  `ONTZIP_USAGE`; use `ontzip_decode_file`. `ref_path` is only for
-  reference-guided FASTQ containers.
+  `ONTZIP_USAGE`; use `ontzip_decode_file`. `ref_path` is for reference-guided
+  FASTQ containers (FQZR) and FQZ9 v3 reference-relative `fastq-nn` containers
+  (reference FASTA; `.fai` auto-used if present). `ontzip_decode_file`,
+  `ontzip_verify_file`, and `ontzip_info_json` also pass `ref_path` through for
+  FQZ9 v3. `ontzip_encode_file`/`ontzip_encode_buffer` cannot emit FQZ9 v3
+  because the C ABI has no PAF parameter (use the CLI `enc --codec fastq-nn
+  --ref <ref.fa> --paf <reads.paf>`).
 
 There is no opaque context/handle yet: the API is stateless. A handle for
 reusing a thread pool or streaming state is a possible follow-up.

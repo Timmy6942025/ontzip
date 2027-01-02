@@ -882,7 +882,35 @@ has version 2, varints `raw_len`, `n_reads`, `total_bases`, `n_chunks`, `model_l
 model section once, a chunk table (`n_chunks` × 48 B: `first_read`, `n_reads`, `raw_off`,
 `raw_len`, `body_off`, `body_len`), and independent chunk bodies (each a v1-style body with
 fresh SMix/range-coder state; default target 1,048,576 bases per chunk, at least one read per
-chunk). Quality coder: int8 embedding-MLP over 160 causal features
+chunk). v3 (Wave 15A, opt-in `enc --codec fastq-nn --ref <ref.fa> --paf <reads.paf>`) has
+version 3: magic `FQZ9`, version 3, varints `raw_len`, `n_reads`, `total_bases`, `hdr_len`,
+`seq_len`, `qual_len`, `model_len`, `meta_len`, then byte `ok_order` (12), byte `flags` (bit 0 =
+header mode: 0 = FQZ5 tokenized header section, 1 = zstd-19 raw header fallback `[varint
+hdr_raw_len][zstd frame]` of `@header\n` lines for heterogeneous headers such as hg002), the
+FRF1 reference metadata `[4 "FRF1"][32 SHA-256 of the reference FASTA file][u32 n_contigs
+LE][per contig u32 name_len LE + name bytes + u64 contig_len LE]`, then `hdr_sec`, `seq_sec`
+(B10 reference-relative range-coded sequence section driven by the PAF `cs:Z:` short tags;
+order-12 models; `src/ffi/fqz_ref.c` + `fqz_ref_rc.h`), `qual_sec` (the same FQZ10 neural
+quality section/model as v1/v2), and `model_sec` (embedded int8 model). Reference handling:
+`--paf` is an external `minimap2 -x map-ont -c --cs=short --secondary=no` PAF (no minimap2
+invocation inside ontzip); PAF lines map by the first FASTQ header token; `tp:A:S` secondary
+and `tp:A:I`/`i` lines are dropped, remaining primary/supplementary alignments are sorted by
+`qs` ascending / `qe` descending; reads without PAF lines are unmapped; reads must be
+uppercase ACGT and plus lines exactly `+`. The encoder records the reference contig table and
+full-file SHA-256; decode requires the reference FASTA (`--ref`), uses `<ref>.fai` if present
+(otherwise scans the FASTA), verifies the contig table and then the full-file SHA-256 before
+decoding. v3 archives are sequential-only (`--random-access`/`--chunk-bases` rejected with
+`--ref`); `dec`, `info --deep`, `verify`, `index build`, `get-record`, `get-read`, and
+`get-range` require `--ref` and fall back to full-archive decode. Old binaries reject v3
+cleanly (`CodecError.BadVersion { version: 3 }`). Measured on GRCh38 no-alt (`.fna`
+3,144,230,986 B sha256 `9cce8b92…`, 195 contigs; `minimap2 -x map-ont -t 4 -c --cs=short
+--secondary=no`): gm24631 `54,253,769 B` (7 blocks, 3.5285 b/base, -29.01% vs FQZ10
+76,418,655 B; seq section 2,865,921 B byte-identical to B10 `gm24631.b10`; enc 31.71 s /
+168.15 s user / 644,513,792 B RSS, dec 31.88 s / 167.51 s user / 652,558,336 B RSS; decoded
+SHA-256 `417e1b94…` = source); hg002 `4,146,680 B` (1 block, 6.1847 b/base; seq 343,574 B
+byte-identical to B10; enc 8.49 s / 12.83 s user / 211,386,368 B RSS, dec 8.56 s / 12.78 s
+user / 181,141,504 B RSS; decoded SHA-256 `03a16671…` = source). Quality coder: int8
+embedding-MLP over 160 causal features
 (hidden 192, 2 layers; dim2n embeddings D=560 for the 114-feature fast2 preset, D=578 for the
 134-feature fast2x2 preset; 6-bit per-table embedding quantization, weights 8-bit), 64-bit range
 coder with 20-bit frequency totals (`QTOT = 1<<20`), alphabet-general K symbols; the encoder
@@ -912,8 +940,11 @@ into the archive and decodes the FASTQ. Whole-file in memory; measured peak RSS:
 4.42 GB (4,420,730,880 B) / 3.13 GB (3,130,064,896 B). Limits: 4-line FASTQ with UUID header (`@<uuid36> key=value ...`),
 plus line exactly `+`, non-empty sequences, `raw_len <= 0xFFFFFFFF`, `total_bases <= 0xFFFFFFFF`,
 quality bytes inside the model alphabet (gm 34..121 plus 123; zymo/16s 34..83); gzip input
-rejected (pipe `gzip -dc`); `--ref` rejected; v1 archives are sequential-only (decode
-supported; `index build`/`get-record`/`get-range` fall back to full-archive decode); v2
+rejected (pipe `gzip -dc`); `--ref` without `--paf` rejected (`--ref --paf` selects v3, see
+above; v1/v2 keep the UUID-header requirement and FQZ5 header section); v1 archives are
+sequential-only (decode supported; `index build`/`get-record`/`get-range` fall back to
+full-archive decode); v3 archives are sequential-only and require `--ref` for decode/verify/
+info --deep/index/get-*; v2
 chunked archives support `index build` (chunk headers only), `get-record`, `get-read`, and
 `get-range` by decoding only overlapping chunks; `verify` verifies the STORE chunks then
 decodes the archive (`raw_bytes` = decoded FASTQ length); `info --deep` decodes the archive for FASTQ `records`/`bases`, reports
@@ -1626,8 +1657,8 @@ decode-only; v2 static two-pass rANS, same magic version byte 2, ≥ 16 MiB for 
 inputs), `FQZ3` (hierarchical pruned order-7..10 + homopolymer quality, fallback/decode),
 `FQZ5` (high-coverage overlap/consensus, sequential), `FQZR` (reference-guided `--ref` payload,
 codec ID stays 2), legacy `FQZ2` (decode-only). FASTQ_NN (codec 12) archive magics: `FQZ9`
-(current) and legacy `FQZ6` (decode-only), both version 1 with embedded models and STORE-chunk
-container mapping. POD5 containers are identified by block 0 payload magic `P5MD` (skeleton +
+(current; versions 1/2 neural-quality archives and version 3 reference-relative archives) and
+legacy `FQZ6` (decode-only); all embed their model and use STORE-chunk container mapping. POD5 containers are identified by block 0 payload magic `P5MD` (skeleton +
 blob table) with `P5SG` signal blocks and `P5FB` fallback blocks; BAM payload magic is `BAMZ`
 (v1 codec 5; v2/v3/v4 codec 7, v4 current, v2/v3 decode-only); CRAM payload magic is `CRAM`
 (codec 11, payload version 3, sequential); FAST5 payload magics are `F5Z2` (default) and `F5Z3`
@@ -2040,7 +2071,7 @@ requested block size, the encoder raises the file header `block_size` to cover t
 
 ```
 ontzip enc   [--profile fast|balanced|max|archive] [--codec auto|signal|signal-fast|signal-rice|signal-levels|signal-speed|signal-speed-rice|signal-edge|signal-scm|signal-scm2|signal-scm3|signal-sf|fastq|fastq-cons|fqz5|fastq-nn|fqz9|bam|bam2|cram|vcf|bed|pod5|fast5|fast5-sf|slow5|slow5-sf|blow5|blow5-sf|store|delta]
-             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]
+             [--signal-mode max|fast|rice|levels|speed|speed-rice|edge|scm|scm2|scm3] [--ref <ref.fa>] [--paf <reads.paf>] [--model <model>] [--sf-lr F] [--sf-decay F] [--sf-bias-mode N] [--block-size N] [--threads N] [--verify] [--index] [--json] [in] [out]
 ontzip dec   [--threads N] [--ref <ref.fa>] [--model <model>] [--json] [in] [out]
 ontzip info  [--json] [--deep] [--ref <ref.fa>] [--index <sidecar>] <file>
 ontzip verify [--json] [--ref <ref.fa>] <file>
@@ -2082,8 +2113,12 @@ and ONTR or POD5 file input; decode reads the embedded model and needs no `--mod
 rename on success; gzip FASTQ/ONTR inputs are stream-decompressed automatically (not with
 `--ref`, `fastq-cons`, or `fastq-nn`; pipe `gzip -dc` for those); `fastq-nn` (FQZ9) encodes
 whole FASTQ files with the built-in gm model or `--model <model.bin>` (decode needs no model
-file; `--threads` 1..4; `--ref` is rejected; `--random-access`/`--chunk-bases`/`--index`
-emit an FQZ9 v2 chunked archive for record/range access); `table` rejects `--threads`,
+file; `--threads` 1..4; `--ref` without `--paf` is rejected; `--ref <ref.fa> --paf
+<reads.paf>` emits an FQZ9 v3 reference-relative archive (minimap2 ONT PAF with `cs:Z:` short
+tags; decode requires `--ref`; sequential-only, so `--random-access`/`--chunk-bases` are
+rejected with `--ref`; `--index` builds a full-decode `.oidx`); `--random-access`/
+`--chunk-bases`/`--index` without `--ref` emit an FQZ9 v2 chunked archive for record/range
+access); `table` rejects `--threads`,
 `--ref`, and unknown `--mode` values
 (including `sam`) with exit 2. (Earlier SPEC had the typo `ontzib info`; corrected to
 `ontzip info`.)
@@ -2102,7 +2137,7 @@ emit an FQZ9 v2 chunked archive for record/range access); `table` rejects `--thr
   (format bed, BEDZ, records 3); table `happy_200k.pqt0` 2,679,418 B (SHA-256 `e4960af6…`).
 - **Registry** (`src/platform/registry.blood`): `codecs --json` emits `ontzip.registry.v1`
   with codec IDs 0–7, 8 (FAST5, magics `F5Z2`/`F5Z3`), 9 (SLOW5, magics `B5Z2`/`B5Z3`),
-  10 (BED, `BEDZ` v1/v2), 11 (CRAM), 12 (FASTQ_NN, `FQZ9` v1/v2 + legacy `FQZ6`), and 13
+  10 (BED, `BEDZ` v1/v2), 11 (CRAM), 12 (FASTQ_NN, `FQZ9` v1/v2/v3 + legacy `FQZ6`), and 13
   (SIGNAL_SF, SF v3), payload magics, format versions, status, random-access class, and
   compatibility policy (container version 1, append-only IDs/magics, monotonic payload
   versions, legacy decode-only paths for FQZ2/FQZ4 v1/FQZ6/VCF1/VCF2/BEDZ v1/BAMZ v2/v3/v4/v5/SKAL/

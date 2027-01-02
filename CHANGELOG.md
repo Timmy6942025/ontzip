@@ -9,7 +9,44 @@ H2g verification, and the post-1.0.0 v1.0.1 update (Wave 10A–10D, Wave 11A–1
 fully verified by the Wave 11+12 H2i pass on `main` `8e58609`, followed by the post-v1.0.1
 Wave 13A/14A/14B changes verified by the Wave 13+14 H2j pass on `main` `b2fbcf1`.
 
-## [Unreleased] — Wave 13+14 H2j final verification (2027-01-01)
+## [Unreleased] — Wave 15A FQZ9 v3 reference-relative fastq-nn (2027-01-02)
+
+### Added
+
+- **FQZ9 v3 reference-relative `fastq-nn`** (`enc --codec fastq-nn --ref <ref.fa> --paf
+  <reads.paf>`, branch `wave15a` on `main` `7395555`): append-only archive version 3 adds
+  FRF1 metadata (reference FASTA SHA-256 + contig table) and the B10 range-coded
+  reference-relative sequence section (`src/ffi/fqz_ref.c` + `fqz_ref_rc.h`, order 12,
+  PAF `cs:Z:` short tags) while keeping the FQZ10 neural quality section/model and FQZ5
+  tokenized headers with a zstd-19 raw-header fallback for heterogeneous headers (hg002).
+  `--paf` requires `--codec fastq-nn` and `--ref`; `--ref --paf` rejects
+  `--random-access`/`--chunk-bases`; decode/verify/info --deep/index/get-record/get-read/
+  get-range require `--ref` (contig table + full-file SHA-256 verified; `<ref>.fai`
+  auto-used if present). C ABI `ontzip_decode_file`/`verify_file`/`info_json`/
+  `decode_buffer` accept `ref_path` for v3; `encode_file`/`encode_buffer` cannot emit v3
+  (no PAF parameter). `platform/registry.blood` codec 12 format_version 3 + `MagicDef`
+  `FQZ9` v3 (sequential); `info` reports `ver=3 access=sequential`.
+- **Measured (GRCh38 no-alt `.fna` 3,144,230,986 B sha256 `9cce8b92…`, 195 contigs;
+  minimap2 2.31-r1302 `-x map-ont -t 4 -c --cs=short --secondary=no`; 4T):** gm24631
+  **54,253,769 B** (7 blocks, 3.5285 b/base, -29.01% vs FQZ10 76,418,655 B; enc 31.71 s /
+  dec 31.88 s; RSS 644,513,792 / 652,558,336 B; decoded SHA-256 `417e1b94…` = source);
+  hg002 **4,146,680 B** (1 block, 6.1847 b/base; enc 8.49 s / dec 8.56 s; RSS 211,386,368 /
+  181,141,504 B; decoded SHA-256 `03a16671…` = source). Sequence, quality, and model
+  sections are byte-identical to B10's `gm24631.b10` / `hg002.b10`; gm uses FQZ5 headers
+  (flags=0) and hg002 the zstd-19 fallback (flags=1).
+- **Compatibility:** old binary `846289b7…` rejects v3 cleanly (`CodecError.BadVersion {
+  version: 3 }`, no output file; `verify` `fastq-nn: bad_version`; `info --deep`
+  `payloads_verified=false`); no-`--ref` FQZ10 output is byte-identical to the previous
+  build (gm 76,418,655 B `829aac1a…`).
+- **Tests/gates:** `tests/fastq_ref_nn_tests.blood` adds 3 tests; `blood check` ok,
+  `blood lint` 0 findings (1 pre-existing advice), `blood test --timeout 120` **320/320**
+  with the pod5 corpus present (317/320 without gitignored corpora), `selftest` 34/34,
+  legacy conformance **50/50** (refreshed for `e0f74baa…`), Python 46 tests OK, `make
+  lib-test` 13/13, `make linux` ok (`build/ontzip-linux` 12,131,440 B `56c91cdd…`);
+  build `e0f74baa79b3c9eacaea777b64021c7f781967166b0b8dd2fcb9ea232e6683ad` (11,765,667 B).
+  Full conformance matrix/red-team not re-run for Wave 15A.
+
+## Wave 13+14 H2j final verification (2027-01-01)
 
 Documentation/results-only verification pass on `main` `b2fbcf1` (no product-code changes,
 tags or GitHub releases; `docs/RELEASE_NOTES_v1.0.1.md` not edited; v1.0.1 is released at tag

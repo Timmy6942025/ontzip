@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "updated_at": "2027-01-01T12:13:12Z",
+  "updated_at": "2027-01-02T00:01:29Z",
   "project": ".",
   "manifest": "tests/fixtures/legacy/manifest.json",
   "build": {
     "path": "build/ontzip",
-    "sha256": "846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6",
-    "size": 11699123
+    "sha256": "e0f74baa79b3c9eacaea777b64021c7f781967166b0b8dd2fcb9ea232e6683ad",
+    "size": 11765667
   },
   "summary": {
     "total": 50,

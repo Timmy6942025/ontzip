@@ -392,6 +392,14 @@ priv fn decode_buffer_impl(in_data: [u8], threads: u32, ref_path: Option<std.ffi
             return make_buf_err(2, "codec '${ontzip.codec.codec_name(c)}' requires ontzip_decode_file")
         }
     }
+    if in_data.len() >= 6 && in_data[0] == 'O' && in_data[1] == 'N' && in_data[2] == 'T' && in_data[3] == 'Z' && in_data[5] == ontzip.codec.CODEC_FASTQ_NN {
+        let out = try {
+            ontzip.io.decode_container_parallel_nn_ref(in_data, th, ref)?
+        } catch {
+            e => return make_buf_err(1, "codec error: $e"),
+        }
+        return make_buf_ok(out.view_of())
+    }
     if ref != "" {
         let r = try {
             ontzip.fastq.refref.load_fasta(ref)?

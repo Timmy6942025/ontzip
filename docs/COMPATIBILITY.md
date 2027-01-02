@@ -206,6 +206,7 @@ covered by its codec test suite).
 | FASTQ_NN (12) | `FQZ6` | 1 | `f6dad5d` 2026-12-28 | **legacy decode-only** | current | `fqz6` | 87-feature R3MQ archive; embedded model; STORE chunks |
 | FASTQ_NN (12) | `FQZ9` | 1 | `6823e28` 2026-12-28 | current | current | `fqz9` | 160-feature dim2n archive; embedded zstd model; STORE chunks; default writer |
 | FASTQ_NN (12) | `FQZ9` | 2 | `954ced0` 2026-12-28 | current | current | `fqz9_v2` | chunked archive (`--random-access`/`--chunk-bases`/`--index`); record/range access; opt-in writer |
+| FASTQ_NN (12) | `FQZ9` | 3 | Wave 15A 2027-01-02 | current | current | `fqz9_ref` | reference-relative archive (`--ref`/`--paf`; FRF1 reference SHA-256 + contig table; B10 sequence coder); decode requires `--ref`; sequential-only; opt-in writer |
 | POD5 (4; container 1) | `P5MD` | 1 | `387ca2e` 2026-12-27 | current | current | `pod5_scm2`, `pod5_scm3`, `pod5_fb` | metadata block; native file header uses container codec 1 |
 | POD5 (4; container 1) | `P5SG` | 1 | `387ca2e` 2026-12-27 | current | current | `pod5_scm2`, `pod5_scm3` | signal block (SCM2/SCM3) |
 | POD5 (4; container 1) | `P5FB` | 1 | `387ca2e` 2026-12-27 | current | current | `pod5_fb` | fallback blob block |
@@ -241,11 +242,18 @@ covered by its codec test suite).
 ### Notes on specific formats
 
 - **FQZ6/FQZ9 (codec 12)** are whole-file archives wrapped as `CODEC_STORE` chunks of the ONTZ
-  container (mapping A). The archive magic is `FQZ6` (version 1) or `FQZ9` (version 1 or 2).
+  container (mapping A). The archive magic is `FQZ6` (version 1) or `FQZ9` (version 1, 2, or 3).
   All embed their model; decode needs no external model file. FQZ6 is decode-only; the old
   external FQZ6 model files (`models/gm_h320c.bin`, `models/zymo_h320.bin`,
   `models/16s_h320.bin`) were removed in Wave 2G3 and are not needed to decode FQZ6 archives.
-  FQZ9 v1 is the default current writer; FQZ9 v2 is the opt-in chunked/random-access writer.
+  FQZ9 v1 is the default current writer; FQZ9 v2 is the opt-in chunked/random-access writer;
+  FQZ9 v3 is the opt-in reference-relative writer (`--ref <ref.fa> --paf <reads.paf>`; B10
+  sequence coder + FRF1 reference SHA-256/contig metadata). v3 decode/verify/info --deep/
+  index/get-* require the same reference FASTA (`--ref`, `.fai` auto-used if present) and
+  v3 is sequential-only. Old readers reject v3 cleanly (`CodecError.BadVersion { version: 3 }`,
+  `verify` `fastq-nn: bad_version`); v1/v2 archives and all no-`--ref` encoder outputs are
+  unchanged (gm FQZ10 `76,418,655 B` sha256 `829aac1a…` identical between `846289b7…` and
+  the Wave 15A build `e0f74baa…`).
   The quality section stores its stream count T as a byte in the header (Wave 14A decoder accepts
   T=1..255; old readers accept T=1..16 only and reject T>16 cleanly with `CodecError.Invalid`).
   T<=16 uses the canonical contiguous read split and is byte-identical to pre-Wave-14A archives;
@@ -644,3 +652,36 @@ for record-aligned blocks are unchanged.
   decoded streams match the raw BAM SHA-256 (`a1258890…` / `656f95f8…` / `cdb6ed56…`);
   multi-block default containers pass `verify`, `index build`, `get-block`, `get-record`,
   `get-region`, and `bam2sam` checks (raw slice 7,238,564 B SHA-256 `8cbf89a4…` (173 records, header 931 B); default no-flag encode -> 1,599,247 B `8fb8629d…`, header block_size 6,291,456, 2 blocks; `dec` byte-exact (True); `verify` rc=0 blocks 2 ok 2 failed 0; `bam2sam` byte-identical to `samtools view -h --no-PG` (`7ede26dc…`); index 173 records / 2 blocks; `get-block` concat 7,238,564 B match=True; `get-record` 4/4 byte-exact match=True; `get-region` chr20:17350000-17358000 -> 6,698,010 B (6,698,010 expected), byte-exact overlap selection match=True.).
+
+
+## Wave 15A (FQZ9 v3 reference-relative fastq-nn)
+
+- **New payload version:** `FQZ9` v3 (codec 12, append-only; v1/v2 unchanged) is emitted only
+  by `enc --codec fastq-nn --ref <ref.fa> --paf <reads.paf>` (minimap2 ONT PAF with `cs:Z:`
+  short tags, `-x map-ont -c --cs=short --secondary=no`). v3 stores the reference FASTA
+  SHA-256 and contig table (FRF1) and uses the B10 range-coded reference-relative sequence
+  section plus the FQZ10 quality section/model; decode requires the reference FASTA and
+  verifies the contig table then full-file SHA-256. Sequential-only (`--random-access`/
+  `--chunk-bases` rejected with `--ref`); `--index` builds a full-decode `.oidx`.
+- **Compatibility:** old binaries `846289b7…` reject v3 cleanly (`CodecError.BadVersion {
+  version: 3 }`, no output file; `verify` reports `fastq-nn: bad_version`; `info --deep`
+  reports `payloads_verified=false` with 0 records/bases). Old binaries reject `--ref` with
+  fastq-nn and do not know `--paf`. No-`--ref` FQZ10 containers are byte-identical to the
+  previous build (gm `76,418,655 B` sha256 `829aac1a…`). `dec`, `verify`, `info --deep`,
+  `index build`, `get-record`, `get-read`, and `get-range` on v3 without `--ref` fail cleanly
+  (`invalid: fastq-nn reference required` or a non-zero exit with no output file).
+- **Measured (GRCh38 no-alt `.fna` 3,144,230,986 B sha256 `9cce8b92…`, 195 contigs):**
+  gm24631 **54,253,769 B** (7 blocks, 3.5285 b/base, -29.01% vs FQZ10 `76,418,655 B`,
+  decoded SHA-256 `417e1b94…` = source; encode 31.71 s / decode 31.88 s at 4T, RSS
+  644,513,792 / 652,558,336 B); hg002 **4,146,680 B** (1 block, 6.1847 b/base, decoded
+  SHA-256 `03a16671…` = source; encode 8.49 s / decode 8.56 s, RSS 211,386,368 /
+  181,141,504 B). Sequence, quality, and model sections are byte-identical to B10's
+  `gm24631.b10` / `hg002.b10`; FQZ5 header mode (gm, flags=0) and zstd-19 raw-header fallback
+  (hg002, flags=1) are both exercised.
+- **Tests:** `tests/fastq_ref_nn_tests.blood` (3 tests: round-trip both header modes + `.fai`
+  decode; error/corruption paths; CLI/API/info/verify/index/get-record/get-range + option
+  validation). Gates on the Wave 15A build `e0f74baa…`: `blood check` ok, `blood lint` 0
+  findings (1 pre-existing advice), `blood test --timeout 120` **320/320** with the pod5
+  corpus present (317/320 without gitignored corpora), `selftest` 34/34, legacy conformance
+  **50/50** (refreshed for `e0f74baa…`), Python 46 tests OK, `make lib-test` 13/13,
+  `make linux` ok. Full conformance matrix/red-team not re-run for Wave 15A.

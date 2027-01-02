@@ -70,6 +70,14 @@ pub fn load_refs(codec: u8, path: str) -> Refs needs { std.sys.Fs } fails { std.
             has_bam_ref: false,
             has_fastq_ref: true,
         }
+    } else if codec == ontzip.codec.CODEC_FASTQ_NN {
+        Refs {
+            path: path.clone(),
+            bam_ref: ontzip.bam.ref.empty(),
+            fastq_ref: ontzip.fastq.refref.empty_reference(),
+            has_bam_ref: false,
+            has_fastq_ref: false,
+        }
     } else {
         empty_refs()
     }
@@ -1827,7 +1835,7 @@ priv fn nn_build_index(r: Reader, mut dir_stream: std.bytes.Bytes, mut read_ids:
         }
     } else {
         let raw = std.bytes.Bytes.with_capacity(h.raw_len)
-        ontzip.fastq.nn.decode_into(archive.view_of(), mut raw)?
+        ontzip.fastq.nn.decode_into_ref(archive.view_of(), r.refs.path, 1, mut raw)?
         let dir_off = dir_stream.len()
         let n = parse_fastq_block_v2(raw.view_of(), mut dir_stream)?
         let pos: u64 = 0
@@ -1883,7 +1891,7 @@ priv fn nn_decode_chunk_for_record(r: Reader, chunk_idx: u64, mut out: std.bytes
         }
     } else {
         let archive = r.read_all_raw()?
-        ontzip.fastq.nn.decode_into(archive.view_of(), mut out)?
+        ontzip.fastq.nn.decode_into_ref(archive.view_of(), r.refs.path, 1, mut out)?
     }
 }
 
@@ -1927,7 +1935,7 @@ priv fn nn_read_range(r: Reader, offset: u64, length: u64) -> std.bytes.Bytes ne
     } else {
         let archive = r.read_all_raw()?
         let raw = std.bytes.Bytes.with_capacity(h.raw_len)
-        ontzip.fastq.nn.decode_into(archive.view_of(), mut raw)?
+        ontzip.fastq.nn.decode_into_ref(archive.view_of(), r.refs.path, 1, mut raw)?
         if offset > raw.len() || length > raw.len() - offset {
             fail .Invalid { reason: "range out of bounds" }
         }

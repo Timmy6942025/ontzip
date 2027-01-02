@@ -174,11 +174,11 @@ pub fn codec_defs() -> Vec<CodecDef> {
         name: "fastq-nn",
         container: "ontz-v1",
         payload_magics: ["FQZ9", "FQZ6"],
-        format_version: 2,
+        format_version: 3,
         min_reader: 1,
         status: "stable",
         random_access: "record",
-        description: "neural-quality FASTQ codec (FQZ9 archive: 160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded zstd-compressed int8 model); v2 chunked archives support record/range access, v1 archives decode sequentially; FQZ6 legacy decode-only",
+        description: "neural-quality FASTQ codec (FQZ9 archive: 160 features, dim2n embeddings, 6-bit embeddings, 64-bit range coder, embedded LZMA/zstd int8 model); v3 adds an opt-in reference-relative sequence section (--ref/--paf; B10 range coder, decode requires reference FASTA); v2 chunked archives support record/range access, v1/v3 sequential; FQZ6 legacy decode-only",
     })
     v.push(CodecDef {
         id: ontzip.codec.CODEC_SIGNAL_SF,
@@ -252,6 +252,7 @@ pub fn magic_defs() -> Vec<MagicDef> {
     v.push(MagicDef { magic: "BEDZ", codec_id: 10, codec: "bed", version: 1, status: "legacy-decode", random_access: "block", notes: "columnar BED interval codec v1 (decode-only)" })
     v.push(MagicDef { magic: "CRAM", codec_id: 11, codec: "cram", version: 3, status: "experimental", random_access: "sequential", notes: "CRAM v3.1 stream; blocks store raw CRAM chunks; sequential decode" })
     v.push(MagicDef { magic: "FQZ9", codec_id: 12, codec: "fastq-nn", version: 2, status: "stable", random_access: "record", notes: "neural-quality FASTQ archive (FQZ9: 160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archive for record/range access, v1 sequential" })
+    v.push(MagicDef { magic: "FQZ9", codec_id: 12, codec: "fastq-nn", version: 3, status: "stable", random_access: "sequential", notes: "reference-relative FASTQ archive (FQZ9 v3, --ref/--paf): B10 range-coded reference-relative sequence section + FQZ10 neural quality coder; stores reference SHA-256 + contig table (FRF1); decode requires the reference FASTA (or its .fai); FQZ5 tokenized headers with zstd-19 fallback" })
     v.push(MagicDef { magic: "FQZ9", codec_id: 12, codec: "fastq-nn", version: 1, status: "stable", random_access: "sequential", notes: "neural-quality FASTQ archive (FQZ9 v1: 160 features, dim2n/6-bit embeddings, 64-bit range coder); embedded zstd-compressed int8 model; whole-file; default writer" })
     v.push(MagicDef { magic: "FQZ6", codec_id: 12, codec: "fastq-nn", version: 1, status: "legacy-decode", random_access: "sequential", notes: "neural-quality FASTQ archive (FQZ6: 87 features, R3MQ model); embedded zstd-compressed int8 model; whole-file; decode-only" })
     v.push(MagicDef { magic: "SF01", codec_id: 13, codec: "signal-sf", version: 2, status: "experimental", random_access: "sequential", notes: "SF neural signal ONTR block v2 (36-byte header + adapter fields; model + header in block 0)" })

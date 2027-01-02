@@ -1,0 +1,482 @@
+namespace ontzip.fastq_ref_nn_tests
+
+// FQZ9 v3 reference-relative fastq-nn tests: B10 sequence coder round-trip
+// through C FFI and ONTZ containers, FQZ5 tokenized headers and zstd-19
+// fallback headers, reference SHA-256 / contig-table verification, .fai
+// loading, error and corruption paths, and CLI/API/info/verify/index flows.
+
+@overflow(wrap)
+priv fn lcg_next(s: u64) -> u64 {
+    s * 6364136223846793005 + 1442695040888963407
+}
+
+priv fn gen_seq(len: u64, seed: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(len)
+    let bases = b"ACGT"
+    let s = seed
+    for _ in 0..len {
+        s = lcg_next(s)
+        out.push_byte(bases[((s >> 33) & 3)])
+    }
+    out
+}
+
+priv fn revcomp(seq: [u8]) -> std.bytes.Bytes {
+    let n = seq.len()
+    let out = std.bytes.Bytes.with_capacity(n)
+    for i in 0..n {
+        let c = seq[n - 1 - i]
+        let r: u8 = if c == 'A' { 'T' } else if c == 'C' { 'G' } else if c == 'G' { 'C' } else { 'A' }
+        out.push_byte(r)
+    }
+    out
+}
+
+priv fn lower_ascii(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c - 'A' + 'a' } else { c }
+}
+
+priv fn push_wrapped(mut b: std.bytes.Bytes, seq: [u8], width: u64) {
+    let n = seq.len()
+    let i: u64 = 0
+    while i < n {
+        let end = std.num.min(i + width, n)
+        b.push_bytes(seq[i..end])
+        b.push_byte('\n')
+        i = end
+    }
+}
+
+priv fn push_rec(mut fq: std.bytes.Bytes, hdr: str, seq: [u8], seed: u64) {
+    fq.push_byte('@')
+    fq.push_str(hdr)
+    fq.push_byte('\n')
+    fq.push_bytes(seq)
+    fq.push_str("\n+\n")
+    let s = seed
+    for _ in 0..seq.len() {
+        s = lcg_next(s)
+        let q: u64 = 35 + ((s >> 40) % 40)
+        fq.push_byte(q.to_u8())
+    }
+    fq.push_byte('\n')
+}
+
+priv fn push_paf(mut paf: std.bytes.Bytes, qname: str, qlen: u64, qs: u64, qe: u64, strand: str, tname: str, tlen: u64, ts: u64, te: u64, cs: str, tp: str) {
+    paf.push_str("${qname}\t${qlen}\t${qs}\t${qe}\t${strand}\t${tname}\t${tlen}\t${ts}\t${te}\t${qe - qs}\t${te - ts}\t60\tcs:Z:${cs}\ttp:A:${tp}\n")
+}
+
+priv fn make_hdr(name: str, idx: u64, uuid_mode: bool) -> str {
+    if uuid_mode {
+        "${name} runid=ead1d58e0a7e595450e7473c2050bae604c8b722 sampleid=no_sample read=${idx} ch=1 start_time=2021-07-28T18:21:20Z"
+    } else {
+        "${name} model_version_id=abc runid=ead1d58e0a7e595450e7473c2050bae604c8b722 read=${idx} ch=1"
+    }
+}
+
+struct RefFixture {
+    ref: std.bytes.Bytes
+    fq: std.bytes.Bytes
+    paf: std.bytes.Bytes
+    n: u64
+    total_bases: u64
+}
+
+priv fn build_fixture(uuid_mode: bool) -> RefFixture {
+    let seqA = gen_seq(600, 1001)
+    let seqB = gen_seq(150, 2002)
+    let ref = std.bytes.Bytes.with_capacity(800)
+    ref.push_str(">chrA\n")
+    push_wrapped(mut ref, seqA.view_of(), 70)
+    ref.push_str(">chrB\n")
+    push_wrapped(mut ref, seqB.view_of(), 70)
+    let names = if uuid_mode {
+        [
+            "1f1fbda5-083f-448a-bb26-8cb2b54cf5c7",
+            "2a2a2b3c-1234-4abc-9def-0123456789ab",
+            "3b3b3c4d-2345-4bcd-8efa-123456789abc",
+            "4c4c4d5e-3456-4cde-9fab-23456789abcd",
+            "5d5d5e6f-4567-4def-8abc-3456789abcde",
+            "6e6e6f70-5678-4ef0-9bcd-456789abcdef",
+        ]
+    } else {
+        ["r1", "r2", "r3", "r4", "r5", "r6"]
+    }
+    let fq = std.bytes.Bytes.with_capacity(4096)
+    let paf = std.bytes.Bytes.with_capacity(2048)
+    let total: u64 = 0
+
+    let r1 = std.bytes.Bytes.with_capacity(60)
+    r1.push_bytes(seqA.view_of()[20..80])
+    push_rec(mut fq, make_hdr(names[0], 1, uuid_mode), r1.view_of(), 11)
+    total += 60
+    push_paf(mut paf, names[0], 60, 0, 60, "+", "chrA", 600, 20, 80, ":60", "P")
+
+    let r2 = revcomp(seqB.view_of()[30..90])
+    push_rec(mut fq, make_hdr(names[1], 2, uuid_mode), r2.view_of(), 22)
+    total += 60
+    push_paf(mut paf, names[1], 60, 0, 60, "-", "chrB", 150, 30, 90, ":60", "P")
+
+    let ta = seqA.view_of()[100..140]
+    let qb3: u8 = if ta[10] == 'A' { 'C' } else { 'A' }
+    let r3 = std.bytes.Bytes.with_capacity(64)
+    r3.push_bytes(b"ACGTACGTAC")
+    r3.push_bytes(ta[0..10])
+    r3.push_byte(qb3)
+    r3.push_bytes(ta[11..20])
+    r3.push_bytes(b"GG")
+    r3.push_bytes(ta[20..30])
+    r3.push_bytes(ta[33..40])
+    r3.push_bytes(b"TGCAT")
+    let cs3 = std.bytes.Bytes.with_capacity(64)
+    cs3.push_str(":10*")
+    cs3.push_byte(lower_ascii(ta[10]))
+    cs3.push_byte(lower_ascii(qb3))
+    cs3.push_str(":9+gg:10-")
+    for k in 30..33 { cs3.push_byte(lower_ascii(ta[k])) }
+    cs3.push_str(":7")
+    let cs3s = std.bytes.to_str(cs3.view_of()) ?? ""
+    push_rec(mut fq, make_hdr(names[2], 3, uuid_mode), r3.view_of(), 33)
+    total += r3.len()
+    push_paf(mut paf, names[2], r3.len(), 10, 49, "+", "chrA", 600, 100, 140, cs3s, "P")
+
+    let r4 = std.bytes.Bytes.with_capacity(60)
+    r4.push_bytes(seqA.view_of()[0..40])
+    r4.push_bytes(seqA.view_of()[500..520])
+    push_rec(mut fq, make_hdr(names[3], 4, uuid_mode), r4.view_of(), 44)
+    total += 60
+    push_paf(mut paf, names[3], 60, 0, 40, "+", "chrA", 600, 0, 40, ":40", "P")
+    push_paf(mut paf, names[3], 60, 40, 60, "+", "chrA", 600, 500, 520, ":20", "P")
+    push_paf(mut paf, names[3], 60, 0, 60, "-", "chrB", 150, 0, 60, ":60", "S")
+
+    let r5 = gen_seq(30, 555)
+    push_rec(mut fq, make_hdr(names[4], 5, uuid_mode), r5.view_of(), 55)
+    total += 30
+
+    let tb = seqB.view_of()[10..60]
+    let qb6: u8 = if tb[20] == 'A' { 'C' } else { 'A' }
+    let aq = std.bytes.Bytes.with_capacity(50)
+    aq.push_bytes(tb[0..20])
+    aq.push_byte(qb6)
+    aq.push_bytes(tb[21..50])
+    let al = revcomp(aq.view_of())
+    let r6 = std.bytes.Bytes.with_capacity(64)
+    r6.push_bytes(b"TTGCA")
+    r6.push_bytes(al.view_of())
+    r6.push_bytes(b"GGTT")
+    let cs6 = std.bytes.Bytes.with_capacity(32)
+    cs6.push_str(":20*")
+    cs6.push_byte(lower_ascii(tb[20]))
+    cs6.push_byte(lower_ascii(qb6))
+    cs6.push_str(":29")
+    let cs6s = std.bytes.to_str(cs6.view_of()) ?? ""
+    push_rec(mut fq, make_hdr(names[5], 6, uuid_mode), r6.view_of(), 66)
+    total += r6.len()
+    push_paf(mut paf, names[5], r6.len(), 5, 55, "-", "chrB", 150, 10, 60, cs6s, "P")
+
+    RefFixture { ref: ref, fq: fq, paf: paf, n: 6, total_bases: total }
+}
+
+priv fn codec_err_tag(e: ontzip.codec.CodecError) -> str {
+    match e {
+        ontzip.codec.CodecError.Unsupported { .. } => "unsupported",
+        ontzip.codec.CodecError.Invalid { reason } => "invalid: $reason",
+        ontzip.codec.CodecError.Truncated => "truncated",
+        ontzip.codec.CodecError.TooLarge => "too_large",
+        ontzip.codec.CodecError.ChecksumMismatch => "checksum_mismatch",
+        ontzip.codec.CodecError.BadMagic => "bad_magic",
+        ontzip.codec.CodecError.BadVersion { .. } => "bad_version",
+        ontzip.codec.CodecError.BadHeader { .. } => "bad_header",
+    }
+}
+
+priv fn write_file(path: str, data: [u8]) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.write_atomic(path, data)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn read_file(path: str) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let v = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return std.bytes.Bytes.new() }
+    std.bytes.Bytes.from_vec(move v)
+}
+
+priv fn decode_err_tag(archive: [u8], ref_path: str) -> str needs { ontzip.bam.zstd.ZstdC } {
+    try {
+        let out = std.bytes.Bytes.with_capacity(1024)
+        ontzip.fastq.nn.decode_into_ref(archive, ref_path, 1, mut out)?
+        ""
+    } catch {
+        e => codec_err_tag(e),
+    }
+}
+
+priv fn encode_err_tag(fq: [u8], ref_path: str, paf_path: str) -> str needs { ontzip.bam.zstd.ZstdC } {
+    try {
+        let model = ontzip.fastq.nn.default_model()
+        let archive = std.bytes.Bytes.new()
+        ontzip.fastq.nn.encode_into_ref(fq, model.view_of(), 1, ref_path, paf_path, mut archive)?
+        ""
+    } catch {
+        e => codec_err_tag(e),
+    }
+}
+
+priv fn first_newline(data: [u8]) -> u64 {
+    let n = data.len()
+    let i: u64 = 0
+    while i < n {
+        if data[i] == '\n' { return i }
+        i += 1
+    }
+    n
+}
+
+priv fn fastq_record(raw: [u8], ordinal: u64) -> std.bytes.Bytes {
+    let n = raw.len()
+    let pos: u64 = 0
+    let idx: u64 = 0
+    while pos < n {
+        let l1 = ontzip.platform.index.next_line_end(raw, pos)
+        let l2 = ontzip.platform.index.next_line_end(raw, l1)
+        let l3 = ontzip.platform.index.next_line_end(raw, l2)
+        let l4 = ontzip.platform.index.next_line_end(raw, l3)
+        if idx == ordinal {
+            let out = std.bytes.Bytes.with_capacity(l4 - pos)
+            out.push_bytes(raw[pos..l4])
+            return out
+        }
+        pos = l4
+        idx += 1
+    }
+    std.bytes.Bytes.new()
+}
+
+test "fastq-nn reference round-trip and header modes" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+        let td = std.test.TempDir.with_prefix("ontzip-fastq-ref") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let model = ontzip.fastq.nn.default_model()
+        assert model.len() > 100_000
+        for mode in 0..2 {
+            let uuid_mode = mode == 0
+            let fx = build_fixture(uuid_mode)
+            let ref_path = std.path.join(td.path(), "ref.fa")
+            let fq_path = std.path.join(td.path(), "reads_${mode}.fastq")
+            let paf_path = std.path.join(td.path(), "reads_${mode}.paf")
+            assert write_file(ref_path, fx.ref.view_of())
+            assert write_file(fq_path, fx.fq.view_of())
+            assert write_file(paf_path, fx.paf.view_of())
+            let archive = std.bytes.Bytes.new()
+            ontzip.fastq.nn.encode_into_ref(fx.fq.view_of(), model.view_of(), 2, ref_path, paf_path, mut archive)?
+            let h = ontzip.fastq.nn.parse_header(archive.view_of())?
+            assert h.version == ontzip.fastq.nn.NN_VERSION_V3
+            assert h.ok_order == ontzip.fastq.nn.NN_REF_OK_ORDER
+            assert h.n_reads == 6
+            assert h.total_bases == fx.total_bases
+            assert h.flags == (if uuid_mode { ontzip.fastq.nn.NN_V3_HDR_FQZ5 } else { ontzip.fastq.nn.NN_V3_HDR_ZSTD })
+            let meta = ontzip.fastq.nn.parse_ref_meta(archive.view_of())?
+            assert meta.sha_hex.len() == 64
+            assert meta.contigs.len() == 2
+            assert meta.contigs[0].name == "chrA" && meta.contigs[0].len == 600
+            assert meta.contigs[1].name == "chrB" && meta.contigs[1].len == 150
+            let out = std.bytes.Bytes.with_capacity(fx.fq.len())
+            ontzip.fastq.nn.decode_into_ref(archive.view_of(), ref_path, 2, mut out)?
+            assert out.len() == fx.fq.len() && std.bytes.eq(out, fx.fq)
+            let cont = ontzip.fastq.nn.build_container(archive.view_of(), 1024)?
+            let dec = ontzip.fastq.nn.decode_container_ref(cont.view_of(), ref_path, 2)?
+            assert dec.len() == fx.fq.len() && std.bytes.eq(dec, fx.fq)
+            let dopts = ontzip.platform.api.DecodeOptions.default()
+            dopts.ref = ref_path.clone()
+            dopts.threads = 2
+            let api_dec = ontzip.platform.api.decode_bytes(cont.view_of(), dopts)?
+            assert api_dec.len() == fx.fq.len() && std.bytes.eq(api_dec, fx.fq)
+        }
+        let fx = build_fixture(true)
+        let ref_path = std.path.join(td.path(), "ref.fa")
+        let paf_path = std.path.join(td.path(), "reads_0.paf")
+        let fai_ref = std.path.join(td.path(), "ref_fai.fa")
+        let fai_path = std.path.join(td.path(), "ref_fai.fa.fai")
+        assert write_file(fai_ref, fx.ref.view_of())
+        let fai_b = std.bytes.of_str("chrA\t600\t6\t70\t71\nchrB\t150\t621\t70\t71\n")
+        assert write_file(fai_path, fai_b.view_of())
+        let archive = std.bytes.Bytes.new()
+        ontzip.fastq.nn.encode_into_ref(fx.fq.view_of(), model.view_of(), 2, fai_ref, paf_path, mut archive)?
+        let out1 = std.bytes.Bytes.with_capacity(fx.fq.len())
+        ontzip.fastq.nn.decode_into_ref(archive.view_of(), ref_path, 2, mut out1)?
+        assert out1.len() == fx.fq.len() && std.bytes.eq(out1, fx.fq)
+        let archive2 = std.bytes.Bytes.new()
+        ontzip.fastq.nn.encode_into_ref(fx.fq.view_of(), model.view_of(), 2, ref_path, paf_path, mut archive2)?
+        let out2 = std.bytes.Bytes.with_capacity(fx.fq.len())
+        ontzip.fastq.nn.decode_into_ref(archive2.view_of(), fai_ref, 2, mut out2)?
+        assert out2.len() == fx.fq.len() && std.bytes.eq(out2, fx.fq)
+        assert std.bytes.eq(archive, archive2)
+    }
+}
+
+test "fastq-nn reference errors and corruption" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+        let td = std.test.TempDir.with_prefix("ontzip-fastq-ref-err") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let model = ontzip.fastq.nn.default_model()
+        let fx = build_fixture(true)
+        let ref_path = std.path.join(td.path(), "ref.fa")
+        let fq_path = std.path.join(td.path(), "reads.fastq")
+        let paf_path = std.path.join(td.path(), "reads.paf")
+        assert write_file(ref_path, fx.ref.view_of())
+        assert write_file(fq_path, fx.fq.view_of())
+        assert write_file(paf_path, fx.paf.view_of())
+        let archive = std.bytes.Bytes.new()
+        ontzip.fastq.nn.encode_into_ref(fx.fq.view_of(), model.view_of(), 1, ref_path, paf_path, mut archive)?
+        assert decode_err_tag(archive.view_of(), "") == "invalid: fastq-nn reference required"
+        let missing_ref = std.path.join(td.path(), "missing.fa")
+        assert decode_err_tag(archive.view_of(), missing_ref) == "invalid: fastq-nn reference open"
+        let wrong = fx.ref.clone()
+        let pos = 6 + 100
+        let oldc = wrong.byte(pos)
+        wrong.set(pos, if oldc == 'A' { 'C' } else { 'A' })
+        let wrong_path = std.path.join(td.path(), "wrong.fa")
+        assert write_file(wrong_path, wrong.view_of())
+        assert decode_err_tag(archive.view_of(), wrong_path) == "invalid: fastq-nn reference SHA-256 mismatch"
+        let other = fx.ref.clone()
+        other.set(4, 'X')
+        let other_path = std.path.join(td.path(), "other.fa")
+        assert write_file(other_path, other.view_of())
+        assert decode_err_tag(archive.view_of(), other_path) == "invalid: fastq-nn reference contig table mismatch"
+
+        let h = ontzip.fastq.nn.parse_header(archive.view_of())?
+        let seq_at = h.meta_off + h.meta_len + h.hdr_len
+        let bad_seq = archive.clone()
+        bad_seq.set(seq_at + 3, bad_seq.byte(seq_at + 3) ^ 0xFF)
+        assert decode_err_tag(bad_seq.view_of(), ref_path) != ""
+        let bad_meta = archive.clone()
+        bad_meta.set(h.meta_off, 'X')
+        assert decode_err_tag(bad_meta.view_of(), ref_path) == "invalid: fastq-nn reference metadata"
+        let trunc = archive.view_of()[0..archive.len() - 5]
+        assert decode_err_tag(trunc, ref_path) == "truncated"
+        let cont = ontzip.fastq.nn.build_container(archive.view_of(), 1024)?
+        let bad_cont = cont.clone()
+        bad_cont.set(16 + 40 + 10, bad_cont.byte(16 + 40 + 10) ^ 0xFF)
+        let cont_ok = try {
+            let _ = ontzip.fastq.nn.decode_container_ref(bad_cont.view_of(), ref_path, 1)?
+            false
+        } catch {
+            e => codec_err_tag(e) == "checksum_mismatch",
+        }
+        assert cont_ok
+
+        let nl = first_newline(fx.fq.view_of())
+        let bad_base = fx.fq.clone()
+        bad_base.set(nl + 1, 'N')
+        assert encode_err_tag(bad_base.view_of(), ref_path, paf_path) == "invalid: fastq-nn reference non-ACGT base"
+        let lower = fx.fq.clone()
+        lower.set(nl + 1, 'a')
+        assert encode_err_tag(lower.view_of(), ref_path, paf_path) == "invalid: fastq-nn reference non-ACGT base"
+        let bad_paf_path = std.path.join(td.path(), "bad.paf")
+        let bad_paf = std.bytes.of_str("1f1fbda5-083f-448a-bb26-8cb2b54cf5c7\t60\t0\t60\t+\tchrA\t600\t20\t80\t60\t60\t60\ttp:A:P\n")
+        assert write_file(bad_paf_path, bad_paf.view_of())
+        assert encode_err_tag(fx.fq.view_of(), ref_path, bad_paf_path) == "invalid: fastq-nn reference alignment PAF"
+        let missing_paf = std.path.join(td.path(), "missing.paf")
+        assert encode_err_tag(fx.fq.view_of(), ref_path, missing_paf) == "invalid: fastq-nn reference open"
+    }
+}
+
+test "fastq-nn reference CLI and platform flow" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let td = std.test.TempDir.with_prefix("ontzip-fastq-ref-cli") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let fx = build_fixture(true)
+        let ref_path = std.path.join(td.path(), "ref.fa")
+        let in_path = std.path.join(td.path(), "reads.fastq")
+        let paf_path = std.path.join(td.path(), "reads.paf")
+        let out_path = std.path.join(td.path(), "reads.ontz")
+        assert write_file(ref_path, fx.ref.view_of())
+        assert write_file(in_path, fx.fq.view_of())
+        assert write_file(paf_path, fx.paf.view_of())
+        assert ontzip.io.run(["enc", "--codec", "fastq-nn", "--ref", ref_path.clone(), "--paf", paf_path.clone(), "--threads", "2", in_path.clone(), out_path.clone()]) == 0
+        let dec_path = std.path.join(td.path(), "dec.fastq")
+        assert ontzip.io.run(["dec", "--ref", ref_path.clone(), "--threads", "2", out_path.clone(), dec_path.clone()]) == 0
+        let dec = read_file(dec_path)
+        assert dec.len() == fx.fq.len() && std.bytes.eq(dec, fx.fq)
+        let noref_path = std.path.join(td.path(), "noref.fastq")
+        assert ontzip.io.run(["dec", out_path.clone(), noref_path.clone()]) != 0
+        assert !(std.sys.Fs.exists(noref_path) ?? false)
+        assert ontzip.io.run(["verify", "--ref", ref_path.clone(), out_path.clone()]) == 0
+        assert ontzip.io.run(["verify", out_path.clone()]) != 0
+        let doc = ontzip.platform.info.info_file(out_path, true, ref_path, "")?
+        assert doc.format.payload_magic == "FQZ9"
+        assert doc.format.records == .Some(6u64)
+        assert doc.format.bases == .Some(fx.total_bases)
+        assert doc.blocks[0].payload_version == 3
+        assert doc.blocks[0].random_access == "sequential"
+        let doc2 = ontzip.platform.info.info_file(out_path, true, "", "")?
+        assert doc2.format.records == .Some(0u64)
+        let idx_path = std.path.join(td.path(), "reads.oidx")
+        assert ontzip.io.run(["index", "build", out_path.clone(), idx_path.clone(), "--ref", ref_path.clone()]) == 0
+        let rec_path = std.path.join(td.path(), "rec.fastq")
+        assert ontzip.io.run(["get-record", out_path.clone(), "2", rec_path.clone(), "--index", idx_path.clone(), "--ref", ref_path.clone()]) == 0
+        let rec = read_file(rec_path)
+        let want_rec = fastq_record(fx.fq.view_of(), 2)
+        assert rec.len() == want_rec.len() && std.bytes.eq(rec, want_rec)
+        let rng_path = std.path.join(td.path(), "rng.fastq")
+        assert ontzip.io.run(["get-range", out_path.clone(), "0", "25", rng_path.clone(), "--index", idx_path.clone(), "--ref", ref_path.clone()]) == 0
+        let rng = read_file(rng_path)
+        assert rng.len() == 25 && std.bytes.eq(rng.view_of(), fx.fq.view_of()[0..25])
+        let r = ontzip.platform.index.Reader.open(out_path, ref_path)?
+        defer r.close()
+        let rr = r.read_range(10, 20)?
+        assert rr.len() == 20 && std.bytes.eq(rr.view_of(), fx.fq.view_of()[10..30])
+        let rec_noref = std.path.join(td.path(), "rec_noref.fastq")
+        assert ontzip.io.run(["get-record", out_path.clone(), "2", rec_noref.clone(), "--index", idx_path.clone()]) != 0
+        let idx_noref = std.path.join(td.path(), "noref.oidx")
+        assert ontzip.io.run(["index", "build", out_path.clone(), idx_noref.clone()]) != 0
+        let wrong = fx.ref.clone()
+        let wc = wrong.byte(6 + 100)
+        wrong.set(6 + 100, if wc == 'A' { 'C' } else { 'A' })
+        let wrong_path = std.path.join(td.path(), "wrong.fa")
+        assert write_file(wrong_path, wrong.view_of())
+        let vr = ontzip.platform.api.verify_file(out_path, wrong_path)?
+        assert !vr.ok && vr.first_error.contains("SHA-256")
+
+        let cfg = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--ref", "ref.fa", "--paf", "reads.paf"])?
+        assert cfg.ref == "ref.fa" && cfg.paf == "reads.paf"
+        let bad1 = try {
+            let _ = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--ref", "ref.fa"])?
+            false
+        } catch {
+            ontzip.io.UsageError { .. } => true,
+        }
+        assert bad1
+        let bad2 = try {
+            let _ = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--paf", "reads.paf"])?
+            false
+        } catch {
+            ontzip.io.UsageError { .. } => true,
+        }
+        assert bad2
+        let bad3 = try {
+            let _ = ontzip.io.parse_enc_args(["--codec", "fastq", "--ref", "ref.fa", "--paf", "reads.paf"])?
+            false
+        } catch {
+            ontzip.io.UsageError { .. } => true,
+        }
+        assert bad3
+        let bad4 = try {
+            let _ = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--ref", "ref.fa", "--paf", "reads.paf", "--random-access"])?
+            false
+        } catch {
+            ontzip.io.UsageError { .. } => true,
+        }
+        assert bad4
+        let bad5 = try {
+            let _ = ontzip.io.parse_enc_args(["--codec", "fastq-nn", "--ref", "ref.fa", "--paf", "reads.paf", "--chunk-bases", "4096"])?
+            false
+        } catch {
+            ontzip.io.UsageError { .. } => true,
+        }
+        assert bad5
+    }
+}

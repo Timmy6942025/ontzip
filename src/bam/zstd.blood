@@ -12,6 +12,10 @@ shareable extern service ZstdC {
     fn fqz9_qual_encode_mt_off(raw: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz9_qual_encode_mt_off"
     fn fqz9_qual_decode_mt_off(mut buf: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64) -> i64 = "fqz9_qual_decode_mt_off"
     fn fqz6_legacy_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 = "fqz6_legacy_qual_decode_mt"
+    fn fqz_ref_prepare_ref(ref_path: std.ffi.CStr, fai_path: std.ffi.CStr, mut out: [u8]) -> i64 = "fqz_ref_prepare_ref"
+    fn fqz_ref_enc_seq(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_off: [u64], seq_lens: [u32], n: u64, total_bases: u64, paf_path: std.ffi.CStr, meta: [u8], ok_order: i64, mut out: [u8]) -> i64 = "fqz_ref_enc_seq"
+    fn fqz_ref_dec_seq(sec: [u8], ref_path: std.ffi.CStr, fai_path: std.ffi.CStr, meta: [u8], n: u64, total_bases: u64, ok_order: i64, mut lens: [u64], mut seq_out: [u8]) -> i64 = "fqz_ref_dec_seq"
+    fn fqz_ref_last_need() -> i64 = "fqz_ref_last_need"
     fn fqz10_lzma_compress(src: [u8], mut dst: [u8]) -> i64 = "fqz10_lzma_compress"
     fn fqz10_lzma_decompress(src: [u8], mut dst: [u8]) -> i64 = "fqz10_lzma_decompress"
     fn vcf_lzma_side_compress(src: [u8], mut dst: [u8], dict_size: u32) -> i64 = "vcf_lzma_side_compress"
@@ -95,6 +99,33 @@ pub fn fqz9_qual_encode_mt_off(raw: [u8], seq_off: [u64], qual_off: [u64], lens:
 
 pub fn fqz9_qual_decode_mt_off(mut buf: [u8], seq_off: [u64], qual_off: [u64], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64) -> i64 needs { ZstdC } {
     ZstdC.fqz9_qual_decode_mt_off(mut buf, seq_off, qual_off, lens, chs, n, sec, model, nthreads)
+}
+
+pub fn fqz_ref_prepare_ref(ref_path: str, fai_path: str, mut out: [u8]) -> i64 needs { ZstdC } {
+    provide { std.mem.Arena } {
+        let cr = std.ffi.CStr.from_str(ref_path) catch { std.Malformed { .. } => return -1 }
+        let cf = std.ffi.CStr.from_str(fai_path) catch { std.Malformed { .. } => return -1 }
+        ZstdC.fqz_ref_prepare_ref(cr, cf, mut out)
+    }
+}
+
+pub fn fqz_ref_last_need() -> i64 needs { ZstdC } {
+    ZstdC.fqz_ref_last_need()
+}
+
+pub fn fqz_ref_enc_seq(raw: [u8], hdr_off: [u64], hdr_lens: [u32], seq_off: [u64], seq_lens: [u32], n: u64, total_bases: u64, paf_path: str, meta: [u8], ok_order: i64, mut out: [u8]) -> i64 needs { ZstdC } {
+    provide { std.mem.Arena } {
+        let cp = std.ffi.CStr.from_str(paf_path) catch { std.Malformed { .. } => return -1 }
+        ZstdC.fqz_ref_enc_seq(raw, hdr_off, hdr_lens, seq_off, seq_lens, n, total_bases, cp, meta, ok_order, mut out)
+    }
+}
+
+pub fn fqz_ref_dec_seq(sec: [u8], ref_path: str, fai_path: str, meta: [u8], n: u64, total_bases: u64, ok_order: i64, mut lens: [u64], mut seq_out: [u8]) -> i64 needs { ZstdC } {
+    provide { std.mem.Arena } {
+        let cr = std.ffi.CStr.from_str(ref_path) catch { std.Malformed { .. } => return -1 }
+        let cf = std.ffi.CStr.from_str(fai_path) catch { std.Malformed { .. } => return -1 }
+        ZstdC.fqz_ref_dec_seq(sec, cr, cf, meta, n, total_bases, ok_order, mut lens, mut seq_out)
+    }
 }
 
 pub fn fqz6_legacy_qual_decode_mt(seqs: [u8], lens: [u64], chs: [u32], n: u64, sec: [u8], model: [u8], nthreads: i64, mut out: [u8]) -> i64 needs { ZstdC } {

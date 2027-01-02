@@ -454,7 +454,7 @@ payload versions, status, and random-access class. `./build/ontzip codecs --json
 | 9 | slow5 | B5Z2, B5Z3 | 2 | record | native SLOW5/BLOW5 whole-file codec; format ID `FORMAT_SLOW5 = 11`; blocks are STORE chunks of the inner B5Z2/B5Z3 stream (mapping A); `.oidx` read index enables `get-record`/`get-read` (original record bytes) |
 | 10 | bed | BEDZ | 2 | block | BEDZ v2 current (rich models, derived rules); v1 legacy decode-only; BED3–BED18; format ID `FORMAT_BED = 8` |
 | 11 | cram | CRAM | 3 | sequential | native CRAM v3.1 v2 stream; format ID `FORMAT_CRAM = 9`; blocks store raw CRAM chunks |
-| 12 | fastq-nn | FQZ9, FQZ6 | 2 | record (v2) / sequential (v1, FQZ6) | FQZ9 current neural-quality FASTQ archive (160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archives (`--random-access`/`--chunk-bases`/`--index`) support record/range access, v1 archives decode sequentially; FQZ6 legacy decode-only (87 features, R3MQ); format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
+| 12 | fastq-nn | FQZ9, FQZ6 | 3 | record (v2) / sequential (v1, v3, FQZ6) | FQZ9 current neural-quality FASTQ archive (160 features, dim2n/6-bit embeddings, 64-bit range coder); v2 chunked archives (`--random-access`/`--chunk-bases`/`--index`) support record/range access, v1 archives decode sequentially; v3 (`--ref`/`--paf`) reference-relative B10 sequence section + FRF1 reference SHA-256/contig metadata, decode requires `--ref`, sequential-only; FQZ6 legacy decode-only (87 features, R3MQ); format ID `FORMAT_FASTQ = 2`; blocks are STORE chunks of the archive (mapping A) |
 | 13 | signal-sf | SF01, SFMD, SFEB, P5MD, P5SG, P5FB | 3 | sequential | SF v3 neural signal codec (ONTR SF01 v2; POD5 P5MD v1/v2 + SFMD v3 + SFEB v1 + P5SG v2/v1 + P5FB v1); SF v2 payloads (SF01 v1, SFMD v2) legacy decode-only; model embedded in bitstream; Wave 8E clean errors for record access and `get-block` seq>0 (use FST2 for block random access) |
 
 Codec 13 (`signal-sf`) is whole-file sequential: `verify` decodes the SF stream (ONTR `SF01`
@@ -521,6 +521,7 @@ emits v3, which adds a 32-byte container SHA-256 binding):
 | FASTQ | full (u32 offsets) | `get-record` | — |
 | FQZ9 v2 | full (delta-varint offsets per archive chunk) | `get-record` | `get-read <uuid>` |
 | FQZ9 v1 | full (single-block fallback) | `get-record` (full decode) | `get-read <uuid>` (full decode) |
+| FQZ9 v3 | full (single-block fallback; requires `--ref`) | `get-record` (full decode; `--ref`) | `get-read <uuid>` (full decode; `--ref`) |
 | POD5 | full (u32 offsets, blobs) | `get-record` | `get-read <uuid>` (P5MD skeleton read-id table when `n_reads == n_records`; returned ONTR header carries the requested 16-byte read_id UUID, stored payload UUID is zero) |
 | BAM/BAM2 | full (u32 offsets) default; coarse optional | `get-record` | — |
 | CRAM | counts-only | — | — |
@@ -645,8 +646,8 @@ POD5 deep stats: `records` and `reads` both count P5SG ONTR records,
 requires block raw length >= 32). FAST5/SLOW5 containers report `format.name=fast5`/`slow5`,
 `payload_magic=F5Z2/F5Z3`/`B5Z2/B5Z3`, `container_codec_id=8/9`, `access=record`, and
 omit record counts (`records` is None); `raw_bytes`/`payload_bytes` count the inner stream
-chunks. FQZ9 blocks report `access=record` (v2 chunked archives; v1 archives decode
-sequentially). Auto-detects `<path>.oidx` unless `--index` is given.
+chunks. FQZ9 blocks report `access=record` (v2 chunked archives) and `access=sequential` for v1/v3
+archives (v3 requires `--ref` for deep decode). Auto-detects `<path>.oidx` unless `--index` is given.
 
 `info` text output (verified on a 6-byte STORE container, `--block-size 1024`):
 
@@ -2846,3 +2847,62 @@ decoder acceptance rule changes.
   above, `docs/RESULTS.md` and `docs/REDTEAM_WAVE4.md` §13.16); `docs/conformance/results.json`
   and `leaderboard.md` now hold the H2j matrix with the 6 MiB BAMZ v6 and T=128 FQZ10
   defaults. `docs/RELEASE_NOTES_v1.0.1.md` is not edited.
+
+
+## Wave 15A integration notes (FQZ9 v3 reference-relative fastq-nn)
+
+- **Format/registry:** FQZ9 archive version 3 (`NN_VERSION_V3 = 3`) extends the FQZ9 magic with
+  an opt-in reference-relative sequence section (B10 range coder ported to
+  `src/ffi/fqz_ref.c` + `src/ffi/fqz_ref_rc.h`, `ok_order = 12`) and FRF1 metadata (reference
+  FASTA SHA-256 + contig table). `platform/registry.blood` codec 12 is format_version 3 with a
+  new `MagicDef` `FQZ9` v3 (`sequential`); v2 remains the first `FQZ9` entry so
+  `random_access_class(CODEC_FASTQ_NN, "FQZ9") == "record"` is unchanged; `info` reports
+  `ver=3 access=sequential` for v3 blocks. v1/v2 encode paths and bytes are untouched
+  (old/new binaries both emit gm FQZ10 `76,418,655 B` sha256 `829aac1a…`).
+- **C FFI:** `fqz_ref_prepare_ref` (FASTA scanner + `.fai` loader/validator + full-file SHA-256
+  + FRF1 builder), `fqz_ref_enc_seq` (PAF `cs:Z:` parser + B10 sequence encoder),
+  `fqz_ref_dec_seq` (reference window `pread` + B10 decoder), `fqz_ref_last_need` (capacity
+  retry); exposed through `ontzip.bam.zstd.ZstdC` wrappers (`fqz_ref_prepare_ref`,
+  `fqz_ref_enc_seq`, `fqz_ref_dec_seq`, `fqz_ref_last_need`). Error codes map to
+  `fastq-nn reference …` `CodecError.Invalid` reasons (open/PAF/non-ACGT/contig table/SHA-256/
+  decode/FASTA/FAI).
+- **Codec (`src/fastq/nn_codec.blood`):** `encode_into_ref` uses the FQZ10 quality coder/model
+  and FQZ5 tokenized headers with a zstd-19 raw-header fallback (flag bit 0) for heterogeneous
+  headers; `decode_into_ref` dispatches v1/v2 unchanged and v3 with reference verification;
+  `decode_container_ref` and `archive_raw_len` accept v3; `parse_ref_meta` exposes the FRF1
+  contig table. v3 requires strict uppercase ACGT reads and `+` plus lines; decode without
+  `--ref` fails `invalid: fastq-nn reference required`.
+- **CLI/API plumbing:** `enc --paf <reads.paf>` (new `EncConfig.paf`/`EncodeOptions.paf` and
+  `parse_enc_args`/`validate_plan` rules: `--paf` requires `--codec fastq-nn` and `--ref`;
+  `--ref` with fastq-nn requires `--paf`; `--ref --paf` rejects `--random-access`/
+  `--chunk-bases`); `encode_nn_stream` selects `encode_into_ref` when `ref != ""`;
+  `dispatch_decode` routes ONTZ codec 12 to `decode_stream_nn_prefixed(..., ref_path)` so
+  `--ref` is passed as a FASTA path instead of loading the 3 GB reference as an FQZR
+  `Reference`; `verify_file`, `info --deep`, `index` (`load_refs` returns the path for codec 12;
+  `nn_build_index`/`nn_decode_chunk_for_record`/`nn_read_range` use `decode_into_ref`) and
+  `lib/capi.blood` `ontzip_decode_buffer` (ref path for FQZ9 containers) all support v3.
+  `ontzip_encode_file`/`ontzip_encode_buffer` cannot emit v3 (no PAF parameter in the C ABI).
+- **Measured (GRCh38 no-alt `.fna` 3,144,230,986 B sha256 `9cce8b92…`, 195 contigs; minimap2
+  2.31-r1302 `-x map-ont -t 4 -c --cs=short --secondary=no`; gm PAF 18,664,860 B, 116.35 s /
+  9,149,808,640 B RSS; hg002 PAF 2,310,034 B, 34.71 s / 11,198,660,608 B RSS):** gm24631
+  **54,253,769 B** (7 blocks, 3.5285 b/base, -29.01% vs FQZ10 76,418,655 B; archive sections
+  hdr 105,838 / seq 2,865,921 / qual 50,937,707 / model 338,296 / meta 5,478, flags=0 FQZ5
+  header mode; seq/qual/model byte-identical to B10 `gm24631.b10`); hg002 **4,146,680 B**
+  (1 block, 6.1847 b/base; hdr 7,793 / seq 343,574 / qual 3,451,396 / model 338,296 / meta
+  5,478, flags=1 zstd-19 header fallback; seq/qual/model byte-identical to B10 `hg002.b10`).
+  Encode/decode gm 31.71 s / 31.88 s (7.78 / 7.74 MB/s raw, 644,513,792 / 652,558,336 B RSS),
+  hg002 8.49 s / 8.56 s (1.27 / 1.26 MB/s raw, 211,386,368 / 181,141,504 B RSS); decoded
+  SHA-256 `417e1b94…` and `03a16671…` match the sources. Old binary `846289b7…` rejects v3
+  cleanly (`CodecError.BadVersion { version: 3 }`, `verify` `fastq-nn: bad_version`, `info
+  --deep` `payloads_verified=false`, no output file) and rejects `--ref` with fastq-nn /
+  unknown `--paf`.
+- **Tests/gates:** `tests/fastq_ref_nn_tests.blood` adds 3 tests (round-trip both header modes
+  + `.fai` decode; error/corruption paths; CLI/API/info/verify/index/get-record/get-range and
+  option validation). `blood check` ok; `blood lint` 0 findings (1 pre-existing
+  `swappable_str_params` advice); `blood test --timeout 120` **320/320** with the pod5 corpus
+  present (`chrom_acc_576.pod5`; 317/320 without corpora, the 3 pod5 tests fail on missing
+  gitignored corpus); `selftest` 34/34; legacy conformance **50/50** (refreshed for
+  `e0f74baa…`); Python 46 tests OK (25 skipped without corpora); `make lib-test` 13/13
+  (`build/libontzip.dylib` 10,302,172 B `3fe31f69…`, `build/libontzip.a` 15,121,752 B
+  `1809e65c…`, `include/libontzip.h` 12,370 B `b4d57643…` unchanged); `make linux` ok.
+  Full conformance matrix/red-team not re-run for Wave 15A.

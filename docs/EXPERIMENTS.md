@@ -5672,3 +5672,77 @@ No-ref default decode (`tumor_default_noref.ontz`, 12T): 149.02 s / 569.01 s use
 - **Rejected / not landed.** 4 MiB (`4M`): faster 12T tumor decode (121.31 s vs 135.07 s at nw=6) but slower 4T (178.47 s vs 164.81 s) and larger (+173,117 B / +0.1893% vs +123,217 B / +0.1347%); not defaulted. 8M/12M/16M: slower 4T decode (198.46 / 264.80 / 273.91 s) and/or larger blocks; 32M kept only as explicit `--block-size 32M`/`--profile max`/`archive` (2.05× slower 4T decode than 6M). Old SME worker policy (`nw = nt` above 16 blocks): pathological at 12T (tumor 6M 172.81 s / 1,676.01 user / 5.183 T instructions / 5.507 T cycles vs new nw=4 135.07 s / 524.70 user / 3.758 T / 1.637 T; tumor 12M 283.58 s / 3,124.38 user / 6.740 T / 10.502 T; normal 6M 142.66 s / 1,572.94 user / 3.181 T / 5.267 T vs new 86.08 s / 169.71 user / 1.672 T / 0.605 T; demo 6M 123.06 s / 1,349.55 user / 2.509 T / 4.517 T vs new 68.32 s / 131.50 user / 1.220 T / 0.459 T). At 4T the 12M row shows a wall trade-off (old nw=4 188.54 s at load 5.4 vs new nw=2 264.80 s at load 19.5) but new policy uses less user CPU (515.31 vs 713.16 s), 15.7% fewer instructions (3.754 vs 4.455 T) and 24.5% fewer cycles (1.648 vs 2.183 T); the 6M 4T control (same nw=4 both policies) matches instructions within 0.03% (3.758 vs 3.759 T) and differs in wall only with host load (164.81 vs 140.95 s at load 7.6 vs 3.7).
 
 - **Tests and gates.** `tests/bam_tests.blood` adds "bamz v6 default block size and explicit override" (default header 6,291,456 B; 1T/4T byte-identical default container; explicit `--block-size 8M` header 8,388,608 B and bytes differ; explicit `1024` multi-block roundtrip payload v6; `--profile max` header 33,554,432 B; `effective_block_size` unit checks). `python/ontzip/_report.py` lib report `block_size` for `bam2` = 6,291,456. Gates (rebased onto `3e25cad`): `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`); `blood test --timeout 120` **317/317**; `selftest` **34/34**; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `846289b7…`); Python **46/46**; `make lib-test` **13/13** (`build/libontzip.dylib` 10,219,436 B `aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`); `make linux` ok (`build/ontzip-linux` 12,054,816 B `3b53e1e7…`). Full conformance matrix and red-team suites were not re-run for Wave 14B; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `846289b7…`.
+
+
+## Wave 15A — FQZ9 v3 reference-relative fastq-nn integration (B10 port) (2027-01-02)
+
+- **Hypothesis / mechanism.** ONT FASTQ reads are largely covered by a reference genome;
+  replacing the FQZ10 SMix2 sequence section with B10's reference-relative range coder
+  (`src/ffi/fqz_ref.c` + `fqz_ref_rc.h`, order-12 models, PAF `cs:Z:` short tags, unmapped
+  reads coded by the reference-free OK model) while keeping FQZ10's neural quality section,
+  embedded model, and FQZ5 tokenized headers should cut total FASTQ size by roughly the
+  sequence-section share (~25–35% of the archive on gm24631) at the cost of requiring the
+  reference FASTA (verified by SHA-256 + contig table) and an external minimap2 PAF at
+  encode. Integrated as append-only FQZ9 version 3 (`enc --codec fastq-nn --ref <ref.fa>
+  --paf <reads.paf>`); no-`--ref` FQZ10 v1/v2 output is untouched.
+- **Reference / PAF setup.** GRCh38 no-alt analysis set: `.fna.gz` 872,949,833 B sha256
+  `fb4243eb…`, decompressed `.fna` 3,144,230,986 B sha256 `9cce8b92…` (195 contigs; `.fai`
+  from B10 reused and revalidated). minimap2 2.31-r1302 built with `make arm_neon=1 aarch64=1
+  -j4`, run as `minimap2 -x map-ont -t 4 -c --cs=short --secondary=no GRCh38_no_alt.fna
+  <reads>` (host load ~4–8 shared):
+  | Corpus | PAF bytes | minimap2 real / user / sys (s) | minimap2 max RSS (B) |
+  |---|---:|---|---:|
+  | gm24631_271.fastq (3,886 reads, 123,012,560 bases) | 18,664,860 | 116.35 / 377.15 / 11.61 | 9,149,808,640 |
+  | hg002_r1041_pass_61.fastq (246 reads, 5,363,847 bases) | 2,310,034 | 34.71 / 72.41 / 7.53 | 11,198,660,608 |
+- **Integrated results (build `e0f74baa…`, `--threads 4`, ONTZ container bytes):**
+  | Corpus | Raw FASTQ (B) | FQZ10 v1 (B) | FQZ9 v3 (B) | Δ vs FQZ10 | bits/base | blocks | enc real / user / sys (s) | dec real / user / sys (s) | enc / dec RSS (B) | Decoded SHA-256 |
+  |---|---:|---:|---:|---:|---:|---:|---|---|---|---|
+  | gm24631_271 | 246,637,171 | 76,418,655 | **54,253,769** | **-29.01%** | 3.5285 | 7 | 31.71 / 168.15 / 0.65 | 31.88 / 167.51 / 1.35 | 644,513,792 / 652,558,336 | `417e1b94…` = raw |
+  | hg002_r1041_pass_61 | 10,782,077 | (v2 header fails; see notes) | **4,146,680** | — | 6.1847 | 1 | 8.49 / 12.83 / 0.22 | 8.56 / 12.78 / 0.20 | 211,386,368 / 181,141,504 | `03a16671…` = raw |
+  gm v3 archive sections: v3 header 33 + FRF1 meta 5,478 + hdr 105,838 (flags=0, FQZ5
+  tokenized) + seq 2,865,921 + qual 50,937,707 + model 338,296 = 54,253,273 B archive
+  (7 STORE blocks + ONTZ header/footer = 496 B -> 54,253,769 B container); hg002: v3 header
+  31 + meta 5,478 + hdr 7,793 (flags=1, zstd-19 raw-header fallback) + seq 343,574 + qual
+  3,451,396 + model 338,296 = 4,146,568 B archive (112 B container overhead -> 4,146,680 B).
+  Throughput 7.78 MB/s enc / 7.74 MB/s dec on gm (4T; sequence coder is single-threaded C,
+  quality uses the FQZ10 SME path), 1.27 / 1.26 MB/s on hg002.
+- **Port fidelity vs B10 prototype (`breakthrough-b10/.../results/{gm24631,hg002}.b10`):**
+  | Corpus | B10 `.b10` (B) | ONTZ v3 container (B) | Δ | seq section | qual section | model section | SHA-256 meta | contigs |
+  |---|---:|---:|---:|---|---|---|---|---|
+  | gm24631 | 54,255,919 | 54,253,769 | -2,150 | identical (2,865,921 B) | identical (50,937,707 B) | identical (338,296 B) | match | 195 |
+  | hg002 | 4,146,662 | 4,146,680 | +18 | identical (343,574 B) | identical (3,451,396 B) | identical (338,296 B) | match | 195 |
+  B10 header sections differed (gm B10 108,389 B vs FQZ5 105,838 B; hg002 B10 7,790 B vs
+  zstd fallback 7,793 B); B10 `aligned_reads` 3,870 / 246, `aligned_bases` 122,622,706 /
+  5,335,596, `total_alns` 4,729 / 289, `hdr_raw_len` 596,507 / 53,399.
+- **Compatibility / error paths.** Old binary `846289b7…`: `dec` v3 → rc 1
+  `CodecError.BadVersion { version: 3 }`, no output file; `verify` → `ok: false`,
+  `first_error: fastq-nn: bad_version`; `info --deep` → records 0 / bases 0,
+  `payloads_verified=false`; `enc --codec fastq-nn --ref` → `--ref is not supported with
+  fastq-nn`; `--paf` → unknown option. No-`--ref` gm FQZ10 container from old and new
+  binaries is byte-identical: 76,418,655 B sha256
+  `829aac1a54dab81513264bd25d66a70707ea9b0f9e484562aa7ebe35e12f5dd8` (old 142.64 s, new
+  89.84 s under shared load). New reader rejects v3 without `--ref` (`invalid: fastq-nn
+  reference required`), wrong reference SHA (`invalid: fastq-nn reference SHA-256 mismatch`),
+  different contig names (`invalid: fastq-nn reference contig table mismatch`), missing
+  reference (`invalid: fastq-nn reference open`), malformed PAF (`invalid: fastq-nn reference
+  alignment PAF`), lowercase/N read bases (`invalid: fastq-nn reference non-ACGT base`),
+  truncated/corrupted containers, and v3 works with and without `<ref>.fai`.
+- **Tests and gates.** `tests/fastq_ref_nn_tests.blood`: 3 tests (round-trip both header
+  modes + `.fai` decode; error/corruption paths; CLI/API/info/verify/index/get-record/
+  get-range + option validation). `blood check` ok; `blood lint` 0 findings (1 pre-existing
+  `swappable_str_params` advice); `blood test --timeout 120` **320/320** with the pod5 corpus
+  copied in (317/320 without gitignored corpora; the 3 pod5 tests fail on missing
+  `corpora/chrom_acc_576.pod5`); `selftest` 34/34; legacy conformance **50/50** (refreshed
+  `docs/conformance/legacy_fixtures.{json,md}` for `e0f74baa…`); Python 46 tests OK (25
+  skipped without corpora); `make lib-test` 13/13 (`build/libontzip.dylib` 10,302,172 B
+  `3fe31f69…`, `build/libontzip.a` 15,121,752 B `1809e65c…`, `include/libontzip.h` 12,370 B
+  `b4d57643…`); `make linux` ok (`build/ontzip-linux` 12,131,440 B static x86-64 ELF sha256
+  `56c91cdd…`).
+- **Limitations / not landed.** No built-in aligner (external minimap2 PAF required);
+  reference must be available and byte-identical at decode (full-file scalar SHA-256 over
+  3.14 GB is part of prepare/decode cost; ARM crypto intrinsics not implemented); v3 is
+  sequential-only (no chunked random access); reference is not bundled in the repo;
+  `ontzip_encode_file`/`encode_buffer` C ABI cannot emit v3 (no PAF parameter); hg002 v3
+  uses the zstd-19 header fallback (+3 B vs B10 header); full conformance matrix and
+  red-team suites were not re-run for Wave 15A; B10's `zymo.b10` was not re-measured here
+  (reference is GRCh38 no-alt; zymo needs a matching reference PAF).
