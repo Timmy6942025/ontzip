@@ -4055,6 +4055,774 @@ def probe_wave15_ontc_dna_cm2(cli, tmpdir, sink):
     return dict(feature=name, status=status, counts=counts, detail=detail, serious=serious)
 
 
+def _wave15d_varint(b, off):
+    v = 0
+    sh = 0
+    while True:
+        x = b[off]
+        off += 1
+        v |= (x & 0x7f) << sh
+        if not (x & 0x80):
+            return v, off
+        sh += 7
+
+
+def probe_wave15_fqz10_structured(cli, tmpdir, sink):
+    """Wave 15D FQZ10/FQZ9 header section: structured typed-column (flag bit 2),
+    raw-zstd UUID-header fallback (bit 3), legacy tokenized decode (bit 1), v3
+    structured header, crafted flag/version/truncation mutations, old-binary rejection."""
+    import struct
+    name = "fqz10_structured"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "fqz10struct")
+    os.makedirs(wd, exist_ok=True)
+
+    def uuid4(i):
+        return "00000000-0000-4000-8000-%012x" % i
+
+    seq = "ACGT" * 15
+    qual = "I" * 60
+    lines = []
+    for i in range(200):
+        lines += ["@%s runid=run1 read=%d ch=%d" % (uuid4(i), i, 10 + i % 3), seq, "+", qual]
+    fq = ("\n".join(lines) + "\n").encode()
+    fq_p = os.path.join(wd, "syn.fastq")
+    common.write_file(fq_p, fq)
+    out_p = os.path.join(wd, "syn.fqz")
+    r = cli.run(["enc", "--codec", "fastq-nn", "--threads", "1", fq_p, out_p], timeout=60)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(out_p):
+        sink.add("platform", name, "enc", "wrong_roundtrip", d)
+        sink.add("platform", name, "suite", "wrong_roundtrip", d)
+        return dict(feature=name, status="fail", detail=d)
+    cont = common.read_file(out_p)
+    pc = ref.parse_container(cont)
+    payload = pc["blocks"][0]["comp"]
+    off = 5
+    for _ in range(7):
+        _, off = _wave15d_varint(payload, off)
+    flags_off = off
+    counts["structured_flags"] = payload[flags_off]
+    counts["structured_bytes"] = len(cont)
+    if payload[:4] != b"FQZ9" or payload[4] != 1 or counts["structured_flags"] != 5:
+        serious.append(("structured_flags", "spec_mismatch",
+                        "expected FQZ9 v1 flags 5 (all-plus+structured), got %r flags=%d"
+                        % (payload[:5], counts["structured_flags"])))
+    rd = cli.run(["dec", out_p, "-"], timeout=60)
+    vd, dd = common.classify(rd)
+    counts["structured_dec"] = vd
+    if vd != "ok" or rd["stdout"] != fq:
+        serious.append(("structured_dec", "silent_corruption", dd or "decoded bytes differ"))
+    rv = cli.run(["verify", out_p], timeout=60)
+    vv, dv = common.classify(rv)
+    if vv != "ok" or b"ok: true" not in rv["stdout"]:
+        serious.append(("structured_verify", "wrong_roundtrip", dv or rv["stdout"][:120].decode("utf-8", "replace")))
+
+    def wrap(arch, codec=12):
+        return ref.make_container([(arch, arch, 0)], codec=codec, flags=ref.FLAG_INDEX, block_size=8388608)
+
+    def check_mut(label, data, want, args=(), needle=""):
+        counts["crafted"] = counts.get("crafted", 0) + 1
+        p = os.path.join(wd, "mut_%s.ontz" % label)
+        common.write_file(p, data)
+        out_m = os.path.join(wd, "mut_%s.out" % label)
+        if os.path.exists(out_m):
+            os.remove(out_m)
+        rd_ = cli.run(["dec"] + list(args) + [p, out_m], timeout=30)
+        v_, d_ = common.classify(rd_)
+        if v_ in ("timeout", "trap", "crash"):
+            serious.append((label + ":dec", v_, d_))
+        elif v_ == "ok":
+            if os.path.exists(out_m) and common.read_file(out_m) == want:
+                counts["accepted_valid"] = counts.get("accepted_valid", 0) + 1
+            else:
+                serious.append((label + ":dec", "silent_corruption", "accepted mutation with wrong output"))
+        else:
+            err = (rd_["stderr"] + rd_["stdout"]).decode("utf-8", "replace")
+            if needle and needle not in err:
+                serious.append((label + ":dec", "wrong_error", err[:160]))
+            elif os.path.exists(out_m):
+                serious.append((label + ":dec", "wrong_roundtrip", "output left after failed dec"))
+            else:
+                counts["clean_fail"] = counts.get("clean_fail", 0) + 1
+        rv_ = cli.run(["verify"] + list(args) + [p], timeout=30)
+        vv_, dv_ = common.classify(rv_)
+        if vv_ in ("timeout", "trap", "crash"):
+            serious.append((label + ":verify", vv_, dv_))
+        elif vv_ == "ok":
+            serious.append((label + ":verify", "unexpected_accept", "verify rc 0 on invalid mutation"))
+
+    rp = os.path.join(wd, "rebuilt.ontz")
+    common.write_file(rp, wrap(payload))
+    rd = cli.run(["dec", rp, "-"], timeout=30)
+    if common.classify(rd)[0] != "ok" or rd["stdout"] != fq:
+        serious.append(("rebuilt_dec", "silent_corruption", "rebuilt structured container decode mismatch"))
+    else:
+        counts["rebuilt"] = "ok"
+
+    muts = []
+    for lbl, fl in (("flags_bit4", 0x15), ("flags_bit5", 0x25), ("flags_two", 0x07),
+                    ("flags_none", 0x01), ("flags_zero", 0x00)):
+        b_ = bytearray(payload)
+        b_[flags_off] = fl
+        muts.append((lbl, wrap(bytes(b_)), "fastq header"))
+    for lbl, rel, nd in (("hdr_nreads", 1, "fastq header"), ("hdr_nkeys", 3, "fastq header"),
+                         ("hdr_keylen", 4, "Truncated")):
+        b_ = bytearray(payload)
+        b_[flags_off + rel] ^= 0x01
+        muts.append((lbl, wrap(bytes(b_)), nd))
+    muts += [
+        ("trunc_hdr", wrap(payload[:flags_off + 4]), "fastq"),
+        ("trunc_half", wrap(payload[:len(payload) // 2]), "fastq"),
+        ("trunc_last1", wrap(payload[:-1]), "fastq"),
+        ("trailing", wrap(payload + b"\x00"), "fastq"),
+    ]
+    b_ = bytearray(payload)
+    b_[4] = 2
+    muts.append(("ver2", wrap(bytes(b_)), "fastq-nn"))
+    b_ = bytearray(payload)
+    b_[4] = 9
+    muts.append(("ver9", wrap(bytes(b_)), "BadVersion"))
+    for lbl, data, needle in muts:
+        check_mut(lbl, data, fq, needle=needle)
+
+    mid = 16 + 40 + 100
+    cont_cases = [
+        ("c_corrupt_hdr", cont[:1] + bytes([cont[1] ^ 0xFF]) + cont[2:]),
+        ("c_corrupt_blkhdr", cont[:16] + bytes([cont[16] ^ 0xFF]) + cont[17:]),
+        ("c_corrupt_payload", cont[:mid] + bytes([cont[mid] ^ 0x5A]) + cont[mid + 1:]),
+        ("c_trunc_10", cont[:10]),
+        ("c_trunc_half", cont[:len(cont) // 2]),
+        ("c_trunc_last1", cont[:-1]),
+        ("c_append_1", cont + b"\x00"),
+    ]
+    for lbl, data in cont_cases:
+        check_mut(lbl, data, fq)
+
+    hl = []
+    for i in range(4):
+        if i % 2 == 0:
+            hdr = "%s runid=r%d read=%d" % (uuid4(i), i, i)
+        else:
+            hdr = "%s ch=%d start_time=2020-01-01T00:00:00Z" % (uuid4(i), 10 + i)
+        hl += ["@" + hdr, seq, "+", qual]
+    hfq = ("\n".join(hl) + "\n").encode()
+    hfq_p = os.path.join(wd, "het.fastq")
+    common.write_file(hfq_p, hfq)
+    hout = os.path.join(wd, "het.fqz")
+    r = cli.run(["enc", "--codec", "fastq-nn", "--threads", "1", hfq_p, hout], timeout=60)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(hout):
+        serious.append(("rawzstd_enc", "wrong_roundtrip", d))
+    else:
+        hcont = common.read_file(hout)
+        hpc = ref.parse_container(hcont)
+        hpay = hpc["blocks"][0]["comp"]
+        hoff = 5
+        for _ in range(7):
+            _, hoff = _wave15d_varint(hpay, hoff)
+        counts["rawzstd_flags"] = hpay[hoff]
+        counts["rawzstd_bytes"] = len(hcont)
+        if hpay[:4] != b"FQZ9" or counts["rawzstd_flags"] != 9:
+            serious.append(("rawzstd_flags", "spec_mismatch",
+                            "expected FQZ9 flags 9 (all-plus+raw-zstd), got %d" % counts["rawzstd_flags"]))
+        rd = cli.run(["dec", hout, "-"], timeout=30)
+        vd, dd = common.classify(rd)
+        counts["rawzstd_dec"] = vd
+        if vd != "ok" or rd["stdout"] != hfq:
+            serious.append(("rawzstd_dec", "silent_corruption", dd or "decoded bytes differ"))
+        rv = cli.run(["verify", hout], timeout=30)
+        if common.classify(rv)[0] != "ok" or b"ok: true" not in rv["stdout"]:
+            serious.append(("rawzstd_verify", "wrong_roundtrip", "verify failed"))
+        hrp = os.path.join(wd, "het_rebuilt.ontz")
+        common.write_file(hrp, wrap(hpay))
+        rd = cli.run(["dec", hrp, "-"], timeout=30)
+        if common.classify(rd)[0] != "ok" or rd["stdout"] != hfq:
+            serious.append(("het_rebuilt_dec", "silent_corruption", "rebuilt raw-zstd container decode mismatch"))
+        hmuts = []
+        for lbl, fl in (("het_flags_structured", 5), ("het_flags_two", 11), ("het_flags_none", 1)):
+            b_ = bytearray(hpay)
+            b_[hoff] = fl
+            hmuts.append((lbl, wrap(bytes(b_)), "fastq header"))
+        hmuts += [
+            ("het_trunc_half", wrap(hpay[:len(hpay) // 2]), "fastq"),
+            ("het_trailing", wrap(hpay + b"\x00"), "fastq"),
+            ("het_corrupt_raw", wrap(hpay[:hoff + 10] + bytes([hpay[hoff + 10] ^ 0xFF]) + hpay[hoff + 11:]), "fastq header"),
+        ]
+        for lbl, data, needle in hmuts:
+            check_mut(lbl, data, hfq, needle=needle)
+
+    nu_p = os.path.join(wd, "nonuuid.fastq")
+    common.write_file(nu_p, ("@r1\n" + seq + "\n+\n" + qual + "\n").encode())
+    nu_out = os.path.join(wd, "nonuuid.fqz")
+    if os.path.exists(nu_out):
+        os.remove(nu_out)
+    r = cli.run(["enc", "--codec", "fastq-nn", "--threads", "1", nu_p, nu_out], timeout=30)
+    v, d = common.classify(r)
+    err = (r["stderr"] + r["stdout"]).decode("utf-8", "replace")
+    counts["non_uuid_enc"] = v
+    if v in ("timeout", "trap", "crash") or v == "ok" or "fastq-nn header" not in err or os.path.exists(nu_out):
+        serious.append(("non_uuid_enc", v if v != "ok" else "unexpected_accept", err[:160]))
+
+    import random
+    rng = random.Random(15)
+    ref_seq = "".join(rng.choice("ACGT") for _ in range(120))
+    ref_p = os.path.join(wd, "v3ref.fa")
+    common.write_file(ref_p, (">chrA\n" + ref_seq + "\n").encode())
+    v3l = []
+    pafl = []
+    for i in range(64):
+        u = uuid4(i)
+        v3l += ["@%s runid=run1 read=%d ch=10" % (u, i), ref_seq[:60], "+", qual]
+        pafl.append("%s\t60\t0\t60\t+\tchrA\t120\t0\t60\t60\t60\t60\tcs:Z::60\ttp:A:P" % u)
+    fq3 = ("\n".join(v3l) + "\n").encode()
+    fq3_p = os.path.join(wd, "v3.fastq")
+    paf_p = os.path.join(wd, "v3.paf")
+    common.write_file(fq3_p, fq3)
+    common.write_file(paf_p, ("\n".join(pafl) + "\n").encode())
+    v3out = os.path.join(wd, "v3.fqz")
+    r = cli.run(["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", paf_p,
+                 "--threads", "1", fq3_p, v3out], timeout=60)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(v3out):
+        serious.append(("v3_enc", "wrong_roundtrip", d))
+    else:
+        v3cont = common.read_file(v3out)
+        v3pc = ref.parse_container(v3cont)
+        v3pay = v3pc["blocks"][0]["comp"]
+        pos = 5
+        for _ in range(8):
+            _, pos = _wave15d_varint(v3pay, pos)
+        ok_order = v3pay[pos]
+        hmode = v3pay[pos + 1]
+        p2 = pos + 2
+        v3flags = None
+        hdr_off = None
+        if v3pay[:4] == b"FQZ9" and v3pay[4] == 3 and v3pay[p2:p2 + 4] == b"FRF1":
+            p2 += 4 + 32
+            nc, = struct.unpack_from("<I", v3pay, p2)
+            p2 += 4
+            for _ in range(nc):
+                nl, = struct.unpack_from("<I", v3pay, p2)
+                p2 += 4 + nl + 8
+            if p2 < len(v3pay):
+                hdr_off = p2
+                v3flags = v3pay[hdr_off]
+        counts["v3_flags"] = v3flags
+        counts["v3_header_mode"] = hmode
+        if v3pay[:4] != b"FQZ9" or v3pay[4] != 3 or ok_order != 12 or hmode != 0 or v3flags != 5:
+            serious.append(("v3_flags", "spec_mismatch",
+                            "expected v3 mode 0 structured header flags 5, got ver=%r ok=%r hmode=%r flags=%r"
+                            % (v3pay[:5], ok_order, hmode, v3flags)))
+        rd = cli.run(["dec", "--ref", ref_p, v3out, "-"], timeout=60)
+        vd, dd = common.classify(rd)
+        counts["v3_dec"] = vd
+        if vd != "ok" or rd["stdout"] != fq3:
+            serious.append(("v3_dec", "silent_corruption", dd or "decoded bytes differ"))
+        rv = cli.run(["verify", "--ref", ref_p, v3out], timeout=60)
+        if common.classify(rv)[0] != "ok" or b"ok: true" not in rv["stdout"]:
+            serious.append(("v3_verify", "wrong_roundtrip", "verify --ref failed"))
+        v3muts = []
+        if hdr_off is not None:
+            for lbl, fl in (("v3_flags_two", 0x07), ("v3_flags_bit4", 0x15)):
+                b_ = bytearray(v3pay)
+                b_[hdr_off] = fl
+                v3muts.append((lbl, wrap(bytes(b_)), "fastq header"))
+            b_ = bytearray(v3pay)
+            b_[hdr_off + 1] ^= 0x01
+            v3muts.append(("v3_hdr_nreads", wrap(bytes(b_)), "fastq header"))
+        b_ = bytearray(v3pay)
+        b_[pos + 1] = 2
+        v3muts.append(("v3_hmode2", wrap(bytes(b_)), "fastq-nn"))
+        b_ = bytearray(v3pay)
+        b_[4] = 9
+        v3muts.append(("v3_ver9", wrap(bytes(b_)), "BadVersion"))
+        v3muts += [
+            ("v3_trunc_half", wrap(v3pay[:len(v3pay) // 2]), "Truncated"),
+            ("v3_trailing", wrap(v3pay + b"\x00"), "fastq"),
+        ]
+        for lbl, data, needle in v3muts:
+            check_mut(lbl, data, fq3, args=("--ref", ref_p), needle=needle)
+
+    old_bin = os.environ.get("ONTZIP_OLD_BIN", "")
+    if old_bin and os.path.exists(old_bin):
+        def old_run(args, timeout=60):
+            return common.run_cmd([old_bin] + list(args), timeout=timeout)
+
+        def old_reject(label, args, out_path=None):
+            if out_path and os.path.exists(out_path):
+                os.remove(out_path)
+            ro = old_run(args)
+            vo, do = common.classify(ro)
+            err = (ro["stderr"] + ro["stdout"]).decode("utf-8", "replace")
+            if vo in ("timeout", "trap", "crash"):
+                serious.append((label, vo, do))
+            elif vo == "ok":
+                serious.append((label, "unexpected_accept", "old binary accepted new format"))
+            elif out_path and os.path.exists(out_path):
+                serious.append((label, "wrong_roundtrip", "old binary left output"))
+            else:
+                counts[label] = "clean_fail"
+            return ro, err
+
+        out_o = os.path.join(wd, "old_struct.out")
+        ro, err = old_reject("old_structured_dec", ["dec", out_p, out_o], out_o)
+        if "fastq" not in err:
+            serious.append(("old_structured_dec", "wrong_error", err[:140]))
+        out_h = os.path.join(wd, "old_het.out")
+        ro, err = old_reject("old_rawzstd_dec", ["dec", hout, out_h], out_h)
+        if "fastq" not in err:
+            serious.append(("old_rawzstd_dec", "wrong_error", err[:140]))
+        rv_o = old_run(["verify", out_p])
+        counts["old_structured_verify"] = common.classify(rv_o)[0]
+        if rv_o["rc"] == 0 or b"ok: true" in rv_o["stdout"]:
+            serious.append(("old_structured_verify", "unexpected_accept", "old verify accepted structured container"))
+        if v3out and os.path.exists(v3out):
+            out_v = os.path.join(wd, "old_v3.out")
+            ro, err = old_reject("old_v3_dec", ["dec", "--ref", ref_p, v3out, out_v], out_v)
+            if "fastq" not in err:
+                serious.append(("old_v3_dec", "wrong_error", err[:140]))
+            rv_o = old_run(["verify", "--ref", ref_p, v3out])
+            counts["old_v3_verify"] = common.classify(rv_o)[0]
+            if rv_o["rc"] == 0 or b"ok: true" in rv_o["stdout"]:
+                serious.append(("old_v3_verify", "unexpected_accept", "old verify accepted v3 structured"))
+        old_syn = os.path.join(wd, "old_syn.fqz")
+        if os.path.exists(old_syn):
+            os.remove(old_syn)
+        ro = old_run(["enc", "--codec", "fastq-nn", "--threads", "1", fq_p, old_syn])
+        vo, do = common.classify(ro)
+        counts["old_syn_enc"] = vo
+        if vo != "ok" or not os.path.exists(old_syn):
+            serious.append(("old_syn_enc", "wrong_roundtrip", do))
+        else:
+            opay = ref.parse_container(common.read_file(old_syn))["blocks"][0]["comp"]
+            ooff = 5
+            for _ in range(7):
+                _, ooff = _wave15d_varint(opay, ooff)
+            counts["old_syn_flags"] = opay[ooff]
+            if (opay[ooff] & 0x06) != 0x02:
+                serious.append(("old_syn_flags", "spec_mismatch",
+                                "old FQZ10 container not tokenized: flags %d" % opay[ooff]))
+            rn = cli.run(["dec", old_syn, "-"], timeout=60)
+            vn, dn = common.classify(rn)
+            counts["new_dec_old_syn"] = vn
+            if vn != "ok" or rn["stdout"] != fq:
+                serious.append(("new_dec_old_syn", "silent_corruption", dn or "new reader failed old tokenized container"))
+        old_v3 = os.path.join(wd, "old_v3.fqz")
+        if os.path.exists(old_v3):
+            os.remove(old_v3)
+        ro = old_run(["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", paf_p,
+                      "--threads", "1", fq3_p, old_v3])
+        vo, do = common.classify(ro)
+        counts["old_v3_enc"] = vo
+        if vo != "ok" or not os.path.exists(old_v3):
+            serious.append(("old_v3_enc", "wrong_roundtrip", do))
+        else:
+            rn = cli.run(["dec", "--ref", ref_p, old_v3, "-"], timeout=60)
+            vn, dn = common.classify(rn)
+            counts["new_dec_old_v3"] = vn
+            if vn != "ok" or rn["stdout"] != fq3:
+                serious.append(("new_dec_old_v3", "silent_corruption", dn or "new reader failed old v3 container"))
+    else:
+        counts["old_bin"] = "not-set"
+
+    status = "pass" if not serious else "fail"
+    detail = " ".join("%s=%s" % (k, v) for k, v in sorted(counts.items()) if not isinstance(v, list))
+    for tag, kind, d_ in serious:
+        sink.add("platform", name, tag, kind, d_)
+    sink.add("platform", name, "suite", "ok" if not serious else serious[0][1], detail)
+    return dict(feature=name, status=status, counts=counts, detail=detail, serious=serious)
+
+
+def probe_wave15_blow5_meta_v4(cli, tmpdir, sink):
+    """Wave 15D structured BLOW5 metadata (B5Z2/B5Z3 inner version 4): structured
+    encode/decode, v2 fallback byte-identity, crafted metadata/version mutations,
+    container corruption/truncation, old-binary rejection and old-container decode."""
+    import struct
+    name = "blow5_meta_v4"
+    serious = []
+    counts = {}
+    wd = os.path.join(tmpdir, "blow5v4")
+    os.makedirs(wd, exist_ok=True)
+
+    def lcg(s):
+        return (s * 6364136223846793005 + 1442695040888963407) & ((1 << 64) - 1)
+
+    def uuid4(seed):
+        b = bytearray(16)
+        s = seed
+        for i in range(16):
+            s = lcg(s)
+            b[i] = (s >> 32) & 255
+        b[6] = (b[6] & 0x0f) | (4 << 4)
+        b[8] = (b[8] & 0x3f) | (2 << 6)
+        h = b.hex()
+        return "%s-%s-%s-%s-%s" % (h[0:8], h[8:12], h[12:16], h[16:20], h[20:32])
+
+    def make_blow5(records, vary_rg=False, non_uuid=False, bad_ch=False, seed=7):
+        out = bytearray(b"BLOW5\x01\x00\x02" + b"\x00" * 56 + struct.pack("<I", 0))
+        for r in range(records):
+            rid = "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz" if non_uuid else uuid4(seed + r * 17)
+            rg = (r % 2) if vary_rg else 0
+            ch = ("0" + str(1 + (r % 400))) if bad_ch else str(1 + (r % 400))
+            er = (2, 3, 5, 6)[r % 4]
+            ns = 100 + (r % 50)
+            rec = bytearray()
+            rec += struct.pack("<H", 36) + rid.encode() + struct.pack("<I", rg)
+            rec += struct.pack("<dddd", 2.0, -256.0 + (r % 97) * 0.01, 4.0, 4000.0)
+            rec += struct.pack("<Q", ns)
+            for s in range(ns):
+                v = (r - 2000) if s == 0 else (s * 3 - 50 + (r % 7))
+                u = (65536 + v) if v < 0 else v
+                rec += struct.pack("<H", u & 0xffff)
+            rec += struct.pack("<B", er) + struct.pack("<Q", len(ch)) + ch.encode()
+            rec += struct.pack("<d", 100.0 + ((r * 13) % 1000) * 0.001)
+            rec += struct.pack("<I", 1 + r * 3) + struct.pack("<B", 1 + (r % 4)) + struct.pack("<Q", 1000000000 + r * 7)
+            out += struct.pack("<Q", len(rec)) + rec
+        out += b"5WOLB"
+        return bytes(out)
+
+    def wrap_inner(inner, codec=9):
+        return ref.make_container([(inner, inner, 0)], codec=codec, flags=ref.FLAG_INDEX, block_size=8388608)
+
+    def fix_hcrc(b):
+        b = bytearray(b)
+        struct.pack_into("<I", b, 76, ref.crc32c(bytes(b[:76])))
+        return bytes(b)
+
+    def inner_from_container(cont):
+        pc = ref.parse_container(cont)
+        return b"".join(b_["comp"] for b_ in pc["blocks"])
+
+    def inner_info(b):
+        return dict(magic=b[:4], ver=b[4], flags=b[5], recm=b[6], sigm=b[7],
+                    hdr_len=struct.unpack_from("<Q", b, 16)[0],
+                    hdr_comp=struct.unpack_from("<Q", b, 24)[0],
+                    n_records=struct.unpack_from("<I", b, 32)[0],
+                    meta_raw=struct.unpack_from("<Q", b, 40)[0],
+                    meta_comp=struct.unpack_from("<Q", b, 48)[0],
+                    model_len=struct.unpack_from("<I", b, 72)[0])
+
+    def check_mut(label, data, want, needle=""):
+        counts["crafted"] = counts.get("crafted", 0) + 1
+        p = os.path.join(wd, "mut_%s.ontz" % label)
+        common.write_file(p, data)
+        out_m = os.path.join(wd, "mut_%s.out" % label)
+        if os.path.exists(out_m):
+            os.remove(out_m)
+        rd_ = cli.run(["dec", p, out_m], timeout=30)
+        v_, d_ = common.classify(rd_)
+        if v_ in ("timeout", "trap", "crash"):
+            serious.append((label + ":dec", v_, d_))
+        elif v_ == "ok":
+            if os.path.exists(out_m) and common.read_file(out_m) == want:
+                counts["accepted_valid"] = counts.get("accepted_valid", 0) + 1
+            else:
+                serious.append((label + ":dec", "silent_corruption", "accepted mutation with wrong output"))
+        else:
+            err = (rd_["stderr"] + rd_["stdout"]).decode("utf-8", "replace")
+            if needle and needle not in err:
+                serious.append((label + ":dec", "wrong_error", err[:160]))
+            elif os.path.exists(out_m):
+                serious.append((label + ":dec", "wrong_roundtrip", "output left after failed dec"))
+            else:
+                counts["clean_fail"] = counts.get("clean_fail", 0) + 1
+        rv_ = cli.run(["verify", p], timeout=30)
+        vv_, dv_ = common.classify(rv_)
+        if vv_ in ("timeout", "trap", "crash"):
+            serious.append((label + ":verify", vv_, dv_))
+        elif vv_ == "ok":
+            serious.append((label + ":verify", "unexpected_accept", "verify rc 0 on invalid mutation"))
+
+    data = make_blow5(300)
+    bp = os.path.join(wd, "schema.blow5")
+    common.write_file(bp, data)
+    op = os.path.join(wd, "schema.ontz")
+    r = cli.run(["enc", "--codec", "blow5", "--threads", "1", bp, op], timeout=60)
+    v, d = common.classify(r)
+    if v != "ok" or not os.path.exists(op):
+        sink.add("platform", name, "enc", "wrong_roundtrip", d)
+        sink.add("platform", name, "suite", "wrong_roundtrip", d)
+        return dict(feature=name, status="fail", detail=d)
+    cont = common.read_file(op)
+    inner = inner_from_container(cont)
+    ii = inner_info(inner)
+    mo = 80 + ii["model_len"] + ii["hdr_comp"]
+    mc = ii["meta_comp"]
+    counts["structured_bytes"] = len(cont)
+    counts["meta_raw"] = ii["meta_raw"]
+    counts["meta_comp"] = mc
+    counts["fmt"] = inner[mo] if mo < len(inner) else None
+    if ii["magic"] != b"B5Z2" or ii["ver"] != 4 or counts["fmt"] != 1 or mc >= ii["meta_raw"]:
+        serious.append(("structured_header", "spec_mismatch",
+                        "expected B5Z2 v4 structured meta fmt 1 < raw, got %r v%d fmt=%r %d/%d"
+                        % (ii["magic"], ii["ver"], counts["fmt"], mc, ii["meta_raw"])))
+    rd = cli.run(["dec", op, "-"], timeout=60)
+    vd, dd = common.classify(rd)
+    counts["structured_dec"] = vd
+    if vd != "ok" or rd["stdout"] != data:
+        serious.append(("structured_dec", "silent_corruption", dd or "decoded bytes differ"))
+    rv = cli.run(["verify", op], timeout=60)
+    if common.classify(rv)[0] != "ok" or b"ok: true" not in rv["stdout"]:
+        serious.append(("structured_verify", "wrong_roundtrip", "verify failed"))
+    rp = os.path.join(wd, "rebuilt.ontz")
+    common.write_file(rp, wrap_inner(inner))
+    rd = cli.run(["dec", rp, "-"], timeout=30)
+    if common.classify(rd)[0] != "ok" or rd["stdout"] != data:
+        serious.append(("rebuilt_dec", "silent_corruption", "rebuilt v4 container decode mismatch"))
+    else:
+        counts["rebuilt"] = "ok"
+
+    model_p = os.path.join(common.ROOT, "models", "model_uhr_fast64.sfm")
+    b3_p = os.path.join(wd, "schema_b5z3.ontz")
+    b3_inner = None
+    b3_ii = None
+    b3_mo = None
+    if not os.path.exists(model_p):
+        serious.append(("b5z3_model", "wrong_roundtrip", "model missing: " + model_p))
+    else:
+        r = cli.run(["enc", "--codec", "blow5-sf", "--model", model_p, "--sf-lr", "0.003",
+                     "--sf-bias-mode", "15", "--threads", "1", bp, b3_p], timeout=120)
+        v, d = common.classify(r)
+        if v != "ok" or not os.path.exists(b3_p):
+            serious.append(("b5z3_enc", "wrong_roundtrip", d))
+        else:
+            b3_cont = common.read_file(b3_p)
+            b3_inner = inner_from_container(b3_cont)
+            b3_ii = inner_info(b3_inner)
+            b3_mo = 80 + b3_ii["model_len"] + b3_ii["hdr_comp"]
+            counts["b5z3_bytes"] = len(b3_cont)
+            counts["b5z3_fmt"] = b3_inner[b3_mo] if b3_mo < len(b3_inner) else None
+            if b3_ii["magic"] != b"B5Z3" or b3_ii["ver"] != 4 or counts["b5z3_fmt"] != 1:
+                serious.append(("b5z3_header", "spec_mismatch",
+                                "expected B5Z3 v4 structured meta fmt 1, got %r v%d fmt=%r"
+                                % (b3_ii["magic"], b3_ii["ver"], counts["b5z3_fmt"])))
+            rd = cli.run(["dec", b3_p, "-"], timeout=120)
+            vd, dd = common.classify(rd)
+            counts["b5z3_dec"] = vd
+            if vd != "ok" or rd["stdout"] != data:
+                serious.append(("b5z3_dec", "silent_corruption", dd or "decoded bytes differ"))
+            rv = cli.run(["verify", b3_p], timeout=120)
+            if common.classify(rv)[0] != "ok" or b"ok: true" not in rv["stdout"]:
+                serious.append(("b5z3_verify", "wrong_roundtrip", "verify failed"))
+
+    def mut_inner(ver=None, xor=None, at=None, meta_cut=None, meta_append=b"",
+                  meta_raw_delta=0, meta_comp_delta=0, hcrc_bad=False, flags_xor=None,
+                  recm_xor=None, sigm_xor=None, nrec_xor=None, hdrlen_xor=None):
+        b = bytearray(inner)
+        if ver is not None:
+            b[4] = ver
+        if xor is not None:
+            b[at] ^= xor
+        if flags_xor:
+            b[5] ^= flags_xor
+        if recm_xor:
+            b[6] ^= recm_xor
+        if sigm_xor:
+            b[7] ^= sigm_xor
+        if hdrlen_xor:
+            struct.pack_into("<Q", b, 16, ii["hdr_len"] ^ hdrlen_xor)
+        if nrec_xor:
+            struct.pack_into("<I", b, 32, ii["n_records"] ^ nrec_xor)
+        if meta_raw_delta:
+            struct.pack_into("<Q", b, 40, ii["meta_raw"] + meta_raw_delta)
+        if meta_comp_delta:
+            struct.pack_into("<Q", b, 48, ii["meta_comp"] + meta_comp_delta)
+        if meta_cut is not None:
+            b = bytearray(bytes(b[:mo + meta_cut]) + bytes(b[mo + mc:]))
+            struct.pack_into("<Q", b, 48, meta_cut)
+        elif meta_append:
+            b = bytearray(bytes(b[:mo + mc]) + meta_append + bytes(b[mo + mc:]))
+            struct.pack_into("<Q", b, 48, mc + len(meta_append))
+        if hcrc_bad:
+            struct.pack_into("<I", b, 76, 0)
+        else:
+            struct.pack_into("<I", b, 76, ref.crc32c(bytes(b[:76])))
+        return bytes(b)
+
+    muts = [
+        ("b5_ver5", wrap_inner(mut_inner(ver=5)), "bad version"),
+        ("b5_ver1", wrap_inner(mut_inner(ver=1)), "bad version"),
+        ("b5_ver2", wrap_inner(mut_inner(ver=2)), "Unknown frame descriptor"),
+        ("b5_fmt2", wrap_inner(mut_inner(xor=0x03, at=mo)), ""),
+        ("b5_corrupt_meta", wrap_inner(mut_inner(xor=0x55, at=mo + mc // 2)), ""),
+        ("b5_meta_trunc", wrap_inner(mut_inner(meta_cut=mc - 3)), "bad slow5 metadata"),
+        ("b5_meta_append", wrap_inner(mut_inner(meta_append=b"\x00")), "bad slow5 metadata"),
+        ("b5_meta_raw_plus", wrap_inner(mut_inner(meta_raw_delta=100)), "bad slow5 metadata"),
+        ("b5_meta_comp_minus", wrap_inner(mut_inner(meta_comp_delta=-5)), "bad slow5 metadata"),
+        ("b5_hcrc_bad", wrap_inner(mut_inner(hcrc_bad=True)), "header crc mismatch"),
+        ("b5_flags_xor", wrap_inner(mut_inner(flags_xor=1)), "output size mismatch"),
+        ("b5_recm_xor", wrap_inner(mut_inner(recm_xor=1)), "output size mismatch"),
+        ("b5_sigm_xor", wrap_inner(mut_inner(sigm_xor=1)), "output size mismatch"),
+        ("b5_nrec_xor", wrap_inner(mut_inner(nrec_xor=1)), "meta overrun"),
+        ("b5_hdrlen_xor", wrap_inner(mut_inner(hdrlen_xor=1)), "zstd length mismatch"),
+    ]
+    if b3_inner is not None:
+        def mut3(ver=None, xor=None, at=None, meta_cut=None):
+            b = bytearray(b3_inner)
+            if ver is not None:
+                b[4] = ver
+            if xor is not None:
+                b[at] ^= xor
+            mc3 = b3_ii["meta_comp"]
+            if meta_cut is not None:
+                b = bytearray(bytes(b[:b3_mo + meta_cut]) + bytes(b[b3_mo + mc3:]))
+                struct.pack_into("<Q", b, 48, meta_cut)
+            return wrap_inner(fix_hcrc(bytes(b)))
+        muts += [
+            ("b5z3_ver5", mut3(ver=5), "bad version"),
+            ("b5z3_ver3", mut3(ver=3), "Unknown frame descriptor"),
+            ("b5z3_fmt2", mut3(xor=0x03, at=b3_mo), ""),
+            ("b5z3_meta_trunc", mut3(meta_cut=b3_ii["meta_comp"] - 3), "bad slow5 metadata"),
+        ]
+
+    fallbacks = {"vary_rg": dict(vary_rg=True), "non_uuid": dict(non_uuid=True),
+                 "bad_ch": dict(bad_ch=True), "tiny": dict(records=2)}
+    old_bin = os.environ.get("ONTZIP_OLD_BIN", "")
+    old_ok = bool(old_bin and os.path.exists(old_bin))
+
+    def old_run(args, timeout=60):
+        return common.run_cmd([old_bin] + list(args), timeout=timeout)
+
+    fb_ok = 0
+    fb_same = 0
+    fb_containers = {}
+    for lbl, kw in fallbacks.items():
+        kw = dict(kw)
+        recs = kw.pop("records", 300)
+        fdata = make_blow5(recs, **kw)
+        fbp = os.path.join(wd, "fb_%s.blow5" % lbl)
+        common.write_file(fbp, fdata)
+        fop = os.path.join(wd, "fb_%s.ontz" % lbl)
+        r = cli.run(["enc", "--codec", "blow5", "--threads", "1", fbp, fop], timeout=60)
+        v, d = common.classify(r)
+        if v != "ok" or not os.path.exists(fop):
+            serious.append(("fallback_%s_enc" % lbl, "wrong_roundtrip", d))
+            continue
+        ic = common.read_file(fop)
+        fb_containers[lbl] = ic
+        fii = inner_info(inner_from_container(ic))
+        if fii["magic"] != b"B5Z2" or fii["ver"] != 2:
+            serious.append(("fallback_%s_ver" % lbl, "spec_mismatch",
+                            "expected B5Z2 v2 fallback, got %r v%d" % (fii["magic"], fii["ver"])))
+        rd = cli.run(["dec", fop, "-"], timeout=60)
+        if common.classify(rd)[0] != "ok" or rd["stdout"] != fdata:
+            serious.append(("fallback_%s_dec" % lbl, "silent_corruption", "fallback decode mismatch"))
+        else:
+            fb_ok += 1
+        if old_ok:
+            oo = os.path.join(wd, "fb_%s_old.ontz" % lbl)
+            if os.path.exists(oo):
+                os.remove(oo)
+            ro = old_run(["enc", "--codec", "blow5", "--threads", "1", fbp, oo])
+            if common.classify(ro)[0] != "ok" or not os.path.exists(oo):
+                serious.append(("fallback_%s_old_enc" % lbl, "wrong_roundtrip", "old binary enc failed"))
+            else:
+                od = common.read_file(oo)
+                if od == ic:
+                    fb_same += 1
+                else:
+                    serious.append(("fallback_%s_identity" % lbl, "spec_mismatch",
+                                    "fallback container differs from old binary (%d vs %d bytes)" % (len(ic), len(od))))
+                rn = cli.run(["dec", oo, "-"], timeout=60)
+                if common.classify(rn)[0] != "ok" or rn["stdout"] != fdata:
+                    serious.append(("fallback_%s_new_dec_old" % lbl, "silent_corruption", "new reader failed old v2 container"))
+                out_o = os.path.join(wd, "fb_%s_oldout" % lbl)
+                if os.path.exists(out_o):
+                    os.remove(out_o)
+                ro2 = old_run(["dec", fop, out_o])
+                if common.classify(ro2)[0] != "ok" or not os.path.exists(out_o) or common.read_file(out_o) != fdata:
+                    serious.append(("fallback_%s_old_dec_new" % lbl, "wrong_roundtrip", "old binary failed fallback v2 container"))
+    counts["fallback_ok"] = fb_ok
+    counts["fallback_identical"] = fb_same
+    if "vary_rg" in fb_containers:
+        fb_in = inner_from_container(fb_containers["vary_rg"])
+        b = bytearray(fb_in)
+        b[4] = 4
+        muts.append(("b5_v2_as_v4", wrap_inner(fix_hcrc(bytes(b))), "bad slow5 metadata"))
+
+    mid = 16 + 40 + 100
+    cont_cases = [
+        ("c_corrupt_hdr", cont[:1] + bytes([cont[1] ^ 0xFF]) + cont[2:]),
+        ("c_corrupt_blkhdr", cont[:16] + bytes([cont[16] ^ 0xFF]) + cont[17:]),
+        ("c_corrupt_payload", cont[:mid] + bytes([cont[mid] ^ 0x5A]) + cont[mid + 1:]),
+        ("c_trunc_10", cont[:10]),
+        ("c_trunc_half", cont[:len(cont) // 2]),
+        ("c_trunc_last1", cont[:-1]),
+        ("c_append_1", cont + b"\x00"),
+    ]
+    for lbl, data_, needle in muts:
+        check_mut(lbl, data_, data, needle=needle)
+    for lbl, data_ in cont_cases:
+        check_mut(lbl, data_, data)
+
+    if old_ok:
+        out_o = os.path.join(wd, "old_v4.out")
+        if os.path.exists(out_o):
+            os.remove(out_o)
+        ro = old_run(["dec", op, out_o])
+        vo, do = common.classify(ro)
+        err = (ro["stderr"] + ro["stdout"]).decode("utf-8", "replace")
+        counts["old_v4_dec"] = vo
+        if vo in ("timeout", "trap", "crash"):
+            serious.append(("old_v4_dec", vo, do))
+        elif vo == "ok" or os.path.exists(out_o):
+            serious.append(("old_v4_dec", "unexpected_accept", "old binary accepted B5Z2 v4 or left output"))
+        elif "frame descriptor" not in err:
+            serious.append(("old_v4_dec", "wrong_error", err[:140]))
+        rv_o = old_run(["verify", op])
+        counts["old_v4_verify"] = common.classify(rv_o)[0]
+        if rv_o["rc"] == 0 or b"ok: true" in rv_o["stdout"]:
+            serious.append(("old_v4_verify", "unexpected_accept", "old verify accepted B5Z2 v4"))
+        if b3_p and os.path.exists(b3_p):
+            out_b3 = os.path.join(wd, "old_b5z3.out")
+            if os.path.exists(out_b3):
+                os.remove(out_b3)
+            ro = old_run(["dec", b3_p, out_b3])
+            vo, do = common.classify(ro)
+            err = (ro["stderr"] + ro["stdout"]).decode("utf-8", "replace")
+            counts["old_b5z3_dec"] = vo
+            if vo in ("timeout", "trap", "crash"):
+                serious.append(("old_b5z3_dec", vo, do))
+            elif vo == "ok" or os.path.exists(out_b3):
+                serious.append(("old_b5z3_dec", "unexpected_accept", "old binary accepted B5Z3 v4 or left output"))
+            elif "frame descriptor" not in err:
+                serious.append(("old_b5z3_dec", "wrong_error", err[:140]))
+            rv_o = old_run(["verify", b3_p])
+            counts["old_b5z3_verify"] = common.classify(rv_o)[0]
+            if rv_o["rc"] == 0 or b"ok: true" in rv_o["stdout"]:
+                serious.append(("old_b5z3_verify", "unexpected_accept", "old verify accepted B5Z3 v4"))
+        old_schema = os.path.join(wd, "old_schema.ontz")
+        if os.path.exists(old_schema):
+            os.remove(old_schema)
+        ro = old_run(["enc", "--codec", "blow5", "--threads", "1", bp, old_schema])
+        vo, do = common.classify(ro)
+        counts["old_schema_enc"] = vo
+        if vo != "ok" or not os.path.exists(old_schema):
+            serious.append(("old_schema_enc", "wrong_roundtrip", do))
+        else:
+            osi = inner_info(inner_from_container(common.read_file(old_schema)))
+            counts["old_schema_ver"] = osi["ver"]
+            if osi["magic"] != b"B5Z2" or osi["ver"] != 2:
+                serious.append(("old_schema_ver", "spec_mismatch",
+                                "expected old B5Z2 v2 container, got %r v%d" % (osi["magic"], osi["ver"])))
+            rn = cli.run(["dec", old_schema, "-"], timeout=60)
+            vn, dn = common.classify(rn)
+            counts["new_dec_old_schema"] = vn
+            if vn != "ok" or rn["stdout"] != data:
+                serious.append(("new_dec_old_schema", "silent_corruption", dn or "new reader failed old B5Z2 v2 container"))
+    else:
+        counts["old_bin"] = "not-set"
+
+    status = "pass" if not serious else "fail"
+    detail = " ".join("%s=%s" % (k, v) for k, v in sorted(counts.items()) if not isinstance(v, list))
+    for tag, kind, d_ in serious:
+        sink.add("platform", name, tag, kind, d_)
+    sink.add("platform", name, "suite", "ok" if not serious else serious[0][1], detail)
+    return dict(feature=name, status=status, counts=counts, detail=detail, serious=serious)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=common.DEFAULT_BIN)
@@ -4097,6 +4865,8 @@ def main():
         results.append(probe_wave14_bamz6_default(cli, tmpdir, sink))
         results.append(probe_wave15_fqz9_v3_paf(cli, tmpdir, sink))
         results.append(probe_wave15_ontc_dna_cm2(cli, tmpdir, sink))
+        results.append(probe_wave15_fqz10_structured(cli, tmpdir, sink))
+        results.append(probe_wave15_blow5_meta_v4(cli, tmpdir, sink))
     finally:
         common.cleanup(tmpdir)
     out = dict(bin=args.bin, summary=sink.summary(), results=results)

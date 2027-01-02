@@ -1933,3 +1933,55 @@ findings + 1 pre-existing advice, `blood test --timeout 120` 322/322 (0 failures
   1,584,145,154 B `d3d94ace…` (−365,057 B = −365,052 B DNA blocks + −5 B metadata comp);
   verify OK 16/16; old 15A binary rejects cleanly; new binary decodes baseline codec-3
   archive byte-exactly. Details in `docs/RESULTS.md` Wave 15B H2k.
+
+### 13.19 Wave 15D H2k final verification (`c4fa0a4` / `e7b0d4c`, `36f29713…`, 2027-01-02)
+
+Independent verification and landing of Wave 15D (FQZ10 no-ref header robustness + structured
+FASTQ headers + structured BLOW5 metadata, `e7b0d4c` merged onto Wave 15B H2k `9b1933f`).
+Gates: `blood check` ok, `blood lint` 0 findings + 1 pre-existing advice, `blood test --timeout
+120` 328/328 (0 failures, 0 skipped, 0 timeouts, 92 s), selftest 34/34, legacy 50/50
+(refreshed `36f29713…`), Python 46/46, `make lib-test` 13/13, `make linux` ok (`0fdccaf2…`).
+
+- **New probe `fqz10_structured` (platform):** synthetic 200-read UUID-headered FASTQ with
+  keys encodes to FQZ9 v1 flags 5 (all-plus + structured typed-column), decodes byte-exact,
+  verifies; rebuilt container decodes identically. 34 crafted mutations with refreshed
+  container CRCs (flags unknown bit 4/5, two layouts 0x07, no layout 0x01, zero 0x00; header
+  n_reads/n_keys/keylen corruption; truncations, trailing byte; archive version 2/9) →
+  34 clean_fail, 0 accepted, 0 crash/trap. Heterogeneous UUID-header FASTQ → flags 9
+  (all-plus + raw-zstd); rebuilt decodes byte-exact; 6 crafted mutations (flags 5/11/1,
+  truncation, trailing, corrupt raw frame) clean_fail. Non-UUID headers rejected cleanly
+  (`fastq-nn header`). FQZ9 v3 64-read `--ref`/`--paf` synthetic → mode 0 header flags 5,
+  decodes byte-exact, verify --ref ok; 7 crafted mutations (flags 0x07/0x15, header n_reads,
+  header mode 2, version 9, truncation, trailing) clean_fail. Old 15B binary `ff280bc8…`
+  rejects structured FQZ10 (`dec` rc 1 `fastq header`, no output), raw-zstd flag bit 3,
+  and v3 structured (rc 1, no output; verify not ok), and encodes legacy tokenized FQZ10
+  (flags 3) and v3 mode 0 archives that the new reader decodes byte-exactly.
+- **New probe `blow5_meta_v4` (platform):** synthetic 300-record mode-0 BLOW5 matching the
+  structured schema encodes to B5Z2 inner version 4 (meta_raw 35,292 B → meta_comp 5,982 B,
+  fmt 1), decodes byte-exact, verifies; rebuilt container decodes identically. B5Z3 v4
+  (`--codec blow5-sf --model models/model_uhr_fast64.sfm --sf-lr 0.003 --sf-bias-mode 15`)
+  also version 4 fmt 1, decodes byte-exact, verifies. Four fallback inputs (varying
+  read_group, non-UUID rid, non-canonical channel, 2-record tiny) all write B5Z2 version 2
+  byte-identically to the old 15B binary and round-trip. 27 crafted mutations with refreshed
+  container CRCs (version 5/1/2, fmt 2, corrupt meta, meta truncation/append, meta_raw +100,
+  meta_comp −5, header CRC, flags/recm/sigm/n_records/hdr_len flips, fallback v2 forced to
+  v4, B5Z3 version 5/3, fmt 2, meta truncation) → 27 clean_fail, 0 accepted, 0 crash/trap;
+  container-level corrupt/truncated/append cases clean_fail. Old 15B binary `ff280bc8…`
+  rejects B5Z2 v4 and B5Z3 v4 cleanly (`dec` rc 1 `Unknown frame descriptor`, no output;
+  `verify` ok: false) and decodes the fallback v2 containers; new reader decodes old 15B
+  B5Z2 v2 containers byte-exactly.
+- **Probe updates:** `platform_test.py` on main (15B fixes: `probe_ontc_cram_recipe` OOB
+  codec 5, `probe_wave15_fqz9_v3_paf` `ONTZIP_OLD_BIN_PRE15A` + classify fix,
+  `probe_wave15_ontc_dna_cm2`) plus `probe_wave15_fqz10_structured` and
+  `probe_wave15_blow5_meta_v4`; old-binary checks use `ONTZIP_OLD_BIN` (15B `ff280bc8…`).
+- **Refreshed suites on `36f29713…`** (2027-01-02T09:38:33Z–2027-01-02T09:47:46Z, 553 s, host load
+  1.6–2.9; `serious_total=0`): corrupt 16/16 codecs, 28,616 cases; fuzz 21/21 targets,
+  1,856 cases; stream 22/22; cross_version 47/47 (21 legacy); platform **43/43** probe
+  results (41 Wave 15B probes + `fqz10_structured` + `blow5_meta_v4`); audit 48 probes,
+  47 ok / 1 info / 0 defects (only pre-existing `auto_tiny_fastq`). Counts for unchanged
+  suites match §13.18.
+- **Results refreshed:** `results/wave4_summary.json` (build sha256 `36f29713…`, size
+  11,931,395), `wave4_report.md`, `platform.json`, `audit.json`, `audit_probe.json`,
+  `audit_probe.log`, `stream.json`, `cross_version.json`, `corrupt.json`, `fuzz.json`,
+  `run.log` (paths scrubbed to `python3`/`~/ontzip`).
+- **16-member archive re-create (ONTC):** re-created on the combined build `36f29713…`: **1,583,113,580 B** sha256 `dd90b38b1cfef6217117ce8a44263426776c2a1c323907141c86157f0fe8995` (174,254 chunks, 211 blocks: 150 raw, 33 zstd, 0 LZMA, 28 DNA-CM2; verify OK 16/16; create 882.52 s / verify 894.06 s, max RSS 4.19 GB / 2.81 GB, host load 2.25–7.54); −666,517 B vs Wave 15B H2k 1,583,780,097 B `f06553d5…`, −1,031,574 B vs baseline H2j 1,584,145,154 B `d3d94ace…`; zymo content −1,467,353 B, UHR −280,353 B, other 14 members unchanged (plasmid_basecalls routing unchanged `fastq-cons`); block repacking (212 → 211 blocks, zstd 34 → 33) offsets the member delta by +1,081,571 B; old binaries reject new payloads cleanly; new binary decodes old 15B/H2j archives byte-exactly; range checks 12/12 VCF/BED + 8/8 BAM + 6/6 malformed requests rejected cleanly + 7/7 full extracts SHA = source.

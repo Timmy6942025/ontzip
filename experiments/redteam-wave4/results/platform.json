@@ -2,10 +2,10 @@
  "bin": "build/ontzip",
  "summary": {
   "counts": {
-   "ok": 41
+   "ok": 43
   },
   "serious": 0,
-  "total": 41
+  "total": 43
  },
  "results": [
   {
@@ -164,7 +164,7 @@
     "oob": 74,
     "oob_clean_fail": 74
    },
-   "detail": "archive=2981B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
+   "detail": "archive=2982B recipe=1390B corrupt=44 clean_fail=40 accepted_valid=4 crafted=17 oob=74",
    "serious": []
   },
   {
@@ -374,7 +374,7 @@
     "blocks": 2,
     "codec4_blocks": 1,
     "codec3_blocks": 1,
-    "archive_bytes": 394630,
+    "archive_bytes": 394631,
     "range_ok": 7,
     "pure_blocks": 2,
     "pure_codec4": 2,
@@ -403,7 +403,66 @@
     "old_archive_codec3": 3,
     "new_extract_old_codec3": "ok"
    },
-   "detail": "accepted_mixed=0 accepted_valid=5 archive_bytes=394630 blocks=2 clean_fail=38 codec3_blocks=1 codec4_blocks=1 crafted=43 new_extract_old_codec3=ok old_archive_codec3=3 old_create_codec3=ok old_extract_codec3=ok old_extract_codec4=clean_fail old_info_codec4=clean_fail opt_out_blocks=2 opt_out_bytes=1056017 opt_out_codec34=0 pure_archive_bytes=1051087 pure_blocks=2 pure_codec4=2 range_ok=7 small_blocks=3 small_codec3=3 small_codec4=0",
+   "detail": "accepted_mixed=0 accepted_valid=5 archive_bytes=394631 blocks=2 clean_fail=38 codec3_blocks=1 codec4_blocks=1 crafted=43 new_extract_old_codec3=ok old_archive_codec3=3 old_create_codec3=ok old_extract_codec3=ok old_extract_codec4=clean_fail old_info_codec4=clean_fail opt_out_blocks=2 opt_out_bytes=1056017 opt_out_codec34=0 pure_archive_bytes=1051087 pure_blocks=2 pure_codec4=2 range_ok=7 small_blocks=3 small_codec3=3 small_codec4=0",
+   "serious": []
+  },
+  {
+   "feature": "fqz10_structured",
+   "status": "pass",
+   "counts": {
+    "structured_flags": 5,
+    "structured_bytes": 347479,
+    "structured_dec": "ok",
+    "rebuilt": "ok",
+    "crafted": 34,
+    "clean_fail": 34,
+    "rawzstd_flags": 9,
+    "rawzstd_bytes": 338788,
+    "rawzstd_dec": "ok",
+    "non_uuid_enc": "clean_fail",
+    "v3_flags": 5,
+    "v3_header_mode": 0,
+    "v3_dec": "ok",
+    "old_structured_dec": "clean_fail",
+    "old_rawzstd_dec": "clean_fail",
+    "old_structured_verify": "clean_fail",
+    "old_v3_dec": "clean_fail",
+    "old_v3_verify": "clean_fail",
+    "old_syn_enc": "ok",
+    "old_syn_flags": 3,
+    "new_dec_old_syn": "ok",
+    "old_v3_enc": "ok",
+    "new_dec_old_v3": "ok"
+   },
+   "detail": "clean_fail=34 crafted=34 new_dec_old_syn=ok new_dec_old_v3=ok non_uuid_enc=clean_fail old_rawzstd_dec=clean_fail old_structured_dec=clean_fail old_structured_verify=clean_fail old_syn_enc=ok old_syn_flags=3 old_v3_dec=clean_fail old_v3_enc=ok old_v3_verify=clean_fail rawzstd_bytes=338788 rawzstd_dec=ok rawzstd_flags=9 rebuilt=ok structured_bytes=347479 structured_dec=ok structured_flags=5 v3_dec=ok v3_flags=5 v3_header_mode=0",
+   "serious": []
+  },
+  {
+   "feature": "blow5_meta_v4",
+   "status": "pass",
+   "counts": {
+    "structured_bytes": 7879,
+    "meta_raw": 35292,
+    "meta_comp": 5982,
+    "fmt": 1,
+    "structured_dec": "ok",
+    "rebuilt": "ok",
+    "b5z3_bytes": 7879,
+    "b5z3_fmt": 1,
+    "b5z3_dec": "ok",
+    "fallback_ok": 4,
+    "fallback_identical": 4,
+    "crafted": 27,
+    "clean_fail": 27,
+    "old_v4_dec": "clean_fail",
+    "old_v4_verify": "clean_fail",
+    "old_b5z3_dec": "clean_fail",
+    "old_b5z3_verify": "clean_fail",
+    "old_schema_enc": "ok",
+    "old_schema_ver": 2,
+    "new_dec_old_schema": "ok"
+   },
+   "detail": "b5z3_bytes=7879 b5z3_dec=ok b5z3_fmt=1 clean_fail=27 crafted=27 fallback_identical=4 fallback_ok=4 fmt=1 meta_comp=5982 meta_raw=35292 new_dec_old_schema=ok old_b5z3_dec=clean_fail old_b5z3_verify=clean_fail old_schema_enc=ok old_schema_ver=2 old_v4_dec=clean_fail old_v4_verify=clean_fail rebuilt=ok structured_bytes=7879 structured_dec=ok",
    "serious": []
   }
  ]

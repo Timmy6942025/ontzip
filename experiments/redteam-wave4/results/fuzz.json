@@ -222,8 +222,8 @@
    "input_kind": "fastq_nn",
    "input_bytes": 720,
    "file_counts": {
-    "accepted_invalid": 13,
-    "clean_fail": 51
+    "accepted_invalid": 14,
+    "clean_fail": 50
    },
    "payload_counts": {
     "clean_fail": 56
@@ -238,8 +238,8 @@
    "input_kind": "fastq_nn",
    "input_bytes": 720,
    "file_counts": {
-    "accepted_invalid": 13,
-    "clean_fail": 51
+    "accepted_invalid": 14,
+    "clean_fail": 50
    },
    "payload_counts": {
     "clean_fail": 56

@@ -1,17 +1,19 @@
 # ONTZ quickstart
 
-This walkthrough was run end-to-end on the **Wave 15B H2k final verification build** on
-`main` `1fb261e` (ONTC DNA-CM2 block codec `BLOCK_DNA_CM2 = 4` on Wave 15A FQZ9 v3
-reference-relative `fastq-nn` (`--ref`/`--paf`) on Wave 13+14 H2j-verified `7395555` = Wave 14B
-BAMZ v6 6 MiB default block size + SME batch worker policy on Wave 14A `3e25cad` FQZ10 SME
-batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on Wave 13C `b87af1e` v1.0.1 release
-notes on H2i-verified `8e58609`, 2027-01-02): `build/ontzip`
-**11,782,275 B**, SHA-256 `ff280bc80a7b5d3647b9e5174e55ab88f2c9c853855f7f5bfa9adf92f8a571f3`
+This walkthrough was run end-to-end on the **Wave 15D H2k final verification build** on
+`main` `c4fa0a4` (structured FASTQ header codec + structured BLOW5 metadata (`e7b0d4c`)
+on Wave 15B ONTC DNA-CM2 block codec `BLOCK_DNA_CM2 = 4` (`84b3046`) on Wave 15A FQZ9 v3
+reference-relative `fastq-nn` (`--ref`/`--paf`) on Wave 13+14 H2j-verified `7395555` = Wave
+14B BAMZ v6 6 MiB default block size + SME batch worker policy on Wave 14A `3e25cad` FQZ10
+SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on Wave 13C `b87af1e` v1.0.1
+release notes on H2i-verified `8e58609`, 2027-01-02): `build/ontzip`
+**11,931,395 B**, SHA-256 `36f2971395984dd69923bf89773ddffb3e762b020ce139ae5e174db5d0138237`
 (Apple M4 Pro, macOS arm64, Blood v0.0.28). Every command below was executed on that binary
 and every size and SHA-256 value matched the captured outputs (first captured on the Wave 8
 H2f build `fd59bc10…`, re-verified on the v1.0.0 build `79bc926c…`, the v1.0.1 candidate Wave
 10 H2h `bf2b6537…`, the H2i build `999bfd1d…`, the H2j build `846289b7…`, the Wave 15A H2k
-build `55fbf510…`, and the Wave 15B H2k build `ff280bc8…`). Paths use `/tmp/ontz-qs` for scratch containers.
+build `55fbf510…`, the Wave 15B H2k build `ff280bc8…`, and the Wave 15D H2k build
+`36f29713…`). Paths use `/tmp/ontz-qs` for scratch containers.
 
 Wave 13+14 changed three writer defaults relative to H2i: BAMZ v6 (`--codec bam2`) now defaults
 to 6 MiB blocks (explicit `--block-size 32M` reproduces every pre-14B BAMZ v6 container hash),
@@ -20,16 +22,16 @@ T=4 with `ONTZIP_SME=0` or on non-SME hosts; the BAMZ v6 and ONTC rows below ref
 defaults), and BAM/BAM2 ONTC range reads skip the reference build for empty/zero-raw ranges.
 
 The same build is also cross-compiled to a static x86-64 Linux binary:
-`build/ontzip-linux` **12,141,856 B**, SHA-256
-`ea16cc2beeb3727cb610a5c8d1552a4fb8852d33c0eea9cb7bb7eeba5b5f5a59` (`make linux`), runtime
-verified on GitHub Actions run 53266818886. Sizes and SHA-256 values are deterministic;
+`build/ontzip-linux` **12,276,832 B**, SHA-256
+`0fdccaf2ab829de85d5ffd9db3f94d6e555a625c7796a6b2666c15ede82e3271` (`make linux`), runtime
+verified on GitHub Actions run 53282123462. Sizes and SHA-256 values are deterministic;
 timings (`elapsed_ms`, MB/s) vary with host load and are shown as captured.
 
 The v1.0.0 release binaries remain `79bc926c…` / `4d847616…`. v1.0.1 is **released** at tag
 `v1.0.1` (commit `e85df74`, 2027-01-01) with binaries `999bfd1d…` / `cc915742…`; see
-[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md). `main` (`1fb261e`, Wave 15B H2k docs) is ahead of
-v1.0.1 with the post-release Wave 13A/14A/14B/15A/15B changes, verified in the H2k passes
-(`55fbf510…`, `ff280bc8…`) and summarized in [CHANGELOG.md](../CHANGELOG.md) and [RESULTS.md](RESULTS.md).
+[RELEASE_NOTES_v1.0.1.md](RELEASE_NOTES_v1.0.1.md). `main` (`c4fa0a4`, Wave 15D H2k docs) is ahead of
+v1.0.1 with the post-release Wave 13A/14A/14B/15A/15B/15D changes, verified in the H2k passes
+(`55fbf510…`, `ff280bc8…`, `36f29713…`) and summarized in [CHANGELOG.md](../CHANGELOG.md) and [RESULTS.md](RESULTS.md).
 
 ## 1. Build and identify the binary
 
@@ -43,7 +45,7 @@ export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cd ontzip
 blood build -o build/ontzip
 shasum -a 256 build/ontzip
-# ff280bc80a7b5d3647b9e5174e55ab88f2c9c853855f7f5bfa9adf92f8a571f3  build/ontzip  (final Wave 15B H2k build; earlier Wave 15A H2k 55fbf510…, H2j 846289b7…, v1.0.1 release 999bfd1d…, v1.0.0 79bc926c…)
+# 36f2971395984dd69923bf89773ddffb3e762b020ce139ae5e174db5d0138237  build/ontzip  (final Wave 15D H2k build; earlier Wave 15B H2k ff280bc8…, Wave 15A H2k 55fbf510…, H2j 846289b7…, v1.0.1 release 999bfd1d…, v1.0.0 79bc926c…)
 ./build/ontzip --version
 # ontzip 1.0.1
 # container: ontz-v1 (version 1)
@@ -181,9 +183,10 @@ requires UUID-headered 4-line FASTQ (pipe `gzip -dc`; gzip input is rejected). I
 and decodes with `./build/ontzip dec archive.ontz out.fastq`. Wave 14A selects `T=128` on
 SME hosts at `--threads 4` (T=192 at `--threads 6+`); `ONTZIP_SME=0` or a non-SME host
 uses the canonical T=4 stream encoder (byte-identical to pre-14A containers), and
-`ONTZIP_SME_T=N` forces a stream count (T=16 reproduces canonical T=16 bytes). On the H2j
-build `gm24631_271` is **76,418,655 B** (`829aac1a…`, 10 blocks, T=128) by default and
-**76,417,107 B** (`30bbdffc…`) with `ONTZIP_SME=0`; both decode to SHA-256 `417e1b94…`.
+`ONTZIP_SME_T=N` forces a stream count (T=16 reproduces canonical T=16 bytes). On the Wave 15D
+build `gm24631_271` is **76,398,740 B** (`3388a7a9…`, 10 blocks, T=128) by default and
+**76,397,192 B** (derived from the header delta; T=4) with `ONTZIP_SME=0`; both decode to
+SHA-256 `417e1b94…`.
 
 ### BED (BEDZ v2)
 
@@ -409,11 +412,11 @@ and in [PLATFORM.md](PLATFORM.md) §4. Summary of the release build:
 |---|---|---|
 | Raw signal ONTR | `auto` → `signal-fast` SDW1: 56,818,260 B (6.5783 b/s) on `signal_subset.ontr`; fastest decode `signal-speed` SFSH 57,364,988 B (6.6420 b/s) | `signal-scm3` 64M: 56,092,001 B (6.4942 b/s); `signal-fst2` fast high-ratio tier: 56,578,012 B, decode 1467.7 MB/s 8T; `signal-sf --model <model.sfm>` SF v3: 55,669,815 B (6.4454 b/s) on `signal_subset.ontr` |
 | Raw signal POD5 | `pod5` (native POD5, SCM3): 511,722,541 B on `plasmid_556.pod5`; 230,175,242 B on `chrom_acc_576.pod5` | `signal-sf --model` (SF v3): 498,773,529 B on `plasmid_556.pod5` (-9.97% vs VBZ), 226,750,552 B on `chrom_acc_576.pod5`; `pod5 --block-size 64M` SCM3: 229,329,414 B on chrom |
-| FASTQ | `fastq` (FQZ1 at 8M): 87,700,166 B on `gm24631_271`; FQZ4 v2 at 64M: 85,626,905 B | `fastq-nn` (FQZ10): 76,418,655 B on `gm24631_271` (-10.18% vs SPRING, -22.70% vs zstd `-19`; SME-host default T=128, canonical `ONTZIP_SME=0`/non-SME 76,417,107 B); 155,010,632 B zymo (canonical 155,009,073 B); 270,171,281 B 16S (canonical 270,169,721 B) (slow, whole-file, UUID-headered 4-line input) |
+| FASTQ | `fastq` (FQZ1 at 8M): 87,700,166 B on `gm24631_271`; FQZ4 v2 at 64M: 85,626,905 B | `fastq-nn` (FQZ10): 76,398,740 B on `gm24631_271` (-10.20% vs SPRING, -22.71% vs zstd `-19`; SME-host default T=128, canonical `ONTZIP_SME=0`/non-SME 76,397,192 B); 153,543,279 B zymo (canonical 153,541,720 B); 269,986,436 B 16S (canonical 269,984,876 B); v2 gm 77,919,792 B (slow, whole-file, UUID-headered 4-line input) |
 | BAM | `bam --ref` (BAMZ v1 rANS): 109,754,801 B on `demo_tumor.bam`; 222 MB/s 1T / 570 MB/s 4T decode | `bam2 --ref` (BAMZ v6, 6 MiB default): 91,593,234 B (`dbe4c1b1…`, 62 blocks; +0.1347% vs 32 MiB); normal 41,653,647 B; demo 30,208,111 B; explicit `--block-size 32M` reproduces 91,470,017 B (-17.01% vs CRAM v3.1), normal 41,563,780 B, demo 30,126,526 B (slow) |
 | VCF | `vcf` (VCF4): 20,599,877 B on GIAB happy (-79.86% vs BGZF); Tier 1 9,795,367 B; SUP 19,668,485 B | VCF4 is already the smallest VCF format in ONTZ |
 | BED | `bed` (BEDZ v2): GIAB BED 10,745,826 B (-66.09% vs zstd `-19`); pileup 7,134,583 B | BEDZ v2 is the archive format |
-| Many files | `corpus create` manifest mode `best` (ONTC v2, dedup + recipes) | `best` with DNA-CM2 / CRAM recipe `CRR1` / joint FASTQ+BAM recipe `BFQ1`: 16-member archive **1,583,780,097 B** (`f06553d5…`; 174,436 chunks, 212 blocks: 150 raw, 34 zstd, 0 LZMA, 28 DNA-CM2; −365,057 B vs the H2j archive 1,584,145,154 B `d3d94ace…` = −365,052 B DNA blocks + −5 B metadata comp); joint FASTQ+BAM archive 105,824,256 B (H2i measurement, not re-run in H2j/H2k) |
+| Many files | `corpus create` manifest mode `best` (ONTC v2, dedup + recipes) | `best` with structured FQZ10 headers + structured BLOW5 metadata + DNA-CM2 / CRAM recipe `CRR1` / joint FASTQ+BAM recipe `BFQ1`: 16-member archive **1,583,113,580 B** (`dd90b38b…`; 174,254 chunks, 211 blocks: 150 raw, 33 zstd, 0 LZMA, 28 DNA-CM2; −666,517 B vs the Wave 15B archive 1,583,780,097 B `f06553d5…`, −1,031,574 B vs the H2j archive 1,584,145,154 B `d3d94ace…`; 16 members, 3 refs; plasmid_basecalls routing unchanged `fastq-cons`); joint FASTQ+BAM archive 105,824,256 B (H2i measurement, not re-run in H2j/H2k) |
 
 `signal-sf`, `fastq-nn`, `cram`, and ONTC recipes are explicit-only: neither `auto` nor
 `--profile` selects them. `--profile fast|balanced|max|archive` selects the per-format plan
