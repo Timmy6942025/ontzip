@@ -67,6 +67,6 @@ pub fn fastq_encode(raw: [u8], mut out: std.bytes.Bytes) fails { ontzip.codec.Co
     ontzip.fastq.codec.encode_into(raw, mut out)?
 }
 
-pub fn fastq_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) fails { ontzip.codec.CodecError } {
+pub fn fastq_decode(comp: [u8], raw_len: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {
     ontzip.fastq.codec.decode_into(comp, raw_len, mut out)?
 }

@@ -1949,6 +1949,7 @@ const AUX_BLOCK_ENTRY_LEN: u64 = 54
 
 struct S5Inner {
     is_blow5: bool
+    version: u8
     recm: u8
     sigm: u8
     file_size: u64
@@ -1978,9 +1979,9 @@ priv fn s5_parse_header(hdr: [u8], inner_len: u64) -> S5Inner needs { ontzip.sig
         fail .BadMagic
     }
     if hdr[3] == '2' {
-        if hdr[4] != 2 { fail .BadVersion { version: hdr[4] } }
+        if hdr[4] != 2 && hdr[4] != 4 { fail .BadVersion { version: hdr[4] } }
     } else {
-        if hdr[4] != 3 { fail .BadVersion { version: hdr[4] } }
+        if hdr[4] != 3 && hdr[4] != 4 { fail .BadVersion { version: hdr[4] } }
     }
     let hcrc = ontzip.fast5.block.rd_u32(hdr, 76)
     if ontzip.slow5.crc32c(hdr[0..76]) != hcrc {
@@ -2010,6 +2011,7 @@ priv fn s5_parse_header(hdr: [u8], inner_len: u64) -> S5Inner needs { ontzip.sig
     let verb_start = inner_len - verbatim_len
     S5Inner {
         is_blow5: (flags & 1) != 0,
+        version: hdr[4],
         recm: recm,
         sigm: sigm,
         file_size: file_size,
@@ -2035,9 +2037,16 @@ priv fn s5_parse_header(hdr: [u8], inner_len: u64) -> S5Inner needs { ontzip.sig
 priv fn s5_read_meta(r: Reader, info: S5Inner) -> std.bytes.Bytes needs { std.sys.Fs, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let comp = r.read_raw_range(info.meta_comp_off, info.meta_comp_len)?
     let meta = std.bytes.Bytes.with_capacity(info.meta_raw_len)
-    match ontzip.slow5.zstd_decompress_into(comp.view_of(), info.meta_raw_len, mut meta) {
-        .Ok(_) => (),
-        .Err(e) => fail .Invalid { reason: e },
+    if info.version == 4 {
+        match ontzip.slow5.meta.decode_meta_structured(comp.view_of(), info.meta_raw_len) {
+            .Ok(b) => meta.push_bytes(b.view_of()),
+            .Err(e) => fail .Invalid { reason: e },
+        }
+    } else {
+        match ontzip.slow5.zstd_decompress_into(comp.view_of(), info.meta_raw_len, mut meta) {
+            .Ok(_) => (),
+            .Err(e) => fail .Invalid { reason: e },
+        }
     }
     if meta.len() != info.meta_raw_len {
         fail .Invalid { reason: "slow5 meta length mismatch" }
@@ -2427,9 +2436,9 @@ priv fn f5_parse_header(hdr: [u8], inner_len: u64) -> F5Inner needs { ontzip.sig
         fail .BadMagic
     }
     if hdr[3] == '2' {
-        if hdr[4] != 2 { fail .BadVersion { version: hdr[4] } }
+        if hdr[4] != 2 && hdr[4] != 4 { fail .BadVersion { version: hdr[4] } }
     } else {
-        if hdr[4] != 3 { fail .BadVersion { version: hdr[4] } }
+        if hdr[4] != 3 && hdr[4] != 4 { fail .BadVersion { version: hdr[4] } }
     }
     let hcrc = ontzip.fast5.block.rd_u32(hdr, 76)
     if ontzip.fast5.crc32c(hdr[0..76]) != hcrc {

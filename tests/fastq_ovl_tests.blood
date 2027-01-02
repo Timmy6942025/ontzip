@@ -146,28 +146,32 @@ test "fastq ovl corrupted flips fail cleanly" {
 }
 
 test "fastq ovl decode dispatch through root codec" {
-    let raw = make_template_block(6)
-    let comp = std.bytes.Bytes.new()
-    ontzip.fastq.ovl.encode_into(raw.view_of(), mut comp)?
-    let dec = std.bytes.Bytes.new()
-    ontzip.fastq.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
-    assert dec.len() == raw.len()
-    assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = make_template_block(6)
+        let comp = std.bytes.Bytes.new()
+        ontzip.fastq.ovl.encode_into(raw.view_of(), mut comp)?
+        let dec = std.bytes.Bytes.new()
+        ontzip.fastq.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
+        assert dec.len() == raw.len()
+        assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
+    }
 }
 
 test "fastq ovl encode dispatch through root codec for large blocks" {
-    let rec = b"@r1\nACGTACGTACGTACGT\n+\nIIIIIIIIIIIIIIII\n"
-    let raw = std.bytes.Bytes.with_capacity(17_000_000)
-    while raw.len() < 16_777_216 {
-        raw.push_bytes(rec)
+    provide { ontzip.bam.zstd.ZstdC } {
+        let rec = b"@r1\nACGTACGTACGTACGT\n+\nIIIIIIIIIIIIIIII\n"
+        let raw = std.bytes.Bytes.with_capacity(17_000_000)
+        while raw.len() < 16_777_216 {
+            raw.push_bytes(rec)
+        }
+        let comp = std.bytes.Bytes.new()
+        ontzip.fastq.codec.encode_into(raw.view_of(), mut comp)?
+        let cs = comp.view_of()
+        assert cs.len() >= 4
+        assert cs[0] == 'F' && cs[1] == 'Q' && cs[2] == 'Z' && cs[3] == '3'
+        let dec = std.bytes.Bytes.new()
+        ontzip.fastq.codec.decode_into(cs, raw.len(), mut dec)?
+        assert dec.len() == raw.len()
+        assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
     }
-    let comp = std.bytes.Bytes.new()
-    ontzip.fastq.codec.encode_into(raw.view_of(), mut comp)?
-    let cs = comp.view_of()
-    assert cs.len() >= 4
-    assert cs[0] == 'F' && cs[1] == 'Q' && cs[2] == 'Z' && cs[3] == '3'
-    let dec = std.bytes.Bytes.new()
-    ontzip.fastq.codec.decode_into(cs, raw.len(), mut dec)?
-    assert dec.len() == raw.len()
-    assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
 }

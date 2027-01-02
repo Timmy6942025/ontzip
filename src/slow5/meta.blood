@@ -1,0 +1,703 @@
+namespace ontzip.slow5.meta
+
+// Structured BLOW5 metadata codec (B5Z2/B5Z3 version 4): encodes the mode-0
+// record framing (prefix/suffix fields of the slow5 binary record schema) as
+// typed columns. Decoding rebuilds the exact meta_raw byte stream; any record
+// outside the mode-0 schema falls back to the version 2/3 zstd meta_raw path.
+
+const META_FMT: u8 = 1
+const MAX_BLOB: u64 = 536_870_912
+
+const INT_BITPACK: u8 = 0
+const INT_COL_LZMA: u8 = 1
+const INT_COL_ZSTD: u8 = 2
+const INT_SEQDELTA_LZMA: u8 = 3
+const INT_SEQDELTA_ZSTD: u8 = 4
+
+priv fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+priv fn is_hex_lower(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+}
+
+priv fn hex_val(c: u8) -> u8 {
+    if c <= '9' { c - '0' } else { (c - 'a') + 10 }
+}
+
+priv fn uuid_ok(d: [u8], at: u64) -> bool {
+    if at + 36 > d.len() { return false }
+    for t in 0..36 {
+        let c = d[at + t]
+        if t == 8 || t == 13 || t == 18 || t == 23 {
+            if c != '-' { return false }
+        } else if !is_hex_lower(c) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn uuid_to_bytes(d: [u8], at: u64, mut out: Vec<u8>) {
+    let nib: u8 = 0
+    let cnt: u64 = 0
+    for t in 0..36 {
+        let c = d[at + t]
+        if c != '-' {
+            nib = (nib << 4) | hex_val(c)
+            cnt += 1
+            if (cnt & 1) == 0 {
+                out.push(nib)
+                nib = 0
+            }
+        }
+    }
+}
+
+priv fn push_uuid_hex(mut out: std.bytes.Bytes, d: [u8], at: u64) {
+    for t in 0..16 {
+        if t == 4 || t == 6 || t == 8 || t == 10 { out.push_byte('-') }
+        let x = d[at + t]
+        let hi = x >> 4
+        let lo = x & 15
+        out.push_byte(if hi < 10 { '0' + hi } else { 'a' + (hi - 10) })
+        out.push_byte(if lo < 10 { '0' + lo } else { 'a' + (lo - 10) })
+    }
+}
+
+priv fn push_dec(mut out: std.bytes.Bytes, v: u64) {
+    if v == 0 {
+        out.push_byte('0')
+        return
+    }
+    let tmp: [u8; 24] = [0; 24]
+    let n: u64 = 0
+    let x = v
+    while x > 0 {
+        tmp[n] = ('0' + (x % 10).to_u8())
+        n += 1
+        x = x / 10
+    }
+    for j in 0..n {
+        out.push_byte(tmp[n - 1 - j])
+    }
+}
+
+priv fn dec_digits(v: u64) -> u64 {
+    if v == 0 { return 1 }
+    let x = v
+    let n: u64 = 0
+    while x > 0 {
+        n += 1
+        x = x / 10
+    }
+    n
+}
+
+priv fn parse_dec(d: [u8], a: u64, b: u64) -> (bool, u64) {
+    let len = b - a
+    if len == 0 || len > 19 { return (false, 0) }
+    if len > 1 && d[a] == '0' { return (false, 0) }
+    let v: u64 = 0
+    for i in a..b {
+        let c = d[i]
+        if !is_digit(c) { return (false, 0) }
+        let nv = v * 10 + (c - '0').to_u64()
+        if nv < v { return (false, 0) }
+        v = nv
+    }
+    (true, v)
+}
+
+priv fn get_varint(d: [u8], mut pos: u64) -> (bool, u64) {
+    let v: u64 = 0
+    let sh: u64 = 0
+    let ok = false
+    loop {
+        if pos >= d.len() { break }
+        let b = d[pos]
+        pos += 1
+        v |= (b & 127).to_u64() << sh
+        if (b & 128) == 0 { ok = true; break }
+        sh += 7
+        if sh >= 64 { break }
+    }
+    (ok, if ok { v } else { 0 })
+}
+
+priv fn lzma_dict_for(n: u64) -> u32 {
+    let d: u64 = 4096
+    while d < n && d < 16_777_216 { d = d << 1 }
+    d.to_u32()
+}
+
+priv fn lzma_compress_into(src: [u8], mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC } {
+    out.clear()
+    if src.len() == 0 { return false }
+    let cap = src.len() + src.len() / 2 + 65_536
+    let buf = Vec.filled<u8>(cap, 0)
+    let n = ontzip.bam.zstd.vcf_lzma_compress(src, mut buf, lzma_dict_for(src.len()))
+    if n <= 0 { return false }
+    let nu = n.to_u64()
+    if nu > cap { return false }
+    out.push_bytes(buf.view_of()[0..nu])
+    true
+}
+
+priv fn lzma_decompress_into(src: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC } {
+    out.clear()
+    if raw_len == 0 || raw_len > MAX_BLOB || src.len() < 13 { return false }
+    let buf = Vec.filled<u8>(raw_len, 0)
+    let n = ontzip.bam.zstd.vcf_lzma_decompress(src, mut buf)
+    if n < 0 || n.to_u64() != raw_len { return false }
+    out.push_bytes(buf.view_of()[0..raw_len])
+    true
+}
+
+priv fn zstd_compress_into(src: [u8], mut out: std.bytes.Bytes) -> bool needs { ontzip.signal.scm3.ScmC } {
+    out.clear()
+    if src.len() == 0 { return false }
+    match ontzip.slow5.zstd_compress_into(src, 19, mut out) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+priv fn zstd_decompress_into(src: [u8], raw_len: u64, mut out: std.bytes.Bytes) -> bool needs { ontzip.signal.scm3.ScmC } {
+    out.clear()
+    if raw_len == 0 || raw_len > MAX_BLOB { return false }
+    match ontzip.slow5.zstd_decompress_into(src, raw_len, mut out) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+priv fn uuid_pack_into(uuids: [u8], n: u64, mut out: std.bytes.Bytes) {
+    let nexc: u64 = 0
+    let prev: u64 = 0
+    let exc_cost: u64 = 0
+    for r in 0..n {
+        let ver = uuids[r * 16 + 6] >> 4
+        let var = uuids[r * 16 + 8] >> 6
+        if ver != 4 || var != 2 {
+            exc_cost += ontzip.fastq.ovl.varint_len(r - prev) + 1
+            prev = r
+            nexc += 1
+        }
+    }
+    let packed_len = (n * 122 + 7) / 8
+    let pack_cost = packed_len + ontzip.fastq.ovl.varint_len(nexc) + exc_cost
+    if pack_cost < n * 16 {
+        out.push_byte(1)
+        let acc: u64 = 0
+        let nb: u64 = 0
+        for r in 0..n {
+            for byte_i in 0..16u64 {
+                let v = uuids[r * 16 + byte_i]
+                for bit in 0..8u64 {
+                    if (byte_i == 6 && bit < 4) || (byte_i == 8 && bit < 2) { continue }
+                    let b = (v.to_u64() >> (7 - bit)) & 1
+                    acc = (acc << 1) | b
+                    nb += 1
+                    if nb == 8 {
+                        out.push_byte(acc.to_u8())
+                        acc = 0
+                        nb = 0
+                    }
+                }
+            }
+        }
+        if nb > 0 { out.push_byte((acc << (8 - nb)).to_u8()) }
+        ontzip.fastq.ovl.put_varint(mut out, nexc)
+        let prev2: u64 = 0
+        for r in 0..n {
+            let ver = uuids[r * 16 + 6] >> 4
+            let var = uuids[r * 16 + 8] >> 6
+            if ver != 4 || var != 2 {
+                ontzip.fastq.ovl.put_varint(mut out, r - prev2)
+                out.push_byte((ver << 2) | var)
+                prev2 = r
+            }
+        }
+    } else {
+        out.push_byte(0)
+        for r in 0..n {
+            for j in 0..16u64 { out.push_byte(uuids[r * 16 + j]) }
+        }
+    }
+}
+
+priv fn uuid_col_decode(sec: [u8], mut pos: u64, n: u64, mut uuids: Vec<u8>) fails { ontzip.codec.CodecError } {
+    if pos >= sec.len() { fail .Truncated }
+    let umode = sec[pos]
+    pos += 1
+    if umode == 0 {
+        if n > (sec.len() - pos) / 16 { fail .Truncated }
+        for i in 0..n * 16 { uuids.push(sec[pos + i]) }
+        pos += n * 16
+        return
+    }
+    if umode != 1 { fail .Invalid { reason: "slow5 meta" } }
+    let packed_len = (n * 122 + 7) / 8
+    if packed_len > sec.len() - pos { fail .Truncated }
+    let start = pos
+    let bitpos: u64 = 0
+    for _ in 0..n {
+        let u: [u8; 16] = [0; 16]
+        u[6] = 0x40
+        u[8] = 0x80
+        for byte_i in 0..16u64 {
+            for bit in 0..8u64 {
+                if (byte_i == 6 && bit < 4) || (byte_i == 8 && bit < 2) { continue }
+                let bi = start + (bitpos >> 3)
+                let sh = 7 - (bitpos & 7)
+                let v = (sec[bi].to_u64() >> sh) & 1
+                if v != 0 { u[byte_i] = u[byte_i] | (1 << (7 - bit)).to_u8() }
+                bitpos += 1
+            }
+        }
+        for t in 0..16 { uuids.push(u[t]) }
+    }
+    pos = start + packed_len
+    let nexc = ontzip.fastq.ovl.read_varint(sec, mut pos)?
+    if nexc > n { fail .Invalid { reason: "slow5 meta" } }
+    let prev: u64 = 0
+    for k in 0..nexc {
+        let d = ontzip.fastq.ovl.read_varint(sec, mut pos)?
+        if k > 0 && d == 0 { fail .Invalid { reason: "slow5 meta" } }
+        if d >= n - prev { fail .Invalid { reason: "slow5 meta" } }
+        let idx = prev + d
+        if pos >= sec.len() { fail .Truncated }
+        let b = sec[pos]
+        pos += 1
+        let ver = b >> 2
+        let var = b & 3
+        uuids[idx * 16 + 6] = (uuids[idx * 16 + 6] & 0x0f) | (ver << 4)
+        uuids[idx * 16 + 8] = (uuids[idx * 16 + 8] & 0x3f) | (var << 6)
+        prev = idx
+    }
+}
+
+priv fn encode_double_col(raw: [u8], n: u64, mut out: std.bytes.Bytes) -> bool needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC } {
+    let all_eq = true
+    for i in 1..n {
+        for t in 0..8 {
+            if raw[i * 8 + t] != raw[t] { all_eq = false; break }
+        }
+        if !all_eq { break }
+    }
+    if all_eq {
+        out.push_byte(0)
+        for t in 0..8 { out.push_byte(raw[t]) }
+        return true
+    }
+    let comp_l = std.bytes.Bytes.with_capacity(raw.len() / 2 + 64)
+    let ok_l = lzma_compress_into(raw, mut comp_l)
+    let comp_z = std.bytes.Bytes.with_capacity(raw.len() / 2 + 64)
+    let ok_z = zstd_compress_into(raw, mut comp_z)
+    if ok_l && (!ok_z || comp_l.len() <= comp_z.len()) {
+        out.push_byte(1)
+        ontzip.fastq.ovl.put_varint(mut out, raw.len())
+        ontzip.fastq.ovl.put_varint(mut out, comp_l.len())
+        out.push_bytes(comp_l.view_of())
+        return true
+    }
+    if ok_z {
+        out.push_byte(2)
+        ontzip.fastq.ovl.put_varint(mut out, raw.len())
+        ontzip.fastq.ovl.put_varint(mut out, comp_z.len())
+        out.push_bytes(comp_z.view_of())
+        return true
+    }
+    false
+}
+
+priv fn decode_double_col(blob: [u8], mut pos: u64, n: u64) -> Vec<u8> needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC } fails { ontzip.codec.CodecError } {
+    if pos >= blob.len() { fail .Truncated }
+    let tag = blob[pos]
+    pos += 1
+    let out: Vec<u8> = Vec.with_capacity(n * 8)
+    if tag == 0 {
+        if pos + 8 > blob.len() { fail .Truncated }
+        for _ in 0..n {
+            for t in 0..8 { out.push(blob[pos + t]) }
+        }
+        pos += 8
+        return out
+    }
+    if tag != 1 && tag != 2 { fail .Invalid { reason: "slow5 meta" } }
+    let raw_len = ontzip.fastq.ovl.read_varint(blob, mut pos)?
+    let comp_len = ontzip.fastq.ovl.read_varint(blob, mut pos)?
+    if raw_len != n * 8 || raw_len > MAX_BLOB || comp_len > blob.len() - pos { fail .Invalid { reason: "slow5 meta" } }
+    let raw = std.bytes.Bytes.with_capacity(raw_len)
+    let ok = if tag == 1 {
+        lzma_decompress_into(blob[pos..pos + comp_len], raw_len, mut raw)
+    } else {
+        zstd_decompress_into(blob[pos..pos + comp_len], raw_len, mut raw)
+    }
+    if !ok { fail .Invalid { reason: "slow5 meta" } }
+    pos += comp_len
+    let rv = raw.view_of()
+    for t in 0..raw_len { out.push(rv[t]) }
+    out
+}
+
+priv fn int_col_payload(vals: [u64], n: u64, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC } {
+    out.clear()
+    let mn = vals[0]
+    let mx = vals[0]
+    for i in 0..n {
+        let v = vals[i]
+        if v < mn { mn = v }
+        if v > mx { mx = v }
+    }
+    let best = std.bytes.Bytes.with_capacity(n * 2 + 32)
+    let bw = ontzip.fastq.util.bits_for(mx - mn)
+    best.push_byte(INT_BITPACK)
+    best.push_u64_le(mn)
+    best.push_byte(bw)
+    let diffs: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n { diffs.push(vals[i] - mn) }
+    ontzip.fastq.util.pack_bits(diffs.view_of(), bw, mut best)
+    let width: u8 = if mx < 65_536 { 2 } else if mx < 4_294_967_296 { 4 } else { 8 }
+    let raw = std.bytes.Bytes.with_capacity(n * width.to_u64())
+    for i in 0..n {
+        let v = vals[i]
+        if width == 2 {
+            raw.push_byte((v & 0xff).to_u8())
+            raw.push_byte(((v >> 8) & 0xff).to_u8())
+        } else if width == 4 {
+            raw.push_u32_le(v.to_u32())
+        } else {
+            raw.push_u64_le(v)
+        }
+    }
+    let comp = std.bytes.Bytes.with_capacity(raw.len() / 2 + 1024)
+    if lzma_compress_into(raw.view_of(), mut comp) {
+        let cand = std.bytes.Bytes.with_capacity(comp.len() + 16)
+        cand.push_byte(INT_COL_LZMA)
+        cand.push_byte(width)
+        ontzip.fastq.ovl.put_varint(mut cand, raw.len())
+        ontzip.fastq.ovl.put_varint(mut cand, comp.len())
+        cand.push_bytes(comp.view_of())
+        if cand.len() < best.len() { best.clear(); best.push_bytes(cand.view_of()) }
+    }
+    if zstd_compress_into(raw.view_of(), mut comp) {
+        let cand = std.bytes.Bytes.with_capacity(comp.len() + 16)
+        cand.push_byte(INT_COL_ZSTD)
+        cand.push_byte(width)
+        ontzip.fastq.ovl.put_varint(mut cand, raw.len())
+        ontzip.fastq.ovl.put_varint(mut cand, comp.len())
+        cand.push_bytes(comp.view_of())
+        if cand.len() < best.len() { best.clear(); best.push_bytes(cand.view_of()) }
+    }
+    let vb = std.bytes.Bytes.with_capacity(n * 2 + 16)
+    vb.push_u64_le(vals[0])
+    for i in 1..n {
+        let d = vals[i].wrapping_sub(vals[i - 1]).to_i64()
+        ontzip.fastq.ovl.put_varint(mut vb, ontzip.fastq.ovl.zigzag_enc(d))
+    }
+    if lzma_compress_into(vb.view_of(), mut comp) {
+        let cand = std.bytes.Bytes.with_capacity(comp.len() + 16)
+        cand.push_byte(INT_SEQDELTA_LZMA)
+        ontzip.fastq.ovl.put_varint(mut cand, vb.len())
+        ontzip.fastq.ovl.put_varint(mut cand, comp.len())
+        cand.push_bytes(comp.view_of())
+        if cand.len() < best.len() { best.clear(); best.push_bytes(cand.view_of()) }
+    }
+    if zstd_compress_into(vb.view_of(), mut comp) {
+        let cand = std.bytes.Bytes.with_capacity(comp.len() + 16)
+        cand.push_byte(INT_SEQDELTA_ZSTD)
+        ontzip.fastq.ovl.put_varint(mut cand, vb.len())
+        ontzip.fastq.ovl.put_varint(mut cand, comp.len())
+        cand.push_bytes(comp.view_of())
+        if cand.len() < best.len() { best.clear(); best.push_bytes(cand.view_of()) }
+    }
+    out.push_bytes(best.view_of())
+}
+
+priv fn decode_int_col(blob: [u8], mut pos: u64, n: u64) -> Vec<u64> needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC } fails { ontzip.codec.CodecError } {
+    if pos >= blob.len() { fail .Truncated }
+    let plen = ontzip.fastq.ovl.read_varint(blob, mut pos)?
+    if plen > blob.len() - pos { fail .Truncated }
+    let payload = blob[pos..pos + plen]
+    pos += plen
+    if payload.len() < 1 { fail .Truncated }
+    let sub = payload[0]
+    let p = payload[1..payload.len()]
+    let vals: Vec<u64> = Vec.with_capacity(n)
+    if sub == INT_BITPACK {
+        if p.len() < 9 { fail .Truncated }
+        let mn = ontzip.fastq.util.read_u64_le(p, 0)
+        let bw = p[8]
+        let mut_rp: u64 = 9
+        let raw_vals: Vec<u64> = Vec.with_capacity(n)
+        ontzip.fastq.util.unpack_bits(p, mut mut_rp, n, bw, mut raw_vals)?
+        if mut_rp != p.len() { fail .Invalid { reason: "slow5 meta" } }
+        for i in 0..n { vals.push(mn.wrapping_add(raw_vals[i])) }
+        return vals
+    }
+    if sub == INT_COL_LZMA || sub == INT_COL_ZSTD {
+        if p.len() < 1 { fail .Truncated }
+        let width = p[0]
+        if width != 2 && width != 4 && width != 8 { fail .Invalid { reason: "slow5 meta" } }
+        let mut_rp: u64 = 1
+        let raw_len = ontzip.fastq.ovl.read_varint(p, mut mut_rp)?
+        let comp_len = ontzip.fastq.ovl.read_varint(p, mut mut_rp)?
+        if raw_len != n * width.to_u64() || raw_len > MAX_BLOB || comp_len != p.len() - mut_rp {
+            fail .Invalid { reason: "slow5 meta" }
+        }
+        let raw = std.bytes.Bytes.with_capacity(raw_len)
+        let ok = if sub == INT_COL_LZMA {
+            lzma_decompress_into(p[mut_rp..], raw_len, mut raw)
+        } else {
+            zstd_decompress_into(p[mut_rp..], raw_len, mut raw)
+        }
+        if !ok { fail .Invalid { reason: "slow5 meta" } }
+        let rv = raw.view_of()
+        for i in 0..n {
+            let at = i * width.to_u64()
+            if width == 2 {
+                vals.push(rv[at].to_u64() | (rv[at + 1].to_u64() << 8))
+            } else if width == 4 {
+                vals.push(ontzip.fastq.util.read_u32_le(rv, at).to_u64())
+            } else {
+                vals.push(ontzip.fastq.util.read_u64_le(rv, at))
+            }
+        }
+        return vals
+    }
+    if sub == INT_SEQDELTA_LZMA || sub == INT_SEQDELTA_ZSTD {
+        let is_lzma = sub == INT_SEQDELTA_LZMA
+        let mut_rp: u64 = 0
+        let raw_len = ontzip.fastq.ovl.read_varint(p, mut mut_rp)?
+        let comp_len = ontzip.fastq.ovl.read_varint(p, mut mut_rp)?
+        if raw_len < 8 || raw_len > MAX_BLOB || comp_len != p.len() - mut_rp { fail .Invalid { reason: "slow5 meta" } }
+        let raw = std.bytes.Bytes.with_capacity(raw_len)
+        let ok = if is_lzma {
+            lzma_decompress_into(p[mut_rp..], raw_len, mut raw)
+        } else {
+            zstd_decompress_into(p[mut_rp..], raw_len, mut raw)
+        }
+        if !ok { fail .Invalid { reason: "slow5 meta" } }
+        let rv = raw.view_of()
+        let first = ontzip.fastq.util.read_u64_le(rv, 0)
+        vals.push(first)
+        let mut_vp: u64 = 8
+        let cur = first
+        while mut_vp < raw_len {
+            if vals.len() >= n { fail .Invalid { reason: "slow5 meta" } }
+            let z = ontzip.fastq.ovl.read_varint(rv, mut mut_vp)?
+            let d = ontzip.fastq.ovl.zigzag_dec(z)
+            cur = cur.wrapping_add(d.to_u64())
+            vals.push(cur)
+        }
+        if vals.len() != n { fail .Invalid { reason: "slow5 meta" } }
+        return vals
+    }
+    fail .Invalid { reason: "slow5 meta" }
+}
+
+priv fn encode_enum_col(vals: [u8], n: u64, mut out: std.bytes.Bytes) {
+    let sorted: Vec<u8> = Vec.with_capacity(256)
+    for i in 0..n { sorted.push(vals[i]) }
+    sorted.sort()
+    let uniq: Vec<u8> = Vec.with_capacity(256)
+    for i in 0..n {
+        if i == 0 || sorted[i] != sorted[i - 1] { uniq.push(sorted[i]) }
+    }
+    let nu = uniq.len()
+    let bw = ontzip.fastq.util.bits_for(nu - 1)
+    let idxs: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let v = vals[i]
+        let id: u64 = 0
+        for j in 0..nu {
+            if uniq[j] == v { id = j; break }
+        }
+        idxs.push(id)
+    }
+    let bits = std.bytes.Bytes.with_capacity((n * bw.to_u64() + 7) / 8 + 8)
+    ontzip.fastq.util.pack_bits(idxs.view_of(), bw, mut bits)
+    out.push_byte(nu.to_u8())
+    for i in 0..nu { out.push_byte(uniq[i]) }
+    ontzip.fastq.ovl.put_varint(mut out, bits.len())
+    out.push_bytes(bits.view_of())
+}
+
+priv fn decode_enum_col(blob: [u8], mut pos: u64, n: u64) -> Vec<u8> fails { ontzip.codec.CodecError } {
+    if pos >= blob.len() { fail .Truncated }
+    let nu = blob[pos].to_u64()
+    pos += 1
+    if nu == 0 || nu > 256 || pos + nu > blob.len() { fail .Invalid { reason: "slow5 meta" } }
+    let uniq: Vec<u8> = Vec.with_capacity(nu)
+    for i in 0..nu { uniq.push(blob[pos + i]) }
+    pos += nu
+    let bit_len = ontzip.fastq.ovl.read_varint(blob, mut pos)?
+    if bit_len > blob.len() - pos { fail .Truncated }
+    let bw = ontzip.fastq.util.bits_for(nu - 1)
+    let need = (n * bw.to_u64() + 7) / 8
+    if bit_len != need { fail .Invalid { reason: "slow5 meta" } }
+    let idx: Vec<u64> = Vec.with_capacity(n)
+    ontzip.fastq.util.unpack_bits(blob, mut pos, n, bw, mut idx)?
+    let out: Vec<u8> = Vec.with_capacity(n)
+    for r in 0..n {
+        let id = idx[r]
+        if id >= nu { fail .Invalid { reason: "slow5 meta" } }
+        out.push(uniq[id])
+    }
+    out
+}
+
+pub fn encode_meta_structured(meta_raw: [u8]) -> Option<std.bytes.Bytes> needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC } {
+    let npos: u64 = 0
+    let uuids: Vec<u8> = Vec.with_capacity(4096)
+    let col_dig = std.bytes.Bytes.with_capacity(1024)
+    let col_rng = std.bytes.Bytes.with_capacity(1024)
+    let col_sr = std.bytes.Bytes.with_capacity(1024)
+    let col_off = std.bytes.Bytes.with_capacity(1024)
+    let col_med = std.bytes.Bytes.with_capacity(1024)
+    let v_lenf: Vec<u64> = Vec.with_capacity(1024)
+    let v_rn: Vec<u64> = Vec.with_capacity(1024)
+    let v_mux: Vec<u64> = Vec.with_capacity(1024)
+    let v_st: Vec<u64> = Vec.with_capacity(1024)
+    let v_ch: Vec<u64> = Vec.with_capacity(1024)
+    let v_er: Vec<u8> = Vec.with_capacity(1024)
+    let n: u64 = 0
+    let rg: u32 = 0
+    while npos < meta_raw.len() {
+        let mode = meta_raw[npos]
+        npos += 1
+        if mode != 0 { return .None }
+        let (ok1, plen) = get_varint(meta_raw, mut npos)
+        let (ok2, slen) = get_varint(meta_raw, mut npos)
+        if !ok1 || !ok2 || plen != 82 || slen < 30 || npos + plen + slen > meta_raw.len() { return .None }
+        let pre_s = npos
+        let suf_s = npos + plen
+        npos += plen + slen
+        let rid_len = ontzip.fast5.block.rd_u16(meta_raw, pre_s).to_u64()
+        if rid_len != 36 || !uuid_ok(meta_raw, pre_s + 2) { return .None }
+        uuid_to_bytes(meta_raw, pre_s + 2, mut uuids)
+        let this_rg = ontzip.fast5.block.rd_u32(meta_raw, pre_s + 38)
+        if n == 0 {
+            rg = this_rg
+        } else if this_rg != rg {
+            return .None
+        }
+        for t in 0..8 { col_dig.push_byte(meta_raw[pre_s + 42 + t]) }
+        for t in 0..8 { col_off.push_byte(meta_raw[pre_s + 50 + t]) }
+        for t in 0..8 { col_rng.push_byte(meta_raw[pre_s + 58 + t]) }
+        for t in 0..8 { col_sr.push_byte(meta_raw[pre_s + 66 + t]) }
+        v_lenf.push(ontzip.fast5.block.rd_u64(meta_raw, pre_s + 74))
+        let er = meta_raw[suf_s]
+        let ch_len = ontzip.fast5.block.rd_u64(meta_raw, suf_s + 1)
+        if ch_len == 0 || ch_len > 64 || slen != 30 + ch_len { return .None }
+        let ch_s = suf_s + 9
+        let (okc, chv) = parse_dec(meta_raw, ch_s, ch_s + ch_len)
+        if !okc { return .None }
+        v_ch.push(chv)
+        let med_s = ch_s + ch_len
+        for t in 0..8 { col_med.push_byte(meta_raw[med_s + t]) }
+        let rn_s = med_s + 8
+        v_rn.push(ontzip.fast5.block.rd_u32(meta_raw, rn_s).to_u64())
+        let mux_s = rn_s + 4
+        v_mux.push(meta_raw[mux_s].to_u64())
+        let st_s = mux_s + 1
+        v_st.push(ontzip.fast5.block.rd_u64(meta_raw, st_s))
+        v_er.push(er)
+        n += 1
+    }
+    if n == 0 { return .None }
+    let out = std.bytes.Bytes.with_capacity(meta_raw.len() / 2 + 1024)
+    out.push_byte(META_FMT)
+    out.push_u64_le(n)
+    uuid_pack_into(uuids.view_of(), n, mut out)
+    if !encode_double_col(col_dig.view_of(), n, mut out) { return .None }
+    if !encode_double_col(col_rng.view_of(), n, mut out) { return .None }
+    if !encode_double_col(col_sr.view_of(), n, mut out) { return .None }
+    out.push_u32_le(rg)
+    if !encode_double_col(col_off.view_of(), n, mut out) { return .None }
+    let payload = std.bytes.Bytes.with_capacity(1024)
+    int_col_payload(v_lenf.view_of(), n, mut payload)
+    ontzip.fastq.ovl.put_varint(mut out, payload.len())
+    out.push_bytes(payload.view_of())
+    int_col_payload(v_rn.view_of(), n, mut payload)
+    ontzip.fastq.ovl.put_varint(mut out, payload.len())
+    out.push_bytes(payload.view_of())
+    int_col_payload(v_mux.view_of(), n, mut payload)
+    ontzip.fastq.ovl.put_varint(mut out, payload.len())
+    out.push_bytes(payload.view_of())
+    int_col_payload(v_st.view_of(), n, mut payload)
+    ontzip.fastq.ovl.put_varint(mut out, payload.len())
+    out.push_bytes(payload.view_of())
+    int_col_payload(v_ch.view_of(), n, mut payload)
+    ontzip.fastq.ovl.put_varint(mut out, payload.len())
+    out.push_bytes(payload.view_of())
+    encode_enum_col(v_er.view_of(), n, mut out)
+    if !encode_double_col(col_med.view_of(), n, mut out) { return .None }
+    .Some(out)
+}
+
+priv fn decode_meta_inner(blob: [u8], meta_raw_len: u64) -> std.bytes.Bytes needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC } fails { ontzip.codec.CodecError } {
+    if blob.len() < 9 { fail .Truncated }
+    if blob[0] != META_FMT { fail .Invalid { reason: "slow5 meta" } }
+    let mut_pos: u64 = 1
+    let n = ontzip.fastq.util.read_u64_le(blob, mut_pos)
+    mut_pos += 8
+    if n == 0 || n > 100_000_000 || n > blob.len() / 8 + 1 || n > meta_raw_len / 100 {
+        fail .Invalid { reason: "slow5 meta" }
+    }
+    let uuids: Vec<u8> = Vec.with_capacity(n * 16)
+    uuid_col_decode(blob, mut mut_pos, n, mut uuids)?
+    let col_dig = decode_double_col(blob, mut mut_pos, n)?
+    let col_rng = decode_double_col(blob, mut mut_pos, n)?
+    let col_sr = decode_double_col(blob, mut mut_pos, n)?
+    if mut_pos + 4 > blob.len() { fail .Truncated }
+    let rg = ontzip.fastq.util.read_u32_le(blob, mut_pos)
+    mut_pos += 4
+    let col_off = decode_double_col(blob, mut mut_pos, n)?
+    let v_lenf = decode_int_col(blob, mut mut_pos, n)?
+    let v_rn = decode_int_col(blob, mut mut_pos, n)?
+    let v_mux = decode_int_col(blob, mut mut_pos, n)?
+    let v_st = decode_int_col(blob, mut mut_pos, n)?
+    let v_ch = decode_int_col(blob, mut mut_pos, n)?
+    let v_er = decode_enum_col(blob, mut mut_pos, n)?
+    let col_med = decode_double_col(blob, mut mut_pos, n)?
+    if mut_pos != blob.len() { fail .Invalid { reason: "slow5 meta" } }
+    let out = std.bytes.Bytes.with_capacity(meta_raw_len)
+    for i in 0..n {
+        let chv = v_ch[i]
+        let ch_len = dec_digits(chv)
+        out.push_byte(0)
+        ontzip.fastq.ovl.put_varint(mut out, 82)
+        ontzip.fastq.ovl.put_varint(mut out, 30 + ch_len)
+        out.push_byte(36)
+        out.push_byte(0)
+        push_uuid_hex(mut out, uuids.view_of(), i * 16)
+        out.push_u32_le(rg)
+        for t in 0..8 { out.push_byte(col_dig[i * 8 + t]) }
+        for t in 0..8 { out.push_byte(col_off[i * 8 + t]) }
+        for t in 0..8 { out.push_byte(col_rng[i * 8 + t]) }
+        for t in 0..8 { out.push_byte(col_sr[i * 8 + t]) }
+        out.push_u64_le(v_lenf[i])
+        out.push_byte(v_er[i])
+        out.push_u64_le(ch_len)
+        push_dec(mut out, chv)
+        for t in 0..8 { out.push_byte(col_med[i * 8 + t]) }
+        out.push_u32_le(v_rn[i].to_u32())
+        out.push_byte(v_mux[i].to_u8())
+        out.push_u64_le(v_st[i])
+        if out.len() > meta_raw_len { fail .Invalid { reason: "slow5 meta" } }
+    }
+    if out.len() != meta_raw_len { fail .Invalid { reason: "slow5 meta" } }
+    out
+}
+
+pub fn decode_meta_structured(blob: [u8], meta_raw_len: u64) -> Result<std.bytes.Bytes, str> needs { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC } {
+    try {
+        .Ok(decode_meta_inner(blob, meta_raw_len)?)
+    } catch {
+        _ => .Err("bad slow5 metadata"),
+    }
+}

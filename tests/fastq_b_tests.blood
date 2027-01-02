@@ -146,11 +146,13 @@ test "fastq bcodec corrupted flips fail cleanly" {
 }
 
 test "fastq bcodec decode dispatch through root codec" {
-    let raw = make_template_block(6)
-    let comp = std.bytes.Bytes.new()
-    ontzip.fastq.bcodec.encode_into(raw.view_of(), mut comp)?
-    let dec = std.bytes.Bytes.new()
-    ontzip.fastq.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
-    assert dec.len() == raw.len()
-    assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
+    provide { ontzip.bam.zstd.ZstdC } {
+        let raw = make_template_block(6)
+        let comp = std.bytes.Bytes.new()
+        ontzip.fastq.bcodec.encode_into(raw.view_of(), mut comp)?
+        let dec = std.bytes.Bytes.new()
+        ontzip.fastq.codec.decode_into(comp.view_of(), raw.len(), mut dec)?
+        assert dec.len() == raw.len()
+        assert std.bytes.cmp(dec.view_of(), raw.view_of()) == .Equal
+    }
 }

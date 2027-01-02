@@ -1,0 +1,315 @@
+namespace ontzip.slow5_meta_tests
+
+// Structured BLOW5 metadata codec (B5Z2/B5Z3 version 4) tests: typed-column
+// round-trip, validation/fallback conditions, container integration, streaming
+// decode, random-access index reads, and corruption handling.
+
+@overflow(wrap)
+priv fn lcg_next(s: u64) -> u64 {
+    s * 6364136223846793005 + 1442695040888963407
+}
+
+priv fn uuid_str_v(seed: u64, ver: u8, var: u8) -> str {
+    let bytes: [u8; 16] = [0; 16]
+    let s = seed
+    for i in 0..16 {
+        s = lcg_next(s)
+        bytes[i] = ((s >> 32) & 255).to_u8()
+    }
+    bytes[6] = (bytes[6] & 0x0f) | (ver << 4)
+    bytes[8] = (bytes[8] & 0x3f) | (var << 6)
+    let out = Vec.with_capacity<u8>(36)
+    for i in 0..16 {
+        let x = bytes[i]
+        let hi = x >> 4
+        let lo = x & 15
+        out.push(if hi < 10 { '0' + hi } else { 'a' + (hi - 10) })
+        out.push(if lo < 10 { '0' + lo } else { 'a' + (lo - 10) })
+        if i == 3 || i == 5 || i == 7 || i == 9 { out.push('-') }
+    }
+    std.bytes.to_str(out.view_of()) ?? { "" }
+}
+
+priv fn write_file(path: str, data: [u8]) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.write_atomic(path, data)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn read_file(path: str) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let v = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return std.bytes.Bytes.new() }
+    std.bytes.Bytes.from_vec(move v)
+}
+
+priv fn sample_len(r: u64) -> u64 {
+    100 + (r % 50)
+}
+
+priv fn push_inner_record(mut inner: std.bytes.Bytes, rid: str, r: u64, rg: u32, ch_str: str, er: u8, mode_tag: u8) {
+    let ns = sample_len(r)
+    let prefix = std.bytes.Bytes.with_capacity(96)
+    prefix.push_u16_le(rid.len().to_u16())
+    prefix.push_str(rid)
+    prefix.push_u32_le(rg)
+    prefix.push_u64_le(0x4000000000000000)
+    prefix.push_u64_le(0xc070000000000000 + (r % 97))
+    prefix.push_u64_le(0x4010000000000000)
+    prefix.push_u64_le(0x40e0000000000000)
+    prefix.push_u64_le(ns)
+    let suffix = std.bytes.Bytes.with_capacity(64)
+    suffix.push_byte(er)
+    suffix.push_u64_le(ch_str.len())
+    suffix.push_str(ch_str)
+    suffix.push_u64_le(0x40a0000000000000 + ((r * 13) % 1000))
+    suffix.push_u32_le((1 + r * 3).to_u32())
+    suffix.push_byte((1 + (r % 4)).to_u8())
+    suffix.push_u64_le(1_000_000_000 + r * 7)
+    if mode_tag == 0 {
+        inner.push_u16_le(rid.len().to_u16())
+        inner.push_str(rid)
+        inner.push_u32_le(rg)
+        inner.push_u64_le(0x4000000000000000)
+        inner.push_u64_le(0xc070000000000000 + (r % 97))
+        inner.push_u64_le(0x4010000000000000)
+        inner.push_u64_le(0x40e0000000000000)
+        inner.push_u64_le(ns)
+        for s in 0..ns {
+            let v = if s == 0 { r.to_i64() - 2000 } else { s.to_i64() * 3 - 50 + (r % 7).to_i64() }
+            let u = if v < 0 { 65536 + v } else { v }
+            inner.push_u16_le(u.to_u16())
+        }
+        inner.push_bytes(suffix.view_of())
+    }
+}
+
+priv fn make_blow5(records: u64, non_uuid: bool, exc: bool, seed: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(records * 400 + 128)
+    let hdr = std.bytes.Bytes.with_capacity(68)
+    hdr.push_bytes(b"BLOW5\x01")
+    hdr.push_byte(0)
+    hdr.push_byte(2)
+    for _ in 8..64 { hdr.push_byte(0) }
+    hdr.push_u32_le(0)
+    out.push_bytes(hdr.view_of())
+    for r in 0..records {
+        let rid = if non_uuid {
+            "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"
+        } else if exc && (r % 7) == 0 {
+            uuid_str_v(seed + r * 17, 5, 0)
+        } else {
+            uuid_str_v(seed + r * 17, 4, 2)
+        }
+        let er: u8 = if (r % 4) == 0 { 2 } else if (r % 4) == 1 { 3 } else if (r % 4) == 2 { 5 } else { 6 }
+        let ch = "${1 + (r % 400)}"
+        let inner = std.bytes.Bytes.with_capacity(512)
+        push_inner_record(mut inner, rid, r, 0, ch, er, 0)
+        out.push_u64_le(inner.len())
+        out.push_bytes(inner.view_of())
+    }
+    out.push_bytes(b"5WOLB")
+    out
+}
+
+priv fn make_meta_raw(records: u64, non_uuid: bool, exc: bool, seed: u64, vary_rg: bool, mode1: bool, bad_ch: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(records * 128 + 64)
+    for r in 0..records {
+        if mode1 && r == 1 {
+            out.push_byte(1)
+            ontzip.fast5.block.push_varint(mut out, 5)
+            out.push_bytes(b"hello")
+            continue
+        }
+        let rid = if non_uuid {
+            "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"
+        } else if exc && (r % 7) == 0 {
+            uuid_str_v(seed + r * 17, 5, 0)
+        } else {
+            uuid_str_v(seed + r * 17, 4, 2)
+        }
+        let er: u8 = if (r % 4) == 0 { 2 } else if (r % 4) == 1 { 3 } else if (r % 4) == 2 { 5 } else { 6 }
+        let ch = if bad_ch && r == 1 { "007" } else { "${1 + (r % 400)}" }
+        let rg: u32 = if vary_rg && r == 1 { 1 } else { 0 }
+        let pre = std.bytes.Bytes.with_capacity(82)
+        pre.push_u16_le(36)
+        pre.push_str(rid)
+        pre.push_u32_le(rg)
+        pre.push_u64_le(0x4000000000000000)
+        pre.push_u64_le(0xc070000000000000 + (r % 97))
+        pre.push_u64_le(0x4010000000000000)
+        pre.push_u64_le(0x40e0000000000000)
+        pre.push_u64_le(sample_len(r))
+        let suf = std.bytes.Bytes.with_capacity(64)
+        suf.push_byte(er)
+        suf.push_u64_le(ch.len())
+        suf.push_str(ch)
+        suf.push_u64_le(0x40a0000000000000 + ((r * 13) % 1000))
+        suf.push_u32_le((1 + r * 3).to_u32())
+        suf.push_byte((1 + (r % 4)).to_u8())
+        suf.push_u64_le(1_000_000_000 + r * 7)
+        out.push_byte(0)
+        ontzip.fast5.block.push_varint(mut out, pre.len())
+        ontzip.fast5.block.push_varint(mut out, suf.len())
+        out.push_bytes(pre.view_of())
+        out.push_bytes(suf.view_of())
+    }
+    out
+}
+
+test "slow5 structured metadata roundtrip and validation" {
+    provide { ontzip.bam.zstd.ZstdC, ontzip.signal.scm3.ScmC } {
+        let meta_raw = make_meta_raw(500, false, true, 4242, false, false, false)
+        let blob = match ontzip.slow5.meta.encode_meta_structured(meta_raw.view_of()) {
+            .Some(b) => b,
+            .None => { assert false; return },
+        }
+        assert blob.len() >= 9 && blob.view_of()[0] == 1
+        assert blob.len() < meta_raw.len()
+        let dec = match ontzip.slow5.meta.decode_meta_structured(blob.view_of(), meta_raw.len()) {
+            .Ok(v) => v,
+            .Err(_) => { assert false; return },
+        }
+        assert dec.len() == meta_raw.len() && std.bytes.eq(dec.view_of(), meta_raw.view_of())
+        // Non-UUID read ids, mixed read groups, mode-1 records, and non-canonical
+        // channel numbers fall back to the raw path (encoder returns None).
+        let bad_rid = make_meta_raw(8, true, false, 99, false, false, false)
+        match ontzip.slow5.meta.encode_meta_structured(bad_rid.view_of()) { .Some(_) => { assert false }, .None => () }
+        let bad_rg = make_meta_raw(8, false, false, 99, true, false, false)
+        match ontzip.slow5.meta.encode_meta_structured(bad_rg.view_of()) { .Some(_) => { assert false }, .None => () }
+        let bad_mode = make_meta_raw(8, false, false, 99, false, true, false)
+        match ontzip.slow5.meta.encode_meta_structured(bad_mode.view_of()) { .Some(_) => { assert false }, .None => () }
+        let bad_ch = make_meta_raw(8, false, false, 99, false, false, true)
+        match ontzip.slow5.meta.encode_meta_structured(bad_ch.view_of()) { .Some(_) => { assert false }, .None => () }
+        // Truncation, trailing bytes, wrong format byte, and length mismatch fail cleanly.
+        let trunc = blob.view_of()[0..blob.len() - 1]
+        match ontzip.slow5.meta.decode_meta_structured(trunc, meta_raw.len()) { .Ok(_) => assert false, .Err(_) => () }
+        let extra = std.bytes.Bytes.with_capacity(blob.len() + 1)
+        extra.push_bytes(blob.view_of())
+        extra.push_byte(0)
+        match ontzip.slow5.meta.decode_meta_structured(extra.view_of(), meta_raw.len()) { .Ok(_) => assert false, .Err(_) => () }
+        let wrong_fmt = std.bytes.Bytes.with_capacity(blob.len())
+        wrong_fmt.push_byte(2)
+        wrong_fmt.push_bytes(blob.view_of()[1..blob.len()])
+        match ontzip.slow5.meta.decode_meta_structured(wrong_fmt.view_of(), meta_raw.len()) { .Ok(_) => assert false, .Err(_) => () }
+        match ontzip.slow5.meta.decode_meta_structured(blob.view_of(), meta_raw.len() - 1) { .Ok(_) => assert false, .Err(_) => () }
+    }
+}
+
+test "slow5 structured metadata container version 4 roundtrip and streaming" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.tasks.PoolTasks, ontzip.pod5.Pod5C, ontzip.checksum.CrcHw, ontzip.bam.zstd.ZstdC, ontzip.bam.v2.Bamz2C, ontzip.bed.gz.GzC, ontzip.cram.CramC, ontzip.platform.api.FsxC, ontzip.platform.interop.FmtC, ontzip.platform.interop.FsxC, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C, ontzip.corpus.ffi.CorpusC } {
+        let raw = make_blow5(4000, false, true, 1234)
+        let cont = match ontzip.slow5.codec.encode_slow5(raw.view_of(), false, "", 1, 0, 0, 0) {
+            .Ok(v) => v,
+            .Err(_) => { assert false; return },
+        }
+        let c = cont.view_of()
+        assert c[0] == 'B' && c[1] == '5' && c[2] == 'Z' && c[3] == '2' && c[4] == 4
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SLOW5, "B5Z2", 4) == "ok"
+        let dec = match ontzip.slow5.codec.decode_slow5(c, 1) {
+            .Ok(v) => v,
+            .Err(_) => { assert false; return },
+        }
+        assert dec.len() == raw.len() && std.bytes.eq(dec.view_of(), raw.view_of())
+        // Corrupted metadata section is rejected.
+        let meta_off = 80 + ontzip.fast5.block.rd_u64(c, 24)
+        let bad = std.bytes.Bytes.with_capacity(cont.len())
+        bad.push_bytes(c)
+        let bsl = bad.slice_mut(meta_off, meta_off + 1)
+        bsl[0] = bsl[0] ^ 0xff
+        match ontzip.slow5.codec.decode_slow5(bad.view_of(), 1) { .Ok(_) => assert false, .Err(_) => () }
+        // Non-UUID read ids fall back to version 2 (raw zstd metadata).
+        let fb_raw = make_blow5(16, true, false, 55)
+        let fb = match ontzip.slow5.codec.encode_slow5(fb_raw.view_of(), false, "", 1, 0, 0, 0) {
+            .Ok(v) => v,
+            .Err(_) => { assert false; return },
+        }
+        assert fb.view_of()[4] == 2
+        let fb_dec = match ontzip.slow5.codec.decode_slow5(fb.view_of(), 1) {
+            .Ok(v) => v,
+            .Err(_) => { assert false; return },
+        }
+        assert fb_dec.len() == fb_raw.len() && std.bytes.eq(fb_dec.view_of(), fb_raw.view_of())
+        // CLI file round-trip, verify/info, and random-access index reads.
+        let td = std.test.TempDir.with_prefix("ontzip-s5meta") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let in_path = std.path.join(td.path(), "synthetic.blow5")
+        assert write_file(in_path, raw.view_of())
+        let enc_path = std.path.join(td.path(), "synthetic.ontz")
+        assert ontzip.io.run(["enc", "--codec", "blow5", in_path.clone(), enc_path.clone()]) == 0
+        let enc = read_file(enc_path)
+        let fh = ontzip.container.FileHeader.decode(enc.view_of()[0..16]) ?? { assert false; return }
+        assert fh.codec == ontzip.codec.CODEC_SLOW5
+        let bh = ontzip.container.BlockHeader.decode(enc.view_of()[16..56]) ?? { assert false; return }
+        let pay_off: u64 = 56
+        let pay = enc.view_of()[pay_off..pay_off + bh.comp_len.to_u64()]
+        assert pay[0] == 'B' && pay[1] == '5' && pay[2] == 'Z' && pay[3] == '2' && pay[4] == 4
+        let dec_path = std.path.join(td.path(), "synthetic.dec.blow5")
+        assert ontzip.io.run(["dec", enc_path.clone(), dec_path.clone()]) == 0
+        assert std.bytes.eq(read_file(dec_path), raw)
+        // SF variant emits B5Z3 version 4 with structured metadata; file and stream decode.
+        let sf_path = std.path.join(td.path(), "synthetic.sf.ontz")
+        assert ontzip.io.run(["enc", "--codec", "slow5-sf", "--model", "src/signal/sf/models/model_fast64.sfm", in_path.clone(), sf_path.clone()]) == 0
+        let sf = read_file(sf_path)
+        let sf_bh = ontzip.container.BlockHeader.decode(sf.view_of()[16..56]) ?? { assert false; return }
+        let sf_pay = sf.view_of()[56..56 + sf_bh.comp_len.to_u64()]
+        assert sf_pay[0] == 'B' && sf_pay[1] == '5' && sf_pay[2] == 'Z' && sf_pay[3] == '3' && sf_pay[4] == 4
+        assert ontzip.platform.registry.compat(1, ontzip.codec.CODEC_SLOW5, "B5Z3", 4) == "ok"
+        let sf_dec_path = std.path.join(td.path(), "synthetic.sf.dec.blow5")
+        assert ontzip.io.run(["dec", sf_path.clone(), sf_dec_path.clone()]) == 0
+        assert std.bytes.eq(read_file(sf_dec_path), raw)
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["info", sf_path.clone()]) == 0
+        let sf_info = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert sf_info.contains("payload_magics: B5Z3=1")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["verify", sf_path.clone()]) == 0
+        let sf_verify = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert sf_verify.contains("ok: true")
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed(sf.view_of())
+        assert ontzip.io.run(["dec", "-", "-"]) == 0
+        assert std.sys.Stdio.Capture.stdin_left() == 0
+        let sf_sout = std.sys.Stdio.Capture.stdout_bytes()
+        assert sf_sout.len() == raw.len() && std.bytes.eq(sf_sout, raw.view_of())
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["info", enc_path.clone()]) == 0
+        let info_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert info_s.contains("codec: slow5 (9)")
+        assert info_s.contains("payload_magics: B5Z2=1")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["verify", enc_path.clone()]) == 0
+        let verify_s = std.sys.Stdio.Capture.stdout_text() ?? { "" }
+        assert verify_s.contains("ok: true")
+        let idx_path = std.path.join(td.path(), "synthetic.idx.ontz")
+        assert ontzip.io.run(["enc", "--codec", "blow5", "--index", in_path.clone(), idx_path.clone()]) == 0
+        let rec0_path = std.path.join(td.path(), "rec0.bin")
+        assert ontzip.io.run(["get-record", idx_path.clone(), "0", rec0_path.clone()]) == 0
+        let rv = raw.view_of()
+        let hsz = ontzip.container.read_u32_le(rv, 64).to_u64()
+        let rec_start = 68 + hsz
+        let rsize = ontzip.container.read_u64_le(rv, rec_start)
+        let rec0_end = rec_start + 8 + rsize
+        let got0 = read_file(rec0_path)
+        assert got0.len() == rec0_end - rec_start && std.bytes.eq(got0.view_of(), rv[rec_start..rec0_end])
+        let rid0 = uuid_str_v(1234, 5, 0)
+        let read0_path = std.path.join(td.path(), "read0.bin")
+        assert ontzip.io.run(["get-read", idx_path.clone(), rid0.clone(), read0_path.clone()]) == 0
+        assert std.bytes.eq(read_file(read0_path).view_of(), got0.view_of())
+        // Streaming decode path (stdin/stdout with small container blocks).
+        std.sys.Stdio.Capture.feed(raw.view_of())
+        std.sys.Stdio.Capture.clear_stdout()
+        assert ontzip.io.run(["enc", "--codec", "blow5", "--block-size", "1024", "-", "-"]) == 0
+        assert std.sys.Stdio.Capture.stdin_left() == 0
+        let scont = std.sys.Stdio.Capture.stdout_bytes()
+        assert scont.len() > 56
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed(scont.view_of())
+        assert ontzip.io.run(["dec", "-", "-"]) == 0
+        assert std.sys.Stdio.Capture.stdin_left() == 0
+        let sout = std.sys.Stdio.Capture.stdout_bytes()
+        assert sout.len() == raw.len() && std.bytes.eq(sout, raw.view_of())
+    }
+}
+

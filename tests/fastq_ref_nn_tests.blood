@@ -629,3 +629,46 @@ test "fastq-nn reference CLI and platform flow" {
         assert bad5
     }
 }
+
+test "fastq-nn reference v3 heterogeneous UUID headers" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, ontzip.bam.zstd.ZstdC, ontzip.checksum.CrcHw, ontzip.signal.scm3.ScmC, ontzip.signal.scm2.Scm2C } {
+        let td = std.test.TempDir.with_prefix("ontzip-fastq-ref-het") catch { _ => { assert false; return } }
+        defer std.test.TempDir.close_quiet(move td)
+        let model = ontzip.fastq.nn.default_model()
+        let fx = build_fixture(true)
+        let fqv = fx.fq.view_of()
+        let fq2 = std.bytes.Bytes.with_capacity(fx.fq.len() + 512)
+        let p: u64 = 0
+        for r in 0..fx.n {
+            let nl0 = std.bytes.find_byte(fqv, p, fqv.len(), '\n')
+            fq2.push_bytes(fqv[p..nl0])
+            if (r % 2) == 1 {
+                fq2.push_str(" parent_read_id=9a9a9a9a-1111-4222-8333-444444444444")
+            }
+            fq2.push_byte('\n')
+            let nl1 = std.bytes.find_byte(fqv, nl0 + 1, fqv.len(), '\n')
+            fq2.push_bytes(fqv[nl0 + 1..nl1 + 1])
+            let nl2 = std.bytes.find_byte(fqv, nl1 + 1, fqv.len(), '\n')
+            fq2.push_bytes(fqv[nl1 + 1..nl2 + 1])
+            let nl3 = std.bytes.find_byte(fqv, nl2 + 1, fqv.len(), '\n')
+            fq2.push_bytes(fqv[nl2 + 1..nl3 + 1])
+            p = nl3 + 1
+        }
+        assert p == fqv.len()
+        let ref_path = std.path.join(td.path(), "ref.fa")
+        let paf_path = std.path.join(td.path(), "reads.paf")
+        assert write_file(ref_path, fx.ref.view_of())
+        assert write_file(paf_path, fx.paf.view_of())
+        let archive = std.bytes.Bytes.new()
+        ontzip.fastq.nn.encode_into_ref(fq2.view_of(), model.view_of(), 2, ref_path, paf_path, mut archive)?
+        let h = ontzip.fastq.nn.parse_header(archive.view_of())?
+        assert h.version == ontzip.fastq.nn.NN_VERSION_V3
+        assert h.flags == ontzip.fastq.nn.NN_V3_HDR_FQZ5
+        let out = std.bytes.Bytes.with_capacity(fq2.len())
+        ontzip.fastq.nn.decode_into_ref(archive.view_of(), ref_path, 2, mut out)?
+        assert out.len() == fq2.len() && std.bytes.eq(out, fq2)
+        let cont = ontzip.fastq.nn.build_container(archive.view_of(), 1024)?
+        let dec = ontzip.fastq.nn.decode_container_ref(cont.view_of(), ref_path, 2)?
+        assert dec.len() == fq2.len() && std.bytes.eq(dec, fq2)
+    }
+}

@@ -846,8 +846,8 @@ fn ref_fail(code: i64) -> ontzip.codec.CodecError {
 }
 
 /// Encode an FQZ9 v3 reference-relative archive: FQZ10 neural quality coder and
-/// model, FQZ5 tokenized header section (zstd-19 raw fallback for heterogeneous
-/// headers), and the B10 reference-relative sequence section driven by the
+/// model, structured/tokenized/raw-zstd FASTQ header section, and the B10
+/// reference-relative sequence section driven by the
 /// external minimap2 PAF (cs:Z: short tags). `ref_path` is hashed and its contig
 /// table stored in the archive (FRF1 metadata); decode requires the reference.
 pub fn encode_into_ref(raw: [u8], model: [u8], threads: u64, ref_path: str, paf_path: str, mut out: std.bytes.Bytes) needs { ontzip.bam.zstd.ZstdC } fails { ontzip.codec.CodecError } {

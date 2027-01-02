@@ -14,7 +14,7 @@ fn S5Out.write(mut o: S5Out, sink: ontzip.io.Sink, data: [u8]) -> Result<(), str
     .Ok(())
 }
 
-pub fn encode_file_to_sink(path: str, sink: ontzip.io.Sink, block_size: u32, sf: bool, model_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32) -> (u64, u64, u64) needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC } fails { std.sys.IoError, ontzip.codec.CodecError } {
+pub fn encode_file_to_sink(path: str, sink: ontzip.io.Sink, block_size: u32, sf: bool, model_path: str, threads: u64, lr_x: i32, decay_x: i32, bias_mode: i32) -> (u64, u64, u64) needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC, ontzip.bam.zstd.ZstdC } fails { std.sys.IoError, ontzip.codec.CodecError } {
     let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let head = std.bytes.Bytes.with_capacity(6)
@@ -53,7 +53,7 @@ pub fn encode_file_to_sink(path: str, sink: ontzip.io.Sink, block_size: u32, sf:
     (raw_bytes, comp_bytes, blocks)
 }
 
-fn decode_s5_stream_body(mut rd: ontzip.fast5.stream.StoreReader, hdr_buf: std.bytes.Bytes, sink: ontzip.io.Sink, threads: u64) -> Result<ontzip.io.DecodeStats, str> needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC } {
+fn decode_s5_stream_body(mut rd: ontzip.fast5.stream.StoreReader, hdr_buf: std.bytes.Bytes, sink: ontzip.io.Sink, threads: u64) -> Result<ontzip.io.DecodeStats, str> needs { std.sys.Fs, std.sys.Stdio, ontzip.signal.scm3.ScmC, ontzip.bam.zstd.ZstdC } {
     let c = hdr_buf.view_of()
     let flags = c[5]
     let recm = c[6]
@@ -99,9 +99,16 @@ fn decode_s5_stream_body(mut rd: ontzip.fast5.stream.StoreReader, hdr_buf: std.b
     let meta_comp_buf = std.bytes.Bytes.with_capacity(meta_comp_len)
     match rd.read_exact(mut meta_comp_buf, meta_comp_len) { .Ok(_) => (), .Err(e) => return .Err(e) }
     let meta = std.bytes.Bytes.with_capacity(meta_raw_len)
-    match ontzip.slow5.zstd_decompress_into(meta_comp_buf.view_of(), meta_raw_len, mut meta) {
-        .Ok(_) => (),
-        .Err(e) => return .Err(e),
+    if c[4] == 4 {
+        match ontzip.slow5.meta.decode_meta_structured(meta_comp_buf.view_of(), meta_raw_len) {
+            .Ok(b) => meta.push_bytes(b.view_of()),
+            .Err(e) => return .Err(e),
+        }
+    } else {
+        match ontzip.slow5.zstd_decompress_into(meta_comp_buf.view_of(), meta_raw_len, mut meta) {
+            .Ok(_) => (),
+            .Err(e) => return .Err(e),
+        }
     }
     let mo = meta.view_of()
     let ref_set = Set.new<u64>()
@@ -263,6 +270,11 @@ pub fn decode_prefixed(move src: ontzip.io.Source, move sink: ontzip.io.Sink, mo
     let hc = hdr_buf.view_of()
     if hc[0] != 'B' || hc[1] != '5' || hc[2] != 'Z' || (hc[3] != '2' && hc[3] != '3') {
         fail .Invalid { reason: "bad magic" }
+    }
+    if hc[3] == '2' {
+        if hc[4] != 2 && hc[4] != 4 { fail .Invalid { reason: "bad version" } }
+    } else {
+        if hc[4] != 3 && hc[4] != 4 { fail .Invalid { reason: "bad version" } }
     }
     let hcrc = ontzip.fast5.block.rd_u32(hc, 76)
     if ontzip.slow5.crc32c(hc[0..76]) != hcrc {

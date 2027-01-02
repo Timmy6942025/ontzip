@@ -877,9 +877,10 @@ K>89). Non-conforming blocks fall back losslessly to FQZ1/FQZ3/FQZ4; default blo
 `CODEC_FASTQ_NN = 12`, format `FORMAT_FASTQ = 2`, payload magic `FQZ9`; `src/fastq/nn_codec.blood`,
 `src/ffi/fqz9_qual.c` + `model.h`/`featstate.h`/`rc.h`/`fqz9_model.h`)**:
 whole-file archive: magic `FQZ9`; v1 (default) has version 1, varints `raw_len`, `n_reads`,
-`total_bases`, `hdr_len`, `seq_len`, `qual_len`, `model_len`, then the FQZ5 tokenized header
-section, the FQZ5 raw SMix sequence section, the learned quality section, and the model
-section `[u32 raw_len LE][zstd -19 frame]`. v2 (`--random-access`/`--chunk-bases`/`--index`)
+`total_bases`, `hdr_len`, `seq_len`, `qual_len`, `model_len`, then the FASTQ header section
+(flags byte bit 0 all-plus, bit 1 legacy tokenized, bit 2 structured typed-column, bit 3
+raw-zstd UUID-header fallback; see the Wave 15D section below), the FQZ5 raw SMix sequence
+section, the learned quality section, and the model section `[u32 raw_len LE][zstd -19 frame]`. v2 (`--random-access`/`--chunk-bases`/`--index`)
 has version 2, varints `raw_len`, `n_reads`, `total_bases`, `n_chunks`, `model_len`, then the
 model section once, a chunk table (`n_chunks` × 48 B: `first_read`, `n_reads`, `raw_off`,
 `raw_len`, `body_off`, `body_len`), and independent chunk bodies (each a v1-style body with
@@ -887,8 +888,9 @@ fresh SMix/range-coder state; default target 1,048,576 bases per chunk, at least
 chunk). v3 (Wave 15A, opt-in `enc --codec fastq-nn --ref <ref.fa> --paf <reads.paf>`) has
 version 3: magic `FQZ9`, version 3, varints `raw_len`, `n_reads`, `total_bases`, `hdr_len`,
 `seq_len`, `qual_len`, `model_len`, `meta_len`, then byte `ok_order` (12), byte `flags` (bit 0 =
-header mode: 0 = FQZ5 tokenized header section, 1 = zstd-19 raw header fallback `[varint
-hdr_raw_len][zstd frame]` of `@header\n` lines for heterogeneous headers such as hg002), the
+header mode: 0 = the same FASTQ header section as v1/v2 — structured typed-column, legacy
+tokenized, or raw-zstd UUID-header fallback; 1 = zstd-19 raw header fallback `[varint
+hdr_raw_len][zstd frame]` of `@header\n` lines for non-UUID headers), the
 FRF1 reference metadata `[4 "FRF1"][32 SHA-256 of the reference FASTA file][u32 n_contigs
 LE][per contig u32 name_len LE + name bytes + u64 contig_len LE]`, then `hdr_sec`, `seq_sec`
 (B10 reference-relative range-coded sequence section driven by the PAF `cs:Z:` short tags;
@@ -947,7 +949,9 @@ into the archive and decodes the FASTQ. Whole-file in memory; measured peak RSS:
 plus line exactly `+`, non-empty sequences, `raw_len <= 0xFFFFFFFF`, `total_bases <= 0xFFFFFFFF`,
 quality bytes inside the model alphabet (gm 34..121 plus 123; zymo/16s 34..83); gzip input
 rejected (pipe `gzip -dc`); `--ref` without `--paf` rejected (`--ref --paf` selects v3, see
-above; v1/v2 keep the UUID-header requirement and FQZ5 header section); v1 archives are
+above; v1/v2 require UUID headers, and their header section uses the structured typed-column
+codec when smaller than the legacy tokenized codec, with a raw-zstd UUID-header fallback for
+heterogeneous schemas such as hg002); v1 archives are
 sequential-only (decode supported; `index build`/`get-record`/`get-range` fall back to
 full-archive decode); v3 archives are sequential-only and require `--ref` for decode/verify/
 info --deep/index/get-*; v2
@@ -1870,7 +1874,8 @@ h5scan.c,h5scan_fast5_adapter.c,sf_block_impl.c,vbz_wrap145.c,vbz_wrap148.c,zstd
 zstd148_lib.c}` plus vendored zstd 1.4.5/1.4.8 (symbol-prefixed `zstd145_`/`zstd148_`) and
 zlib 1.2.12 (`Z_PREFIX`). FAST5 uses `CODEC_FAST5 = 8`, `FORMAT_FAST5 = 10`, payload magics
 `F5Z2` (v2) / `F5Z3` (v3, SF); SLOW5/BLOW5 uses `CODEC_SLOW5 = 9`, `FORMAT_SLOW5 = 11`,
-payload magics `B5Z2` (v2) / `B5Z3` (v3, SF). Both use mapping A: ONTZ blocks are
+payload magics `B5Z2` (v2 raw-zstd metadata, v4 structured metadata) / `B5Z3` (v3 raw-zstd
+metadata, v4 structured metadata; SF model section; see Wave 15D below). Both use mapping A: ONTZ blocks are
 `CODEC_STORE` chunks of the inner F5Z2/F5Z3 or B5Z2/B5Z3 byte stream (default 8 MiB chunks),
 flags 0, `raw_len == comp_len`, CRC32C + XXH64 per chunk, footer index; decode concatenates
 the STORE chunks and runs the inner decoder. `--codec fast5`/`slow5`/`blow5` emit
@@ -4892,3 +4897,117 @@ changes.
 - **Compatibility:** old readers (`999bfd1d…`) decode new 6 MiB containers byte-exactly; the
   new reader decodes old 32 MiB containers byte-exactly; legacy BAMZ v2–v5 fixtures remain
   decodable (legacy conformance 50/50). Measurements on the final build (`demo_tumor.bam` 382,070,490 B raw): 6 MiB default 62 blocks, 91,593,234 B (+123,217 B / +0.1347% vs 32 MiB), 4T decode 164.81 s (2.318 MB/s) vs 338.38 s at 32 MiB (2.05× wall, 3.758 T vs 4.956 T instructions, 1.786 T vs 2.087 T cycles); 12T decode 135.07 s (2.829 MB/s) vs 321.91 s (2.38× wall, 1.637 T vs 2.006 T cycles). `demo_normal.bam`: 41,653,647 B (+89,867 B / +0.2162%), 4T/12T decode 85.89/86.08 s vs 210.15/211.42 s at 32 MiB (2.45× wall, 1.672 T vs 2.947 T instructions). `demo.bam`: 30,208,111 B (+81,585 B / +0.2708%), 4T/12T decode 68.39/68.32 s vs 188.88/166.41 s (2.44–2.76× wall, 1.220 T vs 2.319 T instructions). Full tables in `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md` Wave 14B, `docs/RESULTS.md`.
+
+## Wave 15D — structured FASTQ header codec + structured BLOW5 metadata (2027-01-02)
+
+Base `84b3046` (Wave 15B ONTC DNA-CM2 on H2k `27519fc` on Wave 15A `ed36be50`; Blood v0.0.28).
+No ONTZ v1 container or codec ID changes; payload changes are FQZ9 header-section flags
+(v1/v2/v3) and B5Z2/B5Z3 inner version byte 4.
+
+- **FQZ10 no-ref heterogeneous UUID headers + structured header codec
+  (`src/fastq/cons_hdr_codec.blood`, `src/fastq/cons_hdr.blood`, `src/fastq/cons_codec.blood`,
+  `src/fastq/codec.blood`, `src/fastq/nn_codec.blood`).** The FQZ9 header section flags byte is
+  bit 0 all-plus (`+` lines exactly `+`), bit 1 tokenized (legacy decode-only), bit 2
+  structured typed-column, bit 3 raw-zstd UUID-header fallback; exactly one of bits 1/2/3 is
+  set. Old readers reject unknown flag bits (`CodecError.Invalid { reason: fastq header }` for
+  no-ref FQZ10; `fastq-nn header` on v3); new readers decode all four layouts. The encoder
+  computes structured for single-schema UUID-headered records and tokenized for legacy-shaped
+  headers, keeps the smaller (ties keep tokenized, preserving legacy fixtures byte-identically),
+  and falls back to raw-zstd when every header is `@<uuid36>` optionally followed by ` key=value`
+  tokens; non-UUID headers still fail (`fastq-nn header`). FQZ10 no-ref now encodes
+  heterogeneous UUID-headered FASTQ (`hg002_r1041_pass_61.fastq`: two key schemas) that
+  previously failed with `CodecError.Invalid { reason: fastq-nn header }`.
+- **Structured header layout (format v1):** flags u8; varint n_reads; varint k_keys; k keys
+  (varint len + bytes); UUID column; sequence lengths; per key column; plus lines if not
+  all-plus (n × varint len + bytes). UUID column: u8 mode 1 = packed 122-bit UUIDs (version
+  nibble 4 and variant 2 implied, bitstream MSB-first) + varint n_exc + n_exc × (varint delta
+  from previous exception, u8 `(version_nibble << 2) | variant_bits`), or mode 0 = raw 16-byte
+  UUIDs; encoder picks packed when packed size + exceptions < 16·n. Sequence lengths: u8 method
+  0 bitpack (u64 min LE, u8 bit width, packed LSB-first values), 1 LZMA_Alone, 2 zstd-19 (1/2:
+  u8 width 2/4, varint raw_len, varint comp_len, comp). Column payload = u8 method + varint
+  payload_len + payload: 0 CONST (varint len + bytes); 1 EQ_UUID (value equals record UUID, no
+  payload); 2 EQ_UUID_EXC (varint n_eq + n_eq × (varint delta + 16-byte UUID)); 3 UUID (UUID
+  column layout); 4 INT (u8 submethod: 0 bitpack [u64 min, u8 bw, packed]; 1/2 column
+  LZMA/zstd [u8 width 2/4/8, varint raw_len, varint comp_len, comp]; 3/4 seqdelta LZMA/zstd
+  [u64 first, zigzag varint deltas]; 5/6 ctxdelta LZMA/zstd [key `read` when key `ch` is all
+  integers: zigzag delta against the previous value in the same channel context; decoder
+  resolves in a second pass since `read` precedes `ch`]); 5 TS (u8 submethod 0 zstd / 1 LZMA;
+  u64 first epoch seconds; u8 frac_len + frac; u8 tz_len + tz; varint raw_len, varint comp_len,
+  compressed zigzag delta varints; requires shared frac/tz and canonical
+  `YYYY-MM-DDTHH:MM:SS` validated via days_from_civil/civil_from_days); 6 DICT_RLE (varint nd,
+  dict entries, varint n_runs, runs of varint index + varint run length); 7 DICT_BITPACK
+  (varint nd, dict entries, packed indices with bw = bits_for(nd-1)); 8 RAW (n × varint len +
+  bytes). Decoder validates flags/methods/lengths, rebuilds `@key=value\t...` header lines,
+  checks the reconstructed byte count equals `raw_len`, and rejects truncation/trailing bytes.
+- **Raw-zstd UUID-header layout (flag bit 3):** varint n_reads; u64 min seq_len LE; u8 bw;
+  packed seq_lens; varint raw_header_len; varint zstd_len; zstd-19 frame of `@header\n` lines;
+  plus lines if not all-plus. Encoder requires every header to be a 36-char lowercase UUID
+  (optional ` key=value` tokens). FQZ9 v3 mode 0 uses this same header section; v3 mode 1
+  remains the legacy zstd raw-header fallback for non-UUID headers (Wave 15A archives decode
+  unchanged).
+- **Structured BLOW5 metadata (`src/slow5/meta.blood`, `src/slow5/codec.blood`,
+  `src/slow5/stream.blood`, `src/platform/index.blood`, `src/platform/registry.blood`).**
+  B5Z2/B5Z3 inner version byte 4 keeps the 80-byte header layout and field offsets;
+  `meta_raw_len` is still the uncompressed mode-framed metadata length, while the meta section
+  (`meta_comp_len` bytes) is the structured metadata blob instead of a zstd frame. The encoder
+  compares the structured blob against `zstd_best2(12,19)` of `meta_raw` and writes version 4
+  only when structured is strictly smaller; otherwise it writes version 2 (B5Z2) / version 3
+  (B5Z3) byte-identically. Structured encoding applies only when every record is mode 0 and
+  matches the slow5 binary schema: prefix 82 bytes (u16 rid_len=36, lowercase 36-char UUID,
+  u32 read_group constant across records, f64 digitisation, f64 offset, f64 range, f64
+  sampling_rate, u64 len_field), suffix 30+ch_len bytes (u8 end_reason, u64 ch_len, canonical
+  decimal channel_number of ch_len digits, f64 median_before, u32 read_number, u8 start_mux,
+  u64 start_time); mode 1/2/3 records, non-UUID ids, varying read_group, or non-canonical
+  channel strings fall back to version 2/3. Structured blob format 1: u8 fmt=1; u64 n_records
+  LE; UUID column (same packed/exceptions or raw layout); f64 columns digitisation, range,
+  sampling_rate, u32 read_group LE, offset, median_before (the last after the int/enum columns),
+  each as u8 tag 0 const8 (8 raw bytes) / 1 LZMA_Alone / 2 zstd-19 (1/2: varint raw_len = 8·n,
+  varint comp_len, comp) preserving IEEE-754 bits exactly; int columns len_field, read_number
+  (u32 bit pattern), start_mux, start_time, channel_number, each varint payload_len + payload
+  (u8 submethod 0 bitpack / 1 col LZMA / 2 col zstd / 3 seqdelta LZMA / 4 seqdelta zstd, same
+  payload layouts as FASTQ INT 0..4); enum end_reason column (u8 n_uniq 1..256, n_uniq bytes,
+  varint bit_len, packed indices). The decoder validates bounds/lengths/trailing bytes and
+  rebuilds `meta_raw` byte-exactly, failing cleanly (`bad slow5 metadata` / `slow5 meta`) on
+  corruption. Readers accept versions 2/3/4 for both magics; registry adds `B5Z2` v4 and
+  `B5Z3` v4 MagicDefs. Old readers reject version 4 cleanly (platform header parser
+  `BadVersion { version: 4 }`; CLI `dec`/`verify` stream path rejects the structured meta
+  section, no output written). New readers decode old version 2/3 B5Z2/B5Z3 containers
+  byte-exactly (UHR B5Z2 v2 baseline decodes to the same SHA-256).
+- **Compatibility:** old binary `846289b7…` rejects new structured FQZ10 containers (`dec`
+  rc 1, `CodecError.Invalid { reason: fastq header }`, no output) and new B5Z2 v4 containers
+  (`dec` rc 1 `Unknown frame descriptor`, `verify` `ok: false inner decode failed`); old
+  readers decode all legacy tokenized FQZ10 and B5Z v2/v3 fixtures unchanged (legacy
+  conformance 50/50). New build `36f29713…` (11,931,395 B).
+- **Measurements (build `36f29713…`, 11,931,395 B; 4T; host load noted in
+  `docs/EXPERIMENTS.md`):** hg002 no-ref FQZ10 10,782,077 → **4,930,925 B** (1 block; container
+  SHA-256 `4a2abe82…`; hdr 8,299 B flags 9 = all-plus + raw-zstd; seq 1,132,795; qual
+  3,451,396; model 338,296; decoded SHA-256 `03a16671…` = source; enc 1.739 s at load 20–36
+  pre-rebase, 14.7 s at load 106 on final build). gm FQZ10 default (SME T=128, 4T, stdin via
+  `gzip -dc`): 76,418,655 → **76,398,740 B** (−19,915 B; container SHA-256 `3388a7a9…`; hdr
+  85,923 B flags 5 = all-plus + structured; seq 25,036,097; qual 50,937,707; model 338,296;
+  decoded SHA-256 `417e1b94…` = source; enc 90.406 s, 239.68 s user, 1,479,540,736 B RSS; dec
+  116.721 s; combined final build 36f29713… reproduces the same container bytes
+  (`3388a7a9…`), enc 105.436 s / 246.05 s user / 1.18 s sys / 1,389,690,880 B RSS at
+  load 20–30). zymo FQZ10 model `models/zymo_fast2_dim2n_h192_all.bin` (4T, stdin via
+  `gzip -dc`): 155,010,632 → **153,543,279 B** (−1,467,353 B; container SHA-256 `5b1a8619…`;
+  hdr 3,819,032 B flags 5; seq 11,387,122; qual 138,011,217; model 324,611; decoded SHA-256
+  `4fb5bda6…` = source; enc 317.905 s, 636.36 s user, 2,569,060,352 B RSS; dec 182.324 s). 16S
+  FQZ10 model `models/16s_fast2x2_h192_all.bin` (4T): 270,171,281 → **269,986,436 B**
+  (−184,845 B; container SHA-256 `d4bf00d4…`; hdr 5,628,342 B flags 5; seq 30,994,521;
+  qual 233,041,090; model 320,290; decoded SHA-256 `d8ea3349…` = source; enc 505.822 s real /
+  956.89 s user / 7.94 s sys / 3,166,617,600 B RSS at host load ~90). v2 gm (`--random-access
+  --threads 4`): 77,933,887 → **77,919,792 B** (−14,095 B; container SHA-256 `92f50c0c…`;
+  10 blocks; decoded SHA-256 `417e1b94…` = source; enc 407.438 s real / 749.87 s user / 4.64 s
+  sys / 1,387,544,576 B RSS at host load 25–44). Non-SME canonical (`ONTZIP_SME=0`) derived from the same header delta:
+  gm 76,417,107 → 76,397,192 B; zymo 155,009,073 → 153,541,720 B; 16S 269,984,876 B; v2
+  unchanged 77,919,792 B (v2 uses no SME split). UHR BLOW5 B5Z2 (UHR fastq input, default
+  `--codec blow5`, 4T): 655,761,223 → **655,480,870 B** (−280,353 B; inner version 4, 79
+  blocks; container SHA-256 `cd018f27…`; hdr 1,969 B; hdr_comp 1,017 B; meta_raw 2,372,611 B;
+  meta_comp 587,080 B vs 867,433 B zstd baseline; decoded SHA-256 `bce9ba28…` = source; enc
+  564.1 s real / 422.9 s user / 1,165,180,928 B RSS; dec 88.3 s). UHR BLOW5 B5Z3
+  (`--codec blow5-sf --model models/model_uhr_fast64.sfm --sf-lr 0.003 --sf-bias-mode 15`,
+  4T): 644,903,446 → **644,623,093 B** (−280,353 B; container SHA-256 `0100f14a…`; inner
+  B5Z3 v4, 77 blocks; meta_comp 587,080 B; decoded SHA-256 `bce9ba28…` = source; enc
+  1,220.526 s real / 1,426.07 s user / 12.88 s sys / 1,218,379,776 B RSS at host load
+  18–60; dec 309.582 s real / 746.21 s user / 3.93 s sys / 406,093,824 B RSS at host load
+  20–30).
