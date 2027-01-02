@@ -114,6 +114,16 @@ fn decode_block_payload(comp: [u8], codec: u8, raw_len: u64, crc: u32) -> Decode
             return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block crc mismatch" }
         }
         DecodedBlock { ok: true, raw: raw, reason: "" }
+    } else if codec == ontzip.corpus.archive.BLOCK_DNA_CM2 {
+        let raw = Vec.filled<u8>(raw_len, 0)
+        let n = ontzip.corpus.ffi.dnacm2_decompress(comp, mut raw)
+        if n < 0 || n.to_u64() != raw_len {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block dna-cm2 failed" }
+        }
+        if ontzip.checksum.crc32c(raw.view_of()) != crc {
+            return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "block crc mismatch" }
+        }
+        DecodedBlock { ok: true, raw: raw, reason: "" }
     } else if codec == ontzip.corpus.archive.BLOCK_RAW {
         if comp.len() != raw_len {
             return DecodedBlock { ok: false, raw: Vec.new<u8>(), reason: "raw block length mismatch" }

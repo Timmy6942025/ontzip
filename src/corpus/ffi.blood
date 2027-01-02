@@ -27,6 +27,8 @@ shareable extern service CorpusC {
     fn corpus_dnacm_is_candidate(src: [u8]) -> i32 = "corpus_dnacm_is_candidate"
     fn corpus_dnacm_compress(src: [u8], mut dst: [u8]) -> i64 = "corpus_dnacm_compress"
     fn corpus_dnacm_decompress(src: [u8], mut dst: [u8]) -> i64 = "corpus_dnacm_decompress"
+    fn corpus_dnacm2_compress(src: [u8], mut dst: [u8]) -> i64 = "corpus_dnacm2_compress"
+    fn corpus_dnacm2_decompress(src: [u8], mut dst: [u8]) -> i64 = "corpus_dnacm2_decompress"
 }
 
 pub fn sha256(data: [u8]) -> [u8; 32] needs { CorpusC } {
@@ -143,4 +145,12 @@ pub fn dnacm_compress(src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
 
 pub fn dnacm_decompress(src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
     CorpusC.corpus_dnacm_decompress(src, mut dst)
+}
+
+pub fn dnacm2_compress(src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_dnacm2_compress(src, mut dst)
+}
+
+pub fn dnacm2_decompress(src: [u8], mut dst: [u8]) -> i64 needs { CorpusC } {
+    CorpusC.corpus_dnacm2_decompress(src, mut dst)
 }

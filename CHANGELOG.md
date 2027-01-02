@@ -7,7 +7,52 @@ sections below summarize the Wave 1–9 development program (2026-12-25 → 2026
 produced it, followed by the v1.0.0 release-readiness changes (Wave 9E), the final Wave 9
 H2g verification, and the post-1.0.0 v1.0.1 update (Wave 10A–10D, Wave 11A–11D, Wave 12A–12B),
 fully verified by the Wave 11+12 H2i pass on `main` `8e58609`, followed by the post-v1.0.1
-Wave 13A/14A/14B changes verified by the Wave 13+14 H2j pass on `main` `b2fbcf1`.
+Wave 13A/14A/14B changes verified by the Wave 13+14 H2j pass on `main` `b2fbcf1`, the
+Wave 15A FQZ9 v3 reference-relative fastq-nn and Wave 15B ONTC DNA-CM2 block codec
+changes on `27519fc` (2027-01-02).
+
+## [Unreleased] — Wave 15B ONTC DNA-CM2 block codec (2027-01-02)
+
+Adds append-only ONTC v2 block codec `BLOCK_DNA_CM2 = 4` (`src/ffi/dnacm.c`), a port of the
+B4 `cm_dna` context-mixing model (mask-aware skipping of non-ACGT positions, three logistic
+mixers, two APM/SSE stages, `hbits24` hashed states, 16/24-mer verified match model),
+selected for DNA/FASTA candidate blocks ≥1 MiB (`DNA_CM2_MIN_BLOCK = 1_048_576`); codec 3
+remains for <1 MiB DNA candidates and decode-only for old archives. Wave 15B is rebased
+onto `27519fc` (Wave 15A FQZ9 v3 reference-relative fastq-nn); codec measurements below
+were taken on the pre-rebase Wave 15B build `ae025b14…` (codec code unchanged on the
+combined final build `ff280bc8…`). Final builds: `build/ontzip` **11,782,275 B** sha256
+`ff280bc80a7b5d3647b9e5174e55ab88f2c9c853855f7f5bfa9adf92f8a571f3`; `build/ontzip-linux`
+**12,141,856 B** static x86-64 ELF sha256 `ea16cc2beeb3727cb610a5c8d1552a4fb8852d33c0eea9cb7bb7eeba5b5f5a59`. Gates: `blood check` ok;
+`blood lint` 0 findings plus the pre-existing `swappable_str_params` advice at
+`src/cram/cram.blood:113`; `blood test --timeout 120` **321/322** on the combined final
+build (one load-induced timeout of the pre-existing `ontzip.fastq_nn_tests.fastq-nn SME
+batch stream path round-trip and cross-decode` at 120 s under host load 32–40; targeted
+rerun with `--timeout 900` passed in 254.5 s wall under load 29–39; 322 tests = 317 base +
+4 Wave 15A + 1 Wave 15B); `selftest` 34/34; legacy conformance **50/50** (16 legacy, 34
+current; refreshed for `ff280bc8`); Python **46/46** (25 skipped without pod5 corpus);
+`make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B `35453c8a79f3d2eb62ce051dbdcb90aefa6d6d4a6cf3404cef79156bfaeffa2e`, `build/libontzip.a`
+15,133,896 B `4d89b63d9588ea59e9a3cd81506e883b49d786a9bcfb7eaf2be18a0f06dc990b`); `make linux` ok (`build/ontzip-linux` 12,141,856 B `ea16cc2beeb3727cb610a5c8d1552a4fb8852d33c0eea9cb7bb7eeba5b5f5a59`).
+
+### Added
+
+- **ONTC DNA-CM2 block codec (`BLOCK_DNA_CM2 = 4`, `src/ffi/dnacm.c`, `src/corpus/{ffi,archive,extract}.blood`, `package.blood`):** pure-integer context-mixing coder for DNA/FASTA blocks (direct orders 1..8 + hashed orders 9,10,12,13,14,16,18,20,22,24,28,32 at `hbits 24`, count-adaptive 22-bit probability + 10-bit count state maps cap 31, three logistic mixers, two APM/SSE stages rate 7 / blend 2, 16/24-mer verified match model, mask-aware skipnon, embedded stretch/squash and `DNA2_INV` tables, no libm; same RLE mask + arithmetic stream framing as codec 3). Encoder selects codec 4 for DNA candidates ≥ `DNA_CM2_MIN_BLOCK = 1_048_576` bytes and codec 3 below that; smallest of raw/zstd-19/LZMA/DNA-CM wins; `corpus create --no-dna-cm` disables both. `open_archive` accepts codec ≤ 4; malformed codec-4 payloads fail `block dna-cm2 failed` before the CRC32C check (`block crc mismatch`); old readers reject codec-4 archives cleanly at open (`corpus: invalid: bad block table entry`, exit 1, no partial output). Payload format and validation documented in `docs/SPEC.md` "ONTC DNA-CM2 block codec (Wave 15B)".
+- **Concurrency/memory gate (`DNA2_MAX_INFLIGHT = 2`):** pthread mutex/cond gate caps concurrent 873 MB codec-4 model instances, bounding writer/extractor peak RSS (measured 12T extraction max RSS 1.85 GB at 12T (cap 2; cap 3 measured 2.73 GB); create 3.27 GB on the 2-member archive (cap 2; cap 3 demo-only 3.51 GB; 16-member create measured separately); single-block extraction 1.03 GB).
+- **Tests:** `tests/corpus_tests.blood` adds "corpus dna-cm2 block codec kat mixed archive and corruption" (B4 bit-exact KATs 1041 B `1f0d8a26…` / 344 B `a240947e…`; malformed FFI payloads; NUL/small-cap rejects; 1.6 MB FASTA archive with `block_size = DNA_CM2_MIN_BLOCK` containing both codec-4 and codec-3 blocks; extract/range/verify and corrupted payload rejection); crafted unknown-codec OOB tests use codec byte 5; opt-out checks cover codecs 3 and 4.
+
+### Changed
+
+- ONTC v2 archives now select codec 4 for DNA/FASTA blocks ≥1 MiB when smaller; blocks that do not select DNA-CM keep the Wave 11C/14B zstd-19/LZMA selection and payloads. Measured on the 28 DNA blocks (blocks 0–27) of the 16-member archive: codec 3 50,827,639 B → codec 4 **50,462,587 B** = **−365,052 B (−0.7182%)**, 1.737034 → 1.724558 bits/ACGT base; all 28 blocks smaller (0.4767%–1.4114%). Codec-4 output is byte-identical to B4 `bin/cm_dna` on all 28 blocks and both KATs.
+- **2-member FASTA archive** (`chr20.fna` + `demo.fasta`, default 8 MiB blocks): 50,856,226 B (`60dd1aa4…`, codec 3) → **50,491,347 B** (`6f894ffc…`, codec 4) = **−364,879 B (−0.7175%)**; metadata 54,411 B identical; create 139.73 s / 571.82 user / 3.25 sys / 3.27 GB RSS (old 76.42 s / 503.62 / 1.57 / 4.69 GB); extracts SHA-256 = source (`chr20.fna` 12T 18.83 s / 35.38 user / 1.85 GB RSS (cap-2 build; cap-3 build 30.37 s / 52.34 user / 2.73 GB at load 12–26), 1T 36.60 s / 36.37 user / 0.93 GB RSS (cap-2 build); `demo.fasta` 12T 85.97 s / 165.43 user / 1.85 GB RSS (cap-2 build; cap-3 build 90.43 s / 168.03 user / 2.73 GB at load 12–26), 1T 207.75 s / 189.11 / 0.926 GB).
+- **Block-layout trade-off:** single-block persistence on `chr20.fna` (1 × 64 MiB 13,289,131 B vs 8 × 8 MiB 13,434,532 B, −145,401 B / −1.0823%) costs 5.55× create wall time (140.56 s vs 25.34 s), 7.8× range latency (46.99 s vs 5.99 s), and block-level decode parallelism; `demo.fasta` 1 × 240 MiB 49,479,221 B vs 28 × 8 MiB 50,588,560 B (−1,109,339 B / −2.1929%), create 413.60 s vs 102.01 s (demo-only extract/range not measured; aborted under host load 27; decode scales with block bytes). Default stays 8 MiB with per-block codec 4; single-block persistence rejected as default (loses parallelism, multiplies range latency, ~1 GB RSS per stream, mixes DNA with BAM/ONTZ content in the 16-member archive).
+- **Full 16-member archive:** not re-created on the combined final build: two attempts with the pre-rebase Wave 15B build (`ae025b14…`, same codec code) were starved by shared-host load 30–110 from sibling lanes (first killed by the 30-minute background-operation timeout at 885,916,994 B / 78 CPU-min; second cancelled at 80,834,300 B / 30 CPU-min after 14 min). Expected archive from the baseline H2j archive 1,584,145,154 B `d3d94ace…` minus the measured −365,052 B DNA-block delta = **1,583,780,102 B + Δmeta_comp** (`blocks_comp` 1,583,246,506 B; 150 raw, 34 zstd, 0 LZMA, 28 DNA-CM2; non-DNA blocks byte-identical to baseline, DNA raw_len/CRC unchanged). Pre-rebase Wave 15B build decodes the baseline 16-member codec-3 archive byte-exactly (`chr20.fna` 60.17 s / 49.03 user / 1.46 GB, `demo.fasta` 222.44 s / 189.64 user / 2.40 sys / 1.47 GB at load 42–59; SHA-256 `0ff3eab7…` / `50c15bd3…` = source).
+
+### Compatibility
+
+- Append-only block codec ID `4` (`0` raw, `1` zstd, `2` LZMA, `3` DNA-CM, `4` DNA-CM2); no ONTC version/header/metadata codec/member kind/recipe changes; codec 3 remains decoded for old archives and selected for <1 MiB DNA candidates; pre-Wave-15B readers (e.g. H2j baseline `846289b7…`) fail cleanly with `corpus: invalid: bad block table entry` (exit 1, no partial output); new readers read codecs 0–4 and extract old codec-3 archives byte-exactly. `corpus create --no-dna-cm` disables both codecs. See `docs/COMPATIBILITY.md` Wave 15B.
+
+### Verification (Wave 15B, 2027-01-02)
+
+`blood check` ok; `blood lint` 0 findings plus the pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`; `blood test --timeout 120` **321/322** on the combined final build (one load-induced timeout of the pre-existing `ontzip.fastq_nn_tests.fastq-nn SME batch stream path round-trip and cross-decode` at 120 s under host load 32–40; targeted rerun with `--timeout 900` passed in 254.5 s wall under load 29–39; 322 tests = 317 base + 4 Wave 15A + 1 Wave 15B); `blood build -o build/ontzip` -> **11,782,275 B** sha256 `ff280bc8…`; `./build/ontzip selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `ff280bc8…`); Python **46/46** (25 skipped without pod5 corpus); `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B `35453c8a…`, `build/libontzip.a` 15,133,896 B `4d89b63d…`); `make linux` ok (`build/ontzip-linux` 12,141,856 B static x86-64 ELF sha256 `ea16cc2b…`). Full conformance matrix, red-team suites, and x86-64 Linux runtime verification were not re-run for Wave 15B (Wave 13+14 H2j on `846289b7…` remains the reference); the 16-member archive was not re-created on the combined build (two starved attempts on the pre-rebase build under shared-host load 30–110), but the pre-rebase Wave 15B build decoded the baseline 16-member codec-3 archive byte-exactly and the new 2-member codec-4 archive extracts to source SHA-256.
 
 ## [Unreleased] — Wave 15A FQZ9 v3 reference-relative fastq-nn (2027-01-02)
 

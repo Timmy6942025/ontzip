@@ -9722,3 +9722,561 @@ int64_t corpus_dnacm_decompress(const uint8_t *src, size_t n, uint8_t *dst, size
     dna_state_free(&s);
     return (int64_t)out_n;
 }
+
+// ---------- Wave 15B: DNA context-mixing block codec 4 (B4 cm_dna) ----------
+#include <pthread.h>
+
+static pthread_mutex_t dna2_gate_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t dna2_gate_cv = PTHREAD_COND_INITIALIZER;
+static int dna2_gate_active = 0;
+
+// Port of the verified B4 cm_dna prototype with fixed best parameters: direct
+// context orders 1..8 plus 12 hashed orders (9,10,12,13,14,16,18,20,22,24,28,32)
+// at 2^24 states, count-adaptive 22-bit probability + 10-bit count state maps
+// (cap 31), three logistic mixers (mix 0 contexts), two APM/SSE stages (rate 7,
+// blend 2), 16/24-mer verified match model, and mask-aware skipping of non-ACGT
+// positions (only ACGT bases enter the arithmetic stream and context history;
+// non-ACGT runs come from the shared RLE mask framing). Stretch/squash tables
+// are shared with codec 3; DNA2_INV is the prototype's lrint(65536/(n+1.5))
+// table (differs by 1 from the codec 3 truncated table). Lookup tables are
+// embedded constants, so encoder and decoder are bit-identical across platforms
+// without libm. Table allocations are gated to at most DNA2_MAX_INFLIGHT
+// concurrent model instances to bound peak RSS when the ONTC writer/reader
+// processes several DNA blocks in parallel.
+
+#define DNA2_ND 8
+#define DNA2_NH 12
+#define DNA2_NM (DNA2_ND + DNA2_NH)
+#define DNA2_NIN (DNA2_NM + 2)
+#define DNA2_MIXCTX 64
+#define DNA2_HBITS 24
+#define DNA2_HMASK ((1u << DNA2_HBITS) - 1u)
+#define DNA2_MMBITS 23
+#define DNA2_MMMASK ((1u << DNA2_MMBITS) - 1u)
+#define DNA2_CAP 31
+#define DNA2_APM_RATE 7
+#define DNA2_LRSHIFT 12
+#define DNA2_MAX_RAW ((size_t)268435456)
+#define DNA2_MAX_INFLIGHT 2
+#define DNA2_CTR_INIT 0x80000000u
+
+static const int DNA2_DORD[DNA2_ND] = {1, 2, 3, 4, 5, 6, 7, 8};
+static const int DNA2_HORD[DNA2_NH] = {9, 10, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32};
+
+// Generated from the B4 cm_common.h cm_tables_init formula (libm double math,
+// lrint, macOS arm64), embedded so encoder/decoder are bit-identical.
+static const uint16_t DNA2_INV[1024] = {
+    43691, 26214, 18725, 14564, 11916, 10082, 8738, 7710, 6899, 6242, 5699, 5243, 4855, 4520, 4228, 3972,
+    3745, 3542, 3361, 3197, 3048, 2913, 2789, 2675, 2570, 2473, 2383, 2300, 2222, 2149, 2081, 2016,
+    1956, 1900, 1846, 1796, 1748, 1702, 1659, 1618, 1579, 1542, 1507, 1473, 1440, 1409, 1380, 1351,
+    1324, 1298, 1273, 1248, 1225, 1202, 1181, 1160, 1140, 1120, 1101, 1083, 1066, 1049, 1032, 1016,
+    1001, 986, 971, 957, 943, 930, 917, 904, 892, 880, 868, 857, 846, 835, 824, 814,
+    804, 794, 785, 776, 767, 758, 749, 741, 732, 724, 716, 708, 701, 694, 686, 679,
+    672, 665, 659, 652, 646, 639, 633, 627, 621, 615, 610, 604, 599, 593, 588, 583,
+    577, 572, 567, 563, 558, 553, 548, 544, 539, 535, 531, 526, 522, 518, 514, 510,
+    506, 502, 498, 495, 491, 487, 484, 480, 477, 473, 470, 466, 463, 460, 457, 454,
+    450, 447, 444, 441, 438, 435, 433, 430, 427, 424, 421, 419, 416, 413, 411, 408,
+    406, 403, 401, 398, 396, 394, 391, 389, 387, 384, 382, 380, 378, 376, 373, 371,
+    369, 367, 365, 363, 361, 359, 357, 355, 353, 351, 350, 348, 346, 344, 342, 340,
+    339, 337, 335, 334, 332, 330, 329, 327, 325, 324, 322, 320, 319, 317, 316, 314,
+    313, 311, 310, 308, 307, 306, 304, 303, 301, 300, 299, 297, 296, 295, 293, 292,
+    291, 289, 288, 287, 286, 284, 283, 282, 281, 279, 278, 277, 276, 275, 274, 272,
+    271, 270, 269, 268, 267, 266, 265, 264, 263, 262, 261, 260, 259, 258, 257, 256,
+    255, 254, 253, 252, 251, 250, 249, 248, 247, 246, 245, 244, 243, 242, 241, 240,
+    240, 239, 238, 237, 236, 235, 234, 234, 233, 232, 231, 230, 230, 229, 228, 227,
+    226, 226, 225, 224, 223, 223, 222, 221, 220, 220, 219, 218, 217, 217, 216, 215,
+    215, 214, 213, 212, 212, 211, 210, 210, 209, 208, 208, 207, 206, 206, 205, 204,
+    204, 203, 203, 202, 201, 201, 200, 200, 199, 198, 198, 197, 197, 196, 195, 195,
+    194, 194, 193, 192, 192, 191, 191, 190, 190, 189, 189, 188, 188, 187, 186, 186,
+    185, 185, 184, 184, 183, 183, 182, 182, 181, 181, 180, 180, 179, 179, 178, 178,
+    177, 177, 176, 176, 175, 175, 175, 174, 174, 173, 173, 172, 172, 171, 171, 170,
+    170, 170, 169, 169, 168, 168, 167, 167, 167, 166, 166, 165, 165, 164, 164, 164,
+    163, 163, 162, 162, 162, 161, 161, 160, 160, 160, 159, 159, 158, 158, 158, 157,
+    157, 157, 156, 156, 155, 155, 155, 154, 154, 154, 153, 153, 153, 152, 152, 152,
+    151, 151, 150, 150, 150, 149, 149, 149, 148, 148, 148, 147, 147, 147, 146, 146,
+    146, 145, 145, 145, 145, 144, 144, 144, 143, 143, 143, 142, 142, 142, 141, 141,
+    141, 140, 140, 140, 140, 139, 139, 139, 138, 138, 138, 138, 137, 137, 137, 136,
+    136, 136, 136, 135, 135, 135, 134, 134, 134, 134, 133, 133, 133, 133, 132, 132,
+    132, 131, 131, 131, 131, 130, 130, 130, 130, 129, 129, 129, 129, 128, 128, 128,
+    128, 127, 127, 127, 127, 126, 126, 126, 126, 125, 125, 125, 125, 124, 124, 124,
+    124, 124, 123, 123, 123, 123, 122, 122, 122, 122, 121, 121, 121, 121, 121, 120,
+    120, 120, 120, 119, 119, 119, 119, 119, 118, 118, 118, 118, 118, 117, 117, 117,
+    117, 117, 116, 116, 116, 116, 115, 115, 115, 115, 115, 114, 114, 114, 114, 114,
+    113, 113, 113, 113, 113, 113, 112, 112, 112, 112, 112, 111, 111, 111, 111, 111,
+    110, 110, 110, 110, 110, 110, 109, 109, 109, 109, 109, 108, 108, 108, 108, 108,
+    108, 107, 107, 107, 107, 107, 106, 106, 106, 106, 106, 106, 105, 105, 105, 105,
+    105, 105, 104, 104, 104, 104, 104, 104, 103, 103, 103, 103, 103, 103, 102, 102,
+    102, 102, 102, 102, 102, 101, 101, 101, 101, 101, 101, 100, 100, 100, 100, 100,
+    100, 100, 99, 99, 99, 99, 99, 99, 98, 98, 98, 98, 98, 98, 98, 97,
+    97, 97, 97, 97, 97, 97, 96, 96, 96, 96, 96, 96, 96, 95, 95, 95,
+    95, 95, 95, 95, 95, 94, 94, 94, 94, 94, 94, 94, 93, 93, 93, 93,
+    93, 93, 93, 92, 92, 92, 92, 92, 92, 92, 92, 91, 91, 91, 91, 91,
+    91, 91, 91, 90, 90, 90, 90, 90, 90, 90, 90, 89, 89, 89, 89, 89,
+    89, 89, 89, 89, 88, 88, 88, 88, 88, 88, 88, 88, 87, 87, 87, 87,
+    87, 87, 87, 87, 87, 86, 86, 86, 86, 86, 86, 86, 86, 86, 85, 85,
+    85, 85, 85, 85, 85, 85, 85, 84, 84, 84, 84, 84, 84, 84, 84, 84,
+    83, 83, 83, 83, 83, 83, 83, 83, 83, 82, 82, 82, 82, 82, 82, 82,
+    82, 82, 82, 81, 81, 81, 81, 81, 81, 81, 81, 81, 81, 80, 80, 80,
+    80, 80, 80, 80, 80, 80, 80, 79, 79, 79, 79, 79, 79, 79, 79, 79,
+    79, 79, 78, 78, 78, 78, 78, 78, 78, 78, 78, 78, 78, 77, 77, 77,
+    77, 77, 77, 77, 77, 77, 77, 77, 76, 76, 76, 76, 76, 76, 76, 76,
+    76, 76, 76, 75, 75, 75, 75, 75, 75, 75, 75, 75, 75, 75, 75, 74,
+    74, 74, 74, 74, 74, 74, 74, 74, 74, 74, 74, 73, 73, 73, 73, 73,
+    73, 73, 73, 73, 73, 73, 73, 72, 72, 72, 72, 72, 72, 72, 72, 72,
+    72, 72, 72, 72, 71, 71, 71, 71, 71, 71, 71, 71, 71, 71, 71, 71,
+    71, 70, 70, 70, 70, 70, 70, 70, 70, 70, 70, 70, 70, 70, 69, 69,
+    69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 68, 68, 68, 68,
+    68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 67, 67, 67, 67, 67, 67,
+    67, 67, 67, 67, 67, 67, 67, 67, 67, 66, 66, 66, 66, 66, 66, 66,
+    66, 66, 66, 66, 66, 66, 66, 66, 65, 65, 65, 65, 65, 65, 65, 65,
+    65, 65, 65, 65, 65, 65, 65, 64, 64, 64, 64, 64, 64, 64, 64, 64,
+};
+
+typedef struct {
+    uint32_t *d[DNA2_ND];
+    uint32_t *h[DNA2_NH];
+    uint32_t *mt16;
+    uint32_t *mt24;
+    uint8_t *seq;
+    uint64_t pos;
+    uint64_t match_ptr;
+    int match_len;
+    int match_active;
+    int match_base;
+    uint64_t hist;
+    int bitpos;
+    int firstbit;
+    int w1[DNA2_MIXCTX][DNA2_NIN];
+    int w2[DNA2_MIXCTX][DNA2_NIN];
+    int w3[DNA2_MIXCTX][DNA2_NIN];
+    int st[DNA2_NIN];
+    int p_mix;
+    int mctx1;
+    int mctx2;
+    int mctx3;
+    uint32_t *cp[DNA2_NM];
+    uint16_t apm1[DNA2_MIXCTX * 33];
+    uint16_t apm2[32 * 33];
+    int apm1_idx;
+    int apm1_w;
+    int apm2_idx;
+    int apm2_w;
+} Dna2State;
+
+static inline int dna2_squash(int x) {
+    if (x < -2047) x = -2047;
+    if (x > 2047) x = 2047;
+    return (int)DNA_SQUASH[x + 2048];
+}
+
+static inline int dna2_stretch(int p12) {
+    if (p12 < 1) p12 = 1;
+    if (p12 > 4095) p12 = 4095;
+    return (int)DNA_STRETCH[p12];
+}
+
+static inline uint64_t dna2_mix64(uint64_t x) {
+    x ^= x >> 33;
+    x *= 0xff51afd7ed558ccdULL;
+    x ^= x >> 33;
+    x *= 0xc4ceb9fe1a85ec53ULL;
+    x ^= x >> 33;
+    return x;
+}
+
+static inline int dna2_ctr_p12(uint32_t e) {
+    return (int)(e >> 20);
+}
+
+static inline void dna2_ctr_update(uint32_t *e, int bit) {
+    uint32_t p = *e >> 10;
+    int n = (int)(*e & 1023u);
+    if (n < DNA2_CAP) n++;
+    int target = bit ? 4194303 : 0;
+    int diff = target - (int)p;
+    p = (uint32_t)((int)p + (int)(((int64_t)diff * (int64_t)DNA2_INV[n]) >> 16));
+    *e = (p << 10) | (uint32_t)n;
+}
+
+static inline void dna2_apm_init(uint16_t *t, int nctx) {
+    for (int i = 0; i < nctx; i++) {
+        for (int j = 0; j < 33; j++) {
+            t[i * 33 + j] = (uint16_t)(dna2_squash((j - 16) * 128) * 16);
+        }
+    }
+}
+
+static inline int dna2_apm_predict(const uint16_t *t, int p12, int ctx, int *last_idx, int *last_w) {
+    int st = dna2_stretch(p12) + 2048;
+    if (st < 0) st = 0;
+    if (st > 4095) st = 4095;
+    int idx = st >> 7;
+    int w = st & 127;
+    int base = ctx * 33 + idx;
+    uint32_t v = (uint32_t)t[base] * (uint32_t)(128 - w) + (uint32_t)t[base + 1] * (uint32_t)w;
+    int p = (int)(v >> 11);
+    if (p < 1) p = 1;
+    if (p > 4095) p = 4095;
+    *last_idx = base;
+    *last_w = w;
+    return p;
+}
+
+static inline void dna2_apm_update(uint16_t *t, int bit, int last_idx, int last_w) {
+    int g = bit ? 65535 : 0;
+    int i0 = last_idx;
+    int i1 = last_idx + 1;
+    t[i0] = (uint16_t)((int)t[i0] + (((g - (int)t[i0]) * (128 - last_w)) >> (7 + DNA2_APM_RATE)));
+    t[i1] = (uint16_t)((int)t[i1] + (((g - (int)t[i1]) * last_w) >> (7 + DNA2_APM_RATE)));
+}
+
+static void dna2_gate_acquire(void) {
+    pthread_mutex_lock(&dna2_gate_mu);
+    while (dna2_gate_active >= DNA2_MAX_INFLIGHT) {
+        pthread_cond_wait(&dna2_gate_cv, &dna2_gate_mu);
+    }
+    dna2_gate_active++;
+    pthread_mutex_unlock(&dna2_gate_mu);
+}
+
+static void dna2_gate_release(void) {
+    pthread_mutex_lock(&dna2_gate_mu);
+    dna2_gate_active--;
+    pthread_cond_signal(&dna2_gate_cv);
+    pthread_mutex_unlock(&dna2_gate_mu);
+}
+
+static void dna2_free_tables(Dna2State *s) {
+    for (int i = 0; i < DNA2_ND; i++) {
+        free(s->d[i]);
+        s->d[i] = NULL;
+    }
+    for (int i = 0; i < DNA2_NH; i++) {
+        free(s->h[i]);
+        s->h[i] = NULL;
+    }
+    free(s->mt16);
+    s->mt16 = NULL;
+    free(s->mt24);
+    s->mt24 = NULL;
+    free(s->seq);
+    s->seq = NULL;
+}
+
+static void dna2_state_free(Dna2State *s) {
+    dna2_free_tables(s);
+    dna2_gate_release();
+}
+
+static int dna2_state_init(Dna2State *s, size_t n) {
+    memset(s, 0, sizeof(*s));
+    if (n > DNA2_MAX_RAW) return -1;
+    dna2_gate_acquire();
+    for (int i = 0; i < DNA2_ND; i++) {
+        size_t sz = ((size_t)1 << (2 * DNA2_DORD[i])) * 2;
+        s->d[i] = (uint32_t *)malloc(sz * sizeof(uint32_t));
+        if (!s->d[i]) {
+            dna2_free_tables(s);
+            dna2_gate_release();
+            return -1;
+        }
+        for (size_t j = 0; j < sz; j++) s->d[i][j] = DNA2_CTR_INIT;
+    }
+    for (int i = 0; i < DNA2_NH; i++) {
+        size_t sz = (size_t)1 << DNA2_HBITS;
+        s->h[i] = (uint32_t *)malloc(sz * sizeof(uint32_t));
+        if (!s->h[i]) {
+            dna2_free_tables(s);
+            dna2_gate_release();
+            return -1;
+        }
+        for (size_t j = 0; j < sz; j++) s->h[i][j] = DNA2_CTR_INIT;
+    }
+    s->mt16 = (uint32_t *)calloc((size_t)1 << DNA2_MMBITS, sizeof(uint32_t));
+    s->mt24 = (uint32_t *)calloc((size_t)1 << DNA2_MMBITS, sizeof(uint32_t));
+    s->seq = (uint8_t *)malloc(n + 32);
+    if (!s->mt16 || !s->mt24 || !s->seq) {
+        dna2_free_tables(s);
+        dna2_gate_release();
+        return -1;
+    }
+    dna2_apm_init(s->apm1, DNA2_MIXCTX);
+    dna2_apm_init(s->apm2, 32);
+    return 0;
+}
+
+static inline int dna2_predict(Dna2State *s) {
+    int bitctx = s->bitpos ? (s->firstbit + 1) : 0;
+    int ni = 0;
+    for (int i = 0; i < DNA2_ND; i++) {
+        int k = DNA2_DORD[i];
+        uint64_t c = s->hist & ((1ULL << (2 * k)) - 1);
+        uint64_t idx = s->bitpos == 0 ? c : ((c << 1) | (uint64_t)s->firstbit);
+        uint32_t *cp = &s->d[i][idx];
+        s->cp[i] = cp;
+        s->st[ni++] = dna2_stretch(dna2_ctr_p12(*cp));
+    }
+    for (int i = 0; i < DNA2_NH; i++) {
+        int k = DNA2_HORD[i];
+        uint64_t mask = (k >= 32) ? ~0ULL : ((1ULL << (2 * k)) - 1);
+        uint64_t c = s->hist & mask;
+        uint64_t kc = c * 0x9E3779B97F4A7C15ULL + (uint64_t)(i * 131 + 17) * 0x100000001B3ULL;
+        uint64_t hk = dna2_mix64(kc ^ ((uint64_t)bitctx * 0xD6E8FEB86659FD93ULL) ^ ((uint64_t)s->firstbit << 40));
+        uint32_t idx = (uint32_t)(hk & DNA2_HMASK);
+        uint32_t *cp = &s->h[i][idx];
+        s->cp[DNA2_ND + i] = cp;
+        s->st[ni++] = dna2_stretch(dna2_ctr_p12(*cp));
+    }
+    int mst = 0;
+    if (s->match_active) {
+        int mb = s->match_base;
+        int want = s->bitpos == 0 ? ((mb >> 1) & 1) : (mb & 1);
+        int conf = s->match_len > 64 ? 64 : s->match_len;
+        int mag = 128 + conf * 32;
+        if (mag > 1900) mag = 1900;
+        mst = want ? mag : -mag;
+    }
+    s->st[ni++] = mst;
+    s->st[ni++] = 256;
+    int base2 = (int)(s->hist & 3);
+    int mlb = s->match_active ? (s->match_len < 16 ? 1 : (s->match_len < 64 ? 2 : 3)) : 0;
+    int mb2 = s->bitpos * 2 + (s->match_active ? 1 : 0);
+    s->mctx1 = mb2;
+    s->mctx2 = mb2 * 4 + base2;
+    s->mctx3 = mb2 * 4 + mlb;
+    const int *w = s->w1[s->mctx1];
+    const int *w2 = s->w2[s->mctx2];
+    const int *w3 = s->w3[s->mctx3];
+    int64_t sum = 0;
+    int64_t sum2 = 0;
+    int64_t sum3 = 0;
+    for (int i = 0; i < DNA2_NIN; i++) {
+        sum += (int64_t)w[i] * s->st[i];
+        sum2 += (int64_t)w2[i] * s->st[i];
+        sum3 += (int64_t)w3[i] * s->st[i];
+    }
+    int dot = (int)((sum + sum2 + sum3) / 196608);
+    int p = dna2_squash(dot);
+    s->p_mix = p;
+    int q1 = dna2_apm_predict(s->apm1, p, s->mctx1 & (DNA2_MIXCTX - 1), &s->apm1_idx, &s->apm1_w);
+    int p1 = (p + q1) >> 1;
+    int q2 = dna2_apm_predict(s->apm2, p1, (s->bitpos & 1) * 16 + base2 * 4 + (int)((s->hist >> 2) & 3), &s->apm2_idx, &s->apm2_w);
+    p1 = (p1 + q2) >> 1;
+    return p1;
+}
+
+static inline void dna2_update(Dna2State *s, int bit) {
+    int p = s->p_mix;
+    int err = (bit << 12) - p;
+    for (int mi = 0; mi < 3; mi++) {
+        int *w = mi == 0 ? s->w1[s->mctx1] : (mi == 1 ? s->w2[s->mctx2] : s->w3[s->mctx3]);
+        for (int i = 0; i < DNA2_NIN; i++) {
+            int64_t dw = ((int64_t)err * s->st[i]) >> DNA2_LRSHIFT;
+            int64_t nw = (int64_t)w[i] + dw;
+            if (nw > (1 << 18)) nw = 1 << 18;
+            if (nw < -(1 << 18)) nw = -(1 << 18);
+            w[i] = (int)nw;
+        }
+    }
+    for (int i = 0; i < DNA2_ND; i++) dna2_ctr_update(s->cp[i], bit);
+    for (int i = 0; i < DNA2_NH; i++) dna2_ctr_update(s->cp[DNA2_ND + i], bit);
+    dna2_apm_update(s->apm1, bit, s->apm1_idx, s->apm1_w);
+    dna2_apm_update(s->apm2, bit, s->apm2_idx, s->apm2_w);
+    if (s->bitpos == 0) {
+        s->firstbit = bit;
+        s->bitpos = 1;
+    } else {
+        int b = (s->firstbit << 1) | bit;
+        s->seq[s->pos] = (uint8_t)b;
+        s->hist = (s->hist << 2) | (uint64_t)b;
+        s->pos++;
+        s->bitpos = 0;
+        if (s->match_active) {
+            if (s->seq[s->match_ptr] == (uint8_t)b) {
+                s->match_ptr++;
+                if (s->match_len < 1000000) s->match_len++;
+            } else {
+                s->match_active = 0;
+                s->match_len = 0;
+            }
+        }
+        if (s->pos >= 24) {
+            uint64_t k16 = 0;
+            uint64_t k24 = 0;
+            for (int j = 1; j <= 24; j++) {
+                uint64_t v = s->seq[s->pos - (uint64_t)j];
+                k24 = (k24 << 2) | v;
+                if (j <= 16) k16 = (k16 << 2) | v;
+            }
+            uint32_t h16 = (uint32_t)(dna2_mix64(k16 ^ 0x1234567ULL) & DNA2_MMMASK);
+            uint32_t h24 = (uint32_t)(dna2_mix64(k24 ^ 0x89abcdefULL) & DNA2_MMMASK);
+            if (!s->match_active) {
+                uint32_t cand = s->mt24[h24];
+                if (!cand) cand = s->mt16[h16];
+                if (cand && (uint64_t)cand < s->pos) {
+                    int ok = 1;
+                    for (int j = 0; j < 8; j++) {
+                        if (s->seq[cand - 1 - (uint32_t)j] != s->seq[s->pos - 1 - (uint64_t)j]) {
+                            ok = 0;
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        s->match_ptr = cand;
+                        s->match_len = 8;
+                        s->match_active = 1;
+                    }
+                }
+            }
+            s->mt16[h16] = (uint32_t)s->pos;
+            s->mt24[h24] = (uint32_t)s->pos;
+        }
+        if (s->match_active) s->match_base = s->seq[s->match_ptr];
+    }
+}
+
+// Encode src[0..n) into dst[0..cap) with codec 4. Returns compressed length or
+// -1 on error (buffer too small, NUL byte present, allocation failure).
+int64_t corpus_dnacm2_compress(const uint8_t *src, size_t n, uint8_t *dst, size_t cap) {
+    if (!src || !dst || n == 0 || n > DNA2_MAX_RAW) return -1;
+    for (size_t i = 0; i < n; i++) {
+        if (src[i] == 0) return -1;
+    }
+    uint32_t nruns = 0;
+    for (size_t i = 0; i < n;) {
+        int ch = src[i];
+        if (ch == 'A' || ch == 'C' || ch == 'G' || ch == 'T') {
+            i++;
+            continue;
+        }
+        size_t j = i + 1;
+        while (j < n && src[j] == ch) j++;
+        nruns++;
+        i = j;
+    }
+    DnaWriter w;
+    w.buf = dst;
+    w.cap = cap;
+    w.pos = 0;
+    w.err = 0;
+    dna_wr_le64(&w, (uint64_t)n);
+    dna_wr_le32(&w, nruns);
+    size_t prev = 0;
+    for (size_t i = 0; i < n;) {
+        int ch = src[i];
+        if (ch == 'A' || ch == 'C' || ch == 'G' || ch == 'T') {
+            i++;
+            continue;
+        }
+        size_t j = i + 1;
+        while (j < n && src[j] == ch) j++;
+        dna_wr_varint(&w, (uint64_t)(i - prev));
+        dna_wr_varint(&w, (uint64_t)(j - i));
+        dna_wr_u8(&w, (uint8_t)ch);
+        prev = j;
+        i = j;
+    }
+    if (w.err) return -1;
+    Dna2State s;
+    if (dna2_state_init(&s, n) != 0) return -1;
+    uint32_t x1 = 0;
+    uint32_t x2 = 0xffffffffu;
+    for (size_t i = 0; i < n; i++) {
+        int ch = src[i];
+        if (!(ch == 'A' || ch == 'C' || ch == 'G' || ch == 'T')) continue;
+        int b = dna_base2bits(ch);
+        for (int bp = 0; bp < 2; bp++) {
+            int bit = bp == 0 ? ((b >> 1) & 1) : (b & 1);
+            int ps = dna2_predict(&s);
+            uint32_t xmid = x1 + (uint32_t)(((uint64_t)(x2 - x1) * (uint32_t)ps) >> 12);
+            if (bit) {
+                x2 = xmid;
+            } else {
+                x1 = xmid + 1;
+            }
+            while (((x1 ^ x2) & 0xff000000u) == 0) {
+                dna_wr_u8(&w, (uint8_t)(x2 >> 24));
+                x1 <<= 8;
+                x2 = (x2 << 8) | 255u;
+            }
+            dna2_update(&s, bit);
+        }
+        if (w.err) {
+            dna2_state_free(&s);
+            return -1;
+        }
+    }
+    for (int i = 0; i < 4; i++) {
+        dna_wr_u8(&w, (uint8_t)(x1 >> 24));
+        x1 <<= 8;
+    }
+    dna2_state_free(&s);
+    if (w.err) return -1;
+    return (int64_t)w.pos;
+}
+
+// Decode codec 4 payload src[0..n) into exactly out_n bytes at dst. Returns
+// out_n or -1 on malformed input (header mismatch, truncated mask runs,
+// out-of-range runs, NUL mask byte, allocation failure).
+int64_t corpus_dnacm2_decompress(const uint8_t *src, size_t n, uint8_t *dst, size_t out_n) {
+    if (!src || !dst || out_n == 0 || out_n > DNA2_MAX_RAW) return -1;
+    if (n < 12) return -1;
+    uint64_t n64 = 0;
+    for (int i = 0; i < 8; i++) n64 |= (uint64_t)src[i] << (8 * i);
+    if (n64 != (uint64_t)out_n) return -1;
+    uint32_t nruns = (uint32_t)src[8] | ((uint32_t)src[9] << 8) | ((uint32_t)src[10] << 16) |
+                     ((uint32_t)src[11] << 24);
+    if ((uint64_t)nruns > (uint64_t)out_n) return -1;
+    DnaReader r;
+    r.buf = src;
+    r.len = n;
+    r.pos = 12;
+    memset(dst, 0, out_n);
+    uint64_t prev = 0;
+    for (uint32_t j = 0; j < nruns; j++) {
+        uint64_t gap = 0;
+        uint64_t len = 0;
+        uint8_t val = 0;
+        if (!dna_rd_varint_strict(&r, &gap)) return -1;
+        if (!dna_rd_varint_strict(&r, &len)) return -1;
+        if (!dna_rd_strict(&r, &val)) return -1;
+        if (val == 0) return -1;
+        if (gap > (uint64_t)out_n || prev > (uint64_t)out_n - gap) return -1;
+        uint64_t pos = prev + gap;
+        if (len == 0 || len > (uint64_t)out_n - pos) return -1;
+        memset(dst + pos, (int)val, (size_t)len);
+        prev = pos + len;
+    }
+    Dna2State s;
+    if (dna2_state_init(&s, (size_t)out_n) != 0) return -1;
+    uint32_t x1 = 0;
+    uint32_t x2 = 0xffffffffu;
+    uint32_t x = 0;
+    for (int i = 0; i < 4; i++) x = (x << 8) | (uint32_t)dna_rd_soft(&r);
+    for (uint64_t i = 0; i < (uint64_t)out_n; i++) {
+        if (dst[i] != 0) continue;
+        int b = 0;
+        for (int bp = 0; bp < 2; bp++) {
+            int ps = dna2_predict(&s);
+            uint32_t xmid = x1 + (uint32_t)(((uint64_t)(x2 - x1) * (uint32_t)ps) >> 12);
+            int bit;
+            if (x <= xmid) {
+                bit = 1;
+                x2 = xmid;
+            } else {
+                bit = 0;
+                x1 = xmid + 1;
+            }
+            while (((x1 ^ x2) & 0xff000000u) == 0) {
+                x1 <<= 8;
+                x2 = (x2 << 8) | 255u;
+                x = (x << 8) | (uint32_t)dna_rd_soft(&r);
+            }
+            dna2_update(&s, bit);
+            b = (b << 1) | bit;
+        }
+        dst[i] = (uint8_t)DNA_BITS2BASE[b & 3];
+    }
+    dna2_state_free(&s);
+    return (int64_t)out_n;
+}

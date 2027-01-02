@@ -30,6 +30,8 @@ pub const BLOCK_RAW: u8 = 0
 pub const BLOCK_ZSTD: u8 = 1
 pub const BLOCK_LZMA: u8 = 2
 pub const BLOCK_DNA_CM: u8 = 3
+pub const BLOCK_DNA_CM2: u8 = 4
+pub const DNA_CM2_MIN_BLOCK: u64 = 1_048_576
 
 pub const META_ZSTD: u8 = 0
 pub const META_LZMA: u8 = 1
@@ -245,10 +247,18 @@ priv fn compress_block(raw: [u8], level: i32, use_lzma: bool, use_dna_cm: bool) 
     }
     if use_dna_cm && raw_len >= 64 && ontzip.corpus.ffi.dnacm_is_candidate(raw) != 0 {
         dna = Vec.filled<u8>(raw_len, 0)
-        let dn = ontzip.corpus.ffi.dnacm_compress(raw, mut dna)
-        if dn > 0 && dn.to_u64() < comp_len {
-            codec = BLOCK_DNA_CM
-            comp_len = dn.to_u64()
+        if raw_len >= DNA_CM2_MIN_BLOCK {
+            let dn = ontzip.corpus.ffi.dnacm2_compress(raw, mut dna)
+            if dn > 0 && dn.to_u64() < comp_len {
+                codec = BLOCK_DNA_CM2
+                comp_len = dn.to_u64()
+            }
+        } else {
+            let dn = ontzip.corpus.ffi.dnacm_compress(raw, mut dna)
+            if dn > 0 && dn.to_u64() < comp_len {
+                codec = BLOCK_DNA_CM
+                comp_len = dn.to_u64()
+            }
         }
     }
     let comp = std.bytes.Bytes.new()
@@ -256,7 +266,7 @@ priv fn compress_block(raw: [u8], level: i32, use_lzma: bool, use_dna_cm: bool) 
         comp.push_bytes(scratch.view_of()[0..comp_len])
     } else if codec == BLOCK_LZMA {
         comp.push_bytes(lz.view_of()[0..comp_len])
-    } else if codec == BLOCK_DNA_CM {
+    } else if codec == BLOCK_DNA_CM || codec == BLOCK_DNA_CM2 {
         comp.push_bytes(dna.view_of()[0..comp_len])
     }
     BlockComp { codec: codec, crc: crc, raw_len: raw_len, comp: comp }
@@ -2117,7 +2127,7 @@ pub fn open_archive(fd: std.os.Fd) -> Archive needs { std.sys.Fs, ontzip.bam.zst
         let comp_len = ontzip.corpus.util.rd_u32(d, boff + 8).to_u64()
         let raw_len = ontzip.corpus.util.rd_u32(d, boff + 12).to_u64()
         let codec = d[boff + 16]
-        if codec > BLOCK_DNA_CM || raw_len == 0 || comp_len > raw_len || raw_len > MAX_BLOCK_RAW || raw_len > max_block {
+        if codec > BLOCK_DNA_CM2 || raw_len == 0 || comp_len > raw_len || raw_len > MAX_BLOCK_RAW || raw_len > max_block {
             fail .Invalid { reason: "bad block table entry" }
         }
         if data_off_b < HEADER_LEN || data_off_b > meta_off {
