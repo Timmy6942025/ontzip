@@ -1833,3 +1833,66 @@ current; refreshed for `846289b7…`); Python **46/46**; `make lib-test` 13/13; 
   to the H2i run.
 - **Not re-run in H2j:** the legacy `experiments/redteam` suite (unchanged; the Wave 4
   suites above plus legacy conformance 50/50 cover its code paths).
+
+### 13.17 Wave 15A H2k final verification (`27519fc`, `55fbf510…`, 2027-01-02)
+
+Base `origin/main` `27519fc` (FQZ9 v3 reference-relative `fastq-nn` on Wave 13+14 H2j-verified
+`7395555` = Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy on Wave 14A
+`3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on Wave 13C
+`b87af1e` v1.0.1 release notes on H2i-verified `8e58609`; Blood v0.0.28). Final binaries:
+`build/ontzip` **11,765,619 B** sha256
+`55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36`;
+`build/ontzip-linux` **12,128,800 B** static x86-64 ELF sha256
+`5b7ac6100e0726183ff3a015a7243d6f878bd148bcb3e802ab9b35ae6c7dd628`; `build/libontzip.dylib`
+10,285,676 B `981be663…`; `build/libontzip.a` 15,119,360 B `4d973b51…`;
+`include/libontzip.h` 12,370 B `b4d57643…`. Gates: `blood check` ok; `blood lint` 0 findings
+(1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`); `blood test`
+321 tests — 318 passed at `--timeout 120` (240 s for the SME test) under host load 30–37,
+3 timeouts (SME at 240 s; two platform v2 bam2 random-access tests at 120 s), all 3 pass
+standalone at higher timeouts (SME 561 s, bam2 63 s and 24 s), 0 assertion failures;
+`selftest` 34/34; legacy conformance **50/50** (16 legacy, 34 current; refreshed for
+`55fbf510…`); Python **46/46**; `make lib-test` 13/13; `make linux` ok.
+
+- **What changed in Wave 15A (code, since H2j `7395555`).** Append-only FQZ9 archive version 3
+  (`src/ffi/fqz_ref.c` + `fqz_ref_rc.h`, `src/fastq/nn_codec.blood`, `src/bam/zstd.blood`,
+  `lib/capi.blood`, `src/io.blood`, `src/platform/{api,index,info,registry}.blood`): FRF1
+  metadata (reference SHA-256 + contig table) and B10 order-12 reference-relative range-coded
+  sequence section from minimap2 PAF `cs:Z:` short tags; FQZ10 neural quality section/model
+  and FQZ5 tokenized headers (zstd-19 raw-header fallback for hg002) unchanged; `--ref`/`--paf`
+  CLI options; decode/verify/info --deep/index/get-* require `--ref`; old readers reject v3
+  cleanly. H2k's first pass on `ed36be50` found D1 (false/stale PAF match runs trusted →
+  silent base corruption) and D2 (`*AA`/`*aa` → zero-frequency symbol → infinite loop);
+  `27519fc` fixes both by loading/hashing the reference once in `fqz_ref_enc_seq` and
+  verifying every match run and mismatch reference base against the reference via a `pread`
+  window, rejecting identical-base mismatches, validating `cs` reference letters and bounds,
+  and guarding `fm_enc`/`rc_enc_freq`.
+- **New probe (Wave 15A path).**
+  - `fqz9_v3_paf` (platform, **pass**, 46 checks): synthetic 120 bp ref + 4 reads (forward
+    mismatch/indel, reverse match, reverse mismatch, unaligned); good `enc`/`dec`/`verify`/
+    `info --deep --ref`/`index build`/`get-record`/`get-range`/decode-with-`.fai` ok; no-ref,
+    missing ref, wrong reference SHA, wrong contig table, wrong contig length, verify
+    wrong SHA, container header/block-header/payload corruption, truncation/append, crafted
+    archive mutations with refreshed CRCs (version, raw length, meta, truncation) all
+    clean-fail; bad PAFs (false match, wrong mismatch ref base, `*AA`, `*aa`, truncated
+    `*`, no `cs`, garbage, unknown qname, `tend` mismatch, missing file, non-ACGT read) all
+    clean-fail; flag rejections (`--bogus`, `--paf` non-fastq-nn, `--paf` without `--ref`,
+    `--ref` without `--paf`, `--random-access`, `--chunk-bases`, `--index` with `--ref`)
+    rc 2 / clean-fail; old binary `846289b7…` (`ONTZIP_OLD_BIN`) rejects v3: `dec` rc 1
+    `CodecError.BadVersion { version: 3 }` no output, `verify` rc 1, `enc` clean-fail.
+- **Refreshed suites on `55fbf510…`** (`run_wave4.py --bin build/ontzip --out-dir
+  experiments/redteam-wave4/results` with the venv Python and `ONTZIP_OLD_BIN` set to the
+  pre-v3 `846289b7…` binary; gates 2027-01-02T01:44:58Z, suites 01:45:04Z–02:09:19Z
+  (`wave4_summary.json` `generated_at` 02:09:19Z), audit standalone 02:09:54Z; 1,496 s;
+  host load 11–52; `serious_total=0`): corrupt 16/16 codecs, **28,616 cases** (28,566
+  `clean_fail`, 50 `accepted_invalid` bam2, non-serious); fuzz 21/21 targets, **1,856
+  cases** (1,280 file + 576 payload); stream 22/22; cross_version 47/47 (21 legacy);
+  platform **41/41** (40 previous + `fqz9_v3_paf`); audit **48 probes**, 47 ok / 1 info /
+  0 defects (only pre-existing `auto_tiny_fastq` remains info). Counts for the unchanged
+  suites are identical to H2j on `846289b7…` (§13.16); `platform.json` adds `fqz9_v3_paf`.
+- **Results refreshed:** `results/wave4_summary.json` (build sha256 `55fbf510…`, size
+  11,765,619), `wave4_report.md`, `platform.json`, `audit.json`, `audit_probe.json`,
+  `audit_probe.log`, `stream.json`, `cross_version.json` (manifest path scrubbed to
+  `~/ontzip/experiments/redteam-wave4/golden/manifest.json`), and `run.log` (scrubbed to
+  `python3`/`~/ontzip` paths).
+- **Not re-run in H2k:** the legacy `experiments/redteam` suite (unchanged; the Wave 4
+  suites above plus legacy conformance 50/50 cover its code paths).

@@ -3482,7 +3482,10 @@ def probe_wave14_bamz6_default(cli, tmpdir, sink):
 
 
 def probe_wave15_fqz9_v3_paf(cli, tmpdir, sink):
-    """Wave 15A FQZ9 v3 --ref/--paf: reject false match runs and malformed mismatches, good round-trip."""
+    """Wave 15A FQZ9 v3 --ref/--paf: round-trip/verify/index/get-*, reference validation,
+    corrupt/truncated containers (incl. crafted archive mutations with valid CRCs),
+    malformed PAF rejection (false matches, same-base mismatches, missing tags/fields),
+    flag rejection, and optional old-binary rejection via ONTZIP_OLD_BIN."""
     name = "fqz9_v3_paf"
     serious = []
     counts = {}
@@ -3517,12 +3520,33 @@ def probe_wave15_fqz9_v3_paf(cli, tmpdir, sink):
         common.write_file(p, paf_line(cs))
         return p
 
+    def expect_clean_fail(label, args, needle, out_path=None, want_rc=None, timeout=20):
+        if out_path and os.path.exists(out_path):
+            os.remove(out_path)
+        r = cli.run(args, timeout=timeout)
+        v, d = common.classify(r)
+        counts[label] = v if want_rc is None else ("rc%d" % r["rc"] if r["rc"] is not None else v)
+        if v in ("timeout", "trap", "crash"):
+            serious.append((label, v, d))
+        elif v == "ok":
+            serious.append((label, "unexpected_accept", d or "accepted invalid input"))
+        else:
+            err = (r["stderr"] + r["stdout"]).decode("utf-8", "replace")
+            if want_rc is not None and r["rc"] != want_rc:
+                serious.append((label, "wrong_error", "rc=%s expected %s: %s" % (r["rc"], want_rc, err[:140])))
+            elif needle not in err:
+                serious.append((label, "wrong_error", err[:160]))
+            elif out_path and os.path.exists(out_path):
+                serious.append((label, "wrong_roundtrip", "output left after failed command"))
+        return r
+
     good_paf = write_paf("good", ":10*%s%s:49" % (ref10.lower(), qb10.lower()))
     bad_cases = [
         ("false_match", ":60"),
         ("wrong_ref_base", ":10*%s%s:49" % (wrong_ref.lower(), qb10.lower())),
         ("same_AA", ":%d*AA:%d" % (apos, 59 - apos)),
         ("same_aa", ":%d*aa:%d" % (apos, 59 - apos)),
+        ("trunc_star", ":%d*A" % apos),
     ]
 
     good_out = os.path.join(wd, "good.ontz")
@@ -3542,23 +3566,209 @@ def probe_wave15_fqz9_v3_paf(cli, tmpdir, sink):
         elif not os.path.exists(dec_out) or common.read_file(dec_out) != raw:
             serious.append(("good_dec", "silent_corruption", "decoded bytes differ from input"))
 
+        rv = cli.run(["verify", "--ref", ref_p, good_out], timeout=30)
+        vv, dv = common.classify(rv)
+        counts["good_verify"] = vv
+        if vv != "ok":
+            serious.append(("good_verify", "wrong_roundtrip", dv))
+        ri = cli.run(["info", "--deep", "--ref", ref_p, good_out], timeout=30)
+        vi, di = common.classify(ri)
+        itxt = ri["stdout"].decode("utf-8", "replace")
+        if vi != "ok" or "ver=3" not in itxt or "access=sequential" not in itxt or "payloads_verified=true" not in itxt:
+            serious.append(("good_info", "spec_mismatch", "info --deep missing ver=3/sequential/verified: " + itxt[:160]))
+        else:
+            counts["good_info"] = "ok"
+        oidx = os.path.join(wd, "good.oidx")
+        rx = cli.run(["index", "build", good_out, oidx, "--ref", ref_p], timeout=30)
+        vx, dx = common.classify(rx)
+        counts["index_build"] = vx
+        if vx != "ok" or not os.path.exists(oidx):
+            serious.append(("index_build", "wrong_roundtrip", dx))
+        else:
+            rr = cli.run(["get-record", good_out, "0", "--index", oidx, "--ref", ref_p], timeout=30)
+            vr, dr = common.classify(rr)
+            if vr != "ok" or not rr["stdout"].startswith(b"@r1\n"):
+                serious.append(("get_record", "wrong_roundtrip", dr or rr["stdout"][:80].decode("utf-8", "replace")))
+            else:
+                counts["get_record"] = "ok"
+            rg = cli.run(["get-range", good_out, "0", "10", "--index", oidx, "--ref", ref_p], timeout=30)
+            vg, dg = common.classify(rg)
+            if vg != "ok" or rg["stdout"] != raw[:10]:
+                serious.append(("get_range", "wrong_roundtrip", dg))
+            else:
+                counts["get_range"] = "ok"
+
+        fai_p = ref_p + ".fai"
+        common.write_file(fai_p, ("chrA\t120\t6\t120\t121\n").encode())
+        dfai = os.path.join(wd, "good_fai.fastq")
+        rf = cli.run(["dec", "--ref", ref_p, good_out, dfai], timeout=30)
+        vf, df = common.classify(rf)
+        if vf != "ok" or not os.path.exists(dfai) or common.read_file(dfai) != raw:
+            serious.append(("dec_fai", "wrong_roundtrip", df))
+        else:
+            counts["dec_fai"] = "ok"
+        os.remove(fai_p)
+
+        # reference validation at decode/verify
+        wrong_sha_seq = list(ref_seq)
+        wrong_sha_seq[110] = "C" if wrong_sha_seq[110] != "C" else "A"
+        wrong_sha = os.path.join(wd, "wrong_sha.fa")
+        common.write_file(wrong_sha, (">chrA\n" + "".join(wrong_sha_seq) + "\n").encode())
+        wrong_contig = os.path.join(wd, "wrong_contig.fa")
+        common.write_file(wrong_contig, (">chrB\n" + ref_seq + "\n").encode())
+        wrong_len = os.path.join(wd, "wrong_len.fa")
+        common.write_file(wrong_len, (">chrA\n" + ref_seq[:119] + "\n").encode())
+        expect_clean_fail("dec_no_ref", ["dec", good_out, os.path.join(wd, "x1.fastq")],
+                          "fastq-nn reference required", os.path.join(wd, "x1.fastq"))
+        expect_clean_fail("dec_missing_ref", ["dec", "--ref", os.path.join(wd, "nope.fa"), good_out,
+                          os.path.join(wd, "x2.fastq")], "fastq-nn reference open", os.path.join(wd, "x2.fastq"))
+        expect_clean_fail("dec_wrong_sha", ["dec", "--ref", wrong_sha, good_out, os.path.join(wd, "x3.fastq")],
+                          "fastq-nn reference SHA-256 mismatch", os.path.join(wd, "x3.fastq"))
+        expect_clean_fail("dec_wrong_contig", ["dec", "--ref", wrong_contig, good_out, os.path.join(wd, "x4.fastq")],
+                          "fastq-nn reference contig table mismatch", os.path.join(wd, "x4.fastq"))
+        expect_clean_fail("dec_wrong_len", ["dec", "--ref", wrong_len, good_out, os.path.join(wd, "x5.fastq")],
+                          "fastq-nn reference contig table mismatch", os.path.join(wd, "x5.fastq"))
+        rvw = cli.run(["verify", "--ref", wrong_sha, good_out], timeout=30)
+        vvw, dvw = common.classify(rvw)
+        counts["verify_wrong_sha"] = vvw
+        if vvw != "clean_fail" or "fastq-nn reference SHA-256 mismatch" not in (rvw["stdout"] + rvw["stderr"]).decode("utf-8", "replace"):
+            serious.append(("verify_wrong_sha", "spec_mismatch", dvw[:160]))
+
+        # corrupt/truncated v3 containers (container-level)
+        cont = common.read_file(good_out)
+        mid = 16 + 40 + max(0, (len(cont) - 16 - 40) // 2)
+        corrupt_cases = [
+            ("corrupt_hdr", cont[:1] + bytes([cont[1] ^ 0xFF]) + cont[2:]),
+            ("corrupt_blkhdr", cont[:16] + bytes([cont[16] ^ 0xFF]) + cont[17:]),
+            ("corrupt_payload", cont[:mid] + bytes([cont[mid] ^ 0x5A]) + cont[mid + 1:]),
+            ("trunc_10", cont[:10]),
+            ("trunc_half", cont[: len(cont) // 2]),
+            ("trunc_last1", cont[:-1]),
+            ("append_1", cont + b"\x00"),
+        ]
+        for label, data in corrupt_cases:
+            cp = os.path.join(wd, label + ".ontz")
+            common.write_file(cp, data)
+            op = os.path.join(wd, label + ".out")
+            expect_clean_fail(label, ["dec", "--ref", ref_p, cp, op], "", op)
+            if label in ("corrupt_payload", "trunc_half"):
+                expect_clean_fail("verify_" + label, ["verify", "--ref", ref_p, cp], "", None)
+
+        # archive-level mutations inside a valid container (refreshed CRCs)
+        try:
+            pc = ref.parse_container(cont)
+            arch = pc["blocks"][0]["comp"]
+            rebuilt = ref.make_container([(arch, arch, 0)], codec=12, flags=ref.FLAG_INDEX, block_size=8388608)
+            rp = os.path.join(wd, "rebuilt.ontz")
+            common.write_file(rp, rebuilt)
+            rr2 = cli.run(["dec", "--ref", ref_p, rp, os.path.join(wd, "rebuilt.fastq")], timeout=30)
+            if common.classify(rr2)[0] != "ok" or common.read_file(os.path.join(wd, "rebuilt.fastq")) != raw:
+                serious.append(("archive_rebuild", "wrong_roundtrip", "rebuilt container did not decode identically"))
+            pos = 5
+            for _ in range(8):
+                while arch[pos] & 0x80:
+                    pos += 1
+                pos += 1
+            meta_off = pos + 2
+            arch_cases = [
+                ("arch_version", bytes(arch[:4]) + bytes([arch[4] ^ 0x03]) + arch[5:]),
+                ("arch_rawlen", arch[:5] + bytes([arch[5] ^ 0x01]) + arch[6:]),
+                ("arch_meta", arch[:meta_off] + bytes([arch[meta_off] ^ 0xFF]) + arch[meta_off + 1:]),
+                ("arch_trunc_half", arch[: len(arch) // 2]),
+                ("arch_trunc_last1", arch[:-1]),
+            ]
+            for label, a in arch_cases:
+                cp = os.path.join(wd, label + ".ontz")
+                common.write_file(cp, ref.make_container([(a, a, 0)], codec=12, flags=ref.FLAG_INDEX, block_size=8388608))
+                op = os.path.join(wd, label + ".out")
+                expect_clean_fail(label, ["dec", "--ref", ref_p, cp, op], "", op)
+        except Exception as e:  # noqa: BLE001
+            serious.append(("archive_setup", "wrong_roundtrip", "crafted archive setup failed: %s" % e))
+
+    # malformed PAF rejection
     for label, cs in bad_cases:
         paf_p = write_paf(label, cs)
         out_p = os.path.join(wd, label + ".ontz")
-        if os.path.exists(out_p):
-            os.remove(out_p)
-        r = cli.run(["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", paf_p,
-                     "--threads", "1", fq_p, out_p], timeout=15)
-        v, d = common.classify(r)
-        counts[label] = v
-        if v in ("timeout", "trap", "crash"):
-            serious.append((label, v, d))
-        elif v == "ok":
-            serious.append((label, "silent_corruption", "accepted malformed PAF"))
-        elif os.path.exists(out_p):
-            serious.append((label, "wrong_roundtrip", "output left after failed encode"))
-        elif "fastq-nn reference alignment PAF" not in r["stderr"].decode("utf-8", "replace"):
-            serious.append((label, "wrong_error", r["stderr"].decode("utf-8", "replace")[:160]))
+        expect_clean_fail(label, ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", paf_p,
+                          "--threads", "1", fq_p, out_p], "fastq-nn reference alignment PAF", out_p, timeout=15)
+    no_cs = os.path.join(wd, "no_cs.paf")
+    common.write_file(no_cs, b"r1\t60\t0\t60\t+\tchrA\t120\t0\t60\t60\t60\t60\ttp:A:P\n")
+    expect_clean_fail("paf_no_cs", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", no_cs,
+                      "--threads", "1", fq_p, os.path.join(wd, "no_cs.ontz")],
+                      "fastq-nn reference alignment PAF", os.path.join(wd, "no_cs.ontz"), timeout=15)
+    garbage = os.path.join(wd, "garbage.paf")
+    common.write_file(garbage, b"garbage line\n")
+    expect_clean_fail("paf_garbage", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", garbage,
+                      "--threads", "1", fq_p, os.path.join(wd, "garbage.ontz")],
+                      "fastq-nn reference alignment PAF", os.path.join(wd, "garbage.ontz"), timeout=15)
+    unk = os.path.join(wd, "unknown_q.paf")
+    common.write_file(unk, ("other\t60\t0\t60\t+\tchrA\t120\t0\t60\t60\t60\t60\tcs:Z::60\ttp:A:P\n").encode())
+    expect_clean_fail("paf_unknown_qname", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", unk,
+                      "--threads", "1", fq_p, os.path.join(wd, "unknown_q.ontz")],
+                      "fastq-nn reference alignment PAF", os.path.join(wd, "unknown_q.ontz"), timeout=15)
+    tend_bad = os.path.join(wd, "tend.paf")
+    common.write_file(tend_bad, ("r1\t60\t0\t60\t+\tchrA\t120\t0\t59\t60\t60\t60\tcs:Z::60\ttp:A:P\n").encode())
+    expect_clean_fail("paf_tend_mismatch", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", tend_bad,
+                      "--threads", "1", fq_p, os.path.join(wd, "tend.ontz")],
+                      "fastq-nn reference alignment PAF", os.path.join(wd, "tend.ontz"), timeout=15)
+    expect_clean_fail("paf_missing_file", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf",
+                      os.path.join(wd, "missing.paf"), "--threads", "1", fq_p, os.path.join(wd, "missing_paf.ontz")],
+                      "fastq-nn reference open", os.path.join(wd, "missing_paf.ontz"), timeout=15)
+    fq_n = os.path.join(wd, "reads_N.fastq")
+    common.write_file(fq_n, ("@r1\n" + read_seq[:10] + "N" + read_seq[11:] + "\n+\n" + "I" * 60 + "\n").encode())
+    expect_clean_fail("non_acgt_read", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", good_paf,
+                      "--threads", "1", fq_n, os.path.join(wd, "readN.ontz")],
+                      "fastq-nn reference non-ACGT base", os.path.join(wd, "readN.ontz"), timeout=15)
+
+    # option/flag rejection
+    out_x = os.path.join(wd, "flag.ontz")
+    expect_clean_fail("flag_bogus", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", good_paf,
+                      "--bogus", "--threads", "1", fq_p, out_x], "unknown option: --bogus", out_x, want_rc=2)
+    expect_clean_fail("flag_paf_non_nn", ["enc", "--codec", "fastq", "--ref", ref_p, "--paf", good_paf,
+                      fq_p, out_x], "--paf requires --codec fastq-nn", out_x, want_rc=2)
+    expect_clean_fail("flag_paf_no_ref", ["enc", "--codec", "fastq-nn", "--paf", good_paf,
+                      fq_p, out_x], "--paf requires --ref <ref.fa>", out_x, want_rc=2)
+    expect_clean_fail("flag_ref_no_paf", ["enc", "--codec", "fastq-nn", "--ref", ref_p,
+                      fq_p, out_x], "--ref with fastq-nn requires --paf <reads.paf>", out_x, want_rc=2)
+    expect_clean_fail("flag_random_access", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", good_paf,
+                      "--random-access", fq_p, out_x],
+                      "--ref with fastq-nn does not support --random-access or --chunk-bases", out_x, want_rc=2)
+    expect_clean_fail("flag_chunk_bases", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", good_paf,
+                      "--chunk-bases", "4096", fq_p, out_x],
+                      "--ref with fastq-nn does not support --random-access or --chunk-bases", out_x, want_rc=2)
+    expect_clean_fail("flag_index_ref", ["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", good_paf,
+                      "--index", fq_p, out_x],
+                      "--ref with fastq-nn does not support --random-access or --chunk-bases", out_x)
+
+    # optional old-binary rejection (set ONTZIP_OLD_BIN to a pre-v3 binary)
+    old_bin = os.environ.get("ONTZIP_OLD_BIN", "")
+    if old_bin and os.path.exists(old_bin) and os.path.exists(good_out):
+        def old_run(args, timeout=30):
+            return common.run_cmd([old_bin] + list(args), timeout=timeout)
+        old_out = os.path.join(wd, "old.out")
+        if os.path.exists(old_out):
+            os.remove(old_out)
+        ro = old_run(["dec", "--ref", ref_p, good_out, old_out])
+        vo = common.classify(ro)
+        counts["old_dec"] = vo
+        if vo in ("timeout", "trap", "crash") or vo == "ok" or os.path.exists(old_out):
+            serious.append(("old_dec", vo if vo != "ok" else "unexpected_accept",
+                            "old binary accepted v3 or crashed: " + ro["stderr"].decode("utf-8", "replace")[:120]))
+        elif "BadVersion" not in (ro["stderr"] + ro["stdout"]).decode("utf-8", "replace"):
+            serious.append(("old_dec", "wrong_error", ro["stderr"].decode("utf-8", "replace")[:120]))
+        rv_old = old_run(["verify", "--ref", ref_p, good_out])
+        vv_old = common.classify(rv_old)
+        counts["old_verify"] = vv_old
+        if vv_old == "ok" or "bad_version" not in (rv_old["stdout"] + rv_old["stderr"]).decode("utf-8", "replace"):
+            serious.append(("old_verify", "unexpected_accept" if vv_old == "ok" else "spec_mismatch",
+                            (rv_old["stdout"] + rv_old["stderr"]).decode("utf-8", "replace")[:140]))
+        ro_enc = old_run(["enc", "--codec", "fastq-nn", "--ref", ref_p, "--paf", good_paf, fq_p,
+                          os.path.join(wd, "old_enc.ontz")])
+        counts["old_enc"] = common.classify(ro_enc)[0]
+        if ro_enc["rc"] != 2 or "unknown option: --paf" not in (ro_enc["stderr"] + ro_enc["stdout"]).decode("utf-8", "replace"):
+            serious.append(("old_enc", "wrong_error", (ro_enc["stderr"] + ro_enc["stdout"]).decode("utf-8", "replace")[:140]))
+    else:
+        counts["old_binary"] = "skipped"
 
     for step, verdict, detail in serious:
         sink.add("platform", name, step, verdict, detail)
@@ -3566,7 +3776,6 @@ def probe_wave15_fqz9_v3_paf(cli, tmpdir, sink):
     sink.add("platform", name, "suite", "ok" if not serious else "wrong_roundtrip", detail)
     return dict(feature=name, status="pass" if not serious else "fail", counts=counts,
                 detail=detail, serious=[dict(step=s, verdict=v, detail=d) for s, v, d in serious])
-
 
 def main():
     ap = argparse.ArgumentParser()

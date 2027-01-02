@@ -1,7 +1,6 @@
 # ONTZ — detailed results, baselines, and verification
 
-Current build (Wave 15A FQZ9 v3 reference-relative fastq-nn + Wave 15B ONTC DNA-CM2 block codec `BLOCK_DNA_CM2 = 4` on `27519fc` = Wave 15A FQZ9 v3 on `origin/main` `7395555` = Wave 13+14 H2j final verification on `b2fbcf1`; 2027-01-02, Blood v0.0.28): `build/ontzip` **11,782,275 B** sha256 `ff280bc80a7b5d3647b9e5174e55ab88f2c9c853855f7f5bfa9adf92f8a571f3`, `build/ontzip-linux` **12,141,856 B** static x86-64 ELF sha256 `ea16cc2beeb3727cb610a5c8d1552a4fb8852d33c0eea9cb7bb7eeba5b5f5a59`; `blood check` ok, `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`), `blood test --timeout 120` **321/322 on the combined final build (one load-induced timeout of the pre-existing `ontzip.fastq_nn_tests.fastq-nn SME batch stream path round-trip and cross-decode` at 120 s under host load 32–40; the same test passed on targeted re-run with `--timeout 900` in 254.5 s wall under load 29–39; 322 tests = 317 base + 4 Wave 15A + 1 Wave 15B)**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `ff280bc8…`), Python **46/46** (25 skipped without the pod5 corpus), `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B `35453c8a…`, `build/libontzip.a` 15,133,896 B `4d89b63d…`), `make linux` ok. Adds append-only ONTC v2 block codec `BLOCK_DNA_CM2 = 4` (`src/ffi/dnacm.c`) for DNA/FASTA candidate blocks ≥1 MiB (`DNA_CM2_MIN_BLOCK = 1_048_576`), a port of the B4 `cm_dna` context-mixing model (mask-aware skipnon, 3 logistic mixers, 2 APM/SSE stages, `hbits24`, 16/24-mer verified match model) with `DNA2_MAX_INFLIGHT = 2` (pthread gate; ~1.75 GB for two 873 MB model instances); codec 3 retained for <1 MiB candidates and old archives; old readers reject codec 4 cleanly (`corpus: invalid: bad block table entry`). 28 DNA blocks 50,827,639 → **50,462,587 B** (−365,052 B, −0.7182%), 1.737034 → 1.724558 bits/ACGT, all 28 smaller; byte-identical to B4 `bin/cm_dna` on all 28 blocks and both KATs. 2-member FASTA archive 50,856,226 → **50,491,347 B** (−364,879 B, −0.7175%), extracts SHA-256 = source. Full 16-member archive not re-created on the combined final build (two attempts on the pre-rebase Wave 15B build `ae025b14…` starved by shared-host load 30–110 from sibling lanes; expected **1,583,780,102 B + Δmeta_comp** from the baseline 1,584,145,154 B archive minus the measured −365,052 B DNA-block delta; non-DNA blocks byte-identical to baseline); the pre-rebase Wave 15B build decoded the baseline 16-member codec-3 archive byte-exactly (`chr20.fna` 60.17 s / `demo.fasta` 222.44 s at load 42–59, SHA-256 = source). Block-layout trade-off: single-block persistence on chr20 saves 145,401 B (−1.0823%) but costs 5.55× create wall (140.56 vs 25.34 s), 7.8× range latency (46.99 vs 5.99 s) and block decode parallelism (1T 48.08 s); demo.fasta single block saves 1,109,339 B (−2.1929%) vs 28 blocks but costs 413.60 vs 102.01 s create; default stays 8 MiB per-block codec 4. Also includes Wave 15A FQZ9 v3 reference-relative fastq-nn (`enc --codec fastq-nn --ref <ref.fa> --paf <reads.paf>`; append-only FQZ9 version 3 with FRF1 reference metadata, gm24631 54,253,769 B −29.01% vs FQZ10 and hg002 4,146,680 B; old readers reject v3 cleanly; see `docs/SPEC.md` and the Wave 15A sections). Full conformance matrix, red-team suites and Linux runtime verification were not re-run for Wave 15B (Wave 13+14 H2j on `846289b7…` remains the reference); see `docs/BENCHMARKS.md`, `docs/EXPERIMENTS.md`, `docs/RESULTS.md` Wave 15B.
-
+Current build (Wave 15A H2k final verification on `main` `27519fc` = FQZ9 v3 reference-relative `fastq-nn` (`enc --codec fastq-nn --ref <ref.fa> --paf <reads.paf>`, append-only archive version 3; on Wave 13+14 H2j-verified `7395555` = Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy on Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on Wave 13C `b87af1e` v1.0.1 release notes on H2i-verified `8e58609`; 2027-01-02, Blood v0.0.28): `build/ontzip` **11,765,619 B** sha256 `55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36`, `build/ontzip-linux` **12,128,800 B** static x86-64 ELF sha256 `5b7ac6100e0726183ff3a015a7243d6f878bd148bcb3e802ab9b35ae6c7dd628`; `blood check` ok, `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`), `blood test` **321/321** effectively (318 passed + 3 timeouts at `--timeout 120`, 240 s for the SME test, host load 30–37; the 3 timeouts — SME at 240 s and two `platform v2 bam2 real multi-block random access` tests at 120 s — all pass standalone at higher timeouts: SME 561 s at load 31–53, bam2 63 s and 24 s; 0 assertion failures), `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `55fbf510…`), Python **46/46**, `make lib-test` 13/13 (`build/libontzip.dylib` 10,285,676 B `981be663…`, `build/libontzip.a` 15,119,360 B `4d973b51…`), `make linux` ok. Full conformance matrix fresh on `55fbf510…` (2 balanced queues, `tools/conformance.py --wave2 --timeout 21600`; window 2027-01-02T02:11:28Z–2027-01-02T05:26:50Z, merged 2027-01-02T05:39:17Z, host load 2.5–113 (peak from the concurrent 8T/4T conformance decoders; the device was offline 02:38–02:49 and 03:06–03:36, pausing the run)): **70 experiments / 135 entries / 25 corpora**, 0 failures, 0 probe failures, 0 skipped, **2,011/2,011** edge-case checks, **72/72** extra checks, every entry `build_sha256=55fbf510…`; all 135 H2j entries present with identical decoded SHA-256 and identical container sizes (no default changes; FQZ9 v3 is opt-in via `--ref`/`--paf`); see `docs/conformance/README.md` and `docs/conformance/results.json`. Red-team suites fresh on `55fbf510…` (2027-01-02T01:44:58Z–2027-01-02T02:09:54Z, 1,496 s, host load 11–52; `serious_total=0`): corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform **41/41** (40 previous + new `fqz9_v3_paf` probe with 46 checks: good round-trip/verify/info/index/get-record/get-range, bad/false/stale PAF and `*AA`/`*aa`, wrong/missing reference SHA/contig/length, container and archive mutations, flag rejections, old-binary rejection), audit 48 probes 47 ok / 1 info / 0 defects (only pre-existing `auto_tiny_fastq` remains info; see `docs/REDTEAM_WAVE4.md` §13.17). GRCh38 no-alt real-data verification (`GCA_000001405.15_GRCh38_no_alt_analysis_set.fna.gz` 872,949,833 B sha256 `fb4243eb…` → `.fna` 3,144,230,986 B sha256 `9cce8b92…`, 195 contigs; minimap2 2.31-r1302 `-x map-ont -t 4 -c --cs=short --secondary=no`; host load 12–52): gm24631 v3 **54,253,769 B** (7 blocks, 3.5285 b/base, -29.01% vs FQZ10 76,418,655 B; enc 71.69 s / dec 68.71 s, RSS 638,140,416 / 652,017,664 B) and hg002 v3 **4,146,680 B** (1 block, 6.1847 b/base; enc 13.74 s / dec 20.18 s, RSS 210,862,080 / 181,207,040 B), decoded SHA-256 = sources (`417e1b94…` / `03a16671…`), `verify` rc 0, `info --deep --ref` `payloads_verified=true`, `index build` 3,886 records, `get-record 100` / `get-range 1000000 4096` byte-exact; missing/wrong reference rejected cleanly (`reference required`/`reference open`/`SHA-256 mismatch`/`contig table mismatch`, rc 1, no output), old binary `846289b7…` rejects v3 (`BadVersion { version: 3 }`, no output; `verify` `bad_version`; `info --deep` `payloads_verified=false`), no-ref FQZ10 gm **76,418,655 B** `829aac1a…` byte-identical on old and new binaries. x86-64 Linux runtime verified on GitHub Actions run 53255358105 (head `66aa903`, asset sha256 `5b7ac610…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). **67/67 QUICKSTART commands pass** (failures=0, 56.0 s; every size and SHA-256 matched; Python 46/46 tests). `docs/RELEASE_NOTES_v1.0.1.md` not edited by H2k (v1.0.1 is released at tag `e85df74`, 2027-01-01, binaries `999bfd1d…`/`cc915742…`; `main` is ahead with post-v1.0.1 Wave 13A/14A/14B/15A changes).
 Earlier build (Wave 13+14 H2j final verification on `main` `b2fbcf1` = Wave 14B BAMZ v6 6 MiB default block size + SME batch worker policy on Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e` fixes on Wave 13C `b87af1e` v1.0.1 release notes on H2i-verified `8e58609`; 2027-01-01, Blood v0.0.28): `build/ontzip` **11,699,123 B** sha256 `846289b729788c7bd3bd551674852a62136b9c55204fed88bad6128104c350a6`, `build/ontzip-linux` **12,054,816 B** static x86-64 ELF sha256 `3b53e1e7cbbe81cee62d8e4af1e9c807d792b35d9b00bc794ae59f85c6f9ada3`; `blood check` ok, `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`), `blood test --timeout 120` **317/317**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `846289b7…`), Python **46/46**, `make lib-test` 13/13 (`build/libontzip.dylib` 10,219,436 B `aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`), `make linux` ok. Full conformance matrix fresh on `846289b7…` (5 balanced queues, `tools/conformance.py --wave2 --timeout 21600`; window 2027-01-01T12:18:57Z–14:36:14Z, merged 14:48:17Z): **70 experiments / 135 entries / 25 corpora**, 0 failures, 0 probe failures, 0 skipped, **2,011/2,011** edge-case checks, **72/72** extra checks, every entry `build_sha256=846289b7…`; all 135 H2i entries present with identical decoded SHA-256 and exactly the 15 expected container-size changes (12 `integrated-cli-bam2-*` entries: tumor +123,217 B, normal +89,867 B, demo +81,585 B; 3 `integrated-cli-fastq-nn-*` entries: gm +1,548 B, zymo +1,559 B, 16S +1,560 B) plus updated `expected_bytes`; see `docs/conformance/README.md` and `docs/conformance/results.json`. Red-team suites fresh on `846289b7…` (2027-01-01T12:18:57Z–12:49:54Z, 1,857 s, host load 85–200 from sibling threads; `serious_total=0`): corrupt 16 codecs / 28,616 cases, fuzz 21 targets / 1,856 cases, stream 22/22, cross_version 47/47 (21 legacy), platform 40/40 (38 previous + new `fqz10_sme_batch`, `bamz6_default_block`), audit 48 probes 47 ok / 1 info / 0 defects (46 previous + new `bam2_default_block_size`, `fqz10_sme_roundtrip`; the two H2i `info` probes `help_no_dna_cm` and `corpus_range_overflow` are now `ok`; only pre-existing `auto_tiny_fastq` remains info; see `docs/REDTEAM_WAVE4.md` §13.16). Combined 16-member ONTC archive on the final tree **1,584,145,154 B** sha256 `d3d94ace3c9eea359dabf966dde0be81394705db385debe96ab174220523455d` (16 members, 3 refs, 174,436 chunks, 212 blocks: 150 raw, 34 zstd, 0 LZMA, 28 DNA-CM; create 1,983.18 s real / 3,950.88 user / 35.22 sys, max RSS 3,239,575,552 B; delta vs H2i archive 1,583,848,593 B `90715720…` = +296,561 B from the 6 MiB BAMZ and T=128 FQZ10 defaults). `corpus verify --threads 12`: **OK 16/16** (all 16 member SHA-256 values match `corpus info`), **1,251.63 s real / 2,739.04 user / 23.03 sys, max RSS 2,240,888,832 B** (13:58:29Z→14:19:21Z). Extract from the final archive (output streamed to `shasum -a 256`, rc 0; SHA-256 equals the source and `corpus info` member SHA-256): `demo.fasta` (238,627,688 B) 34.74 s real / 119.08 user / 1.11 sys / 1,468,661,760 B RSS at `--threads 12` and 111.04 s / 109.27 / 0.93 / 393,527,296 B at `--threads 1`; `chr20.fna` (65,518,244 B) 8.62 s / 30.64 / 0.35 / 1,466,531,840 B at 12T and 29.35 s / 28.80 / 0.26 / 393,969,664 B at 1T; SHA-256 `50c15bd3…` / `0ff3eab7…` = source. Routed VCF/BED range reads (12/12) and full extracts of all 4 routed members are byte-identical to source (0.23–1.10 s per range, 4.59–10.72 s full extracts); full extracts of the 3 BAM members stream to SHA-256 = source (`demo.bam` 180.33 s, `demo_normal.bam` 123.41 s, `demo_tumor.bam` 181.59 s at 12T). BAM partial ranges (Wave 13A path): 8/8 byte-identical vs source slices (23.27–56.74 s for non-empty ranges, 0.17 s for empty/clamp; load 7–17), bad requests fail cleanly rc=1–2. Old reader `999bfd1d…` reads the archive (`corpus info` rc=0), extracts the 6 MiB BAM2 `demo.bam` member byte-exactly (69,977,139 B `c48afe5d…` = source, 256.33 s at 12T), and rejects the new FQZ10 T=192 zymo member cleanly (rc=1 `corpus: invalid: decode failed ... fastq-nn quality decode`); Wave 13A/14A readers also read `corpus info` rc=0. Feature verification on `846289b7…`: Wave 13A `corpus range` overflow → rc=2 `corpus: range overflow: offset + length exceeds u64`; `--help` lists `--no-dna-cm`/`--no-lzma`/`--threads`; BAM2 random-access slice `demo_tumor.bam` chr20:17350000-17360000 (raw BAM 7,238,414 B `d2e8bb65…`, 173 records) encodes to 1,817,130 B `6c726949…` (block_size 6,291,456) and decode, `bam2sam`, `get-block` 0+1 concat, `get-record` 4/4 and `get-region` (158 records, 6,698,010 B, `7e2980ea…`) are byte-exact. FQZ10 (Wave 14A): gm default T=128 **76,418,655 B** `829aac1a…` (10 blocks), `ONTZIP_SME=0` 76,417,107 B `30bbdffc…`, `ONTZIP_SME_T=16` 76,417,259 B `928feab1…` byte-identical to canonical T=16, decoded `417e1b94…` = source; zymo with model 155,010,632 B `548bb553…` (19 blocks, T=128), decoded `4fb5bda6…`; 16S with model 270,171,281 B `dc859bd0…` (33 blocks, T=128), decoded `d8ea3349…`; old T=4 containers decode byte-exact on old and new readers, new T=128/T=192 containers are rejected cleanly by the old reader. BAMZ v6 (Wave 14B): tumor 91,593,234 B `dbe4c1b1…` (62 blocks), normal 41,653,647 B `ae0403d0…` (27), demo 30,208,111 B `944a257a…` (21), decoded SHA-256 = raw BAMs (`a1258890…`, `656f95f8…`, `cdb6ed56…`); explicit `--block-size 32M` reproduces tumor 91,470,017 B `edb4dbbc…` and demo 30,126,526 B `5e95373f…`; old binary `999bfd1d…` decodes new 6 MiB containers byte-exactly and the new binary decodes old 32 MiB containers byte-exactly (H2j timings are load-confounded; use the low-load Wave 14B numbers). VCF4 re-measured: GIAB **20,599,877 B** `47738bb6…`, Tier1 **9,795,367 B** `486b74d6…`, SUP **19,668,485 B** `26cb077f…`, decoded SHA-256 = sources. x86-64 Linux runtime verified on GitHub Actions run 53137245545 (head `9b0c78a`, asset sha256 `3b53e1e7…` OK, static stripped x86-64 ELF, selftest 34/34, corpus selftest OK, legacy conformance 50/50, 9 byte-exact round-trips). **67/67 QUICKSTART commands pass** (failures=0, 57.6 s; every size and SHA-256 matched; Python 46/46 tests). `docs/RELEASE_NOTES_v1.0.1.md` not edited by H2j (v1.0.1 is released at tag `e85df74`, 2027-01-01, binaries `999bfd1d…`/`cc915742…`; `main` is ahead with post-v1.0.1 Wave 13A/14A/14B changes).
 
 Earlier build (Wave 14B BAMZ v6 6 MiB default + SME batch worker policy on `main` `3e25cad`, 2027-01-01, Blood v0.0.28): `build/ontzip` **11,699,123 B** sha256 `846289b7…`, `build/ontzip-linux` **12,054,816 B** static x86-64 ELF sha256 `3b53e1e7…`; `blood check` ok, `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`), `blood test --timeout 120` **317/317**, `selftest` 34/34, legacy conformance **50/50** (16 legacy, 34 current; refreshed for `846289b7…`), Python **46/46**, `make lib-test` 13/13 (`build/libontzip.dylib` 10,219,436 B `aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`), `make linux` ok.
@@ -987,6 +986,123 @@ changed.
 
 **Tests and gates.** `tests/bam_tests.blood` adds "bamz v6 default block size and explicit override" (default header 6,291,456 B; 1T/4T byte-identical default container; explicit `--block-size 8M` header 8,388,608 B and bytes differ; explicit `1024` multi-block roundtrip payload v6; `--profile max` header 33,554,432 B; `effective_block_size` unit checks). `python/ontzip/_report.py` lib report `block_size` for `bam2` = 6,291,456. Gates (rebased onto `3e25cad`): `blood check` ok; `blood lint` 0 findings (1 pre-existing `swappable_str_params` advice at `src/cram/cram.blood:113`); `blood test --timeout 120` **317/317**; `selftest` **34/34**; legacy conformance **50/50** (16 legacy, 34 current; refreshed for `846289b7…`); Python **46/46**; `make lib-test` **13/13** (`build/libontzip.dylib` 10,219,436 B `aa1a5024…`, `build/libontzip.a` 15,013,376 B `375aafd7…`); `make linux` ok (`build/ontzip-linux` 12,054,816 B `3b53e1e7…`). Full conformance matrix, red-team suites, combined 16-member archive verify and Linux runtime were re-run in the Wave 13+14 H2j final verification below; `docs/conformance/legacy_fixtures.{json,md}` refreshed for `846289b7…`.
 
+
+## Wave 15A H2k final verification on main `27519fc` (2027-01-02)
+
+Independent verification and landing pass on Wave 15A (`ed36be50` + H2k-fix `27519fc` =
+FQZ9 v3 reference-relative `fastq-nn`, `--ref`/`--paf`, append-only archive version 3; on
+`7395555` = Wave 13+14 H2j-verified Wave 14B BAMZ v6 6 MiB default + SME batch worker
+policy on Wave 14A `3e25cad` FQZ10 SME batch-16 quality MLP path on Wave 13A `8a3ae9e`
+fixes on Wave 13C `b87af1e` v1.0.1 release notes on H2i-verified `8e58609`; Blood v0.0.28).
+H2k changed documentation, conformance/red-team results and the Linux-verification workflow
+pin only in the final commits — no product code, tags or GitHub releases.
+`docs/RELEASE_NOTES_v1.0.1.md` was not edited (v1.0.1 is released at tag `v1.0.1` =
+`e85df74`, 2027-01-01, binaries `999bfd1d…` / `cc915742…`; `main` is ahead with
+post-v1.0.1 Wave 13A/14A/14B/15A changes).
+
+**Defects found on `ed36be50` and fixed on `27519fc`.** H2k's first verification pass on
+`ed36be50` (`e0f74baa…`) found two defects in the new v3 C encoder (`src/ffi/fqz_ref.c`):
+D1 (high) stale/false PAF `cs:Z:` match runs were trusted, so decoding silently replaced
+read bases with reference bases (read base 10 `C` vs reference `T` with PAF `cs:Z::60`
+encoded rc 0 and decoded `T`); D2 (medium) `*xy` mismatches with identical bases
+(`*AA`/`*aa`) selected a zero-frequency `mm_model` symbol and spun forever in
+`rc_enc_norm`. `27519fc` passes `ref_path`/`fai_path` into `fqz_ref_enc_seq`, loads/hashes
+the reference once, verifies every PAF match run and mismatch reference base against the
+actual reference via a `pread` window, rejects identical-base mismatches, validates `cs`
+reference letters and bounds, guards `fm_enc`/`rc_enc_freq`, and adds a 4th Blood test plus
+the red-team platform probe `fqz9_v3_paf`. H2k re-ran the standalone repros on the fixed
+build: `good` rc 0; `bad_no_cs`, `bad_same_AA`, `bad_same_aa`, `bad_false_match`,
+`bad_wrong_ref_base` each rc 1, no output file,
+`CodecError.Invalid { reason: fastq-nn reference alignment PAF }`.
+
+**Builds.** `build/ontzip` **11,765,619 B** sha256 `55fbf510e275a1bf88653fcc3a290c2bf6b5155476c9e9bb4747475ec9c0ba36`;
+`build/ontzip-linux` **12,128,800 B** static stripped x86-64 ELF sha256
+`5b7ac6100e0726183ff3a015a7243d6f878bd148bcb3e802ab9b35ae6c7dd628`;
+`build/libontzip.dylib` 10,285,676 B `981be66302c73e4cbdbc1eeb729ebdb2b7796a4d14ec4b3392e1af3fdd538493`;
+`build/libontzip.a` 15,119,360 B `4d973b517b6af420f400fb0890bdc4fc78190063aa1ba686e5f125e40961c1d3`;
+`include/libontzip.h` 12,370 B `b4d5764393372fee4de408b90af612252cc9985bdf67b330410d0a6b3f9ba2e6`;
+`ontzip --version` prints `ontzip 1.0.1` (14 codecs). All hashes equal the Wave 15A
+claims.
+
+**Gates.** `blood check` ok; `blood lint` 0 findings plus the pre-existing
+`swappable_str_params` advice at `src/cram/cram.blood:113`; `selftest` **34/34**;
+legacy conformance **50/50** (16 legacy, 34 current; `docs/conformance/legacy_fixtures.{json,md}`
+refreshed for `55fbf510…`); Python **46/46** (22.270 s); `make lib-test` **13/13**
+(40-check C smoke against dylib and static archive, 15 exported symbols, 13 ctypes tests);
+`make linux` ok (12,128,800 B, `BLOOD_CPU=x86-64-v3`, static x86-64-musl ELF). `blood test`
+runs **321** tests: at `--timeout 120` (240 s for the SME test) with `corpora` hardlinks
+(`chrom_acc_576.pod5`, `wave2/demo.bam`) under host load 30–37, **318 passed** and 3 timed
+out with no assertion failures — `ontzip.fastq_nn_tests.fastq-nn SME batch stream path
+round-trip and cross-decode` at 240 s, and `ontzip.platform_v2_tests.platform v2 bam2 real
+multi-block random access` / `... ref` at 120 s. All 3 passed standalone at higher timeouts:
+SME **561 s** at load 31–53 (passed, 1/1), bam2 random access **63 s** and **24 s** (1/1
+each) — effectively **321/321** (the SME test is a pre-existing Wave 14A T=128 stress test
+sensitive to shared host load).
+
+**Conformance matrix.** Fresh full run on `55fbf510…` (2 balanced queues,
+`tools/conformance.py --wave2 --timeout 21600`; window 2027-01-02T02:11:28Z–2027-01-02T05:26:50Z,
+merged 2027-01-02T05:39:17Z, host load 2.5–113 (peak from the concurrent 8T/4T conformance decoders; the device was offline 02:38–02:49 and 03:06–03:36, pausing the run)): **70 experiments / 135 entries / 25
+corpora**, 0 failures, 0 probe failures, 0 skipped, **2,011/2,011** edge-case checks,
+**72/72** extra checks, every entry `build_sha256=55fbf510…`. Compared with H2j
+(`846289b7…`, 70/135/25): all 135 entries present, all decoded SHA-256 identical, and all
+135 container sizes identical (Wave 15A adds opt-in FQZ9 v3 via `--ref`/`--paf` and changes
+no existing codec default). `docs/conformance/results.json`, `leaderboard.md` and `README.md`
+refreshed; H2k timings are load-confounded.
+
+**GRCh38 real-data verification.** Reference: `GCA_000001405.15_GRCh38_no_alt_analysis_set.fna.gz`
+872,949,833 B sha256 `fb4243eb…`; decompressed `.fna` 3,144,230,986 B sha256
+`9cce8b92…`, 195 contigs, `samtools faidx` ok. minimap2 2.31-r1302 built with
+`make arm_neon=1 aarch64=1 -j4`; `-x map-ont -t 4 -c --cs=short --secondary=no` under host
+load 12–52: gm24631_271.fastq (246,637,171 B sha256 `417e1b94…`) → PAF 18,664,860 B
+sha256 `b4512c51…` in 284.21 s real / 501.25 user / 25.99 sys, max RSS 11,118,313,472 B;
+hg002_r1041_pass_61.fastq (10,782,077 B sha256 `03a16671…`) → PAF 2,310,034 B sha256
+`dcd6216e…` in 86.06 s / 129.52 / 12.98, max RSS 8,740,421,632 B. On `55fbf510…`
+(`--threads 4`): gm v3 **54,253,769 B** sha256 `e6b3c896…`, 7 STORE blocks, 3.5285 b/base,
+-29.01% vs FQZ10 76,418,655 B; enc 71.69 s real / 234.43 user / 2.54 sys, max RSS
+638,140,416 B; dec 68.71 s / 232.67 / 2.04, max RSS 652,017,664 B; decoded 246,637,171 B
+sha256 `417e1b94…` = source. hg002 v3 **4,146,680 B** sha256 `6cca9ea7…`, 1 block,
+6.1847 b/base; enc 13.74 s / 19.39 / 0.26, max RSS 210,862,080 B; dec 20.18 s / 26.13 /
+0.40, max RSS 181,207,040 B; decoded 10,782,077 B sha256 `03a16671…` = source. `info
+--deep --ref` reports `payloads_verified=true blocks_ok=7 blocks_failed=0 records=3886`
+(gm) and `blocks_ok=1 records=246` (hg002); `verify --ref` rc 0 (7/7 and 1/1 blocks);
+`index build --ref` rc 0 (3,886 records, 3,886 read ids); `get-record 100` byte-equal to
+FASTQ record 100 (740 B), `get-range 1000000 4096` byte-equal to the source slice. Error
+paths: `dec` without `--ref` → rc 1 `fastq-nn reference required`; nonexistent ref → rc 1
+`fastq-nn reference open`; reference with one flipped base → `dec` rc 1 `fastq-nn reference
+SHA-256 mismatch` (no output) and `verify` rc 1 `first_error: fastq-nn: invalid: fastq-nn
+reference SHA-256 mismatch`; renamed first contig → `dec` rc 1 `fastq-nn reference contig
+table mismatch` (no output). Old binary `846289b7…`: `dec` rc 1 `CodecError.BadVersion {
+version: 3 }` (no output), `verify` rc 1 `first_error: fastq-nn: bad_version`, `info --deep`
+rc 0 with `payloads_verified=false blocks_failed=1 records=0`, `enc --codec fastq-nn --ref`
+/ `--paf` rc 2 `unknown option: --paf`. No-`--ref` FQZ10 gm on old and new binaries:
+76,418,655 B sha256 `829aac1a54dab81513264bd25d66a70707ea9b0f9e484562aa7ebe35e12f5dd8` on
+both, `cmp` byte-identical (new enc 109.73 s real / 251.02 user, max RSS 1,671,479,296 B;
+old enc 69.41 s / 255.67, max RSS 1,677,312,000 B; load-confounded). The `/tmp` scratch
+reference, alignments and containers were removed after the run. H2k timings are
+load-confounded (host load 12–52 from sibling threads); the Wave 15A low-load numbers in
+`docs/EXPERIMENTS.md` (gm enc 31.71 s / dec 31.88 s; hg002 8.49 s / 8.56 s) are the
+quieter-host measurements and produce the same sizes and decoded SHA-256.
+
+**Red-team.** Fresh suites on `55fbf510…` (`run_wave4.py` + `audit_probe.py`;
+2027-01-02T01:44:58Z–2027-01-02T02:09:54Z, 1,496 s, host load 11–52; `serious_total=0`): corrupt
+16/16 codecs, 28,616 cases (28,566 `clean_fail`, 50 `accepted_invalid` bam2, non-serious);
+fuzz 21/21 targets, 1,856 cases (1,280 file + 576 payload); stream 22/22; cross_version
+47/47 (21 legacy); platform **41/41** (40 previous + new `fqz9_v3_paf` probe: 46 checks —
+good encode/decode/verify/info/index/get-record/get-range and `.fai` decode ok; bad/false/
+stale PAF, `*AA`/`*aa`, wrong reference SHA/contig/length, missing ref, container and
+archive mutations, flag rejections, and old-binary `dec`/`verify`/`enc` rejection all
+clean-fail); audit **48 probes**, 47 ok / 1 info / 0 defects (only pre-existing
+`auto_tiny_fastq` remains info). `corrupt.json`, `fuzz.json`, `cross_version.json` and
+`stream.json` counts are identical to H2j; see `docs/REDTEAM_WAVE4.md` §13.17.
+
+**Linux runtime.** x86-64 Linux runtime verified on GitHub Actions `ubuntu-latest` run
+53255358105 (2027-01-02, head `66aa903`: release asset `ontzip-linux` sha256
+`5b7ac610…` verified, static stripped x86-64 ELF, `selftest` 34/34, `corpus selftest` OK,
+legacy conformance 50/50, 9 byte-exact round-trips: signal-scm3, fastq, fastq-nn, vcf,
+bed, pod5, bam, bam2, signal-fst2).
+
+**QUICKSTART.** 67/67 QUICKSTART commands pass (failures=0, 56.0 s;
+every size and SHA-256 matched; Python 46/46 tests).
 
 ## Wave 13+14 H2j final verification on main `b2fbcf1` (2027-01-01)
 

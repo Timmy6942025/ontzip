@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2027-01-02T01:45:58Z",
+  "updated_at": "2027-01-02T05:44:53Z",
   "project": ".",
   "manifest": "tests/fixtures/legacy/manifest.json",
   "build": {
